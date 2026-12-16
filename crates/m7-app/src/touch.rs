@@ -9,12 +9,14 @@ use crate::shaping::RawInput;
 use bevy::math::{Rect, Vec2};
 
 /// Finger travel from the touch-down point for full lock [pt]. Estimate: a comfortable
-/// thumb sweep on an 11-inch screen (about 19 mm each way at the iPad's 148 pt per inch).
+/// thumb sweep on an 11-inch screen, about 21 mm each way. (The mm figures here take the
+/// iPad Air 11-inch at Apple's published 264 pixels per inch, 2 pixels per point: 132 pt
+/// per inch.)
 pub const STEER_FULL_PT: f32 = 110.0;
-/// Pedal width [pt]. Estimate: a thumb pad with room to slide, about 16 mm.
+/// Pedal width [pt]. Estimate: a thumb pad with room to slide, about 18.5 mm.
 pub const PEDAL_W: f32 = 96.0;
 /// Pedal height, the whole travel 0..1 [pt]. Estimate: a thumb's reach up the right edge
-/// without the hand moving, about 43 mm.
+/// without the hand moving, about 48 mm.
 pub const PEDAL_H: f32 = 250.0;
 /// Gap between neighbouring controls [pt]. Estimate: enough that a thumb on one does not
 /// land on the next.
@@ -154,6 +156,23 @@ pub fn layout(screen: Vec2, insets: Insets) -> TouchLayout {
 }
 
 impl TouchLayout {
+    /// Where control `c` is (for a corner button not in the layout, an empty rect).
+    pub fn rect(&self, c: Control) -> Rect {
+        match c {
+            Control::Steer => self.steer,
+            Control::Throttle => self.throttle,
+            Control::Brake => self.brake,
+            Control::ShiftUp => self.shift_up,
+            Control::ShiftDown => self.shift_down,
+            Control::Handbrake => self.handbrake,
+            Control::Button(b) => self
+                .buttons
+                .iter()
+                .find(|(k, _)| *k == b)
+                .map_or(Rect::default(), |(_, r)| *r),
+        }
+    }
+
     /// The control under `p`: corner buttons first, then the pedal column, then steering.
     pub fn hit(&self, p: Vec2) -> Option<Control> {
         if let Some((b, _)) = self.buttons.iter().find(|(_, r)| r.contains(p)) {
@@ -274,8 +293,6 @@ impl TouchControls {
     }
 
     /// Every finger lets go (focus lost, app to the background).
-    // (Called on focus loss by the overlay's systems, which come with the overlay.)
-    #[allow(dead_code)]
     pub fn clear(&mut self) {
         self.fingers.clear();
         self.taps = TouchFrame::default();
@@ -332,8 +349,10 @@ pub struct TouchFrame {
 }
 
 /// Merges touch into the raw input as the keyboard and pad blocks left it: steering as a
-/// stick (linear, the stick law), pedals as analogue triggers (linear), each only while a
-/// finger holds it and no key for that function is held. Returns true when touch steered.
+/// stick (linear, the stick law), only while a finger steers and no steering key is held;
+/// the pedals as a pair of analogue triggers (linear), as the pad block takes them: while a
+/// finger holds either pedal and no pedal key is held, both are written, so a lone pedal
+/// finger sets the other pedal to 0. Returns true when touch steered.
 pub fn apply_to_raw(f: &TouchFrame, r: &mut RawInput, keys_steer: bool, keys_pedals: bool) -> bool {
     let mut steered = false;
     if let (Some(s), false) = (f.steer, keys_steer) {
@@ -357,8 +376,6 @@ pub fn apply_to_raw(f: &TouchFrame, r: &mut RawInput, keys_steer: bool, keys_ped
 
 /// Whether the overlay shows next frame: a touch shows it, other input (a key, a button,
 /// a stick) hides it, nothing leaves it as it is.
-// (Called by the overlay's show / hide system, which comes with the overlay.)
-#[allow(dead_code)]
 pub fn next_visible(visible: bool, touched: bool, other_input: bool) -> bool {
     if touched {
         true
@@ -457,6 +474,23 @@ mod tests {
     }
 
     #[test]
+    fn rect_is_where_hit_finds_the_control() {
+        let l = ipad();
+        let mut all = vec![
+            Control::Steer,
+            Control::Throttle,
+            Control::Brake,
+            Control::ShiftUp,
+            Control::ShiftDown,
+            Control::Handbrake,
+        ];
+        all.extend(l.buttons.iter().map(|b| Control::Button(b.0)));
+        for c in all {
+            assert_eq!(l.hit(l.rect(c).center()), Some(c), "{c:?}");
+        }
+    }
+
+    #[test]
     fn steer_is_linear_from_touch_down() {
         let l = ipad();
         let mut t = TouchControls::default();
@@ -484,6 +518,25 @@ mod tests {
         assert!(close(f.steer, 0.5), "{f:?}");
         assert!(close(f.throttle, 0.75), "{f:?}");
         assert_eq!(f.brake, None);
+    }
+
+    #[test]
+    fn throttle_and_brake_together() {
+        // Heel-and-toe with two thumbs: both pedals held at once reach the raw input.
+        let l = ipad();
+        let mut t = TouchControls::default();
+        t.event(1, Phase::Start, on_pedal(l.throttle, 0.4), &l, Gate::Drive);
+        t.event(2, Phase::Start, on_pedal(l.brake, 0.8), &l, Gate::Drive);
+        let f = t.frame(&l);
+        assert!(close(f.throttle, 0.4), "{f:?}");
+        assert!(close(f.brake, 0.8), "{f:?}");
+        let mut r = RawInput::default();
+        assert!(!apply_to_raw(&f, &mut r, false, false));
+        assert!(
+            (r.throttle - 0.4).abs() < 1e-6 && (r.brake - 0.8).abs() < 1e-6,
+            "{r:?}"
+        );
+        assert!(r.analog_pedals && !r.direct_pedals);
     }
 
     #[test]

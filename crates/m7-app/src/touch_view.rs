@@ -1,16 +1,18 @@
 //! The touch layer in Bevy: on iOS or with `--touch` it reads the touch events into the
-//! finger tracking of `touch` and leaves this frame's `TouchFrame` for `gather_input`.
-//! Everywhere else it only inserts its resources, switched off, and runs no system.
+//! finger tracking of `touch`, leaves this frame's `TouchFrame` for `gather_input` and
+//! draws the controls over the HUD (bevy_ui). Everywhere else it only inserts its
+//! resources, switched off, and runs no system.
 
-use crate::touch::{gate, layout, Insets, Phase, TouchControls, TouchFrame, TouchLayout};
+use crate::touch::{
+    gate, layout, next_visible, Control, Gate, Insets, Phase, TouchControls, TouchFrame,
+    TouchLayout,
+};
 use crate::UiFlags;
 use bevy::input::touch::{TouchInput, TouchPhase};
 use bevy::prelude::*;
+use bevy::window::WindowFocused;
 
 /// The touch layer's switches and where its controls are.
-// (`visible`, `insets` and `scale` are read by the overlay and the HUD fit, which come with
-// the overlay.)
-#[allow(dead_code)]
 #[derive(Resource)]
 pub struct TouchMode {
     /// On iOS or with `--touch`.
@@ -62,13 +64,65 @@ impl Plugin for TouchPlugin {
         .init_resource::<TouchFrameRes>()
         .init_resource::<TouchState>();
         if enabled {
-            app.add_systems(
+            app.add_systems(Startup, spawn_overlay).add_systems(
                 Update,
-                track_touches
-                    .in_set(crate::Stage::Input)
-                    .before(crate::input::gather_input),
+                (
+                    (update_layout, touch_visibility, track_touches)
+                        .chain()
+                        .in_set(crate::Stage::Input)
+                        .before(crate::input::gather_input),
+                    draw_overlay.in_set(crate::Stage::Hud),
+                ),
             );
         }
+    }
+}
+
+/// What touches may do now. (The touch menu joins `gate`'s first argument with the menu.)
+fn current_gate(flags: &UiFlags) -> Gate {
+    gate(false, flags.help, flags.paused)
+}
+
+/// Keeps the layout on the HUD camera's viewport (the window, or the screenshot image;
+/// it ends above the telemetry panel), in logical points like the touch positions.
+pub fn update_layout(
+    mut mode: ResMut<TouchMode>,
+    cams: Query<&Camera, With<crate::camera::HudCamera>>,
+) {
+    let Some(size) = cams.single().ok().and_then(|c| c.logical_viewport_size()) else {
+        return;
+    };
+    let l = layout(size, mode.insets);
+    if mode.layout != l {
+        mode.layout = l;
+    }
+}
+
+/// Shows the overlay on a touch and hides it on other input: a key, a pad button, a stick
+/// past the left-stick deadzone `gather_input` uses (0.08). When the window loses focus
+/// (app to the background, Control Center) every finger lets go: iOS may never send the
+/// ends of the touches it took.
+pub fn touch_visibility(
+    mut mode: ResMut<TouchMode>,
+    mut state: ResMut<TouchState>,
+    mut touches: MessageReader<TouchInput>,
+    mut focus: MessageReader<WindowFocused>,
+    keys: Res<ButtonInput<KeyCode>>,
+    pads: Query<&Gamepad>,
+) {
+    if focus.read().any(|f| !f.focused) {
+        state.0.clear();
+    }
+    let touched = touches.read().any(|t| t.phase == TouchPhase::Started);
+    let other = keys.get_just_pressed().next().is_some()
+        || pads.iter().any(|p| {
+            p.get_just_pressed().next().is_some()
+                || p.left_stick().abs().max_element() > 0.08
+                || p.right_stick().abs().max_element() > 0.08
+        });
+    let v = next_visible(mode.visible, touched, other);
+    if mode.visible != v {
+        mode.visible = v;
     }
 }
 
@@ -82,7 +136,7 @@ pub fn track_touches(
     mode: Res<TouchMode>,
     flags: Res<UiFlags>,
 ) {
-    let g = gate(false, flags.help, flags.paused);
+    let g = current_gate(&flags);
     state.0.set_gate(g);
     for e in events.read() {
         let phase = match e.phase {
@@ -97,4 +151,466 @@ pub fn track_touches(
     let mut f = state.0.frame(&mode.layout);
     f.enabled = mode.enabled;
     frame.0 = f;
+}
+
+/// An overlay node standing for a control (pedals, shift buttons, handbrake, corner
+/// buttons).
+#[derive(Component)]
+pub struct TouchUi(pub Control);
+
+/// The fill inside a pedal, as tall as the pedal's travel.
+#[derive(Component)]
+pub(crate) struct PedalFill(Control);
+
+/// The steering marks: a ring round the touch-down point, a dot under the finger.
+#[derive(Component, Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum SteerMark {
+    Ring,
+    Dot,
+}
+
+/// Fill alpha of a control at rest and while held. Estimate: the road shows through at
+/// rest, a held control stands out.
+const IDLE_ALPHA: f32 = 0.25;
+const PRESSED_ALPHA: f32 = 0.5;
+/// Ring radius [pt]: the finger travel for full lock (`STEER_FULL_PT`), so the dot on the
+/// ring is full lock.
+const RING_R: f32 = crate::touch::STEER_FULL_PT;
+/// Dot radius [pt]. Estimate: about a fingertip (36 pt across, some 7 mm).
+const DOT_R: f32 = 18.0;
+/// Above the HUD's own nodes (which keep the default 0) and the 3D view; egui (menu,
+/// drawer, help) has its own camera, drawn after this one.
+const OVERLAY_Z: i32 = 10;
+
+/// A control's fill: the HUD panels' dark blue, so white labels read over sky and road.
+fn fill(pressed: bool) -> Color {
+    let a = if pressed { PRESSED_ALPHA } else { IDLE_ALPHA };
+    Color::srgba(0.05, 0.06, 0.10, a)
+}
+
+/// A control's outline, brighter while held (estimate, chosen by eye).
+fn edge(pressed: bool) -> Color {
+    Color::srgba(1.0, 1.0, 1.0, if pressed { 0.9 } else { 0.45 })
+}
+
+/// The overlay's nodes, placed each frame by `draw_overlay`.
+fn spawn_overlay(mut commands: Commands, mode: Res<TouchMode>) {
+    use crate::touch::Button;
+    let mut controls = vec![
+        (Control::Throttle, "GAS"),
+        (Control::Brake, "BRAKE"),
+        (Control::ShiftUp, "UP"),
+        (Control::ShiftDown, "DOWN"),
+        (Control::Handbrake, "HANDBRAKE"),
+    ];
+    controls.extend(mode.layout.buttons.iter().map(|(b, _)| {
+        let label = match b {
+            Button::Menu => "MENU",
+            Button::Help => "HELP",
+            Button::Camera => "CAM",
+            Button::Reset => "RESET",
+            Button::Pause => "PAUSE",
+        };
+        (Control::Button(*b), label)
+    }));
+    for (c, label) in controls {
+        let pedal = matches!(c, Control::Throttle | Control::Brake);
+        let size = if matches!(c, Control::Button(_)) {
+            13.0
+        } else {
+            17.0
+        };
+        commands
+            .spawn((
+                TouchUi(c),
+                Node {
+                    position_type: PositionType::Absolute,
+                    justify_content: JustifyContent::Center,
+                    align_items: if pedal {
+                        AlignItems::FlexStart
+                    } else {
+                        AlignItems::Center
+                    },
+                    padding: UiRect::top(px(if pedal { 10 } else { 0 })),
+                    border: UiRect::all(px(2)),
+                    border_radius: BorderRadius::all(px(10)),
+                    overflow: Overflow::clip(),
+                    ..default()
+                },
+                BackgroundColor(fill(false)),
+                BorderColor::all(edge(false)),
+                GlobalZIndex(OVERLAY_Z),
+                Visibility::Hidden,
+            ))
+            .with_children(|p| {
+                if pedal {
+                    // (Green for gas, red for brake, as the HUD's pedal bars; by eye.)
+                    let colour = if c == Control::Throttle {
+                        Color::srgba(0.25, 0.85, 0.35, 0.55)
+                    } else {
+                        Color::srgba(0.95, 0.30, 0.25, 0.55)
+                    };
+                    p.spawn((
+                        PedalFill(c),
+                        Node {
+                            position_type: PositionType::Absolute,
+                            left: px(0),
+                            right: px(0),
+                            bottom: px(0),
+                            height: percent(0),
+                            ..default()
+                        },
+                        BackgroundColor(colour),
+                    ));
+                }
+                p.spawn((
+                    Text::new(label),
+                    TextFont {
+                        font_size: size.into(),
+                        ..default()
+                    },
+                    TextColor(Color::WHITE),
+                ));
+            });
+    }
+    for (m, r) in [(SteerMark::Ring, RING_R), (SteerMark::Dot, DOT_R)] {
+        let ring = m == SteerMark::Ring;
+        commands.spawn((
+            m,
+            Node {
+                position_type: PositionType::Absolute,
+                width: px(2.0 * r),
+                height: px(2.0 * r),
+                border: UiRect::all(px(if ring { 3 } else { 0 })),
+                border_radius: BorderRadius::MAX,
+                ..default()
+            },
+            BackgroundColor(if ring {
+                Color::NONE
+            } else {
+                Color::srgba(1.0, 1.0, 1.0, 0.6)
+            }),
+            BorderColor::all(Color::srgba(1.0, 1.0, 1.0, 0.5)),
+            GlobalZIndex(OVERLAY_Z),
+            Visibility::Hidden,
+        ));
+    }
+}
+
+/// Assigns only on a change, so an overlay at rest does not lay the UI out again.
+fn set<T: PartialEq>(slot: &mut T, v: T) {
+    if *slot != v {
+        *slot = v;
+    }
+}
+
+fn shown(on: bool) -> Visibility {
+    if on {
+        Visibility::Inherited
+    } else {
+        Visibility::Hidden
+    }
+}
+
+/// Places the overlay on the current layout and shows what is held. Positions are in
+/// points divided by the HUD scale, which `UiScale` multiplies back. Everything hides
+/// while the overlay is hidden; the driving controls also while paused or under a menu or
+/// the help picture, the corner buttons only under those (they cover the screen).
+#[allow(clippy::type_complexity)]
+pub fn draw_overlay(
+    mode: Res<TouchMode>,
+    state: Res<TouchState>,
+    frame: Res<TouchFrameRes>,
+    flags: Res<UiFlags>,
+    mut nodes: Query<(
+        &TouchUi,
+        &mut Node,
+        &mut BackgroundColor,
+        &mut BorderColor,
+        &mut Visibility,
+    )>,
+    mut fills: Query<(&PedalFill, &mut Node), Without<TouchUi>>,
+    mut marks: Query<
+        (&SteerMark, &mut Node, &mut Visibility),
+        (Without<TouchUi>, Without<PedalFill>),
+    >,
+) {
+    let g = current_gate(&flags);
+    let k = mode.scale;
+    for (t, mut n, mut bg, mut border, mut v) in &mut nodes {
+        let on = mode.visible
+            && match t.0 {
+                Control::Button(_) => g != Gate::Off,
+                _ => g == Gate::Drive,
+            };
+        set(&mut *v, shown(on));
+        let r = mode.layout.rect(t.0);
+        set(&mut n.left, px(r.min.x / k));
+        set(&mut n.top, px(r.min.y / k));
+        set(&mut n.width, px(r.width() / k));
+        set(&mut n.height, px(r.height() / k));
+        let held = state.0.held(t.0);
+        set(&mut bg.0, fill(held));
+        set(&mut *border, BorderColor::all(edge(held)));
+    }
+    for (p, mut n) in &mut fills {
+        let travel = match p.0 {
+            Control::Throttle => frame.0.throttle,
+            _ => frame.0.brake,
+        };
+        set(&mut n.height, percent(100.0 * travel.unwrap_or(0.0) as f32));
+    }
+    let points = frame
+        .0
+        .steer_points
+        .filter(|_| mode.visible && g == Gate::Drive);
+    for (m, mut n, mut v) in &mut marks {
+        set(&mut *v, shown(points.is_some()));
+        if let Some((down, at)) = points {
+            let (c, r) = match m {
+                SteerMark::Ring => (down, RING_R),
+                SteerMark::Dot => (at, DOT_R),
+            };
+            set(&mut n.left, px((c.x - r) / k));
+            set(&mut n.top, px((c.y - r) / k));
+            set(&mut n.width, px(2.0 * r / k));
+            set(&mut n.height, px(2.0 * r / k));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::touch::{Button, PEDAL_H};
+
+    /// A headless app with the touch layer's input-side systems and its overlay (no
+    /// window, no renderer).
+    fn app() -> App {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .add_message::<TouchInput>()
+            .add_message::<WindowFocused>()
+            .init_resource::<ButtonInput<KeyCode>>()
+            .insert_resource(UiFlags {
+                help: false,
+                paused: false,
+                autodrive: false,
+                frozen: false,
+            })
+            .insert_resource(TouchMode {
+                enabled: true,
+                visible: false,
+                insets: crate::touch::IPAD_LANDSCAPE_INSETS,
+                layout: layout(START_SCREEN, crate::touch::IPAD_LANDSCAPE_INSETS),
+                scale: 1.0,
+            })
+            .init_resource::<TouchFrameRes>()
+            .init_resource::<TouchState>()
+            .add_systems(Startup, spawn_overlay)
+            .add_systems(
+                Update,
+                (touch_visibility, track_touches, draw_overlay).chain(),
+            );
+        app.update();
+        app
+    }
+
+    fn touch(app: &mut App, id: u64, phase: TouchPhase, at: Vec2) {
+        app.world_mut().write_message(TouchInput {
+            phase,
+            position: at,
+            window: Entity::PLACEHOLDER,
+            force: None,
+            id,
+        });
+    }
+
+    fn visible(app: &mut App) -> bool {
+        app.world().resource::<TouchMode>().visible
+    }
+
+    /// The overlay node of `c`: its node, fill colour and visibility.
+    fn node_of(app: &mut App, c: Control) -> (Node, Color, Visibility) {
+        let mut q = app
+            .world_mut()
+            .query::<(&TouchUi, &Node, &BackgroundColor, &Visibility)>();
+        let (_, n, bg, v) = q
+            .iter(app.world())
+            .find(|(t, ..)| t.0 == c)
+            .unwrap_or_else(|| panic!("no node for {c:?}"));
+        (n.clone(), bg.0, *v)
+    }
+
+    fn all_controls(app: &App) -> Vec<Control> {
+        let l = app.world().resource::<TouchMode>().layout;
+        let mut all = vec![
+            Control::Throttle,
+            Control::Brake,
+            Control::ShiftUp,
+            Control::ShiftDown,
+            Control::Handbrake,
+        ];
+        all.extend(l.buttons.iter().map(|b| Control::Button(b.0)));
+        all
+    }
+
+    #[test]
+    fn a_touch_shows_and_a_key_hides() {
+        let mut app = app();
+        assert!(!visible(&mut app));
+        touch(&mut app, 1, TouchPhase::Started, Vec2::new(300.0, 500.0));
+        app.update();
+        assert!(visible(&mut app));
+        // Moving and lifting the finger changes nothing.
+        touch(&mut app, 1, TouchPhase::Ended, Vec2::new(300.0, 500.0));
+        app.update();
+        assert!(visible(&mut app));
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::ArrowUp);
+        app.update();
+        assert!(!visible(&mut app));
+        // Held, the key is not pressed again: nothing changes until the next touch.
+        app.update();
+        assert!(!visible(&mut app));
+    }
+
+    #[test]
+    fn focus_loss_lets_every_finger_go() {
+        let mut app = app();
+        let l = app.world().resource::<TouchMode>().layout;
+        touch(&mut app, 1, TouchPhase::Started, l.throttle.center());
+        touch(&mut app, 2, TouchPhase::Started, l.steer.center());
+        app.update();
+        assert!(app.world().resource::<TouchFrameRes>().0.throttle.is_some());
+        // The app goes to the background: no `Ended` ever comes for those fingers.
+        app.world_mut().write_message(WindowFocused {
+            window: Entity::PLACEHOLDER,
+            focused: false,
+        });
+        app.update();
+        let f = app.world().resource::<TouchFrameRes>().0;
+        assert_eq!((f.throttle, f.steer), (None, None), "{f:?}");
+        assert!(!app
+            .world()
+            .resource::<TouchState>()
+            .0
+            .held(Control::Throttle));
+    }
+
+    #[test]
+    fn overlay_sits_on_the_layout() {
+        let mut app = app();
+        touch(&mut app, 9, TouchPhase::Started, Vec2::new(1.0, 1.0));
+        touch(&mut app, 9, TouchPhase::Ended, Vec2::new(1.0, 1.0));
+        app.update();
+        let l = app.world().resource::<TouchMode>().layout;
+        for c in all_controls(&app) {
+            let (n, _, v) = node_of(&mut app, c);
+            let r = l.rect(c);
+            assert_eq!(n.position_type, PositionType::Absolute);
+            assert_eq!((n.left, n.top), (px(r.min.x), px(r.min.y)), "{c:?}");
+            assert_eq!(
+                (n.width, n.height),
+                (px(r.width()), px(r.height())),
+                "{c:?}"
+            );
+            assert_eq!(v, Visibility::Inherited, "{c:?}");
+        }
+        // With a HUD scale the nodes are laid out in scaled units (UiScale multiplies back).
+        app.world_mut().resource_mut::<TouchMode>().scale = 2.0;
+        app.update();
+        let (n, ..) = node_of(&mut app, Control::Throttle);
+        assert_eq!(n.left, px(l.throttle.min.x / 2.0));
+        assert_eq!(n.width, px(l.throttle.width() / 2.0));
+    }
+
+    #[test]
+    fn pressed_pedal_fills_to_its_travel() {
+        let mut app = app();
+        let l = app.world().resource::<TouchMode>().layout;
+        let idle = node_of(&mut app, Control::Throttle).1;
+        // A quarter of the way down from the top: three quarters of the travel.
+        let at = Vec2::new(l.throttle.center().x, l.throttle.min.y + 0.25 * PEDAL_H);
+        touch(&mut app, 1, TouchPhase::Started, at);
+        app.update();
+        let pressed = node_of(&mut app, Control::Throttle).1;
+        assert_eq!(idle.alpha(), IDLE_ALPHA);
+        assert_eq!(pressed.alpha(), PRESSED_ALPHA);
+        assert_eq!(node_of(&mut app, Control::Brake).1.alpha(), IDLE_ALPHA);
+        let mut q = app.world_mut().query::<(&PedalFill, &Node)>();
+        let fills: Vec<(Control, Val)> =
+            q.iter(app.world()).map(|(p, n)| (p.0, n.height)).collect();
+        assert!(
+            fills.contains(&(Control::Throttle, percent(75.0))),
+            "{fills:?}"
+        );
+        assert!(fills.contains(&(Control::Brake, percent(0.0))), "{fills:?}");
+        // Lifted: back to idle and empty.
+        touch(&mut app, 1, TouchPhase::Ended, at);
+        app.update();
+        assert_eq!(node_of(&mut app, Control::Throttle).1.alpha(), IDLE_ALPHA);
+    }
+
+    #[test]
+    fn steering_marks_follow_the_finger() {
+        let mut app = app();
+        let mark = |app: &mut App, m: SteerMark| {
+            let mut q = app.world_mut().query::<(&SteerMark, &Node, &Visibility)>();
+            let (_, n, v) = q.iter(app.world()).find(|(k, ..)| **k == m).unwrap();
+            (n.clone(), *v)
+        };
+        app.update();
+        assert_eq!(mark(&mut app, SteerMark::Ring).1, Visibility::Hidden);
+        touch(&mut app, 1, TouchPhase::Started, Vec2::new(300.0, 500.0));
+        touch(&mut app, 1, TouchPhase::Moved, Vec2::new(340.0, 510.0));
+        app.update();
+        let (ring, rv) = mark(&mut app, SteerMark::Ring);
+        let (dot, dv) = mark(&mut app, SteerMark::Dot);
+        assert_eq!((rv, dv), (Visibility::Inherited, Visibility::Inherited));
+        // Centred on the touch-down point and on the finger.
+        assert_eq!(ring.left, px(300.0 - RING_R));
+        assert_eq!(ring.top, px(500.0 - RING_R));
+        assert_eq!(dot.left, px(340.0 - DOT_R));
+        assert_eq!(dot.top, px(510.0 - DOT_R));
+        touch(&mut app, 1, TouchPhase::Ended, Vec2::new(340.0, 510.0));
+        app.update();
+        assert_eq!(mark(&mut app, SteerMark::Dot).1, Visibility::Hidden);
+    }
+
+    #[test]
+    fn gates_hide_what_cannot_be_used() {
+        let mut app = app();
+        touch(&mut app, 9, TouchPhase::Started, Vec2::new(1.0, 1.0));
+        touch(&mut app, 9, TouchPhase::Ended, Vec2::new(1.0, 1.0));
+        app.update();
+        let shown = |app: &mut App, c: Control| node_of(app, c).2 != Visibility::Hidden;
+        // Paused: only the corner buttons.
+        app.world_mut().resource_mut::<UiFlags>().paused = true;
+        app.update();
+        assert!(!shown(&mut app, Control::Throttle));
+        assert!(!shown(&mut app, Control::Handbrake));
+        assert!(!shown(&mut app, Control::ShiftUp));
+        assert!(shown(&mut app, Control::Button(Button::Pause)));
+        // Help open: nothing (the help picture covers the screen).
+        app.world_mut().resource_mut::<UiFlags>().help = true;
+        app.update();
+        for c in all_controls(&app) {
+            assert!(!shown(&mut app, c), "{c:?}");
+        }
+        // Driving again, but hidden by a key press: nothing.
+        {
+            let mut f = app.world_mut().resource_mut::<UiFlags>();
+            f.help = false;
+            f.paused = false;
+        }
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::KeyW);
+        app.update();
+        for c in all_controls(&app) {
+            assert!(!shown(&mut app, c), "{c:?}");
+        }
+    }
 }
