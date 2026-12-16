@@ -146,10 +146,12 @@ pressures. The city car's setups live in a `city-car` folder inside the setups f
 ### The cup hatchback
 
 A club racer built from a small family hatchback: the interior is bare painted metal in
-the livery's colour, a welded cage runs round the cabin, and the one seat sits low and
-far back on the left. From the cockpit view you look over a small deep-dish wheel (it
-turns with the steering, three turns lock to lock) at a plain black dash with one large
-rev counter in its pod: 0 to 8000 rpm, red from 6900, and a row of five shift lights
+the livery's colour, a welded cage runs round the cabin and the roof's inside is pale
+primer, and the one seat is on the left. The cockpit view is from a seated driver's eyes
+(0.75 m over the race seat's base, the helmet just under the roof): the road shows over
+the scuttle and over the rim of a small, low deep-dish wheel (330 mm; it turns with the
+steering, three turns lock to lock), and through the wheel's upper half you read a plain
+black pod on the dash with one large rev counter: 0 to 8000 rpm, red from 6900, and a row of five shift lights
 above it that come on from the left, green, amber, then red 400 rpm below the limiter
 (6800 rpm with the cup engine's 7200). The tall gear lever goes where the gearbox is. The HUD's dials match:
 speedometer to 240 km/h, rev counter to 8000, five gears.

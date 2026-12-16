@@ -347,8 +347,12 @@ pub fn build_driven_cup(colour: usize) -> (VehicleMesh, MeshBuilder) {
             continue;
         }
         let same = b.col[t..t + 3].iter().all(|x| *x == c);
+        // (The headlining, over the windows' tops, in a pale grey primer: the cockpit
+        // view's top band behind the HUD's status line stays light.)
+        let high = b.pos[t..t + 3].iter().all(|p| p[1] > 1.12);
         let repaint = match c {
             _ if !same => None,
+            x if x == CUP_CABIN && high => Some(CUP_LINING),
             x if x == CUP_CABIN => Some(shade(main, 0.92)),
             x if x == floor => Some(shade(main, 0.7)),
             x if x == CUP_CAGE => Some(x),
@@ -4146,6 +4150,8 @@ fn sport_saloon(vm: &mut VehicleMesh, paint: [f32; 4]) {
 
 /// The cup hatchback's bare cabin (floor, inner panels) and its roll cage.
 const CUP_CABIN: [f32; 4] = [0.30, 0.31, 0.33, 1.0];
+/// The driven cup hatchback's headlining: the roof's inside left in pale grey primer.
+const CUP_LINING: [f32; 4] = [0.78, 0.78, 0.76, 1.0];
 const CUP_CAGE: [f32; 4] = [0.86, 0.87, 0.86, 1.0];
 /// The white of its liveries, number panels and wheels.
 const CUP_WHITE: [f32; 4] = [0.93, 0.93, 0.91, 1.0];

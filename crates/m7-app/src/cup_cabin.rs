@@ -31,16 +31,24 @@ pub const SEAT_Z: f32 = 0.36;
 /// `cup_hatchback_drawn_where_physics_says` holds this to it.
 pub const MODEL_OFFSET: [f32; 2] = [0.079, 0.024];
 
-/// The driver's eyes in the model's frame: a race seat, low and back (0.65 m over the
-/// cushion, the helmet's top 0.1 m under the cage's roof bars), 0.5 m behind the steering
-/// wheel's centre.
-pub const EYE_MODEL: Vec3 = Vec3::new(-0.21, 1.02, -SEAT_Z);
+/// The race seat's base (the bottom of the bucket, on its floor mounts) in the model's
+/// frame [m] and the seated eye height over it: an average man sits with his eyes about
+/// 0.75 m over the seat's base (hip point some 0.10 m up, back reclined about 20 deg).
+pub const SEAT_BASE_Y: f32 = 0.33;
+pub const EYE_OVER_SEAT: f32 = 0.75;
+
+/// The driver's eyes in the model's frame: over the race seat (`SEAT_BASE_Y` +
+/// `EYE_OVER_SEAT`), back between the B pillars; the helmet's top (about 0.14 m over the
+/// eyes) clears the roof skin (1.29 m there) by 0.07 m and passes under the cage's roof
+/// hoop just behind. 0.5 m behind the steering wheel's centre.
+pub const EYE_MODEL: Vec3 = Vec3::new(-0.21, SEAT_BASE_Y + EYE_OVER_SEAT, -SEAT_Z);
 
 /// The same in the chassis frame (`cars::CarCamera::eye`).
 pub const EYE: [f32; 3] = [EYE_MODEL.x + MODEL_OFFSET[0], EYE_MODEL.y + MODEL_OFFSET[1], EYE_MODEL.z];
 
-/// The column's rise from level [deg], the rim's outer radius (a 330 mm wheel), its half
-/// thickness and how far the spokes dish forward of the rim [m].
+/// The column's rise from level [deg], the rim's outer radius (a 330 mm wheel, the usual
+/// 320-350 mm of a race wheel), its half thickness and how far the spokes dish forward of
+/// the rim [m].
 const COLUMN_DEG: f32 = 18.0;
 pub const WHEEL_R: f32 = 0.165;
 const WHEEL_RIM: f32 = 0.014;
@@ -55,11 +63,14 @@ fn frame(axis: Vec3, up: Vec3) -> Quat {
 
 /// The steering wheel's place: the centre of its rim, the column's axis (towards the
 /// driver: back and up) and the wheel's frame at rest (X along the axis, +Y up the rim).
-/// Where the prop's fixed wheel was (`vehicles::CUP_WHEEL_HUB`), a little nearer the driver.
+/// Lower than the prop's fixed wheel (`vehicles::CUP_WHEEL_HUB`) and a little nearer the
+/// driver: a race seat's wheel sits low, the rim's top (0.96 m) under the sight line from
+/// the eyes over the scuttle to the road (12 deg down), so the road shows over it and the
+/// rev counter through its upper half.
 pub fn wheel_place() -> (Vec3, Vec3, Quat) {
     let a = COLUMN_DEG.to_radians();
     let axis = Vec3::new(-a.cos(), a.sin(), 0.0);
-    (Vec3::new(0.29, 0.885, -SEAT_Z), axis, frame(axis, Vec3::Y))
+    (Vec3::new(0.29, 0.80, -SEAT_Z), axis, frame(axis, Vec3::Y))
 }
 
 /// The small deep-dish wheel in its own frame: a thick round suede rim, three flat
@@ -126,7 +137,9 @@ const REV_R: f32 = 0.058;
 
 /// The instrument pod's face: its centre plane faces the driver's eyes (leaning back).
 fn pod_frame() -> (Vec3, Quat) {
-    let c = Vec3::new(0.505, 0.905, -SEAT_Z);
+    // (Low on the dashboard: its top under the sight line over the scuttle, its face
+    // seen through the wheel's upper half.)
+    let c = Vec3::new(0.505, 0.86, -SEAT_Z);
     let n = (EYE_MODEL - c).normalize();
     (c, frame(n, Vec3::Y))
 }
@@ -151,7 +164,7 @@ pub fn rev_place() -> (Vec3, Vec3, Quat) {
 pub fn shift_lamps() -> [(Vec3, Vec3); 5] {
     let (c, f) = pod_frame();
     let (up, left, n) = (f * Vec3::Y, f * Vec3::Z, f * Vec3::X);
-    std::array::from_fn(|k| (c + up * 0.075 + left * (0.040 * (2.0 - k as f32)) + n * 0.004, n))
+    std::array::from_fn(|k| (c + up * 0.068 + left * (0.032 * (2.0 - k as f32)) + n * 0.004, n))
 }
 
 /// The speed from which shift lamp `k` (0..5, left to right) is lit: the last 1000 rpm
@@ -193,7 +206,7 @@ pub fn pod(max: f32, red: f32) -> MeshBuilder {
     let (c, f) = pod_frame();
     let n = f * Vec3::X;
     b.colour = POD;
-    b.cuboid(c - n * 0.035 + (f * Vec3::Y) * 0.01, Vec3::new(0.035, 0.105, 0.125), f);
+    b.cuboid(c - n * 0.035 + (f * Vec3::Y) * 0.005, Vec3::new(0.035, 0.080, 0.095), f);
     // The face, a disc of 20 sides.
     let face = c - (f * Vec3::Y) * 0.006;
     let at = |a: f32, r: f32, lift: f32| face + n * lift + f * Vec3::new(0.0, a.cos() * r, -a.sin() * r);

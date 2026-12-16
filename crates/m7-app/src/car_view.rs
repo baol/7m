@@ -2201,4 +2201,204 @@ mod tests {
         assert!((turned - half).abs() < 0.05 * half, "wheel turned {turned} rad, want {half}");
         assert!(lifted > 10 && lift_max > 0.01, "inside rear drawn off the ground in {lifted} frames, up to {lift_max:.3} m");
     }
+
+    /// What the player sees of the cup hatchback's body roll and pitch, next to the
+    /// physics': the car as `--car cup-hatchback` builds it (the same parameters as
+    /// `CarParams::cup_hatchback()`, on slicks), steady on the lot's 16 m circle at 0.9 to
+    /// 1.2 g with the steering in directly, on the steering keys at speed, and in a stop
+    /// from 100 km/h. The drawn body is the chassis (no roll added or doubled); the
+    /// numbers are printed (`--nocapture`) for the report.
+    #[test]
+    fn cup_hatchback_roll_as_drawn() {
+        let mut app = app(CarKind::CupHatchback);
+        {
+            let sim = &app.world().resource::<SimRes>().0;
+            let built = format!("{:?}", sim.car.params());
+            let p = m7_physics::CarParams::cup_hatchback();
+            assert_eq!(built, format!("{p:?}"), "the app's cup hatchback is the physics crate's");
+            assert_eq!(crate::tuning::cup_tyres(sim.car.params()), Some(crate::tuning::CupTyres::Slick));
+        }
+        // Roll (+: right side down) and pitch (+: nose up) of a rotation [deg].
+        let rp = |q: Quat| {
+            let (z, x) = (q * Vec3::Z, q * Vec3::X);
+            ((-z.y).asin().to_degrees(), x.y.asin().to_degrees())
+        };
+        // One frame: (lat g, long g, physics roll, drawn roll, drawn roll against the wheel
+        // centres' lines, physics pitch, drawn pitch, inside rear tyre off the ground [mm]).
+        let sample = |app: &mut App| {
+            let w = app.world_mut();
+            let mut q = w.query_filtered::<&Transform, With<CarRoot>>();
+            let root = *q.single(w).unwrap();
+            let mut q = w.query::<(&WheelVis, &Transform)>();
+            let mut wc = [Vec3::ZERO; 4];
+            for (wv, t) in q.iter(w) {
+                wc[wv.0] = t.translation;
+            }
+            let sim = &w.resource::<SimRes>().0;
+            let tl = *sim.car.telemetry();
+            let (pr, pp) = rp(iso_to_transform(&sim.car.chassis_pose()).rotation);
+            let (dr, dp) = rp(root.rotation);
+            // The wheel centres' lines' lean across the car (+: right side down).
+            let right = root.rotation * Vec3::Z;
+            let axle = |l: Vec3, r: Vec3| {
+                let d = r - l;
+                (-(d.y) / d.dot(right).abs().max(1e-3)).atan().to_degrees()
+            };
+            let wheels = 0.5 * (axle(wc[0], wc[1]) + axle(wc[2], wc[3]));
+            let r = sim.car.params().tyre_rear.radius;
+            let lift = [2usize, 3].map(|i| (wc[i].y as f64 - r) * 1000.0);
+            (tl.lat_g, tl.long_g, pr as f64, dr as f64, (dr - wheels) as f64, pp as f64, dp as f64, lift)
+        };
+        let step = |app: &mut App, raw: &RawInput| {
+            {
+                let mut sim = app.world_mut().resource_mut::<SimRes>();
+                for _ in 0..17 {
+                    sim.0.tick(raw);
+                }
+            }
+            app.update();
+        };
+        let drive = |sim: &mut Sim, want: f64, c: [f64; 2], radius: f64| {
+            let p = sim.car.chassis_pose().translation.vector;
+            let th = (p.z - c[1]).atan2(p.x - c[0]);
+            let v = sim.car.telemetry().speed;
+            let a = th + (0.6 * v).max(6.0) / radius;
+            let target = m7_physics::nalgebra::Point3::new(c[0] + radius * a.cos(), 0.0, c[1] + radius * a.sin());
+            let l = sim.car.chassis_pose().inverse_transform_point(&target);
+            let d2 = (l.x * l.x + l.z * l.z).max(1.0);
+            let lock = sim.car.info().full_lock_deg.abs().to_radians();
+            let steer = (1.2 * (2.0 * l.z / d2 * sim.car.params().wheelbase).atan() / lock).clamp(-1.0, 1.0);
+            let e = want - v;
+            if sim.car.telemetry().gear == 1 && sim.car.telemetry().rpm > 6500.0 {
+                sim.queue_shift(true);
+            }
+            RawInput {
+                steer,
+                throttle: (0.25 + 0.6 * e).clamp(0.0, 1.0),
+                brake: (-0.3 * e).clamp(0.0, 1.0),
+                direct_steer: true,
+                direct_pedals: true,
+                ..Default::default()
+            }
+        };
+        let (c, radius) = {
+            let w = app.world_mut();
+            let mut sim = w.resource_mut::<SimRes>();
+            let c = sim.0.layout.circle_centre;
+            sim.0.teleport([c[0] - 8.0, c[1] - 16.0], 0.0);
+            (c, 16.0)
+        };
+        println!("cup hatchback body roll, as drawn and in the physics (deg; + right side down); 16 m circle, right-hand");
+        let mut worst = 0.0f64;
+        for want in [11.5, 12.5, 13.3] {
+            let mut acc = Vec::new();
+            for frame in 0..60 * 10 {
+                let raw = {
+                    let mut sim = app.world_mut().resource_mut::<SimRes>();
+                    drive(&mut sim.0, want, c, radius)
+                };
+                step(&mut app, &raw);
+                let s = sample(&mut app);
+                worst = worst.max((s.2 - s.3).abs());
+                if frame >= 60 * 7 {
+                    acc.push(s);
+                }
+            }
+            let n = acc.len() as f64;
+            let m = |f: &dyn Fn(&(f64, f64, f64, f64, f64, f64, f64, [f64; 2])) -> f64| acc.iter().map(f).sum::<f64>() / n;
+            let (g, pr, dr, dw) = (m(&|s| s.0.abs()), m(&|s| s.2), m(&|s| s.3), m(&|s| s.4));
+            let lift = acc.iter().map(|s| s.7[1].max(s.7[0])).fold(f64::MIN, f64::max);
+            println!(
+                "  {:.0} km/h: {g:.2} g; physics chassis roll {pr:+.2} ({:.2} deg/g); drawn body to the road {dr:+.2}, to the wheel centres' lines {dw:+.2}; inside rear tyre up to {lift:.0} mm off the ground",
+                want * 3.6,
+                pr.abs() / g
+            );
+        }
+        // On the keys at 50 km/h: the left steering key held (the keyboard's shaping), on
+        // open tarmac (the circle it runs clears the lot's kerbs, poles and walls).
+        {
+            let mut sim = app.world_mut().resource_mut::<SimRes>();
+            sim.0.teleport([-85.0, 26.0], 0.0);
+        }
+        let mut t = 0.0;
+        let mut acc = Vec::new();
+        while t < 14.0 {
+            let (v, gear, rpm) = {
+                let sim = &app.world().resource::<SimRes>().0;
+                (sim.car.telemetry().speed, sim.car.telemetry().gear, sim.car.telemetry().rpm)
+            };
+            if gear == 1 && rpm > 6500.0 {
+                app.world_mut().resource_mut::<SimRes>().0.queue_shift(true);
+            }
+            let keys = t > 6.0;
+            let raw = RawInput {
+                steer: if keys { -1.0 } else { 0.0 },
+                throttle: (0.25 + 0.6 * (50.0 / 3.6 - v)).clamp(0.0, 1.0),
+                direct_pedals: true,
+                ..Default::default()
+            };
+            step(&mut app, &raw);
+            t += 1.0 / 60.0;
+            let s = sample(&mut app);
+            worst = worst.max((s.2 - s.3).abs());
+            if t > 9.0 {
+                acc.push(s);
+            }
+            if t > 6.0 && std::env::var_os("M7_TRACE").is_some() && ((t * 60.0) as usize) % 10 == 0 {
+                let sim = &app.world().resource::<SimRes>().0;
+                let p = sim.car.chassis_pose().translation.vector;
+                let tl = sim.car.telemetry();
+                println!("    t {t:.2} at ({:.1}, {:.1}) {:.0} km/h steer {:.3} lat {:.2} g roll {:+.1} underbody {:.0} N fz {:?}", p.x, p.z, tl.speed * 3.6, sim.controls.steer, tl.lat_g, s.2, tl.underbody_force, tl.wheels.map(|w| w.fz.round()));
+            }
+        }
+        let gmax = acc.iter().map(|s| s.0.abs()).fold(0.0, f64::max);
+        let rmax = acc.iter().map(|s| s.2.abs()).fold(0.0, f64::max);
+        let lift = acc.iter().map(|s| s.7[0].max(s.7[1])).fold(f64::MIN, f64::max);
+        println!("  left steering key held from 50 km/h (3 s on): up to {gmax:.2} g, chassis roll up to {rmax:.2} deg, inside rear tyre up to {lift:.0} mm off the ground");
+        // A stop from 100 km/h.
+        {
+            let mut sim = app.world_mut().resource_mut::<SimRes>();
+            sim.0.teleport([-90.0, 26.0], 0.0);
+        }
+        let (mut t, mut braking, mut acc) = (0.0, false, Vec::new());
+        while t < 30.0 {
+            let (v, gear, rpm) = {
+                let sim = &app.world().resource::<SimRes>().0;
+                (sim.car.telemetry().speed, sim.car.telemetry().gear, sim.car.telemetry().rpm)
+            };
+            if (1..5).contains(&gear) && rpm > 6800.0 && !braking {
+                app.world_mut().resource_mut::<SimRes>().0.queue_shift(true);
+            }
+            braking |= v > 100.0 / 3.6;
+            if braking && v < 0.5 {
+                break;
+            }
+            let raw = RawInput {
+                throttle: if braking { 0.0 } else { 1.0 },
+                brake: if braking { 1.0 } else { 0.0 },
+                steer: {
+                    let sim = &app.world().resource::<SimRes>().0;
+                    let p = sim.car.chassis_pose().translation.vector;
+                    (-(p.z - 26.0) * 0.1).clamp(-0.2, 0.2)
+                },
+                direct_steer: true,
+                direct_pedals: true,
+                ..Default::default()
+            };
+            step(&mut app, &raw);
+            t += 1.0 / 60.0;
+            let s = sample(&mut app);
+            worst = worst.max((s.5 - s.6).abs());
+            if braking && v > 5.0 {
+                acc.push(s);
+            }
+        }
+        let n = acc.len().max(1) as f64;
+        let g = acc.iter().map(|s| -s.1).sum::<f64>() / n;
+        let pitch = acc.iter().map(|s| s.5).sum::<f64>() / n;
+        let dpitch = acc.iter().map(|s| s.6).sum::<f64>() / n;
+        println!("  stop from 100 km/h: mean {g:.2} g; physics pitch {pitch:+.2} deg (nose down negative; {:.2} deg/g), drawn {dpitch:+.2}", pitch.abs() / g.max(1e-3));
+        println!("  largest difference drawn - physics over the run: {worst:.4} deg");
+        assert!(worst < 0.01, "the drawn body is the physics chassis: {worst} deg apart");
+    }
 }
