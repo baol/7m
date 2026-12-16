@@ -48,7 +48,11 @@ pub(crate) fn gather_input(
     mut exit: MessageWriter<AppExit>,
     mut rstick_held: Local<bool>,
     choice: Res<crate::cars::CarChoice>,
-    touch: Res<crate::touch_view::TouchFrameRes>,
+    // (One parameter for the two: a system takes at most 16.)
+    (touch, menu): (
+        Res<crate::touch_view::TouchFrameRes>,
+        Res<crate::touch_menu::TouchMenu>,
+    ),
 ) {
     // Note mode: no driving, no shifts or resets queued, no toggles (the keys type the
     // notes); the wheel is still read so no button press is left over for afterwards.
@@ -306,7 +310,8 @@ pub(crate) fn gather_input(
     if help {
         flags.help = !flags.help;
     }
-    if just(Action::Pause) || touch.0.pause {
+    // (Not while the touch menu is open: it holds the pause until it closes.)
+    if (just(Action::Pause) || touch.0.pause) && !menu.open {
         flags.paused = !flags.paused;
     }
     if just(Action::Mute) {
@@ -568,6 +573,7 @@ mod tests {
         w.init_resource::<Messages<bevy::app::AppExit>>();
         w.insert_resource(crate::cars::CarChoice { persist: false });
         w.insert_resource(crate::touch_view::TouchFrameRes::default());
+        w.init_resource::<crate::touch_menu::TouchMenu>();
         w
     }
 
@@ -637,6 +643,24 @@ mod tests {
         assert_eq!(sim.scene, SceneId::Lot);
         assert!(!at_start(sim));
         assert!(!cones_back(sim));
+    }
+
+    /// The pause key toggles the pause, but not while the touch menu is open (the game
+    /// would run under it).
+    #[test]
+    fn pause_key_waits_for_the_touch_menu() {
+        use bevy::prelude::{KeyCode, Mut};
+        let mut w = world(crate::sim::Sim::new());
+        press(&mut w, KeyCode::KeyP);
+        assert!(w.resource::<crate::UiFlags>().paused);
+        press(&mut w, KeyCode::KeyP);
+        assert!(!w.resource::<crate::UiFlags>().paused);
+        w.resource_scope(|w, mut m: Mut<crate::touch_menu::TouchMenu>| {
+            m.open(&mut w.resource_mut::<crate::UiFlags>())
+        });
+        press(&mut w, KeyCode::KeyP);
+        assert!(w.resource::<crate::UiFlags>().paused, "still paused");
+        assert!(w.resource::<crate::touch_menu::TouchMenu>().open);
     }
 
     #[test]

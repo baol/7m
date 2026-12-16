@@ -65,15 +65,15 @@ pub enum MenuOutcome {
 }
 
 /// Does `item` to the sim (the choice of car saved unless `persist` is off) and says what
-/// the menu does next. An error (a scene that cannot be loaded) changes nothing; the
-/// caller shows it and the menu stays.
+/// the menu does next. On an error the caller shows it and the menu stays: a scene that
+/// cannot be loaded changes nothing; a car whose choice cannot be saved is changed all the
+/// same.
 pub fn activate(item: MenuItem, sim: &mut Sim, persist: bool) -> Result<MenuOutcome, String> {
     Ok(match item {
         MenuItem::Car(k) => {
-            // (Only the save can fail; the car is changed all the same.)
-            if let Err(e) = crate::input::choose_car(sim, k, persist) {
-                warn!("{e}");
-            }
+            // (Only the save can fail: the car is changed all the same, and the menu stays
+            // open on it so the error is seen.)
+            crate::input::choose_car(sim, k, persist).inspect_err(|e| warn!("{e}"))?;
             MenuOutcome::Resume
         }
         MenuItem::Scene(id) => {
@@ -105,6 +105,17 @@ pub struct TouchMenu {
     pub open: bool,
     pub sel: usize,
     paused_by_menu: bool,
+    /// A controller has moved the selection since the menu opened: only then is it drawn
+    /// (a touch player sees no second highlight).
+    nav_used: bool,
+}
+
+/// The row the selection starts on: the current car's.
+pub fn start_row(items: &[MenuItem], kind: CarKind) -> usize {
+    items
+        .iter()
+        .position(|i| *i == MenuItem::Car(kind))
+        .unwrap_or(0)
 }
 
 impl TouchMenu {
@@ -115,6 +126,7 @@ impl TouchMenu {
         }
         self.open = true;
         self.sel = 0;
+        self.nav_used = false;
         self.paused_by_menu = !flags.paused;
         flags.paused = true;
     }
@@ -154,9 +166,16 @@ impl TouchMenu {
     }
 
     /// Moves the selection `dir` rows in a list of `len`, clamped (no wrap).
+    /// A `dir` other than 0 is a controller's move: from then on the selection is drawn.
     pub fn nav(&mut self, len: usize, dir: i32) {
         let last = len.saturating_sub(1) as i64;
         self.sel = (self.sel as i64 + dir as i64).clamp(0, last) as usize;
+        self.nav_used |= dir != 0;
+    }
+
+    /// The row to outline: the selection, once a controller has moved it since opening.
+    pub fn outline(&self) -> Option<usize> {
+        self.nav_used.then_some(self.sel)
     }
 }
 
@@ -226,6 +245,8 @@ pub fn touch_menu_ui(
             menu.open(&mut flags);
             // The baked scenes, looked up once per opening (a file check each).
             *scenes = SceneId::ALL.into_iter().filter(|s| s.available()).collect();
+            let items = menu_items(sim.0.kind, |s| scenes.contains(&s));
+            menu.sel = start_row(&items, sim.0.kind);
         }
     }
     if !menu.open {
@@ -262,7 +283,7 @@ pub fn touch_menu_ui(
                         .max_height(h)
                         .min_scrolled_height(h)
                         .show(ui, |ui| {
-                            picked = menu_rows(ui, &items, menu.sel, &sim.0, w);
+                            picked = menu_rows(ui, &items, menu.outline(), &sim.0, w);
                         });
                 });
         });
@@ -281,7 +302,7 @@ pub fn touch_menu_ui(
 fn menu_rows(
     ui: &mut egui::Ui,
     items: &[MenuItem],
-    sel: usize,
+    sel: Option<usize>,
     sim: &Sim,
     w: f32,
 ) -> Option<usize> {
@@ -311,7 +332,7 @@ fn menu_rows(
             .frame_when_inactive(true)
             .min_size(egui::vec2(width, ROW_H))
             .fill(fill);
-        let b = if i == sel {
+        let b = if Some(i) == sel {
             b.stroke(egui::Stroke::new(SEL_STROKE, ACCENT))
         } else {
             b
@@ -547,6 +568,32 @@ mod tests {
             activate(MenuItem::Resume, &mut sim, false),
             Ok(MenuOutcome::Resume)
         );
+    }
+
+    #[test]
+    fn selection_starts_on_the_current_car() {
+        for k in CarKind::ALL {
+            let items = menu_items(k, |_| true);
+            assert_eq!(items[start_row(&items, k)], MenuItem::Car(k));
+        }
+    }
+
+    #[test]
+    fn outline_only_after_controller_navigation() {
+        let mut m = TouchMenu::default();
+        let mut f = flags(false);
+        m.open(&mut f);
+        m.sel = 2;
+        assert_eq!(m.outline(), None, "no outline after opening");
+        // (The UI's own clamp each frame is not a move.)
+        m.nav(10, 0);
+        assert_eq!(m.outline(), None);
+        m.nav(10, 1);
+        assert_eq!(m.outline(), Some(3));
+        // Closed and opened again: hidden until the next move.
+        m.close(&mut f);
+        m.open(&mut f);
+        assert_eq!(m.outline(), None);
     }
 
     #[test]
