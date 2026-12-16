@@ -158,12 +158,19 @@ tests first and follow them.
 - A release: version in `Cargo.toml`, CHANGELOG section, README download names, then the
   tag, all with the owner's word.
 
-## Working with the owner
+## Before anything is pushed
 
-- The owner does not read code. "Review" means a separate reviewer reads the change and
-  the findings are reported in plain words.
-- Before every push, fetch and check the branch's pull request: the owner often merges
-  within seconds. If it is merged or closed, start a new branch from the updated default
-  branch and open a new pull request.
-- Report results plainly: what changed, what was checked and how, what is assumed, what is
-  rough, what nobody has tried.
+What you push must already be finished work: an agent is responsible for what it sends.
+
+- **Tested and working.** The full set of checks above has been run on exactly the code
+  being pushed, and passed. Not an earlier version, not "should still pass".
+- **Reviewed.** A separate reviewer has read the change, and its findings are fixed or
+  listed as open. Report those findings in plain words, without code.
+- **Well made.** No leftovers, no half-finished paths, docs and pictures updated with the
+  change, every assumption flagged.
+- **On a live branch.** Fetch right before every push and check the branch's pull
+  request. If it has already been merged or closed, put the new commits on a fresh branch
+  from the updated default branch and open a new pull request, so nothing is pushed to a
+  dead branch.
+- **Reported honestly.** Say what changed, what was checked and how, what is assumed, what
+  is rough, and what nobody has tried.
