@@ -188,13 +188,16 @@ pub fn read_insets(
 /// layer: on the PC the HUD keeps the places `hud.rs` gives it, the g-g panel shows and
 /// `UiScale` stays 1. While replaying, the dials and the centre panel sit above the replay
 /// bar (`touch::hud_place_replay`), also while the menu or the help covers the bar, so they
-/// do not jump as those open and close.
+/// do not jump as those open and close; not when the pause is only the menu's own
+/// (`TouchMenu::pause_is_ours`), which ends without a replay bar. (Under the help
+/// picture's own pause they stay lifted: that keeps them clear of its credits block.)
 pub fn fit_hud(
     mut mode: ResMut<TouchMode>,
     mut ui_scale: ResMut<UiScale>,
     mut roots: Query<(&HudRoot, &mut Node)>,
     // (Inserted by `TelemetryPlugin`; absent where only the touch layer is built.)
     rewind: Option<Res<crate::telemetry::Rewind>>,
+    touch_menu: Option<Res<crate::touch_menu::TouchMenu>>,
 ) {
     let k = hud_scale(true, mode.layout.screen.y);
     if mode.scale != k {
@@ -203,7 +206,8 @@ pub fn fit_hud(
     if ui_scale.0 != k {
         ui_scale.0 = k;
     }
-    let p = if rewind.is_some_and(|r| r.active) {
+    let menu_pause = touch_menu.is_some_and(|m| m.pause_is_ours());
+    let p = if rewind.is_some_and(|r| r.active) && !menu_pause {
         hud_place_replay(mode.layout.screen, mode.insets, &mode.layout, k).0
     } else {
         hud_place(mode.layout.screen, mode.insets, &mode.layout, k)
@@ -832,6 +836,21 @@ mod tests {
         app.world_mut()
             .resource_mut::<crate::telemetry::Rewind>()
             .active = false;
+        app.update();
+        assert_eq!(root(&mut app, HudRoot::Dials).bottom, px(driving.dials.1));
+        // Paused by the menu alone (no replay asked for): the dials stay down.
+        let mut flags = UiFlags {
+            help: false,
+            paused: false,
+            autodrive: false,
+            frozen: false,
+        };
+        let mut menu = crate::touch_menu::TouchMenu::default();
+        menu.open(&mut flags);
+        app.insert_resource(menu);
+        app.world_mut()
+            .resource_mut::<crate::telemetry::Rewind>()
+            .active = true;
         app.update();
         assert_eq!(root(&mut app, HudRoot::Dials).bottom, px(driving.dials.1));
     }

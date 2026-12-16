@@ -792,10 +792,11 @@ pub fn help_hint(touch: bool) -> &'static str {
     }
 }
 
-/// The REPLAY tag shows while replaying, unless the pause is only the touch help
-/// picture's (`help_pause_only`): no replay was asked for.
-pub fn replay_tag_shows(replaying: bool, help_pause_only: bool) -> bool {
-    replaying && !help_pause_only
+/// The REPLAY tag (and the replayed-input panel) shows while replaying, unless the pause
+/// is only the touch help picture's or the touch menu's (`ui_pause_only`,
+/// `touch_menu::ui_pause_only`): no replay was asked for.
+pub fn replay_tag_shows(replaying: bool, ui_pause_only: bool) -> bool {
+    replaying && !ui_pause_only
 }
 
 #[allow(clippy::type_complexity)]
@@ -811,6 +812,7 @@ fn update_hud(
     // app.)
     touch: Option<Res<crate::touch_view::TouchMode>>,
     touch_help: Option<Res<crate::touch_menu::TouchHelp>>,
+    touch_menu: Option<Res<crate::touch_menu::TouchMenu>>,
     mut q_needle: Query<&mut UiTransform, (With<Needle>, Without<SpeedNeedle>)>,
     mut q_speed_needle: Query<&mut UiTransform, (With<SpeedNeedle>, Without<Needle>)>,
     mut q_text: ParamSet<(
@@ -968,8 +970,8 @@ fn update_hud(
         n.width = percent(st.abs() * 50.0);
         n.left = percent(if st < 0.0 { 50.0 + st * 50.0 } else { 50.0 });
     }
-    let help_pause_only = touch_help.is_some_and(|h| h.pause_is_ours());
-    let tag = replay_tag_shows(rewind.active, help_pause_only).then(|| {
+    let pause_only = crate::touch_menu::ui_pause_only(touch_help.as_deref(), touch_menu.as_deref());
+    let tag = replay_tag_shows(rewind.active, pause_only).then(|| {
         replay_tag(
             rewind.cursor_rel(),
             rewind.head.speed(),
@@ -1316,7 +1318,10 @@ mod tests {
     #[test]
     fn replay_tag_hidden_under_the_help_pause_only() {
         assert!(replay_tag_shows(true, false));
-        assert!(!replay_tag_shows(true, true), "the help paused, no replay asked for");
+        assert!(
+            !replay_tag_shows(true, true),
+            "the help or menu paused, no replay asked for"
+        );
         assert!(!replay_tag_shows(false, false));
     }
 }

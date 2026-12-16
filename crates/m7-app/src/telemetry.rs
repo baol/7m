@@ -821,6 +821,9 @@ pub(crate) fn telemetry_ui(
     wheel: Res<crate::wheel::WheelState>,
     mut cams: Query<&mut Camera, With<crate::camera::HudCamera>>,
     mode: Res<crate::touch_view::TouchMode>,
+    // (The touch layer's own pauses: no replayed-input panel under them.)
+    touch_help: Option<Res<crate::touch_menu::TouchHelp>>,
+    touch_menu: Option<Res<crate::touch_menu::TouchMenu>>,
 ) -> Result {
     let pause_hint = wheel.keys.hint(crate::keymap::Action::Pause);
     let ctx = contexts.ctx_mut()?.clone();
@@ -873,7 +876,11 @@ pub(crate) fn telemetry_ui(
     if resume {
         flags.paused = false;
     }
-    if let Some(v) = rw.shown() {
+    let pause_only = crate::touch_menu::ui_pause_only(touch_help.as_deref(), touch_menu.as_deref());
+    if let Some(v) = rw
+        .shown()
+        .filter(|_| crate::hud::replay_tag_shows(true, pause_only))
+    {
         // Bottom-left corner: on the PC beside the tacho, above the panel; on the touch
         // layer above the dials, which sit above the replay bar there.
         let at = if mode.enabled {

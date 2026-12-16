@@ -183,6 +183,18 @@ impl TouchMenu {
     pub fn outline(&self) -> Option<usize> {
         self.nav_used.then_some(self.sel)
     }
+
+    /// The game's pause is the open menu's own (the player had not paused or replayed).
+    pub fn pause_is_ours(&self) -> bool {
+        self.open && self.paused_by_menu
+    }
+}
+
+/// The pause is only the touch layer's own, the help picture's or the menu's: no replay
+/// was asked for, so the replay's marks (REPLAY tag, replayed-input panel) stay hidden.
+/// False on the PC, where neither ever pauses.
+pub fn ui_pause_only(help: Option<&TouchHelp>, menu: Option<&TouchMenu>) -> bool {
+    help.is_some_and(|h| h.pause_is_ours()) || menu.is_some_and(|m| m.pause_is_ours())
 }
 
 /// A controller's buttons for the menu this frame (any connected controller): Menu
@@ -752,6 +764,9 @@ const HELP_PAD: egui::Vec2 = egui::vec2(10.0, 6.0);
 /// and a gap.
 const HELP_ROW0: f32 = 30.0;
 const HELP_ROW_STEP: f32 = 40.0;
+/// Gap between the pedal column and the labels left of it [pt]. Estimate, as `HELP_PAD.x`
+/// plus a little: the line to the control shows.
+const HELP_SIDE_GAP: f32 = 16.0;
 /// Width of the outline round each control [pt]. Estimate, plainly visible.
 const HELP_OUTLINE: f32 = 2.0;
 /// Distance of the credits block from the screen edges and the pedal column [pt]: the
@@ -853,6 +868,8 @@ fn labels_ui(ctx: &egui::Context, mode: &TouchMode) {
     let mid = l.screen.x / 2.0;
     let mut left = Vec::new();
     let mut right = Vec::new();
+    // (handbrake, shift up, shift down)
+    let mut column = [""; 3];
     for (r, t) in help_labels(l) {
         p.rect_stroke(
             er(r),
@@ -866,9 +883,48 @@ fn labels_ui(ctx: &egui::Context, mode: &TouchMode) {
             } else {
                 right.push((r, t));
             }
+        } else if r == l.handbrake {
+            column[0] = t;
+        } else if r == l.shift_up {
+            column[1] = t;
+        } else if r == l.shift_down {
+            column[2] = t;
         } else {
             pill(er(r).center(), egui::Align2::CENTER_CENTER, t);
         }
+    }
+    // The handbrake's and the shift buttons' labels left of the pedal column, one row each
+    // round the gap between the handbrake and the shift buttons, so they do not cover the
+    // buttons' own text: straight lines to the handbrake and the down button, and the up
+    // button's line along that gap and down to it.
+    let x = l.shift_down.min.x - HELP_SIDE_GAP;
+    let gap = (l.handbrake.max.y + l.shift_up.min.y) / 2.0;
+    let rows = [gap - HELP_ROW_STEP, gap, gap + HELP_ROW_STEP];
+    let stroke = egui::Stroke::new(HELP_OUTLINE, ACCENT);
+    p.line_segment(
+        [
+            egui::pos2(x, rows[0]),
+            egui::pos2(l.handbrake.min.x, rows[0]),
+        ],
+        stroke,
+    );
+    p.line(
+        vec![
+            egui::pos2(x, rows[1]),
+            egui::pos2(l.shift_up.center().x, rows[1]),
+            egui::pos2(l.shift_up.center().x, l.shift_up.min.y),
+        ],
+        stroke,
+    );
+    p.line_segment(
+        [
+            egui::pos2(x, rows[2]),
+            egui::pos2(l.shift_down.min.x, rows[2]),
+        ],
+        stroke,
+    );
+    for (y, t) in rows.into_iter().zip(column) {
+        pill(egui::pos2(x, y), egui::Align2::RIGHT_CENTER, t);
     }
     // The corner buttons' labels in rows below them, each on a line down from its button:
     // the button nearest the middle on the first row, so no line crosses a label.
@@ -1057,6 +1113,31 @@ mod tests {
     }
 
     #[test]
+    fn only_the_menus_own_pause_hides_the_replay() {
+        let mut m = TouchMenu::default();
+        let h = TouchHelp::default();
+        assert!(!ui_pause_only(Some(&h), Some(&m)), "closed, running");
+        assert!(!ui_pause_only(None, None), "the PC");
+        // Opened while driving: the pause is the menu's.
+        let mut f = flags(false);
+        m.open(&mut f);
+        assert!(m.pause_is_ours() && ui_pause_only(Some(&h), Some(&m)));
+        // Replay picked: a replay was asked for, the marks show.
+        m.finish(MenuOutcome::Replay, &mut f);
+        assert!(!m.pause_is_ours() && !ui_pause_only(Some(&h), Some(&m)));
+        // Opened over a replay: the pause is not the menu's, the marks stay.
+        m.open(&mut f);
+        assert!(m.open && !ui_pause_only(Some(&h), Some(&m)));
+        m.close(&mut f);
+        // The help picture's own pause counts too.
+        let mut f = flags(false);
+        f.help = true;
+        let mut h = TouchHelp::default();
+        h.apply(&mut f);
+        assert!(ui_pause_only(Some(&h), None));
+    }
+
+    #[test]
     fn replay_keeps_the_pause() {
         let mut m = TouchMenu::default();
         let mut f = flags(false);
@@ -1129,6 +1210,25 @@ mod tests {
         for (_, r) in l.buttons {
             assert_eq!(labels.iter().filter(|(x, _)| *x == r).count(), 1);
         }
+    }
+
+    #[test]
+    fn column_labels_sit_beside_their_controls() {
+        use crate::touch::{layout, IPAD_LANDSCAPE_INSETS};
+        let l = layout(IPAD, IPAD_LANDSCAPE_INSETS);
+        // (As `labels_ui` places them.)
+        let gap = (l.handbrake.max.y + l.shift_up.min.y) / 2.0;
+        let x = l.shift_down.min.x - HELP_SIDE_GAP;
+        // The handbrake's and the down button's rows run straight into them; the up
+        // button's row runs in the gap above it, between it and the handbrake.
+        let inside = |r: Rect, y: f32| y > r.min.y && y < r.max.y;
+        assert!(inside(l.handbrake, gap - HELP_ROW_STEP));
+        assert!(inside(l.shift_down, gap + HELP_ROW_STEP));
+        assert!(gap > l.handbrake.max.y && gap < l.shift_up.min.y);
+        // Left of the column, clear of the steering area, and the rows a label's height
+        // (31 pt) apart.
+        assert!(x < l.handbrake.min.x && x > l.steer.max.x);
+        assert!(HELP_ROW_STEP >= HELP_LABEL_PT + 2.0 * HELP_PAD.y + 4.0);
     }
 
     #[test]
