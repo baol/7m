@@ -36,7 +36,6 @@ pub const CORNER_GAP: f32 = 8.0;
 /// Distance of the corner buttons from the safe-area edges [pt]. Estimate.
 pub const CORNER_MARGIN: f32 = 12.0;
 /// Smallest touch target [pt]: Apple's Human Interface Guidelines, 44 x 44 pt.
-#[cfg_attr(not(test), allow(dead_code))] // (the layout test holds every control to it)
 pub const MIN_TARGET: f32 = 44.0;
 
 /// Safe-area insets [pt]: the screen strips the system keeps for itself.
@@ -527,6 +526,52 @@ pub fn hud_place(screen: Vec2, insets: Insets, l: &TouchLayout, scale: f32) -> H
             HUD_TOP + insets.top / k,
         ),
     }
+}
+
+/// Height of the replay bar [pt]: the plan's figure (decided), room for 48 pt buttons
+/// (above Apple's 44 pt minimum) with 8 pt above and below.
+pub const REPLAY_BAR_H: f32 = 64.0;
+
+/// The replay bar on the touch layer: along the bottom of the safe area, `EDGE` in from its
+/// left and bottom edges as the pedals are from theirs, up to the pedal column (the brake's
+/// left edge, which the shift-down button and the handbrake share) less `PEDAL_GAP`.
+pub fn replay_bar(l: &TouchLayout, insets: Insets) -> Rect {
+    let bottom = l.screen.y - insets.bottom - EDGE;
+    Rect::new(
+        insets.left + EDGE,
+        bottom - REPLAY_BAR_H,
+        l.brake.min.x - PEDAL_GAP,
+        bottom,
+    )
+}
+
+/// The replayed-input panel (`telemetry::inputs_overlay`) [pt]: measured 233 x 87 on a
+/// 1180 x 820 `--touch --rewind` picture (a 64 pt wheel and four text rows in 8 pt
+/// margins), rounded up for the fifth ("handbrake") row it adds while the handbrake is
+/// pulled and for a wider wheel figure (estimate).
+#[cfg_attr(not(test), allow(dead_code))] // (the HUD clearance test holds it clear)
+pub const REPLAY_INPUTS: Vec2 = Vec2::new(240.0, 100.0);
+
+/// The HUD while replaying on the touch layer: as `hud_place`, with the dial and centre
+/// panels lifted to `PEDAL_GAP` above the replay bar. Also the replayed-input panel's place:
+/// its left edge and its distance from the bottom of the screen [pt], `PEDAL_GAP` above the
+/// dials, flush with their left edge.
+pub fn hud_place_replay(
+    screen: Vec2,
+    insets: Insets,
+    l: &TouchLayout,
+    scale: f32,
+) -> (HudPlace, (f32, f32)) {
+    let k = scale;
+    let mut p = hud_place(screen, insets, l, k);
+    let bar = replay_bar(l, insets);
+    p.dials.1 = (screen.y - bar.min.y + PEDAL_GAP) / k;
+    let dials_h = HUD_NOMINAL
+        .iter()
+        .find(|n| n.0 == HudRoot::Dials)
+        .map_or(0.0, |n| n.1.y);
+    let inputs = (p.dials.0 * k, (p.dials.1 + dials_h) * k + PEDAL_GAP);
+    (p, inputs)
 }
 
 #[cfg(test)]
@@ -1025,29 +1070,43 @@ mod tests {
         assert_eq!(r, want);
     }
 
-    /// The HUD panels' rects in points, as `fit_hud` places them from `hud_place` and
-    /// `HUD_NOMINAL` (the centre panel sits on the dials' bottom line; the g-g / tyre panel
-    /// is hidden on the touch layer).
-    fn hud_rects(screen: Vec2, insets: Insets, l: &TouchLayout) -> Vec<(HudRoot, Rect)> {
+    /// What is drawn over the road besides the controls: a HUD panel, or while replaying
+    /// the replay bar and the replayed-input panel.
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    enum Part {
+        Hud(HudRoot),
+        ReplayBar,
+        ReplayInputs,
+    }
+
+    /// The HUD panels' rects in points, as `fit_hud` places them from `hud_place` (or
+    /// `hud_place_replay` while replaying) and `HUD_NOMINAL` (the centre panel sits on the
+    /// dials' bottom line; the g-g / tyre panel is hidden on the touch layer); while
+    /// replaying, the replay bar and the replayed-input panel too.
+    fn hud_rects(screen: Vec2, insets: Insets, l: &TouchLayout, replay: bool) -> Vec<(Part, Rect)> {
         let k = hud_scale(true, screen.y);
-        let p = hud_place(screen, insets, l, k);
+        let (p, inputs) = if replay {
+            hud_place_replay(screen, insets, l, k)
+        } else {
+            (hud_place(screen, insets, l, k), (0.0, 0.0))
+        };
         let size = |r: HudRoot| HUD_NOMINAL.iter().find(|n| n.0 == r).unwrap().1 * k;
         let (w, h) = (screen.x, screen.y);
         let d = size(HudRoot::Dials);
         let c = size(HudRoot::Centre);
         let t = size(HudRoot::TopBar);
         let base = h - p.dials.1 * k;
-        vec![
+        let mut v = vec![
             (
-                HudRoot::Dials,
+                Part::Hud(HudRoot::Dials),
                 Rect::new(p.dials.0 * k, base - d.y, p.dials.0 * k + d.x, base),
             ),
             (
-                HudRoot::Centre,
+                Part::Hud(HudRoot::Centre),
                 Rect::new(p.centre_left * k, base - c.y, p.centre_left * k + c.x, base),
             ),
             (
-                HudRoot::TopBar,
+                Part::Hud(HudRoot::TopBar),
                 Rect::new(
                     p.top_bar.0 * k,
                     p.top_bar.2 * k,
@@ -1055,7 +1114,21 @@ mod tests {
                     p.top_bar.2 * k + t.y,
                 ),
             ),
-        ]
+        ];
+        if replay {
+            v.push((Part::ReplayBar, replay_bar(l, insets)));
+            let (x, from_bottom) = inputs;
+            v.push((
+                Part::ReplayInputs,
+                Rect::new(
+                    x,
+                    h - from_bottom - REPLAY_INPUTS.y,
+                    x + REPLAY_INPUTS.x,
+                    h - from_bottom,
+                ),
+            ));
+        }
+        v
     }
 
     #[test]
@@ -1070,10 +1143,11 @@ mod tests {
 
     /// The first way the HUD fails to fit on a screen of `s` with insets `i`: a panel out of
     /// the safe area, on another panel or under a control other than steering, or a top bar
-    /// too narrow for the status line on one line. `None`: it fits.
-    fn hud_fault(s: Vec2, i: Insets) -> Option<String> {
+    /// too narrow for the status line on one line. While replaying, the replay bar and the
+    /// replayed-input panel are held to the same. `None`: it fits.
+    fn hud_fault(s: Vec2, i: Insets, replay: bool) -> Option<String> {
         let l = layout(s, i);
-        let hud = hud_rects(s, i, &l);
+        let hud = hud_rects(s, i, &l, replay);
         let controls: Vec<Rect> = [l.throttle, l.brake, l.shift_up, l.shift_down, l.handbrake]
             .into_iter()
             .chain(l.buttons.iter().map(|b| b.1))
@@ -1098,7 +1172,11 @@ mod tests {
             }
         }
         let k = hud_scale(true, s.y);
-        let bar = hud.iter().find(|h| h.0 == HudRoot::TopBar).unwrap().1;
+        let bar = hud
+            .iter()
+            .find(|h| h.0 == Part::Hud(HudRoot::TopBar))
+            .unwrap()
+            .1;
         let need = HUD_NOMINAL
             .iter()
             .find(|n| n.0 == HudRoot::TopBar)
@@ -1120,7 +1198,10 @@ mod tests {
             assert_eq!(HUD_NOMINAL.iter().filter(|n| n.0 == r).count(), 1, "{r:?}");
         }
         for (s, i) in [(IPAD, IPAD_LANDSCAPE_INSETS), (WIDE, Insets::default())] {
-            assert_eq!(hud_fault(s, i), None);
+            // Driving and replaying (the replay bar, the replayed-input panel, the lifted
+            // dials and centre panel held to the same).
+            assert_eq!(hud_fault(s, i, false), None);
+            assert_eq!(hud_fault(s, i, true), None);
             // Dials at the PC's 16 px from the bottom-left corner of the safe area.
             let k = hud_scale(true, s.y);
             let p = hud_place(s, i, &layout(s, i), k);
@@ -1141,16 +1222,44 @@ mod tests {
             Vec2::new(792.0, 467.0),
         ] {
             for i in [IPAD_LANDSCAPE_INSETS, Insets::default()] {
-                assert_eq!(hud_fault(s, i), None);
+                for replay in [false, true] {
+                    assert_eq!(hud_fault(s, i, replay), None, "replay {replay}");
+                }
             }
         }
         // The limits are where `hud_place` says: 1 pt lower, the handbrake rises into the
         // top bar; 1 pt narrower, the status line no longer fits on one line.
+        // (Replaying does not move these limits.)
         let i = IPAD_LANDSCAPE_INSETS;
-        assert!(hud_fault(Vec2::new(1180.0, 466.0), i).is_some_and(|f| f.contains("TopBar")));
-        assert_eq!(hud_fault(Vec2::new(1180.0, 447.0), Insets::default()), None);
-        assert!(hud_fault(Vec2::new(867.0, 632.0), i).is_some_and(|f| f.contains("top bar")));
-        assert!(hud_fault(Vec2::new(791.0, 467.0), i).is_some_and(|f| f.contains("top bar")));
+        for r in [false, true] {
+            let fault = |w: f32, h: f32, i: Insets| hud_fault(Vec2::new(w, h), i, r);
+            assert!(fault(1180.0, 466.0, i).is_some_and(|f| f.contains("TopBar")));
+            assert_eq!(fault(1180.0, 447.0, Insets::default()), None);
+            assert!(fault(867.0, 632.0, i).is_some_and(|f| f.contains("top bar")));
+            assert!(fault(791.0, 467.0, i).is_some_and(|f| f.contains("top bar")));
+        }
+    }
+
+    #[test]
+    fn replay_bar_along_the_bottom_left_of_the_pedals() {
+        for (s, i) in [(IPAD, IPAD_LANDSCAPE_INSETS), (WIDE, Insets::default())] {
+            let l = layout(s, i);
+            let bar = replay_bar(&l, i);
+            assert_eq!(bar.height(), REPLAY_BAR_H);
+            assert!(bar.height() >= MIN_TARGET);
+            // On the pedals' bottom line, clear of the whole pedal column.
+            assert_eq!(bar.max.y, l.brake.max.y);
+            for c in [l.throttle, l.brake, l.shift_up, l.shift_down, l.handbrake] {
+                assert!(bar.max.x + PEDAL_GAP <= c.min.x, "{c:?}");
+            }
+            assert_eq!(bar.min.x, i.left + EDGE);
+            // The dials and the centre panel sit above it while it shows.
+            let k = hud_scale(true, s.y);
+            let (p, _) = hud_place_replay(s, i, &l, k);
+            assert!((s.y - p.dials.1 * k - (bar.min.y - PEDAL_GAP)).abs() < 1e-3);
+            // Driving, they are where `hud_place` puts them.
+            assert_eq!(hud_place(s, i, &l, k).dials.1, 16.0 + i.bottom / k);
+        }
     }
 
     #[test]

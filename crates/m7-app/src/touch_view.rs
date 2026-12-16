@@ -5,8 +5,8 @@
 
 use crate::hud::HudRoot;
 use crate::touch::{
-    gate, hud_place, hud_scale, layout, next_visible, Control, Gate, Insets, Phase, TouchControls,
-    TouchFrame, TouchLayout,
+    gate, hud_place, hud_place_replay, hud_scale, layout, next_visible, Control, Gate, Insets,
+    Phase, TouchControls, TouchFrame, TouchLayout,
 };
 use crate::touch_menu::TouchMenu;
 use crate::UiFlags;
@@ -186,11 +186,15 @@ pub fn read_insets(
 /// the controls and inside the safe area (`touch::hud_place`), and the g-g / tyre panel
 /// hidden (the owner's choice: the pedal column has its corner). Runs only on the touch
 /// layer: on the PC the HUD keeps the places `hud.rs` gives it, the g-g panel shows and
-/// `UiScale` stays 1.
+/// `UiScale` stays 1. While replaying, the dials and the centre panel sit above the replay
+/// bar (`touch::hud_place_replay`), also while the menu or the help covers the bar, so they
+/// do not jump as those open and close.
 pub fn fit_hud(
     mut mode: ResMut<TouchMode>,
     mut ui_scale: ResMut<UiScale>,
     mut roots: Query<(&HudRoot, &mut Node)>,
+    // (Inserted by `TelemetryPlugin`; absent where only the touch layer is built.)
+    rewind: Option<Res<crate::telemetry::Rewind>>,
 ) {
     let k = hud_scale(true, mode.layout.screen.y);
     if mode.scale != k {
@@ -199,7 +203,11 @@ pub fn fit_hud(
     if ui_scale.0 != k {
         ui_scale.0 = k;
     }
-    let p = hud_place(mode.layout.screen, mode.insets, &mode.layout, k);
+    let p = if rewind.is_some_and(|r| r.active) {
+        hud_place_replay(mode.layout.screen, mode.insets, &mode.layout, k).0
+    } else {
+        hud_place(mode.layout.screen, mode.insets, &mode.layout, k)
+    };
     let auto = Val::Auto;
     for (r, mut n) in &mut roots {
         if *r == HudRoot::Gg {
@@ -791,6 +799,36 @@ mod tests {
         // The overlay is laid out in the same scaled units, in the same frame.
         let (n, ..) = node_of(&mut app, Control::Throttle);
         assert_eq!(n.left, px(l.throttle.min.x / k));
+    }
+
+    #[test]
+    fn fit_hud_lifts_the_bottom_panels_over_the_replay_bar() {
+        let mut app = app();
+        app.init_resource::<UiScale>()
+            .insert_resource(crate::telemetry::Rewind::default())
+            .add_systems(Update, fit_hud.before(draw_overlay));
+        spawn_hud_roots(&mut app);
+        app.update();
+        let mode = app.world().resource::<TouchMode>();
+        let (l, i, k) = (mode.layout, mode.insets, mode.scale);
+        let driving = hud_place(START_SCREEN, i, &l, k);
+        let (replay, _) = crate::touch::hud_place_replay(START_SCREEN, i, &l, k);
+        assert!(replay.dials.1 > driving.dials.1);
+        assert_eq!(root(&mut app, HudRoot::Dials).bottom, px(driving.dials.1));
+        app.world_mut()
+            .resource_mut::<crate::telemetry::Rewind>()
+            .active = true;
+        app.update();
+        assert_eq!(root(&mut app, HudRoot::Dials).bottom, px(replay.dials.1));
+        assert_eq!(root(&mut app, HudRoot::Centre).bottom, px(replay.dials.1));
+        // The top bar stays.
+        assert_eq!(root(&mut app, HudRoot::TopBar).top, px(driving.top_bar.2));
+        // Back to driving: back down.
+        app.world_mut()
+            .resource_mut::<crate::telemetry::Rewind>()
+            .active = false;
+        app.update();
+        assert_eq!(root(&mut app, HudRoot::Dials).bottom, px(driving.dials.1));
     }
 
     #[test]

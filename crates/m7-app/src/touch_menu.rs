@@ -2,6 +2,10 @@
 //! start, help, resume. Opened by the touch layer's Menu button; it pauses the game while
 //! it is open (only a pause it made is let go when it closes). On the touch layer the
 //! setup drawer is hidden and this is the way to these choices; on the PC it is not built.
+//!
+//! Also the replay bar: while the game is paused on the touch layer (the replay), play /
+//! pause, a slider over the recording, the three play speeds and Exit, along the bottom of
+//! the screen. It stands in for the PC's telemetry panel, which stays closed there.
 
 use crate::cars::CarKind;
 use crate::drawer::{ACCENT, DIM, PANEL, TEXT, WIDGET, YELLOW};
@@ -194,7 +198,9 @@ impl Plugin for TouchMenuPlugin {
         if enabled {
             app.add_systems(
                 EguiPrimaryContextPass,
-                touch_menu_ui.after(crate::drawer::drawer_ui),
+                (touch_menu_ui, replay_bar_ui)
+                    .chain()
+                    .after(crate::drawer::drawer_ui),
             );
         }
     }
@@ -386,6 +392,159 @@ fn menu_rows(
     }
     picked
 }
+
+/// The replay bar shows on the touch layer while replaying, unless the menu or the help
+/// picture is over it.
+pub fn replay_bar_shows(touch: bool, replaying: bool, menu_open: bool, help: bool) -> bool {
+    touch && replaying && !menu_open && !help
+}
+
+/// The bar's time: the cursor relative to the pause point [s].
+pub fn time_label(rel: f64) -> String {
+    format!("{rel:+.1} s")
+}
+
+/// Height of the bar's buttons and slider [pt]: the bar's 64 pt less 8 pt above and below
+/// (`touch::REPLAY_BAR_H`), above Apple's 44 pt minimum.
+const BAR_ITEM_H: f32 = 48.0;
+/// Width of the play / pause button [pt]. Estimate: "Pause" at the menu's text size with
+/// room either side.
+const BAR_PLAY_W: f32 = 80.0;
+/// Width of each speed button [pt]. Estimate: "0.25x" at the text size.
+const BAR_SPEED_W: f32 = 64.0;
+/// Width of the Exit button [pt]. Estimate, as the play button.
+const BAR_EXIT_W: f32 = 80.0;
+/// Width of the time label [pt]. Estimate: "-300.0 s" (the five-minute recording) in the
+/// monospace text at the text size.
+const BAR_TIME_W: f32 = 104.0;
+/// Height of the slider's rail [pt]. Estimate, plainly visible.
+const BAR_RAIL_H: f32 = 8.0;
+
+/// The replay bar on the touch layer (`touch::replay_bar`): play / pause, the time, a slider
+/// over the recording (the cursor moves while it is dragged), the play speeds and Exit,
+/// which resumes the game. Touches on it do not drive: the game is paused, and a pause lets
+/// touches reach only the corner buttons (`touch::gate`).
+pub fn replay_bar_ui(
+    mut contexts: EguiContexts,
+    mode: Res<TouchMode>,
+    menu: Res<TouchMenu>,
+    mut flags: ResMut<UiFlags>,
+    mut rw: ResMut<crate::telemetry::Rewind>,
+    mut cap: ResMut<UiCapture>,
+) -> Result {
+    if flags.frozen || !replay_bar_shows(mode.enabled, rw.active, menu.open, flags.help) {
+        return Ok(());
+    }
+    use crate::rewind::SPEEDS;
+    use crate::telemetry::Act;
+    let ctx = contexts.ctx_mut()?.clone();
+    let bar = crate::touch::replay_bar(&mode.layout, mode.insets);
+    // The frame's margin, as above and below the items.
+    let margin = (crate::touch::REPLAY_BAR_H - BAR_ITEM_H) / 2.0;
+    let mut acts = Vec::new();
+    let mut exit = false;
+    egui::Area::new(egui::Id::new("touch_replay_bar"))
+        .fixed_pos(egui::pos2(bar.min.x, bar.min.y))
+        .order(egui::Order::Foreground)
+        // (There at once, with the replay: no fade.)
+        .fade_in(false)
+        .show(&ctx, |ui| {
+            egui::Frame::new()
+                .fill(PANEL)
+                .corner_radius(12.0)
+                .inner_margin(egui::Margin::same(margin as i8))
+                .show(ui, |ui| {
+                    let inner =
+                        egui::vec2(bar.width(), bar.height()) - 2.0 * egui::Vec2::splat(margin);
+                    ui.set_min_size(inner);
+                    ui.set_max_size(inner);
+                    ui.spacing_mut().item_spacing.x = GAP;
+                    ui.spacing_mut().interact_size.y = BAR_ITEM_H;
+                    ui.spacing_mut().slider_rail_height = BAR_RAIL_H;
+                    let rest = BAR_PLAY_W
+                        + BAR_TIME_W
+                        + BAR_SPEED_W * SPEEDS.len() as f32
+                        + BAR_EXIT_W
+                        + GAP * (SPEEDS.len() as f32 + 3.0);
+                    ui.spacing_mut().slider_width = (inner.x - rest).max(MIN_SLIDER_W);
+                    let text =
+                        |t: String, c: egui::Color32| egui::RichText::new(t).size(TEXT_PT).color(c);
+                    ui.horizontal_centered(|ui| {
+                        let span = rw.ring.span();
+                        let play = if rw.head.playing { "Pause" } else { "Play" };
+                        let b = egui::Button::new(text(play.into(), TEXT))
+                            .min_size(egui::vec2(BAR_PLAY_W, BAR_ITEM_H))
+                            .fill(WIDGET);
+                        if ui.add_enabled(span.is_some(), b).clicked() {
+                            acts.push(Act::Toggle);
+                        }
+                        let (r, _) = ui.allocate_exact_size(
+                            egui::vec2(BAR_TIME_W, BAR_ITEM_H),
+                            egui::Sense::hover(),
+                        );
+                        ui.painter().text(
+                            r.center(),
+                            egui::Align2::CENTER_CENTER,
+                            time_label(rw.cursor_rel()),
+                            egui::FontId::monospace(TEXT_PT),
+                            TEXT,
+                        );
+                        if let Some((t0, t1)) = span {
+                            let mut t = rw.head.t;
+                            let s = egui::Slider::new(&mut t, t0..=t1)
+                                .show_value(false)
+                                .trailing_fill(true);
+                            if ui.add(s).changed() {
+                                acts.push(Act::Seek(t));
+                            }
+                        } else {
+                            let (r, _) = ui.allocate_exact_size(
+                                egui::vec2(ui.spacing().slider_width, BAR_ITEM_H),
+                                egui::Sense::hover(),
+                            );
+                            ui.painter().text(
+                                r.center(),
+                                egui::Align2::CENTER_CENTER,
+                                "nothing recorded",
+                                egui::FontId::proportional(LABEL_PT),
+                                DIM,
+                            );
+                        }
+                        for (i, sp) in SPEEDS.iter().enumerate() {
+                            let on = rw.head.speed_idx == i;
+                            let b = egui::Button::new(text(
+                                format!("{sp}x"),
+                                if on { YELLOW } else { TEXT },
+                            ))
+                            .selected(on)
+                            .min_size(egui::vec2(BAR_SPEED_W, BAR_ITEM_H))
+                            .fill(if on { CURRENT } else { WIDGET });
+                            if ui.add(b).clicked() {
+                                acts.push(Act::Speed(i));
+                            }
+                        }
+                        let b = egui::Button::new(text("Exit".into(), YELLOW))
+                            .min_size(egui::vec2(BAR_EXIT_W, BAR_ITEM_H))
+                            .fill(WIDGET);
+                        if ui.add(b).clicked() {
+                            exit = true;
+                        }
+                    });
+                });
+        });
+    for a in acts {
+        rw.apply(a);
+    }
+    if exit {
+        flags.paused = false;
+    }
+    cap.pointer |= ctx.is_pointer_over_egui() || ctx.egui_is_using_pointer();
+    Ok(())
+}
+
+/// The slider's least width [pt]: a target as wide as Apple's minimum (on a window too
+/// narrow for the bar, below about 900 pt, it is short).
+const MIN_SLIDER_W: f32 = crate::touch::MIN_TARGET;
 
 #[cfg(test)]
 mod tests {
@@ -594,6 +753,35 @@ mod tests {
         m.close(&mut f);
         m.open(&mut f);
         assert_eq!(m.outline(), None);
+    }
+
+    #[test]
+    fn replay_bar_only_while_replaying_on_touch_with_nothing_over_it() {
+        // (touch layer, replaying, menu open, help) -> shows
+        assert!(replay_bar_shows(true, true, false, false));
+        assert!(
+            !replay_bar_shows(false, true, false, false),
+            "never on the PC"
+        );
+        assert!(
+            !replay_bar_shows(true, false, false, false),
+            "not while driving"
+        );
+        assert!(
+            !replay_bar_shows(true, true, true, false),
+            "the menu covers it"
+        );
+        assert!(
+            !replay_bar_shows(true, true, false, true),
+            "the help covers it"
+        );
+    }
+
+    #[test]
+    fn replay_bar_time_label() {
+        assert_eq!(time_label(-3.04), "-3.0 s");
+        assert_eq!(time_label(0.0), "+0.0 s");
+        assert_eq!(time_label(-299.96), "-300.0 s");
     }
 
     #[test]
