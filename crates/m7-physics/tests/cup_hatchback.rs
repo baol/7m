@@ -455,6 +455,102 @@ fn front_steering_axis_geometry() {
     assert!((out[1].3 + 3.0).abs() < 0.05, "{:?}", out[1]);
 }
 
+/// The suspension specification at the wheel in both trims: motion ratios, wheel rates,
+/// ride frequencies, damping ratios, the roll stiffness split (springs, bars, tyres), the
+/// roll centres and the roll moment arm, and the roll gradient they predict (the
+/// constant-radius test measures it).
+#[test]
+fn suspension_at_the_wheel_and_roll_stiffness_split() {
+    let mut race = None;
+    for trim in [Trim::Road, Trim::Cup] {
+        let car = trim_car(trim);
+        let (p, i) = (car.params(), car.info());
+        let g = 9.81;
+        let (tf, tr) = (ch::TRACK_FRONT, ch::TRACK_REAR);
+        let r = ch::wheel_centre_y(trim);
+        // Roll centres: front from the heave curve, rear from the roll curve (both wheels).
+        let rc_f = kin_curve(&car, 0, false, r)[4].4;
+        let rc_r = kin_curve(&car, 1, true, r)[4].5 * tr / 2.0;
+        // Damper motion ratios: the front damper is the strut (as the spring's); the rear
+        // one sits behind the wheel centre on the arm, at its lever over the wheel's in the
+        // side view (nearly upright).
+        let mr_df = i.motion_ratio[0];
+        let mr_dr = (-1.300 - ch::BUSH.x) / (-ch::WHEELBASE / 2.0 - ch::BUSH.x);
+        let corner = |w: usize, unsprung: f64| i.design_loads[w] / g - unsprung;
+        let (mf, mr) = (0.5 * (corner(0, ch::FRONT_CORNER_MASS) + corner(1, ch::FRONT_CORNER_MASS)), 0.5 * (corner(2, ch::REAR_HALF_MASS) + corner(3, ch::REAR_HALF_MASS)));
+        let crit_f = 2.0 * (i.wheel_rate[0] * mf).sqrt();
+        let crit_r = 2.0 * (i.wheel_rate[1] * mr).sqrt();
+        let (fc, rc) = (&p.front_coilover, &p.rear_coilover);
+        let zeta = |c: f64, mr: f64, crit: f64| c * mr * mr / crit;
+        println!(
+            "{}: springs {:.0} / {:.0} kN/m at the spring, motion ratios {:.3} / {:.3}, wheel rates {:.1} / {:.1} kN/m; ride frequencies {:.2} / {:.2} Hz; damping at the wheel bump {:.2} / {:.2}, rebound {:.2} / {:.2} of critical (damper motion ratios {mr_df:.2} / {mr_dr:.2})",
+            trim_name(trim),
+            fc.rate / 1e3,
+            rc.rate / 1e3,
+            i.motion_ratio[0],
+            i.motion_ratio[2],
+            i.wheel_rate[0] / 1e3,
+            i.wheel_rate[1] / 1e3,
+            i.ride_freq_hz[0],
+            i.ride_freq_hz[1],
+            zeta(fc.bump_damping, mr_df, crit_f),
+            zeta(rc.bump_damping, mr_dr, crit_r),
+            zeta(fc.rebound_damping, mr_df, crit_f),
+            zeta(rc.rebound_damping, mr_dr, crit_r)
+        );
+        // Roll stiffness [Nm/rad]: springs k_w t² / 2; the front bar (a rate on the wheels'
+        // travel difference) k t²; the beam (and bar) twisting by about (track / arm) per
+        // radian of body roll; tyres k_t t² / 2, in series with the suspension per axle.
+        let arm = (ch::BUSH.x + ch::WHEELBASE / 2.0).hypot(ch::BUSH.y - ch::wheel_centre_y(Trim::Road));
+        let k_beam = ch::beam_torsion_rate();
+        let k_bar = if trim == Trim::Cup { ch::bar_rate(ch::REAR_BAR, ch::BEAM_LENGTH) } else { 0.0 };
+        let deg = std::f64::consts::PI / 180.0;
+        let sf = i.wheel_rate[0] * tf * tf / 2.0 * deg;
+        let bf = p.front_arb * tf * tf * deg;
+        let sr = i.wheel_rate[1] * tr * tr / 2.0 * deg;
+        let br = (k_beam + k_bar) * (tr / arm).powi(2) * deg;
+        let tyf = p.tyre_front.k_radial * tf * tf / 2.0 * deg;
+        let tyr = p.tyre_rear.k_radial * tr * tr / 2.0 * deg;
+        let (susp_f, susp_r) = (sf + bf, sr + br);
+        let ax_f = 1.0 / (1.0 / susp_f + 1.0 / tyf);
+        let ax_r = 1.0 / (1.0 / susp_r + 1.0 / tyr);
+        // Roll axis height under the sprung CG and the moment arm.
+        let a = (ch::WHEELBASE / 2.0 + i.sprung_cg.x) / ch::WHEELBASE;
+        let rc_cg = rc_f * a + rc_r * (1.0 - a);
+        let h = i.sprung_cg.y - rc_cg;
+        let m = i.sprung_mass * g * h;
+        let grad = m / (ax_f + ax_r);
+        let grad_susp = m / (susp_f + susp_r);
+        println!(
+            "  roll stiffness Nm/deg: front springs {sf:.0} + bar {bf:.0} = {susp_f:.0}, rear springs {sr:.0} + beam {:.0} (of it the bar {:.0}) = {susp_r:.0}; tyres {tyf:.0} / {tyr:.0}; axles with their tyres {ax_f:.0} / {ax_r:.0} ({:.0} % front)",
+            br,
+            k_bar * (tr / arm).powi(2) * deg,
+            100.0 * ax_f / (ax_f + ax_r)
+        );
+        println!(
+            "  roll centres front {:.0} mm, rear {:.0} mm; under the sprung CG {:.0} mm, sprung CG {:.0} mm: moment arm {:.0} mm; roll gradient predicted {grad:.2} deg/g: suspension {grad_susp:.2} (springs {:.0} %, bars and beam {:.0} % of its stiffness), tyres {:.2}",
+            1e3 * rc_f,
+            1e3 * rc_r,
+            1e3 * rc_cg,
+            1e3 * i.sprung_cg.y,
+            1e3 * h,
+            100.0 * (sf + sr) / (susp_f + susp_r),
+            100.0 * (bf + br) / (susp_f + susp_r),
+            grad - grad_susp
+        );
+        if trim == Trim::Cup {
+            race = Some((i.ride_freq_hz, zeta(fc.bump_damping, mr_df, crit_f), zeta(rc.bump_damping, mr_dr, crit_r), zeta(fc.rebound_damping, mr_df, crit_f), zeta(rc.rebound_damping, mr_dr, crit_r)));
+        }
+    }
+    // Bands set before running (practice for slick-shod club saloons without aero): ride
+    // frequencies 2.0-3.0 Hz; damping at the wheel 0.2-0.4 of critical in bump and
+    // 0.45-0.8 in rebound.
+    let (f, zbf, zbr, zrf, zrr) = race.unwrap();
+    assert!((2.0..3.0).contains(&f[0]) && (2.0..3.0).contains(&f[1]), "{f:?}");
+    assert!((0.2..0.4).contains(&zbf) && (0.2..0.4).contains(&zbr), "{zbf} {zbr}");
+    assert!((0.45..0.8).contains(&zrf) && (0.45..0.8).contains(&zrr), "{zrf} {zrr}");
+}
+
 // ---- Straight-line performance ---------------------------------------------------------
 
 /// Flat out from rest, shifting at `shift_rpm` up to `top`, with the throttle backed off to
@@ -633,7 +729,7 @@ fn braking(trim: Trim) -> (f64, f64, Vec<(f64, Option<usize>)>) {
     if trim == Trim::Cup {
         let r = p.tyre_front.radius - 0.012;
         let rule = ch::rear_valve_for(i.design_loads, i.total_mass, i.cg.y, WB, p.brakes.front_max, ch::brake_hw::rear_torque(ch::brake_hw::SHOE_FACTOR_RACE), r, &p.tyre_front, 0.10);
-        println!("race car: rear valve {:.3}, the rule's (fronts first, 10 % margin on the lightest rear wheel) {rule:.3}", ch::CUP_REAR_VALVE);
+        println!("race car: rear valve {:.3} (stab-stop rule, `full_pedal_stops_lock_the_fronts_first`); the quasi-static bound (fronts first, 10 % margin on the lightest rear wheel) {rule:.3}", ch::CUP_REAR_VALVE);
         assert!(ch::CUP_REAR_VALVE <= rule + 1e-9);
     }
     (best.0, best.1, first)
@@ -654,6 +750,128 @@ fn braking_from_100() {
             assert!(w.is_none_or(|w| w < 2), "{name} car, pedal {pedal}: a rear wheel ({w:?}) locks first");
         }
     }
+}
+
+/// A full-pedal stop as the game's self-test drives it: from a full-throttle run up in
+/// the gears to `v_kmh`, the throttle shut and the pedal raised to full over `rise` seconds
+/// (0: at once), in gear or in neutral, straight on. Returns each wheel's first lock (slip
+/// below -0.5 above 3 m/s) as (time, load), each wheel's time spent locked, the lowest
+/// rear loads and the distance.
+struct Stab {
+    first: [Option<(f64, f64)>; 4],
+    locked_s: [f64; 4],
+    min_fz: [f64; 4],
+    dist: f64,
+}
+
+fn stab_stop(params: &CarParams, v_kmh: f64, in_gear: bool, rise: f64) -> Stab {
+    let mut car = Car::new(params.clone());
+    car.set_motion(Vector3::new(40.0 / 3.6, 0.0, 0.0), Vector3::zeros());
+    for _ in 1..3 {
+        car.step(DT, &Controls { shift_up: true, ..Default::default() });
+        for _ in 0..400 {
+            car.step(DT, &Controls::default());
+        }
+    }
+    let mut t = 0.0;
+    while car.telemetry().speed < v_kmh / 3.6 && t < 30.0 {
+        let mut c = Controls { throttle: 1.0, ..Default::default() };
+        if car.telemetry().rpm > 0.95 * car.params().engine.limiter_rpm && car.gear() < 4 && idle(&car) {
+            c.shift_up = true;
+        }
+        car.step(DT, &c);
+        t += DT;
+    }
+    if !in_gear {
+        car.shift_neutral();
+    }
+    let x0 = car.cg_position();
+    let mut st = Stab { first: [None; 4], locked_s: [0.0; 4], min_fz: [f64::INFINITY; 4], dist: 0.0 };
+    let (mut t, mut pedal) = (0.0, 0.0);
+    while car.telemetry().speed > 0.05 && t < 10.0 {
+        pedal = if rise > 0.0 { (pedal + DT / rise).min(1.0) } else { 1.0 };
+        car.step(DT, &Controls { brake: pedal, ..Default::default() });
+        t += DT;
+        let tl = car.telemetry();
+        if tl.speed > 3.0 {
+            for (w, wt) in tl.wheels.iter().enumerate() {
+                st.min_fz[w] = st.min_fz[w].min(wt.fz);
+                if wt.kappa < -0.5 {
+                    st.locked_s[w] += DT;
+                    st.first[w].get_or_insert((t, wt.fz));
+                }
+            }
+        }
+    }
+    st.dist = (car.cg_position() - x0).norm();
+    st
+}
+
+/// The twelve stab stops of the valve rule: from 100 and 80 km/h, in gear and in neutral,
+/// the pedal at once, in 0.05 s (a pad) and in 0.2 s (the keyboard).
+fn stab_set(params: &CarParams, name: &str, print: bool) -> Vec<(String, Stab)> {
+    let mut out = Vec::new();
+    for v in [100.0, 80.0] {
+        for in_gear in [true, false] {
+            for rise in [0.0, 0.05, 0.2] {
+                let st = stab_stop(params, v, in_gear, rise);
+                let label = format!("{name}, {v:.0} km/h, {}, pedal in {rise:.2} s", if in_gear { "in gear" } else { "neutral" });
+                if print {
+                    println!(
+                        "  {label}: {:.1} m; first lock (s, N) FL {:?} FR {:?} RL {:?} RR {:?}; rear wheels locked {:.3} / {:.3} s; lowest rear loads {:.0} / {:.0} N",
+                        st.dist,
+                        st.first[0].map(|f| (f.0, f.1.round())),
+                        st.first[1].map(|f| (f.0, f.1.round())),
+                        st.first[2].map(|f| (f.0, f.1.round())),
+                        st.first[3].map(|f| (f.0, f.1.round())),
+                        st.locked_s[2],
+                        st.locked_s[3],
+                        st.min_fz[2],
+                        st.min_fz[3]
+                    );
+                }
+                out.push((label, st));
+            }
+        }
+    }
+    out
+}
+
+/// Full-pedal stops with the transient: no rear wheel locks before both fronts have (both
+/// trims), and the race car's valve against its rule (no rear lock at all at the valve;
+/// the knob step above it clean, the one above that not).
+#[test]
+fn full_pedal_stops_lock_the_fronts_first() {
+    for (trim, name) in [(Trim::Road, "road car"), (Trim::Cup, "race car")] {
+        println!("{name}: full-pedal stops");
+        let stops = stab_set(&trim_car(trim).params().clone(), name, true);
+        for (label, st) in &stops {
+            let fronts = match (st.first[0], st.first[1]) {
+                (Some(a), Some(b)) => Some(a.0.max(b.0)),
+                _ => None,
+            };
+            for w in [2, 3] {
+                if let Some((t, _)) = st.first[w] {
+                    assert!(fronts.is_some_and(|f| f <= t), "{label}: rear wheel {w} locks at {t} s before both fronts ({fronts:?})");
+                }
+            }
+            if trim == Trim::Cup {
+                assert!(st.locked_s[2] == 0.0 && st.locked_s[3] == 0.0, "{label}: a rear wheel locks at the valve");
+            }
+        }
+    }
+    // The rule: the step above the valve is clean, the next one is not.
+    let rear = ch::brake_hw::rear_torque(ch::brake_hw::SHOE_FACTOR_RACE);
+    let clean = |valve: f64| {
+        let mut p = CarParams::cup_hatchback();
+        p.brakes.rear_max = valve * rear;
+        let stops = stab_set(&p, "", false);
+        let n = stops.iter().filter(|(_, st)| st.locked_s[2] > 0.0 || st.locked_s[3] > 0.0).count();
+        println!("race car, valve {valve:.2}: a rear wheel locks in {n} of {} stops", stops.len());
+        n == 0
+    };
+    assert!(clean(ch::CUP_REAR_VALVE + 0.05), "the step above the valve locks a rear");
+    assert!(!clean(ch::CUP_REAR_VALVE + 0.10), "two steps above the valve is clean: the valve is not one step below the highest clean step");
 }
 
 // ---- Handling -------------------------------------------------------------------------

@@ -66,32 +66,39 @@
 //!   the items do not find of the published kerb mass (`remainder`: wiring, glass, small
 //!   parts) is kept. Result: about 1010 kg with driver (printed by the rest test); not
 //!   aimed at any figure.
-//! * **Ride height** 40 mm lower than the road car (shorter springs on threaded perches);
-//!   the strut tops on camber plates.
-//! * **Springs**: 60 kN/m front, 70 kN/m rear: about 2.2 Hz front and 2.7 Hz rear (the
-//!   rest test prints them), the usual 2-2.7 Hz of slick-shod club saloons without aero,
-//!   the rear stiffer (front-drive practice: it helps the car turn).
+//! * **Ride height** 40 mm lower on the springs than the road car (shorter springs on
+//!   threaded perches), and the smaller wheels take it down another 28 mm; the strut tops
+//!   on camber plates.
+//! * **Roll-centre correction**: extended lower ball joints, 25 mm (kits give 20-30 mm),
+//!   with the kit's tie-rod-end spacer as long, as club racers of this kind fit with the
+//!   lowering: the front roll centre at about 115 mm instead of the lowered strut's
+//!   (the kinematics test prints both axles').
+//! * **Springs**: 60 kN/m front, 70 kN/m rear at the spring (51 / 46 kN/m at the wheel:
+//!   motion ratios 0.92 and 0.81): about 2.2 Hz front and 2.7 Hz rear (the suspension
+//!   test prints them), the usual 2-2.7 Hz of slick-shod club saloons without aero, the
+//!   rear stiffer (front-drive practice: it helps the car turn).
 //! * **Dampers**: about 0.3 / 0.6 of critical in bump / rebound at the wheel.
-//! * **Anti-roll**: the production front bar kept (18 mm, assumed); at the rear a 25 mm
-//!   solid bar welded inside the twist beam (club practice 25-30 mm on twist-beam
-//!   racers; the lower end), twisting with it.
+//! * **Anti-roll**: an uprated 22 mm front bar in the production mounts (the uprated bars
+//!   made for superminis of the time are 20-24 mm); at the rear a 28 mm solid bar welded
+//!   inside the twist beam (club practice 25-30 mm on twist-beam racers; the middle),
+//!   twisting with it.
 //! * **Alignment**: front camber -3.0 deg from camber plates (the strut top moved inboard,
 //!   the strut turning about the lower ball joint by 2.5 deg on the road car's -0.5),
 //!   toe-out 0.10 deg per side;
 //!   rear camber -1.5 deg, toe-in 0.15 deg (shims at the stub axles).
 //! * **Brakes**: production hardware, race pads (mu 0.48) in front, competition linings
 //!   in the drums, and an adjustable proportioning valve in the rear line (usual in club
-//!   racing: the production car's load-sensing valve is set for road tyres), set by a
-//!   stated rule (`rear_valve_for`, `CUP_REAR_VALVE`): the front wheels lock first at
-//!   every pedal, with a 10 % margin on the lightest rear wheel: 0.41 of the front line
-//!   pressure, about 92 % of the brake torque in front.
+//!   racing: the production car's load-sensing valve is set for road tyres), set by stab
+//!   stops (`CUP_REAR_VALVE`): the highest knob step at which no rear wheel locks in
+//!   full-pedal stops from 100 and 80 km/h, one step back: 0.35 of the front line
+//!   pressure, about 93 % of the brake torque in front.
 //! * **Differential**: open. A plated limited-slip is normal in faster front-drive
 //!   classes but one-make club series of this kind usually keep the production open
 //!   differential for cost and parity; the inside front wheel's spin out of slow corners
 //!   is part of the car's character (checked by a test).
-//! * **Final drive** 4.25 (a production ratio for this gearbox family, forum; weak): with
-//!   the road car's 3.82 the race car's top speed in 5th would fall near 5800 rpm, well
-//!   below its power peak.
+//! * **Final drive**: the production 3.82 (one-make rules usually freeze it): on the 13 in
+//!   slick it gives about the overall gearing a 4.25 final gives on a 14 in tyre, the
+//!   drag-limited top speed in 5th near the power peak.
 //! * **Engine** (`cup_engine`): compression raised to 11.5:1 (skimmed head), a race cam,
 //!   ported head, tubular 4-2-1 exhaust, remapped injection; the production single
 //!   throttle body and plenum inlet manifold kept (no individual throttles: one-make rules
@@ -102,7 +109,8 @@
 //!   per cylinder do not limit VE to 1 (tuned runners take it above); the frozen throttle
 //!   and plenum do. The freer specification, individual throttles on tuned runners
 //!   (`cup_engine_free_intake`), would make about 125 kW (168 bhp) at 7000 rpm.
-//! * **Tyres**: a racing slick on 7 × 14 rims (`TyreSet::Slick`).
+//! * **Tyres**: a 20.0 × 8.0-13 racing slick (508 mm, 203 mm section) on 13 in alloy
+//!   rims of 7-8 in (`TyreSet::Slick`): the club size for small front-drive saloons.
 //! * **Rear bushes**: the production rubber bushes kept (1.5 kN/mm radial, assumed): their
 //!   compliance steers the axle out of the turn by about 0.03 deg per kN of side force.
 //! * **Body**: the cage raises the torsional stiffness by half, to about 13500 Nm/deg
@@ -164,19 +172,33 @@ pub const ROAD_WIDTH: f64 = 0.175;
 /// Road pressures [bar] (assumed: usual placard values for the class).
 pub const ROAD_PRESSURE_FRONT: f64 = 2.1;
 pub const ROAD_PRESSURE_REAR: f64 = 2.0;
-/// The slick (our specification): 14 in rim, 570 mm outside diameter, 200 mm tread
-/// (a usual size for front-drive club saloons on 7 in rims).
-pub const SLICK_RADIUS: f64 = 0.285;
-pub const SLICK_WIDTH: f64 = 0.200;
+/// The slick (our specification): 20.0 × 8.0-13, the long-standing 13 in club slick size
+/// (13 in racing slicks are about 0.50-0.53 m across with sections of 180-200 mm; small
+/// front-drive saloons in club racing run them on 7-8 in rims, the wheels the body's
+/// arches take): 508 mm outside diameter, 203 mm section, about 178 mm of tread.
+pub const SLICK_RADIUS: f64 = 0.254;
+pub const SLICK_WIDTH: f64 = 0.203;
+/// The slick's tread width [m].
+pub const SLICK_TREAD: f64 = 0.178;
+/// Rim diameter [m] and the slick's sidewall height (outside radius less the rim's).
+pub const SLICK_RIM: f64 = 13.0 * 0.0254;
+/// Ratio of the 13 in slick's size to the 14 in, 200/570 slick the rate and reference
+/// load below were first estimated for, by the radial-rate law √(width × diameter) (the
+/// same carcass construction and pressure: deflection at a load scales with the contact
+/// patch's length and width).
+pub fn slick_size_factor() -> f64 {
+    (SLICK_WIDTH * 2.0 * SLICK_RADIUS / (0.200 * 0.570)).sqrt()
+}
 /// Slick hot pressure [bar] (assumed: slicks of this kind run about 1.8-2.1 bar hot).
 pub const SLICK_PRESSURE: f64 = 1.9;
 
-/// The slick's radial rate at `pressure` [bar] [N/m]: 230 kN/m at 1.9 bar hot (assumed:
-/// makers' data for small racing slicks give about 190-300 kN/m), of which the stiff
+/// The slick's radial rate at `pressure` [bar] [N/m]: 230 kN/m at 1.9 bar hot for a
+/// 200/570 R14 slick (assumed: makers' data for small racing slicks give about 190-300
+/// kN/m), moved to this size by `slick_size_factor` (0.95: 219 kN/m); the stiff
 /// low-profile sidewall carries 35 % independent of pressure (assumed) and the air the
 /// rest, in proportion to pressure.
 pub fn slick_k_radial(pressure: f64) -> f64 {
-    230.0e3 * (0.35 + 0.65 * pressure / SLICK_PRESSURE)
+    230.0e3 * slick_size_factor() * (0.35 + 0.65 * pressure / SLICK_PRESSURE)
 }
 
 /// Radial rate at `pressure` [N/m] for a tyre of section width `width` and radius
@@ -209,7 +231,7 @@ impl TyreSet {
 
     pub fn name(self) -> &'static str {
         match self {
-            TyreSet::Slick => "slick 200/570 R14",
+            TyreSet::Slick => "slick 20.0x8.0-13",
             TyreSet::Road => "175/65 R14 road",
         }
     }
@@ -268,7 +290,9 @@ pub fn road_tyre(pressure: f64) -> TyreParams {
 /// size; the published laboratory data of small racing slicks (13 in, measured on an
 /// abrasive belt) show the features kept here, their levels moved to tarmac and to this
 /// load range (estimates, flagged):
-/// - reference load 3500 N; peak friction 1.55 lateral / 1.60 longitudinal at it
+/// - reference load 3500 N for a 200/570 R14 slick, moved to this size by
+///   `slick_size_factor` (3330 N: the smaller carcass reaches the same deflection and
+///   working range at a smaller load); peak friction 1.55 lateral / 1.60 longitudinal at it
 ///   (slick-shod club saloons without aero corner at about 1.4-1.6 g), falling steeply
 ///   with load: -0.20 per unit of load above the reference (1.70 at 1750 N, 1.40 at
 ///   5250 N), steeper than a road tyre's (-0.15), as the belt data are;
@@ -280,12 +304,14 @@ pub fn road_tyre(pressure: f64) -> TyreParams {
 ///   fall-off beyond it than a road tyre's;
 /// - slip stiffness 35 per unit slip of load, shape 1.65, curvature -0.2: a longitudinal
 ///   peak at about 10 % slip;
-/// - relaxation lengths about 0.45 m lateral and 0.18 m longitudinal (stiff carcass);
-///   rolling resistance 0.015 at 1.9 bar (a soft, hysteretic compound);
+/// - relaxation lengths about 0.40 m lateral and 0.16 m longitudinal (stiff carcass;
+///   0.45 and 0.18 for the 570 mm slick, scaled with the radius);
+///   rolling resistance 0.016 at 1.9 bar (a soft, hysteretic compound: 0.015 on a 570 mm
+///   slick, raised as diameter^-0.5 for the smaller one);
 /// - radial rate from `slick_k_radial`.
 pub fn slick_tyre(pressure: f64) -> TyreParams {
     let base = road_tyre(ROAD_PRESSURE_FRONT);
-    let fz0 = 3500.0;
+    let fz0 = 3500.0 * slick_size_factor();
     let ky2 = 1.7;
     let coef = 0.45 * pressure_factor(pressure, SLICK_PRESSURE, 0.3);
     let c_alpha = coef.to_degrees() * fz0;
@@ -310,12 +336,12 @@ pub fn slick_tyre(pressure: f64) -> TyreParams {
         muy_camber: 2.0,
         trail0: 0.025,
         trail_b: 10.0,
-        rolling_resistance: 0.015 * pressure_factor(pressure, SLICK_PRESSURE, -0.4),
-        carcass_ky: c_alpha / 0.45,
-        carcass_kx: 35.0 * fz0 / 0.18,
+        rolling_resistance: 0.015 * (0.570 / (2.0 * SLICK_RADIUS)).sqrt() * pressure_factor(pressure, SLICK_PRESSURE, -0.4),
+        carcass_ky: c_alpha / 0.40,
+        carcass_kx: 35.0 * fz0 / 0.16,
         carcass_dx: 1500.0,
         carcass_dy: 800.0,
-        width: 0.190,
+        width: SLICK_TREAD,
         ..base
     }
 }
@@ -325,7 +351,7 @@ pub fn slick_tyre(pressure: f64) -> TyreParams {
 /// Loaded wheel-centre heights [m]: the unloaded radius less the static deflection, the
 /// mean corner load over the radial rate at the set pressure: road car about 19 mm (2.2-
 /// 3.4 kN on the road tyre), race car about 11 mm (1.8-3.2 kN, mean 2.5, on the slick's
-/// 230 kN/m). The rest test checks them.
+/// 219 kN/m). The rest test checks them.
 pub fn wheel_centre_y(trim: Trim) -> f64 {
     match trim {
         Trim::Road => ROAD_RADIUS - 0.019,
@@ -380,6 +406,23 @@ pub const CAMBER_PLATE_DEG: f64 = -2.5;
 /// Production front camber [deg] (assumed, usual for the class).
 pub const FRONT_CAMBER_ROAD: f64 = -0.5;
 
+/// Roll-centre correction of the race car (spec): extended lower ball joints, the ball
+/// centre this much lower on the carrier [m]. Lowering a strut car 40 mm on its springs
+/// tips the lower arms up towards the wheel and drops the front roll centre towards the
+/// ground (the kinematics test prints it in both trims); club racers of this kind
+/// commonly fit such joints with the lowering (kits give 20-30 mm; the 13 in wheel's
+/// barrel leaves room for about the middle of that), restoring part of the arm's road
+/// angle. Taken as 25 mm, with the kit's spacer lowering the tie-rod end as much.
+pub const RC_JOINT_DROP: f64 = 0.025;
+
+/// The lower ball joint in a trim: moved with the wheel by the trim's tyre and (race car)
+/// lowered on the carrier by the roll-centre correction.
+pub fn lower_ball_joint(trim: Trim) -> Vector3<f64> {
+    let sh = shift(trim);
+    let drop = if trim == Trim::Cup { RC_JOINT_DROP } else { 0.0 };
+    LOWER_BALL_JOINT + Vector3::new(0.0, sh.wheel - drop, 0.0)
+}
+
 /// A point of the front corner (carrier, wheel, strut) in a trim: moved with the wheel
 /// by the trim's tyre, then (race car) turned about the lower ball joint by the camber
 /// plate.
@@ -389,7 +432,7 @@ pub fn front_point(trim: Trim, p: Vector3<f64>) -> Vector3<f64> {
     if trim == Trim::Road {
         return q;
     }
-    let pivot = LOWER_BALL_JOINT + Vector3::new(0.0, sh.wheel, 0.0);
+    let pivot = lower_ball_joint(trim);
     let a = CAMBER_PLATE_DEG.to_radians();
     let d = q - pivot;
     let (c, s) = (a.cos(), a.sin());
@@ -420,9 +463,10 @@ pub const BEAM_WALL: f64 = 0.004;
 pub const BEAM_WEB_Y: f64 = 0.300;
 /// Length of the beam between the arms [m].
 pub const BEAM_LENGTH: f64 = 1.000;
-/// Rear bar of the race car welded inside the beam: solid, 25 mm (spec): the lower end
-/// of the 25-30 mm usual on club racers of this kind.
-pub const REAR_BAR: f64 = 0.025;
+/// Rear bar of the race car welded inside the beam: solid, 28 mm (spec): the middle of the
+/// 25-30 mm usual on club racers of this kind (front-drive practice: the rear's share of
+/// the roll stiffness at least the front's, with the front bar uprated as well).
+pub const REAR_BAR: f64 = 0.028;
 /// Share of the warping restraint's stiffening the welded ends actually give (assumed):
 /// fully restrained ends are an upper bound, since the arms and the weld plates twist and
 /// let the flanges warp in part; free warping (St Venant) the lower bound. Taken as half
@@ -474,11 +518,15 @@ pub fn bar_rate(d: f64, l: f64) -> f64 {
 
 /// Front anti-roll bar as force per metre of left/right wheel travel difference [N/m]:
 /// the bar's torsion rate over its lever squared, times the drop link's motion ratio
-/// squared. Bar 18 mm (assumed, the production part), active length 0.90 m, levers 0.20
-/// m, the links on the struts at 0.85 of wheel travel (estimate).
+/// squared. Road car: 18 mm (assumed, the production part); race car: 22 mm (spec: the
+/// uprated bars made for superminis of the time are 20-24 mm; the middle), in the
+/// production mounts: active length 0.90 m, levers 0.20 m, the links on the struts at 0.85
+/// of wheel travel (estimate).
 pub const FRONT_BAR: f64 = 0.018;
-pub fn front_arb_rate() -> f64 {
-    bar_rate(FRONT_BAR, 0.90) * (0.85f64 / 0.20).powi(2)
+pub const FRONT_BAR_RACE: f64 = 0.022;
+pub fn front_arb_rate(trim: Trim) -> f64 {
+    let d = if trim == Trim::Cup { FRONT_BAR_RACE } else { FRONT_BAR };
+    bar_rate(d, 0.90) * (0.85f64 / 0.20).powi(2)
 }
 
 /// A point fixed in the rear arm, moved with the arm when the trim moves the bush: the
@@ -663,8 +711,10 @@ pub fn params_with(trim: Trim, tyres: TyreSet, p_front: f64, p_rear: f64) -> Car
         front: Axle {
             suspension: Suspension::MacPherson(MacPherson {
                 wheel_centre: fp(v(xf, wheel_centre_y(Trim::Road), TRACK_FRONT / 2.0)),
-                lower_ball_joint: fp(LOWER_BALL_JOINT),
-                tie_rod_outer: fp(TIE_ROD_OUTER),
+                lower_ball_joint: lower_ball_joint(trim),
+                // Race car: the roll-centre kit's spacer under the tie-rod end, as long as the ball
+                // joint's extension, keeps the arm and the tie rod parallel (bump steer).
+                tie_rod_outer: fp(TIE_ROD_OUTER) - v(0.0, if cup { RC_JOINT_DROP } else { 0.0 }, 0.0),
                 lower_front_node: "AF".into(),
                 lower_rear_node: "AR".into(),
                 rack_node: "RK".into(),
@@ -729,15 +779,15 @@ pub fn params_with(trim: Trim, tyres: TyreSet, p_front: f64, p_rear: f64) -> Car
             droop_rate: 300_000.0,
             perch_offset: 0.0,
         },
-        front_arb: front_arb_rate(),
+        front_arb: front_arb_rate(trim),
         // The twist beam's torsion (and the race car's bar inside it) is in the axle.
         rear_arb: 0.0,
         tyre_front,
         tyre_rear,
         rim: match tyres {
-            // Section heights 114 mm (road) and 107 mm (slick); bottoming at 85 %.
+            // Section heights 114 mm (road) and 89 mm (slick); bottoming at 85 %.
             TyreSet::Road => Rim { bottoming: 0.097, k: 1.0e6, c: 3.0e3, mu: 0.5, max: 45.0e3 },
-            TyreSet::Slick => Rim { bottoming: 0.091, k: 1.0e6, c: 3.0e3, mu: 0.5, max: 45.0e3 },
+            TyreSet::Slick => Rim { bottoming: 0.85 * (SLICK_RADIUS - SLICK_RIM / 2.0), k: 1.0e6, c: 3.0e3, mu: 0.5, max: 45.0e3 },
         },
         engine: if cup { cup_engine() } else { road_engine() },
         drive: DriveLayout {
@@ -946,7 +996,9 @@ pub fn driveline(trim: Trim) -> DrivelineParams {
         // The gearbox family's 1.6 ratios (guide; this car's own listing not found).
         ratios: vec![3.58, 1.93, 1.28, 0.95, 0.76],
         reverse: 3.62,
-        final_drive: if cup { 4.25 } else { 3.82 },
+        // The production final drive in both (spec): on the 13 in slick it gives the race
+        // car about the overall gearing a 4.25 final gave on a 14 in tyre.
+        final_drive: 3.82,
         // Transverse two-shaft box, every gear indirect.
         efficiency_indirect: 0.92,
         efficiency_direct: 0.92,
@@ -972,9 +1024,12 @@ pub fn driveline(trim: Trim) -> DrivelineParams {
         engage_time: if cup { 0.15 } else { 0.25 },
         auto_blip: true,
         upshift_sync_cut: 0.5,
-        // Wheel and tyre, hub, disc or drum, half shaft (estimate).
-        wheel_inertia_front: 0.75,
-        wheel_inertia_rear: 0.68,
+        // Wheel and tyre, hub, disc or drum, half shaft (estimate): the wheel and tyre about
+        // 0.6 of it on the road car's 14 in steel wheels and radials; the race car's 13 in
+        // alloys and slicks weigh about the same with their mass at a smaller radius, so
+        // that share scales with the radius squared (0.76).
+        wheel_inertia_front: if cup { 0.75 * (0.4 + 0.6 * (SLICK_RADIUS / ROAD_RADIUS).powi(2)) } else { 0.75 },
+        wheel_inertia_rear: if cup { 0.68 * (0.4 + 0.6 * (SLICK_RADIUS / ROAD_RADIUS).powi(2)) } else { 0.68 },
         crash_box: None,
     }
 }
@@ -1014,15 +1069,19 @@ pub mod brake_hw {
     }
 }
 
-/// The race car's rear-line proportioning valve: rear pressure over front (spec), set by
-/// `rear_valve_for` (the rule a race engineer uses: the front wheels lock first at every
-/// pedal, with the lightest rear wheel still 10 % short of its grip when the lighter front
-/// one locks) with the race car's static corner loads, mass and CG height from the rest
-/// test (front 3.15 / 2.89 kN, rear 2.08 / 1.80 kN, 1010 kg, CG 0.49 m) and the slick:
-/// 0.419, taken down to the next 0.01, 0.41. The rear brakes do little: at the slick's
-/// 1.3-1.4 g the lighter rear wheel carries about 1.1 kN. The test recomputes the rule
-/// from the model and checks which axle locks first.
-pub const CUP_REAR_VALVE: f64 = 0.41;
+/// The race car's rear-line proportioning valve: rear pressure over front (spec), set as
+/// a race engineer sets it on a test day, by stab stops: the highest knob step (0.05 apart)
+/// at which no rear wheel locks in full-pedal stops from 100 and 80 km/h (the pedal
+/// applied at once, in 0.05 s and in 0.2 s; in gear and in neutral), then one step back
+/// for margin (tyre wear, temperature, bumps). On this car the highest clean step is 0.40
+/// (at 0.45 the lighter rear wheel locks for up to 0.05 s in the slower stabs), so 0.35:
+/// about 93 % of the brake torque in front. The quasi-static bound `rear_valve_for`
+/// (fronts first, the lightest rear wheel at most 90 % of its grip when the lighter front
+/// locks) allows more, about 0.54; it misses the full pedal's further rise of the rear
+/// torque once the fronts have locked and the pitch transient, which in the slower stabs
+/// takes the lighter rear wheel's load to nothing for a moment just after the fronts
+/// lock. The braking test redoes the stab stops and checks both.
+pub const CUP_REAR_VALVE: f64 = 0.35;
 
 /// Largest rear-line valve setting (rear over front pressure) at which the front wheels
 /// lock first: as the pedal rises, the lighter front wheel reaches its peak braking
