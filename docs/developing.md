@@ -54,8 +54,8 @@ Packages:
 - Pull requests into main get one quick Linux ARM job, `.github/workflows/ci.yml`: the
   workspace build with warnings as errors, the tests, the self-test and a check that the
   web build compiles. A newer push cancels the run in progress; it never runs on a
-  schedule. ARM, because the roadster's regression trace is hashed on Apple Silicon and an
-  x86-64 build differs in the last digits. Estimate: about 25 min with a cold cache, 8-12
+  schedule. It skips the roadster's regression trace, whose hashes are of a macOS build
+  (Linux's maths library differs in the last digits): run that one on a Mac. Estimate: about 25 min with a cold cache, 8-12
   min with it, roughly $0.05-0.15 a run. iOS, macOS and Windows stay in `release.yml`.
 - The app icon is drawn by code: `cargo run --release -p m7-app --example make_icon --
   assets/icon-1024.png 1024`.

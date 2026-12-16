@@ -4,9 +4,13 @@
 # Runs for pull requests into main and when started by hand; never on a schedule or on
 # pushes to main. A newer push to the same pull request cancels the run in progress.
 # Actions minutes are paid: this is one Linux ARM runner (cheaper than x86-64), about 25 min
-# with a cold cache and 8-12 min with it (estimate), roughly $0.05-0.15 a run. ARM, because
-# the roadster's regression trace is hashed bit for bit on Apple Silicon and an x86-64 build
-# differs in the last digits. macOS, Windows, iOS and the packages stay in release.yml.
+# with a cold cache and 8-12 min with it (estimate), roughly $0.05-0.15 a run. macOS,
+# Windows, iOS and the packages stay in release.yml.
+#
+# The roadster's regression trace (crates/m7-physics/tests/regression.rs) is skipped here:
+# its hashes are of a macOS build, and Linux's maths library differs in the last digits
+# (seen on both x86-64 and ARM runners). It is run on a Mac before every change, as
+# AGENTS.md asks.
 name: ci
 
 on:
@@ -57,7 +61,7 @@ jobs:
       - name: Tests
         env:
           M7_HOME: ${{ runner.temp }}/m7home
-        run: cargo test --release --workspace --no-fail-fast
+        run: cargo test --release --workspace --no-fail-fast -- --skip roadster_trace_is_bit_identical_to_reference
       - name: Self-test
         env:
           M7_HOME: ${{ runner.temp }}/m7home
