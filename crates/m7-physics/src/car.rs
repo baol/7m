@@ -286,6 +286,8 @@ struct Cache {
     /// A twist-beam axle's parameters (warm start) and its motion at the last evaluation.
     phi: [f64; 2],
     pair: Option<PairMotion>,
+    /// A twist-beam axle's compliance steer at the last evaluation [rad].
+    steer: f64,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -734,14 +736,26 @@ impl Model {
         let mut dey = [0.0; 4];
         let mut wt = [crate::car::WheelTelemetry::default(); 4];
         let mut rim_pen = [0.0; 4];
+        // A twist-beam axle on compliant bushes: its tyres are evaluated twice, the second
+        // time steered by the axle's yaw under the first pass's forces (quasi-static).
+        let compliant = self.twist.as_ref().filter(|t| t.k_yaw > 0.0);
+        let mut steer_c = 0.0;
+        for pass in 0..if compliant.is_some() { 2 } else { 1 } {
         for w in 0..4 {
             let wd = &self.wheels[w];
+            let on_axle = compliant.is_some_and(|t| t.asm.contains(&wd.asm));
+            if pass == 1 && !on_axle {
+                continue;
+            }
             let k = &kins[wd.asm];
             let tyre = self.tyre(wd.front);
             let rw = k.rw[wd.coord];
             let c_c = k.pose.p + rw;
             let v_rel = k.v + k.w.cross(&rw);
-            let a_c = k.rot * wd.axis;
+            let mut a_c = k.rot * wd.axis;
+            if on_axle && pass == 1 {
+                a_c = Rotation3::from_axis_angle(&Vector3::y_axis(), steer_c) * a_c;
+            }
             wheel_axis_c[w] = a_c;
             let c_w = pos + rot * (c_c - r_cg);
             let v_cw = vel + rot * (om.cross(&(c_c - r_cg)) + v_rel);
@@ -830,6 +844,17 @@ impl Model {
             wt[w].sliding = if fz > 0.0 { tyre.sliding_fraction(kappa, alpha, wd.peak) } else { 0.0 };
             wt[w].contact = Point3::from(pg);
         }
+        if let (0, Some(tp)) = (pass, compliant) {
+            // The tyres' moment about the vertical through the middle of the bush line.
+            let o = 0.5 * (tp.bush0[0] + tp.bush0[1]);
+            let mut mz = 0.0;
+            for w in (0..4).filter(|&w| tp.asm.contains(&self.wheels[w].asm)) {
+                mz += (tyre_p_c[w] - o).cross(&tyre_f_c[w]).y + tyre_m_c[w].y;
+            }
+            steer_c = mz / tp.k_yaw;
+        }
+        }
+        cache.steer = steer_c;
 
         // ---- Engine and driveline -----------------------------------------------------
         let eng = &p.engine;
@@ -1370,7 +1395,9 @@ impl Car {
                 let sc = Vector3::new(tb.shear_centre.x, tb.shear_centre.y, 0.0);
                 let axis_r = bush0.map(|b| (sc - b).normalize());
                 let c = (axis_r[1] - axis_r[0]).norm();
-                TwistPair { asm: pair, bush0, axis_h, axis_r, c, k_t: tb.torsion_rate }
+                let half = 0.5 * (bush0[1] - bush0[0]).norm();
+                let k_yaw = 2.0 * tb.bush_radial_rate * half * half;
+                TwistPair { asm: pair, bush0, axis_h, axis_r, c, k_t: tb.torsion_rate, k_yaw }
             })
         });
 
@@ -1534,7 +1561,7 @@ impl Car {
         let design_loads = [loads[0], loads[1], loads[2], loads[3]];
 
         // ---- Spring perches: static solve per assembly at design pose -------------------
-        let mut cache = Cache { poses: std::array::from_fn(|a| asm[a].design_pose()), phi: [0.0; 2], pair: None };
+        let mut cache = Cache { poses: std::array::from_fn(|a| asm[a].design_pose()), phi: [0.0; 2], pair: None, steer: 0.0 };
         let mut ppos = [Vector3::zeros(); MAX_PICKUPS];
         let mut pvel = [Vector3::zeros(); MAX_PICKUPS];
         flex.deform(&[0.0; MAX_FLEX], &[0.0; MAX_FLEX], &mut ppos, &mut pvel);
@@ -2332,6 +2359,12 @@ impl Car {
     /// wheel spin, plus potential energy in gravity (world Y). Leaves out the energy
     /// stored in the springs, bump stops, tyre carcasses and frame, and the engine
     /// (energy balance checks).
+    /// Compliance steer of a twist-beam axle at the last evaluation [rad] (positive: the
+    /// axle's wheels turned to the left, about +Y); zero for other cars.
+    pub fn rear_compliance_steer(&self) -> f64 {
+        self.cache.steer
+    }
+
     pub fn energy(&self) -> f64 {
         let m = &self.model;
         let g = m.p.gravity;

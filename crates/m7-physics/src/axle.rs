@@ -257,6 +257,9 @@ pub struct TwistBeam {
     /// Torsion rate of the beam between the arms [Nm/rad], with anything that twists
     /// with it (a bar inside it).
     pub torsion_rate: f64,
+    /// Fore-aft (radial) rate of each arm's bush [N/m]: the axle's compliance steer about
+    /// the middle of the bush line. Zero: rigid bushes.
+    pub bush_radial_rate: f64,
     /// Coil spring: seat on the arm and top frame node (base name).
     pub spring_body: Vector3<f64>,
     pub spring_node: String,

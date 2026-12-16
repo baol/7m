@@ -41,9 +41,14 @@
 //!   force along the bush line between the two bushes is statically indeterminate with
 //!   rigid bushes: it is split equally (equal bushes on a beam rigid in lateral bending).
 //!
-//! Not modelled: the bushes' compliance (the axle's lateral compliance steer under side
-//! force, this axle's handling signature, is absent: see docs/design.md for its estimated
-//! size) and the arms' and beam's bending compliance. With the flexing frame the bushes
+//! Compliance steer: the bushes' fore-aft compliance lets the whole axle yaw about the
+//! middle of the bush line under the tyres' moment about it (side forces acting behind
+//! the bushes, a difference of the two longitudinal forces, the aligning moments). It is
+//! quasi-static (the yaw's inertia neglected): the car turns the axle's wheels about the
+//! chassis' vertical by `M / k_yaw` before the tyres' slip is formed (a two-pass
+//! evaluation of the axle's tyres, see `Model::eval`); the wheels' small displacement from
+//! the yaw is not applied. Not modelled: the bushes' radial compliance laterally and
+//! vertically, and the arms' and beam's bending compliance. With the flexing frame the bushes
 //! translate with their frame nodes; the axes keep their design directions (the frame's
 //! local rotation at the bushes is not passed to the axle).
 
@@ -65,6 +70,9 @@ pub struct TwistPair {
     pub c: f64,
     /// Beam torsion rate [Nm/rad] (with anything twisting with it, e.g. a bar inside it).
     pub k_t: f64,
+    /// Yaw rate of the whole axle on its bushes about the middle of the bush line
+    /// [Nm/rad], 2 k_x (half the bush spacing)²; zero: rigid bushes (no compliance steer).
+    pub k_yaw: f64,
 }
 
 /// Motion of the pair at one state: the parameters, their rates, each half's twist per

@@ -37,12 +37,12 @@
 //! | braking distance | none found | - |
 //! | turning circle | 10.3 m | database |
 //! | brakes | ventilated front discs, rear drums, servo; sizes: 240 × 20 mm discs, 54 mm caliper piston, 180 mm drums, 17.5 mm wheel cylinders | database (kinds); sizes assumed |
-//! | front suspension | MacPherson struts, coil springs, anti-roll bar (18 mm assumed) | database (kind) |
-//! | rear suspension | torsion beam, separate coil springs and dampers | database (kind); layout assumed |
+//! | front suspension | MacPherson struts, coil springs, anti-roll bar (18 mm assumed); kingpin inclination 13 deg, scrub radius −5 mm, kingpin offset at the hub 58 mm, caster 2 deg | database (kind); the axis from the layout of front-drive struts of the time (inclination 12-14 deg, scrub −15 to +10 mm, offset 50-65 mm), estimate |
+//! | rear suspension | torsion beam, separate coil springs and dampers; rubber bushes 1.5 kN/mm radial | database (kind); layout and bush rate assumed (production twist-beam bushes 1-2 kN/mm) |
 //! | steering | power-assisted rack, 3.0 turns lock to lock | database (assistance); turns assumed |
 //! | spring rates, dampers | sized for usual ride frequencies (1.3 front / 1.5 Hz rear) | assumed |
 //! | body torsional stiffness | about 9000 Nm/deg | assumed (no figure found; usual for a late-1990s steel supermini) |
-//! | drag | Cd 0.36 × 1.87 m² | assumed Cd (usual for the class); area estimate (0.82 of width × height) |
+//! | drag | Cd 0.34 × 1.86 m² | database (the 1.6 of 2000: 0.34; the area listed for the 1995 car of the same body; the measuring basis not stated) |
 //! | suspension geometry | from the dimensions above and the layout of the kinds | estimate |
 //!
 //! # The race preparation: our specification
@@ -51,32 +51,40 @@
 //! following what club racing commonly does with such a car (one-make club series keep
 //! the cars close to production to keep them cheap and equal).
 //!
-//! * **Mass** (`MASS_ITEMS`, item by item in the test print): out go the passenger seat
-//!   and rear bench, interior trim, carpets, headlining and door cards, sound deadening
-//!   and underseal, the spare wheel and jack, the airbag wheel, the power-steering pump
+//! * **Mass** (`MASS_ITEMS`, item by item in the test print). Regulation style assumed:
+//!   one-make club racing on a production shell, the interior fully stripped; the dash
+//!   moulding, the door skins with their glass and winders, all glazing, lights and the
+//!   bumper skins kept (no composite panels or plastic glazing). Out go both front seats
+//!   and the rear bench, belts, carpets, headlining, door cards, pillar and boot trims,
+//!   sound deadening, the spare wheel and jack, the airbag wheel, the power-steering pump
 //!   and its plumbing (a manual rack: the base 1.0 car's part), the heater and its blower,
-//!   the bumpers' beams and foams, a lighter battery; in go a welded multi-point roll cage
-//!   (48 kg: usual for a small five-door), a race seat with its mounts and a harness, a
-//!   plumbed-in extinguisher, a battery cut-off and tow eyes. The standard 42 l tank stays
-//!   (cups usually keep it), run with 20 l. Driver 80 kg with suit and helmet. Result:
-//!   about 1000 kg with driver (printed by the rest test); lighter cars than this need
-//!   composite panels and plastic glazing, which this specification does not have.
+//!   the bumpers' beams and foams, the production battery and exhaust; in go a welded
+//!   multi-point roll cage (48 kg: usual for a small five-door), a race seat with its
+//!   mounts and a harness, a quick-release wheel, a plumbed-in extinguisher, a battery
+//!   cut-off and tow eyes, a light battery and a tubular exhaust. The standard 42 l tank
+//!   stays (cups usually keep it), run with 20 l. Driver 80 kg with suit and helmet. What
+//!   the items do not find of the published kerb mass (`remainder`: wiring, glass, small
+//!   parts) is kept. Result: about 1010 kg with driver (printed by the rest test); not
+//!   aimed at any figure.
 //! * **Ride height** 40 mm lower than the road car (shorter springs on threaded perches);
 //!   the strut tops on camber plates.
-//! * **Springs**: 60 kN/m front, 70 kN/m rear: about 2.3 Hz front and 2.6 Hz rear (the
+//! * **Springs**: 60 kN/m front, 70 kN/m rear: about 2.2 Hz front and 2.7 Hz rear (the
 //!   rest test prints them), the usual 2-2.7 Hz of slick-shod club saloons without aero,
 //!   the rear stiffer (front-drive practice: it helps the car turn).
 //! * **Dampers**: about 0.3 / 0.6 of critical in bump / rebound at the wheel.
-//! * **Anti-roll**: the production front bar kept (18 mm, assumed); at the rear a 20 mm
-//!   solid bar welded inside the twist beam (common on twist-beam club racers), twisting
-//!   with it.
-//! * **Alignment**: front camber -3.0 deg (camber plates), toe-out 0.10 deg per side;
+//! * **Anti-roll**: the production front bar kept (18 mm, assumed); at the rear a 25 mm
+//!   solid bar welded inside the twist beam (club practice 25-30 mm on twist-beam
+//!   racers; the lower end), twisting with it.
+//! * **Alignment**: front camber -3.0 deg from camber plates (the strut top moved inboard,
+//!   the strut turning about the lower ball joint by 2.5 deg on the road car's -0.5),
+//!   toe-out 0.10 deg per side;
 //!   rear camber -1.5 deg, toe-in 0.15 deg (shims at the stub axles).
 //! * **Brakes**: production hardware, race pads (mu 0.48) in front, competition linings
 //!   in the drums, and an adjustable proportioning valve in the rear line (usual in club
-//!   racing: the production car's load-sensing valve is set for road tyres), set to 0.70
-//!   of the front line pressure: 86 % of the brake torque in front, the ideal split at
-//!   1.3 g with this car's CG height and weight distribution, (b + h a) / L (`brakes`).
+//!   racing: the production car's load-sensing valve is set for road tyres), set by a
+//!   stated rule (`rear_valve_for`, `CUP_REAR_VALVE`): the front wheels lock first at
+//!   every pedal, with a 10 % margin on the lightest rear wheel: 0.41 of the front line
+//!   pressure, about 92 % of the brake torque in front.
 //! * **Differential**: open. A plated limited-slip is normal in faster front-drive
 //!   classes but one-make club series of this kind usually keep the production open
 //!   differential for cost and parity; the inside front wheel's spin out of slow corners
@@ -85,12 +93,18 @@
 //!   the road car's 3.82 the race car's top speed in 5th would fall near 5800 rpm, well
 //!   below its power peak.
 //! * **Engine** (`cup_engine`): compression raised to 11.5:1 (skimmed head), a race cam,
-//!   ported head, tubular 4-2-1 exhaust, remapped injection; the production throttle body
-//!   and inlet manifold kept (no individual throttles: one-make rules usually freeze
-//!   them); solid valve lash adjusters and stiffer springs for a 7200 rpm limit (mean
+//!   ported head, tubular 4-2-1 exhaust, remapped injection; the production single
+//!   throttle body and plenum inlet manifold kept (no individual throttles: one-make rules
+//!   usually freeze them; this is the stricter of the two honest specifications and the
+//!   default); solid valve lash adjusters and stiffer springs for a 7200 rpm limit (mean
 //!   piston speed 18.1 m/s). The curve is derived from a volumetric-efficiency model
-//!   (see `cup_engine`): about 95 kW (127 bhp) at 6500 rpm and 155 Nm at 5500.
+//!   (see `cup_engine`): about 97 kW (130 bhp) at 6750 rpm and 163 Nm at 5000. Two valves
+//!   per cylinder do not limit VE to 1 (tuned runners take it above); the frozen throttle
+//!   and plenum do. The freer specification, individual throttles on tuned runners
+//!   (`cup_engine_free_intake`), would make about 125 kW (168 bhp) at 7000 rpm.
 //! * **Tyres**: a racing slick on 7 × 14 rims (`TyreSet::Slick`).
+//! * **Rear bushes**: the production rubber bushes kept (1.5 kN/mm radial, assumed): their
+//!   compliance steers the axle out of the turn by about 0.03 deg per kN of side force.
 //! * **Body**: the cage raises the torsional stiffness by half, to about 13500 Nm/deg
 //!   (assumed: published measurements of welded cages in production bodies show 30-100 %).
 //!
@@ -156,6 +170,14 @@ pub const SLICK_RADIUS: f64 = 0.285;
 pub const SLICK_WIDTH: f64 = 0.200;
 /// Slick hot pressure [bar] (assumed: slicks of this kind run about 1.8-2.1 bar hot).
 pub const SLICK_PRESSURE: f64 = 1.9;
+
+/// The slick's radial rate at `pressure` [bar] [N/m]: 230 kN/m at 1.9 bar hot (assumed:
+/// makers' data for small racing slicks give about 190-300 kN/m), of which the stiff
+/// low-profile sidewall carries 35 % independent of pressure (assumed) and the air the
+/// rest, in proportion to pressure.
+pub fn slick_k_radial(pressure: f64) -> f64 {
+    230.0e3 * (0.35 + 0.65 * pressure / SLICK_PRESSURE)
+}
 
 /// Radial rate at `pressure` [N/m] for a tyre of section width `width` and radius
 /// `radius`: the city car's law (proportional to pressure and to √(width × outside
@@ -260,7 +282,7 @@ pub fn road_tyre(pressure: f64) -> TyreParams {
 ///   peak at about 10 % slip;
 /// - relaxation lengths about 0.45 m lateral and 0.18 m longitudinal (stiff carcass);
 ///   rolling resistance 0.015 at 1.9 bar (a soft, hysteretic compound);
-/// - radial rate from `k_radial` (see there: likely low for a slick).
+/// - radial rate from `slick_k_radial`.
 pub fn slick_tyre(pressure: f64) -> TyreParams {
     let base = road_tyre(ROAD_PRESSURE_FRONT);
     let fz0 = 3500.0;
@@ -269,7 +291,7 @@ pub fn slick_tyre(pressure: f64) -> TyreParams {
     let c_alpha = coef.to_degrees() * fz0;
     TyreParams {
         radius: SLICK_RADIUS,
-        k_radial: k_radial(pressure, SLICK_WIDTH, SLICK_RADIUS),
+        k_radial: slick_k_radial(pressure),
         c_radial: 300.0,
         fz0,
         cx: 1.65,
@@ -300,12 +322,14 @@ pub fn slick_tyre(pressure: f64) -> TyreParams {
 
 // ---- Geometry --------------------------------------------------------------------------
 
-/// Loaded wheel-centre heights [m]: the unloaded radius less a static deflection of about
-/// 19 mm (corner loads 2.2-3.4 kN over the radial rates; the rest test checks them).
+/// Loaded wheel-centre heights [m]: the unloaded radius less the static deflection, the
+/// mean corner load over the radial rate at the set pressure: road car about 19 mm (2.2-
+/// 3.4 kN on the road tyre), race car about 11 mm (1.8-3.2 kN, mean 2.5, on the slick's
+/// 230 kN/m). The rest test checks them.
 pub fn wheel_centre_y(trim: Trim) -> f64 {
     match trim {
         Trim::Road => ROAD_RADIUS - 0.019,
-        Trim::Cup => SLICK_RADIUS - 0.019,
+        Trim::Cup => SLICK_RADIUS - 0.011,
     }
 }
 
@@ -326,27 +350,60 @@ pub fn shift(trim: Trim) -> Shift {
 }
 
 /// Front strut (road car, right side) [m]: top mount, the strut axis' lower point on the
-/// carrier, lower ball joint; kingpin inclination about 10 deg, caster about 2 deg
-/// (estimate from the layout).
-pub const STRUT_TOP: Vector3<f64> = Vector3::new(1.200, 0.760, 0.540);
-pub const STRUT_LOWER: Vector3<f64> = Vector3::new(1.2155, 0.330, 0.6165);
-pub const LOWER_BALL_JOINT: Vector3<f64> = Vector3::new(1.223, 0.140, 0.650);
+/// carrier, lower ball joint. No drawing found: the steering axis is laid out to the
+/// values usual for front-drive strut cars of the time (design texts and period data of
+/// the class): kingpin inclination 13 deg (12-14), scrub radius -5 mm (small and negative,
+/// as diagonally split brake circuits need; -15 to +10 usual), which gives a kingpin
+/// offset at the hub of 58 mm (50-65 usual); caster about 2 deg. The axis meets the ground
+/// 5 mm outboard of the tyre's centre plane (z 0.722 m) and runs up and inboard at
+/// tan 13 deg: lower ball joint at 140 mm, top mount at 760 mm (estimates from the
+/// layout); the strut's axis is taken as the steering axis (the usual strut layout).
+/// The kinematics test prints the values the model has in both trims.
+pub const KINGPIN_DEG: f64 = 13.0;
+pub const SCRUB_DESIGN: f64 = -0.005;
+pub const STRUT_TOP: Vector3<f64> = Vector3::new(1.200, 0.760, 0.5465);
+pub const STRUT_LOWER: Vector3<f64> = Vector3::new(1.2160, 0.330, 0.6458);
+pub const LOWER_BALL_JOINT: Vector3<f64> = Vector3::new(1.223, 0.140, 0.6897);
 /// Tie rod: outer joint on the steering arm (behind the axle, rack on the bulkhead side)
 /// and the inner joint's offset from the rack mount node (road car, right side). The
 /// inner joint's height is where the road car's toe change in bump is smallest (found by
 /// a search over its height; a designer's aim, no drawing found); the race car keeps it
-/// (its lowering moves the toe curve by about 0.1 deg over ±30 mm, printed by the
-/// kinematics test).
-pub const TIE_ROD_OUTER: Vector3<f64> = Vector3::new(1.090, 0.250, 0.640);
-pub const TIE_ROD_INNER_OFFSET: Vector3<f64> = Vector3::new(0.0, 0.039, 0.100);
+/// (the kinematics test prints its toe curve).
+pub const TIE_ROD_OUTER: Vector3<f64> = Vector3::new(1.090, 0.250, 0.670);
+pub const TIE_ROD_INNER_OFFSET: Vector3<f64> = Vector3::new(0.0, 0.033, 0.100);
 
-/// Strut top in a trim: on the camber plate the top moves down along the strut axis by
-/// the lowering (the carrier and its axis unchanged).
+/// Camber plates of the race car (spec): the strut tops moved inboard, the carrier and
+/// wheel turning about the lower ball joint, by this angle [deg] (negative: top inboard),
+/// on top of the production -0.5 deg: -3.0 deg in all. Plates of this kind give 20-40 mm
+/// of inboard travel; this takes about 27 mm.
+pub const CAMBER_PLATE_DEG: f64 = -2.5;
+/// Production front camber [deg] (assumed, usual for the class).
+pub const FRONT_CAMBER_ROAD: f64 = -0.5;
+
+/// A point of the front corner (carrier, wheel, strut) in a trim: moved with the wheel
+/// by the trim's tyre, then (race car) turned about the lower ball joint by the camber
+/// plate.
+pub fn front_point(trim: Trim, p: Vector3<f64>) -> Vector3<f64> {
+    let sh = shift(trim);
+    let q = p + Vector3::new(0.0, sh.wheel, 0.0);
+    if trim == Trim::Road {
+        return q;
+    }
+    let pivot = LOWER_BALL_JOINT + Vector3::new(0.0, sh.wheel, 0.0);
+    let a = CAMBER_PLATE_DEG.to_radians();
+    let d = q - pivot;
+    let (c, s) = (a.cos(), a.sin());
+    pivot + Vector3::new(d.x, c * d.y - s * d.z, s * d.y + c * d.z)
+}
+
+/// Strut top in a trim: the lowering moves the body down along the strut axis (the top
+/// slides down the axis on its threaded perch); then the camber plate turns the strut
+/// about the lower ball joint.
 pub fn strut_top(trim: Trim) -> Vector3<f64> {
     let sh = shift(trim);
     let axis = (STRUT_TOP - STRUT_LOWER).normalize();
-    let top = STRUT_TOP + Vector3::new(0.0, sh.wheel, 0.0);
-    top + axis * ((sh.body - sh.wheel) / axis.y)
+    let top = STRUT_TOP + axis * ((sh.body - sh.wheel) / axis.y);
+    front_point(trim, top)
 }
 
 /// Rear twist beam (road car, right side): bush centre, arm 450 mm long to the wheel
@@ -363,8 +420,18 @@ pub const BEAM_WALL: f64 = 0.004;
 pub const BEAM_WEB_Y: f64 = 0.300;
 /// Length of the beam between the arms [m].
 pub const BEAM_LENGTH: f64 = 1.000;
-/// Rear bar of the race car welded inside the beam: solid, 20 mm (spec).
-pub const REAR_BAR: f64 = 0.020;
+/// Rear bar of the race car welded inside the beam: solid, 25 mm (spec): the lower end
+/// of the 25-30 mm usual on club racers of this kind.
+pub const REAR_BAR: f64 = 0.025;
+/// Share of the warping restraint's stiffening the welded ends actually give (assumed):
+/// fully restrained ends are an upper bound, since the arms and the weld plates twist and
+/// let the flanges warp in part; free warping (St Venant) the lower bound. Taken as half
+/// way: the beam's rate lies between 0.4 and 2.7 kNm/rad by the two bounds.
+pub const WARPING_RESTRAINT: f64 = 0.5;
+/// Fore-aft (radial) rate of each rear arm's bush [N/m] (assumed: rubber pivot bushes of
+/// twist-beam axles of this class are about 1-2 kN/mm radially; the race car keeps the
+/// production bushes, as one-make rules usually require).
+pub const BUSH_RADIAL_RATE: f64 = 1.5e6;
 
 /// Shear modulus and Young's modulus of steel [Pa].
 pub const G_STEEL: f64 = 79.3e9;
@@ -385,6 +452,19 @@ pub fn channel_torsion_rate(web: f64, flange: f64, wall: f64, l: f64) -> f64 {
     let gj = G_STEEL * j;
     let lam = (gj / (E_STEEL * cw)).sqrt();
     gj / l / (1.0 - 2.0 * (0.5 * lam * l).tanh() / (lam * l))
+}
+
+/// The beam's torsion rate as used [Nm/rad]: St Venant's plus `WARPING_RESTRAINT` of the
+/// fully restrained value's excess over it.
+pub fn beam_torsion_rate() -> f64 {
+    let sv = channel_st_venant_rate(BEAM_WEB, BEAM_FLANGE, BEAM_WALL, BEAM_LENGTH);
+    let full = channel_torsion_rate(BEAM_WEB, BEAM_FLANGE, BEAM_WALL, BEAM_LENGTH);
+    sv + WARPING_RESTRAINT * (full - sv)
+}
+
+/// St Venant torsion rate of the open channel (free warping) [Nm/rad]: G J / L.
+pub fn channel_st_venant_rate(web: f64, flange: f64, wall: f64, l: f64) -> f64 {
+    G_STEEL * (2.0 * flange + web) * wall.powi(3) / 3.0 / l
 }
 
 /// Torsion rate of a solid round bar [Nm/rad]: G π d⁴ / (32 L).
@@ -435,40 +515,54 @@ const fn item(label: &'static str, kg: f64, at: &'static [(&'static str, f64)], 
     MassItem { label, kg, at, road, cup }
 }
 
-/// The sprung masses (estimates from typical component masses; the body shell's
-/// non-structural share sets the road car's total to the kerb mass, a calibration item).
-/// Node shares name symmetric pairs (split equally) or one side ("_l"/"_r").
+/// The sprung masses, item by item (estimates from typical component masses of the class;
+/// the test checks each against an independent band). Node shares name symmetric pairs
+/// (split equally) or one side ("_l"/"_r").
+///
+/// The race car's stripping follows the usual style of one-make club regulations for
+/// production saloons (assumed): the interior fully stripped (seats, rear bench, carpets,
+/// headlining, door cards, pillar and boot trims, parcel shelf, sound deadening; not the
+/// underseal), heater, power steering, airbag, spare and jack out, bumper beams and foams
+/// out; the dashboard moulding, door skins with their glass and winders, all glazing,
+/// lights and the bumpers' outer skins retained.
 pub const MASS_ITEMS: &[MassItem] = &[
     // Both trims.
-    item("engine (iron block) with manifolds and ancillaries", 105.0, &[("EM_r", 0.40), ("AF", 0.25), ("AR", 0.35)], true, true),
-    item("gearbox and final drive", 36.0, &[("EM_l", 0.6), ("AR", 0.4)], true, true),
+    item("engine (iron block) dressed: manifolds, alternator, starter, flywheel, oil", 112.0, &[("EM_r", 0.40), ("AF", 0.25), ("AR", 0.35)], true, true),
+    item("gearbox and final drive with oil", 38.0, &[("EM_l", 0.6), ("AR", 0.4)], true, true),
+    item("engine and gearbox mounts and brackets", 6.0, &[("EM", 0.6), ("AR", 0.4)], true, true),
     item("radiator, fan, coolant", 9.0, &[("FB", 1.0)], true, true),
     item("bonnet, wings, headlamps", 16.0, &[("FT", 1.0)], true, true),
     item("tailgate with glass", 15.0, &[("RT", 0.6), ("RB", 0.4)], true, true),
-    item("front doors with glass", 40.0, &[("AM", 0.5), ("BM", 0.3), ("BB", 0.1), ("SB", 0.1)], true, true),
-    item("rear doors with glass", 32.0, &[("BM", 0.4), ("SR", 0.2), ("WA", 0.3), ("SB", 0.1)], true, true),
+    item("front doors: skins, glass, winders, locks (no cards)", 36.0, &[("AM", 0.5), ("BM", 0.3), ("BB", 0.1), ("SB", 0.1)], true, true),
+    item("rear doors: skins, glass, winders, locks (no cards)", 29.0, &[("BM", 0.4), ("SR", 0.2), ("WA", 0.3), ("SB", 0.1)], true, true),
     item("windscreen, wipers", 13.0, &[("BT", 1.0)], true, true),
-    item("dashboard frame, instruments, wiring", 14.0, &[("SC", 0.6), ("BT", 0.4)], true, true),
+    item("dashboard moulding, cross beam, instruments", 14.0, &[("SC", 0.6), ("BT", 0.4)], true, true),
     item("steering column and rack", 8.0, &[("RK", 1.0)], true, true),
     item("fuel tank (empty), pump, lines", 8.0, &[("SR", 0.4), ("WU", 0.6)], true, true),
-    item("exhaust system", 14.0, &[("TM", 0.5), ("RN", 0.5)], true, false),
     item("brake servo, master cylinder, pedals", 7.0, &[("BT", 1.0)], true, true),
-    item("lights, washer, horn, loom (rest)", 10.0, &[("FB", 0.3), ("RB", 0.3), ("SB", 0.4)], true, true),
+    item("brake and fuel pipes, cables, gear linkage, clips", 8.0, &[("TM", 0.4), ("SB", 0.3), ("BT", 0.3)], true, true),
+    item("lights, washer, horn", 10.0, &[("FB", 0.3), ("RB", 0.3), ("SB", 0.4)], true, true),
     item("front subframe", 14.0, &[("AF", 0.5), ("AR", 0.5)], true, true),
     item("main loom, engine computer, fuse box", 12.0, &[("SC", 0.4), ("EM", 0.3), ("SB", 0.3)], true, true),
-    item("engine oil, brake and clutch fluid, washer fluid", 7.0, &[("EM_r", 0.6), ("FT", 0.4)], true, true),
-    item("mirrors, handles, locks", 4.0, &[("BM", 0.6), ("AM", 0.4)], true, true),
-    item("seat belts", 4.0, &[("BM", 0.6), ("TM", 0.4)], true, false),
+    item("engine oil top-up, brake and clutch fluid, washer fluid", 7.0, &[("EM_r", 0.6), ("FT", 0.4)], true, true),
+    item("mirrors, handles", 4.0, &[("BM", 0.6), ("AM", 0.4)], true, true),
     item("rear quarter glass, rear lamps", 6.0, &[("CP", 0.5), ("RT", 0.5)], true, true),
+    item("undertray, splash and heat shields, wheel-arch liners", 7.0, &[("FB", 0.4), ("TM", 0.3), ("WA", 0.3)], true, true),
+    item("bumper skins and mounts", 6.0, &[("FB", 0.55), ("RB", 0.45)], true, true),
     // Road car only (removed for racing).
-    item("front bumper with beam and foam", 7.0, &[("FB", 1.0)], true, false),
-    item("rear bumper with beam and foam", 6.0, &[("RB", 1.0)], true, false),
+    item("exhaust system", 14.0, &[("TM", 0.5), ("RN", 0.5)], true, false),
+    item("front bumper beam and foam", 4.0, &[("FB", 1.0)], true, false),
+    item("rear bumper beam and foam", 3.0, &[("RB", 1.0)], true, false),
     item("battery (production)", 14.0, &[("FT_l", 1.0)], true, false),
     item("passenger seat", 17.0, &[("SB_r", 0.4), ("TM", 0.3), ("BM_r", 0.3)], true, false),
     item("driver's seat (production)", 17.0, &[("SB_l", 0.4), ("TM", 0.3), ("BM_l", 0.3)], true, false),
     item("rear bench", 16.0, &[("SR", 0.4), ("WU", 0.3), ("WA", 0.3)], true, false),
-    item("interior trim, carpets, headlining, door cards", 28.0, &[("SB", 0.3), ("TM", 0.2), ("SR", 0.2), ("BP", 0.15), ("CP", 0.15)], true, false),
-    item("sound deadening and underseal", 14.0, &[("TF", 0.3), ("TM", 0.3), ("WU", 0.2), ("BT", 0.2)], true, false),
+    item("seat belts", 4.0, &[("BM", 0.6), ("TM", 0.4)], true, false),
+    item("carpets and underlay", 10.0, &[("TF", 0.3), ("TM", 0.4), ("WU", 0.3)], true, false),
+    item("headlining", 3.0, &[("BP", 0.5), ("CP", 0.5)], true, false),
+    item("door cards", 7.0, &[("BM", 0.6), ("AM", 0.2), ("WA", 0.2)], true, false),
+    item("pillar and boot trims, parcel shelf", 9.0, &[("SR", 0.3), ("CP", 0.3), ("RT", 0.2), ("BP", 0.2)], true, false),
+    item("sound deadening: bitumen pads, bulkhead and bonnet insulation", 14.0, &[("TF", 0.3), ("TM", 0.3), ("WU", 0.2), ("BT", 0.2)], true, false),
     item("spare wheel, jack, tools", 15.0, &[("RC", 0.6), ("RN", 0.4)], true, false),
     item("power steering pump, reservoir, lines", 7.0, &[("EM_r", 0.5), ("RK", 0.5)], true, false),
     item("heater, blower and ducts", 7.0, &[("SC", 1.0)], true, false),
@@ -480,19 +574,26 @@ pub const MASS_ITEMS: &[MassItem] = &[
     item("light battery", 7.0, &[("FT_l", 1.0)], false, true),
     item("roll cage (welded, multi-point)", 48.0, &[("BB", 0.15), ("AP", 0.15), ("BP", 0.20), ("SB", 0.15), ("SR", 0.15), ("WA", 0.10), ("BM", 0.10)], false, true),
     item("race seat and mounts, harness", 12.0, &[("SB_l", 0.4), ("TM", 0.3), ("BM_l", 0.3)], false, true),
+    item("race steering wheel, quick release", 1.5, &[("SC", 1.0)], false, true),
     item("extinguisher, cut-off, tow eyes, window net", 7.0, &[("TM", 0.5), ("BT", 0.2), ("FB", 0.15), ("RB", 0.15)], false, true),
     item("fuel, 20 l", 15.0, &[("SR", 0.35), ("WU", 0.65)], false, true),
     item("race driver with suit and helmet", RACE_DRIVER, &[("SB_l", 0.13), ("TM", 0.24), ("TF", 0.03), ("BM_l", 0.47), ("AM_l", 0.13)], false, true),
 ];
 
-/// Non-structural share of the body shell (outer skins, wings' inner parts, flanges,
-/// sealer, paint) and everything not itemised above, spread over the shell's nodes: set so
-/// that the road car with its driver is the kerb mass plus the driver (calibration item;
-/// the test checks the total). With the beam model's own steel (about 100 kg) the body
-/// shell comes to about 330 kg, against a usual 220-260 kg for a body in white of this
-/// size: the excess, about 80 kg, is the not-itemised rest (an estimate's spread, not a
-/// measurement).
-pub const SHELL_SHARE: f64 = 229.0;
+/// Body in white (the welded steel shell with its closures' hinges, sealer and paint, not
+/// the doors, bonnet or tailgate) [kg]: assumed, the middle of the 220-260 kg usual for a
+/// five-door shell of this size. The beam model's steel is part of it; the rest is spread
+/// over the shell's nodes.
+pub const BODY_IN_WHITE: f64 = 240.0;
+
+/// The road car's mass not found by the itemisation: the published kerb mass plus the
+/// driver less the items, the body in white and the unsprung masses [kg]. Spread like the
+/// shell; nothing says what it is, so the race car keeps it (the rest test prints the race
+/// car's mass with it stripped in the interior's proportion as well).
+pub fn remainder() -> f64 {
+    let items: f64 = MASS_ITEMS.iter().filter(|it| it.road).map(|it| it.kg).sum();
+    KERB_MASS + ROAD_DRIVER - items - BODY_IN_WHITE - 2.0 * FRONT_CORNER_MASS - 2.0 * REAR_HALF_MASS
+}
 
 /// Steel mass of the beam model's members and panels [kg] (as `FrameModel` sums it).
 pub fn structure_mass(def: &FrameDef, p: &FrameParams) -> f64 {
@@ -538,15 +639,15 @@ pub fn params_with(trim: Trim, tyres: TyreSet, p_front: f64, p_rear: f64) -> Car
     let v = Vector3::new;
     let cup = trim == Trim::Cup;
     let sh = shift(trim);
-    let wy = |p: Vector3<f64>| p + Vector3::new(0.0, sh.wheel, 0.0);
     let xf = WHEELBASE / 2.0;
     let xr = -WHEELBASE / 2.0;
     let wc = wheel_centre_y(trim);
     let top = strut_top(trim);
-    let axis = (top - wy(STRUT_LOWER)).normalize();
+    let fp = |p: Vector3<f64>| front_point(trim, p);
+    let axis = (top - fp(STRUT_LOWER)).normalize();
     // The beam's shear centre in the side view (road car), moved with the arm.
     let shear = arm_point(trim, v(BEAM_X, BEAM_WEB_Y + channel_shear_centre(BEAM_WEB, BEAM_FLANGE), 0.0));
-    let beam = channel_torsion_rate(BEAM_WEB, BEAM_FLANGE, BEAM_WALL, BEAM_LENGTH);
+    let beam = beam_torsion_rate();
     let torsion_rate = if cup { beam + bar_rate(REAR_BAR, BEAM_LENGTH) } else { beam };
     CarParams {
         max_step: 0.001,
@@ -561,25 +662,25 @@ pub fn params_with(trim: Trim, tyres: TyreSet, p_front: f64, p_rear: f64) -> Car
         track_rear: TRACK_REAR,
         front: Axle {
             suspension: Suspension::MacPherson(MacPherson {
-                wheel_centre: v(xf, wc, TRACK_FRONT / 2.0),
-                lower_ball_joint: wy(LOWER_BALL_JOINT),
-                tie_rod_outer: wy(TIE_ROD_OUTER),
+                wheel_centre: fp(v(xf, wheel_centre_y(Trim::Road), TRACK_FRONT / 2.0)),
+                lower_ball_joint: fp(LOWER_BALL_JOINT),
+                tie_rod_outer: fp(TIE_ROD_OUTER),
                 lower_front_node: "AF".into(),
                 lower_rear_node: "AR".into(),
                 rack_node: "RK".into(),
                 tie_rod_inner_offset: TIE_ROD_INNER_OFFSET,
                 top_node: "ST".into(),
-                strut_lower: wy(STRUT_LOWER),
+                strut_lower: fp(STRUT_LOWER),
                 // Lower spring seat 0.26 m below the top mount on the strut axis (road);
                 // the race car's shorter spring sits as far below its lowered top.
                 spring_seat: top - axis * 0.26,
                 // As the hatchback's (assumed): PTFE-lined guide and piston band.
                 friction: StrutFriction { mu: 0.06, top_to_guide: 0.20, guide_to_piston: 0.18, v0: 0.01 },
                 mass: FRONT_CORNER_MASS,
-                cg: v(xf, wc, 0.660),
+                cg: fp(v(xf, wheel_centre_y(Trim::Road), 0.670)),
                 inertia: v(0.55, 0.55, 0.18),
             }),
-            static_camber_deg: if cup { -3.0 } else { -0.5 },
+            static_camber_deg: FRONT_CAMBER_ROAD + if cup { CAMBER_PLATE_DEG } else { 0.0 },
             static_toe_in_deg: if cup { -0.10 } else { 0.0 },
             caster_adjust_deg: 0.0,
         },
@@ -589,6 +690,7 @@ pub fn params_with(trim: Trim, tyres: TyreSet, p_front: f64, p_rear: f64) -> Car
                 bush_node: "TB".into(),
                 shear_centre: shear,
                 torsion_rate,
+                bush_radial_rate: BUSH_RADIAL_RATE,
                 // Coil spring on the arm 90 mm ahead of the wheel centre, under the floor's
                 // side member; damper behind the axle, leaning slightly (estimate).
                 spring_body: arm_point(trim, v(-1.133, 0.235, 0.560)),
@@ -668,10 +770,10 @@ pub fn params_with(trim: Trim, tyres: TyreSet, p_front: f64, p_rear: f64) -> Car
 
 /// Rack travel at full lock [m] (set from the turning circle).
 pub const STEER_TRAVEL: f64 = 0.0615;
-/// Drag coefficient (assumed, usual for the class) and frontal area (0.82 of width ×
-/// height, estimate).
-pub const DRAG_COEFFICIENT: f64 = 0.36;
-pub const FRONTAL_AREA: f64 = 0.82 * 1.634 * 1.397;
+/// Drag coefficient and frontal area (database; how they were measured is not stated).
+/// The race car is given the same (its wider slicks and lower stance not accounted).
+pub const DRAG_COEFFICIENT: f64 = 0.34;
+pub const FRONTAL_AREA: f64 = 1.86;
 
 // ---- Engines -------------------------------------------------------------------------
 
@@ -719,9 +821,9 @@ pub fn road_engine() -> EngineParams {
 pub const AIR_DENSITY: f64 = 1.184;
 pub const FUEL_LHV: f64 = 44.0e6;
 pub const POWER_AFR: f64 = 12.8;
-/// Gross indicated efficiency at 9.5:1 [-]: what the road engine's published torque and
-/// power give with `road_volumetric_efficiency` and `fmep` (about 0.37; estimate, the
-/// usual 0.35-0.40 of a two-valve engine at full load).
+/// Gross indicated efficiency at 9.5:1 [-] (assumed: the usual 0.35-0.40 of a two-valve
+/// engine at full load). The road engine's published torque and power then give its
+/// volumetric efficiency (`road_volumetric_efficiency`), the model's check.
 pub const ETA_IND_ROAD: f64 = 0.37;
 pub const CR_ROAD: f64 = 9.5;
 pub const CR_CUP: f64 = 11.5;
@@ -732,34 +834,57 @@ pub fn eta_ind(cr: f64) -> f64 {
     ETA_IND_ROAD * (1.0 - cr.powf(-0.3)) / (1.0 - CR_ROAD.powf(-0.3))
 }
 
-/// Friction and pumping mean effective pressure at wide-open throttle [Pa]: the usual
-/// textbook correlation for spark-ignition engines, 0.97 + 0.15 N + 0.05 N² bar, N in
-/// thousands of rpm.
+/// Friction and pumping mean effective pressure at wide-open throttle [Pa]:
+/// 0.80 + 0.08 N + 0.03 N² bar, N in thousands of rpm (assumed: motored strip-down
+/// measurements of roller-follower four-cylinder engines of 1.4-2.0 l give about 1.1 bar
+/// at 2000 rpm and 2.2-2.6 bar at 6000; this passes through 1.08 and 2.36, and gives 2.83
+/// at 7000). The older textbook correlation for sliding-follower engines (0.97 + 0.15 N +
+/// 0.05 N²) gives 4.5 bar at 7000, too high for this valve train.
 pub fn fmep(rpm: f64) -> f64 {
     let n = rpm / 1000.0;
-    (0.97 + 0.15 * n + 0.05 * n * n) * 1e5
+    (0.80 + 0.08 * n + 0.03 * n * n) * 1e5
 }
 
-/// Volumetric efficiency of the race engine against speed [-] (estimate): the race cam's
-/// later inlet closing and longer overlap, the ported head and a 4-2-1 exhaust tuned for
-/// the upper range move the peak up and raise it to 0.97 at 5500 rpm (well-developed
-/// two-valve race engines reach about 0.95-1.0); the production throttle body and
-/// manifold (kept by the rules) and two valves per cylinder make it fall above that, to
-/// 0.94 at 6500 and 0.90 at 7000 rpm (inlet mean gas speed about 80 m/s at 6750 rpm with an
-/// assumed 38 mm valve), and the overlap costs low-speed filling.
+/// Volumetric efficiency of the race engine against speed [-] (estimate), from the road
+/// engine's (0.83 at its 4250 rpm torque peak and 0.78 at 5500, from its published figures
+/// through the model; the test prints them): the race cam, ported head and 4-2-1 exhaust
+/// raise the peak by 12 % (the usual 10-15 % such work gives a two-valve engine) to 0.93
+/// and move it about 1000 rpm up; above it the retained production throttle body and
+/// plenum manifold, whose runners are tuned for the road engine's mid-range, limit the
+/// filling: down about 4 % per 500 rpm. The overlap costs low-speed filling.
 pub const CUP_VE: [(f64, f64); 12] = [
-    (1000.0, 0.66),
-    (2000.0, 0.72),
-    (3000.0, 0.80),
-    (3500.0, 0.85),
-    (4000.0, 0.90),
-    (4500.0, 0.94),
-    (5000.0, 0.96),
-    (5500.0, 0.97),
-    (6000.0, 0.96),
-    (6500.0, 0.94),
-    (7000.0, 0.90),
-    (7500.0, 0.84),
+    (1000.0, 0.62),
+    (2000.0, 0.68),
+    (3000.0, 0.76),
+    (3500.0, 0.81),
+    (4000.0, 0.86),
+    (4500.0, 0.90),
+    (5000.0, 0.925),
+    (5500.0, 0.93),
+    (6000.0, 0.90),
+    (6500.0, 0.865),
+    (7000.0, 0.83),
+    (7500.0, 0.79),
+];
+
+/// Volumetric efficiency with a free intake (a freer specification, not the default):
+/// individual throttles on tuned runners and a cam to suit. Ram and wave tuning take a
+/// two-valve engine above 1 around the tuned speed (well-developed examples reach about
+/// 1.05); estimate: 1.04 at 6500 rpm, falling either side, weaker low down.
+pub const FREE_INTAKE_VE: [(f64, f64); 13] = [
+    (1000.0, 0.58),
+    (2000.0, 0.64),
+    (3000.0, 0.72),
+    (3500.0, 0.78),
+    (4000.0, 0.84),
+    (4500.0, 0.89),
+    (5000.0, 0.95),
+    (5500.0, 1.00),
+    (6000.0, 1.03),
+    (6500.0, 1.04),
+    (7000.0, 1.02),
+    (7500.0, 0.97),
+    (8000.0, 0.90),
 ];
 
 /// Brake torque [Nm] from volumetric efficiency `ve` at `rpm` and compression ratio `cr`:
@@ -769,25 +894,21 @@ pub fn torque_from_ve(ve: f64, rpm: f64, cr: f64) -> f64 {
     (imep - fmep(rpm)) * DISPLACEMENT / (4.0 * std::f64::consts::PI)
 }
 
-/// The road engine's volumetric efficiency at its two published points, from its torque
-/// (the check of `ETA_IND_ROAD`): the inverse of `torque_from_ve`.
+/// The road engine's volumetric efficiency at a published point, from its torque: the
+/// inverse of `torque_from_ve`.
 pub fn road_volumetric_efficiency(torque: f64, rpm: f64) -> f64 {
     let bmep = torque * 4.0 * std::f64::consts::PI / DISPLACEMENT;
     (bmep + fmep(rpm)) / (eta_ind(CR_ROAD) * AIR_DENSITY * FUEL_LHV / POWER_AFR)
 }
 
-/// The race engine: the torque table from `CUP_VE` through `torque_from_ve` at 11.5:1.
-/// Not scaled to any target. Rev limit 7200 rpm (solid lash adjusters and stiffer valve
-/// springs; mean piston speed 18.1 m/s, inside the 18-20 m/s club engines of this stroke
-/// run).
-pub fn cup_engine() -> EngineParams {
-    let mut wot = vec![(0.0, 0.6 * torque_from_ve(CUP_VE[0].1, 1000.0, CR_CUP)), (500.0, 0.85 * torque_from_ve(CUP_VE[0].1, 1000.0, CR_CUP))];
-    for &(rpm, ve) in &CUP_VE {
-        wot.push((rpm, torque_from_ve(ve, rpm, CR_CUP)));
+fn race_engine(ve: &[(f64, f64)], id: &'static str, name: &'static str, limit: f64) -> EngineParams {
+    let mut wot = vec![(0.0, 0.6 * torque_from_ve(ve[0].1, 1000.0, CR_CUP)), (500.0, 0.85 * torque_from_ve(ve[0].1, 1000.0, CR_CUP))];
+    for &(rpm, v) in ve {
+        wot.push((rpm, torque_from_ve(v, rpm, CR_CUP)));
     }
     EngineParams {
-        id: "1.6c",
-        name: "1.6 eight-valve / race",
+        id,
+        name,
         wot,
         friction: [9.6, 0.020, 1.6e-5],
         // Lightened flywheel (spec): crank, flywheel and clutch.
@@ -796,13 +917,27 @@ pub fn cup_engine() -> EngineParams {
         idle_base: 0.14,
         idle_gain: 0.6,
         idle_max: 0.40,
-        limiter_rpm: 7200.0,
+        limiter_rpm: limit,
         limiter_band: 100.0,
         manifold_tau: 0.04,
         throttle_flow_k: 0.5,
         cylinders: 4,
         firing_deg: &crate::engine::FIRING_I4,
     }
+}
+
+/// The race engine (the default specification: production throttle body and manifold
+/// frozen): the torque table from `CUP_VE` through `torque_from_ve` at 11.5:1. Not scaled
+/// to any target. Rev limit 7200 rpm (solid lash adjusters and stiffer valve springs;
+/// mean piston speed 18.1 m/s, inside the 18-20 m/s club engines of this stroke run).
+pub fn cup_engine() -> EngineParams {
+    race_engine(&CUP_VE, "1.6c", "1.6 eight-valve / race", 7200.0)
+}
+
+/// The freer specification's engine (individual throttles on tuned runners,
+/// `FREE_INTAKE_VE`), limit 7500 rpm (18.9 m/s). Not used by `params()`.
+pub fn cup_engine_free_intake() -> EngineParams {
+    race_engine(&FREE_INTAKE_VE, "1.6f", "1.6 eight-valve / race, free intake", 7500.0)
 }
 
 pub fn driveline(trim: Trim) -> DrivelineParams {
@@ -879,8 +1014,56 @@ pub mod brake_hw {
     }
 }
 
-/// The race car's rear-line proportioning valve: rear pressure over front (spec).
-pub const CUP_REAR_VALVE: f64 = 0.70;
+/// The race car's rear-line proportioning valve: rear pressure over front (spec), set by
+/// `rear_valve_for` (the rule a race engineer uses: the front wheels lock first at every
+/// pedal, with the lightest rear wheel still 10 % short of its grip when the lighter front
+/// one locks) with the race car's static corner loads, mass and CG height from the rest
+/// test (front 3.15 / 2.89 kN, rear 2.08 / 1.80 kN, 1010 kg, CG 0.49 m) and the slick:
+/// 0.419, taken down to the next 0.01, 0.41. The rear brakes do little: at the slick's
+/// 1.3-1.4 g the lighter rear wheel carries about 1.1 kN. The test recomputes the rule
+/// from the model and checks which axle locks first.
+pub const CUP_REAR_VALVE: f64 = 0.41;
+
+/// Largest rear-line valve setting (rear over front pressure) at which the front wheels
+/// lock first: as the pedal rises, the lighter front wheel reaches its peak braking
+/// force (`tyre.mu_x` at its load, with the longitudinal load transfer m a h / L shared
+/// equally by the sides) while the lightest rear wheel uses at most `1 − margin` of its
+/// own. `loads` static corner loads FL, FR, RL, RR [N]; `t_front`, `t_rear` the brake
+/// torques per wheel at full pedal and full rear pressure [Nm]; `r` the rolling radius.
+#[allow(clippy::too_many_arguments)]
+pub fn rear_valve_for(loads: [f64; 4], mass: f64, cg_h: f64, wheelbase: f64, t_front: f64, t_rear: f64, r: f64, tyre: &TyreParams, margin: f64) -> f64 {
+    let util = |valve: f64| {
+        // Pedal at which the lighter front wheel locks (bisection), and the lightest rear
+        // wheel's use of its grip there.
+        let (mut lo, mut hi) = (0.0, 3.0);
+        let mut rear_use = 0.0;
+        for _ in 0..60 {
+            let p = 0.5 * (lo + hi);
+            let (ff, fr) = (p * t_front / r, p * valve * t_rear / r);
+            let a = 2.0 * (ff + fr) / mass;
+            let dt = mass * a * cg_h / wheelbase / 2.0;
+            let fz_f = loads[0].min(loads[1]) + dt;
+            let fz_r = (loads[2].min(loads[3]) - dt).max(1.0);
+            rear_use = fr / (tyre.mu_x(fz_r) * fz_r);
+            if ff < tyre.mu_x(fz_f) * fz_f {
+                lo = p;
+            } else {
+                hi = p;
+            }
+        }
+        rear_use
+    };
+    let (mut lo, mut hi) = (0.0, 1.0);
+    for _ in 0..60 {
+        let v = 0.5 * (lo + hi);
+        if util(v) <= 1.0 - margin {
+            lo = v;
+        } else {
+            hi = v;
+        }
+    }
+    lo
+}
 
 pub fn brakes(trim: Trim) -> BrakeParams {
     use brake_hw as b;
@@ -897,7 +1080,7 @@ pub fn brakes(trim: Trim) -> BrakeParams {
 
 // ---- Body ----------------------------------------------------------------------------
 
-/// Sections of the equivalent beam frame, as the hatchback's: calibrated to the torsional
+/// Sections of the equivalent beam frame, as the hatchback's: sized to the assumed torsional
 /// stiffness (about 9000 Nm/deg road, 13500 with the cage; see the module header).
 pub fn frame_params(trim: Trim) -> FrameParams {
     let cup = trim == Trim::Cup;
@@ -942,8 +1125,13 @@ pub fn body(trim: Trim) -> Body {
 /// share, so the cage weighs what its own item says.
 pub fn frame(trim: Trim) -> FrameDef {
     let mut f = structure(trim);
-    let extra = structure_mass(&f, &frame_params(trim)) - structure_mass(&structure(Trim::Road), &frame_params(Trim::Road));
-    let shell = SHELL_SHARE - extra;
+    // The shell's non-structural share: the body in white less the road car's beam steel;
+    // the race car's thicker equivalent sections (the cage's stiffness) are taken off it,
+    // so the cage weighs what its own item says.
+    let road_steel = structure_mass(&structure(Trim::Road), &frame_params(Trim::Road));
+    let extra = structure_mass(&f, &frame_params(trim)) - road_steel;
+    let shell = BODY_IN_WHITE - road_steel - extra;
+    let rest = remainder();
     for it in MASS_ITEMS {
         let on = match trim {
             Trim::Road => it.road,
@@ -966,6 +1154,7 @@ pub fn frame(trim: Trim) -> FrameDef {
         ("WA", 0.05), ("DT", 0.02), ("RN", 0.02),
     ] {
         f.mass_sym(node, shell * share, "body shell (non-structural share)");
+        f.mass_sym(node, rest * share, "remainder to the published kerb mass");
     }
     f
 }
