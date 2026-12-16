@@ -48,6 +48,7 @@ mod camera;
 mod car_view;
 mod cars;
 mod city_cabin;
+mod cup_cabin;
 mod cones;
 mod contact;
 mod control;
@@ -350,7 +351,8 @@ usage: 7m [options]
   --control             open the live-tuning control channel on 127.0.0.1:47777
                         (for the m7-mcp server); closed unless asked for
   --control-port N      the same on port N
-  --car NAME            drive this car this run: roadster, hatchback-4x4 or city-car
+  --car NAME            drive this car this run: roadster, hatchback-4x4, city-car or
+                        cup-hatchback
                         (the default: the car last chosen in the game; saved from
                         the drawer or the car key)
   --paint NAME          the city car's paint this run: pastel-blue, ivory, red, ...
@@ -501,6 +503,10 @@ fn run(args: Vec<String>) {
     let city_options = cars::options_from_args(&args, tool_run);
     cars::set_city_paint(city_options.paint);
     cars::set_city_sunroof(city_options.sunroof_open);
+    // The cup hatchback's options: saved with the car chosen, or for this run (`--livery`,
+    // `--tyres`, `--engine`).
+    let cup_options = cars::cup_options_from_args(&args, tool_run);
+    cars::set_cup_livery(cup_options.livery);
 
     let mut app = App::new();
     app.add_plugins(DefaultPlugins.set(WindowPlugin {
@@ -648,6 +654,11 @@ fn run(args: Vec<String>) {
         .resource_mut::<SimRes>()
         .0
         .set_shift_assist(city_options.shift_assist);
+    {
+        let sim = &mut app.world_mut().resource_mut::<SimRes>().0;
+        sim.cup_tyres = cup_options.tyres;
+        sim.cup_engine = cup_options.engine;
+    }
     if car_kind != cars::CarKind::Roadster {
         app.world_mut().resource_mut::<SimRes>().0.set_car(car_kind);
     }

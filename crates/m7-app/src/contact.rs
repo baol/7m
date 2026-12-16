@@ -107,6 +107,30 @@ pub const CITY_CAR_SHAPE: CarShape = CarShape {
     ],
 };
 
+/// The cup hatchback (chassis frame: origin mid-wheelbase, the wheelbase 2.446 m, tracks
+/// 1.434 / 1.378 m, 200-section slicks of 0.285 m radius): the body is the whole box from
+/// bumper to bumper (3.828 m, overhangs 0.77 / 0.612 m), the body's width (1.634 m), from
+/// the sills (0.19 m off the ground, the race car sitting 40 mm lower than the road car)
+/// to the roof (1.34 m as drawn); the wheels sit inside it, so the wheel corners are only
+/// the tyres below the sills. Cones touch the body at its bumper height and the tyres at
+/// mid-height.
+pub const CUP_HATCH_SHAPE: CarShape = CarShape {
+    pieces: [
+        (-1.835, 1.993, -0.817, 0.817, 0.36),
+        (0.938, 1.508, -0.817, -0.617, 0.13),
+        (0.938, 1.508, 0.617, 0.817, 0.13),
+        (-1.508, -0.938, -0.789, -0.589, 0.13),
+        (-1.508, -0.938, 0.589, 0.789, 0.13),
+    ],
+    piece_y: [
+        (0.19, 1.34),
+        (0.0, 0.19),
+        (0.0, 0.19),
+        (0.0, 0.19),
+        (0.0, 0.19),
+    ],
+};
+
 /// Elastic (loading and unloading) stiffness of one car piece face [N/m]: the stiff
 /// line a crushed structure springs back along, which sets the rebound (F^2 / 2k: 1 kJ
 /// at 140 kN, 7 kJ at 370 kN; a restitution of 0.1-0.15, as in barrier tests).

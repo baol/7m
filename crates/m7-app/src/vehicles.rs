@@ -324,6 +324,48 @@ pub fn build_driven(kind: VehicleKind, colour: usize) -> VehicleMesh {
     vm
 }
 
+/// Where the cup hatchback prop's fixed steering wheel sits (its hub, model frame) and the
+/// radius it fills: the driven car takes it out (`build_driven_cup`) and turns a wheel of
+/// its own (`cup_cabin`). A copy of the prop's figures.
+pub const CUP_WHEEL_HUB: (Vec3, f32) = (Vec3::new(0.34, 0.88, -0.36), 0.18);
+
+/// The driven cup hatchback: `build_driven`'s body less its fixed steering wheel, and its
+/// bare cabin (the floor, the inner panels, the headlining, the cage) as a part of its own
+/// (so it can be drawn without the roof's shadow), the bare metal painted in the livery's
+/// main colour. The parked ones are untouched.
+pub fn build_driven_cup(colour: usize) -> (VehicleMesh, MeshBuilder) {
+    let mut vm = build_driven(VehicleKind::CupHatchback, colour);
+    let (_, main, _) = cup_livery(colour);
+    let floor = shade(CUP_CABIN, 0.7);
+    let (hub, r) = CUP_WHEEL_HUB;
+    let (mut body, mut cabin) = (MeshBuilder::new(), MeshBuilder::new());
+    let b = &vm.body;
+    for t in (0..b.pos.len()).step_by(3) {
+        let c = b.col[t];
+        let near = b.pos[t..t + 3].iter().all(|p| Vec3::from(*p).distance(hub) < r);
+        if near && c == SATIN_BLACK {
+            continue;
+        }
+        let same = b.col[t..t + 3].iter().all(|x| *x == c);
+        let repaint = match c {
+            _ if !same => None,
+            x if x == CUP_CABIN => Some(shade(main, 0.92)),
+            x if x == floor => Some(shade(main, 0.7)),
+            x if x == CUP_CAGE => Some(x),
+            _ => None,
+        };
+        let to = if repaint.is_some() { &mut cabin } else { &mut body };
+        to.pos.extend_from_slice(&b.pos[t..t + 3]);
+        to.nor.extend_from_slice(&b.nor[t..t + 3]);
+        match repaint {
+            Some(col) => to.col.extend(std::iter::repeat_n(col, 3)),
+            None => to.col.extend_from_slice(&b.col[t..t + 3]),
+        }
+    }
+    vm.body = body;
+    (vm, cabin)
+}
+
 fn new_mesh(wheels: bool) -> VehicleMesh {
     VehicleMesh {
         body: MeshBuilder::new(),

@@ -92,6 +92,10 @@ pub struct Sim {
     /// matching the revs, `m7_physics::driveline::CrashBox::assist`); off: the lever does
     /// only what the driver does with it. Kept across car and setup changes.
     pub shift_assist: bool,
+    /// The cup hatchback's tyres and engine (`cars::CupOptions`): what it is fitted with
+    /// when chosen. Kept across car changes; set by `set_cup_tyres` / `set_cup_engine`.
+    pub cup_tyres: crate::tuning::CupTyres,
+    pub cup_engine: &'static str,
 }
 
 /// Low-pass cutoff for the force-feedback signals [Hz].
@@ -140,6 +144,8 @@ impl Sim {
             steer_rate: 0.0,
             resets: 0,
             shift_assist: true,
+            cup_tyres: crate::tuning::CupTyres::Slick,
+            cup_engine: "1.6c",
         };
         sim.reset_to_start();
         sim
@@ -197,7 +203,10 @@ impl Sim {
         if kind == self.kind {
             return;
         }
-        let mut p = kind.params();
+        let mut p = match kind {
+            CarKind::CupHatchback => crate::cars::cup_params(self.cup_tyres, self.cup_engine),
+            _ => kind.params(),
+        };
         if let Some(cb) = &mut p.driveline.crash_box {
             cb.assist = self.shift_assist;
         }
@@ -209,6 +218,29 @@ impl Sim {
         self.contacts.clear();
         self.reset_cones();
         self.reset_to_start();
+    }
+
+    /// The cup hatchback's tyres: fitted now if it is the car (at the set's usual
+    /// pressures, the other settings kept), and whenever it is chosen.
+    pub fn set_cup_tyres(&mut self, set: crate::tuning::CupTyres) -> Result<(), String> {
+        if self.kind == CarKind::CupHatchback {
+            let mut p = self.car.params().clone();
+            crate::tuning::fit_cup_tyres(&mut p, set);
+            self.apply_params(p)?;
+        }
+        self.cup_tyres = set;
+        Ok(())
+    }
+
+    /// The cup hatchback's engine by code: swapped now if it is the car, and whenever it is
+    /// chosen.
+    pub fn set_cup_engine(&mut self, code: &str) -> Result<(), String> {
+        let e = CarKind::CupHatchback.engine(code)?;
+        self.cup_engine = crate::cars::cup_engine_by_code(code).unwrap_or("1.6c");
+        if self.kind == CarKind::CupHatchback {
+            self.car.set_engine(e);
+        }
+        Ok(())
     }
 
     /// Move the 4x4 lever (a car without a transfer ignores it). Returns whether the
