@@ -104,7 +104,8 @@ hatchback came after version 0.2.1: until the next release they are in a build f
 
 On the iPad the car is driven by touch: a thumb on the left of the screen steers, the
 right thumb works the brake, throttle, gears and handbrake, and a menu picks the car,
-the scene and the replay. A controller paired with the iPad works too.
+the scene and the replay, swaps the engine, turns the sound off and takes neutral. The
+city car's sunroof has its own button. A controller paired with the iPad works too.
 
 ![Touch controls on the iPad](docs/img/ipad-touch.png)
 

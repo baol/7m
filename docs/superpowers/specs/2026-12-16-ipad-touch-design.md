@@ -123,6 +123,16 @@ untouched on macOS, Linux, Windows and the web.
   menu; the d-pad moves through it and A chooses, B goes back/closes. Start stays help and
   Select stays reset, as on PC.
 
+## Owner's additions (2026-12-16, after trying the iPad)
+
+- **The remaining car actions on touch** (supersedes "no touch control" above): the city
+  car's sunroof is an on-screen ROOF button while driving, shown only on a car with a
+  sunroof, left of the brake pedal and level with its top; a tap works it as the sunroof
+  key does (also while paused). The touch menu's Drive section gains "Engine: <name>" (only
+  on a car with two engines; stays open), "Sound: ON/OFF" (stays open) and "Neutral"
+  (resumes). Frame flex and body view stay off the iPad. The PC keys do as before.
+- **Steering travel**: full lock at 220 pt of finger travel (110 pt steered too sharply).
+
 ## Left to the builder
 
 - Exact sizes, colours and positions inside the rules above; the menu's form.

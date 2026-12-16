@@ -58,7 +58,7 @@ pub const IPAD_LANDSCAPE_INSETS: Insets = Insets {
     right: 0.0,
 };
 
-/// The corner buttons.
+/// The corner buttons, and the ROOF button beside the pedals (`TouchLayout::roof`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Button {
     Menu,
@@ -66,6 +66,8 @@ pub enum Button {
     Camera,
     Reset,
     Pause,
+    /// The sunroof: open or close (only on a car that has one).
+    Roof,
 }
 
 /// What a finger can hold.
@@ -90,14 +92,22 @@ pub struct TouchLayout {
     pub shift_up: Rect,
     pub shift_down: Rect,
     pub handbrake: Rect,
+    /// The corner buttons.
     pub buttons: [(Button, Rect); 5],
+    /// The ROOF button, on a car with a sunroof (`cars::has_sunroof`): left of the brake,
+    /// level with its top. Not one of the corner clusters (the HUD's top bar is fitted
+    /// between those).
+    pub roof: Option<Rect>,
 }
 
 /// The controls on a screen of `screen` points with these safe-area insets: pedals at the
 /// bottom right (throttle outboard), shift buttons above them, the handbrake above those;
 /// menu and help top left, camera, reset and pause top right; steering on the open left
-/// half below the corner buttons.
-pub fn layout(screen: Vec2, insets: Insets) -> TouchLayout {
+/// half below the corner buttons. With `roof` (a car with a sunroof) the ROOF button too,
+/// a corner button's size, `PEDAL_GAP` left of the brake and level with its top: in reach
+/// of the right thumb, and clear of the column's help labels (beside the handbrake and the
+/// shift buttons) and of the HUD's centre panel (tested, `hud_clear_of_touch_controls`).
+pub fn layout(screen: Vec2, insets: Insets, roof: bool) -> TouchLayout {
     let (w, h) = (screen.x, screen.y);
     let right = w - insets.right - EDGE;
     let bottom = h - insets.bottom - EDGE;
@@ -137,6 +147,10 @@ pub fn layout(screen: Vec2, insets: Insets) -> TouchLayout {
         (Button::Reset, btn(right_end - CORNER_BTN - step)),
         (Button::Pause, btn(right_end - CORNER_BTN)),
     ];
+    let roof = roof.then(|| {
+        let x = brake.min.x - PEDAL_GAP;
+        Rect::new(x - CORNER_BTN, brake.min.y, x, brake.min.y + CORNER_BTN)
+    });
     let steer = Rect::new(
         insets.left,
         top + CORNER_BTN + CORNER_GAP,
@@ -152,6 +166,7 @@ pub fn layout(screen: Vec2, insets: Insets) -> TouchLayout {
         shift_down,
         handbrake,
         buttons,
+        roof,
     }
 }
 
@@ -166,17 +181,24 @@ impl TouchLayout {
             Control::ShiftDown => self.shift_down,
             Control::Handbrake => self.handbrake,
             Control::Button(b) => self
-                .buttons
-                .iter()
+                .all_buttons()
                 .find(|(k, _)| *k == b)
-                .map_or(Rect::default(), |(_, r)| *r),
+                .map_or(Rect::default(), |(_, r)| r),
         }
     }
 
-    /// The control under `p`: corner buttons first, then the pedal column, then steering.
+    /// The corner buttons and, when it shows, the ROOF button.
+    pub fn all_buttons(&self) -> impl Iterator<Item = (Button, Rect)> + '_ {
+        self.buttons
+            .iter()
+            .copied()
+            .chain(self.roof.map(|r| (Button::Roof, r)))
+    }
+
+    /// The control under `p`: the buttons first, then the pedal column, then steering.
     pub fn hit(&self, p: Vec2) -> Option<Control> {
-        if let Some((b, _)) = self.buttons.iter().find(|(_, r)| r.contains(p)) {
-            return Some(Control::Button(*b));
+        if let Some((b, _)) = self.all_buttons().find(|(_, r)| r.contains(p)) {
+            return Some(Control::Button(b));
         }
         [
             (self.throttle, Control::Throttle),
@@ -263,6 +285,7 @@ impl TouchControls {
                         Button::Camera => self.taps.camera = true,
                         Button::Reset => self.taps.reset = true,
                         Button::Pause => self.taps.pause = true,
+                        Button::Roof => self.taps.sunroof = true,
                     },
                     _ => {}
                 }
@@ -346,6 +369,7 @@ pub struct TouchFrame {
     pub camera: bool,
     pub reset: bool,
     pub pause: bool,
+    pub sunroof: bool,
 }
 
 /// Merges touch into the raw input as the keyboard and pad blocks left it: steering as a
@@ -585,8 +609,9 @@ mod tests {
     /// Half lock to the right of a finger put down at x = 300.
     const HALF_RIGHT: f32 = 300.0 + STEER_FULL_PT / 2.0;
 
+    /// The iPad's layout with the ROOF button (the city car), so every control is in it.
     fn ipad() -> TouchLayout {
-        layout(IPAD, IPAD_LANDSCAPE_INSETS)
+        layout(IPAD, IPAD_LANDSCAPE_INSETS, true)
     }
 
     /// The point `frac` of the way up a pedal (0 = bottom, 1 = top), at its centre line.
@@ -600,12 +625,16 @@ mod tests {
 
     #[test]
     fn layout_fits_and_targets_are_big_enough() {
-        for (s, i) in [(IPAD, IPAD_LANDSCAPE_INSETS), (WIDE, Insets::default())] {
-            let l = layout(s, i);
+        for ((s, i), roof) in [(IPAD, IPAD_LANDSCAPE_INSETS), (WIDE, Insets::default())]
+            .into_iter()
+            .flat_map(|si| [(si, false), (si, true)])
+        {
+            let l = layout(s, i, roof);
+            assert_eq!(l.roof.is_some(), roof);
             let all: Vec<bevy::math::Rect> =
                 [l.throttle, l.brake, l.shift_up, l.shift_down, l.handbrake]
                     .into_iter()
-                    .chain(l.buttons.iter().map(|b| b.1))
+                    .chain(l.all_buttons().map(|b| b.1))
                     .collect();
             for r in &all {
                 assert!(r.width() >= MIN_TARGET && r.height() >= MIN_TARGET, "{r:?}");
@@ -630,7 +659,34 @@ mod tests {
             for (_, r) in l.buttons {
                 assert!(r.max.y <= l.steer.min.y);
             }
+            // The ROOF button: a corner button's size, left of the brake and level with its
+            // top, on the right of the steering half.
+            if let Some(r) = l.roof {
+                assert_eq!(r.size(), Vec2::splat(CORNER_BTN));
+                assert_eq!(r.min.y, l.brake.min.y);
+                assert_eq!(r.max.x, l.brake.min.x - PEDAL_GAP);
+                assert!(r.min.x > l.steer.max.x);
+            }
         }
+    }
+
+    /// Without a sunroof there is no ROOF button: its place is open road and its rect empty.
+    #[test]
+    fn roof_only_on_a_car_with_a_sunroof() {
+        let with = ipad();
+        let without = layout(IPAD, IPAD_LANDSCAPE_INSETS, false);
+        let r = with.roof.unwrap();
+        assert_eq!(with.hit(r.center()), Some(Control::Button(Button::Roof)));
+        assert_eq!(without.hit(r.center()), None);
+        assert_eq!(without.rect(Control::Button(Button::Roof)), Rect::default());
+        assert_eq!(without.all_buttons().count(), 5);
+        // Everything else is where it was.
+        assert_eq!(without.brake, with.brake);
+        assert_eq!(without.buttons, with.buttons);
+        assert_eq!(without.steer, with.steer);
+        let mut t = TouchControls::default();
+        t.event(1, Phase::Start, r.center(), &without, Gate::Drive);
+        assert_eq!(t.frame(&without), TouchFrame::default());
     }
 
     #[test]
@@ -644,18 +700,19 @@ mod tests {
             (l.shift_down, Control::ShiftDown),
             (l.handbrake, Control::Handbrake),
         ];
-        cases.extend(l.buttons.iter().map(|(b, r)| (*r, Control::Button(*b))));
+        cases.extend(l.all_buttons().map(|(b, r)| (r, Control::Button(b))));
         for (r, c) in cases {
             assert_eq!(l.hit(r.center()), Some(c), "{c:?}");
         }
-        // The five buttons are the five kinds, once each.
-        let kinds: Vec<Button> = l.buttons.iter().map(|b| b.0).collect();
+        // The six buttons are the six kinds, once each.
+        let kinds: Vec<Button> = l.all_buttons().map(|b| b.0).collect();
         for b in [
             Button::Menu,
             Button::Help,
             Button::Camera,
             Button::Reset,
             Button::Pause,
+            Button::Roof,
         ] {
             assert_eq!(kinds.iter().filter(|k| **k == b).count(), 1, "{b:?}");
         }
@@ -674,7 +731,7 @@ mod tests {
             Control::ShiftDown,
             Control::Handbrake,
         ];
-        all.extend(l.buttons.iter().map(|b| Control::Button(b.0)));
+        all.extend(l.all_buttons().map(|b| Control::Button(b.0)));
         for c in all {
             assert_eq!(l.hit(l.rect(c).center()), Some(c), "{c:?}");
         }
@@ -717,7 +774,7 @@ mod tests {
     #[test]
     fn full_lock_fits_in_the_steering_area() {
         for s in [IPAD, Vec2::new(1133.0, 744.0), Vec2::new(1024.0, 768.0)] {
-            let st = layout(s, IPAD_LANDSCAPE_INSETS).steer;
+            let st = layout(s, IPAD_LANDSCAPE_INSETS, false).steer;
             assert!(
                 st.width() >= 2.0 * STEER_FULL_PT && st.height() >= 2.0 * STEER_FULL_PT,
                 "{s}: {st:?}"
@@ -899,11 +956,11 @@ mod tests {
             assert!(t.frame(&l).handbrake);
         }
         // Each button reports its own edge.
-        for (b, r) in l.buttons {
+        for (b, r) in l.all_buttons() {
             let mut t = TouchControls::default();
             t.event(9, Phase::Start, r.center(), &l, Gate::Drive);
             let f = t.frame(&l);
-            let got = [f.menu, f.help, f.camera, f.reset, f.pause];
+            let got = [f.menu, f.help, f.camera, f.reset, f.pause, f.sunroof];
             assert_eq!(got.iter().filter(|x| **x).count(), 1, "{b:?}");
             let want = match b {
                 Button::Menu => f.menu,
@@ -911,8 +968,10 @@ mod tests {
                 Button::Camera => f.camera,
                 Button::Reset => f.reset,
                 Button::Pause => f.pause,
+                Button::Roof => f.sunroof,
             };
             assert!(want, "{b:?}");
+            assert!(!t.frame(&l).sunroof, "{b:?}: once");
         }
         // Shift down too.
         let mut t = TouchControls::default();
@@ -987,11 +1046,20 @@ mod tests {
         t.event(4, Phase::Start, l.handbrake.center(), &l, Gate::ButtonsOnly);
         let pause = l.buttons.iter().find(|b| b.0 == Button::Pause).unwrap().1;
         t.event(5, Phase::Start, pause.center(), &l, Gate::ButtonsOnly);
+        // (The ROOF button works while paused, as the sunroof key does.)
+        t.event(
+            6,
+            Phase::Start,
+            l.roof.unwrap().center(),
+            &l,
+            Gate::ButtonsOnly,
+        );
         let f = t.frame(&l);
         assert_eq!(
             f,
             TouchFrame {
                 pause: true,
+                sunroof: true,
                 ..Default::default()
             }
         );
@@ -999,6 +1067,7 @@ mod tests {
         let mut t = TouchControls::default();
         t.event(1, Phase::Start, pause.center(), &l, Gate::Off);
         t.event(2, Phase::Start, on_pedal(l.throttle, 0.5), &l, Gate::Off);
+        t.event(3, Phase::Start, l.roof.unwrap().center(), &l, Gate::Off);
         assert_eq!(t.frame(&l), TouchFrame::default());
     }
 
@@ -1015,7 +1084,7 @@ mod tests {
             Gate::Drive,
         );
         t.event(2, Phase::Start, on_pedal(l.throttle, 0.5), &l, Gate::Drive);
-        let w = layout(WIDE, Insets::default());
+        let w = layout(WIDE, Insets::default(), false);
         let f = t.frame(&w);
         assert!(close(f.steer, 0.5), "{f:?}");
         // The throttle finger measures its travel on the new throttle rect.
@@ -1204,13 +1273,14 @@ mod tests {
     /// The first way the HUD fails to fit on a screen of `s` with insets `i`: a panel out of
     /// the safe area, on another panel or under a control other than steering, or a top bar
     /// too narrow for the status line on one line. While replaying, the replay bar and the
-    /// replayed-input panel are held to the same. `None`: it fits.
-    fn hud_fault(s: Vec2, i: Insets, replay: bool) -> Option<String> {
-        let l = layout(s, i);
+    /// replayed-input panel are held to the same. With `roof`, the ROOF button is one of the
+    /// controls. `None`: it fits.
+    fn hud_fault(s: Vec2, i: Insets, replay: bool, roof: bool) -> Option<String> {
+        let l = layout(s, i, roof);
         let hud = hud_rects(s, i, &l, replay);
         let controls: Vec<Rect> = [l.throttle, l.brake, l.shift_up, l.shift_down, l.handbrake]
             .into_iter()
-            .chain(l.buttons.iter().map(|b| b.1))
+            .chain(l.all_buttons().map(|b| b.1))
             .collect();
         for (a, (ra_k, ra)) in hud.iter().enumerate() {
             if ra.min.x < i.left
@@ -1259,12 +1329,16 @@ mod tests {
         }
         for (s, i) in [(IPAD, IPAD_LANDSCAPE_INSETS), (WIDE, Insets::default())] {
             // Driving and replaying (the replay bar, the replayed-input panel, the lifted
-            // dials and centre panel held to the same).
-            assert_eq!(hud_fault(s, i, false), None);
-            assert_eq!(hud_fault(s, i, true), None);
-            // Dials at the PC's 16 px from the bottom-left corner of the safe area.
+            // dials and centre panel held to the same), with and without the ROOF button.
+            for roof in [false, true] {
+                assert_eq!(hud_fault(s, i, false, roof), None);
+                assert_eq!(hud_fault(s, i, true, roof), None);
+            }
+            // Dials at the PC's 16 px from the bottom-left corner of the safe area; the
+            // ROOF button moves no HUD panel.
             let k = hud_scale(true, s.y);
-            let p = hud_place(s, i, &layout(s, i), k);
+            let p = hud_place(s, i, &layout(s, i, false), k);
+            assert_eq!(p, hud_place(s, i, &layout(s, i, true), k));
             assert!((p.dials.0 - (16.0 + i.left / k)).abs() < 1e-4);
             assert!((p.dials.1 - (16.0 + i.bottom / k)).abs() < 1e-4);
         }
@@ -1283,16 +1357,22 @@ mod tests {
         ] {
             for i in [IPAD_LANDSCAPE_INSETS, Insets::default()] {
                 for replay in [false, true] {
-                    assert_eq!(hud_fault(s, i, replay), None, "replay {replay}");
+                    for roof in [false, true] {
+                        assert_eq!(
+                            hud_fault(s, i, replay, roof),
+                            None,
+                            "replay {replay} roof {roof}"
+                        );
+                    }
                 }
             }
         }
         // The limits are where `hud_place` says: 1 pt lower, the handbrake rises into the
         // top bar; 1 pt narrower, the status line no longer fits on one line.
-        // (Replaying does not move these limits.)
+        // (Replaying and the ROOF button do not move these limits.)
         let i = IPAD_LANDSCAPE_INSETS;
-        for r in [false, true] {
-            let fault = |w: f32, h: f32, i: Insets| hud_fault(Vec2::new(w, h), i, r);
+        for (r, roof) in [(false, false), (true, false), (false, true), (true, true)] {
+            let fault = |w: f32, h: f32, i: Insets| hud_fault(Vec2::new(w, h), i, r, roof);
             assert!(fault(1180.0, 466.0, i).is_some_and(|f| f.contains("TopBar")));
             assert_eq!(fault(1180.0, 447.0, Insets::default()), None);
             assert!(fault(867.0, 632.0, i).is_some_and(|f| f.contains("top bar")));
@@ -1303,7 +1383,7 @@ mod tests {
     #[test]
     fn replay_bar_along_the_bottom_left_of_the_pedals() {
         for (s, i) in [(IPAD, IPAD_LANDSCAPE_INSETS), (WIDE, Insets::default())] {
-            let l = layout(s, i);
+            let l = layout(s, i, false);
             let bar = replay_bar(&l, i);
             assert_eq!(bar.height(), REPLAY_BAR_H);
             assert!(bar.height() >= MIN_TARGET);
@@ -1329,13 +1409,13 @@ mod tests {
         // A window the size of the screen: the controls keep clear of the home indicator.
         let (i, f) = layout_insets(Vec2::new(1180.0, 820.0), inner, outer, 2.0);
         assert_eq!((i.bottom, f), (20.0, WindowFrame::Screen));
-        let l = layout(Vec2::new(1180.0, 820.0), i);
+        let l = layout(Vec2::new(1180.0, 820.0), i, false);
         assert_eq!(l.throttle.max.y, 820.0 - 20.0 - EDGE);
         // A window that is already the safe area: no second subtraction, the controls sit
         // as far from its edge as from the screen's above.
         let (i, f) = layout_insets(Vec2::new(1180.0, 800.0), inner, outer, 2.0);
         assert_eq!((i, f), (Insets::default(), WindowFrame::Safe));
-        let l = layout(Vec2::new(1180.0, 800.0), i);
+        let l = layout(Vec2::new(1180.0, 800.0), i, false);
         assert_eq!(l.throttle.max.y, 800.0 - EDGE);
         // No insets at all: the screen, whichever rect matches.
         let (i, f) = layout_insets(Vec2::new(1180.0, 820.0), outer, outer, 2.0);

@@ -60,7 +60,7 @@ impl Plugin for TouchPlugin {
             // Touch is the iPad's own input: the overlay shows from the start.
             visible: enabled,
             insets,
-            layout: layout(START_SCREEN, insets),
+            layout: layout(START_SCREEN, insets, false),
             scale: 1.0,
         })
         .init_resource::<TouchFrameRes>()
@@ -98,15 +98,19 @@ fn current_gate(menu: &TouchMenu, flags: &UiFlags) -> Gate {
 /// it ends above the telemetry panel), in logical points like the touch positions. The
 /// viewport is the whole window, safe area included, and `mode.insets` are the strips to
 /// keep clear inside it, subtracted once by `layout` (see `read_insets` for why on iOS,
-/// and what the device check must confirm).
+/// and what the device check must confirm). The ROOF button is in it while the car has a
+/// sunroof (`cars::has_sunroof`, as the sunroof key).
 pub fn update_layout(
     mut mode: ResMut<TouchMode>,
     cams: Query<&Camera, With<crate::camera::HudCamera>>,
+    // (Absent where only the touch layer is built.)
+    sim: Option<Res<crate::SimRes>>,
 ) {
     let Some(size) = cams.single().ok().and_then(|c| c.logical_viewport_size()) else {
         return;
     };
-    let l = layout(size, mode.insets);
+    let roof = sim.is_some_and(|s| crate::cars::has_sunroof(s.0.kind));
+    let l = layout(size, mode.insets, roof);
     if mode.layout != l {
         mode.layout = l;
     }
@@ -350,7 +354,8 @@ fn edge(pressed: bool) -> Color {
     Color::srgba(1.0, 1.0, 1.0, if pressed { 0.9 } else { 0.45 })
 }
 
-/// The overlay's nodes, placed each frame by `draw_overlay`.
+/// The overlay's nodes, placed each frame by `draw_overlay` (the ROOF button's node is
+/// always spawned, and shown only while the layout has it).
 fn spawn_overlay(mut commands: Commands, mode: Res<TouchMode>) {
     use crate::touch::Button;
     let mut controls = vec![
@@ -360,13 +365,15 @@ fn spawn_overlay(mut commands: Commands, mode: Res<TouchMode>) {
         (Control::ShiftDown, "DOWN"),
         (Control::Handbrake, "HANDBRAKE"),
     ];
-    controls.extend(mode.layout.buttons.iter().map(|(b, _)| {
+    let roof = [(Button::Roof, Rect::default())];
+    controls.extend(mode.layout.buttons.iter().chain(&roof).map(|(b, _)| {
         let label = match b {
             Button::Menu => "MENU",
             Button::Help => "HELP",
             Button::Camera => "CAM",
             Button::Reset => "RESET",
             Button::Pause => "PAUSE",
+            Button::Roof => "ROOF",
         };
         (Control::Button(*b), label)
     }));
@@ -474,7 +481,8 @@ fn shown(on: bool) -> Visibility {
 /// points divided by the HUD scale, which `UiScale` multiplies back. Everything hides
 /// while the overlay is hidden; the driving controls also while paused or under the menu,
 /// the corner buttons only under the menu (it covers the screen). Under the help picture
-/// every control shows, for its labels to sit on.
+/// every control shows, for its labels to sit on. The ROOF button shows only while the
+/// layout has it (a car with a sunroof).
 #[allow(clippy::type_complexity)]
 pub fn draw_overlay(
     mode: Res<TouchMode>,
@@ -501,7 +509,10 @@ pub fn draw_overlay(
     let help_picture = flags.help && !menu.open;
     let k = mode.scale;
     for (t, mut n, mut bg, mut border, mut v) in &mut nodes {
+        let in_layout =
+            t.0 != Control::Button(crate::touch::Button::Roof) || mode.layout.roof.is_some();
         let on = mode.visible
+            && in_layout
             && (help_picture
                 || match t.0 {
                     Control::Button(_) => g != Gate::Off,
@@ -566,7 +577,7 @@ mod tests {
                 enabled: true,
                 visible: false,
                 insets: crate::touch::IPAD_LANDSCAPE_INSETS,
-                layout: layout(START_SCREEN, crate::touch::IPAD_LANDSCAPE_INSETS),
+                layout: layout(START_SCREEN, crate::touch::IPAD_LANDSCAPE_INSETS, false),
                 scale: 1.0,
             })
             .init_resource::<TouchFrameRes>()
@@ -616,8 +627,41 @@ mod tests {
             Control::ShiftDown,
             Control::Handbrake,
         ];
-        all.extend(l.buttons.iter().map(|b| Control::Button(b.0)));
+        all.extend(l.all_buttons().map(|b| Control::Button(b.0)));
         all
+    }
+
+    /// The ROOF button: hidden while the layout has none (a car without a sunroof), shown
+    /// with the corner buttons and on its rect while it has; a tap on it is the sunroof's
+    /// one-frame tap, also while paused (the sunroof key works then too).
+    #[test]
+    fn roof_button_only_with_a_sunroof() {
+        let mut app = app();
+        touch(&mut app, 9, TouchPhase::Started, Vec2::new(1.0, 1.0));
+        touch(&mut app, 9, TouchPhase::Ended, Vec2::new(1.0, 1.0));
+        app.update();
+        let roof = Control::Button(Button::Roof);
+        assert_eq!(node_of(&mut app, roof).2, Visibility::Hidden);
+        let with = layout(START_SCREEN, crate::touch::IPAD_LANDSCAPE_INSETS, true);
+        app.world_mut().resource_mut::<TouchMode>().layout = with;
+        app.update();
+        let (n, _, v) = node_of(&mut app, roof);
+        let r = with.roof.unwrap();
+        assert_eq!(v, Visibility::Inherited);
+        assert_eq!((n.left, n.top), (px(r.min.x), px(r.min.y)));
+        app.world_mut().resource_mut::<UiFlags>().paused = true;
+        touch(&mut app, 1, TouchPhase::Started, r.center());
+        app.update();
+        assert!(app.world().resource::<TouchFrameRes>().0.sunroof);
+        assert_ne!(node_of(&mut app, roof).2, Visibility::Hidden);
+        app.update();
+        assert!(!app.world().resource::<TouchFrameRes>().0.sunroof, "once");
+        // The menu open: hidden, and a tap does nothing.
+        app.world_mut().resource_mut::<TouchMenu>().open = true;
+        touch(&mut app, 2, TouchPhase::Started, r.center());
+        app.update();
+        assert!(!app.world().resource::<TouchFrameRes>().0.sunroof);
+        assert_eq!(node_of(&mut app, roof).2, Visibility::Hidden);
     }
 
     #[test]

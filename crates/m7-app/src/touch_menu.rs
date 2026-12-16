@@ -1,5 +1,5 @@
-//! The touch menu (egui): car, scene, replay, the 4x4 lever, the traction aid, back to the
-//! start, help, resume. Opened by the touch layer's Menu button; it pauses the game while
+//! The touch menu (egui): car, scene, replay, the 4x4 lever, the traction aid, the engine,
+//! the engine sound, neutral, back to the start, help, resume. Opened by the touch layer's Menu button; it pauses the game while
 //! it is open (only a pause it made is let go when it closes). On the touch layer the
 //! setup drawer is hidden and this is the way to these choices; on the PC it is not built.
 //!
@@ -28,14 +28,20 @@ pub enum MenuItem {
     /// The hatchback 4x4's lever: the rear axle in or out (no low range in the model).
     FourByFour,
     TractionAid,
+    /// The next engine (only on a car with two), as the engine key.
+    Engine,
+    /// The engine sound off or on, as the engine-sound key.
+    Sound,
+    /// Neutral, as the neutral key.
+    Neutral,
     BackToStart,
     Help,
     Resume,
 }
 
 /// The menu's rows for car `kind`: the cars (all of them), the scenes that can be loaded,
-/// replay, the 4x4 lever (only on a car that has one), the traction aid, back to the start,
-/// help, resume.
+/// replay, the 4x4 lever (only on a car that has one), the traction aid, the engine (only
+/// on a car with two), the engine sound, neutral, back to the start, help, resume.
 pub fn menu_items(kind: CarKind, available: impl Fn(SceneId) -> bool) -> Vec<MenuItem> {
     let mut v: Vec<MenuItem> = CarKind::ALL.into_iter().map(MenuItem::Car).collect();
     v.extend(
@@ -48,8 +54,13 @@ pub fn menu_items(kind: CarKind, available: impl Fn(SceneId) -> bool) -> Vec<Men
     if kind.has_transfer() {
         v.push(MenuItem::FourByFour);
     }
+    v.push(MenuItem::TractionAid);
+    if kind.engine_swap() {
+        v.push(MenuItem::Engine);
+    }
     v.extend([
-        MenuItem::TractionAid,
+        MenuItem::Sound,
+        MenuItem::Neutral,
         MenuItem::BackToStart,
         MenuItem::Help,
         MenuItem::Resume,
@@ -70,11 +81,16 @@ pub enum MenuOutcome {
     Help,
 }
 
-/// Does `item` to the sim (the choice of car saved unless `persist` is off) and says what
-/// the menu does next. On an error the caller shows it and the menu stays: a scene that
-/// cannot be loaded changes nothing; a car whose choice cannot be saved is changed all the
-/// same.
-pub fn activate(item: MenuItem, sim: &mut Sim, persist: bool) -> Result<MenuOutcome, String> {
+/// Does `item` to the sim (the choice of car and the engine saved unless `persist` is off)
+/// or to the engine sound (`audio`, absent without an audio device) and says what the menu
+/// does next. On an error the caller shows it and the menu stays: a scene that cannot be
+/// loaded changes nothing; a car whose choice cannot be saved is changed all the same.
+pub fn activate(
+    item: MenuItem,
+    sim: &mut Sim,
+    persist: bool,
+    audio: Option<&mut crate::audio::EngineAudio>,
+) -> Result<MenuOutcome, String> {
     Ok(match item {
         MenuItem::Car(k) => {
             // (Only the save can fail: the car is changed all the same, and the menu stays
@@ -95,6 +111,19 @@ pub fn activate(item: MenuItem, sim: &mut Sim, persist: bool) -> Result<MenuOutc
             sim.shaper.traction_aid = !sim.shaper.traction_aid;
             MenuOutcome::Stay
         }
+        MenuItem::Engine => {
+            crate::input::next_engine(sim, persist);
+            MenuOutcome::Stay
+        }
+        MenuItem::Sound => {
+            crate::input::engine_sound(audio);
+            MenuOutcome::Stay
+        }
+        MenuItem::Neutral => {
+            // (Taken on the first tick after the menu lets the game run.)
+            sim.queue_neutral();
+            MenuOutcome::Resume
+        }
         MenuItem::BackToStart => {
             crate::input::back_to_start(sim);
             MenuOutcome::Resume
@@ -102,6 +131,17 @@ pub fn activate(item: MenuItem, sim: &mut Sim, persist: bool) -> Result<MenuOutc
         MenuItem::Help => MenuOutcome::Help,
         MenuItem::Resume => MenuOutcome::Resume,
     })
+}
+
+/// The name of the engine fitted, as the car's engine list gives it (`CarKind::engines`;
+/// the engine's own name if it is not in the list).
+pub fn engine_label(sim: &Sim) -> &'static str {
+    let e = &sim.car.params().engine;
+    sim.kind
+        .engines()
+        .iter()
+        .find(|(code, _)| *code == e.id)
+        .map_or(e.name, |(_, label)| *label)
 }
 
 /// The menu: open or not, the row a controller has selected, and whether the pause is the
@@ -320,6 +360,8 @@ pub fn touch_menu_ui(
     tele: Res<crate::telemetry::Rewind>,
     pads: Query<&Gamepad>,
     mut scenes: Local<Vec<SceneId>>,
+    // (Absent without an audio device.)
+    mut audio: Option<ResMut<crate::audio::EngineAudio>>,
 ) -> Result {
     if flags.frozen {
         return Ok(());
@@ -382,13 +424,14 @@ pub fn touch_menu_ui(
                         .max_height(h)
                         .min_scrolled_height(h)
                         .show(ui, |ui| {
-                            picked = menu_rows(ui, &items, menu.outline(), &sim.0, w);
+                            let sound = audio.as_ref().is_some_and(|a| !a.muted);
+                            picked = menu_rows(ui, &items, menu.outline(), &sim.0, sound, w);
                         });
                 });
         });
     if let Some(i) = picked.or(pad_pick) {
         menu.sel = i;
-        match activate(items[i], &mut sim.0, choice.persist) {
+        match activate(items[i], &mut sim.0, choice.persist, audio.as_deref_mut()) {
             Ok(out) => menu.finish(out, &mut flags),
             Err(e) => cui.toasts.push((e, time.elapsed_secs_f64() + TOAST_S)),
         }
@@ -397,12 +440,13 @@ pub fn touch_menu_ui(
     Ok(())
 }
 
-/// The rows; returns the index of the one tapped.
+/// The rows (`sound`: the engine sound is on); returns the index of the one tapped.
 fn menu_rows(
     ui: &mut egui::Ui,
     items: &[MenuItem],
     sel: Option<usize>,
     sim: &Sim,
+    sound: bool,
     w: f32,
 ) -> Option<usize> {
     let mut picked = None;
@@ -477,6 +521,9 @@ fn menu_rows(
             MenuItem::TractionAid => {
                 format!("Traction aid: {}", on_off(sim.shaper.traction_aid))
             }
+            MenuItem::Engine => format!("Engine: {}", engine_label(sim)),
+            MenuItem::Sound => format!("Sound: {}", on_off(sound)),
+            MenuItem::Neutral => "Neutral".to_string(),
             MenuItem::BackToStart => "Back to the start".to_string(),
             MenuItem::Help => "Help".to_string(),
             MenuItem::Resume => "Resume".to_string(),
@@ -648,13 +695,14 @@ pub fn help_labels(l: &TouchLayout) -> Vec<(Rect, &'static str)> {
         (l.shift_down, "shift down"),
         (l.handbrake, "handbrake (hold)"),
     ];
-    v.extend(l.buttons.iter().map(|&(b, r)| {
+    v.extend(l.all_buttons().map(|(b, r)| {
         let t = match b {
             Button::Menu => "menu: car, scene, replay",
             Button::Help => "this help",
             Button::Camera => "camera",
             Button::Reset => "reset the car",
             Button::Pause => "pause / replay",
+            Button::Roof => "sunroof open / close",
         };
         (r, t)
     }));
@@ -883,6 +931,14 @@ fn labels_ui(ctx: &egui::Context, mode: &TouchMode) {
             } else {
                 right.push((r, t));
             }
+        } else if Some(r) == l.roof {
+            // (Left of it, level with its top edge: clear of the brake's own label and of
+            // the HUD's centre panel, which the help's pause lifts.)
+            pill(
+                egui::pos2(r.min.x - HELP_SIDE_GAP, r.min.y),
+                egui::Align2::RIGHT_CENTER,
+                t,
+            );
         } else if r == l.handbrake {
             column[0] = t;
         } else if r == l.shift_up {
@@ -1079,11 +1135,95 @@ mod tests {
             MenuItem::Replay,
             MenuItem::FourByFour,
             MenuItem::TractionAid,
+            MenuItem::Sound,
+            MenuItem::Neutral,
             MenuItem::BackToStart,
             MenuItem::Help,
             MenuItem::Resume,
         ]);
         assert_eq!(items, want);
+        // A car with two engines: the engine row after the traction aid.
+        let items = menu_items(CarKind::CupHatchback, |_| true);
+        let aid = items
+            .iter()
+            .position(|i| *i == MenuItem::TractionAid)
+            .unwrap();
+        assert_eq!(
+            items[aid..aid + 4],
+            [
+                MenuItem::TractionAid,
+                MenuItem::Engine,
+                MenuItem::Sound,
+                MenuItem::Neutral
+            ]
+        );
+    }
+
+    #[test]
+    fn engine_row_only_on_two_engine_cars() {
+        for k in CarKind::ALL {
+            let has = menu_items(k, |_| true).contains(&MenuItem::Engine);
+            assert_eq!(has, k.engines().len() > 1, "{k:?}");
+        }
+        assert!(menu_items(CarKind::Roadster, |_| true).contains(&MenuItem::Engine));
+        assert!(!menu_items(CarKind::CityCar, |_| true).contains(&MenuItem::Engine));
+    }
+
+    /// The engine row swaps the engine as the engine key does, and stays; its text names
+    /// the engine fitted.
+    #[test]
+    fn engine_row_swaps_and_stays() {
+        let mut sim = Sim::new();
+        sim.set_car(CarKind::CupHatchback);
+        assert_eq!(engine_label(&sim), "1.6 cup / 130 bhp");
+        assert_eq!(
+            activate(MenuItem::Engine, &mut sim, false, None),
+            Ok(MenuOutcome::Stay)
+        );
+        assert_eq!(sim.cup_engine, "1.6f");
+        assert_eq!(engine_label(&sim), "1.6 free intake / 168 bhp");
+        let mut sim = Sim::new();
+        assert_eq!(engine_label(&sim), "2.0 l / 180 bhp");
+        activate(MenuItem::Engine, &mut sim, false, None).unwrap();
+        assert_eq!(sim.car.params().engine.id, "1.6");
+        assert_eq!(engine_label(&sim), "1.6 l / 135 bhp");
+    }
+
+    /// The sound row turns the engine sound off and on as the sound key does, and stays
+    /// (no audio device: nothing, and no error).
+    #[test]
+    fn sound_row_toggles_and_stays() {
+        let mut sim = Sim::new();
+        let mut a = crate::audio::EngineAudio {
+            params: Default::default(),
+            muted: false,
+        };
+        assert_eq!(
+            activate(MenuItem::Sound, &mut sim, false, Some(&mut a)),
+            Ok(MenuOutcome::Stay)
+        );
+        assert!(a.muted);
+        activate(MenuItem::Sound, &mut sim, false, Some(&mut a)).unwrap();
+        assert!(!a.muted);
+        assert_eq!(
+            activate(MenuItem::Sound, &mut sim, false, None),
+            Ok(MenuOutcome::Stay)
+        );
+    }
+
+    /// The neutral row takes neutral as the neutral key does, and resumes the game.
+    #[test]
+    fn neutral_row_takes_neutral_and_resumes() {
+        let mut sim = Sim::new();
+        assert_eq!(sim.car.gear(), 1);
+        assert_eq!(
+            activate(MenuItem::Neutral, &mut sim, false, None),
+            Ok(MenuOutcome::Resume)
+        );
+        for _ in 0..200 {
+            sim.tick(&Default::default());
+        }
+        assert_eq!(sim.car.gear(), 0);
     }
 
     #[test]
@@ -1167,7 +1307,7 @@ mod tests {
     #[test]
     fn help_closes_the_menu_and_shows_help() {
         let mut sim = Sim::new();
-        let out = activate(MenuItem::Help, &mut sim, false);
+        let out = activate(MenuItem::Help, &mut sim, false, None);
         assert_eq!(out, Ok(MenuOutcome::Help));
         let mut m = TouchMenu::default();
         let mut f = flags(false);
@@ -1191,9 +1331,13 @@ mod tests {
     #[test]
     fn every_control_has_a_label() {
         use crate::touch::{layout, IPAD_LANDSCAPE_INSETS};
-        let l = layout(IPAD, IPAD_LANDSCAPE_INSETS);
+        let l = layout(IPAD, IPAD_LANDSCAPE_INSETS, true);
         let labels = help_labels(&l);
-        assert_eq!(labels.len(), 11);
+        assert_eq!(labels.len(), 12);
+        assert!(labels.contains(&(l.roof.unwrap(), "sunroof open / close")));
+        // Without a sunroof, no ROOF label.
+        let no_roof = help_labels(&layout(IPAD, IPAD_LANDSCAPE_INSETS, false));
+        assert_eq!(no_roof.len(), 11);
         let screen = Rect::new(0.0, 0.0, IPAD.x, IPAD.y);
         for (r, t) in &labels {
             assert!(!t.is_empty());
@@ -1207,7 +1351,7 @@ mod tests {
         assert!(labels.contains(&(l.steer, "steer: thumb down, slide sideways")));
         assert!(labels.contains(&(l.throttle, "throttle")));
         assert!(labels.contains(&(l.handbrake, "handbrake (hold)")));
-        for (_, r) in l.buttons {
+        for (_, r) in l.all_buttons() {
             assert_eq!(labels.iter().filter(|(x, _)| *x == r).count(), 1);
         }
     }
@@ -1215,7 +1359,7 @@ mod tests {
     #[test]
     fn column_labels_sit_beside_their_controls() {
         use crate::touch::{layout, IPAD_LANDSCAPE_INSETS};
-        let l = layout(IPAD, IPAD_LANDSCAPE_INSETS);
+        let l = layout(IPAD, IPAD_LANDSCAPE_INSETS, true);
         // (As `labels_ui` places them.)
         let gap = (l.handbrake.max.y + l.shift_up.min.y) / 2.0;
         let x = l.shift_down.min.x - HELP_SIDE_GAP;
@@ -1228,6 +1372,11 @@ mod tests {
         // Left of the column, clear of the steering area, and the rows a label's height
         // (31 pt) apart.
         assert!(x < l.handbrake.min.x && x > l.steer.max.x);
+        // The ROOF button's label left of it on its top edge, a label's height (31 pt)
+        // clear of the lowest column row.
+        let roof = l.roof.unwrap();
+        assert!(roof.min.y - (gap + HELP_ROW_STEP) >= HELP_ROW_STEP);
+        assert!(roof.min.x - HELP_SIDE_GAP > l.steer.max.x);
         assert!(HELP_ROW_STEP >= HELP_LABEL_PT + 2.0 * HELP_PAD.y + 4.0);
     }
 
@@ -1286,7 +1435,7 @@ mod tests {
     #[test]
     fn car_from_menu_changes_car_and_resumes() {
         let mut sim = Sim::new();
-        let out = activate(MenuItem::Car(CarKind::CityCar), &mut sim, false);
+        let out = activate(MenuItem::Car(CarKind::CityCar), &mut sim, false, None);
         assert_eq!(out, Ok(MenuOutcome::Resume));
         assert_eq!(sim.kind, CarKind::CityCar);
     }
@@ -1299,7 +1448,7 @@ mod tests {
             return;
         };
         let mut sim = Sim::new();
-        let out = activate(MenuItem::Scene(id), &mut sim, false);
+        let out = activate(MenuItem::Scene(id), &mut sim, false, None);
         assert!(out.is_err());
         assert_eq!(sim.scene, SceneId::Lot);
     }
@@ -1307,7 +1456,7 @@ mod tests {
     #[test]
     fn scene_from_menu_resumes() {
         let mut sim = Sim::new();
-        let out = activate(MenuItem::Scene(SceneId::Lot), &mut sim, false);
+        let out = activate(MenuItem::Scene(SceneId::Lot), &mut sim, false, None);
         assert_eq!(out, Ok(MenuOutcome::Resume));
         assert_eq!(sim.scene, SceneId::Lot);
     }
@@ -1317,7 +1466,7 @@ mod tests {
         let mut sim = Sim::new();
         let was = sim.shaper.traction_aid;
         assert_eq!(
-            activate(MenuItem::TractionAid, &mut sim, false),
+            activate(MenuItem::TractionAid, &mut sim, false, None),
             Ok(MenuOutcome::Stay)
         );
         assert_eq!(sim.shaper.traction_aid, !was);
@@ -1329,7 +1478,7 @@ mod tests {
         sim.set_car(CarKind::Hatchback4x4);
         let was = sim.car.transfer_engaged();
         assert_eq!(
-            activate(MenuItem::FourByFour, &mut sim, false),
+            activate(MenuItem::FourByFour, &mut sim, false, None),
             Ok(MenuOutcome::Stay)
         );
         assert_eq!(sim.car.transfer_engaged(), !was);
@@ -1341,7 +1490,7 @@ mod tests {
         let (p, yaw) = sim.layout.spawn;
         sim.teleport([p[0] + 30.0, p[1] - 20.0], yaw + 1.0);
         assert_eq!(
-            activate(MenuItem::BackToStart, &mut sim, false),
+            activate(MenuItem::BackToStart, &mut sim, false, None),
             Ok(MenuOutcome::Resume)
         );
         let t = sim.car.chassis_pose().translation;
@@ -1352,11 +1501,11 @@ mod tests {
     fn replay_and_resume_items() {
         let mut sim = Sim::new();
         assert_eq!(
-            activate(MenuItem::Replay, &mut sim, false),
+            activate(MenuItem::Replay, &mut sim, false, None),
             Ok(MenuOutcome::Replay)
         );
         assert_eq!(
-            activate(MenuItem::Resume, &mut sim, false),
+            activate(MenuItem::Resume, &mut sim, false, None),
             Ok(MenuOutcome::Resume)
         );
     }
