@@ -33,7 +33,19 @@ Packages:
   (Git Bash) it is a native MSVC build; on macOS or Linux it cross-compiles with MinGW-w64
   (`brew install mingw-w64`, `rustup target add x86_64-pc-windows-gnu`), and that build
   cannot be run or tested there.
-- All three scripts put the scene pack into the package (`scripts/fetch-scenes.sh`).
+- `scripts/package-ios.sh [device|sim]`: an iOS build, not yet a release package. Makes
+  `dist/ios/7m.app` for a device (`aarch64-apple-ios`) or `dist/ios-sim/7m.app` for the
+  simulator, from the plain `7m` binary without an Xcode project. Needs macOS with Xcode
+  and the Rust target. The simulator app is ad-hoc signed; a device build is signed, and
+  put into `dist/7m-<version>-ios.ipa`, when `M7_IOS_IDENTITY` (a codesign identity) and
+  `M7_IOS_PROFILE` (a provisioning profile for `M7_IOS_BUNDLE_ID`, default
+  `io.github.baol.m7`) are set. On iOS the game keeps its files in `Documents/7m/`, which
+  the Files app shows; there is no wheel force feedback (no HID), no OS clipboard, and Esc
+  does not quit. There are no touch controls yet: it is driven with a hardware keyboard.
+  The iOS code can be type-checked from Linux with `cargo check --target
+  aarch64-apple-ios -p m7-app` once a C compiler and stand-in headers are given for the
+  two dependencies that build C (`blake3`, `tracing-oslog`); linking needs Xcode.
+- All four scripts put the scene pack into the package (`scripts/fetch-scenes.sh`).
 - Release packages are built by `.github/workflows/release.yml`. It runs only for a
   version tag (`v*`) or when started by hand, and leaves a draft release with both
   AppImages, the dmg, the Windows zip and their SHA-256 sums. The Windows job runs the

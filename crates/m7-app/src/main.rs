@@ -59,7 +59,8 @@ mod drawer;
 mod drift_eval;
 mod drivelog;
 mod effects;
-#[cfg_attr(target_arch = "wasm32", allow(dead_code))] // (no HID in the web build)
+// (No HID on the web or iOS.)
+#[cfg_attr(any(target_arch = "wasm32", target_os = "ios"), allow(dead_code))]
 mod ffb;
 mod help;
 mod hud;
@@ -579,7 +580,7 @@ fn run(args: Vec<String>) {
         ffb::FfbPlugin {
             enabled: screenshot.is_none()
                 && bench.is_none()
-                && !cfg!(target_arch = "wasm32")
+                && !cfg!(any(target_arch = "wasm32", target_os = "ios"))
                 && !args.iter().any(|a| a == "--no-ffb"),
             demo: args.iter().any(|a| a == "--demo-wheel"),
         },
