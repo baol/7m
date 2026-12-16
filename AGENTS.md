@@ -23,11 +23,19 @@ setups, options, the drawer) updates the docs in the same change, not afterwards
   published data; do not adjust one to land a headline number. A result that misses its
   period figure is reported as a miss. Every assumed or estimated value is flagged in the
   code with its basis.
-- **No maker, model, tyre-brand or series names anywhere**: code, comments, docs, commit
-  messages, file names, and no badges, lettering, digits or plate characters on a model.
-  The cars are "roadster", "hatchback 4x4", "city car", "saloon", "sports saloon", "van".
-  Place names from the map are fine, and so are the names of tools and input devices.
-  Sources are named in the report to the owner, not in the repository.
+- **Other people's names and material stay out of the project.** Makers', models',
+  tyre brands' and racing series' names are trademarks, and their badges, lettering,
+  drawings, photos, models and data are their owners' work, so none of it goes into code,
+  comments, docs, commit messages, file names or onto a model (no badges, lettering,
+  digits or plate characters). This is care with what is not ours, not secrecy: the cars
+  are plainly modelled on real ones, described here by what they are ("roadster",
+  "hatchback 4x4", "city car", "saloon", "sports saloon", "van"). Place names from the map
+  are fine, and so are the names of tools and input devices.
+- **Say where every figure comes from.** In the code and the design notes, give each
+  figure's basis by kind (factory dimension sheet, period road test, parts catalogue,
+  estimate) and flag what is assumed. Facts and measurements can be used; text, tables,
+  drawings and pictures are not copied. The full list of sources, by name, goes to the
+  owner with the work.
 - **The roadster must not change.** `crates/m7-physics/tests/regression.rs` holds a hashed
   trace of it and is never re-recorded; `7m --selftest` must print the same lines for
   every existing car, apart from wall-clock times. Save the output before a change and
