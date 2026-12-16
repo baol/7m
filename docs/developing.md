@@ -41,7 +41,8 @@ Packages:
   `M7_IOS_PROFILE` (a provisioning profile for `M7_IOS_BUNDLE_ID`, default
   `io.github.baol.m7`) are set. On iOS the game keeps its files in `Documents/7m/`, which
   the Files app shows; there is no wheel force feedback (no HID), no OS clipboard, and Esc
-  does not quit. There are no touch controls yet: it is driven with a hardware keyboard.
+  does not quit. It is driven by touch, a controller or a hardware keyboard (see
+  [iPad build](#ipad-build)).
   The iOS code can be type-checked from Linux with `cargo check --target
   aarch64-apple-ios -p m7-app` once a C compiler and stand-in headers are given for the
   two dependencies that build C (`blake3`, `tracing-oslog`); linking needs Xcode.
@@ -77,6 +78,8 @@ Command-line options of `7m` (`7m --help` lists the main ones):
 | `--demo-wheel` | add a simulated bound wheel (layout checks without hardware) |
 | `--telemetry`, `--telemetry-window 10\|30\|60` | open the telemetry panel, set its span |
 | `--size WxH` | window size (default 1600x900) |
+| `--touch` | the iPad's touch controls, menu and help picture on a computer (on iOS always on); with `--screenshot` the picture is drawn at 2 pixels a point, as on the iPad (`--size 2360x1640` is the iPad Air 11-inch's screen) |
+| `--touch-menu` | with `--touch`: the touch menu open at start, for pictures |
 | `--quality low\|medium\|high\|auto` | graphics quality for this run (see [the guide](manual.md#graphics-quality-and-frame-rate)) |
 | `--bench [S]` | frame-rate measurement, then exit; with `--bench-speed KMH`, `--bench-off LIST`, `--bench-stress`, `--bench-load MS`, `--bench-load-for S`, `--bench-gov-up S`, `--bench-switch S:PRESET,...`, `--bench-label T`, `--bench-out FILE` |
 | `--car roadster\|hatchback-4x4\|city-car\|cup-hatchback` | drive this car this run (default: the car last chosen in the game; tool runs such as `--screenshot` and `--bench`: the roadster) |
@@ -168,3 +171,48 @@ Options go in the address: `?scene=tusa-cefalu` (default: the parking lot), `?qu
 (default auto, with the same governor as the desktop game), `?setup=NAME`, `?at=...`.
 Settings, controller bindings and saved setups are kept in the browser's local storage
 (keys `7m/...`) instead of the user folder; the drive recorder (telemetry.csv) is off.
+
+## iPad build
+
+The touch layer (`touch.rs` for the layout and the fingers, `touch_view.rs` for the
+overlay and the HUD's fit, `touch_menu.rs` for the menu, the replay bar and the help
+picture) is on only on iOS or with `--touch`; elsewhere its systems do not run and the PC
+game is as before. Controllers on iOS are read by `ios_pad.rs`, because gilrs has no iOS
+backend: it polls Apple's GameController framework each frame and writes Bevy's own
+gamepad messages, so the rest of the game takes an iOS controller as any other. That is
+the one dependency the iPad adds, `objc2-game-controller` 0.3, iOS only; it is built on
+`objc2` 0.6 and `objc2-foundation` 0.3, which the tree already compiles for iOS.
+
+Pictures of the iPad layout come from the Mac:
+
+```sh
+M7_SNAPSHOT_AT_FRAME=999999 ./target/release/7m --touch --size 2360x1640 \
+    --screenshot ipad-touch.png              # add --touch-menu for the menu
+```
+
+To try it on an iPad (here an iPad Air 11-inch, landscape, connected by cable, Developer
+Mode on):
+
+```sh
+rustup target add aarch64-apple-ios
+cargo check --release --target aarch64-apple-ios -p m7-app   # no warnings
+M7_IOS_IDENTITY="Apple Development: ..." M7_IOS_PROFILE=path/to.mobileprovision \
+    scripts/package-ios.sh device
+xcrun devicectl list devices
+xcrun devicectl device install app --device <device id> dist/ios/7m.app
+```
+
+On the iPad check: the help picture at the first start, pausing the game; steering and
+throttle with two thumbs at once; a thumb sliding off a pedal; every menu row, the replay
+bar and HELP; a swipe into Control Center while holding the throttle lets it go; the HUD
+inside the screen's safe area, and a tap at the very corner of each corner button and at
+the bottom of each pedal lands on it. With a controller: stick, triggers and buttons
+drive, the Menu button opens the menu, the d-pad, A and B work in it, and the touch
+controls hide. The HUD's fps line gives the frame rate, with the touch controls shown and
+hidden (60 fps is the floor). `xcrun devicectl device process launch --console --device
+<device id> io.github.baol.m7` starts the app with its log in the terminal; a warning
+there that the window is not the screen means the touches may be offset.
+
+iOS 27: the app does not yet use UIKit's scene lifecycle, which iOS 27 requires, and stops
+at launch there. That work is open; until it lands, the build runs on earlier iOS versions
+only.
