@@ -32,7 +32,7 @@ pub fn rear_sliding(rear_alpha: f32, speed_h: f32) -> bool {
 }
 const PANEL: Color = Color::srgba(0.05, 0.06, 0.10, 0.72);
 
-/// The HUD's four root nodes, for the touch layer to place them (`touch_view::fit_hud`);
+/// The HUD's four root nodes, for the touch layer to place or hide (`touch_view::fit_hud`);
 /// nothing reads it on the PC.
 #[derive(Component, Clone, Copy, PartialEq, Eq, Debug)]
 pub enum HudRoot {

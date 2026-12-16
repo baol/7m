@@ -92,7 +92,10 @@ fn current_gate(flags: &UiFlags) -> Gate {
 }
 
 /// Keeps the layout on the HUD camera's viewport (the window, or the screenshot image;
-/// it ends above the telemetry panel), in logical points like the touch positions.
+/// it ends above the telemetry panel), in logical points like the touch positions. The
+/// viewport is the whole window, safe area included, and `mode.insets` are the strips to
+/// keep clear inside it, subtracted once by `layout` (see `read_insets` for why on iOS,
+/// and what the device check must confirm).
 pub fn update_layout(
     mut mode: ResMut<TouchMode>,
     cams: Query<&Camera, With<crate::camera::HudCamera>>,
@@ -106,20 +109,42 @@ pub fn update_layout(
     }
 }
 
-/// The device's own safe-area insets [pt]: the window's inner rect (the safe area) inside
-/// its outer rect (the screen), as winit 0.30.13 reports them on iOS
-/// (`platform_impl/ios/window.rs` 158-193). Runs on the main thread, where winit keeps
-/// its windows.
+/// The device's own safe-area insets [pt], read from winit: its inner rect (the safe area)
+/// inside its outer rect (the screen) (winit 0.30.13 `platform_impl/ios/window.rs`
+/// 158-205, 672-683). Runs on the main thread, where winit keeps its windows.
+///
+/// The frame: everything the touch layer places (`layout`, the overlay nodes, the HUD) and
+/// the touch positions it hit-tests must be in one frame, and the insets subtracted in it
+/// once. On iOS that frame is the whole window, by the sources:
+/// - Bevy's window size comes from winit's `Resized` events (bevy_winit 0.20.1
+///   `state.rs` 255, `react_to_resize`); on iOS these carry the window's bounds, the
+///   full screen, not the safe area (winit `ios/view.rs` 65-96 `layoutSubviews`, 124-147,
+///   `ios/window.rs` 533-558 at creation). bevy_winit asks for `inner_size` (the safe
+///   area) only through `request_inner_size` when the app changes the window's
+///   resolution, which 7m never does on iOS.
+/// - The render surface, and with it the HUD camera's viewport that `update_layout` lays
+///   out on, follow the window's size (bevy_render `view/window`).
+/// - Touch positions are `locationInView(nil)`: window coordinates from its top-left
+///   corner, in points (winit `ios/view.rs` 482, bevy_winit `convert_touch_input`).
+///
+/// So the insets are measured and `layout` subtracts them once. Should the window turn
+/// out to be the safe area after all, `layout_insets` drops the insets (no second
+/// subtraction) and this warns once. To confirm on the device (Task 10): no warning in the
+/// log; the reported insets (about 20 pt at the bottom on the iPad Air in landscape); a tap
+/// at the very corner of each corner button and at the bottom of each pedal lands on it.
 #[cfg(target_os = "ios")]
 pub fn read_insets(
     _main: bevy::ecs::system::NonSendMarker,
     mut mode: ResMut<TouchMode>,
-    windows: Query<Entity, With<bevy::window::PrimaryWindow>>,
+    windows: Query<(Entity, &Window), With<bevy::window::PrimaryWindow>>,
+    mut warned: Local<bool>,
 ) {
-    let Ok(e) = windows.single() else {
+    use crate::touch::{layout_insets, WindowFrame};
+    let Ok((e, win)) = windows.single() else {
         return;
     };
-    let insets = bevy::winit::WINIT_WINDOWS.with_borrow(|ww| {
+    let size = Vec2::new(win.width(), win.height());
+    let read = bevy::winit::WINIT_WINDOWS.with_borrow(|ww| {
         let w = ww.get_window(e)?;
         let (ip, op) = (w.inner_position().ok()?, w.outer_position().ok()?);
         let (is, os) = (w.inner_size(), w.outer_size());
@@ -131,23 +156,34 @@ pub fn read_insets(
                 (y as f32) + ht as f32,
             )
         };
-        Some(crate::touch::insets_between(
+        Some(layout_insets(
+            size,
             rect(ip.x, ip.y, is.width, is.height),
             rect(op.x, op.y, os.width, os.height),
             w.scale_factor() as f32,
         ))
     });
-    if let Some(i) = insets {
-        if mode.insets != i {
-            mode.insets = i;
-        }
+    let Some((insets, frame)) = read else {
+        return;
+    };
+    if frame != WindowFrame::Screen && !*warned {
+        *warned = true;
+        warn!(
+            "touch: the window ({size}) is not winit's screen rect ({frame:?}); \
+             safe-area insets {insets:?}, touches may be offset by the safe area's origin"
+        );
+    }
+    if mode.insets != insets {
+        mode.insets = insets;
     }
 }
 
 /// Fits the HUD to the touch layer: `UiScale` (and `TouchMode.scale`, which the overlay
-/// divides by) from the screen height, and the HUD's four root nodes moved clear of the
-/// controls and inside the safe area (`touch::hud_place`). Runs only on the touch layer:
-/// on the PC the HUD keeps the places `hud.rs` gives it and `UiScale` stays 1.
+/// divides by) from the screen height, the dials, centre panel and top bar moved clear of
+/// the controls and inside the safe area (`touch::hud_place`), and the g-g / tyre panel
+/// hidden (the owner's choice: the pedal column has its corner). Runs only on the touch
+/// layer: on the PC the HUD keeps the places `hud.rs` gives it, the g-g panel shows and
+/// `UiScale` stays 1.
 pub fn fit_hud(
     mut mode: ResMut<TouchMode>,
     mut ui_scale: ResMut<UiScale>,
@@ -163,13 +199,19 @@ pub fn fit_hud(
     let p = hud_place(mode.layout.screen, mode.insets, &mode.layout, k);
     let auto = Val::Auto;
     for (r, mut n) in &mut roots {
+        if *r == HudRoot::Gg {
+            if n.display != Display::None {
+                n.display = Display::None;
+            }
+            continue;
+        }
         // left, right, top, bottom, left margin
         let want = match r {
             HudRoot::Dials => (px(p.dials.0), auto, auto, px(p.dials.1), n.margin.left),
             // (The PC centres it with `left: 50%` and a negative margin; here the left edge
             // is placed, so no margin.)
             HudRoot::Centre => (px(p.centre_left), auto, auto, px(p.dials.1), px(0)),
-            HudRoot::Gg => (auto, px(p.gg.0), px(p.gg.1), auto, n.margin.left),
+            HudRoot::Gg => continue,
             HudRoot::TopBar => (
                 px(p.top_bar.0),
                 px(p.top_bar.1),
@@ -731,11 +773,10 @@ mod tests {
             (n.left, n.bottom, n.margin.left),
             (px(p.centre_left), px(p.dials.1), px(0))
         );
+        // The g-g / tyre panel is hidden on the touch layer, left where the PC has it.
         let n = root(&mut app, HudRoot::Gg);
-        assert_eq!(
-            (n.right, n.top, n.left, n.bottom),
-            (px(p.gg.0), px(p.gg.1), Val::Auto, Val::Auto)
-        );
+        assert_eq!(n.display, Display::None);
+        assert_eq!((n.right, n.bottom), (px(16), px(16)));
         let n = root(&mut app, HudRoot::TopBar);
         assert_eq!(
             (n.left, n.right, n.top, n.bottom),
@@ -744,6 +785,21 @@ mod tests {
         // The overlay is laid out in the same scaled units, in the same frame.
         let (n, ..) = node_of(&mut app, Control::Throttle);
         assert_eq!(n.left, px(l.throttle.min.x / k));
+    }
+
+    #[test]
+    fn gg_panel_hidden_on_the_touch_layer() {
+        let mut app = app();
+        app.init_resource::<UiScale>()
+            .add_systems(Update, fit_hud.before(draw_overlay));
+        spawn_hud_roots(&mut app);
+        assert_eq!(root(&mut app, HudRoot::Gg).display, Display::Flex);
+        app.update();
+        assert_eq!(root(&mut app, HudRoot::Gg).display, Display::None);
+        // The other panels still show.
+        for r in [HudRoot::Dials, HudRoot::Centre, HudRoot::TopBar] {
+            assert_eq!(root(&mut app, r).display, Display::Flex, "{r:?}");
+        }
     }
 
     #[test]
@@ -779,6 +835,8 @@ mod tests {
         {
             assert_eq!(root(&mut app, r), b, "{r:?}");
         }
+        // The g-g / tyre panel shows on the PC.
+        assert_eq!(root(&mut app, HudRoot::Gg).display, Display::Flex);
     }
 
     #[test]

@@ -401,6 +401,38 @@ pub fn insets_between(inner: Rect, outer: Rect, scale: f32) -> Insets {
     }
 }
 
+/// Which of winit's rects Bevy's window is: the whole screen (outer rect), the safe area
+/// (inner rect), or neither.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(not(any(test, target_os = "ios")), allow(dead_code))]
+pub enum WindowFrame {
+    Screen,
+    Safe,
+    Unknown,
+}
+
+/// The insets to lay the controls out with, in the frame the window, the drawing and the
+/// touches share. `window` is Bevy's window [pt]; `inner` (safe area) and `outer` (screen)
+/// are winit's rects [px] at `scale` px per pt.
+///
+/// - The window is the screen (what winit 0.30.13's source gives, see `touch_view::
+///   read_insets`): the insets as measured, subtracted once by `layout`.
+/// - The window is already the safe area: no insets, or `layout` would subtract them a
+///   second time.
+/// - Neither (a size within 1 pt of neither rect): the measured insets, flagged.
+#[cfg_attr(not(any(test, target_os = "ios")), allow(dead_code))]
+pub fn layout_insets(window: Vec2, inner: Rect, outer: Rect, scale: f32) -> (Insets, WindowFrame) {
+    // (1 pt: the rects are whole pixels, the window's logical size may round.)
+    let near = |r: Rect| (r.size() / scale - window).abs().max_element() < 1.0;
+    if near(outer) {
+        (insets_between(inner, outer, scale), WindowFrame::Screen)
+    } else if near(inner) {
+        (Insets::default(), WindowFrame::Safe)
+    } else {
+        (insets_between(inner, outer, scale), WindowFrame::Unknown)
+    }
+}
+
 /// The window height the HUD was laid out for [px]: the default 1600 x 900 window
 /// (`main.rs`, `--size`).
 pub const HUD_BASE_H: f32 = 900.0;
@@ -418,15 +450,14 @@ pub fn hud_scale(touch: bool, height_pt: f32) -> f32 {
 
 /// The HUD panels' sizes [UI px, before the scale], measured on a 1600 x 900 PC screenshot
 /// of the roadster (`--size 1600x900 --screenshot`): the dial panel 390 x 200 (two 180 px
-/// dials, 10 px padding and gap: as `hud.rs` builds it), the centre panel 240 x 148, the
-/// g-g / tyre panel 405 x 168; for the top bar the width of the status line's text, 745,
-/// and its two text lines, 40 (text measured 8..43 px down the screen, rounded up to the
-/// 14 px lines' boxes: estimate). The status line's width is the roadster's in keyboard
-/// mode; another car or input changes it a little (estimate).
-pub const HUD_NOMINAL: [(HudRoot, Vec2); 4] = [
+/// dials, 10 px padding and gap: as `hud.rs` builds it), the centre panel 240 x 148; for
+/// the top bar the width of the status line's text, 745, and its two text lines, 40 (text
+/// measured 8..43 px down the screen, rounded up to the 14 px lines' boxes: estimate). The
+/// status line's width is the roadster's in keyboard mode; another car or input changes it
+/// a little (estimate). (The g-g / tyre panel is hidden on the touch layer: no entry.)
+pub const HUD_NOMINAL: [(HudRoot, Vec2); 3] = [
     (HudRoot::Dials, Vec2::new(390.0, 200.0)),
     (HudRoot::Centre, Vec2::new(240.0, 148.0)),
-    (HudRoot::Gg, Vec2::new(405.0, 168.0)),
     (HudRoot::TopBar, Vec2::new(745.0, 40.0)),
 ];
 
@@ -436,23 +467,30 @@ const HUD_EDGE: f32 = 16.0;
 const HUD_TOP: f32 = 8.0;
 
 /// Where the HUD's root nodes go on the touch layer [UI px, i.e. pt / scale], each from
-/// the screen edge its pair names.
+/// the screen edge its pair names. The g-g / tyre panel has no place: the touch layer
+/// hides it (the owner's choice; the pedal column has the bottom right).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct HudPlace {
     /// Dial panel: left, bottom. (The centre panel shares its bottom.)
     pub dials: (f32, f32),
     /// Centre panel: left.
     pub centre_left: f32,
-    /// g-g / tyre panel: right, top.
-    pub gg: (f32, f32),
     /// Top bar: left, right, top.
     pub top_bar: (f32, f32, f32),
 }
 
 /// The HUD on the touch layer: the dials bottom left at the PC's 16 px inside the safe
-/// area; the g-g / tyre panel top right under the right-hand corner buttons (the pedal
-/// column has the bottom right); the centre panel centred in the free span between the
-/// dials and the brake; the top bar narrowed to the gap between the two corner clusters.
+/// area; the centre panel centred in the free span between the dials and the brake; the
+/// top bar narrowed to the gap between the two corner clusters. (The g-g / tyre panel is
+/// hidden on the touch layer, `touch_view::fit_hud`.)
+///
+/// It fits (tested, `hud_fits_other_touch_screens`) on a landscape screen at least 467 pt
+/// high (447 pt without the home-indicator inset; lower, the handbrake rises into the top
+/// bar) and at least 344 + 745 x height / 900 pt wide, the height taken as at least 540
+/// (the 0.6 scale floor): 792 up to 540 pt high, 868 x 632, 960 x 744, 1023 x 820
+/// (narrower, the status line wraps and the top bar grows downwards). Every
+/// iPad's full screen in landscape is above both; a split-view or Stage Manager window
+/// may not be.
 pub fn hud_place(screen: Vec2, insets: Insets, l: &TouchLayout, scale: f32) -> HudPlace {
     let k = scale;
     let size = |r: HudRoot| {
@@ -480,18 +518,9 @@ pub fn hud_place(screen: Vec2, insets: Insets, l: &TouchLayout, scale: f32) -> H
         .filter(|b| b.1.center().x >= half)
         .map(|b| b.1.min.x)
         .fold(screen.x - insets.right, f32::min);
-    let buttons_bottom = l
-        .buttons
-        .iter()
-        .map(|b| b.1.max.y)
-        .fold(insets.top, f32::max);
     HudPlace {
         dials,
         centre_left,
-        gg: (
-            HUD_EDGE + insets.right / k,
-            (buttons_bottom + CORNER_GAP) / k,
-        ),
         top_bar: (
             (left_end + CORNER_GAP) / k,
             (screen.x - right_start + CORNER_GAP) / k,
@@ -997,7 +1026,8 @@ mod tests {
     }
 
     /// The HUD panels' rects in points, as `fit_hud` places them from `hud_place` and
-    /// `HUD_NOMINAL` (the centre panel sits on the dials' bottom line).
+    /// `HUD_NOMINAL` (the centre panel sits on the dials' bottom line; the g-g / tyre panel
+    /// is hidden on the touch layer).
     fn hud_rects(screen: Vec2, insets: Insets, l: &TouchLayout) -> Vec<(HudRoot, Rect)> {
         let k = hud_scale(true, screen.y);
         let p = hud_place(screen, insets, l, k);
@@ -1005,7 +1035,6 @@ mod tests {
         let (w, h) = (screen.x, screen.y);
         let d = size(HudRoot::Dials);
         let c = size(HudRoot::Centre);
-        let g = size(HudRoot::Gg);
         let t = size(HudRoot::TopBar);
         let base = h - p.dials.1 * k;
         vec![
@@ -1016,15 +1045,6 @@ mod tests {
             (
                 HudRoot::Centre,
                 Rect::new(p.centre_left * k, base - c.y, p.centre_left * k + c.x, base),
-            ),
-            (
-                HudRoot::Gg,
-                Rect::new(
-                    w - p.gg.0 * k - g.x,
-                    p.gg.1 * k,
-                    w - p.gg.0 * k,
-                    p.gg.1 * k + g.y,
-                ),
             ),
             (
                 HudRoot::TopBar,
@@ -1048,65 +1068,112 @@ mod tests {
         assert_eq!(hud_scale(true, 3000.0), 1.5);
     }
 
+    /// The first way the HUD fails to fit on a screen of `s` with insets `i`: a panel out of
+    /// the safe area, on another panel or under a control other than steering, or a top bar
+    /// too narrow for the status line on one line. `None`: it fits.
+    fn hud_fault(s: Vec2, i: Insets) -> Option<String> {
+        let l = layout(s, i);
+        let hud = hud_rects(s, i, &l);
+        let controls: Vec<Rect> = [l.throttle, l.brake, l.shift_up, l.shift_down, l.handbrake]
+            .into_iter()
+            .chain(l.buttons.iter().map(|b| b.1))
+            .collect();
+        for (a, (ra_k, ra)) in hud.iter().enumerate() {
+            if ra.min.x < i.left
+                || ra.max.x > s.x - i.right
+                || ra.min.y < i.top
+                || ra.max.y > s.y - i.bottom
+            {
+                return Some(format!("{ra_k:?} {ra:?} outside the safe area ({s})"));
+            }
+            for (rb_k, rb) in &hud[a + 1..] {
+                if !ra.intersect(*rb).is_empty() {
+                    return Some(format!("{ra_k:?} {ra:?} overlaps {rb_k:?} {rb:?} ({s})"));
+                }
+            }
+            for c in &controls {
+                if !ra.intersect(*c).is_empty() {
+                    return Some(format!("{ra_k:?} {ra:?} under {c:?} ({s})"));
+                }
+            }
+        }
+        let k = hud_scale(true, s.y);
+        let bar = hud.iter().find(|h| h.0 == HudRoot::TopBar).unwrap().1;
+        let need = HUD_NOMINAL
+            .iter()
+            .find(|n| n.0 == HudRoot::TopBar)
+            .unwrap()
+            .1
+            .x
+            * k;
+        if bar.width() < need {
+            return Some(format!("top bar {} < {need} ({s})", bar.width()));
+        }
+        None
+    }
+
     #[test]
     fn hud_clear_of_touch_controls() {
-        // Every root has its nominal size, once.
-        for r in [
-            HudRoot::Dials,
-            HudRoot::Centre,
-            HudRoot::Gg,
-            HudRoot::TopBar,
-        ] {
+        // Every placed root has its nominal size, once; the hidden g-g panel none.
+        assert!(HUD_NOMINAL.iter().all(|n| n.0 != HudRoot::Gg));
+        for r in [HudRoot::Dials, HudRoot::Centre, HudRoot::TopBar] {
             assert_eq!(HUD_NOMINAL.iter().filter(|n| n.0 == r).count(), 1, "{r:?}");
         }
         for (s, i) in [(IPAD, IPAD_LANDSCAPE_INSETS), (WIDE, Insets::default())] {
-            let l = layout(s, i);
-            let hud = hud_rects(s, i, &l);
-            let controls: Vec<Rect> = [l.throttle, l.brake, l.shift_up, l.shift_down, l.handbrake]
-                .into_iter()
-                .chain(l.buttons.iter().map(|b| b.1))
-                .collect();
-            for (a, (ra_k, ra)) in hud.iter().enumerate() {
-                // Inside the screen less the insets.
-                assert!(
-                    ra.min.x >= i.left && ra.max.x <= s.x - i.right,
-                    "{ra_k:?} {ra:?}"
-                );
-                assert!(
-                    ra.min.y >= i.top && ra.max.y <= s.y - i.bottom,
-                    "{ra_k:?} {ra:?}"
-                );
-                // Clear of each other.
-                for (rb_k, rb) in &hud[a + 1..] {
-                    assert!(
-                        ra.intersect(*rb).is_empty(),
-                        "{ra_k:?} {ra:?} overlaps {rb_k:?} {rb:?}"
-                    );
-                }
-                // Clear of every control but the steering area.
-                for c in &controls {
-                    assert!(
-                        ra.intersect(*c).is_empty(),
-                        "{ra_k:?} {ra:?} under {c:?} ({s})"
-                    );
-                }
-            }
-            // The top bar is wide enough for the status line on one line.
-            let k = hud_scale(true, s.y);
-            let bar = hud.iter().find(|h| h.0 == HudRoot::TopBar).unwrap().1;
-            let need = HUD_NOMINAL
-                .iter()
-                .find(|n| n.0 == HudRoot::TopBar)
-                .unwrap()
-                .1
-                .x
-                * k;
-            assert!(bar.width() >= need, "{} < {need} ({s})", bar.width());
+            assert_eq!(hud_fault(s, i), None);
             // Dials at the PC's 16 px from the bottom-left corner of the safe area.
-            let p = hud_place(s, i, &l, k);
+            let k = hud_scale(true, s.y);
+            let p = hud_place(s, i, &layout(s, i), k);
             assert!((p.dials.0 - (16.0 + i.left / k)).abs() < 1e-4);
             assert!((p.dials.1 - (16.0 + i.bottom / k)).abs() < 1e-4);
         }
+    }
+
+    #[test]
+    fn hud_fits_other_touch_screens() {
+        // Other iPads in landscape (iPad mini 1133 x 744 pt, a 9.7-inch iPad 1024 x 768 pt;
+        // Apple's published screen sizes), with and without the home-indicator inset, and
+        // the smallest screen `hud_place` names.
+        for s in [
+            Vec2::new(1133.0, 744.0),
+            Vec2::new(1024.0, 768.0),
+            Vec2::new(868.0, 632.0),
+            Vec2::new(792.0, 467.0),
+        ] {
+            for i in [IPAD_LANDSCAPE_INSETS, Insets::default()] {
+                assert_eq!(hud_fault(s, i), None);
+            }
+        }
+        // The limits are where `hud_place` says: 1 pt lower, the handbrake rises into the
+        // top bar; 1 pt narrower, the status line no longer fits on one line.
+        let i = IPAD_LANDSCAPE_INSETS;
+        assert!(hud_fault(Vec2::new(1180.0, 466.0), i).is_some_and(|f| f.contains("TopBar")));
+        assert_eq!(hud_fault(Vec2::new(1180.0, 447.0), Insets::default()), None);
+        assert!(hud_fault(Vec2::new(867.0, 632.0), i).is_some_and(|f| f.contains("top bar")));
+        assert!(hud_fault(Vec2::new(791.0, 467.0), i).is_some_and(|f| f.contains("top bar")));
+    }
+
+    #[test]
+    fn insets_count_once_in_the_window_frame() {
+        let outer = Rect::new(0.0, 0.0, 2360.0, 1640.0);
+        let inner = Rect::new(0.0, 0.0, 2360.0, 1600.0);
+        // A window the size of the screen: the controls keep clear of the home indicator.
+        let (i, f) = layout_insets(Vec2::new(1180.0, 820.0), inner, outer, 2.0);
+        assert_eq!((i.bottom, f), (20.0, WindowFrame::Screen));
+        let l = layout(Vec2::new(1180.0, 820.0), i);
+        assert_eq!(l.throttle.max.y, 820.0 - 20.0 - EDGE);
+        // A window that is already the safe area: no second subtraction, the controls sit
+        // as far from its edge as from the screen's above.
+        let (i, f) = layout_insets(Vec2::new(1180.0, 800.0), inner, outer, 2.0);
+        assert_eq!((i, f), (Insets::default(), WindowFrame::Safe));
+        let l = layout(Vec2::new(1180.0, 800.0), i);
+        assert_eq!(l.throttle.max.y, 800.0 - EDGE);
+        // No insets at all: the screen, whichever rect matches.
+        let (i, f) = layout_insets(Vec2::new(1180.0, 820.0), outer, outer, 2.0);
+        assert_eq!((i, f), (Insets::default(), WindowFrame::Screen));
+        // Neither: the measured insets, flagged.
+        let (i, f) = layout_insets(Vec2::new(1000.0, 700.0), inner, outer, 2.0);
+        assert_eq!((i.bottom, f), (20.0, WindowFrame::Unknown));
     }
 
     #[test]
