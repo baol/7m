@@ -23,14 +23,14 @@ setups, options, the drawer) updates the docs in the same change, not afterwards
   published data; do not adjust one to land a headline number. A result that misses its
   period figure is reported as a miss. Every assumed or estimated value is flagged in the
   code with its basis.
-- **Other people's names and material stay out of the project.** Makers', models',
-  tyre brands' and racing series' names are trademarks, and their badges, lettering,
-  drawings, photos, models and data are their owners' work, so none of it goes into code,
-  comments, docs, commit messages, file names or onto a model (no badges, lettering,
-  digits or plate characters). This is care with what is not ours, not secrecy: the cars
-  are plainly modelled on real ones, described here by what they are ("roadster",
-  "hatchback 4x4", "city car", "saloon", "sports saloon", "van"). Place names from the map
-  are fine, and so are the names of tools and input devices.
+- **The project uses its own names and its own material.** Makers', models', tyre brands'
+  and racing series' names are trademarks, and their badges, lettering, drawings, photos,
+  models and data are their owners' work. Code, comments, docs, commit messages, file
+  names and the models themselves use our own words and shapes: models carry plain
+  surfaces, blank plates and blank number panels. The cars are original low-poly designs
+  inspired by the cars of their period, and each is called by what it is: "roadster",
+  "hatchback 4x4", "city car", "saloon", "sports saloon", "van". Place names from the map
+  and the names of tools and input devices are welcome.
 - **Say where every figure comes from.** In the code and the design notes, give each
   figure's basis by kind (factory dimension sheet, period road test, parts catalogue,
   estimate) and flag what is assumed. Facts and measurements can be used; text, tables,
