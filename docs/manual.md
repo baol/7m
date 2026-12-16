@@ -25,8 +25,8 @@ Four cars can be driven:
   one-make club racing, about 1010 kg with its driver, a 1.6 eight-valve four (130 bhp
   with the cup's sealed intake, or 168 bhp with a free one), five gears, an open
   differential, struts in front and a twist beam with a bar inside it behind, racing
-  slicks. Stripped inside, with a roll cage and one seat on the left. It corners at about
-  1.25 g.
+  13-inch slicks, 106 mm off the ground. Stripped inside, with a roll cage and one seat on
+  the left. It corners at about 1.3 g and rolls about 1.5 degrees per g.
 
 Change car with O (the next car; remappable, **next car** in the Keyboard tab), with the
 **Car** row at the top of the drawer's **Engine & setups** tab, or for one run with
@@ -162,25 +162,26 @@ speedometer to 240 km/h, rev counter to 8000, five gears.
   the wheel is still turned (you hear the engine flare, and the car runs wide). Feed the
   throttle in as you unwind the steering. The keyboard's traction aid (T, on by default)
   watches the front wheels on this car and backs the throttle off when they spin; the
-  self-test's launch reaches 46 km/h in three seconds with it, 32 without.
+  self-test's launch reaches 45 km/h in three seconds with it, 32 without.
 - Lifting off in a fast corner moves weight forward and the rear steps out: lift-off
   rotation, which a front-drive racer uses to turn in. A little lift tightens the line;
   a big one in a fast corner, and the tail keeps coming. Throttle back on straightens it.
-- Hard in a corner the inside rear wheel lifts off the ground: the twist beam with its
-  bar is very stiff in roll and the front tyres take the load. It is drawn where the
-  physics puts it, so from the chase view you can see the wheel hang in the air (about
-  30 mm at 1.25 g on a 16 m radius). It costs nothing: the inside rear does little in a
-  front-drive car.
+- Hard in a corner the inside rear wheel goes light: the twist beam with its bar is very
+  stiff in roll, so the rear carries much of the weight transfer and the front tyres keep
+  their grip. At the very limit it may just clear the ground (a few millimetres: 7 mm at
+  1.27 g on the self-test's 16 m circle); kerbs and bumps in a corner lift it further. It
+  is drawn where the physics puts it. A light inside rear costs little: it does little
+  in a front-drive car.
 - Hard on the throttle in first and second, over bumps or with one front wheel lighter
   than the other, the steering can tug to one side as the drive changes the front tyres'
   grip and pull on their steering axes (torque steer); hold the wheel straight.
-- The brakes put about 92 % of their force in front: the valve in the rear line is set
-  by a stated rule, the front wheels locking first at any pedal with a 10 % margin on the
-  rear. On slicks a hard stop from 80 km/h takes about 28 m.
+- The brakes put about 93 % of their force in front: the valve in the rear line is set
+  where the rear wheels do not lock in a stab stop, so the fronts lock first. On slicks a
+  hard stop from 80 km/h takes about 29 m.
 
 **The Car row** has three things for this car, all remembered in `car.json`:
 
-- **Tyres**: `slick` (the default; 200/570 R14 racing slicks, 1.9 bar) or `road`
+- **Tyres**: `slick` (the default; 20.0x8.0-13 racing slicks, 508 mm across, 1.9 bar) or `road`
   (175/65 R14 treaded road tyres, 2.1 bar front, 2.0 rear). Changing set fits it at its
   usual pressures. The road tyres grip much less and give more warning. `--tyres road`
   for one run; `set_tyres` on the control channel.
@@ -195,15 +196,17 @@ speedometer to 240 km/h, rev counter to 8000, five gears.
 **Setup.** The drawer has what a race car is set up with: tyre pressures front and
 rear (the **Tyres F / R** tabs), camber and toe front and rear, springs, dampers, the
 front anti-roll bar and **Rear bar in the beam** (the diameter of the solid bar welded
-inside the twist beam: 25 mm by default, 0 for the plain beam; the beam's own twist is
-already a rear anti-roll bar), brake bias (default the valve's 0.92; 0.70 to 0.98), the
-final drive and the gears. There is no rear anti-roll bar row (the beam is that) and no
+inside the twist beam: 28 mm by default, 0 for the plain beam; the beam's own twist is
+already a rear anti-roll bar), brake bias (default the valve's 0.93; 0.70 to 0.98), the
+final drive (3.82) and the gears. In fifth at the cup engine's 7200 rpm it runs to about
+226 km/h. There is no rear anti-roll bar row (the beam is that) and no
 tyre radial rate row (the pressure sets it). The setups live in a `cup-hatchback` folder
 inside the setups folder.
 
-The underbody: on the lot's speed bump, its 120 mm kerb and along its kerb strip the
-lowest point of the body (the front subframe, left) stays 80 to 90 mm clear; it touches
-nothing there. On a road scene drive over high kerbs slowly.
+The underbody: the car stands 106 mm off the ground. Over the lot's speed bump and along
+its kerb strip the lowest point of the body (the front subframe, left) stays about 50 to
+60 mm clear; over its square 120 mm kerb at walking pace it clears by about 20 mm. It
+touches nothing there, but take high kerbs slowly and square on.
 
 ### The 4x4 lever
 

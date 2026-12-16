@@ -25,11 +25,20 @@ const LAMP_OFF: [f32; 4] = [0.10, 0.10, 0.11, 1.0];
 /// The driver's seat off the centre line [m] (the prop's bucket seat, on the left).
 pub const SEAT_Z: f32 = 0.36;
 
-/// The model's frame (ground, footprint centre) in the chassis frame on slicks: the prop's
-/// wheel centres (13-inch, 0.25 m high) on the physics model's at rest (0.274 m high,
-/// mid-wheelbase); `car_view` works the same out at spawn and the test
-/// `cup_hatchback_drawn_where_physics_says` holds this to it.
-pub const MODEL_OFFSET: [f32; 2] = [0.079, 0.024];
+/// The model's frame (ground, footprint centre) in the chassis frame, forward and up [m]:
+/// the prop's wheel centres (0.25 m high) on the physics model's as they stand when the
+/// car is drawn (`car_view` works it out at spawn, from the physics' wheel poses, and
+/// stores it here: it follows the tyres fitted and the physics' ride height). Before the
+/// first spawn: the slicks' at rest.
+static MODEL_OFFSET: std::sync::Mutex<[f32; 2]> = std::sync::Mutex::new([0.079, -0.006]);
+
+pub fn set_model_offset(o: [f32; 2]) {
+    *MODEL_OFFSET.lock().unwrap() = o;
+}
+
+pub fn model_offset() -> [f32; 2] {
+    *MODEL_OFFSET.lock().unwrap()
+}
 
 /// The race seat's base (the bottom of the bucket, on its floor mounts) in the model's
 /// frame [m] and the seated eye height over it: an average man sits with his eyes about
@@ -43,8 +52,12 @@ pub const EYE_OVER_SEAT: f32 = 0.75;
 /// hoop just behind. 0.5 m behind the steering wheel's centre.
 pub const EYE_MODEL: Vec3 = Vec3::new(-0.21, SEAT_BASE_Y + EYE_OVER_SEAT, -SEAT_Z);
 
-/// The same in the chassis frame (`cars::CarCamera::eye`).
-pub const EYE: [f32; 3] = [EYE_MODEL.x + MODEL_OFFSET[0], EYE_MODEL.y + MODEL_OFFSET[1], EYE_MODEL.z];
+/// The same in the chassis frame (`cars::CarCamera::eye`): the eyes stay where they are in
+/// the drawn body, however the body sits on the physics' wheels.
+pub fn eye() -> [f32; 3] {
+    let o = model_offset();
+    [EYE_MODEL.x + o[0], EYE_MODEL.y + o[1], EYE_MODEL.z]
+}
 
 /// The column's rise from level [deg], the rim's outer radius (a 330 mm wheel, the usual
 /// 320-350 mm of a race wheel), its half thickness and how far the spokes dish forward of

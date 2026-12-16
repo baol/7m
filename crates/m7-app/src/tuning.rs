@@ -730,7 +730,11 @@ fn cup_set_of(t: &m7_physics::tyre::TyreParams) -> CupTyres {
 fn cup_pressure(t: &m7_physics::tyre::TyreParams) -> f64 {
     use m7_physics::cars::cup_hatchback as ch;
     match cup_set_of(t) {
-        CupTyres::Slick => (t.k_radial / 230.0e3 - 0.35) * ch::SLICK_PRESSURE / 0.65,
+        // (Both laws are straight lines in the pressure: read back from two points.)
+        CupTyres::Slick => {
+            let k0 = ch::slick_k_radial(0.0);
+            (t.k_radial - k0) / (ch::slick_k_radial(1.0) - k0)
+        }
         CupTyres::Road => t.k_radial / ch::k_radial(1.0, ch::ROAD_WIDTH, ch::ROAD_RADIUS),
     }
 }
@@ -886,7 +890,7 @@ fn build_cup() -> Vec<Tunable> {
         unit: "mm",
         min: 0.0,
         max: 32.0,
-        desc: "Diameter of the solid anti-roll bar welded inside the rear twist beam (0: the plain beam). The beam's own torsion is already a rear anti-roll bar; the bar adds to it as the fourth power of its diameter (25 mm about triples it). More: less rear grip, more turn-in and lift-off rotation, the inside rear wheel lifts sooner. Geometry change: brief hitch.",
+        desc: "Diameter of the solid anti-roll bar welded inside the rear twist beam (0: the plain beam). The beam's own torsion is already a rear anti-roll bar; the bar adds to it as the fourth power of its diameter (the default bar about quadruples it). More: less rear grip, more turn-in and lift-off rotation, the inside rear wheel goes light sooner. Geometry change: brief hitch.",
         get: cup_bar_mm,
         set: set_cup_bar_mm,
     }]
@@ -975,7 +979,8 @@ pub fn range(t: &Tunable, kind: crate::cars::CarKind) -> (f64, f64) {
         (CarKind::Hatchback4x4, "driveline.clutch_capacity") => (60.0, 400.0),
         (CarKind::CityCar, "driveline.clutch_capacity") => (30.0, 200.0),
         (CarKind::CityCar, "brakes.max_torque") => (500.0, 4000.0),
-        // (The race car's rear-line valve puts about 92 % of the braking in front.)
+        // (The race car's rear-line valve puts over 90 % of the braking in front:
+        // `m7_physics::cars::cup_hatchback::CUP_REAR_VALVE`.)
         (CarKind::CupHatchback, "brakes.bias") => (0.70, 0.98),
         _ => (t.min, t.max),
     }
@@ -1282,7 +1287,7 @@ mod tests {
     }
 
     /// The cup hatchback's tunables: its pressures read back what its default tyres are
-    /// inflated to and a change round-trips; the bar in its twist beam reads its 25 mm and
+    /// inflated to and a change round-trips; the bar in its twist beam reads the physics' diameter and
     /// a new diameter round-trips; changing tyre set changes the tyres' size; the list has
     /// what a race car is set up with (camber, toe, springs, dampers, both bars, brake
     /// bias, final drive), not the radial rate the pressure sets. On the other cars: no

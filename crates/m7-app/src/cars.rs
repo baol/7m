@@ -7,7 +7,7 @@
 //! run only, as `--quality` does. Tool runs (`--screenshot`, `--bench`, `--selftest`)
 //! never read or write it.
 
-use crate::contact::{CarShape, CITY_CAR_SHAPE, CUP_HATCH_SHAPE, HATCH_4X4_SHAPE, ROADSTER_SHAPE};
+use crate::contact::{cup_hatch_shape, CarShape, CITY_CAR_SHAPE, HATCH_4X4_SHAPE, ROADSTER_SHAPE};
 use crate::vehicles::VehicleKind;
 use m7_physics::engine::EngineParams;
 use m7_physics::CarParams;
@@ -166,7 +166,7 @@ impl CarKind {
             CarKind::Roadster => &ROADSTER_SHAPE,
             CarKind::Hatchback4x4 => &HATCH_4X4_SHAPE,
             CarKind::CityCar => &CITY_CAR_SHAPE,
-            CarKind::CupHatchback => &CUP_HATCH_SHAPE,
+            CarKind::CupHatchback => cup_hatch_shape(),
         }
     }
 
@@ -212,7 +212,7 @@ impl CarKind {
                 chase_up: 2.1,
                 chase_look: 0.8,
                 chase_ahead: 2.0,
-                eye: crate::cup_cabin::EYE,
+                eye: crate::cup_cabin::eye(),
             },
         }
     }

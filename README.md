@@ -86,7 +86,7 @@ Four cars, switched with O (or start with `7m --car hatchback-4x4`,
 - **The cup hatchback**: a stripped and caged front-drive supermini for one-make club
   racing, on slicks or road tyres, with a 130 bhp cup engine or a 168 bhp free-intake one
   (L). Lift off mid-corner and the tail comes round; push hard and the inside rear wheel
-  hangs in the air.
+  goes light.
 
 ![The hatchback 4x4 in Finale](docs/img/hatchback-4x4.png)
 
