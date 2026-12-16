@@ -1,15 +1,16 @@
 //! Guard-rail hits with every car: on flat ground (also with the rail standing lower than
 //! the car's ground, as on a road falling towards its rail) and on the stretch of
 //! tusa-cefalu where the owner went through a rail in the cup hatchback (s 21300-21960,
-//! skipped when the scene is not baked). A side hit is taken by the body's side, never by
-//! its floor resting on the beam, and the car stays on the road side of the rail.
+//! ignored: needs the baked scene, `-- --ignored`). A side hit is taken by the body's
+//! side, never by its floor resting on the beam, and the car stays on the road side of the
+//! rail. A car coming down onto a rail, a concrete barrier or a low wall rests on it.
 
 use crate::cars::CarKind;
-use crate::layout::{Layout, Obstacle, ObstacleGrid, ObstacleKind, Shape, RAIL_BEAM};
+use crate::layout::{Layout, Obstacle, ObstacleGrid, ObstacleKind, Shape, BARRIER_Y, RAIL_BEAM};
 use crate::scene::SceneId;
 use crate::shaping::RawInput;
 use crate::sim::{Sim, DT};
-use m7_physics::nalgebra::Vector3;
+use m7_physics::nalgebra::{UnitQuaternion, Vector3};
 use m7_physics::{Car, Composite};
 use std::sync::Arc;
 
@@ -52,6 +53,9 @@ struct Hit {
     end_out_kmh: f64,
     final_kmh: f64,
     rail_m: f64,
+    /// Largest contact force pushing the car away from the road side, across the rail
+    /// line [kN] (a contact that flipped to the rail's far side).
+    out_kn: f64,
     faults: u32,
 }
 
@@ -83,6 +87,9 @@ fn run(sim: &mut Sim, secs: f64, past: impl Fn([f64; 2]) -> f64, out: [f64; 2]) 
             if c.piece == 0 && c.face == 5 {
                 h.floor_kn = h.floor_kn.max(c.force.norm() / 1e3);
             }
+            h.out_kn = h
+                .out_kn
+                .max((c.force.x * out[0] + c.force.z * out[1]) / 1e3);
         }
         let cg = sim.car.cg_position();
         h.cg_past = h.cg_past.max(past([cg.x, cg.z]));
@@ -102,8 +109,8 @@ fn run(sim: &mut Sim, secs: f64, past: impl Fn([f64; 2]) -> f64, out: [f64; 2]) 
 
 fn show(name: &str, h: &Hit) {
     eprintln!(
-        "{name}: hit {:.0} km/h, lateral {:.0} kJ | floor on the beam {:.0} kN | CG past the rail line at most {:+.2} m, at the end {:+.2} m going out at {:+.1} km/h | final {:.0} km/h | rail {:.2} m",
-        h.impact_kmh, h.lateral_kj, h.floor_kn, h.cg_past, h.end_past, h.end_out_kmh, h.final_kmh, h.rail_m
+        "{name}: hit {:.0} km/h, lateral {:.0} kJ | floor on the beam {:.0} kN | outward {:.1} kN | CG past the rail line at most {:+.2} m, at the end {:+.2} m going out at {:+.1} km/h | final {:.0} km/h | rail {:.2} m",
+        h.impact_kmh, h.lateral_kj, h.floor_kn, h.out_kn, h.cg_past, h.end_past, h.end_out_kmh, h.final_kmh, h.rail_m
     );
 }
 
@@ -142,30 +149,54 @@ fn flat(kind: CarKind, kmh: f64, angle: f64, base: f64) -> Hit {
     run(&mut sim, 3.0, |p| p[1], [0.0, 1.0])
 }
 
+/// Contained along the rail:
+/// - no physics fault, and the body's floor never bears on the beam (the hits are side
+///   hits);
+/// - no contact pushes the car across the rail line (a contact on the far side): at most
+///   2 kN outward, a tenth of the rail's first plateau (20 kN), for friction at an angle;
+/// - the CG never further past the undeflected rail line than the rail was pushed back
+///   (the body's side, half a width outside the CG, stays against the bent beam);
+/// - at the end on the road side, leaving along the rail: moving away from the road at
+///   most 5 % of its speed (within 3 degrees of the rail; glancing hits leave along it).
 fn check(name: &str, h: &Hit) {
     show(name, h);
     assert_eq!(h.faults, 0, "{name}: physics fault");
     assert!(h.floor_kn == 0.0, "{name}: the body rode on the beam");
     assert!(
-        h.cg_past < 0.5,
-        "{name}: CG {:.2} m past the rail",
-        h.cg_past
+        h.out_kn < 2.0,
+        "{name}: pushed across the rail ({:.1} kN)",
+        h.out_kn
     );
     assert!(
-        h.end_past < 0.0 && h.end_out_kmh < 2.0,
+        h.cg_past < h.rail_m,
+        "{name}: CG {:.2} m past the rail line, rail pushed back {:.2} m",
+        h.cg_past,
+        h.rail_m
+    );
+    assert!(
+        h.end_past < 0.0 && h.end_out_kmh < 0.05 * h.final_kmh,
         "{name}: went through the rail"
     );
 }
 
-/// Every car at 100 and 130 km/h, 20 degrees, and at 25 degrees into a rail standing
-/// 0.15 m lower than the car's ground (the low side of a road with 3-5 % crossfall seen
-/// from the middle of the lane). The body's centre is then above the top of the beam for
-/// the tall cars: the hit must still be taken by the body's side.
+/// Every car sliding along a rail of 1 m pieces (a contact passed from piece to piece and
+/// kept on its side) at 100 and 130 km/h, 15 and 20 degrees, and at 25 degrees into a rail
+/// standing 0.15 m lower than the car's ground (the low side of a road with 3-5 %
+/// crossfall seen from the middle of the lane).
+///
+/// On the code before the fix of the top contact (9e24c20) 12 rows failed, all
+/// hatchbacks, all with the floor bearing on the beam: the lower rail for all three (the
+/// cup hatchback's CG also went past the rail), and on the level rail the hatchback 4x4 at
+/// 100/20, 130/15, 130/20, the city car at 100/20, 130/15 and the cup hatchback at 130/20.
+/// The roadster's rows (body centre well below the beam's top) and the rest are plain
+/// containment checks.
 #[test]
 fn rail_side_hits_every_car_and_a_lower_rail() {
     for kind in KINDS {
         for (kmh, angle, base) in [
+            (100.0, 15.0, 0.0),
             (100.0, 20.0, 0.0),
+            (130.0, 15.0, 0.0),
             (130.0, 20.0, 0.0),
             (100.0, 25.0, -0.15),
             (130.0, 25.0, -0.15),
@@ -179,16 +210,80 @@ fn rail_side_hits_every_car_and_a_lower_rail() {
     }
 }
 
+/// Every car dropped flat from 0.3 m above the top of a guard rail, a concrete barrier and
+/// a low garden wall (0.5 m), across it (the line under the car's middle, at right angles
+/// to it): the floor rests on the top, and the car is not thrown sideways (no deep side
+/// contact): its ground speed stays below what the 0.3 m fall gives (2.4 m/s).
+#[test]
+fn cars_dropped_across_a_rail_a_barrier_and_a_low_wall_rest_on_them() {
+    for (what, kind, r, y) in [
+        ("rail", ObstacleKind::Rail, 0.12, RAIL_BEAM),
+        ("barrier", ObstacleKind::Barrier, 0.35, BARRIER_Y),
+        ("low wall", ObstacleKind::Wall, 0.15, [-0.5, 0.5]),
+    ] {
+        let obstacles: Vec<Obstacle> = (0..20)
+            .map(|k| Obstacle {
+                shape: Shape::Segment {
+                    a: [-10.0 + k as f64, 0.0],
+                    b: [-9.0 + k as f64, 0.0],
+                    r,
+                    y,
+                },
+                kind,
+            })
+            .collect();
+        for car in KINDS {
+            let mut sim = Sim::new();
+            sim.layout = Layout {
+                grid: Some(ObstacleGrid::build(&obstacles)),
+                obstacles: obstacles.clone(),
+                ..Default::default()
+            };
+            sim.terrain = Arc::new(Composite::new(0.0, &[]));
+            sim.cones.clear();
+            car_of(&mut sim, car);
+            let floor = car.shape().piece_y[0].0;
+            let rot =
+                UnitQuaternion::from_axis_angle(&Vector3::y_axis(), std::f64::consts::FRAC_PI_2);
+            sim.car
+                .set_pose(Vector3::new(0.0, y[1] + 0.3 - floor, 0.0), rot);
+            sim.car.set_motion(Vector3::zeros(), Vector3::zeros());
+            sim.stats = Default::default();
+            let (mut floor_kn, mut ground) = (0.0f64, 0.0f64);
+            for _ in 0..2000 {
+                sim.tick(&none());
+                for c in sim.contacts_debug() {
+                    if c.piece == 0 && c.face == 5 {
+                        floor_kn = floor_kn.max(c.force.y / 1e3);
+                    }
+                }
+                let v = sim.car.velocity();
+                ground = ground.max(v.x.hypot(v.z));
+                if sim.faults > 0 {
+                    break;
+                }
+            }
+            let name = format!("{car:?} dropped across a {what}");
+            eprintln!(
+                "{name}: floor on the top {floor_kn:.1} kN, ground speed at most {ground:.2} m/s"
+            );
+            assert_eq!(sim.faults, 0, "{name}: physics fault");
+            assert!(floor_kn > 0.0, "{name}: the floor never rested on the top");
+            assert!(ground < 2.4, "{name}: thrown sideways at {ground:.2} m/s");
+        }
+    }
+}
+
 /// The cup hatchback into the rails of s 21300-21960 (all on the left of the road, west
 /// of the 4.9 m lane edge, on a road with up to 6 % crossfall), heading west at 100 and
-/// 130 km/h, 15-25 degrees to the rail: redirected along it each time.
+/// 130 km/h, 15-25 degrees to the rail: redirected along it each time. Needs the baked
+/// scene: `cargo test --release -p m7-app rail_owner -- --ignored`.
 #[test]
+#[ignore]
 fn rail_owner_stretch_s21300_to_21960() {
     let mut sim = Sim::new();
-    if let Err(e) = sim.set_scene(SceneId::TusaCefalu) {
-        eprintln!("tusa-cefalu not baked: skipped ({e})");
-        return;
-    }
+    sim.set_scene(SceneId::TusaCefalu)
+        .expect("tusa-cefalu baked (M7_SCENES)");
     let road = sim.road.clone().unwrap();
     let t = &road.terrain;
     let near_s = |p: &[f64; 3]| t.nearest_on(0, p[0], p[2]).map(|x| (x.0, x.1));
@@ -252,6 +347,11 @@ fn rail_owner_stretch_s21300_to_21960() {
             show(&name, &r);
             assert_eq!(r.faults, 0, "{name}: physics fault");
             assert!(r.floor_kn == 0.0, "{name}: the body rode on the beam");
+            assert!(
+                r.out_kn < 2.0,
+                "{name}: pushed across the rail ({:.1} kN)",
+                r.out_kn
+            );
             // On the road side of the rail at the end (the rail curves: measured by the
             // road's own lateral offset d against that of the rail point nearest the car).
             let cg = sim.car.cg_position();

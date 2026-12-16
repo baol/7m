@@ -133,7 +133,13 @@ pub fn cup_hatch_shape() -> &'static CarShape {
                 (-xa - r, -xa + r, -tr - hw, -tr + hw, 0.5 * r),
                 (-xa - r, -xa + r, tr - hw, tr + hw, 0.5 * r),
             ],
-            piece_y: [(sill, roof), (0.0, sill), (0.0, sill), (0.0, sill), (0.0, sill)],
+            piece_y: [
+                (sill, roof),
+                (0.0, sill),
+                (0.0, sill),
+                (0.0, sill),
+                (0.0, sill),
+            ],
         }
     })
 }
@@ -843,9 +849,11 @@ fn capsule_hit(
     // The side of the line the car is on: that of a contact in progress on this line or
     // the one it continues, else the side the car body's centre is on (a wheel corner
     // may already be past the line of the next rail segment when the car slides along).
-    // (A line contact in progress keeps its side when no corner of the piece is within
-    // the segment's span any more: the body's centre may be past the undeflected line of
-    // a rail pushed back further than half the car's width.)
+    // (A line contact in progress whose side no longer finds the line, no corner of the
+    // piece being within the segment's span, becomes a contact with the segment's end,
+    // not a line contact on the other side: the body's centre may be past the
+    // undeflected line of a rail pushed back further than half the car's width, and the
+    // side its centre is on would push it on through.)
     let side_hint = stick
         .filter(|st| st.side != 0)
         .map(|st| st.side)
@@ -876,13 +884,15 @@ fn capsule_hit(
 const HINT_REACH: f64 = 6.0;
 
 /// The segments of the polyline segment `oi` (a-b) belongs to, within `HINT_REACH` along
-/// it either way, nearest first: each joined end to end to the last (within 5 cm) and
-/// running within 30 degrees of a-b, with +1 / -1 when its left / right normal is a-b's /
-/// the opposite.
+/// it either way, nearest first: each of the same kind (a wall joined to a rail's end does
+/// not take its side), joined end to end to the last (within 5 cm) and running within 30
+/// degrees of a-b, the straightest at a fork, with +1 / -1 when its left / right normal is
+/// a-b's / the opposite.
 fn chain(layout: &Layout, oi: u32, (a, b): ([f64; 2], [f64; 2])) -> Vec<(u32, i8)> {
     let mut out: Vec<(u32, i8, f64)> = Vec::new();
     let d = [b[0] - a[0], b[1] - a[1]];
     let dl = d[0].hypot(d[1]);
+    let kind = layout.obstacles[oi as usize].kind;
     let all: Vec<u32> = match layout.grid {
         Some(_) => Vec::new(),
         None => (0..layout.obstacles.len() as u32).collect(),
@@ -894,8 +904,12 @@ fn chain(layout: &Layout, oi: u32, (a, b): ([f64; 2], [f64; 2])) -> Vec<(u32, i8
                 Some(g) => g.query(end[0], end[1]),
                 None => &all[..],
             };
-            let next = near.iter().find_map(|&i| {
-                if i == cur || i == oi || out.iter().any(|x| x.0 == i) {
+            let next = near.iter().filter_map(|&i| {
+                if i == cur
+                    || i == oi
+                    || out.iter().any(|x| x.0 == i)
+                    || layout.obstacles[i as usize].kind != kind
+                {
                     return None;
                 }
                 let Shape::Segment { a: na, b: nb, .. } = layout.obstacles[i as usize].shape else {
@@ -912,12 +926,13 @@ fn chain(layout: &Layout, oi: u32, (a, b): ([f64; 2], [f64; 2])) -> Vec<(u32, i8
                 let e = [nb[0] - na[0], nb[1] - na[1]];
                 let el = e[0].hypot(e[1]);
                 let c = (d[0] * e[0] + d[1] * e[1]) / (dl * el).max(1e-12);
-                (c.abs() > 0.866).then_some((i, if c > 0.0 { 1 } else { -1 }, far, el))
+                (c.abs() > 0.866).then_some((i, c, far, el))
             });
-            let Some((i, sign, far, len)) = next else {
+            // At a fork, the straightest continuation.
+            let Some((i, c, far, len)) = next.max_by(|x, y| x.1.abs().total_cmp(&y.1.abs())) else {
                 break;
             };
-            out.push((i, sign, run));
+            out.push((i, if c > 0.0 { 1 } else { -1 }, run));
             (cur, end, run) = (i, far, run + len);
         }
     }
@@ -1073,7 +1088,8 @@ fn obstacle_hits(
         for (sub, &(a, b, r)) in caps[..n].iter().enumerate() {
             let key = (pi as u8, oi, sub as u8);
             let stick = old.iter().find(|e| e.0 == key).map(|e| e.1);
-            // (Looked up only for a piece that touches the line: it walks the polyline.)
+            // (Looked up only for a piece that touches the line, and once: it walks the
+            // polyline.)
             let hint_once = std::cell::OnceCell::new();
             let hint = || {
                 *hint_once.get_or_init(|| {
@@ -1091,13 +1107,32 @@ fn obstacle_hits(
                 })
             };
             let down = || face_of3(kin.pose.rotation.inverse() * -Vector3::y());
-            // A piece whose centre is above the top of a line obstacle rests on it, if it
-            // came down onto it: the top edges are less deep in its lower face than the
-            // line is in its side (each beyond the crush of that face and the rail's
-            // deflection there). A tall body (a hatchback's, sills to roof) has its centre
-            // near the top of a guard rail's beam, and a little above it on a road that
-            // falls towards the rail: its side meeting the beam is a side contact, as is
-            // a new segment of a rail whose previous one it is already sliding along.
+            // A piece whose centre is above the top of a line obstacle (a guard rail, a
+            // barrier, a wall or a building side with a top) rests on it if it came down
+            // onto it: the top edges are less deep in its lower face than the line is in
+            // its side (each beyond the crush of that face and the rail's deflection
+            // there; the side that of a contact in progress on the same polyline, if
+            // any), and the same piece is not already against the side of the polyline
+            // within `HINT_REACH` (a piece cannot be beside a rail and on it a few metres
+            // along: it is sliding along it, its box's centre near the top of the beam).
+            // A tall body (a hatchback's, sills to roof) has its centre near the top of a
+            // guard rail's beam, and a little above it on a road that falls towards the
+            // rail: its side meeting the beam is a side contact. Another piece's contact
+            // does not stop it (a car going over a rail with a wheel still against its
+            // side rests its floor on the beam).
+            let beside = || {
+                a != b
+                    && side_hint(
+                        layout,
+                        oi,
+                        sub as u8,
+                        (a, b),
+                        old.iter()
+                            .chain(sticks.iter())
+                            .filter(|e| e.0 .0 == pi as u8),
+                    )
+                    .is_some()
+            };
             let top = match stick {
                 Some(st) => st.top,
                 None => {
@@ -1106,7 +1141,7 @@ fn obstacle_hits(
                         && ycentre > y[1]
                         && face_line_depth(bx, down(), a, b, r, y[1]).is_none_or(|(v, ..)| {
                             let v = v - memory.0[pi][down()];
-                            capsule_hit(kin, &pts, &hull, ymid, a, b, r, None, || None, geo.centre)
+                            capsule_hit(kin, &pts, &hull, ymid, a, b, r, None, &hint, geo.centre)
                                 .is_none_or(|(h, _, _, t, st)| {
                                     let q = match ob.kind {
                                         ObstacleKind::Rail => {
@@ -1118,7 +1153,7 @@ fn obstacle_hits(
                                     v <= h - q - memory.0[pi][st.face as usize]
                                 })
                         })
-                        && hint().is_none()
+                        && !beside()
                 }
             };
             if top {
@@ -1772,5 +1807,70 @@ mod tests {
             touched > 100,
             "too few configurations with contacts: {touched}"
         );
+    }
+
+    /// A body coming down onto a rail of 1 m pieces rests on its beam even while another
+    /// piece is in a side contact with the same rail 2 m along (a car going over a rail
+    /// with a wheel still against it): the contact on the top is not overridden by the
+    /// side passed along the rail.
+    #[test]
+    fn body_coming_down_onto_a_rail_rests_on_it_beside_a_side_contact() {
+        let obstacles: Vec<Obstacle> = (0..20)
+            .map(|k| Obstacle {
+                shape: Shape::Segment {
+                    a: [-10.0 + k as f64, 0.0],
+                    b: [-9.0 + k as f64, 0.0],
+                    r: 0.12,
+                    y: crate::layout::RAIL_BEAM,
+                },
+                kind: ObstacleKind::Rail,
+            })
+            .collect();
+        let layout = Layout {
+            grid: Some(ObstacleGrid::build(&obstacles)),
+            obstacles,
+            ..Default::default()
+        };
+        // Across the rail (its axis along Z), the body's floor 3 cm into the beam's top.
+        let mut car = car_at_origin();
+        let floor = PIECE_Y[0].0;
+        car.set_pose(
+            Vector3::new(0.0, crate::layout::RAIL_BEAM[1] - 0.03 - floor, 0.0),
+            m7_physics::nalgebra::UnitQuaternion::from_axis_angle(
+                &Vector3::y_axis(),
+                std::f64::consts::FRAC_PI_2,
+            ),
+        );
+        let kin = CarKin::of(&car);
+        // The segment 2-3 m along (index 12): a front wheel in a side contact on it.
+        let side = Stick {
+            side: -1,
+            face: 2,
+            end: 0,
+            top: false,
+            dir: [0.0; 3],
+        };
+        for seeded in [false, true] {
+            let mut st = ContactState::default();
+            if seeded {
+                st.sticks.push(((1, 12, 0), side));
+            }
+            let mut out = Vec::new();
+            resolve(&kin, &layout, &mut st, &mut out);
+            let up: f64 = out.iter().filter(|c| c.piece == 0).map(|c| c.force.y).sum();
+            let across: f64 = out
+                .iter()
+                .filter(|c| c.piece == 0)
+                .map(|c| c.force.z.abs())
+                .sum();
+            assert!(
+                out.iter().any(|c| c.piece == 0 && c.face == 5) && up > 0.0,
+                "seeded {seeded}: the floor does not rest on the beam: {out:?}"
+            );
+            assert!(
+                across < 0.5 * up,
+                "seeded {seeded}: pushed across the rail {across:.0} N against {up:.0} N up"
+            );
+        }
     }
 }
