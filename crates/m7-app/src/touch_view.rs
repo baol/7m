@@ -3,9 +3,10 @@
 //! draws the controls over the HUD (bevy_ui). Everywhere else it only inserts its
 //! resources, switched off, and runs no system.
 
+use crate::hud::HudRoot;
 use crate::touch::{
-    gate, layout, next_visible, Control, Gate, Insets, Phase, TouchControls, TouchFrame,
-    TouchLayout,
+    gate, hud_place, hud_scale, layout, next_visible, Control, Gate, Insets, Phase, TouchControls,
+    TouchFrame, TouchLayout,
 };
 use crate::UiFlags;
 use bevy::input::touch::{TouchInput, TouchPhase};
@@ -71,8 +72,15 @@ impl Plugin for TouchPlugin {
                         .chain()
                         .in_set(crate::Stage::Input)
                         .before(crate::input::gather_input),
-                    draw_overlay.in_set(crate::Stage::Hud),
+                    (fit_hud, draw_overlay).chain().in_set(crate::Stage::Hud),
                 ),
+            );
+            #[cfg(target_os = "ios")]
+            app.add_systems(
+                Update,
+                read_insets
+                    .in_set(crate::Stage::Input)
+                    .before(update_layout),
             );
         }
     }
@@ -95,6 +103,85 @@ pub fn update_layout(
     let l = layout(size, mode.insets);
     if mode.layout != l {
         mode.layout = l;
+    }
+}
+
+/// The device's own safe-area insets [pt]: the window's inner rect (the safe area) inside
+/// its outer rect (the screen), as winit 0.30.13 reports them on iOS
+/// (`platform_impl/ios/window.rs` 158-193). Runs on the main thread, where winit keeps
+/// its windows.
+#[cfg(target_os = "ios")]
+pub fn read_insets(
+    _main: bevy::ecs::system::NonSendMarker,
+    mut mode: ResMut<TouchMode>,
+    windows: Query<Entity, With<bevy::window::PrimaryWindow>>,
+) {
+    let Ok(e) = windows.single() else {
+        return;
+    };
+    let insets = bevy::winit::WINIT_WINDOWS.with_borrow(|ww| {
+        let w = ww.get_window(e)?;
+        let (ip, op) = (w.inner_position().ok()?, w.outer_position().ok()?);
+        let (is, os) = (w.inner_size(), w.outer_size());
+        let rect = |x: i32, y: i32, wd: u32, ht: u32| {
+            Rect::new(
+                x as f32,
+                y as f32,
+                (x as f32) + wd as f32,
+                (y as f32) + ht as f32,
+            )
+        };
+        Some(crate::touch::insets_between(
+            rect(ip.x, ip.y, is.width, is.height),
+            rect(op.x, op.y, os.width, os.height),
+            w.scale_factor() as f32,
+        ))
+    });
+    if let Some(i) = insets {
+        if mode.insets != i {
+            mode.insets = i;
+        }
+    }
+}
+
+/// Fits the HUD to the touch layer: `UiScale` (and `TouchMode.scale`, which the overlay
+/// divides by) from the screen height, and the HUD's four root nodes moved clear of the
+/// controls and inside the safe area (`touch::hud_place`). Runs only on the touch layer:
+/// on the PC the HUD keeps the places `hud.rs` gives it and `UiScale` stays 1.
+pub fn fit_hud(
+    mut mode: ResMut<TouchMode>,
+    mut ui_scale: ResMut<UiScale>,
+    mut roots: Query<(&HudRoot, &mut Node)>,
+) {
+    let k = hud_scale(true, mode.layout.screen.y);
+    if mode.scale != k {
+        mode.scale = k;
+    }
+    if ui_scale.0 != k {
+        ui_scale.0 = k;
+    }
+    let p = hud_place(mode.layout.screen, mode.insets, &mode.layout, k);
+    let auto = Val::Auto;
+    for (r, mut n) in &mut roots {
+        // left, right, top, bottom, left margin
+        let want = match r {
+            HudRoot::Dials => (px(p.dials.0), auto, auto, px(p.dials.1), n.margin.left),
+            // (The PC centres it with `left: 50%` and a negative margin; here the left edge
+            // is placed, so no margin.)
+            HudRoot::Centre => (px(p.centre_left), auto, auto, px(p.dials.1), px(0)),
+            HudRoot::Gg => (auto, px(p.gg.0), px(p.gg.1), auto, n.margin.left),
+            HudRoot::TopBar => (
+                px(p.top_bar.0),
+                px(p.top_bar.1),
+                px(p.top_bar.2),
+                auto,
+                n.margin.left,
+            ),
+        };
+        // Assigned only on a change, so a HUD at rest is not laid out again.
+        if (n.left, n.right, n.top, n.bottom, n.margin.left) != want {
+            (n.left, n.right, n.top, n.bottom, n.margin.left) = want;
+        }
     }
 }
 
@@ -572,6 +659,126 @@ mod tests {
         let (n, ..) = node_of(&mut app, Control::Throttle);
         assert_eq!(n.left, px(l.throttle.min.x / 2.0));
         assert_eq!(n.width, px(l.throttle.width() / 2.0));
+    }
+
+    /// The HUD's root nodes as `hud.rs` spawns them on the PC (the places that matter).
+    fn spawn_hud_roots(app: &mut App) {
+        let pc = |r: HudRoot| match r {
+            HudRoot::Dials => Node {
+                left: px(16),
+                bottom: px(16),
+                ..default()
+            },
+            HudRoot::Centre => Node {
+                left: percent(50),
+                bottom: px(16),
+                margin: UiRect::left(px(-120)),
+                ..default()
+            },
+            HudRoot::Gg => Node {
+                right: px(16),
+                bottom: px(16),
+                ..default()
+            },
+            HudRoot::TopBar => Node {
+                left: px(12),
+                right: px(12),
+                top: px(8),
+                ..default()
+            },
+        };
+        for r in [
+            HudRoot::Dials,
+            HudRoot::Centre,
+            HudRoot::Gg,
+            HudRoot::TopBar,
+        ] {
+            app.world_mut().spawn((r, pc(r)));
+        }
+    }
+
+    fn root(app: &mut App, r: HudRoot) -> Node {
+        let mut q = app.world_mut().query::<(&HudRoot, &Node)>();
+        q.iter(app.world())
+            .find(|(k, _)| **k == r)
+            .unwrap()
+            .1
+            .clone()
+    }
+
+    #[test]
+    fn fit_hud_scales_and_places_the_hud() {
+        let mut app = app();
+        app.init_resource::<UiScale>()
+            .add_systems(Update, fit_hud.before(draw_overlay));
+        spawn_hud_roots(&mut app);
+        touch(&mut app, 9, TouchPhase::Started, Vec2::new(1.0, 1.0));
+        touch(&mut app, 9, TouchPhase::Ended, Vec2::new(1.0, 1.0));
+        app.update();
+        let mode = app.world().resource::<TouchMode>();
+        let (l, i) = (mode.layout, mode.insets);
+        let k = hud_scale(true, START_SCREEN.y);
+        assert_eq!(mode.scale, k);
+        assert_eq!(app.world().resource::<UiScale>().0, k);
+        let p = hud_place(START_SCREEN, i, &l, k);
+        let n = root(&mut app, HudRoot::Dials);
+        assert_eq!(
+            (n.left, n.bottom, n.right, n.top),
+            (px(p.dials.0), px(p.dials.1), Val::Auto, Val::Auto)
+        );
+        let n = root(&mut app, HudRoot::Centre);
+        assert_eq!(
+            (n.left, n.bottom, n.margin.left),
+            (px(p.centre_left), px(p.dials.1), px(0))
+        );
+        let n = root(&mut app, HudRoot::Gg);
+        assert_eq!(
+            (n.right, n.top, n.left, n.bottom),
+            (px(p.gg.0), px(p.gg.1), Val::Auto, Val::Auto)
+        );
+        let n = root(&mut app, HudRoot::TopBar);
+        assert_eq!(
+            (n.left, n.right, n.top, n.bottom),
+            (px(p.top_bar.0), px(p.top_bar.1), px(p.top_bar.2), Val::Auto)
+        );
+        // The overlay is laid out in the same scaled units, in the same frame.
+        let (n, ..) = node_of(&mut app, Control::Throttle);
+        assert_eq!(n.left, px(l.throttle.min.x / k));
+    }
+
+    #[test]
+    fn the_pc_hud_is_left_alone() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .init_resource::<UiScale>()
+            .add_plugins(TouchPlugin { forced: false });
+        spawn_hud_roots(&mut app);
+        let before: Vec<Node> = [
+            HudRoot::Dials,
+            HudRoot::Centre,
+            HudRoot::Gg,
+            HudRoot::TopBar,
+        ]
+        .into_iter()
+        .map(|r| root(&mut app, r))
+        .collect();
+        for _ in 0..3 {
+            app.update();
+        }
+        assert!(!app.world().resource::<TouchMode>().enabled);
+        assert_eq!(app.world().resource::<TouchMode>().scale, 1.0);
+        assert_eq!(app.world().resource::<UiScale>().0, 1.0);
+        for (r, b) in [
+            HudRoot::Dials,
+            HudRoot::Centre,
+            HudRoot::Gg,
+            HudRoot::TopBar,
+        ]
+        .into_iter()
+        .zip(before)
+        {
+            assert_eq!(root(&mut app, r), b, "{r:?}");
+        }
     }
 
     #[test]

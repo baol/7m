@@ -32,6 +32,20 @@ pub fn rear_sliding(rear_alpha: f32, speed_h: f32) -> bool {
 }
 const PANEL: Color = Color::srgba(0.05, 0.06, 0.10, 0.72);
 
+/// The HUD's four root nodes, for the touch layer to place them (`touch_view::fit_hud`);
+/// nothing reads it on the PC.
+#[derive(Component, Clone, Copy, PartialEq, Eq, Debug)]
+pub enum HudRoot {
+    /// Speedometer and rev counter, bottom left.
+    Dials,
+    /// Pedal and steering bars, bottom centre.
+    Centre,
+    /// g-g diagram, tyre loads and frame twist, bottom right.
+    Gg,
+    /// Status line, fps, toasts and tags, along the top.
+    TopBar,
+}
+
 #[derive(Component)]
 struct Needle;
 #[derive(Component)]
@@ -259,6 +273,7 @@ fn spawn_hud(mut commands: Commands) {
             },
             BackgroundColor(PANEL),
             DialPanel,
+            HudRoot::Dials,
         ))
         .with_children(|p| spawn_dials(p, &dials));
     spawn_rest(&mut commands);
@@ -338,6 +353,7 @@ fn spawn_rest(commands: &mut Commands) {
                 ..default()
             },
             BackgroundColor(PANEL),
+            HudRoot::Centre,
         ))
         .with_children(|p| {
             p.spawn(Node {
@@ -439,6 +455,7 @@ fn spawn_rest(commands: &mut Commands) {
                 ..default()
             },
             BackgroundColor(PANEL),
+            HudRoot::Gg,
         ))
         .with_children(|p| {
             // g-g: ±1.5 g, rings at 0.5 / 1.0 g.
@@ -568,15 +585,18 @@ fn spawn_rest(commands: &mut Commands) {
     // and road block (right, below it), the toasts (centred, below both), the MCP tag and
     // the replay tag.
     commands
-        .spawn(Node {
-            position_type: PositionType::Absolute,
-            top: px(8),
-            left: px(12),
-            right: px(12),
-            flex_direction: FlexDirection::Column,
-            row_gap: px(4),
-            ..default()
-        })
+        .spawn((
+            Node {
+                position_type: PositionType::Absolute,
+                top: px(8),
+                left: px(12),
+                right: px(12),
+                flex_direction: FlexDirection::Column,
+                row_gap: px(4),
+                ..default()
+            },
+            HudRoot::TopBar,
+        ))
         .with_children(|bar| {
             bar.spawn((
                 Node {

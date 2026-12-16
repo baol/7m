@@ -5,6 +5,7 @@
 //! Steering goes through the stick law and the pedals through the analogue pedal path
 //! (`shaping`), both linear: no response curve, and no flick steering while a finger steers.
 
+use crate::hud::HudRoot;
 use crate::shaping::RawInput;
 use bevy::math::{Rect, Vec2};
 
@@ -383,6 +384,119 @@ pub fn next_visible(visible: bool, touched: bool, other_input: bool) -> bool {
         false
     } else {
         visible
+    }
+}
+
+/// Safe-area insets from the safe rect `inner` inside the screen rect `outer`, both in
+/// physical pixels, at `scale` pixels per point. (winit 0.30.13 reports the iOS safe area
+/// as the window's inner rect and the screen as its outer rect,
+/// `platform_impl/ios/window.rs` 158-193.)
+#[cfg_attr(not(any(test, target_os = "ios")), allow(dead_code))]
+pub fn insets_between(inner: Rect, outer: Rect, scale: f32) -> Insets {
+    Insets {
+        top: (inner.min.y - outer.min.y).max(0.0) / scale,
+        bottom: (outer.max.y - inner.max.y).max(0.0) / scale,
+        left: (inner.min.x - outer.min.x).max(0.0) / scale,
+        right: (outer.max.x - inner.max.x).max(0.0) / scale,
+    }
+}
+
+/// The window height the HUD was laid out for [px]: the default 1600 x 900 window
+/// (`main.rs`, `--size`).
+pub const HUD_BASE_H: f32 = 900.0;
+
+/// The HUD's scale: 1 on the PC; on the touch layer the screen height over the height the
+/// HUD was laid out for, held to 0.6..1.5 (estimate: below that the 11 px labels blur,
+/// above it the panels crowd the controls).
+pub fn hud_scale(touch: bool, height_pt: f32) -> f32 {
+    if touch {
+        (height_pt / HUD_BASE_H).clamp(0.6, 1.5)
+    } else {
+        1.0
+    }
+}
+
+/// The HUD panels' sizes [UI px, before the scale], measured on a 1600 x 900 PC screenshot
+/// of the roadster (`--size 1600x900 --screenshot`): the dial panel 390 x 200 (two 180 px
+/// dials, 10 px padding and gap: as `hud.rs` builds it), the centre panel 240 x 148, the
+/// g-g / tyre panel 405 x 168; for the top bar the width of the status line's text, 745,
+/// and its two text lines, 40 (text measured 8..43 px down the screen, rounded up to the
+/// 14 px lines' boxes: estimate). The status line's width is the roadster's in keyboard
+/// mode; another car or input changes it a little (estimate).
+pub const HUD_NOMINAL: [(HudRoot, Vec2); 4] = [
+    (HudRoot::Dials, Vec2::new(390.0, 200.0)),
+    (HudRoot::Centre, Vec2::new(240.0, 148.0)),
+    (HudRoot::Gg, Vec2::new(405.0, 168.0)),
+    (HudRoot::TopBar, Vec2::new(745.0, 40.0)),
+];
+
+/// The PC HUD's distance of the bottom panels from the window edges [UI px] (`hud.rs`).
+const HUD_EDGE: f32 = 16.0;
+/// The PC top bar's distance from the top of the window [UI px] (`hud.rs`).
+const HUD_TOP: f32 = 8.0;
+
+/// Where the HUD's root nodes go on the touch layer [UI px, i.e. pt / scale], each from
+/// the screen edge its pair names.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct HudPlace {
+    /// Dial panel: left, bottom. (The centre panel shares its bottom.)
+    pub dials: (f32, f32),
+    /// Centre panel: left.
+    pub centre_left: f32,
+    /// g-g / tyre panel: right, top.
+    pub gg: (f32, f32),
+    /// Top bar: left, right, top.
+    pub top_bar: (f32, f32, f32),
+}
+
+/// The HUD on the touch layer: the dials bottom left at the PC's 16 px inside the safe
+/// area; the g-g / tyre panel top right under the right-hand corner buttons (the pedal
+/// column has the bottom right); the centre panel centred in the free span between the
+/// dials and the brake; the top bar narrowed to the gap between the two corner clusters.
+pub fn hud_place(screen: Vec2, insets: Insets, l: &TouchLayout, scale: f32) -> HudPlace {
+    let k = scale;
+    let size = |r: HudRoot| {
+        HUD_NOMINAL
+            .iter()
+            .find(|n| n.0 == r)
+            .map_or(Vec2::ZERO, |n| n.1)
+    };
+    let dials = (HUD_EDGE + insets.left / k, HUD_EDGE + insets.bottom / k);
+    // The free span between the dials' right edge and the brake [pt].
+    let dials_right = (dials.0 + size(HudRoot::Dials).x) * k;
+    let mid = (dials_right + l.brake.min.x) / 2.0;
+    let centre_left = mid / k - size(HudRoot::Centre).x / 2.0;
+    // The corner clusters: the buttons left and right of the middle [pt].
+    let half = screen.x / 2.0;
+    let left_end = l
+        .buttons
+        .iter()
+        .filter(|b| b.1.center().x < half)
+        .map(|b| b.1.max.x)
+        .fold(insets.left, f32::max);
+    let right_start = l
+        .buttons
+        .iter()
+        .filter(|b| b.1.center().x >= half)
+        .map(|b| b.1.min.x)
+        .fold(screen.x - insets.right, f32::min);
+    let buttons_bottom = l
+        .buttons
+        .iter()
+        .map(|b| b.1.max.y)
+        .fold(insets.top, f32::max);
+    HudPlace {
+        dials,
+        centre_left,
+        gg: (
+            HUD_EDGE + insets.right / k,
+            (buttons_bottom + CORNER_GAP) / k,
+        ),
+        top_bar: (
+            (left_end + CORNER_GAP) / k,
+            (screen.x - right_start + CORNER_GAP) / k,
+            HUD_TOP + insets.top / k,
+        ),
     }
 }
 
@@ -880,6 +994,144 @@ mod tests {
             ..pad
         };
         assert_eq!(r, want);
+    }
+
+    /// The HUD panels' rects in points, as `fit_hud` places them from `hud_place` and
+    /// `HUD_NOMINAL` (the centre panel sits on the dials' bottom line).
+    fn hud_rects(screen: Vec2, insets: Insets, l: &TouchLayout) -> Vec<(HudRoot, Rect)> {
+        let k = hud_scale(true, screen.y);
+        let p = hud_place(screen, insets, l, k);
+        let size = |r: HudRoot| HUD_NOMINAL.iter().find(|n| n.0 == r).unwrap().1 * k;
+        let (w, h) = (screen.x, screen.y);
+        let d = size(HudRoot::Dials);
+        let c = size(HudRoot::Centre);
+        let g = size(HudRoot::Gg);
+        let t = size(HudRoot::TopBar);
+        let base = h - p.dials.1 * k;
+        vec![
+            (
+                HudRoot::Dials,
+                Rect::new(p.dials.0 * k, base - d.y, p.dials.0 * k + d.x, base),
+            ),
+            (
+                HudRoot::Centre,
+                Rect::new(p.centre_left * k, base - c.y, p.centre_left * k + c.x, base),
+            ),
+            (
+                HudRoot::Gg,
+                Rect::new(
+                    w - p.gg.0 * k - g.x,
+                    p.gg.1 * k,
+                    w - p.gg.0 * k,
+                    p.gg.1 * k + g.y,
+                ),
+            ),
+            (
+                HudRoot::TopBar,
+                Rect::new(
+                    p.top_bar.0 * k,
+                    p.top_bar.2 * k,
+                    w - p.top_bar.1 * k,
+                    p.top_bar.2 * k + t.y,
+                ),
+            ),
+        ]
+    }
+
+    #[test]
+    fn hud_scale_is_one_off_touch() {
+        assert_eq!(hud_scale(false, 820.0), 1.0);
+        assert_eq!(hud_scale(false, 2000.0), 1.0);
+        assert!((hud_scale(true, 820.0) - 820.0 / 900.0).abs() < 1e-6);
+        // The clamp keeps text legible on a small or a very tall screen.
+        assert_eq!(hud_scale(true, 300.0), 0.6);
+        assert_eq!(hud_scale(true, 3000.0), 1.5);
+    }
+
+    #[test]
+    fn hud_clear_of_touch_controls() {
+        // Every root has its nominal size, once.
+        for r in [
+            HudRoot::Dials,
+            HudRoot::Centre,
+            HudRoot::Gg,
+            HudRoot::TopBar,
+        ] {
+            assert_eq!(HUD_NOMINAL.iter().filter(|n| n.0 == r).count(), 1, "{r:?}");
+        }
+        for (s, i) in [(IPAD, IPAD_LANDSCAPE_INSETS), (WIDE, Insets::default())] {
+            let l = layout(s, i);
+            let hud = hud_rects(s, i, &l);
+            let controls: Vec<Rect> = [l.throttle, l.brake, l.shift_up, l.shift_down, l.handbrake]
+                .into_iter()
+                .chain(l.buttons.iter().map(|b| b.1))
+                .collect();
+            for (a, (ra_k, ra)) in hud.iter().enumerate() {
+                // Inside the screen less the insets.
+                assert!(
+                    ra.min.x >= i.left && ra.max.x <= s.x - i.right,
+                    "{ra_k:?} {ra:?}"
+                );
+                assert!(
+                    ra.min.y >= i.top && ra.max.y <= s.y - i.bottom,
+                    "{ra_k:?} {ra:?}"
+                );
+                // Clear of each other.
+                for (rb_k, rb) in &hud[a + 1..] {
+                    assert!(
+                        ra.intersect(*rb).is_empty(),
+                        "{ra_k:?} {ra:?} overlaps {rb_k:?} {rb:?}"
+                    );
+                }
+                // Clear of every control but the steering area.
+                for c in &controls {
+                    assert!(
+                        ra.intersect(*c).is_empty(),
+                        "{ra_k:?} {ra:?} under {c:?} ({s})"
+                    );
+                }
+            }
+            // The top bar is wide enough for the status line on one line.
+            let k = hud_scale(true, s.y);
+            let bar = hud.iter().find(|h| h.0 == HudRoot::TopBar).unwrap().1;
+            let need = HUD_NOMINAL
+                .iter()
+                .find(|n| n.0 == HudRoot::TopBar)
+                .unwrap()
+                .1
+                .x
+                * k;
+            assert!(bar.width() >= need, "{} < {need} ({s})", bar.width());
+            // Dials at the PC's 16 px from the bottom-left corner of the safe area.
+            let p = hud_place(s, i, &l, k);
+            assert!((p.dials.0 - (16.0 + i.left / k)).abs() < 1e-4);
+            assert!((p.dials.1 - (16.0 + i.bottom / k)).abs() < 1e-4);
+        }
+    }
+
+    #[test]
+    fn insets_are_the_safe_area_inside_the_screen() {
+        // A landscape screen of 1180 x 820 pt with the home indicator's 20 pt at the bottom,
+        // as winit reports it on iOS (the inner rect is the safe area), at scale 2.
+        let outer = Rect::new(0.0, 0.0, 2360.0, 1640.0);
+        let inner = Rect::new(0.0, 0.0, 2360.0, 1600.0);
+        assert_eq!(
+            insets_between(inner, outer, 2.0),
+            Insets {
+                bottom: 20.0,
+                ..Default::default()
+            }
+        );
+        let inner = Rect::new(88.0, 48.0, 2360.0 - 88.0, 1640.0 - 42.0);
+        assert_eq!(
+            insets_between(inner, outer, 2.0),
+            Insets {
+                top: 24.0,
+                bottom: 21.0,
+                left: 44.0,
+                right: 44.0,
+            }
+        );
     }
 
     #[test]
