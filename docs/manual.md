@@ -466,10 +466,12 @@ same time. `7m --touch` shows the same layout on a computer, for pictures.
   iPad) is full lock, half of that half lock, in a straight line (no response curve, and
   no flick steering while a thumb steers). The travel goes through the stick law, so with
   aids on it asks for a steering angle that depends on speed, as the stick does. The
-  220 pt is from a drive on the iPad (110 pt, the first guess, steered too sharply). A
-  ring round the touch-down point shows the travel; on a very small window (split view)
-  the ring is wider than the steering half, and steering still works. Lift the thumb and
-  the steering goes back to the centre.
+  220 pt was set from a drive on the iPad. A thumb put down closer than 220 pt to the left
+  edge runs out of screen before full left lock: put it down a little way in from the
+  edge. A ring round the touch-down point shows the travel, drawn only within the
+  steering half (near its edges, and on a very small window such as split view, part of
+  it is cut off; steering still works). Lift the thumb and the steering goes back to the
+  centre.
 - **Pedals.** BRAKE and GAS at the bottom right, GAS on the outside. A pedal's travel is
   the thumb's height on it, from nothing at the bottom to full at the top, in a straight
   line. A thumb keeps its pedal when it slides off: above the top it stays full, below the
@@ -484,14 +486,16 @@ same time. `7m --touch` shows the same layout on a computer, for pictures.
   does not take it: lift and touch again. A held steering or pedal key wins over
   touch; touch wins over a controller only while a thumb is on the steering half or a
   pedal.
-- While paused only the corner buttons and ROOF work. If the system takes a finger (a
+- While paused only MENU, HELP, CAM, PAUSE and ROOF show and work; RESET comes back when
+  the game runs again (a paused car is not reset). If the system takes a finger (a
   swipe from the edge, a call, the app going to the background) its control lets go at
   once.
 
 The HUD is scaled to the screen's height and kept clear of the controls and of the strip
 the system keeps for itself (the home bar); the g-g and tyre panel is left out on the
-iPad. Frame flex and body view have no button, and the setup drawer is not there (no
-setup tuning, Controller or Keyboard tab on the iPad).
+iPad. Frame flex and body view have no button and are left off the status line, which
+shows no key letters there; the setup drawer is not there (no setup tuning, Controller or
+Keyboard tab on the iPad).
 
 **The touch menu** (MENU, or a controller's Menu button) pauses the game while it is open.
 It opens on the current car. Its rows:
@@ -805,6 +809,7 @@ This is 0.2: the first release with a real road and a Windows build.
   settings beyond the V key.
 - The iPad build is not released and has been driven on one iPad Air 11-inch only; it
   has not been tried on an iPhone. On the iPad there is no setup tuning (no setup
-  drawer), no steering wheel or force feedback, and no controller rumble. On iOS 27 the
+  drawer), no steering wheel or force feedback, and, as on the computer, no controller
+  rumble. On iOS 27 the
   app as built stops at launch: it needs the system's newer app lifecycle, which is
   still being worked on.

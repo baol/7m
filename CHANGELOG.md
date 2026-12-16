@@ -44,8 +44,8 @@
   as an app for a device or the simulator. On iOS the files live in `Documents/7m/` (shown
   in the Files app), Esc does not quit, and there is no wheel force feedback.
 - The iPad can be driven with nothing attached. The left thumb steers by sliding sideways
-  from where it touched down (full lock at 220 pt, about 42 mm, linear, from a drive on
-  the iPad); GAS and BRAKE take the thumb's height on them; UP, DOWN and HANDBRAKE beside
+  from where it touched down (full lock at 220 pt, about 42 mm, linear, set from a drive
+  on the iPad); GAS and BRAKE take the thumb's height on them; UP, DOWN and HANDBRAKE beside
   them; MENU, HELP, CAM, RESET and PAUSE in the top corners; ROOF on the city car. Steering
   and a pedal work together, and a finger the system takes lets its control go. A touch
   menu (it pauses the game) picks the car and the scene, starts the replay, and has the

@@ -98,7 +98,7 @@ macOS may add when Finder opens the app, is ignored.
 | `--telemetry`, `--telemetry-window 10\|30\|60` | open the telemetry panel, set its span |
 | `--size WxH` | window size (default 1600x900) |
 | `--touch` | the iPad's touch controls, menu and help picture on a computer (on iOS always on); with `--screenshot` the picture is drawn at 2 pixels a point, as on the iPad (`--size 2360x1640` is the iPad Air 11-inch's screen) |
-| `--touch-menu` | with `--touch`: the touch menu open at start, for pictures |
+| `--touch-menu` | with `--touch`: the touch menu opened 30 frames before the screenshot, for pictures |
 | `--quality low\|medium\|high\|auto` | graphics quality for this run (see [the guide](manual.md#graphics-quality-and-frame-rate)) |
 | `--bench [S]` | frame-rate measurement, then exit; with `--bench-speed KMH`, `--bench-off LIST`, `--bench-stress`, `--bench-load MS`, `--bench-load-for S`, `--bench-gov-up S`, `--bench-switch S:PRESET,...`, `--bench-label T`, `--bench-out FILE`, `--bench-trace FILE`, `--bench-vsync`, `--bench-winit-default` |
 | `--car roadster\|hatchback-4x4\|city-car\|cup-hatchback` | drive this car this run (default: the car last chosen in the game; tool runs such as `--screenshot` and `--bench`: the roadster) |
@@ -214,12 +214,12 @@ M7_SNAPSHOT_AT_FRAME=999999 ./target/release/7m --touch --size 2360x1640 \
     --screenshot ipad-touch.png              # add --touch-menu for the menu
 ```
 
-To try it on an iPad (here an iPad Air 11-inch, landscape, connected by cable, Developer
-Mode on):
+To try it on an iPad (landscape, connected by cable, Developer Mode on; the layout is made
+for the iPad Air 11-inch):
 
 ```sh
 rustup target add aarch64-apple-ios
-cargo check --release --target aarch64-apple-ios -p m7-app   # no warnings
+cargo check --release --target aarch64-apple-ios -p m7-app   # must give no warnings
 M7_IOS_IDENTITY="Apple Development: ..." M7_IOS_PROFILE=path/to.mobileprovision \
     scripts/package-ios.sh device
 xcrun devicectl list devices
@@ -232,8 +232,8 @@ bar and HELP; a swipe into Control Center while holding the throttle lets it go;
 inside the screen's safe area, and a tap at the very corner of each corner button and at
 the bottom of each pedal lands on it. With a controller: stick, triggers and buttons
 drive, the Menu button opens the menu, the d-pad, A and B work in it, and the touch
-controls hide. The HUD's fps line gives the frame rate, with the touch controls shown and
-hidden (60 fps is the floor). `xcrun devicectl device process launch --console --device
+controls hide. Read the frame rate on the HUD's fps line with the touch controls shown and
+hidden: 60 fps is the floor. `xcrun devicectl device process launch --console --device
 <device id> io.github.baol.m7` starts the app with its log in the terminal; a warning
 there that the window is not the screen means the touches may be offset.
 

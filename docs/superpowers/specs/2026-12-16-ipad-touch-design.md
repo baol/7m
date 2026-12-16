@@ -132,6 +132,8 @@ untouched on macOS, Linux, Windows and the web.
   on a car with two engines; stays open), "Sound: ON/OFF" (stays open) and "Neutral"
   (resumes). Frame flex and body view stay off the iPad. The PC keys do as before.
 - **Steering travel**: full lock at 220 pt of finger travel (110 pt steered too sharply).
+- **The g-g panel**: hidden on the iPad (the touch layer), by the owner's ruling during
+  the work; the PC HUD keeps it.
 
 ## Left to the builder
 
