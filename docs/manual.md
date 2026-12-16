@@ -205,8 +205,9 @@ The default keys (by their place on the keyboard; the letters are those of a US 
 | screenshot with notes | I (F12 too) |
 
 Fixed, whatever the layout: H and F1 (help), Tab (setup drawer), F2 (Controller tab), F3
-(telemetry), F12 (screenshot), Esc (quit; not in the browser). While replaying, Space, the
-arrows, [ ], Home and End work the replay (see [Telemetry and replay](#telemetry-and-replay)).
+(telemetry), F12 (screenshot), Esc (quit; not in the browser or on iOS). While replaying,
+Space, the arrows, [ ], Home and End work the replay (see
+[Telemetry and replay](#telemetry-and-replay)).
 
 To change a key, open the setup drawer (Tab), **Keyboard** tab. Each action has up to two
 keys: click a slot and press the key (Esc cancels); x removes the row's last key. A key
@@ -610,6 +611,9 @@ adds no compute passes, textures or texture arrays (all colour is in the vertice
 | saved setups (`setups/*.json`; the hatchback 4x4's in `setups/hatchback-4x4/`) | `~/Library/Application Support/7m/setups/` | `$XDG_DATA_HOME/7m/setups/` (default `~/.local/share/7m/setups/`) |
 | last drive (`telemetry.csv`) | `~/Library/Application Support/7m/` | `$XDG_DATA_HOME/7m/` (default `~/.local/share/7m/`) |
 | screenshots (I or F12, `screenshots/shot-*.png` and `.txt`) | `~/Library/Application Support/7m/screenshots/` | `$XDG_DATA_HOME/7m/screenshots/` (default `~/.local/share/7m/screenshots/`) |
+
+An iOS build (see [developing.md](developing.md), not released yet) keeps all of them in
+`Documents/7m/` of the app, which the Files app shows.
 
 Set `M7_HOME=/some/folder` to keep all of them in one folder instead. `7m --help` prints
 the folders in use. Folders are created when needed. If you ran a pre-release build that

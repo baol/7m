@@ -943,8 +943,11 @@ fn files_location(ui: &mut egui::Ui, model: &mut DrawerModel, kind: CarKind, now
         ))
         .small(),
     );
-    // (The web build keeps them in browser storage: no folder to open.)
-    if !cfg!(target_arch = "wasm32") && ui.small_button("Open setups folder").clicked() {
+    // (The web build keeps them in browser storage: no folder to open. iOS has no opener:
+    // the Files app shows the folder.)
+    if !cfg!(any(target_arch = "wasm32", target_os = "ios"))
+        && ui.small_button("Open setups folder").clicked()
+    {
         let _ = std::fs::create_dir_all(&dir);
         let opener = if cfg!(target_os = "macos") {
             "open"

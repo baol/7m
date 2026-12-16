@@ -94,6 +94,8 @@ pub enum On {
     All,
     Desktop,
     Web,
+    /// Where the game can end itself: not in a browser tab, not on iOS.
+    Quit,
 }
 
 #[derive(Debug)]
@@ -199,7 +201,11 @@ pub const PANELS: Section = Section {
             "copy where you are, then pin notes",
         ),
         row(&[Cap("H"), Or, Cap("F1")], "this help"),
-        desktop(&[Cap("Esc")], "quit"),
+        Row {
+            keys: &[Cap("Esc")],
+            what: "quit",
+            on: On::Quit,
+        },
     ],
 };
 
@@ -257,7 +263,13 @@ pub fn shown(r: &Row) -> bool {
         On::All => true,
         On::Desktop => !cfg!(target_arch = "wasm32"),
         On::Web => cfg!(target_arch = "wasm32"),
+        On::Quit => can_quit(),
     }
+}
+
+/// Esc ends the game (see `On::Quit`).
+pub const fn can_quit() -> bool {
+    !cfg!(any(target_arch = "wasm32", target_os = "ios"))
 }
 
 // ---------------------------------------------------------------------------------------

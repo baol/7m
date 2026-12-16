@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Groundwork for iOS: the game compiles for iOS, and `scripts/package-ios.sh` bundles it
+  as an app for a device or the simulator. On iOS the files live in `Documents/7m/` (shown
+  in the Files app), Esc does not quit, and there is no wheel force feedback. Not yet
+  run on a device or the simulator; no touch controls yet.
 - New default keys: the arrows or W A S D drive, Space is the handbrake, K or E shifts up
   and M or Q shifts down. The engine swap moved from E to L, the engine sound from M to V
   the screenshot with notes from K to I (F12 still works) and the next scene from N to G.

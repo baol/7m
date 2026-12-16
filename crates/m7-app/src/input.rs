@@ -292,8 +292,9 @@ pub(crate) fn gather_input(
             a.muted = !a.muted;
         }
     }
-    // (In a browser tab Esc does not end the game: the page would just go blank.)
-    if !cfg!(target_arch = "wasm32") && fixed(&[KeyCode::Escape]) {
+    // (In a browser tab Esc does not end the game: the page would just go blank. iOS apps
+    // do not quit themselves.)
+    if crate::help::can_quit() && fixed(&[KeyCode::Escape]) {
         exit.write(AppExit::Success);
     }
 }
