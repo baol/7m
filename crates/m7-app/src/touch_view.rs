@@ -99,7 +99,10 @@ pub fn update_layout(
 }
 
 /// Shows the overlay on a touch and hides it on other input: a key, a pad button, a stick
-/// past the left-stick deadzone `gather_input` uses (0.08). When the window loses focus
+/// pushed past the left-stick deadzone `gather_input` uses (0.08). The stick counts when it
+/// crosses that line, not while it rests beyond it: a drifting stick or a wheel axis that
+/// rests off centre would otherwise hide the overlay again the frame after every touch.
+/// When the window loses focus
 /// (app to the background, Control Center) every finger lets go: iOS may never send the
 /// ends of the touches it took.
 pub fn touch_visibility(
@@ -108,18 +111,27 @@ pub fn touch_visibility(
     mut touches: MessageReader<TouchInput>,
     mut focus: MessageReader<WindowFocused>,
     keys: Res<ButtonInput<KeyCode>>,
-    pads: Query<&Gamepad>,
+    pads: Query<(Entity, &Gamepad)>,
+    mut sticks_out: Local<Vec<Entity>>,
 ) {
     if focus.read().any(|f| !f.focused) {
         state.0.clear();
     }
     let touched = touches.read().any(|t| t.phase == TouchPhase::Started);
+    let mut pushed = false;
+    let mut out = Vec::new();
+    for (e, p) in &pads {
+        if p.left_stick().abs().max_element() > 0.08 || p.right_stick().abs().max_element() > 0.08 {
+            pushed |= !sticks_out.contains(&e);
+            out.push(e);
+        }
+    }
+    *sticks_out = out;
     let other = keys.get_just_pressed().next().is_some()
-        || pads.iter().any(|p| {
-            p.get_just_pressed().next().is_some()
-                || p.left_stick().abs().max_element() > 0.08
-                || p.right_stick().abs().max_element() > 0.08
-        });
+        || pushed
+        || pads
+            .iter()
+            .any(|(_, p)| p.get_just_pressed().next().is_some());
     let v = next_visible(mode.visible, touched, other);
     if mode.visible != v {
         mode.visible = v;
@@ -244,7 +256,8 @@ fn spawn_overlay(mut commands: Commands, mode: Res<TouchMode>) {
             ))
             .with_children(|p| {
                 if pedal {
-                    // (Green for gas, red for brake, as the HUD's pedal bars; by eye.)
+                    // Green for gas, red for brake, as the HUD's pedal bars; shade and
+                    // alpha: estimates, by eye.
                     let colour = if c == Control::Throttle {
                         Color::srgba(0.25, 0.85, 0.35, 0.55)
                     } else {
@@ -472,6 +485,41 @@ mod tests {
         app.update();
         assert!(!visible(&mut app));
         // Held, the key is not pressed again: nothing changes until the next touch.
+        app.update();
+        assert!(!visible(&mut app));
+    }
+
+    #[test]
+    fn a_resting_stick_does_not_hide_the_overlay_again() {
+        let mut app = app();
+        app.world_mut().resource_mut::<TouchMode>().visible = true;
+        let mut pad = Gamepad::default();
+        pad.analog_mut().set(GamepadAxis::LeftStickX, 0.3);
+        app.world_mut().spawn(pad);
+        // Pushed past the deadzone: hides.
+        app.update();
+        assert!(!visible(&mut app));
+        // Held there, a touch shows the overlay and it stays.
+        touch(&mut app, 1, TouchPhase::Started, Vec2::new(300.0, 500.0));
+        app.update();
+        assert!(visible(&mut app));
+        for _ in 0..3 {
+            app.update();
+            assert!(visible(&mut app));
+        }
+        // Back to centre and out again: a new push hides.
+        let mut q = app.world_mut().query::<&mut Gamepad>();
+        q.single_mut(app.world_mut())
+            .unwrap()
+            .analog_mut()
+            .set(GamepadAxis::LeftStickX, 0.0);
+        app.update();
+        assert!(visible(&mut app));
+        let mut q = app.world_mut().query::<&mut Gamepad>();
+        q.single_mut(app.world_mut())
+            .unwrap()
+            .analog_mut()
+            .set(GamepadAxis::LeftStickX, -0.5);
         app.update();
         assert!(!visible(&mut app));
     }
