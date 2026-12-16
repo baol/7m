@@ -185,6 +185,62 @@ impl TouchMenu {
     }
 }
 
+/// A controller's buttons for the menu this frame (any connected controller): Menu
+/// (Start), the d-pad up and down, A (South) and B (East), each just pressed.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PadMenu {
+    pub menu: bool,
+    pub up: bool,
+    pub down: bool,
+    pub select: bool,
+    pub back: bool,
+}
+
+impl PadMenu {
+    pub fn read<'a>(pads: impl IntoIterator<Item = &'a Gamepad>) -> Self {
+        let mut m = Self::default();
+        for p in pads {
+            m.menu |= p.just_pressed(GamepadButton::Start);
+            m.up |= p.just_pressed(GamepadButton::DPadUp);
+            m.down |= p.just_pressed(GamepadButton::DPadDown);
+            m.select |= p.just_pressed(GamepadButton::South);
+            m.back |= p.just_pressed(GamepadButton::East);
+        }
+        m
+    }
+}
+
+/// Whether the menu opens or closes this frame: on the touch Menu button, or on the
+/// controller's Menu button unless the help shows (the controller's A or B close the help).
+pub fn menu_toggle(touch_menu: bool, pad_menu: bool, help: bool) -> bool {
+    touch_menu || (pad_menu && !help)
+}
+
+/// The controller in a menu open since an earlier frame: B closes it, the d-pad moves the
+/// selection (outlined from then on), A picks the selected row. Returns the row to
+/// activate, which the caller does as it does a tapped one.
+pub fn pad_nav(
+    menu: &mut TouchMenu,
+    flags: &mut UiFlags,
+    pad: PadMenu,
+    len: usize,
+) -> Option<usize> {
+    if !menu.open {
+        return None;
+    }
+    if pad.back {
+        menu.close(flags);
+        return None;
+    }
+    if pad.up {
+        menu.nav(len, -1);
+    }
+    if pad.down {
+        menu.nav(len, 1);
+    }
+    pad.select.then_some(menu.sel)
+}
+
 /// The menu on the touch layer (only there: on the PC the drawer has these choices).
 /// Needs `TouchPlugin` first, which decides whether the touch layer is on.
 pub struct TouchMenuPlugin;
@@ -234,8 +290,10 @@ const CURRENT: egui::Color32 = egui::Color32::from_rgb(92, 98, 132);
 /// How long an error toast stays [s]: as long as the next-scene key's.
 const TOAST_S: f64 = 6.0;
 
-/// Opens the menu on the touch Menu button and draws it while it is open: a card in the
-/// middle of the screen, the rows at least 44 pt tall, nothing that needs a hover.
+/// Opens the menu on the touch Menu button or a controller's Menu button and draws it
+/// while it is open: a card in the middle of the screen, the rows at least 44 pt tall,
+/// nothing that needs a hover. A controller works it too (`pad_nav`): its pick goes the
+/// way a tap does.
 #[allow(clippy::too_many_arguments)]
 pub fn touch_menu_ui(
     mut contexts: EguiContexts,
@@ -248,12 +306,17 @@ pub fn touch_menu_ui(
     time: Res<Time>,
     mut cap: ResMut<UiCapture>,
     tele: Res<crate::telemetry::Rewind>,
+    pads: Query<&Gamepad>,
     mut scenes: Local<Vec<SceneId>>,
 ) -> Result {
     if flags.frozen {
         return Ok(());
     }
-    if touch.0.menu {
+    let pad = PadMenu::read(&pads);
+    // (A controller works a menu that was open before this frame, not the one its Menu
+    // button has just opened.)
+    let was_open = menu.open;
+    if menu_toggle(touch.0.menu, pad.menu, flags.help) {
         if menu.open {
             menu.close(&mut flags);
         } else {
@@ -271,6 +334,15 @@ pub fn touch_menu_ui(
     let items = menu_items(sim.0.kind, |s| scenes.contains(&s));
     let n = items.len();
     menu.nav(n, 0);
+    let pad_pick = if was_open {
+        pad_nav(&mut menu, &mut flags, pad, n)
+    } else {
+        None
+    };
+    if !menu.open {
+        // (B closed it.)
+        return Ok(());
+    }
     let screen = ctx.content_rect();
     // Above the telemetry panel while it is open (its plots are drawn over egui).
     let free = screen.height() - tele.panel_h;
@@ -302,7 +374,7 @@ pub fn touch_menu_ui(
                         });
                 });
         });
-    if let Some(i) = picked {
+    if let Some(i) = picked.or(pad_pick) {
         menu.sel = i;
         match activate(items[i], &mut sim.0, choice.persist) {
             Ok(out) => menu.finish(out, &mut flags),
@@ -632,6 +704,11 @@ impl TouchHelp {
         Self { first, ..default() }
     }
 
+    /// The game's pause is the help picture's own (the player did not pause).
+    pub fn pause_is_ours(&self) -> bool {
+        self.ours
+    }
+
     /// Applies `help_pause` to the flags.
     pub fn apply(&mut self, flags: &mut UiFlags) {
         let (paused, ours) = help_pause(flags.help, flags.paused, self.ours);
@@ -704,8 +781,10 @@ pub fn touch_help_ui(
     pads: Query<&Gamepad>,
     wheel: Res<crate::wheel::WheelState>,
     mut cap: ResMut<UiCapture>,
+    mut shown: Local<bool>,
 ) -> Result {
     if !flags.help || flags.frozen || menu.open {
+        *shown = false;
         return Ok(());
     }
     let ctx = contexts.ctx_mut()?.clone();
@@ -715,9 +794,10 @@ pub fn touch_help_ui(
         // (Keys in use, no controller: the picture shows the controls it names.)
         mode.visible = true;
     }
-    let mut close = pads
-        .iter()
-        .any(|p| p.just_pressed(GamepadButton::East) || p.just_pressed(GamepadButton::South));
+    // (Only a help already up: the A that picked the menu's Help row this frame does not
+    // close it again.)
+    let pad = PadMenu::read(&pads);
+    let mut close = *shown && (pad.select || pad.back);
 
     // The scrim (the PC help's dimming), and a tap on it anywhere closes. (A widget, not
     // "any click": the release of the tap that opened the help, on the menu's Help row, is
@@ -739,6 +819,7 @@ pub fn touch_help_ui(
     if close {
         flags.help = false;
     }
+    *shown = flags.help;
     cap.pointer = true;
     Ok(())
 }
@@ -1248,5 +1329,133 @@ mod tests {
         // A shorter list (another car) pulls the selection in.
         m.nav(2, 0);
         assert_eq!(m.sel, 1);
+    }
+
+    fn pressed(bs: &[GamepadButton]) -> Gamepad {
+        let mut p = Gamepad::default();
+        for b in bs {
+            p.digital_mut().press(*b);
+        }
+        p
+    }
+
+    #[test]
+    fn pad_menu_reads_any_controller() {
+        let a = pressed(&[GamepadButton::DPadDown, GamepadButton::South]);
+        let b = pressed(&[
+            GamepadButton::Start,
+            GamepadButton::East,
+            GamepadButton::DPadUp,
+        ]);
+        assert_eq!(
+            PadMenu::read([&a]),
+            PadMenu {
+                down: true,
+                select: true,
+                ..default()
+            }
+        );
+        assert_eq!(
+            PadMenu::read([&a, &b]),
+            PadMenu {
+                menu: true,
+                up: true,
+                down: true,
+                select: true,
+                back: true,
+            }
+        );
+        assert_eq!(PadMenu::read([]), PadMenu::default());
+    }
+
+    #[test]
+    fn controller_menu_button_toggles_unless_help_shows() {
+        // (touch Menu, controller Menu, help shows)
+        assert!(menu_toggle(true, false, false));
+        assert!(menu_toggle(false, true, false));
+        assert!(!menu_toggle(false, false, false));
+        assert!(!menu_toggle(false, true, true), "the help is closed first");
+    }
+
+    #[test]
+    fn controller_moves_the_selection_and_outlines_it() {
+        let mut m = TouchMenu::default();
+        let mut f = flags(false);
+        m.open(&mut f);
+        m.sel = 2;
+        let down = PadMenu {
+            down: true,
+            ..default()
+        };
+        assert_eq!(pad_nav(&mut m, &mut f, down, 10), None);
+        assert_eq!((m.sel, m.outline()), (3, Some(3)));
+        let up = PadMenu {
+            up: true,
+            ..default()
+        };
+        pad_nav(&mut m, &mut f, up, 10);
+        pad_nav(&mut m, &mut f, up, 10);
+        assert_eq!(m.outline(), Some(1));
+        // Clamped at the ends, as a tap list is.
+        for _ in 0..5 {
+            pad_nav(&mut m, &mut f, up, 10);
+        }
+        assert_eq!(m.sel, 0);
+    }
+
+    #[test]
+    fn controller_a_picks_the_selected_row() {
+        let mut m = TouchMenu::default();
+        let mut f = flags(false);
+        m.open(&mut f);
+        m.sel = 4;
+        let a = PadMenu {
+            select: true,
+            ..default()
+        };
+        assert_eq!(pad_nav(&mut m, &mut f, a, 10), Some(4));
+        assert!(m.open, "the caller activates it, as a tapped row");
+        // A after a move picks the row moved to.
+        let both = PadMenu {
+            down: true,
+            select: true,
+            ..default()
+        };
+        assert_eq!(pad_nav(&mut m, &mut f, both, 10), Some(5));
+    }
+
+    #[test]
+    fn controller_b_closes_and_ends_only_the_menus_pause() {
+        let b = PadMenu {
+            back: true,
+            select: true,
+            ..default()
+        };
+        let mut m = TouchMenu::default();
+        let mut f = flags(false);
+        m.open(&mut f);
+        assert_eq!(pad_nav(&mut m, &mut f, b, 10), None, "B wins over A");
+        assert!(!m.open && !f.paused);
+        // Opened over a replay: the replay's pause stays.
+        let mut f = flags(true);
+        m.open(&mut f);
+        pad_nav(&mut m, &mut f, b, 10);
+        assert!(!m.open && f.paused);
+    }
+
+    #[test]
+    fn controller_does_nothing_to_a_closed_menu() {
+        let mut m = TouchMenu::default();
+        let mut f = flags(false);
+        let all = PadMenu {
+            menu: false,
+            up: true,
+            down: true,
+            select: true,
+            back: true,
+        };
+        assert_eq!(pad_nav(&mut m, &mut f, all, 10), None);
+        assert!(!m.open && !f.paused);
+        assert_eq!((m.sel, m.outline()), (0, None));
     }
 }

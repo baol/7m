@@ -41,3 +41,12 @@ wasm-bindgen = "0.2"
 wasm-bindgen-futures = "0.4"
 js-sys = "0.3"
 web-sys = { version = "0.3", features = ["Window", "Location", "Document", "Element", "HtmlElement", "Storage", "Request", "RequestInit", "Response", "Headers", "ReadableStream", "ReadableStreamDefaultReader", "Performance", "console"] }
+
+# iOS controllers (`ios_pad`): gilrs has no iOS backend, so controllers are read through
+# Apple's GameController framework. objc2-game-controller 0.3 is built on objc2 0.6 and
+# objc2-foundation 0.3, both already compiled for iOS in this tree (under bevy_app and
+# cpal); its 0.2 would tie to objc2 0.5, and no GameController object is passed to winit.
+[target.'cfg(target_os = "ios")'.dependencies]
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSString"] }
+objc2-game-controller = { version = "0.3", default-features = false, features = ["std", "GCController", "GCExtendedGamepad", "GCControllerElement", "GCControllerButtonInput", "GCControllerAxisInput", "GCControllerDirectionPad", "GCPhysicalInputProfile", "GCDevice"] }

@@ -765,6 +765,39 @@ pub fn replay_tag(rel_s: f64, speed: f64, playing: bool) -> String {
     )
 }
 
+/// The input named on the status line. On the PC: `gather_input`'s own word for it
+/// ("keyboard", "pad", "touch" or the wheel). On the touch layer (`touch`) the source the
+/// player is using: a wheel by its name; touch while a finger drives or while the overlay
+/// shows (`overlay`: it shows after a touch and hides on a key or a controller); otherwise
+/// "controller" for a pad and "keyboard".
+pub fn input_label(active: &str, touch: bool, overlay: bool) -> String {
+    if !touch || active.starts_with("wheel") || active == "touch" {
+        active.to_string()
+    } else if overlay {
+        "touch".to_string()
+    } else if active == "pad" {
+        "controller".to_string()
+    } else {
+        active.to_string()
+    }
+}
+
+/// The end of the status line: the help key on the PC; nothing on the touch layer, where
+/// the help is the menu's Help row.
+pub fn help_hint(touch: bool) -> &'static str {
+    if touch {
+        ""
+    } else {
+        " | H help"
+    }
+}
+
+/// The REPLAY tag shows while replaying, unless the pause is only the touch help
+/// picture's (`help_pause_only`): no replay was asked for.
+pub fn replay_tag_shows(replaying: bool, help_pause_only: bool) -> bool {
+    replaying && !help_pause_only
+}
+
 #[allow(clippy::type_complexity)]
 fn update_hud(
     sim: Res<SimRes>,
@@ -774,6 +807,10 @@ fn update_hud(
     cam: Res<CamState>,
     wheel: Res<crate::wheel::WheelState>,
     rewind: Res<crate::telemetry::Rewind>,
+    // (The touch layer's switches and its help picture's pause: not there in a bare test
+    // app.)
+    touch: Option<Res<crate::touch_view::TouchMode>>,
+    touch_help: Option<Res<crate::touch_menu::TouchHelp>>,
     mut q_needle: Query<&mut UiTransform, (With<Needle>, Without<SpeedNeedle>)>,
     mut q_speed_needle: Query<&mut UiTransform, (With<SpeedNeedle>, Without<Needle>)>,
     mut q_text: ParamSet<(
@@ -794,6 +831,8 @@ fn update_hud(
     )>,
 ) {
     let _t = crate::bench::timer(crate::bench::Slot::Hud);
+    let on_touch = touch.as_ref().is_some_and(|t| t.enabled);
+    let overlay = touch.as_ref().is_some_and(|t| t.visible);
     let s = &sim.0;
     let v = match rewind.shown() {
         Some(r) => Shown::replay(r),
@@ -844,7 +883,7 @@ fn update_hud(
     }
     for mut x in &mut q_text.p5() {
         x.0 = format!(
-            "{}{}{}{} | cam {} | flex x{:.0} | body {} | input {}, aids {}{}{}{}{} | H help",
+            "{}{}{}{} | cam {} | flex x{:.0} | body {} | input {}, aids {}{}{}{}{}{}",
             s.car.params().engine.name,
             // (The engine key only where there is a swap; the 4x4 lever where there is one.)
             if s.kind.engine_swap() {
@@ -855,7 +894,11 @@ fn update_hud(
             if s.kind.has_transfer() {
                 format!(
                     " | 4x4 {}{}",
-                    if s.car.transfer_engaged() { "in" } else { "out" },
+                    if s.car.transfer_engaged() {
+                        "in"
+                    } else {
+                        "out"
+                    },
                     wheel.keys.hint(crate::keymap::Action::Transfer)
                 )
             } else {
@@ -865,7 +908,11 @@ fn update_hud(
             if s.kind == crate::cars::CarKind::CityCar {
                 format!(
                     " | roof {}{}",
-                    if crate::cars::city_sunroof_open() { "open" } else { "closed" },
+                    if crate::cars::city_sunroof_open() {
+                        "open"
+                    } else {
+                        "closed"
+                    },
                     wheel.keys.hint(crate::keymap::Action::Sunroof)
                 )
             } else {
@@ -874,7 +921,11 @@ fn update_hud(
             cam.mode.label(),
             view.exaggeration(),
             view.body_mode.label(),
-            format!("{}{}", wheel.active, wheel.ffb_label),
+            format!(
+                "{}{}",
+                input_label(&wheel.active, on_touch, overlay),
+                wheel.ffb_label
+            ),
             if wheel.active.starts_with("wheel") {
                 "n/a"
             } else if s.shaper.traction_aid {
@@ -891,6 +942,7 @@ fn update_hud(
             if v.contact { " | CONTACT" } else { "" },
             if v.scrape { " | SCRAPE" } else { "" },
             if v.slide { " | SLIDE" } else { "" },
+            help_hint(on_touch),
         );
     }
     for mut n in &mut q_nodes.p0() {
@@ -916,7 +968,8 @@ fn update_hud(
         n.width = percent(st.abs() * 50.0);
         n.left = percent(if st < 0.0 { 50.0 + st * 50.0 } else { 50.0 });
     }
-    let tag = rewind.active.then(|| {
+    let help_pause_only = touch_help.is_some_and(|h| h.pause_is_ours());
+    let tag = replay_tag_shows(rewind.active, help_pause_only).then(|| {
         replay_tag(
             rewind.cursor_rel(),
             rewind.head.speed(),
@@ -1235,6 +1288,36 @@ mod tests {
         assert_eq!(replay_tag(-12.34, 0.5, true), "REPLAY  -12.3 s  0.5x");
         assert_eq!(replay_tag(0.0, 1.0, false), "REPLAY  0.0 s  1x  paused");
         assert_eq!(replay_tag(-2.0, 0.25, true), "REPLAY  -2.0 s  0.25x");
+    }
+
+    #[test]
+    fn status_line_input_on_the_pc_is_unchanged() {
+        for a in ["keyboard", "pad", "touch", "wheel (G29)"] {
+            for overlay in [false, true] {
+                assert_eq!(input_label(a, false, overlay), a);
+            }
+        }
+        assert_eq!(help_hint(false), " | H help");
+    }
+
+    #[test]
+    fn status_line_input_on_the_touch_layer_names_the_source() {
+        // (gather_input's word, the overlay shows) -> label
+        assert_eq!(input_label("touch", true, true), "touch");
+        assert_eq!(input_label("touch", true, false), "touch");
+        assert_eq!(input_label("keyboard", true, true), "touch", "nothing attached");
+        assert_eq!(input_label("pad", true, true), "touch", "a finger came last");
+        assert_eq!(input_label("pad", true, false), "controller");
+        assert_eq!(input_label("keyboard", true, false), "keyboard");
+        assert_eq!(input_label("wheel (G29)", true, true), "wheel (G29)");
+        assert_eq!(help_hint(true), "", "no H key on the touch layer");
+    }
+
+    #[test]
+    fn replay_tag_hidden_under_the_help_pause_only() {
+        assert!(replay_tag_shows(true, false));
+        assert!(!replay_tag_shows(true, true), "the help paused, no replay asked for");
+        assert!(!replay_tag_shows(false, false));
     }
 }
 

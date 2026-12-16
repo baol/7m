@@ -147,7 +147,9 @@ pub(crate) fn gather_input(
             pad.just_pressed(GamepadButton::South) || pad.just_pressed(GamepadButton::LeftTrigger);
         cam_next |= pad.just_pressed(GamepadButton::North);
         reset |= pad.just_pressed(GamepadButton::Select);
-        help |= pad.just_pressed(GamepadButton::Start);
+        // (On the touch layer Start is the controller's Menu button: it opens the touch
+        // menu, `touch_menu`, whose Help row is the help.)
+        help |= pad.just_pressed(GamepadButton::Start) && !touch.0.enabled;
         neutral |= pad.just_pressed(GamepadButton::RightThumb);
         // D-pad down: the 4x4 lever (the D-pad has nothing else).
         lever |= pad.just_pressed(GamepadButton::DPadDown);
@@ -661,6 +663,39 @@ mod tests {
         press(&mut w, KeyCode::KeyP);
         assert!(w.resource::<crate::UiFlags>().paused, "still paused");
         assert!(w.resource::<crate::touch_menu::TouchMenu>().open);
+    }
+
+    /// One frame with the controller's Start (Menu) button just pressed on a pad entity.
+    fn press_start(w: &mut bevy::prelude::World) {
+        use bevy::ecs::system::RunSystemOnce;
+        use bevy::prelude::*;
+        let mut pad = Gamepad::default();
+        pad.digital_mut().press(GamepadButton::Start);
+        let e = w.spawn(pad).id();
+        w.run_system_once(super::gather_input).unwrap();
+        w.despawn(e);
+    }
+
+    /// On the PC the controller's Start is the help; on the touch layer it is the touch
+    /// menu's button (`touch_menu`), and the help is the menu's Help row.
+    #[test]
+    fn start_is_help_on_the_pc_only() {
+        let mut w = world(crate::sim::Sim::new());
+        press_start(&mut w);
+        assert!(
+            w.resource::<crate::UiFlags>().help,
+            "PC: Start shows the help"
+        );
+        press_start(&mut w);
+        assert!(!w.resource::<crate::UiFlags>().help);
+        w.resource_mut::<crate::touch_view::TouchFrameRes>()
+            .0
+            .enabled = true;
+        press_start(&mut w);
+        assert!(
+            !w.resource::<crate::UiFlags>().help,
+            "touch layer: Start leaves the help alone"
+        );
     }
 
     #[test]

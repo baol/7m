@@ -70,6 +70,9 @@ mod hud;
 mod impact_tests;
 mod incidents;
 mod input;
+// Controllers through GameController: the poller on iOS, its pure part tested everywhere.
+#[cfg(any(test, target_os = "ios"))]
+mod ios_pad;
 mod junction_view;
 mod keymap;
 mod layout;
@@ -111,7 +114,7 @@ mod world;
 
 use bevy::prelude::*;
 use bevy::render::view::screenshot::{save_to_disk, Screenshot, ScreenshotCaptured};
-use bevy::window::{PresentMode, WindowResolution};
+use bevy::window::{MonitorSelection, PresentMode, WindowMode, WindowResolution};
 use shaping::RawInput;
 use sim::Sim;
 
@@ -530,6 +533,16 @@ fn run(args: Vec<String>) {
         primary_window: Some(Window {
             title: "7m".into(),
             resolution: WindowResolution::new(width, height),
+            // iOS: the whole screen. In windowed mode Bevy hands winit the resolution as the
+            // window's inner size, and winit 0.30.13 on iOS then makes the UIWindow that size
+            // instead of the screen's (`platform_impl/ios/window.rs` 505-520); borderless
+            // fullscreen passes no size, and winit takes the screen's bounds. (Elsewhere a
+            // window of `--size`, 1600x900 by default.)
+            mode: if cfg!(target_os = "ios") {
+                WindowMode::BorderlessFullscreen(MonitorSelection::Primary)
+            } else {
+                WindowMode::Windowed
+            },
             // The web build draws into the page's canvas and follows its size.
             canvas: cfg!(target_arch = "wasm32").then(|| "#m7-canvas".to_string()),
             fit_canvas_to_parent: cfg!(target_arch = "wasm32"),
@@ -640,6 +653,10 @@ fn run(args: Vec<String>) {
             .in_set(Stage::Physics)
             .after(control::control_system),
     );
+    // iOS controllers, read through GameController (gilrs has no iOS backend) into Bevy's
+    // gamepad messages.
+    #[cfg(target_os = "ios")]
+    app.add_plugins(ios_pad::IosPadPlugin);
 
     // Live-tuning control channel (127.0.0.1 only): closed unless `--control` or
     // `--control-port N` is given. `--no-control` is accepted and does nothing.
