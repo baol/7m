@@ -1291,10 +1291,18 @@ reach of the side roads).
     0-0.58 m). The part of a box inside an obstacle's height range is projected on the
     ground and tested against the obstacle there: the normal is the obstacle's face
     (horizontal) and the force acts at the height where the two overlap. A piece whose box
-    centre is above the top of a line obstacle bears on its top edges instead: the face of
+    centre is above the top of a line obstacle and that came down onto it (the top edges
+    less deep in its lower face than the line is in its side, each beyond that face's
+    crush and the rail's deflection there) bears on its top edges instead: the face of
     the box that looked down when the contact started, its depth the deepest point of the
     top edges inside the box, along that face's normal. Faces: front, rear, sides, top,
     bottom (a push within 50 degrees of the car's axis loads front / rear).
+    Before (the cup hatchback through a rail on tusa-cefalu, s 21300-21960): the centre
+    alone decided. A hatchback's body box (sills to roof) has its centre 0.74-0.79 m up,
+    at the top of the beam (0.80 m), and above it where the road falls towards the rail:
+    a side hit became the floor resting on the beam (up to 238 kN upward, nothing
+    sideways) and the car rode over. Fixed with the two rules below on the side of a
+    contact.
     Before (the cause of the tusa-cefalu crash): the contact was solved in the chassis
     plane, with the obstacle's points projected along the chassis Y axis, and the force
     applied 0.27-0.32 m up, below the CG (0.37 m), against a rail that reached from 0.5 m
@@ -1340,8 +1348,10 @@ reach of the side roads).
     that scene; a dent spreads along the beam with a slope of at most 0.2, across joints
     into the next segments.
   - *Geometry.* A contact keeps the side of the line and the car face it was made on
-    while it lasts (a deep crush does not flip to the far face); a new contact on the next
-    segment of a polyline takes the side of the one in progress; segment ends where the
+    while it lasts (a deep crush does not flip to the far face, nor does a rail pushed
+    back further than half the car's width); a new contact on a segment of a polyline
+    within 6 m along it (past a car's length; assumed) of one in progress takes its side,
+    and is never a contact on the top; segment ends where the
     polyline goes on within 30 degrees are not ends (no snag at joints); one contact per
     car corner where two segments meet.
   - *Checks* (`crash_tests`, CFC 60 peak of the CG deceleration, raw 1 kHz and 10 ms

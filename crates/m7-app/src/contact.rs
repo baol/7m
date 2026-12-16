@@ -773,7 +773,7 @@ fn capsule_hit(
     lb: [f64; 2],
     r: f64,
     stick: Option<Stick>,
-    side_hint: Option<i8>,
+    side_hint: impl FnOnce() -> Option<i8>,
     centre: [f64; 2],
 ) -> Option<(f64, [f64; 2], Point3<f64>, f64, Stick)> {
     let d = [lb[0] - la[0], lb[1] - la[1]];
@@ -843,6 +843,13 @@ fn capsule_hit(
     // The side of the line the car is on: that of a contact in progress on this line or
     // the one it continues, else the side the car body's centre is on (a wheel corner
     // may already be past the line of the next rail segment when the car slides along).
+    // (A line contact in progress keeps its side when no corner of the piece is within
+    // the segment's span any more: the body's centre may be past the undeflected line of
+    // a rail pushed back further than half the car's width.)
+    let side_hint = stick
+        .filter(|st| st.side != 0)
+        .map(|st| st.side)
+        .or_else(side_hint);
     let c = [centre[0] - la[0], centre[1] - la[1]];
     let side = match side_hint {
         Some(sd) => sd as f64,
@@ -863,44 +870,84 @@ fn capsule_hit(
     post(if tc < 0.5 { 1 } else { 2 }, side as i8)
 }
 
+/// How far along a rail or wall polyline the side of a contact in progress is passed on
+/// [m]: past the length of a car (a car sliding along a rail touches it at its corners,
+/// some 1 m segments apart; assumed).
+const HINT_REACH: f64 = 6.0;
+
+/// The segments of the polyline segment `oi` (a-b) belongs to, within `HINT_REACH` along
+/// it either way, nearest first: each joined end to end to the last (within 5 cm) and
+/// running within 30 degrees of a-b, with +1 / -1 when its left / right normal is a-b's /
+/// the opposite.
+fn chain(layout: &Layout, oi: u32, (a, b): ([f64; 2], [f64; 2])) -> Vec<(u32, i8)> {
+    let mut out: Vec<(u32, i8, f64)> = Vec::new();
+    let d = [b[0] - a[0], b[1] - a[1]];
+    let dl = d[0].hypot(d[1]);
+    let all: Vec<u32> = match layout.grid {
+        Some(_) => Vec::new(),
+        None => (0..layout.obstacles.len() as u32).collect(),
+    };
+    for start in [a, b] {
+        let (mut cur, mut end, mut run) = (oi, start, 0.0);
+        while run < HINT_REACH {
+            let near = match &layout.grid {
+                Some(g) => g.query(end[0], end[1]),
+                None => &all[..],
+            };
+            let next = near.iter().find_map(|&i| {
+                if i == cur || i == oi || out.iter().any(|x| x.0 == i) {
+                    return None;
+                }
+                let Shape::Segment { a: na, b: nb, .. } = layout.obstacles[i as usize].shape else {
+                    return None;
+                };
+                let close = |p: [f64; 2]| (p[0] - end[0]).hypot(p[1] - end[1]) < 0.05;
+                let far = if close(na) {
+                    nb
+                } else if close(nb) {
+                    na
+                } else {
+                    return None;
+                };
+                let e = [nb[0] - na[0], nb[1] - na[1]];
+                let el = e[0].hypot(e[1]);
+                let c = (d[0] * e[0] + d[1] * e[1]) / (dl * el).max(1e-12);
+                (c.abs() > 0.866).then_some((i, if c > 0.0 { 1 } else { -1 }, far, el))
+            });
+            let Some((i, sign, far, len)) = next else {
+                break;
+            };
+            out.push((i, sign, run));
+            (cur, end, run) = (i, far, run + len);
+        }
+    }
+    out.sort_by(|x, y| x.2.total_cmp(&y.2));
+    out.into_iter().map(|(i, sign, _)| (i, sign)).collect()
+}
+
 /// Side of the line a-b (sub-line `sub` of obstacle `oi`) a contact in progress is on:
-/// another car piece on the same line, or any piece on a segment joined to it end to end
-/// and nearly collinear (a rail or wall polyline), its side carried over.
+/// another car piece on the same line, or any piece on a segment of the same polyline
+/// within `HINT_REACH` (`chain`), its side carried over.
 fn side_hint<'a>(
     layout: &Layout,
     oi: u32,
     sub: u8,
-    (a, b): ([f64; 2], [f64; 2]),
-    sticks: impl Iterator<Item = &'a ((u8, u32, u8), Stick)>,
+    ab: ([f64; 2], [f64; 2]),
+    sticks: impl Iterator<Item = &'a ((u8, u32, u8), Stick)> + Clone,
 ) -> Option<i8> {
-    let d = [b[0] - a[0], b[1] - a[1]];
-    let dl = d[0].hypot(d[1]);
-    for &((_, o, sb), st) in sticks {
-        if st.end != 0 || st.top {
-            continue;
-        }
-        if o == oi && sb == sub {
-            return Some(st.side);
-        }
-        if o == oi || sb != 0 {
-            continue;
-        }
-        let Shape::Segment { a: na, b: nb, .. } = layout.obstacles[o as usize].shape else {
-            continue;
-        };
-        let close = |p: [f64; 2], q: [f64; 2]| (p[0] - q[0]).hypot(p[1] - q[1]) < 0.05;
-        if !(close(na, a) || close(na, b) || close(nb, a) || close(nb, b)) {
-            continue;
-        }
-        let e = [nb[0] - na[0], nb[1] - na[1]];
-        let el = e[0].hypot(e[1]);
-        let c = (d[0] * e[0] + d[1] * e[1]) / (dl * el).max(1e-12);
-        if c.abs() > 0.866 {
-            // Same left / right normal when the two run the same way.
-            return Some(if c > 0.0 { st.side } else { -st.side });
-        }
+    let lines = || sticks.clone().filter(|(_, st)| st.end == 0 && !st.top);
+    if let Some((_, st)) = lines().find(|((_, o, sb), _)| *o == oi && *sb == sub) {
+        return Some(st.side);
     }
-    None
+    if sub != 0 || lines().all(|((_, _, sb), _)| *sb != 0) {
+        return None;
+    }
+    // The nearest segment along the chain with a contact in progress.
+    chain(layout, oi, ab).into_iter().find_map(|(o, sign)| {
+        lines()
+            .find(|((_, so, sb), _)| *so == o && *sb == 0)
+            .map(|(_, st)| st.side * sign)
+    })
 }
 
 /// Does another segment start at the end `e.0` of segment `oi` (other end `e.1`) and go
@@ -931,6 +978,27 @@ fn continues_straight(layout: &Layout, oi: u32, e: ([f64; 2], [f64; 2])) -> bool
     })
 }
 
+/// The permanent crush per car piece face and the guard rails' deflection
+/// (`ContactState::crush`, `ContactState::rails`).
+type Memory<'a> = (
+    &'a [[f64; N_FACES]; 5],
+    &'a std::collections::BTreeMap<u32, Vec<f64>>,
+);
+
+/// Permanent deflection of rail obstacle `oi` (length `len`) at the parameter `t` [m].
+fn rail_deflection(
+    rails: &std::collections::BTreeMap<u32, Vec<f64>>,
+    oi: u32,
+    len: f64,
+    t: f64,
+) -> f64 {
+    rails
+        .get(&oi)
+        .and_then(|v| v.get((t * len / RAIL_NODE).round() as usize))
+        .copied()
+        .unwrap_or(0.0)
+}
+
 /// Per-tick scratch geometry of the car: piece boxes and the body's ground centre.
 struct CarGeom {
     boxes: [[Point3<f64>; 8]; 5],
@@ -948,6 +1016,7 @@ fn obstacle_hits(
     ob: &Obstacle,
     car_pos: [f64; 2],
     old: &[((u8, u32, u8), Stick)],
+    memory: Memory,
     sticks: &mut Vec<((u8, u32, u8), Stick)>,
     out: &mut Vec<Hit>,
 ) {
@@ -1004,18 +1073,58 @@ fn obstacle_hits(
         for (sub, &(a, b, r)) in caps[..n].iter().enumerate() {
             let key = (pi as u8, oi, sub as u8);
             let stick = old.iter().find(|e| e.0 == key).map(|e| e.1);
-            // A piece whose centre is above the top of a line obstacle rests on it.
+            // (Looked up only for a piece that touches the line: it walks the polyline.)
+            let hint_once = std::cell::OnceCell::new();
+            let hint = || {
+                *hint_once.get_or_init(|| {
+                    if stick.is_none() && a != b {
+                        side_hint(
+                            layout,
+                            oi,
+                            sub as u8,
+                            (a, b),
+                            old.iter().chain(sticks.iter()),
+                        )
+                    } else {
+                        None
+                    }
+                })
+            };
+            let down = || face_of3(kin.pose.rotation.inverse() * -Vector3::y());
+            // A piece whose centre is above the top of a line obstacle rests on it, if it
+            // came down onto it: the top edges are less deep in its lower face than the
+            // line is in its side (each beyond the crush of that face and the rail's
+            // deflection there). A tall body (a hatchback's, sills to roof) has its centre
+            // near the top of a guard rail's beam, and a little above it on a road that
+            // falls towards the rail: its side meeting the beam is a side contact, as is
+            // a new segment of a rail whose previous one it is already sliding along.
             let top = match stick {
                 Some(st) => st.top,
-                None => a != b && y[1].is_finite() && ycentre > y[1],
+                None => {
+                    a != b
+                        && y[1].is_finite()
+                        && ycentre > y[1]
+                        && face_line_depth(bx, down(), a, b, r, y[1]).is_none_or(|(v, ..)| {
+                            let v = v - memory.0[pi][down()];
+                            capsule_hit(kin, &pts, &hull, ymid, a, b, r, None, || None, geo.centre)
+                                .is_none_or(|(h, _, _, t, st)| {
+                                    let q = match ob.kind {
+                                        ObstacleKind::Rail => {
+                                            let len = (b[0] - a[0]).hypot(b[1] - a[1]);
+                                            rail_deflection(memory.1, oi, len, t)
+                                        }
+                                        _ => 0.0,
+                                    };
+                                    v <= h - q - memory.0[pi][st.face as usize]
+                                })
+                        })
+                        && hint().is_none()
+                }
             };
             if top {
                 // Resting on (or sliding over) the top of the obstacle: the face that
                 // looks down when the contact starts bears on its top edges.
-                let face = stick.map_or_else(
-                    || face_of3(kin.pose.rotation.inverse() * -Vector3::y()),
-                    |st| st.face as usize,
-                );
+                let face = stick.map_or_else(down, |st| st.face as usize);
                 let Some((depth, point, o)) = face_line_depth(bx, face, a, b, r, y[1]) else {
                     continue;
                 };
@@ -1040,17 +1149,6 @@ fn obstacle_hits(
                 });
                 continue;
             }
-            let hint = if stick.is_none() && a != b {
-                side_hint(
-                    layout,
-                    oi,
-                    sub as u8,
-                    (a, b),
-                    old.iter().chain(sticks.iter()),
-                )
-            } else {
-                None
-            };
             let Some((depth, nl, point, t, st)) =
                 capsule_hit(kin, &pts, &hull, ymid, a, b, r, stick, hint, geo.centre)
             else {
@@ -1209,6 +1307,7 @@ pub fn resolve(kin: &CarKin, layout: &Layout, st: &mut ContactState, out: &mut V
                     &layout.obstacles[i as usize],
                     car_pos,
                     &old,
+                    (&st.crush, &st.rails),
                     &mut st.sticks,
                     &mut hits,
                 );
@@ -1224,6 +1323,7 @@ pub fn resolve(kin: &CarKin, layout: &Layout, st: &mut ContactState, out: &mut V
                     ob,
                     car_pos,
                     &old,
+                    (&st.crush, &st.rails),
                     &mut st.sticks,
                     &mut hits,
                 );
