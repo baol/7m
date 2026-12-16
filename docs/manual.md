@@ -7,7 +7,7 @@ what the help has no room for. Building, testing and the developer tools are in
 
 ## Choosing a car
 
-Three cars can be driven:
+Four cars can be driven:
 
 - the **roadster** (the default): a light open-wheeler with a spaceframe, a 2.0 l (or
   1.6 l) twin-cam, five gears, rear drive with a limited-slip differential;
@@ -21,11 +21,18 @@ Three cars can be driven:
   synchromesh (see [The city car's gearbox](#the-city-cars-gearbox)), a transverse leaf
   spring in front, swinging arms behind, about 2.5 turns lock to lock. Left-hand drive.
   It corners at about 0.7 g.
+- the **cup hatchback**: a five-door front-drive supermini of about 2000 prepared for
+  one-make club racing, about 1010 kg with its driver, a 1.6 eight-valve four (130 bhp
+  with the cup's sealed intake, or 168 bhp with a free one), five gears, an open
+  differential, struts in front and a twist beam with a bar inside it behind, racing
+  slicks. Stripped inside, with a roll cage and one seat on the left. It corners at about
+  1.25 g.
 
 Change car with O (the next car; remappable, **next car** in the Keyboard tab), with the
 **Car** row at the top of the drawer's **Engine & setups** tab, or for one run with
-`7m --car roadster`, `7m --car hatchback-4x4` or `7m --car city-car` (the web build:
-`?car=hatchback-4x4`, `?car=city-car`).
+`7m --car roadster`, `7m --car hatchback-4x4`, `7m --car city-car` or
+`7m --car cup-hatchback` (the web build: `?car=hatchback-4x4`, `?car=city-car`,
+`?car=cup-hatchback`). O goes roadster, hatchback 4x4, city car, cup hatchback, and round.
 The car is rebuilt at the start of the scene you are in, on its default setup, and the
 replay buffer starts again. The choice made in the game is remembered for the next start
 (`car.json`, next to `graphics.json`; the web build keeps it in the browser); `--car`
@@ -136,6 +143,66 @@ the 125 R 12 radials (the default) or 125-12 cross-plies of the period, which gr
 and reach their peak at a bigger slip angle. The set is kept in a saved setup with the
 pressures. The city car's setups live in a `city-car` folder inside the setups folder.
 
+### The cup hatchback
+
+A club racer built from a small family hatchback: the interior is bare painted metal in
+the livery's colour, a welded cage runs round the cabin, and the one seat sits low and
+far back on the left. From the cockpit view you look over a small deep-dish wheel (it
+turns with the steering, three turns lock to lock) at a plain black dash with one large
+rev counter in its pod: 0 to 8000 rpm, red from 6900, and a row of five shift lights
+above it that come on from the left, green, amber, then red 400 rpm below the limiter
+(6800 rpm with the cup engine's 7200). The tall gear lever goes where the gearbox is. The HUD's dials match:
+speedometer to 240 km/h, rev counter to 8000, five gears.
+
+**Driving it.** It drives the front wheels through an open differential, so:
+
+- Out of a slow corner the inside front wheel spins if you give it full throttle while
+  the wheel is still turned (you hear the engine flare, and the car runs wide). Feed the
+  throttle in as you unwind the steering. The keyboard's traction aid (T, on by default)
+  watches the front wheels on this car and backs the throttle off when they spin; the
+  self-test's launch reaches 46 km/h in three seconds with it, 32 without.
+- Lifting off in a fast corner moves weight forward and the rear steps out: lift-off
+  rotation, which a front-drive racer uses to turn in. A little lift tightens the line;
+  a big one in a fast corner, and the tail keeps coming. Throttle back on straightens it.
+- Hard in a corner the inside rear wheel lifts off the ground: the twist beam with its
+  bar is very stiff in roll and the front tyres take the load. It is drawn where the
+  physics puts it, so from the chase view you can see the wheel hang in the air (about
+  30 mm at 1.25 g on a 16 m radius). It costs nothing: the inside rear does little in a
+  front-drive car.
+- Hard on the throttle in first and second, over bumps or with one front wheel lighter
+  than the other, the steering can tug to one side as the drive changes the front tyres'
+  grip and pull on their steering axes (torque steer); hold the wheel straight.
+- The brakes put about 92 % of their force in front: the valve in the rear line is set
+  by a stated rule, the front wheels locking first at any pedal with a 10 % margin on the
+  rear. On slicks a hard stop from 80 km/h takes about 28 m.
+
+**The Car row** has three things for this car, all remembered in `car.json`:
+
+- **Tyres**: `slick` (the default; 200/570 R14 racing slicks, 1.9 bar) or `road`
+  (175/65 R14 treaded road tyres, 2.1 bar front, 2.0 rear). Changing set fits it at its
+  usual pressures. The road tyres grip much less and give more warning. `--tyres road`
+  for one run; `set_tyres` on the control channel.
+- **Engine**: the cup engine (130 bhp, the default, the production throttle and plenum
+  as one-make rules keep them) or the free intake (168 bhp, individual throttles on tuned
+  runners, a 7500 rpm limit). L swaps them too, as on the roadster; `--engine 1.6f` for
+  one run; `set_engine` on the control channel.
+- **Livery**: any of the palette's colours, two-tone with white (the pale colours with
+  anthracite) split across the doors, the cabin's bare metal in the same colour.
+  `--livery sea-blue` (or a palette number) for one run.
+
+**Setup.** The drawer has what a race car is set up with: tyre pressures front and
+rear (the **Tyres F / R** tabs), camber and toe front and rear, springs, dampers, the
+front anti-roll bar and **Rear bar in the beam** (the diameter of the solid bar welded
+inside the twist beam: 25 mm by default, 0 for the plain beam; the beam's own twist is
+already a rear anti-roll bar), brake bias (default the valve's 0.92; 0.70 to 0.98), the
+final drive and the gears. There is no rear anti-roll bar row (the beam is that) and no
+tyre radial rate row (the pressure sets it). The setups live in a `cup-hatchback` folder
+inside the setups folder.
+
+The underbody: on the lot's speed bump, its 120 mm kerb and along its kerb strip the
+lowest point of the body (the front subframe, left) stays 80 to 90 mm clear; it touches
+nothing there. On a road scene drive over high kerbs slowly.
+
 ### The 4x4 lever
 
 The hatchback drives its front wheels. X (remappable, **4x4 lever in / out**; on a
@@ -158,9 +225,10 @@ to let the wind-up go.
 ## The HUD
 
 - Bottom left, as on the car's dash: the speedometer (0-240 km/h on the roadster, 0-160 on
-  the hatchback 4x4, 0-120 on the city car, with the speed in figures at the bottom of the
-  dial) and the rev counter (x1000 rpm, red from 7300 on the roadster, 5700 on the
-  hatchback, 4700 on the city car) with the gear in its centre.
+  the hatchback 4x4, 0-120 on the city car, 0-240 on the cup hatchback, with the speed in
+  figures at the bottom of the dial) and the rev counter (x1000 rpm, red from 7300 on the
+  roadster, 5700 on the hatchback, 4700 on the city car, 6900 on the cup hatchback) with
+  the gear in its centre.
 - Top centre on the city car: its gear change in progress, a refused change, or the
   lever resting in neutral (see [The city car's gearbox](#the-city-cars-gearbox)).
 - Bottom centre: throttle, brake and handbrake as the car gets them (after input shaping),
