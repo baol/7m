@@ -81,7 +81,8 @@ pub enum MenuOutcome {
     Help,
 }
 
-/// Does `item` to the sim (the choice of car and the engine saved unless `persist` is off)
+/// Does `item` to the sim (the choice of car saved unless `persist` is off; a cup engine
+/// saved by `cars::save_cup_options_on_change`)
 /// or to the engine sound (`audio`, absent without an audio device) and says what the menu
 /// does next. On an error the caller shows it and the menu stays: a scene that cannot be
 /// loaded changes nothing; a car whose choice cannot be saved is changed all the same.
@@ -112,7 +113,7 @@ pub fn activate(
             MenuOutcome::Stay
         }
         MenuItem::Engine => {
-            crate::input::next_engine(sim, persist);
+            crate::input::next_engine(sim);
             MenuOutcome::Stay
         }
         MenuItem::Sound => {
@@ -1495,6 +1496,29 @@ mod tests {
         );
         let t = sim.car.chassis_pose().translation;
         assert!((t.x - p[0]).hypot(t.z - p[1]) < 0.5);
+    }
+
+    /// The start chosen with `--at` is kept as the O key keeps it (`Sim::reset_to_start`):
+    /// a car picked in the menu and Back to the start put the car there, not at the
+    /// scene's own start.
+    #[test]
+    fn menu_car_change_and_back_to_start_keep_the_chosen_start() {
+        let mut sim = Sim::new();
+        sim.set_start("-60,12,90").unwrap();
+        let at = |sim: &Sim| {
+            let t = sim.car.chassis_pose().translation;
+            (t.x + 60.0).hypot(t.z - 12.0)
+        };
+        assert!(at(&sim) < 0.3, "{}", at(&sim));
+        for kind in [CarKind::CityCar, CarKind::CupHatchback, CarKind::Roadster] {
+            sim.teleport([10.0, -20.0], 0.0);
+            activate(MenuItem::Car(kind), &mut sim, false, None).unwrap();
+            assert_eq!(sim.kind, kind);
+            assert!(at(&sim) < 0.3, "{kind:?}: {}", at(&sim));
+        }
+        sim.teleport([10.0, -20.0], 0.0);
+        activate(MenuItem::BackToStart, &mut sim, false, None).unwrap();
+        assert!(at(&sim) < 0.3, "{}", at(&sim));
     }
 
     #[test]

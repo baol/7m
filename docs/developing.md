@@ -66,7 +66,26 @@ Workspace:
 
 Design notes: [design.md](design.md).
 
-Command-line options of `7m` (`7m --help` lists the main ones):
+Command-line options of `7m`. `7m --help` lists every one of them, by group, one block
+each: its argument, what it does, the values it takes (the cars, the scenes, each scene's
+`--at` names, the setups of each car, the drawer's tabs, ...), its default and an example.
+It is written from the same table, `cli::OPTIONS` in `crates/m7-app/src/cli.rs`, that
+checks the command line, so it cannot fall behind: a new option goes into that table with
+its check and example, and a test fails for any `"--name"` the code reads that is not in
+it. Options are written in full with the value after a space (`--car city-car`).
+
+A wrong command line stops 7m before anything opens, with one line on standard error
+naming the problem and the valid choices, and exit status 2: an unknown option (with the
+nearest name, `did you mean --car?`), a missing value, a value that is not one of the
+option's names or not a number of the right form, an option given twice, a sub-option
+without its option (`--raw` without `--replay`), `--opt=value`, and a word that is not an
+option. Checks that need the world are made when it is built and fail the same way: a
+road scene whose baked file is missing, an `--at` name the scene does not know, a
+`--setup` the car does not have. In the browser the message goes to the page's loading
+line and the game does not start; that includes `?setup=NAME` for a setup saved in
+another browser (each browser keeps its own). When the page cannot download the road
+scene it still starts in the parking lot, without `?at=`. A `-psn_...` argument, which
+macOS may add when Finder opens the app, is ignored.
 
 | Option | Effect |
 | --- | --- |
@@ -81,22 +100,23 @@ Command-line options of `7m` (`7m --help` lists the main ones):
 | `--touch` | the iPad's touch controls, menu and help picture on a computer (on iOS always on); with `--screenshot` the picture is drawn at 2 pixels a point, as on the iPad (`--size 2360x1640` is the iPad Air 11-inch's screen) |
 | `--touch-menu` | with `--touch`: the touch menu open at start, for pictures |
 | `--quality low\|medium\|high\|auto` | graphics quality for this run (see [the guide](manual.md#graphics-quality-and-frame-rate)) |
-| `--bench [S]` | frame-rate measurement, then exit; with `--bench-speed KMH`, `--bench-off LIST`, `--bench-stress`, `--bench-load MS`, `--bench-load-for S`, `--bench-gov-up S`, `--bench-switch S:PRESET,...`, `--bench-label T`, `--bench-out FILE` |
+| `--bench [S]` | frame-rate measurement, then exit; with `--bench-speed KMH`, `--bench-off LIST`, `--bench-stress`, `--bench-load MS`, `--bench-load-for S`, `--bench-gov-up S`, `--bench-switch S:PRESET,...`, `--bench-label T`, `--bench-out FILE`, `--bench-trace FILE`, `--bench-vsync`, `--bench-winit-default` |
 | `--car roadster\|hatchback-4x4\|city-car\|cup-hatchback` | drive this car this run (default: the car last chosen in the game; tool runs such as `--screenshot` and `--bench`: the roadster) |
 | `--scene lot\|tusa-cefalu` | start in the parking lot (default) or on a real road (needs the baked scene, see [real-roads.md](real-roads.md)) |
-| `--at x,z,yaw_deg` | start the car somewhere else (on a road scene it snaps to the nearest lane, facing the way closest to `yaw_deg`; `--at x,z,yaw_deg,free` places it exactly) |
-| `--at STATION\|TOWN` | on a road scene: start at that station of the route (m) or at a town on it (name prefix, e.g. `--at Finale`), right-hand lane, facing west |
+| `--at x,z,yaw_deg` | start the car somewhere else, and keep it as this run's start: a car change and Backspace (back to the start) bring the car back there while in that scene (on a road scene it snaps to the nearest lane, facing the way closest to `yaw_deg`; `--at x,z,yaw_deg,free` places it exactly) |
+| `--at STATION\|TOWN` | on a road scene: start at that station of the route (m) or at a town on it (name prefix, e.g. `--at Finale`), right-hand lane, facing west; `--at NAME` also takes a scene's named start points (`Layout::starts`) |
 | `--road-roughness K` | scale the road surface roughness on a road scene (0 = glass smooth, 1 = as baked, the default) |
 | `--setup NAME` | load a setup at start (a saved one, or the built-in `road` or `drift`) |
 | `--drawer <tab>` | open the setup drawer on a tab (`tyres_front`, ..., `setups`, `controller`, `keyboard`) |
 | `--selftest` | headless physics, input and contact checks; prints `SELFTEST PASSED` |
 | `--replay [file.csv] [--raw]` | headless open-loop replay of a recorded drive (`--raw`: aids off), in the scene it was recorded in |
 | `--where [file.csv]` | where a recorded drive left the asphalt or hit something (see [the guide](manual.md#telemetry-and-replay)) |
-| `--screenshot out.png` | render, save a PNG and exit; with `--frames N`, `--autodrive`, `--camera chase\|cockpit\|orbit\|top\|high`, `--top-height M`, `--body solid\|translucent\|frame`, `--flex 1\|20\|100`, `--rewind S`, `--help-overlay`, `--eye EX,EY,EZ,TX,TY,TZ[,FOV]` (a camera fixed to the car: eye and target in the chassis frame, metres, X forward, Y up, Z right; vertical field of view in degrees) |
+| `--screenshot out.png` | render, save a PNG and exit; with `--frames N`, `--autodrive`, `--camera chase\|cockpit\|orbit\|top\|high`, `--top-height M`, `--body solid\|translucent\|frame`, `--flex 1\|20\|100`, `--rewind S`, `--help-overlay`, `--orbit YAW,PITCH,DIST`, `--show-vehicle KIND[,COLOUR[,body]]`, `--eye EX,EY,EZ,TX,TY,TZ[,FOV]` (a camera fixed to the car: eye and target in the chassis frame, metres, X forward, Y up, Z right; vertical field of view in degrees) |
 | `--livery NAME\|N`, `--tyres slick\|road`, `--engine 1.6c\|1.6f` | the cup hatchback's livery (a palette colour by name, `sea-blue`, or number), tyres and engine, this run (tool runs: livery red, slicks, cup engine unless given) |
 | `--paint NAME`, `--no-shift-assist`, `--sunroof open\|closed` | the city car's paint (`pastel-blue`, `ivory`, `red`, ...), its gearbox by hand and its fabric roof, this run (tool runs such as `--screenshot`: red, assisted, closed unless given) |
 | `--shots FILE` | many screenshots in one run: one line per picture, `OUT AT CAMERA [YAW,PITCH,DIST]` or `OUT AT look EX,EY,EZ,TX,TY,TZ` (see [real-roads.md](real-roads.md#editing-the-map)) |
-| `--version`, `--help` | |
+| `--no-control` | accepted for old scripts; the control channel is closed anyway unless asked for |
+| `--version` / `-V`, `--help` / `-h` | |
 
 Environment: `M7_HOME` (user files), `M7_TRACE` (verbose `--replay` / `--selftest`
 output).
@@ -123,10 +143,14 @@ The game can take setup commands from an AI assistant while you drive:
 | `list_tunables` | setup parameters with value, default, unit, range, description |
 | `set_tunables` | change several values at once (validated, all or nothing) |
 | `reset_setup` | back to the default setup (keeps the engine unless told) |
-| `set_engine` | `"2.0"` or `"1.6"` |
-| `set_tyres` | the city car's set of tyres: `"radial"` or `"cross-ply"` |
+| `set_engine` | the roadster's `"2.0"` or `"1.6"`; the cup hatchback's `"1.6c"` or `"1.6f"` |
+| `set_tyres` | the city car's set of tyres: `"radial"` or `"cross-ply"`; the cup hatchback's `"slick"` or `"road"` |
 | `save_setup`, `load_setup`, `list_setups` | named setups in the setups folder above |
 | `reset_car` | reset in place, or back to the start with `to_start` |
+
+The cup hatchback's tyres and engine are one state in the game (`Sim::cup_tyres`,
+`cup_engine`): `set_engine`, `set_tyres`, `load_setup` and `reset_setup` change it as the
+drawer and the engine key do, and a game run saves it to `car.json` for the next run.
 
 The MCP server only talks to the game over TCP; it reads and writes no files itself.
 

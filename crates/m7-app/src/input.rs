@@ -16,7 +16,7 @@ impl Plugin for InputPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(
             Update,
-            (crate::wheel::track_raw, gather_input)
+            (crate::wheel::track_raw, gather_input, crate::cars::save_cup_options_on_change)
                 .chain()
                 .in_set(crate::Stage::Input),
         );
@@ -259,7 +259,7 @@ pub(crate) fn gather_input(
         view.body_mode = view.body_mode.next();
     }
     if just(Action::Engine) {
-        next_engine(&mut sim.0, choice.persist);
+        next_engine(&mut sim.0);
     }
     if just(Action::Car) && !flags.paused {
         // Next car, rebuilt at the scene's start; the choice is saved for the next run.
@@ -350,9 +350,10 @@ pub(crate) fn back_to_start(sim: &mut crate::sim::Sim) {
 }
 
 /// The engine key: the car's next engine (the cup hatchback: cup <-> free intake, saved
-/// with its other options unless `persist` is off; the roadster: 2.0 l <-> 1.6 l); a car
-/// with one engine is left as it is. The touch menu's engine row comes here too.
-pub(crate) fn next_engine(sim: &mut crate::sim::Sim, persist: bool) {
+/// with its other options by `cars::save_cup_options_on_change` in game runs; the
+/// roadster: 2.0 l <-> 1.6 l); a car with one engine is left as it is. The touch menu's
+/// engine row comes here too.
+pub(crate) fn next_engine(sim: &mut crate::sim::Sim) {
     if sim.kind == crate::cars::CarKind::CupHatchback {
         let next = if sim.cup_engine == "1.6c" {
             "1.6f"
@@ -361,12 +362,6 @@ pub(crate) fn next_engine(sim: &mut crate::sim::Sim, persist: bool) {
         };
         if sim.set_cup_engine(next).is_ok() {
             info!("engine: {}", sim.car.params().engine.name);
-            if persist {
-                let o = crate::cars::cup_options_now(sim);
-                if let Err(e) = crate::cars::save_cup_options_to(&crate::cars::file(), o) {
-                    warn!("{e}");
-                }
-            }
         }
     } else if sim.kind.engine_swap() {
         // Engine swap: 2.0 l <-> 1.6 l (the roadster; the city car and the hatchback 4x4

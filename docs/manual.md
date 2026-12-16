@@ -176,19 +176,21 @@ speedometer to 240 km/h, rev counter to 8000, five gears.
   than the other, the steering can tug to one side as the drive changes the front tyres'
   grip and pull on their steering axes (torque steer); hold the wheel straight.
 - The brakes put about 93 % of their force in front: the valve in the rear line is set
-  where the rear wheels do not lock in a stab stop, so the fronts lock first. On slicks a
-  hard stop from 80 km/h takes about 29 m.
+  where the rear wheels do not lock in a stab stop, so the fronts lock first. A
+  full-pedal stop locks both front wheels and is not the shortest: on slicks from 100
+  km/h it takes about 44 m (about 29 m from 80), against about 36 m at half pedal, just
+  short of locking.
 
 **The Car row** has three things for this car, all remembered in `car.json`:
 
 - **Tyres**: `slick` (the default; 20.0x8.0-13 racing slicks, 508 mm across, 1.9 bar) or `road`
   (175/65 R14 treaded road tyres, 2.1 bar front, 2.0 rear). Changing set fits it at its
   usual pressures. The road tyres grip much less and give more warning. `--tyres road`
-  for one run; `set_tyres` on the control channel.
+  for one run; `set_tyres` on the control channel (saved like the drawer's choice).
 - **Engine**: the cup engine (130 bhp, the default, the production throttle and plenum
   as one-make rules keep them) or the free intake (168 bhp, individual throttles on tuned
   runners, a 7500 rpm limit). L swaps them too, as on the roadster; `--engine 1.6f` for
-  one run; `set_engine` on the control channel.
+  one run; `set_engine` on the control channel (saved like the drawer's choice).
 - **Livery**: any of the palette's colours, two-tone with white (the pale colours with
   anthracite) split across the doors, the cabin's bare metal in the same colour.
   `--livery sea-blue` (or a palette number) for one run.
@@ -198,8 +200,9 @@ rear (the **Tyres F / R** tabs), camber and toe front and rear, springs, dampers
 front anti-roll bar and **Rear bar in the beam** (the diameter of the solid bar welded
 inside the twist beam: 28 mm by default, 0 for the plain beam; the beam's own twist is
 already a rear anti-roll bar), brake bias (default the valve's 0.93; 0.70 to 0.98), the
-final drive (3.82) and the gears. In fifth at the cup engine's 7200 rpm it runs to about
-226 km/h. There is no rear anti-roll bar row (the beam is that) and no
+final drive (3.82) and the gears. On the cup engine the car tops out at about 213 km/h,
+limited by its power (fifth would be good for about 226 km/h at the 7200 rpm limiter).
+There is no rear anti-roll bar row (the beam is that) and no
 tyre radial rate row (the pressure sets it). The setups live in a `cup-hatchback` folder
 inside the setups folder.
 
@@ -226,6 +229,22 @@ in: 32 km/h after three seconds of full throttle against 29 km/h in front drive 
 self-test's figures), because the front tyres no longer spin as the weight moves back.
 The lever is meant for gravel, mud, snow and wet grass, where the tyres can slip enough
 to let the wind-up go.
+
+## Where you start
+
+The game starts at the scene's own start: the west end of the parking lot, or on a road
+scene where its file says. `--at` picks another place for one run: a position
+(`--at -60,12,90`: x and z in metres, as the notes' `.txt` files give the car's position,
+and a heading in degrees), and on a road scene a distance along the route in metres or a
+town's name (`--at Finale`, `--at castel-di-tusa`, or just the start of the name, `--at
+castel`). `7m --help` lists the names each scene knows.
+
+That place is the start for the rest of the run. Changing cars (O, the drawer's **Car**
+row or the touch menu's) and Backspace (back to the start) put the car there, wherever
+you had driven to. R still puts the car back on its wheels where it is. The start
+belongs to the scene it was given for: on another scene (G) the car starts at that
+scene's own start, and coming back brings the chosen start back. A name, a value or an option 7m does not know stops it
+at once with a message saying what it takes, rather than starting somewhere else.
 
 ## The HUD
 

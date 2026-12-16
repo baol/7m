@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+- Hatchback 4x4 cockpit: the road and the cones ahead no longer show through the car
+  between the dash and the bonnet, or beside the feet of the screen pillars. The dash top
+  now runs forward to the foot of the screen, following the bonnet's curve across the
+  car, and the pillars' feet are lined inside.
+- `7m --help` lists every option, by group: its argument, what it does, the values it
+  takes (cars, scenes, each scene's `--at` names, each car's setups, the drawer's tabs,
+  cameras, qualities, ...), its default and an example. A wrong command line (an unknown
+  option, a missing or wrong value, an option twice, an `--at` name the scene does not
+  know, a `--setup` the car does not have, a road scene not baked) stops 7m with a message
+  naming the problem and the valid choices, exit status 2; before, most of these were
+  ignored and the game started anyway.
+- The start chosen with `--at` stays the start for the run: changing cars (O, the
+  drawer's Car row) and Backspace put the car there, not at the scene's own start. On
+  another scene the car starts at that scene's start; back on the first, at the chosen
+  one.
+
 - A car hitting a guard rail, barrier or wall from the side no longer rides up and over
   it on ground that falls towards it (the hatchbacks, tall from sills to roof, could go
   through a rail this way).

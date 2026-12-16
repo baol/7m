@@ -1089,9 +1089,9 @@ fn car_row(ui: &mut egui::Ui, model: &mut DrawerModel, sim: &mut Sim, persist: b
                     .clicked()
                     && cur != Some(set)
                 {
-                    match sim.set_cup_tyres(set) {
-                        Ok(()) => changed = true,
-                        Err(e) => model.set_message(e, now, true),
+                    // (Saved by `cars::save_cup_options_on_change`.)
+                    if let Err(e) = sim.set_cup_tyres(set) {
+                        model.set_message(e, now, true);
                     }
                 }
             }
@@ -1106,9 +1106,8 @@ fn car_row(ui: &mut egui::Ui, model: &mut DrawerModel, sim: &mut Sim, persist: b
                     .clicked()
                     && cur != code
                 {
-                    match sim.set_cup_engine(code) {
-                        Ok(()) => changed = true,
-                        Err(e) => model.set_message(e, now, true),
+                    if let Err(e) = sim.set_cup_engine(code) {
+                        model.set_message(e, now, true);
                     }
                 }
             }
