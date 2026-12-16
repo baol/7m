@@ -241,8 +241,7 @@ pub(crate) fn gather_input(
         sim.0.reset_in_place();
     }
     if just(Action::Restart) && !flags.paused {
-        sim.0.reset_to_start();
-        sim.0.reset_cones();
+        back_to_start(&mut sim.0);
     }
     if cam_next {
         cam.mode = cam.mode.next();
@@ -279,12 +278,8 @@ pub(crate) fn gather_input(
     if just(Action::Car) && !flags.paused {
         // Next car, rebuilt at the scene's start; the choice is saved for the next run.
         let next = sim.0.kind.next();
-        sim.0.set_car(next);
-        info!("car: {}", next.label());
-        if choice.persist {
-            if let Err(e) = crate::cars::save_to(&crate::cars::file(), next) {
-                warn!("{e}");
-            }
+        if let Err(e) = choose_car(&mut sim.0, next, choice.persist) {
+            warn!("{e}");
         }
     }
     if just(Action::Sunroof) && crate::cars::toggle_sunroof(sim.0.kind) {
@@ -301,12 +296,8 @@ pub(crate) fn gather_input(
     if just(Action::NextScene) && !flags.paused {
         // Next scene: parking lot -> Tusa-Cefalù (those that are baked).
         let next = sim.0.scene.next();
-        match sim.0.set_scene(next) {
-            Ok(()) => info!("scene: {}", next.label()),
-            Err(e) => {
-                warn!("{e}");
-                scene_msg.toasts.push((e, scene_msg_now(&time) + 6.0));
-            }
+        if let Err(e) = choose_scene(&mut sim.0, next) {
+            scene_msg.toasts.push((e, scene_msg_now(&time) + 6.0));
         }
     }
     if just(Action::Aids) {
@@ -332,6 +323,52 @@ pub(crate) fn gather_input(
 
 fn scene_msg_now(time: &Time) -> f64 {
     time.elapsed_secs_f64()
+}
+
+/// Car `kind`, rebuilt at the scene's start (cones back), its choice saved for the next
+/// run unless `persist` is off (tool runs). The same car does nothing. The next-car key,
+/// the drawer's car row and the touch menu come here; an error is the save's, the car is
+/// changed all the same.
+pub(crate) fn choose_car(
+    sim: &mut crate::sim::Sim,
+    kind: crate::cars::CarKind,
+    persist: bool,
+) -> Result<(), String> {
+    if sim.kind == kind {
+        return Ok(());
+    }
+    sim.set_car(kind);
+    info!("car: {}", kind.label());
+    if persist {
+        crate::cars::save_to(&crate::cars::file(), kind)?;
+    }
+    Ok(())
+}
+
+/// Scene `id`, the car at its start (`Sim::set_scene`). The next-scene key and the touch
+/// menu come here; on an error (the scene not baked) nothing changes, it is logged and
+/// returned for the caller to show.
+pub(crate) fn choose_scene(
+    sim: &mut crate::sim::Sim,
+    id: crate::scene::SceneId,
+) -> Result<(), String> {
+    match sim.set_scene(id) {
+        Ok(()) => {
+            info!("scene: {}", id.label());
+            Ok(())
+        }
+        Err(e) => {
+            warn!("{e}");
+            Err(e)
+        }
+    }
+}
+
+/// The car back at the scene's start and the cones put back (the restart key, the touch
+/// menu).
+pub(crate) fn back_to_start(sim: &mut crate::sim::Sim) {
+    sim.reset_to_start();
+    sim.reset_cones();
 }
 
 /// Autodrive target speed on a road scene [km/h] (f64 bits; `--bench-speed`).
@@ -507,6 +544,123 @@ fn autodrive(sim: &mut crate::sim::Sim) -> RawInput {
 #[cfg(test)]
 mod tests {
     use crate::scene::SceneId;
+
+    /// `gather_input` in a bare world: the resources it reads, at their defaults, the
+    /// choice not saved (`CarChoice.persist` off, as in tool runs).
+    fn world(sim: crate::sim::Sim) -> bevy::prelude::World {
+        use bevy::prelude::*;
+        let mut w = World::new();
+        w.insert_resource(ButtonInput::<KeyCode>::default());
+        w.insert_resource(crate::wheel::WheelState::default());
+        w.insert_resource(crate::RawInputRes::default());
+        w.insert_resource(crate::SimRes(sim));
+        w.insert_resource(crate::car_view::ViewSettings::default());
+        w.insert_resource(crate::camera::CamState::default());
+        w.insert_resource(crate::UiFlags {
+            help: false,
+            paused: false,
+            autodrive: false,
+            frozen: false,
+        });
+        w.insert_resource(crate::UiCapture::default());
+        w.insert_resource(crate::control::ControlUi::default());
+        w.insert_resource(Time::<()>::default());
+        w.init_resource::<Messages<bevy::app::AppExit>>();
+        w.insert_resource(crate::cars::CarChoice { persist: false });
+        w.insert_resource(crate::touch_view::TouchFrameRes::default());
+        w
+    }
+
+    /// One frame with key `k` just pressed (its default binding).
+    fn press(w: &mut bevy::prelude::World, k: bevy::prelude::KeyCode) {
+        use bevy::ecs::system::RunSystemOnce;
+        use bevy::prelude::*;
+        w.resource_mut::<ButtonInput<KeyCode>>().press(k);
+        w.run_system_once(super::gather_input).unwrap();
+        w.resource_mut::<ButtonInput<KeyCode>>().reset_all();
+    }
+
+    /// The car away from the start, and a cone knocked over (moved 3 m up).
+    fn moved() -> crate::sim::Sim {
+        let mut sim = crate::sim::Sim::new();
+        let (p, yaw) = sim.layout.spawn;
+        sim.teleport([p[0] + 30.0, p[1] - 20.0], yaw + 1.0);
+        sim.cones[0].x.y += 3.0;
+        sim
+    }
+
+    fn at_start(sim: &crate::sim::Sim) -> bool {
+        let (p, _) = sim.layout.spawn;
+        let t = sim.car.chassis_pose().translation;
+        (t.x - p[0]).hypot(t.z - p[1]) < 0.5
+    }
+
+    fn cones_back(sim: &crate::sim::Sim) -> bool {
+        let fresh = crate::sim::Sim::new();
+        sim.cones.len() == fresh.cones.len()
+            && sim
+                .cones
+                .iter()
+                .zip(&fresh.cones)
+                .all(|(a, b)| (a.x - b.x).norm() < 1e-9)
+    }
+
+    // Characterisation of the O, G and Backspace paths, written before they were moved
+    // into `choose_car`, `choose_scene` and `back_to_start` (they pin what the keys did).
+
+    #[test]
+    fn o_key_takes_the_next_car_at_the_start() {
+        let mut w = world(moved());
+        press(&mut w, bevy::prelude::KeyCode::KeyO);
+        let sim = &w.resource::<crate::SimRes>().0;
+        assert_eq!(sim.kind, crate::cars::CarKind::Roadster.next());
+        assert!(at_start(sim), "the new car starts at the scene's start");
+        assert!(cones_back(sim), "the cones are put back");
+        press(&mut w, bevy::prelude::KeyCode::KeyO);
+        let sim = &w.resource::<crate::SimRes>().0;
+        assert_eq!(sim.kind, crate::cars::CarKind::Roadster.next().next());
+    }
+
+    #[test]
+    fn o_g_and_backspace_hold_still_while_paused() {
+        let mut w = world(moved());
+        w.resource_mut::<crate::UiFlags>().paused = true;
+        for k in [
+            bevy::prelude::KeyCode::KeyO,
+            bevy::prelude::KeyCode::KeyG,
+            bevy::prelude::KeyCode::Backspace,
+        ] {
+            press(&mut w, k);
+        }
+        let sim = &w.resource::<crate::SimRes>().0;
+        assert_eq!(sim.kind, crate::cars::CarKind::Roadster);
+        assert_eq!(sim.scene, SceneId::Lot);
+        assert!(!at_start(sim));
+        assert!(!cones_back(sim));
+    }
+
+    #[test]
+    fn backspace_puts_car_and_cones_back_at_the_start() {
+        let mut w = world(moved());
+        press(&mut w, bevy::prelude::KeyCode::Backspace);
+        let sim = &w.resource::<crate::SimRes>().0;
+        assert_eq!(sim.kind, crate::cars::CarKind::Roadster);
+        assert!(at_start(sim));
+        assert!(cones_back(sim));
+    }
+
+    /// G goes to the next available scene (the road when it is baked, else the lot again)
+    /// with no toast; loading the road takes a few seconds here when it is baked.
+    #[test]
+    fn g_key_takes_the_next_available_scene() {
+        let mut w = world(moved());
+        let want = SceneId::Lot.next();
+        press(&mut w, bevy::prelude::KeyCode::KeyG);
+        let sim = &w.resource::<crate::SimRes>().0;
+        assert_eq!(sim.scene, want);
+        assert!(at_start(sim));
+        assert!(w.resource::<crate::control::ControlUi>().toasts.is_empty());
+    }
 
     #[test]
     fn pad_curve_is_progressive() {

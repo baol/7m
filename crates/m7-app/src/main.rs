@@ -98,6 +98,7 @@ mod stream;
 mod structures_view;
 mod telemetry;
 mod touch;
+mod touch_menu;
 mod touch_view;
 mod tuning;
 mod vehicles;
@@ -597,6 +598,7 @@ fn run(args: Vec<String>) {
     .add_plugins(touch_view::TouchPlugin {
         forced: args.iter().any(|a| a == "--touch"),
     })
+    .add_plugins(touch_menu::TouchMenuPlugin)
     .add_plugins(telemetry::TelemetryPlugin {
         open: args.iter().any(|a| a == "--telemetry") || rewind_s.is_some(),
         window_s: tele_window,

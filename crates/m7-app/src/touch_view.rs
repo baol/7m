@@ -8,6 +8,7 @@ use crate::touch::{
     gate, hud_place, hud_scale, layout, next_visible, Control, Gate, Insets, Phase, TouchControls,
     TouchFrame, TouchLayout,
 };
+use crate::touch_menu::TouchMenu;
 use crate::UiFlags;
 use bevy::input::touch::{TouchInput, TouchPhase};
 use bevy::prelude::*;
@@ -86,9 +87,11 @@ impl Plugin for TouchPlugin {
     }
 }
 
-/// What touches may do now. (The touch menu joins `gate`'s first argument with the menu.)
-fn current_gate(flags: &UiFlags) -> Gate {
-    gate(false, flags.help, flags.paused)
+/// What touches may do now: nothing while the menu or the help is open, only the buttons
+/// while paused. (From the menu and flags as the last frame left them: the menu opens in
+/// the egui pass, after `track_touches`.)
+fn current_gate(menu: &TouchMenu, flags: &UiFlags) -> Gate {
+    gate(menu.open, flags.help, flags.paused)
 }
 
 /// Keeps the layout on the HUD camera's viewport (the window, or the screenshot image;
@@ -276,8 +279,9 @@ pub fn track_touches(
     mut frame: ResMut<TouchFrameRes>,
     mode: Res<TouchMode>,
     flags: Res<UiFlags>,
+    menu: Res<TouchMenu>,
 ) {
-    let g = current_gate(&flags);
+    let g = current_gate(&menu, &flags);
     state.0.set_gate(g);
     for e in events.read() {
         let phase = match e.phase {
@@ -464,6 +468,7 @@ pub fn draw_overlay(
     state: Res<TouchState>,
     frame: Res<TouchFrameRes>,
     flags: Res<UiFlags>,
+    menu: Res<TouchMenu>,
     mut nodes: Query<(
         &TouchUi,
         &mut Node,
@@ -477,7 +482,7 @@ pub fn draw_overlay(
         (Without<TouchUi>, Without<PedalFill>),
     >,
 ) {
-    let g = current_gate(&flags);
+    let g = current_gate(&menu, &flags);
     let k = mode.scale;
     for (t, mut n, mut bg, mut border, mut v) in &mut nodes {
         let on = mode.visible
@@ -549,6 +554,7 @@ mod tests {
             })
             .init_resource::<TouchFrameRes>()
             .init_resource::<TouchState>()
+            .init_resource::<TouchMenu>()
             .add_systems(Startup, spawn_overlay)
             .add_systems(
                 Update,
@@ -890,6 +896,30 @@ mod tests {
         touch(&mut app, 1, TouchPhase::Ended, Vec2::new(340.0, 510.0));
         app.update();
         assert_eq!(mark(&mut app, SteerMark::Dot).1, Visibility::Hidden);
+    }
+
+    /// The menu open: a held pedal lets go and stays let go after the menu closes until
+    /// the finger lifts; every control hides.
+    #[test]
+    fn the_menu_stops_touch_driving() {
+        let mut app = app();
+        let l = app.world().resource::<TouchMode>().layout;
+        touch(&mut app, 1, TouchPhase::Started, l.throttle.center());
+        app.update();
+        assert!(app.world().resource::<TouchFrameRes>().0.throttle.is_some());
+        app.world_mut()
+            .resource_scope(|w, mut m: Mut<TouchMenu>| m.open(&mut w.resource_mut::<UiFlags>()));
+        app.update();
+        assert_eq!(app.world().resource::<TouchFrameRes>().0.throttle, None);
+        for c in all_controls(&app) {
+            assert_eq!(node_of(&mut app, c).2, Visibility::Hidden, "{c:?}");
+        }
+        app.world_mut()
+            .resource_scope(|w, mut m: Mut<TouchMenu>| m.close(&mut w.resource_mut::<UiFlags>()));
+        touch(&mut app, 1, TouchPhase::Moved, l.throttle.center());
+        app.update();
+        assert_eq!(app.world().resource::<TouchFrameRes>().0.throttle, None);
+        assert!(!app.world().resource::<UiFlags>().paused);
     }
 
     #[test]
