@@ -213,6 +213,67 @@ the car does not spin; trail braking into the same circle from 60 km/h does not 
 either (sideslip at most 2.6 degrees). No period handling figures were found; these are
 the model's, not validated.
 
+## Vehicle data (the cup hatchback: `crates/m7-physics/src/cars/cup_hatchback.rs`)
+
+A five-door front-drive supermini of about 2000 (the South American market's version with
+the 1.6 litre eight-valve single-cam four), prepared for one-make club circuit racing:
+`CarParams::cup_hatchback()` is the race car, `cup_hatchback::road_trim()` the road car as
+sold (used by the tests against published road-car figures). The module header lists the
+base car's figures with the kind of source (specification database, launch article,
+gearbox ratio guide, forum, derived, estimate, assumed) and states the race preparation as
+our own specification, item by item, each with the club practice it follows; the app
+cannot select the car yet.
+
+- Base car (database unless said): length 3.823 m, width 1.634 m, wheelbase 2.446 m,
+  track 1.434 / 1.378 m, kerb 1025 kg; 1598 cc, 82.07 × 75.5 mm, 9.5:1, 95 cv (69.9 kW)
+  at 5500 rpm, 138 Nm (its speed, 4250 rpm, assumed: the database's 2250 is taken as a
+  misprint); five speeds 3.58, 1.93, 1.28, 0.95, 0.76, final 3.82 (a ratio guide's figures
+  for the same gearbox behind a 1.6; weak); 175/65 R14; ventilated front discs and rear
+  drums (sizes assumed); MacPherson front, twist-beam rear; turning circle 10.3 m (the
+  steering travel is set from it; 3.0 turns assumed). Body torsional stiffness about 9000
+  Nm/deg assumed. Masses item by item (`MASS_ITEMS`), the body shell's non-structural
+  share the calibration item for the kerb mass; front share 58 % with the driver (no
+  published figure; from the items). Cd 0.36 assumed.
+- Race preparation (spec): stripped (seats, trim, deadening, spare, power steering,
+  heater, bumper beams, airbag wheel; light battery, 20 l of fuel), welded cage 48 kg,
+  race seat and harness, extinguisher and cut-off: 1004 kg with an 80 kg driver (60 %
+  front). Lowered 40 mm, springs 60 / 70 kN/m (2.3 / 2.6 Hz), dampers about 0.3 / 0.6 of
+  critical, the production 18 mm front bar, a 20 mm bar welded inside the rear beam;
+  camber -3.0 / -1.5 deg; race pads, competition linings and a rear-line proportioning
+  valve at 0.70 (86 % front, the ideal split at 1.3 g); open differential (one-make club
+  practice); final drive 4.25; the cage raises the body's torsional stiffness by half
+  (assumed basis: welded cages in production bodies, 30-100 %).
+- Race engine: not scaled to any target. A volumetric-efficiency model, torque = (η_ind
+  VE ρ LHV / AFR − FMEP) V_d / 4π, with the indicated efficiency calibrated on the road
+  engine's published points (0.37 at 9.5:1, giving VE 0.89 at peak torque and 0.85 at peak
+  power) and raised to 11.5:1 by the Otto ratio (γ = 1.3), a textbook FMEP correlation,
+  and a VE curve for a race cam, ported head and 4-2-1 exhaust on the production throttle
+  body (peak 0.97 at 5500 rpm, 0.90 at 7000). Result: 94.5 kW (127 bhp) at 6500 rpm, 157
+  Nm at 5000; limit 7200 rpm (solid lash adjusters, 18.1 m/s mean piston speed). 151 bhp
+  at 7000 rpm would need VE 1.04 there, out of reach with two valves per cylinder and one
+  throttle.
+- Tyres (`TyreSet`): the road 175/65 R14 (peak 1.00 lateral at 3500 N, 0.22 per degree at
+  2.1 bar) and a racing slick 200/570 R14 (1.55 lateral / 1.60 longitudinal at 3500 N,
+  falling 0.20 per unit of load, 0.45 per degree at 1.9 bar, peaks at about 7 degrees and
+  10 % slip): estimates on a stated basis (the published laboratory data of small racing
+  slicks, their levels moved to tarmac). Pressure acts as in the city car's tyres (radial
+  rate ∝ p, cornering ∝ (p/p_ref)^n, rolling resistance ∝ p^-0.4); `params_with` takes
+  other pressures.
+- Twist-beam rear (`TwistBeam`, below): bushes 450 mm ahead of the wheel centres, the beam
+  an inverted channel 100 × 70 × 4 mm (assumed) 150 mm behind them; its torsion rate from
+  the section with the welded ends' warping restraint, 2.7 kNm/rad (St Venant alone 0.4),
+  the race car's bar inside adds 1.2 kNm/rad.
+
+Against the published figures (road car): 0-100 km/h 11.3 s (maker 10.9 s, a magazine's
+12.7 s), top speed 186 km/h at 5090 rpm in 5th (published 178-180: 4.7 % high, the assumed
+drag the likely cause), turning circle 10.3 m; stop from 100 km/h 43.5 m (no published
+figure). Race car (no figures to compare; the model's): 0-100 km/h 7.9 s, top speed 208
+km/h at 6450 rpm (power-limited), stop from 100 km/h 30.8 m (1.28 g); on a 40 m radius
+understeer 0.70 deg/g (road car 1.31), roll 2.4 deg/g (3.8), limit 1.28 g (0.85); lift-off
+at 0.9 of the limit tightens the line (curvature up about 17 %, sideslip 2 degrees) without
+a spin; trail braking from 100 km/h does not spin; out of a hairpin at full throttle in
+2nd the inside front wheel spins up (slip 2.3) while the outside one holds 1.5 % slip.
+
 ## Car description (`params`, `axle`, `driveline`, `cars`)
 
 A car is data: `CarParams`, built per car in `crates/m7-physics/src/cars/` (one module
@@ -235,8 +296,10 @@ description, so a new car needs no change to the stepping code. The parts:
   links, tie rod, and the strut's top mount held on the strut axis by two plane rows; 1
   coordinate), `LeafAxle` (rigid axle on two longitudinal leaves; 2 coordinates),
   `TransverseLeaf` (a transverse leaf as lower locating member and spring, with upper
-  wishbones; 1 coordinate per corner) and `SemiTrailing` (an arm turning about the axis
-  through two body pivots; 1 coordinate per corner).
+  wishbones; 1 coordinate per corner), `SemiTrailing` (an arm turning about the axis
+  through two body pivots; 1 coordinate per corner) and `TwistBeam` (two trailing arms
+  joined by a beam soft in torsion; one assembly per half, held at its bush, 1 coordinate
+  each, the two halves solved together: see Suspension).
   Spring/damper rates and stops (`front_coilover`, `rear_coilover`) and bar rates
   (`front_arb`, `rear_arb`) are per axle; the kind says where they act. A kind may give
   more units than one per wheel: each unit has a law (coil-over: spring, damper and stops;
@@ -385,6 +448,36 @@ Each unsprung assembly is a rigid body located by pin-ended links to chassis pic
   per unit side force at that wheel). The half shaft has joints and slides, so it does
   not locate the wheel; its torque is taken about the wheel's own axis (the joints'
   secondary couples left out). A coil spring (spring-only unit) and a separate damper.
+
+- **Twist beam (×2 halves)** (`twist`): two trailing arms on body bushes, welded to a
+  cross beam stiff in bending and soft in torsion. In heave both halves turn about the
+  bush-to-bush line; in roll the beam twists about its shear centre, whose middle stays
+  put, so each half turns about the line from its bush to the shear centre at the
+  centreline. A half's orientation is `R(â_h, φ_h) R(â_b, φ_r)` about its bush; the two
+  wheels' heights give `(φ_h, φ_r)` (2×2 Newton); the beam's twist is `c φ_r`, `c =
+  |â_r − â_l|`. Camber and toe in roll come from where the shear centre sits: at the
+  bushes the halves are plain trailing arms (the wheels lean with the body), at the wheel
+  centres the axle is a rigid beam. Each half is an assembly with three plane rows at its
+  bush and one coordinate; the accelerations come from the two-coordinate virtual-work
+  equations (the forces between the halves do no work and drop out), the beam's torsion is
+  an equal and opposite torque pair about the beam axis (`−K ψ dψ` exactly), and the bush
+  forces from the whole axle's Newton–Euler balance, the share along the bush line split
+  equally (statically indeterminate with rigid bushes). Coil spring and separate damper
+  per arm; the torsion (with a bar inside the beam, if any) is the axle's anti-roll
+  stiffness. Not modelled: the bushes' compliance, so the lateral-force compliance steer
+  that is this axle's handling signature is absent. Estimate: with bushes of about 1.5
+  kN/mm fore-aft and 450 mm apart, about 0.1 deg of rear steer per 3 kN of side force on
+  the axle, in the oversteer sense; also the arms' and beam's bending, and the frame's
+  local rotation at the bushes (they move with their nodes, the axes keep their design
+  directions).
+
+Torque steer on the front-drive car: the drive force acts at the wheel centre, so the
+kingpin's offset there (about 90 mm, an estimate from the layout) turns unequal drive forces
+into a steering torque at the rack: unequal left and right traction (an open differential
+with one wheel spinning, split friction, load transfer) is represented. Not represented:
+the drive shafts' secondary couples from unequal shaft angles (the shaft torque acts about
+the wheel's own axis; the shafts' lengths and joint angles are not described), the usual
+main source of torque steer under full throttle on a straight.
 
 Per derivative evaluation and assembly: Newton-solve the pose from the link-length
 constraints (warm-started), get velocities from the same Jacobian, then a Newton–Euler
@@ -574,6 +667,23 @@ first while rolling backwards and over-revving downshifts at the start and durin
 change, cancelling by the lever, the time limit), both tyre sets' curves and load
 sensitivity, the step cost against the other cars and abusive driving. The unit test
 `driveline_reaction_torques_close` includes it (transaxle on the body, crank along +X).
+
+`tests/cup_hatchback.rs` checks the cup hatchback in both trims: rest state (mass against
+the kerb mass and the race mass budget printed item by item, distribution, corner loads,
+ride height, clearance, ride frequencies, torsional stiffness), both engines (the road
+one against its published power and torque; the race one's VE model printed with the
+road engine's VE as its check, and what the context figure of 151 bhp would need), 0-100
+km/h and top speed of both against the published road-car figures and plausibility bands
+(the force balance and whether the race car is power- or gearing-limited printed),
+braking from 100 km/h with the brake split against the ideal, a constant 40 m radius
+(understeer gradient, roll per g, limit) for both, lift-off and trail braking near the
+race car's limit (printed; not asserted), the inside front wheel's spin out of a hairpin
+with the open differential, steering sign and turning circle, the kinematic curves of
+both axles in heave and roll (the twist beam: no camber or toe change in heave, the roll
+camber's fraction of a rigid axle's, roll steer, roll centre; the beam's torsion rates
+printed), energy over the free-falling, spinning car's closed suspension cycles with the
+beam twisting (no damping; strut friction only dissipates), the tyres' curves and the
+slick's pressure dependence, the step cost against the other cars and abusive driving.
 
 `tests/regression.rs` drives the roadster through scripted manoeuvres (launch and
 gears, braking, slalom, handbrake drift, uneven ground, a car dropped on its side, set-up

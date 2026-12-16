@@ -1,0 +1,977 @@
+//! The cup hatchback (`CarParams::cup_hatchback()`, the race car) and its road trim
+//! (`cup_hatchback::road_trim()`, the car as sold): rest state, hardware, the engines,
+//! performance against published road-car figures, the race car's performance and
+//! handling, the twist-beam rear axle's kinematics and energy, and the step cost. Every
+//! test prints its numbers (`-- --nocapture`); the tolerances are stated at each check.
+//!
+//! Published figures for the road car (see the module header for their sources and how
+//! reliable they are): kerb mass 1025 kg, 0-100 km/h 10.9 s (maker) and 12.7 s
+//! (measured, saloon), top speed 178-180 km/h, turning circle 10.3 m; no braking
+//! distance found. The race car is our specification: its checks are plausibility bands
+//! from the physics, stated where they are made, and the report compares its figures
+//! with the club racing figures it was given as context (not targets).
+
+use m7_physics::cars::cup_hatchback as ch;
+use m7_physics::cars::cup_hatchback::{Trim, TyreSet};
+use m7_physics::driveline::ShiftPhase;
+use m7_physics::engine::RPM_TO_RADS;
+use m7_physics::nalgebra::{Isometry3, Vector3};
+use m7_physics::params::Suspension;
+use m7_physics::{Car, CarParams, Controls};
+
+const DT: f64 = 0.001;
+const WB: f64 = ch::WHEELBASE;
+
+/// The race car on slicks.
+fn cup() -> Car {
+    Car::new(CarParams::cup_hatchback())
+}
+
+/// The road car as sold.
+fn road() -> Car {
+    Car::new(ch::road_trim())
+}
+
+fn trim_car(trim: Trim) -> Car {
+    match trim {
+        Trim::Road => road(),
+        Trim::Cup => cup(),
+    }
+}
+
+fn trim_name(trim: Trim) -> &'static str {
+    match trim {
+        Trim::Road => "road car",
+        Trim::Cup => "race car",
+    }
+}
+
+fn tyre_radius(trim: Trim) -> f64 {
+    match trim {
+        Trim::Road => ch::ROAD_RADIUS,
+        Trim::Cup => ch::SLICK_RADIUS,
+    }
+}
+
+/// Roll (positive right side down) and pitch (positive nose up) of the body [rad].
+fn roll_pitch(car: &Car) -> (f64, f64) {
+    let r = car.chassis_pose().rotation;
+    let z = r * Vector3::z();
+    let x = r * Vector3::x();
+    ((-z.y).asin(), x.y.asin())
+}
+
+fn idle(car: &Car) -> bool {
+    matches!(car.gearbox().phase, ShiftPhase::Engaged)
+}
+
+/// Lowest body contact point above the ground [m] and its node.
+fn clearance(car: &Car) -> (f64, String) {
+    let pose = car.chassis_pose();
+    let def = &car.frame_model().def;
+    let mut low = (f64::INFINITY, String::new());
+    for (n, dy) in &car.params().body.contact.points {
+        for s in ["_r", "_l"] {
+            let p = car.frame_nodes()[def.index(&format!("{n}{s}"))] + Vector3::new(0.0, *dy, 0.0);
+            if (pose * p).y < low.0 {
+                low = ((pose * p).y, n.clone());
+            }
+        }
+    }
+    low
+}
+
+#[test]
+fn rest_corner_weights_ride_height_and_frequencies() {
+    let mut res = Vec::new();
+    for trim in [Trim::Road, Trim::Cup] {
+        let car = trim_car(trim);
+        let name = trim_name(trim);
+        assert_eq!(car.fault(), None);
+        let i = car.info();
+        let t = car.telemetry();
+        let total: f64 = t.wheels.iter().map(|w| w.fz).sum();
+        let front = (t.wheels[0].fz + t.wheels[1].fz) / total;
+        let left = (t.wheels[0].fz + t.wheels[2].fz) / total;
+        println!("{name}: total {:.1} kg, sprung {:.1}, unsprung {:.1}", i.total_mass, i.sprung_mass, i.unsprung_mass);
+        println!(
+            "  CG x {:.3} y {:.3} z {:+.3} m (sprung CG height {:.3}); front {:.1} %, left {:.1} %",
+            i.cg.x,
+            i.cg.y,
+            i.cg.z,
+            i.sprung_cg.y,
+            100.0 * front,
+            100.0 * left
+        );
+        for (w, n) in ["FL", "FR", "RL", "RR"].iter().enumerate() {
+            println!("  {n}: {:.0} N ({:.1} kg) at rest, design {:.0} N, travel {:+.2} mm", t.wheels[w].fz, t.wheels[w].fz / 9.81, i.design_loads[w], 1e3 * t.wheels[w].travel);
+            // Settles onto the design loads within 1.5 %.
+            assert!((t.wheels[w].fz / i.design_loads[w] - 1.0).abs() < 0.015, "{name} {n}");
+        }
+        for w in [0, 2] {
+            let y = car.wheel_pose(w).translation.vector.y;
+            println!("  wheel {w}: centre {:.1} mm, tyre deflection {:.1} mm", 1e3 * y, 1e3 * (tyre_radius(trim) - y));
+        }
+        let oy = car.chassis_pose().translation.vector.y;
+        let (low, at) = clearance(&car);
+        println!("  ride height: chassis origin {:+.1} mm from design; ground clearance {:.0} mm at {at}", 1e3 * oy, 1e3 * low);
+        assert!(oy.abs() < 0.005, "{name} ride height {oy}");
+        println!(
+            "  ride frequencies (corner) front {:.2} rear {:.2} Hz; body torsional stiffness {:.0} Nm/deg; first elastic modes {:.1?} Hz",
+            i.ride_freq_hz[0],
+            i.ride_freq_hz[1],
+            i.torsional_stiffness,
+            &i.elastic_freqs_hz[..3]
+        );
+        let a = WB / 2.0 + i.cg.x;
+        let di = i.sprung_inertia[(1, 1)] / i.sprung_mass / (a * (WB - a));
+        println!("  yaw dynamic index {di:.2}");
+        res.push((i.total_mass, front, i.ride_freq_hz, i.torsional_stiffness, low));
+    }
+    // Road car: the kerb mass plus a 75 kg driver within 1 % (the body shell's
+    // non-structural share is the calibration item). No published weight distribution
+    // found: the model's follows from its component masses; plausibility band 56-64 %
+    // front (front-drive superminis of the time).
+    let (m, f, rf, kt, low) = res[0];
+    assert!((m / (ch::KERB_MASS + ch::ROAD_DRIVER) - 1.0).abs() < 0.01, "{m}");
+    assert!((0.56..0.64).contains(&f), "{f}");
+    // Road ride frequencies 1.2-1.7 Hz; torsional stiffness within 15 % of the assumed
+    // 9000 Nm/deg; ground clearance 120-190 mm (no published figure; the lowest point is
+    // the subframe's front, an estimate).
+    assert!((1.2..1.7).contains(&rf[0]) && (1.2..1.7).contains(&rf[1]), "{rf:?}");
+    assert!((kt / 9000.0 - 1.0).abs() < 0.15, "{kt}");
+    assert!((0.12..0.19).contains(&low), "{low}");
+    // Race car: the mass budget's result (printed by `race_mass_budget`) within 1 %; the
+    // ride frequencies of the specification 2.1-2.8 Hz; the cage's 13500 Nm/deg within
+    // 15 %; clearance 80-150 mm (the road car's less the lowering and the smaller tyre).
+    let (m, _, rf, kt, low) = res[1];
+    assert!((m - (res[0].0 + race_budget_delta())).abs() < 0.01 * m, "{m}");
+    assert!((2.1..2.8).contains(&rf[0]) && (2.1..2.8).contains(&rf[1]), "{rf:?}");
+    assert!((kt / 13500.0 - 1.0).abs() < 0.15, "{kt}");
+    assert!((0.08..0.15).contains(&low), "{low}");
+}
+
+/// Mass removed and added by the race preparation (sprung items only) [kg].
+fn race_budget_delta() -> f64 {
+    ch::MASS_ITEMS.iter().map(|it| if it.cup { it.kg } else { 0.0 } - if it.road { it.kg } else { 0.0 }).sum()
+}
+
+#[test]
+fn race_mass_budget() {
+    println!("race preparation, item by item:");
+    let mut out = 0.0;
+    let mut add = 0.0;
+    for it in ch::MASS_ITEMS {
+        if it.road && !it.cup {
+            println!("  - {:5.1} kg  {}", it.kg, it.label);
+            out += it.kg;
+        }
+    }
+    for it in ch::MASS_ITEMS {
+        if it.cup && !it.road {
+            println!("  + {:5.1} kg  {}", it.kg, it.label);
+            add += it.kg;
+        }
+    }
+    let road = road().info().total_mass;
+    let cup = cup().info().total_mass;
+    println!("removed {out:.0} kg, added {add:.0} kg: road car with driver {road:.1} kg -> race car with driver {cup:.1} kg (given as context: 925 kg)");
+    assert!((cup - road - (add - out)).abs() < 1.0);
+}
+
+#[test]
+fn engines_from_published_figures_and_volumetric_efficiency() {
+    // The road engine: published 69.9 kW at 5500 rpm and 138 Nm within 2 %.
+    for (e, name) in [(ch::road_engine(), "road"), (ch::cup_engine(), "race")] {
+        let wot = |rpm: f64| e.torque(rpm * RPM_TO_RADS, 1.0, 1.0);
+        let mut best = (0.0, 0.0);
+        let mut tq = (0.0, 0.0);
+        println!("{name} engine: rpm  torque Nm  power kW (bhp)");
+        for rpm in (1000..=7500).step_by(50) {
+            let t = wot(rpm as f64);
+            let pw = t * rpm as f64 * RPM_TO_RADS / 1e3;
+            if rpm % 500 == 0 {
+                println!("  {rpm}  {t:5.1}  {pw:5.1} ({:.0})", pw / 0.7457);
+            }
+            if rpm as f64 <= e.limiter_rpm {
+                if pw > best.0 {
+                    best = (pw, rpm as f64);
+                }
+                if t > tq.0 {
+                    tq = (t, rpm as f64);
+                }
+            }
+        }
+        println!(
+            "  peak power {:.1} kW ({:.0} bhp) at {:.0} rpm, peak torque {:.1} Nm at {:.0} rpm, limit {:.0} rpm (mean piston speed {:.1} m/s)",
+            best.0,
+            best.0 / 0.7457,
+            best.1,
+            tq.0,
+            tq.1,
+            e.limiter_rpm,
+            2.0 * ch::STROKE * e.limiter_rpm / 60.0
+        );
+        if name == "road" {
+            assert!((best.0 / ch::ROAD_POWER_KW - 1.0).abs() < 0.02, "{best:?}");
+            assert!((5000.0..=6000.0).contains(&best.1));
+            assert!((tq.0 / ch::ROAD_TORQUE_NM - 1.0).abs() < 0.02, "{tq:?}");
+        } else {
+            // From the VE model, not a target: 85-105 kW (a two-valve 1.6 with the
+            // production throttle body).
+            assert!((85.0..105.0).contains(&best.0), "{best:?}");
+            assert!(best.1 < e.limiter_rpm);
+        }
+    }
+    // The VE model's check: the road engine's published points give believable
+    // volumetric efficiencies (0.80-0.95 at peak torque, 0.75-0.90 at peak power) with the
+    // stated indicated efficiency and friction.
+    let ve_t = ch::road_volumetric_efficiency(ch::ROAD_TORQUE_NM, 4250.0);
+    let ve_p = ch::road_volumetric_efficiency(ch::ROAD_POWER_KW * 1e3 / (ch::ROAD_POWER_RPM * RPM_TO_RADS), ch::ROAD_POWER_RPM);
+    println!(
+        "VE model: road engine VE {ve_t:.3} at peak torque, {ve_p:.3} at peak power; indicated efficiency {:.3} at 9.5:1, {:.3} at 11.5:1; FMEP {:.2} bar at 5500 rpm, {:.2} at 7000",
+        ch::eta_ind(ch::CR_ROAD),
+        ch::eta_ind(ch::CR_CUP),
+        ch::fmep(5500.0) / 1e5,
+        ch::fmep(7000.0) / 1e5
+    );
+    assert!((0.80..0.95).contains(&ve_t) && (0.75..0.90).contains(&ve_p), "{ve_t} {ve_p}");
+    // What the context figure would need: 151 bhp at 7000 rpm (the highest speed this
+    // engine's specification reaches its power at) as VE at 11.5:1.
+    let t151 = 151.0 * 745.7 / (7000.0 * RPM_TO_RADS);
+    let ve151 = (t151 * 4.0 * std::f64::consts::PI / ch::DISPLACEMENT + ch::fmep(7000.0)) / (ch::eta_ind(ch::CR_CUP) * ch::AIR_DENSITY * ch::FUEL_LHV / ch::POWER_AFR);
+    println!("151 bhp at 7000 rpm would need {t151:.0} Nm there: VE {ve151:.2} at 11.5:1 (this specification's 0.90)");
+}
+
+/// Wheel poses at the given suspension travels.
+fn poses(car: &Car, s: [f64; 4]) -> [Isometry3<f64>; 4] {
+    car.wheel_poses_at(s, 0.0).expect("pose")
+}
+
+fn contact(p: &Isometry3<f64>, r: f64) -> Vector3<f64> {
+    let axis = p.rotation * Vector3::z();
+    let down = -Vector3::y() + axis * axis.y;
+    p.translation.vector + down.normalize() * r
+}
+
+/// Camber (negative top in) and toe (positive in) of a wheel [deg].
+fn camber_toe(p: &Isometry3<f64>, right: bool) -> (f64, f64) {
+    let axis = p.rotation * Vector3::z();
+    let fwd = p.rotation * Vector3::x();
+    let s = if right { 1.0 } else { -1.0 };
+    (-(s * axis.y).asin().to_degrees(), (-s * fwd.z.atan2(fwd.x)).to_degrees())
+}
+
+/// Rows of the right wheel of an axle against travel: heave (both wheels `s`) or roll
+/// (right `s`, left `-s`): (travel, camber, toe-in, half-track change, roll centre height
+/// (heave only), contact dz/dy).
+fn kin_curve(car: &Car, axle: usize, roll: bool, r: f64) -> Vec<(f64, f64, f64, f64, f64, f64)> {
+    let w = 2 * axle + 1;
+    let at = |s: f64| {
+        let mut v = [0.0; 4];
+        v[2 * axle] = if roll { -s } else { s };
+        v[w] = s;
+        poses(car, v)[w]
+    };
+    let c0 = contact(&at(0.0), r);
+    (-4..=4)
+        .map(|k| {
+            let s = 0.015 * k as f64;
+            let p = at(s);
+            let (cam, toe) = camber_toe(&p, true);
+            let c = contact(&p, r);
+            let h = 1e-4;
+            let dp = (contact(&at(s + h), r) - contact(&at(s - h), r)) / (2.0 * h);
+            let rc = c.y + c.z * dp.z / dp.y;
+            (s, cam, toe, c.z - c0.z, rc, dp.z / dp.y)
+        })
+        .collect()
+}
+
+#[test]
+fn twist_beam_kinematic_curves() {
+    let car = cup();
+    let r = ch::SLICK_RADIUS - 0.019;
+    let mut gains = Vec::new();
+    for (axle, name) in [(0, "front strut"), (1, "rear twist beam")] {
+        for roll in [false, true] {
+            if axle == 0 && roll {
+                // Independent: the right wheel's curve in roll is its heave curve.
+                gains.push(gains[0]);
+                continue;
+            }
+            let mode = if roll { "roll (right up, left down)" } else { "heave" };
+            println!("{name}, {mode}: travel mm, camber deg, toe-in deg, half-track change mm, roll centre mm, contact dz/dy");
+            let rows = kin_curve(&car, axle, roll, r);
+            for q in &rows {
+                println!("  {:+4.0}  {:+6.2}  {:+6.3}  {:+6.1}  {:6.0}  {:+.3}", 1e3 * q.0, q.1, q.2, 1e3 * q.3, 1e3 * q.4, q.5);
+            }
+            let (b, d, m) = (rows[6], rows[2], rows[4]);
+            let gain = (b.1 - d.1) / (1e3 * (b.0 - d.0));
+            let toe = (b.2 - d.2) / (1e3 * (b.0 - d.0));
+            println!("  camber {gain:+.4} deg/mm, toe {toe:+.4} deg/mm over ±30 mm; roll centre at ride height {:.0} mm", 1e3 * m.4);
+            gains.push((gain, toe, m.4));
+        }
+    }
+    // Rear, heave: the axle moves as a rigid trailing-arm pair about the bushes' line: no
+    // camber or toe change (below 0.002 deg/mm).
+    let (g, t, rc) = gains[2];
+    assert!(g.abs() < 0.002 && t.abs() < 0.002, "rear heave {g} {t}");
+    // Rear, roll: each half turns about the line from its bush to the beam's shear centre.
+    // Camber against the body in roll lies between a pair of trailing arms' (none: the
+    // wheels lean with the body) and a rigid axle's (all of the body's roll: 1/(track/2)
+    // rad per m of travel, 0.083 deg/mm, negative on the wheel in bump), by about the
+    // beam's position along the arms; here 0.01-0.06 deg/mm.
+    let (g_r, t_r, _) = gains[3];
+    let full = (1.0 / (ch::TRACK_REAR / 2.0)).to_degrees() / 1e3;
+    println!(
+        "rear roll camber {g_r:+.4} deg/mm = {:.2} of a rigid axle's {full:.4} (beam {:.0} mm behind the bushes on a {:.0} mm arm); roll steer {t_r:+.4} deg/mm toe-in on the wheel in bump; heave roll centre {:.0} mm",
+        -g_r / full,
+        150.0,
+        1e3 * (ch::BUSH.x + ch::WHEELBASE / 2.0).hypot(ch::BUSH.y - (ch::SLICK_RADIUS - 0.019)),
+        1e3 * rc
+    );
+    let beam = ch::channel_torsion_rate(ch::BEAM_WEB, ch::BEAM_FLANGE, ch::BEAM_WALL, ch::BEAM_LENGTH);
+    let bar = ch::bar_rate(ch::REAR_BAR, ch::BEAM_LENGTH);
+    let st_venant = 79.3e9 * (2.0 * ch::BEAM_FLANGE + ch::BEAM_WEB) * ch::BEAM_WALL.powi(3) / 3.0 / ch::BEAM_LENGTH;
+    println!(
+        "beam torsion: St Venant {:.0} Nm/rad, with the welded ends' warping restraint {beam:.0} Nm/rad; the race car's bar inside {bar:.0} Nm/rad; shear centre {:.0} mm above the web",
+        st_venant,
+        1e3 * ch::channel_shear_centre(ch::BEAM_WEB, ch::BEAM_FLANGE)
+    );
+    assert!((0.01..0.06).contains(&g_r.abs()), "{g_r}");
+    // Front strut: camber gain in bump negative, 0.005-0.05 deg/mm.
+    let (g_f, _, rc_f) = gains[0];
+    assert!((-0.05..-0.005).contains(&g_f), "{g_f}");
+    assert!((0.0..0.15).contains(&rc_f), "front roll centre {rc_f}");
+    // Rear roll centre: from the roll curve's contact slope (both wheels), between the
+    // ground and the bushes.
+    let rows = kin_curve(&car, 1, true, r);
+    let k = rows[4].5;
+    let rc_roll = k * ch::TRACK_REAR / 2.0 + 0.0;
+    println!("rear roll centre from the roll curve: {:.0} mm (contact dz/dy {k:+.3})", 1e3 * rc_roll);
+    assert!((0.10..0.40).contains(&rc_roll), "{rc_roll}");
+}
+
+// ---- Straight-line performance ---------------------------------------------------------
+
+/// Flat out from rest, shifting at `shift_rpm` up to `top`, with the throttle backed off to
+/// hold about 10 % slip on the driven front wheels. Returns the shifts (gear, rpm, km/h).
+fn drive_flat_out(car: &mut Car, t_end: f64, top: i32, shift_rpm: f64, mut each: impl FnMut(&Car, f64) -> bool) -> Vec<(i32, f64, f64)> {
+    let mut shifts = Vec::new();
+    let mut thr: f64 = 1.0;
+    let mut last = -1.0;
+    let mut t = 0.0;
+    while t < t_end {
+        let tl = *car.telemetry();
+        let k = tl.wheels[0].kappa.max(tl.wheels[1].kappa);
+        thr = (thr + 0.04 * (0.10 - k)).clamp(0.05, 1.0);
+        let mut c = Controls { throttle: thr, ..Default::default() };
+        if tl.rpm > shift_rpm && car.gear() >= 1 && car.gear() < top && t - last > 0.5 && idle(car) {
+            c.shift_up = true;
+            shifts.push((car.gear(), tl.rpm, tl.speed * 3.6));
+            last = t;
+        }
+        car.step(DT, &c);
+        t += DT;
+        if each(car, t) {
+            break;
+        }
+    }
+    shifts
+}
+
+fn car_rolling(trim: Trim, gear: i32, v: f64) -> Car {
+    let mut car = trim_car(trim);
+    for _ in 1..gear {
+        car.step(DT, &Controls { shift_up: true, ..Default::default() });
+        for _ in 0..600 {
+            car.step(DT, &Controls::default());
+        }
+    }
+    car.set_motion(Vector3::new(v, 0.0, 0.0), Vector3::zeros());
+    car
+}
+
+/// 0-100 km/h [s] and the top speed [km/h] with its engine speed, printing the gearing
+/// and the resistances at the top speed.
+fn performance(trim: Trim) -> (f64, f64, f64) {
+    let name = trim_name(trim);
+    let mut car = trim_car(trim);
+    let shift = car.params().engine.limiter_rpm - 300.0;
+    let mut t100 = None;
+    let shifts = drive_flat_out(&mut car, 40.0, 5, shift, |c, t| {
+        if t100.is_none() && c.telemetry().speed >= 100.0 / 3.6 {
+            t100 = Some(t);
+        }
+        t100.is_some()
+    });
+    let t100 = t100.expect("never reached 100 km/h");
+    let p = car.params().clone();
+    let r = tyre_radius(trim) - 0.012;
+    println!("{name}: gear  ratio  km/h at the limit {:.0} rpm (kinematic, r = {r:.3} m)  shift: rpm, km/h", p.engine.limiter_rpm);
+    for g in 1..=5 {
+        let v = p.engine.limiter_rpm * RPM_TO_RADS / p.driveline.overall_ratio(g).unwrap() * r * 3.6;
+        let s = shifts.iter().find(|s| s.0 == g);
+        println!("  {g}  {:.2}  {v:6.1}  {:?}", p.driveline.ratios[g as usize - 1], s.map(|s| (s.1.round(), (s.2 * 10.0).round() / 10.0)));
+    }
+    let mut best: (f64, f64, i32) = (0.0, 0.0, 0);
+    for top in [4, 5] {
+        let mut c = car_rolling(trim, top, 30.0);
+        drive_flat_out(&mut c, 90.0, top, 1e9, |_, _| false);
+        let v = c.telemetry().speed * 3.6;
+        println!("  top speed in {top}: {v:.1} km/h at {:.0} rpm", c.telemetry().rpm);
+        if v > best.0 {
+            best = (v, c.telemetry().rpm, top);
+        }
+    }
+    let v = best.0 / 3.6;
+    let q = 0.5 * p.aero.rho * v * v;
+    let drag = q * p.aero.cda;
+    let fz = car.info().total_mass * p.gravity - q * (p.aero.cla_front + p.aero.cla_rear);
+    let rr = 0.5 * fz * (p.tyre_front.rolling_resistance + p.tyre_rear.rolling_resistance);
+    println!(
+        "  at {:.1} km/h ({:.0} rpm in {}): drag {:.0} N ({:.1} kW), rolling resistance {:.0} N ({:.1} kW), total {:.1} kW at the wheels; 0-100 km/h {t100:.1} s",
+        best.0,
+        best.1,
+        best.2,
+        drag,
+        drag * v / 1e3,
+        rr,
+        rr * v / 1e3,
+        (drag + rr) * v / 1e3
+    );
+    (t100, best.0, best.1)
+}
+
+#[test]
+fn road_car_acceleration_and_top_speed() {
+    let (t100, top, rpm) = performance(Trim::Road);
+    println!("road car: 0-100 km/h {t100:.1} s (maker 10.9 s, measured 12.7 s), top speed {top:.1} km/h (published 178-180)");
+    // 0-100 km/h between the maker's figure less 10 % and the measured figure plus 10 %
+    // (the maker's best-case and a magazine's run with a different body); top speed
+    // within 5 % of 178 km/h, power-limited (below the limiter).
+    assert!((0.9 * ch::ROAD_0_100_MAKER..1.1 * ch::ROAD_0_100_MEASURED).contains(&t100), "{t100}");
+    assert!((top / ch::ROAD_TOP_SPEED_KMH - 1.0).abs() < 0.05, "{top}");
+    assert!(rpm < road().params().engine.limiter_rpm);
+}
+
+#[test]
+fn race_car_acceleration_and_top_speed() {
+    let (t100, top, rpm) = performance(Trim::Cup);
+    let lim = cup().params().engine.limiter_rpm;
+    println!("race car: 0-100 km/h {t100:.1} s, top speed {top:.1} km/h at {rpm:.0} rpm (limit {lim:.0}): {}", if rpm < lim - 50.0 { "power-limited" } else { "on the limiter (gearing-limited)" });
+    // Plausibility bands from the physics (no measured figures for this specification):
+    // 0-100 km/h 7.5-10 s (about 1000 kg on 95 kW through the front wheels); top speed
+    // 180-210 km/h.
+    assert!((7.5..10.0).contains(&t100), "{t100}");
+    assert!((180.0..210.0).contains(&top), "{top}");
+}
+
+/// Shortest stop from 100 km/h over constant pedals [m], and its pedal.
+fn braking(trim: Trim) -> (f64, f64) {
+    let mut best = (f64::INFINITY, 0.0);
+    for pedal in [0.5, 0.6, 0.7, 0.8, 0.9, 1.0] {
+        let mut car = trim_car(trim);
+        car.shift_neutral();
+        car.set_motion(Vector3::new(100.0 / 3.6, 0.0, 0.0), Vector3::zeros());
+        let x0 = car.cg_position();
+        let mut t = 0.0;
+        let mut locked = Vec::new();
+        while car.telemetry().speed > 0.05 && t < 15.0 {
+            car.step(DT, &Controls { brake: pedal, ..Default::default() });
+            for (w, wt) in car.telemetry().wheels.iter().enumerate() {
+                if wt.spin_speed.abs() < 0.5 && car.telemetry().speed > 3.0 && !locked.contains(&w) {
+                    locked.push(w);
+                }
+            }
+            t += DT;
+        }
+        let d = (car.cg_position() - x0).norm();
+        println!("{} pedal {pedal:.1}: {d:.1} m in {t:.2} s{}", trim_name(trim), if locked.is_empty() { String::new() } else { format!(", locked {locked:?}") });
+        if d < best.0 {
+            best = (d, pedal);
+        }
+    }
+    let car = trim_car(trim);
+    let (p, i) = (car.params(), car.info());
+    let share = p.brakes.front_max / (p.brakes.front_max + p.brakes.rear_max);
+    let a = (100.0f64 / 3.6).powi(2) / (2.0 * best.0 * 9.81);
+    let ideal = (WB / 2.0 + i.cg.x + i.cg.y * a) / WB;
+    println!(
+        "{}: best stop from 100 km/h {:.1} m at pedal {:.1} (mean {a:.2} g); brake torque {:.0} % front, ideal at {a:.2} g {:.0} %",
+        trim_name(trim),
+        best.0,
+        best.1,
+        100.0 * share,
+        100.0 * ideal
+    );
+    best
+}
+
+#[test]
+fn braking_from_100() {
+    // No published braking distance found for the road car: plausibility band 38-50 m
+    // (road tests of superminis of the time without ABS on 175/65 R14). Race car on
+    // slicks: 25-38 m (about 1.0-1.6 g mean, the slick's friction without downforce).
+    let (d_road, _) = braking(Trim::Road);
+    let (d_cup, _) = braking(Trim::Cup);
+    assert!((38.0..50.0).contains(&d_road), "{d_road}");
+    assert!((25.0..38.0).contains(&d_cup), "{d_cup}");
+}
+
+// ---- Handling -------------------------------------------------------------------------
+
+struct Sample {
+    lat_g: f64,
+    steer_less_ack: f64,
+    roll: f64,
+}
+
+/// Lateral acceleration in the ground plane, speed × yaw rate [g].
+fn centripetal_g(tl: &m7_physics::Telemetry) -> f64 {
+    (tl.speed * tl.yaw_rate / 9.81).abs()
+}
+
+fn slope(pts: &[(f64, f64)]) -> f64 {
+    let n = pts.len() as f64;
+    let (sx, sy) = pts.iter().fold((0.0, 0.0), |a, p| (a.0 + p.0, a.1 + p.1));
+    let (mx, my) = (sx / n, sy / n);
+    let num: f64 = pts.iter().map(|p| (p.0 - mx) * (p.1 - my)).sum();
+    let den: f64 = pts.iter().map(|p| (p.0 - mx).powi(2)).sum();
+    num / den
+}
+
+/// Constant radius (40 m, left), speed rising slowly; the steering held on the radius by
+/// a driver model on the path's curvature. Returns samples and the highest steady
+/// lateral g held on the radius.
+fn constant_radius(mut car: Car, radius: f64) -> (Vec<Sample>, f64) {
+    car.set_motion(Vector3::new(6.0, 0.0, 0.0), Vector3::zeros());
+    let rack_per_rad = car.params().steering.rack_per_rad;
+    let mut out = Vec::new();
+    let mut ie = 0.0;
+    let mut steer = -0.1;
+    let mut ay_avg = 0.0;
+    let mut ay_max: f64 = 0.0;
+    let mut t = 0.0;
+    let mut lost = 0.0;
+    while t < 160.0 {
+        let tl = *car.telemetry();
+        let target = 6.0 + 0.12 * t;
+        let e = target - tl.speed;
+        ie = (ie + e * DT).clamp(-2.0, 2.0);
+        // Steering: yaw rate onto speed / radius (left turn: positive yaw rate).
+        let want = tl.speed / radius;
+        steer = (steer - 0.6 * (want - tl.yaw_rate) * DT * 10.0).clamp(-1.0, 1.0);
+        let mut c = Controls { steer, throttle: (0.2 + 0.5 * e + 0.3 * ie).clamp(0.0, 1.0), ..Default::default() };
+        if tl.rpm > 6000.0 && car.gear() < 4 && idle(&car) {
+            c.shift_up = true;
+        }
+        car.step(DT, &c);
+        t += DT;
+        let tl = car.telemetry();
+        let on_radius = (tl.yaw_rate - tl.speed / radius).abs() < 0.03 * tl.speed / radius;
+        if t > 4.0 && idle(&car) && on_radius && (t * 1000.0).round() as i64 % 50 == 0 {
+            let ack = WB / radius;
+            out.push(Sample { lat_g: centripetal_g(tl), steer_less_ack: tl.road_wheel_angle.abs() - ack, roll: roll_pitch(&car).0 * tl.yaw_rate.signum() });
+        }
+        ay_avg += (centripetal_g(tl) - ay_avg) * DT / 1.0;
+        if on_radius {
+            ay_max = ay_max.max(ay_avg);
+            lost = 0.0;
+        } else if t > 10.0 {
+            lost += DT;
+            if lost > 3.0 {
+                break;
+            }
+        }
+        if car.fault().is_some() {
+            break;
+        }
+    }
+    let _ = rack_per_rad;
+    (out, ay_max)
+}
+
+/// Understeer gradient [deg/g], roll [deg/g] and limit [g] on the constant radius.
+fn cornering(car: Car, name: &str) -> (f64, f64, f64) {
+    let (pts, ay_max) = constant_radius(car, 40.0);
+    println!("{name}, 40 m radius: lat g, road-wheel steer less Ackermann deg, roll deg");
+    for p in pts.iter().step_by(200) {
+        println!("  {:.3}  {:+.3}  {:+.3}", p.lat_g, p.steer_less_ack.to_degrees(), p.roll.to_degrees());
+    }
+    let lin: Vec<_> = pts.iter().filter(|p| (0.1..0.5).contains(&p.lat_g)).collect();
+    let k = slope(&lin.iter().map(|p| (p.lat_g, p.steer_less_ack)).collect::<Vec<_>>()).to_degrees();
+    let roll = slope(&lin.iter().map(|p| (p.lat_g, p.roll)).collect::<Vec<_>>()).to_degrees();
+    println!("{name}: understeer gradient {k:.2} deg/g (road wheel, 0.1-0.5 g); roll {roll:.2} deg/g; limit on the radius {ay_max:.2} g");
+    (k, roll, ay_max)
+}
+
+#[test]
+fn steady_state_cornering_on_a_constant_radius() {
+    let (k_r, roll_r, ay_r) = cornering(road(), "road car");
+    let (k_c, roll_c, ay_c) = cornering(cup(), "race car");
+    // Bands (no measured figures): road car understeer 1-5 deg/g (front-drive cars of the
+    // time), roll 3-7 deg/g, limit 0.75-0.95 g; race car understeer 0.3-3 deg/g, roll
+    // 1-3 deg/g, limit 1.25-1.6 g.
+    assert!((1.0..5.0).contains(&k_r), "road understeer {k_r}");
+    assert!((3.0..7.0).contains(&roll_r), "road roll {roll_r}");
+    assert!((0.75..0.95).contains(&ay_r), "road limit {ay_r}");
+    assert!((0.3..3.0).contains(&k_c), "race understeer {k_c}");
+    assert!((1.0..3.0).contains(&roll_c), "race roll {roll_c}");
+    assert!((1.25..1.6).contains(&ay_c), "race limit {ay_c}");
+}
+
+/// Sideslip angle of the body at its origin [rad] (positive: velocity to the right of the
+/// heading).
+fn sideslip(car: &Car) -> f64 {
+    let v = car.chassis_pose().rotation.inverse() * car.velocity();
+    v.z.atan2(v.x)
+}
+
+/// The race car steady on a left turn at 0.1 of lock in 3rd, speed raised until the
+/// filtered lateral g reaches `ay`, then held for 4 s. Returns the car and its throttle.
+fn steady_at(ay_target: f64) -> (Car, f64) {
+    let mut car = car_rolling(Trim::Cup, 3, 12.0);
+    let steer = -0.1;
+    let mut target = 12.0;
+    let mut ie = 0.0;
+    let mut ay = 0.0;
+    let mut hold = 0.0;
+    let mut thr = 0.0;
+    let mut t = 0.0;
+    while hold < 4.0 && t < 200.0 {
+        let tl = *car.telemetry();
+        ay += (centripetal_g(&tl) - ay) * DT / 1.0;
+        if ay < ay_target && hold == 0.0 {
+            target += 0.10 * DT;
+        } else {
+            hold += DT;
+        }
+        let e = target - tl.speed;
+        ie = (ie + e * DT).clamp(-2.0, 2.0);
+        thr = (0.2 + 0.5 * e + 0.3 * ie).clamp(0.0, 1.0);
+        car.step(DT, &Controls { steer, throttle: thr, ..Default::default() });
+        t += DT;
+    }
+    (car, thr)
+}
+
+/// Lift-off at about 0.9 of the limit: steady left turn, then the throttle shut for 3 s
+/// with the steering held. Reported as it comes out, not tuned.
+#[test]
+fn lift_off_near_the_limit() {
+    let limit = 1.29;
+    let (mut car, thr0) = steady_at(0.9 * limit);
+    let tl = *car.telemetry();
+    let (r0, v0, b0) = (tl.yaw_rate, tl.speed, sideslip(&car));
+    println!(
+        "steady: {:.1} km/h in {}, lateral {:.3} g, yaw rate {:+.3} rad/s, radius {:.1} m, sideslip {:+.2} deg, throttle {thr0:.2}",
+        3.6 * v0,
+        car.gear(),
+        centripetal_g(&tl),
+        r0,
+        v0 / r0.abs(),
+        b0.to_degrees()
+    );
+    assert!(centripetal_g(&tl) > 0.8 * limit);
+    let mut peak: f64 = 0.0;
+    let mut beta_max: f64 = 0.0;
+    println!("after lift-off: t s, km/h, lat g, yaw rate rad/s, curvature / steady, sideslip deg");
+    for i in 0..3000 {
+        car.step(DT, &Controls { steer: -0.1, ..Default::default() });
+        let tl = car.telemetry();
+        let ratio = (tl.yaw_rate / tl.speed.max(0.5)) / (r0 / v0);
+        peak = peak.max(ratio);
+        beta_max = beta_max.max(sideslip(&car).abs());
+        if i % 250 == 249 {
+            println!("  {:.2}  {:5.1}  {:+.3}  {:+.3}  {:.3}  {:+.2}", (i + 1) as f64 * DT, 3.6 * tl.speed, centripetal_g(tl), tl.yaw_rate, ratio, sideslip(&car).to_degrees());
+        }
+    }
+    println!("peak curvature ratio {peak:.3} (above 1: the car tightens its line); largest sideslip {:.1} deg; spun: {}", beta_max.to_degrees(), beta_max > 20f64.to_radians());
+    assert_eq!(car.fault(), None);
+}
+
+/// Trail braking: straight at 100 km/h in 3rd, brake for 1.0 s, then turn in (0.12 of
+/// lock, left, over 0.3 s) while the brake is released over 1.0 s, then a light throttle.
+#[test]
+fn trail_braking_into_a_corner() {
+    for pedal in [0.4, 0.55, 0.7] {
+        let mut car = car_rolling(Trim::Cup, 3, 100.0 / 3.6);
+        let mut beta_max: f64 = 0.0;
+        let mut ratio_max: f64 = 0.0;
+        println!("trail braking, pedal {pedal:.2}: t s, km/h, brake, lat g, yaw rate rad/s, sideslip deg");
+        for i in 0..4500 {
+            let t = i as f64 * DT;
+            let steer = if t < 1.0 { 0.0 } else { -0.12 * ((t - 1.0) / 0.3).min(1.0) };
+            let brake = if t < 1.0 { pedal } else { pedal * (1.0 - (t - 1.0) / 1.0).max(0.0) };
+            let throttle = if t > 2.0 { 0.3 } else { 0.0 };
+            car.step(DT, &Controls { steer, brake, throttle, ..Default::default() });
+            let tl = car.telemetry();
+            let beta = sideslip(&car);
+            beta_max = beta_max.max(beta.abs());
+            if t > 1.1 && tl.speed > 2.0 {
+                let kin = tl.speed * tl.road_wheel_angle.abs() / WB;
+                if kin > 0.05 {
+                    ratio_max = ratio_max.max(tl.yaw_rate.abs() / kin);
+                }
+            }
+            if i % 300 == 299 {
+                println!("  {:.1}  {:5.1}  {:.2}  {:+.3}  {:+.3}  {:+.2}", t, tl.speed * 3.6, brake, centripetal_g(tl), tl.yaw_rate, beta.to_degrees());
+            }
+        }
+        println!("  pedal {pedal:.2}: largest yaw rate / kinematic {ratio_max:.2}, largest sideslip {:.1} deg, spun: {}", beta_max.to_degrees(), beta_max > 20f64.to_radians());
+        assert_eq!(car.fault(), None);
+    }
+}
+
+/// Out of a tight corner with the open differential: steady on a hairpin (0.5 of lock,
+/// left) at about 30 km/h in 2nd, then full throttle with the steering held. The inside
+/// front wheel, unloaded by the roll, spins up; the open differential holds the outside
+/// wheel's torque to the inside one's.
+#[test]
+fn inside_front_wheel_spins_out_of_a_hairpin() {
+    let mut car = car_rolling(Trim::Cup, 2, 8.0);
+    let steer = -0.5;
+    for i in 0..6000 {
+        let v = car.telemetry().speed;
+        let thr = (0.25 + 0.4 * (8.5 - v)).clamp(0.0, 1.0);
+        car.step(DT, &Controls { steer, throttle: thr, ..Default::default() });
+        let _ = i;
+    }
+    let tl = *car.telemetry();
+    println!(
+        "hairpin: {:.1} km/h in {}, radius {:.1} m, lateral {:.2} g; front loads inner/outer {:.0}/{:.0} N",
+        tl.speed * 3.6,
+        car.gear(),
+        tl.speed / tl.yaw_rate.abs(),
+        centripetal_g(&tl),
+        tl.wheels[0].fz,
+        tl.wheels[1].fz
+    );
+    // Left turn: the inside front is the left (0).
+    let mut k_in: f64 = 0.0;
+    let mut k_out: f64 = 0.0;
+    let v0 = tl.speed;
+    println!("full throttle: t s, km/h, rpm, inner/outer front slip, inner/outer front Fx N, inner front Fz N, long g");
+    for i in 0..1500 {
+        car.step(DT, &Controls { steer, throttle: 1.0, ..Default::default() });
+        let tl = car.telemetry();
+        k_in = k_in.max(tl.wheels[0].kappa);
+        k_out = k_out.max(tl.wheels[1].kappa);
+        if i % 150 == 149 {
+            println!(
+                "  {:.2}  {:5.1}  {:4.0}  {:+.3}/{:+.3}  {:5.0}/{:5.0}  {:5.0}  {:+.2}",
+                (i + 1) as f64 * DT,
+                tl.speed * 3.6,
+                tl.rpm,
+                tl.wheels[0].kappa,
+                tl.wheels[1].kappa,
+                tl.wheels[0].fx,
+                tl.wheels[1].fx,
+                tl.wheels[0].fz,
+                tl.long_g
+            );
+        }
+    }
+    let dv = (car.telemetry().speed - v0) * 3.6;
+    println!("largest slip: inner front {k_in:.2}, outer front {k_out:.2}; speed gained in 1.5 s {dv:.1} km/h");
+    // The inside wheel spins (slip above 0.25), the outside does not (below 0.10).
+    assert!(k_in > 0.25 && k_out < 0.10, "{k_in} {k_out}");
+    assert_eq!(car.fault(), None);
+}
+
+/// Steering sign and the road car's turning circle against the published 10.3 m.
+#[test]
+fn steering_sign_and_turning_circle() {
+    let mut car = cup();
+    car.set_motion(Vector3::new(8.0, 0.0, 0.0), Vector3::zeros());
+    let z0 = car.cg_position().z;
+    for _ in 0..2000 {
+        car.step(DT, &Controls { steer: 0.3, throttle: 0.3, ..Default::default() });
+    }
+    let dz = car.cg_position().z - z0;
+    let r = car.telemetry().yaw_rate;
+    println!("steer +0.3 for 2 s at 8 m/s: yaw rate {r:+.3} rad/s, lateral displacement {dz:+.2} m (+Z is right)");
+    assert!(r < -0.05 && dz > 1.0);
+    let car = road();
+    let p = car.params();
+    let rack = p.steering.rack_travel * p.steering.rack_per_rad.signum();
+    let lock = car.wheel_poses_at([0.0; 4], rack).expect("full lock pose");
+    let steer = |w: &Isometry3<f64>| {
+        let f = w.rotation * Vector3::x();
+        (-f.z.atan2(f.x)).to_degrees()
+    };
+    let (sl, sr) = (steer(&lock[0]), steer(&lock[1]));
+    let outer = sl.abs().min(sr.abs()).to_radians();
+    let circle = 2.0 * (WB / outer.sin() + 0.5 * 0.155);
+    let turns = 2.0 * p.steering.rack_travel / p.steering.rack_per_rad.abs() / std::f64::consts::TAU;
+    println!("full lock: road wheels {sl:+.1} / {sr:+.1} deg, turning circle {circle:.2} m (published 10.3 m), {turns:.2} turns lock to lock");
+    // Within 5 % (the rack travel was set from it: a consistency check).
+    assert!((circle / ch::TURNING_CIRCLE - 1.0).abs() < 0.05, "{circle}");
+}
+
+/// A car with no damping and no friction anywhere it can be switched off, in free fall,
+/// rigid body, spinning so every suspension coordinate moves (the twist beam both in heave
+/// and in roll).
+fn conservative(strut_mu: f64) -> Car {
+    let mut p = CarParams::cup_hatchback();
+    for co in [&mut p.front_coilover, &mut p.rear_coilover] {
+        co.bump_damping = 0.0;
+        co.rebound_damping = 0.0;
+    }
+    if let Suspension::MacPherson(m) = &mut p.front.suspension {
+        m.friction.mu = strut_mu;
+    }
+    p.modal_damping = 0.0;
+    p.n_flex = 0;
+    p.aero.cda = 0.0;
+    p.aero.cla_front = 0.0;
+    p.aero.cla_rear = 0.0;
+    p.start_gear = 0;
+    let mut car = Car::new(p);
+    let pose = car.chassis_pose();
+    car.set_pose(pose.translation.vector + Vector3::new(0.0, 30.0, 0.0), pose.rotation);
+    car.set_motion(Vector3::zeros(), Vector3::new(1.2, 0.0, 0.5));
+    car
+}
+
+#[test]
+fn energy_is_conserved_with_the_twist_beam() {
+    let e = |c: &Car| c.energy() + c.stored_energy();
+    let mut car = conservative(0.0);
+    let e0 = e(&car);
+    let (mut lo, mut hi) = (e0, e0);
+    let (mut d_min, mut d_max) = (f64::INFINITY, f64::NEG_INFINITY);
+    for _ in 0..2000 {
+        car.step(DT, &Controls::default());
+        let v = e(&car);
+        lo = lo.min(v);
+        hi = hi.max(v);
+        let t = car.telemetry();
+        let d = t.wheels[3].travel - t.wheels[2].travel;
+        d_min = d_min.min(d);
+        d_max = d_max.max(d);
+    }
+    let swing = car.stored_energy();
+    println!(
+        "no damping: energy {e0:.3} J -> {:.3} J over 2 s (range {:.4} J; stored {swing:.1} J); rear travel difference (beam twist) {:+.1} to {:+.1} mm",
+        e(&car),
+        hi - lo,
+        1e3 * d_min,
+        1e3 * d_max
+    );
+    assert_eq!(car.fault(), None);
+    // The beam twists through the run (more than ±10 mm between the wheels).
+    assert!(d_max - d_min > 0.02, "{d_min} {d_max}");
+    // Over the closed cycles of the run: no energy gained beyond the integration's drift.
+    // This car's stiff springs swing only about 45 J, so the other cars' bound (0.25 % of
+    // the swing) is finer than the drift every car shows in this free fall (0.07-0.19 J
+    // for the other three at 1 ms, falling with the step): bound 1e-6 of the total energy
+    // (about 0.3 J), and the same run at 0.5 ms printed beside it.
+    assert!(hi - e0 < 1e-6 * e0.abs(), "energy gain {}", hi - e0);
+    let mut fine = conservative(0.0);
+    let f0 = e(&fine);
+    let mut fhi = f0;
+    for _ in 0..4000 {
+        fine.step(0.5 * DT, &Controls::default());
+        fhi = fhi.max(e(&fine));
+    }
+    println!("same run at 0.5 ms: largest gain {:+.4} J (at 1 ms {:+.4} J)", fhi - f0, hi - e0);
+    // Strut friction on: never above the start by more than the conservative run's error,
+    // and ends below it.
+    let err = hi - e0;
+    let mut car = conservative(0.06);
+    let start = e(&car);
+    let mut top = start;
+    for _ in 0..2000 {
+        car.step(DT, &Controls::default());
+        top = top.max(e(&car));
+    }
+    let end = e(&car);
+    println!("with strut friction: {start:.3} J -> {end:.3} J (highest {:+.4} J above the start)", top - start);
+    assert!(top - start <= err + 1e-3);
+    assert!(end < start);
+}
+
+#[test]
+fn step_cost_against_the_other_cars() {
+    let run = |mut car: Car| {
+        let c = Controls { throttle: 0.6, steer: 0.2, ..Default::default() };
+        let n = 20_000;
+        let t0 = std::time::Instant::now();
+        for _ in 0..n {
+            car.step(DT, &c);
+        }
+        assert_eq!(car.fault(), None);
+        t0.elapsed().as_secs_f64() / n as f64 * 1e6
+    };
+    let roadster = run(Car::new(CarParams::roadster()));
+    let hatch = run(Car::new(CarParams::hatchback_4x4()));
+    let city = run(Car::new(CarParams::city_car()));
+    let this = run(cup());
+    println!("step cost: roadster {roadster:.1} µs, hatchback 4x4 {hatch:.1} µs, city car {city:.1} µs, cup hatchback {this:.1} µs; 1 kHz real time needs < 1000 µs");
+    assert!(std::env::var_os("M7_PERF_ASSERT").is_none() || this < 200.0);
+}
+
+#[test]
+fn rough_driving_stays_finite() {
+    let mut car = cup();
+    for i in 0..30_000 {
+        let t = i as f64 * DT;
+        let c = Controls {
+            steer: (t * 1.3).sin(),
+            throttle: if (t * 0.7).sin() > 0.0 { 1.0 } else { 0.0 },
+            brake: if (t * 0.7).sin() < -0.6 { 1.0 } else { 0.0 },
+            handbrake: if (t * 0.31).sin() > 0.95 { 1.0 } else { 0.0 },
+            clutch: if (t * 0.53).sin() > 0.9 { 1.0 } else { 0.0 },
+            shift_up: i % 4000 == 1000 && car.gear() < 4,
+            shift_down: i % 4000 == 3000,
+        };
+        car.step(DT, &c);
+    }
+    assert_eq!(car.fault(), None);
+    assert!(car.state().iter().all(|v| v.is_finite()));
+}
+
+/// Both tyre sets' force curves at half, nominal and twice the nominal load, and the
+/// slick's pressure dependence.
+#[test]
+fn tyre_curves_and_pressure() {
+    for set in TyreSet::ALL {
+        let (t, _) = set.tyres();
+        println!("{}: radial rate {:.0} kN/m, rolling resistance {:.4}", set.name(), t.k_radial / 1e3, t.rolling_resistance);
+        let mut peaks = Vec::new();
+        for r in [0.5, 1.0, 2.0] {
+            let fz = r * t.fz0;
+            let (k, a) = t.peak_slips(fz);
+            let peak = t.steady(fz, 0.0, a, 0.0).fy;
+            let peak_x = t.steady(fz, k, 0.0, 0.0).fx;
+            let c = t.cornering_stiffness(fz).to_radians() / fz;
+            println!(
+                "  {fz:.0} N: cornering {c:.3}/deg; lateral peak {:.1} deg, mu {:.3}; longitudinal peak {:.1} % slip, mu {:.3}",
+                a.to_degrees(),
+                peak / fz,
+                100.0 * k,
+                peak_x / fz
+            );
+            peaks.push((a.to_degrees(), peak / fz));
+        }
+        // Peaks later with load; friction falling with load.
+        assert!(peaks[0].0 < peaks[2].0 && peaks[0].1 > peaks[2].1, "{peaks:?}");
+        if set == TyreSet::Slick {
+            // Slick lateral peak 5-8 deg at the reference load (the module's basis).
+            assert!((5.0..8.0).contains(&peaks[1].0), "{peaks:?}");
+        }
+    }
+    let fz = 3500.0;
+    println!("slick against hot pressure: bar, cornering /deg, radial kN/m, rolling resistance");
+    let mut prev = 0.0;
+    for p in [1.6, 1.8, 1.9, 2.0, 2.2] {
+        let (t, _) = TyreSet::Slick.tyres_at(p, p);
+        let c = t.cornering_stiffness(fz).to_radians() / fz;
+        println!("  {p:.1}  {c:.3}  {:.0}  {:.4}", t.k_radial / 1e3, t.rolling_resistance);
+        assert!(c > prev);
+        prev = c;
+    }
+}
