@@ -35,6 +35,8 @@
 //!                                     puts the replay cursor S seconds back; `--size` sets
 //!                                     the window / screenshot size (default 1600x900)
 //! `7m --quality low|medium|high|auto` graphics quality for this run (see `quality`)
+//! `7m --touch`                       the touch controls off the device (on iOS always on;
+//!                                     see `touch`, `touch_view`)
 //! `7m --bench [S] [--bench-speed KMH] [--bench-off LIST] [--bench-stress] ...`
 //!                                     frame-rate measurement on autodrive, vsync off (see `bench`)
 //! `7m --replay [file.csv] [--raw]`    headless open-loop replay of a recorded drive
@@ -95,6 +97,8 @@ mod store;
 mod stream;
 mod structures_view;
 mod telemetry;
+mod touch;
+mod touch_view;
 mod tuning;
 mod vehicles;
 #[cfg(test)]
@@ -384,6 +388,7 @@ usage: 7m [options]
                         when the frame rate stays under 55 fps); saved from the drawer
   --bench [S]           measure the frame rate for S seconds (default 30) on autodrive,
                         vsync off, print the report and exit (docs/manual.md)
+  --touch               the touch controls (as on the iPad) on a touch screen
   --pad-debug           log controller connections, raw axes and buttons
   --ffb-test [--invert] play a short left / right force pulse on the wheel and exit
   --selftest            headless physics and input checks, no window
@@ -589,6 +594,9 @@ fn run(args: Vec<String>) {
             demo: args.iter().any(|a| a == "--demo-wheel"),
         },
     ))
+    .add_plugins(touch_view::TouchPlugin {
+        forced: args.iter().any(|a| a == "--touch"),
+    })
     .add_plugins(telemetry::TelemetryPlugin {
         open: args.iter().any(|a| a == "--telemetry") || rewind_s.is_some(),
         window_s: tele_window,

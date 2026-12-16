@@ -1,0 +1,839 @@
+//! Touch controls (pure, no Bevy systems): where the controls sit on the screen, which
+//! finger holds which control, and what the fingers ask of the car this frame.
+//!
+//! Positions are logical points (on the iPad 1 pt = 2 px), origin top-left, y down.
+//! Steering goes through the stick law and the pedals through the analogue pedal path
+//! (`shaping`), both linear: no response curve, and no flick steering while a finger steers.
+
+use crate::shaping::RawInput;
+use bevy::math::{Rect, Vec2};
+
+/// Finger travel from the touch-down point for full lock [pt]. Estimate: a comfortable
+/// thumb sweep on an 11-inch screen (about 19 mm each way at the iPad's 148 pt per inch).
+pub const STEER_FULL_PT: f32 = 110.0;
+/// Pedal width [pt]. Estimate: a thumb pad with room to slide, about 16 mm.
+pub const PEDAL_W: f32 = 96.0;
+/// Pedal height, the whole travel 0..1 [pt]. Estimate: a thumb's reach up the right edge
+/// without the hand moving, about 43 mm.
+pub const PEDAL_H: f32 = 250.0;
+/// Gap between neighbouring controls [pt]. Estimate: enough that a thumb on one does not
+/// land on the next.
+pub const PEDAL_GAP: f32 = 12.0;
+/// Distance of the pedals from the screen edge (inside the safe area) [pt]. Estimate.
+pub const EDGE: f32 = 16.0;
+/// Height of the shift up / down buttons [pt]. Estimate.
+pub const SHIFT_H: f32 = 72.0;
+/// Height of the handbrake bar [pt]. Estimate.
+pub const HANDBRAKE_H: f32 = 56.0;
+/// Side of a corner button (menu, help, camera, reset, pause) [pt]. Estimate, above the
+/// 44 pt minimum.
+pub const CORNER_BTN: f32 = 56.0;
+/// Gap between corner buttons [pt]. Estimate.
+pub const CORNER_GAP: f32 = 8.0;
+/// Distance of the corner buttons from the safe-area edges [pt]. Estimate.
+pub const CORNER_MARGIN: f32 = 12.0;
+/// Smallest touch target [pt]: Apple's Human Interface Guidelines, 44 x 44 pt.
+#[cfg_attr(not(test), allow(dead_code))] // (the layout test holds every control to it)
+pub const MIN_TARGET: f32 = 44.0;
+
+/// Safe-area insets [pt]: the screen strips the system keeps for itself.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Insets {
+    pub top: f32,
+    pub bottom: f32,
+    pub left: f32,
+    pub right: f32,
+}
+
+/// The insets of an iPad without a home button in landscape, used off the device
+/// (`--touch`); the device reads its own. Basis: the status bar is hidden
+/// (`UIStatusBarHidden` in `scripts/package-ios.sh`), so 0 at the top; 20 pt at the bottom
+/// for the home indicator (estimate, the figure such iPads report in landscape).
+pub const IPAD_LANDSCAPE_INSETS: Insets = Insets {
+    top: 0.0,
+    bottom: 20.0,
+    left: 0.0,
+    right: 0.0,
+};
+
+/// The corner buttons.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Button {
+    Menu,
+    Help,
+    Camera,
+    Reset,
+    Pause,
+}
+
+/// What a finger can hold.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Control {
+    Steer,
+    Throttle,
+    Brake,
+    ShiftUp,
+    ShiftDown,
+    Handbrake,
+    Button(Button),
+}
+
+/// Where the controls are on a screen of this size.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TouchLayout {
+    pub screen: Vec2,
+    pub steer: Rect,
+    pub throttle: Rect,
+    pub brake: Rect,
+    pub shift_up: Rect,
+    pub shift_down: Rect,
+    pub handbrake: Rect,
+    pub buttons: [(Button, Rect); 5],
+}
+
+/// The controls on a screen of `screen` points with these safe-area insets: pedals at the
+/// bottom right (throttle outboard), shift buttons above them, the handbrake above those;
+/// menu and help top left, camera, reset and pause top right; steering on the open left
+/// half below the corner buttons.
+pub fn layout(screen: Vec2, insets: Insets) -> TouchLayout {
+    let (w, h) = (screen.x, screen.y);
+    let right = w - insets.right - EDGE;
+    let bottom = h - insets.bottom - EDGE;
+    let throttle = Rect::new(right - PEDAL_W, bottom - PEDAL_H, right, bottom);
+    let brake_right = throttle.min.x - PEDAL_GAP;
+    let brake = Rect::new(brake_right - PEDAL_W, bottom - PEDAL_H, brake_right, bottom);
+    let shift_bottom = throttle.min.y - PEDAL_GAP;
+    let shift_up = Rect::new(
+        throttle.min.x,
+        shift_bottom - SHIFT_H,
+        throttle.max.x,
+        shift_bottom,
+    );
+    let shift_down = Rect::new(
+        brake.min.x,
+        shift_bottom - SHIFT_H,
+        brake.max.x,
+        shift_bottom,
+    );
+    let hb_bottom = shift_up.min.y - PEDAL_GAP;
+    let handbrake = Rect::new(
+        brake.min.x,
+        hb_bottom - HANDBRAKE_H,
+        throttle.max.x,
+        hb_bottom,
+    );
+
+    let top = insets.top + CORNER_MARGIN;
+    let btn = |x: f32| Rect::new(x, top, x + CORNER_BTN, top + CORNER_BTN);
+    let step = CORNER_BTN + CORNER_GAP;
+    let left = insets.left + CORNER_MARGIN;
+    let right_end = w - insets.right - CORNER_MARGIN;
+    let buttons = [
+        (Button::Menu, btn(left)),
+        (Button::Help, btn(left + step)),
+        (Button::Camera, btn(right_end - CORNER_BTN - 2.0 * step)),
+        (Button::Reset, btn(right_end - CORNER_BTN - step)),
+        (Button::Pause, btn(right_end - CORNER_BTN)),
+    ];
+    let steer = Rect::new(
+        insets.left,
+        top + CORNER_BTN + CORNER_GAP,
+        w / 2.0,
+        h - insets.bottom,
+    );
+    TouchLayout {
+        screen,
+        steer,
+        throttle,
+        brake,
+        shift_up,
+        shift_down,
+        handbrake,
+        buttons,
+    }
+}
+
+impl TouchLayout {
+    /// The control under `p`: corner buttons first, then the pedal column, then steering.
+    pub fn hit(&self, p: Vec2) -> Option<Control> {
+        if let Some((b, _)) = self.buttons.iter().find(|(_, r)| r.contains(p)) {
+            return Some(Control::Button(*b));
+        }
+        [
+            (self.throttle, Control::Throttle),
+            (self.brake, Control::Brake),
+            (self.shift_up, Control::ShiftUp),
+            (self.shift_down, Control::ShiftDown),
+            (self.handbrake, Control::Handbrake),
+            (self.steer, Control::Steer),
+        ]
+        .into_iter()
+        .find(|(r, _)| r.contains(p))
+        .map(|(_, c)| c)
+    }
+}
+
+/// A touch event's phase (Bevy's `Canceled` is passed in as `End`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Phase {
+    Start,
+    Move,
+    End,
+}
+
+/// What touches may do: drive, press only the corner buttons (paused), or nothing (a menu
+/// or the help picture is open and takes the touches).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Gate {
+    #[default]
+    Drive,
+    ButtonsOnly,
+    Off,
+}
+
+pub fn gate(menu_open: bool, help: bool, paused: bool) -> Gate {
+    if menu_open || help {
+        Gate::Off
+    } else if paused {
+        Gate::ButtonsOnly
+    } else {
+        Gate::Drive
+    }
+}
+
+fn allowed(c: Control, g: Gate) -> bool {
+    match g {
+        Gate::Drive => true,
+        Gate::ButtonsOnly => matches!(c, Control::Button(_)),
+        Gate::Off => false,
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Finger {
+    id: u64,
+    /// The control taken at touch-down, kept until the finger lifts (`None`: landed on
+    /// nothing, or its control was taken away by a stricter gate).
+    control: Option<Control>,
+    down: Vec2,
+    at: Vec2,
+}
+
+/// The fingers on the screen, in touch-down order, and the taps not yet reported.
+#[derive(Clone, Debug, Default)]
+pub struct TouchControls {
+    fingers: Vec<Finger>,
+    taps: TouchFrame,
+}
+
+impl TouchControls {
+    /// One touch event. A finger takes the control under its touch-down point (if `gate`
+    /// allows it) and keeps it wherever it slides until it lifts.
+    pub fn event(&mut self, id: u64, phase: Phase, pos: Vec2, layout: &TouchLayout, gate: Gate) {
+        match phase {
+            Phase::Start => {
+                // (A repeated id means its end was lost: the new touch replaces it.)
+                self.fingers.retain(|f| f.id != id);
+                let control = layout.hit(pos).filter(|c| allowed(*c, gate));
+                match control {
+                    Some(Control::ShiftUp) => self.taps.shift_up = true,
+                    Some(Control::ShiftDown) => self.taps.shift_down = true,
+                    Some(Control::Button(b)) => match b {
+                        Button::Menu => self.taps.menu = true,
+                        Button::Help => self.taps.help = true,
+                        Button::Camera => self.taps.camera = true,
+                        Button::Reset => self.taps.reset = true,
+                        Button::Pause => self.taps.pause = true,
+                    },
+                    _ => {}
+                }
+                self.fingers.push(Finger {
+                    id,
+                    control,
+                    down: pos,
+                    at: pos,
+                });
+            }
+            Phase::Move => {
+                if let Some(f) = self.fingers.iter_mut().find(|f| f.id == id) {
+                    f.at = pos;
+                }
+            }
+            Phase::End => self.fingers.retain(|f| f.id != id),
+        }
+    }
+
+    /// A new gate: fingers holding a control it forbids let go of it, and take nothing new
+    /// until they lift.
+    pub fn set_gate(&mut self, gate: Gate) {
+        for f in &mut self.fingers {
+            if f.control.is_some_and(|c| !allowed(c, gate)) {
+                f.control = None;
+            }
+        }
+    }
+
+    /// Every finger lets go (focus lost, app to the background).
+    // (Called on focus loss by the overlay's systems, which come with the overlay.)
+    #[allow(dead_code)]
+    pub fn clear(&mut self) {
+        self.fingers.clear();
+        self.taps = TouchFrame::default();
+    }
+
+    pub fn held(&self, c: Control) -> bool {
+        self.fingers.iter().any(|f| f.control == Some(c))
+    }
+
+    /// The newest finger holding `c`.
+    fn newest(&self, c: Control) -> Option<&Finger> {
+        self.fingers.iter().rev().find(|f| f.control == Some(c))
+    }
+
+    /// What the fingers ask for now, measured on `layout` (the current one, so a held
+    /// pedal follows a resized screen); the taps are reported once and cleared.
+    pub fn frame(&mut self, layout: &TouchLayout) -> TouchFrame {
+        let travel = |f: &Finger, r: Rect| ((r.max.y - f.at.y) / r.height()).clamp(0.0, 1.0) as f64;
+        let steer_f = self.newest(Control::Steer);
+        TouchFrame {
+            steer: steer_f.map(|f| ((f.at.x - f.down.x) / STEER_FULL_PT).clamp(-1.0, 1.0) as f64),
+            steer_points: steer_f.map(|f| (f.down, f.at)),
+            throttle: self
+                .newest(Control::Throttle)
+                .map(|f| travel(f, layout.throttle)),
+            brake: self.newest(Control::Brake).map(|f| travel(f, layout.brake)),
+            handbrake: self.held(Control::Handbrake),
+            ..std::mem::take(&mut self.taps)
+        }
+    }
+}
+
+/// What touch asks of the car this frame. Continuous values are `None` while no finger
+/// holds the control; the bools other than `handbrake` and `enabled` are one-frame taps.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct TouchFrame {
+    /// The touch layer is on (iOS or `--touch`), set by `track_touches`.
+    pub enabled: bool,
+    /// −1 (left) .. 1 (right).
+    pub steer: Option<f64>,
+    /// The steering finger's touch-down point and where it is now.
+    pub steer_points: Option<(Vec2, Vec2)>,
+    /// Pedal travel 0..1.
+    pub throttle: Option<f64>,
+    pub brake: Option<f64>,
+    pub handbrake: bool,
+    pub shift_up: bool,
+    pub shift_down: bool,
+    pub menu: bool,
+    pub help: bool,
+    pub camera: bool,
+    pub reset: bool,
+    pub pause: bool,
+}
+
+/// Merges touch into the raw input as the keyboard and pad blocks left it: steering as a
+/// stick (linear, the stick law), pedals as analogue triggers (linear), each only while a
+/// finger holds it and no key for that function is held. Returns true when touch steered.
+pub fn apply_to_raw(f: &TouchFrame, r: &mut RawInput, keys_steer: bool, keys_pedals: bool) -> bool {
+    let mut steered = false;
+    if let (Some(s), false) = (f.steer, keys_steer) {
+        r.steer = s;
+        r.stick_travel = Some(s);
+        r.analog_steer = true;
+        r.direct_steer = false;
+        steered = true;
+    }
+    if (f.throttle.is_some() || f.brake.is_some()) && !keys_pedals {
+        r.throttle = f.throttle.unwrap_or(0.0);
+        r.brake = f.brake.unwrap_or(0.0);
+        r.analog_pedals = true;
+        r.direct_pedals = false;
+    }
+    if f.handbrake {
+        r.handbrake = 1.0;
+    }
+    steered
+}
+
+/// Whether the overlay shows next frame: a touch shows it, other input (a key, a button,
+/// a stick) hides it, nothing leaves it as it is.
+// (Called by the overlay's show / hide system, which comes with the overlay.)
+#[allow(dead_code)]
+pub fn next_visible(visible: bool, touched: bool, other_input: bool) -> bool {
+    if touched {
+        true
+    } else if other_input {
+        false
+    } else {
+        visible
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::shaping::RawInput;
+    use bevy::math::Vec2;
+
+    const IPAD: Vec2 = Vec2::new(1180.0, 820.0);
+    const WIDE: Vec2 = Vec2::new(1280.0, 720.0); // 16:9
+
+    fn ipad() -> TouchLayout {
+        layout(IPAD, IPAD_LANDSCAPE_INSETS)
+    }
+
+    /// The point `frac` of the way up a pedal (0 = bottom, 1 = top), at its centre line.
+    fn on_pedal(r: bevy::math::Rect, frac: f32) -> Vec2 {
+        Vec2::new(r.center().x, r.max.y - frac * r.height())
+    }
+
+    fn close(a: Option<f64>, b: f64) -> bool {
+        a.is_some_and(|a| (a - b).abs() < 1e-6)
+    }
+
+    #[test]
+    fn layout_fits_and_targets_are_big_enough() {
+        for (s, i) in [(IPAD, IPAD_LANDSCAPE_INSETS), (WIDE, Insets::default())] {
+            let l = layout(s, i);
+            let all: Vec<bevy::math::Rect> =
+                [l.throttle, l.brake, l.shift_up, l.shift_down, l.handbrake]
+                    .into_iter()
+                    .chain(l.buttons.iter().map(|b| b.1))
+                    .collect();
+            for r in &all {
+                assert!(r.width() >= MIN_TARGET && r.height() >= MIN_TARGET, "{r:?}");
+                assert!(r.min.x >= i.left && r.max.x <= s.x - i.right, "{r:?}");
+                assert!(r.min.y >= i.top && r.max.y <= s.y - i.bottom, "{r:?}");
+            }
+            // Nothing overlaps (steering excluded: it is the open left half, checked below).
+            for (a, ra) in all.iter().enumerate() {
+                for rb in &all[a + 1..] {
+                    assert!(ra.intersect(*rb).is_empty(), "{ra:?} overlaps {rb:?}");
+                }
+            }
+            // Brake inboard of throttle, both PEDAL_H tall, shift buttons above the pedals,
+            // the handbrake above those.
+            assert!(l.brake.max.x <= l.throttle.min.x);
+            assert_eq!(l.throttle.height(), PEDAL_H);
+            assert_eq!(l.brake.height(), PEDAL_H);
+            assert!(l.shift_up.max.y <= l.throttle.min.y && l.handbrake.max.y <= l.shift_up.min.y);
+            assert!(l.shift_down.max.y <= l.brake.min.y && l.handbrake.max.y <= l.shift_down.min.y);
+            assert!(l.steer.max.x <= s.x / 2.0 + 0.01 && l.steer.max.x < l.brake.min.x);
+            // Steering starts below the corner buttons.
+            for (_, r) in l.buttons {
+                assert!(r.max.y <= l.steer.min.y);
+            }
+        }
+    }
+
+    #[test]
+    fn hit_finds_each_control() {
+        let l = ipad();
+        let mut cases = vec![
+            (l.steer, Control::Steer),
+            (l.throttle, Control::Throttle),
+            (l.brake, Control::Brake),
+            (l.shift_up, Control::ShiftUp),
+            (l.shift_down, Control::ShiftDown),
+            (l.handbrake, Control::Handbrake),
+        ];
+        cases.extend(l.buttons.iter().map(|(b, r)| (*r, Control::Button(*b))));
+        for (r, c) in cases {
+            assert_eq!(l.hit(r.center()), Some(c), "{c:?}");
+        }
+        // The five buttons are the five kinds, once each.
+        let kinds: Vec<Button> = l.buttons.iter().map(|b| b.0).collect();
+        for b in [
+            Button::Menu,
+            Button::Help,
+            Button::Camera,
+            Button::Reset,
+            Button::Pause,
+        ] {
+            assert_eq!(kinds.iter().filter(|k| **k == b).count(), 1, "{b:?}");
+        }
+        // The top-right corner above the pedals is open road: nothing.
+        assert_eq!(l.hit(Vec2::new(IPAD.x - 30.0, IPAD.y / 2.0 - 150.0)), None);
+    }
+
+    #[test]
+    fn steer_is_linear_from_touch_down() {
+        let l = ipad();
+        let mut t = TouchControls::default();
+        t.event(1, Phase::Start, Vec2::new(300.0, 500.0), &l, Gate::Drive);
+        assert!(close(t.frame(&l).steer, 0.0));
+        t.event(1, Phase::Move, Vec2::new(355.0, 500.0), &l, Gate::Drive);
+        let f = t.frame(&l);
+        assert!(close(f.steer, 0.5), "{f:?}");
+        assert_eq!(
+            f.steer_points,
+            Some((Vec2::new(300.0, 500.0), Vec2::new(355.0, 500.0)))
+        );
+        t.event(1, Phase::Move, Vec2::new(190.0, 500.0), &l, Gate::Drive);
+        assert!(close(t.frame(&l).steer, -1.0));
+    }
+
+    #[test]
+    fn steer_and_pedal_together() {
+        let l = ipad();
+        let mut t = TouchControls::default();
+        t.event(1, Phase::Start, Vec2::new(300.0, 500.0), &l, Gate::Drive);
+        t.event(2, Phase::Start, on_pedal(l.throttle, 0.75), &l, Gate::Drive);
+        t.event(1, Phase::Move, Vec2::new(355.0, 500.0), &l, Gate::Drive);
+        let f = t.frame(&l);
+        assert!(close(f.steer, 0.5), "{f:?}");
+        assert!(close(f.throttle, 0.75), "{f:?}");
+        assert_eq!(f.brake, None);
+    }
+
+    #[test]
+    fn slide_off_pedal_keeps_control() {
+        let l = ipad();
+        let mut t = TouchControls::default();
+        t.event(1, Phase::Start, on_pedal(l.throttle, 0.5), &l, Gate::Drive);
+        t.event(
+            1,
+            Phase::Move,
+            Vec2::new(200.0, l.throttle.min.y - 100.0),
+            &l,
+            Gate::Drive,
+        );
+        assert!(t.held(Control::Throttle));
+        assert!(close(t.frame(&l).throttle, 1.0));
+        t.event(
+            1,
+            Phase::Move,
+            Vec2::new(200.0, IPAD.y + 50.0),
+            &l,
+            Gate::Drive,
+        );
+        let f = t.frame(&l);
+        assert!(close(f.throttle, 0.0), "{f:?}");
+        assert_eq!(f.steer, None);
+    }
+
+    /// Steering, throttle and handbrake held, then all lifted with `lift`.
+    fn hold_three_then(lift: impl Fn(&mut TouchControls, &TouchLayout)) {
+        let l = ipad();
+        let mut t = TouchControls::default();
+        t.event(1, Phase::Start, Vec2::new(300.0, 500.0), &l, Gate::Drive);
+        t.event(2, Phase::Start, on_pedal(l.throttle, 0.9), &l, Gate::Drive);
+        t.event(3, Phase::Start, l.handbrake.center(), &l, Gate::Drive);
+        let f = t.frame(&l);
+        assert!(f.steer.is_some() && f.throttle.is_some() && f.handbrake);
+        lift(&mut t, &l);
+        let f = t.frame(&l);
+        assert_eq!(
+            (f.steer, f.throttle, f.brake, f.handbrake),
+            (None, None, None, false)
+        );
+        assert_eq!(f.steer_points, None);
+        for c in [Control::Steer, Control::Throttle, Control::Handbrake] {
+            assert!(!t.held(c));
+        }
+    }
+
+    #[test]
+    fn release_returns_none() {
+        hold_three_then(|t, l| {
+            t.event(1, Phase::End, Vec2::new(360.0, 500.0), l, Gate::Drive);
+            t.event(2, Phase::End, l.throttle.center(), l, Gate::Drive);
+            t.event(3, Phase::End, l.handbrake.center(), l, Gate::Drive);
+        });
+    }
+
+    #[test]
+    fn cancel_releases_like_end() {
+        // A touch the system takes away (Control Center, a call) ends as `Canceled`, which
+        // `track_touches` passes in as `End`, often at a point away from the control: the
+        // control lets go all the same.
+        hold_three_then(|t, l| {
+            for id in 1..=3 {
+                t.event(id, Phase::End, Vec2::ZERO, l, Gate::Drive);
+            }
+        });
+    }
+
+    #[test]
+    fn clear_releases_everything() {
+        hold_three_then(|t, _| t.clear());
+        // Edges queued before a clear are dropped too.
+        let l = ipad();
+        let mut t = TouchControls::default();
+        t.event(1, Phase::Start, l.shift_up.center(), &l, Gate::Drive);
+        t.clear();
+        assert_eq!(t.frame(&l), TouchFrame::default());
+    }
+
+    #[test]
+    fn newest_finger_steers() {
+        let l = ipad();
+        let mut t = TouchControls::default();
+        t.event(1, Phase::Start, Vec2::new(300.0, 500.0), &l, Gate::Drive);
+        t.event(1, Phase::Move, Vec2::new(355.0, 500.0), &l, Gate::Drive);
+        t.event(2, Phase::Start, Vec2::new(100.0, 300.0), &l, Gate::Drive);
+        // The second counts from its own anchor.
+        assert!(close(t.frame(&l).steer, 0.0));
+        t.event(2, Phase::Move, Vec2::new(72.5, 300.0), &l, Gate::Drive);
+        assert!(close(t.frame(&l).steer, -0.25));
+        // It lifts: the first counts again.
+        t.event(2, Phase::End, Vec2::new(72.5, 300.0), &l, Gate::Drive);
+        assert!(close(t.frame(&l).steer, 0.5));
+        // Pedals likewise: the newest finger on the throttle counts.
+        t.event(3, Phase::Start, on_pedal(l.throttle, 0.2), &l, Gate::Drive);
+        t.event(4, Phase::Start, on_pedal(l.throttle, 0.6), &l, Gate::Drive);
+        assert!(close(t.frame(&l).throttle, 0.6));
+        t.event(4, Phase::End, on_pedal(l.throttle, 0.6), &l, Gate::Drive);
+        assert!(close(t.frame(&l).throttle, 0.2));
+    }
+
+    #[test]
+    fn buttons_fire_once() {
+        let l = ipad();
+        let mut t = TouchControls::default();
+        t.event(1, Phase::Start, l.shift_up.center(), &l, Gate::Drive);
+        let f = t.frame(&l);
+        assert!(f.shift_up && !f.shift_down);
+        assert!(!t.frame(&l).shift_up, "still held, no second shift");
+        let menu = l.buttons.iter().find(|b| b.0 == Button::Menu).unwrap().1;
+        t.event(2, Phase::Start, menu.center(), &l, Gate::Drive);
+        assert!(t.frame(&l).menu);
+        assert!(!t.frame(&l).menu);
+        t.event(3, Phase::Start, l.handbrake.center(), &l, Gate::Drive);
+        for _ in 0..3 {
+            assert!(t.frame(&l).handbrake);
+        }
+        // Each button reports its own edge.
+        for (b, r) in l.buttons {
+            let mut t = TouchControls::default();
+            t.event(9, Phase::Start, r.center(), &l, Gate::Drive);
+            let f = t.frame(&l);
+            let got = [f.menu, f.help, f.camera, f.reset, f.pause];
+            assert_eq!(got.iter().filter(|x| **x).count(), 1, "{b:?}");
+            let want = match b {
+                Button::Menu => f.menu,
+                Button::Help => f.help,
+                Button::Camera => f.camera,
+                Button::Reset => f.reset,
+                Button::Pause => f.pause,
+            };
+            assert!(want, "{b:?}");
+        }
+        // Shift down too.
+        let mut t = TouchControls::default();
+        t.event(1, Phase::Start, l.shift_down.center(), &l, Gate::Drive);
+        let f = t.frame(&l);
+        assert!(f.shift_down && !f.shift_up);
+    }
+
+    #[test]
+    fn touch_in_gap_takes_nothing() {
+        let l = ipad();
+        let mut t = TouchControls::default();
+        let gap = Vec2::new(l.brake.max.x + PEDAL_GAP / 2.0, l.throttle.center().y);
+        assert_eq!(l.hit(gap), None);
+        t.event(1, Phase::Start, gap, &l, Gate::Drive);
+        t.event(1, Phase::Move, l.throttle.center(), &l, Gate::Drive);
+        let f = t.frame(&l);
+        assert_eq!((f.throttle, f.brake), (None, None));
+        assert!(!t.held(Control::Throttle));
+        // Between two corner buttons as well.
+        let a = l.buttons[0].1;
+        let b = l.buttons[1].1;
+        let between = Vec2::new((a.max.x + b.min.x) / 2.0, a.center().y);
+        assert_eq!(l.hit(between), None);
+        t.event(2, Phase::Start, between, &l, Gate::Drive);
+        t.event(2, Phase::Move, b.center(), &l, Gate::Drive);
+        assert_eq!(t.frame(&l), TouchFrame::default());
+    }
+
+    #[test]
+    fn gate_change_drops_held_controls() {
+        let l = ipad();
+        let mut t = TouchControls::default();
+        t.event(1, Phase::Start, on_pedal(l.throttle, 0.8), &l, Gate::Drive);
+        assert!(close(t.frame(&l).throttle, 0.8));
+        t.set_gate(Gate::Off);
+        assert_eq!(t.frame(&l).throttle, None);
+        t.set_gate(Gate::Drive);
+        t.event(1, Phase::Move, on_pedal(l.throttle, 0.9), &l, Gate::Drive);
+        assert_eq!(t.frame(&l).throttle, None, "the finger took nothing back");
+        t.event(2, Phase::Start, on_pedal(l.throttle, 0.4), &l, Gate::Drive);
+        assert!(close(t.frame(&l).throttle, 0.4), "a new finger works");
+        t.event(1, Phase::End, on_pedal(l.throttle, 0.9), &l, Gate::Drive);
+        assert!(close(t.frame(&l).throttle, 0.4));
+        // ButtonsOnly strips driving controls but keeps a held button.
+        let pause = l.buttons.iter().find(|b| b.0 == Button::Pause).unwrap().1;
+        t.event(3, Phase::Start, pause.center(), &l, Gate::Drive);
+        t.set_gate(Gate::ButtonsOnly);
+        assert!(t.held(Control::Button(Button::Pause)));
+        assert!(!t.held(Control::Throttle));
+    }
+
+    #[test]
+    fn buttons_only_gate() {
+        let l = ipad();
+        let mut t = TouchControls::default();
+        t.event(
+            1,
+            Phase::Start,
+            on_pedal(l.throttle, 0.5),
+            &l,
+            Gate::ButtonsOnly,
+        );
+        t.event(
+            2,
+            Phase::Start,
+            Vec2::new(300.0, 500.0),
+            &l,
+            Gate::ButtonsOnly,
+        );
+        t.event(3, Phase::Start, l.shift_up.center(), &l, Gate::ButtonsOnly);
+        t.event(4, Phase::Start, l.handbrake.center(), &l, Gate::ButtonsOnly);
+        let pause = l.buttons.iter().find(|b| b.0 == Button::Pause).unwrap().1;
+        t.event(5, Phase::Start, pause.center(), &l, Gate::ButtonsOnly);
+        let f = t.frame(&l);
+        assert_eq!(
+            f,
+            TouchFrame {
+                pause: true,
+                ..Default::default()
+            }
+        );
+        // Off: not even a button.
+        let mut t = TouchControls::default();
+        t.event(1, Phase::Start, pause.center(), &l, Gate::Off);
+        t.event(2, Phase::Start, on_pedal(l.throttle, 0.5), &l, Gate::Off);
+        assert_eq!(t.frame(&l), TouchFrame::default());
+    }
+
+    #[test]
+    fn layout_change_keeps_held_fingers() {
+        let l = ipad();
+        let mut t = TouchControls::default();
+        t.event(1, Phase::Start, Vec2::new(300.0, 500.0), &l, Gate::Drive);
+        t.event(1, Phase::Move, Vec2::new(355.0, 500.0), &l, Gate::Drive);
+        t.event(2, Phase::Start, on_pedal(l.throttle, 0.5), &l, Gate::Drive);
+        let w = layout(WIDE, Insets::default());
+        let f = t.frame(&w);
+        assert!(close(f.steer, 0.5), "{f:?}");
+        // The throttle finger measures its travel on the new throttle rect.
+        let y = l.throttle.max.y - 0.5 * l.throttle.height();
+        let want = ((w.throttle.max.y - y) / w.throttle.height()).clamp(0.0, 1.0) as f64;
+        assert!(close(f.throttle, want), "{f:?} want {want}");
+        // New touches hit the new layout.
+        t.event(3, Phase::Start, on_pedal(w.brake, 0.25), &w, Gate::Drive);
+        assert!(close(t.frame(&w).brake, 0.25));
+    }
+
+    #[test]
+    fn gate_rules() {
+        assert_eq!(gate(true, false, false), Gate::Off);
+        assert_eq!(gate(false, true, true), Gate::Off);
+        assert_eq!(gate(false, false, true), Gate::ButtonsOnly);
+        assert_eq!(gate(false, false, false), Gate::Drive);
+    }
+
+    #[test]
+    fn apply_to_raw_maps_linearly() {
+        let f = TouchFrame {
+            steer: Some(0.5),
+            throttle: Some(0.6),
+            handbrake: true,
+            ..Default::default()
+        };
+        let mut r = RawInput::default();
+        assert!(apply_to_raw(&f, &mut r, false, false));
+        assert_eq!(
+            (r.steer, r.stick_travel, r.analog_steer),
+            (0.5, Some(0.5), true)
+        );
+        assert_eq!(
+            (r.throttle, r.brake, r.analog_pedals, r.handbrake),
+            (0.6, 0.0, true, 1.0)
+        );
+        assert!(!r.direct_steer && !r.direct_pedals);
+    }
+
+    #[test]
+    fn keys_win_over_touch() {
+        let f = TouchFrame {
+            steer: Some(-0.7),
+            throttle: Some(0.3),
+            brake: Some(0.4),
+            ..Default::default()
+        };
+        // As the key block leaves it: right arrow and throttle key held.
+        let keys = RawInput {
+            steer: 1.0,
+            throttle: 1.0,
+            ..Default::default()
+        };
+        let mut r = keys;
+        assert!(!apply_to_raw(&f, &mut r, true, true));
+        assert_eq!(
+            (r.steer, r.analog_steer, r.stick_travel),
+            (keys.steer, false, None)
+        );
+        assert_eq!(
+            (r.throttle, r.brake, r.analog_pedals),
+            (keys.throttle, keys.brake, false)
+        );
+        // Keys on one function only: touch keeps the other.
+        let mut r = keys;
+        assert!(apply_to_raw(&f, &mut r, false, true));
+        assert_eq!((r.steer, r.throttle), (-0.7, 1.0));
+        let mut r = keys;
+        assert!(!apply_to_raw(&f, &mut r, true, false));
+        assert_eq!((r.steer, r.throttle, r.brake), (1.0, 0.3, 0.4));
+    }
+
+    #[test]
+    fn touch_overrides_pad_only_while_held() {
+        // As the pad block leaves it.
+        let pad = RawInput {
+            steer: 0.3,
+            stick_travel: Some(0.5),
+            analog_steer: true,
+            throttle: 0.2,
+            analog_pedals: true,
+            ..Default::default()
+        };
+        let mut r = pad;
+        assert!(!apply_to_raw(&TouchFrame::default(), &mut r, false, false));
+        assert_eq!(r, pad);
+        let mut r = pad;
+        let f = TouchFrame {
+            steer: Some(-0.4),
+            ..Default::default()
+        };
+        assert!(apply_to_raw(&f, &mut r, false, false));
+        let want = RawInput {
+            steer: -0.4,
+            stick_travel: Some(-0.4),
+            ..pad
+        };
+        assert_eq!(r, want);
+        // A pedal finger alone takes both pedals, the stick keeps steering.
+        let mut r = pad;
+        let f = TouchFrame {
+            brake: Some(0.5),
+            ..Default::default()
+        };
+        assert!(!apply_to_raw(&f, &mut r, false, false));
+        let want = RawInput {
+            throttle: 0.0,
+            brake: 0.5,
+            ..pad
+        };
+        assert_eq!(r, want);
+    }
+
+    #[test]
+    fn visibility_rules() {
+        assert!(next_visible(false, true, true)); // a touch wins
+        assert!(!next_visible(true, false, true)); // key / button / stick hides
+        assert!(next_visible(true, false, false));
+        assert!(!next_visible(false, false, false));
+    }
+}

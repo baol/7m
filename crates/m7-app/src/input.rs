@@ -48,6 +48,7 @@ pub(crate) fn gather_input(
     mut exit: MessageWriter<AppExit>,
     mut rstick_held: Local<bool>,
     choice: Res<crate::cars::CarChoice>,
+    touch: Res<crate::touch_view::TouchFrameRes>,
 ) {
     // Note mode: no driving, no shifts or resets queued, no toggles (the keys type the
     // notes); the wheel is still read so no button press is left over for afterwards.
@@ -156,6 +157,23 @@ pub(crate) fn gather_input(
             *rstick_held = false;
         }
     }
+
+    // Touch (iOS, `--touch`): steering and pedals while a finger holds them, over the pad;
+    // keys still win. Linear, through the stick law and the analogue pedal path, with no
+    // flick steering while a finger steers.
+    let touch_steer =
+        crate::touch::apply_to_raw(&touch.0, &mut r, key_left || key_right, key_thr || key_brk);
+    if touch_steer {
+        sim.0.shaper.flick = false;
+    }
+    if touch_steer || touch.0.throttle.is_some() || touch.0.brake.is_some() {
+        active = "touch".to_string();
+    }
+    up |= touch.0.shift_up;
+    down |= touch.0.shift_down;
+    reset |= touch.0.reset;
+    cam_next |= touch.0.camera;
+    help |= touch.0.help;
 
     if wheel.live_pad != live_pad {
         wheel.live_pad = live_pad;
@@ -297,7 +315,7 @@ pub(crate) fn gather_input(
     if help {
         flags.help = !flags.help;
     }
-    if just(Action::Pause) {
+    if just(Action::Pause) || touch.0.pause {
         flags.paused = !flags.paused;
     }
     if just(Action::Mute) {
