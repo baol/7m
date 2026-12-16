@@ -13,8 +13,9 @@ untouched on macOS, Linux, Windows and the web.
 
 1. **Touch driving**, multi-touch:
    - Left half of the screen: put a thumb down anywhere and slide sideways to steer. Travel
-     is measured from the touch-down point; full lock at about one thumb width (builder's
-     call, a tunable constant, starting near 110 pt). Release returns the steering to
+     is measured from the touch-down point; full lock at a set finger travel (builder's
+     call, a tunable constant, starting near 110 pt; 220 pt after the owner's test on the iPad
+     Air, 2026-12-16). Release returns the steering to
      centre through the existing self-centring of the shaping law.
    - Right edge: a tall throttle pedal and a brake pedal beside it (brake inboard of
      throttle). The finger's height on the pedal sets the pedal travel, 0 at the bottom of
@@ -106,7 +107,7 @@ untouched on macOS, Linux, Windows and the web.
   work, so the menu, pictures and self-test baseline include the cup hatchback.
 - **Touch response**: touch steering and pedals map linearly, without the gamepad's
   progressive curves. Basis: `shaping.rs` justifies those curves by short control travel
-  (about 1 cm of stick, 8 mm of trigger); a touch pedal of about 250 pt and a 110 pt drag
+  (about 1 cm of stick, 8 mm of trigger); a touch pedal of about 250 pt and a 220 pt drag
   have many times that travel, as a real pedal does. Flick steering is off for touch.
   Steering still goes through the stick law, pedals through the analog pedal path.
 - **Menu and pause**: opening the touch menu pauses the game; closing it resumes unless

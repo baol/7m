@@ -9,11 +9,11 @@ use crate::hud::HudRoot;
 use crate::shaping::RawInput;
 use bevy::math::{Rect, Vec2};
 
-/// Finger travel from the touch-down point for full lock [pt]. Estimate: a comfortable
-/// thumb sweep on an 11-inch screen, about 21 mm each way. (The mm figures here take the
-/// iPad Air 11-inch at Apple's published 264 pixels per inch, 2 pixels per point: 132 pt
-/// per inch.)
-pub const STEER_FULL_PT: f32 = 110.0;
+/// Finger travel from the touch-down point for full lock [pt]. Basis: the owner's test on
+/// the iPad Air 11-inch (2026-12-16): the first estimate, 110 pt, steered too sharply;
+/// 220 pt, about 42 mm each way, felt right. (The mm figures here take the iPad Air
+/// 11-inch at Apple's published 264 pixels per inch, 2 pixels per point: 132 pt per inch.)
+pub const STEER_FULL_PT: f32 = 220.0;
 /// Pedal width [pt]. Estimate: a thumb pad with room to slide, about 18.5 mm.
 pub const PEDAL_W: f32 = 96.0;
 /// Pedal height, the whole travel 0..1 [pt]. Estimate: a thumb's reach up the right edge
@@ -582,6 +582,8 @@ mod tests {
 
     const IPAD: Vec2 = Vec2::new(1180.0, 820.0);
     const WIDE: Vec2 = Vec2::new(1280.0, 720.0); // 16:9
+    /// Half lock to the right of a finger put down at x = 300.
+    const HALF_RIGHT: f32 = 300.0 + STEER_FULL_PT / 2.0;
 
     fn ipad() -> TouchLayout {
         layout(IPAD, IPAD_LANDSCAPE_INSETS)
@@ -684,15 +686,43 @@ mod tests {
         let mut t = TouchControls::default();
         t.event(1, Phase::Start, Vec2::new(300.0, 500.0), &l, Gate::Drive);
         assert!(close(t.frame(&l).steer, 0.0));
-        t.event(1, Phase::Move, Vec2::new(355.0, 500.0), &l, Gate::Drive);
+        t.event(
+            1,
+            Phase::Move,
+            Vec2::new(HALF_RIGHT, 500.0),
+            &l,
+            Gate::Drive,
+        );
         let f = t.frame(&l);
         assert!(close(f.steer, 0.5), "{f:?}");
         assert_eq!(
             f.steer_points,
-            Some((Vec2::new(300.0, 500.0), Vec2::new(355.0, 500.0)))
+            Some((Vec2::new(300.0, 500.0), Vec2::new(HALF_RIGHT, 500.0)))
         );
-        t.event(1, Phase::Move, Vec2::new(190.0, 500.0), &l, Gate::Drive);
+        t.event(
+            1,
+            Phase::Move,
+            Vec2::new(300.0 - STEER_FULL_PT, 500.0),
+            &l,
+            Gate::Drive,
+        );
         assert!(close(t.frame(&l).steer, -1.0));
+    }
+
+    /// The steering ring (radius `STEER_FULL_PT`, the full-lock travel) fits inside the
+    /// steering area on the full screens of the iPads in landscape (Apple's published
+    /// sizes): a thumb put down in the middle of it reaches full lock both ways on it. (On
+    /// the smallest windows `hud_place` names, 868 x 632 and 792 x 467, it does not: the
+    /// finger may slide past the area, it keeps steering.)
+    #[test]
+    fn full_lock_fits_in_the_steering_area() {
+        for s in [IPAD, Vec2::new(1133.0, 744.0), Vec2::new(1024.0, 768.0)] {
+            let st = layout(s, IPAD_LANDSCAPE_INSETS).steer;
+            assert!(
+                st.width() >= 2.0 * STEER_FULL_PT && st.height() >= 2.0 * STEER_FULL_PT,
+                "{s}: {st:?}"
+            );
+        }
     }
 
     #[test]
@@ -701,7 +731,13 @@ mod tests {
         let mut t = TouchControls::default();
         t.event(1, Phase::Start, Vec2::new(300.0, 500.0), &l, Gate::Drive);
         t.event(2, Phase::Start, on_pedal(l.throttle, 0.75), &l, Gate::Drive);
-        t.event(1, Phase::Move, Vec2::new(355.0, 500.0), &l, Gate::Drive);
+        t.event(
+            1,
+            Phase::Move,
+            Vec2::new(HALF_RIGHT, 500.0),
+            &l,
+            Gate::Drive,
+        );
         let f = t.frame(&l);
         assert!(close(f.steer, 0.5), "{f:?}");
         assert!(close(f.throttle, 0.75), "{f:?}");
@@ -811,14 +847,32 @@ mod tests {
         let l = ipad();
         let mut t = TouchControls::default();
         t.event(1, Phase::Start, Vec2::new(300.0, 500.0), &l, Gate::Drive);
-        t.event(1, Phase::Move, Vec2::new(355.0, 500.0), &l, Gate::Drive);
+        t.event(
+            1,
+            Phase::Move,
+            Vec2::new(HALF_RIGHT, 500.0),
+            &l,
+            Gate::Drive,
+        );
         t.event(2, Phase::Start, Vec2::new(100.0, 300.0), &l, Gate::Drive);
         // The second counts from its own anchor.
         assert!(close(t.frame(&l).steer, 0.0));
-        t.event(2, Phase::Move, Vec2::new(72.5, 300.0), &l, Gate::Drive);
+        t.event(
+            2,
+            Phase::Move,
+            Vec2::new(100.0 - STEER_FULL_PT / 4.0, 300.0),
+            &l,
+            Gate::Drive,
+        );
         assert!(close(t.frame(&l).steer, -0.25));
         // It lifts: the first counts again.
-        t.event(2, Phase::End, Vec2::new(72.5, 300.0), &l, Gate::Drive);
+        t.event(
+            2,
+            Phase::End,
+            Vec2::new(100.0 - STEER_FULL_PT / 4.0, 300.0),
+            &l,
+            Gate::Drive,
+        );
         assert!(close(t.frame(&l).steer, 0.5));
         // Pedals likewise: the newest finger on the throttle counts.
         t.event(3, Phase::Start, on_pedal(l.throttle, 0.2), &l, Gate::Drive);
@@ -953,7 +1007,13 @@ mod tests {
         let l = ipad();
         let mut t = TouchControls::default();
         t.event(1, Phase::Start, Vec2::new(300.0, 500.0), &l, Gate::Drive);
-        t.event(1, Phase::Move, Vec2::new(355.0, 500.0), &l, Gate::Drive);
+        t.event(
+            1,
+            Phase::Move,
+            Vec2::new(HALF_RIGHT, 500.0),
+            &l,
+            Gate::Drive,
+        );
         t.event(2, Phase::Start, on_pedal(l.throttle, 0.5), &l, Gate::Drive);
         let w = layout(WIDE, Insets::default());
         let f = t.frame(&w);
