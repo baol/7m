@@ -36,7 +36,9 @@
 //!                                     the window / screenshot size (default 1600x900)
 //! `7m --quality low|medium|high|auto` graphics quality for this run (see `quality`)
 //! `7m --touch`                       the touch controls off the device (on iOS always on;
-//!                                     see `touch`, `touch_view`)
+//!                                     see `touch`, `touch_view`); with `--screenshot` the
+//!                                     image is drawn at the iPad's 2 pixels a point
+//! `7m --touch --touch-menu`          the touch menu open at start (screenshots)
 //! `7m --bench [S] [--bench-speed KMH] [--bench-off LIST] [--bench-stress] ...`
 //!                                     frame-rate measurement on autodrive, vsync off (see `bench`)
 //! `7m --replay [file.csv] [--raw]`    headless open-loop replay of a recorded drive
@@ -113,7 +115,7 @@ mod wheel;
 mod world;
 
 use bevy::prelude::*;
-use bevy::render::view::screenshot::{save_to_disk, Screenshot, ScreenshotCaptured};
+use bevy::render::view::screenshot::{save_to_disk, ScreenshotCaptured};
 use bevy::window::{MonitorSelection, PresentMode, WindowMode, WindowResolution};
 use shaping::RawInput;
 use sim::Sim;
@@ -303,7 +305,7 @@ fn shot_list_driver(
                 list.flag.store(false, Ordering::SeqCst);
                 let flag = list.flag.clone();
                 commands
-                    .spawn(Screenshot::image(offscreen.0.clone()))
+                    .spawn(offscreen.screenshot())
                     .observe(save_to_disk(shot[0].clone()))
                     .observe(move |_: On<ScreenshotCaptured>| {
                         flag.store(true, Ordering::SeqCst);
@@ -392,7 +394,10 @@ usage: 7m [options]
                         when the frame rate stays under 55 fps); saved from the drawer
   --bench [S]           measure the frame rate for S seconds (default 30) on autodrive,
                         vsync off, print the report and exit (docs/manual.md)
-  --touch               the touch controls (as on the iPad) on a touch screen
+  --touch               the touch controls (as on the iPad) on a touch screen; a
+                        screenshot is drawn at 2 pixels a point, as on the iPad
+                        (--size 2360x1640 is the iPad Air 11-inch's screen)
+  --touch-menu          with --touch: the touch menu open at start (screenshots)
   --pad-debug           log controller connections, raw axes and buttons
   --ffb-test [--invert] play a short left / right force pulse on the wheel and exit
   --selftest            headless physics and input checks, no window
@@ -653,6 +658,22 @@ fn run(args: Vec<String>) {
             .in_set(Stage::Physics)
             .after(control::control_system),
     );
+    // `--touch-menu`: the touch menu opens as from a tap on its button, 30 frames before
+    // the screenshot's frame count ends (as `--rewind`), the car settled by then.
+    if touch_on && args.iter().any(|a| a == "--touch-menu") {
+        let at = frames.saturating_sub(30).max(1);
+        app.add_systems(
+            Update,
+            (move |mut n: Local<u32>, mut touch: ResMut<touch_view::TouchFrameRes>| {
+                *n += 1;
+                if *n == at {
+                    touch.0.menu = true;
+                }
+            })
+            .in_set(Stage::Input)
+            .after(touch_view::track_touches),
+        );
+    }
     // iOS controllers, read through GameController (gilrs has no iOS backend) into Bevy's
     // gamepad messages.
     #[cfg(target_os = "ios")]
@@ -841,6 +862,9 @@ fn run(args: Vec<String>) {
                 bench::egui_end.after(drawer::drawer_ui),
             );
     }
+    // The screenshot image's scale factor: the iPad's on the touch layer, so the HUD, the
+    // overlay and the menus are laid out in its points.
+    let shot_scale = camera::shot_scale(touch_on);
     if let Some(file) = arg_value(&args, "--shots") {
         let shots: Vec<[String; 4]> = std::fs::read_to_string(&file)
             .unwrap_or_default()
@@ -854,7 +878,7 @@ fn run(args: Vec<String>) {
             Some(bevy::render::render_resource::TextureFormat::Rgba8UnormSrgb),
         );
         let handle = app.world_mut().resource_mut::<Assets<Image>>().add(image);
-        app.insert_resource(camera::OffscreenTarget(handle));
+        app.insert_resource(camera::OffscreenTarget(handle, shot_scale));
         app.insert_resource(ShotList {
             shots,
             i: 0,
@@ -873,7 +897,7 @@ fn run(args: Vec<String>) {
             Some(bevy::render::render_resource::TextureFormat::Rgba8UnormSrgb),
         );
         let handle = app.world_mut().resource_mut::<Assets<Image>>().add(image);
-        app.insert_resource(camera::OffscreenTarget(handle));
+        app.insert_resource(camera::OffscreenTarget(handle, shot_scale));
         app.insert_resource(ScreenshotPlan {
             path,
             frames,
@@ -1003,7 +1027,7 @@ fn screenshot_driver(
             sim.0.ticks as f64 * sim::DT
         );
         commands
-            .spawn(Screenshot::image(offscreen.0.clone()))
+            .spawn(offscreen.screenshot())
             .observe(save_to_disk(plan.path.clone()))
             .observe(move |_: On<ScreenshotCaptured>| {
                 flag.store(true, std::sync::atomic::Ordering::SeqCst);

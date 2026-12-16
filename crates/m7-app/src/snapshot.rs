@@ -408,7 +408,7 @@ fn save(
     }
     // (An offscreen run has its picture in an image, not the window.)
     let shot = match offscreen {
-        Some(o) => Screenshot::image(o.0.clone()),
+        Some(o) => o.screenshot(),
         None => Screenshot::primary_window(),
     };
     let flag = captured.clone();
