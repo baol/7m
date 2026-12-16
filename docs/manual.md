@@ -810,6 +810,4 @@ This is 0.2: the first release with a real road and a Windows build.
 - The iPad build is not released and has been driven on one iPad Air 11-inch only; it
   has not been tried on an iPhone. On the iPad there is no setup tuning (no setup
   drawer), no steering wheel or force feedback, and, as on the computer, no controller
-  rumble. On iOS 27 the
-  app as built stops at launch: it needs the system's newer app lifecycle, which is
-  still being worked on.
+  rumble.

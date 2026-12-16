@@ -47,6 +47,18 @@ echo "== bundle"
 rm -rf "$APP"
 mkdir -p "$APP"
 cp "$BIN" "$APP/7m"
+# iOS 27 stops an app at launch when it was linked against the iOS 27 SDK and does not use
+# the UIScene life cycle, which winit 0.30 (under Bevy) does not. Until it does, the binary
+# is stamped as built with an earlier SDK (18.0), which the check leaves alone, so the system
+# runs it the old way: tried on an iPad with iOS 27 (2026-12-16). An App Store build would
+# need the real UIScene work. M7_IOS_SDK_STAMP=0 leaves the binary as linked.
+if [ "${M7_IOS_SDK_STAMP:-1}" != 0 ]; then
+  VT_PLATFORM=ios
+  [ "$KIND" = sim ] && VT_PLATFORM=iossim
+  xcrun vtool -set-build-version "$VT_PLATFORM" "$IPHONEOS_DEPLOYMENT_TARGET" 18.0 -replace \
+    -output "$APP/7m.stamped" "$APP/7m"
+  mv "$APP/7m.stamped" "$APP/7m"
+fi
 cp README.md CHANGELOG.md LICENSE-MIT LICENSE-APACHE SCENE-LICENCE.md "$APP/"
 
 # Icon: PNGs at the bundle root, named in CFBundleIcons (no asset catalog).

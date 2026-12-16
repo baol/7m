@@ -57,7 +57,8 @@
   drives as on the computer; its Menu button opens the touch menu (d-pad, A, B). `--touch`
   and `--touch-menu` show all this on a computer, for pictures. The new dependency is
   `objc2-game-controller`, iOS only. Driven on one iPad Air 11-inch; not tried on an
-  iPhone, and iOS 27 needs work still being done before the app starts there. The
+  iPhone. On iOS 27 the build script stamps the app with an earlier SDK version so that
+  it starts there (the scene life cycle is not done yet). The
   drawer's Car row now logs the change of car, as O does.
 - New default keys: the arrows or W A S D drive, Space is the handbrake, K or E shifts up
   and M or Q shifts down. The engine swap moved from E to L, the engine sound from M to V

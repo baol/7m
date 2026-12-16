@@ -51,6 +51,11 @@ Packages:
   version tag (`v*`) or when started by hand, and leaves a draft release with both
   AppImages, the dmg, the Windows zip and their SHA-256 sums. The Windows job runs the
   self-test on Windows.
+- Pull requests into main get one quick Linux job, `.github/workflows/ci.yml`: the
+  workspace build with warnings as errors, the tests, the self-test and a check that the
+  web build compiles. A newer push cancels the run in progress; it never runs on a
+  schedule. Estimate: about 25 min with a cold cache, 8-12 min with it, roughly $0.10-0.20
+  a run at Linux rates. iOS, macOS and Windows stay in `release.yml`.
 - The app icon is drawn by code: `cargo run --release -p m7-app --example make_icon --
   assets/icon-1024.png 1024`.
 
@@ -237,6 +242,9 @@ hidden: 60 fps is the floor. `xcrun devicectl device process launch --console --
 <device id> io.github.baol.m7` starts the app with its log in the terminal; a warning
 there that the window is not the screen means the touches may be offset.
 
-iOS 27: the app does not yet use UIKit's scene lifecycle, which iOS 27 requires, and stops
-at launch there. That work is open; until it lands, the build runs on earlier iOS versions
-only.
+iOS 27: the app does not use UIKit's scene life cycle (winit 0.30 has none), and iOS 27
+stops at launch an app linked against its own SDK without it. `scripts/package-ios.sh`
+therefore stamps the binary as built with the iOS 18 SDK (`xcrun vtool
+-set-build-version`), which the system runs the old way; this was tried on an iPad with
+iOS 27. `M7_IOS_SDK_STAMP=0` skips the stamp. An App Store build would need the real scene
+life cycle.
