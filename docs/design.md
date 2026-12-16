@@ -1650,11 +1650,14 @@ position, so the result does not depend on the order chunks are built in.
   from the earlier series' dimension sheet): 2.17 m wheelbase, 1.254 / 1.258 m tracks,
   145/80 R13 tyres, 0.18 m under the body. The cup hatchback (`cup_hatchback`) is a
   five-door supermini of about 2000 in club racing trim, on the road car's published
-  figures (3.833 m long, 1.634 m wide, 2.446 m wheelbase, 1.429 / 1.384 m tracks) lowered
-  40 mm to 1.294 m on white 13-inch wheels in slicks (0.51 m): its windscreen and door
-  windows are left open on a bare cabin with a roll cage and one seat, and each paint is
-  a two-tone livery (`cup_livery`) with plain white panels. It is a racing car:
-  `--show-vehicle` shows it, but it is not among the parked kinds (`KIND_TRY`).
+  figures (3.828 m long, 1.634 m wide, 1.320 m high, 2.446 m wheelbase, 1.429 / 1.384 m
+  tracks) and, for the rest, measured from one three-quarter view whose camera was
+  recovered from the two near wheels: white 13-inch wheels in slicks (0.50 m) close
+  under the arches, the lamps round the nose's corners as bands of the loft. Its
+  windscreen and door windows are left open on a bare cabin with a roll cage and one
+  seat, and each paint is a two-tone livery (`cup_livery`) with plain white panels. It is
+  a racing car: `--show-vehicle` shows it, but it is not among the parked kinds
+  (`KIND_TRY`).
 - *Never.* Within 12 m of a junction node (a road's end on another road's formation);
   within 6 m beyond the half width of a railway bridge, viaduct or portal (scenery), 7 m of
   the railway, 15 m of a level crossing's box, 4 m of a minor road or 10 m of its ends
