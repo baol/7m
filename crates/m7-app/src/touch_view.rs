@@ -468,8 +468,9 @@ fn shown(on: bool) -> Visibility {
 
 /// Places the overlay on the current layout and shows what is held. Positions are in
 /// points divided by the HUD scale, which `UiScale` multiplies back. Everything hides
-/// while the overlay is hidden; the driving controls also while paused or under a menu or
-/// the help picture, the corner buttons only under those (they cover the screen).
+/// while the overlay is hidden; the driving controls also while paused or under the menu,
+/// the corner buttons only under the menu (it covers the screen). Under the help picture
+/// every control shows, for its labels to sit on.
 #[allow(clippy::type_complexity)]
 pub fn draw_overlay(
     mode: Res<TouchMode>,
@@ -491,13 +492,17 @@ pub fn draw_overlay(
     >,
 ) {
     let g = current_gate(&menu, &flags);
+    // The help picture labels the controls where they are: they stay under it (touches
+    // still do nothing, the gate is off).
+    let help_picture = flags.help && !menu.open;
     let k = mode.scale;
     for (t, mut n, mut bg, mut border, mut v) in &mut nodes {
         let on = mode.visible
-            && match t.0 {
-                Control::Button(_) => g != Gate::Off,
-                _ => g == Gate::Drive,
-            };
+            && (help_picture
+                || match t.0 {
+                    Control::Button(_) => g != Gate::Off,
+                    _ => g == Gate::Drive,
+                });
         set(&mut *v, shown(on));
         let r = mode.layout.rect(t.0);
         set(&mut n.left, px(r.min.x / k));
@@ -974,12 +979,20 @@ mod tests {
         assert!(!shown(&mut app, Control::Handbrake));
         assert!(!shown(&mut app, Control::ShiftUp));
         assert!(shown(&mut app, Control::Button(Button::Pause)));
-        // Help open: nothing (the help picture covers the screen).
+        // Help open: every control, under the help's labels (they name what is there).
         app.world_mut().resource_mut::<UiFlags>().help = true;
+        app.update();
+        for c in all_controls(&app) {
+            assert!(shown(&mut app, c), "{c:?}");
+        }
+        // The menu open: nothing (the menu covers the screen).
+        app.world_mut().resource_mut::<UiFlags>().help = false;
+        app.world_mut().resource_mut::<TouchMenu>().open = true;
         app.update();
         for c in all_controls(&app) {
             assert!(!shown(&mut app, c), "{c:?}");
         }
+        app.world_mut().resource_mut::<TouchMenu>().open = false;
         // Driving again, but hidden by a key press: nothing.
         {
             let mut f = app.world_mut().resource_mut::<UiFlags>();

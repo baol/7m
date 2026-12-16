@@ -11,10 +11,12 @@ use crate::cars::CarKind;
 use crate::drawer::{ACCENT, DIM, PANEL, TEXT, WIDGET, YELLOW};
 use crate::scene::SceneId;
 use crate::sim::Sim;
+use crate::touch::{Button, TouchLayout};
 use crate::touch_view::{TouchFrameRes, TouchMode};
 use crate::{SimRes, UiCapture, UiFlags};
 use bevy::prelude::*;
 use bevy_egui::{egui, EguiContexts, EguiPrimaryContextPass};
+use std::path::{Path, PathBuf};
 
 /// A row of the menu.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -189,7 +191,8 @@ pub struct TouchMenuPlugin;
 
 impl Plugin for TouchMenuPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<TouchMenu>();
+        app.init_resource::<TouchMenu>()
+            .init_resource::<TouchHelp>();
         let enabled = app
             .world()
             .get_resource::<TouchMode>()
@@ -198,9 +201,15 @@ impl Plugin for TouchMenuPlugin {
         if enabled {
             app.add_systems(
                 EguiPrimaryContextPass,
-                (touch_menu_ui, replay_bar_ui)
+                (touch_menu_ui, touch_help_ui, replay_bar_ui)
                     .chain()
                     .after(crate::drawer::drawer_ui),
+            )
+            .add_systems(
+                Update,
+                help_state
+                    .in_set(crate::Stage::Input)
+                    .after(crate::input::gather_input),
             );
         }
     }
@@ -542,6 +551,362 @@ pub fn replay_bar_ui(
     Ok(())
 }
 
+// ---------------------------------------------------------------------------------------
+// The touch help picture
+
+/// A label for each touch control, on the control's rect: what it does, in a few words.
+pub fn help_labels(l: &TouchLayout) -> Vec<(Rect, &'static str)> {
+    let mut v = vec![
+        (l.steer, "steer: thumb down, slide sideways"),
+        (l.throttle, "throttle"),
+        (l.brake, "brake"),
+        (l.shift_up, "shift up"),
+        (l.shift_down, "shift down"),
+        (l.handbrake, "handbrake (hold)"),
+    ];
+    v.extend(l.buttons.iter().map(|&(b, r)| {
+        let t = match b {
+            Button::Menu => "menu: car, scene, replay",
+            Button::Help => "this help",
+            Button::Camera => "camera",
+            Button::Reset => "reset the car",
+            Button::Pause => "pause / replay",
+        };
+        (r, t)
+    }));
+    v
+}
+
+/// The touch layer's own small file: whether the help picture has been seen (it shows by
+/// itself on the first start only).
+pub fn touch_file() -> PathBuf {
+    crate::paths::dirs().config.join("touch.json")
+}
+
+/// Whether the help picture has been closed once (no file, or one that cannot be read:
+/// not seen, so it shows once more).
+pub fn load_help_seen(path: &Path) -> bool {
+    crate::store::read_to_string(path)
+        .ok()
+        .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+        .and_then(|v| v["help_seen"].as_bool())
+        .unwrap_or(false)
+}
+
+/// Notes that the help picture has been seen.
+pub fn save_help_seen(path: &Path) -> Result<(), String> {
+    if let Some(dir) = path.parent() {
+        crate::store::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    }
+    let text = serde_json::json!({ "help_seen": true }).to_string() + "\n";
+    crate::store::write(path, &text).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+/// The pause under the help: `help` shows, the game `paused`, and whether that pause is the
+/// help's own (`ours`). Help shown on a running game pauses it (its own pause); help gone
+/// ends only its own pause (one the player made stays); otherwise nothing changes.
+/// Returns (paused, ours).
+pub fn help_pause(help: bool, paused: bool, ours: bool) -> (bool, bool) {
+    if help && !paused {
+        (true, true)
+    } else if !help && ours {
+        (false, false)
+    } else {
+        (paused, ours)
+    }
+}
+
+/// The help picture's state on the touch layer: whether the pause is its own, and whether
+/// this is the first start's picture (closing it notes it as seen).
+#[derive(Resource, Default)]
+pub struct TouchHelp {
+    ours: bool,
+    first: bool,
+    /// The help showed last frame.
+    was: bool,
+}
+
+impl TouchHelp {
+    /// `first`: the help shows because this is the first start (`touch.json`).
+    pub fn first_start(first: bool) -> Self {
+        Self { first, ..default() }
+    }
+
+    /// Applies `help_pause` to the flags.
+    pub fn apply(&mut self, flags: &mut UiFlags) {
+        let (paused, ours) = help_pause(flags.help, flags.paused, self.ours);
+        if flags.paused != paused {
+            flags.paused = paused;
+        }
+        self.ours = ours;
+    }
+}
+
+/// Each frame on the touch layer, after the input (which opens and closes the help by H,
+/// F1 and the Help button) and before the physics: the game paused while the help shows,
+/// and the first start's picture noted as seen when it closes (not in tool runs).
+pub fn help_state(
+    mut flags: ResMut<UiFlags>,
+    mut help: ResMut<TouchHelp>,
+    choice: Res<crate::cars::CarChoice>,
+) {
+    if flags.frozen {
+        return;
+    }
+    if !flags.help && help.was && help.first {
+        help.first = false;
+        if choice.persist {
+            if let Err(e) = save_help_seen(&touch_file()) {
+                warn!("{e}");
+            }
+        }
+    }
+    help.was = flags.help;
+    help.apply(&mut flags);
+}
+
+/// Label text [pt]. Estimate: readable at arm's length on an 11-inch screen, between the
+/// menu's 15 pt section labels and its 20 pt items.
+const HELP_LABEL_PT: f32 = 16.0;
+/// Padding inside a label [pt]. Estimate.
+const HELP_PAD: egui::Vec2 = egui::vec2(10.0, 6.0);
+/// First row of the corner buttons' labels below the buttons, and the step between rows
+/// [pt]. Estimates: clear of the buttons, a label's height (16 pt text plus padding, 31 pt)
+/// and a gap.
+const HELP_ROW0: f32 = 30.0;
+const HELP_ROW_STEP: f32 = 40.0;
+/// Width of the outline round each control [pt]. Estimate, plainly visible.
+const HELP_OUTLINE: f32 = 2.0;
+/// Distance of the credits block from the screen edges and the pedal column [pt]: the
+/// pedals' edge distance (`touch::EDGE`).
+const HELP_EDGE: f32 = crate::touch::EDGE;
+/// Credits text [pt]: the PC help card's.
+const CREDITS_PT: f32 = 10.5;
+/// The scrim's darkness (alpha of 255): the PC help card's.
+const HELP_SCRIM: u8 = 120;
+/// Corner radius of the labels and panels [pt]: the look (estimate).
+const HELP_RADIUS: f32 = 8.0;
+/// The title's size and letter spacing [pt]: the look, as the PC card's "CONTROLS".
+const HELP_TITLE_PT: f32 = 15.0;
+const HELP_TITLE_SPACING: f32 = 3.0;
+/// Gap between the title and the closing line [pt]: the PC card's row spacing.
+const HELP_TITLE_GAP: f32 = 4.0;
+
+/// The help on the touch layer: the controls stay on screen under a dim scrim, each
+/// labelled where it is, with "tap anywhere to close"; a tap closes it. With a controller
+/// in use (the overlay hidden after a pad was used) it shows the controller's card instead,
+/// which B or A closes as well. The scene credits are on both.
+pub fn touch_help_ui(
+    mut contexts: EguiContexts,
+    mut flags: ResMut<UiFlags>,
+    mut mode: ResMut<TouchMode>,
+    menu: Res<TouchMenu>,
+    pads: Query<&Gamepad>,
+    wheel: Res<crate::wheel::WheelState>,
+    mut cap: ResMut<UiCapture>,
+) -> Result {
+    if !flags.help || flags.frozen || menu.open {
+        return Ok(());
+    }
+    let ctx = contexts.ctx_mut()?.clone();
+    let screen = ctx.content_rect();
+    let pad_card = !mode.visible && !pads.is_empty();
+    if !pad_card && !mode.visible {
+        // (Keys in use, no controller: the picture shows the controls it names.)
+        mode.visible = true;
+    }
+    let mut close = pads
+        .iter()
+        .any(|p| p.just_pressed(GamepadButton::East) || p.just_pressed(GamepadButton::South));
+
+    // The scrim (the PC help's dimming), and a tap on it anywhere closes. (A widget, not
+    // "any click": the release of the tap that opened the help, on the menu's Help row, is
+    // not a click on it.)
+    egui::Area::new(egui::Id::new("touch_help_scrim"))
+        .order(egui::Order::Middle)
+        .fixed_pos(screen.min)
+        .show(&ctx, |ui| {
+            ui.painter()
+                .rect_filled(screen, 0.0, egui::Color32::from_black_alpha(HELP_SCRIM));
+            close |= ui.allocate_rect(screen, egui::Sense::click()).clicked();
+        });
+
+    if pad_card {
+        pad_card_ui(&ctx, &wheel.keys);
+    } else {
+        labels_ui(&ctx, &mode);
+    }
+    if close {
+        flags.help = false;
+    }
+    cap.pointer = true;
+    Ok(())
+}
+
+/// The labels over the controls, the closing line and the credits.
+fn labels_ui(ctx: &egui::Context, mode: &TouchMode) {
+    let p = ctx.layer_painter(egui::LayerId::new(
+        egui::Order::Foreground,
+        egui::Id::new("touch_help_labels"),
+    ));
+    let er = |r: Rect| {
+        egui::Rect::from_min_max(egui::pos2(r.min.x, r.min.y), egui::pos2(r.max.x, r.max.y))
+    };
+    let pill = |at: egui::Pos2, align: egui::Align2, t: &str| {
+        let g = p.layout_no_wrap(
+            t.to_string(),
+            egui::FontId::proportional(HELP_LABEL_PT),
+            TEXT,
+        );
+        let r = align.anchor_size(at, g.size() + 2.0 * HELP_PAD);
+        p.rect(
+            r,
+            HELP_RADIUS,
+            PANEL,
+            egui::Stroke::new(1.0, ACCENT),
+            egui::StrokeKind::Inside,
+        );
+        p.galley(r.min + HELP_PAD, g, TEXT);
+    };
+    let l = &mode.layout;
+    let mid = l.screen.x / 2.0;
+    let mut left = Vec::new();
+    let mut right = Vec::new();
+    for (r, t) in help_labels(l) {
+        p.rect_stroke(
+            er(r),
+            HELP_RADIUS,
+            egui::Stroke::new(HELP_OUTLINE, ACCENT),
+            egui::StrokeKind::Inside,
+        );
+        if l.buttons.iter().any(|(_, b)| *b == r) {
+            if r.center().x < mid {
+                left.push((r, t));
+            } else {
+                right.push((r, t));
+            }
+        } else {
+            pill(er(r).center(), egui::Align2::CENTER_CENTER, t);
+        }
+    }
+    // The corner buttons' labels in rows below them, each on a line down from its button:
+    // the button nearest the middle on the first row, so no line crosses a label.
+    left.sort_by(|a, b| b.0.center().x.total_cmp(&a.0.center().x));
+    right.sort_by(|a, b| a.0.center().x.total_cmp(&b.0.center().x));
+    for (side, align) in [
+        (&left, egui::Align2::LEFT_CENTER),
+        (&right, egui::Align2::RIGHT_CENTER),
+    ] {
+        for (i, (r, t)) in side.iter().enumerate() {
+            let x = r.center().x;
+            let y = r.max.y + HELP_ROW0 + i as f32 * HELP_ROW_STEP;
+            p.line_segment(
+                [egui::pos2(x, r.max.y), egui::pos2(x, y)],
+                egui::Stroke::new(HELP_OUTLINE, ACCENT),
+            );
+            pill(egui::pos2(x, y), align, t);
+        }
+    }
+    // The title and how to close, between the two button clusters, level with the first
+    // rows of their labels (below the HUD's top bar and replay banner).
+    let top = l.buttons.iter().map(|(_, r)| r.max.y).fold(0.0, f32::max)
+        + HELP_ROW0
+        + HELP_ROW_STEP / 2.0;
+    let x0 = left.iter().map(|(r, _)| r.max.x).fold(0.0, f32::max);
+    let x1 = right
+        .iter()
+        .map(|(r, _)| r.min.x)
+        .fold(l.screen.x, f32::min);
+    let c = egui::pos2((x0 + x1) / 2.0, top);
+    let title = p.layout_job(crate::help::spaced(
+        "TOUCH CONTROLS",
+        HELP_TITLE_PT,
+        YELLOW,
+        HELP_TITLE_SPACING,
+    ));
+    let close = p.layout_no_wrap(
+        "tap anywhere to close".to_string(),
+        egui::FontId::proportional(HELP_LABEL_PT),
+        TEXT,
+    );
+    let w = title.size().x.max(close.size().x);
+    let h = title.size().y + HELP_TITLE_GAP + close.size().y;
+    let r = egui::Align2::CENTER_CENTER.anchor_size(c, egui::vec2(w, h) + 2.0 * HELP_PAD);
+    p.rect_filled(r, HELP_RADIUS, PANEL);
+    p.galley(
+        egui::pos2(c.x - title.size().x / 2.0, r.min.y + HELP_PAD.y),
+        title.clone(),
+        YELLOW,
+    );
+    p.galley(
+        egui::pos2(
+            c.x - close.size().x / 2.0,
+            r.min.y + HELP_PAD.y + title.size().y + HELP_TITLE_GAP,
+        ),
+        close,
+        TEXT,
+    );
+    // The scene credits (required attribution), bottom left, clear of the pedal column.
+    let left_x = mode.insets.left + HELP_EDGE;
+    let width = (l.brake.min.x - HELP_EDGE - left_x).max(crate::touch::MIN_TARGET);
+    let g = p.layout(
+        crate::help::CREDITS.to_string(),
+        egui::FontId::proportional(CREDITS_PT),
+        DIM,
+        width - 2.0 * HELP_PAD.x,
+    );
+    let bottom = l.screen.y - mode.insets.bottom - HELP_EDGE;
+    let r = egui::Rect::from_min_max(
+        egui::pos2(left_x, bottom - g.size().y - 2.0 * HELP_PAD.y),
+        egui::pos2(left_x + width, bottom),
+    );
+    p.rect_filled(r, HELP_RADIUS, PANEL);
+    p.galley(r.min + HELP_PAD, g, DIM);
+}
+
+/// The controller card's width [pt]: the PC card's 112 pt key column and the Menu row's
+/// text at the card's 13.5 pt, rounded up (measured on a render; estimate).
+const PAD_CARD_W: f32 = 580.0;
+
+/// The controller's card (`help::IOS_PAD`), centred, in the PC help card's look.
+fn pad_card_ui(ctx: &egui::Context, map: &crate::keymap::KeyMap) {
+    use crate::help::{Item, EDGE};
+    egui::Area::new(egui::Id::new("touch_help_pad"))
+        .order(egui::Order::Foreground)
+        .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
+        .interactable(false)
+        .show(ctx, |ui| {
+            egui::Frame::new()
+                .fill(crate::help::PANEL)
+                .stroke(egui::Stroke::new(1.0, EDGE))
+                .corner_radius(14.0)
+                .inner_margin(egui::Margin::symmetric(26, 20))
+                .show(ui, |ui| {
+                    ui.set_width(PAD_CARD_W);
+                    ui.spacing_mut().item_spacing = egui::vec2(6.0, 4.0);
+                    ui.horizontal(|ui| {
+                        ui.label(egui::RichText::new("7m").size(26.0).color(ACCENT).strong());
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            ui.label(egui::RichText::new("or tap to close").size(12.0).color(DIM));
+                            crate::help::keys(
+                                ui,
+                                // (Right to left: "B / A".)
+                                &[Item::Cap("A".into()), Item::Or, Item::Cap("B".into())],
+                            );
+                        });
+                    });
+                    ui.add_space(10.0);
+                    crate::help::section(ui, &crate::help::IOS_PAD, map);
+                    ui.add_space(14.0);
+                    ui.label(
+                        egui::RichText::new(crate::help::CREDITS)
+                            .size(CREDITS_PT)
+                            .color(DIM),
+                    );
+                });
+        });
+}
+
 /// The slider's least width [pt]: a target as wide as Apple's minimum (on a window too
 /// narrow for the bar, below about 900 pt, it is short).
 const MIN_SLIDER_W: f32 = crate::touch::MIN_TARGET;
@@ -647,8 +1012,94 @@ mod tests {
         m.open(&mut f);
         m.finish(MenuOutcome::Help, &mut f);
         assert!(!m.open && f.help);
-        // The menu's own pause is let go (help gates touch by itself, see `touch::gate`).
-        assert!(!f.paused);
+        // The menu lets its pause go; the help takes one of its own (`help_pause`, applied
+        // before the physics of the next frame), so the game stays paused under the help.
+        let mut h = TouchHelp::default();
+        h.apply(&mut f);
+        assert!(f.paused && h.ours);
+        // Closed (a tap): the help's pause ends.
+        f.help = false;
+        h.apply(&mut f);
+        assert!(!f.paused && !h.ours);
+    }
+
+    /// The iPad Air 11-inch in landscape [pt] (Apple's published screen size).
+    const IPAD: Vec2 = Vec2::new(1180.0, 820.0);
+
+    #[test]
+    fn every_control_has_a_label() {
+        use crate::touch::{layout, IPAD_LANDSCAPE_INSETS};
+        let l = layout(IPAD, IPAD_LANDSCAPE_INSETS);
+        let labels = help_labels(&l);
+        assert_eq!(labels.len(), 11);
+        let screen = Rect::new(0.0, 0.0, IPAD.x, IPAD.y);
+        for (r, t) in &labels {
+            assert!(!t.is_empty());
+            assert!(r.width() > 0.0 && r.height() > 0.0, "{t}");
+            assert!(
+                screen.contains(r.min) && screen.contains(r.max),
+                "{t}: {r:?}"
+            );
+        }
+        // One per control, on the control.
+        assert!(labels.contains(&(l.steer, "steer: thumb down, slide sideways")));
+        assert!(labels.contains(&(l.throttle, "throttle")));
+        assert!(labels.contains(&(l.handbrake, "handbrake (hold)")));
+        for (_, r) in l.buttons {
+            assert_eq!(labels.iter().filter(|(x, _)| *x == r).count(), 1);
+        }
+    }
+
+    #[test]
+    fn help_seen_round_trip() {
+        let dir = std::env::temp_dir().join(format!("m7-help-seen-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("touch.json");
+        assert!(!load_help_seen(&path), "no file: not seen");
+        save_help_seen(&path).unwrap();
+        assert!(load_help_seen(&path));
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap().trim(),
+            r#"{"help_seen":true}"#
+        );
+        // Unreadable: not seen (the picture shows once more).
+        std::fs::write(&path, "nonsense").unwrap();
+        assert!(!load_help_seen(&path));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn help_state_pauses_and_ends_the_first_start() {
+        use bevy::ecs::system::RunSystemOnce;
+        let mut w = World::new();
+        w.insert_resource(flags(false));
+        w.insert_resource(TouchHelp::first_start(true));
+        // (A tool run: nothing is saved.)
+        w.insert_resource(crate::cars::CarChoice { persist: false });
+        w.resource_mut::<UiFlags>().help = true;
+        w.run_system_once(help_state).unwrap();
+        assert!(w.resource::<UiFlags>().paused, "help pauses");
+        assert!(w.resource::<TouchHelp>().first);
+        w.resource_mut::<UiFlags>().help = false;
+        w.run_system_once(help_state).unwrap();
+        assert!(!w.resource::<UiFlags>().paused, "its pause ends with it");
+        assert!(
+            !w.resource::<TouchHelp>().first,
+            "the first picture is done"
+        );
+    }
+
+    #[test]
+    fn help_pauses_and_resumes_only_its_own_pause() {
+        assert_eq!(help_pause(true, false, false), (true, true));
+        assert_eq!(help_pause(false, true, true), (false, false));
+        assert_eq!(help_pause(false, true, false), (true, false)); // player's own pause stays
+                                                                   // Help over a pause the player made: kept, not taken over.
+        assert_eq!(help_pause(true, true, false), (true, false));
+        // Help still up and paused by it: nothing changes.
+        assert_eq!(help_pause(true, true, true), (true, true));
+        assert_eq!(help_pause(false, false, false), (false, false));
     }
 
     #[test]

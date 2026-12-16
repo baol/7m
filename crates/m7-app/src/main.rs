@@ -517,6 +517,14 @@ fn run(args: Vec<String>) {
     let cup_options = cars::cup_options_from_args(&args, tool_run);
     cars::set_cup_livery(cup_options.livery);
 
+    // The help: on the PC at every start (tool runs: with `--help-overlay`); on the touch
+    // layer at the first start only (`touch.json`), tool runs as on the PC.
+    let touch_on = cfg!(target_os = "ios") || args.iter().any(|a| a == "--touch");
+    let help_overlay = args.iter().any(|a| a == "--help-overlay");
+    let normal_run = screenshot.is_none() && bench.is_none();
+    let first_touch_help =
+        touch_on && normal_run && !touch_menu::load_help_seen(&touch_menu::touch_file());
+
     let mut app = App::new();
     app.add_plugins(DefaultPlugins.set(WindowPlugin {
         primary_window: Some(Window {
@@ -565,9 +573,13 @@ fn run(args: Vec<String>) {
     .init_resource::<PhysRate>()
     .init_resource::<control::ControlUi>()
     .init_resource::<UiCapture>()
+    .insert_resource(touch_menu::TouchHelp::first_start(first_touch_help))
     .insert_resource(UiFlags {
-        help: (screenshot.is_none() && bench.is_none())
-            || args.iter().any(|a| a == "--help-overlay"),
+        help: if touch_on {
+            first_touch_help || help_overlay
+        } else {
+            normal_run || help_overlay
+        },
         paused: false,
         autodrive,
         frozen: false,
