@@ -248,8 +248,8 @@ pub(crate) fn gather_input(
             }
         }
     } else if just(Action::Engine) && sim.0.kind.engine_swap() {
-        // Engine swap: 2.0 l <-> 1.6 l (the roadster; the city car and the hatchback have
-        // one engine).
+        // Engine swap: 2.0 l <-> 1.6 l (the roadster; the city car and the hatchback 4x4
+        // have one engine).
         use m7_physics::engine::EngineParams;
         let next = if sim.0.car.params().engine.id == "2.0" {
             EngineParams::i4_1600()

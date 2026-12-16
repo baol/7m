@@ -2090,4 +2090,115 @@ mod tests {
         app.update();
         assert_eq!(count(&mut app), (4, 1, 1, 0, 0));
     }
+
+    /// The cup hatchback driven off screen (pull away up through the gears, a hard turn
+    /// at speed, brake): no physics faults; every frame its four wheels are drawn at the
+    /// physics' poses, the inside rear one too while it hangs off the road in the turn
+    /// (drawn in the air as the physics has it, not put back on the road); its body on the
+    /// chassis, the cabin's eye where `cup_cabin::EYE` says; the deep-dish wheel turns with
+    /// the steering (lock to lock what the rack gives), the rev counter's needle shows the
+    /// engine speed and the shift lights come on from the bottom near the limiter.
+    #[test]
+    fn cup_hatchback_drawn_where_physics_says() {
+        use crate::cup_cabin as cc;
+        let mut app = app(CarKind::CupHatchback);
+        let count = |app: &mut App| {
+            let w = app.world_mut();
+            let mut q = w.query_filtered::<(), With<WheelVis>>();
+            let wheels = q.iter(w).count();
+            let mut q = w.query_filtered::<(), With<SteeringWheelVis>>();
+            let steering = q.iter(w).count();
+            let mut q = w.query_filtered::<(), With<RevNeedle>>();
+            let needles = q.iter(w).count();
+            let mut q = w.query_filtered::<(), With<ShiftLamp>>();
+            let lamps = q.iter(w).count();
+            let mut q = w.query_filtered::<(), With<GearLeverVis>>();
+            (wheels, steering, needles, lamps, q.iter(w).count())
+        };
+        assert_eq!(count(&mut app), (4, 1, 1, 5, 1));
+        {
+            let w = app.world_mut();
+            let mut q = w.query::<&SteeringWheelVis>();
+            let sw = q.single(w).unwrap();
+            let off = sw.centre - cc::wheel_place().0;
+            assert!((off.x - cc::MODEL_OFFSET[0]).abs() < 0.004 && (off.y - cc::MODEL_OFFSET[1]).abs() < 0.004 && off.z == 0.0, "{off:?}");
+        }
+        let (mut lifted, mut lift_max, mut turned, mut max_rpm, mut lamps_lit) = (0, 0.0f64, 0.0f32, 0.0f32, 0);
+        let mut gears = Vec::new();
+        for frame in 0..1200 {
+            let t = frame as f64 / 60.0;
+            let raw = RawInput {
+                throttle: if t < 12.0 { 1.0 } else { 0.0 },
+                brake: if t >= 17.0 { 1.0 } else { 0.0 },
+                steer: if (9.0..17.0).contains(&t) { 0.5 } else { 0.0 },
+                direct_steer: true,
+                direct_pedals: true,
+                ..Default::default()
+            };
+            {
+                let mut sim = app.world_mut().resource_mut::<SimRes>();
+                let tl = *sim.0.car.telemetry();
+                if (1..3).contains(&tl.gear) && tl.rpm > 6800.0 && t < 9.0 {
+                    sim.0.queue_shift(true);
+                }
+                for _ in 0..17 {
+                    sim.0.tick(&raw);
+                }
+            }
+            app.update();
+            let w = app.world_mut();
+            let sim = &w.resource::<SimRes>().0;
+            assert_eq!(sim.faults, 0, "{:?}", sim.fault_message());
+            assert!(sim.car_is_finite());
+            let tl = *sim.car.telemetry();
+            if gears.last() != Some(&tl.gear) {
+                gears.push(tl.gear);
+            }
+            let want: [Transform; 4] = std::array::from_fn(|i| iso_to_transform(&sim.car.wheel_pose(i)));
+            let chassis = iso_to_transform(&sim.car.chassis_pose());
+            let steer = sim.controls.steer;
+            // How far each tyre's bottom is off the (level) lot.
+            let r = [sim.car.params().tyre_front.radius, sim.car.params().tyre_rear.radius];
+            let off: [f64; 4] = std::array::from_fn(|i| want[i].translation.y as f64 - r[i / 2]);
+            let mut q = w.query_filtered::<&Transform, With<CarRoot>>();
+            let root = *q.single(w).unwrap();
+            assert!(close(&root, &chassis));
+            let mut q = w.query::<(&WheelVis, &Transform)>();
+            for (wv, t) in q.iter(w) {
+                assert!(close(t, &want[wv.0]), "frame {frame}: wheel {} at {:?}, physics {:?}", wv.0, t, want[wv.0]);
+                if wv.0 >= 2 && off[wv.0] > 0.005 && tl.wheels[wv.0].fz < 1.0 {
+                    // In the air, and drawn there.
+                    lifted += 1;
+                    lift_max = lift_max.max(off[wv.0]);
+                }
+            }
+            let mut q = w.query::<(&SteeringWheelVis, &Transform)>();
+            let (sw, t) = q.single(w).unwrap();
+            let ang = (t.rotation * sw.base.inverse()).to_axis_angle();
+            turned = turned.max(ang.1.abs());
+            if steer.abs() < 1e-9 {
+                assert!(ang.1.abs() < 1e-4, "frame {frame}: wheel turned {} with the steering straight", ang.1);
+            }
+            let mut q = w.query::<(&RevNeedle, &Transform)>();
+            let (n, t) = q.single(w).unwrap();
+            let want_n = rev_transform(n, tl.rpm as f32);
+            assert!(t.translation == want_n.translation && t.rotation.abs_diff_eq(want_n.rotation, 1e-6), "frame {frame}: rev needle {t:?} at {} rpm", tl.rpm);
+            max_rpm = max_rpm.max(tl.rpm as f32);
+            let mut q = w.query::<(&ShiftLamp, &Visibility)>();
+            for (l, v) in q.iter(w) {
+                assert_eq!(*v == Visibility::Inherited, tl.rpm as f32 >= l.rpm, "frame {frame}: lamp at {} rpm, engine {}", l.rpm, tl.rpm);
+                if *v == Visibility::Inherited {
+                    lamps_lit += 1;
+                }
+            }
+        }
+        assert!(gears.len() >= 3, "gears {gears:?}");
+        assert!(max_rpm > 6000.0 && lamps_lit > 0, "{max_rpm} rpm, lamps lit {lamps_lit} times");
+        // The wheel turned as far as half the steering gives: a quarter of its turn lock
+        // to lock (3 turns, the rack's travel over its ratio).
+        let p = CarKind::CupHatchback.params();
+        let half = 0.25 * CarKind::CupHatchback.wheel_turn_deg(&p).to_radians() as f32;
+        assert!((turned - half).abs() < 0.05 * half, "wheel turned {turned} rad, want {half}");
+        assert!(lifted > 10 && lift_max > 0.01, "inside rear drawn off the ground in {lifted} frames, up to {lift_max:.3} m");
+    }
 }

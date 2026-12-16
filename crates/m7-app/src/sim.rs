@@ -557,7 +557,11 @@ impl Sim {
             return;
         }
         let t = self.car.telemetry();
-        let rear_slip = t.wheels[2].kappa.max(t.wheels[3].kappa);
+        // The traction aid watches the rear wheels' spin; on the cup hatchback, the front
+        // ones it drives. (The hatchback 4x4 in front drive is still watched at the rear,
+        // as before: its tuning and self-test lines rest on that.)
+        let driven = if self.kind == CarKind::CupHatchback { 0..2 } else { 2..4 };
+        let rear_slip = driven.map(|i| t.wheels[i].kappa).fold(f64::NEG_INFINITY, f64::max);
         let rear_alpha = 0.5 * (t.wheels[2].alpha + t.wheels[3].alpha);
         self.shaper.front_alpha = 0.5 * (t.wheels[0].alpha + t.wheels[1].alpha);
         self.shaper.full_lock_deg = self.car.info().full_lock_deg.abs();

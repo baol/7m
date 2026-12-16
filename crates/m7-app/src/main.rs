@@ -9,7 +9,7 @@
 //!                                     render N frames (default 240), save a screenshot, exit
 //!            [--drawer tyres_front|tyres_rear|springs_dampers|roll_alignment|differential|
 //!                      brakes|aero_steering|driveline|frame|setups|controller|keyboard]
-//! `7m --car roadster|hatchback-4x4|city-car`  drive this car this run (default: the one
+//! `7m --car roadster|hatchback-4x4|city-car|cup-hatchback`  drive this car this run (default: the one
 //!                                     last chosen in the game, `car.json`; see `cars`);
 //!                                     the city car's options for this run: `--paint NAME`
 //!                                     (pastel-blue, ivory, red, ...), `--no-shift-assist`,

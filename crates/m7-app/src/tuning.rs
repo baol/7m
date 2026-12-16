@@ -1280,4 +1280,47 @@ mod tests {
             }
         }
     }
+
+    /// The cup hatchback's tunables: its pressures read back what its default tyres are
+    /// inflated to and a change round-trips; the bar in its twist beam reads its 25 mm and
+    /// a new diameter round-trips; changing tyre set changes the tyres' size; the list has
+    /// what a race car is set up with (camber, toe, springs, dampers, both bars, brake
+    /// bias, final drive), not the radial rate the pressure sets. On the other cars: no
+    /// beam bar, and the pressures only on the city car.
+    #[test]
+    fn cup_hatchback_tunables() {
+        use crate::cars::CarKind;
+        use m7_physics::cars::cup_hatchback as ch;
+        let mut p = CarKind::CupHatchback.params();
+        let get = |p: &CarParams, n: &str| (find(n).unwrap().get)(p);
+        assert!((get(&p, "tyre.front.pressure") - ch::SLICK_PRESSURE).abs() < 1e-6);
+        assert!((get(&p, "rear.beam_bar_mm") - 1000.0 * ch::REAR_BAR).abs() < 1e-6);
+        (find("tyre.rear.pressure").unwrap().set)(&mut p, 1.6);
+        assert!((get(&p, "tyre.rear.pressure") - 1.6).abs() < 1e-6);
+        (find("rear.beam_bar_mm").unwrap().set)(&mut p, 18.0);
+        assert!((get(&p, "rear.beam_bar_mm") - 18.0).abs() < 1e-6);
+        (find("rear.beam_bar_mm").unwrap().set)(&mut p, 0.0);
+        assert!(get(&p, "rear.beam_bar_mm").abs() < 1e-6);
+        validate(&p).unwrap();
+        let r = p.tyre_front.radius;
+        fit_cup_tyres(&mut p, CupTyres::Road);
+        assert_eq!(cup_tyres(&p), Some(CupTyres::Road));
+        assert!((p.tyre_front.radius - ch::ROAD_RADIUS).abs() < 1e-9 && p.tyre_front.radius != r);
+        assert!((get(&p, "tyre.front.pressure") - ch::ROAD_PRESSURE_FRONT).abs() < 1e-6);
+        let p = CarKind::CupHatchback.params();
+        let names: Vec<&str> = for_car(&p).map(|(_, t)| t.name).collect();
+        for n in ["tyre.front.pressure", "rear.beam_bar_mm", "brakes.bias", "driveline.final_drive"] {
+            assert!(names.contains(&n), "{n} missing: {names:?}");
+        }
+        for part in ["camber", "toe", "spring", "damp", "arb"] {
+            assert!(names.iter().any(|n| n.contains(part)), "nothing with {part}: {names:?}");
+        }
+        assert!(!names.contains(&"tyre.front.radial_stiffness"));
+        for k in [CarKind::Roadster, CarKind::Hatchback4x4, CarKind::CityCar] {
+            let p = k.params();
+            let names: Vec<&str> = for_car(&p).map(|(_, t)| t.name).collect();
+            assert!(!names.contains(&"rear.beam_bar_mm"), "{k:?}");
+            assert_eq!(names.contains(&"tyre.front.pressure"), k == CarKind::CityCar, "{k:?}");
+        }
+    }
 }

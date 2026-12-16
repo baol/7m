@@ -917,4 +917,60 @@ mod tests {
         assert!((turns(CarKind::Hatchback4x4) - 3.5).abs() < 1e-9);
         assert!(CarKind::Hatchback4x4.has_transfer() && !CarKind::Roadster.has_transfer());
     }
+
+    /// The fourth car: the O key goes round all four and back; the cup hatchback's options
+    /// (tyres, engine, livery) are saved beside the car and the city car's without
+    /// disturbing either, bad values fall back to the defaults, and `--livery`, `--tyres`,
+    /// `--engine` override them for one run (tool runs ignore the saved ones). Its dials
+    /// come from its engine's limits; the options act only on it.
+    #[test]
+    fn four_cars_and_the_cup_hatchbacks_options_round_trip() {
+        let mut k = CarKind::Roadster;
+        for _ in 0..4 {
+            k = k.next();
+        }
+        assert_eq!(k, CarKind::Roadster);
+        assert_eq!(CarKind::parse("cup-hatchback"), Some(CarKind::CupHatchback));
+        let d = CarKind::CupHatchback.dials();
+        assert_eq!((d.tacho_max, d.redline, d.speedo_max, d.gears), (8000.0, 6900.0, 240.0, 5));
+        assert!(CarKind::CupHatchback.engine_swap());
+
+        let dir = std::env::temp_dir().join(format!("m7-cup-options-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let path = dir.join("car.json");
+        assert_eq!(load_cup_options_from(&path), CupOptions::default());
+        let city = CityOptions { shift_assist: false, paint: 3, sunroof_open: true };
+        save_options_to(&path, city).unwrap();
+        let o = CupOptions {
+            tyres: crate::tuning::CupTyres::Road,
+            engine: "1.6f",
+            livery: livery_by_name("sea-blue").unwrap(),
+        };
+        save_cup_options_to(&path, o).unwrap();
+        save_to(&path, CarKind::CupHatchback).unwrap();
+        assert_eq!(load_cup_options_from(&path), o);
+        assert_eq!(load_options_from(&path), city, "the city car's options are kept");
+        assert_eq!(load_saved_from(&path), Some(CarKind::CupHatchback));
+        std::fs::write(&path, "{\"car\": \"cup-hatchback\", \"cup_tyres\": \"wet\", \"cup_engine\": \"2.0\", \"cup_livery\": \"tartan\"}").unwrap();
+        assert_eq!(load_cup_options_from(&path), CupOptions::default());
+        let _ = std::fs::remove_dir_all(&dir);
+
+        let args = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let o = cup_options_from_args(&args(&["7m", "--livery", "1", "--tyres", "road", "--engine", "1.6f"]), true);
+        assert_eq!((o.livery, o.tyres, o.engine), (1, crate::tuning::CupTyres::Road, "1.6f"));
+        assert_eq!(cup_options_from_args(&args(&["7m", "--tyres", "bald"]), true), CupOptions::default());
+
+        // The sim fits them when the car is chosen, and only to it.
+        let mut s = crate::sim::Sim::new();
+        s.set_cup_tyres(crate::tuning::CupTyres::Road).unwrap();
+        s.set_cup_engine("1.6f").unwrap();
+        assert_eq!(s.car.params().engine.id, CarKind::Roadster.params().engine.id);
+        s.set_car(CarKind::CupHatchback);
+        assert_eq!(s.car.params().engine.id, "1.6f");
+        assert_eq!(crate::tuning::cup_tyres(s.car.params()), Some(crate::tuning::CupTyres::Road));
+        s.set_cup_tyres(crate::tuning::CupTyres::Slick).unwrap();
+        assert_eq!(crate::tuning::cup_tyres(s.car.params()), Some(crate::tuning::CupTyres::Slick));
+        s.set_car(CarKind::CityCar);
+        assert_eq!(crate::tuning::cup_tyres(s.car.params()), None);
+    }
 }
