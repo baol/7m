@@ -51,11 +51,12 @@ Packages:
   version tag (`v*`) or when started by hand, and leaves a draft release with both
   AppImages, the dmg, the Windows zip and their SHA-256 sums. The Windows job runs the
   self-test on Windows.
-- Pull requests into main get one quick Linux job, `.github/workflows/ci.yml`: the
+- Pull requests into main get one quick Linux ARM job, `.github/workflows/ci.yml`: the
   workspace build with warnings as errors, the tests, the self-test and a check that the
   web build compiles. A newer push cancels the run in progress; it never runs on a
-  schedule. Estimate: about 25 min with a cold cache, 8-12 min with it, roughly $0.10-0.20
-  a run at Linux rates. iOS, macOS and Windows stay in `release.yml`.
+  schedule. ARM, because the roadster's regression trace is hashed on Apple Silicon and an
+  x86-64 build differs in the last digits. Estimate: about 25 min with a cold cache, 8-12
+  min with it, roughly $0.05-0.15 a run. iOS, macOS and Windows stay in `release.yml`.
 - The app icon is drawn by code: `cargo run --release -p m7-app --example make_icon --
   assets/icon-1024.png 1024`.
 

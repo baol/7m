@@ -3,9 +3,10 @@
 #
 # Runs for pull requests into main and when started by hand; never on a schedule or on
 # pushes to main. A newer push to the same pull request cancels the run in progress.
-# Actions minutes are paid: this is one Linux runner, about 25 min with a cold cache and
-# about 8-12 min with the cache (estimate), roughly $0.10-0.20 a run at Linux rates. macOS,
-# Windows, iOS and the packages stay in release.yml.
+# Actions minutes are paid: this is one Linux ARM runner (cheaper than x86-64), about 25 min
+# with a cold cache and 8-12 min with it (estimate), roughly $0.05-0.15 a run. ARM, because
+# the roadster's regression trace is hashed bit for bit on Apple Silicon and an x86-64 build
+# differs in the last digits. macOS, Windows, iOS and the packages stay in release.yml.
 name: ci
 
 on:
@@ -28,7 +29,7 @@ env:
 jobs:
   check:
     name: build, test, self-test, web check
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
