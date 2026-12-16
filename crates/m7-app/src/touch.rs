@@ -242,10 +242,13 @@ pub fn gate(menu_open: bool, help: bool, paused: bool) -> Gate {
     }
 }
 
-fn allowed(c: Control, g: Gate) -> bool {
+/// Whether a touch may take `c` under the gate. While paused, the corner buttons and ROOF,
+/// but not RESET: the live car stays as it stopped, so a reset is not queued then
+/// (`input::gather_input`) and the button would do nothing.
+pub fn allowed(c: Control, g: Gate) -> bool {
     match g {
         Gate::Drive => true,
-        Gate::ButtonsOnly => matches!(c, Control::Button(_)),
+        Gate::ButtonsOnly => matches!(c, Control::Button(b) if b != Button::Reset),
         Gate::Off => false,
     }
 }
@@ -1046,6 +1049,10 @@ mod tests {
         t.event(4, Phase::Start, l.handbrake.center(), &l, Gate::ButtonsOnly);
         let pause = l.buttons.iter().find(|b| b.0 == Button::Pause).unwrap().1;
         t.event(5, Phase::Start, pause.center(), &l, Gate::ButtonsOnly);
+        // RESET does nothing while paused (the live car stays as it stopped): refused.
+        let reset = l.buttons.iter().find(|b| b.0 == Button::Reset).unwrap().1;
+        t.event(7, Phase::Start, reset.center(), &l, Gate::ButtonsOnly);
+        assert!(!t.held(Control::Button(Button::Reset)));
         // (The ROOF button works while paused, as the sunroof key does.)
         t.event(
             6,

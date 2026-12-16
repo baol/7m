@@ -1,7 +1,8 @@
 //! The touch menu (egui): car, scene, replay, the 4x4 lever, the traction aid, the engine,
-//! the engine sound, neutral, back to the start, help, resume. Opened by the touch layer's Menu button; it pauses the game while
-//! it is open (only a pause it made is let go when it closes). On the touch layer the
-//! setup drawer is hidden and this is the way to these choices; on the PC it is not built.
+//! the engine sound, neutral, back to the start, help, resume. Opened by the touch layer's
+//! Menu button; it pauses the game while it is open (only a pause it made is let go when
+//! it closes). On the touch layer the setup drawer is hidden and this is the way to these
+//! choices; on the PC it is not built.
 //!
 //! Also the replay bar: while the game is paused on the touch layer (the replay), play /
 //! pause, a slider over the recording, the three play speeds and Exit, along the bottom of
@@ -540,6 +541,22 @@ pub fn replay_bar_shows(touch: bool, replaying: bool, menu_open: bool, help: boo
     touch && replaying && !menu_open && !help
 }
 
+/// This frame's decision, from the resources: `replay_bar_shows`, and the game paused by
+/// something other than the menu or the help alone (in the frame either closes, the replay
+/// is still active until the next frame's recording step ends it).
+pub fn replay_bar_wanted(
+    touch: bool,
+    rw: &crate::telemetry::Rewind,
+    menu: &TouchMenu,
+    help: &TouchHelp,
+    flags: &UiFlags,
+) -> bool {
+    !flags.frozen
+        && flags.paused
+        && !ui_pause_only(Some(help), Some(menu))
+        && replay_bar_shows(touch, rw.active, menu.open, flags.help)
+}
+
 /// The bar's time: the cursor relative to the pause point [s].
 pub fn time_label(rel: f64) -> String {
     format!("{rel:+.1} s")
@@ -569,11 +586,12 @@ pub fn replay_bar_ui(
     mut contexts: EguiContexts,
     mode: Res<TouchMode>,
     menu: Res<TouchMenu>,
+    touch_help: Res<TouchHelp>,
     mut flags: ResMut<UiFlags>,
     mut rw: ResMut<crate::telemetry::Rewind>,
     mut cap: ResMut<UiCapture>,
 ) -> Result {
-    if flags.frozen || !replay_bar_shows(mode.enabled, rw.active, menu.open, flags.help) {
+    if !replay_bar_wanted(mode.enabled, &rw, &menu, &touch_help, &flags) {
         return Ok(());
     }
     use crate::rewind::SPEEDS;
@@ -1580,6 +1598,59 @@ mod tests {
             !replay_bar_shows(true, true, false, true),
             "the help covers it"
         );
+    }
+
+    #[test]
+    fn replay_bar_stays_hidden_in_the_frame_the_menu_or_help_closes() {
+        let mut rw = crate::telemetry::Rewind::default();
+        let mut f = flags(false);
+        // The menu opens and pauses; the next frame's recording step starts the replay.
+        let mut menu = TouchMenu::default();
+        let help = TouchHelp::default();
+        menu.open(&mut f);
+        rw.enter(true);
+        assert!(
+            !replay_bar_wanted(true, &rw, &menu, &help, &f),
+            "menu over it"
+        );
+        // The menu closes: the replay is still active this frame.
+        menu.close(&mut f);
+        assert!(rw.active);
+        assert!(
+            !replay_bar_wanted(true, &rw, &menu, &help, &f),
+            "menu closing"
+        );
+        rw.active = false;
+
+        // The help opens and pauses; the replay starts; the help closes.
+        let mut help = TouchHelp::default();
+        f.help = true;
+        help.apply(&mut f);
+        assert!(f.paused);
+        rw.enter(true);
+        f.help = false;
+        assert!(
+            !replay_bar_wanted(true, &rw, &menu, &help, &f),
+            "help closing"
+        );
+        help.apply(&mut f);
+        assert!(!replay_bar_wanted(true, &rw, &menu, &help, &f));
+        rw.active = false;
+
+        // A replay the player asked for (PAUSE): the bar shows.
+        let help = TouchHelp::default();
+        let mut f = flags(true);
+        rw.enter(true);
+        assert!(replay_bar_wanted(true, &rw, &menu, &help, &f));
+        // The help over the replay and closed again: it shows once more.
+        let mut help = help;
+        f.help = true;
+        help.apply(&mut f);
+        assert!(!replay_bar_wanted(true, &rw, &menu, &help, &f));
+        f.help = false;
+        assert!(replay_bar_wanted(true, &rw, &menu, &help, &f));
+        // Never on the PC.
+        assert!(!replay_bar_wanted(false, &rw, &menu, &help, &f));
     }
 
     #[test]

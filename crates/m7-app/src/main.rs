@@ -440,6 +440,17 @@ fn run(args: Vec<String>) {
             } else {
                 PresentMode::AutoVsync
             },
+            // iOS: the steering area reaches down into the home indicator's strip and the
+            // PAUSE button sits near the Control Center corner, so a swipe there should go
+            // to the game first (iOS then wants a second swipe for its own gesture), and the
+            // indicator fades while the game runs. Elsewhere Bevy's defaults (no edge,
+            // indicator shown), which only iOS reads.
+            preferred_screen_edges_deferring_system_gestures: if cfg!(target_os = "ios") {
+                bevy::window::ScreenEdge::All
+            } else {
+                bevy::window::ScreenEdge::None
+            },
+            prefers_home_indicator_hidden: cfg!(target_os = "ios"),
             ..default()
         }),
         ..default()

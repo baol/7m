@@ -541,7 +541,12 @@ fn utc_offset(secs: i64) -> i64 {
 }
 
 /// Elsewhere: UTC (the offset in the sidecar says so).
-#[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "linux", target_arch = "wasm32")))]
+#[cfg(not(any(
+    target_os = "macos",
+    target_os = "ios",
+    target_os = "linux",
+    target_arch = "wasm32"
+)))]
 fn utc_offset(_secs: i64) -> i64 {
     0
 }

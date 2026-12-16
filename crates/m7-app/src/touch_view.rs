@@ -250,9 +250,8 @@ pub fn fit_hud(
 /// pushed past the left-stick deadzone `gather_input` uses (0.08). The stick counts when it
 /// crosses that line, not while it rests beyond it: a drifting stick or a wheel axis that
 /// rests off centre would otherwise hide the overlay again the frame after every touch.
-/// When the window loses focus
-/// (app to the background, Control Center) every finger lets go: iOS may never send the
-/// ends of the touches it took.
+/// When the window loses focus (app to the background, Control Center) every finger lets
+/// go: iOS may never send the ends of the touches it took.
 pub fn touch_visibility(
     mut mode: ResMut<TouchMode>,
     mut state: ResMut<TouchState>,
@@ -330,6 +329,13 @@ pub(crate) enum SteerMark {
     Dot,
 }
 
+/// A node standing on the steering area that clips the ring to it: the ring is 440 pt
+/// across, and near the area's edges or on a small window it would otherwise draw over the
+/// pedals and the buttons. (The dot under the finger is not clipped: the finger keeps
+/// steering wherever it slides.)
+#[derive(Component)]
+pub(crate) struct SteerClip;
+
 /// Fill alpha of a control at rest and while held. Estimate: the road shows through at
 /// rest, a held control stands out.
 const IDLE_ALPHA: f32 = 0.25;
@@ -379,6 +385,9 @@ fn spawn_overlay(mut commands: Commands, mode: Res<TouchMode>) {
     }));
     for (c, label) in controls {
         let pedal = matches!(c, Control::Throttle | Control::Brake);
+        // Label text [pt]. Estimates: the corner buttons' longest word ("PAUSE", "RESET")
+        // fits their 56 pt square with room; the pedals' and shift buttons' a little larger,
+        // readable at a glance on the wider controls ("HANDBRAKE" across its bar).
         let size = if matches!(c, Control::Button(_)) {
             13.0
         } else {
@@ -395,6 +404,9 @@ fn spawn_overlay(mut commands: Commands, mode: Res<TouchMode>) {
                     } else {
                         AlignItems::Center
                     },
+                    // Estimates, the look: the pedal's word 10 pt below its top edge (clear of
+                    // the rounded corner), a 2 pt outline plainly visible on the road, 10 pt
+                    // corners (round without eating into a 56 pt button).
                     padding: UiRect::top(px(if pedal { 10 } else { 0 })),
                     border: UiRect::all(px(2)),
                     border_radius: BorderRadius::all(px(10)),
@@ -438,27 +450,45 @@ fn spawn_overlay(mut commands: Commands, mode: Res<TouchMode>) {
                 ));
             });
     }
-    for (m, r) in [(SteerMark::Ring, RING_R), (SteerMark::Dot, DOT_R)] {
-        let ring = m == SteerMark::Ring;
-        commands.spawn((
-            m,
+    let clip = commands
+        .spawn((
+            SteerClip,
             Node {
                 position_type: PositionType::Absolute,
-                width: px(2.0 * r),
-                height: px(2.0 * r),
-                border: UiRect::all(px(if ring { 3 } else { 0 })),
-                border_radius: BorderRadius::MAX,
+                overflow: Overflow::clip(),
                 ..default()
             },
-            BackgroundColor(if ring {
-                Color::NONE
-            } else {
-                Color::srgba(1.0, 1.0, 1.0, 0.6)
-            }),
-            BorderColor::all(Color::srgba(1.0, 1.0, 1.0, 0.5)),
             GlobalZIndex(OVERLAY_Z),
-            Visibility::Hidden,
-        ));
+        ))
+        .id();
+    for (m, r) in [(SteerMark::Ring, RING_R), (SteerMark::Dot, DOT_R)] {
+        let ring = m == SteerMark::Ring;
+        let mark = commands
+            .spawn((
+                m,
+                Node {
+                    position_type: PositionType::Absolute,
+                    width: px(2.0 * r),
+                    height: px(2.0 * r),
+                    // Ring line width [pt]. Estimate: thin, plainly visible on the road.
+                    border: UiRect::all(px(if ring { 3 } else { 0 })),
+                    border_radius: BorderRadius::MAX,
+                    ..default()
+                },
+                BackgroundColor(if ring {
+                    Color::NONE
+                } else {
+                    Color::srgba(1.0, 1.0, 1.0, 0.6)
+                }),
+                BorderColor::all(Color::srgba(1.0, 1.0, 1.0, 0.5)),
+                Visibility::Hidden,
+            ))
+            .id();
+        if ring {
+            commands.entity(clip).add_child(mark);
+        } else {
+            commands.entity(mark).insert(GlobalZIndex(OVERLAY_Z));
+        }
     }
 }
 
@@ -502,6 +532,15 @@ pub fn draw_overlay(
         (&SteerMark, &mut Node, &mut Visibility),
         (Without<TouchUi>, Without<PedalFill>),
     >,
+    mut clip: Query<
+        &mut Node,
+        (
+            With<SteerClip>,
+            Without<TouchUi>,
+            Without<PedalFill>,
+            Without<SteerMark>,
+        ),
+    >,
 ) {
     let g = current_gate(&menu, &flags);
     // The help picture labels the controls where they are: they stay under it (touches
@@ -511,13 +550,7 @@ pub fn draw_overlay(
     for (t, mut n, mut bg, mut border, mut v) in &mut nodes {
         let in_layout =
             t.0 != Control::Button(crate::touch::Button::Roof) || mode.layout.roof.is_some();
-        let on = mode.visible
-            && in_layout
-            && (help_picture
-                || match t.0 {
-                    Control::Button(_) => g != Gate::Off,
-                    _ => g == Gate::Drive,
-                });
+        let on = mode.visible && in_layout && (help_picture || crate::touch::allowed(t.0, g));
         set(&mut *v, shown(on));
         let r = mode.layout.rect(t.0);
         set(&mut n.left, px(r.min.x / k));
@@ -539,11 +572,19 @@ pub fn draw_overlay(
         .0
         .steer_points
         .filter(|_| mode.visible && g == Gate::Drive);
+    let st = mode.layout.steer;
+    for mut n in &mut clip {
+        set(&mut n.left, px(st.min.x / k));
+        set(&mut n.top, px(st.min.y / k));
+        set(&mut n.width, px(st.width() / k));
+        set(&mut n.height, px(st.height() / k));
+    }
     for (m, mut n, mut v) in &mut marks {
         set(&mut *v, shown(points.is_some()));
         if let Some((down, at)) = points {
+            // (The ring is placed inside the clip node, the dot on the screen.)
             let (c, r) = match m {
-                SteerMark::Ring => (down, RING_R),
+                SteerMark::Ring => (down - st.min, RING_R),
                 SteerMark::Dot => (at, DOT_R),
             };
             set(&mut n.left, px((c.x - r) / k));
@@ -994,14 +1035,61 @@ mod tests {
         let (ring, rv) = mark(&mut app, SteerMark::Ring);
         let (dot, dv) = mark(&mut app, SteerMark::Dot);
         assert_eq!((rv, dv), (Visibility::Inherited, Visibility::Inherited));
-        // Centred on the touch-down point and on the finger.
-        assert_eq!(ring.left, px(300.0 - RING_R));
-        assert_eq!(ring.top, px(500.0 - RING_R));
+        // Centred on the touch-down point (inside the steering area's clip node, which
+        // stands on the steering area) and on the finger.
+        let st = app.world().resource::<TouchMode>().layout.steer;
+        assert_eq!(ring.left, px(300.0 - st.min.x - RING_R));
+        assert_eq!(ring.top, px(500.0 - st.min.y - RING_R));
         assert_eq!(dot.left, px(340.0 - DOT_R));
         assert_eq!(dot.top, px(510.0 - DOT_R));
         touch(&mut app, 1, TouchPhase::Ended, Vec2::new(340.0, 510.0));
         app.update();
         assert_eq!(mark(&mut app, SteerMark::Dot).1, Visibility::Hidden);
+    }
+
+    /// The ring (full lock, 440 pt across) is clipped to the steering area, so near the
+    /// area's edges and on small windows it does not draw over the pedals or the buttons;
+    /// the travel stays `STEER_FULL_PT`.
+    #[test]
+    fn steering_ring_is_clipped_to_the_steering_area() {
+        let mut app = app();
+        let clip = |app: &mut App| {
+            let mut q = app
+                .world_mut()
+                .query_filtered::<(Entity, &Node), With<SteerClip>>();
+            let v: Vec<(Entity, Node)> = q.iter(app.world()).map(|(e, n)| (e, n.clone())).collect();
+            assert_eq!(v.len(), 1);
+            v[0].clone()
+        };
+        app.update();
+        for screen in [
+            START_SCREEN,
+            Vec2::new(868.0, 632.0),
+            Vec2::new(792.0, 467.0),
+        ] {
+            let l = layout(screen, crate::touch::IPAD_LANDSCAPE_INSETS, false);
+            app.world_mut().resource_mut::<TouchMode>().layout = l;
+            app.update();
+            let (e, n) = clip(&mut app);
+            assert_eq!(n.overflow, Overflow::clip(), "{screen}");
+            assert_eq!(
+                (n.left, n.top, n.width, n.height),
+                (
+                    px(l.steer.min.x),
+                    px(l.steer.min.y),
+                    px(l.steer.width()),
+                    px(l.steer.height())
+                ),
+                "{screen}"
+            );
+            let mut q = app.world_mut().query::<(&SteerMark, &ChildOf)>();
+            let ring_parent = q
+                .iter(app.world())
+                .find(|(m, _)| **m == SteerMark::Ring)
+                .map(|(_, p)| p.parent());
+            assert_eq!(ring_parent, Some(e), "the ring is inside the clip node");
+        }
+        assert_eq!(RING_R, crate::touch::STEER_FULL_PT, "travel kept");
     }
 
     /// The menu open: a held pedal lets go and stays let go after the menu closes until
@@ -1042,6 +1130,8 @@ mod tests {
         assert!(!shown(&mut app, Control::Handbrake));
         assert!(!shown(&mut app, Control::ShiftUp));
         assert!(shown(&mut app, Control::Button(Button::Pause)));
+        // RESET does nothing while paused: hidden.
+        assert!(!shown(&mut app, Control::Button(Button::Reset)));
         // Help open: every control, under the help's labels (they name what is there).
         app.world_mut().resource_mut::<UiFlags>().help = true;
         app.update();

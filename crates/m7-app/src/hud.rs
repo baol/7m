@@ -792,6 +792,26 @@ pub fn help_hint(touch: bool) -> &'static str {
     }
 }
 
+/// A key's hint on the status line (" (L)"): on the PC only. The touch layer's controls are
+/// buttons and the menu, so no keyboard letter is shown there.
+pub fn key_hint(touch: bool, hint: String) -> String {
+    if touch {
+        String::new()
+    } else {
+        hint
+    }
+}
+
+/// The frame-twist exaggeration and the body view on the status line: on the PC, where
+/// keys set them; left out on the touch layer, which has no control for either.
+pub fn flex_body(touch: bool, exaggeration: f64, body: &str) -> String {
+    if touch {
+        String::new()
+    } else {
+        format!(" | flex x{exaggeration:.0} | body {body}")
+    }
+}
+
 /// The REPLAY tag (and the replayed-input panel) shows while replaying, unless the pause
 /// is only the touch help picture's or the touch menu's (`ui_pause_only`,
 /// `touch_menu::ui_pause_only`): no replay was asked for.
@@ -885,23 +905,19 @@ fn update_hud(
     }
     for mut x in &mut q_text.p5() {
         x.0 = format!(
-            "{}{}{}{} | cam {} | flex x{:.0} | body {} | input {}, aids {}{}{}{}{}{}",
+            "{}{}{}{} | cam {}{} | input {}, aids {}{}{}{}{}{}",
             s.car.params().engine.name,
             // (The engine key only where there is a swap; the 4x4 lever where there is one.)
             if s.kind.engine_swap() {
-                wheel.keys.hint(crate::keymap::Action::Engine)
+                key_hint(on_touch, wheel.keys.hint(crate::keymap::Action::Engine))
             } else {
                 String::new()
             },
             if s.kind.has_transfer() {
                 format!(
                     " | 4x4 {}{}",
-                    if s.car.transfer_engaged() {
-                        "in"
-                    } else {
-                        "out"
-                    },
-                    wheel.keys.hint(crate::keymap::Action::Transfer)
+                    if s.car.transfer_engaged() { "in" } else { "out" },
+                    key_hint(on_touch, wheel.keys.hint(crate::keymap::Action::Transfer))
                 )
             } else {
                 String::new()
@@ -910,19 +926,14 @@ fn update_hud(
             if s.kind == crate::cars::CarKind::CityCar {
                 format!(
                     " | roof {}{}",
-                    if crate::cars::city_sunroof_open() {
-                        "open"
-                    } else {
-                        "closed"
-                    },
-                    wheel.keys.hint(crate::keymap::Action::Sunroof)
+                    if crate::cars::city_sunroof_open() { "open" } else { "closed" },
+                    key_hint(on_touch, wheel.keys.hint(crate::keymap::Action::Sunroof))
                 )
             } else {
                 String::new()
             },
             cam.mode.label(),
-            view.exaggeration(),
-            view.body_mode.label(),
+            flex_body(on_touch, view.exaggeration(), view.body_mode.label()),
             format!(
                 "{}{}",
                 input_label(&wheel.active, on_touch, overlay),
@@ -1313,6 +1324,22 @@ mod tests {
         assert_eq!(input_label("keyboard", true, false), "keyboard");
         assert_eq!(input_label("wheel (G29)", true, true), "wheel (G29)");
         assert_eq!(help_hint(true), "", "no H key on the touch layer");
+    }
+
+    #[test]
+    fn status_line_keys_and_flex_on_the_pc_are_unchanged() {
+        assert_eq!(key_hint(false, " (L)".into()), " (L)");
+        assert_eq!(key_hint(false, String::new()), "");
+        assert_eq!(flex_body(false, 25.0, "solid"), " | flex x25 | body solid");
+        assert_eq!(flex_body(false, 1.4, "frame"), " | flex x1 | body frame");
+    }
+
+    #[test]
+    fn status_line_on_the_touch_layer_has_no_keys_and_no_flex() {
+        // (No keyboard letters there; no control for the twist view or the body view.)
+        assert_eq!(key_hint(true, " (L)".into()), "");
+        assert_eq!(key_hint(true, " (J)".into()), "");
+        assert_eq!(flex_body(true, 25.0, "solid"), "");
     }
 
     #[test]

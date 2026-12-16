@@ -714,7 +714,7 @@ pub static OPTIONS: &[Opt] = &[
         short: None,
         takes: Takes::Nothing,
         group: Group::Controls,
-        about: "The touch menu open at start (screenshots).",
+        about: "The touch menu opened 30 frames before the screenshot.",
         values: none,
         default: "closed",
         needs: Some("--touch"),

@@ -169,70 +169,76 @@ mod poller {
         mut buttons: MessageWriter<RawGamepadButtonChangedEvent>,
         mut axes: MessageWriter<RawGamepadAxisChangedEvent>,
     ) {
-        // SAFETY: a class property getter, on the main thread.
-        let now: Vec<(Retained<GCController>, Retained<GCExtendedGamepad>)> =
-            unsafe { GCController::controllers() }
-                .to_vec()
-                .into_iter()
-                .filter_map(|c| {
-                    let pad = unsafe { c.extendedGamepad() }?;
-                    Some((c, pad))
-                })
-                .collect();
-        let same = |a: &GCController, b: &GCController| std::ptr::eq(a, b);
+        // (A pool round the frame's GameController calls: the autoreleased objects they
+        // return are let go each frame, whatever pool the run loop has round this system.)
+        objc2::rc::autoreleasepool(|_| {
+            // SAFETY: a class property getter, on the main thread.
+            let now: Vec<(Retained<GCController>, Retained<GCExtendedGamepad>)> =
+                unsafe { GCController::controllers() }
+                    .to_vec()
+                    .into_iter()
+                    .filter_map(|c| {
+                        let pad = unsafe { c.extendedGamepad() }?;
+                        Some((c, pad))
+                    })
+                    .collect();
+            let same = |a: &GCController, b: &GCController| std::ptr::eq(a, b);
 
-        pads.0.retain(|k| {
-            let here = now.iter().any(|(c, _)| same(c, &k.ctl));
-            if !here {
-                let e = GamepadConnectionEvent::new(k.entity, GamepadConnection::Disconnected);
-                raw.write(e.clone().into());
-                conn.write(e);
-            }
-            here
-        });
+            pads.0.retain(|k| {
+                let here = now.iter().any(|(c, _)| same(c, &k.ctl));
+                if !here {
+                    let e = GamepadConnectionEvent::new(k.entity, GamepadConnection::Disconnected);
+                    raw.write(e.clone().into());
+                    conn.write(e);
+                }
+                here
+            });
 
-        for (c, pad) in &now {
-            let Some(k) = pads.0.iter_mut().find(|k| same(c, &k.ctl)) else {
-                // New: Bevy gives the entity its `Gamepad` when it handles the connection;
-                // the inputs follow from the next frame on (from a released state).
-                let name = unsafe { c.vendorName() }
-                    .map(|n| n.to_string())
-                    .unwrap_or_else(|| "controller".to_string());
-                let entity = commands.spawn_empty().id();
-                let e = GamepadConnectionEvent::new(
-                    entity,
-                    GamepadConnection::Connected {
-                        name,
-                        vendor_id: None,
-                        product_id: None,
-                    },
-                );
-                raw.write(e.clone().into());
-                conn.write(e);
-                pads.0.push(Known {
-                    ctl: c.clone(),
-                    entity,
-                    state: PadState::default(),
-                });
-                continue;
-            };
-            let state = read(pad);
-            for ch in changes(&k.state, &state) {
-                match ch {
-                    PadChange::Button(b, v) => {
-                        let m = RawGamepadButtonChangedEvent::new(k.entity, b, v);
-                        raw.write(m.into());
-                        buttons.write(m);
-                    }
-                    PadChange::Axis(a, v) => {
-                        let m = RawGamepadAxisChangedEvent::new(k.entity, a, v);
-                        raw.write(m.into());
-                        axes.write(m);
+            for (c, pad) in &now {
+                let Some(k) = pads.0.iter_mut().find(|k| same(c, &k.ctl)) else {
+                    // New: Bevy gives the entity its `Gamepad` when it handles the connection;
+                    // the inputs follow from the next frame on (from a released state). A
+                    // controller that reconnects comes as a new one with a new entity: the
+                    // old entity was disconnected and holds nothing the game needs.
+                    let name = unsafe { c.vendorName() }
+                        .map(|n| n.to_string())
+                        .unwrap_or_else(|| "controller".to_string());
+                    let entity = commands.spawn_empty().id();
+                    let e = GamepadConnectionEvent::new(
+                        entity,
+                        GamepadConnection::Connected {
+                            name,
+                            vendor_id: None,
+                            product_id: None,
+                        },
+                    );
+                    raw.write(e.clone().into());
+                    conn.write(e);
+                    pads.0.push(Known {
+                        ctl: c.clone(),
+                        entity,
+                        state: PadState::default(),
+                    });
+                    continue;
+                };
+                let state = read(pad);
+                for ch in changes(&k.state, &state) {
+                    match ch {
+                        PadChange::Button(b, v) => {
+                            let m = RawGamepadButtonChangedEvent::new(k.entity, b, v);
+                            raw.write(m.into());
+                            buttons.write(m);
+                        }
+                        PadChange::Axis(a, v) => {
+                            let m = RawGamepadAxisChangedEvent::new(k.entity, a, v);
+                            raw.write(m.into());
+                            axes.write(m);
+                        }
                     }
                 }
+                k.state = state;
             }
-            k.state = state;
-        }
+        });
     }
 }
 
