@@ -245,6 +245,14 @@ The game can take setup commands from an AI assistant while you drive:
 | `set_tyres` | the city car's set of tyres: `"radial"` or `"cross-ply"`; the cup hatchback's `"slick"` or `"road"` |
 | `save_setup`, `load_setup`, `list_setups` | named setups in the setups folder above |
 | `reset_car` | reset in place, or back to the start with `to_start` |
+| `screenshot` | saves the game window's next frame to `<data>/screenshots/control-<Unix ms>.png` and returns the path (JSON line `{"cmd": "screenshot"}`); for showing the game to someone away from the computer |
+
+While the control channel is open the game's window waits for the screen (vsync) only
+while it has the focus. Without the focus (another window in front, the screen locked, or
+from the start until the window first gets the focus) it hands its frames over without
+waiting (mailbox), so a locked screen, which stops asking for frames, does not stall the
+game and `screenshot` still answers. A game without the control channel always waits for
+the screen.
 
 The cup hatchback's tyres and engine are one state in the game (parts it keeps,
 `Sim::kept`): `set_engine`, `set_tyres`, `load_setup` and `reset_setup` change it as the
