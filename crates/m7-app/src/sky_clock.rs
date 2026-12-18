@@ -83,9 +83,9 @@ impl SkyClock {
     /// from `real`; an older file's `shift_min` is the clock plus that shift.
     pub fn from_json(v: Option<&Value>, real: f64) -> SkyClock {
         let v = v.cloned().unwrap_or(Value::Null);
-        let shown = v["shown"].as_f64().unwrap_or_else(|| {
-            real + v["shift_min"].as_f64().unwrap_or(0.0) * 60.0
-        });
+        let shown = v["shown"]
+            .as_f64()
+            .unwrap_or_else(|| real + v["shift_min"].as_f64().unwrap_or(0.0) * 60.0);
         SkyClock {
             anchor_shown: shown,
             anchor_real: real,
@@ -325,7 +325,10 @@ mod tests {
         let mut c = clock(5000.0, 0.0, false);
         c.skip_nights = false;
         let v = c.to_json(100.0);
-        assert_eq!(v, json!({"shown": 5000.0, "running": false, "skip_nights": false}));
+        assert_eq!(
+            v,
+            json!({"shown": 5000.0, "running": false, "skip_nights": false})
+        );
         let back = SkyClock::from_json(Some(&v), 1.7e9);
         assert_eq!(back.shown(1.7e9 + 99.0), 5000.0);
         assert!(!back.running && !back.skip_nights);

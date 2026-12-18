@@ -920,8 +920,57 @@ fn serve_lines(
     }
 }
 
+/// A `screenshot` request (`{"cmd": "screenshot"}`): served by the Bevy side
+/// (`spawn_control_shot`), not by `handle`, since the picture comes a frame or two later.
+pub fn is_screenshot_request(line: &str) -> bool {
+    serde_json::from_str::<Value>(line).is_ok_and(|v| v["cmd"] == "screenshot")
+}
+
+/// Where a `screenshot` request's picture goes: `<data>/screenshots/control-<Unix ms>.png`
+/// (not the owner's notes folder).
+pub fn control_shot_path(data: &Path, now_unix: f64) -> PathBuf {
+    data.join("screenshots")
+        .join(format!("control-{}.png", (now_unix * 1000.0) as u64))
+}
+
+/// Save the window's next frame and answer the request once the file is written, with
+/// its path.
+#[cfg(not(target_arch = "wasm32"))]
+fn spawn_control_shot(commands: &mut Commands, reply: Sender<String>) {
+    use bevy::render::view::screenshot::{save_to_disk, Screenshot, ScreenshotCaptured};
+    let path = control_shot_path(&crate::paths::dirs().data, crate::sky_clock::now_unix());
+    if let Some(d) = path.parent() {
+        if let Err(e) = std::fs::create_dir_all(d) {
+            let _ = reply.send(err(format!("cannot make {}: {e}", d.display())).to_string());
+            return;
+        }
+    }
+    let mut save = save_to_disk(path.clone());
+    commands
+        .spawn(Screenshot::primary_window())
+        .observe(move |shot: On<ScreenshotCaptured>| {
+            save(shot);
+            let resp = if std::fs::metadata(&path).is_ok_and(|m| m.len() > 0) {
+                info!("control: screenshot {}", path.display());
+                ok(json!({"path": path.display().to_string()}))
+            } else {
+                err(format!(
+                    "the screenshot was not saved to {}",
+                    path.display()
+                ))
+            };
+            let _ = reply.send(resp.to_string());
+        });
+}
+
+#[cfg(target_arch = "wasm32")]
+fn spawn_control_shot(_: &mut Commands, reply: Sender<String>) {
+    let _ = reply.send(err("no screenshots in the web build").to_string());
+}
+
 /// Runs the queued requests between physics frames (before `step_physics`).
 pub fn control_system(
+    mut commands: Commands,
     server: Option<Res<ControlServer>>,
     mut sim: ResMut<SimRes>,
     mut ui: ResMut<ControlUi>,
@@ -936,6 +985,10 @@ pub fn control_system(
     // A few per frame at most; the rest wait for the next frame.
     for _ in 0..8 {
         let Ok(req) = rx.try_recv() else { break };
+        if is_screenshot_request(&req.line) {
+            spawn_control_shot(&mut commands, req.reply);
+            continue;
+        }
         let mut toasts = Vec::new();
         let resp = match serde_json::from_str::<Value>(&req.line) {
             Ok(v) => {
@@ -1024,6 +1077,23 @@ mod tests {
     /// A car with pressures of its own and one set of tyres (none to fit): after a
     /// pressure change only the pressure reads as changed from the defaults, not the
     /// stiffnesses it sets. (The city car stands in for such a car.)
+    #[test]
+    fn screenshot_requests_are_told_apart() {
+        assert!(is_screenshot_request(r#"{"cmd":"screenshot"}"#));
+        assert!(is_screenshot_request(r#" {"cmd": "screenshot", "x": 1}"#));
+        assert!(!is_screenshot_request(r#"{"cmd":"status"}"#));
+        assert!(!is_screenshot_request("screenshot"));
+        assert!(!is_screenshot_request(r#"{"cmd":["screenshot"]}"#));
+    }
+
+    #[test]
+    fn screenshot_path_in_the_data_folder() {
+        assert_eq!(
+            control_shot_path(Path::new("/d"), 1_766_083_200.1234),
+            PathBuf::from("/d/screenshots/control-1766083200123.png")
+        );
+    }
+
     #[test]
     fn defaults_follow_pressures_without_tyre_sets() {
         let kind = CarKind::CityCar;
