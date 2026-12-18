@@ -144,6 +144,8 @@ pub enum Tab {
     Keyboard,
     /// The timed runs' records and the driver's name (`road_board`).
     Records,
+    /// The sky's date and time (`sky_clock`).
+    Time,
 }
 
 impl Tab {
@@ -153,6 +155,7 @@ impl Tab {
         v.push(Tab::Controller);
         v.push(Tab::Keyboard);
         v.push(Tab::Records);
+        v.push(Tab::Time);
         v
     }
 
@@ -163,6 +166,7 @@ impl Tab {
             Tab::Controller => "controller",
             Tab::Keyboard => "keyboard",
             Tab::Records => "records",
+            Tab::Time => "time",
         }
     }
 
@@ -173,6 +177,7 @@ impl Tab {
             Tab::Controller => "Controller",
             Tab::Keyboard => "Keyboard",
             Tab::Records => "Records",
+            Tab::Time => "Time",
         }
     }
 
@@ -822,7 +827,7 @@ fn drawer_contents(
                 Tab::Group(g) => tuning::for_car(sim.kind, sim.car.params()).any(|(_, t)| {
                     t.group == g && control::differs(t, sim.car.params(), def.of(t))
                 }),
-                Tab::Setups | Tab::Controller | Tab::Records => false,
+                Tab::Setups | Tab::Controller | Tab::Records | Tab::Time => false,
                 Tab::Keyboard => !wheel.keys.is_default(),
             };
             let mut text = egui::RichText::new(tab.title()).size(12.0);
@@ -901,6 +906,24 @@ fn drawer_contents(
                     Some(runs) => crate::road_board::records_tab(ui, runs, sim, toasts),
                     None => {
                         ui.label(egui::RichText::new("No timed runs in this mode.").color(DIM));
+                    }
+                });
+        }
+        Tab::Time => {
+            egui::ScrollArea::vertical()
+                .id_salt("time")
+                .max_height(body_h)
+                .auto_shrink([false, false])
+                .show(ui, |ui| match sky {
+                    // (only with the real sky: `Place` exists where `sky.rs` runs)
+                    Some((clock, place)) => time_tab(ui, clock, place),
+                    None => {
+                        ui.label(
+                            egui::RichText::new(
+                                "The time of day needs the real sky (desktop build).",
+                            )
+                            .color(DIM),
+                        );
                     }
                 });
         }
@@ -1113,8 +1136,85 @@ fn car_row(ui: &mut egui::Ui, model: &mut DrawerModel, sim: &mut Sim, persist: b
     }
 }
 
-/// Graphics quality: auto or a fixed preset (see `quality`).
-/// The time-of-day row's line: the shown and the real time, and the shown day's sunrise
+/// The Time tab: the sky's date and time (Rome), back to the clock, the clock running or
+/// standing, nights skipped, and the shown day's sunrise and sunset.
+fn time_tab(ui: &mut egui::Ui, clock: &mut crate::sky_clock::SkyClock, place: &crate::sky::Place) {
+    use crate::sky_clock::{days_in_month, now_unix, YEARS};
+    use crate::solar::{civil_from_days, local_hm};
+    let real = now_unix();
+    let fixed = clock.fixed.is_some();
+    let (day, h, mi) = local_hm(clock.shown(real));
+    let (y, mo, d) = civil_from_days(day);
+    let (mut y2, mut mo2, mut d2, mut h2, mut mi2) = (y, mo, d, h, mi);
+    ui.add_enabled_ui(!fixed, |ui| {
+        ui.label(egui::RichText::new("Date").color(DIM));
+        ui.horizontal(|ui| {
+            ui.add(egui::DragValue::new(&mut d2).range(1..=days_in_month(y, mo)).speed(0.1))
+                .on_hover_text("day");
+            ui.label("/");
+            ui.add(egui::DragValue::new(&mut mo2).range(1..=12).speed(0.05))
+                .on_hover_text("month");
+            ui.label("/");
+            ui.add(egui::DragValue::new(&mut y2).range(YEARS).speed(0.05))
+                .on_hover_text("year");
+        });
+        ui.add_space(4.0);
+        ui.label(egui::RichText::new("Time (Italian time)").color(DIM));
+        ui.horizontal(|ui| {
+            ui.add(
+                egui::DragValue::new(&mut h2)
+                    .range(0..=23)
+                    .speed(0.05)
+                    .custom_formatter(|v, _| format!("{v:02}")),
+            )
+            .on_hover_text("hour");
+            ui.label(":");
+            ui.add(
+                egui::DragValue::new(&mut mi2)
+                    .range(0..=59)
+                    .speed(0.1)
+                    .custom_formatter(|v, _| format!("{v:02}")),
+            )
+            .on_hover_text("minute");
+            if ui
+                .button("now")
+                .on_hover_text("back to the computer's clock")
+                .clicked()
+            {
+                clock.set_shown(real, real);
+            }
+        });
+        if (y2, mo2, d2, h2, mi2) != (y, mo, d, h, mi) {
+            clock.set_local(y2, mo2, d2, h2, mi2, real);
+        }
+        ui.add_space(6.0);
+        let mut running = clock.running;
+        if ui
+            .checkbox(&mut running, "runs (real speed)")
+            .on_hover_text("off: the sky stands still at the time above")
+            .changed()
+        {
+            clock.set_running(running, real);
+        }
+        let mut skip = clock.skip_nights;
+        if ui
+            .checkbox(&mut skip, "skip nights")
+            .on_hover_text(
+                "while the clock runs: half an hour after sunset, on to half an hour before sunrise",
+            )
+            .changed()
+        {
+            clock.set_skip_nights(skip, real);
+        }
+    });
+    if fixed {
+        ui.label(egui::RichText::new("fixed for this run (--time)").color(DIM));
+    }
+    ui.add_space(6.0);
+    ui.label(egui::RichText::new(sky_text(clock.shown(real), real, place)).color(DIM));
+}
+
+/// The Time tab's line: the shown and the real time, and the shown day's sunrise
 /// and sunset at the scene (Rome time).
 pub fn sky_text(shown: f64, real: f64, place: &crate::sky::Place) -> String {
     use crate::solar::{local_hm, rise_set};
@@ -1128,8 +1228,16 @@ pub fn sky_text(shown: f64, real: f64, place: &crate::sky::Place) -> String {
     let (rise, set) = rise_set(day as f64 * 86_400.0, place.lat, place.lon);
     // (sunrise and sunset to the nearest minute, as the almanacs give them)
     let or_none = |t: Option<f64>| t.map(|t| hm(t + 30.0)).unwrap_or_else(|| "none".into());
+    let (y, mo, d) = crate::solar::civil_from_days(day);
+    // (1970-01-01, day 0, was a Thursday)
+    const WEEKDAYS: [&str; 7] = ["Thu", "Fri", "Sat", "Sun", "Mon", "Tue", "Wed"];
+    const MONTHS: [&str; 12] = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ];
     format!(
-        "shown {} (real {}) · sunrise {} · sunset {}",
+        "shown {} {d} {} {y} {} (real {}) · sunrise {} · sunset {}",
+        WEEKDAYS[day.rem_euclid(7) as usize],
+        MONTHS[(mo - 1) as usize],
         hm(shown),
         hm(real),
         or_none(rise),
@@ -1137,6 +1245,7 @@ pub fn sky_text(shown: f64, real: f64, place: &crate::sky::Place) -> String {
     )
 }
 
+/// Graphics quality: auto or a fixed preset (see `quality`).
 fn graphics_row(ui: &mut egui::Ui, gfx: &mut crate::quality::Graphics) {
     use crate::quality::Preset;
     ui.label(egui::RichText::new("Graphics quality").color(DIM));
@@ -2133,7 +2242,7 @@ mod sky_tests {
                 unix_from_local(2026, 12, 17, 14, 46),
                 &place
             ),
-            "shown 16:46 (real 14:46) · sunrise 07:13 · sunset 16:45"
+            "shown Thu 17 Dec 2026 16:46 (real 14:46) · sunrise 07:13 · sunset 16:45"
         );
     }
 }
@@ -2169,9 +2278,11 @@ mod tests {
             assert_eq!(Tab::from_key(tab.key()), Some(tab));
         }
         assert!(count.iter().all(|&c| c == 1));
-        assert_eq!(Tab::all().len(), Group::ALL.len() + 4);
+        assert_eq!(Tab::all().len(), Group::ALL.len() + 5);
         assert_eq!(Tab::from_key("keyboard"), Some(Tab::Keyboard));
         assert_eq!(Tab::from_key("records"), Some(Tab::Records));
+        assert_eq!(Tab::from_key("time"), Some(Tab::Time));
+        assert_eq!(Tab::all().last(), Some(&Tab::Time));
     }
 
     #[test]

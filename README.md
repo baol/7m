@@ -10,8 +10,8 @@ suspension, Magic Formula tyres, and an engine, clutch, gearbox and differential
 slide comes out of the physics.
 
 On the desktop the sun stands where it stands in Sicily at that moment: it rises, sets and
-lights the road as it does on the real day, and a time shift in the drawer (Setups tab)
-moves the hour.
+lights the road as it does on the real day. The drawer's Time tab picks another day and
+hour, stops the clock or lets it run, and can skip the nights.
 
 ![The SS113 coast road at Finale](docs/img/road.png)
 

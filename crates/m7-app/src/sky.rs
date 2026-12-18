@@ -64,7 +64,7 @@ pub fn enabled() -> bool {
 
 /// `enabled`'s rule: not with the hole detector on (its magenta below the horizon is the
 /// clear colour the atmosphere would cover), not in the browser (WebGL2 has no compute
-/// shaders), not on iOS (no place for the time shift in the touch menu yet).
+/// shaders), not on iOS (no place for the Time tab in the touch menu yet).
 pub fn enabled_for(hole_check: u8, wasm: bool, ios: bool) -> bool {
     hole_check == 0 && !wasm && !ios
 }
