@@ -928,6 +928,7 @@ pub fn is_screenshot_request(line: &str) -> bool {
 
 /// Where a `screenshot` request's picture goes: `<data>/screenshots/control-<Unix ms>.png`
 /// (not the owner's notes folder).
+#[cfg(not(target_arch = "wasm32"))]
 pub fn control_shot_path(data: &Path, now_unix: f64) -> PathBuf {
     data.join("screenshots")
         .join(format!("control-{}.png", (now_unix * 1000.0) as u64))
@@ -1034,6 +1035,37 @@ pub fn setup_hint_system(
 }
 
 /// Enable the drive log and the control channel on `port`.
+/// How the game's window hands its frames to the screen while the control port is open:
+/// waiting for the screen (vsync) while the window has the focus, as in any game, and
+/// without waiting (mailbox: the newest frame is shown, no tearing) while it has not.
+/// A locked screen stops asking for frames (GNOME on Wayland, Mesa's Vulkan driver), and
+/// a frame that waits for it stalls the whole game, so the port could not answer, a
+/// screenshot included. Starting without the focus covers a game started while the
+/// screen is locked, which gets no focus event. (Bevy falls back to the screen's own
+/// pace where the driver offers no mailbox.)
+pub fn present_mode(focused: bool) -> bevy::window::PresentMode {
+    if focused {
+        bevy::window::PresentMode::AutoVsync
+    } else {
+        bevy::window::PresentMode::Mailbox
+    }
+}
+
+/// Sets each window's present mode from its focus events (`present_mode`).
+pub fn follow_focus(
+    mut focus: MessageReader<bevy::window::WindowFocused>,
+    mut windows: Query<&mut Window>,
+) {
+    for e in focus.read() {
+        if let Ok(mut window) = windows.get_mut(e.window) {
+            let mode = present_mode(e.focused);
+            if window.present_mode != mode {
+                window.present_mode = mode;
+            }
+        }
+    }
+}
+
 pub fn install(app: &mut App, open: &Opening) {
     app.world_mut().resource_mut::<SimRes>().0.log = Some(Box::default());
     if let Some((server, urls)) = start_server(open) {
@@ -1074,9 +1106,6 @@ mod tests {
         s
     }
 
-    /// A car with pressures of its own and one set of tyres (none to fit): after a
-    /// pressure change only the pressure reads as changed from the defaults, not the
-    /// stiffnesses it sets. (The city car stands in for such a car.)
     #[test]
     fn screenshot_requests_are_told_apart() {
         assert!(is_screenshot_request(r#"{"cmd":"screenshot"}"#));
@@ -1094,6 +1123,50 @@ mod tests {
         );
     }
 
+    /// A window with the focus waits for the screen (vsync); one without hands its frames
+    /// over without waiting (mailbox), so a locked screen cannot stall the game.
+    #[test]
+    fn present_mode_follows_the_focus() {
+        use bevy::window::PresentMode;
+        assert_eq!(present_mode(true), PresentMode::AutoVsync);
+        assert_eq!(present_mode(false), PresentMode::Mailbox);
+    }
+
+    /// The window's present mode follows its focus events: vsync once it has the focus,
+    /// none again when it loses it.
+    #[test]
+    fn follow_focus_sets_the_present_mode() {
+        use bevy::window::{PresentMode, WindowFocused};
+        let mut app = App::new();
+        app.add_message::<WindowFocused>()
+            .add_systems(Update, follow_focus);
+        let window = app
+            .world_mut()
+            .spawn(Window {
+                present_mode: present_mode(false),
+                ..default()
+            })
+            .id();
+        let mode = |app: &App| app.world().get::<Window>(window).unwrap().present_mode;
+        app.update();
+        assert_eq!(mode(&app), PresentMode::Mailbox);
+        app.world_mut().write_message(WindowFocused {
+            window,
+            focused: true,
+        });
+        app.update();
+        assert_eq!(mode(&app), PresentMode::AutoVsync);
+        app.world_mut().write_message(WindowFocused {
+            window,
+            focused: false,
+        });
+        app.update();
+        assert_eq!(mode(&app), PresentMode::Mailbox);
+    }
+
+    /// A car with pressures of its own and one set of tyres (none to fit): after a
+    /// pressure change only the pressure reads as changed from the defaults, not the
+    /// stiffnesses it sets. (The city car stands in for such a car.)
     #[test]
     fn defaults_follow_pressures_without_tyre_sets() {
         let kind = CarKind::CityCar;

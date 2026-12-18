@@ -452,6 +452,14 @@ fn run(args: Vec<String>) {
     // no force feedback, a fixed quality)
     let screenshot = arg_value(&args, "--screenshot").or_else(|| arg_value(&args, "--shots"));
     let bench = bench::BenchCfg::from_args(&args);
+    // The control port (`--control` and its options; opened below).
+    let control_port = arg_value(&args, "--control-port");
+    let control_lan = args.iter().any(|a| a == "--control-lan");
+    let control_key = arg_value(&args, "--control-key");
+    let control_on = args.iter().any(|a| a == "--control")
+        || control_port.is_some()
+        || control_lan
+        || control_key.is_some();
     if let Some(kmh) = arg_value(&args, "--bench-speed").and_then(|v| v.parse::<f64>().ok()) {
         input::set_autodrive_kmh(kmh);
     }
@@ -542,6 +550,9 @@ fn run(args: Vec<String>) {
             visible: std::env::var_os("M7_SNAPSHOT_AT_FRAME").is_none(),
             present_mode: if bench.is_some() && !args.iter().any(|a| a == "--bench-vsync") {
                 PresentMode::AutoNoVsync
+            } else if control_on {
+                // Without the focus until it has it (`control::present_mode`).
+                control::present_mode(false)
             } else {
                 PresentMode::AutoVsync
             },
@@ -705,20 +716,20 @@ fn run(args: Vec<String>) {
     // Live-tuning control channel and the tuning page: closed unless `--control`,
     // `--control-port N`, `--control-lan` or `--control-key K` is given (127.0.0.1 only,
     // but for the page with `--control-lan`). `--no-control` is accepted and does nothing.
-    let port_arg = arg_value(&args, "--control-port");
-    let lan = args.iter().any(|a| a == "--control-lan");
-    let key = arg_value(&args, "--control-key");
-    if args.iter().any(|a| a == "--control") || port_arg.is_some() || lan || key.is_some() {
+    if control_on {
         // (`cli::check` took only port numbers and well-formed keys)
-        let port = port_arg.and_then(|v| v.parse::<u16>().ok());
+        let port = control_port.and_then(|v| v.parse::<u16>().ok());
         let open = control::Opening {
             port: port.unwrap_or(control::DEFAULT_PORT),
-            lan,
-            key,
+            lan: control_lan,
+            key: control_key,
             // The QR card: at a normal start; in a screenshot or bench run with `--qr-card`.
             card: normal_run || args.iter().any(|a| a == "--qr-card"),
         };
         control::install(&mut app, &open);
+        if bench.is_none() {
+            app.add_systems(Update, control::follow_focus);
+        }
     }
 
     // `--road-roughness K`: road surface roughness scale (0 = glass, 1 = as baked), set
