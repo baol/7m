@@ -1419,7 +1419,7 @@ with the location line instead.
 
 Tab opens the setup drawer while you drive. Its header names the car. It has one tab per
 group (Tyres F, Tyres R, Springs & dampers, Roll & alignment, Differential, Brakes, Aero &
-steering, Driveline, Frame) plus **Engine & setups**, **Controller**, **Keyboard** (see [Keyboard](#keyboard)) **Records** (the coast road's timed run, see [The coast road](#the-coast-road-lampare-to-cefalù)) and **Time** (the sky's date and hour, see [Time of day](#time-of-day)). Each row has a slider, fine - / +
+steering, Driveline, Frame) plus **Engine & setups**, **Controller**, **Keyboard** (see [Keyboard](#keyboard)), **Records** (the coast road's timed run, see [The coast road](#the-coast-road-lampare-to-cefalù)) and **Time** (the sky's date and hour, see [Time of day](#time-of-day)). Each row has a slider, fine - / +
 buttons and a reset (R); values that differ from the default are yellow. Rows tagged
 `rebuild` rebuild the car model (a brief hitch), so a slider drag on them applies when you
 let go. **Engine & setups** chooses the car (see [Choosing a car](#choosing-a-car)),
@@ -1456,7 +1456,9 @@ The **Time** tab has:
   outside closes the calendar without a change.
 - A strip of the day from 00 to 24: dark at night, light between sunrise and sunset, the
   shown time marked by the sun (or the moon, with the sun down). Click or drag along it to
-  set the time; the pointer shows the time under it.
+  set the time; the pointer shows the time under it. With the nights skipped, a time
+  picked inside the night goes to its edge on the same day (just before it starts, or its
+  end), not on to the next morning.
 - **sunrise**, **noon** (the sun at its highest, halfway between) and **sunset** of the
   shown day there, with their times (to the nearest minute: on 18 December 2026, 07:14
   and 16:46 at Castel di Tusa), and **now**, back to the computer's clock.
@@ -1467,6 +1469,11 @@ The **Time** tab has:
   and dawn. A time you set inside that stretch jumps at once; switch it off to drive at
   night.
 - A line with the shown day and time, the real time, and the day's sunrise and sunset.
+
+Italian time follows today's summer-time rule (the last Sunday of March to the last Sunday
+of October) in every year the calendar reaches, 1950 to 2100: Italy's summer time before
+1980 followed other dates, and some years had none, so a summer hour in those years may be
+one off.
 
 The clock is saved (`sky.json`): the next start carries on from where it stood, not from
 the computer's clock (it does not move while the game is closed). Without a saved clock

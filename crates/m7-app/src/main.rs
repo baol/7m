@@ -728,8 +728,9 @@ fn run(args: Vec<String>) {
             card: normal_run || args.iter().any(|a| a == "--qr-card"),
         };
         control::install(&mut app, &open);
-        if bench.is_none() {
-            app.add_systems(Update, control::follow_focus);
+        if bench.is_none() && cfg!(target_os = "linux") {
+            app.add_systems(Update, control::follow_focus)
+                .add_systems(Last, control::cap_unfocused);
         }
     }
 

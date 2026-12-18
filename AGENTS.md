@@ -43,8 +43,9 @@ setups, options, the drawer) updates the docs in the same change, not afterwards
   owner with the work.
 - **The roadster must not change.** `crates/m7-physics/tests/regression.rs` holds a hashed
   trace of it (bit-exact, checked on macOS) and its values every second (recorded once on
-  Linux, checked on every system within 1e-10); neither is ever re-recorded; `7m --selftest` must print the same lines for
-  every existing car, apart from wall-clock times. Save the output before a change and
+  Linux, checked on every system within 1e-10); neither is ever re-recorded; `7m
+  --selftest` must print the same lines for every existing car, apart from wall-clock
+  times. Save the output before a change and
   diff it after.
 - **60 frames a second is the floor.** Spend headroom above it on looks, and report the
   frame rate of anything that draws more.

@@ -1034,17 +1034,18 @@ pub fn setup_hint_system(
     }
 }
 
-/// Enable the drive log and the control channel on `port`.
-/// How the game's window hands its frames to the screen while the control port is open:
-/// waiting for the screen (vsync) while the window has the focus, as in any game, and
-/// without waiting (mailbox: the newest frame is shown, no tearing) while it has not.
-/// A locked screen stops asking for frames (GNOME on Wayland, Mesa's Vulkan driver), and
-/// a frame that waits for it stalls the whole game, so the port could not answer, a
-/// screenshot included. Starting without the focus covers a game started while the
-/// screen is locked, which gets no focus event. (Bevy falls back to the screen's own
-/// pace where the driver offers no mailbox.)
+/// How the game's window hands its frames to the screen while the control port is open,
+/// on Linux: waiting for the screen (vsync) while the window has the focus, as in any
+/// game, and without waiting (mailbox: the newest frame is shown, no tearing) while it has
+/// not, at most 60 frames a second (`frame_wait`). A locked screen stops asking for frames
+/// (seen with GNOME on Wayland and Mesa's Vulkan driver), and a frame that waits for it
+/// stalls the whole game, so the port could not answer, a screenshot included. Starting
+/// without the focus covers a game started while the screen is locked, which gets no
+/// focus event. Where the driver offers no mailbox, Bevy takes immediate (which may tear
+/// in a window someone can see) and then vsync. Other systems always wait for the screen:
+/// the stall has not been seen there.
 pub fn present_mode(focused: bool) -> bevy::window::PresentMode {
-    if focused {
+    if focused || !cfg!(target_os = "linux") {
         bevy::window::PresentMode::AutoVsync
     } else {
         bevy::window::PresentMode::Mailbox
@@ -1066,6 +1067,33 @@ pub fn follow_focus(
     }
 }
 
+/// The shortest frame of an unfocused window that does not wait for the screen: a
+/// sixtieth of a second (the project's frame-rate floor), so a game in the background
+/// does not draw as fast as the graphics card allows.
+const MIN_FRAME_S: f64 = 1.0 / 60.0;
+
+/// How long to wait before the next frame when `elapsed` has passed since the last one.
+pub fn frame_wait(elapsed: std::time::Duration) -> std::time::Duration {
+    std::time::Duration::from_secs_f64(MIN_FRAME_S).saturating_sub(elapsed)
+}
+
+/// Holds an unfocused window that does not wait for the screen to `MIN_FRAME_S` a frame.
+pub fn cap_unfocused(
+    windows: Query<&Window, With<bevy::window::PrimaryWindow>>,
+    mut last: Local<Option<std::time::Instant>>,
+) {
+    let mailbox = windows
+        .single()
+        .is_ok_and(|w| w.present_mode == bevy::window::PresentMode::Mailbox);
+    if mailbox {
+        if let Some(t) = *last {
+            std::thread::sleep(frame_wait(t.elapsed()));
+        }
+    }
+    *last = Some(std::time::Instant::now());
+}
+
+/// Enable the drive log and the control channel on `port`.
 pub fn install(app: &mut App, open: &Opening) {
     app.world_mut().resource_mut::<SimRes>().0.log = Some(Box::default());
     if let Some((server, urls)) = start_server(open) {
@@ -1129,11 +1157,30 @@ mod tests {
     fn present_mode_follows_the_focus() {
         use bevy::window::PresentMode;
         assert_eq!(present_mode(true), PresentMode::AutoVsync);
-        assert_eq!(present_mode(false), PresentMode::Mailbox);
+        // (Linux only: where the locked screen stalls the game; elsewhere always vsync)
+        if cfg!(target_os = "linux") {
+            assert_eq!(present_mode(false), PresentMode::Mailbox);
+        } else {
+            assert_eq!(present_mode(false), PresentMode::AutoVsync);
+        }
+    }
+
+    /// Without the focus the frames come no faster than 60 a second: the wait is what is
+    /// left of a sixtieth of a second, none once it has passed.
+    #[test]
+    fn unfocused_frames_are_capped() {
+        use std::time::Duration;
+        assert_eq!(frame_wait(Duration::ZERO), Duration::from_secs_f64(1.0 / 60.0));
+        assert_eq!(
+            frame_wait(Duration::from_millis(10)),
+            Duration::from_secs_f64(1.0 / 60.0) - Duration::from_millis(10)
+        );
+        assert_eq!(frame_wait(Duration::from_millis(40)), Duration::ZERO);
     }
 
     /// The window's present mode follows its focus events: vsync once it has the focus,
     /// none again when it loses it.
+    #[cfg(target_os = "linux")]
     #[test]
     fn follow_focus_sets_the_present_mode() {
         use bevy::window::{PresentMode, WindowFocused};

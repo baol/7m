@@ -99,6 +99,24 @@ pub fn with_minute(shown: f64, minute: u32) -> f64 {
     unix_from_local(y, mo, d, minute / 60, minute % 60)
 }
 
+/// The time a pick on the strip sets: the shown day at that minute, and with the nights
+/// skipped a minute inside the night goes to the night's edge on the same day (before
+/// midnight to just before the night starts, after it to its end), so the clock does not
+/// jump it to the next morning.
+pub fn strip_pick(shown: f64, minute: u32, skip_nights: bool, lat: f64, lon: f64) -> f64 {
+    let t = with_minute(shown, minute);
+    if !skip_nights {
+        return t;
+    }
+    let day = local_hm(t).0;
+    let windows = crate::sky_clock::night_windows(day, lat, lon);
+    match windows.iter().find(|(start, end)| (*start..*end).contains(&t)) {
+        Some(&(_, end)) if local_hm(end).0 == day => end,
+        Some(&(start, _)) => start - 60.0,
+        None => t,
+    }
+}
+
 /// The minute of the day of a time (Rome).
 fn minute_of(t: f64) -> f32 {
     let (_, h, m) = local_hm(t);
@@ -131,7 +149,8 @@ pub fn ui(ui: &mut egui::Ui, clock: &mut SkyClock, place: &Place) {
         });
         ui.add_space(4.0);
         if let Some(minute) = day_strip(ui, shown, &quick, place) {
-            let t = with_minute(shown, minute);
+            let skip = clock.running && clock.skip_nights;
+            let t = strip_pick(shown, minute, skip, place.lat, place.lon);
             if t != shown {
                 clock.set_shown(t, real);
             }
@@ -511,6 +530,33 @@ mod tests {
         assert_eq!(civil_from_days(local_hm(t).0), (2027, 2, 28));
         let t = with_day(shown, 2028, 2, 31);
         assert_eq!(civil_from_days(local_hm(t).0), (2028, 2, 29));
+    }
+
+    /// With the nights skipped, a time picked on the strip inside the night stays on the
+    /// shown day, at the night's edge: picking 22:00 again and again does not move the
+    /// date (the clock would otherwise jump each pick to the next morning).
+    #[test]
+    fn strip_pick_at_night_keeps_the_day() {
+        use crate::sky_clock::night_jump;
+        use crate::solar::local_hm;
+        let (lat, lon) = (38.02, 14.137);
+        let shown = crate::solar::unix_from_local(2026, 12, 18, 16, 45);
+        let day = local_hm(shown).0;
+        let t = strip_pick(shown, 22 * 60, true, lat, lon);
+        assert_eq!(local_hm(t).0, day);
+        let w = crate::sky_clock::night_windows(day, lat, lon);
+        assert!(night_jump(t, &w).is_none());
+        // (half an hour after the 16:46 sunset, less a minute)
+        assert_eq!(local_hm(t + 30.0).1, 17);
+        assert_eq!(strip_pick(t, 22 * 60, true, lat, lon), t);
+        // Before dawn: the night's end, the same day.
+        let t = strip_pick(shown, 3 * 60, true, lat, lon);
+        assert_eq!(local_hm(t).0, day);
+        assert!(night_jump(t, &w).is_none());
+        assert_eq!(local_hm(t + 30.0).1, 6);
+        // Nights not skipped: the time as picked.
+        let t = strip_pick(shown, 22 * 60, false, lat, lon);
+        assert_eq!(local_hm(t), (day, 22, 0));
     }
 
     /// Moving along the strip keeps the day.

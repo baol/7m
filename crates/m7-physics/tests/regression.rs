@@ -4,9 +4,11 @@
 //! physics, however small, changes a hash.
 //!
 //! The reference was recorded from the code before the car description was made
-//! multi-car. A deliberate physics change must update it: run
+//! multi-car, the values once on Linux; the roadster must not change (AGENTS.md), so
+//! neither is ever re-recorded, and a run that differs is a change to undo. The tables
+//! print with
 //! `M7_REGRESSION_PRINT=1 cargo test --release -p m7-physics --test regression -- --nocapture --include-ignored`
-//! and paste the printed tables over `REFERENCE` (on a Mac) and `VALUES`.
+//! (for comparing, and for the rows of a new manoeuvre).
 //!
 //! The hashes hold only on macOS: other systems' maths libraries (sin, atan, powf...) and
 //! the matrix kernels nalgebra picks by CPU (AVX2 with FMA, AVX, NEON) round the last digits

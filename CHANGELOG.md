@@ -9,9 +9,10 @@
   saved in `sky.json` and carries on from where it stood at the next start; an older
   `sky.json`'s time shift still loads. The time shift row has left **Engine & setups**.
 - The control channel (`--control`) and the MCP server have a `screenshot` command: the
-  game saves its window's next frame and answers with the file's path. With the control
-  channel open, a window without the focus no longer waits for the screen, so the game
-  keeps running, and answering, while the screen is locked.
+  game saves its window's next frame and answers with the file's path. On Linux, with the
+  control channel open, a window without the focus no longer waits for the screen (at most
+  60 frames a second then), so the game keeps running, and answering, while the screen is
+  locked.
 - Minor roads and tracks on the road scenes lie on the ground: their grey strip is laid
   on the terrain's own triangles as drawn, 12 mm up, where it used to hang about 12 cm
   over the ground (and dipped under it in places). A car on a track or a service road now
