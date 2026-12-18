@@ -481,7 +481,7 @@ fn run(args: Vec<String>) {
     }
 
     paths::prepare();
-    // The sky's time: `--time` for this run, else the clock plus the saved time shift (tool
+    // The sky's time: `--time` for this run, else the saved clock (Time tab; tool
     // runs: the clock, nothing saved).
     let sky_fixed = arg_value(&args, "--time").map(|v| {
         sky_clock::parse_time(&v, solar::local_hm(sky_clock::now_unix()).0)
@@ -492,7 +492,7 @@ fn run(args: Vec<String>) {
     } else {
         sky_clock::SkyClock {
             fixed: sky_fixed,
-            ..sky_clock::SkyClock::load()
+            ..sky_clock::SkyClock::load(sky_clock::now_unix())
         }
     };
     let graphics = quality::from_args(

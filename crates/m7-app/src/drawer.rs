@@ -869,11 +869,6 @@ fn drawer_contents(
                     ui.add_space(6.0);
                     graphics_row(ui, gfx);
                     ui.add_space(6.0);
-                    // (only with the real sky: `Place` exists where `sky.rs` runs)
-                    if let Some((clock, place)) = sky {
-                        sky_row(ui, clock, place);
-                        ui.add_space(6.0);
-                    }
                     reverse_view_row(ui, cam);
                     ui.add_space(6.0);
                     setups_tab(ui, model, sim, now, toasts);
@@ -1140,46 +1135,6 @@ pub fn sky_text(shown: f64, real: f64, place: &crate::sky::Place) -> String {
         or_none(rise),
         or_none(set)
     )
-}
-
-/// A time shift for people: `+2:00 h`.
-pub fn shift_label(min: i32) -> String {
-    let sign = match min.signum() {
-        1 => "+",
-        -1 => "-",
-        _ => "",
-    };
-    format!("{sign}{}:{:02} h", min.abs() / 60, min.abs() % 60)
-}
-
-/// The drawer's time-of-day row: the time shift (saved), back to now, and when the sun
-/// rises and sets on the shown day.
-fn sky_row(ui: &mut egui::Ui, clock: &mut crate::sky_clock::SkyClock, place: &crate::sky::Place) {
-    use crate::sky_clock::{now_unix, MAX_SHIFT_MIN, SHIFT_STEP_MIN};
-    ui.label(egui::RichText::new("Time of day").color(DIM));
-    ui.horizontal(|ui| {
-        let mut h = f64::from(clock.shift_min) / 60.0;
-        let max = f64::from(MAX_SHIFT_MIN) / 60.0;
-        let s = ui
-            .add(
-                egui::Slider::new(&mut h, -max..=max)
-                    .step_by(f64::from(SHIFT_STEP_MIN) / 60.0)
-                    .show_value(false),
-            )
-            .on_hover_text("moves the sky's time away from the clock (saved)");
-        if s.changed() {
-            clock.set_shift((h * 60.0).round() as i32);
-        }
-        ui.label(shift_label(clock.shift_min));
-        if ui.button("now").clicked() {
-            clock.set_shift(0);
-        }
-    });
-    if clock.fixed.is_some() {
-        ui.label(egui::RichText::new("fixed for this run (--time)").color(DIM));
-    }
-    let real = now_unix();
-    ui.label(egui::RichText::new(sky_text(clock.shown(real), real, place)).color(DIM));
 }
 
 fn graphics_row(ui: &mut egui::Ui, gfx: &mut crate::quality::Graphics) {
@@ -2180,9 +2135,6 @@ mod sky_tests {
             ),
             "shown 16:46 (real 14:46) · sunrise 07:13 · sunset 16:45"
         );
-        assert_eq!(shift_label(120), "+2:00 h");
-        assert_eq!(shift_label(-45), "-0:45 h");
-        assert_eq!(shift_label(0), "0:00 h");
     }
 }
 
