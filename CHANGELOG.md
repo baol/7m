@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- The macOS app and dmg are signed with a developer ID and notarised by Apple, so macOS
+  opens them without the quarantine workaround. `scripts/package-macos.sh` does it when
+  given a signing identity and a notary profile, and the release workflow does it from
+  repository secrets for tags (which fail without them) and for hand runs that ask for
+  it; otherwise both sign ad hoc as before.
 - A new app icon, a steering wheel with the "7m" mark and a mouse below it, on red under
   a chequered band, on macOS, Linux, Windows and iOS. Windows now shows it too: it is
   built into `7m.exe`, so Explorer and shortcuts show it, and the running game puts it in
