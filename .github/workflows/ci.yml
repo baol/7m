@@ -24,10 +24,11 @@
 # and a normal run costs the same ($0.15 for the game job). A run that hangs now costs at
 # most $0.20 for that job instead of $0.15.
 #
-# The roadster's regression trace (crates/m7-physics/tests/regression.rs) is skipped here:
-# its hashes are of a macOS build, and Linux's maths library differs in the last digits
-# (seen on both x86-64 and ARM runners). It is run on a Mac before every change, as
-# AGENTS.md asks.
+# The roadster's regression (crates/m7-physics/tests/regression.rs) runs here as its value
+# check (speed, x, z and engine speed every second, within 1e-10). Its bit-exact hash check
+# ignores itself off macOS: the hashes are of a macOS build, and Linux's maths library and
+# matrix kernels differ in the last digits (seen on both x86-64 and ARM runners). That one
+# is run on a Mac before every change, as AGENTS.md asks.
 name: ci
 
 on:
@@ -131,9 +132,7 @@ jobs:
       - name: Baked scene
         run: scripts/fetch-scenes.sh
       - name: Tests (no warnings)
-        run: >
-          cargo test --release -p m7-physics -p m7-scene -p m7-mcp --no-fail-fast
-          -- --skip roadster_trace_is_bit_identical_to_reference
+        run: cargo test --release -p m7-physics -p m7-scene -p m7-mcp --no-fail-fast
       - name: MCP server builds (no warnings)
         run: cargo build --release -p m7-mcp
       # (a check, not a build: no system packages are needed for it)
