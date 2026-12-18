@@ -916,7 +916,7 @@ fn drawer_contents(
                 .auto_shrink([false, false])
                 .show(ui, |ui| match sky {
                     // (only with the real sky: `Place` exists where `sky.rs` runs)
-                    Some((clock, place)) => time_tab(ui, clock, place),
+                    Some((clock, place)) => crate::time_tab::ui(ui, clock, place),
                     None => {
                         ui.label(
                             egui::RichText::new(
@@ -1134,84 +1134,6 @@ fn car_row(ui: &mut egui::Ui, model: &mut DrawerModel, sim: &mut Sim, persist: b
             model.set_message(e, now, true);
         }
     }
-}
-
-/// The Time tab: the sky's date and time (Rome), back to the clock, the clock running or
-/// standing, nights skipped, and the shown day's sunrise and sunset.
-fn time_tab(ui: &mut egui::Ui, clock: &mut crate::sky_clock::SkyClock, place: &crate::sky::Place) {
-    use crate::sky_clock::{days_in_month, now_unix, YEARS};
-    use crate::solar::{civil_from_days, local_hm};
-    let real = now_unix();
-    let fixed = clock.fixed.is_some();
-    let (day, h, mi) = local_hm(clock.shown(real));
-    let (y, mo, d) = civil_from_days(day);
-    let (mut y2, mut mo2, mut d2, mut h2, mut mi2) = (y, mo, d, h, mi);
-    ui.add_enabled_ui(!fixed, |ui| {
-        ui.label(egui::RichText::new("Date").color(DIM));
-        ui.horizontal(|ui| {
-            ui.add(egui::DragValue::new(&mut d2).range(1..=days_in_month(y, mo)).speed(0.1))
-                .on_hover_text("day");
-            ui.label("/");
-            ui.add(egui::DragValue::new(&mut mo2).range(1..=12).speed(0.05))
-                .on_hover_text("month");
-            ui.label("/");
-            ui.add(egui::DragValue::new(&mut y2).range(YEARS).speed(0.05))
-                .on_hover_text("year");
-        });
-        ui.add_space(4.0);
-        ui.label(egui::RichText::new("Time (Italian time)").color(DIM));
-        ui.horizontal(|ui| {
-            ui.add(
-                egui::DragValue::new(&mut h2)
-                    .range(0..=23)
-                    .speed(0.05)
-                    .custom_formatter(|v, _| format!("{v:02}")),
-            )
-            .on_hover_text("hour");
-            ui.label(":");
-            ui.add(
-                egui::DragValue::new(&mut mi2)
-                    .range(0..=59)
-                    .speed(0.1)
-                    .custom_formatter(|v, _| format!("{v:02}")),
-            )
-            .on_hover_text("minute");
-            if ui
-                .button("now")
-                .on_hover_text("back to the computer's clock")
-                .clicked()
-            {
-                clock.set_shown(real, real);
-            }
-        });
-        if (y2, mo2, d2, h2, mi2) != (y, mo, d, h, mi) {
-            clock.set_local(y2, mo2, d2, h2, mi2, real);
-        }
-        ui.add_space(6.0);
-        let mut running = clock.running;
-        if ui
-            .checkbox(&mut running, "runs (real speed)")
-            .on_hover_text("off: the sky stands still at the time above")
-            .changed()
-        {
-            clock.set_running(running, real);
-        }
-        let mut skip = clock.skip_nights;
-        if ui
-            .checkbox(&mut skip, "skip nights")
-            .on_hover_text(
-                "while the clock runs: half an hour after sunset, on to half an hour before sunrise",
-            )
-            .changed()
-        {
-            clock.set_skip_nights(skip, real);
-        }
-    });
-    if fixed {
-        ui.label(egui::RichText::new("fixed for this run (--time)").color(DIM));
-    }
-    ui.add_space(6.0);
-    ui.label(egui::RichText::new(sky_text(clock.shown(real), real, place)).color(DIM));
 }
 
 /// The Time tab's line: the shown and the real time, and the shown day's sunrise

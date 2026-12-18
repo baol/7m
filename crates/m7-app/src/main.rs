@@ -141,6 +141,7 @@ mod structures_view;
 mod telemetry;
 mod test_yard;
 mod test_yard_view;
+mod time_tab;
 mod training;
 mod training_view;
 mod touch;

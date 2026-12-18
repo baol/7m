@@ -1450,17 +1450,23 @@ brightens over a few seconds after the sun has gone. The parking lot uses the sa
 
 The **Time** tab has:
 
-- **Date** (day / month / year, 1950 to 2100) and **Time** (hour : minute). Drag a field
-  or click it and type. A day past the end of the month becomes its last day.
-- **now**: back to the computer's clock.
-- **runs (real speed)**: ticked, the clock moves at real speed from the time you set;
-  unticked, the sky stands still at it.
-- **skip nights**: while the clock runs, half an hour after sunset it jumps to half an
-  hour before the next sunrise, so a long drive stays in daylight with a little dusk and
-  dawn. A time you set inside that stretch jumps at once; untick it to drive at night.
-- A line with the shown day and time, the real time, and the shown day's sunrise and
-  sunset there (to the nearest minute: on 17 December 2026, 07:13 and 16:45 at Castel di
-  Tusa).
+- The shown time in large type, and the date beside it. Click the date for a month's
+  calendar: **‹ ›** step a month, **« »** a year (1950 to 2100), a click on a day sets it
+  and keeps the time of day, **today** goes to today's date. Today is underlined; a click
+  outside closes the calendar without a change.
+- A strip of the day from 00 to 24: dark at night, light between sunrise and sunset, the
+  shown time marked by the sun (or the moon, with the sun down). Click or drag along it to
+  set the time; the pointer shows the time under it.
+- **sunrise**, **noon** (the sun at its highest, halfway between) and **sunset** of the
+  shown day there, with their times (to the nearest minute: on 18 December 2026, 07:14
+  and 16:46 at Castel di Tusa), and **now**, back to the computer's clock.
+- **runs at real speed**: on, the clock moves at real speed from the time you set; off,
+  the sky stands still at it.
+- **skips the nights**: while the clock runs, half an hour after sunset it jumps to half
+  an hour before the next sunrise, so a long drive stays in daylight with a little dusk
+  and dawn. A time you set inside that stretch jumps at once; switch it off to drive at
+  night.
+- A line with the shown day and time, the real time, and the day's sunrise and sunset.
 
 The clock is saved (`sky.json`): the next start carries on from where it stood, not from
 the computer's clock (it does not move while the game is closed). Without a saved clock

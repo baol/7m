@@ -55,13 +55,6 @@ impl SkyClock {
         self.save_now(real);
     }
 
-    /// Show a Rome date and time (a day past the month's end is its last day).
-    pub fn set_local(&mut self, y: i64, mo: u32, d: u32, h: u32, mi: u32, real: f64) {
-        let mo = mo.clamp(1, 12);
-        let d = d.clamp(1, days_in_month(y, mo));
-        self.set_shown(unix_from_local(y, mo, d, h.min(23), mi.min(59)), real);
-    }
-
     /// Run or stop the clock where it stands.
     pub fn set_running(&mut self, on: bool, real: f64) {
         if on != self.running {
@@ -368,17 +361,6 @@ mod tests {
     fn night_windows_polar_none() {
         let day = local_hm(unix_from_local(2026, 6, 21, 12, 0)).0;
         assert!(night_windows(day, 89.0, 0.0).is_empty());
-    }
-
-    #[test]
-    fn set_local_clamps_day() {
-        let mut c = clock(0.0, 0.0, false);
-        c.set_local(2027, 2, 31, 10, 0, 0.0);
-        assert_eq!(c.shown(0.0), unix_from_local(2027, 2, 28, 10, 0));
-        c.set_local(2028, 2, 31, 10, 0, 0.0);
-        assert_eq!(c.shown(0.0), unix_from_local(2028, 2, 29, 10, 0));
-        c.set_local(2026, 4, 31, 23, 59, 0.0);
-        assert_eq!(c.shown(0.0), unix_from_local(2026, 4, 30, 23, 59));
     }
 
     #[test]
