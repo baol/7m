@@ -1105,6 +1105,61 @@ pub static OPTIONS: &[Opt] = &[
         check: any,
         example: "--ffb-test --invert",
     },
+    Opt {
+        name: "--ffb-record",
+        short: None,
+        takes: Takes::Value("FILE"),
+        group: Group::Tools,
+        about: "While driving, write what the force feedback is given each frame (steering torque,\n\
+                speed, steering, rear slip) to FILE, a torque trace for --ffb-trace. Works with\n\
+                any controller, without a wheel.",
+        values: none,
+        default: "",
+        needs: None,
+        check: any,
+        example: "--ffb-record lap.csv",
+    },
+    Opt {
+        name: "--ffb-trace",
+        short: None,
+        takes: Takes::Value("FILE"),
+        group: Group::Tools,
+        about: "Replay a torque trace through the force-feedback path into a fake G29 (default\n\
+                settings), print the force per frame, a summary and a hash of the forces, exit.",
+        values: none,
+        default: "",
+        needs: None,
+        check: any,
+        example: "--ffb-trace lap.csv",
+    },
+    Opt {
+        name: "--ffb-strength",
+        short: None,
+        takes: Takes::Value("X"),
+        group: Group::Tools,
+        about: "The trace replay's strength (1 = the car's torque 1:1 on the wheel).",
+        values: none,
+        default: "the default, or the wheel's saved one with --ffb-real",
+        needs: Some("--ffb-trace"),
+        check: |v| match number(v)? {
+            x if (0.0..=crate::ffb::STRENGTH_MAX as f64).contains(&x) => Ok(()),
+            _ => Err(format!("between 0 and {}", crate::ffb::STRENGTH_MAX)),
+        },
+        example: "--ffb-trace lap.csv --ffb-strength 0.2",
+    },
+    Opt {
+        name: "--ffb-real",
+        short: None,
+        takes: Takes::Nothing,
+        group: Group::Tools,
+        about: "The trace replay goes to the wheel, in real time, with its saved settings (its\n\
+                direction must have been confirmed in the game).",
+        values: none,
+        default: "",
+        needs: Some("--ffb-trace"),
+        check: any,
+        example: "--ffb-trace lap.csv --ffb-real",
+    },
     // --- information
     Opt {
         name: "--help",

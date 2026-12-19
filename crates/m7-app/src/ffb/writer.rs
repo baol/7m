@@ -68,7 +68,8 @@ impl Rumble {
             self.phase = 0.0;
             return 0.0;
         }
-        self.amp * (std::f32::consts::TAU * self.phase).sin()
+        // (libm: the same bits on every system.)
+        self.amp * libm::sinf(std::f32::consts::TAU * self.phase)
     }
 }
 
@@ -469,5 +470,187 @@ mod tests {
         assert_eq!(with_rumble(-0.84, -0.3), -HARD_CAP);
         assert!((with_rumble(0.2, 0.1) - 0.3).abs() < 1e-6);
         assert_eq!(with_rumble(0.2, f32::NAN), 0.2);
+    }
+
+    use crate::ffb::fake::{Call, Fake};
+
+    /// A command asking for `target`, on and active.
+    fn on(target: f32) -> Command {
+        Command {
+            target,
+            active: true,
+            enabled: true,
+            ..Command::idle()
+        }
+    }
+
+    /// `n` steps of 2 ms with the command `age` seconds old; the forces sent.
+    fn run(core: &mut WriterCore, dev: &mut Fake, cmd: &Command, n: usize, age: f32) -> Vec<f32> {
+        (0..n)
+            .map(|_| core.step(0.002, cmd, age, None, dev).unwrap().force)
+            .collect()
+    }
+
+    #[test]
+    fn watchdog_zeroes_a_stale_command_then_ramps_in() {
+        let mut dev = Fake::new(2.3);
+        let mut core = WriterCore::default();
+        let f = run(&mut core, &mut dev, &on(0.5), 1000, 0.0);
+        assert!((f[999] - 0.5).abs() < 1e-4, "{}", f[999]);
+        // Frames stop: the very next step sends no force.
+        let f = run(&mut core, &mut dev, &on(0.5), 1, WATCHDOG_S + 0.01);
+        assert_eq!(f[0], 0.0);
+        assert_eq!(
+            dev.log.lock().unwrap().calls.last(),
+            Some(&Call::Force(0.0))
+        );
+        // Frames again: in by the ramp, not at once.
+        let f = run(&mut core, &mut dev, &on(0.5), 50, 0.0);
+        assert!(f[0] > 0.0 && f[0] < 0.01, "{}", f[0]);
+        assert!(f[49] <= 0.5 * 0.1 + 1e-4, "{}", f[49]);
+    }
+
+    #[test]
+    fn slew_limit_between_commands() {
+        let mut dev = Fake::new(2.3);
+        let mut core = WriterCore::default();
+        for i in 0..2000 {
+            let t = if (i / 37) % 2 == 0 { 0.8 } else { -0.8 };
+            core.step(0.002, &on(t), 0.0, None, &mut dev).unwrap();
+        }
+        let f = dev.log.lock().unwrap().forces();
+        assert_eq!(f.len(), 2000);
+        let worst = f
+            .windows(2)
+            .map(|w| (w[1] - w[0]).abs())
+            .fold(0.0, f32::max);
+        assert!(worst <= SLEW * 0.002 + 1e-6, "{worst}");
+        assert!(worst > SLEW * 0.002 - 1e-4, "the limit is reached: {worst}");
+    }
+
+    #[test]
+    fn range_and_autocentre_sent_when_they_change() {
+        let mut dev = Fake::new(2.3);
+        let mut core = WriterCore::default();
+        let mut cmd = on(0.0);
+        run(&mut core, &mut dev, &cmd, 10, 0.0);
+        cmd.range_deg = 540;
+        run(&mut core, &mut dev, &cmd, 10, 0.0);
+        cmd.enabled = false;
+        run(&mut core, &mut dev, &cmd, 10, 0.0);
+        let calls: Vec<Call> = dev
+            .log
+            .lock()
+            .unwrap()
+            .calls
+            .iter()
+            .copied()
+            .filter(|c| !matches!(c, Call::Force(_)))
+            .collect();
+        assert_eq!(
+            calls,
+            [
+                Call::Range(900),
+                Call::Autocentre(false),
+                Call::Range(540),
+                Call::Autocentre(true),
+            ]
+        );
+        // No range command when the wheel has none.
+        let mut dev = Fake::new(2.3);
+        dev.caps.range = false;
+        run(&mut WriterCore::default(), &mut dev, &on(0.0), 3, 0.0);
+        assert!(!dev.log.lock().unwrap().calls.contains(&Call::Range(900)));
+    }
+
+    #[test]
+    fn invert_flips_the_sign_sent() {
+        let (mut a, mut b) = (Fake::new(2.3), Fake::new(2.3));
+        let (mut ca, mut cb) = (WriterCore::default(), WriterCore::default());
+        let inv = Command {
+            invert: true,
+            ..on(0.4)
+        };
+        let fa = run(&mut ca, &mut a, &on(0.4), 300, 0.0);
+        let fb = run(&mut cb, &mut b, &inv, 300, 0.0);
+        assert_eq!(fa, fb, "the force reported is before the calibration");
+        let (sa, sb) = (
+            a.log.lock().unwrap().forces(),
+            b.log.lock().unwrap().forces(),
+        );
+        assert!(sa[299] > 0.1);
+        for (x, y) in sa.iter().zip(&sb) {
+            assert_eq!(*x, -*y);
+        }
+    }
+
+    #[test]
+    fn rumble_only_while_active() {
+        let mut dev = Fake::new(2.3);
+        let mut core = WriterCore::default();
+        let shake = Command {
+            rumble_amp: 0.2,
+            ..on(0.0)
+        };
+        let off = Command {
+            active: false,
+            ..shake
+        };
+        assert!(run(&mut core, &mut dev, &off, 500, 0.0)
+            .iter()
+            .all(|f| *f == 0.0));
+        let f = run(&mut core, &mut dev, &shake, 1000, 0.0);
+        let peak = f[500..].iter().fold(0.0f32, |m, x| m.max(x.abs()));
+        assert!(peak > 0.1 && peak <= 0.2 + 1e-6, "{peak}");
+        assert!(run(&mut core, &mut dev, &off, 1, 0.0)[0] == 0.0);
+    }
+
+    #[test]
+    fn test_pulses_play_and_quit_restores_the_spring() {
+        let mut dev = Fake::new(2.3);
+        let mut core = WriterCore::default();
+        let cmd = Command {
+            test: Some(Instant::now()),
+            ..Command::idle()
+        };
+        let o = core.step(0.002, &cmd, 0.0, Some(0.1), &mut dev).unwrap();
+        assert!(o.testing && o.force == -0.2 && o.wrote);
+        let o = core.step(0.002, &cmd, 0.0, Some(0.6), &mut dev).unwrap();
+        assert!(o.testing && o.force == 0.2);
+        let o = core.step(0.002, &cmd, 0.0, Some(0.9), &mut dev).unwrap();
+        assert!(!o.testing && o.force == 0.0);
+        // Spring off while the test runs.
+        assert!(dev
+            .log
+            .lock()
+            .unwrap()
+            .calls
+            .contains(&Call::Autocentre(false)));
+        // Quit (the thread calls the same function): stop, then the spring back on.
+        WriterCore::quit(&mut dev);
+        let calls = dev.log.lock().unwrap().calls.clone();
+        assert_eq!(
+            calls[calls.len() - 2..],
+            [Call::Stop, Call::Autocentre(true)]
+        );
+    }
+
+    #[test]
+    fn a_failed_write_is_an_error() {
+        let mut dev = Fake::new(2.3);
+        let mut core = WriterCore::default();
+        run(&mut core, &mut dev, &on(0.3), 5, 0.0);
+        dev.log.lock().unwrap().fail_next = true;
+        assert!(core.step(0.002, &on(0.3), 0.0, None, &mut dev).is_err());
+        // The thread then opens the device again with a fresh core: range and spring are
+        // sent again.
+        let mut core = WriterCore::default();
+        let before = dev.log.lock().unwrap().calls.len();
+        run(&mut core, &mut dev, &on(0.3), 1, 0.0);
+        let calls = dev.log.lock().unwrap().calls.clone();
+        assert_eq!(
+            calls[before..before + 2],
+            [Call::Range(900), Call::Autocentre(false)]
+        );
     }
 }

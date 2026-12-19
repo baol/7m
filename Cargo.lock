@@ -3824,6 +3824,7 @@ dependencies = [
  "egui_plot",
  "hidapi",
  "js-sys",
+ "libm",
  "m7-physics",
  "m7-scene",
  "objc2 0.6.5",

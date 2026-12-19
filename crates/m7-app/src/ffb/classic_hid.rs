@@ -32,22 +32,36 @@ pub enum RangeCmd {
     None,
 }
 
-/// Wheels driven by hid-lg4ff with the classic protocol, in native mode. Not included:
-/// G920 (c262) and G923 (c266 / c267 / c26e) speak HID++ (hid-logitech-hidpp), not this;
-/// a G29 in PS3 compatibility mode enumerates as another id and needs the mode switch.
-pub const SUPPORTED: &[(u16, &str, RangeCmd)] = &[
-    (0xc24f, "G29", RangeCmd::G25),
-    (0xc29b, "G27", RangeCmd::G25),
-    (0xc299, "G25", RangeCmd::G25),
-    (0xc29a, "Driving Force GT", RangeCmd::G25),
-    (0xc298, "Driving Force Pro", RangeCmd::None),
+/// Peak torque of the G29 [Nm]: the maker's product page gives "2.3 Nm" for the G29 / G920
+/// family (read 19 December 2026; stated without a "peak" or "maximum" qualifier; not
+/// measured by us). It replaces the 2.1 Nm used before, which had no stated basis.
+pub const G29_PEAK_NM: f32 = 2.3;
+
+/// Wheels driven by hid-lg4ff with the classic protocol, in native mode: (product id, name,
+/// range command, peak torque [Nm]). Not included: G920 (c262) and G923 (c266 / c267 /
+/// c26e) speak HID++ (hid-logitech-hidpp), not this; a G29 in PS3 compatibility mode
+/// enumerates as another id and needs the mode switch.
+pub const SUPPORTED: &[(u16, &str, RangeCmd, f32)] = &[
+    (0xc24f, "G29", RangeCmd::G25, G29_PEAK_NM),
+    // ASSUMED: the same peak torque as the G29, for lack of a stated figure.
+    (0xc29b, "G27", RangeCmd::G25, G29_PEAK_NM),
+    // ASSUMED: as the G29 (no stated figure).
+    (0xc299, "G25", RangeCmd::G25, G29_PEAK_NM),
+    // ASSUMED: as the G29 (no stated figure).
+    (0xc29a, "Driving Force GT", RangeCmd::G25, G29_PEAK_NM),
+    // ASSUMED: as the G29 (no stated figure).
+    (0xc298, "Driving Force Pro", RangeCmd::None, G29_PEAK_NM),
 ];
 
-pub fn supported(vid: u16, pid: u16) -> Option<(&'static str, RangeCmd)> {
+/// A supported wheel: (name, range command, peak torque [Nm]).
+pub fn supported(vid: u16, pid: u16) -> Option<(&'static str, RangeCmd, f32)> {
     if vid != LOGITECH {
         return None;
     }
-    SUPPORTED.iter().find(|s| s.0 == pid).map(|s| (s.1, s.2))
+    SUPPORTED
+        .iter()
+        .find(|s| s.0 == pid)
+        .map(|s| (s.1, s.2, s.3))
 }
 
 /// Settings key for a device ("046d:c24f").
@@ -99,6 +113,7 @@ pub struct ClassicHid {
     key: String,
     description: String,
     range: RangeCmd,
+    peak_nm: f32,
     /// Last force report written (an identical one is not sent again).
     last: Option<[u8; 7]>,
 }
@@ -116,7 +131,7 @@ impl FfbDevice for ClassicHid {
         Caps {
             description: self.description.clone(),
             key: self.key.clone(),
-            peak_nm: super::feel::MOTOR_NM,
+            peak_nm: self.peak_nm,
             constant_force: true,
             range: self.range == RangeCmd::G25,
             autocentre: true,
@@ -158,11 +173,13 @@ fn write(dev: &hidapi::HidDevice, r: &[u8; 7]) -> Result<usize, String> {
     dev.write(&buf).map_err(|e| e.to_string())
 }
 
-/// First supported Logitech wheel: (device, key, description, range command).
+/// An opened wheel: device, settings key, description, range command, peak torque.
 #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
-fn open_wheel(
-    api: &mut hidapi::HidApi,
-) -> Result<(hidapi::HidDevice, String, String, RangeCmd), String> {
+type Opened = (hidapi::HidDevice, String, String, RangeCmd, f32);
+
+/// First supported Logitech wheel.
+#[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+fn open_wheel(api: &mut hidapi::HidApi) -> Result<Opened, String> {
     api.refresh_devices().map_err(|e| e.to_string())?;
     let mut seen = Vec::new();
     // A wheel exposes several HID collections (on macOS the G29 has two vendor-page ones
@@ -175,14 +192,20 @@ fn open_wheel(
             continue;
         }
         seen.push(format!("{:04x}:{:04x}", d.vendor_id(), d.product_id()));
-        if let Some((name, range)) = supported(d.vendor_id(), d.product_id()) {
+        if let Some((name, range, peak)) = supported(d.vendor_id(), d.product_id()) {
             let desc = format!(
                 "{name} ({}, {})",
                 device_key(d.vendor_id(), d.product_id()),
                 d.product_string().unwrap_or("?")
             );
             return match d.open_device(api) {
-                Ok(dev) => Ok((dev, device_key(d.vendor_id(), d.product_id()), desc, range)),
+                Ok(dev) => Ok((
+                    dev,
+                    device_key(d.vendor_id(), d.product_id()),
+                    desc,
+                    range,
+                    peak,
+                )),
                 Err(e) => Err(format!("found {desc} but could not open it: {e}")),
             };
         }
@@ -220,12 +243,14 @@ impl Finder {
             self.api = Some(hidapi::HidApi::new().map_err(|e| FindError::NoHid(e.to_string()))?);
         }
         let api = self.api.as_mut().expect("made above");
-        let (dev, key, description, range) = open_wheel(api).map_err(FindError::NotFound)?;
+        let (dev, key, description, range, peak_nm) =
+            open_wheel(api).map_err(FindError::NotFound)?;
         Ok(ClassicHid {
             dev,
             key,
             description,
             range,
+            peak_nm,
             last: None,
         })
     }
@@ -258,7 +283,7 @@ pub fn cli_test(invert: bool) -> bool {
             }
         );
     }
-    let (dev, _, desc, _) = match open_wheel(&mut api) {
+    let (dev, _, desc, _, _) = match open_wheel(&mut api) {
         Ok(x) => x,
         Err(e) => {
             println!("ffb-test: {e}");
@@ -334,6 +359,15 @@ mod tests {
         assert_eq!(supported(0x046d, 0xc24f).map(|s| s.0), Some("G29"));
         assert!(supported(0x046d, 0xc262).is_none(), "G920 is HID++");
         assert!(supported(0x045e, 0xc24f).is_none());
+    }
+
+    #[test]
+    fn every_wheel_has_its_peak_torque() {
+        // The G29's from the maker's figure; the others assumed equal (see the table).
+        assert_eq!(supported(0x046d, 0xc24f).map(|s| s.2), Some(2.3));
+        for row in SUPPORTED {
+            assert!(row.3 > 0.0 && row.3.is_finite(), "{}", row.1);
+        }
     }
 
     #[test]

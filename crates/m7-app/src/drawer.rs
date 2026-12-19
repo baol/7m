@@ -2027,6 +2027,16 @@ fn centred_bar(ui: &mut egui::Ui, v: f32, width: f32) {
     );
 }
 
+/// A bar filled from the left to `share` (0..1).
+fn share_bar(ui: &mut egui::Ui, share: f32, width: f32, colour: egui::Color32) {
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(width.max(20.0), 12.0), egui::Sense::hover());
+    let p = ui.painter();
+    p.rect_filled(rect, 3.0, egui::Color32::from_gray(30));
+    let mut r = rect;
+    r.set_right(rect.left() + rect.width() * share.clamp(0.0, 1.0));
+    p.rect_filled(r, 3.0, colour);
+}
+
 fn ffb_section(ui: &mut egui::Ui, w: &mut WheelState, ffb: &mut crate::ffb::FfbRes, now: f64) {
     let small = |t: &str| egui::RichText::new(t.to_string()).size(12.0);
     ui.add_space(6.0);
@@ -2102,36 +2112,141 @@ fn ffb_section(ui: &mut egui::Ui, w: &mut WheelState, ffb: &mut crate::ffb::FfbR
         ui.label(small("Off until the direction test is confirmed.").color(DIM));
     }
     ui.spacing_mut().slider_width = 150.0;
-    ui.add(
-        egui::Slider::new(&mut s.strength, 0.0..=1.0)
-            .step_by(0.05)
-            .fixed_decimals(2)
-            .text(small("strength")),
+    let peak = ffb.status.peak_nm;
+    ui.horizontal(|ui| {
+        ui.add(
+            egui::Slider::new(&mut s.strength, 0.02..=crate::ffb::STRENGTH_MAX)
+                .logarithmic(true)
+                .fixed_decimals(3)
+                .text(small("strength")),
+        )
+        .on_hover_text(format!(
+            "The car's steering-column torque, scaled for this wheel: motor force = torque x strength / \
+             {peak} Nm (the wheel's peak torque). 1.00 is the car's torque 1:1, as far as the wheel can \
+             give it; lower values fit the car's larger torques into the wheel's range."
+        ));
+    });
+    let full = if s.strength > 0.0 && peak > 0.0 {
+        format!("{:.0} Nm at the car = full force", peak / s.strength)
+    } else {
+        "no force".into()
+    };
+    ui.label(small(&full).color(DIM));
+    ui.horizontal(|ui| {
+        let warn = ffb.clip_share > crate::ffb::CLIP_WARN;
+        let colour = if warn { YELLOW } else { DIM };
+        let hover = format!(
+            "Share of the last {:.0} s in which the car asked for more than the wheel's linear range \
+             ({:.0} % of the motor), so the soft limit was shaping the force and detail was lost. \
+             A little in hard corners is normal; if it stays high, lower the strength.",
+            crate::ffb::CLIP_WINDOW_S,
+            crate::ffb::SOFT_KNEE * 100.0
+        );
+        ui.label(small("clipping").color(DIM)).on_hover_text(&hover);
+        share_bar(
+            ui,
+            ffb.clip_share,
+            ui.available_width() - 150.0,
+            if warn { YELLOW } else { ACCENT },
+        );
+        ui.label(
+            small(&format!(
+                "{:>3.0} % of the last {:.0} s",
+                ffb.clip_share * 100.0,
+                crate::ffb::CLIP_WINDOW_S
+            ))
+            .color(colour)
+            .monospace(),
+        )
+        .on_hover_text(format!(
+            "{hover}\nNow the car asks for {:+.2} of the motor.",
+            ffb.demand
+        ));
+    });
+    ui.label(
+        egui::RichText::new("Shaping")
+            .size(12.0)
+            .strong()
+            .color(DIM),
+    );
+    ui.label(
+        small(&format!(
+            "soft limit: linear to {:.0} % of the motor, then easing towards the {:.0} % cap",
+            crate::ffb::SOFT_KNEE * 100.0,
+            crate::ffb::HARD_CAP * 100.0
+        ))
+        .color(DIM),
     )
-    .on_hover_text("Overall force, 0-100 %");
-    ui.add(egui::Slider::new(&mut s.gain, 0.05..=1.0).step_by(0.01).fixed_decimals(2).text(small("torque gain")))
-        .on_hover_text("Motor force = steering torque [Nm] x gain / 2.1 Nm, then a soft clip. The car's steering torque is several Nm; the G29 gives 2.1.");
+    .on_hover_text(
+        "Fixed. Forces above the knee are compressed smoothly rather than cut flat, so a change \
+         near the limit can still be felt. The cap keeps the motor out of its hottest range.",
+    );
     ui.add(
         egui::Slider::new(&mut s.damping, 0.0..=0.3)
-            .step_by(0.01)
-            .fixed_decimals(2)
+            .step_by(0.005)
+            .fixed_decimals(3)
             .text(small("damping")),
     )
-    .on_hover_text("Resists fast wheel movement");
+    .on_hover_text(
+        "Resists fast wheel movement: a force against the wheel's speed, in motor fraction per rad/s. \
+         It stands in for the friction of a real steering column, which the steering model lacks.",
+    );
     ui.add(
         egui::Slider::new(&mut s.min_force, 0.0..=0.2)
             .step_by(0.01)
             .fixed_decimals(2)
             .text(small("min force")),
     )
-    .on_hover_text("Motor deadband compensation");
-    ui.add(egui::Slider::new(&mut s.slide_rumble, 0.0..=crate::ffb::RUMBLE_MAX).step_by(0.01).fixed_decimals(2).text(small("slide rumble")))
-        .on_hover_text(
-            "Vibration (25-35 Hz) added to the steering force while the REAR tyres slide: mean rear slip angle over 7 deg, \
-             or rear wheelspin / lock-up over 25 % slip. Grows with the slide up to this amplitude (fraction of full motor \
-             force). It stands in for what a real driver feels through the seat; it is not a steering force and does not \
-             change the car. 0 = off.",
+    .on_hover_text(
+        "Lifts small forces past the motor's deadband, where a geared wheel would give nothing. \
+         0 = off.",
+    );
+    ui.label(
+        small(&format!(
+            "slew limit {:.0} full scales / s; steering torque filtered at {:.0} Hz",
+            crate::ffb::SLEW,
+            crate::sim::FFB_CUTOFF_HZ
+        ))
+        .color(DIM),
+    )
+    .on_hover_text(
+        "Fixed. The force changes at most this fast (no knocks from a sudden change), and the \
+         car's torque is smoothed above 35 Hz, where the physics' steps would be felt as buzz.",
+    );
+    ui.label(
+        egui::RichText::new("Aids (not physics)")
+            .size(12.0)
+            .strong()
+            .color(DIM),
+    );
+    ui.horizontal(|ui| {
+        ui.checkbox(&mut s.centring_on, small("standstill centring"))
+            .on_hover_text(
+                "Aid: standstill centring (the tyre model gives no usable torque below walking \
+                 pace). A gentle spring with friction that fades out by 3 m/s.",
+            );
+        ui.add_enabled(
+            s.centring_on,
+            egui::Slider::new(&mut s.centring, 0.0..=crate::ffb::CENTRING_MAX)
+                .step_by(0.01)
+                .fixed_decimals(2),
+        )
+        .on_hover_text("Spring at full lock, fraction of the motor.");
+    });
+    ui.horizontal(|ui| {
+        ui.checkbox(&mut s.rumble_on, small("slide rumble")).on_hover_text(
+            "Aid: a vibration (25-35 Hz) added while the REAR tyres slide: mean rear slip angle over \
+             7 deg, or rear wheelspin / lock-up over 25 % slip. It stands in for what a real driver \
+             feels through the seat; it is not a steering force and does not change the car.",
         );
+        ui.add_enabled(
+            s.rumble_on,
+            egui::Slider::new(&mut s.slide_rumble, 0.0..=crate::ffb::RUMBLE_MAX)
+                .step_by(0.01)
+                .fixed_decimals(2),
+        )
+        .on_hover_text("Peak amplitude, fraction of the motor; grows with the slide up to this.");
+    });
     ui.horizontal(|ui| {
         ui.label(small(if ffb.status.testing { "test" } else { "force" }).color(DIM));
         centred_bar(ui, ffb.status.force, ui.available_width() - 60.0);

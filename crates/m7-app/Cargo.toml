@@ -27,6 +27,11 @@ winit = { version = "0.30", default-features = false }
 # Apache-2.0. A well-used encoder rather than one of our own: the error-correction and mask
 # rules are easy to get subtly wrong, and `qr`'s tests decode its output independently.
 qrcode = { version = "0.15", default-features = false }
+# Force feedback's maths (tanh, sin) in pure Rust: the platform's maths library may differ
+# in the last bit between systems, and the same torque trace must give the same forces,
+# bit for bit, on all of them. Already in the tree (0.2.16, through Bevy's maths). MIT, no
+# dependencies.
+libm = "0.2"
 
 # The app icon inside 7m.exe (`build.rs`; built on every host as a build dependency,
 # used only when the target is Windows). The usual way to embed a
