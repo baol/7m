@@ -128,7 +128,19 @@ source, and what is playing.
   opening, not from the seat); the figures are tuned by ear and flagged as such;
 - the mute key silences the hi-fi with the rest; a paused game keeps the music playing
   (my call: a pause is when one listens).
-Service A, when it comes, plays plain with its volume only, and the note in the drawer
+**Tunnels.** On radio, the station gives way to static a few metres inside a tunnel
+and comes back a few metres before its mouth (the owner's decision, section 9). The
+scenes already carry each tunnel as a stretch of its road (the baked structures the
+tunnel view draws); the hi-fi asks only how far inside one the car is. The fade is by
+that depth, over a few metres from each mouth; the depth at which the station is gone
+is an assumed figure, flagged, since real reception depends on wavelength and the
+tunnel. The static is synthesised noise from the generators `audio.rs` already has, not
+a recording. The stream stays connected underneath, so the programme has moved on when
+the car comes out. The folder source is a tape or disc in the set and plays on in a
+tunnel.
+
+Service A, when it comes, plays plain with its volume only, with no static: its terms
+forbid changing its sound, and the note in the drawer
 says why.
 
 **It is view, not simulation.** The hi-fi lives outside `Sim`: nothing of it enters the
@@ -160,6 +172,11 @@ table and its data-flow diagram, in the stage that adds it):
   decodes, resamples to the output rate, reports title and end of track over a channel.
 - `hifi/folder.rs`: the list of files under the folder (sorted by path, read lazily),
   the default `music/` in the game's home, `--music DIR`.
+- `hifi/reception.rs` (stage 4): the car's depth inside a tunnel, read each frame from
+  the scene's structures through the road view's own lookup, turned into the mix of
+  station and static given to `hifi/sound.rs` as one more atomic. The browser's radio
+  (stage 5) gets the same mix where the station lets the page shape its sound, and a
+  plain dip in level where it does not.
 - `hifi/radio.rs` (stage 4): the eight presets (the shipped defaults in one table, the
   player's changes in `stations.json` in the game's home), the stream connection, the
   in-stream title text.
@@ -217,7 +234,7 @@ Each merges and could be released alone.
 3. **The folder in the browser** (and with it the iPad): picked files, the browser's
    audio graph.
 4. **Web radio on the desktop**: the eight presets with the owner's stations as
-   defaults, each editable; the title line. First the eight stations' terms, addresses
+   defaults, each editable; the title line; static in tunnels. First the eight stations' terms, addresses
    and formats are read and reported; the AAC and playlist-stream questions (section 8)
    are settled with that report, since they decide how many of the eight play.
 5. **Web radio in the browser**, reduced as in section 4.
@@ -263,8 +280,9 @@ Streaming service B has no stage.
   Bindings, the help card and the wheel's buttons come when asked for.
 - **Ignition.** Whether the set goes silent with the engine key off, as a period set
   on the accessory circuit would not. My pick: it plays whenever it is switched on.
-- **Reception.** A medium-wave-style set that fades in a tunnel or crackles under
-  wires would fit the game, and is a different project.
+- **More reception.** Tunnels are decided (section 4). Crackle under wires, fading
+  behind hills or a weaker signal far from a town would fit the game, and are not
+  planned.
 - **The exact period and kind of each car's set**: proposed per car at stage 2, with
   sources by kind, the full list by name going to the owner with the work.
 - **Playlists, shuffle, cover art, an equaliser**: none planned; the set has the
@@ -282,6 +300,8 @@ Streaming service B has no stage.
   of stage 1. The open points of section 8 stay open.
 - **The eight presets:** in the owner's words, "Use [Rai 1, Rai 2, Rai 3, Radio DJ,
   Radio Margherita, Radio Italia, RTL, RDS] for the 8 buttons."
+- **Tunnels:** in the owner's words, "The radio should go to static a few meter inside
+  tunnels."
 - **Platforms:** desktop first (macOS, Windows, Linux); the browser follows in stages
   of its own, with radio reduced there.
 
