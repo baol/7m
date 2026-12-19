@@ -10,8 +10,8 @@ from it yet.
 | | Decision | State |
 |---|---|---|
 | Car | The parked cut-off-tail hatchback, not a new shape | decided (19 December 2026) |
-| Name | "city hatchback", key `city_hatchback` ("kammback" names the tail, not the car) | proposed |
-| Version | The base 1.0 litre first; the small turbo as a later stage of its own | proposed |
+| Name | "city hatchback", key `city_hatchback` ("kammback" names the tail, not the car) | decided (19 December 2026) |
+| Version | The base 1.0 litre first; the small turbo as a later stage of its own | decided (19 December 2026) |
 
 ## Why this car
 
