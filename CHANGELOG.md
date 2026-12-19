@@ -2,6 +2,29 @@
 
 ## Unreleased
 
+- Force feedback has one strength with a meaning: the motor's force is the car's
+  steering-column torque x strength / the wheel's peak torque, so 1.00 is the car's torque
+  1:1 as far as the wheel can give it, and the Controller tab says what the value means
+  ("28 Nm at the car = full force"). It replaces the strength and torque gain sliders.
+  The G29's peak torque is now 2.3 Nm, the maker's figure (2.1 before, without a basis);
+  the other wheels of its family are assumed to be the same. A clipping meter in the
+  Controller tab and **FFB clip NN %** in the telemetry panel show the share of the last
+  5 s the car asked for more than the wheel's linear range. The tab names what shapes the
+  force (soft limit, damping, minimum force, slew limit, filter) and lists the standstill
+  centring and the slide rumble as aids, each with its own switch. The soft limit now
+  approaches the 85 % cap instead of the strength, and damping no longer scales with the
+  strength.
+- Saved force-feedback settings carry over: strength = torque gain x old strength x
+  2.3 / 2.1, damping and the standstill centring take the old strength in. The force is
+  the same as before up to the old soft limit's knee (60 % of the old strength); above
+  it, large forces are stronger than before (linear to 60 % of the motor, then towards
+  85 %). The new values are saved under new names.
+- `--ffb-record FILE` writes what the force feedback is given each frame while driving,
+  with or without a wheel; `--ffb-trace FILE` replays it through the same code into a
+  fake wheel and prints the forces and a hash of them, the same on every system
+  (`--ffb-real` sends it to the wheel). The force feedback's code is split into the feel
+  stage, the writer and the device, the first step towards other wheels and systems.
+
 - `low` is now for old office computers with integrated graphics: it draws the painted
   sky of the web and iPad versions instead of the real day's sky (no atmosphere, adaptive
   exposure, glow or tone mapping), and every solid surface in its own colour without light

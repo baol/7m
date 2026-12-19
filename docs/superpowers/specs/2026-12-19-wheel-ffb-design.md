@@ -139,7 +139,7 @@ on other machines, needs testers, and the manual says which wheels have been tri
   maker's software installed on Windows), and which of the two the wheel was driven
   on. Stage 1 finds out with `--ffb-test`; if the force stays away, the Windows stage
   (DirectInput) moves up to second place.
-- The G29's 2.1 Nm: its basis, to be stated in its profile.
+- The G29's 2.1 Nm: no basis found; replaced by the maker's stated 2.3 Nm (stage 1).
 - Which features of the `windows` crate DirectInput needs, and the MinGW cross-build.
 - The Mac's own force-feedback framework for class-compliant wheels (stage 5).
 - How shared profiles reach the project (a pull request or an attached file).
