@@ -1129,7 +1129,7 @@ fn spawn_lot(
     // The asphalt (`ground_look`): a fine grid of tones, and laid over it the repairs and
     // the pad under the cone circle, and blended over those oil stains, sealed cracks and
     // tyre marks. (Flat on the ground: casts no shadow.) On `low` a coarser grid, no
-    // blended marks and the parked cars as boxes.
+    // blended marks and the parked cars in one opaque mesh.
     let cc = Vec2::new(
         layout.circle_centre[0] as f32,
         layout.circle_centre[1] as f32,

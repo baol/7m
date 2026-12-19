@@ -17,8 +17,8 @@
 //!
 //! The result is computed once per scene (`for_road`, cached). The chunk builder draws the
 //! vehicles whose centre lies in its chunk (`draw`: merged into the chunk's vehicle body and
-//! glass meshes, or on `low` both in the buildings' mesh with the glass opaque), and `Layout::road_scene` adds their
-//! colliders (`vehicles::obstacle`) to the scene's obstacle set with the rest of its
+//! glass meshes, or on `low` both in the buildings' mesh with the glass opaque), and
+//! `Layout::road_scene` adds their colliders (`vehicles::obstacle`) to the scene's obstacle set with the rest of its
 //! static obstacles.
 
 use crate::road_view::{hash, Tiles};
