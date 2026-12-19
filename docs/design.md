@@ -3965,22 +3965,37 @@ reach of the side roads).
     cutting, a portal, kerbs), the strip follows the picture, not what the wheels feel:
     that difference is the terrain's own, and stage 3's to remove. Where the earth behind
     a wall is drawn over the terrain, the strip lies on the earth (*On the earth behind
-    walls*, below). Counted by `minor_roads_lie_on_the_ground` (the drawn corners more than
-    2 cm off the felt level at their own height, `level_height` at roughness 0, less the
-    lift), on scene pack 3: 14 456 of 2 008 080 on tusa-cefalu (0.72 %, bound 0.8 %) in
-    519 cells of 10 m, 64 343 of 2 943 216 on busa (2.19 %, bound 2.3 %) in 1 045 cells
-    (before the strip lay on the earth: 13 612 of 1 997 868, 0.68 %, in 522 cells, and
-    49 419 of 2 754 393, 1.79 %, bound 2 %, in 1 071 cells; why the share rose is
-    below). The ten worst below are those measured before the strip lay on the earth. The ten worst on tusa-cefalu: the track over the
-    road tunnel's portal at (-9449, -1541) and (-9449, -1537) (-3.13 m, +2.97 m: the
-    drawn hill over the bore against the felt ground), a retaining wall's foot at
-    (-9657, -1527) (-2.91 m), terraces' earth behind walls at (9348, 1258), (9350, 1262),
-    (8410, 1546), (8424, 1546) (-2.4 to -2.9 m: the earth felt, not drawn), retaining
-    walls' earth at (2054, -149), (-9692, -1410), (2482, 330) (-2.0 to -2.9 m). On busa:
-    a track over a tunnel's bore at (-375, -305) (+19.96 m: the drawn hill over the bore,
-    the felt level the ground under it), and nine corners by retaining walls with earth
-    behind them beside roads at (4092 to 4096, -3556 to -3580) and (-318 to -322, -1000 to
-    -1031) (-4.9 to -7.1 m: the earth felt, not drawn).
+    walls*, below). Counted by `minor_roads_lie_on_the_ground`: the corners seen (the
+    strip on the terrain hidden under the drawn earth left out) more than 2 cm off the felt
+    level at their own height (`level_height` at roughness 0, less the lift) and not on the
+    drawn earth's outline, by bake, each named by its scene file's checksum
+    (`MINOR_BAKES`): scene pack 4's tusa-cefalu (0xd3fd_bdd8...) 15 943 of 1 943 483
+    (0.82 %, bound 0.9 %) in 740 cells of 10 m, its busa (0x46e7_f02c...) 20 530 of
+    2 871 343 (0.71 %, bound 0.8 %) in 914 cells; scene pack 3's tusa-cefalu
+    (0xa0f2_581f...) 12 335 of 2 004 299 (0.62 %, bound 0.8 %) in 501 cells, its busa
+    (0x1618_0ad7...) 20 530 of 2 871 421 (0.71 %, bound 0.8 %). Before the strip lay on
+    the earth (every corner counted): 26 766 of 1 875 162 on pack 4's tusa-cefalu (bound
+    1.5 %), 13 612 of 1 997 868 and 49 419 of 2 754 393 on pack 3 (bounds 0.8 % and 2 %):
+    the strip under the earth was most of pack 4's tusa-cefalu's and busa's. The kinds
+    of the corners off it, which add up: on the drawn earth's outline 1 943 (pack 4's
+    tusa-cefalu), 11 295 (busa), 715 (pack 3's tusa-cefalu), left out; under felt earth
+    inside the drawn earth none; under felt earth not drawn (the wall's top band, drawn by
+    the wall) 4 978, 8 030, 607; on the drawn earth over the felt ground none; the rest
+    (the terrain's own gap) 10 965, 12 500, 11 728. The ten worst, measured again with
+    this change: on pack 3's tusa-cefalu as before: the track over the road tunnel's
+    portal at (-9449, -1541) and (-9449, -1537) (-3.13 m, +2.97 m: the drawn hill over the
+    bore against the felt ground), a retaining wall's foot at (-9657, -1527) (-2.91 m),
+    terraces' earth behind walls at (9348, 1258), (9350, 1262), (8410, 1546), (8424, 1546)
+    (-2.4 to -2.9 m: the earth felt, not drawn), retaining walls' earth at (2054, -149),
+    (-9695, -1407), (2482, 330) (-2.0 to -2.9 m). On pack 4's tusa-cefalu -2.5 to -3.0 m
+    at (-9926, -1441), (-10766, -1098), (-10771, -1100), (-9109, -1707), (-6596, 420)
+    twice, and the portal, (9348, 1258) and (2054, -149) as on pack 3 (the new places
+    not looked at one by one). On busa (both packs): the track over a tunnel's bore at
+    (-375, -305) (+19.96 m: the drawn hill over the bore, the felt level the ground under
+    it), and nine corners 4.7 to 4.9 m over the felt level at (-366 to -330, -956 to -871)
+    and (84 to 114, -1992 to -1989), among the rest (not looked at one by one). The nine
+    worst before, by retaining walls at (4092 to 4096, -3556 to -3580) and (-318 to
+    -322, -1000 to -1031) (-4.9 to -7.1 m), were the strip under the drawn earth: gone.
   - *Which terrain piece.* A corner on a 32 m terrain piece's far border line belongs to
     two pieces; asked by its own place (`ChunkGround::surface`, the piece by
     `floor(x / 32)`), it took the next piece's triangle, which differs along the border
@@ -3991,65 +4006,89 @@ reach of the side roads).
     most 1.6 cm, at (-128, -1314), one of the places listed under the terrain in the
     first measurement); on `low`, against asking by place, 42 533 changed on tusa-cefalu
     and 52 171 on busa, by up to 1.49 m.
-  - *On the earth behind walls* (`road_view::minor_earth`, `minor_strip`). The earth a
-    wall holds (the ground set's `Part::Fill` triangles, drawn as they are by
-    `ground_set` on the walls' layer, on every setting) stands over the drawn terrain, and
-    it is the felt ground there (the higher of the two). The strip used to lie on the
+  - *On the earth behind walls* (`road_view::MinorEarth`, `minor_strip`,
+    `LAYER_MINOR_EARTH`). The earth a wall holds (the ground set's `Part::Fill` triangles
+    whose wall holds ground, drawn by `ground_set` on the walls' layer, on every setting;
+    one rule for the drawing and the strip, `drawn_earth`) stands over the drawn terrain,
+    and it is the felt ground there (the higher of the two). The strip used to lie on the
     terrain under it and was hidden: on scene pack 3, 1 561 corners on tusa-cefalu and
-    32 593 on busa lay under the earth inside its triangles (on main's newer bake of
-    tusa-cefalu with walls beside every street, 16 899 corners under the felt earth in
-    all). Now every lattice piece is cut again by each earth triangle that is over its
-    terrain triangle in part: by the earth triangle's three edges and by the line where
-    the two planes meet (both linear in plan, so the line is straight and the cut exact),
-    and the part where the earth is higher lies on the earth's plane, lifted 12 mm, with
-    the earth triangle's normal. So every triangle of the strip is planar on the top
-    drawn surface under it, the drawn terrain or the drawn earth, whichever is higher,
-    and none spans the crease between them. Earth triangles are taken one by one, each
-    part keeping the plane it lies on, so that where two overlap the highest wins; a piece
-    the earth is nowhere over is left whole (no extra triangles away from walls). The
-    wall's top band (`Part::WallTop`, felt with the earth) is not followed: the wall's own
-    mesh draws it, so the strip follows the earth up to the wall and lies on the terrain
-    under the wall's top, hidden by the wall. The earth is gathered per segment from the
-    ground set's chunks the strip's box reaches (the segment's box grown by 3 m: the
-    strip's 2 m half width and 1 m more), each triangle once by its bits.
-    - *Checked.* `minor_roads_on_the_terrain_as_built` now takes the earth's triangles
-      (from the set, in f64; drawn in f32 within the chunk, far under the 1 mm held) with
-      the terrain mesh's as the surface under a strip triangle, the highest at its
-      centroid: no stray corner on either scene, `high` or `low`; 2 674 strip triangles
-      on the earth on tusa-cefalu, 50 095 on busa (on `low` 2 598 and 49 854). On main's
-      newer bake of tusa-cefalu, 27 518; there a few slivers under 1 mm wide along an
-      earth triangle's edge (cut off a piece by that edge) have their centroid within
-      f32's rounding on the other side of it; the test holds such a triangle, where its
-      corners miss the one found by more than its tolerance, to the triangle within 1 mm
-      of its centroid that it fits best (7 on that bake, none on pack 3). There too a few
-      strip triangles lie on the earth's steep outer ramps, where the f32 rounding of the
-      corners' places on the slope lets a corner be held to 9 cm.
-      `minor_roads_lie_on_the_ground` sorts the corners under the felt earth: none lies
-      inside an earth triangle (asserted); on pack 3, 1 030 on tusa-cefalu (23 276 on
-      busa) are on an earth triangle's outline within 2 mm, where the felt rule takes the
-      earth (edge included) and the strip's part beside it lies on the lower ground drawn
-      there (the terrain under the wall's top band, or beside earth that stands over the
-      drawn terrain), and 662 (10 633) under the wall's top band; on the newer bake
-      8 476 and 6 696.
-    - *Why the off-felt share rose.* The cut adds corners exactly on the earth's outlines
-      and more corners under the walls' tops, each counted off the felt ground though the
-      strip there lies on the top drawn surface; no corner lies under the earth inside it
-      now. The bound for busa went from 2 % to 2.3 % for that (a bound over the measured
-      2.19 %, not a fit). On main's newer bake of tusa-cefalu (printed, not recorded):
-      28 570 of 1 972 842 corners off (1.45 %) against 28 410 of 1 873 263 (1.52 %) before.
-    - *The survey's row* (`drawn_against_felt_survey`, pack 3, minor roads and the rest
-      of layers 2, 6, 17): 877 902 of 895 148 points within 2 cm (877 219 of 894 437
-      before); 13 012 over by 2 cm or more, as before; 4 234 under (4 206), 43 by more
-      than 50 cm (44), the worst still -1.52 m at (2052, -148), where the felt ground is
-      not the earth (no earth is felt at that point) but ground 1.7 m over the drawn
-      terrain beside a retaining wall.
-    - *Cost.* Strip triangles on tusa-cefalu 669 372 against 665 968 (+0.5 %), on busa
-      981 097 against 918 154 (+6.9 %: busa has the most earth under its tracks). The
-      `low` budget's worst view is 353.2k triangles, as before (limit 360k). Chunk build
-      times and the frame rate were not measured.
-    - *Pictures* (pack 3 and the newer bake of tusa-cefalu, `high`, 11:00): where a track
-      crosses terraces' or a retaining wall's earth, the grey strip now runs on across the
-      earth where the earth's own colour showed before.
+    32 593 on busa lay under the earth inside its triangles; on pack 4's tusa-cefalu, with
+    walls beside every street on steep ground, 16 127 corners under the felt earth (the
+    figure its old bound of 1.5 % was set for). Every lattice piece is still laid whole on
+    its terrain triangle (`LAYER_MINOR`, as before). Where earth triangles stand over that
+    triangle in part, the piece is also cut by each one's three edges and by the line where
+    its plane meets the plane the part lies on (both linear in plan, so the line is
+    straight and the cut exact); the part where the earth is higher goes onto the earth's
+    plane. Earth triangles are taken one by one, each part keeping the plane it lies on,
+    so that where two overlap the highest wins. The parts on the earth are drawn lifted
+    12 mm with the earth triangle's normal, in a mesh of their own (`LAYER_MINOR_EARTH`):
+    every one planar on the top drawn surface, none spanning a crease between the earth
+    and the terrain. A part under 1 mm² is dropped (one kept whole on the lower surface
+    left its corners up to 2 cm under a steep earth: found by the test at (6970, 1220) on
+    pack 3). The wall's top band (`Part::WallTop`, felt with the earth) is not followed:
+    the wall's own mesh draws it, so the strip follows the earth up to the wall and, on
+    the terrain under the wall's top, is hidden by the wall. The earth is gathered once per
+    chunk (the box of the segments that start in it, grown by 3 m: the strip's 2 m half
+    width and 1 m more; each triangle once by its bits) and indexed by the 2 m lattice
+    cells its plan box covers; a piece looks only at its own cell's triangles whose plan
+    box meets its own, and goes no further where none does (nearly everywhere).
+    - *Two layers, and why.* The earth is drawn as far as the walls (their group,
+      `LAYER_BUILDINGS`: 1 100 m on `high`, 770 m on `medium`, 350 m on `low`, 200 m on
+      `low` with the town work's look); the strip has no range but on `low` with the town
+      look (200 m). With the parts on the earth in the strip's own mesh (the first version
+      of this change), past the walls' range they hung in the air where the earth is not
+      drawn, by as much as the earth stands over the terrain (about 1 m on average where
+      the most earth is under tracks), and the terrain under them had no strip. Now the
+      strip on the earth has a group of its own with the walls' range
+      (`quality::Preset::range`), and the strip on the terrain is whole: up close it lies
+      under the earth, hidden by it (the strip on the earth is always above it), and
+      beyond the walls' range it shows on the terrain drawn there. Not the walls' group
+      itself: that group casts shadows, and the strip must not (a face 12 mm over the
+      ground would cast a band 2 to 10 cm wide at a low sun, against a texel of about
+      7 mm in `high`'s first cascade); its own group casts none (`stream::chunk_casts`),
+      as the strip on the terrain. Not the masonry's group either: its range is 220 m.
+    - *Its cost.* One more draw in each chunk whose tracks cross such earth: 58 of the 231
+      chunks with minor roads on pack 4's tusa-cefalu, 72 of 155 on busa (16 of 236 on
+      pack 3's tusa-cefalu). Triangles: the strip on the terrain as before; on the earth,
+      as built on `high`, 26 590 on pack 4's tusa-cefalu and 50 126 on busa (2 688 on
+      pack 3's tusa-cefalu), on `low` 26 829, 49 891 and 2 613. The `low` budget's worst
+      views draw under 0.5k of them (pack 4: 373k and 370k against the limit of 380k;
+      pack 3: 350k and 353k). Chunk build time, the busiest chunk of each scene by earth
+      within reach, best of three, once, at a load of about 5 (pack 4): tusa-cefalu
+      (-42, -3) 63.6 ms without the earth, 66.5 ms now, 69.5 ms with the earth gathered
+      per segment and every earth triangle tried on every piece (the first version's
+      way, rebuilt for the measurement); busa (-2, -1) 95.8, 104.2 and 114.2 ms. The
+      frame rate was not measured.
+    - *Steep earth.* The earth's outer ramps can be near vertical; there the 12 mm lift,
+      vertical, is about 0.1 mm square to the face, so on such a ramp the strip may fight
+      the earth in the depth buffer (a tiny area: a track crossing a ramp's edge). The
+      test holds a corner to its plane within 1 mm and the f32 rounding of its place on
+      the slope, which on such a ramp is up to 9.3 cm in height on pack 4's tusa-cefalu;
+      square to the plane, the worst corner held is 0.45 mm off on tusa-cefalu and
+      0.84 mm on busa (both packs).
+    - *Checked.* `minor_roads_on_the_terrain_as_built` holds the strip on the terrain to
+      the terrain mesh alone (so its wall cuts are those from before, below), and the
+      strip on the earth to the highest drawn ground under each triangle's centroid,
+      which must be the earth's (the earth by `drawn_earth`, in f64; drawn in f32 within
+      the chunk, far under the 1 mm held): no stray corner and none where the earth is
+      not the top, on both packs, `high` and `low`. A sliver alone (under 1 mm wide or
+      1 mm²) that misses the triangle found, its centroid within f32's rounding on the
+      other side of a border it lies along, is held to the triangle of its own kind within
+      1 mm that fits it best (pack 4's tusa-cefalu 4 on `high`, 5 on `low`; pack 3's 1 on
+      `low`). `minor_roads_lie_on_the_ground` counts a corner on the drawn earth's outline
+      only where, 2 to 5 mm out square to the edge, there is no earth or only earth more
+      than 1 mm under that triangle's plane (a step down); two triangles sharing an edge
+      are not an outline. None lies under felt earth inside the drawn earth (asserted).
+    - *The survey's row* (`drawn_against_felt_survey`) was measured on the first version
+      of this change only (pack 3: 877 902 of 895 148 points within 2 cm, against 877 219
+      of 894 437 before it), not again.
+    - *Pictures* (pack 3's busa, offscreen, the version before this change and this one):
+      near, the grey strip runs across the terraces' earth where the earth's own colour
+      showed before the first version; from about 1 300 m on `high` and 400 m on `low`
+      the tracks run on unbroken over the terraces, none hanging over the ground and none
+      missing. The two versions' pictures were not taken from exactly the same place
+      (the car, placed `free`, settles differently), so they were compared by eye, not
+      by difference.
   - *Where the rule is not exact* (`minor_roads_on_the_terrain_as_built`: on both scenes,
     `high` and `low`, every triangle of the strip as built in its chunk against the
     terrain mesh's triangle as built under its centroid, the corners against that
@@ -4058,12 +4097,11 @@ reach of the side roads).
     retaining wall cuts the terrain's triangles along its line (`wall_cut_tri`) under a
     strip, recorded in the test with count and worst offset: on tusa-cefalu one place,
     (8337, 1164), 42 corners, the worst 0.28 m over (`low` 0.33 m); on busa three, about
-    (-49, -283) 241 corners, the worst 0.91 m under (202 and 1.09 m before the strip lay
-    on the earth behind walls, part of it there now), (-120, -310) 44 corners, 0.21 m
+    (-49, -283) 202 corners, the worst 1.09 m under, (-120, -310) 44 corners, 0.21 m
     under, and (-274, -440) 7 corners, 0.06 m under (the same on `low`). The strip there
     lies on the uncut triangle; the cut parts stand above or below it. Not worked round (a
     strip cut along the wall's line would be a special case; the decided follow-up below
-    removes it). At busa's (-49, -283) the strip lies up to 0.91 m under the drawn
+    removes it). At busa's (-49, -283) the strip lies up to 1.09 m under the drawn
     terrain over about 14 m, so the track is not seen there until the baker grades minor
     roads at the next rebake. A sliver of the strip no wider than f32's rounding in plan
     (its corners apart in f64, together in f32) draws nothing and may lie on a terrain
@@ -4085,9 +4123,9 @@ reach of the side roads).
     `low` (still pictures; a moving run was not looked at).
   - *Checked* (`minor_roads_lie_on_the_ground`, both scenes, a terrain of its own at
     roughness 0): every triangle lies within one lattice triangle, and the mesh has the
-    strip's triangles (less 12 of 669 372 on tusa-cefalu and 25 of 981 097 on busa that
-    are degenerate in f32 and dropped); where the strip lies, against the terrain mesh as
-    built (above).
+    strip's triangles, both layers (less 12 of 668 656 on pack 3's tusa-cefalu and 23 of
+    968 280 on busa that are degenerate in f32 and dropped); where the strip lies, against
+    the meshes as built (above).
   - *The survey's row* (`drawn_against_felt_survey`, "minor roads and the rest of layers
     2, 6, 17 off the track", 192 chunks along the route): on main 10 595 of 861 750 points
     within 2 cm of the felt level (1.2 %; 723 853 between 10 and 50 cm over it); with the
