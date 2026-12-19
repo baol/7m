@@ -31,63 +31,6 @@ fn deadzone(v: f32, dz: f32) -> f32 {
     }
 }
 
-/// Pads with no SDL mapping on Linux (e.g. an Xbox One S pad on the `xone` driver) get
-/// gilrs's fallback layout, where the triggers arrive as the `LeftZ` / `RightZ` axes
-/// (-1 released .. +1 pulled) instead of `LeftTrigger2` / `RightTrigger2`.
-///
-/// Whether a pad's Z axis is such a trigger is decided once per connection, by the first
-/// value it reports other than 0 (Bevy's value before the first event, and its deadzone
-/// around the centre): a pull starts from the released end, so a trigger's first report
-/// is near -1, while a stick or a centred lever leaves the deadzone just past 0 and a
-/// pedal that rests at +1 starts near +1. The line is drawn at -0.5 (an estimate: a
-/// slammed trigger's first report, at a few milliseconds per report, comes well before
-/// half its travel; a stick's first report after the deadzone, well short of half).
-/// Until then, and for an axis that is not a trigger, the value is 0. A pad's decisions
-/// are dropped when it disconnects: Bevy gives a reconnected pad all axes at 0 again, and
-/// the axis decides afresh from its next report.
-#[derive(Default)]
-pub(crate) struct ZTriggers(Vec<(Entity, [Option<bool>; 2])>);
-
-/// First report at or below this: the Z axis is a trigger (see `ZTriggers`).
-const Z_TRIGGER_FIRST: f32 = -0.5;
-
-/// Only Linux's fallback layout puts triggers on the Z axes. On Windows the gamepad API
-/// gives triggers as triggers, and its raw controllers (wheels, pedals, HOTAS) report their
-/// 9th and 10th axes as `LeftZ` / `RightZ`, which a lever at rest could pass for a pedal;
-/// on macOS gilrs's Z usages are unconfirmed. Elsewhere the Z axes are not read.
-const Z_TRIGGERS_READ: bool = cfg!(target_os = "linux");
-
-impl ZTriggers {
-    /// Pedal value 0..1 from the Z axis `i` (0 = left, 1 = right) of pad `e`, or 0 while
-    /// that axis is not known to be a trigger.
-    fn value(&mut self, e: Entity, i: usize, z: Option<f32>) -> f32 {
-        let Some(z) = z.filter(|_| Z_TRIGGERS_READ) else {
-            return 0.0;
-        };
-        let idx = match self.0.iter().position(|x| x.0 == e) {
-            Some(idx) => idx,
-            None => {
-                self.0.push((e, [None; 2]));
-                self.0.len() - 1
-            }
-        };
-        let kind = &mut self.0[idx].1[i];
-        if kind.is_none() && z != 0.0 {
-            *kind = Some(z <= Z_TRIGGER_FIRST);
-        }
-        if *kind == Some(true) {
-            ((z + 1.0) * 0.5).clamp(0.0, 1.0)
-        } else {
-            0.0
-        }
-    }
-
-    /// Forgets the pads for which `connected` is false.
-    fn keep(&mut self, connected: impl Fn(Entity) -> bool) {
-        self.0.retain(|x| connected(x.0));
-    }
-}
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn gather_input(
     keys: Res<ButtonInput<KeyCode>>,
@@ -113,7 +56,6 @@ pub(crate) fn gather_input(
         mut minimap,
         mut prompt,
         mut steer_held,
-        mut ztrig,
     ): (
         Res<crate::touch_view::TouchFrameRes>,
         Res<crate::touch_menu::TouchMenu>,
@@ -126,8 +68,6 @@ pub(crate) fn gather_input(
         ResMut<crate::name_prompt::NamePrompt>,
         // (Which way the wheel is turned for the prompt's picks: `wheel_picks`.)
         Local<i8>,
-        // (Which of each pad's Z axes are triggers, on Linux: `ZTriggers`.)
-        Local<ZTriggers>,
     ),
 ) {
     // Note mode: no driving, no shifts or resets queued, no toggles (the keys type the
@@ -195,24 +135,17 @@ pub(crate) fn gather_input(
     let pad_e = wheel
         .pick_pad(gamepads.iter().map(|(e, _)| e))
         .filter(|_| wheel.capture.is_none());
-    let pad = pad_e.and_then(|e| gamepads.get(e).ok());
+    let pad = pad_e.and_then(|e| gamepads.get(e).ok()).map(|(_, p)| p);
     let mut active = if pad.is_some() {
         "pad".to_string()
     } else {
         "keyboard".to_string()
     };
     let mut live_pad = [0.0; 3];
-    ztrig.keep(|e| gamepads.contains(e));
-    if let Some((pad_e, pad)) = pad {
+    if let Some(pad) = pad {
         let sx = deadzone(pad.get(GamepadAxis::LeftStickX).unwrap_or(0.0), 0.08);
-        let thr = pad
-            .get(GamepadButton::RightTrigger2)
-            .unwrap_or(0.0)
-            .max(ztrig.value(pad_e, 1, pad.get(GamepadAxis::RightZ)));
-        let brk = pad
-            .get(GamepadButton::LeftTrigger2)
-            .unwrap_or(0.0)
-            .max(ztrig.value(pad_e, 0, pad.get(GamepadAxis::LeftZ)));
+        let thr = pad.get(GamepadButton::RightTrigger2).unwrap_or(0.0);
+        let brk = pad.get(GamepadButton::LeftTrigger2).unwrap_or(0.0);
         live_pad = [
             sx as f64,
             (thr as f64).clamp(0.0, 1.0),
@@ -1577,51 +1510,5 @@ mod tests {
             assert!(peak < 1.0, "{name}: hit something ({peak:.0} N)");
             assert_eq!(off, 0, "{name}: wheels off the asphalt");
         }
-    }
-
-    #[cfg(not(target_os = "linux"))]
-    #[test]
-    fn z_axes_are_not_read_off_linux() {
-        let e = bevy::prelude::Entity::from_raw_u32(7).unwrap();
-        let mut z = super::ZTriggers::default();
-        for v in [-1.0, 0.0, 1.0] {
-            assert_eq!(z.value(e, 0, Some(v)), 0.0);
-            assert_eq!(z.value(e, 1, Some(v)), 0.0);
-        }
-    }
-
-    #[cfg(target_os = "linux")]
-    #[test]
-    fn z_axis_is_a_trigger_only_if_its_first_report_is_the_released_end() {
-        use bevy::prelude::Entity;
-        let e = Entity::from_raw_u32(7).unwrap();
-        let mut z = super::ZTriggers::default();
-        // Bevy's 0 before the first event (or a centred axis): undecided, no pedal.
-        assert_eq!(z.value(e, 1, Some(0.0)), 0.0);
-        assert_eq!(z.value(e, 1, None), 0.0);
-        // A pull starts from the released end: a trigger, read 0..1.
-        assert_eq!(z.value(e, 1, Some(-0.875)), 0.0625);
-        assert_eq!(z.value(e, 1, Some(0.0)), 0.5);
-        assert_eq!(z.value(e, 1, Some(1.0)), 1.0);
-        assert_eq!(z.value(e, 1, Some(-1.0)), 0.0);
-        // A slammed trigger whose first report is already part of the way in.
-        assert_eq!(z.value(e, 0, Some(-0.625)), 0.1875);
-        // A stick on the Z axes leaves the deadzone just past 0: never a pedal, even
-        // pushed to the end and centred again.
-        let s = Entity::from_raw_u32(8).unwrap();
-        for v in [-0.06, -0.5, -1.0, 0.0, 0.3] {
-            assert_eq!(z.value(s, 0, Some(v)), 0.0);
-        }
-        // A pedal that rests at +1 (an inverted wheel pedal): never a pedal here.
-        for v in [0.98, -1.0, 1.0] {
-            assert_eq!(z.value(s, 1, Some(v)), 0.0);
-        }
-        // Disconnected: forgotten. Reconnected, Bevy reads 0 until the next report, which
-        // decides afresh: no half pedal from the stale 0.
-        z.keep(|x| x != e);
-        assert_eq!(z.value(e, 1, Some(0.0)), 0.0);
-        assert_eq!(z.value(e, 1, Some(-1.0)), 0.0);
-        assert_eq!(z.value(e, 1, Some(1.0)), 1.0);
-        assert_eq!(z.value(s, 0, Some(0.0)), 0.0);
     }
 }

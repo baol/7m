@@ -300,6 +300,15 @@ impl Profile {
         self.binds.iter().all(|b| b.is_none())
     }
 
+    /// Whether the profile binds more than throttle and brake. A device that does is a
+    /// wheel or a pedal box and is not the plain pad; a pad whose triggers alone are
+    /// bound (`default_pad_profile`) stays the pad, with its stick, buttons and shaping.
+    pub fn drives_alone(&self) -> bool {
+        Func::ALL
+            .iter()
+            .any(|f| !matches!(f, Func::Throttle | Func::Brake) && self.get(*f).is_some())
+    }
+
     /// Bind `f`, unbinding the same source from any other function.
     pub fn set(&mut self, f: Func, b: Binding) {
         for slot in self.binds.iter_mut() {
@@ -364,6 +373,31 @@ pub fn default_profile(name: &str) -> Option<Profile> {
     p.binds[Func::Camera.idx()] = Some(Binding::new(key(0x129), 0.0, 1.0, Func::Camera));
     p.guessed = true;
     Some(p)
+}
+
+/// Built-in pedals for a pad Linux reports without a controller mapping: an Xbox One S pad
+/// on the `xone` driver (vendor 045e, product 02ea; the log says `No mapping found for
+/// UUID ...`) sends its triggers as the plain axes ABS_Z / ABS_RZ (`LeftZ` / `RightZ`, -1
+/// released .. +1 pulled) instead of as triggers. The same pad on a driver gilrs has a
+/// mapping for sends triggers and never reports these axes, and a binding whose axis has
+/// not reported is not read (`WheelState::poll`), so the guess does nothing there.
+/// Only the pedals are bound: the stick, the buttons and the response stay the pad's own
+/// (`Profile::drives_alone`). Rebinding them in the Controller tab works as for any device.
+pub fn default_pad_profile(vendor: Option<u16>, product: Option<u16>) -> Option<Profile> {
+    if !cfg!(target_os = "linux") || (vendor, product) != (Some(0x045e), Some(0x02ea)) {
+        return None;
+    }
+    Some(z_axis_pedals())
+}
+
+/// Throttle on `RightZ`, brake on `LeftZ`, resting at -1 (see `default_pad_profile`).
+fn z_axis_pedals() -> Profile {
+    let mut p = Profile::default();
+    let trigger = |s: GamepadAxis, f: Func| Binding::new(Source::Axis(s), -1.0, 1.0, f);
+    p.binds[Func::Throttle.idx()] = Some(trigger(GamepadAxis::RightZ, Func::Throttle));
+    p.binds[Func::Brake.idx()] = Some(trigger(GamepadAxis::LeftZ, Func::Brake));
+    p.guessed = true;
+    p
 }
 
 /// Wheel settings (saved with the bindings).
@@ -704,10 +738,12 @@ impl WheelState {
         self.profiles.get(name).filter(|p| !p.is_empty())
     }
 
-    /// Whether a connected device has bindings (it is then not used as a plain gamepad).
+    /// Whether a connected device has bindings that make it a wheel or pedals (it is then
+    /// not used as a plain gamepad). Throttle and brake alone do not (`Profile::drives_alone`).
     pub fn is_bound(&self, e: Entity) -> bool {
-        self.device(e)
-            .is_some_and(|d| d.connected && self.profile(&d.name).is_some())
+        self.device(e).is_some_and(|d| {
+            d.connected && self.profile(&d.name).is_some_and(Profile::drives_alone)
+        })
     }
 
     /// Which unbound gamepad plays the "pad" role: the one used most recently, and never a
@@ -762,6 +798,9 @@ impl WheelState {
         if !self.profiles.contains_key(name) {
             if let Some(p) = default_profile(name) {
                 info!("controller \"{name}\": using the built-in G29 guess (rebind in the drawer's Controller tab, F2)");
+                self.profiles.insert(name.to_string(), p);
+            } else if let Some(p) = default_pad_profile(vendor, product) {
+                info!("controller \"{name}\": reading the Z axes as throttle and brake (rebind in the drawer's Controller tab, F2)");
                 self.profiles.insert(name.to_string(), p);
             }
         } else {
@@ -958,7 +997,10 @@ impl WheelState {
         for f in Func::ALL {
             let found = self.devices.iter().filter(|d| d.connected).find_map(|d| {
                 let b = self.profile(&d.name)?.get(f)?;
-                Some((d.name.clone(), b.value(d.value(b.source), f.bipolar())))
+                // A source that has not reported yet is not read: the function stays free
+                // for the device's other sources (a pad's trigger buttons).
+                let raw = d.value(b.source)?;
+                Some((d.name.clone(), b.value(Some(raw), f.bipolar())))
             });
             let Some((name, v)) = found else { continue };
             // Travel before the response curve, and the control it shapes.
@@ -1551,5 +1593,65 @@ mod tests {
         assert_eq!(w.poll().clutch, Some(0.0));
         w.raw(e, Source::Axis(GamepadAxis::LeftStickY), 1.0, 0.0);
         assert_eq!(w.poll().clutch, Some(1.0));
+    }
+
+    #[test]
+    fn unmapped_xbox_pad_reads_its_z_axes_as_pedals() {
+        // The guess is made for that pad on Linux only.
+        assert_eq!(
+            default_pad_profile(Some(0x045e), Some(0x02ea)).is_some(),
+            cfg!(target_os = "linux")
+        );
+        assert!(default_pad_profile(Some(0x045e), Some(0x028e)).is_none());
+        assert!(default_pad_profile(None, None).is_none());
+        let p = z_axis_pedals();
+        assert!(!p.drives_alone(), "pedals only: the pad stays the pad");
+        let mut w = WheelState::default();
+        w.profiles.insert("Pad".into(), p);
+        let e = dev(&mut w, 3, "Pad");
+        if cfg!(target_os = "linux") {
+            // Connecting that pad fits the profile by itself.
+            let mut c = WheelState::default();
+            c.connect(
+                Entity::from_raw_u32(4).unwrap(),
+                "Xbox",
+                Some(0x045e),
+                Some(0x02ea),
+            );
+            assert!(c.profile("Xbox").is_some());
+        }
+        assert!(!w.is_bound(e));
+        assert_eq!(w.pick_pad([e].into_iter()), Some(e));
+        // Before the first report nothing is read, so a mapped pad's trigger buttons
+        // are not overridden by a zero.
+        let wi = w.poll();
+        assert!(wi.throttle.is_none() && wi.brake.is_none());
+        // Resting at -1, pulled to +1.
+        w.raw(e, Source::Axis(GamepadAxis::RightZ), -1.0, 0.0);
+        assert_eq!(w.poll().throttle, Some(0.0));
+        w.raw(e, Source::Axis(GamepadAxis::RightZ), 0.0, 0.1);
+        assert_eq!(w.poll().throttle, Some(0.5));
+        w.raw(e, Source::Axis(GamepadAxis::LeftZ), 1.0, 0.2);
+        assert_eq!(w.poll().brake, Some(1.0));
+    }
+
+    #[test]
+    fn a_profile_with_a_clutch_or_buttons_is_a_wheel_not_a_pad() {
+        let mut p = Profile::default();
+        p.set(
+            Func::Throttle,
+            Binding::new(Source::Axis(GamepadAxis::RightZ), -1.0, 1.0, Func::Throttle),
+        );
+        assert!(!p.drives_alone());
+        p.set(
+            Func::Clutch,
+            Binding::new(
+                Source::Axis(GamepadAxis::LeftStickY),
+                1.0,
+                -1.0,
+                Func::Clutch,
+            ),
+        );
+        assert!(p.drives_alone());
     }
 }

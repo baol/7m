@@ -1280,15 +1280,14 @@ gear or in the middle of a change; from neutral the next shift up is first, the 
 down reverse. Like the other shifts, none of this acts while paused.
 
 **Pads the system does not know.** On Linux a pad missing from the controller database
-(the log says `No mapping found for UUID ...`; an Xbox One S pad on the `xone` driver is
-one) sends its triggers as two plain axes instead of triggers. The game reads those axes
-as throttle and brake too, when an axis shows itself to be a trigger: its first movement
-after the pad connects starts from the released end, as an ordinary pull does, and it
-drives from that first pull on. An axis whose first movement starts from the middle (a
-second stick, a throttle lever left half way) or from the other end (a pedal that rests
-at the top) is never taken for a pedal. After the pad drops its link and comes back the
-axes are judged again from their next movement, so nothing is pressed until a trigger
-is. The response curves above apply as to any trigger.
+(the log says `No mapping found for UUID ...`) can send its triggers as two plain axes,
+Z and rotation Z, instead of as triggers. For the Xbox One S pad on the `xone` driver the
+game binds them by itself: right Z is the throttle, left Z the brake, resting at the
+released end. Only the two pedals are bound, so the stick, the buttons and the response
+curves stay the pad's own. A pad that has a mapping never reports those axes, and then
+its triggers are read as usual. For any other pad, bind the two pedals in the setup
+drawer's Controller tab (F2) by pulling each trigger when asked; binding only throttle
+and brake leaves the pad a pad, binding anything else on it makes it a wheel as before.
 
 **On the iPad** a controller paired in the system's Bluetooth settings is read through
 Apple's GameController framework (any controller with two sticks and two triggers). The
