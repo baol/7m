@@ -618,6 +618,9 @@
   options in `car.json`; the key does nothing on the other cars. The replay does not
   record the roof and shows it as it is now. Closed, the car is as it was, and the parked
   city cars are unchanged.
+- Gamepad: throttle and brake work on pads that Linux reports without a controller mapping,
+  such as an Xbox One S pad on the `xone` driver, whose triggers arrive as Z axes. Before,
+  only steering worked on those pads.
 
 ## 0.2.1
 
