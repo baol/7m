@@ -191,3 +191,46 @@ Still open, to settle with figures when their stage comes: the host and its pric
 (stage 4), the machine and its price (stage 3's first wide bake), and the lidar
 download for the stretch to Sant'Agata (the ministry's survey, by cart; about 4 MB a
 tile, the count from the route's length once the tiles are listed).
+
+## 6. Host and bake machine: what the prices say (looked up 19 December 2026)
+
+List prices from the providers' pages and price notices, found by web search and not
+yet confirmed on the live pages; no account was opened and nothing was bought.
+
+**Host for the tiles.** Monthly cost for a region (50 GB) and for the numbered roads of
+Italy (500 GB), each with 5 TB downloaded a month (about a thousand players fetching a
+5 GB region; an assumption):
+
+| Host | Storage | Downloads | 50 GB | 500 GB |
+| --- | --- | --- | --- | --- |
+| Cloudflare R2 | $0.015 per GB, first 10 GB free | free | $0.60 | $7.35 |
+| Backblaze B2 | $6.95 per TB | free up to three times what is stored, then $0.01 per GB | about $49 | about $38 |
+| Hetzner Object Storage | €6.49 flat with 1 TB | 1 TB included, then €1 per TB | about €10.50 | about €10.50 |
+| Bunny storage and CDN | $0.01 per GB | $0.01 per GB in Europe | about $50 | about $55 |
+
+*Proposed: Cloudflare R2.* Its bill does not grow with the number of players, which is
+the figure nobody can predict; it serves ranged requests and lets a web page fetch from
+it, which the browser build needs; it speaks the common S3 protocol, so the tiles can be
+moved elsewhere with standard tools, and the index names the base address as
+`packaging/scenes.txt` does today, so a move is one line. It needs a Cloudflare account
+with a payment method and a domain name for the public address (about $10 a year,
+estimate): both the owner's to create. Second choice: Hetzner, flat and cheap, but it
+raised prices three times in 2026 and reviews report timeouts under load.
+
+**Machine for the bakes.** One bake needs 5 GB today, so memory sets how many run at once.
+
+| Machine | Size | Per hour | Italy's numbered roads (90 to 240 process-hours) |
+| --- | --- | --- | --- |
+| Hetzner CAX41 (Arm) | 16 cores, 32 GB, 320 GB disk | €0.0657 | six at once: 15 to 40 hours, **€1 to €3** |
+| Hetzner CAX31 (Arm) | 8 cores, 16 GB, 160 GB disk | €0.0336 | three at once: 30 to 80 hours, €1 to €3 |
+| Large cloud providers | 4 cores, 16 GB | about $0.19 | five to six times as much |
+| Oracle's free Arm machine | cut to 2 cores, 12 GB in 2026; idle ones are taken back | free | not dependable |
+
+*Proposed: Hetzner CAX41, rented by the hour and deleted after each bake.* A region is
+cents, the country a few euros; the machine's price hardly matters, so the choice is by
+memory and by having no contract. What costs more than the machine is the disk for the
+source data if the lidar grows past the 320 GB included (extra volumes: price not looked
+up). One design consequence: the baker's bytes differ between processor families and
+systems (the project's hash checks already match one platform only), so "the same bytes
+again" holds per platform. Released tiles are then all baked on this one kind of machine,
+never some on the laptop and some there, and the manifest records the platform.
