@@ -187,10 +187,13 @@ Each stage merges and can ship alone; stages 1 and 5 do not wait for the others.
 7. **Long bakes run on the cheapest virtual machine** that holds one bake's memory
    (5 GB today). Its cost is estimated and said before the first wide bake.
 
-Still open, to settle with figures when their stage comes: the host and its price
-(stage 4), the machine and its price (stage 3's first wide bake), and the lidar
-download for the stretch to Sant'Agata (the ministry's survey, by cart; about 4 MB a
-tile, the count from the route's length once the tiles are listed).
+8. **Host and machine chosen** (section 6): Cloudflare R2 for the tiles, a Hetzner
+   CAX41 rented by the hour for the bakes. The accounts, the payment method and the
+   domain name are the owner's to create, when stage 3 or 4 first needs them.
+
+Still open: the lidar download for the stretch to Sant'Agata (the ministry's survey, by
+cart; about 4 MB a tile, the count from the route's length once the tiles are listed),
+and the live prices, to be confirmed on the providers' pages before signing up.
 
 ## 6. Host and bake machine: what the prices say (looked up 19 December 2026)
 
