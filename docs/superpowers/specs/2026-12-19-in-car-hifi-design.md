@@ -278,6 +278,8 @@ Streaming service B has no stage.
   at first." (Not a drawer panel alone, and not keys first.)
 - **The sound:** as in the cabin: a speaker model, the engine over it, thinner with the
   roof open or from outside. Service A plain, as its terms require.
+- **The note itself:** approved by the owner on 19 December 2026 as the basis for a plan
+  of stage 1. The open points of section 8 stay open.
 - **The eight presets:** in the owner's words, "Use [Rai 1, Rai 2, Rai 3, Radio DJ,
   Radio Margherita, Radio Italia, RTL, RDS] for the 8 buttons."
 - **Platforms:** desktop first (macOS, Windows, Linux); the browser follows in stages
