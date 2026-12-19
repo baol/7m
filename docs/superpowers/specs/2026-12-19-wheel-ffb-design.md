@@ -1,0 +1,141 @@
+# Steering wheels and force feedback on Windows, Linux and macOS
+
+A plan, 19 December 2026. Nothing here is built yet.
+
+## Decisions
+
+- The wheel behaves the same on all three systems: the force is computed once, in
+  shared code, and each system's device layer only carries it.
+- Any wheel is supported generically, through the system's force-feedback interface
+  where one exists. What is particular to a wheel is data: a JSON profile, added as
+  wheels are discovered and tried, shareable between players.
+- A wheel read without force feedback (steering, pedals, gears from its profile) is a
+  stage of its own, released before the force for that wheel.
+
+## What exists (read from the code, main 9f8602c)
+
+- **Reading the wheel** (`wheel.rs`): every axis and button arrives as a raw controller
+  event (bevy's gamepad layer, gilrs underneath). Each function (steering, throttle,
+  brake, clutch, shift up and down, handbrake and six more) is bound by hand in the
+  drawer's Controller tab, with rest and full positions, invert and deadzone, saved per
+  device name in `controls.json`. On Linux a G29 starts with a built-in guess. Steering
+  is 1:1, scaled by two settings (wheel range 900 deg, rotation for full lock 612 deg);
+  the lock is a setting, the same for every car. Gears are sequential (two buttons);
+  an H-pattern shifter and a combined pedal axis have no handling of their own.
+- **The force** (`ffb.rs`, `sim.rs`): the physics sums the tie-rod forces along the rack
+  at each of its 1,000 steps a second and multiplies by the rack travel per radian of
+  steering wheel: a **steering-column torque** in Nm (`Telemetry::rack_torque`; rigid
+  column, no assistance, no column friction). `sim.rs` low-passes it at 35 Hz (one
+  pole). Once per drawn frame `ffb.rs` turns it into a motor fraction: torque x gain /
+  2.1 Nm (the G29's peak torque, basis not stated in the code), a soft limit above 0.6,
+  a damping term, strength, a hard cap at 0.85. A writer thread sends it at 500 Hz with
+  a slew limit of 12 full scales a second and a watchdog. Three parts are aids, not
+  physics: a centring spring with friction below 3 m/s (the tyre gives no usable torque
+  at standstill), the minimum-force setting, and the slide rumble.
+- **The device**: raw HID output reports in the classic protocol of the G29 family
+  (G29, G27, G25 and two relatives), through `hidapi` (already a dependency). It sets
+  constant force, autocentre and rotation range. `--ffb-test` plays a left and right
+  pulse from the command line.
+
+| Platform | Today | Target | How checked |
+|---|---|---|---|
+| macOS | Axes and force work with the G29 (the owner's wheel; the only wheel and system tried). | G29 family by raw HID; other wheels by profile, force for USB force-feedback-class wheels (stage 5). | Owner, G29. The notarised app opening the wheel is confirmed by the owner once. |
+| Linux | Compiles; raw HID beside the kernel's own wheel driver, after installing a udev rule. Nobody has tried it. | The kernel's force-feedback event interface for every wheel it drives; no udev rule where the system already grants controllers to the seat's user. | Fake device in tests; owner with the G29 on the Linux PC. |
+| Windows | Compiles (cross-built); never run on Windows, wheel or not. | The system's force-feedback interface (DirectInput) for every wheel with a driver. | Fake device in tests; a person with Windows and a wheel. |
+| Browser | Wheel axes if the browser lists the wheel as a gamepad; no force. | Axes from profiles. Force stays out: the gamepad interface offers rumble effects only. | In a browser, by hand. |
+| iPad | Touch and controllers; no wheel. | Unchanged. | - |
+
+## Approaches considered
+
+1. **Raw HID, one protocol per maker, on all three systems.** Already there for one
+   family; identical bytes everywhere. Each further maker is new protocol code.
+2. **Each system's own interface behind one trait in the game** (chosen). Linux: the
+   event interface (constant force, autocentre, gain; rotation range through the
+   driver's attribute). Windows: DirectInput constant force. macOS: the system's
+   force-feedback framework needs a maker's driver plug-in, and none is assumed, so
+   the Mac keeps raw HID. No new dependency: `libc` and `windows` are in the lock file
+   (to confirm at the stage which features must be enabled).
+3. **A library that covers all three** (SDL's haptic part: zlib licence, actively
+   kept). It would bring a second input system beside bevy's and a C build into every
+   package for one small interface. gilrs's own force feedback is rumble only.
+
+Chosen: 2, with the existing raw HID code kept as one backend of the trait. It is the
+only route on the Mac, and it is the same code on all three systems for the G29, which
+gives the owner one wheel to compare the three with.
+
+## The force, from the physics
+
+- Motor fraction = column torque x strength / the wheel's peak torque (from its
+  profile, with its basis). Strength 1.0 is the car's true torque up to the wheel's
+  capacity; the drawer shows the scale in plain words ("10 Nm at the car = full force").
+- Clipping is shown: a meter in the Controller tab and a mark in the telemetry panel
+  with the share of the last seconds spent at the limit.
+- The soft limit, damping, minimum force, slew limit and the 35 Hz filter stay, each
+  named in the drawer and the manual as what it is. Slide rumble and the standstill
+  centring are listed as aids with their own switches.
+- Standstill: a parking torque from the contact patch turning on the ground is to be
+  derived in `m7-physics` as a telemetry output (steering is position-driven, so the
+  cars' traces stay as they are). Until then the centring aid stands in, labelled.
+- Rate and latency: physics 1 kHz, filter 4.5 ms, one drawn frame (up to 17 ms at 60
+  frames a second), writer 2 ms, USB about 1-2 ms (assumed). Budget: 25 ms worst case,
+  measured from the recorded trace. Feeding the writer every physics step needs the
+  physics on its own clock; left open until a direct-drive wheel is at hand.
+
+## Architecture changes
+
+- `m7-app/src/ffb.rs` becomes a module group: `ffb/feel.rs` (torque to fraction,
+  settings, clip meter; pure, shared by all systems), `ffb/device.rs` (trait
+  `FfbDevice`: capabilities, `set_force`, `set_range`, `set_autocentre`, `stop`),
+  `ffb/writer.rs` (the thread, watchdog, slew), and backends `classic_hid.rs` (today's
+  code), `evdev.rs` (Linux), `dinput.rs` (Windows), `fake.rs` (records what it is sent).
+- `m7-app/src/wheel_profiles.rs` and `assets/wheels/*.json`: per device id, its name,
+  rotation, peak torque with basis, force backend, and per system the axes and buttons
+  for steering, pedals (split or combined, with or without clutch), paddles, H-pattern
+  gears and handbrake. A player's own profiles live in their folder beside
+  `controls.json` and win; the Controller tab gets **Save as profile**, which writes
+  the file to share. A profile only pre-fills the bindings; hand-binding stays.
+- `wheel.rs`: bindings start from the profile (replacing the Linux built-in guess); new
+  functions for H-pattern gears and neutral; rotation for full lock taken from the
+  driven car's steering-wheel turns (each car's descriptor has them), with the setting
+  kept as an override.
+- `cli.rs`: `--ffb-trace FILE` replays a recorded torque trace through the feel stage
+  into the fake or the real device and prints what was commanded.
+- `m7-physics`: the parking torque output, in its own stage with its own reviewer.
+- Docs with each stage: manual (wheel chapter, known limits), help card when a key
+  moves, `developing.md` (options), `architecture.md` (the module group, the profile
+  path), README (Linux rule), CHANGELOG.
+
+## Stages (each merges and can be released alone)
+
+1. **One feel, three systems, G29.** The trait, the feel stage with the derived scale
+   and the clip meter, the fake device, the trace replay; today's raw HID as the first
+   backend. Checked: tests against a recorded trace; the owner drives the same lap on
+   Mac, Linux and Windows and compares.
+2. **Profiles, axes only.** The JSON profiles, Save as profile, H-pattern gears,
+   combined pedals, lock from the car. Any wheel the system lists is driven without
+   force. The browser build reads the same profiles.
+3. **Linux event interface.** Every wheel the kernel drives; the udev rule shrinks or
+   goes. Checked by the owner with the G29; other wheels by testers.
+4. **Windows DirectInput.** Every wheel with a driver. Needs a person with Windows.
+5. **USB force-feedback-class wheels on the Mac**, when someone has one to try.
+6. **Parking torque** from the physics; the centring aid retires.
+
+## Checked without hardware, and what needs a person
+
+Without a wheel: the feel stage against a recorded torque trace (same trace, same
+command sequence on every system, bit for bit), the fake device in the writer's tests
+(watchdog, slew, stop on exit), profiles parsed and applied, each backend's encoding
+against its interface's documented layout. With a wheel only: direction, strength,
+centre feel, range, latency by hand, and that the system lets the game open the
+device. The owner covers the G29 on all three systems; every other wheel, and Windows
+on other machines, needs testers, and the manual says which wheels have been tried.
+
+## Open
+
+- Whether raw HID reaches the G29 on Windows with the maker's software installed, and
+  whether gilrs lists the wheel's axes there (first try in stage 1).
+- The G29's 2.1 Nm: its basis, to be stated in its profile.
+- Which features of the `windows` crate DirectInput needs, and the MinGW cross-build.
+- The Mac's own force-feedback framework for class-compliant wheels (stage 5).
+- Force in the browser through WebHID (Chromium-family browsers only); not planned.
+- How shared profiles reach the project (a pull request or an attached file).
