@@ -17,7 +17,7 @@
 //!
 //! The result is computed once per scene (`for_road`, cached). The chunk builder draws the
 //! vehicles whose centre lies in its chunk (`draw`: merged into the chunk's vehicle body and
-//! glass meshes, or as two boxes each on `low`), and `Layout::road_scene` adds their
+//! glass meshes, or on `low` both in the buildings' mesh with the glass opaque), and `Layout::road_scene` adds their
 //! colliders (`vehicles::obstacle`) to the scene's obstacle set with the rest of its
 //! static obstacles.
 
@@ -1333,6 +1333,20 @@ pub(crate) fn mesh(kind: VehicleKind, colour: usize) -> &'static vehicles::Vehic
     &meshes()[k * PALETTE.len() + colour % PALETTE.len()]
 }
 
+/// A vehicle as `low` draws it: its body and its glass, in `vehicles::LOW_GLASS`, both into
+/// one opaque mesh.
+pub(crate) fn append_low(
+    dst: &mut crate::meshes::MeshBuilder,
+    vm: &vehicles::VehicleMesh,
+    pos: Vec3,
+    rot: Quat,
+) {
+    append(dst, &vm.body, pos, rot);
+    let n = dst.col.len();
+    append(dst, &vm.glass, pos, rot);
+    dst.col[n..].fill(vehicles::LOW_GLASS);
+}
+
 /// `src` turned by `rot` and moved to `pos`, appended to `dst`.
 pub(crate) fn append(
     dst: &mut crate::meshes::MeshBuilder,
@@ -1351,8 +1365,10 @@ pub(crate) fn append(
 }
 
 /// Draw the parked vehicles standing in the chunk `tiles` keeps: their bodies and glass
-/// merged into the chunk's two vehicle layers; on `low` (`road_view::low_geometry`) two
-/// boxes each (body and cabin) in the buildings' layer instead (no draw call of their own).
+/// merged into the chunk's two vehicle layers; on `low` (`road_view::low_geometry`) the body
+/// and its glass, opaque, in the buildings' layer instead (`append_low`: no draw call of
+/// their own; `low` draws every opaque material flat, so the paint's and the glass's own
+/// materials would add nothing there).
 pub(crate) fn draw(tiles: &mut Tiles, road: &RoadScene) {
     let list = for_road(road);
     let low = crate::road_view::low_geometry();
@@ -1363,11 +1379,7 @@ pub(crate) fn draw(tiles: &mut Tiles, road: &RoadScene) {
         let pos = Vec3::new(p.pos[0] as f32, p.pos[1] as f32, p.pos[2] as f32);
         if low {
             let b = tiles.at(p.c[0], p.c[1], crate::scenery_view::LAYER_BUILDINGS);
-            let boxes = vehicles::low_boxes(p.kind, p.colour);
-            for (c, h, col) in boxes {
-                b.colour = col;
-                b.cuboid(pos + p.rot * c, h, p.rot);
-            }
+            append_low(b, mesh(p.kind, p.colour), pos, p.rot);
             continue;
         }
         let vm = mesh(p.kind, p.colour);

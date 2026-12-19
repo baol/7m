@@ -441,37 +441,9 @@ fn fill(vm: &mut VehicleMesh, kind: VehicleKind, colour: usize) {
     }
 }
 
-/// The two boxes that stand for a vehicle on the `low` preset (body up to the waist,
-/// cabin above it), from its spec: centre and half extents in the local frame, colour.
-pub fn low_boxes(kind: VehicleKind, colour: usize) -> [(Vec3, Vec3, [f32; 4]); 2] {
-    let sp = spec(kind);
-    let paint = PALETTE[colour % PALETTE.len()].1;
-    let dark = [0.16, 0.18, 0.21, 1.0];
-    // Waist height, the cabin's front and back (local X), its half width as a share of
-    // the body's, its colour.
-    let (waist, [c0, c1], narrow, top) = match kind {
-        VehicleKind::CityCar => (0.85, [0.62, -0.86], 0.76, dark),
-        VehicleKind::Van => (1.15, [2.0, -2.0], 0.95, [0.92, 0.91, 0.87, 1.0]),
-        VehicleKind::Saloon => (0.875, [0.60, -1.10], 0.80, dark),
-        VehicleKind::Hatchback => (0.90, [0.45, -1.62], 0.84, dark),
-        VehicleKind::SportSaloon => (0.86, [0.70, -1.00], 0.86, dark),
-        VehicleKind::Hatchback4x4 => (0.96, [0.50, -1.45], 0.82, dark),
-        VehicleKind::CupHatchback => (0.85, [0.55, -1.72], 0.78, dark),
-    };
-    let (y0, hw) = (sp.ground_clearance, 0.5 * sp.width);
-    [
-        (
-            Vec3::new(0.0, 0.5 * (y0 + waist), 0.0),
-            Vec3::new(0.5 * sp.length, 0.5 * (waist - y0), hw),
-            paint,
-        ),
-        (
-            Vec3::new(0.5 * (c0 + c1), 0.5 * (waist + sp.height), 0.0),
-            Vec3::new(0.5 * (c0 - c1), 0.5 * (sp.height - waist), hw * narrow),
-            top,
-        ),
-    ]
-}
+/// The parked vehicles' glass on `low`, drawn opaque in the body's mesh (`parking::append_low`):
+/// the dark of a window seen from outside in daylight (estimate, as `GLASS`).
+pub const LOW_GLASS: [f32; 4] = [0.16, 0.18, 0.21, 1.0];
 
 /// A static, non-driven prop: the vehicle at `transform` (render space; the root follows
 /// the floating origin). Returns the root entity. Collision is separate: see [`obstacle`].
