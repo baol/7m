@@ -43,7 +43,7 @@ A plan, 19 December 2026. Nothing here is built yet.
 |---|---|---|---|
 | macOS | Axes and force work with the G29 (the owner's wheel; the only wheel and system tried). | G29 family by raw HID; other wheels by profile, force for USB force-feedback-class wheels (stage 5). | Owner, G29. The notarised app opening the wheel is confirmed by the owner once. |
 | Linux | Compiles; raw HID beside the kernel's own wheel driver, after installing a udev rule. The owner has driven it with the G29 and recalls it working; to be confirmed again in stage 1. | The kernel's force-feedback event interface for every wheel it drives; no udev rule where the system already grants controllers to the seat's user. | Fake device in tests; owner with the G29 on the Linux PC. |
-| Windows | Compiles (cross-built); never run on Windows, wheel or not. | The system's force-feedback interface (DirectInput) for every wheel with a driver. | Fake device in tests; a person with Windows and a wheel. |
+| Windows | The game runs: players have tried releases on Windows, and the Windows build runs on Linux under Proton. A wheel there has not been reported. | The system's force-feedback interface (DirectInput) for every wheel with a driver. | Fake device in tests; a person with Windows and a wheel. |
 | Browser | Wheel axes if the browser lists the wheel as a gamepad; no force (the gamepad interface offers rumble effects only). | Unchanged. | - |
 | iPad | Touch and controllers; no wheel. | Unchanged. | - |
 
@@ -118,7 +118,8 @@ gives the owner one wheel to compare the three with.
    force.
 3. **Linux event interface.** Every wheel the kernel drives; the udev rule shrinks or
    goes. Checked by the owner with the G29; other wheels by testers.
-4. **Windows DirectInput.** Every wheel with a driver. Needs a person with Windows.
+4. **Windows DirectInput.** Every wheel with a driver. Checked by a player with Windows and a wheel, and under Proton on
+   Linux, where the same interface is provided by the compatibility layer.
 5. **USB force-feedback-class wheels on the Mac**, when someone has one to try.
 6. **Parking torque** from the physics; the centring aid retires.
 
@@ -134,8 +135,8 @@ on other machines, needs testers, and the manual says which wheels have been tri
 
 ## Open
 
-- Whether raw HID reaches the G29 on Windows with the maker's software installed, and
-  whether gilrs lists the wheel's axes there (first try in stage 1).
+- Whether raw HID reaches the G29 on Windows with the maker's software installed and
+  under Proton, and whether gilrs lists the wheel's axes there (first try in stage 1).
 - The G29's 2.1 Nm: its basis, to be stated in its profile.
 - Which features of the `windows` crate DirectInput needs, and the MinGW cross-build.
 - The Mac's own force-feedback framework for class-compliant wheels (stage 5).
