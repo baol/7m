@@ -186,6 +186,11 @@ impl Preset {
         if group == crate::road_view::LAYER_MINOR {
             return (self == Preset::Low && town).then_some(200.0);
         }
+        // (the strip where it lies on the earth behind a wall: as far as that earth, drawn
+        // with the walls, `road_view::LAYER_MINOR_EARTH`)
+        if group == crate::road_view::LAYER_MINOR_EARTH {
+            return self.range(crate::scenery_view::LAYER_BUILDINGS, town);
+        }
         let r = crate::road_view::layer_range(group)?;
         Some(match self {
             Preset::High => r,
@@ -699,6 +704,22 @@ mod tests {
         for p in [Preset::Medium, Preset::High] {
             assert_eq!(p.range(m, true), None);
             assert_eq!(p.range(m, false), None);
+        }
+    }
+
+    /// The strip on the earth behind walls: drawn exactly as far as the walls and that
+    /// earth (their group), on every preset, with the town work's look and without.
+    #[test]
+    fn minor_roads_on_the_earth_as_far_as_the_walls() {
+        let (e, w) = (
+            crate::road_view::LAYER_MINOR_EARTH,
+            crate::stream::layer_group(crate::scenery_view::LAYER_WALLS),
+        );
+        for p in Preset::ALL {
+            for town in [false, true] {
+                assert_eq!(p.range(e, town), p.range(w, town), "{p:?} {town}");
+                assert!(p.range(e, town).is_some(), "{p:?} {town}");
+            }
         }
     }
 

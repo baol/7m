@@ -3020,13 +3020,18 @@ fn step_cost_on_drawn_triangles() {
 
 /// Who casts the sun's shadow: under the painted sky as before (the ground never, the road
 /// on `high`); under the real sky the terrain, the road and the far field on every preset;
-/// water, lamps, the verge, the masonry faces and the minor roads' strip never (the strip
-/// in a group of its own: `layer_group`); trees, buildings and the rest always.
+/// water, lamps, the verge, the masonry faces and the minor roads' strip never (the strip,
+/// on the terrain and on the earth behind walls, in groups of its own: `layer_group`);
+/// trees, buildings and the rest always.
 #[test]
 fn chunk_shadow_casters() {
     assert_eq!(
         crate::stream::layer_group(road_view::LAYER_MINOR),
         road_view::LAYER_MINOR
+    );
+    assert_eq!(
+        crate::stream::layer_group(road_view::LAYER_MINOR_EARTH),
+        road_view::LAYER_MINOR_EARTH
     );
     use crate::quality::Preset;
     assert!(!far_casts(false));
@@ -3042,6 +3047,7 @@ fn chunk_shadow_casters() {
                 crate::structures_view::LAYER_LIGHTS,
                 road_view::LAYER_VERGE,
                 road_view::LAYER_MINOR,
+                road_view::LAYER_MINOR_EARTH,
                 crate::scenery_view::LAYER_MASONRY,
             ] {
                 assert!(!chunk_casts(g, p, sky), "{g} {p:?}");
@@ -3170,46 +3176,72 @@ fn minor_roads_drawn_where_they_were() {
     }
 }
 
-/// The earth behind walls drawn at (x, z) (`road_view::minor_earth`, the ground set's
-/// `Part::Fill` triangles): the highest of its triangles over the point (1e-6 of the
-/// barycentric weights), and the point's plan distance to the nearest edge of those
-/// triangles within 3 m [m] (infinite if none).
-fn minor_earth_at(t: &m7_scene::SceneTerrain, x: f64, z: f64) -> (Option<f64>, f64) {
-    let (mut best, mut gap): (Option<f64>, f64) = (None, f64::INFINITY);
-    for q in road_view::minor_earth(t, [x, z], [x, z]) {
-        let (ax, az, bx, bz, cx, cz) = (q[0][0], q[0][2], q[1][0], q[1][2], q[2][0], q[2][2]);
-        let det = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz);
-        let l1 = ((bz - cz) * (x - cx) + (cx - bx) * (z - cz)) / det;
-        let l2 = ((cz - az) * (x - cx) + (ax - cx) * (z - cz)) / det;
-        let l3 = 1.0 - l1 - l2;
-        if l1 >= -1e-6 && l2 >= -1e-6 && l3 >= -1e-6 {
-            let y = l1 * q[0][1] + l2 * q[1][1] + l3 * q[2][1];
-            best = Some(best.map_or(y, |b| b.max(y)));
-        }
-        for j in 0..3 {
-            let (u, w) = (q[j], q[(j + 1) % 3]);
-            let (dx, dz) = (w[0] - u[0], w[2] - u[2]);
-            let s = (((x - u[0]) * dx + (z - u[2]) * dz) / (dx * dx + dz * dz)).clamp(0.0, 1.0);
-            gap = gap.min((x - u[0] - s * dx).hypot(z - u[2] - s * dz));
-        }
-    }
-    (best, gap)
+/// The highest of the drawn earth behind walls (`road_view::MinorEarth`) over (x, z), within
+/// `eps` [m] of a triangle's edges in plan, if any.
+fn minor_earth_top(e: &road_view::MinorEarth, x: f64, z: f64, eps: f64) -> Option<f64> {
+    e.near(x, z)
+        .filter(|q| q.contains([x, z], eps))
+        .map(|q| q.y([x, z]))
+        .reduce(f64::max)
 }
 
-/// The most corners of the minor roads' strips more than 2 cm off the felt ground, per
-/// mille, by bake (`minor_roads_lie_on_the_ground`; a bound over the figure measured).
-/// On the town bake 26 766 of 1 875 162 corners (14.3 per mille; pack 3 under 8): 16 127
-/// of them where the felt ground is the earth behind a wall, a median 0.93 m over the
-/// strip (pack 3: 2 118), the drawn terrain not carrying the earth of the baker's new walls
-/// (the terrain's own gap along minor roads, stage 3's to close), along the whole coast
-/// (the most at (-6600, 400), (-7700, -700), (4800, 600) and (3100, 700)) as in Cefalù;
-/// the rest as on pack 3. No part of it is the strip under the drawn terrain. Busa: 49 419
-/// of 2 754 315 (17.9 per mille) on the new bake, as on pack 3.
+/// Whether the strip's corner at (x, z), `y` (less the lift), is on the outline of the drawn
+/// earth behind walls: within 2 mm in plan of an edge of an earth triangle at most 2 cm under
+/// it or over it, beyond which (2, 3.5 and 5 mm out, square to the edge) there is no earth,
+/// or only earth lower than that triangle's plane by more than 1 mm: a step down. An edge
+/// two earth triangles share is not an outline (beyond it, the neighbour meets the plane at
+/// the edge, and 5 mm out stays within 1 mm of it unless the fold between them is steeper
+/// than 1 in 5). (2 mm: the cut's corners lie on the edge, placed in f32, within a fraction
+/// of a millimetre of it; 5 mm: past that, the strip is on one side or the other; 2 cm: the
+/// test's own "off the felt ground". Chosen for the test, flagged.)
+fn minor_on_outline(e: &road_view::MinorEarth, x: f64, z: f64, y: f64) -> bool {
+    e.near(x, z).any(|q| {
+        if q.y([x, z]) < y - 0.02 {
+            return false;
+        }
+        q.edges().iter().any(|&(u, w, n)| {
+            let (dx, dz) = (w[0] - u[0], w[1] - u[1]);
+            let s = (((x - u[0]) * dx + (z - u[1]) * dz) / (dx * dx + dz * dz)).clamp(0.0, 1.0);
+            if (x - u[0] - s * dx).hypot(z - u[1] - s * dz) > 0.002 {
+                return false;
+            }
+            [0.002, 0.0035, 0.005].iter().all(|&o| {
+                let p = [x + n[0] * o, z + n[1] * o];
+                minor_earth_top(e, p[0], p[1], 0.0).is_none_or(|top| top < q.y(p) - 0.001)
+            })
+        })
+    })
+}
+
+/// The most corners of the minor roads' strips seen more than 2 cm off the felt ground and
+/// not on the drawn earth's outline, per mille of the corners seen, by bake
+/// (`minor_roads_lie_on_the_ground`; a bound over the figure measured, not a fit). Measured
+/// with the strip on the earth behind walls where the earth is the top drawn ground:
+/// - pack 3, tusa-cefalu (0xa0f2_581f...): 12 335 of 2 004 299 (6.2); busa
+///   (0x1618_0ad7...): 20 530 of 2 871 421 (7.1);
+/// - pack 4, tusa-cefalu (0xd3fd_bdd8...): 15 943 of 1 943 483 (8.2); busa
+///   (0x46e7_f02c...): 20 530 of 2 871 343 (7.1).
+///
+/// Before (the strip on the drawn terrain alone, all corners counted): 13 612 of
+/// 1 997 868 and 49 419 of 2 754 393 on pack 3 (bounds 8 and 20), 26 766 of 1 875 162 on
+/// pack 4's tusa-cefalu (bound 15) and 49 419 of 2 754 315 on its busa. The 16 127 corners
+/// pack 4's tusa-cefalu's bound of 15 was set for (the felt ground the earth behind a
+/// wall, a median 0.93 m over the strip, along the whole coast, behind the walls the baker
+/// now puts beside every street on steep ground) were this fault: the strip lay on the
+/// terrain under the drawn earth. So were busa's 32 593 corners inside the drawn earth, on
+/// both packs. Busa's bound comes down from 20 to 8 and pack 4's tusa-cefalu's from 15 to
+/// 9 for that; pack 3's tusa-cefalu keeps 8. Left out of the count: the strip on the
+/// terrain where the earth is drawn over it (hidden under it, the strip on the earth
+/// above it), and corners on the drawn earth's outline (`minor_on_outline`), where the
+/// strip's cut follows the earth's edge and the felt rule takes the earth or the ground
+/// beside it by a hair. What is left: corners under felt earth the picture does not draw
+/// (the wall's top band, drawn by the wall: 607, 8 030, 4 978 and 8 030), and the terrain's
+/// own gap along minor roads (a portal, a bank, earth felt and not drawn), stage 3's.
 const MINOR_OFF_FELT: [(&str, u64, usize); 4] = [
     ("tusa-cefalu", MINOR_BAKES[0].1, 8),
-    ("busa", MINOR_BAKES[1].1, 20),
-    ("tusa-cefalu", MINOR_BAKES[2].1, 15),
-    ("busa", MINOR_BAKES[3].1, 20),
+    ("busa", MINOR_BAKES[1].1, 8),
+    ("tusa-cefalu", MINOR_BAKES[2].1, 9),
+    ("busa", MINOR_BAKES[3].1, 8),
 ];
 
 /// Minor roads' strips, cut and counted: on both scenes at roughness 0, every triangle of
@@ -3219,11 +3251,13 @@ const MINOR_OFF_FELT: [(&str, u64, usize); 4] = [
 /// triangles as the strip, within those degenerate in f32; the lift is 2 cm at most. Also
 /// counted, bounded and reported: the drawn strip's corners more than 2 cm off the felt
 /// ground (`level_height` at their own height, roughness 0) less the lift, the terrain's
-/// own gap along minor roads (stage 3's to close), with the ten worst places, and those
-/// under the felt earth behind walls by where they are (none inside an earth triangle:
-/// the strip lies on the earth where it is the top drawn ground). Where the
-/// strip lies is checked against the terrain mesh as built
-/// (`minor_roads_on_the_terrain_as_built`).
+/// own gap along minor roads (stage 3's to close), with the ten worst places. The corners
+/// are sorted, the kinds adding up to the whole: the strip on the terrain under the drawn
+/// earth (hidden by it; left out), on the drawn earth's outline (`minor_on_outline`; left
+/// out), under felt earth inside the drawn earth (none: the strip lies on the earth where
+/// it is the top drawn ground), under felt earth the picture does not draw (the wall's top
+/// band), on the drawn earth over the felt ground, and the rest. Where the strip lies is
+/// checked against the meshes as built (`minor_roads_on_the_terrain_as_built`).
 #[test]
 fn minor_roads_lie_on_the_ground() {
     use m7_scene::terrain::MESH_CELL;
@@ -3232,40 +3266,70 @@ fn minor_roads_lie_on_the_ground() {
     for (name, road, t) in minor_scenes() {
         let sh = road_view::shared(&t, &road.scene);
         let (mut verts, mut tris, mut lost) = (0usize, 0usize, 0usize);
-        let mut off = 0usize;
-        // (corners off it under the earth behind walls: on an earth triangle's outline,
-        // under the wall's top band, inside an earth triangle)
-        let (mut edge, mut wall_top, mut inside) = (0usize, 0usize, 0usize);
-        // (the worst corner off the felt ground in each 10 m cell: d, x, z)
+        // (the corners on the terrain hidden under the drawn earth, left out; the corners
+        // seen, and those of them off the felt ground)
+        let (mut hidden, mut seen, mut off) = (0usize, 0usize, 0usize);
+        // (the corners off it, by kind: on the drawn earth's outline; under the felt earth,
+        // inside the drawn earth or where the earth felt is not drawn (the wall's top
+        // band); on the drawn earth over the felt ground; the rest)
+        let (mut outline, mut inside, mut wall_top) = (0usize, 0usize, 0usize);
+        let (mut over_felt, mut other) = (0usize, 0usize);
+        // (the worst corner off the felt ground and not on the outline in each 10 m cell:
+        // d, x, z)
         let mut cells: HashMap<(i64, i64), (f64, f64, f64)> = HashMap::new();
         for l in &road.scene.minor {
             let a = l.pts[0];
             let ground = road_view::ChunkGround::new(&t, &sh, key_of(a[0], a[2]));
+            let bb = road_view::bbox2(l.pts.iter().map(|p| [p[0], p[2]]));
+            let r = road_view::MINOR_REACH;
+            let earth =
+                road_view::MinorEarth::over(&t, [bb[0] - r, bb[1] + r, bb[2] - r, bb[3] + r]);
             let mut tiles = Tiles::default();
-            road_view::minor_road(&mut tiles, &t, &sh, &ground, &l.pts);
+            road_view::minor_road(&mut tiles, &t, &sh, &ground, &earth, &l.pts);
             let mut drawn = 0usize;
-            for (_, b) in tiles.into_layers() {
+            for ((_, _, layer), b) in tiles.into_layers() {
+                let on_earth = layer == road_view::LAYER_MINOR_EARTH;
                 for p in &b.pos {
                     let v = [p[0] as f64, p[1] as f64, p[2] as f64];
-                    let d = v[1] - LIFT - t.level_height(v[0], v[2], v[1] - LIFT);
-                    if d.abs() > 0.02 {
-                        off += 1;
-                        // (under the earth behind a wall, felt there over the strip: where?)
-                        let y = v[1] - LIFT;
-                        if let Some(f) = t.ground_sets().fill_at(&t, v[0], v[2]) {
-                            if d < 0.0 && f > y + 0.02 {
-                                match minor_earth_at(&t, v[0], v[2]) {
-                                    (_, gap) if gap < 0.002 => edge += 1,
-                                    (Some(e), _) if e >= f - 0.005 => inside += 1,
-                                    _ => wall_top += 1,
+                    let y = v[1] - LIFT;
+                    let top = minor_earth_top(&earth, v[0], v[2], 0.0);
+                    // (the strip on the terrain where the earth is drawn over it: under the
+                    // strip on the earth, hidden by the earth)
+                    if !on_earth && top.is_some_and(|e| e > y + 1e-4) {
+                        hidden += 1;
+                        continue;
+                    }
+                    seen += 1;
+                    let d = y - t.level_height(v[0], v[2], y);
+                    if d.abs() <= 0.02 {
+                        continue;
+                    }
+                    off += 1;
+                    if minor_on_outline(&earth, v[0], v[2], y) {
+                        outline += 1;
+                        continue;
+                    }
+                    match t.ground_sets().fill_at(&t, v[0], v[2]) {
+                        Some(f) if d < 0.0 && f > y + 0.02 => {
+                            if top.is_some_and(|e| e >= f - 0.005) {
+                                inside += 1;
+                                if inside <= 10 {
+                                    eprintln!(
+                                        "{name}: inside the earth: ({:.4}, {:.4}, {:.4}) layer {layer}, felt earth {f:.4}, drawn {top:?}",
+                                        v[0], v[1], v[2]
+                                    );
                                 }
+                            } else {
+                                wall_top += 1
                             }
                         }
-                        let c = ((v[0] / 10.0).floor() as i64, (v[2] / 10.0).floor() as i64);
-                        let e = cells.entry(c).or_insert((0.0, v[0], v[2]));
-                        if d.abs() > e.0.abs() {
-                            *e = (d, v[0], v[2]);
-                        }
+                        _ if on_earth && d > 0.0 => over_felt += 1,
+                        _ => other += 1,
+                    }
+                    let c = ((v[0] / 10.0).floor() as i64, (v[2] / 10.0).floor() as i64);
+                    let e = cells.entry(c).or_insert((0.0, v[0], v[2]));
+                    if d.abs() > e.0.abs() {
+                        *e = (d, v[0], v[2]);
                     }
                 }
                 verts += b.pos.len();
@@ -3279,9 +3343,8 @@ fn minor_roads_lie_on_the_ground() {
                 }
                 // (the cut as `minor_road` makes it: its heights and the earth behind
                 // walls cut it where the earth is over the terrain)
-                let earth = road_view::minor_earth(&t, a, b);
                 let height = |x, z, at| road_view::minor_ground(&t, &sh, &ground, x, z, at);
-                road_view::minor_strip(a, b, &height, &earth, &mut |q, _| {
+                road_view::minor_strip(a, b, &height, &earth, &mut |q, _, _| {
                     strip += 1;
                     let m = [
                         (q[0][0] + q[1][0] + q[2][0]) / 3.0,
@@ -3316,26 +3379,35 @@ fn minor_roads_lie_on_the_ground() {
         let mut worst_cells: Vec<_> = cells.values().copied().collect();
         worst_cells.sort_by(|a, b| b.0.abs().total_cmp(&a.0.abs()));
         eprintln!(
-            "{name}: {off} of {verts} corners ({:.2} %) more than 2 cm off the felt ground, in {} ten-metre cells; the worst:",
-            off as f64 * 100.0 / verts.max(1) as f64,
+            "{name}: {verts} corners, {hidden} of them on the terrain under the drawn earth (hidden, left out); of the {seen} seen, {off} more than 2 cm off the felt ground: {outline} on the drawn earth's outline (left out), {inside} under the felt earth inside the drawn earth, {wall_top} under felt earth not drawn (the wall's top band), {over_felt} on the drawn earth over the felt ground, {other} others"
+        );
+        assert_eq!(
+            outline + inside + wall_top + over_felt + other,
+            off,
+            "{name}"
+        );
+        assert_eq!(hidden + seen, verts, "{name}");
+        let counted = off - outline;
+        eprintln!(
+            "{name}: {counted} of {seen} corners seen ({:.2} %) off the felt ground and not on the earth's outline, in {} ten-metre cells; the worst:",
+            counted as f64 * 100.0 / seen.max(1) as f64,
             cells.len()
         );
         for (d, x, z) in worst_cells.iter().take(10) {
             eprintln!("  {d:+.3} m at ({x:.1}, {z:.1})");
         }
-        eprintln!(
-            "{name}: {} of them under the earth behind walls: {edge} on an earth triangle's outline (within 2 mm), {wall_top} under the wall's top band, {inside} inside the earth",
-            edge + wall_top + inside
-        );
         // (the strip lies on the earth wherever the earth is the top drawn ground)
-        assert_eq!(inside, 0, "{name}: corners under the earth, inside it");
+        assert_eq!(
+            inside, 0,
+            "{name}: corners under the drawn earth, inside it"
+        );
         assert!(lost * 10_000 <= tris, "{name}: {lost} of {tris} lost");
         assert!(tris > 0, "{name}");
         // (MINOR_OFF_FELT: a bound over the figure measured, not a fit)
         let bound = minor_record(name, &road.path, &MINOR_OFF_FELT);
         assert!(
-            off * 1000 <= verts * bound,
-            "{name}: {off} of {verts} off the felt ground"
+            counted * 1000 <= seen * bound,
+            "{name}: {counted} of {seen} off the felt ground"
         );
     }
 }
@@ -3348,34 +3420,36 @@ fn minor_roads_lie_on_the_ground() {
 /// (recorded, regression figures). The counts are held within `WALL_CUT_SLACK`: they
 /// were recorded on macOS arm64 and the test also runs on Linux, where a corner placed
 /// within f32's rounding of the 1 mm line may fall the other way; a new place off the
-/// terrain still fails, as a stray corner. Busa's (-49, -283) was 202 corners, worst
-/// -1.0928 m, before the strip lay on the earth behind walls: part of it is on that earth
-/// now, cut along it, so more corners and a smaller worst.
+/// terrain still fails, as a stray corner. The strip on the terrain is held to the terrain
+/// alone (where the earth is over it, it lies hidden under the earth), so these are the
+/// figures from before the strip lay on the earth behind walls too.
 const WALL_CUT_SLACK: usize = 2;
 const MINOR_WALL_CUTS: &[(&str, bool, [f64; 2], f64, usize, f64)] = &[
     ("tusa-cefalu", false, [8337.0, 1164.0], 8.0, 42, 0.2831),
     ("tusa-cefalu", true, [8337.0, 1164.0], 8.0, 42, 0.3313),
     ("busa", false, [-274.0, -440.0], 4.0, 7, -0.0632),
     ("busa", false, [-120.0, -310.0], 6.0, 44, -0.2149),
-    ("busa", false, [-49.0, -283.0], 14.0, 241, -0.9072),
+    ("busa", false, [-49.0, -283.0], 14.0, 202, -1.0928),
     ("busa", true, [-274.0, -440.0], 4.0, 7, -0.0632),
     ("busa", true, [-120.0, -310.0], 6.0, 44, -0.2149),
-    ("busa", true, [-49.0, -283.0], 14.0, 241, -0.9072),
+    ("busa", true, [-49.0, -283.0], 14.0, 202, -1.0928),
 ];
 
-/// Minor roads lie on the top ground as drawn, against the meshes as built: on both
-/// scenes, on `high` and on `low`, in every chunk where a minor road's segment starts, each
-/// triangle of the strip (its own layer, `road_view::LAYER_MINOR`) lies on the highest
-/// drawn ground triangle under its centroid: the terrain mesh's (layer 0 of that chunk or
-/// its neighbour, the triangle's own vertices and plane) or the earth behind a wall's (the
-/// ground set's `Part::Fill` triangles, which `road_view::ground_set` draws as they are,
-/// in f32 within the chunk: taken here in f64 from the set, a difference far under the
-/// 1 mm held), its corners at that plane plus the lift within 1 mm, except at the
-/// recorded wall cuts (`MINOR_WALL_CUTS`: their counts and worst offsets as recorded); and
-/// no triangle of the strip lies where no terrain is drawn. A sliver along an earth edge
-/// whose centroid falls within f32's rounding on the other side of it is held to the
-/// triangle within 1 mm of its centroid it fits best. Counted and printed: the strip
-/// triangles that lie on the earth, and those slivers.
+/// Minor roads lie on the ground as drawn, against the meshes as built: on both scenes, on
+/// `high` and on `low`, in every chunk where a minor road's segment starts, each triangle
+/// of the strip on the terrain (`road_view::LAYER_MINOR`) lies on the highest terrain
+/// triangle under its centroid (layer 0 of that chunk or its neighbour, the triangle's own
+/// vertices and plane), and each triangle of the strip on the earth behind walls
+/// (`road_view::LAYER_MINOR_EARTH`) on the highest drawn ground under its centroid, which
+/// is the earth's (the triangles `road_view::ground_set` draws, by its own rule,
+/// `MinorEarth`; drawn in f32 within the chunk, taken here in f64, a difference far under
+/// the 1 mm held): its corners at that plane plus the lift within 1 mm and the f32 rounding
+/// of their places on its slope, except at the recorded wall cuts (`MINOR_WALL_CUTS`:
+/// their counts and worst offsets as recorded); and no triangle of the strip lies where no
+/// terrain is drawn. A sliver alone (under 1 mm wide or 1 mm2) is held, where it misses
+/// the triangle found, to the one of its kind within 1 mm of its centroid it fits best.
+/// Counted and printed: the strip's triangles on the earth, those slivers, and the worst
+/// corner held square to its plane.
 #[test]
 fn minor_roads_on_the_terrain_as_built() {
     const LIFT: f64 = road_view::PAINT_LIFT;
@@ -3384,12 +3458,15 @@ fn minor_roads_on_the_terrain_as_built() {
         [l.red, l.green, l.blue]
     };
     // (a chunk's upward terrain triangles and the earth's reaching it, in the world, by
-    // 2 m cell, each with whether it is the earth's)
+    // 2 m cell, each with whether it is the earth's; its strip's triangles, each with
+    // whether it is on the earth: `LAYER_MINOR_EARTH`)
     type Cells = HashMap<(i64, i64), Vec<([[f64; 3]; 3], bool)>>;
+    type Strip = Vec<([[f64; 3]; 3], bool)>;
+    use m7_scene::SceneTerrain;
     let terrain =
-        |road: &RoadScene, sh: &road_view::Shared, k: Key| -> (Cells, Vec<[[f64; 3]; 3]>) {
+        |road: &RoadScene, sh: &road_view::Shared, t: &SceneTerrain, k: Key| -> (Cells, Strip) {
             let (x0, z0) = (k.0 as f64 * CHUNK, k.1 as f64 * CHUNK);
-            let (mut cells, mut strip): (Cells, _) = (HashMap::new(), Vec::new());
+            let (mut cells, mut strip): (Cells, Strip) = (HashMap::new(), Vec::new());
             let mut add = |q: [[f64; 3]; 3], earth: bool| {
                 let lo = |j: usize| {
                     (q.iter().map(|v| v[j]).fold(f64::INFINITY, f64::min) / 2.0).floor() as i64
@@ -3403,15 +3480,15 @@ fn minor_roads_on_the_terrain_as_built() {
                     }
                 }
             };
-            if let Some(g) = road.terrain.ground_chunk(k) {
-                for tri in g.tris() {
-                    if tri.part == m7_scene::ground::Part::Fill {
-                        add(tri.p, true);
-                    }
-                }
+            // (the earth as drawn, by the rule `ground_set` draws it with: `MinorEarth`)
+            let earth = road_view::MinorEarth::over(t, [x0, x0 + CHUNK, z0, z0 + CHUNK]);
+            for e in &earth.tris {
+                add(e.tri, true);
             }
+            let strip_layer =
+                |l: u8| l == road_view::LAYER_MINOR || l == road_view::LAYER_MINOR_EARTH;
             for (layer, mesh, _) in chunk_lists(road, sh, k) {
-                if layer != 0 && layer != road_view::LAYER_MINOR {
+                if layer != 0 && !strip_layer(layer) {
                     continue;
                 }
                 let (
@@ -3427,9 +3504,9 @@ fn minor_roads_on_the_terrain_as_built() {
                 for (c, cc) in p.chunks(3).zip(col.chunks(3)) {
                     let q = [c[0], c[1], c[2]]
                         .map(|v| [v[0] as f64 + x0, v[1] as f64, v[2] as f64 + z0]);
-                    if layer == road_view::LAYER_MINOR {
+                    if strip_layer(layer) {
                         if (0..3).all(|j| (cc[0][j] - grey[j]).abs() < 1e-4) {
-                            strip.push(q);
+                            strip.push((q, layer == road_view::LAYER_MINOR_EARTH));
                         }
                         continue;
                     }
@@ -3530,60 +3607,39 @@ fn minor_roads_on_the_terrain_as_built() {
             // (a Shared of its own per setting: its pieces are measured for one)
             let sh = road_view::shared(&road.terrain, &road.scene);
             let (mut tris, mut corners, mut none, mut worst) = (0usize, 0usize, 0usize, 0.0f64);
-            let (mut slivers, mut on_earth, mut edge_slivers) = (0usize, 0usize, 0usize);
+            // (the worst of those square to the plane: distance, height, corner)
+            let mut worst_perp = (0.0f64, 0.0f64, [0.0f64; 3]);
+            let (mut slivers, mut on_earth, mut not_top) = (0usize, 0usize, 0usize);
             let mut cuts: Vec<(usize, f64)> = MINOR_WALL_CUTS.iter().map(|_| (0, 0.0)).collect();
             let mut stray: Vec<(f64, [f64; 3])> = Vec::new();
-            let mut cache: HashMap<Key, Arc<(Cells, Vec<[[f64; 3]; 3]>)>> = HashMap::new();
+            let mut cache: HashMap<Key, Arc<(Cells, Strip)>> = HashMap::new();
             for &key in &keys {
                 cache.retain(|k, _| k.0 >= key.0 - 1);
                 let mut get = |k: Key| {
                     cache
                         .entry(k)
-                        .or_insert_with(|| Arc::new(terrain(&road, &sh, k)))
+                        .or_insert_with(|| Arc::new(terrain(&road, &sh, t, k)))
                         .clone()
                 };
                 let own = get(key);
-                for s in &own.1 {
+                for &(s, earth_layer) in &own.1 {
                     tris += 1;
+                    on_earth += earth_layer as usize;
                     let m = [
                         (s[0][0] + s[1][0] + s[2][0]) / 3.0,
                         (s[0][2] + s[1][2] + s[2][2]) / 3.0,
                     ];
-                    let all = under_all(&get(key_of(m[0], m[1])).0, m[0], m[1]);
+                    let cells = get(key_of(m[0], m[1]));
+                    // (what it is held to: the strip on the terrain to the terrain alone,
+                    // the strip on the earth to the highest drawn ground, the earth's)
+                    let all: Vec<_> = under_all(&cells.0, m[0], m[1])
+                        .into_iter()
+                        .filter(|e| earth_layer || !e.1)
+                        .collect();
                     let Some(&first) = all.first() else {
                         none += 1;
                         continue;
                     };
-                    // A sliver, no wider than f32's rounding in plan (its corners split in
-                    // f64, met in f32), draws nothing, and its centroid may fall on a
-                    // terrain piece's border, where the highest triangle over it is the
-                    // neighbour's; it is held to the triangle there it fits best. (So on
-                    // `low` at (9568, 1326), on the border of an 8 m piece and a 4 m one:
-                    // two corners 4.9 cm under the 4 m piece's triangle, on the 8 m one's.)
-                    let area = ((s[1][0] - s[0][0]) * (s[2][2] - s[0][2])
-                        - (s[2][0] - s[0][0]) * (s[1][2] - s[0][2]))
-                        .abs()
-                        / 2.0;
-                    let (q, earth) = if area < 1e-6 && all.len() > 1 {
-                        slivers += 1;
-                        let misfit = |q: &[[f64; 3]; 3]| {
-                            s.iter()
-                                .map(|v| (v[1] - LIFT - plane(q, v[0], v[2])).abs())
-                                .fold(0.0, f64::max)
-                        };
-                        *all.iter()
-                            .min_by(|a, b| misfit(&a.0).total_cmp(&misfit(&b.0)))
-                            .unwrap()
-                    } else {
-                        first
-                    };
-                    // A sliver along an edge of the earth (a part of a piece the earth's
-                    // edge cut off, under 1 mm wide, on the ground beside the earth, or on
-                    // the earth beside the ground): its centroid may fall within f32's
-                    // rounding on the other side of that edge, on a triangle it does not
-                    // lie on. Where its corners miss the triangle found by more than 1 mm,
-                    // it is held to the triangle within 1 mm of its centroid in plan that
-                    // it fits best (counted).
                     // (by how much its corners miss a triangle's plane past what is held
                     // below: 1 mm and the f32 rounding of their places on its slope)
                     let excess = |q: &[[f64; 3]; 3]| {
@@ -3595,26 +3651,56 @@ fn minor_roads_on_the_terrain_as_built() {
                             })
                             .fold(f64::NEG_INFINITY, f64::max)
                     };
-                    let (q, earth) = if excess(&q) > 0.0 {
-                        match near_all(&get(key_of(m[0], m[1])).0, m[0], m[1], 1e-3)
+                    // A sliver (under 1 mm wide in plan, or under 1 mm2: a part the lattice
+                    // or an earth edge cut off) may have its centroid within f32's rounding
+                    // on the other side of a border it lies along: a terrain piece's (the
+                    // highest triangle there the neighbour's) or an earth edge (the ground
+                    // beside the earth, or the earth beside the ground). Where its corners
+                    // miss the triangle found, a sliver alone is held to the triangle of its
+                    // own kind within 1 mm of its centroid in plan it fits best (counted).
+                    // (So on `low` at (9568, 1326), on the border of an 8 m piece and a 4 m
+                    // one: two corners 4.9 cm under the 4 m piece's triangle, on the 8 m
+                    // one's.)
+                    let area = ((s[1][0] - s[0][0]) * (s[2][2] - s[0][2])
+                        - (s[2][0] - s[0][0]) * (s[1][2] - s[0][2]))
+                        .abs()
+                        / 2.0;
+                    let longest = (0..3)
+                        .map(|j| (s[(j + 1) % 3][0] - s[j][0]).hypot(s[(j + 1) % 3][2] - s[j][2]))
+                        .fold(0.0, f64::max);
+                    let sliver = area < 1e-6 || 2.0 * area < 1e-3 * longest;
+                    let (q, earth) = if sliver && excess(&first.0) > 0.0 {
+                        match near_all(&cells.0, m[0], m[1], 1e-3)
                             .into_iter()
+                            .filter(|e| e.1 == earth_layer)
                             .min_by(|a, b| excess(&a.0).total_cmp(&excess(&b.0)))
                         {
-                            Some(n) if excess(&n.0) < excess(&q) => {
-                                edge_slivers += 1;
+                            Some(n) if excess(&n.0) < excess(&first.0) => {
+                                slivers += 1;
                                 n
                             }
-                            _ => (q, earth),
+                            _ => first,
                         }
                     } else {
-                        (q, earth)
+                        first
                     };
-                    on_earth += earth as usize;
+                    // (the strip on the earth where the earth is not the top drawn ground:
+                    // its corners are held to the top, and fail there)
+                    not_top += (earth_layer && !earth) as usize;
                     for v in s {
                         corners += 1;
                         let d = v[1] - LIFT - plane(&q, v[0], v[2]);
                         if d.abs() <= 1e-3 + slope(&q, v[0], v[2]) * (half(v[0]) + half(v[2])) {
                             worst = worst.max(d.abs());
+                            // (square to the plane: what the depth test sees)
+                            let (gx, gz) = (
+                                plane(&q, v[0] + 1.0, v[2]) - plane(&q, v[0], v[2]),
+                                plane(&q, v[0], v[2] + 1.0) - plane(&q, v[0], v[2]),
+                            );
+                            let p = d.abs() / (1.0 + gx * gx + gz * gz).sqrt();
+                            if p > worst_perp.0 {
+                                worst_perp = (p, d, v);
+                            }
                             continue;
                         }
                         match MINOR_WALL_CUTS.iter().position(|c| {
@@ -3626,12 +3712,12 @@ fn minor_roads_on_the_terrain_as_built() {
                                     cuts[i].1 = d;
                                 }
                             }
-                            None => stray.push((d, *v)),
+                            None => stray.push((d, v)),
                         }
                     }
                 }
             }
-            eprintln!("{name} low={low}: {tris} strip triangles in {} chunks, {corners} corners on the terrain as built, the worst within 1 mm (and the f32 rounding of their places) {worst:.5} m; {none} triangles over no terrain; {slivers} slivers on a border; {} corners off it elsewhere than at the recorded wall cuts; {on_earth} strip triangles on the earth behind walls, {edge_slivers} slivers along an edge of the earth", keys.len(), stray.len());
+            eprintln!("{name} low={low}: {tris} strip triangles in {} chunks, {corners} corners on the terrain as built, the worst within 1 mm (and the f32 rounding of their places on the slope) {worst:.5} m in height, {:.5} m square to the plane at worst ({:+.5} m in height at ({:.1}, {:.2}, {:.1})); {none} triangles over no terrain; {slivers} slivers held to a triangle beside; {} corners off it elsewhere than at the recorded wall cuts; {on_earth} strip triangles on the earth behind walls, {not_top} of them where the earth is not the top", keys.len(), worst_perp.0, worst_perp.1, worst_perp.2[0], worst_perp.2[1], worst_perp.2[2], stray.len());
             // (by 20 m cell: corners, the worst and where)
             let mut by: std::collections::BTreeMap<(i64, i64), (usize, f64, [f64; 3])> =
                 Default::default();

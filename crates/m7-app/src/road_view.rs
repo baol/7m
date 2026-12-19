@@ -99,6 +99,13 @@ pub(crate) const LAYER_THIN: u8 = 17;
 /// it its own draw range: 200 m on `low` with the town work's look (`quality::Preset::range`),
 /// which the old town's `low` triangle budget counts on.
 pub(crate) const LAYER_MINOR: u8 = 18;
+/// The minor roads' strip where it lies on the earth behind a wall (`minor_strip`): drawn as
+/// far as the earth itself (the walls' range, `quality::Preset::range`), so that beyond it
+/// no strip hangs where the earth is not drawn (the strip on the terrain under it,
+/// `LAYER_MINOR`, shows there). A group of its own (`stream::layer_group`): the walls'
+/// group casts shadows, this one does not (`stream::chunk_casts`), as the rest of the
+/// strip. One more mesh, indexed, in a chunk whose tracks cross such earth.
+pub(crate) const LAYER_MINOR_EARTH: u8 = 19;
 
 /// Meshes by tile, one builder per (tile, layer). With `keep` set (building one streamed
 /// chunk [x0, x1, z0, z1]) only geometry anchored inside it is kept, one builder per layer;
@@ -823,9 +830,34 @@ pub(crate) fn build_chunk(
     // (the minor roads' strips in a mesh of their own, indexed: the pieces on one terrain
     // triangle share their corners)
     let mut minor = Tiles::chunk([x0, x0 + CHUNK, z0, z0 + CHUNK]);
+    // (the earth behind walls the strips may lie on, gathered once: within reach of the
+    // segments that start in the chunk, the ones it draws)
+    let mut reach = [
+        f64::INFINITY,
+        f64::NEG_INFINITY,
+        f64::INFINITY,
+        f64::NEG_INFINITY,
+    ];
+    for l in &scene.minor {
+        for w in l.pts.windows(2) {
+            if tiles.near(w[0][0], w[0][2], 0.0) {
+                for p in w {
+                    reach[0] = reach[0].min(p[0] - MINOR_REACH);
+                    reach[1] = reach[1].max(p[0] + MINOR_REACH);
+                    reach[2] = reach[2].min(p[2] - MINOR_REACH);
+                    reach[3] = reach[3].max(p[2] + MINOR_REACH);
+                }
+            }
+        }
+    }
+    let earth = if reach[0] <= reach[1] {
+        MinorEarth::over(t, reach)
+    } else {
+        MinorEarth::default()
+    };
     for l in &scene.minor {
         if tiles.overlaps(line_box(&l.pts), 4.0) {
-            minor_road(&mut minor, t, sh, &ground, &l.pts);
+            minor_road(&mut minor, t, sh, &ground, &earth, &l.pts);
         }
     }
     for (k, tr) in scene.trees.iter().enumerate() {
@@ -4214,10 +4246,7 @@ fn ground_set(tiles: &mut Tiles, t: &SceneTerrain, key: (i32, i32)) {
             Part::DeckEnd { side: true } if low => continue,
             Part::DeckEnd { .. } => (2, BALLAST_RGB),
             Part::Fill => {
-                let Some((wi, i)) = g.fill_source(j) else {
-                    continue;
-                };
-                let Some(w) = t.ground_sets().fill_wall(wi) else {
+                let Some((w, i)) = drawn_earth(t, g, j) else {
                     continue;
                 };
                 (
@@ -4234,19 +4263,38 @@ fn ground_set(tiles: &mut Tiles, t: &SceneTerrain, key: (i32, i32)) {
     }
 }
 
+/// Whether triangle `j` of chunk set `g` is earth behind a wall as the picture draws it
+/// (`ground_set`, in the chunk that owns it): a `Part::Fill` triangle whose wall holds
+/// ground, with that wall and segment (the earth's shade). The one rule for the earth drawn
+/// and the earth the minor roads' strip lies on (`MinorEarth`).
+fn drawn_earth<'a>(
+    t: &'a SceneTerrain,
+    g: &m7_scene::ground::GroundChunk,
+    j: usize,
+) -> Option<(&'a m7_scene::format::Wall, usize)> {
+    if g.tris()[j].part != m7_scene::ground::Part::Fill {
+        return None;
+    }
+    let (wi, i) = g.fill_source(j)?;
+    Some((t.ground_sets().fill_wall(wi)?, i))
+}
+
 /// Minor road or track: a 4 m strip laid on the top ground as drawn (drawn only: the
 /// wheels feel the ground under it). Each segment drawn (`minor_drawn`) is cut along the
 /// model's 2 m ground lattice and its diagonals (`minor_strip`), so that every piece lies
 /// within one triangle of the terrain mesh, and is laid on that triangle `PAINT_LIFT` over
-/// it (`minor_ground`, on every setting); where the earth behind a wall (`minor_earth`) is
-/// drawn over that triangle, the piece is cut again along the earth's triangles and the
-/// line where their plane meets the terrain's, and each part lies on the higher of the
-/// two. A segment belongs to the chunk its start lies in.
+/// it (`minor_ground`, on every setting), on `LAYER_MINOR`. Where the earth behind a wall
+/// (`MinorEarth`) is drawn over that triangle, the part of the piece the earth is over is
+/// laid on the earth as well, on `LAYER_MINOR_EARTH`, which is drawn as far as the earth
+/// is: up close the strip on the terrain lies hidden under the earth, and beyond the
+/// earth's range the strip on the terrain shows, on the terrain drawn there. A segment
+/// belongs to the chunk its start lies in.
 pub(crate) fn minor_road(
     tiles: &mut Tiles,
     t: &SceneTerrain,
     sh: &Shared,
     ground: &ChunkGround,
+    earth: &MinorEarth,
     pts: &[[f64; 3]],
 ) {
     for w in pts.windows(2) {
@@ -4255,18 +4303,22 @@ pub(crate) fn minor_road(
         if !tiles.near(a[0], a[1], 0.0) || !minor_drawn(t, a, b) {
             continue;
         }
-        let bld = tiles.at(a[0], a[1], LAYER_MINOR);
         let colour = [0.47, 0.46, 0.45, 1.0];
-        let earth = minor_earth(t, a, b);
         minor_strip(
             a,
             b,
             &|x, z, at| minor_ground(t, sh, ground, x, z, at),
-            &earth,
-            &mut |p, nrm| {
-                // (`MeshBuilder::tri` facing up, with the normal of the lattice triangle
-                // the piece lies on, worked out the same way for every piece on it:
-                // `build_chunk` shares their corners)
+            earth,
+            &mut |p, nrm, on_earth| {
+                // (`MeshBuilder::tri` facing up, with the normal of the triangle the piece
+                // lies on, worked out the same way for every piece on it: `build_chunk`
+                // shares their corners)
+                let layer = if on_earth {
+                    LAYER_MINOR_EARTH
+                } else {
+                    LAYER_MINOR
+                };
+                let bld = tiles.at(a[0], a[1], layer);
                 let [p0, mut p1, mut p2] = p.map(|q| v3(q[0], q[1], q[2]));
                 let n = (p1 - p0).cross(p2 - p0);
                 if n.length_squared() < 1e-14 {
@@ -4301,45 +4353,163 @@ pub(crate) fn minor_drawn(t: &SceneTerrain, a: [f64; 2], b: [f64; 2]) -> bool {
     })
 }
 
-/// The earth behind walls (the ground set's `Part::Fill` triangles, world (x, y, z): the
-/// very ones `ground_set` draws, on every setting) whose plan box comes within reach of the
-/// 4 m strip of the minor road's segment from `a` to `b` (plan), each once (a triangle is
-/// listed in every chunk it reaches; two walls over one line give the same triangle twice,
-/// kept once: the higher of two equal planes is the same). The wall's top band
-/// (`Part::WallTop`) is not among them: the wall's own mesh draws it, and the strip
-/// follows the earth up to the wall.
-pub(crate) fn minor_earth(t: &SceneTerrain, a: [f64; 2], b: [f64; 2]) -> Vec<[[f64; 3]; 3]> {
-    use m7_scene::ground::{key_of, Part};
-    // (the strip's half width, 2 m, and 1 m more: a box that holds it whole)
-    const REACH: f64 = 3.0;
-    let bb = [
-        a[0].min(b[0]) - REACH,
-        a[0].max(b[0]) + REACH,
-        a[1].min(b[1]) - REACH,
-        a[1].max(b[1]) + REACH,
-    ];
-    let (k0, k1) = (key_of(bb[0], bb[2]), key_of(bb[1], bb[3]));
-    let mut seen = std::collections::HashSet::new();
-    let mut out = Vec::new();
-    for kz in k0.1..=k1.1 {
-        for kx in k0.0..=k1.0 {
-            let Some(g) = t.ground_chunk((kx, kz)) else {
-                continue;
-            };
-            for tri in g.tris().iter().filter(|tri| tri.part == Part::Fill) {
-                let p = tri.p;
-                let lo = |c: usize| p.iter().map(|q| q[c]).fold(f64::INFINITY, f64::min);
-                let hi = |c: usize| p.iter().map(|q| q[c]).fold(f64::NEG_INFINITY, f64::max);
-                if hi(0) < bb[0] || lo(0) > bb[1] || hi(2) < bb[2] || lo(2) > bb[3] {
+/// How far past a minor road's segment its strip reaches in plan [m]: its half width, 2 m,
+/// and 1 m more (a box that holds the strip whole).
+pub(crate) const MINOR_REACH: f64 = 3.0;
+
+/// One triangle of the earth behind walls as the minor roads' strip lies on it: its
+/// corners counter-clockwise in plan, its plane as y = c0 + cx x + cz z, its upward unit
+/// normal, its plan box [x0, x1, z0, z1] (and, for the tests, its corners as drawn, world
+/// x, y, z).
+pub(crate) struct EarthTri {
+    p: [[f64; 2]; 3],
+    c: [f64; 3],
+    nrm: [f64; 3],
+    bb: [f64; 4],
+    #[cfg(test)]
+    pub(crate) tri: [[f64; 3]; 3],
+}
+
+impl EarthTri {
+    /// `q` as the strip lies on it; `None` for a triangle standing on edge in plan, which
+    /// has no height over it (the set leaves those out already, `ground::fill_tris`; this
+    /// is a guard).
+    fn new(q: [[f64; 3]; 3]) -> Option<EarthTri> {
+        let (e1, e2) = (
+            [q[1][0] - q[0][0], q[1][1] - q[0][1], q[1][2] - q[0][2]],
+            [q[2][0] - q[0][0], q[2][1] - q[0][1], q[2][2] - q[0][2]],
+        );
+        // (the normal e1 x e2; its y is minus the plan determinant)
+        let mut n = [
+            e1[1] * e2[2] - e1[2] * e2[1],
+            e1[2] * e2[0] - e1[0] * e2[2],
+            e1[0] * e2[1] - e1[1] * e2[0],
+        ];
+        if n[1].abs() < 1e-12 {
+            return None;
+        }
+        if n[1] < 0.0 {
+            n = n.map(|v| -v);
+        }
+        let l = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
+        let c = [
+            q[0][1] + (n[0] * q[0][0] + n[2] * q[0][2]) / n[1],
+            -n[0] / n[1],
+            -n[2] / n[1],
+        ];
+        let mut p = q.map(|v| [v[0], v[2]]);
+        if minor_area(&p) < 0.0 {
+            p.swap(1, 2);
+        }
+        let bb = [
+            p.iter().map(|v| v[0]).fold(f64::INFINITY, f64::min),
+            p.iter().map(|v| v[0]).fold(f64::NEG_INFINITY, f64::max),
+            p.iter().map(|v| v[1]).fold(f64::INFINITY, f64::min),
+            p.iter().map(|v| v[1]).fold(f64::NEG_INFINITY, f64::max),
+        ];
+        Some(EarthTri {
+            p,
+            c,
+            nrm: n.map(|v| v / l),
+            bb,
+            #[cfg(test)]
+            tri: q,
+        })
+    }
+
+    /// The height of its plane over (x, z).
+    #[inline]
+    pub(crate) fn y(&self, p: [f64; 2]) -> f64 {
+        self.c[0] + self.c[1] * p[0] + self.c[2] * p[1]
+    }
+
+    /// Its edges in plan, counter-clockwise, each with its outward unit normal.
+    #[cfg(test)]
+    pub(crate) fn edges(&self) -> [([f64; 2], [f64; 2], [f64; 2]); 3] {
+        std::array::from_fn(|j| {
+            let (u, w) = (self.p[j], self.p[(j + 1) % 3]);
+            let l = (w[0] - u[0]).hypot(w[1] - u[1]);
+            (u, w, [(w[1] - u[1]) / l, -(w[0] - u[0]) / l])
+        })
+    }
+
+    /// Whether (x, z) lies on it in plan, within `eps` [m] of its edges.
+    #[cfg(test)]
+    pub(crate) fn contains(&self, q: [f64; 2], eps: f64) -> bool {
+        self.edges()
+            .iter()
+            .all(|(u, _, n)| (q[0] - u[0]) * n[0] + (q[1] - u[1]) * n[1] <= eps)
+    }
+}
+
+/// The earth behind walls as drawn (`drawn_earth`: the very triangles `ground_set` draws,
+/// on every setting) over a box in plan, gathered once for the minor roads of a chunk
+/// (`build_chunk`), indexed by the model's 2 m lattice cells their plan boxes cover. Each
+/// triangle once: a triangle is listed in every chunk of the set it reaches, and kept once
+/// here (by its bits). The wall's top band (`Part::WallTop`) is not among them: the wall's
+/// own mesh draws it, and the strip follows the earth up to the wall.
+#[derive(Default)]
+pub(crate) struct MinorEarth {
+    pub(crate) tris: Vec<EarthTri>,
+    cells: std::collections::HashMap<(i64, i64), Vec<u32>>,
+}
+
+impl MinorEarth {
+    /// The earth whose plan box meets `bb` ([x0, x1, z0, z1]).
+    pub(crate) fn over(t: &SceneTerrain, bb: [f64; 4]) -> MinorEarth {
+        use m7_scene::ground::key_of;
+        use m7_scene::terrain::MESH_CELL;
+        let (k0, k1) = (key_of(bb[0], bb[2]), key_of(bb[1], bb[3]));
+        let mut seen = std::collections::HashSet::new();
+        let mut out = MinorEarth::default();
+        for kz in k0.1..=k1.1 {
+            for kx in k0.0..=k1.0 {
+                let Some(g) = t.ground_chunk((kx, kz)) else {
                     continue;
-                }
-                if seen.insert(p.map(|q| q.map(f64::to_bits))) {
-                    out.push(p);
+                };
+                for j in g.earth_start()..g.tris().len() {
+                    if drawn_earth(t, g, j).is_none() {
+                        continue;
+                    }
+                    let q = g.tris()[j].p;
+                    let Some(e) = EarthTri::new(q) else { continue };
+                    if e.bb[1] < bb[0] || e.bb[0] > bb[1] || e.bb[3] < bb[2] || e.bb[2] > bb[3] {
+                        continue;
+                    }
+                    if !seen.insert(q.map(|v| v.map(f64::to_bits))) {
+                        continue;
+                    }
+                    let n = out.tris.len() as u32;
+                    let cell = |v: f64| (v / MESH_CELL).floor() as i64;
+                    for i in cell(e.bb[0])..=cell(e.bb[1]) {
+                        for k in cell(e.bb[2])..=cell(e.bb[3]) {
+                            out.cells.entry((i, k)).or_default().push(n);
+                        }
+                    }
+                    out.tris.push(e);
                 }
             }
         }
+        out
     }
-    out
+
+    /// The triangles whose plan box covers lattice cell (i, k).
+    #[inline]
+    fn in_cell(&self, i: i64, k: i64) -> &[u32] {
+        self.cells.get(&(i, k)).map_or(&[], |v| v.as_slice())
+    }
+
+    /// The triangles whose plan box covers the lattice cell of (x, z).
+    #[cfg(test)]
+    pub(crate) fn near(&self, x: f64, z: f64) -> impl Iterator<Item = &EarthTri> {
+        use m7_scene::terrain::MESH_CELL;
+        self.in_cell(
+            (x / MESH_CELL).floor() as i64,
+            (z / MESH_CELL).floor() as i64,
+        )
+        .iter()
+        .map(|&n| &self.tris[n as usize])
+    }
 }
 
 /// The height a minor road's strip is laid at (less its lift): the terrain as drawn, at
@@ -4378,18 +4548,19 @@ pub(crate) fn minor_ground(
 /// `PAINT_LIFT`: so each piece lies on one triangle of the terrain mesh, lifted. A plain grid without the diagonals would leave the strip's pieces folded
 /// across the terrain's triangles, over and under them on slopes. Each triangle comes with
 /// the upward unit normal of the lattice triangle it lies on (from `height` at that
-/// triangle's corners).
+/// triangle's corners), and `false`: on the terrain.
 ///
-/// Where a triangle of `earth` (the earth behind walls, `minor_earth`) is over the terrain
-/// triangle's plane in part of a piece, the piece is cut by that earth triangle's three
-/// edges and by the line where its plane meets the terrain's (both planes are linear in
-/// x, z, so the line is straight and the cut exact), and the part where the earth is higher
-/// lies on the earth's plane, lifted, with the earth triangle's upward normal: every part
-/// is planar on the top drawn surface under it, the higher of the drawn terrain and the
-/// drawn earth, and no triangle of the strip spans a crease between them (it would cut
-/// into the one or float over the other). Earth triangles are taken one by one, each part
-/// keeping the plane it lies on, so that where two overlap the highest wins. A piece the
-/// earth is nowhere over is left whole.
+/// Where a triangle of `earth` (the earth behind walls, `MinorEarth`) is over the terrain
+/// triangle's plane in part of a piece, the piece is also cut by that earth triangle's
+/// three edges and by the line where its plane meets the terrain's (both planes are linear
+/// in x, z, so the line is straight and the cut exact), and the part where the earth is
+/// higher is emitted on the earth's plane, lifted, with the earth triangle's upward normal
+/// and `true`: every such part is planar on the earth where the earth is the top drawn
+/// surface, and none spans a crease between the earth and the terrain (it would cut into
+/// the one or float over the other). Earth triangles are taken one by one, each part
+/// keeping the plane it lies on, so that where two overlap the highest wins. The piece on
+/// the terrain is emitted whole all the same (under the earth, hidden by it up close; the
+/// strip shown where the earth is not drawn, beyond its range).
 ///
 /// The lift is the road paint's (`PAINT_LIFT`, 12 mm): the same task, a drawn-only face
 /// over a surface it must win against in the depth buffer. The figure has no recorded
@@ -4398,63 +4569,10 @@ pub(crate) fn minor_strip(
     a: [f64; 2],
     b: [f64; 2],
     height: &dyn Fn(f64, f64, [f64; 2]) -> f64,
-    earth: &[[[f64; 3]; 3]],
-    emit: &mut impl FnMut([[f64; 3]; 3], [f64; 3]),
+    earth: &MinorEarth,
+    emit: &mut impl FnMut([[f64; 3]; 3], [f64; 3], bool),
 ) {
     use m7_scene::terrain::MESH_CELL;
-    // (each earth triangle: its corners counter-clockwise in plan, its plane as
-    // y = c0 + cx x + cz z, its upward unit normal, its plan box)
-    struct Earth {
-        p: [[f64; 2]; 3],
-        c: [f64; 3],
-        nrm: [f64; 3],
-        bb: [f64; 4],
-    }
-    let earth: Vec<Earth> = earth
-        .iter()
-        .filter_map(|q| {
-            let (e1, e2) = (
-                [q[1][0] - q[0][0], q[1][1] - q[0][1], q[1][2] - q[0][2]],
-                [q[2][0] - q[0][0], q[2][1] - q[0][1], q[2][2] - q[0][2]],
-            );
-            // (the normal e1 x e2; its y is minus the plan determinant)
-            let mut n = [
-                e1[1] * e2[2] - e1[2] * e2[1],
-                e1[2] * e2[0] - e1[0] * e2[2],
-                e1[0] * e2[1] - e1[1] * e2[0],
-            ];
-            // (a triangle standing on edge in plan has no height over it: the set leaves
-            // those out already, `ground::fill_tris`)
-            if n[1].abs() < 1e-12 {
-                return None;
-            }
-            if n[1] < 0.0 {
-                n = n.map(|v| -v);
-            }
-            let l = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
-            let c = [
-                q[0][1] + (n[0] * q[0][0] + n[2] * q[0][2]) / n[1],
-                -n[0] / n[1],
-                -n[2] / n[1],
-            ];
-            let mut p = q.map(|v| [v[0], v[2]]);
-            if minor_area(&p) < 0.0 {
-                p.swap(1, 2);
-            }
-            let bb = [
-                p.iter().map(|v| v[0]).fold(f64::INFINITY, f64::min),
-                p.iter().map(|v| v[0]).fold(f64::NEG_INFINITY, f64::max),
-                p.iter().map(|v| v[1]).fold(f64::INFINITY, f64::min),
-                p.iter().map(|v| v[1]).fold(f64::NEG_INFINITY, f64::max),
-            ];
-            Some(Earth {
-                p,
-                c,
-                nrm: n.map(|v| v / l),
-                bb,
-            })
-        })
-        .collect();
     let len = (b[0] - a[0]).hypot(b[1] - a[1]);
     if len < 1e-6 {
         return;
@@ -4533,17 +4651,42 @@ pub(crate) fn minor_strip(
                 ];
                 let l = (nrm[0] * nrm[0] + nrm[1] * nrm[1] + nrm[2] * nrm[2]).sqrt();
                 let nrm = nrm.map(|v| v / l);
+                // (the piece on the terrain, whole)
+                let v: Vec<[f64; 3]> = piece
+                    .iter()
+                    .map(|p| [p[0], height(p[0], p[1], at) + PAINT_LIFT, p[1]])
+                    .collect();
+                for m in 1..v.len() - 1 {
+                    if minor_area(&[piece[0], piece[m], piece[m + 1]]).abs() >= 1e-6 {
+                        emit([v[0], v[m], v[m + 1]], nrm, false);
+                    }
+                }
+                // (the earth whose plan box meets the piece's: none, nearly everywhere)
+                let pb = [
+                    piece.iter().map(|p| p[0]).fold(f64::INFINITY, f64::min),
+                    piece.iter().map(|p| p[0]).fold(f64::NEG_INFINITY, f64::max),
+                    piece.iter().map(|p| p[1]).fold(f64::INFINITY, f64::min),
+                    piece.iter().map(|p| p[1]).fold(f64::NEG_INFINITY, f64::max),
+                ];
+                let meets = |e: &EarthTri| {
+                    !(pb[1] < e.bb[0] || pb[0] > e.bb[1] || pb[3] < e.bb[2] || pb[2] > e.bb[3])
+                };
+                let near = earth.in_cell(i, k);
+                if !near.iter().any(|&n| meets(&earth.tris[n as usize])) {
+                    continue;
+                }
                 // (the piece's parts, each with the surface it lies on: `None` the terrain
-                // triangle, `Some(k)` earth triangle k)
+                // triangle, `Some(n)` earth triangle n)
                 let y_on = |on: Option<usize>, p: [f64; 2]| match on {
                     None => height(p[0], p[1], at),
-                    Some(k) => {
-                        let c = earth[k].c;
-                        c[0] + c[1] * p[0] + c[2] * p[1]
-                    }
+                    Some(n) => earth.tris[n].y(p),
                 };
                 let mut parts: Vec<(Vec<[f64; 2]>, Option<usize>)> = vec![(piece, None)];
-                for (k, e) in earth.iter().enumerate() {
+                for &n in near {
+                    let (ki, e) = (n as usize, &earth.tris[n as usize]);
+                    if !meets(e) {
+                        continue;
+                    }
                     let mut next = Vec::with_capacity(parts.len());
                     for (poly, on) in parts {
                         let (x0, x1, z0, z1) = (
@@ -4568,15 +4711,19 @@ pub(crate) fn minor_strip(
                             inside = minor_clip(&inside, edge(j), None);
                         }
                         // (where the earth is over the surface the part lies on)
-                        let over = |p: [f64; 2]| y_on(Some(k), p) - y_on(on, p);
+                        let over = |p: [f64; 2]| y_on(Some(ki), p) - y_on(on, p);
                         let up = minor_clip(&inside, over, None);
-                        if up.len() < 3 || minor_area(&up) < 1e-6 {
+                        // (no area: nowhere over it, or touching it along a line)
+                        if up.len() < 3 || minor_area(&up) < 1e-12 {
                             next.push((poly, on));
                             continue;
                         }
                         // (the earth is over it in part: the part cut by the earth's
                         // edges (outside one edge and inside the ones before), then inside
-                        // by the line where the planes meet)
+                        // by the line where the planes meet; a part under 1 mm2 is dropped,
+                        // the part on the earth too: a sliver kept whole on the lower
+                        // surface would leave its corners under the earth, by as much as
+                        // a steep earth rises across it)
                         let mut cur = poly;
                         for j in 0..3 {
                             let f = edge(j);
@@ -4590,19 +4737,22 @@ pub(crate) fn minor_strip(
                         if down.len() >= 3 && minor_area(&down) >= 1e-6 {
                             next.push((down, on));
                         }
-                        next.push((up, Some(k)));
+                        if minor_area(&up) >= 1e-6 {
+                            next.push((up, Some(ki)));
+                        }
                     }
                     parts = next;
                 }
+                // (the parts on the earth; those on the terrain are in the piece above)
                 for (poly, on) in &parts {
+                    let Some(n) = *on else { continue };
                     let v: Vec<[f64; 3]> = poly
                         .iter()
                         .map(|&p| [p[0], y_on(*on, p) + PAINT_LIFT, p[1]])
                         .collect();
-                    let n = on.map_or(nrm, |k| earth[k].nrm);
                     for m in 1..v.len() - 1 {
                         if minor_area(&[poly[0], poly[m], poly[m + 1]]).abs() >= 1e-6 {
-                            emit([v[0], v[m], v[m + 1]], n);
+                            emit([v[0], v[m], v[m + 1]], earth.tris[n].nrm, true);
                         }
                     }
                 }
