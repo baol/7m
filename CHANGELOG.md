@@ -14,6 +14,7 @@
   from about 18 to 95 frames a second. There is no time of day on `low`. A soft shade under the car keeps it on the
   road. `medium` and `high` are unchanged, and changing preset switches at once. The web
   and iPad versions are unchanged.
+
 - Scene pack 4: the coast road now has Cefalù's town, with the old town's streets, squares
   and buildings between the coast road, the Rocca and the sea, and the Busa is rebaked by
   the same baker with the look it had. Both files are baked from one commit; the coast

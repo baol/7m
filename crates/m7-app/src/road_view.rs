@@ -99,12 +99,16 @@ pub(crate) const LAYER_THIN: u8 = 17;
 /// it its own draw range: 200 m on `low` with the town work's look (`quality::Preset::range`),
 /// which the old town's `low` triangle budget counts on.
 pub(crate) const LAYER_MINOR: u8 = 18;
-/// The minor roads' strip where it lies on the earth behind a wall (`minor_strip`): drawn as
-/// far as the earth itself (the walls' range, `quality::Preset::range`), so that beyond it
-/// no strip hangs where the earth is not drawn (the strip on the terrain under it,
-/// `LAYER_MINOR`, shows there). A group of its own (`stream::layer_group`): the walls'
-/// group casts shadows, this one does not (`stream::chunk_casts`), as the rest of the
-/// strip. One more mesh, indexed, in a chunk whose tracks cross such earth.
+/// The minor roads' strip where it lies on the earth behind a wall (`minor_strip`): drawn
+/// with the walls' range (`quality::Preset::range`), measured from the centre of its chunk's
+/// walls' box (`stream::walls_centred`), so it is dropped with the earth of its own chunk
+/// and no strip hangs there where the earth is not drawn (the strip on the terrain under
+/// it, `LAYER_MINOR`, shows instead). Not exact where a segment's strip reaches onto the
+/// earth of the next chunk (it is built with the chunk the segment starts in): that part
+/// goes with the first chunk's walls, at a distance up to a chunk's width apart from its
+/// own earth's. A group of its own (`stream::layer_group`): the walls' group casts
+/// shadows, this one does not (`stream::chunk_casts`), as the rest of the strip. One more
+/// mesh, indexed, in a chunk whose tracks cross such earth.
 pub(crate) const LAYER_MINOR_EARTH: u8 = 19;
 
 /// Meshes by tile, one builder per (tile, layer). With `keep` set (building one streamed

@@ -4042,7 +4042,17 @@ reach of the side roads).
       strip on the earth has a group of its own with the walls' range
       (`quality::Preset::range`), and the strip on the terrain is whole: up close it lies
       under the earth, hidden by it (the strip on the earth is always above it), and
-      beyond the walls' range it shows on the terrain drawn there. Not the walls' group
+      beyond the walls' range it shows on the terrain drawn there. A chunk mesh's range is
+      measured from the centre of its own box, and the strip's box is centred where the
+      tracks cross the earth, up to about 180 m from the walls' box centre; so the strip
+      on the earth is given a box centred on its chunk's walls' box, grown to hold it
+      (`stream::walls_centred`), and is dropped at the same distance as the earth of its
+      own chunk, with no extra draw. Not covered: a segment's strip is built with the chunk
+      the segment starts in, so where it reaches onto the earth of the next chunk (one
+      segment's length at most, not measured) that part goes with the first chunk's
+      walls (or by its own box, if the first chunk has none), up to a chunk's width apart
+      in distance from its own earth: there, near the range, a short piece may hang
+      without its earth or the earth show without it. Not the walls' group
       itself: that group casts shadows, and the strip must not (a face 12 mm over the
       ground would cast a band 2 to 10 cm wide at a low sun, against a texel of about
       7 mm in `high`'s first cascade); its own group casts none (`stream::chunk_casts`),
@@ -4824,7 +4834,8 @@ position, so the result does not depend on the order chunks are built in.
   as a camera inside geometry, and the images over the flag thresholds (`--magenta` 50,
   `--yellow` 1000 pixels). `M7_HOLE_CHECK=3` is for diagnosis: every chunk layer keeps
   its own mesh and its back faces take that layer's colour (`world::layer_flag`: terrain
-  red, road green, railway / rails blue, minor roads olive, buildings yellow, walls cyan,
+  red, road green, railway / rails blue, minor roads olive, minor roads on the earth
+  behind walls purple, buildings yellow, walls cyan,
   junctions orange, structures pink, scenery sky blue, masonry teal), so a flagged pixel
   names the layer it came from.
   Found with it (December 2026 pass, 1763 shots: images flagged 1,127 -> 721, yellow

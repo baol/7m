@@ -3059,6 +3059,24 @@ fn chunk_shadow_casters() {
     }
 }
 
+/// The strip on the earth behind walls is measured for its range from its chunk's walls'
+/// box centre (`stream::walls_centred`), and its box still holds the strip and the walls.
+#[test]
+fn minor_earth_box_centred_on_the_walls() {
+    use bevy::camera::primitives::Aabb;
+    let walls = Aabb::from_min_max(Vec3::new(0.0, 10.0, 0.0), Vec3::new(256.0, 60.0, 256.0));
+    // (a strip at one edge of the chunk, reaching 3 m past it)
+    let own = Aabb::from_min_max(Vec3::new(200.0, 30.0, 240.0), Vec3::new(259.0, 75.0, 259.0));
+    let b = crate::stream::walls_centred(walls, own);
+    assert_eq!(b.center, walls.center);
+    for (x, y) in [(walls.min(), b.min()), (own.min(), b.min())] {
+        assert!(y.cmple(x).all(), "{x} {y}");
+    }
+    for (x, y) in [(walls.max(), b.max()), (own.max(), b.max())] {
+        assert!(y.cmpge(x).all(), "{x} {y}");
+    }
+}
+
 /// `road_view::build_chunk`'s meshes as plain triangle lists (the indexed ones, the minor
 /// roads', with their corners written out per triangle).
 fn chunk_lists(road: &RoadScene, sh: &road_view::Shared, key: Key) -> Vec<(u8, Mesh, usize)> {
@@ -3412,6 +3430,19 @@ fn minor_roads_lie_on_the_ground() {
     }
 }
 
+/// The fewest triangles of the strip on the earth behind walls (`road_view::LAYER_MINOR_EARTH`)
+/// as built, by bake (`MINOR_BAKES`), on `high` and `low` alike
+/// (`minor_roads_on_the_terrain_as_built`): a floor about 5 % under the fewer of the two
+/// measured on 2026-12-19 (a regression floor, not a fit: a strip that goes missing on the
+/// earth fails it). Measured: pack 3's tusa-cefalu 2 688 (`low` 2 613), its busa 50 126
+/// (49 891); pack 4's tusa-cefalu 26 590 (26 829), its busa as pack 3's.
+const MINOR_ON_EARTH: [(&str, u64, usize); 4] = [
+    ("tusa-cefalu", MINOR_BAKES[0].1, 2_480),
+    ("busa", MINOR_BAKES[1].1, 47_400),
+    ("tusa-cefalu", MINOR_BAKES[2].1, 25_200),
+    ("busa", MINOR_BAKES[3].1, 47_400),
+];
+
 /// Where the strip lies against the terrain mesh as built is not exact, on scene pack 3
 /// (sha256 3ce18890... tusa-cefalu, f9db0207... busa; `packaging/scenes.txt`): the places
 /// where a village street's retaining wall cuts the terrain's triangles along its line
@@ -3751,6 +3782,17 @@ fn minor_roads_on_the_terrain_as_built() {
                 stray.is_empty(),
                 "{name} low={low}: {} corners off the terrain as built",
                 stray.len()
+            );
+            // (the strip on the earth behind walls is there, and only where the earth is
+            // the top drawn ground)
+            let floor = minor_record(name, &road.path, &MINOR_ON_EARTH);
+            assert!(
+                on_earth >= floor,
+                "{name} low={low}: {on_earth} strip triangles on the earth behind walls, under {floor}"
+            );
+            assert_eq!(
+                not_top, 0,
+                "{name} low={low}: strip on the earth where it is not the top"
             );
             for (c, got) in MINOR_WALL_CUTS.iter().zip(&cuts) {
                 if c.0 == name && c.1 == low {
