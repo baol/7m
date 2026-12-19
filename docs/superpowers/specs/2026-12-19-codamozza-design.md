@@ -1,4 +1,4 @@
-# The city hatchback, drivable
+# La Codamozza, drivable
 
 The small mid-1980s three-door hatchback with the cut-off tail, parked today at the
 kerbs of the villages (`VehicleKind::Hatchback`), becomes a car to drive: front engine,
@@ -10,7 +10,7 @@ from it yet.
 | | Decision | State |
 |---|---|---|
 | Car | The parked cut-off-tail hatchback, not a new shape | decided (19 December 2026) |
-| Name | "city hatchback", key `city_hatchback` ("kammback" names the tail, not the car) | decided (19 December 2026) |
+| Name | **la Codamozza**, key `codamozza`, from the car names plan (`2026-12-19-car-names-design.md`): coda mozza, docked tail. What it is: a cut-off-tail hatchback | decided (19 December 2026) |
 | Version | The base 1.0 litre first; the small turbo as a later stage of its own | decided (19 December 2026) |
 
 ## Why this car
@@ -77,7 +77,7 @@ the central joint's height, roll steer set by the links. It goes beside `TwistBe
 maps reduced to boost against engine speed and load, the rotor's inertia for the lag, a
 wastegate limit), inert for the other engines.
 
-**Tests** (`tests/city_hatchback.rs`; bands are regression bands with the period figure
+**Tests** (`tests/codamozza.rs`; bands are regression bands with the period figure
 beside them): corner weights and ride height at rest; ride frequencies; top speed,
 limited by power, against the period figure, and a coast-down against the drag area;
 0 to 100 km/h and in-gear times against the road test; braking distance; constant-radius
@@ -94,11 +94,11 @@ come back as one list.
 - **Driven body**: a builder of its own in `vehicles.rs`, shaped like the parked car,
   about 1,500 triangles, wheels as separate parts, glass apart. The parked mesh and its
   hash row stay as they are; the driven body adds its own rows.
-- **Cabin** in `cars/city_hatchback/cabin.rs`: dashboard, wheel, lever, a speedometer
+- **Cabin** in `cars/codamozza/cabin.rs`: dashboard, wheel, lever, a speedometer
   on `DialNeedle`. Renders at 1600x900 go to the owner before the look is called done.
-- **`CarDef`** in `cars/city_hatchback.rs`, after the saloon's: names, parameters and
+- **`CarDef`** in `cars/codamozza.rs`, after the saloon's: names, parameters and
   engine, contact outline, cameras, speedometer, engine voice from four cylinders, the
-  wheel's turns, `setups/city_hatchback/`, tyre sets and pressure law, tunables. Then
+  wheel's turns, `setups/codamozza/`, tyre sets and pressure law, tunables. Then
   its row in `cars/mod.rs` (`CarKind`, `ALL`, `TABLE`), `selftest.rs` with its lines
   after the existing ones, and the words written by hand (`cli.rs`, `web.rs`,
   `help.rs`, the MCP server's lists, `web/index.html`).
@@ -109,7 +109,7 @@ come back as one list.
 ## Stages, each able to merge alone
 
 1. **The rear axle kind** with its kinematic tests; no car uses it yet.
-2. **The car's physics**: `cars/city_hatchback.rs`, its tests, its section in
+2. **The car's physics**: `cars/codamozza.rs`, its tests, its section in
    `docs/design.md`; figures read by the reviewer first.
 3. **Drivable**: `CarDef`, driven body, a plain cabin, self-test lines, docs, pictures.
    This is the release increment.
