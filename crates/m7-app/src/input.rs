@@ -459,6 +459,61 @@ pub(crate) fn engine_sound(audio: Option<&mut EngineAudio>) {
 static AUTODRIVE_KMH: std::sync::atomic::AtomicU64 =
     std::sync::atomic::AtomicU64::new(0x4049_0000_0000_0000);
 
+/// The road the road autodriver follows, by name (`--bench-road`; none: the main road,
+/// road 0).
+static AUTODRIVE_ROAD: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+
+pub fn set_autodrive_road(name: &str) {
+    let _ = AUTODRIVE_ROAD.set(name.to_string());
+}
+
+/// The road the autodriver follows in this scene: road 0, or the one `--bench-road` names:
+/// the first road of that name, else of the one name that holds it ("Ruggero": Corso
+/// Ruggero). The index is looked up once and kept while the scene's road of that index
+/// still matches. A name the scene does not have, or a part of more than one name, stops
+/// the run: a bench on another road than the one asked for would measure the wrong place.
+fn autodrive_road_index(road: &crate::scene::RoadScene) -> usize {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static KEPT: AtomicUsize = AtomicUsize::new(usize::MAX);
+    let Some(name) = AUTODRIVE_ROAD.get() else {
+        return 0;
+    };
+    let roads = &road.scene.roads;
+    let kept = KEPT.load(Ordering::Relaxed);
+    if roads
+        .get(kept)
+        .is_some_and(|r| r.name.contains(name.as_str()))
+    {
+        return kept;
+    }
+    let ri = roads.iter().position(|r| &r.name == name).or_else(|| {
+        let mut names: Vec<&str> = roads
+            .iter()
+            .filter(|r| r.name.contains(name.as_str()))
+            .map(|r| r.name.as_str())
+            .collect();
+        names.sort_unstable();
+        names.dedup();
+        match names.as_slice() {
+            [one] => roads.iter().position(|r| r.name == *one),
+            [] => {
+                eprintln!("--bench-road: this scene has no road named '{name}'");
+                std::process::exit(2);
+            }
+            many => {
+                eprintln!(
+                    "--bench-road: '{name}' is in more than one road's name: {}",
+                    many.join(", ")
+                );
+                std::process::exit(2);
+            }
+        }
+    });
+    let ri = ri.expect("a road found above");
+    KEPT.store(ri, Ordering::Relaxed);
+    ri
+}
+
 pub fn set_autodrive_kmh(kmh: f64) {
     AUTODRIVE_KMH.store(
         kmh.clamp(5.0, 250.0).to_bits(),
@@ -466,8 +521,9 @@ pub fn set_autodrive_kmh(kmh: f64) {
     );
 }
 
-/// `--autodrive` on a road scene: follow the right-hand lane centre at about 50 km/h
-/// (pure pursuit on the road samples), slowing for tight bends.
+/// `--autodrive` on a road scene: follow the right-hand lane centre of the main road (or
+/// of the road `--bench-road` names) at about 50 km/h (pure pursuit on the road samples),
+/// slowing for tight bends.
 fn autodrive_road(sim: &mut crate::sim::Sim, road: &crate::scene::RoadScene) -> RawInput {
     let t = &road.terrain;
     let tl = *sim.car.telemetry();
@@ -480,8 +536,8 @@ fn autodrive_road(sim: &mut crate::sim::Sim, road: &crate::scene::RoadScene) -> 
         direct_pedals: true,
         ..Default::default()
     };
-    // Follow the main road (road 0).
-    let ri = 0;
+    // Follow the main road (road 0), or the road `--bench-road` names.
+    let ri = autodrive_road_index(road);
     let Some((s, _, ryaw)) = t.nearest_on(ri, cg.x, cg.z) else {
         return r;
     };
