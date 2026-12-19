@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Tracks no longer vanish under the earth behind retaining walls: where a minor road or
+  track crosses the raised earth a wall holds, its grey strip now lies on that earth,
+  12 mm up, as it lies on the ground elsewhere, instead of on the ground hidden beneath
+  it. It follows the earth up to the wall and goes on beside it; across the wall's own
+  top the wall is drawn over it. Drawing only: what the wheels feel is unchanged.
+
 ## 0.3.0
 
 - Steadier frame rate at `high`: the sun's shadows are worked out only for the road view.
