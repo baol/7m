@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Cefalù's old town no longer slows the physics: a physics step there walked every
+  kerbed pavement of the old town at each look at the ground under the tyres, and now
+  looks only at the ones near. Standing in the old town a step costs about a quarter of
+  what it did, driving its streets about a third, and the coast road is as before; on a
+  two-core office computer the old town could not keep real time before. The ground is
+  the same to the last bit, so every car drives exactly as before. For developers:
+  `--bench-road NAME` makes the benchmark's driver follow that road instead of the main
+  road, to measure a town.
+
 - `low` is now for old office computers with integrated graphics: it draws the painted
   sky of the web and iPad versions instead of the real day's sky (no atmosphere, adaptive
   exposure, glow or tone mapping), and every solid surface in its own colour without light
