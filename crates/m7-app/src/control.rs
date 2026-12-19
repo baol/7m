@@ -920,8 +920,58 @@ fn serve_lines(
     }
 }
 
+/// A `screenshot` request (`{"cmd": "screenshot"}`): served by the Bevy side
+/// (`spawn_control_shot`), not by `handle`, since the picture comes a frame or two later.
+pub fn is_screenshot_request(line: &str) -> bool {
+    serde_json::from_str::<Value>(line).is_ok_and(|v| v["cmd"] == "screenshot")
+}
+
+/// Where a `screenshot` request's picture goes: `<data>/screenshots/control-<Unix ms>.png`
+/// (not the owner's notes folder).
+#[cfg(not(target_arch = "wasm32"))]
+pub fn control_shot_path(data: &Path, now_unix: f64) -> PathBuf {
+    data.join("screenshots")
+        .join(format!("control-{}.png", (now_unix * 1000.0) as u64))
+}
+
+/// Save the window's next frame and answer the request once the file is written, with
+/// its path.
+#[cfg(not(target_arch = "wasm32"))]
+fn spawn_control_shot(commands: &mut Commands, reply: Sender<String>) {
+    use bevy::render::view::screenshot::{save_to_disk, Screenshot, ScreenshotCaptured};
+    let path = control_shot_path(&crate::paths::dirs().data, crate::sky_clock::now_unix());
+    if let Some(d) = path.parent() {
+        if let Err(e) = std::fs::create_dir_all(d) {
+            let _ = reply.send(err(format!("cannot make {}: {e}", d.display())).to_string());
+            return;
+        }
+    }
+    let mut save = save_to_disk(path.clone());
+    commands
+        .spawn(Screenshot::primary_window())
+        .observe(move |shot: On<ScreenshotCaptured>| {
+            save(shot);
+            let resp = if std::fs::metadata(&path).is_ok_and(|m| m.len() > 0) {
+                info!("control: screenshot {}", path.display());
+                ok(json!({"path": path.display().to_string()}))
+            } else {
+                err(format!(
+                    "the screenshot was not saved to {}",
+                    path.display()
+                ))
+            };
+            let _ = reply.send(resp.to_string());
+        });
+}
+
+#[cfg(target_arch = "wasm32")]
+fn spawn_control_shot(_: &mut Commands, reply: Sender<String>) {
+    let _ = reply.send(err("no screenshots in the web build").to_string());
+}
+
 /// Runs the queued requests between physics frames (before `step_physics`).
 pub fn control_system(
+    mut commands: Commands,
     server: Option<Res<ControlServer>>,
     mut sim: ResMut<SimRes>,
     mut ui: ResMut<ControlUi>,
@@ -936,6 +986,10 @@ pub fn control_system(
     // A few per frame at most; the rest wait for the next frame.
     for _ in 0..8 {
         let Ok(req) = rx.try_recv() else { break };
+        if is_screenshot_request(&req.line) {
+            spawn_control_shot(&mut commands, req.reply);
+            continue;
+        }
         let mut toasts = Vec::new();
         let resp = match serde_json::from_str::<Value>(&req.line) {
             Ok(v) => {
@@ -980,6 +1034,65 @@ pub fn setup_hint_system(
     }
 }
 
+/// How the game's window hands its frames to the screen while the control port is open,
+/// on Linux: waiting for the screen (vsync) while the window has the focus, as in any
+/// game, and without waiting (mailbox: the newest frame is shown, no tearing) while it has
+/// not, at most 60 frames a second (`frame_wait`). A locked screen stops asking for frames
+/// (seen with GNOME on Wayland and Mesa's Vulkan driver), and a frame that waits for it
+/// stalls the whole game, so the port could not answer, a screenshot included. Starting
+/// without the focus covers a game started while the screen is locked, which gets no
+/// focus event. Where the driver offers no mailbox, Bevy takes immediate (which may tear
+/// in a window someone can see) and then vsync. Other systems always wait for the screen:
+/// the stall has not been seen there.
+pub fn present_mode(focused: bool) -> bevy::window::PresentMode {
+    if focused || !cfg!(target_os = "linux") {
+        bevy::window::PresentMode::AutoVsync
+    } else {
+        bevy::window::PresentMode::Mailbox
+    }
+}
+
+/// Sets each window's present mode from its focus events (`present_mode`).
+pub fn follow_focus(
+    mut focus: MessageReader<bevy::window::WindowFocused>,
+    mut windows: Query<&mut Window>,
+) {
+    for e in focus.read() {
+        if let Ok(mut window) = windows.get_mut(e.window) {
+            let mode = present_mode(e.focused);
+            if window.present_mode != mode {
+                window.present_mode = mode;
+            }
+        }
+    }
+}
+
+/// The shortest frame of an unfocused window that does not wait for the screen: a
+/// sixtieth of a second (the project's frame-rate floor), so a game in the background
+/// does not draw as fast as the graphics card allows.
+const MIN_FRAME_S: f64 = 1.0 / 60.0;
+
+/// How long to wait before the next frame when `elapsed` has passed since the last one.
+pub fn frame_wait(elapsed: std::time::Duration) -> std::time::Duration {
+    std::time::Duration::from_secs_f64(MIN_FRAME_S).saturating_sub(elapsed)
+}
+
+/// Holds an unfocused window that does not wait for the screen to `MIN_FRAME_S` a frame.
+pub fn cap_unfocused(
+    windows: Query<&Window, With<bevy::window::PrimaryWindow>>,
+    mut last: Local<Option<std::time::Instant>>,
+) {
+    let mailbox = windows
+        .single()
+        .is_ok_and(|w| w.present_mode == bevy::window::PresentMode::Mailbox);
+    if mailbox {
+        if let Some(t) = *last {
+            std::thread::sleep(frame_wait(t.elapsed()));
+        }
+    }
+    *last = Some(std::time::Instant::now());
+}
+
 /// Enable the drive log and the control channel on `port`.
 pub fn install(app: &mut App, open: &Opening) {
     app.world_mut().resource_mut::<SimRes>().0.log = Some(Box::default());
@@ -1019,6 +1132,83 @@ mod tests {
         let mut s = Sim::new();
         s.log = Some(Box::default());
         s
+    }
+
+    #[test]
+    fn screenshot_requests_are_told_apart() {
+        assert!(is_screenshot_request(r#"{"cmd":"screenshot"}"#));
+        assert!(is_screenshot_request(r#" {"cmd": "screenshot", "x": 1}"#));
+        assert!(!is_screenshot_request(r#"{"cmd":"status"}"#));
+        assert!(!is_screenshot_request("screenshot"));
+        assert!(!is_screenshot_request(r#"{"cmd":["screenshot"]}"#));
+    }
+
+    #[test]
+    fn screenshot_path_in_the_data_folder() {
+        assert_eq!(
+            control_shot_path(Path::new("/d"), 1_766_083_200.1234),
+            PathBuf::from("/d/screenshots/control-1766083200123.png")
+        );
+    }
+
+    /// A window with the focus waits for the screen (vsync); one without hands its frames
+    /// over without waiting (mailbox), so a locked screen cannot stall the game.
+    #[test]
+    fn present_mode_follows_the_focus() {
+        use bevy::window::PresentMode;
+        assert_eq!(present_mode(true), PresentMode::AutoVsync);
+        // (Linux only: where the locked screen stalls the game; elsewhere always vsync)
+        if cfg!(target_os = "linux") {
+            assert_eq!(present_mode(false), PresentMode::Mailbox);
+        } else {
+            assert_eq!(present_mode(false), PresentMode::AutoVsync);
+        }
+    }
+
+    /// Without the focus the frames come no faster than 60 a second: the wait is what is
+    /// left of a sixtieth of a second, none once it has passed.
+    #[test]
+    fn unfocused_frames_are_capped() {
+        use std::time::Duration;
+        assert_eq!(frame_wait(Duration::ZERO), Duration::from_secs_f64(1.0 / 60.0));
+        assert_eq!(
+            frame_wait(Duration::from_millis(10)),
+            Duration::from_secs_f64(1.0 / 60.0) - Duration::from_millis(10)
+        );
+        assert_eq!(frame_wait(Duration::from_millis(40)), Duration::ZERO);
+    }
+
+    /// The window's present mode follows its focus events: vsync once it has the focus,
+    /// none again when it loses it.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn follow_focus_sets_the_present_mode() {
+        use bevy::window::{PresentMode, WindowFocused};
+        let mut app = App::new();
+        app.add_message::<WindowFocused>()
+            .add_systems(Update, follow_focus);
+        let window = app
+            .world_mut()
+            .spawn(Window {
+                present_mode: present_mode(false),
+                ..default()
+            })
+            .id();
+        let mode = |app: &App| app.world().get::<Window>(window).unwrap().present_mode;
+        app.update();
+        assert_eq!(mode(&app), PresentMode::Mailbox);
+        app.world_mut().write_message(WindowFocused {
+            window,
+            focused: true,
+        });
+        app.update();
+        assert_eq!(mode(&app), PresentMode::AutoVsync);
+        app.world_mut().write_message(WindowFocused {
+            window,
+            focused: false,
+        });
+        app.update();
+        assert_eq!(mode(&app), PresentMode::Mailbox);
     }
 
     /// A car with pressures of its own and one set of tyres (none to fit): after a

@@ -162,6 +162,11 @@ fn tools() -> Value {
             "inputSchema": empty,
         },
         {
+            "name": "screenshot",
+            "description": "Save the game window's next frame as a PNG on this computer and return its path (in the game's data folder, screenshots/control-<time>.png). For showing the game to someone who is not at the computer.",
+            "inputSchema": empty,
+        },
+        {
             "name": "reset_car",
             "description": "Put the car back on its wheels where it is, stopped (same as the R key). With to_start=true, back to the start position and reset the cones (Cmd-R on macOS, Ctrl-R elsewhere).",
             "inputSchema": {"type": "object", "properties": {
@@ -186,6 +191,7 @@ fn command_for(tool: &str, args: &Value) -> Option<Value> {
         "save_setup" => json!({"cmd": "save_setup"}),
         "load_setup" => json!({"cmd": "load_setup"}),
         "list_setups" => json!({"cmd": "list_setups"}),
+        "screenshot" => json!({"cmd": "screenshot"}),
         "reset_car" => {
             let to_start = args.get("to_start").and_then(Value::as_bool).unwrap_or(false);
             return Some(json!({"cmd": if to_start { "reset_to_start" } else { "reset_car" }}));
@@ -290,5 +296,23 @@ fn main() {
                 break;
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn screenshot_tool_maps_to_its_command() {
+        assert_eq!(
+            command_for("screenshot", &json!({})),
+            Some(json!({"cmd": "screenshot"}))
+        );
+        assert!(tools()
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|t| t["name"] == "screenshot"));
     }
 }

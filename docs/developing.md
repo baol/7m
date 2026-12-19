@@ -81,8 +81,10 @@ Packages:
   Rust, after a week in which nothing read it or when the run on main failed, and the
   workflow is then started by hand on main.
   What it does not cover, and stays a local run before a push:
-  - the roadster's regression trace, whose hashes are of a macOS build (Linux's maths
-    library differs in the last digits): run it on a Mac;
+  - the roadster's bit-exact regression hashes, which are of a macOS build (Linux's maths
+    library and matrix kernels differ in the last digits; the test ignores itself off
+    macOS): run it on a Mac. Its value check (speed, x, z and engine speed every second,
+    within 1e-10) runs everywhere, CI included;
   - the slow village drives (`cargo test --release -p m7-app -- --ignored village`) and
     the other `#[ignore]` tests;
   - linking the web build (`cargo check` only) and running it in a browser;
@@ -243,6 +245,16 @@ The game can take setup commands from an AI assistant while you drive:
 | `set_tyres` | the city car's set of tyres: `"radial"` or `"cross-ply"`; the cup hatchback's `"slick"` or `"road"` |
 | `save_setup`, `load_setup`, `list_setups` | named setups in the setups folder above |
 | `reset_car` | reset in place, or back to the start with `to_start` |
+| `screenshot` | saves the game window's next frame to `<data>/screenshots/control-<Unix ms>.png` and returns the path (JSON line `{"cmd": "screenshot"}`); for showing the game to someone away from the computer |
+
+On Linux, while the control channel is open, the game's window waits for the screen
+(vsync) only while it has the focus. Without the focus (another window in front, the
+screen locked, or from the start until the window first gets the focus) it hands its
+frames over without waiting (mailbox; immediate, which may tear, where the driver has no
+mailbox), at most 60 a second, so a locked screen, which stops asking for frames (seen
+with GNOME on Wayland and Mesa's Vulkan driver), does not stall the game and `screenshot`
+still answers; the answer can take up to 60 s when no frame comes. Other systems, and a
+game without the control channel, always wait for the screen.
 
 The cup hatchback's tyres and engine are one state in the game (parts it keeps,
 `Sim::kept`): `set_engine`, `set_tyres`, `load_setup` and `reset_setup` change it as the

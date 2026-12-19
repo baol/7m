@@ -459,7 +459,7 @@ pub static OPTIONS: &[Opt] = &[
         about: "The sky's date and time this run, Rome time: HH:MM today or\n\
                 YYYY-MM-DDTHH:MM. The sky stands still at it; not saved.",
         values: none,
-        default: "the clock plus the drawer's time shift; screenshot and bench runs: the clock",
+        default: "the Time tab's clock (saved); screenshot and bench runs: the clock",
         needs: None,
         check: |v| {
             crate::sky_clock::parse_time(v, crate::solar::local_hm(crate::sky_clock::now_unix()).0)

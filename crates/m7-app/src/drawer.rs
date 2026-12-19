@@ -144,6 +144,8 @@ pub enum Tab {
     Keyboard,
     /// The timed runs' records and the driver's name (`road_board`).
     Records,
+    /// The sky's date and time (`sky_clock`).
+    Time,
 }
 
 impl Tab {
@@ -153,6 +155,7 @@ impl Tab {
         v.push(Tab::Controller);
         v.push(Tab::Keyboard);
         v.push(Tab::Records);
+        v.push(Tab::Time);
         v
     }
 
@@ -163,6 +166,7 @@ impl Tab {
             Tab::Controller => "controller",
             Tab::Keyboard => "keyboard",
             Tab::Records => "records",
+            Tab::Time => "time",
         }
     }
 
@@ -173,6 +177,7 @@ impl Tab {
             Tab::Controller => "Controller",
             Tab::Keyboard => "Keyboard",
             Tab::Records => "Records",
+            Tab::Time => "Time",
         }
     }
 
@@ -822,7 +827,7 @@ fn drawer_contents(
                 Tab::Group(g) => tuning::for_car(sim.kind, sim.car.params()).any(|(_, t)| {
                     t.group == g && control::differs(t, sim.car.params(), def.of(t))
                 }),
-                Tab::Setups | Tab::Controller | Tab::Records => false,
+                Tab::Setups | Tab::Controller | Tab::Records | Tab::Time => false,
                 Tab::Keyboard => !wheel.keys.is_default(),
             };
             let mut text = egui::RichText::new(tab.title()).size(12.0);
@@ -869,11 +874,6 @@ fn drawer_contents(
                     ui.add_space(6.0);
                     graphics_row(ui, gfx);
                     ui.add_space(6.0);
-                    // (only with the real sky: `Place` exists where `sky.rs` runs)
-                    if let Some((clock, place)) = sky {
-                        sky_row(ui, clock, place);
-                        ui.add_space(6.0);
-                    }
                     reverse_view_row(ui, cam);
                     ui.add_space(6.0);
                     setups_tab(ui, model, sim, now, toasts);
@@ -906,6 +906,24 @@ fn drawer_contents(
                     Some(runs) => crate::road_board::records_tab(ui, runs, sim, toasts),
                     None => {
                         ui.label(egui::RichText::new("No timed runs in this mode.").color(DIM));
+                    }
+                });
+        }
+        Tab::Time => {
+            egui::ScrollArea::vertical()
+                .id_salt("time")
+                .max_height(body_h)
+                .auto_shrink([false, false])
+                .show(ui, |ui| match sky {
+                    // (only with the real sky: `Place` exists where `sky.rs` runs)
+                    Some((clock, place)) => crate::time_tab::ui(ui, clock, place),
+                    None => {
+                        ui.label(
+                            egui::RichText::new(
+                                "The time of day needs the real sky (desktop build).",
+                            )
+                            .color(DIM),
+                        );
                     }
                 });
         }
@@ -1118,8 +1136,7 @@ fn car_row(ui: &mut egui::Ui, model: &mut DrawerModel, sim: &mut Sim, persist: b
     }
 }
 
-/// Graphics quality: auto or a fixed preset (see `quality`).
-/// The time-of-day row's line: the shown and the real time, and the shown day's sunrise
+/// The Time tab's line: the shown and the real time, and the shown day's sunrise
 /// and sunset at the scene (Rome time).
 pub fn sky_text(shown: f64, real: f64, place: &crate::sky::Place) -> String {
     use crate::solar::{local_hm, rise_set};
@@ -1133,8 +1150,16 @@ pub fn sky_text(shown: f64, real: f64, place: &crate::sky::Place) -> String {
     let (rise, set) = rise_set(day as f64 * 86_400.0, place.lat, place.lon);
     // (sunrise and sunset to the nearest minute, as the almanacs give them)
     let or_none = |t: Option<f64>| t.map(|t| hm(t + 30.0)).unwrap_or_else(|| "none".into());
+    let (y, mo, d) = crate::solar::civil_from_days(day);
+    // (1970-01-01, day 0, was a Thursday)
+    const WEEKDAYS: [&str; 7] = ["Thu", "Fri", "Sat", "Sun", "Mon", "Tue", "Wed"];
+    const MONTHS: [&str; 12] = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ];
     format!(
-        "shown {} (real {}) · sunrise {} · sunset {}",
+        "shown {} {d} {} {y} {} (real {}) · sunrise {} · sunset {}",
+        WEEKDAYS[day.rem_euclid(7) as usize],
+        MONTHS[(mo - 1) as usize],
         hm(shown),
         hm(real),
         or_none(rise),
@@ -1142,46 +1167,7 @@ pub fn sky_text(shown: f64, real: f64, place: &crate::sky::Place) -> String {
     )
 }
 
-/// A time shift for people: `+2:00 h`.
-pub fn shift_label(min: i32) -> String {
-    let sign = match min.signum() {
-        1 => "+",
-        -1 => "-",
-        _ => "",
-    };
-    format!("{sign}{}:{:02} h", min.abs() / 60, min.abs() % 60)
-}
-
-/// The drawer's time-of-day row: the time shift (saved), back to now, and when the sun
-/// rises and sets on the shown day.
-fn sky_row(ui: &mut egui::Ui, clock: &mut crate::sky_clock::SkyClock, place: &crate::sky::Place) {
-    use crate::sky_clock::{now_unix, MAX_SHIFT_MIN, SHIFT_STEP_MIN};
-    ui.label(egui::RichText::new("Time of day").color(DIM));
-    ui.horizontal(|ui| {
-        let mut h = f64::from(clock.shift_min) / 60.0;
-        let max = f64::from(MAX_SHIFT_MIN) / 60.0;
-        let s = ui
-            .add(
-                egui::Slider::new(&mut h, -max..=max)
-                    .step_by(f64::from(SHIFT_STEP_MIN) / 60.0)
-                    .show_value(false),
-            )
-            .on_hover_text("moves the sky's time away from the clock (saved)");
-        if s.changed() {
-            clock.set_shift((h * 60.0).round() as i32);
-        }
-        ui.label(shift_label(clock.shift_min));
-        if ui.button("now").clicked() {
-            clock.set_shift(0);
-        }
-    });
-    if clock.fixed.is_some() {
-        ui.label(egui::RichText::new("fixed for this run (--time)").color(DIM));
-    }
-    let real = now_unix();
-    ui.label(egui::RichText::new(sky_text(clock.shown(real), real, place)).color(DIM));
-}
-
+/// Graphics quality: auto or a fixed preset (see `quality`).
 fn graphics_row(ui: &mut egui::Ui, gfx: &mut crate::quality::Graphics) {
     use crate::quality::Preset;
     ui.label(egui::RichText::new("Graphics quality").color(DIM));
@@ -2178,11 +2164,8 @@ mod sky_tests {
                 unix_from_local(2026, 12, 17, 14, 46),
                 &place
             ),
-            "shown 16:46 (real 14:46) · sunrise 07:13 · sunset 16:45"
+            "shown Thu 17 Dec 2026 16:46 (real 14:46) · sunrise 07:13 · sunset 16:45"
         );
-        assert_eq!(shift_label(120), "+2:00 h");
-        assert_eq!(shift_label(-45), "-0:45 h");
-        assert_eq!(shift_label(0), "0:00 h");
     }
 }
 
@@ -2217,9 +2200,11 @@ mod tests {
             assert_eq!(Tab::from_key(tab.key()), Some(tab));
         }
         assert!(count.iter().all(|&c| c == 1));
-        assert_eq!(Tab::all().len(), Group::ALL.len() + 4);
+        assert_eq!(Tab::all().len(), Group::ALL.len() + 5);
         assert_eq!(Tab::from_key("keyboard"), Some(Tab::Keyboard));
         assert_eq!(Tab::from_key("records"), Some(Tab::Records));
+        assert_eq!(Tab::from_key("time"), Some(Tab::Time));
+        assert_eq!(Tab::all().last(), Some(&Tab::Time));
     }
 
     #[test]

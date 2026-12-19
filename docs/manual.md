@@ -1419,7 +1419,7 @@ with the location line instead.
 
 Tab opens the setup drawer while you drive. Its header names the car. It has one tab per
 group (Tyres F, Tyres R, Springs & dampers, Roll & alignment, Differential, Brakes, Aero &
-steering, Driveline, Frame) plus **Engine & setups**, **Controller**, **Keyboard** (see [Keyboard](#keyboard)) and **Records** (the coast road's timed run, see [The coast road](#the-coast-road-lampare-to-cefalù)). Each row has a slider, fine - / +
+steering, Driveline, Frame) plus **Engine & setups**, **Controller**, **Keyboard** (see [Keyboard](#keyboard)), **Records** (the coast road's timed run, see [The coast road](#the-coast-road-lampare-to-cefalù)) and **Time** (the sky's date and hour, see [Time of day](#time-of-day)). Each row has a slider, fine - / +
 buttons and a reset (R); values that differ from the default are yellow. Rows tagged
 `rebuild` rebuild the car model (a brief hitch), so a slider drag on them applies when you
 let go. **Engine & setups** chooses the car (see [Choosing a car](#choosing-a-car)),
@@ -1436,24 +1436,50 @@ rear perch; its rows for gear changes, tyres and paint are in the **Car** row. S
 are per car: the roadster's are the files in the setups folder, the hatchback's those in
 its `hatchback-4x4` folder inside it, the city car's in `city-car`; one car's setup does
 not load on another. The built-in **road** and **drift** setups are the roadster's.
-It also holds the **graphics quality** row (see [Graphics quality and frame rate](#graphics-quality-and-frame-rate)),
-the **Time of day** row (see [Time of day](#time-of-day)) and the **Reverse view** row
-(see [Reverse view](#reverse-view)).
+It also holds the **graphics quality** row (see [Graphics quality and frame rate](#graphics-quality-and-frame-rate))
+and the **Reverse view** row (see [Reverse view](#reverse-view)).
 
 ### Time of day
 
 The sun stands where it really stands over the coast between Castel di Tusa and Cefalù at
-the shown time: the computer's clock, in Italian time (UTC+1, UTC+2 in summer), moved by
-the **Time of day** row's shift. The sky, the sunlight and the haze on the far hills follow
+the shown time, in Italian time (UTC+1, UTC+2 in summer), set in the drawer's **Time**
+tab. The sky, the sunlight and the haze on the far hills follow
 it: deep blue and white light at midday, warm and long-shadowed in the last hour, orange
 and violet at sunset. The exposure adapts to the light as an eye does, so the picture
 brightens over a few seconds after the sun has gone. The parking lot uses the same place.
 
-The shift goes from -12 to +12 hours in 15-minute steps and is saved (`sky.json`); **now**
-sets it back to the clock. Below the slider the row shows the shown and the real time and
-the shown day's sunrise and sunset there (to the nearest minute: on 17 December 2026,
-07:13 and 16:45 at Castel di Tusa). `7m --time 16:46` or `--time 2026-06-21T20:30` fixes
-the sky's time for one run (Italian time; not saved), and the row says so.
+The **Time** tab has:
+
+- The shown time in large type, and the date beside it. Click the date for a month's
+  calendar: **‹ ›** step a month, **« »** a year (1950 to 2100), a click on a day sets it
+  and keeps the time of day, **today** goes to today's date. Today is underlined; a click
+  outside closes the calendar without a change.
+- A strip of the day from 00 to 24: dark at night, light between sunrise and sunset, the
+  shown time marked by the sun (or the moon, with the sun down). Click or drag along it to
+  set the time; the pointer shows the time under it. With the nights skipped, a time
+  picked inside the night goes to its edge on the same day (just before it starts, or its
+  end), not on to the next morning.
+- **sunrise**, **noon** (the sun at its highest, halfway between) and **sunset** of the
+  shown day there, with their times (to the nearest minute: on 18 December 2026, 07:14
+  and 16:46 at Castel di Tusa), and **now**, back to the computer's clock.
+- **runs at real speed**: on, the clock moves at real speed from the time you set; off,
+  the sky stands still at it.
+- **skips the nights**: while the clock runs, half an hour after sunset it jumps to half
+  an hour before the next sunrise, so a long drive stays in daylight with a little dusk
+  and dawn. A time you set inside that stretch jumps at once; switch it off to drive at
+  night.
+- A line with the shown day and time, the real time, and the day's sunrise and sunset.
+
+Italian time follows today's summer-time rule (the last Sunday of March to the last Sunday
+of October) in every year the calendar reaches, 1950 to 2100: Italy's summer time before
+1980 followed other dates, and some years had none, so a summer hour in those years may be
+one off.
+
+The clock is saved (`sky.json`): the next start carries on from where it stood, not from
+the computer's clock (it does not move while the game is closed). Without a saved clock
+the game starts at the computer's clock, running and skipping nights. `7m --time 16:46`
+or `--time 2026-06-21T20:30` fixes the sky's time for one run (Italian time; not saved),
+and the tab says so.
 
 The sun is a small disc with a glow round it, as a camera sees it. From the coast road it
 goes behind the hills inland well before sunset, and from then on the road and the car are
@@ -1794,7 +1820,7 @@ passes: their cost on a real graphics card has not been measured yet.
 | --- | --- | --- |
 | controller and key bindings (`controls.json`) | `~/Library/Application Support/7m/` | `$XDG_CONFIG_HOME/7m/` (default `~/.config/7m/`) |
 | graphics quality and reverse view (`graphics.json`) | `~/Library/Application Support/7m/` | `$XDG_CONFIG_HOME/7m/` (default `~/.config/7m/`) |
-| time of day shift (`sky.json`) | `~/Library/Application Support/7m/` | `$XDG_CONFIG_HOME/7m/` (default `~/.config/7m/`) |
+| the Time tab's clock (`sky.json`) | `~/Library/Application Support/7m/` | `$XDG_CONFIG_HOME/7m/` (default `~/.config/7m/`) |
 | chosen car (`car.json`) | `~/Library/Application Support/7m/` | `$XDG_CONFIG_HOME/7m/` (default `~/.config/7m/`) |
 | touch help seen (`touch.json`, `{"help_seen": true}`; touch controls only) | `~/Library/Application Support/7m/` | `$XDG_CONFIG_HOME/7m/` (default `~/.config/7m/`) |
 | saved setups (`setups/*.json`; the hatchback 4x4's in `setups/hatchback-4x4/`) | `~/Library/Application Support/7m/setups/` | `$XDG_DATA_HOME/7m/setups/` (default `~/.local/share/7m/setups/`) |

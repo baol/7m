@@ -64,7 +64,7 @@ pub fn enabled() -> bool {
 
 /// `enabled`'s rule: not with the hole detector on (its magenta below the horizon is the
 /// clear colour the atmosphere would cover), not in the browser (WebGL2 has no compute
-/// shaders), not on iOS (no place for the time shift in the touch menu yet).
+/// shaders), not on iOS (no place for the Time tab in the touch menu yet).
 pub fn enabled_for(hole_check: u8, wasm: bool, ios: bool) -> bool {
     hole_check == 0 && !wasm && !ios
 }
@@ -111,7 +111,7 @@ impl Plugin for SkyPlugin {
             .add_systems(Startup, spawn_atmosphere)
             .add_systems(
                 Update,
-                (follow_place, update_sun, dress_camera)
+                (follow_place, advance_clock, update_sun, dress_camera)
                     .chain()
                     .after(crate::Stage::View),
             );
@@ -139,6 +139,48 @@ pub fn follow_place(sim: Res<SimRes>, mut place: ResMut<Place>) {
     };
     if *place != p {
         *place = p;
+    }
+}
+
+/// How often a running clock is saved [s of real time] (a stop or a change saves at once).
+const SAVE_EVERY_S: f64 = 30.0;
+
+/// The skipped nights of one day at one place (`sky_clock::night_windows`, 4320 sun
+/// positions: worked out once a day, not every frame).
+#[derive(Default)]
+pub struct NightCache {
+    key: Option<(i64, Place)>,
+    windows: Vec<(f64, f64)>,
+}
+
+/// Skip the night while the clock runs (half an hour after sunset to half an hour before
+/// sunrise), and save a running clock every `SAVE_EVERY_S`.
+pub fn advance_clock(
+    mut clock: ResMut<SkyClock>,
+    wall: Res<WallClock>,
+    place: Res<Place>,
+    mut cache: Local<NightCache>,
+    mut last_save: Local<f64>,
+) {
+    if clock.fixed.is_some() || !clock.running {
+        return;
+    }
+    let real = (wall.0)();
+    if clock.skip_nights {
+        let shown = clock.shown(real);
+        let key = (crate::solar::local_hm(shown).0, *place);
+        if cache.key != Some(key) {
+            cache.windows = crate::sky_clock::night_windows(key.0, place.lat, place.lon);
+            cache.key = Some(key);
+        }
+        if let Some(end) = crate::sky_clock::night_jump(shown, &cache.windows) {
+            clock.set_shown(end, real);
+            *last_save = real;
+        }
+    }
+    if clock.persist && real - *last_save >= SAVE_EVERY_S {
+        clock.bypass_change_detection().save_now(real);
+        *last_save = real;
     }
 }
 
@@ -280,5 +322,71 @@ mod tests {
         });
         run(&mut world);
         assert!((forward(&mut world) + want).length() > 1e-3);
+    }
+
+    fn run_advance(world: &mut World) {
+        let id = world.register_system(advance_clock);
+        world.run_system(id).unwrap();
+    }
+
+    fn evening_clock(skip: bool, running: bool) -> SkyClock {
+        SkyClock {
+            anchor_shown: unix_from_local(2026, 12, 17, 19, 0),
+            anchor_real: 0.0,
+            running,
+            skip_nights: skip,
+            fixed: None,
+            persist: false,
+        }
+    }
+
+    /// 19:00 on 17 December with nights skipped: half an hour before the 18th's sunrise.
+    #[test]
+    fn skip_jumps_to_before_sunrise() {
+        let mut world = World::new();
+        world.insert_resource(evening_clock(true, true));
+        world.insert_resource(WallClock(|| 0.0));
+        world.insert_resource(Place::default());
+        run_advance(&mut world);
+        let day = crate::solar::local_hm(unix_from_local(2026, 12, 18, 12, 0)).0;
+        let (rise, _) = crate::solar::rise_set(day as f64 * 86_400.0, LOT_PLACE[0], LOT_PLACE[1]);
+        let shown = world.resource::<SkyClock>().shown(0.0);
+        assert!((shown - (rise.unwrap() - 1800.0)).abs() < 1e-6, "{shown}");
+    }
+
+    /// Not skipping, stopped, or fixed by `--time`: the evening stays.
+    #[test]
+    fn no_skip_keeps_the_night() {
+        let evening = unix_from_local(2026, 12, 17, 19, 0);
+        for c in [
+            evening_clock(false, true),
+            evening_clock(true, false),
+            SkyClock {
+                fixed: Some(evening),
+                ..evening_clock(true, true)
+            },
+        ] {
+            let mut world = World::new();
+            world.insert_resource(c);
+            world.insert_resource(WallClock(|| 0.0));
+            world.insert_resource(Place::default());
+            run_advance(&mut world);
+            assert_eq!(world.resource::<SkyClock>().shown(0.0), evening);
+        }
+    }
+
+    /// Daytime: nothing moves.
+    #[test]
+    fn skip_leaves_the_day_alone() {
+        let noon = unix_from_local(2026, 12, 17, 12, 0);
+        let mut world = World::new();
+        world.insert_resource(SkyClock {
+            anchor_shown: noon,
+            ..evening_clock(true, true)
+        });
+        world.insert_resource(WallClock(|| 0.0));
+        world.insert_resource(Place::default());
+        run_advance(&mut world);
+        assert_eq!(world.resource::<SkyClock>().shown(0.0), noon);
     }
 }
