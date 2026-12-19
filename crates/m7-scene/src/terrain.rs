@@ -707,14 +707,6 @@ mod island_grid_tests {
         (h, on)
     }
 
-    /// The surface's island test as it is now (the loop of `surface_at`).
-    fn on_island(t: &SceneTerrain, pi: usize, x: f64, z: f64) -> bool {
-        t.patches[pi].island_index.query(x, z).iter().any(|&ii| {
-            let isl = &t.islands[ii as usize];
-            isl.kerb > 0.0 && isl.kerb_inset(x, z).is_some_and(|u| u > 0.0)
-        })
-    }
-
     /// The per-patch island index and the kerb's inset give the kerb and the island test
     /// to the bit of a walk of every island by `inset`, on both baked scenes: over every
     /// patch with islands on a 0.37 m lattice running 6 m past its rectangle, and across
@@ -727,7 +719,7 @@ mod island_grid_tests {
             let mut check = |pi: usize, x: f64, z: f64| {
                 let (h, on) = kerb_by_walk(&t, pi, x, z);
                 assert_eq!(t.island_kerb(pi, x, z).to_bits(), h.to_bits(), "{name} patch {pi} at {x},{z}");
-                assert_eq!(on_island(&t, pi, x, z), on, "{name} patch {pi} at {x},{z}");
+                assert_eq!(t.on_raised_island(pi, x, z), on, "{name} patch {pi} at {x},{z}");
                 n += 1;
                 raised += on as usize;
             };
@@ -2847,6 +2839,15 @@ impl SceneTerrain {
         h + self.island_kerb(pi, x, z)
     }
 
+    /// Whether (x, z) is on the top of one of patch `pi`'s raised islands (inside its
+    /// outline).
+    fn on_raised_island(&self, pi: usize, x: f64, z: f64) -> bool {
+        self.patches[pi].island_index.query(x, z).iter().any(|&ii| {
+            let isl = &self.islands[ii as usize];
+            isl.kerb > 0.0 && isl.kerb_inset(x, z).is_some_and(|u| u > 0.0)
+        })
+    }
+
     /// The rise of patch `pi`'s raised islands at (x, z) (their kerbs).
     fn island_kerb(&self, pi: usize, x: f64, z: f64) -> f64 {
         let mut h = 0.0;
@@ -3452,11 +3453,8 @@ impl SceneTerrain {
             let p = &self.patches[pi].p;
             let sdf = p.sample(&p.sdf, x, z);
             // (the islands' tops reach into the patch's border, as their kerbs do)
-            for &ii in self.patches[pi].island_index.query(x, z) {
-                let isl = &self.islands[ii as usize];
-                if isl.kerb > 0.0 && isl.kerb_inset(x, z).is_some_and(|u| u > 0.0) {
-                    return (Surface::Island, None);
-                }
+            if self.on_raised_island(pi, x, z) {
+                return (Surface::Island, None);
             }
             if p.inset(x, z) >= 0.5 * p.blend {
                 let on = hits.iter().flatten().find(|h| Self::in_formation(h)).copied();

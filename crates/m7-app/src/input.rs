@@ -475,14 +475,17 @@ pub fn set_autodrive_road(name: &str) {
 fn autodrive_road_index(road: &crate::scene::RoadScene) -> usize {
     use std::sync::atomic::{AtomicUsize, Ordering};
     static KEPT: AtomicUsize = AtomicUsize::new(usize::MAX);
+    // (the scene's road count when it was kept: another scene looks it up again)
+    static KEPT_OF: AtomicUsize = AtomicUsize::new(usize::MAX);
     let Some(name) = AUTODRIVE_ROAD.get() else {
         return 0;
     };
     let roads = &road.scene.roads;
     let kept = KEPT.load(Ordering::Relaxed);
-    if roads
-        .get(kept)
-        .is_some_and(|r| r.name.contains(name.as_str()))
+    if KEPT_OF.load(Ordering::Relaxed) == roads.len()
+        && roads
+            .get(kept)
+            .is_some_and(|r| r.name.contains(name.as_str()))
     {
         return kept;
     }
@@ -498,19 +501,20 @@ fn autodrive_road_index(road: &crate::scene::RoadScene) -> usize {
             [one] => roads.iter().position(|r| r.name == *one),
             [] => {
                 eprintln!("--bench-road: this scene has no road named '{name}'");
-                std::process::exit(2);
+                std::process::exit(1);
             }
             many => {
                 eprintln!(
                     "--bench-road: '{name}' is in more than one road's name: {}",
                     many.join(", ")
                 );
-                std::process::exit(2);
+                std::process::exit(1);
             }
         }
     });
     let ri = ri.expect("a road found above");
     KEPT.store(ri, Ordering::Relaxed);
+    KEPT_OF.store(roads.len(), Ordering::Relaxed);
     ri
 }
 

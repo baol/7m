@@ -4,10 +4,12 @@
 
 - Cefalù's old town no longer slows the physics: a physics step there walked every
   kerbed pavement of the old town at each look at the ground under the tyres, and now
-  looks only at the ones near. Standing in the old town a step costs about a quarter of
-  what it did, driving its streets about a third, and the coast road is as before; on a
-  two-core office computer the old town could not keep real time before. The ground is
-  the same to the last bit, so every car drives exactly as before. For developers:
+  looks only at the ones near. Measured on the development machine, a step standing in
+  the old town costs about a quarter of what it did and driving its streets about a
+  third; the coast road is as before. On a two-core office computer (Intel i3-7100) the
+  old town's physics could not keep real time before; that machine has not been measured
+  since. The ground is the same to the last bit (compared at 10 million points of both
+  scenes), so every car drives as before. For developers:
   `--bench-road NAME` makes the benchmark's driver follow that road instead of the main
   road, to measure a town.
 
