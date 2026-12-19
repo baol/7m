@@ -1633,7 +1633,8 @@ Tuning to meet a test changes physical parameters, never adds fudge factors.
   same way on their unchanged boxes, the tail on the box's end towards the line the
   driver reverses from; there the far end is open asphalt, so a van's or a saloon's nose
   shows 3 to 4 cm past its box. On `low` (its lighter geometry, `coarse_terrain`) each
-  car is the road scenes' two boxes (`vehicles::low_boxes`).
+  car is its body with its glass drawn opaque and dark, in the body mesh
+  (`parking::append_low`), as on the road scenes.
 - **The ground's look** (`ground_look`) is made in code from the road scenes' tools
   (`road_view::hash`, `value_noise`, vertex colours): no textures or pictures. The lot's
   asphalt is an indexed grid of nodes every 0.75 m (every 0.15 m across the straight
@@ -2417,8 +2418,8 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   polyline; `ground_is_continuous`): the ground itself has no step, a facet lies a
   centimetre off. No test drives the lap on a full throttle as a player might. The
   scripted drivers' paces are choices, and their times are regression
-  bands, not what a car can do. The `low` preset's lot is 1 234 triangles under its
-  300 000 target: almost anything added to it needs room made first.
+  bands, not what a car can do. The `low` preset's lot draws 376 825 triangles with
+  the parked cars' real bodies, 23 175 under its 400 000 target.
 
 ### The saloon as drawn
 
@@ -2969,10 +2970,21 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   of the static geometry (it is fixed under the painted sky), with only the car lit live.
 - **Budgets.** `low` is meant for a low-end Windows office PC (an Intel processor about ten
   years old with integrated graphics, two cores) at 1280x720:
-  150 mesh draws, triangles with a target of 300 k and a limit of 380 k, no shadow pass,
+  150 mesh draws, triangles with a target of 400 k and a limit of 450 k, no shadow pass,
   1280x720 shaded pixels, 6 ms of main thread. The bench reports a run over the triangle
   target as "over target" and still passes it; only the limit, and the other budgets,
-  fail it (exit code 2). The limit is 380 k since 2026-12-19, an assumption: on an Intel
+  fail it (exit code 2). Target 400 k and limit 450 k since 2026-12-19, for the parked
+  cars' real bodies on `low` (below), measured on the owner's Intel HD Graphics 630
+  (i3-7100, Linux, the lot at `low`, 20 s): as boxes 302,555 triangles, 135.7 fps, p50
+  7.10 / p95 9.09 / p99 14.09 ms, main thread 6.37 ms; as bodies 379,574 triangles,
+  131.7 fps, p50 7.32 / p95 9.35 / p99 13.00 ms, main thread 6.57 ms; 76 draws both. 77 k
+  triangles cost about 0.2 ms a frame there, so the triangle count is not what limits
+  `low` on such a chip. Along the route (`low_quality_budget`, scene pack 4) the worst view
+  is then 448.1 k, at Castel di Tusa (s 27 026 towards Cefalù), with its street-parked
+  cars: 1.9 k under the limit; the target is passed at km 26-27 (by up to 48 k) and km 3-4
+  (by up to 13 k). Views inside Cefalù's old town reach about 497 k at `low` (bench at
+  -10237.58,-2160.62), which that drive along the route does not pass.
+  Before, the target was 300 k and the limit 380 k (from 2026-12-19), an assumption: on an Intel
   i3-7100 (two cores) release 0.3.0's `low` view of 307 k triangles ran at 124 fps with a
   discrete card and 16.9 fps on the processor's integrated graphics, so on such a chip the
   frame is bound by per-pixel work and a few per cent of triangles decide nothing; it is
@@ -4634,7 +4646,7 @@ position, so the result does not depend on the order chunks are built in.
   fit (`fallbacks`); a longer vehicle keeps a city car's rear end and reaches forward; all
   four wheel contacts lie within 2.5 cm of the vehicle's plane. Each kind's figures are one
   `VehicleSpec` (`vehicles::spec`), from which the mesh, wheels (`wheel_part`, separate
-  parts merged for the props), collider, `axles`, `low_boxes` and slot length are derived.
+  parts merged for the props), collider, `axles`, and slot length are derived.
   `vehicles::build_body` gives a kind's body without its wheels (their centres from
   `VehicleSpec::wheel_centres`), for a model that turns its own; `--show-vehicle
   KIND[,COLOUR[,body]]` stands one beside the car in the lot. The hatchback 4x4
@@ -4670,9 +4682,11 @@ position, so the result does not depend on the order chunks are built in.
 - *Drawing.* The chunk builder (`road_view::build_chunk` -> `parking::draw`) appends the
   vehicles whose centre lies in the chunk, transformed, to two layers that are their own
   draw groups with their own materials (15: painted body, roughness 0.5; 16: glass, glossy),
-  range 350 m like the props (x0.7 on `medium`). On `low` each vehicle is two boxes (body
-  and cabin, 24 triangles) in the buildings' group instead, drawn to that group's range:
-  no draw call of its own, and the low budget keeps its margin.
+  range 350 m like the props (x0.7 on `medium`). On `low` each vehicle is its body with its
+  glass, opaque and dark (`vehicles::LOW_GLASS`), in the buildings' group instead
+  (`parking::append_low`), drawn to that group's range: no draw call of its own, about
+  1 400 triangles a car (two boxes, 24 triangles, until 2026-12-19; flat lighting on `low`
+  makes the paint's and the glass's own materials add nothing there).
 - *Contact.* `Layout::road_scene` adds a `vehicles::obstacle` per vehicle (a capsule along
   its length, `ObstacleKind::ParkedCar`) to the scene's static obstacle set, which like the
   walls and rails covers the whole scene (the obstacle grid makes that cheap); the game,

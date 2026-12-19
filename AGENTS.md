@@ -243,8 +243,8 @@ entry and its course; none of them is edited for a new challenge.
      and the challenges' before it in the lot's list, so an existing cone keeps its
      index.
    - The lot's triangle budget at `low` (`world::tests::lot_scene_triangles`,
-     `bench::BUDGET_TRIS_TARGET`, 300,000): on 18 December 2026 the lot drew 299,806, so
-     **194 triangles of headroom**. A new challenge's own start light, board and dot are
+     `bench::BUDGET_TRIS_TARGET`, 400,000): on 19 December 2026, with the parked cars'
+     real bodies on `low`, the lot drew 376,825, so **23,175 triangles of headroom**. A new challenge's own start light, board and dot are
      shared meshes; its ground and what stands on it need room found first (a coarser
      mesh at `low` elsewhere) or the owner's word on the budget. Report the frame rate
      of anything that draws more.

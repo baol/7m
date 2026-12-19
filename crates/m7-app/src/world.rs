@@ -2112,10 +2112,9 @@ mod tests {
             q.iter(&world).count()
         );
         // (the parked cars' real bodies on `low`, 2026-12-19, took the lot from 299,806 to
-        // 376,825 triangles: past the 300 k target, under the limit; the budget is set after
-        // the owner's measurement on the Intel HD 630)
+        // 376,825 triangles, under the 400 k target set for them)
         if coarse {
-            assert!(total < crate::bench::BUDGET_TRIS_LIMIT as usize, "{total}");
+            assert!(total < crate::bench::BUDGET_TRIS_TARGET as usize, "{total}");
         }
     }
 }
