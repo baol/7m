@@ -1279,6 +1279,17 @@ so holding it does not keep shifting. Clicking the stick selects neutral at once
 gear or in the middle of a change; from neutral the next shift up is first, the next shift
 down reverse. Like the other shifts, none of this acts while paused.
 
+**Pads the system does not know.** On Linux a pad missing from the controller database
+(the log says `No mapping found for UUID ...`; an Xbox One S pad on the `xone` driver is
+one) sends its triggers as two plain axes instead of triggers. The game reads those axes
+as throttle and brake too, when an axis shows itself to be a trigger: its first movement
+after the pad connects starts from the released end, as an ordinary pull does, and it
+drives from that first pull on. An axis whose first movement starts from the middle (a
+second stick, a throttle lever left half way) or from the other end (a pedal that rests
+at the top) is never taken for a pedal. After the pad drops its link and comes back the
+axes are judged again from their next movement, so nothing is pressed until a trigger
+is. The response curves above apply as to any trigger.
+
 **On the iPad** a controller paired in the system's Bluetooth settings is read through
 Apple's GameController framework (any controller with two sticks and two triggers). The
 stick, the triggers and the buttons drive as on the computer, with the same response and
