@@ -51,11 +51,19 @@ pub(crate) struct ZTriggers(Vec<(Entity, [Option<bool>; 2])>);
 /// First report at or below this: the Z axis is a trigger (see `ZTriggers`).
 const Z_TRIGGER_FIRST: f32 = -0.5;
 
+/// Only Linux's fallback layout puts triggers on the Z axes. On Windows the gamepad API
+/// gives triggers as triggers, and its raw controllers (wheels, pedals, HOTAS) report their
+/// 9th and 10th axes as `LeftZ` / `RightZ`, which a lever at rest could pass for a pedal;
+/// on macOS gilrs's Z usages are unconfirmed. Elsewhere the Z axes are not read.
+const Z_TRIGGERS_READ: bool = cfg!(target_os = "linux");
+
 impl ZTriggers {
     /// Pedal value 0..1 from the Z axis `i` (0 = left, 1 = right) of pad `e`, or 0 while
     /// that axis is not known to be a trigger.
     fn value(&mut self, e: Entity, i: usize, z: Option<f32>) -> f32 {
-        let Some(z) = z else { return 0.0 };
+        let Some(z) = z.filter(|_| Z_TRIGGERS_READ) else {
+            return 0.0;
+        };
         let idx = match self.0.iter().position(|x| x.0 == e) {
             Some(idx) => idx,
             None => {
@@ -118,7 +126,7 @@ pub(crate) fn gather_input(
         ResMut<crate::name_prompt::NamePrompt>,
         // (Which way the wheel is turned for the prompt's picks: `wheel_picks`.)
         Local<i8>,
-        // (Which of each pad's Z axes are triggers: `ZTriggers`.)
+        // (Which of each pad's Z axes are triggers, on Linux: `ZTriggers`.)
         Local<ZTriggers>,
     ),
 ) {
@@ -1571,6 +1579,18 @@ mod tests {
         }
     }
 
+    #[cfg(not(target_os = "linux"))]
+    #[test]
+    fn z_axes_are_not_read_off_linux() {
+        let e = bevy::prelude::Entity::from_raw_u32(7).unwrap();
+        let mut z = super::ZTriggers::default();
+        for v in [-1.0, 0.0, 1.0] {
+            assert_eq!(z.value(e, 0, Some(v)), 0.0);
+            assert_eq!(z.value(e, 1, Some(v)), 0.0);
+        }
+    }
+
+    #[cfg(target_os = "linux")]
     #[test]
     fn z_axis_is_a_trigger_only_if_its_first_report_is_the_released_end() {
         use bevy::prelude::Entity;
