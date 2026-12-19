@@ -43,7 +43,7 @@ A plan, 19 December 2026. Nothing here is built yet.
 |---|---|---|---|
 | macOS | Axes and force work with the G29 (the owner's wheel; the only wheel and system tried). | G29 family by raw HID; other wheels by profile, force for USB force-feedback-class wheels (stage 5). | Owner, G29. The notarised app opening the wheel is confirmed by the owner once. |
 | Linux | Compiles; raw HID beside the kernel's own wheel driver, after installing a udev rule. The owner has driven it with the G29 and recalls it working; to be confirmed again in stage 1. | The kernel's force-feedback event interface for every wheel it drives; no udev rule where the system already grants controllers to the seat's user. | Fake device in tests; owner with the G29 on the Linux PC. |
-| Windows | The game runs: players have tried releases on Windows, and the Windows build runs on Linux under Proton. A steering wheel has worked there (the owner's word; whether on Windows itself, under Proton or both, and whether with force, to be noted in stage 1). | The system's force-feedback interface (DirectInput) for every wheel with a driver. | Fake device in tests; a person with Windows and a wheel. |
+| Windows | The game runs: players have tried releases on Windows, and the Windows build runs on Linux under Proton. A steering wheel has been driven there: steering and pedals worked, the force possibly not (the owner's recollection). | The system's force-feedback interface (DirectInput) for every wheel with a driver. | Fake device in tests; a person with Windows and a wheel. |
 | Browser | Wheel axes if the browser lists the wheel as a gamepad; no force (the gamepad interface offers rumble effects only). | Unchanged. | - |
 | iPad | Touch and controllers; no wheel. | Unchanged. | - |
 
@@ -135,8 +135,10 @@ on other machines, needs testers, and the manual says which wheels have been tri
 
 ## Open
 
-- On Windows and under Proton: which of the two the wheel was driven on, and whether
-  the force reached it (raw HID with the maker's software installed).
+- On Windows and under Proton: whether the force reaches the G29 by raw HID (with the
+  maker's software installed on Windows), and which of the two the wheel was driven
+  on. Stage 1 finds out with `--ffb-test`; if the force stays away, the Windows stage
+  (DirectInput) moves up to second place.
 - The G29's 2.1 Nm: its basis, to be stated in its profile.
 - Which features of the `windows` crate DirectInput needs, and the MinGW cross-build.
 - The Mac's own force-feedback framework for class-compliant wheels (stage 5).
