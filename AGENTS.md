@@ -106,6 +106,13 @@ cargo build --release --target wasm32-unknown-unknown -p m7-app --bin 7m   # the
   touched docs or comments, and do not leave it to GitHub's jobs. A timing comparison is
   made once, at a moment of low load, not repeated in alternation; one build or test run
   at a time, also across the agents you started.
+- **A change is what goes up for review**, not each step of the work. A plan whose steps
+  land in one pull request ends each step with the targeted runs above (the step's own
+  tests, the self-test against its saved copy when the step shows there) and runs the
+  whole list once, after the last step. Only a stage that merges on its own (its own pull
+  request) is a change and gets its own full round. A plan says so: "each step ends with
+  targeted checks; the full list runs once before review", not "each step ends with the
+  project's checks".
 - Pictures come from offscreen runs: `7m --screenshot out.png` (with `--car`, `--scene`,
   `--at`, `--camera`, `--frames`, `--eye`, `--autodrive`), `--shots FILE` for many, and
   `--show-vehicle KIND[,COLOUR[,body]]` for a vehicle alone. They render offscreen but
@@ -302,6 +309,23 @@ entry and its course; none of them is edited for a new challenge.
   `packaging/scenes.txt`, and check `SCENE-LICENCE.md` still credits every source.
 - A new scene needs its entry in the scene list (`--scene`, the G cycle), start points,
   the manual and `docs/real-roads.md`.
+
+## Plans on GitHub
+
+A plan (a design note in `docs/superpowers/specs/`) that goes to GitHub comes with its
+issues, all in the same form and all labelled `enhancement`:
+
+- **One issue per stage**, titled "<Topic>, stage N: <what it delivers>". Its body lists
+  what the stage contains and ends with a line that links the design note.
+- **One collector issue**, titled "<Topic>: plan and stages". Its body, in this order:
+  a paragraph on what the thing is, ending "Each stage merges and can ship alone."; a
+  checklist with one line per stage issue (`- [ ] #N stage N: ...`); "Decided (date):"
+  with the decisions taken; "Still open:" with what is left; "Design:" with the note's
+  path, its pull request and its branch until merged.
+
+The collectors of the plans made so far are the models: "Italy as one scene, in sections",
+"The scene editor", "The in-car hi-fi". A stage's pull request names its issue, and the
+collector's box is ticked when the stage merges.
 
 ## Packages and releases
 
