@@ -728,7 +728,7 @@ pub fn buildings(lm: &Landmarks, t: &SceneTerrain, out: &mut Vec<Building>) -> V
     // towards the rocks (OSM's second footprint there; the lidar shows it 1-1.5 m over the
     // ground: a light roof): a flat dark roof on thin posts, and a line of pale quarry
     // boulders along the top of the beach in front of it as sea defence.
-    let mut pergola = vec![[9968.9, 1089.6], [9981.4, 1098.5], [9979.0, 1102.6], [9966.0, 1094.6]];
+    let mut pergola = PERGOLA.to_vec();
     ccw(&mut pergola);
     if clear_of_streets(&pergola) {
         let (ridge, _) = long_edge(&pergola);
@@ -1357,9 +1357,45 @@ pub fn places(lm: &Landmarks, t: &SceneTerrain) -> Vec<Place> {
         .collect()
 }
 
-/// The camping's name sign by the SS113 at its entrance, and the fishing boats: beached on
-/// the fishing beach below the arch viaduct and by the castle, moored in the bay (props:
-/// not solid). `camping`: index of the camping's place.
+/// The restaurant's pergola terrace at Castel di Tusa's fishing beach (OSM's footprint,
+/// simplified to its four corners).
+const PERGOLA: [P2; 4] = [[9968.9, 1089.6], [9981.4, 1098.5], [9979.0, 1102.6], [9966.0, 1094.6]];
+
+/// The restaurant's tables under its pergola: two rows along its length, 2.4 m apart and
+/// 1.3 m in from its edges (an estimate: the map marks no seating; the spacing of a
+/// terrace's tables for four), on the ground under each.
+fn pergola_tables(t: &SceneTerrain) -> Vec<Prop> {
+    pergola_table_spots().into_iter().map(|(p, yaw)| Prop { kind: prop::TABLE, p: [p[0], t.ground_at(p[0], p[1]), p[1]], yaw, value: 0.0 }).collect()
+}
+
+/// Where `pergola_tables` puts the tables, and their turn.
+fn pergola_table_spots() -> Vec<(P2, f64)> {
+    // The long side and the one across (the footprint's first and last edges).
+    let (a, b, d) = (PERGOLA[0], PERGOLA[1], PERGOLA[3]);
+    let len = line::dist(a, b);
+    let u = [(b[0] - a[0]) / len, (b[1] - a[1]) / len];
+    let wide = line::dist(a, d);
+    let v = [(d[0] - a[0]) / wide, (d[1] - a[1]) / wide];
+    let (edge, step) = (1.3, 2.4);
+    let n = ((len - 2.0 * edge) / step).floor() as usize + 1;
+    let first = 0.5 * (len - (n - 1) as f64 * step);
+    let mut out = Vec::new();
+    for across in [edge, wide - edge] {
+        for k in 0..n {
+            let along = first + k as f64 * step;
+            let p = [a[0] + along * u[0] + across * v[0], a[1] + along * u[1] + across * v[1]];
+            if !super::features::inside(&PERGOLA, p) {
+                continue;
+            }
+            out.push((p, yaw_of(u)));
+        }
+    }
+    out
+}
+
+/// The camping's name sign by the SS113 at its entrance, the fishing boats (beached on
+/// the fishing beach below the arch viaduct and by the castle, moored in the bay) and the
+/// restaurant's tables under its pergola (props: not solid). `camping`: index of the camping's place.
 pub fn props(lm: &Landmarks, t: &SceneTerrain, camping: Option<usize>) -> (Vec<Prop>, Vec<String>) {
     let mut out = Vec::new();
     if let Some(idx) = camping {
@@ -1406,7 +1442,10 @@ pub fn props(lm: &Landmarks, t: &SceneTerrain, camping: Option<usize>) -> (Vec<P
         out.push(Prop { kind: prop::BOAT, p: [p[0], t.sea_level(), p[1]], yaw, value: 4.0 + (k % 4) as f32 });
         n_moored += 1;
     }
-    let rep = vec![format!("fishing boats: {beached} beached, {n_moored} moored; camping sign: {}", if camping.is_some() { "by the SS113 at its entrance" } else { "none (no place)" })];
+    let tables = pergola_tables(t);
+    let n_tables = tables.len();
+    out.extend(tables);
+    let rep = vec![format!("fishing boats: {beached} beached, {n_moored} moored; camping sign: {}; {n_tables} tables under the restaurant's pergola", if camping.is_some() { "by the SS113 at its entrance" } else { "none (no place)" })];
     (out, rep)
 }
 
@@ -1623,4 +1662,28 @@ pub fn station_palm(t: &SceneTerrain, trees: &mut Vec<Tree>) -> String {
     let g = t.ground_at(p[0], p[1]);
     trees.push(Tree { p: [p[0] as f32, g as f32, p[1] as f32], height: 8.0, kind: 8 });
     "station: a palm at the station building's east end".to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The pergola's tables stand under it, clear of its posts and of one another (a table
+    /// and its stools take 1.6 m across).
+    #[test]
+    fn pergola_tables_stand_under_the_pergola() {
+        let spots = pergola_table_spots();
+        assert!(spots.len() >= 8, "{spots:?}");
+        let b = Building { pts: PERGOLA.to_vec(), foot: 0.0, floor: 0.0, height: 2.9, roof: roof::SHELTER, roof_h: 0.15, ridge: 0.0, wall_rgb: [0; 3], roof_rgb: [0; 3] };
+        let posts = super::super::features::shelter_posts(&b);
+        for (k, (p, _)) in spots.iter().enumerate() {
+            assert!(super::super::features::inside(&PERGOLA, *p), "table {k} at {p:?} outside");
+            for q in &posts {
+                assert!(line::dist(*p, *q) > 1.0, "table {k} at {p:?} on a post at {q:?}");
+            }
+            for (j, (o, _)) in spots.iter().enumerate().skip(k + 1) {
+                assert!(line::dist(*p, *o) >= 2.0, "tables {k} and {j} {:.2} m apart", line::dist(*p, *o));
+            }
+        }
+    }
 }
