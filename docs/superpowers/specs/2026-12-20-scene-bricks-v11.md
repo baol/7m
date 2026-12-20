@@ -10,8 +10,8 @@ pictures from them while driving, with the chunk builder the real-road scenes us
 ground costs in a scene file, and a player downloads only the bricks round the car.
 
 Bricks are the cells of the S2 grid the world already uses (`v10`), and the publishing
-order stays as it is (children first, directories, the index last); the folder is
-`v11/`. Each area has directories of its own, so areas never share a file but the index.
+order stays as it is (children first, the lists, the index last); the folder is `v11/`.
+The files know no areas: sections of any size are baked, merged and split freely.
 
 ## Where it starts from (coast road, measured 20 December 2026)
 
@@ -55,19 +55,13 @@ scenes build their far field today:
 | Far field and its land cover | 16 m | level 11, about 5 km | about 300 x 300 |
 | Panorama | 60 m | level 9, about 20 km | about 330 x 330 |
 
-**Level 5: one directory per area.** `v10` names a directory by its cell alone
-(`5/1314.m7t`), so two areas in one cell share the file and publishing the second one has
-to read, merge and rewrite it (the coast road and Etna share `1314`). In `v11` each area
-has its own: `osm/5/<token>.<area>.m7t`, listing that area's level-9 cells, its places, its
-frame and the checksums of the objects below. Publishing an area writes only its own
-files; nothing another area published is read or rewritten. Rebaking an area replaces its
-own directories and nothing else.
+**Level 5 (about 300 km): the brick lists.** The game reads these first, because a bucket
+cannot be listed. Each is a table of rows sorted by cell number, one row per object in its
+square: the cell, the kind, the licence set, the object's name (its checksum). There are
+no areas in it.
 
-**`index.m7i`: the one shared file.** It names every area's directories, so the globe finds
-an area without a new build. Publishing an area reads it, replaces that area's line and
-writes it last; it is a few bytes per area. A publish that finds the index changed since
-it read it (its checksum) reads it again and retries, so two areas published at once both
-stay listed.
+**`index.m7i`**: the level-5 squares that have a list, so the globe finds new ground
+without a new build.
 
 **The globe's pictures from above** stay as they are (level 13, `.top.m7p`): the globe
 draws them before any brick is read.
@@ -77,22 +71,26 @@ licence (below), so an unchanged brick is
 neither uploaded nor downloaded twice, and is compressed with zstd (the decoder,
 `ruzstd`, is already a dependency).
 
-## Baking regions on their own, and again in part
+## Sections: baked, merged and split freely
 
-Areas are baked, published and rebaked independently, and a rebake after an edit changes
-only the bricks the edit reaches:
+The world has no areas in its files: a brick belongs to its cell, and any cell of the
+grid, at any level, is a section that can be baked, published, merged or split on its own.
 
-- **Each area's files are its own** (its directories above); the index is the only shared
-  file.
-- **The same inputs give the same bytes on every machine.** An area's frame is kept as
-  fixed numbers in a tracked file beside its window (`data/<area>/frame.json`), written at
-  its first bake and read by every later one, instead of being worked out again with the
-  platform's `sin` and `cos` (which differ in the last bit between systems and would
-  rename every object).
-- **A brick depends only on the inputs within its margin.** An edit to the map or the
-  ground changes the bricks whose margin it lies in and the coarse cells above them;
-  every other brick keeps its bytes and its name, so it is neither uploaded nor
-  downloaded again. Publishing an area uploads what is new and rewrites its directories.
+- **A brick is self-contained.** It carries its own local frame, worked out from its cell
+  alone (the same numbers on every machine: no `sin` or `cos` of the platform in it), and
+  its own data with its margin. It does not record which bake or region made it, so
+  merging or splitting sections never changes a brick's bytes or its name.
+- **A brick depends only on the source data within its margin.** A section is baked from
+  the source data of its cells plus the margin round them; where two regions meet, the
+  bricks along the seam come out the same whichever bake makes them, and an edit changes
+  only the bricks whose margin it lies in (and the coarse cells above them). Every other
+  brick keeps its bytes and its name, so it is neither uploaded nor downloaded again.
+- **Splitting** a section off is taking its rows: the cell numbers of everything inside a
+  cell form one unbroken range, so a section is one contiguous run of each list's rows.
+- **Merging** two sections or regions is merging sorted tables; where both have a row for
+  the same cell, the newer bake's row is kept. Publishing a section writes its objects,
+  then the rows of the lists it touches, then the index, re-reading a list and retrying if
+  it changed since it was read.
 
 ## Two sets of files, one per licence
 
@@ -101,7 +99,7 @@ files, each set with its own licence file beside it:
 
 | Set | Folder | Licence | Holds |
 |---|---|---|---|
-| Map | `v11/osm/` | ODbL 1.0, OpenStreetMap contributors | roads and their samples, junctions, structures, kerbed areas, buildings, trees, props, parked vehicles, land cover, water, places; the carving of the ground (below); the directories and the index; the globe's pictures from above |
+| Map | `v11/osm/` | ODbL 1.0, OpenStreetMap contributors | roads and their samples, junctions, structures, kerbed areas, buildings, trees, props, parked vehicles, land cover, water, places; the carving of the ground (below); the brick lists and the index; the globe's pictures from above |
 | Heights | `v11/open/` | each source's own: CC BY 4.0 (the national lidar, the Trento lidar, TINITALY), the Copernicus DEM licence | the ground as measured, resampled to the brick's grid: the 2 m lattice, the 16 m far field, the 60 m panorama |
 
 - **The ground is stored as heights plus carving.** The heights set holds the elevation
@@ -113,7 +111,7 @@ files, each set with its own licence file beside it:
   heights: they belong to the map set, whose licence also credits the heights they are
   shaded with.
 - **Each set's objects are named as today** (cell token, checksum, kind), under their own
-  folder; a brick is one object in each set, read together. The directories list both.
+  folder; a brick is one object in each set, read together. The lists hold both.
 - Each folder's `LICENCE.txt` credits that set's sources and nothing else.
 
 ## Building the pictures in the game
@@ -145,16 +143,17 @@ These are estimates from the measurements above; the first stage measures them.
 Each stage merges and can ship alone.
 
 1. **Scene bricks for one area, beside `v10`.** The cut without the coarse grids, zstd,
-   the coarse levels, the two sets (the heights apart from the carving), a directory per
-   area, the area's frame from its tracked file, a `v11/` folder written by
+   the coarse levels, the two sets (the heights apart from the carving), each brick's
+   frame from its cell, the sorted brick lists, a `v11/` folder written by
    `--bake-world`, and the game reading it with the chunk builder; `v10` stays the
    default. Checks: the parity check on the coast road; the same bake twice, and on macOS
    and Linux, gives the same bytes; a small edit changes only the bricks within its
-   margin; sizes measured; the frame rate and the chunk build times measured on the
+   margin; a section baked alone gives the same bricks as the whole road; splitting and
+   merging lists; sizes measured; the frame rate and the chunk build times measured on the
    development machine and on the low-end reference machine (an older office PC with
    integrated graphics and 2 cores).
 2. **Every area in `v11/` and published.** The coast road, the Busa and Etna baked,
-   uploaded, each with its own directories; the game reads `v11/` by default.
+   uploaded; the game reads `v11/` by default.
 3. **`v10` retired.** The picture-piece code paths and their writer removed; the `v10/`
    folder stays in the bucket for the builds that read it.
 
