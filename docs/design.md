@@ -3260,7 +3260,16 @@ reach of the side roads).
   rising spread / 0.8 (0.5–3 m). Raised blobs within 150 m of the route (nDSM > 2.5 m,
   40–600 m², short side ≥ 4 m, at least 60 % of the bounding rectangle, at least 35 % of
   the cells planar: second differences of the DSM under 0.35 m) that are clear of roads, rails, decks and OSM
-  buildings become flat or gabled boxes. Trees: local maxima of the canopy height
+  buildings become flat or gabled boxes. An open shelter (a roof on posts) stands on
+  posts under its own footprint (`features::shelter_posts`): one 0.3 m in at each convex
+  corner where the outline turns by more than 35 degrees (`POST_TURN_DEG`, a choice: a
+  12-sided ring is drawn round, an octagon's corners are corners), more along the edges
+  so that none is over 8 m from the next, all at least 2 m apart (`POST_GAP`, a choice;
+  half the widest extent on a smaller footprint), and near the extreme vertices along and
+  across the ridge where fewer than two are left (a sliver, a round ring). On the baked
+  scenes: 105 posts under 16 shelters at tusa-cefalu, 2727 under 525 at busa (108 and 2886
+  by the earlier rule, posts at the corners of the rectangle round the footprint, which
+  stood outside an L-shaped roof). Trees: local maxima of the canopy height
   (> 3 m, at least 3 neighbours above half height) with the crown from the height;
   shrubs: one per 3 × 3 cell block at 0.7–3 m; the species from the OSM land cover;
   none on formations, rails, decks or viaducts. Without a surface model the old cover
