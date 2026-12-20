@@ -1484,7 +1484,9 @@ the road shades the road, and a ridge kilometres away shades the whole stretch. 
 are drawn within 650 m of the camera on `high`, as far as the trees are, so the road
 ahead and the slopes beside it lie in the hills' shade from far off. On `medium` they are
 drawn only within 100 m, so trees and slopes further off stay in the sun even where the
-hills hide it; on `low` there are no shadows at all.
+hills hide it; on `low` there are no shadows at all. The towns' paving (streets, squares,
+kerbed islands) casts none on any quality: it lies on the ground it would shade, so only
+the thin lines along kerbs would show.
 
 There is no night yet: after dusk the light goes no darker than at the end of civil
 twilight (the sun 6 degrees below the horizon), so the road stays drivable in a deep blue,

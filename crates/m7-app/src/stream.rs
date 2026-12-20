@@ -744,7 +744,11 @@ fn stream(
         // earth is measured for its range from the same centre, `walls_centred`)
         let walls = walls_box(&list);
         for (group, m, nt) in list {
-            if group > 1 && SKIP_DETAIL.load(std::sync::atomic::Ordering::Relaxed) {
+            // (the junction surfaces are ground, not detail: without them the road has holes)
+            if group > 1
+                && group != crate::junction_view::LAYER_JUNCTION
+                && SKIP_DETAIL.load(std::sync::atomic::Ordering::Relaxed)
+            {
                 continue;
             }
             tris += nt;
@@ -886,8 +890,9 @@ pub struct ChunkGroup(pub u8);
 
 /// Chunk layers drawn as one mesh: layers that share the material, the visibility range
 /// and whether they cast shadows. The group is named after its first layer.
-/// 0: terrain, junction surfaces and paint (no shadow); 12: the shallow-water band
-/// (alpha-blended over the sea plane, no shadow);
+/// 0: terrain (shadow under the real sky); 7: junction surfaces and paint (no shadow; on
+/// `low`, which has no shadows, drawn with the terrain in group 0, no draw of its own);
+/// 12: the shallow-water band (alpha-blended over the sea plane, no shadow);
 /// 1: road surfaces (shadow on `high`: bridge decks); 2: rails, barriers, railway,
 /// structures, scenery; 18: minor roads (no shadow); 19: minor roads on the earth behind
 /// walls (no shadow, the walls' range); 3: trees; 4: buildings and walls;
@@ -895,7 +900,11 @@ pub struct ChunkGroup(pub u8);
 pub fn layer_group(layer: u8) -> u8 {
     use crate::{junction_view as j, road_view as r, scenery_view as sc, structures_view as st};
     match layer {
-        0 | j::LAYER_JUNCTION | j::LAYER_JPAINT => 0,
+        0 => 0,
+        // (the paving lies on the ground it shades: in a group of its own so that it casts
+        // nothing, `chunk_casts`; on `low`, without shadows, merged with the terrain)
+        j::LAYER_JUNCTION | j::LAYER_JPAINT if r::low_geometry() => 0,
+        j::LAYER_JUNCTION | j::LAYER_JPAINT => j::LAYER_JUNCTION,
         1 => 1,
         2 | st::LAYER_STRUCTURES | st::LAYER_SCENERY => 2,
         sc::LAYER_BUILDINGS | sc::LAYER_WALLS => sc::LAYER_BUILDINGS,
@@ -1026,8 +1035,13 @@ pub fn style_chunk_entity(
 /// sun, but anything toward the sun, at any distance, shades what stands within it (Bevy
 /// draws a caster in front of a cascade at the cascade's near plane). Never cast: water,
 /// lamps, the verge's tufts and posts (small, many), the masonry faces (the plain wall
-/// face 2 cm behind them casts the wall's shadow) and the minor roads' strip (12 mm on the
-/// terrain or the earth behind a wall, which casts its shadow).
+/// face 2 cm behind them casts the wall's shadow), the minor roads' strip (12 mm on the
+/// terrain or the earth behind a wall, which casts its shadow) and the junction surfaces
+/// with their paint (`junction_view`): paving on the ground it shades, whose only casting
+/// faces are the kerbs' 15 cm sides, the islands' edges and the cut faces where a retaining
+/// wall crosses a patch. In Cefalù's old town, nearly all paving, they were 4.4 to 5.7 M
+/// of the 7.7 to 8.9 M shadow triangles at `high` (three street views, counted offscreen
+/// on 2026-12-20); the walls themselves (group 4) still cast.
 pub(crate) fn chunk_casts(group: u8, preset: crate::quality::Preset, real_sky: bool) -> bool {
     match group {
         0 => real_sky,
@@ -1037,6 +1051,7 @@ pub(crate) fn chunk_casts(group: u8, preset: crate::quality::Preset, real_sky: b
         | crate::road_view::LAYER_VERGE
         | crate::road_view::LAYER_MINOR
         | crate::road_view::LAYER_MINOR_EARTH
+        | crate::junction_view::LAYER_JUNCTION
         | crate::scenery_view::LAYER_MASONRY => false,
         _ => true,
     }

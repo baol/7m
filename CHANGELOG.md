@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Towns' paving no longer casts shadows on `medium` and `high`: the streets, squares and
+  kerbed islands of the towns lie on the ground they would shade, and drawing their
+  shadows took most of the shadow work in Cefalù's old town (about two thirds of it in
+  its streets). What is gone are the thin shadow lines along kerbs and at the foot of
+  walls that cross the paving; buildings, walls, trees, cars and the hills cast as
+  before. `low` is unchanged.
+
 - Tracks no longer vanish under the earth behind retaining walls: where a minor road or
   track crosses the raised earth a wall holds, its grey strip now lies on that earth,
   12 mm up, as it lies on the ground elsewhere, instead of on the ground hidden beneath

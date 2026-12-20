@@ -2822,6 +2822,24 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   change. Pictures at Castel di Tusa, Finale and Cefalù at 12:00 and 15:45 (1600x900) show
   the same view and minimap; a pixel diff is no help there, two runs of one build differ
   as much (exposure and streaming timing).
+- **Paving casts no shadow.** The junction surfaces and their paint (`junction_view`: the
+  patches' paving, the kerbed islands, the squares) are a draw group of their own
+  (`stream::layer_group`, group 7) that casts no shadow on any preset
+  (`stream::chunk_casts`); the terrain, still in group 0, casts under the real sky as
+  before. Paving lies on the ground it would shade: its only casting faces are the kerbs'
+  15 cm sides, the islands' edges and the faces where a retaining wall crosses a patch, and
+  their thin shadow lines are what goes (the walls themselves, group 4, still cast). In
+  Cefalù's old town nearly every street is paving on a 0.5 m raster, and these surfaces
+  were most of the shadow pass. Counted offscreen at `high` (1600x900, 21 June 12:00,
+  2026-12-20; main-pass triangles and shadow triangles of the view, before and after):
+  Corso Ruggero 4.23 M and 8.07 M before, 4.21 M and 2.91 M after; the cathedral square
+  4.69 M and 7.71 M before, 4.65 M and 3.31 M after; the seafront 4.07 M and 8.91 M before,
+  4.05 M and 3.04 M after; Castel di Tusa 1.18 M and 3.76 M before, 1.18 M and 3.16 M
+  after; the open coast road (station 15 000) unchanged at 0.63 M and 2.03 M. The main
+  pass gains a draw in each chunk with paving (12 to 18 in the old-town views). On `low`,
+  which has no shadows, the paving stays in the terrain's group, so `low` draws exactly
+  as before. In sunlit views at 15:30 in December the pictures differ in 0.12 % of their
+  pixels, along kerb edges and the foot of the sea wall; in the shaded streets not at all.
 - **`low` geometry.** Measured per draw group in view at `low` (`--bench` prints the
   main-pass triangles by group at the worst frame), Castel di Tusa's 658 k were 393 k
   ground (terrain about 60 %, village street surfaces the rest), 100 k far field, 57 k road
