@@ -70,6 +70,28 @@ pub fn parse(arg: &str, spec: &super::spec::Spec) -> Result<Region, String> {
     })
 }
 
+/// A region given in a scene's own metres (`scene`: its UTM frame) as a region of the world
+/// frame `frame`: the bounding box of its outline there (the frame is turned against the
+/// scene's), written under the world area's name for it (`world-<name>`).
+pub fn into_frame(r: &Region, scene: &LocalFrame, frame: &LocalFrame) -> Region {
+    let b = r.bbox;
+    let mut bb = [f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY];
+    for k in 0..=20 {
+        let f = k as f64 / 20.0;
+        let (x, z) = (b[0] + (b[2] - b[0]) * f, b[1] + (b[3] - b[1]) * f);
+        for p in [[x, b[1]], [x, b[3]], [b[0], z], [b[2], z]] {
+            let q = frame.to_local(scene.to_utm(p));
+            bb = [bb[0].min(q[0]), bb[1].min(q[1]), bb[2].max(q[0]), bb[3].max(q[1])];
+        }
+    }
+    let bbox = [bb[0].floor(), bb[1].floor(), bb[2].ceil(), bb[3].ceil()];
+    Region {
+        name: format!("world-{}", r.name),
+        title: format!("World: {} (region of the world frame x {:.0}..{:.0}, z {:.0}..{:.0})", r.title, bbox[0], bbox[2], bbox[1], bbox[3]),
+        bbox,
+    }
+}
+
 fn inside(b: [f64; 4], p: P2) -> bool {
     p[0] >= b[0] && p[0] <= b[2] && p[1] >= b[1] && p[1] <= b[3]
 }
@@ -82,15 +104,36 @@ fn inside(b: [f64; 4], p: P2) -> bool {
 /// window's grid.
 pub fn crop_manifest(m: &mut Manifest, frame: &LocalFrame, b: [f64; 4]) -> Result<(usize, usize), String> {
     let c = m.cell;
-    let lo = frame.to_utm([b[0], b[3]]);
-    let hi = frame.to_utm([b[2], b[1]]);
+    let (lo, hi) = if frame.tangent.is_some() {
+        // (a world frame is turned against the window: the box's outline's UTM bounds)
+        let mut u = [f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY];
+        for k in 0..=20 {
+            let f = k as f64 / 20.0;
+            let (x, z) = (b[0] + (b[2] - b[0]) * f, b[1] + (b[3] - b[1]) * f);
+            for p in [[x, b[1]], [x, b[3]], [b[0], z], [b[2], z]] {
+                let q = frame.to_utm(p);
+                u = [u[0].min(q[0]), u[1].min(q[1]), u[2].max(q[0]), u[3].max(q[1])];
+            }
+        }
+        ([u[0], u[1]], [u[2], u[3]])
+    } else {
+        (frame.to_utm([b[0], b[3]]), frame.to_utm([b[2], b[1]]))
+    };
     let snap_lo = |old: f64, want: f64| if want <= old { old } else { old + c * ((want - old) / c).floor() };
     let snap_hi = |old: f64, want: f64| if want >= old { old } else { old - c * ((old - want) / c).floor() };
     let bb = [snap_lo(m.bbox[0], lo[0]), snap_lo(m.bbox[1], lo[1]), snap_hi(m.bbox[2], hi[0]), snap_hi(m.bbox[3], hi[1])];
     if bb[2] - bb[0] < 10.0 * c || bb[3] - bb[1] < 10.0 * c {
         return Err(format!("region x {:.0}..{:.0}, z {:.0}..{:.0} lies outside the data window", b[0], b[2], b[1], b[3]));
     }
-    let at = (((bb[0] - m.bbox[0]) / c).round() as usize, ((m.bbox[3] - bb[3]) / c).round() as usize);
+    let at = if frame.tangent.is_some() {
+        // (the frame's nodes lie at whole multiples of the cell: the cut window's first node
+        // counted from the full window's, as `ascgrid::grid_frame` lays them out)
+        let to_local = |u: [f64; 2]| frame.to_local(u);
+        let (full, cut) = (crate::ascgrid::frame_nodes(m.bbox, c, &to_local), crate::ascgrid::frame_nodes(bb, c, &to_local));
+        ((cut[0] - full[0]).max(0) as usize, (cut[1] - full[1]).max(0) as usize)
+    } else {
+        (((bb[0] - m.bbox[0]) / c).round() as usize, ((m.bbox[3] - bb[3]) / c).round() as usize)
+    };
     m.bbox = bb;
     m.tiles.retain(|(_, t)| t[0] < bb[2] && t[2] > bb[0] && t[1] < bb[3] && t[3] > bb[1]);
     Ok(at)

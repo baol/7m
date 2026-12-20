@@ -117,8 +117,38 @@ pub enum Start {
     On { latlon: [f64; 2], bearing: f64, way: Option<u64> },
 }
 
+/// An area of the world scene: a scene's spec baked in the world frame touching the earth
+/// at `latlon` (`geo::Tangent`), from the same data folder.
+pub struct WorldArea {
+    pub name: &'static str,
+    pub spec: &'static Spec,
+    /// The frame's point (latitude, longitude) [deg].
+    pub latlon: [f64; 2],
+}
+
+/// Every area of the world scene.
+pub const WORLD: [&WorldArea; 3] = [
+    // The Busa's roads, start and settings, untouched; the frame's point is the `busa`
+    // scene's origin, a round figure inside the lidar window (at most 8.6 km from its
+    // corners).
+    &WorldArea { name: "busa", spec: &BUSA, latlon: [45.885, 10.842] },
+    // The coast road with Cefal\u{f9}'s town, as `tusa-cefalu`; the frame's point is that
+    // scene's origin, a round figure inside the lidar window 125 m from its middle (at most
+    // 13.8 km from its corners).
+    &WorldArea { name: "tusa-cefalu", spec: &TUSA_CEFALU, latlon: [38.02, 14.137] },
+    // The SP92 up Etna; the frame's point is a round figure 324 m from the road's middle
+    // (37.6972 N, 15.0608 E: halfway along its 18.2 km between the two ends of `ETNA`,
+    // measured along the OSM ways), inside the window (at most 9.1 km from its corners,
+    // computed).
+    &WorldArea { name: "etna", spec: &ETNA, latlon: [37.70, 15.06] },
+];
+
+pub fn world_area(name: &str) -> Option<&'static WorldArea> {
+    WORLD.iter().copied().find(|a| a.name == name)
+}
+
 /// Every scene the baker knows.
-pub const ALL: [&Spec; 2] = [&TUSA_CEFALU, &BUSA];
+pub const ALL: [&Spec; 3] = [&TUSA_CEFALU, &BUSA, &ETNA];
 
 pub fn by_name(name: &str) -> Option<&'static Spec> {
     ALL.iter().copied().find(|s| s.name == name)
@@ -262,6 +292,41 @@ pub const BUSA: Spec = Spec {
     // The last stretch of Viale Giancarlo Maroni down to the sailing club: tagged as a
     // pedestrian way in OSM (asphalt), built as a street so the avenue is whole.
     streets: &[80746628],
+    region_scene: None,
+    regions: &[],
+};
+
+const ATTRIBUTION_ETNA: &[&str] = &[
+    "Terrain: INGV \u{2014} TINITALY 1.1, a 10 m elevation model of Italy (Tarquini et al. 2023, doi:10.13127/tinitaly/1.1), CC BY 4.0; not lidar: interpolated onto the scene grid, roads carved in",
+    "\u{a9} OpenStreetMap contributors (ODbL)",
+    "This scene file is a database derived from OpenStreetMap, offered under the Open Database License (ODbL) 1.0; see SCENE-LICENCE.md",
+];
+
+/// Etna's south-east flank: the SP92 from Zafferana Etnea (about 600 m) up to Rifugio
+/// Sapienza (about 1,900 m), 18.2 km along the OSM ways (its first part named Via
+/// Cassone): the hairpins on Monte Pomiciaro, then the woods and the lava fields along the
+/// rim of the Valle del Bove. Its ground is a 10 m elevation model, not lidar (the
+/// national lidar does not reach these slopes): see `input::TerrainFormat::GeoTiffUtm`.
+pub const ETNA: Spec = Spec {
+    name: "etna",
+    title: "SP92, Zafferana Etnea \u{2013} Rifugio Sapienza",
+    drawing: crate::format::DRAWING_TOWN,
+    attribution: ATTRIBUTION_ETNA,
+    route_ref: "SP92",
+    route_skip: &[],
+    // East: on Via Cassone 50 m before its junction with Via San Giacomo at the west edge
+    // of Zafferana, where the number begins (the run-out needs road beyond the barrier);
+    // west: the west end of the open ground at Rifugio Sapienza, where the road turns down
+    // towards Nicolosi.
+    extent: Extent::Ends([[37.6977, 14.9950], [37.6941, 15.1028]]),
+    // At the bottom, in Zafferana, facing uphill: the route runs west to east, so up the
+    // mountain is towards the west end (the start is kept 60 m from the barrier).
+    start: Start::Near { latlon: [37.6941, 15.1028], west: true },
+    runout: 20.0,
+    reach: 260.0,
+    areas: &[],
+    arms: &[],
+    streets: &[],
     region_scene: None,
     regions: &[],
 };

@@ -1080,6 +1080,23 @@ belongs to the scene it was given for: on another scene (G) the car starts at th
 scene's own start, and coming back brings the chosen start back. A name, a value or an option 7m does not know stops it
 at once with a message saying what it takes, rather than starting somewhere else.
 
+**The world scene (beta).** The game starts with the scenes above, as always; the world
+scene is there only when you ask for it: `--scene world`, or `--globe` or `--baked-url`,
+which also add it to the scenes G goes through and to the touch menu for that run. It is
+the real roads again, from baked bricks instead of one scene file: the game reads what is
+round the car as it drives and builds nothing itself, so it should run on older computers.
+Every area baked so far is in it (the Busa, the coast road with Cefalù, Etna); `--scene
+world` starts in the Busa, and a jump from the globe opens the area of the place you
+chose. The bricks are downloaded as you drive and kept on this computer (in
+`scenes/world` of the data folder, 4 GB at most); `--baked-url` names another place to take
+them from, an address or a folder (the environment variable `M7_WORLD` does the same, and
+the option wins). If the car reaches ground not read yet, the game stands still until it
+is there. Not there yet: the road and kilometre readout, timed runs, and place names for
+`--at` (`--at X,Z` works). The globe for choosing where to drive: `7m --globe` opens it
+over the game (drag to turn, the wheel to zoom, Esc to close). Close in it shows a map of
+the bricks; click a place on it and press Enter, and the view dives onto the place and
+comes down behind the car on the nearest road.
+
 ## Village lanes with no exit
 
 Not in the released scenes yet: the scene files of today's scene pack (`scenes-3`) have

@@ -20,11 +20,23 @@ pub enum SceneId {
     CefaluTown,
     /// The Busa between Riva del Garda and Arco (the SS45bis).
     Busa,
+    /// The world scene: baked S2 objects in a folder (`world_store`), not a single file.
+    /// For now the Busa again, baked by `m7-bake --world busa` and `7m --bake-world`.
+    World,
+}
+
+/// Whether this run asked for the world scene (a beta): see `SceneId::offered`.
+static WORLD_ASKED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The world scene offered with the others this run (`--scene world`, `--globe`,
+/// `--baked-url`).
+pub fn ask_for_world() {
+    WORLD_ASKED.store(true, std::sync::atomic::Ordering::Relaxed);
 }
 
 impl SceneId {
     /// Every scene, in the order the N key cycles through them.
-    pub const ALL: [SceneId; 5] = [SceneId::Lot, SceneId::TusaCefalu, SceneId::TusaVillage, SceneId::CefaluTown, SceneId::Busa];
+    pub const ALL: [SceneId; 6] = [SceneId::Lot, SceneId::TusaCefalu, SceneId::TusaVillage, SceneId::CefaluTown, SceneId::Busa, SceneId::World];
 
     pub fn parse(s: &str) -> Option<SceneId> {
         SceneId::ALL.into_iter().find(|id| id.key() == s)
@@ -36,6 +48,7 @@ impl SceneId {
             SceneId::TusaVillage => "tusa-village",
             SceneId::CefaluTown => "cefalu-town",
             SceneId::Busa => "busa",
+            SceneId::World => "world",
         }
     }
     pub fn label(self) -> &'static str {
@@ -45,14 +58,23 @@ impl SceneId {
             SceneId::TusaVillage => "Castel di Tusa village (region bake)",
             SceneId::CefaluTown => "Cefal\u{f9} town (region bake)",
             SceneId::Busa => "Busa, Riva del Garda \u{2013} Arco (real road)",
+            SceneId::World => "World: baked bricks (beta)",
         }
     }
     /// The baked file of a road scene.
     pub fn file(self) -> Option<String> {
-        (self != SceneId::Lot).then(|| format!("{}.m7scene", self.key()))
+        (self != SceneId::Lot && self != SceneId::World).then(|| format!("{}.m7scene", self.key()))
     }
     /// Whether this scene can be loaded (the lot always; a road scene when its file exists).
     pub fn available(self) -> bool {
+        if self == SceneId::World {
+            #[cfg(target_arch = "wasm32")]
+            return false;
+            #[allow(unreachable_code)]
+            // (a baked folder; or the bucket, once its first directory is in the cache: the
+            // scene key does not wait for the network)
+            return crate::world_fetch::ready();
+        }
         match self.file() {
             None => true,
             #[cfg(target_arch = "wasm32")]
@@ -61,12 +83,19 @@ impl SceneId {
             Some(f) => candidates(&f).iter().any(|p| p.is_file()),
         }
     }
-    /// The next available scene after this one (next-scene key, G by default).
+    /// Whether the scene is offered (the next-scene key, the touch menu): the world scene,
+    /// a beta, only when this run asked for it (`--scene world`, `--globe`, `--baked-url`:
+    /// `ask_for_world`); every other scene always.
+    pub fn offered(self) -> bool {
+        self != SceneId::World || WORLD_ASKED.load(std::sync::atomic::Ordering::Relaxed)
+    }
+    /// The next available scene after this one that is offered (next-scene key, G by
+    /// default).
     pub fn next(self) -> SceneId {
         let i = SceneId::ALL.iter().position(|&s| s == self).unwrap_or(0);
         (1..=SceneId::ALL.len())
             .map(|k| SceneId::ALL[(i + k) % SceneId::ALL.len()])
-            .find(|s| s.available())
+            .find(|s| s.offered() && s.available())
             .unwrap_or(SceneId::Lot)
     }
 }
@@ -238,4 +267,21 @@ pub mod web_bytes {
 /// Right-hand lane centre offset of a cross-section (see the baker).
 pub fn lane_offset(s: &m7_scene::RoadSample) -> f64 {
     m7_scene::bake::lane_offset(s)
+}
+
+#[cfg(test)]
+mod offered_tests {
+    use super::*;
+
+    /// The world scene, a beta, is not among the scenes G and the touch menu offer unless
+    /// the run asked for it; the others always are.
+    #[test]
+    fn the_world_scene_is_offered_only_when_asked_for() {
+        // (no test asks for it: `ask_for_world` is only called from `main`)
+        assert!(!SceneId::World.offered());
+        assert!(SceneId::ALL.iter().filter(|&&s| s != SceneId::World).all(|s| s.offered()));
+        for s in SceneId::ALL {
+            assert_ne!(s.next(), SceneId::World);
+        }
+    }
 }

@@ -104,7 +104,7 @@ flowchart TB
         direction LR
         control["control · control_web · qr<br/>MCP lines and the tuning page,<br/>handle() on Sim"]
         tele["telemetry · rewind<br/>drivelog · road_records<br/>(the coast road's records)"]
-        tools["selftest · replay · where<br/>snapshot · notes · bench<br/>results_demo · scene_watch<br/>(--watch-scene: the scene read again)"]
+        tools["selftest · replay · where<br/>snapshot · notes · bench<br/>results_demo · scene_watch<br/>(--watch-scene: the scene read again)<br/>world_bake · world_merge (bricks)"]
         store["store · paths · cli"]
     end
 
@@ -181,7 +181,14 @@ Points that hold the design together:
 - **Scenes differ by data, not by code.** The coast road and the lake valley are two
   baked files of one format (version 9, which added the drawing rules a scene was baked
   for; version 8 added lakes, each at its own level, and ground above 605 m; files of
-  version 3 to 8 still load). The game picks one from its scene
+  version 3 to 8 still load; version 10 is version 9 with the world scene's records, its
+  scene sections and their directories). The world scene's bricks live in one folder per
+  format version (`v10/`, named from that constant), every baked area in it: below the
+  level-5 directories each object is named by its checksum, and a directory holds one
+  part per area reaching its cell (`m7_scene::world::AreaParts`), merged when an area is
+  added (`world_merge`, `7m --merge-world`; `scripts/publish-world.sh` for the bucket).
+  The game opens one area at a time on that area's own frame (`world_store`). The game
+  picks one from its scene
   list. The one road course is the coast road's; each record notes the scene it was set
   on. The list also holds region
   bakes, a part of a scene baked alone for quick map edits (`tusa-village`, Castel di Tusa;
@@ -193,6 +200,9 @@ Points that hold the design together:
   (`bake/cefalu.rs`: the cathedral terrace's stair, railing and palms, the Lungomare's
   trees); rules shared by every scene are modules of their own (`bake/dead_end.rs`: a
   street's dead end and the room to turn there, which decides its no-exit sign).
+  What these modules and the feature file place by hand is in the scene's own metres;
+  `bake/hand.rs` carries it into a world-frame bake point by point (the modules read the
+  terrain through its `Hand` view, in those metres).
   One exception: the drawing that came with Cefalù's town (`low`'s ranges and paving
   grid, wall feet, stone monuments) is held back from the scene files players already
   have. The baker writes the drawing rules it bakes for into the file (`Scene::drawing`,

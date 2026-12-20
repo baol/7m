@@ -22,6 +22,11 @@ derive from it under the same licence.
   <https://siat.provincia.tn.it/geonetwork/> Modified: averaged from 0.5 m onto the
   scene's 2 m grid, with the roads, junctions, embankments and cuttings carved in and
   drawn beds under the lakes.
+- **Terrain, Etna (the world area `etna`):** TINITALY 1.1, 10 m elevation model of
+  Italy, INGV, CC BY 4.0: Tarquini S., Isola I., Favalli M., Battistini A., Dotta G.
+  (2023), doi:10.13127/tinitaly/1.1. <https://doi.org/10.13127/tinitaly/1.1>. Not lidar.
+  Modified: interpolated bicubically from its 10 m posts onto the scene's 2 m nodes,
+  with the roads, junctions and cuttings carved in.
 - **Panorama and lidar hole filling:** contains modified Copernicus DEM data, © DLR e.V.
   2010-2014 and © Airbus Defence and Space GmbH 2014-2018, provided under COPERNICUS by
   the European Union and ESA. Modified: resampled to 60 m, shifted by the median lidar −
@@ -46,5 +51,6 @@ are not surveys of the real objects.
 
 The terrain is CC BY 4.0 data inside an ODbL database. Both licences are honoured here by
 the credits above, but whether CC BY 4.0 material may be relicensed as part of an ODbL
-database without the source's agreement is not settled. If the Ministry or the Province
-objects, the terrain layer of its scene is the part to take out or to license separately.
+database without the source's agreement is not settled. If the Ministry, the Province or
+INGV objects, the terrain layer of its scene is the part to take out or to license
+separately.

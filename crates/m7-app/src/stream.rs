@@ -486,7 +486,7 @@ impl Streamer {
 
     /// Nothing waiting: every chunk in range is built and shown with its far mesh.
     pub fn settled(&self) -> bool {
-        self.road.is_none() || (self.plan.settled() && self.far.is_some())
+        (self.road.is_none() || (self.plan.settled() && self.far.is_some())) && crate::world_view::settled()
     }
 }
 
@@ -1068,7 +1068,7 @@ pub(crate) fn far_casts(real_sky: bool) -> bool {
 
 /// Base colour of far ground outside the scene's land cover, by height (the palette of
 /// `road_view::cover_rgb`: beach, grass, scrub, wood, bare high ground).
-fn far_base(y: f32) -> [f32; 4] {
+pub(crate) fn far_base(y: f32) -> [f32; 4] {
     use m7_scene::Cover;
     road_view::cover_rgb(if y < 4.0 {
         Cover::Sand
