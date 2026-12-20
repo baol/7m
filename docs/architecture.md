@@ -180,7 +180,8 @@ Points that hold the design together:
 - **Scenes differ by data, not by code.** The coast road and the lake valley are two
   baked files of one format (version 9, which added the drawing rules a scene was baked
   for; version 8 added lakes, each at its own level, and ground above 605 m; files of
-  version 3 to 8 still load). The game picks one from its scene
+  version 3 to 8 still load; version 10 is version 9 with the world scene's records, its
+  scene sections and their directories). The game picks one from its scene
   list. The one road course is the coast road's; each record notes the scene it was set
   on. The list also holds region
   bakes, a part of a scene baked alone for quick map edits (`tusa-village`, Castel di Tusa;
