@@ -167,10 +167,23 @@ pub fn bake_road(road: &RoadScene, heights: &Scene, f: &S2Frame, root: &Path, se
     if let Some(only) = section {
         cells.retain(|c| only.contains(c));
     }
-    let parked = crate::parking::for_road(road);
-    // Bricks, side by side.
+    // The whole area's parking pass (the positions of the single-file scene) and the bricks
+    // published already in the folder, whose parked vehicles stay where nothing changed.
+    let pass = crate::parking::for_road(road);
+    let published = if is_bricks(&root) { Some(Bricks::open_uncached(&root)?) } else { None };
+    // Bricks, side by side: the cut, the ground, the look and the brick's own parked
+    // vehicles first; the vehicles round each brick, its neighbours' too, go into its cut
+    // after.
+    struct Made {
+        cut: Scene,
+        carve: IntLattice,
+        over: bricks::Overrides,
+        hg: IntLattice,
+        look: crate::scenery_view::Look,
+        own: Vec<crate::parking::Parked>,
+    }
     let next = AtomicUsize::new(0);
-    let made: Mutex<Vec<Result<(Cell, Object, Object), String>>> = Mutex::new(Vec::new());
+    let made: Mutex<Vec<Result<(Cell, Made), String>>> = Mutex::new(Vec::new());
     let repeat: Mutex<Vec<(usize, usize)>> = Mutex::new(Vec::new());
     let threads = std::thread::available_parallelism().map_or(4, |n| n.get()).clamp(1, 16);
     std::thread::scope(|s| {
@@ -179,23 +192,12 @@ pub fn bake_road(road: &RoadScene, heights: &Scene, f: &S2Frame, root: &Path, se
                 let n = next.fetch_add(1, Ordering::Relaxed);
                 let Some(&c) = cells.get(n) else { break };
                 let r = (|| {
-                    let mut cut = world::cut_in(whole, c, "", 0, BRICK_MARGIN);
-                    let bb = f.bbox(c);
-                    let m = BRICK_MARGIN;
-                    cut.world.parked = parked
-                        .iter()
-                        .filter(|p| p.c[0] >= bb[0] - m && p.c[0] <= bb[1] + m && p.c[1] >= bb[2] - m && p.c[1] <= bb[3] + m)
-                        .map(|p| m7_scene::format::ParkedRec { kind: crate::vehicles::VehicleKind::ALL.iter().position(|k| *k == p.kind).unwrap_or(0) as u8, c: p.c, yaw: p.yaw })
-                        .collect();
+                    let cut = world::cut_in(whole, c, "", 0, BRICK_MARGIN);
                     let mes = world::cut_ground(&heights.grid.fine, &f, c);
                     let (hg, carve, over) = bricks::split_ground(&cut.grid.fine, &mes)?;
                     let (bn, tn) = world::cut_numbers(whole, c, BRICK_MARGIN);
                     let look = crate::scenery_view::Look::of(whole, &cut, bn, tn);
-                    let mut osm = brick_of(c, cut, &carve, &over);
-                    osm.put(LOOK, look.to_bytes());
-                    osm.put(PARK, park_bytes(parked.iter().filter(|p| p.c[0] >= bb[0] - m && p.c[0] <= bb[1] + m && p.c[1] >= bb[2] - m && p.c[1] <= bb[3] + m)));
-                    let mut open = Object::new(BKind::Heights, c);
-                    open.put(HGTS, hg.to_bytes(true));
+                    let own = own_parked(published.as_ref(), &f, c, &cut, &pass)?;
                     // (what the margin costs: the map's cut of the cell alone, deflated, against
                     // the brick's)
                     let bare = |m: f64| {
@@ -207,18 +209,42 @@ pub fn bake_road(road: &RoadScene, heights: &Scene, f: &S2Frame, root: &Path, se
                         bricks::deflated_len(&t.to_bytes())
                     };
                     repeat.lock().unwrap().push((bare(0.0), bare(BRICK_MARGIN)));
-                    Ok((c, osm, open))
+                    Ok((c, Made { cut, carve, over, hg, look, own }))
                 })();
                 made.lock().unwrap().push(r);
             });
         }
     });
-    let mut objects: Vec<Object> = Vec::new();
     let mut made = made.into_inner().unwrap().into_iter().collect::<Result<Vec<_>, String>>()?;
     made.sort_by_key(|m| m.0);
-    for (_, a, b) in made {
-        objects.push(a);
-        objects.push(b);
+    // Every parked vehicle round the bricks made: theirs, and the published neighbours'.
+    let mut round: Vec<crate::parking::Parked> = made.iter().flat_map(|(_, m)| m.own.iter().cloned()).collect();
+    if let Some(p) = &published {
+        let ours: BTreeSet<Cell> = made.iter().map(|(c, _)| *c).collect();
+        let near: BTreeSet<Cell> = ours.iter().flat_map(|c| c.neighbours().into_iter().flatten()).filter(|n| !ours.contains(n)).collect();
+        for n in near {
+            if let Some(o) = p.object(BKind::Brick, n)? {
+                round.extend(park_of(o.get(PARK).unwrap_or_default())?);
+            }
+        }
+    }
+    let mut objects: Vec<Object> = Vec::new();
+    for (c, m) in made {
+        let Made { mut cut, carve, over, hg, look, own } = m;
+        let bb = f.bbox(c);
+        let mg = BRICK_MARGIN;
+        cut.world.parked = round
+            .iter()
+            .filter(|p| p.c[0] >= bb[0] - mg && p.c[0] <= bb[1] + mg && p.c[1] >= bb[2] - mg && p.c[1] <= bb[3] + mg)
+            .map(|p| m7_scene::format::ParkedRec { kind: crate::vehicles::VehicleKind::ALL.iter().position(|k| *k == p.kind).unwrap_or(0) as u8, c: p.c, yaw: p.yaw })
+            .collect();
+        let mut osm = brick_of(c, cut, &carve, &over);
+        osm.put(LOOK, look.to_bytes());
+        osm.put(PARK, park_bytes(own.iter()));
+        let mut open = Object::new(BKind::Heights, c);
+        open.put(HGTS, hg.to_bytes(true));
+        objects.push(osm);
+        objects.push(open);
     }
     let t_bricks = t0.elapsed().as_secs_f64();
     // Coarse cells, level 11: round the bricks (the water's margin) and the mid view's
@@ -326,6 +352,98 @@ fn brick_of(c: Cell, mut cut: Scene, carve: &IntLattice, over: &bricks::Override
     o.put(CARV, bricks::carve_runs(carve));
     o.put(COVR, bricks::overrides_bytes(over));
     o
+}
+
+/// How far round what changed in a rebake a parked vehicle is placed again [m]: the kerb,
+/// the verge, the trees, walls and props beside it and the ground under it decide where one
+/// stands (estimate: a vehicle's length and the gaps kept round it, with room).
+pub const PARK_REACH: f64 = 50.0;
+
+/// The parked vehicles of brick `c`, those whose centre lies in its cell. Where no brick
+/// of `c` was published, the whole area's parking pass (`pass`: the positions of the
+/// single-file scene). Where one was, its own, except round what changed between its cut
+/// and `cut` (within `PARK_REACH`), where the pass's vehicles stand instead (a vehicle
+/// of the pass overlapping one kept is left out).
+fn own_parked(published: Option<&Bricks>, f: &S2Frame, c: Cell, cut: &Scene, pass: &[crate::parking::Parked]) -> Result<Vec<crate::parking::Parked>, String> {
+    let mine = |p: &crate::parking::Parked| f.cell(p.c[0], p.c[1], BRICK_LEVEL) == c;
+    let old = match published {
+        Some(b) if b.rows.contains_key(&(c.id(), BKind::Brick)) && b.rows.contains_key(&(c.id(), BKind::Heights)) => b,
+        _ => return Ok(pass.iter().filter(|p| mine(p)).cloned().collect()),
+    };
+    let osm = old.object(BKind::Brick, c)?.ok_or(format!("no brick {}", c.token()))?;
+    let Some(kept) = osm.get(PARK) else { return Ok(pass.iter().filter(|p| mine(p)).cloned().collect()) };
+    let kept = park_of(kept)?;
+    let was = old.brick(c)?;
+    let moved = changed_points(&was.scene, &was.ground, cut);
+    // (the points changed, bucketed by PARK_REACH)
+    let key = |p: [f64; 2]| ((p[0] / PARK_REACH).floor() as i64, (p[1] / PARK_REACH).floor() as i64);
+    let mut grid: HashMap<(i64, i64), Vec<[f64; 2]>> = HashMap::new();
+    for p in moved {
+        grid.entry(key(p)).or_default().push(p);
+    }
+    let near = |q: [f64; 2]| {
+        let (i, k) = key(q);
+        (-1..=1).any(|di| (-1..=1).any(|dk| grid.get(&(i + di, k + dk)).is_some_and(|v| v.iter().any(|p| (p[0] - q[0]).hypot(p[1] - q[1]) <= PARK_REACH))))
+    };
+    let mut own: Vec<crate::parking::Parked> = kept.into_iter().filter(|p| !near(p.c)).collect();
+    let stay: Vec<[[f64; 2]; 4]> = own.iter().map(|p| p.corners(0.0)).collect();
+    own.extend(pass.iter().filter(|p| mine(p) && near(p.c) && !stay.iter().any(|r| crate::parking::rects_overlap(r, &p.corners(0.0)))).cloned());
+    Ok(own)
+}
+
+/// The points where `cut` differs from a published brick's (`scene`, `ground`): every
+/// road sample, tree, building, wall, prop, line, island, kerbed area, paved patch and
+/// scenery piece in one and not the other, and the ground's nodes that differ.
+fn changed_points(scene: &Scene, ground: &Lattice, cut: &Scene) -> Vec<[f64; 2]> {
+    fn diff<T: std::fmt::Debug>(a: &[T], b: &[T], pts: impl Fn(&T) -> Vec<[f64; 2]>, out: &mut Vec<[f64; 2]>) {
+        let mut count: HashMap<String, i64> = HashMap::new();
+        for x in a {
+            *count.entry(format!("{x:?}")).or_default() += 1;
+        }
+        for x in b {
+            *count.entry(format!("{x:?}")).or_default() -= 1;
+        }
+        for x in a.iter().chain(b) {
+            if count.get(&format!("{x:?}")).is_some_and(|&n| n != 0) {
+                out.extend(pts(x));
+            }
+        }
+    }
+    let mut out = Vec::new();
+    let samples = |s: &Scene| s.roads.iter().flat_map(|r| r.samples.iter().copied()).collect::<Vec<_>>();
+    diff(&samples(scene), &samples(cut), |q| vec![q.p], &mut out);
+    diff(&scene.trees, &cut.trees, |t| vec![[t.p[0] as f64, t.p[2] as f64]], &mut out);
+    diff(&scene.buildings, &cut.buildings, |b| b.pts.clone(), &mut out);
+    diff(&scene.walls, &cut.walls, |w| w.pts.clone(), &mut out);
+    diff(&scene.props, &cut.props, |p| vec![[p.p[0], p.p[2]]], &mut out);
+    let line = |l: &m7_scene::format::Line3| l.pts.iter().map(|p| [p[0], p[2]]).collect::<Vec<_>>();
+    for (a, b) in [(&scene.rails, &cut.rails), (&scene.barriers, &cut.barriers), (&scene.railway, &cut.railway), (&scene.minor, &cut.minor)] {
+        diff(a, b, line, &mut out);
+    }
+    diff(&scene.islands, &cut.islands, |i| i.pts.clone(), &mut out);
+    diff(&scene.paint, &cut.paint, |p| p.pts.clone(), &mut out);
+    diff(&scene.patches, &cut.patches, |p| vec![[p.x0, p.z0], [p.x0 + p.cell * (p.nx - 1) as f64, p.z0 + p.cell * (p.nz - 1) as f64]], &mut out);
+    diff(&scene.scenery, &cut.scenery, |s| s.pts.iter().map(|p| [p[0], p[2]]).collect(), &mut out);
+    let (a, b) = (ground, &cut.grid.fine);
+    if [a.x0, a.z0, a.cell] != [b.x0, b.z0, b.cell] {
+        out.extend([[a.x0, a.z0], [a.x_max(), a.z_max()]]);
+    } else {
+        for k in 0..a.nz.max(b.nz) {
+            for i in 0..a.nx.max(b.nx) {
+                let va = (i < a.nx && k < a.nz && a.present(i, k)).then(|| a.get(i, k));
+                let vb = (i < b.nx && k < b.nz && b.present(i, k)).then(|| b.get(i, k));
+                let differs = match (va, vb) {
+                    (Some(x), Some(y)) => (x - y).abs() > 0.005,
+                    (None, None) => false,
+                    _ => true,
+                };
+                if differs {
+                    out.push([a.x0 + i as f64 * a.cell, a.z0 + k as f64 * a.cell]);
+                }
+            }
+        }
+    }
+    out
 }
 
 /// The parked vehicles round a brick as its pictures draw them (kind, colour, footprint
@@ -870,6 +988,10 @@ static STAGES: Mutex<[f64; 6]> = Mutex::new([0.0; 6]);
 /// `world::MARGIN` of their brick's edge: [pieces, equal].
 static BANDS: Mutex<[[usize; 2]; 4]> = Mutex::new([[0; 2]; 4]);
 
+/// The same by geometry and by the depth inside the brick in steps of 32 m (the last: 128 m
+/// and more): [pieces, equal].
+static DEPTHS: Mutex<[[[usize; 2]; 5]; 2]> = Mutex::new([[[0; 2]; 5]; 2]);
+
 #[cfg(test)]
 pub(crate) fn brick_pictures(road: &RoadScene, sh: &road_view::Shared, f: &S2Frame, face: u8, c: Cell, low: bool) -> BTreeMap<(u32, u32), MeshObject> {
     let kind = if low { Kind::ChunkLow } else { Kind::ChunkFull };
@@ -1051,6 +1173,9 @@ pub fn check(v11: &str, v10: &str, sample: usize, payloads: Option<&str>) -> Res
                                 let deep = depth >= world::MARGIN;
                                 bands[2 * g + deep as usize][0] += 1;
                                 bands[2 * g + deep as usize][1] += (want == got) as usize;
+                                let bucket = (depth / 32.0).floor().min(4.0) as usize;
+                                DEPTHS.lock().unwrap()[g][bucket][0] += 1;
+                                DEPTHS.lock().unwrap()[g][bucket][1] += (want == got) as usize;
                                 if want != got && diffs.len() < 3 {
                                     let kind = if low { Kind::ChunkLow } else { Kind::ChunkFull };
                                     let rel = format!("{}/{}.{want:016x}.{}.m7m", kc.level, kc.token(), kind.name());
@@ -1124,6 +1249,13 @@ pub fn check(v11: &str, v10: &str, sample: usize, payloads: Option<&str>) -> Res
             "\npictures equal within {:.0} m of their brick's edge: low {}/{}, full {}/{}; deeper inside: low {}/{}, full {}/{}",
             world::MARGIN, bd[0][1], bd[0][0], bd[2][1], bd[2][0], bd[1][1], bd[1][0], bd[3][1], bd[3][0]
         ));
+        let dp = DEPTHS.lock().unwrap();
+        for (g, name) in [(0, "low"), (1, "full")] {
+            out.push_str(&format!(
+                "\npictures equal at {name} by their least depth inside the brick: {}",
+                (0..5).map(|k| format!("{}{} m: {}/{}", 32 * k, if k < 4 { format!("-{}", 32 * (k + 1)) } else { "+".into() }, dp[g][k][1], dp[g][k][0])).collect::<Vec<_>>().join(", ")
+            ));
+        }
     }
     if let Some(dir) = payloads {
         let mut n = 0;
@@ -1218,6 +1350,18 @@ mod tests {
         let _ = (std::fs::remove_dir_all(&a), std::fs::remove_dir_all(&b));
     }
 
+    fn copy_dir(from: &Path, to: &Path) {
+        for e in std::fs::read_dir(from).unwrap().flatten() {
+            let t = to.join(e.file_name());
+            if e.file_type().unwrap().is_dir() {
+                std::fs::create_dir_all(&t).unwrap();
+                copy_dir(&e.path(), &t);
+            } else {
+                std::fs::copy(e.path(), &t).unwrap();
+            }
+        }
+    }
+
     /// A tree moved by a metre changes only the bricks within the margin of it (in both
     /// places), nothing coarse; and baked into the folder of the bake before, the seams
     /// with the bricks it does not make are checked.
@@ -1236,14 +1380,18 @@ mod tests {
         let now = scene.trees[k].p;
         let terrain = Arc::new(SceneTerrain::new(&scene));
         let edited = RoadScene { scene, terrain, path: PathBuf::new(), modified: None };
+        // (rebaked over the bake before, as an edit is published: a copy of it)
         let b = scratch("edit-b");
+        std::fs::create_dir_all(&b).unwrap();
+        copy_dir(&a, &b);
         bake_road(&edited, &heights, &f, &b, None).unwrap();
         let (ra, rb) = (rows(&a), rows(&b));
         let changed: Vec<Cell> = ra.iter().filter(|(k, v)| rb.get(k) != Some(v)).map(|(k, _)| Cell::from_id(k.0).unwrap()).collect();
         assert!(!changed.is_empty(), "the edit changed nothing");
         for c in &changed {
             assert_eq!(c.level, BRICK_LEVEL, "a coarse cell changed: {}", c.token());
-            let near = |p: [f32; 3]| world::near_cell(&f, *c, p[0] as f64, p[2] as f64, BRICK_MARGIN);
+            // (within the margin of the tree, or of a parked vehicle placed again round it)
+            let near = |p: [f32; 3]| world::near_cell(&f, *c, p[0] as f64, p[2] as f64, BRICK_MARGIN + PARK_REACH);
             if !(near(was) || near(now)) {
                 let (oa, ob) = (Bricks::open_uncached(&a).unwrap(), Bricks::open_uncached(&b).unwrap());
                 let (xa, xb) = (oa.object(BKind::Brick, *c).unwrap().unwrap(), ob.object(BKind::Brick, *c).unwrap().unwrap());

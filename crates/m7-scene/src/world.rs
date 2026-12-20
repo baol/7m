@@ -44,6 +44,13 @@ pub const GROUND_MARGIN: f64 = 8.0;
 /// The water raster reaches further: the shore band is `terrain::WATER_SHORE` (240 m)
 /// wide [m].
 pub const WATER_MARGIN: f64 = 480.0;
+/// A cut with a smaller margin (a scene brick's) keeps some things from further out [m]:
+/// the roads' samples and the paved patches within 48 m, since the terrain looks for paving
+/// 40 m round a point (`SceneTerrain::enclosed_by_paving`) and the ground is drawn 8 m beyond
+/// the cell; the railway lines within 128 m, since the embankment's cap beside the railway
+/// eases out over about 80 m from the roads' samples, which reach the margin.
+pub const PAVING_MARGIN: f64 = 48.0;
+pub const RAIL_MARGIN: f64 = 128.0;
 
 /// The world frame of a scene that has one.
 pub fn s2frame(s: &Scene) -> Option<S2Frame> {
@@ -263,7 +270,7 @@ pub fn cut_in(whole: &Scene, cell: Cell, area: &str, bake: u64, m: f64) -> Scene
     // Roads: the sample range of each road within the margin of the cell.
     let mut ranges: std::collections::BTreeMap<usize, (usize, usize)> = std::collections::BTreeMap::new();
     for (ri, r) in whole.roads.iter().enumerate() {
-        let ins: Vec<usize> = r.samples.iter().enumerate().filter(|(_, q)| o.near(q.p[0], q.p[1], m)).map(|(k, _)| k).collect();
+        let ins: Vec<usize> = r.samples.iter().enumerate().filter(|(_, q)| o.near(q.p[0], q.p[1], m.max(PAVING_MARGIN))).map(|(k, _)| k).collect();
         if let (Some(&a), Some(&b)) = (ins.first(), ins.last()) {
             ranges.insert(ri, (a.saturating_sub(1), (b + 1).min(r.samples.len() - 1)));
         }
@@ -357,11 +364,11 @@ pub fn cut_in(whole: &Scene, cell: Cell, area: &str, bake: u64, m: f64) -> Scene
         roads,
         rails: lines(&whole.rails),
         barriers: lines(&whole.barriers),
-        railway: lines(&whole.railway),
+        railway: whole.railway.iter().filter(|l| o.meets(l.pts.iter().map(|p| [p[0], p[2]]), m.max(RAIL_MARGIN))).cloned().collect(),
         minor: lines(&whole.minor),
         trees: whole.trees.iter().filter(|t| o.near(t.p[0] as f64, t.p[2] as f64, m)).cloned().collect(),
         structures,
-        patches: whole.patches.iter().filter(|p| o.meets([[p.x0, p.z0], [p.x0 + p.cell * (p.nx - 1) as f64, p.z0 + p.cell * (p.nz - 1) as f64]].into_iter(), m)).cloned().collect(),
+        patches: whole.patches.iter().filter(|p| o.meets([[p.x0, p.z0], [p.x0 + p.cell * (p.nx - 1) as f64, p.z0 + p.cell * (p.nz - 1) as f64]].into_iter(), m.max(PAVING_MARGIN))).cloned().collect(),
         islands: whole.islands.iter().filter(|i| o.meets(i.pts.iter().copied(), m)).cloned().collect(),
         paint: whole.paint.iter().filter(|p| o.meets(p.pts.iter().copied(), m)).cloned().collect(),
         buildings: whole.buildings.iter().filter(|b| o.meets(b.pts.iter().copied(), m)).cloned().collect(),
