@@ -2822,6 +2822,24 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   change. Pictures at Castel di Tusa, Finale and Cefalù at 12:00 and 15:45 (1600x900) show
   the same view and minimap; a pixel diff is no help there, two runs of one build differ
   as much (exposure and streaming timing).
+- **Paving casts no shadow.** The junction surfaces and their paint (`junction_view`: the
+  patches' paving, the kerbed islands, the squares) are a draw group of their own
+  (`stream::layer_group`, group 7) that casts no shadow on any preset
+  (`stream::chunk_casts`); the terrain, still in group 0, casts under the real sky as
+  before. Paving lies on the ground it would shade: its only casting faces are the kerbs'
+  15 cm sides, the islands' edges, the faces where a retaining wall crosses a patch and
+  the skirt under the verge's outer edge (below the ground), and the thin shadow lines of
+  the first three are what goes (the walls themselves, group 4, still cast). In Cefalù's
+  old town nearly every street is paving on a 0.5 m raster. Counted offscreen at `high`
+  (1600x900, 21 June 12:00, 2026-12-20), the shadow pass of a street view there holds
+  2.9 to 3.3 M triangles, where the paving alone had added 4.4 to 5.7 M (Corso Ruggero,
+  the cathedral square, the seafront); Castel di Tusa's view 3.2 M, 0.6 M less; the open
+  coast road (station 15 000) has no paving and is unchanged at 2.0 M. The main pass keeps
+  its triangles and gains a draw in each chunk with paving (12 to 18 in the old-town
+  views). The frame rate of the change has not been measured. On `low`, which has no
+  shadows, the paving stays in the terrain's group, so `low` draws exactly as before. In
+  sunlit views at 15:30 in December the pictures differ in 0.12 % of their pixels, along
+  kerb edges and the foot of the sea wall; in the shaded streets not at all.
 - **`low` geometry.** Measured per draw group in view at `low` (`--bench` prints the
   main-pass triangles by group at the worst frame), Castel di Tusa's 658 k were 393 k
   ground (terrain about 60 %, village street surfaces the rest), 100 k far field, 57 k road

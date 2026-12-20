@@ -30,7 +30,8 @@
 //! casts no shadow on any preset and the road surface casts (bridge decks) only on `high`.
 //! Under the real sky (`sky.rs`) the terrain, the road and the far field cast on `medium`
 //! and `high` (`stream::chunk_casts`): the low sun puts whole slopes and stretches of road
-//! in the shade of the hills.
+//! in the shade of the hills. The junction surfaces and their paint (the towns' paving)
+//! cast on no preset: they lie on the ground they would shade.
 
 use bevy::camera::visibility::RenderLayers;
 use bevy::light::CascadeShadowConfigBuilder;
