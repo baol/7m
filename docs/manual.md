@@ -1091,11 +1091,22 @@ chose. The bricks are downloaded as you drive and kept on this computer (in
 `scenes/world` of the data folder, 4 GB at most); `--baked-url` names another place to take
 them from, an address or a folder (the environment variable `M7_WORLD` does the same, and
 the option wins). If the car reaches ground not read yet, the game stands still until it
-is there. Not there yet: the road and kilometre readout, timed runs, and place names for
-`--at` (`--at X,Z` works). The globe for choosing where to drive: `7m --globe` opens it
-over the game (drag to turn, the wheel to zoom, Esc to close). Close in it shows a map of
-the bricks; click a place on it and press Enter, and the view dives onto the place and
-comes down behind the car on the nearest road.
+is there, and after a second a line on the screen says it is reading the ground. A brick
+that cannot be had (no network, say) is asked for again after 2, 5, 10 and 30 seconds,
+then every 30 seconds, and the line says so and when the next try is; the game goes on by
+itself once it is read. Not there yet: the road and kilometre readout, timed runs, and
+place names for `--at`. `--at X,Z` works: the game waits for the ground there, then puts
+the car on the nearest road within 1.5 km, as a jump from the globe does (`,free`: on
+the spot). A folder or an address
+of another version of the bricks (`.../v9`) is refused at the start with the version this
+build reads (`v10`).
+
+The globe for choosing where to drive: `7m --globe` opens it over the game. Drag (or the
+arrow keys) turns the earth, the mouse wheel (or PgUp and PgDn) goes closer or farther,
+Home goes over an area's start (the next area at each press), and Esc closes it. Close in
+it shows a map of the bricks; click a place on it and press Enter, and the view dives onto
+the place and comes down behind the car on the nearest road. The help card (H) lists
+these keys under GLOBE (BETA).
 
 ## Village lanes with no exit
 
