@@ -4508,7 +4508,17 @@ Tusa's station lane, the end of Cefalù's Via Antonio Gramsci; a stretch split i
 a node of another way in the network or mapped as two ways, or one reaching only streets
 the first pass did not take, stays out). Two one-way edges are chained into one ribbon
 only where one arrives at the node and the other leaves it (Via Antonio Gramsci and Via
-Luigi Pirandello both leave one junction and stay two ribbons). `bake::street`
+Luigi Pirandello both leave one junction and stay two ribbons). A line shorter than
+`network::MIN_LINE` (10 m, the shortest `bake::street` builds) is no ribbon of its own:
+OSM often maps a street's last few metres, from its junction with another street to the
+road it meets, as a way of its own (Lampare's Via Turrisi, 9.9 m down to the coast road,
+below the node where Via Medici leaves it). `network::attach_short` joins such a piece,
+when both its ends meet a road, to a line of at least 10 m ending where it does (the one
+of the same name first, then the longest; one-way into one-way with the traffic going on,
+two-way into two-way, never across the route), so the street reaches the road and its
+junction; a stub ending at nothing, and a piece only other short pieces meet (the forks
+of a junction mapped as a small triangle), stay out. The bake report lists every short
+piece and what became of it. `bake::street`
 builds each one: a tighter profile (`PROFILE_STREET`, grades up to 35 %, vertical
 curves no tighter than 25 m), pinned to the ribbons before it; widths per metre from
 the tag, the orthophoto or the class default, at least 3 m, shifted and narrowed against
