@@ -707,7 +707,7 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
     let (mut grid, mut sea, n_sea, n_holes) = ground::clean_dem(&dem, &coast, cop.as_ref());
     // (a world area's ground as measured, before anything from the map is carved into it:
     // the heights set of its bricks)
-    let mut measured = o.world.filter(|_| o.region.is_none()).map(|_| {
+    let mut measured = o.world.map(|_| {
         let mut g = grid.clone();
         g.quantise();
         g

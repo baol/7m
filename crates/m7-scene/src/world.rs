@@ -118,6 +118,29 @@ impl Outline {
 const GROUND_BLOCK: usize = 16;
 const COVER_BLOCK: usize = 8;
 
+/// Whether (x, z) is within `m` of cell `c` (inside it, or nearer its outline than `m`),
+/// as a tile's cut takes what lies round its cell.
+pub fn near_cell(f: &S2Frame, c: Cell, x: f64, z: f64, m: f64) -> bool {
+    Outline { k: f.corners(c) }.near(x, z, m)
+}
+
+/// How far inside cell `c` the point (x, z) lies: its distance from the nearest edge of
+/// the cell's outline, 0 outside.
+pub fn depth_in(f: &S2Frame, c: Cell, x: f64, z: f64) -> f64 {
+    let o = Outline { k: f.corners(c) };
+    if o.dist(x, z) > 0.0 {
+        return 0.0;
+    }
+    (0..4)
+        .map(|e| {
+            let (a, b) = (o.k[e], o.k[(e + 1) % 4]);
+            let d = [b[0] - a[0], b[1] - a[1]];
+            let t = (((x - a[0]) * d[0] + (z - a[1]) * d[1]) / (d[0] * d[0] + d[1] * d[1])).clamp(0.0, 1.0);
+            (x - a[0] - t * d[0]).hypot(z - a[1] - t * d[1])
+        })
+        .fold(f64::INFINITY, f64::min)
+}
+
 pub fn grow(b: [f64; 4], m: f64) -> [f64; 4] {
     [b[0] - m, b[1] + m, b[2] - m, b[3] + m]
 }
@@ -194,12 +217,48 @@ fn range_of(whole: &Scene, ri: usize, s0: f64, s1: f64) -> (usize, usize) {
     (lo, hi.max(lo))
 }
 
+/// The cut of `cell` (`m` beyond it) from `part`, itself a cut of a larger cell holding
+/// `cell` (a scene brick): its road pieces name the whole roads as `part`'s do. Inside
+/// `part`'s own margin it equals the cut from the whole.
+pub fn recut(part: &Scene, cell: Cell, m: f64) -> Scene {
+    let mut t = cut_in(part, cell, "", 0, m);
+    for p in &mut t.world.roads {
+        let q = &part.world.roads[p.id as usize];
+        let first = q.first + p.first;
+        *p = RoadPiece {
+            id: q.id,
+            cut: if first > 0 { cut::FIRST } else { 0 } | if p.cut & cut::LAST != 0 || q.cut & cut::LAST != 0 { cut::LAST } else { 0 },
+            first,
+            s0: q.s0,
+            s1: q.s1,
+            half: q.half,
+            ds0: q.ds0,
+        };
+    }
+    t
+}
+
+/// The whole scene's number of each building and of each tree the cut of `cell` with
+/// margin `m` holds ([`cut_in`]), in the cut's order.
+pub fn cut_numbers(whole: &Scene, cell: Cell, m: f64) -> (Vec<u32>, Vec<u32>) {
+    let f = s2frame(whole).expect("a world area");
+    let o = Outline { k: f.corners(cell) };
+    let buildings = whole.buildings.iter().enumerate().filter(|(_, b)| o.meets(b.pts.iter().copied(), m)).map(|(k, _)| k as u32).collect();
+    let trees = whole.trees.iter().enumerate().filter(|(_, t)| o.near(t.p[0] as f64, t.p[2] as f64, m)).map(|(k, _)| k as u32).collect();
+    (buildings, trees)
+}
+
 /// The tile of `cell`: what of `whole` its physics needs (see the module text). `bake` is
 /// the whole area's checksum, `area` its name.
 pub fn cut(whole: &Scene, cell: Cell, area: &str, bake: u64) -> Scene {
+    cut_in(whole, cell, area, bake, MARGIN)
+}
+
+/// [`cut`] with the content reaching `m` beyond the cell [m] (a scene brick's,
+/// `BRICK_MARGIN`).
+pub fn cut_in(whole: &Scene, cell: Cell, area: &str, bake: u64, m: f64) -> Scene {
     let f = s2frame(whole).expect("a world area");
     let o = Outline { k: f.corners(cell) };
-    let m = MARGIN;
     let (g, gw) = tile_boxes(&f, cell);
     // Roads: the sample range of each road within the margin of the cell.
     let mut ranges: std::collections::BTreeMap<usize, (usize, usize)> = std::collections::BTreeMap::new();
@@ -315,7 +374,7 @@ pub fn cut(whole: &Scene, cell: Cell, area: &str, bake: u64) -> Scene {
         rough: whole.rough,
         world: WorldExt {
             frame: whole.world.frame,
-            tile: Some(TileRec { face: cell.face, level: cell.level, i: cell.i, j: cell.j, area: area.to_string(), margin: MARGIN, bake }),
+            tile: Some(TileRec { face: cell.face, level: cell.level, i: cell.i, j: cell.j, area: area.to_string(), margin: m, bake }),
             roads: pieces,
             kids: Vec::new(),
             parked: Vec::new(),

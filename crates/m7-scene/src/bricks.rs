@@ -1,6 +1,6 @@
 //! The world scene's bricks, format v11 (docs/superpowers/specs/2026-12-20-scene-bricks-v11.md):
 //! the scene's own data cut to S2 cells, in two sets of files, one per licence, each object
-//! compressed with zstd. This module holds the parts that do not depend on the frame the
+//! compressed with deflate. This module holds the parts that do not depend on the frame the
 //! bricks are kept in: the objects, their grids, and the ground as heights plus carving.
 //!
 //! - **Two sets**: `osm/` holds what comes from the map (everything but the heights, and
@@ -11,10 +11,17 @@
 //!   panorama decimetres), as the scene file keeps them ([`cm`], [`dm`]).
 //! - **An object**: `M7BRICK\0`, `u32` 1, `u8` its kind, the cell (`u8` face, `u8` level,
 //!   `u32` i, `u32` j), `u64` the payload's length, `u64` the payload's FNV-1a 64 (its
-//!   checksum, in its name), then the payload as one zstd frame (`ruzstd`'s encoder, about
-//!   zstd's level 1, the same bytes on every machine). The payload is a list of sections,
+//!   checksum, in its name), then the payload deflated (`miniz_oxide` at level 6, the
+//!   same bytes on every machine; it reads back as fast as zstd at `ruzstd`'s level and is
+//!   a fifth smaller, design note "How the ground is coded"). The payload is a list of sections,
 //!   each a 4-byte tag, a `u64` length and its bytes. Named
 //!   `<set>/<level>/<token>.<checksum>.<kind>.m7z` under `v11/`.
+//! - **The brick lists** ([`List`]): one per level-5 cell, `osm/5/<token>.list`, a table of
+//!   rows sorted by cell number (the cell, the kind, the checksum: the set is the kind's),
+//!   one per object under that cell. A section (any cell) is one unbroken run of rows
+//!   ([`List::split`]); two lists merge as sorted tables, the newer row winning
+//!   ([`List::merge`]).
+//! - **The index** (`index.m7i`, [`index_bytes`]): the level-5 cells that have a list.
 
 use crate::format::H_BASE;
 use crate::lattice::{Dense, Lattice};
@@ -32,29 +39,32 @@ const HEADER: usize = 8 + 4 + 1 + 1 + 1 + 4 + 4 + 8 + 8;
 pub const NONE_Q: i32 = i32::MIN;
 
 /// What an object is.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Kind {
-    /// A scene brick's map data and its carving (`osm/13`).
+    /// A scene brick's map data and its carving (`osm/11`).
     Brick,
-    /// The ground as measured, of a brick or a coarse cell (`open/`).
+    /// A brick's 2 m ground as measured (`open/11`).
     Heights,
     /// A coarse cell's map data and carving (`osm/11`, `osm/9`).
     Coarse,
+    /// A coarse cell's ground as measured (`open/11`, `open/9`).
+    CoarseHeights,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 3] = [Kind::Brick, Kind::Heights, Kind::Coarse];
+    pub const ALL: [Kind; 4] = [Kind::Brick, Kind::Heights, Kind::Coarse, Kind::CoarseHeights];
     pub fn name(self) -> &'static str {
         match self {
             Kind::Brick => "brick",
             Kind::Heights => "heights",
             Kind::Coarse => "coarse",
+            Kind::CoarseHeights => "coarseheights",
         }
     }
     /// The set (folder, licence) an object of this kind is in.
     pub fn set(self) -> &'static str {
         match self {
-            Kind::Heights => OPEN,
+            Kind::Heights | Kind::CoarseHeights => OPEN,
             _ => OSM,
         }
     }
@@ -63,6 +73,7 @@ impl Kind {
             Kind::Brick => 1,
             Kind::Heights => 2,
             Kind::Coarse => 3,
+            Kind::CoarseHeights => 4,
         }
     }
     fn of(code: u8) -> Option<Kind> {
@@ -71,6 +82,11 @@ impl Kind {
     pub fn of_name(name: &str) -> Option<Kind> {
         Kind::ALL.into_iter().find(|k| k.name() == name)
     }
+}
+
+/// How long `b` is deflated as an object's payload is.
+pub fn deflated_len(b: &[u8]) -> usize {
+    miniz_oxide::deflate::compress_to_vec(b, 6).len()
 }
 
 /// An object: its kind, its cell, its sections.
@@ -94,7 +110,8 @@ impl Object {
         self.sections.iter().find(|s| &s.0 == tag).map(|s| s.1.as_slice())
     }
 
-    fn payload(&self) -> Vec<u8> {
+    /// The payload before compression (its sections).
+    pub fn payload(&self) -> Vec<u8> {
         let mut p = Vec::new();
         for (tag, b) in &self.sections {
             p.extend_from_slice(tag);
@@ -115,7 +132,7 @@ impl Object {
         b.extend_from_slice(&self.cell.j.to_le_bytes());
         b.extend_from_slice(&(p.len() as u64).to_le_bytes());
         b.extend_from_slice(&crate::format::fnv1a(&p).to_le_bytes());
-        b.extend_from_slice(&ruzstd::encoding::compress_to_vec(p.as_slice(), ruzstd::encoding::CompressionLevel::Fastest));
+        b.extend_from_slice(&miniz_oxide::deflate::compress_to_vec(&p, 6));
         b
     }
 
@@ -141,9 +158,7 @@ impl Object {
         if n > 1 << 30 {
             return Err("brick: too big".into());
         }
-        let mut p = Vec::with_capacity(n);
-        let mut dec = ruzstd::decoding::StreamingDecoder::new(&b[HEADER..]).map_err(|e| format!("brick: {e}"))?;
-        std::io::Read::read_to_end(&mut dec, &mut p).map_err(|e| format!("brick: {e}"))?;
+        let p = miniz_oxide::inflate::decompress_to_vec_with_limit(&b[HEADER..], n).map_err(|e| format!("brick: {e:?}"))?;
         if p.len() != n || crate::format::fnv1a(&p) != sum {
             return Err("brick: checksum mismatch (damaged or truncated)".into());
         }
@@ -246,12 +261,22 @@ impl W {
         self.0.extend_from_slice(&(v as u32).to_le_bytes());
     }
     /// Values, with `diff` each less the one before it in its row of `row` (smooth heights
-    /// become small numbers, which compress well).
+    /// become small numbers; integer adds read them back), zigzagged (small of either sign
+    /// become small) and laid out as four byte planes (the high planes of small numbers are
+    /// zeros, which compress to nothing). Measured against neighbour predictors and z-order
+    /// in the design note ("How the ground is coded").
     fn values(&mut self, v: &[i32], row: usize, diff: bool) {
         self.0.push(diff as u8);
-        for (n, &x) in v.iter().enumerate() {
-            let y = if diff && n % row.max(1) != 0 { x.wrapping_sub(v[n - 1]) } else { x };
-            self.0.extend_from_slice(&y.to_le_bytes());
+        let z: Vec<u32> = v
+            .iter()
+            .enumerate()
+            .map(|(n, &x)| {
+                let y = if diff && n % row.max(1) != 0 { x.wrapping_sub(v[n - 1]) } else { x };
+                ((y << 1) ^ (y >> 31)) as u32
+            })
+            .collect();
+        for plane in 0..4 {
+            self.0.extend(z.iter().map(|x| (x >> (8 * plane)) as u8));
         }
     }
 }
@@ -273,7 +298,12 @@ impl R<'_> {
     fn values(&mut self, n: usize, row: usize) -> Result<Vec<i32>, String> {
         let diff = self.take(1)?[0] != 0;
         let b = self.take(n.checked_mul(4).ok_or("brick: bad length")?)?;
-        let mut out: Vec<i32> = b.chunks_exact(4).map(|c| i32::from_le_bytes(c.try_into().unwrap())).collect();
+        let mut out: Vec<i32> = (0..n)
+            .map(|j| {
+                let z = b[j] as u32 | (b[n + j] as u32) << 8 | (b[2 * n + j] as u32) << 16 | (b[3 * n + j] as u32) << 24;
+                ((z >> 1) as i32) ^ -((z & 1) as i32)
+            })
+            .collect();
         if diff {
             for k in 1..out.len() {
                 if k % row.max(1) != 0 {
@@ -498,6 +528,71 @@ pub fn join_ground(mes: &IntLattice, carve: &IntLattice, over: &Overrides) -> Re
     Ok(l)
 }
 
+fn varint(out: &mut Vec<u8>, mut v: u64) {
+    while v >= 0x80 {
+        out.push(v as u8 | 0x80);
+        v >>= 7;
+    }
+    out.push(v as u8);
+}
+
+fn read_varint(b: &[u8], at: &mut usize) -> Result<u64, String> {
+    let mut v = 0u64;
+    for shift in (0..64).step_by(7) {
+        let x = *b.get(*at).ok_or("brick: carving cut short")?;
+        *at += 1;
+        v |= ((x & 0x7f) as u64) << shift;
+        if x < 0x80 {
+            return Ok(v);
+        }
+    }
+    Err("brick: bad number in the carving".into())
+}
+
+/// The carving as zero runs (it is zero away from the roads: 0.5 % of the coast road's
+/// nodes are carved): over its nodes in order (tiles as listed, each row by row), the
+/// number of zeros before each carved node, then its value zigzagged, both as varints;
+/// the zeros at the end last. Its nodes are the heights' (`same_nodes`).
+pub fn carve_runs(c: &IntLattice) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut zeros = 0u64;
+    for v in c.tiles.iter().flat_map(|t| t.2.iter()) {
+        if *v == 0 {
+            zeros += 1;
+        } else {
+            varint(&mut out, zeros);
+            varint(&mut out, ((v << 1) ^ (v >> 31)) as u32 as u64);
+            zeros = 0;
+        }
+    }
+    varint(&mut out, zeros);
+    out
+}
+
+/// The carving back from its runs, on the nodes of `like` (the heights).
+pub fn carve_of_runs(b: &[u8], like: &IntLattice) -> Result<IntLattice, String> {
+    let n: usize = like.tiles.iter().map(|t| t.2.len()).sum();
+    let mut flat = Vec::with_capacity(n);
+    let mut at = 0;
+    loop {
+        let zeros = read_varint(b, &mut at)? as usize;
+        if flat.len() + zeros > n {
+            return Err("brick: carving longer than its ground".into());
+        }
+        flat.resize(flat.len() + zeros, 0i32);
+        if at == b.len() {
+            break;
+        }
+        let z = read_varint(b, &mut at)? as u32;
+        flat.push(((z >> 1) as i32) ^ -((z & 1) as i32));
+    }
+    if flat.len() != n {
+        return Err("brick: carving shorter than its ground".into());
+    }
+    let mut it = flat.into_iter();
+    Ok(IntLattice { geometry: like.geometry, tiles: like.tiles.iter().map(|t| (t.0, t.1, it.by_ref().take(t.2.len()).collect())).collect() })
+}
+
 pub fn overrides_bytes(o: &Overrides) -> Vec<u8> {
     let mut b = Vec::with_capacity(4 + 12 * o.len());
     b.extend_from_slice(&(o.len() as u32).to_le_bytes());
@@ -525,6 +620,156 @@ pub fn overrides_of(b: &[u8]) -> Result<Overrides, String> {
 pub fn split_dense(fin: &Dense, mes: &Dense, b: [f64; 4], q: fn(f32) -> i32) -> Result<(Crop, Crop), String> {
     let (cf, m) = (Crop::of(fin, b, q), Crop::of(mes, b, q));
     Ok((cf.zip(&m, |f, m| if f == NONE_Q || m == NONE_Q { f } else { f.wrapping_sub(m) })?, m))
+}
+
+// ---- Lists ---------------------------------------------------------------------------
+
+const LIST_MAGIC: &[u8; 8] = b"M7BLIST\0";
+const INDEX_MAGIC: &[u8; 8] = b"M7BINDX\0";
+/// The index's name under the format's folder.
+pub const INDEX: &str = "index.m7i";
+/// The level of the cells that have a list (about 300 km, the frames' cells).
+pub const LIST_LEVEL: u8 = crate::geo::FRAME_LEVEL;
+
+/// A row of a list: an object (its cell's number, its kind, its checksum).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Row {
+    pub id: u64,
+    pub kind: Kind,
+    pub sum: u64,
+}
+
+impl Row {
+    pub fn cell(&self) -> Cell {
+        Cell::from_id(self.id).expect("a list's rows are cells")
+    }
+    pub fn path(&self) -> String {
+        path(self.kind, self.cell(), self.sum)
+    }
+}
+
+/// The first and last leaf numbers under a cell: every cell inside it has its number in
+/// this range, every other cell outside it (S2's `range_min`, `range_max`).
+pub fn id_range(c: Cell) -> (u64, u64) {
+    let id = c.id();
+    let lsb = id & id.wrapping_neg();
+    (id - (lsb - 1), id + (lsb - 1))
+}
+
+/// The objects under one level-5 cell, sorted by (cell number, kind).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct List {
+    pub rows: Vec<Row>,
+}
+
+impl List {
+    /// The path of `c`'s list (a level-5 cell).
+    pub fn path(c: Cell) -> String {
+        format!("{OSM}/{}/{}.list", c.level, c.token())
+    }
+
+    pub fn of(mut rows: Vec<Row>) -> List {
+        rows.sort();
+        rows.dedup_by_key(|r| (r.id, r.kind));
+        List { rows }
+    }
+
+    pub fn to_bytes(&self) -> Vec<u8> {
+        let mut b = LIST_MAGIC.to_vec();
+        b.extend_from_slice(&1u32.to_le_bytes());
+        b.extend_from_slice(&(self.rows.len() as u32).to_le_bytes());
+        for r in &self.rows {
+            b.extend_from_slice(&r.id.to_le_bytes());
+            b.push(r.kind.code());
+            b.extend_from_slice(&r.sum.to_le_bytes());
+        }
+        b
+    }
+
+    pub fn from_bytes(b: &[u8]) -> Result<List, String> {
+        if b.len() < 16 || &b[..8] != LIST_MAGIC || u32::from_le_bytes(b[8..12].try_into().unwrap()) != 1 {
+            return Err("not a 7m brick list".into());
+        }
+        let n = u32::from_le_bytes(b[12..16].try_into().unwrap()) as usize;
+        if b.len() != 16 + 17 * n {
+            return Err("brick list: cut short or too long".into());
+        }
+        let mut rows = Vec::with_capacity(n);
+        for k in 0..n {
+            let r = &b[16 + 17 * k..16 + 17 * (k + 1)];
+            let id = u64::from_le_bytes(r[..8].try_into().unwrap());
+            Cell::from_id(id).ok_or("brick list: a row of no cell")?;
+            rows.push(Row { id, kind: Kind::of(r[8]).ok_or(format!("brick list: unknown kind {}", r[8]))?, sum: u64::from_le_bytes(r[9..17].try_into().unwrap()) });
+        }
+        if rows.windows(2).any(|w| (w[0].id, w[0].kind) >= (w[1].id, w[1].kind)) {
+            return Err("brick list: rows out of order".into());
+        }
+        Ok(List { rows })
+    }
+
+    /// The rows of `c`'s section (every object in cell `c` or below it), and the rest: one
+    /// unbroken run of the table and what is round it.
+    pub fn split(&self, c: Cell) -> (List, List) {
+        let (lo, hi) = id_range(c);
+        let a = self.rows.partition_point(|r| r.id < lo);
+        let b = self.rows.partition_point(|r| r.id <= hi);
+        let mut rest = self.rows[..a].to_vec();
+        rest.extend_from_slice(&self.rows[b..]);
+        (List { rows: self.rows[a..b].to_vec() }, List { rows: rest })
+    }
+
+    /// Two sorted tables as one: where both have a row of the same cell and kind, `newer`'s.
+    pub fn merge(&self, newer: &List) -> List {
+        let mut out = Vec::with_capacity(self.rows.len() + newer.rows.len());
+        let (mut a, mut b) = (self.rows.iter().peekable(), newer.rows.iter().peekable());
+        loop {
+            match (a.peek(), b.peek()) {
+                (Some(x), Some(y)) => match (x.id, x.kind).cmp(&(y.id, y.kind)) {
+                    std::cmp::Ordering::Less => out.push(*a.next().unwrap()),
+                    std::cmp::Ordering::Greater => out.push(*b.next().unwrap()),
+                    std::cmp::Ordering::Equal => {
+                        a.next();
+                        out.push(*b.next().unwrap());
+                    }
+                },
+                (Some(_), None) => out.push(*a.next().unwrap()),
+                (None, Some(_)) => out.push(*b.next().unwrap()),
+                (None, None) => break,
+            }
+        }
+        List { rows: out }
+    }
+
+    /// A section baked anew put in: every row of section `c` replaced by `section`'s (an
+    /// object the new bake no longer makes goes with its row).
+    pub fn replace(&self, c: Cell, section: &List) -> List {
+        self.split(c).1.merge(section)
+    }
+}
+
+/// The index: the level-5 cells that have a list, sorted.
+pub fn index_bytes(cells: &[Cell]) -> Vec<u8> {
+    let mut ids: Vec<u64> = cells.iter().map(|c| c.id()).collect();
+    ids.sort();
+    ids.dedup();
+    let mut b = INDEX_MAGIC.to_vec();
+    b.extend_from_slice(&1u32.to_le_bytes());
+    b.extend_from_slice(&(ids.len() as u32).to_le_bytes());
+    for id in ids {
+        b.extend_from_slice(&id.to_le_bytes());
+    }
+    b
+}
+
+pub fn index_of(b: &[u8]) -> Result<Vec<Cell>, String> {
+    if b.len() < 16 || &b[..8] != INDEX_MAGIC || u32::from_le_bytes(b[8..12].try_into().unwrap()) != 1 {
+        return Err("not a 7m brick index".into());
+    }
+    let n = u32::from_le_bytes(b[12..16].try_into().unwrap()) as usize;
+    if b.len() != 16 + 8 * n {
+        return Err("brick index: cut short or too long".into());
+    }
+    b[16..].chunks_exact(8).map(|c| Cell::from_id(u64::from_le_bytes(c.try_into().unwrap())).ok_or("brick index: not a cell".to_string())).collect()
 }
 
 #[cfg(test)]
@@ -610,5 +855,63 @@ mod tests {
         let mut e = back.empty_dense();
         back.paste(&mut e, from_cm).unwrap();
         assert_eq!(e, df);
+    }
+
+    #[test]
+    fn lists_split_into_sections_and_merge_back() {
+        let top = Cell::of_latlon(37.98, 14.23, LIST_LEVEL);
+        // every level-13 cell of two level-9 cells, a brick and its heights each, and a
+        // coarse object per level-11 cell
+        let nines: Vec<Cell> = top.children(4).skip(100).take(2).collect();
+        let mut rows = Vec::new();
+        for (n, c9) in nines.iter().enumerate() {
+            for c in c9.children(4) {
+                rows.push(Row { id: c.id(), kind: Kind::Brick, sum: n as u64 + 1 });
+                rows.push(Row { id: c.id(), kind: Kind::Heights, sum: 7 });
+            }
+            for c in c9.children(2) {
+                rows.push(Row { id: c.id(), kind: Kind::Coarse, sum: 9 });
+            }
+        }
+        rows.reverse();
+        let list = List::of(rows);
+        assert_eq!(List::from_bytes(&list.to_bytes()).unwrap(), list);
+        // a section is one run of rows, and only its own
+        let (a, rest) = list.split(nines[0]);
+        assert_eq!(a.rows.len(), 2 * 256 + 16);
+        assert!(a.rows.iter().all(|r| nines[0].contains(r.cell())));
+        assert!(rest.rows.iter().all(|r| !nines[0].contains(r.cell())));
+        assert_eq!(rest.merge(&a), list);
+        assert_eq!(a.merge(&rest), list);
+        // the newer bake's row wins; a section baked anew replaces its rows
+        let mut newer = a.clone();
+        newer.rows[0].sum = 42;
+        newer.rows.pop();
+        let m = list.merge(&newer);
+        assert_eq!(m.rows.len(), list.rows.len());
+        assert_eq!(m.rows.iter().find(|r| (r.id, r.kind) == (newer.rows[0].id, newer.rows[0].kind)).unwrap().sum, 42);
+        let r = list.replace(nines[0], &newer);
+        assert_eq!(r.rows.len(), list.rows.len() - 1);
+        // damage is refused
+        let mut b = list.to_bytes();
+        b.truncate(b.len() - 1);
+        assert!(List::from_bytes(&b).is_err());
+        assert_eq!(index_of(&index_bytes(&[top, top])).unwrap(), vec![top]);
+    }
+
+    #[test]
+    fn carving_runs_read_back() {
+        let like = IntLattice { geometry: (0.0, 0.0, 2.0, 32, 32, 16), tiles: vec![(0, 0, vec![5; 256]), (1, 1, vec![7; 256])] };
+        let mut c = like.clone();
+        for t in &mut c.tiles {
+            t.2.iter_mut().for_each(|v| *v = 0);
+        }
+        c.tiles[0].2[3] = -40;
+        c.tiles[1].2[0] = 1189;
+        c.tiles[1].2[255] = i32::MIN + 1;
+        let b = carve_runs(&c);
+        assert!(b.len() < 20, "{}", b.len());
+        assert_eq!(carve_of_runs(&b, &like).unwrap(), c);
+        assert!(carve_of_runs(&b[..b.len() - 1], &like).is_err());
     }
 }

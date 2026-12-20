@@ -27,7 +27,7 @@
 //! `--world AREA` bakes an area of the world scene (`bake::spec::WORLD`): its scene's spec
 //! in the world frame (`geo::Tangent`), from the scene's data folder, written as one file
 //! (default `assets/scenes/world-AREA.m7scene`). With `--region`, only that region of it
-//! (its box in the scene's own metres), as `world-REGION.m7scene`. A whole area's bake also writes its ground
+//! (its box in the scene's own metres), as `world-REGION.m7scene`. A world bake, whole or a region, also writes its ground
 //! as measured beside the scene (`world-AREA.heights`, `bake::Baked::heights`), for its
 //! scene bricks' sets of files (`7m --bake-world ... --world-format v11`).
 //! `--cut-world WORLD-AREA.m7scene OUT_DIR` cuts a baked world area into its felt tiles

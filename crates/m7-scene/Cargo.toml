@@ -20,5 +20,7 @@ ron = "0.12"
 image = { version = "0.25", default-features = false, features = ["jpeg"] }
 # Deflate-compressed GeoTIFF tiles (the Copernicus panorama DEM); already in Bevy's tree.
 miniz_oxide = "0.8"
-# (already in the build through bevy: its encoder makes the v11 bricks' zstd frames)
+
+[dev-dependencies]
+# (the heights_size example measures zstd beside deflate; already in the build through bevy)
 ruzstd = "0.9"
