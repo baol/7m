@@ -3382,7 +3382,8 @@ reach of the side roads).
     0.50 m (`low`) at most. Against the terrain mesh as built, on `low`: 12 337 trees as
     placed (10 646 on coarse or lowered ground) as far over it as over the lattice; every
     foot that reached under the lattice reaches under the mesh (1357 wall foot columns on
-    natural ground, 660 prop foot vertices, 24 shelter posts); nothing of a prop above its
+    natural ground, 660 prop foot vertices, 24 shelter posts; 20 posts with the posts
+    under the footprint, on scene pack 5's bake, 8 of them on coarse or lowered ground); nothing of a prop above its
     foot moves. On full geometry also the ground under tufts beyond a road's strip. Not
     tested: hillside crowns (set on the drawn surface by construction), building feet
     beyond what the wall columns show, skid marks.
