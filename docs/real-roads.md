@@ -524,9 +524,11 @@ etna`, then `7m --bake-world`); it is not a scene of its own in the game's scene
   `data/panorama/copernicus/`.
 - No orthophotos: widths come from OSM tags and class defaults.
 
-`tools/fetch-data.sh` does not know this area yet: the files above are fetched by hand
-(the TINITALY archive and the Copernicus tile with curl, the OSM files by sending each
-query to the Overpass API).
+`tools/fetch-data.sh etna` fetches them (`tools/data-manifest.txt` lists their sizes,
+checksums, sources and licences; the OSM files from the Overpass API with the queries in
+git); the TINITALY archive is then unpacked where it lies
+(`unzip -n data/etna/tinitaly/w41510_s10.zip -d data/etna/tinitaly/`), which the script
+says when it is done.
 
 **Scene settings** (`bake/spec.rs`, `ETNA`; the world area `etna` in `WORLD`). The route
 is the ways numbered SP92 (OSM names the first part Via Cassone); at Rifugio Sapienza the

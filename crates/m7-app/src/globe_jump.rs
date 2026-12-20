@@ -313,7 +313,16 @@ pub fn land(
             q
         }
         None => {
-            let _ = sim.set_start(&at_words(p, 0.0));
+            // (no road, and no ground there either: out at sea)
+            if let Err(e) = sim.set_start(&at_words(p, 0.0)) {
+                let m = format!("{e}: the car is back at the area's start");
+                warn!("globe: {m}");
+                globe.said = Some(m);
+                globe.shot = None;
+                sim.start_at = None;
+                sim.reset_to_start();
+                return;
+            }
             info!(
                 "globe: no road within {ROAD_REACH:.0} m of the place: the car is on the ground there, {:.1} s after the jump",
                 now - since

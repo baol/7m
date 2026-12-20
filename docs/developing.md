@@ -256,7 +256,10 @@ colour where they are in the cloud and in another where they are on this machine
   bucket's `v10/` beside the areas there (Cloudflare R2, `rattonero-gt`; its public access
   and CORS are set in Cloudflare's dashboard): the bucket's directories fetched and merged
   with the area's (`7m --merge-world ... --directories-only`), the objects it lacks
-  uploaded, then the licence, the directories and their lists last; with the R2 keys
+  uploaded and read back through the public address, then the licence, the directories,
+  their lists and the index last (also when only their Cache-Control in the bucket is
+  wrong), read back through the S3 endpoint, since the public address may serve an older
+  copy of a fixed name; with the R2 keys
   (`R2_*` or `S3_ACCESS_KEY_ID` / `S3_SECRET_ACCESS_KEY`) from the environment or from a
   keys file on the uploading machine (`M7_WORLD_KEYS`, mode 600, never in git);
   `tools/test-publish-world.sh` (needs the built `7m`) runs the script against a local

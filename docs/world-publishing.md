@@ -30,9 +30,14 @@ A name that is not one of these is refused before anything is read: no other fol
 ### 1.0 One folder per map format, every area in it
 
 The objects live under one folder per map format: `<base>/v10/<level>/<name>`, where 10 is
-the scene file format's version (`m7_scene::format::VERSION`); the folder's name is made
+the world objects' version (`m7_scene::world::WORLD_VERSION`); the folder's name is made
 from that constant (`m7_scene::world::version_folder`), so a build reads the folder of its
-own format, and a later format's objects go beside it in `v11/`. Every area of a format is
+own format, and a later format's objects go beside it in `v11/`. The version goes up when
+the bytes of any kind of object in the folder change: the scene cut into tiles and
+directories (the scene format, `m7_scene::format::VERSION`, 10 today as well), the
+meshfile, the pictures from above and their lists, the areas' parts and the index. A
+folder or an address naming another version (`.../v9`) is refused up front with the
+version this build reads. Every area of a format is
 in that one folder (the coast road `tusa-cefalu`, the Busa, Etna next), and the game and
 the globe show them together. The objects of the earlier layout (`f1/`) are not read.
 
@@ -95,26 +100,28 @@ object 0.3 ms, a mid 0.7 ms, a chunk 3.7 ms, a felt tile 27.8 ms.
 
 ### 1.1a Finding the directories, and an object's end
 
-A bucket does not list (2.4), and nothing is an index. `world_fetch::directories` finds
-the directories by name: from the places the game knows to be in the world (`seeds`: the
-world areas' own points, `m7_scene::bake::spec::WORLD`), each one's level-5 cell is asked
-for, then the neighbours of every directory found, until none is new. A neighbour that is
+A bucket does not list (2.4); the folder's index (`index.m7i`, 1.0) names its directories.
+`world_fetch::directories` reads the index first and then every directory it names (one
+it cannot read is left out, logged). Without an index (a folder published before it, a
+404), it finds the directories by name: from the places the game knows to be in the world
+(`seeds`: the world areas' own points, `m7_scene::bake::spec::WORLD`), each one's level-5
+cell is asked for, then the neighbours of every directory found, until none is new. A neighbour that is
 not there answers 404 (checked on the bucket); any other failure of a neighbour is logged
 and taken as none. Without the network (the first directory came from the cache), the
 directories in the cache are used, as found before. From a folder: those in it.
-*The Busa: its two directories and their nine other neighbours, 11 requests a run.*
-*Limits: a directory across a cube face's edge is not a neighbour here (`Cell::neighbours`
-gives none there; the Busa's is on such an edge, 156 km from the nearest ground it has);
-an area that nothing the game knows leads to is not found. A list of the directories that
-exist, one small object, would lift both; not made.*
+*Without the index, the Busa: its two directories and their nine other neighbours, 11
+requests a run. Limits of the walk, which the index lifts: a directory across a cube
+face's edge is not a neighbour (`Cell::neighbours` gives none there; the Busa's is on such
+an edge, 156 km from the nearest ground it has); an area that nothing the game knows leads
+to is not found.*
 
 `world_fetch::tail(rel, n)` gives an object's last bytes: of its file when it is at hand,
 else by a range request (`Range: bytes=-n`, 206; checked on the bucket), unchecked and not
 cached. The globe reads a far or mid object's list of children so (140 bytes of each).
 
 `world_fetch::ready()` says whether the world can be opened without waiting for the
-network (a folder, or the first directory in the cache): the scene key offers the world
-only then. `--scene world` and the globe open it regardless.
+network (a folder, or a directory in the cache; the index alone is not enough): the scene
+key offers the world only then. `--scene world` and the globe open it regardless.
 
 ### 1.2 Downloads
 
@@ -246,9 +253,13 @@ bucket's `v10/` beside the areas already there.
    before the next begins.
 5. Only then, one at a time and in this order, the licence, the merged directories, their
    lists, then the index the merge wrote (every directory of the staging folder: the
-   bucket's and the area's), each when its bytes differ from what the bucket holds (the listing's ETag
-   is the MD5 of a single upload), each read back. A directory goes up only after every
-   object it names: a player sees the old world or the new one.
+   bucket's and the area's), each when its bytes differ from what the bucket holds (the
+   listing's ETag is the MD5 of a single upload) or when the bucket's copy has another
+   Cache-Control (its headers asked of the S3 endpoint, `HEAD`), each read back **through the S3 endpoint**:
+   their names are fixed, so the public address may serve an older copy for a while, and
+   Cloudflare's cache takes no notice of a request's `Cache-Control: no-cache`. A
+   directory goes up only after every object it names: a player sees the old world or the
+   new one.
 6. Nothing is deleted. Objects no longer listed stay (removing them is a later tool).
 
 `--dry-run` lists the bucket, fetches and merges the directories, and prints what would go
@@ -290,7 +301,9 @@ every request's SigV4 signature and the payload hash of every upload, pages its 
 five keys at a time (or as many as a test asks), and quotes ETags as `&#34;`, as some S3
 services do; the listing's fields in R2's order, Size before ETag, which
 the script reads in any order. Checked: the order (each level whole, then the licence and
-the directories, then their lists, then the index), every key under `v10/`, Cache-Control by key, the licence's bytes, nothing uploaded twice (three
+the directories, then their lists, then the index), every key under `v10/`, Cache-Control by key, the licence's bytes, the fixed names read back through the
+endpoint and the other objects through the public address, a fixed name held with the
+right bytes but another Cache-Control uploaded again alone, nothing uploaded twice (three
 pages listed), a new chunk and a changed directory uploaded with the chunk first, a damaged
 read-back stopping the run before the directories, a held object of another size stopping
 it before any upload, `--dry-run` writing nothing, a wrong secret refused at the listing and
@@ -321,10 +334,19 @@ directories; every stored object equal to the folder's; a second run uploaded no
 
 `rattonero-gt` on Cloudflare R2, endpoint
 `https://7ad8be97d9e8197aa41097f9dfe2f775.r2.cloudflarestorage.com`, public address
-`https://bricks.gt.rattonero.com`. Checked on 20 December 2026: the public address answers
-(404 for keys not there, which `world_fetch::directories` takes as no directory); nothing
-is published yet. To check after the first publication: an object's Cache-Control and
-bytes through the public address, `Access-Control-Allow-Origin: *` on a request from
+`https://bricks.gt.rattonero.com`. As of 20 December 2026 its `v10/` holds the coast road
+(`tusa-cefalu`), the Busa and Etna, with their merged directories and lists, the index
+naming every directory, and the licence: 11,861 objects. The public address answers 404
+for keys not there, which `world_fetch::directories` takes as no directory.
+
+Read through the public address on 20 December 2026 (`curl -sI`, twice each: the index, a
+directory, a list, the licence, a felt brick): every answer said `cf-cache-status:
+DYNAMIC`, so Cloudflare's edge does not keep these objects today and every read comes
+from the bucket. The index answered `Cache-Control: public, max-age=31536000, immutable`,
+not the five minutes of the rules above; the next publication uploads it again with the
+right one (2.2, step 5). The game itself asks for
+the index once a run with its ETag and does not go by its Cache-Control; a browser (the
+web build) would. To check still: `Access-Control-Allow-Origin: *` on a request from
 another origin, and anonymous listing refused.
 
 ### 2.5 Published before
@@ -367,7 +389,7 @@ Decided: uploads with curl, the bucket `rattonero-gt` on Cloudflare R2 read at
 uploading machine, and a cache limit of 4 GB (1.3: how much of a player's disk the game may
 fill with world objects before it deletes the oldest).
 
-Open: the first publication to this bucket, of a bake from `15a1d52` or later.
+Published: the coast road, the Busa and Etna in `v10/` (2.4).
 
 ## 5. The game and the bucket
 

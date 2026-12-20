@@ -20,8 +20,9 @@ pub enum SceneId {
     CefaluTown,
     /// The Busa between Riva del Garda and Arco (the SS45bis).
     Busa,
-    /// The world scene: baked S2 objects in a folder (`world_store`), not a single file.
-    /// For now the Busa again, baked by `m7-bake --world busa` and `7m --bake-world`.
+    /// The world scene: the bricks of every world area (the coast road, the Busa, Etna)
+    /// in one folder or bucket (`world_store`), not a single file; opened in one area at a
+    /// time (`m7_scene::bake::spec::WORLD`'s first there, or the one a jump goes to).
     World,
 }
 

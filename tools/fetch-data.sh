@@ -3,10 +3,11 @@
 # (see docs/real-roads.md, "Getting the scene data"). Every file is listed, with its size, sha256,
 # source and licence, in tools/data-manifest.txt.
 #
-#   tools/fetch-data.sh [options] tusa-cefalu|busa|all|globe
+#   tools/fetch-data.sh [options] tusa-cefalu|busa|etna|all|globe
 #
+# etna: a world area, not a scene of its own (`m7-bake --world etna`, docs/real-roads.md).
 # globe: not a scene, the two Natural Earth files the world scene's globe is packed from
-# (docs/developing.md, "The world scene's globe"); `all` is the scenes only.
+# (docs/developing.md, "The world scene's globe"); `all` is the scenes and etna.
 #
 #   --dry-run              list what would be fetched and the total size; no network
 #   --check                verify what is on disk (size and sha256); no network
@@ -17,8 +18,8 @@
 #                          zips work as they are), or an http(s):// or file:// URL of an
 #                          archive. May be given more than once.
 #
-# busa takes its roads and buildings from the Overpass API, with the queries in
-# data/busa/*.overpassql: they ask for the map as it was when the scene was made. The
+# busa and etna take their roads and buildings from the Overpass API, with the queries in
+# data/busa/*.overpassql and data/etna/*.overpassql: they ask for the map as it was when the scene was made. The
 # service is often busy: the script waits and tries again, and a later run takes up where
 # this one stopped. The baker checks what was fetched (osm_content in window.json).
 #
@@ -56,10 +57,10 @@ while [ $# -gt 0 ]; do
     shift
 done
 case "$scene" in
-    tusa-cefalu|busa|globe) scenes="$scene" ;;
-    all) scenes="tusa-cefalu busa" ;;
-    "") echo "fetch-data: which scene? tusa-cefalu, busa or all (or globe)" >&2; usage ;;
-    *) die "unknown scene '$scene' (known: tusa-cefalu, busa, all, globe)" ;;
+    tusa-cefalu|busa|etna|globe) scenes="$scene" ;;
+    all) scenes="tusa-cefalu busa etna" ;;
+    "") echo "fetch-data: which scene? tusa-cefalu, busa, etna or all (or globe)" >&2; usage ;;
+    *) die "unknown scene '$scene' (known: tusa-cefalu, busa, etna, all, globe)" ;;
 esac
 [ -f "$manifest" ] || die "$manifest is missing"
 
@@ -86,6 +87,7 @@ matches() {
 for s in $scenes; do
     case "$s" in
         busa) in_git="window.json osm_water.json osm.overpassql osm_extra.overpassql" ;;
+        etna) in_git="window.json osm.overpassql osm_extra.overpassql" ;;
         globe) in_git="" ;;
         *) in_git="window.json osm.json" ;;
     esac
@@ -181,12 +183,17 @@ EOF
 Then bake (from the repository root; output goes to assets/scenes/, where the game looks):
 EOF
     for s in $scenes; do
-        printf '  cargo run --release -p m7-scene --bin m7-bake -- --scene %-12s # -> assets/scenes/%s.m7scene\n' "$s" "$s"
+        case "$s" in
+            etna) printf '  unzip -n data/etna/tinitaly/w41510_s10.zip -d data/etna/tinitaly/   # the elevation model the bake reads\n'
+                  printf '  cargo run --release -p m7-scene --bin m7-bake -- --world etna data/etna world-etna.m7scene   # a world area (docs/real-roads.md)\n' ;;
+            *) printf '  cargo run --release -p m7-scene --bin m7-bake -- --scene %-12s # -> assets/scenes/%s.m7scene\n' "$s" "$s" ;;
+        esac
     done
     cat <<EOF
 Without the orthophoto tiles the tusa-cefalu bake takes the orthophoto measurements from
-crates/m7-scene/measurements/<scene>.txt and gives the same bytes. The busa bake stops if
-an OpenStreetMap file is not what the scene was made from (osm_content in its window.json).
+crates/m7-scene/measurements/<scene>.txt and gives the same bytes. The busa and etna bakes
+stop if an OpenStreetMap file is not what the scene was made from (osm_content in its
+window.json).
 The game also finds scenes in \$M7_SCENES/ or scenes/ in the user folder (see
 docs/manual.md, "Where your files live").
 EOF

@@ -10,7 +10,8 @@
   its MD5 as the ETag. Listings come five keys a page, so paging is exercised (DIR/page
   holds another page size, if present); fields in R2's order (Key, Size, LastModified, ETag, StorageClass); ETags are quoted as &#34; (as some S3 services
   quote them). A storage-class header, if a PUT sends one, is kept in its record.
-- /public/KEY: anyone reads (GET), with the Cache-Control and ETag it was put with.
+- /public/KEY: anyone reads (GET, logged to DIR/public.log), with the Cache-Control and
+  ETag it was put with. A GET through the endpoint answers with them too.
 - The objects are kept under DIR; PUTs are logged in order to DIR/put.log.
 - DIR/damage holds a key (if present): that object is read back with one byte changed.
 """
@@ -118,6 +119,28 @@ class Handler(BaseHTTPRequestHandler):
             f.write(key + "\n")
         self.reply(200, headers=[("ETag", '"%s"' % hashlib.md5(body).hexdigest())])
 
+    def do_HEAD(self):
+        # An object's headers through the endpoint (signed): no body.
+        raw_path, _ = self.split()
+        if not raw_path.startswith("/%s/" % BUCKET):
+            return self.reply(404)
+        if not self.authorised("HEAD"):
+            return
+        key = urllib.parse.unquote(raw_path[len(BUCKET) + 2:])
+        p = path_of(key)
+        if not os.path.isfile(p):
+            self.send_response(404)
+            self.send_header("Content-Length", "0")
+            return self.end_headers()
+        with open(os.path.join(DIR, "head.log"), "a") as f:
+            f.write(key + "\n")
+        meta = json.load(open(p + ".meta"))
+        self.send_response(200)
+        self.send_header("Cache-Control", meta["cache_control"])
+        self.send_header("ETag", '"%s"' % meta["etag"])
+        self.send_header("Content-Length", str(os.path.getsize(p)))
+        self.end_headers()
+
     def do_GET(self):
         raw_path, raw_query = self.split()
         if raw_path.startswith("/public/"):
@@ -125,6 +148,8 @@ class Handler(BaseHTTPRequestHandler):
             p = path_of(key)
             if not os.path.isfile(p):
                 return self.reply(404)
+            with open(os.path.join(DIR, "public.log"), "a") as f:
+                f.write(key + "\n")
             body = bytearray(open(p, "rb").read())
             meta = json.load(open(p + ".meta"))
             damage = os.path.join(DIR, "damage")
@@ -140,7 +165,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(404, b"<Error><Code>NoSuchKey</Code></Error>")
             with open(os.path.join(DIR, "get.log"), "a") as f:
                 f.write(urllib.parse.unquote(raw_path[len(BUCKET) + 2:]) + "\n")
-            return self.reply(200, open(p, "rb").read(), [("ETag", '"%s"' % json.load(open(p + ".meta"))["etag"])])
+            meta = json.load(open(p + ".meta"))
+            return self.reply(200, open(p, "rb").read(), [("Cache-Control", meta["cache_control"]), ("ETag", '"%s"' % meta["etag"])])
         if raw_path not in ("/%s" % BUCKET, "/%s/" % BUCKET):
             return self.reply(404)
         if not self.authorised("GET"):
