@@ -1,8 +1,10 @@
 //! The coast road's timed run in the world (`road_course`): a band painted across the
-//! carriageway at the start line, at each split and at the finish line, and a gate over
-//! the road at the start and at the finish: two posts beyond the verges and a plain
-//! banner between them, green at the start, chequered at the finish. Plain surfaces, no
-//! lettering. Built in code into the streamed chunks, as the parked vehicles are
+//! carriageway at the start line, at each split and at the finish line, a gate over the
+//! road at the start and at the finish: two posts beyond the verges and a plain banner
+//! between them, green at the start, chequered at the finish, and the start box's four
+//! sides painted on the road before the start line (its column of light, its START board
+//! and its minimap dot are the lot's challenges', `world`, placed by `start_box`). Built
+//! in code into the streamed chunks, as the parked vehicles are
 //! (`road_view::build_chunk`), from the course as it is found in the scene: a rebake that
 //! moves a point moves its marks with it.
 //!
@@ -60,30 +62,63 @@ const BLACK: [f32; 4] = [0.08, 0.08, 0.09, 1.0];
 const SPLIT_YELLOW: [f32; 4] = [0.93, 0.78, 0.18, 1.0];
 const POST_GREY: [f32; 4] = [0.55, 0.56, 0.58, 1.0];
 
-/// The course's lines in this scene (none off the coast road's scene), found once per
-/// scene.
-pub fn marks(road: &RoadScene) -> Arc<Vec<Mark>> {
-    static CACHE: Mutex<Vec<(usize, Arc<Vec<Mark>>)>> = Mutex::new(Vec::new());
+/// The start box as drawn: its middle on the road (world x, y, z: the column of light's
+/// foot and the minimap's dot) and its turn (`courses::Course::box_yaw`), and the START
+/// board's foot and turn (`world`'s board, read by a driver heading +Z at turn 0), if a
+/// clear spot was found for it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct StartBox {
+    pub mid: [f64; 3],
+    pub yaw: f64,
+    pub board: Option<([f64; 3], f32)>,
+}
+
+/// The course as drawn in a scene: its lines, and its start box.
+#[derive(Debug, Default)]
+pub struct Drawn {
+    pub marks: Vec<Mark>,
+    pub start_box: Option<StartBox>,
+}
+
+/// The START board stands at least this far beyond the edge of the formation (asphalt,
+/// verge, kerbed pavement) beside the start box's far side [m] (a choice: as the gate's
+/// posts, `post_offsets`), moved out by up to `POST_SEARCH` until it is off every other
+/// road and `BOARD_CLEAR` from every building and wall; on the right-hand side for the
+/// run's way, else on the left, else not at all.
+pub const BOARD_OUT: f64 = POST_OUT;
+/// ... its foot's distance from a building's or a wall's line [m] (a choice: half the
+/// board's 2.5 m width and a little).
+pub const BOARD_CLEAR: f64 = 1.5;
+/// The start box's painted sides' width [m] (as the Scrub Loop's box).
+pub const BOX_LINE: f64 = 0.3;
+
+/// The course's lines and start box in this scene (none off the coast road's scene),
+/// found once per scene.
+pub fn marks(road: &RoadScene) -> Arc<Drawn> {
+    static CACHE: Mutex<Vec<(usize, Arc<Drawn>)>> = Mutex::new(Vec::new());
     let key = Arc::as_ptr(&road.terrain) as usize;
     if let Some((_, v)) = CACHE.lock().unwrap().iter().find(|(k, _)| *k == key) {
         return v.clone();
     }
     let v = Arc::new(
         match crate::road_course::resolve(&road.scene, &road.terrain) {
-            Ok(r) => std::iter::once(Mark {
-                s: r.start.s,
-                kind: Kind::Start,
-            })
-            .chain(r.splits.iter().map(|p| Mark {
-                s: p.s,
-                kind: Kind::Split,
-            }))
-            .chain([Mark {
-                s: r.finish.s,
-                kind: Kind::Finish,
-            }])
-            .collect(),
-            Err(_) => Vec::new(),
+            Ok(r) => Drawn {
+                marks: std::iter::once(Mark {
+                    s: r.start.s,
+                    kind: Kind::Start,
+                })
+                .chain(r.splits.iter().map(|p| Mark {
+                    s: p.s,
+                    kind: Kind::Split,
+                }))
+                .chain([Mark {
+                    s: r.finish.s,
+                    kind: Kind::Finish,
+                }])
+                .collect(),
+                start_box: Some(start_box(&road.scene, &road.terrain, &r)),
+            },
+            Err(_) => Drawn::default(),
         },
     );
     let mut c = CACHE.lock().unwrap();
@@ -92,6 +127,92 @@ pub fn marks(road: &RoadScene) -> Arc<Vec<Mark>> {
     }
     c.push((key, v.clone()));
     v
+}
+
+/// Where the start box and its board are drawn (`StartBox`).
+pub fn start_box(
+    scene: &m7_scene::Scene,
+    t: &SceneTerrain,
+    r: &crate::road_course::Resolved,
+) -> StartBox {
+    use crate::road_course::{box_middle, BOX_SIDE, HOME_BACK};
+    let (m, yaw) = box_middle(t, r);
+    let y = t
+        .nearest_on(0, m[0], m[1])
+        .map_or(t.height_at_bare(m[0], m[1]), |(s, d, _)| {
+            surface_y(t, s, d, m)
+        });
+    // The board: level with the box's far side, beyond the formation's edge, the
+    // right-hand one for the run's way first (the route's left for a run against its
+    // direction).
+    let s = r.start.s - r.dir * (HOME_BACK - 0.5 * BOX_SIDE);
+    let smp = sample(t, s);
+    let right = usize::from(r.dir > 0.0);
+    let clear = |q: [f64; 2]| {
+        t.owner_road(q[0], q[1]).is_none_or(|o| o == 0)
+            && !scene.buildings.iter().any(|b| near_line(&b.pts, true, q))
+            && !scene
+                .walls
+                .iter()
+                .filter(|w| w.kind != m7_scene::format::wall::KERB)
+                .any(|w| near_line(&w.pts, false, q))
+    };
+    let board = [right, 1 - right].into_iter().find_map(|k| {
+        let sign = if k == 1 { 1.0 } else { -1.0 };
+        let base = smp.hw[k] + smp.verge + smp.kerb[k] + BOARD_OUT;
+        let mut d = base;
+        while d <= base + POST_SEARCH {
+            let q = [
+                smp.p[0] + smp.n[0] * sign * d,
+                smp.p[1] + smp.n[1] * sign * d,
+            ];
+            if clear(q) {
+                return Some(q);
+            }
+            d += 0.5;
+        }
+        None
+    });
+    // (The board's face looks along +Z at turn 0: turned to look along the road.)
+    let board_turn = yaw.cos().atan2(-yaw.sin()) as f32;
+    StartBox {
+        mid: [m[0], y, m[1]],
+        yaw,
+        board: board.map(|q| ([q[0], t.height_at_bare(q[0], q[1]), q[1]], board_turn)),
+    }
+}
+
+/// Whether `q` lies within `BOARD_CLEAR` of the line through `pts` (`closed`: a
+/// footprint, `q` inside it too).
+fn near_line(pts: &[[f64; 2]], closed: bool, q: [f64; 2]) -> bool {
+    let n = pts.len();
+    // (Far off: not near. A footprint or a wall is a few hundred metres at most.)
+    if n == 0
+        || pts
+            .iter()
+            .all(|p| (p[0] - q[0]).abs().max((p[1] - q[1]).abs()) > 500.0)
+    {
+        return false;
+    }
+    let segs = if closed { n } else { n - 1 };
+    let mut inside = false;
+    for i in 0..segs.max(1) {
+        let (a, b) = (pts[i], pts[(i + 1) % n]);
+        let (dx, dz) = (b[0] - a[0], b[1] - a[1]);
+        let l2 = dx * dx + dz * dz;
+        let f = if l2 > 0.0 {
+            (((q[0] - a[0]) * dx + (q[1] - a[1]) * dz) / l2).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        if (a[0] + f * dx - q[0]).hypot(a[1] + f * dz - q[1]) < BOARD_CLEAR {
+            return true;
+        }
+        if closed && (a[1] > q[1]) != (b[1] > q[1]) && q[0] < a[0] + (q[1] - a[1]) / dz * dx {
+            inside = !inside;
+        }
+    }
+    inside
 }
 
 /// The route's sample a line is drawn at: the timing line's own (`road_course::line`).
@@ -156,9 +277,14 @@ fn surface_y(t: &SceneTerrain, s: f64, d: f64, p: [f64; 2]) -> f64 {
 
 /// The marks whose middle lies in the chunk being built.
 pub(crate) fn draw(tiles: &mut Tiles, road: &RoadScene) {
-    let list = marks(road);
+    let drawn = marks(road);
     let t = road.terrain.as_ref();
-    for m in list.iter() {
+    if let Some(b) = &drawn.start_box {
+        if tiles.near(b.mid[0], b.mid[2], crate::road_course::BOX_SIDE) {
+            box_sides(tiles, t, b);
+        }
+    }
+    for m in drawn.marks.iter() {
         let smp = sample(t, m.s);
         if !tiles.near(smp.p[0], smp.p[1], 0.0) {
             continue;
@@ -210,6 +336,51 @@ fn band(tiles: &mut Tiles, t: &SceneTerrain, m: &Mark) {
                 at(d0, a1),
                 Some(c - Vec3::Y),
             );
+        }
+    }
+}
+
+/// The start box's four sides, painted on the road (draped: a piece every metre or so).
+fn box_sides(tiles: &mut Tiles, t: &SceneTerrain, b: &StartBox) {
+    let h = 0.5 * crate::road_course::BOX_SIDE;
+    let (sn, cs) = b.yaw.sin_cos();
+    // Along the box (the run's way) and across it, world x, z.
+    let (f, n) = ([cs, -sn], [sn, cs]);
+    let pt = |u: f64, v: f64| {
+        [
+            b.mid[0] + f[0] * u + n[0] * v,
+            b.mid[2] + f[1] * u + n[1] * v,
+        ]
+    };
+    let on = |q: [f64; 2]| {
+        let y = t
+            .nearest_on(0, q[0], q[1])
+            .map_or(t.height_at_bare(q[0], q[1]), |(s, d, _)| {
+                surface_y(t, s, d, q)
+            });
+        Vec3::new(q[0] as f32, (y + 1.6 * PAINT_LIFT) as f32, q[1] as f32)
+    };
+    let bld = tiles.at(b.mid[0], b.mid[2], 1);
+    bld.colour = WHITE;
+    let w = 0.5 * BOX_LINE;
+    // Each side from corner to corner, its width inside and outside the box's edge by
+    // halves, the corners' squares filled by the sides along the road.
+    let pieces = (2.0 * h).ceil() as usize;
+    for (along, k) in [(true, -1.0), (true, 1.0), (false, -1.0), (false, 1.0)] {
+        let ext = if along { h + w } else { h - w };
+        for i in 0..pieces {
+            let a = -ext + 2.0 * ext * i as f64 / pieces as f64;
+            let e = -ext + 2.0 * ext * (i + 1) as f64 / pieces as f64;
+            let c = |x: f64, o: f64| {
+                if along {
+                    pt(x, k * h + o)
+                } else {
+                    pt(k * h + o, x)
+                }
+            };
+            let (p0, p1, p2, p3) = (on(c(a, -w)), on(c(e, -w)), on(c(e, w)), on(c(a, w)));
+            let mid = on(c(0.5 * (a + e), 0.0));
+            bld.quad(p0, p1, p2, p3, Some(mid - Vec3::Y));
         }
     }
 }

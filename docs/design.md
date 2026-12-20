@@ -2334,7 +2334,18 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   start key opens the name prompt, and the answer arms it: the yard's cones fade in over
   `CONE_FADE_S` (1 s, a design choice; the loop has no cones and waits the same second)
   and only then is the run `Armed`; leaving the box before that voids the start. An armed yard run starts at
-  the box's exit, a loop run at the line, so a lap is never timed without a start. A
+  the box's exit, a loop run at the line, so a lap is never timed without a start. The
+  coast road's run is started the same way, from a box of the same size on the road
+  (`road_course::box_middle`): its middle 15 m before the start line (`HOME_BACK`, so its
+  far side is 12 m before the line, as the loop's), over the westbound lane, moved
+  towards the centre line until its outer side is 0.3 m inside the asphalt's edge
+  (`BOX_EDGE_IN`; a lane is narrower than the box), and turned with the road
+  (`Course::box_yaw`: the box is tested in its own axes). The car's home, `--at lampare`
+  and the scene's own start are the lane's middle in it. Its START board stands level
+  with the box's far side, 1 m or more beyond the formation, on the right-hand verge, or
+  on the left where houses or walls stand within 1.5 m of it there (at Lampare the left:
+  the houses line the right; `course_view::start_box`). Before a start its readout shows
+  only within 40 m of the box's middle (`SHOW_NEAR`, a choice). A
   cone keeps to its own place's bounds (`layout::place_bounds`: the lot's, the yard's or
   the loop's), so a cone hit in the yard lies where it lands; the yard's challenge cones
   (not the lot's) are out only while a run is armed, running or done, and
@@ -3224,7 +3235,10 @@ reach of the side roads).
 - **Retaining walls.** Where the bare-earth ground 2.5 m beyond the formation edge is
   1.5 m or more above the road edge and rises at least 0.75 per metre between 0.5 and
   2.5 m (a 2 m model smears a vertical face to about that), over 8 m or more (gaps up to
-  5 m closed): a wall at the formation edge, its top level with the ground behind it.
+  5 m closed): a wall at the formation edge, its top level with the ground behind it
+  (the lidar's ground 2.5 m behind, at least 1 m and at most 8 m over the edge), so the
+  earth drawn from its top meets the ground held without a rim (the strip between Via San
+  Giovanni Bosco and the SS113 at Cefalù rises to the SS113's level and no higher).
   The wall goes on where its cut is still held (`terrain::wall_weights`,
   `SceneTerrain::taper_walls`, baked with the other walls): through gaps of up to 12 m
   between two walls (`WALL_BRIDGE`: a vertical cut, no slot of eased ground between two
@@ -3264,7 +3278,17 @@ reach of the side roads).
   rising spread / 0.8 (0.5–3 m). Raised blobs within 150 m of the route (nDSM > 2.5 m,
   40–600 m², short side ≥ 4 m, at least 60 % of the bounding rectangle, at least 35 % of
   the cells planar: second differences of the DSM under 0.35 m) that are clear of roads, rails, decks and OSM
-  buildings become flat or gabled boxes. Trees: local maxima of the canopy height
+  buildings become flat or gabled boxes. An open shelter (a roof on posts) stands on
+  posts under its own footprint (`features::shelter_posts`): one 0.3 m in at each convex
+  corner where the outline turns by more than 35 degrees (`POST_TURN_DEG`, a choice: a
+  12-sided ring is drawn round, an octagon's corners are corners), more along the edges
+  so that none is over 8 m from the next, all at least 2 m apart (`POST_GAP`, a choice;
+  on a roof narrower than that and the insets its width less the insets, 1 m at least, so
+  a bus shelter keeps its four corners), and near the extreme vertices along and across
+  the ridge where fewer than two are left (a sliver, a round ring). On the baked scenes:
+  111 posts under 16 shelters at tusa-cefalu, 2806 under 525 at busa (108 and 2886
+  by the earlier rule, posts at the corners of the rectangle round the footprint, which
+  stood outside an L-shaped roof). Trees: local maxima of the canopy height
   (> 3 m, at least 3 neighbours above half height) with the crown from the height;
   shrubs: one per 3 × 3 cell block at 0.7–3 m; the species from the OSM land cover;
   none on formations, rails, decks or viaducts. Without a surface model the old cover
@@ -3376,7 +3400,8 @@ reach of the side roads).
     0.50 m (`low`) at most. Against the terrain mesh as built, on `low`: 12 337 trees as
     placed (10 646 on coarse or lowered ground) as far over it as over the lattice; every
     foot that reached under the lattice reaches under the mesh (1357 wall foot columns on
-    natural ground, 660 prop foot vertices, 24 shelter posts); nothing of a prop above its
+    natural ground, 660 prop foot vertices, 24 shelter posts; 20 posts with the posts
+    under the footprint, on scene pack 5's bake, 8 of them on coarse or lowered ground); nothing of a prop above its
     foot moves. On full geometry also the ground under tufts beyond a road's strip. Not
     tested: hillside crowns (set on the drawn surface by construction), building feet
     beyond what the wall columns show, skid marks.

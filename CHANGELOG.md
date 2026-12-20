@@ -2,6 +2,30 @@
 
 ## Unreleased
 
+- Scene pack 5 (both scenes rebaked): open shelters stand on posts under their own roof,
+  at its corners and every 8 m or less along its edges, no longer at the corners of a
+  rectangle round it (an L-shaped canopy had posts in the street and in the house); a
+  round or many-sided roof gets a few posts, not one at every corner. Two rows of tables
+  with stools stand under the restaurant's pergola on the beach at Castel di Tusa, and
+  its lean-to over the doors is reed mats and a stretch of green sheet on a beam and four
+  posts, with a board along its front. Kerbs at junctions show their face all along,
+  without the saw-tooth of missing pieces. Where a street crosses the railway on a
+  bridge, the bank's cross wall is as wide as the bank and closed at its ends: no slit to
+  see through and no fin out of the deck's side (Via Nazario Sauro). At the end of a
+  village's retaining wall the ground no longer opens in a wedge to the sky, and the
+  coping's end is closed. Cut walls stand level with the ground they hold, no longer up
+  to 0.5 m over it (beside Via San Giovanni Bosco at Cefalù, km 27.1).
+
+- The coast road's timed run starts as the Scrub Loop's: from a start box on the road at
+  Lampare, a square of white lines under a gold light, 12 m before the start line, with a
+  START board beside it and a gold dot on the minimap. Stop in it, press the start (Y,
+  d-pad down, a wheel's Start run, or the touch menu), give the name to **Who's
+  driving?**, and the clock starts at the line. Driving over the line without a start
+  times nothing, a start lapses once the car is driven 200 m from the box without
+  crossing the line, and the run's panel shows before a start only at the box, no longer from
+  1.5 km away. The coast road's scene now starts in the box, facing west (`--at lampare`
+  and the restart key put the car there too).
+
 - The world scene's bricks now live in one folder per map format (`v10/` at the bucket's
   address and in the download cache), with every baked area in it: the coast road with
   Cefalù and the Busa show together on the globe, and a jump to a place of the other area
