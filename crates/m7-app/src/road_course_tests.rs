@@ -385,6 +385,27 @@ fn a_run_starts_from_the_box_and_none_without_a_start() {
     assert!((run.t0 - t_line).abs() < 0.2, "{} vs {t_line}", run.t0);
 }
 
+/// An armed run driven away from the box instead of over the line lapses once the car is
+/// `ARMED_REACH` from the box: no gold-light-off "armed" readout across the scene, and
+/// coming back over the line later times nothing. Within the reach it stays armed.
+#[test]
+fn an_armed_run_driven_away_lapses() {
+    let Some(r) = road() else { return };
+    let c = resolved(&r);
+    let st = |m: f64| c.start.s + c.dir * m;
+    let mut g = Road::armed(&r);
+    assert_eq!(g.phase(), Some(Phase::Armed));
+    // Back along the road, away from the line: armed while near, then idle.
+    g.go(st(-15.0), st(-150.0), 15.0, -1.8);
+    assert_eq!(g.phase(), Some(Phase::Armed), "150 m back");
+    g.go(st(-150.0), st(-600.0), 15.0, -1.8);
+    assert_eq!(g.phase(), Some(Phase::Idle), "600 m back");
+    assert!(g.shown().is_empty(), "600 m back: {}", g.shown());
+    // Turned round and over the line: nothing timed.
+    g.go(st(-600.0), st(100.0), 20.0, -1.8);
+    assert_ne!(g.phase(), Some(Phase::Running));
+}
+
 /// The game's side on the road: `--at lampare` and the restart key put the car in the
 /// start box before the start line in the westbound lane; the run waits there; a teleport ends a run under
 /// way, and the panel says so; off the scene's course (the lot) there is no coast run.

@@ -35,9 +35,9 @@
 //!   backed into the parking gap.
 //! - The coast road: one way (`Course::one_way`), started as the loop is: once the run
 //!   is armed in its start box (on the road before the start line, turned with the road,
-//!   `Course::box_yaw`), the clock starts as the car crosses the start line going west;
-//!   each split is a line across the road crossed the same way, the finish line ends the
-//!   run.
+//!   `Course::box_yaw`), the clock starts as the car crosses the start line going west
+//!   (an armed run driven `ARMED_REACH` from the box instead is idle again); each split
+//!   is a line across the road crossed the same way, the finish line ends the run.
 //!   A line crossed the other way, or jumped over between two observations (`JUMP`),
 //!   counts for nothing. A split missed (the car never crossed its line) costs no
 //!   seconds (the coast road has no penalties: the clock is the total) and makes the run
@@ -122,6 +122,12 @@ pub const PARK_ANGLE: f64 = 20.0 * std::f64::consts::PI / 180.0;
 /// teleport the run was not told of), not a drive: no line counts across it. (A choice:
 /// 1000 m/s for the longest physics catch-up of a frame, `sim::MAX_CATCH_UP` 0.05 s.)
 pub const JUMP: f64 = 50.0;
+/// An armed run on a one-way course (the coast road, whose bounds are the whole scene)
+/// lapses back to idle when the car is farther than this from its start box's middle
+/// before it crosses the start line [m] (a choice: the line is 15 m from the box, and
+/// 200 m leaves room to turn round in a side road or a lay-by; a car beyond it has left).
+/// Another start in the box arms it again.
+pub const ARMED_REACH: f64 = 200.0;
 
 /// The places with a timed run, each described once (`challenges`).
 pub use crate::challenges::Place;
@@ -1236,6 +1242,14 @@ impl Run {
                 // (Leaving the box does not start it: the line does.)
                 if let Some(f) = line_at(course, last.pos, o.pos, l[0], l[1]) {
                     self.begin(time_at(&last, &o, f), &mut ev);
+                } else if course.one_way {
+                    // Driven away instead (the coast road's bounds are the whole scene):
+                    // the start lapses, back to idle.
+                    let b = &course.start_box;
+                    let m = [0.5 * (b[0] + b[1]), 0.5 * (b[2] + b[3])];
+                    if (o.pos[0] - m[0]).hypot(o.pos[1] - m[1]) > ARMED_REACH {
+                        self.phase = Phase::Idle;
+                    }
                 }
                 return ev;
             }

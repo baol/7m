@@ -963,7 +963,9 @@ with ten splits on the way.
   Stop in the box and press the start (**Y**, **d-pad down**, a wheel's **Start run**,
   or **Start the run** in the touch menu): **Who's driving?** asks for the name, and the
   run is armed. The clock starts as you cross the start line going west, and stops at the
-  finish line in Cefalù. Driving over the line without a start times nothing. Before a
+  finish line in Cefalù. Driving over the line without a start times nothing, and an
+  armed run driven more than 200 m from the box without crossing the line is no longer
+  armed (start again in the box). Before a
   start the readout shows only within 40 m of the box: how to start, and the course
   (its length, its splits, the start line). The run is kept under the name you give,
   the game's one driver's name (also set in the Records tab, below). The restart key
