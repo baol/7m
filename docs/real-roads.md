@@ -175,7 +175,7 @@ each node (straight through roundabouts), until the number resumes.
   road (127, densest in Castel di Tusa and Cefalù):
   placed by the game from the baked data (the same every time), solid like the walls, never
   in a driven lane, at a junction, on a bridge, in a tunnel, at a level crossing or on
-  ground steeper than 12 %; drawn as two boxes each on `low`. On `medium` and `high`, wall faces near the car are coursed masonry
+  ground steeper than 12 %; drawn in one mesh with the buildings on `low`. On `medium` and `high`, wall faces near the car are coursed masonry
   (stone tones, a grey top course, damp stone at the foot) and the verges have dry grass
   tufts, small shrubs and white delineator posts every 50 m where there is no guard rail
   (drawn only, like the signs: the car passes through them). Axes as in the lot: X east, Y up, Z south, metres from the origin in the

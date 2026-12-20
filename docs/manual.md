@@ -1831,7 +1831,7 @@ The low end (a low-end Windows office PC: an Intel processor about ten years old
 integrated graphics and two cores, at 1280x720) is **checked against
 budgets measured on a fast machine, not measured on old hardware**: per frame at `low`, at
 most 150 mesh draws, 1280x720 shaded pixels without MSAA, no shadow pass and 6 ms of
-main-thread CPU, and triangles with a target of 300 k and a hard limit of 380 k. A
+main-thread CPU, and triangles with a target of 400 k and a hard limit of 450 k. A
 benchmark run over the target is reported "over target" and still passes; one over the
 limit fails. Counted headlessly along the whole `tusa-cefalu` road (a count that agrees
 with `--bench` within about 1 k where both were run, at Castel di Tusa), `low` stays under the

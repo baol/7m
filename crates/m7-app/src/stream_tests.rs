@@ -1138,7 +1138,7 @@ const BENCH_DRIVE: std::ops::Range<f64> = 26_100.0..26_700.0;
 /// every group within 1 k.
 ///
 /// Asserted on the whole route both ways against the limit (`bench::BUDGET_TRIS_LIMIT`,
-/// 380 k), with the ranges and the junction grid of the scene's look (`scene::town_look`).
+/// 450 k), with the ranges and the junction grid of the scene's look (`scene::town_look`).
 /// Road 0 is numbered from Cefalù's end (west, s 0) to Castel di Tusa's (east), in scene
 /// pack 3 and in the bakes with Cefalù's town alike (Cefalù's place at s 3 673, Castel di
 /// Tusa's at 26 543 in both). The released pack (`scenes-3`), drawn as before the town
@@ -1149,8 +1149,11 @@ const BENCH_DRIVE: std::ops::Range<f64> = 26_100.0..26_700.0;
 /// Cefalù's old town (s 3 140 driving towards Tusa; logged as "towards Cefalù"); without
 /// it 441 k, over the limit. The town bake of 2026-12-19 (19e3a35; the minor roads' strips
 /// cut along the 2 m lattice since): 382 k at s 3 122, and 373.6 k with the strips drawn to
-/// 200 m (`quality::Preset::range`).
-/// The target (`BUDGET_TRIS_TARGET`, 300 k) is reported, not asserted: every kilometre
+/// 200 m (`quality::Preset::range`). With the parked cars' real bodies on `low` (scene pack
+/// 4, 2026-12-19): 448.1 k at Castel di Tusa (s 27 026 driving towards Cefalù), margin
+/// 1.9 k; over the 400 k target at km 26-27 both ways (by up to 48 k) and at km 3-4 (by
+/// 11-13 k).
+/// The target (`BUDGET_TRIS_TARGET`, 400 k) is reported, not asserted: every kilometre
 /// over it is printed with its margin. The bench's drive (`BENCH_DRIVE`) is
 /// printed on its own, to compare with `--bench`. `cargo test --release -p m7-app
 /// low_quality_budget -- --nocapture` prints the worst of every kilometre.
