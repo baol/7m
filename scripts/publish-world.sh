@@ -11,9 +11,10 @@
 # public access (that address) and its CORS rules (GET and HEAD from any origin, ETag and
 # Content-Length exposed) are set in Cloudflare's dashboard, not by this script.
 #
-# One folder per map format: DIR/vN/ goes to vN/ in the bucket (v10 for format 10). Every
-# area of a format is in that one folder and the game shows them together; areas are
-# published one at a time, each as it is ready.
+# One folder per version of the world's objects: DIR/vN/ goes to vN/ in the bucket, N the
+# game's m7_scene::world::WORLD_VERSION (10 now). Every area of a version is in that one
+# folder and the game shows them together; areas are published one at a time, each as it
+# is ready.
 #
 # Publishing: the folder is checked first (`7m --check-world DIR`, unless --no-check). The
 # bucket's keys under vN/ are listed, and its level-5 objects (directories and their lists
@@ -154,14 +155,12 @@ fixed_name() {
 }
 export -f fixed_name
 
-# The bucket's Cache-Control of a key, through the S3 endpoint (empty when it has none).
+# The bucket's Cache-Control of a key, through the S3 endpoint (empty when it has none):
+# its headers alone (HEAD), not its bytes.
 held_cache_control() {
-  local hdr
-  hdr=$(mktemp)
-  s3 GET "/$1" -H "x-amz-content-sha256: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" \
-    -D "$hdr" -o /dev/null || { rm -f "$hdr"; return 1; }
-  tr -d '\r' < "$hdr" | sed -n 's/^[Cc]ache-[Cc]ontrol: //p' | tail -n 1
-  rm -f "$hdr"
+  s3 HEAD "/$1" --head -H "x-amz-content-sha256: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" |
+    tr -d '\r' | sed -n 's/^[Cc]ache-[Cc]ontrol: //p' | tail -n 1
+  [ "${PIPESTATUS[0]}" = 0 ]
 }
 
 # Upload one object (KEY under the bucket, FILE) and read it back: an object named by its

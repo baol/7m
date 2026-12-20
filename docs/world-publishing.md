@@ -255,7 +255,7 @@ bucket's `v10/` beside the areas already there.
    lists, then the index the merge wrote (every directory of the staging folder: the
    bucket's and the area's), each when its bytes differ from what the bucket holds (the
    listing's ETag is the MD5 of a single upload) or when the bucket's copy has another
-   Cache-Control (asked of the S3 endpoint), each read back **through the S3 endpoint**:
+   Cache-Control (its headers asked of the S3 endpoint, `HEAD`), each read back **through the S3 endpoint**:
    their names are fixed, so the public address may serve an older copy for a while, and
    Cloudflare's cache takes no notice of a request's `Cache-Control: no-cache`. A
    directory goes up only after every object it names: a player sees the old world or the

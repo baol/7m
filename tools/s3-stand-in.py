@@ -119,6 +119,28 @@ class Handler(BaseHTTPRequestHandler):
             f.write(key + "\n")
         self.reply(200, headers=[("ETag", '"%s"' % hashlib.md5(body).hexdigest())])
 
+    def do_HEAD(self):
+        # An object's headers through the endpoint (signed): no body.
+        raw_path, _ = self.split()
+        if not raw_path.startswith("/%s/" % BUCKET):
+            return self.reply(404)
+        if not self.authorised("HEAD"):
+            return
+        key = urllib.parse.unquote(raw_path[len(BUCKET) + 2:])
+        p = path_of(key)
+        if not os.path.isfile(p):
+            self.send_response(404)
+            self.send_header("Content-Length", "0")
+            return self.end_headers()
+        with open(os.path.join(DIR, "head.log"), "a") as f:
+            f.write(key + "\n")
+        meta = json.load(open(p + ".meta"))
+        self.send_response(200)
+        self.send_header("Cache-Control", meta["cache_control"])
+        self.send_header("ETag", '"%s"' % meta["etag"])
+        self.send_header("Content-Length", str(os.path.getsize(p)))
+        self.end_headers()
+
     def do_GET(self):
         raw_path, raw_query = self.split()
         if raw_path.startswith("/public/"):

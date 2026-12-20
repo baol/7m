@@ -301,7 +301,11 @@ p = sys.argv[1] + ".meta"
 m = json.load(open(p)); m["cache_control"] = "public, max-age=31536000, immutable"; json.dump(m, open(p, "w"))
 ' "$store/objects/$VF/index.m7i"
 n=$(puts)
+rm -f "$store/head.log" "$store/get.log"
 publish2 || { cat "$tmp/out"; fail "the index's Cache-Control"; }
+grep -q "^$VF/index.m7i$" "$store/head.log" || fail "the index's Cache-Control not asked with HEAD"
+# (and downloaded once: its read-back after the upload)
+[ "$(grep -c "^$VF/index.m7i$" "$store/get.log")" = 1 ] || fail "the index downloaded to read its Cache-Control: $(tr '\n' ' ' < "$store/get.log")"
 [ "$(tail -n +$((n + 1)) "$store/put.log" | tr '\n' ' ')" = "$VF/index.m7i " ] || fail "Cache-Control mended: $(tail -n +$((n + 1)) "$store/put.log" | tr '\n' ' ')"
 [ "$(cc $VF/index.m7i)" = "public, max-age=300" ] || fail "index Cache-Control after: $(cc $VF/index.m7i)"
 pass "a fixed name held with another Cache-Control goes up again, alone"
