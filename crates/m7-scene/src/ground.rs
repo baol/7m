@@ -2192,6 +2192,12 @@ impl GroundChunk {
         (best, self.fill_over(&items[n..], x, z))
     }
 
+    /// Where the earth behind walls starts in `tris`: its triangles (`Part::Fill`,
+    /// `Part::WallTop`) are those from here on, and only they.
+    pub fn earth_start(&self) -> usize {
+        self.fill0 as usize
+    }
+
     /// The scene wall and segment fill triangle `j` (of `tris`) belongs to, `None` for a
     /// triangle of another part.
     pub fn fill_source(&self, j: usize) -> Option<(usize, usize)> {

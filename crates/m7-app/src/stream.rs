@@ -740,8 +740,15 @@ fn stream(
         );
         let preset = crate::quality::current();
         let town = st.town_look();
+        // (the box of the walls' group, the earth behind walls with it: the strip on that
+        // earth is measured for its range from the same centre, `walls_centred`)
+        let walls = walls_box(&list);
         for (group, m, nt) in list {
-            if group > 1 && SKIP_DETAIL.load(std::sync::atomic::Ordering::Relaxed) {
+            // (the junction surfaces are ground, not detail: without them the road has holes)
+            if group > 1
+                && layer_group(group) != crate::junction_view::LAYER_JUNCTION
+                && SKIP_DETAIL.load(std::sync::atomic::Ordering::Relaxed)
+            {
                 continue;
             }
             tris += nt;
@@ -754,6 +761,14 @@ fn stream(
                 crate::parking::LAYER_VEHICLE_GLASS => st.glass.clone().unwrap(),
                 road_view::LAYER_WATER => st.water.clone().unwrap(),
                 _ => st.mat.clone().unwrap(),
+            };
+            let shared = match (
+                group,
+                walls,
+                bevy::camera::primitives::MeshAabb::get_aabb(&m),
+            ) {
+                (road_view::LAYER_MINOR_EARTH, Some(w), Some(own)) => Some(walls_centred(w, own)),
+                _ => None,
             };
             let mh = meshes.add(m);
             if crate::world::hole_check() >= 2 && !two_sided_by_design(group) {
@@ -797,6 +812,9 @@ fn stream(
                 // their range showed as yellow)
                 style_chunk_entity(&mut e, group, preset, town);
                 e.insert(bevy::light::NotShadowCaster);
+                if let Some(b) = shared {
+                    e.insert((b, bevy::camera::visibility::NoAutoAabb));
+                }
                 ents.push(e.id());
             }
             let mut e = commands.spawn((
@@ -809,6 +827,9 @@ fn stream(
                 ChunkGroup(group),
             ));
             style_chunk_entity(&mut e, group, preset, town);
+            if let Some(b) = shared {
+                e.insert((b, bevy::camera::visibility::NoAutoAabb));
+            }
             ents.push(e.id());
             event(0, 1);
             event(1, nt as u64);
@@ -869,15 +890,21 @@ pub struct ChunkGroup(pub u8);
 
 /// Chunk layers drawn as one mesh: layers that share the material, the visibility range
 /// and whether they cast shadows. The group is named after its first layer.
-/// 0: terrain, junction surfaces and paint (no shadow); 12: the shallow-water band
-/// (alpha-blended over the sea plane, no shadow);
+/// 0: terrain (shadow under the real sky); 7: junction surfaces and paint (no shadow; on
+/// `low`, which has no shadows, drawn with the terrain in group 0, no draw of its own);
+/// 12: the shallow-water band (alpha-blended over the sea plane, no shadow);
 /// 1: road surfaces (shadow on `high`: bridge decks); 2: rails, barriers, railway,
-/// structures, scenery; 18: minor roads (no shadow); 3: trees; 4: buildings and walls;
+/// structures, scenery; 18: minor roads (no shadow); 19: minor roads on the earth behind
+/// walls (no shadow, the walls' range); 3: trees; 4: buildings and walls;
 /// 6: props; 11: lights; 15, 16: parked vehicles' bodies and glass (`parking`).
 pub fn layer_group(layer: u8) -> u8 {
     use crate::{junction_view as j, road_view as r, scenery_view as sc, structures_view as st};
     match layer {
-        0 | j::LAYER_JUNCTION | j::LAYER_JPAINT => 0,
+        0 => 0,
+        // (the paving lies on the ground it shades: in a group of its own so that it casts
+        // nothing, `chunk_casts`; on `low`, without shadows, merged with the terrain)
+        j::LAYER_JUNCTION | j::LAYER_JPAINT if r::low_geometry() => 0,
+        j::LAYER_JUNCTION | j::LAYER_JPAINT => j::LAYER_JUNCTION,
         1 => 1,
         2 | st::LAYER_STRUCTURES | st::LAYER_SCENERY => 2,
         sc::LAYER_BUILDINGS | sc::LAYER_WALLS => sc::LAYER_BUILDINGS,
@@ -930,6 +957,38 @@ pub fn merge_groups(list: Vec<(u8, Mesh, usize)>) -> Vec<(u8, Mesh, usize)> {
     out
 }
 
+/// The box of a chunk's meshes in the walls' group (`scenery_view::LAYER_BUILDINGS`: the
+/// walls and the earth behind them; one box over them all when `M7_HOLE_CHECK=3` keeps the
+/// layers apart), if it has any.
+fn walls_box(list: &[(u8, Mesh, usize)]) -> Option<bevy::camera::primitives::Aabb> {
+    use bevy::camera::primitives::{Aabb, MeshAabb};
+    list.iter()
+        .filter(|(g, _, _)| layer_group(*g) == crate::scenery_view::LAYER_BUILDINGS)
+        .filter_map(|(_, m, _)| m.get_aabb())
+        .reduce(|a, b| Aabb::from_min_max(a.min().min(b.min()).into(), a.max().max(b.max()).into()))
+}
+
+/// The box given to the strip on the earth behind walls (`road_view::LAYER_MINOR_EARTH`):
+/// centred where the walls' box is, grown to hold the strip's own box (`own`). A chunk
+/// entity's visibility range is measured from its box's centre (`use_aabb`,
+/// `style_chunk_entity`), so the strip on the earth and the walls' group of its chunk, with
+/// the same range, are drawn and dropped at the same distance; the box still holds the
+/// strip for frustum culling.
+pub(crate) fn walls_centred(
+    walls: bevy::camera::primitives::Aabb,
+    own: bevy::camera::primitives::Aabb,
+) -> bevy::camera::primitives::Aabb {
+    let c = walls.center;
+    let half = walls
+        .half_extents
+        .max((own.min() - c).abs())
+        .max((own.max() - c).abs());
+    bevy::camera::primitives::Aabb {
+        center: c,
+        half_extents: half,
+    }
+}
+
 /// Visibility range and shadow casting of a chunk entity of draw group `group` under
 /// `preset`, in a scene drawn with the town work's look (`town`, `scene::town_look`) or
 /// without it.
@@ -941,7 +1000,11 @@ pub fn style_chunk_entity(
 ) {
     match preset.range(group, town) {
         Some(r) => {
-            // Measured from the chunk's corner: allow for the chunk's diagonal.
+            // Measured from the centre of the entity's own box (`use_aabb`), not from the
+            // chunk's corner; the 180 m added is about half a chunk's diagonal (181 m).
+            // Two groups with the same range but boxes centred apart are dropped at
+            // different distances: the strip on the earth behind walls is given the walls'
+            // box centre (`walls_centred`).
             e.insert(bevy::camera::visibility::VisibilityRange {
                 start_margin: 0.0..0.0,
                 end_margin: (r + 180.0)..(r + 240.0),
@@ -972,8 +1035,13 @@ pub fn style_chunk_entity(
 /// sun, but anything toward the sun, at any distance, shades what stands within it (Bevy
 /// draws a caster in front of a cascade at the cascade's near plane). Never cast: water,
 /// lamps, the verge's tufts and posts (small, many), the masonry faces (the plain wall
-/// face 2 cm behind them casts the wall's shadow) and the minor roads' strip (12 mm on the
-/// terrain, which casts its shadow).
+/// face 2 cm behind them casts the wall's shadow), the minor roads' strip (12 mm on the
+/// terrain or the earth behind a wall, which casts its shadow) and the junction surfaces
+/// with their paint (`junction_view`): paving on the ground it shades, whose only casting
+/// faces are the kerbs' 15 cm sides, the islands' edges, the cut faces where a retaining
+/// wall crosses a patch and the skirt under the verge's outer edge (below the ground). In Cefalù's old town, nearly all paving, they were 4.4 to 5.7 M
+/// of the 7.7 to 8.9 M shadow triangles at `high` (three street views, counted offscreen
+/// on 2026-12-20); the walls themselves (group 4) still cast.
 pub(crate) fn chunk_casts(group: u8, preset: crate::quality::Preset, real_sky: bool) -> bool {
     match group {
         0 => real_sky,
@@ -982,6 +1050,8 @@ pub(crate) fn chunk_casts(group: u8, preset: crate::quality::Preset, real_sky: b
         | crate::structures_view::LAYER_LIGHTS
         | crate::road_view::LAYER_VERGE
         | crate::road_view::LAYER_MINOR
+        | crate::road_view::LAYER_MINOR_EARTH
+        | crate::junction_view::LAYER_JUNCTION
         | crate::scenery_view::LAYER_MASONRY => false,
         _ => true,
     }

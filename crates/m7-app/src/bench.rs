@@ -570,10 +570,17 @@ fn frame_end(
 /// an Intel processor about ten years old with integrated graphics and two cores, at
 /// 1280x720; draws, pixels and CPU estimates for that machine, not measured on
 /// one).
-/// Triangles (main + shadow, max), the target: 300 k, the original `low` budget. A run over
-/// it is reported "over target" and still passes.
-pub const BUDGET_TRIS_TARGET: u64 = 300_000;
-/// Triangles (main + shadow, max), the limit: 380 k, a run over it fails. An assumption,
+/// Triangles (main + shadow, max), the target: 400 k since 2026-12-19 (300 k before, the
+/// original `low` budget), for the parked cars' real bodies on `low`. Basis, the owner's
+/// Intel HD Graphics 630 (i3-7100, Linux, `low` after the painted sky and flat lighting,
+/// the lot, 20 s): with the cars as boxes 302,555 triangles, 135.7 fps, p50 7.10 ms; with
+/// their bodies 379,574 triangles, 131.7 fps, p50 7.32 ms, 76 draws both: 77 k triangles
+/// for about 0.2 ms a frame. A run over the target is reported "over target" and still
+/// passes.
+pub const BUDGET_TRIS_TARGET: u64 = 400_000;
+/// Triangles (main + shadow, max), the limit: 450 k since 2026-12-19 (the target's basis
+/// above: at about 0.26 ms per 100 k triangles on that chip, 450 k costs about 0.4 ms more
+/// than the boxed lot). Before, 380 k, an assumption,
 /// not a measurement on the reference machine (a low-end Windows office PC, an Intel
 /// processor about ten years old with integrated graphics, two cores): on 2026-12-19 the
 /// same 307 k-triangle `low` view of release 0.3.0 ran at 124 fps on a two-core Intel
@@ -581,9 +588,9 @@ pub const BUDGET_TRIS_TARGET: u64 = 300_000;
 /// graphics, so on such a chip the frame is bound by per-pixel work, not the triangle
 /// count, and a few per cent of triangles decide nothing. The worst view with Cefalù's
 /// town (the bake of 2026-12-19) is 373.6 k, in the old town; 380 k leaves about 1.7 %.
-/// To be revisited when `low` holds 60 fps on such a chip. (360 k before, the owner's
-/// decision of 2026-12-16, over the 345.5 k then at Castel di Tusa.)
-pub const BUDGET_TRIS_LIMIT: u64 = 380_000;
+/// (360 k before that, the owner's decision of 2026-12-16, over the 345.5 k then at Castel
+/// di Tusa.)
+pub const BUDGET_TRIS_LIMIT: u64 = 450_000;
 pub const BUDGET_DRAWS: u64 = 150;
 pub const BUDGET_CPU_MS: f64 = 6.0;
 pub const BUDGET_PIXELS: u64 = 1280 * 720;

@@ -1501,7 +1501,9 @@ the road shades the road, and a ridge kilometres away shades the whole stretch. 
 are drawn within 650 m of the camera on `high`, as far as the trees are, so the road
 ahead and the slopes beside it lie in the hills' shade from far off. On `medium` they are
 drawn only within 100 m, so trees and slopes further off stay in the sun even where the
-hills hide it; on `low` there are no shadows at all.
+hills hide it; on `low` there are no shadows at all. The towns' paving (streets, squares,
+kerbed islands) casts none on any quality: it lies on the ground it would shade, so only
+the thin lines along kerbs would show.
 
 There is no night yet: after dusk the light goes no darker than at the end of civil
 twilight (the sun 6 degrees below the horizon), so the road stays drivable in a deep blue,
@@ -1848,7 +1850,7 @@ The low end (a low-end Windows office PC: an Intel processor about ten years old
 integrated graphics and two cores, at 1280x720) is **checked against
 budgets measured on a fast machine, not measured on old hardware**: per frame at `low`, at
 most 150 mesh draws, 1280x720 shaded pixels without MSAA, no shadow pass and 6 ms of
-main-thread CPU, and triangles with a target of 300 k and a hard limit of 380 k. A
+main-thread CPU, and triangles with a target of 400 k and a hard limit of 450 k. A
 benchmark run over the target is reported "over target" and still passes; one over the
 limit fails. Counted headlessly along the whole `tusa-cefalu` road (a count that agrees
 with `--bench` within about 1 k where both were run, at Castel di Tusa), `low` stays under the

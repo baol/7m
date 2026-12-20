@@ -1633,7 +1633,8 @@ Tuning to meet a test changes physical parameters, never adds fudge factors.
   same way on their unchanged boxes, the tail on the box's end towards the line the
   driver reverses from; there the far end is open asphalt, so a van's or a saloon's nose
   shows 3 to 4 cm past its box. On `low` (its lighter geometry, `coarse_terrain`) each
-  car is the road scenes' two boxes (`vehicles::low_boxes`).
+  car is its body with its glass drawn opaque and dark, in the body mesh
+  (`parking::append_low`), as on the road scenes.
 - **The ground's look** (`ground_look`) is made in code from the road scenes' tools
   (`road_view::hash`, `value_noise`, vertex colours): no textures or pictures. The lot's
   asphalt is an indexed grid of nodes every 0.75 m (every 0.15 m across the straight
@@ -1696,8 +1697,8 @@ Tuning to meet a test changes physical parameters, never adds fudge factors.
   cut to 2 m), with no stones, no blended marks, the Scrub Loop's ground as the physics
   has it (about 115 000) and no bushes on it:
   the lot's grid about 21 000, the area's flat ground about 45 000 and the rest 35 000,
-  the cars 1 300; the lot's whole world 298 766 (`lot_scene_triangles`, 1 234 under the
-  300 000 target). Before, the lot's ground was a few hundred triangles, its
+  the cars 1 300 (as boxes then); the lot's whole world then 298 766
+  (`lot_scene_triangles`, 1 234 under the 300 000 target of the time). Before, the lot's ground was a few hundred triangles, its
   stand-in cars about 13 000, the area about 14 000, the loop 37 000 and the yard 2 000.
   The places' pieces, stones and labels are one indexed mesh (about 254 000 triangles
   on 163 000 vertices before the lap before this Scrub Loop had its motocross look,
@@ -2375,8 +2376,10 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   (`circuit_mesh_size` prints the current figures; the lap before drew 389 000 and
   46 000); on `low` the ground as the physics has it and no bushes. The lot's whole
   world as spawned (every mesh entity once) is about 950 000 triangles on `medium` and
-  `high` and 298 766 on `low` (`lot_scene_triangles`, an upper bound on one view's main
-  pass; `low`, the budget's preset, is held under its 300 000 target: 1 234 to spare).
+  `high` and 376 825 on `low` with the parked cars' real bodies (`lot_scene_triangles`, an upper
+  bound on one view's main pass, every mesh once, where the bench counts what one frame
+  draws, 379.6 k at its worst; `low`, the budget's preset, is held under its 400 000
+  target).
   One frame-rate bench on the loop
   (`7m --bench 30 --car hatchback-4x4 --at circuit-hilltop`, quality `high`, 3200x1800
   with 4x MSAA, on an M5 Pro, the autodrive wandering near the hilltop):
@@ -2417,8 +2420,8 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   polyline; `ground_is_continuous`): the ground itself has no step, a facet lies a
   centimetre off. No test drives the lap on a full throttle as a player might. The
   scripted drivers' paces are choices, and their times are regression
-  bands, not what a car can do. The `low` preset's lot is 1 234 triangles under its
-  300 000 target: almost anything added to it needs room made first.
+  bands, not what a car can do. The `low` preset's lot draws 376 825 triangles with
+  the parked cars' real bodies, 23 175 under its 400 000 target.
 
 ### The saloon as drawn
 
@@ -2819,6 +2822,24 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   change. Pictures at Castel di Tusa, Finale and Cefalù at 12:00 and 15:45 (1600x900) show
   the same view and minimap; a pixel diff is no help there, two runs of one build differ
   as much (exposure and streaming timing).
+- **Paving casts no shadow.** The junction surfaces and their paint (`junction_view`: the
+  patches' paving, the kerbed islands, the squares) are a draw group of their own
+  (`stream::layer_group`, group 7) that casts no shadow on any preset
+  (`stream::chunk_casts`); the terrain, still in group 0, casts under the real sky as
+  before. Paving lies on the ground it would shade: its only casting faces are the kerbs'
+  15 cm sides, the islands' edges, the faces where a retaining wall crosses a patch and
+  the skirt under the verge's outer edge (below the ground), and the thin shadow lines of
+  the first three are what goes (the walls themselves, group 4, still cast). In Cefalù's
+  old town nearly every street is paving on a 0.5 m raster. Counted offscreen at `high`
+  (1600x900, 21 June 12:00, 2026-12-20), the shadow pass of a street view there holds
+  2.9 to 3.3 M triangles, where the paving alone had added 4.4 to 5.7 M (Corso Ruggero,
+  the cathedral square, the seafront); Castel di Tusa's view 3.2 M, 0.6 M less; the open
+  coast road (station 15 000) has no paving and is unchanged at 2.0 M. The main pass keeps
+  its triangles and gains a draw in each chunk with paving (12 to 18 in the old-town
+  views). The frame rate of the change has not been measured. On `low`, which has no
+  shadows, the paving stays in the terrain's group, so `low` draws exactly as before. In
+  sunlit views at 15:30 in December the pictures differ in 0.12 % of their pixels, along
+  kerb edges and the foot of the sea wall; in the shaded streets not at all.
 - **`low` geometry.** Measured per draw group in view at `low` (`--bench` prints the
   main-pass triangles by group at the worst frame), Castel di Tusa's 658 k were 393 k
   ground (terrain about 60 %, village street surfaces the rest), 100 k far field, 57 k road
@@ -2985,10 +3006,24 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   pipeline building, one 10 s window), and none on later starts.
 - **Budgets.** `low` is meant for a low-end Windows office PC (an Intel processor about ten
   years old with integrated graphics, two cores) at 1280x720:
-  150 mesh draws, triangles with a target of 300 k and a limit of 380 k, no shadow pass,
+  150 mesh draws, triangles with a target of 400 k and a limit of 450 k, no shadow pass,
   1280x720 shaded pixels, 6 ms of main thread. The bench reports a run over the triangle
   target as "over target" and still passes it; only the limit, and the other budgets,
-  fail it (exit code 2). The limit is 380 k since 2026-12-19, an assumption: on an Intel
+  fail it (exit code 2). Target 400 k and limit 450 k since 2026-12-19, for the parked
+  cars' real bodies on `low` (below), measured on the owner's Intel HD Graphics 630
+  (i3-7100, Linux, the lot at `low`, 20 s): as boxes 302,555 triangles, 135.7 fps, p50
+  7.10 / p95 9.09 / p99 14.09 ms, main thread 6.37 ms; as bodies 379,574 triangles,
+  131.7 fps, p50 7.32 / p95 9.35 / p99 13.00 ms, main thread 6.57 ms; 76 draws both. 77 k
+  triangles cost about 0.2 ms a frame there, so the triangle count is not what limits
+  `low` on such a chip. Along the route (`low_quality_budget`, scene pack 4) the worst view
+  is then 448.1 k, at Castel di Tusa (s 27 026 towards Cefalù), with its street-parked
+  cars: 1.9 k under the limit; the target is passed at km 26-27 (by up to 48 k) and km 3-4
+  (by up to 13 k). Views inside Cefalù's old town reach about 497 k at `low` (bench at
+  -10237.58,-2160.62), which that drive along the route does not pass: such a view is over the limit, and a
+  `--bench` run there would fail; accepted for now (the HD 630's cost per triangle above
+  puts those 47 k at about 0.1 ms), to be settled with the old town's own work.
+  Before, the target was 300 k and the limit 380 k (set earlier on 2026-12-19), an
+  assumption: on an Intel
   i3-7100 (two cores) release 0.3.0's `low` view of 307 k triangles ran at 124 fps with a
   discrete card and 16.9 fps on the processor's integrated graphics, so on such a chip the
   frame is bound by per-pixel work and a few per cent of triangles decide nothing; it is
@@ -3000,8 +3035,8 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   there, 312 k at its worst anywhere). `low_quality_budget` (no window, `LOW_GEOMETRY` for
   its own thread) counts what the bench counts on a drive along the whole route both ways
   every 2 m (`low_drive`; within 1 k of the bench on its own drive), asserts at most 150
-  draws and the limit, and prints every kilometre over the 300 k target: only
-  Castel di Tusa at km 26-27, by 43-50 k (`scenes-3`). Cefalù's streets (full bake of 2026-12-17)
+  draws and the limit, and prints every kilometre over the target (300 k then: only
+  Castel di Tusa at km 26-27, by 43-50 k, `scenes-3`). Cefalù's streets (full bake of 2026-12-17)
   took the worst view to 429-441 k; the town work's `low` (`scene::town_look`: junction
   paving on a 3 m grid instead of 1.5 m, buildings and walls drawn to 200 m instead of
   350 m) brought it to 343 k. Main's minor roads cut along the ground's 2 m lattice (so
@@ -3278,8 +3313,8 @@ reach of the side roads).
   - *Bounds.* 5 cm on medium and high (`GROUND_BOUND`): what grass and a sidewall hide at a
     wheel, a choice. On `low`: 0.5 m in the pieces a road runs through, and so at most
     0.5 m for a vertex on their border (`LOW_ROAD_BOUND`), 1.5 m elsewhere (`LOW_BOUND`).
-    They cost triangles: `low` has a triangle target of 300 k (the original budget,
-    `bench::BUDGET_TRIS_TARGET`) and a limit of 360 k (380 k since 2026-12-19; `BUDGET_TRIS_LIMIT`, the owner's
+    They cost triangles: `low` had a triangle target of 300 k (the original budget,
+    `bench::BUDGET_TRIS_TARGET`, 400 k now) and a limit of 360 k (450 k now; `BUDGET_TRIS_LIMIT`, the owner's
     decision of 2026-12-16, rather than looser bounds that let the car float over the
     drawn ground). `low_quality_budget` counts what `--bench` counts: a drive along the whole route both ways every 2 m,
     the chunks loaded as the streaming loads and drops them (350 m in, 550 m out), the
@@ -3978,21 +4013,40 @@ reach of the side roads).
     10 m on tusa-cefalu, 3 985 in 221 on busa). On the drawn terrain the strip is that
     terrain's triangle, lifted: never under it, under a viaduct on the ground, at a portal
     over the hill. **Where the drawn terrain and the felt ground differ** (a road's bank or
-    cutting, a portal, the earth behind walls, kerbs), the strip follows the picture, not
-    what the wheels feel: that difference is the terrain's own, and stage 3's to remove.
-    Counted by `minor_roads_lie_on_the_ground` (the drawn corners more than 2 cm off the
-    felt level at their own height, `level_height` at roughness 0, less the lift): 13 612
-    of 1 997 868 on tusa-cefalu (0.68 %, bound 0.8 %) in 522 cells of 10 m, 49 419 of
-    2 754 393 on busa (1.79 %, bound 2 %) in 1 071 cells. The ten worst on tusa-cefalu: the track over the
-    road tunnel's portal at (-9449, -1541) and (-9449, -1537) (-3.13 m, +2.97 m: the
-    drawn hill over the bore against the felt ground), a retaining wall's foot at
-    (-9657, -1527) (-2.91 m), terraces' earth behind walls at (9348, 1258), (9350, 1262),
-    (8410, 1546), (8424, 1546) (-2.4 to -2.9 m: the earth felt, not drawn), retaining
-    walls' earth at (2054, -149), (-9692, -1410), (2482, 330) (-2.0 to -2.9 m). On busa:
-    a track over a tunnel's bore at (-375, -305) (+19.96 m: the drawn hill over the bore,
-    the felt level the ground under it), and nine corners by retaining walls with earth
-    behind them beside roads at (4092 to 4096, -3556 to -3580) and (-318 to -322, -1000 to
-    -1031) (-4.9 to -7.1 m: the earth felt, not drawn).
+    cutting, a portal, kerbs), the strip follows the picture, not what the wheels feel:
+    that difference is the terrain's own, and stage 3's to remove. Where the earth behind
+    a wall is drawn over the terrain, the strip lies on the earth (*On the earth behind
+    walls*, below). Counted by `minor_roads_lie_on_the_ground`: the corners seen (the
+    strip on the terrain hidden under the drawn earth left out) more than 2 cm off the felt
+    level at their own height (`level_height` at roughness 0, less the lift) and not on the
+    drawn earth's outline, by bake, each named by its scene file's checksum
+    (`MINOR_BAKES`): scene pack 4's tusa-cefalu (0xd3fd_bdd8...) 15 943 of 1 943 483
+    (0.82 %, bound 0.9 %) in 740 cells of 10 m, its busa (0x46e7_f02c...) 20 530 of
+    2 871 343 (0.71 %, bound 0.8 %) in 914 cells; scene pack 3's tusa-cefalu
+    (0xa0f2_581f...) 12 335 of 2 004 299 (0.62 %, bound 0.8 %) in 501 cells, its busa
+    (0x1618_0ad7...) 20 530 of 2 871 421 (0.71 %, bound 0.8 %). Before the strip lay on
+    the earth (every corner counted): 26 766 of 1 875 162 on pack 4's tusa-cefalu (bound
+    1.5 %), 13 612 of 1 997 868 and 49 419 of 2 754 393 on pack 3 (bounds 0.8 % and 2 %):
+    the strip under the earth was most of pack 4's tusa-cefalu's and busa's. The kinds
+    of the corners off it, which add up: on the drawn earth's outline 1 943 (pack 4's
+    tusa-cefalu), 11 295 (busa), 715 (pack 3's tusa-cefalu), left out; under felt earth
+    inside the drawn earth none; under felt earth not drawn (the wall's top band, drawn by
+    the wall) 4 978, 8 030, 607; on the drawn earth over the felt ground none; the rest
+    (the terrain's own gap) 10 965, 12 500, 11 728. The ten worst, measured again with
+    this change: on pack 3's tusa-cefalu as before: the track over the road tunnel's
+    portal at (-9449, -1541) and (-9449, -1537) (-3.13 m, +2.97 m: the drawn hill over the
+    bore against the felt ground), a retaining wall's foot at (-9657, -1527) (-2.91 m),
+    terraces' earth behind walls at (9348, 1258), (9350, 1262), (8410, 1546), (8424, 1546)
+    (-2.4 to -2.9 m: the earth felt, not drawn), retaining walls' earth at (2054, -149),
+    (-9695, -1407), (2482, 330) (-2.0 to -2.9 m). On pack 4's tusa-cefalu -2.5 to -3.0 m
+    at (-9926, -1441), (-10766, -1098), (-10771, -1100), (-9109, -1707), (-6596, 420)
+    twice, and the portal, (9348, 1258) and (2054, -149) as on pack 3 (the new places
+    not looked at one by one). On busa (both packs): the track over a tunnel's bore at
+    (-375, -305) (+19.96 m: the drawn hill over the bore, the felt level the ground under
+    it), and nine corners 4.7 to 4.9 m over the felt level at (-366 to -330, -956 to -871)
+    and (84 to 114, -1992 to -1989), among the rest (not looked at one by one). The nine
+    worst before, by retaining walls at (4092 to 4096, -3556 to -3580) and (-318 to
+    -322, -1000 to -1031) (-4.9 to -7.1 m), were the strip under the drawn earth: gone.
   - *Which terrain piece.* A corner on a 32 m terrain piece's far border line belongs to
     two pieces; asked by its own place (`ChunkGround::surface`, the piece by
     `floor(x / 32)`), it took the next piece's triangle, which differs along the border
@@ -4003,6 +4057,99 @@ reach of the side roads).
     most 1.6 cm, at (-128, -1314), one of the places listed under the terrain in the
     first measurement); on `low`, against asking by place, 42 533 changed on tusa-cefalu
     and 52 171 on busa, by up to 1.49 m.
+  - *On the earth behind walls* (`road_view::MinorEarth`, `minor_strip`,
+    `LAYER_MINOR_EARTH`). The earth a wall holds (the ground set's `Part::Fill` triangles
+    whose wall holds ground, drawn by `ground_set` on the walls' layer, on every setting;
+    one rule for the drawing and the strip, `drawn_earth`) stands over the drawn terrain,
+    and it is the felt ground there (the higher of the two). The strip used to lie on the
+    terrain under it and was hidden: on scene pack 3, 1 561 corners on tusa-cefalu and
+    32 593 on busa lay under the earth inside its triangles; on pack 4's tusa-cefalu, with
+    walls beside every street on steep ground, 16 127 corners under the felt earth (the
+    figure its old bound of 1.5 % was set for). Every lattice piece is still laid whole on
+    its terrain triangle (`LAYER_MINOR`, as before). Where earth triangles stand over that
+    triangle in part, the piece is also cut by each one's three edges and by the line where
+    its plane meets the plane the part lies on (both linear in plan, so the line is
+    straight and the cut exact); the part where the earth is higher goes onto the earth's
+    plane. Earth triangles are taken one by one, each part keeping the plane it lies on,
+    so that where two overlap the highest wins. The parts on the earth are drawn lifted
+    12 mm with the earth triangle's normal, in a mesh of their own (`LAYER_MINOR_EARTH`):
+    every one planar on the top drawn surface, none spanning a crease between the earth
+    and the terrain. A part under 1 mm² is dropped (one kept whole on the lower surface
+    left its corners up to 2 cm under a steep earth: found by the test at (6970, 1220) on
+    pack 3). The wall's top band (`Part::WallTop`, felt with the earth) is not followed:
+    the wall's own mesh draws it, so the strip follows the earth up to the wall and, on
+    the terrain under the wall's top, is hidden by the wall. The earth is gathered once per
+    chunk (the box of the segments that start in it, grown by 3 m: the strip's 2 m half
+    width and 1 m more; each triangle once by its bits) and indexed by the 2 m lattice
+    cells its plan box covers; a piece looks only at its own cell's triangles whose plan
+    box meets its own, and goes no further where none does (nearly everywhere).
+    - *Two layers, and why.* The earth is drawn as far as the walls (their group,
+      `LAYER_BUILDINGS`: 1 100 m on `high`, 770 m on `medium`, 350 m on `low`, 200 m on
+      `low` with the town work's look); the strip has no range but on `low` with the town
+      look (200 m). With the parts on the earth in the strip's own mesh (the first version
+      of this change), past the walls' range they hung in the air where the earth is not
+      drawn, by as much as the earth stands over the terrain (about 1 m on average where
+      the most earth is under tracks), and the terrain under them had no strip. Now the
+      strip on the earth has a group of its own with the walls' range
+      (`quality::Preset::range`), and the strip on the terrain is whole: up close it lies
+      under the earth, hidden by it (the strip on the earth is always above it), and
+      beyond the walls' range it shows on the terrain drawn there. A chunk mesh's range is
+      measured from the centre of its own box, and the strip's box is centred where the
+      tracks cross the earth, up to about 180 m from the walls' box centre; so the strip
+      on the earth is given a box centred on its chunk's walls' box, grown to hold it
+      (`stream::walls_centred`), and is dropped at the same distance as the earth of its
+      own chunk, with no extra draw. Not covered: a segment's strip is built with the chunk
+      the segment starts in, so where it reaches onto the earth of the next chunk (one
+      segment's length at most, not measured) that part goes with the first chunk's
+      walls (or by its own box, if the first chunk has none), up to a chunk's width apart
+      in distance from its own earth: there, near the range, a short piece may hang
+      without its earth or the earth show without it. Not the walls' group
+      itself: that group casts shadows, and the strip must not (a face 12 mm over the
+      ground would cast a band 2 to 10 cm wide at a low sun, against a texel of about
+      7 mm in `high`'s first cascade); its own group casts none (`stream::chunk_casts`),
+      as the strip on the terrain. Not the masonry's group either: its range is 220 m.
+    - *Its cost.* One more draw in each chunk whose tracks cross such earth: 58 of the 231
+      chunks with minor roads on pack 4's tusa-cefalu, 72 of 155 on busa (16 of 236 on
+      pack 3's tusa-cefalu). Triangles: the strip on the terrain as before; on the earth,
+      as built on `high`, 26 590 on pack 4's tusa-cefalu and 50 126 on busa (2 688 on
+      pack 3's tusa-cefalu), on `low` 26 829, 49 891 and 2 613. The `low` budget's worst
+      views draw under 0.5k of them (pack 4: 373k and 370k against the limit of 380k;
+      pack 3: 350k and 353k). Chunk build time, the busiest chunk of each scene by earth
+      within reach, best of three, once, at a load of about 5 (pack 4): tusa-cefalu
+      (-42, -3) 63.6 ms without the earth, 66.5 ms now, 69.5 ms with the earth gathered
+      per segment and every earth triangle tried on every piece (the first version's
+      way, rebuilt for the measurement); busa (-2, -1) 95.8, 104.2 and 114.2 ms. The
+      frame rate was not measured.
+    - *Steep earth.* The earth's outer ramps can be near vertical; there the 12 mm lift,
+      vertical, is about 0.1 mm square to the face, so on such a ramp the strip may fight
+      the earth in the depth buffer (a tiny area: a track crossing a ramp's edge). The
+      test holds a corner to its plane within 1 mm and the f32 rounding of its place on
+      the slope, which on such a ramp is up to 9.3 cm in height on pack 4's tusa-cefalu;
+      square to the plane, the worst corner held is 0.45 mm off on tusa-cefalu and
+      0.84 mm on busa (both packs).
+    - *Checked.* `minor_roads_on_the_terrain_as_built` holds the strip on the terrain to
+      the terrain mesh alone (so its wall cuts are those from before, below), and the
+      strip on the earth to the highest drawn ground under each triangle's centroid,
+      which must be the earth's (the earth by `drawn_earth`, in f64; drawn in f32 within
+      the chunk, far under the 1 mm held): no stray corner and none where the earth is
+      not the top, on both packs, `high` and `low`. A sliver alone (under 1 mm wide or
+      1 mm²) that misses the triangle found, its centroid within f32's rounding on the
+      other side of a border it lies along, is held to the triangle of its own kind within
+      1 mm that fits it best (pack 4's tusa-cefalu 4 on `high`, 5 on `low`; pack 3's 1 on
+      `low`). `minor_roads_lie_on_the_ground` counts a corner on the drawn earth's outline
+      only where, 2 to 5 mm out square to the edge, there is no earth or only earth more
+      than 1 mm under that triangle's plane (a step down); two triangles sharing an edge
+      are not an outline. None lies under felt earth inside the drawn earth (asserted).
+    - *The survey's row* (`drawn_against_felt_survey`) was measured on the first version
+      of this change only (pack 3: 877 902 of 895 148 points within 2 cm, against 877 219
+      of 894 437 before it), not again.
+    - *Pictures* (pack 3's busa, offscreen, the version before this change and this one):
+      near, the grey strip runs across the terraces' earth where the earth's own colour
+      showed before the first version; from about 1 300 m on `high` and 400 m on `low`
+      the tracks run on unbroken over the terraces, none hanging over the ground and none
+      missing. The two versions' pictures were not taken from exactly the same place
+      (the car, placed `free`, settles differently), so they were compared by eye, not
+      by difference.
   - *Where the rule is not exact* (`minor_roads_on_the_terrain_as_built`: on both scenes,
     `high` and `low`, every triangle of the strip as built in its chunk against the
     terrain mesh's triangle as built under its centroid, the corners against that
@@ -4037,9 +4184,9 @@ reach of the side roads).
     `low` (still pictures; a moving run was not looked at).
   - *Checked* (`minor_roads_lie_on_the_ground`, both scenes, a terrain of its own at
     roughness 0): every triangle lies within one lattice triangle, and the mesh has the
-    strip's triangles (less 12 of 665 968 on tusa-cefalu and 23 of 918 154 on busa that
-    are degenerate in f32 and dropped); where the strip lies, against the terrain mesh as
-    built (above).
+    strip's triangles, both layers (less 12 of 668 656 on pack 3's tusa-cefalu and 23 of
+    968 280 on busa that are degenerate in f32 and dropped); where the strip lies, against
+    the meshes as built (above).
   - *The survey's row* (`drawn_against_felt_survey`, "minor roads and the rest of layers
     2, 6, 17 off the track", 192 chunks along the route): on main 10 595 of 861 750 points
     within 2 cm of the felt level (1.2 %; 723 853 between 10 and 50 cm over it); with the
@@ -4650,7 +4797,7 @@ position, so the result does not depend on the order chunks are built in.
   fit (`fallbacks`); a longer vehicle keeps a city car's rear end and reaches forward; all
   four wheel contacts lie within 2.5 cm of the vehicle's plane. Each kind's figures are one
   `VehicleSpec` (`vehicles::spec`), from which the mesh, wheels (`wheel_part`, separate
-  parts merged for the props), collider, `axles`, `low_boxes` and slot length are derived.
+  parts merged for the props), collider, `axles`, and slot length are derived.
   `vehicles::build_body` gives a kind's body without its wheels (their centres from
   `VehicleSpec::wheel_centres`), for a model that turns its own; `--show-vehicle
   KIND[,COLOUR[,body]]` stands one beside the car in the lot. The hatchback 4x4
@@ -4686,9 +4833,11 @@ position, so the result does not depend on the order chunks are built in.
 - *Drawing.* The chunk builder (`road_view::build_chunk` -> `parking::draw`) appends the
   vehicles whose centre lies in the chunk, transformed, to two layers that are their own
   draw groups with their own materials (15: painted body, roughness 0.5; 16: glass, glossy),
-  range 350 m like the props (x0.7 on `medium`). On `low` each vehicle is two boxes (body
-  and cabin, 24 triangles) in the buildings' group instead, drawn to that group's range:
-  no draw call of its own, and the low budget keeps its margin.
+  range 350 m like the props (x0.7 on `medium`). On `low` each vehicle is its body with its
+  glass, opaque and dark (`vehicles::LOW_GLASS`), in the buildings' group instead
+  (`parking::append_low`), drawn to that group's range: no draw call of its own, about
+  1 400 triangles a car (the lot's 56: 78 363, an average over its kinds) (two boxes, 24 triangles, until 2026-12-19; flat lighting on `low`
+  makes the paint's and the glass's own materials add nothing there).
 - *Contact.* `Layout::road_scene` adds a `vehicles::obstacle` per vehicle (a capsule along
   its length, `ObstacleKind::ParkedCar`) to the scene's static obstacle set, which like the
   walls and rails covers the whole scene (the obstacle grid makes that cheap); the game,
@@ -4738,7 +4887,8 @@ position, so the result does not depend on the order chunks are built in.
   as a camera inside geometry, and the images over the flag thresholds (`--magenta` 50,
   `--yellow` 1000 pixels). `M7_HOLE_CHECK=3` is for diagnosis: every chunk layer keeps
   its own mesh and its back faces take that layer's colour (`world::layer_flag`: terrain
-  red, road green, railway / rails blue, minor roads olive, buildings yellow, walls cyan,
+  red, road green, railway / rails blue, minor roads olive, minor roads on the earth
+  behind walls purple, buildings yellow, walls cyan,
   junctions orange, structures pink, scenery sky blue, masonry teal), so a flagged pixel
   names the layer it came from.
   Found with it (December 2026 pass, 1763 shots: images flagged 1,127 -> 721, yellow

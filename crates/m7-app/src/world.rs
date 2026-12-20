@@ -92,7 +92,7 @@ pub const BACK_FACE: [f32; 3] = [1.0, 1.0, 0.0];
 
 /// `M7_HOLE_CHECK=3`: a chunk layer's back-face colour (linear; 0.5 comes out as sRGB 188).
 pub fn layer_flag(layer: u8) -> [f32; 3] {
-    const P: [[f32; 3]; 19] = [
+    const P: [[f32; 3]; 20] = [
         [1.0, 0.0, 0.0], // 0 terrain
         [0.0, 1.0, 0.0], // 1 road surfaces
         [0.0, 0.0, 1.0], // 2 rails, barriers, railway
@@ -112,8 +112,9 @@ pub fn layer_flag(layer: u8) -> [f32; 3] {
         [0.0, 0.5, 0.0], // 16
         [0.0, 0.0, 0.5], // 17
         [0.5, 0.5, 0.0], // 18 minor roads
+        [0.5, 0.0, 0.5], // 19 minor roads on the earth behind walls
     ];
-    P[layer as usize % 19]
+    P[layer as usize % 20]
 }
 
 fn srgb(c: [f32; 3]) -> Color {
@@ -1131,7 +1132,7 @@ fn spawn_lot(
     // The asphalt (`ground_look`): a fine grid of tones, and laid over it the repairs and
     // the pad under the cone circle, and blended over those oil stains, sealed cracks and
     // tyre marks. (Flat on the ground: casts no shadow.) On `low` a coarser grid, no
-    // blended marks and the parked cars as boxes.
+    // blended marks and the parked cars in one opaque mesh.
     let cc = Vec2::new(
         layout.circle_centre[0] as f32,
         layout.circle_centre[1] as f32,
@@ -1371,19 +1372,16 @@ fn spawn_lot(
 
     // The parked cars: the real-road scenes' vehicles (`parking::mesh`), merged into one
     // body mesh and one glass mesh with the scenes' two vehicle materials.
-    // (On `low`: two boxes each, as the road scenes draw them, in the body mesh.)
+    // (On `low`: body and glass, opaque, in the body mesh, as the road scenes draw them.)
     let (mut body, mut glass) = (MeshBuilder::new(), MeshBuilder::new());
     for pc in &layout.parked {
         let pos = Vec3::new(pc.at[0] as f32, 0.0, pc.at[1] as f32);
         let rot = Quat::from_rotation_y(pc.yaw as f32);
+        let vm = crate::parking::mesh(pc.kind, pc.colour);
         if coarse {
-            for (c, h, col) in crate::vehicles::low_boxes(pc.kind, pc.colour) {
-                body.colour = col;
-                body.cuboid(pos + rot * c, h, rot);
-            }
+            crate::parking::append_low(&mut body, vm, pos, rot);
             continue;
         }
-        let vm = crate::parking::mesh(pc.kind, pc.colour);
         crate::parking::append(&mut body, &vm.body, pos, rot);
         crate::parking::append(&mut glass, &vm.glass, pos, rot);
     }
@@ -2116,6 +2114,8 @@ mod tests {
             if coarse { "low" } else { "medium, high" },
             q.iter(&world).count()
         );
+        // (the parked cars' real bodies on `low`, 2026-12-19, took the lot from 299,806 to
+        // 376,825 triangles, under the 400 k target set for them)
         if coarse {
             assert!(total < crate::bench::BUDGET_TRIS_TARGET as usize, "{total}");
         }

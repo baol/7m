@@ -17,6 +17,19 @@
   reads first, so a newly published area shows on the globe without a new build; it reads
   R2's listing whatever the order of its fields, and takes the keys under the names `S3_ACCESS_KEY_ID` and
   `S3_SECRET_ACCESS_KEY` too. Bricks of the earlier layout (`f1/`) are not read.
+
+- Towns' paving no longer casts shadows on `medium` and `high`: the streets, squares and
+  kerbed islands of the towns lie on the ground they would shade, and drawing their
+  shadows took most of the shadow work in Cefalù's old town (about two thirds of it in
+  its streets). What is gone are the thin shadow lines along kerbs and at the foot of
+  walls that cross the paving; buildings, walls, trees, cars and the hills cast as
+  before. `low` is unchanged.
+
+- Tracks no longer vanish under the earth behind retaining walls: where a minor road or
+  track crosses the raised earth a wall holds, its grey strip now lies on that earth,
+  12 mm up, as it lies on the ground elsewhere, instead of on the ground hidden beneath
+  it. It follows the earth up to the wall and goes on beside it; across the wall's own
+  top the wall is drawn over it. Drawing only: what the wheels feel is unchanged.
 - Cefalù's old town no longer slows the physics: a physics step there walked every
   kerbed pavement of the old town at each look at the ground under the tyres, and now
   looks only at the ones near. Measured on the development machine, a step standing in
