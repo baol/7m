@@ -4197,12 +4197,7 @@ fn railway(
         if let Some((c, away)) = cap {
             let bld = tiles.at(w[0][0], w[0][2], 2);
             let bottom = |p: Vec3| t.ground_at(p.x as f64, p.z as f64) as f32 - 0.5;
-            // (Out 0.3 m past the bank's sides, 2.6 m from the track: a street's deck is not
-            // always centred on the track (0.24 m off at Via Cesare Battisti's bridge), and the
-            // bank side ending short of a cross wall only as wide as the bank left a slit to
-            // see through.)
-            let half = 2.6 + 0.3;
-            let (l, r) = (c - n * half - Vec3::Y * 0.3, c + n * half - Vec3::Y * 0.3);
+            let (l, r) = (c - n * 2.6 - Vec3::Y * 0.3, c + n * 2.6 - Vec3::Y * 0.3);
             let lo = bottom(l).min(bottom(r)).min(bottom(c));
             if lo < l.y {
                 bld.colour = BALLAST_RGB;
@@ -4213,7 +4208,9 @@ fn railway(
                 let o = (away - c).with_y(0.0).normalize_or_zero() * 0.1;
                 let (l2, r2) = (l + o, r + o);
                 bld.quad(l2, r2, r2.with_y(lo), l2.with_y(lo), Some(c - o * 10.0));
-                // (and its bottom edge and both ends closed)
+                // (and its bottom edge and both ends closed: open ends showed the slab's
+                // inside past the end of a bank side, a slit beside Via Cesare Battisti's
+                // bridge, whose deck is 0.24 m off the track's centre there)
                 bld.quad(
                     l.with_y(lo),
                     r.with_y(lo),
