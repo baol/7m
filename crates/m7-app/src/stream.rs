@@ -746,7 +746,7 @@ fn stream(
         for (group, m, nt) in list {
             // (the junction surfaces are ground, not detail: without them the road has holes)
             if group > 1
-                && group != crate::junction_view::LAYER_JUNCTION
+                && layer_group(group) != crate::junction_view::LAYER_JUNCTION
                 && SKIP_DETAIL.load(std::sync::atomic::Ordering::Relaxed)
             {
                 continue;
@@ -1038,8 +1038,8 @@ pub fn style_chunk_entity(
 /// face 2 cm behind them casts the wall's shadow), the minor roads' strip (12 mm on the
 /// terrain or the earth behind a wall, which casts its shadow) and the junction surfaces
 /// with their paint (`junction_view`): paving on the ground it shades, whose only casting
-/// faces are the kerbs' 15 cm sides, the islands' edges and the cut faces where a retaining
-/// wall crosses a patch. In Cefalù's old town, nearly all paving, they were 4.4 to 5.7 M
+/// faces are the kerbs' 15 cm sides, the islands' edges, the cut faces where a retaining
+/// wall crosses a patch and the skirt under the verge's outer edge (below the ground). In Cefalù's old town, nearly all paving, they were 4.4 to 5.7 M
 /// of the 7.7 to 8.9 M shadow triangles at `high` (three street views, counted offscreen
 /// on 2026-12-20); the walls themselves (group 4) still cast.
 pub(crate) fn chunk_casts(group: u8, preset: crate::quality::Preset, real_sky: bool) -> bool {
