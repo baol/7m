@@ -2140,8 +2140,8 @@ pub(crate) type Curtain = ([Vec3; 4], Vec3);
 /// the parts either side (each a convex polygon), the points on the line at the low
 /// side's level 0.15 m under it on the low side and at the ground 1 m behind the line
 /// (at most the wall's top) on the high side. `None` where no wall crosses one of its
-/// edges (of those that do, the segment nearest its middle, within the wall's ends). A part that
-/// another wall's line crosses in turn (two walls a metre or two apart, one ending in front
+/// edges within the wall's ends (of those that do, the segment nearest its middle). A part
+/// that another wall's line crosses in turn (two walls a metre or two apart, one ending in front
 /// of the other) is cut along that one too, and so on: cut along the nearer wall only, the
 /// part behind it kept the ground behind the farther wall up to the farther wall's line
 /// and stood in front of that wall's face as a pale spike (r8 shot w11lo).
@@ -2185,8 +2185,11 @@ pub(crate) fn wall_cut_tri(t: &SceneTerrain, sh: &Shared, tri: [Vec3; 3]) -> Opt
     walls.sort_unstable();
     walls.dedup();
     // The wall to cut polygon `poly` (middle `m`) along: the nearest to its middle that
-    // crosses one of its edges, its middle abreast of it (past the wall's end the step's face below
-    // closes the slot), of those not in `done`; with the signed distances of the vertices.
+    // crosses one of its edges where it stands (the crossing abreast of it, within its ends), of
+    // those not in `done`; with the signed distances of the vertices. (Whether an edge is cut
+    // is the edge's own, so the two triangles sharing it agree; chosen by the polygon's middle
+    // abreast, a triangle past the wall's end kept whole an edge its neighbour cut. Where the
+    // line runs on past the wall's end inside a cut triangle, `cut` closes the step there.)
     let pick = |poly: &[Vec3], m: Vec3, done: &[usize]| {
         walls
             .iter()
@@ -2201,9 +2204,31 @@ pub(crate) fn wall_cut_tri(t: &SceneTerrain, sh: &Shared, tri: [Vec3; 3]) -> Opt
                 let crossed = (0..n).any(|j| {
                     let k = (j + 1) % n;
                     let len = (poly[k].x as f64 - poly[j].x as f64).hypot(poly[k].z as f64 - poly[j].z as f64);
-                    ((f[j] > 1e-6 && f[k] < -1e-6) || (f[j] < -1e-6 && f[k] > 1e-6)) && d[j] + d[k] <= len + 1e-6
+                    if !(((f[j] > 1e-6 && f[k] < -1e-6) || (f[j] < -1e-6 && f[k] > 1e-6))
+                        && d[j] + d[k] <= len + 1e-6)
+                    {
+                        return false;
+                    }
+                    // (the crossing as `cut` finds it, from the lower-numbered end)
+                    let (pa, pb, ga, gb) = if (poly[j].x, poly[j].z) < (poly[k].x, poly[k].z) {
+                        (poly[j], poly[k], f[j], f[k])
+                    } else {
+                        (poly[k], poly[j], f[k], f[j])
+                    };
+                    let q = pa.lerp(pb, (ga / (ga - gb)) as f32);
+                    signed(wall, q).is_some_and(|s| s.1)
                 });
-                (signed(wall, m)?.1 && crossed).then(|| (wall, f, dist(near(wall, m.x as f64, m.z as f64).unwrap(), m.x as f64, m.z as f64)))
+                crossed.then(|| {
+                    (
+                        wall,
+                        f,
+                        dist(
+                            near(wall, m.x as f64, m.z as f64).unwrap(),
+                            m.x as f64,
+                            m.z as f64,
+                        ),
+                    )
+                })
             })
             .min_by(|a, b| a.2.total_cmp(&b.2))
             .map(|(w, f, _)| (w, f))
@@ -2229,8 +2254,16 @@ pub(crate) fn wall_cut_tri(t: &SceneTerrain, sh: &Shared, tri: [Vec3; 3]) -> Opt
                     let w = near(wall, q.x as f64, q.z as f64)?;
                     let nr = w.normal();
                     let (u, _) = w.locate(q.x as f64, q.z as f64);
+                    // (a crossing past the wall's end, where the line runs on out of a
+                    // triangle cut within the ends: the edge's own height on both sides, as
+                    // the triangle beyond it, not cut, has it - the step closes to nothing
+                    // there. Split, it left a wedge open to the sky past the end of the
+                    // abutment wall at Via Nazario Sauro, x 10098.4 z 1354.9.)
+                    let past = u < w.ends[0] || u > w.ends[1];
                     let u = u.clamp(0.0, 1.0);
-                    let y = if high {
+                    let y = if past {
+                        q.y as f64
+                    } else if high {
                         let top = w.top[0] + u * (w.top[1] - w.top[0]);
                         t.ground_at(q.x as f64 + w.high * nr[0], q.z as f64 + w.high * nr[1]).min(top)
                     } else {

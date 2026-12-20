@@ -3456,17 +3456,20 @@ const MINOR_ON_EARTH: [(&str, u64, usize); 4] = [
 /// within f32's rounding of the 1 mm line may fall the other way; a new place off the
 /// terrain still fails, as a stray corner. The strip on the terrain is held to the terrain
 /// alone (where the earth is over it, it lies hidden under the earth), so these are the
-/// figures from before the strip lay on the earth behind walls too.
+/// figures from before the strip lay on the earth behind walls too. (Busa's two places at
+/// (-120, -310) and (-49, -283) as recorded again when the terrain was cut by the edges a
+/// wall crosses within its ends, not by the triangle's middle: the first's radius 6 m then
+/// 7 m.)
 const WALL_CUT_SLACK: usize = 2;
 const MINOR_WALL_CUTS: &[(&str, bool, [f64; 2], f64, usize, f64)] = &[
     ("tusa-cefalu", false, [8337.0, 1164.0], 8.0, 42, 0.2831),
     ("tusa-cefalu", true, [8337.0, 1164.0], 8.0, 42, 0.3313),
     ("busa", false, [-274.0, -440.0], 4.0, 7, -0.0632),
-    ("busa", false, [-120.0, -310.0], 6.0, 44, -0.2149),
-    ("busa", false, [-49.0, -283.0], 14.0, 202, -1.0928),
+    ("busa", false, [-120.0, -310.0], 7.0, 46, -0.2149),
+    ("busa", false, [-49.0, -283.0], 14.0, 209, -1.0928),
     ("busa", true, [-274.0, -440.0], 4.0, 7, -0.0632),
-    ("busa", true, [-120.0, -310.0], 6.0, 44, -0.2149),
-    ("busa", true, [-49.0, -283.0], 14.0, 202, -1.0928),
+    ("busa", true, [-120.0, -310.0], 7.0, 46, -0.2149),
+    ("busa", true, [-49.0, -283.0], 14.0, 209, -1.0928),
 ];
 
 /// Minor roads lie on the ground as drawn, against the meshes as built: on both scenes, on

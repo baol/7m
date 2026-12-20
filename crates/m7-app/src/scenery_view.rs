@@ -2221,6 +2221,20 @@ pub(crate) fn wall_mesh(
             v3(a[0], w.top[i], a[1]),
             Some(inner),
         );
+        // (the coping's end, 1.25 times as wide as the wall and 8 cm deep, as drawn along it:
+        // seen past the end face, its inside showed at the end of the abutment wall at Via
+        // Nazario Sauro, x 10098.4 z 1354.9)
+        if !crate::road_view::low_geometry() {
+            let (la, ra) = (side(i, -1.25), side(i, 1.25));
+            bld.colour = cap;
+            bld.quad(
+                v3(la[0], w.top[i], la[1]),
+                v3(ra[0], w.top[i], ra[1]),
+                v3(ra[0], w.top[i] + 0.08, ra[1]),
+                v3(la[0], w.top[i] + 0.08, la[1]),
+                Some(inner),
+            );
+        }
     }
 }
 
