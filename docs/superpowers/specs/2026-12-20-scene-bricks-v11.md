@@ -9,8 +9,9 @@ pictures from them while driving, with the chunk builder the real-road scenes us
 (`road_view::chunk_tiles`, streamed by `stream.rs`), so a brick costs about what the same
 ground costs in a scene file, and a player downloads only the bricks round the car.
 
-Bricks are the cells of the S2 grid the world already uses (`v10`): the directories, the
-merge of areas, the index and the publishing order stay as they are; the folder is `v11/`.
+Bricks are the cells of the S2 grid the world already uses (`v10`), and the publishing
+order stays as it is (children first, directories, the index last); the folder is
+`v11/`. Each area has directories of its own, so areas never share a file but the index.
 
 ## Where it starts from (coast road, measured 20 December 2026)
 
@@ -54,8 +55,19 @@ scenes build their far field today:
 | Far field and its land cover | 16 m | level 11, about 5 km | about 300 x 300 |
 | Panorama | 60 m | level 9, about 20 km | about 330 x 330 |
 
-**Level 5: the directory**, as in `v10`: each area's level-9 cells, its places, its frame,
-and the checksums of the objects below. **`index.m7i`**: unchanged.
+**Level 5: one directory per area.** `v10` names a directory by its cell alone
+(`5/1314.m7t`), so two areas in one cell share the file and publishing the second one has
+to read, merge and rewrite it (the coast road and Etna share `1314`). In `v11` each area
+has its own: `osm/5/<token>.<area>.m7t`, listing that area's level-9 cells, its places, its
+frame and the checksums of the objects below. Publishing an area writes only its own
+files; nothing another area published is read or rewritten. Rebaking an area replaces its
+own directories and nothing else.
+
+**`index.m7i`: the one shared file.** It names every area's directories, so the globe finds
+an area without a new build. Publishing an area reads it, replaces that area's line and
+writes it last; it is a few bytes per area. A publish that finds the index changed since
+it read it (its checksum) reads it again and retries, so two areas published at once both
+stay listed.
 
 **The globe's pictures from above** stay as they are (level 13, `.top.m7p`): the globe
 draws them before any brick is read.
@@ -122,7 +134,7 @@ Each stage merges and can ship alone.
    machine and on the low-end reference machine (an older office PC with integrated
    graphics and 2 cores).
 2. **Every area in `v11/` and published.** The coast road, the Busa and Etna baked,
-   merged and uploaded; the game reads `v11/` by default.
+   uploaded, each with its own directories; the game reads `v11/` by default.
 3. **`v10` retired.** The picture-piece code paths and their writer removed; the `v10/`
    folder stays in the bucket for the builds that read it.
 
