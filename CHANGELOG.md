@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Tracks no longer vanish under the earth behind retaining walls: where a minor road or
+  track crosses the raised earth a wall holds, its grey strip now lies on that earth,
+  12 mm up, as it lies on the ground elsewhere, instead of on the ground hidden beneath
+  it. It follows the earth up to the wall and goes on beside it; across the wall's own
+  top the wall is drawn over it. Drawing only: what the wheels feel is unchanged.
 - Cefalù's old town no longer slows the physics: a physics step there walked every
   kerbed pavement of the old town at each look at the ground under the tyres, and now
   looks only at the ones near. Measured on the development machine, a step standing in
