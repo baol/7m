@@ -137,10 +137,20 @@ on other machines, needs testers, and the manual says which wheels have been tri
 
 ## Open
 
-- On Windows and under Proton: whether the force reaches the G29 by raw HID (with the
-  maker's software installed on Windows), and which of the two the wheel was driven
-  on. Stage 1 finds out with `--ffb-test`; if the force stays away, the Windows stage
-  (DirectInput) moves up to second place.
+- Measured on 20 December 2026 with the released 0.3.0 and a G29 on Linux (kernel 7.0,
+  the kernel's own driver attached), the rim's angle read back from the event device:
+  - Linux, AppImage: every report is written and the free rim turns both ways. It first
+    moves 8 to 33 ms after the report; 20 % for 0.3 s turns it 6 degrees, 20 % for 1 s
+    32 to 44 degrees, 40 % reaches 60 degrees in 0.23 s. The test's pulse (20 %, 0.3 s)
+    is too short to feel with hands on the rim: it becomes longer and stronger.
+  - Windows build under Proton (GE-Proton 10-34, started without Steam): with Proton's
+    defaults the wheel is a device Proton makes up, every write is refused ("Invalid
+    parameter") and the rim stays still. With `PROTON_ENABLE_HIDRAW=1` the writes go
+    through and the rim turns. The DirectInput backend (stage 4) is the one that needs
+    no switch under Proton, so it serves Proton as well as Windows.
+  - Started from Steam, whose controller layer comes first: not yet tried.
+- On Windows itself: whether the force reaches the G29 by raw HID (with the maker's
+  software installed). If it stays away, the Windows stage moves up to second place.
 - The G29's 2.1 Nm: no basis found; replaced by the maker's stated 2.3 Nm (stage 1).
 - Which features of the `windows` crate DirectInput needs, and the MinGW cross-build.
 - The Mac's own force-feedback framework for class-compliant wheels (stage 5).
