@@ -1,7 +1,7 @@
 # World scene: plan
 
 **Goal.** A new scene, `world`, that is not in the game's packages: it lives in a public
-object storage bucket (Scaleway) as S2 tiles, and the game downloads what is round the
+object storage bucket (Cloudflare R2) as S2 tiles, and the game downloads what is round the
 car, keeps it in a cache on disk, and drops it from memory behind the car. Everything is
 done at bake time, so that old computers can play: the game builds no triangles. The aim
 is a world map; the first content is the Busa area, with the roads of the `busa` scene.
@@ -35,7 +35,7 @@ from an old computer.
 | Index | none: objects are named by their cell's S2 token; a parent lists its children |
 | When work is done | all at bake time; old computers must be able to play |
 | Far view | low-resolution objects, separate from the full ones |
-| Bucket | public read, Scaleway; created and filled by the agent with credentials the owner gives |
+| Bucket | public read, Cloudflare R2; filled with the keys on the uploading machine |
 | Download | native `ureq` with rustls (new dependency, agreed); web `fetch` |
 | Cache | in the user data folder; the packages carry nothing of the world |
 | The scene | `--scene world`, beside `busa`, with `busa`'s roads and start |

@@ -741,19 +741,18 @@ tile and a damaged chunk). The Busa: 2 min 17 s, 3 GB, on an M5 Max; 1.6 GB of o
   checksum in its name that is not there yet, read each back and compare, then upload
   the directories. A player sees the old world or the new one. Objects no longer listed
   are left; removing them is a later tool.
-- **Bucket**: Scaleway Object Storage, S3 API. Public read by a bucket policy allowing
-  `s3:GetObject` to everyone on `f*/`; CORS allowing `GET` and `HEAD` from any origin.
-  Both are files in `packaging/world/` applied by the script. *To be checked against
-  Scaleway's documentation when the bucket is made: I have not used their API here.*
-- **Credentials**: an API key limited to Object Storage in one project, in 1Password,
-  given to the upload tool through the environment and never printed. The upload tool
-  (an S3 command-line client) is installed only with the owner's word.
+- **Bucket**: Cloudflare R2 (`rattonero-gt`), S3 API, read through its public address
+  (`https://bricks.gt.rattonero.com`); CORS allowing `GET` and `HEAD` from any origin.
+  Both are set on the bucket in Cloudflare's dashboard.
+- **Credentials**: an R2 API token's S3 key with write access to the bucket, kept in a
+  file on the uploading machine (mode 600, never in git) or given through the
+  environment, and never printed. Objects go up with `curl --aws-sigv4`.
 - **Licence**: every object carries its attribution; `LICENCE.txt` is
   `SCENE-LICENCE.md`'s text for the world (terrain: Provincia Autonoma di Trento, CC BY
   4.0; map data: OpenStreetMap contributors, ODbL; far ground: Copernicus DEM). The
   same data is already public in the `scenes-3` release.
-- **Cost**: stated from Scaleway's price list before the bucket is made: about 1.2 GB
-  stored for the Busa, and traffic that is now megabytes per player and drive.
+- **Cost**: stated from the R2 price list (`docs/world-publishing.md`, 3): the Busa's
+  storage inside the free allowance, and no charge for traffic.
 
 ## 11. Tests and what is reported
 
@@ -830,8 +829,7 @@ Steps 1 to 4 change no shipped behaviour and can be read and merged one at a tim
 8. **Reference values for the S2 tests**: installing Google's S2 library once, in a
    scratch folder, to generate them.
 9. **The cache limit**: 4 GB.
-10. At step 7: the Scaleway account and project, the region, the bucket's name, the API
-    key, the upload tool.
+10. At step 7: the bucket, its public address, where the keys live, the upload tool.
 
 ## 14. Not in this design
 
@@ -864,5 +862,4 @@ The format leaves room for each; none is solved here.
   *(counted)*. The audit may switch off more than section 8.6 expects.
 - **A change of look means a new bake and upload** of every chunk, where today it means
   a new game.
-- **Scaleway.** Policy and CORS are written from the S3 API's general shape, unchecked.
 - **Nobody has driven it**, and nothing here was measured on an old computer.

@@ -8,7 +8,8 @@
   checked (AWS4-HMAC-SHA256, the key and region given), and on PUT the
   x-amz-content-sha256 header against the body. PUT keeps the body, its Cache-Control and
   its MD5 as the ETag. Listings come five keys a page, so paging is exercised (DIR/page
-  holds another page size, if present); ETags are quoted as Scaleway quotes them (&#34;).
+  holds another page size, if present); ETags are quoted as &#34; (as some S3 services
+  quote them). A storage-class header, if a PUT sends one, is kept in its record.
 - /public/KEY: anyone reads (GET), with the Cache-Control and ETag it was put with.
 - The objects are kept under DIR; PUTs are logged in order to DIR/put.log.
 - DIR/damage holds a key (if present): that object is read back with one byte changed.
@@ -112,7 +113,7 @@ class Handler(BaseHTTPRequestHandler):
         with open(p, "wb") as f:
             f.write(body)
         with open(p + ".meta", "w") as f:
-            json.dump({"cache_control": self.headers.get("Cache-Control", ""), "etag": hashlib.md5(body).hexdigest(), "class": self.headers.get("x-amz-storage-class", "STANDARD")}, f)
+            json.dump({"cache_control": self.headers.get("Cache-Control", ""), "etag": hashlib.md5(body).hexdigest(), "class": self.headers.get("x-amz-storage-class")}, f)
         with open(os.path.join(DIR, "put.log"), "a") as f:
             f.write(key + "\n")
         self.reply(200, headers=[("ETag", '"%s"' % hashlib.md5(body).hexdigest())])

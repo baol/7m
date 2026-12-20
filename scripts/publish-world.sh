@@ -1,11 +1,14 @@
 #!/usr/bin/env bash
 # Publish a baked world to its bucket (docs/world-publishing.md).
 #
-#   scripts/publish-world.sh --setup           create the bucket if it is missing, set its
-#                                              policy (public read of f*/) and its CORS rules
 #   scripts/publish-world.sh [--dry-run] [--no-check] DIR
 #                                              upload DIR/f1/ (as `7m --bake-world ...
 #                                              --bake-out DIR` writes it)
+#
+# The bucket: Cloudflare R2, `rattonero-gt`, through its S3 endpoint (signing region
+# `auto`), read by players at https://bricks.gt.rattonero.com (packaging/world.txt). Its
+# public access (that address) and its CORS rules (GET and HEAD from any origin, ETag and
+# Content-Length exposed) are set in Cloudflare's dashboard, not by this script.
 #
 # Publishing: the folder is checked first (`7m --check-world DIR`, unless --no-check). Then
 # every object named by its checksum that the bucket does not hold yet is uploaded, children
@@ -17,28 +20,23 @@
 #
 # --dry-run lists the bucket and says what would be uploaded; nothing is written.
 #
-# Environment:
-#   M7_WORLD_BUCKET    the bucket's name (required)
-#   M7_WORLD_REGION    its region (default fr-par)
-#   M7_WORLD_ENDPOINT  the S3 endpoint (default https://s3.$M7_WORLD_REGION.scw.cloud;
-#                      requests go to ENDPOINT/BUCKET/KEY)
-#   M7_WORLD_PUBLIC    where players read it (default https://BUCKET.s3.REGION.scw.cloud)
-#   M7_WORLD_CLASS     the objects' storage class (default ONEZONE_IA: one zone of the
-#                      region; the objects can be baked again; STANDARD is multi-zone)
-#   M7_WORLD_OWNER     --setup: who keeps full access, comma-separated principals, e.g.
-#                      application_id:<the publisher's id>,user_id:<the owner's id> (a
-#                      policy that leaves out the key's holder shuts it out)
-#   SCW_ACCESS_KEY, SCW_SECRET_KEY
-#                      the API key (Object Storage, the bucket's project). Read them from
-#                      1Password for the run only, e.g. with `op run`; never printed or
-#                      stored by this script.
-#   SCW_DEFAULT_PROJECT_ID  --setup: the project the bucket belongs to (7m's; without it
-#                      scw makes the bucket in the key's default project)
+# Credentials: R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY (an R2 API token's S3 key, with
+# write access to the bucket). When they are not in the environment they are read from the
+# file M7_WORLD_KEYS (default $HOME/dev/7m/.r2-upload.env): lines NAME=value, read as text
+# (never run), on the uploading machine only, mode 600, never in git. The key goes to curl
+# on its standard input, never on a command line, and is never printed.
+#
+# Environment (the defaults are the bucket above; the test sets its own):
+#   M7_WORLD_BUCKET    the bucket's name (default rattonero-gt)
+#   M7_WORLD_ENDPOINT  the S3 endpoint (requests go to ENDPOINT/BUCKET/KEY; default the
+#                      account's R2 endpoint)
+#   M7_WORLD_PUBLIC    where players read it (default https://bricks.gt.rattonero.com)
+#   M7_WORLD_REGION    the signing region (default auto)
+#   M7_WORLD_KEYS      the file the keys are read from when not in the environment
 #   M7_BIN             the 7m binary for the check (default target/release/7m)
 #   JOBS               uploads at once (default 8)
 #
-# Needs: bash, curl 7.75 or later (--aws-sigv4), xargs, shasum or sha256sum, md5 or
-# md5sum; scw for --setup.
+# Needs: bash, curl 7.75 or later (--aws-sigv4), xargs, shasum or sha256sum, md5 or md5sum.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -46,10 +44,9 @@ ROOT=$PWD
 
 die() { echo "publish-world: $*" >&2; exit 1; }
 
-setup=0 dry=0 check=1 dir=
+dry=0 check=1 dir=
 for a in "$@"; do
   case "$a" in
-    --setup) setup=1 ;;
     --dry-run) dry=1 ;;
     --no-check) check=0 ;;
     -h|--help) sed -n '2,/^set -euo/p' "$0" | sed -e '$d' -e 's/^# \{0,1\}//'; exit 0 ;;
@@ -58,37 +55,29 @@ for a in "$@"; do
   esac
 done
 
-[ -n "${M7_WORLD_BUCKET:-}" ] || die "set M7_WORLD_BUCKET to the name of the bucket"
-export BUCKET=$M7_WORLD_BUCKET
-export REGION=${M7_WORLD_REGION:-fr-par}
-export ENDPOINT=${M7_WORLD_ENDPOINT:-https://s3.$REGION.scw.cloud}
-export PUBLIC=${M7_WORLD_PUBLIC:-https://$BUCKET.s3.$REGION.scw.cloud}
-export CLASS=${M7_WORLD_CLASS:-ONEZONE_IA}
-[ -n "${SCW_ACCESS_KEY:-}" ] && [ -n "${SCW_SECRET_KEY:-}" ] || die "SCW_ACCESS_KEY and SCW_SECRET_KEY are not set (read them from 1Password for this run)"
-export SCW_ACCESS_KEY SCW_SECRET_KEY
+export BUCKET=${M7_WORLD_BUCKET:-rattonero-gt}
+export REGION=${M7_WORLD_REGION:-auto}
+export ENDPOINT=${M7_WORLD_ENDPOINT:-https://7ad8be97d9e8197aa41097f9dfe2f775.r2.cloudflarestorage.com}
+export PUBLIC=${M7_WORLD_PUBLIC:-https://bricks.gt.rattonero.com}
 
-if [ "$setup" = 1 ]; then
-  [ -z "$dir" ] || die "--setup takes no folder"
-  [ -n "${SCW_DEFAULT_PROJECT_ID:-}" ] || die "set SCW_DEFAULT_PROJECT_ID to the project the bucket belongs to (else scw uses the key's default project)"
-  [ -n "${M7_WORLD_OWNER:-}" ] || die "set M7_WORLD_OWNER to the holder of the API key (application_id:<id> or user_id:<id>)"
-  command -v scw >/dev/null || die "scw not found (mise install)"
-  if scw object bucket get "$BUCKET" region="$REGION" >/dev/null 2>&1; then
-    echo "bucket $BUCKET is there"
-  else
-    scw object bucket create "$BUCKET" region="$REGION" acl=private >/dev/null
-    echo "bucket $BUCKET created in $REGION"
-  fi
-  policy=$(mktemp)
-  trap 'rm -f "$policy"' EXIT
-  owners=$(printf '%s' "$M7_WORLD_OWNER" | tr -d ' ' | sed -e 's/,/", "/g' -e 's/^/["/' -e 's/$/"]/')
-  sed -e "s|BUCKET|$BUCKET|g" -e "s|\"OWNER\"|$owners|" packaging/world/policy.json > "$policy"
-  python3 -I -c 'import json, sys; json.load(open(sys.argv[1]))' "$policy" 2>/dev/null || die "the policy is not valid JSON (M7_WORLD_OWNER: $M7_WORLD_OWNER)"
-  scw object bucket-policy create "$BUCKET" policy="$policy" region="$REGION" >/dev/null
-  echo "policy set: anyone reads f*/, $M7_WORLD_OWNER keeps full access"
-  scw object bucket-cors create "$BUCKET" cors-configuration=packaging/world/cors.json region="$REGION" >/dev/null
-  echo "CORS set: GET and HEAD from any origin"
-  exit 0
+# The keys: from the environment, else from the keys file (NAME=value lines; an optional
+# `export ` and quotes are allowed; nothing in it is run).
+keys=${M7_WORLD_KEYS:-$HOME/dev/7m/.r2-upload.env}
+key_from_file() { # NAME -> its value in the keys file, if any
+  tr -d '\r' < "$keys" | sed -n "s/^[[:space:]]*\(export[[:space:]]\{1,\}\)\{0,1\}$1[[:space:]]*=[[:space:]]*//p" | tail -n 1 |
+    sed -e 's/[[:space:]]*$//' -e 's/^"\(.*\)"$/\1/' -e "s/^'\(.*\)'\$/\1/"
+}
+if [ -z "${R2_ACCESS_KEY_ID:-}" ] || [ -z "${R2_SECRET_ACCESS_KEY:-}" ]; then
+  [ -f "$keys" ] || die "R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY are not set, and there is no keys file $keys (set M7_WORLD_KEYS)"
+  case "$(ls -l "$keys" | cut -c5-10)" in
+    ------) ;;
+    *) echo "publish-world: warning: $keys can be read by others (chmod 600 it)" >&2 ;;
+  esac
+  [ -n "${R2_ACCESS_KEY_ID:-}" ] || R2_ACCESS_KEY_ID=$(key_from_file R2_ACCESS_KEY_ID)
+  [ -n "${R2_SECRET_ACCESS_KEY:-}" ] || R2_SECRET_ACCESS_KEY=$(key_from_file R2_SECRET_ACCESS_KEY)
+  [ -n "$R2_ACCESS_KEY_ID" ] && [ -n "$R2_SECRET_ACCESS_KEY" ] || die "$keys holds no R2_ACCESS_KEY_ID or no R2_SECRET_ACCESS_KEY line"
 fi
+export R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY
 
 [ -n "$dir" ] || die "which folder? (see --help)"
 dir=$(cd "$dir" && pwd)
@@ -118,7 +107,7 @@ export -f cache_control
 s3() {
   local method=$1 path=$2
   shift 2
-  printf 'user = "%s:%s"\n' "$SCW_ACCESS_KEY" "$SCW_SECRET_KEY" |
+  printf 'user = "%s:%s"\n' "$R2_ACCESS_KEY_ID" "$R2_SECRET_ACCESS_KEY" |
     curl -sS --fail-with-body --retry 3 --retry-all-errors --connect-timeout 10 --max-time 120 \
       -K - --aws-sigv4 "aws:amz:$REGION:s3" -X "$method" "$@" "$ENDPOINT/$BUCKET$path"
 }
@@ -130,7 +119,7 @@ put() {
   local key=$1 file=$2 cc hdr got
   cc=$(cache_control "$key") || return 1
   if ! s3 PUT "/$key" -T "$file" -H "x-amz-content-sha256: $(sha "$file")" \
-      -H "Cache-Control: $cc" -H "Content-Type: application/octet-stream" -H "x-amz-storage-class: $CLASS" -o /dev/null; then
+      -H "Cache-Control: $cc" -H "Content-Type: application/octet-stream" -o /dev/null; then
     echo "publish-world: $key: the upload failed" >&2
     return 1
   fi

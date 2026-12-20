@@ -7,8 +7,10 @@
 # Checked: the order (each level whole before its parents, the licence and the directories
 # last), Cache-Control by key, paging of the bucket's listing, nothing uploaded twice, a
 # changed directory uploaded again, pictures from above and their lists, a damaged
-# read-back stopping the run before the directories, a held object of another size stopping it, --dry-run writing nothing, a
-# wrong key refused. Needs bash, curl with --aws-sigv4, python3.
+# read-back stopping the run before the directories, a held object of another size stopping
+# it, --dry-run writing nothing, a wrong key refused, the keys read from a keys file when
+# they are not in the environment (and never printed). Needs bash, curl with --aws-sigv4,
+# python3.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -35,13 +37,15 @@ obj 5 4784.m7t 80
 store="$tmp/bucket"
 mkdir -p "$store"
 port=$(python3 -I -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
-python3 -I "$ROOT/tools/s3-stand-in.py" "$port" "$store" world-test AKTEST SKTEST/secret fr-par &
+python3 -I "$ROOT/tools/s3-stand-in.py" "$port" "$store" world-test AKTEST SKTEST/secret auto &
 pid=$!
 for _ in $(seq 50); do curl -s -o /dev/null "http://127.0.0.1:$port/public/x" && break; sleep 0.1; done
 
-export M7_WORLD_BUCKET=world-test M7_WORLD_REGION=fr-par
+export M7_WORLD_BUCKET=world-test M7_WORLD_REGION=auto
 export M7_WORLD_ENDPOINT="http://127.0.0.1:$port" M7_WORLD_PUBLIC="http://127.0.0.1:$port/public"
-export SCW_ACCESS_KEY=AKTEST SCW_SECRET_KEY=SKTEST/secret
+export R2_ACCESS_KEY_ID=AKTEST R2_SECRET_ACCESS_KEY=SKTEST/secret
+# (no keys file of the machine's is ever read here)
+export M7_WORLD_KEYS="$tmp/no-keys-here"
 publish() { scripts/publish-world.sh --no-check "$@" "$world" > "$tmp/out" 2>&1; }
 puts() { [ -f "$store/put.log" ] && wc -l < "$store/put.log" | tr -d ' ' || echo 0; }
 
@@ -57,8 +61,8 @@ cc() { python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["cach
 [ "$(cc f1/13/4782141.0000000000000201.m7t)" = "public, max-age=31536000, immutable" ] || fail "tile Cache-Control"
 cmp -s "$store/objects/f1/LICENCE.txt" packaging/world/LICENCE.txt || fail "licence bytes"
 classes=$(cat "$store"/objects/f1/*/*.meta "$store/objects/f1/LICENCE.txt.meta" | python3 -I -c 'import json, sys; print(sorted({json.loads(l)["class"] for l in sys.stdin.read().replace("}{", "}\n{").splitlines()}))')
-[ "$classes" = "['ONEZONE_IA']" ] || fail "storage classes: $classes"
-pass "Cache-Control by key; every object in one zone (ONEZONE_IA); the licence's bytes"
+[ "$classes" = "[None]" ] || fail "storage classes: $classes"
+pass "Cache-Control by key; no storage class asked for; the licence's bytes"
 
 # 2. Again: nothing to do (the listing comes in pages of five).
 publish || { cat "$tmp/out"; fail "the second publication"; }
@@ -102,12 +106,12 @@ grep -q "^f1/5/4784.m7t$" "$tmp/out" || fail "the dry run does not list the chan
 pass "--dry-run lists what would go up and writes nothing"
 
 # 7. A wrong key: refused at the listing.
-if SCW_SECRET_KEY=wrong scripts/publish-world.sh --no-check "$world" > "$tmp/out" 2>&1; then fail "a wrong key passed"; fi
+if R2_SECRET_ACCESS_KEY=wrong scripts/publish-world.sh --no-check "$world" > "$tmp/out" 2>&1; then fail "a wrong key passed"; fi
 grep -q "cannot list" "$tmp/out" || { cat "$tmp/out"; fail "no word of the refusal"; }
 grep -q "wrong" "$tmp/out" && fail "the secret was printed"
 pass "a wrong key is refused, and not printed"
 
-# 8. A bucket listed as Scaleway lists it (1,000 keys a page, 2,500 held): quickly.
+# 8. A large bucket (1,000 keys a page, 2,500 held): listed quickly.
 python3 -I -c '
 import hashlib, json, os, sys
 store = sys.argv[1]
@@ -115,7 +119,7 @@ for k in range(2500):
     d = os.path.join(store, "objects", "f1", "15")
     p = os.path.join(d, "4782%05dc.%016x.low.m7m" % (k, 0x1000 + k))
     open(p, "wb").write(b"x")
-    json.dump({"cache_control": "", "etag": hashlib.md5(b"x").hexdigest(), "class": "ONEZONE_IA"}, open(p + ".meta", "w"))
+    json.dump({"cache_control": "", "etag": hashlib.md5(b"x").hexdigest(), "class": None}, open(p + ".meta", "w"))
 ' "$store"
 echo 1000 > "$store/page"
 t0=$(date +%s)
@@ -144,5 +148,28 @@ head -c 70 /dev/urandom > "$world/f1/5/4784.top.m7l"
 publish || { cat "$tmp/out"; fail "the changed list"; }
 [ "$(tail -n +$((n + 1)) "$store/put.log" | tr '\n' ' ')" = "f1/5/4784.top.m7l " ] || fail "changed list: $(tail -n +$((n + 1)) "$store/put.log" | tr '\n' ' ')"
 pass "pictures go up with their levels, for good; a directory's list of them last, and again when it changes"
+
+# 10. The keys from a keys file (NAME=value lines, `export` and quotes allowed, a comment
+# and a command that must not run), with none in the environment; a missing file or a file
+# without them refused, the secret never printed.
+keyfile="$tmp/r2 keys.env"
+printf '# the upload keys\nexport R2_ACCESS_KEY_ID="AKTEST"\nR2_SECRET_ACCESS_KEY=SKTEST/secret\r\nOTHER=$(touch %s)\n' "'$tmp/ran'" > "$keyfile"
+chmod 600 "$keyfile"
+env -u R2_ACCESS_KEY_ID -u R2_SECRET_ACCESS_KEY M7_WORLD_KEYS="$keyfile" scripts/publish-world.sh --no-check --dry-run "$world" > "$tmp/out" 2>&1 ||
+  { cat "$tmp/out"; fail "keys from a file"; }
+grep -q "holds" "$tmp/out" || { cat "$tmp/out"; fail "keys from a file: no listing"; }
+grep -q "warning" "$tmp/out" && fail "a file of mode 600 warned about"
+[ -e "$tmp/ran" ] && fail "the keys file was run"
+grep -q "SKTEST" "$tmp/out" && fail "the secret was printed"
+chmod 644 "$keyfile"
+env -u R2_ACCESS_KEY_ID -u R2_SECRET_ACCESS_KEY M7_WORLD_KEYS="$keyfile" scripts/publish-world.sh --no-check --dry-run "$world" > "$tmp/out" 2>&1 ||
+  { cat "$tmp/out"; fail "keys from a readable file"; }
+grep -q "can be read by others" "$tmp/out" || fail "no warning for a file others can read"
+if env -u R2_ACCESS_KEY_ID -u R2_SECRET_ACCESS_KEY M7_WORLD_KEYS="$tmp/none.env" scripts/publish-world.sh --no-check "$world" > "$tmp/out" 2>&1; then fail "no keys passed"; fi
+grep -q "no keys file" "$tmp/out" || { cat "$tmp/out"; fail "no word of the missing keys file"; }
+echo "R2_ACCESS_KEY_ID=AKTEST" > "$tmp/half.env"
+if env -u R2_ACCESS_KEY_ID -u R2_SECRET_ACCESS_KEY M7_WORLD_KEYS="$tmp/half.env" scripts/publish-world.sh --no-check "$world" > "$tmp/out" 2>&1; then fail "half the keys passed"; fi
+grep -q "holds no" "$tmp/out" || { cat "$tmp/out"; fail "no word of the missing secret"; }
+pass "the keys from a keys file (not run, not printed; a warning when others can read it); none, or half, refused"
 
 echo "PUBLISH TEST PASSED"

@@ -237,8 +237,9 @@ colour where they are in the cloud and in another where they are on this machine
   `M7_WORLD_BAKED=OUT_DIR cargo test --release -p m7-app world_fetch::tests::a_baked_world
   -- --ignored --nocapture` fetches every object of a baked folder through it.
   `scripts/publish-world.sh [--dry-run] OUT_DIR` uploads a baked folder to the bucket
-  (`--setup` makes the bucket, its policy and CORS: `packaging/world/`), with the API key
-  from 1Password; `tools/test-publish-world.sh` runs the script against a local stand-in
+  (Cloudflare R2, `rattonero-gt`; its public access and CORS are set in Cloudflare's
+  dashboard), with the R2 keys from the environment or from a keys file on the uploading
+  machine (`M7_WORLD_KEYS`, mode 600, never in git); `tools/test-publish-world.sh` runs the script against a local stand-in
   for the S3 API (`tools/s3-stand-in.py`).
 
 On the game side each car is one descriptor, a `CarDef` built in its own file in

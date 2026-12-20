@@ -5,13 +5,11 @@ its design, `docs/superpowers/specs/2026-12-19-world-scene-design.md`, sections 
 10.4, says what is asked). This document says what was built for them, where it departs
 from that design and why, what it was checked with, and what the owner still has to decide.
 
-Status: the game side and the publishing script are built and tested locally. On Scaleway
-(20 December 2026, with `scw`): the project `7m` in the organization `vivid-tucan`, the
-publisher's application and key, and the bucket `7m-world` in Paris with its policy and
-CORS rules, read back and checked (section 2.4). Nothing has been uploaded, and the game
-does not read through this yet: the world
-store (`world_store::read_object`, on `feat/world-scene`) calls `world_fetch::get` once the
-two branches meet (one line, by whichever merges second).
+Status: the game side and the publishing script are built and tested locally. The bucket
+is `rattonero-gt` on Cloudflare R2, read by players at `https://bricks.gt.rattonero.com`
+(`packaging/world.txt`); on 20 December 2026 it held nothing under `f1/` yet (every key
+answered 404 there). The world store (`world_store::read_object`) calls
+`world_fetch::get`.
 
 Figures marked *(measured)* were taken on 19-20 December 2026 on an Apple M5 Max, with the
 Busa baked from commit `7a94968` (3,121 objects, 1,592 MB). Since `15a1d52` on
@@ -187,7 +185,6 @@ lidar, CC BY 4.0; Copernicus DEM), with the same open point.
 ### 2.2 Publishing: `scripts/publish-world.sh`
 
 ```
-scripts/publish-world.sh --setup                     bucket, policy, CORS
 scripts/publish-world.sh [--dry-run] [--no-check] OUT_DIR
 ```
 
@@ -203,56 +200,40 @@ scripts/publish-world.sh [--dry-run] [--no-check] OUT_DIR
    A player sees the old world or the new one.
 5. Nothing is deleted. Objects no longer listed stay (removing them is a later tool).
 
-`--dry-run` lists the bucket and prints what would go up. `--setup` uses `scw`: creates the
-bucket if it is missing (private ACL), sets the policy and the CORS rules from
-`packaging/world/`.
+`--dry-run` lists the bucket and prints what would go up.
 
-**Tools**: `scw` (in `mise.toml`) for the bucket; objects go up with `curl --aws-sigv4`
-(curl 7.75 or later), so nothing else is installed (the owner's choice, over aws CLI,
-rclone and s3cmd).
+**Tools**: objects go up with `curl --aws-sigv4` (curl 7.75 or later) against R2's S3
+endpoint (signing region `auto`), so nothing else is installed.
 
-**Credentials**: the key of an IAM application made for publishing, `7m-world-publisher`,
-whose policy grants Object Storage in the `7m` project only and no deletes (buckets read and
-write, objects read and write, bucket policies). It expires on 19 December 2027 (the
-organization allows a year at most). It is stored in the owner's private 1Password, item
-"Scaleway 7m world publisher" (fields "Access Key ID" and "Secret Key"), and given to the
-script for one run only, e.g.
+**Credentials**: an R2 API token's S3 key (access key ID and secret), with write access to
+the bucket. The script takes `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY` from the
+environment, or else from a file on the uploading machine (`M7_WORLD_KEYS`, default
+`~/dev/7m/.r2-upload.env`, lines `NAME=value`, mode 600, never in git), which it reads as
+text and never runs. It passes the key to curl on its standard input, never on a command
+line, and never prints it. It warns when the file can be read by others.
 
-```sh
-SCW_ACCESS_KEY="op://Private/<item id>/Access Key ID" \
-SCW_SECRET_KEY="op://Private/<item id>/Secret Key" \
-SCW_DEFAULT_PROJECT_ID=<the 7m project's id> \
-op run --account <the owner's account> -- scripts/publish-world.sh OUT_DIR
-```
-
-Checked: the key lists the project's buckets and is refused reading the organization's
-projects.
-
-The script passes the key to curl on its standard input, never on a command line, and
-never prints it; nothing is written to `~/.config/scw/`.
-
-**Policy** (`packaging/world/policy.json`, filled in by `--setup`): anyone may `GetObject`
-on `BUCKET/f*`; the principals in `M7_WORLD_OWNER` keep full access (the publisher's
-application and the owner's user), since a Scaleway bucket policy that does not name its
-owner shuts the owner out. **CORS** (`packaging/world/cors.json`): `GET` and `HEAD` from any
-origin, `ETag` and `Content-Length` exposed. *Both are written from the S3 API's shape and
-Scaleway's policy version `2023-04-17`; neither has been applied to a real bucket. Check
-them against Scaleway's documentation, and read the result back, when the bucket is made.*
+**Public access and CORS** are set on the bucket in Cloudflare's dashboard, not by the
+script: the public address above (a custom domain on the bucket), and CORS rules allowing
+`GET` and `HEAD` from any origin with `ETag` and `Content-Length` exposed (for the web
+build). Listing stays private: R2's public address serves objects by key only.
 
 ### 2.3 Tests
 
 `tools/test-publish-world.sh` runs the script against `tools/s3-stand-in.py`, a local
 stand-in for the part of the S3 API it uses (standard-library Python). The stand-in checks
 every request's SigV4 signature and the payload hash of every upload, pages its listings
-five keys at a time (or as many as a test asks), and quotes ETags as Scaleway does
-(`&#34;`). Checked: the order (each level whole, then the licence and
+five keys at a time (or as many as a test asks), and quotes ETags as `&#34;`, as some S3
+services do. Checked: the order (each level whole, then the licence and
 the directories), Cache-Control by key, the licence's bytes, nothing uploaded twice (three
 pages listed), a new chunk and a changed directory uploaded with the chunk first, a damaged
 read-back stopping the run before the directories, a held object of another size stopping
 it before any upload, `--dry-run` writing nothing, a wrong secret refused at the listing and
-not printed, and a bucket of 2,500 keys listed in pages of 1,000 within 30 s.
+not printed, a bucket of 2,500 keys listed in pages of 1,000 within 30 s, no storage class
+asked for, and the keys read from a keys file when the environment has none (the file not
+run, the secret not printed, a warning when others can read it; no file, or half the keys,
+refused).
 
-The last two came from the first publication to the real bucket, after it: Scaleway quotes
+The ETag and paging checks came from the first publication to an earlier bucket: it quoted
 ETags as `&#34;`, which the script did not strip, so the licence and the directories would
 have gone up again on every run; and splitting a page of 1,000 keys with bash's own
 replacement took minutes (the stand-in's pages of five hid it). Both fixed; the old script
@@ -262,88 +243,57 @@ The whole Busa through the script into the stand-in *(measured)*: the folder's c
 3,119 objects (1,591.8 MB) uploaded and read back in 87 s, then the licence and the two
 directories; every stored object equal to the folder's; a second run uploaded nothing.
 
-### 2.4 The bucket as made
+### 2.4 The bucket
 
-`7m-world`, made on 20 December 2026 by `publish-world.sh --setup` with the publisher's key
-and read back with `scw`:
+`rattonero-gt` on Cloudflare R2, endpoint
+`https://7ad8be97d9e8197aa41097f9dfe2f775.r2.cloudflarestorage.com`, public address
+`https://bricks.gt.rattonero.com`. Checked on 20 December 2026: the public address answers
+(404 for keys not there, which `world_fetch::directories` takes as no directory); nothing
+is published yet. To check after the first publication: an object's Cache-Control and
+bytes through the public address, `Access-Control-Allow-Origin: *` on a request from
+another origin, and anonymous listing refused.
 
-- owned by the `7m` project, in `fr-par`, private ACL, no versioning;
-- the policy as stored: anyone `s3:GetObject` on `7m-world/f*`; full access for the
-  publisher's application and the owner's user on the bucket and everything in it;
-- the CORS rules as stored, and a browser's preflight from another origin answered with
-  `GET, HEAD`, origin `*`, `ETag` and `Content-Length` exposed;
-- anonymous: listing the bucket and reading outside `f1/` are refused (403); a missing
-  key under `f1/` is a 404, so reading there is allowed;
-- the publisher's key lists the bucket through curl's signature (`--dry-run`: 0 objects
-  held, nothing written).
+### 2.5 Published before
 
-### 2.5 Published
-
-The Busa, baked from `0565a03` (`feat/world-scene`'s `15a1d52` merged; meshfile version 2),
-published on 20 December 2026: 3,119 objects (632.7 MB), then the licence and the two
-directories, every one read back through the public address and equal, in 4 min 53 s.
-Checked by hand after it:
-
-- an object, a directory and the licence answer with their Cache-Control (a year and
-  immutable; 300 s for the fixed names), `x-amz-storage-class: ONEZONE_IA`, and the bake's
-  bytes;
-- a request from another origin gets `Access-Control-Allow-Origin: *`; anonymous listing is
-  still refused;
-- a second run (`--dry-run`): the bucket holds 3,122 objects under `f1/`, nothing to
-  upload (44 s).
-
-The same bake through the game's fetch layer from a local server: all 3,121 objects equal,
-1.4 s. The game reads the bucket itself since section 5.
-
-**The pictures from above**, with the owner's word, on 20 December 2026: baked beside that
-bake (`7m --bake-top`), 123 pictures (46.2 MB: 110 of tiles, 12 of mid cells, one of a far
-cell) with their levels, then one list (`f1/5/4784.top.m7l`, 2,125 bytes), every one read
-back and equal, in 59 s. The dry run before it: the bucket held 3,122 objects, and nothing
-but these 124 was to go up. After it: a picture answers with a year and immutable, the
-list with 300 s, and a picture's bytes are the bake's; from an empty cache the globe on the
-bucket lists 111 tiles and 123 pictures and shows the Busa's map (8.4 MB fetched: the far
-objects and 12 pictures). The bucket now holds 3,246 objects under `f1/`, 679 MB.
+The script and the game were tried end to end on an earlier bucket (20 December 2026):
+the Busa, baked from `0565a03` (meshfile version 2), 3,119 objects (632.7 MB), then the
+licence and the two directories, every one read back through the public address and equal,
+in 4 min 53 s; a second run (`--dry-run`) found nothing to upload (44 s). The pictures from
+above, 123 of them (46.2 MB) and one list, went up the same way in 59 s. From an empty
+cache the globe listed 111 bricks and 123 pictures and showed the Busa's map. These have to
+be published again to `rattonero-gt`.
 
 ## 3. What it costs
 
-Scaleway's price list, read on 20 December 2026 (Paris region, before tax):
+Cloudflare's R2 price list (Standard storage), read on 20 December 2026:
 
-| | Price |
-|---|---|
-| Standard Multi-AZ storage | €0.01606 per GB a month |
-| Standard One Zone storage | €0.00803 per GB a month |
-| Requests, ingress | included |
-| Egress | 75 GB free every month, then €0.01 per GB |
-
-Storage is billed by the started GB-hour.
+| | Price | Free each month |
+|---|---|---|
+| Storage | $0.0185 per GB a month ($0.015 for subscriptions begun before 2027, until 15 March 2027) | 10 GB |
+| Writes and listings (class A) | $4.50 per million | 1 million |
+| Reads (class B) | $0.36 per million | 10 million |
+| Egress | free | |
 
 For the Busa at 610 MB (full chunks 372 MB, `low` 168 MB, tiles 68 MB, distant view
-24 MB; as reported by `feat/world-scene` for `15a1d52`):
+24 MB; as reported for `15a1d52`) with its 3,246 objects:
 
-- **Storage**: about €0.008 a month in One Zone, the class chosen (1 GB billed; the
-  script uploads with `x-amz-storage-class: ONEZONE_IA`); Multi-AZ would be €0.016. The
-  objects can be baked again from the data folder, so one zone is enough. *The class's
-  name is the S3 one Scaleway documents for One Zone; it is checked on the first object
-  uploaded to the real bucket.*
-- **Publishing**: reading every object back is 610 MB of egress per full publication,
-  inside the free 75 GB. A later publication uploads and reads back only what changed.
-- **Players**: a player who drives everywhere fetches each object once, after which the
-  cache serves it: about 260 MB at `low`, 464 MB at full. The free 75 GB a month is about
-  290 such players at `low` or 160 at full; past that, €0.005 for a whole Busa at full.
+- **Storage**: inside the free 10 GB.
+- **Publishing**: a full publication is about 3,300 writes and a few listings, and the
+  same number of reads back; well inside the free requests.
+- **Players**: no egress charge. A player who drives everywhere reads each object once
+  (about 3,000 reads), after which the cache serves it; the free 10 million reads a month
+  are about 3,000 such players.
 
-So: under a cent a month while the traffic stays under 75 GB a month. Accepted by the owner
-on 20 December 2026.
+So: nothing a month while the world stays under 10 GB and the reads under 10 million.
 
-## 4. For the owner to decide
+## 4. Decided and open
 
-Decided (20 December 2026): organization `vivid-tucan`, a project `7m` in it, the Paris
-region (`fr-par`) in one zone for now, uploads with curl, a narrow key for an IAM
-application `7m-world-publisher` (section 2.2), the bucket `7m-world`
-(`https://7m-world.s3.fr-par.scw.cloud`, in `packaging/world.txt`), the cost (section 3),
-and a cache limit of 4 GB (1.3: how much of a player's disk the game may fill with world
-objects before it deletes the oldest).
+Decided: uploads with curl, the bucket `rattonero-gt` on Cloudflare R2 read at
+`https://bricks.gt.rattonero.com` (`packaging/world.txt`), the keys in a file on the
+uploading machine, and a cache limit of 4 GB (1.3: how much of a player's disk the game may
+fill with world objects before it deletes the oldest).
 
-Open: the first upload, of a bake from `15a1d52` or later, with the owner's word.
+Open: the first publication to this bucket, of a bake from `15a1d52` or later.
 
 ## 5. The game and the bucket
 
@@ -358,13 +308,13 @@ Built (20 December 2026, on `feat/world-scene-viewer`, which holds this branch).
   (`globe_world::Run`): a tile is on this disk when its object is in the folder or the
   cache; a tile that is not is fetched when it is driven to.
 
-*Tried on the bucket from an empty cache (M5 Max, a home line): `7m --scene world` opened
-the world in 4.9 s (2 directories, 33 far objects, 16 mid objects and 24 tiles round the
-start) and drove at Riva with 54 MB in the cache; the globe then listed 111 tiles, 24 of
-them on disk, in under 4 s for the whole run; a jump to Arco, whose tiles were not on
+*Tried on the earlier bucket from an empty cache (M5 Max, a home line): `7m --scene world`
+opened the world in 4.9 s (2 directories, 33 far objects, 16 mid objects and 24 bricks round
+the start) and drove at Riva with 54 MB in the cache; the globe then listed 111 bricks, 24
+of them on disk, in under 4 s for the whole run; a jump to Arco, whose bricks were not on
 disk, put the car on its road 10.2 s after Enter, the cache then 90 MB.*
 
-**The pictures from above** are in the bucket (2.5): `7m --bake-world` makes them now and
+**The pictures from above** (2.5): `7m --bake-world` makes them now and
 `7m --bake-top DIR` adds them to a folder baked before; `scripts/publish-world.sh DIR`
 uploads them with their levels and the list with the directories.
 
