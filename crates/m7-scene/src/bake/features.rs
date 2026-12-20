@@ -176,9 +176,10 @@ pub fn roof_rise(planes: &[[f64; 3]], x: f64, z: f64) -> f64 {
 /// Posts of an open shelter (`roof::SHELTER`), under its own footprint: one at each clear
 /// convex corner (the outline turning by more than `POST_TURN_DEG`), 0.3 m in from both
 /// edges, and more along each edge so that none is more than 8 m from the next (a choice: a
-/// light roof's span). Posts stand at least `POST_GAP` apart (or half the footprint's
-/// widest extent, on one smaller than twice that), so a many-sided ring (a round gazebo,
-/// bevelled corners) gets a few posts, not a fence of them. Where fewer than two are left
+/// light roof's span). Posts stand at least `POST_GAP` apart (on a roof narrower than
+/// that and the insets, its width less the insets, and 1 m at least), so a many-sided ring
+/// (a round gazebo, bevelled corners) gets a few posts, not a fence of them, and a narrow
+/// one keeps its four corners. Where fewer than two are left
 /// (a sliver, a ring of shallow turns), more go near the footprint's extreme vertices along
 /// and across its ridge. Every post is inside the footprint, so an L-shaped or bent
 /// roof keeps its posts under it.
@@ -189,8 +190,24 @@ pub fn shelter_posts(b: &Building) -> Vec<P2> {
     if n < 3 {
         return Vec::new();
     }
-    let widest = pts.iter().flat_map(|p| pts.iter().map(move |q| line::dist(*p, *q))).fold(0.0, f64::max);
-    let gap = POST_GAP.min(0.5 * widest);
+    // (the footprint's width: the least, over its edges' directions, of its extent across
+    // one; the posts at the two ends of a narrow roof's short side stand that less twice
+    // the inset apart)
+    let width = (0..n)
+        .filter_map(|i| {
+            let (a, c) = (pts[i], pts[(i + 1) % n]);
+            let len = line::dist(a, c);
+            (len > 1e-6).then(|| {
+                let nn = [-(c[1] - a[1]) / len, (c[0] - a[0]) / len];
+                let (lo, hi) = pts.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), p| {
+                    let x = (p[0] - a[0]) * nn[0] + (p[1] - a[1]) * nn[1];
+                    (lo.min(x), hi.max(x))
+                });
+                hi - lo
+            })
+        })
+        .fold(f64::INFINITY, f64::min);
+    let gap = POST_GAP.min(width - 2.0 * inset - 0.01).max(1.0);
     // Each edge's unit direction and its normal into the footprint.
     let edge = |i: usize| -> Option<(P2, P2, f64)> {
         let (a, c) = (pts[i], pts[(i + 1) % n]);
@@ -3001,6 +3018,11 @@ mod tests {
         // A rectangle with 0.5 m bevels at its corners: one post per corner, not two.
         let bev = vec![[0.5, 0.0], [9.5, 0.0], [10.0, 0.5], [10.0, 3.5], [9.5, 4.0], [0.5, 4.0], [0.0, 3.5], [0.0, 0.5]];
         assert_eq!(shelter_posts(&shelter(bev, 0.0)).len(), 6, "four corners and the long sides' middles");
+        // A bus shelter, 4 m by 2.2 m, and a canopy 21 m by 1.8 m: a post at every corner.
+        let bus = vec![[0.0, 0.0], [4.0, 0.0], [4.0, 2.2], [0.0, 2.2]];
+        assert_eq!(shelter_posts(&shelter(bus, 0.0)).len(), 4);
+        let long = vec![[0.0, 0.0], [21.0, 0.0], [21.0, 1.8], [0.0, 1.8]];
+        assert_eq!(shelter_posts(&shelter(long, 0.0)).len(), 8, "four corners, two more along each side");
         // A thin triangle, 10 m long and 0.5 m at its wide end: no corner clears the inset,
         // so the posts stand near its two ends, inside it.
         let thin = shelter(vec![[0.0, 0.0], [10.0, 0.0], [10.0, 0.5]], 0.0);

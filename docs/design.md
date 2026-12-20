@@ -3265,9 +3265,10 @@ reach of the side roads).
   corner where the outline turns by more than 35 degrees (`POST_TURN_DEG`, a choice: a
   12-sided ring is drawn round, an octagon's corners are corners), more along the edges
   so that none is over 8 m from the next, all at least 2 m apart (`POST_GAP`, a choice;
-  half the widest extent on a smaller footprint), and near the extreme vertices along and
-  across the ridge where fewer than two are left (a sliver, a round ring). On the baked
-  scenes: 105 posts under 16 shelters at tusa-cefalu, 2727 under 525 at busa (108 and 2886
+  on a roof narrower than that and the insets its width less the insets, 1 m at least, so
+  a bus shelter keeps its four corners), and near the extreme vertices along and across
+  the ridge where fewer than two are left (a sliver, a round ring). On the baked scenes:
+  111 posts under 16 shelters at tusa-cefalu, 2806 under 525 at busa (108 and 2886
   by the earlier rule, posts at the corners of the rectangle round the footprint, which
   stood outside an L-shaped roof). Trees: local maxima of the canopy height
   (> 3 m, at least 3 neighbours above half height) with the crown from the height;
