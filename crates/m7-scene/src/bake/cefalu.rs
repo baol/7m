@@ -4,11 +4,12 @@
 //! leaves out (the stair's width, the railing along the terrace's front, the palms, the
 //! trees) from the orthophoto and public photos and aerial pictures, look references only,
 //! placed by eye within a few metres. Nothing is built where the terrain does not reach (a
-//! region bake elsewhere).
+//! region bake elsewhere). Points in the coast road's own metres (`hand`: carried into a
+//! world-frame bake by the caller).
 
 use super::line::P2;
 use crate::format::{wall, Tree, Wall};
-use crate::SceneTerrain;
+use super::hand::Hand;
 
 /// The terrace's west edge, north and south ends (OSM way 316419981: UTM (414253.2,
 /// 4210709.3) and (414248.5, 4210676.5), in the local frame).
@@ -58,7 +59,7 @@ fn lerp_z(a: P2, b: P2, x: f64) -> f64 {
 /// across it (the model's ground is the lidar's, which smooths a flight into a ramp
 /// bulging over a straight line), never higher than the one above it. Returns the blocks,
 /// the even riser and tread and how many were raised.
-fn flight(t: &SceneTerrain, head: P2, foot: P2, n: usize, width: f64, top: f64) -> (Vec<Wall>, f64, f64, usize) {
+fn flight(t: &Hand, head: P2, foot: P2, n: usize, width: f64, top: f64) -> (Vec<Wall>, f64, f64, usize) {
     let ground = |p: P2| t.ground_at(p[0], p[1]);
     let run = (head[0] - foot[0]).hypot(head[1] - foot[1]);
     let ax = [(foot[0] - head[0]) / run, (foot[1] - head[1]) / run];
@@ -83,7 +84,7 @@ fn flight(t: &SceneTerrain, head: P2, foot: P2, n: usize, width: f64, top: f64) 
 /// A stretch of the terrace's edge along `pts`: its stone face just outside it, from the
 /// ground beyond to the terrace's level `level` (photo: plastered retaining walls), and a
 /// railing along it at that level. `out`: outward, away from the terrace.
-fn edge(t: &SceneTerrain, pts: &[P2], out: [f64; 2], level: &dyn Fn(P2) -> f64) -> Vec<Wall> {
+fn edge(t: &Hand, pts: &[P2], out: [f64; 2], level: &dyn Fn(P2) -> f64) -> Vec<Wall> {
     let ground = |p: P2| t.ground_at(p[0], p[1]);
     let mut line = Vec::new();
     for w in pts.windows(2) {
@@ -108,9 +109,8 @@ fn edge(t: &SceneTerrain, pts: &[P2], out: [f64; 2], level: &dyn Fn(P2) -> f64) 
 /// The stair, the terrace's face, the railing and the palms. Returns the walls, the trees and
 /// a line for the report (none outside the terrain: the scenes that do not reach Cefalù
 /// keep their bytes).
-pub fn duomo_terrace(t: &SceneTerrain) -> (Vec<Wall>, Vec<Tree>, String) {
-    let g = t.grid();
-    let reach = |p: P2| p[0] > g.x0 + 20.0 && p[0] < g.x_max() - 20.0 && p[1] > g.z0 + 20.0 && p[1] < g.z_max() - 20.0;
+pub fn duomo_terrace(t: &Hand) -> (Vec<Wall>, Vec<Tree>, String) {
+    let reach = |p: P2| t.reaches(p, 20.0);
     if !reach(EDGE_N) || !reach(EDGE_S) {
         return (vec![], vec![], String::new());
     }
@@ -172,9 +172,8 @@ const PROMENADE_TREE_H: f64 = 7.0;
 
 /// The Lungomare's line of trees (`PROMENADE_TREES`), with a line for the report (none
 /// outside the terrain).
-pub fn lungomare_trees(t: &SceneTerrain) -> (Vec<Tree>, String) {
-    let g = t.grid();
-    let reach = |p: P2| p[0] > g.x0 + 20.0 && p[0] < g.x_max() - 20.0 && p[1] > g.z0 + 20.0 && p[1] < g.z_max() - 20.0;
+pub fn lungomare_trees(t: &Hand) -> (Vec<Tree>, String) {
+    let reach = |p: P2| t.reaches(p, 20.0);
     let [a, b] = PROMENADE_TREES;
     if !reach(a) || !reach(b) {
         return (vec![], String::new());

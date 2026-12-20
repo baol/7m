@@ -3023,11 +3023,23 @@ fn step_cost_on_drawn_triangles() {
 
 /// Who casts the sun's shadow: under the painted sky as before (the ground never, the road
 /// on `high`); under the real sky the terrain, the road and the far field on every preset;
-/// water, lamps, the verge, the masonry faces and the minor roads' strip never (the strip,
-/// on the terrain and on the earth behind walls, in groups of its own: `layer_group`);
-/// trees, buildings and the rest always.
+/// water, lamps, the verge, the masonry faces, the minor roads' strip and the junction
+/// surfaces with their paint never (the strip, on the terrain and on the earth behind
+/// walls, and the junction surfaces in groups of their own: `layer_group`; the junction
+/// surfaces drawn with the terrain on `low`, which has no shadows); trees, buildings and
+/// the rest always.
 #[test]
 fn chunk_shadow_casters() {
+    use crate::junction_view::{LAYER_JPAINT, LAYER_JUNCTION};
+    for low in [false, true] {
+        road_view::LOW_HERE.with(|c| c.set(low));
+        for l in [LAYER_JUNCTION, LAYER_JPAINT] {
+            let want = if low { 0 } else { LAYER_JUNCTION };
+            assert_eq!(crate::stream::layer_group(l), want, "layer {l}, low {low}");
+        }
+        assert_eq!(crate::stream::layer_group(0), 0, "low {low}");
+    }
+    road_view::LOW_HERE.with(|c| c.set(false));
     assert_eq!(
         crate::stream::layer_group(road_view::LAYER_MINOR),
         road_view::LAYER_MINOR
@@ -3051,6 +3063,7 @@ fn chunk_shadow_casters() {
                 road_view::LAYER_VERGE,
                 road_view::LAYER_MINOR,
                 road_view::LAYER_MINOR_EARTH,
+                LAYER_JUNCTION,
                 crate::scenery_view::LAYER_MASONRY,
             ] {
                 assert!(!chunk_casts(g, p, sky), "{g} {p:?}");

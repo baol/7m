@@ -26,6 +26,29 @@
   1.5 km away. The coast road's scene now starts in the box, facing west (`--at lampare`
   and the restart key put the car there too).
 
+- The world scene's bricks now live in one folder per map format (`v10/` at the bucket's
+  address and in the download cache), with every baked area in it: the coast road with
+  Cefalù and the Busa show together on the globe, and a jump to a place of the other area
+  takes you there on its own ground, opening only that area. The world scene is a beta,
+  named "World: baked bricks (beta)": the game starts with the usual scenes, and the world
+  scene is offered (G, the touch menu) only when asked for with `--scene world`, `--globe`
+  or `--baked-url`. For developers: `--baked-url` (and `M7_WORLD`) reads a bucket's address or a
+  folder in its `v10/`, and an address ending in `/vN` or a folder of bricks as given;
+  `7m --merge-world DIR --merge-into OUT` puts an area into a folder of other areas;
+  `7m --check-world` checks a folder of several areas; `scripts/publish-world.sh`
+  publishes one area at a time, merging the shared directories with the bucket's and
+  uploading them last, then an index of every directory (`v10/index.m7i`), which the game
+  reads first, so a newly published area shows on the globe without a new build; it reads
+  R2's listing whatever the order of its fields, and takes the keys under the names `S3_ACCESS_KEY_ID` and
+  `S3_SECRET_ACCESS_KEY` too. Bricks of the earlier layout (`f1/`) are not read.
+
+- Towns' paving no longer casts shadows on `medium` and `high`: the streets, squares and
+  kerbed islands of the towns lie on the ground they would shade, and drawing their
+  shadows took most of the shadow work in Cefalù's old town (about two thirds of it in
+  its streets). What is gone are the thin shadow lines along kerbs and at the foot of
+  walls that cross the paving; buildings, walls, trees, cars and the hills cast as
+  before. `low` is unchanged.
+
 - Tracks no longer vanish under the earth behind retaining walls: where a minor road or
   track crosses the raised earth a wall holds, its grey strip now lies on that earth,
   12 mm up, as it lies on the ground elsewhere, instead of on the ground hidden beneath

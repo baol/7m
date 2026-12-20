@@ -360,6 +360,8 @@ pub fn nearest_index(p: &[P2], q: P2, r: f64) -> Option<usize> {
 pub struct Context<'a> {
     pub joined: &'a dyn Fn(usize) -> bool,
     pub nodes: Vec<(P2, f64)>,
+    /// From the scene's own metres to the bake's frame (`old_core`'s box is in the former).
+    pub hand: &'a super::hand::HandFrame,
 }
 
 /// Distance from `p` along unit `dir` to the first point on the formation of an earlier
@@ -817,7 +819,7 @@ pub fn build(
         let w = way_at(i);
         if matches!(w.tag("surface"), Some("sett") | Some("paving_stones") | Some("cobblestone") | Some("unhewn_cobblestone") | Some("granite")) {
             s.surf = surf::STONE;
-        } else if w.tag("surface").is_none() && matches!(w.tag("highway"), Some("residential" | "pedestrian" | "living_street" | "service")) && old_core(p[i]) {
+        } else if w.tag("surface").is_none() && matches!(w.tag("highway"), Some("residential" | "pedestrian" | "living_street" | "service")) && old_core(ctx.hand.to_hand(p[i])) {
             // (the old village on the castle hill: its untagged lanes are cobbled like the
             // tagged ones round them)
             s.surf = surf::STONE;
@@ -997,8 +999,8 @@ pub fn fit_route(ss: &mut [RoadSample], fac: &Facades, in_area: &dyn Fn(P2) -> b
     (narrowed, into)
 }
 
-/// Whether `p` lies in the old village of Castel di Tusa on the castle hill (its streets
-/// cobbled).
+/// Whether `p` (in the scene's own metres) lies in the old village of Castel di Tusa on the
+/// castle hill (its streets cobbled).
 fn old_core(p: P2) -> bool {
     (9860.0..10060.0).contains(&p[0]) && (1170.0..1345.0).contains(&p[1])
 }

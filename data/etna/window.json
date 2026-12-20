@@ -1,0 +1,27 @@
+{
+ "crs": "EPSG:25833",
+ "origin_utm": [
+  505289.2272562212,
+  4172531.9404386724
+ ],
+ "origin_latlon": [
+  37.7,
+  15.06
+ ],
+ "bbox": [
+  497700,
+  4168000,
+  512000,
+  4177600
+ ],
+ "dem_px": 2.0,
+ "terrain": {
+  "cell": 2.0,
+  "format": "geotiff-utm",
+  "dtm": "tinitaly/w41510_s10"
+ },
+ "osm_content": {
+  "osm.json": "c8d100a2ea3ff600",
+  "osm_extra.json": "6d35439d72e4a95f"
+ }
+}
