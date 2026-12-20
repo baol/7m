@@ -37,10 +37,17 @@ and a 128 m margin of roads, trees and buildings repeated from its neighbours.
 round it; the game cuts its 1 km felt tiles (level 13) and their pictures out of it. It
 holds:
 
-- the 2 m ground lattice and the 4 m land cover of its cell plus `GROUND_MARGIN` (8 m);
-- the roads' samples, junctions, structures, kerbed areas, buildings, trees, props and
-  parked vehicles within `BRICK_MARGIN` (32 m) of the cell, each kept whole when it meets
-  that band;
+- the 2 m ground lattice and the 4 m land cover of its cell plus `BRICK_GROUND_MARGIN`
+  (128 m): the chunk builder draws a 250 m square's ground whole, so the cells on a
+  brick's edge are drawn as in the area only with the ground beyond it;
+- the roads' samples, junctions, structures, kerbed areas, buildings, trees and props
+  within `BRICK_MARGIN` (32 m) of the cell, each kept whole when it meets that band; the
+  roads' samples and the paved patches within 48 m (`world::PAVING_MARGIN`: the terrain
+  looks for paving 40 m round a point) and the railway within 128 m
+  (`world::RAIL_MARGIN`: the embankment's cap beside the railway eases out over about
+  80 m);
+- its own parked vehicles, those centred in its cell, and for the physics those of its
+  neighbours within 32 m;
 - the look of its pictures: the number each building and tree has in the area (their
   look is seeded by it), the church porches and the village core found over the area, the
   names its town signs carry;
@@ -210,12 +217,12 @@ Intel i5-6600K), bricks read from a local folder.
 
 | | Size, deflated |
 |---|---|
-| Map set: 17 bricks (`osm/11`) | 23.0 MB |
-| of which repeated by the 32 m margin | 1.1 % (22.20 MB for the cells alone, 22.44 MB with the margin) |
-| Heights set: the bricks' 2 m ground (`open/11`) | 15.4 MB |
+| Map set: 17 bricks (`osm/11`) | 23.1 MB |
+| of which repeated by the 32 m margin | 1.0 % (22.24 MB for the cells alone, 22.46 MB with the margin) |
+| Heights set: the bricks' 2 m ground (`open/11`), 128 m beyond the cell | 17.1 MB (15.4 MB with 8 m, 15.7 MB with 32 m) |
 | Far field (level 11) and panorama (level 9), both sets | 2.2 MB |
-| **The whole road** | **40.5 MB**, against 48.2 MB for the deflated scene file |
-| What a `low` player downloads for the whole road | the same 40.5 MB, against 195 MB today |
+| **The whole road** | **42.4 MB**, against 48.2 MB for the deflated scene file |
+| What a `low` player downloads for the whole road | the same 42.4 MB, against 195 MB today |
 
 | Building the pictures | Time |
 |---|---|
@@ -226,24 +233,34 @@ Intel i5-6600K), bricks read from a local folder.
 
 | Parity with the `v10` pieces of the same bake | Low | Full |
 |---|---|---|
-| Pictures deeper than 128 m inside their brick | 1446 / 1489 | 1462 / 1489 |
-| Pictures within 128 m of their brick's edge | 285 / 472 | 358 / 472 |
+| Pictures inside a brick, not touching its edge | 1456 / 1489 | 1459 / 1489 |
+| Pictures on a brick's edge, ground 8 m beyond the brick | 287 / 472 | 360 / 472 |
+| the same, ground 32 m beyond | 381 / 472 | 427 / 472 |
+| the same, ground 128 m beyond (as made) | 438 / 472 | 442 / 472 |
 | Felt tiles equal to `v10`'s | 104 / 152 | |
 
-At a brick's edge the felt tiles and the pictures differ from `v10`'s because the brick
-reaches 32 m beyond its cell where a `v10` tile reached 128 m: buildings, trees and road
-samples between 32 m and 128 m beyond the brick are not in it. What reads further than
-32 m: the embankment's cap beside the railway (eased out over about 80 m), the curvature
-window along a road (30 m) and the wall weights (22 m) of the physics, as `world::MARGIN`
-says, and the island reach of the terrain (`ISLAND_REACH`, 40 m). Inside the bricks, the
-pictures that still differ draw road surface patches (numbered per road in the part) and
-the first run of merged road samples of a cut road.
+The felt tiles the game cuts at a brick's edge hold what the brick holds: 32 m of the map
+beyond it, where a `v10` tile held 128 m; the 48 felt tiles that differ from `v10`'s are
+those, and differ in buildings, trees and road samples beyond 32 m. Keeping the road
+samples and paved patches to 48 m and the railway to 128 m (above) changed 4 pictures;
+the ground beyond the edge made the difference. The pictures that still differ draw road
+surface patches (numbered per road in the part) and the first run of merged road samples
+of a cut road.
 
-The same bake twice gives the same bytes (Linux, two runs). A tree moved by a metre
-changes the bricks round it and, through the parked vehicles, one brick beyond its margin (`1317274`): the
-roadside parking is placed by one pass over the whole area, so one change moves vehicles
-elsewhere. The vehicles are kept in the bricks as placed; placing them per brick is a
-change to `parking` of its own.
+**Parked vehicles by brick.** The first bake of a brick keeps the vehicles of the whole
+area's parking pass centred in it: the positions of the single-file scene. A rebake over
+published bricks keeps each brick's published vehicles, except within `PARK_REACH`
+(50 m, an estimate: a vehicle's length and the gaps kept round it, with room) of what
+changed in the brick (a road sample, tree, building, wall, prop, line, island, kerbed
+area, patch or scenery piece in one and not the other, or a node of ground), where the
+pass's vehicles stand instead; one of those overlapping a kept vehicle is left out. An
+edit so moves only the vehicles round it. The single-file scenes and their parking are
+unchanged: `7m --selftest` prints the same lines as on `main`, apart from wall-clock
+times.
+
+The same bake twice gives the same bytes (Linux, two runs). A tree moved by a metre and
+rebaked over the bake before changes only the bricks within 32 m of it, and their
+neighbours within 82 m through a vehicle placed again round it.
 
 ## Stages
 

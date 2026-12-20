@@ -211,7 +211,12 @@ fn cut_lattice(l: &Lattice, o: &Outline, m: f64, block: usize) -> Lattice {
 /// ([`cut`]), for a lattice of the same geometry as the whole area's (its ground as
 /// measured, `bricks`).
 pub fn cut_ground(l: &Lattice, f: &S2Frame, cell: Cell) -> Lattice {
-    cut_lattice(l, &Outline { k: f.corners(cell) }, GROUND_MARGIN, GROUND_BLOCK)
+    cut_ground_in(l, f, cell, GROUND_MARGIN)
+}
+
+/// [`cut_ground`] with the nodes kept `gm` beyond the cell [m].
+pub fn cut_ground_in(l: &Lattice, f: &S2Frame, cell: Cell, gm: f64) -> Lattice {
+    cut_lattice(l, &Outline { k: f.corners(cell) }, gm, GROUND_BLOCK)
 }
 
 /// The sample range [lo, hi] of road `ri` covering stations [s0, s1], one sample more at
@@ -228,7 +233,7 @@ fn range_of(whole: &Scene, ri: usize, s0: f64, s1: f64) -> (usize, usize) {
 /// `cell` (a scene brick): its road pieces name the whole roads as `part`'s do. Inside
 /// `part`'s own margin it equals the cut from the whole.
 pub fn recut(part: &Scene, cell: Cell, m: f64) -> Scene {
-    let mut t = cut_in(part, cell, "", 0, m);
+    let mut t = cut_in(part, cell, "", 0, m, GROUND_MARGIN);
     for p in &mut t.world.roads {
         let q = &part.world.roads[p.id as usize];
         let first = q.first + p.first;
@@ -258,12 +263,12 @@ pub fn cut_numbers(whole: &Scene, cell: Cell, m: f64) -> (Vec<u32>, Vec<u32>) {
 /// The tile of `cell`: what of `whole` its physics needs (see the module text). `bake` is
 /// the whole area's checksum, `area` its name.
 pub fn cut(whole: &Scene, cell: Cell, area: &str, bake: u64) -> Scene {
-    cut_in(whole, cell, area, bake, MARGIN)
+    cut_in(whole, cell, area, bake, MARGIN, GROUND_MARGIN)
 }
 
-/// [`cut`] with the content reaching `m` beyond the cell [m] (a scene brick's,
-/// `BRICK_MARGIN`).
-pub fn cut_in(whole: &Scene, cell: Cell, area: &str, bake: u64, m: f64) -> Scene {
+/// [`cut`] with the content reaching `m` beyond the cell and the ground and the cover `gm`
+/// [m] (a scene brick's, `BRICK_MARGIN`).
+pub fn cut_in(whole: &Scene, cell: Cell, area: &str, bake: u64, m: f64, gm: f64) -> Scene {
     let f = s2frame(whole).expect("a world area");
     let o = Outline { k: f.corners(cell) };
     let (g, gw) = tile_boxes(&f, cell);
@@ -359,8 +364,8 @@ pub fn cut_in(whole: &Scene, cell: Cell, area: &str, bake: u64, m: f64) -> Scene
         sea_level: whole.sea_level,
         waters: whole.waters.clone(),
         water: mask_dense(&whole.water, gw),
-        grid: Grid { fine: cut_lattice(&whole.grid.fine, &o, GROUND_MARGIN, GROUND_BLOCK), far: mask_dense(&whole.grid.far, g) },
-        cover: crate::format::CoverGrid { cells: cut_lattice(&whole.cover.cells, &o, GROUND_MARGIN, COVER_BLOCK), far: mask_dense(&whole.cover.far, g) },
+        grid: Grid { fine: cut_lattice(&whole.grid.fine, &o, gm, GROUND_BLOCK), far: mask_dense(&whole.grid.far, g) },
+        cover: crate::format::CoverGrid { cells: cut_lattice(&whole.cover.cells, &o, gm, COVER_BLOCK), far: mask_dense(&whole.cover.far, g) },
         roads,
         rails: lines(&whole.rails),
         barriers: lines(&whole.barriers),

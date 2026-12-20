@@ -58,6 +58,12 @@ pub const BRICK_LEVEL: u8 = 11;
 /// whole (`world::cut_in`). The felt tiles the game cuts from a brick reach
 /// `world::MARGIN` beyond their cell inside the brick, this much beyond the brick's edge.
 pub const BRICK_MARGIN: f64 = 32.0;
+/// How far beyond its cell a brick holds its 2 m ground and 4 m cover [m]: the chunk
+/// builder draws a 250 m square's ground whole and gives each cell its part, so a cell on the
+/// brick's edge is drawn as in the area only where the square's ground beyond the edge is
+/// there. Measured on the coast road (design note): the pictures on the bricks' edges equal
+/// `v10`'s in 287 of 472 at 8 m, 381 at 32 m, 438 at 128 m, for 1.7 MB more heights.
+pub const BRICK_GROUND_MARGIN: f64 = 128.0;
 
 /// The name `World` knows a folder of bricks by (the files know no areas).
 pub const AREA: &str = "world";
@@ -192,8 +198,8 @@ pub fn bake_road(road: &RoadScene, heights: &Scene, f: &S2Frame, root: &Path, se
                 let n = next.fetch_add(1, Ordering::Relaxed);
                 let Some(&c) = cells.get(n) else { break };
                 let r = (|| {
-                    let cut = world::cut_in(whole, c, "", 0, BRICK_MARGIN);
-                    let mes = world::cut_ground(&heights.grid.fine, &f, c);
+                    let cut = world::cut_in(whole, c, "", 0, BRICK_MARGIN, BRICK_GROUND_MARGIN);
+                    let mes = world::cut_ground_in(&heights.grid.fine, &f, c, BRICK_GROUND_MARGIN);
                     let (hg, carve, over) = bricks::split_ground(&cut.grid.fine, &mes)?;
                     let (bn, tn) = world::cut_numbers(whole, c, BRICK_MARGIN);
                     let look = crate::scenery_view::Look::of(whole, &cut, bn, tn);
@@ -201,7 +207,7 @@ pub fn bake_road(road: &RoadScene, heights: &Scene, f: &S2Frame, root: &Path, se
                     // (what the margin costs: the map's cut of the cell alone, deflated, against
                     // the brick's)
                     let bare = |m: f64| {
-                        let mut t = world::cut_in(whole, c, "", 0, m);
+                        let mut t = world::cut_in(whole, c, "", 0, m, BRICK_GROUND_MARGIN);
                         t.grid.fine = empty_lattice();
                         t.grid.far = Dense::default();
                         t.cover.far = Dense::default();
@@ -1322,7 +1328,7 @@ mod tests {
                 let (t, k) = (world::grow(f.bbox(c), world::MARGIN), f.bbox(c.parent(BRICK_LEVEL)));
                 t[0] >= k[0] && t[1] <= k[1] && t[2] >= k[2] && t[3] <= k[3]
             };
-            let mut cut = if inner { world::cut(&road.scene, c, "", 0) } else { world::recut(&world::cut_in(&road.scene, c.parent(BRICK_LEVEL), "", 0, BRICK_MARGIN), c, world::MARGIN) };
+            let mut cut = if inner { world::cut(&road.scene, c, "", 0) } else { world::recut(&world::cut_in(&road.scene, c.parent(BRICK_LEVEL), "", 0, BRICK_MARGIN, BRICK_GROUND_MARGIN), c, world::MARGIN) };
             let bb = f.bbox(c);
             let m = world::MARGIN;
             cut.world.parked = parked
