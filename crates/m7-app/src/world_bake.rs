@@ -109,14 +109,14 @@ fn push_tri(b: &mut MeshBuilder, t: [V; 3], nor: [f32; 3]) {
 /// triangles wholly inside it (`GridPiece`, each with only those) and its drawing calls
 /// (`Call`, with their layer).
 #[derive(Default)]
-struct CellOut {
+pub(crate) struct CellOut {
     layers: BTreeMap<u8, MeshBuilder>,
     grids: Vec<GridPiece>,
     calls: Vec<(u8, Call)>,
 }
 
 impl CellOut {
-    fn merge(&mut self, o: CellOut) {
+    pub(crate) fn merge(&mut self, o: CellOut) {
         for (layer, b) in o.layers {
             let dst = self.layers.entry(layer).or_insert_with(MeshBuilder::new);
             dst.pos.extend(b.pos);
@@ -128,7 +128,7 @@ impl CellOut {
     }
 }
 
-type Pieces = BTreeMap<(u32, u32), CellOut>;
+pub(crate) type Pieces = BTreeMap<(u32, u32), CellOut>;
 
 /// A triangle (world corners and sRGB colours) clipped to the cells it crosses (its
 /// corners' cells and their neighbours), a fan in each, into `layer`.
@@ -167,7 +167,7 @@ fn tris_of(b: &MeshBuilder) -> impl Iterator<Item = ([V; 3], [f32; 3])> + '_ {
 
 /// Build square chunk `key` in split mode: what goes to each cell, the ground clipped to
 /// the cells (a terrain piece's grid triangles wholly inside one cell kept as its record).
-fn chunk_pieces(road: &RoadScene, sh: &road_view::Shared, key: (i32, i32), f: &S2Frame, face: u8) -> Pieces {
+pub(crate) fn chunk_pieces(road: &RoadScene, sh: &road_view::Shared, key: (i32, i32), f: &S2Frame, face: u8) -> Pieces {
     let (x0, z0) = (key.0 as f64 * CHUNK, key.1 as f64 * CHUNK);
     let mut tiles = road_view::chunk_tiles(road, sh, key, Tiles::split([x0, x0 + CHUNK, z0, z0 + CHUNK], Split { frame: *f, face, level: CHUNK_LEVEL }));
     let ground = tiles.take_ground();
@@ -386,24 +386,10 @@ fn bake_kind(road: &RoadScene, f: &S2Frame, face: u8, kind: Kind, out: &std::pat
     let mut pending: Pieces = BTreeMap::new();
     let mut rep = Report::default();
     let threads = std::thread::available_parallelism().map_or(4, |n| n.get()).clamp(1, 16);
-    let write = |cell: Cell, mut c: CellOut, rep: &mut Report| -> Result<(), String> {
-        // (the skirt under the cell's ground, in the ground's layer: along the stretches of
-        // its outline where the ground's triangles, clipped there, have an edge)
-        if let Some(gb) = c.layers.get(&0) {
-            let mut sk = MeshBuilder::new();
-            skirts(gb, &Outline::new(f, cell), &mut sk);
-            let g0 = c.layers.get_mut(&0).unwrap();
-            g0.pos.extend(sk.pos);
-            g0.nor.extend(sk.nor);
-            g0.col.extend(sk.col);
-        }
-        let o = object(f, cell, kind, c);
-        let stored = o.triangles() + o.grids.iter().map(|g| g.tris.len() + 2 * g.skirts.len()).sum::<usize>();
+    let write = |cell: Cell, c: CellOut, rep: &mut Report| -> Result<(), String> {
         // (a cell with nothing drawn in it is not written: its parent lists no such child; a
         // cell under a lake may hold only its pieces' skirts)
-        if stored == 0 && o.calls.is_empty() {
-            return Ok(());
-        }
+        let Some((o, stored)) = cell_object(f, cell, kind, c) else { return Ok(()) };
         rep.triangles += stored;
         rep.calls += o.calls.len();
         let bytes = o.to_bytes();
@@ -448,6 +434,24 @@ fn bake_kind(road: &RoadScene, f: &S2Frame, face: u8, kind: Kind, out: &std::pat
     Ok(rep)
 }
 
+/// A level-15 cell's object from what its square chunks gave it, with the skirt under its
+/// ground (in the ground's layer: along the stretches of its outline where the ground's
+/// triangles, clipped there, have an edge), and the triangles it stores; None when nothing
+/// is drawn in it.
+pub(crate) fn cell_object(f: &S2Frame, cell: Cell, kind: Kind, mut c: CellOut) -> Option<(MeshObject, usize)> {
+    if let Some(gb) = c.layers.get(&0) {
+        let mut sk = MeshBuilder::new();
+        skirts(gb, &Outline::new(f, cell), &mut sk);
+        let g0 = c.layers.get_mut(&0).unwrap();
+        g0.pos.extend(sk.pos);
+        g0.nor.extend(sk.nor);
+        g0.col.extend(sk.col);
+    }
+    let o = object(f, cell, kind, c);
+    let stored = o.triangles() + o.grids.iter().map(|g| g.tris.len() + 2 * g.skirts.len()).sum::<usize>();
+    (stored > 0 || !o.calls.is_empty()).then_some((o, stored))
+}
+
 /// A whole world area read as the game reads a road scene.
 pub fn load_area(file: &std::path::Path) -> Result<(RoadScene, S2Frame, u8), String> {
     let scene = m7_scene::Scene::load(file)?;
@@ -482,9 +486,9 @@ pub const LAKE_GROUP: u8 = 40;
 /// does as it shows an object): the area's ground where it has some, its panorama
 /// elsewhere; the land cover's colours averaged over a third of a cell, the far palette
 /// beyond the cover. A node is the same bits whichever object asks for it.
-struct Land<'a> {
-    road: &'a RoadScene,
-    cell: f64,
+pub(crate) struct Land<'a> {
+    pub(crate) road: &'a RoadScene,
+    pub(crate) cell: f64,
 }
 
 impl Land<'_> {
@@ -625,44 +629,7 @@ fn bake_distant(road: &RoadScene, f: &S2Frame, cells: &[Cell], kind: Kind, cell:
             s.spawn(|| loop {
                 let n = next.fetch_add(1, Ordering::Relaxed);
                 let Some(&c) = cells.get(n) else { break };
-                let r = reference_of(f, c);
-                let mut ground = Part { group: 0, ..Default::default() };
-                for child in c.children(patch_level - c.level) {
-                    let mut b = MeshBuilder::new();
-                    land.patch(f, child, &mut b);
-                    let first = ground.nor.len() as u32;
-                    part_of(&b, r, &mut ground);
-                    ground.ranges.push((first, ground.nor.len() as u32 - first, child.id()));
-                }
-                let mut parts = vec![ground];
-                if let Some(lk) = lakes {
-                    let o = Outline::new(f, c);
-                    let mut b = MeshBuilder::new();
-                    for t in 0..lk.pos.len() / 3 {
-                        let v: [V; 3] = std::array::from_fn(|k| {
-                            let (p, q) = (lk.pos[3 * t + k], lk.col[3 * t + k]);
-                            [p[0] as f64, p[1] as f64, p[2] as f64, q[0] as f64, q[1] as f64, q[2] as f64, q[3] as f64]
-                        });
-                        let bb = [v.iter().map(|q| q[0]).fold(f64::INFINITY, f64::min), v.iter().map(|q| q[0]).fold(f64::NEG_INFINITY, f64::max), v.iter().map(|q| q[2]).fold(f64::INFINITY, f64::min), v.iter().map(|q| q[2]).fold(f64::NEG_INFINITY, f64::max)];
-                        let cb = f.bbox(c);
-                        if bb[1] < cb[0] || bb[0] > cb[1] || bb[3] < cb[2] || bb[2] > cb[3] {
-                            continue;
-                        }
-                        let poly = clip(&v, &o);
-                        if poly.len() < 3 || area(&poly) < 1e-9 {
-                            continue;
-                        }
-                        for j in 1..poly.len() - 1 {
-                            push_up(&mut b, [poly[0], poly[j], poly[j + 1]]);
-                        }
-                    }
-                    if !b.pos.is_empty() {
-                        let mut p = Part { group: LAKE_GROUP, ..Default::default() };
-                        part_of(&b, r, &mut p);
-                        parts.push(p);
-                    }
-                }
-                let o = MeshObject { cell: c, kind, reference: r, parts, grids: Vec::new(), calls: Vec::new(), kids: kids_of(c, kid_level - c.level, kid_sums) };
+                let o = distant_object(&land, f, c, kind, patch_level, lakes, kids_of(c, kid_level - c.level, kid_sums));
                 let bytes = o.to_bytes();
                 let res = write(out, &o.path(&bytes), &bytes).map(|_| (c, o.triangles(), bytes.len(), MeshObject::checksum(&bytes)));
                 done.lock().unwrap().push(res);
@@ -681,8 +648,52 @@ fn bake_distant(road: &RoadScene, f: &S2Frame, cells: &[Cell], kind: Kind, cell:
     Ok(rep)
 }
 
+/// A distant object of cell `c` (mid or far): a patch of `land`'s ground per child of
+/// `patch_level`, and for a far object the lakes' surfaces in it; `kids`, its children's
+/// checksums.
+pub(crate) fn distant_object(land: &Land, f: &S2Frame, c: Cell, kind: Kind, patch_level: u8, lakes: Option<&MeshBuilder>, kids: Vec<u64>) -> MeshObject {
+    let r = reference_of(f, c);
+    let mut ground = Part { group: 0, ..Default::default() };
+    for child in c.children(patch_level - c.level) {
+        let mut b = MeshBuilder::new();
+        land.patch(f, child, &mut b);
+        let first = ground.nor.len() as u32;
+        part_of(&b, r, &mut ground);
+        ground.ranges.push((first, ground.nor.len() as u32 - first, child.id()));
+    }
+    let mut parts = vec![ground];
+    if let Some(lk) = lakes {
+        let o = Outline::new(f, c);
+        let mut b = MeshBuilder::new();
+        for t in 0..lk.pos.len() / 3 {
+            let v: [V; 3] = std::array::from_fn(|k| {
+                let (p, q) = (lk.pos[3 * t + k], lk.col[3 * t + k]);
+                [p[0] as f64, p[1] as f64, p[2] as f64, q[0] as f64, q[1] as f64, q[2] as f64, q[3] as f64]
+            });
+            let bb = [v.iter().map(|q| q[0]).fold(f64::INFINITY, f64::min), v.iter().map(|q| q[0]).fold(f64::NEG_INFINITY, f64::max), v.iter().map(|q| q[2]).fold(f64::INFINITY, f64::min), v.iter().map(|q| q[2]).fold(f64::NEG_INFINITY, f64::max)];
+            let cb = f.bbox(c);
+            if bb[1] < cb[0] || bb[0] > cb[1] || bb[3] < cb[2] || bb[2] > cb[3] {
+                continue;
+            }
+            let poly = clip(&v, &o);
+            if poly.len() < 3 || area(&poly) < 1e-9 {
+                continue;
+            }
+            for j in 1..poly.len() - 1 {
+                push_up(&mut b, [poly[0], poly[j], poly[j + 1]]);
+            }
+        }
+        if !b.pos.is_empty() {
+            let mut p = Part { group: LAKE_GROUP, ..Default::default() };
+            part_of(&b, r, &mut p);
+            parts.push(p);
+        }
+    }
+    MeshObject { cell: c, kind, reference: r, parts, grids: Vec::new(), calls: Vec::new(), kids }
+}
+
 /// The parents of `cells` at `level`, sorted.
-fn parents(cells: impl Iterator<Item = Cell>, level: u8) -> Vec<Cell> {
+pub(crate) fn parents(cells: impl Iterator<Item = Cell>, level: u8) -> Vec<Cell> {
     let mut v: Vec<Cell> = cells.map(|c| c.parent(level)).collect();
     v.sort();
     v.dedup();

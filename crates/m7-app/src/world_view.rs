@@ -190,13 +190,14 @@ impl Default for WorldView {
             std::thread::spawn(move || loop {
                 let Ok((root, c, kind, sum)) = jrx.lock().unwrap().recv() else { return };
                 let rel = format!("{}/{}.{sum:016x}.{}.m7m", c.level, c.token(), kind.name());
-                let r = crate::world_store::read_object(&root, &rel).and_then(|b| {
+                // (a folder of scene bricks: the picture built from its brick, `world_bricks`)
+                let r = if let Some(b) = crate::world_bricks::of(&root) { b.and_then(|b| b.chunk(c, kind)) } else { crate::world_store::read_object(&root, &rel).and_then(|b| {
                     let o = MeshObject::from_bytes(&b).map_err(|e| format!("{rel}: {e}"))?;
                     if o.cell != c || o.kind != kind || MeshObject::checksum(&b) != sum {
                         return Err(format!("{rel}: not the object listed"));
                     }
                     Ok(o)
-                });
+                }) };
                 let d = match r {
                     Ok(mut o) => {
                         // (its records drawn by the game's own functions: the grid ground,

@@ -1146,6 +1146,75 @@ pub static OPTIONS: &[Opt] = &[
         example: "--bake-world world-busa.m7scene --bake-out tiles",
     },
     Opt {
+        name: "--world-format",
+        short: None,
+        takes: Takes::Value("V"),
+        group: Group::Tools,
+        about: "The format --bake-world writes: v10, the picture objects (DIR/v10/); v11, the\n\
+                scene bricks the game builds the pictures from (DIR/v11/: the map's set in osm/,\n\
+                the heights in open/, the brick lists, the index), from the area file and its\n\
+                ground as measured beside it (FILE.heights, written by m7-bake --world). A v11\n\
+                folder may hold bricks already: the seams with them are checked first.",
+        values: || "v10, v11".into(),
+        default: "v10",
+        needs: Some("--bake-world"),
+        check: |v| one_of(v, &["v10".into(), "v11".into()], v == "v10" || v == "v11"),
+        example: "--bake-world world-tusa-cefalu.m7scene --bake-out world --world-format v11",
+    },
+    Opt {
+        name: "--check-bricks",
+        short: None,
+        takes: Takes::Value("DIR"),
+        group: Group::Tools,
+        about: "Check a folder of scene bricks (--world-format v11) against the v10 bake of the\n\
+                same area file (--against): every felt tile equal to its brick read back, the\n\
+                ground node for node, and every level-15 picture built from the bricks equal to\n\
+                the stored one, at low and full geometry; with the build times. DIR, V10DIR: a\n\
+                version folder or a folder holding one. No window.",
+        values: none,
+        default: "",
+        needs: Some("--against"),
+        check: any,
+        example: "--check-bricks world --against world --sample 12",
+    },
+    Opt {
+        name: "--against",
+        short: None,
+        takes: Takes::Value("DIR"),
+        group: Group::Tools,
+        about: "The v10 folder --check-bricks compares with.",
+        values: none,
+        default: "",
+        needs: Some("--check-bricks"),
+        check: any,
+        example: "--check-bricks world --against world",
+    },
+    Opt {
+        name: "--sample",
+        short: None,
+        takes: Takes::Value("N"),
+        group: Group::Tools,
+        about: "--check-bricks only N tiles, spread over the area (0: every tile).",
+        values: none,
+        default: "0",
+        needs: Some("--check-bricks"),
+        check: not_negative,
+        example: "--check-bricks world --against world --sample 12",
+    },
+    Opt {
+        name: "--payloads",
+        short: None,
+        takes: Takes::Value("DIR"),
+        group: Group::Tools,
+        about: "--check-bricks also writes each brick's payload before compression into DIR (to\n\
+                measure other compressors on them).",
+        values: none,
+        default: "",
+        needs: Some("--check-bricks"),
+        check: any,
+        example: "--check-bricks world --against world --payloads /tmp/payloads",
+    },
+    Opt {
         name: "--merge-world",
         short: None,
         takes: Takes::Value("DIR"),

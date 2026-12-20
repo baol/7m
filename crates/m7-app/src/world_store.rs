@@ -120,6 +120,10 @@ pub fn read_object(root: &Path, rel: &str) -> Result<Vec<u8>, String> {
 }
 
 fn read_mid(root: &Path, c: Cell, sum: u64) -> Result<Arc<MeshObject>, String> {
+    // (a folder of scene bricks: built from its coarse cells, `world_bricks`)
+    if let Some(b) = crate::world_bricks::of(root) {
+        return b?.distant(c).map(Arc::new);
+    }
     let rel = format!("{}/{}.{sum:016x}.mid.m7m", c.level, c.token());
     let b = read_object(root, &rel)?;
     let o = MeshObject::from_bytes(&b).map_err(|e| format!("{rel}: {e}"))?;
@@ -130,6 +134,9 @@ fn read_mid(root: &Path, c: Cell, sum: u64) -> Result<Arc<MeshObject>, String> {
 }
 
 fn read_tile(root: &Path, c: Cell, sum: u64) -> Result<Arc<Tile>, String> {
+    if let Some(b) = crate::world_bricks::of(root) {
+        return b?.tile(c).map(Arc::new);
+    }
     let rel = format!("{}/{}.{sum:016x}.m7t", c.level, c.token());
     let b = read_object(root, &rel)?;
     let t = Tile::read(&b, sum).map_err(|e| format!("{rel}: {e}"))?;
@@ -196,6 +203,9 @@ impl World {
                     .iter()
                     .map(|&(fc, sum)| {
                         sc.spawn(move || {
+                            if let Some(b) = crate::world_bricks::of(root) {
+                                return b?.distant(fc);
+                            }
                             let rel = format!("{}/{}.{sum:016x}.far.m7m", fc.level, fc.token());
                             let b = read_object(root, &rel)?;
                             let o = MeshObject::from_bytes(&b).map_err(|e| format!("{rel}: {e}"))?;
@@ -496,6 +506,11 @@ fn default_area(areas: &[AreaFrame]) -> Option<String> {
 /// sorted by name. Listed in a baked folder; of a download, which cannot be listed, found
 /// through its index or from the places known to be in the world (`world_fetch`).
 fn directories_of(folder: &Path) -> Result<(Vec<(String, Scene)>, Vec<AreaFrame>), String> {
+    // (a folder of scene bricks: one directory, of no area, `world_bricks`)
+    if let Some(b) = crate::world_bricks::of(folder) {
+        let b = b?;
+        return Ok((vec![(crate::world_bricks::AREA.to_string(), b.directory())], vec![AreaFrame { name: crate::world_bricks::AREA.to_string(), frame: b.frame }]));
+    }
     let root = folder.to_path_buf();
     let dir_level = crate::world_bake::DIR_LEVEL;
     let objects: Vec<(Cell, Vec<u8>)> = if crate::world_fetch::is_fetched(folder) {

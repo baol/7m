@@ -162,6 +162,7 @@ mod web;
 mod wheel;
 mod world;
 mod world_bake;
+mod world_bricks;
 mod world_fetch;
 mod world_merge;
 mod world_store;
@@ -470,9 +471,25 @@ fn run(args: Vec<String>) {
         // The world scene's picture, baked from a world area (`world_bake`); no window.
         let file = &args[i + 1];
         let out = args.iter().position(|a| a == "--bake-out").map_or("world-out", |k| args[k + 1].as_str());
-        if let Err(e) = world_bake::run(file, out) {
+        let v11 = args.iter().position(|a| a == "--world-format").is_some_and(|k| args[k + 1] == "v11");
+        // (v11: the scene bricks, `world_bricks`)
+        let r = if v11 { world_bricks::bake(file, out).map(|said| println!("{said}")) } else { world_bake::run(file, out) };
+        if let Err(e) = r {
             eprintln!("7m: {e}");
             std::process::exit(1);
+        }
+        return;
+    }
+    if let Some(i) = args.iter().position(|a| a == "--check-bricks") {
+        // Scene bricks read back and their pictures built, against a v10 bake (`world_bricks`).
+        let arg = |n: &str| args.iter().position(|a| a == n).map(|k| args[k + 1].as_str());
+        let sample = arg("--sample").and_then(|v| v.parse().ok()).unwrap_or(0);
+        match world_bricks::check(&args[i + 1], arg("--against").unwrap_or_default(), sample, arg("--payloads")) {
+            Ok(said) => println!("{said}"),
+            Err(e) => {
+                eprintln!("7m: {e}");
+                std::process::exit(1);
+            }
         }
         return;
     }
