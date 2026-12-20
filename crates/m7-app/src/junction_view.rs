@@ -496,18 +496,33 @@ fn patch_surface(
                     fan(bld, &lifted);
                     bld.colour = shade(crate::road_view::PAVEMENT, 0.8);
                     let m = outer.len();
-                    // (The faces turn to the road: away from the middle of the pavement's
-                    // piece, at the face's own height. A point straight below a vertical face
-                    // left its side to rounding, so half its triangles faced the pavement and
-                    // were culled: a saw-tooth along the kerb.)
-                    let pave = outer.iter().map(|q| q.p).sum::<Vec3>() / m.max(1) as f32;
+                    // (The faces turn to the road: away from a point 1 m to the pavement's
+                    // side of each edge, at the face's own height, the side from the piece's
+                    // winding, so a piece concave towards the road turns every edge the
+                    // same way. A point straight below a vertical face left its side to
+                    // rounding, so half its triangles faced the pavement and were culled: a
+                    // saw-tooth along the kerb.)
+                    // (about the first vertex: world coordinates' products lose a small
+                    // piece's area in f32)
+                    let o = outer.first().map_or(Vec3::ZERO, |q| q.p);
+                    let area2: f32 = (0..m)
+                        .map(|e| {
+                            let (a, b) = (outer[e].p - o, outer[(e + 1) % m].p - o);
+                            a.x * b.z - b.x * a.z
+                        })
+                        .sum();
                     for e in 0..m {
                         let (a, b) = (outer[e], outer[(e + 1) % m]);
                         if a.s.abs() < 1e-9 && b.s.abs() < 1e-9 && a.p.distance_squared(b.p) > 1e-8
                         {
                             let (ka, kb) = (kerb_at(a.p), kerb_at(b.p));
                             if ka > 0.01 || kb > 0.01 {
-                                let c = pave.with_y(0.5 * (a.p.y + b.p.y));
+                                // (left of a -> b in x, z is (-dz, dx): the inside of
+                                // a ring of positive area)
+                                let d = b.p - a.p;
+                                let inward = Vec3::new(-d.z, 0.0, d.x).normalize_or_zero()
+                                    * area2.signum();
+                                let c = (a.p + b.p) * 0.5 + inward;
                                 bld.quad(a.p, b.p, b.p + Vec3::Y * kb, a.p + Vec3::Y * ka, Some(c));
                             }
                         }
