@@ -372,12 +372,34 @@ mod tests {
 
     #[test]
     fn writer_invert_gives_the_same_reports() {
-        // The writer negates the force for an inverted wheel and the device encodes it
-        // without the flag: byte for byte what `encode_force(f, invert)` gave before.
-        for i in -120..=120 {
-            let f = i as f32 / 100.0;
-            assert_eq!(force_report(-f, false), force_report(f, true), "{f}");
-            assert_eq!(force_report(f, false), force_report(f, false));
+        // Before: the thread sent `force_report(force, invert)`. Now the writer negates the
+        // force for an inverted wheel and the device encodes what it is handed with
+        // `force_report(_, false)`. The two give the same bytes for every force the writer
+        // makes, pulses included.
+        use crate::ffb::fake::Fake;
+        use crate::ffb::writer::{Command, WriterCore};
+        for i in -90..=90 {
+            let target = i as f32 / 100.0;
+            let mut core = WriterCore::default();
+            let mut dev = Fake::new(2.3);
+            let cmd = Command {
+                target,
+                active: true,
+                enabled: true,
+                invert: true,
+                ..Command::idle()
+            };
+            for step in 0..700 {
+                // A test pulse now and then, the steering force otherwise.
+                let test = (step % 97 == 0).then_some(0.1 + (step % 3) as f32 * 0.3);
+                let out = core.step(0.002, &cmd, 0.0, test, &mut dev).unwrap();
+                let sent = *dev.log.lock().unwrap().forces().last().unwrap();
+                assert_eq!(
+                    force_report(sent, false),
+                    force_report(out.force, true),
+                    "target {target} step {step}"
+                );
+            }
         }
         assert_eq!(force_report(-f32::NAN, false), force_report(f32::NAN, true));
     }

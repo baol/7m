@@ -30,8 +30,9 @@ qrcode = { version = "0.15", default-features = false }
 # Force feedback's maths (tanh, sin) in pure Rust: the platform's maths library may differ
 # in the last bit between systems, and the same torque trace must give the same forces,
 # bit for bit, on all of them. Already in the tree (0.2.16, through Bevy's maths). MIT, no
-# dependencies.
-libm = "0.2"
+# dependencies. Pinned: a change of its tanhf or sinf would move the force hash the tests
+# pin (`ffb::tests`), so a new version is taken on purpose, with the hash re-pinned.
+libm = "=0.2.16"
 
 # The app icon inside 7m.exe (`build.rs`; built on every host as a build dependency,
 # used only when the target is Windows). The usual way to embed a
@@ -51,6 +52,9 @@ bevy = { version = "0.20.1", features = ["system_clipboard"] }
 # Not in the web build (no HID access from a browser) nor on iOS (no HID API for apps).
 [target.'cfg(not(any(target_arch = "wasm32", target_os = "ios")))'.dependencies]
 hidapi = { version = "2.6", features = ["macos-shared-device"] }
+# `--ffb-trace --ffb-real`: Ctrl-C stops the wheel's force before the program ends. Already
+# in the tree (3.5.4, through Bevy's app crate). MIT OR Apache-2.0.
+ctrlc = "3.5"
 
 # Web build (`web/build.sh`): scene download, browser storage, the page's loading line.
 # All of these are already in Bevy's dependency tree for wasm32.

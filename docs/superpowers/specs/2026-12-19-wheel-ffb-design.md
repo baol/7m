@@ -1,6 +1,6 @@
 # Steering wheels and force feedback on Windows, Linux and macOS
 
-A plan, 19 December 2026. Nothing here is built yet.
+A plan, 19 December 2026. Stage 1 is built (branch wheel-ffb-stage1); the later stages are not.
 
 ## Decisions
 
@@ -72,6 +72,8 @@ gives the owner one wheel to compare the three with.
   capacity; the drawer shows the scale in plain words ("10 Nm at the car = full force").
 - Clipping is shown: a meter in the Controller tab and a mark in the telemetry panel
   with the share of the last seconds spent at the limit.
+- A force limit per wheel is the soft limit's ceiling (the old strength's second role),
+  so old settings give the same force at every torque.
 - The soft limit, damping, minimum force, slew limit and the 35 Hz filter stay, each
   named in the drawer and the manual as what it is. Slide rumble and the standstill
   centring are listed as aids with their own switches.

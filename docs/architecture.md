@@ -82,7 +82,7 @@ flowchart TB
 | --- | --- | --- | --- |
 | `m7-physics` | library | `nalgebra` | about 16 000 lines |
 | `m7-scene` | library + `m7-bake` | `m7-physics`, `serde`, `ron`, `image` (JPEG), `miniz_oxide` | about 32 000, of which `bake/` about 20 000 and the ground set (`ground.rs`) about 3 600 |
-| `m7-app` (`7m`) | binary | `m7-physics`, `m7-scene`, Bevy, egui, `hidapi` (native), `libm` (force feedback's maths), `wasm-bindgen` (web), `winresource` (build script: the icon in `7m.exe`) | about 117 000 |
+| `m7-app` (`7m`) | binary | `m7-physics`, `m7-scene`, Bevy, egui, `hidapi` (native), `libm` (force feedback's maths, pinned), `ctrlc` (native: stopping a trace replay's force), `wasm-bindgen` (web), `winresource` (build script: the icon in `7m.exe`) | about 117 000 |
 | `m7-mcp` | binary | `serde_json` | about 300 |
 
 `m7-mcp` shares no code with the game, only the control channel's protocol: it reads and
@@ -166,7 +166,8 @@ Points that hold the design together:
   by a tool run.
 - **One force-feedback path.** The wheel's force goes sim → feel → writer → device:
   `ffb/feel.rs` turns the sim's steering-column torque into a fraction of the wheel's
-  motor (strength over the device's peak torque, soft limit, damping, the aids) and
+  motor (strength over the device's peak torque, soft limit under the force limit,
+  damping, the aids) and
   `ffb/writer.rs`'s `WriterCore` sends it 500 times a second (ramp, slew limit, watchdog,
   slide rumble) to an `FfbDevice` (`ffb/device.rs`): the G29 family's raw HID reports
   (`classic_hid.rs`) or a fake that records what it is sent (`fake.rs`). Feel and writer

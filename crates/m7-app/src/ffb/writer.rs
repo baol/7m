@@ -35,6 +35,8 @@ impl OutputStage {
             return 0.0;
         }
         self.ramp = (self.ramp + dt / RAMP_S).min(1.0);
+        // (A non-finite target asks for nothing; it must not stick in the state.)
+        let target = if target.is_finite() { target } else { 0.0 };
         let goal = target.clamp(-HARD_CAP, HARD_CAP) * self.ramp;
         let max = SLEW * dt;
         self.force += (goal - self.force).clamp(-max, max);
@@ -152,6 +154,16 @@ pub struct WriterCore {
     rumble: Rumble,
     sent_range: Option<u16>,
     spring_off: Option<bool>,
+    /// The device's capabilities, read at the first step (not every 2 ms).
+    caps: Option<CoreCaps>,
+}
+
+/// What the core needs of a device's `Caps`.
+#[derive(Clone, Copy, Debug)]
+struct CoreCaps {
+    range: bool,
+    autocentre: bool,
+    constant_force: bool,
 }
 
 impl WriterCore {
@@ -165,7 +177,14 @@ impl WriterCore {
         test_t: Option<f32>,
         dev: &mut dyn FfbDevice,
     ) -> Result<StepOut, String> {
-        let caps = dev.caps();
+        let caps = *self.caps.get_or_insert_with(|| {
+            let c = dev.caps();
+            CoreCaps {
+                range: c.range,
+                autocentre: c.autocentre,
+                constant_force: c.constant_force,
+            }
+        });
         let mut wrote = false;
         if caps.range && self.sent_range != Some(cmd.range_deg) {
             self.sent_range = Some(cmd.range_deg);
@@ -652,5 +671,24 @@ mod tests {
             calls[before..before + 2],
             [Call::Range(900), Call::Autocentre(false)]
         );
+    }
+
+    #[test]
+    fn a_nan_target_sends_no_force() {
+        let mut dev = Fake::new(2.3);
+        let mut core = WriterCore::default();
+        run(&mut core, &mut dev, &on(0.4), 600, 0.0);
+        let f = run(&mut core, &mut dev, &on(f32::NAN), 300, 0.0);
+        assert!(f.iter().all(|x| x.is_finite()));
+        // Slewed down to nothing, and it stays nothing.
+        assert_eq!(*f.last().unwrap(), 0.0);
+        let sent = dev.log.lock().unwrap().forces();
+        assert!(
+            sent.iter().all(|x| x.is_finite()),
+            "never NaN to the device"
+        );
+        // Back to a real target: the force comes back (no NaN stuck in the state).
+        let f = run(&mut core, &mut dev, &on(0.4), 300, 0.0);
+        assert!(f[299] > 0.3, "{}", f[299]);
     }
 }

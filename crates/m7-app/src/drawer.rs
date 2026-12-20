@@ -2113,33 +2113,58 @@ fn ffb_section(ui: &mut egui::Ui, w: &mut WheelState, ffb: &mut crate::ffb::FfbR
     }
     ui.spacing_mut().slider_width = 150.0;
     let peak = ffb.status.peak_nm;
-    ui.horizontal(|ui| {
-        ui.add(
-            egui::Slider::new(&mut s.strength, 0.02..=crate::ffb::STRENGTH_MAX)
-                .logarithmic(true)
-                .fixed_decimals(3)
-                .text(small("strength")),
+    // (Every slider here clamps and rounds only what is edited: a saved value the slider
+    // would show rounded stays as it is, and is not saved again by just being drawn.)
+    let edits = egui::SliderClamping::Edits;
+    ui.add(
+        egui::Slider::new(&mut s.strength, 0.0..=crate::ffb::STRENGTH_MAX)
+            .logarithmic(true)
+            .smallest_positive(0.005)
+            .clamping(edits)
+            .min_decimals(3)
+            .max_decimals(4)
+            .text(small("strength")),
+    )
+    .on_hover_text(format!(
+        "The car's steering-column torque, scaled for this wheel: motor force = torque x strength / \
+         {peak} Nm (the wheel's peak torque). 1.00 is the car's torque 1:1, as far as the wheel can \
+         give it; lower values fit the car's larger torques into the wheel's range."
+    ));
+    ui.add(
+        egui::Slider::new(&mut s.limit, crate::ffb::LIMIT_MIN..=crate::ffb::LIMIT_MAX)
+            .clamping(edits)
+            .min_decimals(2)
+            .max_decimals(3)
+            .text(small("force limit")),
+    )
+    .on_hover_text(format!(
+        "The most the wheel is ever asked for while driving, as a fraction of its motor. The soft \
+         limit starts at {:.0} % of it and approaches it smoothly. (Aids and damping come on top, \
+         under the {:.0} % cap.)",
+        crate::ffb::SOFT_KNEE * 100.0,
+        crate::ffb::HARD_CAP * 100.0
+    ));
+    let scale = if s.strength > 0.0 && peak > 0.0 {
+        format!(
+            "1 Nm at the car = {:.1} % of the motor; soft limit from {:.0} Nm, limit {:.0} %",
+            100.0 * s.strength / peak,
+            crate::ffb::SOFT_KNEE * s.limit * peak / s.strength,
+            100.0 * s.limit
         )
-        .on_hover_text(format!(
-            "The car's steering-column torque, scaled for this wheel: motor force = torque x strength / \
-             {peak} Nm (the wheel's peak torque). 1.00 is the car's torque 1:1, as far as the wheel can \
-             give it; lower values fit the car's larger torques into the wheel's range."
-        ));
-    });
-    let full = if s.strength > 0.0 && peak > 0.0 {
-        format!("{:.0} Nm at the car = full force", peak / s.strength)
     } else {
-        "no force".into()
+        "strength 0: no steering force".into()
     };
-    ui.label(small(&full).color(DIM));
+    ui.label(small(&scale).color(DIM));
     ui.horizontal(|ui| {
         let warn = ffb.clip_share > crate::ffb::CLIP_WARN;
         let colour = if warn { YELLOW } else { DIM };
         let hover = format!(
             "Share of the last {:.0} s in which the car asked for more than the wheel's linear range \
-             ({:.0} % of the motor), so the soft limit was shaping the force and detail was lost. \
-             A little in hard corners is normal; if it stays high, lower the strength.",
+             ({:.0} % of the motor, {:.0} % of the force limit), so the soft limit was shaping the \
+             force and detail was lost. A little in hard corners is normal; if it stays high, lower \
+             the strength.",
             crate::ffb::CLIP_WINDOW_S,
+            crate::ffb::SOFT_KNEE * s.limit * 100.0,
             crate::ffb::SOFT_KNEE * 100.0
         );
         ui.label(small("clipping").color(DIM)).on_hover_text(&hover);
@@ -2171,20 +2196,21 @@ fn ffb_section(ui: &mut egui::Ui, w: &mut WheelState, ffb: &mut crate::ffb::FfbR
     );
     ui.label(
         small(&format!(
-            "soft limit: linear to {:.0} % of the motor, then easing towards the {:.0} % cap",
+            "soft limit: linear to {:.0} % of the force limit, then easing towards it; cap {:.0} %",
             crate::ffb::SOFT_KNEE * 100.0,
             crate::ffb::HARD_CAP * 100.0
         ))
         .color(DIM),
     )
     .on_hover_text(
-        "Fixed. Forces above the knee are compressed smoothly rather than cut flat, so a change \
-         near the limit can still be felt. The cap keeps the motor out of its hottest range.",
+        "Fixed shape. Forces above the knee are compressed smoothly rather than cut flat, so a \
+         change near the limit can still be felt. The cap is the most ever sent, aids included.",
     );
     ui.add(
-        egui::Slider::new(&mut s.damping, 0.0..=0.3)
-            .step_by(0.005)
-            .fixed_decimals(3)
+        egui::Slider::new(&mut s.damping, 0.0..=crate::ffb::DAMPING_MAX)
+            .clamping(edits)
+            .min_decimals(3)
+            .max_decimals(4)
             .text(small("damping")),
     )
     .on_hover_text(
@@ -2192,9 +2218,10 @@ fn ffb_section(ui: &mut egui::Ui, w: &mut WheelState, ffb: &mut crate::ffb::FfbR
          It stands in for the friction of a real steering column, which the steering model lacks.",
     );
     ui.add(
-        egui::Slider::new(&mut s.min_force, 0.0..=0.2)
-            .step_by(0.01)
-            .fixed_decimals(2)
+        egui::Slider::new(&mut s.min_force, 0.0..=crate::ffb::MIN_FORCE_MAX)
+            .clamping(edits)
+            .min_decimals(2)
+            .max_decimals(3)
             .text(small("min force")),
     )
     .on_hover_text(
@@ -2228,8 +2255,9 @@ fn ffb_section(ui: &mut egui::Ui, w: &mut WheelState, ffb: &mut crate::ffb::FfbR
         ui.add_enabled(
             s.centring_on,
             egui::Slider::new(&mut s.centring, 0.0..=crate::ffb::CENTRING_MAX)
-                .step_by(0.01)
-                .fixed_decimals(2),
+                .clamping(edits)
+                .min_decimals(2)
+                .max_decimals(3),
         )
         .on_hover_text("Spring at full lock, fraction of the motor.");
     });
@@ -2242,8 +2270,9 @@ fn ffb_section(ui: &mut egui::Ui, w: &mut WheelState, ffb: &mut crate::ffb::FfbR
         ui.add_enabled(
             s.rumble_on,
             egui::Slider::new(&mut s.slide_rumble, 0.0..=crate::ffb::RUMBLE_MAX)
-                .step_by(0.01)
-                .fixed_decimals(2),
+                .clamping(edits)
+                .min_decimals(2)
+                .max_decimals(3),
         )
         .on_hover_text("Peak amplitude, fraction of the motor; grows with the slide up to this.");
     });
@@ -2641,5 +2670,48 @@ mod tests {
             "own load does not flash"
         );
         let _ = std::fs::remove_dir_all(&m.setups_dir);
+    }
+}
+
+#[cfg(test)]
+mod ffb_section_tests {
+    use super::*;
+
+    /// Drawing the Controller tab's force-feedback section changes nothing that was not
+    /// edited: unusual saved values stay to the bit and nothing is marked to be saved.
+    #[test]
+    fn drawing_does_not_rewrite_the_settings() {
+        // (A file that does not exist: nothing is read, and nothing is written by drawing.)
+        let mut w = WheelState::load(std::env::temp_dir().join("m7-ffb-section-test-none.json"));
+        let saved = crate::ffb::FfbSettings {
+            enabled: true,
+            confirmed: true,
+            strength: 0.0164,
+            limit: 0.437,
+            damping: 0.0165,
+            min_force: 0.0137,
+            centring: 0.084,
+            slide_rumble: 0.1234,
+            ..Default::default()
+        };
+        let zero = crate::ffb::FfbSettings {
+            strength: 0.0,
+            ..saved
+        };
+        for s in [saved, zero] {
+            w.ffb.insert("demo".into(), s);
+            let mut res = crate::ffb::FfbRes::default();
+            res.demo = true;
+            res.status.device = Some(("demo".into(), "Demo FFB wheel".into()));
+            res.status.peak_nm = crate::ffb::G29_PEAK_NM;
+            let ctx = egui::Context::default();
+            for _ in 0..3 {
+                let _ = ctx.run_ui(egui::RawInput::default(), |ui| {
+                    ffb_section(ui, &mut w, &mut res, 0.0);
+                });
+            }
+            assert_eq!(w.ffb["demo"], s);
+            assert!(w.dirty_at.is_none(), "nothing to save");
+        }
     }
 }

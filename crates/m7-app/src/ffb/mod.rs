@@ -23,13 +23,14 @@ mod writer;
 use bevy::platform::time::Instant;
 pub use classic_hid::{cli_test, G29_PEAK_NM};
 pub use feel::{
-    rear_slip, FfbInput, FfbSettings, CENTRING_MAX, CLIP_WINDOW_S, HARD_CAP, REAR_SLIDE_DEG,
-    RUMBLE_MAX, SOFT_KNEE, STRENGTH_MAX,
+    rear_slip, FfbInput, FfbSettings, CENTRING_MAX, CLIP_WINDOW_S, DAMPING_MAX, HARD_CAP,
+    LIMIT_MAX, LIMIT_MIN, MIN_FORCE_MAX, REAR_SLIDE_DEG, RUMBLE_MAX, SOFT_KNEE, STRENGTH_MAX,
 };
 pub use writer::{Ffb, Status, SLEW};
 
 /// Clipping share above which the meter and the telemetry mark turn to the warning
-/// colour (a short limited moment in a corner is normal; a steady share is not).
+/// colour (a short limited moment in a corner is normal; a steady share is not). Chosen,
+/// no derived basis.
 pub const CLIP_WARN: f32 = 0.05;
 
 /// Frame side: the writer handle and the calibration state.
@@ -328,6 +329,7 @@ pub fn trace_cli(path: &str, strength: Option<f32>, real: bool) -> bool {
         settings,
         peak_nm: G29_PEAK_NM,
         range_deg: 900,
+        flip: false,
     };
     println!(
         "ffb-trace: {path}: {} rows into the fake wheel ({} Nm), default settings, strength {}",
@@ -336,9 +338,13 @@ pub fn trace_cli(path: &str, strength: Option<f32>, real: bool) -> bool {
         cfg.settings.strength
     );
     let mut dev = fake::Fake::new(cfg.peak_nm);
-    report(trace::replay(&rows, &cfg, &mut dev, &mut || {}, &mut |o| {
-        println!("{}", trace::row_text(o))
-    }))
+    report(trace::replay(
+        &rows,
+        &cfg,
+        &mut dev,
+        &mut || true,
+        &mut |o| println!("{}", trace::row_text(o)),
+    ))
 }
 
 fn report(r: Result<trace::Summary, String>) -> bool {
@@ -354,11 +360,13 @@ fn report(r: Result<trace::Summary, String>) -> bool {
     }
 }
 
-/// `--ffb-trace FILE --ffb-real`: the same replay into the wheel, in real time, with its
-/// saved settings; only once its direction is confirmed.
+/// `--ffb-trace FILE --ffb-real`: the same replay into the wheel, pacing each 2 ms step
+/// with a sleep, with its saved settings; only once its direction is confirmed and its
+/// force feedback is on. Ctrl-C, an error or a panic all end in the stop path.
 #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
 fn real_replay(path: &str, rows: &[trace::Row], strength: Option<f32>) -> bool {
     use device::FfbDevice;
+    use std::sync::atomic::{AtomicBool, Ordering};
     let mut dev = match classic_hid::Finder::default().open() {
         Ok(d) => d,
         Err(classic_hid::FindError::NoHid(e)) => {
@@ -373,14 +381,27 @@ fn real_replay(path: &str, rows: &[trace::Row], strength: Option<f32>) -> bool {
     let caps = dev.caps();
     let file = crate::paths::controls_file();
     let wheel = crate::wheel::WheelState::load(file.clone());
-    let Some(mut settings) = wheel.ffb.get(&caps.key).copied().filter(|s| s.confirmed) else {
+    let Some(mut settings) = wheel
+        .ffb
+        .get(&caps.key)
+        .copied()
+        .filter(|s| s.confirmed && s.enabled)
+    else {
         println!(
-            "ffb-trace: the direction of {} is not confirmed in {}: in the game, Controller tab, \
-             Force feedback, Test direction, then answer. Nothing was sent.",
+            "ffb-trace: force feedback for {} is not confirmed and on in {}: in the game, \
+             Controller tab, Force feedback, Test direction, answer, and leave it enabled. \
+             Nothing was sent.",
             caps.description,
             file.display()
         );
         return false;
+    };
+    let flip = match steer_flip(&wheel, &caps.description) {
+        Ok(f) => f,
+        Err(e) => {
+            println!("ffb-trace: {e}. Nothing was sent.");
+            return false;
+        }
     };
     if let Some(s) = strength {
         settings.strength = s.clamp(0.0, STRENGTH_MAX);
@@ -389,24 +410,76 @@ fn real_replay(path: &str, rows: &[trace::Row], strength: Option<f32>) -> bool {
         settings,
         peak_nm: caps.peak_nm,
         range_deg: wheel.settings.range_deg.round().clamp(40.0, 900.0) as u16,
+        flip,
     };
+    // Ctrl-C asks the loop to stop; the force is then stopped below, not left on.
+    static STOP: AtomicBool = AtomicBool::new(false);
+    if let Err(e) = ctrlc::set_handler(|| STOP.store(true, Ordering::SeqCst)) {
+        println!("ffb-trace: cannot catch Ctrl-C ({e}); nothing was sent");
+        return false;
+    }
     println!(
-        "ffb-trace: {path}: {} rows into {} ({} Nm) in real time, saved settings, strength {}",
+        "ffb-trace: {path}: {} rows into {} ({} Nm), 2 ms sleeps a step, saved settings, \
+         strength {}{}; Ctrl-C stops",
         rows.len(),
         caps.description,
         cfg.peak_nm,
-        cfg.settings.strength
+        cfg.settings.strength,
+        if flip { ", steering inverted" } else { "" }
     );
-    let r = trace::replay(
-        rows,
-        &cfg,
-        &mut dev,
-        &mut || std::thread::sleep(std::time::Duration::from_millis(2)),
-        &mut |o| println!("{}", trace::row_text(o)),
-    );
-    // At the end and on an error alike: no force, and the wheel's own spring back.
+    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        trace::replay(
+            rows,
+            &cfg,
+            &mut dev,
+            &mut || {
+                std::thread::sleep(std::time::Duration::from_millis(2));
+                !STOP.load(Ordering::SeqCst)
+            },
+            &mut |o| println!("{}", trace::row_text(o)),
+        )
+    }));
+    // At the end, on Ctrl-C, on an error and after a panic alike: no force, and the
+    // wheel's own spring back.
     writer::WriterCore::quit(&mut dev);
-    report(r)
+    match r {
+        Ok(r) => report(r),
+        Err(_) => {
+            println!("ffb-trace: the replay failed; the force is stopped");
+            false
+        }
+    }
+}
+
+/// Whether the wheel's steering binding is inverted, as the game reads it (`flip` in
+/// `ffb_system`). Bindings are saved by the controller's name, not its HID id: the saved
+/// profiles whose name is in the wheel's description, else all saved profiles that bind
+/// steering; they must agree.
+#[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+fn steer_flip(wheel: &crate::wheel::WheelState, description: &str) -> Result<bool, String> {
+    let bound: Vec<(&String, bool)> = wheel
+        .profiles
+        .iter()
+        .filter_map(|(name, p)| p.get(crate::wheel::Func::Steer).map(|b| (name, b.invert)))
+        .collect();
+    let named: Vec<bool> = bound
+        .iter()
+        .filter(|(n, _)| !n.is_empty() && description.contains(n.as_str()))
+        .map(|(_, i)| *i)
+        .collect();
+    let pick: Vec<bool> = if named.is_empty() {
+        bound.iter().map(|(_, i)| *i).collect()
+    } else {
+        named
+    };
+    match pick.first() {
+        None => Ok(false),
+        Some(&f) if pick.iter().all(|&x| x == f) => Ok(f),
+        Some(_) => Err(
+            "the saved steering bindings disagree on invert and none is named like this wheel"
+                .into(),
+        ),
+    }
 }
 
 #[cfg(any(target_arch = "wasm32", target_os = "ios"))]
@@ -431,10 +504,11 @@ mod tests {
             settings: FfbSettings::default(),
             peak_nm: G29_PEAK_NM,
             range_deg: 900,
+            flip: false,
         };
         let mut dev = fake::Fake::new(G29_PEAK_NM);
         let log = dev.log.clone();
-        let s = trace::replay(&rows, &cfg, &mut dev, &mut || {}, &mut |_| {}).unwrap();
+        let s = trace::replay(&rows, &cfg, &mut dev, &mut || true, &mut |_| {}).unwrap();
         let forces = log.lock().unwrap().forces();
         (s, forces)
     }
@@ -444,7 +518,7 @@ mod tests {
         // Pinned: a change of the feel stage or the writer that moves any force by any bit
         // changes the hash. Re-pin only for a change meant to change the feel, and say so.
         const COMMANDS: u64 = 11282;
-        const HASH: u64 = 0x4e30_735b_2e94_8d30;
+        const HASH: u64 = 0xa587_f3b2_d598_5219;
         let (s, forces) = replay_lot();
         assert_eq!(forces.len() as u64, s.commands);
         assert!(
@@ -463,5 +537,29 @@ mod tests {
         );
         // A real drive: it corners, and the forces stay under the cap.
         assert!(s.duration_s > 10.0 && s.max_force > 0.05 && s.max_force <= HARD_CAP);
+    }
+
+    #[test]
+    fn default_settings_feel_as_the_old_defaults_did() {
+        // Row by row through the committed drive: the defaults (strength 0.082, force limit
+        // 0.5, damping 0.015, centring 0.06) give the force the old defaults (strength 0.5,
+        // gain 0.15, damping 0.03) gave, so the default feel did not change.
+        let rows = trace::parse(LOT).unwrap();
+        let d = FfbSettings::default();
+        let mut above_knee = 0;
+        for (n, r) in rows.iter().enumerate() {
+            let i = r.input();
+            let f = feel::feel(&i, &d, G29_PEAK_NM);
+            let was = feel::old_target(&i, 0.5, 0.15, 0.03);
+            assert!(
+                (f.target - was).abs() < 1e-6,
+                "row {n}: {} vs {was}",
+                f.target
+            );
+            if f.limited() {
+                above_knee += 1;
+            }
+        }
+        assert!(above_knee > 0, "the drive reaches the soft limit somewhere");
     }
 }

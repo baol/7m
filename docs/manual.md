@@ -1345,13 +1345,17 @@ saved per wheel.
 **Strength.** The motor's force is the column torque x strength / the wheel's peak
 torque. At 1.00 the wheel gives the car's torque 1:1, as far as it can; a car's column
 torque is many times what a desktop wheel's motor gives, so useful values are much lower
-(default 0.082; the slider is logarithmic, 0.02 to 2). The line under the slider says
-what the value means: "28 Nm at the car = full force". The G29's peak torque is taken as
+(default 0.082; the slider is logarithmic, 0 to 2). The G29's peak torque is taken as
 2.3 Nm, the maker's stated figure; the G27, G25, Driving Force GT and Driving Force Pro
 are assumed to have the same, for lack of a figure.
 
-**Clipping.** When the car asks for more than 60 % of the motor, the soft limit (below)
-compresses the force and some detail is lost. The **clipping** meter under the strength
+**Force limit.** The most the wheel is ever asked for while driving, as a share of its
+motor (default 50 %, 5 to 100 %). The soft limit (below) starts at 60 % of it. The line
+under the two sliders says what they mean together, for example "1 Nm at the car = 3.6 %
+of the motor; soft limit from 8 Nm, limit 50 %".
+
+**Clipping.** When the car asks for more than 60 % of the force limit while driving, the
+soft limit compresses the force and some detail is lost. The **clipping** meter under the strength
 shows the share of the last 5 s spent there (its hover text also says what the car asks
 for now); it turns yellow above 5 %. With force feedback on, the telemetry panel (F3)
 shows the same share in its header as **FFB clip NN %**. A little clipping in hard
@@ -1359,8 +1363,9 @@ corners is normal; if it stays high, lower the strength.
 
 **Shaping**, what turns the torque into a force the wheel can give:
 
-- *Soft limit* (fixed): linear up to 60 % of the motor, then easing towards the cap at
-  85 %, so a change near the limit can still be felt instead of being cut flat.
+- *Soft limit* (fixed shape): linear up to 60 % of the force limit, then easing towards
+  it, so a change near the limit can still be felt instead of being cut flat. Damping and
+  the aids come on top; nothing sent ever exceeds 85 % of the motor.
 - *Damping* (default 0.015 of the motor per rad/s of wheel speed): a force against the
   wheel's movement. It stands in for the friction of a real steering column, which the
   steering model lacks.
@@ -1381,18 +1386,20 @@ corners is normal; if it stays high, lower the strength.
 gain" sliders, with damping and the standstill centring scaled by the strength. Their
 settings are read once into the new ones: strength = torque gain x old strength x 2.3 /
 2.1, damping = old damping x old strength, standstill centring = 0.12 x old strength,
-both aids on. The force is then the same as before up to the old soft limit's knee (60 %
-of the old strength); above it the new soft limit stays linear up to 60 % of the motor
-and approaches 85 % instead of the old strength, so large forces are stronger than
-before. Lower the strength if they are too strong. The new settings are saved under new
-names, so an earlier version reading the file takes its own defaults.
+force limit = old strength, both aids on. Old settings give the same force as before, at
+every torque: the old strength is now two settings, strength (the scale) and force limit
+(the ceiling). The new settings are saved under new names, so an earlier version reading
+the file takes its own defaults. Going back to an earlier version and forward again: the
+earlier version saves only its own keys, so the new settings are mapped afresh from them
+and both aid switches return to on.
 
 The force is zeroed while paused, during a reset, when the window loses focus and if the
 frames stop. Quit with Esc: if the game is killed, the wheel may keep its last force until
 it is replugged.
 
-Where it has been tried: the G29 is driven with force feedback on macOS. On Linux it has
-been driven, and the force is recalled as working; that is to be confirmed again. The
+Where it has been tried: the G29 is driven with force feedback on macOS. A G29 has been
+driven on Linux (which build is not recorded), the force recalled as working and to be
+confirmed. The
 game runs on Windows (players have tried releases), and the Windows build runs on Linux
 under Proton, where a wheel has steered and its pedals worked but its force possibly did
 not arrive. The other wheels of the family have not been tried.
@@ -1927,12 +1934,13 @@ old file is left alone).
 
 This is 0.2: the first release with a real road and a Windows build.
 
-- Force feedback has been driven with one wheel, a G29: on macOS, and on Linux, where the
-  force is recalled as working and is to be confirmed again (see
+- Force feedback has been driven with one wheel, a G29: on macOS, and on Linux (which
+  build is not recorded), the force recalled as working and to be confirmed (see
   [Steering wheel and pedals](#steering-wheel-and-pedals)).
 - The Linux release builds are made on Ubuntu 22.04 (glibc 2.35 or newer needed) and
-  pass the self-test there. The game has been driven on a Linux desktop with a G29.
-  Wayland and X11 are both enabled.
+  pass the self-test there. A G29 has been driven on Linux (which build is not
+  recorded), the force recalled as working and to be confirmed. Wayland and X11 are both
+  enabled.
 - The Windows release build runs the self-test on a GitHub Windows machine (the self-test
   drives the parking lot and does not load the road scene). Players have run releases on
   Windows, and the Windows build runs on Linux under Proton, where a wheel has steered and

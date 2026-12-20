@@ -15,6 +15,9 @@ use super::writer::{Command, WriterCore};
 pub const VERSION_LINE: &str = "# 7m ffb trace v1";
 /// The second line: the columns.
 pub const COLUMNS: &str = "dt,torque_nm,speed,steer,wheel_rate,rear_alpha,rear_kappa,speed_h";
+/// Longest frame a trace may hold [s] (the game's physics catches up at most 50 ms a
+/// frame; a second is far beyond any real row).
+pub const MAX_DT_S: f32 = 1.0;
 /// The writer's step in the replay [s] (its thread sleeps 2 ms a step).
 pub const STEP_S: f32 = 0.002;
 const STEP_US: u64 = 2000;
@@ -122,9 +125,13 @@ pub fn parse(text: &str) -> Result<Vec<Row>, String> {
                 .parse::<f32>()
                 .map_err(|_| format!("line {n}: {} \"{}\" is not a number", names[k], p.trim()))?;
         }
-        if !(x[0].is_finite() && x[0] >= 0.0) {
+        if let Some(k) = x.iter().position(|v| !v.is_finite()) {
+            return Err(format!("line {n}: {} is not a finite number", names[k]));
+        }
+        if !(0.0..=MAX_DT_S).contains(&x[0]) {
             return Err(format!(
-                "line {n}: dt must be a number of seconds, 0 or more"
+                "line {n}: dt {} is outside 0 to {MAX_DT_S} s",
+                x[0]
             ));
         }
         rows.push(Row {
@@ -198,6 +205,8 @@ pub struct Cfg {
     pub peak_nm: f32,
     /// Rotation range sent [deg].
     pub range_deg: u16,
+    /// Steering inverted in the wheel's binding: the force is turned round, as in the game.
+    pub flip: bool,
 }
 
 /// One row's result.
@@ -228,12 +237,13 @@ pub struct Summary {
 
 /// Run the rows through the feel stage, then the writer at 2 ms steps (as many as fit
 /// each row's time, the remainder carried to the next), into `dev`. `pace` is called
-/// after every step (a real wheel sleeps there), `on_row` after every row.
+/// after every step (a real wheel sleeps there) and stops the replay when it returns
+/// false; `on_row` is called after every row.
 pub fn replay(
     rows: &[Row],
     cfg: &Cfg,
     dev: &mut dyn FfbDevice,
-    pace: &mut dyn FnMut(),
+    pace: &mut dyn FnMut() -> bool,
     on_row: &mut dyn FnMut(&RowOut),
 ) -> Result<Summary, String> {
     let s = FfbSettings {
@@ -261,7 +271,7 @@ pub fn replay(
             if s.rumble_on { s.slide_rumble } else { 0.0 },
         );
         let cmd = Command {
-            target: f.target,
+            target: if cfg.flip { -f.target } else { f.target },
             rumble_amp,
             rumble_hz,
             active: true,
@@ -279,13 +289,15 @@ pub fn replay(
         carry_us %= STEP_US;
         for k in 0..steps {
             core.step(STEP_S, &cmd, k as f32 * STEP_S, None, &mut tap)?;
-            pace();
+            if !pace() {
+                return Err("stopped".into());
+            }
         }
         on_row(&RowOut {
             t,
             torque_nm: r.torque_nm,
             demand: f.demand,
-            target: f.target,
+            target: if cfg.flip { -f.target } else { f.target },
             force: tap.last,
         });
     }
@@ -401,6 +413,19 @@ mod tests {
         assert!(err(&format!("{h}0.016,1,2,3\n")).starts_with("line 3"));
         assert!(err(&format!("{h}-0.01,1,2,3,4,5,6,7\n")).contains("dt"));
         assert!(err(&format!("{h}NaN,1,2,3,4,5,6,7\n")).contains("dt"));
+        assert!(err(&format!("{h}1.5,1,2,3,4,5,6,7\n")).contains("outside"));
+        assert!(
+            parse(&format!("{h}1,1,2,3,4,5,6,7\n")).is_ok(),
+            "1 s is allowed"
+        );
+        for (k, name) in COLUMNS.split(',').enumerate() {
+            for bad in ["NaN", "inf", "-inf"] {
+                let mut v = vec!["0.016"; 8];
+                v[k] = bad;
+                let e = err(&format!("{h}0.016,1,2,3,4,5,6,7\n{}\n", v.join(",")));
+                assert!(e.starts_with("line 4") && e.contains(name), "{e}");
+            }
+        }
     }
 
     #[test]
@@ -410,12 +435,13 @@ mod tests {
             settings: FfbSettings::default(),
             peak_nm: 2.3,
             range_deg: 900,
+            flip: false,
         };
         let run = || {
             let mut dev = Fake::new(2.3);
             let log = dev.log.clone();
             let mut outs = Vec::new();
-            let s = replay(&rs, &cfg, &mut dev, &mut || {}, &mut |o| outs.push(*o)).unwrap();
+            let s = replay(&rs, &cfg, &mut dev, &mut || true, &mut |o| outs.push(*o)).unwrap();
             let forces = log.lock().unwrap().forces();
             (s, outs, forces)
         };

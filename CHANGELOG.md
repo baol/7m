@@ -11,14 +11,14 @@
   Controller tab and **FFB clip NN %** in the telemetry panel show the share of the last
   5 s the car asked for more than the wheel's linear range. The tab names what shapes the
   force (soft limit, damping, minimum force, slew limit, filter) and lists the standstill
-  centring and the slide rumble as aids, each with its own switch. The soft limit now
-  approaches the 85 % cap instead of the strength, and damping no longer scales with the
+  centring and the slide rumble as aids, each with its own switch. A **force limit**
+  (default 50 %) sets the most the wheel is asked for while driving: the soft limit is
+  linear up to 60 % of it, then approaches it. Damping no longer scales with the
   strength.
-- Saved force-feedback settings carry over: strength = torque gain x old strength x
-  2.3 / 2.1, damping and the standstill centring take the old strength in. The force is
-  the same as before up to the old soft limit's knee (60 % of the old strength); above
-  it, large forces are stronger than before (linear to 60 % of the motor, then towards
-  85 %). The new values are saved under new names.
+- Saved force-feedback settings carry over and give the same force as before. The old
+  strength is now two settings: strength (the scale: torque gain x old strength x
+  2.3 / 2.1) and force limit (the ceiling: the old strength); damping and the standstill
+  centring take the old strength in. The new values are saved under new names.
 - `--ffb-record FILE` writes what the force feedback is given each frame while driving,
   with or without a wheel; `--ffb-trace FILE` replays it through the same code into a
   fake wheel and prints the forces and a hash of them, the same on every system

@@ -6,8 +6,9 @@
 //! low-passed at 35 Hz), scaled by the strength and the wheel's peak torque:
 //! `demand = torque [Nm] * strength / peak [Nm]`, a fraction of the motor. Strength 1.0
 //! is the car's torque 1:1 up to what the wheel can give. Then, in order:
-//! - the **soft limit**: linear up to `SOFT_KNEE` of the motor, then an approach to
-//!   `HARD_CAP` (so nothing is flat-clipped below the cap);
+//! - the **soft limit** under the **force limit** (`limit`, the most the wheel is asked
+//!   for while driving): linear up to `SOFT_KNEE` x limit, then a smooth approach to the
+//!   limit (so nothing is flat-clipped);
 //! - near standstill the **standstill centring** aid takes over, blended by speed: the
 //!   tyre model gives no usable torque below walking pace;
 //! - **damping**, against the wheel's speed: it stands in for the column friction the
@@ -22,11 +23,17 @@
 use super::classic_hid::G29_PEAK_NM;
 use serde_json::{json, Value};
 
-/// Largest force we ever command (fraction of the motor's full force).
+/// Largest force we ever command (fraction of the motor's full force). A design choice
+/// kept from before, with no derived basis.
 pub const HARD_CAP: f32 = 0.85;
-/// The soft limit's knee: up to here the force is the car's torque, scaled 1:1 [motor
-/// fraction].
+/// The soft limit's knee, as a share of the force limit: up to here the force is the
+/// car's torque, scaled 1:1. A design choice kept from before, with no derived basis.
 pub const SOFT_KNEE: f32 = 0.6;
+/// Force limit's range and default (0.5: the old default strength, which was the
+/// ceiling of the driving force).
+pub const LIMIT_MIN: f32 = 0.05;
+pub const LIMIT_MAX: f32 = 1.0;
+pub const DEFAULT_LIMIT: f32 = 0.5;
 /// Largest strength (2: twice the car's torque, for weak wheels and light cars).
 pub const STRENGTH_MAX: f32 = 2.0;
 /// Largest damping [motor fraction per rad/s].
@@ -43,10 +50,11 @@ const CENTRING_FRICTION: f32 = 0.08 / 0.12;
 //
 // Before this law, the force was `soft_clip(torque * gain / 2.1 Nm) * strength`, the
 // damping and the standstill aid also multiplied by `strength` (a spring of 0.12 at full
-// lock); 2.1 Nm was the G29's torque, without a stated basis. Old files are mapped so that
-// the force is the same below the old soft clip's knee (an old output up to 0.6 x the old
-// strength); above it the new law stays linear up to 0.6 of the motor and approaches 0.85
-// instead of the old strength, so large forces are stronger than before.
+// lock); 2.1 Nm was the G29's torque, without a stated basis. The old strength was two
+// things at once: the scale and the ceiling of the driving force. Old files are mapped to
+// the two settings it now is (strength = gain x strength x 2.3 / 2.1, force limit =
+// strength): the old law reparametrised, so the force is the same as before at every
+// torque.
 
 /// The old law's torque scale [Nm].
 const OLD_SCALE_NM: f32 = 2.1;
@@ -57,8 +65,8 @@ const OLD_DAMPING: f32 = 0.03;
 /// The old standstill spring at full lock (times the old strength).
 const OLD_CENTRING: f32 = 0.12;
 
-/// The strength that gives the old law's force (below its knee) on the G29 family, the
-/// only wheels old files were written for.
+/// The strength that gives the old law's scale on the G29 family, the only wheels old
+/// files were written for.
 fn mapped_strength(gain: f32, strength: f32) -> f32 {
     gain * strength * G29_PEAK_NM / OLD_SCALE_NM
 }
@@ -76,6 +84,9 @@ pub struct FfbSettings {
     /// Strength: motor fraction = column torque [Nm] x strength / the wheel's peak torque
     /// [Nm]. 1.0: the car's torque 1:1 up to the wheel's capacity. 0..`STRENGTH_MAX`.
     pub strength: f32,
+    /// Force limit: the most the wheel is asked for while driving [motor fraction],
+    /// `LIMIT_MIN`..`LIMIT_MAX`; the soft limit starts at `SOFT_KNEE` of it.
+    pub limit: f32,
     /// Damping [motor fraction per rad/s of wheel speed], 0..`DAMPING_MAX`: stands in for
     /// the column friction the steering model lacks.
     pub damping: f32,
@@ -101,6 +112,7 @@ impl Default for FfbSettings {
             enabled: false,
             confirmed: false,
             strength: DEFAULT_STRENGTH,
+            limit: DEFAULT_LIMIT,
             // The old defaults mapped: 0.03 x 0.5 and 0.12 x 0.5.
             damping: 0.015,
             min_force: 0.0,
@@ -118,7 +130,8 @@ impl FfbSettings {
     /// `damping_abs`), so a file is never read with the other law's meaning.
     pub fn to_json(&self) -> Value {
         json!({"enabled": self.enabled, "confirmed": self.confirmed,
-               "car_strength": self.strength, "damping_abs": self.damping,
+               "car_strength": self.strength, "force_limit": self.limit,
+               "damping_abs": self.damping,
                "min_force": self.min_force, "invert": self.invert,
                "rumble_on": self.rumble_on, "slide_rumble": self.slide_rumble,
                "centring_on": self.centring_on, "centring": self.centring})
@@ -134,10 +147,11 @@ impl FfbSettings {
         };
         let b = |k: &str, d: bool| v.get(k).and_then(|x| x.as_bool()).unwrap_or(d);
         let confirmed = b("confirmed", d.confirmed);
-        let (strength, damping, centring, centring_on, rumble_on) =
+        let (strength, limit, damping, centring, centring_on, rumble_on) =
             if v.get("car_strength").is_some() {
                 (
                     f("car_strength", d.strength),
+                    f("force_limit", d.limit),
                     f("damping_abs", d.damping),
                     f("centring", d.centring),
                     b("centring_on", d.centring_on),
@@ -150,6 +164,7 @@ impl FfbSettings {
                 let damping = f("damping", OLD_DAMPING).clamp(0.0, 0.5);
                 (
                     mapped_strength(gain, s),
+                    s,
                     damping * s,
                     OLD_CENTRING * s,
                     true,
@@ -160,6 +175,7 @@ impl FfbSettings {
             enabled: b("enabled", d.enabled) && confirmed,
             confirmed,
             strength: strength.clamp(0.0, STRENGTH_MAX),
+            limit: limit.clamp(LIMIT_MIN, LIMIT_MAX),
             damping: damping.clamp(0.0, DAMPING_MAX),
             min_force: f("min_force", d.min_force).clamp(0.0, MIN_FORCE_MAX),
             invert: b("invert", d.invert),
@@ -171,16 +187,23 @@ impl FfbSettings {
     }
 }
 
-/// Soft limit: linear up to `SOFT_KNEE`, then a tanh approach to `HARD_CAP` (detail near
-/// the limit survives instead of flattening; slope 1 at the knee).
-pub fn soft_limit(x: f32) -> f32 {
+/// The soft limit's shape (the old soft clip, unchanged): linear up to `SOFT_KNEE`, then a
+/// tanh approach to 1 (detail near the limit survives instead of flattening; slope 1 at
+/// the knee).
+pub fn soft_shape(x: f32) -> f32 {
     let a = x.abs();
     if a <= SOFT_KNEE {
         x
     } else {
-        let room = HARD_CAP - SOFT_KNEE;
+        let room = 1.0 - SOFT_KNEE;
         x.signum() * (SOFT_KNEE + room * libm::tanhf((a - SOFT_KNEE) / room))
     }
+}
+
+/// The soft limit under a force limit: `limit x soft_shape(x / limit)`, linear up to
+/// `SOFT_KNEE x limit`, then approaching `limit`.
+pub fn soft_limit(x: f32, limit: f32) -> f32 {
+    limit * soft_shape(x / limit)
 }
 
 /// What the car does to the steering this frame.
@@ -201,6 +224,8 @@ pub struct FfbInput {
 pub struct Feel {
     /// What the car asks of the motor before the soft limit [motor fraction].
     pub demand: f32,
+    /// The force limit in use [motor fraction].
+    pub limit: f32,
     /// Weight of the driving force against the standstill aid (0 parked, 1 from 3 m/s).
     pub weight: f32,
     /// Force to send, −1..1 of the motor, right positive.
@@ -208,10 +233,10 @@ pub struct Feel {
 }
 
 impl Feel {
-    /// The car asks for more than the wheel's linear range: the soft limit is shaping the
-    /// force.
+    /// The car asks for more than the wheel's linear range while driving (the driving
+    /// force weighs at least half): the soft limit is shaping the force.
     pub fn limited(&self) -> bool {
-        self.weight > 0.0 && self.demand.abs() > SOFT_KNEE
+        self.weight >= 0.5 && self.demand.abs() > SOFT_KNEE * self.limit
     }
 }
 
@@ -222,7 +247,8 @@ pub fn feel(i: &FfbInput, s: &FfbSettings, peak_nm: f32) -> Feel {
     } else {
         0.0
     };
-    let drive = soft_limit(demand);
+    let limit = s.limit.clamp(LIMIT_MIN, LIMIT_MAX);
+    let drive = soft_limit(demand, limit);
     let park = if s.centring_on {
         -s.centring * i.steer - s.centring * CENTRING_FRICTION * libm::tanhf(2.0 * i.wheel_rate)
     } else {
@@ -238,6 +264,7 @@ pub fn feel(i: &FfbInput, s: &FfbSettings, peak_nm: f32) -> Feel {
     }
     Feel {
         demand,
+        limit,
         weight: w,
         target: f,
     }
@@ -251,7 +278,8 @@ pub fn target_force(i: &FfbInput, s: &FfbSettings, peak_nm: f32) -> f32 {
 
 // ---- Clipping shown ---------------------------------------------------------------------
 
-/// The clipping meter's window [s].
+/// The clipping meter's window [s]. Chosen (long enough to span a corner, short enough to
+/// follow a change of strength), no derived basis.
 pub const CLIP_WINDOW_S: f32 = 5.0;
 const CLIP_BUCKETS: usize = 50;
 const CLIP_BUCKET_S: f32 = CLIP_WINDOW_S / CLIP_BUCKETS as f32;
@@ -362,6 +390,23 @@ pub fn slide_rumble(rear_alpha: f32, rear_kappa: f32, speed: f32, setting: f32) 
     (amp, RUMBLE_HZ.0 + (RUMBLE_HZ.1 - RUMBLE_HZ.0) * x)
 }
 
+/// The law before the force limit and the derived scale, as it was written (`soft_clip`
+/// to 1 times the strength; damping and the parked aid times the strength; std `tanh`),
+/// for the tests that check old settings give the old force.
+#[cfg(test)]
+pub fn old_target(i: &FfbInput, strength: f32, gain: f32, damping: f32) -> f32 {
+    let x = i.torque_nm * gain / 2.1;
+    let drive = if x.abs() <= 0.6 {
+        x
+    } else {
+        x.signum() * (0.6 + 0.4 * ((x.abs() - 0.6) / 0.4).tanh())
+    };
+    let park = -0.12 * i.steer - 0.08 * (i.wheel_rate * 2.0).tanh();
+    let w = ((i.speed.abs() - 0.5) / 2.5).clamp(0.0, 1.0);
+    let f = w * drive + (1.0 - w) * park - damping * i.wheel_rate;
+    (f * strength).clamp(-HARD_CAP, HARD_CAP)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -378,20 +423,23 @@ mod tests {
 
     #[test]
     fn soft_limit_shape() {
-        // Linear to the knee, then rising towards the cap without reaching it.
-        assert_eq!(soft_limit(0.3), 0.3);
-        assert_eq!(soft_limit(-0.6), -0.6);
-        let a = soft_limit(0.7);
+        // Linear to the knee (0.6 of the limit), then rising towards the limit without
+        // reaching it.
+        assert_eq!(soft_limit(0.3, 1.0), 0.3);
+        assert_eq!(soft_limit(-0.6, 1.0), -0.6);
+        let a = soft_limit(0.7, 1.0);
         assert!(a > 0.6 && a < 0.7, "{a}");
-        assert!(
-            soft_limit(1.5) > soft_limit(1.2),
-            "still rising near the cap"
-        );
-        assert!(soft_limit(10.0) <= HARD_CAP && soft_limit(10.0) > HARD_CAP - 1e-4);
-        assert_eq!(soft_limit(-10.0), -soft_limit(10.0));
+        assert!(soft_limit(1.5, 1.0) > soft_limit(1.2, 1.0), "still rising");
+        assert!(soft_limit(10.0, 1.0) <= 1.0 && soft_limit(10.0, 1.0) > 1.0 - 1e-4);
+        assert_eq!(soft_limit(-10.0, 1.0), -soft_limit(10.0, 1.0));
+        // Under a limit of 0.5: knee at 0.3, approaching 0.5.
+        assert_eq!(soft_limit(0.25, 0.5), 0.25);
+        let b = soft_limit(0.4, 0.5);
+        assert!(b > 0.3 && b < 0.4, "{b}");
+        assert!(soft_limit(5.0, 0.5) <= 0.5 && soft_limit(5.0, 0.5) > 0.5 - 1e-4);
         // Slope 1 at the knee: no corner.
         let e = 1e-3;
-        let slope = (soft_limit(SOFT_KNEE + e) - SOFT_KNEE) / e;
+        let slope = (soft_limit(SOFT_KNEE + e, 1.0) - SOFT_KNEE) / e;
         assert!((slope - 1.0).abs() < 0.01, "{slope}");
     }
 
@@ -399,6 +447,7 @@ mod tests {
     fn scaling_damping_centring_min_force() {
         let s = FfbSettings {
             strength: 1.0,
+            limit: 1.0,
             damping: 0.0,
             ..Default::default()
         };
@@ -413,27 +462,30 @@ mod tests {
             at(1.0) > 0.0,
             "a reversed torque (tail out) pulls the other way"
         );
+        // Limit 1 is still under the hard cap.
         assert!(at(100.0) <= HARD_CAP && at(-100.0) >= -HARD_CAP);
         // Above the knee the soft limit shapes it and `limited` says so.
         let f = feel(&driving(2.0), &s, PEAK);
         assert!(f.limited() && f.target < f.demand && f.target > SOFT_KNEE);
         assert!(!feel(&driving(1.0), &s, PEAK).limited());
-        // Parked, the car's torque is not felt, so nothing is limited either.
-        let parked = FfbInput {
+        // A lower limit moves the knee: 0.5 -> limited from 0.3 of the motor, and the
+        // force approaches 0.5.
+        let low = FfbSettings { limit: 0.5, ..s };
+        assert!(feel(&driving(0.8), &low, PEAK).limited());
+        assert!(!feel(&driving(0.6), &low, PEAK).limited());
+        let top = target_force(&driving(100.0), &low, PEAK);
+        assert!(top <= 0.5 && top > 0.499, "{top}");
+        // Parked or slow (the driving force weighs less than half), nothing is limited.
+        let slow = |speed: f32| FfbInput {
             torque_nm: 30.0,
+            speed,
             ..Default::default()
         };
-        assert!(!feel(&parked, &s, PEAK).limited());
+        assert!(!feel(&slow(0.0), &s, PEAK).limited());
+        assert!(!feel(&slow(1.7), &s, PEAK).limited());
+        assert!(feel(&slow(2.0), &s, PEAK).limited());
         // Half the strength, half the force (in the linear range).
-        let half = target_force(
-            &driving(-1.15),
-            &FfbSettings {
-                strength: 0.5,
-                damping: 0.0,
-                ..Default::default()
-            },
-            PEAK,
-        );
+        let half = target_force(&driving(-1.15), &FfbSettings { strength: 0.5, ..s }, PEAK);
         assert!((half + 0.25).abs() < 1e-6);
         // Damping opposes the wheel's motion, and does not depend on the strength.
         for strength in [0.05, 1.0] {
@@ -464,7 +516,7 @@ mod tests {
                 &FfbSettings {
                     centring_on: on,
                     damping: 0.0,
-                    ..s
+                    ..Default::default()
                 },
                 PEAK,
             )
@@ -475,10 +527,8 @@ mod tests {
         let m = target_force(
             &driving(0.07),
             &FfbSettings {
-                strength: 1.0,
-                damping: 0.0,
                 min_force: 0.05,
-                ..Default::default()
+                ..s
             },
             PEAK,
         );
@@ -488,27 +538,13 @@ mod tests {
         assert_eq!(target_force(&driving(1.0), &s, 0.0), 0.0);
     }
 
-    /// The law before the derived scale, as it was written (`soft_clip` to 1, damping and
-    /// the parked aid times the strength), for the mapping test.
-    fn old_target(i: &FfbInput, strength: f32, gain: f32, damping: f32) -> f32 {
-        let x = i.torque_nm * gain / 2.1;
-        let drive = if x.abs() <= 0.6 {
-            x
-        } else {
-            x.signum() * (0.6 + 0.4 * ((x.abs() - 0.6) / 0.4).tanh())
-        };
-        let park = -0.12 * i.steer - 0.08 * (i.wheel_rate * 2.0).tanh();
-        let w = ((i.speed.abs() - 0.5) / 2.5).clamp(0.0, 1.0);
-        let f = w * drive + (1.0 - w) * park - damping * i.wheel_rate;
-        (f * strength).clamp(-HARD_CAP, HARD_CAP)
-    }
-
     #[test]
-    fn old_settings_give_the_old_force_below_the_old_knee() {
+    fn old_settings_give_the_old_force_at_every_torque() {
         let old = json!({"enabled": true, "confirmed": true, "strength": 0.7, "gain": 0.3,
                          "damping": 0.1, "min_force": 0.04, "invert": true});
         let s = FfbSettings::from_json(&old);
         assert!((s.strength - 0.3 * 0.7 * 2.3 / 2.1).abs() < 1e-6);
+        assert_eq!(s.limit, 0.7);
         assert!((s.damping - 0.07).abs() < 1e-6);
         assert!((s.centring - 0.084).abs() < 1e-6);
         assert!(s.enabled && s.confirmed && s.invert && s.rumble_on && s.centring_on);
@@ -517,9 +553,12 @@ mod tests {
             min_force: 0.0,
             ..s
         };
-        // Old knee: torque x 0.3 / 2.1 = 0.6, i.e. 4.2 Nm. Below it, at every speed band:
+        // Old knee: torque x 0.3 / 2.1 = 0.6, i.e. 4.2 Nm. Below it and far above it, at
+        // every speed band: the old law reparametrised.
         for speed in [0.0, 1.5, 15.0] {
-            for nm in [-4.1, -3.0, -0.5, 0.0, 1.2, 4.1] {
+            for nm in [
+                -400.0, -40.0, -8.0, -4.1, -3.0, -0.5, 0.0, 1.2, 4.1, 4.3, 9.0, 60.0,
+            ] {
                 for (steer, rate) in [(0.0, 0.0), (0.3, 0.5), (-0.6, -1.5)] {
                     let i = FfbInput {
                         torque_nm: nm,
@@ -533,10 +572,6 @@ mod tests {
                 }
             }
         }
-        // Above it the new law is stronger: linear to 0.6 of the motor instead of
-        // 0.6 x 0.7, approaching 0.85 instead of 0.7.
-        let big = driving(-8.0);
-        assert!(target_force(&big, &no_min, PEAK) < old_target(&big, 0.7, 0.3, 0.0) - 0.05);
         // An old file with the defaults (or none of the law's keys) gives the defaults.
         let d = FfbSettings::default();
         assert_eq!(FfbSettings::from_json(&json!({})), d);
@@ -545,6 +580,11 @@ mod tests {
             d
         );
         assert!((d.strength - 0.0821).abs() < 1e-4, "{}", d.strength);
+        // An old strength under the force limit's range takes its lowest value.
+        assert_eq!(
+            FfbSettings::from_json(&json!({"strength": 0.0})).limit,
+            LIMIT_MIN
+        );
     }
 
     #[test]
@@ -553,6 +593,7 @@ mod tests {
             enabled: true,
             confirmed: true,
             strength: 1.3,
+            limit: 0.65,
             damping: 0.1,
             min_force: 0.04,
             invert: true,
@@ -578,7 +619,12 @@ mod tests {
             0.12
         );
         let wild = FfbSettings::from_json(&json!({"car_strength": 9.0, "damping_abs": 3.0,
-            "centring": 2.0, "slide_rumble": 5.0, "min_force": 1.0}));
+            "centring": 2.0, "slide_rumble": 5.0, "min_force": 1.0, "force_limit": 7.0}));
+        assert_eq!(wild.limit, LIMIT_MAX);
+        assert_eq!(
+            FfbSettings::from_json(&json!({"car_strength": 0.5, "force_limit": 0.0})).limit,
+            LIMIT_MIN
+        );
         assert_eq!(wild.strength, STRENGTH_MAX);
         assert_eq!(wild.damping, DAMPING_MAX);
         assert_eq!(wild.centring, CENTRING_MAX);
