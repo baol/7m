@@ -23,8 +23,10 @@
   and while the car waits for its ground a line on the screen says so (and why, when a
   brick could not be had). `--at X,Z` in the world scene waits for the ground there and
   then puts the car on the nearest road, as a jump from the globe does, instead of
-  dropping it before the ground was read. The sea surface is drawn now, at the area's sea
-  level, as in the scene files. A `--baked-url` (or `M7_WORLD`) naming another version of
+  dropping it before the ground was read; a place with no ground there (out at sea) is
+  refused, and another move of the car drops a place still waiting. The bricks of the
+  view near the car are asked for again too. The sea surface is drawn now, at the area's
+  sea level, as in the scene files. A `--baked-url` (or `M7_WORLD`) naming another version of
   the bricks (`.../v9`) is refused at the start with the version this build reads. The
   help card lists the globe's keys. For developers: `scripts/publish-world.sh` reads the
   directories, lists, index and licence back through the S3 endpoint and uploads one again

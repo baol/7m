@@ -1213,6 +1213,14 @@ fn update_control_hud(
                 held_since
                     .filter(|t| now - t > 1.0)
                     .map(|_| "reading the ground round the car...".to_string())
+            })
+            .or_else(|| {
+                // (a place asked for that has no ground, for a few seconds)
+                sim.0
+                    .world_said
+                    .as_ref()
+                    .filter(|(_, t)| t.elapsed().as_secs_f64() < 8.0)
+                    .map(|(m, _)| m.clone())
             });
         node.display = if ui.toasts.is_empty()
             && fault.is_none()

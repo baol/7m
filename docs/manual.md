@@ -1097,7 +1097,10 @@ then every 30 seconds, and the line says so and when the next try is; the game g
 itself once it is read. Not there yet: the road and kilometre readout, timed runs, and
 place names for `--at`. `--at X,Z` works: the game waits for the ground there, then puts
 the car on the nearest road within 1.5 km, as a jump from the globe does (`,free`: on
-the spot). A folder or an address
+the spot). If a brick in those 1.5 km cannot be had for 90 seconds, the car goes onto the
+nearest road among those read, or onto the ground at the place. A place with no ground
+(out at sea, beyond the bricks) is refused: at the start the game says so and stops, and
+later the car stays where it is and the screen says why. A folder or an address
 of another version of the bricks (`.../v9`) is refused at the start with the version this
 build reads (`v10`).
 

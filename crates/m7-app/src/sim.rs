@@ -64,8 +64,16 @@ pub struct Sim {
     pub world_note: Option<String>,
     /// The world scene: a place asked for (`place`, `X,Z...` words) whose ground is not read
     /// yet. The simulation holds, the store reads round it, and the car is put there once
-    /// the ground is there (as a jump lands, `globe_jump::land`).
-    pub world_place: Option<String>,
+    /// the ground is there (as a jump lands, `globe_jump::land`), and since when it waits.
+    /// Any other move of the car drops it (`place`, `teleport_level`).
+    pub world_place: Option<(String, std::time::Instant)>,
+    /// How long a place asked for waits for the bricks the nearest road is looked for in
+    /// (`globe_jump::ROAD_REACH`) before it makes do with those round the place itself
+    /// (`HOLD_REACH`) [s]: `globe_jump::GIVE_UP` (the tests shorten it).
+    pub world_give_up: f64,
+    /// A place asked for in the world scene that has no ground (out at sea, beyond the
+    /// bricks): why, and since when, for the screen (`hud`) for a few seconds.
+    pub world_said: Option<(String, std::time::Instant)>,
     /// This run's chosen start (`--at`) and the scene it was chosen in (`set_start`): in
     /// that scene `reset_to_start` puts the car there instead of the scene's own start, so
     /// the restart key keeps it.
@@ -181,6 +189,8 @@ impl Sim {
             world_hold: false,
             world_note: None,
             world_place: None,
+            world_give_up: crate::globe_jump::GIVE_UP,
+            world_said: None,
             scene_gen: 0,
             cones_out,
             scene_reloads: 0,
@@ -272,6 +282,7 @@ impl Sim {
         }
         self.scene = id;
         self.world_place = None;
+        self.world_said = None;
         self.take_in_hint_cones();
         // New obstacles: no rail is bent yet.
         self.contact_state = ContactState::default();
@@ -412,6 +423,8 @@ impl Sim {
     /// scene's named start points (`Layout::starts`). Returns what was done, or why not
     /// with the names this scene knows.
     pub fn place(&mut self, at: &str) -> Result<String, String> {
+        // (a place still waiting for its ground is dropped: this one is where the car goes)
+        self.world_place = None;
         if let Some(c) = crate::cli::at_coords(at) {
             let (x, z, yaw_deg, free) = c?;
             let yaw = yaw_deg.to_radians();
@@ -419,19 +432,14 @@ impl Sim {
             // car): put the car there once it is (`advance`), as a jump lands, on the
             // nearest road of the bricks round it (`globe_jump::landing`).
             if let Some(w) = self.world.clone() {
-                self.world_place = None;
                 let mut layout = std::mem::take(&mut self.layout);
                 w.pump([x, z], &mut layout);
                 self.layout = layout;
                 if !w.ready_within([x, z], world_place_reach(free)) {
-                    self.world_place = Some(at.to_string());
+                    self.world_place = Some((at.to_string(), std::time::Instant::now()));
                     return Ok(format!("at {x:.0}, {z:.0}, once the ground there is read"));
                 }
-                match (free, crate::globe_jump::landing(&w, [x, z])) {
-                    (false, Some((q, y, level, _))) => self.teleport_level(q, y, level),
-                    _ => self.teleport([x, z], yaw),
-                }
-                return Ok(format!("at {x:.0}, {z:.0}"));
+                return self.put_in_world(&w, [x, z], yaw, free);
             }
             match (free, self.road_reset_point([x, z], yaw)) {
                 (false, Some((p, y, level))) => self.teleport_level(p, y, level),
@@ -660,6 +668,41 @@ impl Sim {
         Ok(format!("{label}, facing west"))
     }
 
+    /// The world scene, its bricks round `p` read: the car on the nearest road within
+    /// `globe_jump::ROAD_REACH` (unless `free`), else on the ground at `p` itself, on the
+    /// level of a road there (a deck, a tunnel's floor: a jump's landing, kept as `,free`
+    /// words). A place with no ground (beyond the area's bricks, or the seabed under the
+    /// area's sea) is refused, the car left where it is.
+    fn put_in_world(&mut self, w: &crate::world_store::World, p: [f64; 2], yaw: f64, free: bool) -> Result<String, String> {
+        let landing = crate::globe_jump::landing(w, p);
+        if let (false, Some((q, y, level, _))) = (free, landing) {
+            self.teleport_level(q, y, level);
+            return Ok(format!("at {:.0}, {:.0}", p[0], p[1]));
+        }
+        let road = if free { "" } else { ", and no road within 1500 m" };
+        if w.terrain.tile_at(p[0], p[1]).is_none() {
+            return Err(format!(
+                "no ground at {:.0}, {:.0} in the world's bricks (out at sea or beyond the area){road}",
+                p[0], p[1]
+            ));
+        }
+        // (the seabed: a brick, under the sea's surface)
+        let h = m7_physics::Terrain::height(&*w.terrain, p[0], p[1]);
+        if w.directory.has_sea() && h < w.directory.sea_level {
+            return Err(format!(
+                "no ground at {:.0}, {:.0}: it is out at sea, {:.0} m down{road}",
+                p[0],
+                p[1],
+                w.directory.sea_level - h
+            ));
+        }
+        let level = landing
+            .filter(|l| (l.0[0] - p[0]).hypot(l.0[1] - p[1]) < 0.5)
+            .map_or(f64::INFINITY, |l| l.2);
+        self.teleport_level(p, yaw, level);
+        Ok(format!("at {:.0}, {:.0}", p[0], p[1]))
+    }
+
     /// Place the car at (x, z) facing `yaw`, stopped. On a road scene it goes onto the level
     /// of the nearest road when it is on or next to that road's formation (the floor in a
     /// tunnel, not the hill above it), else onto the top level.
@@ -681,6 +724,19 @@ impl Sim {
 
     /// `teleport` onto the terrain level nearest `level` (world Y).
     pub fn teleport_level(&mut self, p: [f64; 2], yaw: f64, level: f64) {
+        // (a place still waiting for its ground is dropped: the car is put here instead)
+        self.world_place = None;
+        // The world scene, the ground at `p` not read (the area's start after a far place,
+        // say): the car goes there once it is (`advance`, on the spot), not into the void
+        // under it.
+        if let Some(w) = self.world.clone().filter(|w| !w.ready_near(p)) {
+            let mut layout = std::mem::take(&mut self.layout);
+            w.pump(p, &mut layout);
+            self.layout = layout;
+            let at = format!("{:.3},{:.3},{:.3},free", p[0], p[1], yaw.to_degrees());
+            self.world_place = Some((at, std::time::Instant::now()));
+            return;
+        }
         // Road scenes are not flat: drop the car from a little higher so no wheel starts
         // below a sloping surface.
         // In a place outside the lot (the training area, the Scrub Loop, the Test Yard):
@@ -1058,36 +1114,49 @@ impl Sim {
             // the car is put there once it is)
             let target = self
                 .world_place
-                .as_deref()
-                .and_then(crate::cli::at_coords)
-                .and_then(Result::ok);
-            let p = target.map_or_else(
+                .as_ref()
+                .and_then(|(at, since)| Some((crate::cli::at_coords(at)?.ok()?, since.elapsed().as_secs_f64())));
+            // (the reach waited for: a road's, until the wait gives up on the bricks beyond
+            // the place's own, one that could not be read)
+            let mut reach = target.map_or(crate::world_store::HOLD_REACH, |(c, waited)| match waited > self.world_give_up {
+                true => crate::world_store::HOLD_REACH,
+                false => world_place_reach(c.3),
+            });
+            let mut p = target.map_or_else(
                 || {
                     let p = self.car.cg_position();
                     [p.x, p.z]
                 },
-                |c| [c.0, c.1],
+                |(c, _)| [c.0, c.1],
             );
             w.pump(p, &mut self.layout);
-            let mut ready = match target {
-                Some(c) => w.ready_within(p, world_place_reach(c.3)),
-                None => w.ready_near(p),
-            };
-            if ready && target.is_some() {
-                let at = self.world_place.take().unwrap();
-                if let Err(e) = self.place(&at) {
-                    bevy::log::warn!("world: {at}: {e}");
+            let mut ready = w.ready_within(p, reach);
+            if let (true, Some(((x, z, yaw, free), waited))) = (ready, target) {
+                let (at, _) = self.world_place.take().unwrap();
+                if waited > self.world_give_up && !free {
+                    bevy::log::warn!("world: {at}: the bricks within {:.0} m could not all be read in {:.0} s: the nearest road among those that were", crate::globe_jump::ROAD_REACH, self.world_give_up);
                 }
-                bevy::log::info!("world: the ground at {at} is read: the car is there");
+                match self.put_in_world(&w, [x, z], yaw.to_radians(), free) {
+                    Ok(_) => bevy::log::info!("world: the ground at {at} is read: the car is there"),
+                    Err(e) => {
+                        // (the car stays where it was; the restart key goes to the area's start)
+                        bevy::log::warn!("world: {at}: {e}");
+                        if self.start_at.as_ref().is_some_and(|s| s.1 == at) {
+                            self.start_at = None;
+                        }
+                        self.world_said = Some((e, std::time::Instant::now()));
+                    }
+                }
                 let q = self.car.cg_position();
-                w.pump([q.x, q.z], &mut self.layout);
-                ready = w.ready_near([q.x, q.z]);
+                (p, reach) = ([q.x, q.z], crate::world_store::HOLD_REACH);
+                w.pump(p, &mut self.layout);
+                ready = w.ready_near(p);
             }
             if ready != !self.world_hold {
                 bevy::log::info!("world: {}", if ready { "the ground is there, driving on" } else { "holding: the ground round the car is not read yet" });
             }
             self.world_hold = !ready;
-            self.world_note = if ready { None } else { w.hold_note(p) };
+            self.world_note = if ready { None } else { w.hold_note(p, reach) };
             if !ready {
                 self.accumulator = 0.0;
                 return 0;
