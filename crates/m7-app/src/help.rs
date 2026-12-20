@@ -236,6 +236,24 @@ pub const PANELS: Section = Section {
     ],
 };
 
+/// The world scene's globe (a beta, `--globe`): keys while it is open (`globe.rs`). Not in
+/// the web build, which has no world scene yet.
+pub const GLOBE: Section = Section {
+    title: "GLOBE (BETA)",
+    note: Some("7m --globe; keys while it is open:"),
+    rows: &[
+        desktop(&[Word("drag")], "turn the earth; arrow keys too"),
+        desktop(
+            &[Cap("PgUp"), Cap("PgDn")],
+            "closer / farther; mouse wheel too",
+        ),
+        desktop(&[Word("click")], "choose a place"),
+        desktop(&[Cap("Enter")], "drive there"),
+        desktop(&[Cap("Home")], "over the next area's start"),
+        desktop(&[Cap("Esc")], "close the globe"),
+    ],
+};
+
 pub const REPLAY: Section = Section {
     title: "PAUSE & REPLAY",
     note: Some("the last 5 minutes; keys while paused:"),
@@ -302,7 +320,11 @@ pub const WHEEL: Section = Section {
 };
 
 /// The card's three columns, top to bottom.
-pub const COLUMNS: [&[Section]; 3] = [&[DRIVE, CAR, WHEEL], &[VIEW, PANELS], &[REPLAY, GAMEPAD]];
+pub const COLUMNS: [&[Section]; 3] = [
+    &[DRIVE, CAR, WHEEL],
+    &[VIEW, PANELS, GLOBE],
+    &[REPLAY, GAMEPAD],
+];
 
 /// Credits for the real-road scene data (required attribution; full text in
 /// SCENE-LICENCE.md).
@@ -424,7 +446,8 @@ fn card(ui: &mut egui::Ui, screen: egui::Rect, map: &KeyMap) {
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing.x = 6.0;
                 ui.set_width(COL_W);
-                for (i, s) in col.iter().enumerate() {
+                // (a section with no row shown here, as the globe's on the web, is left out)
+                for (i, s) in col.iter().filter(|s| s.rows.iter().any(shown)).enumerate() {
                     if i > 0 {
                         ui.add_space(14.0);
                     }
