@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- The coast road's timed run starts as the Scrub Loop's: from a start box on the road at
+  Lampare, a square of white lines under a gold light, 12 m before the start line, with a
+  START board beside it and a gold dot on the minimap. Stop in it, press the start (Y,
+  d-pad down, a wheel's Start run, or the touch menu), give the name to **Who's
+  driving?**, and the clock starts at the line. Driving over the line without a start
+  times nothing, and the run's panel shows before a start only at the box, no longer from
+  1.5 km away. The coast road's scene now starts in the box, facing west (`--at lampare`
+  and the restart key put the car there too).
+
 - Tracks no longer vanish under the earth behind retaining walls: where a minor road or
   track crosses the raised earth a wall holds, its grey strip now lies on that earth,
   12 mm up, as it lies on the ground elsewhere, instead of on the ground hidden beneath

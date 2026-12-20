@@ -33,10 +33,11 @@
 //!   still in it; each challenge's checks in order (a later challenge's entry line
 //!   crossed first: the ones between are missed); it stops when the car stands still,
 //!   backed into the parking gap.
-//! - The coast road: one way (`Course::one_way`), with no start box and no start key
-//!   (the yard and the loop time nothing without a start; the coast road is a drive, not
-//!   a challenge): the clock starts as the car crosses the start line going west, each
-//!   split is a line across the road crossed the same way, the finish line ends the run.
+//! - The coast road: one way (`Course::one_way`), started as the loop is: once the run
+//!   is armed in its start box (on the road before the start line, turned with the road,
+//!   `Course::box_yaw`), the clock starts as the car crosses the start line going west;
+//!   each split is a line across the road crossed the same way, the finish line ends the
+//!   run.
 //!   A line crossed the other way, or jumped over between two observations (`JUMP`),
 //!   counts for nothing. A split missed (the car never crossed its line) costs no
 //!   seconds (the coast road has no penalties: the clock is the total) and makes the run
@@ -241,8 +242,13 @@ pub struct Course {
     pub cone_offset: usize,
     /// Where the restart key puts the car (x, z, yaw): in the start box.
     pub home: ([f64; 2], f64),
-    /// The start box (x0, x1, z0, z1): a run is armed only standing still in it.
+    /// The start box (x0, x1, z0, z1) before it is turned by `box_yaw`: a run is armed
+    /// only standing still in it.
     pub start_box: [f64; 4],
+    /// The start box's turn about its middle [rad, as a car's yaw]: 0 on the lot (its
+    /// sides along x and z); on the coast road the road's heading there, so its sides run
+    /// along and across the road.
+    pub box_yaw: f64,
     /// Where the R key may put the car, and what it keeps clear of besides the cones
     /// (posts, parked cars: centre and radius).
     pub spots: Vec<Spot>,
@@ -325,6 +331,7 @@ impl Course {
             cone_offset,
             home: (s0.start, s0.yaw),
             start_box: crate::circuit::START_BOX,
+            box_yaw: 0.0,
             spots,
             obstacles,
             ways,
@@ -379,11 +386,22 @@ impl Course {
             cone_offset,
             home,
             start_box: y.start_box,
+            box_yaw: 0.0,
             spots,
             obstacles: y.parked.iter().map(|&(p, _)| (p, PARKED_R)).collect(),
             ways: vec![("A", 0.0, false)],
             lie: Lie::Level,
         }
+    }
+
+    /// Whether `p` is in the start box (turned by `box_yaw` about its middle).
+    pub fn in_start_box(&self, p: [f64; 2]) -> bool {
+        let b = &self.start_box;
+        let c = [0.5 * (b[0] + b[1]), 0.5 * (b[2] + b[3])];
+        let (d, (sn, cs)) = ([p[0] - c[0], p[1] - c[1]], self.box_yaw.sin_cos());
+        // (Into the box's own axes: a car's forward at yaw is (cos, -sin) in x, z.)
+        let q = [c[0] + d[0] * cs - d[1] * sn, c[1] + d[0] * sn + d[1] * cs];
+        in_box(b, q)
     }
 
     pub fn holds(&self, p: [f64; 2]) -> bool {
@@ -1184,26 +1202,16 @@ impl Run {
                 }
             }
         }
-        let sb = &course.start_box;
         match (&course.start, self.phase) {
-            // A one-way course (the coast road) has no start box and no "Who's driving?":
-            // its line starts the clock whenever no run is going, again after a finish
-            // (the car has driven back to it).
-            (Start::Line(l), p) if course.one_way && p != Phase::Running => {
-                if let Some(f) = line_at(course, last.pos, o.pos, l[0], l[1]) {
-                    self.begin(time_at(&last, &o, f), &mut ev);
-                }
-                return ev;
-            }
             (_, Phase::Idle | Phase::Done) => {
                 // Standing still in the box: ready (the start may be pressed).
-                if in_box(sb, o.pos) && o.speed < STOPPED {
+                if course.in_start_box(o.pos) && o.speed < STOPPED {
                     self.phase = Phase::Ready;
                 }
                 return ev;
             }
             (_, Phase::Ready) => {
-                if !in_box(sb, o.pos) {
+                if !course.in_start_box(o.pos) {
                     // Out of the box without the start: back to idle. Out of it while
                     // the cones were coming out: the start is void, nobody's run.
                     self.phase = Phase::Idle;

@@ -107,11 +107,6 @@ impl Place {
             .into_iter()
             .filter_map(|p| p.def().lot.as_ref().map(|c| (p, c)))
     }
-
-    /// Where this place is among the lot's challenges (`lot`), if it is one.
-    pub fn lot_index(self) -> Option<usize> {
-        Place::lot().position(|(p, _)| p == self)
-    }
 }
 
 #[cfg(test)]
@@ -157,9 +152,6 @@ mod tests {
             .filter(|p| p.def().lot.is_some())
             .collect();
         assert_eq!(lot, with);
-        for (k, p) in lot.iter().enumerate() {
-            assert_eq!(p.lot_index(), Some(k));
-        }
     }
 
     /// Keys, names and record words are unique: one row each.

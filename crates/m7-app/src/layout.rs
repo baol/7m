@@ -773,7 +773,8 @@ impl Layout {
     }
 
     /// The game's layout of a loaded road scene: `road` plus the colliders of its parked
-    /// vehicles (`parking`, `vehicles::obstacle`).
+    /// vehicles (`parking`, `vehicles::obstacle`), and on the coast road its start in the
+    /// timed run's start box.
     pub fn road_scene(road: &crate::scene::RoadScene) -> Layout {
         let mut l = Layout::road(&road.scene);
         for p in crate::parking::for_road(road).iter() {
@@ -781,6 +782,12 @@ impl Layout {
                 .push(crate::vehicles::obstacle(p.kind, p.c, p.yaw));
         }
         l.grid = Some(ObstacleGrid::build(&l.obstacles));
+        // The coast road's scene starts in its timed run's start box at Lampare, not at
+        // the baked scene's own start (`road_course::home`).
+        if let Ok(r) = crate::road_course::resolve(&road.scene, &road.terrain) {
+            let (p, yaw, _) = crate::road_course::home(&road.terrain, &r);
+            l.spawn = (p, yaw);
+        }
         l
     }
 

@@ -283,14 +283,15 @@ fn real_sky_light() -> (bevy::camera::Exposure, bevy::light::AmbientLight) {
 
 /// A dot on the minimap at `at` (world), in `colour` (sRGB): a flat disc only the
 /// minimap's camera sees, a dark rim under it, `DOT` of the map's width across at any
-/// span (`follow`). A world entity: gone with the scene.
+/// span (`follow`). A world entity: gone with the scene; its entity is returned (a road
+/// scene's dot is made `origin::Rebased`).
 pub fn spawn_dot(
     commands: &mut Commands,
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
     at: Vec3,
     colour: [f32; 3],
-) {
+) -> Entity {
     let mut b = crate::meshes::MeshBuilder::new();
     let below = Some(Vec3::new(0.0, -10.0, 0.0));
     let mut disc = |r: f32, y: f32, c: [f32; 4]| {
@@ -307,23 +308,25 @@ pub fn spawn_dot(
     let r = 0.5 * DOT * SPAN;
     disc(1.4 * r, 0.0, [0.05, 0.06, 0.10, 1.0]);
     disc(r, 0.5, [colour[0], colour[1], colour[2], 1.0]);
-    commands.spawn((
-        crate::world::WorldEntity,
-        Dot,
-        Mesh3d(meshes.add(b.build())),
-        MeshMaterial3d(materials.add(StandardMaterial {
-            base_color: Color::WHITE,
-            unlit: true,
-            fog_enabled: false,
-            cull_mode: None,
-            ..default()
-        })),
-        // (Under the car's marker, over everything on the ground.)
-        Transform::from_translation(Vec3::new(at.x, at.y + 0.5 * MARK_UP, at.z)),
-        RenderLayers::layer(MARK_LAYER),
-        bevy::light::NotShadowCaster,
-        bevy::light::NotShadowReceiver,
-    ));
+    commands
+        .spawn((
+            crate::world::WorldEntity,
+            Dot,
+            Mesh3d(meshes.add(b.build())),
+            MeshMaterial3d(materials.add(StandardMaterial {
+                base_color: Color::WHITE,
+                unlit: true,
+                fog_enabled: false,
+                cull_mode: None,
+                ..default()
+            })),
+            // (Under the car's marker, over everything on the ground.)
+            Transform::from_translation(Vec3::new(at.x, at.y + 0.5 * MARK_UP, at.z)),
+            RenderLayers::layer(MARK_LAYER),
+            bevy::light::NotShadowCaster,
+            bevy::light::NotShadowReceiver,
+        ))
+        .id()
 }
 
 /// The car marker: an arrowhead pointing along +X (the car's forward), flat in the
