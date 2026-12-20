@@ -68,8 +68,8 @@ draws them before any brick is read.
 
 Every object keeps the `v10` naming (cell token, checksum, kind), in the folder of its
 licence (below), so an unchanged brick is
-neither uploaded nor downloaded twice, and is compressed with zstd (the decoder,
-`ruzstd`, is already a dependency).
+neither uploaded nor downloaded twice, and is deflated (`miniz_oxide`, already a
+dependency: below, "How the ground is coded").
 
 ## Sections: baked, merged and split freely
 
@@ -130,7 +130,7 @@ The heights are kept in whole centimetres, the scene file's own unit, so the hei
 the carving give the baker's ground node for node. Each brick's 2 m ground is coded in its
 16 x 16-node blocks, each height as the difference from the one before it along the row
 (integer adds only to read back), the differences zigzagged into four byte planes and
-compressed with zstd at `ruzstd`'s level. The far field (16 m) and the panorama (60 m, in
+compressed. The far field (16 m) and the panorama (60 m, in
 decimetres) are coded the same way. Measured with `crates/m7-scene/examples/heights_size.rs`
 on the coast road's 105 bricks (22.4 million nodes with their margins), reading back on
 the development server (4 cores, release build):
@@ -159,6 +159,29 @@ saves 13 % at `ruzstd`'s level. With coarser steps the row-order difference give
 All the coast road's heights come to 21.1 MB at `ruzstd`'s level, against 23.5 MB for its
 measured-ground file with zstd 19; the carving adds 0.25 MB.
 
+The compressor behind the row-order difference is chosen by how fast a brick reads back,
+then by size. Each brick of the coast road (103 with ground), read back whole (inflated,
+the difference undone) on one thread, the best of three passes:
+
+| Compressor | Whole road | A brick: mean, largest | Reading a brick, development server: median, longest | The same on one core | Development Mac: median, longest |
+|---|---|---|---|---|---|
+| deflate, level 6 (`miniz_oxide`) | 14.6 MB | 141 kB, 333 kB | 1.4 ms, 3.0 ms | 1.4 ms, 3.0 ms | 0.9 ms, 1.8 ms |
+| deflate, level 1 | 15.8 MB | 153 kB, 347 kB | 1.6 ms, 3.3 ms | 1.6 ms, 3.3 ms | 1.0 ms, 2.1 ms |
+| zstd at `ruzstd`'s level (about zstd 1) | 18.5 MB | 180 kB, 429 kB | 1.4 ms, 3.6 ms | 1.4 ms, 3.5 ms | 0.8 ms, 1.9 ms |
+| none | 85.9 MB | 834 kB, 1327 kB | 0.7 ms, 1.1 ms | 0.7 ms, 1.1 ms | 0.5 ms, 0.8 ms |
+
+The development server is a 4-core Intel i5-6600K; "one core" is the same pinned to one
+core (`taskset -c 0`), a stand-in for the low-end reference machine's 2 cores, which was
+not measured. Deflate at level 6 reads back as fast as zstd and is a fifth smaller: the
+bricks are deflated at level 6.
+
+The time a brick has: the store asks for every brick within 2 km of the car
+(`world_store::TILE_WANT`) and holds the car 60 m before one that is missing
+(`HOLD_REACH`), so at 200 km/h (55.6 m/s) a brick has 35 s from being asked for until the
+car needs it. Driving straight, about five new bricks (estimate: the circle is 4 km across, in bricks of about 1 km) come into the 2 km circle per
+kilometre, one every 3.6 s at that speed; reading one back takes at most 3 ms of that on
+one loader thread (0.1 %).
+
 ## Building the pictures in the game
 
 A brick read in is handed to the chunk builder on its worker threads, as a scene file's
@@ -176,7 +199,7 @@ triangles built from the scene bricks with the `v10` pieces of the same bake.
 
 | | Size |
 |---|---|
-| Scene bricks without the coarse grids, zstd | about 45 to 55 MB (the scene file's 41 MB compressed, plus the margins) |
+| Scene bricks without the coarse grids, deflated | about 45 to 55 MB (the scene file's 41 MB compressed, plus the margins) |
 | Coarse ground, levels 11 and 9 | a few MB |
 | Pictures from above | 34 MB, unchanged (fetched only by the globe) |
 | What a `low` player downloads for the whole road | about 55 MB, against 195 MB today and 98 MB for the scene file |
@@ -187,7 +210,7 @@ These are estimates from the measurements above; the first stage measures them.
 
 Each stage merges and can ship alone.
 
-1. **Scene bricks for one area, beside `v10`.** The cut without the coarse grids, zstd,
+1. **Scene bricks for one area, beside `v10`.** The cut without the coarse grids, deflated,
    the coarse levels, the two sets (the heights apart from the carving), each brick's
    frame from its cell, the sorted brick lists, a `v11/` folder written by
    `--bake-world`, and the game reading it with the chunk builder; `v10` stays the

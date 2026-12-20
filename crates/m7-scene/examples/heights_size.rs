@@ -14,6 +14,9 @@
 //! - The 16 m far field and 60 m panorama, whole, the same way.
 //! - The carving (final less measured) as the same dense layout and as zero runs.
 //! - The ground joined from the two against the baker's, node for node, per step.
+//! - The compressor behind the row delta at 1 cm (zstd at ruzstd's level, deflate at
+//!   levels 1 and 6, none), per brick: size, and the time to read it back (decompress, undo
+//!   the delta), median and longest. With `--codecs` only this part runs.
 
 use m7_scene::format::H_BASE;
 use m7_scene::lattice::{Dense, Lattice};
@@ -208,6 +211,10 @@ fn main() {
     let fl = &mes.grid.fine;
     // Each brick's measured 2 m ground, as its cut keeps it.
     let bricks: Vec<Lattice> = cells.iter().map(|&c| world::cut_ground(fl, &f, c)).collect();
+    if a.iter().any(|x| x == "--codecs") {
+        codecs(&bricks);
+        return;
+    }
     let nodes: usize = bricks.iter().map(|b| b.tiles().map(|(i, k)| b.tile_values(i, k).unwrap().iter().filter(|v| !v.is_nan()).count()).sum::<usize>()).sum();
     println!("{} bricks, {nodes} nodes of 2 m ground in them (margins repeat nodes of neighbours); far field {}x{}, panorama {}x{}", bricks.len(), mes.grid.far.nx, mes.grid.far.nz, mes.panorama.nx, mes.panorama.nz);
 
@@ -371,5 +378,63 @@ fn main() {
             }
         }
         println!("  {:2.0} cm: A max {:.3} m, RMS {:.4} m;  B max {:.3} m, RMS {:.4} m (exact on the {nc} carved nodes)", step * 100.0, ma, (sa / n.max(1) as f64).sqrt(), mxb, (sb / n.max(1) as f64).sqrt());
+    }
+}
+
+/// The compressors behind the row delta at 1 cm, per brick.
+fn codecs(bricks: &[Lattice]) {
+    let per: Vec<Vec<u8>> = bricks
+        .iter()
+        .map(|b| {
+            let mut r = Vec::new();
+            for bl in lattice_blocks(b, 0.01) {
+                encode(&bl, 16, Pred::Row, &mut r);
+            }
+            planes(&r)
+        })
+        .collect();
+    type Dec = fn(&[u8]) -> Vec<u8>;
+    let cands: [(&str, Box<dyn Fn(&[u8]) -> Vec<u8>>, Dec); 4] = [
+        ("zstd (ruzstd, fastest)", Box::new(zstd1), unzstd),
+        ("deflate 1 (miniz_oxide)", Box::new(|b: &[u8]| miniz_oxide::deflate::compress_to_vec(b, 1)), |b| miniz_oxide::inflate::decompress_to_vec(b).unwrap()),
+        ("deflate 6 (miniz_oxide)", Box::new(|b: &[u8]| miniz_oxide::deflate::compress_to_vec(b, 6)), |b| miniz_oxide::inflate::decompress_to_vec(b).unwrap()),
+        ("none", Box::new(|b: &[u8]| b.to_vec()), |b| b.to_vec()),
+    ];
+    println!("(4) compressors behind the row delta at 1 cm, {} bricks; reading a brick back = decompress + undo the delta, one thread", per.len());
+    println!("  {:26} {:>10} {:>11} {:>11} {:>13} {:>13}", "compressor", "whole road", "brick mean", "brick max", "read median", "read longest");
+    for (name, enc, dec) in cands {
+        let packed: Vec<Vec<u8>> = per.iter().map(|b| enc(b)).collect();
+        let mut times = Vec::new();
+        // (three passes, each brick's best: the first touches cold memory)
+        for _ in 0..3 {
+            for (k, e) in packed.iter().enumerate() {
+                let t = Instant::now();
+                let r = unplanes(&dec(e));
+                let mut v = vec![0i64; 256];
+                let mut sum = 0i64;
+                for ch in r.chunks(256) {
+                    decode(ch, 16, Pred::Row, &mut v);
+                    sum = sum.wrapping_add(v[255]);
+                }
+                std::hint::black_box(sum);
+                let s = t.elapsed().as_secs_f64();
+                if times.len() <= k {
+                    times.push(s);
+                } else {
+                    times[k] = times[k].min(s);
+                }
+            }
+        }
+        let mut sorted = times.clone();
+        sorted.sort_by(f64::total_cmp);
+        let sizes: Vec<usize> = packed.iter().map(|p| p.len()).collect();
+        println!(
+            "  {name:26} {} {:8.1} kB {:8.1} kB {:10.2} ms {:10.2} ms",
+            mb(sizes.iter().sum()),
+            sizes.iter().sum::<usize>() as f64 / sizes.len() as f64 / 1e3,
+            *sizes.iter().max().unwrap() as f64 / 1e3,
+            1e3 * sorted[sorted.len() / 2],
+            1e3 * sorted[sorted.len() - 1]
+        );
     }
 }
