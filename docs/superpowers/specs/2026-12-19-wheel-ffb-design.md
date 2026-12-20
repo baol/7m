@@ -156,8 +156,8 @@ on other machines, needs testers, and the manual says which wheels have been tri
   mode in which it stands for an older wheel, and the game stops at "no supported
   Logitech wheel" without a write. With the maker's software installed and running the
   wheel changes to its own mode (`c24f`) without a replug, the game opens its joystick
-  collection and every report is written (17 bytes each); whether the rim turned was
-  not reported. In the game the wheel is recognised, and the brake pedal reads
+  collection and every report is written (17 bytes each) and the rim pulls left, then
+  right (seen at the wheel, not measured). In the game the wheel is recognised, and the brake pedal reads
   inverted: a case for the profiles' axis directions (stage 2). For the Windows stage: either the game asks the wheel to
   change mode itself, as the Linux kernel's driver does, or it takes the wheel through
   DirectInput in whatever mode it is in; until then the manual says the maker's software
