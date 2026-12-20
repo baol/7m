@@ -5,7 +5,8 @@
 - Force feedback has one strength with a meaning: the motor's force is the car's
   steering-column torque x strength / the wheel's peak torque, so 1.00 is the car's torque
   1:1 as far as the wheel can give it, and the Controller tab says what the value means
-  ("1 Nm at the car = 3.6 % of the motor; soft limit from 8 Nm, limit 50 %"). It replaces the strength and torque gain sliders.
+  ("1 Nm at the car = 3.6 % of the motor; soft limit from 8 Nm, limit
+  50 %"). It replaces the strength and torque gain sliders.
   The G29's peak torque is now 2.3 Nm, the maker's figure (2.1 before, without a basis);
   the other wheels of its family are assumed to be the same. A clipping meter in the
   Controller tab and **FFB clip NN %** in the telemetry panel show the share of the last
@@ -24,6 +25,21 @@
   fake wheel and prints the forces and a hash of them, the same on every system
   (`--ffb-real` sends it to the wheel). The force feedback's code is split into the feel
   stage, the writer and the device, the first step towards other wheels and systems.
+- Tracks no longer vanish under the earth behind retaining walls: where a minor road or
+  track crosses the raised earth a wall holds, its grey strip now lies on that earth,
+  12 mm up, as it lies on the ground elsewhere, instead of on the ground hidden beneath
+  it. It follows the earth up to the wall and goes on beside it; across the wall's own
+  top the wall is drawn over it. Drawing only: what the wheels feel is unchanged.
+- Cefalù's old town no longer slows the physics: a physics step there walked every
+  kerbed pavement of the old town at each look at the ground under the tyres, and now
+  looks only at the ones near. Measured on the development machine, a step standing in
+  the old town costs about a quarter of what it did and driving its streets about a
+  third; the coast road is as before. On a two-core office computer (Intel i3-7100) the
+  old town's physics could not keep real time before; that machine has not been measured
+  since. The ground is the same to the last bit (compared at 10 million points of both
+  scenes), so every car drives as before. For developers:
+  `--bench-road NAME` makes the benchmark's driver follow that road instead of the main
+  road, to measure a town.
 
 - `low` is now for old office computers with integrated graphics: it draws the painted
   sky of the web and iPad versions instead of the real day's sky (no atmosphere, adaptive
@@ -32,6 +48,11 @@
   from about 18 to 95 frames a second. There is no time of day on `low`. A soft shade under the car keeps it on the
   road. `medium` and `high` are unchanged, and changing preset switches at once. The web
   and iPad versions are unchanged.
+
+- The automatic graphics quality no longer gets stuck: on a slow graphics chip that ran
+  `low` well, it used to step up to `medium` after two minutes and stay there at about
+  10 frames a second. Now it steps back down after one stretch of 10 s, does not try that
+  preset again, and remembers it for the graphics adapter, so later starts stay below it.
 
 - Scene pack 4: the coast road now has Cefalù's town, with the old town's streets, squares
   and buildings between the coast road, the Rocca and the sea, and the Busa is rebaked by

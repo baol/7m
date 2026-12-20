@@ -889,6 +889,26 @@ pub static OPTIONS: &[Opt] = &[
         example: "--bench --scene tusa-cefalu --bench-speed 80",
     },
     Opt {
+        name: "--bench-road",
+        short: None,
+        takes: Takes::Value("NAME"),
+        group: Group::Bench,
+        about: "Autodrive follows the road of this name, or the one road whose name holds\n\
+                it, instead of the main road (with --bench or --autodrive; start on it\n\
+                with --at). A name the scene lacks, or held by several, stops the run.",
+        values: none,
+        default: "the main road",
+        needs: None,
+        check: |v| {
+            if v.trim().is_empty() {
+                Err("a road name".into())
+            } else {
+                Ok(())
+            }
+        },
+        example: "--bench 20 --scene tusa-cefalu --bench-road Ruggero --bench-speed 20",
+    },
+    Opt {
         name: "--bench-off",
         short: None,
         takes: Takes::Value("LIST"),
