@@ -18,6 +18,21 @@
   R2's listing whatever the order of its fields, and takes the keys under the names `S3_ACCESS_KEY_ID` and
   `S3_SECRET_ACCESS_KEY` too. Bricks of the earlier layout (`f1/`) are not read.
 
+- World scene (beta) fixes. A brick that could not be downloaded no longer holds the car
+  for good: it is asked for again after 2, 5, 10 and 30 seconds, then every 30 seconds,
+  and while the car waits for its ground a line on the screen says so (and why, when a
+  brick could not be had). `--at X,Z` in the world scene waits for the ground there and
+  then puts the car on the nearest road, as a jump from the globe does, instead of
+  dropping it before the ground was read; a place with no ground there (out at sea) is
+  refused, and another move of the car drops a place still waiting. The bricks of the
+  view near the car are asked for again too. The sea surface is drawn now, at the area's
+  sea level, as in the scene files. A `--baked-url` (or `M7_WORLD`) naming another version of
+  the bricks (`.../v9`) is refused at the start with the version this build reads. The
+  help card lists the globe's keys. For developers: `scripts/publish-world.sh` reads the
+  directories, lists, index and licence back through the S3 endpoint and uploads one again
+  when only its Cache-Control is wrong; `tools/fetch-data.sh etna` fetches Etna's sources;
+  the bricks' folder has a version of its own (`m7_scene::world::WORLD_VERSION`, 10).
+
 - Towns' paving no longer casts shadows on `medium` and `high`: the streets, squares and
   kerbed islands of the towns lie on the ground they would shade, and drawing their
   shadows took most of the shadow work in Cefalù's old town (about two thirds of it in

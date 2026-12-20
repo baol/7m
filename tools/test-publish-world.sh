@@ -5,7 +5,9 @@
 #   tools/test-publish-world.sh
 #
 # Checked: the order (each level whole before its parents, the licence, the directories,
-# then their lists last), the folder of the map format (v10/), Cache-Control by key, paging
+# then their lists last), the folder of the map format (v10/), Cache-Control by key, the
+# fixed names read back through the endpoint (the rest through the public address), a
+# fixed name held with another Cache-Control uploaded again, paging
 # of the bucket's listing, nothing uploaded twice, a changed directory uploaded again,
 # pictures from above and their lists, a damaged read-back stopping the run before the
 # directories, a held object of another size stopping it, --dry-run writing nothing, a
@@ -25,8 +27,8 @@ trap '[ -n "$pid" ] && { kill "$pid"; wait "$pid" || true; } 2>/dev/null; rm -rf
 fail() { echo "FAIL: $*" >&2; exit 1; }
 pass() { echo "ok   $*"; }
 
-VF=v$(sed -n 's/^pub const VERSION: u32 = \([0-9]*\);/\1/p' crates/m7-scene/src/format.rs)
-[ "$VF" != v ] || fail "no format version found"
+VF=v$(sed -n 's/^pub const WORLD_VERSION: u32 = \([0-9]*\);/\1/p' crates/m7-scene/src/world.rs)
+[ "$VF" != v ] || fail "no world version found"
 # A level-5 object of areas (m7_scene::world::AreaParts): FILE then AREA:BYTES... (the parts'
 # bytes do not matter here; each part's are its area's name repeated to that length).
 areas() {
@@ -114,6 +116,12 @@ cmp -s "$store/objects/$VF/LICENCE.txt" packaging/world/LICENCE.txt || fail "lic
 classes=$(cat "$store"/objects/$VF/*/*.meta "$store/objects/$VF/LICENCE.txt.meta" | python3 -I -c 'import json, sys; print(sorted({json.loads(l)["class"] for l in sys.stdin.read().replace("}{", "}\n{").splitlines()}))')
 [ "$classes" = "[None]" ] || fail "storage classes: $classes"
 pass "Cache-Control by key; no storage class asked for; the licence's bytes"
+# (the fixed names read back through the endpoint, the objects named by their checksums
+# through the public address)
+grep -qE "^$VF/(5/|index.m7i|LICENCE.txt)" "$store/public.log" && fail "a fixed name read back through the public address: $(grep -E "^$VF/(5/|index.m7i|LICENCE.txt)" "$store/public.log" | tr '\n' ' ')"
+[ "$(grep -cE "^$VF/(5/|index.m7i$|LICENCE.txt$)" "$store/get.log")" = 3 ] || fail "fixed names read back through the endpoint: $(tr '\n' ' ' < "$store/get.log")"
+[ "$(grep -cE "^$VF/(9|11|13|15)/" "$store/public.log")" = 12 ] || fail "objects read back through the public address: $(tr '\n' ' ' < "$store/public.log")"
+pass "the licence, the directory and the index read back through the endpoint; the objects through the public address"
 
 # 2. Again: nothing to do (the listing comes in pages of five).
 publish || { cat "$tmp/out"; fail "the second publication"; }
@@ -258,7 +266,9 @@ order=$(echo "$new" | sed -e "s|^$VF/index.m7i\$|I|" -e "s|^$VF/\([0-9]*\)/.*|\1
 [ "$(held_areas "$VF/5/4784.m7t")" = "busa:95 etna:30" ] || fail "shared directory: $(held_areas "$VF/5/4784.m7t")"
 [ "$(held_areas "$VF/5/477c.m7t")" = "etna:31" ] || fail "second area's own directory: $(held_areas "$VF/5/477c.m7t")"
 [ "$(held_areas "$VF/5/4784.top.m7l")" = "busa:70 etna:32" ] || fail "shared list: $(held_areas "$VF/5/4784.top.m7l")"
-[ "$(sort "$store/get.log" | tr '\n' ' ')" = "$VF/5/4784.m7t $VF/5/4784.top.m7l " ] || fail "fetched: $(tr '\n' ' ' < "$store/get.log")"
+# (the bucket's directories fetched first; then the fixed names' Cache-Control asked, and
+# those uploaded read back)
+[ "$(head -n 2 "$store/get.log" | sort | tr '\n' ' ')" = "$VF/5/4784.m7t $VF/5/4784.top.m7l " ] || fail "fetched: $(tr '\n' ' ' < "$store/get.log")"
 pass "a second area: its objects, then the merged directories (both areas' parts), the merged list, the index of both"
 
 # 12. The first area again, its directory changed: its part replaced, the second's kept.
@@ -282,6 +292,23 @@ publish2 || { cat "$tmp/out"; fail "the second area again"; }
 [ "$(held_areas "$VF/5/477c.m7t")" = "" ] || fail "the directory left: $(held_areas "$VF/5/477c.m7t")"
 [ "$(held_areas "$VF/5/4784.m7t")" = "busa:96 etna:30" ] || fail "the shared one: $(held_areas "$VF/5/4784.m7t")"
 pass "an area no longer reaching a directory leaves it, and the index; the dry run writes nothing"
+
+# 13b. A fixed name held with the bytes but another Cache-Control (an index uploaded once
+# with the year's): uploaded again, nothing else.
+python3 -I -c '
+import json, sys
+p = sys.argv[1] + ".meta"
+m = json.load(open(p)); m["cache_control"] = "public, max-age=31536000, immutable"; json.dump(m, open(p, "w"))
+' "$store/objects/$VF/index.m7i"
+n=$(puts)
+rm -f "$store/head.log" "$store/get.log"
+publish2 || { cat "$tmp/out"; fail "the index's Cache-Control"; }
+grep -q "^$VF/index.m7i$" "$store/head.log" || fail "the index's Cache-Control not asked with HEAD"
+# (and downloaded once: its read-back after the upload)
+[ "$(grep -c "^$VF/index.m7i$" "$store/get.log")" = 1 ] || fail "the index downloaded to read its Cache-Control: $(tr '\n' ' ' < "$store/get.log")"
+[ "$(tail -n +$((n + 1)) "$store/put.log" | tr '\n' ' ')" = "$VF/index.m7i " ] || fail "Cache-Control mended: $(tail -n +$((n + 1)) "$store/put.log" | tr '\n' ' ')"
+[ "$(cc $VF/index.m7i)" = "public, max-age=300" ] || fail "index Cache-Control after: $(cc $VF/index.m7i)"
+pass "a fixed name held with another Cache-Control goes up again, alone"
 
 # 14. A damaged directory in the bucket: the merge stops the run before any upload.
 printf 'not a directory' > "$store/objects/$VF/5/477c.m7t"
