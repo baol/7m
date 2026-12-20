@@ -538,6 +538,44 @@ pub fn sparsify(scene: &mut crate::format::Scene, keep: f64) -> (usize, usize) {
     kept
 }
 
+/// A world area's ground as measured (`Baked::heights`), on the nodes of `scene`'s grids
+/// once `sparsify` has made them: the 2 m lattice's own tiles taken from `measured` (the
+/// whole lattice as the elevation data gave it, before anything was carved into it), the
+/// 16 m far field sampled from it as `sparsify` samples the carved one, and the panorama
+/// made from it (`panorama::build`). Everything else is empty.
+pub fn heights_scene(scene: &crate::format::Scene, measured: &Grid, panorama: crate::lattice::Dense) -> Result<crate::format::Scene, String> {
+    use crate::lattice::{Dense, Lattice};
+    let fine = &scene.grid.fine;
+    let m = &measured.fine;
+    if (m.x0, m.z0, m.cell, m.nx, m.nz) != (fine.x0, fine.z0, fine.cell, fine.nx, fine.nz) {
+        return Err("heights: the measured lattice is not the scene's".into());
+    }
+    let far = &scene.grid.far;
+    let mut fh = Vec::with_capacity(far.nx * far.nz);
+    for k in 0..far.nz {
+        for i in 0..far.nx {
+            fh.push(measured.sample(far.x0 + i as f64 * far.cell, far.z0 + k as f64 * far.cell) as f32);
+        }
+    }
+    let mut out = Lattice::new(fine.x0, fine.z0, fine.cell, fine.nx, fine.nz, fine.tile);
+    for (ti, tk) in fine.tiles() {
+        out.add_tile(ti, tk);
+        for (ks, is) in [fine.tile_nodes(ti, tk)].into_iter().map(|(is, ks)| (ks, is)) {
+            for k in ks {
+                for i in is.clone() {
+                    out.set(i, k, m.get(i, k));
+                }
+            }
+        }
+    }
+    let mut grid = Grid { fine: out, far: Dense { h: fh, ..far.clone() } };
+    grid.quantise();
+    let mut h = crate::world::bare_scene(scene, &format!("{}.heights", scene.name));
+    h.grid = grid;
+    h.panorama = panorama;
+    Ok(h)
+}
+
 /// Named places (OSM place nodes: town, village, suburb, hamlet) within `near` of road 0,
 /// with the station of the nearest open point of road 0, sorted by station.
 pub fn places(nodes: &[super::input::Node], road: &crate::format::Road, near: f64) -> Vec<crate::format::Place> {

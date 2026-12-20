@@ -118,18 +118,24 @@ impl Outline {
 const GROUND_BLOCK: usize = 16;
 const COVER_BLOCK: usize = 8;
 
-fn grow(b: [f64; 4], m: f64) -> [f64; 4] {
+pub fn grow(b: [f64; 4], m: f64) -> [f64; 4] {
     [b[0] - m, b[1] + m, b[2] - m, b[3] + m]
 }
 
-fn inside(b: &[f64; 4], x: f64, z: f64) -> bool {
+pub fn inside(b: &[f64; 4], x: f64, z: f64) -> bool {
     x >= b[0] && x <= b[1] && z >= b[2] && z <= b[3]
 }
 
+/// The boxes a tile's coarse grids are kept in ([`mask_dense`]): its cell's bounding box
+/// grown by `MARGIN` (the far field and its cover) and by `WATER_MARGIN` (the water).
+pub fn tile_boxes(f: &S2Frame, cell: Cell) -> ([f64; 4], [f64; 4]) {
+    let cb = f.bbox(cell);
+    (grow(cb, MARGIN), grow(cb, WATER_MARGIN))
+}
 
 /// A coarse grid in its own geometry, its values kept at the nodes within `b` (grown by a
 /// cell and a half, the bilinear neighbourhood) and 0 elsewhere.
-fn mask_dense(d: &Dense, b: [f64; 4]) -> Dense {
+pub fn mask_dense(d: &Dense, b: [f64; 4]) -> Dense {
     if d.is_empty() {
         return d.clone();
     }
@@ -171,6 +177,13 @@ fn cut_lattice(l: &Lattice, o: &Outline, m: f64, block: usize) -> Lattice {
     out
 }
 
+/// A tile's 2 m ground: the blocks of `l` (in its own geometry) that its cut keeps
+/// ([`cut`]), for a lattice of the same geometry as the whole area's (its ground as
+/// measured, `bricks`).
+pub fn cut_ground(l: &Lattice, f: &S2Frame, cell: Cell) -> Lattice {
+    cut_lattice(l, &Outline { k: f.corners(cell) }, GROUND_MARGIN, GROUND_BLOCK)
+}
+
 /// The sample range [lo, hi] of road `ri` covering stations [s0, s1], one sample more at
 /// each end.
 fn range_of(whole: &Scene, ri: usize, s0: f64, s1: f64) -> (usize, usize) {
@@ -185,11 +198,9 @@ fn range_of(whole: &Scene, ri: usize, s0: f64, s1: f64) -> (usize, usize) {
 /// the whole area's checksum, `area` its name.
 pub fn cut(whole: &Scene, cell: Cell, area: &str, bake: u64) -> Scene {
     let f = s2frame(whole).expect("a world area");
-    let cb = f.bbox(cell);
     let o = Outline { k: f.corners(cell) };
     let m = MARGIN;
-    let g = grow(cb, MARGIN);
-    let gw = grow(cb, WATER_MARGIN);
+    let (g, gw) = tile_boxes(&f, cell);
     // Roads: the sample range of each road within the margin of the cell.
     let mut ranges: std::collections::BTreeMap<usize, (usize, usize)> = std::collections::BTreeMap::new();
     for (ri, r) in whole.roads.iter().enumerate() {
@@ -309,6 +320,48 @@ pub fn cut(whole: &Scene, cell: Cell, area: &str, bake: u64) -> Scene {
             kids: Vec::new(),
             parked: Vec::new(),
         },
+    }
+}
+
+/// A scene with `like`'s header (frame, credits, origin, start, sea level, waters, drawing
+/// rules) and nothing else: no ground, no roads, no things.
+pub fn bare_scene(like: &Scene, name: &str) -> Scene {
+    use crate::format::*;
+    let empty = Lattice::new(0.0, 0.0, 1.0, 2, 2, 2);
+    Scene {
+        name: name.to_string(),
+        title: like.title.clone(),
+        attribution: like.attribution.clone(),
+        notes: Vec::new(),
+        drawing: like.drawing,
+        zone: like.zone,
+        origin_utm: like.origin_utm,
+        origin_latlon: like.origin_latlon,
+        start: like.start,
+        sea_level: like.sea_level,
+        waters: like.waters.clone(),
+        water: Default::default(),
+        grid: Grid { fine: empty.clone(), far: Default::default() },
+        cover: CoverGrid { cells: empty, far: Default::default() },
+        roads: Vec::new(),
+        rails: Vec::new(),
+        barriers: Vec::new(),
+        railway: Vec::new(),
+        minor: Vec::new(),
+        trees: Vec::new(),
+        structures: Vec::new(),
+        patches: Vec::new(),
+        islands: Vec::new(),
+        paint: Vec::new(),
+        buildings: Vec::new(),
+        walls: Vec::new(),
+        props: Vec::new(),
+        scenery: Vec::new(),
+        bridge_groups: Vec::new(),
+        places: Vec::new(),
+        panorama: Default::default(),
+        rough: like.rough,
+        world: WorldExt { frame: like.world.frame, ..Default::default() },
     }
 }
 

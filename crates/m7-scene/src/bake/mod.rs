@@ -47,6 +47,13 @@ pub struct Baked {
     /// The scene's parking rows in its frame, for the file beside it
     /// (`feature_file::sidecar`).
     pub parking: feature_file::ParkingRows,
+    /// A world area's ground as measured (`Options::world`): the elevation data resampled
+    /// onto the scene's grids before anything is carved into it from the map (road beds,
+    /// embankments, cuttings, lake beds, buildings' seats), on the same nodes as the
+    /// scene's own: its 2 m lattice (the same tiles), its 16 m far field and its panorama.
+    /// A scene file holding only those grids, for the scene bricks' sets of files
+    /// (`bricks`); None outside a world bake.
+    pub heights: Option<Scene>,
 }
 
 fn smoothstep(x: f64) -> f64 {
@@ -696,6 +703,13 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
     };
     prog("cleaning the terrain model");
     let (mut grid, mut sea, n_sea, n_holes) = ground::clean_dem(&dem, &coast, cop.as_ref());
+    // (a world area's ground as measured, before anything from the map is carved into it:
+    // the heights set of its bricks)
+    let mut measured = o.world.filter(|_| o.region.is_none()).map(|_| {
+        let mut g = grid.clone();
+        g.quantise();
+        g
+    });
     report.push(format!(
         "terrain grid {} x {} at {} m; no-data pixels: {} sea (seabed made), {} land holes filled",
         grid.nx, grid.nz, grid.cell, n_sea, n_holes
@@ -1918,6 +1932,7 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
         report.push(region::drop_outside(&mut scene, r.grown(region::TERRAIN_MARGIN)));
     }
     prog("panorama");
+    let measured_panorama = measured.as_ref().map(|g| panorama::build(g, cop.as_ref()));
     scene.panorama = panorama::build(&scene.grid, cop.as_ref());
     scene.water = waters.cells(&scene.panorama, &scene.grid);
     if !scene.water.is_empty() {
@@ -1941,6 +1956,10 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
     report.push(format!(
         "terrain stored at 2 m in {kept} of {all} tiles of 256 m (within 500 m of a road, building or minor road), elsewhere a 16 m far field; land cover likewise at 4 m / 32 m"
     ));
+    let heights = match (measured.take(), measured_panorama) {
+        (Some(g), Some(p)) => Some(ground::heights_scene(&scene, &g, p)?),
+        _ => None,
+    };
     scene.notes = report.clone();
     // (where the orthophoto measurements came from: not in the scene's notes, the same
     // scene either way)
@@ -1949,7 +1968,11 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
     prog("round trip through the file format");
     // Normalise through the file format so the baker's checks see exactly what the game loads.
     let scene = Scene::from_bytes(&scene.to_bytes())?;
-    Ok(Baked { scene, report, parking })
+    let heights = match heights {
+        Some(h) => Some(Scene::from_bytes(&h.to_bytes())?),
+        None => None,
+    };
+    Ok(Baked { scene, report, parking, heights })
 }
 
 /// Smallest vertical curve radius [m] of a 1 m profile (second difference over +-5 m).

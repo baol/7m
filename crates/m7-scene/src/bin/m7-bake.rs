@@ -27,7 +27,9 @@
 //! `--world AREA` bakes an area of the world scene (`bake::spec::WORLD`): its scene's spec
 //! in the world frame (`geo::Tangent`), from the scene's data folder, written as one file
 //! (default `assets/scenes/world-AREA.m7scene`). With `--region`, only that region of it
-//! (its box in the scene's own metres), as `world-REGION.m7scene`.
+//! (its box in the scene's own metres), as `world-REGION.m7scene`. A whole area's bake also writes its ground
+//! as measured beside the scene (`world-AREA.heights`, `bake::Baked::heights`), for its
+//! scene bricks' sets of files (`7m --bake-world ... --world-format v11`).
 //! `--cut-world WORLD-AREA.m7scene OUT_DIR` cuts a baked world area into its felt tiles
 //! (`world::cut`), written as objects `OUT_DIR/v10/13/<token>.<checksum>.m7t` (the folder of the
 //! format, `world::version_folder`).
@@ -283,6 +285,16 @@ fn bake_and_write(
     // (the rows as baked: in a world-frame bake carried into its frame)
     let p = m7_scene::bake::feature_file::write_sidecar(out, &baked.parking)?;
     println!("wrote {} ({} parking rows, {} nose-in rows)", p.display(), baked.parking.parallel.len(), baked.parking.nose_in.len());
+    // A world area's ground as measured, beside it (`NAME.heights`): the heights set of its
+    // bricks (`7m --bake-world ... --world-format v11`).
+    if let Some(h) = &baked.heights {
+        let hb = h.to_bytes();
+        let hp = out.with_extension("heights");
+        let part = out.with_extension("heights.part");
+        std::fs::write(&part, &hb).map_err(|e| format!("{}: {e}", part.display()))?;
+        std::fs::rename(&part, &hp).map_err(|e| format!("{}: {e}", hp.display()))?;
+        println!("wrote {} ({:.2} MB, the ground as measured)", hp.display(), hb.len() as f64 / 1e6);
+    }
     let part = out.with_extension("m7scene.part");
     std::fs::write(&part, &bytes).map_err(|e| format!("{}: {e}", part.display()))?;
     std::fs::rename(&part, out).map_err(|e| format!("{}: {e}", out.display()))?;
