@@ -3129,11 +3129,16 @@ fn minor_scenes() -> Vec<(&'static str, Arc<RoadScene>, m7_scene::SceneTerrain)>
 /// dba55d8e...). The baker since pack 3 (ed3cb7f: retaining walls beside every street on
 /// steep ground, not only in villages) holds more ground behind more walls along the whole
 /// coast road, and moves the Busa's figures a little too.
-const MINOR_BAKES: [(&str, u64); 4] = [
+/// Then scene pack 5, baked from ce82337 (tusa-cefalu sha256 942330c4..., busa
+/// cc9f5f1b...): cut walls level with the ground they hold and the tables under Tusa's
+/// pergola; its figures, measured on 2026-12-20, are pack 4's or within their bounds.
+const MINOR_BAKES: [(&str, u64); 6] = [
     ("tusa-cefalu", 0xa0f2_581f_338b_8b35),
     ("busa", 0x1618_0ad7_60d0_6762),
     ("tusa-cefalu", 0xd3fd_bdd8_0a2f_3197),
     ("busa", 0x46e7_f02c_c8d8_2a47),
+    ("tusa-cefalu", 0x647d_90fa_00f3_c296),
+    ("busa", 0xc52e_a8c7_01ad_0ee9),
 ];
 
 /// The checksum of the scene file at `path` (the one the game read, `RoadScene::path`).
@@ -3162,11 +3167,13 @@ fn minor_record<T: Copy>(name: &str, path: &std::path::Path, table: &[(&str, u64
 /// The minor-road segments drawn and all of them, by bake (`MINOR_BAKES`): counted by
 /// `minor_drawn`, the rule kept from before the strip was laid flush (recorded, a
 /// regression figure).
-const MINOR_SEGMENTS_DRAWN: [(&str, u64, (usize, usize)); 4] = [
+const MINOR_SEGMENTS_DRAWN: [(&str, u64, (usize, usize)); 6] = [
     ("tusa-cefalu", MINOR_BAKES[0].1, (29_994, 28_834)),
     ("busa", MINOR_BAKES[1].1, (40_614, 39_498)),
     ("tusa-cefalu", MINOR_BAKES[2].1, (28_322, 27_084)),
     ("busa", MINOR_BAKES[3].1, (40_614, 39_497)),
+    ("tusa-cefalu", MINOR_BAKES[4].1, (28_322, 27_084)),
+    ("busa", MINOR_BAKES[5].1, (40_614, 39_497)),
 ];
 
 /// The rule that skips a minor road's segment by the scene's roads keeps exactly the
@@ -3271,11 +3278,13 @@ fn minor_on_outline(e: &road_view::MinorEarth, x: f64, z: f64, y: f64) -> bool {
 /// beside it by a hair. What is left: corners under felt earth the picture does not draw
 /// (the wall's top band, drawn by the wall: 607, 8 030, 4 978 and 8 030), and the terrain's
 /// own gap along minor roads (a portal, a bank, earth felt and not drawn), stage 3's.
-const MINOR_OFF_FELT: [(&str, u64, usize); 4] = [
+const MINOR_OFF_FELT: [(&str, u64, usize); 6] = [
     ("tusa-cefalu", MINOR_BAKES[0].1, 8),
     ("busa", MINOR_BAKES[1].1, 8),
     ("tusa-cefalu", MINOR_BAKES[2].1, 9),
     ("busa", MINOR_BAKES[3].1, 8),
+    ("tusa-cefalu", MINOR_BAKES[4].1, 9),
+    ("busa", MINOR_BAKES[5].1, 8),
 ];
 
 /// Minor roads' strips, cut and counted: on both scenes at roughness 0, every triangle of
@@ -3451,12 +3460,15 @@ fn minor_roads_lie_on_the_ground() {
 /// (`minor_roads_on_the_terrain_as_built`): a floor about 5 % under the fewer of the two
 /// measured on 2026-12-19 (a regression floor, not a fit: a strip that goes missing on the
 /// earth fails it). Measured: pack 3's tusa-cefalu 2 688 (`low` 2 613), its busa 50 126
-/// (49 891); pack 4's tusa-cefalu 26 590 (26 829), its busa as pack 3's.
-const MINOR_ON_EARTH: [(&str, u64, usize); 4] = [
+/// (49 891); pack 4's tusa-cefalu 26 590 (26 829), its busa as pack 3's; pack 5's tusa-cefalu 26 596
+/// (26 834), its busa 50 136 (49 672).
+const MINOR_ON_EARTH: [(&str, u64, usize); 6] = [
     ("tusa-cefalu", MINOR_BAKES[0].1, 2_480),
     ("busa", MINOR_BAKES[1].1, 47_400),
     ("tusa-cefalu", MINOR_BAKES[2].1, 25_200),
     ("busa", MINOR_BAKES[3].1, 47_400),
+    ("tusa-cefalu", MINOR_BAKES[4].1, 25_200),
+    ("busa", MINOR_BAKES[5].1, 47_400),
 ];
 
 /// Where the strip lies against the terrain mesh as built is not exact, on scene pack 3
