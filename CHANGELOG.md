@@ -20,6 +20,10 @@
   strength is now two settings: strength (the scale: torque gain x old strength x
   2.3 / 2.1) and force limit (the ceiling: the old strength); damping and the standstill
   centring take the old strength in. The new values are saved under new names.
+- The wheel's direction test pulls for longer: after a moment without force, a second
+  left and a second right at 20 % (it was 0.3 s each, which a G29 measured on Linux
+  answered with 6 degrees of a free rim, too little to feel in the hands; a second turns
+  it 32 to 44 degrees). The answer is asked for once both pulls are over.
 - `--ffb-record FILE` writes what the force feedback is given each frame while driving,
   with or without a wheel; `--ffb-trace FILE` replays it through the same code into a
   fake wheel and prints the forces and a hash of them, the same on every system

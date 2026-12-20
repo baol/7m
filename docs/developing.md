@@ -183,7 +183,7 @@ macOS may add when Finder opens the app, is ignored.
 | `--control-port N` | the same on port N |
 | `--qr-card` | show the tuning page's QR code card in a `--screenshot`, `--shots` or bench run too (with one of the options above; it is on at a normal start and off in tool runs, as the help card is) |
 | `--no-ffb` | no force feedback (no access to the wheel's HID device) |
-| `--ffb-test [--invert]` | play a short left / right pulse on the wheel and exit |
+| `--ffb-test [--invert]` | pull the wheel left, then right (1 s each at 20 %; a free rim turns some 40 degrees each way), print every report and whether it was written, and exit |
 | `--ffb-record FILE` | while driving, write the force feedback's input per frame to a torque trace, overwriting the file if it exists (works without a wheel and with `--no-ffb`; see [Force-feedback traces](#force-feedback-traces)) |
 | `--ffb-trace FILE [--ffb-strength X] [--ffb-real]` | replay a torque trace through the force-feedback path into a fake G29 and exit; with `--ffb-real` into the wheel, a 2 ms sleep a step |
 | `--pad-debug` | log controller connections, raw axis changes and buttons |

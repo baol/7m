@@ -1106,7 +1106,7 @@ pub static OPTIONS: &[Opt] = &[
         short: None,
         takes: Takes::Nothing,
         group: Group::Tools,
-        about: "Open the wheel, play a 20 % left then right force pulse, exit.",
+        about: "Open the wheel, pull it left then right (1 s each, 20 %), exit.",
         values: none,
         default: "",
         needs: None,

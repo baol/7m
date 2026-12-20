@@ -15,7 +15,7 @@
 #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
 use super::device::{Caps, FfbDevice};
 #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
-use super::writer::test_pulse;
+use super::writer::{test_pulse, TEST_LEVEL};
 #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
 use bevy::platform::time::Instant;
 #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
@@ -257,8 +257,8 @@ impl Finder {
 }
 
 #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
-/// `--ffb-test`: list Logitech HID devices, open the wheel, play the direction pulses at
-/// 20 %, stop, restore the spring. Returns success.
+/// `--ffb-test`: list Logitech HID devices, open the wheel, play the direction test
+/// (`test_pulse`), stop, restore the spring. Returns success.
 pub fn cli_test(invert: bool) -> bool {
     let mut api = match hidapi::HidApi::new() {
         Ok(a) => a,
@@ -302,17 +302,18 @@ pub fn cli_test(invert: bool) -> bool {
     send("autocentre off", &AUTOCENTRE_OFF);
     let t0 = Instant::now();
     let mut last = None;
+    let pct = TEST_LEVEL * 100.0;
     while let Some(f) = test_pulse(t0.elapsed().as_secs_f32()) {
         let r = force_report(f, invert);
         if last != Some(r) {
             let what = if f < 0.0 {
-                "pulse LEFT 20 %"
+                format!("pull LEFT {pct:.0} %")
             } else if f > 0.0 {
-                "pulse RIGHT 20 %"
+                format!("pull RIGHT {pct:.0} %")
             } else {
-                "gap"
+                "no force".to_string()
             };
-            send(what, &r);
+            send(&what, &r);
             last = Some(r);
         }
         std::thread::sleep(Duration::from_millis(5));

@@ -1338,8 +1338,9 @@ G27, G25, Driving Force GT and Driving Force Pro (G920 and G923 use a different 
 and are not supported). The force is the car's simulated steering-column torque (the
 tie-rod forces along the rack, as a rigid column without assistance would pass them on),
 shaped to what the wheel can give, plus two aids. To turn it on: Controller tab, **Force
-feedback**, **Test direction**. The wheel pulls a little left, then right; answer **felt
-left then right** or **reversed**. Until confirmed it stays off. Everything below is
+feedback**, **Test direction**. After a moment the wheel pulls left for a second, then
+right, at 20 % of its force: a free rim turns some 40 degrees each way, a held one tugs
+at the hands. When both pulls are over, answer **felt left then right** or **reversed**. Until confirmed it stays off. Everything below is
 saved per wheel.
 
 **Strength.** The motor's force is the column torque x strength / the wheel's peak

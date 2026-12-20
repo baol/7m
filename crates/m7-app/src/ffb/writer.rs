@@ -85,19 +85,49 @@ pub fn with_rumble(force: f32, rumble: f32) -> f32 {
     }
 }
 
-/// Direction test: 0.3 s left at 20 %, 0.2 s gap, 0.3 s right at 20 %. Force (right +)
-/// at `t` seconds after the start, or `None` when done.
+/// The direction test's force, as a share of the motor's full force, and each pull's
+/// length.
+///
+/// Both are a measured pair, of 20 December 2026: a G29 on Linux, the rim free, its angle
+/// read back from the event device. 20 % for 1 s turned the rim 32 to 44 degrees; the
+/// test until then, 20 % for 0.3 s, turned it 6 degrees, too little to feel with hands on
+/// the rim. A stronger pull is not used: 40 % took the free rim past 60 degrees in
+/// 0.23 s and it coasted to 110, and nothing between the two has been measured. Whether
+/// 20 % for 1 s is plain in the hands has not been tried, and the other wheels of the
+/// family are assumed to answer alike.
+pub const TEST_LEVEL: f32 = 0.2;
+pub const TEST_PULL_S: f32 = 1.0;
+/// No force at first, so the wheel's own centring spring, switched off as the test
+/// starts, has let go before the first pull. Assumed: how long the spring takes to let
+/// go is not measured (a force report moved the rim within 8 to 33 ms).
+pub const TEST_LEAD_S: f32 = 0.3;
+/// The pause between the two pulls, so they are felt as two (assumed).
+pub const TEST_GAP_S: f32 = 0.4;
+/// The whole test, start to end.
+pub const TEST_TOTAL_S: f32 = TEST_LEAD_S + TEST_PULL_S + TEST_GAP_S + TEST_PULL_S;
+
+/// Direction test: no force for `TEST_LEAD_S`, a pull left at `TEST_LEVEL` for
+/// `TEST_PULL_S`, a pause of `TEST_GAP_S`, the same pull right. Force (right +) at `t`
+/// seconds after the start, or `None` when done.
 pub fn test_pulse(t: f32) -> Option<f32> {
-    const A: f32 = 0.2;
-    if t < 0.3 {
-        Some(-A)
-    } else if t < 0.5 {
+    let left_end = TEST_LEAD_S + TEST_PULL_S;
+    let right_start = left_end + TEST_GAP_S;
+    if t < TEST_LEAD_S {
         Some(0.0)
-    } else if t < 0.8 {
-        Some(A)
+    } else if t < left_end {
+        Some(-TEST_LEVEL)
+    } else if t < right_start {
+        Some(0.0)
+    } else if t < right_start + TEST_PULL_S {
+        Some(TEST_LEVEL)
     } else {
         None
     }
+}
+
+/// The test in words, for the drawer: "1 s each, 20 %".
+pub fn test_words() -> String {
+    format!("{TEST_PULL_S} s each, {:.0} %", TEST_LEVEL * 100.0)
 }
 
 /// Latest command from the frame side.
@@ -441,10 +471,20 @@ mod tests {
 
     #[test]
     fn test_pulse_sequence() {
-        assert_eq!(test_pulse(0.0), Some(-0.2));
-        assert_eq!(test_pulse(0.4), Some(0.0));
-        assert_eq!(test_pulse(0.6), Some(0.2));
-        assert_eq!(test_pulse(0.81), None);
+        // Lead 0.3 s, left 1 s, gap 0.4 s, right 1 s: done at 2.7 s.
+        assert_eq!(test_pulse(0.0), Some(0.0));
+        assert_eq!(test_pulse(0.29), Some(0.0));
+        assert_eq!(test_pulse(0.31), Some(-TEST_LEVEL));
+        assert_eq!(test_pulse(1.29), Some(-TEST_LEVEL));
+        assert_eq!(test_pulse(1.31), Some(0.0));
+        assert_eq!(test_pulse(1.69), Some(0.0));
+        assert_eq!(test_pulse(1.71), Some(TEST_LEVEL));
+        assert_eq!(test_pulse(2.69), Some(TEST_LEVEL));
+        assert_eq!(test_pulse(2.71), None);
+        assert!((TEST_TOTAL_S - 2.7).abs() < 1e-5);
+        assert_eq!(test_words(), "1 s each, 20 %");
+        // Inside what the writer may ever send.
+        const { assert!(TEST_LEVEL < HARD_CAP) };
     }
 
     #[test]
@@ -632,11 +672,14 @@ mod tests {
             test: Some(Instant::now()),
             ..Command::idle()
         };
+        // The lead: the spring is switched off, no force yet.
         let o = core.step(0.002, &cmd, 0.0, Some(0.1), &mut dev).unwrap();
-        assert!(o.testing && o.force == -0.2 && o.wrote);
-        let o = core.step(0.002, &cmd, 0.0, Some(0.6), &mut dev).unwrap();
-        assert!(o.testing && o.force == 0.2);
-        let o = core.step(0.002, &cmd, 0.0, Some(0.9), &mut dev).unwrap();
+        assert!(o.testing && o.force == 0.0 && o.wrote);
+        let o = core.step(0.002, &cmd, 0.0, Some(0.5), &mut dev).unwrap();
+        assert!(o.testing && o.force == -TEST_LEVEL);
+        let o = core.step(0.002, &cmd, 0.0, Some(2.0), &mut dev).unwrap();
+        assert!(o.testing && o.force == TEST_LEVEL);
+        let o = core.step(0.002, &cmd, 0.0, Some(2.8), &mut dev).unwrap();
         assert!(!o.testing && o.force == 0.0);
         // Spring off while the test runs.
         assert!(dev

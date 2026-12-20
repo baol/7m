@@ -2063,7 +2063,10 @@ fn ffb_section(ui: &mut egui::Ui, w: &mut WheelState, ffb: &mut crate::ffb::FfbR
     ui.horizontal(|ui| {
         if ui
             .add(egui::Button::new(small("Test direction")).fill(WIDGET))
-            .on_hover_text("Plays a small pull LEFT, then RIGHT (0.3 s each, 20 %)")
+            .on_hover_text(format!(
+                "Pulls the wheel LEFT, then RIGHT ({}). A free rim turns some 40 degrees each way.",
+                crate::ffb::test_words()
+            ))
             .clicked()
         {
             ffb.play_test();
@@ -2075,7 +2078,10 @@ fn ffb_section(ui: &mut egui::Ui, w: &mut WheelState, ffb: &mut crate::ffb::FfbR
         .on_disabled_hover_text("Run the direction test and confirm it first");
         ui.checkbox(&mut s.invert, small("invert"));
     });
-    if ffb.awaiting_confirm {
+    if ffb.awaiting_confirm && ffb.test_running() {
+        ui.label(small("Testing: a pull LEFT, then a pull RIGHT ...").color(YELLOW));
+        ui.ctx().request_repaint();
+    } else if ffb.awaiting_confirm {
         ui.label(small("Did the wheel pull LEFT, then RIGHT?").color(YELLOW));
         ui.horizontal(|ui| {
             if ui

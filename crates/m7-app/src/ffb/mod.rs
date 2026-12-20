@@ -26,7 +26,7 @@ pub use feel::{
     rear_slip, FfbInput, FfbSettings, CENTRING_MAX, CLIP_WINDOW_S, DAMPING_MAX, HARD_CAP,
     LIMIT_MAX, LIMIT_MIN, MIN_FORCE_MAX, REAR_SLIDE_DEG, RUMBLE_MAX, SOFT_KNEE, STRENGTH_MAX,
 };
-pub use writer::{Ffb, Status, SLEW};
+pub use writer::{test_words, Ffb, Status, SLEW, TEST_TOTAL_S};
 
 /// Clipping share above which the meter and the telemetry mark turn to the warning
 /// colour (a short limited moment in a corner is normal; a steady share is not). Chosen,
@@ -39,6 +39,8 @@ pub struct FfbRes {
     pub ffb: Option<Ffb>,
     /// Direction test played; waiting for the owner's answer.
     pub awaiting_confirm: bool,
+    /// When the direction test was last started.
+    test_started: Option<Instant>,
     pub status: Status,
     /// Force (right +) we asked for this frame, before the output stage.
     pub target: f32,
@@ -61,9 +63,18 @@ pub struct FfbRes {
 impl FfbRes {
     pub fn play_test(&mut self) {
         if let Some(f) = &self.ffb {
-            f.send(|c| c.test = Some(Instant::now()));
+            let now = Instant::now();
+            f.send(|c| c.test = Some(now));
+            self.test_started = Some(now);
             self.awaiting_confirm = true;
         }
+    }
+
+    /// The direction test is still playing: its answer is not asked for yet, since
+    /// "reversed" flips the direction at once and would turn the pull still to come.
+    pub fn test_running(&self) -> bool {
+        self.test_started
+            .is_some_and(|t| t.elapsed().as_secs_f32() < TEST_TOTAL_S)
     }
 }
 

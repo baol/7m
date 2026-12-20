@@ -142,7 +142,7 @@ on other machines, needs testers, and the manual says which wheels have been tri
   - Linux, AppImage: every report is written and the free rim turns both ways. It first
     moves 8 to 33 ms after the report; 20 % for 0.3 s turns it 6 degrees, 20 % for 1 s
     32 to 44 degrees, 40 % reaches 60 degrees in 0.23 s. The test's pulse (20 %, 0.3 s)
-    is too short to feel with hands on the rim: it becomes longer and stronger.
+    is too short to feel with hands on the rim: the test now pulls for 1 s each way.
   - Windows build under Proton (GE-Proton 10-34, started without Steam): with Proton's
     defaults the wheel is a device Proton makes up, every write is refused ("Invalid
     parameter") and the rim stays still. With `PROTON_ENABLE_HIDRAW=1` the writes go
