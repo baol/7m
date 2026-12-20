@@ -1172,6 +1172,7 @@ fn update_control_hud(
     time: Res<Time>,
     rewind: Res<crate::telemetry::Rewind>,
     mut refusal: Local<RefusalShown>,
+    mut held_since: Local<Option<f64>>,
     wheel: Res<crate::wheel::WheelState>,
     mut q_toast: Query<(&mut Node, &Children), (With<ToastText>, Without<McpText>)>,
     mut q_mcp: Query<(&mut Node, &Children), (With<McpText>, Without<ToastText>)>,
@@ -1199,7 +1200,26 @@ fn update_control_hud(
         let live = rewind.shown().is_none();
         let shift = if live { shift_note(&sim.0.car) } else { None };
         let refused = if live { refused } else { None };
-        node.display = if ui.toasts.is_empty() && fault.is_none() && shift.is_none() && refused.is_none() {
+        // The world scene holding for its ground: why, when an object could not be read; a
+        // wait of more than a second, said too.
+        let now = time.elapsed_secs_f64();
+        *held_since = sim.0.world_hold.then(|| held_since.unwrap_or(now));
+        let held = sim
+            .0
+            .world_note
+            .clone()
+            .filter(|_| sim.0.world_hold)
+            .or_else(|| {
+                held_since
+                    .filter(|t| now - t > 1.0)
+                    .map(|_| "reading the ground round the car...".to_string())
+            });
+        node.display = if ui.toasts.is_empty()
+            && fault.is_none()
+            && shift.is_none()
+            && refused.is_none()
+            && held.is_none()
+        {
             Display::None
         } else {
             Display::Flex
@@ -1207,6 +1227,7 @@ fn update_control_hud(
         let msg = fault
             .as_deref()
             .into_iter()
+            .chain(held.as_deref())
             .chain(refused)
             .chain(shift.as_deref())
             .chain(ui.toasts.iter().map(|(m, _)| m.as_str()))
