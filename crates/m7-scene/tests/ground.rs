@@ -41,6 +41,9 @@ fn root() -> PathBuf {
 /// 2026-12-19, not recorded).
 const PACK3: u64 = 0xa0f2_581f_338b_8b35;
 const TOWN_19E3A35: u64 = 0xd3fd_bdd8_0a2f_3197;
+/// Scene pack 5's tusa-cefalu, baked from ce82337 (sha256 942330c4...): cut walls level
+/// with the ground they hold; its figures measured on 2026-12-20 are the second's.
+const PACK5: u64 = 0x647d_90fa_00f3_c296;
 
 /// The checksum of the tusa-cefalu file `scene` read.
 fn bake() -> u64 {
@@ -55,7 +58,7 @@ fn bake() -> u64 {
     u64::from_le_bytes(b)
 }
 
-/// A figure recorded for the bake read (`PACK3`, `TOWN_19E3A35`); a bake without one fails,
+/// A figure recorded for the bake read (`PACK3`, `TOWN_19E3A35`, `PACK5`); a bake without one fails,
 /// naming its checksum, for its figures to be measured and recorded.
 fn recorded<T: Copy>(table: &[(u64, T)]) -> T {
     let b = bake();
@@ -2232,7 +2235,7 @@ fn a_decks_top_is_felt() {
 /// 511 on the town bake, the 22 more (20 of them) under the railway bridge at
 /// (-10610, -1490), at Cefalù's west end, where the ground under the deck now stands
 /// within the margin of its top, and one each at (-6940, -240) and (10680, 1400).
-const NEAR_UNDER_DECKS: [(u64, usize); 2] = [(PACK3, 489), (TOWN_19E3A35, 511)];
+const NEAR_UNDER_DECKS: [(u64, usize); 3] = [(PACK3, 489), (TOWN_19E3A35, 511), (PACK5, 511)];
 
 /// A deck's top is never felt from below: over each deck's plan (every 0.5 m along, every
 /// 0.5 m across between the parapets), from the model's level there (the road or ground
@@ -3381,7 +3384,7 @@ fn a_street_between_walls_passes_the_map_rarely() {
     );
     assert!(n > 100_000, "{n}");
     assert!(
-        pass <= recorded(&[(PACK3, 2300), (TOWN_19E3A35, 4000)]),
+        pass <= recorded(&[(PACK3, 2300), (TOWN_19E3A35, 4000), (PACK5, 4000)]),
         "{pass} of {n} pass the coarse map"
     );
     assert!(
