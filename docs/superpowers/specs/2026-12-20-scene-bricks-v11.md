@@ -76,15 +76,25 @@ neither uploaded nor downloaded twice, and is compressed with zstd (the decoder,
 The world has no areas in its files: a brick belongs to its cell, and any cell of the
 grid, at any level, is a section that can be baked, published, merged or split on its own.
 
-- **A brick is self-contained.** It carries its own local frame, worked out from its cell
-  alone (the same numbers on every machine: no `sin` or `cos` of the platform in it), and
-  its own data with its margin. It does not record which bake or region made it, so
+- **One frame per level-5 cell (about 300 km).** Every brick under a level-5 cell is baked
+  in that cell's tangent frame, worked out from the cell alone with arithmetic and square
+  roots (the same numbers on every machine), and stores its coordinates relative to its own
+  corner, a whole-metre shift of that frame. Inside the cell the game works in one frame,
+  as today, so bricks of any regions join exactly; lengths in the plane differ from the
+  ground's by at most about 0.1 % near the cell's edge. Crossing into the next level-5
+  cell switches frame, as changing scene does today.
+- **A brick is self-contained:** its own data with its margin. It does not record which bake or region made it, so
   merging or splitting sections never changes a brick's bytes or its name.
 - **A brick depends only on the source data within its margin.** A section is baked from
   the source data of its cells plus the margin round them; where two regions meet, the
   bricks along the seam come out the same whichever bake makes them, and an edit changes
   only the bricks whose margin it lies in (and the coarse cells above them). Every other
   brick keeps its bytes and its name, so it is neither uploaded nor downloaded again.
+- **Borders always match.** A rebake covers every brick whose margin the changed source
+  data reaches, including the neighbours just outside the section, so a seam is always
+  made from the same data on both sides. Each bake then checks every seam it touches
+  against the brick already published on the other side (the ground's shared nodes, the
+  roads crossing it) and stops if they differ, naming the neighbours to rebake.
 - **Splitting** a section off is taking its rows: the cell numbers of everything inside a
   cell form one unbroken range, so a section is one contiguous run of each list's rows.
 - **Merging** two sections or regions is merging sorted tables; where both have a row for
