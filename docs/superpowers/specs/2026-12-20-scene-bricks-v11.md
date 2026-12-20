@@ -240,7 +240,7 @@ pictures that still differ draw road surface patches (numbered per road in the p
 the first run of merged road samples of a cut road.
 
 The same bake twice gives the same bytes (Linux, two runs). A tree moved by a metre
-changes the bricks round it and, through the parked vehicles, one brick 30 km away: the
+changes the bricks round it and, through the parked vehicles, one brick beyond its margin (`1317274`): the
 roadside parking is placed by one pass over the whole area, so one change moves vehicles
 elsewhere. The vehicles are kept in the bricks as placed; placing them per brick is a
 change to `parking` of its own.
