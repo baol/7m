@@ -431,7 +431,7 @@ pub fn read_lidar(dir: &Path, frame: &LocalFrame, m: &Manifest) -> Result<Lidar,
         return read_lidar_asc(dir, frame, m);
     }
     if frame.tangent.is_some() {
-        return Err("a world frame reads ASCII grid lidar tiles only (\"format\": \"asc-utm\"); the geographic tiles are not handled yet".into());
+        return read_lidar_geotiff_frame(dir, frame, m);
     }
     let bounds = Some(window_bounds(m));
     let dtm_m = Mosaic::load(&dir.join(&m.dtm_dir), bounds)?;
@@ -536,6 +536,64 @@ fn read_lidar_asc_frame(dir: &Path, frame: &LocalFrame, m: &Manifest) -> Result<
         None
     };
     Ok(Lidar { dtm: dem(g), dsm, tiles, note })
+}
+
+/// `read_lidar` in a world frame: the UTM grid under the geographic pixels recovered as
+/// the UTM bake recovers it (`Mosaic::lattice`, `Mosaic::reconstruct`: the same nodes),
+/// then block-averaged onto 2 m nodes at whole multiples of the cell in the frame
+/// (`ascgrid::grid_frame`), as `read_lidar_asc_frame` does with the ASCII grid tiles:
+/// the nodes the game's ground lattice is anchored on. Nodes no source node falls in are
+/// holes, filled as any lidar hole. The surface model takes the same nodes when its
+/// pixels copy the same grid, else it is sampled bicubically at them.
+fn read_lidar_geotiff_frame(dir: &Path, frame: &LocalFrame, m: &Manifest) -> Result<Lidar, String> {
+    let bounds = Some(window_bounds(m));
+    let dtm_m = Mosaic::load(&dir.join(&m.dtm_dir), bounds)?;
+    let mut tiles = dtm_m.files.clone();
+    let dsm_path = dir.join(&m.dsm_dir);
+    let dsm_m = if dsm_path.is_dir() { Some(Mosaic::load(&dsm_path, bounds)?) } else { None };
+    if let Some(s) = &dsm_m {
+        tiles.extend(s.files.iter().cloned());
+    }
+    let ub = [m.bbox[0], m.bbox[1], m.bbox[2], m.bbox[3]];
+    let Some((phase, rate)) = dtm_m.lattice(m.zone, m.cell) else {
+        return Err(format!("{}: no {} m UTM grid found under the geographic pixels: a world frame reads them only as a copy of one", m.dtm_dir, m.cell));
+    };
+    let to_local = |u: [f64; 2]| frame.to_local(u);
+    let dem = |g: crate::ascgrid::LocalGrid| Dem { x0: g.x0, z0: g.z0, cell: g.cell, nx: g.nx, nz: g.nz, h: g.h };
+    let g = dtm_m.reconstruct(m.zone, phase, m.cell, ub);
+    let lg = crate::ascgrid::grid_frame(&g, ub, m.cell, &to_local)?;
+    let valid = lg.h.iter().filter(|v| v.is_finite()).count();
+    let mut note = format!(
+        "terrain model: nearest-neighbour copy of a {} m UTM grid detected (nodes at E = {:.2}, N = {:.2} mod {} m; {:.0} % of same-node pixel pairs equal); {} nodes recovered, {} skipped rows filled along the columns; block-averaged onto the world frame's {} m nodes (whole multiples of {} m): {} of {} nodes carry data",
+        m.cell,
+        phase[0],
+        phase[1],
+        m.cell,
+        100.0 * rate,
+        g.h.iter().filter(|v| v.is_finite()).count() - g.filled,
+        g.filled,
+        m.cell,
+        m.cell,
+        valid,
+        lg.h.len()
+    );
+    drop(g);
+    let dtm = dem(lg);
+    let dsm = match &dsm_m {
+        None => None,
+        Some(s) => Some(match s.lattice(m.zone, m.cell) {
+            Some((p2, _)) if (p2[0] - phase[0]).abs() < 0.05 && (p2[1] - phase[1]).abs() < 0.05 => {
+                let sg = s.reconstruct(m.zone, phase, m.cell, ub);
+                note += &format!("; surface model: same grid, {} skipped rows filled, same nodes", sg.filled);
+                dem(crate::ascgrid::grid_frame(&sg, ub, m.cell, &to_local)?)
+            }
+            other => {
+                note += &format!("; surface model: {:?}, sampled bicubically at the nodes", other.map(|o| o.0));
+                resample(s, frame, dtm.x0, dtm.z0, dtm.cell, dtm.nx, dtm.nz)
+            }
+        }),
+    };
+    Ok(Lidar { dtm, dsm, tiles, note })
 }
 
 /// COMPARISON INPUT ONLY (not used to bake): the regional 2 m terrain model `dem_2m.tif`
@@ -662,5 +720,105 @@ mod osm_content_tests {
             let c: serde_json::Value = serde_json::from_str(&text.replacen(from, to, 1)).unwrap();
             assert_ne!(osm_content(&c), sum, "{from} -> {to}");
         }
+    }
+}
+
+#[cfg(test)]
+mod frame_lidar_tests {
+    use super::*;
+    use crate::geo::latlon_to_utm;
+
+    /// Geographic lidar pixels (0.00002 deg, as the national lidar's) made by nearest-
+    /// neighbour copy of a 2 m UTM grid of a sloping plane, read in a world frame: the
+    /// grid's nodes are recovered and block-averaged onto 2 m nodes at whole multiples of
+    /// 2 m in the frame, each node the plain mean of the source nodes in its square.
+    #[test]
+    fn geographic_tiles_are_block_averaged_onto_the_frame() {
+        let dir = std::env::temp_dir().join(format!("m7-geotiff-frame-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("dtm")).unwrap();
+        let zone = 33;
+        // The source grid: nodes at E = 0.6, N = 1.3 mod 2 m; a plane over them.
+        let (pe, pn, cell) = (0.6, 1.3, 2.0);
+        let plane = |e: f64, n: f64| 50.0 + 0.05 * (e - 424000.0) - 0.03 * (n - 4208000.0);
+        let snap = |v: f64, ph: f64| ph + cell * ((v - ph) / cell).round();
+        // A tile of 400 x 400 pixels from (38.03 N, 14.13 E), north-west corner.
+        let (w, h, px, corner) = (400usize, 400usize, 0.00002, [14.13, 38.03]);
+        let mut data = vec![0.0f32; w * h];
+        for r in 0..h {
+            for c in 0..w {
+                let (lat, lon) = (corner[1] - (r as f64 + 0.5) * px, corner[0] + (c as f64 + 0.5) * px);
+                let u = latlon_to_utm(lat, lon, zone);
+                data[r * w + c] = plane(snap(u[0], pe), snap(u[1], pn)) as f32;
+            }
+        }
+        std::fs::write(dir.join("dtm/a_DTM.tif"), crate::tiff::tests::geotiff(w, h, &data, [px, px], corner)).unwrap();
+        // The window: a UTM box well inside the tile.
+        let mid = latlon_to_utm(38.026, 14.134, zone);
+        let bbox = [(mid[0] - 250.0).round(), (mid[1] - 300.0).round(), (mid[0] + 250.0).round(), (mid[1] + 300.0).round()];
+        let m = Manifest {
+            zone,
+            origin_utm: mid,
+            origin_latlon: [38.026, 14.134],
+            bbox,
+            tiles: Vec::new(),
+            ortho_px: 0.4,
+            cell,
+            dtm_dir: "dtm".into(),
+            dsm_dir: "dsm".into(),
+            pano_dir: String::new(),
+            terrain_format: TerrainFormat::GeoTiffGeographic,
+            osm_content: Vec::new(),
+        };
+        let frame = LocalFrame::tangent(38.026, 14.134, zone);
+        let l = read_lidar(&dir, &frame, &m).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(l.dsm.is_none());
+        assert!(l.note.contains("world frame"), "{}", l.note);
+        let d = &l.dtm;
+        assert_eq!((d.x0 % 2.0, d.z0 % 2.0, d.cell), (0.0, 0.0, 2.0));
+        // Inside the window (4 m in from its edges): every node with data is the mean of
+        // the source nodes whose positions in the frame fall in its square, found here
+        // directly (each node's own position, not interpolated along its row; to the f32 of
+        // the pixels); a plane's mean is its value at their centroid, within 1.42 m of the
+        // node.
+        let (mut inside, mut holes, mut checked) = (0, 0, 0);
+        for k in 0..d.nz {
+            for i in 0..d.nx {
+                let p = [d.x0 + 2.0 * i as f64, d.z0 + 2.0 * k as f64];
+                let ll = frame.local_to_latlon(p);
+                let u = latlon_to_utm(ll[0], ll[1], zone);
+                if u[0] < bbox[0] + 4.0 || u[0] > bbox[2] - 4.0 || u[1] < bbox[1] + 4.0 || u[1] > bbox[3] - 4.0 {
+                    continue;
+                }
+                inside += 1;
+                let v = d.at(i, k);
+                if !v.is_finite() {
+                    holes += 1;
+                    continue;
+                }
+                assert!((v - plane(u[0], u[1])).abs() < 0.0584 * 1.42, "at {p:?}: {v} vs {}", plane(u[0], u[1]));
+                if (i + k) % 17 == 0 {
+                    let (e0, n0) = (snap(u[0], pe), snap(u[1], pn));
+                    let (mut sum, mut n) = (0.0, 0);
+                    for a in -2..=2 {
+                        for b in -2..=2 {
+                            let (e, nn) = (e0 + a as f64 * cell, n0 + b as f64 * cell);
+                            let q = frame.to_local([e, nn]);
+                            if (q[0] / 2.0 + 0.5).floor() as i64 == (p[0] / 2.0).round() as i64 && (q[1] / 2.0 + 0.5).floor() as i64 == (p[1] / 2.0).round() as i64 {
+                                sum += plane(e, nn);
+                                n += 1;
+                            }
+                        }
+                    }
+                    assert!(n > 0 && (sum / n as f64 - v).abs() < 1e-5, "at {p:?}: {v} vs {} of {n}", sum / n as f64);
+                    checked += 1;
+                }
+            }
+        }
+        // (the frame is turned about half a degree against the grid here: a square now and
+        // then holds no node)
+        assert!(inside > 70_000 && checked > 3000, "{inside} {checked}");
+        assert!(holes * 50 < inside, "{holes} holes of {inside}");
+        eprintln!("{inside} nodes inside, {holes} holes, {checked} checked against the rule");
     }
 }

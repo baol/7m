@@ -325,49 +325,155 @@ fn block_sums_local(bytes: &[u8], h: &Header, cell: f64, file: &str, to_local: &
 pub fn load_frame(dir: &Path, bounds: [f64; 4], cell: f64, to_local: &(dyn Fn([f64; 2]) -> [f64; 2] + Sync)) -> Result<(LocalGrid, Vec<String>), String> {
     let paths = tile_paths(dir)?;
     let done = read_tiles(&paths, bounds, cell, &|bytes, h, name| block_sums_local(bytes, h, cell, name, to_local))?;
-    // The bounds' outline in the frame, every 100 m.
-    let (mut lo, mut hi) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
-    for k in 0..=100 {
-        let f = k as f64 / 100.0;
-        for u in [[bounds[0] + (bounds[2] - bounds[0]) * f, bounds[1]], [bounds[0] + (bounds[2] - bounds[0]) * f, bounds[3]], [bounds[0], bounds[1] + (bounds[3] - bounds[1]) * f], [bounds[2], bounds[1] + (bounds[3] - bounds[1]) * f]] {
-            let p = to_local(u);
-            lo = [lo[0].min(p[0]), lo[1].min(p[1])];
-            hi = [hi[0].max(p[0]), hi[1].max(p[1])];
-        }
-    }
-    let (ib0, ib1) = ((lo[0] / cell).ceil() as i64, (hi[0] / cell).floor() as i64);
-    let (kb0, kb1) = ((lo[1] / cell).ceil() as i64, (hi[1] / cell).floor() as i64);
-    if ib1 <= ib0 || kb1 <= kb0 {
-        return Err("ASCII grid tiles: the window is smaller than a cell".into());
-    }
-    let (nx, nz) = ((ib1 - ib0 + 1) as usize, (kb1 - kb0 + 1) as usize);
-    let mut sum = vec![0.0f64; nx * nz];
-    let mut count = vec![0u32; nx * nz];
+    let mut acc = FrameSums::new(bounds, cell, to_local)?;
     let mut files = Vec::new();
     for (_, r) in done {
         let Some(part) = r? else { continue };
-        for k in 0..part.nk {
-            let kg = part.k0 + k as i64;
-            if kg < kb0 || kg > kb1 {
-                continue;
-            }
-            for i in 0..part.nx {
-                let ig = part.i0 + i as i64;
-                if ig < ib0 || ig > ib1 {
-                    continue;
-                }
-                let (src, dst) = (k * part.nx + i, (kg - kb0) as usize * nx + (ig - ib0) as usize);
-                sum[dst] += part.sum[src];
-                count[dst] += part.count[src];
-            }
-        }
+        acc.add(&part);
         files.push(part.file);
     }
     if files.is_empty() {
         return Err(format!("{}: no tile covers the window (E {:.0}..{:.0}, N {:.0}..{:.0})", dir.display(), bounds[0], bounds[2], bounds[1], bounds[3]));
     }
-    let h: Vec<f64> = sum.iter().zip(&count).map(|(s, &c)| if c > 0 { s / c as f64 } else { f64::NAN }).collect();
-    Ok((LocalGrid { x0: ib0 as f64 * cell, z0: kb0 as f64 * cell, cell, nx, nz, h }, files))
+    Ok((acc.grid(), files))
+}
+
+/// The sums and counts of a frame's nodes over the outline of `bounds` (UTM), as
+/// `load_frame` and `grid_frame` gather them: nodes at whole multiples of `cell`.
+struct FrameSums {
+    ib0: i64,
+    kb0: i64,
+    nx: usize,
+    nz: usize,
+    cell: f64,
+    sum: Vec<f64>,
+    count: Vec<u32>,
+}
+
+impl FrameSums {
+    fn new(bounds: [f64; 4], cell: f64, to_local: &(dyn Fn([f64; 2]) -> [f64; 2] + Sync)) -> Result<FrameSums, String> {
+        // The bounds' outline in the frame, every 100th of a side.
+        let (mut lo, mut hi) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
+        for k in 0..=100 {
+            let f = k as f64 / 100.0;
+            for u in [[bounds[0] + (bounds[2] - bounds[0]) * f, bounds[1]], [bounds[0] + (bounds[2] - bounds[0]) * f, bounds[3]], [bounds[0], bounds[1] + (bounds[3] - bounds[1]) * f], [bounds[2], bounds[1] + (bounds[3] - bounds[1]) * f]] {
+                let p = to_local(u);
+                lo = [lo[0].min(p[0]), lo[1].min(p[1])];
+                hi = [hi[0].max(p[0]), hi[1].max(p[1])];
+            }
+        }
+        let (ib0, ib1) = ((lo[0] / cell).ceil() as i64, (hi[0] / cell).floor() as i64);
+        let (kb0, kb1) = ((lo[1] / cell).ceil() as i64, (hi[1] / cell).floor() as i64);
+        if ib1 <= ib0 || kb1 <= kb0 {
+            return Err("lidar tiles: the window is smaller than a cell".into());
+        }
+        let (nx, nz) = ((ib1 - ib0 + 1) as usize, (kb1 - kb0 + 1) as usize);
+        Ok(FrameSums { ib0, kb0, nx, nz, cell, sum: vec![0.0; nx * nz], count: vec![0; nx * nz] })
+    }
+
+    /// A part's sums added to the nodes inside the frame grid.
+    fn add(&mut self, part: &Part) {
+        for k in 0..part.nk {
+            let kg = part.k0 + k as i64 - self.kb0;
+            if kg < 0 || kg >= self.nz as i64 {
+                continue;
+            }
+            for i in 0..part.nx {
+                let ig = part.i0 + i as i64 - self.ib0;
+                if ig < 0 || ig >= self.nx as i64 {
+                    continue;
+                }
+                let (src, dst) = (k * part.nx + i, kg as usize * self.nx + ig as usize);
+                self.sum[dst] += part.sum[src];
+                self.count[dst] += part.count[src];
+            }
+        }
+    }
+
+    /// The nodes' means (NaN where no cell fell).
+    fn grid(self) -> LocalGrid {
+        let h: Vec<f64> = self.sum.iter().zip(&self.count).map(|(s, &c)| if c > 0 { s / c as f64 } else { f64::NAN }).collect();
+        LocalGrid { x0: self.ib0 as f64 * self.cell, z0: self.kb0 as f64 * self.cell, cell: self.cell, nx: self.nx, nz: self.nz, h }
+    }
+}
+
+/// Source rows per piece of `grid_frame`'s work (a fixed number: the sums, added piece by
+/// piece in order, do not depend on the number of threads).
+const GRID_BAND: usize = 64;
+
+/// A regular UTM grid (node (i, k) at E = `g.e0 + i g.cell`, N = `g.n0 - k g.cell`; NaN:
+/// no data) block-averaged onto `cell` m nodes of a local frame over the outline of `bounds`,
+/// by `load_frame`'s rule: a node's value is the plain mean of the source nodes whose
+/// positions fall in the `cell` x `cell` square round it, no data when none does. For the
+/// geographic lidar tiles, whose pixels are a nearest-neighbour copy of such a grid: the
+/// grid recovered from them (`Mosaic::reconstruct`) is the lidar's own cells. With source
+/// nodes as far apart as the frame's (2 m both), a square holds one on average, none or
+/// two where the frame, turned and scaled a little against the grid, lets one fall
+/// outside or a second in: the empty nodes are holes, filled as any lidar hole.
+pub fn grid_frame(g: &UtmGrid, bounds: [f64; 4], cell: f64, to_local: &(dyn Fn([f64; 2]) -> [f64; 2] + Sync)) -> Result<LocalGrid, String> {
+    let mut acc = FrameSums::new(bounds, cell, to_local)?;
+    let bands = g.nz.div_ceil(GRID_BAND);
+    let threads = std::thread::available_parallelism().map_or(4, |n| n.get()).clamp(1, 16);
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let done: std::sync::Mutex<Vec<(usize, Part)>> = std::sync::Mutex::new(Vec::new());
+    // (a node's position exactly every 10 m along its row and linearly between, as
+    // `block_sums_local` places a tile's cells)
+    let every = ((10.0 / g.cell).round() as usize).max(1);
+    let node = |v: f64| (v / cell + 0.5).floor() as i64;
+    std::thread::scope(|sc| {
+        for _ in 0..threads {
+            sc.spawn(|| loop {
+                let b = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                if b >= bands {
+                    break;
+                }
+                let (r0, r1) = (b * GRID_BAND, ((b + 1) * GRID_BAND).min(g.nz));
+                let (n_top, n_bot) = (g.n0 - r0 as f64 * g.cell, g.n0 - (r1 - 1) as f64 * g.cell);
+                let (e_l, e_r) = (g.e0, g.e0 + (g.nx - 1) as f64 * g.cell);
+                let corners = [[e_l, n_top], [e_r, n_top], [e_l, n_bot], [e_r, n_bot]].map(|u| to_local(u));
+                let i0 = corners.iter().map(|p| node(p[0])).min().unwrap() - 1;
+                let i1 = corners.iter().map(|p| node(p[0])).max().unwrap() + 1;
+                let k0 = corners.iter().map(|p| node(p[1])).min().unwrap() - 1;
+                let k1 = corners.iter().map(|p| node(p[1])).max().unwrap() + 1;
+                let (nx, nk) = ((i1 - i0 + 1) as usize, (k1 - k0 + 1) as usize);
+                let mut sum = vec![0.0; nx * nk];
+                let mut count = vec![0u32; nx * nk];
+                let mut xs = vec![[0.0f64; 2]; g.nx];
+                for r in r0..r1 {
+                    let n = g.n0 - r as f64 * g.cell;
+                    let mut c = 0;
+                    loop {
+                        let d = (c + every).min(g.nx - 1);
+                        let a = to_local([g.e0 + c as f64 * g.cell, n]);
+                        let bb = to_local([g.e0 + d as f64 * g.cell, n]);
+                        for (j, x) in xs.iter_mut().enumerate().take(d + 1).skip(c) {
+                            let t = if d > c { (j - c) as f64 / (d - c) as f64 } else { 0.0 };
+                            *x = [a[0] + (bb[0] - a[0]) * t, a[1] + (bb[1] - a[1]) * t];
+                        }
+                        if d >= g.nx - 1 {
+                            break;
+                        }
+                        c = d;
+                    }
+                    for (col, p) in xs.iter().enumerate() {
+                        let v = g.h[r * g.nx + col];
+                        if v.is_finite() && v > -1000.0 {
+                            let (i, k) = ((node(p[0]) - i0) as usize, (node(p[1]) - k0) as usize);
+                            sum[k * nx + i] += v;
+                            count[k * nx + i] += 1;
+                        }
+                    }
+                }
+                done.lock().unwrap().push((b, Part { i0, k0, nx, nk, sum, count, file: String::new() }));
+            });
+        }
+    });
+    let mut done = done.into_inner().unwrap();
+    done.sort_by_key(|d| d.0);
+    for (_, part) in &done {
+        acc.add(part);
+    }
+    Ok(acc.grid())
 }
 
 #[cfg(test)]

@@ -305,6 +305,59 @@ pub(crate) mod tests {
         [b[0], b[1], 0, 0]
     }
 
+    /// A little-endian float GeoTIFF of one strip: `w` x `h` pixels `data` (row 0 north),
+    /// pixel size `px` (x, y) and the north-west corner of pixel (0, 0) at `corner` (x, y):
+    /// a geographic tile as the national lidar's, for tests.
+    pub fn geotiff(w: usize, h: usize, data: &[f32], px: [f64; 2], corner: [f64; 2]) -> Vec<u8> {
+        assert_eq!(data.len(), w * h);
+        let mut out: Vec<u8> = b"II".to_vec();
+        out.extend_from_slice(&42u16.to_le_bytes());
+        out.extend_from_slice(&0u32.to_le_bytes());
+        let data_at = out.len() as u32;
+        for v in data {
+            out.extend_from_slice(&v.to_le_bytes());
+        }
+        let pix_at = out.len() as u32;
+        for v in [px[0], px[1], 0.0] {
+            out.extend_from_slice(&v.to_le_bytes());
+        }
+        let tie_at = out.len() as u32;
+        for v in [0.0, 0.0, 0.0, corner[0], corner[1], 0.0] {
+            out.extend_from_slice(&v.to_le_bytes());
+        }
+        let nodata_at = out.len() as u32;
+        out.extend_from_slice(b"-9999\0");
+        if out.len() % 2 == 1 {
+            out.push(0);
+        }
+        let ifd = out.len() as u32;
+        out[4..8].copy_from_slice(&ifd.to_le_bytes());
+        let short = |v: u16| pad2(v.to_le_bytes());
+        let entries: Vec<(u16, u16, u32, [u8; 4])> = vec![
+            (256, 4, 1, (w as u32).to_le_bytes()),
+            (257, 4, 1, (h as u32).to_le_bytes()),
+            (258, 3, 1, short(32)),
+            (259, 3, 1, short(1)),
+            (273, 4, 1, data_at.to_le_bytes()),
+            (277, 3, 1, short(1)),
+            (278, 4, 1, (h as u32).to_le_bytes()),
+            (279, 4, 1, ((w * h * 4) as u32).to_le_bytes()),
+            (339, 3, 1, short(3)),
+            (33550, 12, 3, pix_at.to_le_bytes()),
+            (33922, 12, 6, tie_at.to_le_bytes()),
+            (42113, 2, 6, nodata_at.to_le_bytes()),
+        ];
+        out.extend_from_slice(&(entries.len() as u16).to_le_bytes());
+        for (tag, typ, cnt, val) in entries {
+            out.extend_from_slice(&tag.to_le_bytes());
+            out.extend_from_slice(&typ.to_le_bytes());
+            out.extend_from_slice(&cnt.to_le_bytes());
+            out.extend_from_slice(&val);
+        }
+        out.extend_from_slice(&0u32.to_le_bytes());
+        out
+    }
+
     #[test]
     fn reads_tiny_tiled_float_tiff() {
         for le in [true, false] {

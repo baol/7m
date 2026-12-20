@@ -676,6 +676,16 @@ window, at most 8.6 km from its corners.
   so the world's ground is resampled once less than `busa`'s, whose nodes lie at odd
   metres in its frame. *Built in step 2: `ascgrid::load_frame`; a cell centre is placed
   exactly every 10 m along its row and linearly between.*
+- **The geographic lidar** (the coast road's: GeoTIFF pixels of 0.00002 deg, a nearest-
+  neighbour copy of a 2 m UTM grid). The UTM grid is recovered as the UTM bake recovers
+  it (`Mosaic::lattice`, `Mosaic::reconstruct`: the same nodes), and its nodes are the
+  lidar's cells: each frame node is the plain mean of the grid nodes whose positions fall
+  in its 2 x 2 m square, by the same rule. With source nodes as far apart as the frame's,
+  a square holds one on average and now and then none (the frame is turned about half a
+  degree against the grid there): those are holes, filled as any lidar hole. A surface
+  model on the same grid takes the same nodes; otherwise it is sampled bicubically at
+  them. *Built: `ascgrid::grid_frame`, `bake::input::read_lidar_geotiff_frame`; in the
+  test's synthetic tile 47 of 72 865 nodes are holes.*
 - **The window's corners.** The lidar window is a UTM square, turned in the frame; the
   slivers of the frame's grid outside it (4 % of its nodes at the Busa) are filled as the
   baker fills any lidar hole: the Copernicus model, with the lidar's difference from it
