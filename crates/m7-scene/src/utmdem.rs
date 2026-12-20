@@ -189,45 +189,45 @@ pub fn resample(posts: &[Posts], frame: &LocalFrame, x0: f64, z0: f64, cell: f64
     let threads = std::thread::available_parallelism().map_or(4, |n| n.get()).clamp(1, 16);
     let next = std::sync::atomic::AtomicUsize::new(0);
     {
-    let chunks: Vec<std::sync::Mutex<&mut [f64]>> = h.chunks_mut(BAND * nx).map(std::sync::Mutex::new).collect();
-    std::thread::scope(|sc| {
-        for _ in 0..threads {
-            sc.spawn(|| {
-                let mut us = vec![[0.0f64; 2]; nx];
-                loop {
-                    let b = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                    if b >= chunks.len() {
-                        break;
-                    }
-                    let mut out = chunks[b].lock().unwrap();
-                    for kk in 0..out.len() / nx {
-                        let z = z0 + (b * BAND + kk) as f64 * cell;
-                        for f in posts {
-                            let mut i = 0;
-                            loop {
-                                let j = (i + EXACT_EVERY).min(nx - 1);
-                                let a = place([x0 + i as f64 * cell, z], f.zone);
-                                let c = place([x0 + j as f64 * cell, z], f.zone);
-                                for (t, u) in us.iter_mut().enumerate().take(j + 1).skip(i) {
-                                    let s = if j > i { (t - i) as f64 / (j - i) as f64 } else { 0.0 };
-                                    *u = [a[0] + (c[0] - a[0]) * s, a[1] + (c[1] - a[1]) * s];
+        let chunks: Vec<std::sync::Mutex<&mut [f64]>> = h.chunks_mut(BAND * nx).map(std::sync::Mutex::new).collect();
+        std::thread::scope(|sc| {
+            for _ in 0..threads {
+                sc.spawn(|| {
+                    let mut us = vec![[0.0f64; 2]; nx];
+                    loop {
+                        let b = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        if b >= chunks.len() {
+                            break;
+                        }
+                        let mut out = chunks[b].lock().unwrap();
+                        for kk in 0..out.len() / nx {
+                            let z = z0 + (b * BAND + kk) as f64 * cell;
+                            for f in posts {
+                                let mut i = 0;
+                                loop {
+                                    let j = (i + EXACT_EVERY).min(nx - 1);
+                                    let a = place([x0 + i as f64 * cell, z], f.zone);
+                                    let c = place([x0 + j as f64 * cell, z], f.zone);
+                                    for (t, u) in us.iter_mut().enumerate().take(j + 1).skip(i) {
+                                        let s = if j > i { (t - i) as f64 / (j - i) as f64 } else { 0.0 };
+                                        *u = [a[0] + (c[0] - a[0]) * s, a[1] + (c[1] - a[1]) * s];
+                                    }
+                                    if j >= nx - 1 {
+                                        break;
+                                    }
+                                    i = j;
                                 }
-                                if j >= nx - 1 {
-                                    break;
-                                }
-                                i = j;
-                            }
-                            for (v, u) in out[kk * nx..(kk + 1) * nx].iter_mut().zip(&us) {
-                                if !v.is_finite() {
-                                    *v = f.sample(u[0], u[1]);
+                                for (v, u) in out[kk * nx..(kk + 1) * nx].iter_mut().zip(&us) {
+                                    if !v.is_finite() {
+                                        *v = f.sample(u[0], u[1]);
+                                    }
                                 }
                             }
                         }
                     }
-                }
-            });
-        }
-    });
+                });
+            }
+        });
     }
     h
 }
@@ -301,6 +301,15 @@ mod tests {
     }
 
     fn load_all_posts(data: &[f32], w: usize, h: usize, corner: [f64; 2], cell: f64) -> Posts {
-        Posts { file: String::new(), zone: 32, e0: corner[0] + 0.5 * cell, n0: corner[1] - 0.5 * cell, cell, nx: w, nz: h, h: data.iter().map(|&v| if v == -9999.0 { f32::NAN } else { v }).collect() }
+        Posts {
+            file: String::new(),
+            zone: 32,
+            e0: corner[0] + 0.5 * cell,
+            n0: corner[1] - 0.5 * cell,
+            cell,
+            nx: w,
+            nz: h,
+            h: data.iter().map(|&v| if v == -9999.0 { f32::NAN } else { v }).collect(),
+        }
     }
 }
