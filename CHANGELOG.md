@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- The status line is rearranged: it names the car, then its engine, what the car
+  carries that matters while driving it (gearbox assist, tyres, roof, the 4x4 lever, from
+  the car's own list), the input, **aids ON / OFF**, and **changed:** when setup values,
+  the flex view or the body view are not at their defaults. Camera, flex and body are no
+  longer listed every time, and the frame-rate line drops the real-time factor. The line
+  is written only when it changes.
+- Top right: the scene's line says which scene pack its file is (or **own bake**) and its
+  format version; on the world scene, whether its bricks come online, from a cached copy
+  or from a folder.
+- The minimap has a compass: a red and white needle in its bottom-right corner, red to
+  the north.
+- The bottom-right panel adds the lateral and longitudinal g in figures, the ground under
+  each tyre, and the drift angle and yaw rate.
 - Scene pack 5 (both scenes rebaked from ce82337, the `scenes-5` release): open shelters stand on posts under their own roof,
   at its corners and every 8 m or less along its edges, no longer at the corners of a
   rectangle round it (an L-shaped canopy had posts in the street and in the house); a

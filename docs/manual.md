@@ -1159,18 +1159,35 @@ driven street.)
   lever resting in neutral (see [The city car's gearbox](#the-city-cars-gearbox)).
 - Bottom centre: throttle, brake and handbrake as the car gets them (after input shaping),
   and the steering.
-- Bottom right: the g-g dot (acceleration up, right turn right) and the four tyre loads,
-  coloured green to red by how much each tyre slides, with the frame's twist (not on the
-  iPad, see [Touch (iPad)](#touch-ipad)).
-- Top line: engine (with the engine key on the roadster), the 4x4 lever on the hatchback
-  (**4x4 in** / **4x4 out**, with its key), camera, flex, body, input device and aids, and
-  tags while they apply:
-  **SLIDE** (the rear axle slides, above 15 km/h), **CONTACT** (the car touches an
-  obstacle), **SCRAPE** (the underbody touches the ground), **PAUSED**. Top right: frame
-  rate and physics rate; on a road scene also the kilometre along the route and the next
-  place.
+- Bottom right (not on the iPad, see [Touch (iPad)](#touch-ipad)): the g-g dot
+  (acceleration up, right turn right) with the lateral and longitudinal g in figures under
+  it; the four tyre loads, coloured green to red by how much each tyre slides, each with
+  the ground under it (**paved**, **gravel**, **grass**, **earth**, **sand**, **mud** and
+  the like, **air** when the wheel is off the ground); the body's drift angle (the angle
+  between where the car points and where it goes, plus when it goes to the right of where
+  it points) and its yaw rate (plus turning left), so a car sliding through a right-hand
+  bend reads both minus;
+  and the frame's twist. In a replay they show the recorded car.
+- Top line, in this order: the car's name; the engine (with its key where the car has
+  more than one); what the car carries that matters while driving it, from the car's own
+  list: the gearbox assist (**gears**), the tyres (**tyres**), the roof (**roof**, with its
+  key), the 4x4 lever (**4x4 in** / **4x4 out**, with its key); the input device; the
+  aids (**aids ON** / **aids OFF**, left out with a wheel, which has none); **changed:**
+  with what is not at its default when anything is: the number of setup values changed
+  from the car's defaults (the drawer's "Changed from default"), and on the PC the frame
+  flex view (**flex x20**) and the body view; then tags while they apply: **PAUSED**,
+  **CONTACT** (the car touches an obstacle), **SCRAPE** (the underbody touches the
+  ground), **SLIDE** (the rear axle slides, above 15 km/h); and **H help** on the PC.
+  The usual line of every car fits on one line in a window 1280 pixels wide.
+- Top right: frame rate and physics rate. On a scene read from a file, the scene, the
+  scene pack it belongs to (**pack 5**; **own bake** for a file that is not the release's)
+  and its file format (**format v9**); on the world scene (a beta), where its bricks come
+  from (**online**, **offline: cached copy** when the network did not answer, **from a
+  folder**) and their format. On a road scene also the kilometre along the route and the
+  next place.
 - Top right, below them: the minimap, the ground seen from straight above the car with
-  the car's heading up; the yellow arrow in the middle is the car. It turns with the car
+  the car's heading up; the yellow arrow in the middle is the car. The compass in its
+  bottom-right corner is a needle whose red end points north. It turns with the car
   and is redrawn 20 times a second (the 3D view keeps its own frame rate). U
   (remappable, **minimap near / wide / off** in the Keyboard tab) or the gamepad's D-pad
   right steps it through near (400 m from edge to edge), wide (1200 m) and off; every
@@ -1428,8 +1445,9 @@ same button says 4x4 and moves the lever.
 
 The HUD is scaled to the screen's height and kept clear of the controls and of the strip
 the system keeps for itself (the home bar); the g-g and tyre panel and the minimap are
-left out on the iPad. Frame flex and body view have no button and are left off the status line, which
-shows no key letters there; the setup drawer is not there (no setup tuning, Controller or
+left out on the iPad. Frame flex and body view have no button and are left out of the
+status line's **changed:** item, and the line shows no key letters and no **H help**
+there; the setup drawer is not there (no setup tuning, Controller or
 Keyboard tab on the iPad).
 
 **The touch menu** (MENU, or a controller's Menu button) pauses the game while it is open.

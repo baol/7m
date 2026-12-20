@@ -186,6 +186,20 @@ pub struct View {
     pub sliding: bool,
 }
 
+impl View {
+    /// Wheel `i`'s contact with the ground in the world, for a wheel of `radius` [m]: the
+    /// replayed wheel's centre (the chassis' world position plus the wheel's offset from
+    /// it) `radius` below it (the ground under a replayed wheel: its sound, the HUD's word).
+    pub fn wheel_contact(&self, i: usize, radius: f64) -> [f64; 3] {
+        let d = self.wheels[i].p - self.chassis.p;
+        [
+            self.world[0] + d.x as f64,
+            self.world[1] + d.y as f64 - radius,
+            self.world[2] + d.z as f64,
+        ]
+    }
+}
+
 /// Shortest-arc normalised interpolation of unit quaternions (q and -q are the same
 /// rotation, so the hemisphere is matched first).
 pub fn slerp(a: Quat, b: Quat, s: f32) -> Quat {

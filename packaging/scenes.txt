@@ -9,3 +9,10 @@ base = https://github.com/baol/7m/releases/download/scenes-5
 cc9f5f1b534d6a767d790017352441517077304f05748124934f8790475dc90c  busa.m7scene
 942330c453f551aa59d402162d48dddf2677dd5311a11c73329d8e87cc9b0c63  tusa-cefalu.m7scene
 0c3a53a0b517166163dd57a9b4ffe608e6bb3bff54d7e8f0e8bb8e24666a3100  tusa-cefalu.parking.json
+
+# The game names the pack it reads (the HUD's scene readout) by each scene file's own
+# checksum, its last 8 bytes (FNV-1a 64, little-endian), listed here as
+# "fnv1a PACK SUM  FILE". A new pack adds its files' lines and keeps the older ones; the
+# sum: od -An -tx8 -j $(( $(wc -c < F) - 8 )) F
+fnv1a 5 c52ea8c701ad0ee9  busa.m7scene
+fnv1a 5 647d90fa00f3c296  tusa-cefalu.m7scene

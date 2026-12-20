@@ -1369,18 +1369,12 @@ fn replay_inputs(
     let mut slip = [WheelSlip::default(); 4];
     let mut ground = [WheelGround::default(); 4];
     for i in 0..4 {
-        // The wheel's world position: the chassis' plus the wheel's offset from it.
-        let d = r.wheels[i].p - r.chassis.p;
         let radius = if i < 2 {
             p.tyre_front.radius
         } else {
             p.tyre_rear.radius
         };
-        let (x, y, z) = (
-            r.world[0] + d.x as f64,
-            r.world[1] + d.y as f64 - radius,
-            r.world[2] + d.z as f64,
-        );
+        let [x, y, z] = r.wheel_contact(i, radius);
         let feel = crate::feel::at(sim, x, z, y);
         st.place(i, x, z, feel);
         st.mix[i].step(feel, dt);
