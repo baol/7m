@@ -593,15 +593,6 @@ pub fn buildings(lm: &Landmarks, t: &SceneTerrain, out: &mut Vec<Building>) -> V
     // the low tile roof hidden behind it (drawn flat); its footprint pulled in until clear
     // of the street's formation.
     let front = [[9979.2, 1107.5], [9987.7, 1133.5], [9975.5, 1137.2], [9967.9, 1111.9]];
-    let clear_of_streets = |fp: &[P2]| {
-        (0..fp.len()).all(|i| {
-            let (a, b) = (fp[i], fp[(i + 1) % fp.len()]);
-            (0..=20).all(|j| {
-                let f = j as f64 / 20.0;
-                t.formation_gap(a[0] + f * (b[0] - a[0]), a[1] + f * (b[1] - a[1])) > 0.6
-            })
-        })
-    };
     let mut seafront = false;
     // (its south end, where the street's turning circle touches it, cut back as needed)
     let along = [(front[0][0] - front[1][0]) / line::dist(front[0], front[1]), (front[0][1] - front[1][1]) / line::dist(front[0], front[1])];
@@ -612,7 +603,7 @@ pub fn buildings(lm: &Landmarks, t: &SceneTerrain, out: &mut Vec<Building>) -> V
         }
         ccw(&mut fp);
         let fp = inset_poly(&fp, 0.5);
-        if clear_of_streets(&fp) {
+        if clear_of_streets(t, &fp) {
             let mut b = building(t, fp, 0.0, roof::RESTAURANT, 2.2, 0.0, [196, 156, 98], [178, 94, 62]);
             b.height = (13.4 - b.floor).max(7.0);
             add.push(b);
@@ -730,7 +721,7 @@ pub fn buildings(lm: &Landmarks, t: &SceneTerrain, out: &mut Vec<Building>) -> V
     // boulders along the top of the beach in front of it as sea defence.
     let mut pergola = PERGOLA.to_vec();
     ccw(&mut pergola);
-    if clear_of_streets(&pergola) {
+    if pergola_stands(t) {
         let (ridge, _) = long_edge(&pergola);
         add.push(building(t, pergola, 2.9, roof::SHELTER, 0.15, ridge, [64, 58, 50], [92, 80, 62]));
         rep.push("seafront: the restaurant's pergola terrace off the sandstone building's sea end".to_string());
@@ -1361,6 +1352,23 @@ pub fn places(lm: &Landmarks, t: &SceneTerrain) -> Vec<Place> {
 /// simplified to its four corners).
 const PERGOLA: [P2; 4] = [[9968.9, 1089.6], [9981.4, 1098.5], [9979.0, 1102.6], [9966.0, 1094.6]];
 
+/// Whether a footprint keeps 0.6 m clear of every street's formation, along each edge.
+fn clear_of_streets(t: &SceneTerrain, fp: &[P2]) -> bool {
+    (0..fp.len()).all(|i| {
+        let (a, b) = (fp[i], fp[(i + 1) % fp.len()]);
+        (0..=20).all(|j| {
+            let f = j as f64 / 20.0;
+            t.formation_gap(a[0] + f * (b[0] - a[0]), a[1] + f * (b[1] - a[1])) > 0.6
+        })
+    })
+}
+
+/// Whether the restaurant's pergola is built: clear of the streets (`buildings`). Its
+/// tables (`props`) stand only under a pergola that is.
+fn pergola_stands(t: &SceneTerrain) -> bool {
+    clear_of_streets(t, &PERGOLA)
+}
+
 /// The restaurant's tables under its pergola: two rows along its length, 2.4 m apart and
 /// 1.3 m in from its edges (an estimate: the map marks no seating; the spacing of a
 /// terrace's tables for four), on the ground under each.
@@ -1442,7 +1450,7 @@ pub fn props(lm: &Landmarks, t: &SceneTerrain, camping: Option<usize>) -> (Vec<P
         out.push(Prop { kind: prop::BOAT, p: [p[0], t.sea_level(), p[1]], yaw, value: 4.0 + (k % 4) as f32 });
         n_moored += 1;
     }
-    let tables = pergola_tables(t);
+    let tables = if pergola_stands(t) { pergola_tables(t) } else { Vec::new() };
     let n_tables = tables.len();
     out.extend(tables);
     let rep = vec![format!("fishing boats: {beached} beached, {n_moored} moored; camping sign: {}; {n_tables} tables under the restaurant's pergola", if camping.is_some() { "by the SS113 at its entrance" } else { "none (no place)" })];
