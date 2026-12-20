@@ -19,6 +19,20 @@ pub struct S2Frame {
     pub ez: [f64; 3],
 }
 
+/// The Busa's world frame (45.885 N, 10.842 E) as fixed numbers, recorded on
+/// aarch64-apple-darwin: the cross-machine checksum (`table_checksum`) starts from these, not
+/// from `Tangent::new`, whose `sin` and `cos` come from the platform's maths library and may
+/// differ in the last bit between systems. The game reads the frame stored in the objects,
+/// so the cells it names are the same everywhere.
+pub fn busa_frame_fixed() -> S2Frame {
+    let b = |v: [u64; 3]| v.map(f64::from_bits);
+    S2Frame {
+        p0: b([0x3fe5_e0aa_a594_953e, 0x3fc0_c28f_2450_994e, 0x3fe6_f965_deee_f59e]),
+        ex: b([0xbe5f_9c95_ad62_b50f, 0x3e84_a1d0_5207_54c9, 0x0000_0000_0000_0000]),
+        ez: b([0x3e7d_b8dc_694c_5c3b, 0x3e56_c4ff_33b8_7542, 0xbe7d_5771_ea2a_31e7]),
+    }
+}
+
 fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
@@ -169,8 +183,10 @@ mod tests {
     #[test]
     fn same_numbers_everywhere() {
         // A checksum of 10,000 cells from plain arithmetic, the same on every machine
-        // (the wasm32 build prints it with `cargo run --example s2_table`).
-        let (_, f) = busa();
+        // (the wasm32 build prints it with `cargo run --example s2_table`), from the
+        // frame's fixed numbers (`busa_frame_fixed`), which are the ones `Tangent::new` gives
+        // on the machine the checksum was recorded on.
+        let f = busa_frame_fixed();
         assert_eq!(table_checksum(&f), TABLE_CHECKSUM);
     }
 
@@ -204,3 +220,4 @@ pub fn table_checksum(f: &S2Frame) -> u64 {
     }
     h
 }
+
