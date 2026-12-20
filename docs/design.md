@@ -3217,7 +3217,10 @@ reach of the side roads).
 - **Retaining walls.** Where the bare-earth ground 2.5 m beyond the formation edge is
   1.5 m or more above the road edge and rises at least 0.75 per metre between 0.5 and
   2.5 m (a 2 m model smears a vertical face to about that), over 8 m or more (gaps up to
-  5 m closed): a wall at the formation edge, its top level with the ground behind it.
+  5 m closed): a wall at the formation edge, its top level with the ground behind it
+  (the lidar's ground 2.5 m behind, at least 1 m and at most 8 m over the edge), so the
+  earth drawn from its top meets the ground held without a rim (the strip between Via San
+  Giovanni Bosco and the SS113 at Cefalù rises to the SS113's level and no higher).
   The wall goes on where its cut is still held (`terrain::wall_weights`,
   `SceneTerrain::taper_walls`, baked with the other walls): through gaps of up to 12 m
   between two walls (`WALL_BRIDGE`: a vertical cut, no slot of eased ground between two
