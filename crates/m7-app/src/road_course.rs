@@ -158,16 +158,24 @@ pub const MIN_GAP: f64 = 1000.0;
 /// [m] (a choice: a car run wide onto the shoulder still crosses it; a parallel street is
 /// farther out, and a run that misses a line has left the route).
 pub const LINE_PAST: f64 = 8.0;
-/// The restart key puts the car this far before the start line [m] (a choice: a
-/// standing start, the car rolling over the line a few metres after setting off).
+/// The start box's middle and the car's home in it (the restart key, `--at lampare`, the
+/// scene's own start) lie this far before the start line [m] (as the Scrub Loop's: its
+/// 6 m box ends 12 m before its line, a standing start rolling over the line a few
+/// metres after setting off).
 pub const HOME_BACK: f64 = 15.0;
+/// The start box's side [m] (as the lot's challenges': 6 m by 6 m).
+pub const BOX_SIDE: f64 = 6.0;
+/// The start box's outer sides keep this far inside the asphalt's edges [m] (a choice:
+/// on the carriageway, clear of the verge, with the edge line's width to spare).
+pub const BOX_EDGE_IN: f64 = 0.3;
 /// The run goes on while the car is within this distance of the route's centre line [m]
 /// (a choice: the road's width, its verges and a lay-by or a forecourt beside it);
 /// farther for `course_run::OUT_S`, it ends.
 pub const OFF_ROUTE: f64 = 60.0;
-/// The HUD shows the run's panel before the start only this near the start line [m] (a
-/// choice: covers the scene's own start, 0.2 km before the line, and the town above).
-pub const SHOW_BEFORE: f64 = 1500.0;
+/// Before a start the HUD shows the run's panel only this near the start box [m] (a
+/// choice: the box and a few car lengths around it, as the loop's panel shows on the
+/// loop's own ground).
+pub const SHOW_NEAR: f64 = 40.0;
 
 /// Route hints: a side road's end within this of the route's formation edge meets the
 /// route [m] (a choice: a junction's mapped end lies on the route's centre line or in its
@@ -350,10 +358,7 @@ pub fn version_of(scene: &Scene, start: &Point, splits: &[Point], finish: &Point
 /// Station on the route of a mark, if found: (station, how far off the route the thing
 /// itself is [m]).
 pub fn find(scene: &Scene, t: &SceneTerrain, f: Find) -> Result<f64, String> {
-    let frame = m7_scene::geo::LocalFrame {
-        origin: scene.origin_utm,
-        zone: scene.zone,
-    };
+    let frame = m7_scene::geo::LocalFrame::utm(scene.origin_utm, scene.zone);
     let on_route = |p: [f64; 2]| t.nearest_on(0, p[0], p[1]).map(|(s, d, _)| (s, d.abs()));
     match f {
         Find::Place(name) => scene
@@ -618,6 +623,8 @@ pub fn course(r: &Resolved, t: &SceneTerrain) -> crate::courses::Course {
         });
     }
     let (hp, yaw, _) = home(t, r);
+    let (bc, box_yaw) = box_middle(t, r);
+    let h = 0.5 * BOX_SIDE;
     Course {
         place: Place::Coast,
         bounds: [f64::MIN, f64::MAX, f64::MIN, f64::MAX],
@@ -629,9 +636,9 @@ pub fn course(r: &Resolved, t: &SceneTerrain) -> crate::courses::Course {
         cones: Vec::new(),
         cone_offset: 0,
         home: (hp, yaw),
-        // (No start box: the line starts the clock, `Course::one_way`; a box of no size
-        // that holds no point.)
-        start_box: [f64::NAN; 4],
+        // (The box turned with the road, `box_yaw`.)
+        start_box: [bc[0] - h, bc[0] + h, bc[1] - h, bc[1] + h],
+        box_yaw,
         // (No R spots on the road: the reset key resets in place there.)
         spots: Vec::new(),
         obstacles: Vec::new(),
@@ -640,25 +647,52 @@ pub fn course(r: &Resolved, t: &SceneTerrain) -> crate::courses::Course {
     }
 }
 
-/// `--at lampare` and the restart key: the car `HOME_BACK` before the start line, in the
-/// right-hand lane of the route for the run's way, facing it: (x, z), yaw, the road's
-/// level there (`Sim::teleport_level`).
+/// `--at lampare`, the restart key and the scene's own start: the car in the start box,
+/// `HOME_BACK` before the start line, in the right-hand lane of the route for the run's
+/// way, facing it: (x, z), yaw, the road's level there (`Sim::teleport_level`).
 pub fn home(t: &SceneTerrain, r: &Resolved) -> ([f64; 2], f64, f64) {
     let s = r.start.s - r.dir * HOME_BACK;
-    let ss = t.samples(0);
-    let smp = &ss[(s.round().max(0.0) as usize).min(ss.len() - 1)];
-    let d = if r.dir > 0.0 {
+    let (p, yaw, level) = t.road_point(0, s, lane(t, r, s));
+    (p, heading(yaw, r), level)
+}
+
+/// The right-hand lane's middle for the run's way at station `s`: its offset from the
+/// route's centre line [m] (negative: left of the route's own direction).
+fn lane(t: &SceneTerrain, r: &Resolved, s: f64) -> f64 {
+    let smp = sample(t, s);
+    if r.dir > 0.0 {
         crate::scene::lane_offset(smp)
     } else {
         -m7_scene::bake::lane_offset_left(smp)
-    };
-    let (p, yaw, level) = t.road_point(0, s, d);
-    let yaw = if r.dir < 0.0 {
+    }
+}
+
+/// The route's sample at station `s`.
+fn sample(t: &SceneTerrain, s: f64) -> &m7_scene::format::RoadSample {
+    let ss = t.samples(0);
+    &ss[(s.round().max(0.0) as usize).min(ss.len() - 1)]
+}
+
+/// The road's heading `yaw` turned to the run's way.
+fn heading(yaw: f64, r: &Resolved) -> f64 {
+    if r.dir < 0.0 {
         yaw + std::f64::consts::PI
     } else {
         yaw
-    };
-    (p, yaw, level)
+    }
+}
+
+/// The start box's middle (x, z) and its turn (the road's heading for the run's way):
+/// `HOME_BACK` before the start line, across the road over the home's lane, moved
+/// towards the centre line as far as its outer side needs to keep `BOX_EDGE_IN` inside
+/// the asphalt (a lane is narrower than the box: it reaches over the centre line).
+pub fn box_middle(t: &SceneTerrain, r: &Resolved) -> ([f64; 2], f64) {
+    let s = r.start.s - r.dir * HOME_BACK;
+    let d = lane(t, r, s);
+    let edge = sample(t, s).hw[usize::from(d > 0.0)];
+    let d = d.signum() * d.abs().min(edge - BOX_EDGE_IN - 0.5 * BOX_SIDE).max(0.0);
+    let (p, yaw, _) = t.road_point(0, s, d);
+    (p, heading(yaw, r))
 }
 
 /// The start names `--at` knows on this scene (the course's start).

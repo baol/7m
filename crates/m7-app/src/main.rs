@@ -85,6 +85,11 @@ mod alloc_count {
 // (No HID on the web or iOS.)
 #[cfg_attr(any(target_arch = "wasm32", target_os = "ios"), allow(dead_code))]
 mod ffb;
+mod globe;
+mod globe_jump;
+mod globe_shot;
+mod globe_top;
+mod globe_world;
 mod ground_look;
 mod help;
 mod hud;
@@ -156,6 +161,11 @@ mod village;
 mod web;
 mod wheel;
 mod world;
+mod world_bake;
+mod world_fetch;
+mod world_merge;
+mod world_store;
+mod world_view;
 
 use bevy::prelude::*;
 use bevy::render::view::screenshot::{save_to_disk, ScreenshotCaptured};
@@ -421,6 +431,51 @@ fn run(args: Vec<String>) {
             std::env::temp_dir().join(format!("m7-selftest-{}", std::process::id())),
         );
     }
+    if let Some(i) = args.iter().position(|a| a == "--check-world") {
+        match world_bake::check_folder(std::path::Path::new(&args[i + 1])) {
+            Ok(c) => println!("{c}"),
+            Err(e) => {
+                eprintln!("7m: {e}");
+                std::process::exit(1);
+            }
+        }
+        return;
+    }
+    if let Some(i) = args.iter().position(|a| a == "--merge-world") {
+        // An area's baked folder put into a folder of other areas (`world_merge`); no window.
+        let into = args.iter().position(|a| a == "--merge-into").map(|k| args[k + 1].as_str());
+        let only = args.iter().any(|a| a == "--directories-only");
+        match into.ok_or("--merge-world needs --merge-into DIR".to_string()).and_then(|into| world_merge::run(&args[i + 1], into, only)) {
+            Ok(said) => println!("{said}"),
+            Err(e) => {
+                eprintln!("7m: {e}");
+                std::process::exit(1);
+            }
+        }
+        return;
+    }
+    if let Some(i) = args.iter().position(|a| a == "--bake-top") {
+        // The globe's map: pictures of a baked world folder from above (`globe_top`); no
+        // window.
+        match globe_top::run(&args[i + 1]) {
+            Ok(said) => println!("{said}"),
+            Err(e) => {
+                eprintln!("7m: {e}");
+                std::process::exit(1);
+            }
+        }
+        return;
+    }
+    if let Some(i) = args.iter().position(|a| a == "--bake-world") {
+        // The world scene's picture, baked from a world area (`world_bake`); no window.
+        let file = &args[i + 1];
+        let out = args.iter().position(|a| a == "--bake-out").map_or("world-out", |k| args[k + 1].as_str());
+        if let Err(e) = world_bake::run(file, out) {
+            eprintln!("7m: {e}");
+            std::process::exit(1);
+        }
+        return;
+    }
     if let Some(i) = args.iter().position(|a| a == "--where") {
         let path = args
             .get(i + 1)
@@ -670,6 +725,7 @@ fn run(args: Vec<String>) {
     .add_systems(Update, step_physics.in_set(Stage::Physics))
     .init_resource::<origin::Rebase>()
     .add_plugins(stream::StreamPlugin)
+    .add_plugins(world_view::WorldViewPlugin)
     .add_systems(
         Update,
         origin::rebase.in_set(Stage::Physics).after(step_physics),
@@ -764,6 +820,11 @@ fn run(args: Vec<String>) {
         cars::options::start(sim, car_kind, &car_options);
     }
 
+    // The world scene is a beta: offered with the others (G, the touch menu) only when this
+    // run asks for it.
+    if arg_value(&args, "--scene").as_deref() == Some("world") || args.iter().any(|a| a == "--globe" || a == "--baked-url") {
+        scene::ask_for_world();
+    }
     // `--scene NAME` (a known name: `cli::check`); a road scene that cannot be loaded
     // stops the run rather than starting somewhere else.
     if let Some(id) = arg_value(&args, "--scene").and_then(|n| scene::SceneId::parse(&n)) {
@@ -893,6 +954,18 @@ fn run(args: Vec<String>) {
     // its wheels.
     if let Some(v) = arg_value(&args, "--show-vehicle") {
         vehicles::install_show(&mut app, &v);
+    }
+    // `--globe [LAT,LON,KM[,jump]]`: the world scene's globe, open over the game from the start
+    // (a preview until the world scene opens it itself). Without the option nothing of
+    // it is made.
+    if args.iter().any(|a| a == "--globe") {
+        let (view, jump) = arg_value(&args, "--globe")
+            .and_then(|v| globe::View::parse_option(&v).ok())
+            .unwrap_or((globe::View::START, false));
+        app.add_plugins(globe::GlobePlugin {
+            open: Some(view),
+            jump,
+        });
     }
 
     if let Some(cfg) = bench {

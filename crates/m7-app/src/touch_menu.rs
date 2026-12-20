@@ -415,7 +415,7 @@ pub fn touch_menu_ui(
         } else {
             menu.open(&mut flags);
             // The baked scenes, looked up once per opening (a file check each).
-            *scenes = SceneId::ALL.into_iter().filter(|s| s.available()).collect();
+            *scenes = SceneId::ALL.into_iter().filter(|s| s.offered() && s.available()).collect();
             let items = menu_items(sim.0.kind, |s| scenes.contains(&s), can_start);
             menu.sel = start_row(&items, sim.0.kind);
         }

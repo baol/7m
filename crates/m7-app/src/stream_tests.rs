@@ -1138,7 +1138,7 @@ const BENCH_DRIVE: std::ops::Range<f64> = 26_100.0..26_700.0;
 /// every group within 1 k.
 ///
 /// Asserted on the whole route both ways against the limit (`bench::BUDGET_TRIS_LIMIT`,
-/// 380 k), with the ranges and the junction grid of the scene's look (`scene::town_look`).
+/// 450 k), with the ranges and the junction grid of the scene's look (`scene::town_look`).
 /// Road 0 is numbered from Cefalù's end (west, s 0) to Castel di Tusa's (east), in scene
 /// pack 3 and in the bakes with Cefalù's town alike (Cefalù's place at s 3 673, Castel di
 /// Tusa's at 26 543 in both). The released pack (`scenes-3`), drawn as before the town
@@ -1149,8 +1149,11 @@ const BENCH_DRIVE: std::ops::Range<f64> = 26_100.0..26_700.0;
 /// Cefalù's old town (s 3 140 driving towards Tusa; logged as "towards Cefalù"); without
 /// it 441 k, over the limit. The town bake of 2026-12-19 (19e3a35; the minor roads' strips
 /// cut along the 2 m lattice since): 382 k at s 3 122, and 373.6 k with the strips drawn to
-/// 200 m (`quality::Preset::range`).
-/// The target (`BUDGET_TRIS_TARGET`, 300 k) is reported, not asserted: every kilometre
+/// 200 m (`quality::Preset::range`). With the parked cars' real bodies on `low` (scene pack
+/// 4, 2026-12-19): 448.1 k at Castel di Tusa (s 27 026 driving towards Cefalù), margin
+/// 1.9 k; over the 400 k target at km 26-27 both ways (by up to 48 k) and at km 3-4 (by
+/// 11-13 k).
+/// The target (`BUDGET_TRIS_TARGET`, 400 k) is reported, not asserted: every kilometre
 /// over it is printed with its margin. The bench's drive (`BENCH_DRIVE`) is
 /// printed on its own, to compare with `--bench`. `cargo test --release -p m7-app
 /// low_quality_budget -- --nocapture` prints the worst of every kilometre.
@@ -3020,11 +3023,23 @@ fn step_cost_on_drawn_triangles() {
 
 /// Who casts the sun's shadow: under the painted sky as before (the ground never, the road
 /// on `high`); under the real sky the terrain, the road and the far field on every preset;
-/// water, lamps, the verge, the masonry faces and the minor roads' strip never (the strip,
-/// on the terrain and on the earth behind walls, in groups of its own: `layer_group`);
-/// trees, buildings and the rest always.
+/// water, lamps, the verge, the masonry faces, the minor roads' strip and the junction
+/// surfaces with their paint never (the strip, on the terrain and on the earth behind
+/// walls, and the junction surfaces in groups of their own: `layer_group`; the junction
+/// surfaces drawn with the terrain on `low`, which has no shadows); trees, buildings and
+/// the rest always.
 #[test]
 fn chunk_shadow_casters() {
+    use crate::junction_view::{LAYER_JPAINT, LAYER_JUNCTION};
+    for low in [false, true] {
+        road_view::LOW_HERE.with(|c| c.set(low));
+        for l in [LAYER_JUNCTION, LAYER_JPAINT] {
+            let want = if low { 0 } else { LAYER_JUNCTION };
+            assert_eq!(crate::stream::layer_group(l), want, "layer {l}, low {low}");
+        }
+        assert_eq!(crate::stream::layer_group(0), 0, "low {low}");
+    }
+    road_view::LOW_HERE.with(|c| c.set(false));
     assert_eq!(
         crate::stream::layer_group(road_view::LAYER_MINOR),
         road_view::LAYER_MINOR
@@ -3048,6 +3063,7 @@ fn chunk_shadow_casters() {
                 road_view::LAYER_VERGE,
                 road_view::LAYER_MINOR,
                 road_view::LAYER_MINOR_EARTH,
+                LAYER_JUNCTION,
                 crate::scenery_view::LAYER_MASONRY,
             ] {
                 assert!(!chunk_casts(g, p, sky), "{g} {p:?}");
@@ -3113,11 +3129,16 @@ fn minor_scenes() -> Vec<(&'static str, Arc<RoadScene>, m7_scene::SceneTerrain)>
 /// dba55d8e...). The baker since pack 3 (ed3cb7f: retaining walls beside every street on
 /// steep ground, not only in villages) holds more ground behind more walls along the whole
 /// coast road, and moves the Busa's figures a little too.
-const MINOR_BAKES: [(&str, u64); 4] = [
+/// Then scene pack 5, baked from ce82337 (tusa-cefalu sha256 942330c4..., busa
+/// cc9f5f1b...): cut walls level with the ground they hold and the tables under Tusa's
+/// pergola; its figures, measured on 2026-12-20, are pack 4's or within their bounds.
+const MINOR_BAKES: [(&str, u64); 6] = [
     ("tusa-cefalu", 0xa0f2_581f_338b_8b35),
     ("busa", 0x1618_0ad7_60d0_6762),
     ("tusa-cefalu", 0xd3fd_bdd8_0a2f_3197),
     ("busa", 0x46e7_f02c_c8d8_2a47),
+    ("tusa-cefalu", 0x647d_90fa_00f3_c296),
+    ("busa", 0xc52e_a8c7_01ad_0ee9),
 ];
 
 /// The checksum of the scene file at `path` (the one the game read, `RoadScene::path`).
@@ -3146,11 +3167,13 @@ fn minor_record<T: Copy>(name: &str, path: &std::path::Path, table: &[(&str, u64
 /// The minor-road segments drawn and all of them, by bake (`MINOR_BAKES`): counted by
 /// `minor_drawn`, the rule kept from before the strip was laid flush (recorded, a
 /// regression figure).
-const MINOR_SEGMENTS_DRAWN: [(&str, u64, (usize, usize)); 4] = [
+const MINOR_SEGMENTS_DRAWN: [(&str, u64, (usize, usize)); 6] = [
     ("tusa-cefalu", MINOR_BAKES[0].1, (29_994, 28_834)),
     ("busa", MINOR_BAKES[1].1, (40_614, 39_498)),
     ("tusa-cefalu", MINOR_BAKES[2].1, (28_322, 27_084)),
     ("busa", MINOR_BAKES[3].1, (40_614, 39_497)),
+    ("tusa-cefalu", MINOR_BAKES[4].1, (28_322, 27_084)),
+    ("busa", MINOR_BAKES[5].1, (40_614, 39_497)),
 ];
 
 /// The rule that skips a minor road's segment by the scene's roads keeps exactly the
@@ -3255,11 +3278,13 @@ fn minor_on_outline(e: &road_view::MinorEarth, x: f64, z: f64, y: f64) -> bool {
 /// beside it by a hair. What is left: corners under felt earth the picture does not draw
 /// (the wall's top band, drawn by the wall: 607, 8 030, 4 978 and 8 030), and the terrain's
 /// own gap along minor roads (a portal, a bank, earth felt and not drawn), stage 3's.
-const MINOR_OFF_FELT: [(&str, u64, usize); 4] = [
+const MINOR_OFF_FELT: [(&str, u64, usize); 6] = [
     ("tusa-cefalu", MINOR_BAKES[0].1, 8),
     ("busa", MINOR_BAKES[1].1, 8),
     ("tusa-cefalu", MINOR_BAKES[2].1, 9),
     ("busa", MINOR_BAKES[3].1, 8),
+    ("tusa-cefalu", MINOR_BAKES[4].1, 9),
+    ("busa", MINOR_BAKES[5].1, 8),
 ];
 
 /// Minor roads' strips, cut and counted: on both scenes at roughness 0, every triangle of
@@ -3435,12 +3460,15 @@ fn minor_roads_lie_on_the_ground() {
 /// (`minor_roads_on_the_terrain_as_built`): a floor about 5 % under the fewer of the two
 /// measured on 2026-12-19 (a regression floor, not a fit: a strip that goes missing on the
 /// earth fails it). Measured: pack 3's tusa-cefalu 2 688 (`low` 2 613), its busa 50 126
-/// (49 891); pack 4's tusa-cefalu 26 590 (26 829), its busa as pack 3's.
-const MINOR_ON_EARTH: [(&str, u64, usize); 4] = [
+/// (49 891); pack 4's tusa-cefalu 26 590 (26 829), its busa as pack 3's; pack 5's tusa-cefalu 26 596
+/// (26 834), its busa 50 136 (49 672).
+const MINOR_ON_EARTH: [(&str, u64, usize); 6] = [
     ("tusa-cefalu", MINOR_BAKES[0].1, 2_480),
     ("busa", MINOR_BAKES[1].1, 47_400),
     ("tusa-cefalu", MINOR_BAKES[2].1, 25_200),
     ("busa", MINOR_BAKES[3].1, 47_400),
+    ("tusa-cefalu", MINOR_BAKES[4].1, 25_200),
+    ("busa", MINOR_BAKES[5].1, 47_400),
 ];
 
 /// Where the strip lies against the terrain mesh as built is not exact, on scene pack 3
@@ -3453,17 +3481,28 @@ const MINOR_ON_EARTH: [(&str, u64, usize); 4] = [
 /// within f32's rounding of the 1 mm line may fall the other way; a new place off the
 /// terrain still fails, as a stray corner. The strip on the terrain is held to the terrain
 /// alone (where the earth is over it, it lies hidden under the earth), so these are the
-/// figures from before the strip lay on the earth behind walls too.
+/// figures from before the strip lay on the earth behind walls too. (Busa's two places at
+/// (-120, -310) and (-49, -283) as recorded again when the terrain was cut by the edges a
+/// wall crosses within its ends, not by the triangle's middle: the first's radius 6 m then
+/// 7 m. That rule cuts a triangle at a wall's end whose middle lies past the end, which the
+/// old one left whole: the terrain triangle (-121.9, -305.9), (-122.0, -304.0),
+/// (-120.0, -304.0) at the first place's end, and the slivers and triangles between
+/// (-60.0, -286.0) and (-62.0, -288.0) at the second's. A strip lies on the uncut triangle
+/// there as at the rest of each place, so its corners over them are off as the place's
+/// others are. On pack 3's busa on `high`, the old cut against the new: at the first, 3
+/// corners more on that triangle (one 6.2 m from the place's middle) and one fewer at
+/// (-117.4, -305.4), on a triangle past the wall's end no longer cut (44 then 46); at the
+/// second, 7 more (202 then 209). No other corner changed.)
 const WALL_CUT_SLACK: usize = 2;
 const MINOR_WALL_CUTS: &[(&str, bool, [f64; 2], f64, usize, f64)] = &[
     ("tusa-cefalu", false, [8337.0, 1164.0], 8.0, 42, 0.2831),
     ("tusa-cefalu", true, [8337.0, 1164.0], 8.0, 42, 0.3313),
     ("busa", false, [-274.0, -440.0], 4.0, 7, -0.0632),
-    ("busa", false, [-120.0, -310.0], 6.0, 44, -0.2149),
-    ("busa", false, [-49.0, -283.0], 14.0, 202, -1.0928),
+    ("busa", false, [-120.0, -310.0], 7.0, 46, -0.2149),
+    ("busa", false, [-49.0, -283.0], 14.0, 209, -1.0928),
     ("busa", true, [-274.0, -440.0], 4.0, 7, -0.0632),
-    ("busa", true, [-120.0, -310.0], 6.0, 44, -0.2149),
-    ("busa", true, [-49.0, -283.0], 14.0, 202, -1.0928),
+    ("busa", true, [-120.0, -310.0], 7.0, 46, -0.2149),
+    ("busa", true, [-49.0, -283.0], 14.0, 209, -1.0928),
 ];
 
 /// Minor roads lie on the ground as drawn, against the meshes as built: on both scenes, on

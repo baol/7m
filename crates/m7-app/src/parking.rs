@@ -17,8 +17,8 @@
 //!
 //! The result is computed once per scene (`for_road`, cached). The chunk builder draws the
 //! vehicles whose centre lies in its chunk (`draw`: merged into the chunk's vehicle body and
-//! glass meshes, or as two boxes each on `low`), and `Layout::road_scene` adds their
-//! colliders (`vehicles::obstacle`) to the scene's obstacle set with the rest of its
+//! glass meshes, or on `low` both in the buildings' mesh with the glass opaque), and
+//! `Layout::road_scene` adds their colliders (`vehicles::obstacle`) to the scene's obstacle set with the rest of its
 //! static obstacles.
 
 use crate::road_view::{hash, Tiles};
@@ -1333,6 +1333,20 @@ pub(crate) fn mesh(kind: VehicleKind, colour: usize) -> &'static vehicles::Vehic
     &meshes()[k * PALETTE.len() + colour % PALETTE.len()]
 }
 
+/// A vehicle as `low` draws it: its body and its glass, in `vehicles::LOW_GLASS`, both into
+/// one opaque mesh.
+pub(crate) fn append_low(
+    dst: &mut crate::meshes::MeshBuilder,
+    vm: &vehicles::VehicleMesh,
+    pos: Vec3,
+    rot: Quat,
+) {
+    append(dst, &vm.body, pos, rot);
+    let n = dst.col.len();
+    append(dst, &vm.glass, pos, rot);
+    dst.col[n..].fill(vehicles::LOW_GLASS);
+}
+
 /// `src` turned by `rot` and moved to `pos`, appended to `dst`.
 pub(crate) fn append(
     dst: &mut crate::meshes::MeshBuilder,
@@ -1351,8 +1365,10 @@ pub(crate) fn append(
 }
 
 /// Draw the parked vehicles standing in the chunk `tiles` keeps: their bodies and glass
-/// merged into the chunk's two vehicle layers; on `low` (`road_view::low_geometry`) two
-/// boxes each (body and cabin) in the buildings' layer instead (no draw call of their own).
+/// merged into the chunk's two vehicle layers; on `low` (`road_view::low_geometry`) the body
+/// and its glass, opaque, in the buildings' layer instead (`append_low`: no draw call of
+/// their own; `low` draws every opaque material flat, so the paint's and the glass's own
+/// materials would add nothing there).
 pub(crate) fn draw(tiles: &mut Tiles, road: &RoadScene) {
     let list = for_road(road);
     let low = crate::road_view::low_geometry();
@@ -1363,11 +1379,7 @@ pub(crate) fn draw(tiles: &mut Tiles, road: &RoadScene) {
         let pos = Vec3::new(p.pos[0] as f32, p.pos[1] as f32, p.pos[2] as f32);
         if low {
             let b = tiles.at(p.c[0], p.c[1], crate::scenery_view::LAYER_BUILDINGS);
-            let boxes = vehicles::low_boxes(p.kind, p.colour);
-            for (c, h, col) in boxes {
-                b.colour = col;
-                b.cuboid(pos + p.rot * c, h, p.rot);
-            }
+            append_low(b, mesh(p.kind, p.colour), pos, p.rot);
             continue;
         }
         let vm = mesh(p.kind, p.colour);
@@ -1605,6 +1617,58 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// No parked vehicle stands in the coast road's start box or at its START board: its
+    /// footprint, grown by 0.5 m (a car door's swing, a choice), off the 6 m box (turned
+    /// with the road) and `BOARD_CLEAR` (1.5 m) or more from the board.
+    #[test]
+    fn parked_vehicles_clear_of_the_start_box_and_board() {
+        let Ok(road) = scene::road(SceneId::TusaCefalu) else {
+            eprintln!("tusa-cefalu not baked: start box check skipped");
+            return;
+        };
+        let (sc, t) = (&road.scene, road.terrain.as_ref());
+        let r = crate::road_course::resolve(sc, t).expect("the coast course");
+        let b = crate::course_view::start_box(sc, t, &r);
+        let half = 0.5 * crate::road_course::BOX_SIDE;
+        let (f, rr) = ([b.yaw.cos(), -b.yaw.sin()], [b.yaw.sin(), b.yaw.cos()]);
+        let p = |u: f64, v: f64| {
+            [
+                b.mid[0] + u * f[0] + v * rr[0],
+                b.mid[2] + u * f[1] + v * rr[1],
+            ]
+        };
+        let boxr = [
+            p(half, -half),
+            p(half, half),
+            p(-half, half),
+            p(-half, -half),
+        ];
+        let board = b.board.expect("the START board");
+        let list = for_road(&road);
+        let mut near = 0;
+        for v in list.iter() {
+            let c = v.corners(0.5);
+            assert!(
+                !rects_overlap(&c, &boxr),
+                "{:?} at {:?} in the start box",
+                v.kind,
+                v.c
+            );
+            let q = [board.0[0], board.0[2]];
+            assert!(
+                !in_rect(&v.corners(crate::course_view::BOARD_CLEAR), q),
+                "{:?} at {:?} at the START board {q:?}",
+                v.kind,
+                v.c
+            );
+            near += ((v.c[0] - b.mid[0]).hypot(v.c[1] - b.mid[2]) < 100.0) as usize;
+        }
+        println!(
+            "{} parked, {near} within 100 m of the start box, none in it or at its board",
+            list.len()
+        );
     }
 
     /// The tilt limit: a car leaning off a carriageway's crown onto a grass verge (2.5 %

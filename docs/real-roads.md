@@ -175,7 +175,7 @@ each node (straight through roundabouts), until the number resumes.
   road (127, densest in Castel di Tusa and Cefalù):
   placed by the game from the baked data (the same every time), solid like the walls, never
   in a driven lane, at a junction, on a bridge, in a tunnel, at a level crossing or on
-  ground steeper than 12 %; drawn as two boxes each on `low`. On `medium` and `high`, wall faces near the car are coursed masonry
+  ground steeper than 12 %; drawn in one mesh with the buildings on `low`. On `medium` and `high`, wall faces near the car are coursed masonry
   (stone tones, a grey top course, damp stone at the foot) and the verges have dry grass
   tufts, small shrubs and white delineator posts every 50 m where there is no guard rail
   (drawn only, like the signs: the car passes through them). Axes as in the lot: X east, Y up, Z south, metres from the origin in the
@@ -484,6 +484,93 @@ what the signs of a baked scene stand on.
 - The walls: OSM maps many walls here (9,500 retaining and 3,800 free ones in the window);
   how they look along the roads has not been checked.
 - No parking rows, no hand-placed features, no village drives, no frame-rate figure.
+
+## Etna (a world area)
+
+`etna` is an area of the world scene on Etna's south-east flank: the SP92 from Zafferana
+Etnea up to Rifugio Sapienza, 18.2 km between the end barriers and 1,300 m of climb (607
+to 1,907 m), its first part named Via Cassone in OSM. Above Zafferana it winds through the
+hairpins on Monte Pomiciaro, then through the woods and over the lava fields along the rim
+of the Valle del Bove to the open ground at the top. The car starts at the bottom, on the
+edge of Zafferana, facing uphill. It is baked for the world scene only (`m7-bake --world
+etna`, then `7m --bake-world`); it is not a scene of its own in the game's scene list.
+
+**Data** (`data/etna/`, 14.3 x 9.6 km, ETRS89 / UTM 33N; the world frame's point at
+37.70 N, 15.06 E, a round figure 324 m from the road's middle):
+
+- Terrain: TINITALY 1.1, INGV's elevation model of Italy with a 10 m cell (Tarquini S.,
+  Isola I., Favalli M., Battistini A., Dotta G. (2023), doi:10.13127/tinitaly/1.1),
+  CC BY 4.0: one GeoTIFF of 50 x 50 km, `w41510_s10.tif`, in WGS 84 / UTM zone 32N
+  (EPSG:32632) though the area lies in zone 33, from
+  `https://tinitaly.pi.ingv.it/data_1.1/w41510_s10/w41510_s10.zip` (77 MB), unzipped into
+  `data/etna/tinitaly/`. **This ground is coarser than the lidar scenes'**: a 10 m model
+  made from contour lines, survey points and other sources, not a lidar survey; the
+  national 2 m lidar does not reach these slopes. Small features (a ditch, a low bank, a
+  terrace wall, a lava block) are not in it, and the bake's notes and credits say so.
+- `window.json` names it with `"format": "geotiff-utm"` in its `terrain` section: GeoTIFF
+  files in any UTM zone, the zone read from each file's GeoKeys
+  (`crates/m7-scene/src/utmdem.rs`). Each node of the scene (the world frame's 2 m nodes,
+  or a plain bake's 2 m grid) is taken to latitude and longitude, then into the file's
+  zone, and interpolated there from the 4 x 4 posts round it, bicubically (Catmull-Rom),
+  so the slope is continuous across the posts; bilinear interpolation would leave a crease
+  on every post line, every 10 m, that the shading shows and the wheels feel. Beside a
+  sharp break of slope the cubic overshoots by up to about 7 % of the step there. There is
+  no surface model: trees and buildings come from OSM alone.
+- `osm.json`, `osm_extra.json`: OpenStreetMap's roads, buildings, land cover, waterways
+  and sign nodes of the window (37.660-37.745 N, 14.975-15.135 E; ODbL, 6.4 MB), as the
+  map was on 20 December 2026, fetched with the two queries in `data/etna/*.overpassql`
+  and checked against `osm_content` in `window.json`, as the Busa's.
+- The panorama: Copernicus GLO-30 tiles N37 E014, N37 E015 and N38 E014 in
+  `data/panorama/copernicus/`.
+- No orthophotos: widths come from OSM tags and class defaults.
+
+`tools/fetch-data.sh etna` fetches them (`tools/data-manifest.txt` lists their sizes,
+checksums, sources and licences; the OSM files from the Overpass API with the queries in
+git); the TINITALY archive is then unpacked where it lies
+(`unzip -n data/etna/tinitaly/w41510_s10.zip -d data/etna/tinitaly/`), which the script
+says when it is done.
+
+**Scene settings** (`bake/spec.rs`, `ETNA`; the world area `etna` in `WORLD`). The route
+is the ways numbered SP92 (OSM names the first part Via Cassone); at Rifugio Sapienza the
+number has three gaps across the plaza, bridged along the unnumbered ways of the same
+class. No drivable areas or arms: the side roads are built to 260 m from the route.
+
+**Baking** (measured on a four-core Linux machine): `m7-bake --world etna data/etna
+world-etna.m7scene` takes 1 min 46 s and 1.1 GB of memory and writes 71 MB; `7m
+--bake-world world-etna.m7scene --bake-out DIR` then takes 2 min 32 s and 0.9 GB and
+writes 4,193 objects, 494 MB on disk:
+
+| Objects | Count | Size | Median object |
+|---|---:|---:|---:|
+| chunks at `low` geometry (5.5 million triangles) | 1,916 | 44.7 MB | 0.011 MB |
+| chunks at full geometry (81.3 million triangles) | 1,916 | 339.6 MB | 0.176 MB |
+| felt bricks (20 parked vehicles) | 137 | 47.0 MB | 0.370 MB |
+| mid objects | 41 | 17.2 MB | 0.425 MB |
+| far objects | 30 | 4.9 MB | 0.148 MB |
+| pictures from above (bricks, mid and far cells) | 151 | 55.4 MB | |
+
+A player at `low` reads the `low` chunks, the felt bricks and the mid and far objects:
+113.8 MB for the whole area (and the pictures from above where the globe's map shows
+them). `7m --check-world` finds every object where its parent lists it and nothing
+unlisted.
+
+**The road as baked**: 607 to 1,907 m, steepest gradient 10.6 % (10.2 % over 50 m),
+bank up to 7 %; the centre line keeps within 1.4 m of the OSM line through every
+hairpin. The 10 m model carries the slopes but not their detail, so where a hairpin is
+cut into a steep face the baker holds the cutting with retaining walls: 8 walls, 243 m
+in all, 3 to 6 m high, at four places (at the top, halfway up, at a hairpin below Sarro
+and in Sarro).
+
+**What is missing** (not driven, no frame rate measured):
+
+- Across the roundabout on the plaza at Rifugio Sapienza the route's centre line runs up
+  to 10 m off the OSM line: the plan smoothing cuts across the small ring, as on any
+  roundabout the route goes through.
+- In the pictures from above the lava fields and the bare ground at the top are as
+  green as the woods below them: the ground colours have not been worked on here.
+- The panorama has no Copernicus tile N38 E015: its far north-east corner (from about
+  30 km away, the land north of 38 N and east of 15 E) is missing.
+- Zafferana's streets are not drivable beyond 260 m from the route.
 
 ## Editing the map
 

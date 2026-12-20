@@ -73,6 +73,7 @@ fn scene() -> Scene {
         places: vec![],
         panorama: Default::default(),
         rough: RoughSpec { seed: 1, gd0: 0.0, patches_per_km: 0.0 },
+        world: Default::default(),
     }
 }
 

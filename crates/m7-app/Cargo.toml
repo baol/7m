@@ -56,6 +56,13 @@ hidapi = { version = "2.6", features = ["macos-shared-device"] }
 # in the tree (3.5.4, through Bevy's app crate). MIT OR Apache-2.0.
 ctrlc = "3.5"
 
+# The world scene's objects downloaded over HTTPS (`world_fetch`; the web build uses the
+# browser's fetch). ureq's own TLS: rustls with aws-lc-rs (rustls deprecated its ring
+# provider in 0.23.48) and the Mozilla roots compiled in (webpki-roots), the same on every
+# system. No gzip: the objects are deflated already.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+ureq = { version = "3.6", default-features = false, features = ["rustls"] }
+
 # Web build (`web/build.sh`): scene download, browser storage, the page's loading line.
 # All of these are already in Bevy's dependency tree for wasm32.
 [target.'cfg(target_arch = "wasm32")'.dependencies]

@@ -1,0 +1,1077 @@
+//! The world scene in the game: its baked objects read from a folder
+//! (docs/superpowers/specs/2026-12-19-world-scene-design.md, 8). Step 5's first version: a
+//! local folder only (no download, no cache yet).
+//!
+//! The folder is a version folder (`v10/`) as `7m --bake-world` writes it, holding one area
+//! or several (`7m --merge-world`). A World is one area of it, on that area's own frame:
+//! opening it reads the directories (level 5), takes that area's part of each (the frame,
+//! the start, the places, the credits) and the far objects they list,
+//! then, blocking, the mid objects round the start and the felt tiles within
+//! `TILE_WANT` of it. While driving, `pump` (called by `Sim::advance` every frame, also
+//! headless) takes what the loader threads finished, asks for the tiles and mids coming
+//! into reach (and the tiles of a mid just read) and lets go of those far behind. The
+//! physics is `WorldTerrain` over the tiles in memory; the simulation holds while the
+//! ground round the car is not there (`ready_near`).
+//!
+//! An object that could not be read (the network down, a damaged answer) is asked for
+//! again after a pause that grows (`RETRY_WAITS`, then every `RETRY_EVERY`), so a hold
+//! ends when the network comes back; while one near the car is missing, `hold_note` says
+//! so for the screen.
+//!
+//! Contact: each tile read adds its obstacles (walls, buildings, rails, barriers, parked
+//! vehicles) to the scene's layout, once (the same wall is whole in several tiles: equal
+//! obstacles are added once). The list only grows while the scene is driven, so the
+//! obstacles keep their indexes (a bent rail is known by its index). *Flagged: a long drive
+//! keeps every obstacle it passed.*
+
+use crate::layout::{Layout, Obstacle, ObstacleGrid, Shape};
+use m7_scene::meshfile::{Kind, MeshObject};
+use m7_scene::s2cell::Cell;
+use m7_scene::s2frame::S2Frame;
+use m7_scene::world::{Tile, WorldTerrain, TILE_LEVEL};
+use m7_scene::Scene;
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::{Arc, Mutex, RwLock};
+
+/// Felt tiles are read within this distance of the car [m] (a tile is about a kilometre:
+/// at 200 km/h that is 20 s of driving ahead) and let go beyond `TILE_DROP`.
+pub const TILE_WANT: f64 = 2000.0;
+pub const TILE_DROP: f64 = 2600.0;
+/// Mid objects are read within this distance of the car [m] (the far field's fine ring
+/// today is 5,120 m) and let go beyond `MID_DROP`.
+pub const MID_WANT: f64 = 6000.0;
+pub const MID_DROP: f64 = 8000.0;
+/// The simulation runs while every tile within this distance of the car is there [m]: the
+/// car's length and contact reach, rounded up.
+pub const HOLD_REACH: f64 = 60.0;
+/// The loader threads.
+const WORKERS: usize = 2;
+/// Pauses before an object that could not be read is asked for again [s]: after the first
+/// failure, the second, ...; then every `RETRY_EVERY`.
+pub const RETRY_WAITS: [f64; 4] = [2.0, 5.0, 10.0, 30.0];
+pub const RETRY_EVERY: f64 = 30.0;
+
+/// The pause after `tries` failures of one object [s].
+pub fn retry_wait(tries: u32) -> f64 {
+    RETRY_WAITS.get(tries.saturating_sub(1) as usize).copied().unwrap_or(RETRY_EVERY)
+}
+
+/// How the objects' bytes are read: `read_object` (the tests give their own).
+pub type Reader = Arc<dyn Fn(&Path, &str) -> Result<Vec<u8>, String> + Send + Sync>;
+
+/// The version folder this run's world is read from (`world_fetch::home`): a baked folder
+/// (`--baked-url` or `$M7_WORLD`, else `assets/world` here or by the program), else the
+/// cache of the download (an http(s) address, else the bucket of `packaging/world.txt`).
+pub fn folder() -> Option<PathBuf> {
+    crate::world_fetch::home()
+}
+
+enum Job {
+    Mid(Cell, u64),
+    Tile(Cell, u64),
+}
+
+/// A tile read, with its obstacles and their bits (made on the loader thread).
+type TileRead = (Arc<Tile>, Vec<(Vec<u64>, Obstacle)>);
+
+enum Done {
+    Mid(Cell, Result<Arc<MeshObject>, String>),
+    Tile(Cell, Result<TileRead, String>),
+}
+
+/// What is known and asked for.
+#[derive(Default)]
+struct Index {
+    /// Mid objects and tiles asked for.
+    mid_pending: HashSet<(u32, u32)>,
+    tile_pending: HashSet<(u32, u32)>,
+    /// Objects that could not be read: why, how many times, and when to ask again.
+    failed: HashMap<(u8, u32, u32), Failed>,
+    /// Obstacles added so far (their bits), so a wall whole in several tiles is added once.
+    obstacles: HashSet<Vec<u64>>,
+    /// Where the car was at the last look round.
+    last: Option<[f64; 2]>,
+}
+
+/// An object that could not be read.
+struct Failed {
+    why: String,
+    tries: u32,
+    /// When it is asked for again [s since the world was opened].
+    next: f64,
+}
+
+/// An area of the folder and its frame.
+#[derive(Clone, Debug)]
+pub struct AreaFrame {
+    pub name: String,
+    pub frame: S2Frame,
+}
+
+pub struct World {
+    /// The version folder.
+    pub root: PathBuf,
+    /// The area this is (its directories' parts, its frame).
+    pub area: String,
+    /// Every area of the folder, with its frame (a jump to a place of another area opens
+    /// that one: `globe_jump`).
+    pub areas: Vec<AreaFrame>,
+    /// The area's directory the start is in: frame, start, places, credits, waters.
+    pub directory: Scene,
+    pub frame: S2Frame,
+    pub face: u8,
+    pub terrain: Arc<WorldTerrain>,
+    /// The far objects of every directory (a few dozen; each lists its mids).
+    pub fars: Vec<Arc<MeshObject>>,
+    /// The mid objects in memory (the view draws them; each lists its tiles).
+    pub mids: RwLock<HashMap<(u32, u32), Arc<MeshObject>>>,
+    index: Mutex<Index>,
+    jobs: Mutex<Sender<Job>>,
+    done: Mutex<Receiver<Done>>,
+    /// When it was opened (the clock of the retries).
+    opened: std::time::Instant,
+    /// The pause after a number of failures [s] (`retry_wait`; the tests' shorter).
+    retry: fn(u32) -> f64,
+}
+
+/// An object's bytes by its path under the version folder (`5/<token>.m7t`,
+/// `13/<token>.<sum>.m7t`, `15/<token>.<sum>.full.m7m`, ...). Every read of the world's
+/// objects goes through here. `root` is the version folder: the cache of this run's
+/// download, and the object is fetched when it is not there yet (`world_fetch::get`:
+/// checked, kept); or a baked folder, read as it is.
+pub fn read_object(root: &Path, rel: &str) -> Result<Vec<u8>, String> {
+    if crate::world_fetch::is_fetched(root) {
+        return crate::world_fetch::get(rel);
+    }
+    std::fs::read(root.join(rel)).map_err(|e| format!("{rel}: {e}"))
+}
+
+fn read_mid(read: &Reader, root: &Path, c: Cell, sum: u64) -> Result<Arc<MeshObject>, String> {
+    let rel = format!("{}/{}.{sum:016x}.mid.m7m", c.level, c.token());
+    let b = read(root, &rel)?;
+    let o = MeshObject::from_bytes(&b).map_err(|e| format!("{rel}: {e}"))?;
+    if o.cell != c || o.kind != Kind::Mid || MeshObject::checksum(&b) != sum {
+        return Err(format!("{rel}: not the object listed"));
+    }
+    Ok(Arc::new(o))
+}
+
+fn read_tile(read: &Reader, root: &Path, c: Cell, sum: u64) -> Result<Arc<Tile>, String> {
+    let rel = format!("{}/{}.{sum:016x}.m7t", c.level, c.token());
+    let b = read(root, &rel)?;
+    let t = Tile::read(&b, sum).map_err(|e| format!("{rel}: {e}"))?;
+    if t.cell != c {
+        return Err(format!("{rel}: not the object listed"));
+    }
+    Ok(Arc::new(t))
+}
+
+/// An obstacle's bits (equal obstacles from two tiles are one).
+fn bits(o: &Obstacle) -> Vec<u64> {
+    let mut v = vec![o.kind as u64];
+    match o.shape {
+        Shape::Circle { c, r } => v.extend([0, c[0].to_bits(), c[1].to_bits(), r.to_bits()]),
+        Shape::Aabb { c, half } => v.extend([1, c[0].to_bits(), c[1].to_bits(), half[0].to_bits(), half[1].to_bits()]),
+        Shape::Segment { a, b, r, y } => v.extend([2, a[0].to_bits(), a[1].to_bits(), b[0].to_bits(), b[1].to_bits(), r.to_bits(), y[0].to_bits(), y[1].to_bits()]),
+    }
+    v
+}
+
+/// A tile's obstacles: its walls, buildings, rails and barriers (`Layout::road`) and its
+/// parked vehicles.
+fn tile_obstacles(t: &Tile) -> Vec<Obstacle> {
+    let mut v = Layout::road(&t.scene).obstacles;
+    for p in &t.scene.world.parked {
+        if let Some(&k) = crate::vehicles::VehicleKind::ALL.get(p.kind as usize) {
+            v.push(crate::vehicles::obstacle(k, p.c, p.yaw));
+        }
+    }
+    v
+}
+
+impl World {
+    /// Open area `area` of the world in `folder` (a version folder; None: the first area
+    /// of `m7_scene::bake::spec::WORLD` there, else the first by name), with the ground
+    /// round its start read.
+    pub fn open(folder: &Path, area: Option<&str>) -> Result<World, String> {
+        World::open_with(folder, area, Arc::new(read_object), retry_wait)
+    }
+
+    /// `open`, its objects read by `read` and asked for again after `retry(failures)`
+    /// seconds when they could not be read.
+    pub fn open_with(folder: &Path, area: Option<&str>, read: Reader, retry: fn(u32) -> f64) -> Result<World, String> {
+        let t0 = std::time::Instant::now();
+        let root = folder.to_path_buf();
+        let dir_level = crate::world_bake::DIR_LEVEL;
+        let (all, areas) = directories_of(folder)?;
+        let area = match area {
+            Some(a) => areas.iter().find(|x| x.name == a).ok_or(format!("{}: no area {a} (there: {})", root.display(), areas.iter().map(|x| x.name.as_str()).collect::<Vec<_>>().join(", ")))?.name.clone(),
+            None => default_area(&areas).ok_or(format!("{}: no directory", root.display()))?,
+        };
+        let dirs: Vec<Scene> = all.into_iter().filter(|(n, _)| *n == area).map(|d| d.1).collect();
+        let first = dirs.first().ok_or(format!("{}: no directory", root.display()))?;
+        let frame = m7_scene::world::s2frame(first).ok_or("world directory: no frame")?;
+        // The directory holding the start.
+        let start = first.start;
+        let face = frame.cell(start[0], start[1], dir_level).face;
+        let home = frame.cell(start[0], start[1], dir_level);
+        let directory = dirs.iter().find(|d| d.world.tile.as_ref().is_some_and(|t| (t.i, t.j) == (home.i, home.j))).unwrap_or(first).clone();
+        // Every far object the directories list.
+        let mut fars = Vec::new();
+        for d in &dirs {
+            let t = d.world.tile.as_ref().ok_or("world directory: no cell")?;
+            let dc = Cell { face: t.face, level: t.level, i: t.i, j: t.j };
+            let listed: Vec<(Cell, u64)> = dc.children(crate::world_bake::FAR_LEVEL - dc.level).zip(&d.world.kids).filter(|x| *x.1 != 0).map(|(c, &s)| (c, s)).collect();
+            // (side by side: from a download they are a few megabytes the first time)
+            let (root, reader) = (&root, &read);
+            let read: Vec<Result<MeshObject, String>> = std::thread::scope(|sc| {
+                let asks: Vec<_> = listed
+                    .iter()
+                    .map(|&(fc, sum)| {
+                        sc.spawn(move || {
+                            let rel = format!("{}/{}.{sum:016x}.far.m7m", fc.level, fc.token());
+                            let b = reader(root, &rel)?;
+                            let o = MeshObject::from_bytes(&b).map_err(|e| format!("{rel}: {e}"))?;
+                            if o.cell != fc || MeshObject::checksum(&b) != sum {
+                                return Err(format!("{rel}: not the object listed"));
+                            }
+                            Ok(o)
+                        })
+                    })
+                    .collect();
+                asks.into_iter().map(|h| h.join().unwrap()).collect()
+            });
+            for o in read {
+                fars.push(Arc::new(o?));
+            }
+        }
+        let (jtx, jrx) = channel::<Job>();
+        let (dtx, drx) = channel::<Done>();
+        let jrx = Arc::new(Mutex::new(jrx));
+        for _ in 0..WORKERS {
+            let (jrx, dtx, root, read) = (jrx.clone(), dtx.clone(), root.clone(), read.clone());
+            std::thread::spawn(move || loop {
+                let job = match jrx.lock().unwrap().recv() {
+                    Ok(j) => j,
+                    Err(_) => return,
+                };
+                let d = match job {
+                    Job::Mid(c, s) => Done::Mid(c, read_mid(&read, &root, c, s)),
+                    Job::Tile(c, s) => Done::Tile(c, read_tile(&read, &root, c, s).map(|t| {
+                        let o = tile_obstacles(&t).into_iter().map(|o| (bits(&o), o)).collect();
+                        (t, o)
+                    })),
+                };
+                if dtx.send(d).is_err() {
+                    return;
+                }
+            });
+        }
+        let w = World {
+            root,
+            area,
+            areas,
+            directory,
+            frame,
+            face,
+            terrain: Arc::new(WorldTerrain::new(frame)),
+            fars,
+            mids: RwLock::new(HashMap::new()),
+            index: Mutex::new(Index::default()),
+            jobs: Mutex::new(jtx),
+            done: Mutex::new(drx),
+            opened: std::time::Instant::now(),
+            retry,
+        };
+        // The ground round the start, read now (in parallel).
+        let s = [start[0], start[1]];
+        let mids: Vec<(Cell, u64)> = w.wanted_mids(s);
+        let (root, read) = (&w.root, &read);
+        let got: Vec<_> = std::thread::scope(|sc| mids.iter().map(|&(c, sum)| sc.spawn(move || (c, read_mid(read, root, c, sum)))).collect::<Vec<_>>().into_iter().map(|h| h.join().unwrap()).collect());
+        for (c, r) in got {
+            w.mids.write().unwrap().insert((c.i, c.j), r?);
+        }
+        let tiles = w.wanted_tiles(s);
+        let got: Vec<_> = std::thread::scope(|sc| tiles.iter().map(|&(c, sum)| sc.spawn(move || (c, read_tile(read, root, c, sum)))).collect::<Vec<_>>().into_iter().map(|h| h.join().unwrap()).collect());
+        for (_, r) in got {
+            w.terrain.insert(r?);
+        }
+        bevy::log::info!(
+            "world {} ({}): {} directories, {} far objects, {} mid and {} tiles round the start read in {:.2} s",
+            w.root.display(),
+            w.area,
+            dirs.len(),
+            w.fars.len(),
+            w.mids.read().unwrap().len(),
+            w.terrain.loaded().len(),
+            t0.elapsed().as_secs_f64()
+        );
+        Ok(w)
+    }
+
+    /// The mid cells within `MID_WANT` of `p` that a far object lists, with their checksums.
+    fn wanted_mids(&self, p: [f64; 2]) -> Vec<(Cell, u64)> {
+        let lvl = crate::world_bake::MID_LEVEL;
+        let mut out = Vec::new();
+        for far in &self.fars {
+            for (mc, &sum) in far.cell.children(lvl - far.cell.level).zip(&far.kids) {
+                if sum != 0 && dist_to(&self.frame, mc, p) <= MID_WANT {
+                    out.push((mc, sum));
+                }
+            }
+        }
+        out
+    }
+
+    /// The tile cells within `TILE_WANT` of `p` that a mid object in memory lists, with
+    /// their checksums.
+    fn wanted_tiles(&self, p: [f64; 2]) -> Vec<(Cell, u64)> {
+        let mids = self.mids.read().unwrap();
+        let mut out = Vec::new();
+        for c in self.terrain.cells_near(p[0], p[1], TILE_WANT) {
+            let m = c.parent(crate::world_bake::MID_LEVEL);
+            let Some(mid) = mids.get(&(m.i, m.j)) else { continue };
+            if let Some(&sum) = mid.kids.get(child_index(m, c)).filter(|&&s| s != 0) {
+                out.push((c, sum));
+            }
+        }
+        out
+    }
+
+    /// The obstacles (with their bits) not yet in `layout`, added; the grid rebuilt.
+    /// Returns how many were added.
+    fn add_obstacles(&self, layout: &mut Layout, obstacles: Vec<(Vec<u64>, Obstacle)>) -> usize {
+        let mut idx = self.index.lock().unwrap();
+        let mut n = 0;
+        for (b, o) in obstacles {
+            if idx.obstacles.insert(b) {
+                layout.obstacles.push(o);
+                n += 1;
+            }
+        }
+        if n > 0 || layout.grid.is_none() {
+            layout.grid = Some(ObstacleGrid::build(&layout.obstacles));
+        }
+        n
+    }
+
+    /// The layout of the world at the start: its obstacles so far and its start.
+    pub fn layout(&self) -> Layout {
+        self.index.lock().unwrap().obstacles.clear();
+        let mut l = Layout::default();
+        let obstacles = self.terrain.loaded().into_iter().filter_map(|c| self.tile(c)).flat_map(|t| tile_obstacles(&t)).map(|o| (bits(&o), o)).collect();
+        self.add_obstacles(&mut l, obstacles);
+        let s = self.directory.start;
+        l.spawn = ([s[0], s[1]], s[2]);
+        l
+    }
+
+    /// Every frame: take what the loaders finished, ask for what came into reach, let go of
+    /// what is far behind. Adds new tiles' obstacles to `layout`. Returns whether the tiles
+    /// in memory changed.
+    pub fn pump(&self, p: [f64; 2], layout: &mut Layout) -> bool {
+        let mut new_obstacles = Vec::new();
+        let mut changed = false;
+        // (a mid object read lists tiles not known before: they are asked for at once, or a
+        // car standing still where no mid was in memory would wait for them for ever)
+        let mut mid_read = false;
+        let done: Vec<Done> = self.done.lock().unwrap().try_iter().collect();
+        let now = self.now();
+        let retry_due;
+        {
+            let mut idx = self.index.lock().unwrap();
+            for d in done {
+                match d {
+                    Done::Mid(c, r) => {
+                        idx.mid_pending.remove(&(c.i, c.j));
+                        match r {
+                            Ok(o) => {
+                                self.mids.write().unwrap().insert((c.i, c.j), o);
+                                idx.failed.remove(&(c.level, c.i, c.j));
+                                mid_read = true;
+                            }
+                            Err(e) => self.failed(&mut idx, c, e, now),
+                        }
+                    }
+                    Done::Tile(c, r) => {
+                        idx.tile_pending.remove(&(c.i, c.j));
+                        match r {
+                            Ok((t, o)) => {
+                                self.terrain.insert(t);
+                                idx.failed.remove(&(c.level, c.i, c.j));
+                                new_obstacles.extend(o);
+                                changed = true;
+                            }
+                            Err(e) => self.failed(&mut idx, c, e, now),
+                        }
+                    }
+                }
+            }
+            // (an object that could not be read, due to be asked for again: the car may be
+            // standing still, held by it)
+            retry_due = idx.failed.values().any(|f| f.next <= now);
+        }
+        if changed {
+            let t0 = std::time::Instant::now();
+            let n = self.add_obstacles(layout, new_obstacles);
+            bevy::log::info!("world: {} tiles in memory; {n} obstacles added ({} in all) in {:.1} ms", self.terrain.loaded().len(), layout.obstacles.len(), t0.elapsed().as_secs_f64() * 1e3);
+        }
+        // A look round every 25 m.
+        let moved = {
+            let idx = self.index.lock().unwrap();
+            idx.last.is_none_or(|q| (q[0] - p[0]).hypot(q[1] - p[1]) > 25.0)
+        };
+        if moved || changed || mid_read || retry_due {
+            self.look_round(p);
+        }
+        changed
+    }
+
+    /// Seconds since the world was opened.
+    fn now(&self) -> f64 {
+        self.opened.elapsed().as_secs_f64()
+    }
+
+    /// Object `c` could not be read: asked for again after a pause that grows.
+    fn failed(&self, idx: &mut Index, c: Cell, why: String, now: f64) {
+        let tries = idx.failed.get(&(c.level, c.i, c.j)).map_or(0, |f| f.tries) + 1;
+        let wait = (self.retry)(tries);
+        bevy::log::warn!("world: {why} (try {tries}; asked for again in {wait:.0} s)");
+        idx.failed.insert((c.level, c.i, c.j), Failed { why, tries, next: now + wait });
+    }
+
+    /// While the ground within `reach` of `p` is not there because an object in that reach
+    /// could not be read: what, and when it is asked for again (for the screen).
+    pub fn hold_note(&self, p: [f64; 2], reach: f64) -> Option<String> {
+        let now = self.now();
+        let idx = self.index.lock().unwrap();
+        let near = idx.failed.iter().filter(|((level, i, j), _)| dist_to(&self.frame, Cell { face: self.face, level: *level, i: *i, j: *j }, p) <= reach);
+        let f = near.min_by(|a, b| a.1.next.total_cmp(&b.1.next))?.1;
+        let left = f.next - now;
+        Some(match left.is_finite() && left > 0.5 {
+            true => format!("the ground could not all be read ({}): trying again in {left:.0} s", f.why),
+            false => format!("the ground could not all be read ({}): trying again", f.why),
+        })
+    }
+
+    fn look_round(&self, p: [f64; 2]) {
+        let jobs = self.jobs.lock().unwrap();
+        let mids = self.wanted_mids(p);
+        let tiles = self.wanted_tiles(p);
+        let now = self.now();
+        let mut idx = self.index.lock().unwrap();
+        idx.last = Some(p);
+        // (an object due again and no longer wanted: forgotten, asked for anew when it is)
+        idx.failed.retain(|&(level, i, j), f| f.next > now || mids.iter().chain(&tiles).any(|(c, _)| (c.level, c.i, c.j) == (level, i, j)));
+        {
+            let have = self.mids.read().unwrap();
+            let mut near: Vec<&(Cell, u64)> = mids.iter().filter(|(c, _)| !have.contains_key(&(c.i, c.j))).collect();
+            near.sort_by(|a, b| dist_to(&self.frame, a.0, p).total_cmp(&dist_to(&self.frame, b.0, p)));
+            for &&(c, s) in &near {
+                if !idx.mid_pending.contains(&(c.i, c.j)) && idx.failed.get(&(c.level, c.i, c.j)).is_none_or(|f| f.next <= now) {
+                    idx.mid_pending.insert((c.i, c.j));
+                // (in flight: not due again until it has failed again)
+                if let Some(f) = idx.failed.get_mut(&(c.level, c.i, c.j)) {
+                    f.next = f64::INFINITY;
+                }
+                    let _ = jobs.send(Job::Mid(c, s));
+                }
+            }
+        }
+        let mut near: Vec<&(Cell, u64)> = tiles.iter().filter(|(c, _)| !self.terrain.has(*c)).collect();
+        near.sort_by(|a, b| dist_to(&self.frame, a.0, p).total_cmp(&dist_to(&self.frame, b.0, p)));
+        for &&(c, s) in &near {
+            if !idx.tile_pending.contains(&(c.i, c.j)) && idx.failed.get(&(c.level, c.i, c.j)).is_none_or(|f| f.next <= now) {
+                idx.tile_pending.insert((c.i, c.j));
+                // (in flight: not due again until it has failed again)
+                if let Some(f) = idx.failed.get_mut(&(c.level, c.i, c.j)) {
+                    f.next = f64::INFINITY;
+                }
+                let _ = jobs.send(Job::Tile(c, s));
+            }
+        }
+        // Let go of what is far behind.
+        for c in self.terrain.loaded() {
+            if dist_to(&self.frame, c, p) > TILE_DROP {
+                self.terrain.remove(c);
+            }
+        }
+        self.mids.write().unwrap().retain(|&(i, j), _| dist_to(&self.frame, Cell { face: self.face, level: crate::world_bake::MID_LEVEL, i, j }, p) <= MID_DROP);
+    }
+
+    /// Whether the ground round `p` is there: every tile within `HOLD_REACH` is in memory,
+    /// or known not to exist (its mid object is in memory and lists none).
+    pub fn ready_near(&self, p: [f64; 2]) -> bool {
+        self.ready_within(p, HOLD_REACH)
+    }
+
+    /// Whether every tile within `reach` of `p` is in memory or known not to exist (as
+    /// `ready_near`; the store asks for the tiles within `TILE_WANT`).
+    pub fn ready_within(&self, p: [f64; 2], reach: f64) -> bool {
+        let mids = self.mids.read().unwrap();
+        self.terrain.cells_near(p[0], p[1], reach).into_iter().all(|c| {
+            if self.terrain.has(c) {
+                return true;
+            }
+            let m = c.parent(crate::world_bake::MID_LEVEL);
+            match mids.get(&(m.i, m.j)) {
+                Some(mid) => mid.kids.get(child_index(m, c)).is_none_or(|&s| s == 0),
+                // (no mid there: either beyond the world, or not read yet; a far object
+                // lists the mids that exist)
+                None => !self.fars.iter().any(|f| f.cell.contains(m) && f.kids.get(child_index(f.cell, m)).is_some_and(|&s| s != 0)),
+            }
+        })
+    }
+
+    /// The checksums of tile `t`'s chunks at `kind`, by chunk cell (the tile in memory).
+    pub fn chunks_of(&self, t: &Tile, kind: Kind) -> Vec<(Cell, u64)> {
+        let lvl = crate::world_bake::CHUNK_LEVEL;
+        let j = if kind == Kind::ChunkFull { 1 } else { 0 };
+        t.cell.children(lvl - t.cell.level).enumerate().filter_map(|(k, c)| t.scene.world.kids.get(2 * k + j).filter(|&&s| s != 0).map(|&s| (c, s))).collect()
+    }
+
+    /// The tile of cell `c` (level `TILE_LEVEL`), if in memory.
+    pub fn tile(&self, c: Cell) -> Option<Arc<Tile>> {
+        // (the mean of its corners is inside it: a cell is convex)
+        let k = self.frame.corners(c);
+        let m = [0.25 * (k[0][0] + k[1][0] + k[2][0] + k[3][0]), 0.25 * (k[0][1] + k[1][1] + k[2][1] + k[3][1])];
+        self.terrain.tile_at(m[0], m[1]).filter(|t| t.cell == c)
+    }
+
+    /// The tile holding chunk cell `c`, if in memory.
+    pub fn tile_of(&self, c: Cell) -> Option<Arc<Tile>> {
+        self.tile(c.parent(TILE_LEVEL))
+    }
+}
+
+/// Index of `c` among `parent`'s descendants of its level, row by row.
+fn child_index(parent: Cell, c: Cell) -> usize {
+    let d = c.level - parent.level;
+    let (di, dj) = (c.i - (parent.i << d), c.j - (parent.j << d));
+    (dj as usize) << d | di as usize
+}
+
+/// Distance from `p` to cell `c`'s bounding box in the frame [m].
+pub fn dist_to(f: &S2Frame, c: Cell, p: [f64; 2]) -> f64 {
+    let b = f.bbox(c);
+    let dx = (b[0] - p[0]).max(p[0] - b[1]).max(0.0);
+    let dz = (b[2] - p[1]).max(p[1] - b[3]).max(0.0);
+    dx.hypot(dz)
+}
+
+/// The area a world opens in when none is asked for: the first of
+/// `m7_scene::bake::spec::WORLD` that the folder holds, else the first by name.
+fn default_area(areas: &[AreaFrame]) -> Option<String> {
+    m7_scene::bake::spec::WORLD
+        .iter()
+        .find(|w| areas.iter().any(|a| a.name == w.name))
+        .map(|w| w.name.to_string())
+        .or_else(|| areas.first().map(|a| a.name.clone()))
+}
+
+/// The world's area `area` (None: the one open last, else the default area). The last
+/// opened is kept: asked again, the same; another area is opened anew (and the one before
+/// let go once nothing holds it).
+/// A folder's directories, every area's parts (area, scene), and every area's frame,
+/// sorted by name. Listed in a baked folder; of a download, which cannot be listed, found
+/// through its index or from the places known to be in the world (`world_fetch`).
+fn directories_of(folder: &Path) -> Result<(Vec<(String, Scene)>, Vec<AreaFrame>), String> {
+    let root = folder.to_path_buf();
+    let dir_level = crate::world_bake::DIR_LEVEL;
+    let objects: Vec<(Cell, Vec<u8>)> = if crate::world_fetch::is_fetched(folder) {
+        crate::world_fetch::directories()?
+    } else {
+        let rd = std::fs::read_dir(root.join(dir_level.to_string())).map_err(|e| format!("{}: {e}", root.display()))?;
+        let mut cells: Vec<Cell> = rd.flatten().filter_map(|e| e.file_name().to_string_lossy().strip_suffix(".m7t").and_then(Cell::from_token)).filter(|c| c.level == dir_level).collect();
+        cells.sort();
+        cells.into_iter().map(|c| read_object(&root, &crate::world_fetch::directory_name(c)).map(|b| (c, b))).collect::<Result<_, _>>()?
+    };
+    let mut all: Vec<(String, Scene)> = Vec::new();
+    for (c, b) in objects {
+        all.extend(crate::globe_world::directory_parts(&b, c).map_err(|e| format!("{}: {e}", crate::world_fetch::directory_name(c)))?);
+    }
+    let mut areas: Vec<AreaFrame> = Vec::new();
+    for (name, d) in &all {
+        if !areas.iter().any(|a| &a.name == name) {
+            let frame = m7_scene::world::s2frame(d).ok_or(format!("world directory of {name}: no frame"))?;
+            areas.push(AreaFrame { name: name.clone(), frame });
+        }
+    }
+    areas.sort_by(|a, b| a.name.cmp(&b.name));
+    Ok((all, areas))
+}
+
+/// Every area of this run's world folder, with its frame, without opening one (the open
+/// world's list, when one is open).
+pub fn areas() -> Result<Vec<AreaFrame>, String> {
+    if let Some(open) = OPEN.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+        return Ok(open.areas.clone());
+    }
+    let f = folder().ok_or("no world: set M7_WORLD to a baked folder (7m --bake-world) or to an http(s) address, or put a baked world in assets/world")?;
+    Ok(directories_of(&f)?.1)
+}
+
+/// The world opened last.
+static OPEN: Mutex<Option<Arc<World>>> = Mutex::new(None);
+
+pub fn world(area: Option<&str>) -> Result<Arc<World>, String> {
+    let mut w = OPEN.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(open) = w.as_ref().filter(|o| area.is_none_or(|a| a == o.area)) {
+        return Ok(open.clone());
+    }
+    let f = folder().ok_or("no world: set M7_WORLD to a baked folder (7m --bake-world) or to an http(s) address, or put a baked world in assets/world")?;
+    let opened = Arc::new(World::open(&f, area)?);
+    *w = Some(opened.clone());
+    Ok(opened)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn child_indexes_are_row_by_row() {
+        let p = Cell { face: 2, level: 11, i: 36, j: 774 };
+        assert_eq!(child_index(p, p.child(1, 0, 2)), 1);
+        assert_eq!(child_index(p, p.child(0, 1, 2)), 4);
+        assert_eq!(child_index(p, p.child(3, 3, 2)), 15);
+        for (k, c) in p.children(2).enumerate() {
+            assert_eq!(child_index(p, c), k);
+        }
+    }
+
+    /// A small world on face 0 (the coast road's frame point) with two far objects 19 km
+    /// apart, each listing one mid that lists one tile, written in `dir`: its tiles (the
+    /// start's, the far end's, with `beside` a third next to the far end's) and the far
+    /// end's point. With `ground`, the tiles' ground is flat at that height.
+    pub(crate) fn far_world(dir: &Path, ground: Option<f32>, beside: bool) -> (Vec<Cell>, [f64; 2]) {
+        use crate::globe_world::tests::{directory_scene, kids, picture};
+        use crate::world_bake::{DIR_LEVEL, FAR_LEVEL, MID_LEVEL};
+        use m7_scene::format::{FrameRec, TileRec};
+        use std::collections::BTreeSet;
+        std::fs::remove_dir_all(dir).ok();
+        let put = |rel: &str, bytes: &[u8]| {
+            let p = dir.join(rel);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, bytes).unwrap();
+        };
+        let t = m7_scene::geo::Tangent::new(38.02, 14.137);
+        let f = S2Frame::of(&t);
+        let frame = FrameRec { lat0: t.lat0, lon0: t.lon0, ne: t.ne, nn: t.nn, p0: f.p0, ex: f.ex, ez: f.ez };
+        let rec = |c: Cell| TileRec { face: c.face, level: c.level, i: c.i, j: c.j, area: "coast".into(), margin: 0.0, bake: 1 };
+        let (home, there) = ([0.0, 0.0], [-19_000.0, -2_000.0]);
+        let mut tiles = vec![f.cell(home[0], home[1], TILE_LEVEL), f.cell(there[0], there[1], TILE_LEVEL)];
+        if beside {
+            tiles.push(Cell { i: tiles[1].i + 1, ..tiles[1] });
+        }
+        let d = tiles[0].parent(DIR_LEVEL);
+        assert!(tiles.iter().all(|c| c.face == 0 && c.parent(DIR_LEVEL) == d));
+        assert_ne!(tiles[0].parent(FAR_LEVEL), tiles[1].parent(FAR_LEVEL));
+        let mut sums = Vec::new();
+        for &c in &tiles {
+            let mut s = directory_scene(d, Vec::new(), Vec::new());
+            s.world.frame = Some(frame);
+            s.world.tile = Some(rec(c));
+            if let Some(h) = ground {
+                // (a flat lattice over the tile's box, 32 m cells)
+                let b = f.bbox(c);
+                let (nx, nz) = (((b[1] - b[0]) / 32.0).ceil() as usize + 2, ((b[3] - b[2]) / 32.0).ceil() as usize + 2);
+                s.grid.fine = m7_scene::lattice::Lattice::from_dense(b[0] - 32.0, b[2] - 32.0, 32.0, nx, nz, 16, &vec![h; nx * nz]);
+            }
+            let file = s.to_bytes();
+            let sum = m7_scene::world::file_checksum(&file);
+            put(&format!("{}/{}.{sum:016x}.m7t", c.level, c.token()), &m7_scene::world::object_bytes(&file));
+            sums.push((c, sum));
+        }
+        // (each mid and far object once, listing its children)
+        let mut mids = Vec::new();
+        for m in tiles.iter().map(|c| c.parent(MID_LEVEL)).collect::<BTreeSet<_>>() {
+            let b = picture(m, Kind::Mid, kids(m, TILE_LEVEL - MID_LEVEL, &sums));
+            let sum = MeshObject::checksum(&b);
+            put(&format!("{}/{}.{sum:016x}.mid.m7m", m.level, m.token()), &b);
+            mids.push((m, sum));
+        }
+        let mut fars = Vec::new();
+        for far in tiles.iter().map(|c| c.parent(FAR_LEVEL)).collect::<BTreeSet<_>>() {
+            let b = picture(far, Kind::Far, kids(far, MID_LEVEL - FAR_LEVEL, &mids));
+            let sum = MeshObject::checksum(&b);
+            put(&format!("{}/{}.{sum:016x}.far.m7m", far.level, far.token()), &b);
+            fars.push((far, sum));
+        }
+        let mut s = directory_scene(d, kids(d, FAR_LEVEL - DIR_LEVEL, &fars), Vec::new());
+        s.world.frame = Some(frame);
+        s.origin_latlon = [38.02, 14.137];
+        s.start = [home[0], home[1], 0.5];
+        put(&format!("{DIR_LEVEL}/{}.m7t", d.token()), &crate::globe_world::tests::dir_object(&s));
+        (tiles, there)
+    }
+
+    /// The far world opened at its start, then asked for the ground at the other end,
+    /// beyond `MID_WANT` of the start (`--at` far from the start, or a jump): no mid there
+    /// is in memory at the first look round, so the tiles must be asked for when the mid
+    /// arrives, though the car stands still.
+    #[test]
+    fn a_far_jump_reads_the_ground_there() {
+        let dir = std::env::temp_dir().join(format!("m7-world-jump-{}", std::process::id()));
+        let (tiles, there) = far_world(&dir, None, false);
+        let w = World::open(&dir, None).unwrap();
+        assert_eq!((w.face, w.fars.len()), (0, 2));
+        assert!(w.terrain.has(tiles[0]) && !w.terrain.has(tiles[1]));
+        let mut layout = w.layout();
+        // (the car stands at the far end; frames as the game gives them, at most 2 s)
+        let p = there;
+        let t0 = std::time::Instant::now();
+        while !w.ready_near(p) && t0.elapsed().as_secs_f64() < 2.0 {
+            w.pump(p, &mut layout);
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        let (ready, has) = (w.ready_near(p), w.terrain.has(tiles[1]));
+        std::fs::remove_dir_all(&dir).ok();
+        assert!(ready && has, "ground at the far end: ready {ready}, tile in memory {has}");
+    }
+
+    /// The pauses before an object is asked for again grow, then stay at `RETRY_EVERY`.
+    #[test]
+    fn retries_wait_longer_then_every_thirty_seconds() {
+        assert_eq!((1..=7).map(retry_wait).collect::<Vec<_>>(), [2.0, 5.0, 10.0, 30.0, 30.0, 30.0, 30.0]);
+    }
+
+    /// A download that fails (the network down) holds the car while the ground is
+    /// missing, says so for the screen, and is asked for again: after the reader has
+    /// failed the far end's mid and tile three times each, the ground there is read and
+    /// the hold ends, the car standing still all along (the pauses shortened here).
+    #[test]
+    fn a_failed_download_is_asked_for_again() {
+        let dir = std::env::temp_dir().join(format!("m7-world-retry-{}", std::process::id()));
+        let (tiles, there) = far_world(&dir, None, false);
+        let fails: Arc<Mutex<HashMap<String, u32>>> = Arc::default();
+        let f2 = fails.clone();
+        let far_end = [format!("13/{}.", tiles[1].token()), format!("11/{}.", tiles[1].parent(crate::world_bake::MID_LEVEL).token())];
+        let reader: Reader = Arc::new(move |root: &Path, rel: &str| {
+            // (the far end's mid and tile fail three times each)
+            let mut n = f2.lock().unwrap();
+            let k = n.entry(rel.to_string()).or_insert(0);
+            if far_end.iter().any(|f| rel.starts_with(f.as_str())) && *k < 3 {
+                *k += 1;
+                return Err(format!("{rel}: no answer (scripted)"));
+            }
+            read_object(root, rel)
+        });
+        let w = World::open_with(&dir, None, reader, |_| 0.02).unwrap();
+        let mut layout = w.layout();
+        let p = there;
+        let (mut noted, t0) = (None, std::time::Instant::now());
+        while !w.ready_near(p) && t0.elapsed().as_secs_f64() < 5.0 {
+            w.pump(p, &mut layout);
+            noted = noted.or(w.hold_note(p, HOLD_REACH));
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        let (ready, has) = (w.ready_near(p), w.terrain.has(tiles[1]));
+        let tries: Vec<(String, u32)> = fails.lock().unwrap().iter().filter(|e| *e.1 > 0).map(|(k, v)| (k.clone(), *v)).collect();
+        std::fs::remove_dir_all(&dir).ok();
+        assert!(ready && has, "ground at the far end after the failures: ready {ready}, tile in memory {has}; failures {tries:?}");
+        assert_eq!(tries.len(), 2, "the mid and the tile failed: {tries:?}");
+        assert!(tries.iter().all(|t| t.1 == 3), "{tries:?}");
+        let noted = noted.expect("a note for the screen while the ground was missing");
+        assert!(noted.contains("could not all be read") && noted.contains("no answer (scripted)"), "{noted}");
+        assert!(w.hold_note(p, HOLD_REACH).is_none(), "no note once read");
+    }
+
+    /// `--at X,Z` in the world scene, far from the start (beyond the ground read round it):
+    /// the car is not put down on ground that is not there yet (it would fall, the ground
+    /// coming in 10 km above it); the simulation holds, the ground there is read, and the
+    /// car is put on it, then rests there.
+    #[test]
+    fn at_in_the_world_waits_for_the_ground_there() {
+        let dir = std::env::temp_dir().join(format!("m7-world-at-{}", std::process::id()));
+        let (tiles, there) = far_world(&dir, Some(37.0), false);
+        let w = Arc::new(World::open(&dir, None).unwrap());
+        let mut sim = world_sim(&w);
+        let at = format!("{},{},90,free", there[0], there[1]);
+        let what = sim.set_start(&at).unwrap();
+        assert!(what.contains("once the ground"), "{what}");
+        assert!(!w.terrain.has(tiles[1]));
+        let raw = crate::shaping::RawInput::default();
+        let t0 = std::time::Instant::now();
+        let mut held = 0;
+        while (sim.world_place.is_some() || sim.world_hold) && t0.elapsed().as_secs_f64() < 5.0 {
+            held += 1;
+            let n = sim.advance(1.0 / 60.0, &raw);
+            assert!(n == 0 || sim.world_place.is_none(), "{n} steps while the ground is missing");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        std::fs::remove_dir_all(&dir).ok();
+        assert!(sim.world_place.is_none() && !sim.world_hold, "still waiting after 5 s");
+        let cg = sim.car.cg_position();
+        assert!((cg.x - there[0]).hypot(cg.z - there[1]) < 1.0, "the car at ({:.1}, {:.1}), not at {there:?}", cg.x, cg.z);
+        assert!(cg.y > 37.0 && cg.y < 39.0, "the car's centre of mass {:.2} m up, on ground at 37 m", cg.y);
+        // (one second on: it rests on that ground)
+        for _ in 0..60 {
+            sim.advance(1.0 / 60.0, &raw);
+        }
+        let y = sim.car.cg_position().y;
+        assert!((y - cg.y).abs() < 0.2, "after a second {y:.2} m, from {:.2} m ({held} frames held)", cg.y);
+        // The restart key: the same place (its ground now in memory), at once.
+        sim.reset_to_start();
+        assert!(sim.world_place.is_none());
+        let q = sim.car.cg_position();
+        assert!((q.x - there[0]).hypot(q.z - there[1]) < 1.0);
+    }
+
+    /// A simulation in the world scene `w`, the car at its start.
+    fn world_sim(w: &Arc<World>) -> crate::sim::Sim {
+        let mut sim = crate::sim::Sim::new();
+        sim.layout = w.layout();
+        sim.terrain = w.terrain.clone();
+        sim.scene = crate::scene::SceneId::World;
+        sim.world = Some(w.clone());
+        sim.car.set_terrain(sim.terrain.clone());
+        sim.reset_to_start();
+        sim
+    }
+
+    /// Frames as the game gives them while a place asked for waits for its ground (at
+    /// most 5 s); returns the notes shown meanwhile.
+    fn wait_for_place(sim: &mut crate::sim::Sim) -> Vec<String> {
+        let raw = crate::shaping::RawInput::default();
+        let (mut notes, t0) = (Vec::new(), std::time::Instant::now());
+        while (sim.world_place.is_some() || sim.world_hold) && t0.elapsed().as_secs_f64() < 5.0 {
+            sim.advance(1.0 / 60.0, &raw);
+            notes.extend(sim.world_note.clone());
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        notes
+    }
+
+    /// `--at` a place with no bricks round it (beyond the area), or on the seabed under the
+    /// area's sea: refused, the car left where it was, not put on no ground (10 km down)
+    /// or under water, on the spot or on a road.
+    #[test]
+    fn at_in_the_world_where_there_is_no_ground_is_refused() {
+        let dir = std::env::temp_dir().join(format!("m7-world-nowhere-{}", std::process::id()));
+        far_world(&dir, Some(37.0), false);
+        let w = Arc::new(World::open(&dir, None).unwrap());
+        let mut sim = world_sim(&w);
+        let before = sim.car.cg_position();
+        let mut said = Vec::new();
+        for at in ["-9000,-1000,0,free", "-9000,-1000"] {
+            let e = match sim.place(at) {
+                // (refused at once, or once what is round it is known)
+                Err(e) => e,
+                Ok(what) => {
+                    assert!(what.contains("once the ground"), "{at}: {what}");
+                    wait_for_place(&mut sim);
+                    sim.world_said.take().map(|s| s.0).unwrap_or_else(|| panic!("{at}: put down, nothing said"))
+                }
+            };
+            said.push(e);
+        }
+        let q = sim.car.cg_position();
+        // The seabed: a brick, under the area's sea (its ground at 37 m, the sea put at 40).
+        let mut wet = World::open(&dir, None).unwrap();
+        wet.directory.sea_level = 40.0;
+        let mut wet_sim = world_sim(&Arc::new(wet));
+        let e = match wet_sim.place("0,0,0,free") {
+            Err(e) => e,
+            Ok(what) => {
+                wait_for_place(&mut wet_sim);
+                wet_sim.world_said.take().map(|s| s.0).unwrap_or_else(|| panic!("put on the seabed: {what}"))
+            }
+        };
+        std::fs::remove_dir_all(&dir).ok();
+        assert!(e.contains("out at sea, 3 m down"), "{e}");
+        assert!(said.iter().all(|e| e.contains("no ground")), "{said:?}");
+        assert!(said[1].contains("no road"), "{said:?}");
+        assert!((q.x - before.x).hypot(q.z - before.z) < 1.0 && (q.y - before.y).abs() < 1.0, "the car moved from {before:?} to {q:?}");
+    }
+
+    /// `--at` a road's way from a place: the bricks within the road's reach are waited
+    /// for, saying why when one could not be read (there, not only under the car); one
+    /// that never comes is given up on after a while, and the car is put down on what
+    /// round the place itself was read.
+    #[test]
+    fn at_in_the_world_gives_up_on_a_brick_that_never_comes() {
+        let dir = std::env::temp_dir().join(format!("m7-world-giveup-{}", std::process::id()));
+        let (tiles, _) = far_world(&dir, Some(37.0), true);
+        let broken = format!("13/{}.", tiles[2].token());
+        let reader: Reader = Arc::new(move |root: &Path, rel: &str| match rel.starts_with(broken.as_str()) {
+            true => Err(format!("{rel}: no answer (scripted)")),
+            false => read_object(root, rel),
+        });
+        let w = Arc::new(World::open_with(&dir, None, reader, |_| 0.02).unwrap());
+        // (the middle of the far end's tile: its neighbour, the broken one, is beyond the
+        // car's own reach and within the road's)
+        let b = w.frame.bbox(tiles[1]);
+        let p = [0.5 * (b[0] + b[1]), 0.5 * (b[2] + b[3])];
+        let gap = dist_to(&w.frame, tiles[2], p);
+        assert!(gap > HOLD_REACH && gap < crate::globe_jump::ROAD_REACH, "{gap}");
+        let mut sim = world_sim(&w);
+        sim.world_give_up = 0.5;
+        let what = sim.set_start(&format!("{},{}", p[0], p[1])).unwrap();
+        assert!(what.contains("once the ground"), "{what}");
+        let notes = wait_for_place(&mut sim);
+        let q = sim.car.cg_position();
+        std::fs::remove_dir_all(&dir).ok();
+        assert!(sim.world_place.is_none() && !sim.world_hold, "still waiting after 5 s");
+        assert!(notes.iter().any(|n| n.contains("no answer (scripted)")), "no note of the broken brick: {notes:?}");
+        assert!((q.x - p[0]).hypot(q.z - p[1]) < 1.0 && q.y > 37.0 && q.y < 39.0, "the car at {q:?}, not at {p:?} on 37 m ground");
+    }
+
+    /// A place still waiting for its ground is dropped when the car is put elsewhere (a
+    /// named start, the restart key, a jump): it does not take the car away later. (The
+    /// start's ground was let go of while the far end's was asked for: the car waits for
+    /// it there, not under it.)
+    #[test]
+    fn a_waiting_place_is_dropped_by_another_move() {
+        let dir = std::env::temp_dir().join(format!("m7-world-drop-{}", std::process::id()));
+        let (_, there) = far_world(&dir, Some(37.0), false);
+        let w = Arc::new(World::open(&dir, None).unwrap());
+        let mut sim = world_sim(&w);
+        sim.layout.starts.push(("home".into(), [0.0, 0.0], 0.0));
+        let what = sim.place(&format!("{},{},0,free", there[0], there[1])).unwrap();
+        assert!(what.contains("once the ground"), "{what}");
+        assert_eq!(sim.place("home").unwrap(), "home");
+        assert!(sim.world_place.as_ref().is_none_or(|w| w.0.starts_with("0.000,0.000,")), "{:?}", sim.world_place);
+        let raw = crate::shaping::RawInput::default();
+        // (long enough for the far end's ground to be read, were it still asked for)
+        for _ in 0..120 {
+            sim.advance(1.0 / 60.0, &raw);
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        let q = sim.car.cg_position();
+        std::fs::remove_dir_all(&dir).ok();
+        assert!(q.x.hypot(q.z) < 2.0 && q.y > 37.0 && q.y < 39.0, "the car at ({:.0}, {:.1}, {:.0}), not at the named start on 37 m ground", q.x, q.y, q.z);
+    }
+
+    /// Two areas in one folder, sharing a directory's cell (published one after the other,
+    /// the directory merged), each with its own frame 28 km apart and a tile at its start.
+    /// Each opens on its own frame, with its own far objects and the ground round its own
+    /// start; the default is the first of the game's list of areas; both frames are known
+    /// to each (a jump between them opens the other: `globe_jump::area_for`).
+    #[test]
+    fn each_area_of_a_folder_opens_on_its_own_frame() {
+        use crate::globe_world::tests::{directory_scene, kids, picture};
+        use crate::world_bake::{DIR_LEVEL, FAR_LEVEL, MID_LEVEL};
+        use m7_scene::format::{FrameRec, TileRec};
+        let dir = std::env::temp_dir().join(format!("m7-world-areas-{}", std::process::id()));
+        std::fs::remove_dir_all(&dir).ok();
+        let put = |rel: &str, bytes: &[u8]| {
+            let p = dir.join(rel);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, bytes).unwrap();
+        };
+        let mut parts = m7_scene::world::AreaParts::default();
+        let mut cells = Vec::new();
+        for (area, lat, lon) in [("tusa-cefalu", 38.02, 14.137), ("etna", 37.95, 14.45)] {
+            let t = m7_scene::geo::Tangent::new(lat, lon);
+            let f = S2Frame::of(&t);
+            let frame = FrameRec { lat0: t.lat0, lon0: t.lon0, ne: t.ne, nn: t.nn, p0: f.p0, ex: f.ex, ez: f.ez };
+            let c = f.cell(0.0, 0.0, TILE_LEVEL);
+            let mut s = directory_scene(c, Vec::new(), Vec::new());
+            s.world.frame = Some(frame);
+            s.world.tile = Some(TileRec { face: c.face, level: c.level, i: c.i, j: c.j, area: area.into(), margin: 0.0, bake: 1 });
+            let file = s.to_bytes();
+            let sum = m7_scene::world::file_checksum(&file);
+            put(&format!("{}/{}.{sum:016x}.m7t", c.level, c.token()), &m7_scene::world::object_bytes(&file));
+            let mid = c.parent(MID_LEVEL);
+            let b = picture(mid, Kind::Mid, kids(mid, TILE_LEVEL - MID_LEVEL, &[(c, sum)]));
+            let mid_sum = MeshObject::checksum(&b);
+            put(&format!("{}/{}.{mid_sum:016x}.mid.m7m", mid.level, mid.token()), &b);
+            let far = c.parent(FAR_LEVEL);
+            let b = picture(far, Kind::Far, kids(far, MID_LEVEL - FAR_LEVEL, &[(mid, mid_sum)]));
+            let far_sum = MeshObject::checksum(&b);
+            put(&format!("{}/{}.{far_sum:016x}.far.m7m", far.level, far.token()), &b);
+            let d = c.parent(DIR_LEVEL);
+            let mut s = directory_scene(d, kids(d, FAR_LEVEL - DIR_LEVEL, &[(far, far_sum)]), Vec::new());
+            s.world.frame = Some(frame);
+            s.world.tile.as_mut().unwrap().area = area.into();
+            s.origin_latlon = [lat, lon];
+            s.start = [0.0, 0.0, 0.5];
+            parts = parts.merged(&m7_scene::world::AreaParts::one(area, m7_scene::world::object_bytes(&s.to_bytes())));
+            cells.push((area, d, c, f));
+        }
+        assert_eq!(cells[0].1, cells[1].1, "the two areas share a directory's cell");
+        assert_ne!(cells[0].2.parent(FAR_LEVEL), cells[1].2.parent(FAR_LEVEL));
+        put(&crate::world_fetch::directory_name(cells[0].1), &parts.to_bytes());
+        let default = World::open(&dir, None).unwrap();
+        assert_eq!(default.area, "tusa-cefalu");
+        for &(area, _, tile, f) in &cells {
+            let w = World::open(&dir, Some(area)).unwrap();
+            assert_eq!(w.area, area);
+            // Its own frame: its start (its frame's point) is in its own tile.
+            assert_eq!((w.frame.p0, w.frame.ex, w.frame.ez), (f.p0, f.ex, f.ez));
+            assert_eq!(w.frame.cell(0.0, 0.0, TILE_LEVEL), tile);
+            assert_eq!(w.fars.len(), 1);
+            assert_eq!(w.fars[0].cell, tile.parent(FAR_LEVEL));
+            assert_eq!(w.terrain.loaded(), vec![tile]);
+            let t = w.tile(tile).expect("the tile at its start, in memory");
+            assert_eq!(t.cell, tile);
+            assert_eq!(w.areas.iter().map(|a| a.name.as_str()).collect::<Vec<_>>(), ["etna", "tusa-cefalu"]);
+        }
+        assert!(World::open(&dir, Some("nowhere")).err().is_some_and(|e| e.contains("no area nowhere")));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// The world in `$M7_WORLD` and the area it was baked from (`$M7_SCENES/world-busa.m7scene`),
+    /// if both are at hand.
+    fn world_and_area() -> Option<(World, m7_scene::SceneTerrain)> {
+        let dir = std::env::var_os("M7_WORLD")?;
+        let w = World::open(&crate::world_fetch::version_root(Path::new(&dir)), Some("busa")).ok()?;
+        let area = m7_scene::Scene::load(&Path::new(&std::env::var_os("M7_SCENES")?).join("world-busa.m7scene")).ok()?;
+        Some((w, m7_scene::SceneTerrain::new(&area)))
+    }
+
+    /// Driven through by the store as the game does (`pump` every 20 m, the tiles read on
+    /// its threads), the world's ground is the area's: at every point along a 6 km line
+    /// across the Busa where the store says the ground is there, the height and the ground
+    /// felt equal the whole area's, to the bit. Before the ground is there, it says so.
+    #[test]
+    fn the_store_gives_the_area_s_ground() {
+        use m7_physics::Terrain;
+        let Some((w, area)) = world_and_area() else {
+            eprintln!("M7_WORLD or world-busa.m7scene not at hand: skipped");
+            return;
+        };
+        let mut layout = w.layout();
+        let start = w.directory.start;
+        let (mut checked, mut waited) = (0, 0);
+        let mut obstacles = layout.obstacles.len();
+        let mut worst: f64 = 0.0;
+        for k in 0..300 {
+            let p = [start[0] + 20.0 * k as f64, start[1] - 12.0 * k as f64];
+            let t = std::time::Instant::now();
+            w.pump(p, &mut layout);
+            worst = worst.max(t.elapsed().as_secs_f64());
+            // (time for the threads, as frames give it; at most 2 s a step)
+            let t0 = std::time::Instant::now();
+            while !w.ready_near(p) && t0.elapsed().as_secs_f64() < 2.0 {
+                waited += 1;
+                std::thread::sleep(std::time::Duration::from_millis(5));
+                let t = std::time::Instant::now();
+                w.pump(p, &mut layout);
+                worst = worst.max(t.elapsed().as_secs_f64());
+            }
+            assert!(w.ready_near(p), "the ground at {p:?} not read in 2 s");
+            for (dx, dz) in [(0.0, 0.0), (7.3, -3.1), (-11.0, 5.5), (25.0, 25.0)] {
+                let (x, z) = (p[0] + dx, p[1] + dz);
+                if w.terrain.tile_at(x, z).is_none() {
+                    continue;
+                }
+                for y in [1.0e4, area.height(x, z) - 2.0] {
+                    assert_eq!(w.terrain.height_near(x, z, y).to_bits(), area.height_near(x, z, y).to_bits(), "at ({x}, {z}), y {y}");
+                    assert_eq!(format!("{:?}", w.terrain.ground_near(x, z, y)), format!("{:?}", area.ground_near(x, z, y)));
+                }
+                checked += 1;
+            }
+            // (the obstacles only grow)
+            assert!(layout.obstacles.len() >= obstacles);
+            obstacles = layout.obstacles.len();
+        }
+        eprintln!("{checked} points the same; {waited} waits of 5 ms; {} tiles in memory at the end, {obstacles} obstacles; slowest pump {:.1} ms", w.terrain.loaded().len(), worst * 1e3);
+        assert!(checked > 600, "{checked}");
+        // Far from where it was, the first tiles are let go.
+        assert!(!w.terrain.has(w.frame.cell(start[0], start[1], TILE_LEVEL)));
+    }
+}

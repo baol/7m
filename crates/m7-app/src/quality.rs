@@ -30,7 +30,8 @@
 //! casts no shadow on any preset and the road surface casts (bridge decks) only on `high`.
 //! Under the real sky (`sky.rs`) the terrain, the road and the far field cast on `medium`
 //! and `high` (`stream::chunk_casts`): the low sun puts whole slopes and stretches of road
-//! in the shade of the hills.
+//! in the shade of the hills. The junction surfaces and their paint (the towns' paving)
+//! cast on no preset: they lie on the ground they would shade.
 
 use bevy::camera::visibility::RenderLayers;
 use bevy::light::CascadeShadowConfigBuilder;
@@ -725,8 +726,9 @@ fn apply(
     cams: Query<Entity, With<crate::camera::MainCamera>>,
     mut suns: Query<(Entity, &mut DirectionalLight), Without<crate::world::SkyFill>>,
     mut shadow_map: ResMut<bevy::light::DirectionalLightShadowMap>,
-    chunks: Query<(Entity, &crate::stream::ChunkGroup)>,
+    chunks: Query<(Entity, &crate::stream::ChunkGroup, Has<crate::world_view::ViewEntity>)>,
     streamer: Option<Res<crate::stream::Streamer>>,
+    sim: Option<Res<crate::SimRes>>,
 ) {
     let p = g.preset;
     if g.applied == Some(p) {
@@ -760,8 +762,15 @@ fn apply(
             None => sun.shadow_maps_enabled = false,
         }
     }
+    // (the road scene's chunks with its look, the world view's with the world directory's,
+    // as each was styled when it was spawned)
     let town = streamer.as_ref().is_some_and(|s| s.town_look());
-    for (e, grp) in &chunks {
+    let world_town = sim
+        .as_ref()
+        .and_then(|s| s.0.world.as_ref())
+        .is_some_and(|w| crate::scene::town_look(&w.directory));
+    for (e, grp, of_world) in &chunks {
+        let town = if of_world { world_town } else { town };
         crate::stream::style_chunk_entity(&mut commands.entity(e), grp.0, p, town);
     }
     if let Some(far) = streamer.as_ref().and_then(|s| s.far_entity()) {

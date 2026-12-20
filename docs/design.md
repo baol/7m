@@ -1633,7 +1633,8 @@ Tuning to meet a test changes physical parameters, never adds fudge factors.
   same way on their unchanged boxes, the tail on the box's end towards the line the
   driver reverses from; there the far end is open asphalt, so a van's or a saloon's nose
   shows 3 to 4 cm past its box. On `low` (its lighter geometry, `coarse_terrain`) each
-  car is the road scenes' two boxes (`vehicles::low_boxes`).
+  car is its body with its glass drawn opaque and dark, in the body mesh
+  (`parking::append_low`), as on the road scenes.
 - **The ground's look** (`ground_look`) is made in code from the road scenes' tools
   (`road_view::hash`, `value_noise`, vertex colours): no textures or pictures. The lot's
   asphalt is an indexed grid of nodes every 0.75 m (every 0.15 m across the straight
@@ -1696,8 +1697,8 @@ Tuning to meet a test changes physical parameters, never adds fudge factors.
   cut to 2 m), with no stones, no blended marks, the Scrub Loop's ground as the physics
   has it (about 115 000) and no bushes on it:
   the lot's grid about 21 000, the area's flat ground about 45 000 and the rest 35 000,
-  the cars 1 300; the lot's whole world 298 766 (`lot_scene_triangles`, 1 234 under the
-  300 000 target). Before, the lot's ground was a few hundred triangles, its
+  the cars 1 300 (as boxes then); the lot's whole world then 298 766
+  (`lot_scene_triangles`, 1 234 under the 300 000 target of the time). Before, the lot's ground was a few hundred triangles, its
   stand-in cars about 13 000, the area about 14 000, the loop 37 000 and the yard 2 000.
   The places' pieces, stones and labels are one indexed mesh (about 254 000 triangles
   on 163 000 vertices before the lap before this Scrub Loop had its motocross look,
@@ -2333,7 +2334,18 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   start key opens the name prompt, and the answer arms it: the yard's cones fade in over
   `CONE_FADE_S` (1 s, a design choice; the loop has no cones and waits the same second)
   and only then is the run `Armed`; leaving the box before that voids the start. An armed yard run starts at
-  the box's exit, a loop run at the line, so a lap is never timed without a start. A
+  the box's exit, a loop run at the line, so a lap is never timed without a start. The
+  coast road's run is started the same way, from a box of the same size on the road
+  (`road_course::box_middle`): its middle 15 m before the start line (`HOME_BACK`, so its
+  far side is 12 m before the line, as the loop's), over the westbound lane, moved
+  towards the centre line until its outer side is 0.3 m inside the asphalt's edge
+  (`BOX_EDGE_IN`; a lane is narrower than the box), and turned with the road
+  (`Course::box_yaw`: the box is tested in its own axes). The car's home, `--at lampare`
+  and the scene's own start are the lane's middle in it. Its START board stands level
+  with the box's far side, 1 m or more beyond the formation, on the right-hand verge, or
+  on the left where houses or walls stand within 1.5 m of it there (at Lampare the left:
+  the houses line the right; `course_view::start_box`). Before a start its readout shows
+  only within 40 m of the box's middle (`SHOW_NEAR`, a choice). A
   cone keeps to its own place's bounds (`layout::place_bounds`: the lot's, the yard's or
   the loop's), so a cone hit in the yard lies where it lands; the yard's challenge cones
   (not the lot's) are out only while a run is armed, running or done, and
@@ -2375,8 +2387,10 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   (`circuit_mesh_size` prints the current figures; the lap before drew 389 000 and
   46 000); on `low` the ground as the physics has it and no bushes. The lot's whole
   world as spawned (every mesh entity once) is about 950 000 triangles on `medium` and
-  `high` and 298 766 on `low` (`lot_scene_triangles`, an upper bound on one view's main
-  pass; `low`, the budget's preset, is held under its 300 000 target: 1 234 to spare).
+  `high` and 376 825 on `low` with the parked cars' real bodies (`lot_scene_triangles`, an upper
+  bound on one view's main pass, every mesh once, where the bench counts what one frame
+  draws, 379.6 k at its worst; `low`, the budget's preset, is held under its 400 000
+  target).
   One frame-rate bench on the loop
   (`7m --bench 30 --car hatchback-4x4 --at circuit-hilltop`, quality `high`, 3200x1800
   with 4x MSAA, on an M5 Pro, the autodrive wandering near the hilltop):
@@ -2417,8 +2431,8 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   polyline; `ground_is_continuous`): the ground itself has no step, a facet lies a
   centimetre off. No test drives the lap on a full throttle as a player might. The
   scripted drivers' paces are choices, and their times are regression
-  bands, not what a car can do. The `low` preset's lot is 1 234 triangles under its
-  300 000 target: almost anything added to it needs room made first.
+  bands, not what a car can do. The `low` preset's lot draws 376 825 triangles with
+  the parked cars' real bodies, 23 175 under its 400 000 target.
 
 ### The saloon as drawn
 
@@ -2819,6 +2833,24 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   change. Pictures at Castel di Tusa, Finale and Cefalù at 12:00 and 15:45 (1600x900) show
   the same view and minimap; a pixel diff is no help there, two runs of one build differ
   as much (exposure and streaming timing).
+- **Paving casts no shadow.** The junction surfaces and their paint (`junction_view`: the
+  patches' paving, the kerbed islands, the squares) are a draw group of their own
+  (`stream::layer_group`, group 7) that casts no shadow on any preset
+  (`stream::chunk_casts`); the terrain, still in group 0, casts under the real sky as
+  before. Paving lies on the ground it would shade: its only casting faces are the kerbs'
+  15 cm sides, the islands' edges, the faces where a retaining wall crosses a patch and
+  the skirt under the verge's outer edge (below the ground), and the thin shadow lines of
+  the first three are what goes (the walls themselves, group 4, still cast). In Cefalù's
+  old town nearly every street is paving on a 0.5 m raster. Counted offscreen at `high`
+  (1600x900, 21 June 12:00, 2026-12-20), the shadow pass of a street view there holds
+  2.9 to 3.3 M triangles, where the paving alone had added 4.4 to 5.7 M (Corso Ruggero,
+  the cathedral square, the seafront); Castel di Tusa's view 3.2 M, 0.6 M less; the open
+  coast road (station 15 000) has no paving and is unchanged at 2.0 M. The main pass keeps
+  its triangles and gains a draw in each chunk with paving (12 to 18 in the old-town
+  views). The frame rate of the change has not been measured. On `low`, which has no
+  shadows, the paving stays in the terrain's group, so `low` draws exactly as before. In
+  sunlit views at 15:30 in December the pictures differ in 0.12 % of their pixels, along
+  kerb edges and the foot of the sea wall; in the shaded streets not at all.
 - **`low` geometry.** Measured per draw group in view at `low` (`--bench` prints the
   main-pass triangles by group at the worst frame), Castel di Tusa's 658 k were 393 k
   ground (terrain about 60 %, village street surfaces the rest), 100 k far field, 57 k road
@@ -2985,10 +3017,24 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   pipeline building, one 10 s window), and none on later starts.
 - **Budgets.** `low` is meant for a low-end Windows office PC (an Intel processor about ten
   years old with integrated graphics, two cores) at 1280x720:
-  150 mesh draws, triangles with a target of 300 k and a limit of 380 k, no shadow pass,
+  150 mesh draws, triangles with a target of 400 k and a limit of 450 k, no shadow pass,
   1280x720 shaded pixels, 6 ms of main thread. The bench reports a run over the triangle
   target as "over target" and still passes it; only the limit, and the other budgets,
-  fail it (exit code 2). The limit is 380 k since 2026-12-19, an assumption: on an Intel
+  fail it (exit code 2). Target 400 k and limit 450 k since 2026-12-19, for the parked
+  cars' real bodies on `low` (below), measured on the owner's Intel HD Graphics 630
+  (i3-7100, Linux, the lot at `low`, 20 s): as boxes 302,555 triangles, 135.7 fps, p50
+  7.10 / p95 9.09 / p99 14.09 ms, main thread 6.37 ms; as bodies 379,574 triangles,
+  131.7 fps, p50 7.32 / p95 9.35 / p99 13.00 ms, main thread 6.57 ms; 76 draws both. 77 k
+  triangles cost about 0.2 ms a frame there, so the triangle count is not what limits
+  `low` on such a chip. Along the route (`low_quality_budget`, scene pack 4) the worst view
+  is then 448.1 k, at Castel di Tusa (s 27 026 towards Cefalù), with its street-parked
+  cars: 1.9 k under the limit; the target is passed at km 26-27 (by up to 48 k) and km 3-4
+  (by up to 13 k). Views inside Cefalù's old town reach about 497 k at `low` (bench at
+  -10237.58,-2160.62), which that drive along the route does not pass: such a view is over the limit, and a
+  `--bench` run there would fail; accepted for now (the HD 630's cost per triangle above
+  puts those 47 k at about 0.1 ms), to be settled with the old town's own work.
+  Before, the target was 300 k and the limit 380 k (set earlier on 2026-12-19), an
+  assumption: on an Intel
   i3-7100 (two cores) release 0.3.0's `low` view of 307 k triangles ran at 124 fps with a
   discrete card and 16.9 fps on the processor's integrated graphics, so on such a chip the
   frame is bound by per-pixel work and a few per cent of triangles decide nothing; it is
@@ -3000,8 +3046,8 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   there, 312 k at its worst anywhere). `low_quality_budget` (no window, `LOW_GEOMETRY` for
   its own thread) counts what the bench counts on a drive along the whole route both ways
   every 2 m (`low_drive`; within 1 k of the bench on its own drive), asserts at most 150
-  draws and the limit, and prints every kilometre over the 300 k target: only
-  Castel di Tusa at km 26-27, by 43-50 k (`scenes-3`). Cefalù's streets (full bake of 2026-12-17)
+  draws and the limit, and prints every kilometre over the target (300 k then: only
+  Castel di Tusa at km 26-27, by 43-50 k, `scenes-3`). Cefalù's streets (full bake of 2026-12-17)
   took the worst view to 429-441 k; the town work's `low` (`scene::town_look`: junction
   paving on a 3 m grid instead of 1.5 m, buildings and walls drawn to 200 m instead of
   350 m) brought it to 343 k. Main's minor roads cut along the ground's 2 m lattice (so
@@ -3020,7 +3066,7 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
 ## Real-road scenes (`m7-scene`)
 
 The road scene (`tusa-cefalu`, 29 km) is baked offline into one versioned binary file
-(magic `M7SCENE`, format v9, v3 to v8 still read, little-endian, FNV-1a checksum trailer): a 2 m height grid
+(magic `M7SCENE`, format v9; v10 is v9 with the world scene's records; v3 to v8 still read, little-endian, FNV-1a checksum trailer): a 2 m height grid
 stored sparsely in 256 m tiles (u16 cm over a base per tile; only tiles within 500 m of a road, building or
 minor road; a 16 m far field everywhere else), a 4 m ground-cover grid likewise (32 m far field), the road ribbons as 1 m cross-sections, structures,
 junction patches, islands, paint, buildings, walls, signs, guard rails, barriers,
@@ -3189,7 +3235,10 @@ reach of the side roads).
 - **Retaining walls.** Where the bare-earth ground 2.5 m beyond the formation edge is
   1.5 m or more above the road edge and rises at least 0.75 per metre between 0.5 and
   2.5 m (a 2 m model smears a vertical face to about that), over 8 m or more (gaps up to
-  5 m closed): a wall at the formation edge, its top level with the ground behind it.
+  5 m closed): a wall at the formation edge, its top level with the ground behind it
+  (the lidar's ground 2.5 m behind, at least 1 m and at most 8 m over the edge), so the
+  earth drawn from its top meets the ground held without a rim (the strip between Via San
+  Giovanni Bosco and the SS113 at Cefalù rises to the SS113's level and no higher).
   The wall goes on where its cut is still held (`terrain::wall_weights`,
   `SceneTerrain::taper_walls`, baked with the other walls): through gaps of up to 12 m
   between two walls (`WALL_BRIDGE`: a vertical cut, no slot of eased ground between two
@@ -3229,7 +3278,17 @@ reach of the side roads).
   rising spread / 0.8 (0.5–3 m). Raised blobs within 150 m of the route (nDSM > 2.5 m,
   40–600 m², short side ≥ 4 m, at least 60 % of the bounding rectangle, at least 35 % of
   the cells planar: second differences of the DSM under 0.35 m) that are clear of roads, rails, decks and OSM
-  buildings become flat or gabled boxes. Trees: local maxima of the canopy height
+  buildings become flat or gabled boxes. An open shelter (a roof on posts) stands on
+  posts under its own footprint (`features::shelter_posts`): one 0.3 m in at each convex
+  corner where the outline turns by more than 35 degrees (`POST_TURN_DEG`, a choice: a
+  12-sided ring is drawn round, an octagon's corners are corners), more along the edges
+  so that none is over 8 m from the next, all at least 2 m apart (`POST_GAP`, a choice;
+  on a roof narrower than that and the insets its width less the insets, 1 m at least, so
+  a bus shelter keeps its four corners), and near the extreme vertices along and across
+  the ridge where fewer than two are left (a sliver, a round ring). On the baked scenes:
+  111 posts under 16 shelters at tusa-cefalu, 2806 under 525 at busa (108 and 2886
+  by the earlier rule, posts at the corners of the rectangle round the footprint, which
+  stood outside an L-shaped roof). Trees: local maxima of the canopy height
   (> 3 m, at least 3 neighbours above half height) with the crown from the height;
   shrubs: one per 3 × 3 cell block at 0.7–3 m; the species from the OSM land cover;
   none on formations, rails, decks or viaducts. Without a surface model the old cover
@@ -3278,8 +3337,8 @@ reach of the side roads).
   - *Bounds.* 5 cm on medium and high (`GROUND_BOUND`): what grass and a sidewall hide at a
     wheel, a choice. On `low`: 0.5 m in the pieces a road runs through, and so at most
     0.5 m for a vertex on their border (`LOW_ROAD_BOUND`), 1.5 m elsewhere (`LOW_BOUND`).
-    They cost triangles: `low` has a triangle target of 300 k (the original budget,
-    `bench::BUDGET_TRIS_TARGET`) and a limit of 360 k (380 k since 2026-12-19; `BUDGET_TRIS_LIMIT`, the owner's
+    They cost triangles: `low` had a triangle target of 300 k (the original budget,
+    `bench::BUDGET_TRIS_TARGET`, 400 k now) and a limit of 360 k (450 k now; `BUDGET_TRIS_LIMIT`, the owner's
     decision of 2026-12-16, rather than looser bounds that let the car float over the
     drawn ground). `low_quality_budget` counts what `--bench` counts: a drive along the whole route both ways every 2 m,
     the chunks loaded as the streaming loads and drops them (350 m in, 550 m out), the
@@ -3341,7 +3400,8 @@ reach of the side roads).
     0.50 m (`low`) at most. Against the terrain mesh as built, on `low`: 12 337 trees as
     placed (10 646 on coarse or lowered ground) as far over it as over the lattice; every
     foot that reached under the lattice reaches under the mesh (1357 wall foot columns on
-    natural ground, 660 prop foot vertices, 24 shelter posts); nothing of a prop above its
+    natural ground, 660 prop foot vertices, 24 shelter posts; 20 posts with the posts
+    under the footprint, on scene pack 5's bake, 8 of them on coarse or lowered ground); nothing of a prop above its
     foot moves. On full geometry also the ground under tufts beyond a road's strip. Not
     tested: hillside crowns (set on the drawn surface by construction), building feet
     beyond what the wall columns show, skid marks.
@@ -4762,7 +4822,7 @@ position, so the result does not depend on the order chunks are built in.
   fit (`fallbacks`); a longer vehicle keeps a city car's rear end and reaches forward; all
   four wheel contacts lie within 2.5 cm of the vehicle's plane. Each kind's figures are one
   `VehicleSpec` (`vehicles::spec`), from which the mesh, wheels (`wheel_part`, separate
-  parts merged for the props), collider, `axles`, `low_boxes` and slot length are derived.
+  parts merged for the props), collider, `axles`, and slot length are derived.
   `vehicles::build_body` gives a kind's body without its wheels (their centres from
   `VehicleSpec::wheel_centres`), for a model that turns its own; `--show-vehicle
   KIND[,COLOUR[,body]]` stands one beside the car in the lot. The hatchback 4x4
@@ -4798,9 +4858,11 @@ position, so the result does not depend on the order chunks are built in.
 - *Drawing.* The chunk builder (`road_view::build_chunk` -> `parking::draw`) appends the
   vehicles whose centre lies in the chunk, transformed, to two layers that are their own
   draw groups with their own materials (15: painted body, roughness 0.5; 16: glass, glossy),
-  range 350 m like the props (x0.7 on `medium`). On `low` each vehicle is two boxes (body
-  and cabin, 24 triangles) in the buildings' group instead, drawn to that group's range:
-  no draw call of its own, and the low budget keeps its margin.
+  range 350 m like the props (x0.7 on `medium`). On `low` each vehicle is its body with its
+  glass, opaque and dark (`vehicles::LOW_GLASS`), in the buildings' group instead
+  (`parking::append_low`), drawn to that group's range: no draw call of its own, about
+  1 400 triangles a car (the lot's 56: 78 363, an average over its kinds) (two boxes, 24 triangles, until 2026-12-19; flat lighting on `low`
+  makes the paint's and the glass's own materials add nothing there).
 - *Contact.* `Layout::road_scene` adds a `vehicles::obstacle` per vehicle (a capsule along
   its length, `ObstacleKind::ParkedCar`) to the scene's static obstacle set, which like the
   walls and rails covers the whole scene (the obstacle grid makes that cheap); the game,
