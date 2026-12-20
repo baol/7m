@@ -77,6 +77,23 @@ licence (below), so an unchanged brick is
 neither uploaded nor downloaded twice, and is compressed with zstd (the decoder,
 `ruzstd`, is already a dependency).
 
+## Baking regions on their own, and again in part
+
+Areas are baked, published and rebaked independently, and a rebake after an edit changes
+only the bricks the edit reaches:
+
+- **Each area's files are its own** (its directories above); the index is the only shared
+  file.
+- **The same inputs give the same bytes on every machine.** An area's frame is kept as
+  fixed numbers in a tracked file beside its window (`data/<area>/frame.json`), written at
+  its first bake and read by every later one, instead of being worked out again with the
+  platform's `sin` and `cos` (which differ in the last bit between systems and would
+  rename every object).
+- **A brick depends only on the inputs within its margin.** An edit to the map or the
+  ground changes the bricks whose margin it lies in and the coarse cells above them;
+  every other brick keeps its bytes and its name, so it is neither uploaded nor
+  downloaded again. Publishing an area uploads what is new and rewrites its directories.
+
 ## Two sets of files, one per licence
 
 What comes from OpenStreetMap and what comes from open elevation data are kept in separate
@@ -128,11 +145,14 @@ These are estimates from the measurements above; the first stage measures them.
 Each stage merges and can ship alone.
 
 1. **Scene bricks for one area, beside `v10`.** The cut without the coarse grids, zstd,
-   the coarse levels, the two sets (the heights apart from the carving), a `v11/` folder written by `--bake-world`, and the game reading it
-   with the chunk builder; `v10` stays the default. The parity check on the coast road,
-   sizes measured, the frame rate and the chunk build times measured on the development
-   machine and on the low-end reference machine (an older office PC with integrated
-   graphics and 2 cores).
+   the coarse levels, the two sets (the heights apart from the carving), a directory per
+   area, the area's frame from its tracked file, a `v11/` folder written by
+   `--bake-world`, and the game reading it with the chunk builder; `v10` stays the
+   default. Checks: the parity check on the coast road; the same bake twice, and on macOS
+   and Linux, gives the same bytes; a small edit changes only the bricks within its
+   margin; sizes measured; the frame rate and the chunk build times measured on the
+   development machine and on the low-end reference machine (an older office PC with
+   integrated graphics and 2 cores).
 2. **Every area in `v11/` and published.** The coast road, the Busa and Etna baked,
    uploaded, each with its own directories; the game reads `v11/` by default.
 3. **`v10` retired.** The picture-piece code paths and their writer removed; the `v10/`
