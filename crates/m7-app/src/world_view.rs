@@ -14,7 +14,8 @@
 //!   shown, and their lakes.
 //! - **The sea**: a surface at the area's sea level (its directory's, as a road scene's
 //!   sea plane, `road_view::spawn_road`) over the seabed the chunks and patches draw,
-//!   `SEA_REACH` round the car, lowered for the curvature as the patches are.
+//!   `SEA_REACH` round the car: flat within the chunks' reach, as the chunks, and lowered
+//!   for the curvature beyond it, as the patches are.
 //!
 //! Mid and far meshes are rebuilt from the objects in memory when what covers them changes
 //! or the car has moved `REBUILD_MOVED`, their vertices lowered for the earth's curvature
@@ -179,14 +180,19 @@ pub struct WorldView {
     chunks: HashMap<ChunkKey, (Vec<Entity>, usize)>,
     pending: HashSet<ChunkKey>,
     ready: Vec<Read>,
-    failed: HashSet<ChunkKey>,
+    /// Chunks that could not be read: how often, and when they are asked for again (the
+    /// store's pauses, `world_store::retry_wait`).
+    failed: HashMap<ChunkKey, (u32, f64)>,
+    /// Since when the view has been there (the clock of `failed`).
+    opened: std::time::Instant,
     /// Mid objects shown: entity, the chunks it was built without, where the car was.
     mids: HashMap<ChunkKey, (Entity, BTreeSet<ChunkKey>, [f64; 2])>,
     /// Far objects shown: ground and lakes entities, the mids it was built without, where
     /// the car was.
     fars: HashMap<ChunkKey, (Option<Entity>, Option<Entity>, BTreeSet<ChunkKey>, [f64; 2])>,
-    /// The sea surface and where the car was when it was built.
-    sea: Option<(Entity, [f64; 2])>,
+    /// The sea surface, where the car was when it was built, and the chunks' reach it was
+    /// built for.
+    sea: Option<(Entity, [f64; 2], f64)>,
     last_log: f64,
 }
 
@@ -225,7 +231,7 @@ impl Default for WorldView {
                 }
             });
         }
-        WorldView { gen: None, mats: None, jobs: jtx, done: Mutex::new(drx), chunks: HashMap::new(), pending: HashSet::new(), ready: Vec::new(), failed: HashSet::new(), mids: HashMap::new(), fars: HashMap::new(), sea: None, last_log: 0.0 }
+        WorldView { gen: None, mats: None, jobs: jtx, done: Mutex::new(drx), chunks: HashMap::new(), pending: HashSet::new(), ready: Vec::new(), failed: HashMap::new(), opened: std::time::Instant::now(), mids: HashMap::new(), fars: HashMap::new(), sea: None, last_log: 0.0 }
     }
 }
 
@@ -290,6 +296,7 @@ fn show(mut commands: Commands, sim: Res<crate::SimRes>, time: Res<Time>, mut wv
     let (load, unload) = preset.radii();
     let root = Arc::new(w.root.clone());
     let lvl = crate::world_bake::CHUNK_LEVEL;
+    let clock = wv.opened.elapsed().as_secs_f64();
 
     // Chunks read: kept while still wanted at this geometry.
     let done: Vec<Read> = wv.done.lock().unwrap().try_iter().collect();
@@ -300,10 +307,16 @@ fn show(mut commands: Commands, sim: Res<crate::SimRes>, time: Res<Time>, mut wv
             continue;
         }
         match &d.3 {
-            Ok(_) => wv.ready.push(d),
+            Ok(_) => {
+                wv.failed.remove(&key);
+                wv.ready.push(d)
+            }
             Err(e) => {
-                warn!("world: {e}");
-                wv.failed.insert(key);
+                // (asked for again after a pause that grows, as the store's objects)
+                let tries = wv.failed.get(&key).map_or(0, |f| f.0) + 1;
+                let wait = crate::world_store::retry_wait(tries);
+                warn!("world: {e} (try {tries}; asked for again in {wait:.0} s)");
+                wv.failed.insert(key, (tries, clock + wait));
             }
         }
     }
@@ -324,7 +337,7 @@ fn show(mut commands: Commands, sim: Res<crate::SimRes>, time: Res<Time>, mut wv
     };
     for &(c, sum) in &wanted {
         let key = (c.i, c.j);
-        if !wv.chunks.contains_key(&key) && !wv.pending.contains(&key) && !wv.failed.contains(&key) && !wv.ready.iter().any(|r| (r.0.i, r.0.j) == key) {
+        if !wv.chunks.contains_key(&key) && !wv.pending.contains(&key) && wv.failed.get(&key).is_none_or(|f| f.1 <= clock) && !wv.ready.iter().any(|r| (r.0.i, r.0.j) == key) {
             wv.pending.insert(key);
             let _ = wv.jobs.send((root.clone(), c, kind, sum));
         }
@@ -437,16 +450,22 @@ fn show(mut commands: Commands, sim: Res<crate::SimRes>, time: Res<Time>, mut wv
         wv.fars.insert(key, (ge, le, under, p));
     }
 
-    // The sea: at the area's level, round the car, lowered as the patches are.
+    // The sea: at the area's level, round the car. Within the chunks' reach it is flat, as
+    // the chunks are (they are not lowered), so the waterline on them is where the bake
+    // put it; beyond, it is lowered as the patches are, less that reach's own drop
+    // (`load`² / 2R: 6 cm at the farthest reach, `high`'s 900 m), so the surface has no
+    // step: on the patches' shores the sea stands that much higher than baked, too little
+    // to see.
     let sl = w.directory.sea_level;
-    if w.directory.has_sea() && wv.sea.is_none_or(|(_, q)| (q[0] - p[0]).hypot(q[1] - p[1]) > REBUILD_MOVED) {
+    let sea_lower = |x: f64, z: f64| (((x - p[0]).powi(2) + (z - p[1]).powi(2) - load * load) / (2.0 * EARTH_R)).max(0.0);
+    if w.directory.has_sea() && wv.sea.is_none_or(|(_, q, r)| (q[0] - p[0]).hypot(q[1] - p[1]) > REBUILD_MOVED || r != load) {
         let c = [(p[0] / SEA_CELL).round() * SEA_CELL, (p[1] / SEA_CELL).round() * SEA_CELL];
         let mut b = crate::meshes::MeshBuilder::new();
         b.colour = crate::road_view::SEA;
         let n = (SEA_REACH / SEA_CELL) as i32;
         let v = |i: i32, k: i32| {
             let (x, z) = (i as f64 * SEA_CELL, k as f64 * SEA_CELL);
-            Vec3::new(x as f32, (sl - lower(c[0] + x, c[1] + z)) as f32, z as f32)
+            Vec3::new(x as f32, (sl - sea_lower(c[0] + x, c[1] + z)) as f32, z as f32)
         };
         let up = Some(Vec3::new(0.0, (sl - 1.0e4) as f32, 0.0));
         for k in -n..n {
@@ -458,16 +477,19 @@ fn show(mut commands: Commands, sim: Res<crate::SimRes>, time: Res<Time>, mut wv
         let bb = Aabb::from_min_max(lo, hi);
         let m = meshes.add(b.build());
         let e = match wv.sea {
-            Some((e, _)) => {
+            Some((e, _, _)) => {
                 commands.entity(e).insert((Mesh3d(m), bb, at([c[0], 0.0, c[1]])));
                 e
             }
             None => commands.spawn((ViewEntity, Rebased, Mesh3d(m), bb, MeshMaterial3d(mats.lake.clone()), at([c[0], 0.0, c[1]]), bevy::light::NotShadowCaster)).id(),
         };
-        wv.sea = Some((e, p));
+        wv.sea = Some((e, p, load));
     }
 
-    let waiting = wanted.iter().any(|(c, _)| !wv.chunks.contains_key(&(c.i, c.j)) && !wv.failed.contains(&(c.i, c.j))) || sim.0.world_hold;
+    // (a chunk that could not be read is waited for while it is still being tried again at
+    // the growing pauses, then no longer: it is asked for every `RETRY_EVERY` meanwhile)
+    let given_up = |k: &ChunkKey| wv.failed.get(k).is_some_and(|f| f.0 as usize > crate::world_store::RETRY_WAITS.len());
+    let waiting = wanted.iter().any(|(c, _)| !wv.chunks.contains_key(&(c.i, c.j)) && !given_up(&(c.i, c.j))) || sim.0.world_hold;
     SETTLED.store(!waiting, Ordering::Relaxed);
     let now = time.elapsed_secs_f64();
     if now - wv.last_log > 10.0 {
