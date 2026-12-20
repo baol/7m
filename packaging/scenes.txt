@@ -4,8 +4,8 @@
 # scripts/fetch-scenes.sh downloads them into assets/scenes/ and checks the sums.
 # After a rebake: upload the new files to a new scenes-N release and update this file.
 # Licence and credits of the files: SCENE-LICENCE.md.
-base = https://github.com/baol/7m/releases/download/scenes-4
+base = https://github.com/baol/7m/releases/download/scenes-5
 
-dba55d8e1dfce0b0a9d5e18502aab9ccbe973e04e459ca509908b20990ac5bd4  busa.m7scene
-79471787f4f2427f15a862a5f93207d7c8c625cb6de492cd1783a1eec80f2bf1  tusa-cefalu.m7scene
+cc9f5f1b534d6a767d790017352441517077304f05748124934f8790475dc90c  busa.m7scene
+942330c453f551aa59d402162d48dddf2677dd5311a11c73329d8e87cc9b0c63  tusa-cefalu.m7scene
 0c3a53a0b517166163dd57a9b4ffe608e6bb3bff54d7e8f0e8bb8e24666a3100  tusa-cefalu.parking.json
