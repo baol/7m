@@ -54,8 +54,8 @@ they lie, the replay buffer starts again, and back to the start (Cmd-R, Ctrl-R) 
 takes you back to the start. On the Scrub Loop and the Test Yard a run under way ends; the new car stays
 where it is, and a new run needs a new start in the start box. On the coast road a run
 under way ends too, and the readout says why (`RUN ENDED: car changed`); the new car
-stays where it stood, and the run starts again from the Lampare line (the restart key,
-Cmd-Y). The choice made in the game is remembered for the next start
+stays where it stood, and a new run needs a new start in the start box at Lampare (the
+restart key, Cmd-Y, takes you there). The choice made in the game is remembered for the next start
 (`car.json`, next to `graphics.json`; the web build keeps it in the browser); `--car`
 applies to that run only.
 
@@ -779,9 +779,9 @@ is drawn only: the car passes through it.
 On the Scrub Loop, in the Test Yard and on the coast road (see
 [the coast road](#the-coast-road-lampare-to-cefalù)) a readout at the top of the screen
 shows the clock, the penalties so far (none on the coast road) and the next station,
-challenge or split. On the Scrub Loop and in the Test Yard nothing is timed until you
-start a run: each place has a start box, and the run begins from there, under your name.
-The coast road has no start box: its clock starts at its start line.
+challenge or split. Nothing is timed until you start a run: each place has a start box
+(on the coast road, on the road before its start line at Lampare), and the run begins
+from there, under your name.
 
 **Starting.** Find the gold light over the place's start box (below), drive in and stop:
 the box is 6 m by 6 m, and "stopped" means slower than 0.2 m/s (0.7 km/h). The readout
@@ -954,14 +954,22 @@ On the real road (`--scene tusa-cefalu`, or G) there is a timed run along the SS
 the Lampare, the fishing beach below the castle at Castel di Tusa, west to Cefalù: 22.6 km
 with ten splits on the way.
 
-- **Start**: `--at lampare`, or the restart key anywhere on the road (Cmd-Y, Ctrl-Y on
-  Windows and Linux, a gamepad's d-pad up), puts the car 15 m before the start line in
-  the westbound lane; the scene's own start, at Castel di Tusa, is 0.2 km before
-  it too. Near the start the readout says how far the line is. The clock starts as you
-  cross it going west, and stops at the finish line in Cefalù. There is no start box and
-  no **Who's driving?** here: the start key (Y) does nothing on the road, and the run is
-  kept under the game's one driver's name, the one **Who's driving?** asks for in the yard
-  and on the loop (also set in the Records tab, below).
+- **Start**: as on the Scrub Loop. The start box is a square of white lines on the road
+  under a gold light, 6 m by 6 m, its far side 12 m before the start line, over the
+  westbound lane (it reaches over the centre line: a lane is narrower than the box), with
+  a START board beside it off the road and a gold dot on the minimap. The scene starts
+  there, and `--at lampare` or the restart key anywhere on the road (Cmd-Y, Ctrl-Y on
+  Windows and Linux, a gamepad's d-pad up) puts the car in it, in the westbound lane.
+  Stop in the box and press the start (**Y**, **d-pad down**, a wheel's **Start run**,
+  or **Start the run** in the touch menu): **Who's driving?** asks for the name, and the
+  run is armed. The clock starts as you cross the start line going west, and stops at the
+  finish line in Cefalù. Driving over the line without a start times nothing, and an
+  armed run driven more than 200 m from the box without crossing the line is no longer
+  armed (start again in the box). Before a
+  start the readout shows only within 40 m of the box: how to start, and the course
+  (its length, its splits, the start line). The run is kept under the name you give,
+  the game's one driver's name (also set in the Records tab, below). The restart key
+  puts the car back in the box with the run armed again under the same name.
 - **On the road**: the start line and the finish line are chequered bands across the
   carriageway under a gate over the road (two grey posts beyond the verges and a banner
   5 m over the road: green at the start, chequered at the finish); each split is a
@@ -1014,7 +1022,7 @@ with ten splits on the way.
   shows which version each record belongs to.
 - **Fair runs**: back to the start, a teleport, a new car or a new scene ends the run.
   For the first three the readout says so and why for 30 s (`RUN ENDED: car moved`, with
-  `Cmd-Y / D-pad up: restart at the start line`); a new scene has no coast readout, and the log says
+  `Cmd-Y / D-pad up: back to the start box`); a new scene has no coast readout, and the log says
   why. R does not: the car is put back on its wheels on the road where it was
   (in the lane for the way it faces), stopped, and the clock goes on; the time lost is
   the cost. (A reset that would put it down more than 30 m along the route from where it
@@ -1039,8 +1047,7 @@ with ten splits on the way.
   moves only the finish the splits before it still compare.
 - **The Records tab** of the setup drawer (Tab) has the driver's name (Player until you
   type another; Enter or a click elsewhere keeps it; `--driver NAME` for one run). It is
-  the one name of the game: the name last given to **Who's driving?** in the yard or on
-  the loop shows here, and a name typed here is the one the next prompt offers (Player,
+  the one name of the game: the name last given to **Who's driving?** shows here, and a name typed here is the one the next prompt offers (Player,
   the name until you give one, is offered as no name; a name longer than the prompt's 12
   characters is offered cut, and kept whole if you confirm it unchanged). Then the
   best run per car and per driver on the course as it is now with their splits, and the
@@ -1052,15 +1059,16 @@ with ten splits on the way.
 
 ## Where you start
 
-The game starts at the scene's own start: the west end of the parking lot, or on a road
-scene where its file says. `--at` picks another place for one run: a position
+The game starts at the scene's own start: the west end of the parking lot, the timed
+run's start box at Lampare on the coast road, or on another road scene where its file
+says. `--at` picks another place for one run: a position
 (`--at -60,12,90`: x and z in metres, as the notes' `.txt` files give the car's position,
 and a heading in degrees), and on a road scene a distance along the route in metres or a
 town's name (`--at Finale`, `--at castel-di-tusa`, or just the start of the name, `--at
 castel`). In the parking lot the names are the places outside it: `offroad` and the
 training area's pieces (`ramp-20`, ...), `circuit` and the Scrub Loop's stations
 (`circuit-hilltop`, ...), `yard` and the Test Yard's challenges (`yard-park`, ...). On the
-coast road `lampare` is the timed run's start line. `7m
+coast road `lampare` is the timed run's start box. `7m
 --help` lists the names each scene knows.
 
 A second road scene, still in the making, comes with every package from version 0.3.0
@@ -1091,11 +1099,25 @@ chose. The bricks are downloaded as you drive and kept on this computer (in
 `scenes/world` of the data folder, 4 GB at most); `--baked-url` names another place to take
 them from, an address or a folder (the environment variable `M7_WORLD` does the same, and
 the option wins). If the car reaches ground not read yet, the game stands still until it
-is there. Not there yet: the road and kilometre readout, timed runs, and place names for
-`--at` (`--at X,Z` works). The globe for choosing where to drive: `7m --globe` opens it
-over the game (drag to turn, the wheel to zoom, Esc to close). Close in it shows a map of
-the bricks; click a place on it and press Enter, and the view dives onto the place and
-comes down behind the car on the nearest road.
+is there, and after a second a line on the screen says it is reading the ground. A brick
+that cannot be had (no network, say) is asked for again after 2, 5, 10 and 30 seconds,
+then every 30 seconds, and the line says so and when the next try is; the game goes on by
+itself once it is read. Not there yet: the road and kilometre readout, timed runs, and
+place names for `--at`. `--at X,Z` works: the game waits for the ground there, then puts
+the car on the nearest road within 1.5 km, as a jump from the globe does (`,free`: on
+the spot). If a brick in those 1.5 km cannot be had for 90 seconds, the car goes onto the
+nearest road among those read, or onto the ground at the place. A place with no ground
+(out at sea, beyond the bricks) is refused: at the start the game says so and stops, and
+later the car stays where it is and the screen says why. A folder or an address
+of another version of the bricks (`.../v9`) is refused at the start with the version this
+build reads (`v10`).
+
+The globe for choosing where to drive: `7m --globe` opens it over the game. Drag (or the
+arrow keys) turns the earth, the mouse wheel (or PgUp and PgDn) goes closer or farther,
+Home goes over an area's start (the next area at each press), and Esc closes it. Close in
+it shows a map of the bricks; click a place on it and press Enter, and the view dives onto
+the place and comes down behind the car on the nearest road. The help card (H) lists
+these keys under GLOBE (BETA).
 
 ## Village lanes with no exit
 
@@ -1127,7 +1149,7 @@ driven street.)
   (place, the clock as a total, the penalty counts, the next station, the car's best and
   the record, or how to start; the penalty pop-ups float under it, and on the loop the
   lap card beside it; the loop's lap list is on the right; see [Timed runs](#timed-runs)).
-  On the coast road near the start and during the run it shows the next split and how
+  On the coast road at the start box and during the run it shows the next split and how
   far, each split's time and difference, the finish's distance in the last 1.5 km,
   `OFF THE ROUTE` while the car is more than 60 m from it, `RUN ENDED` and why when a run
   stops on the way (see [The coast road](#the-coast-road-lampare-to-cefalù)). Nothing

@@ -434,6 +434,18 @@ fn sync_world(
         None if !sim.0.in_lot() => FogBase::Exponential(ROAD_FOG_DENSITY),
         Some(road) => {
             crate::road_view::spawn_road(&mut commands, road, &mut meshes, &mut materials);
+            // The coast road's start box: its light, board and dot (`course_view`).
+            if let Some(b) = crate::course_view::marks(road).start_box {
+                spawn_start_mark(
+                    &mut commands,
+                    &mut meshes,
+                    &mut materials,
+                    crate::courses::Place::Coast,
+                    b.mid,
+                    b.board,
+                    crate::quality::current().coarse_terrain(),
+                );
+            }
             // Aerial perspective: next to nothing within a few hundred metres, a clear tint
             // by 3-5 km, the mountains 15-30 km inland pale silhouettes.
             FogBase::Exponential(ROAD_FOG_DENSITY)
@@ -566,8 +578,9 @@ const BEAM_LIFT: f32 = 2.4;
 struct StartMark {
     place: crate::courses::Place,
     beam: bool,
-    /// Where it stands (the light lifts from here).
-    at: Vec3,
+    /// Where it stands, world x, y, z (the light lifts from here; drawn in render space,
+    /// `origin::to_render`: on a road scene the origin follows the car).
+    at: [f64; 3],
 }
 
 /// The column of light, at the origin: six upright see-through sheets through its axis,
@@ -1556,43 +1569,60 @@ fn spawn_lot(
 
     // The start markers: over each place's start box a column of light, and a board on
     // the left of its exit edge (drawn only: nothing to hit).
-    let beam = meshes.add(beam_mesh(coarse));
-    let board = meshes.add(start_board_mesh());
-    // (Unlit: the board keeps the HUD's gold whichever way the sun stands.)
-    let board_mat = materials.add(StandardMaterial {
-        base_color: Color::WHITE,
-        unlit: true,
-        ..default()
-    });
     // (Each challenge's box is its course's, its board where its entry puts it:
     // `challenges::Challenge::board`.)
     for ((place, ch), course) in crate::challenges::Place::lot().zip(&courses) {
         let sb = course.start_box;
         let (side, turn) = (ch.board)(sb);
-        let on = |x: f64, z: f64| Vec3::new(x as f32, sim.terrain.height(x, z) as f32, z as f32);
+        let on = |x: f64, z: f64| [x, sim.terrain.height(x, z), z];
         let mid = on(0.5 * (sb[0] + sb[1]), 0.5 * (sb[2] + sb[3]));
-        commands.spawn((
-            WorldEntity,
-            StartMark {
-                place,
-                beam: true,
-                at: mid,
-            },
-            Mesh3d(beam.clone()),
-            MeshMaterial3d(materials.add(StandardMaterial {
-                base_color: Color::NONE,
-                unlit: true,
-                fog_enabled: false,
-                cull_mode: None,
-                alpha_mode: AlphaMode::Blend,
-                ..default()
-            })),
-            Transform::from_translation(mid),
-            Visibility::Hidden,
-            bevy::light::NotShadowCaster,
-            bevy::light::NotShadowReceiver,
-        ));
-        let at = on(side, sb[3]);
+        spawn_start_mark(
+            commands,
+            meshes,
+            materials,
+            place,
+            mid,
+            Some((on(side, sb[3]), turn)),
+            coarse,
+        );
+    }
+}
+
+/// A place's start marker (`StartMark`): the column of light with its foot at `mid` (world
+/// x, y, z), the START board at `board` turned by its angle (none where no spot is clear
+/// for it), and the minimap's gold dot at the box. (Drawn only: nothing to hit.)
+pub(crate) fn spawn_start_mark(
+    commands: &mut Commands,
+    meshes: &mut Assets<Mesh>,
+    materials: &mut Assets<StandardMaterial>,
+    place: crate::courses::Place,
+    mid: [f64; 3],
+    board: Option<([f64; 3], f32)>,
+    coarse: bool,
+) {
+    let render = |p: [f64; 3]| crate::origin::to_render(p[0], p[1], p[2]);
+    commands.spawn((
+        WorldEntity,
+        StartMark {
+            place,
+            beam: true,
+            at: mid,
+        },
+        Mesh3d(meshes.add(beam_mesh(coarse))),
+        MeshMaterial3d(materials.add(StandardMaterial {
+            base_color: Color::NONE,
+            unlit: true,
+            fog_enabled: false,
+            cull_mode: None,
+            alpha_mode: AlphaMode::Blend,
+            ..default()
+        })),
+        Transform::from_translation(render(mid)),
+        Visibility::Hidden,
+        bevy::light::NotShadowCaster,
+        bevy::light::NotShadowReceiver,
+    ));
+    if let Some((at, turn)) = board {
         commands.spawn((
             WorldEntity,
             StartMark {
@@ -1600,15 +1630,22 @@ fn spawn_lot(
                 beam: false,
                 at,
             },
-            Mesh3d(board.clone()),
-            MeshMaterial3d(board_mat.clone()),
-            Transform::from_translation(at).with_rotation(Quat::from_rotation_y(turn)),
+            Mesh3d(meshes.add(start_board_mesh())),
+            // (Unlit: the board keeps the HUD's gold whichever way the sun stands.)
+            MeshMaterial3d(materials.add(StandardMaterial {
+                base_color: Color::WHITE,
+                unlit: true,
+                ..default()
+            })),
+            Transform::from_translation(render(at)).with_rotation(Quat::from_rotation_y(turn)),
             Visibility::Hidden,
             bevy::light::NotShadowReceiver,
         ));
-        // On the minimap: a gold dot at the box.
-        crate::minimap::spawn_dot(commands, meshes, materials, mid, GOLD);
     }
+    // On the minimap: a gold dot at the box (moved with the render origin on a road
+    // scene).
+    let dot = crate::minimap::spawn_dot(commands, meshes, materials, render(mid), GOLD);
+    commands.entity(dot).insert(crate::origin::Rebased);
 }
 
 /// The places outside the walls (x0, x1, z0, z1): the training area, the circuit, the
@@ -1786,13 +1823,14 @@ fn update_start_marks(
         &mut Visibility,
         &MeshMaterial3d<StandardMaterial>,
     )>,
-    // Per challenge (`challenges::Place::lot`'s order: the loop, the yard): how much
-    // shows and how far the light is lifted, both eased (0..1).
+    // Per place (`challenges::Place::ALL`'s order): how much shows and how far the light
+    // is lifted, both eased (0..1).
     mut eased: Local<Vec<[f32; 2]>>,
 ) {
+    use crate::challenges::Place;
     let dt = time.delta_secs();
-    eased.resize(crate::challenges::Place::lot().count(), [0.0; 2]);
-    for (k, (place, _)) in crate::challenges::Place::lot().enumerate() {
+    eased.resize(Place::ALL.len(), [0.0; 2]);
+    for (k, place) in Place::ALL.into_iter().enumerate() {
         let (level, pulse) = crate::course_run::start_marker(&runs, place);
         let want = [level as f32, if pulse { 1.0 } else { 0.0 }];
         for (e, w) in eased[k].iter_mut().zip(want) {
@@ -1803,7 +1841,8 @@ fn update_start_marks(
     // The pulse: a slow breath, 0.8 Hz, a quarter of the light's density either way.
     let breath = (time.elapsed_secs() * 0.8 * std::f32::consts::TAU).sin();
     for (mark, mut t, mut vis, mat) in &mut q {
-        let Some([level, lifted]) = mark.place.lot_index().map(|k| eased[k]) else {
+        // (`ALL` is in the enum's order: a place's index there is its own.)
+        let Some(&[level, lifted]) = eased.get(mark.place as usize) else {
             continue;
         };
         let v = if level > 0.003 {
@@ -1817,8 +1856,9 @@ fn update_start_marks(
         if level <= 0.003 {
             continue;
         }
+        let foot = crate::origin::to_render(mark.at[0], mark.at[1], mark.at[2]);
         if mark.beam {
-            let at = mark.at + Vec3::Y * (BEAM_LIFT * lifted * lifted * (3.0 - 2.0 * lifted));
+            let at = foot + Vec3::Y * (BEAM_LIFT * lifted * lifted * (3.0 - 2.0 * lifted));
             if t.translation != at {
                 t.translation = at;
             }
@@ -1834,6 +1874,9 @@ fn update_start_marks(
             let s = Vec3::splat(level * level * (3.0 - 2.0 * level));
             if t.scale != s {
                 t.scale = s;
+            }
+            if t.translation != foot {
+                t.translation = foot;
             }
         }
     }

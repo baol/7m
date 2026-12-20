@@ -436,11 +436,19 @@ pub fn bare_scene(like: &Scene, name: &str) -> Scene {
     }
 }
 
-/// The folder of this map format under a base, and in a baked folder and the game's cache:
-/// `v` and the scene format's version ([`crate::format::VERSION`]), `v10` today. Objects are
-/// at `<base>/v10/<level>/<name>`; a build reads the folder of its own format only.
+/// The version of the world's objects: the name of their folder (`v10`). It goes up when
+/// the bytes of any kind of object in the folder change: the scene cut into tiles and
+/// directories (the scene format, [`crate::format::VERSION`]), the meshfile of the chunks,
+/// mid and far objects, the pictures from above and their lists (`topview`), the areas'
+/// parts of a fixed name ([`AreaParts`]) and the index ([`WorldIndex`]). A build reads the
+/// folder of its own version only, so the objects of two versions live side by side.
+/// It started equal to the scene format's version (10); the two need not stay equal.
+pub const WORLD_VERSION: u32 = 10;
+
+/// The folder of the world's objects under a base, and in a baked folder and the game's
+/// cache: `v` and [`WORLD_VERSION`], `v10` today. Objects are at `<base>/v10/<level>/<name>`.
 pub fn version_folder() -> String {
-    format!("v{}", crate::format::VERSION)
+    format!("v{WORLD_VERSION}")
 }
 
 /// Whether a folder's or an address's last part names a format's folder (`v` and digits).
@@ -883,7 +891,7 @@ mod tests {
 
     #[test]
     fn area_parts_round_trip_and_merge() {
-        assert_eq!(version_folder(), format!("v{}", crate::format::VERSION));
+        assert_eq!(version_folder(), "v10");
         assert!(is_version_folder("v10") && is_version_folder("v9"));
         assert!(!is_version_folder("v") && !is_version_folder("f1") && !is_version_folder("v1x") && !is_version_folder("world"));
         // (written sorted whatever the order given)

@@ -37,6 +37,21 @@ pub const BORE_HEIGHT: f64 = 5.0;
 pub const WALL_RISE: f64 = 1.5;
 pub const WALL_GRADE: f64 = 0.75;
 
+/// How far behind a cut's wall the ground it holds is read [m] (nearer, the 2 m lidar
+/// model's ground is still the slope it smears across the face).
+pub const HELD: f64 = 2.5;
+
+/// The top of a cut's wall over the street's edge at `ye` [m]: level with the ground it
+/// holds, `g` [m], read `HELD` m behind it; at least 1 m and at most 8 m over the edge.
+/// The earth behind a wall is drawn and felt from its top (`backfill`), so the top is the
+/// ground's own level: any margin over it would be a rim of earth over the ground (beside
+/// Via San Giovanni Bosco at Cefalù, km 27.1, the strip between the street and the SS113
+/// rises in the lidar to the SS113's level and no higher; a 0.3 m margin stood 0.3-0.5 m
+/// over the SS113's edge there).
+pub fn cut_top(g: f64, ye: f64) -> f64 {
+    g.clamp(ye + 1.0, ye + 8.0)
+}
+
 /// Structures of one ribbon from its profile and OSM tags (station ranges `tunnels`,
 /// `bridges` along the samples).
 /// Deck evidence per sample from the lidar models: at five offsets across the asphalt
@@ -312,7 +327,7 @@ pub fn retaining_walls(ss: &mut [RoadSample], grid: &Grid, design: &dyn Fn(usize
                         let e = s.hw[k] + s.verge.max(s.kerb[k]) + 0.2;
                         let p = [s.p[0] + side * e * s.n[0], s.p[1] + side * e * s.n[1]];
                         let ye = design(ii, side * (e - 0.2));
-                        let g = grid.sample(s.p[0] + side * (e + 2.5) * s.n[0], s.p[1] + side * (e + 2.5) * s.n[1]);
+                        let g = grid.sample(s.p[0] + side * (e + HELD) * s.n[0], s.p[1] + side * (e + HELD) * s.n[1]);
                         pts.push(p);
                         if g < ye {
                             // (A fill: from the ground below up to a parapet.)
@@ -320,7 +335,7 @@ pub fn retaining_walls(ss: &mut [RoadSample], grid: &Grid, design: &dyn Fn(usize
                             top.push(ye + PARAPET);
                         } else {
                             foot.push(ye - 0.3);
-                            top.push((g + 0.3).clamp(ye + 1.0, ye + 8.0));
+                            top.push(cut_top(g, ye));
                         }
                     }
                 }
@@ -1663,4 +1678,22 @@ pub fn group_walls(gd: &GroupDeck, level: &dyn Fn(P2, f64) -> f64) -> Vec<Wall> 
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A cut's wall is level with the ground it holds (the earth behind a wall is drawn
+    /// and felt from its top: a higher top is a rim of earth over the ground), at least 1 m
+    /// and at most 8 m over the street's edge.
+    #[test]
+    fn a_cut_wall_is_level_with_the_ground_it_holds() {
+        // Cefalù, Via San Giovanni Bosco at s 36 beside the SS113: the street's edge and
+        // the lidar ground 2.5 m behind the wall (13.62 m; the SS113's edge there 13.45 m).
+        let ye = 11.43;
+        assert_eq!(cut_top(13.62, ye), 13.62);
+        assert_eq!(cut_top(11.9, ye), ye + 1.0);
+        assert_eq!(cut_top(25.0, ye), ye + 8.0);
+    }
 }

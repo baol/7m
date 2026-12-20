@@ -271,7 +271,10 @@ colour where they are in the cloud and in another where they are on this machine
   bucket's `v10/` beside the areas there (Cloudflare R2, `rattonero-gt`; its public access
   and CORS are set in Cloudflare's dashboard): the bucket's directories fetched and merged
   with the area's (`7m --merge-world ... --directories-only`), the objects it lacks
-  uploaded, then the licence, the directories and their lists last; with the R2 keys
+  uploaded and read back through the public address, then the licence, the directories,
+  their lists and the index last (also when only their Cache-Control in the bucket is
+  wrong), read back through the S3 endpoint, since the public address may serve an older
+  copy of a fixed name; with the R2 keys
   (`R2_*` or `S3_ACCESS_KEY_ID` / `S3_SECRET_ACCESS_KEY`) from the environment or from a
   keys file on the uploading machine (`M7_WORLD_KEYS`, mode 600, never in git);
   `tools/test-publish-world.sh` (needs the built `7m`) runs the script against a local
@@ -345,7 +348,7 @@ macOS may add when Finder opens the app, is ignored.
 | `--at offroad\|PIECE` | in the lot: start in the off-road training area outside the west gate, or 4 m before one of its pieces, facing in (`asphalt`, `gravel`, `loam`, `wet-sand`, `dry-sand`, `clay`, `mud-pit`, `deep-mud`, `ramp-10` ... `ramp-50`, `sand-10` ... `sand-30`, `loam-10` ... `loam-30`, `camber-15`, `camber-25`, `twister`, `ruts`, `step-15`, `step-25`, `ditch`, `crest-20`, `crest-40`) |
 | `--at circuit\|circuit-STATION` | in the lot: start 15 m before the Scrub Loop's start line (outside the east gate), or a little before one of its stations, facing the way round (`ford`, `esses`, `bowl`, `whoops`, `hairpin`, `climb`, `hilltop`, `ruts`, `knoll`, `last`) |
 | `--at yard\|yard-CHALLENGE` | in the lot: start in the Test Yard's start box (outside the south gate), or just before one of its challenges (`slalom`, `wet-pad`, `drift-gate`, `gates`, `stop-box`, `turn`, `eight`, `hill-start`, `park`) |
-| `--at lampare` | on `tusa-cefalu`: 15 m before the coast road's timed run's start line, in the westbound lane (`road_course::home`) |
+| `--at lampare` | on `tusa-cefalu`: in the coast road's timed run's start box, 15 m before its start line, in the westbound lane (`road_course::home`; also the scene's own start) |
 | `--driver NAME` | the driver's name for this run: the coast road's records go under it, and "Who's driving?" offers it (cut to the prompt's 12 characters) in the yard and on the loop. Not saved by itself; confirming the prompt saves the answer in `driver.json`, as the drawer's Records tab does |
 | `--road-roughness K` | scale the road surface roughness on a road scene (0 = glass smooth, 1 = as baked, the default) |
 | `--setup NAME` | load a setup at start (a saved one, or the built-in `road` or `drift`) |
