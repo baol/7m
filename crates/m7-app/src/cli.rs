@@ -1153,6 +1153,26 @@ pub static OPTIONS: &[Opt] = &[
         example: "--where",
     },
     Opt {
+        name: "--baked-url",
+        short: None,
+        takes: Takes::Value("URL"),
+        group: Group::Tools,
+        about: "Where the world scene's bricks are read from: an http(s) address (the objects are\n\
+                under URL/f1/) or a folder holding f1/. Wins over M7_WORLD and over the address\n\
+                compiled in from packaging/world.txt.",
+        values: none,
+        default: "packaging/world.txt's address",
+        needs: None,
+        check: |v| {
+            if v.starts_with("http://") || v.starts_with("https://") || std::path::Path::new(v).join("f1").is_dir() {
+                Ok(())
+            } else {
+                Err("neither an http(s) address nor a folder holding f1/".into())
+            }
+        },
+        example: "--baked-url https://bricks.gt.rattonero.com",
+    },
+    Opt {
         name: "--globe",
         short: None,
         takes: Takes::Optional("LAT,LON,KM[,jump]"),

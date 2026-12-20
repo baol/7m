@@ -59,12 +59,13 @@ pub fn out_of_date() -> bool {
     fetcher().is_ok_and(|f| f.out_of_date())
 }
 
-/// The source of this run: `M7_WORLD`, else a baked world in `assets/world`, else the
-/// bucket `packaging/world.txt` names.
+/// The source of this run: `--baked-url`, else `M7_WORLD`, else a baked world in
+/// `assets/world`, else the bucket `packaging/world.txt` names.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn source() -> Option<Source> {
-    let env = std::env::var("M7_WORLD").ok();
-    choose_source(env.as_deref(), local_world(), LIST)
+    let args: Vec<String> = std::env::args().collect();
+    let given = crate::cli::value(&args, "--baked-url").or_else(|| std::env::var("M7_WORLD").ok());
+    choose_source(given.as_deref(), local_world(), LIST)
 }
 
 /// A baked world beside the game: `assets/world` here, or next to (or above) the program,
