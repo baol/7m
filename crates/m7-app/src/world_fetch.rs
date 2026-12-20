@@ -82,20 +82,23 @@ fn given() -> Option<String> {
 /// versions' folders and not this build's. None when it may be read.
 pub fn wrong_version(given: &str) -> Option<String> {
     let ours = version_folder();
-    let g = given.trim().trim_end_matches('/');
-    let named = g
-        .rsplit('/')
-        .next()
-        .filter(|n| is_version_folder(n) && *n != ours);
-    if let Some(n) = named {
+    let g = given.trim();
+    let web = g.starts_with("http://") || g.starts_with("https://");
+    // (the last part of the address, or of the folder's path by this system's rules: a
+    // Windows path's `\`)
+    let p = std::path::Path::new(g);
+    let last = match web {
+        true => g.trim_end_matches('/').rsplit('/').next().map(str::to_string),
+        false => p.components().next_back().map(|c| c.as_os_str().to_string_lossy().to_string()),
+    };
+    if let Some(n) = last.filter(|n| is_version_folder(n) && *n != ours) {
         return Some(format!(
             "{given} is the world's {n}/: this build reads {ours}/"
         ));
     }
-    if g.starts_with("http://") || g.starts_with("https://") {
+    if web {
         return None;
     }
-    let p = std::path::Path::new(g);
     if p.join("5").is_dir() || p.join(&ours).is_dir() {
         return None;
     }
@@ -1714,6 +1717,9 @@ mod tests {
             "https://b.example/v9",
             "https://b.example/v9/",
             "/some/folder/v9",
+            "/some/folder/v9/",
+            #[cfg(windows)]
+            "C:\\some\\folder\\v9",
         ] {
             let e = wrong_version(g).unwrap_or_else(|| panic!("{g} taken"));
             assert!(
