@@ -5,7 +5,10 @@
 - The baker builds a street's last piece when OSM maps it as a way of its own under 10 m
   long, so the street runs down to the road it meets instead of stopping short on a slab
   above the pavement (Via Turrisi at Lampare, km 26.3, ended 10 m short of the coast
-  road). The scenes show it from their next bake.
+  road). Houses lining the main road where village streets meet it are no longer held a
+  metre off its paving: ten at Lampare, one at Cefalù and five at Busa, missing before,
+  stand at the road's edge like their neighbours. The scenes show it from their next
+  bake.
 
 - Scene pack 5 (both scenes rebaked from ce82337, the `scenes-5` release): open shelters stand on posts under their own roof,
   at its corners and every 8 m or less along its edges, no longer at the corners of a
