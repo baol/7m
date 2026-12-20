@@ -526,8 +526,9 @@ pub struct Options<'a> {
     pub features: Option<&'a Path>,
     /// Where the orthophoto measurements come from (the tiles, the cache: `ocache`).
     pub ortho: ocache::CacheOptions,
-    /// Bake in the world frame touching the earth at this latitude and longitude [deg]
-    /// (`geo::Tangent`), not in the manifest's UTM frame.
+    /// Bake in the world frame of the level-5 cell holding this latitude and longitude
+    /// [deg], its origin shifted to the point (`geo::Tangent::world`), not in the
+    /// manifest's UTM frame.
     pub world: Option<[f64; 2]>,
     /// The raw inputs read by an earlier bake of the same data (`m7-bake --watch`): each
     /// bake takes fresh copies, so it gives the same bytes as one reading them itself.
@@ -580,10 +581,11 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
         m.dtm_dir = l.join("dtm").to_string_lossy().into_owned();
         m.dsm_dir = l.join("dsm_first").to_string_lossy().into_owned();
     }
-    // The world frame (`world`): true metres about the area's point; else UTM grid metres
+    // The world frame (`world`): true metres in the frame of the level-5 cell holding the
+    // area's point, its origin shifted to that point in whole kilometres; else UTM grid metres
     // about the manifest's origin, as every scene before.
     let frame = match o.world {
-        Some(ll) => LocalFrame::tangent(ll[0], ll[1], m.zone),
+        Some(ll) => LocalFrame::of_tangent(crate::geo::Tangent::world(ll[0], ll[1]), m.zone),
         None => LocalFrame::utm(m.origin_utm, m.zone),
     };
     // What is placed by hand (the feature file's landmarks and parking rows, the points of
