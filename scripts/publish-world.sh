@@ -25,8 +25,10 @@
 # checksum that the bucket does not hold yet is uploaded, children before parents (levels
 # 15, 13, 11, 9), and each is read back through the public address and compared byte for
 # byte, with its Cache-Control. Only when all of them are there are the licence, then the
-# merged directories, then their lists uploaded (those whose bytes changed) and read back:
-# a player sees the old world or the new one, never a directory naming a missing object. An
+# merged directories, then their lists, then the index uploaded (those whose bytes or whose
+# Cache-Control in the bucket differ) and read back through the S3 endpoint (their names
+# are fixed, so a copy at the public address may be an older one): a player sees the old
+# world or the new one, never a directory naming a missing object. An
 # object the bucket already holds under the same name must have the same size, or the run
 # stops. Nothing is deleted. One publisher at a time: two runs at once could each merge
 # the directories as they were before the other's.
@@ -145,8 +147,27 @@ s3() {
 }
 export -f s3
 
-# Upload one object (KEY under the bucket, FILE) and read it back through the public
-# address. Prints the key when done.
+# Whether a key has a fixed name (a directory or its list, the index, the licence): its
+# bytes change when an area is published, unlike an object named by its checksum.
+fixed_name() {
+  case "$1" in */5/*|*/index.m7i|*/LICENCE.txt) return 0 ;; *) return 1 ;; esac
+}
+export -f fixed_name
+
+# The bucket's Cache-Control of a key, through the S3 endpoint (empty when it has none).
+held_cache_control() {
+  local hdr
+  hdr=$(mktemp)
+  s3 GET "/$1" -H "x-amz-content-sha256: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" \
+    -D "$hdr" -o /dev/null || { rm -f "$hdr"; return 1; }
+  tr -d '\r' < "$hdr" | sed -n 's/^[Cc]ache-[Cc]ontrol: //p' | tail -n 1
+  rm -f "$hdr"
+}
+
+# Upload one object (KEY under the bucket, FILE) and read it back: an object named by its
+# checksum through the public address, as a player reads it; one of a fixed name through
+# the S3 endpoint, since the public address may serve an older copy of it for a while
+# (Cloudflare's cache ignores a request's no-cache). Prints the key when done.
 put() {
   local key=$1 file=$2 cc hdr got
   cc=$(cache_control "$key") || return 1
@@ -157,9 +178,15 @@ put() {
   fi
   got=$(mktemp)
   hdr=$(mktemp)
-  # (a fresh copy, past any cache between)
-  if ! curl -sS --fail --retry 3 --retry-all-errors --connect-timeout 10 --max-time 120 \
-      -H "Cache-Control: no-cache" -D "$hdr" -o "$got" "$PUBLIC/$key"; then
+  if fixed_name "$key"; then
+    if ! s3 GET "/$key" -H "x-amz-content-sha256: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" \
+        -D "$hdr" -o "$got"; then
+      rm -f "$got" "$hdr"
+      echo "publish-world: $key: not readable through the endpoint" >&2
+      return 1
+    fi
+  elif ! curl -sS --fail --retry 3 --retry-all-errors --connect-timeout 10 --max-time 120 \
+      -D "$hdr" -o "$got" "$PUBLIC/$key"; then
     rm -f "$got" "$hdr"
     echo "publish-world: $key: not readable at $PUBLIC/$key" >&2
     return 1
@@ -247,11 +274,16 @@ plan() { # LEVEL... -> "key<TAB>file" lines of what is not held
   done
 }
 # Fixed names: uploaded when their bytes differ (the listing's ETag is the MD5 of a single
-# upload).
+# upload), or when the bucket's copy has another Cache-Control (asked of the endpoint).
 fixed() { # KEY FILE
-  local line
+  local line cc
   line=$(held_line "$1")
-  [ -n "$line" ] && [ "$(echo "$line" | cut -d' ' -f3)" = "$(md5 "$2")" ] || printf '%s\t%s\n' "$1" "$2"
+  if [ -n "$line" ] && [ "$(echo "$line" | cut -d' ' -f3)" = "$(md5 "$2")" ]; then
+    cc=$(held_cache_control "$1") || die "cannot read $1 from the bucket"
+    [ "$cc" = "$(cache_control "$1")" ] && return 0
+    echo "publish-world: $1: Cache-Control in the bucket is '$cc': uploaded again" >&2
+  fi
+  printf '%s\t%s\n' "$1" "$2"
 }
 
 plan 15 13 11 9 > "$work/objects" || die "the bucket does not match the folder"
