@@ -836,7 +836,36 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
         .iter()
         .map(|a| network::ArmEnds { name: a.name.into(), road_ref: a.road_ref.into(), ends: [frame.latlon_to_local(a.ends[0][0], a.ends[0][1]), frame.latlon_to_local(a.ends[1][0], a.ends[1][1])] })
         .collect();
-    let mut lines = network::links(&ways, &route, near_open, 25.0, spec.reach, &areas, &named, &arms)?;
+    let (mut lines, short) = network::links(&ways, &route, near_open, 25.0, spec.reach, &areas, &named, &arms)?;
+    {
+        let joined = short.iter().filter(|p| p.fate.reason().is_none()).count();
+        report.push(format!(
+            "pieces under {:.0} m: {} found, {joined} built in the line they finish, {} left out",
+            network::MIN_LINE,
+            short.len(),
+            short.len() - joined
+        ));
+        for p in &short {
+            let what = match &p.fate {
+                network::Fate::Joined { line, name } => {
+                    format!("built in the line of ways {line:?} ({name})")
+                }
+                f => format!("left out: {}", f.reason().unwrap_or("")),
+            };
+            report.push(format!(
+                "  {} {:?} ({:.1} m at {:.0}, {:.0}): {what}",
+                if p.name.is_empty() {
+                    "unnamed"
+                } else {
+                    &p.name
+                },
+                p.ways,
+                p.len,
+                p.at[0],
+                p.at[1]
+            ));
+        }
+    }
     if !arms.is_empty() {
         let on: Vec<&network::LinkLine> = lines.iter().filter(|l| l.arm > 0.0).collect();
         report.push(format!(
