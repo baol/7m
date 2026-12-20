@@ -1138,6 +1138,15 @@ pub fn links(
         }
         chains.push(chain);
     }
+    // (the edges of the short pieces: a line takes its name, class and lanes from its first
+    // way that is not one, as before the piece was joined to it)
+    let mut in_short = vec![false; net.edges.len()];
+    let chain_len = |c: &[(usize, bool)]| c.iter().map(|q| net.edges[q.0].len).sum::<f64>();
+    for c in chains.iter().filter(|c| chain_len(c) < MIN_LINE) {
+        for q in c {
+            in_short[q.0] = true;
+        }
+    }
     let short = attach_short(&net, &mut chains, &kept_b, &route_node, ways);
     for chain in chains.into_iter().filter(|c| !c.is_empty()) {
         // Assemble, then orient: one-way in travel direction, two-way away from the route.
@@ -1186,7 +1195,8 @@ pub fn links(
         let street = segs.iter().any(|s| is_street_edge(s.0)) || inside_len > 0.5 * total;
         let mut wids: Vec<u64> = segs.iter().map(|s| ways[net.edges[s.0].way].id).collect();
         wids.dedup();
-        let w0 = &ways[net.edges[segs[0].0].way];
+        let first = segs.iter().find(|s| !in_short[s.0]).unwrap_or(&segs[0]);
+        let w0 = &ways[net.edges[first.0].way];
         let lanes = w0.tag("lanes").and_then(|l| l.parse::<u8>().ok()).unwrap_or(if ow { 1 } else { 2 });
         let ranges = |k: &str| -> Vec<(f64, f64, String)> {
             let mut r: Vec<(f64, f64, String)> = Vec::new();
@@ -1363,15 +1373,21 @@ mod tests {
             way(
                 1,
                 &[("highway", "primary"), ("ref", "SS1")],
-                &[[-100.0, 0.0], [50.0, 0.0], [150.0, 0.0], [300.0, 0.0]],
+                &[
+                    [-100.0, 0.0],
+                    [50.0, 0.0],
+                    [150.0, 0.0],
+                    [250.0, 0.0],
+                    [400.0, 0.0],
+                ],
             ),
             way(
                 2,
                 &[("landuse", "residential")],
                 &[
                     [0.0, 1.0],
-                    [200.0, 1.0],
-                    [200.0, 100.0],
+                    [300.0, 1.0],
+                    [300.0, 100.0],
                     [0.0, 100.0],
                     [0.0, 1.0],
                 ],
@@ -1404,10 +1420,35 @@ mod tests {
                 &[("highway", "residential")],
                 &[[150.0, 60.0], [100.0, 60.0]],
             ),
+            // a 6 m unnamed two-lane piece off the route at the start of a one-way street,
+            // where a two-way street leaves it: the line keeps its street's name and lanes
+            way(
+                20,
+                &[
+                    ("highway", "residential"),
+                    ("oneway", "yes"),
+                    ("lanes", "2"),
+                ],
+                &[[250.0, 0.0], [250.0, 6.0]],
+            ),
+            way(
+                21,
+                &[
+                    ("highway", "residential"),
+                    ("oneway", "yes"),
+                    ("name", "Via Lunga"),
+                ],
+                &[[250.0, 6.0], [250.0, 60.0]],
+            ),
+            way(
+                22,
+                &[("highway", "residential")],
+                &[[250.0, 6.0], [220.0, 40.0]],
+            ),
         ];
         let (route, _) = route(&ways, "SS1", &[]).unwrap();
-        let centre: Vec<P2> = (0..=400).map(|i| [-100.0 + i as f64, 0.0]).collect();
-        let area = AreaShape::new(&ways, "town", [100.0, 50.0], 300.0, 5.0, &[]);
+        let centre: Vec<P2> = (0..=500).map(|i| [-100.0 + i as f64, 0.0]).collect();
+        let area = AreaShape::new(&ways, "town", [150.0, 50.0], 300.0, 5.0, &[]);
         let (lines, short) =
             links(&ways, &route, &centre, 25.0, 1000.0, &[area], &[], &[]).unwrap();
         let with: Vec<&LinkLine> = lines.iter().filter(|l| l.ways.contains(&11)).collect();
@@ -1439,7 +1480,13 @@ mod tests {
         );
         assert_eq!(fate(13), Some(Fate::Stub));
         assert_eq!(fate(15), Some(Fate::Alone));
-        assert_eq!(short.len(), 3, "{short:?}");
+        assert_eq!(short.len(), 4, "{short:?}");
+        let lunga = lines
+            .iter()
+            .find(|l| l.ways.contains(&20))
+            .expect("way 20 built");
+        assert_eq!(lunga.ways, vec![20, 21]);
+        assert_eq!((lunga.name.as_str(), lunga.lanes), ("Via Lunga", 1));
         // Every short piece is in a line or left out for a stated reason.
         let built: Vec<u64> = lines.iter().flat_map(|l| l.ways.iter().copied()).collect();
         for p in &short {
