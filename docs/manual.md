@@ -1359,7 +1359,7 @@ soft limit compresses the force and some detail is lost. The **clipping** meter 
 shows the share of the last 5 s spent there (its hover text also says what the car asks
 for now); it turns yellow above 5 %. With force feedback on, the telemetry panel (F3)
 shows the same share in its header as **FFB clip NN %**. A little clipping in hard
-corners is normal; if it stays high, lower the strength.
+corners is normal; if it stays high, lower the strength or raise the force limit.
 
 **Shaping**, what turns the torque into a force the wheel can give:
 
@@ -1388,7 +1388,8 @@ settings are read once into the new ones: strength = torque gain x old strength 
 2.1, damping = old damping x old strength, standstill centring = 0.12 x old strength,
 force limit = old strength, both aids on. Old settings give the same force as before, at
 every torque: the old strength is now two settings, strength (the scale) and force limit
-(the ceiling). The new settings are saved under new names, so an earlier version reading
+(the ceiling). One exception: an old strength under 0.05 gets the smallest force limit,
+0.05, so its largest forces are a little stronger than before. The new settings are saved under new names, so an earlier version reading
 the file takes its own defaults. Going back to an earlier version and forward again: the
 earlier version saves only its own keys, so the new settings are mapped afresh from them
 and both aid switches return to on.

@@ -1086,7 +1086,7 @@ fn panel(
                 .on_hover_text(format!(
                     "Force feedback: share of the last {:.0} s in which the car asked for more than \
                      the wheel's linear range (the soft limit shaped the force). If it stays high, \
-                     lower the strength (setup drawer, Controller tab).",
+                     lower the strength or raise the force limit (setup drawer, Controller tab).",
                     crate::ffb::CLIP_WINDOW_S
                 ));
             }

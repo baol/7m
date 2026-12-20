@@ -69,11 +69,11 @@ gives the owner one wheel to compare the three with.
 
 - Motor fraction = column torque x strength / the wheel's peak torque (from its
   profile, with its basis). Strength 1.0 is the car's true torque up to the wheel's
-  capacity; the drawer shows the scale in plain words ("10 Nm at the car = full force").
+  capacity; the drawer shows the scale in plain words ("1 Nm at the car = 3.6 % of the motor; soft limit from 8 Nm, limit 50 %").
 - Clipping is shown: a meter in the Controller tab and a mark in the telemetry panel
   with the share of the last seconds spent at the limit.
 - A force limit per wheel is the soft limit's ceiling (the old strength's second role),
-  so old settings give the same force at every torque.
+  so old settings give the same force at every torque (old strengths of 0.05 and above).
 - The soft limit, damping, minimum force, slew limit and the 35 Hz filter stay, each
   named in the drawer and the manual as what it is. Slide rumble and the standstill
   centring are listed as aids with their own switches.

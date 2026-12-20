@@ -2162,7 +2162,7 @@ fn ffb_section(ui: &mut egui::Ui, w: &mut WheelState, ffb: &mut crate::ffb::FfbR
             "Share of the last {:.0} s in which the car asked for more than the wheel's linear range \
              ({:.0} % of the motor, {:.0} % of the force limit), so the soft limit was shaping the \
              force and detail was lost. A little in hard corners is normal; if it stays high, lower \
-             the strength.",
+             the strength or raise the force limit.",
             crate::ffb::CLIP_WINDOW_S,
             crate::ffb::SOFT_KNEE * s.limit * 100.0,
             crate::ffb::SOFT_KNEE * 100.0

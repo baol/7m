@@ -5,7 +5,7 @@
 - Force feedback has one strength with a meaning: the motor's force is the car's
   steering-column torque x strength / the wheel's peak torque, so 1.00 is the car's torque
   1:1 as far as the wheel can give it, and the Controller tab says what the value means
-  ("28 Nm at the car = full force"). It replaces the strength and torque gain sliders.
+  ("1 Nm at the car = 3.6 % of the motor; soft limit from 8 Nm, limit 50 %"). It replaces the strength and torque gain sliders.
   The G29's peak torque is now 2.3 Nm, the maker's figure (2.1 before, without a basis);
   the other wheels of its family are assumed to be the same. A clipping meter in the
   Controller tab and **FFB clip NN %** in the telemetry panel show the share of the last

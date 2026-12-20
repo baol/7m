@@ -685,9 +685,12 @@ saved settings and its steering binding's invert from `controls.json`. It sleeps
 step, so it runs at about the drive's own pace, slower where the system's sleep is
 coarser. It refuses unless the wheel's force feedback is confirmed and on in the game, and
 must not be run while the game has the wheel. At the end, on Ctrl-C, on an error and
-after a panic it stops the force and turns the wheel's own centring back on. Killed
-otherwise (`kill -9`, a crash of the process), the wheel may keep its last force until it
-is replugged.
+after a panic it sends the stop and turns the wheel's own centring back on. Ended or
+held any other way (`kill`, closing the terminal, Ctrl-\, Ctrl-Z, a crash of the
+process), the wheel may keep its last force until it is replugged: stop it with Ctrl-C.
+When no saved steering binding is named like the wheel it says so and mirrors nothing.
+A trace row must hold finite numbers and a `dt` of 0 to 1 s; the reader names the line
+that does not.
 
 ## Profiling a drive
 

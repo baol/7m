@@ -54,7 +54,10 @@ const CENTRING_FRICTION: f32 = 0.08 / 0.12;
 // things at once: the scale and the ceiling of the driving force. Old files are mapped to
 // the two settings it now is (strength = gain x strength x 2.3 / 2.1, force limit =
 // strength): the old law reparametrised, so the force is the same as before at every
-// torque.
+// torque for an old strength of 0.05 to 1 and a gain x strength up to 1.82. Outside
+// that the new settings' ranges clamp: an old strength under 0.05 (but not 0) gets the
+// smallest force limit, 0.05, so its ceiling is higher than before; a hand-edited gain x
+// strength above 1.82 gets strength 2 and is weaker than before.
 
 /// The old law's torque scale [Nm].
 const OLD_SCALE_NM: f32 = 2.1;
@@ -71,8 +74,8 @@ fn mapped_strength(gain: f32, strength: f32) -> f32 {
     gain * strength * G29_PEAK_NM / OLD_SCALE_NM
 }
 
-/// Default strength: the old defaults, mapped (0.15 x 0.5 x 2.3 / 2.1 = 0.082, about
-/// 28 Nm at the car for the G29's full force).
+/// Default strength: the old defaults, mapped (0.15 x 0.5 x 2.3 / 2.1 = 0.082: 1 Nm at
+/// the car is 3.6 % of the G29's motor).
 pub const DEFAULT_STRENGTH: f32 = OLD_GAIN * OLD_STRENGTH * G29_PEAK_NM / OLD_SCALE_NM;
 
 #[derive(Clone, Copy, Debug, PartialEq)]

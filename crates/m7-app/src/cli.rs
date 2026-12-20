@@ -1154,7 +1154,8 @@ pub static OPTIONS: &[Opt] = &[
         group: Group::Tools,
         about: "The trace replay goes to the wheel, a 2 ms sleep a step, with its saved settings\n\
                 (force feedback confirmed and on in the game; not while the game has the wheel).\n\
-                Ctrl-C stops the force.",
+                Stop it with Ctrl-C, which stops the force; ended any other way the wheel\n\
+                may keep its last force.",
         values: none,
         default: "",
         needs: Some("--ffb-trace"),

@@ -397,7 +397,15 @@ fn real_replay(path: &str, rows: &[trace::Row], strength: Option<f32>) -> bool {
         return false;
     };
     let flip = match steer_flip(&wheel, &caps.description) {
-        Ok(f) => f,
+        Ok(Some(f)) => f,
+        Ok(None) => {
+            println!(
+                "ffb-trace: no saved steering binding is named like this wheel: the forces \
+                 are not mirrored. If its steering is bound inverted in the game, they come \
+                 out left for right."
+            );
+            false
+        }
         Err(e) => {
             println!("ffb-trace: {e}. Nothing was sent.");
             return false;
@@ -445,40 +453,42 @@ fn real_replay(path: &str, rows: &[trace::Row], strength: Option<f32>) -> bool {
     match r {
         Ok(r) => report(r),
         Err(_) => {
-            println!("ffb-trace: the replay failed; the force is stopped");
+            println!("ffb-trace: the replay failed; a stop was sent to the wheel");
             false
         }
     }
 }
 
-/// Whether the wheel's steering binding is inverted, as the game reads it (`flip` in
-/// `ffb_system`). Bindings are saved by the controller's name, not its HID id: the saved
-/// profiles whose name is in the wheel's description, else all saved profiles that bind
-/// steering; they must agree.
+/// Whether the wheel's steering binding is inverted. The game reads it from the
+/// connected device (`flip` in `ffb_system`); here no controller layer runs, and bindings
+/// are saved by the controller's name, not its HID id. So: the saved profiles named like
+/// this wheel (the name within the wheel's description, or the wheel's product name
+/// within the profile's name, letter case ignored), which must agree. `None` when no
+/// saved profile is named like the wheel: the caller says so and mirrors nothing.
 #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
-fn steer_flip(wheel: &crate::wheel::WheelState, description: &str) -> Result<bool, String> {
-    let bound: Vec<(&String, bool)> = wheel
+fn steer_flip(wheel: &crate::wheel::WheelState, description: &str) -> Result<Option<bool>, String> {
+    let desc = description.to_lowercase();
+    // The description ends ", <product name>)" (`classic_hid::open_wheel`).
+    let product = desc
+        .rsplit_once(", ")
+        .map(|(_, p)| p.trim_end_matches(')').trim().to_string())
+        .filter(|p| !p.is_empty() && p != "?");
+    let named: Vec<bool> = wheel
         .profiles
         .iter()
         .filter_map(|(name, p)| p.get(crate::wheel::Func::Steer).map(|b| (name, b.invert)))
+        .filter(|(n, _)| {
+            let n = n.to_lowercase();
+            !n.is_empty() && (desc.contains(&n) || product.as_ref().is_some_and(|p| n.contains(p)))
+        })
+        .map(|(_, i)| i)
         .collect();
-    let named: Vec<bool> = bound
-        .iter()
-        .filter(|(n, _)| !n.is_empty() && description.contains(n.as_str()))
-        .map(|(_, i)| *i)
-        .collect();
-    let pick: Vec<bool> = if named.is_empty() {
-        bound.iter().map(|(_, i)| *i).collect()
-    } else {
-        named
-    };
-    match pick.first() {
-        None => Ok(false),
-        Some(&f) if pick.iter().all(|&x| x == f) => Ok(f),
-        Some(_) => Err(
-            "the saved steering bindings disagree on invert and none is named like this wheel"
-                .into(),
-        ),
+    match named.first() {
+        None => Ok(None),
+        Some(&f) if named.iter().all(|&x| x == f) => Ok(Some(f)),
+        Some(_) => {
+            Err("the saved steering bindings named like this wheel disagree on invert".into())
+        }
     }
 }
 
