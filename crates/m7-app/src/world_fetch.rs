@@ -1461,6 +1461,37 @@ mod tests {
         assert_eq!(found.iter().map(|d| d.0).collect::<Vec<_>>(), [a, far]);
     }
 
+    /// A seed whose directory the bucket does not hold (an area not published yet: the
+    /// game's own `seeds`, the coast road's beside the Busa's) is asked for once, answers
+    /// 404 at once, and leaves the others' directories found and the world not out of
+    /// date; with every seed missing, an error, not a wait.
+    #[test]
+    fn a_seed_missing_from_the_bucket_is_harmless() {
+        let seeds = seeds();
+        assert!(seeds.len() >= 2, "the Busa and the coast road");
+        let (busa, coast) = (seeds[0], seeds[1]);
+        let a = Cell::of_latlon(busa[0], busa[1], 5);
+        let missing = Cell::of_latlon(coast[0], coast[1], 5);
+        assert_ne!(a, missing);
+        let server = Server::start();
+        let (name, bytes) = directory_of(a);
+        server.put(&name, &[Reply::Body(bytes, Some("\"v1\"".into()))]);
+        let f = fetcher(&server, &scratch("dirs-missing-seed"), BIG);
+        let t0 = std::time::Instant::now();
+        let found = f.directories(&seeds).unwrap();
+        assert_eq!(found.iter().map(|d| d.0).collect::<Vec<_>>(), [a]);
+        assert_eq!(server.hits(&directory_name(missing)), 1, "asked once, no tries");
+        assert!(!f.out_of_date());
+        assert!(t0.elapsed().as_secs_f64() < 5.0);
+        // Nothing published at all: an error at once.
+        let empty = Server::start();
+        let g = fetcher(&empty, &scratch("dirs-no-seed"), BIG);
+        let t0 = std::time::Instant::now();
+        assert!(g.directories(&seeds).is_err());
+        assert!(t0.elapsed().as_secs_f64() < 5.0);
+        assert!(!g.out_of_date());
+    }
+
     #[test]
     fn the_source_is_m7_world_then_the_list() {
         let list = "# comment\nbase = https://bucket.example/world/\n";
