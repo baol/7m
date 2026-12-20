@@ -1810,7 +1810,10 @@ prints mean fps, the 1 % low (the slowest 1 % of frames, averaged), the worst fr
 streaming, HUD, the rest), the triangles and mesh draws of the main pass and of the
 shadow cascades, the shaded pixels, and the `low` budget table; with `--quality low` it
 exits with code 2 when a budget is exceeded. Options: `--bench-speed KMH` (autodrive
-speed on a road scene, default 50), `--bench-off msaa,shadows,hud,detail` (switch a
+speed on a road scene, default 50), `--bench-road NAME` (autodrive follows the road of
+that name, or the one road whose name holds it, `Ruggero` for Corso Ruggero, instead of
+the main road: start on it with `--at`; for a town's streets, which
+are short, with a low `--bench-speed`), `--bench-off msaa,shadows,hud,detail` (switch a
 feature off to see what it costs), `--bench-stress` (burns twice the main thread's time
 again every frame: a CPU three times slower), `--bench-load MS` with `--bench-load-for S`
 and `--bench-gov-up S` (an artificial load to watch the governor step down and back up),

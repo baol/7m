@@ -15,7 +15,8 @@
 //!   when a budget is exceeded).
 //!
 //! Options: `--bench [SECONDS]` (default 30), `--bench-speed KMH` (autodrive target on a
-//! road scene, default 50), `--bench-off msaa,shadows,hud,detail` (switch features off to
+//! road scene, default 50), `--bench-road NAME` (autodrive follows that road instead of
+//! the main road), `--bench-off msaa,shadows,hud,detail` (switch features off to
 //! rank their cost), `--bench-stress` (the low-end proxy: every frame burns twice the main
 //! thread's measured CPU time again, as on a CPU three times slower), `--bench-load MS`
 //! (MS of busy main thread every frame: an artificial load for the quality governor),

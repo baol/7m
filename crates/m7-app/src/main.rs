@@ -457,6 +457,9 @@ fn run(args: Vec<String>) {
     if let Some(kmh) = arg_value(&args, "--bench-speed").and_then(|v| v.parse::<f64>().ok()) {
         input::set_autodrive_kmh(kmh);
     }
+    if let Some(name) = arg_value(&args, "--bench-road") {
+        input::set_autodrive_road(&name);
+    }
     let frames: u32 = arg_value(&args, "--frames")
         .and_then(|v| v.parse().ok())
         .unwrap_or(240);
