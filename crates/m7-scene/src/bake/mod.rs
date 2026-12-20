@@ -662,12 +662,17 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
         }
         _ => Vec::new(),
     };
-    report.push(format!(
-        "lidar: {} terrain-model tiles ({}){}",
-        tiles.iter().filter(|t| t.contains("DTM")).count(),
-        m.dtm_dir,
-        if dsm.is_some() { format!(", {} surface-model tiles ({})", tiles.iter().filter(|t| !t.contains("DTM")).count(), m.dsm_dir) } else { ", no surface model".into() }
-    ));
+    if m.terrain_format.is_lidar() {
+        report.push(format!(
+            "lidar: {} terrain-model tiles ({}){}",
+            tiles.iter().filter(|t| t.contains("DTM")).count(),
+            m.dtm_dir,
+            if dsm.is_some() { format!(", {} surface-model tiles ({})", tiles.iter().filter(|t| !t.contains("DTM")).count(), m.dsm_dir) } else { ", no surface model".into() }
+        ));
+    } else {
+        // (the ground's grade, said plainly: a coarser model than the lidar scenes')
+        report.push(format!("terrain: no lidar here; an elevation model of {} file{} ({}), no surface model", tiles.len(), if tiles.len() == 1 { "" } else { "s" }, m.dtm_dir));
+    }
     report.push(format!("  {}", lidar.note));
     report.extend(underpasses);
 

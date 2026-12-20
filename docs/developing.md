@@ -143,7 +143,11 @@ The world scene (a beta, offered only when a run asks for it with `--scene world
   the `busa` data folder, as one scene file (default `assets/scenes/world-busa.m7scene`);
   not yet tiled, not yet read by the game. `--world tusa-cefalu` does the same for the
   coast road with Cefalù's town, from the data folder its plain bake takes (the
-  geographic lidar brought onto the frame's 2 m nodes: `ascgrid::grid_frame`). With
+  geographic lidar brought onto the frame's 2 m nodes: `ascgrid::grid_frame`).
+  `--world etna` bakes the SP92 up Etna from `data/etna`, whose terrain is a 10 m
+  elevation model, not lidar: `window.json`'s `terrain` section names it with `"format":
+  "geotiff-utm"`, GeoTIFF files in any UTM zone (the zone from each file's GeoKeys),
+  interpolated bicubically onto the nodes (`m7_scene::utmdem`; [real-roads.md](real-roads.md#etna-a-world-area)). With
   `--region PRESET|X0,Z0,X1,Z1` (the box in the scene's own metres, as for its plain bake)
   only that region is baked, as `world-REGION.m7scene` (`--region village`: about a
   minute). A world area's orthophoto measurements have a cache of their own

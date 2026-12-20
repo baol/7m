@@ -19,6 +19,7 @@ controls.json
 !/data/ss113/
 !/data/tusa-cefalu/
 !/data/busa/
+!/data/etna/
 /data/*/*
 # (the small OpenStreetMap extracts and the scene windows are kept: ODbL, a few MB)
 !/data/*/osm.json
@@ -26,11 +27,14 @@ controls.json
 !/data/*/window.json
 !/data/*/ortho.json
 # (busa: its roads and buildings are tens of MB and are fetched by tools/fetch-data.sh
-# with the queries kept here; its lake outlines, 4 MB, are kept)
+# with the queries kept here; its lake outlines, 4 MB, are kept; etna: the same, its
+# queries and window kept)
 !/data/*/*.overpassql
 /data/busa/*.json
 !/data/busa/window.json
 !/data/busa/osm_water.json
+/data/etna/*.json
+!/data/etna/window.json
 
 # Baked real-road scenes (made from /data; kept out of the repository and the packages)
 /assets/scenes/

@@ -39,6 +39,19 @@ pub enum TerrainFormat {
     /// ESRI ASCII grid tiles in the window's own UTM zone (`*.asc`; see
     /// [`crate::ascgrid`]): the Province of Trento's lidar. `"asc-utm"`.
     AscUtm,
+    /// Projected GeoTIFF files in any UTM zone, the zone read from each file (see
+    /// [`crate::utmdem`]): a gridded elevation model coarser than the scene's grid (INGV's
+    /// 10 m one for Etna), interpolated bicubically onto its nodes; a terrain model only.
+    /// `"geotiff-utm"`.
+    GeoTiffUtm,
+}
+
+impl TerrainFormat {
+    /// Whether the terrain is measured lidar (2 m or finer) rather than a coarser
+    /// elevation model interpolated onto the scene's grid: said in the bake's notes.
+    pub fn is_lidar(self) -> bool {
+        !matches!(self, TerrainFormat::GeoTiffUtm)
+    }
 }
 
 fn arr(v: &serde_json::Value, n: usize, what: &str) -> Result<Vec<f64>, String> {
@@ -76,7 +89,8 @@ pub fn read_manifest(dir: &Path) -> Result<Manifest, String> {
     let terrain_format = match v["terrain"]["format"].as_str() {
         None | Some("geotiff-geographic") => TerrainFormat::GeoTiffGeographic,
         Some("asc-utm") => TerrainFormat::AscUtm,
-        Some(f) => return Err(format!("window.json: unknown terrain format '{f}' (geotiff-geographic, asc-utm)")),
+        Some("geotiff-utm") => TerrainFormat::GeoTiffUtm,
+        Some(f) => return Err(format!("window.json: unknown terrain format '{f}' (geotiff-geographic, asc-utm, geotiff-utm)")),
     };
     let mut osm_content = Vec::new();
     if let Some(o) = v["osm_content"].as_object() {
@@ -430,6 +444,9 @@ pub fn read_lidar(dir: &Path, frame: &LocalFrame, m: &Manifest) -> Result<Lidar,
     if m.terrain_format == TerrainFormat::AscUtm {
         return read_lidar_asc(dir, frame, m);
     }
+    if m.terrain_format == TerrainFormat::GeoTiffUtm {
+        return read_dem_utm(dir, frame, m);
+    }
     if frame.tangent.is_some() {
         return read_lidar_geotiff_frame(dir, frame, m);
     }
@@ -536,6 +553,41 @@ fn read_lidar_asc_frame(dir: &Path, frame: &LocalFrame, m: &Manifest) -> Result<
         None
     };
     Ok(Lidar { dtm: dem(g), dsm, tiles, note })
+}
+
+/// A window whose terrain is a coarser elevation model in projected GeoTIFF files of any
+/// UTM zone ([`crate::utmdem`]): interpolated bicubically onto the window's grid, or in a
+/// world frame onto 2 m nodes at whole multiples of the cell in the frame (the nodes the
+/// game's ground lattice is anchored on, as `read_lidar_asc_frame`'s). No surface model.
+fn read_dem_utm(dir: &Path, frame: &LocalFrame, m: &Manifest) -> Result<Lidar, String> {
+    let b = window_bounds(m);
+    let posts = crate::utmdem::load(&dir.join(&m.dtm_dir), [b[1], b[0], b[3], b[2]])?;
+    let (x0, z0, nx, nz, nodes) = if frame.tangent.is_some() {
+        let to_local = |u: [f64; 2]| frame.to_local(u);
+        let [i0, k0, i1, k1] = crate::ascgrid::frame_nodes(m.bbox, m.cell, &to_local);
+        if i1 <= i0 || k1 <= k0 {
+            return Err("terrain: the window is smaller than a cell".into());
+        }
+        (i0 as f64 * m.cell, k0 as f64 * m.cell, (i1 - i0 + 1) as usize, (k1 - k0 + 1) as usize, format!("the world frame's {} m nodes (whole multiples of {} m)", m.cell, m.cell))
+    } else {
+        let (x0, z0, nx, nz) = window_grid(frame, m);
+        (x0, z0, nx, nz, format!("the window's {} m grid", m.cell))
+    };
+    let h = crate::utmdem::resample(&posts, frame, x0, z0, m.cell, nx, nz);
+    let valid = h.iter().filter(|v| v.is_finite()).count();
+    let files: Vec<String> = posts.iter().map(|p| p.file.clone()).collect();
+    let note = format!(
+        "terrain model: a {} m elevation model, not lidar: {} GeoTIFF file{} in UTM zone {} ({}), its posts interpolated bicubically onto {}; {} of {} nodes carry data",
+        posts[0].cell,
+        posts.len(),
+        if posts.len() == 1 { "" } else { "s" },
+        posts.iter().map(|p| p.zone.to_string()).collect::<Vec<_>>().join(", "),
+        files.join(", "),
+        nodes,
+        valid,
+        h.len()
+    );
+    Ok(Lidar { dtm: Dem { x0, z0, cell: m.cell, nx, nz, h }, dsm: None, tiles: files, note })
 }
 
 /// `read_lidar` in a world frame: the UTM grid under the geographic pixels recovered as
