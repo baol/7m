@@ -10,6 +10,7 @@ pub mod dead_end;
 pub mod debug;
 pub mod digitised;
 pub mod feature_file;
+pub mod hand;
 pub mod features;
 pub mod ground;
 pub mod index;
@@ -43,6 +44,9 @@ use std::path::Path;
 pub struct Baked {
     pub scene: Scene,
     pub report: Vec<String>,
+    /// The scene's parking rows in its frame, for the file beside it
+    /// (`feature_file::sidecar`).
+    pub parking: feature_file::ParkingRows,
 }
 
 fn smoothstep(x: f64) -> f64 {
@@ -575,6 +579,10 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
         Some(ll) => LocalFrame::tangent(ll[0], ll[1], m.zone),
         None => LocalFrame::utm(m.origin_utm, m.zone),
     };
+    // What is placed by hand (the feature file's landmarks and parking rows, the points of
+    // `landmarks`, `cefalu` and `street`'s old village) is in the scene's own metres: carried
+    // into a world frame point by point (`hand`); in the scene's own frame left as it is.
+    let hand = hand::HandFrame::new(LocalFrame::utm(m.origin_utm, m.zone), frame);
     // (a region's box is given in the scene's own metres, as for its plain bake: in a world
     // frame, the bounding box of its outline there)
     let region = o.region.as_ref().map(|r| match o.world {
@@ -586,11 +594,15 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
         None => input::read_osm_all(dir, &frame)?,
     };
     // The landmarks' made-up ways (Torre Selichente's drive), built as the spec's streets.
-    let (feats, feats_from) = feature_file::for_bake(spec.name, o.features)?;
+    let (mut feats, feats_from) = feature_file::for_bake(spec.name, o.features)?;
     eprintln!("m7-bake: hand-placed features from {feats_from}");
+    for r in feats.parking_rows.iter_mut().chain(feats.nose_in_rows.iter_mut()) {
+        *r = hand.pts_to_bake(r);
+    }
+    let parking = feats.parking();
     let lm = feats.landmarks.as_ref();
     let made_up = match lm {
-        Some(lm) => landmarks::ways(lm, &ways, spec.route_ref),
+        Some(lm) => landmarks::ways(lm, &ways, spec.route_ref, &hand),
         None => Vec::new(),
     };
     let named: Vec<u64> = spec.streets.iter().copied().chain(made_up.iter().map(|w| w.id)).collect();
@@ -904,7 +916,7 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
                 Some(lj) => lines_joined(li, lj),
             };
             let nodes: Vec<(P2, f64)> = line_keys[li].iter().filter_map(|k| node_height.get(k).copied()).collect();
-            let ctx = street::Context { joined: &joined, nodes };
+            let ctx = street::Context { joined: &joined, nodes, hand: &hand };
             let Some(st) = street::build(l, &ways, &dem, &ortho, &prev, spec.runout, &facades, &pin_profile, &ctx) else { continue };
             let w = &st.stats;
             report.push(format!(
@@ -1326,7 +1338,12 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
         scene.patches = j.patches;
         scene.islands = j.islands;
         report.push(match lm {
-            Some(lm) => landmarks::seafront_gardens(lm, &mut scene.islands),
+            Some(lm) => {
+                hand.islands_to_hand(&mut scene.islands);
+                let line = landmarks::seafront_gardens(lm, &mut scene.islands);
+                hand.islands_to_bake(&mut scene.islands);
+                line
+            }
             None => landmarks::NO_SEAFRONT_GARDENS.to_string(),
         });
         // (no hatching across a wall between two levels: the gore of a ramp leaving the
@@ -1596,24 +1613,35 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
     }
     let (mut osm_walls, rep) = features::osm_walls(&ways, &t, &feats.wall_heights);
     report.extend(rep);
+    // (the landmarks work in the scene's own metres: `hand`)
+    let ht = hand::Hand::new(&t, &hand);
     if let Some(lm) = lm {
+        hand.walls_to_hand(&mut osm_walls);
         report.push(landmarks::castle_walls(&mut osm_walls));
-        report.push(landmarks::seafront_parapet(lm, &mut osm_walls, &t));
-        let (bw, rep) = landmarks::boardwalk(&t);
+        report.push(landmarks::seafront_parapet(lm, &mut osm_walls, &ht));
+        hand.walls_to_bake(&mut osm_walls);
+        let (mut bw, rep) = landmarks::boardwalk(&ht);
+        hand.walls_to_bake(&mut bw);
         osm_walls.extend(bw);
         report.push(rep);
     }
     walls.extend(osm_walls);
     let mut station_lamps = Vec::new();
     if lm.is_some() {
-        let (rail, lamps, rep) = landmarks::station_terrace(&walls);
-        let (stairs, rep_stairs) = landmarks::station_stairs(&walls);
+        let hw = hand.walls_in_hand(&walls);
+        let (mut rail, mut lamps, rep) = landmarks::station_terrace(&hw);
+        let (mut stairs, rep_stairs) = landmarks::station_stairs(&hw);
+        drop(hw);
+        hand.walls_to_bake(&mut rail);
+        hand.walls_to_bake(&mut stairs);
+        hand.props_to_bake(&mut lamps);
         walls.extend(rail);
         walls.extend(stairs);
         station_lamps = lamps;
         report.push(rep);
         report.push(rep_stairs);
-        let (bw, rep) = landmarks::station_wall(&t);
+        let (mut bw, rep) = landmarks::station_wall(&ht);
+        hand.walls_to_bake(&mut bw);
         walls.extend(bw);
         report.push(rep);
     }
@@ -1632,10 +1660,12 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
             .collect(),
         at: grid_at,
     });
-    // (The landmarks are digitised in the Tusa - Cefalu frame.)
+    // (The landmarks are digitised in the Tusa - Cefalu scene's own metres: `hand`.)
     if let Some(lm) = lm {
-        report.extend(landmarks::buildings(lm, &t, &mut buildings));
-        report.extend(landmarks::cover(lm, &mut scene.cover, &t));
+        hand.buildings_to_hand(&mut buildings);
+        report.extend(landmarks::buildings(lm, &ht, &mut buildings));
+        hand.buildings_to_bake(&mut buildings);
+        report.extend(landmarks::cover(lm, &mut scene.cover, &ht));
     }
     // The digitised squares are paved, whatever the orthophoto's colour of the moment
     // (cars parked, sand blown over, bare earth): their 4 m cover cells whose centres lie
@@ -1700,20 +1730,24 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
         walls.extend(more);
     }
     if let Some(lm) = lm {
-        report.extend(landmarks::conifers(lm, &t, &mut trees, &buildings, &scene.railway));
-        report.push(landmarks::station_palm(&t, &mut trees));
+        let (hb, hr) = (hand.buildings_in_hand(&buildings), hand.lines_in_hand(&scene.railway));
+        report.extend(hand.with_trees_in_hand(&mut trees, |trees| landmarks::conifers(lm, &ht, trees, &hb, &hr)));
+        report.push(hand.with_trees_in_hand(&mut trees, |trees| landmarks::station_palm(&ht, trees)));
     }
     {
-        let (more, palms, line) = cefalu::duomo_terrace(&t);
+        let (mut more, mut palms, line) = cefalu::duomo_terrace(&ht);
         if !line.is_empty() {
             report.push(line);
         }
+        hand.walls_to_bake(&mut more);
+        hand.trees_to_bake(&mut palms);
         walls.extend(more);
         trees.extend(palms);
-        let (more, line) = cefalu::lungomare_trees(&t);
+        let (mut more, line) = cefalu::lungomare_trees(&ht);
         if !line.is_empty() {
             report.push(line);
         }
+        hand.trees_to_bake(&mut more);
         trees.extend(more);
     }
     scene.buildings = buildings;
@@ -1806,7 +1840,9 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
     ));
     scene.places = ground::places(&nodes, &scene.roads[0], 1500.0);
     if let Some(lm) = lm {
-        scene.places.extend(landmarks::places(lm, &t));
+        let mut more = landmarks::places(lm, &ht);
+        hand.places_to_bake(&mut more);
+        scene.places.extend(more);
     }
     // Town-name and speed-limit signs (the town signs name a place: after the places),
     // zebra crossings.
@@ -1819,16 +1855,19 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
         scene.props.extend(signs);
         if let Some(lm) = lm {
             let camping = scene.places.iter().position(|p| p.name == "Camping Lo Scoglio");
-            let (more, rep) = landmarks::props(lm, &t, camping);
+            let (mut more, rep) = landmarks::props(lm, &ht, camping);
+            hand.props_to_bake(&mut more);
             report.extend(rep);
             scene.props.extend(more);
-            let (lamps, rep) = landmarks::seafront_lamps(lm, &t);
+            let (mut lamps, rep) = landmarks::seafront_lamps(lm, &ht);
+            hand.props_to_bake(&mut lamps);
             report.push(rep);
             scene.props.extend(lamps);
             scene.props.extend(std::mem::take(&mut station_lamps));
         }
         if let Some(lm) = lm {
-            let (hatch, rep) = landmarks::seafront_hatch(lm);
+            let (mut hatch, rep) = landmarks::seafront_hatch(lm);
+            hand.paint_to_bake(&mut hatch);
             report.push(rep);
             scene.paint.extend(hatch);
         }
@@ -1905,7 +1944,7 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
     prog("round trip through the file format");
     // Normalise through the file format so the baker's checks see exactly what the game loads.
     let scene = Scene::from_bytes(&scene.to_bytes())?;
-    Ok(Baked { scene, report })
+    Ok(Baked { scene, report, parking })
 }
 
 /// Smallest vertical curve radius [m] of a 1 m profile (second difference over +-5 m).

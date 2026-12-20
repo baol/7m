@@ -4,7 +4,9 @@
 //! breakwater at the fishing beach, the rock islets off the headland's tip, beached and
 //! moored fishing boats, and the dark conifers on the headland's slope. Positions in the
 //! local frame (x = E - 424250.79, z = 4208385.46 - N), read off orthophoto crops with
-//! the lidar's heights over the ground (DSM - DTM) drawn on them. The points the
+//! the lidar's heights over the ground (DSM - DTM) drawn on them. Everything here works in
+//! those metres, also in a world-frame bake: the terrain is read through `hand::Hand`, and
+//! the caller carries what is made into the bake's frame (`hand::HandFrame`). The points the
 //! landmarks are placed by are data (`Landmarks`, from the scene's feature file
 //! `features/<scene>.ron`); their shapes, sizes and colours are still set here.
 
@@ -12,13 +14,13 @@ use super::features::yaw_of;
 use super::line::{self, P2};
 use super::input::Way;
 use crate::format::{paint, prop, roof, Building, Cover, CoverGrid, Paint, Place, Prop, Tree, Wall, wall};
-use crate::terrain::SceneTerrain;
+use super::hand::{Hand, HandFrame};
 pub use super::feature_file::Landmarks;
 
 
 /// The ribbon of the camping's access lane (the road other than the route nearest a point
 /// on it), if it was built.
-fn camping_lane(lm: &Landmarks, t: &SceneTerrain) -> Option<usize> {
+fn camping_lane(lm: &Landmarks, t: &Hand) -> Option<usize> {
     (1..t.road_count()).filter_map(|ri| t.nearest_on(ri, lm.camping_lane[0], lm.camping_lane[1]).map(|(_, d, _)| (ri, d.abs()))).filter(|x| x.1 < 4.0).min_by(|a, b| a.1.total_cmp(&b.1)).map(|x| x.0)
 }
 
@@ -60,7 +62,7 @@ fn rock(c: P2, r: f64, seed: u64) -> Vec<P2> {
     pts
 }
 
-fn building(t: &SceneTerrain, pts: Vec<P2>, height: f64, rf: u8, roof_h: f64, ridge: f64, wall: [u8; 3], top: [u8; 3]) -> Building {
+fn building(t: &Hand, pts: Vec<P2>, height: f64, rf: u8, roof_h: f64, ridge: f64, wall: [u8; 3], top: [u8; 3]) -> Building {
     let gs: Vec<f64> = pts.iter().map(|p| t.ground_at(p[0], p[1])).chain(std::iter::once({
         let c = centroid(&pts);
         t.ground_at(c[0], c[1])
@@ -72,7 +74,7 @@ fn building(t: &SceneTerrain, pts: Vec<P2>, height: f64, rf: u8, roof_h: f64, ri
 
 /// A rock standing out of the sea or the beach: its foot below the seabed, its top
 /// `above` over the sea level (or the ground, whichever is higher).
-fn rock_building(t: &SceneTerrain, pts: Vec<P2>, above: f64, shade: u8) -> Building {
+fn rock_building(t: &Hand, pts: Vec<P2>, above: f64, shade: u8) -> Building {
     let c = centroid(&pts);
     let sl = t.sea_level();
     let g = t.ground_at(c[0], c[1]).max(sl - 4.0);
@@ -91,7 +93,7 @@ fn rock_building(t: &SceneTerrain, pts: Vec<P2>, above: f64, shade: u8) -> Build
 /// Colours: rough rubble masonry, a warm brown with a reddish cast and darker than the
 /// house walls, as photographs of the village from the hill and the breakwater show the
 /// ruin (the keep a shade darker than the bastion).
-fn castle_parts(t: &SceneTerrain) -> Vec<Building> {
+fn castle_parts(t: &Hand) -> Vec<Building> {
     let stone = [152, 113, 83];
     let mut out = Vec::new();
     // Bastion: 8.6 m square on the tip (the orthophoto's crenellated square, OSM's city wall
@@ -154,7 +156,7 @@ fn seaward_of_seawall(lm: &Landmarks, p: P2) -> bool {
 
 /// The seawall along Viale Europa Unita: a low pale limestone parapet, 0.8 m over the
 /// footpath on the land side (the face down to the beach as deep as the beach lies lower).
-pub fn seafront_parapet(lm: &Landmarks, walls: &mut [Wall], t: &SceneTerrain) -> String {
+pub fn seafront_parapet(lm: &Landmarks, walls: &mut [Wall], t: &Hand) -> String {
     let mut n = 0;
     for w in walls.iter_mut() {
         if w.pts.len() < 2 || !w.pts.iter().all(|p| dist_poly(&lm.seawall, *p) < 1.0) {
@@ -264,7 +266,7 @@ pub fn seafront_hatch(lm: &Landmarks) -> (Vec<Paint>, String) {
 
 /// Street lamps on the seafront footpath along the parapet, about every 30 m, their arms
 /// over the carriageway.
-pub fn seafront_lamps(lm: &Landmarks, t: &SceneTerrain) -> (Vec<Prop>, String) {
+pub fn seafront_lamps(lm: &Landmarks, t: &Hand) -> (Vec<Prop>, String) {
     let mut out = Vec::new();
     let mut acc = 15.0;
     for w in lm.seawall.windows(2) {
@@ -330,7 +332,7 @@ pub fn castle_walls(walls: &mut Vec<Wall>) -> String {
 
 /// The timber boardwalk across the boat beach east of the headland (OSM way 1088476805):
 /// a plank deck 2 m wide a hand over the cobbles, a post each side every 4 m.
-pub fn boardwalk(t: &SceneTerrain) -> (Vec<Wall>, String) {
+pub fn boardwalk(t: &Hand) -> (Vec<Wall>, String) {
     let line = [[10058.3, 1223.5], [10041.7, 1232.0], [10035.0, 1234.3], [10021.9, 1238.4]];
     let mut pts = Vec::new();
     for i in 0..line.len() - 1 {
@@ -365,7 +367,7 @@ pub fn boardwalk(t: &SceneTerrain) -> (Vec<Wall>, String) {
 
 /// A big rounded boulder (8 corners, a low peak) of radius `r`, `above` over the sea or the
 /// ground, pale stone.
-fn boulder(t: &SceneTerrain, c: P2, r: f64, above: f64, seed: u64, rgb: [u8; 3]) -> Building {
+fn boulder(t: &Hand, c: P2, r: f64, above: f64, seed: u64, rgb: [u8; 3]) -> Building {
     let mut s = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
     let mut rnd = || {
         s ^= s << 13;
@@ -390,7 +392,7 @@ fn boulder(t: &SceneTerrain, c: P2, r: f64, above: f64, seed: u64, rgb: [u8; 3])
 
 /// Where the shore is going north (-z) from `z0` at `x`: the first z with the ground under
 /// the sea level.
-fn shore_z(t: &SceneTerrain, x: f64, z0: f64) -> Option<f64> {
+fn shore_z(t: &Hand, x: f64, z0: f64) -> Option<f64> {
     let sl = t.sea_level();
     let mut z = z0;
     let mut land = false;
@@ -472,7 +474,7 @@ fn overlaps(b: &Building, poly: &[P2]) -> bool {
 
 /// The buildings, rocks and other solid landmarks; existing buildings they replace are
 /// removed. Returns report lines.
-pub fn buildings(lm: &Landmarks, t: &SceneTerrain, out: &mut Vec<Building>) -> Vec<String> {
+pub fn buildings(lm: &Landmarks, t: &Hand, out: &mut Vec<Building>) -> Vec<String> {
     let mut rep = Vec::new();
     let mut add: Vec<Building> = Vec::new();
     // --- Viale Europa Unita (the seafront east of the station): the beach kiosks and lido
@@ -843,7 +845,7 @@ fn clip_x(pts: &[P2], x0: f64, x1: f64) -> Vec<P2> {
 /// walls under a hipped terracotta roof (drawn as a station: string course, arched doors,
 /// tall shuttered windows) and a lower white wing toward the forecourt. Returns the
 /// buildings to add after the others (`out` changed in place).
-fn station_buildings(t: &SceneTerrain, out: &mut [Building], rep: &mut Vec<String>) -> Vec<Building> {
+fn station_buildings(t: &Hand, out: &mut [Building], rep: &mut Vec<String>) -> Vec<Building> {
     const SANDSTONE: [u8; 3] = [208, 184, 140];
     const WHITE: [u8; 3] = [232, 230, 222];
     const BRICK: [u8; 3] = [176, 100, 70];
@@ -940,7 +942,7 @@ fn extent_x(pts: &[P2]) -> f64 {
 /// forecourt; the lidar reads a 1-1.7 m ridge along z 1410 from x 10794 to 10806, the 2 m
 /// grid's blur of a thin wall; the orthophoto a thin line there): rendered and
 /// whitewashed, 2.0 m high, from the road's verge to the station wing's south-west corner.
-pub fn station_wall(t: &SceneTerrain) -> (Vec<Wall>, String) {
+pub fn station_wall(t: &Hand) -> (Vec<Wall>, String) {
     let (a, b) = ([10797.5, 1410.15], [10808.9, 1410.35]);
     let n = line::dist(a, b).ceil() as usize;
     let pts: Vec<P2> = (0..=n).map(|k| {
@@ -959,7 +961,7 @@ pub fn station_wall(t: &SceneTerrain) -> (Vec<Wall>, String) {
 /// The ground cover of the landmarks: Torre Selichente's lawn and gravel forecourt, the
 /// camping's gravel lane past the end of its asphalt one, the fishing beach's darker lower
 /// part.
-pub fn cover(lm: &Landmarks, cg: &mut CoverGrid, t: &SceneTerrain) -> Vec<String> {
+pub fn cover(lm: &Landmarks, cg: &mut CoverGrid, t: &Hand) -> Vec<String> {
     // Viale Europa Unita: the footpath along the seawall, paved, from the parapet to the
     // carriageway (up to 6 m).
     let mut paved = 0;
@@ -970,8 +972,10 @@ pub fn cover(lm: &Landmarks, cg: &mut CoverGrid, t: &SceneTerrain) -> Vec<String
             while z < 1360.0 {
                 let p = [x, z];
                 let d = dist_poly(&lm.seawall, p);
-                if d < 6.0 && !seaward_of_seawall(lm, p) && t.formation_gap(x, z) > 0.0 && cg.at(x, z) != Cover::Sea {
-                    let (i, k) = (((x - cg.x0) / cg.cell).floor(), ((z - cg.z0) / cg.cell).floor());
+                // (the cell under it: the cover grid is the bake's)
+                let q = t.f.to_bake(p);
+                if d < 6.0 && !seaward_of_seawall(lm, p) && t.formation_gap(x, z) > 0.0 && cg.at(q[0], q[1]) != Cover::Sea {
+                    let (i, k) = (((q[0] - cg.x0) / cg.cell).floor(), ((q[1] - cg.z0) / cg.cell).floor());
                     if i >= 0.0 && k >= 0.0 && (i as usize) < cg.nx && (k as usize) < cg.nz {
                         cg.set(i as usize, k as usize, Cover::Paved);
                         paved += 1;
@@ -986,7 +990,8 @@ pub fn cover(lm: &Landmarks, cg: &mut CoverGrid, t: &SceneTerrain) -> Vec<String
     ccw(&mut lawn);
     let mut n = 0;
     let paint = |cg: &mut CoverGrid, p: P2, c: Cover, n: &mut usize| {
-        let (i, k) = (((p[0] - cg.x0) / cg.cell).round(), ((p[1] - cg.z0) / cg.cell).round());
+        let q = t.f.to_bake(p);
+        let (i, k) = (((q[0] - cg.x0) / cg.cell).round(), ((q[1] - cg.z0) / cg.cell).round());
         if i >= 0.0 && k >= 0.0 && (i as usize) < cg.nx && (k as usize) < cg.nz {
             cg.set(i as usize, k as usize, c);
             *n += 1;
@@ -1041,7 +1046,8 @@ pub fn cover(lm: &Landmarks, cg: &mut CoverGrid, t: &SceneTerrain) -> Vec<String
     while z <= 1222.0 {
         let mut x = 9940.0;
         while x <= 10062.0 {
-            let (i, k) = (((x - cg.x0) / cg.cell).round(), ((z - cg.z0) / cg.cell).round());
+            let q = t.f.to_bake([x, z]);
+            let (i, k) = (((q[0] - cg.x0) / cg.cell).round(), ((q[1] - cg.z0) / cg.cell).round());
             if inside(&beach, [x, z]) && i >= 0.0 && k >= 0.0 && (i as usize) < cg.nx && (k as usize) < cg.nz && cg.class(i as usize, k as usize) == Some(Cover::Sand) && t.ground_at(x, z) < sl + 1.3 {
                 cg.set(i as usize, k as usize, Cover::Ballast);
                 dark += 1;
@@ -1067,28 +1073,30 @@ pub fn cover(lm: &Landmarks, cg: &mut CoverGrid, t: &SceneTerrain) -> Vec<String
 
 /// The landmarks' made-up ways (Torre Selichente's drive), their first point snapped to the
 /// route's OSM node there so the network joins them to it; none if that node is missing.
-pub fn ways(lm: &Landmarks, ways: &[Way], route_ref: &str) -> Vec<Way> {
+/// The ways are the bake's (`f`: from the landmarks' scene metres to it).
+pub fn ways(lm: &Landmarks, ways: &[Way], route_ref: &str, f: &HandFrame) -> Vec<Way> {
+    let first = f.to_bake(lm.torre_lane[0]);
     let start = ways
         .iter()
         .filter(|w| w.tag("ref") == Some(route_ref))
         .flat_map(|w| w.pts.iter().copied())
-        .filter(|p| line::dist(*p, lm.torre_lane[0]) < 1.0)
-        .min_by(|a, b| line::dist(*a, lm.torre_lane[0]).total_cmp(&line::dist(*b, lm.torre_lane[0])));
+        .filter(|p| line::dist(*p, first) < 1.0)
+        .min_by(|a, b| line::dist(*a, first).total_cmp(&line::dist(*b, first)));
     let Some(start) = start else { return Vec::new() };
-    let mut pts = lm.torre_lane.to_vec();
+    let mut pts = f.pts_to_bake(&lm.torre_lane);
     pts[0] = start;
     let tags = [("highway", "service"), ("surface", "gravel"), ("width", "3.5")].iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
     vec![Way { id: lm.torre_way, tags, pts }]
 }
 
 /// Torre Selichente's drive as built: where it leaves the SS113 and its ribbon's points.
-pub fn drive(lm: &Landmarks, t: &SceneTerrain) -> Vec<P2> {
+pub fn drive(lm: &Landmarks, t: &Hand) -> Vec<P2> {
     lm.torre_lane.iter().map(|p| t.nearest_section(p[0], p[1]).map_or(*p, |(ri, s, _, _)| t.road_point(ri, s, 0.0).0)).collect()
 }
 
 /// Dark conifers (umbrella pines and cypresses) on the headland's slope below the castle:
 /// the trees there become conifers, and a few are added where the slope is bare.
-pub fn conifers(lm: &Landmarks, t: &SceneTerrain, trees: &mut Vec<Tree>, buildings: &[Building], rail: &[crate::format::Line3]) -> Vec<String> {
+pub fn conifers(lm: &Landmarks, t: &Hand, trees: &mut Vec<Tree>, buildings: &[Building], rail: &[crate::format::Line3]) -> Vec<String> {
     let mut slope = vec![[9898.0, 1100.0], [9928.0, 1096.0], [9960.0, 1104.0], [9962.0, 1150.0], [9900.0, 1150.0]];
     ccw(&mut slope);
     let mut changed = 0;
@@ -1330,7 +1338,7 @@ fn frac(v: f64) -> f64 {
 
 /// Places for the HUD and `--at`: Torre Selichente and Camping Lo Scoglio (station of the
 /// nearest open point of road 0).
-pub fn places(lm: &Landmarks, t: &SceneTerrain) -> Vec<Place> {
+pub fn places(lm: &Landmarks, t: &Hand) -> Vec<Place> {
     // (`--at` starts at the place's station facing west, towards lower stations: the
     // station is set east of the landmark's way in, so it is ahead - Torre Selichente's
     // drive 70 m ahead; the camping's start is on its access lane above the pitches,
@@ -1359,14 +1367,15 @@ pub fn places(lm: &Landmarks, t: &SceneTerrain) -> Vec<Place> {
 /// The camping's name sign by the SS113 at its entrance, and the fishing boats: beached on
 /// the fishing beach below the arch viaduct and by the castle, moored in the bay (props:
 /// not solid). `camping`: index of the camping's place.
-pub fn props(lm: &Landmarks, t: &SceneTerrain, camping: Option<usize>) -> (Vec<Prop>, Vec<String>) {
+pub fn props(lm: &Landmarks, t: &Hand, camping: Option<usize>) -> (Vec<Prop>, Vec<String>) {
     let mut out = Vec::new();
     if let Some(idx) = camping {
         if let Some((s0, _, _)) = t.nearest_on(0, lm.camping_mouth[0], lm.camping_mouth[1]) {
             // East of the lane's mouth (it turns off westwards), beside the carriageway on
             // the camping's side, the board across the road: read from either direction.
             let s = s0 + 12.0;
-            let smp = &t.samples(0)[(s.round().max(0.0) as usize).min(t.samples(0).len() - 1)];
+            let ss = t.samples(0);
+            let smp = &ss[(s.round().max(0.0) as usize).min(ss.len() - 1)];
             let (c, _, _) = t.road_point(0, s, 0.0);
             // (the side the lane leaves on: its first metres off the carriageway)
             let right = t.nearest_on(0, lm.camping_mouth_out[0], lm.camping_mouth_out[1]).is_some_and(|x| x.1 > 0.0);
@@ -1547,7 +1556,9 @@ fn stair_steps(w: &Wall) -> Vec<(f64, f64, f64)> {
         n = ((top - face_foot(w, run)) / STAIR_RISE).round().max(1.0) as usize;
     }
     let r = (top - face_foot(w, STAIR_TOP + STAIR_LANDING + (n - 1) as f64 * STAIR_TREAD)) / n as f64;
-    if r <= 0.05 {
+    // (a flight needs two risers or more, one each side of the landing; none on a wall
+    // whose levels are not known: off the terrain in a region bake)
+    if n < 2 || !(r > 0.05) || !r.is_finite() {
         return vec![];
     }
     // (risers above the landing; the landing itself is one tread's level)
@@ -1614,7 +1625,7 @@ const PILASTER_PROUD: f64 = 0.2;
 
 /// The palm by the station building's east end (owner's photo; its place from the
 /// photo only, within a few metres).
-pub fn station_palm(t: &SceneTerrain, trees: &mut Vec<Tree>) -> String {
+pub fn station_palm(t: &Hand, trees: &mut Vec<Tree>) -> String {
     let p = [10853.0, 1413.0];
     if trees.iter().any(|q| ((q.p[0] as f64) - p[0]).hypot((q.p[2] as f64) - p[1]) < 2.0) {
         return "station: no room for the palm".to_string();

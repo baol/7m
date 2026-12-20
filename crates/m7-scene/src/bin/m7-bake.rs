@@ -209,7 +209,7 @@ fn main() {
     let watch = flag("--watch");
     let inputs = m7_scene::bake::InputCache::default();
     let options = m7_scene::bake::Options { lidar: lidar.as_deref(), region, reference: reference.as_deref(), features: features.as_deref(), ortho, world: world.map(|a| a.latlon), inputs: watch.then_some(&inputs) };
-    if let Err(e) = bake_and_write(&dir, spec, &options, &out, features.as_deref(), views.as_deref(), t0, args.iter().any(|a| a == "--compare-sitr")) {
+    if let Err(e) = bake_and_write(&dir, spec, &options, &out, views.as_deref(), t0, args.iter().any(|a| a == "--compare-sitr")) {
         eprintln!("m7-bake: {e}");
         if !watch {
             std::process::exit(1);
@@ -249,7 +249,7 @@ fn main() {
         }
         println!("-- baking again");
         let t = std::time::Instant::now();
-        match bake_and_write(&dir, spec, &options, &out, features.as_deref(), views.as_deref(), t, false) {
+        match bake_and_write(&dir, spec, &options, &out, views.as_deref(), t, false) {
             Ok(()) => println!("-- done in {:.1} s; watching", t.elapsed().as_secs_f64()),
             Err(e) => println!("-- failed: {e}\n-- the last good file stays; watching"),
         }
@@ -259,13 +259,11 @@ fn main() {
 /// One bake: the scene written to `out` through a temporary file renamed into place (a
 /// game watching the file never reads half of it), its parking rows beside it, then the
 /// comparisons and views asked for. Prints the report and a summary.
-#[allow(clippy::too_many_arguments)]
 fn bake_and_write(
     dir: &std::path::Path,
     spec: &m7_scene::bake::spec::Spec,
     options: &m7_scene::bake::Options,
     out: &std::path::Path,
-    features: Option<&std::path::Path>,
     views: Option<&str>,
     t0: std::time::Instant,
     compare_sitr: bool,
@@ -281,9 +279,9 @@ fn bake_and_write(
     // The parking rows beside the scene, for the game (`feature_file::sidecar`): first, so a
     // game reading the new scene (`7m --watch-scene`) finds its rows. Written even when
     // there are none, so an edit that removes every row does not leave the old file behind.
-    let (f, _) = m7_scene::bake::feature_file::for_bake(spec.name, features)?;
-    let p = m7_scene::bake::feature_file::write_sidecar(out, &f.parking())?;
-    println!("wrote {} ({} parking rows, {} nose-in rows)", p.display(), f.parking_rows.len(), f.nose_in_rows.len());
+    // (the rows as baked: in a world-frame bake carried into its frame)
+    let p = m7_scene::bake::feature_file::write_sidecar(out, &baked.parking)?;
+    println!("wrote {} ({} parking rows, {} nose-in rows)", p.display(), baked.parking.parallel.len(), baked.parking.nose_in.len());
     let part = out.with_extension("m7scene.part");
     std::fs::write(&part, &bytes).map_err(|e| format!("{}: {e}", part.display()))?;
     std::fs::rename(&part, out).map_err(|e| format!("{}: {e}", out.display()))?;

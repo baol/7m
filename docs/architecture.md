@@ -193,6 +193,9 @@ Points that hold the design together:
   (`bake/cefalu.rs`: the cathedral terrace's stair, railing and palms, the Lungomare's
   trees); rules shared by every scene are modules of their own (`bake/dead_end.rs`: a
   street's dead end and the room to turn there, which decides its no-exit sign).
+  What these modules and the feature file place by hand is in the scene's own metres;
+  `bake/hand.rs` carries it into a world-frame bake point by point (the modules read the
+  terrain through its `Hand` view, in those metres).
   One exception: the drawing that came with Cefalù's town (`low`'s ranges and paving
   grid, wall feet, stone monuments) is held back from the scene files players already
   have. The baker writes the drawing rules it bakes for into the file (`Scene::drawing`,
