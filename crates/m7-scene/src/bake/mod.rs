@@ -572,14 +572,15 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
     // The world frame (`world`): true metres about the area's point; else UTM grid metres
     // about the manifest's origin, as every scene before.
     let frame = match o.world {
-        Some(ll) => {
-            if o.region.is_some() {
-                return Err("a region bake is made in the scene's own UTM frame, not in a world frame".into());
-            }
-            LocalFrame::tangent(ll[0], ll[1], m.zone)
-        }
+        Some(ll) => LocalFrame::tangent(ll[0], ll[1], m.zone),
         None => LocalFrame::utm(m.origin_utm, m.zone),
     };
+    // (a region's box is given in the scene's own metres, as for its plain bake: in a world
+    // frame, the bounding box of its outline there)
+    let region = o.region.as_ref().map(|r| match o.world {
+        Some(_) => region::into_frame(r, &LocalFrame::utm(m.origin_utm, m.zone), &frame),
+        None => r.clone(),
+    });
     let (mut ways, mut nodes) = match o.inputs {
         Some(c) => c.osm(dir, &frame)?,
         None => input::read_osm_all(dir, &frame)?,
@@ -596,7 +597,7 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
     ways.extend(made_up);
     // A region bake: the route made from every way (as in the full bake), then the inputs
     // cut to the region and its margin.
-    let (early_route, grid_at) = match &o.region {
+    let (early_route, grid_at) = match &region {
         Some(r) => {
             prog("region: the route, cutting the inputs");
             let rt = network::route(&ways, spec.route_ref, spec.route_skip)?;
@@ -621,17 +622,22 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
     };
     let (dem, dsm, tiles) = (&lidar.dtm, lidar.dsm.as_ref(), &lidar.tiles);
     prog("reading the orthophotos");
-    let (ortho, ortho_note) = input::Ortho::open(dir, &frame, &m, spec.name, o.region.as_ref().map(|r| r.bbox), &o.ortho)?;
+    // (a world area's measurements are made in its frame: a cache of their own)
+    let ortho_cache_name = match o.world {
+        Some(_) => format!("world-{}", spec.name),
+        None => spec.name.to_string(),
+    };
+    let (ortho, ortho_note) = input::Ortho::open(dir, &frame, &m, &ortho_cache_name, region.as_ref().map(|r| r.bbox), &o.ortho)?;
     eprintln!("m7-bake: {ortho_note}");
     let mut report = Vec::new();
-    if let Some(r) = &o.region {
+    if let Some(r) = &region {
         report.push(format!(
             "REGION BAKE of {} (not the full scene): x {:.0}..{:.0}, z {:.0}..{:.0}; inputs cut {:.0} m beyond it, roads {:.0} m beyond it",
             spec.name, r.bbox[0], r.bbox[2], r.bbox[1], r.bbox[3], region::TERRAIN_MARGIN, region::ROUTE_MARGIN
         ));
     }
     // (a region bake's reference: the full scene's railway, its level along the lines)
-    let ref_rail: Vec<Vec<[f64; 3]>> = match (&o.region, o.reference) {
+    let ref_rail: Vec<Vec<[f64; 3]>> = match (&region, o.reference) {
         (Some(_), Some(p)) => {
             let s = crate::format::Scene::load(p).map_err(|e| format!("reference {}: {e}", p.display()))?;
             report.push(format!("region: the railway's level from the reference {} ({} lines)", p.display(), s.railway.len()));
@@ -697,7 +703,7 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
             spec.route_ref, a[0], a[1], b[0], b[1], g.len, g.roundabouts, if g.roundabouts == 1 { "" } else { "s" }, g.names.join(" > ")
         ));
     }
-    let main = build_main(&route, &dem, dsm, &ortho, spec, &frame, o.region.as_ref().map(|r| (r.grown(region::ROUTE_MARGIN), r.grown(region::TERRAIN_MARGIN))))?;
+    let main = build_main(&route, &dem, dsm, &ortho, spec, &frame, region.as_ref().map(|r| (r.grown(region::ROUTE_MARGIN), r.grown(region::TERRAIN_MARGIN))))?;
     prog("land cover");
     let mut cover = ground::cover(&grid, &sea, &ortho, 4.0);
     let rail_lines = ground::railway(&ways, &grid);
@@ -736,12 +742,12 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
     let start_yaw = (-tng[1]).atan2(tng[0]);
 
     let mut scene = Scene {
-        name: match (&o.region, o.world) {
+        name: match (&region, o.world) {
             (Some(r), _) => r.name.clone(),
             (None, Some(_)) => format!("world-{}", spec.name),
             (None, None) => spec.name.into(),
         },
-        title: match (&o.region, o.world) {
+        title: match (&region, o.world) {
             (Some(r), _) => r.title.clone(),
             (None, Some(_)) => format!("World: {}", spec.title),
             (None, None) => spec.title.into(),
@@ -823,7 +829,7 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
             on.iter().map(|l| l.arm).sum::<f64>()
         ));
     }
-    if let Some(r) = &o.region {
+    if let Some(r) = &region {
         let n = region::clip_lines(&mut lines, r.grown(region::ROUTE_MARGIN), spec.runout);
         report.push(format!("region: {n} links and streets cut at the edge of the region's road margin"));
     }
@@ -1276,7 +1282,7 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
     let mut squares = digitised_squares(&feats, &frame, dem);
     // (a region bake: only the squares reaching into its terrain; one elsewhere on the route
     // would be paved over no lidar and change the order of the region's patches)
-    if let Some(r) = &o.region {
+    if let Some(r) = &region {
         let b = r.grown(region::TERRAIN_MARGIN);
         squares.retain(|q| {
             let s = q.bbox();
@@ -1857,14 +1863,14 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
         report.extend(rep);
         scene.paint.extend(zebras);
         // (on the scene as it now stands: its streets, squares, walls and buildings)
-        let (signs, rep) = features::no_exit_signs(&scene, &SceneTerrain::new(&scene), o.region.as_ref().map(|r| r.bbox));
+        let (signs, rep) = features::no_exit_signs(&scene, &SceneTerrain::new(&scene), region.as_ref().map(|r| r.bbox));
         report.extend(rep);
         scene.props.extend(signs);
     }
     for p in &scene.places {
         report.push(format!("place: {} ({}) at s = {:.0} m ({:.1} km from the west barrier)", p.name, p.kind, p.s, (p.s - b0) / 1000.0));
     }
-    if let Some(r) = &o.region {
+    if let Some(r) = &region {
         report.push(region::drop_outside(&mut scene, r.grown(region::TERRAIN_MARGIN)));
     }
     prog("panorama");

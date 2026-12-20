@@ -140,7 +140,18 @@ The world scene (in the making: design in
 
 - `m7-bake --world busa DATA_DIR OUT_FILE` bakes the Busa's roads in the world frame from
   the `busa` data folder, as one scene file (default `assets/scenes/world-busa.m7scene`);
-  not yet tiled, not yet read by the game.
+  not yet tiled, not yet read by the game. `--world tusa-cefalu` does the same for the
+  coast road with Cefalù's town, from the data folder its plain bake takes (the
+  geographic lidar brought onto the frame's 2 m nodes: `ascgrid::grid_frame`). With
+  `--region PRESET|X0,Z0,X1,Z1` (the box in the scene's own metres, as for its plain bake)
+  only that region is baked, as `world-REGION.m7scene` (`--region village`: about a
+  minute). A world area's orthophoto measurements have a cache of their own
+  (`measurements/world-AREA.txt`, none written yet): without the orthophoto tiles a world
+  bake does not run. Not yet carried into the world frame: what is digitised in the
+  coast road's own metres (the feature file's `landmarks`, `parking_rows` and
+  `nose_in_rows`, and the points written in `bake/landmarks.rs` and `bake/cefalu.rs`):
+  the world frame is turned about half a degree against those metres, so these land up to
+  about 100 m from their places at the ends of the road.
 - `m7-bake --cut-world world-busa.m7scene OUT_DIR` cuts the area into its felt tiles
   (S2 level 13, about 1 km), written as `OUT_DIR/f1/13/<token>.<checksum>.m7t`;
   `m7-bake --info` reads one. `cargo test --release -p m7-scene --test world_cut` checks

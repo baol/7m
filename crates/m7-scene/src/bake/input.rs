@@ -633,6 +633,11 @@ pub struct OrthoTiles {
     px: f64,
     /// Tiles overlapping each ORTHO_CELL square.
     index: std::collections::HashMap<(i64, i64), Vec<usize>>,
+    /// In a world frame (`geo::Tangent`), turned against the tiles' UTM grid: the frame and
+    /// each tile's UTM bbox [e0, n0, e1, n1]; a point is taken to UTM and sampled there.
+    /// (The tiles' entries above then hold their outline's bounding box in the frame, for
+    /// the index.)
+    world: Option<(LocalFrame, Vec<[f64; 4]>)>,
 }
 
 const ORTHO_CELL: f64 = 200.0;
@@ -645,11 +650,19 @@ impl OrthoTiles {
             let bytes = std::fs::read(&p).map_err(|e| format!("{}: {e}", p.display()))?;
             let img = image::load_from_memory_with_format(&bytes, image::ImageFormat::Jpeg).map_err(|e| format!("{}: {e}", p.display()))?.to_rgb8();
             let (w, h) = img.dimensions();
-            // Local bbox [x0, x1, z0, z1]: top-left is (xmin, ymax).
-            let a = frame.to_local([bb[0], bb[3]]);
-            let b = frame.to_local([bb[2], bb[1]]);
-            tiles.push(([a[0], b[0], a[1], b[1]], w, h, img.into_raw()));
+            // Local bbox [x0, x1, z0, z1]: top-left is (xmin, ymax). (In a world frame: the
+            // bounding box of the tile's turned outline.)
+            let local = if frame.tangent.is_some() {
+                let c = [[bb[0], bb[1]], [bb[2], bb[1]], [bb[0], bb[3]], [bb[2], bb[3]]].map(|u| frame.to_local(u));
+                [c.iter().map(|p| p[0]).fold(f64::INFINITY, f64::min), c.iter().map(|p| p[0]).fold(f64::NEG_INFINITY, f64::max), c.iter().map(|p| p[1]).fold(f64::INFINITY, f64::min), c.iter().map(|p| p[1]).fold(f64::NEG_INFINITY, f64::max)]
+            } else {
+                let a = frame.to_local([bb[0], bb[3]]);
+                let b = frame.to_local([bb[2], bb[1]]);
+                [a[0], b[0], a[1], b[1]]
+            };
+            tiles.push((local, w, h, img.into_raw()));
         }
+        let world = frame.tangent.is_some().then(|| (*frame, m.tiles.iter().map(|(_, bb)| *bb).collect()));
         let mut index: std::collections::HashMap<(i64, i64), Vec<usize>> = Default::default();
         for (ti, (bb, ..)) in tiles.iter().enumerate() {
             for i in (bb[0] / ORTHO_CELL).floor() as i64..=(bb[1] / ORTHO_CELL).floor() as i64 {
@@ -658,19 +671,33 @@ impl OrthoTiles {
                 }
             }
         }
-        Ok(OrthoTiles { tiles, px: m.ortho_px, index })
+        Ok(OrthoTiles { tiles, px: m.ortho_px, index, world })
     }
 
     /// Bilinear RGB at local (x, z), None outside the tiles.
     pub fn rgb(&self, x: f64, z: f64) -> Option<[f64; 3]> {
         let cands = self.index.get(&((x / ORTHO_CELL).floor() as i64, (z / ORTHO_CELL).floor() as i64))?;
+        let utm = self.world.as_ref().map(|(f, _)| f.to_utm([x, z]));
         for &ti in cands {
             let (bb, w, h, data) = &self.tiles[ti];
-            if x < bb[0] || x >= bb[1] || z < bb[2] || z >= bb[3] {
-                continue;
-            }
-            let fx = ((x - bb[0]) / self.px - 0.5).clamp(0.0, *w as f64 - 1.001);
-            let fz = ((z - bb[2]) / self.px - 0.5).clamp(0.0, *h as f64 - 1.001);
+            // (the pixel's place in the tile: in the frame, or in UTM in a world frame)
+            let (fx, fz) = match (utm, &self.world) {
+                (Some(u), Some((_, ub))) => {
+                    let b = ub[ti];
+                    if u[0] < b[0] || u[0] >= b[2] || u[1] <= b[1] || u[1] > b[3] {
+                        continue;
+                    }
+                    ((u[0] - b[0]) / self.px - 0.5, (b[3] - u[1]) / self.px - 0.5)
+                }
+                _ => {
+                    if x < bb[0] || x >= bb[1] || z < bb[2] || z >= bb[3] {
+                        continue;
+                    }
+                    ((x - bb[0]) / self.px - 0.5, (z - bb[2]) / self.px - 0.5)
+                }
+            };
+            let fx = fx.clamp(0.0, *w as f64 - 1.001);
+            let fz = fz.clamp(0.0, *h as f64 - 1.001);
             let (i, k) = (fx as usize, fz as usize);
             let (u, v) = (fx - i as f64, fz - k as f64);
             let px = |i: usize, k: usize, c: usize| data[(k * *w as usize + i) * 3 + c] as f64;

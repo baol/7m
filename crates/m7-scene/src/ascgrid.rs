@@ -350,20 +350,25 @@ struct FrameSums {
     count: Vec<u32>,
 }
 
+/// The frame's nodes over the outline of `bounds` (UTM): the first and last node's
+/// numbers [i0, k0, i1, k1] (node (i, k) at (i cell, k cell)).
+pub fn frame_nodes(bounds: [f64; 4], cell: f64, to_local: &(dyn Fn([f64; 2]) -> [f64; 2] + Sync)) -> [i64; 4] {
+    // The bounds' outline in the frame, every 100th of a side.
+    let (mut lo, mut hi) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
+    for k in 0..=100 {
+        let f = k as f64 / 100.0;
+        for u in [[bounds[0] + (bounds[2] - bounds[0]) * f, bounds[1]], [bounds[0] + (bounds[2] - bounds[0]) * f, bounds[3]], [bounds[0], bounds[1] + (bounds[3] - bounds[1]) * f], [bounds[2], bounds[1] + (bounds[3] - bounds[1]) * f]] {
+            let p = to_local(u);
+            lo = [lo[0].min(p[0]), lo[1].min(p[1])];
+            hi = [hi[0].max(p[0]), hi[1].max(p[1])];
+        }
+    }
+    [(lo[0] / cell).ceil() as i64, (lo[1] / cell).ceil() as i64, (hi[0] / cell).floor() as i64, (hi[1] / cell).floor() as i64]
+}
+
 impl FrameSums {
     fn new(bounds: [f64; 4], cell: f64, to_local: &(dyn Fn([f64; 2]) -> [f64; 2] + Sync)) -> Result<FrameSums, String> {
-        // The bounds' outline in the frame, every 100th of a side.
-        let (mut lo, mut hi) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
-        for k in 0..=100 {
-            let f = k as f64 / 100.0;
-            for u in [[bounds[0] + (bounds[2] - bounds[0]) * f, bounds[1]], [bounds[0] + (bounds[2] - bounds[0]) * f, bounds[3]], [bounds[0], bounds[1] + (bounds[3] - bounds[1]) * f], [bounds[2], bounds[1] + (bounds[3] - bounds[1]) * f]] {
-                let p = to_local(u);
-                lo = [lo[0].min(p[0]), lo[1].min(p[1])];
-                hi = [hi[0].max(p[0]), hi[1].max(p[1])];
-            }
-        }
-        let (ib0, ib1) = ((lo[0] / cell).ceil() as i64, (hi[0] / cell).floor() as i64);
-        let (kb0, kb1) = ((lo[1] / cell).ceil() as i64, (hi[1] / cell).floor() as i64);
+        let [ib0, kb0, ib1, kb1] = frame_nodes(bounds, cell, to_local);
         if ib1 <= ib0 || kb1 <= kb0 {
             return Err("lidar tiles: the window is smaller than a cell".into());
         }
