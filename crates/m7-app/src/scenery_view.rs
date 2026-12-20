@@ -93,7 +93,7 @@ pub(crate) fn spawn_scenery(
             },
         );
         if !crate::road_view::low_geometry() {
-            building_details(tiles.at(c[0], c[1], LAYER_PROPS), b, core.as_ref().map(|c| c.at));
+            building_details(tiles.at(c[0], c[1], LAYER_PROPS), b, core.as_ref().map(|c| c.at), t, sink);
         }
     }
     for (wi, w) in scene.walls.iter().enumerate() {
@@ -291,7 +291,7 @@ pub(crate) fn building_mesh(
 /// balconies of the low-lying seafront houses near the village (a slab and a dark railing
 /// per upper storey on each sea-facing wall), and the seafront restaurant's balconied
 /// windows, big doors and lean-to canopy (`roof::RESTAURANT`).
-fn building_details(bld: &mut MeshBuilder, b: &Building, core_at: Option<P2>) {
+fn building_details(bld: &mut MeshBuilder, b: &Building, core_at: Option<P2>, t: &SceneTerrain, sink: &dyn Fn(f64, f64) -> f64) {
     let n = b.pts.len();
     let area2: f64 = (0..n).map(|i| b.pts[i][0] * b.pts[(i + 1) % n][1] - b.pts[(i + 1) % n][0] * b.pts[i][1]).sum();
     let ring_s = if area2 > 0.0 { -1.0 } else { 1.0 };
@@ -346,20 +346,54 @@ fn building_details(bld: &mut MeshBuilder, b: &Building, core_at: Option<P2>) {
             bld.quad(at(u - hw, 0.04, y0), at(u + hw, 0.04, y0), at(u + hw, 0.04, y0 + 2.7), at(u - hw, 0.04, y0 + 2.7), Some(inside(u, y0 + 1.0)));
         }
         // Lean-to canopy over the doors on four timber posts: reed mats, one stretch of
-        // green corrugated sheet.
-        let (cy0, cy1, depth) = (y0 + 3.3, y0 + 2.8, 2.6);
+        // green corrugated sheet, on a beam along the post tops, with a fascia board at its
+        // front edge. (Sizes estimated: a shop-front lean-to, its front a head height over
+        // the street.)
+        let (cy0, cy1, depth) = (y0 + 3.0, y0 + 2.5, 3.0);
+        let thick = 0.08;
+        let below = |u: f64| at(u, 1.0, cy0 - 3.0);
+        let above = |u: f64| at(u, 1.0, cy0 + 3.0);
         for (u0, u1, c) in [(0.04, 0.62, [0.66, 0.56, 0.38, 1.0]), (0.62, 0.80, [0.30, 0.46, 0.32, 1.0]), (0.80, 0.96, [0.66, 0.56, 0.38, 1.0])] {
             bld.colour = c;
-            bld.quad(at(u0, 0.0, cy0), at(u1, 0.0, cy0), at(u1, depth, cy1), at(u0, depth, cy1), Some(at(0.5, 1.0, cy0 - 3.0)));
+            bld.quad(at(u0, 0.0, cy0), at(u1, 0.0, cy0), at(u1, depth, cy1), at(u0, depth, cy1), Some(below(0.5 * (u0 + u1))));
             bld.colour = shade(c, 0.7);
-            bld.quad(at(u0, 0.0, cy0 - 0.08), at(u1, 0.0, cy0 - 0.08), at(u1, depth, cy1 - 0.08), at(u0, depth, cy1 - 0.08), Some(at(0.5, 1.0, cy0 + 3.0)));
+            bld.quad(at(u0, 0.0, cy0 - thick), at(u1, 0.0, cy0 - thick), at(u1, depth, cy1 - thick), at(u0, depth, cy1 - thick), Some(above(0.5 * (u0 + u1))));
+            // The reed mats' seams: darker bands across them, about every 1.2 m.
+            if c[1] > 0.5 {
+                let m = ((u1 - u0) * len / 1.2).round().max(1.0) as usize;
+                bld.colour = shade(c, 0.8);
+                for k in 1..m {
+                    let u = u0 + (u1 - u0) * k as f64 / m as f64;
+                    let w = 0.06 / len;
+                    let lift = 0.01;
+                    bld.quad(at(u - w, 0.0, cy0 + lift), at(u + w, 0.0, cy0 + lift), at(u + w, depth, cy1 + lift), at(u - w, depth, cy1 + lift), Some(below(u)));
+                }
+            }
         }
+        // Fascia: a board 0.25 m deep along the front edge, both faces.
+        bld.colour = [0.40, 0.31, 0.22, 1.0];
+        let fascia = 0.25;
+        bld.quad(at(0.04, depth, cy1), at(0.96, depth, cy1), at(0.96, depth, cy1 - fascia), at(0.04, depth, cy1 - fascia), Some(at(0.5, depth - 1.0, cy1)));
+        bld.quad(at(0.04, depth - 0.02, cy1), at(0.96, depth - 0.02, cy1), at(0.96, depth - 0.02, cy1 - fascia), at(0.04, depth - 0.02, cy1 - fascia), Some(at(0.5, depth + 1.0, cy1)));
+        // Posts from the street under each one to the beam under the canopy's front; the
+        // beam along their tops.
         bld.colour = [0.36, 0.28, 0.20, 1.0];
+        let top = cy1 - thick;
+        let beam = 0.14;
         for k in 0..4 {
             let u = 0.06 + 0.88 * k as f64 / 3.0;
-            let p = at(u, depth - 0.1, 0.0);
-            bld.cuboid(Vec3::new(p.x, (y0 + 0.5 * cy1) as f32, p.z), Vec3::new(0.07, (0.5 * (cy1 - y0)) as f32, 0.07), Quat::IDENTITY);
+            let p = at(u, depth - 0.15, 0.0);
+            let foot = t.height_at_bare(p.x as f64, p.z as f64) - 0.2 - sink(p.x as f64, p.z as f64);
+            let post_top = top - beam;
+            if post_top > foot {
+                bld.cuboid(Vec3::new(p.x, (0.5 * (foot + post_top)) as f32, p.z), Vec3::new(0.07, (0.5 * (post_top - foot)) as f32, 0.07), Quat::IDENTITY);
+            }
         }
+        let (b0, b1) = (at(0.04, depth - 0.15, top - 0.5 * beam), at(0.96, depth - 0.15, top - 0.5 * beam));
+        let mid = 0.5 * (b0 + b1);
+        let along = b1 - b0;
+        let yaw = (-along.z).atan2(along.x);
+        bld.cuboid(mid, Vec3::new(0.5 * along.length(), 0.5 * beam as f32, 0.06), Quat::from_rotation_y(yaw));
         // Upstairs: two balcony doors behind white shutters folded back, each on its own
         // balcony.
         let wy = y0 + 4.0;

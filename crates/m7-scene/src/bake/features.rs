@@ -173,33 +173,58 @@ pub fn roof_rise(planes: &[[f64; 3]], x: f64, z: f64) -> f64 {
     planes.iter().map(|p| p[0] * x + p[1] * z + p[2]).fold(f64::INFINITY, f64::min)
 }
 
-/// The footprint's extent in its ridge frame: (u axis, v axis, [u0, u1], [v0, v1]) with u
-/// along `ridge`.
-pub fn ridge_frame(b: &Building) -> (P2, P2, [f64; 2], [f64; 2]) {
-    let u = dir_of(b.ridge);
-    let v = [-u[1], u[0]];
-    let (mut ur, mut vr) = ([f64::INFINITY, f64::NEG_INFINITY], [f64::INFINITY, f64::NEG_INFINITY]);
-    for p in &b.pts {
-        let (pu, pv) = (p[0] * u[0] + p[1] * u[1], p[0] * v[0] + p[1] * v[1]);
-        ur = [ur[0].min(pu), ur[1].max(pu)];
-        vr = [vr[0].min(pv), vr[1].max(pv)];
-    }
-    (u, v, ur, vr)
-}
-
-/// Posts of an open shelter (`roof::SHELTER`): the corners of the footprint's rectangle
-/// along its ridge, 0.3 m in, plus posts every 8 m or less along the long sides.
+/// Posts of an open shelter (`roof::SHELTER`), under its own footprint: one at each convex
+/// corner, 0.3 m in from both edges, and more along each edge so that none is more than 8 m
+/// from the next (a choice: a light roof's span). Every post is inside the footprint, so an
+/// L-shaped or bent roof keeps its posts under it.
 pub fn shelter_posts(b: &Building) -> Vec<P2> {
-    let (u, v, ur, vr) = ridge_frame(b);
+    let pts = &b.pts;
+    let n = pts.len();
     let inset = 0.3;
-    let (u0, u1) = (ur[0] + inset, (ur[1] - inset).max(ur[0] + inset));
-    let (v0, v1) = (vr[0] + inset, (vr[1] - inset).max(vr[0] + inset));
-    let n = ((u1 - u0) / 8.0).ceil().max(1.0) as usize;
-    let mut out = Vec::new();
-    for vv in [v0, v1] {
-        for k in 0..=n {
-            let uu = u0 + (u1 - u0) * k as f64 / n as f64;
-            out.push([uu * u[0] + vv * v[0], uu * u[1] + vv * v[1]]);
+    if n < 3 {
+        return Vec::new();
+    }
+    // Each edge's unit direction and its normal into the footprint.
+    let edge = |i: usize| -> Option<(P2, P2, f64)> {
+        let (a, c) = (pts[i], pts[(i + 1) % n]);
+        let len = line::dist(a, c);
+        if len < 1e-6 {
+            return None;
+        }
+        let d = [(c[0] - a[0]) / len, (c[1] - a[1]) / len];
+        let mut nn = [-d[1], d[0]];
+        let mid = [0.5 * (a[0] + c[0]) + 0.05 * nn[0], 0.5 * (a[1] + c[1]) + 0.05 * nn[1]];
+        if !inside(pts, mid) {
+            nn = [-nn[0], -nn[1]];
+        }
+        Some((d, nn, len))
+    };
+    let edges: Vec<Option<(P2, P2, f64)>> = (0..n).map(edge).collect();
+    let mut out: Vec<P2> = Vec::new();
+    let mut push = |p: P2, out: &mut Vec<P2>| {
+        if inside(pts, p) && out.iter().all(|q| line::dist(*q, p) > 1.0) {
+            out.push(p);
+        }
+    };
+    for i in 0..n {
+        let (Some((_, n1, _)), Some((d2, n2, _))) = (edges[(i + n - 1) % n], edges[i]) else {
+            continue;
+        };
+        // Convex where the next edge turns into the footprint's side of the last one.
+        let turn = n1[0] * d2[0] + n1[1] * d2[1];
+        let m = 1.0 + n1[0] * n2[0] + n1[1] * n2[1];
+        if turn > 1e-6 && m > 0.2 {
+            let p = pts[i];
+            push([p[0] + inset * (n1[0] + n2[0]) / m, p[1] + inset * (n1[1] + n2[1]) / m], &mut out);
+        }
+    }
+    for i in 0..n {
+        let Some((d, nn, len)) = edges[i] else { continue };
+        let k = (len / 8.0).ceil() as usize;
+        for j in 1..k {
+            let f = len * j as f64 / k as f64;
+            let a = pts[i];
+            push([a[0] + f * d[0] + inset * nn[0], a[1] + f * d[1] + inset * nn[1]], &mut out);
         }
     }
     out
@@ -2881,6 +2906,40 @@ mod tests {
         let mut v = pts.to_vec();
         v.push(pts[0]);
         v
+    }
+
+    /// A shelter's posts stand under its own roof: at the convex corners and along the
+    /// edges, never at the corner of a rectangle around it (an L-shaped canopy round a
+    /// building's corner put its posts in the street and inside the building), whichever
+    /// way the ring turns and whatever its ridge.
+    #[test]
+    fn shelter_posts_stand_under_the_roof() {
+        let shelter = |pts: Vec<P2>, ridge: f64| Building { pts, foot: 0.0, floor: 0.0, height: 2.9, roof: roof::SHELTER, roof_h: 0.15, ridge, wall_rgb: [0; 3], roof_rgb: [0; 3] };
+        // An L, 3 m wide, arms 20 m and 12 m; then the same ring reversed.
+        let l = vec![[0.0, 0.0], [20.0, 0.0], [20.0, 3.0], [3.0, 3.0], [3.0, 12.0], [0.0, 12.0]];
+        let mut rev = l.clone();
+        rev.reverse();
+        for (pts, ridge) in [(l, 0.0), (rev, 1.1)] {
+            let b = shelter(pts, ridge);
+            let posts = shelter_posts(&b);
+            for p in &posts {
+                assert!(inside(&b.pts, *p), "post {p:?} outside the roof");
+            }
+            // Five convex corners (the inner one has none), and no gap over 8 m along the
+            // 20 m arm's outer edge.
+            for c in [[0.3, 0.3], [19.7, 0.3], [19.7, 2.7], [2.7, 11.7], [0.3, 11.7]] {
+                assert!(posts.iter().any(|p| line::dist(*p, c) < 1e-6), "no post at the corner {c:?}: {posts:?}");
+            }
+            let mut xs: Vec<f64> = posts.iter().filter(|p| (p[1] - 0.3).abs() < 1e-6).map(|p| p[0]).collect();
+            xs.sort_by(f64::total_cmp);
+            assert!(xs.windows(2).all(|w| w[1] - w[0] <= 8.0 + 1e-9), "{xs:?}");
+        }
+        // The seafront pergola at Castel di Tusa (a quadrilateral): a post at each corner.
+        let q = shelter(vec![[9968.9, 1089.6], [9981.4, 1098.5], [9979.0, 1102.6], [9966.0, 1094.6]], 0.0);
+        let posts = shelter_posts(&q);
+        for c in &q.pts {
+            assert!(posts.iter().any(|p| line::dist(*p, *c) < 0.6), "no post near the corner {c:?}: {posts:?}");
+        }
     }
 
     #[test]

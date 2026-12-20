@@ -436,13 +436,14 @@ fn inset_poly(pts: &[P2], d: f64) -> Vec<P2> {
         .collect()
 }
 
-/// The direction (radians from +X towards +Z) and length of a polygon's longest edge.
+/// The direction and length of a polygon's longest edge; the direction in the game's
+/// convention (`features::dir_of`: 0 = +X, positive towards -Z), as a building's ridge.
 fn long_edge(pts: &[P2]) -> (f64, f64) {
     let n = pts.len();
     (0..n)
         .map(|i| {
             let (a, b) = (pts[i], pts[(i + 1) % n]);
-            ((b[1] - a[1]).atan2(b[0] - a[0]), line::dist(a, b))
+            ((a[1] - b[1]).atan2(b[0] - a[0]), line::dist(a, b))
         })
         .max_by(|a, b| a.1.total_cmp(&b.1))
         .unwrap_or((0.0, 0.0))
