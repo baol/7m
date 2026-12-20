@@ -2334,7 +2334,18 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   start key opens the name prompt, and the answer arms it: the yard's cones fade in over
   `CONE_FADE_S` (1 s, a design choice; the loop has no cones and waits the same second)
   and only then is the run `Armed`; leaving the box before that voids the start. An armed yard run starts at
-  the box's exit, a loop run at the line, so a lap is never timed without a start. A
+  the box's exit, a loop run at the line, so a lap is never timed without a start. The
+  coast road's run is started the same way, from a box of the same size on the road
+  (`road_course::box_middle`): its middle 15 m before the start line (`HOME_BACK`, so its
+  far side is 12 m before the line, as the loop's), over the westbound lane, moved
+  towards the centre line until its outer side is 0.3 m inside the asphalt's edge
+  (`BOX_EDGE_IN`; a lane is narrower than the box), and turned with the road
+  (`Course::box_yaw`: the box is tested in its own axes). The car's home, `--at lampare`
+  and the scene's own start are the lane's middle in it. Its START board stands level
+  with the box's far side, 1 m or more beyond the formation, on the right-hand verge, or
+  on the left where houses or walls stand within 1.5 m of it there (at Lampare the left:
+  the houses line the right; `course_view::start_box`). Before a start its readout shows
+  only within 40 m of the box's middle (`SHOW_NEAR`, a choice). A
   cone keeps to its own place's bounds (`layout::place_bounds`: the lot's, the yard's or
   the loop's), so a cone hit in the yard lies where it lands; the yard's challenge cones
   (not the lot's) are out only while a run is armed, running or done, and

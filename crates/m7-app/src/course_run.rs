@@ -3,8 +3,8 @@
 //! (`readout`, and the queue of pop-ups and cards, `HudEvent`; `run_hud` draws them),
 //! keeps the best times (`courses::Bests`; the coast road's records, `road_records`; both
 //! saved in game runs only) and a visit's laps on the loop (`laps::Session`), arms a run
-//! in the yard or on the loop from its start box (`start_pressed` opens "Who's
-//! driving?", `name_prompt`; its answer arms the run, `answer`), restarts a run on its
+//! in the yard, on the loop or on the coast road from its start box (`start_pressed`
+//! opens "Who's driving?", `name_prompt`; its answer arms the run, `answer`), restarts a run on its
 //! key, and has each place's cones out only for a run that was started (`cones_out`).
 //!
 //! Held outside the physics: it reads the car and the cones and never writes them, except
@@ -14,11 +14,11 @@
 //! are put out or taken in. The clock is sim time, so it holds still while paused or
 //! replaying, and a rewind cannot leave a run with a wrong time.
 //!
-//! The coast road has no start box and no "Who's driving?": its clock starts as the car
-//! crosses the start line (`Course::one_way`), and its records are kept under the
+//! The coast road's run starts as the loop's: stopped in its start box at Lampare, the
+//! start asks "Who's driving?", and the clock of the run so armed starts as the car
+//! crosses the start line (one way, `Course::one_way`). Its records are kept under the
 //! game's one driver's name (`Runs::driver`, `--driver`): the name "Who's driving?"
-//! asks for in the yard and on the loop, also set in the drawer's Records tab
-//! (`prompt_name`). Its fair-run
+//! asks for, also set in the drawer's Records tab (`prompt_name`). Its fair-run
 //! rules (`coast_verdict`): a teleport (the back-to-start key among them), a new car or a
 //! new scene ends the run. For the first three the readout says so and why for
 //! `ENDED_NOTE_S`; a new scene has no coast readout, and the log says why (on the lot a
@@ -729,8 +729,7 @@ pub fn step_with(runs: &mut Runs, sim: &mut crate::sim::Sim, restart: bool, fram
             runs.note = None;
             runs.live = None;
             runs.split_gap = None;
-            // Back in the box: armed again under the same entrant, if the run had one
-            // (the coast road's never has: its line starts it).
+            // Back in the box: armed again under the same entrant, if the run had one.
             let entrant = runs.run.as_ref().and_then(|r| r.1.entrant.clone());
             runs.run = match entrant {
                 Some(e) => Some((k, Run::armed(&runs.courses[k], e))),
@@ -1391,7 +1390,7 @@ pub fn readout(runs: &Runs, car: &str, key: Option<&str>, touch: bool) -> Option
     let (k, run) = runs.run.as_ref()?;
     let c = &runs.courses[*k];
     if c.place == Place::Coast {
-        return coast_readout(runs, run, touch);
+        return coast_readout(runs, run, key, touch);
     }
     let row = runs.bests.get(c.place, car);
     let running = run.phase == Phase::Running;
@@ -1462,38 +1461,57 @@ fn record_line(label: &str, r: &road_records::Record) -> String {
     )
 }
 
-/// The coast road's readout: shown near the start before the run, then all the way.
-fn coast_readout(runs: &Runs, run: &Run, touch: bool) -> Option<Readout> {
+/// The coast road's readout: before a start only at the start box (as the loop's on the
+/// loop: what to do there, the course under it), then all the way.
+fn coast_readout(runs: &Runs, run: &Run, key: Option<&str>, touch: bool) -> Option<Readout> {
     let c = runs.coast.as_ref()?;
     let along = runs.along?;
     let note = runs.note.as_ref().filter(|n| n.1 >= runs.now).map(|n| &n.0);
     let mut notes = Vec::new();
     // (The clock: the coast road has no penalty seconds, `Course::one_way`.)
     let mut clock = run.clock();
+    // At the start box: within `SHOW_NEAR` of its middle.
+    let at_box = runs
+        .courses
+        .first()
+        .zip(runs.last_pos)
+        .is_some_and(|(k, p)| {
+            let b = k.start_box;
+            let m = [0.5 * (b[0] + b[1]), 0.5 * (b[2] + b[3])];
+            (p[0] - m[0]).hypot(p[1] - m[1]) <= road_course::SHOW_NEAR
+        });
+    let course = || {
+        format!(
+            "{:.2} km, {} splits, start line at {}",
+            c.length() / 1000.0,
+            c.splits.len(),
+            c.start.name
+        )
+    };
+    let name = || results::name_or_dash(run.entrant.as_ref().and_then(|e| e.name.as_deref()));
     let state = match run.phase {
-        // Before the line (again, after a finish: back at the start).
-        Phase::Idle | Phase::Ready | Phase::Armed | Phase::Done
-            if (-road_course::SHOW_BEFORE..=0.0).contains(&along) =>
-        {
-            // (A run ended by the back-to-start key: its note under this; the car is at
-            // the start already, so no word about the restart key.)
-            format!(
-                "{:.2} km, {} splits: start line at {} in {}",
-                c.length() / 1000.0,
-                c.splits.len(),
-                c.start.name,
-                distance_text(-along)
-            )
+        // In the box, or armed: as on the loop. (A run ended by the back-to-start key:
+        // its note under this; the car is in the box already.)
+        Phase::Ready if run.arming.is_some() => "get set".to_string(),
+        Phase::Ready => {
+            notes.push(course());
+            ready_hint(key, touch)
+        }
+        Phase::Armed => format!("{}: {}", name(), Place::Coast.def().armed),
+        // Near the box (again, after a finish: back at the start).
+        Phase::Idle | Phase::Done if at_box => {
+            notes.push(course());
+            start_hint(key, touch)
         }
         // A run that ended on the way: the readout says so for a while (`ENDED_NOTE_S`),
         // and how to start again.
-        Phase::Idle | Phase::Ready | Phase::Armed => {
+        Phase::Idle => {
             let n = note.filter(|n| n.starts_with(ENDED))?;
             clock = 0.0;
             notes.push(match (&runs.restart_key, touch) {
-                (_, true) => "drive back to the start line".to_string(),
-                (Some(k), false) => format!("{k} / D-pad up: restart at the start line"),
-                (None, false) => "the restart key: restart at the start line".to_string(),
+                (_, true) => "drive back to the start box".to_string(),
+                (Some(k), false) => format!("{k} / D-pad up: back to the start box"),
+                (None, false) => "the restart key: back to the start box".to_string(),
             });
             n.clone()
         }
