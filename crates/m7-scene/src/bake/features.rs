@@ -201,7 +201,7 @@ pub fn shelter_posts(b: &Building) -> Vec<P2> {
     };
     let edges: Vec<Option<(P2, P2, f64)>> = (0..n).map(edge).collect();
     let mut out: Vec<P2> = Vec::new();
-    let mut push = |p: P2, out: &mut Vec<P2>| {
+    let push = |p: P2, out: &mut Vec<P2>| {
         if inside(pts, p) && out.iter().all(|q| line::dist(*q, p) > 1.0) {
             out.push(p);
         }
