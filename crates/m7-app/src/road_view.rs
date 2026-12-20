@@ -1159,12 +1159,14 @@ pub(crate) fn chunk_tiles(road: &RoadScene, sh: &Shared, key: (i32, i32), mut ti
             minor_road(&mut tiles, t, sh, &ground, &earth, &l.pts);
         }
     }
+    let look = crate::scenery_view::look();
     for (k, tr) in scene.trees.iter().enumerate() {
         let (x, z) = (tr.p[0] as f64, tr.p[2] as f64);
         if !tiles.near(x, z, 0.0) {
             continue;
         }
         if let Some(tr) = place_tree(t, sh, &ground, tr) {
+            let k = crate::scenery_view::tree_number(look.as_deref(), k);
             tiles.call(x, z, 3, Call::Tree { tr, k: k as u32 });
         }
     }
@@ -3389,9 +3391,9 @@ fn road_mesh(
         let lay = if shared {
             1.0
         } else {
-            let k = (a.s / 64.0 + 0.4 * hash((a.s / 64.0).floor() as i64, ri as i64 + 501) as f64)
+            let k = (a.s / 64.0 + 0.4 * hash((a.s / 64.0).floor() as i64, crate::scenery_view::road_no(ri) as i64 + 501) as f64)
                 .floor() as i64;
-            let h = hash(k, ri as i64 + 977);
+            let h = hash(k, crate::scenery_view::road_no(ri) as i64 + 977);
             if h < 0.5 {
                 1.0
             } else {
@@ -3433,7 +3435,7 @@ fn road_mesh(
             // at their ends - is that asphalt, as `SceneTerrain::surface` has it)
             // (and the gore between two lanes, paved, as the physics has it)
             let own_asphalt = dm.abs() < if dm < 0.0 { a.hw[0] } else { a.hw[1] };
-            let jit = hash(i as i64, j as i64 + 100 * ri as i64);
+            let jit = hash(crate::scenery_view::sample_no(ri, i) as i64, j as i64 + 100 * crate::scenery_view::road_no(ri) as i64);
             let kerbed = (if dm < 0.0 { a.kerb[0] } else { a.kerb[1] }) > 0.0;
             // (a plain verge beside another ribbon: split exactly where the surface the tyres
             // feel turns from verge to paved gore, not coloured whole by its centre)
@@ -3628,7 +3630,7 @@ fn road_mesh(
             }
             let nrm = (edge.1 - edge.0).cross(oa - edge.0).normalize_or_zero();
             let slope = (1.0 - nrm.y * nrm.y).max(0.0).sqrt() / nrm.y.abs().max(0.05);
-            let jit = hash(i as i64, side as i64 + 31 * ri as i64 + 7);
+            let jit = hash(crate::scenery_view::sample_no(ri, i) as i64, side as i64 + 31 * crate::scenery_view::road_no(ri) as i64 + 7);
             let ys = [edge.0.y, edge.1.y, oa.y, ob.y];
             let (ylo, yhi) = (
                 ys.iter().copied().fold(f32::INFINITY, f32::min),
@@ -4014,7 +4016,7 @@ fn repairs(tiles: &mut Tiles, t: &SceneTerrain, ri: usize, rects: &[[f64; 4]]) {
             continue;
         }
         let bld = tiles.at(p[0], p[1], 1);
-        let jit = hash(ri as i64 + 31, k as i64);
+        let jit = hash(crate::scenery_view::road_no(ri) as i64 + 31, k as i64);
         bld.colour = if rp.dz < 0.0 {
             shade(ASPHALT, 0.86 + 0.04 * jit)
         } else {
@@ -5376,6 +5378,8 @@ fn verge_detail(
     };
     let mut next_post = [DELINEATOR * 0.5; 2];
     for (i, q) in ss.iter().enumerate() {
+        // (the whole road's numbers, where the scene drawn is a part: `scenery_view::Look`)
+        let (rn, si) = (crate::scenery_view::road_no(ri), crate::scenery_view::sample_no(ri, i));
         if !tiles.near(q.p[0], q.p[1], 4.0) || gap_at(t, ri, q.s).is_some() {
             continue;
         }
@@ -5386,18 +5390,18 @@ fn verge_detail(
             let y_at =
                 |d: f64, p: [f64; 2]| verge_ground_y(t, sh, ground, ri, q.s, sg * d, edge, p);
             // Tufts: about one per 1.3 m of verge, scattered across it and up to 1.8 m beyond.
-            let h0 = hash(i as i64 * 2 + side as i64, 7_000 + ri as i64);
+            let h0 = hash(si as i64 * 2 + side as i64, 7_000 + rn as i64);
             if h0 < 0.75 {
                 let d = q.hw[side]
                     + 0.35
-                    + (q.verge + 1.5) * hash(i as i64, 9_100 + side as i64 + 3 * ri as i64) as f64;
+                    + (q.verge + 1.5) * hash(si as i64, 9_100 + side as i64 + 3 * rn as i64) as f64;
                 let p = at(d);
                 if room(q, side, p) {
                     let y = y_at(d, p);
                     // (Not where the drawn ground drops off a bank or into a cutting.)
                     if (y - y_at(q.hw[side], at(q.hw[side]))).abs() < 1.2 {
-                        let k = (hash(i as i64, 31 + side as i64) * 3.0) as usize % 3;
-                        let size = 0.25 + 0.25 * hash(i as i64, 57 + side as i64);
+                        let k = (hash(si as i64, 31 + side as i64) * 3.0) as usize % 3;
+                        let size = 0.25 + 0.25 * hash(si as i64, 57 + side as i64);
                         tuft(
                             tiles.at(p[0], p[1], LAYER_VERGE),
                             v3(p[0], y - 0.03, p[1]),
@@ -5409,16 +5413,16 @@ fn verge_detail(
                 }
             }
             // Small shrubs: about one per 14 m, a little further out.
-            if hash(i as i64 * 3 + side as i64, 4_400 + ri as i64) < 0.07 {
-                let d = edge + 0.4 + 1.6 * hash(i as i64, 5_500 + side as i64) as f64;
+            if hash(si as i64 * 3 + side as i64, 4_400 + rn as i64) < 0.07 {
+                let d = edge + 0.4 + 1.6 * hash(si as i64, 5_500 + side as i64) as f64;
                 let p = at(d);
                 if room(q, side, p) {
                     let y = y_at(d, p);
                     if (y - y_at(q.hw[side], at(q.hw[side]))).abs() < 1.5 {
-                        let k = (hash(i as i64, 77) * 2.0) as usize % 2;
-                        let r = 0.28 + 0.14 * hash(i as i64, 78) as f32;
+                        let k = (hash(si as i64, 77) * 2.0) as usize % 2;
+                        let r = 0.28 + 0.14 * hash(si as i64, 78) as f32;
                         let bld = tiles.at(p[0], p[1], LAYER_VERGE);
-                        bld.colour = shade(SHRUBS[k], 0.92 + 0.14 * hash(i as i64, 79));
+                        bld.colour = shade(SHRUBS[k], 0.92 + 0.14 * hash(si as i64, 79));
                         blob(
                             bld,
                             v3(p[0], y + 0.6 * r as f64 * 0.55, p[1]),
@@ -5426,7 +5430,7 @@ fn verge_detail(
                             Vec3::new(1.1, 0.62, 1.0),
                             5,
                             2,
-                            hash(i as i64, 80) * 3.0,
+                            hash(si as i64, 80) * 3.0,
                         );
                     }
                 }

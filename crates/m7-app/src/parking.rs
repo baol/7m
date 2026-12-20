@@ -1268,13 +1268,23 @@ pub fn place(scene: &Scene, t: &SceneTerrain) -> Vec<Parked> {
     cx.placed
 }
 
+/// The parked vehicles of each scene placed so far, keyed on the scene's physics surface:
+/// the `Weak` keeps its address from being reused while the entry is there; entries of
+/// dropped scenes go.
+type Entry = (std::sync::Weak<m7_scene::SceneTerrain>, Arc<Vec<Parked>>);
+static CACHE: Mutex<Vec<Entry>> = Mutex::new(Vec::new());
+
+/// The parked vehicles of `road` given, not placed: a scene brick's, placed by its area's
+/// bake (`world_bricks`), which `for_road` then answers for it.
+pub(crate) fn preset(road: &RoadScene, list: Vec<Parked>) {
+    let mut c = CACHE.lock().unwrap();
+    c.retain(|(k, _)| k.strong_count() > 0);
+    c.push((Arc::downgrade(&road.terrain), Arc::new(list)));
+}
+
 /// The parked vehicles of a road scene (computed once per loaded scene: a scene read
 /// again, `--watch-scene`, is placed again).
 pub fn for_road(road: &RoadScene) -> Arc<Vec<Parked>> {
-    // (keyed on the scene's physics surface: the `Weak` keeps its address from being
-    // reused while the entry is there; entries of dropped scenes go)
-    type Entry = (std::sync::Weak<m7_scene::SceneTerrain>, Arc<Vec<Parked>>);
-    static CACHE: Mutex<Vec<Entry>> = Mutex::new(Vec::new());
     let mine = |k: &std::sync::Weak<m7_scene::SceneTerrain>| std::ptr::eq(k.as_ptr(), Arc::as_ptr(&road.terrain));
     {
         let mut c = CACHE.lock().unwrap();

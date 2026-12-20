@@ -37,6 +37,169 @@ fn mix(a: [f32; 4], b: [f32; 4], t: f32) -> [f32; 4] {
     ]
 }
 
+/// What the drawing of a part of a scene takes from the whole scene it was cut from (a
+/// scene brick, `world_bricks`): the number each building and tree has in the whole scene
+/// (their look is seeded by it), the church porches and the village core found over the
+/// whole scene, and the names of the places its town signs name. Without one, a scene is
+/// drawn as the whole.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct Look {
+    /// The whole scene's number of each building, then of each tree, of the part.
+    pub buildings: Vec<u32>,
+    pub trees: Vec<u32>,
+    /// The whole scene's church porches (`church_porches`), by its numbers.
+    pub porches: Vec<u32>,
+    pub core: Option<Core>,
+    /// The places its signs name: (the whole scene's number, name).
+    pub places: Vec<(u32, String)>,
+    /// The whole road and its first sample, of each road of the part (its `RoadPiece`s:
+    /// set where it is drawn, not stored).
+    pub roads: Vec<(u32, u32)>,
+}
+
+impl Look {
+    /// The look of `part`, cut from `whole`: `buildings` and `trees` give the whole's number
+    /// of each of the part's.
+    pub(crate) fn of(whole: &Scene, part: &Scene, buildings: Vec<u32>, trees: Vec<u32>) -> Look {
+        let porches = if crate::scene::town_look(whole) {
+            church_porches(&whole.buildings).into_iter().map(|k| k as u32).collect()
+        } else {
+            Vec::new()
+        };
+        // (the core only where a building of the part is within the core's reach)
+        let core = Core::of(whole).filter(|c| {
+            part.buildings.iter().any(|b| b.pts.len() >= 3 && dist(centroid(&b.pts), c.at) <= CORE_REACH)
+        });
+        let mut places: Vec<(u32, String)> = part
+            .props
+            .iter()
+            .filter(|p| matches!(p.kind, prop::TOWN_IN | prop::TOWN_OUT | prop::NAME_SIGN) && p.value >= 0.0)
+            .filter_map(|p| whole.places.get(p.value as usize).map(|pl| (p.value as u32, pl.name.clone())))
+            .collect();
+        places.sort();
+        places.dedup();
+        Look { buildings, trees, porches, core, places, roads: Vec::new() }
+    }
+
+    pub(crate) fn to_bytes(&self) -> Vec<u8> {
+        let mut b = Vec::new();
+        let list = |b: &mut Vec<u8>, v: &[u32]| {
+            b.extend_from_slice(&(v.len() as u32).to_le_bytes());
+            v.iter().for_each(|x| b.extend_from_slice(&x.to_le_bytes()));
+        };
+        let pts = |b: &mut Vec<u8>, v: &[P2]| {
+            b.extend_from_slice(&(v.len() as u32).to_le_bytes());
+            v.iter().flatten().for_each(|x| b.extend_from_slice(&x.to_le_bytes()));
+        };
+        list(&mut b, &self.buildings);
+        list(&mut b, &self.trees);
+        list(&mut b, &self.porches);
+        match &self.core {
+            None => b.push(0),
+            Some(c) => {
+                b.push(1);
+                pts(&mut b, &[c.at]);
+                pts(&mut b, c.keep.as_slice());
+                pts(&mut b, &c.rail);
+            }
+        }
+        b.extend_from_slice(&(self.places.len() as u32).to_le_bytes());
+        for (k, n) in &self.places {
+            b.extend_from_slice(&k.to_le_bytes());
+            b.extend_from_slice(&(n.len() as u32).to_le_bytes());
+            b.extend_from_slice(n.as_bytes());
+        }
+        b
+    }
+
+    pub(crate) fn from_bytes(b: &[u8]) -> Result<Look, String> {
+        let mut rd = Reader { b, at: 0 };
+        let buildings = rd.list()?;
+        let trees = rd.list()?;
+        let porches = rd.list()?;
+        let core = match rd.bytes(1)?[0] {
+            0 => None,
+            _ => {
+                let at = *rd.pts()?.first().ok_or("look: a core without its place")?;
+                let keep = rd.pts()?.first().copied();
+                let rail = rd.pts()?;
+                Some(Core { at, keep, rail })
+            }
+        };
+        let n = rd.u32()? as usize;
+        let mut places = Vec::with_capacity(n.min(1 << 16));
+        for _ in 0..n {
+            let k = rd.u32()?;
+            let l = rd.u32()? as usize;
+            places.push((k, String::from_utf8(rd.bytes(l)?.to_vec()).map_err(|_| "look: a place name not in UTF-8")?));
+        }
+        Ok(Look { buildings, trees, porches, core, places, roads: Vec::new() })
+    }
+}
+
+struct Reader<'a> {
+    b: &'a [u8],
+    at: usize,
+}
+
+impl<'a> Reader<'a> {
+    fn bytes(&mut self, n: usize) -> Result<&'a [u8], String> {
+        let r = self.b.get(self.at..self.at + n).ok_or("look: cut short")?;
+        self.at += n;
+        Ok(r)
+    }
+    fn u32(&mut self) -> Result<u32, String> {
+        Ok(u32::from_le_bytes(self.bytes(4)?.try_into().unwrap()))
+    }
+    fn list(&mut self) -> Result<Vec<u32>, String> {
+        let n = self.u32()? as usize;
+        (0..n).map(|_| self.u32()).collect()
+    }
+    fn pts(&mut self) -> Result<Vec<P2>, String> {
+        let n = self.u32()? as usize;
+        (0..n)
+            .map(|_| {
+                let x = f64::from_le_bytes(self.bytes(8)?.try_into().unwrap());
+                let z = f64::from_le_bytes(self.bytes(8)?.try_into().unwrap());
+                Ok([x, z])
+            })
+            .collect()
+    }
+}
+
+thread_local! {
+    /// The look of the part drawn on this thread (`with_look`).
+    static LOOK: std::cell::RefCell<Option<std::sync::Arc<Look>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Runs `f` with the scene being drawn on this thread taken as a part of a whole (`Look`).
+pub(crate) fn with_look<R>(look: Option<std::sync::Arc<Look>>, f: impl FnOnce() -> R) -> R {
+    let before = LOOK.with(|c| c.replace(look));
+    let r = f();
+    LOOK.with(|c| *c.borrow_mut() = before);
+    r
+}
+
+/// The look of the part drawn on this thread, if it is one.
+pub(crate) fn look() -> Option<std::sync::Arc<Look>> {
+    LOOK.with(|c| c.borrow().clone())
+}
+
+/// The whole scene's number of road `ri` of the scene drawn on this thread (`Look`).
+pub(crate) fn road_no(ri: usize) -> usize {
+    LOOK.with(|c| c.borrow().as_ref().and_then(|l| l.roads.get(ri)).map_or(ri, |r| r.0 as usize))
+}
+
+/// The whole road's number of sample `i` of road `ri` of the scene drawn on this thread.
+pub(crate) fn sample_no(ri: usize, i: usize) -> usize {
+    LOOK.with(|c| c.borrow().as_ref().and_then(|l| l.roads.get(ri)).map_or(i, |r| r.1 as usize + i))
+}
+
+/// The whole scene's number of tree `k` of the scene drawn (`Look`).
+pub(crate) fn tree_number(look: Option<&Look>, k: usize) -> usize {
+    look.and_then(|l| l.trees.get(k)).map_or(k, |&n| n as usize)
+}
+
 /// Draw every building, wall (bore walls excepted: the tunnel draws those) and prop.
 ///
 /// `sink(x, z)`: how far the drawn terrain at (x, z) lies under the 2 m lattice of terrain
@@ -50,15 +213,20 @@ pub(crate) fn spawn_scenery(
     t: &SceneTerrain,
     sink: &dyn Fn(f64, f64) -> f64,
 ) {
-    let core = Core::of(scene);
+    let look = look();
+    let core = match &look {
+        Some(l) => l.core.clone(),
+        None => Core::of(scene),
+    };
     // (the town work's look: `scene::town_look`)
     let town = crate::scene::town_look(scene);
-    let porches = if town {
-        church_porches(&scene.buildings)
-    } else {
-        Vec::new()
+    let porches: Vec<usize> = match &look {
+        Some(l) => l.porches.iter().map(|&k| k as usize).collect(),
+        None if town => church_porches(&scene.buildings),
+        None => Vec::new(),
     };
     for (k, b) in scene.buildings.iter().enumerate() {
+        let k = look.as_ref().and_then(|l| l.buildings.get(k)).map_or(k, |&n| n as usize);
         if b.pts.len() < 3 {
             continue;
         }
@@ -122,10 +290,10 @@ pub(crate) fn spawn_scenery(
         let name = if matches!(p.kind, prop::TOWN_IN | prop::TOWN_OUT | prop::NAME_SIGN)
             && p.value >= 0.0
         {
-            scene
-                .places
-                .get(p.value as usize)
-                .map(|pl| pl.name.as_str())
+            match &look {
+                Some(l) => l.places.iter().find(|(k, _)| *k == p.value as u32).map(|(_, n)| n.as_str()),
+                None => scene.places.get(p.value as usize).map(|pl| pl.name.as_str()),
+            }
         } else {
             None
         };
@@ -706,6 +874,7 @@ fn core_lift(k: usize) -> f64 {
 
 /// The village core (`CORE_PLACE`) and its old headland: the castle's keep and the
 /// railway that runs along the foot of the headland (from the scene's data).
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Core {
     /// The core's place point.
     pub(crate) at: P2,
@@ -718,6 +887,10 @@ pub(crate) struct Core {
 /// Within this distance of the keep a house is on the old headland whichever side of the
 /// railway it stands (the houses round the castle rock, over the railway's tunnel) [m].
 const HEADLAND_KEEP_R: f64 = 110.0;
+
+/// The farthest from the core's place a house takes anything from it (the taller
+/// houses of `building_details`, 1600 m), with room [m].
+const CORE_REACH: f64 = 1700.0;
 
 impl Core {
     pub(crate) fn of(scene: &Scene) -> Option<Core> {

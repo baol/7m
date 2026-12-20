@@ -267,7 +267,7 @@ fn bridge(tiles: &mut Tiles, piers: &[f64], t: &SceneTerrain, ri: usize, g: &Gap
     let ss = stations(s0, s1, 1.0);
     for w in ss.windows(2) {
         let (fa, fb) = (frame(t, ri, w[0]), frame(t, ri, w[1]));
-        let jit = hash(ri as i64, (w[0] * 3.0) as i64);
+        let jit = hash(crate::scenery_view::road_no(ri) as i64, (w[0] * 3.0) as i64);
         let side = |f: &(P2, P2, P2, f64), s: f64, k: usize| {
             let d = if k == 0 { -half[0] } else { half[1] };
             let q = at(f.0, f.1, f.2, d, 0.0);
@@ -730,7 +730,7 @@ fn tunnel(tiles: &mut Tiles, scene: &Scene, t: &SceneTerrain, ri: usize, g: &Gap
         let f = frame(t, ri, 0.5 * (sw[0] + sw[1]));
         let bld = tiles.at(f.0[0], f.0[1], LAYER_STRUCTURES);
         let axis = v3(f.0[0], floor(sw[0], 0.0) + 0.5 * spring, f.0[1]);
-        let jit = hash(ri as i64, (sw[0] * 2.0) as i64);
+        let jit = hash(crate::scenery_view::road_no(ri) as i64, (sw[0] * 2.0) as i64);
         for k in 0..prof.len() - 1 {
             let (a, b, c, d) = (w[0][k], w[0][k + 1], w[1][k + 1], w[1][k]);
             let m = (a + b + c + d) / 4.0;
