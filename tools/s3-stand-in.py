@@ -4,11 +4,11 @@
 
     s3-stand-in.py PORT DIR BUCKET ACCESS_KEY SECRET_KEY REGION
 
-- Path-style requests to /BUCKET/KEY and /BUCKET?list-type=2: the SigV4 signature is
-  checked (AWS4-HMAC-SHA256, the key and region given), and on PUT the
+- Path-style requests to /BUCKET/KEY (PUT, and GET: logged to DIR/get.log) and
+  /BUCKET?list-type=2: the SigV4 signature is checked (AWS4-HMAC-SHA256, the key and region given), and on PUT the
   x-amz-content-sha256 header against the body. PUT keeps the body, its Cache-Control and
   its MD5 as the ETag. Listings come five keys a page, so paging is exercised (DIR/page
-  holds another page size, if present); ETags are quoted as &#34; (as some S3 services
+  holds another page size, if present); fields in R2's order (Key, Size, LastModified, ETag, StorageClass); ETags are quoted as &#34; (as some S3 services
   quote them). A storage-class header, if a PUT sends one, is kept in its record.
 - /public/KEY: anyone reads (GET), with the Cache-Control and ETag it was put with.
 - The objects are kept under DIR; PUTs are logged in order to DIR/put.log.
@@ -131,6 +131,16 @@ class Handler(BaseHTTPRequestHandler):
             if os.path.isfile(damage) and open(damage).read().strip() == key and body:
                 body[len(body) // 2] ^= 1
             return self.reply(200, bytes(body), [("Cache-Control", meta["cache_control"]), ("ETag", '"%s"' % meta["etag"])])
+        if raw_path.startswith("/%s/" % BUCKET) and len(raw_path) > len(BUCKET) + 2:
+            # An object through the endpoint (signed): as it was put, never damaged.
+            if not self.authorised("GET"):
+                return
+            p = path_of(urllib.parse.unquote(raw_path[len(BUCKET) + 2:]))
+            if not os.path.isfile(p):
+                return self.reply(404, b"<Error><Code>NoSuchKey</Code></Error>")
+            with open(os.path.join(DIR, "get.log"), "a") as f:
+                f.write(urllib.parse.unquote(raw_path[len(BUCKET) + 2:]) + "\n")
+            return self.reply(200, open(p, "rb").read(), [("ETag", '"%s"' % json.load(open(p + ".meta"))["etag"])])
         if raw_path not in ("/%s" % BUCKET, "/%s/" % BUCKET):
             return self.reply(404)
         if not self.authorised("GET"):
@@ -151,7 +161,7 @@ class Handler(BaseHTTPRequestHandler):
         for k in page:
             p = path_of(k)
             meta = json.load(open(p + ".meta"))
-            items.append("<Contents><Key>%s</Key><LastModified>2026-12-20T00:00:00.000Z</LastModified><ETag>&#34;%s&#34;</ETag><Size>%d</Size><StorageClass>STANDARD</StorageClass></Contents>" % (k, meta["etag"], os.path.getsize(p)))
+            items.append("<Contents><Key>%s</Key><Size>%d</Size><LastModified>2026-12-20T00:00:00.000Z</LastModified><ETag>&#34;%s&#34;</ETag><StorageClass>STANDARD</StorageClass></Contents>" % (k, os.path.getsize(p), meta["etag"]))
         more = start + size < len(keys)
         xml = '<?xml version="1.0" encoding="UTF-8"?>\n<ListBucketResult><Name>%s</Name><KeyCount>%d</KeyCount><IsTruncated>%s</IsTruncated>%s%s</ListBucketResult>' % (
             BUCKET, len(page), "true" if more else "false", "".join(items),

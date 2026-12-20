@@ -49,7 +49,7 @@ impl SceneId {
             SceneId::TusaVillage => "Castel di Tusa village (region bake)",
             SceneId::CefaluTown => "Cefal\u{f9} town (region bake)",
             SceneId::Busa => "Busa, Riva del Garda \u{2013} Arco (real road)",
-            SceneId::World => "World: the Busa from baked tiles (in the making)",
+            SceneId::World => "World: baked bricks (in the making)",
         }
     }
     /// The baked file of a road scene.

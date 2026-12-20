@@ -229,6 +229,16 @@ impl Sim {
     /// Switch worlds. The car goes to the new scene's start; cones exist on the lot only.
     /// On error (road scene not baked) nothing changes.
     pub fn set_scene(&mut self, id: SceneId) -> Result<(), String> {
+        self.enter_scene(id, None)
+    }
+
+    /// The world scene in its area `area` (a jump to a place of another area than the one
+    /// open: `globe_jump`): that area's frame, ground and obstacles, as on a scene switch.
+    pub fn set_world_area(&mut self, area: &str) -> Result<(), String> {
+        self.enter_scene(SceneId::World, Some(area))
+    }
+
+    fn enter_scene(&mut self, id: SceneId, area: Option<&str>) -> Result<(), String> {
         match id {
             SceneId::Lot => {
                 self.layout = Layout::parking_lot();
@@ -244,7 +254,7 @@ impl Sim {
                 self.world = None;
             }
             SceneId::World => {
-                let w = crate::world_store::world()?;
+                let w = crate::world_store::world(area)?;
                 self.layout = w.layout();
                 self.terrain = w.terrain.clone();
                 self.road = None;

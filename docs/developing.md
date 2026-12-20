@@ -155,25 +155,35 @@ The world scene (in the making: design in
   makes lands on the same ground as in the plain bake (the parking sidecar beside a world
   file too). A plain bake is untouched by it, byte for byte.
 - `m7-bake --cut-world world-busa.m7scene OUT_DIR` cuts the area into its felt tiles
-  (S2 level 13, about 1 km), written as `OUT_DIR/f1/13/<token>.<checksum>.m7t`;
+  (S2 level 13, about 1 km), written as `OUT_DIR/v10/13/<token>.<checksum>.m7t` (`v10`: the folder of the map
+  format, `m7_scene::world::version_folder`);
   `m7-bake --info` reads one. `cargo test --release -p m7-scene --test world_cut` checks
   that every tile answers as the whole area, bit for bit (it needs `world-busa.m7scene`
   and `tusa-cefalu.m7scene` in `$M7_SCENES`; `M7_CUT_STEP` sets the spacing of the points,
   7 m by default).
 - `7m --bake-world world-busa.m7scene --bake-out OUT_DIR` bakes everything else of the
-  area into `OUT_DIR/f1/` (an empty folder; no window; about 2.5 min and 3 GB for the Busa,
+  area into `OUT_DIR/v10/` (one area a folder; no window; about 2.5 min and 3 GB for the Busa,
   1.6 GB of objects): its chunks (S2 level 15, about 250 m) at `low` and full geometry,
   made by the game's own chunk builder (`15/<token>.<checksum>.low.m7m`, `.full.m7m`), the
   felt tiles listing their chunks (`13/...m7t`), the mid and far objects of the distant
-  view (`11/...mid.m7m`, `9/...far.m7m`) and the directories (`5/<token>.m7t`), then
-  checks the folder. `7m --check-world OUT_DIR` checks one: every object listed is there
-  under its checksum, nothing is there unlisted. A chunk stores its terrain grid, trees,
+  view (`11/...mid.m7m`, `9/...far.m7m`) and the directories (`5/<token>.m7t`, one part
+  per area), then checks the folder. `7m --check-world OUT_DIR` checks one, of one area or
+  several: every object listed is there under its checksum, nothing is there unlisted.
+  `7m --merge-world OUT_DIR --merge-into ALL_DIR` puts an area into a folder of other
+  areas of the format: the objects copied, the shared level-5 directories and lists merged
+  (the area's parts replace its own, the others stay) and written last, then the index of
+  the folder's directories (`index.m7i`, which a game reads first over HTTP), objects no
+  directory reaches any more deleted, the folder checked; `OUT_DIR` is only read
+  (`world_merge`; `--directories-only` merges only the level-5 files, as
+  `scripts/publish-world.sh` does with the bucket's). A chunk stores its terrain grid, trees,
   shrubs and masonry as records the game draws with its own functions as it reads it;
   `M7_WORLD=DIR cargo test --release -p m7-app chunk_read_cost -- --ignored --nocapture`
   prints what reading and drawing every chunk costs on the machine it runs on.
-- `7m --scene world` drives it: the objects are read from `$M7_WORLD` (the folder holding
-  `f1/`), else `assets/world/` (git ignores it), else `world/` in the user data folder
-  (`world_store`, `world_view`). All reads go through `world_store::read_object`, where
+- `7m --scene world` drives it: the objects are read from `--baked-url` or `$M7_WORLD` (a
+  folder or an address, read in its `v10/`), else `assets/world/v10/` (git ignores it),
+  else the bucket with its cache in `scenes/world/v10/` of the user data folder
+  (`world_store`, `world_view`). One area at a time is open, on its own frame (the Busa
+  first, when the folder holds it); a globe jump to another area's place opens that one. All reads go through `world_store::read_object`, where
   the download and the cache come in. `cargo test --release -p m7-app world_store` (with
   `M7_WORLD` and `M7_SCENES` set) drives the store through 6 km of the Busa and checks the
   ground felt against the whole area's, bit for bit.
@@ -210,16 +220,16 @@ colour where they are in the cloud and in another where they are on this machine
   uploads them. The globe shows them close in, fetched as they come into view. `cargo run --release -p m7-scene --example
   top_show -- FILE.m7p OUT.jpg` writes one as a JPEG to look at.
 - What exists is read in the background from the source the game drives the world scene
-  from (`world_fetch`: `M7_WORLD`, a folder or an http(s) base; else a baked world in
-  `assets/world`; else the bucket of `packaging/world.txt`, with its cache in
-  `scenes/world` of the user data folder). A tile is on this disk when it is in that folder
+  from (`world_fetch`: `--baked-url` or `M7_WORLD`, a folder or an http(s) address; else a
+  baked world in `assets/world`; else the bucket of `packaging/world.txt`, with its cache
+  in `scenes/world/v10` of the user data folder), every area of the folder. A tile is on this disk when it is in that folder
   or cache; one that is not is fetched when it is driven to. With the folder `7m --bake-world` writes, the
   globe follows its directories down to the tiles (reading a few kilobytes: no geometry),
   shows every tile listed, in the disk's colour where its file is there and the cloud's
   where it is not, names the places close in and rings the area's start; Home puts the
   camera over it. The start's log line says what was found. With no directory in the
   folder the list is a stand-in, the cells the Busa's lidar window touches, and tiles'
-  files (`f1/13/<token>.<checksum>.m7t`, as `m7-bake --cut-world` writes) show as on disk.
+  files (`v10/13/<token>.<checksum>.m7t`, as `m7-bake --cut-world` writes) show as on disk.
 - The earth's land and water are compiled in from `crates/m7-scene/globe/earth.m7globe`
   (1.5 MB), made from Natural Earth's 1:50 million land and lakes (public domain):
   `tools/fetch-data.sh globe` fetches the two files into `data/natural-earth/`, and
@@ -230,17 +240,22 @@ colour where they are in the cloud and in another where they are on this machine
 - `tools/s2-reference/main.go` made the S2 tests' reference values
   (`crates/m7-scene/tests/data/s2_reference.txt`) with Google's S2 library for Go.
 - Fetching and publishing ([world-publishing.md](world-publishing.md)): `world_fetch::get`
-  gives an object by its name under `f1/`, from `$M7_WORLD` (a folder holding `f1/`, or
-  an `http(s)://` base), else from the bucket named in `packaging/world.txt`; downloads
-  are checked and cached in `scenes/world/` in the user data folder. `cargo test
+  gives an object by its name under the folder of the map format (`v10/`), from
+  `--baked-url` or `$M7_WORLD` (a folder or an `http(s)://` address), else from the bucket
+  named in `packaging/world.txt`; downloads are checked and cached in `scenes/world/v10/`
+  in the user data folder. `cargo test
   --release -p m7-app world_fetch` runs it against a local server;
   `M7_WORLD_BAKED=OUT_DIR cargo test --release -p m7-app world_fetch::tests::a_baked_world
   -- --ignored --nocapture` fetches every object of a baked folder through it.
-  `scripts/publish-world.sh [--dry-run] OUT_DIR` uploads a baked folder to the bucket
-  (Cloudflare R2, `rattonero-gt`; its public access and CORS are set in Cloudflare's
-  dashboard), with the R2 keys from the environment or from a keys file on the uploading
-  machine (`M7_WORLD_KEYS`, mode 600, never in git); `tools/test-publish-world.sh` runs the script against a local stand-in
-  for the S3 API (`tools/s3-stand-in.py`).
+  `scripts/publish-world.sh [--dry-run] OUT_DIR` publishes one area's bake into the
+  bucket's `v10/` beside the areas there (Cloudflare R2, `rattonero-gt`; its public access
+  and CORS are set in Cloudflare's dashboard): the bucket's directories fetched and merged
+  with the area's (`7m --merge-world ... --directories-only`), the objects it lacks
+  uploaded, then the licence, the directories and their lists last; with the R2 keys
+  (`R2_*` or `S3_ACCESS_KEY_ID` / `S3_SECRET_ACCESS_KEY`) from the environment or from a
+  keys file on the uploading machine (`M7_WORLD_KEYS`, mode 600, never in git);
+  `tools/test-publish-world.sh` (needs the built `7m`) runs the script against a local
+  stand-in for the S3 API (`tools/s3-stand-in.py`), two areas published in turn included.
 
 On the game side each car is one descriptor, a `CarDef` built in its own file in
 `crates/m7-app/src/cars/` (`roadster.rs`, `hatchback_4x4.rs`, `city_car.rs`,
@@ -318,7 +333,8 @@ macOS may add when Finder opens the app, is ignored.
 | `--selftest` | headless physics, input and contact checks; prints `SELFTEST PASSED` |
 | `--replay [file.csv] [--raw]` | headless open-loop replay of a recorded drive (`--raw`: aids off), in the scene it was recorded in |
 | `--where [file.csv]` | where a recorded drive left the asphalt or hit something (see [the guide](manual.md#telemetry-and-replay)) |
-| `--baked-url URL` | where the world scene's bricks are read from: an http(s) address or a folder holding `f1/`; wins over `M7_WORLD` and the address in `packaging/world.txt` |
+| `--baked-url URL` | where the world scene's bricks are read from: an http(s) address or a folder; a bucket's address or a folder holding `v10/` is read in its `v10/` (the folder of the map format), an address ending in `/vN` or a folder holding `5/` as given; wins over `M7_WORLD` (read the same way) and the address in `packaging/world.txt` |
+| `--merge-world DIR --merge-into OUT [--directories-only]` | put the area baked in DIR into the folder OUT of other areas: objects copied, the level-5 directories and lists merged and written last, the folder checked (see [world-publishing.md](world-publishing.md)) |
 | `--globe [LAT,LON,KM[,jump]]` | the world scene's globe over the game, a preview (see [The world scene's globe](#the-world-scenes-globe)) |
 | `--bake-top DIR` | the globe's map: pictures from above of a baked world folder's tiles, added to it (`--bake-world` makes them itself) |
 | `--screenshot out.png` | render, save a PNG and exit; with `--frames N`, `--autodrive`, `--autodrive-reverse` (the car selects reverse and backs straight up at about 1.5 m/s: pictures of the reverse view), `--camera chase\|cockpit\|orbit\|top\|high`, `--top-height M`, `--body solid\|translucent\|frame`, `--flex 1\|20\|100`, `--rewind S`, `--help-overlay`, `--orbit YAW,PITCH,DIST`, `--show-vehicle KIND[,COLOUR[,body]]`, `--eye EX,EY,EZ,TX,TY,TZ[,FOV]` (a camera fixed to the car: eye and target in the chassis frame, metres, X forward, Y up, Z right; vertical field of view in degrees) |

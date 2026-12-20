@@ -2,8 +2,10 @@
 //! (docs/superpowers/specs/2026-12-19-world-scene-design.md, 8). Step 5's first version: a
 //! local folder only (no download, no cache yet).
 //!
-//! The folder holds `f1/` as `7m --bake-world` writes it. Opening it reads the directories
-//! (level 5: the frame, the start, the places, the credits) and the far objects they list,
+//! The folder is a version folder (`v10/`) as `7m --bake-world` writes it, holding one area
+//! or several (`7m --merge-world`). A World is one area of it, on that area's own frame:
+//! opening it reads the directories (level 5), takes that area's part of each (the frame,
+//! the start, the places, the credits) and the far objects they list,
 //! then, blocking, the mid objects round the start and the felt tiles within
 //! `TILE_WANT` of it. While driving, `pump` (called by `Sim::advance` every frame, also
 //! headless) takes what the loader threads finished, asks for the tiles and mids coming
@@ -42,10 +44,9 @@ pub const HOLD_REACH: f64 = 60.0;
 /// The loader threads.
 const WORKERS: usize = 2;
 
-/// The folder holding the `f1/` this run's world is read from (`world_fetch::home`): a
-/// baked folder (`$M7_WORLD`, else `assets/world` here or by the program), else the cache
-/// of the download (`$M7_WORLD` as an http(s) base, else the bucket of
-/// `packaging/world.txt`).
+/// The version folder this run's world is read from (`world_fetch::home`): a baked folder
+/// (`--baked-url` or `$M7_WORLD`, else `assets/world` here or by the program), else the
+/// cache of the download (an http(s) address, else the bucket of `packaging/world.txt`).
 pub fn folder() -> Option<PathBuf> {
     crate::world_fetch::home()
 }
@@ -77,10 +78,22 @@ struct Index {
     last: Option<[f64; 2]>,
 }
 
+/// An area of the folder and its frame.
+#[derive(Clone, Debug)]
+pub struct AreaFrame {
+    pub name: String,
+    pub frame: S2Frame,
+}
+
 pub struct World {
-    /// The `f1` folder.
+    /// The version folder.
     pub root: PathBuf,
-    /// The directory the start is in: frame, start, places, credits, waters.
+    /// The area this is (its directories' parts, its frame).
+    pub area: String,
+    /// Every area of the folder, with its frame (a jump to a place of another area opens
+    /// that one: `globe_jump`).
+    pub areas: Vec<AreaFrame>,
+    /// The area's directory the start is in: frame, start, places, credits, waters.
     pub directory: Scene,
     pub frame: S2Frame,
     pub face: u8,
@@ -94,13 +107,13 @@ pub struct World {
     done: Mutex<Receiver<Done>>,
 }
 
-/// An object's bytes by its path under `f1/` (`5/<token>.m7t`, `13/<token>.<sum>.m7t`,
-/// `15/<token>.<sum>.full.m7m`, ...). Every read of the world's objects goes through here.
-/// `root` is the `f1` folder: the cache of this run's download, and the object is fetched
-/// when it is not there yet (`world_fetch::get`: checked, kept); or a baked folder, read as
-/// it is.
+/// An object's bytes by its path under the version folder (`5/<token>.m7t`,
+/// `13/<token>.<sum>.m7t`, `15/<token>.<sum>.full.m7m`, ...). Every read of the world's
+/// objects goes through here. `root` is the version folder: the cache of this run's
+/// download, and the object is fetched when it is not there yet (`world_fetch::get`:
+/// checked, kept); or a baked folder, read as it is.
 pub fn read_object(root: &Path, rel: &str) -> Result<Vec<u8>, String> {
-    if root.parent().is_some_and(crate::world_fetch::is_fetched) {
+    if crate::world_fetch::is_fetched(root) {
         return crate::world_fetch::get(rel);
     }
     std::fs::read(root.join(rel)).map_err(|e| format!("{rel}: {e}"))
@@ -150,26 +163,41 @@ fn tile_obstacles(t: &Tile) -> Vec<Obstacle> {
 }
 
 impl World {
-    /// Open the world in `folder` (holding `f1/`), with the ground round its start read.
-    pub fn open(folder: &Path) -> Result<World, String> {
+    /// Open area `area` of the world in `folder` (a version folder; None: the first area
+    /// of `m7_scene::bake::spec::WORLD` there, else the first by name), with the ground
+    /// round its start read.
+    pub fn open(folder: &Path, area: Option<&str>) -> Result<World, String> {
         let t0 = std::time::Instant::now();
-        let root = folder.join("f1");
+        let root = folder.to_path_buf();
         let dir_level = crate::world_bake::DIR_LEVEL;
-        let mut dirs = Vec::new();
+        let mut all: Vec<(String, Scene)> = Vec::new();
         // The directories: listed in a baked folder; of a download, which cannot be listed,
         // found by name from the places known to be in the world (`world_fetch`).
-        let objects: Vec<(String, Vec<u8>)> = if crate::world_fetch::is_fetched(folder) {
-            crate::world_fetch::directories()?.into_iter().map(|(c, b)| (crate::world_fetch::directory_name(c), b)).collect()
+        let objects: Vec<(Cell, Vec<u8>)> = if crate::world_fetch::is_fetched(folder) {
+            crate::world_fetch::directories()?
         } else {
             let rd = std::fs::read_dir(root.join(dir_level.to_string())).map_err(|e| format!("{}: {e}", root.display()))?;
-            let mut names: Vec<String> = rd.flatten().map(|e| e.file_name().to_string_lossy().to_string()).filter(|n| n.ends_with(".m7t")).collect();
-            names.sort();
-            names.into_iter().map(|n| read_object(&root, &format!("{dir_level}/{n}")).map(|b| (n, b))).collect::<Result<_, _>>()?
+            let mut cells: Vec<Cell> = rd.flatten().filter_map(|e| e.file_name().to_string_lossy().strip_suffix(".m7t").and_then(Cell::from_token)).filter(|c| c.level == dir_level).collect();
+            cells.sort();
+            cells.into_iter().map(|c| read_object(&root, &crate::world_fetch::directory_name(c)).map(|b| (c, b))).collect::<Result<_, _>>()?
         };
-        for (n, b) in objects {
-            let s = Scene::from_bytes(&m7_scene::world::object_scene_file(&b).map_err(|e| format!("{n}: {e}"))?).map_err(|e| format!("{n}: {e}"))?;
-            dirs.push(s);
+        for (c, b) in objects {
+            all.extend(crate::globe_world::directory_parts(&b, c).map_err(|e| format!("{}: {e}", crate::world_fetch::directory_name(c)))?);
         }
+        // Every area's frame; the one asked for.
+        let mut areas: Vec<AreaFrame> = Vec::new();
+        for (name, d) in &all {
+            if !areas.iter().any(|a| &a.name == name) {
+                let frame = m7_scene::world::s2frame(d).ok_or(format!("world directory of {name}: no frame"))?;
+                areas.push(AreaFrame { name: name.clone(), frame });
+            }
+        }
+        areas.sort_by(|a, b| a.name.cmp(&b.name));
+        let area = match area {
+            Some(a) => areas.iter().find(|x| x.name == a).ok_or(format!("{}: no area {a} (there: {})", root.display(), areas.iter().map(|x| x.name.as_str()).collect::<Vec<_>>().join(", ")))?.name.clone(),
+            None => default_area(&areas).ok_or(format!("{}: no directory", root.display()))?,
+        };
+        let dirs: Vec<Scene> = all.into_iter().filter(|(n, _)| *n == area).map(|d| d.1).collect();
         let first = dirs.first().ok_or(format!("{}: no directory", root.display()))?;
         let frame = m7_scene::world::s2frame(first).ok_or("world directory: no frame")?;
         // The directory holding the start.
@@ -230,6 +258,8 @@ impl World {
         }
         let w = World {
             root,
+            area,
+            areas,
             directory,
             frame,
             face,
@@ -254,8 +284,9 @@ impl World {
             w.terrain.insert(r?);
         }
         bevy::log::info!(
-            "world {}: {} directories, {} far objects, {} mid and {} tiles round the start read in {:.2} s",
+            "world {} ({}): {} directories, {} far objects, {} mid and {} tiles round the start read in {:.2} s",
             w.root.display(),
+            w.area,
             dirs.len(),
             w.fars.len(),
             w.mids.read().unwrap().len(),
@@ -470,14 +501,29 @@ pub fn dist_to(f: &S2Frame, c: Cell, p: [f64; 2]) -> f64 {
     dx.hypot(dz)
 }
 
-/// The world, opened once (later calls return the same result).
-pub fn world() -> Result<Arc<World>, String> {
-    static W: std::sync::OnceLock<Result<Arc<World>, String>> = std::sync::OnceLock::new();
-    W.get_or_init(|| {
-        let f = folder().ok_or("no world: set M7_WORLD to a baked folder (7m --bake-world) or to an http(s) base, or put a baked world in assets/world")?;
-        World::open(&f).map(Arc::new)
-    })
-    .clone()
+/// The area a world opens in when none is asked for: the first of
+/// `m7_scene::bake::spec::WORLD` that the folder holds, else the first by name.
+fn default_area(areas: &[AreaFrame]) -> Option<String> {
+    m7_scene::bake::spec::WORLD
+        .iter()
+        .find(|w| areas.iter().any(|a| a.name == w.name))
+        .map(|w| w.name.to_string())
+        .or_else(|| areas.first().map(|a| a.name.clone()))
+}
+
+/// The world's area `area` (None: the one open last, else the default area). The last
+/// opened is kept: asked again, the same; another area is opened anew (and the one before
+/// let go once nothing holds it).
+pub fn world(area: Option<&str>) -> Result<Arc<World>, String> {
+    static W: Mutex<Option<Arc<World>>> = Mutex::new(None);
+    let mut w = W.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(open) = w.as_ref().filter(|o| area.is_none_or(|a| a == o.area)) {
+        return Ok(open.clone());
+    }
+    let f = folder().ok_or("no world: set M7_WORLD to a baked folder (7m --bake-world) or to an http(s) address, or put a baked world in assets/world")?;
+    let opened = Arc::new(World::open(&f, area)?);
+    *w = Some(opened.clone());
+    Ok(opened)
 }
 
 #[cfg(test)]
@@ -508,7 +554,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("m7-world-jump-{}", std::process::id()));
         std::fs::remove_dir_all(&dir).ok();
         let put = |rel: &str, bytes: &[u8]| {
-            let p = dir.join("f1").join(rel);
+            let p = dir.join(rel);
             std::fs::create_dir_all(p.parent().unwrap()).unwrap();
             std::fs::write(p, bytes).unwrap();
         };
@@ -543,9 +589,9 @@ mod tests {
         s.world.frame = Some(frame);
         s.origin_latlon = [38.02, 14.137];
         s.start = [home[0], home[1], 0.5];
-        put(&format!("{DIR_LEVEL}/{}.m7t", d.token()), &m7_scene::world::object_bytes(&s.to_bytes()));
+        put(&format!("{DIR_LEVEL}/{}.m7t", d.token()), &crate::globe_world::tests::dir_object(&s));
 
-        let w = World::open(&dir).unwrap();
+        let w = World::open(&dir, None).unwrap();
         assert_eq!((w.face, w.fars.len()), (0, 2));
         assert!(w.terrain.has(tiles[0]) && !w.terrain.has(tiles[1]));
         let mut layout = w.layout();
@@ -561,11 +607,80 @@ mod tests {
         assert!(ready && has, "ground at the far end: ready {ready}, tile in memory {has}");
     }
 
+    /// Two areas in one folder, sharing a directory's cell (published one after the other,
+    /// the directory merged), each with its own frame 28 km apart and a tile at its start.
+    /// Each opens on its own frame, with its own far objects and the ground round its own
+    /// start; the default is the first of the game's list of areas; both frames are known
+    /// to each (a jump between them opens the other: `globe_jump::area_for`).
+    #[test]
+    fn each_area_of_a_folder_opens_on_its_own_frame() {
+        use crate::globe_world::tests::{directory_scene, kids, picture};
+        use crate::world_bake::{DIR_LEVEL, FAR_LEVEL, MID_LEVEL};
+        use m7_scene::format::{FrameRec, TileRec};
+        let dir = std::env::temp_dir().join(format!("m7-world-areas-{}", std::process::id()));
+        std::fs::remove_dir_all(&dir).ok();
+        let put = |rel: &str, bytes: &[u8]| {
+            let p = dir.join(rel);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, bytes).unwrap();
+        };
+        let mut parts = m7_scene::world::AreaParts::default();
+        let mut cells = Vec::new();
+        for (area, lat, lon) in [("tusa-cefalu", 38.02, 14.137), ("etna", 37.95, 14.45)] {
+            let t = m7_scene::geo::Tangent::new(lat, lon);
+            let f = S2Frame::of(&t);
+            let frame = FrameRec { lat0: t.lat0, lon0: t.lon0, ne: t.ne, nn: t.nn, p0: f.p0, ex: f.ex, ez: f.ez };
+            let c = f.cell(0.0, 0.0, TILE_LEVEL);
+            let mut s = directory_scene(c, Vec::new(), Vec::new());
+            s.world.frame = Some(frame);
+            s.world.tile = Some(TileRec { face: c.face, level: c.level, i: c.i, j: c.j, area: area.into(), margin: 0.0, bake: 1 });
+            let file = s.to_bytes();
+            let sum = m7_scene::world::file_checksum(&file);
+            put(&format!("{}/{}.{sum:016x}.m7t", c.level, c.token()), &m7_scene::world::object_bytes(&file));
+            let mid = c.parent(MID_LEVEL);
+            let b = picture(mid, Kind::Mid, kids(mid, TILE_LEVEL - MID_LEVEL, &[(c, sum)]));
+            let mid_sum = MeshObject::checksum(&b);
+            put(&format!("{}/{}.{mid_sum:016x}.mid.m7m", mid.level, mid.token()), &b);
+            let far = c.parent(FAR_LEVEL);
+            let b = picture(far, Kind::Far, kids(far, MID_LEVEL - FAR_LEVEL, &[(mid, mid_sum)]));
+            let far_sum = MeshObject::checksum(&b);
+            put(&format!("{}/{}.{far_sum:016x}.far.m7m", far.level, far.token()), &b);
+            let d = c.parent(DIR_LEVEL);
+            let mut s = directory_scene(d, kids(d, FAR_LEVEL - DIR_LEVEL, &[(far, far_sum)]), Vec::new());
+            s.world.frame = Some(frame);
+            s.world.tile.as_mut().unwrap().area = area.into();
+            s.origin_latlon = [lat, lon];
+            s.start = [0.0, 0.0, 0.5];
+            parts = parts.merged(&m7_scene::world::AreaParts::one(area, m7_scene::world::object_bytes(&s.to_bytes())));
+            cells.push((area, d, c, f));
+        }
+        assert_eq!(cells[0].1, cells[1].1, "the two areas share a directory's cell");
+        assert_ne!(cells[0].2.parent(FAR_LEVEL), cells[1].2.parent(FAR_LEVEL));
+        put(&crate::world_fetch::directory_name(cells[0].1), &parts.to_bytes());
+        let default = World::open(&dir, None).unwrap();
+        assert_eq!(default.area, "tusa-cefalu");
+        for &(area, _, tile, f) in &cells {
+            let w = World::open(&dir, Some(area)).unwrap();
+            assert_eq!(w.area, area);
+            // Its own frame: its start (its frame's point) is in its own tile.
+            assert_eq!((w.frame.p0, w.frame.ex, w.frame.ez), (f.p0, f.ex, f.ez));
+            assert_eq!(w.frame.cell(0.0, 0.0, TILE_LEVEL), tile);
+            assert_eq!(w.fars.len(), 1);
+            assert_eq!(w.fars[0].cell, tile.parent(FAR_LEVEL));
+            assert_eq!(w.terrain.loaded(), vec![tile]);
+            let t = w.tile(tile).expect("the tile at its start, in memory");
+            assert_eq!(t.cell, tile);
+            assert_eq!(w.areas.iter().map(|a| a.name.as_str()).collect::<Vec<_>>(), ["etna", "tusa-cefalu"]);
+        }
+        assert!(World::open(&dir, Some("nowhere")).err().is_some_and(|e| e.contains("no area nowhere")));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
     /// The world in `$M7_WORLD` and the area it was baked from (`$M7_SCENES/world-busa.m7scene`),
     /// if both are at hand.
     fn world_and_area() -> Option<(World, m7_scene::SceneTerrain)> {
         let dir = std::env::var_os("M7_WORLD")?;
-        let w = World::open(Path::new(&dir)).ok()?;
+        let w = World::open(&crate::world_fetch::version_root(Path::new(&dir)), Some("busa")).ok()?;
         let area = m7_scene::Scene::load(&Path::new(&std::env::var_os("M7_SCENES")?).join("world-busa.m7scene")).ok()?;
         Some((w, m7_scene::SceneTerrain::new(&area)))
     }

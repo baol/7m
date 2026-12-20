@@ -372,7 +372,8 @@ impl Report {
     }
 }
 
-/// The chunks of a whole area at one geometry, written under `out/f1/15/`.
+/// The chunks of a whole area at one geometry, written under `out/15/` (`out`: the version
+/// folder).
 fn bake_kind(road: &RoadScene, f: &S2Frame, face: u8, kind: Kind, out: &std::path::Path) -> Result<Report, String> {
     let t0 = std::time::Instant::now();
     road_view::LOW_GEOMETRY.store(kind == Kind::ChunkLow, Ordering::Relaxed);
@@ -380,7 +381,7 @@ fn bake_kind(road: &RoadScene, f: &S2Frame, face: u8, kind: Kind, out: &std::pat
     let g = crate::stream::grid_box(road);
     let (i0, i1) = ((g[0] / CHUNK).floor() as i32, (g[1] / CHUNK).floor() as i32);
     let (k0, k1) = ((g[2] / CHUNK).floor() as i32, (g[3] / CHUNK).floor() as i32);
-    let dir = out.join("f1").join(CHUNK_LEVEL.to_string());
+    let dir = out.join(CHUNK_LEVEL.to_string());
     std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     let mut pending: Pieces = BTreeMap::new();
     let mut rep = Report::default();
@@ -406,7 +407,7 @@ fn bake_kind(road: &RoadScene, f: &S2Frame, face: u8, kind: Kind, out: &std::pat
         rep.triangles += stored;
         rep.calls += o.calls.len();
         let bytes = o.to_bytes();
-        let path = out.join("f1").join(o.path(&bytes));
+        let path = out.join(o.path(&bytes));
         std::fs::write(&path, &bytes).map_err(|e| format!("{}: {e}", path.display()))?;
         rep.sizes.push(bytes.len());
         rep.sums.insert((cell.i, cell.j), MeshObject::checksum(&bytes));
@@ -602,7 +603,7 @@ fn kids_of(c: Cell, levels: u8, sums: &BTreeMap<(u32, u32), u64>) -> Vec<u64> {
 }
 
 fn write(out: &std::path::Path, rel: &str, bytes: &[u8]) -> Result<(), String> {
-    let path = out.join("f1").join(rel);
+    let path = out.join(rel);
     if let Some(d) = path.parent() {
         std::fs::create_dir_all(d).map_err(|e| format!("{}: {e}", d.display()))?;
     }
@@ -695,13 +696,18 @@ fn cells_of(sums: &BTreeMap<(u32, u32), u64>, face: u8, level: u8) -> impl Itera
 /// `--bake-world`: everything of a world area, children before parents (design, 10.3):
 /// the chunks at both geometries, the felt tiles listing their chunks, the mid objects
 /// listing their tiles, the far objects listing their mids, the directory listing its far
-/// objects; then the folder checked (`check_folder`). `out` must hold no `f1` yet.
+/// objects; then the folder checked (`check_folder`). Written into `out`'s version folder
+/// (`out/v10/`, `m7_scene::world::version_folder`), which must not be there yet: one area a
+/// folder (`7m --merge-world` puts areas together).
 pub fn run(file: &str, out: &str) -> Result<(), String> {
     let t0 = std::time::Instant::now();
-    let out = std::path::Path::new(out);
-    if out.join("f1").exists() {
-        return Err(format!("{} already holds a world (f1): bake into an empty folder", out.display()));
+    let base = std::path::Path::new(out);
+    let vf = m7_scene::world::version_folder();
+    if base.join(&vf).exists() {
+        return Err(format!("{} already holds a world ({vf}): bake into an empty folder", base.display()));
     }
+    let root = base.join(&vf);
+    let out = root.as_path();
     let bytes = std::fs::read(file).map_err(|e| format!("{file}: {e}"))?;
     let (road, f, face) = load_area(std::path::Path::new(file))?;
     let whole = &road.scene;
@@ -773,9 +779,13 @@ pub fn run(file: &str, out: &str) -> Result<(), String> {
     for d in parents(fars.iter().copied(), DIR_LEVEL) {
         let dir = directory(whole, d, &area_name, sum, kids_of(d, FAR_LEVEL - d.level, &frep.sums));
         let file = dir.to_bytes();
-        write(out, &format!("{}/{}.m7t", d.level, d.token()), &m7_scene::world::object_bytes(&file))?;
+        // (the directory holds one part per area: this area's alone, as baked)
+        let object = m7_scene::world::AreaParts::one(&area_name, m7_scene::world::object_bytes(&file));
+        write(out, &format!("{}/{}.m7t", d.level, d.token()), &object.to_bytes())?;
         println!("directory {d}: {} far objects listed", dir.world.kids.iter().filter(|&&k| k != 0).count());
     }
+    // The folder's index: its directories (after them).
+    write_index(out)?;
     // The globe's map: every tile's picture from above, and the cells' above them.
     println!("{}", crate::globe_top::run(&out.to_string_lossy())?);
     let c = check_folder(out)?;
@@ -825,12 +835,54 @@ fn directory(whole: &m7_scene::Scene, d: Cell, area: &str, bake: u64, kids: Vec<
     }
 }
 
-/// Every object a folder's directories reach, down to the chunks: each under the checksum
-/// its parent lists, of its cell and kind; and no object there that none lists. Returns
-/// what was counted.
+/// Every object a folder's directories reach, down to the chunks, for every area in it:
+/// each under the checksum its parent lists, of its cell and kind; every directory's part
+/// of its own cell and area, every list of pictures beside a directory holding those
+/// areas; and no object there that none lists. `out`: a version folder, or a folder holding
+/// one (`world_fetch::version_root`). Returns what was counted.
+/// The directories of a version folder that hold an area (an object of no areas, which an
+/// area left, is no directory any more).
+pub fn held_directories(root: &std::path::Path) -> Result<Vec<Cell>, String> {
+    let dir = root.join(DIR_LEVEL.to_string());
+    let mut out = Vec::new();
+    for e in std::fs::read_dir(&dir).map_err(|e| format!("{}: {e}", dir.display()))?.flatten() {
+        let name = e.file_name().to_string_lossy().to_string();
+        let Some(d) = name.strip_suffix(".m7t").and_then(Cell::from_token).filter(|c| c.level == DIR_LEVEL) else {
+            continue;
+        };
+        let b = std::fs::read(e.path()).map_err(|e| format!("{name}: {e}"))?;
+        if !m7_scene::world::AreaParts::any(&b).map_err(|e| format!("{name}: {e}"))?.parts.is_empty() {
+            out.push(d);
+        }
+    }
+    out.sort();
+    Ok(out)
+}
+
+/// The version folder's index (`m7_scene::world::WorldIndex`), written again from the
+/// directories it holds (beside its place, then renamed into it); how many it names.
+pub fn write_index(root: &std::path::Path) -> Result<usize, String> {
+    let index = m7_scene::world::WorldIndex { dirs: held_directories(root)? };
+    let path = root.join(m7_scene::world::INDEX_NAME);
+    let part = root.join(format!("{}.{}.part", m7_scene::world::INDEX_NAME, std::process::id()));
+    std::fs::write(&part, index.to_bytes()).and_then(|_| std::fs::rename(&part, &path)).map_err(|e| format!("{}: {e}", path.display()))?;
+    Ok(index.dirs.len())
+}
+
 pub fn check_folder(out: &std::path::Path) -> Result<String, String> {
+    walk_folder(out, false).map(|r| r.0)
+}
+
+/// What no directory of a folder reaches any more, below the directories, deleted (the
+/// objects of an area's earlier bake once the area is put in again, `world_merge`): how
+/// many. The rest is checked as `check_folder` does.
+pub fn prune_folder(out: &std::path::Path) -> Result<usize, String> {
+    walk_folder(out, true).map(|r| r.1)
+}
+
+fn walk_folder(out: &std::path::Path, prune: bool) -> Result<(String, usize), String> {
     use m7_scene::world;
-    let base = out.join("f1");
+    let base = crate::world_fetch::version_root(out);
     let mut seen = std::collections::BTreeSet::new();
     let read = |rel: &str| std::fs::read(base.join(rel)).map_err(|e| format!("{rel}: listed but not there ({e})"));
     let mesh = |rel: &str, c: Cell, kind: Kind, sum: u64| -> Result<MeshObject, String> {
@@ -851,6 +903,8 @@ pub fn check_folder(out: &std::path::Path) -> Result<String, String> {
         Ok(s)
     };
     let mut counts = [0usize; 6];
+    let mut areas: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+    let mut dir_areas: BTreeMap<Cell, Vec<String>> = BTreeMap::new();
     let dirs = std::fs::read_dir(base.join(DIR_LEVEL.to_string())).map_err(|e| format!("{}: {e}", base.display()))?;
     let mut lists: Vec<String> = Vec::new();
     for e in dirs.flatten() {
@@ -862,71 +916,102 @@ pub fn check_folder(out: &std::path::Path) -> Result<String, String> {
         }
         let d = Cell::from_token(name.trim_end_matches(".m7t")).filter(|c| c.level == DIR_LEVEL).ok_or(format!("{name}: not a directory's name"))?;
         let rel = format!("{DIR_LEVEL}/{name}");
-        let dir = scene(&rel, d, None)?;
+        let parts = crate::globe_world::directory_parts(&read(&rel)?, d).map_err(|e| format!("{rel}: {e}"))?;
         seen.insert(rel);
         counts[0] += 1;
-        for (fc, &fs) in d.children(FAR_LEVEL - d.level).zip(&dir.world.kids).filter(|x| *x.1 != 0) {
-            let rel = format!("{}/{}.{fs:016x}.far.m7m", fc.level, fc.token());
-            let far = mesh(&rel, fc, Kind::Far, fs)?;
-            seen.insert(rel);
-            counts[1] += 1;
-            for (mc, &ms) in fc.children(MID_LEVEL - fc.level).zip(&far.kids).filter(|x| *x.1 != 0) {
-                let rel = format!("{}/{}.{ms:016x}.mid.m7m", mc.level, mc.token());
-                let mid = mesh(&rel, mc, Kind::Mid, ms)?;
+        dir_areas.insert(d, parts.iter().map(|p| p.0.clone()).collect());
+        for (area, dir) in parts {
+            areas.insert(area);
+            for (fc, &fs) in d.children(FAR_LEVEL - d.level).zip(&dir.world.kids).filter(|x| *x.1 != 0) {
+                let rel = format!("{}/{}.{fs:016x}.far.m7m", fc.level, fc.token());
+                let far = mesh(&rel, fc, Kind::Far, fs)?;
                 seen.insert(rel);
-                counts[2] += 1;
-                for (tc, &ts) in mc.children(world::TILE_LEVEL - mc.level).zip(&mid.kids).filter(|x| *x.1 != 0) {
-                    let rel = format!("{}/{}.{ts:016x}.m7t", tc.level, tc.token());
-                    let tile = scene(&rel, tc, Some(ts))?;
+                counts[1] += 1;
+                for (mc, &ms) in fc.children(MID_LEVEL - fc.level).zip(&far.kids).filter(|x| *x.1 != 0) {
+                    let rel = format!("{}/{}.{ms:016x}.mid.m7m", mc.level, mc.token());
+                    let mid = mesh(&rel, mc, Kind::Mid, ms)?;
                     seen.insert(rel);
-                    counts[3] += 1;
-                    for (k, cc) in tc.children(CHUNK_LEVEL - tc.level).enumerate() {
-                        for (j, kind) in [(0, Kind::ChunkLow), (1, Kind::ChunkFull)] {
-                            let cs = tile.world.kids.get(2 * k + j).copied().unwrap_or(0);
-                            if cs == 0 {
-                                continue;
+                    counts[2] += 1;
+                    for (tc, &ts) in mc.children(world::TILE_LEVEL - mc.level).zip(&mid.kids).filter(|x| *x.1 != 0) {
+                        let rel = format!("{}/{}.{ts:016x}.m7t", tc.level, tc.token());
+                        let tile = scene(&rel, tc, Some(ts))?;
+                        seen.insert(rel);
+                        counts[3] += 1;
+                        for (k, cc) in tc.children(CHUNK_LEVEL - tc.level).enumerate() {
+                            for (j, kind) in [(0, Kind::ChunkLow), (1, Kind::ChunkFull)] {
+                                let cs = tile.world.kids.get(2 * k + j).copied().unwrap_or(0);
+                                if cs == 0 {
+                                    continue;
+                                }
+                                let rel = format!("{}/{}.{cs:016x}.{}.m7m", cc.level, cc.token(), kind.name());
+                                mesh(&rel, cc, kind, cs)?;
+                                seen.insert(rel);
+                                counts[4 + j] += 1;
                             }
-                            let rel = format!("{}/{}.{cs:016x}.{}.m7m", cc.level, cc.token(), kind.name());
-                            mesh(&rel, cc, kind, cs)?;
-                            seen.insert(rel);
-                            counts[4 + j] += 1;
                         }
                     }
                 }
             }
         }
     }
-    // The pictures from above (`m7_scene::topview`): each list beside a directory read, and
-    // every picture it names there, of its cell and under its checksum.
+    // The pictures from above (`m7_scene::topview`): each list beside a directory read, a
+    // part for an area of that directory, and every picture it names there, of its cell
+    // and under its checksum.
     let mut pictures = 0usize;
     for name in lists {
-        use m7_scene::topview::{TopList, TopPicture};
+        use m7_scene::topview::TopPicture;
         let rel = format!("{DIR_LEVEL}/{name}");
-        let list = TopList::from_bytes(&read(&rel)?).map_err(|e| format!("{rel}: {e}"))?;
-        if TopList::path(list.cell) != rel || !seen.contains(&format!("{DIR_LEVEL}/{}.m7t", list.cell.token())) {
-            return Err(format!("{rel}: not the list of a directory here"));
-        }
-        for (c, sum) in list.pictures {
-            let rel = TopPicture::path(c, sum);
-            let b = read(&rel)?;
-            let p = TopPicture::from_bytes(&b).map_err(|e| format!("{rel}: {e}"))?;
-            if p.cell != c || TopPicture::checksum(&b) != sum {
-                return Err(format!("{rel}: not the picture listed"));
+        let d = Cell::from_token(name.trim_end_matches(".top.m7l")).filter(|c| c.level == DIR_LEVEL).ok_or(format!("{name}: not a list's name"))?;
+        let parts = crate::globe_world::top_lists(&read(&rel)?, d).map_err(|e| format!("{rel}: {e}"))?;
+        let held = dir_areas.get(&d).ok_or(format!("{rel}: not the list of a directory here"))?;
+        for (area, list) in parts {
+            // (a bare list: its directory's one area)
+            let area = match area.as_str() {
+                m7_scene::world::BARE_LIST_AREA if held.len() == 1 => held.iter().next().unwrap().clone(),
+                _ => area,
+            };
+            if !held.contains(&area) {
+                return Err(format!("{rel}: a list of {area}, which the directory does not hold"));
             }
-            seen.insert(rel);
-            pictures += 1;
+            for (c, sum) in list.pictures {
+                let rel = TopPicture::path(c, sum);
+                let b = read(&rel)?;
+                let p = TopPicture::from_bytes(&b).map_err(|e| format!("{rel}: {e}"))?;
+                if p.cell != c || TopPicture::checksum(&b) != sum {
+                    return Err(format!("{rel}: not the picture listed"));
+                }
+                seen.insert(rel);
+                pictures += 1;
+            }
         }
     }
-    // Nothing unlisted.
+    // Nothing unlisted (or, pruning, nothing unlisted left).
+    // The index, if there is one (a folder baked before it has none: `--merge-world` writes
+    // it): every directory that holds an area, nothing else.
+    let index = match std::fs::read(base.join(world::INDEX_NAME)) {
+        Ok(b) => {
+            let i = world::WorldIndex::from_bytes(&b).map_err(|e| format!("{}: {e}", world::INDEX_NAME))?;
+            if i.dirs != held_directories(&base)? {
+                return Err(format!("{}: does not name the directories here", world::INDEX_NAME));
+            }
+            ", the index naming every directory"
+        }
+        Err(_) => ", no index",
+    };
+    let mut pruned = 0;
     for level in [FAR_LEVEL, MID_LEVEL, world::TILE_LEVEL, CHUNK_LEVEL] {
         for e in std::fs::read_dir(base.join(level.to_string())).into_iter().flatten().flatten() {
             let rel = format!("{level}/{}", e.file_name().to_string_lossy());
             if !seen.contains(&rel) {
-                return Err(format!("{rel}: there, but no parent lists it"));
+                if !prune {
+                    return Err(format!("{rel}: there, but no parent lists it"));
+                }
+                std::fs::remove_file(e.path()).map_err(|err| format!("{rel}: {err}"))?;
+                pruned += 1;
             }
         }
     }
-    Ok(format!("{} directories, {} far, {} mid, {} tiles, {} chunks at low and {} at full geometry, {pictures} pictures from above, each where its parent lists it, nothing unlisted", counts[0], counts[1], counts[2], counts[3], counts[4], counts[5]))
+    Ok((format!("{} areas ({}): {} directories, {} far, {} mid, {} tiles, {} chunks at low and {} at full geometry, {pictures} pictures from above, each where its parent lists it, nothing unlisted{index}", areas.len(), areas.iter().cloned().collect::<Vec<_>>().join(", "), counts[0], counts[1], counts[2], counts[3], counts[4], counts[5]), pruned))
 }
 
 #[cfg(test)]
@@ -1190,7 +1275,7 @@ mod tests {
             eprintln!("M7_WORLD not set: skipped");
             return;
         };
-        let d = std::path::Path::new(&dir).join("f1").join(CHUNK_LEVEL.to_string());
+        let d = crate::world_fetch::version_root(std::path::Path::new(&dir)).join(CHUNK_LEVEL.to_string());
         for kind in ["low", "full"] {
             let mut ms = Vec::new();
             let mut tris = Vec::new();

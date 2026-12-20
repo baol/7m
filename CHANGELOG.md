@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- The world scene's bricks now live in one folder per map format (`v10/` at the bucket's
+  address and in the download cache), with every baked area in it: the coast road with
+  Cefalù and the Busa show together on the globe, and a jump to a place of the other area
+  takes you there on its own ground. The scene is named "World: baked bricks (in the
+  making)". For developers: `--baked-url` (and `M7_WORLD`) reads a bucket's address or a
+  folder in its `v10/`, and an address ending in `/vN` or a folder of bricks as given;
+  `7m --merge-world DIR --merge-into OUT` puts an area into a folder of other areas;
+  `7m --check-world` checks a folder of several areas; `scripts/publish-world.sh`
+  publishes one area at a time, merging the shared directories with the bucket's and
+  uploading them last, then an index of every directory (`v10/index.m7i`), which the game
+  reads first, so a newly published area shows on the globe without a new build; it reads
+  R2's listing whatever the order of its fields, and takes the keys under the names `S3_ACCESS_KEY_ID` and
+  `S3_SECRET_ACCESS_KEY` too. Bricks of the earlier layout (`f1/`) are not read.
 - Cefalù's old town no longer slows the physics: a physics step there walked every
   kerbed pavement of the old town at each look at the ground under the tyres, and now
   looks only at the ones near. Measured on the development machine, a step standing in

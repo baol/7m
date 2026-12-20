@@ -1,11 +1,16 @@
 //! The world scene's objects, fetched and kept in a cache on disk (design:
 //! `docs/world-publishing.md`; the objects: docs/superpowers/specs/2026-12-19-world-scene-design.md,
-//! 9 and 10.4). One entry point, `get`: an object's bytes by its name under `f1/`, checked.
+//! 9 and 10.4). One entry point, `get`: an object's bytes by its name under the folder of
+//! this build's map format (`v10/`, `m7_scene::world::version_folder`), checked.
 //!
-//! - The source is `M7_WORLD` (a folder holding `f1/`, or an `http(s)://` base), else a
-//!   baked world in `assets/world` (here, or beside the program: a developer's), else the
-//!   `base = URL` line of `packaging/world.txt`, compiled in.
-//! - The directories are found by name (`directories`): a bucket does not list. From the
+//! - The source is `--baked-url`, else `M7_WORLD` (a folder, or an `http(s)://` address),
+//!   else a baked world in `assets/world` (here, or beside the program: a developer's), else
+//!   the `base = URL` line of `packaging/world.txt`, compiled in. A bucket's base or a folder
+//!   holding `v10/` is read in its `v10/`; an address ending in `/vN`, or a folder holding
+//!   `5/` itself, is read as given (`version_url`, `version_root`). Every area of the format
+//!   is in that one folder.
+//! - The directories are found by name (`directories`): a bucket does not list. The folder's
+//!   index (`index.m7i`, `m7_scene::world::WorldIndex`) names them all; without one, from the
 //!   places the game knows to be in the world (`seeds`), each one's level-5 cell, then the
 //!   neighbours of every directory found, a neighbour that is not there answering 404.
 //! - From a folder: read as it is (the bake checked it), nothing copied.
@@ -28,8 +33,7 @@
 use m7_scene::s2cell::Cell;
 use std::path::PathBuf;
 
-/// The format generation this build reads (`<base>/f1/...`).
-pub const GENERATION: &str = "f1";
+use m7_scene::world::{is_version_folder, version_folder};
 
 /// `packaging/world.txt`: the bucket's base, when there is one.
 const LIST: &str = include_str!("../../../packaging/world.txt");
@@ -45,8 +49,8 @@ pub const DOWNLOADS: usize = 4;
 /// geometry); this only stops a wrong answer from filling memory.
 const MAX_OBJECT: u64 = 64 << 20;
 
-/// An object's bytes by its name under `f1/` (`13/<token>.<sum>.m7t`, ...), checked; from
-/// the source of this run.
+/// An object's bytes by its name under the version folder (`13/<token>.<sum>.m7t`, ...),
+/// checked; from the source of this run.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn get(rel: &str) -> Result<Vec<u8>, String> {
     fetcher()?.get(rel)
@@ -69,7 +73,7 @@ pub fn source() -> Option<Source> {
 }
 
 /// A baked world beside the game: `assets/world` here, or next to (or above) the program,
-/// the first holding `f1/5`.
+/// the first holding `v10/5`; its `v10`.
 #[cfg(not(target_arch = "wasm32"))]
 fn local_world() -> Option<PathBuf> {
     let mut c = vec![PathBuf::from("assets/world")];
@@ -82,11 +86,35 @@ fn local_world() -> Option<PathBuf> {
         );
     }
     c.into_iter()
-        .find(|p| p.join(GENERATION).join("5").is_dir())
+        .map(|p| p.join(version_folder()))
+        .find(|p| p.join("5").is_dir())
 }
 
-/// The folder holding the `f1/` this run reads: the source's when it is a folder, the cache
-/// when it is a download.
+/// The version folder a local folder names: itself when it holds `5/` or its name is a
+/// format's (`v10`), else its folder of this build's format (`DIR/v10`).
+pub fn version_root(p: &std::path::Path) -> PathBuf {
+    let named = p
+        .file_name()
+        .is_some_and(|n| is_version_folder(&n.to_string_lossy()));
+    if named || p.join("5").is_dir() {
+        p.to_path_buf()
+    } else {
+        p.join(version_folder())
+    }
+}
+
+/// The version folder an address names: itself when its last part is a format's folder
+/// (`.../v10`), else its folder of this build's format (a bucket's base: `BASE/v10`).
+pub fn version_url(base: &str) -> String {
+    let b = base.trim().trim_end_matches('/');
+    match b.rsplit('/').next().is_some_and(is_version_folder) {
+        true => b.to_string(),
+        false => format!("{b}/{}", version_folder()),
+    }
+}
+
+/// The version folder this run reads: the source's when it is a folder, the cache's when
+/// it is a download.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn home() -> Option<PathBuf> {
     fetcher().ok().map(|f| f.home())
@@ -123,10 +151,13 @@ pub fn directories() -> Result<Vec<(Cell, Vec<u8>)>, String> {
 #[cfg(not(target_arch = "wasm32"))]
 pub fn ready() -> bool {
     fetcher().is_ok_and(|f| match f.source() {
-        Source::Folder(root) => root.join(GENERATION).join("5").is_dir(),
-        Source::Http(_) => seeds()
-            .iter()
-            .any(|s| f.has(&directory_name(Cell::of_latlon(s[0], s[1], 5)))),
+        Source::Folder(root) => root.join("5").is_dir(),
+        Source::Http(_) => {
+            f.has(m7_scene::world::INDEX_NAME)
+                || seeds()
+                    .iter()
+                    .any(|s| f.has(&directory_name(Cell::of_latlon(s[0], s[1], 5))))
+        }
     })
 }
 
@@ -139,7 +170,7 @@ pub fn seeds() -> Vec<[f64; 2]> {
         .collect()
 }
 
-/// A directory's name under `f1/`.
+/// A directory's name under the version folder.
 pub fn directory_name(c: Cell) -> String {
     format!("{}/{}.m7t", c.level, c.token())
 }
@@ -148,7 +179,7 @@ pub fn directory_name(c: Cell) -> String {
 fn fetcher() -> Result<&'static Fetcher, String> {
     static F: std::sync::OnceLock<Result<Fetcher, String>> = std::sync::OnceLock::new();
     F.get_or_init(|| {
-        let source = source().ok_or("no world: set M7_WORLD to a folder holding f1/ or to an http(s) base, or put a baked world in assets/world (packaging/world.txt names no bucket)")?;
+        let source = source().ok_or("no world: set M7_WORLD to a baked folder or to an http(s) address, or put a baked world in assets/world (packaging/world.txt names no bucket)")?;
         Ok(Fetcher::new(source, crate::paths::dirs().data.join("scenes").join("world"), CACHE_LIMIT))
     })
     .as_ref()
@@ -193,7 +224,7 @@ pub use no_store::*;
 #[allow(unused_imports)] // (as `get` above: called by the world store once the branches meet)
 pub use web::{get, is_pending};
 
-/// An object's name under `f1/`, checked.
+/// An object's name under the version folder, checked.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Name {
     pub level: u8,
@@ -222,12 +253,23 @@ pub enum ObjKind {
     /// `5/<token>.top.m7l`: the pictures of a directory's cells (a fixed name, as the
     /// directory's).
     TopList,
+    /// `index.m7i`: every directory of the folder (`m7_scene::world::WorldIndex`; a fixed
+    /// name, as a directory's).
+    Index,
 }
 
 impl Name {
     /// `<level>/<token>[.<sum>][.<kind>].<ext>`, nothing else: no other folder, no `..`.
     pub fn parse(rel: &str) -> Result<Name, String> {
         let bad = || format!("{rel:?} is not a world object's name");
+        if rel == m7_scene::world::INDEX_NAME {
+            return Ok(Name {
+                level: 0,
+                token: "index".into(),
+                sum: None,
+                kind: ObjKind::Index,
+            });
+        }
         let (level, file) = rel.split_once('/').ok_or_else(bad)?;
         let level: u8 = match level {
             "5" | "9" | "11" | "13" | "15" => level.parse().unwrap(),
@@ -282,7 +324,7 @@ fn sealed_sum(b: &[u8]) -> Option<u64> {
 /// A picture object (`.m7m`) ends with its checksum; a scene object (`.m7t`) is checked
 /// inside, on the scene file it holds; a picture from above and a list of them end with
 /// theirs. A directory's name and a list's carry no checksum: they are only checked to be
-/// whole.
+/// whole, with every area's part in them (`m7_scene::world::AreaParts`).
 pub fn verify(name: &Name, bytes: &[u8]) -> Result<(), String> {
     let sealed_as = |magic: &[u8]| {
         bytes
@@ -291,11 +333,33 @@ pub fn verify(name: &Name, bytes: &[u8]) -> Result<(), String> {
             .flatten()
     };
     let got = match name.kind {
-        ObjKind::Directory | ObjKind::Tile => m7_scene::world::object_scene_file(bytes)
+        ObjKind::Tile => m7_scene::world::object_scene_file(bytes)
             .ok()
             .and_then(|f| sealed_sum(&f)),
+        ObjKind::Directory | ObjKind::TopList => {
+            // (a bare one, an area's first bake's, is its area's one part)
+            let bare = !bytes.starts_with(m7_scene::world::AREAS_MAGIC);
+            let parts = m7_scene::world::AreaParts::any(bytes)
+                .map_err(|e| format!("damaged or truncated ({e})"))?;
+            for (area, part) in &parts.parts {
+                let whole = match name.kind {
+                    ObjKind::Directory => m7_scene::world::object_scene_file(part)
+                        .ok()
+                        .and_then(|f| sealed_sum(&f))
+                        .is_some(),
+                    _ => m7_scene::topview::TopList::from_bytes(part).is_ok(),
+                };
+                if !whole {
+                    return Err(format!("damaged or truncated (the part of {area})"));
+                }
+            }
+            match (bare, name.kind) {
+                (true, ObjKind::Directory) => m7_scene::world::object_scene_file(bytes).ok().and_then(|f| sealed_sum(&f)),
+                _ => sealed_sum(bytes),
+            }
+        }
+        ObjKind::Index => m7_scene::world::WorldIndex::from_bytes(bytes).ok().and_then(|_| sealed_sum(bytes)),
         ObjKind::Top => sealed_as(m7_scene::topview::MAGIC),
-        ObjKind::TopList => sealed_as(m7_scene::topview::LIST_MAGIC),
         _ => sealed_as(m7_scene::meshfile::MAGIC),
     };
     match (got, name.sum) {
@@ -310,19 +374,21 @@ pub fn verify(name: &Name, bytes: &[u8]) -> Result<(), String> {
 /// Where the objects come from.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Source {
-    /// A folder holding `f1/`.
+    /// A version folder on this disk (holding `5/`, `9/`, ...).
     Folder(PathBuf),
-    /// An `http(s)://` base holding `f1/`.
+    /// The `http(s)://` address of a version folder.
     Http(String),
 }
 
-/// The source: `M7_WORLD` when set (a folder or an `http(s)://` base), else `local` (a
-/// baked world beside the game), else the `base = URL` line of `packaging/world.txt`.
-pub fn choose_source(env: Option<&str>, local: Option<PathBuf>, list: &str) -> Option<Source> {
-    let http = |s: &str| Source::Http(s.trim_end_matches('/').to_string());
-    match env.map(str::trim).filter(|s| !s.is_empty()) {
+/// The source: `given` when set (`--baked-url`, else `M7_WORLD`: a folder or an
+/// `http(s)://` address), else `local` (a baked world beside the game: its version folder),
+/// else the `base = URL` line of `packaging/world.txt`; an address or a folder in its
+/// version folder (`version_url`, `version_root`).
+pub fn choose_source(given: Option<&str>, local: Option<PathBuf>, list: &str) -> Option<Source> {
+    let http = |s: &str| Source::Http(version_url(s));
+    match given.map(str::trim).filter(|s| !s.is_empty()) {
         Some(s) if s.starts_with("http://") || s.starts_with("https://") => Some(http(s)),
-        Some(s) => Some(Source::Folder(PathBuf::from(s))),
+        Some(s) => Some(Source::Folder(version_root(std::path::Path::new(s)))),
         None if local.is_some() => local.map(Source::Folder),
         None => list
             .lines()
@@ -352,7 +418,8 @@ mod native {
     /// Downloads and the cache. One per run (`get`); the tests make their own.
     pub struct Fetcher {
         source: Source,
-        /// Holds `f1/` (`<user data>/scenes/world`).
+        /// The cache's version folder (`<user data>/scenes/world/v10`): one folder per
+        /// format, so a game of another format keeps its own.
         cache: PathBuf,
         /// Bytes the cache is kept under.
         limit: u64,
@@ -391,7 +458,9 @@ mod native {
     }
 
     impl Fetcher {
+        /// `cache`: the folder holding the cache's version folders.
         pub fn new(source: Source, cache: PathBuf, limit: u64) -> Fetcher {
+            let cache = cache.join(version_folder());
             let tls = ureq::tls::TlsConfig::builder()
                 .provider(ureq::tls::TlsProvider::Rustls)
                 .root_certs(ureq::tls::RootCerts::WebPki)
@@ -415,18 +484,18 @@ mod native {
             }
         }
 
-        /// An object's bytes by its name under `f1/`, checked.
+        /// An object's bytes by its name under the version folder, checked.
         pub fn get(&self, rel: &str) -> Result<Vec<u8>, String> {
             let name = Name::parse(rel)?;
             let base = match &self.source {
                 // (the bake's folder, checked when it was written: not inflated again here)
                 Source::Folder(root) => {
-                    return std::fs::read(root.join(GENERATION).join(rel))
+                    return std::fs::read(root.join(rel))
                         .map_err(|e| format!("{rel}: {e}"))
                 }
                 Source::Http(base) => base,
             };
-            let file = self.cache.join(GENERATION).join(rel);
+            let file = self.cache.join(rel);
             // (a fixed name: asked once a run, with the ETag it was last given)
             if name.sum.is_none() {
                 return self.directory(base, rel, &name, &file);
@@ -448,7 +517,7 @@ mod native {
             &self.source
         }
 
-        /// The folder holding the `f1/` this reads: the source's, or the cache.
+        /// The version folder this reads: the source's, or the cache's.
         pub fn home(&self) -> PathBuf {
             match &self.source {
                 Source::Folder(root) => root.clone(),
@@ -458,7 +527,7 @@ mod native {
 
         /// Whether an object is at hand without the network.
         pub fn has(&self, rel: &str) -> bool {
-            self.home().join(GENERATION).join(rel).is_file()
+            self.home().join(rel).is_file()
         }
 
         /// The last `n` bytes of an object: of its file when it is at hand, else asked of
@@ -467,7 +536,7 @@ mod native {
         pub fn tail(&self, rel: &str, n: usize) -> Result<Vec<u8>, String> {
             use std::io::{Read, Seek, SeekFrom};
             Name::parse(rel)?;
-            let file = self.home().join(GENERATION).join(rel);
+            let file = self.home().join(rel);
             match std::fs::File::open(&file) {
                 Ok(mut f) => {
                     let len = f.metadata().map_err(|e| format!("{rel}: {e}"))?.len();
@@ -481,7 +550,7 @@ mod native {
                 Err(e) => match &self.source {
                     Source::Folder(_) => Err(format!("{rel}: {e}")),
                     Source::Http(base) => {
-                        let url = format!("{base}/{GENERATION}/{rel}");
+                        let url = format!("{base}/{rel}");
                         let mut last = String::new();
                         for k in 0..=self.waits.len() {
                             if k > 0 {
@@ -536,7 +605,7 @@ mod native {
         /// came from the cache): the directories in the cache, as found before.
         pub fn directories(&self, seeds: &[[f64; 2]]) -> Result<Vec<(Cell, Vec<u8>)>, String> {
             use std::collections::{BTreeMap, BTreeSet};
-            let dir = self.home().join(GENERATION).join("5");
+            let dir = self.home().join("5");
             let in_folder = |found: &mut BTreeMap<Cell, Vec<u8>>| {
                 for e in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
                     let name = e.file_name().to_string_lossy().to_string();
@@ -556,6 +625,38 @@ mod native {
                     true => Err(format!("{}: no directory", dir.display())),
                     false => Ok(found.into_iter().collect()),
                 };
+            }
+            // The folder's index names them all (a new area's too); without one (a folder
+            // published before it), the walk from the seeds below.
+            match self.get(m7_scene::world::INDEX_NAME).and_then(|b| m7_scene::world::WorldIndex::from_bytes(&b)) {
+                Ok(index) => {
+                    let got: Vec<(Cell, Result<Vec<u8>, String>)> = std::thread::scope(|sc| {
+                        let asks: Vec<_> = index
+                            .dirs
+                            .iter()
+                            .map(|&c| sc.spawn(move || (c, self.get(&directory_name(c)))))
+                            .collect();
+                        asks.into_iter().map(|h| h.join().unwrap()).collect()
+                    });
+                    let mut first_error = None;
+                    for (c, r) in got {
+                        match r {
+                            Ok(b) => {
+                                found.insert(c, b);
+                            }
+                            Err(e) => {
+                                bevy::log::warn!("world: {e}: a directory the index names, left out");
+                                first_error = first_error.or(Some(e));
+                            }
+                        }
+                    }
+                    return match found.is_empty() {
+                        true => Err(first_error.unwrap_or_else(|| "the world's index names no directory".into())),
+                        false => Ok(found.into_iter().collect()),
+                    };
+                }
+                Err(e) if e.contains("HTTP 404") => {}
+                Err(e) => bevy::log::warn!("world: its index: {e}; its directories are looked for by place"),
             }
             let mut asked: BTreeSet<Cell> = BTreeSet::new();
             let mut wave: Vec<Cell> = Vec::new();
@@ -684,7 +785,7 @@ mod native {
             name: &Name,
             tag: Option<&str>,
         ) -> Result<Got, String> {
-            let url = format!("{base}/{GENERATION}/{rel}");
+            let url = format!("{base}/{rel}");
             let mut last = String::new();
             for k in 0..=self.waits.len() {
                 if k > 0 {
@@ -800,12 +901,12 @@ mod native {
             }
         }
 
-        /// The cache's objects: (name under `f1/`, path, size, last used). `.part` files
+        /// The cache's objects: (name under the version folder, path, size, last used). `.part` files
         /// an hour old are left over from a run that stopped and are deleted.
         fn files(&self) -> Vec<(String, PathBuf, u64, SystemTime)> {
-            let root = self.cache.join(GENERATION);
+            let root = &self.cache;
             let mut out = Vec::new();
-            for level in std::fs::read_dir(&root).into_iter().flatten().flatten() {
+            for level in std::fs::read_dir(root).into_iter().flatten().flatten() {
                 for e in std::fs::read_dir(level.path())
                     .into_iter()
                     .flatten()
@@ -918,7 +1019,7 @@ mod web {
                 Some(Slot::Failed(e)) => return Err(e),
                 Some(Slot::Pending) => {}
                 None => {
-                    let (rel, url) = (rel.to_string(), format!("{base}/{GENERATION}/{rel}"));
+                    let (rel, url) = (rel.to_string(), format!("{base}/{rel}"));
                     wasm_bindgen_futures::spawn_local(async move {
                         let got = fetch(&url).await.and_then(|b| verify(&name, &b).map(|_| b));
                         let slot = match got {
@@ -956,6 +1057,7 @@ mod web {
 mod tests {
     use super::*;
     use m7_scene::format::fnv1a;
+    use m7_scene::world::AreaParts;
     use std::collections::{HashMap, VecDeque};
     use std::io::{Read, Write};
     use std::sync::atomic::{AtomicBool, Ordering};
@@ -992,7 +1094,7 @@ mod tests {
         fn start() -> Server {
             Server::serving(None)
         }
-        /// Also serving the files of `root` (a folder holding `f1/`) where no route is set.
+        /// Also serving the files of `root` (a base: a folder holding `v10/`) where no route is set.
         fn serving(root: Option<PathBuf>) -> Server {
             let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
             let base = format!("http://{}", listener.local_addr().unwrap());
@@ -1022,14 +1124,14 @@ mod tests {
             self.routes
                 .lock()
                 .unwrap()
-                .insert(format!("/f1/{rel}"), replies.iter().cloned().collect());
+                .insert(format!("/{}/{rel}", vf()), replies.iter().cloned().collect());
         }
         fn hits(&self, rel: &str) -> usize {
             self.log
                 .lock()
                 .unwrap()
                 .hits
-                .get(&format!("/f1/{rel}"))
+                .get(&format!("/{}/{rel}", vf()))
                 .copied()
                 .unwrap_or(0)
         }
@@ -1124,6 +1226,11 @@ mod tests {
         log.lock().unwrap().open -= 1;
     }
 
+    /// The version folder's name.
+    fn vf() -> String {
+        version_folder()
+    }
+
     /// A fresh folder for one test (under the system's temporary folder).
     fn scratch(name: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("m7-world-fetch-{}-{name}", std::process::id()));
@@ -1133,7 +1240,7 @@ mod tests {
     }
     fn fetcher(server: &Server, cache: &std::path::Path, limit: u64) -> Fetcher {
         let mut f = Fetcher::new(
-            Source::Http(server.base.clone()),
+            Source::Http(format!("{}/{}", server.base, vf())),
             cache.to_path_buf(),
             limit,
         );
@@ -1194,7 +1301,7 @@ mod tests {
         let scene = sealed(format!("M7SCENE\0 directory {tag}").as_bytes());
         (
             "5/1234.m7t".to_string(),
-            m7_scene::world::object_bytes(&scene),
+            AreaParts::one("busa", m7_scene::world::object_bytes(&scene)).to_bytes(),
         )
     }
 
@@ -1281,6 +1388,14 @@ mod tests {
         let k = d.len() - 2;
         d[k] ^= 0x40;
         assert!(verify(&n, &d).is_err());
+        // A directory's part damaged inside, though the whole is sealed again: refused.
+        let mut part = AreaParts::from_bytes(&b).unwrap();
+        let k = part.parts[0].1.len() - 3;
+        part.parts[0].1[k] ^= 1;
+        assert!(verify(&n, &part.to_bytes()).is_err());
+        // A directory of the old form (one world object, no areas): refused.
+        let old = m7_scene::world::object_bytes(&sealed(b"M7SCENE\0 old directory"));
+        assert!(verify(&n, &old).is_err());
     }
 
     /// A picture from above and a directory's list of them, as `m7_scene::topview` writes
@@ -1300,7 +1415,10 @@ mod tests {
         };
         (
             (TopPicture::path(tile, sum), picture),
-            (TopList::path(tile.parent(5)), list.to_bytes()),
+            (
+                TopList::path(tile.parent(5)),
+                AreaParts::one("busa", list.to_bytes()).to_bytes(),
+            ),
         )
     }
 
@@ -1374,20 +1492,24 @@ mod tests {
         assert!(f.tail("11/../x", 12).is_err(), "only objects' names");
         // A folder: its files' ends.
         let root = scratch("tail-folder");
-        std::fs::create_dir_all(root.join("f1/11")).unwrap();
-        std::fs::write(root.join("f1").join(&m), &mb).unwrap();
-        let folder = Fetcher::new(Source::Folder(root.clone()), scratch("tail-none"), BIG);
+        std::fs::create_dir_all(root.join(vf()).join("11")).unwrap();
+        std::fs::write(root.join(vf()).join(&m), &mb).unwrap();
+        let folder = Fetcher::new(Source::Folder(root.join(vf())), scratch("tail-none"), BIG);
         assert_eq!(folder.tail(&m, 12).unwrap(), mb[mb.len() - 12..]);
         assert!(folder.tail(&gone, 12).is_err());
         assert!(folder.has(&m) && !folder.has(&gone));
-        assert_eq!(folder.home(), root);
-        assert_eq!(f.home(), cache);
+        assert_eq!(folder.home(), root.join(vf()));
+        // (the cache keeps one folder per format)
+        assert_eq!(f.home(), cache.join(vf()));
     }
 
     /// A directory's object for a cell, and its name.
     fn directory_of(c: Cell) -> (String, Vec<u8>) {
         let scene = sealed(format!("M7SCENE\0 directory of {c}").as_bytes());
-        (directory_name(c), m7_scene::world::object_bytes(&scene))
+        (
+            directory_name(c),
+            AreaParts::one("busa", m7_scene::world::object_bytes(&scene)).to_bytes(),
+        )
     }
 
     #[test]
@@ -1428,8 +1550,8 @@ mod tests {
         let asked: usize = server.log.lock().unwrap().hits.values().sum();
         assert_eq!(
             asked,
-            3 + 9,
-            "the three, and their nine neighbours that are not there"
+            1 + 3 + 9,
+            "the index (not there), the three, and their nine neighbours that are not there"
         );
         // A second run with the network gone: the same three, from the cache, with no
         // neighbour waited for.
@@ -1447,17 +1569,17 @@ mod tests {
         assert!(again.directories(&[]).is_err());
         // A folder: the directories in it.
         let root = scratch("dirs-folder");
-        std::fs::create_dir_all(root.join("f1/5")).unwrap();
+        std::fs::create_dir_all(root.join(vf()).join("5")).unwrap();
         for d in [a, far] {
             let (name, bytes) = directory_of(d);
-            std::fs::write(root.join("f1").join(name), bytes).unwrap();
+            std::fs::write(root.join(vf()).join(name), bytes).unwrap();
         }
         std::fs::write(
-            root.join("f1/5").join(format!("{}.top.m7l", a.token())),
+            root.join(vf()).join("5").join(format!("{}.top.m7l", a.token())),
             b"a list, not a directory",
         )
         .unwrap();
-        let folder = Fetcher::new(Source::Folder(root), scratch("dirs-none"), BIG);
+        let folder = Fetcher::new(Source::Folder(root.join(vf())), scratch("dirs-none"), BIG);
         let found = folder.directories(&[]).unwrap();
         assert_eq!(found.iter().map(|d| d.0).collect::<Vec<_>>(), [a, far]);
     }
@@ -1493,39 +1615,91 @@ mod tests {
         assert!(!g.out_of_date());
     }
 
+    /// With the folder's index, every directory it names is read, one far from every seed
+    /// too (a new area's), and no neighbour is asked for; the seeds are not needed. A
+    /// damaged index is not used: the walk from the seeds instead.
+    #[test]
+    fn the_index_names_the_directories() {
+        let far_away = Cell::of_latlon(-33.9, 18.4, 5);
+        let busa = Cell::of_latlon(45.885, 10.842, 5);
+        let server = Server::start();
+        for c in [far_away, busa] {
+            let (name, bytes) = directory_of(c);
+            server.put(&name, &[Reply::Body(bytes, Some("\"v1\"".into()))]);
+        }
+        let index = m7_scene::world::WorldIndex { dirs: vec![far_away, busa] }.to_bytes();
+        server.put(m7_scene::world::INDEX_NAME, &[Reply::Body(index.clone(), Some("\"i1\"".into()))]);
+        let f = fetcher(&server, &scratch("dirs-index"), BIG);
+        let mut want = vec![far_away, busa];
+        want.sort();
+        let found = f.directories(&[]).unwrap();
+        assert_eq!(found.iter().map(|d| d.0).collect::<Vec<_>>(), want);
+        for c in busa.neighbours().into_iter().flatten() {
+            assert_eq!(server.hits(&directory_name(c)), 0, "a neighbour asked for");
+        }
+        // A damaged index: the seeds' walk finds the Busa's.
+        let other = Server::start();
+        let (name, bytes) = directory_of(busa);
+        other.put(&name, &[Reply::Body(bytes, Some("\"v1\"".into()))]);
+        other.put(m7_scene::world::INDEX_NAME, &[Reply::Body(index[..index.len() - 1].to_vec(), None)]);
+        let g = fetcher(&other, &scratch("dirs-bad-index"), BIG);
+        let found = g.directories(&[[45.885, 10.842]]).unwrap();
+        assert_eq!(found.iter().map(|d| d.0).collect::<Vec<_>>(), [busa]);
+    }
+
     #[test]
     fn the_source_is_m7_world_then_the_list() {
+        let v = vf();
         let list = "# comment\nbase = https://bucket.example/world/\n";
-        // A baked world beside the game comes before the bucket, after `M7_WORLD`.
-        let local = Some(PathBuf::from("assets/world"));
+        // A baked world beside the game (its version folder) comes before the bucket, after
+        // `--baked-url` and `M7_WORLD`.
+        let local = Some(PathBuf::from("assets/world").join(&v));
         assert_eq!(
             choose_source(None, local.clone(), list),
-            Some(Source::Folder(PathBuf::from("assets/world")))
+            Some(Source::Folder(PathBuf::from("assets/world").join(&v)))
         );
+        // A bucket's base: read in its version folder; a version folder: as given.
         assert_eq!(
             choose_source(Some("http://127.0.0.1:8000"), local, list),
-            Some(Source::Http("http://127.0.0.1:8000".into()))
+            Some(Source::Http(format!("http://127.0.0.1:8000/{v}")))
         );
         assert_eq!(
             choose_source(None, None, list),
-            Some(Source::Http("https://bucket.example/world".into()))
+            Some(Source::Http(format!("https://bucket.example/world/{v}")))
         );
         assert_eq!(
-            choose_source(Some("http://127.0.0.1:8000"), None, list),
-            Some(Source::Http("http://127.0.0.1:8000".into()))
+            choose_source(Some("https://b.example/v9/"), None, list),
+            Some(Source::Http("https://b.example/v9".into()))
         );
+        assert_eq!(
+            choose_source(Some(&format!("https://b.example/{v}")), None, list),
+            Some(Source::Http(format!("https://b.example/{v}")))
+        );
+        // A folder: as given when it holds `5/` or is named as a version folder, else its
+        // version folder.
         assert_eq!(
             choose_source(Some("/some/folder"), None, list),
-            Some(Source::Folder(PathBuf::from("/some/folder")))
+            Some(Source::Folder(PathBuf::from("/some/folder").join(&v)))
+        );
+        assert_eq!(
+            choose_source(Some("/some/folder/v9"), None, list),
+            Some(Source::Folder(PathBuf::from("/some/folder/v9")))
+        );
+        let holds = scratch("source-holds-5");
+        std::fs::create_dir_all(holds.join("5")).unwrap();
+        assert_eq!(
+            choose_source(Some(holds.to_str().unwrap()), None, list),
+            Some(Source::Folder(holds.clone()))
         );
         assert_eq!(
             choose_source(Some(""), None, list),
-            Some(Source::Http("https://bucket.example/world".into()))
+            Some(Source::Http(format!("https://bucket.example/world/{v}")))
         );
         assert_eq!(
             choose_source(None, None, "# no base yet\n# base = https://x\n"),
             None
         );
+        let _ = std::fs::remove_dir_all(holds);
     }
 
     #[test]
@@ -1539,10 +1713,10 @@ mod tests {
         let f = fetcher(&s, &cache, BIG);
         assert_eq!(f.get(&t).unwrap(), tb);
         assert_eq!(f.get(&m).unwrap(), mb);
-        assert_eq!(std::fs::read(cache.join("f1").join(&t)).unwrap(), tb);
+        assert_eq!(std::fs::read(cache.join(vf()).join(&t)).unwrap(), tb);
         assert_eq!(
             files(&cache),
-            vec![format!("f1/{t}"), format!("f1/{m}")],
+            vec![format!("{}/{t}", vf()), format!("{}/{m}", vf())],
             "nothing but the objects (no .part left)"
         );
         // Asked again, in this run and the next: from the cache, the network not asked.
@@ -1590,7 +1764,7 @@ mod tests {
         assert_eq!(s.hits(&t), 2);
         let e = f.get(&m).unwrap_err();
         assert_eq!(s.hits(&m), 3, "three tries: {e}");
-        assert_eq!(files(&cache), vec![format!("f1/{t}")]);
+        assert_eq!(files(&cache), vec![format!("{}/{t}", vf())]);
         // Failed, then asked again: tried again.
         assert!(f.get(&m).is_err());
         assert_eq!(s.hits(&m), 6);
@@ -1649,7 +1823,7 @@ mod tests {
         let (_, db2) = directory("b");
         s.put(&d, &[Reply::Body(db2.clone(), Some("\"v2\"".into()))]);
         assert_eq!(fetcher(&s, &cache, BIG).get(&d).unwrap(), db2);
-        assert_eq!(std::fs::read(cache.join("f1").join(&d)).unwrap(), db2);
+        assert_eq!(std::fs::read(cache.join(vf()).join(&d)).unwrap(), db2);
         // A damaged directory is refused and the cached one kept.
         let mut bad = db2.clone();
         let k = bad.len() - 2;
@@ -1680,7 +1854,7 @@ mod tests {
         for (k, (rel, _)) in objs[..4].iter().enumerate() {
             let file = std::fs::File::options()
                 .append(true)
-                .open(cache.join("f1").join(rel))
+                .open(cache.join(vf()).join(rel))
                 .unwrap();
             file.set_modified(std::time::SystemTime::now() - day * (10 - k as u32))
                 .unwrap();
@@ -1691,7 +1865,7 @@ mod tests {
         f.get(&objs[4].0).unwrap();
         f.get(&objs[5].0).unwrap();
         let have = files(&cache);
-        let kept = |k: usize| have.contains(&format!("f1/{}", objs[k].0));
+        let kept = |k: usize| have.contains(&format!("{}/{}", vf(), objs[k].0));
         assert!(kept(0), "used in this run: spared although the oldest");
         assert!(!kept(1) && !kept(2), "the oldest unused ones went");
         assert!(kept(4) && kept(5));
@@ -1707,7 +1881,7 @@ mod tests {
             .map(|k| mesh(&format!("{k}{}", "y".repeat(2000)), "low", 15))
             .collect();
         for (rel, b) in &objs {
-            let p = root.join("f1").join(rel);
+            let p = root.join(vf()).join(rel);
             std::fs::create_dir_all(p.parent().unwrap()).unwrap();
             std::fs::write(p, b).unwrap();
         }
@@ -1745,17 +1919,17 @@ mod tests {
     }
 
     #[test]
-    fn a_folder_source_reads_its_f1_as_it_is() {
+    fn a_folder_source_reads_its_version_folder_as_it_is() {
         let root = scratch("folder");
         let (t, tb) = tile("a");
         let (m, mb) = mesh("a", "low", 15);
         for (rel, b) in [(&t, &tb), (&m, &mb)] {
-            let p = root.join("f1").join(rel);
+            let p = root.join(vf()).join(rel);
             std::fs::create_dir_all(p.parent().unwrap()).unwrap();
             std::fs::write(p, b).unwrap();
         }
         let cache = scratch("folder-cache");
-        let f = Fetcher::new(Source::Folder(root.clone()), cache.clone(), BIG);
+        let f = Fetcher::new(Source::Folder(root.join(vf())), cache.clone(), BIG);
         assert_eq!(f.get(&t).unwrap(), tb);
         assert_eq!(f.get(&m).unwrap(), mb);
         assert!(
@@ -1769,7 +1943,7 @@ mod tests {
         // as it is, not inflated and checked again on every read.
         let mut bad = mb.clone();
         bad[10] ^= 1;
-        std::fs::write(root.join("f1").join(&m), &bad).unwrap();
+        std::fs::write(root.join(vf()).join(&m), &bad).unwrap();
         assert_eq!(f.get(&m).unwrap(), bad);
     }
 
@@ -1784,7 +1958,7 @@ mod tests {
             eprintln!("M7_WORLD_BAKED not set: skipped");
             return;
         };
-        let objects: Vec<String> = files(&dir.join(GENERATION));
+        let objects: Vec<String> = files(&dir.join(vf()));
         assert!(!objects.is_empty());
         let mut s = Server::serving(Some(dir.clone()));
         let cache = scratch("baked");
@@ -1806,21 +1980,21 @@ mod tests {
         });
         let t_get = t0.elapsed().as_secs_f64();
         assert_eq!(
-            files(&cache.join(GENERATION)),
+            files(&cache.join(vf())),
             objects,
             "every object cached, nothing else"
         );
         for rel in &objects {
             assert!(
-                std::fs::read(cache.join(GENERATION).join(rel)).unwrap()
-                    == std::fs::read(dir.join(GENERATION).join(rel)).unwrap(),
+                std::fs::read(cache.join(vf()).join(rel)).unwrap()
+                    == std::fs::read(dir.join(vf()).join(rel)).unwrap(),
                 "{rel}"
             );
         }
         // The checking alone, by kind.
         let mut by: HashMap<&str, (usize, f64)> = HashMap::new();
         for rel in &objects {
-            let b = std::fs::read(dir.join(GENERATION).join(rel)).unwrap();
+            let b = std::fs::read(dir.join(vf()).join(rel)).unwrap();
             let n = Name::parse(rel).unwrap();
             let t = std::time::Instant::now();
             verify(&n, &b).unwrap();

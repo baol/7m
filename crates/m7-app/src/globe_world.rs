@@ -3,8 +3,10 @@
 //!
 //! The world is laid out the same in a baked folder, in the bucket and in the cache
 //! (docs/superpowers/specs/2026-12-19-world-scene-design.md, 10.4; written by
-//! `7m --bake-world`): `f1/5/<token>.m7t` are the directories, each listing its far
-//! objects, which list their mids, which list their tiles. Following the lists is how
+//! `7m --bake-world`), in a version folder (`v10/`): `5/<token>.m7t` are the directories,
+//! one part in each for every area reaching its cell (`m7_scene::world::AreaParts`), each
+//! part listing that area's far objects, which list their mids, which list their tiles.
+//! Every area of the folder is listed. Following the lists is how
 //! anything knows what exists; nothing here looks at a file's name to learn it.
 //!
 //! It is read through a [`Reader`]: a folder ([`Folder`]), or this run's source ([`Run`]:
@@ -28,7 +30,7 @@ use m7_scene::world::TILE_LEVEL;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
-/// Where the world's objects are read from. Names are under `f1/`.
+/// Where the world's objects are read from. Names are under the version folder.
 pub trait Reader: Send + Sync {
     /// The directories that exist, with their objects' bytes.
     fn directories(&self) -> Result<Vec<(Cell, Vec<u8>)>, String>;
@@ -40,18 +42,18 @@ pub trait Reader: Send + Sync {
     fn has(&self, rel: &str) -> bool;
     /// Whether an object that is not on this disk can be fetched.
     fn fetches(&self) -> bool;
-    /// The folder holding the `f1/` on this disk, if any.
+    /// The version folder on this disk, if any.
     fn home(&self) -> Option<PathBuf>;
     /// What it is, in words.
     fn name(&self) -> String;
 }
 
-/// A folder holding `f1/`: a bake's.
+/// A version folder (holding `5/`, `9/`, ...): a bake's.
 pub struct Folder(pub PathBuf);
 
 impl Folder {
     fn file(&self, rel: &str) -> PathBuf {
-        self.0.join("f1").join(rel)
+        self.0.join(rel)
     }
 }
 
@@ -190,7 +192,7 @@ pub struct Listing {
     pub unread: Vec<String>,
 }
 
-/// A tile's name under `f1/`.
+/// A tile's name under the version folder.
 pub fn tile_name(c: Cell, sum: u64) -> String {
     format!("{}/{}.{sum:016x}.m7t", c.level, c.token())
 }
@@ -211,16 +213,41 @@ pub fn children_at_end(reader: &dyn Reader, rel: &str, n: usize) -> Result<Vec<u
         .collect())
 }
 
-/// A directory: the scene file inside its object.
-fn directory(object: &[u8], cell: Cell) -> Result<m7_scene::Scene, String> {
-    let file = m7_scene::world::object_scene_file(object)?;
-    let scene = m7_scene::Scene::from_bytes(&file)?;
-    match &scene.world.tile {
-        Some(t) if (t.face, t.level, t.i, t.j) == (cell.face, cell.level, cell.i, cell.j) => {
-            Ok(scene)
+/// A directory's parts, one per area (`m7_scene::world::AreaParts`): each the scene file
+/// inside its world object, of the directory's cell and of the area its part is named by.
+/// A bare directory (one area's, as an area's first bake wrote it) is read as its area's
+/// one part (`AreaParts::any`).
+pub fn directory_parts(object: &[u8], cell: Cell) -> Result<Vec<(String, m7_scene::Scene)>, String> {
+    let parts = m7_scene::world::AreaParts::any(object)?;
+    let mut out = Vec::with_capacity(parts.parts.len());
+    for (area, part) in parts.parts {
+        let file = m7_scene::world::object_scene_file(&part).map_err(|e| format!("{area}: {e}"))?;
+        let scene = m7_scene::Scene::from_bytes(&file).map_err(|e| format!("{area}: {e}"))?;
+        match &scene.world.tile {
+            Some(t)
+                if (t.face, t.level, t.i, t.j) == (cell.face, cell.level, cell.i, cell.j)
+                    && t.area == area => {}
+            _ => return Err(format!("{area}: not the directory of its name's cell and area")),
         }
-        _ => Err("not the directory of its name's cell".into()),
+        out.push((area, scene));
     }
+    Ok(out)
+}
+
+/// A directory's list of pictures from above, one per area (`AreaParts` of `TopList`s).
+/// A bare list is its directory's (`m7_scene::world::BARE_LIST_AREA`): the area of the
+/// directory's one part.
+pub fn top_lists(object: &[u8], cell: Cell) -> Result<Vec<(String, TopList)>, String> {
+    let parts = m7_scene::world::AreaParts::any(object)?;
+    let mut out = Vec::with_capacity(parts.parts.len());
+    for (area, part) in parts.parts {
+        let list = TopList::from_bytes(&part).map_err(|e| format!("{area}: {e}"))?;
+        if list.cell != cell {
+            return Err(format!("{area}: not the list of its name's cell"));
+        }
+        out.push((area, list));
+    }
+    Ok(out)
 }
 
 /// `jobs` done side by side, at most eight at once, in their order.
@@ -235,8 +262,13 @@ fn side_by_side<T: Send + Sync, R: Send>(jobs: &[T], f: impl Fn(&T) -> R + Sync)
     out
 }
 
-/// What the directories reach, down to the tiles.
+/// What the directories reach, down to the tiles: of every area.
 pub fn list(reader: &dyn Reader) -> Listing {
+    list_area(reader, None)
+}
+
+/// What the directories reach, down to the tiles: of `area` only (None: of every area).
+pub fn list_area(reader: &dyn Reader, area: Option<&str>) -> Listing {
     let mut l = Listing {
         fetches: reader.fetches(),
         ..Default::default()
@@ -253,59 +285,53 @@ pub fn list(reader: &dyn Reader) -> Listing {
     let mut fars: Vec<(Cell, u64)> = Vec::new();
     for (d, object) in objects {
         let name = crate::world_fetch::directory_name(d);
-        let dir = match directory(&object, d) {
-            Ok(s) => s,
+        let parts = match directory_parts(&object, d) {
+            Ok(p) => p,
             Err(e) => {
                 l.unread.push(format!("{name}: {e}"));
                 continue;
             }
         };
+        let parts: Vec<(String, m7_scene::Scene)> = parts.into_iter().filter(|p| area.is_none_or(|a| a == p.0)).collect();
+        if parts.is_empty() {
+            continue;
+        }
         l.dirs.push(d);
-        // The area's start and places: every directory of an area repeats them.
-        if let Some(f) = m7_scene::world::s2frame(&dir) {
-            let latlon = |x: f64, z: f64| s2cell::latlon_of_xyz(f.xyz(x, z));
-            let same =
-                |a: [f64; 2], b: [f64; 2]| (a[0] - b[0]).abs() < 1e-9 && (a[1] - b[1]).abs() < 1e-9;
-            let tile = dir.world.tile.as_ref();
-            let name = tile.map(|t| t.area.clone()).unwrap_or_default();
-            let area = Area {
-                name: name.clone(),
-                start: latlon(dir.start[0], dir.start[1]),
-            };
-            if !l
-                .areas
-                .iter()
-                .any(|a| a.name == area.name && same(a.start, area.start))
-            {
-                l.areas.push(area);
+        for (name, dir) in &parts {
+            // The area's start and places: every directory of an area repeats them.
+            if let Some(f) = m7_scene::world::s2frame(dir) {
+                let latlon = |x: f64, z: f64| s2cell::latlon_of_xyz(f.xyz(x, z));
+                let same = |a: [f64; 2], b: [f64; 2]| (a[0] - b[0]).abs() < 1e-9 && (a[1] - b[1]).abs() < 1e-9;
+                let area = Area {
+                    name: name.clone(),
+                    start: latlon(dir.start[0], dir.start[1]),
+                };
+                if !l.areas.iter().any(|a| a.name == area.name && same(a.start, area.start)) {
+                    l.areas.push(area);
+                }
+                for p in &dir.places {
+                    let at = latlon(p.p[0], p.p[1]);
+                    if !l.places.iter().any(|q| q.name == p.name && same(q.latlon, at)) {
+                        l.places.push(Place {
+                            name: p.name.clone(),
+                            kind: p.kind.clone(),
+                            latlon: at,
+                            area: name.clone(),
+                        });
+                    }
+                }
             }
-            for p in &dir.places {
-                let at = latlon(p.p[0], p.p[1]);
-                if !l
-                    .places
-                    .iter()
-                    .any(|q| q.name == p.name && same(q.latlon, at))
-                {
-                    l.places.push(Place {
-                        name: p.name.clone(),
-                        kind: p.kind.clone(),
-                        latlon: at,
-                        area: name.clone(),
-                    });
+            let listed = d.children(FAR_LEVEL - d.level).zip(&dir.world.kids);
+            fars.extend(listed.filter(|x| *x.1 != 0).map(|(c, &s)| (c, s)));
+        }
+        // The pictures of its cells, if it has a list of them (the areas' asked for).
+        if let Ok(lists) = reader.whole(&TopList::path(d)).and_then(|b| top_lists(&b, d)) {
+            for (a, list) in lists {
+                if parts.iter().any(|p| p.0 == a) || (a == m7_scene::world::BARE_LIST_AREA && parts.len() == 1) {
+                    l.pictures.extend(list.pictures);
                 }
             }
         }
-        // The pictures of its cells, if it has a list of them.
-        if let Ok(list) = reader
-            .whole(&TopList::path(d))
-            .and_then(|b| TopList::from_bytes(&b))
-        {
-            if list.cell == d {
-                l.pictures.extend(list.pictures);
-            }
-        }
-        let listed = d.children(FAR_LEVEL - d.level).zip(&dir.world.kids);
-        fars.extend(listed.filter(|x| *x.1 != 0).map(|(c, &s)| (c, s)));
     }
     // The far objects' lists of mids, then the mids' of tiles: side by side (of a
     // download each is a request).
@@ -422,6 +448,13 @@ pub(crate) mod tests {
         }
     }
 
+    /// A directory's object holding one area's part: `scene`'s (its area the one its cell
+    /// record names).
+    pub(crate) fn dir_object(scene: &Scene) -> Vec<u8> {
+        let area = &scene.world.tile.as_ref().unwrap().area;
+        m7_scene::world::AreaParts::one(area, m7_scene::world::object_bytes(&scene.to_bytes())).to_bytes()
+    }
+
     /// A far or mid object with a triangle in it and these children.
     pub(crate) fn picture(cell: Cell, kind: Kind, kids: Vec<u64>) -> Vec<u8> {
         MeshObject {
@@ -451,7 +484,7 @@ pub(crate) mod tests {
     }
 
     fn put(base: &Path, rel: &str, bytes: &[u8]) {
-        let p = base.join("f1").join(rel);
+        let p = base.join(rel);
         std::fs::create_dir_all(p.parent().unwrap()).unwrap();
         std::fs::write(p, bytes).unwrap();
     }
@@ -515,7 +548,7 @@ pub(crate) mod tests {
         put(
             &dir,
             &format!("5/{}.m7t", d.token()),
-            &m7_scene::world::object_bytes(&scene.to_bytes()),
+            &dir_object(&scene),
         );
         put(
             &dir,
@@ -555,7 +588,7 @@ pub(crate) mod tests {
             cell: d,
             pictures: vec![(mid, 0x70), (tile, 0x71)],
         };
-        put(&dir, &TopList::path(d), &pictures.to_bytes());
+        put(&dir, &TopList::path(d), &m7_scene::world::AreaParts::one("busa", pictures.to_bytes()).to_bytes());
 
         let l = list(&Folder(dir.clone()));
         std::fs::remove_dir_all(&dir).ok();
@@ -614,7 +647,7 @@ pub(crate) mod tests {
             put(
                 &dir,
                 &format!("5/{}.m7t", d.token()),
-                &m7_scene::world::object_bytes(&scene.to_bytes()),
+                &dir_object(&scene),
             );
         }
         // A directory under another cell's name is not read.
@@ -623,7 +656,7 @@ pub(crate) mod tests {
         put(
             &dir,
             &format!("5/{}.m7t", wrong.token()),
-            &m7_scene::world::object_bytes(&scene.to_bytes()),
+            &dir_object(&scene),
         );
         let l = list(&Folder(dir.clone()));
         std::fs::remove_dir_all(&dir).ok();
@@ -632,5 +665,51 @@ pub(crate) mod tests {
             (2, 1, 1, 1)
         );
         assert!(l.tiles.is_empty());
+    }
+
+    /// Two areas in one directory's cell (published one after the other, the directory
+    /// merged): both are listed, with their own starts, places and tiles, and each alone
+    /// when asked for; a list of pictures holds each area's part.
+    #[test]
+    fn two_areas_in_one_directory_are_both_listed() {
+        let dir = std::env::temp_dir().join(format!("m7-globe-areas-{}", std::process::id()));
+        std::fs::remove_dir_all(&dir).ok();
+        let d = Cell::of_latlon(45.885, 10.842, DIR_LEVEL);
+        let place = |name: &str| m7_scene::format::Place { name: name.into(), kind: "town".into(), s: 0.0, p: [0.0, 0.0], start: None };
+        let mut parts = m7_scene::world::AreaParts::default();
+        let mut lists = m7_scene::world::AreaParts::default();
+        for (k, area) in ["busa", "ledro"].into_iter().enumerate() {
+            // (each area its own tile, mid and far under the directory)
+            let tile = d.children(TILE_LEVEL - DIR_LEVEL).nth(1000 * k + 7).unwrap();
+            let (mid, far) = (tile.parent(MID_LEVEL), tile.parent(FAR_LEVEL));
+            let mid_bytes = picture(mid, Kind::Mid, kids(mid, 2, &[(tile, 0xa1 + k as u64)]));
+            let mid_sum = MeshObject::checksum(&mid_bytes);
+            let far_bytes = picture(far, Kind::Far, kids(far, 2, &[(mid, mid_sum)]));
+            let far_sum = MeshObject::checksum(&far_bytes);
+            put(&dir, &format!("9/{}.{far_sum:016x}.far.m7m", far.token()), &far_bytes);
+            put(&dir, &format!("11/{}.{mid_sum:016x}.mid.m7m", mid.token()), &mid_bytes);
+            let mut scene = directory_scene(d, kids(d, 4, &[(far, far_sum)]), vec![place(area)]);
+            scene.world.tile.as_mut().unwrap().area = area.into();
+            scene.start = [100.0 * k as f64, 0.0, 0.5];
+            parts = parts.merged(&m7_scene::world::AreaParts::one(area, m7_scene::world::object_bytes(&scene.to_bytes())));
+            let list = TopList { cell: d, pictures: vec![(tile, 0x70 + k as u64)] };
+            lists = lists.merged(&m7_scene::world::AreaParts::one(area, list.to_bytes()));
+        }
+        put(&dir, &format!("5/{}.m7t", d.token()), &parts.to_bytes());
+        put(&dir, &TopList::path(d), &lists.to_bytes());
+        let all = list(&Folder(dir.clone()));
+        let busa = list_area(&Folder(dir.clone()), Some("busa"));
+        let ledro = list_area(&Folder(dir.clone()), Some("ledro"));
+        std::fs::remove_dir_all(&dir).ok();
+        assert!(all.unread.is_empty(), "{:?}", all.unread);
+        assert_eq!(all.areas.iter().map(|a| a.name.as_str()).collect::<Vec<_>>(), ["busa", "ledro"]);
+        assert_eq!(all.places.iter().map(|p| (p.name.as_str(), p.area.as_str())).collect::<Vec<_>>(), [("busa", "busa"), ("ledro", "ledro")]);
+        assert_eq!((all.dirs.len(), all.tiles.len(), all.pictures.len()), (1, 2, 2));
+        assert_ne!(all.areas[0].start, all.areas[1].start);
+        for (one, k) in [(&busa, 0u64), (&ledro, 1)] {
+            assert_eq!((one.areas.len(), one.tiles.len(), one.pictures.len()), (1, 1, 1));
+            assert_eq!(one.tiles.values().copied().collect::<Vec<_>>(), [0xa1 + k]);
+            assert_eq!(one.pictures.values().copied().collect::<Vec<_>>(), [0x70 + k]);
+        }
     }
 }

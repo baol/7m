@@ -29,7 +29,8 @@
 //! (default `assets/scenes/world-AREA.m7scene`). With `--region`, only that region of it
 //! (its box in the scene's own metres), as `world-REGION.m7scene`.
 //! `--cut-world WORLD-AREA.m7scene OUT_DIR` cuts a baked world area into its felt tiles
-//! (`world::cut`), written as objects `OUT_DIR/f1/13/<token>.<checksum>.m7t`.
+//! (`world::cut`), written as objects `OUT_DIR/v10/13/<token>.<checksum>.m7t` (the folder of the
+//! format, `world::version_folder`).
 //! `--info` reads such an object too.
 //! `--watch` keeps running after the bake and bakes again whenever the feature file or the
 //! data folder's `osm.json`, `osm_extra.json` or `window.json` change, reading the lidar and
@@ -333,13 +334,13 @@ fn cut_world(file: &std::path::Path, out: &std::path::Path) -> Result<(), String
     let area = whole.name.strip_prefix("world-").unwrap_or(&whole.name).to_string();
     let sum = world::file_checksum(&bytes);
     let cells = world::tile_cells(&whole);
-    let dir = out.join("f1").join(world::TILE_LEVEL.to_string());
+    let dir = out.join(world::version_folder()).join(world::TILE_LEVEL.to_string());
     std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     let mut sizes = Vec::new();
     for &c in &cells {
         let file = world::cut(&whole, c, &area, sum).to_bytes();
         let object = world::object_bytes(&file);
-        let path = out.join("f1").join(world::object_path(c, &file));
+        let path = out.join(world::version_folder()).join(world::object_path(c, &file));
         std::fs::write(&path, &object).map_err(|e| format!("{}: {e}", path.display()))?;
         sizes.push(object.len());
     }

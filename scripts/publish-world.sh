@@ -2,26 +2,41 @@
 # Publish a baked world to its bucket (docs/world-publishing.md).
 #
 #   scripts/publish-world.sh [--dry-run] [--no-check] DIR
-#                                              upload DIR/f1/ (as `7m --bake-world ...
-#                                              --bake-out DIR` writes it)
+#                                              publish the area baked in DIR (`7m --bake-world
+#                                              ... --bake-out DIR` writes DIR/v10/) into the
+#                                              bucket's folder of its map format, v10/
 #
 # The bucket: Cloudflare R2, `rattonero-gt`, through its S3 endpoint (signing region
 # `auto`), read by players at https://bricks.gt.rattonero.com (packaging/world.txt). Its
 # public access (that address) and its CORS rules (GET and HEAD from any origin, ETag and
 # Content-Length exposed) are set in Cloudflare's dashboard, not by this script.
 #
-# Publishing: the folder is checked first (`7m --check-world DIR`, unless --no-check). Then
-# every object named by its checksum that the bucket does not hold yet is uploaded, children
-# before parents (levels 15, 13, 11, 9), and each is read back through the public address
-# and compared byte for byte, with its Cache-Control. Only when all of them are there are
-# the licence and the directories (level 5, fixed names) uploaded and read back: a player
-# sees the old world or the new one. An object the bucket already holds under the same name
-# must have the same size, or the run stops. Nothing is deleted.
+# One folder per map format: DIR/vN/ goes to vN/ in the bucket (v10 for format 10). Every
+# area of a format is in that one folder and the game shows them together; areas are
+# published one at a time, each as it is ready.
 #
-# --dry-run lists the bucket and says what would be uploaded; nothing is written.
+# Publishing: the folder is checked first (`7m --check-world DIR`, unless --no-check). The
+# bucket's keys under vN/ are listed, and its level-5 objects (directories and their lists
+# of pictures, fixed names shared by the areas reaching their cell) are fetched through the
+# S3 endpoint (not the public address, whose copies may be five minutes old) into a staging
+# folder, where `7m --merge-world DIR --merge-into STAGE --directories-only` merges DIR's
+# into them: DIR's areas replace their own parts, the other areas' parts stay; a directory
+# DIR's area no longer reaches loses that area's part. Then every object named by its
+# checksum that the bucket does not hold yet is uploaded, children before parents (levels
+# 15, 13, 11, 9), and each is read back through the public address and compared byte for
+# byte, with its Cache-Control. Only when all of them are there are the licence, then the
+# merged directories, then their lists uploaded (those whose bytes changed) and read back:
+# a player sees the old world or the new one, never a directory naming a missing object. An
+# object the bucket already holds under the same name must have the same size, or the run
+# stops. Nothing is deleted. One publisher at a time: two runs at once could each merge
+# the directories as they were before the other's.
+#
+# --dry-run lists the bucket, fetches and merges the directories, and says what would be
+# uploaded; nothing is written to the bucket.
 #
 # Credentials: R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY (an R2 API token's S3 key, with
-# write access to the bucket). When they are not in the environment they are read from the
+# write access to the bucket), or under the names S3_ACCESS_KEY_ID and S3_SECRET_ACCESS_KEY
+# where the R2_ ones are absent. When they are not in the environment they are read from the
 # file M7_WORLD_KEYS (default $HOME/dev/7m/.r2-upload.env): lines NAME=value, read as text
 # (never run), on the uploading machine only, mode 600, never in git. The key goes to curl
 # on its standard input, never on a command line, and is never printed.
@@ -33,7 +48,7 @@
 #   M7_WORLD_PUBLIC    where players read it (default https://bricks.gt.rattonero.com)
 #   M7_WORLD_REGION    the signing region (default auto)
 #   M7_WORLD_KEYS      the file the keys are read from when not in the environment
-#   M7_BIN             the 7m binary for the check (default target/release/7m)
+#   M7_BIN             the 7m binary for the check and the merge (default target/release/7m)
 #   JOBS               uploads at once (default 8)
 #
 # Needs: bash, curl 7.75 or later (--aws-sigv4), xargs, shasum or sha256sum, md5 or md5sum.
@@ -67,6 +82,9 @@ key_from_file() { # NAME -> its value in the keys file, if any
   tr -d '\r' < "$keys" | sed -n "s/^[[:space:]]*\(export[[:space:]]\{1,\}\)\{0,1\}$1[[:space:]]*=[[:space:]]*//p" | tail -n 1 |
     sed -e 's/[[:space:]]*$//' -e 's/^"\(.*\)"$/\1/' -e "s/^'\(.*\)'\$/\1/"
 }
+# (S3_ACCESS_KEY_ID and S3_SECRET_ACCESS_KEY are taken too, where the R2_ names are absent)
+[ -n "${R2_ACCESS_KEY_ID:-}" ] || R2_ACCESS_KEY_ID=${S3_ACCESS_KEY_ID:-}
+[ -n "${R2_SECRET_ACCESS_KEY:-}" ] || R2_SECRET_ACCESS_KEY=${S3_SECRET_ACCESS_KEY:-}
 if [ -z "${R2_ACCESS_KEY_ID:-}" ] || [ -z "${R2_SECRET_ACCESS_KEY:-}" ]; then
   [ -f "$keys" ] || die "R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY are not set, and there is no keys file $keys (set M7_WORLD_KEYS)"
   case "$(ls -l "$keys" | cut -c5-10)" in
@@ -75,13 +93,27 @@ if [ -z "${R2_ACCESS_KEY_ID:-}" ] || [ -z "${R2_SECRET_ACCESS_KEY:-}" ]; then
   esac
   [ -n "${R2_ACCESS_KEY_ID:-}" ] || R2_ACCESS_KEY_ID=$(key_from_file R2_ACCESS_KEY_ID)
   [ -n "${R2_SECRET_ACCESS_KEY:-}" ] || R2_SECRET_ACCESS_KEY=$(key_from_file R2_SECRET_ACCESS_KEY)
+  [ -n "${R2_ACCESS_KEY_ID:-}" ] || R2_ACCESS_KEY_ID=$(key_from_file S3_ACCESS_KEY_ID)
+  [ -n "${R2_SECRET_ACCESS_KEY:-}" ] || R2_SECRET_ACCESS_KEY=$(key_from_file S3_SECRET_ACCESS_KEY)
   [ -n "$R2_ACCESS_KEY_ID" ] && [ -n "$R2_SECRET_ACCESS_KEY" ] || die "$keys holds no R2_ACCESS_KEY_ID or no R2_SECRET_ACCESS_KEY line"
 fi
 export R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY
 
 [ -n "$dir" ] || die "which folder? (see --help)"
 dir=$(cd "$dir" && pwd)
-[ -d "$dir/f1/5" ] || die "$dir/f1/5 not found: not a baked world"
+# The version folder: DIR itself when it is one (vN, holding 5/), else the one vN/ in it.
+if [ -d "$dir/5" ] && [[ "${dir##*/}" =~ ^v[0-9]+$ ]]; then
+  root=$dir
+else
+  vs=()
+  for v in "$dir"/v[0-9]*; do [ -d "$v/5" ] && [[ "${v##*/}" =~ ^v[0-9]+$ ]] && vs+=("$v"); done
+  [ "${#vs[@]}" = 1 ] || die "$dir holds ${#vs[@]} folders of a map format (vN/5): not one baked world"
+  root=${vs[0]}
+fi
+VF=${root##*/}
+export VF
+bin=${M7_BIN:-$ROOT/target/release/7m}
+[ -x "$bin" ] || die "$bin not found: build it (cargo build --release) or set M7_BIN"
 
 if command -v sha256sum >/dev/null; then sha() { sha256sum "$1" | cut -c1-64; }; else sha() { shasum -a 256 "$1" | cut -c1-64; }; fi
 if command -v md5sum >/dev/null; then md5() { md5sum "$1" | cut -c1-32; }; else md5() { command md5 -q "$1"; }; fi
@@ -148,8 +180,6 @@ put() {
 export -f put
 
 if [ "$check" = 1 ]; then
-  bin=${M7_BIN:-$ROOT/target/release/7m}
-  [ -x "$bin" ] || die "$bin not found: build it (cargo build --release) or set M7_BIN, or pass --no-check"
   echo "checking $dir"
   "$bin" --check-world "$dir" || die "the folder did not pass its check"
 fi
@@ -161,23 +191,40 @@ trap 'rm -rf "$held" "$work"' EXIT
 token=
 while :; do
   page=$(if [ -z "$token" ]; then
-    s3 GET "" -G --data-urlencode "list-type=2" --data-urlencode "prefix=f1/" \
+    s3 GET "" -G --data-urlencode "list-type=2" --data-urlencode "prefix=$VF/" \
       -H "x-amz-content-sha256: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
   else
-    s3 GET "" -G --data-urlencode "list-type=2" --data-urlencode "prefix=f1/" --data-urlencode "continuation-token=$token" \
+    s3 GET "" -G --data-urlencode "list-type=2" --data-urlencode "prefix=$VF/" --data-urlencode "continuation-token=$token" \
       -H "x-amz-content-sha256: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
   fi) || die "cannot list the bucket $BUCKET at $ENDPOINT"
   flat=$(printf '%s' "$page" | tr -d '\r\n')
   # One <Contents> a line (sed with an escaped newline: bash's own ${x//...} takes minutes on
-  # a page of 1,000 keys). ETags come quoted as &quot;, &#34; or ".
+  # a page of 1,000 keys), its fields in any order (R2 gives Size before ETag, others after).
+  # ETags come quoted as &quot;, &#34; or ".
   printf '%s\n' "$flat" | sed 's/<Contents>/\
-/g' |
-    sed -n 's/.*<Key>\([^<]*\)<\/Key>.*<ETag>\([^<]*\)<\/ETag>.*<Size>\([0-9]*\)<\/Size>.*/\1 \3 \2/p' |
+/g' | sed -n '/<\/Contents>/s/<\/Contents>.*//p' |
+    awk '{
+      k = $0; if (!sub(/.*<Key>/, "", k)) next; sub(/<\/Key>.*/, "", k)
+      z = $0; if (!sub(/.*<Size>/, "", z)) next; sub(/<\/Size>.*/, "", z)
+      e = $0; if (!sub(/.*<ETag>/, "", e)) next; sub(/<\/ETag>.*/, "", e)
+      print k " " z " " e
+    }' |
     sed 's/&quot;//g; s/&#34;//g; s/"//g' >> "$held"
   token=$(printf '%s' "$flat" | sed -n 's/.*<NextContinuationToken>\([^<]*\)<\/NextContinuationToken>.*/\1/p')
   [ -n "$token" ] || break
 done
-echo "the bucket holds $(wc -l < "$held" | tr -d ' ') objects under f1/"
+echo "the bucket holds $(wc -l < "$held" | tr -d ' ') objects under $VF/"
+
+# The bucket's directories and lists, fetched whole through the endpoint, and DIR's merged
+# into them (`7m --merge-world ... --directories-only`).
+stage=$work/stage
+mkdir -p "$stage/$VF/5"
+awk -v p="^$VF/5/" '$1 ~ p { print $1 }' "$held" | while read -r key; do
+  s3 GET "/$key" -H "x-amz-content-sha256: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" \
+    -o "$stage/$key" || die "cannot fetch $key from the bucket"
+done
+echo "fetched the bucket's $(ls "$stage/$VF/5" | wc -l | tr -d ' ') directories and lists"
+"$bin" --merge-world "$root" --merge-into "$stage" --directories-only || die "the directories could not be merged"
 
 # The held line of a key, if any.
 held_line() { awk -v k="$1" '$1 == k { print; exit }' "$held"; }
@@ -186,9 +233,9 @@ held_line() { awk -v k="$1" '$1 == k { print; exit }' "$held"; }
 plan() { # LEVEL... -> "key<TAB>file" lines of what is not held
   local level f key line
   for level in "$@"; do
-    [ -d "$dir/f1/$level" ] || continue
-    for f in "$dir/f1/$level"/*; do
-      key=f1/$level/${f##*/}
+    [ -d "$root/$level" ] || continue
+    for f in "$root/$level"/*; do
+      key=$VF/$level/${f##*/}
       line=$(held_line "$key")
       if [ -z "$line" ]; then
         printf '%s\t%s\n' "$key" "$f"
@@ -208,14 +255,18 @@ fixed() { # KEY FILE
 }
 
 plan 15 13 11 9 > "$work/objects" || die "the bucket does not match the folder"
+# (the licence, the directories, then their lists: a list names a directory's areas)
 {
-  fixed f1/LICENCE.txt packaging/world/LICENCE.txt
-  for f in "$dir"/f1/5/*; do fixed "f1/5/${f##*/}" "$f"; done
+  fixed "$VF/LICENCE.txt" packaging/world/LICENCE.txt
+  for f in "$stage/$VF"/5/*.m7t; do if [ -f "$f" ]; then fixed "$VF/5/${f##*/}" "$f"; fi; done
+  for f in "$stage/$VF"/5/*.top.m7l; do if [ -f "$f" ]; then fixed "$VF/5/${f##*/}" "$f"; fi; done
+  # the index of every directory, last: a game reads it first, then the directories it names
+  fixed "$VF/index.m7i" "$stage/$VF/index.m7i"
 } > "$work/fixed"
 
 count() { wc -l < "$1" | tr -d ' '; }
 mb() { cut -f2 "$1" | while read -r f; do size "$f"; done | awk '{s += $1} END {printf "%.1f", s / 1e6}'; }
-echo "to upload: $(count "$work/objects") objects ($(mb "$work/objects") MB), then $(count "$work/fixed") of the licence and the directories"
+echo "to upload: $(count "$work/objects") objects ($(mb "$work/objects") MB), then $(count "$work/fixed") of the licence, the directories, their lists and the index"
 if [ "$dry" = 1 ]; then
   cat "$work/objects" "$work/fixed" | cut -f1
   echo "(dry run: nothing written)"
@@ -224,7 +275,7 @@ fi
 
 # Children first, each level whole before its parents; then the fixed names.
 for level in 15 13 11 9; do
-  grep "^f1/$level/" "$work/objects" > "$work/level" || continue
+  grep "^$VF/$level/" "$work/objects" > "$work/level" || continue
   n=$(count "$work/level")
   tr '\t\n' '\0\0' < "$work/level" | xargs -0 -n 2 -P "${JOBS:-8}" bash -c 'put "$0" "$1"' > "$work/done" ||
     die "level $level: not every object went up and read back (see above); the directories were not touched"
@@ -236,4 +287,4 @@ if [ -s "$work/fixed" ]; then
     die "the licence or a directory did not go up (see above)"
   echo "licence and directories: $(count "$work/done") up and read back"
 fi
-echo "published $dir to $PUBLIC/f1/"
+echo "published $dir to $PUBLIC/$VF/"

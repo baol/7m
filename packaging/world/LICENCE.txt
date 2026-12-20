@@ -1,4 +1,4 @@
-7m world scene: licence of the objects under f1/
+7m world scene: licence of the objects in this folder
 
 These objects are the world scene of the driving game 7m (https://github.com/baol/7m),
 baked from the sources below: felt tiles (.m7t, scene files of the format the game reads)

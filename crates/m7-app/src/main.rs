@@ -163,6 +163,7 @@ mod wheel;
 mod world;
 mod world_bake;
 mod world_fetch;
+mod world_merge;
 mod world_store;
 mod world_view;
 
@@ -433,6 +434,19 @@ fn run(args: Vec<String>) {
     if let Some(i) = args.iter().position(|a| a == "--check-world") {
         match world_bake::check_folder(std::path::Path::new(&args[i + 1])) {
             Ok(c) => println!("{c}"),
+            Err(e) => {
+                eprintln!("7m: {e}");
+                std::process::exit(1);
+            }
+        }
+        return;
+    }
+    if let Some(i) = args.iter().position(|a| a == "--merge-world") {
+        // An area's baked folder put into a folder of other areas (`world_merge`); no window.
+        let into = args.iter().position(|a| a == "--merge-into").map(|k| args[k + 1].as_str());
+        let only = args.iter().any(|a| a == "--directories-only");
+        match into.ok_or("--merge-world needs --merge-into DIR".to_string()).and_then(|into| world_merge::run(&args[i + 1], into, only)) {
+            Ok(said) => println!("{said}"),
             Err(e) => {
                 eprintln!("7m: {e}");
                 std::process::exit(1);

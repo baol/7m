@@ -7,8 +7,7 @@ from that design and why, what it was checked with, and what the owner still has
 
 Status: the game side and the publishing script are built and tested locally. The bucket
 is `rattonero-gt` on Cloudflare R2, read by players at `https://bricks.gt.rattonero.com`
-(`packaging/world.txt`); on 20 December 2026 it held nothing under `f1/` yet (every key
-answered 404 there). The world store (`world_store::read_object`) calls
+(`packaging/world.txt`); objects go under `v10/` (1.0). The world store (`world_store::read_object`) calls
 `world_fetch::get`.
 
 Figures marked *(measured)* were taken on 19-20 December 2026 on an Apple M5 Max, with the
@@ -21,21 +20,58 @@ a new bake.
 ## 1. In the game: `world_fetch`
 
 One entry point, `world_fetch::get(rel) -> Result<Vec<u8>, String>`: an object's bytes by
-its name under `f1/` (`5/<token>.m7t`, `9/<token>.<sum>.far.m7m`, `11/...mid.m7m`,
+its name under the folder of the map format (`v10/`, 1.0) (`5/<token>.m7t`, `9/<token>.<sum>.far.m7m`, `11/...mid.m7m`,
 `13/<token>.<sum>.m7t`, `15/...low.m7m` and `.full.m7m`; the pictures from above,
 `9|11|13/<token>.<sum>.top.m7p`, and a directory's list of them, `5/<token>.top.m7l`; the
 sum is 16 hexadecimal digits).
 A name that is not one of these is refused before anything is read: no other folder, no
 `..`.
 
+### 1.0 One folder per map format, every area in it
+
+The objects live under one folder per map format: `<base>/v10/<level>/<name>`, where 10 is
+the scene file format's version (`m7_scene::format::VERSION`); the folder's name is made
+from that constant (`m7_scene::world::version_folder`), so a build reads the folder of its
+own format, and a later format's objects go beside it in `v11/`. Every area of a format is
+in that one folder (the coast road `tusa-cefalu`, the Busa, Etna next), and the game and
+the globe show them together. The objects of the earlier layout (`f1/`) are not read.
+
+Below the directories every object is named by its checksum, so two areas' objects never
+collide, and their names and bytes are the same as before (`v10/<level>/<token>.<sum>...`).
+Only the two objects with fixed names are shared by the areas that reach their level-5
+cell (two areas in Sicily share one): a directory (`5/<token>.m7t`) and its list of
+pictures from above (`5/<token>.top.m7l`). Each holds one part per area
+(`m7_scene::world::AreaParts`): `M7AREAS\0`, `u32` 1, the count, then per part, sorted by
+area, the area's name and the part's bytes (a directory: the area's world object, a scene
+file holding its frame, start, places and far objects' checksums; a list: a
+`topview::TopList`), and the FNV-1a 64 of all before it. Publishing an area merges its
+parts into the bucket's (2.2). A bare directory or list (one area's alone, no parts: as the
+first areas were uploaded) is read as its area's one part, the area a directory's cell
+record names, a list's its directory's (`AreaParts::any`); the next merge into it writes
+it with parts.
+
+Beside the levels' folders, `v10/index.m7i` names every directory of the folder
+(`m7_scene::world::WorldIndex`: `M7INDEX\0`, `u32` 1, the count, each directory's cell
+token, sorted, then the FNV-1a 64): a reader over HTTP, which cannot list the bucket, reads
+it first and then the directories it names, so a new area shows on the globe with no new
+build of the game. Without an index (a 404) the directories are found as before, from the
+places the game knows (`seeds`) and their neighbours. Every merge writes the index again,
+after the directories; `7m --check-world` checks that it names every directory there.
+
 ### 1.1 Where objects come from
 
 The first that is set:
 
-1. `M7_WORLD`: a folder holding `f1/`, or an `http(s)://` base holding `f1/`;
+1. `--baked-url`, then `M7_WORLD`: a folder, or an `http(s)://` address;
 2. a baked world in `assets/world`, here or beside the program (a developer's: the
-   packages carry none);
-3. the `base = URL` line of `packaging/world.txt`, compiled into the game: the bucket.
+   packages carry none): its `v10/`;
+3. the `base = URL` line of `packaging/world.txt`, compiled into the game: the bucket, in
+   its `v10/`.
+
+An address or a folder given (1.) names the version folder or what holds it
+(`world_fetch::version_url`, `version_root`): a bucket's base, or a folder holding `v10/`,
+is read in its `v10/`; an address ending in `/vN`, or a folder that holds the bricks' `5/`
+itself (or is named `vN`), is read as given.
 
 **A folder** is read as it is: it is the bake's, and the bake checked it (`7m --bake-world`
 ends with `--check-world`). Nothing is copied. *Departs from a first reading of the design,
@@ -49,9 +85,10 @@ folder, that would double the cost step 5 is measuring against its 50 ms budget.
 |---|---|
 | picture (`.m7m`) | its last 8 bytes are the FNV-1a 64 of the rest, and equal the sum in its name |
 | felt tile (`.m7t`) | inflated (`world::object_scene_file`), the scene file's trailer is the FNV-1a 64 of the rest and equals the sum in its name |
-| directory (`5/...m7t`) | inflated, its scene file whole; its name carries no sum |
+| directory (`5/...m7t`) | whole (its last 8 bytes), and every area's part inflated, its scene file whole; its name carries no sum |
 | picture from above (`.top.m7p`) | as a picture object: its last 8 bytes, equal to the sum in its name |
-| list of pictures (`5/...top.m7l`) | whole (its last 8 bytes); its name carries no sum, and it is asked for as a directory is |
+| list of pictures (`5/...top.m7l`) | whole (its last 8 bytes), every area's part a whole list; its name carries no sum, and it is asked for as a directory is |
+| index (`index.m7i`) | whole (its last 8 bytes), every name a cell; asked for as a directory is |
 
 Checking the whole Busa *(measured, the largest of each kind)*: a directory 0.1 ms, a far
 object 0.3 ms, a mid 0.7 ms, a chunk 3.7 ms, a felt tile 27.8 ms.
@@ -101,7 +138,8 @@ been tried with it.*
 
 ### 1.3 The cache
 
-`<user data folder>/scenes/world/f1/<rel>`: the user data folder of `paths.rs` (on macOS
+`<user data folder>/scenes/world/v10/<rel>`: one folder per map format, so a game of
+another format keeps its own; the user data folder of `paths.rs` (on macOS
 `~/Library/Application Support/7m/`; `M7_HOME` moves it).
 
 - An object named by its checksum is taken from the cache without asking the network.
@@ -139,8 +177,8 @@ off):
 | Test | Passes when |
 |---|---|
 | names | the five kinds are read; 14 malformed names, `..` and other folders are refused |
-| checks | whole objects pass; another object's bytes, a byte changed inside, a truncation fail |
-| source | `M7_WORLD` (folder, http, empty) before the list; a list with no base gives none |
+| checks | whole objects pass; another object's bytes, a byte changed inside, a truncation fail; a directory whose area's part is damaged inside, or of the old form (no parts), fails |
+| source | `--baked-url` / `M7_WORLD` (folder, http, empty) before the list; a bucket's base and a folder holding `v10/` read in their `v10/`, an address ending in `/vN` and a folder holding `5/` as given; a list with no base gives none |
 | clean start | downloaded, checked, cached, no `.part` left; asked again (this run and the next), the network is not asked |
 | server off | cached objects and the directory come from the cache, the world is said to be out of date; an uncached object fails; with no cache nothing is written |
 | cut transfer | tried again and passes; always cut: three tries, nothing cached, tried again when asked again |
@@ -166,17 +204,17 @@ checked in 2.2 s by 8 threads (4 downloads at once), read again from the cache i
 
 ### 2.1 Layout and headers
 
-As the design's 10.4: `<base>/f1/LICENCE.txt`, `f1/5/<token>.m7t`, and every other object
-under its level, named by its checksum. The pictures from above (`m7_scene::topview`, the
-globe's map) are objects like the others, beside those of their level:
-`f1/<9|11|13>/<token>.<sum>.top.m7p`; which there are, a list beside each directory says,
-under a fixed name as the directory's: `f1/5/<token>.top.m7l`. Cache-Control comes from
-`packaging/world/cache-control.txt` (first matching pattern):
+As the design's 10.4, in the folder of the map format (1.0): `<base>/v10/LICENCE.txt`,
+`v10/5/<token>.m7t`, and every other object under its level, named by its checksum. The
+pictures from above (`m7_scene::topview`, the globe's map) are objects like the others,
+beside those of their level: `v10/<9|11|13>/<token>.<sum>.top.m7p`; which there are, a list
+beside each directory says, under a fixed name as the directory's: `v10/5/<token>.top.m7l`.
+Cache-Control comes from `packaging/world/cache-control.txt` (first matching pattern):
 
 | Keys | Cache-Control |
 |---|---|
-| `f1/5/*` (directories, lists of pictures), `f1/LICENCE.txt` | `public, max-age=300` |
-| everything else under `f1/` | `public, max-age=31536000, immutable` |
+| `v*/5/*` (directories, lists of pictures), `v*/LICENCE.txt`, `v*/index.m7i` | `public, max-age=300` |
+| everything else under `v*/` | `public, max-age=31536000, immutable` |
 
 Content-Type is `application/octet-stream` for objects. `packaging/world/LICENCE.txt` is
 `SCENE-LICENCE.md`'s text for the world (OpenStreetMap, ODbL; the Province of Trento's
@@ -188,26 +226,53 @@ lidar, CC BY 4.0; Copernicus DEM), with the same open point.
 scripts/publish-world.sh [--dry-run] [--no-check] OUT_DIR
 ```
 
-1. The folder is checked (`7m --check-world OUT_DIR`; `--no-check` skips it).
-2. The bucket's keys under `f1/` are listed (paged).
-3. An object the bucket holds under the same name must have the same size, or the run
-   stops before uploading anything. Objects it does not hold are uploaded children first,
-   one level at a time (15, 13, 11, 9), eight at once, and each is read back **through the
-   public address**, as a player would read it, compared byte for byte (SHA-256) and with
-   its Cache-Control. A level must be whole before the next begins.
-4. Only then are the licence and the directories uploaded (when their bytes differ from
-   what the bucket holds: the listing's ETag is the MD5 of a single upload) and read back.
-   A player sees the old world or the new one.
-5. Nothing is deleted. Objects no longer listed stay (removing them is a later tool).
+An area is published on its own, as it is ready: `OUT_DIR` is one area's bake
+(`7m --bake-world ... --bake-out OUT_DIR` writes `OUT_DIR/v10/`), and it goes into the
+bucket's `v10/` beside the areas already there.
 
-`--dry-run` lists the bucket and prints what would go up.
+1. The folder is checked (`7m --check-world OUT_DIR`; `--no-check` skips it).
+2. The bucket's keys under `v10/` are listed (paged).
+3. The bucket's level-5 objects (directories and lists) are fetched whole **through the S3
+   endpoint**, not the public address (whose copies may be five minutes old), into a
+   staging folder, and `7m --merge-world OUT_DIR --merge-into STAGE --directories-only`
+   merges the area's into them: its parts replace that area's parts, the other areas'
+   parts stay as they are, and a directory the area no longer reaches loses its part
+   there. A bucket's directory that is not whole stops the run before any upload.
+4. An object the bucket holds under the same name must have the same size, or the run
+   stops before uploading anything; one it holds is not uploaded again. Objects it does not
+   hold are uploaded children first, one level at a time (15, 13, 11, 9), eight at once,
+   and each is read back **through the public address**, as a player would read it,
+   compared byte for byte (SHA-256) and with its Cache-Control. A level must be whole
+   before the next begins.
+5. Only then, one at a time and in this order, the licence, the merged directories, their
+   lists, then the index the merge wrote (every directory of the staging folder: the
+   bucket's and the area's), each when its bytes differ from what the bucket holds (the listing's ETag
+   is the MD5 of a single upload), each read back. A directory goes up only after every
+   object it names: a player sees the old world or the new one.
+6. Nothing is deleted. Objects no longer listed stay (removing them is a later tool).
+
+`--dry-run` lists the bucket, fetches and merges the directories, and prints what would go
+up; nothing is written to the bucket.
+
+One publisher at a time: two runs at once would each merge the directories as they found
+them, and the second to upload would leave out the first's area.
+
+**Locally**, `7m --merge-world DIR --merge-into OUT` does the same into a folder: DIR's
+objects copied into `OUT/v10/` (one already there must have the same size), then the
+merged directories and lists written last (each written beside its place and renamed
+into it), the objects no directory reaches any more deleted (an area's earlier bake), and
+`OUT` checked whole. DIR is only read. DIR may also be a bake of the earlier layout (a
+folder holding `f1/`): its objects are the same bytes under the same names, and its
+directory and list, which have no parts, are taken as the one area's their cell record
+names. `7m --check-world` takes a folder holding several
+areas and names them.
 
 **Tools**: objects go up with `curl --aws-sigv4` (curl 7.75 or later) against R2's S3
 endpoint (signing region `auto`), so nothing else is installed.
 
 **Credentials**: an R2 API token's S3 key (access key ID and secret), with write access to
-the bucket. The script takes `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY` from the
-environment, or else from a file on the uploading machine (`M7_WORLD_KEYS`, default
+the bucket. The script takes `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY` (or, where those
+are absent, `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY`) from the environment, or else from a file on the uploading machine (`M7_WORLD_KEYS`, default
 `~/dev/7m/.r2-upload.env`, lines `NAME=value`, mode 600, never in git), which it reads as
 text and never runs. It passes the key to curl on its standard input, never on a command
 line, and never prints it. It warns when the file can be read by others.
@@ -223,15 +288,24 @@ build). Listing stays private: R2's public address serves objects by key only.
 stand-in for the part of the S3 API it uses (standard-library Python). The stand-in checks
 every request's SigV4 signature and the payload hash of every upload, pages its listings
 five keys at a time (or as many as a test asks), and quotes ETags as `&#34;`, as some S3
-services do. Checked: the order (each level whole, then the licence and
-the directories), Cache-Control by key, the licence's bytes, nothing uploaded twice (three
+services do; the listing's fields in R2's order, Size before ETag, which
+the script reads in any order. Checked: the order (each level whole, then the licence and
+the directories, then their lists, then the index), every key under `v10/`, Cache-Control by key, the licence's bytes, nothing uploaded twice (three
 pages listed), a new chunk and a changed directory uploaded with the chunk first, a damaged
 read-back stopping the run before the directories, a held object of another size stopping
 it before any upload, `--dry-run` writing nothing, a wrong secret refused at the listing and
 not printed, a bucket of 2,500 keys listed in pages of 1,000 within 30 s, no storage class
 asked for, and the keys read from a keys file when the environment has none (the file not
-run, the secret not printed, a warning when others can read it; no file, or half the keys,
-refused).
+run, the secret not printed, a warning when others can read it; the keys under the names
+`S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY` too, in the file or the environment; no file,
+or half the keys, refused). Two areas in turn: a second area sharing the first's
+directory and with one of its own goes up objects first, then the directories (the shared
+one holding both areas' parts), then the merged list, the bucket's directories fetched
+through the endpoint; the index naming both areas' directories; the first published again with a changed
+directory replaces its own part only; the second published again without its own directory leaves it (the dry run
+says so and writes nothing), the shared one untouched; a damaged directory in the bucket
+stops the run before any upload. The last line is `PUBLISH TEST PASSED`. It needs the
+built `7m` for the merge (`M7_BIN`, default `target/release/7m`).
 
 The ETag and paging checks came from the first publication to an earlier bucket: it quoted
 ETags as `&#34;`, which the script did not strip, so the licence and the directories would
@@ -302,8 +376,17 @@ Built (20 December 2026, on `feat/world-scene-viewer`, which holds this branch).
 - `world_store::read_object(root, rel)` fetches (`world_fetch::get`) when `root` is this
   run's cache, and reads a baked folder as it is otherwise. `World::open` finds the
   directories by name (1.1a) and reads the far objects side by side.
-- `M7_WORLD` means the same everywhere: a folder holding `f1/`, or an http(s) base. The
-  user data folder's world is the cache, `scenes/world/`.
+- `--baked-url` and `M7_WORLD` mean the same everywhere (1.1): a folder or an http(s)
+  address, read in its version folder. The user data folder's world is the cache,
+  `scenes/world/v10/`.
+- A world in the game is one area of the folder, on that area's own frame
+  (`world_store::World::open(folder, area)`): its directories' parts of that area, its far
+  objects, the ground round its start. `--scene world` opens the first area of
+  `m7_scene::bake::spec::WORLD` the folder holds (the Busa), else the first by name. A jump
+  from the globe to a place of another area (the area whose frame's point is nearest,
+  within the 16 km one frame reaches: `globe_jump::area_for`) opens that area as a scene
+  switch does: its frame, its ground and obstacles; the globe lists every area's bricks,
+  places and pictures.
 - The globe reads the world through the same source, in the background
   (`globe_world::Run`): a tile is on this disk when its object is in the folder or the
   cache; a tile that is not is fetched when it is driven to.

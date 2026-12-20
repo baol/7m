@@ -307,11 +307,11 @@ pub fn cloud_stand_in() -> BTreeSet<Cell> {
 }
 
 /// The tiles whose files are in a folder laid out as the world's bucket and the game's
-/// cache are (`f1/13/<token>.<checksum>.m7t`), by their names: for a folder with tiles but
+/// cache are (a version folder's `13/<token>.<checksum>.m7t`), by their names: for a folder with tiles but
 /// no directory (`m7-bake --cut-world` writes such a one), where nothing lists them.
 pub fn tiles_in_folder(dir: &std::path::Path) -> BTreeSet<Cell> {
     let mut out = BTreeSet::new();
-    let Ok(entries) = std::fs::read_dir(dir.join("f1").join(TILE.to_string())) else {
+    let Ok(entries) = std::fs::read_dir(dir.join(TILE.to_string())) else {
         return out;
     };
     for e in entries.flatten() {
@@ -2145,7 +2145,7 @@ mod tests {
     #[test]
     fn a_folder_without_a_directory_gets_the_stand_in() {
         let dir = std::env::temp_dir().join(format!("m7-globe-load-{}", std::process::id()));
-        let tiles = dir.join("f1").join("13");
+        let tiles = dir.join("13");
         std::fs::create_dir_all(&tiles).unwrap();
         // A tile's file outside the stand-in: on disk, and so existing.
         let out = Cell::of_latlon(46.5, 11.3, TILE);
@@ -2165,7 +2165,7 @@ mod tests {
     #[test]
     fn tiles_on_disk_are_named_by_their_cells() {
         let dir = std::env::temp_dir().join(format!("m7-globe-test-{}", std::process::id()));
-        let tiles = dir.join("f1").join("13");
+        let tiles = dir.join("13");
         std::fs::create_dir_all(&tiles).unwrap();
         let a = Cell::of_latlon(45.885, 10.842, 13);
         let b = Cell::of_latlon(45.9, 10.86, 13);

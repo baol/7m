@@ -4,35 +4,83 @@
 #
 #   tools/test-publish-world.sh
 #
-# Checked: the order (each level whole before its parents, the licence and the directories
-# last), Cache-Control by key, paging of the bucket's listing, nothing uploaded twice, a
-# changed directory uploaded again, pictures from above and their lists, a damaged
-# read-back stopping the run before the directories, a held object of another size stopping
-# it, --dry-run writing nothing, a wrong key refused, the keys read from a keys file when
-# they are not in the environment (and never printed). Needs bash, curl with --aws-sigv4,
-# python3.
+# Checked: the order (each level whole before its parents, the licence, the directories,
+# then their lists last), the folder of the map format (v10/), Cache-Control by key, paging
+# of the bucket's listing, nothing uploaded twice, a changed directory uploaded again,
+# pictures from above and their lists, a damaged read-back stopping the run before the
+# directories, a held object of another size stopping it, --dry-run writing nothing, a
+# wrong key refused, the keys read from a keys file when they are not in the environment
+# (and never printed); two areas published in turn into one folder, their shared directory
+# merged (each area's part kept when the other is published again, an area's part leaving a
+# directory it no longer reaches). Needs bash, curl with --aws-sigv4, python3, and the 7m
+# binary for the merge (M7_BIN, default target/release/7m).
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
 ROOT=$PWD
 tmp=$(mktemp -d)
 pid=
-trap '[ -n "$pid" ] && { kill "$pid"; wait "$pid"; } 2>/dev/null; rm -rf "$tmp"' EXIT
+trap '[ -n "$pid" ] && { kill "$pid"; wait "$pid" || true; } 2>/dev/null; rm -rf "$tmp"' EXIT
 
 fail() { echo "FAIL: $*" >&2; exit 1; }
 pass() { echo "ok   $*"; }
 
-# A small world (names as the bake writes them; the bytes do not matter here), in a folder
-# whose path has a space.
+VF=v$(sed -n 's/^pub const VERSION: u32 = \([0-9]*\);/\1/p' crates/m7-scene/src/format.rs)
+[ "$VF" != v ] || fail "no format version found"
+# A level-5 object of areas (m7_scene::world::AreaParts): FILE then AREA:BYTES... (the parts'
+# bytes do not matter here; each part's are its area's name repeated to that length).
+areas() {
+  python3 -I - "$@" <<'PY'
+import struct, sys
+out, parts = sys.argv[1], sorted(a.split(":") for a in sys.argv[2:])
+b = b"M7AREAS\0" + struct.pack("<II", 1, len(parts))
+for name, n in parts:
+    body = (name.encode() * int(n))[:int(n)]
+    b += struct.pack("<H", len(name)) + name.encode() + struct.pack("<Q", len(body)) + body
+h = 0xcbf29ce484222325
+for c in b:
+    h = ((h ^ c) * 0x100000001b3) & 0xFFFFFFFFFFFFFFFF
+open(out, "wb").write(b + struct.pack("<Q", h))
+PY
+}
+# The areas of a level-5 object in the bucket, as "area:length ..." (sorted).
+held_areas() {
+  python3 -I - "$store/objects/$1" <<'PY'
+import struct, sys
+b = open(sys.argv[1], "rb").read()
+n, at, out = struct.unpack("<I", b[12:16])[0], 16, []
+for _ in range(n):
+    k = struct.unpack("<H", b[at:at + 2])[0]; name = b[at + 2:at + 2 + k].decode(); at += 2 + k
+    m = struct.unpack("<Q", b[at:at + 8])[0]; at += 8 + m
+    out.append("%s:%d" % (name, m))
+print(" ".join(sorted(out)) if b[:8] == b"M7INDEX\0" else " ".join(out))
+PY
+}
+# The directories the bucket's index names (tokens, sorted).
+indexed() {
+  python3 -I - "$store/objects/$VF/index.m7i" <<'PY'
+import struct, sys
+b = open(sys.argv[1], "rb").read()
+assert b[:8] == b"M7INDEX\0", "not an index"
+n, at, out = struct.unpack("<I", b[12:16])[0], 16, []
+for _ in range(n):
+    k = b[at]; out.append(b[at + 1:at + 1 + k].decode()); at += 1 + k
+print(" ".join(sorted(out)) if b[:8] == b"M7INDEX\0" else " ".join(out))
+PY
+}
+
+# A small world (names as the bake writes them; the bytes of the objects below the
+# directories do not matter here), in a folder whose path has a space.
 world="$tmp/a world"
-obj() { mkdir -p "$world/f1/$1"; head -c "$3" /dev/urandom > "$world/f1/$1/$2"; }
+obj() { mkdir -p "$world/$VF/$1"; head -c "$3" /dev/urandom > "$world/$VF/$1/$2"; }
 for k in 0 1 2 3 4 5 6; do obj 15 "4782140${k}c.$(printf '%016x' $((k + 1))).low.m7m" $((100 + k)); done
 obj 15 47821404c.0000000000000101.full.m7m 300
 obj 13 4782141.0000000000000201.m7t 200
 obj 13 4782143.0000000000000202.m7t 210
 obj 11 478214.0000000000000301.mid.m7m 150
 obj 9 47821.0000000000000401.far.m7m 120
-obj 5 4784.m7t 80
+mkdir -p "$world/$VF/5"
+areas "$world/$VF/5/4784.m7t" busa:80
 
 store="$tmp/bucket"
 mkdir -p "$store"
@@ -51,58 +99,61 @@ puts() { [ -f "$store/put.log" ] && wc -l < "$store/put.log" | tr -d ' ' || echo
 
 # 1. A first publication.
 publish || { cat "$tmp/out"; fail "the first publication"; }
-[ "$(puts)" = 14 ] || fail "14 uploads expected, $(puts) done"
-order=$(sed -e 's|^f1/LICENCE.txt$|L|' -e 's|^f1/\([0-9]*\)/.*|\1|' "$store/put.log" | uniq | tr '\n' ' ')
-[ "$order" = "15 13 11 9 L 5 " ] || fail "order: $order"
-pass "first publication: 14 objects, levels 15 13 11 9, then the licence and the directory"
+[ "$(puts)" = 15 ] || fail "15 uploads expected, $(puts) done"
+order=$(sed -e "s|^$VF/LICENCE.txt\$|L|" -e "s|^$VF/index.m7i\$|I|" -e "s|^$VF/\\([0-9]*\\)/.*|\\1|" "$store/put.log" | uniq | tr '\n' ' ')
+[ "$order" = "15 13 11 9 L 5 I " ] || fail "order: $order"
+grep -qv "^$VF/" "$store/put.log" && fail "a key outside $VF/: $(grep -v "^$VF/" "$store/put.log")"
+[ "$(indexed)" = "4784" ] || fail "index: $(indexed)"
+pass "first publication: 15 objects under $VF/, levels 15 13 11 9, then the licence, the directory and the index"
 cc() { python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["cache_control"])' "$store/objects/$1.meta"; }
-[ "$(cc f1/5/4784.m7t)" = "public, max-age=300" ] || fail "directory Cache-Control: $(cc f1/5/4784.m7t)"
-[ "$(cc f1/LICENCE.txt)" = "public, max-age=300" ] || fail "licence Cache-Control"
-[ "$(cc f1/13/4782141.0000000000000201.m7t)" = "public, max-age=31536000, immutable" ] || fail "tile Cache-Control"
-cmp -s "$store/objects/f1/LICENCE.txt" packaging/world/LICENCE.txt || fail "licence bytes"
-classes=$(cat "$store"/objects/f1/*/*.meta "$store/objects/f1/LICENCE.txt.meta" | python3 -I -c 'import json, sys; print(sorted({json.loads(l)["class"] for l in sys.stdin.read().replace("}{", "}\n{").splitlines()}))')
+[ "$(cc $VF/5/4784.m7t)" = "public, max-age=300" ] || fail "directory Cache-Control: $(cc $VF/5/4784.m7t)"
+[ "$(cc $VF/LICENCE.txt)" = "public, max-age=300" ] || fail "licence Cache-Control"
+[ "$(cc $VF/index.m7i)" = "public, max-age=300" ] || fail "index Cache-Control"
+[ "$(cc $VF/13/4782141.0000000000000201.m7t)" = "public, max-age=31536000, immutable" ] || fail "tile Cache-Control"
+cmp -s "$store/objects/$VF/LICENCE.txt" packaging/world/LICENCE.txt || fail "licence bytes"
+classes=$(cat "$store"/objects/$VF/*/*.meta "$store/objects/$VF/LICENCE.txt.meta" | python3 -I -c 'import json, sys; print(sorted({json.loads(l)["class"] for l in sys.stdin.read().replace("}{", "}\n{").splitlines()}))')
 [ "$classes" = "[None]" ] || fail "storage classes: $classes"
 pass "Cache-Control by key; no storage class asked for; the licence's bytes"
 
 # 2. Again: nothing to do (the listing comes in pages of five).
 publish || { cat "$tmp/out"; fail "the second publication"; }
-[ "$(puts)" = 14 ] || fail "uploaded again: $(tail -n +15 "$store/put.log" | tr '\n' ' ')"
-grep -q "holds 14 objects" "$tmp/out" || fail "listing: $(grep holds "$tmp/out")"
-pass "published again: nothing uploaded, the 14 held objects listed over 3 pages"
+[ "$(puts)" = 15 ] || fail "uploaded again: $(tail -n +16 "$store/put.log" | tr '\n' ' ')"
+grep -q "holds 15 objects" "$tmp/out" || fail "listing: $(grep holds "$tmp/out")"
+pass "published again: nothing uploaded, the 15 held objects listed over 3 pages"
 
 # 3. A new chunk and a changed directory: those two, the chunk first.
 obj 15 47821407c.0000000000000008.low.m7m 107
-head -c 90 /dev/urandom > "$world/f1/5/4784.m7t"
+areas "$world/$VF/5/4784.m7t" busa:90
 publish || { cat "$tmp/out"; fail "the third publication"; }
-[ "$(tail -n +15 "$store/put.log" | tr '\n' ' ')" = "f1/15/47821407c.0000000000000008.low.m7m f1/5/4784.m7t " ] ||
-  fail "third: $(tail -n +15 "$store/put.log" | tr '\n' ' ')"
+[ "$(tail -n +16 "$store/put.log" | tr '\n' ' ')" = "$VF/15/47821407c.0000000000000008.low.m7m $VF/5/4784.m7t " ] ||
+  fail "third: $(tail -n +16 "$store/put.log" | tr '\n' ' ')"
 pass "a new chunk and a changed directory: uploaded, the chunk first"
 
 # 4. A read-back that differs: the run stops before the directories.
 obj 15 47821408c.0000000000000009.low.m7m 109
-head -c 95 /dev/urandom > "$world/f1/5/4784.m7t"
-echo f1/15/47821408c.0000000000000009.low.m7m > "$store/damage"
+areas "$world/$VF/5/4784.m7t" busa:95
+echo $VF/15/47821408c.0000000000000009.low.m7m > "$store/damage"
 n=$(puts)
 if publish; then fail "a damaged read-back passed"; fi
 grep -q "bytes differ" "$tmp/out" || { cat "$tmp/out"; fail "no word of the damage"; }
-grep -q "^f1/5/" <(tail -n +$((n + 1)) "$store/put.log") && fail "a directory went up after a failed level"
+grep -q "^$VF/5/" <(tail -n +$((n + 1)) "$store/put.log") && fail "a directory went up after a failed level"
 rm "$store/damage"
 pass "a damaged read-back stops the run; the directory not touched"
 
 # 5. A held object of another size: stop, upload nothing.
 n=$(puts)
-head -c 999 /dev/urandom > "$world/f1/13/4782141.0000000000000201.m7t"
+head -c 999 /dev/urandom > "$world/$VF/13/4782141.0000000000000201.m7t"
 if publish; then fail "another size passed"; fi
 grep -q "another size" "$tmp/out" || { cat "$tmp/out"; fail "no word of the size"; }
 [ "$(puts)" = "$n" ] || fail "uploaded after a size mismatch"
-head -c 200 /dev/urandom > "$world/f1/13/4782141.0000000000000201.m7t"
+head -c 200 /dev/urandom > "$world/$VF/13/4782141.0000000000000201.m7t"
 pass "a held object of another size stops the run before any upload"
 
 # 6. --dry-run: says what, writes nothing.
 n=$(puts)
 scripts/publish-world.sh --no-check --dry-run "$world" > "$tmp/out" 2>&1 || { cat "$tmp/out"; fail "dry run"; }
 [ "$(puts)" = "$n" ] || fail "the dry run wrote"
-grep -q "^f1/5/4784.m7t$" "$tmp/out" || fail "the dry run does not list the changed directory"
+grep -q "^$VF/5/4784.m7t$" "$tmp/out" || fail "the dry run does not list the changed directory"
 pass "--dry-run lists what would go up and writes nothing"
 
 # 7. A wrong key: refused at the listing.
@@ -116,11 +167,11 @@ python3 -I -c '
 import hashlib, json, os, sys
 store = sys.argv[1]
 for k in range(2500):
-    d = os.path.join(store, "objects", "f1", "15")
+    d = os.path.join(store, "objects", sys.argv[2], "15")
     p = os.path.join(d, "4782%05dc.%016x.low.m7m" % (k, 0x1000 + k))
     open(p, "wb").write(b"x")
     json.dump({"cache_control": "", "etag": hashlib.md5(b"x").hexdigest(), "class": None}, open(p + ".meta", "w"))
-' "$store"
+' "$store" "$VF"
 echo 1000 > "$store/page"
 t0=$(date +%s)
 timeout 120 scripts/publish-world.sh --no-check --dry-run "$world" > "$tmp/out" 2>&1 || { cat "$tmp/out"; fail "listing a large bucket"; }
@@ -137,16 +188,16 @@ publish || { cat "$tmp/out"; fail "the publication before the pictures"; }
 n=$(puts)
 obj 13 4782141.00000000000000a1.top.m7p 400
 obj 9 47821.00000000000000a2.top.m7p 300
-obj 5 4784.top.m7l 60
+areas "$world/$VF/5/4784.top.m7l" busa:60
 publish || { cat "$tmp/out"; fail "the pictures' publication"; }
-[ "$(tail -n +$((n + 1)) "$store/put.log" | tr '\n' ' ')" = "f1/13/4782141.00000000000000a1.top.m7p f1/9/47821.00000000000000a2.top.m7p f1/5/4784.top.m7l " ] ||
+[ "$(tail -n +$((n + 1)) "$store/put.log" | tr '\n' ' ')" = "$VF/13/4782141.00000000000000a1.top.m7p $VF/9/47821.00000000000000a2.top.m7p $VF/5/4784.top.m7l " ] ||
   fail "pictures: $(tail -n +$((n + 1)) "$store/put.log" | tr '\n' ' ')"
-[ "$(cc f1/13/4782141.00000000000000a1.top.m7p)" = "public, max-age=31536000, immutable" ] || fail "picture Cache-Control"
-[ "$(cc f1/5/4784.top.m7l)" = "public, max-age=300" ] || fail "list Cache-Control: $(cc f1/5/4784.top.m7l)"
+[ "$(cc $VF/13/4782141.00000000000000a1.top.m7p)" = "public, max-age=31536000, immutable" ] || fail "picture Cache-Control"
+[ "$(cc $VF/5/4784.top.m7l)" = "public, max-age=300" ] || fail "list Cache-Control: $(cc $VF/5/4784.top.m7l)"
 n=$(puts)
-head -c 70 /dev/urandom > "$world/f1/5/4784.top.m7l"
+areas "$world/$VF/5/4784.top.m7l" busa:70
 publish || { cat "$tmp/out"; fail "the changed list"; }
-[ "$(tail -n +$((n + 1)) "$store/put.log" | tr '\n' ' ')" = "f1/5/4784.top.m7l " ] || fail "changed list: $(tail -n +$((n + 1)) "$store/put.log" | tr '\n' ' ')"
+[ "$(tail -n +$((n + 1)) "$store/put.log" | tr '\n' ' ')" = "$VF/5/4784.top.m7l " ] || fail "changed list: $(tail -n +$((n + 1)) "$store/put.log" | tr '\n' ' ')"
 pass "pictures go up with their levels, for good; a directory's list of them last, and again when it changes"
 
 # 10. The keys from a keys file (NAME=value lines, `export` and quotes allowed, a comment
@@ -167,9 +218,77 @@ env -u R2_ACCESS_KEY_ID -u R2_SECRET_ACCESS_KEY M7_WORLD_KEYS="$keyfile" scripts
 grep -q "can be read by others" "$tmp/out" || fail "no warning for a file others can read"
 if env -u R2_ACCESS_KEY_ID -u R2_SECRET_ACCESS_KEY M7_WORLD_KEYS="$tmp/none.env" scripts/publish-world.sh --no-check "$world" > "$tmp/out" 2>&1; then fail "no keys passed"; fi
 grep -q "no keys file" "$tmp/out" || { cat "$tmp/out"; fail "no word of the missing keys file"; }
+printf 'S3_ACCESS_KEY_ID=AKTEST\nS3_SECRET_ACCESS_KEY="SKTEST/secret"\n' > "$tmp/s3 keys.env"
+chmod 600 "$tmp/s3 keys.env"
+env -u R2_ACCESS_KEY_ID -u R2_SECRET_ACCESS_KEY M7_WORLD_KEYS="$tmp/s3 keys.env" scripts/publish-world.sh --no-check --dry-run "$world" > "$tmp/out" 2>&1 ||
+  { cat "$tmp/out"; fail "keys under the S3_ names in a file"; }
+env -u R2_ACCESS_KEY_ID -u R2_SECRET_ACCESS_KEY S3_ACCESS_KEY_ID=AKTEST S3_SECRET_ACCESS_KEY=SKTEST/secret M7_WORLD_KEYS="$tmp/none.env" \
+  scripts/publish-world.sh --no-check --dry-run "$world" > "$tmp/out" 2>&1 || { cat "$tmp/out"; fail "keys under the S3_ names in the environment"; }
+grep -q "SKTEST" "$tmp/out" && fail "the secret was printed"
 echo "R2_ACCESS_KEY_ID=AKTEST" > "$tmp/half.env"
 if env -u R2_ACCESS_KEY_ID -u R2_SECRET_ACCESS_KEY M7_WORLD_KEYS="$tmp/half.env" scripts/publish-world.sh --no-check "$world" > "$tmp/out" 2>&1; then fail "half the keys passed"; fi
 grep -q "holds no" "$tmp/out" || { cat "$tmp/out"; fail "no word of the missing secret"; }
-pass "the keys from a keys file (not run, not printed; a warning when others can read it); none, or half, refused"
+pass "the keys from a keys file or under the S3_ names (not run, not printed; a warning when others can read it); none, or half, refused"
+
+# 11. A second area into the same folder (v10/): it shares the directory 4784 with the first
+# and has one of its own (477c). The bucket's directories are fetched through the endpoint
+# and merged: the shared one holds both areas' parts; the directories go up after the
+# objects, before their lists.
+publish || { cat "$tmp/out"; fail "the first area, up to date"; }
+etna="$tmp/etna world"
+eobj() { mkdir -p "$etna/$VF/$1"; head -c "$3" /dev/urandom > "$etna/$VF/$1/$2"; }
+eobj 15 47740001c.00000000000000e1.low.m7m 101
+eobj 13 4774001.00000000000000e2.m7t 102
+eobj 11 477400.00000000000000e3.mid.m7m 103
+eobj 9 47741.00000000000000e4.far.m7m 104
+mkdir -p "$etna/$VF/5"
+areas "$etna/$VF/5/4784.m7t" etna:30
+areas "$etna/$VF/5/477c.m7t" etna:31
+areas "$etna/$VF/5/4784.top.m7l" etna:32
+publish2() { scripts/publish-world.sh --no-check "$@" "$etna" > "$tmp/out" 2>&1; }
+n=$(puts)
+rm -f "$store/get.log"
+publish2 || { cat "$tmp/out"; fail "the second area"; }
+new=$(tail -n +$((n + 1)) "$store/put.log")
+order=$(echo "$new" | sed -e "s|^$VF/index.m7i\$|I|" -e "s|^$VF/\([0-9]*\)/.*|\1|" | uniq | tr '\n' ' ')
+[ "$order" = "15 13 11 9 5 I " ] || fail "second area's order: $order"
+[ "$(indexed)" = "477c 4784" ] || fail "index after the second area: $(indexed)"
+[ "$(echo "$new" | grep "^$VF/5/" | tr '\n' ' ')" = "$VF/5/477c.m7t $VF/5/4784.m7t $VF/5/4784.top.m7l " ] ||
+  fail "second area's directories: $(echo "$new" | grep "^$VF/5/" | tr '\n' ' ')"
+[ "$(held_areas "$VF/5/4784.m7t")" = "busa:95 etna:30" ] || fail "shared directory: $(held_areas "$VF/5/4784.m7t")"
+[ "$(held_areas "$VF/5/477c.m7t")" = "etna:31" ] || fail "second area's own directory: $(held_areas "$VF/5/477c.m7t")"
+[ "$(held_areas "$VF/5/4784.top.m7l")" = "busa:70 etna:32" ] || fail "shared list: $(held_areas "$VF/5/4784.top.m7l")"
+[ "$(sort "$store/get.log" | tr '\n' ' ')" = "$VF/5/4784.m7t $VF/5/4784.top.m7l " ] || fail "fetched: $(tr '\n' ' ' < "$store/get.log")"
+pass "a second area: its objects, then the merged directories (both areas' parts), the merged list, the index of both"
+
+# 12. The first area again, its directory changed: its part replaced, the second's kept.
+areas "$world/$VF/5/4784.m7t" busa:96
+n=$(puts)
+publish || { cat "$tmp/out"; fail "the first area again"; }
+[ "$(tail -n +$((n + 1)) "$store/put.log" | tr '\n' ' ')" = "$VF/5/4784.m7t " ] || fail "first again: $(tail -n +$((n + 1)) "$store/put.log" | tr '\n' ' ')"
+[ "$(held_areas "$VF/5/4784.m7t")" = "busa:96 etna:30" ] || fail "after the first again: $(held_areas "$VF/5/4784.m7t")"
+pass "an area published again replaces its own part only"
+
+# 13. The second area again, no longer reaching 477c: the dry run says so and writes
+# nothing; then its part leaves that directory, the shared one is untouched.
+rm "$etna/$VF/5/477c.m7t"
+n=$(puts)
+publish2 --dry-run || { cat "$tmp/out"; fail "the second area's dry run"; }
+[ "$(puts)" = "$n" ] || fail "the dry run wrote"
+grep -q "^$VF/5/477c.m7t$" "$tmp/out" || { cat "$tmp/out"; fail "the dry run does not list the directory left"; }
+publish2 || { cat "$tmp/out"; fail "the second area again"; }
+[ "$(tail -n +$((n + 1)) "$store/put.log" | tr '\n' ' ')" = "$VF/5/477c.m7t $VF/index.m7i " ] || fail "second again: $(tail -n +$((n + 1)) "$store/put.log" | tr '\n' ' ')"
+[ "$(indexed)" = "4784" ] || fail "index without the directory left: $(indexed)"
+[ "$(held_areas "$VF/5/477c.m7t")" = "" ] || fail "the directory left: $(held_areas "$VF/5/477c.m7t")"
+[ "$(held_areas "$VF/5/4784.m7t")" = "busa:96 etna:30" ] || fail "the shared one: $(held_areas "$VF/5/4784.m7t")"
+pass "an area no longer reaching a directory leaves it, and the index; the dry run writes nothing"
+
+# 14. A damaged directory in the bucket: the merge stops the run before any upload.
+printf 'not a directory' > "$store/objects/$VF/5/477c.m7t"
+n=$(puts)
+if publish2; then fail "a damaged directory in the bucket passed"; fi
+grep -q "could not be merged" "$tmp/out" || { cat "$tmp/out"; fail "no word of the damaged directory"; }
+[ "$(puts)" = "$n" ] || fail "uploaded after a damaged directory"
+pass "a damaged directory in the bucket stops the run before any upload"
 
 echo "PUBLISH TEST PASSED"

@@ -153,7 +153,19 @@ pub fn start(sim: &mut crate::sim::Sim, latlon: [f64; 2]) -> Result<[f64; 2], St
     if sim.scene != SceneId::World {
         crate::input::choose_scene(sim, SceneId::World)?;
     }
-    let w = sim.world.clone().ok_or("the world scene is not open")?;
+    let mut w = sim.world.clone().ok_or("the world scene is not open")?;
+    // A place of another area of the folder: that area is opened, on its own frame.
+    let Some((area, _)) = area_for(&w.areas, latlon) else {
+        return Err(format!(
+            "that place is in no area of the world: beyond what one area reaches ({:.0} km from its middle)",
+            FRAME_REACH / 1000.0
+        ));
+    };
+    if area != w.area {
+        info!("globe: the place is in {area}: its frame and ground");
+        sim.set_world_area(&area)?;
+        w = sim.world.clone().ok_or("the world scene is not open")?;
+    }
     let p = w
         .frame
         .local_of(s2cell::xyz_of_latlon(latlon[0], latlon[1]));
@@ -167,6 +179,23 @@ pub fn start(sim: &mut crate::sim::Sim, latlon: [f64; 2]) -> Result<[f64; 2], St
     }
     sim.set_start(&at_words(p, 0.0))?;
     Ok(p)
+}
+
+/// The area a place is in: of the world's areas, the one whose frame's point is nearest,
+/// if the place is within [`FRAME_REACH`] of it; with the place in that frame's metres.
+pub fn area_for(
+    areas: &[crate::world_store::AreaFrame],
+    latlon: [f64; 2],
+) -> Option<(String, [f64; 2])> {
+    let xyz = s2cell::xyz_of_latlon(latlon[0], latlon[1]);
+    areas
+        .iter()
+        .map(|a| (a.name.clone(), a.frame.local_of(xyz), a.frame.xyz(0.0, 0.0)))
+        // (on the frame's side of the earth: the frame's plane meets the line through the
+        // other side too)
+        .filter(|(_, p, o)| xyz[0] * o[0] + xyz[1] * o[1] + xyz[2] * o[2] > 0.0 && p[0].hypot(p[1]) <= FRAME_REACH)
+        .map(|(n, p, _)| (n, p))
+        .min_by(|a, b| a.1[0].hypot(a.1[1]).total_cmp(&b.1[0].hypot(b.1[1])))
 }
 
 /// Ask for a jump: [`start`], and the second half left for [`land`].
@@ -301,7 +330,28 @@ mod tests {
 
     /// The baked world of the tests (`M7_WORLD`), if there.
     fn world() -> Option<std::sync::Arc<crate::world_store::World>> {
-        crate::world_store::world().ok()
+        crate::world_store::world(None).ok()
+    }
+
+    /// A place goes to the area whose frame's point is nearest, within the reach of one
+    /// frame; a place beyond every area's reach to none.
+    #[test]
+    fn a_place_goes_to_its_own_area() {
+        use crate::world_store::AreaFrame;
+        let frame = |lat: f64, lon: f64| m7_scene::s2frame::S2Frame::of(&m7_scene::geo::Tangent::new(lat, lon));
+        let areas = [
+            AreaFrame { name: "tusa-cefalu".into(), frame: frame(38.02, 14.137) },
+            AreaFrame { name: "etna".into(), frame: frame(37.7, 15.0) },
+            AreaFrame { name: "busa".into(), frame: frame(45.885, 10.842) },
+        ];
+        let (a, p) = area_for(&areas, [38.03, 14.2]).unwrap();
+        assert_eq!(a, "tusa-cefalu");
+        assert!(p[0] > 5000.0 && p[0] < 6000.0 && p[1].abs() < 2000.0, "{p:?}");
+        assert_eq!(area_for(&areas, [37.72, 14.98]).unwrap().0, "etna");
+        assert_eq!(area_for(&areas, [45.9, 10.85]).unwrap().0, "busa");
+        // Rome is no area's; nor is the other side of the earth.
+        assert!(area_for(&areas, [41.9, 12.5]).is_none());
+        assert!(area_for(&areas, [-38.0, -166.0]).is_none());
     }
 
     #[test]

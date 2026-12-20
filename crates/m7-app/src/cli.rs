@@ -1107,7 +1107,9 @@ pub static OPTIONS: &[Opt] = &[
         takes: Takes::Value("DIR"),
         group: Group::Tools,
         about: "Bake the globe's map of a baked world folder: a picture from straight above of\n\
-                every tile in it, and of the cells above them, written into DIR/f1/top/. No window.",
+                every tile in it, and of the cells above them, written beside them, with a list\n\
+                of them beside each directory (a part per area). DIR: a version folder (holding\n\
+                5/) or a folder holding one (v10/). No window.",
         values: none,
         default: "",
         needs: None,
@@ -1119,8 +1121,9 @@ pub static OPTIONS: &[Opt] = &[
         short: None,
         takes: Takes::Value("DIR"),
         group: Group::Tools,
-        about: "Check a baked world folder: every object its directories reach is there under\n\
-                the checksum its parent lists, and nothing is there unlisted.",
+        about: "Check a baked world folder, of one area or several: every object its directories\n\
+                reach is there under the checksum its parent lists, and nothing is there unlisted.\n\
+                DIR: a version folder (holding 5/) or a folder holding one (v10/).",
         values: none,
         default: "",
         needs: None,
@@ -1132,12 +1135,54 @@ pub static OPTIONS: &[Opt] = &[
         short: None,
         takes: Takes::Value("DIR"),
         group: Group::Tools,
-        about: "Where --bake-world writes the objects (under DIR/f1/).",
+        about: "Where --bake-world writes the objects: under DIR/v10/, the folder of the map\n\
+                format (one area a folder; --merge-world puts areas together).",
         values: none,
         default: "world-out",
         needs: Some("--bake-world"),
         check: any,
         example: "--bake-world world-busa.m7scene --bake-out tiles",
+    },
+    Opt {
+        name: "--merge-world",
+        short: None,
+        takes: Takes::Value("DIR"),
+        group: Group::Tools,
+        about: "Put the area baked in DIR (--bake-world) into the folder --merge-into names, which\n\
+                may hold other areas of the map format: the objects copied, then the level-5\n\
+                directories and their lists merged (the area's parts replace its own, the other\n\
+                areas' stay) and written last; objects no directory reaches any more deleted;\n\
+                the folder checked. DIR is only read. No window.",
+        values: none,
+        default: "",
+        needs: Some("--merge-into"),
+        check: any,
+        example: "--merge-world world-etna --merge-into world-all",
+    },
+    Opt {
+        name: "--merge-into",
+        short: None,
+        takes: Takes::Value("DIR"),
+        group: Group::Tools,
+        about: "The folder --merge-world puts an area into (its v10/ is made if not there).",
+        values: none,
+        default: "",
+        needs: Some("--merge-world"),
+        check: any,
+        example: "--merge-world world-etna --merge-into world-all",
+    },
+    Opt {
+        name: "--directories-only",
+        short: None,
+        takes: Takes::Nothing,
+        group: Group::Tools,
+        about: "With --merge-world: merge the level-5 directories and lists only, into a folder\n\
+                holding the bucket's (scripts/publish-world.sh stages them so); no object copied.",
+        values: none,
+        default: "",
+        needs: Some("--merge-world"),
+        check: any,
+        example: "--merge-world world-etna --merge-into stage --directories-only",
     },
     Opt {
         name: "--where",
@@ -1157,17 +1202,24 @@ pub static OPTIONS: &[Opt] = &[
         short: None,
         takes: Takes::Value("URL"),
         group: Group::Tools,
-        about: "Where the world scene's bricks are read from: an http(s) address (the objects are\n\
-                under URL/f1/) or a folder holding f1/. Wins over M7_WORLD and over the address\n\
-                compiled in from packaging/world.txt.",
+        about: "Where the world scene's bricks are read from: an http(s) address or a folder.\n\
+                The bricks of every area of a map format are in one folder of it, v10/ for this\n\
+                build: a bucket's address or a folder holding v10/ is read in its v10/; an\n\
+                address ending in /vN, or a folder holding the bricks' 5/ itself, as given. Wins\n\
+                over M7_WORLD (read the same way) and over the address compiled in from\n\
+                packaging/world.txt.",
         values: none,
-        default: "packaging/world.txt's address",
+        default: "packaging/world.txt's address, in its v10/",
         needs: None,
         check: |v| {
-            if v.starts_with("http://") || v.starts_with("https://") || std::path::Path::new(v).join("f1").is_dir() {
+            let local = crate::world_fetch::version_root(std::path::Path::new(v));
+            if v.starts_with("http://") || v.starts_with("https://") || local.join("5").is_dir() {
                 Ok(())
             } else {
-                Err("neither an http(s) address nor a folder holding f1/".into())
+                Err(format!(
+                    "neither an http(s) address nor a folder of baked bricks ({} holds no 5/)",
+                    local.display()
+                ))
             }
         },
         example: "--baked-url https://bricks.gt.rattonero.com",

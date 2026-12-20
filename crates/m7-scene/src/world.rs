@@ -312,6 +312,198 @@ pub fn cut(whole: &Scene, cell: Cell, area: &str, bake: u64) -> Scene {
     }
 }
 
+/// The folder of this map format under a base, and in a baked folder and the game's cache:
+/// `v` and the scene format's version ([`crate::format::VERSION`]), `v10` today. Objects are
+/// at `<base>/v10/<level>/<name>`; a build reads the folder of its own format only.
+pub fn version_folder() -> String {
+    format!("v{}", crate::format::VERSION)
+}
+
+/// Whether a folder's or an address's last part names a format's folder (`v` and digits).
+pub fn is_version_folder(name: &str) -> bool {
+    name.strip_prefix('v').is_some_and(|d| !d.is_empty() && d.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// The objects with fixed names, a directory (`5/<token>.m7t`) and a directory's list of
+/// pictures from above (`5/<token>.top.m7l`), hold one part for each area that reaches
+/// their cell: areas are baked and published one at a time into one folder of their
+/// format, and two areas can share a level-5 cell. Everything below a directory is named
+/// by its checksum, so the areas' objects never collide; only these two are merged
+/// ([`AreaParts::merged`]: an area's parts replace that area's, the others stay).
+///
+/// Bytes: `M7AREAS\0`, `u32` 1, `u32` the count, then per part (sorted by area, each area
+/// once) `u16` the area's name's length, the name (UTF-8), `u64` the part's length, the
+/// part (a directory: a world object, `object_bytes`; a list: `topview::TopList`'s bytes);
+/// then FNV-1a 64 of everything before it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AreaParts {
+    /// (area, part), sorted by area, each area once.
+    pub parts: Vec<(String, Vec<u8>)>,
+}
+
+pub const AREAS_MAGIC: &[u8; 8] = b"M7AREAS\0";
+
+/// The index of a version folder: every directory in it (level-5 cells), so a reader that
+/// cannot list the folder (a bucket over HTTP) finds every area's, a new area's too, with
+/// no new build. Under [`INDEX_NAME`] beside the levels' folders; written again whenever an
+/// area is put in, after the directories it names. `M7INDEX\0`, `u32` 1, the count, per
+/// directory its cell's token (`u8` length, ASCII), sorted, then the FNV-1a 64 of all before.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct WorldIndex {
+    pub dirs: Vec<crate::s2cell::Cell>,
+}
+
+pub const INDEX_MAGIC: &[u8; 8] = b"M7INDEX\0";
+pub const INDEX_NAME: &str = "index.m7i";
+
+impl WorldIndex {
+    pub fn to_bytes(&self) -> Vec<u8> {
+        let mut dirs = self.dirs.clone();
+        dirs.sort();
+        dirs.dedup();
+        let mut b = INDEX_MAGIC.to_vec();
+        b.extend_from_slice(&1u32.to_le_bytes());
+        b.extend_from_slice(&(dirs.len() as u32).to_le_bytes());
+        for c in dirs {
+            let t = c.token();
+            b.push(t.len() as u8);
+            b.extend_from_slice(t.as_bytes());
+        }
+        let h = crate::format::fnv1a(&b);
+        b.extend_from_slice(&h.to_le_bytes());
+        b
+    }
+
+    pub fn from_bytes(b: &[u8]) -> Result<WorldIndex, String> {
+        if b.len() < 8 + 4 + 4 + 8 || &b[..8] != INDEX_MAGIC {
+            return Err("not a 7m world index".into());
+        }
+        let (body, tail) = b.split_at(b.len() - 8);
+        if crate::format::fnv1a(body) != u64::from_le_bytes(tail.try_into().unwrap()) {
+            return Err("world index: checksum mismatch (damaged or truncated)".into());
+        }
+        let v = u32::from_le_bytes(body[8..12].try_into().unwrap());
+        if v != 1 {
+            return Err(format!("world index: version {v}, this build reads 1"));
+        }
+        let n = u32::from_le_bytes(body[12..16].try_into().unwrap()) as usize;
+        let short = || "world index: wrong length".to_string();
+        let mut at = 16;
+        let mut dirs = Vec::with_capacity(n.min(1 << 16));
+        for _ in 0..n {
+            let len = *body.get(at).ok_or_else(short)? as usize;
+            let t = std::str::from_utf8(body.get(at + 1..at + 1 + len).ok_or_else(short)?).map_err(|_| short())?;
+            at += 1 + len;
+            dirs.push(crate::s2cell::Cell::from_token(t).ok_or(format!("world index: {t:?} is not a cell"))?);
+        }
+        if at != body.len() {
+            return Err(short());
+        }
+        Ok(WorldIndex { dirs })
+    }
+}
+
+/// The area of a bare list of pictures from above ([`AreaParts::any`]): its directory's.
+pub const BARE_LIST_AREA: &str = "";
+
+impl AreaParts {
+    /// A level-5 object as parts: one of areas as it is; a bare one, as the first bake of an
+    /// area wrote it into the folder alone (a world object, or a `topview::TopList`), as the
+    /// one part of its area: a directory's area is the one its cell record names, a list's
+    /// is [`BARE_LIST_AREA`] (its directory's, which the reader knows).
+    pub fn any(b: &[u8]) -> Result<AreaParts, String> {
+        if b.starts_with(AREAS_MAGIC) {
+            return AreaParts::from_bytes(b);
+        }
+        if b.starts_with(crate::topview::LIST_MAGIC) {
+            crate::topview::TopList::from_bytes(b)?;
+            return Ok(AreaParts::one(BARE_LIST_AREA, b.to_vec()));
+        }
+        let file = object_scene_file(b)?;
+        let scene = crate::Scene::from_bytes(&file)?;
+        let area = scene.world.tile.as_ref().map(|t| t.area.clone()).ok_or("a world object without its cell record")?;
+        Ok(AreaParts::one(&area, b.to_vec()))
+    }
+
+    /// One area's part.
+    pub fn one(area: &str, part: Vec<u8>) -> AreaParts {
+        AreaParts { parts: vec![(area.to_string(), part)] }
+    }
+
+    pub fn to_bytes(&self) -> Vec<u8> {
+        let mut b = AREAS_MAGIC.to_vec();
+        b.extend_from_slice(&1u32.to_le_bytes());
+        b.extend_from_slice(&(self.parts.len() as u32).to_le_bytes());
+        let mut parts: Vec<&(String, Vec<u8>)> = self.parts.iter().collect();
+        parts.sort_by(|a, b| a.0.cmp(&b.0));
+        for (area, part) in parts {
+            b.extend_from_slice(&(area.len() as u16).to_le_bytes());
+            b.extend_from_slice(area.as_bytes());
+            b.extend_from_slice(&(part.len() as u64).to_le_bytes());
+            b.extend_from_slice(part);
+        }
+        let h = crate::format::fnv1a(&b);
+        b.extend_from_slice(&h.to_le_bytes());
+        b
+    }
+
+    /// Whole, sealed, sorted, each area once.
+    pub fn from_bytes(b: &[u8]) -> Result<AreaParts, String> {
+        if b.len() < 8 + 4 + 4 + 8 || &b[..8] != AREAS_MAGIC {
+            return Err("not a 7m object of areas".into());
+        }
+        let (body, tail) = b.split_at(b.len() - 8);
+        if crate::format::fnv1a(body) != u64::from_le_bytes(tail.try_into().unwrap()) {
+            return Err("object of areas: checksum mismatch (damaged or truncated)".into());
+        }
+        let v = u32::from_le_bytes(body[8..12].try_into().unwrap());
+        if v != 1 {
+            return Err(format!("object of areas: version {v}, this build reads 1"));
+        }
+        let n = u32::from_le_bytes(body[12..16].try_into().unwrap()) as usize;
+        let short = || "object of areas: wrong length".to_string();
+        let mut at = 16;
+        let mut parts: Vec<(String, Vec<u8>)> = Vec::new();
+        for _ in 0..n {
+            let len = u16::from_le_bytes(body.get(at..at + 2).ok_or_else(short)?.try_into().unwrap()) as usize;
+            at += 2;
+            let area = std::str::from_utf8(body.get(at..at + len).ok_or_else(short)?).map_err(|_| "object of areas: a name not UTF-8".to_string())?.to_string();
+            at += len;
+            let len = u64::from_le_bytes(body.get(at..at + 8).ok_or_else(short)?.try_into().unwrap()) as usize;
+            at += 8;
+            let part = body.get(at..at.checked_add(len).ok_or_else(short)?).ok_or_else(short)?.to_vec();
+            at += len;
+            if parts.last().is_some_and(|p| p.0 >= area) {
+                return Err(format!("object of areas: {area:?} out of order or twice"));
+            }
+            parts.push((area, part));
+        }
+        if at != body.len() {
+            return Err(short());
+        }
+        Ok(AreaParts { parts })
+    }
+
+    /// The areas named.
+    pub fn areas(&self) -> Vec<&str> {
+        self.parts.iter().map(|p| p.0.as_str()).collect()
+    }
+
+    /// The part of `area`, if any.
+    pub fn part(&self, area: &str) -> Option<&[u8]> {
+        self.parts.iter().find(|p| p.0 == area).map(|p| p.1.as_slice())
+    }
+
+    /// These parts with `newer`'s in place of those of the same areas; the other areas'
+    /// parts kept as they are.
+    pub fn merged(&self, newer: &AreaParts) -> AreaParts {
+        let mut parts: Vec<(String, Vec<u8>)> = self.parts.iter().filter(|p| newer.part(&p.0).is_none()).cloned().collect();
+        parts.extend(newer.parts.iter().cloned());
+        parts.sort_by(|a, b| a.0.cmp(&b.0));
+        AreaParts { parts }
+    }
+}
+
 /// An object's bytes: `M7TILE\0\0`, `u32` 1, `u64` the scene file's length, then the scene
 /// file zlib-deflated.
 pub fn object_bytes(scene_file: &[u8]) -> Vec<u8> {
@@ -344,7 +536,7 @@ pub fn file_checksum(scene_file: &[u8]) -> u64 {
     u64::from_le_bytes(scene_file[scene_file.len() - 8..].try_into().unwrap())
 }
 
-/// An object's path under the format generation's folder: `<level>/<token>.<checksum>.m7t`.
+/// An object's path under its format's folder ([`version_folder`]): `<level>/<token>.<checksum>.m7t`.
 pub fn object_path(cell: Cell, scene_file: &[u8]) -> String {
     format!("{}/{}.{:016x}.m7t", cell.level, cell.token(), file_checksum(scene_file))
 }
@@ -547,6 +739,49 @@ mod tests {
         assert!(o.meets_box([4.0, 6.0, 4.0, 6.0], 0.0));
         assert!(!o.meets_box([60.0, 62.0, 0.0, 2.0], 0.0));
         assert!(o.meets_box([60.0, 62.0, 0.0, 2.0], 60.0));
+    }
+
+    #[test]
+    fn the_index_round_trips_sorted() {
+        use crate::s2cell::Cell;
+        let a = Cell::of_latlon(38.02, 14.137, 5);
+        let b = Cell::of_latlon(45.885, 10.842, 5);
+        let i = WorldIndex { dirs: vec![b, a, b] };
+        let bytes = i.to_bytes();
+        let mut want = vec![a, b];
+        want.sort();
+        assert_eq!(WorldIndex::from_bytes(&bytes).unwrap().dirs, want);
+        assert!(WorldIndex::from_bytes(&bytes[..bytes.len() - 1]).is_err());
+        let mut bad = bytes.clone();
+        bad[17] ^= 1;
+        assert!(WorldIndex::from_bytes(&bad).is_err());
+    }
+
+    #[test]
+    fn area_parts_round_trip_and_merge() {
+        assert_eq!(version_folder(), format!("v{}", crate::format::VERSION));
+        assert!(is_version_folder("v10") && is_version_folder("v9"));
+        assert!(!is_version_folder("v") && !is_version_folder("f1") && !is_version_folder("v1x") && !is_version_folder("world"));
+        // (written sorted whatever the order given)
+        let a = AreaParts { parts: vec![("tusa-cefalu".into(), vec![1, 2, 3]), ("busa".into(), vec![9; 40])] };
+        let b = a.to_bytes();
+        let back = AreaParts::from_bytes(&b).unwrap();
+        assert_eq!(back.areas(), vec!["busa", "tusa-cefalu"]);
+        assert_eq!(back.part("tusa-cefalu"), Some(&[1u8, 2, 3][..]));
+        assert_eq!(back.to_bytes(), b);
+        assert!(AreaParts::from_bytes(&b[..b.len() - 1]).is_err());
+        let mut bad = b.clone();
+        bad[30] ^= 1;
+        assert!(AreaParts::from_bytes(&bad).is_err());
+        assert!(AreaParts::from_bytes(b"M7TILE\0\0 and some more bytes here").is_err());
+        // An area published again replaces its own part only; a new area is added.
+        let again = AreaParts::one("busa", vec![7; 5]);
+        let m = back.merged(&again);
+        assert_eq!(m.areas(), vec!["busa", "tusa-cefalu"]);
+        assert_eq!((m.part("busa"), m.part("tusa-cefalu")), (Some(&[7u8; 5][..]), Some(&[1u8, 2, 3][..])));
+        let m = m.merged(&AreaParts::one("etna", vec![4]));
+        assert_eq!(m.areas(), vec!["busa", "etna", "tusa-cefalu"]);
+        assert_eq!(AreaParts::default().merged(&again), again);
     }
 
     #[test]

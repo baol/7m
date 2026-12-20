@@ -39,7 +39,7 @@ fn read_file(root: &Path, rel: &str) -> Result<Vec<u8>, String> {
     std::fs::read(root.join(rel)).map_err(|e| format!("{rel}: {e}"))
 }
 
-/// One tile from above: its chunks, then the lakes. `root`: the folder's `f1`.
+/// One tile from above: its chunks, then the lakes. `root`: the version folder.
 fn tile_picture(
     root: &Path,
     cell: Cell,
@@ -92,114 +92,38 @@ pub struct Baked {
     pub removed: usize,
 }
 
-/// Bake the pictures of everything `folder`'s directories reach that is in the folder.
+/// Bake the pictures of everything `folder`'s directories reach that is in the folder, area
+/// by area: each area's pictures from its own objects, each directory's list holding one
+/// part per area (`m7_scene::world::AreaParts`). `folder`: a version folder, or a folder
+/// holding one (`world_fetch::version_root`).
 pub fn bake(folder: &Path) -> Result<Baked, String> {
-    let l: Listing = crate::globe_world::list(&Folder(folder.to_path_buf()));
-    if l.dirs.is_empty() {
+    let root = crate::world_fetch::version_root(folder);
+    let all: Listing = crate::globe_world::list(&Folder(root.clone()));
+    if all.dirs.is_empty() {
         return Err(format!(
-            "{}: no world directory (f1/5/): nothing to picture",
-            folder.display()
+            "{}: no world directory (5/): nothing to picture",
+            root.display()
         ));
     }
-    let root = folder.join("f1");
-    // The far objects over the tiles, for their lakes (the rest of them is not kept).
-    let mut fars: HashMap<Cell, Arc<MeshObject>> = HashMap::new();
-    for t in &l.on_disk {
-        let fc = t.parent(FAR_LEVEL);
-        if fars.contains_key(&fc) {
-            continue;
-        }
-        let Some(&sum) = l.fars.get(&fc) else {
-            continue;
-        };
-        let rel = format!("{}/{}.{sum:016x}.far.m7m", fc.level, fc.token());
-        let mut o =
-            MeshObject::from_bytes(&read_file(&root, &rel)?).map_err(|e| format!("{rel}: {e}"))?;
-        o.parts.retain(|p| p.group == LAKE_GROUP);
-        fars.insert(fc, Arc::new(o));
-    }
-    // The tiles, on every core.
-    let todo: Vec<(Cell, u64)> = l.on_disk.iter().map(|c| (*c, l.tiles[c])).collect();
-    let next = std::sync::atomic::AtomicUsize::new(0);
-    let done: Mutex<Vec<Result<TopPicture, String>>> = Mutex::new(Vec::new());
-    let workers = std::thread::available_parallelism()
-        .map_or(4, |n| n.get())
-        .min(todo.len().max(1));
-    std::thread::scope(|s| {
-        for _ in 0..workers {
-            s.spawn(|| loop {
-                let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                let Some(&(c, sum)) = todo.get(i) else { break };
-                let p = tile_picture(&root, c, sum, &fars);
-                done.lock().unwrap().push(p);
-            });
-        }
-    });
+    let mut areas: Vec<String> = all.areas.iter().map(|a| a.name.clone()).collect();
+    areas.sort();
+    areas.dedup();
     let mut out = Baked::default();
     let mut written: HashSet<String> = HashSet::new();
-    let mut listed: BTreeMap<Cell, Vec<(Cell, u64)>> = BTreeMap::new();
-    let put = |rel: String, bytes: &[u8], written: &mut HashSet<String>| -> Result<(), String> {
-        let file = root.join(&rel);
-        std::fs::create_dir_all(file.parent().unwrap())
-            .map_err(|e| format!("{}: {e}", file.display()))?;
-        std::fs::write(&file, bytes).map_err(|e| format!("{}: {e}", file.display()))?;
+    let mut lists: BTreeMap<Cell, m7_scene::world::AreaParts> = BTreeMap::new();
+    for area in &areas {
+        let l = crate::globe_world::list_area(&Folder(root.clone()), Some(area));
+        for (dir, list) in bake_area(&root, &l, &mut out, &mut written)? {
+            let part = m7_scene::world::AreaParts::one(area, list.to_bytes());
+            let e = lists.entry(dir).or_default();
+            *e = e.merged(&part);
+        }
+    }
+    // Each directory's list of the pictures of its cells, a part per area.
+    for (dir, parts) in lists {
+        let rel = TopList::path(dir);
+        put_file(&root, &rel, &parts.to_bytes())?;
         written.insert(rel);
-        Ok(())
-    };
-    let mut write =
-        |p: &TopPicture, out: &mut Baked, written: &mut HashSet<String>| -> Result<(), String> {
-            let bytes = p.to_bytes();
-            let sum = TopPicture::checksum(&bytes);
-            put(TopPicture::path(p.cell, sum), &bytes, written)?;
-            let k = LEVELS.iter().position(|&v| v == p.cell.level).unwrap();
-            out.pictures[k] += 1;
-            out.bytes[k] += bytes.len();
-            listed
-                .entry(p.cell.parent(DIR_LEVEL))
-                .or_default()
-                .push((p.cell, sum));
-            Ok(())
-        };
-    let mut tiles: BTreeMap<Cell, TopPicture> = BTreeMap::new();
-    for p in done.into_inner().unwrap() {
-        let p = p?;
-        if p.is_empty() {
-            out.empty += 1;
-            continue;
-        }
-        write(&p, &mut out, &mut written)?;
-        tiles.insert(p.cell, p);
-    }
-    // Each coarser level from the one below it (where the world has that cell's object).
-    let mut below = tiles;
-    for (level, objects) in [(MID_LEVEL, &l.mids), (FAR_LEVEL, &l.fars)] {
-        let mut here: BTreeMap<Cell, TopPicture> = BTreeMap::new();
-        let mut groups: BTreeMap<Cell, Vec<&TopPicture>> = BTreeMap::new();
-        for p in below.values() {
-            groups.entry(p.cell.parent(level)).or_default().push(p);
-        }
-        for (c, kids) in groups {
-            if !objects.contains_key(&c) {
-                continue;
-            }
-            let p = TopPicture::mosaic(c, kids, SIZE);
-            write(&p, &mut out, &mut written)?;
-            here.insert(c, p);
-        }
-        below = here;
-    }
-    // Each directory's list of the pictures of its cells.
-    for (dir, mut pictures) in listed {
-        pictures.sort();
-        put(
-            TopList::path(dir),
-            &TopList {
-                cell: dir,
-                pictures,
-            }
-            .to_bytes(),
-            &mut written,
-        )?;
         out.lists += 1;
     }
     // Pictures and lists that are not of this bake: gone.
@@ -217,6 +141,107 @@ pub fn bake(folder: &Path) -> Result<Baked, String> {
         }
     }
     Ok(out)
+}
+
+fn put_file(root: &Path, rel: &str, bytes: &[u8]) -> Result<(), String> {
+    let file = root.join(rel);
+    std::fs::create_dir_all(file.parent().unwrap())
+        .map_err(|e| format!("{}: {e}", file.display()))?;
+    std::fs::write(&file, bytes).map_err(|e| format!("{}: {e}", file.display()))
+}
+
+/// One area's pictures (`l`: its listing), written; its lists, by directory, returned.
+fn bake_area(
+    root: &Path,
+    l: &Listing,
+    out: &mut Baked,
+    written: &mut HashSet<String>,
+) -> Result<Vec<(Cell, TopList)>, String> {
+    // The far objects over the tiles, for their lakes (the rest of them is not kept).
+    let mut fars: HashMap<Cell, Arc<MeshObject>> = HashMap::new();
+    for t in &l.on_disk {
+        let fc = t.parent(FAR_LEVEL);
+        if fars.contains_key(&fc) {
+            continue;
+        }
+        let Some(&sum) = l.fars.get(&fc) else {
+            continue;
+        };
+        let rel = format!("{}/{}.{sum:016x}.far.m7m", fc.level, fc.token());
+        let mut o =
+            MeshObject::from_bytes(&read_file(root, &rel)?).map_err(|e| format!("{rel}: {e}"))?;
+        o.parts.retain(|p| p.group == LAKE_GROUP);
+        fars.insert(fc, Arc::new(o));
+    }
+    // The tiles, on every core.
+    let todo: Vec<(Cell, u64)> = l.on_disk.iter().map(|c| (*c, l.tiles[c])).collect();
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let done: Mutex<Vec<Result<TopPicture, String>>> = Mutex::new(Vec::new());
+    let workers = std::thread::available_parallelism()
+        .map_or(4, |n| n.get())
+        .min(todo.len().max(1));
+    std::thread::scope(|s| {
+        for _ in 0..workers {
+            s.spawn(|| loop {
+                let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                let Some(&(c, sum)) = todo.get(i) else { break };
+                let p = tile_picture(root, c, sum, &fars);
+                done.lock().unwrap().push(p);
+            });
+        }
+    });
+    let mut listed: BTreeMap<Cell, Vec<(Cell, u64)>> = BTreeMap::new();
+    let mut write =
+        |p: &TopPicture, out: &mut Baked, written: &mut HashSet<String>| -> Result<(), String> {
+            let bytes = p.to_bytes();
+            let sum = TopPicture::checksum(&bytes);
+            let rel = TopPicture::path(p.cell, sum);
+            put_file(root, &rel, &bytes)?;
+            written.insert(rel);
+            let k = LEVELS.iter().position(|&v| v == p.cell.level).unwrap();
+            out.pictures[k] += 1;
+            out.bytes[k] += bytes.len();
+            listed
+                .entry(p.cell.parent(DIR_LEVEL))
+                .or_default()
+                .push((p.cell, sum));
+            Ok(())
+        };
+    let mut tiles: BTreeMap<Cell, TopPicture> = BTreeMap::new();
+    for p in done.into_inner().unwrap() {
+        let p = p?;
+        if p.is_empty() {
+            out.empty += 1;
+            continue;
+        }
+        write(&p, out, written)?;
+        tiles.insert(p.cell, p);
+    }
+    // Each coarser level from the one below it (where the area has that cell's object).
+    let mut below = tiles;
+    for (level, objects) in [(MID_LEVEL, &l.mids), (FAR_LEVEL, &l.fars)] {
+        let mut here: BTreeMap<Cell, TopPicture> = BTreeMap::new();
+        let mut groups: BTreeMap<Cell, Vec<&TopPicture>> = BTreeMap::new();
+        for p in below.values() {
+            groups.entry(p.cell.parent(level)).or_default().push(p);
+        }
+        for (c, kids) in groups {
+            if !objects.contains_key(&c) {
+                continue;
+            }
+            let p = TopPicture::mosaic(c, kids, SIZE);
+            write(&p, out, written)?;
+            here.insert(c, p);
+        }
+        below = here;
+    }
+    Ok(listed
+        .into_iter()
+        .map(|(cell, mut pictures)| {
+            pictures.sort();
+            (cell, TopList { cell, pictures })
+        })
+        .collect())
 }
 
 /// `7m --bake-top DIR`: [`bake`], and what it did in words.
@@ -453,9 +478,9 @@ mod tests {
         std::fs::remove_dir_all(&dir).ok();
         // Links to the world's objects, one by one (so that what is written goes here).
         for level in [5u8, 9, 11, 13, 15] {
-            let to = dir.join("f1").join(level.to_string());
+            let to = dir.join(level.to_string());
             std::fs::create_dir_all(&to).unwrap();
-            for e in std::fs::read_dir(src.join("f1").join(level.to_string()))
+            for e in std::fs::read_dir(src.join(level.to_string()))
                 .unwrap()
                 .flatten()
             {
@@ -520,7 +545,7 @@ mod tests {
         );
         // Again: the same, nothing of its own removed; a picture that is not its own is.
         std::fs::write(
-            dir.join("f1/13")
+            dir.join("13")
                 .join(format!("{}.{:016x}.top.m7p", tile.token(), 1)),
             b"old",
         )

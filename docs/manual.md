@@ -1080,12 +1080,14 @@ belongs to the scene it was given for: on another scene (G) the car starts at th
 scene's own start, and coming back brings the chosen start back. A name, a value or an option 7m does not know stops it
 at once with a message saying what it takes, rather than starting somewhere else.
 
-**The world scene (in the making).** `--scene world` (or G, when its files are there) is the
-Busa again, from baked bricks instead of one scene file: the game reads what is round the
-car as it drives and builds nothing itself, so it should run on older computers. The
-bricks are downloaded as you drive and kept on this computer (in `scenes/world` of the data
-folder, 4 GB at most); `--baked-url` names another place to take them from, an address or
-a folder (the environment variable `M7_WORLD` does the same, and the option wins).
+**The world scene (in the making).** `--scene world` (or G, when its files are there) is
+the real roads again, from baked bricks instead of one scene file: the game reads what is
+round the car as it drives and builds nothing itself, so it should run on older computers.
+Every area baked so far is in it (the Busa, the coast road with Cefalù); it starts in the
+Busa, and a jump from the globe to a place of another area takes you there. The bricks are
+downloaded as you drive and kept on this computer (in `scenes/world` of the data folder,
+4 GB at most); `--baked-url` names another place to take them from, an address or a folder
+(the environment variable `M7_WORLD` does the same, and the option wins).
 If the car reaches ground not read yet, the game stands still until it is there. Not there
 yet: the road and kilometre readout, timed runs, and place names for `--at` (`--at X,Z`
 works). A globe for choosing where to drive is in the making too: `7m --globe` opens it
