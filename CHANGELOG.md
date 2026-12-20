@@ -7,6 +7,17 @@
   12 mm up, as it lies on the ground elsewhere, instead of on the ground hidden beneath
   it. It follows the earth up to the wall and goes on beside it; across the wall's own
   top the wall is drawn over it. Drawing only: what the wheels feel is unchanged.
+- Cefalù's old town no longer slows the physics: a physics step there walked every
+  kerbed pavement of the old town at each look at the ground under the tyres, and now
+  looks only at the ones near. Measured on the development machine, a step standing in
+  the old town costs about a quarter of what it did and driving its streets about a
+  third; the coast road is as before. On a two-core office computer (Intel i3-7100) the
+  old town's physics could not keep real time before; that machine has not been measured
+  since. The ground is the same to the last bit (compared at 10 million points of both
+  scenes), so every car drives as before. For developers:
+  `--bench-road NAME` makes the benchmark's driver follow that road instead of the main
+  road, to measure a town.
+
 - `low` is now for old office computers with integrated graphics: it draws the painted
   sky of the web and iPad versions instead of the real day's sky (no atmosphere, adaptive
   exposure, glow or tone mapping), and every solid surface in its own colour without light
