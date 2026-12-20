@@ -379,8 +379,11 @@ Every object (`m7_scene::bricks::Object`) is deflated and named by its payload's
 checksum, so an unchanged brick keeps its name. Publishing writes the objects first, then
 the lists, then the index; the lists and the index take the short Cache-Control of the
 directories (`v*/5/*` does not reach `v11/osm/5/`: a pattern for it is to be added before
-`v11/` is published). The game reads a `v11/` folder given as `M7_WORLD` or
-`--baked-url` (a folder; a download of `v11/` is not built yet).
+`v11/` is published). The game reads `v11/` given as `M7_WORLD` or `--baked-url`: a
+folder, or an `http(s)://` address ending in `/v11`, whose objects go through the same
+fetcher as `v10/`'s into the cache's `v11/` (each object checked against the checksum in
+its name and kept; the index and the lists asked once a run, the cache's copies used when
+the address does not answer).
 
 ## 3. What it costs
 

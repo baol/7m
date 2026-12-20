@@ -91,7 +91,8 @@ pub fn wrong_version(given: &str) -> Option<String> {
         true => g.trim_end_matches('/').rsplit('/').next().map(str::to_string),
         false => p.components().next_back().map(|c| c.as_os_str().to_string_lossy().to_string()),
     };
-    if let Some(n) = last.filter(|n| is_version_folder(n) && *n != ours) {
+    // (the scene bricks' folder, `v11/`, is read too: `world_bricks`)
+    if let Some(n) = last.filter(|n| is_version_folder(n) && *n != ours && n != m7_scene::bricks::FOLDER) {
         return Some(format!(
             "{given} is the world's {n}/: this build reads {ours}/"
         ));
@@ -196,8 +197,11 @@ pub fn directories() -> Result<Vec<(Cell, Vec<u8>)>, String> {
 /// download whose first directory is in the cache.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn ready() -> bool {
+    // (scene bricks, `v11/`: a folder with its index; an address given for the run, or
+    // one whose index is in the cache)
     fetcher().is_ok_and(|f| match f.source() {
-        Source::Folder(root) => root.join("5").is_dir(),
+        Source::Folder(root) => root.join("5").is_dir() || root.join(m7_scene::bricks::INDEX).is_file(),
+        Source::Http(_) if f.home().ends_with(m7_scene::bricks::FOLDER) => given().is_some() || f.home().join(m7_scene::bricks::INDEX).is_file(),
         Source::Http(_) => f.has_directory(),
     })
 }
@@ -504,7 +508,11 @@ mod native {
     impl Fetcher {
         /// `cache`: the folder holding the cache's version folders.
         pub fn new(source: Source, cache: PathBuf, limit: u64) -> Fetcher {
-            let cache = cache.join(version_folder());
+            // (the cache of the version folder the source names: `v11/` for scene bricks)
+            let cache = cache.join(match &source {
+                Source::Http(b) if b.trim_end_matches('/').ends_with(&format!("/{}", m7_scene::bricks::FOLDER)) => m7_scene::bricks::FOLDER.to_string(),
+                _ => version_folder(),
+            });
             let tls = ureq::tls::TlsConfig::builder()
                 .provider(ureq::tls::TlsProvider::Rustls)
                 .root_certs(ureq::tls::RootCerts::WebPki)
@@ -530,6 +538,9 @@ mod native {
 
         /// An object's bytes by its name under the version folder, checked.
         pub fn get(&self, rel: &str) -> Result<Vec<u8>, String> {
+            if self.cache.ends_with(m7_scene::bricks::FOLDER) {
+                return self.get_brick(rel);
+            }
             let name = Name::parse(rel)?;
             let base = match &self.source {
                 // (the bake's folder, checked when it was written: not inflated again here)
@@ -555,6 +566,72 @@ mod native {
                 }
                 Got::NotModified => Err(format!("{rel}: 304 to a plain request")),
             }
+        }
+
+        /// A scene brick's object, list or index (`v11/`, `world_bricks`) by its name, from
+        /// the address: an object (its checksum in its name) from the cache when it is there,
+        /// else downloaded and checked; the lists and the index (fixed names) asked once a
+        /// run, the cache's copy used when the address does not answer.
+        fn get_brick(&self, rel: &str) -> Result<Vec<u8>, String> {
+            use m7_scene::bricks;
+            let named = bricks::parse_path(rel);
+            let list = rel.strip_prefix(&format!("{}/5/", bricks::OSM)).and_then(|t| t.strip_suffix(".list")).and_then(Cell::from_token).is_some_and(|c| c.level == bricks::LIST_LEVEL);
+            let fixed = rel == bricks::INDEX || list;
+            if named.is_none() && !fixed {
+                return Err(format!("{rel:?} is not a scene brick's name"));
+            }
+            let base = match &self.source {
+                Source::Folder(root) => return std::fs::read(root.join(rel)).map_err(|e| format!("{rel}: {e}")),
+                Source::Http(base) => base,
+            };
+            let file = self.cache.join(rel);
+            static ASKED: Mutex<Vec<String>> = Mutex::new(Vec::new());
+            let asked = fixed && ASKED.lock().unwrap_or_else(|e| e.into_inner()).iter().any(|r| r == rel);
+            if !fixed || asked {
+                if let Ok(b) = std::fs::read(&file) {
+                    self.used(rel, &file);
+                    return Ok(b);
+                }
+            }
+            let good = |b: &[u8]| match named {
+                Some((kind, c, sum)) => bricks::Object::checksum(b) == sum && bricks::Object::from_bytes(b).is_ok_and(|o| o.kind == kind && o.cell == c),
+                None if rel == bricks::INDEX => bricks::index_of(b).is_ok(),
+                None => bricks::List::from_bytes(b).is_ok(),
+            };
+            let url = format!("{base}/{rel}");
+            let mut last = String::new();
+            for k in 0..=self.waits.len() {
+                if k > 0 {
+                    std::thread::sleep(self.waits[k - 1]);
+                }
+                let got = {
+                    let _slot = self.slot();
+                    self.ask(&url, None)
+                };
+                match got {
+                    Ok(Got::Body(b, _)) if good(&b) => {
+                        self.store(rel, &file, &b)?;
+                        if fixed {
+                            ASKED.lock().unwrap_or_else(|e| e.into_inner()).push(rel.to_string());
+                        }
+                        return Ok(b);
+                    }
+                    Ok(Got::Body(..)) => last = "damaged or not the object named".into(),
+                    Ok(Got::NotModified) => last = "304 to a plain request".into(),
+                    Err(Fail::Final(e)) => {
+                        last = e;
+                        break;
+                    }
+                    Err(Fail::Again(e)) => last = e,
+                }
+            }
+            // (a list or the index the address does not give: the cache's, if any)
+            if fixed {
+                if let Ok(b) = std::fs::read(&file) {
+                    return Ok(b);
+                }
+            }
+            Err(format!("{rel}: {last}"))
         }
 
         pub fn source(&self) -> &Source {
@@ -679,6 +756,10 @@ mod native {
                 }
             };
             let mut found: BTreeMap<Cell, Vec<u8>> = BTreeMap::new();
+            // (scene bricks have no directories: as a folder of them, none)
+            if self.cache.ends_with(m7_scene::bricks::FOLDER) {
+                return Err(format!("{}: no directory", dir.display()));
+            }
             if matches!(self.source, Source::Folder(_)) {
                 in_folder(&mut found);
                 return match found.is_empty() {
@@ -1298,6 +1379,53 @@ mod tests {
         std::fs::create_dir_all(&d).unwrap();
         d
     }
+    /// Scene bricks (`v11/`) from an address: an object downloaded, checked and kept; the
+    /// index and a list asked once a run, the cache's copy used when the address is gone;
+    /// a damaged object and a name of no brick refused.
+    #[test]
+    fn scene_bricks_come_from_an_address() {
+        use m7_scene::bricks::{self, Kind, List, Object, Row};
+        let base = scratch("bricks-base");
+        let v11 = base.join(bricks::FOLDER);
+        let c = Cell::from_token("1317274").unwrap();
+        let mut o = Object::new(Kind::Brick, c);
+        o.put(b"TEST", vec![1, 2, 3]);
+        let ob = o.to_bytes();
+        let rel = o.path(&ob);
+        let five = c.parent(bricks::LIST_LEVEL);
+        let list = List::of(vec![Row { id: c.id(), kind: Kind::Brick, sum: Object::checksum(&ob) }]);
+        for (r, b) in [(rel.clone(), ob.clone()), (List::path(five), list.to_bytes()), (bricks::INDEX.to_string(), bricks::index_bytes(&[five]))] {
+            let f = v11.join(&r);
+            std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+            std::fs::write(f, b).unwrap();
+        }
+        let mut server = Server::serving(Some(base.clone()));
+        let cache = scratch("bricks-cache");
+        let mut f = Fetcher::new(Source::Http(format!("{}/{}", server.base, bricks::FOLDER)), cache.clone(), 1 << 30);
+        f.waits = vec![std::time::Duration::ZERO; f.waits.len()];
+        assert_eq!(f.home(), cache.join(bricks::FOLDER));
+        assert_eq!(f.get(&rel).unwrap(), ob);
+        assert!(cache.join(bricks::FOLDER).join(&rel).is_file(), "kept in the cache");
+        assert_eq!(bricks::index_of(&f.get(bricks::INDEX).unwrap()).unwrap(), vec![five]);
+        assert_eq!(List::from_bytes(&f.get(&List::path(five)).unwrap()).unwrap(), list);
+        assert!(f.get("osm/11/../../etc.m7z").is_err());
+        // (a damaged object is refused)
+        let mut bad = ob.clone();
+        let n = bad.len();
+        bad[n - 1] ^= 1;
+        let mut o2 = Object::new(Kind::Brick, c);
+        o2.put(b"TEST", vec![4]);
+        let b2 = o2.to_bytes();
+        let rel2 = o2.path(&b2);
+        std::fs::write(v11.join(&rel2), &bad).unwrap();
+        assert!(f.get(&rel2).is_err(), "a damaged object taken");
+        // (the address gone: the object and the index from the cache)
+        server.stop();
+        assert_eq!(f.get(&rel).unwrap(), ob);
+        assert!(f.get(bricks::INDEX).is_ok());
+        let _ = (std::fs::remove_dir_all(&base), std::fs::remove_dir_all(&cache));
+    }
+
     fn fetcher(server: &Server, cache: &std::path::Path, limit: u64) -> Fetcher {
         let mut f = Fetcher::new(
             Source::Http(format!("{}/{}", server.base, vf())),
