@@ -652,6 +652,9 @@ pub mod prop {
     /// "strada senza uscita"); `yaw`: facing the traffic going in; `value`: the street's
     /// index in `Scene::roads`.
     pub const NO_EXIT: u8 = 11;
+    /// A terrace table with four stools round it (a seaside restaurant's); `yaw`: the
+    /// table's square turned by it.
+    pub const TABLE: u8 = 12;
 }
 
 /// Static scenery not reachable by the car (the motorway's viaducts and tunnel portals).

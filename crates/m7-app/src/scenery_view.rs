@@ -2450,6 +2450,20 @@ fn prop_mesh(b: &mut MeshBuilder, p: &Prop, name: Option<&str>) {
         boat(b, base, f, p.value);
         return;
     }
+    if p.kind == prop::TABLE {
+        // Terrace table for four (sizes estimated: a cafe table's): a square white top
+        // 0.8 m across at 0.75 m on a dark pedestal, four white stools round it 0.45 m high.
+        let rot = Quat::from_rotation_y(p.yaw as f32);
+        b.colour = [0.22, 0.22, 0.23, 1.0];
+        cylinder(b, base, Vec3::Y, 0.72, 0.04, 4);
+        b.colour = [0.90, 0.89, 0.86, 1.0];
+        b.cuboid(base + Vec3::Y * 0.735, Vec3::new(0.4, 0.015, 0.4), rot);
+        for k in 0..4 {
+            let off = rot * (Quat::from_rotation_y(k as f32 * std::f32::consts::FRAC_PI_2) * Vec3::X * 0.62);
+            b.cuboid(base + off + Vec3::Y * 0.225, Vec3::new(0.17, 0.225, 0.17), rot);
+        }
+        return;
+    }
     if p.kind == prop::PARASOL {
         // Cafe parasol: a slim pole, a round cream canopy (an eight-sided shallow cone) 2.3 m up.
         b.colour = [0.85, 0.84, 0.80, 1.0];
