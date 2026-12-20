@@ -1633,19 +1633,42 @@ mod tests {
         let b = crate::course_view::start_box(sc, t, &r);
         let half = 0.5 * crate::road_course::BOX_SIDE;
         let (f, rr) = ([b.yaw.cos(), -b.yaw.sin()], [b.yaw.sin(), b.yaw.cos()]);
-        let p = |u: f64, v: f64| [b.mid[0] + u * f[0] + v * rr[0], b.mid[2] + u * f[1] + v * rr[1]];
-        let boxr = [p(half, -half), p(half, half), p(-half, half), p(-half, -half)];
+        let p = |u: f64, v: f64| {
+            [
+                b.mid[0] + u * f[0] + v * rr[0],
+                b.mid[2] + u * f[1] + v * rr[1],
+            ]
+        };
+        let boxr = [
+            p(half, -half),
+            p(half, half),
+            p(-half, half),
+            p(-half, -half),
+        ];
         let board = b.board.expect("the START board");
         let list = for_road(&road);
         let mut near = 0;
         for v in list.iter() {
             let c = v.corners(0.5);
-            assert!(!rects_overlap(&c, &boxr), "{:?} at {:?} in the start box", v.kind, v.c);
+            assert!(
+                !rects_overlap(&c, &boxr),
+                "{:?} at {:?} in the start box",
+                v.kind,
+                v.c
+            );
             let q = [board.0[0], board.0[2]];
-            assert!(!in_rect(&v.corners(crate::course_view::BOARD_CLEAR), q), "{:?} at {:?} at the START board {q:?}", v.kind, v.c);
+            assert!(
+                !in_rect(&v.corners(crate::course_view::BOARD_CLEAR), q),
+                "{:?} at {:?} at the START board {q:?}",
+                v.kind,
+                v.c
+            );
             near += ((v.c[0] - b.mid[0]).hypot(v.c[1] - b.mid[2]) < 100.0) as usize;
         }
-        println!("{} parked, {near} within 100 m of the start box, none in it or at its board", list.len());
+        println!(
+            "{} parked, {near} within 100 m of the start box, none in it or at its board",
+            list.len()
+        );
     }
 
     /// The tilt limit: a car leaning off a carriageway's crown onto a grass verge (2.5 %

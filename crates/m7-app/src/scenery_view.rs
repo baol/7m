@@ -2518,7 +2518,10 @@ fn prop_mesh(b: &mut MeshBuilder, p: &Prop, name: Option<&str>) {
         return;
     }
     // (a kind this build does not know, from a later bake: nothing, not a bare pole)
-    if !matches!(p.kind, prop::STOP | prop::GIVE_WAY | prop::SPEED_LIMIT | prop::NO_EXIT | prop::CROSSING) {
+    if !matches!(
+        p.kind,
+        prop::STOP | prop::GIVE_WAY | prop::SPEED_LIMIT | prop::NO_EXIT | prop::CROSSING
+    ) {
         return;
     }
     // Pole, then the panel 1.9 m up (centre), back plate in grey.

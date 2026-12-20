@@ -199,10 +199,12 @@ pub fn shelter_posts(b: &Building) -> Vec<P2> {
             let len = line::dist(a, c);
             (len > 1e-6).then(|| {
                 let nn = [-(c[1] - a[1]) / len, (c[0] - a[0]) / len];
-                let (lo, hi) = pts.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), p| {
-                    let x = (p[0] - a[0]) * nn[0] + (p[1] - a[1]) * nn[1];
-                    (lo.min(x), hi.max(x))
-                });
+                let (lo, hi) =
+                    pts.iter()
+                        .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), p| {
+                            let x = (p[0] - a[0]) * nn[0] + (p[1] - a[1]) * nn[1];
+                            (lo.min(x), hi.max(x))
+                        });
                 hi - lo
             })
         })
@@ -217,7 +219,10 @@ pub fn shelter_posts(b: &Building) -> Vec<P2> {
         }
         let d = [(c[0] - a[0]) / len, (c[1] - a[1]) / len];
         let mut nn = [-d[1], d[0]];
-        let mid = [0.5 * (a[0] + c[0]) + 0.05 * nn[0], 0.5 * (a[1] + c[1]) + 0.05 * nn[1]];
+        let mid = [
+            0.5 * (a[0] + c[0]) + 0.05 * nn[0],
+            0.5 * (a[1] + c[1]) + 0.05 * nn[1],
+        ];
         if !inside(pts, mid) {
             nn = [-nn[0], -nn[1]];
         }
@@ -242,16 +247,30 @@ pub fn shelter_posts(b: &Building) -> Vec<P2> {
         let m = 1.0 + n1[0] * n2[0] + n1[1] * n2[1];
         if turn > 1e-6 && m - 1.0 < POST_TURN_DEG.to_radians().cos() && m > 0.2 {
             let p = pts[i];
-            push([p[0] + inset * (n1[0] + n2[0]) / m, p[1] + inset * (n1[1] + n2[1]) / m], &mut out);
+            push(
+                [
+                    p[0] + inset * (n1[0] + n2[0]) / m,
+                    p[1] + inset * (n1[1] + n2[1]) / m,
+                ],
+                &mut out,
+            );
         }
     }
     for i in 0..n {
-        let Some((d, nn, len)) = edges[i] else { continue };
+        let Some((d, nn, len)) = edges[i] else {
+            continue;
+        };
         let k = (len / 8.0).ceil() as usize;
         for j in 1..k {
             let f = len * j as f64 / k as f64;
             let a = pts[i];
-            push([a[0] + f * d[0] + inset * nn[0], a[1] + f * d[1] + inset * nn[1]], &mut out);
+            push(
+                [
+                    a[0] + f * d[0] + inset * nn[0],
+                    a[1] + f * d[1] + inset * nn[1],
+                ],
+                &mut out,
+            );
         }
     }
     if out.len() < 2 {
@@ -261,7 +280,10 @@ pub fn shelter_posts(b: &Building) -> Vec<P2> {
         let (u, v) = (dir_of(b.ridge), [-dir_of(b.ridge)[1], dir_of(b.ridge)[0]]);
         let along = |p: &P2, a: P2| p[0] * a[0] + p[1] * a[1];
         let by = |a: P2, sign: f64| {
-            pts.iter().copied().max_by(|p, q| (sign * along(p, a)).total_cmp(&(sign * along(q, a)))).unwrap()
+            pts.iter()
+                .copied()
+                .max_by(|p, q| (sign * along(p, a)).total_cmp(&(sign * along(q, a))))
+                .unwrap()
         };
         for e in [by(u, -1.0), by(u, 1.0), by(v, -1.0), by(v, 1.0)] {
             let d = line::dist(e, c);
@@ -269,7 +291,10 @@ pub fn shelter_posts(b: &Building) -> Vec<P2> {
                 continue;
             }
             let t = (1.0 / d).min(0.5);
-            push([e[0] + t * (c[0] - e[0]), e[1] + t * (c[1] - e[1])], &mut out);
+            push(
+                [e[0] + t * (c[0] - e[0]), e[1] + t * (c[1] - e[1])],
+                &mut out,
+            );
         }
         if out.is_empty() && inside(pts, c) {
             out.push(c);
@@ -2970,9 +2995,26 @@ mod tests {
     /// way the ring turns and whatever its ridge.
     #[test]
     fn shelter_posts_stand_under_the_roof() {
-        let shelter = |pts: Vec<P2>, ridge: f64| Building { pts, foot: 0.0, floor: 0.0, height: 2.9, roof: roof::SHELTER, roof_h: 0.15, ridge, wall_rgb: [0; 3], roof_rgb: [0; 3] };
+        let shelter = |pts: Vec<P2>, ridge: f64| Building {
+            pts,
+            foot: 0.0,
+            floor: 0.0,
+            height: 2.9,
+            roof: roof::SHELTER,
+            roof_h: 0.15,
+            ridge,
+            wall_rgb: [0; 3],
+            roof_rgb: [0; 3],
+        };
         // An L, 3 m wide, arms 20 m and 12 m; then the same ring reversed.
-        let l = vec![[0.0, 0.0], [20.0, 0.0], [20.0, 3.0], [3.0, 3.0], [3.0, 12.0], [0.0, 12.0]];
+        let l = vec![
+            [0.0, 0.0],
+            [20.0, 0.0],
+            [20.0, 3.0],
+            [3.0, 3.0],
+            [3.0, 12.0],
+            [0.0, 12.0],
+        ];
         let mut rev = l.clone();
         rev.reverse();
         for (pts, ridge) in [(l, 0.0), (rev, 1.1)] {
@@ -2983,46 +3025,94 @@ mod tests {
             }
             // Five convex corners (the inner one has none), and no gap over 8 m along the
             // 20 m arm's outer edge.
-            for c in [[0.3, 0.3], [19.7, 0.3], [19.7, 2.7], [2.7, 11.7], [0.3, 11.7]] {
-                assert!(posts.iter().any(|p| line::dist(*p, c) < 1e-6), "no post at the corner {c:?}: {posts:?}");
+            for c in [
+                [0.3, 0.3],
+                [19.7, 0.3],
+                [19.7, 2.7],
+                [2.7, 11.7],
+                [0.3, 11.7],
+            ] {
+                assert!(
+                    posts.iter().any(|p| line::dist(*p, c) < 1e-6),
+                    "no post at the corner {c:?}: {posts:?}"
+                );
             }
-            let mut xs: Vec<f64> = posts.iter().filter(|p| (p[1] - 0.3).abs() < 1e-6).map(|p| p[0]).collect();
+            let mut xs: Vec<f64> = posts
+                .iter()
+                .filter(|p| (p[1] - 0.3).abs() < 1e-6)
+                .map(|p| p[0])
+                .collect();
             xs.sort_by(f64::total_cmp);
             assert!(xs.windows(2).all(|w| w[1] - w[0] <= 8.0 + 1e-9), "{xs:?}");
         }
         // The seafront pergola at Castel di Tusa (a quadrilateral): a post at each corner.
-        let q = shelter(vec![[9968.9, 1089.6], [9981.4, 1098.5], [9979.0, 1102.6], [9966.0, 1094.6]], 0.0);
+        let q = shelter(
+            vec![
+                [9968.9, 1089.6],
+                [9981.4, 1098.5],
+                [9979.0, 1102.6],
+                [9966.0, 1094.6],
+            ],
+            0.0,
+        );
         let posts = shelter_posts(&q);
         for c in &q.pts {
-            assert!(posts.iter().any(|p| line::dist(*p, *c) < 0.6), "no post near the corner {c:?}: {posts:?}");
+            assert!(
+                posts.iter().any(|p| line::dist(*p, *c) < 0.6),
+                "no post near the corner {c:?}: {posts:?}"
+            );
         }
         // A round gazebo, 12 sides of 3 m radius (turns of 30 degrees): a few posts under
         // it, POST_GAP apart, not one at every vertex.
-        let ring: Vec<P2> = (0..12).map(|k| {
-            let a = k as f64 * std::f64::consts::TAU / 12.0;
-            [3.0 * a.cos(), 3.0 * a.sin()]
-        }).collect();
+        let ring: Vec<P2> = (0..12)
+            .map(|k| {
+                let a = k as f64 * std::f64::consts::TAU / 12.0;
+                [3.0 * a.cos(), 3.0 * a.sin()]
+            })
+            .collect();
         let g = shelter(ring, 0.3);
         let posts = shelter_posts(&g);
         assert!((2..=4).contains(&posts.len()), "{posts:?}");
         for (i, p) in posts.iter().enumerate() {
             assert!(inside(&g.pts, *p), "post {p:?} outside the roof");
-            assert!(posts[..i].iter().all(|q| line::dist(*p, *q) >= POST_GAP), "{posts:?}");
+            assert!(
+                posts[..i].iter().all(|q| line::dist(*p, *q) >= POST_GAP),
+                "{posts:?}"
+            );
         }
         // An octagon of the same size: its 45-degree corners carry posts.
-        let oct: Vec<P2> = (0..8).map(|k| {
-            let a = k as f64 * std::f64::consts::TAU / 8.0;
-            [3.0 * a.cos(), 3.0 * a.sin()]
-        }).collect();
+        let oct: Vec<P2> = (0..8)
+            .map(|k| {
+                let a = k as f64 * std::f64::consts::TAU / 8.0;
+                [3.0 * a.cos(), 3.0 * a.sin()]
+            })
+            .collect();
         assert_eq!(shelter_posts(&shelter(oct, 0.0)).len(), 8);
         // A rectangle with 0.5 m bevels at its corners: one post per corner, not two.
-        let bev = vec![[0.5, 0.0], [9.5, 0.0], [10.0, 0.5], [10.0, 3.5], [9.5, 4.0], [0.5, 4.0], [0.0, 3.5], [0.0, 0.5]];
-        assert_eq!(shelter_posts(&shelter(bev, 0.0)).len(), 6, "four corners and the long sides' middles");
+        let bev = vec![
+            [0.5, 0.0],
+            [9.5, 0.0],
+            [10.0, 0.5],
+            [10.0, 3.5],
+            [9.5, 4.0],
+            [0.5, 4.0],
+            [0.0, 3.5],
+            [0.0, 0.5],
+        ];
+        assert_eq!(
+            shelter_posts(&shelter(bev, 0.0)).len(),
+            6,
+            "four corners and the long sides' middles"
+        );
         // A bus shelter, 4 m by 2.2 m, and a canopy 21 m by 1.8 m: a post at every corner.
         let bus = vec![[0.0, 0.0], [4.0, 0.0], [4.0, 2.2], [0.0, 2.2]];
         assert_eq!(shelter_posts(&shelter(bus, 0.0)).len(), 4);
         let long = vec![[0.0, 0.0], [21.0, 0.0], [21.0, 1.8], [0.0, 1.8]];
-        assert_eq!(shelter_posts(&shelter(long, 0.0)).len(), 8, "four corners, two more along each side");
+        assert_eq!(
+            shelter_posts(&shelter(long, 0.0)).len(),
+            8,
+            "four corners, two more along each side"
+        );
         // A thin triangle, 10 m long and 0.5 m at its wide end: no corner clears the inset,
         // so the posts stand near its two ends, inside it.
         let thin = shelter(vec![[0.0, 0.0], [10.0, 0.0], [10.0, 0.5]], 0.0);

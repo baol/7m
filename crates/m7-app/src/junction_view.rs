@@ -520,8 +520,8 @@ fn patch_surface(
                                 // (left of a -> b in x, z is (-dz, dx): the inside of
                                 // a ring of positive area)
                                 let d = b.p - a.p;
-                                let inward = Vec3::new(-d.z, 0.0, d.x).normalize_or_zero()
-                                    * area2.signum();
+                                let inward =
+                                    Vec3::new(-d.z, 0.0, d.x).normalize_or_zero() * area2.signum();
                                 let c = (a.p + b.p) * 0.5 + inward;
                                 bld.quad(a.p, b.p, b.p + Vec3::Y * kb, a.p + Vec3::Y * ka, Some(c));
                             }
