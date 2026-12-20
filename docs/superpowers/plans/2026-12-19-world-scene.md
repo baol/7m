@@ -79,7 +79,7 @@ goes into the pull request, with main merged (the owner's rule of 19 December 20
    change.
 2. **The area**: the baker works in the new frame on `data/busa` (nothing downloaded).
    Reported beside `busa`: roads, heights, counts.
-3. **The felt cut**: format version 9 (version 8 plus tagged extensions; shipped scenes
+3. **The felt cut**: format version 10 (version 9 plus tagged extensions; shipped scenes
    unchanged), tiles cut from the area. Test: a tile equals the whole area, bit for bit.
 4. **The picture bake**: `7m --bake-world` builds the area's picture at `low` and full
    with the game's own code, cuts it into chunks, makes the mid and far objects. Test:
@@ -127,10 +127,11 @@ frame from the `busa` data folder.
 - The corners of the frame's grid outside the lidar window (925,000 nodes, 4 %) are
   filled from the Copernicus model, as any lidar hole.
 
-**Step 3, done (19 December 2026).** Format v9 and the felt tiles.
+**Step 3, done (19 December 2026).** Format v10 (first numbered 9, renumbered when main's
+drawing rules took version 9) and the felt tiles.
 - `format::WorldExt`: the frame (`FRAM`), the tile's cell (`TILE`), the road pieces
-  (`ROAD`), children (`KIDS`), written as tagged extensions after the v8 sections; a
-  scene without them is written as v8, byte for byte as before (`busa` from the new baker:
+  (`ROAD`), children (`KIDS`), written as tagged extensions after the v9 sections; a
+  scene without them is written as v9, byte for byte as before (`busa` from the new baker:
   still `f9db0207...`).
 - `world::cut`: a tile of a whole area (the design, 6); `m7-bake --cut-world` writes them
   as objects (`13/<token>.<checksum>.m7t`, the scene file deflated).

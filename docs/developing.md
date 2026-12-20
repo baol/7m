@@ -23,8 +23,15 @@ sudo dnf install gcc gcc-c++ pkgconf-pkg-config alsa-lib-devel systemd-devel \
 Packages:
 
 - `scripts/package-macos.sh`: builds for the host architecture and makes `dist/7m.app`
-  (ad-hoc signed) and `dist/7m-<version>-macos-<arch>.dmg`. Needs the Xcode command line
-  tools.
+  and `dist/7m-<version>-macos-<arch>.dmg`. Needs the Xcode command line tools. Ad-hoc
+  signed by default. With `M7_SIGN_IDENTITY` set to a Developer ID Application identity in
+  the keychain, the app (with the hardened runtime, no entitlements) and the dmg are
+  signed with it; with `M7_NOTARY_PROFILE` too, a `notarytool` keychain profile
+  (`xcrun notarytool store-credentials <name>`; `M7_NOTARY_KEYCHAIN` if it is not in the
+  login keychain), the app is notarised and stapled, then the dmg is made around it,
+  notarised and stapled, and both are checked with `spctl`. Each submission waits for
+  Apple, usually a few minutes and at most 20; a rejection or a timeout stops the script
+  with Apple's log when there is one (`dist/notary-*.json` keeps each answer).
 - `scripts/package-linux.sh x86_64|aarch64`: builds in a Debian bookworm container
   (Docker) and assembles `dist/linux-<arch>/7m.AppDir`. With `APPIMAGETOOL` pointing at an
   `appimagetool` binary it also makes the AppImage; the script never downloads it.
@@ -32,7 +39,9 @@ Packages:
 - `scripts/package-windows.sh`: makes `dist/7m-<version>-windows-x86_64.zip`. On Windows
   (Git Bash) it is a native MSVC build; on macOS or Linux it cross-compiles with MinGW-w64
   (`brew install mingw-w64`, `rustup target add x86_64-pc-windows-gnu`), and that build
-  cannot be run or tested there.
+  cannot be run or tested there. Every Windows build of the game needs a resource compiler
+  for the icon in `7m.exe`: the Windows SDK's `rc.exe` (installed with the MSVC build
+  tools) or MinGW's `x86_64-w64-mingw32-windres`.
 - `scripts/package-ios.sh [device|sim]`: an iOS build, not yet a release package. Makes
   `dist/ios/7m.app` for a device (`aarch64-apple-ios`) or `dist/ios-sim/7m.app` for the
   simulator, from the plain `7m` binary without an Xcode project. Needs macOS with Xcode
@@ -50,7 +59,14 @@ Packages:
 - Release packages are built by `.github/workflows/release.yml`. It runs only for a
   version tag (`v*`) or when started by hand, and leaves a draft release with both
   AppImages, the dmg, the Windows zip and their SHA-256 sums. The Windows job runs the
-  self-test on Windows.
+  self-test on Windows. For a tag, and for a hand run with **notarise** ticked, the macOS
+  job signs with the Developer ID and notarises, from five repository secrets
+  (`MACOS_CERT_P12` and `MACOS_CERT_PASSWORD`: the certificate and its key as a base64
+  .p12; `APPLE_API_KEY_P8`, `APPLE_API_KEY_ID`, `APPLE_API_ISSUER_ID`: an App Store
+  Connect API key for the notary service), put in a keychain of the run's own and deleted
+  at the end of the job. A tag without them fails; a hand run without them warns and
+  signs ad hoc. Notarising adds about 3 to 13 macOS minutes to the run ($0.25 to $1), and
+  the macOS job stops at 70 minutes.
 - Pull requests into main get two Linux ARM jobs side by side,
   `.github/workflows/ci.yml`, so that the answer comes in under 20 minutes. The `game`
   job builds the game with warnings as errors, runs its tests and the self-test (its
@@ -67,8 +83,10 @@ Packages:
   What it does not cover, and stays a local run before a push:
   - the roadster's regression trace, whose hashes are of a macOS build (Linux's maths
     library differs in the last digits): run it on a Mac;
-  - the slow village drives (`cargo test --release -p m7-app -- --ignored village`) and
-    the other `#[ignore]` tests;
+  - the slow village drives (`cargo test --release -p m7-app -- --ignored village`; with
+    `VILLAGE_ONLY=NAME` only the drives whose name contains NAME, with
+    `VILLAGE_PROGRESS=1` each drive's start and end on stderr, so that a watch can stop
+    a run whose drive takes too long) and the other `#[ignore]` tests;
   - linking the web build (`cargo check` only) and running it in a browser;
   - anything drawn: runners have no graphics device, so no screenshots and no frame rate;
   - macOS, Windows and iOS, which stay in `release.yml`.
@@ -80,8 +98,25 @@ Packages:
   A third job of a few seconds, `build, test, self-test, web check`, passes only when
   both passed: it is the one check main's rule requires, so the two jobs can be split
   or renamed without touching the rule. It is billed as one more minute.
-- The app icon is drawn by code: `cargo run --release -p m7-app --example make_icon --
-  assets/icon-1024.png 1024`.
+- The app icon is a drawing, `packaging/icon/icon.svg` (and `icon-fullbleed.svg`, the
+  same without the rounded corners), exported to `assets/`: `icon-1024.png` and
+  `icon-256.png`, `7m.icns` (macOS), `7m.ico` (Windows) and `icon-fullbleed-1024.png`
+  (iOS, which rounds the corners itself and wants an opaque square). Where each platform
+  shows it:
+  - macOS: `7m.icns` in the app bundle (`CFBundleIconFile`), in Finder and in the Dock
+    while the game runs; the game sets no icon of its own there.
+  - Linux: `icon-256.png` as the AppDir's icon and in `usr/share/icons/hicolor`, named by
+    `packaging/linux/7m.desktop`. While the game runs, X11 shows the window icon the game
+    sets from `icon-256.png`; Wayland finds the launcher by the window's app id, `7m`
+    (Bevy's `Window::name`), which the desktop file names as `StartupWMClass=7m`. That needs the
+    desktop file installed: an AppImage run on its own, not integrated into the
+    desktop, has none, and Wayland then shows a generic icon while it runs (winit sets
+    no window icon there).
+  - Windows: `7m.ico` is built into `7m.exe` as a resource by `crates/m7-app/build.rs`
+    (`winresource`, built on every host as a build dependency, used only when the
+    target is Windows), so Explorer and shortcuts show it; while the
+    game runs it sets the title bar's and the taskbar's icon from `icon-256.png`.
+  - iOS: PNGs scaled from `icon-fullbleed-1024.png` by `scripts/package-ios.sh`.
 
 ## Workspace and tools
 
@@ -91,7 +126,9 @@ Workspace:
 - `crates/m7-app`: the game (binary `7m`), built on Bevy and egui.
 - `crates/m7-mcp`: an MCP server for live setup tuning.
 - `crates/m7-scene`: real-road scenes: the baker (`m7-bake`) and the terrain the physics
-  drives on (see [real-roads.md](real-roads.md)).
+  drives on (see [real-roads.md](real-roads.md)). `m7-bake --region PRESET --watch` bakes
+  one region again after every save of its map files; with `7m --watch-scene` the game
+  shows each pass (the edit loop: [real-roads.md](real-roads.md#the-edit-loop)).
 
 Design notes: [design.md](design.md). How the crates and the game's modules fit together,
 as diagrams: [architecture.md](architecture.md).
@@ -239,6 +276,7 @@ macOS may add when Finder opens the app, is ignored.
 | `--control-lan` | the same, and the tuning page also for phones and tablets on the network (listens on every interface; the MCP channel still answers this computer only) |
 | `--control-key KEY` | the same, with this key for the tuning page instead of a new random one each run (10 to 64 of `a-z`, `0-9`, `-`) |
 | `--control-port N` | the same on port N |
+| `--qr-card` | show the tuning page's QR code card in a `--screenshot`, `--shots` or bench run too (with one of the options above; it is on at a normal start and off in tool runs, as the help card is) |
 | `--no-ffb` | no force feedback (no access to the wheel's HID device) |
 | `--ffb-test [--invert]` | play a short left / right pulse on the wheel and exit |
 | `--pad-debug` | log controller connections, raw axis changes and buttons |
@@ -250,9 +288,10 @@ macOS may add when Finder opens the app, is ignored.
 | `--time HH:MM` or `--time YYYY-MM-DDTHH:MM` | the sky's time for this run, Italian time (not saved; default: the clock plus the drawer's shift, tool runs the clock); a screenshot's `.txt` records it and puts it in its `command:` line |
 | `--quality low\|medium\|high\|auto` | graphics quality for this run (see [the guide](manual.md#graphics-quality-and-frame-rate)) |
 | `--reverse-view turn\|overhead\|off` | what the chase camera does while reversing, this run (see [the guide](manual.md#reverse-view)); tool runs such as `--screenshot`: turn |
-| `--bench [S]` | frame-rate measurement, then exit; with `--bench-speed KMH`, `--bench-off LIST`, `--bench-stress`, `--bench-load MS`, `--bench-load-for S`, `--bench-gov-up S`, `--bench-switch S:PRESET,...`, `--bench-label T`, `--bench-out FILE`, `--bench-trace FILE`, `--bench-vsync`, `--bench-winit-default` |
+| `--bench [S]` | frame-rate measurement, then exit; with `--bench-speed KMH`, `--bench-road NAME` (autodrive follows the road of that name, or the one road whose name holds it, instead of the main road: a bench in a town, started on the street with `--at`), `--bench-off LIST`, `--bench-stress`, `--bench-load MS`, `--bench-load-for S`, `--bench-gov-up S`, `--bench-switch S:PRESET,...`, `--bench-label T`, `--bench-out FILE`, `--bench-trace FILE`, `--bench-vsync`, `--bench-winit-default` |
 | `--car roadster\|hatchback-4x4\|city-car\|cup-hatchback\|saloon\|bus` | drive this car this run (default: the car last chosen in the game; tool runs such as `--screenshot` and `--bench`: the roadster) |
-| `--scene lot\|tusa-cefalu\|busa` | start in the parking lot (default) or on a real road (needs the baked scene, see [real-roads.md](real-roads.md); `busa` is still in the making) |
+| `--scene lot\|tusa-cefalu\|busa\|tusa-village\|cefalu-town` | start in the parking lot (default) or on a real road, or a region bake of one (needs the baked scene, see [real-roads.md](real-roads.md); `busa` is still in the making) |
+| `--watch-scene` | with a road `--scene`: read the scene again whenever its file changes (`m7-bake --region ... --watch` replaces it after each map edit); the world is rebuilt round the car, which stays where it is. Not in the browser (see [real-roads.md](real-roads.md#the-edit-loop)) |
 | `--at STATION\|TOWN` | on a road scene: start at that station of the route (m) or at a town on it (name prefix, e.g. `--at Finale`), right-hand lane, facing west; `--at NAME` also takes a scene's named start points (`Layout::starts`) |
 | `--at offroad\|PIECE` | in the lot: start in the off-road training area outside the west gate, or 4 m before one of its pieces, facing in (`asphalt`, `gravel`, `loam`, `wet-sand`, `dry-sand`, `clay`, `mud-pit`, `deep-mud`, `ramp-10` ... `ramp-50`, `sand-10` ... `sand-30`, `loam-10` ... `loam-30`, `camber-15`, `camber-25`, `twister`, `ruts`, `step-15`, `step-25`, `ditch`, `crest-20`, `crest-40`) |
 | `--at circuit\|circuit-STATION` | in the lot: start 15 m before the Scrub Loop's start line (outside the east gate), or a little before one of its stations, facing the way round (`ford`, `esses`, `bowl`, `whoops`, `hairpin`, `climb`, `hilltop`, `ruts`, `knoll`, `last`) |
@@ -347,8 +386,54 @@ Against stuck clients: at most 32 connections are served at once; a connection m
 its first line within 10 s (an HTTP request the rest of itself too), and more than 16
 blank lines first close it; a live stream whose client stops reading is dropped after a
 10 s blocked write. The JSON-lines channel keeps no read timeout once it has started, as
-`m7-mcp` stays connected while idle. One request per HTTP connection; no new dependency. The page asks the game for `describe` (the car, its engines, tyre sets and
-setup groups, a command added for it) and then uses the commands listed above.
+`m7-mcp` stays connected while idle. One request per HTTP connection; no new dependency.
+The page asks the game for `describe` (the car, its engines, tyre sets and setup groups, a
+command added for it) and then uses the commands listed above.
+
+The address is printed at start with its QR code, and shown as a QR code on a card until
+clicked (`crates/m7-app/src/qr.rs`; the drawer's **show QR code** brings it back). The
+console's code uses the upper half block, two module rows a line, with both colours set
+explicitly (256-colour codes 16 and 231, the colour cube's black and white, which terminal
+themes do not remap), meant to keep dark modules on light whatever the terminal's theme
+(not yet scanned from a real terminal with a phone). It goes to standard output, not the
+log, whose prefixes would break its lines, and only when that is a terminal: to a file or
+a pipe the addresses are written without the code or escape sequences. Write errors are
+ignored, so a closed standard output does not stop the game. For an address only this
+computer can open (`127.0.0.1`) the card and the console point to `--control-lan` instead
+of offering the code to a phone, or, when `--control-lan` was given and no network address
+was found, to the network connection and a restart (`qr::advice`). Without a code beside
+it (to a file, or none made) the console's advice does not mention scanning.
+
+Copying from the game's egui panels (the card's and the drawer's **copy** buttons, and
+selected text with the copy key: Cmd+C on macOS, Ctrl+C on Windows and Linux) goes
+through `crates/m7-app/src/egui_copy.rs`.
+bevy_egui does this only with its `manage_clipboard` feature, which stays off: on Linux it
+would add `smithay-clipboard`, not otherwise in the tree. Instead the copy key is handed to
+egui as its copy event at the start of each pass, and the text egui copies goes to Bevy's
+own clipboard (the one the screenshot key uses), with a toast saying whether it took the
+text. The key is read from Bevy's keyboard input with `keymap::Platform`, the game's one
+choice of command modifier (Cmd on Apple systems, Ctrl on Windows and Linux; Ctrl on macOS
+and the Windows / Super key elsewhere are no modifier), which also names the key in what
+the game shows (`Platform::copy_key`); its test covers the three platforms by argument.
+Bevy's clipboard is the system one on all three (`arboard`); on Linux it uses Wayland's
+data-control protocol when the compositor offers it, else X11, and with no display it is
+refused and the toast says so. Desktop builds only; the web build is unchanged. With the
+command modifier held, the editing keys (A, C, V, X: `keymap::EDIT_KEYS`) start no one-shot
+action bound to the key alone, so Cmd-C does not also switch the camera, Cmd-V mute the
+sound or Cmd-X work the car's own control. No new dependency.
+
+The code is made by the `qrcode` crate (0.15, MIT OR Apache-2.0, default features off: no
+dependencies of its own; it needs Rust 1.85, well under Bevy's 1.97.1), byte mode at
+error correction level M. A crate rather than an encoder of our own because the
+Reed-Solomon blocks, the module order and the mask choice are easy to get subtly wrong and
+it is well used. Its output is checked in the tests by a reader of our own, written from
+the standard (format bits, fixed patterns, masks, block layout and each block's
+error-correction codewords), for versions 1 to 6, which hold every tuning page address
+(at most 98 bytes); it also reads two codes made by another encoder (the system's on
+macOS), at versions 3 and 6. The card is not drawn in tool runs unless `--qr-card` is
+given, nor in note mode. On the touch layer a touch that starts on the card reaches no
+touch control under it (`touch_view::track_touches` reads the card's place from
+`ControlUi::card_rect`).
 
 ## Tests and physics tools
 
@@ -465,15 +550,117 @@ is drawn, under that it would float over it. Read the rows with the kind in mind
 railway's two rows include the overhead line and the platforms where they are the top
 drawn surface (over by 0.5 m and more), and the 1 cm ramps of the rails' and sleepers'
 sides are steeper than the survey's 60 degrees, so a point on one counts as drawn under
-the felt ramp (4 to 15 cm). `crates/m7-scene/examples/lookup_bench.rs` times the
+the felt ramp (4 to 15 cm). Beside the track, the platforms (within 90 m of a station
+building) are a row apart from the caps and the rest; off the track, the road ends'
+barriers apart from the minor roads; and in the scenery layer the railway's bridge decks
+and the viaducts the track runs on apart from the road viaducts and the arches' masonry.
+`crates/m7-scene/examples/lookup_bench.rs` times the
 physics' height lookup along every road with and without the railway's bed
 (`SceneTerrain::without_ground_set`) and prints the points where the two differ. On a
 busy machine its figures move by a few nanoseconds from run to run: compare runs taken
 one after the other, or count instructions (`/usr/bin/time -l` on macOS prints the
 instructions retired).
 
+### The earth's hash
+
+`the_earths_triangles_are_mains` (`crates/m7-scene/tests/ground.rs`) holds the earth
+behind walls in the ground set to the triangles main felt before the earth joined the
+set: their count, how many are walls' tops, and a hash of every triangle's part and
+coordinates' bits (`FILL_ON_MAIN`, tusa-cefalu of scene pack 3). The counts are checked on
+every platform; the hash only on a macOS arm64 build, where it was recorded: Linux's maths
+library differs in the last digits (GitHub's Linux runners gave the same counts and another
+hash), as with the roadster's trace, and elsewhere the test prints that the hash check is
+skipped (seen with `--nocapture`). On every platform the test also walks the earth again in the same run, as main
+did (`backfill::backfill` at roughness 1 per wall, then `Backfill::surface` and `top`), and
+holds the set's earth to it triangle for triangle: that shares the earth's builder with
+the set, so it checks what the set does with the earth (which walls, the order, the parts,
+the on-edge rule), not the builder itself. The counts and hash are checked on scene pack
+3 only (the test reads the file's own checksum, its last 8 bytes); on another bake only
+the walk is, since main's code of then cannot read a newer file. The ground and
+minor-road tests' other recorded figures are kept by bake in the same way (`PACK3` and
+`TOWN_19E3A35` in `ground.rs`, `MINOR_BAKES` in `stream_tests.rs`): a bake with no row
+fails and names its checksum, and its figures are measured, their causes found, and
+recorded beside the others. The figure comes from
+main's own code, which this tree no longer has (main's index of the earth, and its
+`Backfill` without the roughness argument), so it cannot be recomputed here: the test's
+copy of that index (`OldFill`) and its walk read this tree's `Backfill`, and would only
+check this code against itself. After a rebake, recompute it in a checkout of main at d330a8c
+(before the earth joined the set) with this file as
+`crates/m7-scene/tests/zz_fill_hash.rs` (not committed there):
+
+```rust
+// The hash of every earth triangle main felt (main's walk over `t.backfill().walls`).
+use m7_scene::{Scene, SceneTerrain};
+#[test]
+fn fill_hash_on_main() {
+    let dir = std::path::PathBuf::from(std::env::var_os("M7_SCENES").unwrap());
+    let scene = Scene::from_bytes(&std::fs::read(dir.join("tusa-cefalu.m7scene")).unwrap()).unwrap();
+    let t = SceneTerrain::new(&scene);
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    let mut feed = |b: &[u8]| {
+        for &x in b {
+            h ^= x as u64;
+            h = h.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+    };
+    let (mut n, mut tops) = (0usize, 0usize);
+    let flat = |p: &[[f64; 3]; 3]| {
+        let e1 = [p[1][0] - p[0][0], p[1][2] - p[0][2]];
+        let e2 = [p[2][0] - p[0][0], p[2][2] - p[0][2]];
+        (e1[0] * e2[1] - e2[0] * e1[1]).abs() < 1e-9
+    };
+    for (w, bf) in scene.walls.iter().zip(&t.backfill().walls) {
+        let Some(bf) = bf else { continue };
+        for i in 0..w.pts.len() - 1 {
+            let s = bf.surface(i).map(|p| (p, 0u8));
+            let top = bf.top(w, i).into_iter().flatten().map(|p| (p, 1u8));
+            for (p, tag) in s.chain(top) {
+                if flat(&p) {
+                    continue;
+                }
+                n += 1;
+                tops += tag as usize;
+                feed(&[tag]);
+                for q in p.iter().flatten() {
+                    feed(&q.to_bits().to_le_bytes());
+                }
+            }
+        }
+    }
+    println!("{n} triangles, {tops} of walls' tops, hash {h:016x}");
+}
+```
+
+```sh
+M7_SCENES=DIR cargo test --release -p m7-scene --test zz_fill_hash -- --nocapture
+```
+
+For busa, read `busa.m7scene` instead of `tusa-cefalu.m7scene` (pack 3 gives 851 771
+triangles, 386 616 of them walls' tops; the test holds only tusa-cefalu's figure).
+
+This works while d330a8c's code can still load the scene. A later scene format it cannot
+read ends it, and once this branch is merged no main has the old index any more. From
+then on the figure can only be carried forward by showing that the earth's builder
+(`Backfill` and the walk over its walls) has not changed, or re-derived from this stage's
+parent commit, as long as that commit can load the scene.
+
 More examples in `crates/m7-physics/examples/` (`handling`, `oversteer`, `clumsy`,
 `hsearch`, ...) print handling metrics and search setup spaces.
+
+## Challenges
+
+Every place with a timed run is one entry of the table in
+`crates/m7-app/src/challenges.rs`: its `Place` (the key the best times are saved under)
+and its `PlaceDef`, written in the place's own module (`circuit::PLACE`,
+`test_yard::PLACE`, `road_course::PLACE`): its name, the words of its cards and readout,
+and, for a challenge on the lot's ground (one challenge per ground), its ground, its
+course, its `--at` points and its START board. What a run does (laps or one finish, a
+line or a box to start, the checks, the cones, where R and the restart key put the car)
+is in the `courses::Course` the entry builds. `Place::lot()` walks the lot's
+challenges; the run, the HUD, the cards, the lot's cones and start markers read from
+there. How to add one, and the rules (start
+box, cones, the triangle budget): `AGENTS.md`, "Adding a challenge". The design and its
+inventory: `docs/superpowers/specs/2026-12-18-challenge-table-design.md`.
 
 ## The coast road's timed run
 

@@ -12,6 +12,11 @@ setups, options, the drawer) updates the docs in the same change, not afterwards
   moved or removed.
 - `docs/developing.md` for changes a developer sees: command-line options, tools and
   scripts, the MCP server's tools.
+- `docs/architecture.md` when the structure changes: a crate, a module group or a
+  dependency added, moved or removed, a new path by which data flows between them, a
+  design point that holds the parts together, or a finding of its review fixed or made
+  worse. Its diagrams and tables are updated in the same change; the line counts only
+  when they are off by a tenth or more.
 - New screenshots in `docs/img/`, shown in `README.md`, whenever the game looks different:
   a new car, a new graphics feature, a changed HUD or help card. Render them offscreen at
   1600x900 from the built game, look at them, and replace pictures that no longer show the
@@ -81,6 +86,33 @@ cargo test --release -p m7-app -- --ignored village    # slow; after scene or ro
 cargo build --release --target wasm32-unknown-unknown -p m7-app --bin 7m   # the web build still compiles
 ```
 
+- **One full round per change, last.** The list above takes 12 minutes on a quiet machine
+  and 25–35 when other sessions are checking too; it heats the machine for everyone, and
+  the same checks on GitHub are paid, so neither is a way to find out whether a change
+  works. The order is:
+  1. While working, build and run only what the change touches: the test files or
+     modules it affects (`cargo test --release -p m7-physics --test saloon`,
+     `cargo test --release -p m7-app -- course_tests::`), and the self-test or a render
+     when the change shows there.
+  2. Run first the tests you think may fail: the ones the change touches, the checks with
+     little margin (budgets, bands, speed floors), anything that failed before. Fix until
+     they are green.
+  3. Then the separate reviewer reads the change. Its findings are fixed with targeted
+     runs again, until the reviewer has nothing left that must or should be fixed.
+  4. Only then, with the latest main merged, run the whole list once, on the final code.
+     A change to docs alone does not need it.
+  A failure in the full round is fixed with targeted runs, then the full round is run
+  once more. Do not run it earlier "to see", do not run it again after a fix that only
+  touched docs or comments, and do not leave it to GitHub's jobs. A timing comparison is
+  made once, at a moment of low load, not repeated in alternation; one build or test run
+  at a time, also across the agents you started.
+- **A change is what goes up for review**, not each step of the work. A plan whose steps
+  land in one pull request ends each step with the targeted runs above (the step's own
+  tests, the self-test against its saved copy when the step shows there) and runs the
+  whole list once, after the last step. Only a stage that merges on its own (its own pull
+  request) is a change and gets its own full round. A plan says so: "each step ends with
+  targeted checks; the full list runs once before review", not "each step ends with the
+  project's checks".
 - Pictures come from offscreen runs: `7m --screenshot out.png` (with `--car`, `--scene`,
   `--at`, `--camera`, `--frames`, `--eye`, `--autodrive`), `--shots FILE` for many, and
   `--show-vehicle KIND[,COLOUR[,body]]` for a vehicle alone. They render offscreen but
@@ -168,11 +200,97 @@ tests first and follow them.
 6. **Docs**: manual ("Choosing a car"), help card, README, CHANGELOG "Unreleased",
    `docs/design.md` for the model and its limits, `docs/developing.md` for new options.
 
+## Adding a challenge
+
+A timed challenge is one entry in the table of timed places, `crates/m7-app/src/challenges.rs`
+(`Place`, `Place::ALL`, `TABLE`), as a car is one entry in the car table. Read
+`challenges.rs`, `test_yard.rs` (a run with one finish) and `circuit.rs` (laps) and their
+tests first and follow them. The run itself (`courses::Run`), the readout, the cards, the
+best times, the cones' fading, the start light and board and the minimap's dot read the
+entry and its course; none of them is edited for a new challenge.
+
+1. **The entry.** A `Place` variant at the end of the enum, of `ALL` and of `TABLE` (its
+   key is saved: never renamed), and a `PLACE: PlaceDef` in the challenge's own module:
+   - `place`: its own `Place` (the table's tests check each row is its variant's).
+   - `key`: its key in `best_times.json`, also the name of its first `--at` point.
+   - `label`: its name on the readout and the cards; `record_word` ("NEW YARD RECORD!");
+     `missed`, what is missed whole, one and more ("NO TIME: 1 CHALLENGE MISSED");
+     `armed`, the readout's words once the run is started and the clock waits.
+   - `lot: Some(Challenge { .. })` for a challenge on the lot's ground: `area` (its
+     ground), `course` (its `Course` from the cone offset it is given; the lot takes
+     its cones from it), `starts` (its `--at` points, the key first, then
+     `<key>-<part>`), `board` (the START board's x on the start box's far edge and its
+     turn). A scene's run (the coast road) has `lot: None` and builds its course when
+     the scene loads.
+2. **Its course** (`courses::Course`, built by a `Course::<name>` beside `Course::yard`
+   and `Course::circuit`): what the run does comes from it, not from the place. `laps`
+   (the last step is the line, the next lap starts there, lap cards and a visit's
+   summary) or one finish (a finish card); `start`: `Start::Line` (the clock starts at
+   the line) or `Start::Box` (leaving the box); `steps` and `stations` (the checks of
+   `test_yard::Check`, in order, each station's `near` line for a shortcut); `cones`;
+   `home` (where the restart key puts the car: in the start box, facing out); `spots`,
+   `ways`, `obstacles` and `lie` (where R may put the car). Penalties are the same
+   everywhere (`courses::CONE_S`, `MISSED_S`, `OVER_S`, `RESET_S`); a check kind that
+   does not exist yet is a new variant of `Check` (defined in `test_yard.rs`), judged in
+   `courses::Run::update` with its test in `courses.rs`.
+3. **Rules for the ground.**
+   - One challenge per ground. The run, the cones' keeping and R go to the first course
+     whose bounds hold the car (`course_run`), so a second challenge over ground another
+     already has (a reversed loop, say) would never be run, and its start light and
+     minimap dot would stay lit. The places' bounds must not overlap (they may meet on an
+     edge; `challenges::tests::no_two_challenges_share_ground`). Two courses on one
+     ground is a design change to `course_run` (choosing the course by its start box),
+     not a new entry.
+   - The start box is 6 m by 6 m, on plain ground (the way's own surface: no windrow,
+     verge, bank or soft layer under it), inside the place's bounds, and wholly before
+     the first line the clock waits for (the start line, or the first challenge's entry;
+     it may be the box's own far edge). Its home is inside it.
+   - Cones only if the challenge has them, every one inside its own place's bounds (a
+     knocked cone keeps to its place, `layout::place_bounds`). They follow the lot's own
+     and the challenges' before it in the lot's list, so an existing cone keeps its
+     index.
+   - The lot's triangle budget at `low` (`world::tests::lot_scene_triangles`,
+     `bench::BUDGET_TRIS_TARGET`, 300,000): on 18 December 2026 the lot drew 299,806, so
+     **194 triangles of headroom**. A new challenge's own start light, board and dot are
+     shared meshes; its ground and what stands on it need room found first (a coarser
+     mesh at `low` elsewhere) or the owner's word on the budget. Report the frame rate
+     of anything that draws more.
+4. **Its ground** (a challenge has ground of its own, by the rule above): its own
+   geometry module beside `circuit.rs` and `test_yard.rs` (its `Area`, its bounds, its
+   start points, its view module beside `circuit_view.rs`), and the lot's ground plan,
+   which is the lot's, not the table's: its drawing in `world::spawn_lot`, its rectangle
+   in `world::place_rects` (trees and grass keep off it), its bounds in
+   `layout::place_bounds`, a gate in the walls, and what stands on it in
+   `Layout::parking_lot`'s obstacles, appended after every existing one (the physics
+   and the roadster's regression trace depend on the indices). A gate is not only
+   appended: cutting one splits an existing wall piece in its place in the obstacle list
+   (`Layout::parking_lot`, the east and south walls' gates), which changes an existing
+   obstacle and can move a car's run into that wall: save the self-test's output before,
+   diff it after, and run the roadster's regression (`m7-physics --test regression`).
+   The table's `area` puts it in the terrain, `training::place_at` and R's places.
+5. **Its tests**: the table's own (`challenges::tests`) walk every entry with no edit
+   (each row its variant's, keys and names unique, no two challenges' ground
+   overlapping, start box inside the place and before its line, cones inside, `--at`
+   names), and one checks the keys saved before the table stay as they are; add the challenge's own beside `test_yard.rs`'s and `circuit.rs`'s (its
+   geometry, every check met by a scripted drive and missed by a shortcut, R's spots on
+   firm ground) and a run of it in `course_tests.rs`. The self-test must print the same
+   lines for every car.
+6. **Docs and pictures**: a chapter in `docs/manual.md` beside "The Scrub Loop" and "The
+   Test Yard" (and "Timed runs" if it adds a rule), a README picture of it rendered
+   offscreen at 1600x900, `docs/design.md` for its ground and its figures,
+   `docs/developing.md` if it adds a `--results-demo` or an option, CHANGELOG
+   "Unreleased". The help card only if keys change; `help.rs`'s R line names the places
+   with a safe spot ("loop and yard").
+
 ## Scenes
 
 - The parking lot is built in code. Real-road scenes are baked from map and elevation
   data by `m7-bake` (`crates/m7-scene`); `docs/real-roads.md` describes the data, the
-  credits, the baking steps and how to edit the map or rebake one village.
+  credits, the baking steps and how to edit the map or rebake one village. Edit a place
+  with the edit loop there (`m7-bake --region ... --watch` and `7m --watch-scene`), and
+  read `docs/scene-data-sites.md` before fetching any data.
+  `docs/building-a-town.md` says how a place is made drivable and how a branch with a map
+  in progress is brought up to date with these tools.
 - `tools/fetch-data.sh` fetches the source data listed in `tools/data-manifest.txt` and
   never deletes or overwrites what is there. Data whose licence the owner has not cleared
   is not fetched, used or redistributed.
@@ -192,6 +310,23 @@ tests first and follow them.
 - A new scene needs its entry in the scene list (`--scene`, the G cycle), start points,
   the manual and `docs/real-roads.md`.
 
+## Plans on GitHub
+
+A plan (a design note in `docs/superpowers/specs/`) that goes to GitHub comes with its
+issues, all in the same form and all labelled `enhancement`:
+
+- **One issue per stage**, titled "<Topic>, stage N: <what it delivers>". Its body lists
+  what the stage contains and ends with a line that links the design note.
+- **One collector issue**, titled "<Topic>: plan and stages". Its body, in this order:
+  a paragraph on what the thing is, ending "Each stage merges and can ship alone."; a
+  checklist with one line per stage issue (`- [ ] #N stage N: ...`); "Decided (date):"
+  with the decisions taken; "Still open:" with what is left; "Design:" with the note's
+  path, its pull request and its branch until merged.
+
+The collectors of the plans made so far are the models: "Italy as one scene, in sections",
+"The scene editor", "The in-car hi-fi". A stage's pull request names its issue, and the
+collector's box is ticked when the stage merges.
+
 ## Packages and releases
 
 - `scripts/package-macos.sh` makes the app and the dmg for the host architecture.
@@ -210,6 +345,12 @@ tests first and follow them.
   multi-platform builds to releases, and add no scheduled runs.
 - A release: version in `Cargo.toml`, CHANGELOG section, README download names, then the
   tag, all with the owner's word.
+- Homebrew follows every release, in the same sitting, once the release is published:
+  `Casks/7m.rb` in the tap repository (`baol/homebrew-tap`) gets the new `version` and
+  the `sha256` of the published `7m-<version>-macos-arm64.dmg` (computed from the
+  release's own asset, not from a local build), and its caveats say what is true of that
+  release. Check it with `brew fetch --cask baol/tap/7m`, which downloads the disk image
+  and verifies the checksum, and say in the release report that the cask is updated.
 
 ## Before anything is pushed
 

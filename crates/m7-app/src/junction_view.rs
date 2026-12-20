@@ -46,9 +46,9 @@ fn smoothstep(x: f64) -> f64 {
     t * t * (3.0 - 2.0 * t)
 }
 
-/// The scene's raised islands (outline, bounding box, kerb height).
+/// The scene's raised islands with a kerb (outline and lookup grid, `IslandOutline`).
 pub(crate) struct Islands {
-    v: Vec<(Vec<P2>, [f64; 4], f64)>,
+    v: Vec<m7_scene::terrain::IslandOutline>,
 }
 
 impl Islands {
@@ -57,64 +57,25 @@ impl Islands {
             .islands
             .iter()
             .filter(|i| i.kerb > 0.0 && i.pts.len() >= 3)
-            .map(|i| {
-                let mut bb = [
-                    f64::INFINITY,
-                    f64::NEG_INFINITY,
-                    f64::INFINITY,
-                    f64::NEG_INFINITY,
-                ];
-                for p in &i.pts {
-                    bb = [
-                        bb[0].min(p[0]),
-                        bb[1].max(p[0]),
-                        bb[2].min(p[1]),
-                        bb[3].max(p[1]),
-                    ];
-                }
-                (i.pts.clone(), bb, i.kerb)
-            })
+            .map(m7_scene::terrain::IslandOutline::new)
             .collect();
         Islands { v }
-    }
-
-    /// Inward distance of (x, z) from an outline (negative outside), None farther than
-    /// `margin` outside its bounding box.
-    fn inset(pts: &[P2], bb: &[f64; 4], x: f64, z: f64, margin: f64) -> Option<f64> {
-        if x < bb[0] - margin || x > bb[1] + margin || z < bb[2] - margin || z > bb[3] + margin {
-            return None;
-        }
-        let n = pts.len();
-        let mut inside = false;
-        let mut best = f64::INFINITY;
-        for i in 0..n {
-            let a = pts[i];
-            let b = pts[(i + 1) % n];
-            if (a[1] > z) != (b[1] > z) && x < a[0] + (z - a[1]) / (b[1] - a[1]) * (b[0] - a[0]) {
-                inside = !inside;
-            }
-            let d = [b[0] - a[0], b[1] - a[1]];
-            let l2 = (d[0] * d[0] + d[1] * d[1]).max(1e-12);
-            let t = (((x - a[0]) * d[0] + (z - a[1]) * d[1]) / l2).clamp(0.0, 1.0);
-            best = best.min((x - a[0] - t * d[0]).hypot(z - a[1] - t * d[1]));
-        }
-        Some(if inside { best } else { -best })
     }
 
     /// Whether (x, z) is inside an island grown by `grow` m (the terrain mesh dips there).
     pub(crate) fn near(&self, x: f64, z: f64, grow: f64) -> bool {
         self.v
             .iter()
-            .any(|(p, bb, _)| Self::inset(p, bb, x, z, grow).is_some_and(|u| u > -grow))
+            .any(|o| o.inset(x, z, grow).is_some_and(|u| u > -grow))
     }
 
     /// The height the physics adds for kerbs at (x, z) (see `SceneTerrain::patch_height`).
     pub(crate) fn kerb_add(&self, x: f64, z: f64) -> f64 {
         let mut h = 0.0;
-        for (p, bb, kerb) in &self.v {
-            if let Some(u) = Self::inset(p, bb, x, z, 0.0) {
+        for o in &self.v {
+            if let Some(u) = o.inset(x, z, 0.0) {
                 if u > 0.0 {
-                    h += kerb * smoothstep(u / KERB_EDGE);
+                    h += o.kerb() * smoothstep(u / KERB_EDGE);
                 }
             }
         }
@@ -165,6 +126,7 @@ pub(crate) fn spawn_junctions(tiles: &mut Tiles, scene: &Scene, t: &SceneTerrain
             )
         })
         .collect();
+    let town = crate::scene::town_look(scene);
     for (pi, p) in t.patches().enumerate() {
         if tiles.overlaps(
             [
@@ -175,12 +137,12 @@ pub(crate) fn spawn_junctions(tiles: &mut Tiles, scene: &Scene, t: &SceneTerrain
             ],
             4.0,
         ) {
-            patch_surface(tiles, t, isl, pi, p, &squares);
+            patch_surface(tiles, t, isl, pi, p, &squares, town);
         }
     }
-    for (pts, bb, kerb) in &isl.v {
-        if tiles.overlaps(*bb, 4.0) {
-            island(tiles, t, isl, pts, *kerb);
+    for o in &isl.v {
+        if tiles.overlaps(o.bb(), 4.0) {
+            island(tiles, t, isl, o.pts(), o.kerb());
         }
     }
     for p in scene
@@ -254,6 +216,7 @@ fn patch_surface(
     pi: usize,
     p: &Patch,
     squares: &[SquareOutline],
+    town: bool,
 ) {
     let (nx, nz) = (p.nx, p.nz);
     let mut hy = vec![f32::NAN; nx * nz];
@@ -312,14 +275,37 @@ fn patch_surface(
         }
         (sqn[j] == 2, sqm[j])
     };
-    // (`low`: every third node, a 1.5 m grid.)
-    let st = if crate::road_view::low_geometry() {
-        3
-    } else {
-        1
+    // (`low`: every sixth node, a 3 m grid, and every third, 1.5 m, in a 3 m block that a
+    // retaining wall's cut reaches (`wall_cut` is asked at a cell's centre and reaches 1 m
+    // from the wall's line: at 3 m a cell the line crosses could be missed, its face drawn
+    // across the step). Cefalù's paving at 1.5 m everywhere: 106 k of the 429 k triangles of
+    // the worst `low` view, at 3 m everywhere 47 k (`stream::tests::low_quality_budget`,
+    // full bake of 2026-12-17). A 1.5 m block meets a 3 m one with a node in the middle of the coarse
+    // edge, under which the skirts reach. Only with the town work's look, `town`
+    // (`scene::town_look`); without it 1.5 m everywhere.)
+    let (fine, coarse) = match (crate::road_view::low_geometry(), town) {
+        (true, true) => (3, 6),
+        (true, false) => (3, 3),
+        (false, _) => (1, 1),
     };
-    for k in (0..nz - 1).step_by(st) {
-        for i in (0..nx - 1).step_by(st) {
+    let bnx = (nx - 1).div_ceil(coarse);
+    let mut walled: Vec<Option<bool>> = vec![None; bnx * (nz - 1).div_ceil(coarse)];
+    for k in (0..nz - 1).step_by(fine) {
+        for i in (0..nx - 1).step_by(fine) {
+            let (bi, bk) = (i / coarse, k / coarse);
+            let wall = *walled[bk * bnx + bi].get_or_insert_with(|| {
+                coarse > fine && (0..coarse).step_by(fine).any(|dk| {
+                    (0..coarse).step_by(fine).any(|di| {
+                        let (x, z) = node(bi * coarse + di, bk * coarse + dk);
+                        let m = 0.5 * fine as f64 * p.cell;
+                        t.wall_cut(pi, x + m, z + m).is_some()
+                    })
+                })
+            });
+            let st = if wall { fine } else { coarse };
+            if i % st != 0 || k % st != 0 {
+                continue;
+            }
             let (i1, k1) = ((i + st).min(nx - 1), (k + st).min(nz - 1));
             let idx = [k * nx + i, k * nx + i1, k1 * nx + i1, k1 * nx + i];
             let s4 = idx.map(|j| sd[j]);
@@ -355,14 +341,21 @@ fn patch_surface(
             let sq4 = sqv.map(|q| q.0);
             // (a footway's paving in the village pavements' grey; a square paved in setts in
             // the stone streets' setts, as `SceneTerrain::surface` has it)
+            // (asked at the drawn cell's centre; without the town work's look, `town`, half a
+            // lattice cell in from its corner, as before it)
+            let pm = if town {
+                0.5 * st as f64 * p.cell
+            } else {
+                0.5 * p.cell
+            };
             let paved_as = |kind: u8| {
                 squares.iter().any(|(q, bb, k)| {
                     *k == kind
-                        && cx + 0.5 * p.cell >= bb[0]
-                        && cx + 0.5 * p.cell <= bb[1]
-                        && cz + 0.5 * p.cell >= bb[2]
-                        && cz + 0.5 * p.cell <= bb[3]
-                        && point_in(q, cx + 0.5 * p.cell, cz + 0.5 * p.cell)
+                        && cx + pm >= bb[0]
+                        && cx + pm <= bb[1]
+                        && cz + pm >= bb[2]
+                        && cz + pm <= bb[3]
+                        && point_in(q, cx + pm, cz + pm)
                 })
             };
             let sq_paving = if paved_as(paint::PAVEMENT) {
@@ -663,7 +656,8 @@ fn smooth_sdf(p: &Patch, isl: &Islands) -> Vec<f64> {
         }
         cur.clone_from(&out);
     }
-    for (pts, bb, _) in &isl.v {
+    for o in &isl.v {
+        let bb = o.bb();
         let i0 = (((bb[0] - 1.0 - p.x0) / p.cell).floor().max(0.0) as usize).min(nx - 1);
         let i1 = (((bb[1] + 1.0 - p.x0) / p.cell).ceil().max(0.0) as usize).min(nx - 1);
         let k0 = (((bb[2] - 1.0 - p.z0) / p.cell).floor().max(0.0) as usize).min(nz - 1);
@@ -671,7 +665,7 @@ fn smooth_sdf(p: &Patch, isl: &Islands) -> Vec<f64> {
         for k in k0..=k1 {
             for i in i0..=i1 {
                 let (x, z) = (p.x0 + i as f64 * p.cell, p.z0 + k as f64 * p.cell);
-                if Islands::inset(pts, bb, x, z, 1.0).is_some_and(|u| u > -0.6) {
+                if o.inset(x, z, 1.0).is_some_and(|u| u > -0.6) {
                     out[k * nx + i] = out[k * nx + i].min(-0.05);
                 }
             }

@@ -363,6 +363,7 @@ mod tests {
             title: "World".into(),
             attribution: Vec::new(),
             notes: Vec::new(),
+            drawing: 0,
             zone: 32,
             origin_utm: [0.0, 0.0],
             origin_latlon: [45.885, 10.842],

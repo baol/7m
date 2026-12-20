@@ -485,7 +485,28 @@ the ground (about 2 % of its length) the side is not felt and the car runs into 
 embankment instead of onto it. Under a rail bridge the road is the road, not the bed over it. At a
 level crossing the rails are flush with the asphalt (their heads are drawn on it, like
 paint); just off the asphalt the bed rises to its own height, up to about 20 cm over the
-verge in one step. The station platforms are still drawn only.
+verge in one step.
+
+The kerbed pavements beside the coast road and in the villages are felt as they are
+drawn: a wheel that mounts one rides on its top, 14 cm over the asphalt's edge as baked,
+and grips as on paving (before, it sank into the slab to the pavement under it). The
+kerb's face is a steep 1 cm ramp: a wheel climbs it as a step. Where a pavement would lie
+on a road's asphalt (on the hairpin of Via Dante Alighieri, and by a centimetre or two on
+a few bends) it stops at the asphalt's edge, so the carriageway feels as before.
+
+The four station platforms are felt as they are drawn: a car that climbs onto one (its
+edge stands about 0.45 m over the ballast) rides on its top, 0.9 m over the track's
+formation, and grips as on paving. Their backs and ends are closed now, steep faces down
+to the ground. Where a second track runs in beside a platform (at the western end of one
+of them, for about 30 m), the platform stops short of that track's ballast.
+
+The rail bridges' decks are felt beside the bed too, flat at the bed's foot between the
+parapets: on the wide street deck of two tracks and on the widest arch a wheel that leaves
+the ballast rides on the deck (before, it fell through to the road or the ravine below).
+On the narrower bridges, 6 m wide, the deck is felt as a strip about half a metre wide
+each side, between the ballast's edge and the parapet. From under a bridge nothing of the
+deck is felt. A wheel that leaves a bridge's end beside the track rolls down a short slope
+onto the track's shoulder; beyond the shoulder's edge it still drops off the embankment.
 
 ### What you hear and see off the asphalt
 
@@ -1042,8 +1063,8 @@ training area's pieces (`ramp-20`, ...), `circuit` and the Scrub Loop's stations
 coast road `lampare` is the timed run's start line. `7m
 --help` lists the names each scene knows.
 
-A second road scene, still in the making, comes with every package from the next release
-(after 0.2.1) and with a build from source: the Busa, the plain
+A second road scene, still in the making, comes with every package from version 0.3.0
+and with a build from source: the Busa, the plain
 at the head of Lake Garda (`--scene busa`, or G; on Windows, "Play - Busa, Riva to Arco";
 [real-roads.md](real-roads.md#the-busa-in-the-making) describes it). It starts in
 Viale Giancarlo Maroni in Riva del Garda, by the lake, and has no timed run. `--at` takes
@@ -1071,6 +1092,23 @@ works). A globe for choosing where to drive is in the making too: `7m --globe` o
 over the game (drag to turn, the wheel to zoom, Esc to close). Close in it shows a map of
 the tiles on this computer; click a place on it and press Enter, and the view dives onto
 the place and comes down behind the car on the nearest road.
+
+## Village lanes with no exit
+
+Not in the released scenes yet: the scene files of today's scene pack (`scenes-3`) have
+no such signs. They come with the Cefalù town work: in the next scene pack, and now in a
+scene you bake yourself (the region bake `cefalu-town`, see
+[real-roads.md](real-roads.md)).
+
+Some of the village lanes end with no room to turn a car round: less than about 45 m² of
+free paving (a bay 5 m by 9 m) near the end. With the town work there are 11 in Cefalù's
+old town and none in Castel di Tusa. They can still be driven, and you reverse out of
+them. A blue square
+sign with a white upright and a red bar across its top stands at the mouth of each one,
+on the right as you turn in. A lane whose end has room to turn has no sign. Some are
+narrower than the wider cars: one narrows to 1.6 m of carriageway at a corner, and the
+saloon is 1.70 m wide. (Via Pierre, entered only through a passage under a house, is not a
+driven street.)
 
 ## The HUD
 
@@ -1441,6 +1479,9 @@ the **Time of day** row's shift. The sky, the sunlight and the haze on the far h
 it: deep blue and white light at midday, warm and long-shadowed in the last hour, orange
 and violet at sunset. The exposure adapts to the light as an eye does, so the picture
 brightens over a few seconds after the sun has gone. The parking lot uses the same place.
+On `low` the painted sky is drawn instead and the time does not change the picture, and
+the web and iPad versions draw the painted midday sky (see
+[Graphics quality and frame rate](#graphics-quality-and-frame-rate)).
 
 The shift goes from -12 to +12 hours in 15-minute steps and is saved (`sky.json`); **now**
 sets it back to the clock. Below the slider the row shows the shown and the real time and
@@ -1453,9 +1494,10 @@ goes behind the hills inland well before sunset, and from then on the road and t
 in the hills' shade. The ground casts shadows on `medium` and `high` quality: a slope
 turned away from the low sun shades the car and the bushes standing on it, a bank beside
 the road shades the road, and a ridge kilometres away shades the whole stretch. Shadows
-are drawn only within 100 m (`medium`) or 140 m (`high`) of the camera, so trees and
-slopes further off stay in the sun even where the hills hide it; on `low` there are no
-shadows at all.
+are drawn within 650 m of the camera on `high`, as far as the trees are, so the road
+ahead and the slopes beside it lie in the hills' shade from far off. On `medium` they are
+drawn only within 100 m, so trees and slopes further off stay in the sun even where the
+hills hide it; on `low` there are no shadows at all.
 
 There is no night yet: after dusk the light goes no darker than at the end of civil
 twilight (the sun 6 degrees below the horizon), so the road stays drivable in a deep blue,
@@ -1601,12 +1643,29 @@ Start the game with one of these options:
 | `--control-key KEY` | as `--control`, with your own key instead of a new one each run (add `--control-lan` for the network); 10 to 64 lowercase letters, digits or `-` |
 
 The page's address carries a key, for example `http://192.168.1.20:47777/?key=k7m2xq9fha`.
-The game prints it at start, shows it for 20 seconds when it opens, and keeps it at the top
-of the setup drawer's **Engine & setups** tab, where it can be selected and copied. Type it
-in the phone's browser, or open the page without the key and type only the key. Use the
-computer's address (numbers, as shown) or `localhost`: a name for the computer, such as
-`my-mac.local`, is refused. A new key
-is made each run unless `--control-key` gives one, so a bookmark keeps working only with
+The game prints it at start with a QR code of it on the console (on a terminal; to a file,
+the addresses only), and shows the same QR code on a card at the top left when the window
+opens, the addresses under it: point the phone's camera at either and open the link. With
+`--control-lan` the code holds the network address, and the card and the console list this
+computer's address (`127.0.0.1`) too, for a browser beside the game, each labelled. With
+`--control` the code holds this computer's address, which only a browser on this computer
+can open, and the card and the console say so: for a phone, start with `--control-lan`.
+With `--control-lan` but no network found (no Wi-Fi or cable at start) it holds
+`127.0.0.1` too, and the card says to check the network connection and restart the game.
+Each address on the card has a **copy** button, and can be selected with the mouse and
+copied with Cmd+C on macOS, Ctrl+C on Windows and Linux (the button's tip names the key);
+a note says whether it was copied. On Linux the copy goes to the Wayland or X11 clipboard
+of the session; with neither the note says it could not copy. Copying does not hide the
+card: a click anywhere else on it does; driving goes on
+underneath with the keyboard, a controller or a wheel. On the console each address stands
+alone on its line: most terminals open it with Cmd-click or Ctrl-click, and a double or
+triple click selects it whole. The addresses stay at the top of the setup drawer's
+**Engine & setups** tab, with the same **copy** buttons and selection, and **show QR
+code** there brings the card back. Or type the address in the phone's browser, or open the
+page without the key and type only the key. Use the computer's address (numbers, as shown)
+or `localhost`: a name for the computer, such as `my-mac.local`, is refused. The address
+is found once, at start: after moving to another network, restart the game. A new key is
+made each run unless `--control-key` gives one, so a bookmark keeps working only with
 `--control-key`. While a page shows live data the HUD's badge reads **WEB** (**MCP + WEB**
 with an MCP client too).
 
@@ -1614,12 +1673,16 @@ Who else can use it: anyone who can reach the computer on that port and knows th
 With `--control-lan` that is anyone on the same network, so use it on a network you trust
 (at home, not on public Wi-Fi): the page is plain HTTP, so the key crosses the Wi-Fi
 unencrypted, and someone watching the network can read it. The key is also in the page's
-address (the browser's history) and on screen while the drawer or the 20-second note shows
-it, so a screenshot or a stream shows it too. Pages of other web sites cannot use it, even
-in a browser on the same computer; a wrong key is answered only after a second, so keys
-cannot be tried quickly, but a key of your own should still not be a word or a name. The AI assistant's channel (`m7-mcp`) answers this computer only,
-with or without `--control-lan`. The firewall may ask whether 7m may accept connections:
-allow it for the phone to reach the page.
+address (the browser's history), and on screen while the QR card or the drawer shows it:
+the card stays until clicked, so hide it before streaming or sharing a picture of the
+game, or anyone who sees the stream can scan the code. The pictures taken with the note
+key leave the card out, but the drawer open on its **Engine & setups** tab still shows the
+address in them. It is printed on the console too, so a recording of the terminal carries
+it as well. Pages of other web sites cannot use it, even in a browser on the same
+computer; a wrong key is answered only after a second, so keys cannot be tried quickly,
+but a key of your own should still not be a word or a name. The AI assistant's channel
+(`m7-mcp`) answers this computer only, with or without `--control-lan`. The firewall may
+ask whether 7m may accept connections: allow it for the phone to reach the page.
 
 ## Telemetry and replay
 
@@ -1682,11 +1745,12 @@ Three presets, `low`, `medium` and `high`, set in the setup drawer (**Engine & s
 | | low | medium | high |
 | --- | --- | --- | --- |
 | MSAA | off | 2x | 4x |
-| sun shadows | off | 2 cascades, 1024 px, 100 m | 3 cascades, 2048 px, 140 m |
+| sky and light | painted sky and haze, flat colours (web, iPhone and iPad: painted sky, lit) | the real day's sky (web, iPhone and iPad: painted) | the real day's sky (web, iPhone and iPad: painted) |
+| sun shadows | off (a soft shade under the car) | 2 cascades, 1024 px, 100 m | 3 cascades, 4096 px, 650 m (web, iPhone and iPad: 2048 px, 140 m) |
 | the ground and the road cast shadows | - | real sky only | real sky; painted sky (web, iPad): the road only |
 | 3D view drawn at most at (scaled up under the HUD) | 1280x720 | 1920x1080 | the window's size |
 | road scene loaded around the car | 400 m | 700 m | 900 m |
-| trees / buildings and walls / props drawn out to | 200 / 350 / 80 m | 455 / 770 / 245 m | 650 / 1100 / 350 m |
+| trees / buildings and walls / props drawn out to | 200 / 350 / 80 m (buildings and walls 200 m with the town work, below) | 455 / 770 / 245 m | 650 / 1100 / 350 m |
 | masonry wall faces / verge grass, shrubs, posts | none / none | 155 / 110 m | 220 / 160 m |
 | scene geometry | lighter (below) | full | full |
 | smoke puffs / skid-mark pieces | 40 / 800 | 100 / 2000 | 160 / 3000 |
@@ -1695,6 +1759,20 @@ The 3D view is drawn into its own image at the preset's pixel count and scaled u
 window; the HUD, the drawer and the telemetry panel stay at the window's full resolution.
 When the window is within the cap (and always on `high`) the view is drawn straight into
 the window as before.
+
+`low` is meant for old office computers with integrated graphics, whose frame is limited
+by the work done for every pixel (on an Intel HD Graphics 630 the game as released drew 18
+frames a second on `low`, and about 95 in a test build with these savings). It draws the painted sky of the web and
+iPad versions and a distant haze in place of the real day's sky, with its atmosphere,
+light that adapts to the brightness, glow and tone mapping, and it draws every solid
+surface in its own colour, without light and shade: a wall facing the sun and one in its
+shade look alike. Glass, smoke and tyre prints in loose ground keep their light; a see-through car body
+too. There is no time of day on
+`low`: it is always a bright day, and the drawer's **Time of day** row and `--time` only
+take effect on the other presets. A soft shade lies on the ground under the car, so it
+stands on the road. Picking `medium` or `high` brings the real sky and the light back at
+once, and the governor's steps do the same. The web, iPhone and iPad versions keep their
+lit painted sky on every preset.
 
 `low`'s lighter geometry (what you drive on is the same: only the drawn meshes change):
 terrain at 2 m in the 32 m pieces a road or street runs through and on rough ground, coarser
@@ -1708,16 +1786,33 @@ crowns and no extra hillside crowns; windows without shutters; flat wall tops in
 copings; plain wall faces and bare verges; the distant landscape
 in coarser cells beyond 3 km.
 
+The Cefalù town work brings its own drawing: in the coast road baked from now on (it
+comes with the town in the next scene pack) and its region bakes (`cefalu-town`,
+`tusa-village`, see [real-roads.md](real-roads.md)); today's scene pack (`scenes-3`: `tusa-cefalu` and
+`busa`) looks as described above at every preset. With it, on `low`: buildings and walls
+drawn to 200 m instead of 350 m, village streets and squares on a 3 m grid (1.5 m beside a
+retaining wall), and a wall's foot reaching down to the lowest drawn ground under both its
+faces and its ends; on every preset, a bare-stone building 10 m or more to its eaves (the
+cathedral, the old town's tall historic buildings) is drawn as one block in its stone,
+with a row of narrow openings high up instead of a house's windows and door.
+
 `high` is the game's original look. `auto` (the default) picks a preset from the graphics
 adapter on first start (discrete GPUs and the unified-memory GPUs of recent Macs: `high`;
 other integrated and software renderers: `low`; anything else: `medium`) and then steps down by itself, with a toast,
 when one frame in ten is slower than 55 fps in two 10 s stretches running (isolated
 hitches, frames in which scenery was loaded or the preset changed, and time with the
 window unfocused or resized do not count); on an adapter that picked `high` it stops at
-`medium` unless the median frame itself is slower than 60 fps. It tries one step up
-again after two quiet minutes (at most twice per preset). Its steps last for the session
-only: each start begins again from the adapter's pick. Picking a preset by hand turns that off. In the parking lot and its places a step to or from `low` rebuilds the
-drawn ground, which can freeze the picture for up to about a second on the way up. The
+`medium` unless the median frame itself is slower than 60 fps. A frame rate under
+about 27 fps steps down after one stretch. It tries one step up again after two quiet
+minutes (at most twice per preset). If it has to step back down within the first two
+stretches (about 20 s), it does not try that preset again, and remembers it in
+`graphics.json` for this graphics adapter: later starts begin below it. Its other steps last for the session only. Picking a preset by
+hand, or `auto` again, in the drawer forgets what it learned and turns the governor off
+(or starts it afresh, for `auto`). In the parking lot and its places a step to or from `low` rebuilds the
+drawn ground, which can freeze the picture for up to about a second on the way up. A step
+up from `low` anywhere also prepares the real sky's drawing for the first time in the
+run: the picture stops once for about 0.8 s on a recent Mac (65 ms before `low` drew the
+painted sky), longer on old graphics. The
 choice is saved in `graphics.json` beside `controls.json`. The game keeps its full frame
 rate when another window has the focus (a wheel still drives it).
 
@@ -1728,7 +1823,10 @@ prints mean fps, the 1 % low (the slowest 1 % of frames, averaged), the worst fr
 streaming, HUD, the rest), the triangles and mesh draws of the main pass and of the
 shadow cascades, the shaded pixels, and the `low` budget table; with `--quality low` it
 exits with code 2 when a budget is exceeded. Options: `--bench-speed KMH` (autodrive
-speed on a road scene, default 50), `--bench-off msaa,shadows,hud,detail` (switch a
+speed on a road scene, default 50), `--bench-road NAME` (autodrive follows the road of
+that name, or the one road whose name holds it, `Ruggero` for Corso Ruggero, instead of
+the main road: start on it with `--at`; for a town's streets, which
+are short, with a low `--bench-speed`), `--bench-off msaa,shadows,hud,detail` (switch a
 feature off to see what it costs), `--bench-stress` (burns twice the main thread's time
 again every frame: a CPU three times slower), `--bench-load MS` with `--bench-load-for S`
 and `--bench-gov-up S` (an artificial load to watch the governor step down and back up),
@@ -1742,16 +1840,23 @@ did in it),
 7m --bench 30 --scene tusa-cefalu --at Castel --bench-speed 40 --quality low --size 1280x720
 ```
 
-The low end (a 2016 laptop with integrated graphics, 1280x720) is **checked against
+The low end (a low-end Windows office PC: an Intel processor about ten years old with
+integrated graphics and two cores, at 1280x720) is **checked against
 budgets measured on a fast machine, not measured on old hardware**: per frame at `low`, at
 most 150 mesh draws, 1280x720 shaded pixels without MSAA, no shadow pass and 6 ms of
-main-thread CPU, and triangles with a target of 300 k and a hard limit of 360 k. A
+main-thread CPU, and triangles with a target of 300 k and a hard limit of 380 k. A
 benchmark run over the target is reported "over target" and still passes; one over the
 limit fails. Counted headlessly along the whole `tusa-cefalu` road (a count that agrees
-with `--bench` within about 1 k where both were run, near Cefalù), `low` stays under the
-target everywhere except in Cefalù (km 26-27), where it draws up to about 345 k, 46 k
-over the target and 14 k under the limit (its streets, paving and buildings, and the
-off-road ground kept close to what the wheels roll on). `low_quality_budget` checks the
+with `--bench` within about 1 k where both were run, at Castel di Tusa), `low` stays under the
+target everywhere except at Castel di Tusa (km 26-27), where it draws up to about 350 k on today's
+scene pack (`scenes-3`), 50 k over the target and 30 k under the limit (its streets,
+paving and buildings, and the off-road ground kept close to what the wheels roll on).
+With the Cefalù town work and its lighter `low` drawing (minor roads and tracks drawn
+to 200 m; the next scene pack) Cefalù's old town draws up to about 374 k. The limit is an
+assumption, not a measurement: on a ten-year-old two-core Intel processor's integrated
+graphics, release 0.3.0's `low` ran at about 17 fps and the same processor with a discrete
+card at 124 fps, the same triangles in both, so on such chips the pixels, not the triangle
+count, decide the frame rate; the limit is revisited when `low` holds 60 fps there. `low_quality_budget` checks the
 triangles and draws headlessly along the whole road, both ways. If you have such a machine,
 `7m --bench` on it and an issue with the printed report would help.
 
@@ -1795,8 +1900,14 @@ This is 0.2: the first release with a real road and a Windows build.
   sound, gamepad, wheel). Wayland and X11 are both enabled.
 - The Windows release build runs the self-test on a GitHub Windows machine (the self-test
   drives the parking lot and does not load the road scene); it has not been play-tested (window, sound, gamepad, wheel, force feedback). It opens a console window
-  beside the game, and `7m.exe` has no icon yet.
-- macOS builds are ad-hoc signed, not notarised (see the [README](../README.md#download-and-first-run)).
+  beside the game.
+- On Linux under Wayland the dock shows the game's icon only when its launcher is
+  installed (a distribution package, or an AppImage integrated into the desktop). An
+  AppImage started on its own shows a generic icon there while it runs; under X11 the
+  game sets the icon itself.
+- The macOS release 0.2.1 and those before it are ad-hoc signed, not notarised: allow
+  one once with `xattr -dr com.apple.quarantine /Applications/7m.app`. Releases from 0.3.0
+  are signed with a developer ID and notarised.
 - One car, one parking lot and one real road, no sound
   settings beyond the V key.
 - The iPad build is not released and has been driven on one iPad Air 11-inch only; it

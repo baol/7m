@@ -2,6 +2,171 @@
 
 ## Unreleased
 
+- Cefalù's old town no longer slows the physics: a physics step there walked every
+  kerbed pavement of the old town at each look at the ground under the tyres, and now
+  looks only at the ones near. Measured on the development machine, a step standing in
+  the old town costs about a quarter of what it did and driving its streets about a
+  third; the coast road is as before. On a two-core office computer (Intel i3-7100) the
+  old town's physics could not keep real time before; that machine has not been measured
+  since. The ground is the same to the last bit (compared at 10 million points of both
+  scenes), so every car drives as before. For developers:
+  `--bench-road NAME` makes the benchmark's driver follow that road instead of the main
+  road, to measure a town.
+
+- `low` is now for old office computers with integrated graphics: it draws the painted
+  sky of the web and iPad versions instead of the real day's sky (no atmosphere, adaptive
+  exposure, glow or tone mapping), and every solid surface in its own colour without light
+  and shade. On an Intel HD Graphics 630 a test build with these savings took `low`
+  from about 18 to 95 frames a second. There is no time of day on `low`. A soft shade under the car keeps it on the
+  road. `medium` and `high` are unchanged, and changing preset switches at once. The web
+  and iPad versions are unchanged.
+
+- The automatic graphics quality no longer gets stuck: on a slow graphics chip that ran
+  `low` well, it used to step up to `medium` after two minutes and stay there at about
+  10 frames a second. Now it steps back down after one stretch of 10 s, does not try that
+  preset again, and remembers it for the graphics adapter, so later starts stay below it.
+
+- Scene pack 4: the coast road now has Cefalù's town, with the old town's streets, squares
+  and buildings between the coast road, the Rocca and the sea, and the Busa is rebaked by
+  the same baker with the look it had. Both files are baked from one commit; the coast
+  road's file is about 98 MB (it was 70 MB). A game of 0.3.0 or older reads scene pack 3.
+- `low`'s triangle limit is 380 k (it was 360 k; the target stays 300 k), an assumption
+  rather than a measurement: on a ten-year-old two-core Intel processor, release 0.3.0's
+  `low` ran at 124 fps with a discrete card and 16.9 fps on the processor's integrated
+  graphics with the same triangles, so on such chips the pixels decide the frame rate. With
+  the town work's look, minor roads and tracks on `low` are drawn to 200 m (to any
+  distance before): Cefalù's old town draws up to about 374 k.
+- On the coast road a car can drive off the end of a railway bridge beside the track onto
+  ground. Behind each bridge end the embankment is now as wide as the bridge between its
+  parapets, 2.2 m past the end (up to 8 m on the skewed bridges), and slopes gently down
+  to the track's shoulder. Before, a wheel there stepped down up to
+  30 cm onto the shoulder, or fell up to 4.6 m to the ground beside the embankment; at the
+  skewed bridges' sharp corners there was a gap up to 3 m long. Beyond the shoulder's
+  edge a wheel still leaves the embankment, now off the side or back of that ground.
+- Scene files are now format v9: the baker writes into each file the drawing rules it
+  baked for, and the game draws Cefalù's town work by them rather than by the scene's
+  name. The coast road baked with the town (the next scene pack) gets the town work's
+  drawing; the Busa keeps the drawing of before, chosen in its spec; a file of format v8
+  or older, such as the released scene pack 3, is read and drawn exactly as before
+  (`m7-bake --info` prints which). A game of before this change cannot read a v9 file.
+- With the town work's drawing, two faults that showed only with Cefalù's town are
+  fixed: a long block's cuts into fronts keep 1.05 m clear of its corners (a cut a few
+  centimetres from one left a sliver front whose coping stood in its neighbour, turned
+  inward; cuts move in about 30% of the long blocks, Castel di Tusa's too, each front
+  keeping its colour), and the ground beside a street whose earth strip rises up a bank
+  stays under the strip's line (on Via dei Mulini it came to within 3 cm of the paving).
+  What the wheels feel does not change.
+- Cefalù's Via Pierre is no longer a driven street: its only way in is a passage under a
+  house, which is not built, and entered from its far end against its one-way it was 24%
+  steep with a bend barely wider than a car (a default awaiting a decision: measuring its
+  corner from the lidar, or building the passage, are the other options). The baker
+  leaves out any one-way street entered only through such a passage, and its
+  continuation. In the released scene pack after the next rebake.
+- Developers: the ground and minor-road tests keep their recorded figures per bake, chosen
+  by the scene file's own checksum (`docs/developing.md`, "The earth's hash"): scene pack
+  3's beside the coast road baked with the town, whose baker since pack 3 (retaining
+  walls beside every street on steep ground) changes them all along the coast.
+
+## 0.3.0
+
+- Steadier frame rate at `high`: the sun's shadows are worked out only for the road view.
+  Bevy also culled them for the two 2D cameras on the window, which draw none, and the
+  minimap drew three shadow maps of its own on each of its 20 redraws a second. On the
+  coast road at noon the slowest 1 % of frames went from about 109 to 138 fps (mean 218 to
+  223 fps). The minimap now has no cast shadows; it showed them only on hilltops far above
+  the car. `--bench`'s shadow draw count now counts the road view only (about 1,300
+  before, 173 after), so earlier figures at `medium` and `high` are not comparable.
+- Minor roads and tracks on the road scenes lie on the ground: their grey strip is laid
+  on the terrain's own triangles as drawn, 12 mm up, where it used to hang about 12 cm
+  over the ground (and dipped under it in places). A car on a track or a service road now
+  stands on the strip, its tyres no longer sunk into it; the strip no longer shows gaps
+  where the ground pushed through, stays on the ground under a viaduct and runs on over
+  the hill at a tunnel's mouth. What the wheels feel there is the ground, as before; by a
+  few retaining walls and tunnel mouths the strip, following the picture, stands off
+  what the wheels feel. The strip casts no shadow of its own (it lies in the ground's):
+  one mesh fewer in every shadow pass for each piece of the map with a track.
+- The macOS app and dmg are signed with a developer ID and notarised by Apple, so macOS
+  opens them without the quarantine workaround. `scripts/package-macos.sh` does it when
+  given a signing identity and a notary profile, and the release workflow does it from
+  repository secrets for tags (which fail without them) and for hand runs that ask for
+  it; otherwise both sign ad hoc as before.
+- A new app icon, a steering wheel with the "7m" mark and a mouse below it, on red under
+  a chequered band, on macOS, Linux, Windows and iOS. Windows now shows it too: it is
+  built into `7m.exe`, so Explorer and shortcuts show it, and the running game puts it in
+  the title bar and on the taskbar. On Linux under Wayland the running game is matched to
+  its launcher, so the taskbar and dock show the icon when the launcher is installed; an
+  AppImage started on its own, with no launcher installed, still shows a generic icon
+  there while it runs.
+- The Cefalù town work draws differently, for now only in its region bake (`7m --scene
+  cefalu-town`); the coast road gets this with the town in the next scene pack, and the
+  released scene pack (`scenes-3`: `tusa-cefalu`, `busa`) looks exactly as before at every
+  quality preset. On `low`: junction and square paving on a 3 m grid (1.5 m where a
+  retaining wall's cut reaches; 1.5 m everywhere before) and buildings and walls drawn to
+  200 m (350 m before), so Cefalù's paved old town and its houses stay within the `low`
+  triangle budget (in a full bake of 2026-12-17 with the town, the worst `low` view along
+  the coast road is 343 k triangles, Cefalù's old town); and a wall's foot reaches down to
+  the lowest drawn ground under both faces and the ends (in that bake a wall face stood
+  0.38 m over the drawn ground). On every preset, tall stone buildings (10 m or more to the
+  eaves, in the baker's bare-stone colours: the cathedral, the old town's tall historic
+  buildings) are drawn as monuments: one block in its stone, without a house's windows and
+  door, a row of narrow openings high up. What the wheels feel does not change.
+- Faster map edits: `m7-bake --region NAME --watch` bakes the region again after every
+  save of its map files (the inputs are read once), and `7m --scene <region> --watch-scene`
+  reads the scene again whenever the baker replaces it, rebuilding the world round the car,
+  which stays where it is: an edit of Castel di Tusa is on screen about 12 s after the save
+  on the test machine. Region bakes are faster with the same output (Cefalù 30 s to 18 s).
+  `docs/building-a-town.md` describes how a place is made drivable.
+- Cefalù in progress, as a region bake (`m7-bake --region cefalu`, `7m --scene
+  cefalu-town`; not in the released scene pack yet): the centre and seafront inside a
+  drawn outline, the old town's houses from the lidar where the map has none, the
+  cathedral in stone with its two bell towers, the arched porch between them and the
+  raised terrace with its stair, railing and palms in front, Piazza Duomo paved, the
+  Lungomare's sea-side parking and promenade with its parapet and line of trees, and the
+  old harbour's quay. The rounds of comparison with the orthophoto and public photos are logged in
+  `docs/building-a-town.md`.
+- Castel di Tusa streets: the lane from the station's parking to the street beside it is
+  built (it ended in sand, and the street beyond started with a step the cars jumped
+  off); one-way streets are no
+  longer joined into one where both leave the same junction. In the released scene pack
+  after the next rebake (Cefalù's Via Antonio Gramsci gains its last stretch with it, and
+  stays apart from Via Luigi Pirandello). The low wall between Via Nazario Sauro and the
+  beach is 0.6 m high (it stood 1.8 m, the default for a wall mapped without a height);
+  a feature file sets a mapped wall's height with `wall_heights`.
+- Village lanes whose dead end has no room to turn a car stay drivable and carry a
+  no-exit sign at their mouth (11 in Cefalù's old town, none needed in Castel di Tusa; in
+  the released scene pack after the next rebake).
+- Cefalù streets: no house stands on Via Giovanni Meli's bridge any more (the lidar took
+  the deck for a roof); Via Pierre is no longer built through the house it passes under
+  (the lane beyond starts at the house's wall); Via Giovanni XXIII, mapped along a wall,
+  moves off it into the street's room instead of shrinking to nothing; Vicolo Macello
+  starts past the gap by the church of San Giuseppe that no car gets through. In the
+  released scene pack after the next rebake.
+- Village ground: a street's retaining wall stands behind its kerbed pavement, not on it
+  (on Via Candeloro the bank rose a metre straight off the pavement's edge with the wall
+  in front of it); a steep bank beside a street outside the village outlines gets its
+  wall too (Via dei Mulini above the railway); a lane meeting a junction at its rim is no
+  longer crossed by the main street's kerb (Via Bagni Cicerone): in the released scene
+  pack after the next rebake. The paving by a wall through a junction no longer ripples
+  along an off-centre lane (Via Pierre's end): a change in the game, but no place in the
+  released scene pack (`scenes-3`) meets it (the ground the wheels feel there is exactly
+  the same, checked on a 5 cm grid along every retaining wall), so it shows after the
+  next rebake.
+- The tuning page's address as a QR code: printed on the console at start (on a terminal; to
+  a file the address only), and on a card in the game, the address under it, that stays
+  until clicked (in place of the 20-second note). **show QR code** beside the address in
+  the drawer's **Engine & setups** tab brings the card back. With `--control-lan` the code
+  holds the network address, with `--control` this computer's, and the card says it opens
+  on this computer only (with `--control-lan` and no network address found: to check the
+  network connection and restart). On the touch layer a touch on the card does not reach
+  the touch control under it. `--qr-card` shows the card in a screenshot run. The card and
+  the drawer list each address with a label (with `--control-lan` this computer's too) and
+  a **copy** button. Copying selected text in the game's panels (the setup drawer, the
+  card) now works with Cmd+C on macOS and Ctrl+C on Windows and Linux in the desktop
+  builds, with a note saying whether the clipboard took it (before, nothing reached the
+  clipboard); cutting and pasting are unchanged. Cmd/Ctrl with C, V or X (Cmd on macOS,
+  Ctrl on Windows and Linux) no longer also switches the camera, mutes the sound or works
+  the car's own control (nor does it with A start an action bound to A alone). On
+  the console each address stands alone on its line.
 - Timed runs on the Test Yard and the Scrub Loop show one number, the total: driving time
   plus penalties, on the clock and in every best. A line under it counts the penalties
   (`cones 2 · gates 1`), and each one shows a pop-up as it is charged (CONE +2 s, GATE
@@ -46,7 +211,7 @@
   its own tab, and the engine, tyres and saved setups. `--control` serves it on this
   computer, `--control-lan` also to phones and tablets on the network, `--control-key`
   keeps the same key between runs. The address, key included, is printed at start, shown
-  for 20 seconds and kept at the top of the drawer's **Engine & setups** tab; the HUD's
+  when the game opens and kept at the top of the drawer's **Engine & setups** tab; the HUD's
   badge reads **WEB** while a page is connected. The control port now closes a connection
   whose first line is neither a JSON object nor an HTTP request, and its JSON-lines
   channel answers this computer only: before, a web page in a browser on the same
@@ -87,6 +252,19 @@
   limit of the model shows there: from the ground beside the track a side up to 0.6 m
   tall is felt as a step, a taller one (about 2 % of the bank) is not felt and the car
   runs into the drawn embankment.
+- The kerbed pavements, beside the coast road and in the villages' streets, are felt as
+  they are drawn: a wheel on one rides on
+  its top (before, it sank into the slab to the ground under it) and grips as on
+  paving. The slab is made once as triangles, drawn and felt alike. A kerb never lies on
+  the asphalt: on the hairpin of Via Dante Alighieri the inner pavement no longer folds
+  over the road (it ends with a short gap at the corner), and on a few bends a sliver of
+  a centimetre or two along the kerb's road side is left off.
+- The station platforms are felt as they are drawn: a car on one rides on its top (before,
+  it fell through to the ballast under it) and grips as on paving. Their backs and ends
+  are closed, steep faces down to the ground, where the open slab showed before. Where a
+  second track runs in beside a platform, the platform now stops short of its ballast.
+- The rail bridges' decks are felt between their parapets beside the bed (before, a
+  wheel that left the ballast on a bridge fell through the deck); they look as before.
 - The sun stands where it really stands over the coast at the shown time, and the sky
   follows it: blue midday, golden hour, sunset and dusk, with the light, the shadows and
   the haze on the far hills coloured by the air (Bevy's atmosphere) and an exposure that
@@ -99,7 +277,9 @@
   it (bloom on the 3D view only: the HUD never glows), so it reads as a sun. Under it
   the ground casts shadows (quality `medium` and `high`): a slope, a bank or a ridge
   kilometres away that hides the low sun puts the road, the car and the trees in its
-  shade, within the shadow distance of the camera (100 m on `medium`, 140 m on `high`).
+  shade, within the shadow distance of the camera (100 m on `medium`, 650 m on `high`:
+  as far as the trees are drawn, so the road ahead no longer shows in the dawn sun and
+  then falls into a shadow as the car nears it).
 - The Test Yard shows its way round: faint tyre marks of the intended line through each
   challenge in order (darker before the stops, dashed for the reverse into the gap), and
   a weathered board beside the start box with a plan of the yard, the same line dashed

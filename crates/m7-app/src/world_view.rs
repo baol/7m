@@ -334,7 +334,7 @@ fn show(mut commands: Commands, sim: Res<crate::SimRes>, time: Res<Time>, mut wv
         let mut es = Vec::new();
         for (group, m, _, bb) in list.unwrap_or_default() {
             let mut e = commands.spawn((ViewEntity, Rebased, Mesh3d(meshes.add(m)), MeshMaterial3d(mats.of(group)), at(r), bb, crate::stream::ChunkGroup(group)));
-            crate::stream::style_chunk_entity(&mut e, group, preset);
+            crate::stream::style_chunk_entity(&mut e, group, preset, crate::scene::town_look(&w.directory));
             es.push(e.id());
         }
         wv.chunks.insert((c.i, c.j), (es, n));

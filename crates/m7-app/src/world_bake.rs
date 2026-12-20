@@ -456,7 +456,7 @@ pub fn load_area(file: &std::path::Path) -> Result<(RoadScene, S2Frame, u8), Str
     let f = m7_scene::world::s2frame(&scene).ok_or(format!("{}: not a world area (bake one with m7-bake --world)", file.display()))?;
     let face = f.cell(0.0, 0.0, CHUNK_LEVEL).face;
     let terrain = Arc::new(m7_scene::SceneTerrain::new(&scene));
-    Ok((RoadScene { scene, terrain, path: file.to_path_buf() }, f, face))
+    Ok((RoadScene { scene, terrain, path: file.to_path_buf(), modified: None }, f, face))
 }
 
 /// The mid objects' S2 level (about 4 km), their ground's lattice [m] and how far beyond
@@ -793,6 +793,7 @@ fn directory(whole: &m7_scene::Scene, d: Cell, area: &str, bake: u64, kids: Vec<
         title: "World".into(),
         attribution: whole.attribution.clone(),
         notes: Vec::new(),
+        drawing: whole.drawing,
         zone: whole.zone,
         origin_utm: whole.origin_utm,
         origin_latlon: whole.origin_latlon,

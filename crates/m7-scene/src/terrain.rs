@@ -504,6 +504,11 @@ struct IslandGrid {
     cell: [f64; 2],
     near: Vec<Vec<u32>>,
     rows: Vec<Vec<u32>>,
+    /// Per cell: every point of it is more than `KERB_EDGE` from the outline (the
+    /// distance from the cell's centre less its half diagonal, with a margin far above
+    /// rounding), so the kerb there is whole or none and only the crossing count matters
+    /// (`IslandRt::kerb_inset`).
+    far: Vec<bool>,
 }
 
 /// Outlines up to this many edges are walked directly.
@@ -538,6 +543,7 @@ impl IslandRt {
         // (a point of the cell is at most `r` from its centre; rounding margin on top)
         let r = 0.5 * cell[0].hypot(cell[1]);
         let mut near = Vec::with_capacity(nx * nz);
+        let mut far = Vec::with_capacity(nx * nz);
         let mut ds = vec![0.0; n];
         for k in 0..nz {
             for j in 0..nx {
@@ -549,6 +555,7 @@ impl IslandRt {
                 }
                 let lim = dmin + 2.0 * r + 1e-6;
                 near.push((0..n).filter(|&i| ds[i] <= lim).map(|i| i as u32).collect());
+                far.push(dmin - r > KERB_EDGE + 1e-6);
             }
         }
         let mut rows = vec![Vec::new(); nz];
@@ -560,7 +567,7 @@ impl IslandRt {
                 row.push(i as u32);
             }
         }
-        IslandGrid { nx, nz, cell, near, rows }
+        IslandGrid { nx, nz, cell, near, rows, far }
     }
 
     /// Inward distance from the outline (negative outside), or None outside the bbox.
@@ -593,6 +600,36 @@ impl IslandRt {
             }
         }
         Some(if inside { best } else { -best })
+    }
+
+    /// `inset` as the kerb reads it (`SceneTerrain::island_kerb`, the surface's island
+    /// test): the same, except in a cell of the grid wholly more than `KERB_EDGE` from the
+    /// outline, where it is `KERB_EDGE` inside and `-KERB_EDGE` outside without measuring
+    /// the edges. The kerb's rise is the same to the bit: `smoothstep(u / KERB_EDGE)` is
+    /// exactly 1 for every u at or beyond `KERB_EDGE` (clamped to 1, then 1 * 1 * (3 - 2)),
+    /// and only the sign of u decides the rest. In the old town's patch the edges measured
+    /// beside the pavements were most of a physics tick.
+    #[inline]
+    fn kerb_inset(&self, x: f64, z: f64) -> Option<f64> {
+        if x < self.bb[0] || x > self.bb[1] || z < self.bb[2] || z > self.bb[3] {
+            return None;
+        }
+        if self.pts.len() < ISLAND_GRID_FROM {
+            return self.inset(x, z);
+        }
+        let g = self.grid.get_or_init(|| self.build_grid());
+        let j = (((x - self.bb[0]) / g.cell[0]) as usize).min(g.nx - 1);
+        let k = (((z - self.bb[2]) / g.cell[1]) as usize).min(g.nz - 1);
+        if !g.far[k * g.nx + j] {
+            return self.inset(x, z);
+        }
+        let mut inside = false;
+        for &i in &g.rows[k] {
+            if self.crosses(i as usize, x, z) {
+                inside = !inside;
+            }
+        }
+        Some(if inside { KERB_EDGE } else { -KERB_EDGE })
     }
 
     /// `inset` by walking every edge (the reference the grid is tested against).
@@ -642,6 +679,154 @@ mod water_shore_tests {
 mod island_grid_tests {
     use super::*;
 
+    /// A baked scene from `M7_SCENES` (or the checkout's `assets/scenes`), if there.
+    fn baked(name: &str) -> Option<SceneTerrain> {
+        let dir = std::env::var_os("M7_SCENES")
+            .filter(|v| !v.is_empty())
+            .map_or_else(|| std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets/scenes"), std::path::PathBuf::from);
+        let path = dir.join(format!("{name}.m7scene"));
+        let Ok(bytes) = std::fs::read(&path) else {
+            eprintln!("*** SKIPPED: {} not found, nothing checked ***", path.display());
+            return None;
+        };
+        Some(SceneTerrain::new(&crate::format::Scene::from_bytes(&bytes).expect("read scene")))
+    }
+
+    /// The kerb and the surface's island test as they were: every island of the patch,
+    /// each by `inset`.
+    fn kerb_by_walk(t: &SceneTerrain, pi: usize, x: f64, z: f64) -> (f64, bool) {
+        let (mut h, mut on) = (0.0, false);
+        for &ii in &t.patches[pi].island_index.all {
+            let isl = &t.islands[ii as usize];
+            if isl.kerb > 0.0 {
+                if let Some(u) = isl.inset(x, z) {
+                    if u > 0.0 {
+                        h += isl.kerb * smoothstep(u / KERB_EDGE);
+                        on = true;
+                    }
+                }
+            }
+        }
+        (h, on)
+    }
+
+    /// The per-patch island index and the kerb's inset give the kerb and the island test
+    /// to the bit of a walk of every island by `inset`, on both baked scenes: over every
+    /// patch with islands on a 0.37 m lattice running 6 m past its rectangle, and across
+    /// every island edge at offsets around the kerb's width.
+    #[test]
+    fn island_kerbs_match_the_walk_of_every_island() {
+        for name in ["tusa-cefalu", "busa"] {
+            let Some(t) = baked(name) else { continue };
+            let (mut n, mut raised) = (0usize, 0usize);
+            let mut check = |pi: usize, x: f64, z: f64| {
+                let (h, on) = kerb_by_walk(&t, pi, x, z);
+                assert_eq!(t.island_kerb(pi, x, z).to_bits(), h.to_bits(), "{name} patch {pi} at {x},{z}");
+                assert_eq!(t.on_raised_island(pi, x, z), on, "{name} patch {pi} at {x},{z}");
+                n += 1;
+                raised += on as usize;
+            };
+            for (pi, pr) in t.patches.iter().enumerate() {
+                if pr.island_index.all.is_empty() {
+                    continue;
+                }
+                let p = &pr.p;
+                let (x1, z1) = (p.x0 + p.cell * (p.nx - 1) as f64, p.z0 + p.cell * (p.nz - 1) as f64);
+                let mut z = p.z0 - 6.0;
+                while z <= z1 + 6.0 {
+                    let mut x = p.x0 - 6.0;
+                    while x <= x1 + 6.0 {
+                        check(pi, x, z);
+                        x += 0.37;
+                    }
+                    z += 0.37;
+                }
+                for &ii in &pr.island_index.all {
+                    let isl = &t.islands[ii as usize];
+                    let m = isl.pts.len();
+                    for i in 0..m {
+                        let (a, b) = (isl.pts[i], isl.pts[(i + 1) % m]);
+                        let (dx, dz) = (b[0] - a[0], b[1] - a[1]);
+                        let l = dx.hypot(dz).max(1e-9);
+                        let nrm = [-dz / l, dx / l];
+                        for f in [0.1, 0.37, 0.5, 0.83] {
+                            for o in [-1.0, -0.05, -0.031, -0.03, -0.029, -0.001, 0.0, 0.001, 0.029, 0.03, 0.031, 0.05, 1.0] {
+                                check(pi, a[0] + f * dx + o * nrm[0], a[1] + f * dz + o * nrm[1]);
+                            }
+                        }
+                    }
+                }
+            }
+            eprintln!("{name}: {n} points compared, {raised} on a raised island");
+            assert!(raised > 0, "{name}: no point on an island: nothing compared");
+        }
+    }
+
+    /// The islands tested and the edges measured by one kerb lookup at (x, z) (what
+    /// `island_kerb` does there).
+    fn kerb_cost(t: &SceneTerrain, pi: usize, x: f64, z: f64) -> (usize, usize) {
+        let mut edges = 0;
+        let near = t.patches[pi].island_index.query(x, z);
+        for &ii in near {
+            let isl = &t.islands[ii as usize];
+            if x < isl.bb[0] || x > isl.bb[1] || z < isl.bb[2] || z > isl.bb[3] {
+                continue;
+            }
+            if isl.pts.len() < ISLAND_GRID_FROM {
+                edges += isl.pts.len();
+                continue;
+            }
+            let g = isl.grid.get_or_init(|| isl.build_grid());
+            let j = (((x - isl.bb[0]) / g.cell[0]) as usize).min(g.nx - 1);
+            let k = (((z - isl.bb[2]) / g.cell[1]) as usize).min(g.nz - 1);
+            if !g.far[k * g.nx + j] {
+                edges += g.near[k * g.nx + j].len();
+            }
+        }
+        (near.len(), edges)
+    }
+
+    /// The kerb lookups' cost in Cefalù's old town, by count: islands tested and island
+    /// edges measured per lookup, on a 0.25 m lattice over 120 m by 120 m around the
+    /// spot the old town's frame-rate bench starts from. Before the patch's island index
+    /// and the kerb's inset (2026-12-19) every lookup there tested all 36 islands of the
+    /// old town's patch, and the bench's drive measured about 10 edges per island it
+    /// stood in the box of; a physics tick makes about 1 600 lookups.
+    #[test]
+    fn old_town_kerb_lookups_stay_cheap() {
+        let Some(t) = baked("tusa-cefalu") else { return };
+        let (cx, cz) = (-10236.5, -2161.0);
+        let Some(c) = t.cell(cx, cz) else {
+            eprintln!("*** SKIPPED: no ground index at the old town's bench spot in this bake ***");
+            return;
+        };
+        let Some(pi) = t.patch_at(c, cx, cz) else {
+            eprintln!("*** SKIPPED: the old town's bench spot is in no patch in this bake ***");
+            return;
+        };
+        let (mut n, mut tested, mut edges, mut worst) = (0usize, 0usize, 0usize, 0usize);
+        let mut z = cz - 60.0;
+        while z <= cz + 60.0 {
+            let mut x = cx - 60.0;
+            while x <= cx + 60.0 {
+                let (a, b) = kerb_cost(&t, pi, x, z);
+                n += 1;
+                tested += a;
+                edges += b;
+                worst = worst.max(a);
+                x += 0.25;
+            }
+            z += 0.25;
+        }
+        let (tested, edges) = (tested as f64 / n as f64, edges as f64 / n as f64);
+        eprintln!(
+            "old town kerb lookups: {} islands in the patch; per lookup {tested:.2} islands tested (worst {worst}), {edges:.2} edges measured",
+            t.patches[pi].island_index.all.len()
+        );
+        assert!(tested <= 4.0 && worst <= 12, "{tested:.2} islands tested per lookup (worst {worst})");
+        assert!(edges <= 2.0, "{edges:.2} edges measured per lookup");
+    }
+
     /// The grid gives the same bits as walking every edge, on a wavy 400-edge outline.
     #[test]
     fn grid_matches_plain_walk() {
@@ -665,11 +850,25 @@ mod island_grid_tests {
             assert_eq!(isl.inset(x, z).map(f64::to_bits), isl.inset_plain(x, z).map(f64::to_bits), "at {x},{z}");
         }
     }
+
+    /// `IslandOutline::inset` in the margin outside the box: minus the nearest edge's
+    /// distance; beyond the margin, nothing.
+    #[test]
+    fn outline_margin_outside_the_box() {
+        let sq = Island { pts: vec![[0.0, 0.0], [10.0, 0.0], [10.0, 10.0], [0.0, 10.0]], kerb: 0.12 };
+        let o = IslandOutline::new(&sq);
+        assert_eq!(o.inset(-0.5, 5.0, 1.0), Some(-0.5));
+        assert_eq!(o.inset(-1.5, 5.0, 1.0), None);
+        assert_eq!(o.inset(-0.5, 5.0, 0.0), None);
+        assert_eq!(o.inset(2.0, 5.0, 1.0), Some(2.0));
+    }
 }
 
 struct PatchRt {
     p: Patch,
-    islands: Vec<usize>,
+    /// The islands reaching into the patch's rectangle, by cell (`IslandIndex::all`: all
+    /// of them).
+    island_index: IslandIndex,
     /// The squares paved in setts reaching into the patch (`paint::SETTS`): outline and
     /// bounding box.
     setts: Vec<(Vec<[f64; 2]>, [f64; 4])>,
@@ -677,6 +876,71 @@ struct PatchRt {
     cuts: Vec<CutWall>,
     /// Broad phase over the cut walls' segments.
     cut_grid: CutGrid,
+}
+
+/// A patch's islands by `CELL` m cell of the patch's rectangle: each cell lists every
+/// island of the patch whose bounding box meets it, in the patch's order, so the kerb and
+/// surface lookups visit the same islands in the same order as a walk of them all would,
+/// less the ones whose box does not hold the point (`IslandRt::inset` is None there, and
+/// they add nothing). Outside the rectangle (a kerb across a patch's border) every island.
+/// (The old town's patch holds 36 islands: the walk of them all at every ground query
+/// was most of a physics tick there.)
+struct IslandIndex {
+    x0: f64,
+    z0: f64,
+    nx: usize,
+    nz: usize,
+    start: Vec<u32>,
+    items: Vec<u32>,
+    /// Every island of the patch, in order.
+    all: Vec<u32>,
+}
+
+impl IslandIndex {
+    const CELL: f64 = 16.0;
+
+    fn build(x0: f64, z0: f64, x1: f64, z1: f64, isl: &[usize], islands: &[IslandRt]) -> IslandIndex {
+        let c = Self::CELL;
+        let nx = (((x1 - x0) / c).floor() as usize + 1).max(1);
+        let nz = (((z1 - z0) / c).floor() as usize + 1).max(1);
+        let mut cells: Vec<Vec<u32>> = vec![Vec::new(); nx * nz];
+        // (the cell of a point is `query`'s: the same expression, and floor / division
+        // are monotone, so a box holding the point meets the point's cell)
+        let ix = |x: f64| (((x - x0) / c).floor().max(0.0) as usize).min(nx - 1);
+        let iz = |z: f64| (((z - z0) / c).floor().max(0.0) as usize).min(nz - 1);
+        for &ii in isl {
+            let b = islands[ii].bb;
+            if b[1] < x0 || b[0] > x1 || b[3] < z0 || b[2] > z1 {
+                continue;
+            }
+            for k in iz(b[2])..=iz(b[3]) {
+                for i in ix(b[0])..=ix(b[1]) {
+                    cells[k * nx + i].push(ii as u32);
+                }
+            }
+        }
+        let mut start = Vec::with_capacity(nx * nz + 1);
+        let mut items = Vec::new();
+        for cell in cells {
+            start.push(items.len() as u32);
+            items.extend(cell);
+        }
+        start.push(items.len() as u32);
+        let all = isl.iter().map(|&i| i as u32).collect();
+        IslandIndex { x0, z0, nx, nz, start, items, all }
+    }
+
+    /// The islands whose box may hold (x, z), in the patch's order.
+    #[inline]
+    fn query(&self, x: f64, z: f64) -> &[u32] {
+        let fx = (x - self.x0) / Self::CELL;
+        let fz = (z - self.z0) / Self::CELL;
+        if !(fx >= 0.0 && fz >= 0.0 && fx < self.nx as f64 && fz < self.nz as f64) {
+            return &self.all;
+        }
+        let c = fz as usize * self.nx + fx as usize;
+        &self.items[self.start[c] as usize..self.start[c + 1] as usize]
+    }
 }
 
 /// The segments of a patch's cut walls by `CELL` m cell of the patch's rectangle: each cell
@@ -893,10 +1157,8 @@ pub struct SceneTerrain {
     near: SampleIndex,
     /// Per structure: the index of its bridge group (`Scene::bridge_groups`), or `u32::MAX`.
     bridge_group: Vec<u32>,
-    /// The earth behind walls that hold ground, as drawn: felt by `level_height` (see
-    /// `backfill`).
-    fill: crate::backfill::FillIndex,
-    /// Ground made once as triangles, as drawn (`ground`): the railway's bed, felt by
+    /// Ground made once as triangles, as drawn (`ground`): the railway's bed, kerbs,
+    /// platforms, rail decks' tops and the earth behind walls (`backfill`), felt by
     /// `level_height`.
     ground: crate::ground::GroundSets,
 }
@@ -1131,7 +1393,7 @@ impl SceneTerrain {
                 let z1 = p.z0 + p.cell * (p.nz - 1) as f64;
                 // (every island reaching into the patch's rectangle: one across the border
                 // of two patches is raised in both, each over its own part)
-                let isl = islands.iter().enumerate().filter(|(_, i)| i.bb[0] <= x1 && i.bb[1] >= p.x0 && i.bb[2] <= z1 && i.bb[3] >= p.z0).map(|(k, _)| k).collect();
+                let isl: Vec<usize> = islands.iter().enumerate().filter(|(_, i)| i.bb[0] <= x1 && i.bb[1] >= p.x0 && i.bb[2] <= z1 && i.bb[3] >= p.z0).map(|(k, _)| k).collect();
                 // (the retaining walls through the patch: their whole lines, for the fade
                 // from their own ends)
                 let holding: Vec<&crate::format::Wall> = scene.walls.iter().filter(|w| crate::format::wall::holds_ground(w.kind) && w.pts.len() >= 2).collect();
@@ -1163,7 +1425,8 @@ impl SceneTerrain {
                     .map(|q| (q.pts.clone(), q.pts.iter().fold([f64::INFINITY, f64::NEG_INFINITY, f64::INFINITY, f64::NEG_INFINITY], |b, v| [b[0].min(v[0]), b[1].max(v[0]), b[2].min(v[1]), b[3].max(v[1])])))
                     .filter(|(_, bb)| bb[0] <= x1 && bb[1] >= p.x0 && bb[2] <= z1 && bb[3] >= p.z0)
                     .collect();
-                PatchRt { p: p.clone(), islands: isl, setts, cuts, cut_grid }
+                let island_index = IslandIndex::build(p.x0, p.z0, x1, z1, &isl, &islands);
+                PatchRt { p: p.clone(), island_index, setts, cuts, cut_grid }
             })
             .collect();
         // Cell index: for each cell, the segment of each road nearest the cell centre among
@@ -1210,7 +1473,9 @@ impl SceneTerrain {
             lo = [lo[0].min(p.p.x0), lo[1].min(p.p.z0)];
             hi = [hi[0].max(p.p.x0 + p.p.cell * (p.p.nx - 1) as f64), hi[1].max(p.p.z0 + p.p.cell * (p.p.nz - 1) as f64)];
         }
-        if boxes.is_empty() {
+        // (nothing to index; a world tile with no road may still hold a junction patch's
+        // edge: then the index covers the patch)
+        if boxes.is_empty() && patches.is_empty() {
             lo = [0.0, 0.0];
             hi = [1.0, 1.0];
         }
@@ -1366,7 +1631,6 @@ impl SceneTerrain {
                 }
                 v
             },
-            fill: crate::backfill::FillIndex::empty(),
             ground: crate::ground::GroundSets::empty(),
         };
         // The bridge groups' end lines (`RoadRt::group_ends`).
@@ -1392,18 +1656,18 @@ impl SceneTerrain {
             r.grouped = (0..r.gaps.len()).filter(|&k| r.group_ends[k].is_some()).map(|k| k as u32).collect();
         }
         t.xings = t.find_crossings(scene);
-        // (made against the bare ground: `fill` is still empty here)
-        t.fill = crate::backfill::FillIndex::build(&t, scene);
-        // (after the earth: it is made against the ground without the set)
-        t.ground = crate::ground::GroundSets::new(scene);
+        // (the earth behind walls is made here, against the ground without the set: `ground`
+        // is still empty)
+        t.ground = crate::ground::GroundSets::new(&t, scene);
         t
     }
 
-    /// The same terrain without the ground set (`ground`): the model alone, as before the
-    /// railway's bed was felt. The baker samples this one, so that a rebake places what it
-    /// derives from the ground as before.
+    /// The same terrain without the ground set (`ground`) but for the earth behind walls
+    /// (`Part::Fill`, `Part::WallTop`, felt as before the set): the model alone, as before
+    /// the railway's bed was felt. The baker samples this one, so that a rebake places what
+    /// it derives from the ground as before.
     pub fn without_ground_set(mut self) -> SceneTerrain {
-        self.ground = crate::ground::GroundSets::empty();
+        self.ground = self.ground.fill_only();
         self
     }
 
@@ -1424,10 +1688,10 @@ impl SceneTerrain {
         self.ground.top(self, x, z, ymax)
     }
 
-    /// The earth behind walls that hold ground (`backfill`): per scene wall its strip, as
-    /// the game draws it and `level_height` feels it.
-    pub fn backfill(&self) -> &crate::backfill::FillIndex {
-        &self.fill
+    /// The earth behind scene wall `wi` if it holds ground (`backfill`): its strip, the
+    /// source of the ground set's `Part::Fill` and `Part::WallTop` triangles.
+    pub fn backfill(&self, wi: usize) -> Option<&crate::backfill::Backfill> {
+        self.ground.backfill(wi)
     }
 
     /// The level crossings: runs of track points on a road's asphalt at grade (off any
@@ -1500,7 +1764,24 @@ impl SceneTerrain {
         let on = self.xings.iter().any(|c| {
             x >= c.bb[0] && x <= c.bb[1] && z >= c.bb[2] && z <= c.bb[3] && self.hits(x, z).iter().flatten().any(|h| h.road == c.road && h.beyond == 0.0 && h.d.abs() <= h.lat.asphalt(h.d) + reach)
         });
-        on.then(|| self.level_with_rk(x, z, y, self.fill.at(x, z), rk))
+        // (the earth behind walls read from its walls, not from the set's chunks: this is
+        // asked while a chunk's bed is built, `GroundSets::fill_direct`)
+        on.then(|| self.level_with_rk(x, z, y, self.ground.fill_direct(x, z), rk))
+    }
+
+    /// Whether (x, z) lies more than `inside` inside the asphalt's edge of a road (not past
+    /// its ends) whose surface there, with the road roughness at scale `rk`, is within
+    /// `near` of `y` (a road at another level, under a bridge or over a tunnel, does not
+    /// count).
+    ///
+    /// The roads are `hits`', which keeps one pass of a road that passes (x, z) twice: the
+    /// nearer (inside its formation first, then the smaller offset). On the hairpin of Via
+    /// Dante Alighieri the two legs' formations overlap at the inner corner, where the
+    /// inner edge folds: a point there is judged by the leg it is nearer to, and can be off
+    /// that leg's asphalt while it lies on the other leg's (the kerb's cut follows the
+    /// nearer leg; `the_asphalt_beside_a_kerb_is_mains` leaves those points out, bounded).
+    pub(crate) fn on_asphalt_with(&self, x: f64, z: f64, y: f64, inside: f64, near: f64, rk: f64) -> bool {
+        self.hits(x, z).iter().flatten().any(|h| h.beyond == 0.0 && h.lat.asphalt(h.d) - h.d.abs() > inside && (self.plane(h, x, z, rk) - y).abs() <= near)
     }
 
     /// Highest ground allowed at (x, z) by the level crossings: the rails' tops (less 2 cm)
@@ -2529,7 +2810,11 @@ impl SceneTerrain {
         let mut bc = best?;
         for h in self.hits(x, z).iter().flatten() {
             if h.beyond == 0.0 && h.gap == NO_GAP {
-                bc.w *= smoothstep((h.d.abs() - h.lat.asphalt(h.d) + 0.3) / 0.5);
+                // (How far past the asphalt's nearer edge, negative on it: continuous across
+                // the centre line where the two halves differ, as on a lane shifted off a
+                // facade: Via Pierre's left half is 0.2 m.)
+                let out = -(h.d + h.lat.hw[0]).min(h.lat.hw[1] - h.d);
+                bc.w *= smoothstep((out + 0.3) / 0.5);
             }
         }
         if bc.w <= 0.0 {
@@ -2576,13 +2861,22 @@ impl SceneTerrain {
         h + self.island_kerb(pi, x, z)
     }
 
+    /// Whether (x, z) is on the top of one of patch `pi`'s raised islands (inside its
+    /// outline).
+    fn on_raised_island(&self, pi: usize, x: f64, z: f64) -> bool {
+        self.patches[pi].island_index.query(x, z).iter().any(|&ii| {
+            let isl = &self.islands[ii as usize];
+            isl.kerb > 0.0 && isl.kerb_inset(x, z).is_some_and(|u| u > 0.0)
+        })
+    }
+
     /// The rise of patch `pi`'s raised islands at (x, z) (their kerbs).
     fn island_kerb(&self, pi: usize, x: f64, z: f64) -> f64 {
         let mut h = 0.0;
-        for &ii in &self.patches[pi].islands {
-            let isl = &self.islands[ii];
+        for &ii in self.patches[pi].island_index.query(x, z) {
+            let isl = &self.islands[ii as usize];
             if isl.kerb > 0.0 {
-                if let Some(u) = isl.inset(x, z) {
+                if let Some(u) = isl.kerb_inset(x, z) {
                     if u > 0.0 {
                         h += isl.kerb * smoothstep(u / KERB_EDGE);
                     }
@@ -2668,10 +2962,14 @@ impl SceneTerrain {
     /// others: the higher of it and the level picked (the bed over the valley on a rail
     /// bridge, the rails standing proud of a road's deck at a level crossing on a culvert;
     /// not the bed over a road under a rail bridge, nor over a tunnel).
+    ///
+    /// The earth behind walls (`Part::Fill`, `Part::WallTop`) keeps its own rule: where the
+    /// level picked is the ground, the higher of the two, whatever its height.
     #[inline]
     pub fn level_height(&self, x: f64, z: f64, y: f64) -> f64 {
-        let model = self.level_with(x, z, y, self.fill.at(x, z));
-        match self.ground.top(self, x, z, y + LEVEL_MARGIN) {
+        let (top, fill) = self.ground.tops(self, x, z, y + LEVEL_MARGIN);
+        let model = self.level_with(x, z, y, fill);
+        match top {
             Some((g, _)) => model.max(g),
             None => model,
         }
@@ -2681,12 +2979,17 @@ impl SceneTerrain {
     /// earth behind walls.
     #[inline]
     pub fn level_height_model(&self, x: f64, z: f64, y: f64) -> f64 {
-        self.level_with(x, z, y, self.fill.at(x, z))
+        self.level_with(x, z, y, self.ground.fill_at(self, x, z))
     }
 
     /// `level_height` without the earth behind walls (`backfill`, which is made against it).
     pub fn level_height_bare(&self, x: f64, z: f64, y: f64) -> f64 {
         self.level_with(x, z, y, None)
+    }
+
+    /// `level_height_bare` with the road roughness at scale `rk`.
+    pub(crate) fn level_height_bare_with(&self, x: f64, z: f64, y: f64, rk: f64) -> f64 {
+        self.level_with_rk(x, z, y, None, rk)
     }
 
     /// `level_height` with the earth behind walls at `fill` (if any) taken as ground: where
@@ -2774,7 +3077,12 @@ impl SceneTerrain {
 
     /// The deck or tunnel floor at (x, z), if any (the highest).
     pub fn level_at(&self, x: f64, z: f64) -> Option<f64> {
-        self.hits(x, z).iter().flatten().filter_map(|h| self.level_of(h, x, z, self.roughness_scale())).reduce(f64::max)
+        self.level_at_with(x, z, self.roughness_scale())
+    }
+
+    /// `level_at` with the road roughness at scale `rk`.
+    pub(crate) fn level_at_with(&self, x: f64, z: f64, rk: f64) -> Option<f64> {
+        self.hits(x, z).iter().flatten().filter_map(|h| self.level_of(h, x, z, rk)).reduce(f64::max)
     }
 
     /// Height of the model's top level (decks over valleys, hills over tunnels): the
@@ -3102,14 +3410,13 @@ impl SceneTerrain {
 
     /// The surface kind under a wheel at (x, z) on the level a point at height `y` belongs
     /// to (`level_height`), and the road hit if it is on a road's formation: where the
-    /// ground set stands over the model's level (the railway's bed), ballast. Every part of
-    /// the bed takes the ballast's grip: rail steel and concrete sleepers are not modelled
-    /// apart (flagged; a rail's head is 8 cm of a tyre's width, a sleeper 26 cm). Where the
-    /// bed is held level with a crossing road it is the road's surface.
+    /// ground set stands over the model's level, the surface of the set's part there
+    /// (`ground::Part::surface`: ballast on the railway's bed). Where the bed is held level
+    /// with a crossing road it is the road's surface.
     pub fn surface_near(&self, x: f64, z: f64, y: f64) -> (Surface, Option<Hit>) {
-        if let Some((g, _)) = self.ground.top(self, x, z, y + LEVEL_MARGIN) {
+        if let Some((g, part)) = self.ground.top(self, x, z, y + LEVEL_MARGIN) {
             if g > self.level_height_model(x, z, y) {
-                return (Surface::Ground(Cover::Ballast), None);
+                return (part.surface(), None);
             }
         }
         self.surface_near_model(x, z, y)
@@ -3168,11 +3475,8 @@ impl SceneTerrain {
             let p = &self.patches[pi].p;
             let sdf = p.sample(&p.sdf, x, z);
             // (the islands' tops reach into the patch's border, as their kerbs do)
-            for &ii in &self.patches[pi].islands {
-                let isl = &self.islands[ii];
-                if isl.kerb > 0.0 && isl.inset(x, z).is_some_and(|u| u > 0.0) {
-                    return (Surface::Island, None);
-                }
+            if self.on_raised_island(pi, x, z) {
+                return (Surface::Island, None);
             }
             if p.inset(x, z) >= 0.5 * p.blend {
                 let on = hits.iter().flatten().find(|h| Self::in_formation(h)).copied();
@@ -3340,6 +3644,48 @@ fn point_in(pts: &[[f64; 2]], x: f64, z: f64) -> bool {
         }
     }
     inside
+}
+
+/// A raised island's outline with its lookup grid, for the game's drawing (the same inward
+/// distance as the physics' kerbs, `SceneTerrain::patch_height`, to the bit).
+pub struct IslandOutline(IslandRt);
+
+impl IslandOutline {
+    pub fn new(i: &Island) -> IslandOutline {
+        IslandOutline(island_rt(i))
+    }
+
+    /// The island's kerb height [m].
+    pub fn kerb(&self) -> f64 {
+        self.0.kerb
+    }
+
+    /// The outline's points.
+    pub fn pts(&self) -> &[[f64; 2]] {
+        &self.0.pts
+    }
+
+    /// The outline's bounding box (x min, x max, z min, z max).
+    pub fn bb(&self) -> [f64; 4] {
+        self.0.bb
+    }
+
+    /// Inward distance of (x, z) from the outline (negative outside), None farther than
+    /// `margin` outside its bounding box. Inside the box from the grid, in the margin
+    /// round it by walking every edge (the grid covers the box only); the same bits.
+    pub fn inset(&self, x: f64, z: f64, margin: f64) -> Option<f64> {
+        let b = &self.0.bb;
+        if x < b[0] - margin || x > b[1] + margin || z < b[2] - margin || z > b[3] + margin {
+            return None;
+        }
+        if x < b[0] || x > b[1] || z < b[2] || z > b[3] {
+            let isl = &self.0;
+            let best = (0..isl.pts.len()).map(|i| isl.edge_dist(i, x, z)).fold(f64::INFINITY, f64::min);
+            // (outside the box no crossing count can be odd)
+            return Some(-best);
+        }
+        self.0.inset(x, z)
+    }
 }
 
 fn island_rt(i: &Island) -> IslandRt {

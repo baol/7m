@@ -349,7 +349,7 @@ pub fn run(path: &str) -> bool {
     let terrain = match scene {
         // (the world scene's roads are in tiles: not checked yet)
         SceneId::Lot | SceneId::World => None,
-        SceneId::TusaCefalu | SceneId::TusaVillage | SceneId::Busa => match crate::scene::road(scene) {
+        SceneId::TusaCefalu | SceneId::TusaVillage | SceneId::CefaluTown | SceneId::Busa => match crate::scene::road(scene) {
             Ok(s) => Some(s.terrain.clone()),
             Err(e) => {
                 println!("(off-road check skipped: {e})");

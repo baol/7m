@@ -517,23 +517,23 @@ work.
 
 ## 9. Files, sizes and what they cost
 
-### 9.1 The scene format, version 9 (felt, mid, far, directory)
+### 9.1 The scene format, version 10 (felt, mid, far, directory)
 
-Version 9 is version 8 followed by tagged extensions:
+Version 10 is version 9 (the drawing rules) followed by tagged extensions:
 
 ```
-... sections of v8 ...
-u8   places have start poses (1) or not (0); if 1, a pose or a 0 byte per place, as in v8
+... sections of v9 ...
+u8   places have start poses (1) or not (0); if 1, a pose or a 0 byte per place, as in v9
 u32  number of extensions
      each: 4 bytes tag, u32 length, payload
 u64  FNV-1a 64 of everything before it          (as now)
 ```
 
-- A scene with no extension is written as version 8, byte for byte as today: the shipped
+- A scene with no extension is written as version 9, byte for byte as today: the shipped
   scenes and their checksums in `packaging/scenes.txt` do not change.
-- From v9 a byte says whether the places' start poses follow (in v8 they were whatever
+- From v10 a byte says whether the places' start poses follow (in v9 they were whatever
   came after the bridge groups), then a `u32` count of extensions.
-- A reader skips a tag it does not know. Versions 3 to 8 are still read.
+- A reader skips a tag it does not know. Versions 3 to 9 are still read.
 
 | Tag | In | Payload |
 |---|---|---|
@@ -772,7 +772,7 @@ tile and a damaged chunk). The Busa: 2 min 17 s, 3 GB, on an M5 Max; 1.6 GB of o
 | children | every cell's four children tile it; a point on a shared edge is given to exactly one cell |
 | frame | distances and bearings to 10 km against Vincenty's on GRS80, within 20 parts per million |
 | same on the web | a table of 10,000 `cell` results computed natively equals the one computed in `wasm32` (under a wasm runtime if one is at hand; else reported as not run) |
-| format | a v9 scene round-trips; a scene without extensions is byte-equal to its v8 file; `busa.m7scene` and `tusa-cefalu.m7scene` read as before; a picture object round-trips |
+| format | a v10 scene round-trips; a scene without extensions is byte-equal to its v9 file; `busa.m7scene` and `tusa-cefalu.m7scene` read as before; a picture object round-trips |
 | **tile equals whole** | for every tile, at a point every 3 m of its cell and every 0.25 m along its edges: `height_near`, `ground_near`, the hits and the cover of the tile's surface equal the whole area's, to the bit |
 | **picture equals whole** | every triangle of the whole area's picture that is not ground is in exactly one chunk; the ground triangles of each chunk cover its cell with no gap and no overlap (areas add up; edges shared with the neighbour vertex for vertex) |
 | patches | the patches of a mid object cover its cell; of a far object, its cell |
@@ -791,7 +791,7 @@ by hand after an upload.
 
 1. `s2cell`, `s2frame`, the `Tangent` frame, their tests. No game change.
 2. The area: the baker in the frame, `--whole`, the report beside `busa`.
-3. Format v9 and the felt cut; tile equals whole.
+3. Format v10 and the felt cut; tile equals whole.
 4. The picture bake: `7m --bake-world`, `meshfile`, chunks, mid and far objects,
    parents; picture equals whole; the sizes of the three encodings.
 5. The game from a folder: world terrain, stores, showing, the hold, the audit; the

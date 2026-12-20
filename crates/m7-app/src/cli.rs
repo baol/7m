@@ -359,6 +359,20 @@ pub static OPTIONS: &[Opt] = &[
         example: "--scene tusa-cefalu",
     },
     Opt {
+        name: "--watch-scene",
+        short: None,
+        takes: Takes::Nothing,
+        group: Group::Start,
+        about: "Read the road scene again whenever its file changes (a map edit baked by\n\
+                `m7-bake --region ... --watch`): the world is rebuilt round the car, which stays\n\
+                where it is, stopped. Not in the browser.",
+        values: none,
+        default: "off",
+        needs: Some("--scene"),
+        check: any,
+        example: "--scene tusa-village --watch-scene",
+    },
+    Opt {
         name: "--at",
         short: None,
         takes: Takes::Value("WHERE"),
@@ -517,6 +531,18 @@ pub static OPTIONS: &[Opt] = &[
         needs: None,
         check: any,
         example: "--screenshot help.png --help-overlay",
+    },
+    Opt {
+        name: "--qr-card",
+        short: None,
+        takes: Takes::Nothing,
+        group: Group::Window,
+        about: "Show the tuning page's QR code card in a screenshot or bench run too (it is on at a normal start with the control channel open; the card carries the page's key). Does nothing without --control, --control-lan or --control-key.",
+        values: none,
+        default: "",
+        needs: None,
+        check: any,
+        example: "--screenshot qr.png --control-key my-garage-7 --qr-card",
     },
     Opt {
         name: "--camera",
@@ -861,6 +887,26 @@ pub static OPTIONS: &[Opt] = &[
         needs: None,
         check: positive,
         example: "--bench --scene tusa-cefalu --bench-speed 80",
+    },
+    Opt {
+        name: "--bench-road",
+        short: None,
+        takes: Takes::Value("NAME"),
+        group: Group::Bench,
+        about: "Autodrive follows the road of this name, or the one road whose name holds\n\
+                it, instead of the main road (with --bench or --autodrive; start on it\n\
+                with --at). A name the scene lacks, or held by several, stops the run.",
+        values: none,
+        default: "the main road",
+        needs: None,
+        check: |v| {
+            if v.trim().is_empty() {
+                Err("a road name".into())
+            } else {
+                Ok(())
+            }
+        },
+        example: "--bench 20 --scene tusa-cefalu --bench-road Ruggero --bench-speed 20",
     },
     Opt {
         name: "--bench-off",

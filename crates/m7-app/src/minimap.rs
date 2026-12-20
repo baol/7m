@@ -28,8 +28,20 @@ impl Plugin for MinimapPlugin {
         if crate::world::hole_check() > 0 {
             return;
         }
+        // Every mesh spawned without layers of its own is on the world's layer and the
+        // map's (`MAP_LAYER`), from its spawn; layers given in the same spawn (the
+        // marker's) win.
+        app.register_required_components_with::<Mesh3d, RenderLayers>(|| {
+            RenderLayers::from_layers(&[0, MAP_LAYER])
+        });
         app.add_systems(PreStartup, setup)
-            .add_systems(Update, follow.in_set(crate::Stage::Camera));
+            .add_systems(Update, follow.in_set(crate::Stage::Camera))
+            .add_systems(
+                PostUpdate,
+                (light_map, follow_sky)
+                    .before(bevy::camera::visibility::VisibilitySystems::CheckVisibility)
+                    .before(bevy::transform::TransformSystems::Propagate),
+            );
     }
 }
 
@@ -58,6 +70,18 @@ const MIN_SIDE: f32 = 120.0;
 const MAX_SIDE: f32 = 240.0;
 /// The render layer of the car marker (only the minimap camera sees it).
 const MARK_LAYER: usize = 1;
+/// The map's render layer: the minimap camera sees this one and `MARK_LAYER`, not the
+/// world's layer 0. Every mesh without layers of its own is put on both (a required
+/// component of `Mesh3d`, `MinimapPlugin`), so the map shows what it showed; the sun that
+/// casts shadows stays on layer 0 alone, so Bevy draws no shadow maps for the minimap
+/// (`bevy_pbr`'s `prepare_lights` gives a view only the directional lights whose layers
+/// meet its own), and the map is lit by a twin of it without shadows on this layer
+/// (`MapSun`, `light_map`). Until December 2026 the minimap's camera had cascades of its
+/// own, drawn on each of its 20 redraws a second; 300 m up, they ended 140 m below it,
+/// so they shaded only ground more than 160 m above the car (hilltops on the wide map)
+/// and nothing else. The map has no cast shadows now. Measured with `--bench` on the coast
+/// road at `high`: `docs/design.md`, "Performance".
+pub const MAP_LAYER: usize = 2;
 /// The marker's length and width as shares of the span (about 20 x 14 px at the usual
 /// size), and its height above the car [m]: over the trees and roofs around the car, so
 /// nothing in its footprint covers it.
@@ -90,6 +114,47 @@ impl MinimapMode {
             MinimapMode::Near => Some(SPAN),
             MinimapMode::Wide => Some(WIDE_SPAN),
             MinimapMode::Off => None,
+        }
+    }
+}
+
+/// The minimap's sun: the shadow-casting sun's twin on `MAP_LAYER`, without shadows.
+#[derive(Component)]
+pub struct MapSun;
+
+/// Keep the map's sun the shadow-casting sun's twin (direction, colour, strength), with no
+/// shadows of its own; spawned with the first sun seen.
+#[allow(clippy::type_complexity)]
+fn light_map(
+    mut commands: Commands,
+    suns: Query<
+        (&DirectionalLight, &Transform),
+        (
+            Without<MapSun>,
+            Without<crate::world::SkyFill>,
+            Without<RenderLayers>,
+        ),
+    >,
+    mut twin: Query<(&mut DirectionalLight, &mut Transform), With<MapSun>>,
+) {
+    let Some((sun, t)) = suns.iter().next() else {
+        return;
+    };
+    let want = DirectionalLight {
+        shadow_maps_enabled: false,
+        ..sun.clone()
+    };
+    match twin.single_mut() {
+        Ok((mut l, mut tt)) => {
+            if l.color != want.color || l.illuminance != want.illuminance || l.shadow_maps_enabled {
+                *l = want;
+            }
+            if *tt != *t {
+                *tt = *t;
+            }
+        }
+        Err(_) => {
+            commands.spawn((MapSun, want, *t, RenderLayers::layer(MAP_LAYER)));
         }
     }
 }
@@ -132,7 +197,7 @@ fn setup(
         None,
     ));
     commands.insert_resource(MinimapImage(image.clone()));
-    let mut cam = commands.spawn((
+    commands.spawn((
         MinimapCamera,
         Camera3d::default(),
         Camera {
@@ -153,29 +218,9 @@ fn setup(
         // (Its own target, so its own MSAA: 4x costs little at this size, and the roads'
         // edges would crawl as the map turns without it.)
         Msaa::Sample4,
-        RenderLayers::from_layers(&[0, MARK_LAYER]),
+        RenderLayers::from_layers(&[MAP_LAYER, MARK_LAYER]),
         Transform::from_xyz(0.0, HEIGHT, 0.0).looking_at(Vec3::ZERO, Vec3::X),
     ));
-    if crate::sky::enabled() {
-        // Under the real sky (`sky.rs`) the sun is the 130 000 lux above the air, the
-        // atmosphere (not on this camera) dims it, and there is no ambient light: a map
-        // drawn in it was white at noon and black at dusk. It keeps the painted midday's
-        // look instead: the exposure and the ambient light scaled by the same ratio as the
-        // sun (Bevy's default EV100 9.7, plus log2 of 130 000 / 9000, 3.85 stops). The sun's
-        // direction still follows the clock; with it below the horizon only the ambient
-        // light is left, the shaded side's brightness.
-        let k = bevy::light::light_consts::lux::RAW_SUNLIGHT / crate::world::PAINTED_SUN_LUX;
-        cam.insert((
-            bevy::camera::Exposure {
-                ev100: bevy::camera::Exposure::EV100_BLENDER + k.log2(),
-            },
-            bevy::light::AmbientLight {
-                color: crate::world::AMBIENT_COLOUR,
-                brightness: crate::world::PAINTED_AMBIENT * k,
-                ..default()
-            },
-        ));
-    }
     commands.spawn((
         Marker,
         Mesh3d(meshes.add(marker_mesh())),
@@ -191,6 +236,49 @@ fn setup(
         bevy::light::NotShadowCaster,
         bevy::light::NotShadowReceiver,
     ));
+}
+
+/// The minimap camera's exposure and ambient light under the real sky (`real_sky_light`),
+/// on and off with it (`sky::enabled`: `low` draws the painted sky).
+fn follow_sky(
+    mut commands: Commands,
+    mut last: Local<Option<bool>>,
+    cams: Query<Entity, With<MinimapCamera>>,
+) {
+    let real = crate::sky::enabled();
+    if *last == Some(real) {
+        return;
+    }
+    let Ok(cam) = cams.single() else { return };
+    *last = Some(real);
+    if real {
+        commands.entity(cam).insert(real_sky_light());
+    } else {
+        commands
+            .entity(cam)
+            .remove::<(bevy::camera::Exposure, bevy::light::AmbientLight)>();
+    }
+}
+
+fn real_sky_light() -> (bevy::camera::Exposure, bevy::light::AmbientLight) {
+    // Under the real sky (`sky.rs`) the sun is the 130 000 lux above the air, the
+    // atmosphere (not on this camera) dims it, and there is no ambient light: a map
+    // drawn in it was white at noon and black at dusk. It keeps the painted midday's
+    // look instead: the exposure and the ambient light scaled by the same ratio as the
+    // sun (Bevy's default EV100 9.7, plus log2 of 130 000 / 9000, 3.85 stops). The sun's
+    // direction still follows the clock; with it below the horizon only the ambient
+    // light is left, the shaded side's brightness.
+    let k = bevy::light::light_consts::lux::RAW_SUNLIGHT / crate::world::PAINTED_SUN_LUX;
+    (
+        bevy::camera::Exposure {
+            ev100: bevy::camera::Exposure::EV100_BLENDER + k.log2(),
+        },
+        bevy::light::AmbientLight {
+            color: crate::world::AMBIENT_COLOUR,
+            brightness: crate::world::PAINTED_AMBIENT * k,
+            ..default()
+        },
+    )
 }
 
 /// A dot on the minimap at `at` (world), in `colour` (sRGB): a flat disc only the

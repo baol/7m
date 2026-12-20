@@ -274,6 +274,7 @@ pub fn cut(whole: &Scene, cell: Cell, area: &str, bake: u64) -> Scene {
         title: whole.title.clone(),
         attribution: whole.attribution.clone(),
         notes: Vec::new(),
+        drawing: whole.drawing,
         zone: whole.zone,
         origin_utm: whole.origin_utm,
         origin_latlon: whole.origin_latlon,

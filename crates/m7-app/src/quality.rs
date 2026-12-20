@@ -6,8 +6,10 @@
 //! vendor id -> `high`; other integrated and software renderers -> `low`; unknown ->
 //! `medium`), then a frame-time governor steps it down only when the game cannot hold
 //! 60 fps: one frame in ten slower than 55 fps (60 less a margin for the jitter of a 60 Hz
-//! display) in two 10 s windows in a row. It tries one step up again after a quiet while
-//! (two minutes with nine frames in ten at 58 fps or better), at most twice per preset.
+//! display) in two 10 s windows in a row, or in one far below it (under half). It tries
+//! one step up again after a quiet while (two minutes with nine frames in ten at 58 fps or
+//! better), at most twice per preset; a step up that has to be undone within two windows
+//! is not tried again and is saved as this adapter's ceiling for later starts.
 //! Single slow frames never count. A toast says when it
 //! changes. Choosing a preset by hand turns the governor off. The choice is saved in
 //! `graphics.json` next to `controls.json` (`--quality` applies to one run only; `--bench`
@@ -18,7 +20,7 @@
 //! | | low | medium | high |
 //! |---|---|---|---|
 //! | MSAA | off | 2x | 4x |
-//! | sun shadows | off | 2 cascades, 1024, 100 m | 3 cascades, 2048, 140 m |
+//! | sun shadows | off | 2 cascades, 1024, 100 m | 3 cascades, 4096, 650 m (painted sky: 2048, 140 m) |
 //! | streamed chunks loaded within | 500 m | 700 m | 900 m |
 //! | detail ranges (trees, buildings, props) | x 0.45 | x 0.7 | x 1 |
 //! | masonry wall faces, verge grass and posts | none | x 0.7 | 220 m, 160 m |
@@ -30,6 +32,7 @@
 //! and `high` (`stream::chunk_casts`): the low sun puts whole slopes and stretches of road
 //! in the shade of the hills.
 
+use bevy::camera::visibility::RenderLayers;
 use bevy::light::CascadeShadowConfigBuilder;
 use bevy::prelude::*;
 use std::sync::atomic::{AtomicU64, AtomicU8, Ordering};
@@ -49,6 +52,27 @@ pub struct Shadow {
     pub first: f32,
     pub distance: f32,
 }
+
+/// How far from the camera the sun's shadows are drawn on `high` under the real sky [m]:
+/// as far as the trees are (`road_view::layer_range` of the tree layer, 650 m; test
+/// `high_shadows_reach_as_far_as_the_trees`), so no tree, and no road or slope nearer than
+/// the last tree drawn, stands in the sun where a hill, a house or a tree row hides it.
+/// Past the last cascade Bevy draws everything sunlit, with no fade: at the 140 m this
+/// was, road 150-600 m ahead showed in the dawn sun and fell into the hill's shade as
+/// the car came within 140 m of it (the owner's note, 19 December 2026; renders at
+/// station 2000 of the coast road at 07:45, `docs/design.md`).
+pub const HIGH_SHADOW_REACH: f32 = 650.0;
+
+/// The side of each cascade's shadow map on `high` [px]. With the reach at 650 m the three
+/// cascades end at 14, 95 and 650 m (Bevy spaces them geometrically), and a texel is the
+/// cascade's bounding diameter (35, 234 and 1594 m at the chase camera's 62-degree field
+/// of view, `camera.rs`, 16:9; Bevy's `calculate_cascade`) over this: 0.85, 5.7 and 39 cm.
+/// At 2048, as it was to 140 m (1.7, 5.3, 16.8 cm), they would be 1.7, 11 and 78 cm: the
+/// shadows of trees and houses 15-95 m ahead twice as coarse as before. Three maps of this
+/// size are 201 MB of depth (4 bytes a texel), where three of 2048 were 50 MB. Four
+/// cascades of 2048 to 400 m (67 MB) cost about the same frame time in the runs but reach
+/// only 400 m (`docs/design.md`, "The ground's shadows").
+pub const HIGH_SHADOW_MAP: usize = 4096;
 
 impl Preset {
     pub const ALL: [Preset; 3] = [Preset::Low, Preset::Medium, Preset::High];
@@ -101,7 +125,17 @@ impl Preset {
         }
     }
 
+    /// The sun's shadows of this preset under this build's sky (`sky::enabled`).
     pub fn shadow(self) -> Option<Shadow> {
+        self.shadow_under(crate::sky::enabled())
+    }
+
+    /// The sun's shadows of this preset under the real sky (`real_sky`) or the painted one.
+    /// The painted sky's midday sun throws short shadows and its ground does not cast
+    /// (`stream::chunk_casts`), and the web build has one cascade: there `high` keeps its
+    /// 140 m on 2048 texels, which a 650 m reach in one cascade of 2048 would blur to 78 cm
+    /// a texel under the car (at the chase camera's 62 degrees).
+    pub fn shadow_under(self, real_sky: bool) -> Option<Shadow> {
         match self {
             Preset::Low => None,
             Preset::Medium => Some(Shadow {
@@ -109,6 +143,12 @@ impl Preset {
                 size: 1024,
                 first: 18.0,
                 distance: 100.0,
+            }),
+            Preset::High if real_sky => Some(Shadow {
+                cascades: 3,
+                size: HIGH_SHADOW_MAP,
+                first: 14.0,
+                distance: HIGH_SHADOW_REACH,
             }),
             Preset::High => Some(Shadow {
                 cascades: 3,
@@ -138,15 +178,27 @@ impl Preset {
         }
     }
 
-    /// Visibility range of a chunk draw group [m] (`high`: `road_view::layer_range`).
-    pub fn range(self, group: u8) -> Option<f32> {
+    /// Visibility range of a chunk draw group [m] (`high`: `road_view::layer_range`) in a
+    /// scene drawn with the town work's look (`town`, `scene::town_look`) or without it.
+    pub fn range(self, group: u8, town: bool) -> Option<f32> {
+        // (the minor roads' strips, `road_view::LAYER_MINOR`: on `low` with the town work's
+        // look drawn to 200 m, elsewhere to any distance as before. In the town bake of
+        // 2026-12-19 they were 56 k of the worst `low` view, drawn to any distance,
+        // counted by `stream::tests::low_quality_budget`)
+        if group == crate::road_view::LAYER_MINOR {
+            return (self == Preset::Low && town).then_some(200.0);
+        }
         let r = crate::road_view::layer_range(group)?;
         Some(match self {
             Preset::High => r,
             Preset::Medium => r * 0.7,
-            // Trees 200 m, buildings and walls 350 m, props 80 m.
+            // Trees 200 m, props 80 m, the rest 350 m; buildings and walls 200 m with the
+            // town work's look. (Cefalù's 1 450 town houses: in the full bake of 2026-12-17
+            // their group took 77 k triangles of the worst `low` view at 350 m, 46 k at
+            // 200 m, counted by `stream::tests::low_quality_budget`.)
             Preset::Low => match group {
                 3 => 200.0,
+                crate::scenery_view::LAYER_BUILDINGS if town => 200.0,
                 6 => 80.0,
                 _ => 350.0,
             },
@@ -171,6 +223,12 @@ impl Preset {
 
     /// Lighter chunk geometry (`road_view::LOW_GEOMETRY`).
     pub fn coarse_terrain(self) -> bool {
+        self == Preset::Low
+    }
+
+    /// Whether the painted sky is drawn in place of the real one (`sky::set_painted`):
+    /// on `low`, for old integrated graphics, whose frame is bound by per-pixel work.
+    pub fn painted_sky(self) -> bool {
         self == Preset::Low
     }
 
@@ -221,6 +279,11 @@ pub struct Governor {
     good_s: f64,
     /// Up-steps tried per preset (index = preset), capped so it cannot oscillate.
     tries_up: [u8; 3],
+    /// Windows judged since the last step up (`None`: no step up yet, or it held).
+    since_up: Option<u32>,
+    /// The lowest preset this machine failed to hold after a step up: never stepped up to
+    /// again (this session, and the next ones through `graphics.json`, `Graphics::ceiling`).
+    pub ceiling: Option<Preset>,
     /// No decision before this time [s] (after a change or a long frame).
     hold_until: f64,
     /// Median frame time of the last judged window [ms].
@@ -232,6 +295,9 @@ pub const GOV_WINDOW: f64 = 10.0;
 pub const GOV_SLOW_FPS: f64 = 55.0;
 pub const GOV_GOOD_FPS: f64 = 58.0;
 pub const GOV_UP_AFTER: f64 = 120.0;
+/// A step down within this many judged windows of a step up means the step up failed
+/// (two windows: the two slow ones a step down needs).
+pub const GOV_FAILED_UP_WINDOWS: u32 = 2;
 
 /// `--bench`: count frames of an unfocused window too (bench windows often are).
 pub static BENCH_FOCUS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -266,9 +332,14 @@ impl Governor {
         let span = now - self.window_t;
         self.window_t = now;
         let mut w = std::mem::take(&mut self.window);
-        // (Mostly skipped frames: no verdict.)
-        if (w.len() as f64) < 0.5 * span * 30.0 {
+        // (Mostly skipped frames: no verdict. Judged by the time the frames cover, not by
+        // their number, so a window at 10 fps is judged too.)
+        let judged_s: f64 = w.iter().map(|&ms| f64::from(ms)).sum::<f64>() / 1000.0;
+        if w.is_empty() || judged_s < 0.5 * span {
             return None;
+        }
+        if let Some(n) = self.since_up.as_mut() {
+            *n += 1;
         }
         w.sort_by(|a, b| a.total_cmp(b));
         self.median_ms = w[w.len() / 2];
@@ -277,25 +348,40 @@ impl Governor {
         if fps90 < GOV_SLOW_FPS {
             self.slow_windows += 1;
             self.good_s = 0.0;
-            if self.slow_windows >= 2 && preset.down().is_some() {
+            // (two slow windows running, or one under half the floor: far too slow to wait)
+            let far = fps90 < 0.5 * GOV_SLOW_FPS;
+            let lower = preset.down().filter(|_| self.slow_windows >= 2 || far);
+            if let Some(lower) = lower {
                 self.slow_windows = 0;
                 self.hold_until = now + 5.0;
+                if self.since_up.is_some_and(|n| n <= GOV_FAILED_UP_WINDOWS) {
+                    // (the step up failed: no more tries from below, and remember it)
+                    self.tries_up[lower as usize] = 2;
+                    self.ceiling = Some(self.ceiling.map_or(preset, |c| c.min(preset)));
+                }
+                self.since_up = None;
                 return Some(Step::Down);
             }
         } else {
             self.slow_windows = 0;
+            if self.since_up.is_some_and(|n| n > GOV_FAILED_UP_WINDOWS) {
+                self.since_up = None;
+            }
             if fps90 >= GOV_GOOD_FPS {
                 self.good_s += span;
             } else {
                 self.good_s = 0.0;
             }
             if self.good_s >= f64::from_bits(UP_AFTER.load(Ordering::Relaxed))
-                && preset.up().is_some()
+                && preset
+                    .up()
+                    .is_some_and(|u| self.ceiling.is_none_or(|c| u < c))
                 && self.tries_up[preset as usize] < 2
             {
                 self.tries_up[preset as usize] += 1;
                 self.good_s = 0.0;
                 self.hold_until = now + 5.0;
+                self.since_up = Some(0);
                 return Some(Step::Up);
             }
         }
@@ -316,6 +402,11 @@ pub struct Graphics {
     pub detect: bool,
     gov: Governor,
     applied: Option<Preset>,
+    /// The ceiling saved by an earlier run (`ceiling`, `ceiling_adapter` in `graphics.json`):
+    /// the preset the governor failed to hold, and the adapter it failed on.
+    saved_ceiling: Option<(Preset, String)>,
+    /// This run's adapter name (set on detection).
+    adapter: Option<String>,
 }
 
 impl Graphics {
@@ -341,7 +432,11 @@ impl Graphics {
                 self.gov = Governor::default();
             }
         }
+        // (a choice in the drawer, auto included, starts afresh: the learned ceiling goes)
+        self.gov.ceiling = None;
+        self.saved_ceiling = None;
         if self.persist {
+            forget_ceiling(&file());
             save(if self.auto {
                 "auto"
             } else {
@@ -384,6 +479,54 @@ fn load_saved() -> Option<String> {
     saved_setting(&file(), "quality")
 }
 
+/// The governor's saved ceiling in `path`: the preset and the adapter's name.
+pub fn saved_ceiling(path: &std::path::Path) -> Option<(Preset, String)> {
+    let p = Preset::parse(&saved_setting(path, "ceiling")?)?;
+    Some((p, saved_setting(path, "ceiling_adapter")?))
+}
+
+/// Save the governor's ceiling for `adapter` in `path`.
+pub fn save_ceiling(path: &std::path::Path, p: Preset, adapter: &str) {
+    save_setting(path, "ceiling", p.name());
+    save_setting(path, "ceiling_adapter", adapter);
+}
+
+/// Remove the governor's ceiling from `path` (the other settings stay).
+pub fn forget_ceiling(path: &std::path::Path) {
+    let Some(mut v) = crate::store::read_to_string(path)
+        .ok()
+        .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+    else {
+        return;
+    };
+    let Some(o) = v.as_object_mut() else {
+        return;
+    };
+    let (a, b) = (o.remove("ceiling"), o.remove("ceiling_adapter"));
+    if a.is_none() && b.is_none() {
+        return;
+    }
+    if let Err(e) = crate::store::write(path, &(v.to_string() + "\n")) {
+        warn!("cannot save {}: {e}", path.display());
+    }
+}
+
+/// Where auto starts on an adapter: the preset it picked, kept under a ceiling saved for
+/// this adapter (`saved`: preset and adapter name; another adapter's ceiling is ignored).
+pub fn start_under(picked: Preset, adapter: &str, saved: Option<&(Preset, String)>) -> (Preset, Option<Preset>) {
+    match saved {
+        Some((c, name)) if name == adapter => {
+            let p = if picked >= *c {
+                c.down().unwrap_or(Preset::Low)
+            } else {
+                picked
+            };
+            (p, Some(*c))
+        }
+        _ => (picked, None),
+    }
+}
+
 fn save(q: &str) {
     save_setting(&file(), "quality", q);
 }
@@ -410,6 +553,12 @@ pub fn from_args(args: &[String], tool_run: bool, screenshot: bool) -> Graphics 
         gov: Governor::default(),
         applied: None,
         picked: None,
+        saved_ceiling: if arg.is_none() && !tool_run && fixed.is_none() {
+            saved_ceiling(&file())
+        } else {
+            None
+        },
+        adapter: None,
     }
 }
 
@@ -419,8 +568,50 @@ impl Plugin for QualityPlugin {
     fn build(&self, app: &mut App) {
         let g = self.0.lock().unwrap().take().expect("quality settings");
         CURRENT.store(g.preset as u8, Ordering::Relaxed);
+        // (the sky the startup systems spawn: `world::switch_sky` follows later changes)
+        crate::sky::set_painted(g.preset.painted_sky());
         app.insert_resource(g)
-            .add_systems(Update, (govern, apply).chain().in_set(crate::Stage::Hud));
+            .add_systems(Update, (govern, apply).chain().in_set(crate::Stage::Hud))
+            .add_systems(
+                PostUpdate,
+                shadow_views_3d_only
+                    .after(bevy::light::SimulationLightSystems::UpdateDirectionalLightCascades)
+                    .before(bevy::light::SimulationLightSystems::UpdateLightFrusta),
+            );
+    }
+}
+
+/// Keep the sun's shadow cascades of the 3D cameras only.
+///
+/// Bevy builds cascades for every active camera with a projection, the two 2D cameras on
+/// the window (the HUD's and egui's) included, and then culls every caster in the scene
+/// against each of their frusta, every frame; but it draws shadow maps only for 3D
+/// cameras (`bevy_pbr`'s `prepare_lights` takes `With<Camera3d>` views). A 2D camera's
+/// cascades are boxes round the render origin (`origin.rs`) as wide as the window is in
+/// pixels, read as metres, and hold most of the loaded scene: on the coast road at `high`,
+/// noon, `--bench` counted 1,300 shadow draws a frame before this and 199 after (it sums
+/// the sun's visible-entity lists of every view: since this change, the 3D views' only),
+/// work for nothing. Removing them
+/// before the frusta are made (`update_directional_light_frusta`) skips that culling and
+/// the extraction of those lists; what is drawn does not change.
+///
+/// The same holds for a 3D camera whose render layers do not meet the light's (Bevy then
+/// gives that view neither the light nor its shadows): the minimap's (`minimap::MAP_LAYER`).
+fn shadow_views_3d_only(
+    cams3d: Query<Option<&RenderLayers>, With<Camera3d>>,
+    mut suns: Query<(&mut bevy::light::Cascades, Option<&RenderLayers>)>,
+) {
+    let base = RenderLayers::default();
+    for (mut c, light) in &mut suns {
+        let light = light.unwrap_or(&base);
+        let keep = |v: &Entity| {
+            cams3d
+                .get(*v)
+                .is_ok_and(|l| l.unwrap_or(&base).intersects(light))
+        };
+        if c.cascades.keys().any(|v| !keep(v)) {
+            c.cascades.retain(|v, _| keep(v));
+        }
     }
 }
 
@@ -449,14 +640,26 @@ fn govern(
                 .ok()
                 .and_then(|v| Preset::parse(&v))
                 .unwrap_or(p);
+            let (start, ceiling) = start_under(p, &a.name, g.saved_ceiling.as_ref());
             info!(
-                "graphics: {} ({:?}, {:?}) -> quality {}",
+                "graphics: {} ({:?}, {:?}) -> quality {}{}",
                 a.name,
                 a.device_type,
                 a.backend,
-                p.name()
+                start.name(),
+                ceiling.map_or(String::new(), |c| format!(
+                    " (kept under {}, which it could not hold before)",
+                    c.name()
+                ))
             );
-            g.preset = p;
+            // (another adapter's ceiling says nothing about this one)
+            if g.saved_ceiling.is_some() && ceiling.is_none() && g.persist {
+                forget_ceiling(&file());
+            }
+            g.saved_ceiling = None;
+            g.gov.ceiling = ceiling;
+            g.adapter = Some(a.name.clone());
+            g.preset = start;
             g.picked = Some(p);
         }
     }
@@ -474,7 +677,9 @@ fn govern(
     }
     let ms = time.delta_secs() * 1e3;
     let preset = g.preset;
-    if let Some(step) = g.gov.push(ms, now, preset, skip) {
+    let (ceiling, tries_up, since_up) = (g.gov.ceiling, g.gov.tries_up, g.gov.since_up);
+    let step = g.gov.push(ms, now, preset, skip);
+    if let Some(step) = step {
         let next = match step {
             Step::Down => preset.down(),
             Step::Up => preset.up(),
@@ -490,11 +695,19 @@ fn govern(
                 "graphics quality stays medium (median {:.1} ms: the slow frames are hitches)",
                 g.gov.median_ms
             );
+            // (no step down, so no failed step up either)
+            (g.gov.ceiling, g.gov.tries_up, g.gov.since_up) = (ceiling, tries_up, since_up);
         } else if let Some(p) = next {
             g.preset = p;
             let msg = format!("graphics quality {} -> {} (auto)", preset.name(), p.name());
             info!("{msg}");
             ui.toasts.push((msg, now + 4.0));
+        }
+    }
+    if g.gov.ceiling != ceiling {
+        if let (Some(c), Some(name), true) = (g.gov.ceiling, g.adapter.clone(), g.persist) {
+            info!("graphics quality {} is not held here: auto stays under it", c.name());
+            save_ceiling(&file(), c, &name);
         }
     }
 }
@@ -508,6 +721,7 @@ fn apply(
     mut suns: Query<(Entity, &mut DirectionalLight), Without<crate::world::SkyFill>>,
     mut shadow_map: ResMut<bevy::light::DirectionalLightShadowMap>,
     chunks: Query<(Entity, &crate::stream::ChunkGroup)>,
+    streamer: Option<Res<crate::stream::Streamer>>,
 ) {
     let p = g.preset;
     if g.applied == Some(p) {
@@ -519,6 +733,8 @@ fn apply(
     }
     CURRENT.store(p as u8, Ordering::Relaxed);
     CHANGES.fetch_add(1, Ordering::Relaxed);
+    // (before the chunks' styles: what casts depends on the sky)
+    crate::sky::set_painted(p.painted_sky());
     commands.entity(cam).insert(p.msaa());
     for (e, mut sun) in &mut suns {
         match p.shadow() {
@@ -539,8 +755,18 @@ fn apply(
             None => sun.shadow_maps_enabled = false,
         }
     }
+    let town = streamer.as_ref().is_some_and(|s| s.town_look());
     for (e, grp) in &chunks {
-        crate::stream::style_chunk_entity(&mut commands.entity(e), grp.0, p);
+        crate::stream::style_chunk_entity(&mut commands.entity(e), grp.0, p, town);
+    }
+    if let Some(far) = streamer.as_ref().and_then(|s| s.far_entity()) {
+        if crate::stream::far_casts(crate::sky::enabled()) {
+            commands
+                .entity(far)
+                .remove::<bevy::light::NotShadowCaster>();
+        } else {
+            commands.entity(far).insert(bevy::light::NotShadowCaster);
+        }
     }
     g.applied = Some(p);
 }
@@ -548,6 +774,83 @@ fn apply(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `high` under the real sky shades everything out to the last tree drawn, and its
+    /// cascades end where `HIGH_SHADOW_MAP`'s texel figures say.
+    #[test]
+    fn high_shadows_reach_as_far_as_the_trees() {
+        let s = Preset::High.shadow_under(true).unwrap();
+        assert_eq!(Some(s.distance), crate::road_view::layer_range(3));
+        assert_eq!(s.distance, HIGH_SHADOW_REACH);
+        assert_eq!(s.size, 4096);
+        let c = CascadeShadowConfigBuilder {
+            num_cascades: s.cascades,
+            first_cascade_far_bound: s.first,
+            maximum_distance: s.distance,
+            ..default()
+        }
+        .build();
+        assert_eq!(c.bounds.len(), 3);
+        for (got, want) in c.bounds.iter().zip([14.0, 95.4, 650.0]) {
+            assert!((got - want).abs() < 0.1, "{:?}", c.bounds);
+        }
+        // (the other presets, and `high` under the painted sky, are as they were)
+        for real_sky in [true, false] {
+            assert_eq!(Preset::Low.shadow_under(real_sky), None);
+            let m = Preset::Medium.shadow_under(real_sky).unwrap();
+            assert_eq!(
+                (m.cascades, m.size, m.first, m.distance),
+                (2, 1024, 18.0, 100.0)
+            );
+        }
+        let h = Preset::High.shadow_under(false).unwrap();
+        assert_eq!(
+            (h.cascades, h.size, h.first, h.distance),
+            (3, 2048, 14.0, 140.0)
+        );
+    }
+
+    /// Without the town work's look every draw range is the one of before it: `low` draws
+    /// buildings and walls to 350 m, and only the town's look shortens them to 200 m (held
+    /// back from the released scenes, `scene::town_look`).
+    #[test]
+    fn low_draws_buildings_to_350_m_without_the_town_look() {
+        let b = crate::scenery_view::LAYER_BUILDINGS;
+        assert_eq!(Preset::Low.range(b, false), Some(350.0));
+        assert_eq!(Preset::Low.range(b, true), Some(200.0));
+        for p in [Preset::Medium, Preset::High] {
+            assert_eq!(p.range(b, false), p.range(b, true));
+        }
+    }
+
+    /// `low` is for old integrated graphics: no shadows, no multisampling, and the painted
+    /// sky (`sky::set_painted`: no atmosphere, high dynamic range, exposure meter or glow);
+    /// `medium` and `high` keep the real sky where it is supported.
+    #[test]
+    fn low_switches_off_the_shadows_the_samples_and_the_real_sky() {
+        assert!(Preset::Low.painted_sky());
+        assert_eq!(Preset::Low.msaa(), Msaa::Off);
+        for real_sky in [true, false] {
+            assert!(Preset::Low.shadow_under(real_sky).is_none());
+        }
+        for p in [Preset::Medium, Preset::High] {
+            assert!(!p.painted_sky());
+            assert!(p.shadow_under(true).is_some());
+        }
+    }
+
+    /// The minor roads' strips: 200 m on `low` with the town work's look, no range otherwise
+    /// (as before it, on every preset and every scene without the look).
+    #[test]
+    fn minor_roads_to_200_m_only_on_low_with_the_town_look() {
+        let m = crate::road_view::LAYER_MINOR;
+        assert_eq!(Preset::Low.range(m, true), Some(200.0));
+        assert_eq!(Preset::Low.range(m, false), None);
+        for p in [Preset::Medium, Preset::High] {
+            assert_eq!(p.range(m, true), None);
+            assert_eq!(p.range(m, false), None);
+        }
+    }
 
     #[test]
     fn auto_pick() {
@@ -626,5 +929,81 @@ mod tests {
             ups += feed(&mut g, &mut t, 130.0, 16.6, Preset::Medium).len();
         }
         assert!(ups <= 2, "{ups}");
+    }
+
+    /// A window at 10 fps is judged (the guard counts the frames' time, not their number),
+    /// and one that slow, under half the floor, steps down at once.
+    #[test]
+    fn governor_judges_a_window_at_10_fps_and_steps_down_at_once() {
+        let mut g = Governor::default();
+        let mut t = 0.0;
+        let s = feed(&mut g, &mut t, 10.5, 100.0, Preset::Medium);
+        assert_eq!(s, vec![Step::Down]);
+        // (between half the floor and the floor: two windows, as before)
+        let mut g = Governor::default();
+        let mut t = 0.0;
+        assert!(feed(&mut g, &mut t, 10.5, 30.0, Preset::Medium).is_empty());
+        assert_eq!(feed(&mut g, &mut t, 10.5, 30.0, Preset::Medium), vec![Step::Down]);
+    }
+
+    /// A step up that cannot be held ends the tries from the lower preset and sets the
+    /// ceiling; a step up that holds does neither.
+    #[test]
+    fn governor_remembers_a_failed_step_up() {
+        let mut g = Governor::default();
+        let mut t = 0.0;
+        assert_eq!(feed(&mut g, &mut t, 131.0, 10.0, Preset::Low), vec![Step::Up]);
+        assert_eq!(feed(&mut g, &mut t, 20.0, 100.0, Preset::Medium), vec![Step::Down]);
+        assert_eq!(g.ceiling, Some(Preset::Medium));
+        assert!(feed(&mut g, &mut t, 600.0, 10.0, Preset::Low).is_empty());
+        // (held: three good windows, then a slow spell much later is load, not a failure)
+        let mut g = Governor::default();
+        let mut t = 0.0;
+        assert_eq!(feed(&mut g, &mut t, 131.0, 10.0, Preset::Low), vec![Step::Up]);
+        assert!(feed(&mut g, &mut t, 60.0, 10.0, Preset::Medium).is_empty());
+        assert_eq!(feed(&mut g, &mut t, 20.0, 100.0, Preset::Medium), vec![Step::Down]);
+        assert_eq!(g.ceiling, None);
+        // (and the ceiling stops a step up to it, not below it)
+        let mut g = Governor {
+            ceiling: Some(Preset::High),
+            ..Default::default()
+        };
+        let mut t = 0.0;
+        assert_eq!(feed(&mut g, &mut t, 131.0, 10.0, Preset::Low), vec![Step::Up]);
+        assert!(feed(&mut g, &mut t, 300.0, 10.0, Preset::Medium).is_empty());
+    }
+
+    /// The saved ceiling: read back, kept for its adapter only, forgotten on a choice in
+    /// the drawer, the other settings left in place.
+    #[test]
+    fn saved_ceiling_is_read_respected_and_forgotten() {
+        let dir = std::env::temp_dir().join(format!("m7-ceiling-{}", std::process::id()));
+        let path = dir.join("graphics.json");
+        let _ = std::fs::remove_dir_all(&dir);
+        save_setting(&path, "quality", "auto");
+        save_ceiling(&path, Preset::Medium, "Intel HD 630");
+        let saved = saved_ceiling(&path);
+        assert_eq!(saved, Some((Preset::Medium, "Intel HD 630".to_string())));
+        assert_eq!(
+            start_under(Preset::Medium, "Intel HD 630", saved.as_ref()),
+            (Preset::Low, Some(Preset::Medium))
+        );
+        assert_eq!(
+            start_under(Preset::Low, "Intel HD 630", saved.as_ref()),
+            (Preset::Low, Some(Preset::Medium))
+        );
+        assert_eq!(start_under(Preset::Medium, "another", saved.as_ref()), (Preset::Medium, None));
+        let mut g = Graphics {
+            persist: false,
+            saved_ceiling: saved,
+            ..from_args(&[], true, false)
+        };
+        g.gov.ceiling = Some(Preset::Medium);
+        g.choose(Some(Preset::High));
+        assert_eq!((g.gov.ceiling, g.saved_ceiling.clone()), (None, None));
+        forget_ceiling(&path);
+        assert_eq!(saved_ceiling(&path), None);
+        assert_eq!(saved_setting(&path, "quality").as_deref(), Some("auto"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

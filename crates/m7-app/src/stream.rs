@@ -376,6 +376,19 @@ pub struct Streamer {
 }
 
 impl Streamer {
+    /// The far field's entity, if one is drawn (`quality::apply` restyles it when the sky
+    /// changes: `far_casts`).
+    pub fn far_entity(&self) -> Option<Entity> {
+        self.far
+    }
+
+    /// Whether the streamed scene is drawn with the town work's look (`scene::town_look`).
+    pub fn town_look(&self) -> bool {
+        self.road
+            .as_ref()
+            .is_some_and(|r| crate::scene::town_look(&r.scene))
+    }
+
     /// Height a mark laid on the ground at (x, z), height `y` under the tyre, is drawn at:
     /// off the road (on the 2 m lattice, `SceneTerrain::natural`) the drawn terrain there
     /// where it lies lower (`road_view::drawn_surface`: coarse pieces are drawn up to their
@@ -726,6 +739,7 @@ fn stream(
             (key.1 as f64 * CHUNK - o[1]) as f32,
         );
         let preset = crate::quality::current();
+        let town = st.town_look();
         for (group, m, nt) in list {
             if group > 1 && SKIP_DETAIL.load(std::sync::atomic::Ordering::Relaxed) {
                 continue;
@@ -781,7 +795,7 @@ fn stream(
                 ));
                 // (the same visibility range as the chunk's own mesh: else far trees past
                 // their range showed as yellow)
-                style_chunk_entity(&mut e, group, preset);
+                style_chunk_entity(&mut e, group, preset, town);
                 e.insert(bevy::light::NotShadowCaster);
                 ents.push(e.id());
             }
@@ -794,7 +808,7 @@ fn stream(
                 Visibility::Hidden,
                 ChunkGroup(group),
             ));
-            style_chunk_entity(&mut e, group, preset);
+            style_chunk_entity(&mut e, group, preset, town);
             ents.push(e.id());
             event(0, 1);
             event(1, nt as u64);
@@ -857,9 +871,9 @@ pub struct ChunkGroup(pub u8);
 /// and whether they cast shadows. The group is named after its first layer.
 /// 0: terrain, junction surfaces and paint (no shadow); 12: the shallow-water band
 /// (alpha-blended over the sea plane, no shadow);
-/// 1: road surfaces (shadow on `high`: bridge decks); 2: rails, barriers, railway, minor
-/// roads, structures, scenery; 3: trees; 4: buildings and walls; 6: props; 11: lights;
-/// 15, 16: parked vehicles' bodies and glass (`parking`).
+/// 1: road surfaces (shadow on `high`: bridge decks); 2: rails, barriers, railway,
+/// structures, scenery; 18: minor roads (no shadow); 3: trees; 4: buildings and walls;
+/// 6: props; 11: lights; 15, 16: parked vehicles' bodies and glass (`parking`).
 pub fn layer_group(layer: u8) -> u8 {
     use crate::{junction_view as j, road_view as r, scenery_view as sc, structures_view as st};
     match layer {
@@ -893,7 +907,13 @@ pub fn merge_groups(list: Vec<(u8, Mesh, usize)>) -> Vec<(u8, Mesh, usize)> {
         } else {
             layer_group(layer)
         };
-        match out.iter_mut().find(|o| o.0 == g) {
+        // (an indexed mesh only with indexed ones: `Mesh::merge` keeps the indices only
+        // where both have them)
+        let indexed = m.indices().is_some();
+        match out
+            .iter_mut()
+            .find(|o| o.0 == g && o.1.indices().is_some() == indexed)
+        {
             Some(o) => {
                 if o.1.merge(&m).is_ok() {
                     o.2 += n;
@@ -911,9 +931,15 @@ pub fn merge_groups(list: Vec<(u8, Mesh, usize)>) -> Vec<(u8, Mesh, usize)> {
 }
 
 /// Visibility range and shadow casting of a chunk entity of draw group `group` under
-/// `preset`.
-pub fn style_chunk_entity(e: &mut EntityCommands, group: u8, preset: crate::quality::Preset) {
-    match preset.range(group) {
+/// `preset`, in a scene drawn with the town work's look (`town`, `scene::town_look`) or
+/// without it.
+pub fn style_chunk_entity(
+    e: &mut EntityCommands,
+    group: u8,
+    preset: crate::quality::Preset,
+    town: bool,
+) {
+    match preset.range(group, town) {
         Some(r) => {
             // Measured from the chunk's corner: allow for the chunk's diagonal.
             e.insert(bevy::camera::visibility::VisibilityRange {
@@ -945,8 +971,9 @@ pub fn style_chunk_entity(e: &mut EntityCommands, group: u8, preset: crate::qual
 /// shadow distance (`quality::Preset::shadow`), so what stands beyond it is drawn in the
 /// sun, but anything toward the sun, at any distance, shades what stands within it (Bevy
 /// draws a caster in front of a cascade at the cascade's near plane). Never cast: water,
-/// lamps, the verge's tufts and posts (small, many) and the masonry faces (the plain wall
-/// face 2 cm behind them casts the wall's shadow).
+/// lamps, the verge's tufts and posts (small, many), the masonry faces (the plain wall
+/// face 2 cm behind them casts the wall's shadow) and the minor roads' strip (12 mm on the
+/// terrain, which casts its shadow).
 pub(crate) fn chunk_casts(group: u8, preset: crate::quality::Preset, real_sky: bool) -> bool {
     match group {
         0 => real_sky,
@@ -954,6 +981,7 @@ pub(crate) fn chunk_casts(group: u8, preset: crate::quality::Preset, real_sky: b
         crate::road_view::LAYER_WATER
         | crate::structures_view::LAYER_LIGHTS
         | crate::road_view::LAYER_VERGE
+        | crate::road_view::LAYER_MINOR
         | crate::scenery_view::LAYER_MASONRY => false,
         _ => true,
     }

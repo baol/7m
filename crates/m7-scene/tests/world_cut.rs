@@ -97,3 +97,18 @@ fn check(whole: &Scene, bytes: &[u8], at_least: usize) {
     }
     assert_eq!(differ, 0);
 }
+
+/// The shipped scenes (format v9, no world records) read and are written back byte for
+/// byte: the world records' version 10 leaves them as they are.
+#[test]
+fn shipped_scenes_write_back_byte_for_byte() {
+    for file in ["tusa-cefalu.m7scene", "busa.m7scene"] {
+        let Some((s, b)) = load(file) else {
+            eprintln!("{file} not found: skipped");
+            continue;
+        };
+        assert_eq!(u32::from_le_bytes(b[8..12].try_into().unwrap()), m7_scene::format::PLAIN_VERSION, "{file}");
+        assert!(s.world.is_empty(), "{file}");
+        assert!(s.to_bytes() == b, "{file}: not written back byte for byte");
+    }
+}
