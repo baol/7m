@@ -145,3 +145,7 @@ on other machines, needs testers, and the manual says which wheels have been tri
 - Which features of the `windows` crate DirectInput needs, and the MinGW cross-build.
 - The Mac's own force-feedback framework for class-compliant wheels (stage 5).
 - How shared profiles reach the project (a pull request or an attached file).
+- Where the Linux and Windows backends live in the end. `evdev.rs` and `dinput.rs`
+  (stages 3 and 4) take only the trait's types and name nothing of the game, so that
+  once each has driven a real wheel they can become a crate of their own or a proposal
+  to the input library the game's engine uses, which today offers rumble only.
