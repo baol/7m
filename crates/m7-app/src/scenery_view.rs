@@ -350,6 +350,7 @@ fn building_details(bld: &mut MeshBuilder, b: &Building, core_at: Option<P2>, t:
         // front edge. (Sizes estimated: a shop-front lean-to, its front a head height over
         // the street.)
         let (cy0, cy1, depth) = (y0 + 3.0, y0 + 2.5, 3.0);
+        // (the canopy's thickness: mats on battens, an estimate)
         let thick = 0.08;
         let below = |u: f64| at(u, 1.0, cy0 - 3.0);
         let above = |u: f64| at(u, 1.0, cy0 + 3.0);
@@ -364,6 +365,7 @@ fn building_details(bld: &mut MeshBuilder, b: &Building, core_at: Option<P2>, t:
                 bld.colour = shade(c, 0.8);
                 for k in 1..m {
                     let u = u0 + (u1 - u0) * k as f64 / m as f64;
+                    // (a seam 0.12 m wide in all, an estimate: a mat's bound edge)
                     let w = 0.06 / len;
                     let lift = 0.01;
                     bld.quad(at(u - w, 0.0, cy0 + lift), at(u + w, 0.0, cy0 + lift), at(u + w, depth, cy1 + lift), at(u - w, depth, cy1 + lift), Some(below(u)));
@@ -379,6 +381,7 @@ fn building_details(bld: &mut MeshBuilder, b: &Building, core_at: Option<P2>, t:
         // beam along their tops.
         bld.colour = [0.36, 0.28, 0.20, 1.0];
         let top = cy1 - thick;
+        // (the beam's depth, an estimate: a 14 cm timber over a 3-4 m span between posts)
         let beam = 0.14;
         for k in 0..4 {
             let u = 0.06 + 0.88 * k as f64 / 3.0;
@@ -2514,6 +2517,10 @@ fn prop_mesh(b: &mut MeshBuilder, p: &Prop, name: Option<&str>) {
         b.cuboid(end - Vec3::Y * 0.21, Vec3::new(0.28, 0.02, 0.13), rot);
         return;
     }
+    // (a kind this build does not know, from a later bake: nothing, not a bare pole)
+    if !matches!(p.kind, prop::STOP | prop::GIVE_WAY | prop::SPEED_LIMIT | prop::NO_EXIT | prop::CROSSING) {
+        return;
+    }
     // Pole, then the panel 1.9 m up (centre), back plate in grey.
     let h = 1.9;
     let pole_off = -f * 0.04;
@@ -2592,7 +2599,7 @@ fn prop_mesh(b: &mut MeshBuilder, p: &Prop, name: Option<&str>) {
             b.colour = DARK;
             plate(b, c, f, &rect(-0.025, -0.13, 0.025, 0.04), 0.012);
         }
-        // (a sign of a kind added later: its post alone)
+        // (none: the kinds above only)
         _ => {}
     }
 }
