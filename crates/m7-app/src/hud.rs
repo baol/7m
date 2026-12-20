@@ -2,7 +2,6 @@
 //! slip, frame twist, pedal and steering bars, status line, FPS / physics-rate readout and
 //! the live-tuning toasts and the replay tag (the key help is `help`).
 
-use crate::camera::CamState;
 use crate::car_view::ViewSettings;
 use crate::{PhysRate, SimRes, UiFlags};
 use bevy::prelude::*;
@@ -13,7 +12,7 @@ impl Plugin for HudPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(Startup, spawn_hud).add_systems(
             Update,
-            (respawn_dials, update_hud, update_control_hud)
+            (respawn_dials, update_hud, update_panel, update_control_hud)
                 .chain()
                 .in_set(crate::Stage::Hud),
         );
@@ -68,6 +67,15 @@ enum PedalBar {
 struct SteerBar;
 #[derive(Component)]
 struct TwistText;
+/// The g-g diagram's numbers under it.
+#[derive(Component)]
+struct GgText;
+/// The ground under tyre `i`, under its bar.
+#[derive(Component)]
+struct GroundText(usize);
+/// The body slip angle and the yaw rate.
+#[derive(Component)]
+struct DriftText;
 #[derive(Component)]
 struct FpsText;
 #[derive(Component)]
@@ -260,7 +268,12 @@ struct Speedo;
 #[derive(Component)]
 struct SpeedNeedle;
 
-fn spawn_hud(mut commands: Commands, minimap: Option<Res<crate::minimap::MinimapImage>>) {
+fn spawn_hud(
+    mut commands: Commands,
+    minimap: Option<Res<crate::minimap::MinimapImage>>,
+    mut images: ResMut<Assets<Image>>,
+) {
+    let needle = images.add(crate::minimap::needle_image());
     // Bottom-left: speedometer and rev counter side by side, as on the car's dash (the
     // start car's scales, the roadster's; `respawn_dials` changes them with the car).
     let dials = crate::cars::CarKind::default().dials();
@@ -281,7 +294,7 @@ fn spawn_hud(mut commands: Commands, minimap: Option<Res<crate::minimap::Minimap
             HudRoot::Dials,
         ))
         .with_children(|p| spawn_dials(p, &dials));
-    spawn_rest(&mut commands, minimap.as_deref());
+    spawn_rest(&mut commands, minimap.as_deref(), &needle);
 }
 
 /// The speedometer and the rev counter with a car's scales.
@@ -339,7 +352,7 @@ fn spawn_dials(p: &mut ChildSpawnerCommands, dials: &crate::cars::Dials) {
     }
 }
 
-fn spawn_rest(commands: &mut Commands, minimap: Option<&crate::minimap::MinimapImage>) {
+fn spawn_rest(commands: &mut Commands, minimap: Option<&crate::minimap::MinimapImage>, needle: &Handle<Image>) {
     let white = Color::srgb(0.95, 0.95, 0.97);
     let dim = Color::srgb(0.7, 0.72, 0.8);
     // Bottom-centre: pedals and steering.
@@ -532,7 +545,7 @@ fn spawn_rest(commands: &mut Commands, minimap: Option<&crate::minimap::MinimapI
                         GgDot,
                     ));
                 });
-                c.spawn(text("g-g  (accel up, right = right)", 11.0, dim));
+                c.spawn((text("lat +0.00  long +0.00 g", 11.0, dim), GgText));
             });
             // Tyre loads in car layout.
             p.spawn(Node {
@@ -544,7 +557,7 @@ fn spawn_rest(commands: &mut Commands, minimap: Option<&crate::minimap::MinimapI
             .with_children(|c| {
                 for row in [[0usize, 1], [2, 3]] {
                     c.spawn(Node {
-                        column_gap: px(16),
+                        column_gap: px(6),
                         ..default()
                     })
                     .with_children(|r| {
@@ -577,11 +590,22 @@ fn spawn_rest(commands: &mut Commands, minimap: Option<&crate::minimap::MinimapI
                                     ));
                                 });
                                 cell.spawn(text(["FL", "FR", "RL", "RR"][i], 11.0, dim));
+                                cell.spawn((
+                                    Node {
+                                        min_width: px(50),
+                                        justify_content: JustifyContent::Center,
+                                        ..default()
+                                    },
+                                    text("", 10.0, dim),
+                                    TextLayout::justify(Justify::Center),
+                                    GroundText(i),
+                                ));
                             });
                         }
                     });
                 }
-                c.spawn((text("twist 0.00 deg", 13.0, white), TwistText));
+                c.spawn((text("drift +0 deg  yaw +0 deg/s", 12.0, white), DriftText));
+                c.spawn((text("twist 0.00 deg", 12.0, white), TwistText));
             });
         });
 
@@ -655,6 +679,33 @@ fn spawn_rest(commands: &mut Commands, minimap: Option<&crate::minimap::MinimapI
                                 },
                                 ImageNode::new(img.0.clone()),
                                 crate::minimap::MinimapView,
+                            ));
+                            // The compass in the bottom-right corner: a needle,
+                            // red to the north (turned by `minimap::follow`).
+                            let c = crate::minimap::COMPASS_SIZE;
+                            f.spawn((
+                                Node {
+                                    position_type: PositionType::Absolute,
+                                    right: px(6),
+                                    bottom: px(6),
+                                    width: px(c),
+                                    height: px(c),
+                                    border: UiRect::all(px(1)),
+                                    border_radius: BorderRadius::MAX,
+                                    ..default()
+                                },
+                                BackgroundColor(Color::srgba(0.05, 0.06, 0.10, 0.85)),
+                                BorderColor::all(Color::srgba(1.0, 1.0, 1.0, 0.35)),
+                                children![(
+                                    Node {
+                                        width: percent(100),
+                                        height: percent(100),
+                                        ..default()
+                                    },
+                                    ImageNode::new(needle.clone()),
+                                    UiTransform::default(),
+                                    crate::minimap::MinimapCompass,
+                                )],
                             ));
                         });
                     }
@@ -752,6 +803,9 @@ struct Shown {
     slide: bool,
     contact: bool,
     scrape: bool,
+    /// Body slip angle [deg] and yaw rate [deg/s].
+    beta: f32,
+    yaw: f32,
 }
 
 impl Shown {
@@ -775,6 +829,11 @@ impl Shown {
             slide: rear_sliding(crate::ffb::rear_slip(t).0, speed_h),
             contact: s.stats.active > 0,
             scrape: t.underbody_force > SCRAPE_N,
+            beta: {
+                let vb = s.car.chassis_pose().rotation.inverse() * vel;
+                crate::telemetry::body_slip_deg(vb.x, vb.z) as f32
+            },
+            yaw: t.yaw_rate.to_degrees() as f32,
         }
     }
 
@@ -797,6 +856,8 @@ impl Shown {
             slide: v.sliding,
             contact: c[ch::CONTACT] > 0.5,
             scrape: c[ch::UNDERBODY] as f64 > SCRAPE_N,
+            beta: c[ch::BETA],
+            yaw: c[ch::YAW],
         }
     }
 }
@@ -836,33 +897,269 @@ pub fn input_label(active: &str, touch: bool, overlay: bool) -> String {
     }
 }
 
-/// The end of the status line: the help key on the PC; nothing on the touch layer, where
-/// the help is the menu's Help row.
-pub fn help_hint(touch: bool) -> &'static str {
-    if touch {
-        ""
-    } else {
-        " | H help"
+/// What the status line names, gathered from the car's descriptor, the sim and the input
+/// (`status_line` words it). Every car alike: what a car shows comes from its descriptor
+/// (its name, its engines, its options' roles, a transfer case).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Status {
+    /// The car's name (`CarDef::label`).
+    pub car: &'static str,
+    /// The engine fitted, and its key's hint where the car has more than one (" (E)").
+    pub engine: String,
+    pub engine_key: String,
+    /// The car's options that matter while driving it (`Role::status_word`), in the
+    /// descriptor's order: the word, the choice and a key's hint (the roof's).
+    pub options: Vec<(&'static str, String, String)>,
+    /// The 4x4 lever, engaged or not (None: no transfer case), and its key's hint.
+    pub transfer: Option<bool>,
+    pub transfer_key: String,
+    /// The input in use (`input_label`) with the wheel's force feedback (" FFB on").
+    pub input: String,
+    /// The input aids (None: driving with a wheel, which has none).
+    pub aids: Option<bool>,
+    /// What is not at its default (`changed_items`; empty: everything is).
+    pub changed: Vec<String>,
+    pub paused: bool,
+    pub contact: bool,
+    pub scrape: bool,
+    pub slide: bool,
+    /// The touch layer: no keys to hint at, the help is the menu's.
+    pub touch: bool,
+}
+
+/// The car's part of the status line, from its descriptor: its name, the engine (with
+/// its key where it has more than one), the options that matter while driving it, the 4x4
+/// lever; `key` gives an action's key hint (" (L)"). The rest is left empty.
+pub fn car_status(s: &crate::sim::Sim, key: &dyn Fn(crate::keymap::Action) -> String, touch: bool) -> Status {
+    use crate::cars::options;
+    let options = s
+        .kind
+        .def()
+        .options
+        .iter()
+        .enumerate()
+        .filter_map(|(i, o)| {
+            let word = o.role.status_word()?;
+            let choice = options::current(s, i)?;
+            let name = options::choices(s, i).into_iter().nth(choice)?.0;
+            // (The roof moves on the car's own control.)
+            let k = if o.role == options::Role::Roof {
+                key(crate::keymap::Action::CarControl)
+            } else {
+                String::new()
+            };
+            Some((word, name, k))
+        })
+        .collect();
+    Status {
+        car: s.kind.label(),
+        engine: s.car.params().engine.name.to_string(),
+        // (The engine key only where there is a swap.)
+        engine_key: if s.kind.engine_swap() {
+            key(crate::keymap::Action::Engine)
+        } else {
+            String::new()
+        },
+        options,
+        transfer: s.kind.has_transfer().then(|| s.car.transfer_engaged()),
+        transfer_key: key(crate::keymap::Action::CarControl),
+        input: String::new(),
+        aids: None,
+        changed: vec![],
+        paused: false,
+        contact: false,
+        scrape: false,
+        slide: false,
+        touch,
     }
 }
 
-/// A key's hint on the status line (" (L)"): on the PC only. The touch layer's controls are
-/// buttons and the menu, so no keyboard letter is shown there.
-pub fn key_hint(touch: bool, hint: String) -> String {
-    if touch {
-        String::new()
-    } else {
-        hint
+/// The status line: the car and its engine, the options that matter for it, the input
+/// and the aids, what is not at its default, the warnings, and the help key (on the PC).
+pub fn status_line(s: &Status) -> String {
+    let key = |h: &str| if s.touch { String::new() } else { h.to_string() };
+    let mut p = vec![s.car.to_string(), format!("{}{}", s.engine, key(&s.engine_key))];
+    for (word, choice, k) in &s.options {
+        p.push(format!("{word} {choice}{}", key(k)));
+    }
+    if let Some(t) = s.transfer {
+        p.push(format!("4x4 {}{}", if t { "in" } else { "out" }, key(&s.transfer_key)));
+    }
+    p.push(s.input.clone());
+    if let Some(a) = s.aids {
+        p.push(format!("aids {}", if a { "ON" } else { "OFF" }));
+    }
+    if !s.changed.is_empty() {
+        p.push(format!("changed: {}", s.changed.join(", ")));
+    }
+    for (on, tag) in [
+        (s.paused, "PAUSED"),
+        (s.contact, "CONTACT"),
+        (s.scrape, "SCRAPE"),
+        (s.slide, "SLIDE"),
+    ] {
+        if on {
+            p.push(tag.to_string());
+        }
+    }
+    if !s.touch {
+        p.push("H help".to_string());
+    }
+    p.join(" | ")
+}
+
+/// What is not at its default, for the status line's "changed:" item: the setup's values
+/// changed from the car's defaults (as the drawer's "Changed from default" lists them),
+/// and on the PC the frame-flex exaggeration and the body view (the touch layer has no
+/// control for either).
+pub fn changed_items(setup: usize, exaggeration: f64, body: crate::car_view::BodyMode, touch: bool) -> Vec<String> {
+    let mut v = vec![];
+    match setup {
+        0 => {}
+        1 => v.push("1 setup value".to_string()),
+        n => v.push(format!("{n} setup values")),
+    }
+    if !touch {
+        if exaggeration > 1.5 {
+            v.push(format!("flex x{exaggeration:.0}"));
+        }
+        if body != crate::car_view::BodyMode::Solid {
+            v.push(format!("body {}", body.label()));
+        }
+    }
+    v
+}
+
+/// The setup's values changed from the car's defaults, counted again only when one of
+/// them changes (the count asks for the car's factory parameters).
+#[derive(Default)]
+struct SetupChanged {
+    kind: Option<crate::cars::CarKind>,
+    values: Vec<f64>,
+    count: usize,
+}
+
+impl SetupChanged {
+    fn count(&mut self, kind: crate::cars::CarKind, p: &m7_physics::CarParams) -> usize {
+        let values: Vec<f64> = crate::tuning::for_car(kind, p).map(|(_, t)| (t.get)(p)).collect();
+        if self.kind != Some(kind) || self.values != values {
+            let def = crate::control::defaults(kind, p);
+            self.count = crate::tuning::for_car(kind, p)
+                .filter(|(_, t)| crate::control::differs(t, p, def.of(t)))
+                .count();
+            self.kind = Some(kind);
+            self.values = values;
+        }
+        self.count
     }
 }
 
-/// The frame-twist exaggeration and the body view on the status line: on the PC, where
-/// keys set them; left out on the touch layer, which has no control for either.
-pub fn flex_body(touch: bool, exaggeration: f64, body: &str) -> String {
-    if touch {
-        String::new()
-    } else {
-        format!(" | flex x{exaggeration:.0} | body {body}")
+/// Where the world scene's bricks come from (`world_fetch::source`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WorldSource {
+    /// Over the network.
+    Online,
+    /// A folder on this computer.
+    Folder,
+    /// None set.
+    None,
+}
+
+/// Where the scene being driven comes from, for the readout under the frame rate.
+#[derive(Clone, Debug, PartialEq)]
+pub enum SceneFrom {
+    /// A baked scene file: its format version and the release's scene pack it is (None:
+    /// not the pack's file, a bake of one's own).
+    File { format: u32, pack: Option<u32> },
+    /// The world scene's bricks: their format's folder ("v10"), where they come from and
+    /// whether a list of them was taken from the cache because the network did not answer.
+    World {
+        format: String,
+        source: WorldSource,
+        stale: bool,
+    },
+}
+
+/// The scene readout's line: "tusa-cefalu | pack 5 | format v9", "tusa-cefalu | own bake
+/// | format v10", "world | online | format v10".
+pub fn scene_label(key: &str, from: &SceneFrom) -> String {
+    match from {
+        SceneFrom::File { format, pack } => format!(
+            "{key} | {} | format v{format}",
+            match pack {
+                Some(n) => format!("pack {n}"),
+                None => "own bake".to_string(),
+            }
+        ),
+        SceneFrom::World { format, source, stale } => format!(
+            "{key} | {} | format {format}",
+            match (source, stale) {
+                (WorldSource::Online, false) => "online",
+                (WorldSource::Online, true) => "offline: cached copy",
+                (WorldSource::Folder, _) => "from a folder",
+                (WorldSource::None, _) => "no source",
+            }
+        ),
+    }
+}
+
+/// The scene readout's line, worked out again only when the scene or its file changes or,
+/// on the world scene, once a second (whether the network answered: `out_of_date` takes the
+/// fetcher's lock, which a download holds while it trims the cache).
+#[derive(Default)]
+pub struct SceneLine {
+    /// (the scene, its file's id, when it was asked)
+    key: Option<(crate::scene::SceneId, crate::scene::FileId)>,
+    asked: Option<bevy::platform::time::Instant>,
+    source: Option<WorldSource>,
+    line: Option<String>,
+}
+
+impl SceneLine {
+    fn get(&mut self, s: &crate::sim::Sim) -> Option<&str> {
+        use crate::scene::SceneId;
+        let key = (s.scene, s.road.as_ref().map(|r| r.file).unwrap_or_default());
+        let world = s.scene == SceneId::World;
+        let stale = self.asked.is_none_or(|t| world && t.elapsed().as_secs_f32() >= 1.0);
+        if self.key != Some(key) || stale {
+            let from = match (s.scene, &s.road) {
+                (SceneId::World, _) => Some(SceneFrom::World {
+                    format: m7_scene::world::version_folder(),
+                    source: *self.source.get_or_insert_with(world_source_now),
+                    stale: crate::world_fetch::out_of_date(),
+                }),
+                (_, Some(r)) => {
+                    let name = r.path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+                    Some(SceneFrom::File {
+                        format: r.file.format,
+                        pack: crate::scene::release_pack(name, r.file.sum),
+                    })
+                }
+                (_, None) => None,
+            };
+            self.line = from.map(|f| scene_label(&ascii(s.scene.key()), &f));
+            self.key = Some(key);
+            self.asked = Some(bevy::platform::time::Instant::now());
+        }
+        self.line.as_deref()
+    }
+}
+
+/// Where the world's bricks come from this run (asked once: it reads the command line, the
+/// environment and the disk).
+fn world_source_now() -> WorldSource {
+    match crate::world_fetch::source() {
+        Some(crate::world_fetch::Source::Http(_)) => WorldSource::Online,
+        Some(crate::world_fetch::Source::Folder(_)) => WorldSource::Folder,
+        None => WorldSource::None,
+    }
+}
+
+/// Write a HUD text only when it changes, so a text that holds still is not laid out
+/// again.
+fn put(t: &mut Mut<Text>, s: String) {
+    if t.0 != s {
+        t.0 = s;
     }
 }
 
@@ -880,7 +1177,6 @@ fn update_hud(
     rate: Res<PhysRate>,
     flags: Res<UiFlags>,
     view: Res<ViewSettings>,
-    cam: Res<CamState>,
     wheel: Res<crate::wheel::WheelState>,
     rewind: Res<crate::telemetry::Rewind>,
     // (The touch layer's switches and its help picture's pause: not there in a bare test
@@ -890,6 +1186,8 @@ fn update_hud(
     touch_menu: Option<Res<crate::touch_menu::TouchMenu>>,
     // ("Who's driving?" pauses too: no replay was asked for.)
     prompt: Option<Res<crate::name_prompt::NamePrompt>>,
+    mut setup_changed: Local<SetupChanged>,
+    mut scene_line: Local<SceneLine>,
     mut q_needle: Query<&mut UiTransform, (With<Needle>, Without<SpeedNeedle>)>,
     mut q_speed_needle: Query<&mut UiTransform, (With<SpeedNeedle>, Without<Needle>)>,
     mut q_text: ParamSet<(
@@ -930,90 +1228,60 @@ fn update_hud(
         g => g.to_string(),
     };
     for mut x in &mut q_text.p0() {
-        x.0 = gear.clone();
+        put(&mut x, gear.clone());
     }
     for mut x in &mut q_text.p1() {
-        x.0 = format!("{:.0}", v.speed_kmh);
+        put(&mut x, format!("{:.0}", v.speed_kmh));
     }
     for mut x in &mut q_text.p2() {
-        x.0 = format!("{:>4.0} rpm", v.rpm);
+        put(&mut x, format!("{:>4.0} rpm", v.rpm));
     }
     for mut x in &mut q_text.p3() {
-        x.0 = format!("frame twist {:+.3} deg", v.twist);
+        put(&mut x, format!("frame twist {:+.3} deg", v.twist));
     }
     for mut x in &mut q_text.p4() {
-        x.0 = format!(
-            "{:.0} fps | physics {:.0} Hz ({:.2}x real time)",
-            rate.fps,
-            rate.hz,
-            rate.hz / 1000.0
-        );
-        // Road scenes: the scene, where the car is and what lies ahead (the HUD font has
-        // ASCII only).
+        let mut fps = format!("{:.0} fps | physics {:.0} Hz", rate.fps, rate.hz);
+        // Scenes from a file or the bricks: the scene and where it comes from; road scenes:
+        // where the car is and what lies ahead (the HUD font has ASCII only).
+        if let Some(l) = scene_line.get(s) {
+            fps = format!("{fps}\n{l}");
+        }
         if let Some(r) = s.route_readout() {
             // (Cut short with an ellipsis so it stays on one line in a narrow window.)
-            let mut line = format!("{} | {}", ascii(s.scene.key()), ascii(&r));
+            let mut line = ascii(&r);
             if line.len() > 72 {
                 line.truncate(69);
                 line.push_str("...");
             }
-            x.0 = format!("{}\n{line}", x.0);
+            fps = format!("{fps}\n{line}");
         }
+        put(&mut x, fps);
     }
+    let key = |a| wheel.keys.hint(a);
+    let with_wheel = wheel.active.starts_with("wheel");
+    let status = Status {
+        input: format!(
+            "{}{}",
+            input_label(&wheel.active, on_touch, overlay),
+            wheel.ffb_label
+        ),
+        aids: (!with_wheel).then_some(s.shaper.traction_aid),
+        changed: changed_items(
+            setup_changed.count(s.kind, s.car.params()),
+            view.exaggeration(),
+            view.body_mode,
+            on_touch,
+        ),
+        // Paused = replaying: the REPLAY tag says it.
+        paused: flags.paused && !rewind.active,
+        contact: v.contact,
+        scrape: v.scrape,
+        slide: v.slide,
+        ..car_status(&s, &key, on_touch)
+    };
+    let line = status_line(&status);
     for mut x in &mut q_text.p5() {
-        x.0 = format!(
-            "{}{}{}{} | cam {}{} | input {}, aids {}{}{}{}{}{}",
-            s.car.params().engine.name,
-            // (The engine key only where there is a swap; the 4x4 lever where there is one.)
-            if s.kind.engine_swap() {
-                key_hint(on_touch, wheel.keys.hint(crate::keymap::Action::Engine))
-            } else {
-                String::new()
-            },
-            if s.kind.has_transfer() {
-                format!(
-                    " | 4x4 {}{}",
-                    if s.car.transfer_engaged() { "in" } else { "out" },
-                    key_hint(on_touch, wheel.keys.hint(crate::keymap::Action::CarControl))
-                )
-            } else {
-                String::new()
-            },
-            // (A roof that opens: the fabric roof on the city car.)
-            if let Some(open) = crate::cars::options::roof_open(s.kind) {
-                format!(
-                    " | roof {}{}",
-                    if open { "open" } else { "closed" },
-                    key_hint(on_touch, wheel.keys.hint(crate::keymap::Action::CarControl))
-                )
-            } else {
-                String::new()
-            },
-            cam.mode.label(),
-            flex_body(on_touch, view.exaggeration(), view.body_mode.label()),
-            format!(
-                "{}{}",
-                input_label(&wheel.active, on_touch, overlay),
-                wheel.ffb_label
-            ),
-            if wheel.active.starts_with("wheel") {
-                "n/a"
-            } else if s.shaper.traction_aid {
-                "on"
-            } else {
-                "off"
-            },
-            // Paused = replaying: the REPLAY tag says it.
-            if flags.paused && !rewind.active {
-                " | PAUSED"
-            } else {
-                ""
-            },
-            if v.contact { " | CONTACT" } else { "" },
-            if v.scrape { " | SCRAPE" } else { "" },
-            if v.slide { " | SLIDE" } else { "" },
-            help_hint(on_touch),
-        );
+        put(&mut x, line.clone());
     }
     for mut n in &mut q_nodes.p0() {
         let gx = (v.lat_g / 1.5).clamp(-1.0, 1.0);
@@ -1161,6 +1429,88 @@ impl RefusalShown {
             refusal_note(code)
         } else {
             None
+        }
+    }
+}
+
+/// The g-g diagram's numbers ("lat +0.82  long -0.40 g").
+pub fn gg_text(lat_g: f32, long_g: f32) -> String {
+    format!(
+        "lat {:+.2}  long {:+.2} g",
+        unsigned_zero(lat_g, 100.0),
+        unsigned_zero(long_g, 100.0)
+    )
+}
+
+/// `x` rounded to 1/`per`, with no minus on a zero (adding +0 turns -0 into +0).
+fn unsigned_zero(x: f32, per: f32) -> f32 {
+    (x * per).round() / per + 0.0
+}
+
+/// The body slip angle and the yaw rate under the tyres ("drift +12 deg  yaw -35 deg/s").
+pub fn drift_text(beta_deg: f32, yaw_deg_s: f32) -> String {
+    format!(
+        // (padded to a fixed width, so the panel keeps its size as the figures change)
+        "drift {:+4.0} deg  yaw {:+4.0} deg/s",
+        unsigned_zero(beta_deg, 1.0),
+        unsigned_zero(yaw_deg_s, 1.0)
+    )
+}
+
+/// The word under a tyre's bar: the ground under it, "air" off the ground.
+pub fn ground_word(feel: crate::feel::Feel, load_n: f32) -> &'static str {
+    if load_n > 0.0 {
+        feel.word()
+    } else {
+        "air"
+    }
+}
+
+/// The bottom right panel's words: the g-g numbers, the ground under each tyre, the body
+/// slip and the yaw rate (live, or the replayed frame while paused).
+fn update_panel(
+    sim: Res<SimRes>,
+    rewind: Res<crate::telemetry::Rewind>,
+    mut q_gg: Query<&mut Text, (With<GgText>, Without<GroundText>, Without<DriftText>)>,
+    mut q_ground: Query<(&GroundText, &mut Text), (Without<GgText>, Without<DriftText>)>,
+    mut q_drift: Query<&mut Text, (With<DriftText>, Without<GgText>, Without<GroundText>)>,
+) {
+    let _t = crate::bench::timer(crate::bench::Slot::Hud);
+    let s = &sim.0;
+    let (v, replay) = match rewind.shown() {
+        Some(r) => (Shown::replay(r), Some(r)),
+        None => (Shown::live(s), None),
+    };
+    for mut x in &mut q_gg {
+        put(&mut x, gg_text(v.lat_g, v.long_g));
+    }
+    for mut x in &mut q_drift {
+        put(&mut x, drift_text(v.beta, v.yaw));
+    }
+    if q_ground.is_empty() {
+        return;
+    }
+    let p = s.car.params();
+    let t = s.car.telemetry();
+    for (g, mut x) in &mut q_ground {
+        let i = g.0;
+        let [cx, cy, cz] = match replay {
+            Some(r) => r.wheel_contact(
+                i,
+                if i < 2 {
+                    p.tyre_front.radius
+                } else {
+                    p.tyre_rear.radius
+                },
+            ),
+            None => {
+                let c = t.wheels[i].contact;
+                [c.x, c.y, c.z]
+            }
+        };
+        let word = ground_word(crate::feel::at(s, cx, cz, cy), v.fz[i]);
+        if x.0 != word {
+            x.0 = word.to_string();
         }
     }
 }
@@ -1405,13 +1755,12 @@ mod tests {
     }
 
     #[test]
-    fn status_line_input_on_the_pc_is_unchanged() {
+    fn status_line_input_on_the_pc_is_the_device() {
         for a in ["keyboard", "pad", "touch", "wheel (G29)"] {
             for overlay in [false, true] {
                 assert_eq!(input_label(a, false, overlay), a);
             }
         }
-        assert_eq!(help_hint(false), " | H help");
     }
 
     #[test]
@@ -1424,23 +1773,222 @@ mod tests {
         assert_eq!(input_label("pad", true, false), "controller");
         assert_eq!(input_label("keyboard", true, false), "keyboard");
         assert_eq!(input_label("wheel (G29)", true, true), "wheel (G29)");
-        assert_eq!(help_hint(true), "", "no H key on the touch layer");
+    }
+
+    /// The status line of car `kind` as it starts, on the PC with the default keys and the
+    /// keyboard, aids on, nothing changed (`touch`: on the touch layer).
+    fn usual(kind: crate::cars::CarKind, touch: bool) -> String {
+        let mut sim = crate::sim::Sim::new();
+        sim.set_car(kind);
+        let keys = crate::keymap::KeyMap::default();
+        let key = |a| keys.hint(a);
+        status_line(&Status {
+            input: if touch { "touch" } else { "keyboard" }.into(),
+            aids: Some(true),
+            ..car_status(&sim, &key, touch)
+        })
     }
 
     #[test]
-    fn status_line_keys_and_flex_on_the_pc_are_unchanged() {
-        assert_eq!(key_hint(false, " (L)".into()), " (L)");
-        assert_eq!(key_hint(false, String::new()), "");
-        assert_eq!(flex_body(false, 25.0, "solid"), " | flex x25 | body solid");
-        assert_eq!(flex_body(false, 1.4, "frame"), " | flex x1 | body frame");
+    fn status_line_of_every_car_names_it_and_its_engine() {
+        for k in crate::cars::CarKind::ALL {
+            let sim = {
+                let mut s = crate::sim::Sim::new();
+                s.set_car(k);
+                s
+            };
+            let line = usual(k, false);
+            let parts: Vec<&str> = line.split(" | ").collect();
+            assert_eq!(parts[0], k.label(), "{line}");
+            assert!(parts[1].starts_with(sim.car.params().engine.name), "{line}");
+            assert_eq!(k.engine_swap(), parts[1].ends_with(')'), "engine key only with a swap: {line}");
+            assert_eq!(k.has_transfer(), line.contains("| 4x4 "), "{line}");
+            assert!(line.ends_with("| keyboard | aids ON | H help"), "{line}");
+            for o in k.def().options {
+                if let Some(w) = o.role.status_word() {
+                    assert!(line.contains(&format!("| {w} ")), "{w} missing: {line}");
+                }
+            }
+            assert!(!line.contains("cam") && !line.contains("flex") && !line.contains("body"), "{line}");
+            assert!(line.is_ascii(), "{line}");
+        }
     }
 
     #[test]
-    fn status_line_on_the_touch_layer_has_no_keys_and_no_flex() {
-        // (No keyboard letters there; no control for the twist view or the body view.)
-        assert_eq!(key_hint(true, " (L)".into()), "");
-        assert_eq!(key_hint(true, " (J)".into()), "");
-        assert_eq!(flex_body(true, 25.0, "solid"), "");
+    fn status_line_on_the_touch_layer_has_no_keys() {
+        for k in crate::cars::CarKind::ALL {
+            let line = usual(k, true);
+            assert!(!line.contains('('), "no key hints: {line}");
+            assert!(!line.contains("H help"), "{line}");
+            assert!(line.ends_with("| touch | aids ON"), "{line}");
+        }
+    }
+
+    #[test]
+    fn status_line_items_per_state() {
+        let base = Status {
+            car: "roadster",
+            engine: "1.6 sixteen-valve".into(),
+            engine_key: String::new(),
+            options: vec![],
+            transfer: None,
+            transfer_key: " (X)".into(),
+            input: "keyboard".into(),
+            aids: Some(true),
+            changed: vec![],
+            paused: false,
+            contact: false,
+            scrape: false,
+            slide: false,
+            touch: false,
+        };
+        assert_eq!(status_line(&base), "roadster | 1.6 sixteen-valve | keyboard | aids ON | H help");
+        let off = Status { aids: Some(false), ..base.clone() };
+        assert!(status_line(&off).contains("| aids OFF |"));
+        // A wheel has no aids: the item is left out.
+        let wheel = Status { input: "wheel (G29) FFB on".into(), aids: None, ..base.clone() };
+        assert_eq!(status_line(&wheel), "roadster | 1.6 sixteen-valve | wheel (G29) FFB on | H help");
+        let four = Status { transfer: Some(true), ..base.clone() };
+        assert!(status_line(&four).contains("| 4x4 in (X) |"));
+        let four = Status { transfer: Some(false), touch: true, ..base.clone() };
+        assert!(status_line(&four).contains("| 4x4 out |"));
+        let opts = Status {
+            options: vec![("tyres", "slick".into(), String::new()), ("roof", "open".into(), " (X)".into())],
+            ..base.clone()
+        };
+        assert!(status_line(&opts).contains("| tyres slick | roof open (X) |"));
+        let changed = Status { changed: vec!["3 setup values".into(), "flex x20".into()], ..base.clone() };
+        assert!(status_line(&changed).contains("| changed: 3 setup values, flex x20 |"));
+        // The warnings in a fixed order, before the help key.
+        let all = Status { paused: true, contact: true, scrape: true, slide: true, ..base.clone() };
+        assert!(status_line(&all).ends_with("| PAUSED | CONTACT | SCRAPE | SLIDE | H help"));
+    }
+
+    #[test]
+    fn changed_items_name_what_is_not_default() {
+        use crate::car_view::BodyMode;
+        let solid = BodyMode::default();
+        let one = crate::car_view::ViewSettings::default().exaggeration();
+        assert!(changed_items(0, one, solid, false).is_empty());
+        assert_eq!(changed_items(1, one, solid, false), ["1 setup value"]);
+        assert_eq!(changed_items(4, one, solid, false), ["4 setup values"]);
+        let flex = changed_items(0, 20.0, solid, false);
+        assert_eq!(flex, ["flex x20"]);
+        // The touch layer has no control for the twist view or the body.
+        assert!(changed_items(0, 20.0, solid, true).is_empty());
+    }
+
+    #[test]
+    fn panel_texts() {
+        assert_eq!(gg_text(0.213, -0.05), "lat +0.21  long -0.05 g");
+        assert_eq!(gg_text(-0.001, 0.004), "lat +0.00  long +0.00 g", "no minus on zero");
+        assert_eq!(drift_text(-0.4, 9.2), "drift   +0 deg  yaw   +9 deg/s", "no minus on zero");
+        assert_eq!(drift_text(-12.6, -30.0), "drift  -13 deg  yaw  -30 deg/s");
+        assert_eq!(drift_text(0.0, 0.0).len(), drift_text(-180.0, -250.0).len(), "one width");
+        assert_eq!(ground_word(crate::feel::Feel::Gravel, 2500.0), "gravel");
+        assert_eq!(ground_word(crate::feel::Feel::Rubber, 0.0), "air");
+    }
+
+    #[test]
+    fn scene_labels() {
+        let pack = SceneFrom::File { format: 9, pack: Some(5) };
+        assert_eq!(scene_label("tusa-cefalu", &pack), "tusa-cefalu | pack 5 | format v9");
+        let own = SceneFrom::File { format: 10, pack: None };
+        assert_eq!(scene_label("busa", &own), "busa | own bake | format v10");
+        let w = |source, stale| SceneFrom::World { format: "v10".into(), source, stale };
+        assert_eq!(scene_label("world", &w(WorldSource::Online, false)), "world | online | format v10");
+        assert_eq!(scene_label("world", &w(WorldSource::Online, true)), "world | offline: cached copy | format v10");
+        assert_eq!(scene_label("world", &w(WorldSource::Folder, false)), "world | from a folder | format v10");
+    }
+
+    /// Lines of `text` word-wrapped greedily at `chars` characters (as the HUD's text wraps
+    /// at the window's edge).
+    fn wrapped_lines(text: &str, chars: usize) -> usize {
+        let (mut lines, mut len) = (1, 0);
+        for w in text.split(' ') {
+            let add = if len == 0 { w.len() } else { len + 1 + w.len() };
+            if add > chars && len > 0 {
+                lines += 1;
+                len = w.len();
+            } else {
+                len = add;
+            }
+        }
+        lines
+    }
+
+    /// Characters across a window `w` px wide: the line's 12 px margins, FiraMono at 14 px
+    /// (8.4 px a character, measured from a picture).
+    fn across(w: f32) -> usize {
+        ((w - 24.0) / 8.4) as usize
+    }
+
+    #[test]
+    fn status_line_fits_one_line_at_1280_for_every_car() {
+        for k in crate::cars::CarKind::ALL {
+            let line = usual(k, false);
+            assert_eq!(wrapped_lines(&line, across(1280.0)), 1, "{} chars: {line}", line.len());
+        }
+    }
+
+    #[test]
+    fn the_busiest_status_line_wraps_to_few_lines() {
+        // Every item at once, the longest car's options, a wheel's name and all warnings.
+        for k in crate::cars::CarKind::ALL {
+            let mut sim = crate::sim::Sim::new();
+            sim.set_car(k);
+            let keys = crate::keymap::KeyMap::default();
+            let key = |a| keys.hint(a);
+            let line = status_line(&Status {
+                input: "wheel (Logitech G923 Racing Wheel) FFB on".into(),
+                aids: Some(false),
+                changed: vec!["12 setup values".into(), "flex x20".into(), "body translucent".into()],
+                paused: true,
+                contact: true,
+                scrape: true,
+                slide: true,
+                ..car_status(&sim, &key, false)
+            });
+            assert!(wrapped_lines(&line, across(1280.0)) <= 2, "{line}");
+            assert!(wrapped_lines(&line, across(800.0)) <= 3, "{line}");
+        }
+    }
+
+    #[test]
+    fn scene_pack_found_by_the_files_checksum() {
+        let list = "base = https://example.org/releases/download/scenes-6\n\
+                    fnv1a 5 c52ea8c701ad0ee9  busa.m7scene\n\
+                    fnv1a 6 00000000000000aa  busa.m7scene\n";
+        assert_eq!(crate::scene::pack_of(list, "busa.m7scene", 0xc52e_a8c7_01ad_0ee9), Some(5), "an older pack's file");
+        assert_eq!(crate::scene::pack_of(list, "busa.m7scene", 0xaa), Some(6));
+        assert_eq!(crate::scene::pack_of(list, "busa.m7scene", 1), None, "own bake");
+        assert_eq!(crate::scene::pack_of(list, "tusa-cefalu.m7scene", 0xc52e_a8c7_01ad_0ee9), None);
+        // The list compiled in names every scene file it pins, with the pack it pins: a
+        // rebake that forgets the new lines fails here.
+        let now = crate::scene::pinned_pack(crate::scene::PACK_LIST).expect("a scenes-N base");
+        let pinned: Vec<&str> = crate::scene::PACK_LIST
+            .lines()
+            .filter(|l| l.len() > 66 && l.as_bytes()[64] == b' ' && l.ends_with(".m7scene"))
+            .map(|l| l[66..].trim())
+            .collect();
+        assert!(!pinned.is_empty());
+        for f in pinned {
+            assert!(
+                crate::scene::fnv_lines(crate::scene::PACK_LIST).any(|(n, _, g)| n == now && g == f),
+                "packaging/scenes.txt pins {f} of pack {now} but has no fnv1a {now} line for it"
+            );
+        }
+    }
+
+    #[test]
+    fn scene_file_id_from_bytes() {
+        let mut b = b"M7SCENE\0".to_vec();
+        b.extend_from_slice(&9u32.to_le_bytes());
+        b.extend_from_slice(&[0; 20]);
+        b.extend_from_slice(&0x0102_0304_0506_0708u64.to_le_bytes());
+        let id = crate::scene::FileId::of_bytes(&b);
+        assert_eq!((id.format, id.sum), (9, 0x0102_0304_0506_0708));
+        assert_eq!(crate::scene::FileId::of_bytes(b"short"), Default::default());
     }
 
     #[test]

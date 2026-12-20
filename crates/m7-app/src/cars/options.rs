@@ -56,6 +56,20 @@ pub enum Role {
     Roof,
 }
 
+impl Role {
+    /// The word naming the option on the HUD's status line, for an option that matters
+    /// while driving the car (None: not shown there; the engine has its own place there,
+    /// and the paint is seen).
+    pub fn status_word(self) -> Option<&'static str> {
+        match self {
+            Role::ShiftAssist => Some("gears"),
+            Role::Tyres => Some("tyres"),
+            Role::Roof => Some("roof"),
+            Role::Engine | Role::Paint => None,
+        }
+    }
+}
+
 /// What an option offers.
 #[derive(Clone, Copy, Debug)]
 pub enum Choices {
