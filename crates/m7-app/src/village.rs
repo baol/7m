@@ -623,8 +623,15 @@ fn drive(road: &Arc<RoadScene>, layout: &Layout, sim: &mut Sim, name: &str, path
         );
     }
     let t0 = sim.car.time();
+    // (`VILLAGE_WALL_S=N`: a drive is given up, unfinished, after N s of wall-clock time; a
+    // lane too narrow for the car can keep the planner searching for an hour)
+    let wall = std::env::var("VILLAGE_WALL_S")
+        .ok()
+        .and_then(|v| v.parse::<f64>().ok());
+    let w0 = std::time::Instant::now();
     // (each manoeuvre gives 20 s more, each leg of it 15 s)
     while sim.car.time() - t0 < (t_max + 20.0 * manoeuvres as f64 + 15.0 * legs as f64).min(1200.0)
+        && wall.is_none_or(|w| w0.elapsed().as_secs_f64() < w)
     {
         let cg = sim.car.cg_position();
         // Progress: the nearest path point a little ahead of the last.
@@ -1274,7 +1281,17 @@ fn plans(road: &RoadScene) -> Vec<(String, Path)> {
 }
 
 fn run_all(only: Option<&str>) -> Option<Vec<Run>> {
-    let road = match scene::road(SceneId::TusaCefalu) {
+    run_scene(SceneId::TusaCefalu, only, &|_| true)
+}
+
+/// Every street drive of scene `id` whose path `keep` takes, run on as many threads as
+/// there are cores (up to 10).
+fn run_scene(
+    id: SceneId,
+    only: Option<&str>,
+    keep: &(dyn Fn(&Path) -> bool + Sync),
+) -> Option<Vec<Run>> {
+    let road = match scene::road(id) {
         Ok(r) => r,
         Err(e) => {
             eprintln!("{e}: village drives skipped");
@@ -1288,7 +1305,7 @@ fn run_all(only: Option<&str>) -> Option<Vec<Run>> {
     let layout = Layout::road_scene(&road);
     let plans: Vec<(String, Path)> = plans(&road)
         .into_iter()
-        .filter(|(n, _)| only.is_none_or(|o| n.contains(o)))
+        .filter(|(n, p)| only.is_none_or(|o| n.contains(o)) && keep(p))
         .collect();
     let threads = std::thread::available_parallelism()
         .map_or(4, |n| n.get())
@@ -1299,7 +1316,7 @@ fn run_all(only: Option<&str>) -> Option<Vec<Run>> {
         for _ in 0..threads {
             sc.spawn(|| {
                 let mut sim = Sim::new();
-                sim.set_scene(SceneId::TusaCefalu).expect("road scene");
+                sim.set_scene(id).expect("road scene");
                 loop {
                     let k = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                     let Some((name, path)) = plans.get(k) else {
@@ -1587,6 +1604,35 @@ fn village_every_street_both_ways() {
         report(&runs),
         0,
         "village drives with contact, off the paving, underbody contact or faults"
+    );
+}
+
+/// Every street of Arco's centre in the Busa (its drivable area, `spec::BUSA`, with its
+/// pedestrian lanes) end to end in both directions: the drives whose path comes into the
+/// box round the area's outline (x 3019..3802, z -4296..-3659 in the scene's frame, 100 m
+/// beyond it; Riva's streets lie 3 km away).
+///
+///     cargo test --release -p m7-app village_busa_arco -- --ignored --nocapture
+#[test]
+#[ignore]
+fn village_busa_arco_every_street_both_ways() {
+    let only = std::env::var("VILLAGE_ONLY").ok();
+    let in_box = |p: &Path| {
+        p.pts
+            .iter()
+            .any(|q| (2919.0..3902.0).contains(&q[0]) && (-4396.0..-3559.0).contains(&q[1]))
+    };
+    let Some(runs) = run_scene(SceneId::Busa, only.as_deref(), &in_box) else {
+        return;
+    };
+    assert!(
+        !runs.is_empty(),
+        "no streets in Arco's box: is this the scene with Arco's centre?"
+    );
+    assert_eq!(
+        report(&runs),
+        0,
+        "Arco's street drives with contact, off the paving, underbody contact or faults"
     );
 }
 

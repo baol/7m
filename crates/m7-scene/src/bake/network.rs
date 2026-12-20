@@ -36,6 +36,27 @@ pub fn is_street(w: &Way) -> bool {
         && !matches!(w.tag("motor_vehicle"), Some("no") | Some("private"))
 }
 
+/// The pedestrian ways of an area that drives them (`spec::Area::pedestrian`): every
+/// linear `highway=pedestrian` way with a point `inside` is opened to motor vehicles (its
+/// `access`, `vehicle` and `motor_vehicle` tags replaced by `motor_vehicle=yes`), so that
+/// every later step takes it for a street (`is_street`). Pedestrian areas (`area=*`) and
+/// passages through a building stay as they were. Returns how many ways were opened and
+/// their length [m].
+pub fn open_pedestrian(ways: &mut [Way], inside: &dyn Fn(P2) -> bool) -> (usize, f64) {
+    let mut n = 0;
+    let mut len = 0.0;
+    for w in ways.iter_mut() {
+        if w.tag("highway") != Some("pedestrian") || w.tag("area").is_some() || w.tag("tunnel") == Some("building_passage") || !w.pts.iter().any(|p| inside(*p)) {
+            continue;
+        }
+        w.tags.retain(|t| !matches!(t.0.as_str(), "access" | "vehicle" | "motor_vehicle"));
+        w.tags.push(("motor_vehicle".into(), "yes".into()));
+        n += 1;
+        len += w.pts.windows(2).map(|s| dist(s[0], s[1])).sum::<f64>();
+    }
+    (n, len)
+}
+
 /// One-way streets whose only way in is a passage through a building
 /// (`tunnel=building_passage`, which is not built, `is_street`), by way id: with the
 /// passage left out, their only way in would be against their one-way, from their far
@@ -1178,6 +1199,32 @@ mod tests {
         assert!(is_street(&way(1, &lane, &[[0.0, 0.0], [10.0, 0.0]])));
         assert!(!is_street(&way(2, &passage, &[[0.0, 0.0], [10.0, 0.0]])));
         assert!(is_street(&way(3, &[("highway", "residential"), ("tunnel", "yes")], &[[0.0, 0.0], [10.0, 0.0]])));
+    }
+
+    /// In an area whose pedestrian ways are streets (`spec::Area::pedestrian`): a linear
+    /// pedestrian way with a point inside becomes a street whatever its access tags; one
+    /// wholly outside, a pedestrian area, a footway and a passage through a building stay
+    /// as they were.
+    #[test]
+    fn pedestrian_ways_in_an_area_become_streets() {
+        let inside = |p: P2| p[0] < 100.0;
+        let mut ways = vec![
+            way(1, &[("highway", "pedestrian"), ("motor_vehicle", "no")], &[[50.0, 0.0], [150.0, 0.0]]),
+            way(2, &[("highway", "pedestrian"), ("access", "no"), ("vehicle", "no")], &[[0.0, 0.0], [10.0, 0.0]]),
+            way(3, &[("highway", "pedestrian")], &[[0.0, 5.0], [20.0, 5.0]]),
+            way(4, &[("highway", "pedestrian")], &[[200.0, 0.0], [300.0, 0.0]]),
+            way(5, &[("highway", "pedestrian"), ("area", "yes")], &[[0.0, 0.0], [10.0, 0.0], [10.0, 10.0], [0.0, 0.0]]),
+            way(6, &[("highway", "footway")], &[[0.0, 0.0], [10.0, 0.0]]),
+            way(7, &[("highway", "pedestrian"), ("tunnel", "building_passage")], &[[0.0, 0.0], [10.0, 0.0]]),
+            way(8, &[("highway", "pedestrian"), ("tunnel", "yes"), ("layer", "-1")], &[[0.0, 0.0], [10.0, 0.0]]),
+        ];
+        let (n, len) = open_pedestrian(&mut ways, &inside);
+        let street: Vec<bool> = ways.iter().map(is_street).collect();
+        assert_eq!(street, vec![true, true, true, false, false, false, false, true]);
+        assert_eq!(n, 4);
+        assert!((len - 140.0).abs() < 1e-9, "{len}");
+        // (the other tags are kept)
+        assert_eq!(ways[7].tag("layer"), Some("-1"));
     }
 
     /// A one-way street entered only through a passage through a building is not driven,

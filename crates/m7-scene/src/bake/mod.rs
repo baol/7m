@@ -607,6 +607,18 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
     };
     let named: Vec<u64> = spec.streets.iter().copied().chain(made_up.iter().map(|w| w.id)).collect();
     ways.extend(made_up);
+    // The pedestrian ways of the areas that drive them (`spec::Area::pedestrian`), opened to
+    // motor vehicles before anything reads the streets.
+    let opened: Vec<(&str, usize, f64)> = spec
+        .areas
+        .iter()
+        .filter(|a| a.pedestrian)
+        .map(|a| {
+            let shape = area_shape(&ways, &frame, a);
+            let (n, len) = network::open_pedestrian(&mut ways, &|p| shape.contains(p));
+            (a.name, n, len)
+        })
+        .collect();
     // A region bake: the route made from every way (as in the full bake), then the inputs
     // cut to the region and its margin.
     let (early_route, grid_at) = match &region {
@@ -642,6 +654,9 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
     let (ortho, ortho_note) = input::Ortho::open(dir, &frame, &m, &ortho_cache_name, region.as_ref().map(|r| r.bbox), &o.ortho)?;
     eprintln!("m7-bake: {ortho_note}");
     let mut report = Vec::new();
+    for (name, n, len) in &opened {
+        report.push(format!("drivable area {name}: its pedestrian ways are streets: {n} OSM ways ({len:.0} m) opened to motor vehicles"));
+    }
     if let Some(r) = &region {
         report.push(format!(
             "REGION BAKE of {} (not the full scene): x {:.0}..{:.0}, z {:.0}..{:.0}; inputs cut {:.0} m beyond it, roads {:.0} m beyond it",
