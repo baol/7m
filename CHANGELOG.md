@@ -5,8 +5,10 @@
 - The world scene's bricks now live in one folder per map format (`v10/` at the bucket's
   address and in the download cache), with every baked area in it: the coast road with
   Cefalù and the Busa show together on the globe, and a jump to a place of the other area
-  takes you there on its own ground. The scene is named "World: baked bricks (in the
-  making)". For developers: `--baked-url` (and `M7_WORLD`) reads a bucket's address or a
+  takes you there on its own ground, opening only that area. The world scene is a beta,
+  named "World: baked bricks (beta)": the game starts with the usual scenes, and the world
+  scene is offered (G, the touch menu) only when asked for with `--scene world`, `--globe`
+  or `--baked-url`. For developers: `--baked-url` (and `M7_WORLD`) reads a bucket's address or a
   folder in its `v10/`, and an address ending in `/vN` or a folder of bricks as given;
   `7m --merge-world DIR --merge-into OUT` puts an area into a folder of other areas;
   `7m --check-world` checks a folder of several areas; `scripts/publish-world.sh`

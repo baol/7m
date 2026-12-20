@@ -170,29 +170,7 @@ impl World {
         let t0 = std::time::Instant::now();
         let root = folder.to_path_buf();
         let dir_level = crate::world_bake::DIR_LEVEL;
-        let mut all: Vec<(String, Scene)> = Vec::new();
-        // The directories: listed in a baked folder; of a download, which cannot be listed,
-        // found by name from the places known to be in the world (`world_fetch`).
-        let objects: Vec<(Cell, Vec<u8>)> = if crate::world_fetch::is_fetched(folder) {
-            crate::world_fetch::directories()?
-        } else {
-            let rd = std::fs::read_dir(root.join(dir_level.to_string())).map_err(|e| format!("{}: {e}", root.display()))?;
-            let mut cells: Vec<Cell> = rd.flatten().filter_map(|e| e.file_name().to_string_lossy().strip_suffix(".m7t").and_then(Cell::from_token)).filter(|c| c.level == dir_level).collect();
-            cells.sort();
-            cells.into_iter().map(|c| read_object(&root, &crate::world_fetch::directory_name(c)).map(|b| (c, b))).collect::<Result<_, _>>()?
-        };
-        for (c, b) in objects {
-            all.extend(crate::globe_world::directory_parts(&b, c).map_err(|e| format!("{}: {e}", crate::world_fetch::directory_name(c)))?);
-        }
-        // Every area's frame; the one asked for.
-        let mut areas: Vec<AreaFrame> = Vec::new();
-        for (name, d) in &all {
-            if !areas.iter().any(|a| &a.name == name) {
-                let frame = m7_scene::world::s2frame(d).ok_or(format!("world directory of {name}: no frame"))?;
-                areas.push(AreaFrame { name: name.clone(), frame });
-            }
-        }
-        areas.sort_by(|a, b| a.name.cmp(&b.name));
+        let (all, areas) = directories_of(folder)?;
         let area = match area {
             Some(a) => areas.iter().find(|x| x.name == a).ok_or(format!("{}: no area {a} (there: {})", root.display(), areas.iter().map(|x| x.name.as_str()).collect::<Vec<_>>().join(", ")))?.name.clone(),
             None => default_area(&areas).ok_or(format!("{}: no directory", root.display()))?,
@@ -514,9 +492,50 @@ fn default_area(areas: &[AreaFrame]) -> Option<String> {
 /// The world's area `area` (None: the one open last, else the default area). The last
 /// opened is kept: asked again, the same; another area is opened anew (and the one before
 /// let go once nothing holds it).
+/// A folder's directories, every area's parts (area, scene), and every area's frame,
+/// sorted by name. Listed in a baked folder; of a download, which cannot be listed, found
+/// through its index or from the places known to be in the world (`world_fetch`).
+fn directories_of(folder: &Path) -> Result<(Vec<(String, Scene)>, Vec<AreaFrame>), String> {
+    let root = folder.to_path_buf();
+    let dir_level = crate::world_bake::DIR_LEVEL;
+    let objects: Vec<(Cell, Vec<u8>)> = if crate::world_fetch::is_fetched(folder) {
+        crate::world_fetch::directories()?
+    } else {
+        let rd = std::fs::read_dir(root.join(dir_level.to_string())).map_err(|e| format!("{}: {e}", root.display()))?;
+        let mut cells: Vec<Cell> = rd.flatten().filter_map(|e| e.file_name().to_string_lossy().strip_suffix(".m7t").and_then(Cell::from_token)).filter(|c| c.level == dir_level).collect();
+        cells.sort();
+        cells.into_iter().map(|c| read_object(&root, &crate::world_fetch::directory_name(c)).map(|b| (c, b))).collect::<Result<_, _>>()?
+    };
+    let mut all: Vec<(String, Scene)> = Vec::new();
+    for (c, b) in objects {
+        all.extend(crate::globe_world::directory_parts(&b, c).map_err(|e| format!("{}: {e}", crate::world_fetch::directory_name(c)))?);
+    }
+    let mut areas: Vec<AreaFrame> = Vec::new();
+    for (name, d) in &all {
+        if !areas.iter().any(|a| &a.name == name) {
+            let frame = m7_scene::world::s2frame(d).ok_or(format!("world directory of {name}: no frame"))?;
+            areas.push(AreaFrame { name: name.clone(), frame });
+        }
+    }
+    areas.sort_by(|a, b| a.name.cmp(&b.name));
+    Ok((all, areas))
+}
+
+/// Every area of this run's world folder, with its frame, without opening one (the open
+/// world's list, when one is open).
+pub fn areas() -> Result<Vec<AreaFrame>, String> {
+    if let Some(open) = OPEN.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+        return Ok(open.areas.clone());
+    }
+    let f = folder().ok_or("no world: set M7_WORLD to a baked folder (7m --bake-world) or to an http(s) address, or put a baked world in assets/world")?;
+    Ok(directories_of(&f)?.1)
+}
+
+/// The world opened last.
+static OPEN: Mutex<Option<Arc<World>>> = Mutex::new(None);
+
 pub fn world(area: Option<&str>) -> Result<Arc<World>, String> {
-    static W: Mutex<Option<Arc<World>>> = Mutex::new(None);
-    let mut w = W.lock().unwrap_or_else(|e| e.into_inner());
+    let mut w = OPEN.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(open) = w.as_ref().filter(|o| area.is_none_or(|a| a == o.area)) {
         return Ok(open.clone());
     }

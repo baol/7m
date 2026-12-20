@@ -150,22 +150,24 @@ fn at_words(p: [f64; 2], yaw: f64) -> String {
 /// Returns the place in the world frame's metres, or why not (nothing has changed then,
 /// except that the world scene may have become the scene).
 pub fn start(sim: &mut crate::sim::Sim, latlon: [f64; 2]) -> Result<[f64; 2], String> {
-    if sim.scene != SceneId::World {
-        crate::input::choose_scene(sim, SceneId::World)?;
-    }
-    let mut w = sim.world.clone().ok_or("the world scene is not open")?;
-    // A place of another area of the folder: that area is opened, on its own frame.
-    let Some((area, _)) = area_for(&w.areas, latlon) else {
+    // The area the place is in, found from the folder's directories alone; only that area
+    // is opened (as the scene, on its own frame), not first another one.
+    let areas = match (&sim.world, sim.scene) {
+        (Some(w), SceneId::World) => w.areas.clone(),
+        _ => crate::world_store::areas()?,
+    };
+    let Some((area, _)) = area_for(&areas, latlon) else {
         return Err(format!(
             "that place is in no area of the world: beyond what one area reaches ({:.0} km from its middle)",
             FRAME_REACH / 1000.0
         ));
     };
-    if area != w.area {
+    if sim.scene != SceneId::World || sim.world.as_ref().is_none_or(|w| w.area != area) {
         info!("globe: the place is in {area}: its frame and ground");
         sim.set_world_area(&area)?;
-        w = sim.world.clone().ok_or("the world scene is not open")?;
+        info!("scene: {} ({area})", SceneId::World.label());
     }
+    let w = sim.world.clone().ok_or("the world scene is not open")?;
     let p = w
         .frame
         .local_of(s2cell::xyz_of_latlon(latlon[0], latlon[1]));

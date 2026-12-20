@@ -351,7 +351,9 @@ pub static OPTIONS: &[Opt] = &[
         takes: Takes::Value("NAME"),
         group: Group::Start,
         about: "Start in this world. A road scene needs its baked file (scripts/fetch-scenes.sh,\n\
-                docs/real-roads.md); without it 7m stops with an error.",
+                docs/real-roads.md); without it 7m stops with an error. world, the baked bricks\n\
+                read over the network, is a beta: offered (G) only when asked for, by this,\n\
+                --globe or --baked-url.",
         values: scene_values,
         default: "lot",
         needs: None,
@@ -1202,7 +1204,8 @@ pub static OPTIONS: &[Opt] = &[
         short: None,
         takes: Takes::Value("URL"),
         group: Group::Tools,
-        about: "Where the world scene's bricks are read from: an http(s) address or a folder.\n\
+        about: "Where the world scene's bricks are read from: an http(s) address or a folder\n\
+                (the world scene is a beta: this option offers it with the others, G).\n\
                 The bricks of every area of a map format are in one folder of it, v10/ for this\n\
                 build: a bucket's address or a folder holding v10/ is read in its v10/; an\n\
                 address ending in /vN, or a folder holding the bricks' 5/ itself, as given. Wins\n\
@@ -1229,8 +1232,9 @@ pub static OPTIONS: &[Opt] = &[
         short: None,
         takes: Takes::Optional("LAT,LON,KM[,jump]"),
         group: Group::Tools,
-        about: "Open the world scene's globe over the game: the earth, the grid of the world's\n\
-                objects and the tiles that exist (a preview: docs/developing.md). LAT,LON,KM puts\n\
+        about: "Open the world scene's globe over the game (a beta, offered with the other scenes\n\
+                this run): the earth, the grid of the world's objects and the bricks that exist\n\
+                (docs/developing.md). LAT,LON,KM puts\n\
                 the camera over a place at a height; with ,jump the car is driven to that place\n\
                 at once, as a click and Enter do. Esc closes it.",
         values: none,

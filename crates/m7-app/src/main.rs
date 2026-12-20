@@ -810,6 +810,11 @@ fn run(args: Vec<String>) {
         cars::options::start(sim, car_kind, &car_options);
     }
 
+    // The world scene is a beta: offered with the others (G, the touch menu) only when this
+    // run asks for it.
+    if arg_value(&args, "--scene").as_deref() == Some("world") || args.iter().any(|a| a == "--globe" || a == "--baked-url") {
+        scene::ask_for_world();
+    }
     // `--scene NAME` (a known name: `cli::check`); a road scene that cannot be loaded
     // stops the run rather than starting somewhere else.
     if let Some(id) = arg_value(&args, "--scene").and_then(|n| scene::SceneId::parse(&n)) {

@@ -133,7 +133,8 @@ Workspace:
 Design notes: [design.md](design.md). How the crates and the game's modules fit together,
 as diagrams: [architecture.md](architecture.md).
 
-The world scene (in the making: design in
+The world scene (a beta, offered only when a run asks for it with `--scene world`,
+`--globe` or `--baked-url`: `scene::ask_for_world`; design in
 `docs/superpowers/specs/2026-12-19-world-scene-design.md`, plan in
 `docs/superpowers/plans/2026-12-19-world-scene.md`) is tiled by S2 cells
 (`m7_scene::s2cell`) in a true-metre frame (`geo::Tangent`, `s2frame`). Its tools so far:
