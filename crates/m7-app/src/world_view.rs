@@ -12,6 +12,9 @@
 //!   chunk cell) except those under a chunk shown.
 //! - **Far objects** (level 9): their patches (one per mid cell) except those under a mid
 //!   shown, and their lakes.
+//! - **The sea**: a surface at the area's sea level (its directory's, as a road scene's
+//!   sea plane, `road_view::spawn_road`) over the seabed the chunks and patches draw,
+//!   `SEA_REACH` round the car, lowered for the curvature as the patches are.
 //!
 //! Mid and far meshes are rebuilt from the objects in memory when what covers them changes
 //! or the car has moved `REBUILD_MOVED`, their vertices lowered for the earth's curvature
@@ -43,6 +46,11 @@ const EARTH_R: f64 = 6_371_000.0 / (1.0 - 0.13);
 /// as the streamed chunks' (`stream::SPAWN_TRIS`).
 const SPAWN_TRIS: usize = 100_000;
 const WORKERS: usize = 3;
+/// The sea surface reaches this far round the car [m] (as a road scene's sea plane, 60 km),
+/// in squares of `SEA_CELL` (lowered for the curvature at their corners: between them the
+/// surface is off the curve by at most `SEA_CELL`² / (8 R), 7 cm).
+const SEA_REACH: f64 = 60_000.0;
+const SEA_CELL: f64 = 2_000.0;
 
 /// Whether nothing is waiting: every chunk in range is shown (screenshots wait for it).
 static SETTLED: AtomicBool = AtomicBool::new(true);
@@ -177,6 +185,8 @@ pub struct WorldView {
     /// Far objects shown: ground and lakes entities, the mids it was built without, where
     /// the car was.
     fars: HashMap<ChunkKey, (Option<Entity>, Option<Entity>, BTreeSet<ChunkKey>, [f64; 2])>,
+    /// The sea surface and where the car was when it was built.
+    sea: Option<(Entity, [f64; 2])>,
     last_log: f64,
 }
 
@@ -215,7 +225,7 @@ impl Default for WorldView {
                 }
             });
         }
-        WorldView { gen: None, mats: None, jobs: jtx, done: Mutex::new(drx), chunks: HashMap::new(), pending: HashSet::new(), ready: Vec::new(), failed: HashSet::new(), mids: HashMap::new(), fars: HashMap::new(), last_log: 0.0 }
+        WorldView { gen: None, mats: None, jobs: jtx, done: Mutex::new(drx), chunks: HashMap::new(), pending: HashSet::new(), ready: Vec::new(), failed: HashSet::new(), mids: HashMap::new(), fars: HashMap::new(), sea: None, last_log: 0.0 }
     }
 }
 
@@ -245,6 +255,7 @@ fn show(mut commands: Commands, sim: Res<crate::SimRes>, time: Res<Time>, mut wv
             wv.chunks.clear();
             wv.mids.clear();
             wv.fars.clear();
+            wv.sea = None;
             wv.pending.clear();
             wv.ready.clear();
             wv.failed.clear();
@@ -424,6 +435,36 @@ fn show(mut commands: Commands, sim: Res<crate::SimRes>, time: Res<Time>, mut wv
             (None, e) => e,
         };
         wv.fars.insert(key, (ge, le, under, p));
+    }
+
+    // The sea: at the area's level, round the car, lowered as the patches are.
+    let sl = w.directory.sea_level;
+    if w.directory.has_sea() && wv.sea.is_none_or(|(_, q)| (q[0] - p[0]).hypot(q[1] - p[1]) > REBUILD_MOVED) {
+        let c = [(p[0] / SEA_CELL).round() * SEA_CELL, (p[1] / SEA_CELL).round() * SEA_CELL];
+        let mut b = crate::meshes::MeshBuilder::new();
+        b.colour = crate::road_view::SEA;
+        let n = (SEA_REACH / SEA_CELL) as i32;
+        let v = |i: i32, k: i32| {
+            let (x, z) = (i as f64 * SEA_CELL, k as f64 * SEA_CELL);
+            Vec3::new(x as f32, (sl - lower(c[0] + x, c[1] + z)) as f32, z as f32)
+        };
+        let up = Some(Vec3::new(0.0, (sl - 1.0e4) as f32, 0.0));
+        for k in -n..n {
+            for i in -n..n {
+                b.quad(v(i, k), v(i + 1, k), v(i + 1, k + 1), v(i, k + 1), up);
+            }
+        }
+        let (lo, hi) = b.pos.iter().fold((Vec3::splat(f32::INFINITY), Vec3::splat(f32::NEG_INFINITY)), |(lo, hi), v| (lo.min(Vec3::from(*v)), hi.max(Vec3::from(*v))));
+        let bb = Aabb::from_min_max(lo, hi);
+        let m = meshes.add(b.build());
+        let e = match wv.sea {
+            Some((e, _)) => {
+                commands.entity(e).insert((Mesh3d(m), bb, at([c[0], 0.0, c[1]])));
+                e
+            }
+            None => commands.spawn((ViewEntity, Rebased, Mesh3d(m), bb, MeshMaterial3d(mats.lake.clone()), at([c[0], 0.0, c[1]]), bevy::light::NotShadowCaster)).id(),
+        };
+        wv.sea = Some((e, p));
     }
 
     let waiting = wanted.iter().any(|(c, _)| !wv.chunks.contains_key(&(c.i, c.j)) && !wv.failed.contains(&(c.i, c.j))) || sim.0.world_hold;
