@@ -154,9 +154,11 @@ on other machines, needs testers, and the manual says which wheels have been tri
 - On Windows 10 itself (20 December 2026, released 0.3.0, the maker's software installed
   but not running): the G29, its switch on PS3, shows as `046d:c294`, the compatibility
   mode in which it stands for an older wheel, and the game stops at "no supported
-  Logitech wheel" without a write. Still to try: the same with the maker's software
-  running, which is expected to put the wheel in its own mode (`c24f`), and whether the
-  raw writes then go through. For the Windows stage: either the game asks the wheel to
+  Logitech wheel" without a write. With the maker's software installed and running the
+  wheel changes to its own mode (`c24f`) without a replug, the game opens its joystick
+  collection and every report is written (17 bytes each); whether the rim turned was
+  not reported. In the game the wheel is recognised, and the brake pedal reads
+  inverted: a case for the profiles' axis directions (stage 2). For the Windows stage: either the game asks the wheel to
   change mode itself, as the Linux kernel's driver does, or it takes the wheel through
   DirectInput in whatever mode it is in; until then the manual says the maker's software
   must be running. A wheel seen but not supported is worth a line on the Controller tab.
