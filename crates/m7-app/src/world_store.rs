@@ -7,9 +7,9 @@
 //! then, blocking, the mid objects round the start and the felt tiles within
 //! `TILE_WANT` of it. While driving, `pump` (called by `Sim::advance` every frame, also
 //! headless) takes what the loader threads finished, asks for the tiles and mids coming
-//! into reach and lets go of those far behind. The physics is `WorldTerrain` over the
-//! tiles in memory; the simulation holds while the ground round the car is not there
-//! (`ready_near`).
+//! into reach (and the tiles of a mid just read) and lets go of those far behind. The
+//! physics is `WorldTerrain` over the tiles in memory; the simulation holds while the
+//! ground round the car is not there (`ready_near`).
 //!
 //! Contact: each tile read adds its obstacles (walls, buildings, rails, barriers, parked
 //! vehicles) to the scene's layout, once (the same wall is whole in several tiles: equal
@@ -328,6 +328,9 @@ impl World {
     pub fn pump(&self, p: [f64; 2], layout: &mut Layout) -> bool {
         let mut new_obstacles = Vec::new();
         let mut changed = false;
+        // (a mid object read lists tiles not known before: they are asked for at once, or a
+        // car standing still where no mid was in memory would wait for them for ever)
+        let mut mid_read = false;
         let done: Vec<Done> = self.done.lock().unwrap().try_iter().collect();
         {
             let mut idx = self.index.lock().unwrap();
@@ -338,6 +341,7 @@ impl World {
                         match r {
                             Ok(o) => {
                                 self.mids.write().unwrap().insert((c.i, c.j), o);
+                                mid_read = true;
                             }
                             Err(e) => {
                                 bevy::log::warn!("world: {e}");
@@ -372,7 +376,7 @@ impl World {
             let idx = self.index.lock().unwrap();
             idx.last.is_none_or(|q| (q[0] - p[0]).hypot(q[1] - p[1]) > 25.0)
         };
-        if moved || changed {
+        if moved || changed || mid_read {
             self.look_round(p);
         }
         changed
@@ -489,6 +493,72 @@ mod tests {
         for (k, c) in p.children(2).enumerate() {
             assert_eq!(child_index(p, c), k);
         }
+    }
+
+    /// A small world on face 0 (the coast road's frame point) with two far objects 19 km
+    /// apart, each listing one mid that lists one tile. Opened at its start, then asked
+    /// for the ground at the other end, beyond `MID_WANT` of the start (`--at` far from the
+    /// start, or a jump): no mid there is in memory at the first look round, so the tiles
+    /// must be asked for when the mid arrives, though the car stands still.
+    #[test]
+    fn a_far_jump_reads_the_ground_there() {
+        use crate::globe_world::tests::{directory_scene, kids, picture};
+        use crate::world_bake::{DIR_LEVEL, FAR_LEVEL, MID_LEVEL};
+        use m7_scene::format::{FrameRec, TileRec};
+        let dir = std::env::temp_dir().join(format!("m7-world-jump-{}", std::process::id()));
+        std::fs::remove_dir_all(&dir).ok();
+        let put = |rel: &str, bytes: &[u8]| {
+            let p = dir.join("f1").join(rel);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, bytes).unwrap();
+        };
+        let t = m7_scene::geo::Tangent::new(38.02, 14.137);
+        let f = S2Frame::of(&t);
+        let frame = FrameRec { lat0: t.lat0, lon0: t.lon0, ne: t.ne, nn: t.nn, p0: f.p0, ex: f.ex, ez: f.ez };
+        let rec = |c: Cell| TileRec { face: c.face, level: c.level, i: c.i, j: c.j, area: "coast".into(), margin: 0.0, bake: 1 };
+        let (home, there) = ([0.0, 0.0], [-19_000.0, -2_000.0]);
+        let tiles = [f.cell(home[0], home[1], TILE_LEVEL), f.cell(there[0], there[1], TILE_LEVEL)];
+        let d = tiles[0].parent(DIR_LEVEL);
+        assert!(tiles.iter().all(|c| c.face == 0 && c.parent(DIR_LEVEL) == d));
+        assert_ne!(tiles[0].parent(FAR_LEVEL), tiles[1].parent(FAR_LEVEL));
+        let mut fars = Vec::new();
+        for &c in &tiles {
+            let mut s = directory_scene(d, Vec::new(), Vec::new());
+            s.world.frame = Some(frame);
+            s.world.tile = Some(rec(c));
+            let file = s.to_bytes();
+            let sum = m7_scene::world::file_checksum(&file);
+            put(&format!("{}/{}.{sum:016x}.m7t", c.level, c.token()), &m7_scene::world::object_bytes(&file));
+            let mid = c.parent(MID_LEVEL);
+            let b = picture(mid, Kind::Mid, kids(mid, TILE_LEVEL - MID_LEVEL, &[(c, sum)]));
+            let mid_sum = MeshObject::checksum(&b);
+            put(&format!("{}/{}.{mid_sum:016x}.mid.m7m", mid.level, mid.token()), &b);
+            let far = c.parent(FAR_LEVEL);
+            let b = picture(far, Kind::Far, kids(far, MID_LEVEL - FAR_LEVEL, &[(mid, mid_sum)]));
+            let far_sum = MeshObject::checksum(&b);
+            put(&format!("{}/{}.{far_sum:016x}.far.m7m", far.level, far.token()), &b);
+            fars.push((far, far_sum));
+        }
+        let mut s = directory_scene(d, kids(d, FAR_LEVEL - DIR_LEVEL, &fars), Vec::new());
+        s.world.frame = Some(frame);
+        s.origin_latlon = [38.02, 14.137];
+        s.start = [home[0], home[1], 0.5];
+        put(&format!("{DIR_LEVEL}/{}.m7t", d.token()), &m7_scene::world::object_bytes(&s.to_bytes()));
+
+        let w = World::open(&dir).unwrap();
+        assert_eq!((w.face, w.fars.len()), (0, 2));
+        assert!(w.terrain.has(tiles[0]) && !w.terrain.has(tiles[1]));
+        let mut layout = w.layout();
+        // (the car stands at the far end; frames as the game gives them, at most 2 s)
+        let p = there;
+        let t0 = std::time::Instant::now();
+        while !w.ready_near(p) && t0.elapsed().as_secs_f64() < 2.0 {
+            w.pump(p, &mut layout);
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        let (ready, has) = (w.ready_near(p), w.terrain.has(tiles[1]));
+        std::fs::remove_dir_all(&dir).ok();
+        assert!(ready && has, "ground at the far end: ready {ready}, tile in memory {has}");
     }
 
     /// The world in `$M7_WORLD` and the area it was baked from (`$M7_SCENES/world-busa.m7scene`),

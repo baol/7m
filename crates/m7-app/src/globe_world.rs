@@ -347,14 +347,14 @@ pub fn list(reader: &dyn Reader) -> Listing {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use m7_scene::format::{CoverGrid, FrameRec, Grid, Scene, TileRec, WorldExt};
     use m7_scene::meshfile::{Kind, MeshObject, Part};
     use std::path::Path;
 
     /// A directory's scene, shaped as `world_bake::directory` makes it.
-    fn directory_scene(d: Cell, kids: Vec<u64>, places: Vec<m7_scene::format::Place>) -> Scene {
+    pub(crate) fn directory_scene(d: Cell, kids: Vec<u64>, places: Vec<m7_scene::format::Place>) -> Scene {
         let t = m7_scene::geo::Tangent::new(45.885, 10.842);
         let f = m7_scene::s2frame::S2Frame::of(&t);
         let empty = m7_scene::lattice::Lattice::new(0.0, 0.0, 1.0, 2, 2, 2);
@@ -423,7 +423,7 @@ mod tests {
     }
 
     /// A far or mid object with a triangle in it and these children.
-    fn picture(cell: Cell, kind: Kind, kids: Vec<u64>) -> Vec<u8> {
+    pub(crate) fn picture(cell: Cell, kind: Kind, kids: Vec<u64>) -> Vec<u8> {
         MeshObject {
             cell,
             kind,
@@ -443,7 +443,7 @@ mod tests {
     }
 
     /// The children list of `parent` `levels` down, with these children's checksums.
-    fn kids(parent: Cell, levels: u8, sums: &[(Cell, u64)]) -> Vec<u64> {
+    pub(crate) fn kids(parent: Cell, levels: u8, sums: &[(Cell, u64)]) -> Vec<u64> {
         parent
             .children(levels)
             .map(|c| sums.iter().find(|s| s.0 == c).map_or(0, |s| s.1))
