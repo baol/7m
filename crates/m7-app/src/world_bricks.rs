@@ -1205,7 +1205,13 @@ mod tests {
             for (low, sh) in [(true, &sh_low), (false, &sh_full)] {
                 let from_area = brick_pictures(&road, sh, &f, face, c, low);
                 let from_brick = bricks.build_chunks(c, low).unwrap();
-                let sums = |m: &BTreeMap<(u32, u32), MeshObject>| m.iter().map(|(k, o)| (*k, MeshObject::checksum(&o.to_bytes()))).collect::<Vec<_>>();
+                // (the pieces deeper than `world::MARGIN` inside their brick: nearer its edge
+                // the brick holds only `BRICK_MARGIN` of what lies beyond)
+                let deep = |k: &(u32, u32)| {
+                    let kc = Cell { face, level: CHUNK_LEVEL, i: k.0, j: k.1 };
+                    f.corners(kc).iter().map(|p| world::depth_in(&f, c.parent(BRICK_LEVEL), p[0], p[1])).fold(f64::INFINITY, f64::min) >= world::MARGIN
+                };
+                let sums = |m: &BTreeMap<(u32, u32), MeshObject>| m.iter().filter(|(k, _)| deep(k)).map(|(k, o)| (*k, MeshObject::checksum(&o.to_bytes()))).collect::<Vec<_>>();
                 assert_eq!(sums(&from_area), sums(&from_brick), "brick {} at {} geometry: pictures differ", c.token(), if low { "low" } else { "full" });
             }
         }
@@ -1238,7 +1244,16 @@ mod tests {
         for c in &changed {
             assert_eq!(c.level, BRICK_LEVEL, "a coarse cell changed: {}", c.token());
             let near = |p: [f32; 3]| world::near_cell(&f, *c, p[0] as f64, p[2] as f64, BRICK_MARGIN);
-            assert!(near(was) || near(now), "brick {} changed, beyond the margin of the tree", c.token());
+            if !(near(was) || near(now)) {
+                let (oa, ob) = (Bricks::open_uncached(&a).unwrap(), Bricks::open_uncached(&b).unwrap());
+                let (xa, xb) = (oa.object(BKind::Brick, *c).unwrap().unwrap(), ob.object(BKind::Brick, *c).unwrap().unwrap());
+                let tags: Vec<String> = xa.sections.iter().zip(&xb.sections).filter(|(p, q)| p != q).map(|(p, _)| String::from_utf8_lossy(&p.0).into_owned()).collect();
+                let why = match (Scene::from_bytes(xa.get(SCEN).unwrap()), Scene::from_bytes(xb.get(SCEN).unwrap())) {
+                    (Ok(p), Ok(q)) => what_differs(&p, &q),
+                    _ => String::new(),
+                };
+                panic!("brick {} changed, beyond the margin of the tree: sections {tags:?} ({why})", c.token());
+            }
         }
         // The edit baked as a section over the bake before: with every changed brick, its
         // seams agree; without one of them beside another, that seam differs and the bake

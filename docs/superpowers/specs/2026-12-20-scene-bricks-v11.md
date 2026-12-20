@@ -239,6 +239,12 @@ says, and the island reach of the terrain (`ISLAND_REACH`, 40 m). Inside the bri
 pictures that still differ draw road surface patches (numbered per road in the part) and
 the first run of merged road samples of a cut road.
 
+The same bake twice gives the same bytes (Linux, two runs). A tree moved by a metre
+changes the bricks round it and, through the parked vehicles, one brick 30 km away: the
+roadside parking is placed by one pass over the whole area, so one change moves vehicles
+elsewhere. The vehicles are kept in the bricks as placed; placing them per brick is a
+change to `parking` of its own.
+
 ## Stages
 
 Each stage merges and can ship alone.
