@@ -818,21 +818,22 @@ pub fn buildings(ways: &[Way], t: &SceneTerrain, ndsm: Option<&dyn Fn(f64, f64) 
         let n = b.pts.len();
         // Clear of the roads by 0.5 m; houses may stand right at a street's edge (and, among
         // the streets, at the main road's).
+        // (Among the streets of a village a house may line the main road too.)
+        let on_main = |p: &P2| {
+            t.hits(p[0], p[1]).iter().flatten().any(|h| !t.is_street(h.road) && h.gap == u16::MAX && {
+                let u = h.d.abs() - h.lat.formation(h.d);
+                (if h.beyond > 0.0 { u.max(0.0).hypot(h.beyond) } else { u }) < 0.0
+            })
+        };
         let clash = |p: &P2| match t.street_gap(p[0], p[1]) {
-            Some(g) => {
-                g < 0.0
-                    || t.hits(p[0], p[1]).iter().flatten().any(|h| !t.is_street(h.road) && h.gap == u16::MAX && {
-                        let u = h.d.abs() - h.lat.formation(h.d);
-                        // (Among the streets of a village a house may line the main road too.)
-                        (if h.beyond > 0.0 { u.max(0.0).hypot(h.beyond) } else { u }) < 0.0
-                    })
-            }
-            // (In a drivable area, where the road's verge is narrowed to the houses,
-            // `street::fit_route`, they stand at its edge.)
-            None => {
-                let g = t.formation_gap(p[0], p[1]);
-                g < 0.0 || (g < 0.5 && !area(*p))
-            }
+            Some(g) => g < 0.0 || on_main(p),
+            // In a drivable area, where the road's verge is narrowed to the houses
+            // (`street::fit_route`), they stand at its edge: at its formation's, or in a
+            // junction patch at the paved edge (not past the 1 m verge `formation_gap` gives
+            // a patch for the ground: a house lining the coast road at a street's mouth, Via
+            // Turrisi's at Lampare, stood 0.99 m from the paving).
+            None if area(*p) => on_main(p) || t.patch_sdf(p[0], p[1]).is_some_and(|(_, d)| d < 0.0),
+            None => t.formation_gap(p[0], p[1]) < 0.5,
         };
         // A footprint reaching a little onto the main road where it runs between the houses
         // (its verge narrowed to them: the mapped outline and the road's centre line

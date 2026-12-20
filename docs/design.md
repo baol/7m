@@ -4568,7 +4568,9 @@ only near the changes so the route elsewhere is unchanged to the bit.
 footprint in the area and in a 6.5 m strip to its street down to the street edge (at most
 4 m), so no bank stands between pavement and facade. Footprints that clash with a
 carriageway are trimmed (corner points moved to the formation edge, at most 3 m and 40 %
-of the area) or skipped and reported with id, centre and reason. Railway decks over a
+of the area) or skipped and reported with id, centre and reason; in a drivable area a
+footprint may stand at a street's or the route's formation edge, and in a junction patch
+at its paved edge (not past the 1 m verge the patch gives the ground). Railway decks over a
 street take their clearance from the lidar (median DSM minus street, 2.2-8 m), else OSM
 `maxheight` + 0.1 m, else 3 m. Each deck is one straight slab between the way's ends,
 with parapets. The lidar classes these decks as ground, so `ground::rail_underpasses`
