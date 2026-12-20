@@ -337,6 +337,29 @@ above, 123 of them (46.2 MB) and one list, went up the same way in 59 s. From an
 cache the globe listed 111 bricks and 123 pictures and showed the Busa's map. These have to
 be published again to `rattonero-gt`.
 
+### 2.6 Scene bricks, `v11/` (on trial)
+
+The scene bricks (design note `docs/superpowers/specs/2026-12-20-scene-bricks-v11.md`) go
+beside `v10/` in `v11/`, written by `7m --bake-world FILE --world-format v11`, in two sets
+of files, one per licence, each with its `LICENCE.txt`:
+
+| Path | What |
+|---|---|
+| `v11/osm/11/<token>.<sum>.brick.m7z` | a scene brick (about 4.5 km): its cut of the scene, 32 m beyond its cell (roads, structures, buildings, trees, props, parked vehicles, land cover; no heights), the carving of its 2 m ground, the parked vehicles as drawn, the look of its pictures |
+| `v11/open/11/<token>.<sum>.heights.m7z` | the brick's 2 m ground as measured |
+| `v11/osm/11/...coarse.m7z`, `v11/open/11/...coarseheights.m7z` | round a level-11 cell: the far field's carving, its land cover and the water cells; the far field as measured |
+| `v11/osm/9/...coarse.m7z`, `v11/open/9/...coarseheights.m7z` | round a level-9 cell: the panorama's carving and the scene's header (frame, credits, start, sea level, waters, places); the panorama as measured |
+| `v11/osm/5/<token>.list` | the brick list of a level-5 cell: one row per object under it (cell number, kind, checksum), sorted by cell number |
+| `v11/index.m7i` | the level-5 cells that have a list |
+| `v11/osm/LICENCE.txt`, `v11/open/LICENCE.txt` | each set's credits (`packaging/world/v11/`) |
+
+Every object (`m7_scene::bricks::Object`) is deflated and named by its payload's
+checksum, so an unchanged brick keeps its name. Publishing writes the objects first, then
+the lists, then the index; the lists and the index take the short Cache-Control of the
+directories (`v*/5/*` does not reach `v11/osm/5/`: a pattern for it is to be added before
+`v11/` is published). The game reads a `v11/` folder given as `M7_WORLD` or
+`--baked-url` (a folder; a download of `v11/` is not built yet).
+
 ## 3. What it costs
 
 Cloudflare's R2 price list (Standard storage), read on 20 December 2026:

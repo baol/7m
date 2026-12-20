@@ -166,6 +166,21 @@ The world scene (a beta, offered only when a run asks for it with `--scene world
   that every tile answers as the whole area, bit for bit (it needs `world-busa.m7scene`
   and `tusa-cefalu.m7scene` in `$M7_SCENES`; `M7_CUT_STEP` sets the spacing of the points,
   7 m by default).
+- Scene bricks, format v11 (on trial beside `v10`; design note
+  `docs/superpowers/specs/2026-12-20-scene-bricks-v11.md`): `m7-bake --world AREA` writes
+  the area's ground as measured beside it (`world-AREA.heights`), and bakes in the frame
+  of the level-5 cell holding the area, its origin shifted to the area in whole
+  kilometres. `7m --bake-world world-AREA.m7scene --bake-out OUT_DIR --world-format v11`
+  writes the area's bricks into `OUT_DIR/v11/` (`world_bricks`): the map's set in `osm/`,
+  the heights in `open/`, the brick lists (`osm/5/<token>.list`) and the index last. Into
+  a folder holding bricks already, it checks first every seam with a brick there that it
+  does not make (shared ground nodes, road samples and trees) and stops naming the
+  neighbours to rebake if they differ. `7m --check-bricks OUT_DIR --against V10_DIR
+  [--sample N] [--payloads DIR]` reads the bricks back against the `v10` bake of the same
+  file: each felt tile equal to its brick read back, each level-15 picture built from the
+  bricks equal to the stored one, with the build times. `M7_WORLD=OUT_DIR/v11` drives one.
+  `cargo run --release -p m7-scene --example heights_size -- AREA.m7scene AREA.heights
+  OUT_DIR [--codecs]` measures how the heights and the carving compress.
 - `7m --bake-world world-busa.m7scene --bake-out OUT_DIR` bakes everything else of the
   area into `OUT_DIR/v10/` (one area a folder; no window; about 2.5 min and 3 GB for the Busa,
   1.6 GB of objects): its chunks (S2 level 15, about 250 m) at `low` and full geometry,
@@ -339,6 +354,8 @@ macOS may add when Finder opens the app, is ignored.
 | `--replay [file.csv] [--raw]` | headless open-loop replay of a recorded drive (`--raw`: aids off), in the scene it was recorded in |
 | `--where [file.csv]` | where a recorded drive left the asphalt or hit something (see [the guide](manual.md#telemetry-and-replay)) |
 | `--baked-url URL` | where the world scene's bricks are read from: an http(s) address or a folder; a bucket's address or a folder holding `v10/` is read in its `v10/` (the folder of the map format), an address ending in `/vN` or a folder holding `5/` as given; wins over `M7_WORLD` (read the same way) and the address in `packaging/world.txt` |
+| `--world-format v10\|v11` | with `--bake-world`: the picture objects (`v10/`, the default) or the scene bricks (`v11/`) |
+| `--check-bricks DIR --against V10DIR [--sample N] [--payloads DIR]` | scene bricks read back and their pictures built, against the `v10` bake of the same area |
 | `--merge-world DIR --merge-into OUT [--directories-only]` | put the area baked in DIR into the folder OUT of other areas: objects copied, the level-5 directories and lists merged and written last, the folder checked (see [world-publishing.md](world-publishing.md)) |
 | `--globe [LAT,LON,KM[,jump]]` | the world scene's globe over the game, a preview (see [The world scene's globe](#the-world-scenes-globe)) |
 | `--bake-top DIR` | the globe's map: pictures from above of a baked world folder's tiles, added to it (`--bake-world` makes them itself) |

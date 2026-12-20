@@ -33,26 +33,35 @@ and a 128 m margin of roads, trees and buildings repeated from its neighbours.
 
 ## The bricks
 
-**Level 13 (about 1 km): the scene brick.** One per cell, as the physics brick today, and
-the only object a car needs round it. It holds:
+**Level 11 (about 4.5 km): the scene brick.** One per cell, the only object a car needs
+round it; the game cuts its 1 km felt tiles (level 13) and their pictures out of it. It
+holds:
 
-- the 2 m ground lattice and the 4 m land cover of its cell plus `GROUND_MARGIN` (8 m), as
-  today;
+- the 2 m ground lattice and the 4 m land cover of its cell plus `GROUND_MARGIN` (8 m);
 - the roads' samples, junctions, structures, kerbed areas, buildings, trees, props and
-  parked vehicles within `MARGIN` (128 m) of the cell, as today: what the chunk builder and
-  the physics need to finish the cell's edge;
-- the water within `WATER_MARGIN`, as today;
-- no copy of the area's coarse grids (the 16 m far field and the 60 m panorama: they
-  move to the levels below).
+  parked vehicles within `BRICK_MARGIN` (32 m) of the cell, each kept whole when it meets
+  that band;
+- the look of its pictures: the number each building and tree has in the area (their
+  look is seeded by it), the church porches and the village core found over the area, the
+  names its town signs carry;
+- no copy of the area's coarse grids (the 16 m far field and the 60 m panorama).
 
-**Level 11 (about 5 km) and level 9 (about 20 km): coarse ground.** The grids the middle
-and far views are drawn from, each cut to its cell and built in the game as the real-road
-scenes build their far field today:
+A brick is about 20 times the area of a 1 km tile: the 32 m band repeats about 3 % of its
+area, where 128 m round a 1 km tile repeated 58 %. Inside the brick a felt tile reaches
+`MARGIN` (128 m) beyond its cell, as today; at the brick's edge it reaches 32 m. What
+reaches further than 32 m is named in "Measured" below.
+
+**Coarse ground.** The grids the middle and far views are drawn from, each cut to its cell
+and built in the game as the real-road scenes build their far field today. The far field
+stays at level 11, in objects of its own beside the bricks, so the middle view, which
+reaches 6 km, reads 16 m ground and never a brick's 2 m ground. The panorama stays at
+level 9 with the scene's header: a level-7 cell (about 80 km) would hold a whole area's
+panorama in one object, rewritten by every bake that touches any of it.
 
 | Grid | Spacing of its heights | Cell | Heights in a cell |
 |---|---|---|---|
-| Ground near the car (in the scene brick) | 2 m | level 13, about 1 km | about 500 x 500 |
-| Far field and its land cover | 16 m | level 11, about 5 km | about 300 x 300 |
+| Ground near the car (in the scene brick) | 2 m | level 11, about 4.5 km | about 2300 x 2300 |
+| Far field and its land cover | 16 m | level 11, about 4.5 km | about 300 x 300 |
 | Panorama | 60 m | level 9, about 20 km | about 330 x 330 |
 
 **Level 5 (about 300 km): the brick lists.** The game reads these first, because a bucket
@@ -184,27 +193,51 @@ one loader thread (0.1 %).
 
 ## Building the pictures in the game
 
-A brick read in is handed to the chunk builder on its worker threads, as a scene file's
-chunks are today: the picture of a 250 m chunk comes from the scene brick holding it (its
-margin covers the chunk's edge work: kerbs, walls, minor roads, trees across the line).
-Today's builder takes 86 ms per chunk on average and 350 ms at most on the development
-machine, off the frame; the stream keeps a ring of chunks built ahead of the car. The
-middle and far views are built from the coarse levels the same way.
+A brick read in is made ready to draw once (its scene with the coarse grids round it, its
+physics surface, the drawing's shared part) and handed to the chunk builder on its worker
+threads, as a scene file's chunks are today. Each 250 m square of the builder is built
+once, from the whole brick, and gives its pieces to the felt tiles it meets as they are
+asked for; a square across the brick's edge is built from each brick for that brick's own
+cells. The look of what is drawn does not depend on where the brick is cut: buildings and
+trees are seeded by their numbers in the area, roads and their samples by the whole
+road's, and the church porches, the village core and the town signs' names come with the
+brick (`scenery_view::Look`).
 
-The pictures are the same triangles `v10` stores, because `v10`'s picture pieces were made
-by the same builder from the same data: a parity check compares, chunk by chunk, the
-triangles built from the scene bricks with the `v10` pieces of the same bake.
+## Measured (coast road, 20 December 2026)
 
-## Expected sizes (coast road)
+17 bricks, 152 felt tiles, 1961 pictures at each geometry; the development server (4-core
+Intel i5-6600K), bricks read from a local folder.
 
-| | Size |
+| | Size, deflated |
 |---|---|
-| Scene bricks without the coarse grids, deflated | about 45 to 55 MB (the scene file's 41 MB compressed, plus the margins) |
-| Coarse ground, levels 11 and 9 | a few MB |
-| Pictures from above | 34 MB, unchanged (fetched only by the globe) |
-| What a `low` player downloads for the whole road | about 55 MB, against 195 MB today and 98 MB for the scene file |
+| Map set: 17 bricks (`osm/11`) | 23.0 MB |
+| of which repeated by the 32 m margin | 1.1 % (22.20 MB for the cells alone, 22.44 MB with the margin) |
+| Heights set: the bricks' 2 m ground (`open/11`) | 15.4 MB |
+| Far field (level 11) and panorama (level 9), both sets | 2.2 MB |
+| **The whole road** | **40.5 MB**, against 48.2 MB for the deflated scene file |
+| What a `low` player downloads for the whole road | the same 40.5 MB, against 195 MB today |
 
-These are estimates from the measurements above; the first stage measures them.
+| Building the pictures | Time |
+|---|---|
+| A brick made ready to draw (read, physics surface, shared part) | 0.35 s mean |
+| A level-15 picture at full geometry, one thread | 113 ms mean (today's bake: 253 ms per 250 m square on one thread) |
+| A felt tile's 16 pictures, full geometry, one thread | 1.5 s mean, 33 s at most (the town squares) |
+| Where the time goes | 97 % the chunk builder itself; 3 % the physics surface |
+
+| Parity with the `v10` pieces of the same bake | Low | Full |
+|---|---|---|
+| Pictures deeper than 128 m inside their brick | 1446 / 1489 | 1462 / 1489 |
+| Pictures within 128 m of their brick's edge | 285 / 472 | 358 / 472 |
+| Felt tiles equal to `v10`'s | 104 / 152 | |
+
+At a brick's edge the felt tiles and the pictures differ from `v10`'s because the brick
+reaches 32 m beyond its cell where a `v10` tile reached 128 m: buildings, trees and road
+samples between 32 m and 128 m beyond the brick are not in it. What reads further than
+32 m: the embankment's cap beside the railway (eased out over about 80 m), the curvature
+window along a road (30 m) and the wall weights (22 m) of the physics, as `world::MARGIN`
+says, and the island reach of the terrain (`ISLAND_REACH`, 40 m). Inside the bricks, the
+pictures that still differ draw road surface patches (numbered per road in the part) and
+the first run of merged road samples of a cut road.
 
 ## Stages
 

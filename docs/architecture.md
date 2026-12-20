@@ -104,7 +104,7 @@ flowchart TB
         direction LR
         control["control · control_web · qr<br/>MCP lines and the tuning page,<br/>handle() on Sim"]
         tele["telemetry · rewind<br/>drivelog · road_records<br/>(the coast road's records)"]
-        tools["selftest · replay · where<br/>snapshot · notes · bench<br/>results_demo · scene_watch<br/>(--watch-scene: the scene read again)<br/>world_bake · world_merge (bricks)"]
+        tools["selftest · replay · where<br/>snapshot · notes · bench<br/>results_demo · scene_watch<br/>(--watch-scene: the scene read again)<br/>world_bake · world_merge · world_bricks (bricks)"]
         store["store · paths · cli"]
     end
 
@@ -187,7 +187,13 @@ Points that hold the design together:
   level-5 directories each object is named by its checksum, and a directory holds one
   part per area reaching its cell (`m7_scene::world::AreaParts`), merged when an area is
   added (`world_merge`, `7m --merge-world`; `scripts/publish-world.sh` for the bucket).
-  The game opens one area at a time on that area's own frame (`world_store`). The game
+  The game opens one area at a time on that area's own frame (`world_store`). The scene
+  bricks of format v11 (`v11/`, `world_bricks`, beside `v10` while they are tried) hold
+  the scene's own data instead of finished pictures, in two sets of files by licence
+  (`osm/`, `open/`), with sorted brick lists per level-5 cell and no areas; the frames are
+  the level-5 cells' (`geo::Tangent::of_cell`). `World` and `world_view` read such a folder
+  through `world_bricks::of`, which builds the felt tiles, the pictures (the split chunk
+  builder of `world_bake`) and the distant views from the bricks. The game
   picks one from its scene
   list. The one road course is the coast road's; each record notes the scene it was set
   on. The list also holds region
