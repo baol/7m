@@ -3,8 +3,8 @@
 //!
 //! `cargo run --release -p m7-scene --example heights_size -- AREA.m7scene AREA.heights OUT_DIR`
 //!
-//! - The 2 m ground as measured, brick by brick (each level-13 brick's cut: blocks of 16 x
-//!   16 nodes, `world::cut_ground`), quantised to a step, through a predictor (delta along
+//! - The 2 m ground as measured, piece by piece (each level-13 felt tile's cut, a
+//!   sixteenth of a level-11 brick: blocks of 16 x 16 nodes, `world::cut_ground`), quantised to a step, through a predictor (delta along
 //!   the row; delta along the block's z-order (Morton) walk; the mean of left and upper; the
 //!   median edge predictor and the plane predictor of left, upper, upper-left), the
 //!   residuals zigzagged into four byte planes, then zstd at ruzstd's level (about zstd 1);

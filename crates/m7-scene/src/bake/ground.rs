@@ -560,11 +560,10 @@ pub fn heights_scene(scene: &crate::format::Scene, measured: &Grid, panorama: cr
     let mut out = Lattice::new(fine.x0, fine.z0, fine.cell, fine.nx, fine.nz, fine.tile);
     for (ti, tk) in fine.tiles() {
         out.add_tile(ti, tk);
-        for (ks, is) in [fine.tile_nodes(ti, tk)].into_iter().map(|(is, ks)| (ks, is)) {
-            for k in ks {
-                for i in is.clone() {
-                    out.set(i, k, m.get(i, k));
-                }
+        let (is, ks) = fine.tile_nodes(ti, tk);
+        for k in ks {
+            for i in is.clone() {
+                out.set(i, k, m.get(i, k));
             }
         }
     }

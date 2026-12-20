@@ -587,17 +587,21 @@ mod native {
             let file = self.cache.join(rel);
             static ASKED: Mutex<Vec<String>> = Mutex::new(Vec::new());
             let asked = fixed && ASKED.lock().unwrap_or_else(|e| e.into_inner()).iter().any(|r| r == rel);
-            if !fixed || asked {
-                if let Ok(b) = std::fs::read(&file) {
-                    self.used(rel, &file);
-                    return Ok(b);
-                }
-            }
             let good = |b: &[u8]| match named {
                 Some((kind, c, sum)) => bricks::Object::checksum(b) == sum && bricks::Object::from_bytes(b).is_ok_and(|o| o.kind == kind && o.cell == c),
                 None if rel == bricks::INDEX => bricks::index_of(b).is_ok(),
                 None => bricks::List::from_bytes(b).is_ok(),
             };
+            if !fixed || asked {
+                if let Ok(b) = std::fs::read(&file) {
+                    // (an object kept damaged is deleted and fetched again)
+                    if named.is_none() || good(&b) {
+                        self.used(rel, &file);
+                        return Ok(b);
+                    }
+                    let _ = std::fs::remove_file(&file);
+                }
+            }
             let url = format!("{base}/{rel}");
             let mut last = String::new();
             for k in 0..=self.waits.len() {
@@ -1042,49 +1046,48 @@ mod native {
             }
         }
 
-        /// The cache's objects: (name under the version folder, path, size, last used). `.part` files
-        /// an hour old are left over from a run that stopped and are deleted.
+        /// The cache's objects: (name under the version folder, path, size, last used), at
+        /// any depth (`v10` keeps them two deep, `v11` three: `osm/11/...`). `.part` files
+        /// an hour old are left over from a run that stopped and are deleted. In a `v11`
+        /// cache only the objects named by checksum count: the index, the lists and the
+        /// licences stay.
         fn files(&self) -> Vec<(String, PathBuf, u64, SystemTime)> {
-            let root = &self.cache;
+            let bricks = self.cache.ends_with(m7_scene::bricks::FOLDER);
             let mut out = Vec::new();
-            for level in std::fs::read_dir(root).into_iter().flatten().flatten() {
-                for e in std::fs::read_dir(level.path())
-                    .into_iter()
-                    .flatten()
-                    .flatten()
-                {
+            let mut dirs = vec![(self.cache.clone(), String::new())];
+            while let Some((dir, under)) = dirs.pop() {
+                for e in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
                     let (p, Ok(m)) = (e.path(), e.metadata()) else {
                         continue;
                     };
+                    let rel = format!("{under}{}", e.file_name().to_string_lossy());
+                    if m.is_dir() {
+                        dirs.push((p, format!("{rel}/")));
+                        continue;
+                    }
                     let t = m.modified().unwrap_or(SystemTime::UNIX_EPOCH);
-                    let n = p.to_string_lossy();
-                    if n.ends_with(".part") {
+                    if rel.ends_with(".part") {
                         if t.elapsed().is_ok_and(|a| a > Duration::from_secs(3600)) {
                             let _ = std::fs::remove_file(&p);
                         }
                         continue;
                     }
-                    if n.ends_with(".etag") {
+                    if rel.ends_with(".etag") || under.is_empty() || (bricks && m7_scene::bricks::parse_path(&rel).is_none()) {
                         continue;
                     }
-                    let rel = format!(
-                        "{}/{}",
-                        level.file_name().to_string_lossy(),
-                        e.file_name().to_string_lossy()
-                    );
                     out.push((rel, p, m.len(), t));
                 }
             }
             out
         }
 
-        fn count(&self) -> u64 {
+        pub(super) fn count(&self) -> u64 {
             self.files().iter().map(|f| f.2).sum()
         }
 
         /// Delete the files used longest ago, not used in this run, until the cache holds at
         /// most `to` bytes; its size after.
-        fn trim(&self, used: &HashSet<String>, to: u64) -> u64 {
+        pub(super) fn trim(&self, used: &HashSet<String>, to: u64) -> u64 {
             let mut files = self.files();
             let mut total: u64 = files.iter().map(|f| f.2).sum();
             files.sort_by_key(|f| f.3);
@@ -1419,10 +1422,21 @@ mod tests {
         let rel2 = o2.path(&b2);
         std::fs::write(v11.join(&rel2), &bad).unwrap();
         assert!(f.get(&rel2).is_err(), "a damaged object taken");
+        // (a copy damaged in the cache is fetched again)
+        let kept = cache.join(bricks::FOLDER).join(&rel);
+        std::fs::write(&kept, &bad).unwrap();
+        assert_eq!(f.get(&rel).unwrap(), ob);
+        assert_eq!(std::fs::read(&kept).unwrap(), ob, "the damaged copy is still there");
         // (the address gone: the object and the index from the cache)
         server.stop();
         assert_eq!(f.get(&rel).unwrap(), ob);
         assert!(f.get(bricks::INDEX).is_ok());
+        // (the cache's size counts the objects three deep; trimming deletes them, not the
+        // index or the lists)
+        assert_eq!(f.count(), ob.len() as u64);
+        assert_eq!(f.trim(&std::collections::HashSet::new(), 0), 0);
+        assert!(!kept.is_file(), "trimming left the object");
+        assert!(cache.join(bricks::FOLDER).join(bricks::INDEX).is_file() && cache.join(bricks::FOLDER).join(List::path(five)).is_file());
         let _ = (std::fs::remove_dir_all(&base), std::fs::remove_dir_all(&cache));
     }
 

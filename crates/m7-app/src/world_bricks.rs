@@ -7,8 +7,9 @@
 //!   without its ground's heights and without the area's coarse grids, with the carving of
 //!   its 2 m ground (zero runs, `bricks::carve_runs`), its parked vehicles and the look of its
 //!   pictures (`scenery_view::Look`); in the heights' set (`open/11`, kind `heights`) its 2 m
-//!   ground as measured. The cut's frame is the bake's: the level-5 cell's, its origin
-//!   shifted to the area in whole kilometres (`geo::Tangent::world`).
+//!   ground as measured. The cut's frame is the bake's: the level-5 cell's, its origin at
+//!   the cell's centre (`geo::Tangent::world`); a folder holds one frame (`bake_road`
+//!   refuses another).
 //! - **Coarse cells (level 11)**: the 16 m far field's carving, its land cover and the
 //!   water cells (`osm/11`, kind `coarse`), the far field as measured (`open/11`, kind
 //!   `coarseheights`), each round its cell by `COARSE_MARGIN`: apart from the bricks, so
@@ -24,7 +25,7 @@
 //! `Bricks::tile_scene`: inside the brick the cut the `v10` felt tile holds), builds their
 //! level-15 pictures from them with the split chunk builder (`Bricks::chunks`), and
 //! its middle and far views from the coarse cells (`Bricks::distant`). `World` (in
-//! `world_store`) and `world_view` ask through `is_bricks` / `open`.
+//! `world_store`) and `world_view` ask through `of`.
 
 use crate::meshes::MeshBuilder;
 use crate::road_view::{self, CHUNK};
@@ -179,6 +180,20 @@ pub fn bake_road(road: &RoadScene, heights: &Scene, f: &S2Frame, root: &Path, se
     // (the whole scene's junction patches: where the one-way streets' arrows may stand)
     let rects = crate::junction_view::patch_rects(&road.terrain);
     let published = if is_bricks(&root) { Some(Bricks::open_uncached(&root)?) } else { None };
+    // (one frame per level-5 cell: a folder in another frame is not added to)
+    if let Some(p) = &published {
+        let bits = |g: &S2Frame| [g.p0, g.ex, g.ez].map(|v| v.map(f64::to_bits));
+        if bits(&p.frame) != bits(&f) {
+            let cell = |g: &S2Frame| g.cell(0.0, 0.0, m7_scene::geo::FRAME_LEVEL).token();
+            return Err(format!(
+                "{}: its bricks are in the frame of level-5 cell {}, this area in level-5 cell {}'s{}: bake it into another folder, or bake the folder's areas again with this baker",
+                root.display(),
+                cell(&p.frame),
+                cell(&f),
+                if cell(&p.frame) == cell(&f) { " (a frame of an older bake)" } else { "" }
+            ));
+        }
+    }
     // Bricks, side by side: the cut, the ground, the look and the brick's own parked
     // vehicles first; the vehicles round each brick, its neighbours' too, go into its cut
     // after.
@@ -456,21 +471,40 @@ fn changed_points(scene: &Scene, ground: &Lattice, cut: &Scene) -> Vec<[f64; 2]>
     diff(&scene.paint, &cut.paint, |p| p.pts.clone(), &mut out);
     diff(&scene.patches, &cut.patches, |p| vec![[p.x0, p.z0], [p.x0 + p.cell * (p.nx - 1) as f64, p.z0 + p.cell * (p.nz - 1) as f64]], &mut out);
     diff(&scene.scenery, &cut.scenery, |s| s.pts.iter().map(|p| [p[0], p[2]]).collect(), &mut out);
+    // (node for node, by position: another area's bake starts its lattice elsewhere on the
+    // same nodes)
     let (a, b) = (ground, &cut.grid.fine);
-    if [a.x0, a.z0, a.cell] != [b.x0, b.z0, b.cell] {
-        out.extend([[a.x0, a.z0], [a.x_max(), a.z_max()]]);
+    let (di, dk) = ((a.x0 - b.x0) / a.cell, (a.z0 - b.z0) / a.cell);
+    if a.cell != b.cell || di.fract() != 0.0 || dk.fract() != 0.0 {
+        out.extend([[a.x0, a.z0], [a.x_max(), a.z_max()], [b.x0, b.z0], [b.x_max(), b.z_max()]]);
     } else {
-        for k in 0..a.nz.max(b.nz) {
-            for i in 0..a.nx.max(b.nx) {
-                let va = (i < a.nx && k < a.nz && a.present(i, k)).then(|| a.get(i, k));
-                let vb = (i < b.nx && k < b.nz && b.present(i, k)).then(|| b.get(i, k));
-                let differs = match (va, vb) {
+        let (di, dk) = (di as i64, dk as i64);
+        let at_b = |i: usize, k: usize| {
+            let (j, l) = (i as i64 + di, k as i64 + dk);
+            (j >= 0 && l >= 0 && (j as usize) < b.nx && (l as usize) < b.nz && b.present(j as usize, l as usize)).then(|| b.get(j as usize, l as usize))
+        };
+        for (ti, tk) in a.tiles() {
+            let (is, ks) = a.tile_nodes(ti, tk);
+            for (i, k) in ks.flat_map(|k| is.clone().map(move |i| (i, k))) {
+                let va = a.present(i, k).then(|| a.get(i, k));
+                let differs = match (va, at_b(i, k)) {
                     (Some(x), Some(y)) => (x - y).abs() > 0.005,
                     (None, None) => false,
                     _ => true,
                 };
                 if differs {
-                    out.push([a.x0 + i as f64 * a.cell, a.z0 + k as f64 * a.cell]);
+                    out.push(a.pos(i, k));
+                }
+            }
+        }
+        // (the nodes only the cut holds)
+        for (ti, tk) in b.tiles() {
+            let (is, ks) = b.tile_nodes(ti, tk);
+            for (j, l) in ks.flat_map(|k| is.clone().map(move |i| (i, k))) {
+                let (i, k) = (j as i64 - di, l as i64 - dk);
+                let held = i >= 0 && k >= 0 && (i as usize) < a.nx && (k as usize) < a.nz && a.present(i as usize, k as usize);
+                if b.present(j, l) && !held {
+                    out.push(b.pos(j, l));
                 }
             }
         }
@@ -577,6 +611,15 @@ fn seams(root: &Path, f: &S2Frame, objects: &[Object]) -> Result<String, String>
     }
 }
 
+/// How many coarse objects a run keeps (estimate: the level-11 cells the middle view
+/// reaches round the car and the level-9 cells of the far view, both sets, with room).
+const COARSE_HELD: usize = 96;
+
+/// How many felt tiles' pictures a run keeps, by geometry (estimate: the felt tiles whose
+/// pictures are drawn round the car, about 3 by 3, at both geometries while the setting
+/// changes, with room; each is asked for once per level-15 cell).
+const CHUNKS_HELD: usize = 32;
+
 /// How many bricks read whole a run keeps (the felt tiles round the car and the chunk
 /// workers' come from two to four; estimate).
 const FULL_HELD: usize = 6;
@@ -666,17 +709,25 @@ fn brick_parts(osm: &Object, open: &Object) -> Result<BrickParts, String> {
 
 /// Why two neighbouring bricks disagree on their seam, if they do.
 fn seam_differs(f: &S2Frame, a: Cell, pa: &BrickParts, b: Cell, pb: &BrickParts) -> Option<String> {
+    // (node for node where both hold the ground: two areas' lattices start at other
+    // places of the same nodes, `world::GRID_ANCHOR`)
     let (la, lb) = (&pa.ground, &pb.ground);
-    if [la.x0, la.z0, la.cell].map(f64::to_bits) != [lb.x0, lb.z0, lb.cell].map(f64::to_bits) {
-        return Some("the ground's lattice is laid out differently".into());
+    let (di, dk) = ((la.x0 - lb.x0) / la.cell, (la.z0 - lb.z0) / la.cell);
+    if la.cell.to_bits() != lb.cell.to_bits() || di.fract() != 0.0 || dk.fract() != 0.0 {
+        return Some(format!("the ground's nodes lie elsewhere (a lattice from ({}, {}) every {} m against ({}, {}) every {} m)", la.x0, la.z0, la.cell, lb.x0, lb.z0, lb.cell));
     }
-    for k in 0..la.nz.min(lb.nz) {
-        for i in 0..la.nx.min(lb.nx) {
-            if la.present(i, k) && lb.present(i, k) {
-                if la.get(i, k).to_bits() != lb.get(i, k).to_bits() {
-                    let p = la.pos(i, k);
-                    return Some(format!("ground at ({:.0}, {:.0}): {} m against {} m", p[0], p[1], la.get(i, k), lb.get(i, k)));
-                }
+    let (di, dk) = (di as i64, dk as i64);
+    for (ti, tk) in la.tiles() {
+        let (is, ks) = la.tile_nodes(ti, tk);
+        for (i, k) in ks.flat_map(|k| is.clone().map(move |i| (i, k))) {
+            let (j, l) = (i as i64 + di, k as i64 + dk);
+            if j < 0 || l < 0 || j >= lb.nx as i64 || l >= lb.nz as i64 {
+                continue;
+            }
+            let (j, l) = (j as usize, l as usize);
+            if la.present(i, k) && lb.present(j, l) && la.get(i, k).to_bits() != lb.get(j, l).to_bits() {
+                let p = la.pos(i, k);
+                return Some(format!("ground at ({:.0}, {:.0}): {} m against {} m", p[0], p[1], la.get(i, k), lb.get(j, l)));
             }
         }
     }
@@ -714,21 +765,32 @@ pub struct Bricks {
     pub face: u8,
     /// A level-9 header (frame, credits, start, sea level, waters, lattices' geometry).
     pub head: Scene,
-    coarse: Mutex<HashMap<(u64, BKind), Arc<Object>>>,
+    coarse: Mutex<Vec<((u64, BKind), Arc<Object>)>>,
     full: Mutex<Vec<(Cell, Arc<Full>)>>,
     drawn: Mutex<Vec<(Cell, bool, Arc<OnceLock<Result<Arc<Drawn>, String>>>)>>,
-    chunks: Mutex<HashMap<(Cell, bool), Arc<OnceLock<Result<Arc<BTreeMap<(u32, u32), MeshObject>>, String>>>>>,
+    chunks: Mutex<Vec<((Cell, bool), Arc<OnceLock<Result<Arc<BTreeMap<(u32, u32), MeshObject>>, String>>>)>>,
 }
 
 static OPEN: Mutex<Vec<Arc<Bricks>>> = Mutex::new(Vec::new());
 
+/// The folders found not to hold bricks this run (`of`).
+static NOT_BRICKS: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+
 /// The folder of bricks at `root` (opened once per run), or None when `root` is not one
-/// (a `v10` folder).
+/// (a `v10` folder: found once per run).
 pub fn of(root: &Path) -> Option<Result<Arc<Bricks>, String>> {
     if let Some(b) = OPEN.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|b| b.root == root) {
         return Some(Ok(b.clone()));
     }
-    is_bricks(root).then(|| open(root))
+    if NOT_BRICKS.lock().unwrap_or_else(|e| e.into_inner()).iter().any(|r| r == root) {
+        return None;
+    }
+    if is_bricks(root) {
+        Some(open(root))
+    } else {
+        NOT_BRICKS.lock().unwrap_or_else(|e| e.into_inner()).push(root.to_path_buf());
+        None
+    }
 }
 
 /// The folder of bricks at `root`, opened once per run.
@@ -761,7 +823,7 @@ impl Bricks {
         let o = read_listed(root, &rows, BKind::Coarse, first)?.ok_or("no level-9 header")?;
         let head = Scene::from_bytes(o.get(HEAD).ok_or("a level-9 cell without its header")?)?;
         let frame = world::s2frame(&head).ok_or("the header has no frame")?;
-        let b = Bricks { root: root.to_path_buf(), rows, frame, face: first.face, head, coarse: Mutex::new(HashMap::new()), full: Mutex::new(Vec::new()), drawn: Mutex::new(Vec::new()), chunks: Mutex::new(HashMap::new()) };
+        let b = Bricks { root: root.to_path_buf(), rows, frame, face: first.face, head, coarse: Mutex::new(Vec::new()), full: Mutex::new(Vec::new()), drawn: Mutex::new(Vec::new()), chunks: Mutex::new(Vec::new()) };
         Ok(b)
     }
 
@@ -771,12 +833,18 @@ impl Bricks {
     }
 
     fn coarse(&self, kind: BKind, c: Cell) -> Result<Option<Arc<Object>>, String> {
-        if let Some(o) = self.coarse.lock().unwrap().get(&(c.id(), kind)) {
+        let key = (c.id(), kind);
+        if let Some((_, o)) = self.coarse.lock().unwrap().iter().find(|(k, _)| *k == key) {
             return Ok(Some(o.clone()));
         }
         let Some(o) = self.object(kind, c)? else { return Ok(None) };
         let o = Arc::new(o);
-        self.coarse.lock().unwrap().insert((c.id(), kind), o.clone());
+        let mut held = self.coarse.lock().unwrap();
+        held.retain(|(k, _)| *k != key);
+        held.push((key, o.clone()));
+        if held.len() > COARSE_HELD {
+            held.remove(0);
+        }
         Ok(Some(o))
     }
 
@@ -827,42 +895,34 @@ impl Bricks {
     }
 
     /// The far field, its land cover and the water cells round box `b` (the level-11 cells
-    /// meeting it put together, in the area's grids' geometry, zero elsewhere); none where
-    /// no level-11 cell meets it (a far view beyond the area's far field).
+    /// meeting it put together, `bricks::put_together`: in the area's grids' geometry, zero
+    /// elsewhere); none where no level-11 cell meets it (a far view beyond the area's far
+    /// field).
     fn coarse_grids(&self, b: [f64; 4]) -> Result<Option<(Dense, Dense, Dense)>, String> {
-        let mut out: Option<(Dense, Dense, Dense)> = None;
+        let (mut far, mut cover, mut water) = (Vec::new(), Vec::new(), Vec::new());
         for c in self.frame.cells_in(b, MID_LEVEL, 1000.0) {
             let (Some(osm), Some(open)) = (self.coarse(BKind::Coarse, c)?, self.coarse(BKind::CoarseHeights, c)?) else { continue };
             let sec = |o: &Object, t: &[u8; 4]| o.get(t).ok_or(format!("coarse cell {}: no {}", c.token(), String::from_utf8_lossy(t))).and_then(Crop::from_bytes);
-            let (fc, fm, cf, wa) = (sec(&osm, FCRV)?, sec(&open, FHGT)?, sec(&osm, CFAR)?, sec(&osm, WATR)?);
-            let far = fc.zip(&fm, |c, m| if c == bricks::NONE_Q || m == bricks::NONE_Q { c } else { c.wrapping_add(m) })?;
-            let o = out.get_or_insert_with(|| (far.empty_dense(), cf.empty_dense(), wa.empty_dense()));
-            if !far.v.is_empty() {
-                far.paste(&mut o.0, bricks::from_cm)?;
-            }
-            if !cf.v.is_empty() {
-                cf.paste(&mut o.1, bricks::from_whole)?;
-            }
-            if !wa.v.is_empty() {
-                wa.paste(&mut o.2, bricks::from_whole)?;
-            }
+            let (fc, fm) = (sec(&osm, FCRV)?, sec(&open, FHGT)?);
+            far.push(fc.zip(&fm, |c, m| if c == bricks::NONE_Q || m == bricks::NONE_Q { c } else { c.wrapping_add(m) })?);
+            cover.push(sec(&osm, CFAR)?);
+            water.push(sec(&osm, WATR)?);
         }
-        Ok(out)
+        Ok(match (bricks::put_together(&far, bricks::from_cm)?, bricks::put_together(&cover, bricks::from_whole)?, bricks::put_together(&water, bricks::from_whole)?) {
+            (Some(f), Some(c), Some(w)) => Some((f, c, w)),
+            _ => None,
+        })
     }
 
     /// The panorama round box `b` (the level-9 cells meeting it).
     fn panorama(&self, b: [f64; 4]) -> Result<Dense, String> {
-        let mut out: Option<Dense> = None;
+        let mut all = Vec::new();
         for c in self.frame.cells_in(b, FAR_LEVEL, 4000.0) {
             let (Some(osm), Some(open)) = (self.coarse(BKind::Coarse, c)?, self.coarse(BKind::CoarseHeights, c)?) else { continue };
             let sec = |o: &Object, t: &[u8; 4]| o.get(t).ok_or(format!("coarse cell {}: no {}", c.token(), String::from_utf8_lossy(t))).and_then(Crop::from_bytes);
-            let p = sec(&osm, PCRV)?.zip(&sec(&open, PHGT)?, |c, m| if c == bricks::NONE_Q || m == bricks::NONE_Q { c } else { c.wrapping_add(m) })?;
-            let o = out.get_or_insert_with(|| p.empty_dense());
-            if !p.v.is_empty() {
-                p.paste(o, bricks::from_dm)?;
-            }
+            all.push(sec(&osm, PCRV)?.zip(&sec(&open, PHGT)?, |c, m| if c == bricks::NONE_Q || m == bricks::NONE_Q { c } else { c.wrapping_add(m) })?);
         }
-        Ok(out.unwrap_or_default())
+        Ok(bricks::put_together(&all, bricks::from_dm)?.unwrap_or_default())
     }
 
     /// The scene a `v10` felt tile of `c` holds, from its brick and the coarse cells round
@@ -894,9 +954,22 @@ impl Bricks {
     /// The level-15 pictures of brick `c` at `low` or full geometry, built from its scene
     /// with the split chunk builder: every 250 m square chunk meeting the brick, the pieces
     /// of its own level-15 cells merged in the bake's order (row by row), skirts added.
-    /// Built once per run and geometry.
+    /// The last `CHUNKS_HELD` built are kept.
     pub fn chunks(&self, c: Cell, low: bool) -> Result<Arc<BTreeMap<(u32, u32), MeshObject>>, String> {
-        let slot = self.chunks.lock().unwrap().entry((c, low)).or_default().clone();
+        let slot = {
+            let mut held = self.chunks.lock().unwrap();
+            match held.iter().find(|(k, _)| *k == (c, low)) {
+                Some((_, s)) => s.clone(),
+                None => {
+                    let s: Arc<OnceLock<_>> = Arc::default();
+                    held.push(((c, low), s.clone()));
+                    if held.len() > CHUNKS_HELD {
+                        held.remove(0);
+                    }
+                    s
+                }
+            }
+        };
         slot.get_or_init(|| self.build_chunks(c, low).map(Arc::new)).clone()
     }
 
@@ -964,10 +1037,20 @@ impl Bricks {
         }))
     }
 
-    /// A coarse scene round box `b` for the distant views: the header, the far field, its
-    /// cover, the water and the panorama there.
-    fn coarse_road(&self, b: [f64; 4]) -> Result<RoadScene, String> {
-        let mut scene = self.head.clone();
+    /// The header of the level-9 cell holding `c` (of the area that baked it: its fine
+    /// ground's geometry tells that area's ground from beyond), or the folder's first.
+    fn head_of_cell(&self, c: Cell) -> Result<Scene, String> {
+        let nine = if c.level > FAR_LEVEL { c.parent(FAR_LEVEL) } else { c };
+        match self.coarse(BKind::Coarse, nine)? {
+            Some(o) => Scene::from_bytes(o.get(HEAD).ok_or(format!("level-9 cell {} without its header", nine.token()))?),
+            None => Ok(self.head.clone()),
+        }
+    }
+
+    /// A coarse scene of distant cell `c` round box `b` for the distant views: its header,
+    /// the far field, its cover, the water and the panorama there.
+    fn coarse_road(&self, c: Cell, b: [f64; 4]) -> Result<RoadScene, String> {
+        let mut scene = self.head_of_cell(c)?;
         // (beyond the far field: the panorama alone)
         let (far, cfar, water) = self.coarse_grids(b)?.unwrap_or_default();
         scene.grid.far = far;
@@ -983,7 +1066,7 @@ impl Bricks {
     /// from the 16 m far field and the panorama, its children listed by identity.
     pub fn distant(&self, c: Cell) -> Result<MeshObject, String> {
         let (kind, cell, patch, kid) = if c.level == MID_LEVEL { (Kind::Mid, MID_CELL, CHUNK_LEVEL, TILE_LEVEL) } else { (Kind::Far, FAR_CELL, MID_LEVEL, MID_LEVEL) };
-        let road = self.coarse_road(world::grow(self.frame.bbox(c), 3.0 * cell))?;
+        let road = self.coarse_road(c, world::grow(self.frame.bbox(c), 3.0 * cell))?;
         let land = world_bake::Land { road: &road, cell };
         let lakes = (kind == Kind::Far).then(|| {
             let mut lk = MeshBuilder::new();
@@ -1007,6 +1090,8 @@ impl Bricks {
     pub fn directory(&self) -> Scene {
         let mut d = self.head.clone();
         let start = d.start;
+        // (where the sky's sun and stars are seen from: the start's latitude and longitude)
+        d.origin_latlon = m7_scene::s2cell::latlon_of_xyz(self.frame.xyz(start[0], start[1]));
         let dc = self.frame.cell(start[0], start[1], world_bake::DIR_LEVEL);
         let ids: HashMap<Cell, u64> = self.far_cells().into_iter().collect();
         d.world.tile = Some(m7_scene::format::TileRec { face: dc.face, level: dc.level, i: dc.i, j: dc.j, area: String::new(), margin: 0.0, bake: 0 });
@@ -1015,9 +1100,6 @@ impl Bricks {
     }
 }
 
-/// The level-15 pictures of brick `c` drawn from `road` (a brick's scene, or the whole
-/// area), as the bake draws them: every square chunk meeting the brick, the pieces of the
-/// brick's own cells merged row by row, skirts added.
 /// Where building the pictures of felt tiles spent its time this run [s]: reading the
 /// tile out of its brick, its physics surface, the drawing's shared part, the chunks; then
 /// the 250 m squares built and the level-15 cells kept (`Bricks::build_chunks`).
@@ -1031,6 +1113,9 @@ static BANDS: Mutex<[[usize; 2]; 4]> = Mutex::new([[0; 2]; 4]);
 /// and more): [pieces, equal].
 static DEPTHS: Mutex<[[[usize; 2]; 5]; 2]> = Mutex::new([[[0; 2]; 5]; 2]);
 
+/// The level-15 pictures of brick `c` drawn from `road` (a brick's scene, or the whole
+/// area), as the bake draws them: every square chunk meeting the brick, the pieces of the
+/// brick's own cells merged row by row, skirts added.
 #[cfg(test)]
 pub(crate) fn brick_pictures(road: &RoadScene, sh: &road_view::Shared, f: &S2Frame, face: u8, c: Cell, low: bool) -> BTreeMap<(u32, u32), MeshObject> {
     let kind = if low { Kind::ChunkLow } else { Kind::ChunkFull };
@@ -1312,12 +1397,16 @@ pub fn check(v11: &str, v10: &str, sample: usize, payloads: Option<&str>) -> Res
 }
 
 #[cfg(test)]
+#[path = "world_bricks_diag.rs"]
+mod diag;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
     /// The coast road baked in the world frame with its ground as measured, if at hand
     /// (`$M7_SCENES/world-tusa-cefalu.m7scene` and `.heights`).
-    fn area() -> Option<(RoadScene, Scene, S2Frame, u8)> {
+    pub(super) fn area() -> Option<(RoadScene, Scene, S2Frame, u8)> {
         let dir = std::env::var("M7_SCENES").ok()?;
         let file = Path::new(&dir).join("world-tusa-cefalu.m7scene");
         let heights = Scene::load(&file.with_extension("heights")).ok()?;
@@ -1335,15 +1424,188 @@ mod tests {
         Bricks::open_uncached(root).unwrap().rows.into_iter().collect()
     }
 
+    /// Ground of the made-up areas below, the same function of the frame's (x, z) in every
+    /// area [m].
+    fn made_up_height(x: f64, z: f64) -> f64 {
+        120.0 + 0.004 * x + 0.003 * z + 3.0 * (x / 97.0).sin() * (z / 131.0).cos()
+    }
+
+    /// A made-up world area of `size` metres square round `at` in the frame of `t` (a
+    /// level-5 cell's), laid out as `m7-bake --world` lays one out (grids from whole
+    /// multiples of `world::GRID_ANCHOR`): ground, far field, cover, panorama, with `trees`
+    /// one every 500 m of the frame, and a road along the line through `road.0` in
+    /// direction `road.1`, `road.2` metres either side of it at most (a sample every 2 m
+    /// of the line, where the area holds it). With
+    /// its ground as measured (the same: nothing carved).
+    fn made_up_area(t: m7_scene::geo::Tangent, at: [f64; 2], size: f64, trees: bool, road: ([f64; 2], [f64; 2], f64)) -> (RoadScene, Scene, S2Frame) {
+        use m7_scene::format::{CoverGrid, FrameRec, Grid, Road, RoadKind, RoadSample, RoughSpec, Tree, WorldExt};
+        let f = S2Frame::of(&t);
+        let a = world::GRID_ANCHOR;
+        let (x0, z0) = (((at[0] - size / 2.0) / a).floor() * a, ((at[1] - size / 2.0) / a).floor() * a);
+        // (whole anchors, at least `size / 2` beyond `at` on every side)
+        let size = size + a;
+        let hf = |x: f64, z: f64| made_up_height(x, z) as f32;
+        let dense = |cell: f64, off: f64, v: &dyn Fn(f64, f64) -> f32| {
+            let n = (size / cell) as usize + 1;
+            Dense { x0: x0 + off, z0: z0 + off, cell, nx: n, nz: n, h: (0..n * n).map(|k| v(x0 + off + (k % n) as f64 * cell, z0 + off + (k / n) as f64 * cell)).collect() }
+        };
+        let n = (size / 2.0) as usize + 1;
+        let mut grid = Grid::dense(x0, z0, 2.0, n, n, dense(2.0, 0.0, &hf).h);
+        grid.far = dense(16.0, 0.0, &hf);
+        let n4 = (size / 4.0) as usize;
+        let mut cover = CoverGrid::dense(x0, z0, 4.0, n4, n4, vec![3; n4 * n4]);
+        cover.far = dense(32.0, 16.0, &|_, _| 3.0);
+        let pa = 60.0;
+        let (px, pz) = (((x0 - 2000.0) / pa).floor() * pa, ((z0 - 2000.0) / pa).floor() * pa);
+        let pn = ((size + 4000.0) / pa) as usize + 2;
+        let panorama = Dense { x0: px, z0: pz, cell: pa, nx: pn, nz: pn, h: (0..pn * pn).map(|k| hf(px + (k % pn) as f64 * pa, pz + (k / pn) as f64 * pa)).collect() };
+        let mut tr = Vec::new();
+        if trees {
+            let (i0, i1) = (((x0 + 8.0) / 500.0).ceil() as i64, ((x0 + size - 8.0) / 500.0).floor() as i64);
+            let (k0, k1) = (((z0 + 8.0) / 500.0).ceil() as i64, ((z0 + size - 8.0) / 500.0).floor() as i64);
+            for k in k0..=k1 {
+                for i in i0..=i1 {
+                    let (x, z) = (i as f64 * 500.0, k as f64 * 500.0);
+                    tr.push(Tree { p: [x as f32, hf(x, z), z as f32], height: 8.0, kind: 0 });
+                }
+            }
+        }
+        let (o, d, reach) = road;
+        let inside = |p: [f64; 2]| p[0] > x0 + 20.0 && p[0] < x0 + size - 20.0 && p[1] > z0 + 20.0 && p[1] < z0 + size - 20.0;
+        let samples: Vec<RoadSample> = (-20_000..20_000)
+            .map(|k| (k, [o[0] + 2.0 * k as f64 * d[0], o[1] + 2.0 * k as f64 * d[1]]))
+            .filter(|(k, p)| inside(*p) && 2.0 * (*k as f64).abs() <= reach)
+            .map(|(k, p)| RoadSample { s: 40_000.0 + 2.0 * k as f64, p, n: [-d[1], d[0]], y: made_up_height(p[0], p[1]), dy: 0.0, hw: [3.5, 3.5], verge: 0.5, crown: 0.0, slope: 0.0, median: 0.0, flags: 0, kerb: [0.0, 0.0], surf: 0 })
+            .collect();
+        let scene = Scene {
+            name: "made-up".into(),
+            title: "made-up".into(),
+            attribution: Vec::new(),
+            notes: Vec::new(),
+            drawing: m7_scene::format::DRAWING_TOWN,
+            zone: 33,
+            origin_utm: [0.0, 0.0],
+            origin_latlon: [t.lat0, t.lon0],
+            start: [at[0], at[1], 0.0],
+            sea_level: m7_scene::format::NO_SEA,
+            waters: Vec::new(),
+            water: Dense::default(),
+            grid,
+            cover,
+            roads: vec![Road { name: "made-up road".into(), kind: RoadKind::Main, osm: Vec::new(), lanes: 2, oneway: false, samples }],
+            rails: Vec::new(),
+            barriers: Vec::new(),
+            railway: Vec::new(),
+            minor: Vec::new(),
+            trees: tr,
+            structures: Vec::new(),
+            patches: Vec::new(),
+            islands: Vec::new(),
+            paint: Vec::new(),
+            buildings: Vec::new(),
+            walls: Vec::new(),
+            props: Vec::new(),
+            scenery: Vec::new(),
+            bridge_groups: Vec::new(),
+            places: Vec::new(),
+            panorama,
+            rough: RoughSpec::default(),
+            world: WorldExt { frame: Some(FrameRec { lat0: t.lat0, lon0: t.lon0, ne: t.ne, nn: t.nn, p0: f.p0, ex: f.ex, ez: f.ez }), ..Default::default() },
+        };
+        let scene = Scene::from_bytes(&scene.to_bytes()).unwrap();
+        let mut heights = world::bare_scene(&scene, "made-up.heights");
+        heights.grid = scene.grid.clone();
+        heights.panorama = scene.panorama.clone();
+        let heights = Scene::from_bytes(&heights.to_bytes()).unwrap();
+        let terrain = Arc::new(SceneTerrain::new(&scene));
+        (RoadScene { scene, terrain, path: PathBuf::new(), modified: None }, heights, f)
+    }
+
+    /// Two areas under one level-5 cell are baked in the same frame, whatever their place:
+    /// baked into one folder, the bricks of each read back where the area has them (its
+    /// ground and its trees in place), with their pictures and distant views; an area
+    /// beside one already there meets it node for node on the seam; an area under another
+    /// level-5 cell is refused.
+    #[test]
+    fn two_areas_share_the_frame_and_draw_in_place() {
+        use m7_scene::geo::{Tangent, FRAME_LEVEL};
+        let (pa, pb) = ((37.98, 14.23), (37.90, 14.05));
+        assert_eq!(Cell::of_latlon(pa.0, pa.1, FRAME_LEVEL), Cell::of_latlon(pb.0, pb.1, FRAME_LEVEL), "the two places under one level-5 cell");
+        let (ta, tb) = (Tangent::world(pa.0, pa.1), Tangent::world(pb.0, pb.1));
+        assert_eq!(ta, tb, "two frames under one level-5 cell");
+        let (qa, qb) = (ta.latlon_to_local(pa.0, pa.1), tb.latlon_to_local(pb.0, pb.1));
+        let (a, ha, fa) = made_up_area(ta, qa, 1536.0, true, (qa, [1.0, 0.0], 1e6));
+        let (b, hb, fb) = made_up_area(tb, qb, 1536.0, true, (qb, [1.0, 0.0], 1e6));
+        let root = scratch("two-areas");
+        bake_road(&a, &ha, &fa, &root, None).unwrap();
+        bake_road(&b, &hb, &fb, &root, None).unwrap();
+        let bricks = Bricks::open_uncached(&root).unwrap();
+        assert_eq!(bricks.frame, fa);
+        for area in [&a, &b] {
+            let cells = world::tile_cells(&area.scene);
+            let g = area.terrain.grid();
+            for &c in [cells[0], cells[cells.len() / 2], cells[cells.len() - 1]].iter() {
+                let t = bricks.tile_scene(c).unwrap();
+                let terrain = SceneTerrain::new(&t);
+                let bb = fa.bbox(c);
+                for (x, z) in [(0.5 * (bb[0] + bb[1]), 0.5 * (bb[2] + bb[3])), (bb[0] + 7.3, bb[2] + 11.1), (bb[1] - 5.9, bb[3] - 3.7)] {
+                    if x > g.x0 + 4.0 && x < g.x_max() - 4.0 && z > g.z0 + 4.0 && z < g.z_max() - 4.0 {
+                        let (want, got) = (g.sample(x, z), terrain.grid().sample(x, z));
+                        assert!((want - got).abs() < 0.01, "felt tile {} at ({x:.0}, {z:.0}): ground {got} m, the area's {want} m", c.token());
+                    }
+                }
+                for tr in area.scene.trees.iter().filter(|tr| fa.cell(tr.p[0] as f64, tr.p[2] as f64, TILE_LEVEL) == c) {
+                    assert!(t.trees.contains(tr), "felt tile {}: the tree at {:?} not in place", c.token(), tr.p);
+                }
+                bricks.build_chunks(c, true).unwrap();
+                bricks.distant(c.parent(MID_LEVEL)).unwrap();
+            }
+        }
+        // (an area across the edge between brick X and its neighbour Y, and another across it
+        // from Y's side, each a grid of its own: Y baked from the second beside X from the
+        // first meets it node for node)
+        let x = fa.cell(ta.latlon_to_local(pa.0, pa.1)[0], ta.latlon_to_local(pa.0, pa.1)[1], BRICK_LEVEL);
+        let y = Cell { i: x.i + 1, ..x };
+        let (cx, cy) = (fa.corners(x), fa.corners(y));
+        let shared: Vec<[f64; 2]> = cx.iter().filter(|p| cy.iter().any(|q| (p[0] - q[0]).hypot(p[1] - q[1]) < 1e-3)).copied().collect();
+        assert_eq!(shared.len(), 2, "bricks {} and {} share an edge", x.token(), y.token());
+        let q = [0.5 * (shared[0][0] + shared[1][0]), 0.5 * (shared[0][1] + shared[1][1])];
+        let mid = |c: [[f64; 2]; 4]| [c.iter().map(|p| p[0]).sum::<f64>() / 4.0, c.iter().map(|p| p[1]).sum::<f64>() / 4.0];
+        let toward = |m: [f64; 2]| {
+            let (dx, dz) = (m[0] - q[0], m[1] - q[1]);
+            let l = dx.hypot(dz);
+            [q[0] + 300.0 * dx / l, q[1] + 300.0 * dz / l]
+        };
+        // (one road across the edge at its middle, the same 300 m in both)
+        let across = {
+            let (m, n) = (mid(cx), mid(cy));
+            let l = (n[0] - m[0]).hypot(n[1] - m[1]);
+            (q, [(n[0] - m[0]) / l, (n[1] - m[1]) / l], 150.0)
+        };
+        let (e, he, fe) = made_up_area(ta, toward(mid(cx)), 1024.0, false, across);
+        let (w, hw, fw) = made_up_area(ta, toward(mid(cy)), 1024.0, false, across);
+        let (ge, gw) = (&e.scene.grid.fine, &w.scene.grid.fine);
+        assert!(ge.x0 != gw.x0 || ge.z0 != gw.z0, "the two grids start at one place");
+        let edge = scratch("two-areas-edge");
+        bake_road(&e, &he, &fe, &edge, None).unwrap();
+        let said = bake_road(&w, &hw, &fw, &edge, Some(&[y])).unwrap();
+        assert!(said.contains("all agree") && !said.contains("seams: 0 "), "{said}");
+        // (an area under another level-5 cell: refused)
+        let tc = Tangent::world(45.885, 10.842);
+        let qc = tc.latlon_to_local(45.885, 10.842);
+        let (d, hd, fd) = made_up_area(tc, qc, 512.0, false, (qc, [1.0, 0.0], 1e6));
+        let err = bake_road(&d, &hd, &fd, &root, None).unwrap_err();
+        assert!(err.contains("frame"), "{err}");
+        let _ = (std::fs::remove_dir_all(&root), std::fs::remove_dir_all(&edge));
+    }
+
     /// Bricks read back to the felt tiles of the area (the ground node for node), and their
     /// pictures are the area's, for bricks spread over the road; the same bake twice gives
     /// the same objects.
     #[test]
+    #[ignore = "needs world-tusa-cefalu.m7scene and .heights in $M7_SCENES (the coast road baked with m7-bake --world); takes minutes"]
     fn bricks_read_back_and_draw_as_the_area() {
-        let Some((road, heights, f, face)) = area() else {
-            eprintln!("world-tusa-cefalu.m7scene and .heights not in $M7_SCENES: skipped");
-            return;
-        };
+        let (road, heights, f, face) = area().expect("world-tusa-cefalu.m7scene and .heights in $M7_SCENES");
         let (a, b) = (scratch("a"), scratch("b"));
         bake_road(&road, &heights, &f, &a, None).unwrap();
         bake_road(&road, &heights, &f, &b, None).unwrap();
@@ -1389,336 +1651,6 @@ mod tests {
         let _ = (std::fs::remove_dir_all(&a), std::fs::remove_dir_all(&b));
     }
 
-    /// Why a level-15 picture built from a brick differs from the area's (a measurement,
-    /// run by hand): each tile of `$M7_DIAG_V10` (a v10 bake of the coast road) whose
-    /// pictures at `low` differ when built from its brick (cut with `BRICK_MARGIN`) is built
-    /// again from bricks cut with wider margins and from the whole area, and each differing
-    /// piece is named with the narrowest margin that gives the area's picture.
-    #[test]
-    #[ignore]
-    fn why_pictures_differ() {
-        let (Some((road, _, f, face)), Ok(v10), Ok(v11)) = (area(), std::env::var("M7_DIAG_V10"), std::env::var("M7_DIAG_V11")) else {
-            eprintln!("needs $M7_SCENES/world-tusa-cefalu.m7scene, $M7_DIAG_V10 and $M7_DIAG_V11");
-            return;
-        };
-        let stored = Bricks::open_uncached(&resolve(&v11, bricks::FOLDER)).unwrap();
-        let low = std::env::var("M7_DIAG_FULL").is_err();
-        let whole = &road.scene;
-        let r10 = resolve(&v10, &world::version_folder());
-        let mut tiles: Vec<(Cell, Vec<u64>)> = std::fs::read_dir(r10.join(TILE_LEVEL.to_string()))
-            .unwrap()
-            .flatten()
-            .filter_map(|e| {
-                let n = e.file_name().to_string_lossy().into_owned();
-                let mut p = n.strip_suffix(".m7t")?.split('.');
-                let (tok, sum) = (p.next()?, p.next()?);
-                let rel = format!("{TILE_LEVEL}/{n}");
-                let t = world::Tile::read(&std::fs::read(r10.join(&rel)).ok()?, u64::from_str_radix(sum, 16).ok()?).ok()?;
-                Some((Cell::from_token(tok)?, t.scene.world.kids.clone()))
-            })
-            .collect();
-        tiles.sort_by_key(|t| t.0);
-        let pass = crate::parking::for_road(&road);
-        let rects = crate::junction_view::patch_rects(&road.terrain);
-        // (a brick of margin `m` made ready to draw, as `Bricks::drawn` does)
-        let made = |b: Cell, m: f64| -> (RoadScene, road_view::Shared, Arc<crate::scenery_view::Look>) {
-            let mut cut = world::cut_in(whole, b, "", 0, m, m.max(BRICK_GROUND_MARGIN));
-            let (bn, tn) = world::cut_numbers(whole, b, m);
-            let mut look = crate::scenery_view::Look::of(whole, &cut, bn, tn);
-            look.low_skip = low_skip(&road, &cut);
-            look.arrows = arrows(&road, &rects, &cut);
-            let (g, gw) = world::tile_boxes(&f, b);
-            cut.grid.far = world::mask_dense(&whole.grid.far, g);
-            cut.cover.far = world::mask_dense(&whole.cover.far, g);
-            cut.water = world::mask_dense(&whole.water, gw);
-            let bb = f.bbox(b);
-            let parked: Vec<crate::parking::Parked> = pass.iter().filter(|p| p.c[0] >= bb[0] - m && p.c[0] <= bb[1] + m && p.c[1] >= bb[2] - m && p.c[1] <= bb[3] + m).cloned().collect();
-            let terrain = Arc::new(SceneTerrain::new(&cut));
-            let r = RoadScene { scene: cut, terrain, path: PathBuf::new(), modified: None };
-            crate::parking::preset(&r, parked);
-            look.roads = r.scene.world.roads.iter().map(|p| (p.id, p.first, p.s0, p.s1)).collect();
-            let look = Arc::new(look);
-            let sh = crate::scenery_view::with_look(Some(look.clone()), || road_view::with_low(low, || road_view::shared(&r.terrain, &r.scene)));
-            (r, sh, look)
-        };
-        let g = if low { 0 } else { 1 };
-        let margins = [BRICK_MARGIN, 128.0, 512.0, 2048.0];
-        let sh_whole = road_view::with_low(low, || road_view::shared(&road.terrain, &road.scene));
-        let mut by_brick: BTreeMap<Cell, Vec<&(Cell, Vec<u64>)>> = BTreeMap::new();
-        for t in &tiles {
-            by_brick.entry(t.0.parent(BRICK_LEVEL)).or_default().push(t);
-        }
-        let mut tally: BTreeMap<String, usize> = BTreeMap::new();
-        let mut lines = Vec::new();
-        for (b, ts) in by_brick {
-            // [margin] -> the brick made, built only once something differs at the margin before
-            let mut ready: Vec<Option<(RoadScene, road_view::Shared, Arc<crate::scenery_view::Look>)>> = vec![None, None, None, None];
-            for &&(c, ref kids) in &ts {
-                let want = |k: usize| kids.get(2 * k + g).copied().unwrap_or(0);
-                let sums = |m: &BTreeMap<(u32, u32), MeshObject>, k: usize, kc: Cell| { let _ = k; m.get(&(kc.i, kc.j)).map_or(0, |o| MeshObject::checksum(&o.to_bytes())) };
-                // (the pieces that differ as the bricks are stored and read)
-                let first = stored.build_chunks(c, low).unwrap();
-                let mut open: Vec<(usize, Cell)> = c.children(CHUNK_LEVEL - c.level).enumerate().filter(|&(k, kc)| sums(&first, k, kc) != want(k)).collect();
-                let mut found: BTreeMap<usize, String> = BTreeMap::new();
-                for (mi, &m) in margins.iter().enumerate() {
-                    if open.is_empty() {
-                        break;
-                    }
-                    if ready[mi].is_none() {
-                        ready[mi] = Some(made(b, m));
-                    }
-                    let (r, sh, look) = ready[mi].as_ref().unwrap();
-                    let built = crate::scenery_view::with_look(Some(look.clone()), || brick_pictures(r, sh, &f, face, c, low));
-                    open.retain(|&(k, kc)| {
-                        let w = want(k);
-                        let got = sums(&built, k, kc);
-                        if w == got {
-                            found.insert(k, if mi == 0 { "the cut read back (not the cut)".into() } else { format!("margin {m} m") });
-                            return false;
-                        }
-                        true
-                    });
-                }
-                if !open.is_empty() {
-                    let built = brick_pictures(&road, &sh_whole, &f, face, c, low);
-                    for &(k, kc) in &open {
-                        let w = want(k);
-                        found.insert(k, if sums(&built, k, kc) == w { "the whole area only".into() } else { "not even the whole area".into() });
-                    }
-                }
-                for (k, why) in found {
-                    let kc = c.children(CHUNK_LEVEL - c.level).nth(k).unwrap();
-                    let depth = f.corners(kc).iter().map(|p| world::depth_in(&f, b, p[0], p[1])).fold(f64::INFINITY, f64::min);
-                    let kind = if low { Kind::ChunkLow } else { Kind::ChunkFull };
-                    let rel = format!("{}/{}.{:016x}.{}.m7m", kc.level, kc.token(), want(k), kind.name());
-                    let theirs = std::fs::read(r10.join(&rel)).ok().and_then(|b| MeshObject::from_bytes(&b).ok());
-                    *tally.entry(why.clone()).or_default() += 1;
-                    lines.push(format!("{} (depth {:.0} m): {why}; at {BRICK_MARGIN} m: {}", kc.token(), depth, piece_diff(theirs.as_ref(), first.get(&(kc.i, kc.j)))));
-                }
-            }
-            eprintln!("brick {} done ({} pieces differ so far)", b.token(), lines.len());
-        }
-        println!("WHY {} pieces at {}:", lines.len(), if low { "low" } else { "full" });
-        for l in &lines {
-            println!("WHY   {l}");
-        }
-        for (k, n) in tally {
-            println!("WHY TALLY {k}: {n}");
-        }
-    }
-
-    /// What differs, layer by layer, in the level-15 pictures `$M7_DIAG_PIECES` (tokens)
-    /// built from the whole area and from bricks cut otherwise (`$M7_DIAG_VARIANTS`: `M/GM`
-    /// cut with margin M and ground margin GM; `roads`, the brick with its roads whole,
-    /// every sample from the first), at `low`, and whether they come out as the area's (a
-    /// measurement, run by hand).
-    #[test]
-    #[ignore]
-    fn why_far_pictures_differ() {
-        let (Some((road, _, f, face)), Ok(list)) = (area(), std::env::var("M7_DIAG_PIECES")) else {
-            eprintln!("needs $M7_SCENES/world-tusa-cefalu.m7scene and $M7_DIAG_PIECES");
-            return;
-        };
-        let low = std::env::var("M7_DIAG_FULL").is_err();
-        let whole = &road.scene;
-        let pass = crate::parking::for_road(&road);
-        let rects = crate::junction_view::patch_rects(&road.terrain);
-        let pieces: Vec<Cell> = list.split([',', ' ']).filter(|t| !t.is_empty()).map(|t| Cell::from_token(t).expect("a token")).collect();
-        // (variants: `roads`, the brick with its roads whole; `M/GM`, cut with margin M and
-        // ground margin GM)
-        let variants: Vec<String> = std::env::var("M7_DIAG_VARIANTS").unwrap_or("32/128,roads".into()).split(',').map(str::to_string).collect();
-        let made = |b: Cell, v: &str| -> (RoadScene, road_view::Shared, Arc<crate::scenery_view::Look>) {
-            // (`roads<`: from the first sample only; `roads>`: to the last only)
-            let roads_whole = v.starts_with("roads");
-            let (m, gm) = match v.split_once('/') {
-                Some((a, g)) => (a.parse().unwrap(), g.parse().unwrap()),
-                None => (BRICK_MARGIN, BRICK_GROUND_MARGIN),
-            };
-            let mut cut = world::cut_in(whole, b, "", 0, m, gm);
-            if roads_whole {
-                for (k, p) in cut.world.roads.iter_mut().enumerate() {
-                    let all = &whole.roads[p.id as usize].samples;
-                    let (lo, hi) = (p.first as usize, p.first as usize + cut.roads[k].samples.len() - 1);
-                    let (a, z) = match v {
-                        "roads<" => (0, hi),
-                        "roads>" => (lo, all.len() - 1),
-                        _ => (0, all.len() - 1),
-                    };
-                    cut.roads[k].samples = all[a..=z].to_vec();
-                    p.first = a as u32;
-                    p.cut = if a > 0 { m7_scene::format::cut::FIRST } else { 0 } | if z + 1 < all.len() { m7_scene::format::cut::LAST } else { 0 };
-                }
-            }
-            let (bn, tn) = world::cut_numbers(whole, b, m);
-            let mut look = crate::scenery_view::Look::of(whole, &cut, bn, tn);
-            look.low_skip = low_skip(&road, &cut);
-            look.arrows = arrows(&road, &rects, &cut);
-            let (g, gw) = world::tile_boxes(&f, b);
-            cut.grid.far = world::mask_dense(&whole.grid.far, g);
-            cut.cover.far = world::mask_dense(&whole.cover.far, g);
-            cut.water = world::mask_dense(&whole.water, gw);
-            let bb = f.bbox(b);
-            let parked: Vec<crate::parking::Parked> = pass.iter().filter(|p| p.c[0] >= bb[0] - m && p.c[0] <= bb[1] + m && p.c[1] >= bb[2] - m && p.c[1] <= bb[3] + m).cloned().collect();
-            let terrain = Arc::new(SceneTerrain::new(&cut));
-            let r = RoadScene { scene: cut, terrain, path: PathBuf::new(), modified: None };
-            crate::parking::preset(&r, parked);
-            look.roads = r.scene.world.roads.iter().map(|p| (p.id, p.first, p.s0, p.s1)).collect();
-            let look = Arc::new(look);
-            let sh = crate::scenery_view::with_look(Some(look.clone()), || road_view::with_low(low, || road_view::shared(&r.terrain, &r.scene)));
-            (r, sh, look)
-        };
-        // (the pieces of level-15 cell `kc`, from every square meeting it)
-        let out_of = |r: &RoadScene, sh: &road_view::Shared, kc: Cell| -> world_bake::CellOut {
-            road_view::with_low(low, || {
-                let bb = f.bbox(kc);
-                let mut o = world_bake::CellOut::default();
-                for k in (bb[2] / CHUNK).floor() as i32..=(bb[3] / CHUNK).floor() as i32 {
-                    for i in (bb[0] / CHUNK).floor() as i32..=(bb[1] / CHUNK).floor() as i32 {
-                        if let Some(co) = world_bake::chunk_pieces(r, sh, (i, k), &f, face).remove(&(kc.i, kc.j)) {
-                            o.merge(co);
-                        }
-                    }
-                }
-                o
-            })
-        };
-        let kind = if low { Kind::ChunkLow } else { Kind::ChunkFull };
-        let sum = |kc: Cell, o: world_bake::CellOut| world_bake::cell_object(&f, kc, kind, o).map_or(0, |(m, _)| MeshObject::checksum(&m.to_bytes()));
-        let sh_whole = road_view::with_low(low, || road_view::shared(&road.terrain, &road.scene));
-        let mut ready: BTreeMap<(Cell, String), (RoadScene, road_view::Shared, Arc<crate::scenery_view::Look>)> = BTreeMap::new();
-        for kc in pieces {
-            let b = kc.parent(BRICK_LEVEL);
-            let a = out_of(&road, &sh_whole, kc);
-            let mut line = format!("{}:", kc.token());
-            for v in &variants {
-                let (r, sh, look) = ready.entry((b, v.clone())).or_insert_with(|| made(b, v));
-                let o = crate::scenery_view::with_look(Some(look.clone()), || out_of(r, sh, kc));
-                let (la, ca, ga) = a.sizes();
-                let (lb, cb, gb) = o.sizes();
-                let mut d: Vec<String> = la.keys().chain(lb.keys()).collect::<BTreeSet<_>>().into_iter().filter(|l| la.get(l) != lb.get(l)).map(|l| format!("layer {l} {}/{}", la.get(l).unwrap_or(&0), lb.get(l).unwrap_or(&0))).collect();
-                if ca != cb {
-                    d.push(format!("calls {ca:?}/{cb:?}"));
-                }
-                if ga != gb {
-                    d.push(format!("grid tris {ga}/{gb}"));
-                }
-                // (where the triangles of the first layer that differs lie, in one and not the other)
-                if let Some(l) = la.keys().chain(lb.keys()).find(|l| la.get(l) != lb.get(l)) {
-                    let (ta, tb) = (a.tris(*l), o.tris(*l));
-                    let key = |t: &[[f32; 3]; 3]| t.map(|p| p.map(|x| (x * 100.0).round() as i64));
-                    let (ka, kb): (BTreeSet<_>, BTreeSet<_>) = (ta.iter().map(key).collect(), tb.iter().map(key).collect());
-                    for (name, from, other) in [("only in the area's", &ta, &kb), ("only in the brick's", &tb, &ka)] {
-                        let only: Vec<&[[f32; 3]; 3]> = from.iter().filter(|t| !other.contains(&key(t))).collect();
-                        if let Some(c) = (!only.is_empty()).then(|| only.iter().fold([0.0f64; 3], |s, t| [s[0] + t[0][0] as f64, s[1] + t[0][1] as f64, s[2] + t[0][2] as f64]).map(|v| v / only.len() as f64)) {
-                            let bx = only.iter().fold([f32::MAX, f32::MIN, f32::MAX, f32::MIN], |b, t| [b[0].min(t[0][0]), b[1].max(t[0][0]), b[2].min(t[0][2]), b[3].max(t[0][2])]);
-                            d.push(format!("layer {l}: {} triangles {name}, about x {:.1} y {:.1} z {:.1} (x {:.0}..{:.0}, z {:.0}..{:.0})", only.len(), c[0], c[1], c[2], bx[0], bx[1], bx[2], bx[3]));
-                        }
-                    }
-                }
-                let same = sum(kc, crate::scenery_view::with_look(Some(look.clone()), || out_of(r, sh, kc))) == sum(kc, out_of(&road, &sh_whole, kc));
-                line.push_str(&format!(" | {v}: {} [{}]", if same { "equal" } else { "differs" }, d.join(", ")));
-            }
-            println!("WHYFAR {line}");
-        }
-    }
-
-    /// The walls of the level-15 cells `$M7_DIAG_PIECES` in the whole area and in their
-    /// brick (cut with `BRICK_MARGIN`): which wall's backfill, foot or ground differs on
-    /// the segments the cell draws (a measurement, run by hand).
-    #[test]
-    #[ignore]
-    fn why_walls_differ() {
-        let (Some((road, _, f, _)), Ok(list)) = (area(), std::env::var("M7_DIAG_PIECES")) else {
-            eprintln!("needs $M7_SCENES/world-tusa-cefalu.m7scene and $M7_DIAG_PIECES");
-            return;
-        };
-        let whole = &road.scene;
-        for kc in list.split([',', ' ']).filter(|t| !t.is_empty()).map(|t| Cell::from_token(t).unwrap()) {
-            let b = kc.parent(BRICK_LEVEL);
-            let cut = world::cut_in(whole, b, "", 0, BRICK_MARGIN, BRICK_GROUND_MARGIN);
-            let tb = SceneTerrain::new(&cut);
-            let mine = |p: [f64; 2]| f.cell(p[0], p[1], CHUNK_LEVEL) == kc;
-            let mut out = Vec::new();
-            for (wi, w) in whole.walls.iter().enumerate() {
-                if w.pts.len() < 2 || !(0..w.pts.len() - 1).any(|i| mine(w.pts[i])) {
-                    continue;
-                }
-                let Some(wj) = cut.walls.iter().position(|x| x.pts == w.pts && x.kind == w.kind) else {
-                    out.push(format!("wall {wi} (kind {}, {} points) not in the brick", w.kind, w.pts.len()));
-                    continue;
-                };
-                let (ba, bb) = (road.terrain.backfill(wi), tb.backfill(wj));
-                let mut d = Vec::new();
-                if ba.is_some() != bb.is_some() {
-                    d.push(format!("backfill {}/{}", ba.is_some(), bb.is_some()));
-                }
-                for i in (0..w.pts.len() - 1).filter(|&i| mine(w.pts[i])) {
-                    if let (Some(x), Some(y)) = (ba, bb) {
-                        if x.quads(i) != y.quads(i) {
-                            d.push(format!("seg {i}: strip {}/{} quads", x.quads(i).len(), y.quads(i).len()));
-                        }
-                        if x.segs[i] != y.segs[i] {
-                            d.push(format!("seg {i}: side, held {:?}/{:?}", x.segs[i], y.segs[i]));
-                        }
-                    }
-                    let (fa, fb) = (crate::scenery_view::wall_bottom(&road.terrain, w, i), crate::scenery_view::wall_bottom(&tb, w, i));
-                    if fa != fb {
-                        d.push(format!("seg {i}: foot {fa:?}/{fb:?}"));
-                    }
-                    let m = [0.5 * (w.pts[i][0] + w.pts[i + 1][0]), 0.5 * (w.pts[i][1] + w.pts[i + 1][1])];
-                    let (ga, gb) = (road.terrain.ground_at(m[0], m[1]), tb.ground_at(m[0], m[1]));
-                    if ga != gb {
-                        d.push(format!("seg {i}: ground {ga:.3}/{gb:.3}"));
-                    }
-                }
-                if !d.is_empty() {
-                    d.truncate(6);
-                    out.push(format!("wall {wi} (kind {}, {} points, {:.0} m long): {}", w.kind, w.pts.len(), w.pts.windows(2).map(|p| dist2(p[0], p[1])).sum::<f64>(), d.join("; ")));
-                }
-            }
-            // (the ground set's triangles each square of the cell keeps, by part: whole/brick)
-            let bb = f.bbox(kc);
-            for k in (bb[2] / CHUNK).floor() as i32..=(bb[3] / CHUNK).floor() as i32 {
-                for i in (bb[0] / CHUNK).floor() as i32..=(bb[1] / CHUNK).floor() as i32 {
-                    let parts = |t: &SceneTerrain| {
-                        let mut m: BTreeMap<String, usize> = BTreeMap::new();
-                        if let Some(g) = t.ground_chunk((i, k)) {
-                            for tri in g.tris().iter().filter(|x| x.own && mine([(tri_mid(x.p))[0], tri_mid(x.p)[1]])) {
-                                *m.entry(format!("{:?}", tri.part).split(['(', ' ', '{']).next().unwrap().to_string()).or_default() += 1;
-                            }
-                        }
-                        m
-                    };
-                    let (pa, pb) = (parts(&road.terrain), parts(&tb));
-                    if pa != pb {
-                        out.push(format!("ground set of square ({i}, {k}) in the cell: {pa:?} / {pb:?}"));
-                    }
-                }
-            }
-            println!("WHYWALL {}: {}", kc.token(), if out.is_empty() { "no wall differs".into() } else { out.join(" | ") });
-        }
-        fn tri_mid(p: [[f64; 3]; 3]) -> [f64; 2] {
-            [(p[0][0] + p[1][0] + p[2][0]) / 3.0, (p[0][2] + p[1][2] + p[2][2]) / 3.0]
-        }
-        fn dist2(a: [f64; 2], b: [f64; 2]) -> f64 {
-            (a[0] - b[0]).hypot(a[1] - b[1])
-        }
-    }
-
-    /// The middle of each level-15 cell `$M7_DIAG_PIECES` in the area's frame (x, z), for
-    /// a picture of it (`7m --at X,Z,...`).
-    #[test]
-    #[ignore]
-    fn where_pieces_are() {
-        let (Some((_, _, f, _)), Ok(list)) = (area(), std::env::var("M7_DIAG_PIECES")) else {
-            return;
-        };
-        for kc in list.split([',', ' ']).filter(|t| !t.is_empty()).map(|t| Cell::from_token(t).unwrap()) {
-            let b = f.bbox(kc);
-            println!("WHERE {} {:.1},{:.1} ({:.0} x {:.0} m)", kc.token(), 0.5 * (b[0] + b[1]), 0.5 * (b[2] + b[3]), b[1] - b[0], b[3] - b[2]);
-        }
-    }
-
     fn copy_dir(from: &Path, to: &Path) {
         for e in std::fs::read_dir(from).unwrap().flatten() {
             let t = to.join(e.file_name());
@@ -1735,11 +1667,9 @@ mod tests {
     /// places), nothing coarse; and baked into the folder of the bake before, the seams
     /// with the bricks it does not make are checked.
     #[test]
+    #[ignore = "needs world-tusa-cefalu.m7scene and .heights in $M7_SCENES (the coast road baked with m7-bake --world); takes minutes"]
     fn an_edit_changes_only_the_bricks_round_it() {
-        let Some((road, heights, f, _)) = area() else {
-            eprintln!("world-tusa-cefalu.m7scene and .heights not in $M7_SCENES: skipped");
-            return;
-        };
+        let (road, heights, f, _) = area().expect("world-tusa-cefalu.m7scene and .heights in $M7_SCENES");
         let a = scratch("edit-a");
         bake_road(&road, &heights, &f, &a, None).unwrap();
         let mut scene = road.scene.clone();

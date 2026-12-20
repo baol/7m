@@ -191,9 +191,12 @@ Points that hold the design together:
   bricks of format v11 (`v11/`, `world_bricks`, beside `v10` while they are tried) hold
   the scene's own data instead of finished pictures, in two sets of files by licence
   (`osm/`, `open/`), with sorted brick lists per level-5 cell and no areas; the frames are
-  the level-5 cells' (`geo::Tangent::of_cell`). `World` and `world_view` read such a folder
+  the level-5 cells' (`geo::Tangent::of_cell`, origin at the cell's centre), every area's
+  grids starting at whole multiples of 256 m of it (`world::GRID_ANCHOR`), and a folder
+  holds one frame. `World` and `world_view` read such a folder
   through `world_bricks::of`, which builds the felt tiles, the pictures (the split chunk
-  builder of `world_bake`) and the distant views from the bricks. The game
+  builder of `world_bake`) and the distant views from the bricks; its measurements of
+  where they differ from the area's are tests of their own (`world_bricks_diag.rs`). The game
   picks one from its scene
   list. The one road course is the coast road's; each record notes the scene it was set
   on. The list also holds region

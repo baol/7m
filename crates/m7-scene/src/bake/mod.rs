@@ -527,7 +527,7 @@ pub struct Options<'a> {
     /// Where the orthophoto measurements come from (the tiles, the cache: `ocache`).
     pub ortho: ocache::CacheOptions,
     /// Bake in the world frame of the level-5 cell holding this latitude and longitude
-    /// [deg], its origin shifted to the point (`geo::Tangent::world`), not in the
+    /// [deg] (`geo::Tangent::world`: its origin at the cell's centre), not in the
     /// manifest's UTM frame.
     pub world: Option<[f64; 2]>,
     /// The raw inputs read by an earlier bake of the same data (`m7-bake --watch`): each
@@ -582,8 +582,8 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
         m.dsm_dir = l.join("dsm_first").to_string_lossy().into_owned();
     }
     // The world frame (`world`): true metres in the frame of the level-5 cell holding the
-    // area's point, its origin shifted to that point in whole kilometres; else UTM grid metres
-    // about the manifest's origin, as every scene before.
+    // area's point, from the cell's centre; else UTM grid metres about the manifest's origin,
+    // as every scene before.
     let frame = match o.world {
         Some(ll) => LocalFrame::of_tangent(crate::geo::Tangent::world(ll[0], ll[1]), m.zone),
         None => LocalFrame::utm(m.origin_utm, m.zone),
@@ -634,6 +634,14 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
         Some(c) => c.lidar(dir, &frame, &m)?,
         None => input::read_lidar(dir, &frame, &m)?,
     };
+    // (a world area's grids start at whole multiples of `GRID_ANCHOR`: its nodes and tiles
+    // lie where every other area's under the same level-5 cell do)
+    if o.world.is_some() {
+        lidar.dtm = input::anchored(&lidar.dtm, crate::world::GRID_ANCHOR)?;
+        if let Some(d) = lidar.dsm.as_mut() {
+            *d = input::anchored(d, crate::world::GRID_ANCHOR)?;
+        }
+    }
     // (Before anything reads the ground model: the streets under short railway decks.)
     let underpasses = {
         // (within reach of a place without an outline; inside the outline of one with it)
@@ -1679,7 +1687,12 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
                 (ss.iter().filter(|q| q.s >= st.s[0] && q.s <= st.s[1]).map(|q| q.p).collect(), st.half[0].max(st.half[1]))
             }))
             .collect(),
-        at: grid_at,
+        // (in a world frame the node's own number in the level-5 cell's frame, the same
+        // whichever area or region holds it)
+        at: match o.world {
+            Some(_) => ((dem.x0 / dem.cell).round() as i64, (dem.z0 / dem.cell).round() as i64),
+            None => (grid_at.0 as i64, grid_at.1 as i64),
+        },
     });
     // (The landmarks are digitised in the Tusa - Cefalu scene's own metres: `hand`.)
     if let Some(lm) = lm {

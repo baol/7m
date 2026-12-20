@@ -322,6 +322,18 @@ impl R<'_> {
     }
 }
 
+/// The most nodes along a side of a grid of an area that a brick names (`Crop`, its whole
+/// grid's geometry), and in all: an area's 16 m far field and 60 m panorama up to about
+/// 64 km by 64 km of fine ground, with the panorama's 32 km round it (an assumed bound on
+/// an area's size: the coast road's is 30 km by 5 km). Larger numbers are damaged data.
+pub const GRID_MAX_SIDE: usize = 1 << 13;
+pub const GRID_MAX_NODES: usize = 1 << 24;
+/// The same for an area's 2 m lattice that a brick's ground names (`IntLattice`): its
+/// nodes along a side (131 km), and its tiles or blocks in all (the blocks of a brick's
+/// cut are 32 m: 65 km by 65 km).
+pub const LATTICE_MAX_SIDE: usize = 1 << 16;
+pub const LATTICE_MAX_TILES: usize = 1 << 22;
+
 /// A rectangle of a dense grid's nodes, in the grid's own geometry (`x0`, `z0`, `cell`, `nx`
 /// by `nz` nodes): a reader puts it back in place, so it samples as the grid did (a moved
 /// origin would change bilinear interpolation in the last bits).
@@ -383,6 +395,14 @@ impl Crop {
         Ok(())
     }
 
+    /// Its nodes' first and last positions [x0, x1, z0, z1] (none when it holds none).
+    fn span(&self) -> Option<[f64; 4]> {
+        (self.ni > 0 && self.nk > 0).then(|| {
+            let (x, z) = (self.x0 + self.i0 as f64 * self.cell, self.z0 + self.k0 as f64 * self.cell);
+            [x, x + (self.ni - 1) as f64 * self.cell, z, z + (self.nk - 1) as f64 * self.cell]
+        })
+    }
+
     pub fn to_bytes(&self, diff: bool) -> Vec<u8> {
         let mut w = W(Vec::new());
         for v in [self.x0, self.z0, self.cell] {
@@ -399,13 +419,56 @@ impl Crop {
         let mut r = R(b, 0);
         let (x0, z0, cell) = (r.f64()?, r.f64()?, r.f64()?);
         let (nx, nz, i0, k0, ni, nk) = (r.u32()?, r.u32()?, r.u32()?, r.u32()?, r.u32()?, r.u32()?);
-        if i0 + ni > nx || k0 + nk > nz || nx.saturating_mul(nz) > 1 << 28 {
-            return Err("brick: a grid's crop outside it".into());
+        // (an empty grid, an area without water, has no cell)
+        if nx > GRID_MAX_SIDE || nz > GRID_MAX_SIDE || nx * nz > GRID_MAX_NODES || (nx * nz > 0 && !(cell.is_finite() && cell > 0.0)) || i0 > nx || ni > nx - i0 || k0 > nz || nk > nz - k0 {
+            return Err("brick: a grid's crop outside it, or a grid larger than an area's".into());
         }
         let v = r.values(ni * nk, ni)?;
         r.end()?;
         Ok(Crop { x0, z0, cell, nx, nz, i0, k0, ni, nk, v })
     }
+}
+
+/// Crops of one kind of grid put together through `q`, zero elsewhere. Crops of one
+/// area's grid (one geometry) go back into that grid's geometry, so they sample as it
+/// did; crops of several areas' grids (the same cell, their nodes on the same places of
+/// the frame: `world::GRID_ANCHOR`) into a grid spanning their nodes. None without crops.
+pub fn put_together(crops: &[Crop], q: impl Fn(i32) -> f32) -> Result<Option<Dense>, String> {
+    let Some(first) = crops.first() else { return Ok(None) };
+    let geometry = |c: &Crop| (c.x0.to_bits(), c.z0.to_bits(), c.cell.to_bits(), c.nx, c.nz);
+    if crops.iter().all(|c| geometry(c) == geometry(first)) {
+        let mut d = first.empty_dense();
+        for c in crops.iter().filter(|c| !c.v.is_empty()) {
+            c.paste(&mut d, &q)?;
+        }
+        return Ok(Some(d));
+    }
+    let cell = first.cell;
+    let on_nodes = |v: f64| ((v - first.x0) / cell).fract() == 0.0;
+    let mut b = [f64::INFINITY, f64::NEG_INFINITY, f64::INFINITY, f64::NEG_INFINITY];
+    for c in crops {
+        if c.cell.to_bits() != cell.to_bits() || !on_nodes(c.x0) || !((c.z0 - first.z0) / cell).fract().eq(&0.0) {
+            return Err("brick: grids of two areas whose nodes do not meet".into());
+        }
+        if let Some(s) = c.span() {
+            b = [b[0].min(s[0]), b[1].max(s[1]), b[2].min(s[2]), b[3].max(s[3])];
+        }
+    }
+    if !b[0].is_finite() {
+        return Ok(Some(first.empty_dense()));
+    }
+    let (nx, nz) = (((b[1] - b[0]) / cell).round() as usize + 1, ((b[3] - b[2]) / cell).round() as usize + 1);
+    let mut d = Dense { x0: b[0], z0: b[2], cell, nx, nz, h: vec![0.0; nx * nz] };
+    for c in crops {
+        let Some(s) = c.span() else { continue };
+        let (di, dk) = (((s[0] - b[0]) / cell).round() as usize, ((s[2] - b[2]) / cell).round() as usize);
+        for k in 0..c.nk {
+            for i in 0..c.ni {
+                d.h[(dk + k) * nx + di + i] = q(c.v[k * c.ni + i]);
+            }
+        }
+    }
+    Ok(Some(d))
 }
 
 /// A sparse lattice's nodes as whole numbers: its geometry (x0, z0, cell, nx, nz, tile)
@@ -463,10 +526,13 @@ impl IntLattice {
         let mut r = R(b, 0);
         let (x0, z0, cell) = (r.f64()?, r.f64()?, r.f64()?);
         let (nx, nz, tile, n) = (r.u32()?, r.u32()?, r.u32()?, r.u32()?);
-        if !(2..=4096).contains(&tile) || n > 1 << 20 {
+        if !(2..=4096).contains(&tile) || !(cell.is_finite() && cell > 0.0) || nx > LATTICE_MAX_SIDE || nz > LATTICE_MAX_SIDE {
             return Err("brick: bad lattice".into());
         }
         let (tx, tz) = (nx.div_ceil(tile), nz.div_ceil(tile));
+        if tx * tz > LATTICE_MAX_TILES || n > tx * tz {
+            return Err("brick: a lattice larger than an area's".into());
+        }
         let mut tiles = Vec::with_capacity(n);
         for _ in 0..n {
             let (ti, tk) = (r.u32()?, r.u32()?);
@@ -575,10 +641,7 @@ pub fn carve_of_runs(b: &[u8], like: &IntLattice) -> Result<IntLattice, String> 
     let mut flat = Vec::with_capacity(n);
     let mut at = 0;
     loop {
-        let zeros = read_varint(b, &mut at)? as usize;
-        if flat.len() + zeros > n {
-            return Err("brick: carving longer than its ground".into());
-        }
+        let zeros = usize::try_from(read_varint(b, &mut at)?).ok().and_then(|z| flat.len().checked_add(z)).filter(|&e| e <= n).ok_or("brick: carving longer than its ground")? - flat.len();
         flat.resize(flat.len() + zeros, 0i32);
         if at == b.len() {
             break;
@@ -739,12 +802,6 @@ impl List {
         }
         List { rows: out }
     }
-
-    /// A section baked anew put in: every row of section `c` replaced by `section`'s (an
-    /// object the new bake no longer makes goes with its row).
-    pub fn replace(&self, c: Cell, section: &List) -> List {
-        self.split(c).1.merge(section)
-    }
 }
 
 /// The index: the level-5 cells that have a list, sorted.
@@ -883,15 +940,13 @@ mod tests {
         assert!(rest.rows.iter().all(|r| !nines[0].contains(r.cell())));
         assert_eq!(rest.merge(&a), list);
         assert_eq!(a.merge(&rest), list);
-        // the newer bake's row wins; a section baked anew replaces its rows
+        // the newer bake's row wins, the rows it does not make stay
         let mut newer = a.clone();
         newer.rows[0].sum = 42;
         newer.rows.pop();
         let m = list.merge(&newer);
         assert_eq!(m.rows.len(), list.rows.len());
         assert_eq!(m.rows.iter().find(|r| (r.id, r.kind) == (newer.rows[0].id, newer.rows[0].kind)).unwrap().sum, 42);
-        let r = list.replace(nines[0], &newer);
-        assert_eq!(r.rows.len(), list.rows.len() - 1);
         // damage is refused
         let mut b = list.to_bytes();
         b.truncate(b.len() - 1);

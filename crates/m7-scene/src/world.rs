@@ -125,6 +125,14 @@ impl Outline {
 const GROUND_BLOCK: usize = 16;
 const COVER_BLOCK: usize = 8;
 
+/// Where a world area's grids start [m]: at whole multiples of this in the level-5 cell's
+/// frame (`m7-bake --world`, `bake::input::anchored`). It is the 2 m ground's and the 4 m
+/// cover's tile (128 and 64 nodes) and a whole number of the 16 m far field's and the
+/// 32 m far cover's nodes, so any two areas under one level-5 cell put their nodes, tiles
+/// and blocks on the same places, and their bricks meet node for node. (The panorama's
+/// 60 m nodes lie at whole multiples of 60 m in every area already.)
+pub const GRID_ANCHOR: f64 = 256.0;
+
 /// Whether (x, z) is within `m` of cell `c` (inside it, or nearer its outline than `m`),
 /// as a tile's cut takes what lies round its cell.
 pub fn near_cell(f: &S2Frame, c: Cell, x: f64, z: f64, m: f64) -> bool {

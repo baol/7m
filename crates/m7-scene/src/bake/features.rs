@@ -1872,9 +1872,10 @@ pub struct Chm<'a> {
     pub dsm: &'a super::input::Dem,
     pub decks: Vec<(Vec<P2>, f64)>,
     /// The models' node (0, 0) as a node of the full scene's grid (a region bake's grid
-    /// is a window of it, `bake::region`; (0, 0) otherwise): what is drawn by node is
-    /// drawn as in the full bake.
-    pub at: (usize, usize),
+    /// is a window of it, `bake::region`; (0, 0) otherwise), in a world frame as a node of
+    /// the frame (its whole multiples of the cell): what is drawn by node is drawn as in the
+    /// full bake, and in a world frame as in any area's.
+    pub at: (i64, i64),
 }
 
 impl Chm<'_> {
@@ -1896,7 +1897,7 @@ fn chm_vegetation(chm: &Chm, cg: &CoverGrid, clear: &Clear, near_road: &dyn Fn(f
     let g = chm.dtm;
     let (nx, nz) = (g.nx, g.nz);
     let hash = |i: usize, k: usize, salt: u64| {
-        let (i, k) = (i + chm.at.0, k + chm.at.1);
+        let (i, k) = ((i as i64).wrapping_add(chm.at.0), (k as i64).wrapping_add(chm.at.1));
         let mut r = Rng((i as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ (k as u64).wrapping_mul(0xC2B2_AE3D_27D4_EB4F) ^ salt);
         r.next();
         r.next()

@@ -43,13 +43,8 @@ fn cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
 
 impl S2Frame {
     /// The frame's numbers (baker; uses the frame's `sin` and `cos` results).
-    /// A shifted frame's origin goes into `p0`: `p0 + sx ex + sz ez`, the (not unit)
-    /// direction of its (0, 0).
     pub fn of(t: &Tangent) -> S2Frame {
-        let (ex, ez) = (t.e.map(|v| v / t.ne), t.n.map(|v| -v / t.nn));
-        let [sx, sz] = t.shift;
-        let p0 = if sx == 0.0 && sz == 0.0 { t.p0 } else { std::array::from_fn(|k| t.p0[k] + sx * ex[k] + sz * ez[k]) };
-        S2Frame { p0, ex, ez }
+        S2Frame { p0: t.p0, ex: t.e.map(|v| v / t.ne), ez: t.n.map(|v| -v / t.nn) }
     }
 
     /// The direction (not unit length) of (x, z).

@@ -94,11 +94,14 @@ grid, at any level, is a section that can be baked, published, merged or split o
 
 - **One frame per level-5 cell (about 300 km).** Every brick under a level-5 cell is baked
   in that cell's tangent frame, worked out from the cell alone with arithmetic and square
-  roots (the same numbers on every machine), and stores its coordinates relative to its own
-  corner, a whole-metre shift of that frame. Inside the cell the game works in one frame,
-  as today, so bricks of any regions join exactly; lengths in the plane differ from the
-  ground's by at most about 0.1 % near the cell's edge. Crossing into the next level-5
-  cell switches frame, as changing scene does today.
+  roots (the same numbers on every machine), its origin at the cell's centre. Every area
+  baked under the cell starts its grids at whole multiples of 256 m of that frame, so the
+  2 m ground's nodes and tiles, the cover's and the far field's lie on the same places
+  whichever area holds them, and a brick names where its area's grid starts. Inside the
+  cell the game works in one frame, as today, so bricks of any regions join node for
+  node; lengths in the plane differ from the ground's by at most about 0.1 % near the
+  cell's edge. A bake into a folder whose bricks are in another frame stops and says so.
+  Crossing into the next level-5 cell switches frame, as changing scene does today.
 - **A brick is self-contained:** its own data with its margin. It does not record which bake or region made it, so
   merging or splitting sections never changes a brick's bytes or its name.
 - **A brick depends only on the source data within its margin.** A section is baked from
@@ -114,9 +117,10 @@ grid, at any level, is a section that can be baked, published, merged or split o
 - **Splitting** a section off is taking its rows: the cell numbers of everything inside a
   cell form one unbroken range, so a section is one contiguous run of each list's rows.
 - **Merging** two sections or regions is merging sorted tables; where both have a row for
-  the same cell, the newer bake's row is kept. Publishing a section writes its objects,
-  then the rows of the lists it touches, then the index, re-reading a list and retrying if
-  it changed since it was read.
+  the same cell, the newer bake's row is kept, and every row the newer bake does not make
+  stays as it was (a cell no bake makes any more keeps its row until it is taken out of
+  the list). Publishing a section writes its objects, then the rows of the lists it
+  touches, then the index.
 
 ## Two sets of files, one per licence
 

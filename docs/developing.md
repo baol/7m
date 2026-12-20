@@ -169,13 +169,14 @@ The world scene (a beta, offered only when a run asks for it with `--scene world
 - Scene bricks, format v11 (on trial beside `v10`; design note
   `docs/superpowers/specs/2026-12-20-scene-bricks-v11.md`): `m7-bake --world AREA` writes
   the area's ground as measured beside it (`world-AREA.heights`), and bakes in the frame
-  of the level-5 cell holding the area, its origin shifted to the area in whole
-  kilometres. `7m --bake-world world-AREA.m7scene --bake-out OUT_DIR --world-format v11`
+  of the level-5 cell holding the area (its origin at the cell's centre), its grids
+  starting at whole multiples of 256 m of that frame. `7m --bake-world world-AREA.m7scene --bake-out OUT_DIR --world-format v11`
   writes the area's bricks into `OUT_DIR/v11/` (`world_bricks`): the map's set in `osm/`,
   the heights in `open/`, the brick lists (`osm/5/<token>.list`) and the index last. Into
   a folder holding bricks already, it checks first every seam with a brick there that it
   does not make (shared ground nodes, road samples and trees) and stops naming the
-  neighbours to rebake if they differ. `7m --check-bricks OUT_DIR --against V10_DIR
+  neighbours to rebake if they differ; a folder whose bricks are in another frame (another
+  level-5 cell, or an older bake's frame) it refuses. `7m --check-bricks OUT_DIR --against V10_DIR
   [--sample N] [--payloads DIR]` reads the bricks back against the `v10` bake of the same
   file: each felt tile equal to its brick read back, each level-15 picture built from the
   bricks equal to the stored one, with the build times. `M7_WORLD=OUT_DIR/v11` drives one;
@@ -188,7 +189,11 @@ The world scene (a beta, offered only when a run asks for it with `--scene world
   tokens), `why_far_pictures_differ` (`M7_DIAG_VARIANTS`: `M/GM` margins, `roads`,
   `roads<`, `roads>`) shows what differs layer by layer and where, `why_walls_differ`
   compares the walls and the ground set there, and `where_pieces_are` prints each cell's
-  middle for `--at`.
+  middle for `--at`. These four live in `world_bricks_diag.rs`. Two more ignored tests
+  need the coast road baked in the world frame with its heights
+  (`world-tusa-cefalu.m7scene` and `.heights` in `$M7_SCENES`) and take some minutes:
+  `cargo test --release -p m7-app -- --ignored bricks_read_back_and_draw_as_the_area
+  an_edit_changes_only_the_bricks_round_it`.
   `cargo run --release -p m7-scene --example heights_size -- AREA.m7scene AREA.heights
   OUT_DIR [--codecs]` measures how the heights and the carving compress.
 - `7m --bake-world world-busa.m7scene --bake-out OUT_DIR` bakes everything else of the

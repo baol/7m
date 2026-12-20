@@ -82,7 +82,7 @@ fn main() {
                     println!("  place {} ({}) at s = {:.0} m", p.name, p.kind, p.s);
                 }
                 if let Some(fr) = &s.world.frame {
-                    println!("world frame at {:.6}, {:.6}", fr.lat0, fr.lon0);
+                    println!("world frame: the level-5 cell's, touching the earth at its centre {:.6}, {:.6}", fr.lat0, fr.lon0);
                 }
                 if let Some(t) = &s.world.tile {
                     let c = m7_scene::s2cell::Cell { face: t.face, level: t.level, i: t.i, j: t.j };
