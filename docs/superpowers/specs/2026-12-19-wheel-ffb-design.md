@@ -148,7 +148,9 @@ on other machines, needs testers, and the manual says which wheels have been tri
     parameter") and the rim stays still. With `PROTON_ENABLE_HIDRAW=1` the writes go
     through and the rim turns. The DirectInput backend (stage 4) is the one that needs
     no switch under Proton, so it serves Proton as well as Windows.
-  - Started from Steam, whose controller layer comes first: not yet tried.
+  - Started from Steam, whose controller layer comes first, with
+    `PROTON_ENABLE_HIDRAW=1 %command%` as the launch options: the force was felt at
+    the rim (by hand, not measured).
 - On Windows itself: whether the force reaches the G29 by raw HID (with the maker's
   software installed). If it stays away, the Windows stage moves up to second place.
 - The G29's 2.1 Nm: no basis found; replaced by the maker's stated 2.3 Nm (stage 1).
