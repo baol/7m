@@ -124,6 +124,41 @@ files, each set with its own licence file beside it:
   folder; a brick is one object in each set, read together. The lists hold both.
 - Each folder's `LICENCE.txt` credits that set's sources and nothing else.
 
+## How the ground is coded (coast road, measured 20 December 2026)
+
+The heights are kept in whole centimetres, the scene file's own unit, so the heights plus
+the carving give the baker's ground node for node. Each brick's 2 m ground is coded in its
+16 x 16-node blocks, each height as the difference from the one before it along the row
+(integer adds only to read back), the differences zigzagged into four byte planes and
+compressed with zstd at `ruzstd`'s level. The far field (16 m) and the panorama (60 m, in
+decimetres) are coded the same way. Measured with `crates/m7-scene/examples/heights_size.rs`
+on the coast road's 105 bricks (22.4 million nodes with their margins), reading back on
+the development server (4 cores, release build):
+
+| Coding of the 2 m heights (1 cm) | Whole road | A brick: mean, largest | Reading a brick: mean, longest | One stream, zstd 19 |
+|---|---|---|---|---|
+| Difference from the one before, row order | 19.3 MB | 184 kB, 443 kB | 1.6 ms, 3.6 ms | 12.6 MB |
+| Difference from the one before, z-order | 23.9 MB | 228 kB, 503 kB | 3.2 ms, 5.9 ms | 15.4 MB |
+| Mean of left and upper | 18.6 MB | 177 kB, 408 kB | 1.7 ms, 3.9 ms | 11.8 MB |
+| Median of left, upper, upper-left | 17.7 MB | 169 kB, 397 kB | 2.1 ms, 4.6 ms | 10.8 MB |
+| Plane of left, upper, upper-left | 16.9 MB | 161 kB, 411 kB | 1.8 ms, 4.0 ms | 10.1 MB |
+
+The row-order difference is the simplest and the fastest to read; the plane predictor
+saves 13 % at `ruzstd`'s level. With coarser steps the row-order difference gives 17.2 MB
+(2 cm) and 14.1 MB (5 cm), and the ground the car feels is off by at most 1 cm (RMS
+0.6 cm) and 2 cm (RMS 1.3 cm), well inside the lidar's vertical accuracy (of the order of
+15 cm, the national survey's stated figure, assumed); at 1 cm it is exact.
+
+| The rest of the ground | Size |
+|---|---|
+| Far field as measured (16 m, 1 cm) | 0.49 MB (0.38 MB with zstd 19) |
+| Panorama as measured (60 m, 1 dm) | 1.33 MB (0.99 MB with zstd 19) |
+| Carving of the 2 m ground: 0.5 % of the nodes, up to 11.9 m, as zero runs | 0.24 MB (0.16 MB with zstd 19) |
+| Carving of the far field and the panorama | under 0.01 MB |
+
+All the coast road's heights come to 21.1 MB at `ruzstd`'s level, against 23.5 MB for its
+measured-ground file with zstd 19; the carving adds 0.25 MB.
+
 ## Building the pictures in the game
 
 A brick read in is handed to the chunk builder on its worker threads, as a scene file's
