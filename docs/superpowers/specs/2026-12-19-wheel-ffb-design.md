@@ -151,8 +151,15 @@ on other machines, needs testers, and the manual says which wheels have been tri
   - Started from Steam, whose controller layer comes first, with
     `PROTON_ENABLE_HIDRAW=1 %command%` as the launch options: the force was felt at
     the rim (by hand, not measured).
-- On Windows itself: whether the force reaches the G29 by raw HID (with the maker's
-  software installed). If it stays away, the Windows stage moves up to second place.
+- On Windows 10 itself (20 December 2026, released 0.3.0, the maker's software installed
+  but not running): the G29, its switch on PS3, shows as `046d:c294`, the compatibility
+  mode in which it stands for an older wheel, and the game stops at "no supported
+  Logitech wheel" without a write. Still to try: the same with the maker's software
+  running, which is expected to put the wheel in its own mode (`c24f`), and whether the
+  raw writes then go through. For the Windows stage: either the game asks the wheel to
+  change mode itself, as the Linux kernel's driver does, or it takes the wheel through
+  DirectInput in whatever mode it is in; until then the manual says the maker's software
+  must be running. A wheel seen but not supported is worth a line on the Controller tab.
 - The G29's 2.1 Nm: no basis found; replaced by the maker's stated 2.3 Nm (stage 1).
 - Which features of the `windows` crate DirectInput needs, and the MinGW cross-build.
 - The Mac's own force-feedback framework for class-compliant wheels (stage 5).
