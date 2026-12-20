@@ -1215,6 +1215,9 @@ pub static OPTIONS: &[Opt] = &[
         default: "packaging/world.txt's address, in its v10/",
         needs: None,
         check: |v| {
+            if let Some(e) = crate::world_fetch::wrong_version(v) {
+                return Err(e);
+            }
             let local = crate::world_fetch::version_root(std::path::Path::new(v));
             if v.starts_with("http://") || v.starts_with("https://") || local.join("5").is_dir() {
                 Ok(())

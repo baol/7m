@@ -67,9 +67,52 @@ pub fn out_of_date() -> bool {
 /// `assets/world`, else the bucket `packaging/world.txt` names.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn source() -> Option<Source> {
+    choose_source(given().as_deref(), local_world(), LIST)
+}
+
+/// The source given for this run: `--baked-url`, else `M7_WORLD`.
+#[cfg(not(target_arch = "wasm32"))]
+fn given() -> Option<String> {
     let args: Vec<String> = std::env::args().collect();
-    let given = crate::cli::value(&args, "--baked-url").or_else(|| std::env::var("M7_WORLD").ok());
-    choose_source(given.as_deref(), local_world(), LIST)
+    crate::cli::value(&args, "--baked-url").or_else(|| std::env::var("M7_WORLD").ok())
+}
+
+/// Why a source given (`--baked-url`, `M7_WORLD`) is not one this build reads: an address
+/// or a folder naming another version's folder (`.../v9`), or a folder holding other
+/// versions' folders and not this build's. None when it may be read.
+pub fn wrong_version(given: &str) -> Option<String> {
+    let ours = version_folder();
+    let g = given.trim().trim_end_matches('/');
+    let named = g
+        .rsplit('/')
+        .next()
+        .filter(|n| is_version_folder(n) && *n != ours);
+    if let Some(n) = named {
+        return Some(format!(
+            "{given} is the world's {n}/: this build reads {ours}/"
+        ));
+    }
+    if g.starts_with("http://") || g.starts_with("https://") {
+        return None;
+    }
+    let p = std::path::Path::new(g);
+    if p.join("5").is_dir() || p.join(&ours).is_dir() {
+        return None;
+    }
+    let mut others: Vec<String> = std::fs::read_dir(p)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().to_string())
+        .filter(|n| is_version_folder(n) && p.join(n).join("5").is_dir())
+        .collect();
+    others.sort();
+    (!others.is_empty()).then(|| {
+        format!(
+            "{given} holds the world's {}/ and no {ours}/: this build reads {ours}/",
+            others.join("/, ")
+        )
+    })
 }
 
 /// A baked world beside the game: `assets/world` here, or next to (or above) the program,
@@ -152,12 +195,7 @@ pub fn directories() -> Result<Vec<(Cell, Vec<u8>)>, String> {
 pub fn ready() -> bool {
     fetcher().is_ok_and(|f| match f.source() {
         Source::Folder(root) => root.join("5").is_dir(),
-        Source::Http(_) => {
-            f.has(m7_scene::world::INDEX_NAME)
-                || seeds()
-                    .iter()
-                    .any(|s| f.has(&directory_name(Cell::of_latlon(s[0], s[1], 5))))
-        }
+        Source::Http(_) => f.has_directory(),
     })
 }
 
@@ -179,6 +217,9 @@ pub fn directory_name(c: Cell) -> String {
 fn fetcher() -> Result<&'static Fetcher, String> {
     static F: std::sync::OnceLock<Result<Fetcher, String>> = std::sync::OnceLock::new();
     F.get_or_init(|| {
+        if let Some(e) = given().as_deref().and_then(wrong_version) {
+            return Err(e);
+        }
         let source = source().ok_or("no world: set M7_WORLD to a baked folder or to an http(s) address, or put a baked world in assets/world (packaging/world.txt names no bucket)")?;
         Ok(Fetcher::new(source, crate::paths::dirs().data.join("scenes").join("world"), CACHE_LIMIT))
     })
@@ -528,6 +569,22 @@ mod native {
         /// Whether an object is at hand without the network.
         pub fn has(&self, rel: &str) -> bool {
             self.home().join(rel).is_file()
+        }
+
+        /// Whether a directory is at hand without the network (the index alone is not
+        /// enough: it names directories, it holds none).
+        pub fn has_directory(&self) -> bool {
+            std::fs::read_dir(self.home().join("5"))
+                .into_iter()
+                .flatten()
+                .flatten()
+                .any(|e| {
+                    e.file_name()
+                        .to_string_lossy()
+                        .strip_suffix(".m7t")
+                        .and_then(Cell::from_token)
+                        .is_some_and(|c| c.level == 5)
+                })
         }
 
         /// The last `n` bytes of an object: of its file when it is at hand, else asked of
@@ -1645,6 +1702,71 @@ mod tests {
         let g = fetcher(&other, &scratch("dirs-bad-index"), BIG);
         let found = g.directories(&[[45.885, 10.842]]).unwrap();
         assert_eq!(found.iter().map(|d| d.0).collect::<Vec<_>>(), [busa]);
+    }
+
+    /// An address or a folder naming another version's folder, or a folder holding only
+    /// other versions', is refused up front with the version this build reads; this
+    /// build's, a bucket's base and a folder of bricks are not.
+    #[test]
+    fn another_version_is_refused_up_front() {
+        let v = vf();
+        for g in [
+            "https://b.example/v9",
+            "https://b.example/v9/",
+            "/some/folder/v9",
+        ] {
+            let e = wrong_version(g).unwrap_or_else(|| panic!("{g} taken"));
+            assert!(
+                e.contains("v9/") && e.contains(&format!("this build reads {v}/")),
+                "{e}"
+            );
+        }
+        for g in [
+            format!("https://b.example/{v}"),
+            "https://b.example".into(),
+            "https://b.example/world/".into(),
+        ] {
+            assert_eq!(wrong_version(&g), None, "{g}");
+        }
+        let old = scratch("version-old");
+        std::fs::create_dir_all(old.join("v9").join("5")).unwrap();
+        let e = wrong_version(old.to_str().unwrap()).expect("a folder of v9 only");
+        assert!(e.contains("v9/") && e.contains(&format!("no {v}/")), "{e}");
+        std::fs::create_dir_all(old.join(&v).join("5")).unwrap();
+        assert_eq!(
+            wrong_version(old.to_str().unwrap()),
+            None,
+            "both versions: ours is read"
+        );
+        let bricks = scratch("version-bricks");
+        std::fs::create_dir_all(bricks.join("5")).unwrap();
+        assert_eq!(wrong_version(bricks.to_str().unwrap()), None);
+        let _ = std::fs::remove_dir_all(old);
+        let _ = std::fs::remove_dir_all(bricks);
+    }
+
+    /// A download's world can be opened without the network only with a directory in the
+    /// cache: the index alone names directories but holds none.
+    #[test]
+    fn the_index_alone_is_not_a_world_at_hand() {
+        let server = Server::start();
+        let busa = Cell::of_latlon(45.885, 10.842, 5);
+        let (name, bytes) = directory_of(busa);
+        server.put(&name, &[Reply::Body(bytes, Some("\"v1\"".into()))]);
+        let index = m7_scene::world::WorldIndex { dirs: vec![busa] }.to_bytes();
+        server.put(
+            m7_scene::world::INDEX_NAME,
+            &[Reply::Body(index, Some("\"i1\"".into()))],
+        );
+        let f = fetcher(&server, &scratch("at-hand"), BIG);
+        assert!(!f.has_directory());
+        f.get(m7_scene::world::INDEX_NAME).unwrap();
+        assert!(
+            f.has(m7_scene::world::INDEX_NAME) && !f.has_directory(),
+            "the index alone"
+        );
+        f.get(&name).unwrap();
+        assert!(f.has_directory());
     }
 
     #[test]
