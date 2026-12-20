@@ -3242,6 +3242,38 @@ fn gap_at(t: &SceneTerrain, ri: usize, s: f64) -> Option<&m7_scene::terrain::Gap
     t.gaps(ri).iter().find(|g| s >= g.s[0] && s <= g.s[1])
 }
 
+/// `low`: two samples per section from sample `i` of road `ri` where nothing changes across
+/// the middle one, else one.
+fn low_step(t: &SceneTerrain, ri: usize, i: usize) -> usize {
+    let ss = t.samples(ri);
+    if i + 2 < ss.len()
+        && knots(ss[i + 1].hw, ss[i + 1].verge, ss[i + 1].median, ss[i + 1].kerb).len()
+            == knots(ss[i].hw, ss[i].verge, ss[i].median, ss[i].kerb).len()
+        && gap_at(t, ri, ss[i].s).is_none()
+        && gap_at(t, ri, ss[i + 1].s).is_none()
+        && gap_at(t, ri, ss[i + 2].s).is_none()
+        && ss[i + 1].surf == ss[i].surf
+    {
+        2
+    } else {
+        1
+    }
+}
+
+/// Whether road `ri`'s sections at `low`, paired from its first sample (`road_mesh`),
+/// pair sample `k` with the one before it: a part cut from the road at `k` starts its
+/// pairing one sample on (`scenery_view::Look::low_skip`).
+pub(crate) fn low_walk_skips(t: &SceneTerrain, ri: usize, k: usize) -> bool {
+    let n = t.samples(ri).len();
+    let mut next = 0;
+    for i in 0..k.min(n.saturating_sub(1)) {
+        if i >= next {
+            next = i + low_step(t, ri, i);
+        }
+    }
+    k < next
+}
+
 /// Height of road `ri`'s own level at (s, d) and its point (x, z): the deck on a bridge,
 /// the floor in a tunnel, the surface elsewhere (with roughness and junction blending).
 fn road_y(t: &SceneTerrain, ri: usize, s: f64, d: f64, x: f64, z: f64) -> f64 {
@@ -3278,31 +3310,13 @@ fn road_mesh(
         })
         .collect();
     let low = low_geometry();
-    let mut next = 0;
+    // (a part's road whose whole pairs its first sample with the one before: from the next)
+    let mut next = (low && crate::scenery_view::low_skips_first(ri)) as usize;
     for i in 0..ss.len() - 1 {
         if i < next {
             continue;
         }
-        // (`low`: two samples per section where nothing changes across the middle one.)
-        let step = if low
-            && i + 2 < ss.len()
-            && knots(
-                ss[i + 1].hw,
-                ss[i + 1].verge,
-                ss[i + 1].median,
-                ss[i + 1].kerb,
-            )
-            .len()
-                == knots(ss[i].hw, ss[i].verge, ss[i].median, ss[i].kerb).len()
-            && gap_at(t, ri, ss[i].s).is_none()
-            && gap_at(t, ri, ss[i + 1].s).is_none()
-            && gap_at(t, ri, ss[i + 2].s).is_none()
-            && ss[i + 1].surf == ss[i].surf
-        {
-            2
-        } else {
-            1
-        };
+        let step = if low { low_step(t, ri, i) } else { 1 };
         next = i + step;
         let (a, b) = (&ss[i], &ss[i + step]);
         if !tiles.near(a.p[0], a.p[1], 8.0) {
@@ -3808,7 +3822,8 @@ fn stripe_outer(
 /// from each open end and about every 35 m between (none inside junction patches); 4 m
 /// long, draped on the street.
 fn oneway_arrows(tiles: &mut Tiles, t: &SceneTerrain, ri: usize, rects: &[[f64; 4]]) {
-    for s in arrow_stations(t, ri, rects) {
+    // (a part's street: the whole street's arrows, placed from its ends)
+    for s in crate::scenery_view::arrows_of(ri).unwrap_or_else(|| arrow_stations(t, ri, rects)) {
         let (c, _, _) = t.road_point(ri, s, 0.0);
         if !tiles.near(c[0], c[1], 4.0) {
             continue;
@@ -3964,11 +3979,19 @@ fn paint(tiles: &mut Tiles, t: &SceneTerrain, ri: usize, rects: &[[f64; 4]]) {
             }
         }
     }
-    // Hatching in the median: diagonal stripes every 5 m, 0.4 m wide.
-    let mut s = ss[0].s;
-    let end = ss[ss.len() - 1].s;
+    // Hatching in the median: diagonal stripes every 5 m, 0.4 m wide. (A part's road: at
+    // the whole road's stations, from its first; those off the part are other parts'.)
+    let part = crate::scenery_view::first_station(ri).is_some();
+    let first = crate::scenery_view::first_sample(ri);
+    let mut s = crate::scenery_view::first_station(ri).unwrap_or(ss[0].s);
+    let end = crate::scenery_view::last_station(ri).unwrap_or(ss[ss.len() - 1].s);
     while s < end - 10.0 {
-        let i = (s.round().max(0.0) as usize).min(ss.len() - 1);
+        let w = s.round().max(0.0) as usize;
+        if part && (w < first || w - first >= ss.len()) {
+            s += 5.0;
+            continue;
+        }
+        let i = (w - first.min(w)).min(ss.len() - 1);
         let m = ss[i].median;
         if m > 0.6
             && ss[i].flags & flags::CLOSED == 0
@@ -4060,10 +4083,13 @@ fn repairs(tiles: &mut Tiles, t: &SceneTerrain, ri: usize, rects: &[[f64; 4]]) {
         // road): cut it to the local asphalt, metre by metre (beyond the edge the surface
         // extrapolated from the crossfall stands up out of the verge as a grey slab).
         let ss = t.samples(ri);
+        // (counted from the whole road's first station and sample: a part's road starts
+        // further on, `scenery_view::first_sample`)
+        let (s_first, first) = (crate::scenery_view::first_station(ri).unwrap_or(ss[0].s), crate::scenery_view::first_sample(ri));
         let mut s = rp.s[0];
         while s < rp.s[1] - 1e-6 {
             let s1 = (s.floor() + 1.0).min(rp.s[1]);
-            let q = &ss[((s - ss[0].s).max(0.0) as usize).min(ss.len() - 1)];
+            let q = &ss[(((s - s_first).max(0.0) as usize).saturating_sub(first)).min(ss.len() - 1)];
             let (a, b) = (d0.max(-q.hw[0]), d1.min(q.hw[1]));
             if b > a + 0.05 {
                 stripe(bld, t, rects, ri, s, s1, 0.5 * (a + b), b - a, 0.006);

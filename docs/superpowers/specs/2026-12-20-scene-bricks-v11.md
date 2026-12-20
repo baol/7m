@@ -233,19 +233,34 @@ Intel i5-6600K), bricks read from a local folder.
 
 | Parity with the `v10` pieces of the same bake | Low | Full |
 |---|---|---|
-| Pictures inside a brick, not touching its edge | 1456 / 1489 | 1459 / 1489 |
+| Pictures inside a brick, not touching its edge | 1485 / 1489 | 1487 / 1489 |
 | Pictures on a brick's edge, ground 8 m beyond the brick | 287 / 472 | 360 / 472 |
 | the same, ground 32 m beyond | 381 / 472 | 427 / 472 |
-| the same, ground 128 m beyond (as made) | 438 / 472 | 442 / 472 |
+| the same, ground 128 m beyond (as made) | 440 / 472 | 442 / 472 |
 | Felt tiles equal to `v10`'s | 104 / 152 | |
 
 The felt tiles the game cuts at a brick's edge hold what the brick holds: 32 m of the map
 beyond it, where a `v10` tile held 128 m; the 48 felt tiles that differ from `v10`'s are
 those, and differ in buildings, trees and road samples beyond 32 m. Keeping the road
 samples and paved patches to 48 m and the railway to 128 m (above) changed 4 pictures;
-the ground beyond the edge made the difference. The pictures that still differ draw road
-surface patches (numbered per road in the part) and the first run of merged road samples
-of a cut road.
+the ground beyond the edge made the difference.
+
+A part's road is drawn as the whole road is: the look carries, for each road of the
+brick, the whole road's number, its first sample and its first and last stations, the
+state of the `low` pairing of its sections at the brick's first sample, and the stations
+of the arrows on a one-way street (placed from the whole street's ends). With them a
+bridge, a tunnel and its lights, a tunnel's closing wall, a culvert, the median's hatching,
+the one-way arrows, the repaired patches and the `low` sections stand where the whole
+scene puts them; a scene drawn whole has no look and draws as before.
+
+`cargo test -p m7-app -- --ignored why_pictures_differ` names, for each picture built
+from a brick that differs, the narrowest margin of the brick's cut that gives the area's
+picture. On the coast road at `low`, all 36 that differ are on a brick's edge or within
+255 m of it; 23 come out as the area's with a 128 m margin and 13 with 512 m. They differ
+in the terrain's pieces, a wall's layer and a minor road: the 250 m squares of the chunk
+builder straddle the brick's edge, and a square's pieces see what lies in the whole
+square, more than 32 m beyond the brick. The walls themselves (their backfill, foot and
+the ground under them) and the ground set the wheels feel are the area's there.
 
 **Parked vehicles by brick.** The first bake of a brick keeps the vehicles of the whole
 area's parking pass centred in it: the positions of the single-file scene. A rebake over

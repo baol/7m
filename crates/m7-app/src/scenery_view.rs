@@ -52,9 +52,16 @@ pub(crate) struct Look {
     pub core: Option<Core>,
     /// The places its signs name: (the whole scene's number, name).
     pub places: Vec<(u32, String)>,
-    /// The whole road and its first sample, of each road of the part (its `RoadPiece`s:
-    /// set where it is drawn, not stored).
-    pub roads: Vec<(u32, u32)>,
+    /// The whole road, its first sample and the whole road's first and last stations [m],
+    /// of each road of the part (its `RoadPiece`s: set where it is drawn, not stored).
+    pub roads: Vec<(u32, u32, f64, f64)>,
+    /// The whole roads whose sections at `low` pair the part's first sample with the one
+    /// before it (`road_view::low_walk_skips`): the part's pairing starts one sample on.
+    pub low_skip: Vec<u32>,
+    /// The stations of the arrows the whole scene paints on each one-way street of the
+    /// part (`road_view::arrow_stations`, placed from the whole street's ends), by whole
+    /// road.
+    pub arrows: Vec<(u32, Vec<f64>)>,
 }
 
 impl Look {
@@ -78,7 +85,7 @@ impl Look {
             .collect();
         places.sort();
         places.dedup();
-        Look { buildings, trees, porches, core, places, roads: Vec::new() }
+        Look { buildings, trees, porches, core, places, roads: Vec::new(), low_skip: Vec::new(), arrows: Vec::new() }
     }
 
     pub(crate) fn to_bytes(&self) -> Vec<u8> {
@@ -109,6 +116,13 @@ impl Look {
             b.extend_from_slice(&(n.len() as u32).to_le_bytes());
             b.extend_from_slice(n.as_bytes());
         }
+        list(&mut b, &self.low_skip);
+        b.extend_from_slice(&(self.arrows.len() as u32).to_le_bytes());
+        for (r, st) in &self.arrows {
+            b.extend_from_slice(&r.to_le_bytes());
+            b.extend_from_slice(&(st.len() as u32).to_le_bytes());
+            st.iter().for_each(|x| b.extend_from_slice(&x.to_le_bytes()));
+        }
         b
     }
 
@@ -133,7 +147,15 @@ impl Look {
             let l = rd.u32()? as usize;
             places.push((k, String::from_utf8(rd.bytes(l)?.to_vec()).map_err(|_| "look: a place name not in UTF-8")?));
         }
-        Ok(Look { buildings, trees, porches, core, places, roads: Vec::new() })
+        let low_skip = rd.list()?;
+        let n = rd.u32()? as usize;
+        let mut arrows = Vec::with_capacity(n.min(1 << 16));
+        for _ in 0..n {
+            let r = rd.u32()?;
+            let k = rd.u32()? as usize;
+            arrows.push((r, (0..k).map(|_| Ok(f64::from_le_bytes(rd.bytes(8)?.try_into().unwrap()))).collect::<Result<Vec<f64>, String>>()?));
+        }
+        Ok(Look { buildings, trees, porches, core, places, roads: Vec::new(), low_skip, arrows })
     }
 }
 
@@ -193,6 +215,47 @@ pub(crate) fn road_no(ri: usize) -> usize {
 /// The whole road's number of sample `i` of road `ri` of the scene drawn on this thread.
 pub(crate) fn sample_no(ri: usize, i: usize) -> usize {
     LOOK.with(|c| c.borrow().as_ref().and_then(|l| l.roads.get(ri)).map_or(i, |r| r.1 as usize + i))
+}
+
+/// The whole road's number of the first sample of road `ri` of the scene drawn on this
+/// thread (0 for a whole scene).
+pub(crate) fn first_sample(ri: usize) -> usize {
+    LOOK.with(|c| c.borrow().as_ref().and_then(|l| l.roads.get(ri)).map_or(0, |r| r.1 as usize))
+}
+
+/// The whole road's first station [m] of road `ri` of the scene drawn on this thread, if it
+/// is a part's (a whole scene's road starts at its own first sample).
+pub(crate) fn first_station(ri: usize) -> Option<f64> {
+    LOOK.with(|c| c.borrow().as_ref().and_then(|l| l.roads.get(ri)).map(|r| r.2))
+}
+
+/// The whole road's length [m] of road `ri` of the scene drawn on this thread, if it is a
+/// part's.
+pub(crate) fn whole_length(ri: usize) -> Option<f64> {
+    LOOK.with(|c| c.borrow().as_ref().and_then(|l| l.roads.get(ri)).map(|r| r.3 - r.2))
+}
+
+/// The whole road's last station [m] of road `ri` of the scene drawn on this thread, if it
+/// is a part's.
+pub(crate) fn last_station(ri: usize) -> Option<f64> {
+    LOOK.with(|c| c.borrow().as_ref().and_then(|l| l.roads.get(ri)).map(|r| r.3))
+}
+
+/// The whole scene's arrow stations of road `ri` of the scene drawn on this thread, if it is
+/// a part's one-way street (`Look::arrows`).
+pub(crate) fn arrows_of(ri: usize) -> Option<Vec<f64>> {
+    LOOK.with(|c| {
+        let b = c.borrow();
+        let l = b.as_ref()?;
+        let id = l.roads.get(ri)?.0;
+        Some(l.arrows.iter().find(|a| a.0 == id).map(|a| a.1.clone()).unwrap_or_default())
+    })
+}
+
+/// Whether the sections at `low` of road `ri` of the scene drawn on this thread start one
+/// sample on (`Look::low_skip`).
+pub(crate) fn low_skips_first(ri: usize) -> bool {
+    LOOK.with(|c| c.borrow().as_ref().is_some_and(|l| l.roads.get(ri).is_some_and(|r| l.low_skip.contains(&r.0))))
 }
 
 /// The whole scene's number of tree `k` of the scene drawn (`Look`).

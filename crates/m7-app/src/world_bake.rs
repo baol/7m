@@ -116,6 +116,22 @@ pub(crate) struct CellOut {
 }
 
 impl CellOut {
+    /// Its triangles by layer, its calls by layer, its grids' triangles (a measurement's).
+    #[cfg(test)]
+    pub(crate) fn sizes(&self) -> (BTreeMap<u8, usize>, BTreeMap<u8, usize>, usize) {
+        let mut calls = BTreeMap::new();
+        for (l, _) in &self.calls {
+            *calls.entry(*l).or_default() += 1;
+        }
+        (self.layers.iter().map(|(l, b)| (*l, b.pos.len() / 3)).collect(), calls, self.grids.iter().map(|g| g.tris.len()).sum())
+    }
+
+    /// Layer `l`'s triangles' corners (a measurement's).
+    #[cfg(test)]
+    pub(crate) fn tris(&self, l: u8) -> Vec<[[f32; 3]; 3]> {
+        self.layers.get(&l).map_or(Vec::new(), |b| b.pos.chunks(3).map(|c| [c[0], c[1], c[2]]).collect())
+    }
+
     pub(crate) fn merge(&mut self, o: CellOut) {
         for (layer, b) in o.layers {
             let dst = self.layers.entry(layer).or_insert_with(MeshBuilder::new);

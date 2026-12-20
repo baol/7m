@@ -183,9 +183,12 @@ pub(crate) fn spawn_structures(tiles: &mut Tiles, scene: &Scene, t: &SceneTerrai
     for ri in 0..t.road_count() {
         for g in t.gaps(ri) {
             let ss = t.samples(ri);
+            // (the whole road's sample at a station, in this road's own numbering: a part's
+            // road starts at the whole's sample `first_sample`)
+            let first = crate::scenery_view::first_sample(ri);
             let (a, b) = (
-                (g.s[0].max(0.0) as usize).min(ss.len() - 1),
-                (g.s[1].max(0.0) as usize).min(ss.len() - 1),
+                ((g.s[0].max(0.0) as usize).saturating_sub(first)).min(ss.len() - 1),
+                ((g.s[1].max(0.0) as usize).saturating_sub(first)).min(ss.len() - 1),
             );
             let bb = crate::road_view::bbox2(ss[a..=b.max(a)].iter().map(|q| q.p));
             if !tiles.overlaps(bb, 40.0) {
@@ -790,7 +793,8 @@ fn tunnel(tiles: &mut Tiles, scene: &Scene, t: &SceneTerrain, ri: usize, g: &Gap
     // there (looking out of the bore at the slip road's dead end, struct 29, showed the
     // underside of the hill beyond it).
     let ss = t.samples(ri);
-    let len = t.road_length(ri);
+    // (a part's road: the whole road's length)
+    let len = crate::scenery_view::whole_length(ri).unwrap_or_else(|| t.road_length(ri));
     for (sp, out, smp) in [(s0, -1.0, ss.first()), (s1, 1.0, ss.last())] {
         let free = smp.is_some_and(|q| q.flags & m7_scene::format::flags::ATTACHED == 0);
         if !free || (out > 0.0 && sp < len - 1.0) || (out < 0.0 && sp > 1.0) {
@@ -981,7 +985,9 @@ fn culvert(tiles: &mut Tiles, t: &SceneTerrain, st: &Structure) {
     let sc = 0.5 * (st.s[0] + st.s[1]);
     let f = frame(t, ri, sc);
     let dia = st.height.max(0.4);
-    let smp = &t.samples(ri)[(sc.round().max(0.0) as usize).min(t.samples(ri).len() - 1)];
+    // (the whole road's sample there, in a part's numbering: `scenery_view::first_sample`)
+    let first = crate::scenery_view::first_sample(ri);
+    let smp = &t.samples(ri)[((sc.round().max(0.0) as usize).saturating_sub(first)).min(t.samples(ri).len() - 1)];
     for side in [-1.0f64, 1.0] {
         let form = (if side < 0.0 { smp.hw[0] } else { smp.hw[1] }) + smp.verge;
         let road_y = t.design_y(ri, sc, side * form);

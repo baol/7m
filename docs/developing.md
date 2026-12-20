@@ -178,7 +178,17 @@ The world scene (a beta, offered only when a run asks for it with `--scene world
   neighbours to rebake if they differ. `7m --check-bricks OUT_DIR --against V10_DIR
   [--sample N] [--payloads DIR]` reads the bricks back against the `v10` bake of the same
   file: each felt tile equal to its brick read back, each level-15 picture built from the
-  bricks equal to the stored one, with the build times. `M7_WORLD=OUT_DIR/v11` drives one.
+  bricks equal to the stored one, with the build times. `M7_WORLD=OUT_DIR/v11` drives one;
+  so does an address serving `OUT_DIR` (`python3 -m http.server -d OUT_DIR 8000` and
+  `M7_WORLD=http://localhost:8000/v11`), downloaded into the cache as the bucket's `v10/`.
+  `cargo test --release -p m7-app -- --ignored why_pictures_differ` (with `M7_SCENES`
+  holding the area, `M7_DIAG_V10` its `v10` bake and `M7_DIAG_V11` its bricks) names, for
+  each level-15 picture built from a brick that differs from the area's, the narrowest
+  margin of the brick's cut that gives the area's picture; with `M7_DIAG_PIECES` (cell
+  tokens), `why_far_pictures_differ` (`M7_DIAG_VARIANTS`: `M/GM` margins, `roads`,
+  `roads<`, `roads>`) shows what differs layer by layer and where, `why_walls_differ`
+  compares the walls and the ground set there, and `where_pieces_are` prints each cell's
+  middle for `--at`.
   `cargo run --release -p m7-scene --example heights_size -- AREA.m7scene AREA.heights
   OUT_DIR [--codecs]` measures how the heights and the carving compress.
 - `7m --bake-world world-busa.m7scene --bake-out OUT_DIR` bakes everything else of the
