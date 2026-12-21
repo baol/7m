@@ -135,7 +135,9 @@ course from slalom and wet pad to a hill start and reversing into a parking gap
 the penalties explained as they happen, a finish card or lap card, and best times kept per
 car with the record of the place (see [timed runs](docs/manual.md#timed-runs)).
 
-![The Test Yard's start box: the gold light over it, the START board and the chequered line](docs/img/start-box.png)
+![The Test Yard's start box: the START board and the chequered flag beside it, the chequered line](docs/img/start-box.png)
+
+![Finding the starts: gold arrows at the screen's edges point to the Test Yard and the Scrub Loop, behind and to the side, with their distances](docs/img/start-arrow.png)
 
 ![A Test Yard run's finish card: driving time, penalties, total and the verdict](docs/img/run-results.png)
 

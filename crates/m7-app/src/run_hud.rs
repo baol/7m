@@ -253,13 +253,13 @@ impl RunHud {
 // and the run's own three.
 // (egui blends less densely than Bevy's UI does at the same figure; set by eye beside
 // the dials' panel.)
-const PANEL: Color32 = Color32::from_rgba_premultiplied(10, 12, 20, 205);
+pub(crate) const PANEL: Color32 = Color32::from_rgba_premultiplied(10, 12, 20, 205);
 /// The cards' panel: the same colour, solid, for small text over a bright road or the
 /// gate's chequers (which are bright enough to show through a panel only just open).
 const CARD: Color32 = Color32::from_rgb(13, 15, 25);
-const TEXT: Color32 = Color32::from_rgb(242, 242, 247);
+pub(crate) const TEXT: Color32 = Color32::from_rgb(242, 242, 247);
 const DIM: Color32 = Color32::from_rgb(178, 182, 198);
-const GOLD: Color32 = Color32::from_rgb(0xFF, 0xD7, 0x50);
+pub(crate) const GOLD: Color32 = Color32::from_rgb(0xFF, 0xD7, 0x50);
 const ORANGE: Color32 = Color32::from_rgb(0xFF, 0xA0, 0x3C);
 const GREEN: Color32 = Color32::from_rgb(0x5A, 0xDC, 0x6E);
 /// The badge's letters, on its gold.
@@ -272,7 +272,7 @@ const STAR: &str = "★";
 // drawer's body) for the lines read standing still.
 const BODY: f32 = 16.0;
 const CLOCK: f32 = 26.0;
-const SMALL: f32 = 13.0;
+pub(crate) const SMALL: f32 = 13.0;
 /// A card's total and a lap card's time [pt]: between the two.
 const BIG: f32 = 22.0;
 /// The gap between the top column's parts [pt].
@@ -351,7 +351,7 @@ impl Block {
 
 /// Text laid out in the HUD's font (the proportional family: the HUD's Fira Mono first,
 /// egui's own fonts after it for the dash, the dot, the minus and the star).
-fn lay(ctx: &egui::Context, text: &str, size: f32, colour: Color32) -> Arc<egui::Galley> {
+pub(crate) fn lay(ctx: &egui::Context, text: &str, size: f32, colour: Color32) -> Arc<egui::Galley> {
     ctx.fonts_mut(|f| f.layout_no_wrap(text.to_string(), egui::FontId::proportional(size), colour))
 }
 
@@ -767,7 +767,7 @@ fn start_key(keys: &crate::keymap::KeyMap) -> Option<String> {
 
 /// Draws the run HUD for this frame.
 #[allow(clippy::too_many_arguments)]
-fn run_hud_ui(
+pub(crate) fn run_hud_ui(
     mut contexts: EguiContexts,
     mut runs: ResMut<Runs>,
     mut hud: ResMut<RunHud>,
