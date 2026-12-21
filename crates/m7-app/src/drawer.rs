@@ -29,9 +29,10 @@ const FLASH_SECS: f64 = 1.2;
 /// How long an error / status line stays [s].
 const MSG_SECS: f64 = 6.0;
 const WIDTH: f32 = 384.0;
-/// Space kept free at the top (FPS line, MCP badge) and bottom (g-g / tyre panel).
+/// Space kept free at the top (FPS line, MCP badge) and bottom (the clock and the
+/// inclinometer: 16 + 180 + 2 x 10 px, and a little air).
 const TOP: f32 = 46.0;
-const BOTTOM: f32 = 214.0;
+const BOTTOM: f32 = 224.0;
 
 pub struct DrawerPlugin;
 
@@ -1119,8 +1120,9 @@ fn car_row(ui: &mut egui::Ui, model: &mut DrawerModel, sim: &mut Sim, persist: b
 }
 
 /// Graphics quality: auto or a fixed preset (see `quality`).
-/// The time-of-day row's line: the shown and the real time, and the shown day's sunrise
-/// and sunset at the scene (Rome time).
+/// The time-of-day row's line: the shown and the real time (the shown date too when the
+/// HUD's clock has moved it off today), and the shown day's sunrise and sunset at the scene
+/// (Rome time).
 pub fn sky_text(shown: f64, real: f64, place: &crate::sky::Place) -> String {
     use crate::solar::{local_hm, rise_set};
     let hm = |t: f64| {
@@ -1131,10 +1133,16 @@ pub fn sky_text(shown: f64, real: f64, place: &crate::sky::Place) -> String {
     // day.)
     let (day, ..) = local_hm(shown);
     let (rise, set) = rise_set(day as f64 * 86_400.0, place.lat, place.lon);
+    let date = if day != local_hm(real).0 {
+        let (d, y) = crate::instruments::date_words(day);
+        format!("{d} {y} ")
+    } else {
+        String::new()
+    };
     // (sunrise and sunset to the nearest minute, as the almanacs give them)
     let or_none = |t: Option<f64>| t.map(|t| hm(t + 30.0)).unwrap_or_else(|| "none".into());
     format!(
-        "shown {} (real {}) · sunrise {} · sunset {}",
+        "shown {date}{} (real {}) · sunrise {} · sunset {}",
         hm(shown),
         hm(real),
         or_none(rise),
@@ -1171,8 +1179,8 @@ fn sky_row(ui: &mut egui::Ui, clock: &mut crate::sky_clock::SkyClock, place: &cr
             clock.set_shift((h * 60.0).round() as i32);
         }
         ui.label(shift_label(clock.shift_min));
-        if ui.button("now").clicked() {
-            clock.set_shift(0);
+        if ui.button("now").on_hover_text("back to the computer's clock and date").clicked() {
+            clock.reset();
         }
     });
     if clock.fixed.is_some() {
@@ -2330,6 +2338,13 @@ mod sky_tests {
             ),
             "shown 16:46 (real 14:46) · sunrise 07:13 · sunset 16:45"
         );
+        // Moved to another day by the HUD's clock: the shown date is named.
+        assert!(sky_text(
+            unix_from_local(2027, 6, 21, 14, 46),
+            unix_from_local(2026, 12, 17, 14, 46),
+            &place
+        )
+        .starts_with("shown 21 JUN 2027 14:46 (real 14:46)"));
         assert_eq!(shift_label(120), "+2:00 h");
         assert_eq!(shift_label(-45), "-0:45 h");
         assert_eq!(shift_label(0), "0:00 h");

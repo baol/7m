@@ -1,6 +1,7 @@
-//! HUD in Bevy UI: speedometer and rev counter (twin dials, with the gear), g-g dot, tyre-load bars tinted by
-//! slip, frame twist, pedal and steering bars, status line, FPS / physics-rate readout and
-//! the live-tuning toasts and the replay tag (the key help is `help`).
+//! HUD in Bevy UI: speedometer and rev counter (twin dials, with the gear), the clock and
+//! the inclinometer (`instruments`), pedal and steering bars, status line, FPS /
+//! physics-rate readout and the live-tuning toasts and the replay tag (the key help is
+//! `help`).
 
 use crate::car_view::ViewSettings;
 use crate::{PhysRate, SimRes, UiFlags};
@@ -12,7 +13,7 @@ impl Plugin for HudPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(Startup, spawn_hud).add_systems(
             Update,
-            (respawn_dials, update_hud, update_panel, update_control_hud)
+            (respawn_dials, update_hud, update_control_hud)
                 .chain()
                 .in_set(crate::Stage::Hud),
         );
@@ -39,8 +40,8 @@ pub enum HudRoot {
     Dials,
     /// Pedal and steering bars, bottom centre.
     Centre,
-    /// g-g diagram, tyre loads and frame twist, bottom right.
-    Gg,
+    /// The clock and the inclinometer, bottom right.
+    Instruments,
     /// Status line, fps, toasts and tags, along the top.
     TopBar,
 }
@@ -54,10 +55,6 @@ struct SpeedText;
 #[derive(Component)]
 struct RpmText;
 #[derive(Component)]
-struct GgDot;
-#[derive(Component)]
-struct TyreBar(usize);
-#[derive(Component)]
 enum PedalBar {
     Throttle,
     Brake,
@@ -65,17 +62,6 @@ enum PedalBar {
 }
 #[derive(Component)]
 struct SteerBar;
-#[derive(Component)]
-struct TwistText;
-/// The g-g diagram's numbers under it.
-#[derive(Component)]
-struct GgText;
-/// The ground under tyre `i`, under its bar.
-#[derive(Component)]
-struct GroundText(usize);
-/// The body slip angle and the yaw rate.
-#[derive(Component)]
-struct DriftText;
 #[derive(Component)]
 struct FpsText;
 #[derive(Component)]
@@ -93,7 +79,7 @@ struct ReplayTag;
 pub struct RunSlot;
 
 
-fn text(s: &str, size: f32, colour: Color) -> (Text, TextFont, TextColor) {
+pub(crate) fn text(s: &str, size: f32, colour: Color) -> (Text, TextFont, TextColor) {
     (
         Text::new(s),
         TextFont {
@@ -174,7 +160,61 @@ fn respawn_dials(
 }
 
 /// Gauge diameter [px], rim included (3 px each side).
-const DIAL: f32 = 180.0;
+pub(crate) const DIAL: f32 = 180.0;
+/// A gauge's face, figures and pointers.
+pub(crate) const FACE: Color = Color::srgb(0.035, 0.037, 0.05);
+pub(crate) const WHITE: Color = Color::srgb(0.95, 0.95, 0.97);
+pub(crate) const DIM: Color = Color::srgb(0.7, 0.72, 0.8);
+pub(crate) const NEEDLE: Color = Color::srgb(1.0, 0.55, 0.05);
+
+/// A gauge's round face and light rim, empty.
+pub(crate) fn gauge_face<'a>(p: &'a mut ChildSpawnerCommands) -> EntityCommands<'a> {
+    p.spawn((
+        Node {
+            width: px(DIAL),
+            height: px(DIAL),
+            border: UiRect::all(px(3)),
+            border_radius: BorderRadius::MAX,
+            ..default()
+        },
+        BackgroundColor(FACE),
+        BorderColor::all(Color::srgb(0.62, 0.64, 0.70)),
+    ))
+}
+
+/// A mark on a ring round the face's centre, from radius `r_in` to `r_out` [px], at
+/// `angle_deg` clockwise from 9 o'clock.
+pub(crate) fn ring_mark(
+    p: &mut ChildSpawnerCommands,
+    angle_deg: f32,
+    r_in: f32,
+    r_out: f32,
+    thick: f32,
+    colour: Color,
+) {
+    let r = (DIAL - 6.0) * 0.5;
+    p.spawn((
+        Node {
+            position_type: PositionType::Absolute,
+            left: px(r - r_out),
+            top: px(r - thick * 0.5),
+            width: px(2.0 * r_out),
+            height: px(thick),
+            ..default()
+        },
+        UiTransform::from_rotation(Rot2::degrees(angle_deg)),
+    ))
+    .with_children(|c| {
+        c.spawn((
+            Node {
+                width: px(r_out - r_in),
+                height: percent(100),
+                ..default()
+            },
+            BackgroundColor(colour),
+        ));
+    });
+}
 
 /// One round gauge in the classic style: black face, light rim, white ticks and numbers
 /// on a 270 deg sweep, a red sector from `red_from`. Returns the face, for the needle and
@@ -190,20 +230,9 @@ fn gauge(
     unit: &str,
     marker: impl Component,
 ) -> Entity {
-    let white = Color::srgb(0.95, 0.95, 0.97);
-    let dim = Color::srgb(0.7, 0.72, 0.8);
+    let (white, dim) = (WHITE, DIM);
     let angle = |v: f32| -45.0 + 270.0 * (v / max).clamp(0.0, 1.0);
-    let mut face = p.spawn((
-        Node {
-            width: px(DIAL),
-            height: px(DIAL),
-            border: UiRect::all(px(3)),
-            border_radius: BorderRadius::MAX,
-            ..default()
-        },
-        BackgroundColor(Color::srgb(0.035, 0.037, 0.05)),
-        BorderColor::all(Color::srgb(0.62, 0.64, 0.70)),
-    ));
+    let mut face = gauge_face(p);
     face.with_children(|d| {
         if let Some(red) = red_from {
             let mut r = red;
@@ -294,7 +323,8 @@ fn spawn_hud(
             HudRoot::Dials,
         ))
         .with_children(|p| spawn_dials(p, &dials));
-    spawn_rest(&mut commands, minimap.as_deref(), &needle);
+    let ball_mask = images.add(crate::instruments::ball_mask_image());
+    spawn_rest(&mut commands, minimap.as_deref(), &needle, &ball_mask);
 }
 
 /// The speedometer and the rev counter with a car's scales.
@@ -352,9 +382,12 @@ fn spawn_dials(p: &mut ChildSpawnerCommands, dials: &crate::cars::Dials) {
     }
 }
 
-fn spawn_rest(commands: &mut Commands, minimap: Option<&crate::minimap::MinimapImage>, needle: &Handle<Image>) {
-    let white = Color::srgb(0.95, 0.95, 0.97);
-    let dim = Color::srgb(0.7, 0.72, 0.8);
+fn spawn_rest(
+    commands: &mut Commands,
+    minimap: Option<&crate::minimap::MinimapImage>,
+    needle: &Handle<Image>,
+    ball_mask: &Handle<Image>,
+) {
     // Bottom-centre: pedals and steering.
     commands
         .spawn((
@@ -460,7 +493,8 @@ fn spawn_rest(commands: &mut Commands, minimap: Option<&crate::minimap::MinimapI
             ));
         });
 
-    // Bottom-right: g-g diagram, tyre loads, frame twist.
+    // Bottom-right: the clock and the inclinometer, beside each other as the dials on the
+    // left.
     commands
         .spawn((
             Node {
@@ -468,146 +502,15 @@ fn spawn_rest(commands: &mut Commands, minimap: Option<&crate::minimap::MinimapI
                 right: px(16),
                 bottom: px(16),
                 padding: UiRect::all(px(10)),
-                column_gap: px(14),
+                column_gap: px(10),
+                align_items: AlignItems::Center,
                 border_radius: BorderRadius::all(px(12)),
                 ..default()
             },
             BackgroundColor(PANEL),
-            HudRoot::Gg,
+            HudRoot::Instruments,
         ))
-        .with_children(|p| {
-            // g-g: ±1.5 g, rings at 0.5 / 1.0 g.
-            p.spawn(Node {
-                flex_direction: FlexDirection::Column,
-                align_items: AlignItems::Center,
-                row_gap: px(4),
-                ..default()
-            })
-            .with_children(|c| {
-                c.spawn((
-                    Node {
-                        width: px(130),
-                        height: px(130),
-                        ..default()
-                    },
-                    BackgroundColor(Color::srgb(0.10, 0.11, 0.16)),
-                ))
-                .with_children(|g| {
-                    for (r, a) in [(1.0 / 1.5, 0.5), (0.5 / 1.5, 0.3)] {
-                        let size = 130.0 * r;
-                        g.spawn((
-                            Node {
-                                position_type: PositionType::Absolute,
-                                left: px(65.0 - size * 0.5),
-                                top: px(65.0 - size * 0.5),
-                                width: px(size),
-                                height: px(size),
-                                border: UiRect::all(px(1)),
-                                border_radius: BorderRadius::MAX,
-                                ..default()
-                            },
-                            BorderColor::all(Color::srgba(0.8, 0.85, 1.0, a)),
-                        ));
-                    }
-                    g.spawn((
-                        Node {
-                            position_type: PositionType::Absolute,
-                            left: px(64),
-                            top: px(0),
-                            width: px(1),
-                            height: percent(100),
-                            ..default()
-                        },
-                        BackgroundColor(Color::srgba(1.0, 1.0, 1.0, 0.25)),
-                    ));
-                    g.spawn((
-                        Node {
-                            position_type: PositionType::Absolute,
-                            top: px(64),
-                            left: px(0),
-                            height: px(1),
-                            width: percent(100),
-                            ..default()
-                        },
-                        BackgroundColor(Color::srgba(1.0, 1.0, 1.0, 0.25)),
-                    ));
-                    g.spawn((
-                        Node {
-                            position_type: PositionType::Absolute,
-                            left: px(59),
-                            top: px(59),
-                            width: px(12),
-                            height: px(12),
-                            border_radius: BorderRadius::MAX,
-                            ..default()
-                        },
-                        BackgroundColor(Color::srgb(1.0, 0.85, 0.1)),
-                        GgDot,
-                    ));
-                });
-                c.spawn((text("lat +0.00  long +0.00 g", 11.0, dim), GgText));
-            });
-            // Tyre loads in car layout.
-            p.spawn(Node {
-                flex_direction: FlexDirection::Column,
-                row_gap: px(4),
-                align_items: AlignItems::Center,
-                ..default()
-            })
-            .with_children(|c| {
-                for row in [[0usize, 1], [2, 3]] {
-                    c.spawn(Node {
-                        column_gap: px(6),
-                        ..default()
-                    })
-                    .with_children(|r| {
-                        for i in row {
-                            r.spawn(Node {
-                                flex_direction: FlexDirection::Column,
-                                align_items: AlignItems::Center,
-                                ..default()
-                            })
-                            .with_children(|cell| {
-                                cell.spawn((
-                                    Node {
-                                        width: px(20),
-                                        height: px(46),
-                                        justify_content: JustifyContent::FlexEnd,
-                                        flex_direction: FlexDirection::Column,
-                                        ..default()
-                                    },
-                                    BackgroundColor(Color::srgb(0.15, 0.16, 0.22)),
-                                ))
-                                .with_children(|bar| {
-                                    bar.spawn((
-                                        Node {
-                                            width: percent(100),
-                                            height: percent(30),
-                                            ..default()
-                                        },
-                                        BackgroundColor(Color::srgb(0.2, 0.9, 0.3)),
-                                        TyreBar(i),
-                                    ));
-                                });
-                                cell.spawn(text(["FL", "FR", "RL", "RR"][i], 11.0, dim));
-                                cell.spawn((
-                                    Node {
-                                        min_width: px(50),
-                                        justify_content: JustifyContent::Center,
-                                        ..default()
-                                    },
-                                    text("", 10.0, dim),
-                                    TextLayout::justify(Justify::Center),
-                                    GroundText(i),
-                                ));
-                            });
-                        }
-                    });
-                }
-                c.spawn((text("drift +0 deg  yaw +0 deg/s", 12.0, white), DriftText));
-                c.spawn((text("twist 0.00 deg", 12.0, white), TwistText));
-            });
-        });
+        .with_children(|p| crate::instruments::spawn(p, ball_mask));
 
     // The top bar is one column in the normal flow, so nothing in it can overlap whatever
     // the window width: the status line (left, wrapping if it must), the fps / physics
@@ -775,27 +678,11 @@ fn spawn_rest(commands: &mut Commands, minimap: Option<&crate::minimap::MinimapI
         });
 }
 
-fn slip_colour(s: f32) -> Color {
-    let s = s.clamp(0.0, 1.0);
-    if s < 0.5 {
-        let t = s / 0.5;
-        Color::srgb(0.2 + 0.8 * t, 0.9, 0.3 - 0.2 * t)
-    } else {
-        let t = (s - 0.5) / 0.5;
-        Color::srgb(1.0, 0.9 - 0.75 * t, 0.1)
-    }
-}
-
 /// What the HUD shows: the live car, or the replayed snapshot while paused.
 struct Shown {
     rpm: f32,
     gear: i32,
     speed_kmh: f32,
-    twist: f32,
-    lat_g: f32,
-    long_g: f32,
-    fz: [f32; 4],
-    sliding: [f32; 4],
     thr: f32,
     brk: f32,
     hb: f32,
@@ -803,9 +690,6 @@ struct Shown {
     slide: bool,
     contact: bool,
     scrape: bool,
-    /// Body slip angle [deg] and yaw rate [deg/s].
-    beta: f32,
-    yaw: f32,
 }
 
 impl Shown {
@@ -817,11 +701,6 @@ impl Shown {
             rpm: t.rpm as f32,
             gear: t.gear,
             speed_kmh: (t.speed.abs() * 3.6) as f32,
-            twist: t.frame_twist_deg as f32,
-            lat_g: t.lat_g as f32,
-            long_g: t.long_g as f32,
-            fz: t.wheels.map(|w| w.fz as f32),
-            sliding: t.wheels.map(|w| w.sliding as f32),
             thr: s.controls.throttle as f32,
             brk: s.controls.brake as f32,
             hb: s.controls.handbrake as f32,
@@ -829,11 +708,6 @@ impl Shown {
             slide: rear_sliding(crate::ffb::rear_slip(t).0, speed_h),
             contact: s.stats.active > 0,
             scrape: t.underbody_force > SCRAPE_N,
-            beta: {
-                let vb = s.car.chassis_pose().rotation.inverse() * vel;
-                crate::telemetry::body_slip_deg(vb.x, vb.z) as f32
-            },
-            yaw: t.yaw_rate.to_degrees() as f32,
         }
     }
 
@@ -844,11 +718,6 @@ impl Shown {
             rpm: c[ch::RPM],
             gear: c[ch::GEAR].round() as i32,
             speed_kmh: c[ch::SPEED].abs(),
-            twist: c[ch::TWIST],
-            lat_g: c[ch::LAT_G],
-            long_g: c[ch::LONG_G],
-            fz: std::array::from_fn(|i| c[ch::FZ + i]),
-            sliding: std::array::from_fn(|i| c[ch::SLIDING + i]),
             thr: c[ch::THR],
             brk: c[ch::BRK],
             hb: c[ch::HB],
@@ -856,8 +725,6 @@ impl Shown {
             slide: v.sliding,
             contact: c[ch::CONTACT] > 0.5,
             scrape: c[ch::UNDERBODY] as f64 > SCRAPE_N,
-            beta: c[ch::BETA],
-            yaw: c[ch::YAW],
         }
     }
 }
@@ -1194,14 +1061,11 @@ fn update_hud(
         Query<&mut Text, With<GearText>>,
         Query<&mut Text, With<SpeedText>>,
         Query<&mut Text, With<RpmText>>,
-        Query<&mut Text, With<TwistText>>,
         Query<&mut Text, With<FpsText>>,
         Query<&mut Text, With<StatusText>>,
         Query<&mut Text, Without<ReplayTag>>,
     )>,
     mut q_nodes: ParamSet<(
-        Query<&mut Node, With<GgDot>>,
-        Query<(&TyreBar, &mut Node, &mut BackgroundColor)>,
         Query<(&PedalBar, &mut Node)>,
         Query<&mut Node, With<SteerBar>>,
         Query<(&mut Node, &Children), With<ReplayTag>>,
@@ -1237,9 +1101,6 @@ fn update_hud(
         put(&mut x, format!("{:>4.0} rpm", v.rpm));
     }
     for mut x in &mut q_text.p3() {
-        put(&mut x, format!("frame twist {:+.3} deg", v.twist));
-    }
-    for mut x in &mut q_text.p4() {
         let mut fps = format!("{:.0} fps | physics {:.0} Hz", rate.fps, rate.hz);
         // Scenes from a file or the bricks: the scene and where it comes from; road scenes:
         // where the car is and what lies ahead (the HUD font has ASCII only).
@@ -1280,20 +1141,10 @@ fn update_hud(
         ..car_status(&s, &key, on_touch)
     };
     let line = status_line(&status);
-    for mut x in &mut q_text.p5() {
+    for mut x in &mut q_text.p4() {
         put(&mut x, line.clone());
     }
-    for mut n in &mut q_nodes.p0() {
-        let gx = (v.lat_g / 1.5).clamp(-1.0, 1.0);
-        let gy = (v.long_g / 1.5).clamp(-1.0, 1.0);
-        n.left = px(59.0 + gx * 65.0);
-        n.top = px(59.0 - gy * 65.0);
-    }
-    for (b, mut n, mut c) in &mut q_nodes.p1() {
-        n.height = percent((v.fz[b.0] / 4500.0 * 100.0).clamp(0.0, 100.0));
-        c.0 = slip_colour(v.sliding[b.0]);
-    }
-    for (k, mut n) in &mut q_nodes.p2() {
+    for (k, mut n) in &mut q_nodes.p0() {
         let x = match k {
             PedalBar::Throttle => v.thr,
             PedalBar::Brake => v.brk,
@@ -1301,7 +1152,7 @@ fn update_hud(
         };
         n.height = percent(x * 100.0);
     }
-    for mut n in &mut q_nodes.p3() {
+    for mut n in &mut q_nodes.p1() {
         let st = v.steer;
         n.width = percent(st.abs() * 50.0);
         n.left = percent(if st < 0.0 { 50.0 + st * 50.0 } else { 50.0 });
@@ -1316,7 +1167,7 @@ fn update_hud(
         )
     });
     let mut tag_child = None;
-    for (mut n, children) in &mut q_nodes.p4() {
+    for (mut n, children) in &mut q_nodes.p2() {
         n.display = if tag.is_some() {
             Display::Flex
         } else {
@@ -1325,7 +1176,7 @@ fn update_hud(
         tag_child = children.first().copied();
     }
     if let (Some(tag), Some(c)) = (tag, tag_child) {
-        if let Ok(mut x) = q_text.p6().get_mut(c) {
+        if let Ok(mut x) = q_text.p5().get_mut(c) {
             if x.0 != tag {
                 x.0 = tag;
             }
@@ -1429,88 +1280,6 @@ impl RefusalShown {
             refusal_note(code)
         } else {
             None
-        }
-    }
-}
-
-/// The g-g diagram's numbers ("lat +0.82  long -0.40 g").
-pub fn gg_text(lat_g: f32, long_g: f32) -> String {
-    format!(
-        "lat {:+.2}  long {:+.2} g",
-        unsigned_zero(lat_g, 100.0),
-        unsigned_zero(long_g, 100.0)
-    )
-}
-
-/// `x` rounded to 1/`per`, with no minus on a zero (adding +0 turns -0 into +0).
-fn unsigned_zero(x: f32, per: f32) -> f32 {
-    (x * per).round() / per + 0.0
-}
-
-/// The body slip angle and the yaw rate under the tyres ("drift +12 deg  yaw -35 deg/s").
-pub fn drift_text(beta_deg: f32, yaw_deg_s: f32) -> String {
-    format!(
-        // (padded to a fixed width, so the panel keeps its size as the figures change)
-        "drift {:+4.0} deg  yaw {:+4.0} deg/s",
-        unsigned_zero(beta_deg, 1.0),
-        unsigned_zero(yaw_deg_s, 1.0)
-    )
-}
-
-/// The word under a tyre's bar: the ground under it, "air" off the ground.
-pub fn ground_word(feel: crate::feel::Feel, load_n: f32) -> &'static str {
-    if load_n > 0.0 {
-        feel.word()
-    } else {
-        "air"
-    }
-}
-
-/// The bottom right panel's words: the g-g numbers, the ground under each tyre, the body
-/// slip and the yaw rate (live, or the replayed frame while paused).
-fn update_panel(
-    sim: Res<SimRes>,
-    rewind: Res<crate::telemetry::Rewind>,
-    mut q_gg: Query<&mut Text, (With<GgText>, Without<GroundText>, Without<DriftText>)>,
-    mut q_ground: Query<(&GroundText, &mut Text), (Without<GgText>, Without<DriftText>)>,
-    mut q_drift: Query<&mut Text, (With<DriftText>, Without<GgText>, Without<GroundText>)>,
-) {
-    let _t = crate::bench::timer(crate::bench::Slot::Hud);
-    let s = &sim.0;
-    let (v, replay) = match rewind.shown() {
-        Some(r) => (Shown::replay(r), Some(r)),
-        None => (Shown::live(s), None),
-    };
-    for mut x in &mut q_gg {
-        put(&mut x, gg_text(v.lat_g, v.long_g));
-    }
-    for mut x in &mut q_drift {
-        put(&mut x, drift_text(v.beta, v.yaw));
-    }
-    if q_ground.is_empty() {
-        return;
-    }
-    let p = s.car.params();
-    let t = s.car.telemetry();
-    for (g, mut x) in &mut q_ground {
-        let i = g.0;
-        let [cx, cy, cz] = match replay {
-            Some(r) => r.wheel_contact(
-                i,
-                if i < 2 {
-                    p.tyre_front.radius
-                } else {
-                    p.tyre_rear.radius
-                },
-            ),
-            None => {
-                let c = t.wheels[i].contact;
-                [c.x, c.y, c.z]
-            }
-        };
-        let word = ground_word(crate::feel::at(s, cx, cz, cy), v.fz[i]);
-        if x.0 != word {
-            x.0 = word.to_string();
         }
     }
 }
@@ -1876,17 +1645,6 @@ mod tests {
         assert_eq!(flex, ["flex x20"]);
         // The touch layer has no control for the twist view or the body.
         assert!(changed_items(0, 20.0, solid, true).is_empty());
-    }
-
-    #[test]
-    fn panel_texts() {
-        assert_eq!(gg_text(0.213, -0.05), "lat +0.21  long -0.05 g");
-        assert_eq!(gg_text(-0.001, 0.004), "lat +0.00  long +0.00 g", "no minus on zero");
-        assert_eq!(drift_text(-0.4, 9.2), "drift   +0 deg  yaw   +9 deg/s", "no minus on zero");
-        assert_eq!(drift_text(-12.6, -30.0), "drift  -13 deg  yaw  -30 deg/s");
-        assert_eq!(drift_text(0.0, 0.0).len(), drift_text(-180.0, -250.0).len(), "one width");
-        assert_eq!(ground_word(crate::feel::Feel::Gravel, 2500.0), "gravel");
-        assert_eq!(ground_word(crate::feel::Feel::Rubber, 0.0), "air");
     }
 
     #[test]

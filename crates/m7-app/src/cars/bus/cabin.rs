@@ -1239,12 +1239,12 @@ mod tests {
     }
 
     /// The HUD's panels along the bottom of a 1600 x 900 window (left, top, right) [px]:
-    /// the two dials, the pedals and the steering bar, the g-g box with the wheel loads.
+    /// the two dials, the pedals and the steering bar, the clock and the inclinometer.
     /// Measured on a picture of the game at that size; they reach the window's foot.
     const HUD: [(f32, f32, f32); 3] = [
         (16.0, 684.0, 406.0),
         (680.0, 736.0, 920.0),
-        (1179.0, 716.0, 1585.0),
+        (1194.0, 684.0, 1584.0),
     ];
 
     /// The speedometer is read from the seat with the HUD on (the owner's note: the dial

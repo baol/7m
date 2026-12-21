@@ -1173,15 +1173,22 @@ driven street.)
   lever resting in neutral (see [The city car's gearbox](#the-city-cars-gearbox)).
 - Bottom centre: throttle, brake and handbrake as the car gets them (after input shaping),
   and the steering.
-- Bottom right (not on the iPad, see [Touch (iPad)](#touch-ipad)): the g-g dot
-  (acceleration up, right turn right) with the lateral and longitudinal g in figures under
-  it; the four tyre loads, coloured green to red by how much each tyre slides, each with
-  the ground under it (**paved**, **gravel**, **grass**, **earth**, **sand**, **mud** and
-  the like, **air** when the wheel is off the ground); the body's drift angle (the angle
-  between where the car points and where it goes, plus when it goes to the right of where
-  it points) and its yaw rate (plus turning left), so a car sliding through a right-hand
-  bend reads both minus;
-  and the frame's twist. In a replay they show the recorded car.
+- Bottom right (not on the iPad, see [Touch (iPad)](#touch-ipad)): two dials drawn as the
+  speedometer and the rev counter. The **clock** shows the sky's time and date (Italian
+  time; see [Time of day](#time-of-day)), with a sweep seconds hand, the date above the hub
+  and the year under it, and is set right there with the mouse: drag on the face to turn the
+  hands (a whole turn is 12 hours, in 15-minute steps; turned past midnight the date moves
+  with them), or turn the wheel over it, 15 minutes a notch; click the date's left half
+  for a day back, its right half for a day on, or turn the wheel over the date. The sky
+  follows at once, and the change is saved as the drawer's is. The web version, which
+  draws only the painted midday sky, has no clock. The **inclinometer** is a ball whose
+  horizon stays level: it sinks as the nose rises (the ladder on the ball reads the pitch,
+  marked every 10 degrees) and turns as the car leans (the orange marks at its ends read
+  the roll on the bezel's scale, every 5 degrees to 45). It shows the body's true
+  attitude against the vertical, as an aircraft's gyro horizon does: it reads the slope
+  and the lean, not the pull of a corner or of braking (a ball or pendulum instrument
+  would lean with those too). In a
+  replay it shows the recorded car.
 - Top line, in this order: the car's name; the engine (with its key where the car has
   more than one); what the car carries that matters while driving it, from the car's own
   list: the gearbox assist (**gears**), the tyres (**tyres**), the roof (**roof**, with its
@@ -1520,7 +1527,7 @@ same button says 4x4 and moves the lever.
   once.
 
 The HUD is scaled to the screen's height and kept clear of the controls and of the strip
-the system keeps for itself (the home bar); the g-g and tyre panel and the minimap are
+the system keeps for itself (the home bar); the clock and the inclinometer and the minimap are
 left out on the iPad. Frame flex and body view have no button and are left out of the
 status line's **changed:** item, and the line shows no key letters and no **H help**
 there; the setup drawer is not there (no setup tuning, Controller or
@@ -1603,9 +1610,10 @@ On `low` the painted sky is drawn instead and the time does not change the pictu
 the web and iPad versions draw the painted midday sky (see
 [Graphics quality and frame rate](#graphics-quality-and-frame-rate)).
 
-The shift goes from -12 to +12 hours in 15-minute steps and is saved (`sky.json`); **now**
-sets it back to the clock. Below the slider the row shows the shown and the real time and
-the shown day's sunrise and sunset there (to the nearest minute: on 17 December 2026,
+The shift goes from -12 to +12 hours in 15-minute steps and is saved (`sky.json`), as is
+the date shift set on the HUD's clock (up to a year either way, the clock time kept; see
+[The HUD](#the-hud)); **now** sets both back to the computer's clock. Below the slider the
+row shows the shown and the real time and the shown day's sunrise and sunset there (to the nearest minute: on 17 December 2026,
 07:13 and 16:45 at Castel di Tusa). `7m --time 16:46` or `--time 2026-06-21T20:30` fixes
 the sky's time for one run (Italian time; not saved), and the row says so.
 

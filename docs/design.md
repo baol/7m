@@ -1741,8 +1741,8 @@ Tuning to meet a test changes physical parameters, never adds fudge factors.
   only; frame tubes drawn deformed and coloured by strain, exaggeration ×1 / ×20 / ×100.
 - Skid marks, tyre smoke, synthesised engine and tyre sounds.
 - Cameras: chase, cockpit, orbit, top-down.
-- HUD: speedometer and rev counter as twin dials with the gear, g-g dot, tyre-load bars,
-  frame twist, pedal bars, SLIDE, CONTACT and SCRAPE tags, and a minimap (below). The key help (`help.rs`) is an
+- HUD: speedometer and rev counter as twin dials with the gear, a clock (the sky's time
+  and date, set in place) and an inclinometer, pedal bars, SLIDE, CONTACT and SCRAPE tags, and a minimap (below). The key help (`help.rs`) is an
   egui card over the dimmed view, built from a table of sections, so the in-game list is
   the one place the keys are documented; rows of remappable actions show the keys bound
   now (`keymap.rs`, edited in the drawer's Keyboard tab, saved in `controls.json`).
