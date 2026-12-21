@@ -1884,6 +1884,12 @@ impl Chm<'_> {
     }
 }
 
+/// The first node, from 2 on, of the bush blocks of a canopy model whose node 0 is the
+/// frame's node `at`: the blocks start on the frame's whole multiples of three nodes.
+fn block_first(at: i64) -> usize {
+    2 + (-(at + 2)).rem_euclid(3) as usize
+}
+
 /// Trees and bushes where the canopy height model shows them (flown 2008): a tree at each
 /// local maximum above 3 m (the highest cell within 2 m, 4 m for crowns above 6 m; at
 /// least 3 of its 8 neighbours above half its height, so wires and poles are not trees),
@@ -1959,9 +1965,8 @@ fn chm_vegetation(chm: &Chm, cg: &CoverGrid, clear: &Clear, near_road: &dyn Fn(f
     }
     // Bushes: one per 3 x 3 cell block (6 m), at its highest cell; the blocks on whole
     // multiples of three nodes of the frame (`Chm::at`), alike in every bake.
-    let first = |at: i64| 2 + (-(at + 2)).rem_euclid(3) as usize;
-    for k in (first(chm.at.1)..nz - 4).step_by(3) {
-        for i in (first(chm.at.0)..nx - 4).step_by(3) {
+    for k in (block_first(chm.at.1)..nz - 4).step_by(3) {
+        for i in (block_first(chm.at.0)..nx - 4).step_by(3) {
             let cells: Vec<(usize, usize)> = (0..9).map(|j| (i + j % 3, k + j / 3)).collect();
             if cells.iter().any(|&(ii, kk)| top[kk * nx + ii] || !chm.h(ii, kk).is_finite() || chm.h(ii, kk) >= 3.0) {
                 continue;
@@ -3300,6 +3305,14 @@ mod tests {
         assert_eq!(cg.at(70.0, 50.0), Cover::Scrub);
         // 100 orchard cells minus the 4 wetland cells, sea and paved.
         assert!(rep[0].contains("Orchard 94") && rep[0].contains("Wetland 4"), "{}", rep[0]);
+    }
+
+    #[test]
+    fn bush_blocks_start_on_the_frames_multiples_of_three() {
+        for at in [-7i64, -6, -5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5, 1000, -1001] {
+            let i = block_first(at);
+            assert!((2..5).contains(&i) && (at + i as i64).rem_euclid(3) == 0, "at {at}: first {i}");
+        }
     }
 
     #[test]

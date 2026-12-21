@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- The scattered trees and bushes of every real-road scene move a little at its next rebake,
+  and from then on stay put however a place is cut into bakes.
+
 - Scene pack 5 (both scenes rebaked from ce82337, the `scenes-5` release): open shelters stand on posts under their own roof,
   at its corners and every 8 m or less along its edges, no longer at the corners of a
   rectangle round it (an L-shaped canopy had posts in the street and in the house); a

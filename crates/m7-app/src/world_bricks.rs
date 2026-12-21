@@ -2393,7 +2393,7 @@ mod tests {
             };
             assert_eq!(signs("Somewhere", "Somewhere", prop::TOWN_IN, kx as f32, ky as f32), 0, "a sign under two numbers");
             assert_eq!(signs("Somewhere", "Elsewhere", prop::TOWN_IN, kx as f32, ky as f32), 2, "signs naming two places");
-            assert_eq!(signs("Somewhere", "Somewhere", prop::MILESTONE, 3.0, 4.0), 2, "milestones");
+            assert_eq!(signs("Somewhere", "Somewhere", prop::MILESTONE, kx as f32, ky as f32), 2, "milestones carry figures, not places");
             assert_eq!(signs("Somewhere", "Somewhere", prop::NO_EXIT, 17.0, 230.0), 0, "a no-exit sign");
             // (a structure on one road under another index in each brick: the same; another
             // structure: apart)

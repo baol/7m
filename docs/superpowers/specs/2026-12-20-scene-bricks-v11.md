@@ -156,6 +156,9 @@ be baked, published, merged or split on its own.
   each bake writes over the published ones as described below, the parked vehicles'
   colours and heights (only the brick holding a vehicle stores them), and the bridge
   groups (their structures are compared).
+- **Trees** are scattered on cells fixed to the frame, so their jitter is the frame's; whether
+  a tree stands follows the data at its point. Trees within a few nodes of a window's edge
+  can differ between two bakes; borders lie well inside.
 - **Splitting** a section off is taking its rows: the cell numbers of everything inside a
   cell form one unbroken range, so a section is one contiguous run of each list's rows.
 - **Merging** two sections is merging sorted tables; where both have a row for the same

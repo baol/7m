@@ -71,9 +71,7 @@ impl Look {
             Vec::new()
         };
         // (the core only where a building of the part is within the core's reach)
-        let core = Core::of(whole).filter(|c| {
-            part.buildings.iter().any(|b| b.pts.len() >= 3 && dist(centroid(&b.pts), c.at) <= CORE_REACH)
-        });
+        let core = Core::of(whole).filter(|c| c.kept_by(&part.buildings));
         let sign = |p: &m7_scene::format::Prop| matches!(p.kind, prop::TOWN_IN | prop::TOWN_OUT | prop::NAME_SIGN) && p.value >= 0.0;
         let mut names: Vec<String> = part.props.iter().filter(|p| sign(p)).filter_map(|p| whole.places.get(p.value as usize).map(|pl| pl.name.clone())).collect();
         names.sort();
@@ -1005,9 +1003,15 @@ const HEADLAND_KEEP_R: f64 = 110.0;
 
 /// The farthest from the core's place a house takes anything from it (the taller
 /// houses of `building_details`, 1600 m), with room [m].
-pub(crate) const CORE_REACH: f64 = 1700.0;
+const CORE_REACH: f64 = 1700.0;
 
 impl Core {
+    /// Whether a part holding `buildings` keeps the core: a building of it within the
+    /// core's reach.
+    pub(crate) fn kept_by(&self, buildings: &[Building]) -> bool {
+        buildings.iter().any(|b| b.pts.len() >= 3 && dist(centroid(&b.pts), self.at) <= CORE_REACH)
+    }
+
     /// A core at `at` with neither keep nor railway (for tests).
     #[cfg(test)]
     pub(crate) fn at(at: P2) -> Core {

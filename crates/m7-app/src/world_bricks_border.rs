@@ -7,7 +7,7 @@
 
 use super::*;
 use crate::parking::Parked;
-use crate::scenery_view::{centroid, dist, Core, Look, CORE_REACH};
+use crate::scenery_view::{Core, Look};
 use m7_scene::format::RoadSample;
 
 /// A difference measured over many points: the largest and where it is, the typical (the
@@ -386,7 +386,7 @@ pub(super) fn border(f: &S2Frame, c: Cell, mine: &Held, n: Cell, theirs: &Held) 
     count(apart(porches(x).into_iter(), porches(y).into_iter()));
     // (the core both sides keep, not the same; or kept by one side only where the other
     // holds a building within its reach, by which a brick keeps it, `Look::of`)
-    let keeps = |s: &Held, c: &Core| s.scene.buildings.iter().any(|o| o.pts.len() >= 3 && dist(centroid(&o.pts), c.at) <= CORE_REACH);
+    let keeps = |s: &Held, c: &Core| c.kept_by(&s.scene.buildings);
     count(usize::from(match (&x.look.core, &y.look.core) {
         (Some(a), Some(b)) => a != b,
         (Some(a), None) => keeps(y, a),
