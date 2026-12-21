@@ -617,7 +617,7 @@ fn building_details(bld: &mut MeshBuilder, b: &Building, core_at: Option<P2>, t:
         for k in 0..4 {
             let u = 0.06 + 0.88 * k as f64 / 3.0;
             let p = at(u, depth - 0.15, 0.0);
-            let foot = t.height_at_bare(p.x as f64, p.z as f64) - 0.2 - sink(p.x as f64, p.z as f64);
+            let foot = t.height_at_bare(crate::meshes::wx(p.x), crate::meshes::wz(p.z)) - 0.2 - sink(crate::meshes::wx(p.x), crate::meshes::wz(p.z));
             let post_top = top - beam;
             if post_top > foot {
                 bld.cuboid(Vec3::new(p.x, (0.5 * (foot + post_top)) as f32, p.z), Vec3::new(0.07, (0.5 * (post_top - foot)) as f32, 0.07), Quat::IDENTITY);
@@ -3709,7 +3709,7 @@ mod tests {
     pub(crate) fn tris_of(b: &MeshBuilder) -> Vec<[[f64; 3]; 3]> {
         b.pos
             .chunks(3)
-            .map(|c| [0, 1, 2].map(|j| [c[j][0] as f64, c[j][1] as f64, c[j][2] as f64]))
+            .map(|c| [0, 1, 2].map(|j| [crate::meshes::wx(c[j][0]), c[j][1] as f64, crate::meshes::wz(c[j][2])]))
             .collect()
     }
 

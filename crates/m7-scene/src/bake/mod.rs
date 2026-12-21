@@ -527,9 +527,15 @@ pub struct Options<'a> {
     /// Where the orthophoto measurements come from (the tiles, the cache: `ocache`).
     pub ortho: ocache::CacheOptions,
     /// Bake in the world frame of the level-5 cell holding this latitude and longitude
-    /// [deg] (`geo::Tangent::world`: its origin at the cell's centre), not in the
-    /// manifest's UTM frame.
+    /// [deg], not in the manifest's UTM frame: its origin shifted to the point
+    /// (`geo::Tangent::world`, format v10), or at the cell's centre with `cells`.
     pub world: Option<[f64; 2]>,
+    /// A world bake for the scene bricks (format v11): the frame of the level-5 cell with
+    /// its origin at the cell's centre (`geo::Tangent::cells`), the grids starting at whole
+    /// multiples of `world::GRID_ANCHOR` of it, the vegetation numbered by the frame's
+    /// nodes, so every area under the cell lies on the same nodes. Without it a world bake
+    /// is format v10's, as before.
+    pub cells: bool,
     /// The raw inputs read by an earlier bake of the same data (`m7-bake --watch`): each
     /// bake takes fresh copies, so it gives the same bytes as one reading them itself.
     pub inputs: Option<&'a InputCache>,
@@ -582,9 +588,11 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
         m.dsm_dir = l.join("dsm_first").to_string_lossy().into_owned();
     }
     // The world frame (`world`): true metres in the frame of the level-5 cell holding the
-    // area's point, from the cell's centre; else UTM grid metres about the manifest's origin,
-    // as every scene before.
+    // area's point, its origin shifted to that point in whole kilometres (v10) or at the
+    // cell's centre (`cells`, v11); else UTM grid metres about the manifest's origin, as
+    // every scene before.
     let frame = match o.world {
+        Some(ll) if o.cells => LocalFrame::of_tangent(crate::geo::Tangent::cells(ll[0], ll[1]), m.zone),
         Some(ll) => LocalFrame::of_tangent(crate::geo::Tangent::world(ll[0], ll[1]), m.zone),
         None => LocalFrame::utm(m.origin_utm, m.zone),
     };
@@ -636,7 +644,7 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
     };
     // (a world area's grids start at whole multiples of `GRID_ANCHOR`: its nodes and tiles
     // lie where every other area's under the same level-5 cell do)
-    if o.world.is_some() {
+    if o.world.is_some() && o.cells {
         lidar.dtm = input::anchored(&lidar.dtm, crate::world::GRID_ANCHOR)?;
         if let Some(d) = lidar.dsm.as_mut() {
             *d = input::anchored(d, crate::world::GRID_ANCHOR)?;
@@ -653,6 +661,7 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
     prog("reading the orthophotos");
     // (a world area's measurements are made in its frame: a cache of their own)
     let ortho_cache_name = match o.world {
+        Some(_) if o.cells => format!("world-cells-{}", spec.name),
         Some(_) => format!("world-{}", spec.name),
         None => spec.name.to_string(),
     };
@@ -1690,8 +1699,8 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
         // (in a world frame the node's own number in the level-5 cell's frame, the same
         // whichever area or region holds it)
         at: match o.world {
-            Some(_) => ((dem.x0 / dem.cell).round() as i64, (dem.z0 / dem.cell).round() as i64),
-            None => (grid_at.0 as i64, grid_at.1 as i64),
+            Some(_) if o.cells => ((dem.x0 / dem.cell).round() as i64, (dem.z0 / dem.cell).round() as i64),
+            _ => (grid_at.0 as i64, grid_at.1 as i64),
         },
     });
     // (The landmarks are digitised in the Tusa - Cefalu scene's own metres: `hand`.)

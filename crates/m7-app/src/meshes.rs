@@ -4,6 +4,48 @@ use bevy::asset::RenderAssetUsages;
 use bevy::mesh::PrimitiveTopology;
 use bevy::prelude::*;
 
+thread_local! {
+    static ORIGIN: std::cell::Cell<[f64; 2]> = const { std::cell::Cell::new([0.0, 0.0]) };
+}
+
+/// Where the meshes built on this thread are measured from (world x, z): (0, 0), the
+/// world's origin, except inside [`with_origin`]. A builder casts a world point to f32 as
+/// `p - origin()` (`road_view::v3`, `to_f32`) and reads one back as `p + origin()`
+/// (`wx`, `wz`), so its f32 numbers stay small however far the place is from the frame's
+/// centre: a scene brick's pictures are built from the brick's corner, up to 200 km from
+/// the level-5 cell's centre (`world_bake::build_origin`).
+pub fn origin() -> [f64; 2] {
+    ORIGIN.with(|o| o.get())
+}
+
+/// Run `f` with the meshes built on this thread measured from `o` (a whole number of
+/// metres, so the corner of a chunk is exact either way).
+pub fn with_origin<R>(o: [f64; 2], f: impl FnOnce() -> R) -> R {
+    let before = ORIGIN.with(|c| c.replace(o));
+    let r = f();
+    ORIGIN.with(|c| c.set(before));
+    r
+}
+
+/// World (x, z) as the f32 numbers of a mesh built on this thread ([`origin`]).
+#[inline]
+pub fn to_f32(x: f64, z: f64) -> [f32; 2] {
+    let o = origin();
+    [(x - o[0]) as f32, (z - o[1]) as f32]
+}
+
+/// A mesh's f32 x built on this thread, back in the world's f64 ([`origin`]).
+#[inline]
+pub fn wx(x: f32) -> f64 {
+    x as f64 + origin()[0]
+}
+
+/// A mesh's f32 z built on this thread, back in the world's f64 ([`origin`]).
+#[inline]
+pub fn wz(z: f32) -> f64 {
+    z as f64 + origin()[1]
+}
+
 /// Accumulates flat-shaded triangles (one normal per face, optional vertex colours).
 #[derive(Default)]
 pub struct MeshBuilder {

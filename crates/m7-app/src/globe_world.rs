@@ -311,6 +311,15 @@ pub fn list_area(reader: &dyn Reader, area: Option<&str>) -> Listing {
                 }
                 for p in &dir.places {
                     let at = latlon(p.p[0], p.p[1]);
+                    // (a folder of scene bricks lists each of its areas' starts among the
+                    // places: `world_bricks::join_heads`)
+                    if p.kind == "start" {
+                        let s = p.start.map_or(at, |s| latlon(s[0], s[1]));
+                        if !l.areas.iter().any(|a| a.name == p.name && same(a.start, s)) {
+                            l.areas.push(Area { name: p.name.clone(), start: s });
+                        }
+                        continue;
+                    }
                     if !l.places.iter().any(|q| q.name == p.name && same(q.latlon, at)) {
                         l.places.push(Place {
                             name: p.name.clone(),

@@ -156,7 +156,10 @@ Points that hold the design together:
   car it is; its command-line flags and `--help` come from the descriptor too. `AGENTS.md`
   ("Adding a car") lists the files a new car takes.
 - **World in f64, GPU in f32.** Physics runs in world coordinates; everything drawn is
-  placed relative to a render origin kept near the car (`origin.rs`).
+  placed relative to a render origin kept near the car (`origin.rs`). Meshes are built
+  in f32 numbers measured from the thread's build origin (`meshes::with_origin`): the
+  world's origin for a scene, the brick's corner for a scene brick's pictures
+  (`world_bake::build_origin`), which lie up to 200 km from their frame's centre.
 - **One store.** User files go through `store`: plain files natively, `localStorage` in
   the browser.
 - **Timed runs are data in the core, drawn outside it.** A run's rules, penalties, best
@@ -193,7 +196,7 @@ Points that hold the design together:
   (`osm/`, `open/`), with sorted brick lists per level-5 cell and no areas; the frames are
   the level-5 cells' (`geo::Tangent::of_cell`, origin at the cell's centre), every area's
   grids starting at whole multiples of 256 m of it (`world::GRID_ANCHOR`), and a folder
-  holds one frame. `World` and `world_view` read such a folder
+  holds one frame; areas under one coarse cell join their grids and headers there. `World` and `world_view` read such a folder
   through `world_bricks::of`, which builds the felt tiles, the pictures (the split chunk
   builder of `world_bake`) and the distant views from the bricks; its measurements of
   where they differ from the area's are tests of their own (`world_bricks_diag.rs`). The game

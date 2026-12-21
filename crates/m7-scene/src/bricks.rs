@@ -322,30 +322,31 @@ impl R<'_> {
     }
 }
 
-/// The most nodes along a side of a grid of an area that a brick names (`Crop`, its whole
-/// grid's geometry), and in all: an area's 16 m far field and 60 m panorama up to about
-/// 64 km by 64 km of fine ground, with the panorama's 32 km round it (an assumed bound on
-/// an area's size: the coast road's is 30 km by 5 km). Larger numbers are damaged data.
+/// The most nodes along a side of a grid's window that an object holds (`Crop`), and in
+/// all: an area's 16 m far field and 60 m panorama up to about 64 km by 64 km of fine
+/// ground, with the panorama's 32 km round it (an assumed bound on an area's size: the
+/// coast road's is 30 km by 5 km). Larger numbers are damaged data.
 pub const GRID_MAX_SIDE: usize = 1 << 13;
 pub const GRID_MAX_NODES: usize = 1 << 24;
-/// The same for an area's 2 m lattice that a brick's ground names (`IntLattice`): its
-/// nodes along a side (131 km), and its tiles or blocks in all (the blocks of a brick's
-/// cut are 32 m: 65 km by 65 km).
+/// The same for a brick's 2 m lattice (`IntLattice`): its nodes along a side (131 km), and
+/// its tiles or blocks in all (the blocks of a brick's cut are 32 m: 65 km by 65 km).
 pub const LATTICE_MAX_SIDE: usize = 1 << 16;
 pub const LATTICE_MAX_TILES: usize = 1 << 22;
 
-/// A rectangle of a dense grid's nodes, in the grid's own geometry (`x0`, `z0`, `cell`, `nx`
-/// by `nz` nodes): a reader puts it back in place, so it samples as the grid did (a moved
-/// origin would change bilinear interpolation in the last bits).
+/// A rectangle of a dense grid's nodes, `ni` by `nk` from its first node (`x0`, `z0`): the
+/// window alone, not the grid it was taken from, so the same nodes give the same bytes
+/// whichever area's grid held them (every area's grids lie on the frame's whole multiples
+/// of `world::GRID_ANCHOR`). Sampled back on a grid of the window's nodes, it gives what the
+/// grid gave wherever the cell is a power of two (2, 4, 16, 32 m) and the grid lies away
+/// from the frame's centre, as an area's does (moving the origin by whole cells leaves
+/// bilinear interpolation's numbers as they were: a point's distance from either origin
+/// is then exact); the 60 m panorama's, and a grid's across the frame's centre, may
+/// differ in the last bits.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Crop {
     pub x0: f64,
     pub z0: f64,
     pub cell: f64,
-    pub nx: usize,
-    pub nz: usize,
-    pub i0: usize,
-    pub k0: usize,
     pub ni: usize,
     pub nk: usize,
     pub v: Vec<i32>,
@@ -360,47 +361,43 @@ impl Crop {
         let zs: Vec<usize> = (0..d.nz).filter(|&k| crate::world::inside(&[f64::NEG_INFINITY, f64::INFINITY, b[2], b[3]], 0.0, d.z0 + k as f64 * d.cell)).collect();
         let (i0, ni) = (xs.first().copied().unwrap_or(0), xs.len());
         let (k0, nk) = (zs.first().copied().unwrap_or(0), zs.len());
+        let (ni, nk) = if ni == 0 || nk == 0 { (0, 0) } else { (ni, nk) };
         let mut v = Vec::with_capacity(ni * nk);
         for k in k0..k0 + nk {
             for i in i0..i0 + ni {
                 v.push(q(d.h[k * d.nx + i]));
             }
         }
-        Crop { x0: d.x0, z0: d.z0, cell: d.cell, nx: d.nx, nz: d.nz, i0, k0, ni, nk, v }
+        Crop { x0: d.x0 + i0 as f64 * d.cell, z0: d.z0 + k0 as f64 * d.cell, cell: d.cell, ni, nk, v }
     }
 
     /// Another crop of the same nodes, its values `f` of this one's and `o`'s.
     pub fn zip(&self, o: &Crop, f: impl Fn(i32, i32) -> i32) -> Result<Crop, String> {
-        if (self.nx, self.nz, self.i0, self.k0, self.ni, self.nk) != (o.nx, o.nz, o.i0, o.k0, o.ni, o.nk) || [self.x0, self.z0, self.cell].map(f64::to_bits) != [o.x0, o.z0, o.cell].map(f64::to_bits) {
+        if (self.ni, self.nk) != (o.ni, o.nk) || [self.x0, self.z0, self.cell].map(f64::to_bits) != [o.x0, o.z0, o.cell].map(f64::to_bits) {
             return Err("brick: two grids of different nodes".into());
         }
         Ok(Crop { v: self.v.iter().zip(&o.v).map(|(&a, &b)| f(a, b)).collect(), ..self.clone() })
     }
 
-    /// A dense grid of the crop's geometry holding nothing (zeros).
-    pub fn empty_dense(&self) -> Dense {
-        Dense { x0: self.x0, z0: self.z0, cell: self.cell, nx: self.nx, nz: self.nz, h: vec![0.0; self.nx * self.nz] }
+    pub fn is_empty(&self) -> bool {
+        self.ni == 0 || self.nk == 0
     }
 
-    /// Put the crop's nodes into `d` (of its geometry) through `q`.
-    pub fn paste(&self, d: &mut Dense, q: impl Fn(i32) -> f32) -> Result<(), String> {
-        if (d.nx, d.nz) != (self.nx, self.nz) || [d.x0, d.z0, d.cell].map(f64::to_bits) != [self.x0, self.z0, self.cell].map(f64::to_bits) {
-            return Err("brick: a grid of another geometry".into());
-        }
-        for k in 0..self.nk {
-            for i in 0..self.ni {
-                d.h[(self.k0 + k) * self.nx + self.i0 + i] = q(self.v[k * self.ni + i]);
-            }
-        }
-        Ok(())
+    /// The window as a dense grid, through `q`.
+    pub fn dense(&self, q: impl Fn(i32) -> f32) -> Dense {
+        Dense { x0: self.x0, z0: self.z0, cell: self.cell, nx: self.ni, nz: self.nk, h: self.v.iter().map(|&v| q(v)).collect() }
     }
 
     /// Its nodes' first and last positions [x0, x1, z0, z1] (none when it holds none).
     fn span(&self) -> Option<[f64; 4]> {
-        (self.ni > 0 && self.nk > 0).then(|| {
-            let (x, z) = (self.x0 + self.i0 as f64 * self.cell, self.z0 + self.k0 as f64 * self.cell);
-            [x, x + (self.ni - 1) as f64 * self.cell, z, z + (self.nk - 1) as f64 * self.cell]
-        })
+        (!self.is_empty()).then(|| [self.x0, self.x0 + (self.ni - 1) as f64 * self.cell, self.z0, self.z0 + (self.nk - 1) as f64 * self.cell])
+    }
+
+    /// The value at node (i, k) of a grid of this one's cell starting at (x0, z0), if this
+    /// window holds it.
+    fn at(&self, x0: f64, z0: f64, i: usize, k: usize) -> Option<i32> {
+        let (di, dk) = (((x0 - self.x0) / self.cell).round() as i64 + i as i64, ((z0 - self.z0) / self.cell).round() as i64 + k as i64);
+        ((0..self.ni as i64).contains(&di) && (0..self.nk as i64).contains(&dk)).then(|| self.v[dk as usize * self.ni + di as usize])
     }
 
     pub fn to_bytes(&self, diff: bool) -> Vec<u8> {
@@ -408,7 +405,7 @@ impl Crop {
         for v in [self.x0, self.z0, self.cell] {
             w.f64(v);
         }
-        for v in [self.nx, self.nz, self.i0, self.k0, self.ni, self.nk] {
+        for v in [self.ni, self.nk] {
             w.u32(v);
         }
         w.values(&self.v, self.ni, diff);
@@ -418,50 +415,50 @@ impl Crop {
     pub fn from_bytes(b: &[u8]) -> Result<Crop, String> {
         let mut r = R(b, 0);
         let (x0, z0, cell) = (r.f64()?, r.f64()?, r.f64()?);
-        let (nx, nz, i0, k0, ni, nk) = (r.u32()?, r.u32()?, r.u32()?, r.u32()?, r.u32()?, r.u32()?);
-        // (an empty grid, an area without water, has no cell)
-        if nx > GRID_MAX_SIDE || nz > GRID_MAX_SIDE || nx * nz > GRID_MAX_NODES || (nx * nz > 0 && !(cell.is_finite() && cell > 0.0)) || i0 > nx || ni > nx - i0 || k0 > nz || nk > nz - k0 {
-            return Err("brick: a grid's crop outside it, or a grid larger than an area's".into());
+        let (ni, nk) = (r.u32()?, r.u32()?);
+        // (an empty window, an area without water, has no cell)
+        if ni > GRID_MAX_SIDE || nk > GRID_MAX_SIDE || ni * nk > GRID_MAX_NODES || (ni * nk > 0 && !(cell.is_finite() && cell > 0.0 && x0.is_finite() && z0.is_finite())) {
+            return Err("brick: a grid's window larger than an area's".into());
         }
         let v = r.values(ni * nk, ni)?;
         r.end()?;
-        Ok(Crop { x0, z0, cell, nx, nz, i0, k0, ni, nk, v })
+        Ok(Crop { x0, z0, cell, ni, nk, v })
     }
 }
 
-/// Crops of one kind of grid put together through `q`, zero elsewhere. Crops of one
-/// area's grid (one geometry) go back into that grid's geometry, so they sample as it
-/// did; crops of several areas' grids (the same cell, their nodes on the same places of
-/// the frame: `world::GRID_ANCHOR`) into a grid spanning their nodes. None without crops.
-pub fn put_together(crops: &[Crop], q: impl Fn(i32) -> f32) -> Result<Option<Dense>, String> {
-    let Some(first) = crops.first() else { return Ok(None) };
-    let geometry = |c: &Crop| (c.x0.to_bits(), c.z0.to_bits(), c.cell.to_bits(), c.nx, c.nz);
-    if crops.iter().all(|c| geometry(c) == geometry(first)) {
-        let mut d = first.empty_dense();
-        for c in crops.iter().filter(|c| !c.v.is_empty()) {
-            c.paste(&mut d, &q)?;
-        }
-        return Ok(Some(d));
-    }
-    let cell = first.cell;
-    let on_nodes = |v: f64| ((v - first.x0) / cell).fract() == 0.0;
-    let mut b = [f64::INFINITY, f64::NEG_INFINITY, f64::INFINITY, f64::NEG_INFINITY];
-    for c in crops {
-        if c.cell.to_bits() != cell.to_bits() || !on_nodes(c.x0) || !((c.z0 - first.z0) / cell).fract().eq(&0.0) {
-            return Err("brick: grids of two areas whose nodes do not meet".into());
-        }
-        if let Some(s) = c.span() {
-            b = [b[0].min(s[0]), b[1].max(s[1]), b[2].min(s[2]), b[3].max(s[3])];
-        }
-    }
-    if !b[0].is_finite() {
-        return Ok(Some(first.empty_dense()));
-    }
-    let (nx, nz) = (((b[1] - b[0]) / cell).round() as usize + 1, ((b[3] - b[2]) / cell).round() as usize + 1);
-    let mut d = Dense { x0: b[0], z0: b[2], cell, nx, nz, h: vec![0.0; nx * nz] };
+/// The span over the windows of `crops` that hold nodes, checked to be of one cell with
+/// their nodes on the same places of the frame (`world::GRID_ANCHOR`): (x0, z0, cell, ni,
+/// nk); none when none holds a node.
+fn span_of<'a>(crops: impl IntoIterator<Item = &'a Crop>) -> Result<Option<(f64, f64, f64, usize, usize)>, String> {
+    let mut b: Option<([f64; 4], &Crop)> = None;
     for c in crops {
         let Some(s) = c.span() else { continue };
-        let (di, dk) = (((s[0] - b[0]) / cell).round() as usize, ((s[2] - b[2]) / cell).round() as usize);
+        if let Some((_, first)) = b {
+            let whole = |v: f64| (v / first.cell).fract() == 0.0;
+            if c.cell.to_bits() != first.cell.to_bits() || !whole(c.x0 - first.x0) || !whole(c.z0 - first.z0) {
+                return Err("brick: grids of two areas whose nodes do not meet".into());
+            }
+        }
+        b = Some(match b {
+            None => (s, c),
+            Some((o, first)) => ([o[0].min(s[0]), o[1].max(s[1]), o[2].min(s[2]), o[3].max(s[3])], first),
+        });
+    }
+    Ok(b.map(|(b, c)| (b[0], b[2], c.cell, ((b[1] - b[0]) / c.cell).round() as usize + 1, ((b[3] - b[2]) / c.cell).round() as usize + 1)))
+}
+
+/// Crops of one kind of grid put together through `q` on a grid spanning their nodes
+/// (`span_of`), the later crop's value where two hold a node, NaN where none does. Empty
+/// crops (an area without water) are left out; an empty grid when none holds a node; None
+/// without crops.
+pub fn put_together(crops: &[Crop], q: impl Fn(i32) -> f32) -> Result<Option<Dense>, String> {
+    if crops.is_empty() {
+        return Ok(None);
+    }
+    let Some((x0, z0, cell, nx, nz)) = span_of(crops)? else { return Ok(Some(Dense::default())) };
+    let mut d = Dense { x0, z0, cell, nx, nz, h: vec![f32::NAN; nx * nz] };
+    for c in crops.iter().filter(|c| !c.is_empty()) {
+        let (di, dk) = (((c.x0 - x0) / cell).round() as usize, ((c.z0 - z0) / cell).round() as usize);
         for k in 0..c.nk {
             for i in 0..c.ni {
                 d.h[(dk + k) * nx + di + i] = q(c.v[k * c.ni + i]);
@@ -469,6 +466,37 @@ pub fn put_together(crops: &[Crop], q: impl Fn(i32) -> f32) -> Result<Option<Den
         }
     }
     Ok(Some(d))
+}
+
+/// A coarse cell's grids as one bake made them (`new`) joined over those a bake before made
+/// (`old`, the same kinds in the same order, each set of one window): on the windows'
+/// span, a node takes the new value inside `own` (the new bake's ground) or where the old
+/// had none (outside its windows, or [`NONE_Q`] in the first grid), else the old one. The
+/// grids of a set share their nodes (a carving and its heights); the first decides.
+pub fn join_crops(old: &[Crop], new: &[Crop], own: [f64; 4]) -> Result<Vec<Crop>, String> {
+    if old.len() != new.len() {
+        return Err("brick: two coarse cells of different grids".into());
+    }
+    let Some((x0, z0, cell, ni, nk)) = span_of(old.iter().take(1).chain(new.iter().take(1)))? else { return Ok(new.to_vec()) };
+    let mut take_new = vec![false; ni * nk];
+    for k in 0..nk {
+        for i in 0..ni {
+            let (x, z) = (x0 + i as f64 * cell, z0 + k as f64 * cell);
+            let had = old[0].at(x0, z0, i, k).filter(|&v| v != NONE_Q);
+            take_new[k * ni + i] = new[0].at(x0, z0, i, k).is_some() && (crate::world::inside(&own, x, z) || had.is_none());
+        }
+    }
+    old.iter()
+        .zip(new)
+        .map(|(o, n)| {
+            let v = (0..ni * nk).map(|j| {
+                let (i, k) = (j % ni, j / ni);
+                let (a, b) = (o.at(x0, z0, i, k), n.at(x0, z0, i, k));
+                if take_new[j] { b } else { a.or(b) }.unwrap_or(NONE_Q)
+            });
+            Ok(Crop { x0, z0, cell, ni, nk, v: v.collect() })
+        })
+        .collect()
 }
 
 /// A sparse lattice's nodes as whole numbers: its geometry (x0, z0, cell, nx, nz, tile)
@@ -871,14 +899,51 @@ mod tests {
     #[test]
     fn a_crop_is_what_the_mask_keeps() {
         let h: Vec<f32> = (0..40 * 30).map(|n| ((n * 37) % 211) as f32).collect();
-        let d = Dense { x0: -96.0, z0: 40.0, cell: 16.0, nx: 40, nz: 30, h };
-        let b = [10.0, 200.0, 100.0, 300.0];
+        // (a grid away from the frame's centre, as an area's is)
+        let d = Dense { x0: -70_016.0, z0: 40.0, cell: 16.0, nx: 40, nz: 30, h };
+        let b = [-69_910.0, -69_720.0, 100.0, 300.0];
         let c = Crop::of(&d, b, whole);
         let back = Crop::from_bytes(&c.to_bytes(true)).unwrap();
         assert_eq!(back, c);
-        let mut e = c.empty_dense();
-        c.paste(&mut e, from_whole).unwrap();
-        assert_eq!(e, crate::world::mask_dense(&d, b));
+        // (the window's nodes are the mask's, and sample as the grid does)
+        let m = crate::world::mask_dense(&d, b);
+        let e = c.dense(from_whole);
+        for k in 0..e.nz {
+            for i in 0..e.nx {
+                let (x, z) = (e.x0 + i as f64 * e.cell, e.z0 + k as f64 * e.cell);
+                assert_eq!(e.h[k * e.nx + i].to_bits(), (m.sample(x, z) as f32).to_bits(), "({x}, {z})");
+                // (inside the window's cells; past its last node the window keeps its edge)
+                if i + 1 < e.nx && k + 1 < e.nz {
+                    assert_eq!(e.sample(x + 3.7, z + 5.1).to_bits(), m.sample(x + 3.7, z + 5.1).to_bits(), "({x}, {z}) + (3.7, 5.1)");
+                }
+            }
+        }
+        assert_eq!(m.h.iter().filter(|v| **v != 0.0).count(), e.h.iter().filter(|v| **v != 0.0).count());
+    }
+
+    #[test]
+    fn crops_of_two_areas_go_together_and_an_empty_one_is_left_out() {
+        let d = |x0: f64, v: f32| Dense { x0, z0: 0.0, cell: 16.0, nx: 10, nz: 10, h: vec![v; 100] };
+        let (a, b) = (Crop::of(&d(0.0, 10.0), [0.0, 144.0, 0.0, 144.0], cm), Crop::of(&d(256.0, 20.0), [256.0, 400.0, 0.0, 144.0], cm));
+        let none = Crop::of(&Dense::default(), [0.0, 1.0, 0.0, 1.0], cm);
+        assert!(none.is_empty());
+        let t = put_together(&[a.clone(), none.clone(), b.clone()], from_cm).unwrap().unwrap();
+        assert_eq!((t.x0, t.nx), (0.0, 26));
+        assert_eq!(t.sample(16.0, 16.0), from_cm(cm(10.0)) as f64);
+        assert_eq!(t.sample(320.0, 16.0), from_cm(cm(20.0)) as f64);
+        assert!(t.sample(200.0, 16.0).is_nan(), "between the two: nothing");
+        assert_eq!(put_together(&[none.clone()], from_cm).unwrap().unwrap(), Dense::default());
+        // (off the nodes of the other: refused)
+        assert!(put_together(&[a.clone(), Crop::of(&d(8.0, 1.0), [8.0, 100.0, 0.0, 100.0], cm)], from_cm).is_err());
+        // joined: the new one wins on its own ground, the old one keeps the rest
+        let old = Crop::of(&d(0.0, 10.0), [0.0, 144.0, 0.0, 144.0], cm);
+        let new = Crop::of(&d(64.0, 30.0), [64.0, 208.0, 0.0, 144.0], cm);
+        let j = join_crops(std::slice::from_ref(&old), std::slice::from_ref(&new), [128.0, 208.0, 0.0, 144.0]).unwrap();
+        let t = j[0].dense(from_cm);
+        assert_eq!(t.sample(32.0, 16.0), from_cm(cm(10.0)) as f64, "the old ground");
+        assert_eq!(t.sample(96.0, 16.0), from_cm(cm(10.0)) as f64, "both: the old area's");
+        assert_eq!(t.sample(160.0, 16.0), from_cm(cm(30.0)) as f64, "the new area's ground");
+        assert_eq!(t.sample(224.0, 16.0), from_cm(cm(30.0)) as f64, "the new alone");
     }
 
     #[test]
@@ -909,9 +974,7 @@ mod tests {
         let dm_ = Dense { h: (0..200).map(|n| from_cm(5000 + n * 7)).collect(), ..df.clone() };
         let (carve, meas) = split_dense(&df, &dm_, [0.0, 400.0, 0.0, 400.0], cm).unwrap();
         let back = meas.zip(&carve, |a, d| a.wrapping_add(d)).unwrap();
-        let mut e = back.empty_dense();
-        back.paste(&mut e, from_cm).unwrap();
-        assert_eq!(e, df);
+        assert_eq!(back.dense(from_cm), df);
     }
 
     #[test]

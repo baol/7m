@@ -174,7 +174,8 @@ type Read = (Cell, Kind, [f64; 3], Result<Vec<(u8, Mesh, usize, Aabb)>, String>)
 pub struct WorldView {
     gen: Option<(u32, bool)>,
     mats: Option<Mats>,
-    jobs: Sender<(Arc<std::path::PathBuf>, Cell, Kind, u64)>,
+    /// (root, chunk, kind, checksum, the origin its picture is drawn from)
+    jobs: Sender<(Arc<std::path::PathBuf>, Cell, Kind, u64, [f64; 2])>,
     done: Mutex<Receiver<Read>>,
     /// Chunks shown: their entities and triangles.
     chunks: HashMap<ChunkKey, (Vec<Entity>, usize)>,
@@ -198,13 +199,13 @@ pub struct WorldView {
 
 impl Default for WorldView {
     fn default() -> Self {
-        let (jtx, jrx) = channel::<(Arc<std::path::PathBuf>, Cell, Kind, u64)>();
+        let (jtx, jrx) = channel::<(Arc<std::path::PathBuf>, Cell, Kind, u64, [f64; 2])>();
         let (dtx, drx) = channel::<Read>();
         let jrx = Arc::new(Mutex::new(jrx));
         for _ in 0..WORKERS {
             let (jrx, dtx) = (jrx.clone(), dtx.clone());
             std::thread::spawn(move || loop {
-                let Ok((root, c, kind, sum)) = jrx.lock().unwrap().recv() else { return };
+                let Ok((root, c, kind, sum, origin)) = jrx.lock().unwrap().recv() else { return };
                 let rel = format!("{}/{}.{sum:016x}.{}.m7m", c.level, c.token(), kind.name());
                 // (a folder of scene bricks: the picture built from its brick, `world_bricks`)
                 let r = if let Some(b) = crate::world_bricks::of(&root) { b.and_then(|b| b.chunk(c, kind)) } else { crate::world_store::read_object(&root, &rel).and_then(|b| {
@@ -218,7 +219,7 @@ impl Default for WorldView {
                     Ok(mut o) => {
                         // (its records drawn by the game's own functions: the grid ground,
                         // trees, shrubs, masonry)
-                        let unknown = crate::world_bake::expand(&mut o);
+                        let unknown = crate::world_bake::expand(&mut o, origin);
                         if unknown > 0 {
                             warn!("world: {rel}: {unknown} drawing calls of a kind this build does not know, left out");
                         }
@@ -340,7 +341,7 @@ fn show(mut commands: Commands, sim: Res<crate::SimRes>, time: Res<Time>, mut wv
         let key = (c.i, c.j);
         if !wv.chunks.contains_key(&key) && !wv.pending.contains(&key) && wv.failed.get(&key).is_none_or(|f| f.1 <= clock) && !wv.ready.iter().any(|r| (r.0.i, r.0.j) == key) {
             wv.pending.insert(key);
-            let _ = wv.jobs.send((root.clone(), c, kind, sum));
+            let _ = wv.jobs.send((root.clone(), c, kind, sum, crate::world_bake::build_origin(&w.frame, c)));
         }
     }
     // Shown: a few read chunks (nearest first), at most `SPAWN_TRIS` triangles a frame.

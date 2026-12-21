@@ -322,7 +322,7 @@ fn patch_surface(
                 if hy[idx[c]].is_nan() {
                     hy[idx[c]] = (surface_y(t, isl, x, z) - t.patch_kerb(x, z)) as f32;
                 }
-                v[c] = Vec3::new(x as f32, hy[idx[c]], z as f32); // world f32 (made chunk-relative later)
+                v[c] = crate::road_view::v3(x, hy[idx[c]] as f64, z); // from the thread's origin (made chunk-relative later)
             }
             let (cx, cz) = node(i, k);
             // A retaining wall's line across the cell (`SceneTerrain::wall_cut`): the cell is
@@ -331,7 +331,7 @@ fn patch_surface(
             let cut = {
                 let m = 0.5 * st as f64 * p.cell;
                 t.wall_cut(pi, cx + m, cz + m).and_then(|c| {
-                    let f: [f64; 4] = v.map(|q| (q.x as f64 - c.at[0]) * c.n[0] + (q.z as f64 - c.at[1]) * c.n[1]);
+                    let f: [f64; 4] = v.map(|q| (crate::meshes::wx(q.x) - c.at[0]) * c.n[0] + (crate::meshes::wz(q.z) - c.at[1]) * c.n[1]);
                     (f.iter().any(|&a| a > 0.0) && f.iter().any(|&a| a < 0.0)).then_some((c, f))
                 })
             };
@@ -441,7 +441,7 @@ fn patch_surface(
                             let u = fa / (fa - fb);
                             let q = v[j].lerp(v[jn], u as f32);
                             // (on the line: this side's level, just off it)
-                            let (x, z) = (q.x as f64 + sg * 0.01 * c.n[0], q.z as f64 + sg * 0.01 * c.n[1]);
+                            let (x, z) = (crate::meshes::wx(q.x) + sg * 0.01 * c.n[0], crate::meshes::wz(q.z) + sg * 0.01 * c.n[1]);
                             let y = (surface_y(t, isl, x, z) - t.patch_kerb(x, z)) as f32;
                             poly.push(Cv {
                                 p: Vec3::new(q.x, y, q.z),
@@ -484,7 +484,7 @@ fn patch_surface(
                 if kerbed {
                     // The pavement top (lifted by the patch's kerb) and the kerb face down
                     // to the paving along the paved edge.
-                    let kerb_at = |q: Vec3| p.sample(&p.kerb, q.x as f64, q.z as f64) as f32;
+                    let kerb_at = |q: Vec3| p.sample(&p.kerb, crate::meshes::wx(q.x), crate::meshes::wz(q.z)) as f32;
                     let lifted: Vec<Cv> = outer
                         .iter()
                         .map(|c| Cv {
@@ -536,11 +536,11 @@ fn patch_surface(
                 // (never in a hole or narrow seam of the paving, `SceneTerrain::paving_hole`,
                 // which leaves the gore islands enclosed by paving to the grass)
                 let in_gore = outer.len() >= 3
-                    && (t.surface(oc.x as f64, oc.z as f64).1.is_some_and(|h| {
-                        t.gore_half_plane(h.road, oc.x as f64, oc.z as f64)
+                    && (t.surface(crate::meshes::wx(oc.x), crate::meshes::wz(oc.z)).1.is_some_and(|h| {
+                        t.gore_half_plane(h.road, crate::meshes::wx(oc.x), crate::meshes::wz(oc.z))
                             .is_some()
-                    }) || t.enclosed_by_paving(oc.x as f64, oc.z as f64))
-                    && !t.paving_hole(oc.x as f64, oc.z as f64);
+                    }) || t.enclosed_by_paving(crate::meshes::wx(oc.x), crate::meshes::wz(oc.z)))
+                    && !t.paving_hole(crate::meshes::wx(oc.x), crate::meshes::wz(oc.z));
                 // (a sliver of verge whose middle the surface has as asphalt - a paved gore
                 // or another ribbon's lane - is drawn as asphalt: a tan fleck at the island's
                 // tip)
@@ -548,7 +548,7 @@ fn patch_surface(
                 // the patch, give the surface - its border's blend: the patch's raster left a
                 // tan or grass fleck in a piazza's asphalt there; in its core the holes are
                 // filled by `fill_holes`)
-                let (ox, oz) = (oc.x as f64, oc.z as f64);
+                let (ox, oz) = (crate::meshes::wx(oc.x), crate::meshes::wz(oc.z));
                 let paved = outer.len() >= 3
                     && (matches!(
                         t.surface(ox, oz).0,

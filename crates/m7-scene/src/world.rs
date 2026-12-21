@@ -189,6 +189,27 @@ pub fn mask_dense(d: &Dense, b: [f64; 4]) -> Dense {
     Dense { h, ..d.clone() }
 }
 
+/// A sparse lattice on its present tiles alone: its origin moved by whole tiles to the
+/// first present one, its last nodes those of the last present one. The same nodes,
+/// values and tiles, so the same bytes whichever area's grid held them (every area's grids
+/// lie on whole multiples of `GRID_ANCHOR`); sampled where it has data, as the lattice
+/// was (its cells are powers of two: moving the origin by whole cells leaves bilinear
+/// interpolation's numbers as they were, away from the frame's centre, `bricks::Crop`).
+pub fn rebased(l: &Lattice) -> Lattice {
+    let t: Vec<(usize, usize)> = l.tiles().collect();
+    let (Some(ti0), Some(tk0)) = (t.iter().map(|p| p.0).min(), t.iter().map(|p| p.1).min()) else {
+        return Lattice::new(0.0, 0.0, l.cell, 2, 2, l.tile);
+    };
+    let (ti1, tk1) = (t.iter().map(|p| p.0).max().unwrap(), t.iter().map(|p| p.1).max().unwrap());
+    let (nx, nz) = (l.nx.min((ti1 + 1) * l.tile) - ti0 * l.tile, l.nz.min((tk1 + 1) * l.tile) - tk0 * l.tile);
+    let mut out = Lattice::new(l.x0 + (ti0 * l.tile) as f64 * l.cell, l.z0 + (tk0 * l.tile) as f64 * l.cell, l.cell, nx.max(2), nz.max(2), l.tile);
+    for (ti, tk) in t {
+        out.add_tile(ti - ti0, tk - tk0);
+        out.tile_values_mut(ti - ti0, tk - tk0).unwrap().copy_from_slice(l.tile_values(ti, tk).unwrap());
+    }
+    out
+}
+
 /// A lattice in its own geometry (origin, cell, node numbering) cut into blocks of `block`
 /// nodes, with only the blocks that come within `m` of the cell and hold data in it.
 fn cut_lattice(l: &Lattice, o: &Outline, m: f64, block: usize) -> Lattice {

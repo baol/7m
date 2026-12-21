@@ -1,13 +1,17 @@
 //! The floating render origin. Physics runs in f64 world coordinates (a road scene spans
-//! up to ~15 km either side of its origin); everything drawn is placed relative to a
+//! up to ~15 km either side of its origin, a scene brick lies up to ~200 km from its
+//! level-5 cell's centre); everything drawn is placed relative to a
 //! render origin (x, z) kept near the car, so the GPU (f32) only ever sees coordinates
 //! within a couple of kilometres. When the car gets `REBASE_AT` from the origin it moves
 //! to the car's position snapped to `SNAP` m, and every drawn thing in render space is
 //! shifted by the difference in the same frame (no visible jump). In the parking lot the
 //! origin stays at (0, 0) instead (`target`): the lot's own world is drawn unshifted.
 //!
-//! Static scene geometry is built in f32 world coordinates and made chunk-relative
-//! (exact), so its vertices are quantised to f32 world steps (at most 2 mm at 16 km).
+//! Static scene geometry is built in f32 numbers measured from the thread's origin
+//! (`meshes::origin`) and made chunk-relative (exact): a road scene's from the world's
+//! origin, so its vertices are quantised to f32 world steps (at most 2 mm at 16 km); a
+//! scene brick's from the brick's corner (`meshes::with_origin`), within about 5 km of it
+//! (under 0.5 mm) wherever the brick lies.
 
 use bevy::prelude::*;
 use std::sync::atomic::{AtomicU64, Ordering};

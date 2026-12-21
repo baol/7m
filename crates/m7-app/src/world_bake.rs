@@ -99,7 +99,8 @@ fn area(poly: &[V]) -> f64 {
 
 fn push_tri(b: &mut MeshBuilder, t: [V; 3], nor: [f32; 3]) {
     for v in t {
-        b.pos.push([v[0] as f32, v[1] as f32, v[2] as f32]);
+        let [x, z] = crate::meshes::to_f32(v[0], v[2]);
+        b.pos.push([x, v[1] as f32, z]);
         b.nor.push(nor);
         b.col.push([v[3] as f32, v[4] as f32, v[5] as f32, v[6] as f32]);
     }
@@ -175,7 +176,7 @@ fn tris_of(b: &MeshBuilder) -> impl Iterator<Item = ([V; 3], [f32; 3])> + '_ {
     (0..b.pos.len() / 3).map(move |t| {
         let v: [V; 3] = std::array::from_fn(|k| {
             let (p, c) = (b.pos[3 * t + k], b.col[3 * t + k]);
-            [p[0] as f64, p[1] as f64, p[2] as f64, c[0] as f64, c[1] as f64, c[2] as f64, c[3] as f64]
+            [crate::meshes::wx(p[0]), p[1] as f64, crate::meshes::wz(p[2]), c[0] as f64, c[1] as f64, c[2] as f64, c[3] as f64]
         });
         (v, b.nor[3 * t])
     })
@@ -210,7 +211,7 @@ pub(crate) fn chunk_pieces(road: &RoadScene, sh: &road_view::Shared, key: (i32, 
         let mut by_cell: BTreeMap<(u32, u32), Vec<(u32, [f32; 4])>> = BTreeMap::new();
         let mut one = MeshBuilder::new();
         for &(idx, col) in &g.tris {
-            let cs = g.corners(idx).map(|p| f.cell(p.x as f64, p.z as f64, CHUNK_LEVEL));
+            let cs = g.corners(idx).map(|p| f.cell(crate::meshes::wx(p.x), crate::meshes::wz(p.z), CHUNK_LEVEL));
             if cs[1] == cs[0] && cs[2] == cs[0] {
                 by_cell.entry((cs[0].i, cs[0].j)).or_default().push((idx, col));
                 continue;
@@ -247,14 +248,15 @@ fn skirts(ground: &MeshBuilder, o: &Outline, b: &mut MeshBuilder) {
             for e in 0..4 {
                 let (p, q, _) = o.edge(e);
                 let len = (q[0] - p[0]).hypot(q[1] - p[1]);
-                let on = |v: [f32; 3]| (side(p, q, v[0] as f64, v[2] as f64) / len).abs() < 1e-3;
+                let on = |v: [f32; 3]| (side(p, q, crate::meshes::wx(v[0]), crate::meshes::wz(v[2])) / len).abs() < 1e-3;
                 if on(a) && on(c) && (a[0] - c[0]).hypot(a[2] - c[2]) > 1e-4 {
                     use bevy::math::Vec3;
                     let (va, vc) = (Vec3::from(a), Vec3::from(c));
                     let down = Vec3::new(0.0, SKIRT_DEPTH as f32, 0.0);
                     let (va2, vc2) = (va - down, vc - down);
                     // (facing away from the cell's middle)
-                    let mid = Vec3::new(0.5 * (o.k[0][0] + o.k[2][0]) as f32, 0.0, 0.5 * (o.k[0][1] + o.k[2][1]) as f32);
+                    let mid = crate::meshes::to_f32(0.5 * (o.k[0][0] + o.k[2][0]), 0.5 * (o.k[0][1] + o.k[2][1]));
+                    let mid = Vec3::new(mid[0], 0.0, mid[1]);
                     let out = (va + vc) * 0.5 - mid;
                     let mut nrm = (vc - va).cross(vc2 - va).normalize_or_zero();
                     let tris = if nrm.dot(Vec3::new(out.x, 0.0, out.z)) >= 0.0 {
@@ -302,7 +304,7 @@ fn object(f: &S2Frame, cell: Cell, kind: Kind, c: CellOut) -> MeshObject {
 /// A builder's triangles (world) added to the part of draw group `group` (positions
 /// relative to the object's reference point; normals and colours as stored).
 fn add_part(parts: &mut Vec<Part>, group: u8, b: &MeshBuilder, reference: [f64; 3]) {
-    let off = [reference[0] as f32, reference[2] as f32];
+    let off = crate::meshes::to_f32(reference[0], reference[2]);
     let part = match parts.iter().position(|p| p.group == group) {
         Some(i) => &mut parts[i],
         None => {
@@ -325,12 +327,13 @@ fn add_part(parts: &mut Vec<Part>, group: u8, b: &MeshBuilder, reference: [f64; 
 /// colours as stored). The game does this as it reads a chunk; nothing is measured or
 /// placed, the records' own functions are run. Records it does not know are left out
 /// (returned: how many).
-pub fn expand(o: &mut MeshObject) -> usize {
+pub fn expand(o: &mut MeshObject, origin: [f64; 2]) -> usize {
     let low = o.kind == Kind::ChunkLow;
     let mut unknown = 0;
     let grids = std::mem::take(&mut o.grids);
     let calls = std::mem::take(&mut o.calls);
-    road_view::with_low(low, || {
+    // (drawn from the origin its object was built from, `build_origin`: the same bits)
+    crate::meshes::with_origin(origin, || road_view::with_low(low, || {
         if !grids.is_empty() {
             let mut b = MeshBuilder::new();
             for g in &grids {
@@ -352,7 +355,7 @@ pub fn expand(o: &mut MeshObject) -> usize {
         for (g, b) in by_group {
             add_part(&mut o.parts, g, &b, o.reference);
         }
-    });
+    }));
     unknown
 }
 
@@ -388,12 +391,57 @@ impl Report {
     }
 }
 
+/// Whether `f` is a level-5 cell's frame (scene bricks, format v11), not an area's own.
+pub fn in_cell_frame(f: &S2Frame) -> bool {
+    S2Frame::of(&m7_scene::geo::Tangent::of_cell(Cell::of_xyz(f.p0, m7_scene::geo::FRAME_LEVEL))) == *f
+}
+
+/// Where the pictures of cell `c` are built from (`meshes::with_origin`). In a level-5
+/// cell's frame, up to about 200 km from its centre, the corner of its brick on the 250 m
+/// squares (of `c` itself above the bricks' level): every f32 number of the picture is
+/// measured from within a few km, under half a millimetre a step wherever the brick lies,
+/// and a cell's picture is the same whichever area or brick builds it. In an area's own
+/// frame (format v10), the frame's origin, as before: the area lies within ~16 km of it.
+pub fn build_origin(f: &S2Frame, c: Cell) -> [f64; 2] {
+    if !in_cell_frame(f) {
+        return [0.0, 0.0];
+    }
+    let b = if c.level > crate::world_bricks::BRICK_LEVEL { c.parent(crate::world_bricks::BRICK_LEVEL) } else { c };
+    let bb = f.bbox(b);
+    [(bb[0] / CHUNK).floor() * CHUNK, (bb[2] / CHUNK).floor() * CHUNK]
+}
+
+/// Square chunk `key`'s pieces, each cell's built from its brick's origin (`build_origin`):
+/// the square built once for each brick it reaches, as the bricks build it.
+fn pieces_by_brick(road: &RoadScene, sh: &road_view::Shared, key: (i32, i32), f: &S2Frame, face: u8) -> Pieces {
+    let brick = |cell: &(u32, u32)| (Cell { face, level: CHUNK_LEVEL, i: cell.0, j: cell.1 }).parent(crate::world_bricks::BRICK_LEVEL);
+    let first = f.cell((key.0 as f64 + 0.5) * CHUNK, (key.1 as f64 + 0.5) * CHUNK, crate::world_bricks::BRICK_LEVEL);
+    let (mut todo, mut done, mut out) = (vec![first], Vec::new(), Pieces::new());
+    while let Some(b) = todo.pop() {
+        if done.contains(&b) {
+            continue;
+        }
+        done.push(b);
+        let all = crate::meshes::with_origin(build_origin(f, b), || chunk_pieces(road, sh, key, f, face));
+        for (cell, c) in all {
+            let cb = brick(&cell);
+            if cb == b {
+                out.insert(cell, c);
+            } else if !done.contains(&cb) && !todo.contains(&cb) {
+                todo.push(cb);
+            }
+        }
+    }
+    out
+}
+
 /// The chunks of a whole area at one geometry, written under `out/15/` (`out`: the version
 /// folder).
 fn bake_kind(road: &RoadScene, f: &S2Frame, face: u8, kind: Kind, out: &std::path::Path) -> Result<Report, String> {
     let t0 = std::time::Instant::now();
     road_view::LOW_GEOMETRY.store(kind == Kind::ChunkLow, Ordering::Relaxed);
     let sh = road_view::shared(&road.terrain, &road.scene);
+    let cells = in_cell_frame(f);
     let g = crate::stream::grid_box(road);
     let (i0, i1) = ((g[0] / CHUNK).floor() as i32, (g[1] / CHUNK).floor() as i32);
     let (k0, k1) = ((g[2] / CHUNK).floor() as i32, (g[3] / CHUNK).floor() as i32);
@@ -405,7 +453,7 @@ fn bake_kind(road: &RoadScene, f: &S2Frame, face: u8, kind: Kind, out: &std::pat
     let write = |cell: Cell, c: CellOut, rep: &mut Report| -> Result<(), String> {
         // (a cell with nothing drawn in it is not written: its parent lists no such child; a
         // cell under a lake may hold only its pieces' skirts)
-        let Some((o, stored)) = cell_object(f, cell, kind, c) else { return Ok(()) };
+        let Some((o, stored)) = crate::meshes::with_origin(build_origin(f, cell), || cell_object(f, cell, kind, c)) else { return Ok(()) };
         rep.triangles += stored;
         rep.calls += o.calls.len();
         let bytes = o.to_bytes();
@@ -424,7 +472,7 @@ fn bake_kind(road: &RoadScene, f: &S2Frame, face: u8, kind: Kind, out: &std::pat
                 s.spawn(|| loop {
                     let n = next.fetch_add(1, Ordering::Relaxed);
                     let Some(&key) = keys.get(n) else { break };
-                    let p = chunk_pieces(road, &sh, key, f, face);
+                    let p = if cells { pieces_by_brick(road, &sh, key, f, face) } else { chunk_pieces(road, &sh, key, f, face) };
                     results.lock().unwrap().push((key, p));
                 });
             }
@@ -513,10 +561,13 @@ impl Land<'_> {
         let g = t.grid();
         let pano = &self.road.scene.panorama;
         let in_grid = x >= g.x0 && x <= g.x_max() && z >= g.z0 && z <= g.z_max();
-        if in_grid || pano.is_empty() {
-            g.sample(x, z)
-        } else {
+        // (between two areas' ground, where the far field has no data: the panorama, as
+        // beyond them)
+        let y = if in_grid || pano.is_empty() { g.sample(x, z) } else { f64::NAN };
+        if y.is_nan() && !pano.is_empty() {
             pano.sample(x, z)
+        } else {
+            y
         }
     }
     /// (x, y, z) and the sRGB colour of node (i, k).
@@ -529,7 +580,7 @@ impl Land<'_> {
         let slope = sx.hypot(sz) as f32;
         let g = self.road.terrain.grid();
         let cover = &self.road.scene.cover;
-        let base = if x >= g.x0 && x <= g.x_max() && z >= g.z0 && z <= g.z_max() {
+        let base = if x >= g.x0 && x <= g.x_max() && z >= g.z0 && z <= g.z_max() && !g.sample(x, z).is_nan() {
             let r = c / 3.0;
             let mut acc = [0f32; 4];
             for dk in [-1.0, 0.0, 1.0] {
@@ -593,7 +644,10 @@ impl Land<'_> {
 
 /// A triangle with its face's normal, wound to face up.
 fn push_up(b: &mut MeshBuilder, t: [V; 3]) {
-    let p = t.map(|v| bevy::math::Vec3::new(v[0] as f32, v[1] as f32, v[2] as f32));
+    let p = t.map(|v| {
+        let [x, z] = crate::meshes::to_f32(v[0], v[2]);
+        bevy::math::Vec3::new(x, v[1] as f32, z)
+    });
     let n = (p[1] - p[0]).cross(p[2] - p[0]);
     let (t, n) = if n.y < 0.0 { ([t[0], t[2], t[1]], -n) } else { (t, n) };
     push_tri(b, t, n.normalize_or_zero().into());
@@ -601,7 +655,7 @@ fn push_up(b: &mut MeshBuilder, t: [V; 3]) {
 
 /// Triangles in world coordinates as a part of an object with reference point `r`.
 fn part_of(b: &MeshBuilder, r: [f64; 3], part: &mut Part) {
-    let off = [r[0] as f32, r[2] as f32];
+    let off = crate::meshes::to_f32(r[0], r[2]);
     for t in 0..b.pos.len() / 3 {
         for k in 0..3 {
             let p = b.pos[3 * t + k];
@@ -668,6 +722,10 @@ fn bake_distant(road: &RoadScene, f: &S2Frame, cells: &[Cell], kind: Kind, cell:
 /// `patch_level`, and for a far object the lakes' surfaces in it; `kids`, its children's
 /// checksums.
 pub(crate) fn distant_object(land: &Land, f: &S2Frame, c: Cell, kind: Kind, patch_level: u8, lakes: Option<&MeshBuilder>, kids: Vec<u64>) -> MeshObject {
+    crate::meshes::with_origin(build_origin(f, c), || distant_object_here(land, f, c, kind, patch_level, lakes, kids))
+}
+
+fn distant_object_here(land: &Land, f: &S2Frame, c: Cell, kind: Kind, patch_level: u8, lakes: Option<&MeshBuilder>, kids: Vec<u64>) -> MeshObject {
     let r = reference_of(f, c);
     let mut ground = Part { group: 0, ..Default::default() };
     for child in c.children(patch_level - c.level) {
@@ -684,7 +742,7 @@ pub(crate) fn distant_object(land: &Land, f: &S2Frame, c: Cell, kind: Kind, patc
         for t in 0..lk.pos.len() / 3 {
             let v: [V; 3] = std::array::from_fn(|k| {
                 let (p, q) = (lk.pos[3 * t + k], lk.col[3 * t + k]);
-                [p[0] as f64, p[1] as f64, p[2] as f64, q[0] as f64, q[1] as f64, q[2] as f64, q[3] as f64]
+                [crate::meshes::wx(p[0]), p[1] as f64, crate::meshes::wz(p[2]), q[0] as f64, q[1] as f64, q[2] as f64, q[3] as f64]
             });
             let bb = [v.iter().map(|q| q[0]).fold(f64::INFINITY, f64::min), v.iter().map(|q| q[0]).fold(f64::NEG_INFINITY, f64::max), v.iter().map(|q| q[2]).fold(f64::INFINITY, f64::min), v.iter().map(|q| q[2]).fold(f64::NEG_INFINITY, f64::max)];
             let cb = f.bbox(c);
@@ -1226,7 +1284,7 @@ mod tests {
                     let b = o.to_bytes();
                     let mut back = MeshObject::from_bytes(&b).unwrap();
                     assert_eq!(back, o);
-                    assert_eq!(expand(&mut back), 0);
+                    assert_eq!(expand(&mut back, build_origin(f, cell)), 0);
                     let (a, c) = (tri_keys(&want), tri_keys(&back));
                     assert_eq!(a.len(), c.len(), "cell {cell}");
                     assert!(a == c, "cell {cell}: drawn from its records, not the triangles the bake had");
@@ -1314,7 +1372,8 @@ mod tests {
                 let b = std::fs::read(e.path()).unwrap();
                 let t0 = std::time::Instant::now();
                 let mut o = MeshObject::from_bytes(&b).unwrap();
-                expand(&mut o);
+                // (the time to draw, from any origin)
+                expand(&mut o, [0.0, 0.0]);
                 ms.push(t0.elapsed().as_secs_f64() * 1e3);
                 tris.push(o.triangles());
             }

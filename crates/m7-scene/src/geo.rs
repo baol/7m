@@ -166,9 +166,10 @@ impl LocalFrame {
 /// UTM frame, its lengths are not shortened by the projection's scale factor and its
 /// north is true north at the point.
 ///
-/// The world's frames touch the earth at a level-5 cell's centre ([`Tangent::of_cell`],
-/// [`Tangent::world`]): every place under the cell, whatever area it is baked with, has
-/// the same (x, z), measured from that centre.
+/// `shift` moves the frame's origin by whole metres along its own axes: (x, z) are
+/// measured from the plane's point (`shift`) rather than from the tangent point, so a
+/// place far from the tangent point keeps small coordinates (the world's frames touch the
+/// earth at a level-5 cell's centre, up to 200 km away: [`Tangent::of_cell`]).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Tangent {
     pub lat0: f64,
@@ -181,6 +182,8 @@ pub struct Tangent {
     pub p0: [f64; 3],
     pub e: [f64; 3],
     pub n: [f64; 3],
+    /// Where (0, 0) lies in the unshifted plane [m] (whole metres).
+    pub shift: [f64; 2],
 }
 
 /// The S2 level of the cells whose centres the world's frames touch (about 300 km): every
@@ -206,6 +209,7 @@ impl Tangent {
             p0: crate::s2cell::xyz_of_latlon(lat0, lon0),
             e: [-sl, cl, 0.0],
             n: [-sp * cl, -sp * sl, cp],
+            shift: [0.0, 0.0],
         }
     }
 
@@ -235,14 +239,31 @@ impl Tangent {
             p0: p,
             e: [-sl, cl, 0.0],
             n: [-sp * cl, -sp * sl, cp],
+            shift: [0.0, 0.0],
         }
     }
 
-    /// The world scene's frame for a place at (lat, lon) [deg]: the frame of the level-5
-    /// cell holding it ([`Tangent::of_cell`]), its origin at the cell's centre. It depends on
-    /// the cell alone, so every area baked under the cell is in the same frame.
-    pub fn world(lat: f64, lon: f64) -> Tangent {
+    /// The scene bricks' frame (format v11) for a place at (lat, lon) [deg]: the frame of
+    /// the level-5 cell holding it ([`Tangent::of_cell`]), its origin at the cell's centre.
+    /// It depends on the cell alone, so every area baked under the cell is in the same
+    /// frame.
+    pub fn cells(lat: f64, lon: f64) -> Tangent {
         Tangent::of_cell(crate::s2cell::Cell::of_xyz(crate::s2cell::xyz_of_latlon(lat, lon), FRAME_LEVEL))
+    }
+
+    /// The world scene's frame for a place at (lat, lon) [deg] (format v10, one frame per
+    /// area): the frame of the level-5 cell holding it ([`Tangent::of_cell`]), its origin
+    /// shifted to the place rounded to whole kilometres.
+    pub fn world(lat: f64, lon: f64) -> Tangent {
+        let p = crate::s2cell::xyz_of_latlon(lat, lon);
+        let t = Tangent::of_cell(crate::s2cell::Cell::of_xyz(p, FRAME_LEVEL));
+        let at = t.xyz_to_local(p);
+        t.shifted(at.map(|v| (v / 1000.0).round() * 1000.0))
+    }
+
+    /// The same frame with its origin at `shift` (whole metres) of the unshifted plane.
+    pub fn shifted(self, shift: [f64; 2]) -> Tangent {
+        Tangent { shift, ..self }
     }
 
     /// Latitude / longitude [deg] to (x, z).
@@ -253,13 +274,13 @@ impl Tangent {
     /// A direction (any length, in the frame's hemisphere) to (x, z).
     pub fn xyz_to_local(&self, p: [f64; 3]) -> [f64; 2] {
         let d = dot(p, self.p0);
-        [self.ne * dot(p, self.e) / d, -self.nn * dot(p, self.n) / d]
+        [self.ne * dot(p, self.e) / d - self.shift[0], -self.nn * dot(p, self.n) / d - self.shift[1]]
     }
 
     /// The direction (not unit length) of (x, z): `p0 + x / Ne e - z / Nn n`, linear in
     /// (x, z), so it is plain arithmetic (`s2frame`).
     pub fn local_to_xyz(&self, x: f64, z: f64) -> [f64; 3] {
-        let (a, b) = (x / self.ne, -z / self.nn);
+        let (a, b) = ((x + self.shift[0]) / self.ne, -(z + self.shift[1]) / self.nn);
         std::array::from_fn(|k| self.p0[k] + a * self.e[k] + b * self.n[k])
     }
 
@@ -394,16 +415,37 @@ mod tests {
     }
 
     #[test]
+    fn a_shifted_frame_moves_by_whole_metres() {
+        let t = Tangent::world(37.98, 14.23);
+        assert!(t.shift.iter().all(|v| v.fract() == 0.0 && v.abs() > 10_000.0), "{:?}", t.shift);
+        let plain = t.shifted([0.0, 0.0]);
+        for (lat, lon) in [(37.98, 14.23), (38.04, 14.02), (37.9, 14.4)] {
+            let (a, b) = (t.latlon_to_local(lat, lon), plain.latlon_to_local(lat, lon));
+            assert!((a[0] + t.shift[0] - b[0]).abs() < 1e-6 && (a[1] + t.shift[1] - b[1]).abs() < 1e-6);
+            let back = t.local_to_latlon(a[0], a[1]);
+            assert!((back[0] - lat).abs() < 1e-11 && (back[1] - lon).abs() < 1e-11, "{back:?}");
+            // the cells' frame takes the shift in its point
+            let f = crate::s2frame::S2Frame::of(&t);
+            let q = f.local_of(crate::s2cell::xyz_of_latlon(lat, lon));
+            assert!((q[0] - a[0]).abs() < 1e-6 && (q[1] - a[1]).abs() < 1e-6, "{q:?} against {a:?}");
+        }
+        // the area's point is near the origin
+        let at = t.latlon_to_local(37.98, 14.23);
+        assert!(at[0].abs() <= 500.0 && at[1].abs() <= 500.0, "{at:?}");
+    }
+
+    #[test]
     fn places_under_one_level_5_cell_share_its_frame() {
         // the coast road, Etna and a point at the other side of the coast road's cell
         let c = crate::s2cell::Cell::of_latlon(37.98, 14.23, FRAME_LEVEL);
-        let t = Tangent::world(37.98, 14.23);
+        let t = Tangent::cells(37.98, 14.23);
         for (lat, lon) in [(37.75, 15.0), (38.1, 13.4)] {
             if crate::s2cell::Cell::of_latlon(lat, lon, FRAME_LEVEL) == c {
-                assert_eq!(Tangent::world(lat, lon), t, "({lat}, {lon})");
+                assert_eq!(Tangent::cells(lat, lon), t, "({lat}, {lon})");
             }
         }
         assert_eq!(t, Tangent::of_cell(c));
+        assert_eq!(t.shift, [0.0, 0.0]);
         // (x, z) round trip, and the cells' frame gives the same (x, z)
         let f = crate::s2frame::S2Frame::of(&t);
         for (lat, lon) in [(37.98, 14.23), (38.04, 14.02), (37.9, 14.4)] {
@@ -413,8 +455,6 @@ mod tests {
             let q = f.local_of(crate::s2cell::xyz_of_latlon(lat, lon));
             assert!((q[0] - a[0]).abs() < 1e-6 && (q[1] - a[1]).abs() < 1e-6, "{q:?} against {a:?}");
         }
-        // the coast road's distance from the cell's centre [m] (f32 positions there step by
-        // about 2^-23 of it)
         let at = t.latlon_to_local(37.98, 14.23);
         eprintln!("the coast road at ({:.0}, {:.0}) m from its level-5 cell's centre", at[0], at[1]);
     }

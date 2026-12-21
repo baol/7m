@@ -388,10 +388,10 @@ fn island_cell(
 ) -> bool {
     let c = (cell[0] + cell[1] + cell[2] + cell[3]) / 4.0;
     // (the deck's level: the abutment's top lies 6 cm under it)
-    let edges = t.asphalt_edges(c.x as f64, c.z as f64, c.y as f64 + 0.06, None, 1.0);
+    let edges = t.asphalt_edges(crate::meshes::wx(c.x), crate::meshes::wz(c.z), c.y as f64 + 0.06, None, 1.0);
     let (on, rest) = crate::road_view::split_at_edges(cell, &edges);
     let m = crate::road_view::centroid(&rest);
-    if rest.len() < 3 || !t.island_wedge(m.x as f64, m.z as f64) {
+    if rest.len() < 3 || !t.island_wedge(crate::meshes::wx(m.x), crate::meshes::wz(m.z)) {
         return false;
     }
     for (pc, col) in on
@@ -487,7 +487,7 @@ fn group_bridge(
             ) {
                 continue;
             }
-            let off = |v: Vec3| !on_asphalt([v.x as f64, v.z as f64], v.y as f64);
+            let off = |v: Vec3| !on_asphalt([crate::meshes::wx(v.x), crate::meshes::wz(v.z)], v.y as f64);
             let verge_cell = off(c)
                 && [ra[k], ra[k + 1], rb[k], rb[k + 1]]
                     .into_iter()
@@ -496,15 +496,15 @@ fn group_bridge(
                     >= 2;
             let gore = verge_cell
                 && (t
-                    .surface_near_model(c.x as f64, c.z as f64, c.y as f64 + 0.3)
+                    .surface_near_model(crate::meshes::wx(c.x), crate::meshes::wz(c.z), c.y as f64 + 0.3)
                     .1
-                    .is_some_and(|h| t.gore_half_plane(h.road, c.x as f64, c.z as f64).is_some())
-                    || t.enclosed_by_paving(c.x as f64, c.z as f64));
+                    .is_some_and(|h| t.gore_half_plane(h.road, crate::meshes::wx(c.x), crate::meshes::wz(c.z)).is_some())
+                    || t.enclosed_by_paving(crate::meshes::wx(c.x), crate::meshes::wz(c.z)));
             bld.colour = if gore {
                 crate::road_view::gore_grass(jit)
             } else if verge_cell
                 && !matches!(
-                    t.surface(c.x as f64, c.z as f64).0,
+                    t.surface(crate::meshes::wx(c.x), crate::meshes::wz(c.z)).0,
                     m7_scene::terrain::Surface::Asphalt | m7_scene::terrain::Surface::Paint
                 )
             {
@@ -960,7 +960,7 @@ fn portal(
                 let (v00, v10, v11, v01) = (pt(i, j), pt(i + 1, j), pt(i + 1, j + 1), pt(i, j + 1));
                 let c = (v00 + v11) / 2.0;
                 bld.colour = ground_colour(
-                    cover_blend(&scene.cover, c.x as f64, c.z as f64),
+                    cover_blend(&scene.cover, crate::meshes::wx(c.x), crate::meshes::wz(c.z)),
                     0.5,
                     c.y,
                     0.5,
@@ -2130,7 +2130,7 @@ mod tests {
             .filter(|b| is_station(b))
             .map(|b| centre(&b.pts))
             .collect();
-        let g = |p: Vec3| t.ground_at(p.x as f64, p.z as f64) as f32;
+        let g = |p: Vec3| t.ground_at(crate::meshes::wx(p.x), crate::meshes::wz(p.z)) as f32;
         let (mut segs, mut open, mut masts, mut floating) =
             (0usize, Vec::new(), 0usize, Vec::new());
         for l in &scene.railway {
@@ -2150,7 +2150,7 @@ mod tests {
                     let foot = |p: Vec3| p + n * (2.6 * sd);
                     let on_deck = [a, b, foot(a), foot(b)]
                         .iter()
-                        .any(|p| crate::road_view::on_rail_deck(&decks, p.x as f64, p.z as f64));
+                        .any(|p| crate::road_view::on_rail_deck(&decks, crate::meshes::wx(p.x), crate::meshes::wz(p.z)));
                     if on_deck {
                         continue;
                     }
@@ -2182,7 +2182,7 @@ mod tests {
                     continue;
                 }
                 let pole = c + n * 2.4;
-                if crate::road_view::on_rail_deck(&decks, pole.x as f64, pole.z as f64)
+                if crate::road_view::on_rail_deck(&decks, crate::meshes::wx(pole.x), crate::meshes::wz(pole.z))
                     || g(c) > c.y + 3.0
                 {
                     continue;
@@ -2391,7 +2391,7 @@ mod tests {
             // vault's; its points once went in with height and depth swapped, a 9 m slab
             // standing on end behind the portal at km 12.6)
             let behind = tris.iter().flatten().filter(|v| {
-                (v.x as f64 - foot[0]) * tng[0] + (v.z as f64 - foot[2]) * tng[1] > 3.1
+                (crate::meshes::wx(v.x) - foot[0]) * tng[0] + (crate::meshes::wz(v.z) - foot[2]) * tng[1] > 3.1
             });
             let over = behind
                 .map(|v| v.y as f64 - foot[1] - sc.height - 0.5)
@@ -2459,7 +2459,7 @@ mod tests {
                         c[0] + d * n[0] + mid * into[0],
                         c[1] + d * n[1] + mid * into[1],
                     );
-                    if let Some(top) = top_at(tris, x as f32, z as f32) {
+                    if let Some(top) = top_at(tris, crate::meshes::to_f32(x, z)[0], crate::meshes::to_f32(x, z)[1]) {
                         let over =
                             top as f64 - beside(*c, *n, *into, d, [faces[0] - 0.5, faces[1] + 0.5]);
                         w = w.max(over);
@@ -2581,7 +2581,7 @@ mod tests {
                                 for r in [0.0f32, 0.25, 0.5, 0.75, 1.0] {
                                     let (u, w) = (q * (1.0 - r), q * r);
                                     let p = v[0] + (v[1] - v[0]) * u + (v[2] - v[0]) * w;
-                                    let Some(hit) = t.locate(ri, p.x as f64, p.z as f64) else {
+                                    let Some(hit) = t.locate(ri, crate::meshes::wx(p.x), crate::meshes::wz(p.z)) else {
                                         continue;
                                     };
                                     let (sr, d) = (hit.raw.2, hit.d);

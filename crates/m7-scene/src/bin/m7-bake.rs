@@ -29,7 +29,10 @@
 //! (default `assets/scenes/world-AREA.m7scene`). With `--region`, only that region of it
 //! (its box in the scene's own metres), as `world-REGION.m7scene`. A world bake, whole or a region, also writes its ground
 //! as measured beside the scene (`world-AREA.heights`, `bake::Baked::heights`), for its
-//! scene bricks' sets of files (`7m --bake-world ... --world-format v11`).
+//! scene bricks' sets of files (`7m --bake-world ... --world-format v11`). An area for the
+//! scene bricks is baked with `--world-format v11`: in the frame of its level-5 cell from
+//! the cell's centre, its grids on whole multiples of 256 m (`bake::Options::cells`);
+//! without it, as for format v10.
 //! `--cut-world WORLD-AREA.m7scene OUT_DIR` cuts a baked world area into its felt tiles
 //! (`world::cut`), written as objects `OUT_DIR/v10/13/<token>.<checksum>.m7t` (the folder of the
 //! format, `world::version_folder`).
@@ -45,7 +48,7 @@
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.iter().any(|a| a == "--help" || a == "-h") {
-        println!("usage: m7-bake [--scene tusa-cefalu|busa | --world AREA] [DATA_DIR] [OUT_FILE|OUT_DIR] [--region PRESET|X0,Z0,X1,Z1 [--reference FULL.m7scene]] [--features FILE.ron] [--lidar DIR] [--views DIR] [--compare-sitr] [--write-ortho-cache | --no-ortho [--ortho-cache-nearest]] [--ortho-cache FILE] [--watch]\n       m7-bake --info FILE.m7scene|FILE.m7t | --osm-content DATA_DIR | --cut-world WORLD-AREA.m7scene OUT_DIR\n  defaults: data/NAME assets/scenes/NAME.m7scene (NAME: --scene, else the data folder's name if it is a scene, else tusa-cefalu)\n  --region: bake only that box (presets for tusa-cefalu: village -> tusa-village, cefalu -> cefalu-town; a box -> tusa-village); with --world, the box in the scene's own metres, baked in the world frame as world-NAME\n  --features: the hand-placed features (default crates/m7-scene/features/NAME.ron)\n  --write-ortho-cache: write the orthophoto measurements to the cache (default crates/m7-scene/measurements/NAME.txt; --ortho-cache FILE)\n  --no-ortho: bake from that cache even with the orthophoto tiles there (without them, it always does)\n  --watch: keep running and bake again whenever the feature file or the OSM extracts or window.json change (the file is replaced whole; `7m --watch-scene` shows the change)");
+        println!("usage: m7-bake [--scene tusa-cefalu|busa | --world AREA [--world-format v10|v11]] [DATA_DIR] [OUT_FILE|OUT_DIR] [--region PRESET|X0,Z0,X1,Z1 [--reference FULL.m7scene]] [--features FILE.ron] [--lidar DIR] [--views DIR] [--compare-sitr] [--write-ortho-cache | --no-ortho [--ortho-cache-nearest]] [--ortho-cache FILE] [--watch]\n       m7-bake --info FILE.m7scene|FILE.m7t | --osm-content DATA_DIR | --cut-world WORLD-AREA.m7scene OUT_DIR\n  defaults: data/NAME assets/scenes/NAME.m7scene (NAME: --scene, else the data folder's name if it is a scene, else tusa-cefalu)\n  --world-format v11: a world area for the scene bricks (the level-5 cell's frame from its centre, grids on whole 256 m); v10 (default) as before\n  --region: bake only that box (presets for tusa-cefalu: village -> tusa-village, cefalu -> cefalu-town; a box -> tusa-village); with --world, the box in the scene's own metres, baked in the world frame as world-NAME\n  --features: the hand-placed features (default crates/m7-scene/features/NAME.ron)\n  --write-ortho-cache: write the orthophoto measurements to the cache (default crates/m7-scene/measurements/NAME.txt; --ortho-cache FILE)\n  --no-ortho: bake from that cache even with the orthophoto tiles there (without them, it always does)\n  --watch: keep running and bake again whenever the feature file or the OSM extracts or window.json change (the file is replaced whole; `7m --watch-scene` shows the change)");
         return;
     }
     let opt = |k: &str| args.iter().position(|a| a == k).and_then(|i| args.get(i + 1).cloned());
@@ -82,7 +85,7 @@ fn main() {
                     println!("  place {} ({}) at s = {:.0} m", p.name, p.kind, p.s);
                 }
                 if let Some(fr) = &s.world.frame {
-                    println!("world frame: the level-5 cell's, touching the earth at its centre {:.6}, {:.6}", fr.lat0, fr.lon0);
+                    println!("world frame: the level-5 cell's, touching the earth at {:.6}, {:.6} (its centre), origin {}", fr.lat0, fr.lon0, if m7_scene::s2frame::S2Frame::of(&m7_scene::geo::Tangent::of_cell(m7_scene::s2cell::Cell::of_latlon(fr.lat0, fr.lon0, m7_scene::geo::FRAME_LEVEL))).p0 == fr.p0 { "there (scene bricks, v11)" } else { "shifted to the area (v10)" });
                 }
                 if let Some(t) = &s.world.tile {
                     let c = m7_scene::s2cell::Cell { face: t.face, level: t.level, i: t.i, j: t.j };
@@ -127,7 +130,7 @@ fn main() {
     let pos: Vec<&String> = args
         .iter()
         .enumerate()
-        .filter(|(i, a)| !a.starts_with("--") && (*i == 0 || !matches!(args[i - 1].as_str(), "--views" | "--lidar" | "--scene" | "--world" | "--info" | "--views-of" | "--region" | "--reference" | "--features" | "--ortho-cache")))
+        .filter(|(i, a)| !a.starts_with("--") && (*i == 0 || !matches!(args[i - 1].as_str(), "--views" | "--lidar" | "--scene" | "--world" | "--world-format" | "--info" | "--views-of" | "--region" | "--reference" | "--features" | "--ortho-cache")))
         .map(|(_, a)| a)
         .collect();
     let by_dir = pos.first().and_then(|d| std::path::Path::new(d.as_str()).file_name()).and_then(|n| m7_scene::bake::spec::by_name(&n.to_string_lossy()));
@@ -211,7 +214,16 @@ fn main() {
     };
     let watch = flag("--watch");
     let inputs = m7_scene::bake::InputCache::default();
-    let options = m7_scene::bake::Options { lidar: lidar.as_deref(), region, reference: reference.as_deref(), features: features.as_deref(), ortho, world: world.map(|a| a.latlon), inputs: watch.then_some(&inputs) };
+    // (`--world-format v11`: the scene bricks' frame, one per level-5 cell; v10 by default)
+    let cells = match opt("--world-format").as_deref() {
+        None | Some("v10") => false,
+        Some("v11") if world.is_some() => true,
+        Some(v) => {
+            eprintln!("m7-bake: --world-format {v}: v10 or v11, with --world");
+            std::process::exit(2);
+        }
+    };
+    let options = m7_scene::bake::Options { lidar: lidar.as_deref(), region, reference: reference.as_deref(), features: features.as_deref(), ortho, world: world.map(|a| a.latlon), cells, inputs: watch.then_some(&inputs) };
     if let Err(e) = bake_and_write(&dir, spec, &options, &out, views.as_deref(), t0, args.iter().any(|a| a == "--compare-sitr")) {
         eprintln!("m7-bake: {e}");
         if !watch {

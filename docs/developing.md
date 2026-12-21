@@ -168,9 +168,10 @@ The world scene (a beta, offered only when a run asks for it with `--scene world
   7 m by default).
 - Scene bricks, format v11 (on trial beside `v10`; design note
   `docs/superpowers/specs/2026-12-20-scene-bricks-v11.md`): `m7-bake --world AREA` writes
-  the area's ground as measured beside it (`world-AREA.heights`), and bakes in the frame
-  of the level-5 cell holding the area (its origin at the cell's centre), its grids
-  starting at whole multiples of 256 m of that frame. `7m --bake-world world-AREA.m7scene --bake-out OUT_DIR --world-format v11`
+  the area's ground as measured beside it (`world-AREA.heights`); with `--world-format v11`
+  it bakes in the frame of the level-5 cell holding the area (its origin at the cell's
+  centre), its grids starting at whole multiples of 256 m of that frame (without it, an
+  area of format v10 as before, which the bricks refuse). `7m --bake-world world-AREA.m7scene --bake-out OUT_DIR --world-format v11`
   writes the area's bricks into `OUT_DIR/v11/` (`world_bricks`): the map's set in `osm/`,
   the heights in `open/`, the brick lists (`osm/5/<token>.list`) and the index last. Into
   a folder holding bricks already, it checks first every seam with a brick there that it

@@ -1664,7 +1664,9 @@ fn drawn_ground_is_never_over_the_physics_ground() {
                         // are taken further in, below): the drawn vertices are world f32,
                         // one step 0.98 mm between 8 and 16 km from the origin, so
                         // rounded by up to 0.5 mm an axis, about 0.7 mm in plan; the scene
-                        // lies within 14 km, and past 16 km these figures double. In a
+                        // lies within 14 km, and past 16 km these figures double (a scene
+                        // brick's are measured from the brick's corner instead,
+                        // `meshes::with_origin`: within 8 km of it wherever it lies). In a
                         // sliver such a point may fall off the felt triangle: at a terrace
                         // wall's sharp corner in Cefalù, x -10566.5 z -616.2, a sliver
                         // 0.4 mm wide 1 cm from its corner, over the ground beyond the

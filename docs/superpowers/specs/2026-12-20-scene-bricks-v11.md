@@ -102,13 +102,30 @@ grid, at any level, is a section that can be baked, published, merged or split o
   node; lengths in the plane differ from the ground's by at most about 0.1 % near the
   cell's edge. A bake into a folder whose bricks are in another frame stops and says so.
   Crossing into the next level-5 cell switches frame, as changing scene does today.
+  `m7-bake --world AREA --world-format v11` bakes an area in its level-5 cell's frame;
+  the bricks are cut from such an area only.
+- **Exact up to 200 km from the frame's centre.** Everything stored is in f64 metres of
+  the frame, except the trees' places (f32, as the scene file has them: felt and drawn
+  read the same number, rounded by up to 8 mm 150 km out). The pictures are built from
+  their brick's corner on the 250 m squares (`world_bake::build_origin`): every f32
+  number of a picture is measured from within a few km, under half a millimetre a step
+  wherever the brick lies, the same steps a road scene has near its origin. A distant
+  view's picture is built from its own cell's corner. A jump from the globe opens the
+  area whose bricks hold the place, anywhere in the level-5 cell.
 - **A brick is self-contained:** its own data with its margin. It does not record which bake or region made it, so
   merging or splitting sections never changes a brick's bytes or its name.
-- **A brick depends only on the source data within its margin.** A section is baked from
-  the source data of its cells plus the margin round them; where two regions meet, the
-  bricks along the seam come out the same whichever bake makes them, and an edit changes
-  only the bricks whose margin it lies in (and the coarse cells above them). Every other
-  brick keeps its bytes and its name, so it is neither uploaded nor downloaded again.
+- **A brick depends on the source data within its margin.** Its ground is stored as its
+  own window of the frame's shared lattice, from the first 256 m block it holds, so the
+  same ground gives the same bytes whichever area holds it; an edit changes only the
+  bricks whose margin it lies in (and the coarse cells above them), and every other brick
+  keeps its bytes and its name, so it is neither uploaded nor downloaded again. Three
+  things in a brick come from the area that baked it: the numbers its buildings and trees
+  have in the area (their look is seeded by them) and the area's village core; at the
+  area's own edge, where its ground and its 60 m panorama stop; and, for a brick across
+  the frame's centre lines, the last bit of a height sampled there. Where two regions
+  meet, the bricks along the seam therefore come out the same when one bake makes both
+  regions; baked apart, the newer bake's brick is kept and the seam check below compares
+  the two.
 - **Borders always match.** A rebake covers every brick whose margin the changed source
   data reaches, including the neighbours just outside the section, so a seam is always
   made from the same data on both sides. Each bake then checks every seam it touches
@@ -121,6 +138,11 @@ grid, at any level, is a section that can be baked, published, merged or split o
   stays as it was (a cell no bake makes any more keeps its row until it is taken out of
   the list). Publishing a section writes its objects, then the rows of the lists it
   touches, then the index.
+- **Coarse cells are joined.** A coarse cell (the far field at level 11, the panorama and
+  the header at level 9) is shared by every area under it: a bake joins its grids into
+  the published ones, its own values on the ground its grid covers and the older ones
+  elsewhere, and the header lists every area's start, credits and places. Between two
+  areas' grids, where neither has a far field, the panorama is drawn.
 
 ## Two sets of files, one per licence
 
