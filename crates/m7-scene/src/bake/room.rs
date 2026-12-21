@@ -526,7 +526,8 @@ pub fn make_room(ways: &mut Vec<Way>, streets: &[Vec<P2>], inside_area: &dyn Fn(
             ring.reverse();
         }
         let bb = ring.iter().fold([f64::INFINITY, f64::NEG_INFINITY, f64::INFINITY, f64::NEG_INFINITY], |b, p| [b[0].min(p[0]), b[1].max(p[0]), b[2].min(p[1]), b[3].max(p[1])]);
-        let reach = clear * 1.1;
+        // (the strip's farthest reach: its round end's vertices, drawn outside the circle)
+        let reach = (clear + MARGIN) / (std::f64::consts::PI / (2.0 * ARC as f64)).cos();
         let near: Vec<&(P2, P2)> = segs
             .iter()
             .filter(|(a, b)| a[0].max(b[0]) >= bb[0] - reach && a[0].min(b[0]) <= bb[1] + reach && a[1].max(b[1]) >= bb[2] - reach && a[1].min(b[1]) <= bb[3] + reach)
@@ -798,6 +799,18 @@ mod tests {
         assert_eq!(r.trimmed, 1, "{r:?}");
         assert_eq!(ways.iter().find(|w| w.id == 1).unwrap().pts, house(1, -30.0, 1.0, -20.0, 5.0).pts);
         assert!((area_of(&ways, 2) - 10.0 * (5.0 - C)).abs() < 0.02);
+    }
+
+    /// A house just past a street's end, where the strip's round end meets the house's wall
+    /// two points 2.6 cm apart (the loader's merge would join them across the strip): the
+    /// clearance holds as the loader takes the footprint.
+    #[test]
+    fn a_house_at_a_streets_end_keeps_the_clearance_as_loaded() {
+        let lane = vec![[-10.0, 0.0], [0.0, 0.0]];
+        let mut ways = vec![house(1, 1.04, -5.0, 10.0, 5.0)];
+        let r = make_room(&mut ways, std::slice::from_ref(&lane), &|_| true, 1.45);
+        assert_eq!(r.trimmed, 1, "{r:?}");
+        check_all(&ways, std::slice::from_ref(&lane));
     }
 
     /// A street leaving the area and coming back (an outline with a bay) makes room only
