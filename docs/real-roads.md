@@ -504,26 +504,29 @@ from the bypass). Two switches of the area (`spec::Area`), by the owner's choice
   house outlines 1 to 2.5 m apart. Round every segment of a driven street (cut to the area;
   not those mapped as tunnels, which pass under their house) lies a strip 1.45 m to
   either side with round ends (the street builder's own clearance: a 2.2 m carriageway
-  with its verge and façade gap), and every footprint loses what lies in the strips, by
-  polygon subtraction: a façade moves back, a corner at a junction is rounded, a street
-  through a footprint splits it, a concave one may fall into pieces. Walls, gates and
-  fences lose what lies in the strips inside the area. In Arco: 224 footprints trimmed
-  (1,565 m2 of floor), none in pieces, none left out; 78 barrier lines cut (465 m). This
-  departs from the map on purpose; the bake reports it.
+  with its verge and façade gap; drawn 5.1 cm wider, so that the footprint loader's own
+  5 cm merge of close points never brings a wall nearer), and every footprint loses what
+  lies in the strips, by polygon subtraction: a façade moves back, a corner at a junction
+  is rounded, a street through a footprint splits it, a concave one may fall into pieces.
+  Walls, gates and fences lose what lies in the strips inside the area. In Arco: 233
+  footprints trimmed (1,706 m2 of floor), none in pieces, none left out; 78 barrier lines
+  cut (465 m). This departs from the map on purpose; the bake reports it.
 
 The world's bake has 242 street ribbons (15.8 km; the `busa` scene 106, 6.9 km). The street
 drives (`village_near_a_place_every_street_both_ways`, every street within 800 m of the
-place, both ways, on the world's bake) are 244 of 258 clean (21 December 2026). The 14 that
+place, both ways, on the world's bake) are 247 of 260 clean (21 December 2026). The 13 that
 are not fall into five situations, open:
 
 - A lane mapped as passing under a house (a short `tunnel=yes` piece) gets a road tunnel's
   entrance arch and walls standing in the lane (6 drives).
-- A hairpin of about 150 degrees between houses, with a retaining wall on the inside: the
-  roadster cannot turn (2).
-- A steep bend between retaining walls closer than the car needs (2).
+- Hairpins of about 150 degrees between houses, with a retaining wall or a railing on the
+  inside: the roadster cannot turn (3).
+- A steep bend between retaining walls closer than the car needs (1).
 - Bollards (the baker's, across a footway where it leaves a street) where a lane opens
   onto a square or into a courtyard (3).
-- A wheel on the verge in a tight bend between houses (1).
+
+Frame rate in the old town's lanes, from the world's bricks: 98 to 106 fps in four of them
+(quality high, 1600 x 900, an Apple M5 Max; the offscreen runs' own count).
 
 ## Etna (a world area)
 

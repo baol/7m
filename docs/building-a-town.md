@@ -97,7 +97,11 @@ changed.
   and still over a street it barely crossed, cut a whole house for a short dead end, and
   join a concave footprint's pieces into one bad ring. Now by polygon subtraction of each
   street segment's strip (Greiner-Hormann), the streets cut to the area first. 224
-  footprints trimmed (1,565 m2), none in pieces; 244 of 258 drives clean.
+  footprints trimmed (1,565 m2), none in pieces; 244 of 258 drives clean. A second review:
+  the footprint loader's 5 cm merge could bring a wall back nearer (the strips are drawn
+  5.1 cm wider and the merge done in the subtraction), strips inside a footprint are
+  retried until nothing more opens, walls crossing the area's edge are cut too. 233
+  footprints trimmed (1,706 m2); 247 of 260 drives clean; 98 to 106 fps in the lanes.
 
 ### Cefalù (in progress)
 
