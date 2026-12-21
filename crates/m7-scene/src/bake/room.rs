@@ -1,7 +1,7 @@
-//! Room for a car between the houses of an area that asks for it (`spec::Area::room`):
-//! Arco's old town, whose lanes the map draws between house outlines often closer together
-//! than a car is wide (1 to 2.5 m: OSM's footprints, by the owner's choice of 21 December
-//! 2026 "a bit of space so that a car can drive through when necessary").
+//! Room for a car between the houses of an area that asks for it (`spec::Area::room`): an
+//! old town whose lanes the map draws between house outlines closer together than a car is
+//! wide (the owner's choice: "a bit of space so that a car can drive through when
+//! necessary").
 //!
 //! Every building footprint with a point in the area is kept `clear` metres from the centre
 //! line of every driven street there (`network::is_street`, or a link-class road), the street

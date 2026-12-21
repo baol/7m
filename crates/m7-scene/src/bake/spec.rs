@@ -136,7 +136,7 @@ pub struct WorldArea {
 
 /// Every area of the world scene.
 pub const WORLD: [&WorldArea; 3] = [
-    // The Busa's roads, start and settings, with Arco's centre (`BUSA_WORLD`); the frame's
+    // The Busa's roads, start and settings, with a second town (`BUSA_WORLD`); the frame's
     // point is the `busa` scene's origin, a round figure inside the lidar window (at most
     // 8.6 km from its corners).
     &WorldArea { name: "busa", spec: &BUSA_WORLD, latlon: [45.885, 10.842] },
@@ -248,15 +248,12 @@ pub const TUSA_CEFALU: Spec = Spec {
     ],
 };
 
-/// Arco's drivable streets: the old town under the castle hill with every one of its
-/// pedestrian lanes (the owner's choice, 20 December 2026: closed to traffic in life), the
-/// lanes up the hill towards the castle, the streets round it down to Via Roma, Via
-/// Guglielmo Marconi and Via Pomerio, west to Viale delle Palme and Porta Scaria, east to
-/// the Sarca; and along Viale Arciprete Francesco Santoni over the bridge to 200 m short of
-/// the route's roundabout on the bypass, so that the route's 260 m reach meets it (the
-/// centre lies 500 to 700 m from the bypass). OSM has no residential polygon here.
-/// Drawn on the OSM streets in metres about the place (x east, y south: -230,-430 at the
-/// north-west corner, clockwise) and converted to latitude / longitude.
+/// The drivable outline of `ARCO`: the old town under the castle hill and the streets round
+/// it down to the ring road, west to the gate and east to the river, and a strip along the
+/// road over the bridge to 200 m short of the route's roundabout, so that the route's 260 m
+/// reach meets it (the centre lies 500 to 700 m from the route). OSM has no residential
+/// polygon here. Drawn on the OSM streets in metres about the place (x east, y south:
+/// -230,-430 at the north-west corner, clockwise) and converted to latitude / longitude.
 const ARCO_OUTLINE: &[[f64; 2]] = &[
     [45.922563, 10.882830],
     [45.922653, 10.885025],
@@ -288,14 +285,14 @@ const ARCO_OUTLINE: &[[f64; 2]] = &[
 /// 250 m east).
 const RIVA: Area = Area { name: "Riva del Garda", latlon: [45.8857, 10.8413], radius: 450.0, grow: 0.0, outline: Outline::Circle, pedestrian: false, room: false };
 
-/// Arco's centre with every lane of its old town, and room for a car between its houses
-/// (the place is Piazza III Novembre, the old town's square; `radius` is not used for an
-/// outlined area). In the world's Busa only (`BUSA_WORLD`).
+/// An old town with every pedestrian lane driven (the owner's choice, 20 December 2026) and
+/// room made for a car between its houses (`room`); the place is its main square
+/// (`radius` is not used for an outlined area). In the world's area only (`BUSA_WORLD`).
 const ARCO: Area = Area { name: "Arco", latlon: [45.9187, 10.8858], radius: 500.0, grow: 0.0, outline: Outline::Drawn(ARCO_OUTLINE), pedestrian: true, room: true };
 
-/// The Busa as an area of the world scene (`WORLD`): the `busa` scene's settings with
-/// Arco's centre drivable too. The work on the Busa's towns goes into the world; the
-/// `busa` scene of the scene pack stays as it was published.
+/// The Busa as an area of the world scene (`WORLD`): the `busa` scene's settings with a
+/// second town's centre drivable too (`ARCO`). Work on the area's towns goes into the
+/// world; the `busa` scene of the scene pack stays as it was published.
 pub const BUSA_WORLD: Spec = Spec { areas: &[RIVA, ARCO], ..BUSA };
 
 const ATTRIBUTION_BUSA: &[&str] = &[
@@ -328,7 +325,7 @@ pub const BUSA: Spec = Spec {
     start: Start::On { latlon: [45.88366, 10.84436], bearing: 0.0, way: Some(80746628) },
     runout: 20.0,
     reach: 260.0,
-    // (Arco's centre is in the world's Busa only: `BUSA_WORLD`)
+    // (the second town's centre is in the world's area only: `BUSA_WORLD`)
     areas: &[RIVA],
     // The lake road: the SS240 from Riva's Largo Bensheim roundabout along the shore (Viale
     // Rovereto, the two tunnels under the foot of Monte Brione, Via Gardesana), over the

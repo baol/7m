@@ -1607,48 +1607,54 @@ fn village_every_street_both_ways() {
     );
 }
 
-/// Every street of Arco's centre in the world's Busa (its drivable area, `spec::BUSA_WORLD`:
-/// every lane of the old town, room made for a car between the houses) end to end in both
-/// directions: the drives whose path comes within 800 m of the scene's place "Arco" (the
-/// area reaches 560 m from it; Riva's streets lie 4 km away). It reads `busa` from
-/// `M7_SCENES`: there, the world's bake of the area (`m7-bake --world busa`, the file the
-/// world's tiles are cut from) under the name `busa.m7scene`; the scene pack's `busa` has
-/// no streets in Arco and the test says so.
+/// Every street of a scene near one of its places end to end in both directions: the
+/// drives whose path comes within `VILLAGE_RADIUS` metres (default 800) of the place named
+/// `VILLAGE_NEAR`, in the scene `VILLAGE_SCENE` (a scene key) read from `M7_SCENES`. For a
+/// world area's streets, its world bake (`m7-bake --world AREA`, the file the world's tiles
+/// are cut from) under the name of its scene. Without `VILLAGE_SCENE` and `VILLAGE_NEAR` it
+/// says so and passes.
 ///
-///     cargo test --release -p m7-app village_busa_arco -- --ignored --nocapture
+///     VILLAGE_SCENE=KEY VILLAGE_NEAR=PLACE cargo test --release -p m7-app village_near_a_place -- --ignored --nocapture
 #[test]
 #[ignore]
-fn village_busa_arco_every_street_both_ways() {
+fn village_near_a_place_every_street_both_ways() {
     let only = std::env::var("VILLAGE_ONLY").ok();
-    let arco = match scene::road(SceneId::Busa) {
-        Ok(road) => road
-            .scene
-            .places
-            .iter()
-            .find(|p| p.name == "Arco")
-            .map(|p| p.p)
-            .expect("the place Arco"),
+    let (Some(id), Ok(place)) = (
+        std::env::var("VILLAGE_SCENE")
+            .ok()
+            .and_then(|k| SceneId::parse(&k)),
+        std::env::var("VILLAGE_NEAR"),
+    ) else {
+        eprintln!("VILLAGE_SCENE (a scene key) and VILLAGE_NEAR (a place's name) not set: skipped");
+        return;
+    };
+    let radius: f64 = std::env::var("VILLAGE_RADIUS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(800.0);
+    let centre = match scene::road(id) {
+        Ok(road) => match road.scene.places.iter().find(|p| p.name == place) {
+            Some(p) => p.p,
+            None => panic!("no place {place:?} in {}", id.key()),
+        },
         Err(e) => {
-            eprintln!("{e}: Arco's drives skipped");
+            eprintln!("{e}: drives skipped");
             return;
         }
     };
     let near = |p: &Path| {
         p.pts
             .iter()
-            .any(|q| (q[0] - arco[0]).hypot(q[1] - arco[1]) < 800.0)
+            .any(|q| (q[0] - centre[0]).hypot(q[1] - centre[1]) < radius)
     };
-    let Some(runs) = run_scene(SceneId::Busa, only.as_deref(), &near) else {
+    let Some(runs) = run_scene(id, only.as_deref(), &near) else {
         return;
     };
-    assert!(
-        runs.iter().any(|r| r.name.contains("Segantini")),
-        "no streets in Arco's old town: is busa.m7scene the world's bake (m7-bake --world busa)?"
-    );
+    assert!(!runs.is_empty(), "no streets within {radius} m of {place}");
     assert_eq!(
         report(&runs),
         0,
-        "Arco's street drives with contact, off the paving, underbody contact or faults"
+        "street drives with contact, off the paving, underbody contact or faults"
     );
 }
 
