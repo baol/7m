@@ -14,6 +14,8 @@ pub struct SkyClock {
     pub day_shift: i32,
     /// This run's fixed time (`--time`) [Unix s]: the sky stands still at it.
     pub fixed: Option<f64>,
+    /// The fixed time the run began with, where NOW (`reset`) takes a moved one back.
+    pub fixed_start: Option<f64>,
     /// Save shift changes to `sky.json` (not in tool runs).
     pub persist: bool,
     /// Saving held back while the HUD's clock is dragged (`hold_saves`), and whether a
@@ -117,8 +119,12 @@ impl SkyClock {
         self.step_day(days as i32);
     }
 
-    /// Back to the computer's clock and date.
+    /// Back to the computer's clock and date (a run with `--time`: back to that time).
     pub fn reset(&mut self) {
+        if self.fixed.is_some() {
+            self.fixed = self.fixed_start;
+            return;
+        }
         if (self.shift_min, self.day_shift) != (0, 0) {
             (self.shift_min, self.day_shift) = (0, 0);
             self.changed();
@@ -151,6 +157,7 @@ impl SkyClock {
             shift_min: 0,
             day_shift: 0,
             fixed: None,
+            fixed_start: None,
             persist: false,
             hold: false,
             unsaved: false,
@@ -169,6 +176,7 @@ impl SkyClock {
             shift_min: 0,
             day_shift: 0,
             fixed,
+            fixed_start: fixed,
             persist: false,
             hold: false,
             unsaved: false,
@@ -285,6 +293,7 @@ mod tests {
             shift_min,
             day_shift: 0,
             fixed,
+            fixed_start: fixed,
             persist: false,
             hold: false,
             unsaved: false,
@@ -363,6 +372,33 @@ mod tests {
         assert_eq!(c.shift_min, -720);
         c.set_shift(9999);
         assert_eq!(c.shift_min, 720);
+    }
+
+    #[test]
+    fn now_takes_a_moved_fixed_time_back() {
+        let mut c = clock(0, Some(5000.0));
+        c.nudge(60);
+        assert_ne!(c.fixed, Some(5000.0));
+        c.reset();
+        assert_eq!(c.fixed, Some(5000.0));
+    }
+
+    /// A month on from the 31st of January is the 29th of February in a leap year, and
+    /// the year turns at either end.
+    #[test]
+    fn month_steps_through_leap_years_and_year_ends() {
+        let real = unix_from_local(2028, 1, 31, 10, 0);
+        let mut c = clock(0, None);
+        c.step_month(1, real);
+        assert_eq!(c.shown(real), unix_from_local(2028, 2, 29, 10, 0));
+        let real = unix_from_local(2026, 12, 15, 10, 0);
+        let mut c = clock(0, None);
+        c.step_month(1, real);
+        assert_eq!(c.shown(real), unix_from_local(2027, 1, 15, 10, 0));
+        let real = unix_from_local(2027, 1, 15, 10, 0);
+        let mut c = clock(0, None);
+        c.step_month(-1, real);
+        assert_eq!(c.shown(real), unix_from_local(2026, 12, 15, 10, 0));
     }
 
     #[test]

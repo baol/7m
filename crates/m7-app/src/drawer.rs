@@ -1161,7 +1161,7 @@ fn sky_row(ui: &mut egui::Ui, clock: &crate::sky_clock::SkyClock, place: &crate:
         egui::RichText::new(if clock.fixed.is_some() {
             "fixed for this run (--time); moved on the clock, bottom right"
         } else {
-            "set on the clock, bottom right: drag the hands, click the date"
+            "set on the clock, bottom right: its hands, its date, H D M and NOW"
         })
         .color(DIM),
     );

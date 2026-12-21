@@ -38,7 +38,7 @@
   the green AIDS lamp (lit with the input aids on), the amber 4X4 lamp on the hatchback
   4x4 (lit with the lever in), and toggle switches for HELP, CAMERA and, on the city car,
   ROOF, their levers up while the help card shows or the roof is open. On the PC the top
-  line no longer names the aids and the 4x4 lever; the iPad's still does.
+  line no longer names the aids and the 4x4 lever; the touch layer's still does.
 - The frame rate and the physics rate at the top right keep a fixed width and change
   twice a second, so the line no longer shakes.
 - Scene pack 5 (both scenes rebaked from ce82337, the `scenes-5` release): open shelters stand on posts under their own roof,

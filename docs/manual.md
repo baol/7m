@@ -389,7 +389,7 @@ The hatchback drives its front wheels. X or J (the car's own control, remappable
 the 4x4 button) moves the lever: in, the rear axle is coupled rigidly to the front
 one, so both turn together and the drive is shared by grip; out, front drive again. The
 HUD's amber **4X4** lamp is lit while it is in (a click on the lamp works it too; on the
-iPad the top line says **4x4 in** or **4x4 out**), and the drawer's car row has the lever
+touch layer the top line says **4x4 in** or **4x4 out**), and the drawer's car row has the lever
 too. Every car change starts with the lever out. On the roadster the key does nothing, and
 the lever does not move while the game is paused (the city car's roof does).
 
@@ -1210,8 +1210,8 @@ driven street.)
 - Top line, in this order: the car's name; the engine (with its key where the car has
   more than one); what the car carries that matters while driving it, from the car's own
   list: the gearbox assist (**gears**), the tyres (**tyres**), the roof (**roof**, with its
-  key); on the iPad the 4x4 lever (**4x4 in** / **4x4 out**); the input device; on the
-  iPad the aids (**aids ON** / **aids OFF**, left out with a wheel, which has none; on the
+  key); on the touch layer the 4x4 lever (**4x4 in** / **4x4 out**); the input device;
+  on the touch layer the aids (**aids ON** / **aids OFF**, left out with a wheel, which has none; on the
   PC the dash's lamps show the lever and the aids); **changed:**
   with what is not at its default when anything is: the number of setup values changed
   from the car's defaults (the drawer's "Changed from default"), and on the PC the frame

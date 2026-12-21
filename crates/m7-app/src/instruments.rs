@@ -159,15 +159,15 @@ fn spawn_clock(p: &mut ChildSpawnerCommands) {
     face.with_children(|d| {
         // The corner buttons, one in each corner of the dial's square, all alike.
         for (i, k) in ClockKey::ALL.into_iter().enumerate() {
-            let (top, left) = (i >= 2, i == 0 || i == 3);
+            let (bottom, left) = (i >= 2, i == 0 || i == 3);
             let edge = px(-3);
             d.spawn((
                 Node {
                     position_type: PositionType::Absolute,
                     left: if left { edge } else { Val::Auto },
                     right: if left { Val::Auto } else { edge },
-                    top: if top { Val::Auto } else { edge },
-                    bottom: if top { edge } else { Val::Auto },
+                    top: if bottom { Val::Auto } else { edge },
+                    bottom: if bottom { edge } else { Val::Auto },
                     width: px(KEY),
                     height: px(KEY),
                     border: UiRect::all(px(2)),
@@ -621,6 +621,13 @@ struct ClockDrag {
     key: Option<(ClockKey, f32)>,
 }
 
+/// A knob dragged from height `y0` to `y` [px, down]: whole steps up (positive) or down
+/// of `per` pixels each, and the height they leave the next step counted from.
+pub fn drag_steps(y0: f32, y: f32, per: f32) -> (i32, f32) {
+    let n = ((y0 - y) / per).trunc();
+    (n as i32, y0 - n * per)
+}
+
 /// A knob stepped `n` times (NOW: back to the computer's clock and date).
 fn step_key(clock: &mut SkyClock, k: ClockKey, n: i32) {
     match k {
@@ -644,7 +651,6 @@ pub fn drag_minutes(from: f32, to: f32) -> f32 {
     d * 2.0
 }
 
-#[allow(clippy::too_many_arguments)]
 /// Where the pointer is on the clock, for the hint, the rim and the cursor.
 #[derive(Resource, Default, Clone, Copy, PartialEq, Eq, Debug)]
 pub enum ClockHover {
@@ -676,7 +682,9 @@ pub fn hint_text(hover: ClockHover, shown: f64) -> String {
             "click left / right: a day back / on\nwheel: day by day   right-click: now".into()
         }
         ClockHover::Turning => shown_words(shown),
-        ClockHover::Key(ClockKey::Now) => "back to the computer's clock and date".into(),
+        ClockHover::Key(ClockKey::Now) => {
+            "back to the computer's clock and date\n(a run with --time: back to that time)".into()
+        }
         ClockHover::Key(k) => {
             let unit = match k {
                 ClockKey::Hour => "time, 5 min a step",
@@ -749,6 +757,7 @@ fn show_hover(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn clock_input(
     windows: Query<&Window, With<bevy::window::PrimaryWindow>>,
     buttons: Res<ButtonInput<MouseButton>>,
@@ -847,16 +856,19 @@ fn clock_pointer(
     cap.pointer = true;
     // A corner button: NOW on a click; a knob dragged up or down, or the wheel over it.
     if let Some((k, y0)) = st.key {
-        let n = ((y0 - at.y) / (KEY_DRAG_PX * window.scale_factor())).trunc();
-        if n != 0.0 {
-            step_key(&mut clock, k, n as i32);
-            st.key = Some((k, y0 - n * KEY_DRAG_PX * window.scale_factor()));
+        let (n, y) = drag_steps(y0, at.y, KEY_DRAG_PX * window.scale_factor());
+        if n != 0 {
+            step_key(&mut clock, k, n);
+            st.key = Some((k, y));
         }
         *hover = ClockHover::Key(k);
         st.wheel = 0.0;
         return;
     }
     if let (Some(k), true) = (key, st.last.is_none()) {
+        if buttons.just_pressed(MouseButton::Right) {
+            clock.reset();
+        }
         if buttons.just_pressed(MouseButton::Left) {
             if k == ClockKey::Now {
                 clock.reset();
@@ -955,6 +967,15 @@ mod tests {
         assert!(hint_text(ClockHover::Date, 0.0).contains("a day back / on"));
         let t = crate::solar::unix_from_local(2027, 6, 21, 14, 45);
         assert_eq!(hint_text(ClockHover::Turning, t), "21 JUN 2027  14:45");
+    }
+
+    #[test]
+    fn knob_drags_step_per_16_pixels() {
+        assert_eq!(drag_steps(100.0, 90.0, 16.0), (0, 100.0), "not yet a step");
+        assert_eq!(drag_steps(100.0, 60.0, 16.0), (2, 68.0), "up 40: two on, 8 kept");
+        assert_eq!(drag_steps(100.0, 117.0, 16.0), (-1, 116.0), "down: back");
+        // (on a screen of twice the pixels a step is 32)
+        assert_eq!(drag_steps(100.0, 68.0, 32.0), (1, 68.0));
     }
 
     #[test]

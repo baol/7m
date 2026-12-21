@@ -87,7 +87,6 @@ pub struct KnobHover(pub Option<Knob>);
 /// The column of lamp and knobs (hidden on the touch layer).
 #[derive(Component)]
 struct DashColumn;
-/// The aids lamp's glass (its lamp node: hidden with a wheel).
 /// A toggle switch's lever: up for on (HELP: the card shown; ROOF: open), down for off;
 /// CAMERA flicks up and springs back.
 #[derive(Component)]
@@ -102,6 +101,15 @@ const LEVER: Color = Color::srgb(0.62, 0.64, 0.68);
 const LEVER_TIP: Color = Color::srgb(0.82, 0.84, 0.88);
 /// How long CAMERA's lever stays up after a click [s].
 const FLICK_S: f64 = 0.25;
+
+/// Where the mouse button held went down.
+#[derive(Default, Clone, Copy, PartialEq, Eq)]
+enum Press {
+    #[default]
+    None,
+    OnKnob,
+    Elsewhere,
+}
 
 /// When CAMERA's lever was flicked (real time) [s].
 #[derive(Resource, Default)]
@@ -370,8 +378,13 @@ fn knob_input(
     choice: Res<crate::cars::CarChoice>,
     offscreen: Option<Res<crate::camera::OffscreenTarget>>,
     mut hover: ResMut<KnobHover>,
-    (mut flick, real): (ResMut<Flick>, Res<Time<Real>>),
+    (mut flick, real, mut press): (ResMut<Flick>, Res<Time<Real>>, Local<Press>),
 ) {
+    // (A press on a knob keeps the mouse until it is let go, and one begun elsewhere, an
+    // orbit, keeps the view's while it crosses the column.)
+    if !buttons.any_pressed([MouseButton::Left, MouseButton::Right, MouseButton::Middle]) {
+        *press = Press::None;
+    }
     let mut over = None;
     let at = windows
         .single()
@@ -388,15 +401,26 @@ fn knob_input(
             }
         }
     }
+    let pressed_now =
+        buttons.any_just_pressed([MouseButton::Left, MouseButton::Right, MouseButton::Middle]);
+    if pressed_now && over.is_none() && *press == Press::None {
+        *press = Press::Elsewhere;
+    }
     // (The drawer's egui has the pointer where it lies over the HUD.)
-    if over.is_some() && cap.pointer {
+    if (over.is_some() && cap.pointer) || *press == Press::Elsewhere {
         over = None;
     }
     if hover.0 != over {
         hover.0 = over;
     }
+    if *press == Press::OnKnob {
+        cap.pointer = true;
+    }
     let Some(k) = over else { return };
     cap.pointer = true;
+    if pressed_now {
+        *press = Press::OnKnob;
+    }
     if !buttons.just_pressed(MouseButton::Left) {
         return;
     }
