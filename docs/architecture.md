@@ -122,7 +122,7 @@ flowchart TB
         v1["world · road_view · scenery_view<br/>structures_view · junction_view<br/>training/circuit/yard/course views · sky"]
         v3["stream: 256 m chunks on<br/>worker threads, far field<br/>origin · meshes"]
         v4["car_view · vehicles<br/>cabins · parking"]
-        v5["hud · instruments · minimap · help<br/>drawer · effects · camera<br/>course_run · run_hud · name_prompt<br/>start_arrow (the run HUD, its start<br/>and the way to it)"]
+        v5["hud · instruments · dash · minimap · help<br/>drawer · effects · camera<br/>course_run · run_hud · name_prompt<br/>start_arrow (the run HUD, its start<br/>and the way to it)"]
     end
 
     subgraph edge["Platform edges"]
