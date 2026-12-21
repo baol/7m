@@ -612,6 +612,13 @@ pub(crate) enum UnitLaw {
     CoilOver,
     /// Damper only: the axle's `CoilOver` dampers and stops, its spring left out.
     Damper,
+    /// Damper with its droop stop (its full extension) but no bump rubber: the rubber is a
+    /// unit of its own (`Rubber`), on the body over the axle.
+    DamperNoBump,
+    /// Bump rubber alone, on the body over the axle: the axle's `CoilOver` bump stop
+    /// (`bump_gap` of the unit's compression before it touches, then `bump_rate`,
+    /// progressive). It only pushes.
+    Rubber,
     /// Leaf spring: linear rate at the seat with inter-leaf Coulomb friction (a fraction
     /// of the leaf's load, regularised over `v0`).
     Leaf { rate: f64, friction: f64, v0: f64 },
@@ -1056,8 +1063,26 @@ impl Axle {
                 }
                 for right in [false, true] {
                     let mut d = coil(0, right, mirror(la.damper_body, right), side_name(&la.damper_node, right));
-                    d.law = UnitLaw::Damper;
+                    d.law = UnitLaw::DamperNoBump;
                     v.push(d);
+                }
+                // The bump rubbers: on the frame rail over each leaf seat, met by the axle
+                // (its seat and clamp plate) square to the leaf, on the leaf's own line. Not
+                // on the dampers: the leaf swings the axle forward as it rises, away from
+                // the dampers' tops, so a damper shortens far less than the wheel rises
+                // (75 mm for 0.33 m with one wheel up) and a rubber there let the axle
+                // reach the leaf's kinematic limit in a hard landing.
+                for right in [false, true] {
+                    v.push(SpringMount {
+                        assembly: 0,
+                        right,
+                        body: mirror(la.seat, right),
+                        top: side_name(&la.eye_node, right),
+                        second: Some(side_name(&la.shackle_node, right)),
+                        offset: Vector3::new(0.0, LEAF_LEVER, 0.0),
+                        lever_z: false,
+                        law: UnitLaw::Rubber,
+                    });
                 }
                 v
             }

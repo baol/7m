@@ -257,7 +257,7 @@ impl SpringInst {
     fn rate(&self, p: &CarParams) -> f64 {
         match self.law {
             UnitLaw::CoilOver => p.coilover(self.axle).rate,
-            UnitLaw::Damper => 0.0,
+            UnitLaw::Damper | UnitLaw::DamperNoBump | UnitLaw::Rubber => 0.0,
             UnitLaw::Leaf { rate, .. } => rate,
             UnitLaw::Spring => p.coilover(self.axle).rate,
             UnitLaw::Torsion { rate, .. } => rate / self.r0.norm_squared(),
@@ -1282,6 +1282,8 @@ impl Model {
             let f = match sp.law {
                 UnitLaw::CoilOver => p.coilover(sp.axle).force(sp.free_length, sp.design_length, len, ldot),
                 UnitLaw::Damper => p.coilover(sp.axle).damper_force(sp.design_length, len, ldot),
+                UnitLaw::DamperNoBump => p.coilover(sp.axle).damper_droop_force(sp.design_length, len, ldot),
+                UnitLaw::Rubber => p.coilover(sp.axle).rubber_force(sp.design_length, len),
                 UnitLaw::Leaf { rate, friction, v0 } => {
                     // Inter-leaf friction: Coulomb, proportional to the leaf's load,
                     // regularised over v0 (it only ever opposes the motion).
@@ -1840,7 +1842,7 @@ impl Car {
                     law: m.law,
                     r0,
                 };
-                if m.law == UnitLaw::Damper {
+                if matches!(m.law, UnitLaw::Damper | UnitLaw::DamperNoBump | UnitLaw::Rubber) {
                     dampers.push(inst);
                 } else {
                     mains.push((w, inst));
@@ -2941,13 +2943,18 @@ impl Car {
             let co = p.coilover(sp.axle);
             e += match sp.law {
                 UnitLaw::CoilOver => 0.5 * co.rate * (sp.free_length - len).max(0.0).powi(2),
-                UnitLaw::Damper => 0.0,
+                UnitLaw::Damper | UnitLaw::DamperNoBump | UnitLaw::Rubber => 0.0,
                 UnitLaw::Leaf { rate, .. } => 0.5 * rate * (sp.free_length - len).powi(2),
                 UnitLaw::Spring => 0.5 * co.rate * (sp.free_length - len).max(0.0).powi(2),
                 UnitLaw::Torsion { .. } => 0.0,
             };
-            if matches!(sp.law, UnitLaw::CoilOver | UnitLaw::Damper) {
-                e += stop(co.bump_rate, (sp.design_length - co.bump_gap) - len) + stop(co.droop_rate, len - (sp.design_length + co.droop_gap));
+            match sp.law {
+                UnitLaw::CoilOver | UnitLaw::Damper => {
+                    e += stop(co.bump_rate, (sp.design_length - co.bump_gap) - len) + stop(co.droop_rate, len - (sp.design_length + co.droop_gap));
+                }
+                UnitLaw::Rubber => e += stop(co.bump_rate, (sp.design_length - co.bump_gap) - len),
+                UnitLaw::DamperNoBump => e += stop(co.droop_rate, len - (sp.design_length + co.droop_gap)),
+                _ => {}
             }
         }
         for arb in m.arbs.iter().flatten() {
