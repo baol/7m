@@ -63,7 +63,7 @@ const DEPTH: f32 = HEIGHT + 1500.0;
 /// under 2 px).
 pub const RATE: f64 = 20.0;
 /// The square's side: this share of the HUD's height, within `MIN_SIDE..MAX_SIDE` UI px
-/// (choice: about 220 px in a 900 px window, small enough to stay clear of the g-g panel
+/// (choice: about 220 px in a 900 px window, small enough to stay clear of the clock and the inclinometer
 /// with the telemetry panel open).
 const SHARE: f32 = 0.25;
 const MIN_SIDE: f32 = 120.0;

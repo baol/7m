@@ -13,8 +13,12 @@
   or from a folder.
 - The minimap has a compass: a red and white needle in its bottom-right corner, red to
   the north.
-- The bottom-right panel adds the lateral and longitudinal g in figures, the ground under
-  each tyre, and the drift angle and yaw rate.
+- The bottom-right panel is two dials, drawn as the speedometer and the rev counter: a
+  clock with the sky's time and date, set in place with the mouse (drag the hands, the
+  wheel over the face, click or wheel on the date; the sky follows at once and the date
+  is saved with the time shift), and an inclinometer, a ball whose horizon shows the car's
+  pitch and roll. The g-g dot, the tyre bars, the drift and yaw figures and the frame
+  twist leave the HUD (the tuning page's telemetry keeps the g-g diagram and the tyres).
 - Scene pack 5 (both scenes rebaked from ce82337, the `scenes-5` release): open shelters stand on posts under their own roof,
   at its corners and every 8 m or less along its edges, no longer at the corners of a
   rectangle round it (an L-shaped canopy had posts in the street and in the house); a

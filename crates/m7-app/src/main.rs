@@ -93,6 +93,7 @@ mod globe_world;
 mod ground_look;
 mod help;
 mod hud;
+mod instruments;
 #[cfg(test)]
 mod impact_tests;
 mod incidents;
@@ -181,8 +182,8 @@ pub struct SimRes(pub Sim);
 #[derive(Resource, Default)]
 pub struct RawInputRes(pub RawInput);
 
-/// Whether the setup drawer (egui) is using the pointer / keyboard this frame; the camera
-/// and the driving keys ignore that input.
+/// Whether the setup drawer (egui) is using the pointer / keyboard this frame, or the HUD's
+/// clock the pointer (`instruments`); the camera and the driving keys ignore that input.
 #[derive(Resource, Default)]
 pub struct UiCapture {
     pub pointer: bool,
@@ -680,6 +681,7 @@ fn run(args: Vec<String>) {
         camera::CameraPlugin,
         effects::EffectsPlugin,
         hud::HudPlugin,
+        instruments::InstrumentsPlugin,
         minimap::MinimapPlugin,
         input::InputPlugin,
         audio::EngineAudioPlugin,
