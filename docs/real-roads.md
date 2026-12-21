@@ -634,6 +634,20 @@ with the file, line and field, for example
 m7-bake: crates/m7-scene/features/tusa-cefalu.ron:99:19, field `width` of "jetty and breakwater, fishing beach": Expected float
 ```
 
+When a hand-made landmark stands where the map has a building (a pergola over a mapped
+terrace, a castle drawn as its parts), list that building in `replaced_buildings` with its
+OSM way id and the landmark it is drawn as:
+
+```ron
+ReplacedBuilding(way: 1088460432, by: "the restaurant's pergola terrace"),
+```
+
+The way id is on openstreetmap.org: click the building, the page is `way/<id>`.
+The next bake leaves that building out whatever its distance from the roads, keeps its
+ground taken so the lidar adds no house there either, and names it in the report
+(`buildings: OSM way 1088460432 (...) not built: drawn as ...`). A way listed twice stops
+the bake; a way the map lacks is reported.
+
 The full Tusa - Cefalu bake takes over a minute, so to try an edit bake only a region:
 
 ```sh

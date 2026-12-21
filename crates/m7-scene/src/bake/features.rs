@@ -795,8 +795,6 @@ fn west_front(b: &Building, towers: &[(P2, f64)], t: &SceneTerrain, ndsm: &dyn F
     Some(((at, toward), Building { pts, foot, floor, height, roof: roof::FLAT, roof_h: 0.0, ridge: b.ridge, wall_rgb: b.wall_rgb, roof_rgb: b.wall_rgb }))
 }
 
-/// Buildings from the OSM footprints, standing on the final surface. Footprints that
-/// reach into a road formation are skipped (and counted). `ndsm`: height above ground from
 /// The OSM buildings a landmark stands for (`replaced`: way and the landmark's name, the
 /// feature file's `replaced_buildings`) taken out of the ways `buildings` builds houses
 /// from: the other ways, the taken-out footprints (kept as taken: the lidar adds no house
@@ -818,6 +816,8 @@ pub fn without_replaced(ways: &[Way], replaced: &[(u64, &str)]) -> (Vec<Way>, Ve
     (kept, taken, rep)
 }
 
+/// Buildings from the OSM footprints, standing on the final surface. Footprints that
+/// reach into a road formation are skipped (and counted). `ndsm`: height above ground from
 /// the lidar surface and terrain models, if available (see `lidar_heights`).
 /// `cuts` end footprints at a line (`cathedral_towers`).
 pub fn buildings(ways: &[Way], t: &SceneTerrain, ndsm: Option<&dyn Fn(f64, f64) -> f64>, area: &dyn Fn(P2) -> bool, cuts: &[Cut]) -> (Vec<Building>, Vec<String>) {
