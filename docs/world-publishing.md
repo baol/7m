@@ -334,17 +334,21 @@ directories; every stored object equal to the folder's; a second run uploaded no
 
 `rattonero-gt` on Cloudflare R2, endpoint
 `https://7ad8be97d9e8197aa41097f9dfe2f775.r2.cloudflarestorage.com`, public address
-`https://bricks.gt.rattonero.com`. As of 20 December 2026 its `v10/` holds the coast road
+`https://bricks.gt.rattonero.com`. As of 20 December 2026 its `v10/` held the coast road
 (`tusa-cefalu`), the Busa and Etna, with their merged directories and lists, the index
-naming every directory, and the licence: 11,861 objects. The public address answers 404
+naming every directory, and the licence: 11,861 objects. On 21 December 2026 the Busa was
+published again with Arco's centre (`spec::BUSA_WORLD`, from `feat/arco-roads` before its
+merge, at the owner's word): 1,864 objects (634.4 MB) up and read back in 4 min 33 s, then
+the licence, the two merged directories, the list and the index; the objects of the
+earlier bake stay (nothing is deleted). The public address answers 404
 for keys not there, which `world_fetch::directories` takes as no directory.
 
 Read through the public address on 20 December 2026 (`curl -sI`, twice each: the index, a
 directory, a list, the licence, a felt brick): every answer said `cf-cache-status:
 DYNAMIC`, so Cloudflare's edge does not keep these objects today and every read comes
 from the bucket. The index answered `Cache-Control: public, max-age=31536000, immutable`,
-not the five minutes of the rules above; the next publication uploads it again with the
-right one (2.2, step 5). The game itself asks for
+not the five minutes of the rules above; the publication of 21 December 2026 uploaded it
+again with the right one (2.2, step 5), and it answers `public, max-age=300` since. The game itself asks for
 the index once a run with its ETag and does not go by its Cache-Control; a browser (the
 web build) would. To check still: `Access-Control-Allow-Origin: *` on a request from
 another origin, and anonymous listing refused.

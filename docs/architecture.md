@@ -209,7 +209,9 @@ Points that hold the design together:
   car. A place's own pieces the map lacks are code in the baker, one module per place
   (`bake/cefalu.rs`: the cathedral terrace's stair, railing and palms, the Lungomare's
   trees); rules shared by every scene are modules of their own (`bake/dead_end.rs`: a
-  street's dead end and the room to turn there, which decides its no-exit sign).
+  street's dead end and the room to turn there, which decides its no-exit sign; `bake/room.rs`:
+  room for a car between the houses of an area that asks for it, footprints and barriers
+  kept clear of the driven streets).
   What these modules and the feature file place by hand is in the scene's own metres;
   `bake/hand.rs` carries it into a world-frame bake point by point (the modules read the
   terrain through its `Hand` view, in those metres).
