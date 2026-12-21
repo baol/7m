@@ -3,9 +3,11 @@
 A plan, 21 December 2026. Read from the code at main fec0d50; nothing of it is built.
 
 Everything a player can do is listed once. Each device is described by a file: its
-controls with the names printed on them, and what each does by default. A player's
-change lies over the file. The help card, the hints and the tabs take their words from
-those two places, for the device in that player's hands.
+controls with the names printed on them, and what each does. Every binding of every
+device is in such a file, the game's or the player's own, and a player's file is whole:
+the same form, complete without the game's beside it. The help card, the hints and the
+tabs take their words from the list and the file, for the device in that player's
+hands.
 
 ## Why
 
@@ -38,21 +40,23 @@ the car table. A row holds: the key (saved in files, never renamed; the 24 keybo
 and the 12 wheel keys of today, 26 between them, keep theirs), the kind, the scope, when it acts, its
 title for the tabs and its words for the help card.
 
-- **Kind.** *axis* −1..1, *value* 0..1, *held*, *press*. A value bound to a button
+- **Kind.** *axis* −1..1, *value* 0..1, *held*, *press*, *choice* (one of a list:
+  a car, a scene, a replay speed). A value bound to a button
   reads the device's setting for it while held: full, or what the file gives (the
   keyboard's brake reads 0.7, as today).
 - **Scope.** *player*: acts on that player's car and view. *shared*: one for the game,
   taken from any player's device. *card*: answers what is open, from the devices of the
   player it is for.
 - **When.** The game is in one mode at a time: *driving*, the *replay* (the game is
-  paused) or the *globe*. A function acts in its modes; *always* means in every one.
-  A *card* lies over the mode and takes some functions for itself, the rest acting as
-  in the mode under it: the name card takes every control; the touch menu, which
-  pauses the game, takes `up`, `down`, `accept`, `back` and `menu`; the touch help
-  takes `accept`, `back` and `menu`; note mode takes `back` and `screenshot`. All as
-  today. A taken function comes before any other on the same control. So one control
-  may carry several functions when no two can act together: the controller's A shifts
-  down while driving and confirms on a card.
+  paused) or the *globe*. A function acts in its modes; *always* means driving and the
+  replay. A *card* lies over the mode and takes functions for itself: the name card,
+  note mode and a capture in a tab take every control (Esc there is `back`); the touch menu, which pauses
+  the game, takes `up`, `down`, `accept`, `back`, `menu` and `pause`, and the touch
+  help `accept`, `back` and `menu`, the rest acting as in the mode under them. In the
+  globe only its own functions, `back` and `telemetry` act. All as today. A taken function comes
+  before any other on the same control. So one control may carry several functions
+  when no two can act together: the controller's A shifts down while driving and
+  confirms on a card.
 
 | Key | Kind | Scope | When | Keyboard | Controller | G29 | Touch |
 |---|---|---|---|---|---|---|---|
@@ -74,12 +78,14 @@ title for the tabs and its words for the help card.
 | `back_to_start` | press | player | driving | Mod+R | | | menu row |
 | `start_run` | press | player | driving | Y | d-pad down | L3 | menu row |
 | `restart_run` | press | player | driving | Mod+Y | d-pad up | L2 | |
-| `car` | press | player | driving | O | | | menu rows (a choice) |
+| `car` | press | player | driving | O | | | |
+| `choose_car` | choice | player | card | | | | menu rows, one per car |
 | `camera` | press | player | always | C | Y | triangle | CAM |
 | `minimap` | press | player | always | U | d-pad right | plus | |
 | `frame_flex` | press | player | always | F | | | |
 | `body` | press | player | always | B | | | |
-| `next_scene` | press | shared | driving | G | | | menu rows (a choice) |
+| `next_scene` | press | shared | driving | G | | | |
+| `choose_scene` | choice | shared | card | | | | menu rows, one per scene |
 | `engine_sound` | press | shared | always | V | | | menu row |
 | `pause` | press | shared | always | P | | | PAUSE; Exit on the replay bar |
 | `screenshot` | press | shared | always | I, F12 | | | |
@@ -89,73 +95,103 @@ title for the tabs and its words for the help card.
 | `telemetry` | press | shared | always | F3 | | | |
 | `quit` | press | shared | always | Esc | | | |
 | `menu` | press | shared | always | | Start (touch layer) | | MENU |
-| `accept` | press | card | card | Enter | A | cross | a tap |
-| `back` | press | card | card, globe | Esc | B | circle | |
-| `up` `down` | press | card | card | | d-pad up, down | right, left paddle | |
+| `accept` | press | card | card | Enter | A | cross | OK on the name card |
+| `back` | press | card | card, globe | Esc | B | circle | KEEP on the name card; a tap anywhere on the help |
+| `resume` | press | card | card | | | | menu row Resume |
+| `replay` | press | card | card | | | | menu row Replay |
+| `up` `down` | press | card | card | | d-pad up, down | as `shift_up`, `shift_down` | |
 | `left` `right` | press | card | card | | d-pad left, right | the rim, turned | |
 | `replay_play` | press | shared | replay | Space | | | Play / Pause on the replay bar |
 | `replay_back` `replay_forward` | press, repeating while held | shared | replay | ← → | | | |
 | `replay_prev_slide` `replay_next_slide` | press | shared | replay | [ ] | | | |
 | `replay_faster` `replay_slower` | press | shared | replay | ↑ ↓ | | | |
 | `replay_first` `replay_last` | press | shared | replay | Home End | | | |
+| `replay_seek` | value | shared | replay | | | | the replay bar's slider |
+| `replay_speed` | choice | shared | replay | | | | the replay bar's three speeds |
 | `globe_pan_west` `_east` `_north` `_south` | held | shared | globe | ← → ↑ ↓ | | | |
 | `globe_in` `globe_out` | held | shared | globe | PgUp PgDn | | | |
 | `globe_next_area` | press | shared | globe | Home | | | |
 | `globe_drive` | press | shared | globe | Enter | | | |
 
-62 functions: 29 for the player while driving or always (seven of them the gears of a
-separate shifter, read from the wheel plan's stage 2 on), 10 shared, 6 for cards, 9 for
-the replay, 8 for the globe. The columns are today's behaviour, read from the code,
-except the G29's, which is the table agreed on 21 December 2026 (the controller's
-layout, with the shifts on the paddles). Empty cells are functions a device does not
-offer today; a file may bind them.
+68 functions: 30 for the player (seven of them the gears of a separate shifter, read
+from the wheel plan's stage 2 on), 11 shared, 8 for cards, 11 for the replay, 8 for the
+globe. The columns are today's behaviour, read from the code, except the G29's, which
+is the table agreed on 21 December 2026 (the controller's layout, with the shifts on
+the paddles). Empty cells are functions a device does not offer today; a file may bind
+them.
 
-What keeps code of its own beside its row: `car` and `next_scene` cycle from the
-keyboard and are picked by name from the touch menu; the touch replay bar's slider and
-its three speeds; the touch menu's Replay and Resume rows, which close the menu.
+### What is a binding, and what is a rule
+
+A binding says which control of a device gives which function. Every one is in a
+device file; the code names no key, button, axis or on-screen control. What stays in
+code is rules about bindings, the same for every file:
+
+- what a function does once it is given (shift, reset, the next car);
+- the modes, and which functions a card takes;
+- how a seat merges its devices ("Players and devices");
+- how the keyboard tells a key with `Mod` from the same key without, and that a
+  replay key the player gave to Pause pauses;
+- which lists a *choice* offers: the car table, the scenes on offer, the replay's
+  three speeds;
+- where a touch control lies on a screen of a given size (`touch::TouchLayout`), and
+  how a system's controller reaches the input layer (`ios_pad.rs`).
+
+The pointer (dragging the view or the globe, a click on a place, a note's pin, a row
+or a letter tapped on a card) and editing text (typing, `Mod` with A, C, X, V) are the
+interface, not bindings.
 
 ## A device file
 
-One form for every kind of device, built into the game: wheels in `assets/wheels/`, as
-the wheel plan has them, the others in `assets/controls/`. A player's own files sit in
-`wheels/` and `controls/` beside `controls.json` and come first.
+One form for every kind of device, and every file whole: it needs no other file to be
+read. The game's own are built in, wheels in `assets/wheels/` as the wheel plan has
+them, the others in `assets/controls/`. A player's own sit in `wheels/` and
+`controls/` beside `controls.json` and come first.
 
 - `kind`: `keyboard`, `controller`, `wheel` or `touch`. `name`: shown in the tabs.
+- `revision`: counted up whenever the game's file changes. A player's file carries
+  `made_from`, the name and revision of the file it was made from.
 - `match`: how a connected device is recognised: USB ids where the system gives them,
-  the device's name otherwise. A keyboard and the touch layer need none.
-- `base` and `on`: a file may stand on another and hold only what differs, for the
-  systems or the mode it names (`macos`, `linux`, `windows`, `web`, `ios`, `touch`).
-  What a wheel's controls are called is written once; how each arrives on a system is
-  that system's file.
-- `controls`: each control of the device by an id of the file's own, with the `name`
-  printed on it and, in a system's file, its `source` as the input layer reports it. An
-  axis has `rest` and `full`; a stick direction used as a button has `press` and
-  `release`. A keyboard's controls are the system's keys and are not listed.
-- `bindings`: function → controls. A list; empty means unbound.
+  the device's name or a part of it otherwise. A keyboard and the touch layer need none. A wheel's
+  file is for one setup, as the wheel plan has it, and says so with `on` (`macos`,
+  `linux`, `windows`).
+- `controls`: each control of the device by an id of the file's own, with its
+  `source` as the input layer reports it and the `name` printed on it. An axis has
+  `rest` and `full`, and may have `deadzone`, `invert`, and `"rest": "auto"` (learnt
+  from its first value); a direction used as a button has `press` and `release`, on
+  an axis or on the steering the game reads from that device, after its rotation and
+  response (`value:steer`). A keyboard's
+  controls are the system's keys and are not listed.
+- `bindings`: function → controls. A list; empty means unbound. An entry `=function`
+  follows whatever that function is bound to.
 - `fixed`: bindings of the same form that the tabs do not offer for change (the
   keyboard's panel, replay and globe keys). A function's fixed controls come on top of
-  its bound ones: the screenshot is I, which can be changed, and F12, which cannot.
-- `settings`: what shapes the device's values (deadzone, response curves, flick
-  steering). For a wheel this section is the profile of the wheel plan
+  its bound ones: the screenshot is I, which can be changed, and F12, which cannot. A
+  control fixed for a function that acts *always* is offered to no other function;
+  `reserved` lists controls kept free besides (`F4-F35`: a run of function keys). A
+  binding on a reserved control is refused when the file loads.
+- `variants`: what differs in one file for a system or a mode (`web`, `ios`, `touch`):
+  the browser's two extra keys, the controller's Start on the touch layer. While that
+  system or mode holds, a variant's entry stands in place of the file's entry of the
+  same key, and a rebinding made there is written there.
+- `settings`: what shapes the device's values (thresholds, deadzone, response curves,
+  flick steering). For a wheel this section is the profile of the wheel plan
   (`2026-12-19-wheel-ffb-design.md`, "Wheel profiles"): rotation, pedals, force.
 - `tried`: with what and when, and what in the file is assumed.
 
-Layers merge by key: an object joins the one below, a list or a value replaces it. A
-file is checked when it loads: every binding names a function of the table and a
-control of the file (or a raw source), no control carries two functions that act at
-the same time (two that share a mode and are not a card's), and a refusal names the file and the
-key.
+A file is checked when it loads: every binding names a function of the table and a
+control of the file or a function it follows, no control carries two functions that act at the same time (two
+that share a mode and are not a card's), and a refusal names the file and the key.
 
-A wheel's file is the wheel plan's "one wheel in one setup" (`g29-mac.json`,
-`g29-win-g-hub.json`); `base` only lets the setups of one wheel share its names and
-defaults. Which file a device gets is that plan's detection: by system, then ids, then
-name; where two fit, the player's Load profile chooses.
+Which file a device gets is the wheel plan's detection: the player's before the
+game's, then by system, then the closest match: ids, the whole name, a part of the
+name, `wheel.json` last. Where two still fit, the player's Load profile chooses.
 
 ### The keyboard, whole: `keyboard.json`
 
 ```json
 {
   "format": 1,
+  "revision": 1,
   "kind": "keyboard",
   "name": "Keyboard",
   "bindings": {
@@ -211,31 +247,26 @@ name; where two fit, the player's Load profile chooses.
     "globe_next_area": ["Home"],
     "globe_drive": ["Enter", "NumpadEnter"]
   },
-  "settings": { "brake": 0.7 }
+  "reserved": ["F4-F35"],
+  "settings": { "brake": 0.7 },
+  "variants": {
+    "web": { "bindings": { "back_to_start": ["Mod+KeyR", "Backspace"],
+                           "restart_run": ["Mod+KeyY", "Enter"] } }
+  }
 }
 ```
 
-`Mod` is Cmd on Apple systems and Ctrl elsewhere, as today. The browser's two extra
-keys are a file of three lines:
-
-```json
-{ "format": 1, "base": "keyboard", "on": ["web"],
-  "bindings": { "back_to_start": ["Mod+KeyR", "Backspace"],
-                "restart_run": ["Mod+KeyY", "Enter"] } }
-```
-
-Basis: `Action::defaults`, `keymap::is_fixed`, `REPLAY_KEYS`, `telemetry.rs:434-471`,
-`globe.rs:1010-1189`. The keyboard's own rules stay its code (`keymap.rs`), unchanged:
-two keys to a function, one function to a key, a driving function never left without
-a key, H, Tab, Esc and the function keys F1 to F35 never on offer (`is_fixed`), `Mod`
-with the editing keys, a plain key
-held back while its `Mod` twin fires, and a replay key that is bound to Pause pausing.
+`Mod` is Cmd on Apple systems and Ctrl elsewhere, as today. Basis:
+`Action::defaults`, `keymap::is_fixed`, `REPLAY_KEYS`, `telemetry.rs:434-471`,
+`globe.rs:1010-1189`. The keyboard's rules stay in `keymap.rs`, unchanged: two keys to
+a function, one function to a key, a driving function never left without a key.
 
 ### A controller, whole: `controller.json`
 
 ```json
 {
   "format": 1,
+  "revision": 1,
   "kind": "controller",
   "name": "Controller",
   "controls": {
@@ -287,58 +318,55 @@ held back while its `Mod` twin fires, and a replay key that is bound to Pause pa
     "throttle": { "curve": 0.5, "max": 1.0 },
     "brake": { "curve": 0.5, "max": 1.0 },
     "pedal_wake": 0.02
+  },
+  "variants": {
+    "touch": { "controls": { "start": { "name": "Menu" } },
+               "bindings": { "help": [], "menu": ["start"] } }
   }
 }
 ```
 
-On the touch layer the controller's Start opens the touch menu, whose Help row is the
-help:
-
-```json
-{ "format": 1, "base": "controller", "on": ["touch"],
-  "controls": { "start": { "name": "Menu" } },
-  "bindings": { "help": [], "menu": ["start"] } }
-```
-
 Basis: `input.rs:146-191`, `name_prompt.rs:326-331`, `touch_menu.rs:286-290`,
 `response.rs` (`Response::PAD`). `pedal_wake`: a controller gives its pedals once a
-trigger passes it or its stick steers (`input.rs:163`). The phone's and tablet's controller arrives as these
-same buttons (`ios_pad.rs`). A controller with other letters or shapes on it is a file
-of its own that stands on this one and gives its controls their names.
+trigger passes it or its stick steers (`input.rs:163`). The phone's and tablet's
+controller arrives as these same buttons. A controller with other letters or shapes on
+it is a file of its own, whole, with its names.
 
-### The G29: `g29.json` and `g29-mac.json`
+### The G29 on the Mac, whole: `g29-mac.json`
 
 ```json
 {
   "format": 1,
+  "revision": 1,
   "kind": "wheel",
   "name": "G29",
-  "match": { "ids": ["046d:c24f"], "names": ["G29 Driving Force Racing Wheel", "Logitech G29"] },
+  "on": "macos",
+  "match": { "ids": ["046d:c24f"], "names": ["G29 Driving Force Racing Wheel"] },
   "controls": {
-    "rim": { "name": "the rim" },
-    "throttle_pedal": { "name": "throttle pedal" },
-    "brake_pedal": { "name": "brake pedal" },
-    "clutch_pedal": { "name": "clutch pedal" },
-    "cross": { "name": "cross" },
-    "square": { "name": "square" },
-    "circle": { "name": "circle" },
-    "triangle": { "name": "triangle" },
-    "right_paddle": { "name": "right paddle" },
-    "left_paddle": { "name": "left paddle" },
-    "r2": { "name": "R2" },
-    "l2": { "name": "L2" },
-    "share": { "name": "share" },
-    "options": { "name": "options" },
-    "r3": { "name": "R3" },
-    "l3": { "name": "L3" },
-    "plus": { "name": "plus" },
-    "minus": { "name": "minus" },
-    "dial_right": { "name": "dial right" },
-    "dial_left": { "name": "dial left" },
-    "enter": { "name": "enter" },
-    "centre": { "name": "centre button" },
-    "rim_left": { "name": "the rim, turned left" },
-    "rim_right": { "name": "the rim, turned right" }
+    "rim": { "source": "axis:LeftStickX", "name": "the rim", "rest": 0, "full": 1 },
+    "throttle_pedal": { "source": "axis:RightStickX", "name": "throttle pedal", "rest": 1, "full": -0.9922, "deadzone": 0.02 },
+    "brake_pedal": { "source": "axis:RightStickY", "name": "brake pedal", "rest": -1, "full": 0.9922, "deadzone": 0.02 },
+    "clutch_pedal": { "source": "axis:LeftStickY", "name": "clutch pedal", "rest": -1, "full": 0.9922, "deadzone": 0.02 },
+    "cross": { "source": "button:South", "name": "cross" },
+    "square": { "source": "button:East", "name": "square" },
+    "circle": { "source": "button:Other(589827)", "name": "circle" },
+    "triangle": { "source": "button:West", "name": "triangle" },
+    "right_paddle": { "source": "button:North", "name": "right paddle" },
+    "left_paddle": { "source": "button:Other(589830)", "name": "left paddle" },
+    "r2": { "source": "button:LeftTrigger", "name": "R2" },
+    "l2": { "source": "button:RightTrigger", "name": "L2" },
+    "share": { "source": "button:LeftTrigger2", "name": "share" },
+    "options": { "source": "button:RightTrigger2", "name": "options" },
+    "r3": { "source": "button:Select", "name": "R3" },
+    "l3": { "source": "button:Start", "name": "L3" },
+    "plus": { "source": "button:C", "name": "plus" },
+    "minus": { "source": "button:Z", "name": "minus" },
+    "dial_right": { "source": "button:Other(589846)", "name": "dial right" },
+    "dial_left": { "source": "button:Other(589847)", "name": "dial left" },
+    "enter": { "source": "button:Other(589848)", "name": "enter" },
+    "centre": { "source": "button:Other(589849)", "name": "centre button" },
+    "rim_left": { "source": "value:steer", "name": "the rim, turned left", "press": -0.5, "release": -0.25 },
+    "rim_right": { "source": "value:steer", "name": "the rim, turned right", "press": 0.5, "release": 0.25 }
   },
   "bindings": {
     "steer": ["rim"],
@@ -358,44 +386,10 @@ of its own that stands on this one and gives its controls their names.
     "minimap": ["plus"],
     "accept": ["cross"],
     "back": ["circle"],
-    "up": ["right_paddle"],
-    "down": ["left_paddle"],
+    "up": ["=shift_up"],
+    "down": ["=shift_down"],
     "left": ["rim_left"],
     "right": ["rim_right"]
-  }
-}
-```
-
-```json
-{
-  "format": 1,
-  "base": "g29",
-  "on": ["macos"],
-  "controls": {
-    "rim": { "source": "axis:LeftStickX", "rest": 0, "full": 1 },
-    "throttle_pedal": { "source": "axis:RightStickX", "rest": 1, "full": -0.9922, "deadzone": 0.02 },
-    "brake_pedal": { "source": "axis:RightStickY", "rest": -1, "full": 0.9922, "deadzone": 0.02 },
-    "clutch_pedal": { "source": "axis:LeftStickY", "rest": -1, "full": 0.9922, "deadzone": 0.02 },
-    "cross": { "source": "button:South" },
-    "square": { "source": "button:East" },
-    "circle": { "source": "button:Other(589827)" },
-    "triangle": { "source": "button:West" },
-    "right_paddle": { "source": "button:North" },
-    "left_paddle": { "source": "button:Other(589830)" },
-    "r2": { "source": "button:LeftTrigger" },
-    "l2": { "source": "button:RightTrigger" },
-    "share": { "source": "button:LeftTrigger2" },
-    "options": { "source": "button:RightTrigger2" },
-    "r3": { "source": "button:Select" },
-    "l3": { "source": "button:Start" },
-    "plus": { "source": "button:C" },
-    "minus": { "source": "button:Z" },
-    "dial_right": { "source": "button:Other(589846)" },
-    "dial_left": { "source": "button:Other(589847)" },
-    "enter": { "source": "button:Other(589848)" },
-    "centre": { "source": "button:Other(589849)" },
-    "rim_left": { "source": "axis:LeftStickX", "press": -0.5, "release": -0.2 },
-    "rim_right": { "source": "axis:LeftStickX", "press": 0.5, "release": 0.2 }
   },
   "tried": { "game": "0.3.0 and main", "date": "2026-12-21", "with": "macOS, no driving software",
     "seen": "cross, square, circle, triangle, both paddles, R2, L2, R3, L3, plus, minus, dial right, enter; the four axes and their ends",
@@ -408,10 +402,43 @@ Basis: the press log of 21 December 2026 (`--pad-debug` on the Mac, G29 as
 axes and their ends, the input layer's button table (gilrs-core 0.6.8, macOS) for the
 four assumed ones. Two defaults of the agreed table, reset on share and help on
 options, rest on assumed sources: each is pressed once with `--pad-debug` before the
-file ships. The rim's D-pad and the shifter's gears are left out of the Mac's file:
-the D-pad does not reach the game there, and the gears were not pressed. The wheel's
-other mode (`046d:c294`, where nothing has switched it) numbers its buttons its own
-way and is a file of its own.
+file ships. The rim's D-pad and the shifter's gears are left out: the D-pad does not
+reach the game on the Mac, and the gears were not pressed.
+
+The same wheel on Linux is `g29-linux.json`, whole, with the same names and table
+and the Linux sources; it matches by a part of the name ("g29", "driving force") and
+its pedals learn their rest, as the code's guess does today (`wheel.rs:337-367`),
+which it replaces. The wheel's other mode (`046d:c294`) numbers its buttons its own way and is a
+file of its own. A file with the same names and table for another setup is kept in
+step by a test: the files of one wheel agree on names and bindings, or say where not.
+
+A wheel the game has no file for starts from `wheel.json`, which also says what a
+wheel is called:
+
+```json
+{
+  "format": 1,
+  "revision": 1,
+  "kind": "wheel",
+  "name": "Wheel",
+  "match": { "names_contain": ["wheel", "racing", "driving force", "g29", "g92", "t300", "t150", "fanatec"] },
+  "controls": {
+    "rim_left": { "source": "value:steer", "name": "the rim, turned left", "press": -0.5, "release": -0.25 },
+    "rim_right": { "source": "value:steer", "name": "the rim, turned right", "press": 0.5, "release": 0.25 }
+  },
+  "bindings": {
+    "accept": ["=start_run"],
+    "up": ["=shift_up"],
+    "down": ["=shift_down"],
+    "left": ["rim_left"],
+    "right": ["rim_right"]
+  }
+}
+```
+
+Nothing of it drives until the player binds it in the tab; until then the device is
+read as a controller, behind any other controller, as today. Basis:
+`wheel::pick_pad`, `name_prompt.rs:343-369`.
 
 A wheel's file is the wheel plan's profile: this note gives it its controls, names and
 bindings; that plan's stage 2 gives it its settings (rotation, pedal response, force),
@@ -422,6 +449,7 @@ the Windows files, and the tab's Load and Save.
 ```json
 {
   "format": 1,
+  "revision": 1,
   "kind": "touch",
   "name": "Touch",
   "controls": {
@@ -438,7 +466,12 @@ the Windows files, and the tab's Load and Save.
     "pause": { "name": "PAUSE", "place": "corner.4" },
     "own": { "name": "@car_control", "place": "own" },
     "bar_play": { "name": "Play", "place": "replay_bar.play" },
-    "bar_exit": { "name": "Exit", "place": "replay_bar.exit" }
+    "bar_seek": { "name": "the slider", "place": "replay_bar.slider" },
+    "bar_speeds": { "name": "the speeds", "place": "replay_bar.speeds" },
+    "bar_exit": { "name": "Exit", "place": "replay_bar.exit" },
+    "card_ok": { "name": "OK", "place": "name_card.ok" },
+    "card_keep": { "name": "KEEP", "place": "name_card.keep" },
+    "anywhere": { "name": "tap anywhere", "place": "touch_help" }
   },
   "bindings": {
     "steer": ["steer"],
@@ -453,14 +486,18 @@ the Windows files, and the tab's Load and Save.
     "reset": ["reset"],
     "pause": ["pause", "bar_exit"],
     "car_control": ["own"],
-    "replay_play": ["bar_play"]
+    "replay_play": ["bar_play"],
+    "replay_seek": ["bar_seek"],
+    "replay_speed": ["bar_speeds"],
+    "accept": ["card_ok"],
+    "back": ["card_keep", "anywhere"]
   },
   "menu": [
-    { "list": "cars", "title": "Car" },
-    { "list": "scenes", "title": "Scene" },
+    { "function": "choose_car", "title": "Car" },
+    { "function": "choose_scene", "title": "Scene" },
     { "title": "Drive" },
     { "function": "start_run", "word": "Start the run" },
-    { "own": "replay", "word": "Replay" },
+    { "function": "replay", "word": "Replay" },
     { "function": "car_control", "word": "4x4 lever (rear drive)", "state": true, "cars": "transfer" },
     { "function": "input_aids", "word": "Traction aid", "state": true },
     { "function": "engine", "word": "Engine", "state": true },
@@ -468,24 +505,48 @@ the Windows files, and the tab's Load and Save.
     { "function": "neutral", "word": "Neutral" },
     { "function": "back_to_start", "word": "Back to the start" },
     { "function": "help", "word": "Help" },
-    { "own": "resume", "word": "Resume" }
+    { "function": "resume", "word": "Resume" }
   ],
   "settings": { "steer": { "travel_pt": 220, "flick": false } }
 }
 ```
 
-A `place` is a slot of the layout that `touch::TouchLayout` computes from the screen;
-where a slot lies stays in code. `@car_control` is the word the car gives its own
-control (ROOF, 4x4; none: the control is left out). A row is shown when its function
-exists for the car and the place, as today; the 4x4 lever's row only on a car with a
-transfer case. An `own` row is the menu's own. Basis: `touch.rs:63-173`,
+A `place` is a slot of the layout that `touch::TouchLayout` computes from the screen.
+`@car_control` is the word the car gives its own control (ROOF, 4x4; none: the control
+is left out). A row is shown when its function exists for the car and the place, as
+today; the 4x4 lever's row only on a car with a transfer case. A row of a *choice*
+function is one row per item of its list; `state` adds the function's present state
+in its own words (ON, OFF, the engine's name). Basis: `touch.rs:63-173`,
 `touch_view.rs:413-428`, `touch_menu.rs:50-149, 556-577, 626-740`.
 
-## What the player's file keeps
+## The player's own files
 
-`controls.json` keeps, per device model, the file in use and what differs from it.
+A player who changes nothing has no file and plays the game's. The first change to a
+device (a rebound control, a calibration) writes that device's file whole into the
+player's folder, with `made_from`; later changes rewrite it. The player's file is then
+the one in use, and can be copied to another machine or handed to another player as it
+is.
+
+- A player's file is named as the game's it was made from; one made for a wheel the
+  game has no file for is named after the device, from `wheel.json`.
+- **Reset to profile** in the tab puts the game's file back in use. The player's file
+  is moved aside (`g29-mac.json.before-reset-DATE`), never deleted.
+- **A row's mark.** The tab compares the player's file with the game's of the same
+  name and marks each function that differs.
+- **When the game's file changes.** A player's file stays as it is: a new default does
+  not reach it by itself. When the game's file has a higher revision than
+  `made_from`, the tab says so on that device, lists the functions that differ, and
+  offers **Take the game's file** (as Reset to profile) and **Keep mine** (which
+  notes the revision as seen, in `made_from`). A player with no file has the new default at once.
+- **Giving a control another function has** takes it from the first, in the same file.
+- **An unnamed source** (a wheel with no file of the game's, a button the file does
+  not list) becomes a control of the player's file, under the input layer's name for
+  it ("btn 0x009", its id `btn_0x009`), until the player or a later file names it.
+
+### Today's `controls.json`, read once
+
 Before, the wheel on the Mac as saved on 21 December 2026 (12 functions, each with six
-fields; three shown):
+fields; three shown), and the keyboard:
 
 ```json
 "devices": {
@@ -498,44 +559,31 @@ fields; three shown):
 "keyboard": { "back_to_start": ["Mod+KeyR"], "body": ["KeyB"], "…": "all 24" }
 ```
 
-After:
+The first start with this plan reads it once, device by device:
 
-```json
-"version": 2,
-"devices": {
-  "046d:c24f": {
-    "file": "g29-mac",
-    "name": "G29 Driving Force Racing Wheel",
-    "changes": { "bindings": { "reset": ["button:Other(589833)"] } }
-  },
-  "keyboard": { "file": "keyboard", "changes": {} }
-}
-```
+- **Keyboard.** The saved keys, with the older defaults and entries carried as today
+  (`keymap::old_defaults`, `old_keys`), are compared with `keyboard.json`. Equal: no
+  file is written. That is this file's case, all 24. Different: `controls/keyboard.json`
+  is written whole, the game's file with the saved keys in it.
+- **A wheel the game has a file for.** The same comparison, function by function, on
+  source and ends. Of this wheel's twelve, eleven equal `g29-mac.json`; reset is saved
+  on a source seen only in a trial with another button numbering. So
+  `wheels/g29-mac.json` is written whole: the game's file, with one more control
 
-- **Reading a file of today.** Each saved function is compared with the device's file:
-  one that says the same is not a change; one that differs is. Of that wheel's twelve,
-  eleven say what `g29-mac.json` says. The twelfth, reset, is saved on a source seen
-  only in a trial with another button numbering, so it shows as a change, bound to a
-  source the file has no name for; pressing share in the tab settles it. The
-  keyboard's 24 all equal the defaults: no change.
-- A change may bind a raw source (`button:Other(589833)`); it is shown as the input
-  layer names it, as every wheel button is today.
-- A wheel with no file and saved bindings keeps them all, as changes over nothing; one
-  with neither is read as a controller. Both are today's behaviour. On a card a wheel
-  that leaves a card function unbound answers as today: `start_run`'s control
-  confirms, `shift_up`'s and `shift_down`'s move up and down, the rim turned moves left
-  and right.
-- Giving a control that another function has writes two changes: the new function's
-  list, and the old one's without it.
-- A changed default in a built-in file reaches every player who did not change that
-  function.
-- The key is the device's ids where the system gives them (`046d:c24f`; Bevy reports
-  them on connect, the game only logs them today) and its name otherwise. An entry
-  keyed by name is found through the file's `match.names`.
-- A file of today loads to the bindings it holds, the keyboard's older defaults and
-  entries included (`keymap::old_defaults`, `old_keys`). It is copied once to
-  `controls-v1.json` beside it and from then on written in the new form. Response curves and wheel settings stay where they are in the file
-  until their device's stage moves them.
+  ```json
+  "btn_0x009": { "source": "button:Other(589833)", "name": "btn 0x009" }
+  ```
+
+  and `"reset": ["btn_0x009"]`, and `"made_from": { "file": "g29-mac", "revision": 1 }`.
+  The tab marks reset as differing; Reset to profile puts it on share.
+- **A wheel the game has no file for.** Its file is written whole: `wheel.json` with
+  the saved bindings in it, every control under the input layer's name, `invert` and
+  the learnt rest kept.
+- The read happens when `controls.json` says `"version": 1`. It is first copied to
+  `controls-v1.json`, then written back as version 2 without its `keyboard` and
+  `devices` sections. Its response curves, wheel settings and force settings stay in
+  it and are read as today, before a file's own, until the stage that moves each into
+  its device's `settings`. A player's file that is already there is left as it is.
 
 ## Where the words come from
 
@@ -544,8 +592,9 @@ One function, `controls::name(function, seat)`:
 1. the seat's device in use: the one of its devices with the latest deliberate input
    (a press, or an axis moved clearly: `wheel::Device::last_input` holds this for
    controllers and wheels today);
-2. that device's file with the player's changes: the function's controls, each by its
-   `name`; a keyboard key by its cap, as `keymap::bind_text` does;
+2. the file in use for that device, the player's own or the game's: the function's
+   controls, each by its `name`; a keyboard key by its cap, as `keymap::bind_text`
+   does;
 3. the answer is a control ("L3", "K or E"), a menu row ("Start the run") or nothing.
 
 **"Start a timed run", stopped in the start box** (`course_run::ready_hint`). The
@@ -591,10 +640,13 @@ written in the card's layout. The card's closing line and the name card's line
 ("Enter or A: OK") are sentences over `name(accept)` and `name(back)`.
 
 **The tabs.** The Keyboard tab's groups and row titles are the table's. The Controller
-tab lists each connected device by its file's name; a function's row shows its title,
-the control's name ("L3"), a mark where the player changed it, and **Reset to
-profile**. Its list of live inputs shows each control's name beside its source. A
-capture binds on the device that answered it, as today.
+tab lists each connected device by its file's name, and says whether the file is the
+game's or the player's; a function's row shows its title, the control's name ("L3")
+and a mark where the player's file differs from the game's; **Reset to profile** and
+the note on a newer file are there. Its list of live inputs shows each control's name
+beside its source. A capture binds on the device that answered it, as today. When the
+control for `start_run` is set on a wheel whose `accept` is empty, the tab sets
+`accept` to it as well and shows it, so a wheel bound by hand answers cards as today.
 
 ## Players and devices
 
@@ -603,12 +655,11 @@ screen survey of 21 December 2026:
 
 - **A device** is a kind, a model (its file, found by ids or name) and an instance:
   the connected device as the input layer hands it over for the session. Two
-  controllers of one model share a file and a player's changes, and are two
-  instances. The ids are stored at connect.
-- **Wheel or controller.** A device is a wheel when a wheel file fits it or it has
-  saved wheel bindings; otherwise it is a controller. A device named like a wheel,
-  with neither, stands back as a controller while a real one is there
-  (`wheel::pick_pad`, as today).
+  controllers of one model share a file and are two instances. The ids are stored at connect.
+- **Wheel or controller.** A device is a wheel when its file binds `steer`: the
+  game's file for it, or the player's. Otherwise it is a controller. A device that
+  fits only `wheel.json`, which binds nothing that drives, is read as a controller,
+  and stands back while another controller is there (`wheel::pick_pad`, as today).
 - **Reading is per device.** `read(device) -> values` gives each function's value from
   that device's bindings. Nothing in the reading knows of another device.
 - **A seat** owns a set of instances (a wheel and separate pedals are one seat's) and
@@ -631,7 +682,7 @@ screen survey of 21 December 2026:
 - **A keyboard** is one device with one file; a second layout for a second player is a
   second keyboard file.
 - **The touch layer** is one device, owned by one seat.
-- **Settings are the device's**, in its file and the player's changes, by model. Today
+- **Settings are the device's**, in its file, by model. Today
   the stick's curves and flick steering are one setting for every controller, and the
   wheel's rotation one for every wheel; each moves with its device's stage.
 
@@ -644,7 +695,7 @@ buttons come from one library and the force goes to another.
 
 ## Approaches considered
 
-- **A table of functions in code, devices as files with layers** (taken). The
+- **A table of functions in code, devices as whole files** (taken). The
   functions are the game's and change with its code, as cars and challenges do;
   devices are found in the world, tried, corrected and shared, which is what files are
   for and what the wheel plan decided.
@@ -667,46 +718,44 @@ gestures and chords beyond `Mod`; split screen itself.
 Each stage ends with its own targeted checks; the full list runs once before review.
 The self-test prints the same lines throughout: it drives without input devices.
 
-Until its own stage a device answers through the same interface from the code it has:
-the keyboard from `keymap` and its fixed keys (Enter and Esc on a card among them),
-the touch layer from `touch` and `touch_menu`, a wheel from its saved bindings.
+From the first stage on the code reads bindings from files only, for all four kinds of
+device. That makes the first stage the large one; inside it the work goes device by
+device, and it merges as one.
 
-1. **One reading path.** The function table; the file form with its layers and its
-   check; `controller.json` and its touch-layer file, read in place of the 26 lines
-   that name a button; devices read one by one and merged by one seat under the rules
-   above. *The player sees:* nothing: same behaviour, words, pictures and saved file.
-   *Tests:* the table's own (keys unique, the 26 keys of today unchanged, words
-   present); the controller's file does, button by button and mode by mode, what the
-   code did; `input.rs`'s tests keep every case and every expected value, with only the
-   way a case sets up its devices adapted, and that diff is reviewed for it.
-2. **The wheel's file; names in the player's hands.** `g29.json`, `g29-mac.json`,
-   `g29-linux.json`; the player's file in its new form for wheels; `name(function,
-   seat)`, and through it the hints, the help card's device section and the Controller
-   tab. *The player sees:* a G29 works its buttons when plugged in; "L3 to start" with
-   the wheel, "d-pad down to start" with a controller; rim names in the tab; Reset to
-   profile; the status line names the device in use (today a connected controller
-   counts as in use); on the name card cross confirms and circle keeps the name (L3
-   confirmed); on Linux a G29 that was never bound gets the agreed table, which moves
-   its handbrake from cross to square and its camera from options to triangle (by the
-   kernel's button order, not pressed); a new
-   help card picture. *Tests:* every built-in file loads and is consistent; the saved
-   wheel of 21 December reads as shown above; one changed function leaves the others;
-   each hint for each device.
-3. **The controller, rebindable.** Controllers in the Controller tab; the player's
-   changes saved by model; the stick's deadzone, curves and flick as the controller's
-   settings. *The player sees:* a controller can be rebound, and its hints and help
-   section follow. *Tests:* a rebound button moves its hint and its help row; today's
-   saved curves and flick read as the controller's changes.
-4. **The keyboard's file.** `keyboard.json` and the browser's; the panel, replay and
-   globe keys through the table; the saved keyboard reduced to changes; the whole help
-   card from the table. *The player sees:* the keys as they are; a saved file that
-   holds only their changes; with the touch layer on a computer, Enter and Esc work
-   its menu (today Esc quits there). *Tests:* `keymap.rs`'s tests keep every case and expected
-   value on the file's defaults; a saved file of today gives the same keys.
-5. **The touch layer's file.** `touch.json`: words, bindings, menu rows, the replay
-   bar's two buttons. *The player sees:* nothing new. *Tests:* the layout's and the
-   menu's tests keep their cases; the overlay and the menu rendered offscreen match
-   today's pictures.
+1. **Every binding in a file, one reading path.** The function table; the file form
+   and its check; `keyboard.json`, `controller.json`, `touch.json`, `wheel.json`,
+   `g29-mac.json`, `g29-linux.json`; the player's own files, whole, with today's
+   `controls.json` read once; devices read one by one and merged by one seat under the
+   rules above; the panel, replay and globe keys, the touch controls and the touch
+   menu's rows all through the table. *The player sees:* at the keyboard, a controller
+   and the touch layer, the game as it is. A G29 with nothing saved works its buttons
+   when plugged in, by the agreed table; on Linux that moves its handbrake from cross
+   to square and its camera from options to triangle (by the kernel's button order,
+   not pressed). On the name card a G29's cross confirms and circle keeps the name.
+   Saved bindings are now files in `controls/` and `wheels/`, and `controls-v1.json`
+   is the old file. The sentences of the hints and the help card still carry their
+   control names in their own text until stage 2. *Tests:* the table's own (keys
+   unique, the 26 keys of today unchanged, words present); each of the game's files
+   does, control by control and mode by mode, what the code did; `input.rs`'s,
+   `keymap.rs`'s and the touch layer's tests keep every case and every expected value,
+   with only the way a case sets up its devices adapted, and that diff is reviewed for
+   it; a saved file of today gives the same bindings, the saved wheel of 21 December
+   as shown above; no key, button or axis is read by name outside the input layer
+   (`keymap.rs`'s modifiers, `ios_pad.rs`, text editing), a search kept as a test.
+2. **Names in the player's hands.** `name(function, seat)`, and through it the hints,
+   the whole help card and the tabs; Reset to profile and the note on a newer file.
+   *The player sees:* "L3 to start" with the wheel, "d-pad down to start" with a
+   controller; rim names in the tab; the status line names the device in use (today a
+   connected controller counts as in use); a new help card picture. *Tests:* each
+   hint for each device; the help card's sections from each file; one changed
+   function leaves the others; a file older than the game's is noticed, taken or
+   kept; no control is named in a sentence's own text (the search of stage 1,
+   widened).
+3. **The controller, rebindable.** Controllers in the Controller tab, with capture,
+   their own file when changed, and the stick's deadzone, curves and flick as the
+   file's settings. *The player sees:* a controller can be rebound, and its hints and
+   help section follow. *Tests:* a rebound button moves its hint and its help row;
+   today's saved curves and flick arrive in the controller's file.
 
 ### Sizes
 
@@ -717,36 +766,45 @@ Counted on main: what each stage takes over.
 | 1 | `gather_input`'s device reading, `input.rs:95-262` | 168 |
 | 1 | the controller's and the wheel's part of the name card, `name_prompt.rs:324-373` | 50 |
 | 1 | `PadMenu::read`, `touch_menu.rs:273-293` | 21 |
-| 1 | the setup of the cases in `input.rs`'s tests (756 lines of tests) | not counted |
-| 2 | `wheel::Func` and the saved wheel form, `wheel.rs:90-190, 288-367, 654-674` | 202 |
+| 1 | `Action`, its keys, titles, defaults, groups, `keymap.rs:175-426` | 252 |
+| 1 | the keyboard's saved form, `keymap.rs:1076-1170` | 95 |
+| 1 | `wheel::Func` and the saved wheel form, `wheel.rs:90-190, 288-367, 654-674` | 202 |
+| 1 | fixed keys read directly: telemetry 11, globe 6, drawer 3, input 2, snapshot 1 | 23 |
+| 1 | `touch::Control`, `Button`, `touch_menu::MenuItem`, their words and rows | 12 + 12 kinds |
+| 1 | the setup of the cases in the tests of `input.rs` (756 lines), `keymap.rs` (470), `touch.rs` (872), `touch_menu.rs` (721) | not counted |
 | 2 | places that put a control's name into a sentence | 20 places |
-| 2 | `help.rs` `GAMEPAD`, `IOS_PAD`, `WHEEL` | 49 |
+| 2 | `help.rs`: 70 rows in 9 sections, 45 of them literal | 70 rows |
 | 3 | the Controller tab's rows for a wheel, opened to controllers, `drawer.rs:1408-1685` | 278 |
-| 4 | `Action`, its keys, titles, defaults, groups, `keymap.rs:175-426` | 252 |
-| 4 | fixed keys read directly: telemetry 11, globe 6, drawer 3, input 2, snapshot 1 | 23 |
-| 5 | `Control`, `Button`, `MenuItem`, their words and rows | 12 + 12 kinds |
 
-The files written out above are the data: 59, 3, 55, 3, 55, 34 and 52 lines between their fences.
+The files written out above are the data: 65, 60, 60, 18 and 62 lines between their fences.
 
 New code is not counted, because it is not written. Two existing modules do a
 comparable job for one device each and give its order: `keymap.rs` 1162 lines of code
 and 470 of tests (a list, defaults, saved form, names, conflicts), `wheel.rs` 1072 and
-483 (devices, bindings, capture, saved form). Stage 1 carries the most new code: the
-function table (62 rows), the file form, reading and merging; each later stage mostly
-moves what exists onto it. Each stage's plan counts its own tasks before it starts,
-and that count is reported with it.
+483 (devices, bindings, capture, saved form). Stage 1 carries nearly all the new code
+(the table's 68 rows, the file form, reading, merging, the one-time read) and touches
+the tests of four modules; stages 2 and 3 build on it. Each stage's plan counts its
+own tasks before it starts, and that count is reported with it.
 
 ## Open
 
-- Share and options on the Mac: pressed once with `--pad-debug` before `g29-mac.json`
-  ships (two of thirteen button defaults rest on them). The same for every source of
-  `g29-linux.json` beyond the five the code has today.
+- **What differs per system or mode: inside the file, or a file each.** Drawn here:
+  `variants` inside the one file (the browser's two keys, Start on the touch layer),
+  so each device has one whole file. The other way is a whole file per case
+  (`keyboard-web.json`, 60 lines for two keys' difference), kept in step by a test.
+  Recommended: `variants`.
+- **A newer game's file against a player's own.** Drawn here: the tab says so, lists
+  what differs and offers to take it or keep one's own. The other way is to say
+  nothing and leave Reset to profile. Recommended: say so.
+- Share and options on the Mac: pressed once with `--pad-debug` before stage 1 ships
+  `g29-mac.json` (two of thirteen button defaults rest on them). The same for every
+  source of `g29-linux.json` beyond those the code has today.
 - Whether the hint at the keyboard keeps naming a connected controller too ("Y /
   d-pad down to start", as today) or only the device in use ("Y to start").
-- The order of stages 3 to 5.
+  Recommended: the device in use.
 
 ## The branch `wheel-rim-names`
 
-Commit 2c0d5d3 stays as the build to try the wheel's buttons with. Stage 2 takes from
-it the rim's names and the agreed table, as the files above, and its words for the
+Commit 2c0d5d3 stays as the build to try the wheel's buttons with. Stage 1 takes from
+it the rim's names and the agreed table, as the file above, and its words for the
 manual; its code is not merged.
