@@ -115,6 +115,8 @@ struct Run {
     /// Worst wheel surface met off the paving (for the report), where.
     off_what: String,
     finished: bool,
+    /// Given up at the wall-clock limit (`VILLAGE_WALL_S`).
+    gave_up: bool,
     v_mean: f64,
     v_min_set: f64,
     /// Reversing manoeuvres (multi-point turns).
@@ -413,6 +415,19 @@ fn drive(road: &Arc<RoadScene>, layout: &Layout, sim: &mut Sim, name: &str, path
     // (the goal: a pose from which some steering drives 2 m on, free, along the path:
     // ending within 1.8 m of it, heading along it, further on)
     let strict = std::cell::Cell::new(true);
+    // (`VILLAGE_WALL_S=N`: a drive is given up, unfinished, after N s of wall-clock time,
+    // checked every tick and inside the manoeuvre's beam search; a lane too narrow for the
+    // car can keep the planner searching for an hour)
+    let deadline = match std::env::var("VILLAGE_WALL_S") {
+        Ok(v) => match v.parse::<f64>() {
+            Ok(w) if w.is_finite() && w > 0.0 => {
+                Some(std::time::Instant::now() + std::time::Duration::from_secs_f64(w))
+            }
+            _ => panic!("VILLAGE_WALL_S={v:?}: a number of seconds above 0"),
+        },
+        Err(_) => None,
+    };
+    let past = |d: Option<std::time::Instant>| d.is_some_and(|d| std::time::Instant::now() > d);
 
     let goal_at = |p: Pose, i: usize| {
         let (_, j, d, he) = pursue(p, i);
@@ -454,6 +469,9 @@ fn drive(road: &Arc<RoadScene>, layout: &Layout, sim: &mut Sim, name: &str, path
             };
             let mut next: Vec<(f64, Pose, Vec<(f64, f64, f64)>)> = Vec::new();
             for (p, segs) in &beam {
+                if past(deadline) {
+                    return None;
+                }
                 for st in [-1.0, -0.5, 0.0, 0.5, 1.0] {
                     let kap = kap_of(st);
                     let mut len = 0.0;
@@ -626,6 +644,10 @@ fn drive(road: &Arc<RoadScene>, layout: &Layout, sim: &mut Sim, name: &str, path
     // (each manoeuvre gives 20 s more, each leg of it 15 s)
     while sim.car.time() - t0 < (t_max + 20.0 * manoeuvres as f64 + 15.0 * legs as f64).min(1200.0)
     {
+        if past(deadline) {
+            run.gave_up = true;
+            break;
+        }
         let cg = sim.car.cg_position();
         // Progress: the nearest path point a little ahead of the last.
         let mut best = (f64::INFINITY, i);
@@ -906,6 +928,8 @@ fn drive(road: &Arc<RoadScene>, layout: &Layout, sim: &mut Sim, name: &str, path
             }
         }
         if stuck {
+            // (the planner's search ended at the wall-clock limit: given up, not stuck)
+            run.gave_up |= past(deadline);
             break;
         }
         if trace && mode != last_mode {
@@ -1274,7 +1298,17 @@ fn plans(road: &RoadScene) -> Vec<(String, Path)> {
 }
 
 fn run_all(only: Option<&str>) -> Option<Vec<Run>> {
-    let road = match scene::road(SceneId::TusaCefalu) {
+    run_scene(SceneId::TusaCefalu, only, &|_| true)
+}
+
+/// Every street drive of scene `id` whose path `keep` takes, run on as many threads as
+/// there are cores (up to 10).
+fn run_scene(
+    id: SceneId,
+    only: Option<&str>,
+    keep: &(dyn Fn(&Path) -> bool + Sync),
+) -> Option<Vec<Run>> {
+    let road = match scene::road(id) {
         Ok(r) => r,
         Err(e) => {
             eprintln!("{e}: village drives skipped");
@@ -1288,7 +1322,7 @@ fn run_all(only: Option<&str>) -> Option<Vec<Run>> {
     let layout = Layout::road_scene(&road);
     let plans: Vec<(String, Path)> = plans(&road)
         .into_iter()
-        .filter(|(n, _)| only.is_none_or(|o| n.contains(o)))
+        .filter(|(n, p)| only.is_none_or(|o| n.contains(o)) && keep(p))
         .collect();
     let threads = std::thread::available_parallelism()
         .map_or(4, |n| n.get())
@@ -1299,7 +1333,7 @@ fn run_all(only: Option<&str>) -> Option<Vec<Run>> {
         for _ in 0..threads {
             sc.spawn(|| {
                 let mut sim = Sim::new();
-                sim.set_scene(SceneId::TusaCefalu).expect("road scene");
+                sim.set_scene(id).expect("road scene");
                 loop {
                     let k = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                     let Some((name, path)) = plans.get(k) else {
@@ -1344,7 +1378,13 @@ fn report(runs: &[Run]) -> usize {
             r.off,
             r.under,
             r.faults,
-            if r.finished { "" } else { "NOT FINISHED " },
+            if r.finished {
+                ""
+            } else if r.gave_up {
+                "GAVE UP (VILLAGE_WALL_S) "
+            } else {
+                "NOT FINISHED "
+            },
             r.off_what
         );
     }
@@ -1587,6 +1627,62 @@ fn village_every_street_both_ways() {
         report(&runs),
         0,
         "village drives with contact, off the paving, underbody contact or faults"
+    );
+}
+
+/// Every street of a scene near one of its places end to end in both directions: the
+/// drives whose path comes within `VILLAGE_RADIUS` metres (default 800) of the place named
+/// `VILLAGE_NEAR`, in the scene `VILLAGE_SCENE` (a scene key) read from `M7_SCENES`. For a
+/// world area's streets, its world bake (`m7-bake --world AREA`, the file the world's tiles
+/// are cut from) under the name of its scene. Without `VILLAGE_SCENE` and `VILLAGE_NEAR` it
+/// says so and passes; with one of them, or a value it cannot use, or no such scene, place
+/// or street, it fails.
+///
+///     VILLAGE_SCENE=KEY VILLAGE_NEAR=PLACE cargo test --release -p m7-app village_near_a_place -- --ignored --nocapture
+#[test]
+#[ignore]
+fn village_near_a_place_every_street_both_ways() {
+    let only = std::env::var("VILLAGE_ONLY").ok();
+    let (scene_key, place) = (
+        std::env::var("VILLAGE_SCENE").ok(),
+        std::env::var("VILLAGE_NEAR").ok(),
+    );
+    let (scene_key, place) = match (scene_key, place) {
+        (None, None) => {
+            eprintln!(
+                "VILLAGE_SCENE (a scene key) and VILLAGE_NEAR (a place's name) not set: skipped"
+            );
+            return;
+        }
+        (Some(k), Some(p)) => (k, p),
+        _ => panic!("VILLAGE_SCENE and VILLAGE_NEAR go together"),
+    };
+    let id = SceneId::parse(&scene_key)
+        .unwrap_or_else(|| panic!("VILLAGE_SCENE={scene_key:?}: not a scene key"));
+    let radius: f64 = match std::env::var("VILLAGE_RADIUS") {
+        Ok(v) => match v.parse::<f64>() {
+            Ok(r) if r.is_finite() && r > 0.0 => r,
+            _ => panic!("VILLAGE_RADIUS={v:?}: a distance in metres above 0"),
+        },
+        Err(_) => 800.0,
+    };
+    let road = scene::road(id).unwrap_or_else(|e| panic!("{}: {e}", id.key()));
+    let centre = match road.scene.places.iter().find(|p| p.name == place) {
+        Some(p) => p.p,
+        None => panic!("no place {place:?} in {}", id.key()),
+    };
+    let near = |p: &Path| {
+        p.pts
+            .iter()
+            .any(|q| (q[0] - centre[0]).hypot(q[1] - centre[1]) < radius)
+    };
+    let runs = run_scene(id, only.as_deref(), &near)
+        .unwrap_or_else(|| panic!("{}: no streets in the scene", id.key()));
+    assert!(!runs.is_empty(), "no streets within {radius} m of {place}");
+    assert_eq!(
+        report(&runs),
+        0,
+        "street drives with contact, off the paving, underbody contact or faults"
     );
 }
 

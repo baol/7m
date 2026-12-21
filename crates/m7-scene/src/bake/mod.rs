@@ -25,6 +25,7 @@ pub mod panorama;
 pub mod railway;
 pub mod region;
 pub mod road;
+pub mod room;
 pub mod spec;
 pub mod street;
 pub mod steep;
@@ -623,6 +624,38 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
     };
     let named: Vec<u64> = spec.streets.iter().copied().chain(made_up.iter().map(|w| w.id)).collect();
     ways.extend(made_up);
+    // The pedestrian ways of the areas that drive them (`spec::Area::pedestrian`), opened to
+    // motor vehicles before anything reads the streets.
+    let opened: Vec<(&str, usize, f64)> = spec
+        .areas
+        .iter()
+        .filter(|a| a.pedestrian)
+        .map(|a| {
+            let shape = area_shape(&ways, &frame, a);
+            let (n, len) = network::open_pedestrian(&mut ways, &|p| shape.contains(p));
+            (a.name, n, len)
+        })
+        .collect();
+    // Room for a car between the houses of the areas that ask for it (`spec::Area::room`):
+    // their footprints kept the street builder's clearance from the driven streets.
+    let rooms: Vec<(&str, room::Room)> = spec
+        .areas
+        .iter()
+        .filter(|a| a.room)
+        .map(|a| {
+            let shape = area_shape(&ways, &frame, a);
+            let streets: Vec<Vec<P2>> = ways
+                .iter()
+                .filter(|w| (network::is_street(w) || w.tag("highway").is_some_and(network::is_link_class)) && w.tag("area").is_none() && w.pts.iter().any(|p| shape.contains(*p)))
+                // (a street mapped as a tunnel or covered passes under its house as the map
+                // has it: the baker builds it so)
+                .filter(|w| w.tag("tunnel").is_none_or(|t| t == "no") && w.tag("covered").is_none_or(|t| t == "no"))
+                .map(|w| w.pts.clone())
+                .collect();
+            let clear = street::MIN_HALF + street::VERGE + street::FACADE_GAP;
+            (a.name, room::make_room(&mut ways, &streets, &|p| shape.contains(p), clear))
+        })
+        .collect();
     // A region bake: the route made from every way (as in the full bake), then the inputs
     // cut to the region and its margin.
     let (early_route, grid_at) = match &region {
@@ -667,6 +700,18 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
     let (ortho, ortho_note) = input::Ortho::open(dir, &frame, &m, &ortho_cache_name, region.as_ref().map(|r| r.bbox), &o.ortho)?;
     eprintln!("m7-bake: {ortho_note}");
     let mut report = Vec::new();
+    for (name, n, len) in &opened {
+        report.push(format!("drivable area {name}: its pedestrian ways are streets: {n} OSM ways ({len:.0} m) opened to motor vehicles"));
+    }
+    for (name, r) in &rooms {
+        report.push(format!(
+            "drivable area {name}: room made for a car: {} footprints trimmed and kept ({} of them in pieces), {} left out (under 3 m2 left), {} with a street wholly inside and {} the subtraction could not take kept as they were; {:.0} m2 of floor taken; {} barrier lines cut ({:.0} m)",
+            r.trimmed, r.split, r.removed, r.enclosed, r.failed, r.area, r.barriers, r.barrier_m
+        ));
+        for (id, c) in &r.splits {
+            report.push(format!("  left in pieces: building {id} at ({:.0}, {:.0})", c[0], c[1]));
+        }
+    }
     if let Some(r) = &region {
         report.push(format!(
             "REGION BAKE of {} (not the full scene): x {:.0}..{:.0}, z {:.0}..{:.0}; inputs cut {:.0} m beyond it, roads {:.0} m beyond it",

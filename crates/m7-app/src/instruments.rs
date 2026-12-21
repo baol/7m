@@ -4,9 +4,11 @@
 //! horizon shows the car's pitch and roll.
 //!
 //! The clock: drag on its face to turn the hands (a turn is 12 hours, in the sky's
-//! 15-minute steps; past midnight the date moves with them), the wheel over the face moves
-//! 15 minutes a notch; click the date's left or right half, or the wheel over it, for a day
-//! back or on. It is Rome time, as the sky's. Not in builds with the painted sky only (the
+//! 5-minute steps; past midnight the date moves with them), the wheel over the face moves
+//! 5 minutes a notch; click the date's left or right half, or the wheel over it, for a day
+//! back or on; right-click goes back to the computer's clock and date. The pointer over it
+//! lights its rim (and the date, over the date), changes the cursor (`dash::hud_cursor`) and shows what it does in a line above it; while
+//! the hands turn, that line shows the date and time set. It is Rome time, as the sky's. Not in builds with the painted sky only (the
 //! browser and the iPad), where the time has nothing to move.
 //!
 //! The inclinometer shows the body's attitude against the true vertical (the chassis pose),
@@ -24,16 +26,21 @@ pub struct InstrumentsPlugin;
 
 impl Plugin for InstrumentsPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, clock_input.before(crate::Stage::Camera))
+        app.init_resource::<ClockHover>()
+            .add_systems(Update, clock_input.before(crate::Stage::Camera))
             .add_systems(
                 Update,
-                (update_clock, update_incline).in_set(crate::Stage::Hud),
+                (update_clock, update_incline, show_hover).in_set(crate::Stage::Hud),
             );
     }
 }
 
 /// The face's inside radius [px] (the rim is 3 px).
 const R: f32 = (DIAL - 6.0) * 0.5;
+/// The hint's width over the clock [px].
+const HINT_W: f32 = 280.0;
+/// The rim's colour under the pointer.
+const RIM_LIT: Color = Color::srgb(1.0, 0.72, 0.35);
 /// The inclinometer ball's radius [px].
 const BALL_R: f32 = 62.0;
 /// The ball's pitch scale [px per degree] (an estimate: 40 degrees reach near its edge).
@@ -46,6 +53,38 @@ const GROUND: Color = Color::srgb(0.17, 0.13, 0.10);
 
 #[derive(Component)]
 struct ClockFace;
+/// A round black button at a corner of the clock's square: NOW, or a knob for the
+/// hour, the day or the month (the wheel over it, or a drag up or down, steps it).
+#[derive(Component, Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ClockKey {
+    Now,
+    Hour,
+    Day,
+    Month,
+}
+
+impl ClockKey {
+    /// Clockwise from the top left: H, D, M, NOW.
+    pub const ALL: [ClockKey; 4] = [ClockKey::Hour, ClockKey::Day, ClockKey::Month, ClockKey::Now];
+
+    fn label(self) -> &'static str {
+        match self {
+            ClockKey::Now => "NOW",
+            ClockKey::Hour => "H",
+            ClockKey::Day => "D",
+            ClockKey::Month => "M",
+        }
+    }
+}
+
+/// The corner buttons' diameter [px].
+const KEY: f32 = 28.0;
+/// A drag over a knob steps it once every this many pixels [px].
+const KEY_DRAG_PX: f32 = 16.0;
+
+/// The line above the clock that says what the pointer can do there (hidden off it).
+#[derive(Component)]
+struct ClockHint;
 #[derive(Component)]
 struct HourHand;
 #[derive(Component)]
@@ -118,6 +157,61 @@ fn spawn_clock(p: &mut ChildSpawnerCommands) {
     let mut face = gauge_face(p);
     face.insert(ClockFace);
     face.with_children(|d| {
+        // The corner buttons, one in each corner of the dial's square, all alike.
+        for (i, k) in ClockKey::ALL.into_iter().enumerate() {
+            let (bottom, left) = (i >= 2, i == 0 || i == 3);
+            let edge = px(-3);
+            d.spawn((
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: if left { edge } else { Val::Auto },
+                    right: if left { Val::Auto } else { edge },
+                    top: if bottom { Val::Auto } else { edge },
+                    bottom: if bottom { edge } else { Val::Auto },
+                    width: px(KEY),
+                    height: px(KEY),
+                    border: UiRect::all(px(2)),
+                    border_radius: BorderRadius::MAX,
+                    justify_content: JustifyContent::Center,
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+                BackgroundColor(FACE),
+                BorderColor::all(crate::hud::RIM),
+                k,
+            ))
+            .with_children(|b| {
+                let size = if k == ClockKey::Now { 9.0 } else { 13.0 };
+                b.spawn(text(k.label(), size, WHITE));
+            });
+        }
+        // The hint, centred over the face and clear of the panel's top.
+        d.spawn((
+            Node {
+                position_type: PositionType::Absolute,
+                bottom: percent(100),
+                left: px(R - HINT_W * 0.5),
+                width: px(HINT_W),
+                margin: UiRect::bottom(px(16)),
+                justify_content: JustifyContent::Center,
+                display: Display::None,
+                ..default()
+            },
+            ClockHint,
+        ))
+        .with_children(|h| {
+            h.spawn((
+                Node {
+                    padding: UiRect::axes(px(8), px(4)),
+                    border_radius: BorderRadius::all(px(6)),
+                    ..default()
+                },
+                BackgroundColor(crate::hud::PANEL),
+            ))
+            .with_children(|b| {
+                b.spawn((text("", 12.0, WHITE), TextLayout::justify(Justify::Center)));
+            });
+        });
         // The minute track: 60 marks, the hours longer.
         for k in 0..60 {
             let hour = k % 5 == 0;
@@ -523,6 +617,25 @@ struct ClockDrag {
     wheel: f32,
     /// A button went down off the clock: the mouse is the view's (an orbit) until released.
     pressed_elsewhere: bool,
+    /// The knob being dragged, and the pointer's height where it last stepped [px].
+    key: Option<(ClockKey, f32)>,
+}
+
+/// A knob dragged from height `y0` to `y` [px, down]: whole steps up (positive) or down
+/// of `per` pixels each, and the height they leave the next step counted from.
+pub fn drag_steps(y0: f32, y: f32, per: f32) -> (i32, f32) {
+    let n = ((y0 - y) / per).trunc();
+    (n as i32, y0 - n * per)
+}
+
+/// A knob stepped `n` times (NOW: back to the computer's clock and date).
+fn step_key(clock: &mut SkyClock, k: ClockKey, n: i32) {
+    match k {
+        ClockKey::Now => clock.reset(),
+        ClockKey::Hour => clock.nudge(SHIFT_STEP_MIN * n),
+        ClockKey::Day => clock.step_day(n),
+        ClockKey::Month => clock.step_month(n, now_unix()),
+    }
 }
 
 /// The pointer's angle round a centre [deg clockwise from 12] (screen y down).
@@ -538,6 +651,112 @@ pub fn drag_minutes(from: f32, to: f32) -> f32 {
     d * 2.0
 }
 
+/// Where the pointer is on the clock, for the hint, the rim and the cursor.
+#[derive(Resource, Default, Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ClockHover {
+    #[default]
+    Off,
+    Face,
+    Date,
+    /// Its hands are being turned.
+    Turning,
+    /// A corner button (being turned or not).
+    Key(ClockKey),
+}
+
+/// The shown date and time: "21 JUN 2027  14:45".
+fn shown_words(shown: f64) -> String {
+    let (day, h, m) = crate::solar::local_hm(shown);
+    let (d, y) = date_words(day);
+    format!("{d} {y}  {h:02}:{m:02}")
+}
+
+/// The hint's words for where the pointer is (the time set while the hands turn).
+pub fn hint_text(hover: ClockHover, shown: f64) -> String {
+    match hover {
+        ClockHover::Off => String::new(),
+        ClockHover::Face => {
+            "drag the hands to set the time\nwheel: 5 min   right-click: now".into()
+        }
+        ClockHover::Date => {
+            "click left / right: a day back / on\nwheel: day by day   right-click: now".into()
+        }
+        ClockHover::Turning => shown_words(shown),
+        ClockHover::Key(ClockKey::Now) => {
+            "back to the computer's clock and date\n(a run with --time: back to that time)".into()
+        }
+        ClockHover::Key(k) => {
+            let unit = match k {
+                ClockKey::Hour => "time, 5 min a step",
+                ClockKey::Day => "day",
+                _ => "month",
+            };
+            format!("{unit}: wheel, or drag up / down\n{}", shown_words(shown))
+        }
+    }
+}
+
+/// The rim lit, the hint shown and the cursor changed while the pointer is on the clock.
+#[allow(clippy::too_many_arguments)]
+fn show_hover(
+    hover: Res<ClockHover>,
+    clock: Option<Res<SkyClock>>,
+    mut rim: Query<&mut BorderColor, With<ClockFace>>,
+    mut keys: Query<(&ClockKey, &mut BorderColor), Without<ClockFace>>,
+    mut date: Query<&mut TextColor, With<DateText>>,
+    mut hint: Query<(&mut Node, &Children), With<ClockHint>>,
+    children: Query<&Children>,
+    mut texts: Query<&mut Text>,
+    mut last: Local<ClockHover>,
+) {
+    let h = *hover;
+    let shown = clock.map(|c| c.shown(now_unix())).unwrap_or(0.0);
+    for (mut n, kids) in &mut hint {
+        let d = if h == ClockHover::Off {
+            Display::None
+        } else {
+            Display::Flex
+        };
+        if n.display != d {
+            n.display = d;
+        }
+        let words = hint_text(h, shown);
+        for bg in kids.iter() {
+            for t in children.get(bg).into_iter().flat_map(|c| c.iter()) {
+                if let Ok(mut x) = texts.get_mut(t) {
+                    if x.0 != words {
+                        x.0 = words.clone();
+                    }
+                }
+            }
+        }
+    }
+    if *last == h {
+        return;
+    }
+    *last = h;
+    let c = if h == ClockHover::Off {
+        crate::hud::RIM
+    } else {
+        RIM_LIT
+    };
+    for mut b in &mut rim {
+        *b = BorderColor::all(c);
+    }
+    for (k, mut b) in &mut keys {
+        let lit = h == ClockHover::Key(*k);
+        *b = BorderColor::all(if lit { RIM_LIT } else { crate::hud::RIM });
+    }
+    let d = if h == ClockHover::Date {
+        RIM_LIT
+    } else {
+        WHITE
+    };
+    for mut t in &mut date {
+        t.0 = d;
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn clock_input(
     windows: Query<&Window, With<bevy::window::PrimaryWindow>>,
@@ -545,19 +764,58 @@ fn clock_input(
     scroll: Res<AccumulatedMouseScroll>,
     face: Query<(&ComputedNode, &UiGlobalTransform, &InheritedVisibility), With<ClockFace>>,
     date: Query<(&ComputedNode, &UiGlobalTransform), With<DateText>>,
+    keys: Query<(&ClockKey, &ComputedNode, &UiGlobalTransform)>,
     clock: Option<ResMut<SkyClock>>,
     flags: Res<crate::UiFlags>,
     mut cap: ResMut<crate::UiCapture>,
     offscreen: Option<Res<crate::camera::OffscreenTarget>>,
+    mut hover: ResMut<ClockHover>,
     mut st: Local<ClockDrag>,
+) {
+    let was = *hover;
+    let mut now = ClockHover::Off;
+    clock_pointer(
+        &windows,
+        &buttons,
+        &scroll,
+        &face,
+        &date,
+        &keys,
+        clock,
+        &flags,
+        &mut cap,
+        offscreen.is_some(),
+        &mut st,
+        &mut now,
+    );
+    if now != was {
+        *hover = now;
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn clock_pointer(
+    windows: &Query<&Window, With<bevy::window::PrimaryWindow>>,
+    buttons: &ButtonInput<MouseButton>,
+    scroll: &AccumulatedMouseScroll,
+    face: &Query<(&ComputedNode, &UiGlobalTransform, &InheritedVisibility), With<ClockFace>>,
+    date: &Query<(&ComputedNode, &UiGlobalTransform), With<DateText>>,
+    keys: &Query<(&ClockKey, &ComputedNode, &UiGlobalTransform)>,
+    clock: Option<ResMut<SkyClock>>,
+    flags: &crate::UiFlags,
+    cap: &mut crate::UiCapture,
+    offscreen: bool,
+    st: &mut ClockDrag,
+    hover: &mut ClockHover,
 ) {
     let Some(mut clock) = clock else { return };
     let held = buttons.pressed(MouseButton::Left);
-    if !held && st.last.is_some() {
+    if !held && (st.last.is_some() || st.key.is_some()) {
         // A drag ends: its time is saved once.
         clock.hold_saves(false);
     }
     if !held {
+        st.key = None;
         st.last = None;
         st.acc = 0.0;
     }
@@ -569,8 +827,8 @@ fn clock_input(
     let (Ok(window), Ok((node, tr, seen))) = (windows.single(), face.single()) else {
         return;
     };
-    if offscreen.is_some() || flags.frozen || !seen.get() || node.size().x <= 0.0 {
-        if st.last.take().is_some() {
+    if offscreen || flags.frozen || !seen.get() || node.size().x <= 0.0 {
+        if st.last.take().is_some() | st.key.take().is_some() {
             clock.hold_saves(false);
         }
         return;
@@ -580,17 +838,59 @@ fn clock_input(
     };
     // (In physical pixels, as the UI's layout.)
     let centre = tr.translation;
-    let over = at.distance(centre) <= node.size().x * 0.5;
+    let key = keys
+        .iter()
+        .find(|(_, n, t)| at.distance(t.translation) <= n.size().x * 0.5 + 1.0)
+        .map(|(k, _, _)| *k);
+    let over = key.is_some() || at.distance(centre) <= node.size().x * 0.5;
     if buttons.any_just_pressed([MouseButton::Left, MouseButton::Right]) && !over {
         // A drag begun on the view (an orbit) keeps the mouse while it crosses the clock.
         st.pressed_elsewhere = true;
     }
-    if st.last.is_none() && (!over || cap.pointer || st.pressed_elsewhere) {
+    let busy = st.last.is_some() || st.key.is_some();
+    if !busy && (!over || cap.pointer || st.pressed_elsewhere) {
         st.wheel = 0.0;
         return;
     }
     // The camera leaves the pointer to the clock while it is over it or turning it.
     cap.pointer = true;
+    // A corner button: NOW on a click; a knob dragged up or down, or the wheel over it.
+    if let Some((k, y0)) = st.key {
+        let (n, y) = drag_steps(y0, at.y, KEY_DRAG_PX * window.scale_factor());
+        if n != 0 {
+            step_key(&mut clock, k, n);
+            st.key = Some((k, y));
+        }
+        *hover = ClockHover::Key(k);
+        st.wheel = 0.0;
+        return;
+    }
+    if let (Some(k), true) = (key, st.last.is_none()) {
+        if buttons.just_pressed(MouseButton::Right) {
+            clock.reset();
+        }
+        if buttons.just_pressed(MouseButton::Left) {
+            if k == ClockKey::Now {
+                clock.reset();
+            } else {
+                st.key = Some((k, at.y));
+                clock.hold_saves(true);
+            }
+        }
+        *hover = ClockHover::Key(k);
+        st.wheel += match scroll.unit {
+            MouseScrollUnit::Line => scroll.delta.y,
+            MouseScrollUnit::Pixel => scroll.delta.y / 40.0,
+        };
+        let n = st.wheel.trunc();
+        if n != 0.0 {
+            st.wheel -= n;
+            if k != ClockKey::Now {
+                step_key(&mut clock, k, n as i32);
+            }
+        }
+        return;
+    }
     let on_date = date.single().is_ok_and(|(n, t)| {
         let half = n.size() * 0.5 + Vec2::new(12.0, 4.0) * window.scale_factor();
         let d = (at - t.translation).abs();
@@ -600,6 +900,9 @@ fn clock_input(
         .single()
         .map(|(_, t)| t.translation.x)
         .unwrap_or(centre.x);
+    if buttons.just_pressed(MouseButton::Right) {
+        clock.reset();
+    }
     if buttons.just_pressed(MouseButton::Left) {
         if on_date {
             clock.step_day(if at.x < date_x { -1 } else { 1 });
@@ -619,6 +922,13 @@ fn clock_input(
             st.acc -= n * step;
         }
     }
+    *hover = if st.last.is_some() {
+        ClockHover::Turning
+    } else if on_date {
+        ClockHover::Date
+    } else {
+        ClockHover::Face
+    };
     st.wheel += match scroll.unit {
         MouseScrollUnit::Line => scroll.delta.y,
         MouseScrollUnit::Pixel => scroll.delta.y / 40.0,
@@ -648,6 +958,24 @@ mod tests {
             ("21 DEC".to_string(), "2026".to_string())
         );
         assert_eq!(date_words(0).0, "1 JAN");
+    }
+
+    #[test]
+    fn the_hint_says_what_the_pointer_does() {
+        assert_eq!(hint_text(ClockHover::Off, 0.0), "");
+        assert!(hint_text(ClockHover::Face, 0.0).starts_with("drag the hands"));
+        assert!(hint_text(ClockHover::Date, 0.0).contains("a day back / on"));
+        let t = crate::solar::unix_from_local(2027, 6, 21, 14, 45);
+        assert_eq!(hint_text(ClockHover::Turning, t), "21 JUN 2027  14:45");
+    }
+
+    #[test]
+    fn knob_drags_step_per_16_pixels() {
+        assert_eq!(drag_steps(100.0, 90.0, 16.0), (0, 100.0), "not yet a step");
+        assert_eq!(drag_steps(100.0, 60.0, 16.0), (2, 68.0), "up 40: two on, 8 kept");
+        assert_eq!(drag_steps(100.0, 117.0, 16.0), (-1, 116.0), "down: back");
+        // (on a screen of twice the pixels a step is 32)
+        assert_eq!(drag_steps(100.0, 68.0, 32.0), (1, 68.0));
     }
 
     #[test]
