@@ -7,7 +7,7 @@
 
 use super::*;
 use crate::parking::Parked;
-use crate::scenery_view::Look;
+use crate::scenery_view::{centroid, dist, Core, Look, CORE_REACH};
 use m7_scene::format::RoadSample;
 
 /// A difference measured over many points: the largest and where it is, the typical (the
@@ -114,7 +114,7 @@ impl Border {
 
     /// The differences in words.
     pub fn say(&self) -> String {
-        let ground = if self.nodes_meet {
+        let measured = if self.nodes_meet || self.ground.count > 0 {
             format!(
                 "ground {} nodes, as measured {}, {} nodes on one side only; land cover {} nodes differ, {} on one side only",
                 self.ground.say(),
@@ -124,7 +124,13 @@ impl Border {
                 self.cover_one_side
             )
         } else {
-            self.lattice.clone()
+            String::new()
+        };
+        // (the lattices that do not meet said first, what was measured of the others after)
+        let ground = match (self.nodes_meet, measured.is_empty()) {
+            (true, _) => measured,
+            (false, true) => self.lattice.clone(),
+            (false, false) => format!("{}; {measured}", self.lattice),
         };
         let things: Vec<String> = THINGS.iter().zip(self.things).filter(|(_, k)| *k > 0).map(|(w, k)| format!("{k} {w}")).collect();
         format!(
@@ -202,11 +208,11 @@ pub(super) fn nodes(l: &Lattice) -> impl Iterator<Item = (usize, usize, [f64; 2]
     })
 }
 
-/// Whether two lattices lie on the same nodes; else why not.
-fn meet(a: &Lattice, b: &Lattice) -> Result<(), String> {
+/// Whether two lattices of `what` lie on the same nodes; else why not.
+fn meet(what: &str, a: &Lattice, b: &Lattice) -> Result<(), String> {
     let (di, dk) = ((a.x0 - b.x0) / a.cell, (a.z0 - b.z0) / a.cell);
     if a.cell.to_bits() != b.cell.to_bits() || di.fract() != 0.0 || dk.fract() != 0.0 {
-        return Err(format!("the ground's nodes lie elsewhere (a lattice from ({}, {}) every {} m against ({}, {}) every {} m)", a.x0, a.z0, a.cell, b.x0, b.z0, b.cell));
+        return Err(format!("{what}'s nodes lie elsewhere (a lattice from ({}, {}) every {} m against ({}, {}) every {} m)", a.x0, a.z0, a.cell, b.x0, b.z0, b.cell));
     }
     Ok(())
 }
@@ -264,10 +270,13 @@ fn project(ls: &[&[RoadSample]], p: [f64; 2]) -> Option<([f64; 2], f64, [f64; 5]
 }
 
 /// How many of `a` and `b` (each side's keys of the things it holds in the overlap) stand
-/// on one side only.
+/// on one side only, each counted as often as it is held (two like trees on one side, one
+/// on the other: one apart).
 fn apart<T: Ord>(a: impl Iterator<Item = T>, b: impl Iterator<Item = T>) -> usize {
-    let (a, b): (BTreeSet<T>, BTreeSet<T>) = (a.collect(), b.collect());
-    a.symmetric_difference(&b).count()
+    let mut n: BTreeMap<T, i64> = BTreeMap::new();
+    a.for_each(|t| *n.entry(t).or_default() += 1);
+    b.for_each(|t| *n.entry(t).or_default() -= 1);
+    n.values().map(|v| v.unsigned_abs() as usize).sum()
 }
 
 /// How brick `c` (`mine`) and its neighbour `n` (`theirs`) differ where both hold the
@@ -285,17 +294,26 @@ pub(super) fn border(f: &S2Frame, c: Cell, mine: &Held, n: Cell, theirs: &Held) 
     let mut b = Border { nodes_meet: true, ..Border::default() };
     // Ground and land cover, node for node.
     let gm = BRICK_GROUND_MARGIN;
-    match meet(&mine.ground, &theirs.ground).and(meet(&mine.measured, &theirs.measured)) {
+    let mut why = Vec::new();
+    match meet("the ground", &mine.ground, &theirs.ground).and(meet("the measured ground", &mine.measured, &theirs.measured)) {
         Ok(()) => {
             let (d, one) = node_for_node(&mine.ground, &theirs.ground, &|x, z| near(x, z, gm));
             (b.ground, b.ground_one_side) = (Spread::of(d), one);
+            // (the ground is built on the measured heights' nodes, `bricks::join_ground`: its
+            // count of nodes on one side only stands for both)
             b.measured = Spread::of(node_for_node(&mine.measured, &theirs.measured, &|x, z| near(x, z, gm)).0);
-            if meet(&mine.scene.cover.cells, &theirs.scene.cover.cells).is_ok() {
-                let (d, one) = node_for_node(&mine.scene.cover.cells, &theirs.scene.cover.cells, &|x, z| near(x, z, gm));
-                (b.cover, b.cover_one_side) = (d.iter().filter(|v| v.0 != 0.0).count(), one);
-            }
         }
-        Err(why) => (b.nodes_meet, b.lattice) = (false, why),
+        Err(w) => why.push(w),
+    }
+    match meet("the land cover", &mine.scene.cover.cells, &theirs.scene.cover.cells) {
+        Ok(()) => {
+            let (d, one) = node_for_node(&mine.scene.cover.cells, &theirs.scene.cover.cells, &|x, z| near(x, z, gm));
+            (b.cover, b.cover_one_side) = (d.iter().filter(|v| v.0 != 0.0).count(), one);
+        }
+        Err(w) => why.push(w),
+    }
+    if !why.is_empty() {
+        (b.nodes_meet, b.lattice) = (false, why.join("; "));
     }
     // Roads: each side's samples against the other side's road of the same own number,
     // both ways.
@@ -366,19 +384,32 @@ pub(super) fn border(f: &S2Frame, c: Cell, mine: &Held, n: Cell, theirs: &Held) 
     // (a building in the overlap a porch on one side and not on the other)
     let porches = |s: &Held| in_band(s).into_iter().map(|o| o.0).filter(|k| s.look.porches.contains(k)).collect::<Vec<_>>();
     count(apart(porches(x).into_iter(), porches(y).into_iter()));
-    // (the core both sides keep, not the same)
-    count(usize::from(matches!((&x.look.core, &y.look.core), (Some(a), Some(b)) if a != b)));
+    // (the core both sides keep, not the same; or kept by one side only where the other
+    // holds a building within its reach, by which a brick keeps it, `Look::of`)
+    let keeps = |s: &Held, c: &Core| s.scene.buildings.iter().any(|o| o.pts.len() >= 3 && dist(centroid(&o.pts), c.at) <= CORE_REACH);
+    count(usize::from(match (&x.look.core, &y.look.core) {
+        (Some(a), Some(b)) => a != b,
+        (Some(a), None) => keeps(y, a),
+        (None, Some(b)) => keeps(x, b),
+        (None, None) => false,
+    }));
     let walls = |s: &Held| s.scene.walls.iter().filter(|w| meets(&mut w.pts.iter().copied(), m)).map(|w| format!("{w:?}")).collect::<Vec<_>>();
     count(apart(walls(x).into_iter(), walls(y).into_iter()));
-    // (a sign by the name of the place it names, not by its number in the brick's list)
+    // (a town or name sign by the name of the place it names, not by its number in the
+    // brick's list; a no-exit sign by its place and heading alone: its value is the whole
+    // scene's index of its street, which a published brick no longer maps to the street's
+    // own number; every other value as it is)
     let props = |s: &Held| {
+        use m7_scene::format::{prop, Prop};
         s.scene
             .props
             .iter()
             .filter(|p| near(p.p[0], p.p[2], m))
             .map(|p| {
-                let name = s.look.places.iter().find(|(k, _)| p.value >= 0.0 && *k as f32 == p.value).map(|(_, n)| n.clone());
-                format!("{:?} {name:?}", m7_scene::format::Prop { value: if name.is_some() { 0.0 } else { p.value }, ..*p })
+                let named = matches!(p.kind, prop::TOWN_IN | prop::TOWN_OUT | prop::NAME_SIGN) && p.value >= 0.0;
+                let name = named.then(|| s.look.places.iter().find(|(k, _)| *k as f32 == p.value).map(|(_, n)| n.clone())).flatten();
+                let value = if named || p.kind == prop::NO_EXIT { 0.0 } else { p.value };
+                format!("{:?} {name:?}", Prop { value, ..*p })
             })
             .collect::<Vec<_>>()
     };

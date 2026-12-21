@@ -146,11 +146,11 @@ be baked, published, merged or split on its own.
   | Ground as built and as measured (the carving is their difference) | node for node: the largest (and where), the typical (the median); the nodes held on one side only |
   | Land cover | the nodes of another class; the nodes held on one side only |
   | Roads | each side's samples against the other side's road of the same own number, both ways: height and line (largest, where, typical), widths (largest); the roads on one side only; samples moved; samples in place with another number or stations |
-  | Parked vehicles, trees, buildings, walls, props (signs by the place they name), rails, barriers, minor ways, railway, structures (by their road's own number), paved patches, islands, paint, viaducts and portals | compared whole: how many stand on one side only |
+  | Parked vehicles, trees, buildings, walls, props (town and name signs by the place they name, no-exit signs by their place and heading), rails, barriers, minor ways, railway, structures (by their road's own number), paved patches, islands, paint, viaducts and portals | compared whole: how many stand on one side only, each as often as it is held |
   | Parked vehicles against their own brick | each brick's own vehicles as it places them, against the other side's record of them |
-  | Church porches, village core | the buildings in the overlap a porch on one side only; the core both keep, if not the same |
+  | Church porches, village core | the buildings in the overlap a porch on one side only; the core, if not the same, or kept by one side only where the other holds a building within its reach |
 
-  A neighbour that cannot be read is named in the report. The report never stops the
+  Ground or land cover whose nodes do not meet the neighbour's is said so. A neighbour that cannot be read is named in the report. The report never stops the
   bake, and the bricks keep their bytes; it is what the owner reads to decide what to
   bake next. Not measured: the coarse grids (far field, panorama, water cells), which
   each bake writes over the published ones as described below, the parked vehicles'

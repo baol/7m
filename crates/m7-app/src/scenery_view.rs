@@ -1005,9 +1005,15 @@ const HEADLAND_KEEP_R: f64 = 110.0;
 
 /// The farthest from the core's place a house takes anything from it (the taller
 /// houses of `building_details`, 1600 m), with room [m].
-const CORE_REACH: f64 = 1700.0;
+pub(crate) const CORE_REACH: f64 = 1700.0;
 
 impl Core {
+    /// A core at `at` with neither keep nor railway (for tests).
+    #[cfg(test)]
+    pub(crate) fn at(at: P2) -> Core {
+        Core { at, keep: None, rail: Vec::new() }
+    }
+
     pub(crate) fn of(scene: &Scene) -> Option<Core> {
         let at = scene.places.iter().find(|p| p.name == CORE_PLACE)?.p;
         let keep = scene
