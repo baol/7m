@@ -145,8 +145,8 @@ the file says, and the player's changes lie over it.
   where the file is silent:
   - steering: the wheel's rotation, the rotation for full lock where the car's own is
     not wanted, centre offset, deadzone;
-  - each pedal: rest, full, direction, deadzone at both ends, and a response curve as a
-    short list of points (a new setting, straight by default);
+  - each pedal: rest, full, direction, deadzone at both ends, and its response (curve and
+    maximum, and the brake's gamma, as `controls.json` holds them today);
   - the force: direction, peak torque with its basis, strength, force limit, soft
     limit's knee, damping, minimum force, slew limit and filter frequency (today fixed
     in the code: 12 full scales a second, 35 Hz; the file may lower them for a wheel
@@ -237,6 +237,9 @@ on other machines, needs testers, and the manual says which wheels have been tri
 - From the first setup on Windows 10 (0.3.0, the maker's software running): steering
   first reached full lock after a third of the rim's travel until its full position was
   set again, and the settings read 1080 degrees of wheel range for a 900 degree wheel.
+  The one wheel is saved under two names, "HID-compliant game controller" in its
+  compatibility mode and "Logitech G29" in its own, each with its own bindings: the
+  ids in a file are what joins them.
   The file is to state the rotation the maker's software is set to, and the stage is to
   find where the third came from.
 - Where the Linux and Windows backends live in the end. `evdev.rs` and `dinput.rs`
