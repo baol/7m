@@ -560,17 +560,53 @@ mod tests {
         assert!(c.engine("2.0").is_err() && c.engine("0.5").is_ok());
         assert!((c.wheel_turn_deg(&c.params()) / 360.0 - 2.5).abs() < 0.05);
         let mut s = crate::sim::Sim::new();
-        s.set_car(c);
-        assert!(!s.toggle_transfer() && !s.car.transfer_engaged());
+        s.set_car(0, c);
+        assert!(!s.cars[0].toggle_transfer() && !s.cars[0].car.transfer_engaged());
         // The assist is the driver's: it survives a setup change and another car.
-        assert!(s.car.params().driveline.crash_box.as_ref().unwrap().assist);
-        s.set_shift_assist(false);
-        assert!(!s.car.params().driveline.crash_box.as_ref().unwrap().assist);
-        s.apply_params(c.params()).unwrap();
-        assert!(!s.car.params().driveline.crash_box.as_ref().unwrap().assist);
-        s.set_car(CarKind::Roadster);
-        s.set_car(c);
-        assert!(!s.car.params().driveline.crash_box.as_ref().unwrap().assist);
+        assert!(
+            s.cars[0]
+                .car
+                .params()
+                .driveline
+                .crash_box
+                .as_ref()
+                .unwrap()
+                .assist
+        );
+        s.cars[0].set_shift_assist(false);
+        assert!(
+            !s.cars[0]
+                .car
+                .params()
+                .driveline
+                .crash_box
+                .as_ref()
+                .unwrap()
+                .assist
+        );
+        s.cars[0].apply_params(c.params()).unwrap();
+        assert!(
+            !s.cars[0]
+                .car
+                .params()
+                .driveline
+                .crash_box
+                .as_ref()
+                .unwrap()
+                .assist
+        );
+        s.set_car(0, CarKind::Roadster);
+        s.set_car(0, c);
+        assert!(
+            !s.cars[0]
+                .car
+                .params()
+                .driveline
+                .crash_box
+                .as_ref()
+                .unwrap()
+                .assist
+        );
     }
 
     /// The sunroof key: the city car's roof opens and closes; on the other cars nothing
@@ -830,21 +866,21 @@ mod tests {
     #[test]
     fn lever_ignored_on_roadster() {
         let mut s = crate::sim::Sim::new();
-        let before = format!("{:?}", s.car.params());
-        assert!(!s.toggle_transfer());
-        assert!(!s.toggle_transfer());
-        assert!(!s.car.transfer_engaged());
-        assert_eq!(format!("{:?}", s.car.params()), before);
-        s.set_car(CarKind::Hatchback4x4);
-        assert!(!s.car.transfer_engaged());
-        assert!(s.toggle_transfer());
-        assert!(s.car.transfer_engaged());
-        assert!(!s.toggle_transfer());
+        let before = format!("{:?}", s.cars[0].car.params());
+        assert!(!s.cars[0].toggle_transfer());
+        assert!(!s.cars[0].toggle_transfer());
+        assert!(!s.cars[0].car.transfer_engaged());
+        assert_eq!(format!("{:?}", s.cars[0].car.params()), before);
+        s.set_car(0, CarKind::Hatchback4x4);
+        assert!(!s.cars[0].car.transfer_engaged());
+        assert!(s.cars[0].toggle_transfer());
+        assert!(s.cars[0].car.transfer_engaged());
+        assert!(!s.cars[0].toggle_transfer());
         // A new car comes with its lever out.
-        s.toggle_transfer();
-        s.set_car(CarKind::Roadster);
-        s.set_car(CarKind::Hatchback4x4);
-        assert!(!s.car.transfer_engaged());
+        s.cars[0].toggle_transfer();
+        s.set_car(0, CarKind::Roadster);
+        s.set_car(0, CarKind::Hatchback4x4);
+        assert!(!s.cars[0].car.transfer_engaged());
     }
 
     /// The car's own control (one key, one button): the city car's roof, the hatchback
@@ -933,22 +969,30 @@ mod tests {
         assert_eq!(cup_options_from_args(&args(&["7m", "--tyres", "bald"]), true, CarKind::CupHatchback), CupOptions::default());
 
         // The sim fits them when the car is chosen, and only to it.
-        let tyres = |s: &crate::sim::Sim| crate::tuning::tyres_of(CarKind::CupHatchback, s.car.params()).map(|t| t.key());
+        let tyres = |s: &crate::sim::Sim| {
+            crate::tuning::tyres_of(CarKind::CupHatchback, s.cars[0].car.params()).map(|t| t.key())
+        };
         let mut s = crate::sim::Sim::new();
         let row = |r| options::find(CarKind::CupHatchback, r).unwrap();
         let mut v = options::defaults(CarKind::CupHatchback);
         (v[row(options::Role::Tyres)], v[row(options::Role::Engine)]) = (1, 1);
-        options::put_held(CarKind::CupHatchback, &mut s, &v);
-        assert_eq!(s.car.params().engine.id, CarKind::Roadster.params().engine.id);
-        s.set_car(CarKind::CupHatchback);
-        assert_eq!(s.car.params().engine.id, "1.6f");
+        options::put_held(CarKind::CupHatchback, &mut s.cars[0], &v);
+        assert_eq!(
+            s.cars[0].car.params().engine.id,
+            CarKind::Roadster.params().engine.id
+        );
+        s.set_car(0, CarKind::CupHatchback);
+        assert_eq!(s.cars[0].car.params().engine.id, "1.6f");
         assert_eq!(tyres(&s), Some("road"));
-        options::choose(&mut s, row(options::Role::Tyres), 0).unwrap();
+        options::choose(&mut s.cars[0], row(options::Role::Tyres), 0).unwrap();
         assert_eq!(tyres(&s), Some("slick"));
-        s.set_car(CarKind::CityCar);
+        s.set_car(0, CarKind::CityCar);
         // (The city car as it comes, on its own tyres, rims and engine, none of the cup
         // hatchback's.)
-        assert_eq!(format!("{:?}", s.car.params()), format!("{:?}", CarKind::CityCar.params()));
-        assert_eq!(s.car.params().engine.id, "0.5");
+        assert_eq!(
+            format!("{:?}", s.cars[0].car.params()),
+            format!("{:?}", CarKind::CityCar.params())
+        );
+        assert_eq!(s.cars[0].car.params().engine.id, "0.5");
     }
 }

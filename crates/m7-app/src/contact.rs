@@ -216,15 +216,24 @@ struct Stick {
     dir: [f64; 3],
 }
 
-/// Contact memory: permanent crush of every car piece face (reset with the car), the
-/// deflection of every guard rail touched (kept for the drive in this scene), and the
-/// sides / faces of the contacts in progress.
+/// Permanent deflection of rail obstacles at `RAIL_NODE` spacing, by obstacle index [m]:
+/// the world's, kept for the drive in this scene (a rail bent by one car is bent for every
+/// car, `sim::Sim::rails`).
+pub type Rails = std::collections::BTreeMap<u32, Vec<f64>>;
+
+/// Largest permanent deflection of any guard rail [m].
+#[cfg(test)]
+pub fn max_rail_deflection(rails: &Rails) -> f64 {
+    rails.values().flatten().cloned().fold(0.0, f64::max)
+}
+
+/// A car's contact memory: permanent crush of every car piece face (reset with the car)
+/// and the sides / faces of the contacts in progress. (The rails' deflection is the
+/// world's: `Rails`.)
 #[derive(Clone, Debug, Default)]
 pub struct ContactState {
     /// Permanent crush per car piece and face (`N_FACES`) [m].
     pub crush: [[f64; N_FACES]; 5],
-    /// Permanent deflection of rail obstacles at `RAIL_NODE` spacing, by obstacle index.
-    pub rails: std::collections::BTreeMap<u32, Vec<f64>>,
     sticks: Vec<((u8, u32, u8), Stick)>,
     /// Per piece face in contact: the energy the contact may still give back [J] (see
     /// `resolve`).
@@ -242,11 +251,6 @@ impl ContactState {
     /// Largest crush of any car piece face [m].
     pub fn max_crush(&self) -> f64 {
         self.crush.iter().flatten().cloned().fold(0.0, f64::max)
-    }
-
-    /// Largest permanent deflection of any guard rail [m].
-    pub fn max_rail_deflection(&self) -> f64 {
-        self.rails.values().flatten().cloned().fold(0.0, f64::max)
     }
 }
 
@@ -887,19 +891,11 @@ fn continues_straight(layout: &Layout, oi: u32, e: ([f64; 2], [f64; 2])) -> bool
 }
 
 /// The permanent crush per car piece face and the guard rails' deflection
-/// (`ContactState::crush`, `ContactState::rails`).
-type Memory<'a> = (
-    &'a [[f64; N_FACES]; 5],
-    &'a std::collections::BTreeMap<u32, Vec<f64>>,
-);
+/// (`ContactState::crush`, `Rails`).
+type Memory<'a> = (&'a [[f64; N_FACES]; 5], &'a Rails);
 
 /// Permanent deflection of rail obstacle `oi` (length `len`) at the parameter `t` [m].
-fn rail_deflection(
-    rails: &std::collections::BTreeMap<u32, Vec<f64>>,
-    oi: u32,
-    len: f64,
-    t: f64,
-) -> f64 {
+fn rail_deflection(rails: &Rails, oi: u32, len: f64, t: f64) -> f64 {
     rails
         .get(&oi)
         .and_then(|v| v.get((t * len / RAIL_NODE).round() as usize))
@@ -1114,14 +1110,7 @@ fn obstacle_hits(
 
 /// Raise the deflection of rail obstacle `o` at node `k` to `top` and spread the dent
 /// along the beam (at most `RAIL_SLOPE`), on into the rail segments joined to its ends.
-fn spread_dent(
-    layout: &Layout,
-    rails: &mut std::collections::BTreeMap<u32, Vec<f64>>,
-    o: u32,
-    k: usize,
-    top: f64,
-    level: u32,
-) {
+fn spread_dent(layout: &Layout, rails: &mut Rails, o: u32, k: usize, top: f64, level: u32) {
     let Shape::Segment { a, b, .. } = layout.obstacles[o as usize].shape else {
         return;
     };
@@ -1197,7 +1186,7 @@ fn solve_down(x0: f64, span: f64, g: impl Fn(f64) -> f64) -> f64 {
 
 /// All contacts between the car's pieces and the static obstacles (through the layout's
 /// broad-phase grid if it has one, else every obstacle in order), with the crush of the
-/// car and the deflection of guard rails.
+/// car (in `st`, the car's) and the deflection of guard rails (`rails`, the world's).
 ///
 /// Each contact is the car piece face in series with the obstacle: overlap = permanent
 /// crush + permanent rail deflection + elastic part, force = stiffness x elastic part.
@@ -1208,7 +1197,13 @@ fn solve_down(x0: f64, span: f64, g: impl Fn(f64) -> f64) -> f64 {
 /// (Gauss-Seidel over the rail nodes and the crush faces, each a monotone 1-D problem;
 /// the faces last, so every face ends on or under its plateau: the total elastic normal
 /// force of a face is at most its `Plateau::cap`, see `face_force_bound`).
-pub fn resolve(kin: &CarKin, layout: &Layout, st: &mut ContactState, out: &mut Vec<ContactForce>) {
+pub fn resolve(
+    kin: &CarKin,
+    layout: &Layout,
+    rails: &mut Rails,
+    st: &mut ContactState,
+    out: &mut Vec<ContactForce>,
+) {
     out.clear();
     let car_pos = [kin.pose.translation.x, kin.pose.translation.z];
     let old = std::mem::take(&mut st.sticks);
@@ -1235,7 +1230,7 @@ pub fn resolve(kin: &CarKin, layout: &Layout, st: &mut ContactState, out: &mut V
                     &layout.obstacles[i as usize],
                     car_pos,
                     &old,
-                    (&st.crush, &st.rails),
+                    (&st.crush, &*rails),
                     &mut st.sticks,
                     &mut hits,
                 );
@@ -1251,7 +1246,7 @@ pub fn resolve(kin: &CarKin, layout: &Layout, st: &mut ContactState, out: &mut V
                     ob,
                     car_pos,
                     &old,
-                    (&st.crush, &st.rails),
+                    (&st.crush, &*rails),
                     &mut st.sticks,
                     &mut hits,
                 );
@@ -1309,8 +1304,7 @@ pub fn resolve(kin: &CarKin, layout: &Layout, st: &mut ContactState, out: &mut V
             Shape::Segment { a, b, .. } => (b[0] - a[0]).hypot(b[1] - a[1]),
             _ => 0.0,
         };
-        let v = st
-            .rails
+        let v = rails
             .entry(oi)
             .or_insert_with(|| vec![0.0; (len / RAIL_NODE).round() as usize + 1]);
         if v.len() <= k {
@@ -1318,7 +1312,7 @@ pub fn resolve(kin: &CarKin, layout: &Layout, st: &mut ContactState, out: &mut V
         }
     }
     let c0: Vec<f64> = groups.iter().map(|&(p, f)| st.crush[p][f]).collect();
-    let q0: Vec<f64> = nodes.iter().map(|&(o, k)| st.rails[&o][k]).collect();
+    let q0: Vec<f64> = nodes.iter().map(|&(o, k)| rails[&o][k]).collect();
     let k_rail = K_CAR * K_RAIL / (K_CAR + K_RAIL);
     let stiff: Vec<f64> = bi
         .iter()
@@ -1363,7 +1357,7 @@ pub fn resolve(kin: &CarKin, layout: &Layout, st: &mut ContactState, out: &mut V
         st.crush[p][f] = c[g];
     }
     for (b, &(o, k)) in nodes.iter().enumerate() {
-        spread_dent(layout, &mut st.rails, o, k, q[b], 0);
+        spread_dent(layout, rails, o, k, q[b], 0);
     }
     let first = out.len();
     let mut group_of = Vec::new();
@@ -1437,7 +1431,13 @@ const TICK: f64 = crate::sim::DT;
 /// `resolve` for a new car against new rails (no memory): tests and one-off queries.
 #[cfg(test)]
 pub fn static_contacts(kin: &CarKin, layout: &Layout, out: &mut Vec<ContactForce>) {
-    resolve(kin, layout, &mut ContactState::default(), out);
+    resolve(
+        kin,
+        layout,
+        &mut Rails::default(),
+        &mut ContactState::default(),
+        out,
+    );
 }
 
 #[cfg(test)]
@@ -1753,7 +1753,7 @@ mod tests {
                 st.sticks.push(((1, 12, 0), side));
             }
             let mut out = Vec::new();
-            resolve(&kin, &layout, &mut st, &mut out);
+            resolve(&kin, &layout, &mut Rails::default(), &mut st, &mut out);
             let up: f64 = out.iter().filter(|c| c.piece == 0).map(|c| c.force.y).sum();
             let across: f64 = out
                 .iter()

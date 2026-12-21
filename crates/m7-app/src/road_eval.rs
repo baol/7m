@@ -132,7 +132,7 @@ struct Drv {
 
 impl Drv {
     fn locate(&mut self, env: &Env, sim: &Sim) {
-        let cg = sim.car.cg_position();
+        let cg = sim.cars[0].car.cg_position();
         self.s = env
             .road
             .terrain
@@ -142,7 +142,7 @@ impl Drv {
 
     fn steer(&self, env: &Env, sim: &Sim, extra: f64) -> f64 {
         let t = &env.road.terrain;
-        let car = &sim.car;
+        let car = &sim.cars[0].car;
         let cg = car.cg_position();
         let v = car.telemetry().speed;
         let look = (0.5 * v).clamp(7.0, 35.0);
@@ -159,7 +159,7 @@ impl Drv {
     }
 
     fn pedals(&mut self, sim: &Sim, v_set: f64) -> (f64, f64) {
-        let e = v_set - sim.car.telemetry().speed;
+        let e = v_set - sim.cars[0].car.telemetry().speed;
         self.ie = (self.ie + e * DT).clamp(-5.0, 5.0);
         let u = 0.4 * e + 0.08 * self.ie;
         ((0.15 + u).clamp(0.0, 1.0), (-u - 0.2).clamp(0.0, 1.0))
@@ -169,15 +169,15 @@ impl Drv {
         if !self.auto_shift {
             return;
         }
-        let tm = sim.car.time();
-        let rpm = sim.car.telemetry().rpm;
-        let g = sim.car.gear();
+        let tm = sim.cars[0].car.time();
+        let rpm = sim.cars[0].car.telemetry().rpm;
+        let g = sim.cars[0].car.gear();
         if tm - self.last_shift > 0.6 {
             if rpm > 7000.0 && (1..5).contains(&g) {
-                sim.queue_shift(true);
+                sim.cars[0].queue_shift(true);
                 self.last_shift = tm;
             } else if rpm < 3500.0 && g > 1 {
-                sim.queue_shift(false);
+                sim.cars[0].queue_shift(false);
                 self.last_shift = tm;
             }
         }
@@ -215,9 +215,9 @@ fn start(
     let v = kmh * KMH;
     let mut q = p.clone();
     q.start_gear = gear.unwrap_or_else(|| pick_gear(p, v));
-    sim.car = Car::new(q);
+    sim.cars[0].car = Car::new(q);
     sim.terrain = env.road.terrain.clone();
-    sim.car.set_terrain(sim.terrain.clone());
+    sim.cars[0].car.set_terrain(sim.terrain.clone());
     sim.layout = if rails {
         env.rails.clone()
     } else {
@@ -226,7 +226,7 @@ fn start(
     let t = &env.road.terrain;
     let (pt, yaw, level) = t.road_point(0, s0, env.lane(s0, dir));
     let yaw = if dir > 0.0 { yaw } else { yaw + PI };
-    sim.teleport_level(pt, yaw, level);
+    sim.teleport_level(0, pt, yaw, level);
     let hold = RawInput {
         brake: 1.0,
         direct_pedals: true,
@@ -237,10 +237,11 @@ fn start(
         sim.tick(&hold);
     }
     if v > 0.0 {
-        sim.car
+        sim.cars[0]
+            .car
             .set_motion(Vector3::new(v, 0.0, 0.0), Vector3::zeros());
     }
-    let p = sim.car.params();
+    let p = sim.cars[0].car.params();
     Drv {
         dir,
         s: s0,
@@ -280,7 +281,7 @@ struct Obs {
 }
 
 fn observe(env: &Env, sim: &Sim, drv: &Drv, extra: f64) -> Obs {
-    let car = &sim.car;
+    let car = &sim.cars[0].car;
     let t = car.telemetry();
     let pose = car.chassis_pose();
     let vb = pose.rotation.inverse() * car.velocity();
@@ -317,7 +318,7 @@ fn observe(env: &Env, sim: &Sim, drv: &Drv, extra: f64) -> Obs {
         kappa: t.wheels.map(|x| x.kappa),
         margin,
         dev,
-        rail: sim.stats.force,
+        rail: sim.cars[0].stats.force,
         under: t.underbody_force,
         rwa: t.road_wheel_angle.to_degrees(),
     }
@@ -408,8 +409,8 @@ fn ride_run(env: &Env, sim: &mut Sim, p: &CarParams, s0: f64, s1: f64, kmh: f64)
     let dir = (s1 - s0).signum();
     let mut d = start(env, sim, p, s0, dir, kmh, None, false);
     let mut ride = Ride::new();
-    let t_end = sim.car.time() + 3.0 * (s1 - s0).abs() / (kmh * KMH);
-    while (s1 - d.s) * dir > 0.0 && sim.car.time() < t_end {
+    let t_end = sim.cars[0].car.time() + 3.0 * (s1 - s0).abs() / (kmh * KMH);
+    while (s1 - d.s) * dir > 0.0 && sim.cars[0].car.time() < t_end {
         let raw = d.follow(env, sim, kmh * KMH, 0.0);
         sim.tick(&raw);
         if (d.s - s0) * dir > 60.0 {
@@ -482,7 +483,7 @@ fn brake_run(env: &Env, sim: &mut Sim, p: &CarParams, pedal: f64, key: bool) -> 
     loop {
         let mut raw = d.follow(env, sim, 150.0 * KMH, 0.0);
         if d.s >= s_brake {
-            started.get_or_insert(sim.car.time());
+            started.get_or_insert(sim.cars[0].car.time());
             raw.throttle = 0.0;
             raw.brake = pedal;
             if key {
@@ -516,11 +517,11 @@ fn brake_run(env: &Env, sim: &mut Sim, p: &CarParams, pedal: f64, key: bool) -> 
                 }
                 out.rear_cv += 1.0;
             }
-            if o.v <= 60.0 * KMH || sim.car.time() - started.unwrap() > 8.0 {
+            if o.v <= 60.0 * KMH || sim.cars[0].car.time() - started.unwrap() > 8.0 {
                 break;
             }
         }
-        if sim.car.time() > 30.0 {
+        if sim.cars[0].car.time() > 30.0 {
             break;
         }
     }
@@ -640,8 +641,8 @@ fn corner_run(
     let mut sm_rate = 0.0;
     let mut us = us;
     let wb = p.wheelbase;
-    let t_end = sim.car.time() + 3.0 * (b.s1 - b.s0) / (kmh * KMH);
-    while d.s < b.s1 && sim.car.time() < t_end {
+    let t_end = sim.cars[0].car.time() + 3.0 * (b.s1 - b.s0) / (kmh * KMH);
+    while d.s < b.s1 && sim.cars[0].car.time() < t_end {
         let raw = d.follow(env, sim, kmh * KMH, 0.0);
         sim.tick(&raw);
         let o = observe(env, sim, &d, 0.0);
@@ -829,14 +830,14 @@ fn step_steer(
     let v = kmh * KMH;
     let mut q = p.clone();
     q.start_gear = pick_gear(p, v);
-    sim.car = Car::new(q);
+    sim.cars[0].car = Car::new(q);
     sim.terrain = Arc::new(Pad {
         t: env.road.terrain.clone(),
         s0: 14030.0,
     });
-    sim.car.set_terrain(sim.terrain.clone());
+    sim.cars[0].car.set_terrain(sim.terrain.clone());
     sim.layout = Layout::default();
-    sim.teleport_level([0.0, 0.0], 0.0, 0.0);
+    sim.teleport_level(0, [0.0, 0.0], 0.0, 0.0);
     let hold_brake = RawInput {
         brake: 1.0,
         direct_pedals: true,
@@ -846,7 +847,8 @@ fn step_steer(
     for _ in 0..400 {
         sim.tick(&hold_brake);
     }
-    sim.car
+    sim.cars[0]
+        .car
         .set_motion(Vector3::new(v, 0.0, 0.0), Vector3::zeros());
     let d = Drv {
         dir: 1.0,
@@ -858,10 +860,10 @@ fn step_steer(
         wb: p.wheelbase,
     };
     let mut d = d;
-    let t0 = sim.car.time();
+    let t0 = sim.cars[0].car.time();
     let mut rec = Rec::new();
     loop {
-        let t = sim.car.time() - t0;
+        let t = sim.cars[0].car.time() - t0;
         let (thr, brk) = d.pedals(sim, v);
         let mut raw = RawInput {
             steer: 0.0,
@@ -881,9 +883,9 @@ fn step_steer(
         sim.tick(&raw);
         if t > 1.0 {
             if t >= 1.0 + hold {
-                rec.t_end_input.get_or_insert(sim.car.time());
+                rec.t_end_input.get_or_insert(sim.cars[0].car.time());
             }
-            let car = &sim.car;
+            let car = &sim.cars[0].car;
             let tl = car.telemetry();
             let vb = car.chassis_pose().rotation.inverse() * car.velocity();
             let beta = if vb.x.hypot(vb.z) > 1.0 {
@@ -930,13 +932,13 @@ fn lift_off(env: &Env, sim: &mut Sim, p: &CarParams, b: &Bend, s_lift: f64, kmh:
         let o = observe(env, sim, &d, 0.0);
         if held.is_none() {
             beta0 = o.beta;
-            if sim.car.time() > 60.0 || o.margin < -1.0 {
+            if sim.cars[0].car.time() > 60.0 || o.margin < -1.0 {
                 rec.a.off = true;
                 break;
             }
             continue;
         }
-        rec.t_end_input.get_or_insert(sim.car.time());
+        rec.t_end_input.get_or_insert(sim.cars[0].car.time());
         rec.add(&o);
         if rec.gone {
             break;
@@ -944,7 +946,7 @@ fn lift_off(env: &Env, sim: &mut Sim, p: &CarParams, b: &Bend, s_lift: f64, kmh:
         // Oversteer: the body slips more towards the outside of the turn. Left turn (k > 0)
         // = slip to the right = positive beta.
         rec.a.dbeta = rec.a.dbeta.max(turn * (o.beta - beta0));
-        if sim.car.time() - rec.t_end_input.unwrap() > 2.0 {
+        if sim.cars[0].car.time() - rec.t_end_input.unwrap() > 2.0 {
             break;
         }
     }
@@ -967,7 +969,7 @@ fn apex_throttle(
     loop {
         let mut raw = d.follow(env, sim, kmh * KMH, 0.0);
         if d.s >= s_apex {
-            t_apex.get_or_insert(sim.car.time());
+            t_apex.get_or_insert(sim.cars[0].car.time());
             raw.direct_pedals = false;
             raw.throttle = 1.0;
             raw.brake = 0.0;
@@ -976,11 +978,11 @@ fn apex_throttle(
         if let Some(ta) = t_apex {
             rec.t_end_input.get_or_insert(ta);
             rec.add(&observe(env, sim, &d, 0.0));
-            if sim.car.time() - ta > 2.5 {
+            if sim.cars[0].car.time() - ta > 2.5 {
                 break;
             }
         }
-        if sim.car.time() > 40.0 {
+        if sim.cars[0].car.time() > 40.0 {
             break;
         }
     }
@@ -995,10 +997,10 @@ fn brake_and_turn(env: &Env, sim: &mut Sim, p: &CarParams, kmh: f64) -> Abuse {
     loop {
         let mut raw = d.follow(env, sim, kmh * KMH, 0.0);
         if d.s >= 17590.0 {
-            let ti = *t_in.get_or_insert(sim.car.time());
+            let ti = *t_in.get_or_insert(sim.cars[0].car.time());
             raw.direct_pedals = false;
             raw.throttle = 0.0;
-            raw.brake = if sim.car.time() - ti < 1.2 {
+            raw.brake = if sim.cars[0].car.time() - ti < 1.2 {
                 KEY_BRAKE
             } else {
                 0.0
@@ -1006,15 +1008,15 @@ fn brake_and_turn(env: &Env, sim: &mut Sim, p: &CarParams, kmh: f64) -> Abuse {
         }
         sim.tick(&raw);
         if let Some(ti) = t_in {
-            if sim.car.time() - ti >= 1.2 {
-                rec.t_end_input.get_or_insert(sim.car.time());
+            if sim.cars[0].car.time() - ti >= 1.2 {
+                rec.t_end_input.get_or_insert(sim.cars[0].car.time());
             }
             rec.add(&observe(env, sim, &d, 0.0));
-            if sim.car.time() - ti > 3.5 {
+            if sim.cars[0].car.time() - ti > 3.5 {
                 break;
             }
         }
-        if sim.car.time() > 60.0 {
+        if sim.cars[0].car.time() > 60.0 {
             break;
         }
     }
@@ -1071,7 +1073,7 @@ fn verge(env: &Env, sim: &mut Sim, p: &CarParams) -> Verge {
                 out.overshoot = out.overshoot.max(-o.dev);
             }
         }
-        if d.s > e + 120.0 || sim.car.time() > 60.0 {
+        if d.s > e + 120.0 || sim.cars[0].car.time() > 60.0 {
             break;
         }
     }
@@ -1304,8 +1306,8 @@ fn yaw_test(env: &Env, sim: &mut Sim, p: &CarParams, kmh: f64, mode: Yaw) -> Yaw
     let rough = matches!(mode, Yaw::Stick | Yaw::Key | Yaw::Hold | Yaw::StickHold);
     let mut q = p.clone();
     q.start_gear = pick_gear(p, v);
-    sim.car = Car::new(q);
-    sim.shaper.reset();
+    sim.cars[0].car = Car::new(q);
+    sim.cars[0].shaper.reset();
     sim.terrain = if rough {
         Arc::new(Pad {
             t: env.road.terrain.clone(),
@@ -1314,11 +1316,11 @@ fn yaw_test(env: &Env, sim: &mut Sim, p: &CarParams, kmh: f64, mode: Yaw) -> Yaw
     } else {
         Arc::new(m7_physics::Flat::default())
     };
-    sim.car.set_terrain(sim.terrain.clone());
+    sim.cars[0].car.set_terrain(sim.terrain.clone());
     sim.layout = Layout::default();
     // (The lot's cones go with the lot: left in place they stood in the car's way.)
     sim.cones.clear();
-    sim.teleport_level([0.0, 0.0], 0.0, 0.0);
+    sim.teleport_level(0, [0.0, 0.0], 0.0, 0.0);
     let hold_brake = RawInput {
         brake: 1.0,
         direct_pedals: true,
@@ -1328,7 +1330,8 @@ fn yaw_test(env: &Env, sim: &mut Sim, p: &CarParams, kmh: f64, mode: Yaw) -> Yaw
     for _ in 0..400 {
         sim.tick(&hold_brake);
     }
-    sim.car
+    sim.cars[0]
+        .car
         .set_motion(Vector3::new(v, 0.0, 0.0), Vector3::zeros());
     let mut d = Drv {
         dir: 1.0,
@@ -1339,7 +1342,7 @@ fn yaw_test(env: &Env, sim: &mut Sim, p: &CarParams, kmh: f64, mode: Yaw) -> Yaw
         gain: 1.0,
         wb: p.wheelbase,
     };
-    let fl = sim.car.info().full_lock_deg.abs().to_radians();
+    let fl = sim.cars[0].car.info().full_lock_deg.abs().to_radians();
     // Road-wheel angle (as a lock fraction) for a kinematic lateral acceleration `g`.
     let kin = |g: f64| (p.wheelbase * g * 9.81 / (v * v)).atan() / fl;
     let t_on = 2.0;
@@ -1349,7 +1352,7 @@ fn yaw_test(env: &Env, sim: &mut Sim, p: &CarParams, kmh: f64, mode: Yaw) -> Yaw
         Yaw::Lane => (1.5, 5.0),
         Yaw::Hold | Yaw::StickHold => (0.0, 8.0),
     };
-    let t0 = sim.car.time();
+    let t0 = sim.cars[0].car.time();
     let mut out = YawResp::default();
     let (mut after, mut peak_in, mut peak_after, mut n, mut s2) =
         (Vec::new(), 0.0f64, 0.0f64, 0.0f64, 0.0f64);
@@ -1357,7 +1360,7 @@ fn yaw_test(env: &Env, sim: &mut Sim, p: &CarParams, kmh: f64, mode: Yaw) -> Yaw
     let mut roll0 = 0.0;
     let mut v_min = v;
     loop {
-        let t = sim.car.time() - t0;
+        let t = sim.cars[0].car.time() - t0;
         if t > t_on + total {
             break;
         }
@@ -1397,9 +1400,9 @@ fn yaw_test(env: &Env, sim: &mut Sim, p: &CarParams, kmh: f64, mode: Yaw) -> Yaw
             _ => {}
         }
         sim.tick(&raw);
-        let tl = sim.car.telemetry();
+        let tl = sim.cars[0].car.telemetry();
         let r = tl.yaw_rate.to_degrees();
-        let roll = attitude(&sim.car).2.to_degrees();
+        let roll = attitude(&sim.cars[0].car).2.to_degrees();
         if u < 0.0 {
             roll0 = roll;
         }
@@ -1664,15 +1667,15 @@ fn stick_probe() {
 fn stick_on_road(env: &Env, sim: &mut Sim, p: &CarParams) -> (Decay, bool) {
     let kmh = 130.0;
     let mut d = start(env, sim, p, 14560.0, -1.0, kmh, None, false);
-    sim.shaper.reset();
+    sim.cars[0].shaper.reset();
     let mut t_in = None;
     let mut after = Vec::new();
     let mut spun = false;
     loop {
         let mut raw = d.follow(env, sim, kmh * KMH, 0.0);
         if d.s <= 14420.0 {
-            let ti = *t_in.get_or_insert(sim.car.time());
-            let u = sim.car.time() - ti;
+            let ti = *t_in.get_or_insert(sim.cars[0].car.time());
+            let u = sim.cars[0].car.time() - ti;
             raw.direct_steer = false;
             raw.analog_steer = true;
             raw.steer = if u < 0.3 {
@@ -1681,9 +1684,9 @@ fn stick_on_road(env: &Env, sim: &mut Sim, p: &CarParams) -> (Decay, bool) {
                 0.0
             };
             if u >= 0.3 {
-                after.push(sim.car.telemetry().yaw_rate.to_degrees());
+                after.push(sim.cars[0].car.telemetry().yaw_rate.to_degrees());
             }
-            let tl = sim.car.telemetry();
+            let tl = sim.cars[0].car.telemetry();
             spun |= tl.yaw_rate.to_degrees().abs() > 90.0 || tl.speed < 0.7 * kmh * KMH;
             // With the stick centred nobody steers: by 2.3 s the car is off the road.
             if u > 2.2 {
@@ -1691,7 +1694,7 @@ fn stick_on_road(env: &Env, sim: &mut Sim, p: &CarParams) -> (Decay, bool) {
             }
         }
         sim.tick(&raw);
-        if sim.car.time() > 40.0 {
+        if sim.cars[0].car.time() > 40.0 {
             break;
         }
     }
@@ -1888,7 +1891,7 @@ fn route(env: &Env, sim: &mut Sim, p: &CarParams, s0: f64, s1: f64, vmax: f64) -
     };
     let mut ride = Ride::new();
     let (mut off, mut rail) = (false, false);
-    let t0 = sim.car.time();
+    let t0 = sim.cars[0].car.time();
     let mut dist = 0.0;
     while (s1 - d.s) * dir > 0.0 {
         let mut v_set = vmax;
@@ -1903,7 +1906,7 @@ fn route(env: &Env, sim: &mut Sim, p: &CarParams, s0: f64, s1: f64, vmax: f64) -
         sim.tick(&raw);
         let o = observe(env, sim, &d, 0.0);
         dist += o.v * DT;
-        if sim.car.time() - t0 > 3.0 {
+        if sim.cars[0].car.time() - t0 > 3.0 {
             if o.margin < out.min_margin {
                 out.min_margin = o.margin;
                 out.min_margin_s = d.s;
@@ -1919,12 +1922,12 @@ fn route(env: &Env, sim: &mut Sim, p: &CarParams, s0: f64, s1: f64, vmax: f64) -
             out.under = out.under.max(o.under);
             ride.add(&o, p);
         }
-        if sim.car.time() - t0 > 3600.0 || sim.fault.is_some() {
+        if sim.cars[0].car.time() - t0 > 3600.0 || sim.cars[0].fault.is_some() {
             break;
         }
     }
     let ride = ride.finish();
-    out.mean_kmh = 3.6 * dist / (sim.car.time() - t0);
+    out.mean_kmh = 3.6 * dist / (sim.cars[0].car.time() - t0);
     out.cv = [ride.cv(0), ride.cv(1)];
     out.fz_min = ride.fz_min;
     out.bump = ride.bump;
@@ -2930,11 +2933,11 @@ fn stick_start(
             let v = kmh * KMH;
             let mut q = p.clone();
             q.start_gear = gear.unwrap_or_else(|| pick_gear(p, v));
-            sim.car = Car::new(q);
+            sim.cars[0].car = Car::new(q);
             sim.terrain = Arc::new(m7_physics::Flat::default());
-            sim.car.set_terrain(sim.terrain.clone());
+            sim.cars[0].car.set_terrain(sim.terrain.clone());
             sim.layout = Layout::default();
-            sim.teleport_level([0.0, 0.0], 0.0, 0.0);
+            sim.teleport_level(0, [0.0, 0.0], 0.0, 0.0);
             let hold = RawInput {
                 brake: 1.0,
                 direct_pedals: true,
@@ -2945,7 +2948,8 @@ fn stick_start(
                 sim.tick(&hold);
             }
             if v > 0.0 {
-                sim.car
+                sim.cars[0]
+                    .car
                     .set_motion(Vector3::new(v, 0.0, 0.0), Vector3::zeros());
             }
             Drv {
@@ -2985,11 +2989,11 @@ pub fn stick_pulse(env: &Env, sim: &mut Sim, p: &CarParams, g: Ground, kmh: f64,
         };
         let go = match g {
             Ground::Road(s, dir) => (d.s - s) * dir >= 0.0,
-            Ground::Lot => sim.car.time() > 1.5,
+            Ground::Lot => sim.cars[0].car.time() > 1.5,
         };
         if go || t_in.is_some() {
-            let ti = *t_in.get_or_insert(sim.car.time());
-            let u = sim.car.time() - ti;
+            let ti = *t_in.get_or_insert(sim.cars[0].car.time());
+            let u = sim.cars[0].car.time() - ti;
             raw.direct_steer = false;
             raw.analog_steer = true;
             raw.steer = if u < 0.3 {
@@ -2997,17 +3001,17 @@ pub fn stick_pulse(env: &Env, sim: &mut Sim, p: &CarParams, g: Ground, kmh: f64,
             } else {
                 0.0
             };
-            after.push(sim.car.telemetry().yaw_rate.to_degrees());
-            let tl = sim.car.telemetry();
+            after.push(sim.cars[0].car.telemetry().yaw_rate.to_degrees());
+            let tl = sim.cars[0].car.telemetry();
             spun |= tl.yaw_rate.to_degrees().abs() > 90.0 || tl.speed < 0.7 * v;
             let off = matches!(g, Ground::Road(..)) && observe(env, sim, &d, 0.0).margin < -1.0;
-            if u > 3.3 || spun || off || sim.fault.is_some() {
+            if u > 3.3 || spun || off || sim.cars[0].fault.is_some() {
                 break;
             }
         }
         sim.tick(&raw);
-        if sim.car.time() > 60.0 || sim.fault.is_some() {
-            spun |= sim.fault.is_some();
+        if sim.cars[0].car.time() > 60.0 || sim.cars[0].fault.is_some() {
+            spun |= sim.cars[0].fault.is_some();
             break;
         }
     }
@@ -3019,12 +3023,16 @@ pub fn stick_pulse(env: &Env, sim: &mut Sim, p: &CarParams, g: Ground, kmh: f64,
 /// extrema and peak-to-peak from 0.5 s after the tap [deg/s].
 pub fn stick_launch(env: &Env, sim: &mut Sim, p: &CarParams, g: Ground) -> Pend {
     let _ = stick_start(env, sim, p, g, 20.0, Some(1), 0.0);
-    sim.shaper.reset();
-    let t0 = sim.car.time();
+    sim.cars[0].shaper.reset();
+    let t0 = sim.cars[0].car.time();
     let mut r = Vec::new();
     let mut spun = false;
-    while sim.car.time() - t0 < 3.0 && sim.fault.is_none() {
-        let steer = if sim.car.time() - t0 < 0.1 { -1.0 } else { 0.0 };
+    while sim.cars[0].car.time() - t0 < 3.0 && sim.cars[0].fault.is_none() {
+        let steer = if sim.cars[0].car.time() - t0 < 0.1 {
+            -1.0
+        } else {
+            0.0
+        };
         let raw = RawInput {
             steer,
             analog_steer: true,
@@ -3033,8 +3041,8 @@ pub fn stick_launch(env: &Env, sim: &mut Sim, p: &CarParams, g: Ground) -> Pend 
             ..Default::default()
         };
         sim.tick(&raw);
-        let tl = sim.car.telemetry();
-        if sim.car.time() - t0 > 0.6 {
+        let tl = sim.cars[0].car.telemetry();
+        if sim.cars[0].car.time() - t0 > 0.6 {
             r.push(tl.yaw_rate.to_degrees());
         }
         spun |= tl.yaw_rate.to_degrees().abs() > 90.0;
@@ -3070,18 +3078,18 @@ pub fn stick_recover_catch(
     let v = kmh * KMH;
     let _ = stick_start(env, sim, p, Ground::Lot, 0.0, Some(pick_gear(p, v)), 0.0);
     let b = beta.to_radians();
-    sim.car.set_motion(
+    sim.cars[0].car.set_motion(
         Vector3::new(v * b.cos(), 0.0, v * b.sin()),
         Vector3::new(0.0, 0.8 * 9.81 / v, 0.0),
     );
-    sim.shaper.reset();
+    sim.cars[0].shaper.reset();
     let (mut r, mut spun) = (Vec::new(), false);
     let mut opposite = 0.0;
     for i in 0..5000 {
         if i == 1 {
             // Opposite lock: against the rear slip angle (it has the sign of the turn),
             // after one step so the telemetry is of the slide.
-            let t = sim.car.telemetry();
+            let t = sim.cars[0].car.telemetry();
             opposite = -(t.wheels[2].alpha + t.wheels[3].alpha).signum();
         }
         let raw = RawInput {
@@ -3096,7 +3104,7 @@ pub fn stick_recover_catch(
             ..Default::default()
         };
         sim.tick(&raw);
-        let car = &sim.car;
+        let car = &sim.cars[0].car;
         let vb = car.chassis_pose().rotation.inverse() * car.velocity();
         let beta = vb.z.atan2(vb.x).to_degrees();
         spun |= beta.abs() > 90.0;
@@ -3142,11 +3150,11 @@ pub struct PendReport {
 pub fn stick_step_t90(env: &Env, sim: &mut Sim, p: &CarParams, kmh: f64) -> f64 {
     let v = kmh * KMH;
     let mut d = stick_start(env, sim, p, Ground::Lot, kmh, None, 0.0);
-    let t0 = sim.car.time();
+    let t0 = sim.cars[0].car.time();
     let mut g = Vec::new();
     loop {
-        let t = sim.car.time() - t0;
-        if t > 5.0 || sim.fault.is_some() {
+        let t = sim.cars[0].car.time() - t0;
+        if t > 5.0 || sim.cars[0].fault.is_some() {
             break;
         }
         let (throttle, brake) = d.pedals(sim, v);
@@ -3164,7 +3172,7 @@ pub fn stick_step_t90(env: &Env, sim: &mut Sim, p: &CarParams, kmh: f64) -> f64 
         }
         sim.tick(&raw);
         if t >= 1.0 {
-            g.push(sim.car.telemetry().lat_g.abs());
+            g.push(sim.cars[0].car.telemetry().lat_g.abs());
         }
     }
     let k = g.len();
@@ -3201,7 +3209,7 @@ pub fn pend_report_flick(
             .map(|&g| {
                 sc.spawn(move || {
                     let mut sim = env.sim();
-                    sim.shaper.flick = flick;
+                    sim.cars[0].shaper.flick = flick;
                     kmh.iter()
                         .map(|&k| stick_pulse(env, &mut sim, p, g, k, amp))
                         .collect::<Vec<_>>()
@@ -3211,7 +3219,7 @@ pub fn pend_report_flick(
             .collect();
         let rest = sc.spawn(move || {
             let mut sim = env.sim();
-            sim.shaper.flick = flick;
+            sim.cars[0].shaper.flick = flick;
             let launch = vec![
                 stick_launch(env, &mut sim, p, PEND_ROAD[0]),
                 stick_launch(env, &mut sim, p, Ground::Lot),
@@ -3417,13 +3425,13 @@ pub fn thumb_run(
 ) -> Vec<[f64; 3]> {
     let v = kmh * KMH;
     let mut d = stick_start(env, sim, p, Ground::Lot, kmh, None, 0.0);
-    sim.shaper.reset();
-    sim.shaper.flick = mode == Thumb::On;
-    let t0 = sim.car.time() + 0.5;
+    sim.cars[0].shaper.reset();
+    sim.cars[0].shaper.flick = mode == Thumb::On;
+    let t0 = sim.cars[0].car.time() + 0.5;
     let mut rows = Vec::new();
     loop {
-        let t = sim.car.time() - t0;
-        if t > secs || sim.fault.is_some() {
+        let t = sim.cars[0].car.time() - t0;
+        if t > secs || sim.cars[0].fault.is_some() {
             break;
         }
         let (throttle, brake) = d.pedals(sim, v);
@@ -3450,8 +3458,8 @@ pub fn thumb_run(
         if t >= 0.0 {
             rows.push([
                 t,
-                sim.shaper.steer * sim.shaper.full_lock_deg,
-                sim.car.telemetry().lat_g,
+                sim.cars[0].shaper.steer * sim.cars[0].shaper.full_lock_deg,
+                sim.cars[0].car.telemetry().lat_g,
             ]);
         }
     }
@@ -3561,7 +3569,7 @@ pub fn flick_report(env: &Env, p: &CarParams) -> FlickReport {
     }
     for (i, k) in [35.0, 80.0].into_iter().enumerate() {
         for (j, f) in [false, true].into_iter().enumerate() {
-            sim.shaper.flick = f;
+            sim.cars[0].shaper.flick = f;
             o.recover[i][j] = stick_recover(env, &mut sim, p, k, 15.0);
             o.catch[i][j] = stick_recover_catch(env, &mut sim, p, k, 15.0, 0.15);
         }
@@ -3730,20 +3738,20 @@ pub fn replay_drive21(p: &CarParams, t0: f64, t1: f64) -> Option<Vec<[f64; 7]>> 
     sim.set_scene(SceneId::TusaCefalu).ok()?;
     let mut q = p.clone();
     q.start_gear = r0[col("gear")] as i32;
-    sim.car = Car::new(q);
-    sim.car.set_terrain(sim.terrain.clone());
+    sim.cars[0].car = Car::new(q);
+    sim.cars[0].car.set_terrain(sim.terrain.clone());
     sim.layout = Layout::default();
     // The heading: whichever sense of the teleport yaw puts the nose along the velocity.
     let mut yaw = (-dz).atan2(dx);
     for cand in [(-dz).atan2(dx), dz.atan2(dx)] {
-        sim.teleport([r0[cx], r0[cz]], cand);
-        let f = sim.car.chassis_pose().rotation * Vector3::x();
+        sim.teleport(0, [r0[cx], r0[cz]], cand);
+        let f = sim.cars[0].car.chassis_pose().rotation * Vector3::x();
         if (f.x * dx + f.z * dz) / dx.hypot(dz) > 0.99 {
             yaw = cand;
             break;
         }
     }
-    sim.teleport([r0[cx], r0[cz]], yaw);
+    sim.teleport(0, [r0[cx], r0[cz]], yaw);
     let hold = RawInput {
         brake: 1.0,
         direct_pedals: true,
@@ -3753,13 +3761,13 @@ pub fn replay_drive21(p: &CarParams, t0: f64, t1: f64) -> Option<Vec<[f64; 7]>> 
     for _ in 0..300 {
         sim.tick(&hold);
     }
-    sim.car.set_motion(
+    sim.cars[0].car.set_motion(
         Vector3::new(r0[col("vx")], 0.0, r0[col("vz")]),
         Vector3::new(0.0, r0[col("yaw_rate")], 0.0),
     );
-    sim.shaper.reset();
-    sim.shaper.steer = r0[col("steer")];
-    let mut gear = sim.car.gear();
+    sim.cars[0].shaper.reset();
+    sim.cars[0].shaper.steer = r0[col("steer")];
+    let mut gear = sim.cars[0].car.gear();
     let mut t_sim = t0;
     let mut out = Vec::new();
     let deg = |a: f64, b: f64| (0.5 * (a + b)).to_degrees();
@@ -3780,11 +3788,11 @@ pub fn replay_drive21(p: &CarParams, t0: f64, t1: f64) -> Option<Vec<[f64; 7]>> 
         let g = r[col("gear")] as i32;
         if g > 0 {
             while gear < g {
-                sim.queue_shift(true);
+                sim.cars[0].queue_shift(true);
                 gear += 1;
             }
             while gear > g {
-                sim.queue_shift(false);
+                sim.cars[0].queue_shift(false);
                 gear -= 1;
             }
         }
@@ -3792,13 +3800,13 @@ pub fn replay_drive21(p: &CarParams, t0: f64, t1: f64) -> Option<Vec<[f64; 7]>> 
             sim.tick(&raw);
             t_sim += DT;
         }
-        let tl = sim.car.telemetry();
+        let tl = sim.cars[0].car.telemetry();
         let rec_ar = 0.5 * (r[col("a_rl")] + r[col("a_rr")]);
         out.push([
             r[0],
             tl.yaw_rate,
             deg(tl.wheels[2].alpha, tl.wheels[3].alpha),
-            sim.shaper.steer,
+            sim.cars[0].shaper.steer,
             r[col("yaw_rate")],
             rec_ar.to_degrees(),
             r[col("steer")],

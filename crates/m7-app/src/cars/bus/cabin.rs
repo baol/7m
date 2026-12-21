@@ -1001,7 +1001,7 @@ fn spawn(p: &mut ChildSpawnerCommands, parts: CabinParts) {
         dull(),
         at,
     ));
-    let dials = sim.kind.dials();
+    let dials = sim.cars[0].kind.dials();
     let metal = [paint[0] * 0.92, paint[1] * 0.92, paint[2] * 0.92, 1.0];
     p.spawn((
         BodyPart,

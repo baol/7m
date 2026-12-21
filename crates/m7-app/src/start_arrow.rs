@@ -361,7 +361,7 @@ pub fn start_arrow_ui(
     let Some(f) = frames(view, &avoid) else {
         return Ok(());
     };
-    let pose = sim.0.car.chassis_pose();
+    let pose = sim.0.cars[0].car.chassis_pose();
     let car = [pose.translation.x, pose.translation.z];
     let running = runs
         .run

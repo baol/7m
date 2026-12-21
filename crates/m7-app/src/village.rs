@@ -214,9 +214,9 @@ fn drive(road: &Arc<RoadScene>, layout: &Layout, sim: &mut Sim, name: &str, path
     let p = crate::road_eval::road_setup();
     let mut q = p.clone();
     q.start_gear = 1;
-    sim.car = Car::new(q);
+    sim.cars[0].car = Car::new(q);
     sim.terrain = t.clone();
-    sim.car.set_terrain(sim.terrain.clone());
+    sim.cars[0].car.set_terrain(sim.terrain.clone());
     sim.layout = layout.clone();
     let (a, b) = (path.pts[0], path.pts[2.min(path.pts.len() - 1)]);
     let yaw = -(b[1] - a[1]).atan2(b[0] - a[0]);
@@ -224,7 +224,7 @@ fn drive(road: &Arc<RoadScene>, layout: &Layout, sim: &mut Sim, name: &str, path
     let level = t
         .nearest_section(a[0], a[1])
         .map_or(f64::INFINITY, |(ri, s, d, _)| t.design_y(ri, s, d));
-    sim.teleport_level(a, yaw, level);
+    sim.teleport_level(0, a, yaw, level);
     let hold = RawInput {
         brake: 1.0,
         direct_pedals: true,
@@ -234,15 +234,15 @@ fn drive(road: &Arc<RoadScene>, layout: &Layout, sim: &mut Sim, name: &str, path
     for _ in 0..400 {
         sim.tick(&hold);
     }
-    let faults0 = sim.faults;
-    let wb = sim.car.params().wheelbase;
+    let faults0 = sim.cars[0].faults;
+    let wb = sim.cars[0].car.params().wheelbase;
     // The body's outline in the car frame (x forward, z right), and its wheels.
     let (body, wheels, cg_up, rear_x) = {
         let mut nodes = Vec::new();
-        sim.car.deformed_nodes(1.0, &mut nodes);
-        let inv = sim.car.chassis_pose().inverse();
+        sim.cars[0].car.deformed_nodes(1.0, &mut nodes);
+        let inv = sim.cars[0].car.chassis_pose().inverse();
         // (relative to the CG, as the prediction moves it)
-        let c0 = inv * sim.car.cg_position();
+        let c0 = inv * sim.cars[0].car.cg_position();
         // The contact model's car pieces (body, wheel corners: rectangles in the chassis
         // frame), their outlines every 0.1 m (a post or a wall's end between two points is seen), relative to the CG.
         let _ = nodes;
@@ -265,9 +265,9 @@ fn drive(road: &Arc<RoadScene>, layout: &Layout, sim: &mut Sim, name: &str, path
         }
         // The tyres' contact patches relative to the CG (car frame), the tyres' outer
         // edges (0.15 m out from the contact centres).
-        let cg = sim.car.cg_position();
-        let rot = sim.car.chassis_pose().rotation.inverse();
-        let tel = sim.car.telemetry();
+        let cg = sim.cars[0].car.cg_position();
+        let rot = sim.cars[0].car.chassis_pose().rotation.inverse();
+        let tel = sim.cars[0].car.telemetry();
         let mut wheels = [[0.0f64; 2]; 4];
         for (k, w) in tel.wheels.iter().enumerate().take(4) {
             let q = rot * (w.contact - cg);
@@ -286,8 +286,8 @@ fn drive(road: &Arc<RoadScene>, layout: &Layout, sim: &mut Sim, name: &str, path
     // start counts only where the move makes it worse: the wheel's contact centre off the
     // paving, the body nearer the obstacle)
     let pose_of = |sim: &Sim| {
-        let cg = sim.car.cg_position();
-        let f = sim.car.chassis_pose().rotation * Vector3::x();
+        let cg = sim.cars[0].car.cg_position();
+        let f = sim.cars[0].car.chassis_pose().rotation * Vector3::x();
         let h = f.z.atan2(f.x);
         Pose {
             x: cg.x + rear_x * h.cos(),
@@ -371,12 +371,12 @@ fn drive(road: &Arc<RoadScene>, layout: &Layout, sim: &mut Sim, name: &str, path
         })
     };
     let blocked = |sim: &Sim, l: f64, kap: f64| blocked_at(pose_of(sim), l, kap);
-    let gain = (24.7 * sim.car.params().steering.rack_travel / 0.050).to_radians();
+    let gain = (24.7 * sim.cars[0].car.params().steering.rack_travel / 0.050).to_radians();
     // (the rear axle's path curvature at a steering, scaled to the model's measured full-lock
     // turning circle: the tyres slip, the kinematic circle is tighter)
     let kap_full = {
         static FULL: std::sync::OnceLock<f64> = std::sync::OnceLock::new();
-        let half_track = 0.5 * sim.car.params().track_front;
+        let half_track = 0.5 * sim.cars[0].car.params().track_front;
         *FULL.get_or_init(|| {
             let (r, l, ..) = turning_and_clearance();
             let outer = 0.25 * (r + l);
@@ -640,15 +640,16 @@ fn drive(road: &Arc<RoadScene>, layout: &Layout, sim: &mut Sim, name: &str, path
                 .collect::<Vec<_>>()
         );
     }
-    let t0 = sim.car.time();
+    let t0 = sim.cars[0].car.time();
     // (each manoeuvre gives 20 s more, each leg of it 15 s)
-    while sim.car.time() - t0 < (t_max + 20.0 * manoeuvres as f64 + 15.0 * legs as f64).min(1200.0)
+    while sim.cars[0].car.time() - t0
+        < (t_max + 20.0 * manoeuvres as f64 + 15.0 * legs as f64).min(1200.0)
     {
         if past(deadline) {
             run.gave_up = true;
             break;
         }
-        let cg = sim.car.cg_position();
+        let cg = sim.cars[0].car.cg_position();
         // Progress: the nearest path point a little ahead of the last.
         let mut best = (f64::INFINITY, i);
         for k in i..(i + 12).min(n) {
@@ -662,10 +663,10 @@ fn drive(road: &Arc<RoadScene>, layout: &Layout, sim: &mut Sim, name: &str, path
             run.finished = true;
             break;
         }
-        let v = sim.car.telemetry().speed;
+        let v = sim.cars[0].car.telemetry().speed;
         run.min_up = run
             .min_up
-            .min((sim.car.chassis_pose().rotation * Vector3::y()).y);
+            .min((sim.cars[0].car.chassis_pose().rotation * Vector3::y()).y);
         // Speed: the street speed, less ahead of a bend (lateral 0.25 g), less near the end.
         let mut v_set = path.v * KMH;
         for k in i..(i + 25).min(n) {
@@ -693,7 +694,7 @@ fn drive(road: &Arc<RoadScene>, layout: &Layout, sim: &mut Sim, name: &str, path
         ei = (ei + ect * DT).clamp(-1.0, 1.0);
         let push = -(1.5 * ect + 0.6 * ei);
         let tp = [path.pts[k][0] + push * nr[0], path.pts[k][1] + push * nr[1]];
-        let f = sim.car.chassis_pose().rotation * Vector3::x();
+        let f = sim.cars[0].car.chassis_pose().rotation * Vector3::x();
         let h = f.x.hypot(f.z).max(1e-9);
         let f = [f.x / h, f.z / h];
         let rel = [tp[0] - cg.x, tp[1] - cg.z];
@@ -707,8 +708,8 @@ fn drive(road: &Arc<RoadScene>, layout: &Layout, sim: &mut Sim, name: &str, path
             v_set = v_set.min(1.6);
         }
         let mut steer = steer;
-        let g = sim.car.gear();
-        let tm = sim.car.time();
+        let g = sim.cars[0].car.gear();
+        let tm = sim.cars[0].car.time();
         // The manoeuvre: the mode decides the steering, the speed and the gear.
         let mut v_cmd = v_set;
         // (In a tight bend or a lane under 4 m, the steering is the free one nearest the
@@ -760,10 +761,10 @@ fn drive(road: &Arc<RoadScene>, layout: &Layout, sim: &mut Sim, name: &str, path
                         // (the wheels turned before moving off: 0.8 s at a standstill)
                         steer = st;
                         if dir < 0.0 && g >= 0 && tm - last_shift > 0.3 {
-                            sim.queue_shift(false);
+                            sim.cars[0].queue_shift(false);
                             last_shift = tm;
                         } else if dir > 0.0 && g <= 0 && tm - last_shift > 0.3 {
-                            sim.queue_shift(true);
+                            sim.cars[0].queue_shift(true);
                             last_shift = tm;
                         } else if ((dir < 0.0 && g < 0) || (dir > 0.0 && g >= 1))
                             && tm - still_since > 0.8
@@ -959,13 +960,13 @@ fn drive(road: &Arc<RoadScene>, layout: &Layout, sim: &mut Sim, name: &str, path
                 ((0.08 + 0.3 * e + 0.15 * ie).clamp(0.0, 1.0), 0.0)
             }
         };
-        let rpm = sim.car.telemetry().rpm;
+        let rpm = sim.cars[0].car.telemetry().rpm;
         if mode == Mode::Forward && tm - last_shift > 0.6 {
             if rpm > 6000.0 && (1..5).contains(&g) {
-                sim.queue_shift(true);
+                sim.cars[0].queue_shift(true);
                 last_shift = tm;
             } else if rpm < 2500.0 && g > 1 {
-                sim.queue_shift(false);
+                sim.cars[0].queue_shift(false);
                 last_shift = tm;
             }
         }
@@ -980,29 +981,29 @@ fn drive(road: &Arc<RoadScene>, layout: &Layout, sim: &mut Sim, name: &str, path
         run.ticks += 1;
         if trace
             && (run.ticks % 250 == 0
-                || (sim.car.telemetry().underbody_force > 0.0 && run.ticks % 25 == 0))
+                || (sim.cars[0].car.telemetry().underbody_force > 0.0 && run.ticks % 25 == 0))
         {
             let hs = t.hits(cg.x, cg.z);
             println!(
                 "  t {:5.2} i {i:3} cg ({:.2},{:.2}) path ({:.2},{:.2}) v {:4.1} steer {steer:+.2} contact {:.0} under {:.0} {:?}",
-                sim.car.time() - t0,
+                sim.cars[0].car.time() - t0,
                 cg.x,
                 cg.z,
                 path.pts[i][0],
                 path.pts[i][1],
                 v / KMH,
-                sim.stats.force,
-                sim.car.telemetry().underbody_force,
+                sim.cars[0].stats.force,
+                sim.cars[0].car.telemetry().underbody_force,
                 hs.iter().flatten().map(|h| (h.road, (h.s * 10.0).round() / 10.0, (h.d * 100.0).round() / 100.0)).collect::<Vec<_>>()
             );
         }
         vsum += v;
-        if sim.stats.force > 0.0 {
+        if sim.cars[0].stats.force > 0.0 {
             if trace && run.contact % 20 == 0 {
-                let c = sim.car.cg_position();
+                let c = sim.cars[0].car.cg_position();
                 println!(
                     "  CONTACT cg ({:.2},{:.2},{:.2}) mode {mode:?} v {v:.2} force {:.0}",
-                    c.x, c.y, c.z, sim.stats.force
+                    c.x, c.y, c.z, sim.cars[0].stats.force
                 );
                 if let Some(g) = &layout.grid {
                     for &o in g.query(c.x, c.z) {
@@ -1029,7 +1030,7 @@ fn drive(road: &Arc<RoadScene>, layout: &Layout, sim: &mut Sim, name: &str, path
             }
             run.contact += 1;
         }
-        let tel = sim.car.telemetry();
+        let tel = sim.cars[0].car.telemetry();
         if tel.underbody_force > 0.0 {
             run.under += 1;
         }
@@ -1056,10 +1057,10 @@ fn drive(road: &Arc<RoadScene>, layout: &Layout, sim: &mut Sim, name: &str, path
             run.off += 1;
         }
     }
-    run.faults = sim.faults - faults0;
+    run.faults = sim.cars[0].faults - faults0;
     run.turns = manoeuvres;
     if !run.finished {
-        let cg = sim.car.cg_position();
+        let cg = sim.cars[0].car.cg_position();
         run.off_what = format!(
             "stopped at ({:.1}, {:.1}) after {i} m, {mode:?}{}; {}",
             cg.x,
@@ -1752,14 +1753,14 @@ fn village_physics_throughput_with_obstacles() {
         let (a, _, _) = t.road_point(ri, s, 0.0);
         let (b, _, _) = t.road_point(ri, s + 2.0, 0.0);
         let mut sim = Sim::new();
-        sim.car = Car::new(p.clone());
+        sim.cars[0].car = Car::new(p.clone());
         sim.terrain = t.clone();
-        sim.car.set_terrain(sim.terrain.clone());
+        sim.cars[0].car.set_terrain(sim.terrain.clone());
         sim.layout = layout.clone();
         let level = t
             .nearest_section(a[0], a[1])
             .map_or(f64::INFINITY, |(ri, s, d, _)| t.design_y(ri, s, d));
-        sim.teleport_level(a, -(b[1] - a[1]).atan2(b[0] - a[0]), level);
+        sim.teleport_level(0, a, -(b[1] - a[1]).atan2(b[0] - a[0]), level);
         let input = RawInput {
             brake: 0.3,
             direct_pedals: true,

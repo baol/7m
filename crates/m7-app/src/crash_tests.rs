@@ -123,10 +123,10 @@ pub fn crash_on(barrier: Barrier, kmh: f64, angle_deg: f64, piece: f64) -> Crash
     let mut sim = Sim::new();
     let mut p = CarParams::roadster();
     p.start_gear = 0;
-    sim.car = Car::new(p);
+    sim.cars[0].car = Car::new(p);
     sim.layout = layout;
     sim.terrain = Arc::new(Composite::new(0.0, &[]));
-    sim.car.set_terrain(sim.terrain.clone());
+    sim.cars[0].car.set_terrain(sim.terrain.clone());
     sim.cones.clear();
     // Heading: yaw a about +Y sends chassis +X to (cos a, 0, -sin a); toward +z at angle.
     let a = angle_deg.to_radians();
@@ -136,10 +136,11 @@ pub fn crash_on(barrier: Barrier, kmh: f64, angle_deg: f64, piece: f64) -> Crash
     let reach = hl * a.sin() + hw * a.cos();
     let z0 = -(r + reach + 0.6);
     // Back the start up along the path so the car is at speed in a straight line.
-    sim.teleport([0.0, z0], yaw);
-    sim.car
+    sim.teleport(0, [0.0, z0], yaw);
+    sim.cars[0]
+        .car
         .set_motion(Vector3::new(kmh / 3.6, 0.0, 0.0), Vector3::zeros());
-    sim.stats = Default::default();
+    sim.cars[0].stats = Default::default();
     let raw = RawInput {
         direct_pedals: true,
         direct_steer: true,
@@ -148,33 +149,35 @@ pub fn crash_on(barrier: Barrier, kmh: f64, angle_deg: f64, piece: f64) -> Crash
     let mut res = CrashResult::default();
     let mut ax = Vec::new();
     let mut az = Vec::new();
-    let mut v_prev = sim.car.velocity();
+    let mut v_prev = sim.cars[0].car.velocity();
     let mut first: Option<usize> = None;
     let mut last_contact = 0usize;
     let mut exit: Option<Vector3<f64>> = None;
     let mut gap_v: Option<Vector3<f64>> = None;
-    let e0 = sim.car.energy();
+    let e0 = sim.cars[0].car.energy();
     let n = (2.5 / DT) as usize;
     for i in 0..n {
         sim.tick(&raw);
-        let v = sim.car.velocity();
-        if sim.stats.force > 0.0 {
-            res.force_ratio = res.force_ratio.max(sim.stats.force / sim.stats.force_bound);
+        let v = sim.cars[0].car.velocity();
+        if sim.cars[0].stats.force > 0.0 {
+            res.force_ratio = res
+                .force_ratio
+                .max(sim.cars[0].stats.force / sim.cars[0].stats.force_bound);
         }
         res.max_tilt_deg = res.max_tilt_deg.max(
-            (sim.car.chassis_pose().rotation * Vector3::y())
+            (sim.cars[0].car.chassis_pose().rotation * Vector3::y())
                 .y
                 .clamp(-1.0, 1.0)
                 .acos()
                 .to_degrees(),
         );
-        res.energy_gain = res.energy_gain.max(sim.car.energy() - e0);
-        let tl = sim.car.telemetry();
+        res.energy_gain = res.energy_gain.max(sim.cars[0].car.energy() - e0);
+        let tl = sim.cars[0].car.telemetry();
         res.g_tele = res.g_tele.max(tl.long_g.hypot(tl.lat_g));
         ax.push((v.x - v_prev.x) / DT);
         az.push((v.z - v_prev.z) / DT);
         v_prev = v;
-        if sim.stats.active > 0 {
+        if sim.cars[0].stats.active > 0 {
             if first.is_none() {
                 first = Some(i);
                 res.impact_kmh = v.norm() * 3.6;
@@ -192,7 +195,7 @@ pub fn crash_on(barrier: Barrier, kmh: f64, angle_deg: f64, piece: f64) -> Crash
         if first.is_some() {
             res.rebound_kmh = res.rebound_kmh.max(-v.z * 3.6);
         }
-        assert!(sim.car_is_finite(), "car state not finite");
+        assert!(sim.cars[0].car_is_finite(), "car state not finite");
         if exit.is_some() && i > last_contact + 700 {
             break;
         }
@@ -224,9 +227,9 @@ pub fn crash_on(barrier: Barrier, kmh: f64, angle_deg: f64, piece: f64) -> Crash
         .cloned()
         .fold(0.0, f64::max)
         / G;
-    res.max_force_kn = sim.stats.peak_force / 1000.0;
-    res.max_depth = sim.stats.peak_depth;
-    let ve = exit.unwrap_or(sim.car.velocity());
+    res.max_force_kn = sim.cars[0].stats.peak_force / 1000.0;
+    res.max_depth = sim.cars[0].stats.peak_depth;
+    let ve = exit.unwrap_or(sim.cars[0].car.velocity());
     let vh = ve.x.hypot(ve.z);
     res.exit_kmh = vh * 3.6;
     res.exit_angle_deg = if vh > 0.1 {
@@ -235,12 +238,12 @@ pub fn crash_on(barrier: Barrier, kmh: f64, angle_deg: f64, piece: f64) -> Crash
         0.0
     };
     res.contact_ms = (last_contact + 1 - first) as f64;
-    let vf = sim.car.velocity();
+    let vf = sim.cars[0].car.velocity();
     res.final_kmh = vf.x.hypot(vf.z) * 3.6;
-    res.crush = sim.contact_state.max_crush();
-    res.rail_deflection = sim.contact_state.max_rail_deflection();
-    res.mass = sim.car.info().total_mass;
-    res.faults = sim.faults;
+    res.crush = sim.cars[0].contact_state.max_crush();
+    res.rail_deflection = crate::contact::max_rail_deflection(&sim.rails);
+    res.mass = sim.cars[0].car.info().total_mass;
+    res.faults = sim.cars[0].faults;
     res
 }
 

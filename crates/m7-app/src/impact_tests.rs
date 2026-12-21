@@ -57,7 +57,7 @@ struct Run {
 }
 
 fn tilt_deg(sim: &Sim) -> f64 {
-    (sim.car.chassis_pose().rotation * Vector3::y())
+    (sim.cars[0].car.chassis_pose().rotation * Vector3::y())
         .y
         .clamp(-1.0, 1.0)
         .acos()
@@ -71,18 +71,18 @@ fn run(sim: &mut Sim, secs: f64, quiet: f64, raw: impl Fn(usize) -> RawInput) ->
         finite: true,
         ..Default::default()
     };
-    let mass = sim.car.info().total_mass;
-    let e0 = sim.car.energy();
-    let mut v_prev = sim.car.velocity();
+    let mass = sim.cars[0].car.info().total_mass;
+    let e0 = sim.cars[0].car.energy();
+    let mut v_prev = sim.cars[0].car.velocity();
     let mut last_contact: Option<usize> = None;
     let n = (secs / DT) as usize;
     let mut i = 0;
     while i < n {
         sim.tick(&raw(i));
-        let v = sim.car.velocity();
+        let v = sim.cars[0].car.velocity();
         r.raw_g = r.raw_g.max((v - v_prev).norm() / DT / G);
         v_prev = v;
-        let st = sim.stats;
+        let st = sim.cars[0].stats;
         if st.active > 0 {
             if last_contact.is_none() {
                 r.first_contact_kmh = v.norm() * 3.6;
@@ -100,10 +100,10 @@ fn run(sim: &mut Sim, secs: f64, quiet: f64, raw: impl Fn(usize) -> RawInput) ->
         if r.first_contact_kmh > 0.0 && (i as f64 * DT) < r.first_contact_t + 1.0 {
             r.tilt_after_hit = r.tilt_after_hit.max(tilt);
         }
-        r.energy_gain = r.energy_gain.max(sim.car.energy() - e0);
-        r.finite &= sim.car_is_finite();
+        r.energy_gain = r.energy_gain.max(sim.cars[0].car.energy() - e0);
+        r.finite &= sim.cars[0].car_is_finite();
         i += 1;
-        if sim.faults > 0 || !r.finite {
+        if sim.cars[0].faults > 0 || !r.finite {
             break;
         }
         if let Some(l) = last_contact {
@@ -112,9 +112,9 @@ fn run(sim: &mut Sim, secs: f64, quiet: f64, raw: impl Fn(usize) -> RawInput) ->
             }
         }
     }
-    r.faults = sim.faults;
-    r.nan_resets = sim.nan_resets;
-    r.end_kmh = sim.car.velocity().norm() * 3.6;
+    r.faults = sim.cars[0].faults;
+    r.nan_resets = sim.cars[0].nan_resets;
+    r.end_kmh = sim.cars[0].car.velocity().norm() * 3.6;
     r.since_contact = last_contact.map_or(f64::INFINITY, |l| (i - 1 - l) as f64 * DT);
     r
 }
@@ -149,17 +149,17 @@ fn flat_sim(obstacles: Vec<Obstacle>) -> Sim {
     let mut sim = Sim::new();
     let mut p = CarParams::roadster();
     p.start_gear = 0;
-    sim.car = Car::new(p);
+    sim.cars[0].car = Car::new(p);
     sim.layout = Layout {
         grid: Some(ObstacleGrid::build(&obstacles)),
         obstacles,
         ..Default::default()
     };
     sim.terrain = Arc::new(Composite::new(0.0, &[]));
-    sim.car.set_terrain(sim.terrain.clone());
+    sim.cars[0].car.set_terrain(sim.terrain.clone());
     sim.cones.clear();
-    sim.teleport([0.0, 0.0], 0.0);
-    sim.stats = Default::default();
+    sim.teleport(0, [0.0, 0.0], 0.0);
+    sim.cars[0].stats = Default::default();
     sim
 }
 
@@ -183,14 +183,20 @@ fn place(
         })
         .fold(f64::INFINITY, f64::min);
     let origin = Vector3::new(origin.x, origin.y.max(-low + 0.01), origin.z);
-    sim.car.set_pose(origin, rot);
-    sim.car.set_motion(rot.inverse() * v, rot.inverse() * w);
+    sim.cars[0].car.set_pose(origin, rot);
+    sim.cars[0]
+        .car
+        .set_motion(rot.inverse() * v, rot.inverse() * w);
 }
 
 /// True when the car touches no obstacle as it stands.
 fn clear(sim: &Sim) -> bool {
     let mut out = Vec::new();
-    crate::contact::static_contacts(&crate::contact::CarKin::of(&sim.car), &sim.layout, &mut out);
+    crate::contact::static_contacts(
+        &crate::contact::CarKin::of(&sim.cars[0].car),
+        &sim.layout,
+        &mut out,
+    );
     out.is_empty()
 }
 
@@ -276,11 +282,12 @@ fn owner_sim(kmh: f64) -> Option<Sim> {
     }
     let mut p = CarParams::roadster();
     p.start_gear = 4;
-    sim.car = Car::new(p);
-    sim.car.set_terrain(sim.terrain.clone());
+    sim.cars[0].car = Car::new(p);
+    sim.cars[0].car.set_terrain(sim.terrain.clone());
     let yaw = (-(OWNER_P1[1] - OWNER_P0[2])).atan2(OWNER_P1[0] - OWNER_P0[0]);
-    sim.teleport([OWNER_P0[0], OWNER_P0[2]], yaw);
-    sim.car
+    sim.teleport(0, [OWNER_P0[0], OWNER_P0[2]], yaw);
+    sim.cars[0]
+        .car
         .set_motion(Vector3::new(kmh / 3.6, 0.0, 0.0), Vector3::zeros());
     Some(sim)
 }
@@ -297,7 +304,7 @@ fn impact_owner_rail_crash_tusa_cefalu() {
     };
     let r = run(&mut sim, 2.0, 1.0, |i| owner_inputs(i, 1.0));
     check("owner's hit, s 24436, recorded inputs", &r);
-    let (_, s, d) = sim.road_position().unwrap();
+    let (_, s, d) = sim.road_position(0).unwrap();
     eprintln!(
         "  first contact {:.2} s after the start; end at s {s:.1} d {d:+.2}, {:.1} km/h",
         r.first_contact_t, r.end_kmh
@@ -566,9 +573,10 @@ fn fuzz_setup(sim: &mut Sim, k: usize, u: &[f64; 12]) -> String {
         yaw_q(yaw) * UnitQuaternion::from_axis_angle(&Vector3::z_axis(), pitch) * roll_q(roll);
     let v = dir * (kmh / 3.6) + Vector3::new(0.0, 4.0 * (u[10] - 0.5), 0.0);
     let w = Vector3::new(u[11] - 0.5, u[10] - 0.5, u[2] - 0.5) * 6.0;
-    sim.teleport([0.0, -50.0], 0.0);
-    sim.contact_state = Default::default();
-    sim.faults = 0;
+    sim.teleport(0, [0.0, -50.0], 0.0);
+    sim.cars[0].contact_state = Default::default();
+    sim.rails = Default::default();
+    sim.cars[0].faults = 0;
     // Back off along the path until clear of everything.
     let mut origin = start;
     place(sim, origin, rot, v, w);
@@ -702,10 +710,10 @@ fn tumble_run(sim: &mut Sim, secs: f64, raw: RawInput) -> Tumble {
         finite: true,
         ..Default::default()
     };
-    let p = sim.car.params().clone();
+    let p = sim.cars[0].car.params().clone();
     for i in 0..(secs / DT) as usize {
         sim.tick(&raw);
-        let t = sim.car.telemetry();
+        let t = sim.cars[0].car.telemetry();
         for w in &t.wheels {
             r.travel = r.travel.max(w.travel.abs());
         }
@@ -718,12 +726,15 @@ fn tumble_run(sim: &mut Sim, secs: f64, raw: RawInput) -> Tumble {
             r.past_stop = r.past_stop.max(d - co.bump_gap).max(-d - co.droop_gap);
         }
         r.twist = r.twist.max(t.frame_twist_deg.abs());
-        r.finite &= sim.car_is_finite();
-        if sim.faults > 0 || !r.finite || (i > 200 && sim.car.velocity().norm() < 0.3) {
+        r.finite &= sim.cars[0].car_is_finite();
+        if sim.cars[0].faults > 0
+            || !r.finite
+            || (i > 200 && sim.cars[0].car.velocity().norm() < 0.3)
+        {
             break;
         }
     }
-    r.faults = sim.faults;
+    r.faults = sim.cars[0].faults;
     r
 }
 
@@ -742,14 +753,15 @@ fn wall_sim(s0: f64, along: bool, angle: f64, kmh: f64) -> Option<Sim> {
         crate::control::setup_from_json("road", crate::control::builtin_setup("road").unwrap())
             .unwrap();
     p.start_gear = 3;
-    sim.car = Car::new(p);
-    sim.car.set_terrain(sim.terrain.clone());
+    sim.cars[0].car = Car::new(p);
+    sim.cars[0].car.set_terrain(sim.terrain.clone());
     let road = sim.road.clone().unwrap();
     let (q, ry, level) = road
         .terrain
         .road_point(0, s0, if along { 1.8 } else { -1.8 });
     let a = angle.to_radians();
     sim.teleport_level(
+        0,
         q,
         if along {
             ry - a
@@ -758,7 +770,8 @@ fn wall_sim(s0: f64, along: bool, angle: f64, kmh: f64) -> Option<Sim> {
         },
         level,
     );
-    sim.car
+    sim.cars[0]
+        .car
         .set_motion(Vector3::new(kmh / 3.6, 0.0, 0.0), Vector3::zeros());
     Some(sim)
 }
@@ -828,12 +841,12 @@ fn impact_tumble_into_walls_tusa_cefalu() {
 #[test]
 fn impact_busa_cliff_hatchback_4x4() {
     let mut sim = Sim::new();
-    sim.set_car(crate::cars::CarKind::Hatchback4x4);
+    sim.set_car(0, crate::cars::CarKind::Hatchback4x4);
     if let Err(e) = sim.set_scene(SceneId::Busa) {
         eprintln!("busa not baked: skipped ({e})");
         return;
     }
-    sim.place("-1286,1004,0,free").unwrap();
+    sim.place(0, "-1286,1004,0,free").unwrap();
     let r = tumble_run(&mut sim, 25.0, RawInput::default());
     let name = "busa cliff, hatchback 4x4";
     eprintln!(
@@ -881,8 +894,8 @@ fn spin_drop(sim: &mut Sim, k: usize) -> String {
     .normalize();
     let w = ax * 8.0;
     let v = Vector3::new(-5.6, -6.0, 4.6 * if k % 2 == 0 { 1.0 } else { -1.0 });
-    sim.teleport([0.0, 0.0], 0.0);
-    sim.faults = 0;
+    sim.teleport(0, [0.0, 0.0], 0.0);
+    sim.cars[0].faults = 0;
     place(
         sim,
         Vector3::new(0.0, 0.3 + 0.1 * (k % 4) as f64, 0.0),

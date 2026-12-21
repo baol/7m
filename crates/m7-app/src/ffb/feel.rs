@@ -1,7 +1,7 @@
 //! The feel stage: from what the car does to the steering to a force for the wheel's motor.
 //! Pure code (no Bevy, no HID, no clocks), the same on every system.
 //!
-//! The force, driving, is the car's steering-column torque (`Sim::steer_torque`: the
+//! The force, driving, is the car's steering-column torque (`SimCar::steer_torque`: the
 //! tie-rod forces along the rack times the rack travel per radian of steering wheel,
 //! low-passed at 35 Hz), scaled by the strength and the wheel's peak torque:
 //! `demand = torque [Nm] * strength / peak [Nm]`, a fraction of the motor. Strength 1.0

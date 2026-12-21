@@ -1243,12 +1243,12 @@ pub struct WheelInputs {
 /// (`feel::at`), crossfaded over `dt` [s]; slip, load, sinkage and travel from the
 /// telemetry (read only).
 pub fn live_inputs(sim: &crate::sim::Sim, st: &mut GroundState, dt: f32) -> WheelInputs {
-    let t = sim.car.telemetry();
-    let vel = sim.car.velocity();
+    let t = sim.cars[0].car.telemetry();
+    let vel = sim.cars[0].car.velocity();
     let v = (vel.x * vel.x + vel.z * vel.z).sqrt() as f32;
     // Signed: backwards when reversing, so a reversing wheel's spin matches it.
     let vs = t.speed as f32;
-    let p = sim.car.params();
+    let p = sim.cars[0].car.params();
     let fz_nom = (t.wheels.iter().map(|w| w.fz as f32).sum::<f32>() / 4.0).max(500.0);
     let mut slip = [WheelSlip::default(); 4];
     let mut ground = [WheelGround::default(); 4];
@@ -1363,7 +1363,7 @@ fn replay_inputs(
 ) -> WheelInputs {
     use crate::rewind::ch;
     let v = r.ch[ch::SPEED_H];
-    let p = sim.car.params();
+    let p = sim.cars[0].car.params();
     let fz: [f32; 4] = std::array::from_fn(|i| r.ch[ch::FZ + i]);
     let fz_nom = (fz.iter().sum::<f32>() / 4.0).max(500.0);
     let mut slip = [WheelSlip::default(); 4];
@@ -1422,13 +1422,13 @@ fn feed(
     let (rpm, load) = match replay {
         Some(r) => (r.ch[ch::RPM], r.ch[ch::THR_ACTUAL]),
         None => {
-            let t = sim.0.car.telemetry();
+            let t = sim.0.cars[0].car.telemetry();
             (t.rpm as f32, t.throttle_actual as f32)
         }
     };
     store(&audio.params.rpm, rpm);
     store(&audio.params.load, load.clamp(0.0, 1.0));
-    let voice = sim.0.kind.voice();
+    let voice = sim.0.cars[0].kind.voice();
     let w = [
         voice.orders[0],
         voice.orders[1],
@@ -1437,7 +1437,7 @@ fn feed(
         voice.edge,
         voice.hiss,
         voice.pulse,
-        firing_order(sim.0.car.params().engine.firing_deg),
+        firing_order(sim.0.cars[0].car.params().engine.firing_deg),
     ];
     for (a, x) in audio.params.voice.iter().zip(w) {
         store(a, x);
@@ -1445,7 +1445,7 @@ fn feed(
     let vol = if silent { 0.0 } else { voice.volume };
     store(&audio.params.volume, vol);
     // Gears grinding (not recorded: silent in a replay).
-    let grind = sim.0.car.gearbox().grind_rate as f32;
+    let grind = sim.0.cars[0].car.gearbox().grind_rate as f32;
     let grinding = !silent && replay.is_none() && grind > 0.0;
     store(&audio.params.grind[0], if grinding { 1.0 } else { 0.0 });
     store(&audio.params.grind[1], grind);
@@ -1801,9 +1801,9 @@ mod tests {
             "asphalt", "gravel", "loam", "wet-sand", "dry-sand", "clay", "mud-pit", "deep-mud",
         ] {
             let mut sim = crate::sim::Sim::new();
-            sim.set_car(crate::cars::CarKind::Hatchback4x4);
+            sim.set_car(0, crate::cars::CarKind::Hatchback4x4);
             let (p, yaw) = area.start(key).unwrap();
-            sim.teleport(p, yaw);
+            sim.teleport(0, p, yaw);
             sim.ticks = 0;
             let (tyre, ground) = render_drive(&mut sim, 14);
             let mix: Vec<f32> = tyre
@@ -1829,7 +1829,7 @@ mod tests {
         let area = crate::training::Area::new();
         let p = area.piece("gravel").unwrap();
         let x = crate::training::WALL_X - p.start_u - 12.0;
-        sim.teleport([x, p.centre_z], std::f64::consts::PI);
+        sim.teleport(0, [x, p.centre_z], std::f64::consts::PI);
         let hold = crate::shaping::RawInput {
             brake: 1.0,
             direct_pedals: true,
@@ -1839,12 +1839,12 @@ mod tests {
             sim.tick(&hold);
         }
         for _ in 0..3 {
-            sim.queue_shift(false);
+            sim.cars[0].queue_shift(false);
             for _ in 0..300 {
                 sim.tick(&hold);
             }
         }
-        assert_eq!(sim.car.telemetry().gear, -1);
+        assert_eq!(sim.cars[0].car.telemetry().gear, -1);
         let go = crate::shaping::RawInput {
             throttle: 0.15,
             direct_pedals: true,
@@ -1858,7 +1858,7 @@ mod tests {
                 continue;
             }
             let inp = live_inputs(&sim, &mut st, 1.0 / 60.0);
-            let t = sim.car.telemetry();
+            let t = sim.cars[0].car.telemetry();
             if t.speed < -1.0 {
                 seen += 1;
                 for (g, w) in inp.ground.iter().zip(&t.wheels) {

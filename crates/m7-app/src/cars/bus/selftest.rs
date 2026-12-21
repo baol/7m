@@ -25,7 +25,7 @@ pub(super) fn cases(sim: &mut Sim, ck: &mut Checker, kind: crate::cars::CarKind)
         strain: Vec::new(),
         nodes: Vec::new(),
     };
-    sim.set_car(kind);
+    sim.set_car(0, kind);
     sim.reset_cones();
     run_for(sim, &mut hk, "bus idle", 1.0, |_| RawInput::default());
     let p0 = pos2(sim);
@@ -39,13 +39,13 @@ pub(super) fn cases(sim: &mut Sim, ck: &mut Checker, kind: crate::cars::CarKind)
     // traction aid (watching the rear wheels the car drives) and without.
     let first_cone = sim.layout.cones[0];
     let launch = |sim: &mut Sim, hk: &mut Checker, aid: bool| {
-        sim.reset_to_start();
+        sim.reset_to_start(0);
         run_for(sim, hk, "bus launch", 1.0, |_| RawInput::default());
-        sim.shaper.traction_aid = aid;
+        sim.cars[0].shaper.traction_aid = aid;
         let (mut spin, mut spinning) = (0.0f64, 0.0);
         run_for(sim, hk, "bus launch", 3.0, |s| {
             auto_shift(s, 2);
-            let t = s.car.telemetry();
+            let t = s.cars[0].car.telemetry();
             let k = t.wheels[2].kappa.max(t.wheels[3].kappa);
             spin = spin.max(k);
             if k > 0.3 {
@@ -57,8 +57,8 @@ pub(super) fn cases(sim: &mut Sim, ck: &mut Checker, kind: crate::cars::CarKind)
                 ..Default::default()
             }
         });
-        sim.shaper.traction_aid = true;
-        let t = sim.car.telemetry();
+        sim.cars[0].shaper.traction_aid = true;
+        let t = sim.cars[0].car.telemetry();
         (t.speed, t.gear, pos2(sim)[0], spin, spinning)
     };
     let (v0, _, _, spin0, spinning0) = launch(sim, &mut hk, false);
@@ -77,12 +77,12 @@ pub(super) fn cases(sim: &mut Sim, ck: &mut Checker, kind: crate::cars::CarKind)
     // Up through the four gears along the inner lane at full throttle, changing up at
     // 3000 rpm (short of the 3400 rpm of its peak power, to have fourth within the lot),
     // until fourth pulls at 60 km/h; then a stop on the brake key.
-    sim.teleport([-90.0, 26.0], 0.0);
+    sim.teleport(0, [-90.0, 26.0], 0.0);
     run_for(sim, &mut hk, "bus gears", 0.3, |_| RawInput::default());
     let mut gears: Vec<(i32, f64)> = Vec::new();
     let (mut t_run, x_from) = (0.0, pos2(sim)[0]);
     while t_run < 30.0 {
-        let t = *sim.car.telemetry();
+        let t = *sim.cars[0].car.telemetry();
         if gears.last().map(|g| g.0) != Some(t.gear) && t.gear >= 1 {
             gears.push((t.gear, t.speed * 3.6));
         }
@@ -90,7 +90,7 @@ pub(super) fn cases(sim: &mut Sim, ck: &mut Checker, kind: crate::cars::CarKind)
             break;
         }
         if t.rpm > 3000.0 && (1..4).contains(&t.gear) {
-            sim.queue_shift(true);
+            sim.cars[0].queue_shift(true);
         }
         let raw = RawInput {
             steer: steer_to(sim, [pos2(sim)[0] + 30.0, 26.0]),
@@ -101,7 +101,7 @@ pub(super) fn cases(sim: &mut Sim, ck: &mut Checker, kind: crate::cars::CarKind)
         hk.check(sim, "bus gears");
         t_run += DT;
     }
-    let (v_top, x_top) = (sim.car.telemetry().speed, pos2(sim)[0]);
+    let (v_top, x_top) = (sim.cars[0].car.telemetry().speed, pos2(sim)[0]);
     run_for(sim, &mut hk, "bus gears", 5.0, |s| RawInput {
         steer: steer_to(s, [pos2(s)[0] + 30.0, 26.0]),
         brake: KEY_BRAKE,
@@ -117,15 +117,15 @@ pub(super) fn cases(sim: &mut Sim, ck: &mut Checker, kind: crate::cars::CarKind)
         v_top * 3.6,
         x_top - x_from,
         pos2(sim)[0] - x_top,
-        sim.car.telemetry().speed * 3.6
+        sim.cars[0].car.telemetry().speed * 3.6
     );
     if gears.iter().map(|g| g.0).collect::<Vec<_>>() != [1, 2, 3, 4]
         || t_run >= 30.0
-        || sim.car.telemetry().speed > 0.5
+        || sim.cars[0].car.telemetry().speed > 0.5
     {
         hk.fail(format!(
             "bus gears: {gears:?} in {t_run:.1} s, {:.1} m/s after braking",
-            sim.car.telemetry().speed
+            sim.cars[0].car.telemetry().speed
         ));
     }
 
@@ -133,7 +133,7 @@ pub(super) fn cases(sim: &mut Sim, ck: &mut Checker, kind: crate::cars::CarKind)
     // a speed that asks about 0.3 g: under the 0.35 g where the tail begins to step out.
     let slalom: Vec<[f64; 2]> = sim.layout.cones[..sim.layout.slalom_cones].to_vec();
     let path = HatchSlalom::with(&slalom, 1.55, 4.4);
-    sim.teleport([path.x0 - 30.0, 0.0], 0.0);
+    sim.teleport(0, [path.x0 - 30.0, 0.0], 0.0);
     run_for(sim, &mut hk, "bus slalom", 0.3, |_| RawInput::default());
     let (mut time, mut lat, mut off, mut z_after) = (0.0, 0.0f64, 0.0f64, 0.0f64);
     while pos2(sim)[0] < path.x_end && time < 60.0 {
@@ -142,7 +142,7 @@ pub(super) fn cases(sim: &mut Sim, ck: &mut Checker, kind: crate::cars::CarKind)
         sim.tick(&raw);
         hk.check(sim, "bus slalom");
         time += DT;
-        let t = sim.car.telemetry();
+        let t = sim.cars[0].car.telemetry();
         if p[0] >= path.x0 - 2.0 * path.half {
             lat = lat.max(t.lat_g.abs());
             off = off.max((p[1] - path.z(p[0])).abs());
@@ -173,10 +173,10 @@ pub(super) fn cases(sim: &mut Sim, ck: &mut Checker, kind: crate::cars::CarKind)
     }
 
     // A straight stop from 60 km/h along the inner lane.
-    sim.teleport([-85.0, 26.0], 0.0);
+    sim.teleport(0, [-85.0, 26.0], 0.0);
     run_for(sim, &mut hk, "bus brake", 0.3, |_| RawInput::default());
     let mut t_run = 0.0;
-    while sim.car.telemetry().speed < 60.0 / 3.6 && t_run < 25.0 {
+    while sim.cars[0].car.telemetry().speed < 60.0 / 3.6 && t_run < 25.0 {
         auto_shift(sim, 4);
         let raw = RawInput {
             steer: steer_to(sim, [pos2(sim)[0] + 30.0, 26.0]),
@@ -187,12 +187,12 @@ pub(super) fn cases(sim: &mut Sim, ck: &mut Checker, kind: crate::cars::CarKind)
         hk.check(sim, "bus brake");
         t_run += DT;
     }
-    let (x0, v0) = (pos2(sim)[0], sim.car.telemetry().speed);
+    let (x0, v0) = (pos2(sim)[0], sim.cars[0].car.telemetry().speed);
     let mut t_stop = 0.0;
     let mut locked = [false; 4];
     // (When each wheel first locks, from the brake going on [s].)
     let mut locked_at = [f64::NAN; 4];
-    while sim.car.velocity().norm() > 0.05 && t_stop < 10.0 {
+    while sim.cars[0].car.velocity().norm() > 0.05 && t_stop < 10.0 {
         let raw = RawInput {
             steer: steer_to(sim, [pos2(sim)[0] + 30.0, 26.0]),
             brake: 1.0,
@@ -201,7 +201,7 @@ pub(super) fn cases(sim: &mut Sim, ck: &mut Checker, kind: crate::cars::CarKind)
         sim.tick(&raw);
         hk.check(sim, "bus brake");
         t_stop += DT;
-        let t = sim.car.telemetry();
+        let t = sim.cars[0].car.telemetry();
         if t.speed > 3.0 {
             for (i, (l, w)) in locked.iter_mut().zip(&t.wheels).enumerate() {
                 if w.kappa < -0.5 && !*l {
@@ -230,7 +230,7 @@ pub(super) fn cases(sim: &mut Sim, ck: &mut Checker, kind: crate::cars::CarKind)
         v0 * 3.6,
         locked.map(|l| l as u8),
         {
-            let f = sim.car.chassis_pose().rotation * Vector3::x();
+            let f = sim.cars[0].car.chassis_pose().rotation * Vector3::x();
             (-f.z).atan2(f.x).to_degrees()
         }
     );
@@ -248,15 +248,15 @@ pub(super) fn cases(sim: &mut Sim, ck: &mut Checker, kind: crate::cars::CarKind)
     // rear wheel centres' mean height under the chassis against where it stood at rest)
     // watched all the way.
     let (c, radius) = (sim.layout.circle_centre, 16.0);
-    sim.teleport([c[0] - 8.0, c[1] - radius], 0.0);
+    sim.teleport(0, [c[0] - 8.0, c[1] - radius], 0.0);
     run_for(sim, &mut hk, "bus circle", 0.3, |_| RawInput::default());
     let (mut time, mut steady, mut wide) = (0.0, 0.0f64, 0.0f64);
     let (mut spin, mut spin_g, mut spinning) = (0.0f64, 0.0f64, 0.0f64);
     // (The rear wheel centres' mean height in the chassis frame [m].)
     let rear_height = |s: &Sim| {
-        let pose = s.car.chassis_pose();
+        let pose = s.cars[0].car.chassis_pose();
         let y = |i: usize| {
-            let w = s.car.wheel_pose(i).translation.vector;
+            let w = s.cars[0].car.wheel_pose(i).translation.vector;
             pose.inverse_transform_point(&m7_physics::nalgebra::Point3::from(w))
                 .y
         };
@@ -265,26 +265,23 @@ pub(super) fn cases(sim: &mut Sim, ck: &mut Checker, kind: crate::cars::CarKind)
     let (h0, mut jack, mut jack_g) = (rear_height(sim), 0.0f64, 0.0f64);
     // (The body's slip angle [deg]: the velocity's direction in the chassis frame.)
     let slip_deg = |s: &Sim| {
-        let v = s.car.chassis_pose().rotation.inverse() * s.car.velocity();
+        let v = s.cars[0].car.chassis_pose().rotation.inverse() * s.cars[0].car.velocity();
         v.z.atan2(v.x.abs().max(0.5)).abs().to_degrees()
     };
     let (mut slip_max, mut out) = (0.0f64, None);
     while time < 45.0 {
         let p = pos2(sim);
-        let v = sim.car.telemetry().speed;
+        let v = sim.cars[0].car.telemetry().speed;
         let th = (p[1] - c[1]).atan2(p[0] - c[0]);
         let ld = (0.6 * v).max(6.0);
         let a = th + ld / radius;
         let target = [c[0] + radius * a.cos(), c[1] + radius * a.sin()];
-        let l = sim
-            .car
-            .chassis_pose()
-            .inverse_transform_point(&m7_physics::nalgebra::Point3::new(
-                target[0], 0.0, target[1],
-            ));
+        let l = sim.cars[0].car.chassis_pose().inverse_transform_point(
+            &m7_physics::nalgebra::Point3::new(target[0], 0.0, target[1]),
+        );
         let d2 = (l.x * l.x + l.z * l.z).max(1.0);
-        let wb = sim.car.params().wheelbase;
-        let lock = sim.car.info().full_lock_deg.abs().to_radians();
+        let wb = sim.cars[0].car.params().wheelbase;
+        let lock = sim.cars[0].car.info().full_lock_deg.abs().to_radians();
         let steer = (1.2 * (2.0 * l.z / d2 * wb).atan() / lock).clamp(-1.0, 1.0);
         let want = (5.0f64 + 0.15 * time).min(12.0);
         let (th_, br) = speed_throttle(sim, want);
@@ -299,7 +296,7 @@ pub(super) fn cases(sim: &mut Sim, ck: &mut Checker, kind: crate::cars::CarKind)
         sim.tick(&raw);
         hk.check(sim, "bus circle");
         time += DT;
-        let t = sim.car.telemetry();
+        let t = sim.cars[0].car.telemetry();
         let r_now = (p[0] - c[0]).hypot(p[1] - c[1]);
         if time > 3.0 {
             let slip = slip_deg(sim);
@@ -381,11 +378,11 @@ pub(super) fn cases(sim: &mut Sim, ck: &mut Checker, kind: crate::cars::CarKind)
         sim,
     );
 
-    sim.reset_to_start();
+    sim.reset_to_start(0);
     run_for(sim, &mut hk, "bus reset", 3.0, |_| RawInput::default());
     let p = pos2(sim);
     let s0 = sim.layout.spawn.0;
-    if (p[0] - s0[0]).hypot(p[1] - s0[1]) > 0.1 || sim.car.velocity().norm() > 0.05 {
+    if (p[0] - s0[0]).hypot(p[1] - s0[1]) > 0.1 || sim.cars[0].car.velocity().norm() > 0.05 {
         hk.fail("bus reset: car not settled at the start".into());
     }
     let secs = (sim.ticks - t0) as f64 * DT;
@@ -398,8 +395,8 @@ pub(super) fn cases(sim: &mut Sim, ck: &mut Checker, kind: crate::cars::CarKind)
         hk.max_lat_g,
         hk.min_node_y,
         hk.max_strain,
-        sim.nan_resets,
-        sim.faults
+        sim.cars[0].nan_resets,
+        sim.cars[0].faults
     );
     ck.failures.append(&mut hk.failures);
 }

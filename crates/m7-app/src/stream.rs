@@ -637,8 +637,8 @@ fn stream(
         st.stats.frame_ms_max = st.stats.frame_ms_max.max(dt);
     }
     st.stats.frames += 1;
-    let p = sim.0.car.chassis_pose().translation.vector;
-    let v = sim.0.car.velocity();
+    let p = sim.0.cars[0].car.chassis_pose().translation.vector;
+    let v = sim.0.cars[0].car.velocity();
     let (x, z) = (p.x, p.z);
     let gb = grid_box(&road);
 

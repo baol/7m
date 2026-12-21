@@ -410,8 +410,8 @@ impl Plugin for NotesPlugin {
 }
 
 fn freeze_log(what: &str, sim: &crate::sim::Sim) {
-    let p = sim.car.cg_position();
-    let v = sim.car.velocity();
+    let p = sim.cars[0].car.cg_position();
+    let v = sim.cars[0].car.velocity();
     info!(
         "note mode: {what} at sim tick {} (accumulator {:e} s), car cg {:?} velocity {:?}",
         sim.ticks,

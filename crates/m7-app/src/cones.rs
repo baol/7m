@@ -155,7 +155,8 @@ impl Cone {
             && self.q.coords.iter().all(|v| v.is_finite())
     }
 
-    /// Advance by `dt`. Returns contact forces on the car (world force, world point).
+    /// Advance by `dt` beside one car. Returns contact forces on the car (world force,
+    /// world point).
     pub fn step(
         &mut self,
         dt: f64,
@@ -163,9 +164,32 @@ impl Cone {
         terrain: &dyn Terrain,
         car_forces: &mut Vec<(Vector3<f64>, Point3<f64>)>,
     ) {
-        // Wake up when the car is near.
-        let car_pos = car.pose.translation.vector;
-        let near = (car_pos.x - self.x.x).hypot(car_pos.z - self.x.z) < 2.8;
+        self.step_among(
+            dt,
+            std::slice::from_ref(car),
+            terrain,
+            std::slice::from_mut(car_forces),
+        );
+    }
+
+    /// Advance by `dt` among `cars`. Returns the contact forces on each car in its own list
+    /// of `car_forces` (world force, world point). The cars touch it one after the other,
+    /// in their order, against the one wall fold it has (a simplification for a cone
+    /// caught between two cars).
+    pub fn step_among(
+        &mut self,
+        dt: f64,
+        cars: &[CarKin],
+        terrain: &dyn Terrain,
+        car_forces: &mut [Vec<(Vector3<f64>, Point3<f64>)>],
+    ) {
+        // Wake up when a car is near.
+        let at = (self.x.x, self.x.z);
+        let near_car = |car: &CarKin| {
+            let car_pos = car.pose.translation.vector;
+            (car_pos.x - at.0).hypot(car_pos.z - at.1) < 2.8
+        };
+        let near = cars.iter().any(near_car);
         if self.asleep && !near {
             return;
         }
@@ -198,9 +222,13 @@ impl Cone {
             }
         }
 
-        // Car contact: the cone against the car's outline, each piece a box from its
+        // Car contact: the cone against each car's outline, each piece a box from its
         // lower edge up (`CarShape::piece_y`, chassis frame), at the geometry's own points.
-        if near {
+        let mut touched = false;
+        for (car, car_forces) in cars.iter().zip(car_forces.iter_mut()) {
+            if !near_car(car) {
+                continue;
+            }
             let touches = car_touches(car, base, self.q, &points);
             // The wall is elastic-plastic: where the springs' sum would pass the load it
             // folds at (`F_FOLD`), the fold grows until it is that load. The overlap past
@@ -215,9 +243,8 @@ impl Cone {
                     .map(|t| K_CAR * (t.depth - fold).max(0.0))
                     .sum()
             };
-            if n_touch == 0 {
-                self.fold = 0.0;
-            } else if springs(self.fold) > F_FOLD {
+            touched |= n_touch > 0;
+            if n_touch > 0 && springs(self.fold) > F_FOLD {
                 // The sum falls as the fold grows: bisect for the fold that holds it at
                 // the load (to well under a micrometre).
                 let deepest = touches.iter().fold(self.fold, |a, t| a.max(t.depth));
@@ -270,6 +297,10 @@ impl Cone {
                 self.asleep = false;
                 self.quiet = 0.0;
             }
+        }
+        // (A car near and none touching: the wall springs back.)
+        if near && !touched {
+            self.fold = 0.0;
         }
 
         if self.asleep {
@@ -567,14 +598,14 @@ mod tests {
     /// drawn in the chassis frame) [m].
     pub(crate) fn drawn_front_edge(kind: CarKind) -> (f64, f64) {
         let mut sim = Sim::new();
-        sim.set_car(kind);
+        sim.set_car(0, kind);
         for _ in 0..1500 {
             sim.tick(&RawInput {
                 brake: 1.0,
                 ..Default::default()
             });
         }
-        let car = &sim.car;
+        let car = &sim.cars[0].car;
         let pose = car.chassis_pose();
         let centre = |i: usize| {
             let p =

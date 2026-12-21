@@ -70,10 +70,10 @@ impl Lab {
 
     /// One frame of 1/60 s: the sources fed as `feed` does, then rendered (when `rec`).
     fn frame(&mut self, sim: &crate::sim::Sim, rec: bool) {
-        let t = sim.car.telemetry();
+        let t = sim.cars[0].car.telemetry();
         store(&self.ep.rpm, t.rpm as f32);
         store(&self.ep.load, (t.throttle_actual as f32).clamp(0.0, 1.0));
-        let voice = sim.kind.voice();
+        let voice = sim.cars[0].kind.voice();
         let w = [
             voice.orders[0],
             voice.orders[1],
@@ -82,7 +82,7 @@ impl Lab {
             voice.edge,
             voice.hiss,
             voice.pulse,
-            firing_order(sim.car.params().engine.firing_deg),
+            firing_order(sim.cars[0].car.params().engine.firing_deg),
         ];
         for (a, x) in self.ep.voice.iter().zip(w) {
             store(a, x);
@@ -124,7 +124,7 @@ impl Lab {
 /// The car stopped on the plane, in the gear for `v` (the lowest that keeps the engine
 /// under 70 % of its limiter), then set moving at `v` straight ahead.
 fn launch(sim: &mut crate::sim::Sim, v: f64) {
-    sim.teleport([5000.0, 5000.0], 0.0);
+    sim.teleport(0, [5000.0, 5000.0], 0.0);
     let hold = crate::shaping::RawInput {
         brake: 1.0,
         clutch: 1.0,
@@ -134,7 +134,7 @@ fn launch(sim: &mut crate::sim::Sim, v: f64) {
     for _ in 0..300 {
         sim.tick(&hold);
     }
-    let p = sim.car.params();
+    let p = sim.cars[0].car.params();
     let r = p.tyre_rear.radius.max(p.tyre_front.radius);
     let limit = 0.7 * p.engine.limiter_rpm;
     let dl = &p.driveline;
@@ -142,17 +142,18 @@ fn launch(sim: &mut crate::sim::Sim, v: f64) {
         .find(|&g| v / r * dl.overall_ratio(g).unwrap() * 60.0 / std::f64::consts::TAU <= limit)
         .unwrap_or(dl.top_gear());
     for _ in 0..12 {
-        let g = sim.car.telemetry().gear;
+        let g = sim.cars[0].car.telemetry().gear;
         if g == gear {
             break;
         }
-        sim.queue_shift(g < gear);
+        sim.cars[0].queue_shift(g < gear);
         for _ in 0..600 {
             sim.tick(&hold);
         }
     }
-    assert_eq!(sim.car.telemetry().gear, gear, "gear for {v} m/s");
-    sim.car
+    assert_eq!(sim.cars[0].car.telemetry().gear, gear, "gear for {v} m/s");
+    sim.cars[0]
+        .car
         .set_motion(Vector3::new(v, 0.0, 0.0), Vector3::zeros());
 }
 
@@ -176,7 +177,7 @@ struct Feather(f64);
 
 impl Feather {
     fn cap(&mut self, sim: &crate::sim::Sim, throttle: f64) -> f64 {
-        let t = sim.car.telemetry();
+        let t = sim.cars[0].car.telemetry();
         let spin = t.wheels.iter().map(|w| w.kappa).fold(0.0f64, f64::max);
         if spin > 0.25 {
             self.0 = (self.0 - 2.0 * crate::sim::DT).max(0.15);
@@ -209,7 +210,7 @@ fn run(
 /// One clip: steady, braking, cornering hard.
 fn clip(kind: CarKind, ground: Ground, feel: Feel, v: f64) -> Lab {
     let mut sim = crate::sim::Sim::new();
-    sim.set_car(kind);
+    sim.set_car(0, kind);
     crate::feel::FORCE.with(|c| c.set(Some((feel, feel, 0.0))));
     let mut lab = Lab::new();
     // Warm the decoders up (their parameters glide in): one silent second at idle.
@@ -232,26 +233,32 @@ fn clip(kind: CarKind, ground: Ground, feel: Feel, v: f64) -> Lab {
         direct_steer: true,
         ..Default::default()
     };
-    sim.teleport([5000.0, 5000.0], 0.0);
-    sim.car.set_terrain(flat.clone());
+    sim.teleport(0, [5000.0, 5000.0], 0.0);
+    sim.cars[0].car.set_terrain(flat.clone());
     launch(&mut sim, v);
     lab.st = GroundState::default();
     let mut cruise = Cruise { v, i: 0.3 };
     run(&mut sim, &mut lab, 3.0, |s, _| {
-        pedal(cruise.pedal(s.car.telemetry().speed), 0.0, 0.0)
+        pedal(cruise.pedal(s.cars[0].car.telemetry().speed), 0.0, 0.0)
     });
     run(&mut sim, &mut lab, 2.0, |_, _| pedal(0.0, 0.6, 0.0));
     // Cornering: the lock for 9 m/s² on the path's kinematic radius, eased in over
     // 0.3 s (more than loose ground holds: the car slides there).
     launch(&mut sim, v);
-    let p = sim.car.params();
-    let lock = sim.car.info().full_lock_deg.abs().to_radians().max(0.1);
+    let p = sim.cars[0].car.params();
+    let lock = sim.cars[0]
+        .car
+        .info()
+        .full_lock_deg
+        .abs()
+        .to_radians()
+        .max(0.1);
     let delta = (p.wheelbase / (v * v / 9.0)).atan();
     let steer = (delta / lock).min(1.0);
     let mut cruise = Cruise { v, i: 0.3 };
     run(&mut sim, &mut lab, 3.0, |s, t| {
         pedal(
-            cruise.pedal(s.car.telemetry().speed),
+            cruise.pedal(s.cars[0].car.telemetry().speed),
             0.0,
             steer * (t / 0.3).min(1.0),
         )
@@ -700,9 +707,9 @@ fn tagged(
     mv: Move,
 ) -> (Lab, Vec<(f64, String)>) {
     let mut sim = crate::sim::Sim::new();
-    sim.set_car(kind);
+    sim.set_car(0, kind);
     if four {
-        sim.car.set_transfer(true);
+        sim.cars[0].car.set_transfer(true);
     }
     let mut lab = Lab::new();
     warm(&mut lab, &sim);
@@ -710,17 +717,17 @@ fn tagged(
         Move::Steady(k) | Move::Corner(k) | Move::Brake(k) => k,
     };
     let v = kmh / 3.6;
-    sim.car.set_terrain(Arc::new(Uniform(a.0)));
+    sim.cars[0].car.set_terrain(Arc::new(Uniform(a.0)));
     crate::feel::FORCE.with(|c| c.set(Some((a.1, a.1, 0.0))));
     launch(&mut sim, v);
     // Which way the car runs along x, and where the change lies on its path.
-    let fwd = sim.car.chassis_pose().rotation * Vector3::x();
-    let x = sim.car.cg_position().x;
+    let fwd = sim.cars[0].car.chassis_pose().rotation * Vector3::x();
+    let x = sim.cars[0].car.cg_position().x;
     let mut events = vec![(0.0, String::new())];
     if let Some(tc) = change {
         let x0 = x + fwd.x.signum() * v * tc;
         let (west, east) = if fwd.x > 0.0 { (a, b) } else { (b, a) };
-        sim.car.set_terrain(Arc::new(Split {
+        sim.cars[0].car.set_terrain(Arc::new(Split {
             west: west.0,
             east: east.0,
             x0,
@@ -731,7 +738,7 @@ fn tagged(
     let mut cruise = Cruise { v, i: 0.3 };
     let mut foot = Feather(1.0);
     let mut hold = move |s: &crate::sim::Sim| {
-        let th = cruise.pedal(s.car.telemetry().speed);
+        let th = cruise.pedal(s.cars[0].car.telemetry().speed);
         foot.cap(s, th)
     };
     match mv {
@@ -742,8 +749,14 @@ fn tagged(
         Move::Corner(_) => {
             events[0].1 = format!("straight {kmh:.0} km/h");
             events.push((2.0, "hard corner, throttle holding speed".into()));
-            let p = sim.car.params();
-            let lock = sim.car.info().full_lock_deg.abs().to_radians().max(0.1);
+            let p = sim.cars[0].car.params();
+            let lock = sim.cars[0]
+                .car
+                .info()
+                .full_lock_deg
+                .abs()
+                .to_radians()
+                .max(0.1);
             let steer = ((p.wheelbase / (v * v / 12.0)).atan() / lock).min(1.0);
             run(&mut sim, &mut lab, 9.0, |s, t| {
                 let st = steer * ((t - 2.0) / 0.3).clamp(0.0, 1.0);
@@ -760,7 +773,7 @@ fn tagged(
                 if t < 2.0 {
                     pedal(hold(s), 0.0, 0.0)
                 } else {
-                    if stopped.is_none() && s.car.telemetry().speed.abs() < 0.1 {
+                    if stopped.is_none() && s.cars[0].car.telemetry().speed.abs() < 0.1 {
                         stopped = Some(t);
                     }
                     pedal(0.0, 0.8, 0.0)
@@ -785,33 +798,33 @@ fn tagged(
 /// lot ground and sounds (no override).
 fn yard_spot() -> (Lab, Vec<(f64, String)>, String) {
     let mut sim = crate::sim::Sim::new();
-    sim.set_car(CarKind::Hatchback4x4);
+    sim.set_car(0, CarKind::Hatchback4x4);
     let mut lab = Lab::new();
     warm(&mut lab, &sim);
     let p = [-113.2, -117.1];
     // The yaw that heads along z (the yard runs north-south between the wall and the
     // strips' starts).
-    sim.teleport(p, std::f64::consts::FRAC_PI_2);
-    let fwd = sim.car.chassis_pose().rotation * Vector3::x();
+    sim.teleport(0, p, std::f64::consts::FRAC_PI_2);
+    let fwd = sim.cars[0].car.chassis_pose().rotation * Vector3::x();
     let yaw = if fwd.z.abs() > 0.9 {
         std::f64::consts::FRAC_PI_2
     } else {
         0.0
     };
-    sim.teleport(p, yaw);
+    sim.teleport(0, p, yaw);
     let hold = pedal(0.0, 1.0, 0.0);
     for _ in 0..500 {
         sim.tick(&hold);
     }
-    while sim.car.telemetry().gear != 1 {
-        let g = sim.car.telemetry().gear;
-        sim.queue_shift(g < 1);
+    while sim.cars[0].car.telemetry().gear != 1 {
+        let g = sim.cars[0].car.telemetry().gear;
+        sim.cars[0].queue_shift(g < 1);
         for _ in 0..600 {
             sim.tick(&hold);
         }
     }
     let feel = {
-        let c = sim.car.cg_position();
+        let c = sim.cars[0].car.cg_position();
         format!("{:?}", crate::feel::at(&sim, c.x, c.z, c.y))
     };
     lab.st = GroundState::default();
@@ -827,10 +840,10 @@ fn yard_spot() -> (Lab, Vec<(f64, String)>, String) {
         if t < 1.0 {
             pedal(0.0, 0.3, 0.0)
         } else {
-            pedal(cruise.pedal(s.car.telemetry().speed), 0.0, 0.0)
+            pedal(cruise.pedal(s.cars[0].car.telemetry().speed), 0.0, 0.0)
         }
     });
-    let c = sim.car.cg_position();
+    let c = sim.cars[0].car.cg_position();
     let end = format!("{:?}", crate::feel::at(&sim, c.x, c.z, c.y));
     let events = vec![
         (0.0, "standing in first, idle".to_string()),

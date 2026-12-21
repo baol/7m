@@ -119,11 +119,11 @@ pub fn activate(
         MenuItem::StartRun => MenuOutcome::Resume,
         MenuItem::Replay => MenuOutcome::Replay,
         MenuItem::FourByFour => {
-            sim.toggle_transfer();
+            sim.cars[0].toggle_transfer();
             MenuOutcome::Stay
         }
         MenuItem::TractionAid => {
-            sim.shaper.traction_aid = !sim.shaper.traction_aid;
+            sim.cars[0].shaper.traction_aid = !sim.cars[0].shaper.traction_aid;
             MenuOutcome::Stay
         }
         MenuItem::Engine => {
@@ -136,7 +136,7 @@ pub fn activate(
         }
         MenuItem::Neutral => {
             // (Taken on the first tick after the menu lets the game run.)
-            sim.queue_neutral();
+            sim.cars[0].queue_neutral();
             MenuOutcome::Resume
         }
         MenuItem::BackToStart => {
@@ -167,8 +167,9 @@ pub fn pick(
 /// The name of the engine fitted, as the car's engine list gives it (`CarKind::engines`;
 /// the engine's own name if it is not in the list).
 pub fn engine_label(sim: &Sim) -> &'static str {
-    let e = &sim.car.params().engine;
-    sim.kind
+    let e = &sim.cars[0].car.params().engine;
+    sim.cars[0]
+        .kind
         .engines()
         .iter()
         .find(|(code, _)| *code == e.id)
@@ -416,15 +417,15 @@ pub fn touch_menu_ui(
             menu.open(&mut flags);
             // The baked scenes, looked up once per opening (a file check each).
             *scenes = SceneId::ALL.into_iter().filter(|s| s.offered() && s.available()).collect();
-            let items = menu_items(sim.0.kind, |s| scenes.contains(&s), can_start);
-            menu.sel = start_row(&items, sim.0.kind);
+            let items = menu_items(sim.0.cars[0].kind, |s| scenes.contains(&s), can_start);
+            menu.sel = start_row(&items, sim.0.cars[0].kind);
         }
     }
     if !menu.open {
         return Ok(());
     }
     let ctx = contexts.ctx_mut()?.clone();
-    let items = menu_items(sim.0.kind, |s| scenes.contains(&s), can_start);
+    let items = menu_items(sim.0.cars[0].kind, |s| scenes.contains(&s), can_start);
     let n = items.len();
     menu.nav(n, 0);
     let pad_pick = if was_open {
@@ -544,7 +545,7 @@ fn menu_rows(
     for pair in cars.chunks(2) {
         ui.horizontal(|ui| {
             for &(i, k) in pair {
-                button(ui, i, k.label().to_string(), sim.kind == k, half);
+                button(ui, i, k.label().to_string(), sim.cars[0].kind == k, half);
             }
         });
     }
@@ -563,10 +564,10 @@ fn menu_rows(
             MenuItem::Replay => "Replay".to_string(),
             MenuItem::FourByFour => format!(
                 "4x4 lever (rear drive): {}",
-                on_off(sim.car.transfer_engaged())
+                on_off(sim.cars[0].car.transfer_engaged())
             ),
             MenuItem::TractionAid => {
-                format!("Traction aid: {}", on_off(sim.shaper.traction_aid))
+                format!("Traction aid: {}", on_off(sim.cars[0].shaper.traction_aid))
             }
             MenuItem::Engine => format!("Engine: {}", engine_label(sim)),
             MenuItem::Sound => format!("Sound: {}", on_off(sound)),
@@ -947,7 +948,7 @@ pub fn touch_help_ui(
     if pad_card {
         pad_card_ui(&ctx, &wheel.keys);
     } else {
-        labels_ui(&ctx, &mode, sim.0.kind);
+        labels_ui(&ctx, &mode, sim.0.cars[0].kind);
     }
     if close {
         flags.help = false;
@@ -1278,18 +1279,18 @@ mod tests {
     #[test]
     fn engine_row_swaps_and_stays() {
         let mut sim = Sim::new();
-        sim.set_car(CarKind::CupHatchback);
+        sim.set_car(0, CarKind::CupHatchback);
         assert_eq!(engine_label(&sim), "1.6 cup / 130 bhp");
         assert_eq!(
             activate(MenuItem::Engine, &mut sim, false, None),
             Ok(MenuOutcome::Stay)
         );
-        assert_eq!(sim.car.params().engine.id, "1.6f");
+        assert_eq!(sim.cars[0].car.params().engine.id, "1.6f");
         assert_eq!(engine_label(&sim), "1.6 free intake / 168 bhp");
         let mut sim = Sim::new();
         assert_eq!(engine_label(&sim), "2.0 l / 180 bhp");
         activate(MenuItem::Engine, &mut sim, false, None).unwrap();
-        assert_eq!(sim.car.params().engine.id, "1.6");
+        assert_eq!(sim.cars[0].car.params().engine.id, "1.6");
         assert_eq!(engine_label(&sim), "1.6 l / 135 bhp");
     }
 
@@ -1319,7 +1320,7 @@ mod tests {
     #[test]
     fn neutral_row_takes_neutral_and_resumes() {
         let mut sim = Sim::new();
-        assert_eq!(sim.car.gear(), 1);
+        assert_eq!(sim.cars[0].car.gear(), 1);
         assert_eq!(
             activate(MenuItem::Neutral, &mut sim, false, None),
             Ok(MenuOutcome::Resume)
@@ -1327,7 +1328,7 @@ mod tests {
         for _ in 0..200 {
             sim.tick(&Default::default());
         }
-        assert_eq!(sim.car.gear(), 0);
+        assert_eq!(sim.cars[0].car.gear(), 0);
     }
 
     #[test]
@@ -1547,7 +1548,7 @@ mod tests {
         let mut sim = Sim::new();
         let out = activate(MenuItem::Car(CarKind::CityCar), &mut sim, false, None);
         assert_eq!(out, Ok(MenuOutcome::Resume));
-        assert_eq!(sim.kind, CarKind::CityCar);
+        assert_eq!(sim.cars[0].kind, CarKind::CityCar);
     }
 
     #[test]
@@ -1574,36 +1575,36 @@ mod tests {
     #[test]
     fn traction_aid_toggles_and_stays() {
         let mut sim = Sim::new();
-        let was = sim.shaper.traction_aid;
+        let was = sim.cars[0].shaper.traction_aid;
         assert_eq!(
             activate(MenuItem::TractionAid, &mut sim, false, None),
             Ok(MenuOutcome::Stay)
         );
-        assert_eq!(sim.shaper.traction_aid, !was);
+        assert_eq!(sim.cars[0].shaper.traction_aid, !was);
     }
 
     #[test]
     fn four_by_four_moves_the_lever_and_stays() {
         let mut sim = Sim::new();
-        sim.set_car(CarKind::Hatchback4x4);
-        let was = sim.car.transfer_engaged();
+        sim.set_car(0, CarKind::Hatchback4x4);
+        let was = sim.cars[0].car.transfer_engaged();
         assert_eq!(
             activate(MenuItem::FourByFour, &mut sim, false, None),
             Ok(MenuOutcome::Stay)
         );
-        assert_eq!(sim.car.transfer_engaged(), !was);
+        assert_eq!(sim.cars[0].car.transfer_engaged(), !was);
     }
 
     #[test]
     fn back_to_start_resumes() {
         let mut sim = Sim::new();
         let (p, yaw) = sim.layout.spawn;
-        sim.teleport([p[0] + 30.0, p[1] - 20.0], yaw + 1.0);
+        sim.teleport(0, [p[0] + 30.0, p[1] - 20.0], yaw + 1.0);
         assert_eq!(
             activate(MenuItem::BackToStart, &mut sim, false, None),
             Ok(MenuOutcome::Resume)
         );
-        let t = sim.car.chassis_pose().translation;
+        let t = sim.cars[0].car.chassis_pose().translation;
         assert!((t.x - p[0]).hypot(t.z - p[1]) < 0.5);
     }
 
@@ -1613,20 +1614,20 @@ mod tests {
     #[test]
     fn menu_car_change_in_place_and_back_to_the_chosen_start() {
         let mut sim = Sim::new();
-        sim.set_start("-60,12,90").unwrap();
+        sim.set_start(0, "-60,12,90").unwrap();
         let at = |sim: &Sim| {
-            let t = sim.car.chassis_pose().translation;
+            let t = sim.cars[0].car.chassis_pose().translation;
             (t.x + 60.0).hypot(t.z - 12.0)
         };
         assert!(at(&sim) < 0.3, "{}", at(&sim));
         for kind in [CarKind::CityCar, CarKind::CupHatchback, CarKind::Roadster] {
-            sim.teleport([10.0, -20.0], 0.0);
+            sim.teleport(0, [10.0, -20.0], 0.0);
             activate(MenuItem::Car(kind), &mut sim, false, None).unwrap();
-            assert_eq!(sim.kind, kind);
-            let t = sim.car.chassis_pose().translation;
+            assert_eq!(sim.cars[0].kind, kind);
+            let t = sim.cars[0].car.chassis_pose().translation;
             assert!((t.x - 10.0).hypot(t.z + 20.0) < 1e-6, "{kind:?}: {t:?}");
         }
-        sim.teleport([10.0, -20.0], 0.0);
+        sim.teleport(0, [10.0, -20.0], 0.0);
         activate(MenuItem::BackToStart, &mut sim, false, None).unwrap();
         assert!(at(&sim) < 0.3, "{}", at(&sim));
     }
