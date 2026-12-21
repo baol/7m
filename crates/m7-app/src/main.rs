@@ -501,6 +501,15 @@ fn run(args: Vec<String>) {
         let ok = ffb::cli_test(args.iter().any(|a| a == "--invert"));
         std::process::exit(if ok { 0 } else { 1 });
     }
+    if let Some(path) = arg_value(&args, "--ffb-trace") {
+        // Headless replay of a recorded torque trace through the force-feedback path.
+        let ok = ffb::trace_cli(
+            &path,
+            arg_value(&args, "--ffb-strength").and_then(|v| v.parse().ok()),
+            args.iter().any(|a| a == "--ffb-real"),
+        );
+        std::process::exit(if ok { 0 } else { 1 });
+    }
     if args.iter().any(|a| a == "--selftest") {
         let ok = selftest::run();
         std::process::exit(if ok { 0 } else { 1 });
@@ -695,6 +704,7 @@ fn run(args: Vec<String>) {
                 && !cfg!(any(target_arch = "wasm32", target_os = "ios"))
                 && !args.iter().any(|a| a == "--no-ffb"),
             demo: args.iter().any(|a| a == "--demo-wheel"),
+            record: arg_value(&args, "--ffb-record").map(std::path::PathBuf::from),
         },
         wheel::WheelPlugin {
             debug: args.iter().any(|a| a == "--pad-debug"),

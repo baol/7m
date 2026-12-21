@@ -820,7 +820,12 @@ pub(crate) fn telemetry_ui(
     touch_menu: Option<Res<crate::touch_menu::TouchMenu>>,
     // ("Who's driving?" pauses too: no replayed-input panel under it.)
     prompt: Option<Res<crate::name_prompt::NamePrompt>>,
+    ffb: Option<Res<crate::ffb::FfbRes>>,
 ) -> Result {
+    // Force feedback on for an open wheel: its clipping share, for the header.
+    let clip = ffb
+        .filter(|f| f.status.device.is_some() && f.clip_shown)
+        .map(|f| f.clip_share);
     let pause_hint = wheel.keys.hint(crate::keymap::Action::Pause);
     let ctx = contexts.ctx_mut()?.clone();
     let screen = ctx.content_rect();
@@ -866,7 +871,16 @@ pub(crate) fn telemetry_ui(
                     .show(ui, |ui| {
                         ui.set_width(screen.width() - 16.0);
                         ui.set_height(h - 4.0);
-                        panel(ui, rw, h, &mut acts, &mut pause, &mut resume, &pause_hint);
+                        panel(
+                            ui,
+                            rw,
+                            h,
+                            &mut acts,
+                            &mut pause,
+                            &mut resume,
+                            &pause_hint,
+                            clip,
+                        );
                     });
             });
     }
@@ -933,6 +947,7 @@ pub(crate) fn telemetry_ui(
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 fn panel(
     ui: &mut egui::Ui,
     rw: &mut Rewind,
@@ -941,6 +956,7 @@ fn panel(
     pause: &mut Option<Option<f64>>,
     resume: &mut bool,
     pause_hint: &str,
+    clip: Option<f32>,
 ) {
     // Resize grip along the top edge.
     let w = ui.available_width();
@@ -1049,6 +1065,21 @@ fn panel(
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if ui.button("close (F3)").clicked() {
                 rw.panel_open = false;
+            }
+            if let Some(c) = clip {
+                let warn = c > crate::ffb::CLIP_WARN;
+                ui.label(
+                    egui::RichText::new(format!("FFB clip {:.0} %", c * 100.0))
+                        .color(if warn { C_ORANGE } else { DIM })
+                        .small()
+                        .monospace(),
+                )
+                .on_hover_text(format!(
+                    "Force feedback: share of the last {:.0} s in which the car asked for more than \
+                     the wheel's linear range (the soft limit shaped the force). If it stays high, \
+                     lower the strength or raise the force limit (setup drawer, Controller tab).",
+                    crate::ffb::CLIP_WINDOW_S
+                ));
             }
             if let Some(v) = span.and_then(|(_, t1)| {
                 rw.ring

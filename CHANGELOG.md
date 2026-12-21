@@ -87,6 +87,33 @@
   walls that cross the paving; buildings, walls, trees, cars and the hills cast as
   before. `low` is unchanged.
 
+- Force feedback has one strength with a meaning: the motor's force is the car's
+  steering-column torque x strength / the wheel's peak torque, so 1.00 is the car's torque
+  1:1 as far as the wheel can give it, and the Controller tab says what the value means
+  ("1 Nm at the car = 3.6 % of the motor; soft limit from 8 Nm, limit
+  50 %"). It replaces the strength and torque gain sliders.
+  The G29's peak torque is now 2.3 Nm, the maker's figure (2.1 before, without a basis);
+  the other wheels of its family are assumed to be the same. A clipping meter in the
+  Controller tab and **FFB clip NN %** in the telemetry panel show the share of the last
+  5 s the car asked for more than the wheel's linear range. The tab names what shapes the
+  force (soft limit, damping, minimum force, slew limit, filter) and lists the standstill
+  centring and the slide rumble as aids, each with its own switch. A **force limit**
+  (default 50 %) sets the most the wheel is asked for while driving: the soft limit is
+  linear up to 60 % of it, then approaches it. Damping no longer scales with the
+  strength.
+- Saved force-feedback settings carry over and give the same force as before. The old
+  strength is now two settings: strength (the scale: torque gain x old strength x
+  2.3 / 2.1) and force limit (the ceiling: the old strength); damping and the standstill
+  centring take the old strength in. The new values are saved under new names.
+- The wheel's direction test pulls for longer: after a moment without force, a second
+  left and a second right at 20 % (it was 0.3 s each, which a G29 measured on Linux
+  answered with 6 degrees of a free rim, too little to feel in the hands; a second turns
+  it 32 to 44 degrees). The answer is asked for once both pulls are over.
+- `--ffb-record FILE` writes what the force feedback is given each frame while driving,
+  with or without a wheel; `--ffb-trace FILE` replays it through the same code into a
+  fake wheel and prints the forces and a hash of them, the same on every system
+  (`--ffb-real` sends it to the wheel). The force feedback's code is split into the feel
+  stage, the writer and the device, the first step towards other wheels and systems.
 - Tracks no longer vanish under the earth behind retaining walls: where a minor road or
   track crosses the raised earth a wall holds, its grey strip now lies on that earth,
   12 mm up, as it lies on the ground elsewhere, instead of on the ground hidden beneath

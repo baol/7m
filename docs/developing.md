@@ -315,7 +315,9 @@ macOS may add when Finder opens the app, is ignored.
 | `--control-port N` | the same on port N |
 | `--qr-card` | show the tuning page's QR code card in a `--screenshot`, `--shots` or bench run too (with one of the options above; it is on at a normal start and off in tool runs, as the help card is) |
 | `--no-ffb` | no force feedback (no access to the wheel's HID device) |
-| `--ffb-test [--invert]` | play a short left / right pulse on the wheel and exit |
+| `--ffb-test [--invert]` | pull the wheel left, then right (1 s each at 20 %; a free rim turns some 40 degrees each way), print every report and whether it was written, and exit |
+| `--ffb-record FILE` | while driving, write the force feedback's input per frame to a torque trace, overwriting the file if it exists (works without a wheel and with `--no-ffb`; see [Force-feedback traces](#force-feedback-traces)) |
+| `--ffb-trace FILE [--ffb-strength X] [--ffb-real]` | replay a torque trace through the force-feedback path into a fake G29 and exit; with `--ffb-real` into the wheel, a 2 ms sleep a step |
 | `--pad-debug` | log controller connections, raw axis changes and buttons |
 | `--demo-wheel` | add a simulated bound wheel (layout checks without hardware) |
 | `--telemetry`, `--telemetry-window 10\|30\|60` | open the telemetry panel, set its span |
@@ -767,6 +769,64 @@ what is read back. Rows that cannot be read are skipped; a file that cannot be r
 taken as empty (and replaced by the next record). The driver's name is in
 `driver.json` (`{"driver": "Player"}`) next to `graphics.json`, the same name the yard's
 and the loop's "Who's driving?" offers and saves.
+
+## Force-feedback traces
+
+The force feedback is one path, the same on every system: the sim's steering-column
+torque goes through the feel stage (`ffb/feel.rs`: strength over the wheel's peak torque,
+soft limit, damping, the aids), then the writer (`ffb/writer.rs`: ramp, slew limit,
+watchdog, slide rumble, 500 steps a second) to a device (`ffb/device.rs`'s `FfbDevice`:
+the raw-HID backend for the G29 family, or a fake that records what it is sent). The
+feel stage and the writer's step are pure code and use `libm` for `tanh` and `sin`, so a
+trace gives the same forces, bit for bit, on every system.
+
+```sh
+7m --ffb-record lap.csv                 # drive; one row per frame (any controller); overwrites lap.csv
+7m --ffb-trace lap.csv                  # replay into the fake G29, default settings
+7m --ffb-trace lap.csv --ffb-strength 0.2
+7m --ffb-trace lap.csv --ffb-real       # into the wheel (see below)
+```
+
+A trace is plain text with LF line ends: the line `# 7m ffb trace v1`, the line
+`dt,torque_nm,speed,steer,wheel_rate,rear_alpha,rear_kappa,speed_h`, then one row per
+drawn frame while the sim runs (not while paused or in note mode): the simulated time the
+frame advanced (s; the frame time in normal play), the column torque (Nm, right
+positive, after the 35 Hz filter), the car's speed (m/s), the steering (-1..1 of lock),
+the steering wheel's speed (rad/s, from the lock setting), the mean rear slip angle (rad)
+and slip ratio, and the horizontal speed (m/s). The numbers are written in Rust's
+shortest round-trip form, so they read back with the same bits. Blank lines, `#` lines
+and CR LF line ends are accepted; an error names the line. Rows are buffered, flushed
+every 300 rows and when the game quits.
+
+A trace holds only the feel stage's input. What decides whether the game sends a force at
+all (pause, window focus, the hold after a reset, autodrive) and the settings are not in
+it: the replay takes its settings from the command line or the saved file.
+
+The replay runs each row through the feel stage, then the writer's step at 2 ms
+(as many steps as fit the row's time, the remainder carried to the next row), with the
+direction confirmed and force feedback on, the ramp included, and the G29's peak torque
+of 2.3 Nm. It prints a line per row (time, torque, demand before the soft limit, target,
+the last force sent) and a summary: rows, duration, the largest force, the share of time
+in clipping, and `commands N hash XXXXXXXXXXXXXXXX`, the FNV-1a 64-bit hash of every
+force sent, in order (the bits of each `f32`, little endian). The same file gives the
+same hash on every system; a test (`ffb::tests`) pins the hash of
+`crates/m7-app/tests/data/ffb-trace-lot.csv`, a drive in the lot recorded from the game
+under `--autodrive` (offscreen, at about 20 rows a second, so its rows are longer than a
+frame in normal play; the file's first lines say how). A second test checks, row by row
+over the same drive, that the default settings give the force the earlier default
+settings gave.
+
+`--ffb-real` sends the replay to the first wheel of the family found, with that wheel's
+saved settings and its steering binding's invert from `controls.json`. It sleeps 2 ms a
+step, so it runs at about the drive's own pace, slower where the system's sleep is
+coarser. It refuses unless the wheel's force feedback is confirmed and on in the game, and
+must not be run while the game has the wheel. At the end, on Ctrl-C, on an error and
+after a panic it sends the stop and turns the wheel's own centring back on. Ended or
+held any other way (`kill`, closing the terminal, Ctrl-\, Ctrl-Z, a crash of the
+process), the wheel may keep its last force until it is replugged: stop it with Ctrl-C.
+When no saved steering binding is named like the wheel it says so and mirrors nothing.
+A trace row must hold finite numbers and a `dt` of 0 to 1 s; the reader names the line
+that does not.
 
 ## Profiling a drive
 

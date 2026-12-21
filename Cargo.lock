@@ -3885,9 +3885,11 @@ version = "0.3.0"
 dependencies = [
  "bevy",
  "bevy_egui",
+ "ctrlc",
  "egui_plot",
  "hidapi",
  "js-sys",
+ "libm",
  "m7-physics",
  "m7-scene",
  "objc2 0.6.5",
