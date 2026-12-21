@@ -93,6 +93,7 @@ mod globe_world;
 mod ground_look;
 mod help;
 mod hud;
+mod dash;
 mod instruments;
 #[cfg(test)]
 mod impact_tests;
@@ -563,6 +564,7 @@ fn run(args: Vec<String>) {
     } else {
         sky_clock::SkyClock {
             fixed: sky_fixed,
+            fixed_start: sky_fixed,
             ..sky_clock::SkyClock::load()
         }
     };
@@ -693,7 +695,7 @@ fn run(args: Vec<String>) {
         camera::CameraPlugin,
         effects::EffectsPlugin,
         hud::HudPlugin,
-        instruments::InstrumentsPlugin,
+        (instruments::InstrumentsPlugin, dash::DashPlugin),
         minimap::MinimapPlugin,
         input::InputPlugin,
         audio::EngineAudioPlugin,

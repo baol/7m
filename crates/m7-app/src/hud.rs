@@ -30,7 +30,9 @@ const SLIDE_SPEED: f32 = 15.0 / 3.6;
 pub fn rear_sliding(rear_alpha: f32, speed_h: f32) -> bool {
     speed_h > SLIDE_SPEED && rear_alpha.abs().to_degrees() > crate::ffb::REAR_SLIDE_DEG
 }
-const PANEL: Color = Color::srgba(0.05, 0.06, 0.10, 0.72);
+pub(crate) const PANEL: Color = Color::srgba(0.05, 0.06, 0.10, 0.72);
+/// A gauge's rim.
+pub(crate) const RIM: Color = Color::srgb(0.62, 0.64, 0.70);
 
 /// The HUD's four root nodes, for the touch layer to place or hide (`touch_view::fit_hud`);
 /// nothing reads it on the PC.
@@ -178,7 +180,7 @@ pub(crate) fn gauge_face<'a>(p: &'a mut ChildSpawnerCommands) -> EntityCommands<
             ..default()
         },
         BackgroundColor(FACE),
-        BorderColor::all(Color::srgb(0.62, 0.64, 0.70)),
+        BorderColor::all(RIM),
     ))
 }
 
@@ -306,6 +308,8 @@ fn spawn_hud(
     // Bottom-left: speedometer and rev counter side by side, as on the car's dash (the
     // start car's scales, the roadster's; `respawn_dials` changes them with the car).
     let dials = crate::cars::CarKind::default().dials();
+    // Beside them, the dash's lamp and knobs (`dash`).
+    let dash = crate::dash::DashImages::new(&mut images);
     commands
         .spawn((
             Node {
@@ -319,10 +323,20 @@ fn spawn_hud(
                 ..default()
             },
             BackgroundColor(PANEL),
-            DialPanel,
             HudRoot::Dials,
         ))
-        .with_children(|p| spawn_dials(p, &dials));
+        .with_children(|p| {
+            p.spawn((
+                Node {
+                    column_gap: px(10),
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+                DialPanel,
+            ))
+            .with_children(|p| spawn_dials(p, &dials));
+            crate::dash::spawn(p, &dash);
+        });
     let ball_mask = images.add(crate::instruments::ball_mask_image());
     spawn_rest(&mut commands, minimap.as_deref(), &needle, &ball_mask);
 }
@@ -777,9 +791,8 @@ pub struct Status {
     /// The car's options that matter while driving it (`Role::status_word`), in the
     /// descriptor's order: the word, the choice and a key's hint (the roof's).
     pub options: Vec<(&'static str, String, String)>,
-    /// The 4x4 lever, engaged or not (None: no transfer case), and its key's hint.
+    /// The 4x4 lever, engaged or not (None: no transfer case).
     pub transfer: Option<bool>,
-    pub transfer_key: String,
     /// The input in use (`input_label`) with the wheel's force feedback (" FFB on").
     pub input: String,
     /// The input aids (None: driving with a wheel, which has none).
@@ -829,7 +842,6 @@ pub fn car_status(s: &crate::sim::Sim, key: &dyn Fn(crate::keymap::Action) -> St
         },
         options,
         transfer: s.kind.has_transfer().then(|| s.car.transfer_engaged()),
-        transfer_key: key(crate::keymap::Action::CarControl),
         input: String::new(),
         aids: None,
         changed: vec![],
@@ -841,6 +853,32 @@ pub fn car_status(s: &crate::sim::Sim, key: &dyn Fn(crate::keymap::Action) -> St
     }
 }
 
+/// The frame rate and the physics rate as the HUD shows them: held for half a second at a
+/// time, in columns of fixed width, so the line does not shake as the figures change.
+#[derive(Default)]
+pub struct RateShown {
+    at: Option<f64>,
+    text: String,
+}
+
+impl RateShown {
+    /// How long a reading stays [s].
+    const HOLD_S: f64 = 0.5;
+
+    pub fn line(&mut self, now: f64, fps: f64, hz: f64) -> &str {
+        if self.at.is_none_or(|t| now - t >= Self::HOLD_S || now < t) {
+            self.at = Some(now);
+            self.text = rate_line(fps, hz);
+        }
+        &self.text
+    }
+}
+
+/// "  96 fps | physics 1000 Hz": the figures right-aligned in four places each.
+pub fn rate_line(fps: f64, hz: f64) -> String {
+    format!("{:>4.0} fps | physics {:>4.0} Hz", fps, hz)
+}
+
 /// The status line: the car and its engine, the options that matter for it, the input
 /// and the aids, what is not at its default, the warnings, and the help key (on the PC).
 pub fn status_line(s: &Status) -> String {
@@ -849,11 +887,13 @@ pub fn status_line(s: &Status) -> String {
     for (word, choice, k) in &s.options {
         p.push(format!("{word} {choice}{}", key(k)));
     }
-    if let Some(t) = s.transfer {
-        p.push(format!("4x4 {}{}", if t { "in" } else { "out" }, key(&s.transfer_key)));
+    // (On the PC the dash's 4X4 lamp shows the lever, `dash`.)
+    if let (Some(t), true) = (s.transfer, s.touch) {
+        p.push(format!("4x4 {}", if t { "in" } else { "out" }));
     }
     p.push(s.input.clone());
-    if let Some(a) = s.aids {
+    // (On the PC the dash's lamp shows the aids, `dash`.)
+    if let (Some(a), true) = (s.aids, s.touch) {
         p.push(format!("aids {}", if a { "ON" } else { "OFF" }));
     }
     if !s.changed.is_empty() {
@@ -1053,8 +1093,12 @@ fn update_hud(
     touch_menu: Option<Res<crate::touch_menu::TouchMenu>>,
     // ("Who's driving?" pauses too: no replay was asked for.)
     prompt: Option<Res<crate::name_prompt::NamePrompt>>,
-    mut setup_changed: Local<SetupChanged>,
-    mut scene_line: Local<SceneLine>,
+    (mut setup_changed, mut scene_line, mut rate_shown, real): (
+        Local<SetupChanged>,
+        Local<SceneLine>,
+        Local<RateShown>,
+        Res<Time<Real>>,
+    ),
     mut q_needle: Query<&mut UiTransform, (With<Needle>, Without<SpeedNeedle>)>,
     mut q_speed_needle: Query<&mut UiTransform, (With<SpeedNeedle>, Without<Needle>)>,
     mut q_text: ParamSet<(
@@ -1101,7 +1145,7 @@ fn update_hud(
         put(&mut x, format!("{:>4.0} rpm", v.rpm));
     }
     for mut x in &mut q_text.p3() {
-        let mut fps = format!("{:.0} fps | physics {:.0} Hz", rate.fps, rate.hz);
+        let mut fps = rate_shown.line(real.elapsed_secs_f64(), rate.fps, rate.hz).to_string();
         // Scenes from a file or the bricks: the scene and where it comes from; road scenes:
         // where the car is and what lies ahead (the HUD font has ASCII only).
         if let Some(l) = scene_line.get(s) {
@@ -1533,6 +1577,16 @@ mod tests {
     }
 
     #[test]
+    fn rate_line_keeps_its_width_and_holds() {
+        assert_eq!(rate_line(96.4, 999.6), "  96 fps | physics 1000 Hz");
+        assert_eq!(rate_line(212.0, 999.4).len(), rate_line(9.0, 1001.0).len());
+        let mut r = RateShown::default();
+        assert_eq!(r.line(0.0, 100.0, 1000.0), " 100 fps | physics 1000 Hz");
+        assert_eq!(r.line(0.3, 120.0, 999.0), " 100 fps | physics 1000 Hz", "held");
+        assert_eq!(r.line(0.6, 120.0, 999.0), " 120 fps | physics  999 Hz");
+    }
+
+    #[test]
     fn status_line_input_on_the_touch_layer_names_the_source() {
         // (gather_input's word, the overlay shows) -> label
         assert_eq!(input_label("touch", true, true), "touch");
@@ -1571,8 +1625,10 @@ mod tests {
             assert_eq!(parts[0], k.label(), "{line}");
             assert!(parts[1].starts_with(sim.car.params().engine.name), "{line}");
             assert_eq!(k.engine_swap(), parts[1].ends_with(')'), "engine key only with a swap: {line}");
-            assert_eq!(k.has_transfer(), line.contains("| 4x4 "), "{line}");
-            assert!(line.ends_with("| keyboard | aids ON | H help"), "{line}");
+            assert!(!line.contains("| 4x4 "), "the lamp shows it: {line}");
+            assert_eq!(k.has_transfer(), usual(k, true).contains("| 4x4 "));
+            // (on the PC the aids are the dash's lamp)
+            assert!(line.ends_with("| keyboard | H help"), "{line}");
             for o in k.def().options {
                 if let Some(w) = o.role.status_word() {
                     assert!(line.contains(&format!("| {w} ")), "{w} missing: {line}");
@@ -1601,7 +1657,6 @@ mod tests {
             engine_key: String::new(),
             options: vec![],
             transfer: None,
-            transfer_key: " (X)".into(),
             input: "keyboard".into(),
             aids: Some(true),
             changed: vec![],
@@ -1611,14 +1666,15 @@ mod tests {
             slide: false,
             touch: false,
         };
-        assert_eq!(status_line(&base), "roadster | 1.6 sixteen-valve | keyboard | aids ON | H help");
-        let off = Status { aids: Some(false), ..base.clone() };
-        assert!(status_line(&off).contains("| aids OFF |"));
+        // On the PC the dash's lamp shows the aids; on the touch layer the line names them.
+        assert_eq!(status_line(&base), "roadster | 1.6 sixteen-valve | keyboard | H help");
+        let off = Status { aids: Some(false), touch: true, ..base.clone() };
+        assert!(status_line(&off).ends_with("| aids OFF"));
         // A wheel has no aids: the item is left out.
         let wheel = Status { input: "wheel (G29) FFB on".into(), aids: None, ..base.clone() };
         assert_eq!(status_line(&wheel), "roadster | 1.6 sixteen-valve | wheel (G29) FFB on | H help");
         let four = Status { transfer: Some(true), ..base.clone() };
-        assert!(status_line(&four).contains("| 4x4 in (X) |"));
+        assert!(!status_line(&four).contains("4x4"), "the dash's lamp shows it");
         let four = Status { transfer: Some(false), touch: true, ..base.clone() };
         assert!(status_line(&four).contains("| 4x4 out |"));
         let opts = Status {
