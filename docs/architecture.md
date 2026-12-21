@@ -200,7 +200,9 @@ Points that hold the design together:
   keeps its own number (`world::building_key`, `world::tree_key`, `world::road_keys`),
   which seeds its look; a road's arrows and its `low` sections follow rules of its own
   stations (`scenery_view::local`); a brick places its own parked vehicles
-  (`parking::place_local`); a bake writes the coarse cells over the published ones, its
+  (`parking::place_local`); each brick is baked on its own, and a bake measures and
+  reports its borders with bricks already published (`world_bricks_border.rs`); a bake
+  writes the coarse cells over the published ones, its
   own ground's values and others' beyond it (`world_bricks::coarse_over`,
   `bricks::over`), and the level-9 headers hold the box of the bakes' 2 m ground (on
   which the near ground is drawn) and list the places, those near a road as starts.

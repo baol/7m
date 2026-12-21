@@ -133,13 +133,16 @@ be baked, published, merged or split on its own.
   further: the village core a brick stores (found over the scene it was baked from, kept
   where the core reaches the brick), and, for a brick across the frame's centre lines,
   the last bit of a height sampled there.
-- **Borders match within a bake, and the seam check holds them across bakes.** A rebake
-  covers every brick whose margin the changed source data reaches, including the
-  neighbours just outside the section, so within one bake a seam is made from the same
-  data on both sides. Each bake then checks every seam it touches against the brick
-  already published on the other side (the ground's shared nodes; the road samples on it
-  with their roads' own numbers and stations; the trees and the parked vehicles on it) and
-  stops if anything differs, naming the neighbours to rebake.
+- **Each brick is baked on its own, and its borders are measured.** Within one bake a
+  border is made from the same data on both sides. Where a bake's bricks meet bricks
+  already published in the folder, every such border is measured in the overlap (the
+  points within 32 m of both cells) and reported with the bake, in words and as one line
+  of JSON per border (`world_bricks_border.rs`): the ground's difference node for node
+  and the roads' height, line and widths sample by sample against the other side's road
+  of the same own number (each the largest and the typical, the median), the roads on one
+  side only, and how many road samples' numbers or stations, parked vehicles, trees and
+  buildings stand on one side and not the other. The report is what the owner reads to
+  decide what to bake next; the bricks keep their bytes.
 - **Splitting** a section off is taking its rows: the cell numbers of everything inside a
   cell form one unbroken range, so a section is one contiguous run of each list's rows.
 - **Merging** two sections is merging sorted tables; where both have a row for the same
@@ -169,8 +172,8 @@ bricks' margins is drawn alike on both sides of the seam. A road's own number, w
 seeds its rough surface and the looks along it, is made from the map's ways it was built
 from, its kind and name (`world::road_keys`). Its stations, its first sample's number and
 its widest formation (`format::RoadPiece`) come from the road as the bake holds it: the
-same in every brick of one bake; across bakes, the seam check names any brick whose road
-numbers or stations differ from its neighbour's.
+same in every brick of one bake; across bakes, the border report counts the road samples
+whose numbers or stations differ.
 
 What a whole scene counted along a road is counted by the road itself:
 
@@ -381,7 +384,8 @@ Each stage merges and can ship alone.
    a larger whole than a brick: each building, tree and road keeps its own number, the
    roads' arrows and `low` sections follow rules of their own stations, each brick places
    its own parked vehicles, a bake writes the coarse cells over the published ones, and
-   the level-9 headers list the places and the starts among them. Checks: the parity
+   the level-9 headers list the places and the starts among them; every border with a
+   published brick is measured and reported. Checks: the parity
    check against the reference bake of the same scene numbered as the bricks are
    (`--numbers local`); the same bake twice, and on macOS and Linux, gives the same
    bytes; a small edit changes only the bricks within its margin; a section baked alone
@@ -396,6 +400,11 @@ Each stage merges and can ship alone.
    uploaded; the game reads `v11/` by default.
 4. **`v10` retired.** The picture-piece code paths and their writer removed; the `v10/`
    folder stays in the bucket for the builds that read it.
+5. **Joined borders.** A border whose two sides differ by little is joined at bake time
+   in the new bricks: heights and road lines blended across the overlap, each thing kept
+   by the brick holding it.
+6. **Growing bakes.** A bake that adds the neighbours whose borders it cannot join,
+   baked from the same data, until every border fits.
 
 ## Non-goals
 

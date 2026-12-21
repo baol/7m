@@ -176,10 +176,14 @@ The world scene (a beta, offered only when a run asks for it with `--scene world
   world-AREA.m7scene --bake-out OUT_DIR --world-format v11` writes the scene's bricks into
   `OUT_DIR/v11/` (`world_bricks`): the map's set in `osm/`,
   the heights in `open/`, the brick lists (`osm/5/<token>.list`) and the index last. Into
-  a folder holding bricks already, it checks first every seam with a brick there that it
-  does not make (shared ground nodes, road samples with their roads' own numbers and
-  stations, trees and parked vehicles) and stops naming the
-  neighbours to rebake if they differ; a folder whose bricks are in another frame (another
+  a folder holding bricks already, it measures every border with a brick there that it
+  does not make and ends its output with the report: `borders: N with published bricks,
+  S the same, D differing`, a line per differing border (`BRICK beside published
+  NEIGHBOUR:` ground, road height and road line, each the largest and the typical
+  difference with the count compared, the widths' largest, the roads on one side only,
+  and the road samples' numbers or stations, parked vehicles, trees and buildings on one
+  side only), then one `border-json {...}` line per border with the same figures. The
+  report never stops the bake. A folder whose bricks are in another frame (another
   level-5 cell, or an older bake's frame) it refuses; the coarse cells it shares with
   bricks there it writes over them (its own ground's values, the published ones beyond).
   `7m --bake-world world-AREA.m7scene --bake-out REF_DIR --numbers local` bakes the `v10`

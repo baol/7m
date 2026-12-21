@@ -46,6 +46,9 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
+#[path = "world_bricks_border.rs"]
+mod border;
+
 /// How far beyond its cell a level-11 coarse object holds the far field, its cover and the
 /// water [m]: at least the water's margin round a brick (`world::WATER_MARGIN`, 480 m) is
 /// covered by the coarse cells meeting it; 256 m more than the mid view's slope reach
@@ -172,8 +175,8 @@ impl Sizes {
 
 /// `--bake-world FILE --world-format v11`: the area baked in `file` (with its ground as
 /// measured beside it, `FILE.heights`, written by `m7-bake --world AREA --world-format v11`) as bricks into
-/// `out/v11/`. A folder that holds bricks already takes these beside them: every seam with
-/// a brick there that this bake does not make is checked first (`seams`), and the bake
+/// `out/v11/`. A folder that holds bricks already takes these beside them: every border with
+/// a brick there that this bake does not make is measured (`borders`) and reported; the bake
 /// stops, naming the neighbours to rebake, if they differ; then the objects, the lists
 /// (this bake's rows win) and the index.
 pub fn bake(file: &str, out: &str) -> Result<String, String> {
@@ -346,8 +349,8 @@ pub fn bake_road(road: &RoadScene, heights: &Scene, f: &S2Frame, root: &Path, se
         payload.push((o.path(&b), b));
     }
     let lists: BTreeMap<Cell, List> = lists.into_iter().map(|(c, r)| (c, List::of(r))).collect();
-    // The seams with bricks already published that this bake does not make.
-    let said = seams(&root, &f, &objects)?;
+    // The borders with bricks already published that this bake does not make, measured.
+    let said = borders(&root, &f, &objects)?;
     // Objects with each set's licence, then the lists (merged with what is there), then
     // the index.
     for (rel, b) in &payload {
@@ -616,18 +619,17 @@ fn lakes_numbered(crops: &[Crop]) -> Result<Option<(Vec<m7_scene::format::Water>
     }))
 }
 
-/// Before a bake's objects go into a folder holding bricks: every brick of the folder
-/// beside one of this bake's (its 8 neighbours) that this bake does not make must agree
-/// with this bake's on the seam: the 2 m ground's nodes both hold, and the road samples
-/// (with their roads' own numbers and stations), trees and parked vehicles both hold
-/// (within `BRICK_MARGIN` of both cells). Returns what was checked; an error naming the
-/// neighbours to rebake when one differs.
-fn seams(root: &Path, f: &S2Frame, objects: &[Object]) -> Result<String, String> {
+/// The borders of the bricks a bake writes (`objects`) with bricks published in `root`
+/// that it does not make: every brick on the outer border of the bake that has a
+/// published neighbour, and how much the two differ in their overlap
+/// (`border::border`), in words and one line of JSON each (`border-json`). Measured
+/// before the bake's objects are written; it never stops the bake.
+fn borders(root: &Path, f: &S2Frame, objects: &[Object]) -> Result<String, String> {
     if !root.join(bricks::INDEX).is_file() {
-        return Ok("seams: an empty folder, nothing to check".into());
+        return Ok("borders: an empty folder, no published neighbours".into());
     }
-    let ours: HashMap<Cell, (&Object, &Object)> = {
-        let mut by: HashMap<Cell, (Option<&Object>, Option<&Object>)> = HashMap::new();
+    let ours: BTreeMap<Cell, (&Object, &Object)> = {
+        let mut by: BTreeMap<Cell, (Option<&Object>, Option<&Object>)> = BTreeMap::new();
         for o in objects.iter().filter(|o| matches!(o.kind, BKind::Brick | BKind::Heights)) {
             let e = by.entry(o.cell).or_default();
             if o.kind == BKind::Brick {
@@ -639,26 +641,34 @@ fn seams(root: &Path, f: &S2Frame, objects: &[Object]) -> Result<String, String>
         by.into_iter().filter_map(|(c, (a, b))| Some((c, (a?, b?)))).collect()
     };
     let published = Bricks::open_uncached(root)?;
-    let mut checked = 0;
-    let mut differ: BTreeSet<String> = BTreeSet::new();
+    let (mut same, mut lines, mut json) = (0, Vec::new(), Vec::new());
     for (&c, &(osm, open)) in &ours {
+        let mut mine: Option<BrickParts> = None;
         for n in c.neighbours().into_iter().flatten() {
             if ours.contains_key(&n) || !published.rows.contains_key(&(n.id(), BKind::Brick)) {
                 continue;
             }
-            checked += 1;
-            let theirs = published.brick(n)?;
-            let mine = brick_parts(osm, open)?;
-            if let Some(why) = seam_differs(f, c, &mine, n, &theirs) {
-                differ.insert(format!("{} ({why})", n.token()));
+            if mine.is_none() {
+                mine = Some(brick_parts(osm, open)?);
             }
+            let mine = mine.as_ref().unwrap();
+            let theirs = published.brick(n)?;
+            let b = border::border(f, c, border::Side { scene: &mine.scene, ground: &mine.ground }, n, border::Side { scene: &theirs.scene, ground: &theirs.ground });
+            if b.same() {
+                same += 1;
+            } else {
+                lines.push(format!("  {} beside published {}: {}", c.token(), n.token(), b.say()));
+            }
+            json.push(format!("border-json {}", b.json(c, n)));
         }
     }
-    if differ.is_empty() {
-        Ok(format!("seams: {checked} with published bricks checked, all agree"))
-    } else {
-        Err(format!("seams differ with the published bricks: rebake {} with this bake's data", differ.into_iter().collect::<Vec<_>>().join(", ")))
+    let n = json.len();
+    let mut out = format!("borders: {n} with published bricks, {same} the same, {} differing", n - same);
+    for l in lines.into_iter().chain(json) {
+        out += "\n";
+        out += &l;
     }
+    Ok(out)
 }
 
 /// The coarse grids round a box (`Bricks::coarse_grids`).
@@ -764,69 +774,6 @@ fn brick_parts(osm: &Object, open: &Object) -> Result<BrickParts, String> {
     let carve = bricks::carve_of_runs(&need(osm, CARV)?, &mes)?;
     let over = bricks::overrides_of(&need(osm, COVR)?)?;
     Ok(BrickParts { scene, ground: bricks::join_ground(&mes, &carve, &over)? })
-}
-
-/// Why two neighbouring bricks disagree on their seam, if they do.
-fn seam_differs(f: &S2Frame, a: Cell, pa: &BrickParts, b: Cell, pb: &BrickParts) -> Option<String> {
-    // (node for node where both hold the ground: two bakes' lattices start at other
-    // places of the same nodes, `world::GRID_ANCHOR`)
-    let (la, lb) = (&pa.ground, &pb.ground);
-    let (di, dk) = ((la.x0 - lb.x0) / la.cell, (la.z0 - lb.z0) / la.cell);
-    if la.cell.to_bits() != lb.cell.to_bits() || di.fract() != 0.0 || dk.fract() != 0.0 {
-        return Some(format!("the ground's nodes lie elsewhere (a lattice from ({}, {}) every {} m against ({}, {}) every {} m)", la.x0, la.z0, la.cell, lb.x0, lb.z0, lb.cell));
-    }
-    let (di, dk) = (di as i64, dk as i64);
-    for (ti, tk) in la.tiles() {
-        let (is, ks) = la.tile_nodes(ti, tk);
-        for (i, k) in ks.flat_map(|k| is.clone().map(move |i| (i, k))) {
-            let (j, l) = (i as i64 + di, k as i64 + dk);
-            if j < 0 || l < 0 || j >= lb.nx as i64 || l >= lb.nz as i64 {
-                continue;
-            }
-            let (j, l) = (j as usize, l as usize);
-            if la.present(i, k) && lb.present(j, l) && la.get(i, k).to_bits() != lb.get(j, l).to_bits() {
-                let p = la.pos(i, k);
-                return Some(format!("ground at ({:.0}, {:.0}): {} m against {} m", p[0], p[1], la.get(i, k), lb.get(j, l)));
-            }
-        }
-    }
-    let m = BRICK_MARGIN;
-    let samples = |s: &Scene| -> BTreeSet<[u64; 3]> {
-        s.roads.iter().flat_map(|r| r.samples.iter()).filter(|q| world::near_cell(f, a, q.p[0], q.p[1], m) && world::near_cell(f, b, q.p[0], q.p[1], m)).map(|q| [q.p[0].to_bits(), q.p[1].to_bits(), q.y.to_bits()]).collect()
-    };
-    let (sa, sb) = (samples(&pa.scene), samples(&pb.scene));
-    if sa != sb {
-        return Some(format!("{} road samples on the seam against {}", sa.len(), sb.len()));
-    }
-    // (each of those samples with its road's own number and stations: the number, the
-    // sample's station and number along the whole road, the whole road's first and last
-    // stations, as the look seeds and places by them)
-    let numbered = |s: &Scene| -> BTreeSet<[u64; 7]> {
-        s.roads
-            .iter()
-            .zip(&s.world.roads)
-            .flat_map(|(r, pc)| r.samples.iter().enumerate().map(move |(k, q)| (pc, k, q)))
-            .filter(|(_, _, q)| world::near_cell(f, a, q.p[0], q.p[1], m) && world::near_cell(f, b, q.p[0], q.p[1], m))
-            .map(|(pc, k, q)| [q.p[0].to_bits(), q.p[1].to_bits(), pc.id as u64, q.s.to_bits(), pc.first as u64 + k as u64, pc.s0.to_bits(), pc.s1.to_bits()])
-            .collect()
-    };
-    let (na, nb) = (numbered(&pa.scene), numbered(&pb.scene));
-    if na != nb {
-        let first = na.symmetric_difference(&nb).next().map_or(String::new(), |d| format!(" (at ({:.0}, {:.0}))", f64::from_bits(d[0]), f64::from_bits(d[1])));
-        return Some(format!("a road's own number or stations on the seam differ{first}"));
-    }
-    let trees = |s: &Scene| -> BTreeSet<[u32; 3]> { s.trees.iter().filter(|t| world::near_cell(f, a, t.p[0] as f64, t.p[2] as f64, m) && world::near_cell(f, b, t.p[0] as f64, t.p[2] as f64, m)).map(|t| t.p.map(f32::to_bits)).collect() };
-    if trees(&pa.scene) != trees(&pb.scene) {
-        return Some("the trees on the seam differ".into());
-    }
-    let parked = |s: &Scene| -> BTreeSet<[u64; 4]> {
-        s.world.parked.iter().filter(|p| world::near_cell(f, a, p.c[0], p.c[1], m) && world::near_cell(f, b, p.c[0], p.c[1], m)).map(|p| [p.kind as u64, p.c[0].to_bits(), p.c[1].to_bits(), p.yaw.to_bits()]).collect()
-    };
-    let (ca, cb) = (parked(&pa.scene), parked(&pb.scene));
-    if ca != cb {
-        return Some(format!("{} parked vehicles on the seam against {}", ca.len(), cb.len()));
-    }
-    None
 }
 
 // ---- Reading -----------------------------------------------------------------------------
@@ -1761,6 +1708,77 @@ mod tests {
         RoadScene { scene, terrain, path: PathBuf::new(), modified: None }
     }
 
+    /// The border report on the coast road: baked as two overlapping halves (west, then
+    /// east, from the same scene), and baked whole then patched over the start's brick from
+    /// an edited copy (ground and roads up to 25 cm higher round the brick's centre, fading
+    /// out 3 km away, the roads there up to 30 cm aside), as an edit from refined data
+    /// would be. Prints each bake's report.
+    #[test]
+    #[ignore = "needs world-tusa-cefalu.m7scene and .heights in $M7_SCENES; takes minutes"]
+    fn borders_on_the_coast_road_measured() {
+        let (road, heights, f, _) = area().expect("world-tusa-cefalu.m7scene and .heights in $M7_SCENES");
+        let show = |name: &str, said: &str| {
+            for l in said.lines().filter(|l| l.starts_with("borders") || l.starts_with("  ")) {
+                println!("{name}: {l}");
+            }
+            println!("{name}: {} border-json lines", said.lines().filter(|l| l.starts_with("border-json")).count());
+        };
+        // Two halves, west then east, overlapping by two bricks.
+        let mut cells = brick_cells(&road, &f);
+        let centre = |c: &Cell| {
+            let b = f.bbox(*c);
+            b[0] + b[1]
+        };
+        cells.sort_by(|a, b| centre(a).total_cmp(&centre(b)));
+        let half = cells.len() / 2;
+        let (west, east) = (cells[..half + 1].to_vec(), cells[half - 1..].to_vec());
+        let h = scratch("halves");
+        show("west", &bake_road(&road, &heights, &f, &h, Some(&west)).unwrap());
+        show("east", &bake_road(&road, &heights, &f, &h, Some(&east)).unwrap());
+        let _ = std::fs::remove_dir_all(&h);
+        // Whole, then an edited patch over the start's brick.
+        let start = road.scene.start;
+        let p = f.cell(start[0], start[1], BRICK_LEVEL);
+        let bb = f.bbox(p);
+        let mid = [0.5 * (bb[0] + bb[1]), 0.5 * (bb[2] + bb[3])];
+        let fade = |x: f64, z: f64| {
+            let t = ((3000.0 - (x - mid[0]).hypot(z - mid[1])) / 1500.0).clamp(0.0, 1.0);
+            t * t * (3.0 - 2.0 * t)
+        };
+        let a = scratch("patch");
+        bake_road(&road, &heights, &f, &a, None).unwrap();
+        let mut scene = road.scene.clone();
+        let mut hs = heights.clone();
+        for l in [&mut scene.grid.fine, &mut hs.grid.fine] {
+            let up: Vec<(usize, usize, f32)> = border::nodes(l).map(|(i, k, q)| (i, k, l.get(i, k) + (0.25 * fade(q[0], q[1])) as f32)).collect();
+            for (i, k, v) in up {
+                l.set(i, k, v);
+            }
+        }
+        for q in scene.roads.iter_mut().flat_map(|r| r.samples.iter_mut()) {
+            let w = fade(q.p[0], q.p[1]);
+            q.y += 0.25 * w;
+            q.p = [q.p[0] + 0.3 * w * q.n[0], q.p[1] + 0.3 * w * q.n[1]];
+        }
+        let scene = Scene::from_bytes(&scene.to_bytes()).unwrap();
+        let terrain = Arc::new(SceneTerrain::new(&scene));
+        let edited = RoadScene { scene, terrain, path: road.path.clone(), modified: None };
+        show(&format!("patch over {}", p.token()), &bake_road(&edited, &hs, &f, &a, Some(&[p])).unwrap());
+        let _ = std::fs::remove_dir_all(&a);
+    }
+
+    /// `area` with its ground (as built and as measured, `heights`) and its roads `dy` higher.
+    fn raised(area: &RoadScene, heights: &Scene, dy: f64) -> (RoadScene, Scene) {
+        let mut scene = area.scene.clone();
+        scene.grid.fine.map_values(|h| h + dy as f32);
+        scene.roads.iter_mut().flat_map(|r| r.samples.iter_mut()).for_each(|q| q.y += dy);
+        let mut h = heights.clone();
+        h.grid.fine.map_values(|v| v + dy as f32);
+        let scene = Scene::from_bytes(&scene.to_bytes()).unwrap();
+        let terrain = Arc::new(SceneTerrain::new(&scene));
+        (RoadScene { scene, terrain, path: area.path.clone(), modified: None }, h)
+    }
+
     /// Two places under one level-9 cell, far from their level-5 cell's centre, whose ground
     /// lies in bricks of its own (as `two_areas_share_the_frame_and_draw_in_place`).
     fn two_places() -> (m7_scene::geo::Tangent, [f64; 2], [f64; 2]) {
@@ -2122,28 +2140,66 @@ mod tests {
         let edge = scratch("two-areas-edge");
         bake_road(&e, &he, &fe, &edge, None).unwrap();
         let said = bake_road(&w, &hw, &fw, &edge, Some(&[y])).unwrap();
-        assert!(said.contains("all agree") && !said.contains("seams: 0 "), "{said}");
-        // (a road's own number, its stations or a parked vehicle on the seam not the same in
-        // both: the seam check names it)
+        assert!(said.contains(" the same, 0 differing") && !said.contains("borders: 0 "), "{said}");
+        assert!(said.lines().filter(|l| l.starts_with("border-json {")).count() >= 1, "{said}");
+        // (each difference on the border measured: the ground and the roads' heights, line
+        // and widths, a road on one side only, its own number and stations, parked vehicles,
+        // trees, buildings)
         {
             let bricks = Bricks::open_uncached(&edge).unwrap();
             let (px, py) = (bricks.brick(x).unwrap(), bricks.brick(y).unwrap());
-            assert_eq!(seam_differs(&fa, x, &px, y, &py), None);
+            let side = |p: &BrickParts| -> (Scene, Lattice) { (p.scene.clone(), p.ground.clone()) };
+            let (sx, sy) = (side(&px), side(&py));
+            let measure = |b: &(Scene, Lattice)| border::border(&fa, x, border::Side { scene: &sx.0, ground: &sx.1 }, y, border::Side { scene: &b.0, ground: &b.1 });
+            let b = measure(&sy);
+            assert!(b.same(), "{}", b.say());
+            assert!(b.ground.count > 1000 && b.road_line.count > 10, "{b:?}");
+            let mut o = sy.clone();
+            o.1.map_values(|h| h + 0.04);
+            let b = measure(&o);
+            assert!((b.ground.most - 0.04).abs() < 0.002 && (b.ground.typical - 0.04).abs() < 0.002 && !b.same(), "ground 4 cm higher: {}", b.say());
+            let mut o = sy.clone();
+            o.0.roads.iter_mut().flat_map(|r| r.samples.iter_mut()).for_each(|q| {
+                q.y += 0.07;
+                q.p = [q.p[0] + 0.06 * q.n[0], q.p[1] + 0.06 * q.n[1]];
+                q.hw[0] += 0.05;
+            });
+            let b = measure(&o);
+            assert!((b.road_height.most - 0.07).abs() < 1e-6 && (b.road_line.most - 0.06).abs() < 1e-3 && (b.road_line.typical - 0.06).abs() < 1e-3 && (b.widths - 0.05).abs() < 1e-3, "road moved: {}", b.say());
+            assert!(b.numbered > 0, "the samples moved: {}", b.say());
             use m7_scene::format::RoadPiece;
-            let renumbered = |change: fn(&mut RoadPiece)| {
-                let mut p = bricks.brick(y).unwrap();
-                p.scene.world.roads.iter_mut().for_each(change);
-                seam_differs(&fa, x, &px, y, &p)
-            };
-            let changes: [(&str, fn(&mut RoadPiece)); 4] = [("number", |p| p.id ^= 1), ("first sample", |p| p.first += 1), ("first station", |p| p.s0 += 1.0), ("last station", |p| p.s1 += 1.0)];
+            let changes: [(&str, fn(&mut RoadPiece)); 3] = [("first sample", |p| p.first += 1), ("first station", |p| p.s0 += 1.0), ("last station", |p| p.s1 += 1.0)];
             for (what, change) in changes {
-                let why = renumbered(change).unwrap_or_else(|| panic!("a road's {what} changed on one side: the seams agree"));
-                assert!(why.contains("own number or stations"), "{what}: {why}");
+                let mut o = sy.clone();
+                o.0.world.roads.iter_mut().for_each(change);
+                let b = measure(&o);
+                assert!(b.numbered > 0 && b.alone.is_empty() && b.road_line.most == 0.0, "{what}: {}", b.say());
             }
-            let mut p = bricks.brick(x).unwrap();
-            p.scene.world.parked.push(m7_scene::format::ParkedRec { kind: 0, c: q, yaw: 0.0 });
-            let why = seam_differs(&fa, x, &p, y, &py).expect("a parked vehicle on one side of the seam only");
-            assert!(why.contains("parked"), "{why}");
+            let mut o = sy.clone();
+            o.0.world.roads.iter_mut().for_each(|p| p.id ^= 1);
+            let b = measure(&o);
+            assert!(b.alone.len() == 2 && b.say().contains("roads on one side only 2"), "renumbered: {}", b.say());
+            let mut o = sy.clone();
+            o.0.world.parked.push(m7_scene::format::ParkedRec { kind: 0, c: q, yaw: 0.0 });
+            o.0.trees.push(m7_scene::format::Tree { p: [q[0] as f32, 0.0, q[1] as f32], height: 8.0, kind: 0 });
+            let mut house = px.scene.buildings.first().cloned().unwrap_or_else(|| m7_scene::format::Building { pts: Vec::new(), foot: 0.0, floor: 0.0, height: 6.0, roof: 0, roof_h: 0.0, ridge: 0.0, wall_rgb: [0; 3], roof_rgb: [0; 3] });
+            house.pts = vec![[q[0] - 3.0, q[1] - 3.0], [q[0] + 3.0, q[1] - 3.0], [q[0] + 3.0, q[1] + 3.0], [q[0] - 3.0, q[1] + 3.0]];
+            o.0.buildings.push(house);
+            let b = measure(&o);
+            assert_eq!((b.parked, b.trees, b.buildings), (1, 1, 1), "{}", b.say());
+            assert!(b.json(x, y).contains("\"parked\": 1") && b.json(x, y).contains(&format!("\"neighbour\": \"{}\"", y.token())), "{}", b.json(x, y));
+        }
+        // (the second baked again 25 cm higher over Y alone: the bake goes ahead, the border
+        // with X measured, X's bytes as they were)
+        {
+            let (w2, hw2) = raised(&w, &hw, 0.25);
+            let before = rows(&edge);
+            let said = bake_road(&w2, &hw2, &fw, &edge, Some(&[y])).unwrap();
+            assert!(said.contains(&format!("{} beside published {}: ground max 0.25", y.token(), x.token())), "{said}");
+            let after = rows(&edge);
+            for k in before.keys().filter(|k| k.0 != y.id() && matches!(k.1, BKind::Brick | BKind::Heights)) {
+                assert_eq!(before.get(k), after.get(k), "a brick not baked changed: {}", Cell::from_id(k.0).unwrap().token());
+            }
         }
         // (an area under another level-5 cell: refused)
         let tc = Tangent::cells(45.885, 10.842);
@@ -2284,16 +2340,17 @@ mod tests {
             }
         }
         // The edit baked as a section over the bake before: with every changed brick, its
-        // seams agree; without one of them beside another, that seam differs and the bake
-        // names it.
+        // borders are the same; without one of them beside another, that border's trees
+        // differ, and the report names it.
         let s = changed.clone();
-        bake_road(&edited, &heights, &f, &a, Some(&s)).unwrap();
+        let said = bake_road(&edited, &heights, &f, &a, Some(&s)).unwrap();
+        assert!(said.contains(" 0 differing"), "{said}");
         let c = scratch("edit-c");
         bake_road(&road, &heights, &f, &c, None).unwrap();
         if let Some(&x) = changed.iter().find(|x| x.neighbours().into_iter().flatten().any(|n| changed.contains(&n))) {
             let part: Vec<Cell> = changed.iter().copied().filter(|&y| y != x).collect();
-            let e = bake_road(&edited, &heights, &f, &c, Some(&part)).unwrap_err();
-            assert!(e.contains(&x.token()), "{e}");
+            let said = bake_road(&edited, &heights, &f, &c, Some(&part)).unwrap();
+            assert!(said.lines().any(|l| l.contains(&format!("beside published {}", x.token())) && !l.contains(" 0 trees")), "{said}");
         }
         let _ = std::fs::remove_dir_all(&c);
         let _ = (std::fs::remove_dir_all(&a), std::fs::remove_dir_all(&b));
