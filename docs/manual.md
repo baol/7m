@@ -388,7 +388,8 @@ The hatchback drives its front wheels. X or J (the car's own control, remappable
 **car's own control** in the Keyboard tab; on a gamepad, d-pad left; on the touch layer,
 the 4x4 button) moves the lever: in, the rear axle is coupled rigidly to the front
 one, so both turn together and the drive is shared by grip; out, front drive again. The
-HUD's top line shows **4x4 in** or **4x4 out**, and the drawer's car row has the lever
+HUD's amber **4X4** lamp is lit while it is in (a click on the lamp works it too; on the
+touch layer the top line says **4x4 in** or **4x4 out**), and the drawer's car row has the lever
 too. Every car change starts with the lever out. On the roadster the key does nothing, and
 the lever does not move while the game is paused (the city car's roof does).
 
@@ -1138,7 +1139,9 @@ scene is there only when you ask for it: `--scene world`, or `--globe` or `--bak
 which also add it to the scenes G goes through and to the touch menu for that run. It is
 the real roads again, from baked bricks instead of one scene file: the game reads what is
 round the car as it drives and builds nothing itself, so it should run on older computers.
-Every area baked so far is in it (the Busa, the coast road with Cefalù, Etna); `--scene
+Every area baked so far is in it (the Busa, the coast road with Cefalù, Etna); the world's
+Busa has Arco's centre too, every lane of its old town drivable (a few too tight to get
+through yet: [real-roads.md](real-roads.md#the-busa-in-the-making)); `--scene
 world` starts in the Busa, and a jump from the globe opens the area of the place you
 chose. The bricks are downloaded as you drive and kept on this computer (in
 `scenes/world` of the data folder, 4 GB at most); `--baked-url` names another place to take
@@ -1189,7 +1192,14 @@ driven street.)
   figures at the bottom of the dial) and the rev counter (x1000 rpm, red from 7300 on the
   roadster, 5700 on the hatchback and on the saloon, 4700 on the city car, 6900 on the
   cup hatchback, 4300 on the bus) with
-  the gear in its centre.
+  the gear in its centre. Beside them, the dash's column (not on the iPad), each item with
+  its name under it and each doing with a mouse click what its key does: the green
+  **AIDS** lamp, lit while the input aids are on (left out with a wheel, which has none);
+  on the hatchback 4x4 the amber **4X4** lamp, lit while the lever is in (it does not
+  move while the game is paused, as the key); then toggle switches, a round base with a
+  short lever: **HELP** (the lever up while the help card shows), **CAMERA** (the next
+  camera; its lever flicks up and springs back) and, on the city car, **ROOF** (up while
+  the roof is open). The pointer over one lights its name orange.
 - Top centre on the Scrub Loop, in the Test Yard and on the coast road: the timed run
   (place, the clock as a total, the penalty counts, the next station, the car's best and
   the record, or how to start; the penalty pop-ups float under it, and on the loop the
@@ -1211,10 +1221,20 @@ driven street.)
   speedometer and the rev counter. The **clock** shows the sky's time and date (Italian
   time; see [Time of day](#time-of-day)), with a sweep seconds hand, the date above the hub
   and the year under it, and is set right there with the mouse: drag on the face to turn the
-  hands (a whole turn is 12 hours, in 15-minute steps; turned past midnight the date moves
-  with them), or turn the wheel over it, 15 minutes a notch; click the date's left half
-  for a day back, its right half for a day on, or turn the wheel over the date. The sky
-  follows at once, and the change is saved as the drawer's is. The web version, which
+  hands (a whole turn is 12 hours, in 5-minute steps; turned past midnight the date moves
+  with them), or turn the wheel over it, 5 minutes a notch; click the date's left half
+  for a day back, its right half for a day on, or turn the wheel over the date;
+  right-click it to go back to the computer's clock and date. Four round black buttons
+  stand at the corners of its square: **H** (top left) moves the time, **D** (top right)
+  the day and **M** (bottom right) the month (the day of the month kept, the month's last
+  day where it is shorter), each by the wheel over it or by pressing it and dragging up
+  (on) or down (back), 5 minutes, a day or a month a step every 16 pixels; **NOW**
+  (bottom left) goes back to the computer's clock and date. With the pointer over the
+  clock the rim lights orange (the date too, over the date; a corner button's ring, over
+  it), the cursor shows what it can do and a line above says what dragging, clicking and
+  the wheel do; while the hands or a button turn, that line shows the date and time
+  being set. The sky follows at once, and the setting is saved.
+  The web version, which
   draws only the painted midday sky, has no clock. The **inclinometer** is a ball whose
   horizon stays level: it sinks as the nose rises (the ladder on the ball reads the pitch,
   marked every 10 degrees) and turns as the car leans (the orange marks at its ends read
@@ -1226,8 +1246,9 @@ driven street.)
 - Top line, in this order: the car's name; the engine (with its key where the car has
   more than one); what the car carries that matters while driving it, from the car's own
   list: the gearbox assist (**gears**), the tyres (**tyres**), the roof (**roof**, with its
-  key), the 4x4 lever (**4x4 in** / **4x4 out**, with its key); the input device; the
-  aids (**aids ON** / **aids OFF**, left out with a wheel, which has none); **changed:**
+  key); on the touch layer the 4x4 lever (**4x4 in** / **4x4 out**); the input device;
+  on the touch layer the aids (**aids ON** / **aids OFF**, left out with a wheel, which has none; on the
+  PC the dash's lamps show the lever and the aids); **changed:**
   with what is not at its default when anything is: the number of setup values changed
   from the car's defaults (the drawer's "Changed from default"), and on the PC the frame
   flex view (**flex x20**) and the body view; then tags while they apply: **PAUSED**,
@@ -1636,7 +1657,7 @@ the **Time of day** row (see [Time of day](#time-of-day)) and the **Reverse view
 
 The sun stands where it really stands over the coast between Castel di Tusa and Cefalù at
 the shown time: the computer's clock, in Italian time (UTC+1, UTC+2 in summer), moved by
-the **Time of day** row's shift. The sky, the sunlight and the haze on the far hills follow
+what is set on the HUD's clock (see [The HUD](#the-hud)). The sky, the sunlight and the haze on the far hills follow
 it: deep blue and white light at midday, warm and long-shadowed in the last hour, orange
 and violet at sunset. The exposure adapts to the light as an eye does, so the picture
 brightens over a few seconds after the sun has gone. The parking lot uses the same place.
@@ -1644,11 +1665,12 @@ On `low` the painted sky is drawn instead and the time does not change the pictu
 the web and iPad versions draw the painted midday sky (see
 [Graphics quality and frame rate](#graphics-quality-and-frame-rate)).
 
-The shift goes from -12 to +12 hours in 15-minute steps and is saved (`sky.json`), as is
-the date shift set on the HUD's clock (up to a year either way, the clock time kept; see
-[The HUD](#the-hud)); **now** sets both back to the computer's clock. Below the slider the
-row shows the shown and the real time and the shown day's sunrise and sunset there (to the nearest minute: on 17 December 2026,
-07:13 and 16:45 at Castel di Tusa). `7m --time 16:46` or `--time 2026-06-21T20:30` fixes
+The clock moves the time up to 12 hours either way in 5-minute steps, and the date up
+to a year either way (the clock time kept); both are saved (`sky.json`), and its **NOW**
+button (or a right-click on it) sets them back to the computer's clock. The drawer's **Time of day** row
+shows the shown and the real time (the shown date too when it is not today) and the
+shown day's sunrise and sunset there (to the nearest minute: on 17 December 2026, 07:13
+and 16:45 at Castel di Tusa). `7m --time 16:46` or `--time 2026-06-21T20:30` fixes
 the sky's time for one run (Italian time; not saved), and the row says so.
 
 The sun is a small disc with a glow round it, as a camera sees it. From the coast road it
@@ -1932,7 +1954,7 @@ light that adapts to the brightness, glow and tone mapping, and it draws every s
 surface in its own colour, without light and shade: a wall facing the sun and one in its
 shade look alike. Glass, smoke and tyre prints in loose ground keep their light; a see-through car body
 too. There is no time of day on
-`low`: it is always a bright day, and the drawer's **Time of day** row and `--time` only
+`low`: it is always a bright day, and the HUD's clock and `--time` only
 take effect on the other presets. A soft shade lies on the ground under the car, so it
 stands on the road. Picking `medium` or `high` brings the real sky and the light back at
 once, and the governor's steps do the same. The web, iPhone and iPad versions keep their

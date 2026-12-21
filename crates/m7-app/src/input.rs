@@ -56,6 +56,7 @@ pub(crate) fn gather_input(
         mut minimap,
         mut prompt,
         mut steer_held,
+        try_card,
     ): (
         Res<crate::touch_view::TouchFrameRes>,
         Res<crate::touch_menu::TouchMenu>,
@@ -68,6 +69,8 @@ pub(crate) fn gather_input(
         ResMut<crate::name_prompt::NamePrompt>,
         // (Which way the wheel is turned for the prompt's picks: `wheel_picks`.)
         Local<i8>,
+        // (The "Try this" card: Esc ends it, and does not quit.)
+        Option<Res<crate::try_card::TryCard>>,
     ),
 ) {
     // Note mode: no driving, no shifts or resets queued, no toggles (the keys type the
@@ -346,7 +349,8 @@ pub(crate) fn gather_input(
     }
     // (In a browser tab Esc does not end the game: the page would just go blank. iOS apps
     // do not quit themselves.)
-    if crate::help::can_quit() && fixed(&[KeyCode::Escape]) {
+    let try_card_up = try_card.is_some_and(|t| t.shown);
+    if crate::help::can_quit() && !try_card_up && fixed(&[KeyCode::Escape]) {
         exit.write(AppExit::Success);
     }
 }

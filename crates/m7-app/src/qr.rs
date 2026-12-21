@@ -226,14 +226,28 @@ pub struct CardShown {
 /// Draws the card for one pass on `ctx`.
 pub fn show_card(ctx: &egui::Context, code: &Qr, urls: &[String], lan: bool) -> CardShown {
     let mut keep = Vec::new();
-    let shown = egui::Area::new(egui::Id::new("tuning_qr"))
+    let (rect, hide) = card_frame(ctx, "tuning_qr", egui::Align2::LEFT_TOP, [16.0, 84.0], |ui| {
+        card(ui, code, urls, lan, &mut keep)
+    });
+    CardShown { rect, hide, keep }
+}
+
+/// The card's frame, shared with the "Try this" card (`try_card`): a dark rounded panel
+/// anchored on the screen, above the help card, whose click is sensed under its contents
+/// (`UiBuilder::sense`), so what inside takes its own clicks (the addresses' selection,
+/// the copy buttons) keeps them. Every other text on a card is not selectable, so a click
+/// there is the card's. Returns where the card is and whether it was clicked.
+pub fn card_frame(
+    ctx: &egui::Context,
+    id: &str,
+    anchor: egui::Align2,
+    offset: [f32; 2],
+    contents: impl FnOnce(&mut egui::Ui),
+) -> (egui::Rect, bool) {
+    let shown = egui::Area::new(egui::Id::new(id))
         .order(egui::Order::Foreground)
-        .anchor(egui::Align2::LEFT_TOP, [16.0, 84.0])
+        .anchor(anchor, offset)
         .show(ctx, |ui| {
-            // The card's click is sensed under its contents (`UiBuilder::sense`), so the
-            // addresses' selection and the copy buttons get their own clicks and drags.
-            // Every other text on the card is not selectable, so a click there is the
-            // card's: it hides it.
             ui.scope_builder(egui::UiBuilder::new().sense(egui::Sense::click()), |ui| {
                 egui::Frame::new()
                     // (The panel colour without its slight see-through: the help
@@ -242,26 +256,22 @@ pub fn show_card(ctx: &egui::Context, code: &Qr, urls: &[String], lan: bool) -> 
                     .stroke(egui::Stroke::new(1.0, crate::help::EDGE))
                     .corner_radius(12.0)
                     .inner_margin(egui::Margin::same(14))
-                    .show(ui, |ui| card(ui, code, urls, lan, &mut keep));
+                    .show(ui, contents);
             })
             .response
         });
     // Above the help card, which a normal start shows too and which it overlaps.
     ctx.move_to_top(shown.response.layer_id);
-    CardShown {
-        rect: shown.response.rect,
-        hide: shown.inner.clicked(),
-        keep,
-    }
+    (shown.response.rect, shown.inner.clicked())
 }
 
 /// A line of text that does not take clicks or selection (on the card: a click on it is
 /// the card's).
-fn plain(ui: &mut egui::Ui, text: egui::RichText) {
+pub fn plain(ui: &mut egui::Ui, text: egui::RichText) {
     ui.add(egui::Label::new(text).selectable(false).wrap());
 }
 
-const DIM_TEXT: egui::Color32 = egui::Color32::from_rgb(150, 156, 178);
+pub const DIM_TEXT: egui::Color32 = egui::Color32::from_rgb(150, 156, 178);
 
 /// The card's contents.
 fn card(ui: &mut egui::Ui, code: &Qr, urls: &[String], lan: bool, keep: &mut Vec<egui::Rect>) {
