@@ -899,11 +899,12 @@ and flag go away once the run is armed and come back after it.
 
 While no run is under way, a small **gold arrow** at the edge of the screen points to a
 start you cannot see (behind you, off to a side, beyond the screen), with its name and
-how far it is (**SCRUB LOOP 340 m**); a start in view but more than 100 m away has a gold
-pin over its flag instead. The arrow points to the nearest two starts within 2 km, and
-fades out once the start is in view and within about 60 to 100 m, where its flag is
-plain to see, or once you are at it. It is drawn on the touch layer and in the browser
-too.
+how far it is (**SCRUB LOOP 140 m**); a start in view but more than 100 m away has a gold
+pin over its flag instead. Both show only near a start: they point to the nearest two
+starts within 200 m (about the lot's width, so on the coast road only on the approach to
+the box), fading in from 200 to 160 m. They fade out once the start is in view and
+within about 60 to 100 m, where its flag is plain to see, or once you are at it. They
+are drawn on the touch layer and in the browser too.
 
 **Start and finish lines** are painted chequered: in the Test Yard the start box's far
 edge, and the mouth of the parking gap between the two parked cars; on the Scrub Loop the
@@ -968,7 +969,7 @@ with ten splits on the way.
   6 m by 6 m, its far side 12 m before the start line, over the
   westbound lane (it reaches over the centre line: a lane is narrower than the box), with
   a START board and the chequered flag beside it off the road and a gold dot on the
-  minimap (within 2 km, the gold arrow at the screen's edge points to it). The scene starts
+  minimap (within 200 m, the gold arrow at the screen's edge points to it). The scene starts
   there, and `--at lampare` or the restart key anywhere on the road (Cmd-Y, Ctrl-Y on
   Windows and Linux, a gamepad's d-pad up) puts the car in it, in the westbound lane.
   Stop in the box and press the start (**Y**, **d-pad down**, a wheel's **Start run**,

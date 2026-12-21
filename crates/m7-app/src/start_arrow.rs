@@ -31,10 +31,14 @@ impl Plugin for StartArrowPlugin {
 /// lot both its challenges are found from anywhere on it, without a fan of arrows where
 /// more starts lie about.
 pub const MAX_SHOWN: usize = 2;
-/// A start farther than this from the car gets no arrow [m]. Design choice (the brief's
-/// figure): about two minutes' drive on the coast road; beyond it the arrow would only
-/// point across the scene.
-pub const FAR_M: f64 = 2000.0;
+/// A start farther than this from the car gets no arrow or pin [m]: they show only in
+/// the start's vicinity. Basis: about the lot's width (`layout::LOT_HALF_X`, 200 m), so
+/// on the lot you are led to the box you are near, and on the coast road it shows only
+/// on the approach to the box; a design choice.
+pub const FAR_M: f64 = 200.0;
+/// ... and it fades in over this much nearer [m], so it does not pop in at the edge of
+/// the range (a design choice: as `NEAR_BAND_M`).
+pub const FAR_BAND_M: f64 = 40.0;
 /// A start in view and nearer than this gets no arrow or pin [m]: its flag is then
 /// plainly seen. Basis: the 9 m pole (`world::POLE_H`) at 60 m stands over 8 degrees
 /// high, about a sixth of the chase camera's view; a design choice.
@@ -95,13 +99,17 @@ pub fn targets(spots: &[StartSpot], car: [f64; 2], running: bool) -> Vec<Target>
     v
 }
 
-/// How strongly a start `dist` metres off is pointed to (0..1): in full while out of
-/// view, and in view fading out from `NEAR_M + NEAR_BAND_M` to nothing at `NEAR_M`.
+/// How strongly a start `dist` metres off is pointed to (0..1): fading in from nothing
+/// at `FAR_M` to full at `FAR_M - FAR_BAND_M`; then in full while out of view, and in
+/// view fading out from `NEAR_M + NEAR_BAND_M` to nothing at `NEAR_M`.
 pub fn strength(dist: f64, in_view: bool) -> f32 {
-    if !in_view {
-        return 1.0;
-    }
-    ((dist - NEAR_M) / NEAR_BAND_M).clamp(0.0, 1.0) as f32
+    let reach = ((FAR_M - dist) / FAR_BAND_M).clamp(0.0, 1.0);
+    let near = if in_view {
+        ((dist - NEAR_M) / NEAR_BAND_M).clamp(0.0, 1.0)
+    } else {
+        1.0
+    };
+    (reach * near) as f32
 }
 
 /// The words beside the arrow: the place's name and the distance, in tens of metres
@@ -263,8 +271,15 @@ pub struct Laid {
 /// Lays out the arrows for starts seen as `items` (each with its words' panel's size),
 /// nearest first, in `f` on a view `view`: each where `arrow_at` puts it, its words over
 /// a pin or beside an arrow on its inner side, moved up past one already laid out that
-/// it would cover. `None` for one that does not fit (its words wider than the room).
-pub fn lay_out(f: Frames, view: Rect, items: &[(Seen, EVec2)]) -> Vec<Option<Laid>> {
+/// it would cover. A pin over one of `avoid` (the touch controls) goes up until it is
+/// clear of it. `None` for one that does not fit (its words wider than the room, or a
+/// pin with no room left above a control).
+pub fn lay_out(
+    f: Frames,
+    view: Rect,
+    avoid: &[Rect],
+    items: &[(Seen, EVec2)],
+) -> Vec<Option<Laid>> {
     let mut taken: Vec<Rect> = Vec::new();
     items
         .iter()
@@ -304,6 +319,18 @@ pub fn lay_out(f: Frames, view: Rect, items: &[(Seen, EVec2)]) -> Vec<Option<Lai
             let whole = |tip: Pos2| {
                 words(tip).union(Rect::from_center_size(tip, EVec2::splat(ARROW_LEN * 2.0)))
             };
+            if matches!(on, Seen::In(_)) {
+                // (Controls are fewer than ten: each pass clears one, or rests.)
+                for _ in 0..=avoid.len() {
+                    let Some(a) = avoid.iter().find(|a| a.intersects(whole(tip))) else {
+                        break;
+                    };
+                    tip.y = a.top() - ARROW_LEN - GAP;
+                }
+                if tip.y < pins.top() || avoid.iter().any(|a| a.intersects(whole(tip))) {
+                    return None;
+                }
+            }
             for _ in 0..MAX_SHOWN {
                 if !taken.iter().any(|t| t.intersects(whole(tip))) {
                     break;
@@ -317,6 +344,21 @@ pub fn lay_out(f: Frames, view: Rect, items: &[(Seen, EVec2)]) -> Vec<Option<Lai
                 words: words(tip),
             })
         })
+        .collect()
+}
+
+/// The touch layer's controls in `l` (laid out on the 3D view, its top left at `origin`)
+/// as screen rectangles: pedals, shift buttons, handbrake, corner buttons and ROOF.
+pub fn touch_controls(l: &crate::touch::TouchLayout, origin: Pos2) -> Vec<Rect> {
+    [l.throttle, l.brake, l.shift_up, l.shift_down, l.handbrake]
+        .into_iter()
+        .chain(l.buttons.iter().map(|b| b.1))
+        .chain(l.roof)
+        .map(|r| {
+            Rect::from_min_max(pos2(r.min.x, r.min.y), pos2(r.max.x, r.max.y))
+                .translate(origin.to_vec2())
+        })
+        .filter(|r| r.is_positive())
         .collect()
 }
 
@@ -356,23 +398,12 @@ pub fn start_arrow_ui(
             Rect::from_min_max(pos2(r.min.x, r.min.y), pos2(r.max.x, r.max.y))
         })
         .intersect(screen);
-    // (On the touch layer its buttons and pedals are kept clear.)
-    let avoid: Vec<Rect> =
-        touch
-            .as_ref()
-            .filter(|t| t.enabled && t.visible)
-            .map_or(Vec::new(), |t| {
-                let size = Vec2::new(screen.width(), screen.height());
-                let l = crate::touch::layout(size, t.insets, false);
-                let mut v: Vec<Rect> = [l.throttle, l.brake, l.shift_up, l.shift_down, l.handbrake]
-                    .into_iter()
-                    .chain(l.buttons.iter().map(|b| b.1))
-                    .chain(l.roof)
-                    .map(|r| Rect::from_min_max(pos2(r.min.x, r.min.y), pos2(r.max.x, r.max.y)))
-                    .collect();
-                v.retain(|r| r.is_positive());
-                v
-            });
+    // (On the touch layer its buttons and pedals are kept clear: the live layout, laid
+    // on the HUD camera's viewport, ROOF button included.)
+    let avoid: Vec<Rect> = touch
+        .as_ref()
+        .filter(|t| t.enabled && t.visible)
+        .map_or(Vec::new(), |t| touch_controls(&t.layout, view.min));
     let Some(f) = frames(view, &avoid) else {
         return Ok(());
     };
@@ -434,7 +465,7 @@ pub fn start_arrow_ui(
         .zip(&texts)
         .filter_map(|(p, g)| Some((shown[*p as usize].1?.0, g.size() + 2.0 * pad)))
         .collect();
-    let laid = lay_out(f, view, &items);
+    let laid = lay_out(f, view, &avoid, &items);
     let layer = egui::LayerId::new(egui::Order::Background, egui::Id::new("start_arrow"));
     let painter = ctx.layer_painter(layer);
     for ((p, g), l) in order.iter().zip(texts).zip(laid) {
@@ -467,14 +498,14 @@ mod tests {
         }
     }
 
-    /// The nearest two starts, nearest first; none the car is at, none past 2 km, none
+    /// The nearest two starts, nearest first; none the car is at, none past `FAR_M`, none
     /// during a run.
     #[test]
     fn it_points_to_the_nearest_starts_within_reach() {
         let spots = [
-            spot(Place::Circuit, 300.0, 0.0),
+            spot(Place::Circuit, 150.0, 0.0),
             spot(Place::Yard, 0.0, 120.0),
-            spot(Place::Coast, 2500.0, 0.0),
+            spot(Place::Coast, 250.0, 0.0),
         ];
         let t = targets(&spots, [0.0, 0.0], false);
         assert_eq!(
@@ -489,20 +520,28 @@ mod tests {
             t.iter().map(|t| t.place).collect::<Vec<_>>(),
             [Place::Circuit]
         );
-        // Within 2 km of the coast start it is pointed to.
-        let t = targets(&spots[2..], [600.0, 0.0], false);
+        // Within `FAR_M` of the coast start it is pointed to, not beyond.
+        let t = targets(&spots[2..], [60.0, 0.0], false);
         assert_eq!(t.len(), 1);
+        assert!(targets(&spots[2..], [40.0, 0.0], false).is_empty());
     }
 
     /// Out of view in full; in view fading out towards `NEAR_M`, gone inside it.
     #[test]
     fn it_fades_once_the_start_is_in_view_and_near() {
         assert_eq!(strength(30.0, false), 1.0);
-        assert_eq!(strength(1500.0, false), 1.0);
+        assert_eq!(strength(150.0, false), 1.0);
         assert_eq!(strength(30.0, true), 0.0);
         assert_eq!(strength(NEAR_M, true), 0.0);
         assert!((strength(NEAR_M + NEAR_BAND_M / 2.0, true) - 0.5).abs() < 1e-6);
-        assert_eq!(strength(500.0, true), 1.0);
+        assert_eq!(strength(150.0, true), 1.0);
+        // Only in the start's vicinity: fading in over the last band of the range.
+        for in_view in [false, true] {
+            assert_eq!(strength(FAR_M, in_view), 0.0);
+            assert_eq!(strength(250.0, in_view), 0.0);
+            assert!((strength(FAR_M - FAR_BAND_M / 2.0, in_view) - 0.5).abs() < 1e-6);
+            assert_eq!(strength(FAR_M - FAR_BAND_M, in_view), 1.0);
+        }
     }
 
     #[test]
@@ -562,7 +601,7 @@ mod tests {
             for h in [0.0, 1.0, 30.0, 110.0, 200.0, 900.0] {
                 let v = screen(w, h);
                 if let Some(f) = frames(v, &[]) {
-                    for l in lay_out(f, v, &all_kinds()).into_iter().flatten() {
+                    for l in lay_out(f, v, &[], &all_kinds()).into_iter().flatten() {
                         assert!(l.tip.x.is_finite() && l.words.min.y.is_finite());
                     }
                 }
@@ -571,7 +610,7 @@ mod tests {
                     frame: Rect::from_min_size(pos2(10.0, 10.0), vec2(w / 8.0, h / 8.0)),
                     sight: Rect::from_min_size(pos2(4.0, 4.0), vec2(w / 8.0, h / 8.0)),
                 };
-                let laid = lay_out(f, v, &all_kinds());
+                let laid = lay_out(f, v, &[], &all_kinds());
                 if w <= 250.0 {
                     assert!(laid.iter().all(|l| l.is_none()), "{w}x{h}: {laid:?}");
                 }
@@ -590,13 +629,13 @@ mod tests {
             Seen::Out(vec2(1.0, 0.1)),
             Seen::In(pos2(800.0, 400.0)),
         ] {
-            let laid = lay_out(f, v, &[(on, size), (on, size)]);
+            let laid = lay_out(f, v, &[], &[(on, size), (on, size)]);
             let (a, b) = (laid[0].unwrap(), laid[1].unwrap());
             assert!(!a.words.intersects(b.words), "{on:?}: {a:?} {b:?}");
             assert!(b.tip.y < a.tip.y, "{on:?}: the second above");
         }
         // An arrow's words stay in the band.
-        let a = lay_out(f, v, &[(Seen::Out(vec2(1.0, 0.0)), size)])[0].unwrap();
+        let a = lay_out(f, v, &[], &[(Seen::Out(vec2(1.0, 0.0)), size)])[0].unwrap();
         assert!(f.frame.expand(1.0).contains_rect(a.words), "{a:?}");
     }
 
@@ -644,5 +683,51 @@ mod tests {
         assert_eq!(ease(0.9, 1.0, 1.0), 1.0);
         assert_eq!(ease(0.05, 0.0, 1.0), 0.0);
         assert_eq!(ease(0.5, 0.5, 0.016), 0.5);
+    }
+
+    /// The controls avoided are the live layout's, ROOF included (a car with a control of
+    /// its own), moved onto the view; the band keeps clear of the ROOF button too.
+    #[test]
+    fn the_touch_controls_include_the_roof_button() {
+        use crate::touch::{layout, Insets};
+        let size = Vec2::new(1180.0, 820.0);
+        let plain = touch_controls(&layout(size, Insets::default(), false), pos2(0.0, 0.0));
+        let l = layout(size, Insets::default(), true);
+        let roof = l.roof.expect("a ROOF button");
+        let with = touch_controls(&l, pos2(0.0, 0.0));
+        assert_eq!(with.len(), plain.len() + 1);
+        let r = Rect::from_min_max(pos2(roof.min.x, roof.min.y), pos2(roof.max.x, roof.max.y));
+        assert!(with.contains(&r));
+        let moved = touch_controls(&l, pos2(0.0, 30.0));
+        assert!(moved.contains(&r.translate(vec2(0.0, 30.0))));
+        let v = screen(size.x, size.y);
+        let f = frames(v, &with).unwrap();
+        for a in &with {
+            let in_band = a.bottom() >= f.frame.top() && a.top() <= f.frame.bottom();
+            assert!(
+                !in_band || !f.frame.intersects(*a),
+                "{a:?} in {:?}",
+                f.frame
+            );
+        }
+    }
+
+    /// A pin over a touch control goes up clear of it; with no room above, none.
+    #[test]
+    fn pins_keep_clear_of_the_touch_controls() {
+        let v = screen(1600.0, 900.0);
+        let f = frames(v, &[]).unwrap();
+        let size = vec2(160.0, 22.0);
+        let button = Rect::from_min_max(pos2(700.0, 380.0), pos2(900.0, 460.0));
+        let on = Seen::In(pos2(800.0, 420.0));
+        let l = lay_out(f, v, &[button], &[(on, size)])[0].unwrap();
+        assert!(!l.words.intersects(button));
+        assert!(l.tip.y < button.top(), "{l:?}");
+        let tall = Rect::from_min_max(pos2(700.0, 0.0), pos2(900.0, 900.0));
+        assert_eq!(lay_out(f, v, &[tall], &[(on, size)])[0], None);
+        // (A pin elsewhere stays where it is.)
+        let away = Seen::In(pos2(300.0, 420.0));
+        let l = lay_out(f, v, &[button], &[(away, size)])[0].unwrap();
+        assert_eq!(l.tip, pos2(300.0, 420.0));
     }
 }
