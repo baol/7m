@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- A developer option for whoever opens the game for someone else: `--try-card FILE` and
+  `--try "line; line"` (and `--try-card-shot` for screenshot runs) show a "Try this" card with a few short lines at the start, closed by
+  a click, Enter or Esc (see docs/developing.md).
 - The column of gold light over each start box is gone. In its place a chequered flag
   on a 9 m pole stands by the START board, its cloth moving in the wind (livelier with
   the car stopped in the box), on the lot's Scrub Loop and Test Yard and at the coast

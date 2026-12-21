@@ -168,6 +168,22 @@ fn tools() -> Value {
                 "to_start": {"type": "boolean", "default": false}
             }, "additionalProperties": false},
         },
+        {
+            "name": "show_toast",
+            "description": "Put one short line on the driver's screen for a few seconds, as the game's own messages appear (HUD toast), e.g. 'now try the bank at km 25.9'. Lines pile up under each other (six at most) and go one by one when their time is out. Text longer than 120 characters is cut.",
+            "inputSchema": {"type": "object", "properties": {
+                "text": {"type": "string", "minLength": 1, "maxLength": 400},
+                "seconds": {"type": "number", "minimum": 1, "maximum": 30, "default": 4}
+            }, "required": ["text"], "additionalProperties": false},
+        },
+        {
+            "name": "show_try_card",
+            "description": "Show the \"Try this\" card over the game (the card `7m --try-card` shows at the start): a subtitle and up to 8 short lines saying what to look at and which keys. It stays until the driver clicks it or presses Enter or Esc.",
+            "inputSchema": {"type": "object", "properties": {
+                "subtitle": {"type": "string", "maxLength": 120},
+                "lines": {"type": "array", "items": {"type": "string", "maxLength": 120}, "maxItems": 8}
+            }, "additionalProperties": false},
+        },
     ])
 }
 
@@ -190,9 +206,11 @@ fn command_for(tool: &str, args: &Value) -> Option<Value> {
             let to_start = args.get("to_start").and_then(Value::as_bool).unwrap_or(false);
             return Some(json!({"cmd": if to_start { "reset_to_start" } else { "reset_car" }}));
         }
+        "show_toast" => json!({"cmd": "toast"}),
+        "show_try_card" => json!({"cmd": "try_card"}),
         _ => return None,
     };
-    for k in ["seconds", "hz", "channels", "filter", "changes", "engine", "tyres", "name"] {
+    for k in ["text", "subtitle", "lines", "seconds", "hz", "channels", "filter", "changes", "engine", "tyres", "name"] {
         if let Some(v) = a(k) {
             req[k] = v;
         }

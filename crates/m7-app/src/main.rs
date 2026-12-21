@@ -156,6 +156,7 @@ mod training_view;
 mod touch;
 mod touch_menu;
 mod touch_view;
+mod try_card;
 mod tuning;
 mod vehicles;
 #[cfg(test)]
@@ -590,6 +591,19 @@ fn run(args: Vec<String>) {
     let first_touch_help =
         touch_on && normal_run && !touch_menu::load_help_seen(&touch_menu::touch_file());
 
+    // The "Try this" card (`try_card`): at a normal start, in a tool run with
+    // `--try-card-shot`.
+    let try_card = {
+        let file = arg_value(&args, "--try-card").map(|f| {
+            std::fs::read_to_string(&f).unwrap_or_else(|e| {
+                eprintln!("7m: --try-card: cannot read {f}: {e}");
+                std::process::exit(2)
+            })
+        });
+        let show = normal_run || args.iter().any(|a| a == "--try-card-shot");
+        try_card::TryCard::build(file.as_deref(), arg_value(&args, "--try").as_deref(), show)
+    };
+
     let mut app = App::new();
     app.add_plugins(DefaultPlugins.set(WindowPlugin {
         primary_window: Some(Window {
@@ -676,6 +690,7 @@ fn run(args: Vec<String>) {
     .init_resource::<RawInputRes>()
     .init_resource::<PhysRate>()
     .init_resource::<control::ControlUi>()
+    .insert_resource(try_card)
     .init_resource::<UiCapture>()
     .insert_resource(touch_menu::TouchHelp::first_start(first_touch_help))
     .insert_resource(UiFlags {
@@ -975,6 +990,10 @@ fn run(args: Vec<String>) {
         });
     }
 
+    app.add_systems(
+        bevy_egui::EguiPrimaryContextPass,
+        try_card::card_ui.after(drawer::drawer_ui),
+    );
     if let Some(cfg) = bench {
         if args.iter().any(|a| a == "--bench-winit-default") {
             app.insert_resource(bevy::winit::WinitSettings::default());

@@ -314,6 +314,7 @@ macOS may add when Finder opens the app, is ignored.
 | `--control-key KEY` | the same, with this key for the tuning page instead of a new random one each run (10 to 64 of `a-z`, `0-9`, `-`) |
 | `--control-port N` | the same on port N |
 | `--qr-card` | show the tuning page's QR code card in a `--screenshot`, `--shots` or bench run too (with one of the options above; it is on at a normal start and off in tool runs, as the help card is) |
+| `--try-card FILE`, `--try "line; line"` | show a "Try this" card over the game at a normal start, for whoever opens the game for someone else. The file's first line is the card's subtitle, then up to 8 lines (what to look at, which keys); `--try` gives lines after a semicolon each, added after the file's. A click on the card, Enter or Esc closes it (Esc does not quit the game while it shows). It is the QR card's frame (`qr::card_frame`), drawn by `try_card`; not in `--screenshot`, `--shots` or bench runs unless `--try-card-shot` is given, not in the browser |
 | `--no-ffb` | no force feedback (no access to the wheel's HID device) |
 | `--ffb-test [--invert]` | pull the wheel left, then right (1 s each at 20 %; a free rim turns some 40 degrees each way), print every report and whether it was written, and exit |
 | `--ffb-record FILE` | while driving, write the force feedback's input per frame to a torque trace, overwriting the file if it exists (works without a wheel and with `--no-ffb`; see [Force-feedback traces](#force-feedback-traces)) |
@@ -386,6 +387,8 @@ The game can take setup commands from an AI assistant while you drive:
 | `set_tyres` | the city car's set of tyres: `"radial"` or `"cross-ply"`; the cup hatchback's `"slick"` or `"road"` |
 | `save_setup`, `load_setup`, `list_setups` | named setups in the setups folder above |
 | `reset_car` | reset in place, or back to the start with `to_start` |
+| `show_toast` | one short line (`text`; longer text is cut at 120 characters) on the driver's screen for `seconds` (1 to 30, default 4), as the game's own messages show; up to six lines at once |
+| `show_try_card` | the "Try this" card (`subtitle`, up to 8 `lines`) over the game until the driver closes it |
 
 The cup hatchback's tyres and engine are one state in the game (parts it keeps,
 `Sim::kept`): `set_engine`, `set_tyres`, `load_setup` and `reset_setup` change it as the
