@@ -118,7 +118,8 @@ and the lower spring seat from the coil's free length.
   rear final drive and the shaft always turn with the rear wheels.
 - Front: struts with coil springs, lower arms with compression/tension rods, rack behind
   the axle, unassisted, no anti-roll bar. Rear: rigid axle on 715 mm longitudinal leaf
-  springs with separate dampers behind the axle. Front discs, rear drums with the rear
+  springs with separate dampers behind the axle; its bump rubbers and droop limit act on
+  the leaves' line over the seats (see Suspension). Front discs, rear drums with the rear
   brake a fixed proportion of the front (no pressure limiting valve modelled), no ABS.
 - Body: unibody as a coarse equivalent beam frame (below), torsional stiffness 5500
   Nm/deg between the axle planes (inside a secondary source's 4500-6000; no primary
@@ -692,7 +693,8 @@ description, so a new car needs no change to the stepping code. The parts:
   Spring/damper rates and stops (`front_coilover`, `rear_coilover`) and bar rates
   (`front_arb`, `rear_arb`) are per axle; the kind says where they act. A kind may give
   more units than one per wheel: each unit has a law (coil-over: spring, damper and stops;
-  damper only: damper and stops; spring only; leaf: spring rate and inter-leaf friction)
+  damper only: damper and stops; damping alone; stops alone; spring only; leaf: spring
+  rate and inter-leaf friction)
   and acts between an assembly point and one frame node, or a point weighted between two
   frame nodes along X (a leaf between its eye and its shackle) or along Z (a transverse
   leaf's eye outside its two mounts, the far mount pulled down). A kind may also carry
@@ -870,7 +872,16 @@ Each unsprung assembly is a rigid body located by pin-ended links to chassis pic
   load reaches all four hangers. The leaf's spring rate acts at the seat towards a point weighted between
   eye and shackle by the lever ratio (so the eye and the shackle take their shares of the
   load), and inter-leaf friction adds a Coulomb force proportional to the leaf's load that
-  only ever opposes the motion. The roll centre is at the hangers' mean height. The final drive
+  only ever opposes the motion. The axle's stops act on the same line, each a unit of its
+  own: the bump rubber on the body over the seat and the droop limit (the dampers' full
+  extension); the dampers carry their damping only. The three-link equivalent swings the
+  axle forward as it rises or drops far, away from or towards the dampers' tops, so a
+  damper's length follows the wheel less and less (75 mm for 0.33 m of bump with one wheel
+  up), and stops on the dampers let a hard landing carry the axle to the equivalent's
+  kinematic limit (its front link upright, about 0.29 m of seat rise with both wheels up,
+  0.33 m with one): the hatchback 4x4's fall off the Busa cliff did, in bump and then in
+  droop. The stops' gaps keep their first contact at the wheel travel where they were met
+  on the dampers. The roll centre is at the hangers' mean height. The final drive
   sits in the axle (`DiffMount::Axle`), its offset to one side only in the axle's CG.
 - **Transverse leaf front corner (×2)**: the kingpin carrier is located by the upper
   wishbone (two links), the tie rod and the leaf's half as its kinematic equivalent: the

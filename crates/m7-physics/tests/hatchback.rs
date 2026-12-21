@@ -248,22 +248,24 @@ fn springs_dampers_and_brakes_from_hardware() {
     assert!((800.0..1000.0).contains(&pf) && (250.0..380.0).contains(&pr));
 }
 
-/// The rear bump rubbers are on the body over the leaf seats (`UnitLaw::Rubber`), on the
-/// leaf's own line, not on the dampers. Their clearance is set so that they are met at the
-/// wheel travel where the rubbers met the axle when they were on the dampers (70 mm of
-/// damper compression, an assumed figure), so that first contact is unchanged; the rubber's
-/// own law (100 kN/m, progressive) is unchanged. Rigid frame, both wheels up together.
+/// The rear stops are on the leaf's own line over the seats (`UnitLaw::Stops`): the bump
+/// rubbers on the body and the droop limit (the dampers' full extension), not on the
+/// model's dampers. Their gaps are set so that they are met at the wheel travel where they
+/// were met when they sat on the dampers (70 mm of damper compression, 90 mm of extension,
+/// assumed figures), so that first contact is unchanged; their laws are unchanged. Rigid
+/// frame, both wheels together.
 #[test]
-fn rear_bump_rubbers_on_the_body_met_where_the_damper_rubbers_were() {
-    const OLD_DAMPER_GAP: f64 = 0.070;
+fn rear_stops_on_the_leaf_line_met_where_the_damper_stops_were() {
+    const OLD_DAMPER_BUMP_GAP: f64 = 0.070;
+    const OLD_DAMPER_DROOP_GAP: f64 = 0.090;
     let p = CarParams::hatchback_4x4();
     let car = Car::new(p.clone());
     let m7_physics::params::Suspension::LeafAxle(la) = &p.rear.suspension else { panic!() };
     let nodes = car.frame_nodes();
     let node = |n: &str| nodes[car.frame_model().def.index(n)].coords;
     let (dt, le, ls) = (node("DT_r"), node("LE_r"), node("LS_r"));
-    // The rubber's top: over the seat on the line between the eye and the shackle
-    // hangers (lever ratio along X), 1 m above it (`axle::LEAF_LEVER`).
+    // The stops' top: over the seat on the line between the eye and the shackle hangers
+    // (lever ratio along X), 1 m above it (`axle::LEAF_LEVER`).
     let w = (la.seat.x - le.x) / (ls.x - le.x);
     let top = le * (1.0 - w) + ls * w + Vector3::new(0.0, 1.0, 0.0);
     let base = car.wheel_poses_at([0.0; 4], 0.0).unwrap();
@@ -271,26 +273,30 @@ fn rear_bump_rubbers_on_the_body_met_where_the_damper_rubbers_were() {
         let n = car.wheel_poses_at([0.0, 0.0, s, s], 0.0).unwrap();
         n[3].transform_point(&base[3].inverse_transform_point(&x.into())).coords
     };
+    // Compression (positive) of the damper and of the stops' unit at wheel travel `s`.
     let damper = |s: f64| (la.damper_body - dt).norm() - (moved(s, la.damper_body) - dt).norm();
-    let rubber = |s: f64| (la.seat - top).norm() - (moved(s, la.seat) - top).norm();
-    let (mut lo, mut hi) = (0.0, 0.2);
-    for _ in 0..60 {
-        let mid = 0.5 * (lo + hi);
-        if damper(mid) < OLD_DAMPER_GAP {
-            lo = mid;
-        } else {
-            hi = mid;
+    let stops = |s: f64| (la.seat - top).norm() - (moved(s, la.seat) - top).norm();
+    let co = &p.rear_coilover;
+    for (dir, gap, now, name) in [(1.0, OLD_DAMPER_BUMP_GAP, co.bump_gap, "bump rubber"), (-1.0, OLD_DAMPER_DROOP_GAP, co.droop_gap, "droop stop")] {
+        let (mut lo, mut hi) = (0.0, 0.2);
+        for _ in 0..60 {
+            let mid = 0.5 * (lo + hi);
+            if dir * damper(dir * mid) < gap {
+                lo = mid;
+            } else {
+                hi = mid;
+            }
         }
+        let travel = 0.5 * (lo + hi);
+        let seat = dir * stops(dir * travel);
+        println!(
+            "{name}: met at {:.1} mm of wheel travel when on the damper; the seat has moved {:.1} mm there (gap now {:.1} mm)",
+            travel * 1e3,
+            seat * 1e3,
+            now * 1e3
+        );
+        assert!((now - seat).abs() < 0.0005, "{name}");
     }
-    let travel = 0.5 * (lo + hi);
-    let seat = rubber(travel);
-    println!(
-        "the damper's rubber was met at {:.1} mm of wheel travel; the seat has risen {:.1} mm there (rubber clearance {:.1} mm)",
-        travel * 1e3,
-        seat * 1e3,
-        p.rear_coilover.bump_gap * 1e3
-    );
-    assert!((p.rear_coilover.bump_gap - seat).abs() < 0.0005);
 }
 
 #[test]

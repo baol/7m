@@ -54,26 +54,28 @@ impl CoilOver {
         f
     }
 
-    /// The bump rubber's force alone (a rubber on the body, met by the axle), positive
-    /// pushing the ends apart: the same law as the coil-over's.
-    pub fn rubber_force(&self, design_length: f64, len: f64) -> f64 {
+    /// The stops alone (bump rubber and droop stop, the coil-over's laws), positive
+    /// pushing the ends apart.
+    pub fn stops_force(&self, design_length: f64, len: f64) -> f64 {
+        let mut f = 0.0;
         let x = (design_length - self.bump_gap) - len;
         if x > 0.0 {
-            self.bump_rate * x * (1.0 + x / 0.010)
-        } else {
-            0.0
+            f += self.bump_rate * x * (1.0 + x / 0.010);
         }
-    }
-
-    /// A separate damper with its droop stop (its full extension) and no bump rubber,
-    /// positive pushing the ends apart.
-    pub fn damper_droop_force(&self, design_length: f64, len: f64, len_rate: f64) -> f64 {
-        let mut f = if len_rate > 0.0 { -self.rebound_damping * len_rate } else { -self.bump_damping * len_rate };
         let x = len - (design_length + self.droop_gap);
         if x > 0.0 {
             f -= self.droop_rate * x * (1.0 + x / 0.010);
         }
         f
+    }
+
+    /// Damping alone, positive pushing the ends apart.
+    pub fn damping_force(&self, len_rate: f64) -> f64 {
+        if len_rate > 0.0 {
+            -self.rebound_damping * len_rate
+        } else {
+            -self.bump_damping * len_rate
+        }
     }
 
     /// The unit's force without its spring (a separate damper with the same damping and
