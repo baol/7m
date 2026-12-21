@@ -40,6 +40,9 @@ pub struct Room {
     pub removed: usize,
     /// Footprints with a strip wholly inside them, kept as they were.
     pub enclosed: usize,
+    /// Footprints the subtraction could not take (degenerate after every try), kept as they
+    /// were.
+    pub failed: usize,
     /// Footprint area taken [m2].
     pub area: f64,
     /// The footprints split, by way id, with the middle of their outline.
@@ -49,8 +52,10 @@ pub struct Room {
     pub barrier_m: f64,
 }
 
-/// Step along a street while it is cut to the area [m]: the area's edge is found to this
-/// (a chosen bound on how far beyond the outline a strip may start).
+/// Step along a street while it is cut to the area [m] (a chosen figure): the street is
+/// taken every `STREET_STEP` and the area's edge found by halving between two points either
+/// side of it; a part of the area (or of the outside) narrower than this along the street,
+/// between two points on the same side, is not seen.
 const STREET_STEP: f64 = 0.5;
 /// Step along a barrier line while its part in the strips is found [m]. A kept point is at
 /// least `clear` from every street; between two kept points 5 cm apart the line comes no
@@ -61,12 +66,16 @@ const BARRIER_STEP: f64 = 0.05;
 /// `clear / cos(PI / (2 * ARC))`), so a footprint is never left nearer than `clear`; at 6
 /// sides a rounded corner stands up to 3.5 % of `clear` (5 cm) farther out than the circle.
 const ARC: usize = 6;
-/// What the subtraction's micrometre moves leave is cleaned to this [m] (`clean`): a point
-/// this near its neighbour or the line through its neighbours goes.
+/// What the subtraction leaves is cleaned (`clean`): a point within `CLEAN` of the line
+/// through its neighbours goes [m] (what the micrometre moves leave)...
 const CLEAN: f64 = 1e-4;
-/// The strips are drawn this much wider than `clear` [m], so that the cleaning (`CLEAN`)
-/// and the micrometre moves never leave a wall nearer than `clear`.
-const MARGIN: f64 = 1e-3;
+/// ...and a point within `MERGE` of the one kept before it [m]: the footprint loader's own
+/// merge (`features::closed_ring`), done here so that the loader changes nothing more.
+const MERGE: f64 = 0.05;
+/// The strips are drawn this much wider than `clear` [m]: a point dropped by the merge moves
+/// the outline by less than `MERGE`, the cleaning by less than `CLEAN`, so no wall is left
+/// nearer than `clear` (`MERGE` and a millimetre over it).
+pub const MARGIN: f64 = MERGE + 1e-3;
 /// Smallest footprint kept [m2] (`features::building_shape` takes nothing smaller).
 const MIN_AREA: f64 = 3.0;
 /// Below this a parameter along an edge or a distance counts as zero in the subtraction
@@ -137,6 +146,8 @@ enum Diff {
     Pieces(Vec<Vec<P2>>),
     /// The strip lies wholly inside the footprint (it would leave a hole).
     Enclosed,
+    /// Every try met a degenerate case (the footprint is kept as it was, and counted).
+    Failed,
 }
 
 /// A vertex of a ring in the subtraction's linked lists.
@@ -156,17 +167,19 @@ struct V {
 /// points put in both rings, marked entering or leaving, and the outline walked from one to
 /// the next, along `a` outside `b` and back along `b` inside `a`. Degenerate meetings (a
 /// vertex on the other's edge, edges along each other) are made crossings by moving `b` a
-/// micrometre, as the method asks; at most eight tries.
+/// micrometre or two, each try in another direction, as the method asks; at most eight
+/// tries. `a` has no edge shorter than a micrometre (`make_room` cleans it first).
 fn difference(a: &[P2], b: &[P2]) -> Diff {
     for k in 0..8 {
-        let off = [k as f64 * 1.3e-6, k as f64 * 0.7e-6];
+        let ang = k as f64 * 2.4;
+        let m = if k == 0 { 0.0 } else { 1e-6 * (1.0 + 0.25 * k as f64) };
+        let off = [m * ang.cos(), m * ang.sin()];
         let bb: Vec<P2> = b.iter().map(|p| [p[0] + off[0], p[1] + off[1]]).collect();
         if let Some(d) = try_difference(a, &bb) {
             return d;
         }
     }
-    // (eight degenerate tries: left as it was, the caller counts it as enclosed)
-    Diff::Enclosed
+    Diff::Failed
 }
 
 fn try_difference(a: &[P2], b: &[P2]) -> Option<Diff> {
@@ -389,8 +402,9 @@ fn straight(mut r: Vec<P2>) -> Vec<P2> {
     out
 }
 
-/// A ring cleaned of what the subtraction's micrometre moves leave: points within `CLEAN`
-/// of the one before, and points within `CLEAN` of the line through their neighbours.
+/// A ring cleaned of what the subtraction's micrometre moves leave and of points the
+/// footprint loader would merge: points within `MERGE` of the one before, and points within
+/// `CLEAN` of the line through their neighbours.
 fn clean(mut r: Vec<P2>) -> Vec<P2> {
     loop {
         let n = r.len();
@@ -399,7 +413,7 @@ fn clean(mut r: Vec<P2>) -> Vec<P2> {
         }
         let drop = (0..n).find(|&i| {
             let (a, p, b) = (r[(i + n - 1) % n], r[i], r[(i + 1) % n]);
-            dist(a, p) < CLEAN || dist(closest(a, b, p), p) < CLEAN
+            dist(a, p) < MERGE || dist(closest(a, b, p), p) < CLEAN
         });
         match drop {
             Some(i) => {
@@ -471,11 +485,17 @@ pub fn make_room(ways: &mut Vec<Way>, streets: &[Vec<P2>], inside_area: &dyn Fn(
     let cut = streets_inside(streets, inside_area);
     let index = super::index::SegIndex::new(cut.clone(), 16.0);
     let segs: Vec<(P2, P2)> = cut.iter().flat_map(|s| s.windows(2).map(|q| (q[0], q[1]))).filter(|(a, b)| dist(*a, *b) > 1e-6).collect();
+    let sbox = segs.iter().fold([f64::INFINITY, f64::NEG_INFINITY, f64::INFINITY, f64::NEG_INFINITY], |b, (p, q)| [b[0].min(p[0]).min(q[0]), b[1].max(p[0]).max(q[0]), b[2].min(p[1]).min(q[1]), b[3].max(p[1]).max(q[1])]);
     let mut room = Room::default();
     let mut out: Vec<Way> = Vec::with_capacity(ways.len());
     for w in ways.drain(..) {
         let closed = w.pts.len() >= 4 && dist(w.pts[0], w.pts[w.pts.len() - 1]) < 0.01;
-        if w.tag("building").is_none() && w.tag("barrier").is_some_and(|b| b != "kerb") && w.pts.len() >= 2 && w.pts.iter().any(|p| inside_area(*p)) {
+        // (a barrier near the streets cut to the area: its box within `clear` of theirs)
+        let near_streets = |pts: &[P2]| {
+            let b = pts.iter().fold([f64::INFINITY, f64::NEG_INFINITY, f64::INFINITY, f64::NEG_INFINITY], |b, p| [b[0].min(p[0]), b[1].max(p[0]), b[2].min(p[1]), b[3].max(p[1])]);
+            b[1] >= sbox[0] - clear && b[0] <= sbox[1] + clear && b[3] >= sbox[2] - clear && b[2] <= sbox[3] + clear
+        };
+        if w.tag("building").is_none() && w.tag("barrier").is_some_and(|b| b != "kerb") && w.pts.len() >= 2 && near_streets(&w.pts) {
             match cut_line(&w.pts, &|p| inside_area(p) && index.within(p, clear - 1e-9)) {
                 Some((runs, m)) => {
                     room.barriers += 1;
@@ -492,7 +512,16 @@ pub fn make_room(ways: &mut Vec<Way>, streets: &[Vec<P2>], inside_area: &dyn Fn(
             out.push(w);
             continue;
         }
+        // (as the footprint loader takes it, without edges shorter than a micrometre)
         let mut ring: Vec<P2> = w.pts[..w.pts.len() - 1].to_vec();
+        ring.dedup_by(|a, b| dist(*a, *b) < 1e-6);
+        while ring.len() > 1 && dist(ring[0], ring[ring.len() - 1]) < 1e-6 {
+            ring.pop();
+        }
+        if ring.len() < 3 {
+            out.push(w);
+            continue;
+        }
         if ring_area(&ring) < 0.0 {
             ring.reverse();
         }
@@ -509,11 +538,13 @@ pub fn make_room(ways: &mut Vec<Way>, streets: &[Vec<P2>], inside_area: &dyn Fn(
         let before = ring_area(&ring);
         let mut pieces = vec![ring.clone()];
         let mut changed = false;
-        let mut enclosed = false;
-        // (a strip wholly inside a piece is tried again after the others: they may open it)
+        let mut failed = false;
+        // (a strip wholly inside a piece is tried again after the others, for as long as a
+        // round opens something: the others may open it)
         let mut pending: Vec<Vec<P2>> = near.iter().map(|(a, b)| strip(*a, *b, clear + MARGIN)).collect();
-        for round in 0..2 {
+        loop {
             let mut later = Vec::new();
+            let mut progress = false;
             for s in pending {
                 let mut next = Vec::new();
                 let mut held = false;
@@ -522,10 +553,15 @@ pub fn make_room(ways: &mut Vec<Way>, streets: &[Vec<P2>], inside_area: &dyn Fn(
                         Diff::Unchanged => next.push(p),
                         Diff::Pieces(ps) => {
                             changed = true;
+                            progress = true;
                             next.extend(ps);
                         }
                         Diff::Enclosed => {
                             held = true;
+                            next.push(p);
+                        }
+                        Diff::Failed => {
+                            failed = true;
                             next.push(p);
                         }
                     }
@@ -535,15 +571,18 @@ pub fn make_room(ways: &mut Vec<Way>, streets: &[Vec<P2>], inside_area: &dyn Fn(
                     later.push(s);
                 }
             }
-            if later.is_empty() {
+            if later.is_empty() || !progress {
+                pending = later;
                 break;
-            }
-            if round == 1 {
-                enclosed = true;
             }
             pending = later;
         }
-        if enclosed {
+        if failed {
+            room.failed += 1;
+            out.push(w);
+            continue;
+        }
+        if !pending.is_empty() {
             room.enclosed += 1;
             out.push(w);
             continue;
@@ -577,6 +616,9 @@ pub fn make_room(ways: &mut Vec<Way>, streets: &[Vec<P2>], inside_area: &dyn Fn(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The clearance the footprints get: `clear` and the margin the strips are drawn wider.
+    const C: f64 = 1.45 + MARGIN;
 
     fn house(id: u64, x0: f64, z0: f64, x1: f64, z1: f64) -> Way {
         Way { id, tags: vec![("building".into(), "yes".into())], pts: vec![[x0, z0], [x1, z0], [x1, z1], [x0, z1], [x0, z0]] }
@@ -627,11 +669,19 @@ mod tests {
         true
     }
 
+    /// Every footprint a simple ring at the clearance from the streets, as made and as the
+    /// footprint loader takes it (`features::building_shape`).
     fn check_all(ways: &[Way], streets: &[Vec<P2>]) {
         for w in ways.iter().filter(|w| w.tag("building").is_some()) {
             let r = ring_of(w);
             assert!(simple(&r), "way {} not a simple ring: {r:?}", w.id);
             assert!(min_dist(w, streets) >= 1.45, "way {} {:.6} m from a street", w.id, min_dist(w, streets));
+            let b = super::super::features::building_shape(w).expect("a building");
+            let mut pts = b.pts.clone();
+            pts.push(pts[0]);
+            let loaded = Way { id: w.id, tags: w.tags.clone(), pts };
+            assert_eq!(b.pts.len(), r.len(), "way {}: the loader merged points", w.id);
+            assert!(min_dist(&loaded, streets) >= 1.45, "way {} as loaded {:.6} m from a street", w.id, min_dist(&loaded, streets));
         }
     }
 
@@ -648,8 +698,8 @@ mod tests {
         let inside = |p: P2| p[0] < 40.0;
         let r = make_room(&mut ways, std::slice::from_ref(&lane), &inside, 1.45);
         assert_eq!((r.trimmed, r.split, r.removed, r.enclosed), (2, 0, 0, 0), "{r:?}");
-        assert!((r.area - (10.0 * 0.45 + 10.0 * 0.95)).abs() < 0.03, "{r:?}");
-        assert!((area_of(&ways, 1) - 95.5).abs() < 0.02);
+        assert!((r.area - (10.0 * (C - 1.0) + 10.0 * (C - 0.5))).abs() < 0.03, "{r:?}");
+        assert!((area_of(&ways, 1) - 10.0 * (11.0 - C)).abs() < 0.02);
         assert_eq!(ways.iter().find(|w| w.id == 2).unwrap().pts, house(2, 20.0, 2.0, 30.0, 12.0).pts);
         assert_eq!(ways.iter().find(|w| w.id == 3).unwrap().pts, house(3, 60.0, 1.0, 70.0, 11.0).pts);
         let inside_streets = vec![vec![[-50.0, 0.0], [39.5, 0.0]]];
@@ -664,7 +714,7 @@ mod tests {
         let mut ways = vec![house(1, 0.0, -0.1, 10.0, 6.0)];
         let r = make_room(&mut ways, std::slice::from_ref(&lane), &|_| true, 1.45);
         assert_eq!((r.trimmed, r.split, r.removed), (1, 0, 0), "{r:?}");
-        assert!((area_of(&ways, 1) - 10.0 * (6.0 - 1.45)).abs() < 0.02, "{}", area_of(&ways, 1));
+        assert!((area_of(&ways, 1) - 10.0 * (6.0 - C)).abs() < 0.02, "{}", area_of(&ways, 1));
         check_all(&ways, std::slice::from_ref(&lane));
     }
 
@@ -679,9 +729,9 @@ mod tests {
             assert_eq!((r.trimmed, r.split, r.removed, ways.len()), (1, 1, 0, 2), "{r:?}");
             for w in &ways {
                 assert_eq!((w.id, w.tag("building")), (7, Some("yes")));
-                assert!((ring_area(&ring_of(w)).abs() - 10.0 * 4.55).abs() < 0.02);
+                assert!((ring_area(&ring_of(w)).abs() - 10.0 * (6.0 - C)).abs() < 0.02);
             }
-            assert!((r.area - 10.0 * 2.9).abs() < 0.04, "{r:?}");
+            assert!((r.area - 10.0 * 2.0 * C).abs() < 0.04, "{r:?}");
             check_all(&ways, &lanes);
         }
     }
@@ -697,7 +747,7 @@ mod tests {
         // (the strip's straight part over 1 m, its round end a half disc of 1.45 m, a little
         // more for the end drawn outside the circle)
         let taken = 400.0 - area_of(&ways, 1);
-        let ideal = 2.9 * 1.0 + 0.5 * std::f64::consts::PI * 1.45 * 1.45;
+        let ideal = 2.0 * C * 1.0 + 0.5 * std::f64::consts::PI * C * C;
         assert!(taken > ideal && taken < ideal * 1.04, "{taken} vs {ideal}");
         check_all(&ways, std::slice::from_ref(&lane));
     }
@@ -716,7 +766,7 @@ mod tests {
         let r = make_room(&mut ways, std::slice::from_ref(&lane), &|_| true, 1.45);
         assert_eq!((r.trimmed, r.split, r.removed, ways.len()), (1, 1, 0, 3), "{r:?} {:?}", ways.iter().map(|w| &w.pts).collect::<Vec<_>>());
         let total = 100.0 - 4.0 * 7.0;
-        assert!((area_of(&ways, 9) - (total - 2.0 * 3.0 * 2.9)).abs() < 0.04, "{}", area_of(&ways, 9));
+        assert!((area_of(&ways, 9) - (total - 2.0 * 3.0 * 2.0 * C)).abs() < 0.04, "{}", area_of(&ways, 9));
         for w in &ways {
             assert!(!inside(&ring_of(w), [5.0, 8.0]), "the courtyard closed: {:?}", w.pts);
         }
@@ -747,7 +797,18 @@ mod tests {
         let r = make_room(&mut ways, std::slice::from_ref(&lane), &|p: P2| p[0] > 0.0, 1.45);
         assert_eq!(r.trimmed, 1, "{r:?}");
         assert_eq!(ways.iter().find(|w| w.id == 1).unwrap().pts, house(1, -30.0, 1.0, -20.0, 5.0).pts);
-        assert!((area_of(&ways, 2) - 10.0 * (5.0 - 1.45)).abs() < 0.02);
+        assert!((area_of(&ways, 2) - 10.0 * (5.0 - C)).abs() < 0.02);
+    }
+
+    /// A street leaving the area and coming back (an outline with a bay) makes room only
+    /// where it is inside: a house beside the part outside stays, one beyond is trimmed.
+    #[test]
+    fn a_street_leaving_and_reentering_the_area() {
+        let lane = vec![[-50.0, 0.0], [50.0, 0.0]];
+        let mut ways = vec![house(1, 12.0, 1.0, 18.0, 5.0), house(2, 25.0, 1.0, 30.0, 5.0), house(3, -30.0, 1.0, -25.0, 5.0)];
+        let r = make_room(&mut ways, std::slice::from_ref(&lane), &|p: P2| !(p[0] > 10.0 && p[0] < 20.0), 1.45);
+        assert_eq!(r.trimmed, 2, "{r:?}");
+        assert_eq!(ways.iter().find(|w| w.id == 1).unwrap().pts, house(1, 12.0, 1.0, 18.0, 5.0).pts);
     }
 
     /// A street mapped wholly inside a house, reaching none of its walls, would leave a
@@ -759,6 +820,35 @@ mod tests {
         let r = make_room(&mut ways, std::slice::from_ref(&lane), &|_| true, 1.45);
         assert_eq!((r.trimmed, r.enclosed), (0, 1), "{r:?}");
         assert_eq!(ways[0].pts, house(1, 0.0, 0.0, 20.0, 20.0).pts);
+    }
+
+    /// Three strips inside a house, given innermost first, open it together whatever their
+    /// order; a footprint with a repeated point is taken as well.
+    #[test]
+    fn strips_inside_open_in_any_order() {
+        let lanes = vec![vec![[15.0, 0.0], [25.0, 0.0]], vec![[5.0, 0.0], [15.0, 0.0]], vec![[-5.0, 0.0], [5.0, 0.0]]];
+        for order in [lanes.clone(), lanes.iter().rev().cloned().collect()] {
+            let mut ways = vec![house(1, 0.0, -5.0, 30.0, 5.0)];
+            let r = make_room(&mut ways, &order, &|_| true, 1.45);
+            assert_eq!((r.trimmed, r.enclosed, r.failed), (1, 0, 0), "{r:?}");
+            assert!(area_of(&ways, 1) < 300.0 - 25.0 * 2.0 * 1.45, "{}", area_of(&ways, 1));
+            check_all(&ways, &order);
+        }
+        let lane = vec![[-50.0, 0.0], [50.0, 0.0]];
+        let mut ways = vec![Way { id: 2, tags: vec![("building".into(), "yes".into())], pts: vec![[0.0, 1.0], [10.0, 1.0], [10.0, 1.0], [10.0, 11.0], [0.0, 11.0], [0.0, 1.0]] }];
+        let r = make_room(&mut ways, std::slice::from_ref(&lane), &|_| true, 1.45);
+        assert_eq!((r.trimmed, r.enclosed, r.failed), (1, 0, 0), "{r:?}");
+        check_all(&ways, std::slice::from_ref(&lane));
+    }
+
+    /// A wall whose ends lie outside the area, crossing a street inside it, opens there.
+    #[test]
+    fn a_barrier_through_the_area_is_cut() {
+        let lane = vec![[-50.0, 0.0], [50.0, 0.0]];
+        let mut ways = vec![Way { id: 1, tags: vec![("barrier".into(), "wall".into())], pts: vec![[5.0, -50.0], [5.0, 50.0]] }];
+        let r = make_room(&mut ways, std::slice::from_ref(&lane), &|p: P2| p[1].abs() < 10.0, 1.45);
+        assert_eq!(r.barriers, 1, "{r:?}");
+        assert_eq!(ways.len(), 2);
     }
 
     /// A gate across a street and a wall along it lose what lies in the strip; a wall beyond

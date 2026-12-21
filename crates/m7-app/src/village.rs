@@ -928,6 +928,8 @@ fn drive(road: &Arc<RoadScene>, layout: &Layout, sim: &mut Sim, name: &str, path
             }
         }
         if stuck {
+            // (the planner's search ended at the wall-clock limit: given up, not stuck)
+            run.gave_up |= past(deadline);
             break;
         }
         if trace && mode != last_mode {
