@@ -1951,7 +1951,6 @@ fn drawn_ground_is_never_over_the_physics_ground() {
                 crate::scenery_view::building_mesh(
                     &mut b1,
                     b,
-                    0,
                     None,
                     t,
                     &below,

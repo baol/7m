@@ -82,7 +82,6 @@ pub(crate) fn spawn_scenery(
         building_mesh(
             tiles.at(c[0], c[1], LAYER_BUILDINGS),
             b,
-            k,
             core.as_ref(),
             t,
             sink,
@@ -199,13 +198,16 @@ impl Monuments {
     }
 }
 
-/// Building `k` of the scene as drawn (`core`: the village core and its old headland).
+/// Building `b` as drawn (`core`: the village core and its old headland).
 ///
-/// `sink`: as `spawn_scenery`'s (a shelter's posts). `monuments`: see `Monuments`.
+/// `sink`: as `spawn_scenery`'s (a shelter's posts). `monuments`: see `Monuments`. Its
+/// drawn variety (a core house's extra storeys, facade colours, window spacing, shading,
+/// a ruin's or a rock's shape) is drawn from `look_key`, the building's own outline, so a
+/// house looks the same in every bake that keeps its outline, wherever it stands in the
+/// scene's list.
 pub(crate) fn building_mesh(
     bld: &mut MeshBuilder,
     b: &Building,
-    k: usize,
     core: Option<&Core>,
     t: &SceneTerrain,
     sink: &dyn Fn(f64, f64) -> f64,
@@ -224,6 +226,7 @@ pub(crate) fn building_mesh(
         }
     }
     let b = &b;
+    let k = look_key(&b.pts);
     match b.roof {
         roof::SHELTER => shelter(bld, b, t, sink),
         roof::NONE => ruin(bld, b, k),
@@ -725,6 +728,16 @@ fn in_core(b: &Building, p: P2) -> bool {
         && b.floor < 30.0
         && b.height < 12.5
         && !crate::structures_view::is_station(b)
+}
+
+/// The seed of a building's drawn variety (`building_mesh`): its outline's vertex mean on
+/// a 0.5 m grid, hashed to 24 bits. It is the building's own: a bake that adds or drops
+/// other buildings, or changes its heights, leaves it as it was.
+pub(crate) fn look_key(pts: &[P2]) -> usize {
+    let n = pts.len().max(1) as f64;
+    let m = pts.iter().fold([0.0, 0.0], |a, p| [a[0] + p[0], a[1] + p[1]]);
+    let q = |v: f64| (2.0 * v / n).round() as i64;
+    (hash(q(m[0]), q(m[1])) * (1u32 << 24) as f32) as usize
 }
 
 /// Extra wall height of a core house [m]: none, one or two storeys (0.2 / 0.55 / 0.25:
@@ -3372,6 +3385,55 @@ mod tests {
         assert!(church_porches(&[porch, low(&n), low(&s)]).is_empty());
     }
 
+    /// A building's drawn look (its core house's extra storeys, facade colours, shading)
+    /// is its own: drawn from the scene's list in its order and from the list reversed with
+    /// a building added at its head (a bake that adds a house before it), every building of
+    /// Castel di Tusa's core and the blocks around it gets the same mesh. The look key
+    /// follows the outline, not the heights, and tells the houses apart. Needs the baked
+    /// tusa-cefalu scene (skipped without it).
+    #[test]
+    fn a_building_looks_the_same_wherever_it_stands_in_the_list() {
+        let Ok(road) = crate::scene::road(crate::scene::SceneId::TusaCefalu) else {
+            eprintln!("no tusa-cefalu scene: skipped");
+            return;
+        };
+        let (scene, t) = (&road.scene, &road.terrain);
+        let Some(core) = Core::of(scene) else { panic!("no village core in tusa-cefalu") };
+        let near: Vec<&Building> = scene
+            .buildings
+            .iter()
+            .filter(|b| b.pts.len() >= 3 && dist(centroid(&b.pts), core.at) < 400.0)
+            .collect();
+        assert!(near.len() > 200, "{} buildings near the core", near.len());
+        let looks = |list: &[&Building]| -> Vec<(Vec<[f32; 3]>, Vec<[f32; 4]>)> {
+            list.iter()
+                .map(|b| {
+                    let mut bld = MeshBuilder::new();
+                    building_mesh(&mut bld, b, Some(&core), t, &|_, _| 0.0, Monuments::On);
+                    (bld.pos, bld.col)
+                })
+                .collect()
+        };
+        let a = looks(&near);
+        let extra = Building { pts: near[0].pts.iter().map(|p| [p[0] + 50.0, p[1] + 50.0]).collect(), ..near[0].clone() };
+        let moved: Vec<&Building> = std::iter::once(&extra).chain(near.iter().rev().copied()).collect();
+        let mut b = looks(&moved);
+        b.remove(0);
+        b.reverse();
+        let differ = a.iter().zip(&b).filter(|(x, y)| x != y).count();
+        assert_eq!(differ, 0, "{differ} of {} buildings drawn differently in another order", a.len());
+        // (the key: the outline's, not the heights'; distinct for nearly every house)
+        let raised = Building { height: near[0].height + 2.5, foot: near[0].foot - 1.0, ..near[0].clone() };
+        assert_eq!(look_key(&raised.pts), look_key(&near[0].pts));
+        let mut keys: Vec<usize> = near.iter().map(|b| look_key(&b.pts)).collect();
+        keys.sort_unstable();
+        keys.dedup();
+        assert!(keys.len() * 100 >= near.len() * 99, "{} keys for {} buildings", keys.len(), near.len());
+        // (and the variety stays: the core lift takes all three heights)
+        let lifts: std::collections::BTreeSet<u64> = near.iter().map(|b| (core_lift(look_key(&b.pts)) * 10.0) as u64).collect();
+        assert_eq!(lifts.len(), 3, "{lifts:?}");
+    }
+
     #[test]
     fn font_covers_town_names() {
         for n in [
@@ -3651,7 +3713,7 @@ mod tests {
                 continue;
             }
             let mut bld = MeshBuilder::new();
-            building_mesh(&mut bld, b, k, core.as_ref(), t, &|_, _| 0.0, monuments);
+            building_mesh(&mut bld, b, core.as_ref(), t, &|_, _| 0.0, monuments);
             let tris = tris_of(&bld);
             if tris.is_empty() {
                 continue;
@@ -3750,7 +3812,7 @@ mod tests {
                     continue;
                 }
                 let mut bld = MeshBuilder::new();
-                building_mesh(&mut bld, b, k, core.as_ref(), t, &|_, _| 0.0, monuments);
+                building_mesh(&mut bld, b, core.as_ref(), t, &|_, _| 0.0, monuments);
                 let tris = tris_of(&bld);
                 if tris.is_empty() {
                     continue;
