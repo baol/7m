@@ -119,9 +119,11 @@ the file says, and the player's changes lie over it.
   gears, handbrake and the buttons, each with its axis or button, rest and full
   position, direction and deadzone. Pedals are split or combined.
 - **Where files come from.** The game's own set is built in from `assets/wheels/`. A
-  player's files sit in `wheels/` beside `controls.json` and come first. The first
-  three files are the G29's on the three systems, written from what the wheel reports
-  there; a file is corrected whenever a wheel shows it wrong, a change of data alone.
+  player's files sit in `wheels/` beside `controls.json` and come first. A file
+  is made at the wheel: the game is set up on a machine until the wheel drives as
+  liked, and **Save as profile** writes the file. The first three, the G29's on the
+  three systems, are made so; a file is corrected the same way whenever a wheel shows
+  it wrong, a change of data alone.
 - **Detection.** On connect the game takes the file for this system whose ids hold the
   device's id (the device's name where the system gives no id; to be checked per
   system). A wheel with no file is read as a controller, as today, and that reading is
@@ -198,8 +200,6 @@ on other machines, needs testers, and the manual says which wheels have been tri
 - Which features of the `windows` crate DirectInput needs, and the MinGW cross-build.
 - The Mac's own force-feedback framework for class-compliant wheels (stage 5).
 - How shared profiles reach the project (a pull request or an attached file).
-- The G29's axes and buttons as the game sees them on Windows and on the Mac, read
-  from the wheel for its first files; on Linux, what the built-in bindings had wrong.
 - Proton: whether the G29's axes there match the Windows file or need one of their own.
 - Where the Linux and Windows backends live in the end. `evdev.rs` and `dinput.rs`
   (stages 3 and 4) take only the trait's types and name nothing of the game, so that
