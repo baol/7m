@@ -1,8 +1,7 @@
 //! The way to the challenges: while no run is under way, a small gold arrow at the
 //! screen's edge points to a challenge's start that is out of view (behind, to a side,
-//! beyond the screen), with its name and its distance; one in view but far off has a
-//! small gold pin over its flag instead. Both fade once the start is in view and near
-//! (its flag then plainly seen), and while a run is under way. Drawn in egui on the run
+//! beyond the screen), with its name and its distance, only near it. A start in view
+//! has none: its flag is seen. None while a run is under way. Drawn in egui on the run
 //! HUD's background layer (the same font, panel and gold), so it shows on the touch
 //! layer and in the browser as on the PC; it takes no input.
 //!
@@ -31,7 +30,7 @@ impl Plugin for StartArrowPlugin {
 /// lot both its challenges are found from anywhere on it, without a fan of arrows where
 /// more starts lie about.
 pub const MAX_SHOWN: usize = 2;
-/// A start farther than this from the car gets no arrow or pin [m]: they show only in
+/// A start farther than this from the car gets no arrow [m]: they show only in
 /// the start's vicinity. Basis: the owner's figure, half the lot's width
 /// (`layout::LOT_HALF_X`), so on the lot only the box you are by is pointed to, and on
 /// the coast road it shows only in the last stretch before the box; a design choice.
@@ -40,13 +39,6 @@ pub const FAR_M: f64 = 100.0;
 /// the range (a design choice: a fifth of the range, about a second and a half at town
 /// speed).
 pub const FAR_BAND_M: f64 = 20.0;
-/// A start in view and nearer than this gets no arrow or pin [m]: its flag is then
-/// plainly seen. Basis: the 9 m pole (`world::POLE_H`) at 60 m stands over 8 degrees
-/// high, about a sixth of the chase camera's view; a design choice.
-pub const NEAR_M: f64 = 60.0;
-/// ... and it fades in over this much farther [m] (a design choice: about two seconds'
-/// driving at town speed, so it does not blink at the threshold).
-pub const NEAR_BAND_M: f64 = 40.0;
 /// Within this of a start's middle the car is at it [m]: nothing points there, in view
 /// or not. Basis: the 6 m start box's corner is 4.2 m out, and a car beside it a few
 /// metres more.
@@ -100,17 +92,14 @@ pub fn targets(spots: &[StartSpot], car: [f64; 2], running: bool) -> Vec<Target>
     v
 }
 
-/// How strongly a start `dist` metres off is pointed to (0..1): fading in from nothing
-/// at `FAR_M` to full at `FAR_M - FAR_BAND_M`; then in full while out of view, and in
-/// view fading out from `NEAR_M + NEAR_BAND_M` to nothing at `NEAR_M`.
+/// How strongly a start `dist` metres off is pointed to (0..1): nothing while it is in
+/// view (its flag is seen); out of view fading in from nothing at `FAR_M` to full at
+/// `FAR_M - FAR_BAND_M`.
 pub fn strength(dist: f64, in_view: bool) -> f32 {
-    let reach = ((FAR_M - dist) / FAR_BAND_M).clamp(0.0, 1.0);
-    let near = if in_view {
-        ((dist - NEAR_M) / NEAR_BAND_M).clamp(0.0, 1.0)
-    } else {
-        1.0
-    };
-    (reach * near) as f32
+    if in_view {
+        return 0.0;
+    }
+    ((FAR_M - dist) / FAR_BAND_M).clamp(0.0, 1.0) as f32
 }
 
 /// The words beside the arrow: the place's name and the distance, in tens of metres
@@ -152,7 +141,7 @@ pub fn on_edge(frame: Rect, dir: EVec2) -> Pos2 {
 /// Where a start shows on screen.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Seen {
-    /// In view, at this point (screen points).
+    /// In view, at this point (screen points): no arrow.
     In(Pos2),
     /// Ahead but out of view (off the screen, or down behind the dials' panel), this way
     /// from the view's middle (y down).
@@ -174,7 +163,8 @@ fn fit(v: f32, lo: f32, hi: f32) -> f32 {
 ///   from `FRAME_TOP` to `FRAME_BOTTOM` of its height, narrowed past any of `avoid`
 ///   reaching into that band;
 /// - `sight`, where a start counts as in view: the view down to `FRAME_BOTTOM` (under it
-///   are the dials, the pedals' bars and the bottom-right panel, where no pin goes).
+///   are the dials, the pedals' bars and the bottom-right panel: a start seen only
+///   there gets its arrow).
 ///
 /// `None` on a view too small for an arrow and its words (a minimised window).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -229,19 +219,12 @@ pub fn classify(local: Vec3, ndc: Option<Vec2>, view: Rect, sight: Rect) -> Opti
 }
 
 /// Where the arrow for a start seen as `seen` goes: its tip and the way it points
-/// (unit, y down). In view: over the start, pointing down at it (kept inside `pins`, the
-/// view less its edge and the pin's own room above it); ahead out of view: on `frame`'s
-/// edge, pointing out towards it; behind: at `frame`'s bottom corner on its side,
-/// pointing out and down (never over the car, which the chase view keeps in the middle).
-pub fn arrow_at(frame: Rect, pins: Rect, seen: Seen) -> (Pos2, EVec2) {
-    match seen {
-        Seen::In(p) => (
-            pos2(
-                fit(p.x, pins.left(), pins.right()),
-                fit(p.y, pins.top(), pins.bottom()),
-            ),
-            vec2(0.0, 1.0),
-        ),
+/// (unit, y down). Ahead out of view: on `frame`'s edge, pointing out towards it;
+/// behind: at `frame`'s bottom corner on its side, pointing out and down (never over the
+/// car, which the chase view keeps in the middle). In view: none.
+pub fn arrow_at(frame: Rect, seen: Seen) -> Option<(Pos2, EVec2)> {
+    Some(match seen {
+        Seen::In(_) => return None,
         Seen::Out(dir) => (
             on_edge(frame, dir),
             if dir.length_sq() < 1e-12 {
@@ -258,7 +241,7 @@ pub fn arrow_at(frame: Rect, pins: Rect, seen: Seen) -> (Pos2, EVec2) {
             };
             (pos2(x, frame.bottom()), vec2(side, 1.0).normalized())
         }
-    }
+    })
 }
 
 /// An arrow as laid out: its tip, the way it points and its words' panel.
@@ -270,68 +253,38 @@ pub struct Laid {
 }
 
 /// Lays out the arrows for starts seen as `items` (each with its words' panel's size),
-/// nearest first, in `f` on a view `view`: each where `arrow_at` puts it, its words over
-/// a pin or beside an arrow on its inner side, moved up past one already laid out that
-/// it would cover. A pin over one of `avoid` (the touch controls) goes up until it is
-/// clear of it. `None` for one that does not fit (its words wider than the room, or a
-/// pin with no room left above a control).
-pub fn lay_out(
-    f: Frames,
-    view: Rect,
-    avoid: &[Rect],
-    items: &[(Seen, EVec2)],
-) -> Vec<Option<Laid>> {
+/// nearest first, in the band `f.frame` (already clear of the touch controls): each
+/// where `arrow_at` puts it, its words beside it on its inner side, moved up past one
+/// already laid out that it would cover. `None` for one in view, or that does not fit
+/// (its words wider or taller than the band).
+pub fn lay_out(f: Frames, items: &[(Seen, EVec2)]) -> Vec<Option<Laid>> {
     let mut taken: Vec<Rect> = Vec::new();
     items
         .iter()
         .map(|&(on, size)| {
-            let pins = Rect::from_min_max(
-                pos2(view.left() + EDGE, view.top() + EDGE + ARROW_LEN + size.y),
-                pos2(view.right() - EDGE, f.sight.bottom()),
-            );
-            let room = match on {
-                Seen::In(_) => pins.width() >= size.x && pins.height() > 0.0,
-                _ => f.frame.width() >= size.x && f.frame.height() >= size.y,
-            };
-            if !room {
+            if f.frame.width() < size.x || f.frame.height() < size.y {
                 return None;
             }
-            let (mut tip, d) = arrow_at(f.frame, pins, on);
+            let (mut tip, d) = arrow_at(f.frame, on)?;
             let words = |tip: Pos2| -> Rect {
-                let min = if matches!(on, Seen::In(_)) {
-                    pos2(tip.x - size.x / 2.0, tip.y - ARROW_LEN - 4.0 - size.y)
-                } else {
-                    let back = tip - d * (ARROW_LEN + 6.0);
-                    pos2(
-                        fit(
-                            back.x - size.x / 2.0 - d.x * size.x / 2.0,
-                            f.frame.left(),
-                            f.frame.right() - size.x,
-                        ),
-                        fit(
-                            back.y - size.y / 2.0 - d.y * size.y / 2.0,
-                            f.frame.top(),
-                            f.frame.bottom() - size.y,
-                        ),
-                    )
-                };
+                let back = tip - d * (ARROW_LEN + 6.0);
+                let min = pos2(
+                    fit(
+                        back.x - size.x / 2.0 - d.x * size.x / 2.0,
+                        f.frame.left(),
+                        f.frame.right() - size.x,
+                    ),
+                    fit(
+                        back.y - size.y / 2.0 - d.y * size.y / 2.0,
+                        f.frame.top(),
+                        f.frame.bottom() - size.y,
+                    ),
+                );
                 Rect::from_min_size(min, size)
             };
             let whole = |tip: Pos2| {
                 words(tip).union(Rect::from_center_size(tip, EVec2::splat(ARROW_LEN * 2.0)))
             };
-            if matches!(on, Seen::In(_)) {
-                // (Controls are fewer than ten: each pass clears one, or rests.)
-                for _ in 0..=avoid.len() {
-                    let Some(a) = avoid.iter().find(|a| a.intersects(whole(tip))) else {
-                        break;
-                    };
-                    tip.y = a.top() - ARROW_LEN - GAP;
-                }
-                if tip.y < pins.top() || avoid.iter().any(|a| a.intersects(whole(tip))) {
-                    return None;
-                }
-            }
             for _ in 0..MAX_SHOWN {
                 if !taken.iter().any(|t| t.intersects(whole(tip))) {
                     break;
@@ -369,7 +322,7 @@ pub fn ease(shown: f32, want: f32, dt: f32) -> f32 {
     shown + (want - shown).clamp(-dt / FADE_S, dt / FADE_S)
 }
 
-/// Draws the arrows and pins for this frame.
+/// Draws the arrows for this frame.
 #[allow(clippy::too_many_arguments)]
 pub fn start_arrow_ui(
     mut contexts: EguiContexts,
@@ -436,8 +389,12 @@ pub fn start_arrow_ui(
         }) else {
             continue;
         };
-        want[t.place as usize] = strength(t.dist, matches!(on, Seen::In(_)));
-        shown[t.place as usize].1 = Some((on, t.dist));
+        let in_view = matches!(on, Seen::In(_));
+        want[t.place as usize] = strength(t.dist, in_view);
+        // (One coming into view fades where its arrow was.)
+        if !in_view {
+            shown[t.place as usize].1 = Some((on, t.dist));
+        }
     }
     let dt = time.delta_secs();
     for (s, w) in shown.iter_mut().zip(&want) {
@@ -466,7 +423,7 @@ pub fn start_arrow_ui(
         .zip(&texts)
         .filter_map(|(p, g)| Some((shown[*p as usize].1?.0, g.size() + 2.0 * pad)))
         .collect();
-    let laid = lay_out(f, view, &avoid, &items);
+    let laid = lay_out(f, &items);
     let layer = egui::LayerId::new(egui::Order::Background, egui::Id::new("start_arrow"));
     let painter = ctx.layer_painter(layer);
     for ((p, g), l) in order.iter().zip(texts).zip(laid) {
@@ -527,26 +484,19 @@ mod tests {
         assert!(targets(&spots[2..], [20.0, 0.0], false).is_empty());
     }
 
-    /// Out of view in full; in view fading out towards `NEAR_M`, gone inside it.
+    /// Out of view in full near the start, fading in over the last band of the range;
+    /// in view nothing, near or far.
     #[test]
-    fn it_fades_once_the_start_is_in_view_and_near() {
+    fn it_shows_only_out_of_view_and_near() {
         assert_eq!(strength(30.0, false), 1.0);
         assert_eq!(strength(70.0, false), 1.0);
-        assert_eq!(strength(30.0, true), 0.0);
-        assert_eq!(strength(NEAR_M, true), 0.0);
-        assert!((strength(NEAR_M + NEAR_BAND_M / 2.0, true) - 0.5).abs() < 1e-6);
-        assert_eq!(strength(FAR_M - FAR_BAND_M, true), 0.5);
-        // Only in the start's vicinity: fading in over the last band of the range.
-        for in_view in [false, true] {
-            assert_eq!(strength(FAR_M, in_view), 0.0);
-            assert_eq!(strength(150.0, in_view), 0.0);
-        }
-        let mid = FAR_M - FAR_BAND_M / 2.0;
-        assert!((strength(mid, false) - 0.5).abs() < 1e-6);
-        // (In view both fades at once: half the range's, times the pin's at 90 m.)
-        let pin = (mid - NEAR_M) / NEAR_BAND_M;
-        assert!((strength(mid, true) as f64 - 0.5 * pin).abs() < 1e-6);
         assert_eq!(strength(FAR_M - FAR_BAND_M, false), 1.0);
+        assert!((strength(FAR_M - FAR_BAND_M / 2.0, false) - 0.5).abs() < 1e-6);
+        assert_eq!(strength(FAR_M, false), 0.0);
+        assert_eq!(strength(150.0, false), 0.0);
+        for d in [16.0, 30.0, 70.0, 90.0, 150.0] {
+            assert_eq!(strength(d, true), 0.0, "{d} m in view");
+        }
     }
 
     #[test]
@@ -567,14 +517,15 @@ mod tests {
         // (No way at all: straight down.)
         assert_eq!(on_edge(f, vec2(0.0, 0.0)), pos2(100.0, 100.0));
         // Behind: the bottom corner on its side, pointing out and down.
-        let (tip, d) = arrow_at(f, f, Seen::Behind(-1.0));
+        let (tip, d) = arrow_at(f, Seen::Behind(-1.0)).unwrap();
         assert_eq!(tip, pos2(0.0, 100.0));
         assert!(d.x < 0.0 && d.y > 0.0);
-        // In view: over it, pointing down, kept in the frame.
-        assert_eq!(
-            arrow_at(f, f, Seen::In(pos2(50.0, 300.0))),
-            (pos2(50.0, 100.0), vec2(0.0, 1.0))
-        );
+        // In view: none.
+        assert_eq!(arrow_at(f, Seen::In(pos2(50.0, 50.0))), None);
+        let v = screen(1600.0, 900.0);
+        let fr = frames(v, &[]).unwrap();
+        let laid = lay_out(fr, &[(Seen::In(pos2(800.0, 400.0)), vec2(160.0, 22.0))]);
+        assert_eq!(laid, [None]);
     }
 
     fn screen(w: f32, h: f32) -> Rect {
@@ -606,7 +557,7 @@ mod tests {
             for h in [0.0, 1.0, 30.0, 110.0, 200.0, 900.0] {
                 let v = screen(w, h);
                 if let Some(f) = frames(v, &[]) {
-                    for l in lay_out(f, v, &[], &all_kinds()).into_iter().flatten() {
+                    for l in lay_out(f, &all_kinds()).into_iter().flatten() {
                         assert!(l.tip.x.is_finite() && l.words.min.y.is_finite());
                     }
                 }
@@ -615,7 +566,7 @@ mod tests {
                     frame: Rect::from_min_size(pos2(10.0, 10.0), vec2(w / 8.0, h / 8.0)),
                     sight: Rect::from_min_size(pos2(4.0, 4.0), vec2(w / 8.0, h / 8.0)),
                 };
-                let laid = lay_out(f, v, &[], &all_kinds());
+                let laid = lay_out(f, &all_kinds());
                 if w <= 250.0 {
                     assert!(laid.iter().all(|l| l.is_none()), "{w}x{h}: {laid:?}");
                 }
@@ -629,18 +580,14 @@ mod tests {
         let v = screen(1600.0, 900.0);
         let f = frames(v, &[]).unwrap();
         let size = vec2(160.0, 22.0);
-        for on in [
-            Seen::Behind(1.0),
-            Seen::Out(vec2(1.0, 0.1)),
-            Seen::In(pos2(800.0, 400.0)),
-        ] {
-            let laid = lay_out(f, v, &[], &[(on, size), (on, size)]);
+        for on in [Seen::Behind(1.0), Seen::Out(vec2(1.0, 0.1))] {
+            let laid = lay_out(f, &[(on, size), (on, size)]);
             let (a, b) = (laid[0].unwrap(), laid[1].unwrap());
             assert!(!a.words.intersects(b.words), "{on:?}: {a:?} {b:?}");
             assert!(b.tip.y < a.tip.y, "{on:?}: the second above");
         }
         // An arrow's words stay in the band.
-        let a = lay_out(f, v, &[], &[(Seen::Out(vec2(1.0, 0.0)), size)])[0].unwrap();
+        let a = lay_out(f, &[(Seen::Out(vec2(1.0, 0.0)), size)])[0].unwrap();
         assert!(f.frame.expand(1.0).contains_rect(a.words), "{a:?}");
     }
 
@@ -715,24 +662,5 @@ mod tests {
                 f.frame
             );
         }
-    }
-
-    /// A pin over a touch control goes up clear of it; with no room above, none.
-    #[test]
-    fn pins_keep_clear_of_the_touch_controls() {
-        let v = screen(1600.0, 900.0);
-        let f = frames(v, &[]).unwrap();
-        let size = vec2(160.0, 22.0);
-        let button = Rect::from_min_max(pos2(700.0, 380.0), pos2(900.0, 460.0));
-        let on = Seen::In(pos2(800.0, 420.0));
-        let l = lay_out(f, v, &[button], &[(on, size)])[0].unwrap();
-        assert!(!l.words.intersects(button));
-        assert!(l.tip.y < button.top(), "{l:?}");
-        let tall = Rect::from_min_max(pos2(700.0, 0.0), pos2(900.0, 900.0));
-        assert_eq!(lay_out(f, v, &[tall], &[(on, size)])[0], None);
-        // (A pin elsewhere stays where it is.)
-        let away = Seen::In(pos2(300.0, 420.0));
-        let l = lay_out(f, v, &[button], &[(away, size)])[0].unwrap();
-        assert_eq!(l.tip, pos2(300.0, 420.0));
     }
 }

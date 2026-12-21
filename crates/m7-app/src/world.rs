@@ -629,8 +629,8 @@ struct StartMark {
 }
 
 /// Where a place's start box is, for the HUD's arrow (`start_arrow`): the box's middle
-/// on the ground (`at`), and the point the arrow's pin stands on (`aim`: the middle of
-/// the flag's cloth, or over the box where no flag stands), world x, y, z. One per start
+/// on the ground (`at`), and the point the arrow points to and that counts as the start
+/// being in view (`aim`: the middle of the flag's cloth), world x, y, z. One per start
 /// marker drawn, gone with the world.
 #[derive(Component, Clone, Copy)]
 pub struct StartSpot {
@@ -2453,7 +2453,7 @@ mod tests {
             st.apply(&mut world);
             assert_eq!(count(&mut world), want, "board {board:?} flag {flag:?}");
             let aim = world.query::<&StartSpot>().single(&world).unwrap().aim;
-            assert!(aim[1] > mid[1] + 6.0, "the pin aims at the cloth: {aim:?}");
+            assert!(aim[1] > mid[1] + 6.0, "the arrow aims at the cloth: {aim:?}");
         }
         let mut world = fresh();
         let sim = crate::sim::Sim::new();

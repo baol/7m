@@ -899,12 +899,11 @@ and flag go away once the run is armed and come back after it.
 
 While no run is under way, a small **gold arrow** at the edge of the screen points to a
 start you cannot see (behind you, off to a side, beyond the screen), with its name and
-how far it is (**SCRUB LOOP 70 m**); a start in view has a gold pin over its flag
-instead. Both show only near a start: they point to the nearest two starts within 100 m
-(on the coast road only in the last stretch before the box), fading in from 100 to
-80 m. A pin fades out as the start in view comes within 100 to 60 m, where its flag is
-plain to see, and nothing points to a start once you are at it. They
-are drawn on the touch layer and in the browser too.
+how far it is (**SCRUB LOOP 70 m**). It shows only near a start: it points to the
+nearest two starts within 100 m (on the coast road only in the last stretch before the
+box), fading in from 100 to 80 m. A start in view has no arrow (its flag is there to
+see), and nothing points to a start once you are at it. The arrows are drawn on the
+touch layer and in the browser too.
 
 **Start and finish lines** are painted chequered: in the Test Yard the start box's far
 edge, and the mouth of the parking gap between the two parked cars; on the Scrub Loop the
