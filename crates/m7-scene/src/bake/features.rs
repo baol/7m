@@ -797,6 +797,27 @@ fn west_front(b: &Building, towers: &[(P2, f64)], t: &SceneTerrain, ndsm: &dyn F
 
 /// Buildings from the OSM footprints, standing on the final surface. Footprints that
 /// reach into a road formation are skipped (and counted). `ndsm`: height above ground from
+/// The OSM buildings a landmark stands for (`replaced`: way and the landmark's name, the
+/// feature file's `replaced_buildings`) taken out of the ways `buildings` builds houses
+/// from: the other ways, the taken-out footprints (kept as taken: the lidar adds no house
+/// on them, `lidar_buildings`, `town_blocks`) and a report line for each entry.
+pub fn without_replaced(ways: &[Way], replaced: &[(u64, &str)]) -> (Vec<Way>, Vec<Building>, Vec<String>) {
+    let mut taken = Vec::new();
+    let mut rep = Vec::new();
+    for &(id, by) in replaced {
+        match ways.iter().find(|w| w.id == id).and_then(building_shape) {
+            Some(b) => {
+                let c = centroid(&b.pts);
+                rep.push(format!("buildings: OSM way {id} ({:.0}, {:.0}) {:.0} m2 not built: drawn as {by}", c[0], c[1], area_ccw(&b.pts)));
+                taken.push(b);
+            }
+            None => rep.push(format!("buildings: OSM way {id} (replaced by {by}) is not a building of the map")),
+        }
+    }
+    let kept = ways.iter().filter(|w| !replaced.iter().any(|r| r.0 == w.id)).cloned().collect();
+    (kept, taken, rep)
+}
+
 /// the lidar surface and terrain models, if available (see `lidar_heights`).
 /// `cuts` end footprints at a line (`cathedral_towers`).
 pub fn buildings(ways: &[Way], t: &SceneTerrain, ndsm: Option<&dyn Fn(f64, f64) -> f64>, area: &dyn Fn(P2) -> bool, cuts: &[Cut]) -> (Vec<Building>, Vec<String>) {
@@ -3278,6 +3299,29 @@ mod tests {
         assert_eq!(bs.len(), 1, "kept in a drivable area: {rep:?}");
         let (bs, rep) = buildings(&[house()], &t, None, &|_| false, &[]);
         assert!(bs.is_empty(), "kept clear outside one: {rep:?}");
+    }
+
+    /// An OSM building a landmark stands for is not built, wherever it stands; its footprint
+    /// is handed back as taken and the report names it. A way the map lacks is reported.
+    #[test]
+    fn a_replaced_building_is_not_built_and_stays_taken() {
+        let s = scene();
+        let t = SceneTerrain::new(&s);
+        let ways = [
+            way(1, &[("building", "yes")], &ring(&[[20.0, 30.0], [30.0, 30.0], [30.0, 40.0], [20.0, 40.0]])),
+            way(2, &[("building", "yes")], &ring(&[[40.0, 30.0], [50.0, 30.0], [50.0, 40.0], [40.0, 40.0]])),
+        ];
+        let (bs, _) = buildings(&ways, &t, None, &|_| false, &[]);
+        assert_eq!(bs.len(), 2);
+        let (kept, taken, rep) = without_replaced(&ways, &[(2, "the pergola"), (9, "a tower")]);
+        assert_eq!(kept.iter().map(|w| w.id).collect::<Vec<_>>(), vec![1]);
+        assert_eq!(taken.len(), 1);
+        assert!((centroid(&taken[0].pts)[0] - 45.0).abs() < 1e-9, "{:?}", taken[0].pts);
+        assert!(rep[0].contains("OSM way 2") && rep[0].contains("drawn as the pergola"), "{rep:?}");
+        assert!(rep[1].contains("OSM way 9") && rep[1].contains("not a building"), "{rep:?}");
+        let (bs, _) = buildings(&kept, &t, None, &|_| false, &[]);
+        assert_eq!(bs.len(), 1);
+        assert!((centroid(&bs[0].pts)[0] - 25.0).abs() < 1e-9);
     }
 
     #[test]

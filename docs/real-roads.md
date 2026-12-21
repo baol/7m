@@ -622,7 +622,9 @@ and in Sarro).
 
 The features no map data has (the village squares and car parks, the jetty, the station's
 retaining wall, the landmarks' positions, the parking rows, the height of a mapped wall the
-map gives none for, `wall_heights`) are plain text in
+map gives none for, `wall_heights`, and the OSM buildings a landmark stands for,
+`replaced_buildings`: never built from their OSM footprints, each named in the bake
+report) are plain text in
 `crates/m7-scene/features/<scene>.ron`, one file per scene, read at bake time. Each entry
 is commented; the header says which coordinates each list uses (UTM for the digitised
 outlines, scene metres `x,z` for the rest, the same as `--at`). A bad entry stops the bake

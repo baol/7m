@@ -1659,12 +1659,19 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
         Some(f) => features::cathedral_towers(&ways, &t, f),
         None => (Vec::new(), Vec::new(), Vec::new()),
     };
-    let (mut buildings, rep) = features::buildings(&ways, &t, ndsm, &|p| areas.iter().any(|a| a.contains(p)), &cuts);
+    // (An OSM building a landmark stands for, the feature file's `replaced_buildings`, is
+    // never built from its footprint; the footprint stays taken for the lidar's houses.)
+    let replaced: Vec<(u64, &str)> = feats.replaced_buildings.iter().map(|r| (r.way, r.by.as_str())).collect();
+    let (house_ways, replaced_fp, rep) = if replaced.is_empty() { (Vec::new(), Vec::new(), Vec::new()) } else { features::without_replaced(&ways, &replaced) };
+    report.extend(rep);
+    let (mut buildings, rep) = features::buildings(if replaced.is_empty() { &ways } else { &house_ways }, &t, ndsm, &|p| areas.iter().any(|a| a.contains(p)), &cuts);
+    drop(house_ways);
     report.extend(rep);
     report.extend(tower_rep);
     buildings.extend(towers);
+    let taken = |bs: &[crate::format::Building]| -> Vec<crate::format::Building> { bs.iter().chain(&replaced_fp).cloned().collect() };
     if let Some(d) = dsm {
-        let (more, rep) = features::lidar_buildings(&t, dem, d, near_pts, 150.0, &buildings, &avoid);
+        let (more, rep) = features::lidar_buildings(&t, dem, d, near_pts, 150.0, &taken(&buildings), &avoid);
         report.extend(rep);
         buildings.extend(more);
         // (Only the areas drawn as an outline: a town whose blocks OSM leaves mostly empty.
@@ -1683,7 +1690,7 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
                 a.name,
                 &outline,
                 &scene.cover,
-                &buildings,
+                &taken(&buildings),
                 &avoid,
             );
             report.extend(rep);
