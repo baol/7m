@@ -99,6 +99,13 @@ pub struct Baked {
 pub fn bake(folder: &Path) -> Result<Baked, String> {
     let root = crate::world_fetch::version_root(folder);
     let all: Listing = crate::globe_world::list(&Folder(root.clone()));
+    if all.bricks {
+        return Err(format!(
+            "{}: a folder of scene bricks ({}): its globe pictures are made from the bricks, not baked",
+            root.display(),
+            m7_scene::bricks::FOLDER
+        ));
+    }
     if all.dirs.is_empty() {
         return Err(format!(
             "{}: no world directory (5/): nothing to picture",

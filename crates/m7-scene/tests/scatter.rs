@@ -2,7 +2,7 @@
 //! places apart by no multiple of the scatter's 5 m cell, on both sides of the frame's
 //! centre, plant the same trees, bushes and reeds where both grounds reach.
 
-use m7_scene::bake::features;
+use m7_scene::bake::{features, ground};
 use m7_scene::format::*;
 use m7_scene::SceneTerrain;
 
@@ -63,7 +63,15 @@ fn two_grounds_apart_plant_the_same_trees_where_both_reach() {
     let (a, b) = (scene(-100.0, -100.0), scene(-63.0, -71.0));
     let near: Vec<[f64; 2]> = (0..=300).map(|i| [-150.0 + i as f64, 0.0]).collect();
     let plant = |s: &Scene| features::trees(&SceneTerrain::new(s), &s.cover, &[], &near, 500.0, &[], &[], &[], None).0;
-    let (ta, tb) = (plant(&a), plant(&b));
+    same_where_both_reach(&plant(&a), &plant(&b), true);
+    // (the plain scatter of `ground::trees`, the same way)
+    let plain = |s: &Scene| ground::trees(&SceneTerrain::new(s), &s.cover, &near, 500.0, &[]);
+    same_where_both_reach(&plain(&a), &plain(&b), false);
+}
+
+/// The trees of two bakes (`ta`, `tb`) the same where both grounds reach (with `reeds_wanted`:
+/// reeds among them too).
+fn same_where_both_reach(ta: &[Tree], tb: &[Tree], reeds_wanted: bool) {
     // (where both grounds reach, 10 m in from their edges: whole cells and reed clumps)
     let shared = |t: &&Tree| (t.p[0] as f64) > -53.0 && (t.p[0] as f64) < 90.0 && (t.p[2] as f64) > -61.0 && (t.p[2] as f64) < 90.0;
     let key = |t: &Tree| (t.p[0].to_bits(), t.p[2].to_bits(), t.height.to_bits(), t.kind);
@@ -72,7 +80,7 @@ fn two_grounds_apart_plant_the_same_trees_where_both_reach() {
     sb.sort();
     let reeds = ta.iter().filter(shared).filter(|t| t.kind == 5).count();
     let woods = ta.iter().filter(shared).filter(|t| t.kind != 5).count();
-    assert!(reeds > 20 && woods > 50, "{reeds} reeds and {woods} trees and bushes in the shared stretch");
+    assert!((reeds > 20 || !reeds_wanted) && woods > 50, "{reeds} reeds and {woods} trees and bushes in the shared stretch");
     assert!(ta.iter().any(|t| t.p[0] < 0.0 && t.p[2] < 0.0), "no tree at negative coordinates");
     assert_eq!(sa.len(), sb.len(), "{} against {} in the shared stretch", sa.len(), sb.len());
     assert!(sa == sb, "the trees in the shared stretch differ");

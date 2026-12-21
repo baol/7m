@@ -2111,7 +2111,8 @@ mod tests {
         let tiles: Vec<Cell> = held.iter().flat_map(|c| c.children(world::TILE_LEVEL - c.level)).collect();
         assert_eq!(l.tiles.len(), tiles.len());
         assert!(tiles.iter().all(|t| l.tiles.contains_key(t) && l.on_disk.contains(t)), "every brick's tiles listed and on this disk");
-        assert!(l.areas.iter().any(|a| a.name == "Start Town"), "the start listed: {:?}", l.areas);
+        assert_eq!(l.areas.iter().filter(|a| a.name == "Start Town").count(), 1, "the start listed once: {:?}", l.areas);
+        assert!(l.areas.iter().all(|a| a.name != AREA), "no area of the folder's own name: {:?}", l.areas);
         let g = crate::globe::GlobeTiles { cloud: l.tiles.keys().copied().collect(), disk: l.on_disk.clone(), sums: l.tiles.clone(), fetches: false, bricks: true };
         let at = |x: f64, z: f64| f.xyz(x, z);
         assert_eq!(crate::globe::can_drive_to(&g, at(qa[0], qa[1])), Ok(()), "a jump onto a brick");
@@ -2125,6 +2126,11 @@ mod tests {
             let opt = crate::cli::OPTIONS.iter().find(|o| o.name == "--baked-url").unwrap();
             assert_eq!((opt.check)(&v), Ok(()), "{v}");
         }
+        // (`--bake-top` says the bricks' pictures are not baked)
+        assert!(crate::globe_top::bake(&root).is_err_and(|e| e.contains("scene bricks")));
+        // (a folder holding both formats is read in this build's, v10)
+        std::fs::create_dir_all(base.join(m7_scene::world::version_folder()).join("5")).unwrap();
+        assert_eq!(crate::world_fetch::version_root(&base), base.join(m7_scene::world::version_folder()));
         let _ = std::fs::remove_dir_all(&base);
     }
 

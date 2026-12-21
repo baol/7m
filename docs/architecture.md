@@ -216,7 +216,9 @@ Points that hold the design together:
   own ground's values and others' beyond it (`world_bricks::coarse_over`,
   `bricks::over`), and the level-9 headers hold the box of the bakes' 2 m ground (on
   which the near ground is drawn) and list the places, those near a road as starts.
-  `World` and `world_view` read such a folder
+  The globe lists such a folder through the same door
+  (`globe_world::list_area` → `world_bricks::of` → `list_bricks`): every brick's tiles,
+  on this disk, with no per-second disk check. `World` and `world_view` read such a folder
   through `world_bricks::of`, which builds the felt tiles, the pictures (the split chunk
   builder of `world_bake`) and the distant views from the bricks; its measurements of
   where they differ from the reference bake (`7m --bake-world ... --numbers local`) are

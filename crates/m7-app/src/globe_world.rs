@@ -332,7 +332,8 @@ fn list_bricks(reader: &dyn Reader, b: &crate::world_bricks::Bricks) -> Listing 
 }
 
 /// What the directories reach, down to the tiles: of `area` only (None: of every area).
-/// A folder of scene bricks is listed from its bricks (`list_bricks`).
+/// A folder of scene bricks is listed from its bricks (`list_bricks`), whole: it has no
+/// areas, so `area` does not apply to it.
 pub fn list_area(reader: &dyn Reader, area: Option<&str>) -> Listing {
     if let Some(b) = reader.home().and_then(|h| crate::world_bricks::of(&h)) {
         return match b {

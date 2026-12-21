@@ -267,7 +267,8 @@ colour where they are in the cloud and in another where they are on this machine
   goes onto the nearest road within 1.5 km, in its right-hand lane (`globe_jump`). Only
   where the tile is on this disk; elsewhere the line at the bottom says why not. A
   folder of scene bricks (`v11`) is listed from its bricks (`globe_world::list_bricks`):
-  every brick's tiles, its places and its starts. The
+  every brick's tiles, its places and its starts; the bricks of an address show as in the
+  cloud. The
   globe then dives onto the place and the game's camera comes down behind the car, in one
   move (`globe_shot`); `M7_GLOBE_HOLD=S` stops that S seconds into the descent, for a
   picture of the moment. The line at the bottom says what is under the pointer. With `--screenshot` it is rendered offscreen like any other view.
