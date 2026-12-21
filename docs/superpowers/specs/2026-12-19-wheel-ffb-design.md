@@ -138,6 +138,35 @@ the file says, and the player's changes lie over it.
 - **Three buttons.** **Load profile** picks another file for this device, **Reset to
   profile** drops the player's changes, **Save as profile** writes the present state
   as a file to share.
+- **Every setting of the wheel is in the file**, each one optional, the game's default
+  where the file is silent:
+  - steering: the wheel's rotation, the rotation for full lock where the car's own is
+    not wanted, centre offset, deadzone;
+  - each pedal: rest, full, direction, deadzone at both ends, and a response curve as a
+    short list of points (a new setting, straight by default);
+  - the force: direction, peak torque with its basis, strength, force limit, soft
+    limit's knee, damping, minimum force, slew limit and filter frequency (today fixed
+    in the code: 12 full scales a second, 35 Hz; the file may lower them for a wheel
+    that needs it);
+  - the aids: standstill centring and slide rumble, each on or off with its level;
+  - per car, by the car's key: the same names for what differs on that car (strength,
+    rotation for full lock).
+  A value is checked against its range when the file loads, and the file's name and
+  line are shown for one that is refused. The code's own safeguards stay outside the
+  file: the hard cap of 85 % and the watchdog. The file carries a format number, and
+  keys a version does not know are kept and listed.
+- **The layer covers settings too.** A slider moved in the tab is a change over the
+  file, saved as a change, shown marked, undone by Reset to profile.
+- **Tuning with the MCP server**, as a setup is tuned today, while the wheel is driven:
+  - `wheel_status`: the device and its id, the profile in use, every raw axis and
+    button as it moves, each function's value, the force commanded and the clip share;
+  - `list_wheel_params` and `set_wheel_params`: every setting above with its unit,
+    range and present value; a change applies at once;
+  - `bind_wheel_function`: the next axis or button moved becomes that function;
+  - `wheel_test`: the direction test, and its answer;
+  - `list_wheel_profiles`, `load_wheel_profile`, `save_wheel_profile`.
+  The same tools read a wheel on a machine reached only through a session there, which
+  is how a file for a system is made from afar.
 - **Tests.** Every built-in file parses, names each function once, and no two files of
   one system claim the same id; a change to one function leaves the others; a
   `controls.json` of 0.3.0 gives the same bindings as before.
@@ -148,7 +177,8 @@ the file says, and the player's changes lie over it.
    and the clip meter, the fake device, the trace replay; today's raw HID as the first
    backend. Checked: tests against a recorded trace; the owner drives the same lap on
    Mac, Linux and Windows and compares.
-2. **Profiles, axes only.** The path from file to tab above, the G29's three files,
+2. **Profiles, axes only.** The path from file to tab above with every setting and the
+   MCP server's wheel tools, the G29's three files,
    H-pattern gears, combined pedals, lock from the car. Any wheel the system lists is
    driven without force. Checked: the G29 drives on each system with its file as
    shipped, and one changed function leaves the rest working.
