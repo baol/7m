@@ -1828,8 +1828,20 @@ mod tests {
         bake_road(&a, &ha, &fa, &out, None).unwrap();
         let published = Bricks::open_uncached(&out).unwrap();
         let of_a = |n: &Cell| published.rows.contains_key(&(n.id(), BKind::Brick));
-        let cells: Vec<Cell> = brick_cells(&b, &fb).into_iter().filter(|&c| !of_a(&c) && c.neighbours().into_iter().flatten().any(|n| of_a(&n) && inside(c, n))).collect();
-        assert!(!cells.is_empty(), "no brick of B beside one of A with its band inside both windows");
+        // (of the second, the bricks whose middle lies beyond the middle of the overlap, on
+        // its own side: they replace the first's there, and meet the first's that are left
+        // on borders inside the overlap)
+        let split = 0.5 * (ea[0].max(eb[0]) + ea[1].min(eb[1]));
+        let b_east = eb[0] > ea[0];
+        let cells: Vec<Cell> = brick_cells(&b, &fb)
+            .into_iter()
+            .filter(|&c| {
+                let bb = fb.bbox(c);
+                (0.5 * (bb[0] + bb[1]) > split) == b_east
+            })
+            .collect();
+        let of_a = |n: &Cell| of_a(n) && !cells.contains(n);
+        assert!(cells.iter().any(|&c| c.neighbours().into_iter().flatten().any(|n| of_a(&n) && inside(c, n))), "no brick of B beside one of A with its band inside both windows");
         println!("WINDOW B bricks: {}", cells.iter().map(|c| c.token()).collect::<Vec<_>>().join(" "));
         let said = bake_road(&b, &hb, &fb, &out, Some(&cells)).unwrap();
         let pairs: Vec<(Cell, Cell)> = cells.iter().flat_map(|&c| c.neighbours().into_iter().flatten().filter(|n| of_a(n)).map(move |n| (c, n))).collect();

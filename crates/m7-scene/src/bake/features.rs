@@ -1699,17 +1699,17 @@ pub fn trees(
         walls: walls.iter().flat_map(|w| w.pts.iter().copied()).collect(),
     };
     let near_road = |x: f64, z: f64| near.iter().step_by(4).map(|q| line::dist(*q, [x, z])).fold(f64::INFINITY, f64::min) <= reach;
-    let mut rng = Rng(0x7EE5_5EED);
+    // (the 5 m cells on whole multiples in the scene's frame, each with draws of its own:
+    // a cell is scattered alike by every bake whose ground holds it)
     let cell = 5.0;
     let g = t.grid();
     let mut out = Vec::new();
-    let nx = ((g.x_max() - g.x0) / cell) as usize;
-    let nz = ((g.z_max() - g.z0) / cell) as usize;
-    for k in 0..nz {
-        for i in 0..nx {
+    {
+        for (i, k) in super::ground::scatter_cells(g, cell) {
+            let mut rng = super::ground::cell_rng(i, k, super::ground::SCATTER_SALT);
             let (r1, r2, r3, r4) = (rng.next(), rng.next(), rng.next(), rng.next());
-            let x = g.x0 + (i as f64 + r1) * cell;
-            let z = g.z0 + (k as f64 + r2) * cell;
+            let x = (i as f64 + r1) * cell;
+            let z = (k as f64 + r2) * cell;
             let class = cg.at(x, z);
             let p = match class {
                 // With a canopy height model these come from it (below).
@@ -1957,9 +1957,11 @@ fn chm_vegetation(chm: &Chm, cg: &CoverGrid, clear: &Clear, near_road: &dyn Fn(f
             out.push(Tree { p: [x as f32, y as f32, z as f32], height: height as f32, kind });
         }
     }
-    // Bushes: one per 3 x 3 cell block (6 m), at its highest cell.
-    for k in (2..nz - 4).step_by(3) {
-        for i in (2..nx - 4).step_by(3) {
+    // Bushes: one per 3 x 3 cell block (6 m), at its highest cell; the blocks on whole
+    // multiples of three nodes of the frame (`Chm::at`), alike in every bake.
+    let first = |at: i64| 2 + (-(at + 2)).rem_euclid(3) as usize;
+    for k in (first(chm.at.1)..nz - 4).step_by(3) {
+        for i in (first(chm.at.0)..nx - 4).step_by(3) {
             let cells: Vec<(usize, usize)> = (0..9).map(|j| (i + j % 3, k + j / 3)).collect();
             if cells.iter().any(|&(ii, kk)| top[kk * nx + ii] || !chm.h(ii, kk).is_finite() || chm.h(ii, kk) >= 3.0) {
                 continue;

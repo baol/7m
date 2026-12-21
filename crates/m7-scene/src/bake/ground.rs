@@ -17,6 +17,27 @@ impl Rng {
     }
 }
 
+/// The draws of cell (`i`, `k`) of a lattice on whole multiples of its cell in the scene's
+/// frame, for what `salt` scatters: seeded from the cell alone (mixed, so neighbouring
+/// cells' draws are not alike), the same in every bake whose ground holds the cell.
+pub fn cell_rng(i: i64, k: i64, salt: u64) -> Rng {
+    let mut z = (i as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ (k as u64).wrapping_mul(0xC2B2_AE3D_27D4_EB4F) ^ salt;
+    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    Rng(z ^ (z >> 31))
+}
+
+/// The 5 m vegetation cells whose whole square lies on grid `g`, as whole multiples of
+/// `cell` in the scene's frame (i, k).
+pub fn scatter_cells(g: &Grid, cell: f64) -> impl Iterator<Item = (i64, i64)> {
+    let (i0, i1) = ((g.x0 / cell).ceil() as i64, (g.x_max() / cell).floor() as i64);
+    let (k0, k1) = ((g.z0 / cell).ceil() as i64, (g.z_max() / cell).floor() as i64);
+    (k0..k1).flat_map(move |k| (i0..i1).map(move |i| (i, k)))
+}
+
+/// The salt of the vegetation's 5 m cells.
+pub const SCATTER_SALT: u64 = 0x7EE5_5EED;
+
 /// Coastline segments (land on the left of the way direction, OSM convention); closed
 /// islets are skipped.
 pub fn coastline(ways: &[Way]) -> Vec<[P2; 2]> {
@@ -393,18 +414,15 @@ pub fn drape(t: &SceneTerrain, pts: &[P2], lift: f64) -> Line3 {
 /// Trees and shrubs: jittered cells over the land cover near the roads, clear of the road
 /// formations, rails and railway, on slopes below 45 degrees.
 pub fn trees(t: &SceneTerrain, cg: &CoverGrid, near: &[P2], reach: f64, avoid: &[Vec<P2>]) -> Vec<Tree> {
-    let mut rng = Rng(0x7EE5_5EED);
     let cell = 5.0;
     let g = t.grid();
     let mut out = Vec::new();
-    let nx = ((g.x_max() - g.x0) / cell) as usize;
-    let nz = ((g.z_max() - g.z0) / cell) as usize;
-    // Coarse "near the road" mask from the road samples.
-    for k in 0..nz {
-        for i in 0..nx {
+    {
+        for (i, k) in scatter_cells(&g, cell) {
+            let mut rng = cell_rng(i, k, SCATTER_SALT);
             let (r1, r2, r3, r4) = (rng.next(), rng.next(), rng.next(), rng.next());
-            let x = g.x0 + (i as f64 + r1) * cell;
-            let z = g.z0 + (k as f64 + r2) * cell;
+            let x = (i as f64 + r1) * cell;
+            let z = (k as f64 + r2) * cell;
             let class = cg.at(x, z);
             let p = match class {
                 Cover::Trees => 0.55,
