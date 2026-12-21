@@ -142,6 +142,7 @@ mod sim;
 mod sky;
 mod sky_clock;
 mod snapshot;
+mod start_arrow;
 mod store;
 mod stream;
 mod structures_view;
@@ -667,6 +668,8 @@ fn run(args: Vec<String>) {
     })
     // The run's readout, pop-ups and cards.
     .add_plugins(run_hud::RunHudPlugin)
+    // The arrows at the screen's edge to the challenges' starts.
+    .add_plugins(start_arrow::StartArrowPlugin)
     .init_resource::<RawInputRes>()
     .init_resource::<PhysRate>()
     .init_resource::<control::ControlUi>()

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- The column of gold light over each start box is gone. In its place a chequered flag
+  on a 9 m pole stands by the START board, its cloth moving in the wind (livelier with
+  the car stopped in the box), on the lot's Scrub Loop and Test Yard and at the coast
+  road's start at Lampare.
+- A gold arrow at the edge of the screen points to the nearest starts out of view, with
+  their names and distances (only within 100 m of a start, not during a run).
 - The status line is rearranged: it names the car, then its engine, what the car
   carries that matters while driving it (gearbox assist, tyres, roof, the 4x4 lever, from
   the car's own list), the input, **aids ON / OFF**, and **changed:** when setup values,
@@ -30,8 +36,8 @@
   to 0.5 m over it (beside Via San Giovanni Bosco at Cefalù, km 27.1).
 
 - The coast road's timed run starts as the Scrub Loop's: from a start box on the road at
-  Lampare, a square of white lines under a gold light, 12 m before the start line, with a
-  START board beside it and a gold dot on the minimap. Stop in it, press the start (Y,
+  Lampare, a square of white lines, 12 m before the start line, with a START board and
+  a chequered flag beside it and a gold dot on the minimap. Stop in it, press the start (Y,
   d-pad down, a wheel's Start run, or the touch menu), give the name to **Who's
   driving?**, and the clock starts at the line. Driving over the line without a start
   times nothing, a start lapses once the car is driven 200 m from the box without
