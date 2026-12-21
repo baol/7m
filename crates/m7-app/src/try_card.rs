@@ -165,7 +165,7 @@ mod tests {
                 ..Default::default()
             });
             let r = show(&ctx, &card);
-            ctx.end_pass();
+            let _ = ctx.end_pass();
             r
         };
         pass(vec![]);
