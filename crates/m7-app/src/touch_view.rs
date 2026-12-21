@@ -189,9 +189,9 @@ pub fn read_insets(
 
 /// Fits the HUD to the touch layer: `UiScale` (and `TouchMode.scale`, which the overlay
 /// divides by) from the screen height, the dials, centre panel and top bar moved clear of
-/// the controls and inside the safe area (`touch::hud_place`), and the g-g / tyre panel
+/// the controls and inside the safe area (`touch::hud_place`), and the clock and inclinometer panel
 /// hidden (the owner's choice: the pedal column has its corner). Runs only on the touch
-/// layer: on the PC the HUD keeps the places `hud.rs` gives it, the g-g panel shows and
+/// layer: on the PC the HUD keeps the places `hud.rs` gives it, the clock and inclinometer panel shows and
 /// `UiScale` stays 1. While replaying, the dials and the centre panel sit above the replay
 /// bar (`touch::hud_place_replay`), also while the menu or the help covers the bar, so they
 /// do not jump as those open and close; not when the pause is only the menu's own
@@ -220,7 +220,7 @@ pub fn fit_hud(
     };
     let auto = Val::Auto;
     for (r, mut n) in &mut roots {
-        if *r == HudRoot::Gg {
+        if *r == HudRoot::Instruments {
             if n.display != Display::None {
                 n.display = Display::None;
             }
@@ -232,7 +232,7 @@ pub fn fit_hud(
             // (The PC centres it with `left: 50%` and a negative margin; here the left edge
             // is placed, so no margin.)
             HudRoot::Centre => (px(p.centre_left), auto, auto, px(p.dials.1), px(0)),
-            HudRoot::Gg => continue,
+            HudRoot::Instruments => continue,
             HudRoot::TopBar => (
                 px(p.top_bar.0),
                 px(p.top_bar.1),
@@ -951,7 +951,7 @@ mod tests {
                 margin: UiRect::left(px(-120)),
                 ..default()
             },
-            HudRoot::Gg => Node {
+            HudRoot::Instruments => Node {
                 right: px(16),
                 bottom: px(16),
                 ..default()
@@ -966,7 +966,7 @@ mod tests {
         for r in [
             HudRoot::Dials,
             HudRoot::Centre,
-            HudRoot::Gg,
+            HudRoot::Instruments,
             HudRoot::TopBar,
         ] {
             app.world_mut().spawn((r, pc(r)));
@@ -1007,8 +1007,8 @@ mod tests {
             (n.left, n.bottom, n.margin.left),
             (px(p.centre_left), px(p.dials.1), px(0))
         );
-        // The g-g / tyre panel is hidden on the touch layer, left where the PC has it.
-        let n = root(&mut app, HudRoot::Gg);
+        // The clock and inclinometer panel is hidden on the touch layer, left where the PC has it.
+        let n = root(&mut app, HudRoot::Instruments);
         assert_eq!(n.display, Display::None);
         assert_eq!((n.right, n.bottom), (px(16), px(16)));
         let n = root(&mut app, HudRoot::TopBar);
@@ -1072,9 +1072,9 @@ mod tests {
         app.init_resource::<UiScale>()
             .add_systems(Update, fit_hud.before(draw_overlay));
         spawn_hud_roots(&mut app);
-        assert_eq!(root(&mut app, HudRoot::Gg).display, Display::Flex);
+        assert_eq!(root(&mut app, HudRoot::Instruments).display, Display::Flex);
         app.update();
-        assert_eq!(root(&mut app, HudRoot::Gg).display, Display::None);
+        assert_eq!(root(&mut app, HudRoot::Instruments).display, Display::None);
         // The other panels still show.
         for r in [HudRoot::Dials, HudRoot::Centre, HudRoot::TopBar] {
             assert_eq!(root(&mut app, r).display, Display::Flex, "{r:?}");
@@ -1091,7 +1091,7 @@ mod tests {
         let before: Vec<Node> = [
             HudRoot::Dials,
             HudRoot::Centre,
-            HudRoot::Gg,
+            HudRoot::Instruments,
             HudRoot::TopBar,
         ]
         .into_iter()
@@ -1106,7 +1106,7 @@ mod tests {
         for (r, b) in [
             HudRoot::Dials,
             HudRoot::Centre,
-            HudRoot::Gg,
+            HudRoot::Instruments,
             HudRoot::TopBar,
         ]
         .into_iter()
@@ -1114,8 +1114,8 @@ mod tests {
         {
             assert_eq!(root(&mut app, r), b, "{r:?}");
         }
-        // The g-g / tyre panel shows on the PC.
-        assert_eq!(root(&mut app, HudRoot::Gg).display, Display::Flex);
+        // The clock and inclinometer panel shows on the PC.
+        assert_eq!(root(&mut app, HudRoot::Instruments).display, Display::Flex);
     }
 
     #[test]

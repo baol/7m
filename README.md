@@ -23,7 +23,7 @@ moves the hour.
 
 ![The low sun and its glow over the coast road at half past three in December, the car already in the bank's shade](docs/img/tusa-sun.png)
 
-![The minimap, top right: the road ahead from above, heading up](docs/img/minimap.png)
+![The minimap, top right: the road ahead from above, heading up, the compass's red needle pointing north; above it the scene, its scene pack and format; along the top the car, its engine, the input and the aids](docs/img/minimap.png)
 
 ## Download and first run
 
@@ -135,7 +135,9 @@ course from slalom and wet pad to a hill start and reversing into a parking gap
 the penalties explained as they happen, a finish card or lap card, and best times kept per
 car with the record of the place (see [timed runs](docs/manual.md#timed-runs)).
 
-![The Test Yard's start box: the gold light over it, the START board and the chequered line](docs/img/start-box.png)
+![The Test Yard's start box: the START board and the chequered flag beside it, the chequered line](docs/img/start-box.png)
+
+![Finding the starts: gold arrows at the screen's edges point to the Test Yard and the Scrub Loop, behind and to the side, with their distances](docs/img/start-arrow.png)
 
 ![A Test Yard run's finish card: driving time, penalties, total and the verdict](docs/img/run-results.png)
 
@@ -153,7 +155,7 @@ ten splits at named places on the way, and keeps records by car and by driver
 (`7m --scene tusa-cefalu --at lampare`; see
 [the coast road](docs/manual.md#the-coast-road-lampare-to-cefalù)).
 
-![The coast road's timed run: the car stopped in the start box on the forecourt of the restaurant on the Lampare beach, under its gold light, the START board beside it, the start gate between two houses 12 m on](docs/img/coast-run.png)
+![The coast road's timed run: the car stopped in the start box on the forecourt of the restaurant on the Lampare beach, the START board and the chequered flag beside it, the start gate between two houses 12 m on](docs/img/coast-run.png)
 
 See [choosing a car](docs/manual.md#choosing-a-car). The hatchback 4x4, the city car, the
 cup hatchback, the saloon and the bus are in the packages from version 0.3.0.

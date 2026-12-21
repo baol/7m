@@ -497,9 +497,9 @@ pub fn cones_out(runs: &Runs, place: Place) -> Option<f64> {
     }
 }
 
-/// A place's start marker (the light over its start box and the board beside it): how
-/// much of it shows (0..1) and whether it pulses. It shows while no run is under way
-/// there, pulses with the car stopped in the box, goes as the cones come out after the
+/// A place's start marker (the board beside its start box and the flag by it): how
+/// much of it shows (0..1) and whether the car is ready in the box (the flag flaps
+/// livelier). It shows while no run is under way there, goes as the cones come out after the
 /// start, and is back after the finish.
 pub fn start_marker(runs: &Runs, place: Place) -> (f64, bool) {
     let run = runs

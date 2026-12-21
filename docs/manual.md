@@ -783,7 +783,8 @@ challenge or split. Nothing is timed until you start a run: each place has a sta
 (on the coast road, on the forecourt of the restaurant on the beach at Lampare), and the run begins
 from there, under your name.
 
-**Starting.** Find the gold light over the place's start box (below), drive in and stop:
+**Starting.** Find the chequered flag by the place's start box (below; the gold arrow at
+the screen's edge points the way), drive in and stop:
 the box is 6 m by 6 m, and "stopped" means slower than 0.2 m/s (0.7 km/h). The readout
 then says how to start, with the keys as bound: **Y** on the keyboard, **d-pad down** on a
 gamepad, a wheel's **Start run** button (bind it in the Controller tab; unbound until you
@@ -891,9 +892,18 @@ done, or leave the loop or restart, a **summary** shows once: the laps, the best
 average, the penalties by kind and seconds, this car's best and the record. It comes
 again only after new laps.
 
-**Finding the start.** A soft column of gold light stands over each place's start box,
-with a gold START board beside the box, and the minimap shows a gold dot there. Stop in
-the box and the light pulses. Both go away once the run is armed and come back after it.
+**Finding the start.** Beside each place's start box stands a gold START board, and by
+it a chequered flag on a 9 m pole that shows over the lot's walls and the parked cars;
+the minimap shows a gold dot at the box. Stop in the box and the flag flaps harder. Board
+and flag go away once the run is armed and come back after it.
+
+While no run is under way, a small **gold arrow** at the edge of the screen points to a
+start you cannot see (behind you, off to a side, beyond the screen), with its name and
+how far it is (**SCRUB LOOP 70 m**). It shows only near a start: it points to the
+nearest two starts within 100 m (on the coast road only in the last stretch before the
+box), fading in from 100 to 80 m. A start in view has no arrow (its flag is there to
+see), and nothing points to a start once you are at it. The arrows are drawn on the
+touch layer and in the browser too.
 
 **Start and finish lines** are painted chequered: in the Test Yard the start box's far
 edge, and the mouth of the parking gap between the two parked cars; on the Scrub Loop the
@@ -955,14 +965,14 @@ the Lampare, the fishing beach below the castle at Castel di Tusa, up the villag
 streets to the SS113, west along it to Cefalù and through the town to Via Vittorio
 Emanuele by the shore: 24.1 km with ten splits on the way.
 
-- **Start**: as on the Scrub Loop. The start box is a square of white lines under a gold
-  light, 6 m by 6 m, on the asphalt forecourt in front of the restaurant by the sea, its
-  far side about 12 m before the start line, which crosses Via Cesare Battisti's one-way
-  loop where it leaves the forecourt between two houses, with a START board beside it
-  and a gold dot on the minimap. The scene
-  starts there, and `--at lampare` or the restart key anywhere on the road (Cmd-Y, Ctrl-Y
-  on Windows and Linux, a gamepad's d-pad up) puts the car in the box's middle, facing the
-  line.
+- **Start**: as on the Scrub Loop. The start box is a square of white lines, 6 m by 6 m,
+  on the asphalt forecourt in front of the restaurant by the sea, its far side about 12 m
+  before the start line, which crosses Via Cesare Battisti's one-way loop where it leaves
+  the forecourt between two houses, with a START board and the chequered flag beside it
+  and a gold dot on the minimap (within 100 m, the gold arrow at the screen's edge points
+  to it). The scene starts there, and `--at lampare` or the restart key anywhere on the
+  road (Cmd-Y, Ctrl-Y on Windows and Linux, a gamepad's d-pad up) puts the car in the
+  box's middle, facing the line.
   Stop in the box and press the start (**Y**, **d-pad down**, a wheel's **Start run**,
   or **Start the run** in the touch menu): **Who's driving?** asks for the name, and the
   run is armed. The clock starts as you cross the start line, and stops at the finish
@@ -1188,22 +1198,49 @@ driven street.)
   stops on the way (see [The coast road](#the-coast-road-lampare-to-cefalù)). Nothing
   sits in the middle of the screen while you drive; the Test Yard's finish card, with the
   car stopped, may.
+- At the screen's edge, while no run is under way: the gold arrow to the nearest starts
+  out of view, with their names and distances (see [Timed runs](#timed-runs), "Finding
+  the start").
 - Top centre on the city car: its gear change in progress, a refused change, or the
   lever resting in neutral (see [The city car's gearbox](#the-city-cars-gearbox)).
 - Bottom centre: throttle, brake and handbrake as the car gets them (after input shaping),
   and the steering.
-- Bottom right: the g-g dot (acceleration up, right turn right) and the four tyre loads,
-  coloured green to red by how much each tyre slides, with the frame's twist (not on the
-  iPad, see [Touch (iPad)](#touch-ipad)).
-- Top line: engine (with the engine key on the roadster), the 4x4 lever on the hatchback
-  (**4x4 in** / **4x4 out**, with its key), camera, flex, body, input device and aids, and
-  tags while they apply:
-  **SLIDE** (the rear axle slides, above 15 km/h), **CONTACT** (the car touches an
-  obstacle), **SCRAPE** (the underbody touches the ground), **PAUSED**. Top right: frame
-  rate and physics rate; on a road scene also the kilometre along the route and the next
-  place.
+- Bottom right (not on the iPad, see [Touch (iPad)](#touch-ipad)): two dials drawn as the
+  speedometer and the rev counter. The **clock** shows the sky's time and date (Italian
+  time; see [Time of day](#time-of-day)), with a sweep seconds hand, the date above the hub
+  and the year under it, and is set right there with the mouse: drag on the face to turn the
+  hands (a whole turn is 12 hours, in 15-minute steps; turned past midnight the date moves
+  with them), or turn the wheel over it, 15 minutes a notch; click the date's left half
+  for a day back, its right half for a day on, or turn the wheel over the date. The sky
+  follows at once, and the change is saved as the drawer's is. The web version, which
+  draws only the painted midday sky, has no clock. The **inclinometer** is a ball whose
+  horizon stays level: it sinks as the nose rises (the ladder on the ball reads the pitch,
+  marked every 10 degrees) and turns as the car leans (the orange marks at its ends read
+  the roll on the bezel's scale, every 5 degrees to 45). It shows the body's true
+  attitude against the vertical, as an aircraft's gyro horizon does: it reads the slope
+  and the lean, not the pull of a corner or of braking (a ball or pendulum instrument
+  would lean with those too). In a
+  replay it shows the recorded car.
+- Top line, in this order: the car's name; the engine (with its key where the car has
+  more than one); what the car carries that matters while driving it, from the car's own
+  list: the gearbox assist (**gears**), the tyres (**tyres**), the roof (**roof**, with its
+  key), the 4x4 lever (**4x4 in** / **4x4 out**, with its key); the input device; the
+  aids (**aids ON** / **aids OFF**, left out with a wheel, which has none); **changed:**
+  with what is not at its default when anything is: the number of setup values changed
+  from the car's defaults (the drawer's "Changed from default"), and on the PC the frame
+  flex view (**flex x20**) and the body view; then tags while they apply: **PAUSED**,
+  **CONTACT** (the car touches an obstacle), **SCRAPE** (the underbody touches the
+  ground), **SLIDE** (the rear axle slides, above 15 km/h); and **H help** on the PC.
+  The usual line of every car fits on one line in a window 1280 pixels wide.
+- Top right: frame rate and physics rate. On a scene read from a file, the scene, the
+  scene pack it belongs to (**pack 5**; **own bake** for a file that is not the release's)
+  and its file format (**format v9**); on the world scene (a beta), where its bricks come
+  from (**online**, **offline: cached copy** when the network did not answer, **from a
+  folder**) and their format. On a road scene also the kilometre along the route and the
+  next place.
 - Top right, below them: the minimap, the ground seen from straight above the car with
-  the car's heading up; the yellow arrow in the middle is the car. It turns with the car
+  the car's heading up; the yellow arrow in the middle is the car. The compass in its
+  bottom-right corner is a needle whose red end points north. It turns with the car
   and is redrawn 20 times a second (the 3D view keeps its own frame rate). U
   (remappable, **minimap near / wide / off** in the Keyboard tab) or the gamepad's D-pad
   right steps it through near (400 m from edge to edge), wide (1200 m) and off; every
@@ -1407,14 +1444,76 @@ the defaults; any keys the game does not know are kept.
 
 Force feedback works with Logitech wheels that speak the classic Logitech protocol: G29,
 G27, G25, Driving Force GT and Driving Force Pro (G920 and G923 use a different protocol
-and are not supported). The force is the simulated steering torque from the tie rods,
-plus a small vibration while the rear axle slides ("slide rumble"). To turn it on:
-Controller tab, **Force feedback**, **Test direction**. The wheel pulls a little left,
-then right; answer **felt left then right** or **reversed**. Until confirmed it stays
-off. Strength, torque gain, damping, minimum force and slide rumble are saved per wheel.
+and are not supported). The force is the car's simulated steering-column torque (the
+tie-rod forces along the rack, as a rigid column without assistance would pass them on),
+shaped to what the wheel can give, plus two aids. To turn it on: Controller tab, **Force
+feedback**, **Test direction**. After a moment the wheel pulls left for a second, then
+right, at 20 % of its force: a free rim turns some 40 degrees each way, a held one tugs
+at the hands. When both pulls are over, answer **felt left then right** or **reversed**. Until confirmed it stays off. Everything below is
+saved per wheel.
+
+**Strength.** The motor's force is the column torque x strength / the wheel's peak
+torque. At 1.00 the wheel gives the car's torque 1:1, as far as it can; a car's column
+torque is many times what a desktop wheel's motor gives, so useful values are much lower
+(default 0.082; the slider is logarithmic, 0 to 2). The G29's peak torque is taken as
+2.3 Nm, the maker's stated figure; the G27, G25, Driving Force GT and Driving Force Pro
+are assumed to have the same, for lack of a figure.
+
+**Force limit.** The most the wheel is ever asked for while driving, as a share of its
+motor (default 50 %, 5 to 100 %). The soft limit (below) starts at 60 % of it. The line
+under the two sliders says what they mean together, for example "1 Nm at the car = 3.6 %
+of the motor; soft limit from 8 Nm, limit 50 %".
+
+**Clipping.** When the car asks for more than 60 % of the force limit while driving, the
+soft limit compresses the force and some detail is lost. The **clipping** meter under the strength
+shows the share of the last 5 s spent there (its hover text also says what the car asks
+for now); it turns yellow above 5 %. With force feedback on, the telemetry panel (F3)
+shows the same share in its header as **FFB clip NN %**. A little clipping in hard
+corners is normal; if it stays high, lower the strength or raise the force limit.
+
+**Shaping**, what turns the torque into a force the wheel can give:
+
+- *Soft limit* (fixed shape): linear up to 60 % of the force limit, then easing towards
+  it, so a change near the limit can still be felt instead of being cut flat. Damping and
+  the aids come on top; nothing sent ever exceeds 85 % of the motor.
+- *Damping* (default 0.015 of the motor per rad/s of wheel speed): a force against the
+  wheel's movement. It stands in for the friction of a real steering column, which the
+  steering model lacks.
+- *Min force* (default 0, off): lifts small forces past the motor's deadband.
+- *Slew limit and filter* (fixed): the force changes by at most 12 full scales a second,
+  and the steering torque is smoothed above 35 Hz.
+
+**Aids (not physics)**, each with its own switch:
+
+- *Standstill centring* (default on, 0.06 of the motor at full lock): the tyre model gives
+  no usable torque below walking pace, so a gentle spring with some friction takes over
+  there, fading out between 0.5 and 3 m/s.
+- *Slide rumble* (default on, 0.12 of the motor): a 25-35 Hz vibration while the rear axle
+  slides (mean rear slip angle over 7 deg, or wheelspin or lock-up over 25 %), growing
+  with the slide up to this amplitude.
+
+**Settings from earlier versions.** Versions before this one had "strength" and "torque
+gain" sliders, with damping and the standstill centring scaled by the strength. Their
+settings are read once into the new ones: strength = torque gain x old strength x 2.3 /
+2.1, damping = old damping x old strength, standstill centring = 0.12 x old strength,
+force limit = old strength, both aids on. Old settings give the same force as before, at
+every torque: the old strength is now two settings, strength (the scale) and force limit
+(the ceiling). One exception: an old strength under 0.05 gets the smallest force limit,
+0.05, so its largest forces are a little stronger than before. The new settings are saved under new names, so an earlier version reading
+the file takes its own defaults. Going back to an earlier version and forward again: the
+earlier version saves only its own keys, so the new settings are mapped afresh from them
+and both aid switches return to on.
+
 The force is zeroed while paused, during a reset, when the window loses focus and if the
 frames stop. Quit with Esc: if the game is killed, the wheel may keep its last force until
 it is replugged.
+
+Where it has been tried: the G29 is driven with force feedback on macOS. A G29 has been
+driven on Linux (which build is not recorded), the force recalled as working and to be
+confirmed. The
+game runs on Windows (players have tried releases), and the Windows build runs on Linux
+under Proton, where a wheel has steered and its pedals worked but its force possibly did
+not arrive. The other wheels of the family have not been tried.
 
 ### Touch (iPad)
 
@@ -1460,9 +1559,10 @@ same button says 4x4 and moves the lever.
   once.
 
 The HUD is scaled to the screen's height and kept clear of the controls and of the strip
-the system keeps for itself (the home bar); the g-g and tyre panel and the minimap are
-left out on the iPad. Frame flex and body view have no button and are left off the status line, which
-shows no key letters there; the setup drawer is not there (no setup tuning, Controller or
+the system keeps for itself (the home bar); the clock and the inclinometer and the minimap are
+left out on the iPad. Frame flex and body view have no button and are left out of the
+status line's **changed:** item, and the line shows no key letters and no **H help**
+there; the setup drawer is not there (no setup tuning, Controller or
 Keyboard tab on the iPad).
 
 **The touch menu** (MENU, or a controller's Menu button) pauses the game while it is open.
@@ -1542,9 +1642,10 @@ On `low` the painted sky is drawn instead and the time does not change the pictu
 the web and iPad versions draw the painted midday sky (see
 [Graphics quality and frame rate](#graphics-quality-and-frame-rate)).
 
-The shift goes from -12 to +12 hours in 15-minute steps and is saved (`sky.json`); **now**
-sets it back to the clock. Below the slider the row shows the shown and the real time and
-the shown day's sunrise and sunset there (to the nearest minute: on 17 December 2026,
+The shift goes from -12 to +12 hours in 15-minute steps and is saved (`sky.json`), as is
+the date shift set on the HUD's clock (up to a year either way, the clock time kept; see
+[The HUD](#the-hud)); **now** sets both back to the computer's clock. Below the slider the
+row shows the shown and the real time and the shown day's sunrise and sunset there (to the nearest minute: on 17 December 2026,
 07:13 and 16:45 at Castel di Tusa). `7m --time 16:46` or `--time 2026-06-21T20:30` fixes
 the sky's time for one run (Italian time; not saved), and the row says so.
 
@@ -1955,13 +2056,18 @@ old file is left alone).
 
 This is 0.2: the first release with a real road and a Windows build.
 
-- Force feedback has been tested with one wheel, on macOS only.
+- Force feedback has been driven with one wheel, a G29: on macOS, and on Linux (which
+  build is not recorded), the force recalled as working and to be confirmed (see
+  [Steering wheel and pedals](#steering-wheel-and-pedals)).
 - The Linux release builds are made on Ubuntu 22.04 (glibc 2.35 or newer needed) and
-  pass the self-test there. Neither has been play-tested on a Linux desktop (window,
-  sound, gamepad, wheel). Wayland and X11 are both enabled.
+  pass the self-test there. A G29 has been driven on Linux (which build is not
+  recorded), the force recalled as working and to be confirmed. Wayland and X11 are both
+  enabled.
 - The Windows release build runs the self-test on a GitHub Windows machine (the self-test
-  drives the parking lot and does not load the road scene); it has not been play-tested (window, sound, gamepad, wheel, force feedback). It opens a console window
-  beside the game.
+  drives the parking lot and does not load the road scene). Players have run releases on
+  Windows, and the Windows build runs on Linux under Proton, where a wheel has steered and
+  its pedals worked; its force possibly did not arrive. It opens a console window beside
+  the game.
 - On Linux under Wayland the dock shows the game's icon only when its launcher is
   installed (a distribution package, or an AppImage integrated into the desktop). An
   AppImage started on its own shows a generic icon there while it runs; under X11 the

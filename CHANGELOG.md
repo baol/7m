@@ -29,6 +29,33 @@
   stand at the road's edge like their neighbours. The scenes show it from their next
   bake.
 
+- The column of gold light over each start box is gone. In its place a chequered flag
+  on a 9 m pole stands by the START board, its cloth moving in the wind (livelier with
+  the car stopped in the box), on the lot's Scrub Loop and Test Yard and at the coast
+  road's start at Lampare.
+- A gold arrow at the edge of the screen points to the nearest starts out of view, with
+  their names and distances (only within 100 m of a start, not during a run).
+- The hatchback 4x4 no longer freezes with a physics fault after a hard fall (off the
+  rock cliff on the Busa, say): its rear bump rubbers and droop limit act on the leaf
+  springs' line over the axle, no longer on the dampers, which barely move when the axle
+  swings far up or down. Ordinary driving is unchanged.
+- The status line is rearranged: it names the car, then its engine, what the car
+  carries that matters while driving it (gearbox assist, tyres, roof, the 4x4 lever, from
+  the car's own list), the input, **aids ON / OFF**, and **changed:** when setup values,
+  the flex view or the body view are not at their defaults. Camera, flex and body are no
+  longer listed every time, and the frame-rate line drops the real-time factor. The line
+  is written only when it changes.
+- Top right: the scene's line says which scene pack its file is (or **own bake**) and its
+  format version; on the world scene, whether its bricks come online, from a cached copy
+  or from a folder.
+- The minimap has a compass: a red and white needle in its bottom-right corner, red to
+  the north.
+- The bottom-right panel is two dials, drawn as the speedometer and the rev counter: a
+  clock with the sky's time and date, set in place with the mouse (drag the hands, the
+  wheel over the face, click or wheel on the date; the sky follows at once and the date
+  is saved with the time shift), and an inclinometer, a ball whose horizon shows the car's
+  pitch and roll. The g-g dot, the tyre bars, the drift and yaw figures and the frame
+  twist leave the HUD (the tuning page's telemetry keeps the g-g diagram and the tyres).
 - Scene pack 5 (both scenes rebaked from ce82337, the `scenes-5` release): open shelters stand on posts under their own roof,
   at its corners and every 8 m or less along its edges, no longer at the corners of a
   rectangle round it (an L-shaped canopy had posts in the street and in the house); a
@@ -44,8 +71,8 @@
   to 0.5 m over it (beside Via San Giovanni Bosco at Cefalù, km 27.1).
 
 - The coast road's timed run starts as the Scrub Loop's: from a start box on the road at
-  Lampare, a square of white lines under a gold light, 12 m before the start line, with a
-  START board beside it and a gold dot on the minimap. Stop in it, press the start (Y,
+  Lampare, a square of white lines, 12 m before the start line, with a START board and
+  a chequered flag beside it and a gold dot on the minimap. Stop in it, press the start (Y,
   d-pad down, a wheel's Start run, or the touch menu), give the name to **Who's
   driving?**, and the clock starts at the line. Driving over the line without a start
   times nothing, a start lapses once the car is driven 200 m from the box without
@@ -91,6 +118,33 @@
   walls that cross the paving; buildings, walls, trees, cars and the hills cast as
   before. `low` is unchanged.
 
+- Force feedback has one strength with a meaning: the motor's force is the car's
+  steering-column torque x strength / the wheel's peak torque, so 1.00 is the car's torque
+  1:1 as far as the wheel can give it, and the Controller tab says what the value means
+  ("1 Nm at the car = 3.6 % of the motor; soft limit from 8 Nm, limit
+  50 %"). It replaces the strength and torque gain sliders.
+  The G29's peak torque is now 2.3 Nm, the maker's figure (2.1 before, without a basis);
+  the other wheels of its family are assumed to be the same. A clipping meter in the
+  Controller tab and **FFB clip NN %** in the telemetry panel show the share of the last
+  5 s the car asked for more than the wheel's linear range. The tab names what shapes the
+  force (soft limit, damping, minimum force, slew limit, filter) and lists the standstill
+  centring and the slide rumble as aids, each with its own switch. A **force limit**
+  (default 50 %) sets the most the wheel is asked for while driving: the soft limit is
+  linear up to 60 % of it, then approaches it. Damping no longer scales with the
+  strength.
+- Saved force-feedback settings carry over and give the same force as before. The old
+  strength is now two settings: strength (the scale: torque gain x old strength x
+  2.3 / 2.1) and force limit (the ceiling: the old strength); damping and the standstill
+  centring take the old strength in. The new values are saved under new names.
+- The wheel's direction test pulls for longer: after a moment without force, a second
+  left and a second right at 20 % (it was 0.3 s each, which a G29 measured on Linux
+  answered with 6 degrees of a free rim, too little to feel in the hands; a second turns
+  it 32 to 44 degrees). The answer is asked for once both pulls are over.
+- `--ffb-record FILE` writes what the force feedback is given each frame while driving,
+  with or without a wheel; `--ffb-trace FILE` replays it through the same code into a
+  fake wheel and prints the forces and a hash of them, the same on every system
+  (`--ffb-real` sends it to the wheel). The force feedback's code is split into the feel
+  stage, the writer and the device, the first step towards other wheels and systems.
 - Tracks no longer vanish under the earth behind retaining walls: where a minor road or
   track crosses the raised earth a wall holds, its grey strip now lies on that earth,
   12 mm up, as it lies on the ground elsewhere, instead of on the ground hidden beneath

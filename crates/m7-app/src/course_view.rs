@@ -2,7 +2,7 @@
 //! carriageway at the start line, at each split and at the finish line, a gate over the
 //! road at the start and at the finish: two posts on the pavements and a plain banner
 //! between them, green at the start, chequered at the finish, and the start box's four
-//! sides painted on the road before the start line (its column of light, its START board
+//! sides painted on the road before the start line (its START board and flag
 //! and its minimap dot are the lot's challenges', `world`, placed by `start_box`). Built
 //! in code into the streamed chunks, as the parked vehicles are
 //! (`road_view::build_chunk`), from the course as it is found in the scene: a rebake that
@@ -61,8 +61,8 @@ const BLACK: [f32; 4] = [0.08, 0.08, 0.09, 1.0];
 const SPLIT_YELLOW: [f32; 4] = [0.93, 0.78, 0.18, 1.0];
 const POST_GREY: [f32; 4] = [0.55, 0.56, 0.58, 1.0];
 
-/// The start box as drawn: its middle on the road (world x, y, z: the column of light's
-/// foot and the minimap's dot) and its turn (`courses::Course::box_yaw`), and the START
+/// The start box as drawn: its middle on the road (world x, y, z: the minimap's dot and
+/// the HUD's arrow) and its turn (`courses::Course::box_yaw`), and the START
 /// board's foot and turn (`world`'s board, read by a driver heading +Z at turn 0), if a
 /// clear spot was found for it.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -70,6 +70,9 @@ pub struct StartBox {
     pub mid: [f64; 3],
     pub yaw: f64,
     pub board: Option<([f64; 3], f32)>,
+    /// The start flag's pole: its foot (world x, y, z, sunk 10 cm into the ground under
+    /// it) and its turn (`world::flag_choices`).
+    pub flag: ([f64; 3], f32),
 }
 
 /// The course as drawn in a scene: its lines, and its start box.
@@ -125,16 +128,76 @@ pub fn start_box(
     t: &SceneTerrain,
     r: &crate::road_course::Resolved,
 ) -> StartBox {
-    let (m, yaw) = crate::road_course::box_middle(t, r);
+    use crate::road_course::{
+        board_spot, box_middle, BOARD_CLEAR, BOARD_OUT, BOARD_SEARCH, BOX_SIDE,
+    };
+    let (m, yaw) = box_middle(t, r);
     let y = ground_y(t, m);
+    let board = board_spot(scene, t, r);
     // (The board's face looks along +Z at turn 0: turned to look along the run's way.)
     let board_turn = yaw.cos().atan2(-yaw.sin()) as f32;
+    // The flag: beside the board (`world::flag_choices`), else beside the box in the
+    // board's own search (level with its far side, either hand, its cloth along the run's
+    // way or back), the first spot whose pole stands off every road and `BOARD_CLEAR`
+    // from every building and wall and whose cloth's sweep is `CLOTH_CLEAR` from them;
+    // failing that, the first whose pole is clear; failing that, the first of all: every
+    // start has a flag.
+    let mut spots: Vec<([f64; 2], f32)> = board.map_or(Vec::new(), |q| {
+        crate::world::flag_choices([m[0], m[1]], q, board_turn)
+    });
+    let (sn, cs) = yaw.sin_cos();
+    let (f, right) = ([cs, -sn], [sn, cs]);
+    let h = 0.5 * BOX_SIDE;
+    for side in [1.0, -1.0] {
+        let mut d = h + BOARD_OUT;
+        while d <= h + BOARD_OUT + BOARD_SEARCH {
+            let q = [
+                m[0] + f[0] * h + right[0] * side * d,
+                m[1] + f[1] * h + right[1] * side * d,
+            ];
+            let way = yaw as f32;
+            spots.push((q, way));
+            spots.push((q, way + std::f32::consts::PI));
+            d += 0.5;
+        }
+    }
+    let clear =
+        |q: [f64; 2]| t.owner_road(q[0], q[1]).is_none() && !near_built(scene, q, BOARD_CLEAR);
+    let swept = |(q, fly): &([f64; 2], f32)| {
+        crate::world::flag_sweep(*q, *fly)
+            .iter()
+            .all(|p| !near_built(scene, *p, CLOTH_CLEAR))
+    };
+    let (q, fly) = spots
+        .iter()
+        .find(|s| clear(s.0) && swept(s))
+        .or_else(|| spots.iter().find(|s| clear(s.0)))
+        .copied()
+        .unwrap_or(spots[0]);
     StartBox {
         mid: [m[0], y, m[1]],
         yaw,
-        board: crate::road_course::board_spot(scene, t, r)
-            .map(|q| ([q[0], t.height_at_bare(q[0], q[1]), q[1]], board_turn)),
+        board: board.map(|q| ([q[0], t.height_at_bare(q[0], q[1]), q[1]], board_turn)),
+        flag: ([q[0], t.height_at_bare(q[0], q[1]) - 0.1, q[1]], fly),
     }
+}
+
+/// The start flag's cloth keeps this far from every building and wall seen from above
+/// [m] (a choice: its swing, 0.22 m either way at most, and a little air).
+pub const CLOTH_CLEAR: f64 = 0.5;
+
+/// Whether `q` lies within `clear` of a building or a wall (a kerb is not one).
+pub(crate) fn near_built(scene: &m7_scene::Scene, q: [f64; 2], clear: f64) -> bool {
+    use crate::road_course::near_line;
+    scene
+        .buildings
+        .iter()
+        .any(|b| near_line(&b.pts, true, q, clear))
+        || scene
+            .walls
+            .iter()
+            .filter(|w| w.kind != m7_scene::format::wall::KERB)
+            .any(|w| near_line(&w.pts, false, q, clear))
 }
 
 /// The drawn ground's height at `p`: a road's surface where a road holds it, else the

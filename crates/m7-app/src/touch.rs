@@ -483,7 +483,7 @@ pub fn hud_scale(touch: bool, height_pt: f32) -> f32 {
 /// the top bar the width of the status line's text, 745, and its two text lines, 40 (text
 /// measured 8..43 px down the screen, rounded up to the 14 px lines' boxes: estimate). The
 /// status line's width is the roadster's in keyboard mode; another car or input changes it
-/// a little (estimate). (The g-g / tyre panel is hidden on the touch layer: no entry.)
+/// a little (estimate). (The clock and inclinometer panel is hidden on the touch layer: no entry.)
 pub const HUD_NOMINAL: [(HudRoot, Vec2); 3] = [
     (HudRoot::Dials, Vec2::new(390.0, 200.0)),
     (HudRoot::Centre, Vec2::new(240.0, 148.0)),
@@ -496,7 +496,7 @@ const HUD_EDGE: f32 = 16.0;
 const HUD_TOP: f32 = 8.0;
 
 /// Where the HUD's root nodes go on the touch layer [UI px, i.e. pt / scale], each from
-/// the screen edge its pair names. The g-g / tyre panel has no place: the touch layer
+/// the screen edge its pair names. The clock and inclinometer panel has no place: the touch layer
 /// hides it (the owner's choice; the pedal column has the bottom right).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct HudPlace {
@@ -510,7 +510,7 @@ pub struct HudPlace {
 
 /// The HUD on the touch layer: the dials bottom left at the PC's 16 px inside the safe
 /// area; the centre panel centred in the free span between the dials and the brake; the
-/// top bar narrowed to the gap between the two corner clusters. (The g-g / tyre panel is
+/// top bar narrowed to the gap between the two corner clusters. (The clock and inclinometer panel is
 /// hidden on the touch layer, `touch_view::fit_hud`.)
 ///
 /// It fits (tested, `hud_fits_other_touch_screens`) on a landscape screen at least 467 pt
@@ -1228,7 +1228,7 @@ mod tests {
 
     /// The HUD panels' rects in points, as `fit_hud` places them from `hud_place` (or
     /// `hud_place_replay` while replaying) and `HUD_NOMINAL` (the centre panel sits on the
-    /// dials' bottom line; the g-g / tyre panel is hidden on the touch layer); while
+    /// dials' bottom line; the clock and inclinometer panel is hidden on the touch layer); while
     /// replaying, the replay bar and the replayed-input panel too.
     fn hud_rects(screen: Vec2, insets: Insets, l: &TouchLayout, replay: bool) -> Vec<(Part, Rect)> {
         let k = hud_scale(true, screen.y);
@@ -1340,8 +1340,8 @@ mod tests {
 
     #[test]
     fn hud_clear_of_touch_controls() {
-        // Every placed root has its nominal size, once; the hidden g-g panel none.
-        assert!(HUD_NOMINAL.iter().all(|n| n.0 != HudRoot::Gg));
+        // Every placed root has its nominal size, once; the hidden clock and inclinometer panel none.
+        assert!(HUD_NOMINAL.iter().all(|n| n.0 != HudRoot::Instruments));
         for r in [HudRoot::Dials, HudRoot::Centre, HudRoot::TopBar] {
             assert_eq!(HUD_NOMINAL.iter().filter(|n| n.0 == r).count(), 1, "{r:?}");
         }

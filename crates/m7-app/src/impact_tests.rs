@@ -817,6 +817,49 @@ fn impact_tumble_into_walls_tusa_cefalu() {
     }
 }
 
+/// The owner's fall off the rock cliff on the Busa (20 December 2026): the hatchback 4x4
+/// put down at -1286,1004 (`--at -1286,1004,0,free`), no input. It slides off backwards
+/// and tumbles some 300 m down the slope. Before the fix, at 19.2 s, the rear left wheel
+/// landed at ~12 m/s into its stop with the body slamming down, the axle rose 0.335 m and
+/// the leaf's front link stood upright (its kinematic limit): a physics fault, frozen.
+/// The stops sat on the dampers then, whose length the leaf's swing barely changes; now
+/// they are on the leaf's line over the seats (with the bump rubbers alone moved, the axle
+/// still reached the limit in droop at 18.1 s, a wheel pulled out by 53 kN).
+#[test]
+fn impact_busa_cliff_hatchback_4x4() {
+    let mut sim = Sim::new();
+    sim.set_car(crate::cars::CarKind::Hatchback4x4);
+    if let Err(e) = sim.set_scene(SceneId::Busa) {
+        eprintln!("busa not baked: skipped ({e})");
+        return;
+    }
+    sim.place("-1286,1004,0,free").unwrap();
+    let r = tumble_run(&mut sim, 25.0, RawInput::default());
+    let name = "busa cliff, hatchback 4x4";
+    eprintln!(
+        "{name}: faults {} | travel max {:.3} m | past stop {:.3} m | frame twist {:.1} deg",
+        r.faults, r.travel, r.past_stop, r.twist
+    );
+    assert!(r.finite, "{name}: non-finite state");
+    assert_eq!(r.faults, 0, "{name}: physics fault");
+    assert!(
+        r.travel < TRAVEL_MAX,
+        "{name}: wheel travel {:.3} m",
+        r.travel
+    );
+    // The rear stops on the leaf line (`PAST_STOP_MAX` is the coil-overs'). The leaf's
+    // kinematic limit, in the stop unit's own compression past its first contact (rigid
+    // frame): bump 0.171 m with both wheels up, 0.118 m with one, the nearest; droop
+    // 0.185 m with both, 0.154 m with one. The bound is the nearest: a pass means no stop
+    // went past it. The worst seen in this fall: 0.113 m, the rear right rubber at
+    // ~140 kN, 5 mm short of it.
+    assert!(
+        r.past_stop < 0.118,
+        "{name}: {:.3} m past a stop",
+        r.past_stop
+    );
+}
+
 /// A car spinning at 8 rad/s about an odd axis, falling onto flat ground at an odd
 /// attitude (the state of the owner's fault: tumbling at 8.2 / 5.7 / 5.2 rad/s, 6 m/s
 /// down): wheels, frame nodes, roof land in turn. (These did not fault before the fix

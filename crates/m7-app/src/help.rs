@@ -205,6 +205,7 @@ pub const VIEW: Section = Section {
             "camera  chase / cockpit / orbit / top",
         ),
         row(&[Word("mouse")], "orbit: drag turns, wheel zooms"),
+        desktop(&[Word("clock")], "time: drag the hands; date: click"),
         row(&[Act(Action::Flex)], "frame flex  x1 / x20 / x100"),
         row(&[Act(Action::Body)], "body  solid / translucent / frame"),
         row(&[Act(Action::Mute)], "engine sound on / off"),
