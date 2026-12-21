@@ -131,6 +131,9 @@ the file says, and the player's changes lie over it.
 - **The tab shows the profile.** Its head names the profile in use and where it comes
   from. Every function shows its assignment from the file; an axis has its own
   direction switch, so a brake that reads inverted is one click.
+- **Controls are called by the wheel's own names.** A file names its axes and buttons
+  as a driver would ("Brake pedal", "Right paddle", "Red button 3"), and the tab, the
+  help card and the prompts on screen use those names for the wheel in use.
 - **A change is a layer.** Rebinding or inverting one function changes that function
   and marks it; the others stay as the file has them. `controls.json` keeps, per
   device, the profile's name and the changed functions. Bindings saved by earlier
@@ -231,6 +234,11 @@ on other machines, needs testers, and the manual says which wheels have been tri
 - The Mac's own force-feedback framework for class-compliant wheels (stage 5).
 - How shared profiles reach the project (a pull request or an attached file).
 - Proton: whether the G29's axes there match the Windows file or need one of their own.
+- From the first setup on Windows 10 (0.3.0, the maker's software running): steering
+  first reached full lock after a third of the rim's travel until its full position was
+  set again, and the settings read 1080 degrees of wheel range for a 900 degree wheel.
+  The file is to state the rotation the maker's software is set to, and the stage is to
+  find where the third came from.
 - Where the Linux and Windows backends live in the end. `evdev.rs` and `dinput.rs`
   (stages 3 and 4) take only the trait's types and name nothing of the game, so that
   once each has driven a real wheel they can become a crate of their own or a proposal
