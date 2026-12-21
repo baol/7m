@@ -594,13 +594,16 @@ fn head_of(whole: &Scene, f: &S2Frame, c: Cell) -> Scene {
     h.grid.fine = geometry_of(&whole.grid.fine);
     h.cover.cells = geometry_of(&whole.cover.cells);
     h.places = whole.places.iter().filter(|p| f.cell(p.p[0], p.p[1], FAR_LEVEL) == c).cloned().collect();
+    // (its area's start among the places, as a joined header lists every area's)
+    h.places.push(m7_scene::format::Place { name: whole.title.clone(), kind: "start".into(), s: 0.0, p: [whole.start[0], whole.start[1]], start: Some(whole.start) });
     h
 }
 
 /// A level-9 cell's header another bake made (`old`) and this bake's (`new`), joined: the
 /// fine ground's and the land cover's geometry spanning both areas' (their nodes on the
-/// same places of the frame), the credits and the places of both, the first bake's start
-/// kept and each area's start among the places (kind "start", named by its title).
+/// same places of the frame), the credits and the places of both (each area's start among
+/// them, kind "start", named by its title: `head_of`), the first area's start and frame
+/// kept; the same area baked again takes its new header as the base.
 fn join_heads(old: &Scene, new: &Scene) -> Result<Scene, String> {
     let span = |a: &Lattice, b: &Lattice| -> Result<Lattice, String> {
         if a.nx < 2 || a.nz < 2 {
@@ -614,18 +617,19 @@ fn join_heads(old: &Scene, new: &Scene) -> Result<Scene, String> {
         let (x1, z1) = (a.x_max().max(b.x_max()), a.z_max().max(b.z_max()));
         Ok(Lattice::new(x0, z0, a.cell, ((x1 - x0) / a.cell).round() as usize + 1, ((z1 - z0) / a.cell).round() as usize + 1, a.tile))
     };
-    let mut h = old.clone();
+    // (the same area baked again: its new header, the others' credits and places kept)
+    let (base, other) = if old.title == new.title { (new, old) } else { (old, new) };
+    let mut h = base.clone();
     h.grid.fine = span(&old.grid.fine, &new.grid.fine)?;
     h.cover.cells = span(&old.cover.cells, &new.cover.cells)?;
-    for a in &new.attribution {
+    for a in &other.attribution {
         if !h.attribution.contains(a) {
             h.attribution.push(a.clone());
         }
     }
-    let start = |s: &Scene| m7_scene::format::Place { name: s.title.clone(), kind: "start".into(), s: 0.0, p: [s.start[0], s.start[1]], start: Some(s.start) };
-    for p in [start(old), start(new)].into_iter().chain(new.places.iter().cloned()) {
+    for p in &other.places {
         if !h.places.iter().any(|q| q.name == p.name && q.p == p.p) {
-            h.places.push(p);
+            h.places.push(p.clone());
         }
     }
     Ok(h)
@@ -947,7 +951,13 @@ impl Bricks {
         let osm = self.object(BKind::Brick, b)?.ok_or(format!("no brick {}", b.token()))?;
         let open = self.object(BKind::Heights, b)?.ok_or(format!("no heights of brick {}", b.token()))?;
         let BrickParts { mut scene, ground } = brick_parts(&osm, &open)?;
-        scene.grid.fine = ground;
+        // (stored on its present tiles: laid back in the areas' ground its level-9 cell's
+        // header gives, which decides where the near ground is drawn, `road_view::near_extent`)
+        let head = self.head_of_cell(b)?;
+        scene.grid.fine = world::placed(&ground, &head.grid.fine).unwrap_or(ground);
+        if let Some(c) = world::placed(&scene.cover.cells, &head.cover.cells) {
+            scene.cover.cells = c;
+        }
         let look = crate::scenery_view::Look::from_bytes(osm.get(LOOK).ok_or(format!("brick {}: no look", b.token()))?)?;
         let parked = park_of(osm.get(PARK).unwrap_or_default())?;
         let f = Arc::new(Full { scene, look, parked });
@@ -1190,7 +1200,8 @@ static DEPTHS: Mutex<[[[usize; 2]; 5]; 2]> = Mutex::new([[[0; 2]; 5]; 2]);
 #[cfg(test)]
 pub(crate) fn brick_pictures(road: &RoadScene, sh: &road_view::Shared, f: &S2Frame, face: u8, c: Cell, low: bool) -> BTreeMap<(u32, u32), MeshObject> {
     let kind = if low { Kind::ChunkLow } else { Kind::ChunkFull };
-    road_view::with_low(low, || {
+    // (from the brick's corner, as the bricks build them: `world_bake::build_origin`)
+    crate::meshes::with_origin(world_bake::build_origin(f, c), || road_view::with_low(low, || {
         let bb = f.bbox(c);
         let (i0, i1) = ((bb[0] / CHUNK).floor() as i32, (bb[1] / CHUNK).floor() as i32);
         let (k0, k1) = ((bb[2] / CHUNK).floor() as i32, (bb[3] / CHUNK).floor() as i32);
@@ -1216,7 +1227,7 @@ pub(crate) fn brick_pictures(road: &RoadScene, sh: &road_view::Shared, f: &S2Fra
             }
         }
         out
-    })
+    }))
 }
 
 /// The object of `kind` of `c` in folder `root`, if `rows` list it (checked against its row).

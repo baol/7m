@@ -210,6 +210,34 @@ pub fn rebased(l: &Lattice) -> Lattice {
     out
 }
 
+/// A lattice stored on its present tiles (`rebased`) laid back in the origin and extent of
+/// `g` (the areas' ground in a level-9 cell's header, which decides where the near ground
+/// is drawn), the same nodes, values and tiles (its own tiles' size); None when its tiles
+/// do not lie on `g`'s nodes.
+pub fn placed(l: &Lattice, g: &Lattice) -> Option<Lattice> {
+    let step = l.cell * l.tile as f64;
+    let (di, dk) = ((l.x0 - g.x0) / step, (l.z0 - g.z0) / step);
+    if l.cell.to_bits() != g.cell.to_bits() || di.fract() != 0.0 || dk.fract() != 0.0 || di < 0.0 || dk < 0.0 {
+        return None;
+    }
+    let (di, dk) = (di as usize, dk as usize);
+    let mut out = Lattice::new(g.x0, g.z0, g.cell, g.nx, g.nz, l.tile);
+    for (ti, tk) in l.tiles() {
+        let (oi, ok) = (ti + di, tk + dk);
+        if oi >= out.tx || ok >= out.tz {
+            return None;
+        }
+        let v = l.tile_values(ti, tk)?;
+        out.add_tile(oi, ok);
+        let w = out.tile_values_mut(oi, ok)?;
+        if w.len() != v.len() {
+            return None;
+        }
+        w.copy_from_slice(v);
+    }
+    Some(out)
+}
+
 /// A lattice in its own geometry (origin, cell, node numbering) cut into blocks of `block`
 /// nodes, with only the blocks that come within `m` of the cell and hold data in it.
 fn cut_lattice(l: &Lattice, o: &Outline, m: f64, block: usize) -> Lattice {
@@ -880,6 +908,35 @@ impl m7_physics::Terrain for WorldTerrain {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_rebased_lattice_is_placed_back_as_it_was() {
+        // (a brick's ground: 16-node blocks of an area's 128-node tiles, two of them partial
+        // at the area's edge)
+        let g = Lattice::new(-70_016.0, -33_024.0, 2.0, 300, 200, 128);
+        let mut l = Lattice::new(g.x0, g.z0, g.cell, g.nx, g.nz, GROUND_BLOCK);
+        for (ti, tk) in [(3, 2), (4, 2), (18, 12)] {
+            l.add_tile(ti, tk);
+            let (is, ks) = l.tile_nodes(ti, tk);
+            for k in ks {
+                for i in is.clone() {
+                    l.set(i, k, (i * 7 + k) as f32 * 0.25);
+                }
+            }
+        }
+        let r = rebased(&l);
+        assert_eq!((r.x0, r.z0), (g.x0 + 96.0, g.z0 + 64.0));
+        let back = placed(&r, &g).expect("placed back");
+        let shape = |l: &Lattice| (l.x0, l.z0, l.cell, l.nx, l.nz, l.tile, l.tiles().collect::<Vec<_>>());
+        assert_eq!(shape(&back), shape(&l));
+        for (ti, tk) in l.tiles() {
+            let bits = |l: &Lattice| l.tile_values(ti, tk).map(|v| v.iter().map(|h| h.to_bits()).collect::<Vec<_>>());
+            assert_eq!(bits(&back), bits(&l));
+        }
+        // (off the geometry's nodes, or before its origin: not placed)
+        assert!(placed(&r, &Lattice::new(g.x0 + 2.0, g.z0, 2.0, 300, 200, 128)).is_none());
+        assert!(placed(&r, &Lattice::new(g.x0 + 128.0, g.z0, 2.0, 300, 200, 128)).is_none());
+    }
 
     #[test]
     fn outline_distances() {

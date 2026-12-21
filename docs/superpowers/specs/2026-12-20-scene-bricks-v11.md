@@ -141,8 +141,10 @@ grid, at any level, is a section that can be baked, published, merged or split o
 - **Coarse cells are joined.** A coarse cell (the far field at level 11, the panorama and
   the header at level 9) is shared by every area under it: a bake joins its grids into
   the published ones, its own values on the ground its grid covers and the older ones
-  elsewhere, and the header lists every area's start, credits and places. Between two
-  areas' grids, where neither has a far field, the panorama is drawn.
+  elsewhere, and the header lists every area's start, credits and places and spans the
+  areas' 2 m ground: a brick's ground, stored on its own blocks, is laid back in that
+  span when it is read, which is where the near ground is drawn. Between two areas'
+  grids, where neither has a far field, the panorama is drawn.
 
 ## Two sets of files, one per licence
 
