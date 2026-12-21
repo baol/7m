@@ -86,7 +86,11 @@ Packages:
   - the slow village drives (`cargo test --release -p m7-app -- --ignored village`; with
     `VILLAGE_ONLY=NAME` only the drives whose name contains NAME, with
     `VILLAGE_PROGRESS=1` each drive's start and end on stderr, so that a watch can stop
-    a run whose drive takes too long) and the other `#[ignore]` tests;
+    a run whose drive takes too long, with `VILLAGE_WALL_S=N` a drive given up after N s
+    of wall-clock time; `village_near_a_place_every_street_both_ways` drives the streets
+    within `VILLAGE_RADIUS` m, 800 by default, of the place `VILLAGE_NEAR` of the scene
+    `VILLAGE_SCENE`, read from `M7_SCENES`: a world area's streets from its world bake
+    named as its scene) and the other `#[ignore]` tests;
   - linking the web build (`cargo check` only) and running it in a browser;
   - anything drawn: runners have no graphics device, so no screenshots and no frame rate;
   - macOS, Windows and iOS, which stay in `release.yml`.

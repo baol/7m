@@ -12,6 +12,11 @@
   rock cliff on the Busa, say): its rear bump rubbers and droop limit act on the leaf
   springs' line over the axle, no longer on the dampers, which barely move when the axle
   swings far up or down. Ordinary driving is unchanged.
+- The world's Busa: Arco's centre is drivable, every lane of its old town included, with
+  room made for a car between the houses where the map draws them closer than a car is
+  wide (house outlines kept back from the lanes, walls and gates across them opened). The
+  `busa` scene of the scene pack is unchanged. A few lanes are still too tight to get
+  through: lanes under a house, hairpins between houses, some bends.
 - The status line is rearranged: it names the car, then its engine, what the car
   carries that matters while driving it (gearbox assist, tyres, roof, the 4x4 lever, from
   the car's own list), the input, **aids ON / OFF**, and **changed:** when setup values,

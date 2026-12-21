@@ -19,6 +19,10 @@ measuring references only: never copied into the repository or a scene, never tr
      than the part to drive, and also turns on the lidar town blocks (`features::town_blocks`:
      the houses of the blocks the map lacks, kept clear of the roads, their bridges
      included: a bridge's deck stands over the bare ground in the lidar like a roof);
+   - two switches of the `Area`, both off unless the owner asks: `pedestrian` (its linear
+     pedestrian ways are streets, whatever their access tags) and `room` (its house
+     footprints, walls, gates and fences kept the street builder's clearance from the
+     driven streets: `bake::room`);
    - a `RegionPreset` (`--region NAME`) with its own scene name and box;
    - a `SceneId` for that scene name in `crates/m7-app/src/scene.rs` (key, label, `ALL`)
      and the match arms the compiler asks for.
@@ -70,6 +74,34 @@ design note awaiting the owner's approval).
 
 Each place keeps a short log of its rounds here: what was compared, what was wrong, what
 changed.
+
+### Arco (the world's Busa, in progress)
+
+- Round 1: the centre as a drawn outline, every lane of the old town a street
+  (`pedestrian`): 72 OSM ways, 3.2 km; 239 street ribbons in the Busa (106 before). No
+  orthophoto here: widths from OSM tags and class defaults, the lanes mostly sett. Street
+  drives 210 of 244 clean: the old town's lanes are drawn between house outlines 1 to
+  2.5 m apart, narrower than the car.
+- Round 2 (the owner: "a bit of space so that a car can drive through when necessary"):
+  `room`. Footprints kept 1.45 m from the driven streets' centre lines, trimmed or split;
+  walls, gates and fences cut in that strip. Splitting the houses over lanes mapped as
+  tunnels made six drives fail that had passed (the tunnel's own walls left standing in the
+  open): such lanes are left to pass under their house. 243 of 256 clean.
+- Round 3: moved to the world's Busa alone (`BUSA_WORLD`); the `busa` scene bakes to the
+  published bytes again. On the world's bake 237 of 256 clean (its frame puts the grid and
+  the lanes slightly differently). Open: the five situations in
+  [real-roads.md](real-roads.md#the-busa-in-the-making). The new tiles were published to
+  the bucket on 21 December 2026.
+- Round 4 (a separate review): the room was made by moving the outline's points out of the
+  strip and splitting along a street's whole line, which could leave a footprint larger
+  and still over a street it barely crossed, cut a whole house for a short dead end, and
+  join a concave footprint's pieces into one bad ring. Now by polygon subtraction of each
+  street segment's strip (Greiner-Hormann), the streets cut to the area first. 224
+  footprints trimmed (1,565 m2), none in pieces; 244 of 258 drives clean. A second review:
+  the footprint loader's 5 cm merge could bring a wall back nearer (the strips are drawn
+  5.1 cm wider and the merge done in the subtraction), strips inside a footprint are
+  retried until nothing more opens, walls crossing the area's edge are cut too. 233
+  footprints trimmed (1,706 m2); 247 of 260 drives clean; 98 to 106 fps in the lanes.
 
 ### Cefalù (in progress)
 
