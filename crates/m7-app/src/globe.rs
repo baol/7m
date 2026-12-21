@@ -254,6 +254,8 @@ pub struct GlobeTiles {
     pub sums: std::collections::BTreeMap<Cell, u64>,
     /// Whether a tile that is not on this disk can be fetched (the source is a download).
     pub fetches: bool,
+    /// Listed from a folder of scene bricks: no tile objects to look for on this disk.
+    pub bricks: bool,
 }
 
 /// The tile level (the world scene's felt tiles).
@@ -364,6 +366,7 @@ pub fn load_world(reader: &dyn Reader) -> (GlobeTiles, GlobeWorld, Listing, Stri
             disk: l.on_disk.clone(),
             sums: l.tiles.clone(),
             fetches: l.fetches,
+            bricks: l.bricks,
         };
         let world = GlobeWorld {
             places: important(l.places.clone(), NAMED),
@@ -438,7 +441,7 @@ fn on_disk_now(
     mut next: Local<f64>,
 ) {
     let now = time.elapsed_secs_f64();
-    if !globe.open || !globe.loaded || now < *next || tiles.sums.is_empty() {
+    if !globe.open || !globe.loaded || now < *next || tiles.sums.is_empty() || tiles.bricks {
         return;
     }
     *next = now + 1.0;

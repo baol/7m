@@ -137,14 +137,19 @@ fn local_world() -> Option<PathBuf> {
         .find(|p| p.join("5").is_dir())
 }
 
-/// The version folder a local folder names: itself when it holds `5/` or its name is a
-/// format's (`v10`), else its folder of this build's format (`DIR/v10`).
+/// The version folder a local folder names: itself when it holds `5/` or a scene bricks'
+/// index or its name is a format's (`v10`), else its folder of this build's format
+/// (`DIR/v10`), or its folder of scene bricks (`DIR/v11`) when it holds that and not the
+/// other.
 pub fn version_root(p: &std::path::Path) -> PathBuf {
     let named = p
         .file_name()
         .is_some_and(|n| is_version_folder(&n.to_string_lossy()));
-    if named || p.join("5").is_dir() {
+    let index = m7_scene::bricks::INDEX;
+    if named || p.join("5").is_dir() || p.join(index).is_file() {
         p.to_path_buf()
+    } else if !p.join(version_folder()).is_dir() && p.join(m7_scene::bricks::FOLDER).join(index).is_file() {
+        p.join(m7_scene::bricks::FOLDER)
     } else {
         p.join(version_folder())
     }

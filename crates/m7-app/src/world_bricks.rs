@@ -2091,8 +2091,43 @@ mod tests {
         assert_eq!(h.sea_level, 0.0, "the higher sea");
     }
 
-    /// A brick places parked vehicles at the kerbs of its streets, the same ones each time,
-    /// and they are in its pictures, in place, at both geometries, far from the frame's
+    /// The globe lists a folder of scene bricks: its bricks' tiles, on this disk, and its
+    /// starts; a jump onto a brick's tile is allowed and one beside the bricks is not; the
+    /// folder, or one holding it as `v11/`, is what `--baked-url` takes and reads.
+    #[test]
+    fn the_globe_lists_and_opens_a_folder_of_bricks() {
+        let (ta, qa, _) = two_places();
+        let (road0, h, f) = made_up_area(ta, qa, 1024.0, false, (qa, [1.0, 0.0], 1e6));
+        let mut scene = road0.scene.clone();
+        scene.places[0].start = Some([qa[0], qa[1], 0.0]);
+        scene.places[0].name = "Start Town".into();
+        let road = RoadScene { terrain: Arc::new(SceneTerrain::new(&scene)), scene, path: PathBuf::new(), modified: None, file: Default::default() };
+        let base = scratch("globe");
+        let root = base.join(m7_scene::bricks::FOLDER);
+        bake_road(&road, &h, &f, &root, None).unwrap();
+        let l = crate::globe_world::list(&crate::globe_world::Folder(root.clone()));
+        let held: Vec<Cell> = Bricks::open_uncached(&root).unwrap().brick_cells().into_iter().filter_map(Cell::from_id).collect();
+        assert!(l.bricks && l.unread.is_empty() && !held.is_empty(), "{:?}", l.unread);
+        let tiles: Vec<Cell> = held.iter().flat_map(|c| c.children(world::TILE_LEVEL - c.level)).collect();
+        assert_eq!(l.tiles.len(), tiles.len());
+        assert!(tiles.iter().all(|t| l.tiles.contains_key(t) && l.on_disk.contains(t)), "every brick's tiles listed and on this disk");
+        assert!(l.areas.iter().any(|a| a.name == "Start Town"), "the start listed: {:?}", l.areas);
+        let g = crate::globe::GlobeTiles { cloud: l.tiles.keys().copied().collect(), disk: l.on_disk.clone(), sums: l.tiles.clone(), fetches: false, bricks: true };
+        let at = |x: f64, z: f64| f.xyz(x, z);
+        assert_eq!(crate::globe::can_drive_to(&g, at(qa[0], qa[1])), Ok(()), "a jump onto a brick");
+        let far = [qa[0] + 50_000.0, qa[1]];
+        assert!(crate::globe::can_drive_to(&g, at(far[0], far[1])).is_err(), "a jump beside the bricks");
+        // (`--baked-url`: the folder itself, or the folder holding it)
+        for given in [root.clone(), base.clone()] {
+            let v = given.to_string_lossy().to_string();
+            assert_eq!(crate::world_fetch::version_root(&given), root, "{v}");
+            assert!(crate::world_fetch::wrong_version(&v).is_none(), "{v}");
+            let opt = crate::cli::OPTIONS.iter().find(|o| o.name == "--baked-url").unwrap();
+            assert_eq!((opt.check)(&v), Ok(()), "{v}");
+        }
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
     /// A deck with skewed ends far from the frame's centre is cut into the bricks it lies
     /// near and no other (its ends' directions are not places).
     #[test]
@@ -2110,6 +2145,8 @@ mod tests {
         assert!(!holds(between), "brick {} halfway to the frame's centre holds the deck", between.token());
     }
 
+    /// A brick places parked vehicles at the kerbs of its streets, the same ones each time,
+    /// and they are in its pictures, in place, at both geometries, far from the frame's
     /// centre (the cars' meshes drawn from the build origin as the rest).
     #[test]
     fn parked_vehicles_placed_by_the_brick_and_drawn_in_place_far_from_the_frame_centre() {

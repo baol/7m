@@ -190,6 +190,9 @@ pub struct Listing {
     /// Objects listed but not read (not there, or not what they should be), each with the
     /// reason; or why no directory was read.
     pub unread: Vec<String>,
+    /// Listed from a folder of scene bricks (`world_bricks`): its tiles are the bricks'
+    /// cells, on this disk as the folder is, not tile objects of their own.
+    pub bricks: bool,
 }
 
 /// A tile's name under the version folder.
@@ -267,8 +270,76 @@ pub fn list(reader: &dyn Reader) -> Listing {
     list_area(reader, None)
 }
 
+/// The start and places of directory `dir` of area `name` (its own start too with
+/// `own_start`), each once.
+fn add_places(l: &mut Listing, name: &str, dir: &m7_scene::Scene, own_start: bool) {
+    let Some(f) = m7_scene::world::s2frame(dir) else { return };
+    let latlon = |x: f64, z: f64| s2cell::latlon_of_xyz(f.xyz(x, z));
+    let same = |a: [f64; 2], b: [f64; 2]| (a[0] - b[0]).abs() < 1e-9 && (a[1] - b[1]).abs() < 1e-9;
+    let area = Area {
+        name: name.to_string(),
+        start: latlon(dir.start[0], dir.start[1]),
+    };
+    if own_start && !l.areas.iter().any(|a| a.name == area.name && same(a.start, area.start)) {
+        l.areas.push(area);
+    }
+    for p in &dir.places {
+        let at = latlon(p.p[0], p.p[1]);
+        // (a folder of scene bricks lists its starts among the places:
+        // `world_bricks::Bricks::directory`)
+        if p.kind == "start" {
+            let s = p.start.map_or(at, |s| latlon(s[0], s[1]));
+            if !l.areas.iter().any(|a| a.name == p.name && same(a.start, s)) {
+                l.areas.push(Area { name: p.name.clone(), start: s });
+            }
+            continue;
+        }
+        if !l.places.iter().any(|q| q.name == p.name && same(q.latlon, at)) {
+            l.places.push(Place {
+                name: p.name.clone(),
+                kind: p.kind.clone(),
+                latlon: at,
+                area: name.to_string(),
+            });
+        }
+    }
+}
+
+/// What a folder of scene bricks holds, for the globe: its places and starts (its
+/// directory, `world_bricks::Bricks::directory`), and the tiles of its bricks' cells, on
+/// this disk unless the folder stands for a download.
+fn list_bricks(reader: &dyn Reader, b: &crate::world_bricks::Bricks) -> Listing {
+    let mut l = Listing {
+        fetches: reader.fetches(),
+        bricks: true,
+        ..Default::default()
+    };
+    let dir = b.directory();
+    if let Some(t) = &dir.world.tile {
+        l.dirs.push(Cell { face: t.face, level: t.level, i: t.i, j: t.j });
+    }
+    add_places(&mut l, crate::world_bricks::AREA, &dir, false);
+    // (a brick's tile has no object of its own: no checksum, 0)
+    for c in b.brick_cells().into_iter().filter_map(Cell::from_id) {
+        for t in c.children(m7_scene::world::TILE_LEVEL - c.level) {
+            l.tiles.insert(t, 0);
+            if !l.fetches {
+                l.on_disk.insert(t);
+            }
+        }
+    }
+    l
+}
+
 /// What the directories reach, down to the tiles: of `area` only (None: of every area).
+/// A folder of scene bricks is listed from its bricks (`list_bricks`).
 pub fn list_area(reader: &dyn Reader, area: Option<&str>) -> Listing {
+    if let Some(b) = reader.home().and_then(|h| crate::world_bricks::of(&h)) {
+        return match b {
+            Ok(b) => list_bricks(reader, &b),
+            Err(e) => Listing { fetches: reader.fetches(), bricks: true, unread: vec![e], ..Default::default() },
+        };
+    }
     let mut l = Listing {
         fetches: reader.fetches(),
         ..Default::default()
@@ -299,36 +370,8 @@ pub fn list_area(reader: &dyn Reader, area: Option<&str>) -> Listing {
         l.dirs.push(d);
         for (name, dir) in &parts {
             // The area's start and places: every directory of an area repeats them.
-            if let Some(f) = m7_scene::world::s2frame(dir) {
-                let latlon = |x: f64, z: f64| s2cell::latlon_of_xyz(f.xyz(x, z));
-                let same = |a: [f64; 2], b: [f64; 2]| (a[0] - b[0]).abs() < 1e-9 && (a[1] - b[1]).abs() < 1e-9;
-                let area = Area {
-                    name: name.clone(),
-                    start: latlon(dir.start[0], dir.start[1]),
-                };
-                if !l.areas.iter().any(|a| a.name == area.name && same(a.start, area.start)) {
-                    l.areas.push(area);
-                }
-                for p in &dir.places {
-                    let at = latlon(p.p[0], p.p[1]);
-                    // (a folder of scene bricks lists its starts among the places:
-                    // `world_bricks::Bricks::directory`)
-                    if p.kind == "start" {
-                        let s = p.start.map_or(at, |s| latlon(s[0], s[1]));
-                        if !l.areas.iter().any(|a| a.name == p.name && same(a.start, s)) {
-                            l.areas.push(Area { name: p.name.clone(), start: s });
-                        }
-                        continue;
-                    }
-                    if !l.places.iter().any(|q| q.name == p.name && same(q.latlon, at)) {
-                        l.places.push(Place {
-                            name: p.name.clone(),
-                            kind: p.kind.clone(),
-                            latlon: at,
-                            area: name.clone(),
-                        });
-                    }
-                }
+            if m7_scene::world::s2frame(dir).is_some() {
+                add_places(&mut l, name, dir, true);
             }
             let listed = d.children(FAR_LEVEL - d.level).zip(&dir.world.kids);
             fars.extend(listed.filter(|x| *x.1 != 0).map(|(c, &s)| (c, s)));

@@ -1294,7 +1294,9 @@ pub static OPTIONS: &[Opt] = &[
                 (the world scene is a beta: this option offers it with the others, G).\n\
                 The bricks of every area of a map format are in one folder of it, v10/ for this\n\
                 build: a bucket's address or a folder holding v10/ is read in its v10/; an\n\
-                address ending in /vN, or a folder holding the bricks' 5/ itself, as given. Wins\n\
+                address ending in /vN, or a folder holding the bricks' 5/ itself, as given. A\n\
+                folder of scene bricks (v11, its index.m7i) is read as given, a folder holding\n\
+                only v11/ in its v11/. Wins\n\
                 over M7_WORLD (read the same way) and over the address compiled in from\n\
                 packaging/world.txt.",
         values: none,
@@ -1305,12 +1307,13 @@ pub static OPTIONS: &[Opt] = &[
                 return Err(e);
             }
             let local = crate::world_fetch::version_root(std::path::Path::new(v));
-            if v.starts_with("http://") || v.starts_with("https://") || local.join("5").is_dir() {
+            if v.starts_with("http://") || v.starts_with("https://") || local.join("5").is_dir() || local.join(m7_scene::bricks::INDEX).is_file() {
                 Ok(())
             } else {
                 Err(format!(
-                    "neither an http(s) address nor a folder of baked bricks ({} holds no 5/)",
-                    local.display()
+                    "neither an http(s) address nor a folder of baked bricks ({} holds no 5/ and no {})",
+                    local.display(),
+                    m7_scene::bricks::INDEX
                 ))
             }
         },
