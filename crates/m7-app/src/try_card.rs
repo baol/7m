@@ -24,7 +24,7 @@ pub struct TryCard {
     pub shown: bool,
 }
 
-fn tidy(s: &str) -> Option<String> {
+pub fn tidy(s: &str) -> Option<String> {
     let t = s.trim();
     (!t.is_empty()).then(|| t.chars().take(MAX_CHARS).collect())
 }

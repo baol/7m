@@ -33,6 +33,8 @@ use std::time::Duration;
 pub const DEFAULT_PORT: u16 = 47777;
 /// How long a toast stays on the HUD [s].
 const TOAST_SECS: f64 = 4.0;
+/// Longest toast line from the control channel [characters]; a longer one is cut.
+const MAX_TOAST_CHARS: usize = 120;
 /// Longest accepted request line [bytes].
 const MAX_LINE: u64 = 1 << 20;
 /// Connections served at once, at most (each has a thread); more are closed at once.
@@ -681,8 +683,39 @@ fn handle_inner(ctx: &mut Ctx, req: &Value) -> Result<Value, String> {
             Ok(json!({}))
         }
 
+        // A line for the driver (`seconds` is read by `control_system`, which keeps the
+        // toast's time).
+        "toast" => {
+            let text = req.get("text").and_then(Value::as_str).map(str::trim).unwrap_or("");
+            if text.is_empty() {
+                return Err("toast needs a non-empty \"text\"".into());
+            }
+            let line: String = text.chars().take(MAX_TOAST_CHARS).collect();
+            ctx.toasts.push(line);
+            Ok(json!({"shown": true, "truncated": text.chars().count() > MAX_TOAST_CHARS}))
+        }
+
+        // The "Try this" card (`try_card`): applied by `control_system` from this reply.
+        "try_card" => {
+            let lines: Vec<String> = req
+                .get("lines")
+                .and_then(Value::as_array)
+                .map(|a| a.iter().filter_map(Value::as_str).collect::<Vec<_>>())
+                .unwrap_or_default()
+                .into_iter()
+                .filter_map(crate::try_card::tidy)
+                .take(crate::try_card::MAX_LINES)
+                .collect();
+            let subtitle = req.get("subtitle").and_then(Value::as_str).and_then(crate::try_card::tidy).unwrap_or_default();
+            if lines.is_empty() && subtitle.is_empty() {
+                return Err("try_card needs a subtitle or lines".into());
+            }
+            let card = crate::try_card::TryCard { subtitle, lines, shown: true };
+            Ok(json!({"subtitle": card.subtitle, "lines": card.lines}))
+        }
+
         other => Err(format!(
-            "unknown cmd '{other}'; commands: status, describe, drive_summary, trace, list_tunables, set, reset_setup, set_engine, set_tyres, save_setup, load_setup, list_setups, reset_car, reset_to_start"
+            "unknown cmd '{other}'; commands: status, describe, drive_summary, trace, list_tunables, set, reset_setup, set_engine, set_tyres, save_setup, load_setup, list_setups, reset_car, reset_to_start, toast, try_card"
         )),
     }
 }
@@ -926,6 +959,7 @@ pub fn control_system(
     mut sim: ResMut<SimRes>,
     mut ui: ResMut<ControlUi>,
     time: Res<Time>,
+    mut card: Option<ResMut<crate::try_card::TryCard>>,
 ) {
     let now = time.elapsed_secs_f64();
     ui.toasts.retain(|(_, until)| *until > now);
@@ -937,6 +971,7 @@ pub fn control_system(
     for _ in 0..8 {
         let Ok(req) = rx.try_recv() else { break };
         let mut toasts = Vec::new();
+        let mut secs = TOAST_SECS;
         let resp = match serde_json::from_str::<Value>(&req.line) {
             Ok(v) => {
                 let mut ctx = Ctx {
@@ -944,13 +979,27 @@ pub fn control_system(
                     setups_dir: &server.setups_dir,
                     toasts: &mut toasts,
                 };
-                handle(&mut ctx, &v)
+                let resp = handle(&mut ctx, &v);
+                match v.get("cmd").and_then(Value::as_str) {
+                    Some("toast") => {
+                        secs = v.get("seconds").and_then(Value::as_f64).unwrap_or(secs).clamp(1.0, 30.0)
+                    }
+                    Some("try_card") if resp["ok"] == true => {
+                        if let Some(card) = card.as_mut() {
+                            card.subtitle = resp["subtitle"].as_str().unwrap_or("").into();
+                            card.lines = serde_json::from_value(resp["lines"].clone()).unwrap_or_default();
+                            card.shown = true;
+                        }
+                    }
+                    _ => {}
+                }
+                resp
             }
             Err(e) => err(format!("request is not valid JSON: {e}")),
         };
         for t in toasts {
             info!("{t}");
-            ui.toasts.push((t, now + TOAST_SECS));
+            ui.toasts.push((t, now + secs));
         }
         let n = ui.toasts.len();
         if n > 6 {
@@ -1054,6 +1103,27 @@ mod tests {
             toasts: &mut toasts,
         };
         handle(&mut ctx, &req)
+    }
+
+    /// The toast and card commands: text kept (cut at the limit), refused when empty.
+    #[test]
+    fn toast_and_try_card_commands() {
+        let mut s = sim();
+        let dir = tmpdir("toast");
+        let mut toasts = Vec::new();
+        let mut run = |req: Value| {
+            let mut ctx = Ctx { sim: &mut s, setups_dir: &dir, toasts: &mut toasts };
+            handle(&mut ctx, &req)
+        };
+        let long = "x".repeat(300);
+        assert_eq!(run(json!({"cmd": "toast", "text": " hi "}))["ok"], true);
+        assert_eq!(run(json!({"cmd": "toast", "text": long}))["truncated"], true);
+        assert_eq!(run(json!({"cmd": "toast", "text": "  "}))["ok"], false);
+        let v = run(json!({"cmd": "try_card", "subtitle": "S", "lines": ["a", "", "b"]}));
+        assert_eq!((v["subtitle"].as_str(), v["lines"].as_array().map(Vec::len)), (Some("S"), Some(2)));
+        assert_eq!(run(json!({"cmd": "try_card"}))["ok"], false);
+        assert_eq!(toasts[0], "hi");
+        assert_eq!(toasts[1].chars().count(), MAX_TOAST_CHARS);
     }
 
     fn tmpdir(tag: &str) -> PathBuf {

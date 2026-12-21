@@ -387,6 +387,8 @@ The game can take setup commands from an AI assistant while you drive:
 | `set_tyres` | the city car's set of tyres: `"radial"` or `"cross-ply"`; the cup hatchback's `"slick"` or `"road"` |
 | `save_setup`, `load_setup`, `list_setups` | named setups in the setups folder above |
 | `reset_car` | reset in place, or back to the start with `to_start` |
+| `show_toast` | one short line (`text`, at most 120 characters) on the driver's screen for `seconds` (1 to 30, default 4), as the game's own messages show; up to six lines at once |
+| `show_try_card` | the "Try this" card (`subtitle`, up to 8 `lines`) over the game until the driver closes it |
 
 The cup hatchback's tyres and engine are one state in the game (parts it keeps,
 `Sim::kept`): `set_engine`, `set_tyres`, `load_setup` and `reset_setup` change it as the
