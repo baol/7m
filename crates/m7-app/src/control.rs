@@ -503,6 +503,8 @@ fn str_arg<'a>(req: &'a Value, key: &str) -> Result<&'a str, String> {
 }
 
 /// Execute one request object; returns the response object.
+/// (`toast`'s `seconds` and `try_card`'s card are applied by `control_system`, from the
+/// request and this reply: callers that use `handle` alone show the line, not the card.)
 pub fn handle(ctx: &mut Ctx, req: &Value) -> Value {
     match handle_inner(ctx, req) {
         Ok(v) => ok(v),
@@ -690,7 +692,7 @@ fn handle_inner(ctx: &mut Ctx, req: &Value) -> Result<Value, String> {
             if text.is_empty() {
                 return Err("toast needs a non-empty \"text\"".into());
             }
-            let line: String = text.chars().take(MAX_TOAST_CHARS).collect();
+            let line: String = text.chars().map(|c| if c.is_control() { ' ' } else { c }).take(MAX_TOAST_CHARS).collect();
             ctx.toasts.push(line);
             Ok(json!({"shown": true, "truncated": text.chars().count() > MAX_TOAST_CHARS}))
         }
