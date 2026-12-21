@@ -838,6 +838,8 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
                 let f = crate::s2frame::S2Frame::of(&t);
                 crate::format::FrameRec { lat0: t.lat0, lon0: t.lon0, ne: t.ne, nn: t.nn, p0: f.p0, ex: f.ex, ez: f.ez }
             }),
+            // (scene bricks: the area it is, a region bake of it too, by the area's name)
+            area: o.world.filter(|_| o.cells).map(|_| crate::format::AreaRec { name: format!("world-{}", spec.name), region: region.as_ref().map(|r| [r.bbox[0], r.bbox[2], r.bbox[1], r.bbox[3]]) }),
             ..Default::default()
         },
     };

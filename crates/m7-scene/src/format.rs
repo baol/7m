@@ -802,6 +802,17 @@ pub struct WorldExt {
     /// `PARK`: the parked vehicles a tile's contact needs (the game places them in the
     /// single-file scenes at load; a world tile carries them, their look is in the chunks).
     pub parked: Vec<ParkedRec>,
+    /// `AREA`: the world area a scene of scene bricks is (or is a region of).
+    pub area: Option<AreaRec>,
+}
+
+/// The world area a scene is of: its name, the same for a region bake of it (the area's
+/// whole scene's name, `world-<area>`), and for a region its box [x0, x1, z0, z1] in the
+/// frame's metres.
+#[derive(Clone, Debug, PartialEq)]
+pub struct AreaRec {
+    pub name: String,
+    pub region: Option<[f64; 4]>,
 }
 
 /// A parked vehicle: its kind (the game's `VehicleKind::ALL` index), its footprint's centre
@@ -1407,6 +1418,15 @@ impl Scene {
             }
             ext.push((b"PARK", p));
         }
+        if let Some(a) = &x.area {
+            let mut p = W(Vec::new());
+            p.str(&a.name);
+            p.u8(a.region.is_some() as u8);
+            for v in a.region.unwrap_or_default() {
+                p.f64(v);
+            }
+            ext.push((b"AREA", p));
+        }
         if !x.kids.is_empty() {
             let mut p = W(Vec::new());
             p.u32(x.kids.len() as u32);
@@ -1466,6 +1486,12 @@ impl Scene {
                         let (cx, cz, yaw) = (p.f64()?, p.f64()?, p.f64()?);
                         x.parked.push(ParkedRec { kind, c: [cx, cz], yaw });
                     }
+                }
+                b"AREA" => {
+                    let name = p.str()?;
+                    let has = p.u8()? != 0;
+                    let b = [p.f64()?, p.f64()?, p.f64()?, p.f64()?];
+                    x.area = Some(AreaRec { name, region: has.then_some(b) });
                 }
                 b"KIDS" => {
                     let m = p.count(1 << 16)?;
@@ -1858,6 +1884,7 @@ mod tests {
             roads: vec![RoadPiece { id: 7, cut: cut::FIRST, first: 120, s0: -3.0, s1: 9876.5, half: 6.25, ds0: 2.0 }],
             kids: vec![1, 0, 3],
             parked: vec![ParkedRec { kind: 2, c: [10.5, -3.25], yaw: 1.5 }],
+            area: Some(AreaRec { name: "world-busa".into(), region: Some([-100.0, 250.5, 30.0, 900.0]) }),
         };
         let b = s.to_bytes();
         assert_eq!(u32::from_le_bytes(b[8..12].try_into().unwrap()), 10);

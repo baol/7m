@@ -944,7 +944,7 @@ fn directory(whole: &m7_scene::Scene, d: Cell, area: &str, bake: u64, kids: Vec<
         places: whole.places.clone(),
         panorama: Default::default(),
         rough: whole.rough,
-        world: WorldExt { frame: whole.world.frame, tile: Some(TileRec { face: d.face, level: d.level, i: d.i, j: d.j, area: area.to_string(), margin: 0.0, bake }), roads: Vec::new(), kids, parked: Vec::new() },
+        world: WorldExt { frame: whole.world.frame, tile: Some(TileRec { face: d.face, level: d.level, i: d.i, j: d.j, area: area.to_string(), margin: 0.0, bake }), roads: Vec::new(), kids, parked: Vec::new(), area: None },
     }
 }
 

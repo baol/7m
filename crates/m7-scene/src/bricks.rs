@@ -471,10 +471,10 @@ pub fn put_together(crops: &[Crop], q: impl Fn(i32) -> f32) -> Result<Option<Den
 /// Several areas' crops of one kind of grid in a coarse cell (`parts`: each area's fine
 /// ground's box and its crop, in the order of the areas' names), joined on the span of their
 /// windows: a node takes the value of the area whose box holds it, else of the area whose
-/// box is nearest, of those whose window holds the node (the first of them on a tie);
-/// [`NONE_Q`] where none does. The rule reads the boxes and the windows alone, so the
-/// grids of a set (a carving and its heights, cut on the same windows) choose alike, and the
-/// result does not depend on the order the areas were baked in.
+/// box is nearest, of those whose window holds a value there (the first of them on a tie);
+/// [`NONE_Q`] where none does. The grids of a set (a carving and its heights) are cut on the
+/// same windows from far fields missing on the same nodes, so they choose alike; the result
+/// does not depend on the order the areas were baked in.
 pub fn join_areas(parts: &[([f64; 4], &Crop)]) -> Result<Crop, String> {
     let Some((x0, z0, cell, ni, nk)) = span_of(parts.iter().map(|p| p.1))? else { return Ok(parts.first().map_or_else(|| Crop { x0: 0.0, z0: 0.0, cell: 0.0, ni: 0, nk: 0, v: Vec::new() }, |p| p.1.clone())) };
     let off = |b: &[f64; 4], x: f64, z: f64| {
@@ -487,7 +487,7 @@ pub fn join_areas(parts: &[([f64; 4], &Crop)]) -> Result<Crop, String> {
             let (x, z) = (x0 + i as f64 * cell, z0 + k as f64 * cell);
             let mut best: Option<(f64, i32)> = None;
             for (own, c) in parts {
-                if let Some(q) = c.at(x0, z0, i, k) {
+                if let Some(q) = c.at(x0, z0, i, k).filter(|&q| q != NONE_Q) {
                     let d = off(own, x, z);
                     if best.is_none_or(|b| d < b.0) {
                         best = Some((d, q));
@@ -495,6 +495,23 @@ pub fn join_areas(parts: &[([f64; 4], &Crop)]) -> Result<Crop, String> {
                 }
             }
             v.push(best.map_or(NONE_Q, |b| b.1));
+        }
+    }
+    Ok(Crop { x0, z0, cell, ni, nk, v })
+}
+
+/// An area's crop (`old`) with a region of it baked again (`new`): on the span of both
+/// windows, a node inside box `region` [x0, x1, z0, z1] takes the new value, elsewhere the
+/// old one (each the other's where it has none).
+pub fn overlay(old: &Crop, new: &Crop, region: [f64; 4]) -> Result<Crop, String> {
+    let Some((x0, z0, cell, ni, nk)) = span_of([old, new])? else { return Ok(new.clone()) };
+    let mut v = Vec::with_capacity(ni * nk);
+    for k in 0..nk {
+        for i in 0..ni {
+            let (x, z) = (x0 + i as f64 * cell, z0 + k as f64 * cell);
+            let (o, n) = (old.at(x0, z0, i, k).filter(|&q| q != NONE_Q), new.at(x0, z0, i, k).filter(|&q| q != NONE_Q));
+            let q = if crate::world::inside(&region, x, z) { n.or(o) } else { o.or(n) };
+            v.push(q.unwrap_or(NONE_Q));
         }
     }
     Ok(Crop { x0, z0, cell, ni, nk, v })
@@ -1003,6 +1020,15 @@ mod tests {
         assert_eq!(t.sample(160.0, 16.0), from_cm(cm(30.0)) as f64, "the second's ground");
         assert_eq!(t.sample(224.0, 16.0), from_cm(cm(30.0)) as f64, "the second's window alone");
         assert_eq!(join_areas(&[(b2, &two), (b1, &one)]).unwrap(), j, "the same in the other order");
+        // (a nearer area without a value at a node: the next nearest's)
+        let mut gap = one.clone();
+        gap.v[5] = NONE_Q;
+        let t = join_areas(&[(b1, &gap), (b2, &two)]).unwrap().dense(from_cm);
+        assert_eq!(t.sample(80.0, 0.0), from_cm(cm(30.0)) as f64, "the farther area's value where the nearer has none");
+        assert_eq!(t.sample(32.0, 0.0), from_cm(cm(10.0)) as f64);
+        // (a region baked again: its values inside its box, the area's elsewhere)
+        let o = overlay(&one, &Crop::of(&d(0.0, 40.0), [0.0, 144.0, 0.0, 144.0], cm), [40.0, 90.0, 0.0, 144.0]).unwrap().dense(from_cm);
+        assert_eq!((o.sample(32.0, 16.0), o.sample(64.0, 16.0), o.sample(112.0, 16.0)), (from_cm(cm(10.0)) as f64, from_cm(cm(40.0)) as f64, from_cm(cm(10.0)) as f64));
         let list = vec![Source { area: "a".into(), own: b1, sections: vec![(*b"FCRV", one.to_bytes(false))] }, Source { area: "b".into(), own: b2, sections: Vec::new() }];
         assert_eq!(Source::list_of(&Source::list_bytes(&list)).unwrap(), list);
     }

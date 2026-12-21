@@ -295,15 +295,20 @@ pub fn bake_road(road: &RoadScene, heights: &Scene, f: &S2Frame, root: &Path, se
     // (a coarse cell another area's bake made already is joined: each area's part kept,
     // this area's replaced, `coarse_object`)
     let own = [g.x0, g.x_max(), g.z0, g.z_max()];
-    let area = whole.title.as_str();
+    // (the area by its name, a region bake of it under the area's: `format::AreaRec`; a
+    // whole area's scene written before the record, by its own name)
+    let (area, region) = match &whole.world.area {
+        Some(a) => (a.name.as_str(), a.region),
+        None => (whole.name.as_str(), None),
+    };
     let had = |kind: BKind, c: Cell| -> Result<Option<Arc<Object>>, String> { published.as_ref().map_or(Ok(None), |p| p.coarse(kind, c)) };
     for &c in &mids {
         let b = world::grow(f.bbox(c), COARSE_MARGIN);
         let (fc, fm) = bricks::split_dense(&whole.grid.far, &heights.grid.far, b, bricks::cm)?;
         let water = Crop::of(&whole.water, b, |v| lake_q(v, &whole.waters));
         let mine = vec![(*FCRV, fc.to_bytes(false)), (*CFAR, Crop::of(&whole.cover.far, b, bricks::whole).to_bytes(false)), (*WATR, water.to_bytes(false))];
-        objects.push(coarse_object(BKind::Coarse, c, had(BKind::Coarse, c)?.as_deref(), area, own, mine)?);
-        objects.push(coarse_object(BKind::CoarseHeights, c, had(BKind::CoarseHeights, c)?.as_deref(), area, own, vec![(*FHGT, fm.to_bytes(true))])?);
+        objects.push(coarse_object(BKind::Coarse, c, had(BKind::Coarse, c)?.as_deref(), area, own, region, mine)?);
+        objects.push(coarse_object(BKind::CoarseHeights, c, had(BKind::CoarseHeights, c)?.as_deref(), area, own, region, vec![(*FHGT, fm.to_bytes(true))])?);
     }
     // Level 9: wherever the panorama reaches, and above every level-11 cell.
     let pano = &whole.panorama;
@@ -316,8 +321,8 @@ pub fn bake_road(road: &RoadScene, heights: &Scene, f: &S2Frame, root: &Path, se
         let b = world::grow(f.bbox(c), PANO_MARGIN);
         let (pc, pm) = bricks::split_dense(&whole.panorama, &heights.panorama, b, bricks::dm)?;
         let mine = vec![(*PCRV, pc.to_bytes(false)), (*HEAD, head_of(whole, &f, c).to_bytes())];
-        objects.push(coarse_object(BKind::Coarse, c, had(BKind::Coarse, c)?.as_deref(), area, own, mine)?);
-        objects.push(coarse_object(BKind::CoarseHeights, c, had(BKind::CoarseHeights, c)?.as_deref(), area, own, vec![(*PHGT, pm.to_bytes(true))])?);
+        objects.push(coarse_object(BKind::Coarse, c, had(BKind::Coarse, c)?.as_deref(), area, own, region, mine)?);
+        objects.push(coarse_object(BKind::CoarseHeights, c, had(BKind::CoarseHeights, c)?.as_deref(), area, own, region, vec![(*PHGT, pm.to_bytes(true))])?);
     }
     // The rows, by level-5 cell.
     let mut sizes = Sizes::default();
@@ -627,11 +632,18 @@ fn join_heads(heads: &[Scene]) -> Result<Scene, String> {
 const SRCS: &[u8; 4] = b"SRCS";
 
 /// A coarse object of cell `c`: this bake's sections (`mine`, of `area`, an area known by
-/// its scene's title, whose fine ground is `own`) and the other areas' parts of the object
-/// published there (`had`), this area's part replaced and the sections joined from all the
-/// parts: the grids by `bricks::join_areas`, the header by `join_heads`. An object of one
-/// area holds its sections once (its part names the area alone).
-fn coarse_object(kind: BKind, c: Cell, had: Option<&Object>, area: &str, own: [f64; 4], mine: Vec<([u8; 4], Vec<u8>)>) -> Result<Object, String> {
+/// its name, whose fine ground is `own`) and the other areas' parts of the object published
+/// there (`had`), this area's part replaced and the sections joined from all the parts: the
+/// grids by `bricks::join_areas`, the header by `join_heads`. A bake of a region of the area
+/// (its box `region`) replaces the area's part inside that box alone and keeps the rest of
+/// it, its header and its box (`bricks::overlay`). An area whose ground overlaps another's
+/// is refused: a place's ground is one area's. An object of one area holds its sections
+/// once (its part names the area alone).
+fn coarse_object(kind: BKind, c: Cell, had: Option<&Object>, area: &str, own: [f64; 4], region: Option<[f64; 4]>, mine: Vec<([u8; 4], Vec<u8>)>) -> Result<Object, String> {
+    fn section<'a>(p: &'a bricks::Source, tag: &[u8; 4], c: Cell) -> Result<&'a [u8], String> {
+        p.sections.iter().find(|s| &s.0 == tag).map(|s| s.1.as_slice()).ok_or(format!("coarse cell {}: area {} without its {}", c.token(), p.area, String::from_utf8_lossy(tag)))
+    }
+    let diff = |tag: &[u8; 4]| tag == FHGT || tag == PHGT;
     let mut parts = match had {
         None => Vec::new(),
         Some(o) => {
@@ -645,9 +657,28 @@ fn coarse_object(kind: BKind, c: Cell, had: Option<&Object>, area: &str, own: [f
             l
         }
     };
+    let overlaps = |a: &[f64; 4], b: &[f64; 4]| a[0] < b[1] && b[0] < a[1] && a[2] < b[3] && b[2] < a[3];
+    if let Some(p) = parts.iter().find(|p| p.area != area && overlaps(&p.own, &own)) {
+        return Err(format!("the ground of area {area} overlaps area {}'s (coarse cell {}): bake the two as one area, or one as a region of the other", p.area, c.token()));
+    }
     let tags: Vec<[u8; 4]> = mine.iter().map(|s| s.0).collect();
-    parts.retain(|p| p.area != area);
-    parts.push(bricks::Source { area: area.into(), own, sections: mine });
+    let part = match (region, parts.iter().position(|p| p.area == area)) {
+        (Some(r), Some(i)) => {
+            let old = parts.remove(i);
+            let mut sections = Vec::new();
+            for (tag, b) in &mine {
+                let was = section(&old, tag, c)?;
+                let bytes = if tag == HEAD { was.to_vec() } else { bricks::overlay(&Crop::from_bytes(was)?, &Crop::from_bytes(b)?, r)?.to_bytes(diff(tag)) };
+                sections.push((*tag, bytes));
+            }
+            bricks::Source { area: area.into(), own: old.own, sections }
+        }
+        _ => {
+            parts.retain(|p| p.area != area);
+            bricks::Source { area: area.into(), own, sections: mine }
+        }
+    };
+    parts.push(part);
     parts.sort_by(|a, b| a.area.cmp(&b.area));
     let mut o = Object::new(kind, c);
     if let [one] = parts.as_slice() {
@@ -656,15 +687,12 @@ fn coarse_object(kind: BKind, c: Cell, had: Option<&Object>, area: &str, own: [f
         return Ok(o);
     }
     for tag in &tags {
-        fn section<'a>(p: &'a bricks::Source, tag: &[u8; 4], c: Cell) -> Result<&'a [u8], String> {
-            p.sections.iter().find(|s| &s.0 == tag).map(|s| s.1.as_slice()).ok_or(format!("coarse cell {}: area {} without its {}", c.token(), p.area, String::from_utf8_lossy(tag)))
-        }
         let bytes = if tag == HEAD {
             join_heads(&parts.iter().map(|p| section(p, tag, c).and_then(Scene::from_bytes)).collect::<Result<Vec<_>, _>>()?)?.to_bytes()
         } else {
             let crops = parts.iter().map(|p| section(p, tag, c).and_then(Crop::from_bytes)).collect::<Result<Vec<_>, _>>()?;
             let joined = bricks::join_areas(&parts.iter().zip(&crops).map(|(p, c)| (p.own, c)).collect::<Vec<_>>())?;
-            joined.to_bytes(tag == FHGT || tag == PHGT)
+            joined.to_bytes(diff(tag))
         };
         o.put(tag, bytes);
     }
@@ -1666,9 +1694,9 @@ mod tests {
             .map(|(k, p)| RoadSample { s: 40_000.0 + 2.0 * k as f64, p, n: [-d[1], d[0]], y: made_up_height(p[0], p[1]), dy: 0.0, hw: [3.5, 3.5], verge: 0.5, crown: 0.0, slope: 0.0, median: 0.0, flags: 0, kerb: [1.5, 1.5], surf: 0 })
             .collect();
         let scene = Scene {
-            name: "made-up".into(),
-            // (an area is known by its title in the coarse cells it shares)
-            title: format!("made-up at {:.0}, {:.0}", at[0], at[1]),
+            // (an area is known by its name in the coarse cells it shares; the titles alike)
+            name: format!("made-up at {:.0}, {:.0}", at[0], at[1]),
+            title: "made-up".into(),
             attribution: Vec::new(),
             notes: Vec::new(),
             drawing: m7_scene::format::DRAWING_TOWN,
@@ -1775,6 +1803,16 @@ mod tests {
         scene.water = water;
         scene.waters = waters;
         scene.sea_level = sea;
+        let scene = Scene::from_bytes(&scene.to_bytes()).unwrap();
+        let terrain = Arc::new(SceneTerrain::new(&scene));
+        RoadScene { scene, terrain, path: PathBuf::new(), modified: None }
+    }
+
+    /// `r` as a region bake of `of`'s area, its box `region` [x0, x1, z0, z1]
+    /// (`format::AreaRec`).
+    fn as_region_of(r: &RoadScene, of: &RoadScene, region: [f64; 4]) -> RoadScene {
+        let mut scene = r.scene.clone();
+        scene.world.area = Some(m7_scene::format::AreaRec { name: of.scene.name.clone(), region: Some(region) });
         let scene = Scene::from_bytes(&scene.to_bytes()).unwrap();
         let terrain = Arc::new(SceneTerrain::new(&scene));
         RoadScene { scene, terrain, path: PathBuf::new(), modified: None }
@@ -1888,6 +1926,121 @@ mod tests {
         let _ = (std::fs::remove_dir_all(&r1), std::fs::remove_dir_all(&r2));
     }
 
+    /// A region of an area baked into the folder holding the area changes the area's far
+    /// field and panorama inside the region's box alone, keeps the area's header (no second
+    /// start on the globe) and its one part; an area of another name whose ground overlaps
+    /// it is refused, naming both.
+    #[test]
+    fn a_region_bake_changes_its_area_inside_the_region_alone() {
+        let (ta, qa, _) = two_places();
+        let f = S2Frame::of(&ta);
+        let line = (qa, [1.0, 0.0], 1e6);
+        let (a, ha, _) = made_up_area(ta, qa, 2048.0, false, line);
+        // (the region: the same ground, its far field and panorama 5 m higher)
+        let (r0, hr0, _) = made_up_area(ta, [qa[0] + 256.0, qa[1]], 1024.0, false, line);
+        let raise = |d: &mut Dense| d.h.iter_mut().for_each(|v| *v += 5.0);
+        let mut rs = r0.scene.clone();
+        raise(&mut rs.grid.far);
+        raise(&mut rs.panorama);
+        let mut hr = hr0.clone();
+        raise(&mut hr.grid.far);
+        raise(&mut hr.panorama);
+        let raised = RoadScene { terrain: Arc::new(SceneTerrain::new(&rs)), scene: rs, path: PathBuf::new(), modified: None };
+        let g = raised.terrain.grid();
+        let rb = [g.x0 + 128.0, g.x_max() - 128.0, g.z0 + 128.0, g.z_max() - 128.0];
+        let region = as_region_of(&raised, &a, rb);
+        let root = scratch("region");
+        bake_road(&a, &ha, &f, &root, None).unwrap();
+        let ga = a.terrain.grid();
+        let (p_in, p_out, p_far) = ([0.5 * (rb[0] + rb[1]) + 5.3, qa[1] - 7.1], [ga.x0 + 100.0, qa[1] - 7.1], [ga.x_max() + 1500.0, qa[1] - 7.1]);
+        let far_at = |br: &Bricks, q: [f64; 2]| br.coarse_grids(world::grow([q[0], q[0], q[1], q[1]], 100.0)).unwrap().unwrap().far.sample(q[0], q[1]);
+        let pano_at = |br: &Bricks, q: [f64; 2]| br.panorama(world::grow([q[0], q[0], q[1], q[1]], 500.0)).unwrap().sample(q[0], q[1]);
+        let nine = f.cell(qa[0], qa[1], FAR_LEVEL);
+        let before = Bricks::open_uncached(&root).unwrap();
+        let (fi, fo, pi, po, pf) = (far_at(&before, p_in), far_at(&before, p_out), pano_at(&before, p_in), pano_at(&before, p_out), pano_at(&before, p_far));
+        let head = before.head_of_cell(nine).unwrap();
+        bake_road(&region, &hr, &f, &root, None).unwrap();
+        let after = Bricks::open_uncached(&root).unwrap();
+        assert!((far_at(&after, p_in) - fi - 5.0).abs() < 0.011, "far field in the region {} m, before {fi} m", far_at(&after, p_in));
+        assert!((pano_at(&after, p_in) - pi - 5.0).abs() < 0.11, "panorama in the region {} m, before {pi} m", pano_at(&after, p_in));
+        assert_eq!((far_at(&after, p_out), pano_at(&after, p_out), pano_at(&after, p_far)), (fo, po, pf), "outside the region: the area's as it was");
+        assert_eq!(after.head_of_cell(nine).unwrap(), head, "the area's header kept");
+        let o = after.coarse(BKind::Coarse, nine).unwrap().unwrap();
+        let parts = bricks::Source::list_of(o.get(SRCS).unwrap()).unwrap();
+        assert_eq!(parts.iter().map(|p| p.area.as_str()).collect::<Vec<_>>(), [a.scene.name.as_str()], "one part, the area's");
+        // (another area over the first's ground: refused)
+        let (o, ho, _) = made_up_area(ta, [qa[0] + 900.0, qa[1]], 1024.0, false, line);
+        let e = bake_road(&o, &ho, &f, &root, None).unwrap_err();
+        assert!(e.contains(&a.scene.name) && e.contains(&o.scene.name), "{e}");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// The bytes of the folders' objects: (coarse objects, all).
+    fn folder_bytes(root: &Path) -> (u64, u64) {
+        rows(root).into_iter().fold((0, 0), |(c, a), ((id, kind), sum)| {
+            let n = std::fs::metadata(root.join(bricks::path(kind, Cell::from_id(id).unwrap(), sum))).unwrap().len();
+            (c + if matches!(kind, BKind::Coarse | BKind::CoarseHeights) { n } else { 0 }, a + n)
+        })
+    }
+
+    /// What the coarse cells two areas share cost: each area baked alone, and both into one
+    /// folder (each area's part kept beside the joined grids).
+    #[test]
+    #[ignore = "a measurement: prints the cost of two areas' shared coarse cells"]
+    fn shared_coarse_cells_cost() {
+        let (ta, qa, qb) = two_places();
+        let f = S2Frame::of(&ta);
+        let l = (qb[0] - qa[0]).hypot(qb[1] - qa[1]);
+        let d = [(qb[0] - qa[0]) / l, (qb[1] - qa[1]) / l];
+        let (a, ha, _) = made_up_area(ta, qa, 1536.0, true, (qa, d, 1e6));
+        let (b, hb, _) = made_up_area(ta, qb, 1536.0, true, (qa, d, 1e6));
+        let (ra, rb, rab) = (scratch("cost-a"), scratch("cost-b"), scratch("cost-ab"));
+        bake_road(&a, &ha, &f, &ra, None).unwrap();
+        bake_road(&b, &hb, &f, &rb, None).unwrap();
+        bake_road(&a, &ha, &f, &rab, None).unwrap();
+        bake_road(&b, &hb, &f, &rab, None).unwrap();
+        let ((ca, xa), (cb, xb), (cab, xab)) = (folder_bytes(&ra), folder_bytes(&rb), folder_bytes(&rab));
+        let (rowa, rowb) = (rows(&ra), rows(&rb));
+        let shared = rowa.keys().filter(|k| matches!(k.1, BKind::Coarse | BKind::CoarseHeights) && rowb.contains_key(k)).count();
+        eprintln!(
+            "coarse objects: A alone {ca} B, B alone {cb} B, both in one folder {cab} B ({:+} B, {:+.1} % of the coarse bytes); all objects: {xa} + {xb} = {} B alone, {xab} B together ({:+.2} %); {shared} coarse objects of both areas",
+            cab as i64 - (ca + cb) as i64,
+            100.0 * (cab as f64 / (ca + cb) as f64 - 1.0),
+            xa + xb,
+            100.0 * (xab as f64 / (xa + xb) as f64 - 1.0)
+        );
+        let _ = (std::fs::remove_dir_all(&ra), std::fs::remove_dir_all(&rb), std::fs::remove_dir_all(&rab));
+    }
+
+    /// An estimate of the coarse cells the coast road's bricks would share with Etna's (the
+    /// level-9 cells of the panorama's reach round Etna's fine ground, the level-11 ones of the
+    /// middle view's) and what the coast road's objects in them weigh.
+    #[test]
+    #[ignore = "a measurement: needs the coast road's bricks in $M7_SCENES/a (7m --bake-world ... --world-format v11)"]
+    fn coast_road_and_etna_share() {
+        use m7_scene::geo::{Tangent, FRAME_LEVEL};
+        let root = Path::new(&std::env::var("M7_SCENES").unwrap()).join("a").join(bricks::FOLDER);
+        let t = Tangent::cells(38.02, 14.137);
+        let f = S2Frame::of(&t);
+        let same = Cell::of_latlon(38.02, 14.137, FRAME_LEVEL) == Cell::of_latlon(37.70, 15.06, FRAME_LEVEL);
+        let e = t.latlon_to_local(37.70, 15.06);
+        // (Etna's fine ground: at most 9.1 km from its point, the spec's figure)
+        let reach = |m: f64| [e[0] - 9_100.0 - m, e[0] + 9_100.0 + m, e[1] - 9_100.0 - m, e[1] + 9_100.0 + m];
+        let mut etna: std::collections::HashSet<u64> = f.cells_in(reach(m7_scene::bake::panorama::PANO_REACH), FAR_LEVEL, 4000.0).iter().map(|c| c.id()).collect();
+        etna.extend(f.cells_in(reach(MID_REACH), MID_LEVEL, 1000.0).iter().map(|c| c.id()));
+        let (coast, all) = folder_bytes(&root);
+        let mut n = 0;
+        let mut bytes = 0;
+        for ((id, kind), sum) in rows(&root) {
+            if matches!(kind, BKind::Coarse | BKind::CoarseHeights) && etna.contains(&id) {
+                n += 1;
+                bytes += std::fs::metadata(root.join(bricks::path(kind, Cell::from_id(id).unwrap(), sum))).unwrap().len();
+            }
+        }
+        let c = t.latlon_to_local(38.02, 14.137);
+        eprintln!("Etna under the coast road's level-5 cell: {same}; Etna {:.1} km from the coast road's point; coarse objects shared: {n}, the coast road's {bytes} B of them ({:.2} % of its {all} B; its coarse objects {coast} B)", (e[0] - c[0]).hypot(e[1] - c[1]) / 1000.0, 100.0 * bytes as f64 / all as f64);
+    }
+
     /// A coarse object's header baked again for one of its areas holds that area's new
     /// places, start and ground alone (none of its older header's), the other area's as
     /// they were: the same as the two headers joined afresh.
@@ -1906,7 +2059,7 @@ mod tests {
             s
         };
         let c = Cell::of_latlon(37.98, 14.23, FAR_LEVEL);
-        let obj = |h: &Scene, had: Option<&Object>| coarse_object(BKind::Coarse, c, had, &h.title, [h.grid.fine.x0, h.grid.fine.x_max(), 0.0, h.grid.fine.z_max()], vec![(*HEAD, h.to_bytes())]).unwrap();
+        let obj = |h: &Scene, had: Option<&Object>| coarse_object(BKind::Coarse, c, had, &h.title, [h.grid.fine.x0, h.grid.fine.x_max(), 0.0, h.grid.fine.z_max()], None, vec![(*HEAD, h.to_bytes())]).unwrap();
         let a = head("a", [10.0, 10.0], &[("Old Town", [50.0, 50.0])], 0.0, 1025);
         let b = head("b", [9000.0, 10.0], &[("Other", [9050.0, 50.0])], 8192.0, 513);
         let ab = obj(&b, Some(&obj(&a, None)));
@@ -1987,6 +2140,7 @@ mod tests {
         let d = [(qb[0] - qa[0]) / l, (qb[1] - qa[1]) / l];
         let (a, ha, fa) = made_up_area(ta, qa, 1536.0, true, (qa, d, 1e6));
         let (b, hb, fb) = made_up_area(tb, qb, 1536.0, true, (qa, d, 1e6));
+        assert_eq!(a.scene.title, b.scene.title, "two areas of one title, kept apart by their names");
         let root = scratch("two-areas");
         bake_road(&a, &ha, &fa, &root, None).unwrap();
         // (the first area's far field and distant views, before the second is baked)
@@ -2067,6 +2221,9 @@ mod tests {
         };
         let (e, he, fe) = made_up_area(ta, toward(mid(cx)), 1024.0, false, across);
         let (w, hw, fw) = made_up_area(ta, toward(mid(cy)), 1024.0, false, across);
+        // (the second a region of the first's area, its ground overlapping the first's)
+        let gw0 = w.terrain.grid();
+        let w = as_region_of(&w, &e, [gw0.x0 + 64.0, gw0.x_max() - 64.0, gw0.z0 + 64.0, gw0.z_max() - 64.0]);
         let (ge, gw) = (&e.scene.grid.fine, &w.scene.grid.fine);
         assert!(ge.x0 != gw.x0 || ge.z0 != gw.z0, "the two grids start at one place");
         let edge = scratch("two-areas-edge");

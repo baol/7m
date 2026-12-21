@@ -105,8 +105,11 @@ grid, at any level, is a section that can be baked, published, merged or split o
   `m7-bake --world AREA --world-format v11` bakes an area in its level-5 cell's frame;
   the bricks are cut from such an area only.
 - **Exact up to 200 km from the frame's centre.** Everything stored is in f64 metres of
-  the frame, except the trees' places (f32, as the scene file has them: felt and drawn
-  read the same number, rounded by up to 8 mm 150 km out). The pictures are built from
+  the frame, except three kinds of f32 number: the trees' places (as the scene file has
+  them: felt and drawn read the same number, rounded by up to 8 mm 150 km out), the lakes'
+  levels in the water cells (the f32 the drawing and the shore band use, under 0.1 mm off)
+  and the bases of the hillside olives and scrub stored in a picture's records (from its
+  build origin, as every number of a picture: under half a millimetre). The pictures are built from
   their brick's corner on the 250 m squares (`world_bake::build_origin`), the parked
   vehicles, the hillside olives' and scrub's places and the lakes' surfaces with them:
   every f32 number of a picture is measured from within a few km, under half a millimetre
@@ -141,12 +144,16 @@ grid, at any level, is a section that can be baked, published, merged or split o
   touches, then the index.
 - **Coarse cells are joined.** A coarse cell (the far field, its cover and the water cells
   at level 11, the panorama and the header at level 9) is shared by every area under it.
-  It keeps each area's part as that area's bake made it, with the area's name and the box
+  It keeps each area's part as that area's bake made it, with the area's name (the name its
+  scene is baked under, `world-<area>`, which a region bake of it carries too) and the box
   of its 2 m ground, and publishes them joined: a node takes the value of the area whose
-  ground holds it, else of the area whose ground is nearest (the first by name on a tie).
-  A bake replaces its own area's part alone, so the areas may be baked in any order with
-  the same bytes, and an area baked again leaves nothing of its older bake; a cell with
-  one area keeps its grids once. The header lists every area's start, credits and places,
+  ground holds it, else of the area whose ground is nearest that has a value there (the
+  first by name on a tie). A bake replaces its own area's part alone, so the areas may be
+  baked in any order with the same bytes, and an area baked again leaves nothing of its
+  older bake; a region bake replaces its area's part inside the region's box and keeps the
+  rest, and the area's header. An area whose ground overlaps another's is refused: a place's
+  ground is one area's. A cell with one area keeps its grids once; a cell of two keeps both
+  parts beside the joined grids. The header lists every area's start, credits and places,
   spans the areas' 2 m ground (a brick's ground, stored on its own blocks, is laid back in
   that span when it is read, which is where the near ground is drawn) and has the sea of
   any coastal area among them. A water cell holds its lake's level, not a number in an
