@@ -130,6 +130,11 @@ grid, at any level, is a section that can be baked, published, merged or split o
   meet, the bricks along the seam therefore come out the same when one bake makes both
   regions; baked apart, the newer bake's brick is kept and the seam check below compares
   the two.
+- **A region bake makes the bricks it covers whole.** A brick is written by a region
+  bake only when its cell and the margins it stores lie inside the region's data, in both
+  sets; a brick it reaches in part is left as published (one not yet published is left to
+  the area's whole bake), and the bake says how many it left. The seam check below then
+  compares the bricks written with those left.
 - **Borders always match.** A rebake covers every brick whose margin the changed source
   data reaches, including the neighbours just outside the section, so a seam is always
   made from the same data on both sides. Each bake then checks every seam it touches
@@ -150,8 +155,9 @@ grid, at any level, is a section that can be baked, published, merged or split o
   ground holds it, else of the area whose ground is nearest that has a value there (the
   first by name on a tie). A bake replaces its own area's part alone, so the areas may be
   baked in any order with the same bytes, and an area baked again leaves nothing of its
-  older bake; a region bake replaces its area's part inside the region's box and keeps the
-  rest, and the area's header. An area whose ground overlaps another's is refused: a place's
+  older bake: a coarse cell it no longer reaches loses its part, the other areas' parts
+  joined again, and a cell of its part alone goes from the list. A region bake replaces
+  its area's part inside the region's box and keeps the rest, and the area's header. An area whose ground overlaps another's is refused: a place's
   ground is one area's. A cell with one area keeps its grids once; a cell of two keeps both
   parts beside the joined grids. The header lists every area's start, credits and places,
   spans the areas' 2 m ground (a brick's ground, stored on its own blocks, is laid back in

@@ -37,7 +37,7 @@ use m7_scene::s2cell::Cell;
 use m7_scene::s2frame::S2Frame;
 use m7_scene::world::{self, TILE_LEVEL};
 use m7_scene::{Scene, SceneTerrain};
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -200,6 +200,32 @@ pub fn bake_road(road: &RoadScene, heights: &Scene, f: &S2Frame, root: &Path, se
             ));
         }
     }
+    // (the area by its name, a region bake of it under the area's: `format::AreaRec`; a
+    // whole area's scene written before the record, by its own name)
+    let (area, region) = match &whole.world.area {
+        Some(a) => (a.name.as_str(), a.region),
+        None => (whole.name.as_str(), None),
+    };
+    // A region bake makes the bricks its data covers whole, each with the margins it
+    // stores; a brick it reaches in part is left as published (or to the whole area's
+    // bake, where none is).
+    let mut partly = (0usize, 0usize);
+    if let Some(r) = region {
+        let g = road.terrain.grid();
+        let data = [r[0].max(g.x0), r[1].min(g.x_max()), r[2].max(g.z0), r[3].min(g.z_max())];
+        let reach = BRICK_MARGIN.max(BRICK_GROUND_MARGIN);
+        cells.retain(|&c| {
+            let b = world::grow(f.bbox(c), reach);
+            let inside = b[0] >= data[0] && b[1] <= data[1] && b[2] >= data[2] && b[3] <= data[3];
+            if !inside {
+                partly.0 += 1;
+                if !published.as_ref().is_some_and(|p| p.rows.contains_key(&(c.id(), BKind::Brick)) && p.rows.contains_key(&(c.id(), BKind::Heights))) {
+                    partly.1 += 1;
+                }
+            }
+            inside
+        });
+    }
     // Bricks, side by side: the cut, the ground, the look and the brick's own parked
     // vehicles first; the vehicles round each brick, its neighbours' too, go into its cut
     // after.
@@ -295,12 +321,6 @@ pub fn bake_road(road: &RoadScene, heights: &Scene, f: &S2Frame, root: &Path, se
     // (a coarse cell another area's bake made already is joined: each area's part kept,
     // this area's replaced, `coarse_object`)
     let own = [g.x0, g.x_max(), g.z0, g.z_max()];
-    // (the area by its name, a region bake of it under the area's: `format::AreaRec`; a
-    // whole area's scene written before the record, by its own name)
-    let (area, region) = match &whole.world.area {
-        Some(a) => (a.name.as_str(), a.region),
-        None => (whole.name.as_str(), None),
-    };
     let had = |kind: BKind, c: Cell| -> Result<Option<Arc<Object>>, String> { published.as_ref().map_or(Ok(None), |p| p.coarse(kind, c)) };
     for &c in &mids {
         let b = world::grow(f.bbox(c), COARSE_MARGIN);
@@ -324,6 +344,30 @@ pub fn bake_road(road: &RoadScene, heights: &Scene, f: &S2Frame, root: &Path, se
         objects.push(coarse_object(BKind::Coarse, c, had(BKind::Coarse, c)?.as_deref(), area, own, region, mine)?);
         objects.push(coarse_object(BKind::CoarseHeights, c, had(BKind::CoarseHeights, c)?.as_deref(), area, own, region, vec![(*PHGT, pm.to_bytes(true))])?);
     }
+    // A whole area's bake takes its part out of the published coarse cells it no longer
+    // reaches: the other areas' parts joined again, a cell of its part alone dropped.
+    let mut gone: HashSet<(u64, BKind)> = HashSet::new();
+    let mut stale = (0usize, 0usize);
+    if let (Some(p), None, None) = (&published, region, section) {
+        let ours: HashSet<(u64, BKind)> = objects.iter().map(|o| (o.cell.id(), o.kind)).collect();
+        let mut keys: Vec<(u64, BKind)> = p.rows.keys().filter(|k| matches!(k.1, BKind::Coarse | BKind::CoarseHeights) && !ours.contains(k)).copied().collect();
+        keys.sort();
+        for (id, kind) in keys {
+            let Some(c) = Cell::from_id(id) else { continue };
+            let Some(o) = p.object(kind, c)? else { continue };
+            match without_area(&o, area)? {
+                None => {}
+                Some(None) => {
+                    gone.insert((id, kind));
+                    stale.1 += 1;
+                }
+                Some(Some(n)) => {
+                    objects.push(n);
+                    stale.0 += 1;
+                }
+            }
+        }
+    }
     // The rows, by level-5 cell.
     let mut sizes = Sizes::default();
     let mut payload: Vec<(String, Vec<u8>)> = Vec::new();
@@ -334,6 +378,9 @@ pub fn bake_road(road: &RoadScene, heights: &Scene, f: &S2Frame, root: &Path, se
         let sum = Object::checksum(&b);
         lists.entry(o.cell.parent(bricks::LIST_LEVEL)).or_default().push(Row { id: o.cell.id(), kind: o.kind, sum });
         payload.push((o.path(&b), b));
+    }
+    for (id, _) in &gone {
+        lists.entry(Cell::from_id(*id).unwrap().parent(bricks::LIST_LEVEL)).or_default();
     }
     let lists: BTreeMap<Cell, List> = lists.into_iter().map(|(c, r)| (c, List::of(r))).collect();
     // The seams with bricks already published that this bake does not make.
@@ -355,17 +402,25 @@ pub fn bake_road(road: &RoadScene, heights: &Scene, f: &S2Frame, root: &Path, se
             Ok(b) => List::from_bytes(&b).map_err(|e| format!("{rel}: {e}"))?,
             Err(_) => List::default(),
         };
-        write(&root, &rel, &old.merge(l).to_bytes())?;
+        let mut new = old.merge(l);
+        new.rows.retain(|r| !gone.contains(&(r.id, r.kind)));
+        write(&root, &rel, &new.to_bytes())?;
         held.push(*c);
     }
     write(&root, bricks::INDEX, &bricks::index_bytes(&held))?;
     Ok(format!(
-        "{} bricks, {} coarse cells at level 11, {} at level 9 in {:.1} s (bricks {:.1} s)\n{}\n{}\n{said}",
+        "{} bricks, {} coarse cells at level 11, {} at level 9 in {:.1} s (bricks {:.1} s){}{}\n{}\n{}\n{said}",
         cells.len(),
         mids.len(),
         fars.len(),
         t0.elapsed().as_secs_f64(),
         t_bricks,
+        if region.is_some() {
+            format!("\nthe region: {} bricks it reaches in part left as published{}", partly.0, if partly.1 > 0 { format!(" ({} of them not published: the whole area's bake makes them)", partly.1) } else { String::new() })
+        } else {
+            String::new()
+        },
+        if stale.0 + stale.1 > 0 { format!("\ncoarse cells the area no longer reaches: its part taken out of {}, {} dropped", stale.0, stale.1) } else { String::new() },
         sizes.lines(),
         {
             let r = repeat.into_inner().unwrap();
@@ -640,22 +695,10 @@ const SRCS: &[u8; 4] = b"SRCS";
 /// is refused: a place's ground is one area's. An object of one area holds its sections
 /// once (its part names the area alone).
 fn coarse_object(kind: BKind, c: Cell, had: Option<&Object>, area: &str, own: [f64; 4], region: Option<[f64; 4]>, mine: Vec<([u8; 4], Vec<u8>)>) -> Result<Object, String> {
-    fn section<'a>(p: &'a bricks::Source, tag: &[u8; 4], c: Cell) -> Result<&'a [u8], String> {
-        p.sections.iter().find(|s| &s.0 == tag).map(|s| s.1.as_slice()).ok_or(format!("coarse cell {}: area {} without its {}", c.token(), p.area, String::from_utf8_lossy(tag)))
-    }
     let diff = |tag: &[u8; 4]| tag == FHGT || tag == PHGT;
     let mut parts = match had {
         None => Vec::new(),
-        Some(o) => {
-            let b = o.get(SRCS).ok_or(format!("coarse cell {}: no list of its areas (a folder of an older baker: bake its areas again)", c.token()))?;
-            let mut l = bricks::Source::list_of(b)?;
-            if let [one] = l.as_mut_slice() {
-                if one.sections.is_empty() {
-                    one.sections = o.sections.iter().filter(|s| &s.0 != SRCS).cloned().collect();
-                }
-            }
-            l
-        }
+        Some(o) => parts_of(o)?,
     };
     let overlaps = |a: &[f64; 4], b: &[f64; 4]| a[0] < b[1] && b[0] < a[1] && a[2] < b[3] && b[2] < a[3];
     if let Some(p) = parts.iter().find(|p| p.area != area && overlaps(&p.own, &own)) {
@@ -667,7 +710,7 @@ fn coarse_object(kind: BKind, c: Cell, had: Option<&Object>, area: &str, own: [f
             let old = parts.remove(i);
             let mut sections = Vec::new();
             for (tag, b) in &mine {
-                let was = section(&old, tag, c)?;
+                let was = part_section(&old, tag, c)?;
                 let bytes = if tag == HEAD { was.to_vec() } else { bricks::overlay(&Crop::from_bytes(was)?, &Crop::from_bytes(b)?, r)?.to_bytes(diff(tag)) };
                 sections.push((*tag, bytes));
             }
@@ -679,6 +722,30 @@ fn coarse_object(kind: BKind, c: Cell, had: Option<&Object>, area: &str, own: [f
         }
     };
     parts.push(part);
+    joined_object(kind, c, parts, &tags)
+}
+
+/// The areas' parts of a coarse object (`bricks::Source`), each with its sections.
+fn parts_of(o: &Object) -> Result<Vec<bricks::Source>, String> {
+    let b = o.get(SRCS).ok_or(format!("coarse cell {}: no list of its areas (a folder of an older baker: bake its areas again)", o.cell.token()))?;
+    let mut l = bricks::Source::list_of(b)?;
+    if let [one] = l.as_mut_slice() {
+        if one.sections.is_empty() {
+            one.sections = o.sections.iter().filter(|s| &s.0 != SRCS).cloned().collect();
+        }
+    }
+    Ok(l)
+}
+
+fn part_section<'a>(p: &'a bricks::Source, tag: &[u8; 4], c: Cell) -> Result<&'a [u8], String> {
+    p.sections.iter().find(|s| &s.0 == tag).map(|s| s.1.as_slice()).ok_or(format!("coarse cell {}: area {} without its {}", c.token(), p.area, String::from_utf8_lossy(tag)))
+}
+
+/// A coarse object of cell `c` from its areas' `parts` (at least one): the sections `tags`
+/// joined from all the parts (the grids by `bricks::join_areas`, the header by
+/// `join_heads`), or one area's sections as they are.
+fn joined_object(kind: BKind, c: Cell, mut parts: Vec<bricks::Source>, tags: &[[u8; 4]]) -> Result<Object, String> {
+    let diff = |tag: &[u8; 4]| tag == FHGT || tag == PHGT;
     parts.sort_by(|a, b| a.area.cmp(&b.area));
     let mut o = Object::new(kind, c);
     if let [one] = parts.as_slice() {
@@ -686,11 +753,11 @@ fn coarse_object(kind: BKind, c: Cell, had: Option<&Object>, area: &str, own: [f
         o.put(SRCS, bricks::Source::list_bytes(&[bricks::Source { sections: Vec::new(), ..one.clone() }]));
         return Ok(o);
     }
-    for tag in &tags {
+    for tag in tags {
         let bytes = if tag == HEAD {
-            join_heads(&parts.iter().map(|p| section(p, tag, c).and_then(Scene::from_bytes)).collect::<Result<Vec<_>, _>>()?)?.to_bytes()
+            join_heads(&parts.iter().map(|p| part_section(p, tag, c).and_then(Scene::from_bytes)).collect::<Result<Vec<_>, _>>()?)?.to_bytes()
         } else {
-            let crops = parts.iter().map(|p| section(p, tag, c).and_then(Crop::from_bytes)).collect::<Result<Vec<_>, _>>()?;
+            let crops = parts.iter().map(|p| part_section(p, tag, c).and_then(Crop::from_bytes)).collect::<Result<Vec<_>, _>>()?;
             let joined = bricks::join_areas(&parts.iter().zip(&crops).map(|(p, c)| (p.own, c)).collect::<Vec<_>>())?;
             joined.to_bytes(diff(tag))
         };
@@ -698,6 +765,23 @@ fn coarse_object(kind: BKind, c: Cell, had: Option<&Object>, area: &str, own: [f
     }
     o.put(SRCS, bricks::Source::list_bytes(&parts));
     Ok(o)
+}
+
+/// The coarse object `o` with `area`'s part taken out, the other areas' parts joined again:
+/// `None` when it holds no part of `area` (left as it is), `Some(None)` when that part was
+/// its last (the cell goes).
+fn without_area(o: &Object, area: &str) -> Result<Option<Option<Object>>, String> {
+    let mut parts = parts_of(o)?;
+    let n = parts.len();
+    parts.retain(|p| p.area != area);
+    if parts.len() == n {
+        return Ok(None);
+    }
+    if parts.is_empty() {
+        return Ok(Some(None));
+    }
+    let tags: Vec<[u8; 4]> = parts[0].sections.iter().map(|s| s.0).collect();
+    Ok(Some(Some(joined_object(o.kind, o.cell, parts, &tags)?)))
 }
 
 /// A water cell as the coarse cells keep it, the same whichever area's list of waters
@@ -1975,6 +2059,134 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
+    /// A region bake writes the bricks its data covers whole with their stored margins,
+    /// both sets, and leaves every brick it reaches in part as published, byte for byte; into
+    /// a folder without them it makes none of those and says so.
+    #[test]
+    fn a_region_bake_writes_the_bricks_it_covers_whole_alone() {
+        let (ta, qa, _) = two_places();
+        let f = S2Frame::of(&ta);
+        let c = f.cell(qa[0], qa[1], BRICK_LEVEL);
+        let bb = f.bbox(c);
+        let mid = [0.5 * (bb[0] + bb[1]), 0.5 * (bb[2] + bb[3])];
+        // (the area: the brick and 400 m round it; its road away from the change below)
+        let size = (bb[1] - bb[0]).max(bb[3] - bb[2]) + 800.0;
+        let line = ([mid[0], mid[1] + 1200.0], [1.0, 0.0], 1e6);
+        let (a, ha, _) = made_up_area(ta, mid, size, true, line);
+        // (the region: the same area within 500 m of the brick's middle, its map's ground 2 m
+        // higher and its measured heights 1 m: both sets change)
+        let raise = |l: &mut Lattice, by: f32| {
+            for k in 0..l.nz {
+                for i in 0..l.nx {
+                    let p = l.pos(i, k);
+                    if l.present(i, k) && (p[0] - mid[0]).hypot(p[1] - mid[1]) < 500.0 {
+                        l.set(i, k, l.get(i, k) + by);
+                    }
+                }
+            }
+        };
+        let mut rs = a.scene.clone();
+        raise(&mut rs.grid.fine, 2.0);
+        let mut hr = ha.clone();
+        raise(&mut hr.grid.fine, 1.0);
+        let raised = RoadScene { terrain: Arc::new(SceneTerrain::new(&rs)), scene: rs, path: PathBuf::new(), modified: None };
+        let g = raised.terrain.grid();
+        let region = as_region_of(&raised, &a, [g.x0, g.x_max(), g.z0, g.z_max()]);
+        let all = brick_cells(&a, &f);
+        assert!(all.len() > 1 && all.contains(&c), "{} bricks", all.len());
+        let partly = all.len() - 1;
+        let bricks_of = |r: &BTreeMap<(u64, BKind), u64>| -> BTreeMap<(u64, BKind), u64> { r.iter().filter(|(k, _)| matches!(k.1, BKind::Brick | BKind::Heights)).map(|(k, v)| (*k, *v)).collect() };
+        // (a folder without the area: the brick covered whole alone)
+        let fresh = scratch("region-fresh");
+        let said = bake_road(&region, &hr, &f, &fresh, None).unwrap();
+        assert!(said.contains(&format!("the region: {partly} bricks it reaches in part left as published ({partly} of them not published")), "{said}");
+        assert_eq!(bricks_of(&rows(&fresh)).keys().copied().collect::<Vec<_>>(), [(c.id(), BKind::Brick), (c.id(), BKind::Heights)]);
+        // (the area's folder: the brick covered whole made again, both sets; the rest as they were)
+        let root = scratch("region-whole");
+        bake_road(&a, &ha, &f, &root, None).unwrap();
+        let before = bricks_of(&rows(&root));
+        assert_eq!(before.len(), 2 * all.len());
+        let said = bake_road(&region, &hr, &f, &root, None).unwrap();
+        assert!(said.contains(&format!("the region: {partly} bricks it reaches in part left as published\n")), "{said}");
+        let after = bricks_of(&rows(&root));
+        assert_eq!(after.keys().collect::<Vec<_>>(), before.keys().collect::<Vec<_>>());
+        for (k, sum) in &before {
+            if k.0 == c.id() {
+                assert_ne!(after[k], *sum, "the brick covered whole, {:?}: made again", k.1);
+            } else {
+                assert_eq!(after[k], *sum, "brick {} ({:?}), reached in part: as published", Cell::from_id(k.0).unwrap().token(), k.1);
+            }
+        }
+        let _ = (std::fs::remove_dir_all(&fresh), std::fs::remove_dir_all(&root));
+    }
+
+    /// An area baked again smaller takes its part out of the coarse cells it no longer
+    /// reaches: a cell the other area shares holds the other's part alone again (as the
+    /// other baked alone), a cell of its own is dropped, and the other area's cells are as
+    /// they were.
+    #[test]
+    fn an_area_baked_smaller_leaves_the_coarse_cells_beyond_its_reach() {
+        let (ta, qa, qb) = two_places();
+        let f = S2Frame::of(&ta);
+        let l = (qb[0] - qa[0]).hypot(qb[1] - qa[1]);
+        // (each area's road across it, square to the line between the two)
+        let d = [(qa[1] - qb[1]) / l, (qb[0] - qa[0]) / l];
+        let (a, ha, _) = made_up_area(ta, qa, 1536.0, false, (qa, d, 1e6));
+        let (b, hb, _) = made_up_area(ta, qb, 1536.0, false, (qb, d, 1e6));
+        let coarse = |r: BTreeMap<(u64, BKind), u64>| -> BTreeMap<(u64, BKind), u64> { r.into_iter().filter(|(k, _)| matches!(k.1, BKind::Coarse | BKind::CoarseHeights)).collect() };
+        let (ra, ra2, rb, root) = (scratch("smaller-a"), scratch("smaller-a2"), scratch("smaller-b"), scratch("smaller-ab"));
+        bake_road(&a, &ha, &f, &ra, None).unwrap();
+        bake_road(&b, &hb, &f, &rb, None).unwrap();
+        let (old_a, only_b) = (coarse(rows(&ra)), coarse(rows(&rb)));
+        // (the area smaller: in the same bricks, so that no brick of its older bake is left
+        // beside its new ones, and leaving coarse cells it shares with the other)
+        let (a2, ha2, new_a) = [1280.0, 1024.0, 768.0, 512.0, 256.0]
+            .into_iter()
+            .find_map(|size| {
+                let (a2, ha2, _) = made_up_area(ta, qa, size, false, (qa, d, 1e6));
+                if brick_cells(&a2, &f) != brick_cells(&a, &f) {
+                    return None;
+                }
+                let _ = std::fs::remove_dir_all(&ra2);
+                bake_road(&a2, &ha2, &f, &ra2, None).unwrap();
+                let new_a = coarse(rows(&ra2));
+                old_a.keys().any(|k| !new_a.contains_key(k) && only_b.contains_key(k)).then_some((a2, ha2, new_a))
+            })
+            .expect("a smaller area in the same bricks leaving a coarse cell it shares");
+        let left: Vec<_> = old_a.keys().filter(|k| !new_a.contains_key(k)).collect();
+        let (shared, alone) = (left.iter().filter(|k| only_b.contains_key(k)).count(), left.iter().filter(|k| !only_b.contains_key(k)).count());
+        eprintln!("the area {:.0} m across, then {:.0} m: it leaves {shared} coarse cells shared with the other, {alone} its own", a.terrain.grid().x_max() - a.terrain.grid().x0, a2.terrain.grid().x_max() - a2.terrain.grid().x0);
+        // (the area alone in its folder, baked again smaller: its coarse cells as the smaller
+        // area's alone, every cell it left dropped)
+        let said = bake_road(&a2, &ha2, &f, &ra, None).unwrap();
+        assert!(said.contains(&format!("its part taken out of 0, {} dropped", left.len())), "{said}");
+        assert_eq!(coarse(rows(&ra)), new_a, "the area baked again smaller: its coarse cells as baked smaller afresh");
+        bake_road(&a, &ha, &f, &root, None).unwrap();
+        bake_road(&b, &hb, &f, &root, None).unwrap();
+        let said = bake_road(&a2, &ha2, &f, &root, None).unwrap();
+        assert!(said.contains(&format!("its part taken out of {shared}, {alone} dropped")), "{said}");
+        let after = coarse(rows(&root));
+        let br = Bricks::open_uncached(&root).unwrap();
+        for (k, sum) in &after {
+            let o = br.object(k.1, Cell::from_id(k.0).unwrap()).unwrap().unwrap();
+            let names: Vec<String> = parts_of(&o).unwrap().into_iter().map(|p| p.area).collect();
+            if !new_a.contains_key(k) {
+                assert_eq!(only_b.get(k), Some(sum), "cell {} beyond the smaller area's reach: the other area's alone ({names:?})", Cell::from_id(k.0).unwrap().token());
+            } else {
+                assert!(names.contains(&a.scene.name), "{names:?}");
+            }
+        }
+        for (k, sum) in &only_b {
+            if !new_a.contains_key(k) {
+                assert_eq!(after.get(k), Some(sum), "the other area's cell {} as it was", Cell::from_id(k.0).unwrap().token());
+            }
+        }
+        for k in &left {
+            assert!(only_b.contains_key(k) || !after.contains_key(k), "cell {} of the area alone: dropped", Cell::from_id(k.0).unwrap().token());
+        }
+        let _ = [ra, ra2, rb, root].iter().map(std::fs::remove_dir_all).count();
+    }
+
     /// The bytes of the folders' objects: (coarse objects, all).
     fn folder_bytes(root: &Path) -> (u64, u64) {
         rows(root).into_iter().fold((0, 0), |(c, a), ((id, kind), sum)| {
@@ -2220,8 +2432,10 @@ mod tests {
             (q, [(n[0] - m[0]) / l, (n[1] - m[1]) / l], 150.0)
         };
         let (e, he, fe) = made_up_area(ta, toward(mid(cx)), 1024.0, false, across);
-        let (w, hw, fw) = made_up_area(ta, toward(mid(cy)), 1024.0, false, across);
-        // (the second a region of the first's area, its ground overlapping the first's)
+        // (the second a region of the first's area, its ground overlapping the first's and
+        // holding Y whole with its margins: a region bake makes the bricks it covers whole)
+        let by = fa.bbox(y);
+        let (w, hw, fw) = made_up_area(ta, mid(cy), (by[1] - by[0]).max(by[3] - by[2]) + 800.0, false, across);
         let gw0 = w.terrain.grid();
         let w = as_region_of(&w, &e, [gw0.x0 + 64.0, gw0.x_max() - 64.0, gw0.z0 + 64.0, gw0.z_max() - 64.0]);
         let (ge, gw) = (&e.scene.grid.fine, &w.scene.grid.fine);

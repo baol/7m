@@ -197,7 +197,9 @@ Points that hold the design together:
   the level-5 cells' (`geo::Tangent::of_cell`, origin at the cell's centre), every area's
   grids starting at whole multiples of 256 m of it (`world::GRID_ANCHOR`), and a folder
   holds one frame; areas under one coarse cell keep their own parts of it, joined by the
-  nearest area's ground (`world_bricks::coarse_object`), so they bake in any order. `World` and `world_view` read such a folder
+  nearest area's ground (`world_bricks::coarse_object`), so they bake in any order; a whole
+  bake takes its area's part out of the cells it no longer reaches, and a region bake
+  writes only the bricks it covers whole. `World` and `world_view` read such a folder
   through `world_bricks::of`, which builds the felt tiles, the pictures (the split chunk
   builder of `world_bake`) and the distant views from the bricks; its measurements of
   where they differ from the area's are tests of their own (`world_bricks_diag.rs`). The game
