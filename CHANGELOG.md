@@ -2,11 +2,21 @@
 
 ## Unreleased
 
+- The coast road's timed run finishes in Cefalù's old town, on Via Vittorio Emanuele by
+  the shore, 45 m from Piazza Garibaldi, under its chequered gate. Two ways lead there
+  from the SS113 and the line counts from either side: the main road (Via Gibilmanna,
+  Viale Mazzini, Piazza Garibaldi), along which the run is measured, 24.1 km, and Via
+  Giovanni Meli through the old town, 1.1 km earlier off the coast road. In Castel di
+  Tusa (from the start to the village's end, 1.1 km) and in Cefalù (from Via Giovanni
+  Meli on) any street will do: the readout never calls the car off the route there, no
+  split stands there and no cones close the towns' streets. The ten splits stay where
+  they were. Times set on the old course stay apart from the new course's.
+
 - The coast road's timed run starts at the restaurant by the sea at Lampare: the start
   box stands on the forecourt in front of it. The start line and its gate cross Via
   Cesare Battisti's loop where it leaves the forecourt between two houses. The run climbs the village's streets (Via Cesare
   Battisti, the street above the beach and Via Turrisi) to the SS113, then goes on to
-  Cefalù as before. The run is 23.2 km, the climb's 0.54 km included; the readout counts
+  Cefalù. The climb (0.54 km) counts in the run's length; the readout counts
   the climb and does not call it off the route. The gates' posts are slimmer (120 mm)
   and stand on the pavement beside the road, no longer 1 m beyond it. Times set on the
   old course stay apart from the new course's, as for any change of the course.

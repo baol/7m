@@ -952,7 +952,8 @@ to the lot's wall.
 
 On the real road (`--scene tusa-cefalu`, or G) there is a timed run from the restaurant on
 the Lampare, the fishing beach below the castle at Castel di Tusa, up the village's
-streets to the SS113 and west along it to Cefalù: 23.2 km with ten splits on the way.
+streets to the SS113, west along it to Cefalù and through the town to Via Vittorio
+Emanuele by the shore: 24.1 km with ten splits on the way.
 
 - **Start**: as on the Scrub Loop. The start box is a square of white lines under a gold
   light, 6 m by 6 m, on the asphalt forecourt in front of the restaurant by the sea, its
@@ -977,6 +978,24 @@ streets to the SS113 and west along it to Cefalù: 23.2 km with ten splits on th
   Via Turrisi's one-way upper piece and down Via Turrisi to the SS113: about 540 m, at
   most 18 % steep, then west along the coast road. There are no splits and no cones on the
   climb; the readout counts the distance from the start line along it.
+- **Into Cefalù**: the finish line crosses Via Vittorio Emanuele, the narrow one-way
+  street along the shore in the old town, between the houses, 45 m north of its corner
+  with Piazza Garibaldi. Two ways lead there from the SS113, and the line counts
+  whichever way you cross it:
+  - **the main road** (the course's own, 940 m): off the SS113 at km 23.18 into Via
+    Gibilmanna, down Viale Mazzini, round Piazza A. Diaz and Piazza Garibaldi and north
+    up Via Vittorio Emanuele to the line. The course's length and the readout's distances
+    are measured this way.
+  - **Via Giovanni Meli** (2.34 km, 1.1 km earlier off the SS113, at km 22.07): down Via
+    Giovanni Meli where the main road bends, Via Prof. Domenico Portera, Via Giudecca,
+    Via Candeloro, Via Veterani and Via Vittorio Emanuele from the north, the last 17 m
+    against the street's one-way, to the line. On this way the readout's distance to the
+    finish is this way's.
+- **In the towns any street will do**: in Castel di Tusa, from the start to where its
+  houses along the coast road end (1.1 km from the start), and in Cefalù, from the fork
+  at Via Giovanni Meli to the finish, you may take any of the town's streets: the run is
+  not called off the route anywhere within 400 m of the course there, no split stands
+  in either town, and no cones close a street that stays in the town.
 - **On the road**: the start line and the finish line are chequered bands painted across
   the carriageway under a gate over the road (two slim grey posts on the pavements, or
   just past the verges where there is none, or against a house at the road's edge, and
@@ -985,7 +1004,8 @@ streets to the SS113 and west along it to Cefalù: 23.2 km with ten splits on th
   yellow band across the carriageway. The gates are drawn only: a car does not hit them.
   Under 1.5 km from the finish the readout calls it with its distance (`FINISH 900 m`).
 - **Route hints**: while the clock is going, every side road that meets the route on the
-  way (30 of them on this scene, most in Cefalù) has a row of cones across it, about 4 m
+  way out of the towns (17 of them on this scene; in the towns every side road that meets
+  the route stays in its town, so none there) has a row of cones across it, about 4 m
   in from the edge of the main road, across its verges and pavements too, no more than
   1.6 m apart, so the way on is the
   one left open. They are real cones, knocked over like the lot's, and with no penalty:
@@ -1017,19 +1037,22 @@ streets to the SS113 and west along it to Cefalù: 23.2 km with ten splits on th
   | 17.52 | Passaggio a livello Sant'Ambrogio | the scene's level crossing below Sant'Ambrogio |
   | 19.61 | Fiume Carbone | where "Via Fiume Carbone" meets the road |
   | 21.69 | Contrada San Cosimo | the scene's hamlet |
-  | 23.17 | finish: Cefalù | the scene's town of Cefalù |
+  | 22.07 | (Via Giovanni Meli) | the fork: the second way into Cefalù leaves the road; no split from here on |
+  | 23.18 | (Via Gibilmanna) | the main road leaves the SS113 into Cefalù |
+  | 24.12 | finish: Cefalù | Via Vittorio Emanuele in Cefalù's old town, by the shore |
 
-  The splits are about 2 km apart (1.45 to 2.77 km). Other named places were left out
+  The splits are about 2 km apart (1.45 to 2.77 km; 2.44 km from the last to the
+  finish). Other named places were left out
   where they crowd these: Torre Selichente (0.8 km from the tonnara and 1 km from
   Milianni), Finale and the beaches of Costa Turchina, Torre Conca, Ai Pini, Santa Maria
   (its level crossing is the split) and Rocca Palumma. The level crossings carry no name
   in the map: each is called after the named place beside it. The holiday village in the
   map lies west of Cefalù, past the finish, so it is not a split.
-- **The finish may move**: every point of the course is found by its name in the scene
-  when the scene loads (a place, a bridge, a level crossing, a junction, a beach), and the
-  finish is the scene's own Cefalù. A new scene file with more of Cefalù can move the
-  finish or a split; the course then has a new **version**, and the drawer's Records tab
-  shows which version each record belongs to.
+- **The course may move**: every split is found by its name in the scene when the scene
+  loads (a place, a bridge, a level crossing, a junction, a beach), and the start's and
+  the finish's streets by their names in the map. A new scene file can move a split or
+  the ways in; the course then has a new **version**, and the drawer's Records tab shows
+  which version each record belongs to.
 - **Fair runs**: back to the start, a teleport, a new car or a new scene ends the run.
   For the first three the readout says so and why for 30 s (`RUN ENDED: car moved`, with
   `Cmd-Y / D-pad up: back to the start box`); a new scene has no coast readout, and the log says
@@ -1037,8 +1060,8 @@ streets to the SS113 and west along it to Cefalù: 23.2 km with ten splits on th
   (in the lane for the way it faces), stopped, and the clock goes on; the time lost is
   the cost. (A reset that would put it down more than 30 m along the route from where it
   was, on another leg of a hairpin, ends the run.) Nor does a wrong turn: off
-  the route by more than 60 m the readout says `OFF THE ROUTE` until you are back, and
-  the clock goes on. A run that finishes is a record
+  the route by more than 60 m outside the towns the readout says `OFF THE ROUTE` until
+  you are back, and the clock goes on. A run that finishes is a record
   only with every split crossed (going round one is no time), without autodrive, with the
   car's setup unchanged all the way from the start line to the finish (changed and put
   back counts as changed), and with the clock not slowed:

@@ -700,10 +700,14 @@ pub fn step_with(runs: &mut Runs, sim: &mut crate::sim::Sim, restart: bool, fram
     runs.along = None;
     runs.off_route = None;
     if let (Some(c), Some(road)) = (&runs.coast, &sim.road) {
-        // (On the start's streets or on the route, whichever is nearer.)
+        // (On the start's streets, the route or a way in to the finish, whichever is
+        // nearer.)
         if let Some((m, d)) = c.locate(&road.terrain, o.pos) {
             runs.along = Some(m);
-            runs.off_route = (d > road_course::OFF_ROUTE).then_some(d);
+            // (In a town any of its streets will do, `road_course::Town`.)
+            runs.off_route = (d > road_course::OFF_ROUTE
+                && c.town_at(&road.terrain, o.pos).is_none())
+            .then_some(d);
         }
     }
     if restart {

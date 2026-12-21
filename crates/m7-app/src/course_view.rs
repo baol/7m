@@ -103,7 +103,7 @@ pub fn marks(road: &RoadScene) -> Arc<Drawn> {
                     };
                     std::iter::once(mark(r.lead.roads[0], r.start.s, Kind::Start))
                         .chain(r.splits.iter().map(|p| mark(0, p.s, Kind::Split)))
-                        .chain([mark(0, r.finish.s, Kind::Finish)])
+                        .chain([mark(r.finish_road, r.finish.s, Kind::Finish)])
                         .collect()
                 },
                 start_box: Some(start_box(&road.scene, &road.terrain, &r)),

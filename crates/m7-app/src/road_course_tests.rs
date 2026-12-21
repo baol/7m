@@ -32,7 +32,8 @@ fn resolved(r: &RoadScene) -> Resolved {
 /// gap under 1.5 km, Camping Lo Scoglio to Galleria Tonnara, is 1.45 km: no named place
 /// lies between them that keeps both the tonnara and Milianni), the start at the
 /// restaurant on the Lampare below the castle, its climb joining the route at Castel di
-/// Tusa, and the finish at the scene's Cefalù.
+/// Tusa, and the finish in Cefalù's Via Vittorio Emanuele, at the owner's pin, reached by
+/// two ways in from the route.
 #[test]
 fn the_course_is_found_by_name_in_the_scene() {
     let Some(r) = road() else { return };
@@ -70,7 +71,46 @@ fn the_course_is_found_by_name_in_the_scene() {
     // (The streets' centre lines from the loop by the restaurant to the SS113: about 550
     // m on the bake of 21 December 2026.)
     assert!((400.0..700.0).contains(&c.lead.len), "{}", c.lead.len);
-    assert_eq!(c.finish.s, place("Cefalù"));
+    let tf = &road_course::CEFALU_FINISH;
+    assert!(r.scene.roads[c.finish_road].osm.contains(&tf.line_way));
+    let (q, _, _) = r.terrain.road_point(c.finish_road, c.finish.s, 0.0);
+    assert!(
+        (q[0] - tf.line_at[0]).hypot(q[1] - tf.line_at[1]) < 2.0,
+        "the line at the pin: {q:?}"
+    );
+    for w in &c.ins {
+        println!(
+            "way in by {}: leaves the route at station {:.0} (km {:.2}), {:.0} m to the line",
+            w.name,
+            w.leave,
+            c.along(w.leave) / 1000.0,
+            w.len
+        );
+        for (road, a, b) in &w.legs {
+            let rd = &r.scene.roads[*road];
+            println!(
+                "    road {road} {} ({}): {a:.0} -> {b:.0}",
+                rd.name,
+                if rd.oneway { "one-way" } else { "two-way" }
+            );
+            // (One-way streets the way they run, but for the last few metres of the
+            // last way in, straight to the line against its street's way.)
+            assert!(!rd.oneway || b >= a, "{} against its way", rd.name);
+        }
+        // From the route into Cefalù and on to the line: 0.5 to 3 km.
+        assert!((500.0..3000.0).contains(&w.len), "{}", w.len);
+    }
+    // The main road leaves the route last, past the fork to Via Giovanni Meli.
+    assert!(c.along(c.ins[0].leave) > c.along(c.ins[1].leave));
+    assert!(
+        (c.finish.m - (c.along(c.ins[0].leave) + c.ins[0].len)).abs() < 1e-6,
+        "the course's length is along its own way in"
+    );
+    // (Every way in ends at the line's middle.)
+    for w in &c.ins {
+        let e = *w.path.last().unwrap();
+        assert!((e[0] - q[0]).hypot(e[1] - q[1]) < 1e-6);
+    }
     let mut ms = vec![0.0];
     ms.extend(c.splits.iter().map(|p| p.m));
     ms.push(c.length());
@@ -83,8 +123,9 @@ fn the_course_is_found_by_name_in_the_scene() {
             w[0] / 1000.0
         );
     }
-    // (22.6 km along the route and the climb's 0.55 km.)
-    assert!((22_500.0..24_000.0).contains(&c.length()), "{}", c.length());
+    // (22.6 km along the route to the main road's way in, the climb's 0.55 km and the
+    // way in's 0.9 km.)
+    assert!((22_500.0..24_500.0).contains(&c.length()), "{}", c.length());
     // The same scene, the same version and identity.
     let again = resolved(&r);
     assert_eq!(again.version, c.version);
@@ -92,8 +133,33 @@ fn the_course_is_found_by_name_in_the_scene() {
     // The finish moved by a rebake: another version.
     let mut moved = c.finish.clone();
     moved.s -= 300.0;
-    let v = road_course::version_of(&r.scene, &c.start, &c.lead, &c.splits, &moved);
+    let v = road_course::version_of(
+        &r.scene, &c.start, &c.lead, &c.splits, &moved, &c.ins, &c.towns,
+    );
     assert_ne!(v, c.version);
+    // Another way in: another version.
+    let v = road_course::version_of(
+        &r.scene,
+        &c.start,
+        &c.lead,
+        &c.splits,
+        &c.finish,
+        &c.ins[..1],
+        &c.towns,
+    );
+    assert_ne!(v, c.version);
+}
+
+/// No split past the fork: every split comes before the first way in to the finish
+/// leaves the route, so a run by either way crosses them all.
+#[test]
+fn the_splits_come_before_the_fork() {
+    let Some(r) = road() else { return };
+    let c = resolved(&r);
+    println!("the fork at km {:.2}", c.fork() / 1000.0);
+    for p in &c.splits {
+        assert!(p.m < c.fork(), "{} at km {:.2}", p.name, p.m / 1000.0);
+    }
 }
 
 /// Observations along the route's westbound lane from station `from` to `to` at `v`
@@ -187,6 +253,42 @@ fn lead_part(c: &Resolved, a: f64, b: f64) -> Vec<[f64; 2]> {
         .collect()
 }
 
+/// Way in `k`'s path from the route to the finish line and 20 m on past it, the way the
+/// way's last stretch runs.
+fn in_part(c: &Resolved, k: usize) -> Vec<[f64; 2]> {
+    let mut pts = c.ins[k].path.clone();
+    let b = *pts.last().unwrap();
+    // (The last point a metre or more before the line's middle: the way's heading there.)
+    let a = *pts
+        .iter()
+        .rev()
+        .find(|a| (b[0] - a[0]).hypot(b[1] - a[1]) >= 1.0)
+        .unwrap();
+    let l = (b[0] - a[0]).hypot(b[1] - a[1]);
+    pts.push([
+        b[0] + (b[0] - a[0]) / l * 20.0,
+        b[1] + (b[1] - a[1]) / l * 20.0,
+    ]);
+    pts
+}
+
+/// Observations along the route's westbound lane from station `from` to where way in `k`
+/// leaves it, then along the way over the finish line, at `v` [m/s] from time `t0`.
+fn drive_in(
+    r: &RoadScene,
+    c: &Resolved,
+    k: usize,
+    from: f64,
+    v: f64,
+    dt: f64,
+    t0: f64,
+) -> Vec<Obs> {
+    let mut obs = drive(r, from, c.ins[k].leave, v, dt, t0);
+    let t1 = obs.last().unwrap().t + dt;
+    obs.extend(along_path(&in_part(c, k), v, dt, t1));
+    obs
+}
+
 fn feed(run: &mut Run, c: &Course, obs: &[Obs]) -> Vec<Event> {
     obs.iter().flat_map(|o| run.update(c, *o, &[])).collect()
 }
@@ -206,7 +308,7 @@ fn a_drive_down_the_route_times_every_split_and_the_finish() {
     let up = climb(&c, v, 0.05, 0.0);
     let t1 = up.last().unwrap().t + 0.05;
     let mut obs = up;
-    obs.extend(drive(&r, c.lead.join, c.finish.s - 200.0, v, 0.05, t1));
+    obs.extend(drive_in(&r, &c, 0, c.lead.join, v, 0.05, t1));
     let ev = feed(&mut run, &course, &obs);
     let started = ev.iter().filter(|e| **e == Event::Started).count();
     assert_eq!(started, 1);
@@ -222,8 +324,8 @@ fn a_drive_down_the_route_times_every_split_and_the_finish() {
         assert_eq!(*step, k);
         let m = c.splits.get(k).unwrap_or(&c.finish).m;
         // The lane is 1.8 m off the centre line: its length differs from the chainage
-        // by under 0.5 % on these bends (the climb follows the streets' centre lines, a
-        // corner cut at each street's end: a few metres).
+        // by under 0.5 % on these bends (the climb and the way in follow the streets'
+        // centre lines, a corner cut at each street's end: a few metres).
         assert!(
             (time - m / v).abs() < 0.005 * m / v + 0.5,
             "split {k}: {time:.2} s for {m:.0} m"
@@ -255,7 +357,14 @@ fn lines_count_only_forwards_and_never_across_a_jump() {
     let ev = feed(
         &mut run,
         &course,
-        &drive(&r, c.finish.s - 100.0, c.lead.join + 100.0, 30.0, 0.05, 0.0),
+        &drive(
+            &r,
+            c.ins[0].leave - 100.0,
+            c.lead.join + 100.0,
+            30.0,
+            0.05,
+            0.0,
+        ),
     );
     assert!(ev.is_empty(), "{ev:?}");
     assert_eq!(run.phase, Phase::Idle);
@@ -310,10 +419,11 @@ fn lines_count_only_forwards_and_never_across_a_jump() {
     assert!(ev.is_empty(), "across a jump: {ev:?}");
     assert_eq!(run.step, 1);
     // On to the finish from there: splits 2 to 5 never crossed, no time.
-    let rest = drive(
+    let rest = drive_in(
         &r,
+        &c,
+        0,
         c.splits[4].s - 60.0,
-        c.finish.s - 100.0,
         30.0,
         0.05,
         after.last().unwrap().t + 0.05,
@@ -612,7 +722,7 @@ fn the_gates_stand_clear_of_buildings() {
     let half = road_course::POST_HALF;
     for (what, road, s) in [
         ("start", c.lead.roads[0], c.start.s),
-        ("finish", 0, c.finish.s),
+        ("finish", c.finish_road, c.finish.s),
     ] {
         let [a, b] = road_course::gate_ends(&r.scene, t, road, s);
         for i in 0..=200 {
@@ -821,38 +931,60 @@ fn the_fair_run_rules() {
 
 /// The finish at 110 km/h: observed every physics tick (3 cm apart) and every 0.2 s (a
 /// slow frame; the timer is fed once a frame, after the frame's physics): the finish is
-/// met once either way, at the same time within the step.
+/// met once, at the same time within the step, crossed either way along its street (the
+/// main road comes in from its south end, Via Giovanni Meli's way from its north end).
 #[test]
-fn the_finish_line_at_speed_per_tick_and_per_slow_frame() {
+fn the_finish_line_counts_either_way_per_tick_and_per_slow_frame() {
     let Some(r) = road() else { return };
     let c = resolved(&r);
     let course = road_course::course(&c, &r.terrain);
+    let t = &r.terrain;
     let v = 110.0 / 3.6;
-    let mut times = Vec::new();
-    for dt in [crate::sim::DT, 0.2] {
-        let mut run = Run::new(&course);
-        // Running, every split passed: put at the last split's far side.
-        run.phase = Phase::Running;
-        run.step = c.splits.len();
-        let ev = feed(
-            &mut run,
-            &course,
-            &drive(&r, c.finish.s + 60.0, c.finish.s - 60.0, v, dt, 0.0),
-        );
-        let fin: Vec<f64> = ev
-            .iter()
-            .filter_map(|e| match e {
-                Event::Finished { time, .. } => Some(*time),
-                _ => None,
+    let s = c.finish.s;
+    let len = t.samples(c.finish_road).last().unwrap().s;
+    // Along the street's centre line from `a` to `b` (stations).
+    let street = |a: f64, b: f64| -> Vec<[f64; 2]> {
+        let n = ((b - a).abs() / 0.5).ceil() as usize;
+        (0..=n)
+            .map(|i| {
+                t.road_point(c.finish_road, a + (b - a) * i as f64 / n as f64, 0.0)
+                    .0
             })
-            .collect();
-        assert_eq!(fin.len(), 1, "dt {dt}: {ev:?}");
-        assert_eq!(run.phase, Phase::Done);
-        times.push(fin[0]);
+            .collect()
+    };
+    // (Before the line: 40 m from the south, 15 m from the north, as far as the street
+    // goes.)
+    let north = (len - s).min(15.0);
+    for (way, pts, before) in [
+        ("north", street(s - 40.0, len), 40.0),
+        ("south", street(len, s - 40.0), len - s),
+    ] {
+        let mut times = Vec::new();
+        for dt in [crate::sim::DT, 0.2] {
+            let mut run = Run::new(&course);
+            // Running, every split passed: put at the last split's far side.
+            run.phase = Phase::Running;
+            run.step = c.splits.len();
+            let ev = feed(&mut run, &course, &along_path(&pts, v, dt, 0.0));
+            let fin: Vec<f64> = ev
+                .iter()
+                .filter_map(|e| match e {
+                    Event::Finished { time, .. } => Some(*time),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(fin.len(), 1, "{way}, dt {dt}: {ev:?}");
+            assert_eq!(run.phase, Phase::Done);
+            times.push(fin[0]);
+        }
+        // The line crossed inside the step.
+        assert!((times[0] - before / v).abs() < 0.05, "{way}: {times:?}");
+        assert!((times[0] - times[1]).abs() < 0.01, "{way}: {times:?}");
     }
-    // 60 m at 30.6 m/s, the line crossed inside the step either way.
-    assert!((times[0] - 60.0 / v).abs() < 0.05, "{times:?}");
-    assert!((times[0] - times[1]).abs() < 0.01, "{times:?}");
+    assert!(
+        north > 10.0,
+        "the line {north:.1} m from the street's north end"
+    );
 }
 
 /// The game's timer along the road (`course_run::step`), the car put along a path of
@@ -955,6 +1087,13 @@ impl<'a> Road<'a> {
         self.go(c.lead.join, c.station(m), v, -1.8);
     }
 
+    /// From the route's station `a` on to where way in `k` leaves it, then along the way
+    /// over the finish line, at `v`.
+    fn finish_by(&mut self, c: &Resolved, k: usize, a: f64, v: f64) {
+        self.go(a, c.ins[k].leave, v, -1.8);
+        self.go_path(&in_part(c, k), v);
+    }
+
     fn phase(&self) -> Option<Phase> {
         self.runs.run.as_ref().map(|r| r.1.phase)
     }
@@ -965,24 +1104,25 @@ impl<'a> Road<'a> {
 }
 
 /// The owner's drive (the drive recorder of the run that "did not find the finish line"):
-/// every split timed, then 1.1 km before the finish the car left the route on a side road
-/// that runs straight on where the route bends, up to 146 m from the route, stopped,
-/// turned and came back 30 s later. The run used to end without a word after 10 s off the
-/// route, and the finish line was then crossed with no run going. Now the run goes on,
-/// the panel says the car is off the route, and the finish is timed.
+/// every split timed, then the car left the route on a side road, up to 146 m from the
+/// route, stopped, turned and came back 30 s later. The run used to end without a word
+/// after 10 s off the route, and the finish line was then crossed with no run going. Now
+/// the run goes on, the panel says the car is off the route, and the finish is timed.
+/// (The owner turned off at Via Giovanni Meli, now a way in to the finish and in Cefalù,
+/// where any street will do: here the same drive 200 m before the fork, outside the
+/// towns, where it is off the route as before.)
 #[test]
 fn a_wrong_turn_near_the_finish_keeps_the_run() {
     let Some(r) = road() else { return };
     let c = resolved(&r);
     let dir = c.dir;
     let st = |m: f64| c.station(m);
-    // (Where the owner turned off: 1.07 km before the finish.)
-    let off_at = c.length() - 1_070.0;
+    let off_at = c.fork() - 200.0;
     let mut g = Road::armed(&r);
     g.run_to(&c, off_at, 40.0);
     assert_eq!(g.phase(), Some(Phase::Running));
     assert_eq!(g.runs.run.as_ref().unwrap().1.step, c.splits.len());
-    assert!(g.shown().contains("FINISH 1.1 km"), "{}", g.shown());
+    assert!(g.shown().contains("Cefalù"), "{}", g.shown());
     // Out to 146 m from the route over 8 s, 25 s there, back in 8 s.
     let s0 = st(off_at);
     for k in 0..=160 {
@@ -997,9 +1137,200 @@ fn a_wrong_turn_near_the_finish_keeps_the_run() {
         g.put(s0, -146.0 + 144.2 * k as f64 / 160.0, -dir);
     }
     assert!(!g.shown().contains("OFF THE ROUTE"), "{}", g.shown());
-    g.go(s0, c.finish.s + dir * 50.0, 30.0, -1.8);
+    g.finish_by(&c, 0, s0, 30.0);
     assert_eq!(g.phase(), Some(Phase::Done), "{}", g.shown());
     assert!(g.shown().contains("FINISH"), "{}", g.shown());
+}
+
+/// A run in the game's timer finishes by either way in: down the main road, or off the
+/// route at the fork down Via Giovanni Meli and through the old town. All the way the
+/// car is on the route (the readout never says it is off it), the distance to the finish
+/// counts down along the way taken, and the finish is timed with no split missed.
+#[test]
+fn a_run_finishes_by_either_way_in() {
+    let Some(r) = road() else { return };
+    let c = resolved(&r);
+    let last = c.splits.last().unwrap().m;
+    for k in 0..c.ins.len() {
+        let w = &c.ins[k];
+        let mut g = Road::armed(&r);
+        g.run_to(&c, last + 100.0, 40.0);
+        assert_eq!(g.runs.run.as_ref().unwrap().1.step, c.splits.len());
+        g.go(c.station(last + 100.0), w.leave, 30.0, -1.8);
+        let pts = in_part(&c, k);
+        let mut left = Vec::new();
+        let mut u = 0.0;
+        for o in along_path(&pts, 12.0, 0.05, 0.0) {
+            u += 12.0 * 0.05;
+            g.put_xy(o.pos, o.fwd);
+            if g.phase() != Some(Phase::Running) {
+                break;
+            }
+            let shown = g.shown();
+            assert!(!shown.contains("OFF THE ROUTE"), "by {}: {shown}", w.name);
+            if let Some(a) = g.runs.along {
+                left.push((u, c.finish.m - a));
+            }
+        }
+        assert_eq!(g.phase(), Some(Phase::Done), "by {}: {}", w.name, g.shown());
+        let run = &g.runs.run.as_ref().unwrap().1;
+        assert!(run.result.is_some(), "by {}: a finish time", w.name);
+        assert_eq!(
+            run.skipped(&g.runs.courses[0]),
+            0,
+            "by {}: no split missed",
+            w.name
+        );
+        // (Once off the route, the readout's distance is what is left of the way taken,
+        // within a few metres.)
+        let worst = left
+            .iter()
+            .filter(|(u, _)| (100.0..w.len - 50.0).contains(u))
+            .map(|(u, l)| (l - (w.len - u)).abs())
+            .fold(0.0, f64::max);
+        assert!(
+            worst < 30.0,
+            "by {}: {worst:.0} m off the way's own distance",
+            w.name
+        );
+        assert!(g.shown().contains("FINISH"), "by {}: {}", w.name, g.shown());
+        println!("by {}: {:.0} m from the route to the line", w.name, w.len);
+    }
+}
+
+/// A cut through a town (`road_course::TOWNS`): from the route into a side street of the
+/// town (both its ends in the town), to its far end, on to the point of the town's
+/// streets within 300 m that lies farthest from the course, then straight back to the
+/// route 200 m on. All the way the car is not called off
+/// the route though it goes farther than `OFF_ROUTE`, the run goes on, and the finish is
+/// timed with no split missed and no seconds added. (Outside the towns a turn off the
+/// route is said as before: `a_wrong_turn_near_the_finish_keeps_the_run`.)
+#[test]
+fn a_cut_through_a_town_finishes_the_run() {
+    let Some(r) = road() else { return };
+    let c = resolved(&r);
+    let t = &r.terrain;
+    let turn = c.along(c.ins[0].leave);
+    let driven: Vec<usize> = c
+        .lead
+        .roads
+        .iter()
+        .chain(c.ins.iter().flat_map(|w| &w.roads))
+        .copied()
+        .collect();
+    for (town, span, _) in c.towns.clone() {
+        // The side street: an end within 15 m of the route, on the route's stretch in
+        // the town past the climb, every point of it in the town; the one reaching
+        // farthest from the course.
+        let mut best: Option<(usize, bool, f64, f64)> = None;
+        for (k, road) in r.scene.roads.iter().enumerate().skip(1) {
+            let ss = &road.samples;
+            if driven.contains(&k) || ss.len() < 2 {
+                continue;
+            }
+            if !ss.iter().all(|q| c.town_at(t, q.p) == Some(town)) {
+                continue;
+            }
+            for from_end in [false, true] {
+                let e = if from_end {
+                    ss[ss.len() - 1].p
+                } else {
+                    ss[0].p
+                };
+                let Some((s, d, _)) = t.nearest_on(0, e[0], e[1]) else {
+                    continue;
+                };
+                let m = c.along(s);
+                if d.abs() > 15.0
+                    || m < c.lead.len + 10.0
+                    || m < span[0]
+                    || m > span[1].min(turn) - 30.0
+                {
+                    continue;
+                }
+                let far = ss
+                    .iter()
+                    .filter_map(|q| c.locate(t, q.p))
+                    .map(|(_, d)| d)
+                    .fold(0.0, f64::max);
+                if best.is_none_or(|b| far > b.3) {
+                    best = Some((k, from_end, m, far));
+                }
+            }
+        }
+        let (k, from_end, m, _) = best.expect("a side street in the town");
+        let mut cut: Vec<[f64; 2]> = r.scene.roads[k].samples.iter().map(|q| q.p).collect();
+        if from_end {
+            cut.reverse();
+        }
+        // (The town's farthest street point near the mouth, inside its reach.)
+        let mouth = cut[0];
+        let (far_p, far) = r
+            .scene
+            .roads
+            .iter()
+            .skip(1)
+            .flat_map(|rd| rd.samples.iter().step_by(4))
+            .filter(|q| (q.p[0] - mouth[0]).hypot(q.p[1] - mouth[1]) < 300.0)
+            .filter(|q| c.town_at(t, q.p) == Some(town))
+            .filter_map(|q| c.locate(t, q.p).map(|(_, d)| (q.p, d)))
+            .filter(|(_, d)| *d < road_course::TOWN_REACH - 20.0)
+            .max_by(|a, b| a.1.total_cmp(&b.1))
+            .unwrap();
+        println!(
+            "{town}: the cut by {} (road {k}) at km {:.2}, out to {far:.0} m from the course",
+            r.scene.roads[k].name,
+            m / 1000.0
+        );
+        assert!(far > road_course::OFF_ROUTE, "{town}: a cut off the route");
+        cut.push(far_p);
+        let back = (m + 200.0).min(turn - 10.0);
+        cut.push(t.road_point(0, c.station(back), -1.8).0);
+        let mut g = Road::armed(&r);
+        g.run_to(&c, m, 30.0);
+        assert_eq!(g.phase(), Some(Phase::Running));
+        for o in along_path(&cut, 10.0, 0.05, 0.0) {
+            g.put_xy(o.pos, o.fwd);
+            let shown = g.shown();
+            assert!(!shown.contains("OFF THE ROUTE"), "{town}: {shown}");
+            assert_eq!(g.phase(), Some(Phase::Running), "{town}: {shown}");
+        }
+        g.finish_by(&c, 0, c.station(back), 30.0);
+        assert_eq!(g.phase(), Some(Phase::Done), "{town}: {}", g.shown());
+        let run = &g.runs.run.as_ref().unwrap().1;
+        assert!(run.result.is_some(), "{town}: a finish time");
+        assert_eq!(
+            run.skipped(&g.runs.courses[0]),
+            0,
+            "{town}: no split missed"
+        );
+        assert_eq!(run.total(), run.clock(), "{town}: no seconds added");
+    }
+}
+
+/// The towns' stretches: Castel di Tusa from the start to where its houses along the
+/// route end, Cefalù from the fork to the finish; no split in either (Camping Lo Scoglio,
+/// the first, is past Castel di Tusa's).
+#[test]
+fn no_split_in_a_town() {
+    let Some(r) = road() else { return };
+    let c = resolved(&r);
+    for (n, m, reach) in &c.towns {
+        println!(
+            "{n}: km {:.2} to {:.2}, {reach:.0} m either side",
+            m[0] / 1000.0,
+            m[1] / 1000.0
+        );
+        for p in &c.splits {
+            assert!(!(m[0]..=m[1]).contains(&p.m), "{} in {n}", p.name);
+        }
+    }
+    assert_eq!(c.towns[0].0, "Castel di Tusa");
+    assert!(
+        c.towns[0].1[1] < c.splits[0].m,
+        "Camping Lo Scoglio past Castel di Tusa"
+    );
+    assert!((c.towns[1].1[0] - c.fork()).abs() < 1e-9);
 }
 
 /// Across the start line, back over it and across again: the clock keeps the first
@@ -1022,7 +1353,7 @@ fn rolling_back_over_lines_and_turning_round_before_the_finish() {
     assert_eq!(g.runs.run.as_ref().unwrap().1.step, c.splits.len());
     // Turned round: 150 m east (over the last split's line backwards), then west again.
     g.go(st(last + 100.0), st(last - 50.0), 12.0, 1.8);
-    g.go(st(last - 50.0), st(c.length() + 40.0), 30.0, -1.8);
+    g.finish_by(&c, 0, st(last - 50.0), 30.0);
     assert_eq!(g.phase(), Some(Phase::Done), "{}", g.shown());
     let n = g
         .runs
@@ -1058,7 +1389,7 @@ fn a_reset_keeps_the_clock_and_a_teleport_ends_the_run_with_a_word() {
     assert!((a - 5_000.0).abs() < course_run::RESET_ALONG, "{a}");
     g.put(st(5_000.0), -1.8, c.dir);
     assert_eq!(g.phase(), Some(Phase::Running), "{}", g.shown());
-    g.go(st(5_000.0), st(c.length() + 30.0), 45.0, -1.8);
+    g.finish_by(&c, 0, st(5_000.0), 45.0);
     assert_eq!(g.phase(), Some(Phase::Done), "{}", g.shown());
     // A new run, then the car moved along the road: ended, and said.
     let mut g = Road::armed(&r);
@@ -1205,10 +1536,11 @@ fn replay_a_drive_recording() {
     }
 }
 
-/// The route hints: the side roads meeting the route between the start and the finish
-/// are found from the scene's roads, each with a row of cones across it, none of them on
-/// the route's own formation; the street the owner took by mistake 1.1 km before the
-/// finish (Via Giovanni Meli, straight on where the route bends) is among them.
+/// The route hints: the side roads meeting the route between the start and where the
+/// course's way in leaves it are found from the scene's roads, each with a row of cones
+/// across it, none of them on the route's own formation; none across a street of either
+/// way in (Via Giovanni Meli, straight on where the route bends, is the other way in: it
+/// stays open), and no cone on those streets' formation.
 #[test]
 fn route_hints_close_the_side_roads() {
     let Some(r) = road() else { return };
@@ -1230,7 +1562,7 @@ fn route_hints_close_the_side_roads() {
             m.road
         );
     }
-    assert!(c.mouths.len() > 20, "{}", c.mouths.len());
+    assert!(c.mouths.len() > 12, "{}", c.mouths.len());
     for m in &c.mouths {
         assert!((0.0..=c.length()).contains(&m.m));
         for p in &m.cones {
@@ -1261,13 +1593,38 @@ fn route_hints_close_the_side_roads() {
             );
         }
     }
+    for w in &c.ins {
+        for m in &c.mouths {
+            assert!(
+                !w.roads.contains(&m.road),
+                "{} closed: on the way in by {}",
+                m.name,
+                w.name
+            );
+        }
+        for (road, a, b) in &w.legs {
+            let (lo, hi) = (a.min(*b), a.max(*b));
+            for p in c.mouths.iter().flat_map(|m| &m.cones) {
+                let Some((s, d, _)) = t.nearest_on(*road, p[0], p[1]) else {
+                    continue;
+                };
+                if s < lo || s > hi {
+                    continue;
+                }
+                let smp = road_course::sample_on(t, *road, s);
+                let k = (d > 0.0) as usize;
+                assert!(
+                    d.abs() > smp.hw[k],
+                    "a cone at {p:?} on {} (the way in by {})",
+                    r.scene.roads[*road].name,
+                    w.name
+                );
+            }
+        }
+    }
     assert!(
-        c.mouths
-            .iter()
-            // (0.92 to 1.22 km before the finish.)
-            .any(|m| m.name == "Via Giovanni Meli"
-                && (c.length() - 1_220.0..c.length() - 920.0).contains(&m.m)),
-        "the wrong turn near the finish"
+        !c.mouths.iter().any(|m| m.name == "Via Giovanni Meli"),
+        "Via Giovanni Meli open"
     );
 }
 
@@ -1284,7 +1641,7 @@ fn hint_cones_only_while_the_clock_goes() {
     g.climb(&c, -c.lead.at_line, 50.0, 20.0);
     assert_eq!(g.sim.hint_cones.len(), n);
     g.climb(&c, 50.0, c.lead.len, 45.0);
-    g.go(c.lead.join, st(c.length() + 30.0), 45.0, -1.8);
+    g.finish_by(&c, 0, c.lead.join, 45.0);
     assert_eq!(g.phase(), Some(Phase::Done));
     assert!(g.sim.hint_cones.is_empty(), "taken in at the finish");
     let mut g = Road::armed(&r);
@@ -1377,7 +1734,7 @@ fn going_round_a_split_adds_no_seconds_to_the_coast_clock() {
         assert_eq!((run.phase, run.step), (Phase::Running, 2), "{}", g.shown());
         assert_eq!(run.total(), run.clock(), "no penalty seconds");
     }
-    g.go(st(m2 + 50.0), st(c.finish.m + 30.0), 40.0, -1.8);
+    g.finish_by(&c, 0, st(m2 + 50.0), 40.0);
     assert_eq!(g.phase(), Some(Phase::Done), "{}", g.shown());
     let shown = g.shown();
     let clock = crate::courses::clock_text(g.runs.run.as_ref().unwrap().1.clock());
