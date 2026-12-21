@@ -511,7 +511,8 @@ pub fn cut_in(whole: &Scene, cell: Cell, area: &str, bake: u64, m: f64, gm: f64)
         buildings: whole.buildings.iter().filter(|b| o.meets(b.pts.iter().copied(), m)).cloned().collect(),
         walls: whole.walls.iter().filter(|w| o.meets(w.pts.iter().copied(), m)).cloned().collect(),
         props: whole.props.iter().filter(|p| o.near(p.p[0], p.p[2], m)).cloned().collect(),
-        scenery: whole.scenery.iter().filter(|s| o.meets(s.pts.iter().map(|p| [p[0], p[2]]).chain(s.ends.into_iter().flatten()), m)).cloned().collect(),
+        // (by its points: `ends` are directions, not places)
+        scenery: whole.scenery.iter().filter(|s| o.meets(s.pts.iter().map(|p| [p[0], p[2]]), m)).cloned().collect(),
         bridge_groups,
         places: Vec::new(),
         panorama: Dense::default(),

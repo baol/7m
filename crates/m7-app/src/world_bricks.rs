@@ -1865,7 +1865,7 @@ mod tests {
                     .scenery
                     .iter()
                     .filter(|o| {
-                        let pts = || o.pts.iter().map(|p| [p[0], p[2]]).chain(o.ends.into_iter().flatten());
+                        let pts = || o.pts.iter().map(|p| [p[0], p[2]]);
                         world::meets_cell(&fb, c, pts(), BRICK_MARGIN) && world::meets_cell(&fb, n, pts(), BRICK_MARGIN)
                     })
                     .map(|o| format!("kind {} first ({:.3}, {:.3}, {:.3}) last ({:.3}, {:.3}) {} points, half {:.3} m, height {:.3} m, ends {:?}", o.kind, o.pts[0][0], o.pts[0][1], o.pts[0][2], o.pts[o.pts.len() - 1][0], o.pts[o.pts.len() - 1][2], o.pts.len(), o.half, o.height, o.ends))
@@ -2093,6 +2093,23 @@ mod tests {
 
     /// A brick places parked vehicles at the kerbs of its streets, the same ones each time,
     /// and they are in its pictures, in place, at both geometries, far from the frame's
+    /// A deck with skewed ends far from the frame's centre is cut into the bricks it lies
+    /// near and no other (its ends' directions are not places).
+    #[test]
+    fn a_skewed_deck_lands_only_where_it_lies() {
+        let (ta, qa, _) = two_places();
+        let (road0, _, f) = made_up_area(ta, qa, 1024.0, false, (qa, [1.0, 0.0], 1e6));
+        let mut whole = road0.scene.clone();
+        let s = 0.3f64.hypot(0.95);
+        whole.scenery.push(m7_scene::format::Scenery { kind: m7_scene::format::scenery::RAIL_GIRDER, pts: vec![[qa[0], 10.0, qa[1]], [qa[0] + 20.0, 10.0, qa[1] + 6.0]], half: 3.0, height: 0.6, ends: Some([[-0.3 / s, -0.95 / s]; 2]) });
+        let far = [0.5 * qa[0], 0.5 * qa[1]];
+        assert!(qa[0].hypot(qa[1]) > 20_000.0, "the deck {qa:?} near the frame's centre: no test");
+        let holds = |c: Cell| world::cut_in(&whole, c, "", 0, BRICK_MARGIN, BRICK_GROUND_MARGIN).scenery.iter().any(|o| o.kind == m7_scene::format::scenery::RAIL_GIRDER);
+        assert!(holds(f.cell(qa[0], qa[1], BRICK_LEVEL)), "the deck's own brick");
+        let between = f.cell(far[0], far[1], BRICK_LEVEL);
+        assert!(!holds(between), "brick {} halfway to the frame's centre holds the deck", between.token());
+    }
+
     /// centre (the cars' meshes drawn from the build origin as the rest).
     #[test]
     fn parked_vehicles_placed_by_the_brick_and_drawn_in_place_far_from_the_frame_centre() {

@@ -442,7 +442,7 @@ pub(super) fn border(f: &S2Frame, c: Cell, mine: &Held, n: Cell, theirs: &Held) 
     count(apart(islands(x).into_iter(), islands(y).into_iter()));
     let paint = |s: &Held| s.scene.paint.iter().filter(|o| meets(&mut o.pts.iter().copied(), m)).map(|o| format!("{o:?}")).collect::<Vec<_>>();
     count(apart(paint(x).into_iter(), paint(y).into_iter()));
-    let scenery = |s: &Held| s.scene.scenery.iter().filter(|o| meets(&mut o.pts.iter().map(|p| [p[0], p[2]]).chain(o.ends.into_iter().flatten()), m)).map(|o| format!("{o:?}")).collect::<Vec<_>>();
+    let scenery = |s: &Held| s.scene.scenery.iter().filter(|o| meets(&mut o.pts.iter().map(|p| [p[0], p[2]]), m)).map(|o| format!("{o:?}")).collect::<Vec<_>>();
     count(apart(scenery(x).into_iter(), scenery(y).into_iter()));
     b
 }
