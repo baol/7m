@@ -8,6 +8,10 @@
   road's start at Lampare.
 - A gold arrow at the edge of the screen points to the nearest starts out of view, with
   their names and distances (only within 100 m of a start, not during a run).
+- The hatchback 4x4 no longer freezes with a physics fault after a hard fall (off the
+  rock cliff on the Busa, say): its rear bump rubbers and droop limit act on the leaf
+  springs' line over the axle, no longer on the dampers, which barely move when the axle
+  swings far up or down. Ordinary driving is unchanged.
 - The status line is rearranged: it names the car, then its engine, what the car
   carries that matters while driving it (gearbox assist, tyres, roof, the 4x4 lever, from
   the car's own list), the input, **aids ON / OFF**, and **changed:** when setup values,

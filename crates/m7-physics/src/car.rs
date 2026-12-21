@@ -257,7 +257,7 @@ impl SpringInst {
     fn rate(&self, p: &CarParams) -> f64 {
         match self.law {
             UnitLaw::CoilOver => p.coilover(self.axle).rate,
-            UnitLaw::Damper => 0.0,
+            UnitLaw::Damper | UnitLaw::DamperBare | UnitLaw::Stops => 0.0,
             UnitLaw::Leaf { rate, .. } => rate,
             UnitLaw::Spring => p.coilover(self.axle).rate,
             UnitLaw::Torsion { rate, .. } => rate / self.r0.norm_squared(),
@@ -1282,6 +1282,8 @@ impl Model {
             let f = match sp.law {
                 UnitLaw::CoilOver => p.coilover(sp.axle).force(sp.free_length, sp.design_length, len, ldot),
                 UnitLaw::Damper => p.coilover(sp.axle).damper_force(sp.design_length, len, ldot),
+                UnitLaw::DamperBare => p.coilover(sp.axle).damping_force(ldot),
+                UnitLaw::Stops => p.coilover(sp.axle).stops_force(sp.design_length, len),
                 UnitLaw::Leaf { rate, friction, v0 } => {
                     // Inter-leaf friction: Coulomb, proportional to the leaf's load,
                     // regularised over v0 (it only ever opposes the motion).
@@ -1840,7 +1842,7 @@ impl Car {
                     law: m.law,
                     r0,
                 };
-                if m.law == UnitLaw::Damper {
+                if matches!(m.law, UnitLaw::Damper | UnitLaw::DamperBare | UnitLaw::Stops) {
                     dampers.push(inst);
                 } else {
                     mains.push((w, inst));
@@ -2551,7 +2553,8 @@ impl Car {
     /// links (lower front, lower rear, upper front, upper rear, tie rod), FR links, de Dion
     /// links (A-frame left, A-frame right, radius arm left, radius arm right)), then the
     /// spring/damper units (each wheel's load-carrying unit FL, FR, RL, RR, then separate
-    /// dampers; top first).
+    /// dampers; top first). The stops on a leaf's line are not drawn: they share the
+    /// leaf's.
     pub fn links(&self, out: &mut Vec<(Point3<f64>, Point3<f64>)>) {
         let (k, e, ppos) = self.current_kinematics();
         let pose = self.chassis_pose();
@@ -2568,6 +2571,9 @@ impl Car {
             }
         }
         for sp in &self.model.springs[..self.model.n_springs] {
+            if sp.law == UnitLaw::Stops {
+                continue;
+            }
             let kin = &k[sp.asm];
             let top = match sp.second {
                 None => Point3::from(ppos[sp.pickup]),
@@ -2941,13 +2947,16 @@ impl Car {
             let co = p.coilover(sp.axle);
             e += match sp.law {
                 UnitLaw::CoilOver => 0.5 * co.rate * (sp.free_length - len).max(0.0).powi(2),
-                UnitLaw::Damper => 0.0,
+                UnitLaw::Damper | UnitLaw::DamperBare | UnitLaw::Stops => 0.0,
                 UnitLaw::Leaf { rate, .. } => 0.5 * rate * (sp.free_length - len).powi(2),
                 UnitLaw::Spring => 0.5 * co.rate * (sp.free_length - len).max(0.0).powi(2),
                 UnitLaw::Torsion { .. } => 0.0,
             };
-            if matches!(sp.law, UnitLaw::CoilOver | UnitLaw::Damper) {
-                e += stop(co.bump_rate, (sp.design_length - co.bump_gap) - len) + stop(co.droop_rate, len - (sp.design_length + co.droop_gap));
+            match sp.law {
+                UnitLaw::CoilOver | UnitLaw::Damper | UnitLaw::Stops => {
+                    e += stop(co.bump_rate, (sp.design_length - co.bump_gap) - len) + stop(co.droop_rate, len - (sp.design_length + co.droop_gap));
+                }
+                _ => {}
             }
         }
         for arb in m.arbs.iter().flatten() {
