@@ -850,7 +850,7 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
                 network::Fate::Joined { line, name } => {
                     format!("built in the line of ways {line:?} ({name})")
                 }
-                f => format!("left out: {}", f.reason().unwrap_or("")),
+                f => format!("left out: {}", f.reason().unwrap_or_default()),
             };
             report.push(format!(
                 "  {} {:?} ({:.1} m at {:.0}, {:.0}): {what}",

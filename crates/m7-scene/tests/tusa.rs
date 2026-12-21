@@ -1717,3 +1717,51 @@ fn via_turrisi_reaches_the_coast_road() {
         "Via Turrisi meets the coast road {step:.2} m off its level"
     );
 }
+
+/// Every one-way ribbon runs in its direction of travel: its stations grow the way the
+/// traffic goes on each of its OpenStreetMap ways (`oneway=yes` along the way's nodes,
+/// `-1` against them). Checked on the points of each way that lie on the ribbon's centre
+/// line (a way cut at the reach or joined to another keeps those). Skipped without the
+/// map data (`data/tusa-cefalu`, not in the repository).
+#[test]
+fn one_way_ribbons_run_with_the_traffic() {
+    let Some((scene, t)) = scene() else { return };
+    let dir = root().join("data/tusa-cefalu");
+    if !dir.join("osm.json").exists() {
+        eprintln!("{} has no map data: one-way check skipped", dir.display());
+        return;
+    }
+    let frame = m7_scene::geo::LocalFrame::utm(scene.origin_utm, scene.zone);
+    let ways = m7_scene::bake::input::read_osm(&dir, &frame).expect("the map");
+    let mut checked = 0;
+    let mut wrong = Vec::new();
+    for (ri, road) in scene.roads.iter().enumerate().filter(|(_, r)| r.oneway) {
+        for id in &road.osm {
+            let Some(w) = ways.iter().find(|w| w.id == *id) else { continue };
+            let sign = match w.tag("oneway") {
+                Some("yes" | "1" | "true") => 1.0,
+                Some("-1" | "reverse") => -1.0,
+                _ => continue,
+            };
+            // The way's points on the ribbon's centre line, in the way's order: stations.
+            let on: Vec<f64> = w
+                .pts
+                .iter()
+                .filter_map(|p| t.nearest_on(ri, p[0], p[1]))
+                .filter(|&(_, d, _)| d.abs() < 1.0)
+                .map(|(s, _, _)| s)
+                .collect();
+            let (Some(a), Some(b)) = (on.first(), on.last()) else { continue };
+            if (b - a).abs() < 2.0 {
+                continue;
+            }
+            checked += 1;
+            if (b - a) * sign < 0.0 {
+                wrong.push(format!("{} (ribbon {ri}, way {id}): {a:.0} to {b:.0}", road.name));
+            }
+        }
+    }
+    eprintln!("one-way ribbons: {checked} ways checked");
+    assert!(checked > 10, "too few one-way ways checked: {checked}");
+    assert!(wrong.is_empty(), "against the traffic: {wrong:#?}");
+}

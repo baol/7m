@@ -3,8 +3,8 @@
 ## Unreleased
 
 - The coast road's timed run starts at the restaurant by the sea at Lampare: the start
-  box stands on the forecourt in front of it. The start line and its gate are where Via
-  Cesare Battisti's loop turns inland. The run climbs the village's streets (Via Cesare
+  box stands on the forecourt in front of it. The start line and its gate cross Via
+  Cesare Battisti's loop where it leaves the forecourt between two houses. The run climbs the village's streets (Via Cesare
   Battisti, the street above the beach and Via Turrisi) to the SS113, then goes on to
   Cefalù as before. The run is 23.2 km, the climb's 0.54 km included; the readout counts
   the climb and does not call it off the route. The gates' posts are slimmer (120 mm)

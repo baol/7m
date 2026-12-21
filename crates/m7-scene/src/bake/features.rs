@@ -3253,6 +3253,33 @@ mod tests {
         assert!((bs[0].foot - 10.0).abs() < 0.05 && (bs[0].floor - 10.0).abs() < 0.05);
     }
 
+    /// A footprint 0.5 m from a junction patch's paving: inside a drivable area a house
+    /// may stand at the paved edge, so it is kept; outside one it keeps clear of the
+    /// patch's 1 m verge, so it is left out.
+    #[test]
+    fn a_house_at_a_patch_paving_is_kept_only_in_a_drivable_area() {
+        let mut s = scene();
+        // A patch 40 m square at (20..60, -60..-20), paved within 8 m of its middle.
+        let (n, cell) = (81, 0.5);
+        let sdf: Vec<f32> = (0..n * n)
+            .map(|k| {
+                let (x, z) = (20.0 + cell * (k % n) as f64, -60.0 + cell * (k / n) as f64);
+                ((x - 40.0).hypot(z + 40.0) - 8.0) as f32
+            })
+            .collect();
+        let mut p = crate::format::Patch { x0: 20.0, z0: -60.0, cell, nx: n, nz: n, h: vec![10.0; n * n], sdf, blend: 3.0, kerb: vec![0.0; n * n] };
+        p.quantise();
+        s.patches.push(p);
+        let t = SceneTerrain::new(&s);
+        assert!(t.patch_sdf(48.5, -40.0).is_some_and(|(_, d)| (d - 0.5).abs() < 0.06));
+        // Its near side 0.5 m from the paving's edge at (48, -40).
+        let house = || way(1, &[("building", "yes")], &ring(&[[48.5, -41.0], [54.5, -41.0], [54.5, -39.0], [48.5, -39.0]]));
+        let (bs, rep) = buildings(&[house()], &t, None, &|_| true, &[]);
+        assert_eq!(bs.len(), 1, "kept in a drivable area: {rep:?}");
+        let (bs, rep) = buildings(&[house()], &t, None, &|_| false, &[]);
+        assert!(bs.is_empty(), "kept clear outside one: {rep:?}");
+    }
+
     #[test]
     fn walls_are_draped_with_short_segments() {
         let s = scene();

@@ -769,12 +769,26 @@ pub enum Fate {
 
 impl Fate {
     /// Why it is not built, in words; None when it is.
-    pub fn reason(&self) -> Option<&'static str> {
+    pub fn reason(&self) -> Option<String> {
         match self {
             Fate::Joined { .. } => None,
-            Fate::Stub => Some("a stub: one end meets no other road"),
-            Fate::Alone => Some("no line of 10 m or more it could continue ends where it does"),
+            Fate::Stub => Some("a stub: one end meets no other road".into()),
+            Fate::Alone => Some(format!("no line of {MIN_LINE} m or more it could continue ends where it does")),
         }
+    }
+}
+
+/// Whether a line is built whole as a way named in the spec: every edge of it is of a
+/// named way (`named_edge`), the short pieces joined to it left out (`in_short`: a piece
+/// finishing a named street does not make it a line cut at the reach, and a piece
+/// finishing an unnamed one does not make it named); a line of short pieces only is
+/// judged by them all.
+fn named_whole(edges: &[usize], in_short: &[bool], named_edge: impl Fn(usize) -> bool) -> bool {
+    let own: Vec<usize> = edges.iter().copied().filter(|&e| !in_short[e]).collect();
+    if own.is_empty() {
+        edges.iter().all(|&e| named_edge(e))
+    } else {
+        own.into_iter().all(named_edge)
     }
 }
 
@@ -1220,7 +1234,8 @@ pub fn links(
         // Along the line, the inside of an area costs nothing.
         let cost_end = d_start + segs.iter().filter(|s| !free[s.0]).map(|s| s.2 - s.1).sum::<f64>();
         // (a way named in the spec is built whole)
-        let named_chain = segs.iter().all(|s| named[net.edges[s.0].way]);
+        let seg_edges: Vec<usize> = segs.iter().map(|s| s.0).collect();
+        let named_chain = named_whole(&seg_edges, &in_short, |e| named[net.edges[e].way]);
         if cost_end > reach && !named_chain {
             let mut c = reach - d_start;
             if segs.iter().any(|s| free[s.0]) {
@@ -1360,7 +1375,9 @@ mod tests {
     /// 9.9 m, below the node where Via Medici leaves it): the short piece is built as the
     /// end of the street's own line, which reaches the route. A short stub ending at no
     /// other road, and a short piece only a line of the other one-way kind meets, stay out
-    /// with their reasons; every short piece is accounted for.
+    /// with their reasons; every short piece is accounted for. A piece is never joined
+    /// across the route, a host of its own name wins over a longer one, and a line takes
+    /// its class from its own street, not from a piece starting it.
     #[test]
     fn a_short_piece_finishing_a_street_is_built() {
         let two = [("highway", "residential"), ("name", "Via Medici")];
@@ -1377,7 +1394,9 @@ mod tests {
                     [-100.0, 0.0],
                     [50.0, 0.0],
                     [150.0, 0.0],
+                    [200.0, 0.0],
                     [250.0, 0.0],
+                    [280.0, 0.0],
                     [400.0, 0.0],
                 ],
             ),
@@ -1424,11 +1443,7 @@ mod tests {
             // where a two-way street leaves it: the line keeps its street's name and lanes
             way(
                 20,
-                &[
-                    ("highway", "residential"),
-                    ("oneway", "yes"),
-                    ("lanes", "2"),
-                ],
+                &[("highway", "service"), ("oneway", "yes"), ("lanes", "2")],
                 &[[250.0, 0.0], [250.0, 6.0]],
             ),
             way(
@@ -1444,6 +1459,40 @@ mod tests {
                 22,
                 &[("highway", "residential")],
                 &[[250.0, 6.0], [220.0, 40.0]],
+            ),
+            // a street from the route north, and an 8 m piece of its name going on south
+            // of the route to a one-way road: not joined to it across the route
+            way(
+                30,
+                &[("highway", "tertiary"), ("name", "Via Nord")],
+                &[[280.0, 0.0], [280.0, 60.0]],
+            ),
+            way(
+                31,
+                &[("highway", "tertiary"), ("name", "Via Nord")],
+                &[[280.0, 0.0], [280.0, -8.0]],
+            ),
+            way(
+                32,
+                &[("highway", "tertiary"), ("oneway", "yes")],
+                &[[280.0, -8.0], [320.0, -8.0], [320.0, -30.0]],
+            ),
+            // an 8 m piece from the route to where its own short street and a longer
+            // street of another name leave: joined to its own street
+            way(
+                40,
+                &[("highway", "residential"), ("name", "Via Corta")],
+                &[[200.0, 0.0], [200.0, 8.0]],
+            ),
+            way(
+                41,
+                &[("highway", "residential"), ("name", "Via Corta")],
+                &[[200.0, 8.0], [200.0, 30.0]],
+            ),
+            way(
+                42,
+                &[("highway", "residential"), ("name", "Via Larga")],
+                &[[200.0, 8.0], [160.0, 8.0], [160.0, 90.0]],
             ),
         ];
         let (route, _) = route(&ways, "SS1", &[]).unwrap();
@@ -1480,13 +1529,31 @@ mod tests {
         );
         assert_eq!(fate(13), Some(Fate::Stub));
         assert_eq!(fate(15), Some(Fate::Alone));
-        assert_eq!(short.len(), 4, "{short:?}");
+        assert_eq!(fate(31), Some(Fate::Alone), "never joined across the route");
+        assert!(
+            lines.iter().all(|l| !l.ways.contains(&31)),
+            "{:?}",
+            lines.iter().map(|l| &l.ways).collect::<Vec<_>>()
+        );
+        assert_eq!(
+            fate(40),
+            Some(Fate::Joined {
+                line: vec![40, 41],
+                name: "Via Corta".into()
+            }),
+            "its own street, not the longer Via Larga"
+        );
+        assert_eq!(short.len(), 6, "{short:?}");
         let lunga = lines
             .iter()
             .find(|l| l.ways.contains(&20))
             .expect("way 20 built");
         assert_eq!(lunga.ways, vec![20, 21]);
-        assert_eq!((lunga.name.as_str(), lunga.lanes), ("Via Lunga", 1));
+        assert_eq!(
+            (lunga.name.as_str(), lunga.lanes, lunga.class.as_str()),
+            ("Via Lunga", 1, "residential"),
+            "the street's own name, lanes and class, not the service piece's"
+        );
         // Every short piece is in a line or left out for a stated reason.
         let built: Vec<u64> = lines.iter().flat_map(|l| l.ways.iter().copied()).collect();
         for p in &short {
@@ -1496,6 +1563,21 @@ mod tests {
                 "{p:?}"
             );
         }
+    }
+
+    /// A line is built whole as a named way by its own edges: a short piece joined to it
+    /// changes nothing either way.
+    #[test]
+    fn a_short_piece_does_not_decide_whether_a_line_is_named() {
+        // Edges 0 and 1 of a named way, 2 an unnamed short piece, 3 a named short piece.
+        let named = |e: usize| e == 0 || e == 1 || e == 3;
+        let in_short = [false, false, true, true, false];
+        assert!(named_whole(&[0, 1], &in_short, named));
+        assert!(named_whole(&[2, 0, 1], &in_short, named), "an unnamed piece finishing a named street");
+        assert!(!named_whole(&[4, 3], &in_short, named), "a named piece finishing an unnamed street");
+        assert!(!named_whole(&[0, 4], &in_short, named));
+        assert!(named_whole(&[3], &in_short, named) && !named_whole(&[2], &in_short, named), "short pieces alone");
+        assert!(Fate::Alone.reason().unwrap().contains(&format!("{MIN_LINE} m")));
     }
 
     /// Two one-way streets that both leave a node (and meet nothing else there) are two

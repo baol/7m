@@ -15,7 +15,7 @@
 //! scene file does not know, and a post hit would end a run that the timing line
 //! already judges).
 
-use crate::road_course::{post_offsets, sample_on, RESTAURANT_START};
+use crate::road_course::{post_offsets, sample_on, POST_HALF};
 use crate::road_view::{Tiles, PAINT_LIFT};
 use crate::scene::RoadScene;
 use bevy::prelude::*;
@@ -37,6 +37,9 @@ pub struct Mark {
     pub road: usize,
     pub s: f64,
     pub kind: Kind,
+    /// Its gate's posts' offsets from the centre line (`post_offsets`; none drawn at a
+    /// split).
+    pub posts: [f64; 2],
 }
 
 /// The painted band's depth along the road [m] (a choice: a wide band that reads at
@@ -82,6 +85,7 @@ pub const BOX_LINE: f64 = 0.3;
 /// The course's lines and start box in this scene (none off the coast road's scene),
 /// found once per scene.
 pub fn marks(road: &RoadScene) -> Arc<Drawn> {
+    let road_scene = road;
     static CACHE: Mutex<Vec<(usize, Arc<Drawn>)>> = Mutex::new(Vec::new());
     let key = Arc::as_ptr(&road.terrain) as usize;
     if let Some((_, v)) = CACHE.lock().unwrap().iter().find(|(k, _)| *k == key) {
@@ -90,22 +94,18 @@ pub fn marks(road: &RoadScene) -> Arc<Drawn> {
     let v = Arc::new(
         match crate::road_course::resolve(&road.scene, &road.terrain) {
             Ok(r) => Drawn {
-                marks: std::iter::once(Mark {
-                    road: r.lead.roads[0],
-                    s: r.start.s,
-                    kind: Kind::Start,
-                })
-                .chain(r.splits.iter().map(|p| Mark {
-                    road: 0,
-                    s: p.s,
-                    kind: Kind::Split,
-                }))
-                .chain([Mark {
-                    road: 0,
-                    s: r.finish.s,
-                    kind: Kind::Finish,
-                }])
-                .collect(),
+                marks: {
+                    let mark = |road: usize, s: f64, kind: Kind| Mark {
+                        road,
+                        s,
+                        kind,
+                        posts: post_offsets(&road_scene.scene, &road_scene.terrain, road, s),
+                    };
+                    std::iter::once(mark(r.lead.roads[0], r.start.s, Kind::Start))
+                        .chain(r.splits.iter().map(|p| mark(0, p.s, Kind::Split)))
+                        .chain([mark(0, r.finish.s, Kind::Finish)])
+                        .collect()
+                },
                 start_box: Some(start_box(&road.scene, &road.terrain, &r)),
             },
             Err(_) => Drawn::default(),
@@ -152,9 +152,9 @@ fn ground_y(t: &SceneTerrain, p: [f64; 2]) -> f64 {
 
 /// The lowest edge of a gate's banner (world y): `HEADROOM` over the highest point of the
 /// formation between the posts.
-pub fn banner_bottom(t: &SceneTerrain, road: usize, s: f64) -> f64 {
+pub fn banner_bottom(t: &SceneTerrain, road: usize, s: f64, posts: [f64; 2]) -> f64 {
     let smp = sample_on(t, road, s);
-    let [l, r] = post_offsets(t, road, s);
+    let [l, r] = posts;
     let n = ((r - l) / 0.5).ceil() as usize;
     (0..=n)
         .map(|i| {
@@ -290,12 +290,12 @@ fn box_sides(tiles: &mut Tiles, t: &SceneTerrain, b: &StartBox) {
     }
 }
 
-/// Two posts beyond the verges and the banner between them.
+/// Two slim posts on the pavements (`post_offsets`) and the banner between them.
 fn gate(tiles: &mut Tiles, t: &SceneTerrain, m: &Mark) {
     let smp = sample_on(t, m.road, m.s);
     let (p, n) = (smp.p, smp.n);
-    let [l, r] = post_offsets(t, m.road, m.s);
-    let bottom = banner_bottom(t, m.road, m.s) as f32;
+    let [l, r] = m.posts;
+    let bottom = banner_bottom(t, m.road, m.s, m.posts) as f32;
     let top = bottom + BANNER_H as f32;
     let across = Vec3::new(n[0] as f32, 0.0, n[1] as f32);
     let rot = Quat::from_rotation_arc(Vec3::X, across);
@@ -308,7 +308,7 @@ fn gate(tiles: &mut Tiles, t: &SceneTerrain, m: &Mark) {
         let q = pt(d);
         let g = t.height_at_bare(q[0], q[1]) as f32 - 0.2;
         let h = 0.5 * (top + 0.1 - g);
-        let half = RESTAURANT_START.post_half as f32;
+        let half = POST_HALF as f32;
         b.cuboid(
             Vec3::new(q[0] as f32, g + h, q[1] as f32),
             Vec3::new(half, h, half),
@@ -316,7 +316,7 @@ fn gate(tiles: &mut Tiles, t: &SceneTerrain, m: &Mark) {
         );
     }
     // The banner: a panel between the posts' inner faces.
-    let post = RESTAURANT_START.post_half;
+    let post = POST_HALF;
     let (l_in, r_in) = (l + post, r - post);
     let span = r_in - l_in;
     let mid = pt(0.5 * (l_in + r_in));

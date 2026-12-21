@@ -455,6 +455,26 @@ fn the_climb_joins_the_route() {
         assert!(r.scene.roads[ri].osm.contains(id), "street {k}");
     }
     assert_eq!(c.lead.dir, 1.0, "the loop the way it runs");
+    // Every one-way street driven the way it runs: its stations growing (a one-way
+    // ribbon's stations grow with the traffic, `m7-scene`'s
+    // `one_way_ribbons_run_with_the_traffic`).
+    assert_eq!(c.lead.legs.len(), c.lead.roads.len());
+    for &(ri, entry, exit) in &c.lead.legs {
+        let road = &r.scene.roads[ri];
+        println!(
+            "  {} ({}): {entry:.0} to {exit:.0}{}",
+            road.name,
+            ri,
+            if road.oneway { ", one-way" } else { "" }
+        );
+        if road.oneway {
+            assert!(
+                exit > entry,
+                "{} ({ri}) driven against its one-way: {entry:.0} to {exit:.0}",
+                road.name
+            );
+        }
+    }
     let mut steep: f64 = 0.0;
     for w in c.lead.path[1..].windows(2) {
         let l = (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]);
@@ -487,20 +507,114 @@ fn the_climb_joins_the_route() {
     );
 }
 
+/// No car gets from the start box round the start line's ends: over the ground near the
+/// line (within `NEAR` of its middle, and the way from the box to it), a car's middle
+/// kept `HALF` from every house and wall reaches no point of the line's street just past
+/// the line without crossing it. (Farther off, the loop's first leg leads up against its
+/// traffic, over the paved ground behind the house between the legs, to its second leg
+/// past the line: a run started that way never crosses the line, so it is never timed,
+/// and it is no longer armed 200 m from the box.)
+#[test]
+fn the_line_spans_the_way_out_of_the_box() {
+    // (Estimate: half the narrowest car's width, the city car's 1.5 m, less a little.)
+    const HALF: f64 = 0.7;
+    // (A choice: the ground round the line, short of the paved way behind the house.)
+    const NEAR: f64 = 10.0;
+    const CELL: f64 = 0.25;
+    let Some(r) = road() else { return };
+    let c = resolved(&r);
+    let t = &r.terrain;
+    let [la, lb] = road_course::start_line(t, &c);
+    let mid = [0.5 * (la[0] + lb[0]), 0.5 * (la[1] + lb[1])];
+    let (m, _) = road_course::box_middle(t, &c);
+    let dist_seg = |q: [f64; 2], a: [f64; 2], b: [f64; 2]| {
+        let (dx, dz) = (b[0] - a[0], b[1] - a[1]);
+        let f = (((q[0] - a[0]) * dx + (q[1] - a[1]) * dz) / (dx * dx + dz * dz)).clamp(0.0, 1.0);
+        (a[0] + f * dx - q[0]).hypot(a[1] + f * dz - q[1])
+    };
+    let inside =
+        |q: [f64; 2]| (q[0] - mid[0]).hypot(q[1] - mid[1]) < NEAR || dist_seg(q, m, mid) < 4.0;
+    let walls: Vec<&Vec<[f64; 2]>> = r
+        .scene
+        .walls
+        .iter()
+        .filter(|w| w.kind != m7_scene::format::wall::KERB)
+        .map(|w| &w.pts)
+        .collect();
+    let x0 = m[0].min(mid[0]) - NEAR - 1.0;
+    let z0 = m[1].min(mid[1]) - NEAR - 1.0;
+    let nx = ((m[0].max(mid[0]) + NEAR + 1.0 - x0) / CELL) as i64;
+    let nz = ((m[1].max(mid[1]) + NEAR + 1.0 - z0) / CELL) as i64;
+    let at = |i: i64, j: i64| [x0 + CELL * i as f64, z0 + CELL * j as f64];
+    let free = |q: [f64; 2]| {
+        inside(q)
+            && dist_seg(q, la, lb) > 0.5 * CELL
+            && !r
+                .scene
+                .buildings
+                .iter()
+                .any(|b| road_course::near_line(&b.pts, true, q, HALF))
+            && !walls
+                .iter()
+                .any(|w| road_course::near_line(w, false, q, HALF))
+    };
+    let start = (((m[0] - x0) / CELL) as i64, ((m[1] - z0) / CELL) as i64);
+    assert!(free(at(start.0, start.1)), "the box's middle is clear");
+    let mut seen = std::collections::HashSet::from([start]);
+    let mut todo = vec![start];
+    let road = c.lead.roads[0];
+    let mut past = Vec::new();
+    while let Some((i, j)) = todo.pop() {
+        let q = at(i, j);
+        if t.owner_road(q[0], q[1]) == Some(road) {
+            if let Some((s, _, _)) = t.nearest_on(road, q[0], q[1]) {
+                if s > c.start.s + 1.0 && s < c.start.s + 8.0 {
+                    past.push(q);
+                }
+            }
+        }
+        for (di, dj) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+            let k = (i + di, j + dj);
+            if k.0 >= 0
+                && k.1 >= 0
+                && k.0 < nx
+                && k.1 < nz
+                && !seen.contains(&k)
+                && free(at(k.0, k.1))
+            {
+                seen.insert(k);
+                todo.push(k);
+            }
+        }
+    }
+    println!(
+        "from the box: {} cells reached near the line, {} of them on the street just past it",
+        seen.len(),
+        past.len()
+    );
+    assert!(seen.len() > 1000, "the flood went nowhere");
+    assert!(
+        past.is_empty(),
+        "round the line's ends onto the street past it, at {:?}",
+        &past[..past.len().min(5)]
+    );
+}
+
 /// The gates stand clear of the houses: at the start and at the finish, the line from
 /// post to post keeps a post's half side from every building's footprint, and each post
-/// stands within `post_out` and `POST_SEARCH` of the asphalt and its verge.
+/// stands off the asphalt (against a house on the verge at the nearest) and within
+/// `POST_OUT` and `POST_SEARCH` of the asphalt and its verge at the farthest.
 #[test]
 fn the_gates_stand_clear_of_buildings() {
     let Some(r) = road() else { return };
     let c = resolved(&r);
     let t = &r.terrain;
-    let half = road_course::RESTAURANT_START.post_half;
+    let half = road_course::POST_HALF;
     for (what, road, s) in [
         ("start", c.lead.roads[0], c.start.s),
         ("finish", 0, c.finish.s),
     ] {
-        let [a, b] = road_course::gate_ends(t, road, s);
+        let [a, b] = road_course::gate_ends(&r.scene, t, road, s);
         for i in 0..=200 {
             let f = i as f64 / 200.0;
             let q = [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f];
@@ -518,14 +632,20 @@ fn the_gates_stand_clear_of_buildings() {
             }
         }
         let smp = road_course::sample_on(t, road, s);
-        for (k, d) in road_course::post_offsets(t, road, s)
+        for (k, d) in road_course::post_offsets(&r.scene, t, road, s)
             .into_iter()
             .enumerate()
         {
-            let base = smp.hw[k] + smp.verge + road_course::RESTAURANT_START.post_out;
+            let base = smp.hw[k] + smp.verge + road_course::POST_OUT;
+            let edge = smp.hw[k] + half + road_course::POST_GAP;
             assert!(
-                (base - 1e-9..=base + road_course::POST_SEARCH).contains(&d.abs()),
+                (edge - 1e-9..=base + road_course::POST_SEARCH).contains(&d.abs()),
                 "the {what} gate's post {k} at {d:.2} m"
+            );
+            println!(
+                "{what} gate's post {k}: {:.2} m from the centre line, {:.2} m past the asphalt",
+                d.abs(),
+                d.abs() - smp.hw[k]
             );
         }
         println!(

@@ -956,29 +956,31 @@ streets to the SS113 and west along it to Cefalù: 23.2 km with ten splits on th
 
 - **Start**: as on the Scrub Loop. The start box is a square of white lines under a gold
   light, 6 m by 6 m, on the asphalt forecourt in front of the restaurant by the sea, its
-  far side about 12 m before the start line, where Via Cesare Battisti's one-way loop
-  turns inland, with a START board beside it and a gold dot on the minimap. The scene
+  far side about 12 m before the start line, which crosses Via Cesare Battisti's one-way
+  loop where it leaves the forecourt between two houses, with a START board beside it
+  and a gold dot on the minimap. The scene
   starts there, and `--at lampare` or the restart key anywhere on the road (Cmd-Y, Ctrl-Y
   on Windows and Linux, a gamepad's d-pad up) puts the car in the box's middle, facing the
   line.
   Stop in the box and press the start (**Y**, **d-pad down**, a wheel's **Start run**,
   or **Start the run** in the touch menu): **Who's driving?** asks for the name, and the
   run is armed. The clock starts as you cross the start line, and stops at the finish
-  line in Cefalù.
+  line in Cefalù. Driving over the line without a start times nothing, and an armed run
+  driven more than 200 m from the box without crossing the line is no longer armed
+  (start again in the box). Before a start the readout shows only within 40 m of the
+  box: how to start, and the course (its length, its splits, the start line). The run is
+  kept under the name you give, the game's one driver's name (also set in the Records
+  tab, below). The restart key puts the car back in the box with the run armed again
+  under the same name.
 - **The climb**: from the line the run follows the loop the way it runs, up Via Cesare
   Battisti to the junction under the railway, west along the street above the beach, up
   Via Turrisi's one-way upper piece and down Via Turrisi to the SS113: about 540 m, at
   most 18 % steep, then west along the coast road. There are no splits and no cones on the
-  climb; the readout counts the distance from the start line along it. Driving over the line without a start times nothing, and an
-  armed run driven more than 200 m from the box without crossing the line is no longer
-  armed (start again in the box). Before a
-  start the readout shows only within 40 m of the box: how to start, and the course
-  (its length, its splits, the start line). The run is kept under the name you give,
-  the game's one driver's name (also set in the Records tab, below). The restart key
-  puts the car back in the box with the run armed again under the same name.
+  climb; the readout counts the distance from the start line along it.
 - **On the road**: the start line and the finish line are chequered bands painted across
   the carriageway under a gate over the road (two slim grey posts on the pavements, or
-  just past the verges where there is none, and a banner 5 m over the road: green at the
+  just past the verges where there is none, or against a house at the road's edge, and
+  a banner 5 m over the road: green at the
   start, chequered at the finish); each split is a
   yellow band across the carriageway. The gates are drawn only: a car does not hit them.
   Under 1.5 km from the finish the readout calls it with its distance (`FINISH 900 m`).

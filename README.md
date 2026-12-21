@@ -153,7 +153,7 @@ named places on the way, and keeps records by car and by driver
 (`7m --scene tusa-cefalu --at lampare`; see
 [the coast road](docs/manual.md#the-coast-road-lampare-to-cefalù)).
 
-![The coast road's timed run: the car stopped in the start box at Lampare under its gold light, the START board beside it, the start gate 12 m on](docs/img/coast-run.png)
+![The coast road's timed run: the car stopped in the start box on the forecourt of the restaurant on the Lampare beach, under its gold light, the START board beside it, the start gate between two houses 12 m on](docs/img/coast-run.png)
 
 See [choosing a car](docs/manual.md#choosing-a-car). The hatchback 4x4, the city car, the
 cup hatchback, the saloon and the bus are in the packages from version 0.3.0.

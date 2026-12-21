@@ -2338,12 +2338,15 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   coast road's run is started the same way, from a box of the same size off the route:
   on the plain asphalt forecourt in front of the restaurant on the Lampare beach, a point
   measured on the bake (`road_course::RESTAURANT_START`, one block of plain data: the
-  box, the line, the streets of the climb and the gates' posts), turned to face the start
-  line's middle 14.6 m away (so its far side is about 12 m before the line, as the
-  loop's; `Course::box_yaw`: the box is tested in its own axes). The line crosses Via
-  Cesare Battisti's one-way loop where it turns inland, before the house between the
-  loop's two legs, and reaches 2 m past the street's formation (the loop's other leg
-  runs 10 m off). The car's home, `--at lampare` and the scene's own start are the box's
+  box, a point of the line, the streets of the climb), turned to face the start line's
+  middle 15.1 m away (so its far side is about 12 m before the line, as the loop's;
+  `Course::box_yaw`: the box is tested in its own axes). The line crosses Via Cesare
+  Battisti's one-way loop where, turned inland off the forecourt, it runs between two
+  houses, and reaches 2 m past the street's verges into their walls: the way out of the
+  forecourt is closed by the line from wall to wall, and no car gets round its ends. (The
+  loop's two legs are also joined behind the house between them by paved ground: a car
+  going up the first leg against its traffic reaches the climb past the line without
+  crossing it, and that run is never timed.) The car's home, `--at lampare` and the scene's own start are the box's
   middle. Its START board stands level with the box's far side, 1 m or more beyond its
   side, on the right for the run's way, or on the left where a road, a house or a wall is
   within 1.5 m of it (`road_course::board_spot`). From the line the run climbs a fixed
@@ -2351,16 +2354,18 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   (`road_course::Lead`: each street from where the last left off to where it comes
   nearest the next, a one-way street only the way it runs, the last to where it comes
   nearest the route): the loop, Via Cesare Battisti, the service street above the beach,
-  Via Turrisi's upper piece and Via Turrisi, 543 m on the bake of 21 December 2026, at
+  Via Turrisi's upper piece and Via Turrisi, 537 m on the bake of 21 December 2026, at
   most 18 % steep, to the SS113 at Castel di Tusa. Distances along the course count from
   the start line along the climb's path and then along the route; where the car is is
   read from whichever of the two is nearer (`Resolved::locate`), so the readout counts
   the climb and does not call it off the route. The climb has no splits and no hint
   cones, and its streets get no row of cones where they meet the route. The start's
-  and the finish's gates stand on posts 120 mm square (`post_half`, an estimate of a
-  light banner gantry's steel posts), their middles 0.3 m beyond the asphalt and its
-  verge (`post_out`, a choice: on the pavement just behind the kerb, or just past the
-  verge where there is none). Before a start
+  and the finish's gates stand on posts 120 mm square (`road_course::POST_HALF`, an
+  estimate of a light banner gantry's steel posts), their middles 0.3 m beyond the
+  asphalt and its verge (`POST_OUT`, a choice: on the pavement just behind the kerb, or
+  just past the verge where there is none); where a house stands nearer, the post stands
+  against it on the verge, its face 5 cm off the asphalt and off the wall (`POST_GAP`,
+  the start's left post). Before a start
   its readout shows only within 40 m of the box's middle (`SHOW_NEAR`, a choice). A
   cone keeps to its own place's bounds (`layout::place_bounds`: the lot's, the yard's or
   the loop's), so a cone hit in the yard lies where it lands; the yard's challenge cones

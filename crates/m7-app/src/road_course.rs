@@ -4,10 +4,12 @@
 //! no Bevy; timed by `courses::Run`, kept by `road_records`).
 //!
 //! The start stands off the route: its box, its line and the streets climbed from there
-//! to the route are one block of plain data (`RESTAURANT_START`); the streets are named by
-//! their OpenStreetMap ways and joined into one path when the scene loads (`Lead`).
+//! to the route are one block of plain data (`RESTAURANT_START`). It is partly given by
+//! coordinates measured on the bake of 21 December 2026: the box's middle and a point
+//! of the line, taken to the first street's centre line when the scene loads. The
+//! streets are named by their OpenStreetMap ways and joined into one path then (`Lead`).
 //!
-//! Every point of the course is named and found in the scene when it loads, never
+//! Every other point of the course is named and found in the scene when it loads, never
 //! written down as coordinates of the road: a place of the scene by its name, a
 //! structure of the scene by its name, the mouth of a side road by its name, a level
 //! crossing of the scene near a named map feature, or a named map feature's position
@@ -87,18 +89,24 @@ pub struct LeadStart {
     /// The start box's middle, local (x, z) [m]; the box turned to face the line's middle,
     /// `BOX_SIDE` square.
     pub box_mid: [f64; 2],
-    /// The start line: across the first of `ways` at this station of it [m].
-    pub line_s: f64,
+    /// The start line: across the first of `ways` where its centre line comes nearest
+    /// this point, local (x, z) [m] (so a piece joined at the street's start, which moves
+    /// its stations, does not move the line).
+    pub line_at: [f64; 2],
     /// The line reaches this far past the street's formation on either side [m].
     pub line_past: f64,
     /// The streets driven from the line to the route, in order: each a scene road found
     /// by one of its OpenStreetMap ways, the first the line's (`Lead`).
     pub ways: &'static [u64],
-    /// Every gate's posts (start and finish): their half side, and how far beyond the
-    /// asphalt and its verge their middles stand [m] (`post_offsets`).
-    pub post_half: f64,
-    pub post_out: f64,
 }
+
+/// Every gate's posts (start and finish): their half side [m]. (Estimate: a light
+/// banner's gantry stands on 100 to 150 mm square steel posts; 120 mm here.)
+pub const POST_HALF: f64 = 0.06;
+/// How far beyond the asphalt and its verge a gate post's middle stands [m]. (A choice:
+/// on the pavement just behind the kerb's face, or just past the verge where there is no
+/// pavement: the post's half side and 0.24 m clear of the asphalt's edge and its verge.)
+pub const POST_OUT: f64 = 0.3;
 
 /// The start: the restaurant on the Lampare beach, the climb up Via Cesare Battisti, the
 /// service street and Via Turrisi to the SS113.
@@ -107,18 +115,20 @@ pub const RESTAURANT_START: LeadStart = LeadStart {
     from: "the restaurant on the beach \"Lampare\" (OpenStreetMap way 391590559): its forecourt",
     // (Measured on the bake of 21 December 2026: on the plain asphalt forecourt east of
     // the restaurant, about x 9987 to 10001, z 1104 to 1133, which no street's ribbon
-    // covers; the 6 m square keeps a metre or more inside it. The scene's local frame is
-    // fixed by its origin, so a rebake keeps the point.)
-    box_mid: [9993.0, 1118.5],
-    // (Measured likewise: where the loop has turned inland off the forecourt, before the
-    // house that stands between its two legs, 0.3 m from its asphalt, takes the gate's
-    // left post; the box's middle 14.6 m before it, as the Scrub Loop's, whose 6 m box
-    // ends 12 m before its line: a standing start rolling over the line a few metres
-    // after setting off. The car's home, `--at lampare` and the scene's own start are the
-    // box's middle.)
-    line_s: 69.0,
-    // (A choice: the street's other leg runs 10 m east of the line; the line ends short
-    // of it, so a car on that leg never crosses it.)
+    // covers; the 6 m square keeps 0.5 m or more off the loop's formation. The scene's
+    // local frame is fixed by its origin, so a rebake keeps the point.)
+    box_mid: [9992.5, 1123.0],
+    // (Measured likewise, at the loop's station 74 on that bake: where the loop, turned
+    // inland off the forecourt, runs between two houses, the one between the loop's two
+    // legs on its left and one on its right, so the line spans the way out of the
+    // forecourt from wall to wall and no car gets round its ends
+    // (`road_course_tests::the_line_spans_the_way_out_of_the_box`). The box's middle is
+    // 15.1 m before it, its far side 12.1 m, as the Scrub Loop's box ends 12 m before its
+    // line: a standing start rolling over the line a few metres after setting off. The
+    // car's home, `--at lampare` and the scene's own start are the box's middle.)
+    line_at: [9993.3, 1137.9],
+    // (A choice: the line reaches 2 m past the street's verges on either side, into the
+    // houses' walls there.)
     line_past: 2.0,
     ways: &[
         // Via Cesare Battisti's one-way loop by the beach, driven the way it runs.
@@ -132,13 +142,6 @@ pub const RESTAURANT_START: LeadStart = LeadStart {
         // the road's edge).
         199397414,
     ],
-    // (Estimate: a light banner's gantry stands on 100 to 150 mm square steel posts; 120
-    // mm here, a 60 mm half side.)
-    post_half: 0.06,
-    // (A choice: on the pavement just behind the kerb's face, or just past the verge
-    // where there is no pavement: the post's half side and 0.24 m clear of the asphalt's
-    // edge and its verge.)
-    post_out: 0.3,
 };
 
 /// The finish line: the scene's town place.
@@ -234,6 +237,9 @@ pub const BOARD_CLEAR: f64 = 1.5;
 /// A gate's post is moved out by up to this in 0.5 m steps when its spot lies on another
 /// road (a side road's mouth) [m] (a choice).
 pub const POST_SEARCH: f64 = 6.0;
+/// A gate post's face against a house: this far off the asphalt and off the wall [m] (a
+/// choice).
+pub const POST_GAP: f64 = 0.05;
 /// The run goes on while the car is within this distance of the route's centre line [m]
 /// (a choice: the road's width, its verges and a lay-by or a forecourt beside it);
 /// farther for `course_run::OUT_S`, it ends.
@@ -378,6 +384,10 @@ pub struct Lead {
     /// lines to the route's centre line at `join` (x, z), and the line's distance along it.
     pub path: Vec<[f64; 2]>,
     pub at_line: f64,
+    /// The line's station on the first road (`LeadStart::line_at` taken to it).
+    pub line_s: f64,
+    /// Each street as driven: its road, and its stations where it is entered and left.
+    pub legs: Vec<(usize, f64, f64)>,
     /// From the line to the route [m], and the route's station there.
     pub len: f64,
     pub join: f64,
@@ -425,8 +435,12 @@ pub fn lead(scene: &Scene, t: &SceneTerrain, ls: &LeadStart) -> Result<Lead, Str
         })
         .collect::<Result<_, _>>()?;
     let mut path = vec![ls.box_mid];
-    let mut entry = ls.line_s;
+    let (line_s, _, _) = t
+        .nearest_on(roads[0], ls.line_at[0], ls.line_at[1])
+        .ok_or("the line's street has no centre line")?;
+    let mut entry = line_s;
     let mut dir = 1.0;
+    let mut legs = Vec::new();
     for (k, &ri) in roads.iter().enumerate() {
         let road = &scene.roads[ri];
         let ss = &road.samples;
@@ -459,6 +473,7 @@ pub fn lead(scene: &Scene, t: &SceneTerrain, ls: &LeadStart) -> Result<Lead, Str
         if k == 0 {
             dir = if exit < entry { -1.0 } else { 1.0 };
         }
+        legs.push((ri, entry, exit));
         let n = ((exit - entry).abs().ceil() as usize).max(1);
         for i in 0..=n {
             let (p, _, _) = t.road_point(ri, entry + (exit - entry) * i as f64 / n as f64, 0.0);
@@ -491,6 +506,8 @@ pub fn lead(scene: &Scene, t: &SceneTerrain, ls: &LeadStart) -> Result<Lead, Str
         dir,
         path,
         at_line,
+        line_s,
+        legs,
         len,
         join,
     })
@@ -670,7 +687,7 @@ pub fn resolve(scene: &Scene, t: &SceneTerrain) -> Result<Resolved, String> {
     };
     let start = Point {
         name: ls.name.to_string(),
-        s: ls.line_s,
+        s: lead.line_s,
         m: 0.0,
         from: ls.from,
     };
@@ -978,21 +995,51 @@ pub fn board_spot(scene: &Scene, t: &SceneTerrain, r: &Resolved) -> Option<[f64;
 }
 
 /// Where a gate's posts stand on road `road` at station `s`: lateral offsets from its
-/// centre line [m], left (negative) and right, `RESTAURANT_START.post_out` beyond the
-/// asphalt and its verge, each moved out until it is off every other road's formation.
-pub fn post_offsets(t: &SceneTerrain, road: usize, s: f64) -> [f64; 2] {
+/// centre line [m], left (negative) and right. Each stands `POST_OUT` beyond the asphalt
+/// and its verge; where a house stands nearer, against the house on the verge (its face
+/// `POST_GAP` off the asphalt and off the wall); else moved out until it is off every
+/// other road's formation and clear of the houses.
+pub fn post_offsets(scene: &Scene, t: &SceneTerrain, road: usize, s: f64) -> [f64; 2] {
     let smp = sample_on(t, road, s);
     let mut out = [0.0; 2];
     for (k, sign) in [(0usize, -1.0), (1, 1.0)] {
-        let base = smp.hw[k] + smp.verge + RESTAURANT_START.post_out;
-        let clear = |d: f64| {
-            let p = [smp.p[0] + smp.n[0] * d, smp.p[1] + smp.n[1] * d];
+        let at = |d: f64| {
+            [
+                smp.p[0] + smp.n[0] * sign * d,
+                smp.p[1] + smp.n[1] * sign * d,
+            ]
+        };
+        let off_roads = |d: f64| {
+            let p = at(d);
             t.owner_road(p[0], p[1]).is_none_or(|o| o == road)
         };
-        let mut d = base;
-        while d < base + POST_SEARCH && !clear(sign * d) {
-            d += 0.5;
-        }
+        let off_houses = |d: f64| {
+            let p = at(d);
+            !scene
+                .buildings
+                .iter()
+                .any(|b| near_line(&b.pts, true, p, POST_HALF + POST_GAP))
+        };
+        let base = smp.hw[k] + smp.verge + POST_OUT;
+        let edge = smp.hw[k] + POST_HALF + POST_GAP;
+        // (Out from the base, then in to the asphalt's edge, in steps of 5 cm.)
+        let inward = (0..)
+            .map(|i| base - 0.05 * i as f64)
+            .take_while(|&d| d >= edge - 1e-9);
+        let d = if off_houses(base) && off_roads(base) {
+            base
+        } else if let Some(d) = (!off_houses(base))
+            .then(|| inward.into_iter().find(|&d| off_houses(d) && off_roads(d)))
+            .flatten()
+        {
+            d
+        } else {
+            let mut d = base;
+            while d < base + POST_SEARCH && !(off_roads(d) && off_houses(d)) {
+                d += 0.5;
+            }
+            d
+        };
         out[k] = sign * d;
     }
     out
@@ -1000,9 +1047,9 @@ pub fn post_offsets(t: &SceneTerrain, road: usize, s: f64) -> [f64; 2] {
 
 /// A gate's posts' middles (x, z), left and right (`post_offsets`).
 #[cfg(test)]
-pub fn gate_ends(t: &SceneTerrain, road: usize, s: f64) -> [[f64; 2]; 2] {
+pub fn gate_ends(scene: &Scene, t: &SceneTerrain, road: usize, s: f64) -> [[f64; 2]; 2] {
     let smp = sample_on(t, road, s);
-    post_offsets(t, road, s).map(|d| [smp.p[0] + smp.n[0] * d, smp.p[1] + smp.n[1] * d])
+    post_offsets(scene, t, road, s).map(|d| [smp.p[0] + smp.n[0] * d, smp.p[1] + smp.n[1] * d])
 }
 
 /// Whether `q` lies within `clear` of the line through `pts` (`closed`: a footprint, `q`
