@@ -49,11 +49,12 @@ title for the tabs and its words for the help card.
   player it is for.
 - **When.** The game is in one mode at a time: *driving*, the *replay* (the game is
   paused) or the *globe*. A function acts in its modes; *always* means driving and the
-  replay. A *card* lies over the mode and takes functions for itself: the name card,
-  note mode and a capture in a tab take every control (Esc there is `back`); the touch menu, which pauses
+  replay. A *card* lies over the mode and takes functions for itself: the name card and
+  note mode take every control; a key being captured in a tab takes the keyboard (Esc
+  there is `back`), a wheel's capture the controllers and wheels; the touch menu, which pauses
   the game, takes `up`, `down`, `accept`, `back`, `menu` and `pause`, and the touch
   help `accept`, `back` and `menu`, the rest acting as in the mode under them. In the
-  globe only its own functions, `back` and `telemetry` act. All as today. A taken function comes
+  globe only its own functions, `back`, `telemetry` and `screenshot` act. All as today. A taken function comes
   before any other on the same control. So one control may carry several functions
   when no two can act together: the controller's A shifts down while driving and
   confirms on a card.
@@ -180,7 +181,8 @@ them, the others in `assets/controls/`. A player's own sit in `wheels/` and
 
 A file is checked when it loads: every binding names a function of the table and a
 control of the file or a function it follows, no control carries two functions that act at the same time (two
-that share a mode and are not a card's), and a refusal names the file and the key.
+that share a mode and are not a card's; a replay key may also carry a function that
+acts always, and in the replay its replay function comes first), and a refusal names the file and the key.
 
 Which file a device gets is the wheel plan's detection: the player's before the
 game's, then by system, then the closest match: ids, the whole name, a part of the

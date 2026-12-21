@@ -76,13 +76,13 @@ Counted where code exists, estimated where it does not, and said which.
 
 | | Count | Basis |
 |---|---|---|
-| Tasks | 12, each with a reviewer's gate | this plan |
-| New files | 9 Rust modules, 6 JSON files | below |
-| Existing files changed | 20 Rust, 4 docs | the survey: every file naming `Action`, `Func`, a key, a button or an axis |
-| Call sites rewritten | 64 `Action::` and 17 `Func::` in code, 33 and 8 in tests; 23 lines reading a fixed key; 26 lines naming a controller button | counted |
+| Tasks | 12, each with a reviewer's gate; one pull request | this plan |
+| New files | 9 Rust modules, 7 JSON files | below |
+| Existing files changed | 21 Rust, 4 docs | the survey: every file naming `Action`, `Func`, a key, a button or an axis |
+| Call sites rewritten | 64 `Action::` and 17 `Func::` in code, 33 and 8 in tests; 23 lines reading a fixed key; 28 places naming a controller button or axis (input 17, name_prompt 6, touch_menu 5) | counted |
 | Tests in the files whose setup is adapted | 159 in 9 files (input 19, keymap 12, wheel 13, touch 29, touch_menu 39, touch_view 16, name_prompt 15, help 6, drawer 10), and 3 in `hud.rs` and `run_hud.rs` that build a `KeyMap`; about 70 of them name a device type and change | counted; the 70 from the survey's per-type counts |
 | Lines removed | 1,500 to 2,000 | counted: 811 in the note's table (reading, `Action`, saved forms, `Func`, fixed keys, card reading); the rest is test setup and call sites, estimated |
-| Lines added | 6,000 to 7,500: code 3,200 to 3,800, tests 2,300 to 2,900, data 330, docs 250 | estimated per task below |
+| Lines added | 6,900 to 8,200: code 4,000 to 4,600, tests 2,400 to 3,000, data 350, docs 250 | estimated per task below; raised after the plan's review, which found Tasks 7, 8, 10 and 11 low and five pieces of work without lines |
 
 What the estimate rests on: `keymap.rs` (1,162 lines of code, 470 of tests) and
 `wheel.rs` (1,072 and 483) do this job for one device each; stage 1 does it once for
@@ -98,30 +98,25 @@ Per task, estimated lines added (code / tests / data or docs) and counted lines 
 | 1 Function table | 420 / 160 | 0 |
 | 2 File form and check | 520 / 380 | 0 |
 | 3 The game's files | 260 / 320 / 330 | 0 |
-| 4 Modes and cards | 160 / 180 | 0 |
+| 4 Modes and cards | 160 / 220 | 0 |
 | 5 The player's files, the one-time read | 380 / 420 | 0 |
 | 6 Reading one device | 380 / 300 | 0 |
-| 7 The seat, and `gather_input` on it | 420 / 260 | 170 |
-| 8 Keyboard | 250 / 120 | 420, and 97 call sites |
+| 7 The seat, and `gather_input` on it | 520 / 280 | 170, and 23 call sites |
+| 8 Keyboard | 400 / 200 | 420, and 74 call sites |
 | 9 Controller | 60 / 60 | 80 |
-| 10 Wheel | 300 / 150 | 330, and 25 call sites |
-| 11 Touch | 320 / 160 | 200 |
+| 10 Wheel | 450 / 220 | 330, and 25 call sites |
+| 11 Touch | 500 / 220 | 200 |
 | 12 The search test, docs | 40 / 60 / 250 | what is left |
 
-### Where it can be cut
+### One pull request
 
-- **In two, cleanly.** Tasks 1 to 5 merge alone: the table, the file form, the six
-  files, modes, the player's files and the one-time read's code, with tests that hold
-  each file equal to what the code does today. Nothing reads them yet and the player
-  sees no change. That is about 2,900 of the lines, and it is the part a reviewer
-  checks against today's code while that code is still there. Tasks 6 to 12 are the
-  switch. Between the two merges every binding exists twice, in code and in a file held
-  equal by a test: the first merge is a step, and the stage is met only by the second.
-- **The switch, device by device** (Tasks 8, 9, 10, 11 each as its own merge) is
-  possible mechanically and each would pass its tests. In between, some devices read
-  files and others code. Each such merge could ship without a visible fault, and none
-  of them but the last meets "no binding outside the files".
-- Recommended: two pull requests, 1 to 5 and 6 to 12, one full round each.
+Stage 1 merges as one pull request, Tasks 1 to 12, as the note has it: main never
+holds a binding twice, once in code and once in a file. Inside the branch every commit
+builds without warnings and passes its targeted tests. Until Task 12 the group carries
+`#![cfg_attr(not(test), allow(dead_code))]` at the top of `controls/mod.rs`, because
+Tasks 1 to 6 are used only by their tests; Task 12 removes it. Between Tasks 8 and 10
+a build reads no saved wheel bindings (the one-time read has run, the wheel still
+reads the old form); the branch is handed out for a try only from Task 10 on.
 
 ## File structure
 
@@ -129,7 +124,7 @@ New, in `crates/m7-app/src/controls/`:
 
 | File | Holds |
 |---|---|
-| `mod.rs` | the group's `mod` lines, `ControlsPlugin`, the resources `Controls` and `ControlsFrame` |
+| `mod.rs` | the group's `mod` lines, `ControlsPlugin`, the resources `Controls` (the library and a reader per device) and `ControlsFrame` |
 | `functions.rs` | `Function`, `FunctionDef`, `TABLE`, `FunctionSet`, the keyboard tab's groups |
 | `file.rs` | `DeviceFile` and its parts, `parse`, `to_json`, `check`, `resolved` |
 | `library.rs` | the game's files built in, the player's loaded, which file a device gets |
@@ -140,9 +135,10 @@ New, in `crates/m7-app/src/controls/`:
 | `seat.rs` | `merge`: one seat's devices into `SeatInput` |
 
 New data: `assets/controls/keyboard.json`, `controller.json`, `touch.json`;
-`assets/wheels/wheel.json`, `g29-mac.json`, `g29-linux.json`.
+`assets/wheels/wheel.json`, `g29-mac.json`, `g29-linux.json`, `demo-wheel.json`.
 
-Changed: `main.rs` (the `mod` line, the plugin), `paths.rs`, `input.rs`, `keymap.rs`,
+Changed: `main.rs` (the `mod` line, the plugin, the `--touch-menu` hook), `paths.rs`,
+`store.rs` (a `rename`, on disk and for the web's local storage), `input.rs`, `keymap.rs`,
 `wheel.rs`, `name_prompt.rs`, `touch.rs`, `touch_view.rs`, `touch_menu.rs`,
 `telemetry.rs`, `globe.rs`, `drawer.rs`, `snapshot.rs`, `notes.rs`, `help.rs`, `hud.rs`,
 `course_run.rs`, `run_hud.rs`, `ffb/mod.rs`, `minimap.rs` (a comment);
@@ -189,7 +185,9 @@ Rows, kinds, scopes and modes are the note's table, in its order. `title` is tod
 `Action::title` or `Func::title` where one exists (the keyboard's where both do), and
 `help` today's help-card words for the row (`help.rs:153-262`); the rest are written
 new and short. `shares_a_control_with` is true when no mode holds both, or one of the
-two is a card's.
+two is a card's, or one is a replay function and the other acts always: in the replay
+the replay's function comes first (today a player may put the camera on an arrow key,
+and while paused the arrow steps the replay; `keymap::skip_while_paused`).
 
 - [ ] **Step 1: the failing tests**, `controls/functions.rs`:
 
@@ -219,6 +217,7 @@ two is a card's.
 #[test] fn a_and_accept_share_shift_up_and_camera_do_not() {
     assert!(Function::ShiftDown.shares_a_control_with(Function::Accept));
     assert!(!Function::ShiftUp.shares_a_control_with(Function::Camera));
+    assert!(Function::Camera.shares_a_control_with(Function::ReplayFaster));
     // Space: the handbrake driving, play in the replay
     assert!(Function::Handbrake.shares_a_control_with(Function::ReplayPlay));
 }
@@ -280,7 +279,7 @@ one. `reserved` reads a run (`"F4-F35"`). The check, in this order: `format` is 
 of the table (parse) and a control of the file or `=function`; `=function` does not
 lead back to itself; no control carries two functions unless
 `shares_a_control_with`; no binding on a reserved control or on a control fixed for a
-function that acts always; a `press` has a `release` nearer rest. A refusal names the
+function that acts always (a `fixed` entry itself may lie in a reserved run: F12); a `press` has a `release` nearer rest. A refusal names the
 file and the key.
 
 - [ ] **Step 1: the failing tests.** One per rule, each a small inline file and the
@@ -289,6 +288,8 @@ file and the key.
   `two_functions_of_one_mode_on_one_control_are_refused` (`shift_up` and `camera` on
   `y`), `a_card_function_may_share` (`shift_down` and `accept` on `a` passes),
   `a_reserved_key_is_refused` (`"camera": ["F5"]` with `"reserved": ["F4-F35"]`),
+  `a_fixed_key_may_be_reserved` (F12), `the_camera_on_a_replay_key_is_allowed`
+  (`"camera": ["ArrowUp"]` beside the fixed `replay_faster`),
   `a_newer_format_is_refused_whole` (`"format": 2` → why contains "later version"),
   `unknown_keys_survive_a_rewrite` (`"my_note": 3` is in
   `parse(..).to_json()`), `a_variant_stands_in_place` (the note's `web` block:
@@ -302,7 +303,9 @@ file and the key.
 
 **Files:** create the six JSON files and `controls/library.rs`.
 
-The five files of the note are copied as written there. `g29-linux.json` is the G29's
+The five files of the note are copied as written there. `demo-wheel.json` is the
+wheel `--demo-wheel` makes today (`wheel.rs:1015-1040`), as a file matched by its
+name, so the demo is read like any wheel. `g29-linux.json` is the G29's
 file with the same control ids and names, `"on": "linux"`,
 `"match": {"names_contain": ["g29", "driving force"]}`, and:
 
@@ -334,7 +337,9 @@ impl Library {
 
 `for_device`: the player's before the game's; of those for this system, the closest
 match wins: ids, then the whole name, then a part of the name, `wheel.json` last; a
-device no wheel file fits gets `controller.json`.
+device no wheel file fits gets `controller.json`. Where two still fit, the first by
+file name is taken and a message names both (the choice by Load profile is the wheel
+plan's stage 2).
 
 - [ ] **Step 1: the failing tests**, `controls/library.rs`:
   - `every_game_file_loads_and_passes_its_check`;
@@ -348,9 +353,9 @@ device no wheel file fits gets `controller.json`.
     `input.rs:145-200`, the 6 of `name_prompt.rs:324-339` and the 5 of
     `touch_menu.rs:283-295` (function, `GamepadButton` or axis, threshold) against
     `controls_of`; deadzone 0.08, right stick 0.6 and 0.3, `pedal_wake` 0.02;
-  - `the_linux_g29_is_todays_guess_and_more`: the nine of `wheel::default_profile`
-    have the same sources, ends and `auto` rest, with handbrake's and camera's
-    controls now `square` and `triangle`;
+  - `the_linux_g29_is_todays_guess_and_more`: of the nine of
+    `wheel::default_profile`, seven have the same sources, ends and `auto` rest;
+    handbrake and camera are now on `square` (0x121) and `triangle` (0x123);
   - `one_wheels_files_agree`: `g29-mac` and `g29-linux` have equal names for equal
     ids and equal bindings, except the functions in `differs`;
   - `the_touch_file_is_todays_layer`: its controls' names equal the literal list of
@@ -371,23 +376,25 @@ device no wheel file fits gets `controller.json`.
 
 ```rust
 pub enum Mode { Driving, Replay, Globe }
-pub enum Card { Name, Note, Capture, TouchHelp, TouchMenu }     // topmost first
+pub enum Card { Name, Note, TouchHelp, TouchMenu }     // topmost first
 pub struct Situation { pub mode: Mode, pub card: Option<Card>, pub touch_layer: bool,
     pub roof_car: bool, pub text_field: bool }
 impl Situation {
     pub fn takes(&self, f: Function) -> bool;       // the card's own
     pub fn acts(&self, f: Function) -> bool;        // taken, or its mode holds and no card takes its control's all
-    pub fn sift(&self, file: &DeviceFile, down: &[&str]) -> FunctionSet; // controls → functions, taken first
+    pub fn sift(&self, file: &DeviceFile, down: &[String]) -> FunctionSet; // controls → functions, taken first
 }
 pub struct Carried { /* controls seen down when the situation changed */ }
 impl Carried { pub fn update(&mut self, changed: bool, down: &[String]); pub fn holds(&self, id: &str) -> bool; }
 ```
 
-Rules, from the note's "When" and today's code: Name, Note and Capture take every
+Rules, from the note's "When" and today's code: Name and Note take every
 control (only `accept`, `back`, `up`, `down`, `left`, `right` and, in note mode,
-`screenshot` act); TouchMenu takes `up`, `down`, `accept`, `back`, `menu`, `pause`;
-TouchHelp `accept`, `back`, `menu`; in the globe only its eight, `back` and
-`telemetry`; in the replay `shift_up`, `shift_down`, `neutral`, `reset` and the
+`screenshot` act); a key being captured in the Keyboard tab is a `text_field` whose
+Esc is `back` (the controller and the wheel go on driving, as today), and a wheel's
+capture is the seat's `capture_waits` of Task 7 (the keyboard goes on driving); TouchMenu takes `up`, `down`, `accept`, `back`, `menu`, `pause`;
+TouchHelp `accept`, `back`, `menu`; in the globe only its eight, `back`,
+`telemetry` and `screenshot` (`snapshot.rs:247-254` has no gate there today); in the replay `shift_up`, `shift_down`, `neutral`, `reset` and the
 driving values rest, and `car_control` acts only when `roof_car`
 (`input.rs:264-273`); `drawer` and `controller_tab` not on the touch layer; `help`
 from a controller's Start is `menu` on the touch layer (the file's variant, not a
@@ -403,12 +410,21 @@ before any other. A control that is down when the mode or card changes gives no
   and not `ShiftDown`), `a_press_belongs_to_one_situation` (`a` down on the card, the
   card closes with `a` still down → no `ShiftDown` until released and pressed again;
   Space held driving, mode becomes Replay → no `ReplayPlay`; ArrowLeft held into the
-  globe → `GlobePanWest` held at once), `a_text_field_keeps_the_keyboard_but_not_a_card`.
+  globe → `GlobePanWest` held at once), `a_text_field_keeps_the_keyboard_but_not_a_card`,
+  `another_controls_press_in_the_frame_of_a_change_counts` (the card closes on `a`;
+  `y` pressed in that same frame still gives `Camera`),
+  `in_the_replay_its_keys_come_first_and_pause_pauses` (camera on ArrowUp: paused,
+  ArrowUp gives `ReplayFaster` only; pause on Space: paused, Space gives `Pause`),
+  `the_files_mode_by_mode`: a literal table of (file, control, situation) → function
+  for every control of `keyboard.json`, `controller.json` and `g29-mac.json` that
+  carries more than one function, and one row per mode for the rest.
 - [ ] **Steps 2 to 5:** run `-- controls::situation::`, implement, pass, commit.
 
 ### Task 5: The player's own files and the one-time read
 
-**Files:** create `controls/own.rs`, `controls/v1.rs`; modify `paths.rs`
+**Files:** create `controls/own.rs`, `controls/v1.rs`; modify `store.rs`
+(`pub fn rename(from: &Path, to: &Path) -> Result<(), String>`: `std::fs::rename`
+on disk, the entry moved to the new key in local storage), `paths.rs`
 (`controls_dir()`, `wheels_dir()` beside `controls_file()`), `controls/library.rs`
 (`load` reads both folders through `store::list`, which also lists local-storage keys
 on the web).
@@ -418,7 +434,7 @@ on the web).
 ```rust
 // own.rs
 pub fn save(dir: &Path, file_name: &str, f: &DeviceFile, game_revision: Option<u32>) -> Result<(), String>;
-pub fn set_aside(dir: &Path, file_name: &str, date: &str) -> Result<PathBuf, String>; // name.json.before-reset-DATE, numbered if taken
+pub fn set_aside(dir: &Path, file_name: &str, date: &str) -> Result<PathBuf, String>; // name.json.before-reset-DATE, numbered if taken; store::rename
 pub fn differs(own: &DeviceFile, game: &DeviceFile) -> Vec<Function>;
 pub fn name_for_device(device_name: &str) -> String;     // "T300RS Racing wheel" → "t300rs-racing-wheel"
 // v1.rs
@@ -427,9 +443,11 @@ pub fn read_once(config: &Path, lib: &Library, os: Os) -> Report;
 ```
 
 `read_once` does what the note's "Today's `controls.json`, read once" says, in this
-order: nothing unless the file says `"version": 1`; copy to `controls-v1.json` unless
-that exists; for the keyboard (with `keymap::old_defaults` and `old_keys` applied as
-`from_json` does today) and for each saved device, compare with the game's file and
+order (the function is written and tested here and first called in Task 8; until
+then nothing at start touches `controls.json` differently from today): nothing
+unless the file says `"version": 1`; copy to `controls-v1.json` unless
+that exists; for the keyboard (through `KeyMap::from_json`, which applies `old_defaults` and
+`old_keys`; Task 8 moves that logic here) and for each saved device, compare with the game's file and
 write the player's whole only where they differ and no player's file of that name
 exists; then write `controls.json` back as version 2 without `keyboard` and `devices`,
 every other key as it was. A source the game's file does not list becomes a control
@@ -464,8 +482,6 @@ every other key as it was. A source the game's file does not list becomes a cont
     `carried_over` tests, through `read_once`.
 - [ ] **Steps 2 to 5:** run `-- controls::own:: controls::v1::`, implement, pass, commit.
 
-*Tasks 1 to 5 can merge here as the first pull request (see "Where it can be cut").*
-
 ### Task 6: Reading one device
 
 **Files:** create `controls/read.rs`.
@@ -497,7 +513,9 @@ the device's own record of what was down); for the touch layer `TouchControls`.
 A value from an axis is `(raw − rest) / (full − rest)` with the deadzone and `invert`
 as `wheel::Binding::value` computes it today; from a button, the file's setting for
 the function or 1. A `press`/`release` control arms and re-arms as the right stick
-does today. A repeating function (`replay_back`, `replay_forward`) repeats while held
+does today; two such controls on one source share their arming (one press until the
+source is back inside both releases, as `rstick_held` does). A wheel's button or
+axis counts as down past 0.5, as `poll` has it. A repeating function (`replay_back`, `replay_forward`) repeats while held
 with today's delays (`telemetry.rs:437-453`). `steer` is the game's steering for that
 device, given by the caller for `value:steer` controls.
 
@@ -506,7 +524,8 @@ device, given by the caller for `value:steer` controls.
   `a_learnt_rest` (`auto`: first value −1 is rest, later 0 → 0.5),
   `a_button_value_reads_the_setting` (keyboard `brake` → 0.7),
   `mod_r_is_not_r` (Mod+KeyR down → `BackToStart` and not `Reset`),
-  `the_right_stick_shifts_once` (0.7, 0.7, 0.2, 0.7 → two presses),
+  `the_right_stick_shifts_once` (0.7, 0.7, 0.2, 0.7 → two presses; 0.7 then −0.7
+  in the next frame → one press, not two),
   `a_follow_reads_what_it_follows` (`up: ["=shift_up"]` with the right paddle),
   `the_rim_turned_is_a_press` (steer 0.6 → `Right` once; 0.2 re-arms),
   `replay_back_repeats_while_held`,
@@ -524,19 +543,26 @@ pub struct DeviceReading<'a> { pub kind: DeviceKind, pub steers: bool, pub name:
     pub connected_order: usize, pub last_input: f64, pub reading: Reading }
 pub struct SeatInput { pub raw: RawInput, pub pressed: FunctionSet, pub held: FunctionSet,
     pub value: [Option<f32>; NFUNCTION], pub choice: Option<(Function, usize)>,
-    pub active: String, pub live_pad: [f64; 3] }
+    pub active: String, pub live_pad: [f64; 3],
+    pub live_wheel: [Option<(String, f64)>; 3], pub touch_steers: bool }
 pub fn merge(devs: &[DeviceReading], sit: &Situation, capture_waits: bool,
-    response: &response::ResponseSet) -> SeatInput;
+    response: &response::ResponseSet, wheel: &wheel::WheelSettings) -> SeatInput;
 #[derive(Resource, Default)] pub struct ControlsFrame(pub SeatInput);
-#[derive(Resource)] pub struct Controls { pub library: Library, pub keyboard: Pick,
-    pub touch: Pick, /* a Reader per device */ }
+#[derive(Resource)] pub struct Controls { pub library: Library, pub touch: Pick,
+    /* a Reader per device */ }
 pub fn read_devices(/* keys, gamepads, WheelState, TouchState, Controls, the resources a Situation needs */);
 ```
 
 `merge` is the note's "A seat … merges their values by today's rules", one rule per
-bullet there, in that order. `read_devices` runs first in `Stage::Input`
+bullet there, in that order. A wheel's values pass `wheel::wheel_to_steer`, the brake's
+`brake_gamma` and the device's response curves on the way in, as `poll` does today
+(`wheel.rs:965-985`). What `input.rs:95-262` wrote besides `RawInput` keeps a
+writer: `read_devices` writes `wheel.active`, `wheel.live_pad` and
+`wheel.live_wheel` from the `SeatInput`, and `gather_input` switches flick steering
+off while `touch_steers` (`input.rs:206-208`). `read_devices` runs in `Stage::Input`
 (`(wheel::track_raw, controls::read_devices, input::gather_input,
-save_on_change).chain()`), builds the `Situation`, reads every device and writes
+save_on_change).chain()`), after `touch_view::track_touches` and after the
+`--touch-menu` hook of `main.rs:756-763` (both get `.before(controls::read_devices)`), builds the `Situation`, reads every device and writes
 `ControlsFrame`, also while frozen or with the name card open. `gather_input` keeps
 its early returns, autodrive, the paused mask's place and the 20 one-shot effects
 (`input.rs:274-351`), each now `if frame.pressed.contains(Function::…)`; its device
@@ -550,11 +576,12 @@ where `EguiPrimaryContextPass` runs against `Update` and write the answer in
 system runs once per frame, so a press is seen exactly once in either order; the test
 below holds that.
 
-In this task the three device kinds other than the keyboard are still read by their
-old code behind `Raw` adapters where needed; Tasks 8 to 11 switch each. To keep every
-commit running, `read_devices` is given the old values for a kind not yet switched
-(the old lines moved into a private `legacy_*` function per kind, deleted by that
-kind's task).
+In this task all four kinds are still read by their old code: the lines of
+`input.rs:95-262` move, kind by kind, into private `legacy_keyboard`, `legacy_pad`,
+`legacy_wheel` and `legacy_touch` functions that each give a `Reading` (the keyboard
+from `wheel.keys`, so a player's rebinding holds). Tasks 8 to 11 replace one each by
+the `Reader` on the device's file and delete it. The 23 `Action::` uses of `input.rs`
+become `Function::` here.
 
 - [ ] **Step 1: save the self-test:** `./target/release/7m --selftest > $M7_HOME/selftest-before.txt`.
 - [ ] **Step 2: the failing tests**, `controls/seat.rs`, one per rule:
@@ -585,19 +612,27 @@ kind's task).
 
 **What changes:**
 
-- `KeyMap` is the keyboard's `DeviceFile` in use, with today's methods on
+- `ControlsPlugin::build` calls `v1::read_once` and then `Library::load`, and the
+  plugin is added before `WheelPlugin` in `main.rs`, whose `WheelState::load` then
+  finds a version 2 file. `WheelState::to_json` writes `"version": 2` and no
+  `keyboard` section (`wheel.rs:654-674`; `save` merges into the file, so a version 1
+  written back would make the read run again).
+- `KeyMap` stays where its 22 readers find it, `WheelState.keys`, and is the
+  keyboard's `DeviceFile` in use (its `Pick`), with today's methods on
   `Function`: `bound`, `count`, `pressed`, `just_pressed`, `owner`, `caps`, `label`,
   `first`, `hint`, `assign`, `take_over`, `clear`, `is_default` (equal to the game's
   file), same signatures with `Function` for `Action`. `Action`, `NACT`, `GROUPS`,
-  `defaults`, `old_defaults`, `old_keys` (now in `v1.rs`), `is_fixed`, `REPLAY_KEYS`,
+  `defaults`, `old_defaults`, `old_keys` and `from_json`'s carrying (moved into `v1.rs`), `is_fixed`, `REPLAY_KEYS`,
   `is_replay_key`, `replay_uses`, `to_json`, `from_json`, `carried_over` go
   (`keymap.rs:175-426, 431-496, 1076-1170`). `Refusal::Fixed` is asked of the file
   (`fixed`, `reserved`); `skip_while_paused` becomes the file's rule "a replay key
   the player gave to Pause pauses", asked of `fixed`.
 - A change in the Keyboard tab writes `controls/keyboard.json` whole (`own::save`);
   its reset button sets the player's file aside (`own::set_aside`) and takes the
-  game's.
-- The 64 `Action::` uses in code become `Function::`; the fixed keys read directly
+  game's. A key captured with `Mod` (`KeyEdit`, `drawer.rs:251-290`) and the
+  browser's `release_cmd_chords` stay as they are; on the web a rebinding of a
+  function the `web` variant holds is written into the variant.
+- The remaining 41 `Action::` uses in code become `Function::`; the fixed keys read directly
   become `ControlsFrame` reads: `telemetry.rs:427-471` (`ReplayInput` goes),
   `globe.rs:1010, 1122, 1144-1152, 1189`, `drawer.rs:663, 666`,
   `snapshot.rs:249-254`, `notes.rs:804-813`, `name_prompt.rs:457, 580-581`,
@@ -632,6 +667,8 @@ kind's task).
   7, `name_prompt::pad_picks` (324-339) and `PadMenu::read` (283-295): the name card
   and the touch menu take `up`, `down`, `left`, `right`, `accept`, `back`, `menu`
   from `ControlsFrame`; `PadMenu` stays as the menu's own record, filled from it.
+  `menu` is a shared function, taken from any controller connected, as Start is
+  today.
   The stick's deadzone 0.08, the curves and `pedal_wake` are read from
   `wheel.response.gamepad` and `controls.json` as today; the file's `settings` are
   not yet read (stage 3), and a test holds that the file's figures equal the code's.
@@ -646,7 +683,12 @@ kind's task).
 **What changes:**
 
 - `wheel::Device` gains `ids: Option<(u16, u16)>` and its `Pick` (the file in use),
-  set in `connect` from `Library::for_device`. `Func`, `NFUNC`, `Binding`'s saved
+  set in `connect`, which `track_raw` now gives `&Controls.library`
+  (`connect(e, name, vendor, product, &Library)`). `to_json` and `apply_json` lose
+  their `devices` section. `--demo-wheel` connects a device named as
+  `demo-wheel.json` matches and builds no profile in code (`wheel.rs:1015-1040`).
+  `--ffb-real` (`ffb/mod.rs:393`) loads the library beside `WheelState`, and
+  `steer_flip` (482-495) finds the wheel's file by its ids or name. `Func`, `NFUNC`, `Binding`'s saved
   form, `Profile`, `default_profile`, `WheelInput`, `prev_held` and the `devices`
   section of `to_json`/`apply_json` go (`wheel.rs:90-190, 288-367, 616-674` in part).
   `poll()` goes: `read_devices` reads each wheel through `Reader`.
@@ -678,7 +720,7 @@ kind's task).
 ### Task 11: The touch layer
 
 **Files:** modify `touch.rs`, `touch_view.rs`, `touch_menu.rs`, `name_prompt.rs`,
-`input.rs`, `controls/mod.rs`.
+`input.rs`, `telemetry.rs`, `main.rs`, `controls/mod.rs`.
 
 **What changes:**
 
@@ -695,15 +737,23 @@ kind's task).
   "transfer"` shows the row on a car with a transfer case; `activate` (101-149)
   becomes the function's effect, the same code `gather_input` runs (one place for
   what a function does). `resume` and `replay` are functions the menu takes.
-- The replay bar gives `replay_play`, `replay_seek` (a value), `replay_speed` (a
-  choice of `rewind::SPEEDS`) and `pause` (Exit) through the frame;
-  `telemetry.rs` applies them with the keyboard's, in one place.
+- A tap that egui reports (a menu row, the replay bar, OK and KEEP) happens after
+  the frame is built. It goes control → file → function, and the function's effect
+  is called there, in the same frame, as today: `input::effect(function, ..)` for
+  what `gather_input` also does, `telemetry::apply_function(function, value)` for
+  the replay bar's `replay_play`, `replay_seek` (a value), `replay_speed` (a choice
+  of `rewind::SPEEDS`) and `pause` (Exit), which the keyboard's replay keys call
+  too. Each tap counts once; nothing waits a frame.
+- `touch::allowed(Control, Gate)` (paused: the buttons, not RESET) is the
+  `Situation`'s rule and goes. The `--touch-menu` hook (`main.rs:756-763`) asks the
+  menu to open (`touch_menu::ask_open`) in place of setting `TouchFrame.menu`.
 - The name card's OK and KEEP are the file's `card_ok` and `card_keep`; a tap on the
   touch help is `anywhere`, read only while that card is up.
 
 - [ ] **Step 1: the tests first.** `touch.rs` 29, `touch_view.rs` 16 and
   `touch_menu.rs` 39 keep their cases; those that name `Control::`, `Button::` or
-  `MenuItem::` (8, 6 and 18) name the file's ids and functions. Add
+  `MenuItem::` (8, 6 and 18) name the file's ids and functions, and those that read a
+  tap field of `TouchFrame` (`touch_view.rs:759-770`) read the function. Add
   `the_layer_shows_the_files_names`, `the_menu_is_the_files_rows_in_order`,
   `a_row_for_a_function_the_car_lacks_is_left_out`,
   `the_bar_seeks_and_sets_a_speed`, `a_tap_on_the_name_card_is_not_keep`.
@@ -719,10 +769,12 @@ kind's task).
 - [ ] **Step 1: the failing test**, `no_control_is_named_outside_the_input_layer`: it
   reads every `.rs` of `crates/m7-app/src` up to its test module and fails with the
   file and line of any `KeyCode::`, `GamepadButton::`, `GamepadAxis::`,
-  `egui::Key::` outside `keymap.rs`, `ios_pad.rs`, `controls/`, `egui_copy.rs`,
+  `egui::Key::`, or of an alias of one (`use … KeyCode as K`), outside `keymap.rs`, `ios_pad.rs`, `controls/`, `egui_copy.rs`,
   `wheel.rs` (`Source`'s parsing and labels) and `drawer.rs`'s setup-name field
-  (one line, listed by its text). It also fails on a `From<Action>` or
-  `From<Func>` left over.
+  (one line, listed by its text). The test module is the first `#[cfg(test)]` directly
+  followed by `mod` (`drawer.rs` has an earlier `#[cfg(test)]` item). It also fails
+  on a `From<Action>`, a `From<Func>`, a `legacy_` function or the group's
+  `allow(dead_code)` left over.
 - [ ] **Step 2:** run; it lists what is left. **Step 3:** remove each.
 - [ ] **Step 4: docs.** Manual: "Where your files live" (the folders `controls/` and
   `wheels/`, whole files, `controls-v1.json`, what stays in `controls.json`),
