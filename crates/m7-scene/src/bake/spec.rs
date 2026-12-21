@@ -67,6 +67,10 @@ pub struct Area {
     /// access tags (`network::open_pedestrian`): an old town whose lanes are closed to
     /// traffic in life, driven by the owner's choice.
     pub pedestrian: bool,
+    /// Room for a car between its houses (`room::make_room`): every footprint kept the
+    /// street builder's clearance from the driven streets' centre lines, trimmed or split
+    /// where the map draws it nearer.
+    pub room: bool,
 }
 
 /// A numbered road other than the route, built whole between two places: the ways carrying
@@ -217,10 +221,10 @@ pub const TUSA_CEFALU: Spec = Spec {
     runout: 20.0,
     reach: 260.0,
     areas: &[
-        Area { name: "Castel di Tusa", latlon: [38.00825, 14.25241], radius: 700.0, grow: 25.0, outline: Outline::Residential, pedestrian: false },
+        Area { name: "Castel di Tusa", latlon: [38.00825, 14.25241], radius: 700.0, grow: 25.0, outline: Outline::Residential, pedestrian: false, room: false },
         // (the place is the middle of the outline, x -9873, z -1962; `radius` is not used
         // for an outlined area)
-        Area { name: "Cefal\u{f9}", latlon: [38.0368, 14.0243], radius: 1300.0, grow: 15.0, outline: Outline::Drawn(CEFALU_OUTLINE), pedestrian: false },
+        Area { name: "Cefal\u{f9}", latlon: [38.0368, 14.0243], radius: 1300.0, grow: 15.0, outline: Outline::Drawn(CEFALU_OUTLINE), pedestrian: false, room: false },
     ],
     arms: &[],
     // The asphalt lane from the SS113 down to the pitches of Camping Lo Scoglio.
@@ -313,10 +317,10 @@ pub const BUSA: Spec = Spec {
     // the old town; 450 m takes in both (the route is about 270 m west of the centre,
     // Viale Maroni about 250 m east).
     areas: &[
-        Area { name: "Riva del Garda", latlon: [45.8857, 10.8413], radius: 450.0, grow: 0.0, outline: Outline::Circle, pedestrian: false },
+        Area { name: "Riva del Garda", latlon: [45.8857, 10.8413], radius: 450.0, grow: 0.0, outline: Outline::Circle, pedestrian: false, room: false },
         // (the place is Piazza III Novembre, the old town's square; `radius` is not used for
         // an outlined area)
-        Area { name: "Arco", latlon: [45.9187, 10.8858], radius: 500.0, grow: 0.0, outline: Outline::Drawn(ARCO_OUTLINE), pedestrian: true },
+        Area { name: "Arco", latlon: [45.9187, 10.8858], radius: 500.0, grow: 0.0, outline: Outline::Drawn(ARCO_OUTLINE), pedestrian: true, room: true },
     ],
     // The lake road: the SS240 from Riva's Largo Bensheim roundabout along the shore (Viale
     // Rovereto, the two tunnels under the foot of Monte Brione, Via Gardesana), over the

@@ -25,6 +25,7 @@ pub mod panorama;
 pub mod railway;
 pub mod region;
 pub mod road;
+pub mod room;
 pub mod spec;
 pub mod street;
 pub mod steep;
@@ -619,6 +620,26 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
             (a.name, n, len)
         })
         .collect();
+    // Room for a car between the houses of the areas that ask for it (`spec::Area::room`):
+    // their footprints kept the street builder's clearance from the driven streets.
+    let rooms: Vec<(&str, room::Room)> = spec
+        .areas
+        .iter()
+        .filter(|a| a.room)
+        .map(|a| {
+            let shape = area_shape(&ways, &frame, a);
+            let streets: Vec<Vec<P2>> = ways
+                .iter()
+                .filter(|w| (network::is_street(w) || w.tag("highway").is_some_and(network::is_link_class)) && w.tag("area").is_none() && w.pts.iter().any(|p| shape.contains(*p)))
+                // (a street mapped as a tunnel or covered passes under its house as the map
+                // has it: the baker builds it so)
+                .filter(|w| w.tag("tunnel").is_none_or(|t| t == "no") && w.tag("covered").is_none_or(|t| t == "no"))
+                .map(|w| w.pts.clone())
+                .collect();
+            let clear = street::MIN_HALF + street::VERGE + street::FACADE_GAP;
+            (a.name, room::make_room(&mut ways, &streets, &|p| shape.contains(p), clear))
+        })
+        .collect();
     // A region bake: the route made from every way (as in the full bake), then the inputs
     // cut to the region and its margin.
     let (early_route, grid_at) = match &region {
@@ -656,6 +677,15 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
     let mut report = Vec::new();
     for (name, n, len) in &opened {
         report.push(format!("drivable area {name}: its pedestrian ways are streets: {n} OSM ways ({len:.0} m) opened to motor vehicles"));
+    }
+    for (name, r) in &rooms {
+        report.push(format!(
+            "drivable area {name}: room made for a car: {} footprints trimmed ({:.0} m2 of floor), {} of them split by a street through them, {} left out; {} barrier lines cut ({:.0} m)",
+            r.trimmed, r.area, r.split, r.removed, r.barriers, r.barrier_m
+        ));
+        for (id, c) in &r.splits {
+            report.push(format!("  split by a street through it: building {id} at ({:.0}, {:.0})", c[0], c[1]));
+        }
     }
     if let Some(r) = &region {
         report.push(format!(
