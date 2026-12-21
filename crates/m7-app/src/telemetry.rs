@@ -281,16 +281,7 @@ fn capture(
         .collect();
     let vb = pose.rotation.inverse() * v;
     let speed_h = (v.x * v.x + v.z * v.z).sqrt();
-    let beta = if (vb.x * vb.x + vb.z * vb.z).sqrt() > 1.0 {
-        let b = vb.z.atan2(vb.x.abs()).to_degrees();
-        if vb.x < 0.0 {
-            (180.0 - b.abs()) * b.signum()
-        } else {
-            b
-        }
-    } else {
-        0.0
-    };
+    let beta = body_slip_deg(vb.x, vb.z);
     let c = &sim.controls;
     let w = &t.wheels;
     let mut x = [0f32; NCH];
@@ -1563,5 +1554,22 @@ mod tests {
         assert_eq!(fmt_value(&PLOTS[2].series[0], -12.34), "-12.3 deg");
         assert_eq!(fmt_value(&PLOTS[2].series[1], -0.3), "0 deg/s");
         assert_eq!(fmt_value(&PLOTS[2].series[0], -0.04), "0.0 deg");
+    }
+}
+
+/// The body slip angle [deg] from the velocity in the car's frame, `fwd` along it and
+/// `right` across it [m/s]: the angle between where the car points and where it goes,
+/// positive with the velocity to the right, wrapping at +-180 when it goes backwards; 0
+/// below 1 m/s, where it means nothing.
+pub fn body_slip_deg(fwd: f64, right: f64) -> f64 {
+    if (fwd * fwd + right * right).sqrt() > 1.0 {
+        let b = right.atan2(fwd.abs()).to_degrees();
+        if fwd < 0.0 {
+            (180.0 - b.abs()) * b.signum()
+        } else {
+            b
+        }
+    } else {
+        0.0
     }
 }

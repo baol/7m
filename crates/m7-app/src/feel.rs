@@ -64,6 +64,22 @@ impl Feel {
         Feel::Mud,
     ];
 
+    /// Its name on the HUD, under each tyre's bar.
+    pub fn word(self) -> &'static str {
+        match self {
+            Feel::Rubber => "paved",
+            Feel::Rock => "rock",
+            Feel::Ballast => "ballast",
+            Feel::Gravel => "gravel",
+            Feel::Grass => "grass",
+            Feel::Earth => "earth",
+            Feel::Clay => "clay",
+            Feel::Sand => "sand",
+            Feel::WetSand => "wet sand",
+            Feel::Mud => "mud",
+        }
+    }
+
     pub fn index(self) -> usize {
         self as usize
     }

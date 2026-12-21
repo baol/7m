@@ -184,6 +184,84 @@ pub struct MinimapFrame;
 #[derive(Component)]
 pub struct MinimapView;
 
+/// The compass: a needle on a disc in the minimap's bottom-right corner, red end to the north, white
+/// end to the south, as on a map app (`follow` turns it each time the map is redrawn; the
+/// HUD spawns it in the frame with `needle_image`).
+#[derive(Component)]
+pub struct MinimapCompass;
+
+/// The compass's disc across [px].
+pub const COMPASS_SIZE: f32 = 30.0;
+
+/// The needle's picture: a narrow diamond, its upper half red and its lower half white,
+/// on a clear ground, `N` pixels square, its edges smoothed (4 x 4 samples a pixel). It
+/// points up; the HUD turns it.
+pub fn needle_image() -> Image {
+    const N: usize = 64;
+    const SUB: usize = 4;
+    // The diamond's half-width and half-height over the picture's half-side.
+    let (hw, hh) = (0.30_f32, 0.86_f32);
+    let mut data = vec![0u8; N * N * 4];
+    for py in 0..N {
+        for px in 0..N {
+            let (mut red, mut white) = (0u32, 0u32);
+            for sy in 0..SUB {
+                for sx in 0..SUB {
+                    // (x right, y up, both -1..1)
+                    let x = ((px * SUB + sx) as f32 + 0.5) / (N * SUB) as f32 * 2.0 - 1.0;
+                    let y = 1.0 - ((py * SUB + sy) as f32 + 0.5) / (N * SUB) as f32 * 2.0;
+                    if x.abs() / hw + y.abs() / hh <= 1.0 {
+                        if y >= 0.0 {
+                            red += 1;
+                        } else {
+                            white += 1;
+                        }
+                    }
+                }
+            }
+            let n = (SUB * SUB) as f32;
+            let (r, w) = (red as f32 / n, white as f32 / n);
+            let a = r + w;
+            let i = (py * N + px) * 4;
+            if a > 0.0 {
+                // (straight colour, the coverage as alpha)
+                let mix = |red_c: f32, white_c: f32| ((red_c * r + white_c * w) / a * 255.0).round() as u8;
+                data[i] = mix(0.86, 0.95);
+                data[i + 1] = mix(0.12, 0.95);
+                data[i + 2] = mix(0.10, 0.95);
+                data[i + 3] = (a * 255.0).round() as u8;
+            }
+        }
+    }
+    Image::new(
+        bevy::render::render_resource::Extent3d {
+            width: N as u32,
+            height: N as u32,
+            depth_or_array_layers: 1,
+        },
+        bevy::render::render_resource::TextureDimension::D2,
+        data,
+        bevy::render::render_resource::TextureFormat::Rgba8UnormSrgb,
+        bevy::asset::RenderAssetUsages::RENDER_WORLD,
+    )
+}
+
+/// The needle's turn on the map [deg, clockwise on screen] for north at `north` (right,
+/// up): 0 with north up.
+pub fn needle_deg(north: Vec2) -> f32 {
+    north.x.atan2(north.y).to_degrees()
+}
+
+/// Where north lies on the heading-up map for a car heading along `flat` (horizontal,
+/// unit; the world's x east, z south): (right, up) on the map, unit. The map's up is
+/// the heading and its right the car's right, so north is up when heading north and on
+/// the left when heading east.
+pub fn north_on_map(flat: Vec3) -> Vec2 {
+    // The map's right in the world is the heading turned a quarter clockwise seen from
+    // above, (-z, x); north is -z.
+    Vec2::new(-flat.x, -flat.z).normalize_or(Vec2::Y)
+}
+
 fn setup(
     mut commands: Commands,
     mut images: ResMut<Assets<Image>>,
@@ -393,7 +471,11 @@ fn follow(
     >,
     mut marker: Query<&mut Transform, (With<Marker>, Without<MinimapCamera>)>,
     mut dots: Query<&mut Transform, (With<Dot>, Without<Marker>, Without<MinimapCamera>)>,
-    mut frame: Query<&mut Node, With<MinimapFrame>>,
+    // (The frame and the compass's needle.)
+    mut nodes: ParamSet<(
+        Query<&mut Node, With<MinimapFrame>>,
+        Query<&mut UiTransform, With<MinimapCompass>>,
+    )>,
     view: Query<&ComputedNode, With<MinimapView>>,
     mut last: Local<Option<f64>>,
 ) {
@@ -414,7 +496,7 @@ fn follow(
         .map_or(900.0, |s| s.y / ui_scale.0.max(1e-3));
     let s = px(side(hud_h));
     let display = if show { Display::Flex } else { Display::None };
-    for mut n in &mut frame {
+    for mut n in &mut nodes.p0() {
         if (n.display, n.width, n.height) != (display, s, s) {
             (n.display, n.width, n.height) = (display, s, s);
         }
@@ -467,6 +549,15 @@ fn follow(
     let (car, _) = crate::camera::shown_car(&sim.0, &rewind);
     let (c, m) = placed(&car, span);
     *ct = c;
+    // The compass: the needle turned to north as the picture now drawn shows it.
+    let fwd = car.rotation * Vec3::X;
+    let flat = Vec3::new(fwd.x, 0.0, fwd.z).normalize_or(Vec3::X);
+    let turn = Rot2::degrees(needle_deg(north_on_map(flat)));
+    for mut t in &mut nodes.p1() {
+        if t.rotation != turn {
+            t.rotation = turn;
+        }
+    }
     if let Ok(mut t) = marker.single_mut() {
         *t = m;
     }
@@ -487,6 +578,34 @@ fn follow(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn north_on_the_heading_up_map() {
+        // (world: x east, z south; the map: x right, y up)
+        let near = |a: Vec2, b: Vec2| (a - b).length() < 1e-5;
+        assert!(near(north_on_map(Vec3::NEG_Z), Vec2::Y), "heading north: north is up");
+        assert!(near(north_on_map(Vec3::X), Vec2::NEG_X), "heading east: north is left");
+        assert!(near(north_on_map(Vec3::Z), Vec2::NEG_Y), "heading south: north is down");
+        assert!(near(north_on_map(Vec3::NEG_X), Vec2::X), "heading west: north is right");
+    }
+
+    #[test]
+    fn the_needle_turns_clockwise_to_north() {
+        assert!((needle_deg(Vec2::Y)).abs() < 1e-4);
+        assert!((needle_deg(Vec2::X) - 90.0).abs() < 1e-4, "north to the right: a quarter turn clockwise");
+        assert!((needle_deg(Vec2::NEG_X) + 90.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn the_needle_is_red_up_white_down() {
+        let img = needle_image();
+        let d = img.data.as_ref().unwrap();
+        let px = |x: usize, y: usize| &d[(y * 64 + x) * 4..(y * 64 + x) * 4 + 4];
+        let (top, bottom, side) = (px(32, 12), px(32, 52), px(2, 32));
+        assert!(top[0] > 200 && top[1] < 60 && top[3] == 255, "red tip {top:?}");
+        assert!(bottom[0] > 200 && bottom[1] > 200 && bottom[3] == 255, "white tail {bottom:?}");
+        assert_eq!(side[3], 0, "clear beside it");
+    }
+
     use super::*;
 
     #[test]

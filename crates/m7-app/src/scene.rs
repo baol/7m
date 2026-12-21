@@ -109,6 +109,62 @@ pub struct RoadScene {
     /// The file's modification time when it was read (`--watch-scene` reads a newer one;
     /// none in the browser).
     pub modified: Option<std::time::SystemTime>,
+    /// The file's format version and checksum (`FileId`), for the HUD's scene readout.
+    pub file: FileId,
+}
+
+/// A scene file's format version (its header's) and checksum (its last 8 bytes, the
+/// FNV-1a 64 of the rest, `m7_scene::format`): what the HUD's scene readout names it by.
+/// Zero for a scene not read from a file.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct FileId {
+    pub format: u32,
+    pub sum: u64,
+}
+
+impl FileId {
+    /// From a scene file's bytes (zero if too short to be one).
+    pub fn of_bytes(b: &[u8]) -> FileId {
+        if b.len() < 20 {
+            return FileId::default();
+        }
+        FileId {
+            format: u32::from_le_bytes(b[8..12].try_into().unwrap_or_default()),
+            sum: u64::from_le_bytes(b[b.len() - 8..].try_into().unwrap_or_default()),
+        }
+    }
+}
+
+/// `packaging/scenes.txt`, the scene pack the release carries, compiled in.
+pub(crate) const PACK_LIST: &str = include_str!("../../../packaging/scenes.txt");
+
+/// The number of the scene pack whose file `name` is, by its checksum `sum`: the list's
+/// "fnv1a N SUM  FILE" lines (a pack's lines are kept when the next pack's are added, so
+/// an older pack's file is named too). None: no pack's file (a bake of one's own).
+pub fn pack_of(list: &str, name: &str, sum: u64) -> Option<u32> {
+    fnv_lines(list).find(|&(_, s, f)| s == sum && f == name).map(|(n, _, _)| n)
+}
+
+/// The list's "fnv1a N SUM  FILE" lines: (pack, checksum, file).
+pub fn fnv_lines(list: &str) -> impl Iterator<Item = (u32, u64, &str)> {
+    list.lines().filter_map(|l| {
+        let mut w = l.split_whitespace();
+        (w.next()? == "fnv1a").then_some(())?;
+        Some((w.next()?.parse().ok()?, u64::from_str_radix(w.next()?, 16).ok()?, w.next()?))
+    })
+}
+
+/// The pack the list pins: the number in its `base` address (".../scenes-N").
+#[cfg(test)]
+pub fn pinned_pack(list: &str) -> Option<u32> {
+    let base = list.lines().find_map(|l| l.trim().strip_prefix("base")?.trim().strip_prefix('=').map(str::trim))?;
+    base.rsplit("scenes-").next()?.trim_end_matches('/').parse().ok()
+}
+
+/// This release's scene pack's number for file `name` with checksum `sum` (`pack_of` on
+/// `packaging/scenes.txt`).
+pub fn release_pack(name: &str, sum: u64) -> Option<u32> {
+    pack_of(PACK_LIST, name, sum)
 }
 
 /// Where a baked scene file may be: `$M7_SCENES/`, `./assets/scenes/`, `assets/scenes/`
@@ -211,12 +267,15 @@ pub fn read(id: SceneId) -> Result<Arc<RoadScene>, String> {
     let t0 = bevy::platform::time::Instant::now();
     // (taken before the read: a file replaced while it is read is read again)
     let modified = std::fs::metadata(path).and_then(|m| m.modified()).ok();
-    let scene = Scene::load(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let scene = Scene::from_bytes(&bytes).map_err(|e| format!("{}: {e}", path.display()))?;
+    let file = FileId::of_bytes(&bytes);
+    drop(bytes);
     let t1 = t0.elapsed().as_secs_f64();
     let terrain = Arc::new(SceneTerrain::new(&scene));
     terrain.warm();
     eprintln!("scene {}: read {} in {:.2} s, physics surface built in {:.2} s", id.key(), path.display(), t1, t0.elapsed().as_secs_f64() - t1);
-    Ok(Arc::new(RoadScene { scene, terrain, path: path.clone(), modified }))
+    Ok(Arc::new(RoadScene { scene, terrain, path: path.clone(), modified, file }))
 }
 
 /// Make `road` the scene `id` from now on (a scene read again after its file changed:
@@ -256,12 +315,13 @@ pub mod web_bytes {
         let path = PathBuf::from("assets/scenes").join(file);
         let t0 = bevy::platform::time::Instant::now();
         let scene = Scene::from_bytes(&bytes).map_err(|e| format!("{}: {e}", path.display()))?;
+        let file = FileId::of_bytes(&bytes);
         drop(bytes);
         let t1 = t0.elapsed().as_secs_f64();
         let terrain = Arc::new(SceneTerrain::new(&scene));
         terrain.warm();
         bevy::log::info!("scene {}: read in {:.2} s, physics surface built in {:.2} s", id.key(), t1, t0.elapsed().as_secs_f64() - t1);
-        Ok(Arc::new(RoadScene { scene, terrain, path, modified: None }))
+        Ok(Arc::new(RoadScene { scene, terrain, path, modified: None, file }))
     }
 }
 
