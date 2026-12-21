@@ -783,7 +783,8 @@ challenge or split. Nothing is timed until you start a run: each place has a sta
 (on the coast road, on the road before its start line at Lampare), and the run begins
 from there, under your name.
 
-**Starting.** Find the gold light over the place's start box (below), drive in and stop:
+**Starting.** Find the chequered flag by the place's start box (below; the gold arrow at
+the screen's edge points the way), drive in and stop:
 the box is 6 m by 6 m, and "stopped" means slower than 0.2 m/s (0.7 km/h). The readout
 then says how to start, with the keys as bound: **Y** on the keyboard, **d-pad down** on a
 gamepad, a wheel's **Start run** button (bind it in the Controller tab; unbound until you

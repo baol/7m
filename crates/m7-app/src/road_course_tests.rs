@@ -328,6 +328,23 @@ fn the_start_box_is_on_the_road_before_the_line() {
         d.abs() > smp.hw[k] + smp.verge + smp.kerb[k],
         "off the formation: {d:.1}"
     );
+    // Its flag: the pole on the ground under it, clear of the houses and walls as the
+    // board's foot is, its cloth's sweep clear of them too, off the formation.
+    let (fq, fly) = drawn.flag;
+    assert!((fq[1] - (t.height_at_bare(fq[0], fq[2]) - 0.1)).abs() < 1e-9);
+    use crate::course_view::{near_built, BOARD_CLEAR, CLOTH_CLEAR};
+    assert!(
+        !near_built(&r.scene, [fq[0], fq[2]], BOARD_CLEAR),
+        "the pole at {fq:?}"
+    );
+    for p in crate::world::flag_sweep([fq[0], fq[2]], fly) {
+        assert!(!near_built(&r.scene, p, CLOTH_CLEAR), "the cloth at {p:?}");
+    }
+    let (_, fd, _) = t.nearest_on(0, fq[0], fq[2]).unwrap();
+    assert!(
+        fd.abs() > smp.hw[k] + smp.verge + smp.kerb[k],
+        "flag off the formation: {fd:.1}"
+    );
     println!(
         "START board {:.1} m off the centre line, {:.1} m from the box",
         d,

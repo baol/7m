@@ -434,7 +434,7 @@ fn sync_world(
         None if !sim.0.in_lot() => FogBase::Exponential(ROAD_FOG_DENSITY),
         Some(road) => {
             crate::road_view::spawn_road(&mut commands, road, &mut meshes, &mut materials);
-            // The coast road's start box: its light, board and dot (`course_view`).
+            // The coast road's start box: its board, flag and dot (`course_view`).
             if let Some(b) = crate::course_view::marks(road).start_box {
                 spawn_start_mark(
                     &mut commands,
@@ -443,6 +443,7 @@ fn sync_world(
                     crate::courses::Place::Coast,
                     b.mid,
                     b.board,
+                    Some(b.flag),
                     crate::quality::current().coarse_terrain(),
                 );
             }
@@ -597,6 +598,10 @@ const DROOP: f32 = 0.12;
 /// With a car stopped in the box (the run ready to start) the flag flaps this much
 /// quicker and wider (a drawing choice: it shows the run is ready).
 const WAVE_READY: f32 = 1.5;
+/// Beyond this from the camera the cloth is not moved [m]: its 0.44 m swing end to end
+/// is then under a pixel in the chase view (60 degrees over 900 pixels, 1.2 mrad a pixel:
+/// 0.44 m at 370 m).
+const WAVE_FAR: f32 = 350.0;
 
 /// What part of a place's start marker (`course_run::start_marker`) an entity is.
 #[derive(Clone, Copy, PartialEq)]
@@ -1679,6 +1684,10 @@ fn spawn_lot(
         let (side, turn) = (ch.board)(sb);
         let on = |x: f64, z: f64| [x, sim.terrain.height(x, z), z];
         let mid = on(0.5 * (sb[0] + sb[1]), 0.5 * (sb[2] + sb[3]));
+        // (The lot's places are open ground: the first of the flag's spots will do. Its
+        // foot sunk 10 cm, so a slope under it leaves no gap.)
+        let (q, fly) = flag_choices([mid[0], mid[2]], [side, sb[3]], turn)[0];
+        let pole = on(q[0], q[1]);
         spawn_start_mark(
             commands,
             meshes,
@@ -1686,38 +1695,60 @@ fn spawn_lot(
             place,
             mid,
             Some((on(side, sb[3]), turn)),
+            Some(([pole[0], pole[1] - 0.1, pole[2]], fly)),
             coarse,
         );
     }
 }
 
-/// Where the flag stands beside a START board at `board` turned by `turn`, for a box
-/// whose middle is `mid` (world x, y, z): the pole's foot (world, sunk 10 cm so a slope
-/// under it leaves no gap) and the flag's turn, its cloth flying out away from the box.
-fn flag_spot(mid: [f64; 3], board: [f64; 3], turn: f32) -> ([f64; 3], f32) {
+/// Where the flag may stand beside a START board at `board` (x, z) turned by `turn`, for
+/// a box whose middle is `mid` (x, z), best first: the pole's foot (x, z) and the flag's
+/// turn (its cloth out along the turned +X). First at the board's end away from the box,
+/// just inside it and `POLE_BACK` behind its face, the cloth flying out away from the box,
+/// then back over the board; then behind the board's middle, the same two ways (a
+/// shorter reach, where the first spots are not clear).
+pub(crate) fn flag_choices(mid: [f64; 2], board: [f64; 2], turn: f32) -> Vec<([f64; 2], f32)> {
     let rot = Quat::from_rotation_y(turn);
     let local = |x: f32, z: f32| {
         let d = rot * Vec3::new(x, 0.0, z);
-        [board[0] + d.x as f64, board[1] - 0.1, board[2] + d.z as f64]
+        [board[0] + d.x as f64, board[1] + d.z as f64]
     };
     let hw = board_half_w();
     let far = |s: f32| {
         let p = local(s * hw, 0.0);
-        (p[0] - mid[0]).hypot(p[2] - mid[2])
+        (p[0] - mid[0]).hypot(p[1] - mid[1])
     };
     let s = if far(1.0) >= far(-1.0) { 1.0 } else { -1.0 };
-    let fly = if s > 0.0 {
-        turn
+    let (out, back) = if s > 0.0 {
+        (turn, turn + std::f32::consts::PI)
     } else {
-        turn + std::f32::consts::PI
+        (turn + std::f32::consts::PI, turn)
     };
-    (local(s * (hw - POLE_IN), POLE_BACK), fly)
+    let end = local(s * (hw - POLE_IN), POLE_BACK);
+    let middle = local(0.0, POLE_BACK);
+    vec![(end, out), (end, back), (middle, out), (middle, back)]
 }
 
-/// A place's start marker (`StartMark`): the START board at `board` turned by its angle,
-/// with the flag on its pole beside it (neither where no spot is clear for the board),
-/// the minimap's gold dot at the box's middle `mid` (world x, y, z), and the box's
-/// `StartSpot` for the HUD's arrow. (Drawn only: nothing to hit.)
+/// The ground the flag covers seen from above, for a pole at `pole` (x, z) with its turn
+/// `fly`: the pole's foot and points every 0.4 m along the cloth's line out to its free
+/// end (x, z). The cloth's swing either way (`WAVE_AMP`, 0.22 m at most) is left to the
+/// clearance the caller asks for.
+pub(crate) fn flag_sweep(pole: [f64; 2], fly: f32) -> Vec<[f64; 2]> {
+    let d = Quat::from_rotation_y(fly) * Vec3::X;
+    let n = (CLOTH_LEN / 0.4).ceil() as usize;
+    (0..=n)
+        .map(|k| {
+            let r = (k as f32 * 0.4).min(CLOTH_LEN) as f64;
+            [pole[0] + d.x as f64 * r, pole[1] + d.z as f64 * r]
+        })
+        .collect()
+}
+
+/// A place's start marker (`StartMark`): the START board at `board` turned by its angle
+/// (none where no spot is clear for it), the flag on its pole at `flag` (its foot, world
+/// x, y, z, and its turn; where none is given, 4.5 m from the box's middle along +X, so
+/// every start has one), the minimap's gold dot at the box's middle `mid` (world x, y,
+/// z), and the box's `StartSpot` for the HUD's arrow. (Drawn only: nothing to hit.)
 pub(crate) fn spawn_start_mark(
     commands: &mut Commands,
     meshes: &mut Assets<Mesh>,
@@ -1725,6 +1756,7 @@ pub(crate) fn spawn_start_mark(
     place: crate::courses::Place,
     mid: [f64; 3],
     board: Option<([f64; 3], f32)>,
+    flag: Option<([f64; 3], f32)>,
     coarse: bool,
 ) {
     let render = |p: [f64; 3]| crate::origin::to_render(p[0], p[1], p[2]);
@@ -1738,12 +1770,19 @@ pub(crate) fn spawn_start_mark(
             pole[2] + out.z as f64,
         ]
     };
-    let flag = board.map(|(at, turn)| flag_spot(mid, at, turn));
-    let aim = flag.map_or([mid[0], mid[1] + POLE_H as f64, mid[2]], |(pole, fly)| {
-        cloth_mid(pole, fly)
-    });
-    commands.spawn((WorldEntity, StartSpot { place, at: mid, aim }));
-    if let Some((pole, fly)) = flag {
+    // (The half box and 1.5 m more: off the box, in no car's way out of it.)
+    let (pole, fly) = flag.unwrap_or(([mid[0] + 4.5, mid[1] - 0.1, mid[2]], 0.0));
+    let aim = cloth_mid(pole, fly);
+    commands.spawn((
+        WorldEntity,
+        StartSpot {
+            place,
+            at: mid,
+            aim,
+        },
+    ));
+    // The flag.
+    {
         let (mesh, cloth) = flag_mesh(coarse);
         commands.spawn((
             WorldEntity,
@@ -1964,7 +2003,14 @@ fn update_start_marks(
     time: Res<Time>,
     runs: Res<crate::course_run::Runs>,
     mut meshes: ResMut<Assets<Mesh>>,
-    mut q: Query<(&mut StartMark, &mut Transform, &mut Visibility, &Mesh3d)>,
+    mut q: Query<(
+        &mut StartMark,
+        &mut Transform,
+        &mut Visibility,
+        &ViewVisibility,
+        &Mesh3d,
+    )>,
+    cams: Query<&GlobalTransform, With<crate::camera::MainCamera>>,
     // Per place (`challenges::Place::ALL`'s order): how much shows and how lively the
     // flag is, both eased (0..1).
     mut eased: Local<Vec<[f32; 2]>>,
@@ -1980,7 +2026,8 @@ fn update_start_marks(
             *e += (w - *e).clamp(-dt / 0.4, dt / 0.4);
         }
     }
-    for (mut mark, mut t, mut vis, mesh) in &mut q {
+    let eye = cams.iter().next().map(|g| g.translation());
+    for (mut mark, mut t, mut vis, seen, mesh) in &mut q {
         // (`ALL` is in the enum's order: a place's index there is its own.)
         let Some(&[level, ready]) = eased.get(mark.place as usize) else {
             continue;
@@ -2015,6 +2062,12 @@ fn update_start_marks(
             *wave = (*wave + std::f32::consts::TAU * WAVE_HZ * pace * dt)
                 % (1000.0 * std::f32::consts::TAU);
             let (from, coarse, phase) = (*cloth, *coarse, *wave);
+            // (Out of every view, or too far for its swing to show: the cloth is left
+            // as it is, the wave's phase going on.)
+            let far = eye.is_some_and(|e| e.distance(t.translation) > WAVE_FAR);
+            if !seen.get() || far {
+                continue;
+            }
             let Some(mut m) = meshes.get_mut(&mesh.0) else {
                 continue;
             };
@@ -2316,6 +2369,125 @@ mod tests {
         // 376,825 triangles, under the 400 k target set for them)
         if coarse {
             assert!(total < crate::bench::BUDGET_TRIS_TARGET as usize, "{total}");
+        }
+    }
+
+    /// The flag's triangles at each fineness (the lot's budget at `low` holds 68), and
+    /// its cloth: from the index `flag_mesh` gives, six corners a quad of `cloth_cells`,
+    /// to the mesh's end, every one of them written by `wave_cloth`.
+    #[test]
+    fn the_flag_s_mesh_and_its_cloth() {
+        for (coarse, tris) in [(true, 68), (false, 312)] {
+            let (mesh, cloth) = flag_mesh(coarse);
+            let n = mesh.count_vertices();
+            assert!(mesh.indices().is_none());
+            assert_eq!(n / 3, tris, "coarse {coarse}");
+            let [cols, rows] = cloth_cells(coarse);
+            assert_eq!(cloth + (cols * rows * 6) as usize, n, "coarse {coarse}");
+            let mut pos = vec![[f32::NAN; 3]; n];
+            let mut nor = vec![[f32::NAN; 3]; n];
+            wave_cloth(&mut pos, &mut nor, cloth, coarse, 1.3, 1.5);
+            assert!(
+                pos[..cloth].iter().all(|p| p[0].is_nan()),
+                "the pole untouched"
+            );
+            assert!(pos[cloth..].iter().all(|p| p.iter().all(|v| v.is_finite())));
+            assert!(nor[cloth..]
+                .iter()
+                .all(|v| (Vec3::from_array(*v).length() - 1.0).abs() < 1e-3));
+        }
+    }
+
+    /// Every start marker spawns its `StartSpot` and its flag, with a board or without
+    /// one (where no spot was clear for it), the flag given or not; and the lot spawns
+    /// both of its challenges' (spot, flag, board).
+    #[test]
+    fn every_start_has_its_spot_and_flag() {
+        use crate::courses::Place;
+        let count = |world: &mut World| {
+            let spots = world.query::<&StartSpot>().iter(world).count();
+            let mut q = world.query::<&StartMark>();
+            let flags = q
+                .iter(world)
+                .filter(|m| matches!(m.part, Part::Flag { .. }))
+                .count();
+            let boards = q.iter(world).filter(|m| m.part == Part::Board).count();
+            (spots, flags, boards)
+        };
+        let fresh = || {
+            let mut world = World::new();
+            world.init_resource::<Assets<Mesh>>();
+            world.init_resource::<Assets<StandardMaterial>>();
+            world
+        };
+        type St<'w, 's> = (
+            Commands<'w, 's>,
+            ResMut<'w, Assets<Mesh>>,
+            ResMut<'w, Assets<StandardMaterial>>,
+        );
+        let mid = [10.0, 0.0, 20.0];
+        for (board, flag, want) in [
+            (
+                Some(([14.0, 0.0, 23.0], 0.0)),
+                Some(([15.0, -0.1, 23.3], 0.0)),
+                (1, 1, 1),
+            ),
+            (None, Some(([16.0, -0.1, 20.0], 1.0)), (1, 1, 0)),
+            (None, None, (1, 1, 0)),
+        ] {
+            let mut world = fresh();
+            let mut st: SystemState<St> = SystemState::new(&mut world);
+            {
+                let (mut c, mut m, mut mat) = st.get_mut(&mut world).unwrap();
+                spawn_start_mark(
+                    &mut c,
+                    &mut m,
+                    &mut mat,
+                    Place::Coast,
+                    mid,
+                    board,
+                    flag,
+                    true,
+                );
+            }
+            st.apply(&mut world);
+            assert_eq!(count(&mut world), want, "board {board:?} flag {flag:?}");
+            let aim = world.query::<&StartSpot>().single(&world).unwrap().aim;
+            assert!(aim[1] > mid[1] + 6.0, "the pin aims at the cloth: {aim:?}");
+        }
+        let mut world = fresh();
+        let sim = crate::sim::Sim::new();
+        let mut st: SystemState<St> = SystemState::new(&mut world);
+        {
+            let (mut c, mut m, mut mat) = st.get_mut(&mut world).unwrap();
+            spawn_lot(&mut c, &sim, &mut m, &mut mat, true);
+        }
+        st.apply(&mut world);
+        let n = crate::challenges::Place::lot().count();
+        assert_eq!(count(&mut world), (n, n, n));
+    }
+
+    /// The lot's flags stand outside their start boxes, off the car's way out (beyond
+    /// the box's far edge or beside it), and their cloth flies away from the box.
+    #[test]
+    fn the_lot_s_flags_stand_clear_of_their_boxes() {
+        let sim = crate::sim::Sim::new();
+        let courses = crate::courses::courses(sim.layout.lot_cones);
+        for ((place, ch), course) in crate::challenges::Place::lot().zip(&courses) {
+            let sb = course.start_box;
+            let (side, turn) = (ch.board)(sb);
+            let mid = [0.5 * (sb[0] + sb[1]), 0.5 * (sb[2] + sb[3])];
+            let (q, fly) = flag_choices(mid, [side, sb[3]], turn)[0];
+            let inside = |p: [f64; 2]| {
+                p[0] > sb[0] - 1.0 && p[0] < sb[1] + 1.0 && p[1] > sb[2] - 1.0 && p[1] < sb[3] + 1.0
+            };
+            assert!(!inside(q), "{place:?}: the pole at {q:?} by the box {sb:?}");
+            let sweep = flag_sweep(q, fly);
+            let d = |p: [f64; 2]| (p[0] - mid[0]).hypot(p[1] - mid[1]);
+            assert!(
+                d(*sweep.last().unwrap()) > d(q),
+                "{place:?}: the cloth flies away"
+            );
         }
     }
 }
