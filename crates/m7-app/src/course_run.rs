@@ -700,9 +700,10 @@ pub fn step_with(runs: &mut Runs, sim: &mut crate::sim::Sim, restart: bool, fram
     runs.along = None;
     runs.off_route = None;
     if let (Some(c), Some(road)) = (&runs.coast, &sim.road) {
-        if let Some((s, d, _)) = road.terrain.nearest_on(0, o.pos[0], o.pos[1]) {
-            runs.along = Some(c.along(s));
-            runs.off_route = (d.abs() > road_course::OFF_ROUTE).then_some(d.abs());
+        // (On the start's streets or on the route, whichever is nearer.)
+        if let Some((m, d)) = c.locate(&road.terrain, o.pos) {
+            runs.along = Some(m);
+            runs.off_route = (d > road_course::OFF_ROUTE).then_some(d);
         }
     }
     if restart {
@@ -1065,9 +1066,7 @@ fn along_at(runs: &Runs, sim: &crate::sim::Sim, p: Option<[f64; 2]>) -> f64 {
     let (Some(c), Some(road), Some(p)) = (&runs.coast, &sim.road, p) else {
         return 0.0;
     };
-    road.terrain
-        .nearest_on(0, p[0], p[1])
-        .map_or(0.0, |(s, _, _)| c.along(s))
+    c.locate(&road.terrain, p).map_or(0.0, |(m, _)| m)
 }
 
 /// The coast course's best for the car as it is now (its class) and the course's record

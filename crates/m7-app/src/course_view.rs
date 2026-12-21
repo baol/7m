@@ -1,6 +1,6 @@
 //! The coast road's timed run in the world (`road_course`): a band painted across the
 //! carriageway at the start line, at each split and at the finish line, a gate over the
-//! road at the start and at the finish: two posts beyond the verges and a plain banner
+//! road at the start and at the finish: two posts on the pavements and a plain banner
 //! between them, green at the start, chequered at the finish, and the start box's four
 //! sides painted on the road before the start line (its column of light, its START board
 //! and its minimap dot are the lot's challenges', `world`, placed by `start_box`). Built
@@ -8,12 +8,14 @@
 //! (`road_view::build_chunk`), from the course as it is found in the scene: a rebake that
 //! moves a point moves its marks with it.
 //!
-//! Drawn only, not solid: the posts stand beyond the verge and its kerb, where a car that
-//! runs wide is already on the scene's own ground and walls, and the contact model's
+//! Drawn only, not solid: the posts stand on the pavement behind the kerb, or beside the
+//! verge, where a car that runs wide is already on the scene's own kerbs and ground, and
+//! the contact model's
 //! obstacles all come from the baked scene (a gate made solid here would be a thing the
 //! scene file does not know, and a post hit would end a run that the timing line
 //! already judges).
 
+use crate::road_course::{post_offsets, sample_on, RESTAURANT_START};
 use crate::road_view::{Tiles, PAINT_LIFT};
 use crate::scene::RoadScene;
 use bevy::prelude::*;
@@ -28,9 +30,11 @@ pub enum Kind {
     Finish,
 }
 
-/// A line of the course as drawn: its station on the route and what it is.
+/// A line of the course as drawn: its road (the route, or the start's street), its
+/// station on it and what it is.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Mark {
+    pub road: usize,
     pub s: f64,
     pub kind: Kind,
 }
@@ -47,14 +51,6 @@ pub const HEADROOM: f64 = 5.0;
 /// The banner's height and thickness [m] (a choice).
 pub const BANNER_H: f64 = 1.0;
 pub const BANNER_T: f64 = 0.12;
-/// The posts' half side [m] (a choice: a steel box post).
-pub const POST_HALF: f64 = 0.12;
-/// The posts stand this far beyond the asphalt, the verge and the kerbed pavement [m] (a
-/// choice), moved out by up to `POST_SEARCH` in 0.5 m steps when that spot lies on
-/// another road (a side road's mouth).
-pub const POST_OUT: f64 = 1.0;
-pub const POST_SEARCH: f64 = 6.0;
-
 const START_GREEN: [f32; 4] = [0.16, 0.52, 0.27, 1.0];
 const WHITE: [f32; 4] = [0.93, 0.93, 0.91, 1.0];
 const BLACK: [f32; 4] = [0.08, 0.08, 0.09, 1.0];
@@ -80,15 +76,6 @@ pub struct Drawn {
     pub start_box: Option<StartBox>,
 }
 
-/// The START board stands at least this far beyond the edge of the formation (asphalt,
-/// verge, kerbed pavement) beside the start box's far side [m] (a choice: as the gate's
-/// posts, `post_offsets`), moved out by up to `POST_SEARCH` until it is off every other
-/// road and `BOARD_CLEAR` from every building and wall; on the right-hand side for the
-/// run's way, else on the left, else not at all.
-pub const BOARD_OUT: f64 = POST_OUT;
-/// ... its foot's distance from a building's or a wall's line [m] (a choice: half the
-/// board's 2.5 m width and a little).
-pub const BOARD_CLEAR: f64 = 1.5;
 /// The start box's painted sides' width [m] (as the Scrub Loop's box).
 pub const BOX_LINE: f64 = 0.3;
 
@@ -104,14 +91,17 @@ pub fn marks(road: &RoadScene) -> Arc<Drawn> {
         match crate::road_course::resolve(&road.scene, &road.terrain) {
             Ok(r) => Drawn {
                 marks: std::iter::once(Mark {
+                    road: r.lead.roads[0],
                     s: r.start.s,
                     kind: Kind::Start,
                 })
                 .chain(r.splits.iter().map(|p| Mark {
+                    road: 0,
                     s: p.s,
                     kind: Kind::Split,
                 }))
                 .chain([Mark {
+                    road: 0,
                     s: r.finish.s,
                     kind: Kind::Finish,
                 }])
@@ -135,132 +125,51 @@ pub fn start_box(
     t: &SceneTerrain,
     r: &crate::road_course::Resolved,
 ) -> StartBox {
-    use crate::road_course::{box_middle, BOX_SIDE, HOME_BACK};
-    let (m, yaw) = box_middle(t, r);
-    let y = t
-        .nearest_on(0, m[0], m[1])
-        .map_or(t.height_at_bare(m[0], m[1]), |(s, d, _)| {
-            surface_y(t, s, d, m)
-        });
-    // The board: level with the box's far side, beyond the formation's edge, the
-    // right-hand one for the run's way first (the route's left for a run against its
-    // direction).
-    let s = r.start.s - r.dir * (HOME_BACK - 0.5 * BOX_SIDE);
-    let smp = sample(t, s);
-    let right = usize::from(r.dir > 0.0);
-    let clear = |q: [f64; 2]| {
-        t.owner_road(q[0], q[1]).is_none_or(|o| o == 0)
-            && !scene.buildings.iter().any(|b| near_line(&b.pts, true, q))
-            && !scene
-                .walls
-                .iter()
-                .filter(|w| w.kind != m7_scene::format::wall::KERB)
-                .any(|w| near_line(&w.pts, false, q))
-    };
-    let board = [right, 1 - right].into_iter().find_map(|k| {
-        let sign = if k == 1 { 1.0 } else { -1.0 };
-        let base = smp.hw[k] + smp.verge + smp.kerb[k] + BOARD_OUT;
-        let mut d = base;
-        while d <= base + POST_SEARCH {
-            let q = [
-                smp.p[0] + smp.n[0] * sign * d,
-                smp.p[1] + smp.n[1] * sign * d,
-            ];
-            if clear(q) {
-                return Some(q);
-            }
-            d += 0.5;
-        }
-        None
-    });
-    // (The board's face looks along +Z at turn 0: turned to look along the road.)
+    let (m, yaw) = crate::road_course::box_middle(t, r);
+    let y = ground_y(t, m);
+    // (The board's face looks along +Z at turn 0: turned to look along the run's way.)
     let board_turn = yaw.cos().atan2(-yaw.sin()) as f32;
     StartBox {
         mid: [m[0], y, m[1]],
         yaw,
-        board: board.map(|q| ([q[0], t.height_at_bare(q[0], q[1]), q[1]], board_turn)),
+        board: crate::road_course::board_spot(scene, t, r)
+            .map(|q| ([q[0], t.height_at_bare(q[0], q[1]), q[1]], board_turn)),
     }
 }
 
-/// Whether `q` lies within `BOARD_CLEAR` of the line through `pts` (`closed`: a
-/// footprint, `q` inside it too).
-fn near_line(pts: &[[f64; 2]], closed: bool, q: [f64; 2]) -> bool {
-    let n = pts.len();
-    // (Far off: not near. A footprint or a wall is a few hundred metres at most.)
-    if n == 0
-        || pts
-            .iter()
-            .all(|p| (p[0] - q[0]).abs().max((p[1] - q[1]).abs()) > 500.0)
-    {
-        return false;
+/// The drawn ground's height at `p`: a road's surface where a road holds it, else the
+/// ground's.
+fn ground_y(t: &SceneTerrain, p: [f64; 2]) -> f64 {
+    match t.owner_road(p[0], p[1]) {
+        Some(road) => t
+            .nearest_on(road, p[0], p[1])
+            .map_or(t.height_at_bare(p[0], p[1]), |(s, d, _)| {
+                surface_y(t, road, s, d, p)
+            }),
+        None => t.height_at_bare(p[0], p[1]),
     }
-    let segs = if closed { n } else { n - 1 };
-    let mut inside = false;
-    for i in 0..segs.max(1) {
-        let (a, b) = (pts[i], pts[(i + 1) % n]);
-        let (dx, dz) = (b[0] - a[0], b[1] - a[1]);
-        let l2 = dx * dx + dz * dz;
-        let f = if l2 > 0.0 {
-            (((q[0] - a[0]) * dx + (q[1] - a[1]) * dz) / l2).clamp(0.0, 1.0)
-        } else {
-            0.0
-        };
-        if (a[0] + f * dx - q[0]).hypot(a[1] + f * dz - q[1]) < BOARD_CLEAR {
-            return true;
-        }
-        if closed && (a[1] > q[1]) != (b[1] > q[1]) && q[0] < a[0] + (q[1] - a[1]) / dz * dx {
-            inside = !inside;
-        }
-    }
-    inside
-}
-
-/// The route's sample a line is drawn at: the timing line's own (`road_course::line`).
-fn sample(t: &SceneTerrain, s: f64) -> &m7_scene::format::RoadSample {
-    let ss = t.samples(0);
-    &ss[(s.round().max(0.0) as usize).min(ss.len() - 1)]
-}
-
-/// Where a gate's posts stand: lateral offsets from the route's centre line [m], left
-/// (negative) and right, each moved out until it is off every other road's formation.
-pub fn post_offsets(t: &SceneTerrain, s: f64) -> [f64; 2] {
-    let smp = sample(t, s);
-    let mut out = [0.0; 2];
-    for (k, sign) in [(0usize, -1.0), (1, 1.0)] {
-        let base = smp.hw[k] + smp.verge + smp.kerb[k] + POST_OUT;
-        let clear = |d: f64| {
-            let p = [smp.p[0] + smp.n[0] * d, smp.p[1] + smp.n[1] * d];
-            t.owner_road(p[0], p[1]).is_none_or(|o| o == 0)
-        };
-        let mut d = base;
-        while d < base + POST_SEARCH && !clear(sign * d) {
-            d += 0.5;
-        }
-        out[k] = sign * d;
-    }
-    out
 }
 
 /// The lowest edge of a gate's banner (world y): `HEADROOM` over the highest point of the
 /// formation between the posts.
-pub fn banner_bottom(t: &SceneTerrain, s: f64) -> f64 {
-    let smp = sample(t, s);
-    let [l, r] = post_offsets(t, s);
+pub fn banner_bottom(t: &SceneTerrain, road: usize, s: f64) -> f64 {
+    let smp = sample_on(t, road, s);
+    let [l, r] = post_offsets(t, road, s);
     let n = ((r - l) / 0.5).ceil() as usize;
     (0..=n)
         .map(|i| {
             let d = l + (r - l) * i as f64 / n as f64;
             let p = [smp.p[0] + smp.n[0] * d, smp.p[1] + smp.n[1] * d];
-            surface_y(t, s, d, p)
+            surface_y(t, road, s, d, p)
         })
         .fold(f64::MIN, f64::max)
         + HEADROOM
 }
 
-/// The drawn surface's height at (s, d) of the route (`road_view::road_y`), or the
+/// The drawn surface's height at (s, d) of road `road` (`road_view::road_y`), or the
 /// ground's beyond the formation.
-fn surface_y(t: &SceneTerrain, s: f64, d: f64, p: [f64; 2]) -> f64 {
-    let smp = sample(t, s);
+fn surface_y(t: &SceneTerrain, road: usize, s: f64, d: f64, p: [f64; 2]) -> f64 {
+    let smp = sample_on(t, road, s);
     let edge = if d < 0.0 {
         smp.hw[0] + smp.verge + smp.kerb[0]
     } else {
@@ -269,7 +178,7 @@ fn surface_y(t: &SceneTerrain, s: f64, d: f64, p: [f64; 2]) -> f64 {
     if d.abs() <= edge {
         // (The level nearest the road's design height, 0.3 m up as `road_view::road_y`
         // asks: the deck on a bridge, not the valley under it.)
-        t.level_height_bare(p[0], p[1], t.design_y(0, s, d) + 0.3)
+        t.level_height_bare(p[0], p[1], t.design_y(road, s, d) + 0.3)
     } else {
         t.height_at_bare(p[0], p[1])
     }
@@ -285,7 +194,7 @@ pub(crate) fn draw(tiles: &mut Tiles, road: &RoadScene) {
         }
     }
     for m in drawn.marks.iter() {
-        let smp = sample(t, m.s);
+        let smp = sample_on(t, m.road, m.s);
         if !tiles.near(smp.p[0], smp.p[1], 0.0) {
             continue;
         }
@@ -299,14 +208,14 @@ pub(crate) fn draw(tiles: &mut Tiles, road: &RoadScene) {
 /// The band across the asphalt, draped on the surface: squares of `SQUARE`, chequered at
 /// the start and finish, yellow at a split.
 fn band(tiles: &mut Tiles, t: &SceneTerrain, m: &Mark) {
-    let smp = sample(t, m.s);
+    let smp = sample_on(t, m.road, m.s);
     let (p, n) = (smp.p, smp.n);
     let tng = [n[1], -n[0]];
     let at = |d: f64, a: f64| {
         let q = [p[0] + n[0] * d + tng[0] * a, p[1] + n[1] * d + tng[1] * a];
         // (As `surface_y`; lifted over the road's own paint, at `PAINT_LIFT`, so the
         // band is drawn over a centre line it crosses: a choice.)
-        let y = t.level_height_bare(q[0], q[1], t.design_y(0, m.s, d) + 0.3);
+        let y = t.level_height_bare(q[0], q[1], t.design_y(m.road, m.s, d) + 0.3);
         Vec3::new(q[0] as f32, (y + 1.6 * PAINT_LIFT) as f32, q[1] as f32)
     };
     let b = tiles.at(p[0], p[1], 1);
@@ -340,7 +249,7 @@ fn band(tiles: &mut Tiles, t: &SceneTerrain, m: &Mark) {
     }
 }
 
-/// The start box's four sides, painted on the road (draped: a piece every metre or so).
+/// The start box's four sides, painted on the ground (draped: a piece every metre or so).
 fn box_sides(tiles: &mut Tiles, t: &SceneTerrain, b: &StartBox) {
     let h = 0.5 * crate::road_course::BOX_SIDE;
     let (sn, cs) = b.yaw.sin_cos();
@@ -353,11 +262,7 @@ fn box_sides(tiles: &mut Tiles, t: &SceneTerrain, b: &StartBox) {
         ]
     };
     let on = |q: [f64; 2]| {
-        let y = t
-            .nearest_on(0, q[0], q[1])
-            .map_or(t.height_at_bare(q[0], q[1]), |(s, d, _)| {
-                surface_y(t, s, d, q)
-            });
+        let y = ground_y(t, q);
         Vec3::new(q[0] as f32, (y + 1.6 * PAINT_LIFT) as f32, q[1] as f32)
     };
     let bld = tiles.at(b.mid[0], b.mid[2], 1);
@@ -387,10 +292,10 @@ fn box_sides(tiles: &mut Tiles, t: &SceneTerrain, b: &StartBox) {
 
 /// Two posts beyond the verges and the banner between them.
 fn gate(tiles: &mut Tiles, t: &SceneTerrain, m: &Mark) {
-    let smp = sample(t, m.s);
+    let smp = sample_on(t, m.road, m.s);
     let (p, n) = (smp.p, smp.n);
-    let [l, r] = post_offsets(t, m.s);
-    let bottom = banner_bottom(t, m.s) as f32;
+    let [l, r] = post_offsets(t, m.road, m.s);
+    let bottom = banner_bottom(t, m.road, m.s) as f32;
     let top = bottom + BANNER_H as f32;
     let across = Vec3::new(n[0] as f32, 0.0, n[1] as f32);
     let rot = Quat::from_rotation_arc(Vec3::X, across);
@@ -403,7 +308,7 @@ fn gate(tiles: &mut Tiles, t: &SceneTerrain, m: &Mark) {
         let q = pt(d);
         let g = t.height_at_bare(q[0], q[1]) as f32 - 0.2;
         let h = 0.5 * (top + 0.1 - g);
-        let half = POST_HALF as f32;
+        let half = RESTAURANT_START.post_half as f32;
         b.cuboid(
             Vec3::new(q[0] as f32, g + h, q[1] as f32),
             Vec3::new(half, h, half),
@@ -411,7 +316,8 @@ fn gate(tiles: &mut Tiles, t: &SceneTerrain, m: &Mark) {
         );
     }
     // The banner: a panel between the posts' inner faces.
-    let (l_in, r_in) = (l + POST_HALF, r - POST_HALF);
+    let post = RESTAURANT_START.post_half;
+    let (l_in, r_in) = (l + post, r - post);
     let span = r_in - l_in;
     let mid = pt(0.5 * (l_in + r_in));
     let centre = Vec3::new(mid[0] as f32, 0.5 * (bottom + top), mid[1] as f32);

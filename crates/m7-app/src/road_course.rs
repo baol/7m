@@ -1,7 +1,11 @@
-//! The coast road's timed run on `tusa-cefalu`: from the Lampare (the fishing beach below
-//! the castle at Castel di Tusa) west along the SS113 to Cefalù, with splits at named
-//! places on the way (plain data, no Bevy; timed by `courses::Run`, kept by
-//! `road_records`).
+//! The coast road's timed run on `tusa-cefalu`: from the restaurant on the Lampare (the
+//! fishing beach below the castle at Castel di Tusa), up the village's streets to the
+//! SS113 and west along it to Cefalù, with splits at named places on the way (plain data,
+//! no Bevy; timed by `courses::Run`, kept by `road_records`).
+//!
+//! The start stands off the route: its box, its line and the streets climbed from there
+//! to the route are one block of plain data (`RESTAURANT_START`); the streets are named by
+//! their OpenStreetMap ways and joined into one path when the scene loads (`Lead`).
 //!
 //! Every point of the course is named and found in the scene when it loads, never
 //! written down as coordinates of the road: a place of the scene by its name, a
@@ -72,11 +76,69 @@ pub struct Mark {
     pub from: &'static str,
 }
 
-/// The start line: the Lampare beach's centre (map feature), taken to the road above it.
-pub const START: Mark = Mark {
+/// A start off the route: its box, its line across the street that leaves the box, the
+/// streets driven from the line to the route, and the gates' posts. Plain data, all of
+/// the start in one place (it moves into a challenge's own file as it is).
+#[derive(Clone, Copy, Debug)]
+pub struct LeadStart {
+    /// The start's name (the readout, `--at`, the records) and where it comes from.
+    pub name: &'static str,
+    pub from: &'static str,
+    /// The start box's middle, local (x, z) [m]; the box turned to face the line's middle,
+    /// `BOX_SIDE` square.
+    pub box_mid: [f64; 2],
+    /// The start line: across the first of `ways` at this station of it [m].
+    pub line_s: f64,
+    /// The line reaches this far past the street's formation on either side [m].
+    pub line_past: f64,
+    /// The streets driven from the line to the route, in order: each a scene road found
+    /// by one of its OpenStreetMap ways, the first the line's (`Lead`).
+    pub ways: &'static [u64],
+    /// Every gate's posts (start and finish): their half side, and how far beyond the
+    /// asphalt and its verge their middles stand [m] (`post_offsets`).
+    pub post_half: f64,
+    pub post_out: f64,
+}
+
+/// The start: the restaurant on the Lampare beach, the climb up Via Cesare Battisti, the
+/// service street and Via Turrisi to the SS113.
+pub const RESTAURANT_START: LeadStart = LeadStart {
     name: "Lampare",
-    find: Find::Map(38.0108672, 14.2511272),
-    from: "map: the beach \"Lampare\" (OpenStreetMap way 391590559), its centre",
+    from: "the restaurant on the beach \"Lampare\" (OpenStreetMap way 391590559): its forecourt",
+    // (Measured on the bake of 21 December 2026: on the plain asphalt forecourt east of
+    // the restaurant, about x 9987 to 10001, z 1104 to 1133, which no street's ribbon
+    // covers; the 6 m square keeps a metre or more inside it. The scene's local frame is
+    // fixed by its origin, so a rebake keeps the point.)
+    box_mid: [9993.0, 1118.5],
+    // (Measured likewise: where the loop has turned inland off the forecourt, before the
+    // house that stands between its two legs, 0.3 m from its asphalt, takes the gate's
+    // left post; the box's middle 14.6 m before it, as the Scrub Loop's, whose 6 m box
+    // ends 12 m before its line: a standing start rolling over the line a few metres
+    // after setting off. The car's home, `--at lampare` and the scene's own start are the
+    // box's middle.)
+    line_s: 69.0,
+    // (A choice: the street's other leg runs 10 m east of the line; the line ends short
+    // of it, so a car on that leg never crosses it.)
+    line_past: 2.0,
+    ways: &[
+        // Via Cesare Battisti's one-way loop by the beach, driven the way it runs.
+        221362638,
+        // Via Cesare Battisti, up from the loop's head to the junction under the railway.
+        391662091,
+        // The service street west, to where Via Turrisi's upper piece leaves it.
+        1088506693, // Via Turrisi's upper piece, one-way the way it is climbed.
+        1088506696,
+        // Via Turrisi, one-way down to the SS113 (the street this scene's baker builds to
+        // the road's edge).
+        199397414,
+    ],
+    // (Estimate: a light banner's gantry stands on 100 to 150 mm square steel posts; 120
+    // mm here, a 60 mm half side.)
+    post_half: 0.06,
+    // (A choice: on the pavement just behind the kerb's face, or just past the verge
+    // where there is no pavement: the post's half side and 0.24 m clear of the asphalt's
+    // edge and its verge.)
+    post_out: 0.3,
 };
 
 /// The finish line: the scene's town place.
@@ -158,16 +220,20 @@ pub const MIN_GAP: f64 = 1000.0;
 /// [m] (a choice: a car run wide onto the shoulder still crosses it; a parallel street is
 /// farther out, and a run that misses a line has left the route).
 pub const LINE_PAST: f64 = 8.0;
-/// The start box's middle and the car's home in it (the restart key, `--at lampare`, the
-/// scene's own start) lie this far before the start line [m] (as the Scrub Loop's: its
-/// 6 m box ends 12 m before its line, a standing start rolling over the line a few
-/// metres after setting off).
-pub const HOME_BACK: f64 = 15.0;
 /// The start box's side [m] (as the lot's challenges': 6 m by 6 m).
 pub const BOX_SIDE: f64 = 6.0;
-/// The start box's outer sides keep this far inside the asphalt's edges [m] (a choice:
-/// on the carriageway, clear of the verge, with the edge line's width to spare).
-pub const BOX_EDGE_IN: f64 = 0.3;
+/// The START board stands at least this far beyond the start box's side, level with its
+/// far side, on the right-hand side for the run's way, else on the left [m] (a choice),
+/// moved out by up to `BOARD_SEARCH` until it is off every road and `BOARD_CLEAR` from
+/// every building and wall (`board_spot`).
+pub const BOARD_OUT: f64 = 1.0;
+pub const BOARD_SEARCH: f64 = 6.0;
+/// ... its foot's distance from a building's or a wall's line [m] (a choice: half the
+/// board's 2.5 m width and a little).
+pub const BOARD_CLEAR: f64 = 1.5;
+/// A gate's post is moved out by up to this in 0.5 m steps when its spot lies on another
+/// road (a side road's mouth) [m] (a choice).
+pub const POST_SEARCH: f64 = 6.0;
 /// The run goes on while the car is within this distance of the route's centre line [m]
 /// (a choice: the road's width, its verges and a lay-by or a forecourt beside it);
 /// farther for `course_run::OUT_S`, it ends.
@@ -227,7 +293,10 @@ pub struct Point {
 /// The course as found in one scene.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Resolved {
+    /// The start line: `s` its station on the lead's first street (`Lead::road`).
     pub start: Point,
+    /// The streets from the start to the route.
+    pub lead: Lead,
     pub splits: Vec<Point>,
     pub finish: Point,
     /// Splits left out: name and why.
@@ -247,14 +316,36 @@ pub struct Resolved {
 }
 
 impl Resolved {
-    /// Start to finish along the route [m].
+    /// Start to finish along the course [m].
     pub fn length(&self) -> f64 {
         self.finish.m
     }
 
-    /// From the start along the route to station `s` [m] (negative before the start).
+    /// From the start along the course to the route's station `s` [m] (under the lead's
+    /// length before the lead joins the route).
     pub fn along(&self, s: f64) -> f64 {
-        (s - self.start.s) * self.dir
+        self.lead.len + (s - self.lead.join) * self.dir
+    }
+
+    /// The route's station `m` along the course [m] (from the lead's length on).
+    #[cfg(test)]
+    pub fn station(&self, m: f64) -> f64 {
+        self.lead.join + (m - self.lead.len) * self.dir
+    }
+
+    /// Where the point `p` is on the course: along it [m] (negative in the box, before the
+    /// line) and how far off it [m]: on the lead's streets or on the route, whichever is
+    /// nearer.
+    pub fn locate(&self, t: &SceneTerrain, p: [f64; 2]) -> Option<(f64, f64)> {
+        let route = t
+            .nearest_on(0, p[0], p[1])
+            .map(|(s, d, _)| (self.along(s), d.abs()));
+        let lead = self.lead.nearest(p);
+        match (route, lead) {
+            (Some(r), Some(l)) if l.1 < r.1 => Some(l),
+            (Some(r), _) => Some(r),
+            (None, l) => l,
+        }
     }
 
     /// One line per point, for the board and the record file's course notes.
@@ -271,6 +362,138 @@ impl Resolved {
         }
         out
     }
+}
+
+/// The streets from the start line to the route (`LeadStart::ways`), as found in the
+/// scene: each street is driven from where the one before it left off to where it comes
+/// nearest the next (on a one-way street only the way it runs), the last to where it
+/// comes nearest the route.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Lead {
+    /// The scene roads, in order; the first is the line's.
+    pub roads: Vec<usize>,
+    /// The way the run crosses the line: +1 the first road's station growing.
+    pub dir: f64,
+    /// The path: from the start box's middle over the line along the streets' centre
+    /// lines to the route's centre line at `join` (x, z), and the line's distance along it.
+    pub path: Vec<[f64; 2]>,
+    pub at_line: f64,
+    /// From the line to the route [m], and the route's station there.
+    pub len: f64,
+    pub join: f64,
+}
+
+impl Lead {
+    /// Along the lead from the line [m] and the distance off its path, for the point
+    /// nearest `p` on the path.
+    pub fn nearest(&self, p: [f64; 2]) -> Option<(f64, f64)> {
+        let mut u = 0.0;
+        let mut best: Option<(f64, f64)> = None;
+        for w in self.path.windows(2) {
+            let (a, b) = (w[0], w[1]);
+            let (dx, dz) = (b[0] - a[0], b[1] - a[1]);
+            let l = dx.hypot(dz);
+            let f = if l > 0.0 {
+                (((p[0] - a[0]) * dx + (p[1] - a[1]) * dz) / (l * l)).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            let d = (a[0] + f * dx - p[0]).hypot(a[1] + f * dz - p[1]);
+            if best.is_none_or(|b| d < b.1) {
+                best = Some((u + f * l - self.at_line, d));
+            }
+            u += l;
+        }
+        best
+    }
+}
+
+/// The lead of a start in the scene (`Lead`).
+pub fn lead(scene: &Scene, t: &SceneTerrain, ls: &LeadStart) -> Result<Lead, String> {
+    let roads: Vec<usize> = ls
+        .ways
+        .iter()
+        .map(|id| {
+            scene
+                .roads
+                .iter()
+                .enumerate()
+                .skip(1)
+                .find(|(_, r)| r.osm.contains(id))
+                .map(|(k, _)| k)
+                .ok_or_else(|| format!("no street of OpenStreetMap way {id} in the scene"))
+        })
+        .collect::<Result<_, _>>()?;
+    let mut path = vec![ls.box_mid];
+    let mut entry = ls.line_s;
+    let mut dir = 1.0;
+    for (k, &ri) in roads.iter().enumerate() {
+        let road = &scene.roads[ri];
+        let ss = &road.samples;
+        let open = |q: &&m7_scene::format::RoadSample| !road.oneway || q.s >= entry - 0.5;
+        // Where the street is left: nearest the next street, or the route for the last.
+        let exit = if let Some(&next) = roads.get(k + 1) {
+            let other = &scene.roads[next].samples;
+            ss.iter()
+                .filter(open)
+                .map(|q| {
+                    let d = other
+                        .iter()
+                        .map(|o| (o.p[0] - q.p[0]).hypot(o.p[1] - q.p[1]))
+                        .fold(f64::MAX, f64::min);
+                    (q.s, d)
+                })
+                .min_by(|a, b| a.1.total_cmp(&b.1))
+        } else {
+            ss.iter()
+                .filter(open)
+                .filter_map(|q| {
+                    t.nearest_on(0, q.p[0], q.p[1])
+                        .map(|(_, d, _)| (q.s, d.abs()))
+                })
+                .min_by(|a, b| a.1.total_cmp(&b.1))
+        };
+        let Some((exit, _)) = exit else {
+            return Err(format!("{} leads nowhere", road.name));
+        };
+        if k == 0 {
+            dir = if exit < entry { -1.0 } else { 1.0 };
+        }
+        let n = ((exit - entry).abs().ceil() as usize).max(1);
+        for i in 0..=n {
+            let (p, _, _) = t.road_point(ri, entry + (exit - entry) * i as f64 / n as f64, 0.0);
+            path.push(p);
+        }
+        if let Some(&next) = roads.get(k + 1) {
+            let p = *path.last().unwrap();
+            entry = t
+                .nearest_on(next, p[0], p[1])
+                .map(|(s, _, _)| s)
+                .ok_or("no next street")?;
+        }
+    }
+    let end = *path.last().unwrap();
+    let (join, _, _) = t
+        .nearest_on(0, end[0], end[1])
+        .ok_or("not near the route")?;
+    let (q, _, _) = t.road_point(0, join, 0.0);
+    path.push(q);
+    let length = |pts: &[[f64; 2]]| {
+        pts.windows(2)
+            .map(|w| (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]))
+            .sum::<f64>()
+    };
+    // (The path's second point is the line's.)
+    let at_line = length(&path[..2]);
+    let len = length(&path) - at_line;
+    Ok(Lead {
+        roads,
+        dir,
+        path,
+        at_line,
+        len,
+        join,
+    })
 }
 
 /// FNV-1a, 64 bits (a fingerprint, not a checksum against tampering).
@@ -334,15 +557,26 @@ pub fn scene_id(scene: &Scene) -> String {
 }
 
 /// The course's version: the scene's name, each point's name and station to the metre,
-/// and the route between start and finish (its centre line and height to 0.1 m).
-pub fn version_of(scene: &Scene, start: &Point, splits: &[Point], finish: &Point) -> String {
+/// the lead's path (to 0.1 m) and the route between the lead's join and the finish (its
+/// centre line and height to 0.1 m).
+pub fn version_of(
+    scene: &Scene,
+    start: &Point,
+    lead: &Lead,
+    splits: &[Point],
+    finish: &Point,
+) -> String {
     let mut h = Fnv::default();
     h.str(&scene.name);
     for p in std::iter::once(start).chain(splits).chain([finish]) {
         h.str(&p.name);
         h.metres(p.s, 1.0);
     }
-    let (lo, hi) = (start.s.min(finish.s), start.s.max(finish.s));
+    for q in &lead.path {
+        h.metres(q[0], 0.1);
+        h.metres(q[1], 0.1);
+    }
+    let (lo, hi) = (lead.join.min(finish.s), lead.join.max(finish.s));
     for smp in scene.roads[0]
         .samples
         .iter()
@@ -423,16 +657,23 @@ pub fn resolve(scene: &Scene, t: &SceneTerrain) -> Result<Resolved, String> {
             scene.name
         ));
     }
-    let s0 = find(scene, t, START.find).map_err(|e| format!("start {}: {e}", START.name))?;
+    let ls = &RESTAURANT_START;
+    let lead = lead(scene, t, ls).map_err(|e| format!("start {}: {e}", ls.name))?;
+    let s0 = lead.join;
     let s1 = find(scene, t, FINISH.find).map_err(|e| format!("finish {}: {e}", FINISH.name))?;
     let dir = if s1 < s0 { -1.0 } else { 1.0 };
     let point = |m: &Mark, s: f64| Point {
         name: m.name.to_string(),
         s,
-        m: (s - s0) * dir,
+        m: lead.len + (s - s0) * dir,
         from: m.from,
     };
-    let start = point(&START, s0);
+    let start = Point {
+        name: ls.name.to_string(),
+        s: ls.line_s,
+        m: 0.0,
+        from: ls.from,
+    };
     let finish = point(&FINISH, s1);
     let mut splits: Vec<Point> = Vec::new();
     let mut dropped = Vec::new();
@@ -465,10 +706,14 @@ pub fn resolve(scene: &Scene, t: &SceneTerrain) -> Result<Resolved, String> {
             }
         }
     }
-    let version = version_of(scene, &start, &splits, &finish);
-    let (mouths, beside) = mouths(scene, t, s0, dir, finish.m);
+    let version = version_of(scene, &start, &lead, &splits, &finish);
+    let (mut mouths, beside) = mouths(scene, t, s0, dir, finish.m - lead.len, &lead.roads);
+    for m in &mut mouths {
+        m.m += lead.len;
+    }
     Ok(Resolved {
         start,
+        lead,
         splits,
         finish,
         dropped,
@@ -494,11 +739,22 @@ fn edge(t: &SceneTerrain, s: f64, d: f64) -> f64 {
 /// another road within `MOUTH_MEET` of the route's formation and `MOUTH_LEVEL` of its
 /// height. Each gets a row of cones across it where it has left the route by `MOUTH_IN`
 /// (a road that does not within `MOUTH_WALK` runs beside the route: counted, no row).
-/// A cone within `CONE_APART` of one already placed is left out.
-pub fn mouths(scene: &Scene, t: &SceneTerrain, s0: f64, dir: f64, len: f64) -> (Vec<Mouth>, usize) {
+/// A cone within `CONE_APART` of one already placed is left out, and so are the roads
+/// in `skip` (the lead's streets, driven by the run itself).
+pub fn mouths(
+    scene: &Scene,
+    t: &SceneTerrain,
+    s0: f64,
+    dir: f64,
+    len: f64,
+    skip: &[usize],
+) -> (Vec<Mouth>, usize) {
     let mut out: Vec<Mouth> = Vec::new();
     let mut beside = 0;
     for (ri, road) in scene.roads.iter().enumerate().skip(1) {
+        if skip.contains(&ri) {
+            continue;
+        }
         let ss = &road.samples;
         if ss.len() < 2 {
             continue;
@@ -583,18 +839,17 @@ pub fn mouths(scene: &Scene, t: &SceneTerrain, s0: f64, dir: f64, len: f64) -> (
     (out, beside)
 }
 
-/// The line across the route at station `s`, oriented for a one-way course (the side
-/// the run comes from first, `courses::Course::one_way`).
-pub fn line(t: &SceneTerrain, s: f64, dir: f64) -> [[f64; 2]; 2] {
-    let ss = t.samples(0);
-    let k = (s.round().max(0.0) as usize).min(ss.len() - 1);
-    let smp = &ss[k];
-    let reach = |i: usize| smp.hw[i] + smp.verge + smp.kerb[i] + LINE_PAST;
+/// The line across road `road` at station `s`, reaching `past` beyond its formation,
+/// oriented for a one-way course run `dir` along the road (the side the run comes from
+/// first, `courses::Course::one_way`).
+pub fn line(t: &SceneTerrain, road: usize, s: f64, dir: f64, past: f64) -> [[f64; 2]; 2] {
+    let smp = sample_on(t, road, s);
+    let reach = |i: usize| smp.hw[i] + smp.verge + smp.kerb[i] + past;
     let (p, n) = (smp.p, smp.n);
     let a = [p[0] - n[0] * reach(0), p[1] - n[1] * reach(0)];
     let b = [p[0] + n[0] * reach(1), p[1] + n[1] * reach(1)];
     // A point just before the line (the way the run comes from).
-    let (q, _, _) = t.road_point(0, s - dir * 2.0, 0.0);
+    let (q, _, _) = t.road_point(road, s - dir * 2.0, 0.0);
     let side = (b[0] - a[0]) * (q[1] - a[1]) - (b[1] - a[1]) * (q[0] - a[0]);
     if side > 0.0 {
         [a, b]
@@ -612,7 +867,7 @@ pub fn course(r: &Resolved, t: &SceneTerrain) -> crate::courses::Course {
     let mut stations = vec![r.start.name.clone()];
     for p in r.splits.iter().chain([&r.finish]) {
         stations.push(p.name.clone());
-        let [a, b] = line(t, p.s, r.dir);
+        let [a, b] = line(t, 0, p.s, r.dir, LINE_PAST);
         steps.push(Step {
             check: Check::Gate { a, b },
             entry: None,
@@ -628,7 +883,7 @@ pub fn course(r: &Resolved, t: &SceneTerrain) -> crate::courses::Course {
     Course {
         place: Place::Coast,
         bounds: [f64::MIN, f64::MAX, f64::MIN, f64::MAX],
-        start: Start::Line(line(t, r.start.s, r.dir)),
+        start: Start::Line(start_line(t, r)),
         steps,
         stations,
         laps: false,
@@ -647,58 +902,146 @@ pub fn course(r: &Resolved, t: &SceneTerrain) -> crate::courses::Course {
     }
 }
 
-/// `--at lampare`, the restart key and the scene's own start: the car in the start box,
-/// `HOME_BACK` before the start line, in the right-hand lane of the route for the run's
-/// way, facing it: (x, z), yaw, the road's level there (`Sim::teleport_level`).
+/// The start line (`line`): across the lead's first street at the start's station.
+pub fn start_line(t: &SceneTerrain, r: &Resolved) -> [[f64; 2]; 2] {
+    line(
+        t,
+        r.lead.roads[0],
+        r.start.s,
+        r.lead.dir,
+        RESTAURANT_START.line_past,
+    )
+}
+
+/// `--at lampare`, the restart key and the scene's own start: the car in the start box's
+/// middle, facing the start line's middle: (x, z), yaw, the ground's level there
+/// (`Sim::teleport_level`).
 pub fn home(t: &SceneTerrain, r: &Resolved) -> ([f64; 2], f64, f64) {
-    let s = r.start.s - r.dir * HOME_BACK;
-    let (p, yaw, level) = t.road_point(0, s, lane(t, r, s));
-    (p, heading(yaw, r), level)
+    let (p, yaw) = box_middle(t, r);
+    (p, yaw, t.height_at_bare(p[0], p[1]))
 }
 
-/// The right-hand lane's middle for the run's way at station `s`: its offset from the
-/// route's centre line [m] (negative: left of the route's own direction).
-fn lane(t: &SceneTerrain, r: &Resolved, s: f64) -> f64 {
-    let smp = sample(t, s);
-    if r.dir > 0.0 {
-        crate::scene::lane_offset(smp)
+/// The sample of road `road` nearest station `s`.
+pub fn sample_on(t: &SceneTerrain, road: usize, s: f64) -> &m7_scene::format::RoadSample {
+    let ss = t.samples(road);
+    let k = ss.partition_point(|q| q.s < s).min(ss.len() - 1);
+    if k > 0 && (ss[k - 1].s - s).abs() < (ss[k].s - s).abs() {
+        &ss[k - 1]
     } else {
-        -m7_scene::bake::lane_offset_left(smp)
+        &ss[k]
     }
 }
 
-/// The route's sample at station `s`.
-fn sample(t: &SceneTerrain, s: f64) -> &m7_scene::format::RoadSample {
-    let ss = t.samples(0);
-    &ss[(s.round().max(0.0) as usize).min(ss.len() - 1)]
-}
-
-/// The road's heading `yaw` turned to the run's way.
-fn heading(yaw: f64, r: &Resolved) -> f64 {
-    if r.dir < 0.0 {
-        yaw + std::f64::consts::PI
-    } else {
-        yaw
-    }
-}
-
-/// The start box's middle (x, z) and its turn (the road's heading for the run's way):
-/// `HOME_BACK` before the start line, across the road over the home's lane, moved
-/// towards the centre line as far as its outer side needs to keep `BOX_EDGE_IN` inside
-/// the asphalt (a lane is narrower than the box: it reaches over the centre line).
+/// The start box's middle (x, z) and its turn (`RESTAURANT_START.box_mid`), facing the
+/// start line's middle (a yaw as the road's: `[cos, -sin]` is forward).
 pub fn box_middle(t: &SceneTerrain, r: &Resolved) -> ([f64; 2], f64) {
-    let s = r.start.s - r.dir * HOME_BACK;
-    let d = lane(t, r, s);
-    let edge = sample(t, s).hw[usize::from(d > 0.0)];
-    let d = d.signum() * d.abs().min(edge - BOX_EDGE_IN - 0.5 * BOX_SIDE).max(0.0);
-    let (p, yaw, _) = t.road_point(0, s, d);
-    (p, heading(yaw, r))
+    let m = RESTAURANT_START.box_mid;
+    let q = sample_on(t, r.lead.roads[0], r.start.s).p;
+    (m, (-(q[1] - m[1])).atan2(q[0] - m[0]))
+}
+
+/// The START board's foot (x, z): level with the start box's far side, `BOARD_OUT` or more
+/// beyond its side, the right-hand one for the run's way first; `None` when neither side
+/// has a clear spot (off every road, `BOARD_CLEAR` from every building and wall).
+pub fn board_spot(scene: &Scene, t: &SceneTerrain, r: &Resolved) -> Option<[f64; 2]> {
+    let (m, yaw) = box_middle(t, r);
+    let (sn, cs) = yaw.sin_cos();
+    // Forward and to the right of the run's way (x, z).
+    let (f, right) = ([cs, -sn], [sn, cs]);
+    let h = 0.5 * BOX_SIDE;
+    let clear = |q: [f64; 2]| {
+        t.owner_road(q[0], q[1]).is_none()
+            && !scene
+                .buildings
+                .iter()
+                .any(|b| near_line(&b.pts, true, q, BOARD_CLEAR))
+            && !scene
+                .walls
+                .iter()
+                .filter(|w| w.kind != m7_scene::format::wall::KERB)
+                .any(|w| near_line(&w.pts, false, q, BOARD_CLEAR))
+    };
+    [1.0, -1.0].into_iter().find_map(|side| {
+        let mut d = h + BOARD_OUT;
+        while d <= h + BOARD_OUT + BOARD_SEARCH {
+            let q = [
+                m[0] + f[0] * h + right[0] * side * d,
+                m[1] + f[1] * h + right[1] * side * d,
+            ];
+            if clear(q) {
+                return Some(q);
+            }
+            d += 0.5;
+        }
+        None
+    })
+}
+
+/// Where a gate's posts stand on road `road` at station `s`: lateral offsets from its
+/// centre line [m], left (negative) and right, `RESTAURANT_START.post_out` beyond the
+/// asphalt and its verge, each moved out until it is off every other road's formation.
+pub fn post_offsets(t: &SceneTerrain, road: usize, s: f64) -> [f64; 2] {
+    let smp = sample_on(t, road, s);
+    let mut out = [0.0; 2];
+    for (k, sign) in [(0usize, -1.0), (1, 1.0)] {
+        let base = smp.hw[k] + smp.verge + RESTAURANT_START.post_out;
+        let clear = |d: f64| {
+            let p = [smp.p[0] + smp.n[0] * d, smp.p[1] + smp.n[1] * d];
+            t.owner_road(p[0], p[1]).is_none_or(|o| o == road)
+        };
+        let mut d = base;
+        while d < base + POST_SEARCH && !clear(sign * d) {
+            d += 0.5;
+        }
+        out[k] = sign * d;
+    }
+    out
+}
+
+/// A gate's posts' middles (x, z), left and right (`post_offsets`).
+#[cfg(test)]
+pub fn gate_ends(t: &SceneTerrain, road: usize, s: f64) -> [[f64; 2]; 2] {
+    let smp = sample_on(t, road, s);
+    post_offsets(t, road, s).map(|d| [smp.p[0] + smp.n[0] * d, smp.p[1] + smp.n[1] * d])
+}
+
+/// Whether `q` lies within `clear` of the line through `pts` (`closed`: a footprint, `q`
+/// inside it too).
+pub fn near_line(pts: &[[f64; 2]], closed: bool, q: [f64; 2], clear: f64) -> bool {
+    let n = pts.len();
+    // (Far off: not near. A footprint or a wall is a few hundred metres at most.)
+    if n == 0
+        || pts
+            .iter()
+            .all(|p| (p[0] - q[0]).abs().max((p[1] - q[1]).abs()) > 500.0)
+    {
+        return false;
+    }
+    let segs = if closed { n } else { n - 1 };
+    let mut inside = false;
+    for i in 0..segs.max(1) {
+        let (a, b) = (pts[i], pts[(i + 1) % n]);
+        let (dx, dz) = (b[0] - a[0], b[1] - a[1]);
+        let l2 = dx * dx + dz * dz;
+        let f = if l2 > 0.0 {
+            (((q[0] - a[0]) * dx + (q[1] - a[1]) * dz) / l2).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        if (a[0] + f * dx - q[0]).hypot(a[1] + f * dz - q[1]) < clear {
+            return true;
+        }
+        if closed && (a[1] > q[1]) != (b[1] > q[1]) && q[0] < a[0] + (q[1] - a[1]) / dz * dx {
+            inside = !inside;
+        }
+    }
+    inside
 }
 
 /// The start names `--at` knows on this scene (the course's start).
 pub fn start_names(scene_key: &str) -> Vec<String> {
     if scene_key == SCENE_KEY {
-        vec![START.name.to_string()]
+        vec![RESTAURANT_START.name.to_string()]
     } else {
         Vec::new()
     }

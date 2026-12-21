@@ -780,7 +780,7 @@ On the Scrub Loop, in the Test Yard and on the coast road (see
 [the coast road](#the-coast-road-lampare-to-cefalù)) a readout at the top of the screen
 shows the clock, the penalties so far (none on the coast road) and the next station,
 challenge or split. Nothing is timed until you start a run: each place has a start box
-(on the coast road, on the road before its start line at Lampare), and the run begins
+(on the coast road, on the forecourt of the restaurant on the beach at Lampare), and the run begins
 from there, under your name.
 
 **Starting.** Find the gold light over the place's start box (below), drive in and stop:
@@ -950,33 +950,40 @@ to the lot's wall.
 
 ### The coast road: Lampare to Cefalù
 
-On the real road (`--scene tusa-cefalu`, or G) there is a timed run along the SS113 from
-the Lampare, the fishing beach below the castle at Castel di Tusa, west to Cefalù: 22.6 km
-with ten splits on the way.
+On the real road (`--scene tusa-cefalu`, or G) there is a timed run from the restaurant on
+the Lampare, the fishing beach below the castle at Castel di Tusa, up the village's
+streets to the SS113 and west along it to Cefalù: 23.2 km with ten splits on the way.
 
-- **Start**: as on the Scrub Loop. The start box is a square of white lines on the road
-  under a gold light, 6 m by 6 m, its far side 12 m before the start line, over the
-  westbound lane (it reaches over the centre line: a lane is narrower than the box), with
-  a START board beside it off the road and a gold dot on the minimap. The scene starts
-  there, and `--at lampare` or the restart key anywhere on the road (Cmd-Y, Ctrl-Y on
-  Windows and Linux, a gamepad's d-pad up) puts the car in it, in the westbound lane.
+- **Start**: as on the Scrub Loop. The start box is a square of white lines under a gold
+  light, 6 m by 6 m, on the asphalt forecourt in front of the restaurant by the sea, its
+  far side about 12 m before the start line, where Via Cesare Battisti's one-way loop
+  turns inland, with a START board beside it and a gold dot on the minimap. The scene
+  starts there, and `--at lampare` or the restart key anywhere on the road (Cmd-Y, Ctrl-Y
+  on Windows and Linux, a gamepad's d-pad up) puts the car in the box's middle, facing the
+  line.
   Stop in the box and press the start (**Y**, **d-pad down**, a wheel's **Start run**,
   or **Start the run** in the touch menu): **Who's driving?** asks for the name, and the
-  run is armed. The clock starts as you cross the start line going west, and stops at the
-  finish line in Cefalù. Driving over the line without a start times nothing, and an
+  run is armed. The clock starts as you cross the start line, and stops at the finish
+  line in Cefalù.
+- **The climb**: from the line the run follows the loop the way it runs, up Via Cesare
+  Battisti to the junction under the railway, west along the street above the beach, up
+  Via Turrisi's one-way upper piece and down Via Turrisi to the SS113: about 540 m, at
+  most 18 % steep, then west along the coast road. There are no splits and no cones on the
+  climb; the readout counts the distance from the start line along it. Driving over the line without a start times nothing, and an
   armed run driven more than 200 m from the box without crossing the line is no longer
   armed (start again in the box). Before a
   start the readout shows only within 40 m of the box: how to start, and the course
   (its length, its splits, the start line). The run is kept under the name you give,
   the game's one driver's name (also set in the Records tab, below). The restart key
   puts the car back in the box with the run armed again under the same name.
-- **On the road**: the start line and the finish line are chequered bands across the
-  carriageway under a gate over the road (two grey posts beyond the verges and a banner
-  5 m over the road: green at the start, chequered at the finish); each split is a
+- **On the road**: the start line and the finish line are chequered bands painted across
+  the carriageway under a gate over the road (two slim grey posts on the pavements, or
+  just past the verges where there is none, and a banner 5 m over the road: green at the
+  start, chequered at the finish); each split is a
   yellow band across the carriageway. The gates are drawn only: a car does not hit them.
   Under 1.5 km from the finish the readout calls it with its distance (`FINISH 900 m`).
 - **Route hints**: while the clock is going, every side road that meets the route on the
-  way (27 of them on this scene, most in Cefalù) has a row of cones across it, about 4 m
+  way (30 of them on this scene, most in Cefalù) has a row of cones across it, about 4 m
   in from the edge of the main road, across its verges and pavements too, no more than
   1.6 m apart, so the way on is the
   one left open. They are real cones, knocked over like the lot's, and with no penalty:
@@ -996,18 +1003,19 @@ with ten splits on the way.
 
   | km | split | where the name comes from |
   | --- | --- | --- |
-  | 0.00 | start: Lampare | the beach "Lampare" on the map, the road above its middle |
-  | 1.59 | Camping Lo Scoglio | the scene's campsite |
-  | 3.04 | Galleria Tonnara | the scene's tunnel of that name on the motorway's slip road above the road |
-  | 4.75 | Milianni | the scene's hamlet |
-  | 7.28 | Ponte Pollina | the scene's bridge over the Pollina |
-  | 10.05 | Spiaggia Rais Gerbi | the beach of that name on the map |
-  | 12.65 | Passaggio a livello Santa Maria | the scene's level crossing by the beach "Spiaggia di Santa Maria" |
-  | 14.74 | Bivio Castelbuono | where the "Strada statale di Castelbuono" meets the road (a level crossing beside it) |
-  | 16.97 | Passaggio a livello Sant'Ambrogio | the scene's level crossing below Sant'Ambrogio |
-  | 19.06 | Fiume Carbone | where "Via Fiume Carbone" meets the road |
-  | 21.14 | Contrada San Cosimo | the scene's hamlet |
-  | 22.62 | finish: Cefalù | the scene's town of Cefalù |
+  | 0.00 | start: Lampare | the forecourt of the restaurant on the beach "Lampare" |
+  | 0.54 | (the SS113) | where Via Turrisi meets the coast road; no split |
+  | 2.14 | Camping Lo Scoglio | the scene's campsite |
+  | 3.59 | Galleria Tonnara | the scene's tunnel of that name on the motorway's slip road above the road |
+  | 5.30 | Milianni | the scene's hamlet |
+  | 7.83 | Ponte Pollina | the scene's bridge over the Pollina |
+  | 10.60 | Spiaggia Rais Gerbi | the beach of that name on the map |
+  | 13.20 | Passaggio a livello Santa Maria | the scene's level crossing by the beach "Spiaggia di Santa Maria" |
+  | 15.29 | Bivio Castelbuono | where the "Strada statale di Castelbuono" meets the road (a level crossing beside it) |
+  | 17.52 | Passaggio a livello Sant'Ambrogio | the scene's level crossing below Sant'Ambrogio |
+  | 19.61 | Fiume Carbone | where "Via Fiume Carbone" meets the road |
+  | 21.69 | Contrada San Cosimo | the scene's hamlet |
+  | 23.17 | finish: Cefalù | the scene's town of Cefalù |
 
   The splits are about 2 km apart (1.45 to 2.77 km). Other named places were left out
   where they crowd these: Torre Selichente (0.8 km from the tonnara and 1 km from
