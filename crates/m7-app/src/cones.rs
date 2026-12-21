@@ -156,7 +156,8 @@ impl Cone {
     }
 
     /// Advance by `dt` beside one car. Returns contact forces on the car (world force,
-    /// world point).
+    /// world point). (The simulation steps cones among every car, `step_among`.)
+    #[cfg(test)]
     pub fn step(
         &mut self,
         dt: f64,

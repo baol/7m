@@ -792,7 +792,8 @@ impl Sim {
     }
 
     /// Advance one fixed tick. A car stands frozen while a physics fault stands; with every
-    /// car frozen, nothing moves.
+    /// car frozen, nothing moves. Every car is driven by the one `raw` input, player 1's
+    /// (input per player is a later step).
     pub fn tick(&mut self, raw: &RawInput) {
         // (The cars not frozen, in order.)
         let mut live = Vec::with_capacity(self.cars.len());
