@@ -25,7 +25,7 @@ moves the hour.
 
 ![A lane of an old town in the world scene, paved in setts between the houses, made drivable with room for a car](docs/img/old-town-lane.png)
 
-![The minimap, top right: the road ahead from above, heading up, the compass's red needle pointing north; above it the scene, its scene pack and format; along the top the car, its engine, the input and the aids](docs/img/minimap.png)
+![The minimap, top right: the road ahead from above, heading up, the compass's red needle pointing north; above it the scene, its scene pack and format; along the top the car, its engine and the input](docs/img/minimap.png)
 
 ## Download and first run
 

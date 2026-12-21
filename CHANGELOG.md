@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- A developer option for whoever opens the game for someone else: `--try-card FILE` and
+  `--try "line; line"` (and `--try-card-shot` for screenshot runs) show a "Try this" card with a few short lines at the start, closed by
+  a click, Enter or Esc (see docs/developing.md).
 - The column of gold light over each start box is gone. In its place a chequered flag
   on a 9 m pole stands by the START board, its cloth moving in the wind (livelier with
   the car stopped in the box), on the lot's Scrub Loop and Test Yard and at the coast
@@ -30,10 +33,22 @@
   the north.
 - The bottom-right panel is two dials, drawn as the speedometer and the rev counter: a
   clock with the sky's time and date, set in place with the mouse (drag the hands, the
-  wheel over the face, click or wheel on the date; the sky follows at once and the date
-  is saved with the time shift), and an inclinometer, a ball whose horizon shows the car's
+  wheel over the face, click or wheel on the date, right-click for now; the sky follows
+  at once and both are saved), in 5-minute steps. Round black buttons at its corners:
+  H, D and M move the time, the day and the month by the wheel or a drag up or down, NOW
+  goes back to the computer's clock. The pointer over the clock lights its rim, turns the cursor
+  into a hand and shows a line saying what it does (the date and time while the hands
+  turn). The drawer's time-shift slider and **now** button are gone: its **Time of day**
+  row only shows the time, the sunrise and the sunset. And an inclinometer, a ball whose horizon shows the car's
   pitch and roll. The g-g dot, the tyre bars, the drift and yaw figures and the frame
   twist leave the HUD (the tuning page's telemetry keeps the g-g diagram and the tyres).
+- Beside the rev counter, a column after the period's dashboards, each item clickable:
+  the green AIDS lamp (lit with the input aids on), the amber 4X4 lamp on the hatchback
+  4x4 (lit with the lever in), and toggle switches for HELP, CAMERA and, on the city car,
+  ROOF, their levers up while the help card shows or the roof is open. On the PC the top
+  line no longer names the aids and the 4x4 lever; the touch layer's still does.
+- The frame rate and the physics rate at the top right keep a fixed width and change
+  twice a second, so the line no longer shakes.
 - Scene pack 5 (both scenes rebaked from ce82337, the `scenes-5` release): open shelters stand on posts under their own roof,
   at its corners and every 8 m or less along its edges, no longer at the corners of a
   rectangle round it (an L-shaped canopy had posts in the street and in the house); a
