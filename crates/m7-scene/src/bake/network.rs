@@ -40,8 +40,9 @@ pub fn is_street(w: &Way) -> bool {
 /// linear `highway=pedestrian` way with a point `inside` is opened to motor vehicles (its
 /// `access`, `vehicle` and `motor_vehicle` tags replaced by `motor_vehicle=yes`), so that
 /// every later step takes it for a street (`is_street`). Pedestrian areas (`area=*`) and
-/// passages through a building stay as they were. Returns how many ways were opened and
-/// their length [m].
+/// passages through a building stay as they were. A way crossing the area's edge is opened
+/// whole, as a street of the area is (`links`: a street leaving an area is built on to its
+/// next junction outside it). Returns how many ways were opened and their length [m].
 pub fn open_pedestrian(ways: &mut [Way], inside: &dyn Fn(P2) -> bool) -> (usize, f64) {
     let mut n = 0;
     let mut len = 0.0;

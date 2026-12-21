@@ -115,6 +115,8 @@ struct Run {
     /// Worst wheel surface met off the paving (for the report), where.
     off_what: String,
     finished: bool,
+    /// Given up at the wall-clock limit (`VILLAGE_WALL_S`).
+    gave_up: bool,
     v_mean: f64,
     v_min_set: f64,
     /// Reversing manoeuvres (multi-point turns).
@@ -413,6 +415,19 @@ fn drive(road: &Arc<RoadScene>, layout: &Layout, sim: &mut Sim, name: &str, path
     // (the goal: a pose from which some steering drives 2 m on, free, along the path:
     // ending within 1.8 m of it, heading along it, further on)
     let strict = std::cell::Cell::new(true);
+    // (`VILLAGE_WALL_S=N`: a drive is given up, unfinished, after N s of wall-clock time,
+    // checked every tick and inside the manoeuvre's beam search; a lane too narrow for the
+    // car can keep the planner searching for an hour)
+    let deadline = match std::env::var("VILLAGE_WALL_S") {
+        Ok(v) => match v.parse::<f64>() {
+            Ok(w) if w.is_finite() && w > 0.0 => {
+                Some(std::time::Instant::now() + std::time::Duration::from_secs_f64(w))
+            }
+            _ => panic!("VILLAGE_WALL_S={v:?}: a number of seconds above 0"),
+        },
+        Err(_) => None,
+    };
+    let past = |d: Option<std::time::Instant>| d.is_some_and(|d| std::time::Instant::now() > d);
 
     let goal_at = |p: Pose, i: usize| {
         let (_, j, d, he) = pursue(p, i);
@@ -454,6 +469,9 @@ fn drive(road: &Arc<RoadScene>, layout: &Layout, sim: &mut Sim, name: &str, path
             };
             let mut next: Vec<(f64, Pose, Vec<(f64, f64, f64)>)> = Vec::new();
             for (p, segs) in &beam {
+                if past(deadline) {
+                    return None;
+                }
                 for st in [-1.0, -0.5, 0.0, 0.5, 1.0] {
                     let kap = kap_of(st);
                     let mut len = 0.0;
@@ -623,16 +641,13 @@ fn drive(road: &Arc<RoadScene>, layout: &Layout, sim: &mut Sim, name: &str, path
         );
     }
     let t0 = sim.car.time();
-    // (`VILLAGE_WALL_S=N`: a drive is given up, unfinished, after N s of wall-clock time; a
-    // lane too narrow for the car can keep the planner searching for an hour)
-    let wall = std::env::var("VILLAGE_WALL_S")
-        .ok()
-        .and_then(|v| v.parse::<f64>().ok());
-    let w0 = std::time::Instant::now();
     // (each manoeuvre gives 20 s more, each leg of it 15 s)
     while sim.car.time() - t0 < (t_max + 20.0 * manoeuvres as f64 + 15.0 * legs as f64).min(1200.0)
-        && wall.is_none_or(|w| w0.elapsed().as_secs_f64() < w)
     {
+        if past(deadline) {
+            run.gave_up = true;
+            break;
+        }
         let cg = sim.car.cg_position();
         // Progress: the nearest path point a little ahead of the last.
         let mut best = (f64::INFINITY, i);
@@ -1361,7 +1376,13 @@ fn report(runs: &[Run]) -> usize {
             r.off,
             r.under,
             r.faults,
-            if r.finished { "" } else { "NOT FINISHED " },
+            if r.finished {
+                ""
+            } else if r.gave_up {
+                "GAVE UP (VILLAGE_WALL_S) "
+            } else {
+                "NOT FINISHED "
+            },
             r.off_what
         );
     }
@@ -1612,44 +1633,49 @@ fn village_every_street_both_ways() {
 /// `VILLAGE_NEAR`, in the scene `VILLAGE_SCENE` (a scene key) read from `M7_SCENES`. For a
 /// world area's streets, its world bake (`m7-bake --world AREA`, the file the world's tiles
 /// are cut from) under the name of its scene. Without `VILLAGE_SCENE` and `VILLAGE_NEAR` it
-/// says so and passes.
+/// says so and passes; with one of them, or a value it cannot use, or no such scene, place
+/// or street, it fails.
 ///
 ///     VILLAGE_SCENE=KEY VILLAGE_NEAR=PLACE cargo test --release -p m7-app village_near_a_place -- --ignored --nocapture
 #[test]
 #[ignore]
 fn village_near_a_place_every_street_both_ways() {
     let only = std::env::var("VILLAGE_ONLY").ok();
-    let (Some(id), Ok(place)) = (
-        std::env::var("VILLAGE_SCENE")
-            .ok()
-            .and_then(|k| SceneId::parse(&k)),
-        std::env::var("VILLAGE_NEAR"),
-    ) else {
-        eprintln!("VILLAGE_SCENE (a scene key) and VILLAGE_NEAR (a place's name) not set: skipped");
-        return;
-    };
-    let radius: f64 = std::env::var("VILLAGE_RADIUS")
-        .ok()
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(800.0);
-    let centre = match scene::road(id) {
-        Ok(road) => match road.scene.places.iter().find(|p| p.name == place) {
-            Some(p) => p.p,
-            None => panic!("no place {place:?} in {}", id.key()),
-        },
-        Err(e) => {
-            eprintln!("{e}: drives skipped");
+    let (scene_key, place) = (
+        std::env::var("VILLAGE_SCENE").ok(),
+        std::env::var("VILLAGE_NEAR").ok(),
+    );
+    let (scene_key, place) = match (scene_key, place) {
+        (None, None) => {
+            eprintln!(
+                "VILLAGE_SCENE (a scene key) and VILLAGE_NEAR (a place's name) not set: skipped"
+            );
             return;
         }
+        (Some(k), Some(p)) => (k, p),
+        _ => panic!("VILLAGE_SCENE and VILLAGE_NEAR go together"),
+    };
+    let id = SceneId::parse(&scene_key)
+        .unwrap_or_else(|| panic!("VILLAGE_SCENE={scene_key:?}: not a scene key"));
+    let radius: f64 = match std::env::var("VILLAGE_RADIUS") {
+        Ok(v) => match v.parse::<f64>() {
+            Ok(r) if r.is_finite() && r > 0.0 => r,
+            _ => panic!("VILLAGE_RADIUS={v:?}: a distance in metres above 0"),
+        },
+        Err(_) => 800.0,
+    };
+    let road = scene::road(id).unwrap_or_else(|e| panic!("{}: {e}", id.key()));
+    let centre = match road.scene.places.iter().find(|p| p.name == place) {
+        Some(p) => p.p,
+        None => panic!("no place {place:?} in {}", id.key()),
     };
     let near = |p: &Path| {
         p.pts
             .iter()
             .any(|q| (q[0] - centre[0]).hypot(q[1] - centre[1]) < radius)
     };
-    let Some(runs) = run_scene(id, only.as_deref(), &near) else {
-        return;
-    };
+    let runs = run_scene(id, only.as_deref(), &near)
+        .unwrap_or_else(|| panic!("{}: no streets in the scene", id.key()));
     assert!(!runs.is_empty(), "no streets within {radius} m of {place}");
     assert_eq!(
         report(&runs),

@@ -92,6 +92,12 @@ changed.
   the lanes slightly differently). Open: the five situations in
   [real-roads.md](real-roads.md#the-busa-in-the-making). The new tiles were published to
   the bucket on 21 December 2026.
+- Round 4 (a separate review): the room was made by moving the outline's points out of the
+  strip and splitting along a street's whole line, which could leave a footprint larger
+  and still over a street it barely crossed, cut a whole house for a short dead end, and
+  join a concave footprint's pieces into one bad ring. Now by polygon subtraction of each
+  street segment's strip (Greiner-Hormann), the streets cut to the area first. 224
+  footprints trimmed (1,565 m2), none in pieces; 244 of 258 drives clean.
 
 ### Cefalù (in progress)
 

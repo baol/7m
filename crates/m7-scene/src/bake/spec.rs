@@ -63,9 +63,10 @@ pub struct Area {
     pub radius: f64,
     pub grow: f64,
     pub outline: Outline,
-    /// Its pedestrian ways (linear `highway=pedestrian`) are streets too, whatever their
-    /// access tags (`network::open_pedestrian`): an old town whose lanes are closed to
-    /// traffic in life, driven by the owner's choice.
+    /// Its pedestrian ways (linear `highway=pedestrian` with a point in it) are streets too,
+    /// whatever their access tags (`network::open_pedestrian`): an old town whose lanes are
+    /// closed to traffic in life, driven by the owner's choice. A lane leaving the area is
+    /// built on to its next junction, as every street of an area is.
     pub pedestrian: bool,
     /// Room for a car between its houses (`room::make_room`): every footprint kept the
     /// street builder's clearance from the driven streets' centre lines, trimmed or split

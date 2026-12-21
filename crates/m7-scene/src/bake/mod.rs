@@ -680,11 +680,11 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
     }
     for (name, r) in &rooms {
         report.push(format!(
-            "drivable area {name}: room made for a car: {} footprints trimmed ({:.0} m2 of floor), {} of them split by a street through them, {} left out; {} barrier lines cut ({:.0} m)",
-            r.trimmed, r.area, r.split, r.removed, r.barriers, r.barrier_m
+            "drivable area {name}: room made for a car: {} footprints trimmed and kept ({} of them in pieces), {} left out (under 3 m2 left), {} with a street wholly inside kept as they were; {:.0} m2 of floor taken; {} barrier lines cut ({:.0} m)",
+            r.trimmed, r.split, r.removed, r.enclosed, r.area, r.barriers, r.barrier_m
         ));
         for (id, c) in &r.splits {
-            report.push(format!("  split by a street through it: building {id} at ({:.0}, {:.0})", c[0], c[1]));
+            report.push(format!("  left in pieces: building {id} at ({:.0}, {:.0})", c[0], c[1]));
         }
     }
     if let Some(r) = &region {

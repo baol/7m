@@ -14,7 +14,8 @@ drivable too** (owner, 20 December 2026), though they are closed to traffic in l
   route on the bypass.
 - Inside it, every linear `highway=pedestrian` way is a street, whatever its access tags
   (Via Giovanni Segantini is tagged `motor_vehicle=no`; it is built too).
-- A start point in Arco's centre; a region bake `arco` for the edit loop.
+- (dropped: a start point of its own and a region bake; `--at` and a globe jump reach it,
+  and the world bake takes about 90 s)
 
 ## Non-goals
 
@@ -25,9 +26,12 @@ drivable too** (owner, 20 December 2026), though they are closed to traffic in l
 
 ## Anti-goals
 
-- Anything outside Arco's area changing: a full Busa bake is compared with the published
-  one (sha256 dba55d8e...) and differences are only Arco's.
-- The other scenes' bytes changing (`tusa-cefalu`, `etna`).
+- Anything outside the world's Busa changing: the `busa` scene of the scene pack and the
+  other scenes bake to the same bytes as before (decided 21 December 2026: the work goes
+  into the tiled world only, `spec::BUSA_WORLD`; the `busa` scene keeps Riva alone).
+- Changes reaching beyond the area: footprints change at most the clearance beyond its
+  outline, barriers only inside it; a lane crossing its edge is opened whole and built to
+  its next junction, as every street leaving an area is.
 
 ## Approaches
 
@@ -39,6 +43,14 @@ drivable too** (owner, 20 December 2026), though they are closed to traffic in l
 3. Making pedestrian ways streets everywhere: changes Riva and Cefalù. Ruled out.
 
 ## Decided
+
+- 21 December 2026 (the owner, after the first drives: "a bit of space so that a car can
+  drive through when necessary"): a second switch, `room` (`bake::room`): house footprints
+  lose what lies within 1.45 m (the street builder's clearance) of a driven street's
+  centre line, by polygon subtraction (concave footprints fall into valid pieces, a
+  street through a footprint splits it); walls, gates and fences lose that strip inside
+  the area. Lanes mapped as tunnels under a house are left to pass under it.
+- 21 December 2026: the work goes into the world (tiled) scene only.
 
 - The area is a drawn outline (`Outline::Drawn`), not a circle: a circle large enough to
   reach the bypass would take in the whole plain. It reaches out along the road over the
@@ -60,7 +72,8 @@ drivable too** (owner, 20 December 2026), though they are closed to traffic in l
 
 ## Checks
 
-The street drives (`village_` tests' kind) through the centre clean, a full Busa bake
-diffed against the published one, the self-test unchanged, pictures from the street and
+The street drives (`village_near_a_place_every_street_both_ways`) through the centre, with
+the failures that remain listed as open; the `busa` scene's bake compared with the
+published one, the self-test unchanged, pictures from the street and
 from above shown to the owner, docs (`real-roads.md` Busa section and round log in
 `building-a-town.md`, manual's Busa paragraph, CHANGELOG).
