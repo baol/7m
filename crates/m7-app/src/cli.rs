@@ -1163,15 +1163,31 @@ pub static OPTIONS: &[Opt] = &[
         example: "--bake-world world-tusa-cefalu.m7scene --bake-out world --world-format v11",
     },
     Opt {
+        name: "--numbers",
+        short: None,
+        takes: Takes::Value("WHICH"),
+        group: Group::Tools,
+        about: "How a v10 --bake-world numbers what it draws: area, each building, tree and road\n\
+                by its place in the area (the shipped bakes); local, by its own number and the\n\
+                rules each scene brick follows (the parked vehicles each brick places, the\n\
+                one-way arrows, the pairing at low geometry): the reference --check-bricks\n\
+                compares a folder of scene bricks with.",
+        values: || "area, local".into(),
+        default: "area",
+        needs: Some("--bake-world"),
+        check: |v| one_of(v, &["area".into(), "local".into()], v == "area" || v == "local"),
+        example: "--bake-world world-tusa-cefalu.m7scene --bake-out ref --numbers local",
+    },
+    Opt {
         name: "--check-bricks",
         short: None,
         takes: Takes::Value("DIR"),
         group: Group::Tools,
         about: "Check a folder of scene bricks (--world-format v11) against the v10 bake of the\n\
-                same area file (--against): every felt tile equal to its brick read back, the\n\
-                ground node for node, and every level-15 picture built from the bricks equal to\n\
-                the stored one, at low and full geometry; with the build times. DIR, V10DIR: a\n\
-                version folder or a folder holding one. No window.",
+                same area file with --numbers local (--against): every felt tile equal to its\n\
+                brick read back, the ground node for node, and every level-15 picture built from\n\
+                the bricks equal to the stored one, at low and full geometry; with the build\n\
+                times. DIR, V10DIR: a version folder or a folder holding one. No window.",
         values: none,
         default: "",
         needs: Some("--against"),

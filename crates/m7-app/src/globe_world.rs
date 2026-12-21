@@ -311,8 +311,8 @@ pub fn list_area(reader: &dyn Reader, area: Option<&str>) -> Listing {
                 }
                 for p in &dir.places {
                     let at = latlon(p.p[0], p.p[1]);
-                    // (a folder of scene bricks lists each of its areas' starts among the
-                    // places: `world_bricks::join_heads`)
+                    // (a folder of scene bricks lists its starts among the places:
+                    // `world_bricks::Bricks::directory`)
                     if p.kind == "start" {
                         let s = p.start.map_or(at, |s| latlon(s[0], s[1]));
                         if !l.areas.iter().any(|a| a.name == p.name && same(a.start, s)) {

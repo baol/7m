@@ -553,10 +553,9 @@ pub const LAKE_GROUP: u8 = 40;
 pub(crate) struct Land<'a> {
     pub(crate) road: &'a RoadScene,
     pub(crate) cell: f64,
-    /// Whether the ground may have gaps inside the 2 m grid's box: the coarse cells of
-    /// scene bricks, joined from several areas (`world_bricks::coarse_object`), have no far
-    /// field between two areas' ground, and the panorama is drawn there as beyond them. A
-    /// whole area's has none.
+    /// Whether the ground may have gaps: the coarse cells of scene bricks, baked over one
+    /// another by several bakes (`world_bricks::coarse_over`), have no far field where no
+    /// bake had one, and the panorama is drawn there. A whole area's has none.
     pub(crate) gaps: bool,
 }
 
@@ -812,7 +811,14 @@ fn cells_of(sums: &BTreeMap<(u32, u32), u64>, face: u8, level: u8) -> impl Itera
 /// objects; then the folder checked (`check_folder`). Written into `out`'s version folder
 /// (`out/v10/`, `m7_scene::world::version_folder`), which must not be there yet: one area a
 /// folder (`7m --merge-world` puts areas together).
-pub fn run(file: &str, out: &str) -> Result<(), String> {
+///
+/// With `local` (`--numbers local`) everything is numbered and placed as the scene
+/// bricks number and place it (`world_bricks`): each building, tree and road by its own
+/// number (`world::building_key`, `world::tree_key`, `world::road_keys`), the roads drawn
+/// by the rules each brick follows (`scenery_view::local`), the parked vehicles those every
+/// brick places (`world_bricks::bricks_parked`). The reference `--check-bricks` compares
+/// a folder of bricks with.
+pub fn run(file: &str, out: &str, local: bool) -> Result<(), String> {
     let t0 = std::time::Instant::now();
     let base = std::path::Path::new(out);
     let vf = m7_scene::world::version_folder();
@@ -823,6 +829,14 @@ pub fn run(file: &str, out: &str) -> Result<(), String> {
     let out = root.as_path();
     let bytes = std::fs::read(file).map_err(|e| format!("{file}: {e}"))?;
     let (road, f, face) = load_area(std::path::Path::new(file))?;
+    let (road, keys) = if local {
+        let (r, look) = crate::world_bricks::numbered(&road, &f);
+        crate::scenery_view::set_whole_look(Some(Arc::new(look)));
+        let keys = m7_scene::world::road_keys(&r.scene);
+        (r, Some(keys))
+    } else {
+        (road, None)
+    };
     let whole = &road.scene;
     let area_name = whole.name.strip_prefix("world-").unwrap_or(&whole.name).to_string();
     let landmarks = whole.buildings.iter().filter(|b| b.roof == m7_scene::format::roof::PYRAMID || b.roof == m7_scene::format::roof::SCULPTURE).count() + whole.scenery.iter().filter(|s| s.kind == m7_scene::format::scenery::VIADUCT).count();
@@ -848,6 +862,9 @@ pub fn run(file: &str, out: &str) -> Result<(), String> {
     let mut trep = Report::default();
     for &c in &tiles {
         let mut tile = m7_scene::world::cut(whole, c, &area_name, sum);
+        if let Some(k) = &keys {
+            m7_scene::world::keyed_pieces(&mut tile, k);
+        }
         let bb = f.bbox(c);
         let m = m7_scene::world::MARGIN;
         tile.world.parked = parked
@@ -903,6 +920,7 @@ pub fn run(file: &str, out: &str) -> Result<(), String> {
     println!("{}", crate::globe_top::run(&out.to_string_lossy())?);
     let c = check_folder(out)?;
     println!("checked: {c}; all in {:.0} s", t0.elapsed().as_secs_f64());
+    crate::scenery_view::set_whole_look(None);
     Ok(())
 }
 
@@ -944,7 +962,7 @@ fn directory(whole: &m7_scene::Scene, d: Cell, area: &str, bake: u64, kids: Vec<
         places: whole.places.clone(),
         panorama: Default::default(),
         rough: whole.rough,
-        world: WorldExt { frame: whole.world.frame, tile: Some(TileRec { face: d.face, level: d.level, i: d.i, j: d.j, area: area.to_string(), margin: 0.0, bake }), roads: Vec::new(), kids, parked: Vec::new(), area: None },
+        world: WorldExt { frame: whole.world.frame, tile: Some(TileRec { face: d.face, level: d.level, i: d.i, j: d.j, area: area.to_string(), margin: 0.0, bake }), roads: Vec::new(), kids, parked: Vec::new() },
     }
 }
 

@@ -61,7 +61,7 @@ pub const END_CLEAR: f64 = 8.0;
 /// (`m7_scene::format::RoadPiece`).
 #[derive(Clone, Copy, Debug)]
 pub struct Whole {
-    /// The area's route (its road 0).
+    /// The scene's route (a road of kind `Main`).
     pub route: bool,
     /// Which of the piece's ends are cuts, not the road's ends (`format::cut`).
     pub cut: u8,
@@ -220,7 +220,7 @@ pub fn landing(w: &crate::world_store::World, p: [f64; 2]) -> Option<Landing> {
         let Some(t) = w.tile(c) else { continue };
         let whole = |ri: usize| {
             t.scene.world.roads.get(ri).map(|r| Whole {
-                route: r.id == 0,
+                route: t.scene.roads[ri].kind == m7_scene::format::RoadKind::Main,
                 cut: r.cut,
                 s0: r.s0,
                 s1: r.s1,

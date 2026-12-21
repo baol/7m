@@ -11,7 +11,12 @@ ground costs in a scene file, and a player downloads only the bricks round the c
 
 Bricks are the cells of the S2 grid the world already uses (`v10`), and the publishing
 order stays as it is (children first, the lists, the index last); the folder is `v11/`.
-The files know no areas: sections of any size are baked, merged and split freely.
+
+The brick is the unit. Each brick is a piece of the world of its own, joined to the
+bricks beside it: where two bricks meet the car drives from one into the other, whichever
+bakes made them. Nothing in the files names a larger whole: no area, no area's list of
+parts, no number counted over a whole scene. Sections of any size are baked, merged and
+split freely.
 
 ## Where it starts from (coast road, measured 20 December 2026)
 
@@ -39,7 +44,7 @@ holds:
 
 - the 2 m ground lattice and the 4 m land cover of its cell plus `BRICK_GROUND_MARGIN`
   (128 m): the chunk builder draws a 250 m square's ground whole, so the cells on a
-  brick's edge are drawn as in the area only with the ground beyond it;
+  brick's edge are drawn as in the whole scene only with the ground beyond it;
 - the roads' samples, junctions, structures, kerbed areas, buildings, trees and props
   within `BRICK_MARGIN` (32 m) of the cell, each kept whole when it meets that band; the
   roads' samples and the paved patches within 48 m (`world::PAVING_MARGIN`: the terrain
@@ -48,10 +53,10 @@ holds:
   80 m);
 - its own parked vehicles, those centred in its cell, and for the physics those of its
   neighbours within 32 m;
-- the look of its pictures: the number each building and tree has in the area (their
-  look is seeded by it), the church porches and the village core found over the area, the
-  names its town signs carry;
-- no copy of the area's coarse grids (the 16 m far field and the 60 m panorama).
+- the look of its pictures: each building's and tree's own number (below, "Every thing
+  keeps its own number"), the church porches by their numbers, the village core where it
+  reaches the brick, and the names its town signs carry, numbered in the brick;
+- no copy of the coarse grids (the 16 m far field and the 60 m panorama).
 
 A brick is about 20 times the area of a 1 km tile: the 32 m band repeats about 3 % of its
 area, where 128 m round a 1 km tile repeated 58 %. Inside the brick a felt tile reaches
@@ -62,8 +67,9 @@ reaches further than 32 m is named in "Measured" below.
 and built in the game as the real-road scenes build their far field today. The far field
 stays at level 11, in objects of its own beside the bricks, so the middle view, which
 reaches 6 km, reads 16 m ground and never a brick's 2 m ground. The panorama stays at
-level 9 with the scene's header: a level-7 cell (about 80 km) would hold a whole area's
-panorama in one object, rewritten by every bake that touches any of it.
+level 9 with its header (below, "Places and starts"): a level-7 cell (about 80 km) would
+hold a whole scene's panorama in one object, rewritten by every bake that touches any of
+it.
 
 | Grid | Spacing of its heights | Cell | Heights in a cell |
 |---|---|---|---|
@@ -89,83 +95,118 @@ dependency: below, "How the ground is coded").
 
 ## Sections: baked, merged and split freely
 
-The world has no areas in its files: a brick belongs to its cell, and any cell of the
-grid, at any level, is a section that can be baked, published, merged or split on its own.
+A brick belongs to its cell, and any cell of the grid, at any level, is a section that can
+be baked, published, merged or split on its own.
 
 - **One frame per level-5 cell (about 300 km).** Every brick under a level-5 cell is baked
   in that cell's tangent frame, worked out from the cell alone with arithmetic and square
-  roots (the same numbers on every machine), its origin at the cell's centre. Every area
+  roots (the same numbers on every machine), its origin at the cell's centre. Every scene
   baked under the cell starts its grids at whole multiples of 256 m of that frame, so the
   2 m ground's nodes and tiles, the cover's and the far field's lie on the same places
-  whichever area holds them, and a brick names where its area's grid starts. Inside the
-  cell the game works in one frame, as today, so bricks of any regions join node for
-  node; lengths in the plane differ from the ground's by at most about 0.1 % near the
-  cell's edge. A bake into a folder whose bricks are in another frame stops and says so.
-  Crossing into the next level-5 cell switches frame, as changing scene does today.
-  `m7-bake --world AREA --world-format v11` bakes an area in its level-5 cell's frame;
-  the bricks are cut from such an area only.
+  whichever bake made them, and a brick's ground is stored as its own window of that
+  lattice. Inside the cell the game works in one frame, as today, so bricks of any bakes
+  join node for node; lengths in the plane differ from the ground's by at most about 0.1 %
+  near the cell's edge. A bake into a folder whose bricks are in another frame stops and
+  says so. Crossing into the next level-5 cell switches frame, as changing scene does
+  today. `m7-bake --world AREA --world-format v11` bakes a scene in its level-5 cell's
+  frame; the bricks are cut from such a scene.
 - **Exact up to 200 km from the frame's centre.** Everything stored is in f64 metres of
   the frame, except three kinds of f32 number: the trees' places (as the scene file has
   them: felt and drawn read the same number, rounded by up to 8 mm 150 km out), the lakes'
   levels in the water cells (the f32 the drawing and the shore band use, under 0.1 mm off)
   and the bases of the hillside olives and scrub stored in a picture's records (from its
-  build origin, as every number of a picture: under half a millimetre). The pictures are built from
-  their brick's corner on the 250 m squares (`world_bake::build_origin`), the parked
-  vehicles, the hillside olives' and scrub's places and the lakes' surfaces with them:
-  every f32 number of a picture is measured from within a few km, under half a millimetre
-  a step wherever the brick lies, the same steps a road scene has near its origin. A
-  distant view's picture, its lakes included, is built from its own cell's corner. A jump
-  from the globe opens the area whose bricks hold the place, anywhere in the level-5 cell.
-- **A brick is self-contained:** its own data with its margin. It does not record which bake or region made it, so
-  merging or splitting sections never changes a brick's bytes or its name.
-- **A brick depends on the source data within its margin.** Its ground is stored as its
-  own window of the frame's shared lattice, from the first 256 m block it holds, so the
-  same ground gives the same bytes whichever area holds it; an edit changes only the
-  bricks whose margin it lies in (and the coarse cells above them), and every other brick
-  keeps its bytes and its name, so it is neither uploaded nor downloaded again. Three
-  things in a brick come from the area that baked it: the numbers its buildings and trees
-  have in the area (their look is seeded by them) and the area's village core; at the
-  area's own edge, where its ground and its 60 m panorama stop; and, for a brick across
-  the frame's centre lines, the last bit of a height sampled there. Where two regions
-  meet, the bricks along the seam therefore come out the same when one bake makes both
-  regions; baked apart, the newer bake's brick is kept and the seam check below compares
-  the two.
-- **A region bake makes the bricks it covers whole.** A brick is written by a region
-  bake only when its cell and the margins it stores lie inside the region's data, in both
-  sets; a brick it reaches in part is left as published (one not yet published is left to
-  the area's whole bake), and the bake says how many it left. The seam check below then
-  compares the bricks written with those left.
+  build origin, as every number of a picture: under half a millimetre). The pictures are
+  built from their brick's corner on the 250 m squares (`world_bake::build_origin`), the
+  parked vehicles, the hillside olives' and scrub's places and the lakes' surfaces with
+  them: every f32 number of a picture is measured from within a few km, under half a
+  millimetre a step wherever the brick lies, the same steps a road scene has near its
+  origin. A distant view's picture, its lakes included, is built from its own cell's
+  corner. A jump from the globe opens the bricks that hold the place, anywhere in the
+  level-5 cell.
+- **A brick is self-contained:** its own data with its margin, and nothing else. It does
+  not record which bake made it, so merging or splitting sections never changes a brick's
+  bytes or its name.
+- **A brick depends on the source data within its margin alone.** The same data gives the
+  same bytes whichever bake makes the brick; an edit changes only the bricks whose margin
+  it lies in (and the coarse cells above them), and every other brick keeps its bytes and
+  its name, so it is neither uploaded nor downloaded again. Two things reach a little
+  further: the village core a brick stores (found over the scene it was baked from, kept
+  where the core reaches the brick), and, for a brick across the frame's centre lines,
+  the last bit of a height sampled there.
 - **Borders always match.** A rebake covers every brick whose margin the changed source
   data reaches, including the neighbours just outside the section, so a seam is always
   made from the same data on both sides. Each bake then checks every seam it touches
   against the brick already published on the other side (the ground's shared nodes, the
-  roads crossing it) and stops if they differ, naming the neighbours to rebake.
+  roads crossing it, the trees on it) and stops if they differ, naming the neighbours to
+  rebake.
 - **Splitting** a section off is taking its rows: the cell numbers of everything inside a
   cell form one unbroken range, so a section is one contiguous run of each list's rows.
-- **Merging** two sections or regions is merging sorted tables; where both have a row for
-  the same cell, the newer bake's row is kept, and every row the newer bake does not make
-  stays as it was (a cell no bake makes any more keeps its row until it is taken out of
-  the list). Publishing a section writes its objects, then the rows of the lists it
-  touches, then the index.
-- **Coarse cells are joined.** A coarse cell (the far field, its cover and the water cells
-  at level 11, the panorama and the header at level 9) is shared by every area under it.
-  It keeps each area's part as that area's bake made it, with the area's name (the name its
-  scene is baked under, `world-<area>`, which a region bake of it carries too) and the box
-  of its 2 m ground, and publishes them joined: a node takes the value of the area whose
-  ground holds it, else of the area whose ground is nearest that has a value there (the
-  first by name on a tie). A bake replaces its own area's part alone, so the areas may be
-  baked in any order with the same bytes, and an area baked again leaves nothing of its
-  older bake: a coarse cell it no longer reaches loses its part, the other areas' parts
-  joined again, and a cell of its part alone goes from the list. A region bake replaces
-  its area's part inside the region's box and keeps the rest, and the area's header. An area whose ground overlaps another's is refused: a place's
-  ground is one area's. A cell with one area keeps its grids once; a cell of two keeps both
-  parts beside the joined grids. The header lists every area's start, credits and places,
-  spans the areas' 2 m ground (a brick's ground, stored on its own blocks, is laid back in
-  that span when it is read, which is where the near ground is drawn) and has the sea of
-  any coastal area among them. A water cell holds its lake's level, not a number in an
-  area's list of waters, so the cells of several areas join as they are; the list a scene
-  needs is made where they are read. Between two areas' grids, where neither has a far
-  field, the panorama is drawn.
+- **Merging** two sections is merging sorted tables; where both have a row for the same
+  cell, the newer bake's row is kept, and every row the newer bake does not make stays as
+  it was. Publishing a section writes its objects, then the rows of the lists it touches,
+  then the index.
+- **Coarse cells are baked over.** A coarse cell (the far field, its cover and the water
+  cells at level 11, the panorama and the header at level 9) holds one set of grids. A
+  bake writes its values over the published ones: within the water's margin (480 m) of
+  its own 2 m ground it answers for every node its data holds; beyond, a node keeps the
+  published value where there is one and takes the bake's where there is none, and a lake
+  the bake finds there takes a dry node. Each bake so answers for the ground it brings and
+  keeps what others found beyond it; where two bakes' data disagree beyond both their own
+  ground, the first one published stands. A water cell holds its lake's level, not a number
+  in a scene's list of waters, so the cells of several bakes go together as they are; the
+  list a scene needs is made where they are read. Where no bake has a far field, the
+  panorama is drawn.
+
+### Every thing keeps its own number
+
+A building's and a tree's look (its colours, its style, its height steps) is seeded by a
+number. Each building and tree keeps its own number, stored in the brick with it: the
+FNV-1a hash of its footprint's corners (a tree: of its place) in whole centimetres of the
+frame (`world::building_key`, `world::tree_key`). It is made from the thing alone, so it
+is the same in every bake and in every brick that holds the thing: a building in two
+bricks' margins is drawn alike on both sides of the seam. A road's own number, which
+seeds its rough surface and the looks along it, is made from the map's ways it was built
+from, its kind and name (`world::road_keys`); its stations, its first sample's number and
+its widest formation are its own too (`format::RoadPiece`).
+
+What a whole scene counted along a road is counted by the road itself:
+
+- the one-way arrows stand every 35 m of the street's own stations from 8 m past its
+  first, each at the nearest clear station within 10 m (open, off the junction patches),
+  none within 8 m of an end, one in the middle of a street under 18 m
+  (`road_view::local_arrows`);
+- at `low` geometry, sections are paired from the samples at even stations
+  (`road_view::road_mesh`);
+- the parked vehicles are placed by each brick from its own cut (below).
+
+The church porches are found where the brick is baked and stored by their numbers; the
+town signs name their places from the brick's own short list of names.
+
+The look of the online world therefore differs from `v10`'s: almost every building and
+tree takes another colour or style, the one-way arrows and the `low` sections stand a few
+metres from where `v10` has them, and the parked vehicles are others. The roads, the
+ground and the driving are the same. The scene files of the scene packs keep their look.
+
+### Places and starts
+
+Each level-9 cell's header holds the frame, the credits, the sea's level, the box of the
+bakes' 2 m ground (the near ground is drawn on it; a bake widens it to hold its own) and
+the places of the map in the cell. A place within 300 m of an open road (`START_REACH`, a choice: a
+village's middle to its streets) is a start: the globe lists it as a jump point and lands
+the car on the road nearest it. A bake writes its places over the header's: those of the
+published header inside its 2 m ground are replaced, the others kept. The folder's own
+start is the first start by name. Starting from the map's places is a choice open to
+revision (a start pose stored per brick is the alternative).
+
+### Parked vehicles by brick
+
+Each brick places its parked vehicles from its own cut and keeps those whose centre lies
+in its cell: at the kerbs of its streets, on spots every 7 m of the street's own stations;
+at the kerbs of the other roads where they run through built-up ground (6 buildings within
+50 m), every 9 m; and in the marked parking rows of the file beside the scene. Every
+choice is seeded by the spot's place, so the same data places the same vehicles, and an
+edit moves only the vehicles round it. For the physics a brick also carries its
+neighbours' vehicles within 32 m. The figures are estimates, `parking::place_local`.
 
 ## Two sets of files, one per licence
 
@@ -254,98 +295,104 @@ physics surface, the drawing's shared part) and handed to the chunk builder on i
 threads, as a scene file's chunks are today. Each 250 m square of the builder is built
 once, from the whole brick, and gives its pieces to the felt tiles it meets as they are
 asked for; a square across the brick's edge is built from each brick for that brick's own
-cells. The look of what is drawn does not depend on where the brick is cut: buildings and
-trees are seeded by their numbers in the area, roads and their samples by the whole
-road's, and the church porches, the village core and the town signs' names come with the
-brick (`scenery_view::Look`).
+cells. The look of what is drawn does not depend on where the brick is cut: buildings,
+trees and roads are seeded by their own numbers, roads and their samples drawn from the
+whole road's stations, and the church porches, the village core and the town signs'
+names come with the brick (`scenery_view::Look`).
 
-## Measured (coast road, 20 December 2026)
+## Measured (coast road, 21 December 2026)
 
-17 bricks, 152 felt tiles, 1961 pictures at each geometry; the development server (4-core
+18 bricks, 155 felt tiles, 2016 pictures at each geometry; the development server (4-core
 Intel i5-6600K), bricks read from a local folder.
 
 | | Size, deflated |
 |---|---|
-| Map set: 17 bricks (`osm/11`) | 23.1 MB |
-| of which repeated by the 32 m margin | 1.0 % (22.24 MB for the cells alone, 22.46 MB with the margin) |
-| Heights set: the bricks' 2 m ground (`open/11`), 128 m beyond the cell | 17.1 MB (15.4 MB with 8 m, 15.7 MB with 32 m) |
+| Map set: 18 bricks (`osm/11`) | 22.7 MB |
+| of which repeated by the 32 m margin | 0.9 % (21.42 MB for the cells alone, 21.61 MB with the margin) |
+| Heights set: the bricks' 2 m ground (`open/11`), 128 m beyond the cell | 17.2 MB |
 | Far field (level 11) and panorama (level 9), both sets | 2.2 MB |
-| **The whole road** | **42.4 MB**, against 48.2 MB for the deflated scene file |
-| What a `low` player downloads for the whole road | the same 42.4 MB, against 195 MB today |
+| **The whole road** | **42.1 MB**, against 48.2 MB for the deflated scene file |
+| What a `low` player downloads for the whole road | the same 42.1 MB, against 195 MB today |
 
 | Building the pictures | Time |
 |---|---|
 | A brick made ready to draw (read, physics surface, shared part) | 0.35 s mean |
 | A level-15 picture at full geometry, one thread | 113 ms mean (today's bake: 253 ms per 250 m square on one thread) |
-| A felt tile's 16 pictures, full geometry, one thread | 1.5 s mean, 33 s at most (the town squares) |
+| A felt tile's 16 pictures, full geometry, one thread | 1.4 s mean, 32 s at most (the town squares) |
 | Where the time goes | 97 % the chunk builder itself; 3 % the physics surface |
 
-| Parity with the `v10` pieces of the same bake | Low | Full |
+The parity check compares the bricks with the reference bake of the same scene in `v10`,
+everything numbered and placed as the bricks number and place it (`7m --bake-world
+--numbers local`).
+
+| Parity with the reference bake | Low | Full |
 |---|---|---|
-| Pictures inside a brick, not touching its edge | 1485 / 1489 | 1487 / 1489 |
-| Pictures on a brick's edge, ground 8 m beyond the brick | 287 / 472 | 360 / 472 |
-| the same, ground 32 m beyond | 381 / 472 | 427 / 472 |
-| the same, ground 128 m beyond (as made) | 440 / 472 | 442 / 472 |
-| Felt tiles equal to `v10`'s | 104 / 152 | |
+| Pictures 128 m or more inside a brick | 1532 / 1533 | 1532 / 1533 |
+| Pictures within 128 m of a brick's edge (its ground 128 m beyond it) | 430 / 483 | 431 / 483 |
+| Felt tiles equal to the reference's | 105 / 155 | |
+
+On an earlier bake, the pictures at a brick's edge came out equal for 287 of 472 at `low`
+with the ground 8 m beyond the brick, 381 with 32 m and 440 with 128 m, as made.
 
 The felt tiles the game cuts at a brick's edge hold what the brick holds: 32 m of the map
-beyond it, where a `v10` tile held 128 m; the 48 felt tiles that differ from `v10`'s are
-those, and differ in buildings, trees and road samples beyond 32 m. Keeping the road
+beyond it, where a `v10` tile held 128 m; the 50 felt tiles that differ from the
+reference's are those, and differ in buildings, trees and road samples beyond 32 m. Keeping the road
 samples and paved patches to 48 m and the railway to 128 m (above) changed 4 pictures;
 the ground beyond the edge made the difference.
 
-A part's road is drawn as the whole road is: the look carries, for each road of the
-brick, the whole road's number, its first sample and its first and last stations, the
-state of the `low` pairing of its sections at the brick's first sample, and the stations
-of the arrows on a one-way street (placed from the whole street's ends). With them a
-bridge, a tunnel and its lights, a tunnel's closing wall, a culvert, the median's hatching,
-the one-way arrows, the repaired patches and the `low` sections stand where the whole
-scene puts them; a scene drawn whole has no look and draws as before.
+A brick's road is drawn as the whole road is: the look carries, for each road of the
+brick, its own number, its first sample's number along the whole road and the whole
+road's first and last stations. With them a bridge, a tunnel and its lights, a tunnel's
+closing wall, a culvert, the median's hatching, the repaired patches, the one-way arrows
+and the `low` sections (by the rules above) stand where the whole road puts them; a
+scene file drawn whole has no look and draws as before.
 
 `cargo test -p m7-app -- --ignored why_pictures_differ` names, for each picture built
-from a brick that differs, the narrowest margin of the brick's cut that gives the area's
-picture. On the coast road at `low`, all 36 that differ are on a brick's edge or within
-255 m of it; 23 come out as the area's with a 128 m margin and 13 with 512 m. They differ
-in the terrain's pieces, a wall's layer and a minor road: the 250 m squares of the chunk
-builder straddle the brick's edge, and a square's pieces see what lies in the whole
+from a brick that differs, the narrowest margin of the brick's cut that gives the
+reference's picture. On the coast road at `low`, 53 of the 54 that differ are on a
+brick's edge; 17 come out as the reference's with a 128 m margin and 36 with 512 m. They
+differ in the terrain's pieces, a wall's layer and a minor road: the 250 m squares of the
+chunk builder straddle the brick's edge, and a square's pieces see what lies in the whole
 square, more than 32 m beyond the brick. The walls themselves (their backfill, foot and
-the ground under them) and the ground set the wheels feel are the area's there.
+the ground under them) and the ground set the wheels feel are the reference's there. The
+one other, 854 m inside its brick, differs in its ground pieces and comes out as the
+reference's only from the whole scene.
 
-**Parked vehicles by brick.** The first bake of a brick keeps the vehicles of the whole
-area's parking pass centred in it: the positions of the single-file scene. A rebake over
-published bricks keeps each brick's published vehicles, except within `PARK_REACH`
-(50 m, an estimate: a vehicle's length and the gaps kept round it, with room) of what
-changed in the brick (a road sample, tree, building, wall, prop, line, island, kerbed
-area, patch or scenery piece in one and not the other, or a node of ground), where the
-pass's vehicles stand instead; one of those overlapping a kept vehicle is left out. An
-edit so moves only the vehicles round it. The single-file scenes and their parking are
-unchanged: `7m --selftest` prints the same lines as on `main`, apart from wall-clock
-times.
+The single-file scenes and their parking are unchanged: `7m --selftest` prints the same
+lines as on `main`, apart from wall-clock times.
 
 The same bake twice gives the same bytes (Linux, two runs). A tree moved by a metre and
 rebaked over the bake before changes only the bricks within 32 m of it, and their
-neighbours within 82 m through a vehicle placed again round it.
+neighbours through a vehicle placed otherwise round it.
 
 ## Stages
 
 Each stage merges and can ship alone.
 
-1. **Scene bricks for one area, beside `v10`.** The cut without the coarse grids, deflated,
-   the coarse levels, the two sets (the heights apart from the carving), each brick's
-   frame from its cell, the sorted brick lists, a `v11/` folder written by
-   `--bake-world`, and the game reading it with the chunk builder; `v10` stays the
-   default. Checks: the parity check on the coast road; the same bake twice, and on macOS
-   and Linux, gives the same bytes; a small edit changes only the bricks within its
-   margin; a section baked alone gives the same bricks as the whole road; splitting and
-   merging lists; sizes measured; the frame rate and the chunk build times measured on the
-   development machine and on the low-end reference machine (an older office PC with
-   integrated graphics and 2 cores).
-2. **Every area in `v11/` and published.** The coast road, the Busa and Etna baked,
+1. **Scene bricks beside `v10`.** The cut without the coarse grids, deflated, the coarse
+   levels, the two sets (the heights apart from the carving), each brick's frame from its
+   cell, the sorted brick lists, a `v11/` folder written by `--bake-world`, and the game
+   reading it with the chunk builder; `v10` stays the default. Nothing in the files names
+   a larger whole than a brick: each building, tree and road keeps its own number, the
+   roads' arrows and `low` sections follow rules of their own stations, each brick places
+   its own parked vehicles, a bake writes the coarse cells over the published ones, and
+   the level-9 headers list the places and the starts among them. Checks: the parity
+   check against the reference bake of the same scene numbered as the bricks are
+   (`--numbers local`); the same bake twice, and on macOS and Linux, gives the same
+   bytes; a small edit changes only the bricks within its margin; a section baked alone
+   gives the same bricks as the whole road; splitting and merging lists; sizes measured;
+   the frame rate and the chunk build times measured on the development machine and on
+   the low-end reference machine (an older office PC with integrated graphics and 2
+   cores).
+2. **Bricks from any sources.** Any set of bricks baked from several source folders at
+   once, a region bake as the set of bricks it covers, and `--remove` taking bricks and
+   their rows out of a folder.
+3. **Every scene in `v11/` and published.** The coast road, the Busa and Etna baked,
    uploaded; the game reads `v11/` by default.
-3. **`v10` retired.** The picture-piece code paths and their writer removed; the `v10/`
+4. **`v10` retired.** The picture-piece code paths and their writer removed; the `v10/`
    folder stays in the bucket for the builds that read it.
 
 ## Non-goals
 
-The baked scene files of the scene packs stay as they are; how the world is baked from the
-source data does not change; the look does not change.
+The baked scene files of the scene packs stay as they are, their look too; how the world
+is baked from the source data does not change.

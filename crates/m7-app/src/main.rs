@@ -473,7 +473,9 @@ fn run(args: Vec<String>) {
         let out = args.iter().position(|a| a == "--bake-out").map_or("world-out", |k| args[k + 1].as_str());
         let v11 = args.iter().position(|a| a == "--world-format").is_some_and(|k| args[k + 1] == "v11");
         // (v11: the scene bricks, `world_bricks`)
-        let r = if v11 { world_bricks::bake(file, out).map(|said| println!("{said}")) } else { world_bake::run(file, out) };
+        // (`--numbers local`: the reference the scene bricks are checked against)
+        let local = args.iter().position(|a| a == "--numbers").is_some_and(|k| args[k + 1] == "local");
+        let r = if v11 { world_bricks::bake(file, out).map(|said| println!("{said}")) } else { world_bake::run(file, out, local) };
         if let Err(e) = r {
             eprintln!("7m: {e}");
             std::process::exit(1);

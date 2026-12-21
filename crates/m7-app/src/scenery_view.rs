@@ -37,39 +37,36 @@ fn mix(a: [f32; 4], b: [f32; 4], t: f32) -> [f32; 4] {
     ]
 }
 
-/// What the drawing of a part of a scene takes from the whole scene it was cut from (a
-/// scene brick, `world_bricks`): the number each building and tree has in the whole scene
-/// (their look is seeded by it), the church porches and the village core found over the
-/// whole scene, and the names of the places its town signs name. Without one, a scene is
-/// drawn as the whole.
+/// What the drawing of a scene brick (`world_bricks`) stores beside its cut of the map:
+/// each building's and tree's own number (`world::building_key`, `world::tree_key`: their
+/// look is seeded by it, the same in every brick that holds them), the church porches (by
+/// their numbers) and the village core found where the brick was baked, and the names of
+/// the places its town signs name. A scene drawn with one draws its roads by their own
+/// numbers and by rules each brick can follow on its own (`local`); without one, a scene is
+/// drawn as the single-file scenes are.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Look {
-    /// The whole scene's number of each building, then of each tree, of the part.
+    /// The own number of each building, then of each tree, of the part.
     pub buildings: Vec<u32>,
     pub trees: Vec<u32>,
-    /// The whole scene's church porches (`church_porches`), by its numbers.
+    /// The church porches (`church_porches`), by their own numbers.
     pub porches: Vec<u32>,
     pub core: Option<Core>,
-    /// The places its signs name: (the whole scene's number, name).
+    /// The places its signs name: (the number its signs carry, name).
     pub places: Vec<(u32, String)>,
-    /// The whole road, its first sample and the whole road's first and last stations [m],
-    /// of each road of the part (its `RoadPiece`s: set where it is drawn, not stored).
+    /// Each road's own number, its first sample's number along the whole road and the
+    /// whole road's first and last stations [m] (from its `RoadPiece`s: set where it is
+    /// drawn, not stored).
     pub roads: Vec<(u32, u32, f64, f64)>,
-    /// The whole roads whose sections at `low` pair the part's first sample with the one
-    /// before it (`road_view::low_walk_skips`): the part's pairing starts one sample on.
-    pub low_skip: Vec<u32>,
-    /// The stations of the arrows the whole scene paints on each one-way street of the
-    /// part (`road_view::arrow_stations`, placed from the whole street's ends), by whole
-    /// road.
-    pub arrows: Vec<(u32, Vec<f64>)>,
 }
 
 impl Look {
-    /// The look of `part`, cut from `whole`: `buildings` and `trees` give the whole's number
-    /// of each of the part's.
-    pub(crate) fn of(whole: &Scene, part: &Scene, buildings: Vec<u32>, trees: Vec<u32>) -> Look {
+    /// The look of `part`, cut from `whole` where it was baked: its buildings' and trees' own
+    /// numbers, the porches and the core found over `whole`, and the places its signs name,
+    /// numbered in the part (its signs renumbered to match).
+    pub(crate) fn of(whole: &Scene, part: &mut Scene) -> Look {
         let porches = if crate::scene::town_look(whole) {
-            church_porches(&whole.buildings).into_iter().map(|k| k as u32).collect()
+            church_porches(&whole.buildings).into_iter().map(|k| m7_scene::world::building_key(&whole.buildings[k])).collect()
         } else {
             Vec::new()
         };
@@ -77,15 +74,31 @@ impl Look {
         let core = Core::of(whole).filter(|c| {
             part.buildings.iter().any(|b| b.pts.len() >= 3 && dist(centroid(&b.pts), c.at) <= CORE_REACH)
         });
-        let mut places: Vec<(u32, String)> = part
-            .props
-            .iter()
-            .filter(|p| matches!(p.kind, prop::TOWN_IN | prop::TOWN_OUT | prop::NAME_SIGN) && p.value >= 0.0)
-            .filter_map(|p| whole.places.get(p.value as usize).map(|pl| (p.value as u32, pl.name.clone())))
-            .collect();
-        places.sort();
-        places.dedup();
-        Look { buildings, trees, porches, core, places, roads: Vec::new(), low_skip: Vec::new(), arrows: Vec::new() }
+        let sign = |p: &m7_scene::format::Prop| matches!(p.kind, prop::TOWN_IN | prop::TOWN_OUT | prop::NAME_SIGN) && p.value >= 0.0;
+        let mut names: Vec<String> = part.props.iter().filter(|p| sign(p)).filter_map(|p| whole.places.get(p.value as usize).map(|pl| pl.name.clone())).collect();
+        names.sort();
+        names.dedup();
+        for p in part.props.iter_mut().filter(|p| sign(p)) {
+            p.value = whole.places.get(p.value as usize).and_then(|pl| names.iter().position(|n| *n == pl.name)).map_or(-1.0, |k| k as f32);
+        }
+        Look {
+            buildings: part.buildings.iter().map(m7_scene::world::building_key).collect(),
+            trees: part.trees.iter().map(m7_scene::world::tree_key).collect(),
+            porches,
+            core,
+            places: names.into_iter().enumerate().map(|(k, n)| (k as u32, n)).collect(),
+            roads: Vec::new(),
+        }
+    }
+
+    /// The look of a whole scene drawn as scene bricks draw it (`--numbers local`): its own
+    /// numbers, the roads' from its pieces (`world::keyed_whole`).
+    pub(crate) fn whole(scene: &Scene) -> Look {
+        let mut part = scene.clone();
+        let mut l = Look::of(scene, &mut part);
+        l.places = scene.places.iter().enumerate().map(|(k, p)| (k as u32, p.name.clone())).collect();
+        l.roads = scene.world.roads.iter().map(|p| (p.id, p.first, p.s0, p.s1)).collect();
+        l
     }
 
     pub(crate) fn to_bytes(&self) -> Vec<u8> {
@@ -116,13 +129,6 @@ impl Look {
             b.extend_from_slice(&(n.len() as u32).to_le_bytes());
             b.extend_from_slice(n.as_bytes());
         }
-        list(&mut b, &self.low_skip);
-        b.extend_from_slice(&(self.arrows.len() as u32).to_le_bytes());
-        for (r, st) in &self.arrows {
-            b.extend_from_slice(&r.to_le_bytes());
-            b.extend_from_slice(&(st.len() as u32).to_le_bytes());
-            st.iter().for_each(|x| b.extend_from_slice(&x.to_le_bytes()));
-        }
         b
     }
 
@@ -147,15 +153,10 @@ impl Look {
             let l = rd.u32()? as usize;
             places.push((k, String::from_utf8(rd.bytes(l)?.to_vec()).map_err(|_| "look: a place name not in UTF-8")?));
         }
-        let low_skip = rd.list()?;
-        let n = rd.u32()? as usize;
-        let mut arrows = Vec::with_capacity(n.min(1 << 16));
-        for _ in 0..n {
-            let r = rd.u32()?;
-            let k = rd.u32()? as usize;
-            arrows.push((r, (0..k).map(|_| Ok(f64::from_le_bytes(rd.bytes(8)?.try_into().unwrap()))).collect::<Result<Vec<f64>, String>>()?));
+        if rd.at != b.len() {
+            return Err("look: bytes after its end".into());
         }
-        Ok(Look { buildings, trees, porches, core, places, roads: Vec::new(), low_skip, arrows })
+        Ok(Look { buildings, trees, porches, core, places, roads: Vec::new() })
     }
 }
 
@@ -194,7 +195,19 @@ thread_local! {
     static LOOK: std::cell::RefCell<Option<std::sync::Arc<Look>>> = const { std::cell::RefCell::new(None) };
 }
 
-/// Runs `f` with the scene being drawn on this thread taken as a part of a whole (`Look`).
+/// The look a whole scene is drawn with on every thread that has none of its own
+/// (`set_whole_look`: the reference `--bake-world --numbers local` bakes).
+static WHOLE: std::sync::RwLock<Option<std::sync::Arc<Look>>> = std::sync::RwLock::new(None);
+static WHOLE_SET: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Draws every scene of this run with `look` where a thread has none of its own (a whole
+/// scene drawn as scene bricks draw it: `Look::whole`).
+pub(crate) fn set_whole_look(look: Option<std::sync::Arc<Look>>) {
+    WHOLE_SET.store(look.is_some(), std::sync::atomic::Ordering::Relaxed);
+    *WHOLE.write().unwrap() = look;
+}
+
+/// Runs `f` with the scene being drawn on this thread taken as a scene brick (`Look`).
 ///
 /// The look before is put back however `f` ends (a panic caught on the thread too).
 pub(crate) fn with_look<R>(look: Option<std::sync::Arc<Look>>, f: impl FnOnce() -> R) -> R {
@@ -209,60 +222,55 @@ pub(crate) fn with_look<R>(look: Option<std::sync::Arc<Look>>, f: impl FnOnce() 
     f()
 }
 
-/// The look of the part drawn on this thread, if it is one.
+/// The look of the scene drawn on this thread, if it is drawn as a scene brick.
 pub(crate) fn look() -> Option<std::sync::Arc<Look>> {
-    LOOK.with(|c| c.borrow().clone())
+    LOOK.with(|c| c.borrow().clone()).or_else(|| if WHOLE_SET.load(std::sync::atomic::Ordering::Relaxed) { WHOLE.read().unwrap().clone() } else { None })
 }
 
-/// The whole scene's number of road `ri` of the scene drawn on this thread (`Look`).
+/// Whether the scene drawn on this thread is drawn as a scene brick: its roads by rules a
+/// brick can follow on its own (the pairing of `low`'s sections, the one-way arrows).
+pub(crate) fn local() -> bool {
+    LOOK.with(|c| c.borrow().is_some()) || WHOLE_SET.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// What the look of the scene drawn says of road `ri`, if it has one.
+fn road_entry(ri: usize) -> Option<(u32, u32, f64, f64)> {
+    look().and_then(|l| l.roads.get(ri).copied())
+}
+
+/// The number road `ri` of the scene drawn on this thread is seeded by: its own number in
+/// a scene brick (`world::road_keys`), else its index.
 pub(crate) fn road_no(ri: usize) -> usize {
-    LOOK.with(|c| c.borrow().as_ref().and_then(|l| l.roads.get(ri)).map_or(ri, |r| r.0 as usize))
+    road_entry(ri).map_or(ri, |r| r.0 as usize)
 }
 
 /// The whole road's number of sample `i` of road `ri` of the scene drawn on this thread.
 pub(crate) fn sample_no(ri: usize, i: usize) -> usize {
-    LOOK.with(|c| c.borrow().as_ref().and_then(|l| l.roads.get(ri)).map_or(i, |r| r.1 as usize + i))
+    road_entry(ri).map_or(i, |r| r.1 as usize + i)
 }
 
 /// The whole road's number of the first sample of road `ri` of the scene drawn on this
 /// thread (0 for a whole scene).
 pub(crate) fn first_sample(ri: usize) -> usize {
-    LOOK.with(|c| c.borrow().as_ref().and_then(|l| l.roads.get(ri)).map_or(0, |r| r.1 as usize))
+    road_entry(ri).map_or(0, |r| r.1 as usize)
 }
 
 /// The whole road's first station [m] of road `ri` of the scene drawn on this thread, if it
 /// is a part's (a whole scene's road starts at its own first sample).
 pub(crate) fn first_station(ri: usize) -> Option<f64> {
-    LOOK.with(|c| c.borrow().as_ref().and_then(|l| l.roads.get(ri)).map(|r| r.2))
+    road_entry(ri).map(|r| r.2)
 }
 
 /// The whole road's length [m] of road `ri` of the scene drawn on this thread, if it is a
 /// part's.
 pub(crate) fn whole_length(ri: usize) -> Option<f64> {
-    LOOK.with(|c| c.borrow().as_ref().and_then(|l| l.roads.get(ri)).map(|r| r.3 - r.2))
+    road_entry(ri).map(|r| r.3 - r.2)
 }
 
 /// The whole road's last station [m] of road `ri` of the scene drawn on this thread, if it
 /// is a part's.
 pub(crate) fn last_station(ri: usize) -> Option<f64> {
-    LOOK.with(|c| c.borrow().as_ref().and_then(|l| l.roads.get(ri)).map(|r| r.3))
-}
-
-/// The whole scene's arrow stations of road `ri` of the scene drawn on this thread, if it is
-/// a part's one-way street (`Look::arrows`).
-pub(crate) fn arrows_of(ri: usize) -> Option<Vec<f64>> {
-    LOOK.with(|c| {
-        let b = c.borrow();
-        let l = b.as_ref()?;
-        let id = l.roads.get(ri)?.0;
-        Some(l.arrows.iter().find(|a| a.0 == id).map(|a| a.1.clone()).unwrap_or_default())
-    })
-}
-
-/// Whether the sections at `low` of road `ri` of the scene drawn on this thread start one
-/// sample on (`Look::low_skip`).
-pub(crate) fn low_skips_first(ri: usize) -> bool {
-    LOOK.with(|c| c.borrow().as_ref().is_some_and(|l| l.roads.get(ri).is_some_and(|r| l.low_skip.contains(&r.0))))
+    road_entry(ri).map(|r| r.3)
 }
 
 /// The whole scene's number of tree `k` of the scene drawn (`Look`).

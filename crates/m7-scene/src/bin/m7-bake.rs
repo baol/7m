@@ -28,7 +28,7 @@
 //! in the world frame (`geo::Tangent`), from the scene's data folder, written as one file
 //! (default `assets/scenes/world-AREA.m7scene`). With `--region`, only that region of it
 //! (its box in the scene's own metres), as `world-REGION.m7scene`. An area for the scene
-//! bricks is baked with `--world-format v11`: in the frame of its level-5 cell from the
+//! bricks is baked whole with `--world-format v11`: in the frame of its level-5 cell from the
 //! cell's centre, its grids on whole multiples of 256 m (`bake::Options::cells`), its
 //! ground as measured written beside the scene (`world-AREA.heights`,
 //! `bake::Baked::heights`) for the bricks' sets of files (`7m --bake-world ...
@@ -82,7 +82,7 @@ fn main() {
                     println!("  water {} at {:.2} m", w.name, w.level);
                 }
                 for p in &s.places {
-                    println!("  place {} ({}) at s = {:.0} m", p.name, p.kind, p.s);
+                    println!("  place {} ({}) at s = {:.0} m, at {:.0},{:.0}", p.name, p.kind, p.s, p.p[0], p.p[1]);
                 }
                 if let Some(fr) = &s.world.frame {
                     if m7_scene::s2frame::S2Frame::of(&m7_scene::geo::Tangent::of_cell(m7_scene::s2cell::Cell::of_latlon(fr.lat0, fr.lon0, m7_scene::geo::FRAME_LEVEL))).p0 == fr.p0 {
@@ -227,6 +227,12 @@ fn main() {
             std::process::exit(2);
         }
     };
+    // (scene bricks are baked from a whole area's scene: a brick takes its margins from
+    // the data round it)
+    if cells && region.is_some() {
+        eprintln!("m7-bake: --world-format v11 bakes a whole area: no --region");
+        std::process::exit(2);
+    }
     let options = m7_scene::bake::Options { lidar: lidar.as_deref(), region, reference: reference.as_deref(), features: features.as_deref(), ortho, world: world.map(|a| a.latlon), cells, inputs: watch.then_some(&inputs) };
     if let Err(e) = bake_and_write(&dir, spec, &options, &out, views.as_deref(), t0, args.iter().any(|a| a == "--compare-sitr")) {
         eprintln!("m7-bake: {e}");

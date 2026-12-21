@@ -353,6 +353,9 @@ pub struct Crop {
 }
 
 impl Crop {
+    /// A window with no nodes, the same whatever grid it was cut from.
+    pub const EMPTY: Crop = Crop { x0: 0.0, z0: 0.0, cell: 0.0, ni: 0, nk: 0, v: Vec::new() };
+
     /// The nodes of `d` within `b` grown by a cell and a half (the nodes
     /// `world::mask_dense` keeps), through `q`.
     pub fn of(d: &Dense, b: [f64; 4], q: impl Fn(f32) -> i32) -> Crop {
@@ -362,6 +365,9 @@ impl Crop {
         let (i0, ni) = (xs.first().copied().unwrap_or(0), xs.len());
         let (k0, nk) = (zs.first().copied().unwrap_or(0), zs.len());
         let (ni, nk) = if ni == 0 || nk == 0 { (0, 0) } else { (ni, nk) };
+        if ni == 0 {
+            return Crop::EMPTY;
+        }
         let mut v = Vec::with_capacity(ni * nk);
         for k in k0..k0 + nk {
             for i in i0..i0 + ni {
@@ -436,7 +442,7 @@ fn span_of<'a>(crops: impl IntoIterator<Item = &'a Crop>) -> Result<Option<(f64,
         if let Some((_, first)) = b {
             let whole = |v: f64| (v / first.cell).fract() == 0.0;
             if c.cell.to_bits() != first.cell.to_bits() || !whole(c.x0 - first.x0) || !whole(c.z0 - first.z0) {
-                return Err("brick: grids of two areas whose nodes do not meet".into());
+                return Err("brick: two grids whose nodes do not meet".into());
             }
         }
         b = Some(match b {
@@ -468,107 +474,32 @@ pub fn put_together(crops: &[Crop], q: impl Fn(i32) -> f32) -> Result<Option<Den
     Ok(Some(d))
 }
 
-/// Several areas' crops of one kind of grid in a coarse cell (`parts`: each area's fine
-/// ground's box and its crop, in the order of the areas' names), joined on the span of their
-/// windows: a node takes the value of the area whose box holds it, else of the area whose
-/// box is nearest, of those whose window holds a value there (the first of them on a tie);
-/// [`NONE_Q`] where none does. The grids of a set (a carving and its heights) are cut on the
-/// same windows from far fields missing on the same nodes, so they choose alike; the result
-/// does not depend on the order the areas were baked in.
-pub fn join_areas(parts: &[([f64; 4], &Crop)]) -> Result<Crop, String> {
-    let Some((x0, z0, cell, ni, nk)) = span_of(parts.iter().map(|p| p.1))? else { return Ok(parts.first().map_or_else(|| Crop { x0: 0.0, z0: 0.0, cell: 0.0, ni: 0, nk: 0, v: Vec::new() }, |p| p.1.clone())) };
-    let off = |b: &[f64; 4], x: f64, z: f64| {
-        let (dx, dz) = ((b[0] - x).max(x - b[1]).max(0.0), (b[2] - z).max(z - b[3]).max(0.0));
-        dx * dx + dz * dz
-    };
-    let mut v = Vec::with_capacity(ni * nk);
-    for k in 0..nk {
-        for i in 0..ni {
-            let (x, z) = (x0 + i as f64 * cell, z0 + k as f64 * cell);
-            let mut best: Option<(f64, i32)> = None;
-            for (own, c) in parts {
-                if let Some(q) = c.at(x0, z0, i, k).filter(|&q| q != NONE_Q) {
-                    let d = off(own, x, z);
-                    if best.is_none_or(|b| d < b.0) {
-                        best = Some((d, q));
-                    }
-                }
-            }
-            v.push(best.map_or(NONE_Q, |b| b.1));
-        }
-    }
-    Ok(Crop { x0, z0, cell, ni, nk, v })
-}
-
-/// An area's crop (`old`) with a region of it baked again (`new`): on the span of both
-/// windows, a node inside box `region` [x0, x1, z0, z1] takes the new value, elsewhere the
-/// old one (each the other's where it has none).
-pub fn overlay(old: &Crop, new: &Crop, region: [f64; 4]) -> Result<Crop, String> {
-    let Some((x0, z0, cell, ni, nk)) = span_of([old, new])? else { return Ok(new.clone()) };
+/// A coarse cell's grid baked again (`new`) over the one published (`old`), on the span of
+/// both windows. Inside `own` ([x0, x1, z0, z1], the new bake's own ground and the reach it
+/// answers for) a node takes the new value where the new bake holds one; beyond it, the
+/// published value where there is one, the new elsewhere; with `wet` (the water cells) a
+/// lake beyond `own` (a value other than 0, dry) also takes a dry node. [`NONE_Q`] where
+/// neither holds one (`Crop::EMPTY` where both windows are empty). Each bake answers for its
+/// own ground and keeps what others found beyond it.
+pub fn over(old: &Crop, new: &Crop, own: [f64; 4], wet: bool) -> Result<Crop, String> {
+    let Some((x0, z0, cell, ni, nk)) = span_of([old, new])? else { return Ok(Crop::EMPTY) };
     let mut v = Vec::with_capacity(ni * nk);
     for k in 0..nk {
         for i in 0..ni {
             let (x, z) = (x0 + i as f64 * cell, z0 + k as f64 * cell);
             let (o, n) = (old.at(x0, z0, i, k).filter(|&q| q != NONE_Q), new.at(x0, z0, i, k).filter(|&q| q != NONE_Q));
-            let q = if crate::world::inside(&region, x, z) { n.or(o) } else { o.or(n) };
-            v.push(q.unwrap_or(NONE_Q));
+            let mine = x >= own[0] && x <= own[1] && z >= own[2] && z <= own[3];
+            let q = match (o, n) {
+                (_, Some(n)) if mine => n,
+                (Some(0), Some(n)) if wet && n != 0 => n,
+                (Some(o), _) => o,
+                (None, Some(n)) => n,
+                (None, None) => NONE_Q,
+            };
+            v.push(q);
         }
     }
     Ok(Crop { x0, z0, cell, ni, nk, v })
-}
-
-/// One area's part of a coarse object: the area's name, its fine ground's box, and the
-/// object's sections as that area's bake made them (none when it is the object's only area:
-/// the object's own sections are then its). A bake of an area replaces its own part and
-/// joins the object's sections from the parts (`join_areas`), so an area baked again leaves
-/// nothing of its older bake, and the areas' order does not count.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Source {
-    pub area: String,
-    pub own: [f64; 4],
-    pub sections: Vec<([u8; 4], Vec<u8>)>,
-}
-
-impl Source {
-    pub fn list_bytes(list: &[Source]) -> Vec<u8> {
-        let mut w = W(Vec::new());
-        w.u32(list.len());
-        for s in list {
-            w.u32(s.area.len());
-            w.0.extend_from_slice(s.area.as_bytes());
-            for v in s.own {
-                w.f64(v);
-            }
-            w.u32(s.sections.len());
-            for (tag, b) in &s.sections {
-                w.0.extend_from_slice(tag);
-                w.u32(b.len());
-                w.0.extend_from_slice(b);
-            }
-        }
-        w.0
-    }
-
-    pub fn list_of(b: &[u8]) -> Result<Vec<Source>, String> {
-        let mut r = R(b, 0);
-        let n = r.u32()?;
-        let mut out = Vec::new();
-        for _ in 0..n {
-            let len = r.u32()?;
-            let area = String::from_utf8(r.take(len)?.to_vec()).map_err(|_| "brick: an area's name not in UTF-8")?;
-            let own = [r.f64()?, r.f64()?, r.f64()?, r.f64()?];
-            let ns = r.u32()?;
-            let mut sections = Vec::new();
-            for _ in 0..ns {
-                let tag: [u8; 4] = r.take(4)?.try_into().unwrap();
-                let len = r.u32()?;
-                sections.push((tag, r.take(len)?.to_vec()));
-            }
-            out.push(Source { area, own, sections });
-        }
-        r.end()?;
-        Ok(out)
-    }
 }
 
 /// A sparse lattice's nodes as whole numbers: its geometry (x0, z0, cell, nx, nz, tile)
@@ -994,7 +925,7 @@ mod tests {
     }
 
     #[test]
-    fn crops_of_two_areas_go_together_and_an_empty_one_is_left_out() {
+    fn crops_go_together_an_empty_one_is_left_out_and_a_bake_goes_over() {
         let d = |x0: f64, v: f32| Dense { x0, z0: 0.0, cell: 16.0, nx: 10, nz: 10, h: vec![v; 100] };
         let (a, b) = (Crop::of(&d(0.0, 10.0), [0.0, 144.0, 0.0, 144.0], cm), Crop::of(&d(256.0, 20.0), [256.0, 400.0, 0.0, 144.0], cm));
         let none = Crop::of(&Dense::default(), [0.0, 1.0, 0.0, 1.0], cm);
@@ -1007,30 +938,24 @@ mod tests {
         assert_eq!(put_together(&[none.clone()], from_cm).unwrap().unwrap(), Dense::default());
         // (off the nodes of the other: refused)
         assert!(put_together(&[a.clone(), Crop::of(&d(8.0, 1.0), [8.0, 100.0, 0.0, 100.0], cm)], from_cm).is_err());
-        // joined: each node the area's whose ground holds it, else the nearest's, in
-        // either order
+        // baked again over: inside the new bake's own box its value where it has one, beyond
+        // it the old where the old has one, the new elsewhere
         let one = Crop::of(&d(0.0, 10.0), [0.0, 144.0, 0.0, 144.0], cm);
-        let two = Crop::of(&d(64.0, 30.0), [64.0, 208.0, 0.0, 144.0], cm);
-        let (b1, b2) = ([0.0, 90.0, 0.0, 144.0], [128.0, 208.0, 0.0, 144.0]);
-        let j = join_areas(&[(b1, &one), (b2, &two)]).unwrap();
-        let t = j.dense(from_cm);
-        assert_eq!(t.sample(32.0, 16.0), from_cm(cm(10.0)) as f64, "the first's ground");
-        assert_eq!(t.sample(96.0, 16.0), from_cm(cm(10.0)) as f64, "nearer the first's ground");
-        assert_eq!(t.sample(112.0, 16.0), from_cm(cm(30.0)) as f64, "nearer the second's ground");
-        assert_eq!(t.sample(160.0, 16.0), from_cm(cm(30.0)) as f64, "the second's ground");
-        assert_eq!(t.sample(224.0, 16.0), from_cm(cm(30.0)) as f64, "the second's window alone");
-        assert_eq!(join_areas(&[(b2, &two), (b1, &one)]).unwrap(), j, "the same in the other order");
-        // (a nearer area without a value at a node: the next nearest's)
-        let mut gap = one.clone();
-        gap.v[5] = NONE_Q;
-        let t = join_areas(&[(b1, &gap), (b2, &two)]).unwrap().dense(from_cm);
-        assert_eq!(t.sample(80.0, 0.0), from_cm(cm(30.0)) as f64, "the farther area's value where the nearer has none");
-        assert_eq!(t.sample(32.0, 0.0), from_cm(cm(10.0)) as f64);
-        // (a region baked again: its values inside its box, the area's elsewhere)
-        let o = overlay(&one, &Crop::of(&d(0.0, 40.0), [0.0, 144.0, 0.0, 144.0], cm), [40.0, 90.0, 0.0, 144.0]).unwrap().dense(from_cm);
-        assert_eq!((o.sample(32.0, 16.0), o.sample(64.0, 16.0), o.sample(112.0, 16.0)), (from_cm(cm(10.0)) as f64, from_cm(cm(40.0)) as f64, from_cm(cm(10.0)) as f64));
-        let list = vec![Source { area: "a".into(), own: b1, sections: vec![(*b"FCRV", one.to_bytes(false))] }, Source { area: "b".into(), own: b2, sections: Vec::new() }];
-        assert_eq!(Source::list_of(&Source::list_bytes(&list)).unwrap(), list);
+        let mut two = Crop::of(&d(64.0, 30.0), [64.0, 208.0, 0.0, 144.0], cm);
+        two.v[0] = NONE_Q;
+        let own = [96.0, 208.0, 0.0, 144.0];
+        let t = over(&one, &two, own, false).unwrap().dense(from_cm);
+        assert_eq!(t.sample(32.0, 16.0), from_cm(cm(10.0)) as f64, "the old where the new has no data");
+        assert_eq!(t.sample(64.0, 0.0), from_cm(cm(10.0)) as f64, "the old where the new's node has no value");
+        assert_eq!(t.sample(80.0, 16.0), from_cm(cm(10.0)) as f64, "the old where both have data, beyond the new's own box");
+        assert_eq!(t.sample(112.0, 16.0), from_cm(cm(30.0)) as f64, "the new where both have data, in its own box");
+        assert_eq!(t.sample(192.0, 16.0), from_cm(cm(30.0)) as f64, "the new's window alone");
+        // (water: a lake beyond the new's own box takes a dry node; a dry one keeps a lake)
+        let (dry, lake) = (Crop::of(&d(0.0, 0.0), [0.0, 144.0, 0.0, 144.0], |_| 0), Crop::of(&d(0.0, 0.0), [0.0, 144.0, 0.0, 144.0], |_| 7));
+        let none = [1e6, 1e6, 1e6, 1e6];
+        assert!(over(&dry, &lake, none, true).unwrap().v.iter().all(|&q| q == 7), "a lake found beyond the new's own ground");
+        assert!(over(&lake, &dry, none, true).unwrap().v.iter().all(|&q| q == 7), "a lake kept beyond the new's own ground");
+        assert!(over(&dry, &lake, none, false).unwrap().v.iter().all(|&q| q == 0), "not water: the published kept");
     }
 
     #[test]

@@ -193,16 +193,22 @@ Points that hold the design together:
   The game opens one area at a time on that area's own frame (`world_store`). The scene
   bricks of format v11 (`v11/`, `world_bricks`, beside `v10` while they are tried) hold
   the scene's own data instead of finished pictures, in two sets of files by licence
-  (`osm/`, `open/`), with sorted brick lists per level-5 cell and no areas; the frames are
-  the level-5 cells' (`geo::Tangent::of_cell`, origin at the cell's centre), every area's
-  grids starting at whole multiples of 256 m of it (`world::GRID_ANCHOR`), and a folder
-  holds one frame; areas under one coarse cell keep their own parts of it, joined by the
-  nearest area's ground (`world_bricks::coarse_object`), so they bake in any order; a whole
-  bake takes its area's part out of the cells it no longer reaches, and a region bake
-  writes only the bricks it covers whole. `World` and `world_view` read such a folder
+  (`osm/`, `open/`), with sorted brick lists per level-5 cell; nothing in them names a
+  larger whole than a brick. The frames are the level-5 cells' (`geo::Tangent::of_cell`,
+  origin at the cell's centre), every bake's grids starting at whole multiples of 256 m of
+  it (`world::GRID_ANCHOR`), and a folder holds one frame. Each building, tree and road
+  keeps its own number (`world::building_key`, `world::tree_key`, `world::road_keys`),
+  which seeds its look; a road's arrows and its `low` sections follow rules of its own
+  stations (`scenery_view::local`); a brick places its own parked vehicles
+  (`parking::place_local`); a bake writes the coarse cells over the published ones, its
+  own ground's values and others' beyond it (`world_bricks::coarse_over`,
+  `bricks::over`), and the level-9 headers hold the box of the bakes' 2 m ground (on
+  which the near ground is drawn) and list the places, those near a road as starts.
+  `World` and `world_view` read such a folder
   through `world_bricks::of`, which builds the felt tiles, the pictures (the split chunk
   builder of `world_bake`) and the distant views from the bricks; its measurements of
-  where they differ from the area's are tests of their own (`world_bricks_diag.rs`). The game
+  where they differ from the reference bake (`7m --bake-world ... --numbers local`) are
+  tests of their own (`world_bricks_diag.rs`). The game
   picks one from its scene
   list. The one road course is the coast road's; each record notes the scene it was set
   on. The list also holds region

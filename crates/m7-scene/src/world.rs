@@ -211,8 +211,8 @@ pub fn rebased(l: &Lattice) -> Lattice {
 }
 
 /// A lattice stored on its present tiles (`rebased`) laid back in the origin and extent of
-/// `g` (the areas' ground in a level-9 cell's header, which decides where the near ground
-/// is drawn), the same nodes, values and tiles (its own tiles' size); None when its tiles
+/// `g` (the box of fine ground in a level-9 cell's header, on which the near ground is
+/// drawn), the same nodes, values and tiles (its own tiles' size); None when its tiles
 /// do not lie on `g`'s nodes.
 pub fn placed(l: &Lattice, g: &Lattice) -> Option<Lattice> {
     let step = l.cell * l.tile as f64;
@@ -307,14 +307,83 @@ pub fn recut(part: &Scene, cell: Cell, m: f64) -> Scene {
     t
 }
 
-/// The whole scene's number of each building and of each tree the cut of `cell` with
-/// margin `m` holds ([`cut_in`]), in the cut's order.
-pub fn cut_numbers(whole: &Scene, cell: Cell, m: f64) -> (Vec<u32>, Vec<u32>) {
-    let f = s2frame(whole).expect("a world area");
-    let o = Outline { k: f.corners(cell) };
-    let buildings = whole.buildings.iter().enumerate().filter(|(_, b)| o.meets(b.pts.iter().copied(), m)).map(|(k, _)| k as u32).collect();
-    let trees = whole.trees.iter().enumerate().filter(|(_, t)| o.near(t.p[0] as f64, t.p[2] as f64, m)).map(|(k, _)| k as u32).collect();
-    (buildings, trees)
+/// A number of a thing of the map made from what it is, not from where it stands in a
+/// list: the FNV-1a hash of `words`, folded to 32 bits.
+fn key_of(words: impl IntoIterator<Item = i64>) -> u32 {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for w in words {
+        for b in w.to_le_bytes() {
+            h = (h ^ b as u64).wrapping_mul(0x0000_0100_0000_01b3);
+        }
+    }
+    (h ^ (h >> 32)) as u32
+}
+
+/// A length on the frame in whole centimetres (the keys' unit).
+fn cm(v: f64) -> i64 {
+    (v * 100.0).round() as i64
+}
+
+/// A building's own number (scene bricks): from its footprint's corners on the frame, so
+/// the same building has the same number in every brick and bake that holds it. Its look
+/// is seeded by it.
+pub fn building_key(b: &crate::format::Building) -> u32 {
+    key_of(b.pts.iter().flat_map(|p| [cm(p[0]), cm(p[1])]))
+}
+
+/// A tree's own number (scene bricks): from its place on the frame.
+pub fn tree_key(t: &crate::format::Tree) -> u32 {
+    key_of([cm(t.p[0] as f64), cm(t.p[2] as f64), 1])
+}
+
+/// Each road's own number (scene bricks), in the scene's order: from the map's ways it was
+/// built from, its kind and name; where two roads would share one, their first samples'
+/// places are taken in too (and, should those meet, the road's index). Rough ground and
+/// the looks along a road are seeded by it.
+pub fn road_keys(scene: &Scene) -> Vec<u32> {
+    let own = |r: &crate::format::Road| key_of(r.osm.iter().map(|&w| w as i64).chain([r.kind as u8 as i64]).chain(r.name.bytes().map(i64::from)));
+    let mut keys: Vec<u32> = scene.roads.iter().map(own).collect();
+    let mut count: std::collections::HashMap<u32, usize> = std::collections::HashMap::new();
+    keys.iter().for_each(|k| *count.entry(*k).or_default() += 1);
+    for (k, r) in keys.iter_mut().zip(&scene.roads) {
+        if count[k] > 1 {
+            let p = r.samples.first().map_or([0.0, 0.0], |q| q.p);
+            *k = key_of([*k as i64, cm(p[0]), cm(p[1])]);
+        }
+    }
+    let mut seen = std::collections::HashSet::new();
+    for (i, k) in keys.iter_mut().enumerate() {
+        if !seen.insert(*k) {
+            *k = key_of([*k as i64, i as i64]);
+            seen.insert(*k);
+        }
+    }
+    keys
+}
+
+/// Every road of `whole` as one piece numbered by its own number (`road_keys`), as a
+/// brick's road pieces are: the scene drawn and felt as scene bricks draw and feel it (the
+/// reference `--bake-world --numbers local` bakes).
+pub fn keyed_whole(whole: &mut Scene) {
+    let keys = road_keys(whole);
+    let form = |q: &crate::format::RoadSample| (q.hw[0] + q.verge.max(q.kerb[0])).max(q.hw[1] + q.verge.max(q.kerb[1]));
+    whole.world.roads = whole
+        .roads
+        .iter()
+        .zip(&keys)
+        .map(|(r, &id)| {
+            let ss = &r.samples;
+            RoadPiece { id, cut: 0, first: 0, s0: ss[0].s, s1: ss[ss.len() - 1].s, half: ss.iter().map(form).fold(0.0, f64::max), ds0: if ss.len() > 1 { ss[1].s - ss[0].s } else { 1.0 } }
+        })
+        .collect();
+}
+
+/// A cut's road pieces named by their roads' own numbers (`keys`, of the whole scene's
+/// roads, `road_keys`) instead of the whole scene's indices.
+pub fn keyed_pieces(cut: &mut Scene, keys: &[u32]) {
+    for p in &mut cut.world.roads {
+        p.id = keys[p.id as usize];
+    }
 }
 
 /// The tile of `cell`: what of `whole` its physics needs (see the module text). `bake` is
@@ -447,7 +516,6 @@ pub fn cut_in(whole: &Scene, cell: Cell, area: &str, bake: u64, m: f64, gm: f64)
             roads: pieces,
             kids: Vec::new(),
             parked: Vec::new(),
-            area: None,
         },
     }
 }

@@ -171,22 +171,30 @@ The world scene (a beta, offered only when a run asks for it with `--scene world
   --world-format v11` bakes the area in the frame of the level-5 cell holding it (its
   origin at the cell's centre), its grids starting at whole multiples of 256 m of that
   frame, and writes its ground as measured beside it (`world-AREA.heights`); without the
-  option it bakes an area of format v10 as before, which the bricks refuse. `7m --bake-world world-AREA.m7scene --bake-out OUT_DIR --world-format v11`
-  writes the area's bricks into `OUT_DIR/v11/` (`world_bricks`): the map's set in `osm/`,
+  option it bakes an area of format v10 as before, which the bricks refuse; `--region` is
+  refused with it (the bricks are baked from a whole area). `7m --bake-world
+  world-AREA.m7scene --bake-out OUT_DIR --world-format v11` writes the scene's bricks into
+  `OUT_DIR/v11/` (`world_bricks`): the map's set in `osm/`,
   the heights in `open/`, the brick lists (`osm/5/<token>.list`) and the index last. Into
   a folder holding bricks already, it checks first every seam with a brick there that it
   does not make (shared ground nodes, road samples and trees) and stops naming the
   neighbours to rebake if they differ; a folder whose bricks are in another frame (another
-  level-5 cell, or an older bake's frame) it refuses. `7m --check-bricks OUT_DIR --against V10_DIR
-  [--sample N] [--payloads DIR]` reads the bricks back against the `v10` bake of the same
-  file: each felt tile equal to its brick read back, each level-15 picture built from the
-  bricks equal to the stored one, with the build times. `M7_WORLD=OUT_DIR/v11` drives one;
+  level-5 cell, or an older bake's frame) it refuses; the coarse cells it shares with
+  bricks there it writes over them (its own ground's values, the published ones beyond).
+  `7m --bake-world world-AREA.m7scene --bake-out REF_DIR --numbers local` bakes the `v10`
+  reference of the same file numbered and placed as the bricks are (each building, tree
+  and road by its own number, the arrows and `low` sections by the bricks' rules, the
+  parked vehicles every brick places); `--numbers area`, the default, bakes the shipped
+  `v10` as before. `7m --check-bricks OUT_DIR --against REF_DIR [--sample N] [--payloads
+  DIR]` reads the bricks back against that reference: each felt tile equal to its brick
+  read back, each level-15 picture built from the bricks equal to the stored one, with
+  the build times. `M7_WORLD=OUT_DIR/v11` drives one;
   so does an address serving `OUT_DIR` (`python3 -m http.server -d OUT_DIR 8000` and
   `M7_WORLD=http://localhost:8000/v11`), downloaded into the cache as the bucket's `v10/`.
   `cargo test --release -p m7-app -- --ignored why_pictures_differ` (with `M7_SCENES`
-  holding the area, `M7_DIAG_V10` its `v10` bake and `M7_DIAG_V11` its bricks) names, for
-  each level-15 picture built from a brick that differs from the area's, the narrowest
-  margin of the brick's cut that gives the area's picture; with `M7_DIAG_PIECES` (cell
+  holding the area, `M7_DIAG_V10` its reference bake, `--numbers local`, and `M7_DIAG_V11`
+  its bricks) names, for each level-15 picture built from a brick that differs from the
+  reference's, the narrowest margin of the brick's cut that gives the reference's picture; with `M7_DIAG_PIECES` (cell
   tokens), `why_far_pictures_differ` (`M7_DIAG_VARIANTS`: `M/GM` margins, `roads`,
   `roads<`, `roads>`) shows what differs layer by layer and where, `why_walls_differ`
   compares the walls and the ground set there, and `where_pieces_are` prints each cell's
@@ -374,7 +382,8 @@ macOS may add when Finder opens the app, is ignored.
 | `--where [file.csv]` | where a recorded drive left the asphalt or hit something (see [the guide](manual.md#telemetry-and-replay)) |
 | `--baked-url URL` | where the world scene's bricks are read from: an http(s) address or a folder; a bucket's address or a folder holding `v10/` is read in its `v10/` (the folder of the map format), an address ending in `/vN` or a folder holding `5/` as given; wins over `M7_WORLD` (read the same way) and the address in `packaging/world.txt` |
 | `--world-format v10\|v11` | with `--bake-world`: the picture objects (`v10/`, the default) or the scene bricks (`v11/`) |
-| `--check-bricks DIR --against V10DIR [--sample N] [--payloads DIR]` | scene bricks read back and their pictures built, against the `v10` bake of the same area |
+| `--numbers area\|local` | with `--bake-world` (v10): each building, tree and road numbered by its place in the area (the default, the shipped bakes) or by its own number as the scene bricks number it, with their arrows, `low` sections and parked vehicles (the reference `--check-bricks` compares with) |
+| `--check-bricks DIR --against V10DIR [--sample N] [--payloads DIR]` | scene bricks read back and their pictures built, against the `v10` bake of the same area with `--numbers local` |
 | `--merge-world DIR --merge-into OUT [--directories-only]` | put the area baked in DIR into the folder OUT of other areas: objects copied, the level-5 directories and lists merged and written last, the folder checked (see [world-publishing.md](world-publishing.md)) |
 | `--globe [LAT,LON,KM[,jump]]` | the world scene's globe over the game, a preview (see [The world scene's globe](#the-world-scenes-globe)) |
 | `--bake-top DIR` | the globe's map: pictures from above of a baked world folder's tiles, added to it (`--bake-world` makes them itself) |

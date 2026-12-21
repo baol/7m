@@ -1107,88 +1107,8 @@ pub fn place(scene: &Scene, t: &SceneTerrain) -> Vec<Parked> {
             }
         }
     }
-    // 3b. Marked parking rows (`rows`): parallel, nose to tail, about three spots in four
-    // taken.
-    let rows = rows(scene);
-    for row in &rows.parallel {
-        let mut rr = cx.rng(3500, row[0][0], row[0][1]);
-        for w in row.windows(2) {
-            let (a, b) = (w[0], w[1]);
-            let l = (b[0] - a[0]).hypot(b[1] - a[1]);
-            let u = [(b[0] - a[0]) / l, (b[1] - a[1]) / l];
-            let mut s = 0.5;
-            while s < l - 2.0 {
-                let (kind0, colour) = Ctx::pick(&mut rr);
-                let empty = rr() < 0.25;
-                let jitter = (rr() - 0.5) * 2.0 * 2f64.to_radians();
-                let gap = 0.7 + rr() * 0.8;
-                let mut step = SHORTEST + 2.0;
-                for &kind in fallbacks(kind0) {
-                    let len = kind.dims().x as f64;
-                    if empty || s + len > l {
-                        continue;
-                    }
-                    let c = [a[0] + (s + 0.5 * len) * u[0], a[1] + (s + 0.5 * len) * u[1]];
-                    let yaw = -(u[1]).atan2(u[0]) + jitter;
-                    if let Some((pos, rot)) = cx.fits(kind, c, yaw, Some(ROW)) {
-                        cx.push(Parked {
-                            kind,
-                            colour,
-                            c,
-                            yaw,
-                            pos,
-                            rot,
-                            area: Area::Square,
-                            road: usize::MAX,
-                        });
-                        step = len + gap;
-                        break;
-                    }
-                }
-                s += step;
-            }
-        }
-    }
-    // 3c. Nose-in rows (`rows`): bays 2.5 m wide, square to the line.
-    for row in &rows.nose_in {
-        let mut rr = cx.rng(3600, row[0][0], row[0][1]);
-        let mut carry = 1.25;
-        for w in row.windows(2) {
-            let (a, b) = (w[0], w[1]);
-            let l = (b[0] - a[0]).hypot(b[1] - a[1]);
-            let u = [(b[0] - a[0]) / l, (b[1] - a[1]) / l];
-            let mut s = carry;
-            while s < l {
-                let (kind0, colour) = Ctx::pick(&mut rr);
-                let empty = rr() < 0.25;
-                let jitter = (rr() - 0.5) * 2.0 * 2f64.to_radians();
-                let c = [a[0] + s * u[0], a[1] + s * u[1]];
-                let yaw = -(u[1]).atan2(u[0]) + std::f64::consts::FRAC_PI_2 + jitter;
-                if !empty {
-                    for &kind in fallbacks(kind0) {
-                        if kind.dims().x as f64 > 4.6 {
-                            continue;
-                        }
-                        if let Some((pos, rot)) = cx.fits(kind, c, yaw, Some(ROW)) {
-                            cx.push(Parked {
-                                kind,
-                                colour,
-                                c,
-                                yaw,
-                                pos,
-                                rot,
-                                area: Area::Square,
-                                road: usize::MAX,
-                            });
-                            break;
-                        }
-                    }
-                }
-                s += 2.5;
-            }
-            carry = s - l;
-        }
-    }
+    // 3b, 3c. Marked parking rows (`rows`).
+    rows_pass(&mut cx, &rows(scene));
     // 4. Lay-bys of the open main road: single vehicles far apart where the shoulder and
     // verge leave room.
     {
@@ -1268,6 +1188,176 @@ pub fn place(scene: &Scene, t: &SceneTerrain) -> Vec<Parked> {
     cx.placed
 }
 
+/// Steps 3b and 3c of `place`: the marked parking rows.
+fn rows_pass(cx: &mut Ctx, rows: &ParkingRows) {
+    // 3b. Marked parking rows (`rows`): parallel, nose to tail, about three spots in four
+    // taken.
+    for row in &rows.parallel {
+        let mut rr = cx.rng(3500, row[0][0], row[0][1]);
+        for w in row.windows(2) {
+            let (a, b) = (w[0], w[1]);
+            let l = (b[0] - a[0]).hypot(b[1] - a[1]);
+            let u = [(b[0] - a[0]) / l, (b[1] - a[1]) / l];
+            let mut s = 0.5;
+            while s < l - 2.0 {
+                let (kind0, colour) = Ctx::pick(&mut rr);
+                let empty = rr() < 0.25;
+                let jitter = (rr() - 0.5) * 2.0 * 2f64.to_radians();
+                let gap = 0.7 + rr() * 0.8;
+                let mut step = SHORTEST + 2.0;
+                for &kind in fallbacks(kind0) {
+                    let len = kind.dims().x as f64;
+                    if empty || s + len > l {
+                        continue;
+                    }
+                    let c = [a[0] + (s + 0.5 * len) * u[0], a[1] + (s + 0.5 * len) * u[1]];
+                    let yaw = -(u[1]).atan2(u[0]) + jitter;
+                    if let Some((pos, rot)) = cx.fits(kind, c, yaw, Some(ROW)) {
+                        cx.push(Parked {
+                            kind,
+                            colour,
+                            c,
+                            yaw,
+                            pos,
+                            rot,
+                            area: Area::Square,
+                            road: usize::MAX,
+                        });
+                        step = len + gap;
+                        break;
+                    }
+                }
+                s += step;
+            }
+        }
+    }
+    // 3c. Nose-in rows (`rows`): bays 2.5 m wide, square to the line.
+    for row in &rows.nose_in {
+        let mut rr = cx.rng(3600, row[0][0], row[0][1]);
+        let mut carry = 1.25;
+        for w in row.windows(2) {
+            let (a, b) = (w[0], w[1]);
+            let l = (b[0] - a[0]).hypot(b[1] - a[1]);
+            let u = [(b[0] - a[0]) / l, (b[1] - a[1]) / l];
+            let mut s = carry;
+            while s < l {
+                let (kind0, colour) = Ctx::pick(&mut rr);
+                let empty = rr() < 0.25;
+                let jitter = (rr() - 0.5) * 2.0 * 2f64.to_radians();
+                let c = [a[0] + s * u[0], a[1] + s * u[1]];
+                let yaw = -(u[1]).atan2(u[0]) + std::f64::consts::FRAC_PI_2 + jitter;
+                if !empty {
+                    for &kind in fallbacks(kind0) {
+                        if kind.dims().x as f64 > 4.6 {
+                            continue;
+                        }
+                        if let Some((pos, rot)) = cx.fits(kind, c, yaw, Some(ROW)) {
+                            cx.push(Parked {
+                                kind,
+                                colour,
+                                c,
+                                yaw,
+                                pos,
+                                rot,
+                                area: Area::Square,
+                                road: usize::MAX,
+                            });
+                            break;
+                        }
+                    }
+                }
+                s += 2.5;
+            }
+            carry = s - l;
+        }
+    }
+}
+
+/// Station step of a scene brick's kerbside spots along a street [m] (estimate: a city
+/// car's length and its gaps, as `place`'s streets average).
+const LOCAL_STREET_STEP: f64 = 7.0;
+/// Station step of its spots along the other roads where they run through built-up ground
+/// [m], and the buildings within `LOCAL_TOWN_REACH` that make the ground built-up
+/// (estimates, as `place`'s town roads).
+const LOCAL_TOWN_STEP: f64 = 9.0;
+const LOCAL_TOWN_REACH: f64 = 50.0;
+const LOCAL_TOWN_BUILDINGS: usize = 6;
+
+/// The parked vehicles of a scene brick, placed from its cut alone (`world_bricks`): at the
+/// kerbs of its streets, on spots every `LOCAL_STREET_STEP` m of the whole street's
+/// stations (its piece's `RoadPiece::s0`, the same in every brick); at the kerbs of the
+/// other roads where they run through built-up ground; and in the marked parking rows of
+/// `rows_of`, the scene the brick was baked from. Every choice is seeded by the spot's
+/// place, so a brick placed again from the same data places the same vehicles. Those
+/// `keep` takes are returned (a brick keeps those centred on its own cell).
+pub fn place_local(cut: &Scene, rows_of: &str, keep: impl Fn(&Parked) -> bool) -> Vec<Parked> {
+    // (the kerb's tests count a road's stations from its first sample, one a metre, as a
+    // whole scene's: the cut's roads with their stations counted from their first sample,
+    // their whole road's ends with them)
+    let mut scene = cut.clone();
+    let from: Vec<f64> = scene.roads.iter().map(|r| r.samples.first().map_or(0.0, |q| q.s)).collect();
+    for (r, &d) in scene.roads.iter_mut().zip(&from) {
+        r.samples.iter_mut().for_each(|q| q.s -= d);
+    }
+    for (p, &d) in scene.world.roads.iter_mut().zip(&from) {
+        p.s0 -= d;
+        p.s1 -= d;
+    }
+    let scene = &scene;
+    let t = &SceneTerrain::new(scene);
+    let mut cx = Ctx::new(scene, t);
+    cx.rng = Rng { seed: 0x7A11_5EED };
+    let mut bcells: HashMap<(i32, i32), Vec<[f64; 2]>> = HashMap::new();
+    for bd in &scene.buildings {
+        if bd.pts.len() >= 3 && !matches!(bd.roof, roof::ROCK | roof::NONE) {
+            let c = crate::structures_view::centre(&bd.pts);
+            bcells.entry(cell(c[0], c[1])).or_default().push(c);
+        }
+    }
+    let built_up = |c: [f64; 2]| {
+        let (k, n) = (cell(c[0], c[1]), (LOCAL_TOWN_REACH / CELL).ceil() as i32);
+        (k.0 - n..=k.0 + n).flat_map(|i| (k.1 - n..=k.1 + n).map(move |j| (i, j))).filter_map(|q| bcells.get(&q)).flatten().filter(|p| (p[0] - c[0]).hypot(p[1] - c[1]) < LOCAL_TOWN_REACH).count() >= LOCAL_TOWN_BUILDINGS
+    };
+    for (ri, road) in scene.roads.iter().enumerate() {
+        let ss = &road.samples;
+        let (Some(f), Some(l)) = (ss.first(), ss.last()) else { continue };
+        let (a, b) = scene.world.roads.get(ri).map_or((f.s, l.s), |p| (p.s0, p.s1));
+        let (step, area, chance) = match road.kind {
+            RoadKind::Street => (LOCAL_STREET_STEP, Area::Street, 0.45),
+            RoadKind::Side | RoadKind::Main => (LOCAL_TOWN_STEP, Area::TownRoad, 0.3),
+            RoadKind::Link => continue,
+        };
+        let k0 = ((f.s - a - 8.0) / step).floor().max(0.0) as i64;
+        let k1 = ((l.s - a - 8.0) / step).ceil() as i64;
+        for side in [-1.0, 1.0] {
+            for k in k0..=k1 {
+                let s = a + 8.0 + step * k as f64;
+                if s < f.s || s > l.s || s > b - 8.0 {
+                    continue;
+                }
+                let p = t.road_point(ri, s, 0.0).0;
+                if area == Area::TownRoad && !built_up(p) {
+                    continue;
+                }
+                let mut rr = cx.rng(6000 + (side > 0.0) as i64, p[0], p[1]);
+                if rr() < chance {
+                    cx.try_kerb(ri, s + 1.6, side, area, &mut rr);
+                }
+            }
+        }
+    }
+    rows_pass(&mut cx, &feature_file_rows(rows_of));
+    cx.placed.into_iter().filter(|p| keep(p)).collect()
+}
+
+/// The parking rows of the scene named `name` (`rows`).
+fn feature_file_rows(name: &str) -> ParkingRows {
+    if let Some((_, r)) = ROWS.lock().unwrap().iter().find(|(n, _)| n == name) {
+        return r.clone();
+    }
+    feature_file::built_in_parking(name)
+}
+
 /// The parked vehicles of each scene placed so far, keyed on the scene's physics surface:
 /// the `Weak` keeps its address from being reused while the entry is there; entries of
 /// dropped scenes go.
@@ -1282,6 +1372,16 @@ pub(crate) fn preset(road: &RoadScene, list: Vec<Parked>) {
     c.push((Arc::downgrade(&road.terrain), Arc::new(list)));
 }
 
+/// Reads the parking rows of the file beside `road`'s scene file, replacing an earlier
+/// read's; with no such file, `rows` falls back to the rows built into the binary.
+pub fn load_rows(road: &RoadScene) {
+    let mut rows = ROWS.lock().unwrap();
+    rows.retain(|(n, _)| *n != road.scene.name);
+    if let Some(r) = feature_file::read_sidecar(&road.path) {
+        rows.push((road.scene.name.clone(), r));
+    }
+}
+
 /// The parked vehicles of a road scene (computed once per loaded scene: a scene read
 /// again, `--watch-scene`, is placed again).
 pub fn for_road(road: &RoadScene) -> Arc<Vec<Parked>> {
@@ -1294,15 +1394,7 @@ pub fn for_road(road: &RoadScene) -> Arc<Vec<Parked>> {
         }
     }
     let t0 = bevy::platform::time::Instant::now();
-    {
-        // (the rows of the file beside the scene replace an earlier read's; with no such
-        // file, `rows` falls back to the rows built into the binary)
-        let mut rows = ROWS.lock().unwrap();
-        rows.retain(|(n, _)| *n != road.scene.name);
-        if let Some(r) = feature_file::read_sidecar(&road.path) {
-            rows.push((road.scene.name.clone(), r));
-        }
-    }
+    load_rows(road);
     let v = Arc::new(place(&road.scene, &road.terrain));
     let counts: Vec<String> = summary(&road.scene, &road.terrain, &v)
         .iter()

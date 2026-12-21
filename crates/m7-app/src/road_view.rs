@@ -3268,20 +3268,6 @@ fn low_step(t: &SceneTerrain, ri: usize, i: usize) -> usize {
     }
 }
 
-/// Whether road `ri`'s sections at `low`, paired from its first sample (`road_mesh`),
-/// pair sample `k` with the one before it: a part cut from the road at `k` starts its
-/// pairing one sample on (`scenery_view::Look::low_skip`).
-pub(crate) fn low_walk_skips(t: &SceneTerrain, ri: usize, k: usize) -> bool {
-    let n = t.samples(ri).len();
-    let mut next = 0;
-    for i in 0..k.min(n.saturating_sub(1)) {
-        if i >= next {
-            next = i + low_step(t, ri, i);
-        }
-    }
-    k < next
-}
-
 /// Height of road `ri`'s own level at (s, d) and its point (x, z): the deck on a bridge,
 /// the floor in a tunnel, the surface elsewhere (with roughness and junction blending).
 fn road_y(t: &SceneTerrain, ri: usize, s: f64, d: f64, x: f64, z: f64) -> f64 {
@@ -3318,13 +3304,20 @@ fn road_mesh(
         })
         .collect();
     let low = low_geometry();
-    // (a part's road whose whole pairs its first sample with the one before: from the next)
-    let mut next = (low && crate::scenery_view::low_skips_first(ri)) as usize;
+    // (a scene brick's road: paired from its even stations, a rule each brick follows on
+    // its own)
+    let local = crate::scenery_view::local();
+    let mut next = 0;
     for i in 0..ss.len() - 1 {
         if i < next {
             continue;
         }
-        let step = if low { low_step(t, ri, i) } else { 1 };
+        let step = match (low, local) {
+            (false, _) => 1,
+            (true, false) => low_step(t, ri, i),
+            (true, true) if (ss[i].s.round() as i64).rem_euclid(2) == 0 => low_step(t, ri, i),
+            (true, true) => 1,
+        };
         next = i + step;
         let (a, b) = (&ss[i], &ss[i + step]);
         if !tiles.near(a.p[0], a.p[1], 8.0) {
@@ -3830,8 +3823,9 @@ fn stripe_outer(
 /// from each open end and about every 35 m between (none inside junction patches); 4 m
 /// long, draped on the street.
 fn oneway_arrows(tiles: &mut Tiles, t: &SceneTerrain, ri: usize, rects: &[[f64; 4]]) {
-    // (a part's street: the whole street's arrows, placed from its ends)
-    for s in crate::scenery_view::arrows_of(ri).unwrap_or_else(|| arrow_stations(t, ri, rects)) {
+    // (a scene brick's street: by the rule each brick follows on its own, `local_arrows`)
+    let stations = if crate::scenery_view::local() { local_arrows(t, ri, rects) } else { arrow_stations(t, ri, rects) };
+    for s in stations {
         let (c, _, _) = t.road_point(ri, s, 0.0);
         if !tiles.near(c[0], c[1], 4.0) {
             continue;
@@ -3917,6 +3911,39 @@ pub(crate) fn arrow_stations(t: &SceneTerrain, ri: usize, rects: &[[f64; 4]]) ->
         out.extend(best);
     }
     out
+}
+
+/// The arrows of a one-way street of a scene brick (`scenery_view::local`): placed from the
+/// whole street's first station (its piece's `RoadPiece::s0`, the same in every brick)
+/// every `ARROW_EVERY` m, 8 m in from either end, each at the nearest clear station within
+/// 10 m (0.25 m steps: open, off the junction patches, on the piece's samples). Each
+/// station is found from the street round it alone, so two bricks holding it agree.
+pub(crate) fn local_arrows(t: &SceneTerrain, ri: usize, rects: &[[f64; 4]]) -> Vec<f64> {
+    const ARROW_EVERY: f64 = 35.0;
+    let ss = t.samples(ri);
+    let (Some(f), Some(l)) = (ss.first(), ss.last()) else {
+        return Vec::new();
+    };
+    let a = crate::scenery_view::first_station(ri).unwrap_or(f.s);
+    let b = crate::scenery_view::last_station(ri).unwrap_or(l.s);
+    let at = |s: f64| ss.get(ss.partition_point(|q| q.s < s).min(ss.len() - 1));
+    let clear = |s: f64| {
+        s - 2.5 >= a
+            && s + 2.5 <= b
+            && s - 2.5 >= f.s
+            && s + 2.5 <= l.s
+            && [-2.5, -1.25, 0.0, 1.25, 2.5].iter().all(|&u| {
+                let (p, _, _) = t.road_point(ri, s + u, 0.0);
+                at(s + u).is_some_and(|q| q.flags & flags::CLOSED == 0) && !crate::junction_view::inside_any(rects, p[0], p[1])
+            })
+    };
+    let wanted: Vec<f64> = if b - a < 18.0 {
+        vec![0.5 * (a + b)]
+    } else {
+        let (k0, k1) = (((f.s - 10.0 - a - 8.0) / ARROW_EVERY).floor().max(0.0) as i64, ((l.s + 10.0 - a - 8.0) / ARROW_EVERY).ceil() as i64);
+        (k0..=k1).map(|k| a + 8.0 + ARROW_EVERY * k as f64).filter(|&w| w <= b - 8.0).collect()
+    };
+    wanted.into_iter().filter_map(|w| (0..=40).flat_map(|k| [w + 0.25 * k as f64, w - 0.25 * k as f64]).find(|&s| clear(s))).collect()
 }
 
 /// Lane and edge markings, centre dashes, the hatched median.
