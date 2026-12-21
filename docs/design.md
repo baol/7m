@@ -2431,7 +2431,12 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   not fed meanwhile. A teleport, a reset in place or a car change ends a run; the reset
   to a safe spot (R on a place, above) does not: with the clock running it is a
   `Penalty::Reset` event like any other penalty (its pop-up, the total clock, the count
-  line, `resets` in `best_times.json`). Out of its place, in
+  line, `resets` in `best_times.json`). On the coast road R puts the car back on the
+  course where a run under way last had it on the course's own streets
+  (`road_course::Resolved::on_course`), in the right-hand lane heading along the run
+  (`sim::lane_spot`, the reset's own lane rule): a `Penalty::RoadReset` of
+  `ROAD_RESET_S`, 10 s (the owner's choice), the clock going on; split times and the
+  record's time include it, and the record keeps the count (`resets`). Out of its place, in
   the lot or on the other place's ground, a run under way lasts 10 s (a choice: off the
   track and back), then ends and a run starts in the place the car is in; a run not under
   way gives way to the other place at once. Best times per place and car in

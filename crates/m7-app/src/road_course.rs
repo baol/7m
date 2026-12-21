@@ -536,6 +536,41 @@ impl Resolved {
         fork_of(&self.lead, self.dir, &self.ins)
     }
 
+    /// The course's own street under `p` (on its asphalt, kerbs or verge): the route
+    /// between the lead's join and where the course's way in leaves it, the lead's
+    /// streets, the ways in to the finish; the nearest of them, `None` when `p` is on
+    /// none (off the road, or on another street).
+    pub fn on_course(&self, t: &SceneTerrain, p: [f64; 2]) -> Option<OnCourse> {
+        let lo = |a: f64, b: f64| a.min(b) - 1.0;
+        let hi = |a: f64, b: f64| a.max(b) + 1.0;
+        let route = {
+            let (a, b) = (self.lead.join, self.ins[0].leave);
+            t.nearest_on(0, p[0], p[1])
+                .filter(|(s, _, _)| (lo(a, b)..=hi(a, b)).contains(s))
+                .map(|(s, d, _)| (0, s, self.dir, d))
+        };
+        let legs = self
+            .lead
+            .legs
+            .iter()
+            .chain(self.ins.iter().flat_map(|w| w.legs.iter()))
+            .filter_map(|&(road, a, b)| {
+                t.nearest_on(road, p[0], p[1])
+                    .filter(|(s, _, _)| (lo(a, b)..=hi(a, b)).contains(s))
+                    .map(|(s, d, _)| (road, s, if b >= a { 1.0 } else { -1.0 }, d))
+            });
+        route
+            .into_iter()
+            .chain(legs)
+            .min_by(|x, y| x.3.abs().total_cmp(&y.3.abs()))
+            .filter(|&(road, s, _, d)| {
+                let smp = sample_on(t, road, s);
+                let k = usize::from(d > 0.0);
+                d.abs() <= smp.hw[k] + smp.kerb[k] + smp.verge
+            })
+            .map(|(road, s, dir, _)| OnCourse { road, s, dir })
+    }
+
     /// Along the course at `p` without a jump anywhere (`nearest`'s third figure: on a way
     /// in other than the course's own, in proportion to it), for comparing two points
     /// near each other (a reset in place).
@@ -557,6 +592,15 @@ impl Resolved {
         }
         out
     }
+}
+
+/// A spot on the course's own streets (`Resolved::on_course`): the scene road, its
+/// station, and the run's way along it (+1: the station growing).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct OnCourse {
+    pub road: usize,
+    pub s: f64,
+    pub dir: f64,
 }
 
 /// The streets from the start line to the route (`LeadStart::ways`), as found in the

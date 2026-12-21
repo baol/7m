@@ -778,7 +778,7 @@ is drawn only: the car passes through it.
 
 On the Scrub Loop, in the Test Yard and on the coast road (see
 [the coast road](#the-coast-road-lampare-to-cefalù)) a readout at the top of the screen
-shows the clock, the penalties so far (none on the coast road) and the next station,
+shows the clock, the penalties so far (on the coast road, only resets) and the next station,
 challenge or split. Nothing is timed until you start a run: each place has a start box
 (on the coast road, on the forecourt of the restaurant on the beach at Lampare), and the run begins
 from there, under your name.
@@ -1029,7 +1029,8 @@ Emanuele by the shore: 24.1 km with ten splits on the way.
   orange when behind. Between splits it shows the next one and how far it is. Under the
   readout's lines, as in the yard and on the loop, `car best` (this car and set-up) and
   `record` (the course's best of every car) with the driver, the car and the day. The
-  finish shows as a line of the readout for 12 s: its time and **RECORD**, **PERSONAL
+  finish shows as a line of the readout for 12 s: its time (with the resets' seconds,
+  and `resets 2 +20 s` when there were any) and **RECORD**, **PERSONAL
   BEST**, **FIRST RECORD**, the difference to this set-up's record, or **NOT A RECORD**
   and why; there is no finish card on the coast road.
 
@@ -1066,12 +1067,12 @@ Emanuele by the shore: 24.1 km with ten splits on the way.
 - **Fair runs**: back to the start, a teleport, a new car or a new scene ends the run.
   For the first three the readout says so and why for 30 s (`RUN ENDED: car moved`, with
   `Cmd-Y / D-pad up: back to the start box`); a new scene has no coast readout, and the log says
-  why. R does not: the car is put back on its wheels on the road where it was
-  (in the lane for the way it faces), stopped, and the clock goes on; the time lost is
-  the cost. (A reset that would put it down more than 30 m along the route from where it
-  was, on another leg of a hairpin, ends the run.) Nor does a wrong turn: off
+  why. R does not: with the clock going it puts the car back on the course where it was
+  last on it (where it left the road, or the route in a town), in the right-hand lane
+  heading along the run, stopped, and adds **10 s** (a `RESET +10 s` pop-up, and
+  `resets 1` beside the clock, which shows the total). Nor does a wrong turn: off
   the route by more than 60 m outside the towns the readout says `OFF THE ROUTE` until
-  you are back, and the clock goes on. A run that finishes is a record
+  you are back (or R puts you back for 10 s), and the clock goes on. A run that finishes is a record
   only with every split crossed (going round one is no time), without autodrive, with the
   car's setup unchanged all the way from the start line to the finish (changed and put
   back counts as changed), and with the clock not slowed:
@@ -1079,7 +1080,8 @@ Emanuele by the shore: 24.1 km with ten splits on the way.
   took more than 2 % or 3 s longer in real time than on the clock is shown but not kept.
   Pausing holds the clock; a replay does not change the run.
 - **Records** are kept by driver and by car: for each course version, driver and car
-  set-up, the best run with its split times, the day, the game's version, the course
+  set-up, the best run with its split times (each with the resets' seconds so far) and
+  its resets (counted in its time), the day, the game's version, the course
   version and the scene file it was driven on. The set-up is what is fitted (engine, tyre
   set, who changes gear on the city car), whether the input aid was on at any time of the
   run, and the road when it is not as the scene has it (`--road-roughness` other than 1,

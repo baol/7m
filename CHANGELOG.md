@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- On the coast road's timed run R no longer ends the run when the car is off the road:
+  with the clock going it puts the car back on the course where it was last on it, in
+  the right-hand lane heading along the run, stopped, and adds 10 s (a `RESET +10 s`
+  pop-up, `resets 1` beside the clock). The clock, the splits, the finish line and the
+  record show the time with them, and the record keeps the count.
+
 - The coast road's timed run finishes in Cefalù's old town, on Via Vittorio Emanuele by
   the shore, 45 m from Piazza Garibaldi, under its chequered gate. Two ways lead there
   from the SS113 and the line counts from either side: the main road (Via Gibilmanna,

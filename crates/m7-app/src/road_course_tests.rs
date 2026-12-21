@@ -1108,6 +1108,14 @@ impl<'a> Road<'a> {
         self.go_path(&in_part(c, k), v);
     }
 
+    /// The reset key (R) where the car stands, as the game does it, one tick on.
+    fn reset(&mut self) {
+        self.sim.reset_in_place();
+        self.t += 0.05;
+        self.sim.ticks = (self.t / crate::sim::DT).round() as u64;
+        step(&mut self.runs, &mut self.sim, false);
+    }
+
     fn phase(&self) -> Option<Phase> {
         self.runs.run.as_ref().map(|r| r.1.phase)
     }
@@ -1519,6 +1527,123 @@ fn a_reset_where_a_way_in_leaves_the_route_keeps_the_run() {
         assert_eq!(g.phase(), Some(Phase::Running), "{name}: {}", g.shown());
         assert_eq!(g.runs.run.as_ref().unwrap().1.t0, t0, "{name}");
     }
+}
+
+/// The owner's rule for the reset key on a coast run under way (off the road at km 23,
+/// R pressed: "a penalty, not a reset of the race"). Far off the road, where the nearest
+/// road is another one, the reset puts the car back on the route's right-hand lane where
+/// it left the route, heading along the run, stopped; the clock goes on and 10 s are
+/// added, with a pop-up. A second reset, on the route, adds 10 s more; the finish is timed
+/// with both, and the record keeps them. A teleport still ends the run.
+#[test]
+fn a_reset_off_the_road_puts_the_car_back_on_the_route_at_10_s() {
+    use crate::course_run::HudEvent;
+    use crate::courses::{Penalty, ROAD_RESET_S};
+    let Some(r) = road() else { return };
+    let c = resolved(&r);
+    let t = &r.terrain;
+    // A spot off the road, out of the towns and more than `OFF_ROUTE` from the course,
+    // whose nearest road is not the route: the reset in place alone would put the car on
+    // that other road, away from the run.
+    let (m, far) = (4_000..20_000)
+        .step_by(250)
+        .flat_map(|m| [1.0, -1.0].map(|side| (m as f64, side)))
+        .find_map(|(m, side)| {
+            let smp = road_course::sample_on(t, 0, c.station(m));
+            (80..=200).step_by(10).find_map(|k| {
+                let k = k as f64 * side;
+                let q = [smp.p[0] + smp.n[0] * k, smp.p[1] + smp.n[1] * k];
+                let other = t.nearest_section(q[0], q[1]).is_some_and(|n| n.0 != 0);
+                let off = c
+                    .locate(t, q)
+                    .is_some_and(|(_, d)| d > road_course::OFF_ROUTE);
+                (other && off && t.owner_road(q[0], q[1]).is_none() && c.town_at(t, q).is_none())
+                    .then_some((m, q))
+            })
+        })
+        .expect("a spot off the road near another road");
+    let mut g = Road::armed(&r);
+    g.run_to(&c, m, 30.0);
+    let t0 = g.runs.run.as_ref().unwrap().1.t0;
+    // Off the road, straight out to that spot, and R.
+    let left = t.road_point(0, c.station(m), -1.8).0;
+    g.go_path(&[left, far], 15.0);
+    assert!(g.shown().contains("OFF THE ROUTE"), "{}", g.shown());
+    g.runs.hud.clear();
+    g.reset();
+    let run = &g.runs.run.as_ref().unwrap().1;
+    assert_eq!(run.phase, Phase::Running, "{}", g.shown());
+    assert_eq!(run.t0, t0, "the clock goes on");
+    assert_eq!(run.road_resets, 1);
+    assert_eq!(run.penalties(), ROAD_RESET_S);
+    assert_eq!(ROAD_RESET_S, 10.0, "the owner's 10 s");
+    assert!((run.total() - run.clock() - 10.0).abs() < 1e-9);
+    assert!(
+        g.runs.hud.contains(&HudEvent::Penalty(Penalty::RoadReset)),
+        "its pop-up: {:?}",
+        g.runs.hud
+    );
+    assert!(g.shown().contains("resets 1"), "{}", g.shown());
+    assert!(!g.shown().contains("OFF THE ROUTE"), "{}", g.shown());
+    // On the route, in its right-hand lane, near where it left it, heading along the run.
+    let pose = g.sim.car.chassis_pose();
+    let p = [pose.translation.x, pose.translation.z];
+    let on = c.on_course(t, p).expect("on the course");
+    assert_eq!(on.road, 0, "on the route");
+    let (s, d, _) = t.nearest_on(0, p[0], p[1]).unwrap();
+    let a = c.along(s);
+    println!(
+        "off at km {:.2}, {:.0} m out; put back at km {:.2}, {d:.1} m off the centre line",
+        m / 1000.0,
+        c.locate(t, far).unwrap().1,
+        a / 1000.0
+    );
+    assert!(
+        (a - m).abs() < 15.0,
+        "near where it left: {a:.0} for {m:.0}"
+    );
+    assert!(
+        d * c.dir > 0.0 || d.abs() < 0.5,
+        "the right-hand lane: {d:.2}"
+    );
+    let fwd = pose.rotation * m7_physics::nalgebra::Vector3::x();
+    let (_, ryaw, _) = t.road_point(0, s, 0.0);
+    let way = [ryaw.cos() * c.dir, -ryaw.sin() * c.dir];
+    assert!(
+        fwd.x * way[0] + fwd.z * way[1] > 0.9,
+        "heading along the run"
+    );
+    // Driven on 300 m, a second reset on the route: 20 s in all.
+    g.go(c.station(m), c.station(m + 300.0), 30.0, -1.8);
+    g.reset();
+    let run = &g.runs.run.as_ref().unwrap().1;
+    assert_eq!(run.phase, Phase::Running, "{}", g.shown());
+    assert_eq!(run.road_resets, 2);
+    assert_eq!(run.penalties(), 2.0 * ROAD_RESET_S);
+    assert!(g.shown().contains("resets 2"), "{}", g.shown());
+    // The finish, timed with them; the record keeps them in its time.
+    g.finish_by(&c, 0, c.station(m + 300.0), 45.0);
+    assert_eq!(g.phase(), Some(Phase::Done), "{}", g.shown());
+    let (time, pen) = g.runs.run.as_ref().unwrap().1.result.unwrap();
+    assert_eq!(pen, 20.0);
+    let rec = g.runs.records.runs.last().expect("a record");
+    assert_eq!(rec.resets, 2);
+    assert!(
+        (rec.time - (time + 20.0)).abs() < 1e-9,
+        "{} {time}",
+        rec.time
+    );
+    assert!(g.shown().contains("resets 2 +20 s"), "{}", g.shown());
+    // A teleport under way still ends the run.
+    let mut g = Road::armed(&r);
+    g.run_to(&c, m, 30.0);
+    g.reset();
+    g.sim.place("milianni").unwrap();
+    g.t += 0.05;
+    g.sim.ticks = (g.t / crate::sim::DT).round() as u64;
+    step(&mut g.runs, &mut g.sim, false);
+    assert_eq!(g.phase(), Some(Phase::Idle));
+    assert!(g.shown().contains("RUN ENDED: car moved"), "{}", g.shown());
 }
 
 /// The resets the coast run goes on across: only resets in place, no new car or scene.
