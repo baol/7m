@@ -2091,6 +2091,46 @@ mod tests {
         assert_eq!(h.sea_level, 0.0, "the higher sea");
     }
 
+    /// A street through a junction's paved patch, in a brick far from the frame's centre,
+    /// is drawn once there: the patch's paving, with the street's ribbon left to it (the
+    /// patch's rectangle measured from the picture's origin, as its vertices are).
+    #[test]
+    fn a_street_through_a_junction_patch_is_drawn_once_in_a_brick() {
+        let (ta, qa, _) = two_places();
+        let (road0, _, f) = made_up_area(ta, qa, 1024.0, false, (qa, [1.0, 0.0], 1e6));
+        let mut scene = road0.scene.clone();
+        scene.roads[0].kind = m7_scene::format::RoadKind::Street;
+        // (a patch 20 m square round the place, paved all over, at the street's height)
+        let (cell, n) = (0.5, 41);
+        let (x0, z0) = ((qa[0] / cell).round() * cell - 10.0, (qa[1] / cell).round() * cell - 10.0);
+        let h = (0..n * n).map(|k| made_up_height(x0 + (k % n) as f64 * cell, z0 + (k / n) as f64 * cell) as f32).collect();
+        scene.patches.push(m7_scene::format::Patch { x0, z0, cell, nx: n, nz: n, h, sdf: vec![-3.0; n * n], blend: 1.0, kerb: vec![0.0; n * n] });
+        let terrain = Arc::new(SceneTerrain::new(&scene));
+        let road = RoadScene { scene, terrain, path: PathBuf::new(), modified: None, file: Default::default() };
+        let tile = f.cell(qa[0], qa[1], TILE_LEVEL);
+        assert_ne!(world_bake::build_origin(&f, tile), [0.0, 0.0], "drawn from the brick's corner");
+        let sh = road_view::shared(&road.terrain, &road.scene);
+        let pics = brick_pictures(&road, &sh, &f, tile.face, tile, false);
+        // (a point on the street inside the patch, off the patch's lattice lines)
+        let p = [qa[0] + 0.3, qa[1] + 0.2];
+        let y = made_up_height(p[0], p[1]);
+        let mut over: Vec<(u8, f64)> = Vec::new();
+        for o in pics.values() {
+            for part in &o.parts {
+                for tri in part.pos.chunks_exact(3) {
+                    let q: Vec<[f64; 3]> = tri.iter().map(|v| [v[0] as f64 + o.reference[0], v[1] as f64 + o.reference[1], v[2] as f64 + o.reference[2]]).collect();
+                    let side = |a: [f64; 3], b: [f64; 3]| (b[0] - a[0]) * (p[1] - a[2]) - (b[2] - a[2]) * (p[0] - a[0]);
+                    let d = [side(q[0], q[1]), side(q[1], q[2]), side(q[2], q[0])];
+                    let ym = (q[0][1] + q[1][1] + q[2][1]) / 3.0;
+                    if (d.iter().all(|&v| v > 0.0) || d.iter().all(|&v| v < 0.0)) && (ym - y).abs() < 0.3 {
+                        over.push((part.group, ym - y));
+                    }
+                }
+            }
+        }
+        assert_eq!(over.len(), 1, "surfaces over a point of the street in the patch (group, height over the ground): {over:?}");
+    }
+
     /// The globe lists a folder of scene bricks: its bricks' tiles, on this disk, and its
     /// starts; a jump onto a brick's tile is allowed and one beside the bricks is not; the
     /// folder, or one holding it as `v11/`, is what `--baked-url` takes and reads.

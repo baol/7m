@@ -444,6 +444,14 @@ pub(crate) fn v3(x: f64, y: f64, z: f64) -> Vec3 {
     Vec3::new((x - o[0]) as f32, y as f32, (z - o[1]) as f32)
 }
 
+/// A world half-plane `a x + b z + c <= 0` as one over a mesh's vertices, measured from
+/// the thread's origin as `v3` measures them (the same numbers at the world's origin).
+pub(crate) fn model_plane(g: [f64; 3]) -> [f32; 3] {
+    let o = crate::meshes::origin();
+    let c = if o == [0.0, 0.0] { g[2] } else { g[2] + g[0] * o[0] + g[1] * o[1] };
+    [g[0] as f32, g[1] as f32, c as f32]
+}
+
 /// Small deterministic hash -> [0, 1).
 pub(crate) fn hash(a: i64, b: i64) -> f32 {
     let mut h = (a as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15)
@@ -3174,7 +3182,7 @@ pub(crate) fn split_at_edges(pc: &[Vec3], edges: &[[f64; 3]]) -> (Vec<Vec<Vec3>>
     let mut rest = pc.to_vec();
     let mut on = Vec::new();
     for e in edges {
-        let g = e.map(|v| v as f32);
+        let g = model_plane(*e);
         on.push(clip3(&rest, g));
         rest = clip3(&rest, [-g[0], -g[1], -g[2]]);
         if rest.len() < 3 {
@@ -3206,12 +3214,17 @@ pub(crate) fn clip3(poly: &[Vec3], h: [f32; 3]) -> Vec<Vec3> {
     out
 }
 
-/// The pieces of a convex polygon outside the rectangles [x0, x1, z0, z1] (convex
-/// pieces; the polygon itself when it misses them all).
+/// The pieces of a convex polygon (a mesh's vertices, `v3`) outside the world's rectangles
+/// [x0, x1, z0, z1] (convex pieces; the polygon itself when it misses them all).
 fn outside_rects(poly: Vec<Vec3>, rects: &[[f64; 4]]) -> Vec<Vec<Vec3>> {
     let mut pieces = vec![poly];
+    let o = crate::meshes::origin();
     for r in rects {
-        let [x0, x1, z0, z1] = r.map(|v| v as f32);
+        // (measured from the origin the vertices are, as `v3`)
+        let [x0, x1, z0, z1] = match o {
+            [0.0, 0.0] => r.map(|v| v as f32),
+            _ => [(r[0] - o[0]) as f32, (r[1] - o[0]) as f32, (r[2] - o[1]) as f32, (r[3] - o[1]) as f32],
+        };
         let mut next = Vec::new();
         for pc in pieces {
             let (lo, hi) = pc.iter().fold(
@@ -3395,11 +3408,11 @@ fn road_mesh(
                     gd.secs[0].0 + DECK_LAP,
                     gd.secs[gd.secs.len() - 1].0 - DECK_LAP,
                 );
-                keep = Some(if near_start {
-                    [gd.u[0] as f32, gd.u[1] as f32, (-ou - c0) as f32]
+                keep = Some(model_plane(if near_start {
+                    [gd.u[0], gd.u[1], -ou - c0]
                 } else {
-                    [-gd.u[0] as f32, -gd.u[1] as f32, (ou + c1) as f32]
-                });
+                    [-gd.u[0], -gd.u[1], ou + c1]
+                }));
             }
             if skip {
                 continue;
@@ -3568,7 +3581,7 @@ fn road_mesh(
                         // the island between them, whose edge is then the asphalt's edge)
                         let side = if dm < 0.0 { -1.0 } else { 1.0 };
                         let facing = side * (a.n[0] * g[0] + a.n[1] * g[1]) < 0.0;
-                        let g = g.map(|v| v as f32);
+                        let g = model_plane(g);
                         // (not in a hole or narrow seam of the paving: paved there, `verge_c`;
                         // nor where the surface has it as asphalt after all - the half-plane is
                         // the nearest other ribbon's edge only, straight: the gore's tip)
