@@ -762,7 +762,8 @@ storage on the web), one pretty-printed JSON object:
     { "course": "tusa-cefalu", "start": "Lampare", "version": "1a2b3c4d",
       "scene": "tusa-cefalu 5e6f7a8b", "driver": "Player", "car": "city-car",
       "car_name": "city car", "fitted": "gear changes by the car, tyres ...",
-      "input_aid": false, "road": "", "time_s": 1298.412, "time": "21:38.4",
+      "input_aid": false, "road": "", "time_s": 1308.412, "time": "21:48.4",
+      "resets": 1,
       "splits": [ { "name": "Camping Lo Scoglio", "m": 1588.0, "time_s": 92.731 }, ... ],
       "date": "2026-12-17", "game": "0.2.1" }
   ]
@@ -770,8 +771,10 @@ storage on the web), one pretty-printed JSON object:
 ```
 
 One row per course version, driver and class (`car`, `fitted`, `input_aid`, `road`):
-that driver's best. `time` is `time_s` as the game shows it, for reading; `time_s` is
-what is read back. Rows that cannot be read are skipped; a file that cannot be read is
+that driver's best. `time_s` is start to finish with 10 s for each press of the reset key
+on the way (`courses::ROAD_RESET_S`), and `resets` how many there were; a split's
+`time_s` likewise counts the resets before it. `time` is `time_s` as the game shows it,
+for reading; `time_s` is what is read back. Rows that cannot be read are skipped; a file that cannot be read is
 taken as empty (and replaced by the next record). The driver's name is in
 `driver.json` (`{"driver": "Player"}`) next to `graphics.json`, the same name the yard's
 and the loop's "Who's driving?" offers and saves.

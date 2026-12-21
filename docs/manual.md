@@ -1069,8 +1069,8 @@ Emanuele by the shore: 24.1 km with ten splits on the way.
   `Cmd-Y / D-pad up: back to the start box`); a new scene has no coast readout, and the log says
   why. R does not: with the clock going it puts the car back on the course where it was
   last on it (where it left the road, or the route in a town), in the right-hand lane
-  heading along the run, stopped, and adds **10 s** (a `RESET +10 s` pop-up, and
-  `resets 1` beside the clock, which shows the total). Nor does a wrong turn: off
+  heading along the run, stopped, and adds **10 s** for each press, paused or not (a
+  `RESET +10 s` pop-up, and `resets 1` beside the clock, which shows the total). Nor does a wrong turn: off
   the route by more than 60 m outside the towns the readout says `OFF THE ROUTE` until
   you are back (or R puts you back for 10 s), and the clock goes on. A run that finishes is a record
   only with every split crossed (going round one is no time), without autodrive, with the

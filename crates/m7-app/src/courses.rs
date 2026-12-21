@@ -1318,8 +1318,8 @@ impl Run {
             });
             if line.is_some() {
                 if let Some(f) = at {
-                    // (A one-way course, the coast road, has no penalty seconds: a split
-                    // missed makes its run no record, `skipped`.)
+                    // (A one-way course, the coast road, has no seconds for a missed
+                    // split: one missed makes its run no record, `skipped`.)
                     if !course.one_way {
                         let k = (j - self.step) as u32;
                         self.missed += k;

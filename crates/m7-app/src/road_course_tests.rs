@@ -1483,7 +1483,8 @@ fn a_reset_keeps_the_clock_and_a_teleport_ends_the_run_with_a_word() {
 /// A reset in place where a way in leaves the route keeps the run: at the fork, a few
 /// metres down Via Giovanni Meli (where the distance read along that way is some 290 m
 /// short of the route's: the reset is compared without that jump, `steady_along`), and
-/// past the main road's turn into Cefalù.
+/// past the main road's turn into Cefalù. (With no spot on the course's streets kept, as
+/// on the tick the clock starts: the reset where the car stands, at the reset's 10 s.)
 #[test]
 fn a_reset_where_a_way_in_leaves_the_route_keeps_the_run() {
     let Some(r) = road() else { return };
@@ -1521,11 +1522,20 @@ fn a_reset_where_a_way_in_leaves_the_route_keeps_the_run() {
         g.go(c.station(from_m - 100.0), c.station(from_m), 20.0, -1.8);
         g.go_path(&[t.road_point(0, c.station(from_m), -1.8).0, before], 5.0);
         let t0 = g.runs.run.as_ref().unwrap().1.t0;
+        g.runs.forget_last_on();
         g.sim.resets += 1;
         g.sim.resets_in_place += 1;
         g.put_xy(after, [-1.0, 0.0]);
         assert_eq!(g.phase(), Some(Phase::Running), "{name}: {}", g.shown());
-        assert_eq!(g.runs.run.as_ref().unwrap().1.t0, t0, "{name}");
+        let run = &g.runs.run.as_ref().unwrap().1;
+        assert_eq!(run.t0, t0, "{name}");
+        assert_eq!(run.road_resets, 1, "{name}");
+        // Where it was put down, not moved back onto the route.
+        let p = g.sim.car.chassis_pose().translation;
+        assert!(
+            (p.x - after[0]).hypot(p.z - after[1]) < 0.5,
+            "{name}: in place"
+        );
     }
 }
 
@@ -1646,13 +1656,50 @@ fn a_reset_off_the_road_puts_the_car_back_on_the_route_at_10_s() {
     assert!(g.shown().contains("RUN ENDED: car moved"), "{}", g.shown());
 }
 
-/// The resets the coast run goes on across: only resets in place, no new car or scene.
+/// The resets the coast run goes on across: only resets in place, no new car or scene,
+/// each press counted.
 #[test]
 fn which_moves_are_resets_in_place() {
-    assert!(course_run::coast_reset(1, 1, false));
-    assert!(!course_run::coast_reset(0, 0, false));
-    assert!(!course_run::coast_reset(2, 1, false), "a teleport besides");
-    assert!(!course_run::coast_reset(1, 1, true), "a new car");
+    assert_eq!(course_run::coast_reset(1, 1, false), 1);
+    assert_eq!(course_run::coast_reset(3, 3, false), 3, "three presses");
+    assert_eq!(course_run::coast_reset(0, 0, false), 0);
+    assert_eq!(
+        course_run::coast_reset(2, 1, false),
+        0,
+        "a teleport besides"
+    );
+    assert_eq!(course_run::coast_reset(1, 1, true), 0, "a new car");
+}
+
+/// The reset key pressed three times while paused (no physics step between): 10 s and a
+/// pop-up for each press, 30 s in all, the run going on.
+#[test]
+fn each_reset_pressed_while_paused_costs_10_s() {
+    use crate::course_run::HudEvent;
+    use crate::courses::{Penalty, ROAD_RESET_S};
+    let Some(r) = road() else { return };
+    let c = resolved(&r);
+    let mut g = Road::armed(&r);
+    g.run_to(&c, 3_000.0, 30.0);
+    g.runs.hud.clear();
+    for _ in 0..3 {
+        g.sim.reset_in_place();
+    }
+    g.t += 0.05;
+    g.sim.ticks = (g.t / crate::sim::DT).round() as u64;
+    step(&mut g.runs, &mut g.sim, false);
+    let run = &g.runs.run.as_ref().unwrap().1;
+    assert_eq!(run.phase, Phase::Running, "{}", g.shown());
+    assert_eq!(run.road_resets, 3);
+    assert_eq!(run.penalties(), 3.0 * ROAD_RESET_S);
+    let pops = g
+        .runs
+        .hud
+        .iter()
+        .filter(|e| **e == HudEvent::Penalty(Penalty::RoadReset))
+        .count();
+    assert_eq!(pops, 3, "{:?}", g.runs.hud);
+    assert!(g.shown().contains("resets 3"), "{}", g.shown());
 }
 
 /// A drive recorder file (`telemetry.csv`, `M7_TRACE`) through the game's timer: what the
@@ -1895,8 +1942,8 @@ fn a_hint_cone_on_the_road_is_hit() {
     );
 }
 
-/// Going round a split on the coast road costs no penalty seconds (the coast road has
-/// none: a split missed makes the run no record, `coast_verdict`): the clock goes on
+/// Going round a split on the coast road costs no penalty seconds (only a reset has
+/// them; a split missed makes the run no record, `coast_verdict`): the clock goes on
 /// without a 10 s jump when the next split's line is crossed first, and after the
 /// finish the readout's clock is the FINISH line's time.
 #[test]

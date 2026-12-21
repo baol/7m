@@ -4,7 +4,7 @@
 
 - On the coast road's timed run R no longer ends the run when the car is off the road:
   with the clock going it puts the car back on the course where it was last on it, in
-  the right-hand lane heading along the run, stopped, and adds 10 s (a `RESET +10 s`
+  the right-hand lane heading along the run, stopped, and adds 10 s a press (a `RESET +10 s`
   pop-up, `resets 1` beside the clock). The clock, the splits, the finish line and the
   record show the time with them, and the record keeps the count.
 - The START boards are lit as the scene round them, no longer drawn in a glowing gold:

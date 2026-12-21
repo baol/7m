@@ -1149,7 +1149,6 @@ fn world_place_reach(free: bool) -> f64 {
     }
 }
 
-
 /// Where a reset puts the car on road `ri` near station `s`: in the right-hand lane for
 /// the way it faces (`along`: the way the station grows), clear of the road's end
 /// barriers; (x, z), heading, and the height of that road's own level there (a bridge
