@@ -1607,27 +1607,43 @@ fn village_every_street_both_ways() {
     );
 }
 
-/// Every street of Arco's centre in the Busa (its drivable area, `spec::BUSA`, with its
-/// pedestrian lanes) end to end in both directions: the drives whose path comes into the
-/// box round the area's outline (x 3019..3802, z -4296..-3659 in the scene's frame, 100 m
-/// beyond it; Riva's streets lie 3 km away).
+/// Every street of Arco's centre in the world's Busa (its drivable area, `spec::BUSA_WORLD`:
+/// every lane of the old town, room made for a car between the houses) end to end in both
+/// directions: the drives whose path comes within 800 m of the scene's place "Arco" (the
+/// area reaches 560 m from it; Riva's streets lie 4 km away). It reads `busa` from
+/// `M7_SCENES`: there, the world's bake of the area (`m7-bake --world busa`, the file the
+/// world's tiles are cut from) under the name `busa.m7scene`; the scene pack's `busa` has
+/// no streets in Arco and the test says so.
 ///
 ///     cargo test --release -p m7-app village_busa_arco -- --ignored --nocapture
 #[test]
 #[ignore]
 fn village_busa_arco_every_street_both_ways() {
     let only = std::env::var("VILLAGE_ONLY").ok();
-    let in_box = |p: &Path| {
+    let arco = match scene::road(SceneId::Busa) {
+        Ok(road) => road
+            .scene
+            .places
+            .iter()
+            .find(|p| p.name == "Arco")
+            .map(|p| p.p)
+            .expect("the place Arco"),
+        Err(e) => {
+            eprintln!("{e}: Arco's drives skipped");
+            return;
+        }
+    };
+    let near = |p: &Path| {
         p.pts
             .iter()
-            .any(|q| (2919.0..3902.0).contains(&q[0]) && (-4396.0..-3559.0).contains(&q[1]))
+            .any(|q| (q[0] - arco[0]).hypot(q[1] - arco[1]) < 800.0)
     };
-    let Some(runs) = run_scene(SceneId::Busa, only.as_deref(), &in_box) else {
+    let Some(runs) = run_scene(SceneId::Busa, only.as_deref(), &near) else {
         return;
     };
     assert!(
-        !runs.is_empty(),
-        "no streets in Arco's box: is this the scene with Arco's centre?"
+        runs.iter().any(|r| r.name.contains("Segantini")),
+        "no streets in Arco's old town: is busa.m7scene the world's bake (m7-bake --world busa)?"
     );
     assert_eq!(
         report(&runs),

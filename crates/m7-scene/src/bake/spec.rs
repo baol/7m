@@ -136,10 +136,10 @@ pub struct WorldArea {
 
 /// Every area of the world scene.
 pub const WORLD: [&WorldArea; 3] = [
-    // The Busa's roads, start and settings, untouched; the frame's point is the `busa`
-    // scene's origin, a round figure inside the lidar window (at most 8.6 km from its
-    // corners).
-    &WorldArea { name: "busa", spec: &BUSA, latlon: [45.885, 10.842] },
+    // The Busa's roads, start and settings, with Arco's centre (`BUSA_WORLD`); the frame's
+    // point is the `busa` scene's origin, a round figure inside the lidar window (at most
+    // 8.6 km from its corners).
+    &WorldArea { name: "busa", spec: &BUSA_WORLD, latlon: [45.885, 10.842] },
     // The coast road with Cefal\u{f9}'s town, as `tusa-cefalu`; the frame's point is that
     // scene's origin, a round figure inside the lidar window 125 m from its middle (at most
     // 13.8 km from its corners).
@@ -282,6 +282,22 @@ const ARCO_OUTLINE: &[[f64; 2]] = &[
     [45.921395, 10.882572],
 ];
 
+/// Riva's centre between the SS45bis on its west side and Viale Maroni on its east side.
+/// OSM has no residential land-use polygon here, so the area is a circle round the old town;
+/// 450 m takes in both (the route is about 270 m west of the centre, Viale Maroni about
+/// 250 m east).
+const RIVA: Area = Area { name: "Riva del Garda", latlon: [45.8857, 10.8413], radius: 450.0, grow: 0.0, outline: Outline::Circle, pedestrian: false, room: false };
+
+/// Arco's centre with every lane of its old town, and room for a car between its houses
+/// (the place is Piazza III Novembre, the old town's square; `radius` is not used for an
+/// outlined area). In the world's Busa only (`BUSA_WORLD`).
+const ARCO: Area = Area { name: "Arco", latlon: [45.9187, 10.8858], radius: 500.0, grow: 0.0, outline: Outline::Drawn(ARCO_OUTLINE), pedestrian: true, room: true };
+
+/// The Busa as an area of the world scene (`WORLD`): the `busa` scene's settings with
+/// Arco's centre drivable too. The work on the Busa's towns goes into the world; the
+/// `busa` scene of the scene pack stays as it was published.
+pub const BUSA_WORLD: Spec = Spec { areas: &[RIVA, ARCO], ..BUSA };
+
 const ATTRIBUTION_BUSA: &[&str] = &[
     "Terrain: Provincia Autonoma di Trento \u{2014} LiDAR PAT 2014 / 2018 (terrain and first-return surface models), CC BY 4.0; averaged onto the scene grid, roads carved in, lake beds drawn",
     "\u{a9} OpenStreetMap contributors (ODbL)",
@@ -312,16 +328,8 @@ pub const BUSA: Spec = Spec {
     start: Start::On { latlon: [45.88366, 10.84436], bearing: 0.0, way: Some(80746628) },
     runout: 20.0,
     reach: 260.0,
-    // Riva's centre between the SS45bis on its west side and Viale Maroni on its east
-    // side. OSM has no residential land-use polygon here, so the area is a circle round
-    // the old town; 450 m takes in both (the route is about 270 m west of the centre,
-    // Viale Maroni about 250 m east).
-    areas: &[
-        Area { name: "Riva del Garda", latlon: [45.8857, 10.8413], radius: 450.0, grow: 0.0, outline: Outline::Circle, pedestrian: false, room: false },
-        // (the place is Piazza III Novembre, the old town's square; `radius` is not used for
-        // an outlined area)
-        Area { name: "Arco", latlon: [45.9187, 10.8858], radius: 500.0, grow: 0.0, outline: Outline::Drawn(ARCO_OUTLINE), pedestrian: true, room: true },
-    ],
+    // (Arco's centre is in the world's Busa only: `BUSA_WORLD`)
+    areas: &[RIVA],
     // The lake road: the SS240 from Riva's Largo Bensheim roundabout along the shore (Viale
     // Rovereto, the two tunnels under the foot of Monte Brione, Via Gardesana), over the
     // Sarca and through Torbole (Via Matteotti) to the roundabout where the east shore
