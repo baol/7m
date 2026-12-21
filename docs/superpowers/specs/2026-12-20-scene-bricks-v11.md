@@ -135,14 +135,27 @@ be baked, published, merged or split on its own.
   the last bit of a height sampled there.
 - **Each brick is baked on its own, and its borders are measured.** Within one bake a
   border is made from the same data on both sides. Where a bake's bricks meet bricks
-  already published in the folder, every such border is measured in the overlap (the
-  points within 32 m of both cells) and reported with the bake, in words and as one line
-  of JSON per border (`world_bricks_border.rs`): the ground's difference node for node
-  and the roads' height, line and widths sample by sample against the other side's road
-  of the same own number (each the largest and the typical, the median), the roads on one
-  side only, and how many road samples' numbers or stations, parked vehicles, trees and
-  buildings stand on one side and not the other. The report is what the owner reads to
-  decide what to bake next; the bricks keep their bytes.
+  already published in the folder, every such border is measured and reported with the
+  bake, in words and as one line of JSON per border (`world_bricks_border.rs`). Each kind
+  is compared where both bricks hold it, over the margin a brick takes from round its
+  cell: the ground and the land cover over 128 m, the road samples and the paved patches
+  over 48 m, the railway over 128 m, everything else over 32 m.
+
+  | Measured | How |
+  |---|---|
+  | Ground as built and as measured (the carving is their difference) | node for node: the largest (and where), the typical (the median); the nodes held on one side only |
+  | Land cover | the nodes of another class; the nodes held on one side only |
+  | Roads | each side's samples against the other side's road of the same own number, both ways: height and line (largest, where, typical), widths (largest); the roads on one side only; samples moved; samples in place with another number or stations |
+  | Parked vehicles, trees, buildings, walls, props (signs by the place they name), rails, barriers, minor ways, railway, structures (by their road's own number), paved patches, islands, paint, viaducts and portals | compared whole: how many stand on one side only |
+  | Parked vehicles against their own brick | each brick's own vehicles as it places them, against the other side's record of them |
+  | Church porches, village core | the buildings in the overlap a porch on one side only; the core both keep, if not the same |
+
+  A neighbour that cannot be read is named in the report. The report never stops the
+  bake, and the bricks keep their bytes; it is what the owner reads to decide what to
+  bake next. Not measured: the coarse grids (far field, panorama, water cells), which
+  each bake writes over the published ones as described below, the parked vehicles'
+  colours and heights (only the brick holding a vehicle stores them), and the bridge
+  groups (their structures are compared).
 - **Splitting** a section off is taking its rows: the cell numbers of everything inside a
   cell form one unbroken range, so a section is one contiguous run of each list's rows.
 - **Merging** two sections is merging sorted tables; where both have a row for the same

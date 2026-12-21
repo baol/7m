@@ -1154,8 +1154,8 @@ pub static OPTIONS: &[Opt] = &[
                 scene bricks the game builds the pictures from (DIR/v11/: the map's set in osm/,\n\
                 the heights in open/, the brick lists, the index), from the area file and its\n\
                 ground as measured beside it (FILE.heights, written by m7-bake --world AREA\n\
-                --world-format v11). A v11 folder may hold bricks already: the seams with them\n\
-                are checked first.",
+                --world-format v11). A v11 folder may hold bricks already: each border with them\n\
+                is measured and reported.",
         values: || "v10, v11".into(),
         default: "v10",
         needs: Some("--bake-world"),

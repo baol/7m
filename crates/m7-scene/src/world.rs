@@ -139,6 +139,12 @@ pub fn near_cell(f: &S2Frame, c: Cell, x: f64, z: f64, m: f64) -> bool {
     Outline { k: f.corners(c) }.near(x, z, m)
 }
 
+/// Whether the points `pts` come within `m` of cell `c` as a cut takes them (`cut_in`: by
+/// their bounding box).
+pub fn meets_cell(f: &S2Frame, c: Cell, pts: impl Iterator<Item = [f64; 2]>, m: f64) -> bool {
+    Outline { k: f.corners(c) }.meets(pts, m)
+}
+
 /// How far inside cell `c` the point (x, z) lies: its distance from the nearest edge of
 /// the cell's outline, 0 outside.
 pub fn depth_in(f: &S2Frame, c: Cell, x: f64, z: f64) -> f64 {

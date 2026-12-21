@@ -176,9 +176,8 @@ impl Sizes {
 /// `--bake-world FILE --world-format v11`: the area baked in `file` (with its ground as
 /// measured beside it, `FILE.heights`, written by `m7-bake --world AREA --world-format v11`) as bricks into
 /// `out/v11/`. A folder that holds bricks already takes these beside them: every border with
-/// a brick there that this bake does not make is measured (`borders`) and reported; the bake
-/// stops, naming the neighbours to rebake, if they differ; then the objects, the lists
-/// (this bake's rows win) and the index.
+/// a brick there that this bake does not make is measured and reported (`borders`), never
+/// stopping the bake; then the objects, the lists (this bake's rows win) and the index.
 pub fn bake(file: &str, out: &str) -> Result<String, String> {
     let (road, f, _) = world_bake::load_area(Path::new(file))?;
     let hfile = Path::new(file).with_extension("heights");
@@ -640,20 +639,37 @@ fn borders(root: &Path, f: &S2Frame, objects: &[Object]) -> Result<String, Strin
         }
         by.into_iter().filter_map(|(c, (a, b))| Some((c, (a?, b?)))).collect()
     };
-    let published = Bricks::open_uncached(root)?;
-    let (mut same, mut lines, mut json) = (0, Vec::new(), Vec::new());
+    // (a folder that cannot be read, or a neighbour that cannot, is said, not a stop)
+    let published = match Bricks::open_uncached(root) {
+        Ok(p) => p,
+        Err(e) => return Ok(format!("borders: the folder's bricks not read ({e}), nothing measured")),
+    };
+    let (mut same, mut unread, mut lines, mut json) = (0, 0, Vec::new(), Vec::new());
     for (&c, &(osm, open)) in &ours {
-        let mut mine: Option<BrickParts> = None;
+        let mut mine: Option<border::Held> = None;
         for n in c.neighbours().into_iter().flatten() {
             if ours.contains_key(&n) || !published.rows.contains_key(&(n.id(), BKind::Brick)) {
                 continue;
             }
             if mine.is_none() {
-                mine = Some(brick_parts(osm, open)?);
+                mine = Some(border::held(osm, open)?);
             }
             let mine = mine.as_ref().unwrap();
-            let theirs = published.brick(n)?;
-            let b = border::border(f, c, border::Side { scene: &mine.scene, ground: &mine.ground }, n, border::Side { scene: &theirs.scene, ground: &theirs.ground });
+            let theirs = (|| {
+                let osm = published.object(BKind::Brick, n)?.ok_or("no brick object")?;
+                let open = published.object(BKind::Heights, n)?.ok_or("no heights object")?;
+                border::held(&osm, &open)
+            })();
+            let theirs = match theirs {
+                Ok(t) => t,
+                Err(e) => {
+                    unread += 1;
+                    lines.push(format!("  {} beside published {}: the neighbour not read ({e})", c.token(), n.token()));
+                    json.push(format!("border-json {{\"brick\": \"{}\", \"neighbour\": \"{}\", \"error\": {:?}}}", c.token(), n.token(), e));
+                    continue;
+                }
+            };
+            let b = border::border(f, c, mine, n, &theirs);
             if b.same() {
                 same += 1;
             } else {
@@ -663,7 +679,7 @@ fn borders(root: &Path, f: &S2Frame, objects: &[Object]) -> Result<String, Strin
         }
     }
     let n = json.len();
-    let mut out = format!("borders: {n} with published bricks, {same} the same, {} differing", n - same);
+    let mut out = format!("borders: {n} with published bricks, {same} the same, {} differing, {unread} not read", n - same - unread);
     for l in lines.into_iter().chain(json) {
         out += "\n";
         out += &l;
@@ -878,13 +894,6 @@ impl Bricks {
             held.remove(0);
         }
         Ok(Some(o))
-    }
-
-    /// The brick of `c`: its cut and its 2 m ground.
-    pub fn brick(&self, c: Cell) -> Result<BrickParts, String> {
-        let osm = self.object(BKind::Brick, c)?.ok_or(format!("no brick {}", c.token()))?;
-        let open = self.object(BKind::Heights, c)?.ok_or(format!("no heights of brick {}", c.token()))?;
-        brick_parts(&osm, &open)
     }
 
     /// The identity of cell `c`'s objects (both sets), for the lists of children; 0: none.
@@ -1767,6 +1776,54 @@ mod tests {
         let _ = std::fs::remove_dir_all(&a);
     }
 
+    /// Two scenes baked from two windows of one place's data (`M7_WINDOW_A`, `M7_WINDOW_B`:
+    /// scene files with their `.heights` beside them) into one folder (`M7_WINDOW_OUT`,
+    /// emptied first): the first whole, then of the second the bricks whose ground margin
+    /// it covers on every side where the first reaches as far, so that the borders lie
+    /// where both windows hold data.
+    /// Prints the second bake's border report.
+    #[test]
+    #[ignore = "needs two windows of one scene baked with m7-bake --world AREA --world-format v11 ($M7_WINDOW_A, $M7_WINDOW_B, $M7_WINDOW_OUT)"]
+    fn two_windows_measured() {
+        let var = |k: &str| PathBuf::from(std::env::var(k).unwrap_or_else(|_| panic!("${k}")));
+        let load = |file: PathBuf| {
+            let heights = Scene::load(&file.with_extension("heights")).unwrap();
+            let (road, f, _) = world_bake::load_area(&file).unwrap();
+            (road, heights, f)
+        };
+        let ((a, ha, fa), (b, hb, fb)) = (load(var("M7_WINDOW_A")), load(var("M7_WINDOW_B")));
+        assert_eq!(fa, fb, "the two windows in one frame");
+        let out = var("M7_WINDOW_OUT");
+        let _ = std::fs::remove_dir_all(&out);
+        bake_road(&a, &ha, &fa, &out, None).unwrap();
+        let g = b.terrain.grid();
+        let inside: Vec<Cell> = brick_cells(&b, &fb)
+            .into_iter()
+            .filter(|&c| {
+                let bb = world::grow(fb.bbox(c), BRICK_GROUND_MARGIN);
+                let ga = a.terrain.grid();
+                (bb[0] >= g.x0 || g.x0 <= ga.x0) && (bb[1] <= g.x_max() || g.x_max() >= ga.x_max()) && (bb[2] >= g.z0 || g.z0 <= ga.z0) && (bb[3] <= g.z_max() || g.z_max() >= ga.z_max())
+            })
+            .collect();
+        println!("WINDOW B bricks with their whole margin: {}", inside.iter().map(|c| c.token()).collect::<Vec<_>>().join(" "));
+        let said = bake_road(&b, &hb, &fb, &out, Some(&inside)).unwrap();
+        for l in said.lines().filter(|l| l.starts_with("borders") || l.starts_with("  ") && l.contains("beside") || l.starts_with("border-json")) {
+            println!("WINDOW {l}");
+        }
+        // (where the trees differ on each border: a few on each side, for pictures)
+        let br = Bricks::open_uncached(&out).unwrap();
+        let read = |c: Cell| border::held(&br.object(BKind::Brick, c).unwrap().unwrap(), &br.object(BKind::Heights, c).unwrap().unwrap()).unwrap();
+        for &c in &inside {
+            for n in c.neighbours().into_iter().flatten().filter(|n| !inside.contains(n) && br.rows.contains_key(&(n.id(), BKind::Brick))) {
+                let (x, y) = (read(c), read(n));
+                let band = |t: &m7_scene::format::Tree| world::near_cell(&fb, c, t.p[0] as f64, t.p[2] as f64, BRICK_MARGIN) && world::near_cell(&fb, n, t.p[0] as f64, t.p[2] as f64, BRICK_MARGIN);
+                let (tx, ty): (Vec<_>, Vec<_>) = (x.scene.trees.iter().filter(|t| band(t)).collect(), y.scene.trees.iter().filter(|t| band(t)).collect());
+                let only = |a: &[&m7_scene::format::Tree], b: &[&m7_scene::format::Tree]| a.iter().filter(|t| !b.contains(t)).take(4).map(|t| format!("({:.1}, {:.1}) h {:.1} kind {}", t.p[0], t.p[2], t.height, t.kind)).collect::<Vec<_>>().join(" ");
+                println!("WINDOW TREES {} beside {}: {} and {} in the overlap; B only: {}; A only: {}", c.token(), n.token(), tx.len(), ty.len(), only(&tx, &ty), only(&ty, &tx));
+            }
+        }
+    }
+
     /// `area` with its ground (as built and as measured, `heights`) and its roads `dy` higher.
     fn raised(area: &RoadScene, heights: &Scene, dy: f64) -> (RoadScene, Scene) {
         let mut scene = area.scene.clone();
@@ -2140,54 +2197,112 @@ mod tests {
         let edge = scratch("two-areas-edge");
         bake_road(&e, &he, &fe, &edge, None).unwrap();
         let said = bake_road(&w, &hw, &fw, &edge, Some(&[y])).unwrap();
-        assert!(said.contains(" the same, 0 differing") && !said.contains("borders: 0 "), "{said}");
+        // (the same data on both sides; the first area's ground ends inside X, so the
+        // second holds nodes there the first does not)
+        assert!(said.contains("borders: 1 with published bricks") && said.contains("ground max 0.000 m") && said.contains("road samples moved 0, renumbered 0; on one side only: nothing else") && said.contains("road line max 0.000 m"), "{said}");
         assert!(said.lines().filter(|l| l.starts_with("border-json {")).count() >= 1, "{said}");
-        // (each difference on the border measured: the ground and the roads' heights, line
-        // and widths, a road on one side only, its own number and stations, parked vehicles,
-        // trees, buildings)
+        // (each difference on the border measured: the ground as built and as measured, its
+        // holes, the land cover, the roads' heights, line and widths, a road on one side
+        // only, samples moved or renumbered, and whole things)
         {
             let bricks = Bricks::open_uncached(&edge).unwrap();
-            let (px, py) = (bricks.brick(x).unwrap(), bricks.brick(y).unwrap());
-            let side = |p: &BrickParts| -> (Scene, Lattice) { (p.scene.clone(), p.ground.clone()) };
-            let (sx, sy) = (side(&px), side(&py));
-            let measure = |b: &(Scene, Lattice)| border::border(&fa, x, border::Side { scene: &sx.0, ground: &sx.1 }, y, border::Side { scene: &b.0, ground: &b.1 });
-            let b = measure(&sy);
-            assert!(b.same(), "{}", b.say());
-            assert!(b.ground.count > 1000 && b.road_line.count > 10, "{b:?}");
+            let read = |c: Cell| border::held(&bricks.object(BKind::Brick, c).unwrap().unwrap(), &bricks.object(BKind::Heights, c).unwrap().unwrap()).unwrap();
+            let (sx, sy) = (read(x), read(y));
+            let measure = |o: &border::Held| border::border(&fa, x, &sx, y, o);
+            let base = measure(&sy);
+            let held_alike = |b: &border::Border| border::Border { ground_one_side: 0, cover_one_side: 0, ..b.clone() }.same();
+            assert!(held_alike(&base) && base.ground_one_side > 0, "{}", base.say());
+            assert!(base.ground.count > 1000 && base.road_line.count > 10, "{base:?}");
+            // (the ground compared over the 128 m each brick holds of the other's, the roads
+            // over 48 m)
+            let deep = |p: [f64; 2]| world::near_cell(&fa, x, p[0], p[1], BRICK_GROUND_MARGIN) && world::depth_in(&fa, x, p[0], p[1]) > 100.0;
+            assert!(border::nodes(&sx.ground).any(|(_, _, p)| deep(p) && world::near_cell(&fa, y, p[0], p[1], BRICK_GROUND_MARGIN)), "no node 100 m inside X within Y's ground margin");
             let mut o = sy.clone();
-            o.1.map_values(|h| h + 0.04);
+            o.ground.map_values(|h| h + 0.04);
+            o.measured.map_values(|h| h + 0.03);
             let b = measure(&o);
-            assert!((b.ground.most - 0.04).abs() < 0.002 && (b.ground.typical - 0.04).abs() < 0.002 && !b.same(), "ground 4 cm higher: {}", b.say());
+            assert!((b.ground.most - 0.04).abs() < 0.002 && (b.ground.typical - 0.04).abs() < 0.002 && (b.measured.most - 0.03).abs() < 0.002 && !held_alike(&b), "ground higher: {}", b.say());
+            // (a hole in one side's ground: its nodes counted, not the same)
             let mut o = sy.clone();
-            o.0.roads.iter_mut().flat_map(|r| r.samples.iter_mut()).for_each(|q| {
+            let g = &sy.ground;
+            let mut holed = Lattice::new(g.x0, g.z0, g.cell, g.nx, g.nz, g.tile);
+            let gone = g.tiles().find(|&(ti, tk)| {
+                let (is, ks) = g.tile_nodes(ti, tk);
+                let p = g.pos(is.start, ks.start);
+                world::near_cell(&fa, x, p[0], p[1], 8.0) && world::near_cell(&fa, y, p[0], p[1], 8.0) && border::node(&sx.ground, p[0], p[1]).is_some()
+            });
+            let gone = gone.expect("a tile of Y's ground on the border");
+            for (ti, tk) in g.tiles().filter(|t| *t != gone) {
+                holed.add_tile(ti, tk);
+                holed.tile_values_mut(ti, tk).unwrap().copy_from_slice(g.tile_values(ti, tk).unwrap());
+            }
+            o.ground = holed;
+            let b = measure(&o);
+            assert!(b.ground_one_side > base.ground_one_side && b.ground.most == 0.0, "a hole: {}", b.say());
+            // (lattices on other nodes: said, no node compared)
+            let mut o = sy.clone();
+            o.ground.x0 += 1.0;
+            let b = measure(&o);
+            assert!(!b.nodes_meet && b.say().contains("lie elsewhere") && b.json(x, y).contains("\"nodes_meet\": false"), "{}", b.say());
+            let mut o = sy.clone();
+            o.scene.cover.cells.map_values(|v| v + 1.0);
+            let b = measure(&o);
+            assert!(b.cover > 0 && !held_alike(&b), "land cover: {}", b.say());
+            let mut o = sy.clone();
+            o.scene.roads.iter_mut().flat_map(|r| r.samples.iter_mut()).for_each(|q| {
                 q.y += 0.07;
                 q.p = [q.p[0] + 0.06 * q.n[0], q.p[1] + 0.06 * q.n[1]];
                 q.hw[0] += 0.05;
             });
             let b = measure(&o);
             assert!((b.road_height.most - 0.07).abs() < 1e-6 && (b.road_line.most - 0.06).abs() < 1e-3 && (b.road_line.typical - 0.06).abs() < 1e-3 && (b.widths - 0.05).abs() < 1e-3, "road moved: {}", b.say());
-            assert!(b.numbered > 0, "the samples moved: {}", b.say());
+            assert!(b.samples_moved > 0 && b.samples_renumbered == 0, "the samples moved: {}", b.say());
             use m7_scene::format::RoadPiece;
             let changes: [(&str, fn(&mut RoadPiece)); 3] = [("first sample", |p| p.first += 1), ("first station", |p| p.s0 += 1.0), ("last station", |p| p.s1 += 1.0)];
             for (what, change) in changes {
                 let mut o = sy.clone();
-                o.0.world.roads.iter_mut().for_each(change);
+                o.scene.world.roads.iter_mut().for_each(change);
                 let b = measure(&o);
-                assert!(b.numbered > 0 && b.alone.is_empty() && b.road_line.most == 0.0, "{what}: {}", b.say());
+                assert!(b.samples_renumbered > 0 && b.samples_moved == 0 && b.roads_one_side.is_empty() && b.road_line.most == 0.0, "{what}: {}", b.say());
             }
             let mut o = sy.clone();
-            o.0.world.roads.iter_mut().for_each(|p| p.id ^= 1);
+            o.scene.world.roads.iter_mut().for_each(|p| p.id ^= 1);
             let b = measure(&o);
-            assert!(b.alone.len() == 2 && b.say().contains("roads on one side only 2"), "renumbered: {}", b.say());
+            assert!(b.roads_one_side.len() == 2 && b.say().contains("roads on one side only 2"), "renumbered: {}", b.say());
+            // Things: one more of each on one side; a tree of another kind and a building
+            // with another roof on one side (each counted on both).
+            let thing = |w: &str| border::THINGS.iter().position(|t| *t == w).unwrap();
+            let tree = m7_scene::format::Tree { p: [q[0] as f32, 0.0, q[1] as f32], height: 8.0, kind: 0 };
+            let house = m7_scene::format::Building { pts: vec![[q[0] - 3.0, q[1] - 3.0], [q[0] + 3.0, q[1] - 3.0], [q[0] + 3.0, q[1] + 3.0], [q[0] - 3.0, q[1] + 3.0]], foot: 0.0, floor: 0.0, height: 6.0, roof: 0, roof_h: 0.0, ridge: 0.0, wall_rgb: [0; 3], roof_rgb: [0; 3] };
             let mut o = sy.clone();
-            o.0.world.parked.push(m7_scene::format::ParkedRec { kind: 0, c: q, yaw: 0.0 });
-            o.0.trees.push(m7_scene::format::Tree { p: [q[0] as f32, 0.0, q[1] as f32], height: 8.0, kind: 0 });
-            let mut house = px.scene.buildings.first().cloned().unwrap_or_else(|| m7_scene::format::Building { pts: Vec::new(), foot: 0.0, floor: 0.0, height: 6.0, roof: 0, roof_h: 0.0, ridge: 0.0, wall_rgb: [0; 3], roof_rgb: [0; 3] });
-            house.pts = vec![[q[0] - 3.0, q[1] - 3.0], [q[0] + 3.0, q[1] - 3.0], [q[0] + 3.0, q[1] + 3.0], [q[0] - 3.0, q[1] + 3.0]];
-            o.0.buildings.push(house);
+            o.scene.world.parked.push(m7_scene::format::ParkedRec { kind: 0, c: q, yaw: 0.0 });
+            o.scene.trees.push(tree);
+            o.scene.buildings.push(house.clone());
+            o.scene.walls.push(m7_scene::format::Wall { pts: vec![q, [q[0] + 5.0, q[1]]], foot: vec![0.0; 2], top: vec![1.0; 2], thick: 0.3, kind: 0 });
             let b = measure(&o);
-            assert_eq!((b.parked, b.trees, b.buildings), (1, 1, 1), "{}", b.say());
-            assert!(b.json(x, y).contains("\"parked\": 1") && b.json(x, y).contains(&format!("\"neighbour\": \"{}\"", y.token())), "{}", b.json(x, y));
+            for w in ["parked vehicles", "trees", "buildings", "walls"] {
+                assert_eq!(b.things[thing(w)], 1, "{w}: {}", b.say());
+            }
+            assert!(b.json(x, y).contains("\"trees\": 1") && b.json(x, y).contains(&format!("\"neighbour\": \"{}\"", y.token())), "{}", b.json(x, y));
+            let (mut a2, mut o) = (sx.clone(), sy.clone());
+            a2.scene.trees.push(tree);
+            a2.scene.buildings.push(house.clone());
+            o.scene.trees.push(m7_scene::format::Tree { kind: 2, ..tree });
+            o.scene.buildings.push(m7_scene::format::Building { roof: 1, wall_rgb: [9; 3], ..house });
+            let b = border::border(&fa, x, &a2, y, &o);
+            assert_eq!((b.things[thing("trees")], b.things[thing("buildings")]), (2, 2), "{}", b.say());
+            // (a vehicle a brick places itself, missing from the other side's record of it)
+            let into_y = {
+                let m = mid(cy);
+                let l = (m[0] - q[0]).hypot(m[1] - q[1]);
+                [q[0] + 4.0 * (m[0] - q[0]) / l, q[1] + 4.0 * (m[1] - q[1]) / l]
+            };
+            let mut o = sy.clone();
+            let mut v = o.park.first().copied().unwrap_or(crate::parking::Parked { kind: crate::vehicles::VehicleKind::ALL[0], colour: 0, c: into_y, yaw: 0.0, pos: [0.0; 3], rot: bevy::prelude::Quat::IDENTITY, area: crate::parking::Area::Street, road: 0 });
+            v.c = into_y;
+            o.park.push(v);
+            let b = measure(&o);
+            assert_eq!(b.things[thing("parked vehicles against their brick's own")], 1, "{}", b.say());
         }
         // (the second baked again 25 cm higher over Y alone: the bake goes ahead, the border
         // with X measured, X's bytes as they were)
@@ -2289,8 +2404,8 @@ mod tests {
     }
 
     /// A tree moved by a metre changes only the bricks within the margin of it (in both
-    /// places), nothing coarse; and baked into the folder of the bake before, the seams
-    /// with the bricks it does not make are checked.
+    /// places), nothing coarse; and baked into the folder of the bake before, the borders
+    /// with the bricks it does not make are measured.
     #[test]
     #[ignore = "needs world-tusa-cefalu.m7scene and .heights in $M7_SCENES (the coast road baked with m7-bake --world tusa-cefalu --world-format v11); takes minutes"]
     fn an_edit_changes_only_the_bricks_round_it() {
@@ -2350,7 +2465,10 @@ mod tests {
         if let Some(&x) = changed.iter().find(|x| x.neighbours().into_iter().flatten().any(|n| changed.contains(&n))) {
             let part: Vec<Cell> = changed.iter().copied().filter(|&y| y != x).collect();
             let said = bake_road(&edited, &heights, &f, &c, Some(&part)).unwrap();
-            assert!(said.lines().any(|l| l.contains(&format!("beside published {}", x.token())) && !l.contains(" 0 trees")), "{said}");
+            // (the tree moved by a metre on the border with X: one or two trees on one side only
+            // (where it was, where it is), the ground and the roads the same)
+            let line = said.lines().find(|l| l.starts_with("border-json") && l.contains(&format!("\"neighbour\": \"{}\"", x.token())) && !l.contains("\"trees\": 0")).unwrap_or_else(|| panic!("no border with {} naming the tree: {said}", x.token()));
+            assert!((line.contains("\"trees\": 1,") || line.contains("\"trees\": 2,")) && line.contains("\"ground\": {\"max\": 0.0000") && line.contains("\"road_line\": {\"max\": 0.0000") && line.contains("\"roads_one_side\": []"), "{line}");
         }
         let _ = std::fs::remove_dir_all(&c);
         let _ = (std::fs::remove_dir_all(&a), std::fs::remove_dir_all(&b));

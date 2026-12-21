@@ -178,13 +178,21 @@ The world scene (a beta, offered only when a run asks for it with `--scene world
   the heights in `open/`, the brick lists (`osm/5/<token>.list`) and the index last. Into
   a folder holding bricks already, it measures every border with a brick there that it
   does not make and ends its output with the report: `borders: N with published bricks,
-  S the same, D differing`, a line per differing border (`BRICK beside published
-  NEIGHBOUR:` ground, road height and road line, each the largest and the typical
-  difference with the count compared, the widths' largest, the roads on one side only,
-  and the road samples' numbers or stations, parked vehicles, trees and buildings on one
-  side only), then one `border-json {...}` line per border with the same figures. The
-  report never stops the bake. A folder whose bricks are in another frame (another
-  level-5 cell, or an older bake's frame) it refuses; the coarse cells it shares with
+  S the same, D differing, U not read`, a line per differing border (`BRICK beside
+  published NEIGHBOUR:` the ground as built and as measured, road height and road line,
+  each the largest with where it is and the typical with the count compared; the nodes
+  held on one side only; land cover; the widths' largest; the roads on one side only;
+  road samples moved and renumbered; and the things on one side only, by kind), then one
+  `border-json {...}` line per border with the same figures. The report never stops the
+  bake; a neighbour that cannot be read is named in it. Each kind is compared over the
+  margin a brick holds (ground and land cover 128 m, roads and paved patches 48 m,
+  railway 128 m, the rest 32 m); the full list is in the design note. Two windows of one
+  scene's data, each baked with `m7-bake --world AREA --world-format v11`, are baked into
+  one folder and their borders reported by `M7_WINDOW_A=A.m7scene M7_WINDOW_B=B.m7scene
+  M7_WINDOW_OUT=DIR cargo test --release -p m7-app two_windows_measured -- --ignored
+  --nocapture`. A folder whose
+  bricks are in another frame (another level-5 cell, or an older bake's frame) it
+  refuses; the coarse cells it shares with
   bricks there it writes over them (its own ground's values, the published ones beyond).
   `7m --bake-world world-AREA.m7scene --bake-out REF_DIR --numbers local` bakes the `v10`
   reference of the same file numbered and placed as the bricks are (each building, tree
