@@ -847,12 +847,14 @@ fn impact_busa_cliff_hatchback_4x4() {
         "{name}: wheel travel {:.3} m",
         r.travel
     );
-    // The rear rubbers on the leaf line (`PAST_STOP_MAX` is the coil-overs'): the leaf's
-    // front link stands upright at 0.292 m of seat rise with both wheels up, 0.215 m past
-    // the rubber's first contact (0.329 m of travel with one wheel up). The worst seen in
-    // this fall: 0.113 m, the rear right rubber at ~140 kN.
+    // The rear stops on the leaf line (`PAST_STOP_MAX` is the coil-overs'). The leaf's
+    // kinematic limit, in the stop unit's own compression past its first contact (rigid
+    // frame): bump 0.171 m with both wheels up, 0.118 m with one, the nearest; droop
+    // 0.185 m with both, 0.154 m with one. The bound is the nearest: a pass means no stop
+    // went past it. The worst seen in this fall: 0.113 m, the rear right rubber at
+    // ~140 kN, 5 mm short of it.
     assert!(
-        r.past_stop < 0.15,
+        r.past_stop < 0.118,
         "{name}: {:.3} m past a stop",
         r.past_stop
     );

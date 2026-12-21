@@ -878,10 +878,13 @@ Each unsprung assembly is a rigid body located by pin-ended links to chassis pic
   axle forward as it rises or drops far, away from or towards the dampers' tops, so a
   damper's length follows the wheel less and less (75 mm for 0.33 m of bump with one wheel
   up), and stops on the dampers let a hard landing carry the axle to the equivalent's
-  kinematic limit (its front link upright, about 0.29 m of seat rise with both wheels up,
+  kinematic limit (its front link upright, about 0.29 m of wheel travel with both wheels up,
   0.33 m with one): the hatchback 4x4's fall off the Busa cliff did, in bump and then in
   droop. The stops' gaps keep their first contact at the wheel travel where they were met
-  on the dampers. The roll centre is at the hangers' mean height. The final drive
+  on the dampers (in heave); their rates are the parts' own, kept, so at the wheel the
+  rubber is about 20 % stiffer than on the damper and the droop limit about 5 % softer.
+  The droop limit's load goes to the leaf's eye and shackle hangers rather than to the
+  damper tops, a stand-in for the dampers' full extension. The roll centre is at the hangers' mean height. The final drive
   sits in the axle (`DiffMount::Axle`), its offset to one side only in the axle's CG.
 - **Transverse leaf front corner (×2)**: the kingpin carrier is located by the upper
   wishbone (two links), the tie rod and the leaf's half as its kinematic equivalent: the

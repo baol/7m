@@ -2553,7 +2553,8 @@ impl Car {
     /// links (lower front, lower rear, upper front, upper rear, tie rod), FR links, de Dion
     /// links (A-frame left, A-frame right, radius arm left, radius arm right)), then the
     /// spring/damper units (each wheel's load-carrying unit FL, FR, RL, RR, then separate
-    /// dampers; top first).
+    /// dampers; top first). The stops on a leaf's line are not drawn: they share the
+    /// leaf's.
     pub fn links(&self, out: &mut Vec<(Point3<f64>, Point3<f64>)>) {
         let (k, e, ppos) = self.current_kinematics();
         let pose = self.chassis_pose();
@@ -2570,6 +2571,9 @@ impl Car {
             }
         }
         for sp in &self.model.springs[..self.model.n_springs] {
+            if sp.law == UnitLaw::Stops {
+                continue;
+            }
             let kin = &k[sp.asm];
             let top = match sp.second {
                 None => Point3::from(ppos[sp.pickup]),
@@ -2949,10 +2953,7 @@ impl Car {
                 UnitLaw::Torsion { .. } => 0.0,
             };
             match sp.law {
-                UnitLaw::CoilOver | UnitLaw::Damper => {
-                    e += stop(co.bump_rate, (sp.design_length - co.bump_gap) - len) + stop(co.droop_rate, len - (sp.design_length + co.droop_gap));
-                }
-                UnitLaw::Stops => {
+                UnitLaw::CoilOver | UnitLaw::Damper | UnitLaw::Stops => {
                     e += stop(co.bump_rate, (sp.design_length - co.bump_gap) - len) + stop(co.droop_rate, len - (sp.design_length + co.droop_gap));
                 }
                 _ => {}
