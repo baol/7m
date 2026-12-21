@@ -41,6 +41,7 @@
 //! | front coil | 9.8 mm wire, 101 mm OD, 350 mm free, 6 active coils: 20.1 kN/m | secondary, derived |
 //! | rear leaf | 715 × 70 mm; 2 leaves × 4.5 mm assumed: 23.5 kN/m | secondary, derived, assumed |
 //! | dampers | 900 / 1800 front, 1100 / 2200 rear N s/m (bump / rebound) | secondary (estimate there) |
+//! | rear stops | on the leaf's line over the seats: bump rubbers on the body, 76.6 mm of seat rise (76.6 mm of wheel travel), 100 kN/m; droop limit (the dampers' full extension), 88.0 mm of seat drop (87.7 mm of wheel travel), 300 kN/m; both progressive | assumed (the gaps keep the first contact in heave of the former damper-mounted stops; the rates are the parts' own, kept) |
 //! | brakes | discs 227 × 10.8 mm, 48 mm piston; drums 185 × 35 mm; torques | secondary, derived (pedal, master cylinder, linings, wheel cylinder assumed) |
 //! | mass distribution, CG height | from the component masses below | estimate |
 //! | body torsional stiffness | about 5500 Nm/deg | secondary source's range 4500-6000 (unverified), value in it assumed |
@@ -288,15 +289,24 @@ pub fn params_with_tyres(tyres: TyreSet) -> CarParams {
         },
         // Rear: the separate dampers (secondary source's estimate, unverified: 1100 bump /
         // 2200 rebound N s/m, about 0.31 / 0.61 of critical: the light, stiffly sprung rear
-        // corner makes them relatively stronger) and the axle's bump and droop stops (the leaf rate is in the
-        // axle; `rate` is unused).
+        // corner makes them relatively stronger), and the stops on the leaf's line over the
+        // seats: the bump rubbers on the body and the droop limit, the dampers' full
+        // extension (the leaf rate is in the axle; `rate` is unused). Their gaps, 76.6 mm
+        // of seat rise and 88.0 mm of seat drop, are where they were met when they sat on
+        // the dampers (70 mm of damper compression and 90 mm of extension, assumed): first
+        // contact at the same wheel travel in heave (derived; the stops test checks it).
+        // Their rates (100 and 300 kN/m, progressive) are the parts' own, assumed as the
+        // front's, and kept: the unit now moves one to one with the wheel where the damper
+        // moved about 0.91 (bump) and 1.03 (droop), so at the wheel the rubber is about 20 %
+        // stiffer than before (100 against 84 kN/m) and the droop limit about 5 % softer
+        // (300 against 316 kN/m).
         rear_coilover: CoilOver {
             rate: 0.0,
             bump_damping: 1_100.0,
             rebound_damping: 2_200.0,
-            bump_gap: 0.070,
+            bump_gap: 0.0766,
             bump_rate: 100_000.0,
-            droop_gap: 0.090,
+            droop_gap: 0.088,
             droop_rate: 300_000.0,
             perch_offset: 0.0,
         },

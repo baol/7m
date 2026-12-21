@@ -29,9 +29,10 @@ const FLASH_SECS: f64 = 1.2;
 /// How long an error / status line stays [s].
 const MSG_SECS: f64 = 6.0;
 const WIDTH: f32 = 384.0;
-/// Space kept free at the top (FPS line, MCP badge) and bottom (g-g / tyre panel).
+/// Space kept free at the top (FPS line, MCP badge) and bottom (the clock and the
+/// inclinometer: 16 + 180 + 2 x 10 px, and a little air).
 const TOP: f32 = 46.0;
-const BOTTOM: f32 = 214.0;
+const BOTTOM: f32 = 224.0;
 
 pub struct DrawerPlugin;
 
@@ -1119,8 +1120,9 @@ fn car_row(ui: &mut egui::Ui, model: &mut DrawerModel, sim: &mut Sim, persist: b
 }
 
 /// Graphics quality: auto or a fixed preset (see `quality`).
-/// The time-of-day row's line: the shown and the real time, and the shown day's sunrise
-/// and sunset at the scene (Rome time).
+/// The time-of-day row's line: the shown and the real time (the shown date too when the
+/// HUD's clock has moved it off today), and the shown day's sunrise and sunset at the scene
+/// (Rome time).
 pub fn sky_text(shown: f64, real: f64, place: &crate::sky::Place) -> String {
     use crate::solar::{local_hm, rise_set};
     let hm = |t: f64| {
@@ -1131,10 +1133,16 @@ pub fn sky_text(shown: f64, real: f64, place: &crate::sky::Place) -> String {
     // day.)
     let (day, ..) = local_hm(shown);
     let (rise, set) = rise_set(day as f64 * 86_400.0, place.lat, place.lon);
+    let date = if day != local_hm(real).0 {
+        let (d, y) = crate::instruments::date_words(day);
+        format!("{d} {y} ")
+    } else {
+        String::new()
+    };
     // (sunrise and sunset to the nearest minute, as the almanacs give them)
     let or_none = |t: Option<f64>| t.map(|t| hm(t + 30.0)).unwrap_or_else(|| "none".into());
     format!(
-        "shown {} (real {}) · sunrise {} · sunset {}",
+        "shown {date}{} (real {}) · sunrise {} · sunset {}",
         hm(shown),
         hm(real),
         or_none(rise),
@@ -1171,8 +1179,8 @@ fn sky_row(ui: &mut egui::Ui, clock: &mut crate::sky_clock::SkyClock, place: &cr
             clock.set_shift((h * 60.0).round() as i32);
         }
         ui.label(shift_label(clock.shift_min));
-        if ui.button("now").clicked() {
-            clock.set_shift(0);
+        if ui.button("now").on_hover_text("back to the computer's clock and date").clicked() {
+            clock.reset();
         }
     });
     if clock.fixed.is_some() {
@@ -2027,6 +2035,16 @@ fn centred_bar(ui: &mut egui::Ui, v: f32, width: f32) {
     );
 }
 
+/// A bar filled from the left to `share` (0..1).
+fn share_bar(ui: &mut egui::Ui, share: f32, width: f32, colour: egui::Color32) {
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(width.max(20.0), 12.0), egui::Sense::hover());
+    let p = ui.painter();
+    p.rect_filled(rect, 3.0, egui::Color32::from_gray(30));
+    let mut r = rect;
+    r.set_right(rect.left() + rect.width() * share.clamp(0.0, 1.0));
+    p.rect_filled(r, 3.0, colour);
+}
+
 fn ffb_section(ui: &mut egui::Ui, w: &mut WheelState, ffb: &mut crate::ffb::FfbRes, now: f64) {
     let small = |t: &str| egui::RichText::new(t.to_string()).size(12.0);
     ui.add_space(6.0);
@@ -2053,7 +2071,10 @@ fn ffb_section(ui: &mut egui::Ui, w: &mut WheelState, ffb: &mut crate::ffb::FfbR
     ui.horizontal(|ui| {
         if ui
             .add(egui::Button::new(small("Test direction")).fill(WIDGET))
-            .on_hover_text("Plays a small pull LEFT, then RIGHT (0.3 s each, 20 %)")
+            .on_hover_text(format!(
+                "Pulls the wheel LEFT, then RIGHT ({}). A free rim turns some 40 degrees each way.",
+                crate::ffb::test_words()
+            ))
             .clicked()
         {
             ffb.play_test();
@@ -2065,7 +2086,10 @@ fn ffb_section(ui: &mut egui::Ui, w: &mut WheelState, ffb: &mut crate::ffb::FfbR
         .on_disabled_hover_text("Run the direction test and confirm it first");
         ui.checkbox(&mut s.invert, small("invert"));
     });
-    if ffb.awaiting_confirm {
+    if ffb.awaiting_confirm && ffb.test_running() {
+        ui.label(small("Testing: a pull LEFT, then a pull RIGHT ...").color(YELLOW));
+        ui.ctx().request_repaint();
+    } else if ffb.awaiting_confirm {
         ui.label(small("Did the wheel pull LEFT, then RIGHT?").color(YELLOW));
         ui.horizontal(|ui| {
             if ui
@@ -2102,36 +2126,170 @@ fn ffb_section(ui: &mut egui::Ui, w: &mut WheelState, ffb: &mut crate::ffb::FfbR
         ui.label(small("Off until the direction test is confirmed.").color(DIM));
     }
     ui.spacing_mut().slider_width = 150.0;
+    let peak = ffb.status.peak_nm;
+    // (Every slider here clamps and rounds only what is edited: a saved value the slider
+    // would show rounded stays as it is, and is not saved again by just being drawn.)
+    let edits = egui::SliderClamping::Edits;
     ui.add(
-        egui::Slider::new(&mut s.strength, 0.0..=1.0)
-            .step_by(0.05)
-            .fixed_decimals(2)
+        egui::Slider::new(&mut s.strength, 0.0..=crate::ffb::STRENGTH_MAX)
+            .logarithmic(true)
+            .smallest_positive(0.005)
+            .clamping(edits)
+            .min_decimals(3)
+            .max_decimals(4)
             .text(small("strength")),
     )
-    .on_hover_text("Overall force, 0-100 %");
-    ui.add(egui::Slider::new(&mut s.gain, 0.05..=1.0).step_by(0.01).fixed_decimals(2).text(small("torque gain")))
-        .on_hover_text("Motor force = steering torque [Nm] x gain / 2.1 Nm, then a soft clip. The car's steering torque is several Nm; the G29 gives 2.1.");
+    .on_hover_text(format!(
+        "The car's steering-column torque, scaled for this wheel: motor force = torque x strength / \
+         {peak} Nm (the wheel's peak torque). 1.00 is the car's torque 1:1, as far as the wheel can \
+         give it; lower values fit the car's larger torques into the wheel's range."
+    ));
     ui.add(
-        egui::Slider::new(&mut s.damping, 0.0..=0.3)
-            .step_by(0.01)
-            .fixed_decimals(2)
+        egui::Slider::new(&mut s.limit, crate::ffb::LIMIT_MIN..=crate::ffb::LIMIT_MAX)
+            .clamping(edits)
+            .min_decimals(2)
+            .max_decimals(3)
+            .text(small("force limit")),
+    )
+    .on_hover_text(format!(
+        "The most the wheel is ever asked for while driving, as a fraction of its motor. The soft \
+         limit starts at {:.0} % of it and approaches it smoothly. (Aids and damping come on top, \
+         under the {:.0} % cap.)",
+        crate::ffb::SOFT_KNEE * 100.0,
+        crate::ffb::HARD_CAP * 100.0
+    ));
+    let scale = if s.strength > 0.0 && peak > 0.0 {
+        format!(
+            "1 Nm at the car = {:.1} % of the motor; soft limit from {:.0} Nm, limit {:.0} %",
+            100.0 * s.strength / peak,
+            crate::ffb::SOFT_KNEE * s.limit * peak / s.strength,
+            100.0 * s.limit
+        )
+    } else {
+        "strength 0: no steering force".into()
+    };
+    ui.label(small(&scale).color(DIM));
+    ui.horizontal(|ui| {
+        let warn = ffb.clip_share > crate::ffb::CLIP_WARN;
+        let colour = if warn { YELLOW } else { DIM };
+        let hover = format!(
+            "Share of the last {:.0} s in which the car asked for more than the wheel's linear range \
+             ({:.0} % of the motor, {:.0} % of the force limit), so the soft limit was shaping the \
+             force and detail was lost. A little in hard corners is normal; if it stays high, lower \
+             the strength or raise the force limit.",
+            crate::ffb::CLIP_WINDOW_S,
+            crate::ffb::SOFT_KNEE * s.limit * 100.0,
+            crate::ffb::SOFT_KNEE * 100.0
+        );
+        ui.label(small("clipping").color(DIM)).on_hover_text(&hover);
+        share_bar(
+            ui,
+            ffb.clip_share,
+            ui.available_width() - 150.0,
+            if warn { YELLOW } else { ACCENT },
+        );
+        ui.label(
+            small(&format!(
+                "{:>3.0} % of the last {:.0} s",
+                ffb.clip_share * 100.0,
+                crate::ffb::CLIP_WINDOW_S
+            ))
+            .color(colour)
+            .monospace(),
+        )
+        .on_hover_text(format!(
+            "{hover}\nNow the car asks for {:+.2} of the motor.",
+            ffb.demand
+        ));
+    });
+    ui.label(
+        egui::RichText::new("Shaping")
+            .size(12.0)
+            .strong()
+            .color(DIM),
+    );
+    ui.label(
+        small(&format!(
+            "soft limit: linear to {:.0} % of the force limit, then easing towards it; cap {:.0} %",
+            crate::ffb::SOFT_KNEE * 100.0,
+            crate::ffb::HARD_CAP * 100.0
+        ))
+        .color(DIM),
+    )
+    .on_hover_text(
+        "Fixed shape. Forces above the knee are compressed smoothly rather than cut flat, so a \
+         change near the limit can still be felt. The cap is the most ever sent, aids included.",
+    );
+    ui.add(
+        egui::Slider::new(&mut s.damping, 0.0..=crate::ffb::DAMPING_MAX)
+            .clamping(edits)
+            .min_decimals(3)
+            .max_decimals(4)
             .text(small("damping")),
     )
-    .on_hover_text("Resists fast wheel movement");
+    .on_hover_text(
+        "Resists fast wheel movement: a force against the wheel's speed, in motor fraction per rad/s. \
+         It stands in for the friction of a real steering column, which the steering model lacks.",
+    );
     ui.add(
-        egui::Slider::new(&mut s.min_force, 0.0..=0.2)
-            .step_by(0.01)
-            .fixed_decimals(2)
+        egui::Slider::new(&mut s.min_force, 0.0..=crate::ffb::MIN_FORCE_MAX)
+            .clamping(edits)
+            .min_decimals(2)
+            .max_decimals(3)
             .text(small("min force")),
     )
-    .on_hover_text("Motor deadband compensation");
-    ui.add(egui::Slider::new(&mut s.slide_rumble, 0.0..=crate::ffb::RUMBLE_MAX).step_by(0.01).fixed_decimals(2).text(small("slide rumble")))
-        .on_hover_text(
-            "Vibration (25-35 Hz) added to the steering force while the REAR tyres slide: mean rear slip angle over 7 deg, \
-             or rear wheelspin / lock-up over 25 % slip. Grows with the slide up to this amplitude (fraction of full motor \
-             force). It stands in for what a real driver feels through the seat; it is not a steering force and does not \
-             change the car. 0 = off.",
+    .on_hover_text(
+        "Lifts small forces past the motor's deadband, where a geared wheel would give nothing. \
+         0 = off.",
+    );
+    ui.label(
+        small(&format!(
+            "slew limit {:.0} full scales / s; steering torque filtered at {:.0} Hz",
+            crate::ffb::SLEW,
+            crate::sim::FFB_CUTOFF_HZ
+        ))
+        .color(DIM),
+    )
+    .on_hover_text(
+        "Fixed. The force changes at most this fast (no knocks from a sudden change), and the \
+         car's torque is smoothed above 35 Hz, where the physics' steps would be felt as buzz.",
+    );
+    ui.label(
+        egui::RichText::new("Aids (not physics)")
+            .size(12.0)
+            .strong()
+            .color(DIM),
+    );
+    ui.horizontal(|ui| {
+        ui.checkbox(&mut s.centring_on, small("standstill centring"))
+            .on_hover_text(
+                "Aid: standstill centring (the tyre model gives no usable torque below walking \
+                 pace). A gentle spring with friction that fades out by 3 m/s.",
+            );
+        ui.add_enabled(
+            s.centring_on,
+            egui::Slider::new(&mut s.centring, 0.0..=crate::ffb::CENTRING_MAX)
+                .clamping(edits)
+                .min_decimals(2)
+                .max_decimals(3),
+        )
+        .on_hover_text("Spring at full lock, fraction of the motor.");
+    });
+    ui.horizontal(|ui| {
+        ui.checkbox(&mut s.rumble_on, small("slide rumble")).on_hover_text(
+            "Aid: a vibration (25-35 Hz) added while the REAR tyres slide: mean rear slip angle over \
+             7 deg, or rear wheelspin / lock-up over 25 % slip. It stands in for what a real driver \
+             feels through the seat; it is not a steering force and does not change the car.",
         );
+        ui.add_enabled(
+            s.rumble_on,
+            egui::Slider::new(&mut s.slide_rumble, 0.0..=crate::ffb::RUMBLE_MAX)
+                .clamping(edits)
+                .min_decimals(2)
+                .max_decimals(3),
+        )
+        .on_hover_text("Peak amplitude, fraction of the motor; grows with the slide up to this.");
+    });
     ui.horizontal(|ui| {
         ui.label(small(if ffb.status.testing { "test" } else { "force" }).color(DIM));
         centred_bar(ui, ffb.status.force, ui.available_width() - 60.0);
@@ -2180,6 +2338,13 @@ mod sky_tests {
             ),
             "shown 16:46 (real 14:46) · sunrise 07:13 · sunset 16:45"
         );
+        // Moved to another day by the HUD's clock: the shown date is named.
+        assert!(sky_text(
+            unix_from_local(2027, 6, 21, 14, 46),
+            unix_from_local(2026, 12, 17, 14, 46),
+            &place
+        )
+        .starts_with("shown 21 JUN 2027 14:46 (real 14:46)"));
         assert_eq!(shift_label(120), "+2:00 h");
         assert_eq!(shift_label(-45), "-0:45 h");
         assert_eq!(shift_label(0), "0:00 h");
@@ -2526,5 +2691,48 @@ mod tests {
             "own load does not flash"
         );
         let _ = std::fs::remove_dir_all(&m.setups_dir);
+    }
+}
+
+#[cfg(test)]
+mod ffb_section_tests {
+    use super::*;
+
+    /// Drawing the Controller tab's force-feedback section changes nothing that was not
+    /// edited: unusual saved values stay to the bit and nothing is marked to be saved.
+    #[test]
+    fn drawing_does_not_rewrite_the_settings() {
+        // (A file that does not exist: nothing is read, and nothing is written by drawing.)
+        let mut w = WheelState::load(std::env::temp_dir().join("m7-ffb-section-test-none.json"));
+        let saved = crate::ffb::FfbSettings {
+            enabled: true,
+            confirmed: true,
+            strength: 0.0164,
+            limit: 0.437,
+            damping: 0.0165,
+            min_force: 0.0137,
+            centring: 0.084,
+            slide_rumble: 0.1234,
+            ..Default::default()
+        };
+        let zero = crate::ffb::FfbSettings {
+            strength: 0.0,
+            ..saved
+        };
+        for s in [saved, zero] {
+            w.ffb.insert("demo".into(), s);
+            let mut res = crate::ffb::FfbRes::default();
+            res.demo = true;
+            res.status.device = Some(("demo".into(), "Demo FFB wheel".into()));
+            res.status.peak_nm = crate::ffb::G29_PEAK_NM;
+            let ctx = egui::Context::default();
+            for _ in 0..3 {
+                let _ = ctx.run_ui(egui::RawInput::default(), |ui| {
+                    ffb_section(ui, &mut w, &mut res, 0.0);
+                });
+            }
+            assert_eq!(w.ffb["demo"], s);
+            assert!(w.dirty_at.is_none(), "nothing to save");
+        }
     }
 }

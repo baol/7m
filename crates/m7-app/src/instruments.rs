@@ -1,0 +1,684 @@
+//! The HUD's bottom-right pair of dials, drawn as the speedometer and the rev counter are
+//! (black face, light rim, white figures, orange pointers): a clock with the sky's time and
+//! date (`sky_clock`), set in place with the mouse, and an inclinometer, a ball whose
+//! horizon shows the car's pitch and roll.
+//!
+//! The clock: drag on its face to turn the hands (a turn is 12 hours, in the sky's
+//! 15-minute steps; past midnight the date moves with them), the wheel over the face moves
+//! 15 minutes a notch; click the date's left or right half, or the wheel over it, for a day
+//! back or on. It is Rome time, as the sky's. Not in builds with the painted sky only (the
+//! browser and the iPad), where the time has nothing to move.
+//!
+//! The inclinometer shows the body's attitude against the true vertical (the chassis pose),
+//! as a gyro horizon does: a ball or pendulum instrument settles on the apparent gravity
+//! instead, and so leans with the car's acceleration in a corner or under braking. Assumed, not taken from any instrument: the ball's
+//! scale of 1.2 px per degree of pitch, the 45-degree ends of both scales.
+
+use crate::hud::{gauge_face, ring_mark, text, DIAL, DIM, FACE, NEEDLE, WHITE};
+use crate::sky_clock::{now_unix, SkyClock, SHIFT_STEP_MIN};
+use bevy::input::mouse::{AccumulatedMouseScroll, MouseScrollUnit};
+use bevy::prelude::*;
+use bevy::ui::UiGlobalTransform;
+
+pub struct InstrumentsPlugin;
+
+impl Plugin for InstrumentsPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(Update, clock_input.before(crate::Stage::Camera))
+            .add_systems(
+                Update,
+                (update_clock, update_incline).in_set(crate::Stage::Hud),
+            );
+    }
+}
+
+/// The face's inside radius [px] (the rim is 3 px).
+const R: f32 = (DIAL - 6.0) * 0.5;
+/// The inclinometer ball's radius [px].
+const BALL_R: f32 = 62.0;
+/// The ball's pitch scale [px per degree] (an estimate: 40 degrees reach near its edge).
+const PX_PER_DEG: f32 = 1.2;
+/// The ends of the pitch and roll scales [deg].
+const SCALE_END_DEG: f32 = 45.0;
+/// The ball's upper and lower halves.
+const SKY: Color = Color::srgb(0.13, 0.19, 0.27);
+const GROUND: Color = Color::srgb(0.17, 0.13, 0.10);
+
+#[derive(Component)]
+struct ClockFace;
+#[derive(Component)]
+struct HourHand;
+#[derive(Component)]
+struct MinuteHand;
+#[derive(Component)]
+struct SecondHand;
+/// The date above the hub ("21 DEC"); its two halves step the day.
+#[derive(Component)]
+struct DateText;
+#[derive(Component)]
+struct YearText;
+/// The ball's turn (roll).
+#[derive(Component)]
+struct BallRoll;
+/// The ball's strip, moved up and down (pitch).
+#[derive(Component)]
+struct BallPitch;
+/// The roll marks on the bezel, turned with the horizon.
+#[derive(Component)]
+struct RollMarks;
+
+/// Both dials, in the panel `p`; the clock only where the real sky is drawn
+/// (`sky::supported`).
+pub fn spawn(p: &mut ChildSpawnerCommands, ball_mask: &Handle<Image>) {
+    if crate::sky::supported() {
+        spawn_clock(p);
+    }
+    spawn_incline(p, ball_mask);
+}
+
+/// A hand from the hub: `len` towards the turned end, `tail` behind the hub, in a
+/// face-sized node turned by its `UiTransform` (clockwise from 12).
+fn hand(
+    d: &mut ChildSpawnerCommands,
+    len: f32,
+    tail: f32,
+    width: f32,
+    colour: Color,
+    marker: impl Component,
+) {
+    d.spawn((
+        Node {
+            position_type: PositionType::Absolute,
+            left: px(0),
+            top: px(0),
+            width: percent(100),
+            height: percent(100),
+            ..default()
+        },
+        UiTransform::default(),
+        marker,
+    ))
+    .with_children(|h| {
+        h.spawn((
+            Node {
+                position_type: PositionType::Absolute,
+                left: px(R - width * 0.5),
+                top: px(R - len),
+                width: px(width),
+                height: px(len + tail),
+                border_radius: BorderRadius::all(px(width * 0.5)),
+                ..default()
+            },
+            BackgroundColor(colour),
+        ));
+    });
+}
+
+fn spawn_clock(p: &mut ChildSpawnerCommands) {
+    let mut face = gauge_face(p);
+    face.insert(ClockFace);
+    face.with_children(|d| {
+        // The minute track: 60 marks, the hours longer.
+        for k in 0..60 {
+            let hour = k % 5 == 0;
+            ring_mark(
+                d,
+                90.0 + 6.0 * k as f32,
+                if hour { R - 12.0 } else { R - 7.0 },
+                R - 2.0,
+                if hour { 3.0 } else { 1.5 },
+                WHITE,
+            );
+        }
+        // The twelve hours.
+        for h in 1..=12 {
+            let label = h.to_string();
+            let a = (90.0 + 30.0 * h as f32).to_radians();
+            let (x, y) = (R - 62.0 * a.cos(), R - 62.0 * a.sin());
+            let w = 8.4 * label.len() as f32;
+            d.spawn((
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: px(x - w * 0.5),
+                    top: px(y - 9.0),
+                    ..default()
+                },
+                text(&label, 14.0, WHITE),
+            ));
+        }
+        // The date above the hub, where the other dials have their unit, and the year
+        // under it, where they have their figures.
+        for (top, size, colour, year) in [(50.0, 13.0, WHITE, false), (108.0, 11.0, DIM, true)] {
+            d.spawn(Node {
+                position_type: PositionType::Absolute,
+                top: px(top),
+                width: percent(100),
+                justify_content: JustifyContent::Center,
+                ..default()
+            })
+            .with_children(|t| {
+                let mut e = t.spawn(text("", size, colour));
+                if year {
+                    e.insert(YearText);
+                } else {
+                    e.insert(DateText);
+                }
+            });
+        }
+        hand(d, 42.0, 10.0, 5.0, WHITE, HourHand);
+        hand(d, 66.0, 12.0, 3.0, WHITE, MinuteHand);
+        hand(d, 72.0, 18.0, 1.5, NEEDLE, SecondHand);
+        // The hub.
+        d.spawn((
+            Node {
+                position_type: PositionType::Absolute,
+                left: px(R - 5.0),
+                top: px(R - 5.0),
+                width: px(10),
+                height: px(10),
+                border_radius: BorderRadius::MAX,
+                ..default()
+            },
+            BackgroundColor(NEEDLE),
+        ));
+    });
+}
+
+fn spawn_incline(p: &mut ChildSpawnerCommands, ball_mask: &Handle<Image>) {
+    let mut face = gauge_face(p);
+    face.with_children(|d| {
+        // The ball, clipped to its square; the mask rounds it.
+        d.spawn(Node {
+            position_type: PositionType::Absolute,
+            left: px(R - BALL_R),
+            top: px(R - BALL_R),
+            width: px(2.0 * BALL_R),
+            height: px(2.0 * BALL_R),
+            overflow: Overflow::clip(),
+            ..default()
+        })
+        .with_children(|b| {
+            let side = 4.0 * BALL_R;
+            b.spawn((
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: px(BALL_R - side * 0.5),
+                    top: px(BALL_R - side * 0.5),
+                    width: px(side),
+                    height: px(side),
+                    ..default()
+                },
+                UiTransform::default(),
+                BallRoll,
+            ))
+            .with_children(|r| spawn_ball_strip(r, side));
+        });
+        d.spawn((
+            Node {
+                position_type: PositionType::Absolute,
+                left: px(0),
+                top: px(0),
+                width: px(2.0 * R),
+                height: px(2.0 * R),
+                ..default()
+            },
+            ImageNode::new(ball_mask.clone()),
+        ));
+        // The roll scale on the bezel, at 9 and 3 o'clock: every 5 degrees, longer every 10.
+        let mut a = -SCALE_END_DEG;
+        while a <= SCALE_END_DEG + 0.1 {
+            let major = (a / 10.0).round() * 10.0 == a;
+            for base in [0.0, 180.0] {
+                ring_mark(
+                    d,
+                    base + a,
+                    BALL_R + 2.0,
+                    BALL_R + if major { 11.0 } else { 7.0 },
+                    if major { 2.5 } else { 1.5 },
+                    WHITE,
+                );
+            }
+            a += 5.0;
+        }
+        // Its figures, outside the marks.
+        for v in [20.0_f32, 40.0] {
+            for base in [0.0_f32, 180.0] {
+                for sign in [-1.0_f32, 1.0] {
+                    let ang = (base + sign * v).to_radians();
+                    let r = BALL_R + 18.0;
+                    let (x, y) = (R - r * ang.cos(), R - r * ang.sin());
+                    d.spawn((
+                        Node {
+                            position_type: PositionType::Absolute,
+                            left: px(x - 7.0),
+                            top: px(y - 6.0),
+                            ..default()
+                        },
+                        text(&format!("{v:.0}"), 10.0, DIM),
+                    ));
+                }
+            }
+        }
+        // The roll marks, the horizon's two ends on the bezel.
+        d.spawn((
+            Node {
+                position_type: PositionType::Absolute,
+                left: px(0),
+                top: px(0),
+                width: percent(100),
+                height: percent(100),
+                ..default()
+            },
+            UiTransform::default(),
+            RollMarks,
+        ))
+        .with_children(|m| {
+            ring_mark(m, 0.0, BALL_R - 4.0, BALL_R + 9.0, 3.0, NEEDLE);
+            ring_mark(m, 180.0, BALL_R - 4.0, BALL_R + 9.0, 3.0, NEEDLE);
+        });
+        // The fixed index: two short arms and a dot.
+        for (left, w) in [(R - 30.0, 20.0), (R + 10.0, 20.0)] {
+            d.spawn((
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: px(left),
+                    top: px(R - 1.5),
+                    width: px(w),
+                    height: px(3),
+                    ..default()
+                },
+                BackgroundColor(NEEDLE),
+            ));
+        }
+        d.spawn((
+            Node {
+                position_type: PositionType::Absolute,
+                left: px(R - 3.0),
+                top: px(R - 3.0),
+                width: px(6),
+                height: px(6),
+                border_radius: BorderRadius::MAX,
+                ..default()
+            },
+            BackgroundColor(NEEDLE),
+        ));
+    });
+}
+
+/// The ball's face: the upper and lower halves, the horizon and the pitch ladder (every
+/// 10 degrees, figured at 20 and 40), in a strip as wide as the turned square.
+fn spawn_ball_strip(r: &mut ChildSpawnerCommands, side: f32) {
+    let h = 2.0 * (BALL_R + SCALE_END_DEG * PX_PER_DEG) + 8.0;
+    let mid = h * 0.5;
+    r.spawn((
+        Node {
+            position_type: PositionType::Absolute,
+            left: px(0),
+            top: px(side * 0.5 - mid),
+            width: percent(100),
+            height: px(h),
+            ..default()
+        },
+        BallPitch,
+    ))
+    .with_children(|s| {
+        for (top, colour) in [(0.0, SKY), (mid, GROUND)] {
+            s.spawn((
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: px(0),
+                    top: px(top),
+                    width: percent(100),
+                    height: px(mid),
+                    ..default()
+                },
+                BackgroundColor(colour),
+            ));
+        }
+        s.spawn((
+            Node {
+                position_type: PositionType::Absolute,
+                left: px(0),
+                top: px(mid - 1.0),
+                width: percent(100),
+                height: px(2),
+                ..default()
+            },
+            BackgroundColor(WHITE),
+        ));
+        for deg in [10.0_f32, 20.0, 30.0, 40.0] {
+            let w = if deg % 20.0 == 0.0 { 36.0 } else { 20.0 };
+            for sign in [-1.0_f32, 1.0] {
+                let y = mid + sign * deg * PX_PER_DEG;
+                s.spawn((
+                    Node {
+                        position_type: PositionType::Absolute,
+                        left: px(side * 0.5 - w * 0.5),
+                        top: px(y - 0.75),
+                        width: px(w),
+                        height: px(1.5),
+                        ..default()
+                    },
+                    BackgroundColor(WHITE),
+                ));
+                if deg % 20.0 == 0.0 {
+                    s.spawn((
+                        Node {
+                            position_type: PositionType::Absolute,
+                            left: px(side * 0.5 + w * 0.5 + 3.0),
+                            top: px(y - 6.0),
+                            ..default()
+                        },
+                        text(&format!("{deg:.0}"), 9.0, WHITE),
+                    ));
+                }
+            }
+        }
+    });
+}
+
+/// The ball's mask: the face's colour from the ball's edge out to the face's, clear inside
+/// and outside (smoothed over a pixel), so the square ball shows round.
+pub fn ball_mask_image() -> Image {
+    let n = (2.0 * R) as usize;
+    let c = FACE.to_srgba();
+    let rgb = [c.red, c.green, c.blue].map(|v| (v * 255.0).round() as u8);
+    let mut data = vec![0u8; n * n * 4];
+    for y in 0..n {
+        for x in 0..n {
+            let (dx, dy) = (x as f32 + 0.5 - R, y as f32 + 0.5 - R);
+            let d = (dx * dx + dy * dy).sqrt();
+            let a = ((d - BALL_R + 0.5).clamp(0.0, 1.0)) * ((R + 0.5 - d).clamp(0.0, 1.0));
+            let i = (y * n + x) * 4;
+            data[i..i + 3].copy_from_slice(&rgb);
+            data[i + 3] = (a * 255.0).round() as u8;
+        }
+    }
+    Image::new(
+        bevy::render::render_resource::Extent3d {
+            width: n as u32,
+            height: n as u32,
+            depth_or_array_layers: 1,
+        },
+        bevy::render::render_resource::TextureDimension::D2,
+        data,
+        bevy::render::render_resource::TextureFormat::Rgba8UnormSrgb,
+        bevy::asset::RenderAssetUsages::RENDER_WORLD,
+    )
+}
+
+/// The hands' turns [deg clockwise from 12]: hour, minute, second (a sweep), from a Rome
+/// clock time.
+pub fn hand_angles(h: u32, m: u32, s: f64) -> (f32, f32, f32) {
+    let s = s as f32;
+    let m = m as f32 + s / 60.0;
+    ((h % 12) as f32 * 30.0 + m * 0.5, m * 6.0, s * 6.0)
+}
+
+/// The date above the hub ("21 DEC") and the year, for a day number (days since
+/// 1970; the HUD font is ASCII).
+pub fn date_words(day: i64) -> (String, String) {
+    const MO: [&str; 12] = [
+        "JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC",
+    ];
+    let (y, m, d) = crate::solar::civil_from_days(day);
+    (format!("{d} {}", MO[m as usize - 1]), y.to_string())
+}
+
+fn update_clock(
+    clock: Option<Res<SkyClock>>,
+    mut hands: ParamSet<(
+        Query<&mut UiTransform, With<HourHand>>,
+        Query<&mut UiTransform, With<MinuteHand>>,
+        Query<&mut UiTransform, With<SecondHand>>,
+    )>,
+    mut date: Query<&mut Text, (With<DateText>, Without<YearText>)>,
+    mut year: Query<&mut Text, (With<YearText>, Without<DateText>)>,
+) {
+    let _t = crate::bench::timer(crate::bench::Slot::Hud);
+    let Some(clock) = clock else { return };
+    if date.is_empty() {
+        return;
+    }
+    let t = clock.shown(now_unix());
+    let (day, h, m) = crate::solar::local_hm(t);
+    let (ah, am, as_) = hand_angles(h, m, t.rem_euclid(60.0));
+    fn turn<'a>(q: impl Iterator<Item = Mut<'a, UiTransform>>, a: f32) {
+        let r = Rot2::degrees(a);
+        for mut tr in q {
+            if tr.rotation != r {
+                tr.rotation = r;
+            }
+        }
+    }
+    turn(hands.p0().iter_mut(), ah);
+    turn(hands.p1().iter_mut(), am);
+    turn(hands.p2().iter_mut(), as_);
+    let (d, y) = date_words(day);
+    for mut x in &mut date {
+        if x.0 != d {
+            x.0 = d.clone();
+        }
+    }
+    for mut x in &mut year {
+        if x.0 != y {
+            x.0 = y.clone();
+        }
+    }
+}
+
+/// The body's roll (right side down positive) and pitch (nose up positive) [deg] from its
+/// turn (the chassis' x forward, y up, z right).
+pub fn roll_pitch_deg(q: Quat) -> (f32, f32) {
+    let fwd = q * Vec3::X;
+    let right = q * Vec3::Z;
+    (
+        (-right.y).clamp(-1.0, 1.0).asin().to_degrees(),
+        fwd.y.clamp(-1.0, 1.0).asin().to_degrees(),
+    )
+}
+
+fn update_incline(
+    sim: Res<crate::SimRes>,
+    rewind: Res<crate::telemetry::Rewind>,
+    mut q: ParamSet<(
+        Query<&mut UiTransform, With<BallRoll>>,
+        Query<&mut UiTransform, With<RollMarks>>,
+        Query<&mut UiTransform, With<BallPitch>>,
+    )>,
+) {
+    let _t = crate::bench::timer(crate::bench::Slot::Hud);
+    let (car, _) = crate::camera::shown_car(&sim.0, &rewind);
+    let (roll, pitch) = roll_pitch_deg(car.rotation);
+    // The horizon stays level as the car rolls: on the screen it turns the other way (the
+    // UI's turns are clockwise); nose up, it sinks.
+    let r = Rot2::degrees(-roll.clamp(-SCALE_END_DEG - 5.0, SCALE_END_DEG + 5.0));
+    for mut tr in &mut q.p0() {
+        if tr.rotation != r {
+            tr.rotation = r;
+        }
+    }
+    for mut tr in &mut q.p1() {
+        if tr.rotation != r {
+            tr.rotation = r;
+        }
+    }
+    let dy = pitch.clamp(-SCALE_END_DEG, SCALE_END_DEG) * PX_PER_DEG;
+    for mut tr in &mut q.p2() {
+        let t = Val2::px(0.0, dy);
+        if tr.translation != t {
+            tr.translation = t;
+        }
+    }
+}
+
+/// The clock's drag and wheel (`ClockDrag::turn`), and the date's clicks.
+#[derive(Default)]
+struct ClockDrag {
+    /// The pointer's last angle round the hub [deg clockwise from 12], while dragging.
+    last: Option<f32>,
+    /// Minutes turned and not yet stepped.
+    acc: f32,
+    /// Wheel notches not yet stepped.
+    wheel: f32,
+    /// A button went down off the clock: the mouse is the view's (an orbit) until released.
+    pressed_elsewhere: bool,
+}
+
+/// The pointer's angle round a centre [deg clockwise from 12] (screen y down).
+pub fn pointer_angle(at: Vec2, centre: Vec2) -> f32 {
+    let d = at - centre;
+    d.x.atan2(-d.y).to_degrees()
+}
+
+/// Minutes for a turn of the pointer from `from` to `to` [deg] (a whole turn is 12 h),
+/// the short way round.
+pub fn drag_minutes(from: f32, to: f32) -> f32 {
+    let d = (to - from + 540.0).rem_euclid(360.0) - 180.0;
+    d * 2.0
+}
+
+#[allow(clippy::too_many_arguments)]
+fn clock_input(
+    windows: Query<&Window, With<bevy::window::PrimaryWindow>>,
+    buttons: Res<ButtonInput<MouseButton>>,
+    scroll: Res<AccumulatedMouseScroll>,
+    face: Query<(&ComputedNode, &UiGlobalTransform, &InheritedVisibility), With<ClockFace>>,
+    date: Query<(&ComputedNode, &UiGlobalTransform), With<DateText>>,
+    clock: Option<ResMut<SkyClock>>,
+    flags: Res<crate::UiFlags>,
+    mut cap: ResMut<crate::UiCapture>,
+    offscreen: Option<Res<crate::camera::OffscreenTarget>>,
+    mut st: Local<ClockDrag>,
+) {
+    let Some(mut clock) = clock else { return };
+    let held = buttons.pressed(MouseButton::Left);
+    if !held && st.last.is_some() {
+        // A drag ends: its time is saved once.
+        clock.hold_saves(false);
+    }
+    if !held {
+        st.last = None;
+        st.acc = 0.0;
+    }
+    if !buttons.any_pressed([MouseButton::Left, MouseButton::Right]) {
+        st.pressed_elsewhere = false;
+    }
+    // (Under the globe or in note mode, everything else holds still and owns the mouse; a
+    // hidden or unplaced face, as on the touch layer, takes nothing.)
+    let (Ok(window), Ok((node, tr, seen))) = (windows.single(), face.single()) else {
+        return;
+    };
+    if offscreen.is_some() || flags.frozen || !seen.get() || node.size().x <= 0.0 {
+        if st.last.take().is_some() {
+            clock.hold_saves(false);
+        }
+        return;
+    }
+    let Some(at) = window.cursor_position().map(|p| p * window.scale_factor()) else {
+        return;
+    };
+    // (In physical pixels, as the UI's layout.)
+    let centre = tr.translation;
+    let over = at.distance(centre) <= node.size().x * 0.5;
+    if buttons.any_just_pressed([MouseButton::Left, MouseButton::Right]) && !over {
+        // A drag begun on the view (an orbit) keeps the mouse while it crosses the clock.
+        st.pressed_elsewhere = true;
+    }
+    if st.last.is_none() && (!over || cap.pointer || st.pressed_elsewhere) {
+        st.wheel = 0.0;
+        return;
+    }
+    // The camera leaves the pointer to the clock while it is over it or turning it.
+    cap.pointer = true;
+    let on_date = date.single().is_ok_and(|(n, t)| {
+        let half = n.size() * 0.5 + Vec2::new(12.0, 4.0) * window.scale_factor();
+        let d = (at - t.translation).abs();
+        d.x <= half.x && d.y <= half.y
+    });
+    let date_x = date
+        .single()
+        .map(|(_, t)| t.translation.x)
+        .unwrap_or(centre.x);
+    if buttons.just_pressed(MouseButton::Left) {
+        if on_date {
+            clock.step_day(if at.x < date_x { -1 } else { 1 });
+        } else {
+            st.last = Some(pointer_angle(at, centre));
+            clock.hold_saves(true);
+        }
+    }
+    if let Some(last) = st.last {
+        let now = pointer_angle(at, centre);
+        st.acc += drag_minutes(last, now);
+        st.last = Some(now);
+        let step = SHIFT_STEP_MIN as f32;
+        let n = (st.acc / step).trunc();
+        if n != 0.0 {
+            clock.nudge(n as i32 * SHIFT_STEP_MIN);
+            st.acc -= n * step;
+        }
+    }
+    st.wheel += match scroll.unit {
+        MouseScrollUnit::Line => scroll.delta.y,
+        MouseScrollUnit::Pixel => scroll.delta.y / 40.0,
+    };
+    let n = st.wheel.trunc();
+    if n != 0.0 {
+        st.wheel -= n;
+        if on_date {
+            clock.step_day(n as i32);
+        } else {
+            clock.nudge(n as i32 * SHIFT_STEP_MIN);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hands_and_date() {
+        assert_eq!(hand_angles(15, 30, 0.0), (105.0, 180.0, 0.0));
+        assert_eq!(hand_angles(0, 0, 30.0), (0.25, 3.0, 180.0));
+        // 2026-12-21 is day 20_808.
+        assert_eq!(
+            date_words(20_808),
+            ("21 DEC".to_string(), "2026".to_string())
+        );
+        assert_eq!(date_words(0).0, "1 JAN");
+    }
+
+    #[test]
+    fn drag_turns_the_short_way() {
+        let c = Vec2::ZERO;
+        assert_eq!(pointer_angle(Vec2::new(0.0, -1.0), c), 0.0);
+        assert_eq!(pointer_angle(Vec2::new(1.0, 0.0), c), 90.0);
+        // A quarter turn clockwise is three hours on; across 12 the short way.
+        assert_eq!(drag_minutes(0.0, 90.0), 180.0);
+        assert_eq!(drag_minutes(170.0, -170.0), 40.0);
+        assert_eq!(drag_minutes(-170.0, 170.0), -40.0);
+    }
+
+    #[test]
+    fn roll_and_pitch_signs() {
+        // Nose up 10 degrees: a turn about the right (z) axis, x towards y.
+        let (r, p) = roll_pitch_deg(Quat::from_rotation_z(10f32.to_radians()));
+        assert!(r.abs() < 1e-4 && (p - 10.0).abs() < 1e-4, "{r} {p}");
+        // Right side down 10 degrees: about the forward (x) axis, z towards -y.
+        let (r, p) = roll_pitch_deg(Quat::from_rotation_x(10f32.to_radians()));
+        assert!((r - 10.0).abs() < 1e-4 && p.abs() < 1e-4, "{r} {p}");
+    }
+
+    #[test]
+    fn mask_is_clear_inside_the_ball_and_outside_the_face() {
+        let img = ball_mask_image();
+        let data = img.data.as_ref().unwrap();
+        let n = (2.0 * R) as usize;
+        let alpha = |x: usize, y: usize| data[(y * n + x) * 4 + 3];
+        assert_eq!(alpha(n / 2, n / 2), 0);
+        assert_eq!(alpha(0, 0), 0);
+        assert_eq!(alpha(n / 2, 2), 255);
+    }
+}

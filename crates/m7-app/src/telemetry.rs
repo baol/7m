@@ -281,16 +281,7 @@ fn capture(
         .collect();
     let vb = pose.rotation.inverse() * v;
     let speed_h = (v.x * v.x + v.z * v.z).sqrt();
-    let beta = if (vb.x * vb.x + vb.z * vb.z).sqrt() > 1.0 {
-        let b = vb.z.atan2(vb.x.abs()).to_degrees();
-        if vb.x < 0.0 {
-            (180.0 - b.abs()) * b.signum()
-        } else {
-            b
-        }
-    } else {
-        0.0
-    };
+    let beta = body_slip_deg(vb.x, vb.z);
     let c = &sim.controls;
     let w = &t.wheels;
     let mut x = [0f32; NCH];
@@ -829,7 +820,12 @@ pub(crate) fn telemetry_ui(
     touch_menu: Option<Res<crate::touch_menu::TouchMenu>>,
     // ("Who's driving?" pauses too: no replayed-input panel under it.)
     prompt: Option<Res<crate::name_prompt::NamePrompt>>,
+    ffb: Option<Res<crate::ffb::FfbRes>>,
 ) -> Result {
+    // Force feedback on for an open wheel: its clipping share, for the header.
+    let clip = ffb
+        .filter(|f| f.status.device.is_some() && f.clip_shown)
+        .map(|f| f.clip_share);
     let pause_hint = wheel.keys.hint(crate::keymap::Action::Pause);
     let ctx = contexts.ctx_mut()?.clone();
     let screen = ctx.content_rect();
@@ -875,7 +871,16 @@ pub(crate) fn telemetry_ui(
                     .show(ui, |ui| {
                         ui.set_width(screen.width() - 16.0);
                         ui.set_height(h - 4.0);
-                        panel(ui, rw, h, &mut acts, &mut pause, &mut resume, &pause_hint);
+                        panel(
+                            ui,
+                            rw,
+                            h,
+                            &mut acts,
+                            &mut pause,
+                            &mut resume,
+                            &pause_hint,
+                            clip,
+                        );
                     });
             });
     }
@@ -942,6 +947,7 @@ pub(crate) fn telemetry_ui(
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 fn panel(
     ui: &mut egui::Ui,
     rw: &mut Rewind,
@@ -950,6 +956,7 @@ fn panel(
     pause: &mut Option<Option<f64>>,
     resume: &mut bool,
     pause_hint: &str,
+    clip: Option<f32>,
 ) {
     // Resize grip along the top edge.
     let w = ui.available_width();
@@ -1058,6 +1065,21 @@ fn panel(
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if ui.button("close (F3)").clicked() {
                 rw.panel_open = false;
+            }
+            if let Some(c) = clip {
+                let warn = c > crate::ffb::CLIP_WARN;
+                ui.label(
+                    egui::RichText::new(format!("FFB clip {:.0} %", c * 100.0))
+                        .color(if warn { C_ORANGE } else { DIM })
+                        .small()
+                        .monospace(),
+                )
+                .on_hover_text(format!(
+                    "Force feedback: share of the last {:.0} s in which the car asked for more than \
+                     the wheel's linear range (the soft limit shaped the force). If it stays high, \
+                     lower the strength or raise the force limit (setup drawer, Controller tab).",
+                    crate::ffb::CLIP_WINDOW_S
+                ));
             }
             if let Some(v) = span.and_then(|(_, t1)| {
                 rw.ring
@@ -1532,5 +1554,22 @@ mod tests {
         assert_eq!(fmt_value(&PLOTS[2].series[0], -12.34), "-12.3 deg");
         assert_eq!(fmt_value(&PLOTS[2].series[1], -0.3), "0 deg/s");
         assert_eq!(fmt_value(&PLOTS[2].series[0], -0.04), "0.0 deg");
+    }
+}
+
+/// The body slip angle [deg] from the velocity in the car's frame, `fwd` along it and
+/// `right` across it [m/s]: the angle between where the car points and where it goes,
+/// positive with the velocity to the right, wrapping at +-180 when it goes backwards; 0
+/// below 1 m/s, where it means nothing.
+pub fn body_slip_deg(fwd: f64, right: f64) -> f64 {
+    if (fwd * fwd + right * right).sqrt() > 1.0 {
+        let b = right.atan2(fwd.abs()).to_degrees();
+        if fwd < 0.0 {
+            (180.0 - b.abs()) * b.signum()
+        } else {
+            b
+        }
+    } else {
+        0.0
     }
 }

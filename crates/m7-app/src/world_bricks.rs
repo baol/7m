@@ -413,7 +413,7 @@ pub(crate) fn numbered(road: &RoadScene, f: &S2Frame) -> (RoadScene, crate::scen
     let mut scene = road.scene.clone();
     world::keyed_whole(&mut scene);
     let terrain = Arc::new(SceneTerrain::new(&scene));
-    let r = RoadScene { scene, terrain, path: road.path.clone(), modified: None };
+    let r = RoadScene { scene, terrain, path: road.path.clone(), modified: None, file: road.file };
     crate::parking::preset(&r, parked);
     let look = crate::scenery_view::Look::whole(&r.scene);
     (r, look)
@@ -1059,7 +1059,7 @@ impl Bricks {
             scene.waters = k.waters;
             let t1 = t.elapsed().as_secs_f64();
             let terrain = Arc::new(SceneTerrain::new(&scene));
-            let road = RoadScene { scene, terrain, path: PathBuf::new(), modified: None };
+            let road = RoadScene { scene, terrain, path: PathBuf::new(), modified: None, file: Default::default() };
             let t2 = t.elapsed().as_secs_f64();
             // (the parked vehicles as the brick's bake placed them, not placed again)
             crate::parking::preset(&road, full.parked.clone());
@@ -1107,7 +1107,7 @@ impl Bricks {
         scene.waters = k.waters;
         scene.panorama = self.panorama(b)?;
         let terrain = Arc::new(SceneTerrain::new(&scene));
-        Ok(RoadScene { scene, terrain, path: PathBuf::new(), modified: None })
+        Ok(RoadScene { scene, terrain, path: PathBuf::new(), modified: None, file: Default::default() })
     }
 
     /// The middle (level 11) or far (level 9) view of `c`, built from the coarse cells as
@@ -1644,7 +1644,7 @@ mod tests {
         heights.panorama = scene.panorama.clone();
         let heights = Scene::from_bytes(&heights.to_bytes()).unwrap();
         let terrain = Arc::new(SceneTerrain::new(&scene));
-        (RoadScene { scene, terrain, path: PathBuf::new(), modified: None }, heights, f)
+        (RoadScene { scene, terrain, path: PathBuf::new(), modified: None, file: Default::default() }, heights, f)
     }
 
     /// A road with its kerbed pavements drawn about 136 km from the frame's centre (the
@@ -1714,7 +1714,7 @@ mod tests {
         scene.sea_level = sea;
         let scene = Scene::from_bytes(&scene.to_bytes()).unwrap();
         let terrain = Arc::new(SceneTerrain::new(&scene));
-        RoadScene { scene, terrain, path: PathBuf::new(), modified: None }
+        RoadScene { scene, terrain, path: PathBuf::new(), modified: None, file: Default::default() }
     }
 
     /// The border report on the coast road: baked as two overlapping halves (west, then
@@ -1771,7 +1771,7 @@ mod tests {
         }
         let scene = Scene::from_bytes(&scene.to_bytes()).unwrap();
         let terrain = Arc::new(SceneTerrain::new(&scene));
-        let edited = RoadScene { scene, terrain, path: road.path.clone(), modified: None };
+        let edited = RoadScene { scene, terrain, path: road.path.clone(), modified: None, file: Default::default() };
         show(&format!("patch over {}", p.token()), &bake_road(&edited, &hs, &f, &a, Some(&[p])).unwrap());
         let _ = std::fs::remove_dir_all(&a);
     }
@@ -1885,7 +1885,7 @@ mod tests {
         h.grid.fine.map_values(|v| v + dy as f32);
         let scene = Scene::from_bytes(&scene.to_bytes()).unwrap();
         let terrain = Arc::new(SceneTerrain::new(&scene));
-        (RoadScene { scene, terrain, path: area.path.clone(), modified: None }, h)
+        (RoadScene { scene, terrain, path: area.path.clone(), modified: None, file: Default::default() }, h)
     }
 
     /// Two places under one level-9 cell, far from their level-5 cell's centre, whose ground
@@ -1981,7 +1981,7 @@ mod tests {
         let mut hm = ha.clone();
         hm.panorama = moved.panorama.clone();
         let terrain = Arc::new(SceneTerrain::new(&moved));
-        let a2 = RoadScene { scene: moved, terrain, path: PathBuf::new(), modified: None };
+        let a2 = RoadScene { scene: moved, terrain, path: PathBuf::new(), modified: None, file: Default::default() };
         let pano_at = |br: &Bricks, q: [f64; 2]| br.panorama(world::grow([q[0], q[0], q[1], q[1]], 500.0)).unwrap().sample(q[0] + 31.0, q[1] - 17.0);
         let (pa, pb) = (pano_at(&bricks, qa), pano_at(&bricks, qb));
         bake_road(&a2, &hm, &f, &r1, None).unwrap();
@@ -2118,7 +2118,7 @@ mod tests {
         let mut scene = road0.scene.clone();
         scene.roads[0].kind = m7_scene::format::RoadKind::Street;
         let terrain = Arc::new(SceneTerrain::new(&scene));
-        let road = RoadScene { scene, terrain, path: PathBuf::new(), modified: None };
+        let road = RoadScene { scene, terrain, path: PathBuf::new(), modified: None, file: Default::default() };
         let root = scratch("parked");
         bake_road(&road, &h, &f, &root, None).unwrap();
         let bricks = Bricks::open_uncached(&root).unwrap();
@@ -2582,7 +2582,7 @@ mod tests {
         let now = scene.trees[k].p;
         let terrain = Arc::new(SceneTerrain::new(&scene));
         // (from the same file: the parking rows beside it fill the same marked rows)
-        let edited = RoadScene { scene, terrain, path: road.path.clone(), modified: None };
+        let edited = RoadScene { scene, terrain, path: road.path.clone(), modified: None, file: Default::default() };
         // (rebaked over the bake before, as an edit is published: a copy of it)
         let b = scratch("edit-b");
         std::fs::create_dir_all(&b).unwrap();

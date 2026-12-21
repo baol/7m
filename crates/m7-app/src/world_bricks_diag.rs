@@ -52,7 +52,7 @@ fn why_pictures_differ() {
         let bb = f.bbox(b);
         let parked: Vec<crate::parking::Parked> = pass.iter().filter(|p| p.c[0] >= bb[0] - m && p.c[0] <= bb[1] + m && p.c[1] >= bb[2] - m && p.c[1] <= bb[3] + m).cloned().collect();
         let terrain = Arc::new(SceneTerrain::new(&cut));
-        let r = RoadScene { scene: cut, terrain, path: PathBuf::new(), modified: None };
+        let r = RoadScene { scene: cut, terrain, path: PathBuf::new(), modified: None, file: Default::default() };
         crate::parking::preset(&r, parked);
         look.roads = r.scene.world.roads.iter().map(|p| (p.id, p.first, p.s0, p.s1)).collect();
         let look = Arc::new(look);
@@ -178,7 +178,7 @@ fn why_far_pictures_differ() {
         let bb = f.bbox(b);
         let parked: Vec<crate::parking::Parked> = pass.iter().filter(|p| p.c[0] >= bb[0] - m && p.c[0] <= bb[1] + m && p.c[1] >= bb[2] - m && p.c[1] <= bb[3] + m).cloned().collect();
         let terrain = Arc::new(SceneTerrain::new(&cut));
-        let r = RoadScene { scene: cut, terrain, path: PathBuf::new(), modified: None };
+        let r = RoadScene { scene: cut, terrain, path: PathBuf::new(), modified: None, file: Default::default() };
         crate::parking::preset(&r, parked);
         look.roads = r.scene.world.roads.iter().map(|p| (p.id, p.first, p.s0, p.s1)).collect();
         let look = Arc::new(look);

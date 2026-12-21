@@ -1337,7 +1337,7 @@ pub static OPTIONS: &[Opt] = &[
         short: None,
         takes: Takes::Nothing,
         group: Group::Tools,
-        about: "Open the wheel, play a 20 % left then right force pulse, exit.",
+        about: "Open the wheel, pull it left then right (1 s each, 20 %), exit.",
         values: none,
         default: "",
         needs: None,
@@ -1355,6 +1355,63 @@ pub static OPTIONS: &[Opt] = &[
         needs: Some("--ffb-test"),
         check: any,
         example: "--ffb-test --invert",
+    },
+    Opt {
+        name: "--ffb-record",
+        short: None,
+        takes: Takes::Value("FILE"),
+        group: Group::Tools,
+        about: "While driving, write what the force feedback is given each frame (steering torque,\n\
+                speed, steering, rear slip) to FILE, a torque trace for --ffb-trace. Works with\n\
+                any controller, without a wheel.",
+        values: none,
+        default: "",
+        needs: None,
+        check: any,
+        example: "--ffb-record lap.csv",
+    },
+    Opt {
+        name: "--ffb-trace",
+        short: None,
+        takes: Takes::Value("FILE"),
+        group: Group::Tools,
+        about: "Replay a torque trace through the force-feedback path into a fake G29 (default\n\
+                settings), print the force per frame, a summary and a hash of the forces, exit.",
+        values: none,
+        default: "",
+        needs: None,
+        check: any,
+        example: "--ffb-trace lap.csv",
+    },
+    Opt {
+        name: "--ffb-strength",
+        short: None,
+        takes: Takes::Value("X"),
+        group: Group::Tools,
+        about: "The trace replay's strength (1 = the car's torque 1:1 on the wheel).",
+        values: none,
+        default: "the default, or the wheel's saved one with --ffb-real",
+        needs: Some("--ffb-trace"),
+        check: |v| match number(v)? {
+            x if (0.0..=crate::ffb::STRENGTH_MAX as f64).contains(&x) => Ok(()),
+            _ => Err(format!("between 0 and {}", crate::ffb::STRENGTH_MAX)),
+        },
+        example: "--ffb-trace lap.csv --ffb-strength 0.2",
+    },
+    Opt {
+        name: "--ffb-real",
+        short: None,
+        takes: Takes::Nothing,
+        group: Group::Tools,
+        about: "The trace replay goes to the wheel, a 2 ms sleep a step, with its saved settings\n\
+                (force feedback confirmed and on in the game; not while the game has the wheel).\n\
+                Stop it with Ctrl-C, which stops the force; ended any other way the wheel\n\
+                may keep its last force.",
+        values: none,
+        default: "",
+        needs: Some("--ffb-trace"),
+        check: any,
+        example: "--ffb-trace lap.csv --ffb-real",
     },
     // --- information
     Opt {

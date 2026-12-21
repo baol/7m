@@ -315,7 +315,11 @@ The baked scenes and the raw data are kept out of the repository (`/data/` and
 baked from the same commit) are published as a "scene pack" on the project's GitHub
 releases page and are inside every release package;
 `packaging/scenes.txt` names the pack and its SHA-256 sums, and `scripts/fetch-scenes.sh`
-downloads them into `assets/scenes/` (it never overwrites a scene you baked yourself). The
+downloads them into `assets/scenes/` (it never overwrites a scene you baked yourself).
+Each scene file also has an `fnv1a` line there, its own checksum (the file's last 8
+bytes): the game reads it to show the pack's number beside the scene, top right, and
+calls a file with another checksum an own bake. A new pack adds these lines with its
+SHA-256 sums (`packaging/scenes.txt` says how; a test checks every file has one). The
 raw lidar and orthophoto data are not published. The attribution also appears in the
 game's help overlay (H), in the scene file and in `SCENE-LICENCE.md`.
 
