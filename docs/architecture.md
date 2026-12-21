@@ -82,7 +82,7 @@ flowchart TB
 | --- | --- | --- | --- |
 | `m7-physics` | library | `nalgebra` | about 16 000 lines |
 | `m7-scene` | library + `m7-bake` | `m7-physics`, `serde`, `ron`, `image` (JPEG), `miniz_oxide` | about 32 000, of which `bake/` about 20 000 and the ground set (`ground.rs`) about 3 600 |
-| `m7-app` (`7m`) | binary | `m7-physics`, `m7-scene`, Bevy, egui, `hidapi` (native), `wasm-bindgen` (web), `winresource` (build script: the icon in `7m.exe`) | about 117 000 |
+| `m7-app` (`7m`) | binary | `m7-physics`, `m7-scene`, Bevy, egui, `hidapi` (native), `libm` (force feedback's maths, pinned), `ctrlc` (native: stopping a trace replay's force), `wasm-bindgen` (web), `winresource` (build script: the icon in `7m.exe`) | about 117 000 |
 | `m7-mcp` | binary | `serde_json` | about 300 |
 
 `m7-mcp` shares no code with the game, only the control channel's protocol: it reads and
@@ -122,12 +122,12 @@ flowchart TB
         v1["world · road_view · scenery_view<br/>structures_view · junction_view<br/>training/circuit/yard/course views · sky"]
         v3["stream: 256 m chunks on<br/>worker threads, far field<br/>origin · meshes"]
         v4["car_view · vehicles<br/>cabins · parking"]
-        v5["hud · instruments · minimap · help<br/>drawer · effects · camera<br/>course_run · run_hud · name_prompt<br/>(the run HUD and its start)"]
+        v5["hud · instruments · minimap · help<br/>drawer · effects · camera<br/>course_run · run_hud · name_prompt<br/>start_arrow (the run HUD, its start<br/>and the way to it)"]
     end
 
     subgraph edge["Platform edges"]
         direction LR
-        ffb["ffb: HID reports<br/>(not web, not iOS)"]
+        ffb["ffb: feel → writer → device<br/>classic_hid: HID reports<br/>(not web, not iOS)"]
         audio["audio:<br/>synthesised voice"]
         web["web · stream_web<br/>(wasm32 only)"]
         qual["quality governor"]
@@ -162,8 +162,18 @@ Points that hold the design together:
 - **Timed runs are data in the core, drawn outside it.** A run's rules, penalties, best
   times and laps are plain data (`courses`, `laps`, `results`); `course_run` watches the
   car after each physics step and queues what the run HUD shows, `run_hud` draws it in
-  egui and `name_prompt` asks who is driving. Times are saved in game runs only, never
+  egui and `name_prompt` asks who is driving. `start_arrow` points to the starts from
+  the `world::StartSpot`s the start markers leave in the world. Times are saved in game runs only, never
   by a tool run.
+- **One force-feedback path.** The wheel's force goes sim → feel → writer → device:
+  `ffb/feel.rs` turns the sim's steering-column torque into a fraction of the wheel's
+  motor (strength over the device's peak torque, soft limit under the force limit,
+  damping, the aids) and
+  `ffb/writer.rs`'s `WriterCore` sends it 500 times a second (ramp, slew limit, watchdog,
+  slide rumble) to an `FfbDevice` (`ffb/device.rs`): the G29 family's raw HID reports
+  (`classic_hid.rs`) or a fake that records what it is sent (`fake.rs`). Feel and writer
+  are pure code with `libm` maths, so a recorded torque trace (`ffb/trace.rs`,
+  `--ffb-record`, `--ffb-trace`) gives the same forces, bit for bit, on every system.
 - **One ground, drawn and felt.** In a real-road scene, the ground that is built on top of
   the terrain (the railway bed, kerbs, station platforms, rail bridge decks' tops and the
   fills behind their ends, the earth behind retaining walls) is one classified set of
