@@ -27,12 +27,12 @@
 //! `--world AREA` bakes an area of the world scene (`bake::spec::WORLD`): its scene's spec
 //! in the world frame (`geo::Tangent`), from the scene's data folder, written as one file
 //! (default `assets/scenes/world-AREA.m7scene`). With `--region`, only that region of it
-//! (its box in the scene's own metres), as `world-REGION.m7scene`. A world bake, whole or a region, also writes its ground
-//! as measured beside the scene (`world-AREA.heights`, `bake::Baked::heights`), for its
-//! scene bricks' sets of files (`7m --bake-world ... --world-format v11`). An area for the
-//! scene bricks is baked with `--world-format v11`: in the frame of its level-5 cell from
-//! the cell's centre, its grids on whole multiples of 256 m (`bake::Options::cells`);
-//! without it, as for format v10.
+//! (its box in the scene's own metres), as `world-REGION.m7scene`. An area for the scene
+//! bricks is baked with `--world-format v11`: in the frame of its level-5 cell from the
+//! cell's centre, its grids on whole multiples of 256 m (`bake::Options::cells`), its
+//! ground as measured written beside the scene (`world-AREA.heights`,
+//! `bake::Baked::heights`) for the bricks' sets of files (`7m --bake-world ...
+//! --world-format v11`); without it, as for format v10.
 //! `--cut-world WORLD-AREA.m7scene OUT_DIR` cuts a baked world area into its felt tiles
 //! (`world::cut`), written as objects `OUT_DIR/v10/13/<token>.<checksum>.m7t` (the folder of the
 //! format, `world::version_folder`).
@@ -85,7 +85,11 @@ fn main() {
                     println!("  place {} ({}) at s = {:.0} m", p.name, p.kind, p.s);
                 }
                 if let Some(fr) = &s.world.frame {
-                    println!("world frame: the level-5 cell's, touching the earth at {:.6}, {:.6} (its centre), origin {}", fr.lat0, fr.lon0, if m7_scene::s2frame::S2Frame::of(&m7_scene::geo::Tangent::of_cell(m7_scene::s2cell::Cell::of_latlon(fr.lat0, fr.lon0, m7_scene::geo::FRAME_LEVEL))).p0 == fr.p0 { "there (scene bricks, v11)" } else { "shifted to the area (v10)" });
+                    if m7_scene::s2frame::S2Frame::of(&m7_scene::geo::Tangent::of_cell(m7_scene::s2cell::Cell::of_latlon(fr.lat0, fr.lon0, m7_scene::geo::FRAME_LEVEL))).p0 == fr.p0 {
+                        println!("world frame: the level-5 cell's, touching the earth at {:.6}, {:.6} (its centre; scene bricks, v11)", fr.lat0, fr.lon0);
+                    } else {
+                        println!("world frame at {:.6}, {:.6}", fr.lat0, fr.lon0);
+                    }
                 }
                 if let Some(t) = &s.world.tile {
                     let c = m7_scene::s2cell::Cell { face: t.face, level: t.level, i: t.i, j: t.j };

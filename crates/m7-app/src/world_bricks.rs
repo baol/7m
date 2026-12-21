@@ -148,7 +148,7 @@ impl Sizes {
 }
 
 /// `--bake-world FILE --world-format v11`: the area baked in `file` (with its ground as
-/// measured beside it, `FILE.heights`, written by `m7-bake --world`) as bricks into
+/// measured beside it, `FILE.heights`, written by `m7-bake --world AREA --world-format v11`) as bricks into
 /// `out/v11/`. A folder that holds bricks already takes these beside them: every seam with
 /// a brick there that this bake does not make is checked first (`seams`), and the bake
 /// stops, naming the neighbours to rebake, if they differ; then the objects, the lists

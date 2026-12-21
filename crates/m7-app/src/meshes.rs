@@ -37,13 +37,21 @@ pub fn to_f32(x: f64, z: f64) -> [f32; 2] {
 /// A mesh's f32 x built on this thread, back in the world's f64 ([`origin`]).
 #[inline]
 pub fn wx(x: f32) -> f64 {
-    x as f64 + origin()[0]
+    // (from the world's origin, the number itself: -0 stays -0)
+    match origin()[0] {
+        0.0 => x as f64,
+        o => x as f64 + o,
+    }
 }
 
 /// A mesh's f32 z built on this thread, back in the world's f64 ([`origin`]).
 #[inline]
 pub fn wz(z: f32) -> f64 {
-    z as f64 + origin()[1]
+    // (from the world's origin, the number itself: -0 stays -0)
+    match origin()[1] {
+        0.0 => z as f64,
+        o => z as f64 + o,
+    }
 }
 
 /// Accumulates flat-shaded triangles (one normal per face, optional vertex colours).

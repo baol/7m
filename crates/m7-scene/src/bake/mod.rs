@@ -47,12 +47,12 @@ pub struct Baked {
     /// The scene's parking rows in its frame, for the file beside it
     /// (`feature_file::sidecar`).
     pub parking: feature_file::ParkingRows,
-    /// A world area's ground as measured (`Options::world`): the elevation data resampled
+    /// A world area's ground as measured (`Options::cells`): the elevation data resampled
     /// onto the scene's grids before anything is carved into it from the map (road beds,
     /// embankments, cuttings, lake beds, buildings' seats), on the same nodes as the
     /// scene's own: its 2 m lattice (the same tiles), its 16 m far field and its panorama.
     /// A scene file holding only those grids, for the scene bricks' sets of files
-    /// (`bricks`); None outside a world bake.
+    /// (`bricks`); None outside a world bake for the scene bricks.
     pub heights: Option<Scene>,
 }
 
@@ -526,9 +526,9 @@ pub struct Options<'a> {
     pub features: Option<&'a Path>,
     /// Where the orthophoto measurements come from (the tiles, the cache: `ocache`).
     pub ortho: ocache::CacheOptions,
-    /// Bake in the world frame of the level-5 cell holding this latitude and longitude
-    /// [deg], not in the manifest's UTM frame: its origin shifted to the point
-    /// (`geo::Tangent::world`, format v10), or at the cell's centre with `cells`.
+    /// Bake in the world frame touching the earth at this latitude and longitude [deg]
+    /// (`geo::Tangent`, format v10), or in the frame of the level-5 cell holding it with
+    /// `cells`, not in the manifest's UTM frame.
     pub world: Option<[f64; 2]>,
     /// A world bake for the scene bricks (format v11): the frame of the level-5 cell with
     /// its origin at the cell's centre (`geo::Tangent::cells`), the grids starting at whole
@@ -587,13 +587,12 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
         m.dtm_dir = l.join("dtm").to_string_lossy().into_owned();
         m.dsm_dir = l.join("dsm_first").to_string_lossy().into_owned();
     }
-    // The world frame (`world`): true metres in the frame of the level-5 cell holding the
-    // area's point, its origin shifted to that point in whole kilometres (v10) or at the
-    // cell's centre (`cells`, v11); else UTM grid metres about the manifest's origin, as
-    // every scene before.
+    // The world frame (`world`): true metres about the area's point (v10), or in the frame
+    // of the level-5 cell holding it, origin at the cell's centre (`cells`, v11); else UTM
+    // grid metres about the manifest's origin, as every scene before.
     let frame = match o.world {
         Some(ll) if o.cells => LocalFrame::of_tangent(crate::geo::Tangent::cells(ll[0], ll[1]), m.zone),
-        Some(ll) => LocalFrame::of_tangent(crate::geo::Tangent::world(ll[0], ll[1]), m.zone),
+        Some(ll) => LocalFrame::tangent(ll[0], ll[1], m.zone),
         None => LocalFrame::utm(m.origin_utm, m.zone),
     };
     // What is placed by hand (the feature file's landmarks and parking rows, the points of
@@ -724,7 +723,7 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
     let (mut grid, mut sea, n_sea, n_holes) = ground::clean_dem(&dem, &coast, cop.as_ref());
     // (a world area's ground as measured, before anything from the map is carved into it:
     // the heights set of its bricks)
-    let mut measured = o.world.map(|_| {
+    let mut measured = o.world.filter(|_| o.cells).map(|_| {
         let mut g = grid.clone();
         g.quantise();
         g
