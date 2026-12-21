@@ -7,6 +7,8 @@
   the right-hand lane heading along the run, stopped, and adds 10 s (a `RESET +10 s`
   pop-up, `resets 1` beside the clock). The clock, the splits, the finish line and the
   record show the time with them, and the record keeps the count.
+- The START boards are lit as the scene round them, no longer drawn in a glowing gold:
+  bright by day, dark at night.
 
 - The coast road's timed run finishes in Cefalù's old town, on Via Vittorio Emanuele by
   the shore, 45 m from Piazza Garibaldi, under its chequered gate. Two ways lead there
