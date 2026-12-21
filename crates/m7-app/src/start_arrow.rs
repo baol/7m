@@ -32,13 +32,14 @@ impl Plugin for StartArrowPlugin {
 /// more starts lie about.
 pub const MAX_SHOWN: usize = 2;
 /// A start farther than this from the car gets no arrow or pin [m]: they show only in
-/// the start's vicinity. Basis: about the lot's width (`layout::LOT_HALF_X`, 200 m), so
-/// on the lot you are led to the box you are near, and on the coast road it shows only
-/// on the approach to the box; a design choice.
-pub const FAR_M: f64 = 200.0;
+/// the start's vicinity. Basis: the owner's figure, half the lot's width
+/// (`layout::LOT_HALF_X`), so on the lot only the box you are by is pointed to, and on
+/// the coast road it shows only in the last stretch before the box; a design choice.
+pub const FAR_M: f64 = 100.0;
 /// ... and it fades in over this much nearer [m], so it does not pop in at the edge of
-/// the range (a design choice: as `NEAR_BAND_M`).
-pub const FAR_BAND_M: f64 = 40.0;
+/// the range (a design choice: a fifth of the range, about a second and a half at town
+/// speed).
+pub const FAR_BAND_M: f64 = 20.0;
 /// A start in view and nearer than this gets no arrow or pin [m]: its flag is then
 /// plainly seen. Basis: the 9 m pole (`world::POLE_H`) at 60 m stands over 8 degrees
 /// high, about a sixth of the chase camera's view; a design choice.
@@ -503,45 +504,49 @@ mod tests {
     #[test]
     fn it_points_to_the_nearest_starts_within_reach() {
         let spots = [
-            spot(Place::Circuit, 150.0, 0.0),
-            spot(Place::Yard, 0.0, 120.0),
-            spot(Place::Coast, 250.0, 0.0),
+            spot(Place::Circuit, 70.0, 0.0),
+            spot(Place::Yard, 0.0, 60.0),
+            spot(Place::Coast, 130.0, 0.0),
         ];
         let t = targets(&spots, [0.0, 0.0], false);
         assert_eq!(
             t.iter().map(|t| t.place).collect::<Vec<_>>(),
             [Place::Yard, Place::Circuit]
         );
-        assert!((t[0].dist - 120.0).abs() < 1e-9);
+        assert!((t[0].dist - 60.0).abs() < 1e-9);
         assert!(targets(&spots, [0.0, 0.0], true).is_empty(), "during a run");
         // At the yard's box: only the loop is pointed to; the coast road too far.
-        let t = targets(&spots, [0.0, 115.0], false);
+        let t = targets(&spots, [0.0, 55.0], false);
         assert_eq!(
             t.iter().map(|t| t.place).collect::<Vec<_>>(),
             [Place::Circuit]
         );
         // Within `FAR_M` of the coast start it is pointed to, not beyond.
-        let t = targets(&spots[2..], [60.0, 0.0], false);
+        let t = targets(&spots[2..], [40.0, 0.0], false);
         assert_eq!(t.len(), 1);
-        assert!(targets(&spots[2..], [40.0, 0.0], false).is_empty());
+        assert!(targets(&spots[2..], [20.0, 0.0], false).is_empty());
     }
 
     /// Out of view in full; in view fading out towards `NEAR_M`, gone inside it.
     #[test]
     fn it_fades_once_the_start_is_in_view_and_near() {
         assert_eq!(strength(30.0, false), 1.0);
-        assert_eq!(strength(150.0, false), 1.0);
+        assert_eq!(strength(70.0, false), 1.0);
         assert_eq!(strength(30.0, true), 0.0);
         assert_eq!(strength(NEAR_M, true), 0.0);
         assert!((strength(NEAR_M + NEAR_BAND_M / 2.0, true) - 0.5).abs() < 1e-6);
-        assert_eq!(strength(150.0, true), 1.0);
+        assert_eq!(strength(FAR_M - FAR_BAND_M, true), 0.5);
         // Only in the start's vicinity: fading in over the last band of the range.
         for in_view in [false, true] {
             assert_eq!(strength(FAR_M, in_view), 0.0);
-            assert_eq!(strength(250.0, in_view), 0.0);
-            assert!((strength(FAR_M - FAR_BAND_M / 2.0, in_view) - 0.5).abs() < 1e-6);
-            assert_eq!(strength(FAR_M - FAR_BAND_M, in_view), 1.0);
+            assert_eq!(strength(150.0, in_view), 0.0);
         }
+        let mid = FAR_M - FAR_BAND_M / 2.0;
+        assert!((strength(mid, false) - 0.5).abs() < 1e-6);
+        // (In view both fades at once: half the range's, times the pin's at 90 m.)
+        let pin = (mid - NEAR_M) / NEAR_BAND_M;
+        assert!((strength(mid, true) as f64 - 0.5 * pin).abs() < 1e-6);
+        assert_eq!(strength(FAR_M - FAR_BAND_M, false), 1.0);
     }
 
     #[test]
