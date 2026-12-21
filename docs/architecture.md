@@ -122,7 +122,7 @@ flowchart TB
         v1["world · road_view · scenery_view<br/>structures_view · junction_view<br/>training/circuit/yard/course views · sky"]
         v3["stream: 256 m chunks on<br/>worker threads, far field<br/>origin · meshes"]
         v4["car_view · vehicles<br/>cabins · parking"]
-        v5["hud · minimap · help<br/>drawer · effects · camera<br/>course_run · run_hud · name_prompt<br/>(the run HUD and its start)"]
+        v5["hud · minimap · help<br/>drawer · effects · camera<br/>course_run · run_hud · name_prompt<br/>start_arrow (the run HUD, its start<br/>and the way to it)"]
     end
 
     subgraph edge["Platform edges"]
@@ -162,7 +162,8 @@ Points that hold the design together:
 - **Timed runs are data in the core, drawn outside it.** A run's rules, penalties, best
   times and laps are plain data (`courses`, `laps`, `results`); `course_run` watches the
   car after each physics step and queues what the run HUD shows, `run_hud` draws it in
-  egui and `name_prompt` asks who is driving. Times are saved in game runs only, never
+  egui and `name_prompt` asks who is driving. `start_arrow` points to the starts from
+  the `world::StartSpot`s the start markers leave in the world. Times are saved in game runs only, never
   by a tool run.
 - **One ground, drawn and felt.** In a real-road scene, the ground that is built on top of
   the terrain (the railway bed, kerbs, station platforms, rail bridge decks' tops and the

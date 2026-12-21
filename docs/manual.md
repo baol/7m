@@ -891,9 +891,18 @@ done, or leave the loop or restart, a **summary** shows once: the laps, the best
 average, the penalties by kind and seconds, this car's best and the record. It comes
 again only after new laps.
 
-**Finding the start.** A soft column of gold light stands over each place's start box,
-with a gold START board beside the box, and the minimap shows a gold dot there. Stop in
-the box and the light pulses. Both go away once the run is armed and come back after it.
+**Finding the start.** Beside each place's start box stands a gold START board, and by
+it a chequered flag on a 9 m pole that shows over the lot's walls and the parked cars;
+the minimap shows a gold dot at the box. Stop in the box and the flag flaps harder. Board
+and flag go away once the run is armed and come back after it.
+
+While no run is under way, a small **gold arrow** at the edge of the screen points to a
+start you cannot see (behind you, off to a side, beyond the screen), with its name and
+how far it is (**SCRUB LOOP 340 m**); a start in view but more than 100 m away has a gold
+pin over its flag instead. The arrow points to the nearest two starts within 2 km, and
+fades out once the start is in view and within about 60 to 100 m, where its flag is
+plain to see, or once you are at it. It is drawn on the touch layer and in the browser
+too.
 
 **Start and finish lines** are painted chequered: in the Test Yard the start box's far
 edge, and the mouth of the parking gap between the two parked cars; on the Scrub Loop the
@@ -955,9 +964,10 @@ the Lampare, the fishing beach below the castle at Castel di Tusa, west to Cefal
 with ten splits on the way.
 
 - **Start**: as on the Scrub Loop. The start box is a square of white lines on the road
-  under a gold light, 6 m by 6 m, its far side 12 m before the start line, over the
+  6 m by 6 m, its far side 12 m before the start line, over the
   westbound lane (it reaches over the centre line: a lane is narrower than the box), with
-  a START board beside it off the road and a gold dot on the minimap. The scene starts
+  a START board and the chequered flag beside it off the road and a gold dot on the
+  minimap (within 2 km, the gold arrow at the screen's edge points to it). The scene starts
   there, and `--at lampare` or the restart key anywhere on the road (Cmd-Y, Ctrl-Y on
   Windows and Linux, a gamepad's d-pad up) puts the car in it, in the westbound lane.
   Stop in the box and press the start (**Y**, **d-pad down**, a wheel's **Start run**,
@@ -1155,6 +1165,9 @@ driven street.)
   stops on the way (see [The coast road](#the-coast-road-lampare-to-cefalù)). Nothing
   sits in the middle of the screen while you drive; the Test Yard's finish card, with the
   car stopped, may.
+- At the screen's edge, while no run is under way: the gold arrow to the nearest starts
+  out of view, with their names and distances (see [Timed runs](#timed-runs), "Finding
+  the start").
 - Top centre on the city car: its gear change in progress, a refused change, or the
   lever resting in neutral (see [The city car's gearbox](#the-city-cars-gearbox)).
 - Bottom centre: throttle, brake and handbrake as the car gets them (after input shaping),

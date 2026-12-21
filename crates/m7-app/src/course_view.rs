@@ -2,7 +2,7 @@
 //! carriageway at the start line, at each split and at the finish line, a gate over the
 //! road at the start and at the finish: two posts beyond the verges and a plain banner
 //! between them, green at the start, chequered at the finish, and the start box's four
-//! sides painted on the road before the start line (its column of light, its START board
+//! sides painted on the road before the start line (its START board and flag
 //! and its minimap dot are the lot's challenges', `world`, placed by `start_box`). Built
 //! in code into the streamed chunks, as the parked vehicles are
 //! (`road_view::build_chunk`), from the course as it is found in the scene: a rebake that
@@ -62,8 +62,8 @@ const BLACK: [f32; 4] = [0.08, 0.08, 0.09, 1.0];
 const SPLIT_YELLOW: [f32; 4] = [0.93, 0.78, 0.18, 1.0];
 const POST_GREY: [f32; 4] = [0.55, 0.56, 0.58, 1.0];
 
-/// The start box as drawn: its middle on the road (world x, y, z: the column of light's
-/// foot and the minimap's dot) and its turn (`courses::Course::box_yaw`), and the START
+/// The start box as drawn: its middle on the road (world x, y, z: the minimap's dot and
+/// the HUD's arrow) and its turn (`courses::Course::box_yaw`), and the START
 /// board's foot and turn (`world`'s board, read by a driver heading +Z at turn 0), if a
 /// clear spot was found for it.
 #[derive(Clone, Copy, Debug, PartialEq)]

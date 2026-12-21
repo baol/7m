@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- The column of gold light over each start box is gone. In its place a chequered flag
+  on a 9 m pole stands by the START board, its cloth moving in the wind (livelier with
+  the car stopped in the box), on the lot's Scrub Loop and Test Yard and at the coast
+  road's start at Lampare.
+- A gold arrow at the edge of the screen points to the nearest starts out of view, with
+  their names and distances (within 2 km, not during a run); a start in view but far off
+  has a gold pin over its flag.
 - The status line is rearranged: it names the car, then its engine, what the car
   carries that matters while driving it (gearbox assist, tyres, roof, the 4x4 lever, from
   the car's own list), the input, **aids ON / OFF**, and **changed:** when setup values,
