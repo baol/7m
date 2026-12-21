@@ -25,8 +25,11 @@
   the north.
 - The bottom-right panel is two dials, drawn as the speedometer and the rev counter: a
   clock with the sky's time and date, set in place with the mouse (drag the hands, the
-  wheel over the face, click or wheel on the date; the sky follows at once and the date
-  is saved with the time shift), and an inclinometer, a ball whose horizon shows the car's
+  wheel over the face, click or wheel on the date, right-click for now; the sky follows
+  at once and both are saved). The pointer over the clock lights its rim, turns the cursor
+  into a hand and shows a line saying what it does (the date and time while the hands
+  turn). The drawer's time-shift slider and **now** button are gone: its **Time of day**
+  row only shows the time, the sunrise and the sunset. And an inclinometer, a ball whose horizon shows the car's
   pitch and roll. The g-g dot, the tyre bars, the drift and yaw figures and the frame
   twist leave the HUD (the tuning page's telemetry keeps the g-g diagram and the tyres).
 - Scene pack 5 (both scenes rebaked from ce82337, the `scenes-5` release): open shelters stand on posts under their own roof,

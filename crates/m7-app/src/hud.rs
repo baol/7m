@@ -30,7 +30,9 @@ const SLIDE_SPEED: f32 = 15.0 / 3.6;
 pub fn rear_sliding(rear_alpha: f32, speed_h: f32) -> bool {
     speed_h > SLIDE_SPEED && rear_alpha.abs().to_degrees() > crate::ffb::REAR_SLIDE_DEG
 }
-const PANEL: Color = Color::srgba(0.05, 0.06, 0.10, 0.72);
+pub(crate) const PANEL: Color = Color::srgba(0.05, 0.06, 0.10, 0.72);
+/// A gauge's rim.
+pub(crate) const RIM: Color = Color::srgb(0.62, 0.64, 0.70);
 
 /// The HUD's four root nodes, for the touch layer to place or hide (`touch_view::fit_hud`);
 /// nothing reads it on the PC.
@@ -178,7 +180,7 @@ pub(crate) fn gauge_face<'a>(p: &'a mut ChildSpawnerCommands) -> EntityCommands<
             ..default()
         },
         BackgroundColor(FACE),
-        BorderColor::all(Color::srgb(0.62, 0.64, 0.70)),
+        BorderColor::all(RIM),
     ))
 }
 

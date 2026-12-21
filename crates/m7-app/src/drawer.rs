@@ -631,8 +631,8 @@ pub(crate) fn drawer_ui(
         Res<crate::cars::CarChoice>,
         Res<crate::touch_view::TouchMode>,
     ),
-    (mut sky_clock, place): (
-        Option<ResMut<crate::sky_clock::SkyClock>>,
+    (sky_clock, place): (
+        Option<Res<crate::sky_clock::SkyClock>>,
         Option<Res<crate::sky::Place>>,
     ),
     mut runs: Option<ResMut<crate::course_run::Runs>>,
@@ -706,7 +706,7 @@ pub(crate) fn drawer_ui(
                             &mut wheel,
                             &mut ffb,
                             &mut gfx,
-                            sky_clock.as_deref_mut().zip(place.as_deref()),
+                            sky_clock.as_deref().zip(place.as_deref()),
                             &mut cam,
                             choice.persist,
                             now,
@@ -771,7 +771,7 @@ fn drawer_contents(
     wheel: &mut WheelState,
     ffb: &mut crate::ffb::FfbRes,
     gfx: &mut crate::quality::Graphics,
-    sky: Option<(&mut crate::sky_clock::SkyClock, &crate::sky::Place)>,
+    sky: Option<(&crate::sky_clock::SkyClock, &crate::sky::Place)>,
     cam: &mut crate::camera::CamState,
     persist_car: bool,
     now: f64,
@@ -1150,44 +1150,21 @@ pub fn sky_text(shown: f64, real: f64, place: &crate::sky::Place) -> String {
     )
 }
 
-/// A time shift for people: `+2:00 h`.
-pub fn shift_label(min: i32) -> String {
-    let sign = match min.signum() {
-        1 => "+",
-        -1 => "-",
-        _ => "",
-    };
-    format!("{sign}{}:{:02} h", min.abs() / 60, min.abs() % 60)
-}
-
-/// The drawer's time-of-day row: the time shift (saved), back to now, and when the sun
-/// rises and sets on the shown day.
-fn sky_row(ui: &mut egui::Ui, clock: &mut crate::sky_clock::SkyClock, place: &crate::sky::Place) {
-    use crate::sky_clock::{now_unix, MAX_SHIFT_MIN, SHIFT_STEP_MIN};
+/// The drawer's time-of-day row: the shown time and when the sun rises and sets on the
+/// shown day (the time and the date are set on the HUD's clock).
+fn sky_row(ui: &mut egui::Ui, clock: &crate::sky_clock::SkyClock, place: &crate::sky::Place) {
+    use crate::sky_clock::now_unix;
     ui.label(egui::RichText::new("Time of day").color(DIM));
-    ui.horizontal(|ui| {
-        let mut h = f64::from(clock.shift_min) / 60.0;
-        let max = f64::from(MAX_SHIFT_MIN) / 60.0;
-        let s = ui
-            .add(
-                egui::Slider::new(&mut h, -max..=max)
-                    .step_by(f64::from(SHIFT_STEP_MIN) / 60.0)
-                    .show_value(false),
-            )
-            .on_hover_text("moves the sky's time away from the clock (saved)");
-        if s.changed() {
-            clock.set_shift((h * 60.0).round() as i32);
-        }
-        ui.label(shift_label(clock.shift_min));
-        if ui.button("now").on_hover_text("back to the computer's clock and date").clicked() {
-            clock.reset();
-        }
-    });
-    if clock.fixed.is_some() {
-        ui.label(egui::RichText::new("fixed for this run (--time)").color(DIM));
-    }
     let real = now_unix();
     ui.label(egui::RichText::new(sky_text(clock.shown(real), real, place)).color(DIM));
+    ui.label(
+        egui::RichText::new(if clock.fixed.is_some() {
+            "fixed for this run (--time); moved on the clock, bottom right"
+        } else {
+            "set on the clock, bottom right: drag the hands, click the date"
+        })
+        .color(DIM),
+    );
 }
 
 fn graphics_row(ui: &mut egui::Ui, gfx: &mut crate::quality::Graphics) {
@@ -2345,9 +2322,6 @@ mod sky_tests {
             &place
         )
         .starts_with("shown 21 JUN 2027 14:46 (real 14:46)"));
-        assert_eq!(shift_label(120), "+2:00 h");
-        assert_eq!(shift_label(-45), "-0:45 h");
-        assert_eq!(shift_label(0), "0:00 h");
     }
 }
 
