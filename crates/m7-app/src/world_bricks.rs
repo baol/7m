@@ -27,7 +27,6 @@
 //! its middle and far views from the coarse cells (`Bricks::distant`). `World` (in
 //! `world_store`) and `world_view` ask through `of`.
 
-use crate::meshes::MeshBuilder;
 use crate::road_view::{self, CHUNK};
 use crate::scene::RoadScene;
 use crate::world_bake::{self, CHUNK_LEVEL, FAR_CELL, FAR_LEVEL, MID_CELL, MID_LEVEL, MID_REACH};
@@ -293,30 +292,18 @@ pub fn bake_road(road: &RoadScene, heights: &Scene, f: &S2Frame, root: &Path, se
     }
     mids.sort();
     mids.dedup();
-    // (a coarse cell another bake made already is joined: this area's ground wins on its
-    // own ground, the other's stays round it, `bricks::join_crops`)
+    // (a coarse cell another area's bake made already is joined: each area's part kept,
+    // this area's replaced, `coarse_object`)
     let own = [g.x0, g.x_max(), g.z0, g.z_max()];
+    let area = whole.title.as_str();
     let had = |kind: BKind, c: Cell| -> Result<Option<Arc<Object>>, String> { published.as_ref().map_or(Ok(None), |p| p.coarse(kind, c)) };
-    let crops = |o: &Object, tags: &[&[u8; 4]]| -> Result<Vec<Crop>, String> { tags.iter().map(|t| o.get(t).ok_or(format!("coarse cell {}: no {}", o.cell.token(), String::from_utf8_lossy(*t))).and_then(Crop::from_bytes)).collect() };
     for &c in &mids {
         let b = world::grow(f.bbox(c), COARSE_MARGIN);
         let (fc, fm) = bricks::split_dense(&whole.grid.far, &heights.grid.far, b, bricks::cm)?;
-        let mut new = vec![fc, fm, Crop::of(&whole.cover.far, b, bricks::whole), Crop::of(&whole.water, b, bricks::whole)];
-        if let (Some(o), Some(h)) = (had(BKind::Coarse, c)?, had(BKind::CoarseHeights, c)?) {
-            let (old, oh) = (crops(&o, &[FCRV, CFAR, WATR])?, crops(&h, &[FHGT])?);
-            let far = bricks::join_crops(&[old[0].clone(), oh[0].clone()], &new[..2], own)?;
-            let cover = bricks::join_crops(&old[1..2], &new[2..3], own)?;
-            let water = bricks::join_crops(&old[2..3], &new[3..4], own)?;
-            new = vec![far[0].clone(), far[1].clone(), cover[0].clone(), water[0].clone()];
-        }
-        let mut osm = Object::new(BKind::Coarse, c);
-        osm.put(FCRV, new[0].to_bytes(false));
-        osm.put(CFAR, new[2].to_bytes(false));
-        osm.put(WATR, new[3].to_bytes(false));
-        let mut open = Object::new(BKind::CoarseHeights, c);
-        open.put(FHGT, new[1].to_bytes(true));
-        objects.push(osm);
-        objects.push(open);
+        let water = Crop::of(&whole.water, b, |v| lake_q(v, &whole.waters));
+        let mine = vec![(*FCRV, fc.to_bytes(false)), (*CFAR, Crop::of(&whole.cover.far, b, bricks::whole).to_bytes(false)), (*WATR, water.to_bytes(false))];
+        objects.push(coarse_object(BKind::Coarse, c, had(BKind::Coarse, c)?.as_deref(), area, own, mine)?);
+        objects.push(coarse_object(BKind::CoarseHeights, c, had(BKind::CoarseHeights, c)?.as_deref(), area, own, vec![(*FHGT, fm.to_bytes(true))])?);
     }
     // Level 9: wherever the panorama reaches, and above every level-11 cell.
     let pano = &whole.panorama;
@@ -328,19 +315,9 @@ pub fn bake_road(road: &RoadScene, heights: &Scene, f: &S2Frame, root: &Path, se
     for &c in &fars {
         let b = world::grow(f.bbox(c), PANO_MARGIN);
         let (pc, pm) = bricks::split_dense(&whole.panorama, &heights.panorama, b, bricks::dm)?;
-        let mut new = vec![pc, pm];
-        let mut head = head_of(whole, &f, c);
-        if let (Some(o), Some(h)) = (had(BKind::Coarse, c)?, had(BKind::CoarseHeights, c)?) {
-            new = bricks::join_crops(&[crops(&o, &[PCRV])?.remove(0), crops(&h, &[PHGT])?.remove(0)], &new, own)?;
-            head = join_heads(&Scene::from_bytes(o.get(HEAD).ok_or(format!("level-9 cell {} without its header", c.token()))?)?, &head)?;
-        }
-        let mut osm = Object::new(BKind::Coarse, c);
-        osm.put(PCRV, new[0].to_bytes(false));
-        osm.put(HEAD, head.to_bytes());
-        let mut open = Object::new(BKind::CoarseHeights, c);
-        open.put(PHGT, new[1].to_bytes(true));
-        objects.push(osm);
-        objects.push(open);
+        let mine = vec![(*PCRV, pc.to_bytes(false)), (*HEAD, head_of(whole, &f, c).to_bytes())];
+        objects.push(coarse_object(BKind::Coarse, c, had(BKind::Coarse, c)?.as_deref(), area, own, mine)?);
+        objects.push(coarse_object(BKind::CoarseHeights, c, had(BKind::CoarseHeights, c)?.as_deref(), area, own, vec![(*PHGT, pm.to_bytes(true))])?);
     }
     // The rows, by level-5 cell.
     let mut sizes = Sizes::default();
@@ -422,6 +399,8 @@ fn brick_of(c: Cell, mut cut: Scene, carve: &IntLattice, over: &bricks::Override
     cut.grid.far = Dense::default();
     cut.cover.far = Dense::default();
     cut.water = Dense::default();
+    // (the waters are numbered where the coarse cells' water cells are read)
+    cut.waters = Vec::new();
     cut.origin_utm = [0.0, 0.0];
     cut.origin_latlon = [0.0, 0.0];
     let mut o = Object::new(BKind::Brick, c);
@@ -594,20 +573,27 @@ fn head_of(whole: &Scene, f: &S2Frame, c: Cell) -> Scene {
     h.grid.fine = geometry_of(&whole.grid.fine);
     h.cover.cells = geometry_of(&whole.cover.cells);
     h.places = whole.places.iter().filter(|p| f.cell(p.p[0], p.p[1], FAR_LEVEL) == c).cloned().collect();
+    // (the waters are numbered where the coarse cells' water cells are read)
+    h.waters = Vec::new();
     // (its area's start among the places, as a joined header lists every area's)
     h.places.push(m7_scene::format::Place { name: whole.title.clone(), kind: "start".into(), s: 0.0, p: [whole.start[0], whole.start[1]], start: Some(whole.start) });
     h
 }
 
-/// A level-9 cell's header another bake made (`old`) and this bake's (`new`), joined: the
-/// fine ground's and the land cover's geometry spanning both areas' (their nodes on the
-/// same places of the frame), the credits and the places of both (each area's start among
-/// them, kind "start", named by its title: `head_of`), the first area's start and frame
-/// kept; the same area baked again takes its new header as the base.
-fn join_heads(old: &Scene, new: &Scene) -> Result<Scene, String> {
+/// The level-9 headers of the areas in a cell (`heads`, in the order of the areas' names)
+/// joined: the fine ground's and the land cover's geometry spanning all the areas' (their
+/// nodes on the same places of the frame), the credits and the places of all (each area's
+/// start among them, kind "start", named by its title: `head_of`), the sea's level the
+/// highest of theirs (an inland area has none, `format::NO_SEA`), the first's frame and
+/// start. Built from the areas' own headers each time, so an area baked again leaves
+/// nothing of its older header.
+fn join_heads(heads: &[Scene]) -> Result<Scene, String> {
     let span = |a: &Lattice, b: &Lattice| -> Result<Lattice, String> {
         if a.nx < 2 || a.nz < 2 {
             return Ok(geometry_of(b));
+        }
+        if b.nx < 2 || b.nz < 2 {
+            return Ok(geometry_of(a));
         }
         let whole = |v: f64| (v / a.cell).fract() == 0.0;
         if a.cell.to_bits() != b.cell.to_bits() || !whole(b.x0 - a.x0) || !whole(b.z0 - a.z0) {
@@ -617,22 +603,109 @@ fn join_heads(old: &Scene, new: &Scene) -> Result<Scene, String> {
         let (x1, z1) = (a.x_max().max(b.x_max()), a.z_max().max(b.z_max()));
         Ok(Lattice::new(x0, z0, a.cell, ((x1 - x0) / a.cell).round() as usize + 1, ((z1 - z0) / a.cell).round() as usize + 1, a.tile))
     };
-    // (the same area baked again: its new header, the others' credits and places kept)
-    let (base, other) = if old.title == new.title { (new, old) } else { (old, new) };
-    let mut h = base.clone();
-    h.grid.fine = span(&old.grid.fine, &new.grid.fine)?;
-    h.cover.cells = span(&old.cover.cells, &new.cover.cells)?;
-    for a in &other.attribution {
-        if !h.attribution.contains(a) {
-            h.attribution.push(a.clone());
+    let (first, rest) = heads.split_first().ok_or("a level-9 cell without a header")?;
+    let mut h = first.clone();
+    for o in rest {
+        h.grid.fine = span(&h.grid.fine, &o.grid.fine)?;
+        h.cover.cells = span(&h.cover.cells, &o.cover.cells)?;
+        h.sea_level = h.sea_level.max(o.sea_level);
+        for a in &o.attribution {
+            if !h.attribution.contains(a) {
+                h.attribution.push(a.clone());
+            }
         }
-    }
-    for p in &other.places {
-        if !h.places.iter().any(|q| q.name == p.name && q.p == p.p) {
-            h.places.push(p.clone());
+        for p in &o.places {
+            if !h.places.iter().any(|q| q.name == p.name && q.p == p.p) {
+                h.places.push(p.clone());
+            }
         }
     }
     Ok(h)
+}
+
+/// The section of an area's sources listing the areas in a coarse object (`bricks::Source`).
+const SRCS: &[u8; 4] = b"SRCS";
+
+/// A coarse object of cell `c`: this bake's sections (`mine`, of `area`, an area known by
+/// its scene's title, whose fine ground is `own`) and the other areas' parts of the object
+/// published there (`had`), this area's part replaced and the sections joined from all the
+/// parts: the grids by `bricks::join_areas`, the header by `join_heads`. An object of one
+/// area holds its sections once (its part names the area alone).
+fn coarse_object(kind: BKind, c: Cell, had: Option<&Object>, area: &str, own: [f64; 4], mine: Vec<([u8; 4], Vec<u8>)>) -> Result<Object, String> {
+    let mut parts = match had {
+        None => Vec::new(),
+        Some(o) => {
+            let b = o.get(SRCS).ok_or(format!("coarse cell {}: no list of its areas (a folder of an older baker: bake its areas again)", c.token()))?;
+            let mut l = bricks::Source::list_of(b)?;
+            if let [one] = l.as_mut_slice() {
+                if one.sections.is_empty() {
+                    one.sections = o.sections.iter().filter(|s| &s.0 != SRCS).cloned().collect();
+                }
+            }
+            l
+        }
+    };
+    let tags: Vec<[u8; 4]> = mine.iter().map(|s| s.0).collect();
+    parts.retain(|p| p.area != area);
+    parts.push(bricks::Source { area: area.into(), own, sections: mine });
+    parts.sort_by(|a, b| a.area.cmp(&b.area));
+    let mut o = Object::new(kind, c);
+    if let [one] = parts.as_slice() {
+        o.sections = one.sections.clone();
+        o.put(SRCS, bricks::Source::list_bytes(&[bricks::Source { sections: Vec::new(), ..one.clone() }]));
+        return Ok(o);
+    }
+    for tag in &tags {
+        fn section<'a>(p: &'a bricks::Source, tag: &[u8; 4], c: Cell) -> Result<&'a [u8], String> {
+            p.sections.iter().find(|s| &s.0 == tag).map(|s| s.1.as_slice()).ok_or(format!("coarse cell {}: area {} without its {}", c.token(), p.area, String::from_utf8_lossy(tag)))
+        }
+        let bytes = if tag == HEAD {
+            join_heads(&parts.iter().map(|p| section(p, tag, c).and_then(Scene::from_bytes)).collect::<Result<Vec<_>, _>>()?)?.to_bytes()
+        } else {
+            let crops = parts.iter().map(|p| section(p, tag, c).and_then(Crop::from_bytes)).collect::<Result<Vec<_>, _>>()?;
+            let joined = bricks::join_areas(&parts.iter().zip(&crops).map(|(p, c)| (p.own, c)).collect::<Vec<_>>())?;
+            joined.to_bytes(tag == FHGT || tag == PHGT)
+        };
+        o.put(tag, bytes);
+    }
+    o.put(SRCS, bricks::Source::list_bytes(&parts));
+    Ok(o)
+}
+
+/// A water cell as the coarse cells keep it, the same whichever area's list of waters
+/// numbered it (`id`, 0 or 1 + its index in `waters`): 0 dry, else its lake's level, the
+/// bits of the f32 the drawing and the shore band use, plus one (never 0 or `NONE_Q`, which
+/// are NaNs' bits).
+fn lake_q(id: f32, waters: &[m7_scene::format::Water]) -> i32 {
+    if id.is_nan() {
+        bricks::NONE_Q
+    } else if id < 1.0 {
+        0
+    } else {
+        waters.get(id as usize - 1).map_or(0, |w| (w.level as f32).to_bits().wrapping_add(1) as i32)
+    }
+}
+
+/// The lake's level of a water cell kept by `lake_q` (none when dry or missing).
+fn lake_level(q: i32) -> Option<f32> {
+    (q != 0 && q != bricks::NONE_Q).then(|| f32::from_bits((q as u32).wrapping_sub(1)))
+}
+
+/// Water cells kept by `lake_q` put together and numbered as a scene numbers them: its
+/// list of waters, one per level, lowest first, and the cells 0 (dry, or held by no cell:
+/// between two areas' windows) or 1 + a water's index.
+fn lakes_numbered(crops: &[Crop]) -> Result<Option<(Vec<m7_scene::format::Water>, Dense)>, String> {
+    let mut qs: Vec<i32> = crops.iter().flat_map(|c| c.v.iter().copied()).filter(|&q| lake_level(q).is_some()).collect();
+    qs.sort_by(|a, b| lake_level(*a).unwrap().total_cmp(&lake_level(*b).unwrap()));
+    qs.dedup();
+    let waters = qs.iter().map(|&q| lake_level(q).unwrap() as f64).map(|level| m7_scene::format::Water { name: format!("water at {level:.2} m"), level }).collect();
+    let id = |q: i32| qs.iter().position(|&w| w == q).map_or(0.0, |n| (n + 1) as f32);
+    Ok(bricks::put_together(crops, id)?.map(|mut d| {
+        for v in d.h.iter_mut().filter(|v| v.is_nan()) {
+            *v = 0.0;
+        }
+        (waters, d)
+    }))
 }
 
 /// Before a bake's objects go into a folder holding bricks: every brick of the folder
@@ -677,6 +750,15 @@ fn seams(root: &Path, f: &S2Frame, objects: &[Object]) -> Result<String, String>
     } else {
         Err(format!("seams differ with the published bricks: rebake {} with this bake's data", differ.into_iter().collect::<Vec<_>>().join(", ")))
     }
+}
+
+/// The coarse grids round a box (`Bricks::coarse_grids`).
+#[derive(Default)]
+struct Coarse {
+    far: Dense,
+    cover: Dense,
+    water: Dense,
+    waters: Vec<m7_scene::format::Water>,
 }
 
 /// How many coarse objects a run keeps (estimate: the level-11 cells the middle view
@@ -970,11 +1052,11 @@ impl Bricks {
         Ok(f)
     }
 
-    /// The far field, its land cover and the water cells round box `b` (the level-11 cells
-    /// meeting it put together, `bricks::put_together`: in the area's grids' geometry, zero
-    /// elsewhere); none where no level-11 cell meets it (a far view beyond the area's far
-    /// field).
-    fn coarse_grids(&self, b: [f64; 4]) -> Result<Option<(Dense, Dense, Dense)>, String> {
+    /// The far field, its land cover and the water cells with their list of waters round box
+    /// `b` (the level-11 cells meeting it put together, `bricks::put_together`: in the area's
+    /// grids' geometry, zero elsewhere; the waters numbered by `lakes_numbered`); none where
+    /// no level-11 cell meets it (a far view beyond the area's far field).
+    fn coarse_grids(&self, b: [f64; 4]) -> Result<Option<Coarse>, String> {
         let (mut far, mut cover, mut water) = (Vec::new(), Vec::new(), Vec::new());
         for c in self.frame.cells_in(b, MID_LEVEL, 1000.0) {
             let (Some(osm), Some(open)) = (self.coarse(BKind::Coarse, c)?, self.coarse(BKind::CoarseHeights, c)?) else { continue };
@@ -984,8 +1066,8 @@ impl Bricks {
             cover.push(sec(&osm, CFAR)?);
             water.push(sec(&osm, WATR)?);
         }
-        Ok(match (bricks::put_together(&far, bricks::from_cm)?, bricks::put_together(&cover, bricks::from_whole)?, bricks::put_together(&water, bricks::from_whole)?) {
-            (Some(f), Some(c), Some(w)) => Some((f, c, w)),
+        Ok(match (bricks::put_together(&far, bricks::from_cm)?, bricks::put_together(&cover, bricks::from_whole)?, lakes_numbered(&water)?) {
+            (Some(far), Some(cover), Some((waters, water))) => Some(Coarse { far, cover, water, waters }),
             _ => None,
         })
     }
@@ -1011,10 +1093,11 @@ impl Bricks {
         let m = world::MARGIN;
         scene.world.parked = full.scene.world.parked.iter().filter(|p| p.c[0] >= bb[0] - m && p.c[0] <= bb[1] + m && p.c[1] >= bb[2] - m && p.c[1] <= bb[3] + m).cloned().collect();
         let (g, gw) = world::tile_boxes(&self.frame, c);
-        let (far, cfar, water) = self.coarse_grids(world::grow(gw, 3.0 * 16.0))?.ok_or("no coarse cell round a brick")?;
-        scene.grid.far = world::mask_dense(&far, g);
-        scene.cover.far = world::mask_dense(&cfar, g);
-        scene.water = world::mask_dense(&water, gw);
+        let k = self.coarse_grids(world::grow(gw, 3.0 * 16.0))?.ok_or("no coarse cell round a brick")?;
+        scene.grid.far = world::mask_dense(&k.far, g);
+        scene.cover.far = world::mask_dense(&k.cover, g);
+        scene.water = world::mask_dense(&k.water, gw);
+        scene.waters = k.waters;
         Ok(scene)
     }
 
@@ -1080,10 +1163,11 @@ impl Bricks {
             let full = self.full(b)?;
             let mut scene = full.scene.clone();
             let (g, gw) = world::tile_boxes(&self.frame, b);
-            let (far, cfar, water) = self.coarse_grids(world::grow(gw, 3.0 * 16.0))?.ok_or("no coarse cell round a brick")?;
-            scene.grid.far = world::mask_dense(&far, g);
-            scene.cover.far = world::mask_dense(&cfar, g);
-            scene.water = world::mask_dense(&water, gw);
+            let k = self.coarse_grids(world::grow(gw, 3.0 * 16.0))?.ok_or("no coarse cell round a brick")?;
+            scene.grid.far = world::mask_dense(&k.far, g);
+            scene.cover.far = world::mask_dense(&k.cover, g);
+            scene.water = world::mask_dense(&k.water, gw);
+            scene.waters = k.waters;
             let t1 = t.elapsed().as_secs_f64();
             let terrain = Arc::new(SceneTerrain::new(&scene));
             let road = RoadScene { scene, terrain, path: PathBuf::new(), modified: None };
@@ -1128,10 +1212,11 @@ impl Bricks {
     fn coarse_road(&self, c: Cell, b: [f64; 4]) -> Result<RoadScene, String> {
         let mut scene = self.head_of_cell(c)?;
         // (beyond the far field: the panorama alone)
-        let (far, cfar, water) = self.coarse_grids(b)?.unwrap_or_default();
-        scene.grid.far = far;
-        scene.cover.far = cfar;
-        scene.water = water;
+        let k = self.coarse_grids(b)?.unwrap_or_default();
+        scene.grid.far = k.far;
+        scene.cover.far = k.cover;
+        scene.water = k.water;
+        scene.waters = k.waters;
         scene.panorama = self.panorama(b)?;
         let terrain = Arc::new(SceneTerrain::new(&scene));
         Ok(RoadScene { scene, terrain, path: PathBuf::new(), modified: None })
@@ -1143,13 +1228,8 @@ impl Bricks {
     pub fn distant(&self, c: Cell) -> Result<MeshObject, String> {
         let (kind, cell, patch, kid) = if c.level == MID_LEVEL { (Kind::Mid, MID_CELL, CHUNK_LEVEL, TILE_LEVEL) } else { (Kind::Far, FAR_CELL, MID_LEVEL, MID_LEVEL) };
         let road = self.coarse_road(c, world::grow(self.frame.bbox(c), 3.0 * cell))?;
-        let land = world_bake::Land { road: &road, cell };
-        let lakes = (kind == Kind::Far).then(|| {
-            let mut lk = MeshBuilder::new();
-            lk.colour = road_view::SEA;
-            road_view::lake_quads(&road, &mut lk);
-            lk
-        });
+        let land = world_bake::Land { road: &road, cell, gaps: true };
+        let lakes = (kind == Kind::Far).then(|| world_bake::lakes_from(&road, world_bake::build_origin(&self.frame, c)));
         let kids = c.children(kid - c.level).map(|k| self.identity(k)).collect();
         Ok(world_bake::distant_object(&land, &self.frame, c, kind, patch, lakes.as_ref(), kids))
     }
@@ -1268,7 +1348,10 @@ fn normalised(mut s: Scene) -> Scene {
     s.cover.cells = world::rebased(&s.cover.cells);
     s.grid.far = trimmed(&s.grid.far);
     s.cover.far = trimmed(&s.cover.far);
-    s.water = trimmed(&s.water);
+    // (the water cells by their lake's level: a brick's scene numbers its waters itself)
+    let by_level = |d: &Dense, w: &[m7_scene::format::Water]| Dense { h: d.h.iter().map(|&v| lake_level(lake_q(v, w)).unwrap_or(if v.is_nan() { f32::NAN } else { 0.0 })).collect(), ..d.clone() };
+    s.water = trimmed(&by_level(&s.water, &s.waters));
+    s.waters = Vec::new();
     s.name = String::new();
     s.origin_utm = [0.0, 0.0];
     s.origin_latlon = [0.0, 0.0];
@@ -1584,7 +1667,8 @@ mod tests {
             .collect();
         let scene = Scene {
             name: "made-up".into(),
-            title: "made-up".into(),
+            // (an area is known by its title in the coarse cells it shares)
+            title: format!("made-up at {:.0}, {:.0}", at[0], at[1]),
             attribution: Vec::new(),
             notes: Vec::new(),
             drawing: m7_scene::format::DRAWING_TOWN,
@@ -1674,6 +1758,202 @@ mod tests {
         assert!(compared > 1000, "{compared} vertices");
     }
 
+    /// `area` with lakes and a sea: `waters`, and the squares [x0, x1, z0, z1] each (its
+    /// number, 1 + its index) covers in the water cells (on the panorama's nodes).
+    fn with_lakes(area: &RoadScene, waters: Vec<m7_scene::format::Water>, squares: &[(usize, [f64; 4])], sea: f64) -> RoadScene {
+        let mut scene = area.scene.clone();
+        let p = &scene.panorama;
+        let mut water = Dense { h: vec![0.0; p.nx * p.nz], ..p.clone() };
+        for k in 0..p.nz {
+            for i in 0..p.nx {
+                let (x, z) = (p.x0 + i as f64 * p.cell, p.z0 + k as f64 * p.cell);
+                if let Some((id, _)) = squares.iter().find(|(_, b)| world::inside(b, x, z)) {
+                    water.h[k * p.nx + i] = *id as f32;
+                }
+            }
+        }
+        scene.water = water;
+        scene.waters = waters;
+        scene.sea_level = sea;
+        let scene = Scene::from_bytes(&scene.to_bytes()).unwrap();
+        let terrain = Arc::new(SceneTerrain::new(&scene));
+        RoadScene { scene, terrain, path: PathBuf::new(), modified: None }
+    }
+
+    /// Two places under one level-9 cell, far from their level-5 cell's centre, whose ground
+    /// lies in bricks of its own (as `two_areas_share_the_frame_and_draw_in_place`).
+    fn two_places() -> (m7_scene::geo::Tangent, [f64; 2], [f64; 2]) {
+        let ta = m7_scene::geo::Tangent::cells(37.98, 14.23);
+        let qa = ta.latlon_to_local(37.98, 14.23);
+        let f0 = S2Frame::of(&ta);
+        let bricks_round = |q: [f64; 2]| -> std::collections::HashSet<Cell> { (-5..=5).flat_map(|i| (-5..=5).map(move |k| (i, k))).map(|(i, k)| f0.cell(q[0] + 200.0 * i as f64, q[1] + 200.0 * k as f64, BRICK_LEVEL)).collect() };
+        let qb = [6144.0, 9216.0]
+            .into_iter()
+            .flat_map(|r| [[r, 0.0], [-r, 0.0], [0.0, r], [0.0, -r]])
+            .map(|d| [qa[0] + d[0], qa[1] + d[1]])
+            .find(|q| f0.cell(q[0], q[1], FAR_LEVEL) == f0.cell(qa[0], qa[1], FAR_LEVEL) && bricks_round(*q).is_disjoint(&bricks_round(qa)))
+            .expect("a place beside the first under its level-9 cell, in other bricks");
+        (ta, qa, qb)
+    }
+
+    /// Two areas with lakes, numbered each in its own list, whose coarse cells meet: baked
+    /// in either order the folder holds the same bytes; each lake has its own level in the
+    /// felt tiles and the far views on both sides (and its surface in the far view, in
+    /// place far from the frame's centre); the joined header's sea is the coastal area's.
+    /// Baked again with a lake raised, its ground beyond moved up and its start moved, the
+    /// area's lake, panorama and start are the new ones where it is nearest, the other
+    /// area's as they were.
+    #[test]
+    fn two_areas_lakes_join_in_either_order_and_rebake_in_place() {
+        use m7_scene::format::{Water, NO_SEA};
+        let (ta, qa, qb) = two_places();
+        let f = S2Frame::of(&ta);
+        let l = (qb[0] - qa[0]).hypot(qb[1] - qa[1]);
+        let d = [(qb[0] - qa[0]) / l, (qb[1] - qa[1]) / l];
+        let (a0, ha, _) = made_up_area(ta, qa, 1536.0, false, (qa, d, 1e6));
+        let (b0, hb, _) = made_up_area(ta, qb, 1536.0, false, (qa, d, 1e6));
+        // (each lake beside its area's fine ground, inside a felt tile's water margin; the
+        // same number 1 is another level in the other area)
+        let beyond = |r: &RoadScene| {
+            let g = r.terrain.grid();
+            let x = g.x_max() + 120.0;
+            [x, x + 300.0, 0.5 * (g.z0 + g.z_max()) - 150.0, 0.5 * (g.z0 + g.z_max()) + 150.0]
+        };
+        let (sa, sb) = (beyond(&a0), beyond(&b0));
+        let w = |name: &str, level: f64| Water { name: name.into(), level };
+        let a = with_lakes(&a0, vec![w("a lake", 150.0)], &[(1, sa)], 0.0);
+        let b = with_lakes(&b0, vec![w("a pond", 90.0), w("b lake", 200.0)], &[(2, sb)], NO_SEA);
+        let (r1, r2) = (scratch("lakes-ab"), scratch("lakes-ba"));
+        bake_road(&a, &ha, &f, &r1, None).unwrap();
+        bake_road(&b, &hb, &f, &r1, None).unwrap();
+        bake_road(&b, &hb, &f, &r2, None).unwrap();
+        bake_road(&a, &ha, &f, &r2, None).unwrap();
+        assert_eq!(rows(&r1), rows(&r2), "baked in the other order: other objects");
+        let shared = f.cell(qa[0], qa[1], FAR_LEVEL);
+        let bricks = Bricks::open_uncached(&r1).unwrap();
+        let centre = |s: [f64; 4]| [0.5 * (s[0] + s[1]), 0.5 * (s[2] + s[3])];
+        let (xa, xb) = ([a0.terrain.grid().x_max(), qa[1]], [b0.terrain.grid().x_max(), qb[1]]);
+        let level_at = |br: &Bricks, q: [f64; 2]| {
+            // (the far view's scene there, and the felt tile at the fine ground's edge beside it)
+            let far = br.coarse_road(shared, world::grow([q[0], q[0], q[1], q[1]], 2000.0)).unwrap();
+            let x = if (q[0] - xa[0]).hypot(q[1] - xa[1]) < (q[0] - xb[0]).hypot(q[1] - xb[1]) { xa[0] } else { xb[0] };
+            let edge = f.cell(x - 50.0, q[1], TILE_LEVEL);
+            let tile = SceneTerrain::new(&br.tile_scene(edge).unwrap());
+            (far.terrain.water_at(q[0], q[1]), tile.water_at(q[0], q[1]))
+        };
+        let (ca, cb) = (centre(sa), centre(sb));
+        assert_eq!(level_at(&bricks, ca), (Some(150.0), Some(150.0)), "the first area's lake");
+        assert_eq!(level_at(&bricks, cb), (Some(200.0), Some(200.0)), "the second area's lake");
+        assert_eq!(bricks.head_of_cell(shared).unwrap().sea_level, 0.0, "the coastal area's sea");
+        // (the far view draws each lake where it is, at its level)
+        let lakes = |br: &Bricks, s: [f64; 4]| -> Vec<[f64; 3]> {
+            let mut out = Vec::new();
+            for c in [f.cell(centre(s)[0], centre(s)[1], FAR_LEVEL)] {
+                let o = br.distant(c).unwrap();
+                for p in o.parts.iter().filter(|p| p.group == world_bake::LAKE_GROUP) {
+                    out.extend(p.pos.iter().map(|v| [v[0] as f64 + o.reference[0], v[1] as f64, v[2] as f64 + o.reference[2]]));
+                }
+            }
+            out
+        };
+        for (s, level) in [(sa, 150.0), (sb, 200.0)] {
+            let near: Vec<[f64; 3]> = lakes(&bricks, s).into_iter().filter(|v| (v[1] - level).abs() < 0.01).collect();
+            assert!(!near.is_empty(), "no lake at {level} m in the far view");
+            let out = near.iter().filter(|v| !world::inside(&world::grow(s, 61.0), v[0], v[2])).count();
+            assert_eq!(out, 0, "the lake at {level} m drawn beyond its square: {out} of {} corners", near.len());
+        }
+        // Rebaked: the first area's lake raised, its panorama up 5 m, its start moved.
+        let mut moved = a.scene.clone();
+        moved.waters[0].level = 155.0;
+        for v in moved.panorama.h.iter_mut() {
+            *v += 5.0;
+        }
+        moved.start = [qa[0] + 100.0, qa[1], 0.0];
+        let moved = Scene::from_bytes(&moved.to_bytes()).unwrap();
+        let mut hm = ha.clone();
+        hm.panorama = moved.panorama.clone();
+        let terrain = Arc::new(SceneTerrain::new(&moved));
+        let a2 = RoadScene { scene: moved, terrain, path: PathBuf::new(), modified: None };
+        let pano_at = |br: &Bricks, q: [f64; 2]| br.panorama(world::grow([q[0], q[0], q[1], q[1]], 500.0)).unwrap().sample(q[0] + 31.0, q[1] - 17.0);
+        let (pa, pb) = (pano_at(&bricks, qa), pano_at(&bricks, qb));
+        bake_road(&a2, &hm, &f, &r1, None).unwrap();
+        let after = Bricks::open_uncached(&r1).unwrap();
+        assert_eq!(level_at(&after, ca), (Some(155.0), Some(155.0)), "the first area's lake baked again");
+        assert_eq!(level_at(&after, cb), (Some(200.0), Some(200.0)), "the second area's lake");
+        assert!((pano_at(&after, qa) - pa - 5.0).abs() < 0.11, "the first area's panorama {} m, before {pa} m", pano_at(&after, qa));
+        assert_eq!(pano_at(&after, qb), pb, "the second area's panorama");
+        let starts: Vec<[f64; 2]> = after.head_of_cell(shared).unwrap().places.iter().filter(|p| p.kind == "start").map(|p| p.p).collect();
+        assert_eq!(starts.len(), 2, "{starts:?}");
+        assert!(starts.contains(&[qa[0] + 100.0, qa[1]]) && !starts.contains(&qa) && starts.contains(&qb), "{starts:?}");
+        let _ = (std::fs::remove_dir_all(&r1), std::fs::remove_dir_all(&r2));
+    }
+
+    /// A coarse object's header baked again for one of its areas holds that area's new
+    /// places, start and ground alone (none of its older header's), the other area's as
+    /// they were: the same as the two headers joined afresh.
+    #[test]
+    fn an_area_baked_again_replaces_its_header_entries() {
+        use m7_scene::format::Place;
+        let (base, _, _) = made_up_area(m7_scene::geo::Tangent::cells(37.98, 14.23), [0.0, 0.0], 256.0, false, ([0.0, 0.0], [1.0, 0.0], 100.0));
+        let head = |title: &str, start: [f64; 2], places: &[(&str, [f64; 2])], x0: f64, n: usize| {
+            let mut s = world::bare_scene(&base.scene, "");
+            s.title = title.into();
+            s.start = [start[0], start[1], 0.0];
+            s.grid.fine = Lattice::new(x0, 0.0, 2.0, n, n, 16);
+            s.cover.cells = Lattice::new(x0, 0.0, 4.0, n / 2, n / 2, 16);
+            s.places = places.iter().map(|(name, p)| Place { name: (*name).into(), kind: "village".into(), s: 0.0, p: *p, start: None }).collect();
+            s.places.push(Place { name: title.into(), kind: "start".into(), s: 0.0, p: start, start: Some(s.start) });
+            s
+        };
+        let c = Cell::of_latlon(37.98, 14.23, FAR_LEVEL);
+        let obj = |h: &Scene, had: Option<&Object>| coarse_object(BKind::Coarse, c, had, &h.title, [h.grid.fine.x0, h.grid.fine.x_max(), 0.0, h.grid.fine.z_max()], vec![(*HEAD, h.to_bytes())]).unwrap();
+        let a = head("a", [10.0, 10.0], &[("Old Town", [50.0, 50.0])], 0.0, 1025);
+        let b = head("b", [9000.0, 10.0], &[("Other", [9050.0, 50.0])], 8192.0, 513);
+        let ab = obj(&b, Some(&obj(&a, None)));
+        assert_eq!(ab, obj(&a, Some(&obj(&b, None))), "the other order");
+        // (the first area again: smaller, its start moved, its old place gone)
+        let a2 = head("a", [20.0, 30.0], &[("New Town", [60.0, 60.0])], 512.0, 257);
+        let again = obj(&a2, Some(&ab));
+        assert_eq!(again, obj(&b, Some(&obj(&a2, None))), "baked again: as the two joined afresh");
+        let h = Scene::from_bytes(again.get(HEAD).unwrap()).unwrap();
+        let names: Vec<&str> = h.places.iter().map(|p| p.name.as_str()).collect();
+        assert!(names.contains(&"New Town") && names.contains(&"Other") && !names.contains(&"Old Town"), "{names:?}");
+        assert_eq!(h.places.iter().filter(|p| p.kind == "start").count(), 2);
+        assert_eq!((h.grid.fine.x0, h.grid.fine.x_max()), (512.0, 8192.0 + 1024.0), "the ground's span shrinks with the area");
+    }
+
+    /// The parked vehicles of a brick far from its frame's centre are in its pictures, in
+    /// place, at both geometries (the cars' meshes drawn from the build origin as the rest).
+    #[test]
+    fn parked_vehicles_drawn_in_place_far_from_the_frame_centre() {
+        let (ta, qa, _) = two_places();
+        let (road, h, f) = made_up_area(ta, qa, 1024.0, false, (qa, [1.0, 0.0], 1e6));
+        let kind = crate::vehicles::VehicleKind::ALL[0];
+        let c = [qa[0] + 40.0, qa[1] + 6.5];
+        let y = made_up_height(c[0], c[1]);
+        let rot = bevy::math::Quat::from_rotation_y(0.3);
+        let car = crate::parking::Parked { kind, colour: 0, c, yaw: 0.3, pos: [c[0], y, c[1]], rot, area: crate::parking::Area::Street, road: 0 };
+        crate::parking::preset(&road, vec![car.clone()]);
+        let root = scratch("parked");
+        bake_road(&road, &h, &f, &root, None).unwrap();
+        let bricks = Bricks::open_uncached(&root).unwrap();
+        let tile = f.cell(c[0], c[1], TILE_LEVEL);
+        let vm = crate::parking::mesh(kind, 0);
+        for (low, group, parts) in [(false, crate::stream::layer_group(crate::parking::LAYER_VEHICLES), vec![&vm.body]), (true, crate::stream::layer_group(crate::scenery_view::LAYER_BUILDINGS), vec![&vm.body, &vm.glass])] {
+            let drawn: Vec<[f64; 3]> = bricks
+                .build_chunks(tile, low)
+                .unwrap()
+                .values()
+                .flat_map(|o| o.parts.iter().filter(|p| p.group == group).flat_map(|p| p.pos.iter().map(|v| [v[0] as f64 + o.reference[0], v[1] as f64, v[2] as f64 + o.reference[2]])).collect::<Vec<_>>())
+                .collect();
+            let want: Vec<[f64; 3]> = parts.iter().flat_map(|m| m.pos.iter()).map(|p| rot.as_dquat() * bevy::math::Vec3::from(*p).as_dvec3() + bevy::math::DVec3::from(car.pos)).map(|v| v.to_array()).collect();
+            assert!(drawn.len() >= want.len(), "{} geometry: {} vertices drawn, the car has {}", if low { "low" } else { "full" }, drawn.len(), want.len());
+            let worst = want.iter().step_by(7).map(|w| drawn.iter().map(|d| (d[0] - w[0]).abs().max((d[1] - w[1]).abs()).max((d[2] - w[2]).abs())).fold(f64::INFINITY, f64::min)).fold(0.0, f64::max);
+            assert!(worst < 2e-3, "{} geometry: a vertex of the car {:.1} mm from where it stands", if low { "low" } else { "full" }, worst * 1000.0);
+        }
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
     /// Two areas under one level-5 cell are baked in the same frame, whatever their place:
     /// baked into one folder, the bricks of each read back where the area has them (its
     /// ground and its trees in place), with their pictures and distant views; an area
@@ -1711,7 +1991,7 @@ mod tests {
         bake_road(&a, &ha, &fa, &root, None).unwrap();
         // (the first area's far field and distant views, before the second is baked)
         let mid_a = fa.cell(qa[0], qa[1], MID_LEVEL);
-        let far_at = |br: &Bricks, q: [f64; 2]| br.coarse_grids(world::grow([q[0], q[0], q[1], q[1]], 100.0)).unwrap().map(|g| g.0.sample(q[0] + 5.3, q[1] - 7.1));
+        let far_at = |br: &Bricks, q: [f64; 2]| br.coarse_grids(world::grow([q[0], q[0], q[1], q[1]], 100.0)).unwrap().map(|g| g.far.sample(q[0] + 5.3, q[1] - 7.1));
         let before = {
             let br = Bricks::open_uncached(&root).unwrap();
             assert!(!br.distant(mid_a).unwrap().parts.is_empty(), "the first area's middle view");

@@ -195,11 +195,18 @@ thread_local! {
 }
 
 /// Runs `f` with the scene being drawn on this thread taken as a part of a whole (`Look`).
+///
+/// The look before is put back however `f` ends (a panic caught on the thread too).
 pub(crate) fn with_look<R>(look: Option<std::sync::Arc<Look>>, f: impl FnOnce() -> R) -> R {
-    let before = LOOK.with(|c| c.replace(look));
-    let r = f();
-    LOOK.with(|c| *c.borrow_mut() = before);
-    r
+    struct Back(Option<std::sync::Arc<Look>>);
+    impl Drop for Back {
+        fn drop(&mut self) {
+            let before = self.0.take();
+            LOOK.with(|c| *c.borrow_mut() = before);
+        }
+    }
+    let _back = Back(LOOK.with(|c| c.replace(look)));
+    f()
 }
 
 /// The look of the part drawn on this thread, if it is one.

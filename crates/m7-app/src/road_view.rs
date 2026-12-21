@@ -153,9 +153,10 @@ pub(crate) struct Split {
 pub(crate) enum Call {
     /// A tree of the scene (`tree`): placed (`place_tree`), and its index in the list.
     Tree { tr: m7_scene::format::Tree, k: u32 },
-    /// A hillside olive crown (`hill_cover`).
+    /// A hillside olive crown (`hill_cover`); `base` from the build origin its chunk is
+    /// built and drawn from (`meshes::with_origin`), as a mesh's numbers are.
     Olive { base: Vec3, r: f32, twist: f32, colour: [f32; 4] },
-    /// A hillside scrub clump (`hill_cover`).
+    /// A hillside scrub clump (`hill_cover`); `base` as the olive's.
     Scrub { base: Vec3, r: f32, twist: f32, colour: [f32; 4] },
     /// A wall's masonry face (`scenery_view::masonry`).
     Masonry(crate::scenery_view::MasonryArgs),
@@ -163,18 +164,15 @@ pub(crate) enum Call {
 
 impl Call {
     pub(crate) fn draw(&self, b: &mut MeshBuilder) {
-        // (a call's place is in the world's numbers, f32 as stored; drawn from the thread's
-        // origin)
-        let at = |p: Vec3| v3(p.x as f64, p.y as f64, p.z as f64);
         match self {
             Call::Tree { tr, k } => tree(b, tr, *k as usize),
             Call::Olive { base, r, twist, colour } => {
                 b.colour = *colour;
-                blob(b, at(*base) + Vec3::Y * (0.6 * r + 0.45), *r, Vec3::new(1.0, 0.62, 1.0), 6, 3, *twist);
+                blob(b, *base + Vec3::Y * (0.6 * r + 0.45), *r, Vec3::new(1.0, 0.62, 1.0), 6, 3, *twist);
             }
             Call::Scrub { base, r, twist, colour } => {
                 b.colour = *colour;
-                dome(b, at(*base), *r, 0.7 * r, 5, *twist);
+                dome(b, *base, *r, 0.7 * r, 5, *twist);
             }
             Call::Masonry(m) => crate::scenery_view::masonry_of(b, m),
         }
@@ -1193,7 +1191,9 @@ pub(crate) fn water_level(t: &SceneTerrain, x: f64, z: f64) -> f64 {
 /// The surfaces of the scene's lakes and reservoirs, each flat at its own level, as
 /// quads: inside the scene's grid over the land cover's water cells (4 m) and the cells
 /// round them, outside it over the coarse water cells (`Scene::water`, 60 m). The quads
-/// reach a cell past the water: the shore is where the ground rises through them.
+/// reach a cell past the water: the shore is where the ground rises through them. Inside
+/// the grid's box, where the ground has no data (between two areas of scene bricks: the
+/// grid of their joined header spans both) the coarse cells draw them, as outside it.
 pub(crate) fn lake_quads(road: &RoadScene, sea: &mut MeshBuilder) -> usize {
     let t = road.terrain.as_ref();
     if t.waters().is_empty() {
@@ -1230,7 +1230,7 @@ pub(crate) fn lake_quads(road: &RoadScene, sea: &mut MeshBuilder) -> usize {
     for k in 0..nz {
         for i in 0..nx {
             let (x, z) = (cx0 + (i as f64 + 0.5) * cell, cz0 + (k as f64 + 0.5) * cell);
-            if cg.at(x, z) == Cover::Sea {
+            if cg.at(x, z) == Cover::Sea && !g.sample(x, z).is_nan() {
                 if let Some(l) = t.water_near(x, z) {
                     lv[k * nx + i] = l as f32;
                 }
@@ -1252,7 +1252,7 @@ pub(crate) fn lake_quads(road: &RoadScene, sea: &mut MeshBuilder) -> usize {
     rows(cx0, cz0, cell, nx, nz, &|i, k| grown[k * nx + i]);
     // Outside it: the coarse cells, each a square round its node.
     let w = t.water_cells();
-    let inside = |x: f64, z: f64| x >= g.x0 && x <= g.x_max() && z >= g.z0 && z <= g.z_max();
+    let inside = |x: f64, z: f64| x >= g.x0 && x <= g.x_max() && z >= g.z0 && z <= g.z_max() && !g.sample(x, z).is_nan();
     rows(w.x0 - 0.5 * w.cell, w.z0 - 0.5 * w.cell, w.cell, w.nx, w.nz, &|i, k| {
         let id = w.h[k * w.nx + i] as usize;
         if id == 0 || inside(w.x0 + i as f64 * w.cell, w.z0 + k as f64 * w.cell) {
@@ -3081,8 +3081,8 @@ fn hill_cover(
                         }
                     }
                     let k = hash(gi * 101 + 7, gk * 53 + 19);
-                    // (a call keeps its place in the world's numbers: `Call::draw`)
-                    let base = Vec3::new(x as f32, y as f32, z as f32);
+                    // (from the build origin, as the chunk's meshes: `Call::Olive`)
+                    let base = v3(x, y, z);
                     let twist = k * 3.0;
                     let call = if olive {
                         // Grey-green olive crown, rounded, a little off the ground.

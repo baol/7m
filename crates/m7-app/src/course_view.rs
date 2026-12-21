@@ -307,7 +307,7 @@ fn band(tiles: &mut Tiles, t: &SceneTerrain, m: &Mark) {
         // (As `surface_y`; lifted over the road's own paint, at `PAINT_LIFT`, so the
         // band is drawn over a centre line it crosses: a choice.)
         let y = t.level_height_bare(q[0], q[1], t.design_y(0, m.s, d) + 0.3);
-        Vec3::new(q[0] as f32, (y + 1.6 * PAINT_LIFT) as f32, q[1] as f32)
+        crate::road_view::v3(q[0], y + 1.6 * PAINT_LIFT, q[1])
     };
     let b = tiles.at(p[0], p[1], 1);
     let (l, r) = (-smp.hw[0], smp.hw[1]);
@@ -358,7 +358,7 @@ fn box_sides(tiles: &mut Tiles, t: &SceneTerrain, b: &StartBox) {
             .map_or(t.height_at_bare(q[0], q[1]), |(s, d, _)| {
                 surface_y(t, s, d, q)
             });
-        Vec3::new(q[0] as f32, (y + 1.6 * PAINT_LIFT) as f32, q[1] as f32)
+        crate::road_view::v3(q[0], y + 1.6 * PAINT_LIFT, q[1])
     };
     let bld = tiles.at(b.mid[0], b.mid[2], 1);
     bld.colour = WHITE;
@@ -405,7 +405,7 @@ fn gate(tiles: &mut Tiles, t: &SceneTerrain, m: &Mark) {
         let h = 0.5 * (top + 0.1 - g);
         let half = POST_HALF as f32;
         b.cuboid(
-            Vec3::new(q[0] as f32, g + h, q[1] as f32),
+            crate::road_view::v3(q[0], (g + h) as f64, q[1]),
             Vec3::new(half, h, half),
             rot,
         );
@@ -414,7 +414,7 @@ fn gate(tiles: &mut Tiles, t: &SceneTerrain, m: &Mark) {
     let (l_in, r_in) = (l + POST_HALF, r - POST_HALF);
     let span = r_in - l_in;
     let mid = pt(0.5 * (l_in + r_in));
-    let centre = Vec3::new(mid[0] as f32, 0.5 * (bottom + top), mid[1] as f32);
+    let centre = crate::road_view::v3(mid[0], (0.5 * (bottom + top)) as f64, mid[1]);
     let half = Vec3::new(
         0.5 * span as f32,
         0.5 * BANNER_H as f32,
@@ -442,7 +442,7 @@ fn gate(tiles: &mut Tiles, t: &SceneTerrain, m: &Mark) {
                     let q = pt(d);
                     let y = bottom + (BANNER_H as f32) * (0.25 + 0.5 * j as f32);
                     b.cuboid(
-                        Vec3::new(q[0] as f32, y, q[1] as f32),
+                        crate::road_view::v3(q[0], y as f64, q[1]),
                         Vec3::new(0.5 * w as f32, 0.25 * BANNER_H as f32, half.z),
                         rot,
                     );

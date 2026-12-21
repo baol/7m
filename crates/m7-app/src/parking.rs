@@ -1386,7 +1386,8 @@ pub(crate) fn draw(tiles: &mut Tiles, road: &RoadScene) {
         if !tiles.near(p.c[0], p.c[1], 0.0) {
             continue;
         }
-        let pos = Vec3::new(p.pos[0] as f32, p.pos[1] as f32, p.pos[2] as f32);
+        // (from the thread's build origin, as the chunk's other meshes)
+        let pos = crate::road_view::v3(p.pos[0], p.pos[1], p.pos[2]);
         if low {
             let b = tiles.at(p.c[0], p.c[1], crate::scenery_view::LAYER_BUILDINGS);
             append_low(b, mesh(p.kind, p.colour), pos, p.rot);

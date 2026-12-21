@@ -20,11 +20,17 @@ pub fn origin() -> [f64; 2] {
 
 /// Run `f` with the meshes built on this thread measured from `o` (a whole number of
 /// metres, so the corner of a chunk is exact either way).
+///
+/// The origin before is put back however `f` ends (a panic caught on the thread too).
 pub fn with_origin<R>(o: [f64; 2], f: impl FnOnce() -> R) -> R {
-    let before = ORIGIN.with(|c| c.replace(o));
-    let r = f();
-    ORIGIN.with(|c| c.set(before));
-    r
+    struct Back([f64; 2]);
+    impl Drop for Back {
+        fn drop(&mut self) {
+            ORIGIN.with(|c| c.set(self.0));
+        }
+    }
+    let _back = Back(ORIGIN.with(|c| c.replace(o)));
+    f()
 }
 
 /// World (x, z) as the f32 numbers of a mesh built on this thread ([`origin`]).

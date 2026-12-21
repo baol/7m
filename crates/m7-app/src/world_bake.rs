@@ -553,6 +553,11 @@ pub const LAKE_GROUP: u8 = 40;
 pub(crate) struct Land<'a> {
     pub(crate) road: &'a RoadScene,
     pub(crate) cell: f64,
+    /// Whether the ground may have gaps inside the 2 m grid's box: the coarse cells of
+    /// scene bricks, joined from several areas (`world_bricks::coarse_object`), have no far
+    /// field between two areas' ground, and the panorama is drawn there as beyond them. A
+    /// whole area's has none.
+    pub(crate) gaps: bool,
 }
 
 impl Land<'_> {
@@ -561,6 +566,9 @@ impl Land<'_> {
         let g = t.grid();
         let pano = &self.road.scene.panorama;
         let in_grid = x >= g.x0 && x <= g.x_max() && z >= g.z0 && z <= g.z_max();
+        if !self.gaps {
+            return if in_grid || pano.is_empty() { g.sample(x, z) } else { pano.sample(x, z) };
+        }
         // (between two areas' ground, where the far field has no data: the panorama, as
         // beyond them)
         let y = if in_grid || pano.is_empty() { g.sample(x, z) } else { f64::NAN };
@@ -580,7 +588,7 @@ impl Land<'_> {
         let slope = sx.hypot(sz) as f32;
         let g = self.road.terrain.grid();
         let cover = &self.road.scene.cover;
-        let base = if x >= g.x0 && x <= g.x_max() && z >= g.z0 && z <= g.z_max() && !g.sample(x, z).is_nan() {
+        let base = if x >= g.x0 && x <= g.x_max() && z >= g.z0 && z <= g.z_max() && !(self.gaps && g.sample(x, z).is_nan()) {
             let r = c / 3.0;
             let mut acc = [0f32; 4];
             for dk in [-1.0, 0.0, 1.0] {
@@ -690,7 +698,7 @@ fn write(out: &std::path::Path, rel: &str, bytes: &[u8]) -> Result<(), String> {
 #[allow(clippy::too_many_arguments)]
 fn bake_distant(road: &RoadScene, f: &S2Frame, cells: &[Cell], kind: Kind, cell: f64, patch_level: u8, kid_level: u8, kid_sums: &BTreeMap<(u32, u32), u64>, lakes: Option<&MeshBuilder>, out: &std::path::Path) -> Result<Report, String> {
     let t0 = std::time::Instant::now();
-    let land = Land { road, cell };
+    let land = Land { road, cell, gaps: false };
     let next = AtomicUsize::new(0);
     let done = std::sync::Mutex::new(Vec::new());
     let threads = std::thread::available_parallelism().map_or(4, |n| n.get()).clamp(1, 16);
@@ -699,7 +707,16 @@ fn bake_distant(road: &RoadScene, f: &S2Frame, cells: &[Cell], kind: Kind, cell:
             s.spawn(|| loop {
                 let n = next.fetch_add(1, Ordering::Relaxed);
                 let Some(&c) = cells.get(n) else { break };
-                let o = distant_object(&land, f, c, kind, patch_level, lakes, kids_of(c, kid_level - c.level, kid_sums));
+                // (in a level-5 cell's frame the lakes from the cell's own build origin)
+                let own;
+                let lk = match lakes {
+                    Some(_) if in_cell_frame(f) => {
+                        own = lakes_from(road, build_origin(f, c));
+                        Some(&own)
+                    }
+                    l => l,
+                };
+                let o = distant_object(&land, f, c, kind, patch_level, lk, kids_of(c, kid_level - c.level, kid_sums));
                 let bytes = o.to_bytes();
                 let res = write(out, &o.path(&bytes), &bytes).map(|_| (c, o.triangles(), bytes.len(), MeshObject::checksum(&bytes)));
                 done.lock().unwrap().push(res);
@@ -718,9 +735,20 @@ fn bake_distant(road: &RoadScene, f: &S2Frame, cells: &[Cell], kind: Kind, cell:
     Ok(rep)
 }
 
+/// The lakes' surfaces of `road` (`road_view::lake_quads`, in the sea's colour), built from
+/// `origin` (`meshes::with_origin`).
+pub(crate) fn lakes_from(road: &RoadScene, origin: [f64; 2]) -> MeshBuilder {
+    crate::meshes::with_origin(origin, || {
+        let mut b = MeshBuilder::new();
+        b.colour = road_view::SEA;
+        road_view::lake_quads(road, &mut b);
+        b
+    })
+}
+
 /// A distant object of cell `c` (mid or far): a patch of `land`'s ground per child of
-/// `patch_level`, and for a far object the lakes' surfaces in it; `kids`, its children's
-/// checksums.
+/// `patch_level`, and for a far object the lakes' surfaces in it (`lakes`, built from the
+/// cell's build origin, `build_origin`); `kids`, its children's checksums.
 pub(crate) fn distant_object(land: &Land, f: &S2Frame, c: Cell, kind: Kind, patch_level: u8, lakes: Option<&MeshBuilder>, kids: Vec<u64>) -> MeshObject {
     crate::meshes::with_origin(build_origin(f, c), || distant_object_here(land, f, c, kind, patch_level, lakes, kids))
 }
@@ -1309,7 +1337,7 @@ mod tests {
             return;
         };
         for (cell, level) in [(MID_CELL, CHUNK_LEVEL), (FAR_CELL, MID_LEVEL)] {
-            let land = Land { road, cell };
+            let land = Land { road, cell, gaps: false };
             let a = f.cell(150.0, -80.0, level);
             let b = a.neighbours()[4].unwrap();
             let edge_points = |c: Cell| {

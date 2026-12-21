@@ -107,11 +107,12 @@ grid, at any level, is a section that can be baked, published, merged or split o
 - **Exact up to 200 km from the frame's centre.** Everything stored is in f64 metres of
   the frame, except the trees' places (f32, as the scene file has them: felt and drawn
   read the same number, rounded by up to 8 mm 150 km out). The pictures are built from
-  their brick's corner on the 250 m squares (`world_bake::build_origin`): every f32
-  number of a picture is measured from within a few km, under half a millimetre a step
-  wherever the brick lies, the same steps a road scene has near its origin. A distant
-  view's picture is built from its own cell's corner. A jump from the globe opens the
-  area whose bricks hold the place, anywhere in the level-5 cell.
+  their brick's corner on the 250 m squares (`world_bake::build_origin`), the parked
+  vehicles, the hillside olives' and scrub's places and the lakes' surfaces with them:
+  every f32 number of a picture is measured from within a few km, under half a millimetre
+  a step wherever the brick lies, the same steps a road scene has near its origin. A
+  distant view's picture, its lakes included, is built from its own cell's corner. A jump
+  from the globe opens the area whose bricks hold the place, anywhere in the level-5 cell.
 - **A brick is self-contained:** its own data with its margin. It does not record which bake or region made it, so
   merging or splitting sections never changes a brick's bytes or its name.
 - **A brick depends on the source data within its margin.** Its ground is stored as its
@@ -138,13 +139,20 @@ grid, at any level, is a section that can be baked, published, merged or split o
   stays as it was (a cell no bake makes any more keeps its row until it is taken out of
   the list). Publishing a section writes its objects, then the rows of the lists it
   touches, then the index.
-- **Coarse cells are joined.** A coarse cell (the far field at level 11, the panorama and
-  the header at level 9) is shared by every area under it: a bake joins its grids into
-  the published ones, its own values on the ground its grid covers and the older ones
-  elsewhere, and the header lists every area's start, credits and places and spans the
-  areas' 2 m ground: a brick's ground, stored on its own blocks, is laid back in that
-  span when it is read, which is where the near ground is drawn. Between two areas'
-  grids, where neither has a far field, the panorama is drawn.
+- **Coarse cells are joined.** A coarse cell (the far field, its cover and the water cells
+  at level 11, the panorama and the header at level 9) is shared by every area under it.
+  It keeps each area's part as that area's bake made it, with the area's name and the box
+  of its 2 m ground, and publishes them joined: a node takes the value of the area whose
+  ground holds it, else of the area whose ground is nearest (the first by name on a tie).
+  A bake replaces its own area's part alone, so the areas may be baked in any order with
+  the same bytes, and an area baked again leaves nothing of its older bake; a cell with
+  one area keeps its grids once. The header lists every area's start, credits and places,
+  spans the areas' 2 m ground (a brick's ground, stored on its own blocks, is laid back in
+  that span when it is read, which is where the near ground is drawn) and has the sea of
+  any coastal area among them. A water cell holds its lake's level, not a number in an
+  area's list of waters, so the cells of several areas join as they are; the list a scene
+  needs is made where they are read. Between two areas' grids, where neither has a far
+  field, the panorama is drawn.
 
 ## Two sets of files, one per licence
 
