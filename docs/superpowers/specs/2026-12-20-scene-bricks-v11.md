@@ -133,12 +133,13 @@ be baked, published, merged or split on its own.
   further: the village core a brick stores (found over the scene it was baked from, kept
   where the core reaches the brick), and, for a brick across the frame's centre lines,
   the last bit of a height sampled there.
-- **Borders always match.** A rebake covers every brick whose margin the changed source
-  data reaches, including the neighbours just outside the section, so a seam is always
-  made from the same data on both sides. Each bake then checks every seam it touches
-  against the brick already published on the other side (the ground's shared nodes, the
-  roads crossing it, the trees on it) and stops if they differ, naming the neighbours to
-  rebake.
+- **Borders match within a bake, and the seam check holds them across bakes.** A rebake
+  covers every brick whose margin the changed source data reaches, including the
+  neighbours just outside the section, so within one bake a seam is made from the same
+  data on both sides. Each bake then checks every seam it touches against the brick
+  already published on the other side (the ground's shared nodes; the road samples on it
+  with their roads' own numbers and stations; the trees and the parked vehicles on it) and
+  stops if anything differs, naming the neighbours to rebake.
 - **Splitting** a section off is taking its rows: the cell numbers of everything inside a
   cell form one unbroken range, so a section is one contiguous run of each list's rows.
 - **Merging** two sections is merging sorted tables; where both have a row for the same
@@ -166,8 +167,10 @@ frame (`world::building_key`, `world::tree_key`). It is made from the thing alon
 is the same in every bake and in every brick that holds the thing: a building in two
 bricks' margins is drawn alike on both sides of the seam. A road's own number, which
 seeds its rough surface and the looks along it, is made from the map's ways it was built
-from, its kind and name (`world::road_keys`); its stations, its first sample's number and
-its widest formation are its own too (`format::RoadPiece`).
+from, its kind and name (`world::road_keys`). Its stations, its first sample's number and
+its widest formation (`format::RoadPiece`) come from the road as the bake holds it: the
+same in every brick of one bake; across bakes, the seam check names any brick whose road
+numbers or stations differ from its neighbour's.
 
 What a whole scene counted along a road is counted by the road itself:
 
@@ -184,8 +187,10 @@ town signs name their places from the brick's own short list of names.
 
 The look of the online world therefore differs from `v10`'s: almost every building and
 tree takes another colour or style, the one-way arrows and the `low` sections stand a few
-metres from where `v10` has them, and the parked vehicles are others. The roads, the
-ground and the driving are the same. The scene files of the scene packs keep their look.
+metres from where `v10` has them, and the parked vehicles are others. The felt rough
+patches and the kerbs' jitter are seeded by the road's own number, so they too differ
+from `v10`'s and from the scene files of the scene packs; those files keep their look and
+their feel.
 
 ### Places and starts
 

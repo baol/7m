@@ -829,6 +829,14 @@ pub fn run(file: &str, out: &str, local: bool) -> Result<(), String> {
     let out = root.as_path();
     let bytes = std::fs::read(file).map_err(|e| format!("{file}: {e}"))?;
     let (road, f, face) = load_area(std::path::Path::new(file))?;
+    // (the whole look taken back however the bake ends, an error's early return too)
+    struct Unset;
+    impl Drop for Unset {
+        fn drop(&mut self) {
+            crate::scenery_view::set_whole_look(None);
+        }
+    }
+    let _unset = local.then_some(Unset);
     let (road, keys) = if local {
         let (r, look) = crate::world_bricks::numbered(&road, &f);
         crate::scenery_view::set_whole_look(Some(Arc::new(look)));
@@ -920,7 +928,6 @@ pub fn run(file: &str, out: &str, local: bool) -> Result<(), String> {
     println!("{}", crate::globe_top::run(&out.to_string_lossy())?);
     let c = check_folder(out)?;
     println!("checked: {c}; all in {:.0} s", t0.elapsed().as_secs_f64());
-    crate::scenery_view::set_whole_look(None);
     Ok(())
 }
 

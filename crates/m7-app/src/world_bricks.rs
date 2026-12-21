@@ -619,8 +619,9 @@ fn lakes_numbered(crops: &[Crop]) -> Result<Option<(Vec<m7_scene::format::Water>
 /// Before a bake's objects go into a folder holding bricks: every brick of the folder
 /// beside one of this bake's (its 8 neighbours) that this bake does not make must agree
 /// with this bake's on the seam: the 2 m ground's nodes both hold, and the road samples
-/// and trees both hold (within `BRICK_MARGIN` of both cells). Returns what was checked; an error
-/// naming the neighbours to rebake when one differs.
+/// (with their roads' own numbers and stations), trees and parked vehicles both hold
+/// (within `BRICK_MARGIN` of both cells). Returns what was checked; an error naming the
+/// neighbours to rebake when one differs.
 fn seams(root: &Path, f: &S2Frame, objects: &[Object]) -> Result<String, String> {
     if !root.join(bricks::INDEX).is_file() {
         return Ok("seams: an empty folder, nothing to check".into());
@@ -797,9 +798,33 @@ fn seam_differs(f: &S2Frame, a: Cell, pa: &BrickParts, b: Cell, pb: &BrickParts)
     if sa != sb {
         return Some(format!("{} road samples on the seam against {}", sa.len(), sb.len()));
     }
+    // (each of those samples with its road's own number and stations: the number, the
+    // sample's station and number along the whole road, the whole road's first and last
+    // stations, as the look seeds and places by them)
+    let numbered = |s: &Scene| -> BTreeSet<[u64; 7]> {
+        s.roads
+            .iter()
+            .zip(&s.world.roads)
+            .flat_map(|(r, pc)| r.samples.iter().enumerate().map(move |(k, q)| (pc, k, q)))
+            .filter(|(_, _, q)| world::near_cell(f, a, q.p[0], q.p[1], m) && world::near_cell(f, b, q.p[0], q.p[1], m))
+            .map(|(pc, k, q)| [q.p[0].to_bits(), q.p[1].to_bits(), pc.id as u64, q.s.to_bits(), pc.first as u64 + k as u64, pc.s0.to_bits(), pc.s1.to_bits()])
+            .collect()
+    };
+    let (na, nb) = (numbered(&pa.scene), numbered(&pb.scene));
+    if na != nb {
+        let first = na.symmetric_difference(&nb).next().map_or(String::new(), |d| format!(" (at ({:.0}, {:.0}))", f64::from_bits(d[0]), f64::from_bits(d[1])));
+        return Some(format!("a road's own number or stations on the seam differ{first}"));
+    }
     let trees = |s: &Scene| -> BTreeSet<[u32; 3]> { s.trees.iter().filter(|t| world::near_cell(f, a, t.p[0] as f64, t.p[2] as f64, m) && world::near_cell(f, b, t.p[0] as f64, t.p[2] as f64, m)).map(|t| t.p.map(f32::to_bits)).collect() };
     if trees(&pa.scene) != trees(&pb.scene) {
         return Some("the trees on the seam differ".into());
+    }
+    let parked = |s: &Scene| -> BTreeSet<[u64; 4]> {
+        s.world.parked.iter().filter(|p| world::near_cell(f, a, p.c[0], p.c[1], m) && world::near_cell(f, b, p.c[0], p.c[1], m)).map(|p| [p.kind as u64, p.c[0].to_bits(), p.c[1].to_bits(), p.yaw.to_bits()]).collect()
+    };
+    let (ca, cb) = (parked(&pa.scene), parked(&pb.scene));
+    if ca != cb {
+        return Some(format!("{} parked vehicles on the seam against {}", ca.len(), cb.len()));
     }
     None
 }
@@ -2098,6 +2123,28 @@ mod tests {
         bake_road(&e, &he, &fe, &edge, None).unwrap();
         let said = bake_road(&w, &hw, &fw, &edge, Some(&[y])).unwrap();
         assert!(said.contains("all agree") && !said.contains("seams: 0 "), "{said}");
+        // (a road's own number, its stations or a parked vehicle on the seam not the same in
+        // both: the seam check names it)
+        {
+            let bricks = Bricks::open_uncached(&edge).unwrap();
+            let (px, py) = (bricks.brick(x).unwrap(), bricks.brick(y).unwrap());
+            assert_eq!(seam_differs(&fa, x, &px, y, &py), None);
+            use m7_scene::format::RoadPiece;
+            let renumbered = |change: fn(&mut RoadPiece)| {
+                let mut p = bricks.brick(y).unwrap();
+                p.scene.world.roads.iter_mut().for_each(change);
+                seam_differs(&fa, x, &px, y, &p)
+            };
+            let changes: [(&str, fn(&mut RoadPiece)); 4] = [("number", |p| p.id ^= 1), ("first sample", |p| p.first += 1), ("first station", |p| p.s0 += 1.0), ("last station", |p| p.s1 += 1.0)];
+            for (what, change) in changes {
+                let why = renumbered(change).unwrap_or_else(|| panic!("a road's {what} changed on one side: the seams agree"));
+                assert!(why.contains("own number or stations"), "{what}: {why}");
+            }
+            let mut p = bricks.brick(x).unwrap();
+            p.scene.world.parked.push(m7_scene::format::ParkedRec { kind: 0, c: q, yaw: 0.0 });
+            let why = seam_differs(&fa, x, &p, y, &py).expect("a parked vehicle on one side of the seam only");
+            assert!(why.contains("parked"), "{why}");
+        }
         // (an area under another level-5 cell: refused)
         let tc = Tangent::cells(45.885, 10.842);
         let qc = tc.latlon_to_local(45.885, 10.842);

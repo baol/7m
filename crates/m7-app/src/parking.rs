@@ -1282,6 +1282,21 @@ const LOCAL_STREET_STEP: f64 = 7.0;
 const LOCAL_TOWN_STEP: f64 = 9.0;
 const LOCAL_TOWN_REACH: f64 = 50.0;
 const LOCAL_TOWN_BUILDINGS: usize = 6;
+/// The chance a street's spot holds a vehicle: `place`'s for village streets (step 1).
+const LOCAL_STREET_CHANCE: f64 = 0.45;
+/// The chance a spot on built-up ground beside another road holds one (estimate: between
+/// `density`'s 0.2 for a hamlet and 0.4 for a village, which a brick cannot tell apart
+/// without the scene's places).
+const LOCAL_TOWN_CHANCE: f64 = 0.3;
+/// No spot within this of a road's ends [m]: `place`'s street rule (step 1), the junction
+/// at a street's end kept clear.
+const LOCAL_END_CLEAR: f64 = 8.0;
+/// How far along from its spot a vehicle's kerb place is sought [m]: the offset `place`'s
+/// street rule uses (step 1).
+const LOCAL_KERB_AHEAD: f64 = 1.6;
+/// The seed of a brick's choices (`Rng`): a fixed value, any other would do as well; the
+/// choices then follow from each spot's place alone.
+const LOCAL_SEED: i64 = 0x7A11_5EED;
 
 /// The parked vehicles of a scene brick, placed from its cut alone (`world_bricks`): at the
 /// kerbs of its streets, on spots every `LOCAL_STREET_STEP` m of the whole street's
@@ -1306,7 +1321,7 @@ pub fn place_local(cut: &Scene, rows_of: &str, keep: impl Fn(&Parked) -> bool) -
     let scene = &scene;
     let t = &SceneTerrain::new(scene);
     let mut cx = Ctx::new(scene, t);
-    cx.rng = Rng { seed: 0x7A11_5EED };
+    cx.rng = Rng { seed: LOCAL_SEED };
     let mut bcells: HashMap<(i32, i32), Vec<[f64; 2]>> = HashMap::new();
     for bd in &scene.buildings {
         if bd.pts.len() >= 3 && !matches!(bd.roof, roof::ROCK | roof::NONE) {
@@ -1323,16 +1338,16 @@ pub fn place_local(cut: &Scene, rows_of: &str, keep: impl Fn(&Parked) -> bool) -
         let (Some(f), Some(l)) = (ss.first(), ss.last()) else { continue };
         let (a, b) = scene.world.roads.get(ri).map_or((f.s, l.s), |p| (p.s0, p.s1));
         let (step, area, chance) = match road.kind {
-            RoadKind::Street => (LOCAL_STREET_STEP, Area::Street, 0.45),
-            RoadKind::Side | RoadKind::Main => (LOCAL_TOWN_STEP, Area::TownRoad, 0.3),
+            RoadKind::Street => (LOCAL_STREET_STEP, Area::Street, LOCAL_STREET_CHANCE),
+            RoadKind::Side | RoadKind::Main => (LOCAL_TOWN_STEP, Area::TownRoad, LOCAL_TOWN_CHANCE),
             RoadKind::Link => continue,
         };
-        let k0 = ((f.s - a - 8.0) / step).floor().max(0.0) as i64;
-        let k1 = ((l.s - a - 8.0) / step).ceil() as i64;
+        let k0 = ((f.s - a - LOCAL_END_CLEAR) / step).floor().max(0.0) as i64;
+        let k1 = ((l.s - a - LOCAL_END_CLEAR) / step).ceil() as i64;
         for side in [-1.0, 1.0] {
             for k in k0..=k1 {
-                let s = a + 8.0 + step * k as f64;
-                if s < f.s || s > l.s || s > b - 8.0 {
+                let s = a + LOCAL_END_CLEAR + step * k as f64;
+                if s < f.s || s > l.s || s > b - LOCAL_END_CLEAR {
                     continue;
                 }
                 let p = t.road_point(ri, s, 0.0).0;
@@ -1341,7 +1356,7 @@ pub fn place_local(cut: &Scene, rows_of: &str, keep: impl Fn(&Parked) -> bool) -
                 }
                 let mut rr = cx.rng(6000 + (side > 0.0) as i64, p[0], p[1]);
                 if rr() < chance {
-                    cx.try_kerb(ri, s + 1.6, side, area, &mut rr);
+                    cx.try_kerb(ri, s + LOCAL_KERB_AHEAD, side, area, &mut rr);
                 }
             }
         }

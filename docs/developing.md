@@ -177,7 +177,8 @@ The world scene (a beta, offered only when a run asks for it with `--scene world
   `OUT_DIR/v11/` (`world_bricks`): the map's set in `osm/`,
   the heights in `open/`, the brick lists (`osm/5/<token>.list`) and the index last. Into
   a folder holding bricks already, it checks first every seam with a brick there that it
-  does not make (shared ground nodes, road samples and trees) and stops naming the
+  does not make (shared ground nodes, road samples with their roads' own numbers and
+  stations, trees and parked vehicles) and stops naming the
   neighbours to rebake if they differ; a folder whose bricks are in another frame (another
   level-5 cell, or an older bake's frame) it refuses; the coarse cells it shares with
   bricks there it writes over them (its own ground's values, the published ones beyond).

@@ -3917,8 +3917,14 @@ pub(crate) fn arrow_stations(t: &SceneTerrain, ri: usize, rects: &[[f64; 4]]) ->
 /// whole street's first station (its piece's `RoadPiece::s0`, the same in every brick)
 /// every `ARROW_EVERY` m, 8 m in from either end, each at the nearest clear station within
 /// 10 m (0.25 m steps: open, off the junction patches, on the piece's samples). Each
-/// station is found from the street round it alone, so two bricks holding it agree.
+/// station is found from the street round it alone, so two bricks holding it agree. The
+/// spacing, the 8 m in from the ends, the 2.5 m half length and the single arrow of a short
+/// street are `arrow_stations`' rule for a whole scene. That rule searches 15 m in 0.5 m
+/// steps and keeps 12 m from the arrow before, which needs the arrows before; here the
+/// search reaches 10 m in 0.25 m steps (a choice), so two neighbours 35 m apart, each moved
+/// 10 m towards the other, still stand 15 m apart, more than those 12 m.
 pub(crate) fn local_arrows(t: &SceneTerrain, ri: usize, rects: &[[f64; 4]]) -> Vec<f64> {
+    // (`arrow_stations`' "every 35 m or so")
     const ARROW_EVERY: f64 = 35.0;
     let ss = t.samples(ri);
     let (Some(f), Some(l)) = (ss.first(), ss.last()) else {
