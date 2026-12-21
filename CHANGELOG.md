@@ -5,7 +5,8 @@
 - The restaurant's pergola on the fishing beach at Castel di Tusa stands over its tables
   again, no longer inside a house built from the map's outline of the terrace: a map
   building that a hand-made landmark stands for is never built as a house (listed in the
-  scene's feature file, `replaced_buildings`). The scenes show it from their next bake.
+  scene's feature file, `replaced_buildings`). The scenes show it from their next bake, where
+  some facades further along the list change colour once as the houses move up a place.
 - On the coast road's timed run R no longer ends the run when the car is off the road:
   with the clock going it puts the car back on the course where it was last on it, in
   the right-hand lane heading along the run, stopped, and adds 10 s a press (a `RESET +10 s`

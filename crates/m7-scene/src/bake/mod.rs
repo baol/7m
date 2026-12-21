@@ -1654,18 +1654,20 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
         None => f64::NAN,
     };
     let ndsm: Option<&dyn Fn(f64, f64) -> f64> = if dsm.is_some() { Some(&ndsm_fn) } else { None };
-    // (A cathedral's towers and porch from the lidar first: the nave ends where they start.)
-    let (towers, tower_rep, cuts) = match ndsm {
-        Some(f) => features::cathedral_towers(&ways, &t, f),
-        None => (Vec::new(), Vec::new(), Vec::new()),
-    };
     // (An OSM building a landmark stands for, the feature file's `replaced_buildings`, is
-    // never built from its footprint; the footprint stays taken for the lidar's houses.)
+    // never built from its footprint, neither as a house nor as a cathedral's towers; the
+    // footprint stays taken for the lidar's houses. The ground and the streets still follow
+    // it on purpose: the landmark stands there, `seat_buildings`, `footprints`, `Facades`.)
     let replaced: Vec<(u64, &str)> = feats.replaced_buildings.iter().map(|r| (r.way, r.by.as_str())).collect();
     let (house_ways, replaced_fp, rep) = if replaced.is_empty() { (Vec::new(), Vec::new(), Vec::new()) } else { features::without_replaced(&ways, &replaced) };
     report.extend(rep);
-    let (mut buildings, rep) = features::buildings(if replaced.is_empty() { &ways } else { &house_ways }, &t, ndsm, &|p| areas.iter().any(|a| a.contains(p)), &cuts);
-    drop(house_ways);
+    let house_ways: &[input::Way] = if replaced.is_empty() { &ways } else { &house_ways };
+    // (A cathedral's towers and porch from the lidar first: the nave ends where they start.)
+    let (towers, tower_rep, cuts) = match ndsm {
+        Some(f) => features::cathedral_towers(house_ways, &t, f),
+        None => (Vec::new(), Vec::new(), Vec::new()),
+    };
+    let (mut buildings, rep) = features::buildings(house_ways, &t, ndsm, &|p| areas.iter().any(|a| a.contains(p)), &cuts);
     report.extend(rep);
     report.extend(tower_rep);
     buildings.extend(towers);

@@ -646,7 +646,8 @@ The way id is on openstreetmap.org: click the building, the page is `way/<id>`.
 The next bake leaves that building out whatever its distance from the roads, keeps its
 ground taken so the lidar adds no house there either, and names it in the report
 (`buildings: OSM way 1088460432 (...) not built: drawn as ...`). A way listed twice stops
-the bake; a way the map lacks is reported.
+the bake; a way the map lacks (or outside a `--region` box) is reported. The ground and the
+streets still follow the footprint: the landmark stands there.
 
 The full Tusa - Cefalu bake takes over a minute, so to try an edit bake only a region:
 

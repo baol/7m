@@ -803,14 +803,16 @@ pub fn without_replaced(ways: &[Way], replaced: &[(u64, &str)]) -> (Vec<Way>, Ve
     let mut taken = Vec::new();
     let mut rep = Vec::new();
     for &(id, by) in replaced {
-        match ways.iter().find(|w| w.id == id).and_then(building_shape) {
-            Some(b) => {
-                let c = centroid(&b.pts);
-                rep.push(format!("buildings: OSM way {id} ({:.0}, {:.0}) {:.0} m2 not built: drawn as {by}", c[0], c[1], area_ccw(&b.pts)));
-                taken.push(b);
-            }
-            None => rep.push(format!("buildings: OSM way {id} (replaced by {by}) is not a building of the map")),
+        // (Every piece: a footprint split to make room keeps its way id on each.)
+        let pieces: Vec<Building> = ways.iter().filter(|w| w.id == id).filter_map(building_shape).collect();
+        if pieces.is_empty() {
+            rep.push(format!("buildings: OSM way {id} (replaced by {by}) is not a building in the map (or outside the region baked)"));
+            continue;
         }
+        let a: f64 = pieces.iter().map(|b| area_ccw(&b.pts)).sum();
+        let c = centroid(&pieces[0].pts);
+        rep.push(format!("buildings: OSM way {id} ({:.0}, {:.0}) {:.0} m2 not built: drawn as {by}", c[0], c[1], a));
+        taken.extend(pieces);
     }
     let kept = ways.iter().filter(|w| !replaced.iter().any(|r| r.0 == w.id)).cloned().collect();
     (kept, taken, rep)
@@ -3304,7 +3306,7 @@ mod tests {
     /// An OSM building a landmark stands for is not built, wherever it stands; its footprint
     /// is handed back as taken and the report names it. A way the map lacks is reported.
     #[test]
-    fn a_replaced_building_is_not_built_and_stays_taken() {
+    fn a_replaced_building_is_not_built_and_is_handed_back_as_taken() {
         let s = scene();
         let t = SceneTerrain::new(&s);
         let ways = [
