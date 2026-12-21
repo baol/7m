@@ -612,6 +612,14 @@ pub(crate) enum UnitLaw {
     CoilOver,
     /// Damper only: the axle's `CoilOver` dampers and stops, its spring left out.
     Damper,
+    /// Damping alone: the unit's stops are a unit of their own (`Stops`), on the axle's
+    /// line.
+    DamperBare,
+    /// The axle's stops on the axle's own line, without damping: the `CoilOver`'s bump
+    /// rubber (on the body over the axle, `bump_gap` of the unit's compression before it
+    /// touches, then `bump_rate`) and droop stop (`droop_gap` of extension, `droop_rate`),
+    /// both progressive.
+    Stops,
     /// Leaf spring: linear rate at the seat with inter-leaf Coulomb friction (a fraction
     /// of the leaf's load, regularised over `v0`).
     Leaf { rate: f64, friction: f64, v0: f64 },
@@ -1056,8 +1064,28 @@ impl Axle {
                 }
                 for right in [false, true] {
                     let mut d = coil(0, right, mirror(la.damper_body, right), side_name(&la.damper_node, right));
-                    d.law = UnitLaw::Damper;
+                    d.law = UnitLaw::DamperBare;
                     v.push(d);
+                }
+                // The stops, on the leaf's own line over each seat: the bump rubber on the
+                // frame rail, met by the axle (its seat and clamp plate), and the droop
+                // limit (the dampers' full extension, which the real dampers' length
+                // follows nearly one to one with the wheel). Not on the model's dampers: the
+                // leaf's kinematic stand-in swings the axle forward as it rises or drops
+                // far, so a damper's length changes far less than the wheel's travel (75 mm
+                // for 0.33 m of bump with one wheel up) and stops there let the axle reach
+                // the leaf's kinematic limit in a hard landing or with a wheel pulled out.
+                for right in [false, true] {
+                    v.push(SpringMount {
+                        assembly: 0,
+                        right,
+                        body: mirror(la.seat, right),
+                        top: side_name(&la.eye_node, right),
+                        second: Some(side_name(&la.shackle_node, right)),
+                        offset: Vector3::new(0.0, LEAF_LEVER, 0.0),
+                        lever_z: false,
+                        law: UnitLaw::Stops,
+                    });
                 }
                 v
             }
