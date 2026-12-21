@@ -793,10 +793,11 @@ pub fn step_with(runs: &mut Runs, sim: &mut crate::sim::Sim, restart: bool, fram
                 l.2 != key.2 || l.3 != key.3,
             )
         })
-        // (Put down on another leg of the route, a hairpin's next one: a jump, not a reset.)
-        && runs
-            .along
-            .is_some_and(|a| (a - along_at(runs, sim, last_pos)).abs() <= RESET_ALONG);
+        // (Put down on another leg of the route, a hairpin's next one: a jump, not a reset.
+        // Compared without the jump where a way in leaves the route, `steady_along`.)
+        && steady_at(runs, sim, Some(o.pos))
+            .zip(steady_at(runs, sim, last_pos))
+            .is_some_and(|(a, b)| (a - b).abs() <= RESET_ALONG);
     if in_place {
         let along = runs.along.unwrap_or(0.0);
         if let Some((_, run)) = runs.run.as_mut() {
@@ -1066,6 +1067,14 @@ pub fn coast_reset(resets: u32, in_place: u32, new_gen: bool) -> bool {
 }
 
 /// Along the coast course at `p` [m] (0 off it).
+/// Along the coast course at `p` without a jump (`road_course::Resolved::steady_along`).
+fn steady_at(runs: &Runs, sim: &crate::sim::Sim, p: Option<[f64; 2]>) -> Option<f64> {
+    let (Some(c), Some(road), Some(p)) = (&runs.coast, &sim.road, p) else {
+        return None;
+    };
+    c.steady_along(&road.terrain, p)
+}
+
 fn along_at(runs: &Runs, sim: &crate::sim::Sim, p: Option<[f64; 2]>) -> f64 {
     let (Some(c), Some(road), Some(p)) = (&runs.coast, &sim.road, p) else {
         return 0.0;

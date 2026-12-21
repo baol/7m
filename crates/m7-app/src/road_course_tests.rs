@@ -1458,6 +1458,55 @@ fn a_reset_keeps_the_clock_and_a_teleport_ends_the_run_with_a_word() {
     assert!(g.shown().is_empty(), "{}", g.shown());
 }
 
+/// A reset in place where a way in leaves the route keeps the run: at the fork, a few
+/// metres down Via Giovanni Meli (where the distance read along that way is some 290 m
+/// short of the route's: the reset is compared without that jump, `steady_along`), and
+/// past the main road's turn into Cefalù.
+#[test]
+fn a_reset_where_a_way_in_leaves_the_route_keeps_the_run() {
+    let Some(r) = road() else { return };
+    let c = resolved(&r);
+    let t = &r.terrain;
+    // (The jump the readout's figure has there, and none in the steady one.)
+    let w = &c.ins[1];
+    let (a, b) = (w.path[0], w.path[12]);
+    let ja = c.locate(t, a).unwrap().0 - c.locate(t, b).unwrap().0;
+    let js = c.steady_along(t, a).unwrap() - c.steady_along(t, b).unwrap();
+    println!("from the fork 12 points down the way: {ja:.0} m read, {js:.0} m steady");
+    assert!(ja.abs() > course_run::RESET_ALONG, "{ja}");
+    assert!(js.abs() < course_run::RESET_ALONG, "{js}");
+    // Reset in place (as R: the counters, the car put down) from the route 5 m before the
+    // fork to 12 points down Via Giovanni Meli, and from the main road's way in, 10 points in,
+    // to the route 20 m past the turn.
+    let turn = c.ins[0].leave;
+    let past = t.road_point(0, turn + c.dir * 20.0, -1.8).0;
+    for (name, from_m, before, after) in [
+        (
+            "the fork",
+            c.along(w.leave) - 5.0,
+            t.road_point(0, c.station(c.along(w.leave) - 5.0), -1.8).0,
+            w.path[12],
+        ),
+        (
+            "the main road's turn",
+            c.along(turn),
+            c.ins[0].path[10],
+            past,
+        ),
+    ] {
+        let mut g = Road::armed(&r);
+        g.run_to(&c, from_m - 100.0, 30.0);
+        g.go(c.station(from_m - 100.0), c.station(from_m), 20.0, -1.8);
+        g.go_path(&[t.road_point(0, c.station(from_m), -1.8).0, before], 5.0);
+        let t0 = g.runs.run.as_ref().unwrap().1.t0;
+        g.sim.resets += 1;
+        g.sim.resets_in_place += 1;
+        g.put_xy(after, [-1.0, 0.0]);
+        assert_eq!(g.phase(), Some(Phase::Running), "{name}: {}", g.shown());
+        assert_eq!(g.runs.run.as_ref().unwrap().1.t0, t0, "{name}");
+    }
+}
+
 /// The resets the coast run goes on across: only resets in place, no new car or scene.
 #[test]
 fn which_moves_are_resets_in_place() {

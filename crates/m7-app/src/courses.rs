@@ -38,10 +38,11 @@
 //!   `Course::box_yaw`), the clock starts as the car crosses the start line going west
 //!   (an armed run driven `ARMED_REACH` from the box instead is idle again); each split
 //!   is a line across the road crossed the same way, the finish line (either way: its
-//!   `alt` is the same line turned round) ends the run. A line crossed the other way, or jumped over between two observations (`JUMP`),
-//!   counts for nothing. A split missed (the car never crossed its line) costs no
-//!   seconds (the coast road has no penalties: the clock is the total) and makes the run
-//!   no record, as a station missed whole makes a lap no time.
+//!   `alt` is the same line turned round) ends the run. A line crossed the other way,
+//!   or jumped over between two observations (`JUMP`), counts for nothing. A split
+//!   missed (the car never crossed its line) costs no seconds (the coast road has no
+//!   penalties: the clock is the total) and makes the run no record, as a station
+//!   missed whole makes a lap no time.
 
 use crate::circuit::Circuit;
 use crate::test_yard::{Check, TestYard};

@@ -1,7 +1,8 @@
 //! The coast road's timed run on `tusa-cefalu`: from the restaurant on the Lampare (the
 //! fishing beach below the castle at Castel di Tusa), up the village's streets to the
-//! SS113, west along it to Cefalù and through the town to its finish line, with splits at named places on the way (plain data,
-//! no Bevy; timed by `courses::Run`, kept by `road_records`).
+//! SS113, west along it to Cefalù and through the town to its finish line, with splits
+//! at named places on the way (plain data, no Bevy; timed by `courses::Run`, kept by
+//! `road_records`).
 //!
 //! The start stands off the route: its box, its line and the streets climbed from there
 //! to the route are one block of plain data (`RESTAURANT_START`). It is partly given by
@@ -182,7 +183,7 @@ pub struct WayIn {
 pub const CEFALU_FINISH: TownFinish = TownFinish {
     name: "Cefalù",
     from: "the street \"Via Vittorio Emanuele\" in Cefalù (OpenStreetMap way 1419142552), by the club on the shore",
-    // (Measured on the bake of 21 December 2026, the owner's pin: 44 m along the street
+    // (Measured on the bake of 21 December 2026, the owner's pin: 45 m along the street
     // from Piazza Garibaldi's corner, the houses close on either side. The scene's local
     // frame is fixed by its origin, so a rebake keeps the point.)
     line_at: [-10236.5, -2155.4],
@@ -532,10 +533,14 @@ impl Resolved {
     /// split past it.
     #[cfg(test)]
     pub fn fork(&self) -> f64 {
-        self.ins
-            .iter()
-            .map(|w| self.along(w.leave))
-            .fold(f64::MAX, f64::min)
+        fork_of(&self.lead, self.dir, &self.ins)
+    }
+
+    /// Along the course at `p` without a jump anywhere (`nearest`'s third figure: on a way
+    /// in other than the course's own, in proportion to it), for comparing two points
+    /// near each other (a reset in place).
+    pub fn steady_along(&self, t: &SceneTerrain, p: [f64; 2]) -> Option<f64> {
+        self.nearest(t, p).map(|(_, _, m)| m)
     }
 
     /// One line per point, for the board and the record file's course notes.
@@ -687,6 +692,14 @@ fn nearest_on_path(path: &[[f64; 2]], p: [f64; 2]) -> Option<(f64, f64)> {
         u += l;
     }
     best
+}
+
+/// Where the first of the ways in leaves the route, along the course [m]
+/// (`Resolved::fork`).
+fn fork_of(lead: &Lead, dir: f64, ins: &[InPath]) -> f64 {
+    ins.iter()
+        .map(|w| lead.len + (w.leave - lead.join) * dir)
+        .fold(f64::MAX, f64::min)
 }
 
 /// The lead of a start in the scene (`Lead`).
@@ -990,10 +1003,7 @@ pub fn resolve(scene: &Scene, t: &SceneTerrain) -> Result<Resolved, String> {
     };
     // (No split past where a way in leaves the route: a run by another way never
     // crosses it.)
-    let fork = ins
-        .iter()
-        .map(|w| lead.len + (w.leave - s0) * dir)
-        .fold(f64::MAX, f64::min);
+    let fork = fork_of(&lead, dir, &ins);
     let towns: Vec<(&'static str, [f64; 2], f64)> = TOWNS
         .iter()
         .map(|tw| {
