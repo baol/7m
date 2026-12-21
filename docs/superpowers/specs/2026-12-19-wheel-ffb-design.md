@@ -41,9 +41,9 @@ A plan, 19 December 2026. Stage 1 is built (branch wheel-ffb-stage1); the later 
 
 | Platform | Today | Target | How checked |
 |---|---|---|---|
-| macOS | Axes and force work with the G29 (the owner's wheel; the only wheel and system tried). | G29 family by raw HID; other wheels by profile, force for USB force-feedback-class wheels (stage 5). | Owner, G29. The notarised app opening the wheel is confirmed by the owner once. |
-| Linux | Compiles; raw HID beside the kernel's own wheel driver, after installing a udev rule. The owner has driven it with the G29 and recalls it working; to be confirmed again in stage 1. | The kernel's force-feedback event interface for every wheel it drives; no udev rule where the system already grants controllers to the seat's user. | Fake device in tests; owner with the G29 on the Linux PC. |
-| Windows | The game runs: players have tried releases on Windows, and the Windows build runs on Linux under Proton. A steering wheel has been driven there: steering and pedals worked, the force possibly not (the owner's recollection). | The system's force-feedback interface (DirectInput) for every wheel with a driver. | Fake device in tests; a person with Windows and a wheel. |
+| macOS | Axes and force worked with the G29 in 0.2.1 (the owner's wheel); 0.3.0 to be tried again. | G29 family by raw HID; other wheels by profile, force for USB force-feedback-class wheels (stage 5). | Owner, G29. The notarised app opening the wheel is confirmed by the owner once. |
+| Linux | Works in 0.3.0 with the G29: raw HID beside the kernel's own wheel driver, after installing a udev rule; the force is measured (see Open). The built-in bindings needed a reassignment (the owner's recollection). | The kernel's force-feedback event interface for every wheel it drives; no udev rule where the system already grants controllers to the seat's user. | Fake device in tests; owner with the G29 on the Linux PC. |
+| Windows | Works in 0.3.0 with the G29 while the maker's software runs: axes and force, the brake pedal inverted (see Open). Under Proton the force needs a launch option. | The system's force-feedback interface (DirectInput) for every wheel with a driver. | Fake device in tests; a person with Windows and a wheel. |
 | Browser | Wheel axes if the browser lists the wheel as a gamepad; no force (the gamepad interface offers rumble effects only). | Unchanged. | - |
 | iPad | Touch and controllers; no wheel. | Unchanged. | - |
 
@@ -92,14 +92,10 @@ gives the owner one wheel to compare the three with.
   `FfbDevice`: capabilities, `set_force`, `set_range`, `set_autocentre`, `stop`),
   `ffb/writer.rs` (the thread, watchdog, slew), and backends `classic_hid.rs` (today's
   code), `evdev.rs` (Linux), `dinput.rs` (Windows), `fake.rs` (records what it is sent).
-- `m7-app/src/wheel_profiles.rs` and `assets/wheels/*.json`: per device id, its name,
-  rotation, peak torque with basis, force backend, and per system the axes and buttons
-  for steering, pedals (split or combined, with or without clutch), paddles, H-pattern
-  gears and handbrake. A player's own profiles live in their folder beside
-  `controls.json` and win; the Controller tab gets **Save as profile**, which writes
-  the file to share. A profile only pre-fills the bindings; hand-binding stays.
-- `wheel.rs`: bindings start from the profile (replacing the Linux built-in guess); new
-  functions for H-pattern gears and neutral; rotation for full lock taken from the
+- `m7-app/src/wheel_profiles.rs` and `assets/wheels/*.json`: the profile files and
+  their path to the Controller tab ("Wheel profiles" below).
+- `wheel.rs`: bindings are the detected profile with the player's changes over it
+  (replacing the Linux built-in guess); new functions for H-pattern gears and neutral; rotation for full lock taken from the
   driven car's steering-wheel turns (each car's descriptor has them), with the setting
   kept as an override.
 - `cli.rs`: `--ffb-trace FILE` replays a recorded torque trace through the feel stage
@@ -109,15 +105,51 @@ gives the owner one wheel to compare the three with.
   moves, `developing.md` (options), `architecture.md` (the module group, the profile
   path), README (Linux rule), CHANGELOG.
 
+## Wheel profiles: from a file to the Controller tab
+
+One path for every wheel: a file is found for the connected device, the tab shows what
+the file says, and the player's changes lie over it.
+
+- **A file is one wheel in one setup**, named for both: `g29-win-g-hub.json`,
+  `g29-linux.json`, `g29-mac.json`. It holds its display name, the system, the device
+  ids it matches (a wheel has one per mode: the G29 is `046d:c24f`, and `046d:c294`
+  where nothing has switched it), what it was tried with (game version, date, driving
+  software), the wheel's rotation and peak torque with their basis, the force backend,
+  and one entry per function: steering, throttle, brake, clutch, paddles, H-pattern
+  gears, handbrake and the buttons, each with its axis or button, rest and full
+  position, direction and deadzone. Pedals are split or combined.
+- **Where files come from.** The game's own set is built in from `assets/wheels/`. A
+  player's files sit in `wheels/` beside `controls.json` and come first. The first
+  three files are the G29's on the three systems, written from what the wheel reports
+  there; a file is corrected whenever a wheel shows it wrong, a change of data alone.
+- **Detection.** On connect the game takes the file for this system whose ids hold the
+  device's id (the device's name where the system gives no id; to be checked per
+  system). A wheel with no file is read as a controller, as today, and that reading is
+  what its tab starts from.
+- **The tab shows the profile.** Its head names the profile in use and where it comes
+  from. Every function shows its assignment from the file; an axis has its own
+  direction switch, so a brake that reads inverted is one click.
+- **A change is a layer.** Rebinding or inverting one function changes that function
+  and marks it; the others stay as the file has them. `controls.json` keeps, per
+  device, the profile's name and the changed functions. Bindings saved by earlier
+  versions load as they are.
+- **Three buttons.** **Load profile** picks another file for this device, **Reset to
+  profile** drops the player's changes, **Save as profile** writes the present state
+  as a file to share.
+- **Tests.** Every built-in file parses, names each function once, and no two files of
+  one system claim the same id; a change to one function leaves the others; a
+  `controls.json` of 0.3.0 gives the same bindings as before.
+
 ## Stages (each merges and can be released alone)
 
 1. **One feel, three systems, G29.** The trait, the feel stage with the derived scale
    and the clip meter, the fake device, the trace replay; today's raw HID as the first
    backend. Checked: tests against a recorded trace; the owner drives the same lap on
    Mac, Linux and Windows and compares.
-2. **Profiles, axes only.** The JSON profiles, Save as profile, H-pattern gears,
-   combined pedals, lock from the car. Any wheel the system lists is driven without
-   force.
+2. **Profiles, axes only.** The path from file to tab above, the G29's three files,
+   H-pattern gears, combined pedals, lock from the car. Any wheel the system lists is
+   driven without force. Checked: the G29 drives on each system with its file as
+   shipped, and one changed function leaves the rest working.
 3. **Linux event interface.** Every wheel the kernel drives; the udev rule shrinks or
    goes. Checked by the owner with the G29; other wheels by testers.
 4. **Windows DirectInput.** Every wheel with a driver. Checked by a player with Windows and a wheel, and under Proton on
@@ -166,6 +198,9 @@ on other machines, needs testers, and the manual says which wheels have been tri
 - Which features of the `windows` crate DirectInput needs, and the MinGW cross-build.
 - The Mac's own force-feedback framework for class-compliant wheels (stage 5).
 - How shared profiles reach the project (a pull request or an attached file).
+- The G29's axes and buttons as the game sees them on Windows and on the Mac, read
+  from the wheel for its first files; on Linux, what the built-in bindings had wrong.
+- Proton: whether the G29's axes there match the Windows file or need one of their own.
 - Where the Linux and Windows backends live in the end. `evdev.rs` and `dinput.rs`
   (stages 3 and 4) take only the trait's types and name nothing of the game, so that
   once each has driven a real wheel they can become a crate of their own or a proposal
