@@ -1104,7 +1104,9 @@ scene is there only when you ask for it: `--scene world`, or `--globe` or `--bak
 which also add it to the scenes G goes through and to the touch menu for that run. It is
 the real roads again, from baked bricks instead of one scene file: the game reads what is
 round the car as it drives and builds nothing itself, so it should run on older computers.
-Every area baked so far is in it (the Busa, the coast road with Cefalù, Etna); `--scene
+Every area baked so far is in it (the Busa, the coast road with Cefalù, Etna); the world's
+Busa has Arco's centre too, every lane of its old town drivable (a few too tight to get
+through yet: [real-roads.md](real-roads.md#the-busa-in-the-making)); `--scene
 world` starts in the Busa, and a jump from the globe opens the area of the place you
 chose. The bricks are downloaded as you drive and kept on this computer (in
 `scenes/world` of the data folder, 4 GB at most); `--baked-url` names another place to take

@@ -482,12 +482,46 @@ what the signs of a baked scene stand on.
 - The rivers are still drawn as dry gravel beds, the Sarca included: under the lake
   road's bridge at Torbole it is a wide pale strip where the river should be.
 - The look is the Sicilian one: ground colours, trees and house colours are not adapted.
-- Only Riva's centre has drivable streets; the streets of Arco, Torbole and Nago and the
-  other numbered roads (the SS240 beyond Nago, the SS421 to Tenno, the SS249 down the east
+- In the `busa` scene only Riva's centre has drivable streets; the world's Busa adds
+  Arco's (below). The streets of Torbole and Nago and the other numbered roads (the SS240 beyond Nago, the SS421 to Tenno, the SS249 down the east
   shore and Via Linfano to Arco) are not built beyond 260 m from the route and the arms.
 - The walls: OSM maps many walls here (9,500 retaining and 3,800 free ones in the window);
   how they look along the roads has not been checked.
 - No parking rows, no hand-placed features, no village drives, no frame-rate figure.
+
+**Arco's centre, in the world's Busa only** (`spec::BUSA_WORLD`; the `busa` scene of the
+scene pack is the published one, byte for byte). Arco's area is a drawn outline
+(`ARCO_OUTLINE`): the old town under the castle hill, the streets round it to the ring road,
+the river and the gate, and a strip along the road over the bridge to 200 m short of the
+route's roundabout, so that the route's 260 m reach meets it (the centre lies 500 to 700 m
+from the bypass). Two switches of the area (`spec::Area`), by the owner's choice:
+
+- `pedestrian`: every linear pedestrian way in it is a street, whatever its access tags
+  (`network::open_pedestrian`): 72 OSM ways, 3.2 km, most of them the old town's lanes,
+  closed to traffic in life. Pedestrian areas, footways, steps and passages through a
+  building stay as they were.
+- `room`: room for a car between the houses (`bake::room`). OSM draws the lanes between
+  house outlines 1 to 2.5 m apart. Every footprint is kept 1.45 m from every driven
+  street's centre line (the street builder's own clearance: a 2.2 m carriageway with its
+  verge and façade gap), trimmed where the map draws it nearer, its corners at junctions
+  rounded on the same radius; a street running through a footprint (not mapped as a tunnel)
+  splits it; walls, gates and fences lose what lies in that strip. In Arco: 224 footprints
+  trimmed (1,605 m2 of floor), 2 split, none left out; 79 barrier lines cut (481 m). This
+  departs from the map on purpose; the bake reports it.
+
+The world's bake has 242 street ribbons (15.8 km; the `busa` scene 106, 6.9 km). The street
+drives (`village_near_a_place_every_street_both_ways`, every street within 800 m of the
+place, both ways, on the world's bake) are 237 of 256 clean (21 December 2026). The 19 that
+are not fall into five situations, open:
+
+- A lane mapped as passing under a house (a short `tunnel=yes` piece) gets a road tunnel's
+  entrance arch and walls standing in the lane (6 drives).
+- Hairpins of about 150 degrees between houses, with a railing or a retaining wall on the
+  inside: the roadster cannot turn (4).
+- A steep bend between retaining walls closer than the car needs (2).
+- Bollards (the baker's, across a footway where it leaves a street) where a lane opens
+  onto a square or a road (4).
+- A wheel on the verge in tight bends between houses (3).
 
 ## Etna (a world area)
 
