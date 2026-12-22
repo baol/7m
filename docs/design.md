@@ -2904,7 +2904,8 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   (choices; its near plane 1.5 km behind the camera, so hills above it are drawn) in an
   image of its own, the size in pixels of its square in the HUD (a quarter of the HUD's height,
   120-240 UI px, under the frame-rate block, out of the HUD's flow). The car is a flat
-  arrow 150 m above it on render layer 1, which only this camera sees. The camera is
+  arrow 150 m above it on a render layer only this camera sees (1 for the first view,
+  `views::map_layer`), with the challenges' dots and the view's painted dome. The camera is
   switched on 20 times a second on the game's clock and off in between: an inactive
   camera is skipped by Bevy's visibility, shadow-cascade and render passes, and its image
   keeps the last picture. The camera sees the map's render layer (`minimap::MAP_LAYER`)

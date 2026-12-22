@@ -1,10 +1,10 @@
 //! The way to the challenges: while no run is under way, a small gold arrow at the
 //! screen's edge points to a challenge's start that is out of view (behind, to a side,
 //! beyond the screen), with its name and its distance, only near it. A start in view
-//! has none: its flag is seen. None while a run is under way. Each view (`views`) has the arrows of its own
-//! car and camera, inside its rectangle. Drawn in egui on the run
-//! HUD's background layer (the same font, panel and gold), so it shows on the touch
-//! layer and in the browser as on the PC; it takes no input.
+//! has none: its flag is seen. None while a run is under way. Each view (`views`) has the
+//! arrows of its own car and camera, inside its rectangle. Drawn in egui on the run HUD's
+//! background layer (the same font, panel and gold), so it shows on the touch layer and in
+//! the browser as on the PC; it takes no input.
 //!
 //! The starts are the world's `world::StartSpot`s (one a start marker drawn: the lot's
 //! challenges, the coast road's run on its scene).
@@ -456,7 +456,12 @@ fn draw(
     let laid = lay_out(f, &items);
     let layer = egui::LayerId::new(
         egui::Order::Background,
-        egui::Id::new(("start_arrow", id.0)),
+        // (The first view's name as it was before there were several: egui draws layers of
+        // one order in their ids' order.)
+        match id {
+            ViewId::FIRST => egui::Id::new("start_arrow"),
+            _ => egui::Id::new(("start_arrow", id.0)),
+        },
     );
     // (Clipped to the view: nothing of it over another's.)
     let painter = ctx.layer_painter(layer).with_clip_rect(view);

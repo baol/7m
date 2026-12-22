@@ -824,8 +824,8 @@ pub(crate) fn run_hud_ui(
         .iter()
         .find(|s| *s.0 == crate::views::ViewId::FIRST)
         .map_or(56.0, |(_, node, at)| {
-        (at.translation.y - node.size.y / 2.0) / ppp
-    });
+            (at.translation.y - node.size.y / 2.0) / ppp
+        });
     let readout = readout.map(|r| {
         use crate::courses::Phase;
         let waiting =

@@ -185,7 +185,8 @@ pub fn lay_out(cams: &mut Query<(&ViewId, &mut Camera), With<HudCamera>>, below:
 }
 
 /// The render layer only view `v`'s 3D camera sees beside the world's (0): its painted sky.
-/// (Layers 1 to 5 are the maps', `map_layer` and `minimap::MAP_LAYER`.)
+/// (The others: 1 and 3 to 5 the views' maps, `map_layer`; 2 all the maps',
+/// `minimap::MAP_LAYER`, and the globe's, `globe::LAYER`.)
 pub fn eye_layer(v: ViewId) -> usize {
     6 + v.0
 }
@@ -276,9 +277,12 @@ mod tests {
         assert_eq!(share(None, 10, 20), None);
     }
 
-    /// No layer is two views', the world's (0) or the maps' (`minimap::MAP_LAYER`).
+    /// No layer is two views', the world's (0), the maps' (`minimap::MAP_LAYER`) or the
+    /// globe's. The maps and the globe share theirs, a known overlap (`globe::LAYER` says
+    /// what it shows).
     #[test]
     fn every_view_has_layers_of_its_own() {
+        assert_eq!(crate::globe::LAYER, crate::minimap::MAP_LAYER);
         let mut all = vec![0, crate::minimap::MAP_LAYER];
         for v in (0..MAX).map(ViewId) {
             all.extend([eye_layer(v), map_layer(v)]);
@@ -311,6 +315,63 @@ mod tests {
         assert!(v.iter().all(|s| s.car == 0 && s.cam.top_height == 260.0));
         assert!(v[0].cam.car_eye.is_some() && v[1..].iter().all(|s| s.cam.car_eye.is_none()));
         assert_eq!(StartViews::of_one_car(1, CamState::default()).0.len(), 1);
+    }
+
+    /// One view has the whole window, and what the telemetry panel leaves of it; two halve
+    /// that. A window too low for the panel keeps its height; one too small to split has
+    /// no viewport cut from it.
+    #[test]
+    fn views_are_laid_out_over_the_panel() {
+        use bevy::ecs::system::RunSystemOnce;
+        let laid = |window: UVec2, n: usize, below: u32| -> Vec<Option<(UVec2, UVec2)>> {
+            let mut w = World::new();
+            for k in 0..n {
+                let mut camera = Camera::default();
+                camera.computed.target_info = Some(bevy::camera::RenderTargetInfo {
+                    physical_size: window,
+                    scale_factor: 1.0,
+                });
+                w.spawn((HudCamera, ViewId(k), camera));
+            }
+            // (Twice: with the panel there first, so that what it cut is given back.)
+            for b in [300, below] {
+                w.run_system_once(
+                    move |mut cams: Query<(&ViewId, &mut Camera), With<HudCamera>>| {
+                        lay_out(&mut cams, b)
+                    },
+                )
+                .unwrap();
+            }
+            let mut v: Vec<(usize, Option<(UVec2, UVec2)>)> = w
+                .query::<(&ViewId, &Camera)>()
+                .iter(&w)
+                .map(|(v, c)| {
+                    let p = c.viewport.as_ref();
+                    (v.0, p.map(|p| (p.physical_position, p.physical_size)))
+                })
+                .collect();
+            v.sort_by_key(|v| v.0);
+            v.into_iter().map(|v| v.1).collect()
+        };
+        let at = |x, y, w, h| Some((UVec2::new(x, y), UVec2::new(w, h)));
+        let s = UVec2::new(1601, 901);
+        assert_eq!(laid(s, 1, 0), [None]);
+        assert_eq!(laid(s, 1, 300), [at(0, 0, 1601, 601)]);
+        assert_eq!(laid(s, 2, 0), [at(0, 0, 1601, 451), at(0, 451, 1601, 450)]);
+        assert_eq!(
+            laid(s, 2, 300),
+            [at(0, 0, 1601, 301), at(0, 301, 1601, 300)]
+        );
+        // Too low for the panel (64 px are kept over it).
+        let low = UVec2::new(1600, 364);
+        assert_eq!(laid(low, 1, 300), [None]);
+        assert_eq!(
+            laid(low, 2, 300),
+            [at(0, 0, 1600, 182), at(0, 182, 1600, 182)]
+        );
+        // One pixel high: the second view has nothing.
+        let line = UVec2::new(1600, 1);
+        assert_eq!(laid(line, 2, 0), [at(0, 0, 1600, 1), None]);
     }
 
     /// The pointer's view and its place in it: half-open rectangles, off them all the first.

@@ -74,7 +74,8 @@ const SHARE: f32 = 0.25;
 const MIN_SIDE: f32 = 120.0;
 const MAX_SIDE: f32 = 240.0;
 /// The maps' render layer: a minimap camera sees this one and its view's own
-/// (`views::map_layer`: the marker, the dots, the painted sky), not the world's layer 0. Every mesh without layers of its own is put on both (a required
+/// (`views::map_layer`: the marker, the dots, the painted sky), not the world's layer 0.
+/// Every mesh without layers of its own is put on both the world's and this one (a required
 /// component of `Mesh3d`, `MinimapPlugin`), so the map shows what it showed; the sun that
 /// casts shadows stays on layer 0 alone, so Bevy draws no shadow maps for the minimap
 /// (`bevy_pbr`'s `prepare_lights` gives a view only the directional lights whose layers
@@ -397,8 +398,8 @@ fn real_sky_light() -> (bevy::camera::Exposure, bevy::light::AmbientLight) {
 
 /// A dot on every view's minimap at `at` (world), in `colour` (sRGB): a flat disc only a
 /// minimap's camera sees, a dark rim under it, `DOT` of the map's width across at any
-/// span (`mark_dots` gives each map its own disc, `follow` sizes it). A world entity: gone with the scene; its entity is returned (a road
-/// scene's dot is made `origin::Rebased`).
+/// span (`mark_dots` gives each map its own disc, `follow` sizes it). A world entity: gone
+/// with the scene; its entity is returned (a road scene's dot is made `origin::Rebased`).
 pub fn spawn_dot(
     commands: &mut Commands,
     meshes: &mut Assets<Mesh>,

@@ -1678,6 +1678,15 @@ pub fn check(args: &[String]) -> Result<(), Wrong> {
             }
         }
     }
+    // (--shots draws one view, straight into the picture, with the HUD's camera off; it is
+    // the HUD's cameras that show the pictures of several.)
+    let views = value(args, "--views").and_then(|v| views_from_text(&v));
+    if seen.contains(&"--shots") && views.is_some_and(|n| n > 1) {
+        return Err(Wrong(
+            "--shots takes one view: --views 2 or more only works with --screenshot or in the game"
+                .into(),
+        ));
+    }
     Ok(())
 }
 
@@ -1765,6 +1774,18 @@ mod tests {
             .map(String::from)
             .collect()
     }
+    #[test]
+    fn shots_take_one_view() {
+        let m = wrong(&["--shots", "list.txt", "--views", "2"]);
+        assert!(m.contains("--shots takes one view"), "{m}");
+        let m = wrong(&["--views", "4", "--shots", "list.txt"]);
+        assert!(m.contains("--shots takes one view"), "{m}");
+        assert!(check(&args(&["--shots", "list.txt", "--views", "1"])).is_ok());
+        assert!(check(&args(&["--screenshot", "a.png", "--views", "4"])).is_ok());
+        let m = wrong(&["--views", "5"]);
+        assert!(m.contains("is not one of: 1, 2, 3, 4"), "{m}");
+    }
+
     fn wrong(a: &[&str]) -> String {
         match check(&args(a)) {
             Err(Wrong(m)) => m,

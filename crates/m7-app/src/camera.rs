@@ -284,6 +284,11 @@ impl ReverseSetting {
     /// The reverse view for this run: `--reverse-view` (this run only), else the saved
     /// choice (not in tool runs), else turn round.
     pub fn from_args(args: &[String], tool_run: bool) -> ReverseSetting {
+        Self::read(args, tool_run, &crate::quality::file())
+    }
+
+    /// `from_args`, the choices saved in `file`.
+    fn read(args: &[String], tool_run: bool, file: &std::path::Path) -> ReverseSetting {
         let arg = args
             .iter()
             .position(|a| a == "--reverse-view")
@@ -292,8 +297,7 @@ impl ReverseSetting {
         let saved = if tool_run {
             None
         } else {
-            crate::quality::saved_setting(&crate::quality::file(), "reverse_view")
-                .and_then(|v| ReverseView::parse(&v))
+            crate::quality::saved_setting(file, "reverse_view").and_then(|v| ReverseView::parse(&v))
         };
         ReverseSetting {
             view: arg.or(saved).unwrap_or_default(),
@@ -323,8 +327,9 @@ impl CamState {
     }
 
     /// Move the reverse swings one frame towards what the car wants: `on` reversing, `how`
-    /// the setting (`ReverseSetting`), `over_blocked` tells whether the overhead spot is inside or behind a wall (asked
-    /// only while the overhead view is wanted), `snap` jumps there.
+    /// the setting (`ReverseSetting`), `over_blocked` tells whether the overhead spot is
+    /// inside or behind a wall (asked only while the overhead view is wanted), `snap` jumps
+    /// there.
     fn step_swings(
         &mut self,
         on: bool,
@@ -1334,6 +1339,213 @@ mod tests {
         assert!(!overlay_hdr(false, true), "3D view in its own image");
         assert!(!overlay_hdr(true, false), "no sky: as before");
         assert!(!overlay_hdr(false, false));
+    }
+
+    /// `n` views as `fit_view` finds them, each with a HUD rectangle of `size` (small enough
+    /// for every preset's cap), after two frames of it.
+    fn fitted(n: usize, size: UVec2) -> World {
+        use bevy::ecs::system::RunSystemOnce;
+        let mut w = World::new();
+        w.init_resource::<Assets<Image>>();
+        for k in 0..n {
+            let image = w
+                .resource_mut::<Assets<Image>>()
+                .add(Image::new_target_texture(
+                    64,
+                    64,
+                    bevy::render::render_resource::TextureFormat::Rgba8UnormSrgb,
+                    None,
+                ));
+            w.spawn((
+                MainCamera,
+                ViewId(k),
+                Camera::default(),
+                Msaa::Sample4,
+                bevy::camera::RenderTarget::Image(image.clone().into()),
+                SceneView {
+                    image,
+                    direct: None,
+                },
+            ));
+            let viewport = bevy::camera::Viewport {
+                physical_position: UVec2::new(0, k as u32 * size.y),
+                physical_size: size,
+                ..default()
+            };
+            let camera = Camera {
+                viewport: Some(viewport),
+                ..default()
+            };
+            w.spawn((HudCamera, ViewId(k), camera, Msaa::Off));
+            w.spawn((ViewImage, ViewId(k), Node::default()));
+        }
+        w.spawn((bevy_egui::PrimaryEguiContext, Msaa::Off));
+        for _ in 0..2 {
+            w.run_system_once(fit_view).unwrap();
+        }
+        w
+    }
+
+    /// One view within the cap draws straight into the window, in its HUD's rectangle: the
+    /// HUD and egui draw on over it, with its MSAA, and its image is not shown.
+    #[test]
+    fn one_view_draws_into_the_window() {
+        let size = UVec2::new(640, 300);
+        let mut w = fitted(1, size);
+        let (cam, target, view) = w
+            .query::<(&Camera, &bevy::camera::RenderTarget, &SceneView)>()
+            .single(&w)
+            .unwrap();
+        assert!(matches!(target, bevy::camera::RenderTarget::Window(_)));
+        assert_eq!(cam.viewport.as_ref().map(|v| v.physical_size), Some(size));
+        assert_eq!(view.direct, Some(true));
+        let (hud, msaa) = w
+            .query_filtered::<(&Camera, &Msaa), With<HudCamera>>()
+            .single(&w)
+            .unwrap();
+        assert!(matches!(hud.clear_color, ClearColorConfig::None));
+        assert_eq!(*msaa, Msaa::Sample4);
+        let egui = w
+            .query_filtered::<&Msaa, With<bevy_egui::PrimaryEguiContext>>()
+            .single(&w)
+            .unwrap();
+        assert_eq!(*egui, Msaa::Sample4);
+        let node = w
+            .query_filtered::<&Node, With<ViewImage>>()
+            .single(&w)
+            .unwrap();
+        assert_eq!(node.display, Display::None);
+    }
+
+    /// Several views draw each into its own image, whole, at its rectangle's size; the HUDs
+    /// clear, show them, and have no MSAA, as egui.
+    #[test]
+    fn several_views_draw_into_their_own_images() {
+        let size = UVec2::new(640, 180);
+        let mut w = fitted(2, size);
+        let mut seen = Vec::new();
+        for (cam, target, view) in w
+            .query::<(&Camera, &bevy::camera::RenderTarget, &SceneView)>()
+            .iter(&w)
+        {
+            let bevy::camera::RenderTarget::Image(t) = target else {
+                panic!("not into an image");
+            };
+            assert_eq!(t.handle, view.image);
+            assert!(cam.viewport.is_none());
+            assert_eq!(view.direct, Some(false));
+            let image = w.resource::<Assets<Image>>().get(&view.image).unwrap();
+            assert_eq!(image.size(), size);
+            seen.push(view.image.id());
+        }
+        assert!(seen.len() == 2 && seen[0] != seen[1], "{seen:?}");
+        for hud in w.query_filtered::<&Camera, With<HudCamera>>().iter(&w) {
+            assert!(matches!(hud.clear_color, ClearColorConfig::Default));
+        }
+        for msaa in w.query_filtered::<&Msaa, Without<MainCamera>>().iter(&w) {
+            assert_eq!(*msaa, Msaa::Off);
+        }
+        for node in w.query_filtered::<&Node, With<ViewImage>>().iter(&w) {
+            assert_eq!(node.display, Display::Flex);
+        }
+    }
+
+    /// The mouse turns the view it was pressed over until the button is let go, wherever it
+    /// goes; the wheel is the view's under it; over the drawer it moves none.
+    #[test]
+    fn a_drag_stays_with_the_view_it_began_in() {
+        let mut w = World::new();
+        w.insert_resource(Time::<()>::default());
+        w.insert_resource(SimRes(crate::sim::Sim::new()));
+        w.init_resource::<ReverseSetting>();
+        w.init_resource::<ButtonInput<MouseButton>>();
+        w.init_resource::<AccumulatedMouseMotion>();
+        w.init_resource::<AccumulatedMouseScroll>();
+        w.init_resource::<crate::UiCapture>();
+        w.insert_resource(crate::telemetry::Rewind::default());
+        let window = w
+            .spawn((Window::default(), bevy::window::PrimaryWindow))
+            .id();
+        let size = UVec2::new(1280, 720);
+        for k in 0..2 {
+            let r = crate::views::rect(size, 2, k);
+            let camera = Camera {
+                viewport: Some(bevy::camera::Viewport {
+                    physical_position: r.min,
+                    physical_size: r.size(),
+                    ..default()
+                }),
+                ..default()
+            };
+            w.spawn((HudCamera, ViewId(k), camera));
+            w.spawn((
+                MainCamera,
+                ViewId(k),
+                Transform::default(),
+                Projection::default(),
+            ));
+        }
+        let camera = w.register_system(update_camera);
+        // One frame with the pointer at `y`, moved 10 across, the wheel turned by `wheel`:
+        // whether each view turned, and whether it came nearer.
+        let frame = |w: &mut World, y: f64, held: bool, wheel: f32| -> [(bool, bool); 2] {
+            let read = |w: &mut World| {
+                let mut v = [(0.0, 0.0); 2];
+                for (id, st) in w.query::<(&ViewId, &CamState)>().iter(w) {
+                    v[id.0] = (st.orbit_yaw, st.orbit_dist);
+                }
+                v
+            };
+            let was = read(w);
+            w.get_mut::<Window>(window)
+                .unwrap()
+                .set_physical_cursor_position(Some(bevy::math::DVec2::new(600.0, y)));
+            let mut b = w.resource_mut::<ButtonInput<MouseButton>>();
+            if held {
+                b.press(MouseButton::Left);
+            } else {
+                b.release(MouseButton::Left);
+            }
+            w.resource_mut::<AccumulatedMouseMotion>().delta = Vec2::new(10.0, 0.0);
+            w.resource_mut::<AccumulatedMouseScroll>().delta = Vec2::new(0.0, wheel);
+            w.run_system(camera).unwrap();
+            let now = read(w);
+            [0, 1].map(|k| (now[k].0 != was[k].0, now[k].1 != was[k].1))
+        };
+        let (none, turn, zoom) = ((false, false), (true, false), (false, true));
+        let (top, bottom) = (100.0, 600.0);
+        assert_eq!(frame(&mut w, top, false, 0.0), [none, none], "no button");
+        assert_eq!(frame(&mut w, top, true, 0.0), [turn, none]);
+        assert_eq!(frame(&mut w, bottom, true, 0.0), [turn, none], "crossed");
+        assert_eq!(frame(&mut w, bottom, true, 1.0), [turn, zoom], "its wheel");
+        assert_eq!(frame(&mut w, bottom, false, 0.0), [none, none], "let go");
+        assert_eq!(frame(&mut w, bottom, true, 0.0), [none, turn]);
+        assert_eq!(frame(&mut w, top, true, 0.0), [none, turn], "crossed back");
+        w.resource_mut::<crate::UiCapture>().pointer = true;
+        assert_eq!(frame(&mut w, top, true, 1.0), [none, none], "the drawer's");
+    }
+
+    /// The reverse view of a run: the option for this run only, else the saved choice, else
+    /// round; a tool run neither reads nor saves a choice.
+    #[test]
+    fn the_reverse_view_comes_from_the_option_or_the_saved_choice() {
+        let dir = std::env::temp_dir().join(format!("m7-reverse-{}", std::process::id()));
+        let file = dir.join("graphics.json");
+        let read = |a: &[&str], tool: bool| {
+            let a: Vec<String> = a.iter().map(|s| s.to_string()).collect();
+            let r = ReverseSetting::read(&a, tool, &file);
+            (r.view, r.save)
+        };
+        assert_eq!(read(&[], false), (ReverseView::Turn, true), "nothing saved");
+        let saved = ReverseView::Overhead;
+        crate::quality::save_setting(&file, "reverse_view", saved.key());
+        assert_eq!(read(&[], false), (saved, true));
+        assert_eq!(read(&[], true), (ReverseView::Turn, false), "a tool run");
+        let off = ["--reverse-view", "off"];
+        assert_eq!(read(&off, false), (ReverseView::Off, false));
+        assert_eq!(read(&off, true), (ReverseView::Off, false));
+        assert_eq!(read(&[], false), (saved, true), "the option saved nothing");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     fn close(a: Vec3, b: Vec3) -> bool {

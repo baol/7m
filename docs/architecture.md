@@ -272,10 +272,11 @@ the minimap sees its own layer (`minimap::MAP_LAYER`, which every mesh without l
 own carries beside layer 0, and `world`'s sky fill too) and is lit by a shadowless twin of
 the sun, so only the 3D views' cameras have shadow cascades, each its own; `quality`
 drops the cascades Bevy builds for cameras that never draw them (the 2D ones, and the
-minimap's) before they are culled. What one view must not see of another's is on layers too: a view's 3D camera
-sees the world's layer 0 and its own (`views::eye_layer`: its painted dome, centred on it),
-its map's camera the maps' layer and its own (`views::map_layer`: its car's marker and the
-dots, sized for its span, and that dome).
+minimap's) before they are culled. What one view must not see of another's is on layers too:
+a view's 3D camera sees the world's layer 0 and its own (`views::eye_layer`: its painted
+dome, centred on it), its map's camera the maps' layer and its own (`views::map_layer`: its
+car's marker and the dots, sized for its span, and that dome). The globe's camera sees the
+maps' layer alone, so no dome.
 
 Which sky is drawn is decided by the preset at run time: `quality::apply` sets
 `sky::set_painted` (on `low`) before it restyles the chunks and the far field, since what

@@ -291,7 +291,8 @@ fn shot_list_driver(
         }
         return;
     }
-    // (The pictures are the first view's camera; with more views each keeps its own.)
+    // (One view: `cli::check` refuses --shots with more, whose pictures only the HUD
+    // cameras, off here, would show.)
     let Some((_, mut cam)) = cams.iter_mut().find(|c| *c.0 == views::ViewId::FIRST) else {
         return;
     };

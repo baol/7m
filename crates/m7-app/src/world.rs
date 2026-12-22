@@ -2178,6 +2178,54 @@ mod tests {
         assert!(st.made.is_empty());
     }
 
+    /// Two views: a painted dome for each, never a second one, one fill light and one air
+    /// between them; the real sky takes both domes away and dresses both cameras.
+    #[test]
+    fn each_view_has_its_own_painted_dome() {
+        use bevy::ecs::system::RunSystemOnce;
+        use bevy::post_process::auto_exposure::AutoExposureCompensationCurve;
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, bevy::asset::AssetPlugin::default()))
+            .init_asset::<Mesh>()
+            .init_asset::<StandardMaterial>()
+            .init_asset::<bevy::light::atmosphere::ScatteringMedium>()
+            .init_asset::<AutoExposureCompensationCurve>()
+            .insert_resource(ClearColor(Color::WHITE))
+            .insert_resource(GlobalAmbientLight::default());
+        let w = app.world_mut();
+        let cams = [0, 1].map(|k| {
+            let at = Transform::from_xyz(k as f32 * 50.0, 2.0, 0.0);
+            (w.spawn((MainCamera, ViewId(k), at)).id(), ViewId(k))
+        });
+        let set = |w: &mut World, real: bool| {
+            w.run_system_once(move |mut p: SkyParts| set_sky(real, &cams, &mut p))
+                .unwrap();
+        };
+        let hdr = |w: &World| cams.map(|c| w.entity(c.0).contains::<bevy::camera::Hdr>());
+        let fog = |w: &World| cams.map(|c| w.entity(c.0).contains::<DistanceFog>());
+        let air = |w: &mut World| w.query::<&bevy::light::Atmosphere>().iter(w).count();
+        for _ in 0..2 {
+            for _ in 0..2 {
+                set(w, false);
+                w.run_system_once(follow_sky).unwrap();
+                let mut domes: Vec<(usize, f32)> = w
+                    .query_filtered::<(&ViewId, &Transform), With<SkyDome>>()
+                    .iter(w)
+                    .map(|(v, t)| (v.0, t.translation.x))
+                    .collect();
+                domes.sort_by_key(|d| d.0);
+                assert_eq!(domes, [(0, 0.0), (1, 50.0)], "each on its camera");
+                let fills = w.query_filtered::<(), With<SkyFill>>().iter(w).count();
+                assert_eq!((fills, air(w)), (1, 0));
+                assert_eq!((hdr(w), fog(w)), ([false; 2], [true; 2]));
+            }
+            set(w, true);
+            assert_eq!(w.query::<&SkyDome>().iter(w).count(), 0);
+            assert_eq!(air(w), 1);
+            assert_eq!((hdr(w), fog(w)), ([true; 2], [false; 2]));
+        }
+    }
+
     /// `low` draws the painted sky (`quality::Preset::painted_sky`): `set_sky` takes the
     /// real sky's parts off the camera (high dynamic range, the atmosphere and its light,
     /// the exposure meter, the glow) and puts the painted sky's on (the dome, the fill
