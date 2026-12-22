@@ -7,6 +7,7 @@
 //! the run's rules. The tests that need
 //! the scene print a note and pass without it (`M7_SCENES`, as the other scene tests).
 
+use crate::challenge_fix;
 use crate::course_run::{self, coast_verdict, step, Runs};
 use crate::courses::{Course, Entrant, Event, Obs, Phase, Place, Run};
 use crate::road_course::{self, Resolved};
@@ -24,8 +25,14 @@ fn road() -> Option<Arc<RoadScene>> {
     }
 }
 
+/// The course as the game has it: from its file, put on the scene's roads.
 fn resolved(r: &RoadScene) -> Resolved {
-    road_course::resolve(&r.scene, &r.terrain).expect("the course in the scene")
+    road_course::from_file(&r.scene, &r.terrain).expect("the course from its file")
+}
+
+/// The course as found by name in the scene (the tool that writes the file).
+fn found(r: &RoadScene) -> (Resolved, challenge_fix::Found) {
+    challenge_fix::resolve(&r.scene, &r.terrain).expect("the course in the scene")
 }
 
 /// The splits are all found, in order along the road, a split every 1.5 to 3 km (the one
@@ -37,7 +44,7 @@ fn resolved(r: &RoadScene) -> Resolved {
 #[test]
 fn the_course_is_found_by_name_in_the_scene() {
     let Some(r) = road() else { return };
-    let c = resolved(&r);
+    let (c, f) = found(&r);
     println!("{}", c.describe());
     for p in std::iter::once(&c.start)
         .chain(&c.splits)
@@ -51,9 +58,9 @@ fn the_course_is_found_by_name_in_the_scene() {
             p.from
         );
     }
-    assert!(c.dropped.is_empty(), "left out: {:?}", c.dropped);
-    assert_eq!(c.splits.len(), road_course::SPLITS.len());
-    for (p, m) in c.splits.iter().zip(road_course::SPLITS) {
+    assert!(f.dropped.is_empty(), "left out: {:?}", f.dropped);
+    assert_eq!(c.splits.len(), challenge_fix::SPLITS.len());
+    for (p, m) in c.splits.iter().zip(challenge_fix::SPLITS) {
         assert_eq!(p.name, m.name);
     }
     // West: against the station.
@@ -71,7 +78,7 @@ fn the_course_is_found_by_name_in_the_scene() {
     // (The streets' centre lines from the loop by the restaurant to the SS113: about 550
     // m on the bake of 21 December 2026.)
     assert!((400.0..700.0).contains(&c.lead.len), "{}", c.lead.len);
-    let tf = &road_course::CEFALU_FINISH;
+    let tf = &challenge_fix::CEFALU_FINISH;
     assert!(r.scene.roads[c.finish_road].osm.contains(&tf.line_way));
     let (q, _, _) = r.terrain.road_point(c.finish_road, c.finish.s, 0.0);
     assert!(
@@ -127,18 +134,18 @@ fn the_course_is_found_by_name_in_the_scene() {
     // way in's 0.9 km.)
     assert!((22_500.0..24_500.0).contains(&c.length()), "{}", c.length());
     // The same scene, the same version and identity.
-    let again = resolved(&r);
+    let again = found(&r).0;
     assert_eq!(again.version, c.version);
     assert_eq!(again.scene, c.scene);
     // The finish moved by a rebake: another version.
     let mut moved = c.finish.clone();
     moved.s -= 300.0;
-    let v = road_course::version_of(
+    let v = challenge_fix::version_of(
         &r.scene, &c.start, &c.lead, &c.splits, &moved, &c.ins, &c.towns,
     );
     assert_ne!(v, c.version);
     // Another way in: another version.
-    let v = road_course::version_of(
+    let v = challenge_fix::version_of(
         &r.scene,
         &c.start,
         &c.lead,
@@ -469,7 +476,7 @@ fn the_start_box_is_on_the_forecourt_before_the_line() {
     assert_eq!(course.home, (home, yaw));
     assert!((course.box_yaw - yaw).abs() < 1e-9, "turned as the home");
     // The line's middle on the street ahead of the home, within a degree.
-    let [la, lb] = road_course::start_line(t, &c);
+    let [la, lb] = c.start_line;
     let mid = road_course::sample_on(t, c.lead.roads[0], c.start.s).p;
     let to = (-(mid[1] - home[1])).atan2(mid[0] - home[0]);
     let turn = (to - yaw).rem_euclid(std::f64::consts::TAU);
@@ -566,14 +573,18 @@ fn the_start_box_is_on_the_forecourt_before_the_line() {
 fn the_climb_joins_the_route() {
     use m7_physics::Terrain;
     let Some(r) = road() else { return };
-    let c = resolved(&r);
+    // (The climb as found in the scene, street by street.)
+    let c = found(&r).0;
     let t = &r.terrain;
-    assert_eq!(c.lead.roads.len(), road_course::RESTAURANT_START.ways.len());
+    assert_eq!(
+        c.lead.roads.len(),
+        challenge_fix::RESTAURANT_START.ways.len()
+    );
     for (k, (&ri, id)) in c
         .lead
         .roads
         .iter()
-        .zip(road_course::RESTAURANT_START.ways)
+        .zip(challenge_fix::RESTAURANT_START.ways)
         .enumerate()
     {
         assert!(r.scene.roads[ri].osm.contains(id), "street {k}");
@@ -648,7 +659,7 @@ fn the_line_spans_the_way_out_of_the_box() {
     let Some(r) = road() else { return };
     let c = resolved(&r);
     let t = &r.terrain;
-    let [la, lb] = road_course::start_line(t, &c);
+    let [la, lb] = c.start_line;
     let mid = [0.5 * (la[0] + lb[0]), 0.5 * (la[1] + lb[1])];
     let (m, _) = road_course::box_middle(t, &c);
     let dist_seg = |q: [f64; 2], a: [f64; 2], b: [f64; 2]| {
@@ -738,7 +749,7 @@ fn the_gates_stand_clear_of_buildings() {
         ("start", c.lead.roads[0], c.start.s),
         ("finish", c.finish_road, c.finish.s),
     ] {
-        let [a, b] = road_course::gate_ends(&r.scene, t, road, s);
+        let [a, b] = challenge_fix::gate_ends(&r.scene, t, road, s);
         for i in 0..=200 {
             let f = i as f64 / 200.0;
             let q = [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f];
@@ -756,14 +767,14 @@ fn the_gates_stand_clear_of_buildings() {
             }
         }
         let smp = road_course::sample_on(t, road, s);
-        for (k, d) in road_course::post_offsets(&r.scene, t, road, s)
+        for (k, d) in challenge_fix::post_offsets(&r.scene, t, road, s)
             .into_iter()
             .enumerate()
         {
-            let base = smp.hw[k] + smp.verge + road_course::POST_OUT;
-            let edge = smp.hw[k] + half + road_course::POST_GAP;
+            let base = smp.hw[k] + smp.verge + challenge_fix::POST_OUT;
+            let edge = smp.hw[k] + half + challenge_fix::POST_GAP;
             assert!(
-                (edge - 1e-9..=base + road_course::POST_SEARCH).contains(&d.abs()),
+                (edge - 1e-9..=base + challenge_fix::POST_SEARCH).contains(&d.abs()),
                 "the {what} gate's post {k} at {d:.2} m"
             );
             println!(
@@ -1220,7 +1231,7 @@ fn a_run_finishes_by_either_way_in() {
     }
 }
 
-/// A cut through a town (`road_course::TOWNS`): from the route into a side street of the
+/// A cut through a town (`challenge_fix::TOWNS`): from the route into a side street of the
 /// town (both its ends in the town), to its far end, on to the point of the town's
 /// streets within 300 m that lies farthest from the course, then straight back to the
 /// route 200 m on. All the way the car is not called off
@@ -1250,7 +1261,7 @@ fn a_cut_through_a_town_finishes_the_run() {
             if driven.contains(&k) || ss.len() < 2 {
                 continue;
             }
-            if !ss.iter().all(|q| c.town_at(t, q.p) == Some(town)) {
+            if !ss.iter().all(|q| c.town_at(t, q.p) == Some(town.as_str())) {
                 continue;
             }
             for from_end in [false, true] {
@@ -1294,9 +1305,9 @@ fn a_cut_through_a_town_finishes_the_run() {
             .skip(1)
             .flat_map(|rd| rd.samples.iter().step_by(4))
             .filter(|q| (q.p[0] - mouth[0]).hypot(q.p[1] - mouth[1]) < 300.0)
-            .filter(|q| c.town_at(t, q.p) == Some(town))
+            .filter(|q| c.town_at(t, q.p) == Some(town.as_str()))
             .filter_map(|q| c.locate(t, q.p).map(|(_, d)| (q.p, d)))
-            .filter(|(_, d)| *d < road_course::TOWN_REACH - 20.0)
+            .filter(|(_, d)| *d < challenge_fix::TOWN_REACH - 20.0)
             .max_by(|a, b| a.1.total_cmp(&b.1))
             .unwrap();
         println!(
@@ -1336,7 +1347,7 @@ fn a_cut_through_a_town_finishes_the_run() {
 #[test]
 fn no_split_in_a_town() {
     let Some(r) = road() else { return };
-    let c = resolved(&r);
+    let c = found(&r).0;
     for (n, m, reach) in &c.towns {
         println!(
             "{n}: km {:.2} to {:.2}, {reach:.0} m either side",
@@ -1480,6 +1491,23 @@ fn a_reset_keeps_the_clock_and_a_teleport_ends_the_run_with_a_word() {
     assert!(g.shown().is_empty(), "{}", g.shown());
 }
 
+/// The point `m` along a path [m].
+fn point_on(path: &[[f64; 2]], m: f64) -> [f64; 2] {
+    let mut u = 0.0;
+    for w in path.windows(2) {
+        let l = (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]);
+        if u + l >= m && l > 0.0 {
+            let f = (m - u) / l;
+            return [
+                w[0][0] + f * (w[1][0] - w[0][0]),
+                w[0][1] + f * (w[1][1] - w[0][1]),
+            ];
+        }
+        u += l;
+    }
+    *path.last().unwrap()
+}
+
 /// A reset in place where a way in leaves the route keeps the run: at the fork, a few
 /// metres down Via Giovanni Meli (where the distance read along that way is some 290 m
 /// short of the route's: the reset is compared without that jump, `steady_along`), and
@@ -1492,7 +1520,8 @@ fn a_reset_where_a_way_in_leaves_the_route_keeps_the_run() {
     let t = &r.terrain;
     // (The jump the readout's figure has there, and none in the steady one.)
     let w = &c.ins[1];
-    let (a, b) = (w.path[0], w.path[12]);
+    // (From the route's point where the way leaves it.)
+    let (a, b) = (t.road_point(0, w.leave, 0.0).0, point_on(&w.path, 12.0));
     let ja = c.locate(t, a).unwrap().0 - c.locate(t, b).unwrap().0;
     let js = c.steady_along(t, a).unwrap() - c.steady_along(t, b).unwrap();
     println!("from the fork 12 points down the way: {ja:.0} m read, {js:.0} m steady");
@@ -1508,12 +1537,12 @@ fn a_reset_where_a_way_in_leaves_the_route_keeps_the_run() {
             "the fork",
             c.along(w.leave) - 5.0,
             t.road_point(0, c.station(c.along(w.leave) - 5.0), -1.8).0,
-            w.path[12],
+            point_on(&w.path, 12.0),
         ),
         (
             "the main road's turn",
             c.along(turn),
-            c.ins[0].path[10],
+            point_on(&c.ins[0].path, 10.0),
             past,
         ),
     ] {
@@ -1780,16 +1809,16 @@ fn replay_a_drive_recording() {
 #[test]
 fn route_hints_close_the_side_roads() {
     let Some(r) = road() else { return };
-    let c = resolved(&r);
+    let (c, f) = found(&r);
     let t = &r.terrain;
-    let cones: usize = c.mouths.iter().map(|m| m.cones.len()).sum();
+    let cones: usize = f.mouths.iter().map(|m| m.cones.len()).sum();
     println!(
         "{} side roads meet the route, {} cones, {} ends beside the route",
-        c.mouths.len(),
+        f.mouths.len(),
         cones,
-        c.beside
+        f.beside
     );
-    for m in &c.mouths {
+    for m in &f.mouths {
         println!(
             "  km {:6.2}  {:2} cones  {} ({})",
             m.m / 1000.0,
@@ -1798,8 +1827,8 @@ fn route_hints_close_the_side_roads() {
             m.road
         );
     }
-    assert!(c.mouths.len() > 12, "{}", c.mouths.len());
-    for m in &c.mouths {
+    assert!(f.mouths.len() > 12, "{}", f.mouths.len());
+    for m in &f.mouths {
         assert!((0.0..=c.length()).contains(&m.m));
         for p in &m.cones {
             let (s, d, _) = t.nearest_on(0, p[0], p[1]).unwrap();
@@ -1814,15 +1843,15 @@ fn route_hints_close_the_side_roads() {
         }
         // Across: neighbours at most the gap apart, or the gap's middle closed by a cone
         // of another row (one left out there as a twin of it).
-        let all: Vec<[f64; 2]> = c.mouths.iter().flat_map(|m| m.cones.clone()).collect();
+        let all: Vec<[f64; 2]> = f.mouths.iter().flat_map(|m| m.cones.clone()).collect();
         for w in m.cones.windows(2) {
             let gap = (w[0][0] - w[1][0]).hypot(w[0][1] - w[1][1]);
             let mid = [0.5 * (w[0][0] + w[1][0]), 0.5 * (w[0][1] + w[1][1])];
             let closed = all
                 .iter()
-                .any(|o| (o[0] - mid[0]).hypot(o[1] - mid[1]) < road_course::CONE_GAP);
+                .any(|o| (o[0] - mid[0]).hypot(o[1] - mid[1]) < challenge_fix::CONE_GAP);
             assert!(
-                gap <= road_course::CONE_GAP + 1e-6 || closed,
+                gap <= challenge_fix::CONE_GAP + 1e-6 || closed,
                 "{} at km {:.2}: a gap of {gap:.1} m",
                 m.name,
                 m.m / 1000.0
@@ -1830,7 +1859,7 @@ fn route_hints_close_the_side_roads() {
         }
     }
     for w in &c.ins {
-        for m in &c.mouths {
+        for m in &f.mouths {
             assert!(
                 !w.roads.contains(&m.road),
                 "{} closed: on the way in by {}",
@@ -1840,7 +1869,7 @@ fn route_hints_close_the_side_roads() {
         }
         for (road, a, b) in &w.legs {
             let (lo, hi) = (a.min(*b), a.max(*b));
-            for p in c.mouths.iter().flat_map(|m| &m.cones) {
+            for p in f.mouths.iter().flat_map(|m| &m.cones) {
                 let Some((s, d, _)) = t.nearest_on(*road, p[0], p[1]) else {
                     continue;
                 };
@@ -1859,7 +1888,7 @@ fn route_hints_close_the_side_roads() {
         }
     }
     assert!(
-        !c.mouths.iter().any(|m| m.name == "Via Giovanni Meli"),
+        !f.mouths.iter().any(|m| m.name == "Via Giovanni Meli"),
         "Via Giovanni Meli open"
     );
 }
@@ -1870,7 +1899,7 @@ fn route_hints_close_the_side_roads() {
 fn hint_cones_only_while_the_clock_goes() {
     let Some(r) = road() else { return };
     let c = resolved(&r);
-    let n: usize = c.mouths.iter().map(|m| m.cones.len()).sum();
+    let n = c.hints.len();
     let st = |m: f64| c.station(m);
     let mut g = Road::armed(&r);
     assert!(g.sim.hint_cones.is_empty());
@@ -1979,53 +2008,145 @@ fn going_round_a_split_adds_no_seconds_to_the_coast_clock() {
     assert!(shown.contains("1 SPLIT MISSED"), "{shown}");
 }
 
-/// The coast run's file (`assets/challenges/coast.json`, written by `--challenge-fix
-/// coast`) gives the course found by name in the scene: every line, the start box and
-/// its turn, the car's home, within a centimetre; and it names the version found in code
-/// as the same course, so times saved under it stay current.
+/// The coast run's file (`assets/challenges/coast.json`, written by
+/// `challenge_fix::write_coast_file`) gives the course found by name in the scene: every
+/// line, the start box and its turn, the car's home within a centimetre, every station
+/// within a centimetre and every distance along the course within half a metre (the route
+/// is written within 5 cm of the centre line); and it names the version found in code as
+/// the same course, so times saved under it stay current.
 #[test]
 fn the_file_is_the_course_found_in_code() {
-    use crate::challenge_file::{built_in, read};
     use crate::test_yard::Check;
     let Some(r) = road() else { return };
-    let c = resolved(&r);
-    let g = m7_scene::world::georef(&r.scene);
-    let to = |lat: f64, lon: f64| g.latlon_to_local(lat, lon);
-    let file = read("coast.json", built_in("coast").unwrap(), Some(&to)).expect("the file reads");
-    let from_file = file.course(Place::Coast, 0);
-    let in_code = road_course::course(&c, &r.terrain);
+    let (code, _) = found(&r);
+    let file = resolved(&r);
+    let (a, b) = (
+        road_course::course(&file, &r.terrain),
+        road_course::course(&code, &r.terrain),
+    );
     const CM: f64 = 0.01;
-    let near = |a: [f64; 2], b: [f64; 2], what: &str| {
-        let d = (a[0] - b[0]).hypot(a[1] - b[1]);
+    let near = |p: [f64; 2], q: [f64; 2], what: &str| {
+        let d = (p[0] - q[0]).hypot(p[1] - q[1]);
         assert!(d <= CM, "{what}: {d:.4} m apart");
     };
-    let line = |l: Check| match l {
-        Check::Gate { a, b } => [a, b],
+    let ends = |c: &Check| match c {
+        Check::Gate { a, b } => [*a, *b],
         other => panic!("a gate, not {other:?}"),
     };
-    let (crate::courses::Start::Line(a), crate::courses::Start::Line(b)) =
-        (&from_file.start, &in_code.start)
-    else {
-        panic!("both start at a line")
-    };
-    near(a[0], b[0], "start line");
-    near(a[1], b[1], "start line");
-    assert_eq!(from_file.stations, in_code.stations);
-    assert_eq!(from_file.steps.len(), in_code.steps.len());
-    for (k, (f, s)) in from_file.steps.iter().zip(&in_code.steps).enumerate() {
-        let what = &in_code.stations[s.station];
-        let (lf, ls) = (line(f.check.clone()), line(s.check.clone()));
+    near(file.start_line[0], code.start_line[0], "start line");
+    near(file.start_line[1], code.start_line[1], "start line");
+    assert_eq!(a.stations, b.stations);
+    assert_eq!(a.steps.len(), b.steps.len());
+    for (f, s) in a.steps.iter().zip(&b.steps) {
+        let what = &b.stations[s.station];
+        let (lf, ls) = (ends(&f.check), ends(&s.check));
         near(lf[0], ls[0], what);
         near(lf[1], ls[1], what);
-        assert_eq!(f.alt.is_some(), s.alt.is_some(), "step {k}");
-        assert_eq!(f.station, s.station);
+        assert_eq!(f.alt.is_some(), s.alt.is_some(), "{what}");
     }
-    near(from_file.home.0, in_code.home.0, "home");
-    assert!((from_file.home.1 - in_code.home.1).abs() < 1e-4, "home's yaw");
-    assert!((from_file.box_yaw - in_code.box_yaw).abs() < 1e-4, "box's turn");
+    near(a.home.0, b.home.0, "home");
+    assert!((a.home.1 - b.home.1).abs() < 1e-4, "home's yaw");
+    assert!((a.box_yaw - b.box_yaw).abs() < 1e-4, "box's turn");
     for i in 0..4 {
-        assert!((from_file.start_box[i] - in_code.start_box[i]).abs() <= CM, "start box");
+        assert!((a.start_box[i] - b.start_box[i]).abs() <= CM, "start box");
     }
-    assert!(from_file.one_way && !from_file.laps);
-    assert_eq!(file.same_as, vec![c.version.clone()], "the file names the code's version");
+    for (f, k) in std::iter::once((&file.lead.legs, &code.lead.legs)).chain(
+        file.ins
+            .iter()
+            .zip(&code.ins)
+            .map(|(f, k)| (&f.legs, &k.legs)),
+    ) {
+        assert_eq!(f.len(), k.len());
+        for (a, b) in f.iter().zip(k) {
+            assert_eq!(a.0, b.0, "a street");
+            assert!(
+                (a.1 - b.1).abs() <= CM && (a.2 - b.2).abs() <= CM,
+                "{a:?} against {b:?}"
+            );
+        }
+    }
+    assert_eq!(file.lead.dir, code.lead.dir);
+    let mut worst = 0.0f64;
+    for (p, q) in std::iter::once((&file.start, &code.start))
+        .chain(file.splits.iter().zip(&code.splits))
+        .chain([(&file.finish, &code.finish)])
+    {
+        assert_eq!(p.name, q.name);
+        // (A line in code is drawn across the road's sample nearest its station, 1 m
+        // apart: the file's station is where that line crosses the road.)
+        assert!(
+            (p.s - q.s).abs() <= 0.5 + CM,
+            "{}: station {} against {}",
+            p.name,
+            p.s,
+            q.s
+        );
+        worst = worst.max((p.m - q.m).abs());
+    }
+    println!("along the course: {worst:.3} m apart at most");
+    assert!(worst <= 0.5, "{worst}");
+    assert_eq!(file.finish_road, code.finish_road);
+    assert_eq!(file.lead.roads, code.lead.roads);
+    assert!((file.lead.join - code.lead.join).abs() <= CM);
+    assert!((file.ins[0].leave - code.ins[0].leave).abs() <= 0.5);
+    for k in 0..2 {
+        near(file.posts[k][0], code.posts[k][0], "post");
+        near(file.posts[k][1], code.posts[k][1], "post");
+    }
+    assert_eq!(file.hints.len(), code.hints.len());
+    assert_eq!(
+        file.version, code.version,
+        "the file names the code's version"
+    );
+}
+
+/// The file fits the scene it is read in (the check for a rebake, which needs no new file
+/// while this holds): the course is placed (every way found, every line on its street);
+/// every line reaches past its street's formation on both sides; the posts stand off the
+/// asphalt, the board off every road, the cones off the route's formation.
+#[test]
+fn the_file_fits_this_scene() {
+    let Some(r) = road() else { return };
+    let (c, t) = (resolved(&r), &r.terrain);
+    let spans = |road: usize, l: [[f64; 2]; 2], what: &str| {
+        for p in l {
+            let (s, d, _) = t.nearest_on(road, p[0], p[1]).expect("near its street");
+            let smp = road_course::sample_on(t, road, s);
+            let k = usize::from(d > 0.0);
+            assert!(
+                d.abs() > smp.hw[k] + smp.kerb[k] + smp.verge,
+                "{what}: an end {:.2} m from the centre line, within the formation",
+                d.abs()
+            );
+        }
+    };
+    spans(c.lead.roads[0], c.start_line, "start line");
+    for (p, l) in c.splits.iter().zip(&c.split_lines) {
+        spans(0, *l, &p.name);
+    }
+    spans(c.finish_road, c.finish_line, "finish line");
+    for (k, road, s) in [
+        (0, c.lead.roads[0], c.start.s),
+        (1, c.finish_road, c.finish.s),
+    ] {
+        let smp = road_course::sample_on(t, road, s);
+        for p in c.posts[k] {
+            let d = (p[0] - smp.p[0]) * smp.n[0] + (p[1] - smp.p[1]) * smp.n[1];
+            assert!(
+                d.abs() > smp.hw[usize::from(d > 0.0)],
+                "a post on the asphalt: {d:.2} m"
+            );
+        }
+    }
+    let b = c.board.expect("the START board");
+    assert!(t.owner_road(b[0], b[1]).is_none(), "the board on a road");
+    for h in &c.hints {
+        let (s, d, _) = t.nearest_on(0, h[0], h[1]).expect("near the route");
+        let smp = road_course::sample_on(t, 0, s);
+        let k = usize::from(d > 0.0);
+        assert!(
+            d.abs() > smp.hw[k] + smp.kerb[k] + smp.verge,
+            "a hint cone on the route"
+        );
+    }
 }

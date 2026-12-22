@@ -67,7 +67,7 @@ picks it on the globe or in the drawer).
 {
   "id": "coast",
   "type": "race",
-  "same_as": ["<pack 6 coast version>"],
+  "same_as": [{ "version": "<pack 6 coast version>", "for": "<this file's version>" }],
   "rules": { "start": "line", "one_way": true, "laps": 1, "off_route_m": 60 },
   "start_box": { "at": [38.0103412, 14.2509871], "heading_deg": 262.0, "size_m": [6, 6] },
   "start_line": [[38.0104802, 14.2509413], [38.0104955, 14.2510921]],
@@ -95,22 +95,28 @@ picks it on the globe or in the drawer).
 
 (Placeholders; stage 1 writes the real figures.)
 
-- **Every point is on the earth**: latitude and longitude in degrees, 7 decimals (about
-  1 cm), turned into the scene's own metres by its georeference (`m7_scene::geo::Georef`:
+- **Every point is on the earth**: latitude and longitude in degrees, 8 decimals (about
+  1 mm), turned into the scene's own metres by its georeference (`m7_scene::geo::Georef`:
   UTM about the origin for a scene pack, the S2 tangent frame for bricks). Nothing in a
   file is in a scene's metres, so the same file serves a scene pack and the bricks of
   the same place. The lot, which is not on the earth, is the one ground in metres
   (`"ground": "lot"`, x and z).
-- **Written by a tool, read as coordinates.** `7m --challenge-fix <id>` loads the
-  challenge's scene pack and resolves what the author names, as `road_course` does
-  today (a place, a structure, a side road's mouth, a level crossing, a map feature, a
-  street by its OpenStreetMap way), and writes the result into the file as points, each
-  with a `from` saying what it was found from. The game itself never searches a scene
-  by name: it reads the points, which is all a brick, holding a small piece of the
-  scene, can offer.
+- **Read as coordinates; names turned into points once.** The coast run's file was
+  written by a test run on purpose (`challenge_fix::write_coast_file`), which loads the
+  scene pack and finds what the course was first defined by (a place, a structure, a side
+  road's mouth, a level crossing, a map feature, a street by its OpenStreetMap way) and
+  writes the result as points, each with a `from` saying what it was found from. The game
+  never searches a scene by name: it reads the points, which is all a brick, holding a
+  small piece of the scene, can offer. A rebake from the same map data needs no new file
+  (the per-scene test below says so), so this is a one-time migration: the tool and its
+  list of names are deleted in the v11 step, once the same file has been read there
+  unedited. New challenges are written as points from the start. What can go stale is
+  only what was placed against a scene's own shapes: a post beside a house, the board's
+  clear spot, a cone at a side road's mouth, and the way numbers if the map is fetched
+  anew; the per-scene test names the line or post.
 - `legs`: the course from the start line to the finish, in order. Each is the
-  OpenStreetMap ways driven and the line along them (a point every 2 m, taken by the
-  tool from the pack's bake). That line is the course's centre line for everything
+  OpenStreetMap ways driven and the line along them (within 5 cm of the pack's centre
+  line). That line is the course's centre line for everything
   timed: the distance along the course, off the course (`off_route_m`), R's spots, the
   minimap. It is the same in every scene, so the clock judges alike in a pack and in
   bricks.
@@ -125,7 +131,7 @@ picks it on the globe or in the drawer).
   Timing lines reach 2 to 8 m past the street's edge, so no crossing changes; heights
   come from each scene's own ground at the point. A test per scene checks that every
   line spans its street and every cone and post stands on what it should; a miss is
-  reported and the file fixed by the tool, not nudged by hand.
+  reported and the file's point moved to where it belongs.
 - `checkpoints`: in order, each `visible` (a band across the road, flags at its ends)
   or not (a timing line only, like the slalom's gates, whose cones are the marks). A
   checkpoint without `check` is a gate. The yard's checks are written one to one as
@@ -186,18 +192,18 @@ built for them, and their cones are in the lot's physics from the start
   cones keep their places in the lot's cone list.
 - The Scrub Loop's track, land and props (`circuit`).
 - How each check is judged, the penalties, the R key's spots from the course's line.
-- Finding a point in a scene by its name: in the tool (`--challenge-fix`), which writes
-  what it finds into the file.
+- Reading a data file, with its errors naming the file, the line and the field
+  (`data_file`): the one way the game reads its data files. The challenge files use it
+  first; the setups' and the bindings' files move to it in their own change.
 
 ## Where the files live
 
 In the repository, `assets/challenges/`, built into the program (`include_str!`, as the
 stock setups are), so packages and the web build carry them with nothing to install or
-download. A native run reads the folder from disk instead when it finds one
-(`$M7_CHALLENGES`, then `assets/challenges/`), which is the copy edited and watched.
-A challenge needs no rebake, no scene pack and no bricks upload: its points are on the
-earth, and every scene of the place reads them. After a rebake that moves a street, the
-tool is run again on the new pack and the per-scene test says whether anything moved.
+download. A copy in the user's folder (`challenges/<id>.json` in the data folder, beside
+`setups/`) is read instead, so an edited course shows at the next start; an error names
+which of the two was read. A challenge needs no rebake, no scene pack and no bricks
+upload: its points are on the earth, and every scene of the place reads them.
 
 ## The leaderboard, local for now
 
@@ -224,9 +230,10 @@ where each result is a whole entry that stands on its own:
   version is a hash of the challenge file's course (its points and names), so a pack and
   bricks of the same place share one table. A drift's result has a `score` instead of a
   time.
-- A file names the earlier versions that drive the same course in `"same_as"`. The tool
-  writes the coast run's pack 6 version there once the course from the file has matched
-  the code's within a centimetre, so pack 6's times stay current through stage 1 and the
+- A file names the earlier versions that drive the same course in `"same_as"`, each with
+  the file's own version it was found the same for (`for`): an edited file is a new
+  course. The tool wrote the coast run's pack 6 version there once the course from the
+  file had matched the code's within a centimetre, so pack 6's times stay current through stage 1 and the
   switch to bricks: the coast run's times restart once, with pack 6, and not again.
   Versions of a different course stay listed under their notes.
 - The board shows the best per driver and class on the course as it is now, then the
@@ -243,10 +250,11 @@ where each result is a whole entry that stands on its own:
 Each stage merges and can ship alone. Each step ends with targeted checks; the full
 list runs once per stage, before its review.
 
-1. **The list and the coast run from files.** `list.json` with every challenge;
-   `coast.json` in earth coordinates, written by `7m --challenge-fix coast` from train
-   2's start, climb, splits, ways in, towns and finish; `challenge_file.rs` reads and
-   checks both; the georeference turns latitude and longitude into a scene's metres.
+1. **The coast run from its file.** `coast.json` in earth coordinates, written once by
+   the tool from train 2's start, climb, splits, ways in, towns and finish;
+   `challenge_file.rs` reads every type, `data_file.rs` names file, line and field in its
+   errors; the game puts the file on the scene's roads, and a copy in the user's folder
+   is read instead. The name-finding leaves the game: it lives only in the tool, a test.
    The course built from the file equals the one built in code on the pack scene, within
    a centimetre per point; the self-test unchanged; pack 6's coast times stay current
    (`same_as`), and the CHANGELOG and the manual say so. The file is complete for bricks: the
@@ -255,7 +263,8 @@ list runs once per stage, before its review.
 2. **The yard and the loop from files.** Their checks, stations, cones and paint
    written out once from today's code and checked equal; ground and obstacles stay in
    code; self-test, regression and pictures unchanged.
-3. **Challenges on the globe, loaded on demand.** The globe rings every challenge's
+3. **Challenges on the globe, loaded on demand.** `list.json` with every challenge, read
+   by the globe and the drawer. The globe rings every challenge's
    start and jumps to it; a scene's challenge is read when started and built up as
    above; `--watch-challenges` re-reads an edited file while driving.
 4. **The local leaderboard.** `results.json`, the Records tab for every challenge, the

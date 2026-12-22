@@ -18,9 +18,11 @@
 //! description and `same_as`), so a pack and the bricks of the same place share one
 //! version; `same_as` names earlier versions that drive the same course.
 
+#[cfg(test)]
 use crate::courses::{Course, Lie, Place, Start, Step};
+use crate::data_file::{self, join, key, FileError, Seg};
 use crate::test_yard::Check;
-use serde_json::{Map, Value};
+use serde_json::Value;
 
 /// What a challenge is (the list's and the file's `type`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -49,12 +51,28 @@ pub struct Leg {
     pub name: String,
     pub osm_ways: Vec<u64>,
     pub line: Vec<[f64; 2]>,
+    /// The streets as driven, in order: each by its OpenStreetMap way, and the points of
+    /// its centre line where it is entered and left (none: the leg is one street, `osm_ways`).
+    pub streets: Vec<Street>,
+}
+
+/// A street of a leg as driven: its OpenStreetMap way, the points of its centre line where
+/// it is entered and left, and how far it is driven [m] (which tells the leave apart from
+/// the entry on a street that comes round to its start).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Street {
+    pub way: u64,
+    pub enter: [f64; 2],
+    pub leave: [f64; 2],
+    pub length: f64,
 }
 
 /// A line with its gate: the line a → b and the posts' middles, if it has a gate.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Gate {
     pub name: String,
+    /// Where it comes from (the place it is named after).
+    pub from: String,
     pub line: [[f64; 2]; 2],
     pub posts: Option<[[f64; 2]; 2]>,
 }
@@ -123,57 +141,33 @@ pub struct Challenge {
     pub same_as: Vec<String>,
 }
 
-/// A part of a field's path in the file.
-#[derive(Clone, Debug, PartialEq)]
-pub enum Seg {
-    Key(String),
-    Idx(usize),
-}
-
-/// A file refused: its name, the line [1-based] and the field, and what is wrong.
-#[derive(Clone, Debug, PartialEq)]
-pub struct FileError {
-    pub file: String,
-    pub line: usize,
-    pub field: String,
-    pub what: String,
-}
-
-impl std::fmt::Display for FileError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        if self.field.is_empty() {
-            write!(f, "{}:{}: {}", self.file, self.line, self.what)
-        } else {
-            write!(f, "{}:{}: {}: {}", self.file, self.line, self.field, self.what)
-        }
-    }
-}
-
 /// The georeference a file on the earth is read with: latitude, longitude [deg] to (x, z).
 pub type ToLocal<'a> = &'a dyn Fn(f64, f64) -> [f64; 2];
 
 /// Reads a challenge's file. `to_local` puts a file on the earth into the scene's metres
 /// (`None`: no scene with a georeference, which refuses a file on the earth).
 pub fn read(file: &str, text: &str, to_local: Option<ToLocal>) -> Result<Challenge, FileError> {
-    let root: Value = serde_json::from_str(text).map_err(|e| FileError {
-        file: file.to_string(),
-        line: e.line(),
-        field: String::new(),
-        what: format!("not JSON: {e}"),
-    })?;
+    let root = data_file::parse(file, text)?;
     let r = Reader {
-        file,
-        text,
+        d: data_file::Reader { file, text },
         frame: Frame::Lot,
         to_local,
     };
     let frame = match r.str(&root, &[], "frame")? {
         "earth" => Frame::Earth,
         "lot" => Frame::Lot,
-        other => return Err(r.err(&[key("frame")], format!("\"{other}\" is neither \"earth\" nor \"lot\""))),
+        other => {
+            return Err(r.err(
+                &[key("frame")],
+                format!("\"{other}\" is neither \"earth\" nor \"lot\""),
+            ))
+        }
     };
     if frame == Frame::Earth && to_local.is_none() {
-        return Err(r.err(&[key("frame")], "a file on the earth needs a scene on the earth".into()));
+        return Err(r.err(
+            &[key("frame")],
+            "a file on the earth needs a scene on the earth".into(),
+        ));
     }
     let r = Reader { frame, ..r };
     r.challenge(&root)
@@ -182,93 +176,36 @@ pub fn read(file: &str, text: &str, to_local: Option<ToLocal>) -> Result<Challen
 /// Where a file's points are read in: its frame and, on the earth, the scene's
 /// georeference.
 struct Reader<'a> {
-    file: &'a str,
-    text: &'a str,
+    d: data_file::Reader<'a>,
     frame: Frame,
     to_local: Option<ToLocal<'a>>,
 }
 
-fn key(k: &str) -> Seg {
-    Seg::Key(k.to_string())
-}
-
-fn join(p: &[Seg], s: Seg) -> Vec<Seg> {
-    let mut v = p.to_vec();
-    v.push(s);
-    v
+impl<'a> std::ops::Deref for Reader<'a> {
+    type Target = data_file::Reader<'a>;
+    fn deref(&self) -> &Self::Target {
+        &self.d
+    }
 }
 
 impl Reader<'_> {
-    fn err(&self, path: &[Seg], what: String) -> FileError {
-        FileError {
-            file: self.file.to_string(),
-            line: line_of(self.text, path),
-            field: field_name(path),
-            what,
-        }
-    }
-
-    /// The field `k` of the object at `path`.
-    fn get<'v>(&self, v: &'v Value, path: &[Seg], k: &str) -> Result<&'v Value, FileError> {
-        let o: &Map<String, Value> = v
-            .as_object()
-            .ok_or_else(|| self.err(path, "should be an object".into()))?;
-        o.get(k)
-            .ok_or_else(|| self.err(path, format!("field \"{k}\" is missing")))
-    }
-
-    fn opt<'v>(&self, v: &'v Value, k: &str) -> Option<&'v Value> {
-        v.get(k).filter(|x| !x.is_null())
-    }
-
-    fn str<'v>(&self, v: &'v Value, path: &[Seg], k: &str) -> Result<&'v str, FileError> {
-        let p = join(path, key(k));
-        self.get(v, path, k)?
-            .as_str()
-            .ok_or_else(|| self.err(&p, "should be text".into()))
-    }
-
-    fn num(&self, v: &Value, path: &[Seg]) -> Result<f64, FileError> {
-        v.as_f64()
-            .filter(|x| x.is_finite())
-            .ok_or_else(|| self.err(path, "should be a number".into()))
-    }
-
-    fn positive(&self, v: &Value, path: &[Seg]) -> Result<f64, FileError> {
-        let x = self.num(v, path)?;
-        if x > 0.0 {
-            Ok(x)
-        } else {
-            Err(self.err(path, format!("should be above 0, is {x}")))
-        }
-    }
-
-    fn bool_or(&self, v: &Value, path: &[Seg], k: &str, or: bool) -> Result<bool, FileError> {
-        match self.opt(v, k) {
-            None => Ok(or),
-            Some(b) => b
-                .as_bool()
-                .ok_or_else(|| self.err(&join(path, key(k)), "should be true or false".into())),
-        }
-    }
-
-    fn arr<'v>(&self, v: &'v Value, path: &[Seg]) -> Result<&'v Vec<Value>, FileError> {
-        v.as_array()
-            .ok_or_else(|| self.err(path, "should be a list".into()))
-    }
-
     /// A point: (lat, lon) on the earth, put into the scene's metres; (x, z) on the lot.
     fn point(&self, v: &Value, path: &[Seg]) -> Result<[f64; 2], FileError> {
         let a = self.arr(v, path)?;
         if a.len() != 2 {
-            return Err(self.err(path, format!("should be a point of 2 numbers, has {}", a.len())));
+            return Err(self.err(
+                path,
+                format!("should be a point of 2 numbers, has {}", a.len()),
+            ));
         }
         let x = self.num(&a[0], &join(path, Seg::Idx(0)))?;
         let y = self.num(&a[1], &join(path, Seg::Idx(1)))?;
         match (self.frame, self.to_local) {
             (Frame::Earth, Some(f)) => {
                 if !(-90.0..=90.0).contains(&x) || !(-180.0..=180.0).contains(&y) {
-                    return Err(self.err(path, format!("[{x}, {y}] is not a latitude and longitude")));
+                    return Err(
+                        self.err(path, format!("[{x}, {y}] is not a latitude and longitude"))
+                    );
                 }
                 Ok(f(x, y))
             }
@@ -279,7 +216,10 @@ impl Reader<'_> {
     fn points(&self, v: &Value, path: &[Seg], least: usize) -> Result<Vec<[f64; 2]>, FileError> {
         let a = self.arr(v, path)?;
         if a.len() < least {
-            return Err(self.err(path, format!("should have at least {least} points, has {}", a.len())));
+            return Err(self.err(
+                path,
+                format!("should have at least {least} points, has {}", a.len()),
+            ));
         }
         a.iter()
             .enumerate()
@@ -330,13 +270,43 @@ impl Reader<'_> {
                 .iter()
                 .enumerate()
                 .map(|(i, x)| {
-                    x.as_u64()
-                        .ok_or_else(|| self.err(&join(&ways_path, Seg::Idx(i)), "should be a way's number".into()))
+                    x.as_u64().ok_or_else(|| {
+                        self.err(
+                            &join(&ways_path, Seg::Idx(i)),
+                            "should be a way's number".into(),
+                        )
+                    })
                 })
                 .collect::<Result<_, _>>()?,
         };
+        let streets = match self.opt(v, "streets") {
+            None => Vec::new(),
+            Some(a) => {
+                let sp = join(path, key("streets"));
+                self.arr(a, &sp)?
+                    .iter()
+                    .enumerate()
+                    .map(|(i, x)| {
+                        let p = join(&sp, Seg::Idx(i));
+                        let way = self.get(x, &p, "osm_way")?.as_u64().ok_or_else(|| {
+                            self.err(&join(&p, key("osm_way")), "should be a way's number".into())
+                        })?;
+                        Ok(Street {
+                            way,
+                            enter: self
+                                .point(self.get(x, &p, "enter")?, &join(&p, key("enter")))?,
+                            leave: self
+                                .point(self.get(x, &p, "leave")?, &join(&p, key("leave")))?,
+                            length: self
+                                .num(self.get(x, &p, "length_m")?, &join(&p, key("length_m")))?,
+                        })
+                    })
+                    .collect::<Result<_, FileError>>()?
+            }
+        };
         Ok(Leg {
             name: self.str(v, path, "name")?.to_string(),
+            streets,
             osm_ways,
             line: self.points(self.get(v, path, "line")?, &join(path, key("line")), 2)?,
         })
@@ -351,6 +321,10 @@ impl Reader<'_> {
             name: match self.opt(v, "name") {
                 Some(_) => self.str(v, path, "name")?.to_string(),
                 None => name.to_string(),
+            },
+            from: match self.opt(v, "from") {
+                Some(_) => self.str(v, path, "from")?.to_string(),
+                None => String::new(),
             },
             line: self.pair(self.get(v, path, "line")?, &join(path, key("line")))?,
             posts,
@@ -412,23 +386,6 @@ impl Reader<'_> {
                 ))
             }
         })
-    }
-
-    fn list<T>(
-        &self,
-        v: &Value,
-        k: &str,
-        each: impl Fn(&Value, &[Seg]) -> Result<T, FileError>,
-    ) -> Result<Vec<T>, FileError> {
-        let Some(a) = self.opt(v, k) else {
-            return Ok(Vec::new());
-        };
-        let p = vec![key(k)];
-        self.arr(a, &p)?
-            .iter()
-            .enumerate()
-            .map(|(i, x)| each(x, &join(&p, Seg::Idx(i))))
-            .collect()
     }
 
     fn challenge(&self, root: &Value) -> Result<Challenge, FileError> {
@@ -507,7 +464,12 @@ impl Reader<'_> {
         let laps = kind == Kind::Lap;
         let finish = match self.opt(root, "finish") {
             None if laps => None,
-            None => return Err(self.err(top, "field \"finish\" is missing (only a lap ends at its start)".into())),
+            None => {
+                return Err(self.err(
+                    top,
+                    "field \"finish\" is missing (only a lap ends at its start)".into(),
+                ))
+            }
             Some(f) => Some(self.gate(f, &[key("finish")], "FINISH")?),
         };
         let bounds = match self.opt(root, "bounds") {
@@ -593,7 +555,10 @@ impl Reader<'_> {
             same_as: {
                 let own = version_of(root);
                 self.list(root, "same_as", |v, p| {
-                    Ok((self.str(v, p, "version")?.to_string(), self.str(v, p, "for")? == own))
+                    Ok((
+                        self.str(v, p, "version")?.to_string(),
+                        self.str(v, p, "for")? == own,
+                    ))
                 })?
                 .into_iter()
                 .filter(|(_, now)| *now)
@@ -602,7 +567,10 @@ impl Reader<'_> {
             },
         };
         if kind == Kind::Race && c.legs.is_empty() {
-            return Err(self.err(top, "a race needs its route: field \"legs\" is missing or empty".into()));
+            return Err(self.err(
+                top,
+                "a race needs its route: field \"legs\" is missing or empty".into(),
+            ));
         }
         Ok(c)
     }
@@ -626,7 +594,10 @@ pub fn version_of(root: &Value) -> String {
 /// The user's copy of a challenge's file: read before the game's own (`load`), written by
 /// `--challenge-fix`.
 pub fn user_file(id: &str) -> std::path::PathBuf {
-    crate::paths::dirs().data.join("challenges").join(format!("{id}.json"))
+    crate::paths::dirs()
+        .data
+        .join("challenges")
+        .join(format!("{id}.json"))
 }
 
 /// The game's own copy of a challenge's file, built in.
@@ -648,18 +619,54 @@ pub fn load(id: &str) -> Option<(String, String)> {
 }
 
 /// The fields in the order a file is written in.
+#[cfg(test)]
 const ORDER: &[&str] = &[
-    "id", "type", "frame", "name", "description", "rules", "words", "bounds", "start",
-    "legs", "ways_in", "checkpoints", "finish", "towns", "cones", "same_as", "kind", "from",
-    "box", "at", "heading_deg", "yaw_deg", "size_m", "r_m", "line", "posts", "board",
-    "osm_ways", "visible", "either_way", "to", "reach_m",
+    "id",
+    "type",
+    "frame",
+    "name",
+    "description",
+    "rules",
+    "words",
+    "bounds",
+    "start",
+    "legs",
+    "ways_in",
+    "checkpoints",
+    "finish",
+    "towns",
+    "cones",
+    "same_as",
+    "kind",
+    "from",
+    "box",
+    "at",
+    "heading_deg",
+    "yaw_deg",
+    "size_m",
+    "r_m",
+    "line",
+    "posts",
+    "board",
+    "osm_ways",
+    "streets",
+    "osm_way",
+    "enter",
+    "leave",
+    "length_m",
+    "visible",
+    "either_way",
+    "to",
+    "reach_m",
 ];
 
-/// A file's text as written: indented, a point or a short list of numbers on one line,
+/// A file's text as written (by the tool, `challenge_fix`): indented, a point or a short list of numbers on one line,
 /// a list of points one point to a line.
+#[cfg(test)]
 pub fn pretty(v: &Value) -> String {
     fn flat(v: &Value) -> bool {
-        v.as_array().is_some_and(|a| a.iter().all(|x| !x.is_array() && !x.is_object()))
+        v.as_array()
+            .is_some_and(|a| a.iter().all(|x| !x.is_array() && !x.is_object()))
     }
     fn put(v: &Value, ind: usize, out: &mut String) {
         let pad = |n: usize| "  ".repeat(n);
@@ -701,7 +708,10 @@ pub fn pretty(v: &Value) -> String {
 impl Challenge {
     /// The run's course for the timer (`courses::Course`): the start (its line or its box),
     /// a step per checkpoint, and the finish (a lap's: its start line again); `place` is
-    /// its row in the table of timed places.
+    /// its row in the table of timed places. (The coast run's course is built on the
+    /// scene's roads, `road_course::from_file`; the lot's challenges use this from stage 2
+    /// of the design note on.)
+    #[cfg(test)]
     pub fn course(&self, place: Place, cone_offset: usize) -> Course {
         let mut steps = Vec::new();
         let mut stations = vec![self.start.name.clone()];
@@ -753,120 +763,6 @@ impl Challenge {
             obstacles: Vec::new(),
             ways: Vec::new(),
             lie: Lie::Level,
-        }
-    }
-}
-
-/// The field's path as written: `checkpoints[2].line`.
-fn field_name(path: &[Seg]) -> String {
-    let mut s = String::new();
-    for p in path {
-        match p {
-            Seg::Key(k) if s.is_empty() => s += k,
-            Seg::Key(k) => {
-                s.push('.');
-                s += k;
-            }
-            Seg::Idx(i) => s += &format!("[{i}]"),
-        }
-    }
-    s
-}
-
-/// The line [1-based] where the value at `path` starts in the text (as far down the path
-/// as it goes: a missing field's object).
-fn line_of(text: &str, path: &[Seg]) -> usize {
-    let b = text.as_bytes();
-    let mut i = 0;
-    for seg in path {
-        skip_ws(b, &mut i);
-        match (seg, b.get(i)) {
-            (Seg::Key(k), Some(b'{')) => {
-                i += 1;
-                let mut found = false;
-                loop {
-                    skip_ws(b, &mut i);
-                    if b.get(i) != Some(&b'"') {
-                        break;
-                    }
-                    let start = i;
-                    skip_value(b, &mut i);
-                    let name = serde_json::from_slice::<String>(&b[start..i]).unwrap_or_default();
-                    skip_ws(b, &mut i);
-                    i += 1; // ':'
-                    skip_ws(b, &mut i);
-                    if &name == k {
-                        found = true;
-                        break;
-                    }
-                    skip_value(b, &mut i);
-                    skip_ws(b, &mut i);
-                    if b.get(i) == Some(&b',') {
-                        i += 1;
-                    }
-                }
-                if !found {
-                    break;
-                }
-            }
-            (Seg::Idx(n), Some(b'[')) => {
-                i += 1;
-                for _ in 0..*n {
-                    skip_ws(b, &mut i);
-                    skip_value(b, &mut i);
-                    skip_ws(b, &mut i);
-                    if b.get(i) == Some(&b',') {
-                        i += 1;
-                    }
-                }
-                skip_ws(b, &mut i);
-            }
-            _ => break,
-        }
-    }
-    1 + b[..i.min(b.len())].iter().filter(|&&c| c == b'\n').count()
-}
-
-fn skip_ws(b: &[u8], i: &mut usize) {
-    while b.get(*i).is_some_and(|c| c.is_ascii_whitespace()) {
-        *i += 1;
-    }
-}
-
-/// Past one value (a string, a number, a word, an object or a list).
-fn skip_value(b: &[u8], i: &mut usize) {
-    let mut depth = 0usize;
-    let mut in_str = false;
-    while let Some(&c) = b.get(*i) {
-        *i += 1;
-        if in_str {
-            match c {
-                b'\\' => *i += 1,
-                b'"' => {
-                    in_str = false;
-                    if depth == 0 {
-                        return;
-                    }
-                }
-                _ => {}
-            }
-            continue;
-        }
-        match c {
-            b'"' => in_str = true,
-            b'{' | b'[' => depth += 1,
-            b'}' | b']' => {
-                depth = depth.saturating_sub(1);
-                if depth == 0 {
-                    return;
-                }
-            }
-            b',' | b':' if depth == 0 => {
-                *i -= 1;
-                return;
-            }
-            c if depth == 0 && c.is_ascii_whitespace() => return,
-            _ => {}
         }
     }
 }
@@ -939,18 +835,42 @@ mod tests {
         // (What is changed, to what, the field named, and the text on the line named: the
         // changed value's, or the object's that misses a field.)
         let cases = [
-            ("\"type\": \"lap\"", "\"type\": \"loop\"", "type", "\"type\""),
-            ("\"r_m\": 6.0", "\"r_m\": -6.0", "checkpoints[1].r_m", "THE ROUND"),
-            ("\"size_m\": [6, 6]", "\"size_m\": [6]", "start.box.size_m", "\"size_m\""),
+            (
+                "\"type\": \"lap\"",
+                "\"type\": \"loop\"",
+                "type",
+                "\"type\"",
+            ),
+            (
+                "\"r_m\": 6.0",
+                "\"r_m\": -6.0",
+                "checkpoints[1].r_m",
+                "THE ROUND",
+            ),
+            (
+                "\"size_m\": [6, 6]",
+                "\"size_m\": [6]",
+                "start.box.size_m",
+                "\"size_m\"",
+            ),
             ("\"armed\": \"go", "\"armd\": \"go", "words", "\"words\""),
-            ("[-12.0, 3.0], [-12.0, 9.0]", "[-12.0, 3.0], [-12.0]", "checkpoints[0].line[1]", "WEST GATE"),
+            (
+                "[-12.0, 3.0], [-12.0, 9.0]",
+                "[-12.0, 3.0], [-12.0]",
+                "checkpoints[0].line[1]",
+                "WEST GATE",
+            ),
         ];
         for (from, to, field, on) in cases {
             assert!(LAP.contains(from), "{from}");
             let text = LAP.replacen(from, to, 1);
             let e = read("lap.json", &text, None).unwrap_err();
             assert_eq!(e.field, field, "{e}");
-            assert!(e.to_string().starts_with(&format!("lap.json:{}: {field}: ", e.line)), "{e}");
+            assert!(
+                e.to_string()
+                    .starts_with(&format!("lap.json:{}: {field}: ", e.line)),
+                "{e}"
+            );
             let want = 1 + text[..text.find(on).unwrap()].matches('\n').count();
             assert_eq!(e.line, want, "{e}");
         }
@@ -970,7 +890,10 @@ mod tests {
         // for.)
         assert!(lap().same_as.is_empty());
         let now = LAP.replacen("\"for\": \"0\"", &format!("\"for\": \"{v}\""), 1);
-        assert_eq!(read("lap.json", &now, None).unwrap().same_as, vec!["0badc0de".to_string()]);
+        assert_eq!(
+            read("lap.json", &now, None).unwrap().same_as,
+            vec!["0badc0de".to_string()]
+        );
     }
 
     /// What `pretty` writes reads back the same.
@@ -979,6 +902,9 @@ mod tests {
         let v: Value = serde_json::from_str(LAP).unwrap();
         let text = pretty(&v);
         assert_eq!(serde_json::from_str::<Value>(&text).unwrap(), v);
-        assert!(text.contains("[-12.0,3.0]") || text.contains("[-12.0, 3.0]"), "{text}");
+        assert!(
+            text.contains("[-12.0,3.0]") || text.contains("[-12.0, 3.0]"),
+            "{text}"
+        );
     }
 }

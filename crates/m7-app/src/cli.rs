@@ -1124,32 +1124,6 @@ pub static OPTIONS: &[Opt] = &[
         example: "--selftest",
     },
     Opt {
-        name: "--challenge-fix",
-        short: None,
-        takes: Takes::Value("ID"),
-        group: Group::Tools,
-        about: "Write a challenge's file from what is found by name in its scene pack (the coast\n\
-                run: coast): every point as latitude and longitude, into the user's folder\n\
-                (challenges/ID.json, read before the game's own copy), or to --challenge-out.",
-        values: || "coast".to_string(),
-        default: "",
-        needs: None,
-        check: |v| one_of(v, &["coast".to_string()], v == "coast"),
-        example: "--challenge-fix coast --challenge-out assets/challenges/coast.json",
-    },
-    Opt {
-        name: "--challenge-out",
-        short: None,
-        takes: Takes::Value("FILE"),
-        group: Group::Tools,
-        about: "Where --challenge-fix writes the file.",
-        values: none,
-        default: "the user's folder, challenges/ID.json",
-        needs: Some("--challenge-fix"),
-        check: any,
-        example: "--challenge-fix coast --challenge-out assets/challenges/coast.json",
-    },
-    Opt {
         name: "--replay",
         short: None,
         takes: Takes::Optional("FILE"),

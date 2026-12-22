@@ -29,9 +29,9 @@ use crate::road_view::{hash, Tiles};
 use crate::scene::RoadScene;
 use crate::vehicles::{self, VehicleKind, PALETTE};
 use bevy::prelude::*;
+use m7_scene::bake::feature_file::{self, ParkingRows};
 use m7_scene::format::{prop, roof, Cover, RoadKind};
 use m7_scene::terrain::{shoulder, Surface};
-use m7_scene::bake::feature_file::{self, ParkingRows};
 use m7_scene::{Scene, SceneTerrain};
 use std::collections::HashMap;
 use std::f64::consts::PI;
@@ -101,7 +101,10 @@ fn built_in_rows(scene: &Scene) -> ParkingRows {
     let mut r = feature_file::built_in_parking(&scene.name);
     // (the scene's own origin, `Scene::origin_latlon`: `origin_utm` is its frame's middle)
     let [lat, lon] = scene.origin_latlon;
-    let hand = m7_scene::geo::LocalFrame::utm(m7_scene::geo::latlon_to_utm(lat, lon, scene.zone), scene.zone);
+    let hand = m7_scene::geo::LocalFrame::utm(
+        m7_scene::geo::latlon_to_utm(lat, lon, scene.zone),
+        scene.zone,
+    );
     let here = m7_scene::world::georef(scene);
     if scene.world.frame.is_some() {
         for p in r.parallel.iter_mut().chain(&mut r.nose_in).flatten() {
@@ -497,7 +500,11 @@ impl<'a> Ctx<'a> {
             // orthophoto's colour under it)
             if host.is_none_or(|h| h == ROW)
                 && t.cover_at(p[0], p[1]) != Cover::Paved
-                && !(host == Some(ROW) && matches!(t.surface(p[0], p[1]).0, Surface::Asphalt | Surface::Stone | Surface::Paint))
+                && !(host == Some(ROW)
+                    && matches!(
+                        t.surface(p[0], p[1]).0,
+                        Surface::Asphalt | Surface::Stone | Surface::Paint
+                    ))
             {
                 return None;
             }
@@ -551,8 +558,10 @@ impl<'a> Ctx<'a> {
             return None;
         }
         // (body square to the carriageway it stands beside)
-        let (pitch, roll) =
-            tilt_against((grade, cross), carriageway_grades(t, kind, c, yaw, host.filter(|h| *h != ROW))?);
+        let (pitch, roll) = tilt_against(
+            (grade, cross),
+            carriageway_grades(t, kind, c, yaw, host.filter(|h| *h != ROW))?,
+        );
         if pitch.abs() > MAX_TILT || roll.abs() > MAX_TILT {
             return None;
         }
@@ -1089,16 +1098,27 @@ pub fn place(scene: &Scene, t: &SceneTerrain, rows: &ParkingRows) -> Vec<Parked>
     }
     let built_up = |c: [f64; 2]| {
         let (k, n) = (cell(c[0], c[1]), (NEAR / CELL).ceil() as i32);
-        (k.0 - n..=k.0 + n).flat_map(|i| (k.1 - n..=k.1 + n).map(move |j| (i, j))).filter_map(|q| bcells.get(&q)).flatten().filter(|p| (p[0] - c[0]).hypot(p[1] - c[1]) < NEAR).count() >= BUILT_UP
+        (k.0 - n..=k.0 + n)
+            .flat_map(|i| (k.1 - n..=k.1 + n).map(move |j| (i, j)))
+            .filter_map(|q| bcells.get(&q))
+            .flatten()
+            .filter(|p| (p[0] - c[0]).hypot(p[1] - c[1]) < NEAR)
+            .count()
+            >= BUILT_UP
     };
     // Spot `k` of a road (whole stations from `a`), every `step` m, those on the piece here.
     let spots = |ri: usize, step: f64| -> Vec<f64> {
         let ss = t.samples(ri);
-        let (Some(f), Some(l)) = (ss.first(), ss.last()) else { return Vec::new() };
+        let (Some(f), Some(l)) = (ss.first(), ss.last()) else {
+            return Vec::new();
+        };
         let (a, b) = (t.piece(ri).s0, t.piece(ri).s1);
         let k0 = ((f.s - a - END_CLEAR) / step).floor().max(0.0) as i64;
         let k1 = ((l.s - a - END_CLEAR) / step).ceil() as i64;
-        (k0..=k1).map(|k| a + END_CLEAR + step * k as f64).filter(|&s| s >= f.s && s <= l.s && s <= b - END_CLEAR).collect()
+        (k0..=k1)
+            .map(|k| a + END_CLEAR + step * k as f64)
+            .filter(|&s| s >= f.s && s <= l.s && s <= b - END_CLEAR)
+            .collect()
     };
     // (in the order of the roads' own numbers: which of two places close together is taken
     // first does not turn on the scene's list)
@@ -1126,7 +1146,10 @@ pub fn place(scene: &Scene, t: &SceneTerrain, rows: &ParkingRows) -> Vec<Parked>
     }
     squares_pass(&mut cx, &built_up);
     rows_pass(&mut cx, rows);
-    for &ri in order.iter().filter(|&&ri| scene.roads[ri].kind == RoadKind::Main) {
+    for &ri in order
+        .iter()
+        .filter(|&&ri| scene.roads[ri].kind == RoadKind::Main)
+    {
         for s in spots(ri, LAYBY_STEP) {
             let p = t.road_point(ri, s, 0.0).0;
             let mut rr = cx.rng(4100, p[0], p[1]);
@@ -1242,7 +1265,9 @@ pub fn load_rows(road: &RoadScene) {
 /// The parked vehicles of a road scene (computed once per loaded scene: a scene read
 /// again, `--watch-scene`, is placed again).
 pub fn for_road(road: &RoadScene) -> Arc<Vec<Parked>> {
-    let mine = |k: &std::sync::Weak<m7_scene::SceneTerrain>| std::ptr::eq(k.as_ptr(), Arc::as_ptr(&road.terrain));
+    let mine = |k: &std::sync::Weak<m7_scene::SceneTerrain>| {
+        std::ptr::eq(k.as_ptr(), Arc::as_ptr(&road.terrain))
+    };
     {
         let mut c = CACHE.lock().unwrap();
         c.retain(|(k, _)| k.strong_count() > 0);
@@ -1398,14 +1423,33 @@ mod tests {
     /// places the baker wrote.
     #[test]
     fn built_in_rows_are_the_bakers() {
-        let Ok(road) = crate::scene::road(crate::scene::SceneId::TusaCefalu) else { return };
-        let Some(baked) = feature_file::read_sidecar(&road.path) else { return };
+        let Ok(road) = crate::scene::road(crate::scene::SceneId::TusaCefalu) else {
+            return;
+        };
+        let Some(baked) = feature_file::read_sidecar(&road.path) else {
+            return;
+        };
         let own = built_in_rows(&road.scene);
-        let all = |r: &ParkingRows| r.parallel.iter().chain(&r.nose_in).flatten().copied().collect::<Vec<[f64; 2]>>();
+        let all = |r: &ParkingRows| {
+            r.parallel
+                .iter()
+                .chain(&r.nose_in)
+                .flatten()
+                .copied()
+                .collect::<Vec<[f64; 2]>>()
+        };
         let (a, b) = (all(&own), all(&baked));
-        assert!(!a.is_empty() && a.len() == b.len(), "{} and {}", a.len(), b.len());
+        assert!(
+            !a.is_empty() && a.len() == b.len(),
+            "{} and {}",
+            a.len(),
+            b.len()
+        );
         for (p, q) in a.iter().zip(&b) {
-            assert!((p[0] - q[0]).hypot(p[1] - q[1]) < 0.05, "{p:?} built in, {q:?} baked");
+            assert!(
+                (p[0] - q[0]).hypot(p[1] - q[1]) < 0.05,
+                "{p:?} built in, {q:?} baked"
+            );
         }
     }
 
@@ -1418,7 +1462,10 @@ mod tests {
         // (A regression band: 152 in the released pack, scenes-3, counted 2026-12-18; with
         // Cefalù's streets, 280-282 in the full bakes of 2026-12-17: Castel di Tusa 96,
         // Cefalù 131, the rest along the route.)
-        for (id, range) in [(SceneId::TusaCefalu, 140..=300usize), (SceneId::Busa, 40..=160)] {
+        for (id, range) in [
+            (SceneId::TusaCefalu, 140..=300usize),
+            (SceneId::Busa, 40..=160),
+        ] {
             let Ok(road) = scene::road(id) else {
                 eprintln!("{} not baked: parked vehicle check skipped", id.key());
                 continue;
@@ -1604,7 +1651,7 @@ mod tests {
             return;
         };
         let (sc, t) = (&road.scene, road.terrain.as_ref());
-        let r = crate::road_course::resolve(sc, t).expect("the coast course");
+        let r = crate::road_course::from_file(sc, t).expect("the coast course");
         let b = crate::course_view::start_box(sc, t, &r);
         let half = 0.5 * crate::road_course::BOX_SIDE;
         let (f, rr) = ([b.yaw.cos(), -b.yaw.sin()], [b.yaw.sin(), b.yaw.cos()]);

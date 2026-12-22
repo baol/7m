@@ -655,19 +655,14 @@ fn build_courses(runs: &mut Runs, sim: &crate::sim::Sim) {
         // (the world scene has no road scene and no courses yet)
         None if !sim.in_lot() => {}
         None => runs.courses = courses::courses(sim.layout.lot_cones),
-        Some(road) => match road_course::resolve(&road.scene, &road.terrain) {
+        Some(road) => match road_course::from_file(&road.scene, &road.terrain) {
             Ok(r) => {
                 info!("timed run: {}", r.describe());
-                for (n, why) in &r.dropped {
-                    info!("timed run: split {n} left out: {why}");
-                }
                 runs.courses = vec![road_course::course(&r, &road.terrain)];
-                runs.hint_spots = r.mouths.iter().flat_map(|m| m.cones.clone()).collect();
+                runs.hint_spots = r.hints.clone();
                 info!(
-                    "timed run: {} side roads meet the route, {} cones across them while a run is going ({} ends beside the route left open)",
-                    r.mouths.len(),
-                    runs.hint_spots.len(),
-                    r.beside
+                    "timed run: {} cones across the side roads while a run is going",
+                    runs.hint_spots.len()
                 );
                 runs.coast = Some(r);
                 note_coast_bests(runs, sim);

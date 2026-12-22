@@ -386,7 +386,7 @@ impl Sim {
                 .iter()
                 .any(|n| norm(n) == norm(at))
             {
-                let r = crate::road_course::resolve(&road.scene, &road.terrain)?;
+                let r = crate::road_course::from_file(&road.scene, &road.terrain)?;
                 let (p, yaw, level) = crate::road_course::home(&road.terrain, &r);
                 self.teleport_level(i, p, yaw, level);
                 return Ok(format!("the timed run's start, {}", r.start.name));
@@ -575,7 +575,11 @@ impl Sim {
             self.teleport_level(i, q, y, level);
             return Ok(format!("at {:.0}, {:.0}", p[0], p[1]));
         }
-        let road = if free { "" } else { ", and no road within 1500 m" };
+        let road = if free {
+            ""
+        } else {
+            ", and no road within 1500 m"
+        };
         if w.terrain.tile_at(p[0], p[1]).is_none() {
             return Err(format!(
                 "no ground at {:.0}, {:.0} in the world's bricks (out at sea or beyond the area){road}",
@@ -941,16 +945,21 @@ impl Sim {
         if let Some(w) = self.world.clone() {
             // (a place asked for whose ground is not read yet: the store reads round it, and
             // the car is put there once it is)
-            let target = self
-                .world_place
-                .as_ref()
-                .and_then(|(at, since)| Some((crate::cli::at_coords(at)?.ok()?, since.elapsed().as_secs_f64())));
+            let target = self.world_place.as_ref().and_then(|(at, since)| {
+                Some((
+                    crate::cli::at_coords(at)?.ok()?,
+                    since.elapsed().as_secs_f64(),
+                ))
+            });
             // (the reach waited for: a road's, until the wait gives up on the bricks beyond
             // the place's own, one that could not be read)
-            let mut reach = target.map_or(crate::world_store::HOLD_REACH, |(c, waited)| match waited > self.world_give_up {
-                true => crate::world_store::HOLD_REACH,
-                false => world_place_reach(c.3),
-            });
+            let mut reach =
+                target.map_or(crate::world_store::HOLD_REACH, |(c, waited)| {
+                    match waited > self.world_give_up {
+                        true => crate::world_store::HOLD_REACH,
+                        false => world_place_reach(c.3),
+                    }
+                });
             let mut p = target.map_or_else(
                 || {
                     let p = self.cars[0].car.cg_position();
@@ -966,7 +975,9 @@ impl Sim {
                     bevy::log::warn!("world: {at}: the bricks within {:.0} m could not all be read in {:.0} s: the nearest road among those that were", crate::globe_jump::ROAD_REACH, self.world_give_up);
                 }
                 match self.put_in_world(0, &w, [x, z], yaw.to_radians(), free) {
-                    Ok(_) => bevy::log::info!("world: the ground at {at} is read: the car is there"),
+                    Ok(_) => {
+                        bevy::log::info!("world: the ground at {at} is read: the car is there")
+                    }
                     Err(e) => {
                         // (the car stays where it was; the restart key goes to the area's start)
                         bevy::log::warn!("world: {at}: {e}");
@@ -982,7 +993,14 @@ impl Sim {
                 ready = w.ready_near(p);
             }
             if ready != !self.world_hold {
-                bevy::log::info!("world: {}", if ready { "the ground is there, driving on" } else { "holding: the ground round the car is not read yet" });
+                bevy::log::info!(
+                    "world: {}",
+                    if ready {
+                        "the ground is there, driving on"
+                    } else {
+                        "holding: the ground round the car is not read yet"
+                    }
+                );
             }
             self.world_hold = !ready;
             self.world_note = if ready { None } else { w.hold_note(p, reach) };

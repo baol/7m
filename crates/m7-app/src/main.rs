@@ -11,7 +11,9 @@ mod camera;
 mod car_view;
 mod cars;
 mod challenge_file;
+#[cfg(test)]
 mod challenge_fix;
+mod data_file;
 mod challenges;
 mod circuit;
 mod circuit_view;
@@ -538,17 +540,6 @@ fn run(args: Vec<String>) {
             args.iter().any(|a| a == "--ffb-real"),
         );
         std::process::exit(if ok { 0 } else { 1 });
-    }
-    if let Some(id) = arg_value(&args, "--challenge-fix") {
-        // Headless: a challenge's file written from its scene pack (`challenge_fix`).
-        match challenge_fix::run(&id, arg_value(&args, "--challenge-out").as_deref()) {
-            Ok(said) => println!("{said}"),
-            Err(e) => {
-                eprintln!("--challenge-fix {id}: {e}");
-                std::process::exit(1);
-            }
-        }
-        return;
     }
     if args.iter().any(|a| a == "--selftest") {
         let ok = selftest::run();

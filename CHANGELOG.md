@@ -17,6 +17,12 @@
   - The scene pack's Busa has Arco's centre too, every lane of its old town drivable.
   - On `low` three short stretches of the main road by Cefalù draw up to 2.3 % over the
     triangle limit; the Busa's main road, up to 24 % over it before, keeps to it but for 4 m.
+- The coast road's timed run is read from a file, `coast.json`, with every point a place on
+  the earth: the same course, the same splits, gates and cones. A copy in `challenges/`, beside
+  your folder of saved setups, is read instead, so a split or the finish can be moved by
+  editing it; a file the game cannot use is named in the log with its line and field.
+  **Saved times:** the times set on scene pack 6 stay current (the file names that course
+  as its own); an edited copy is a new course with a new list; nothing is deleted.
 - Parked cars are placed by rules that look only at what stands round each one, so the
   world scene's bricks and the whole scene park the same cars.
 
