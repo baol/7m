@@ -227,6 +227,18 @@ Points that hold the design together:
   (`classic_hid.rs`) or a fake that records what it is sent (`fake.rs`). Feel and writer
   are pure code with `libm` maths, so a recorded torque trace (`ffb/trace.rs`,
   `--ffb-record`, `--ffb-trace`) gives the same forces, bit for bit, on every system.
+- **One paving, drawn, felt and heard.** Stone setts are described once, in
+  `m7-scene`'s `setts.rs`: which stone lies at a place on the paving and how high its top
+  is. `SceneTerrain` says where a point lies on it (`sett_place`: a street's centre line
+  and stations, a square's metres) and adds its height under the tyres; the game's
+  `setts_view.rs` paints one period of it into a pattern, the game's first texture, made
+  in code at scene load, and places every triangle laid in setts on the same paving by
+  the same call, so the stones drawn are the stones felt; `audio.rs` takes the rumble's
+  pitch from its row spacing. The setts' triangles are a draw group of their own
+  (`road_view::LAYER_SETTS`), collected from the road's and the junctions' builders by
+  their colour (`setts_view::LAID`) and placed when a chunk's meshes are finished
+  (`Tiles::lay_setts`). A picture stored without pattern coordinates (the world scene's
+  bricks) shows them in the paving's mean colour.
 - **One ground, drawn and felt.** In a real-road scene, the ground that is built on top of
   the terrain (the railway bed, kerbs, station platforms, rail bridge decks' tops and the
   fills behind their ends, the earth behind retaining walls) is one classified set of

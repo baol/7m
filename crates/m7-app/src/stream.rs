@@ -362,6 +362,8 @@ pub struct Streamer {
     spawned: HashMap<Key, Spawned>,
     far: Option<Entity>,
     mat: Option<Handle<StandardMaterial>>,
+    /// The setts' material (`road_view::LAYER_SETTS`), which follows the quality.
+    setts: crate::setts_view::Look,
     lamp: Option<Handle<StandardMaterial>>,
     /// Parked vehicles' paint and glass (`parking::LAYER_VEHICLES`, `LAYER_VEHICLE_GLASS`).
     paint: Option<Handle<StandardMaterial>>,
@@ -465,6 +467,7 @@ impl Streamer {
             spawned: HashMap::new(),
             far: None,
             mat: None,
+            setts: Default::default(),
             lamp: None,
             paint: None,
             glass: None,
@@ -558,6 +561,7 @@ fn stream(
     mut st: ResMut<Streamer>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
+    mut images: ResMut<Assets<Image>>,
     mut vis: Query<&mut Visibility>,
 ) {
     let _t = crate::bench::timer(crate::bench::Slot::Stream);
@@ -596,6 +600,11 @@ fn stream(
         st.spawned.clear();
         st.far = None;
         st.stats = Stats::default();
+        if road.is_some() {
+            // (the setts' pattern for this quality, made now rather than in front of the
+            // first stone street)
+            st.setts.handle(crate::quality::current(), &mut materials, &mut images);
+        }
         if st.mat.is_none() {
             // One material for the chunks' terrain and the far field (the same shading
             // either side of the seam).
@@ -762,6 +771,7 @@ fn stream(
                 crate::parking::LAYER_VEHICLES => st.paint.clone().unwrap(),
                 crate::parking::LAYER_VEHICLE_GLASS => st.glass.clone().unwrap(),
                 road_view::LAYER_WATER => st.water.clone().unwrap(),
+                road_view::LAYER_SETTS => st.setts.handle(crate::quality::current(), &mut materials, &mut images),
                 _ => st.mat.clone().unwrap(),
             };
             let shared = match (
@@ -1049,6 +1059,7 @@ pub(crate) fn chunk_casts(group: u8, preset: crate::quality::Preset, real_sky: b
         0 => real_sky,
         1 => real_sky || preset.road_casts(),
         crate::road_view::LAYER_WATER
+        | crate::road_view::LAYER_SETTS
         | crate::structures_view::LAYER_LIGHTS
         | crate::road_view::LAYER_VERGE
         | crate::road_view::LAYER_MINOR

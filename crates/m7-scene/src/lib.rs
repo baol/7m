@@ -14,6 +14,8 @@
 //!   interpolated onto a grid.
 //! - [`s2cell`], [`s2frame`]: S2 cells, the world scene's tiling, and a world frame's metres
 //!   to cells with plain arithmetic.
+//! - [`setts`]: stone setts laid in fans: which stone lies at a place and how high its top
+//!   is, read by the terrain, the picture and the sound.
 //! - [`world`]: a world area cut into S2 tiles, and the objects they are stored in.
 //! - [`bricks`]: the world scene's bricks of format v11: their objects in two sets of files
 //!   (the map's and the measured heights'), the ground as heights plus carving.
@@ -36,6 +38,7 @@ pub mod mosaic;
 pub mod rough;
 pub mod s2cell;
 pub mod s2frame;
+pub mod setts;
 pub mod terrain;
 pub mod tiff;
 pub mod topview;

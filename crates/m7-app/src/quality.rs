@@ -212,6 +212,15 @@ impl Preset {
         })
     }
 
+    /// The setts' pattern (`setts_view`): its size [texels for one 4.8 m period] and how
+    /// many samples it is read with along the steepest direction (anisotropic filtering).
+    pub fn setts(self) -> (usize, u16) {
+        match self {
+            Preset::Low => (256, 1),
+            Preset::Medium | Preset::High => (1024, 16),
+        }
+    }
+
     pub fn smoke(self) -> usize {
         match self {
             Preset::Low => 40,
