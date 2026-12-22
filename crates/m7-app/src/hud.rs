@@ -8,7 +8,7 @@
 //! each view the car it follows.
 
 use crate::car_view::ViewSettings;
-use crate::views::{PerView, ViewId, Views};
+use crate::views::{FrameOf, PerView, Picture, ViewId, Views};
 use crate::{PhysRate, SimRes, UiFlags};
 use bevy::prelude::*;
 
@@ -313,18 +313,25 @@ struct Speedo;
 #[derive(Component)]
 struct SpeedNeedle;
 
+/// The minimap's side: this share of the HUD's height [%], within these bounds [px] (a
+/// choice: small enough to stay clear of the clock and the inclinometer with the telemetry
+/// panel open).
+const MAP_SHARE: f32 = 25.0;
+const MAP_MIN: f32 = 120.0;
+const MAP_MAX: f32 = 240.0;
+
 /// Every view's HUD, laid out in its HUD camera.
 fn spawn_hud(
     mut commands: Commands,
     huds: Query<(Entity, &ViewId), With<crate::camera::HudCamera>>,
-    maps: Query<(&ViewId, &crate::minimap::MinimapImage)>,
+    maps: Query<(&ViewId, Entity, &Picture), With<crate::minimap::MinimapMode>>,
     mut images: ResMut<Assets<Image>>,
 ) {
     let needle = images.add(crate::minimap::needle_image());
     let dash = crate::dash::DashImages::new(&mut images);
     let ball_mask = images.add(crate::instruments::ball_mask_image());
     for (cam, view) in &huds {
-        let map = maps.iter().find(|m| m.0 == view).map(|m| m.1);
+        let map = maps.iter().find(|m| m.0 == view).map(|m| (m.1, m.2));
         spawn_dial_panel(&mut commands, *view, cam, &dash);
         spawn_rest(&mut commands, *view, cam, map, &needle, &ball_mask);
     }
@@ -431,7 +438,7 @@ fn spawn_rest(
     commands: &mut Commands,
     view: ViewId,
     cam: Entity,
-    minimap: Option<&crate::minimap::MinimapImage>,
+    minimap: Option<(Entity, &Picture)>,
     needle: &Handle<Image>,
     ball_mask: &Handle<Image>,
 ) {
@@ -617,18 +624,22 @@ fn spawn_rest(
                     ..default()
                 })
                 .with_children(|h| {
-                    if let Some(img) = minimap {
-                        // (side and visibility set by `minimap::follow`)
+                    if let Some((map, picture)) = minimap {
                         h.spawn((
                             Node {
+                                width: vh(MAP_SHARE),
+                                min_width: px(MAP_MIN),
+                                max_width: px(MAP_MAX),
+                                height: vh(MAP_SHARE),
+                                min_height: px(MAP_MIN),
+                                max_height: px(MAP_MAX),
                                 padding: UiRect::all(px(3)),
                                 border_radius: BorderRadius::all(px(8)),
                                 display: Display::None,
                                 ..default()
                             },
                             BackgroundColor(PANEL),
-                            crate::minimap::MinimapFrame,
-                            view,
+                            FrameOf(map),
                         ))
                         .with_children(|f| {
                             f.spawn((
@@ -638,12 +649,10 @@ fn spawn_rest(
                                     border_radius: BorderRadius::all(px(5)),
                                     ..default()
                                 },
-                                ImageNode::new(img.0.clone()),
-                                crate::minimap::MinimapView,
-                                view,
+                                picture.node(map),
                             ));
                             // The compass in the bottom-right corner: a needle,
-                            // red to the north (turned by `minimap::follow`).
+                            // red to the north (turned by `minimap::mark`).
                             let c = crate::minimap::COMPASS_SIZE;
                             f.spawn((
                                 Node {

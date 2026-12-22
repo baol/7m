@@ -265,10 +265,10 @@ impl Default for CamState {
     }
 }
 
-/// A view's 3D camera: the view itself (`views`), with the car it follows, its camera
-/// state and its minimap's mode (without more, the first view, on car 0).
+/// A player's view of the road (`views`): its 3D camera, with the car it follows and its
+/// camera state (without more, the first view, on car 0).
 #[derive(Component)]
-#[require(ViewId, Follows, CamState, crate::minimap::MinimapMode)]
+#[require(ViewId, Follows, CamState)]
 pub struct MainCamera;
 
 impl ReverseSetting {
@@ -402,7 +402,7 @@ impl OffscreenTarget {
     }
 }
 
-/// A 3D view's own image, on its 3D camera: drawn at the quality's render scale
+/// A road view's own image, on its 3D camera: drawn at the quality's render scale
 /// (`quality::Preset::pixel_cap`), shown scaled up to the view's size under the HUD, which
 /// (with egui) stays at the window's resolution. `direct`: the camera draws straight into
 /// the window instead (`fit_view`; `None` before its first look).
@@ -489,28 +489,20 @@ fn spawn_view(
     offscreen: Option<&OffscreenTarget>,
     images: &mut Assets<Image>,
 ) {
-    let view = images.add(Image::new_target_texture(
-        64,
-        64,
-        bevy::render::render_resource::TextureFormat::Rgba8UnormSrgb,
-        None,
-    ));
-    let main = commands
-        .spawn((
+    let profile = crate::views::Profile {
+        light: crate::views::Light::Scene,
+        place: crate::views::Place::Window,
+    };
+    let follows = Follows { car: start.car };
+    let (view, mut main) = crate::views::spawn_view(commands, images, (id, follows), profile);
+    let main = main
+        .insert((
             MainCamera,
-            (id, Follows { car: start.car }, start.cam),
+            start.cam,
             SceneView {
                 image: view.clone(),
                 direct: None,
             },
-            // (the world, and what only this view sees: its painted sky)
-            bevy::camera::visibility::RenderLayers::from_layers(&[0, crate::views::eye_layer(id)]),
-            Camera3d::default(),
-            Camera {
-                order: -1,
-                ..default()
-            },
-            bevy::camera::RenderTarget::Image(view.clone().into()),
             Projection::Perspective(PerspectiveProjection {
                 fov: 60f32.to_radians(),
                 near: 0.05,
@@ -629,17 +621,7 @@ fn fit_view(
         let want = view_size(full, crate::views::share(cap, px(full), all));
         let direct = n < 2 && want == full;
         let turned = view.direct != Some(direct);
-        let mut resized = false;
-        if !direct && images.get(&view.image).is_some_and(|i| i.size() != want) {
-            if let Some(mut img) = images.get_mut(&view.image) {
-                img.resize(bevy::render::render_resource::Extent3d {
-                    width: want.x,
-                    height: want.y,
-                    depth_or_array_layers: 1,
-                });
-                resized = true;
-            }
-        }
+        let resized = !direct && crate::views::fit_image(&mut images, &view.image, want);
         let vp = if direct { hud.viewport.clone() } else { None };
         let key = |v: &Option<bevy::camera::Viewport>| {
             v.as_ref().map(|v| (v.physical_position, v.physical_size))

@@ -2574,9 +2574,9 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   preset is 0.15). Only light far brighter than its surroundings shows a halo: the sun,
   tens of thousands of times a white wall, and its glints on glass and paint; road lines
   and the car show none, and the picture darkens by about 5 %, the light the glow moves.
-  The minimap's camera keeps the painted midday's look under the real sky: its exposure
-  and ambient light are the painted sky's, scaled by the sun's 130 000 / 9000 lux (3.85
-  stops), as the atmosphere does not dim the sun there.
+  The minimap keeps the painted midday's look under the real sky: its sun
+  (`views::FlatSun`), ambient light and exposure are the painted sky's, the sun standing
+  where the real one does.
   At Bevy's default base exposure the sun's disc overflowed and the sky was above the
   bloom's firefly filter's knee, which flattened the sun to the sky's level, hence the
   base exposure above. The
@@ -2899,19 +2899,19 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   several views (`views.rs`) each always draws into its own image, at its share by area of
   the pixel cap: cameras on one target share one picture, and the exposure meter, the glow
   and the tone curve work on the whole of it.
-- **Minimap (`minimap.rs`).** A second 3D camera, orthographic, 300 m straight above the
+- **Minimap (`minimap.rs`).** A view (`views`), orthographic, 300 m straight above the
   car with the car's heading up, shows 400 m (near) or 1200 m (wide) from edge to edge
   (choices; its near plane 1.5 km behind the camera, so hills above it are drawn) in an
   image of its own, the size in pixels of its square in the HUD (a quarter of the HUD's height,
   120-240 UI px, under the frame-rate block, out of the HUD's flow). The car is a flat
   arrow 150 m above it on a render layer only this camera sees (1 for the first view,
-  `views::map_layer`), with the challenges' dots and the view's painted dome. The camera is
-  switched on 20 times a second on the game's clock and off in between: an inactive
+  `views::picture_layer`), with the challenges' dots and the view's painted dome. Its
+  profile (`views::Profile`) has it drawn 20 times a second on the game's clock and off in between: an inactive
   camera is skipped by Bevy's visibility, shadow-cascade and render passes, and its image
-  keeps the last picture. The camera sees the map's render layer (`minimap::MAP_LAYER`)
+  keeps the last picture. The camera sees the flat light's render layer (`views::FLAT_LAYER`)
   and the arrow's, not the world's layer 0: every mesh without layers of its own is on
-  layer 0 and the map's (a required component of `Mesh3d`), the shadow-casting sun on
-  layer 0 alone and a twin of it without shadows (`MapSun`) on the map's, so Bevy gives
+  layer 0 and this one (a required component of `Mesh3d`), the shadow-casting sun on
+  layer 0 alone and a sun without shadows (`FlatSun`) on this one, so Bevy gives
   this view no shadow cascades and draws no shadow maps for it (it pairs a view with the
   directional lights whose layers meet its own). Until December 2026 it had them, drawn
   on each redraw: from 300 m up they reached 14-140 m below the camera, so they shaded
@@ -2963,7 +2963,8 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   (below) and linear fog, in an 8-bit target without tone mapping, with no multisampling
   and the view at most 1280x720; the car stands on a
   blended patch (`car_view::ContactBlob`, two rings of 4 vertices, one draw). The
-  minimap's camera drops its real-sky exposure with it. Switching happens at run time
+  minimap's light is the same on every preset (its colours are not: `low`'s materials are
+  flat). Switching happens at run time
   (`world::switch_sky`, `world::set_sky`): the drawer and the governor change between
   the two skies without a restart, as `quality::tests::low_switches_off_the_shadows_the_samples_and_the_real_sky`
   and `world::tests::low_takes_the_real_sky_off_and_puts_it_back` pin. Two cores also

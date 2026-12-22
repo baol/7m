@@ -156,16 +156,24 @@ Points that hold the design together:
   shapes and resolves each car in turn, steps the cones among all of them, then steps each
   car. Bevy holds it as the `SimRes` resource; nothing outside `Stage::Physics` and the
   control system changes it. Views and the HUD only read it.
-- **A list of views.** The window shows one view for each player, one for now
-  (`views.rs`; `--views N` splits it for development). A view is its 3D camera entity
-  (`camera::MainCamera`): which view it is (`ViewId`), the car it follows (`Follows`), its
-  camera state (`CamState`), its image (`SceneView`) and its minimap's mode
-  (`MinimapMode`). Its HUD camera, whose viewport is its rectangle (`views::rect`, laid out
-  each frame in what the telemetry panel leaves), its map's camera and marker, its painted
-  sky and every written part of its HUD carry the same `ViewId`; systems go over the views
-  and show each the car it follows. The quality's pixel cap is shared among them by area.
-  The window's own parts stay single and take the first view where they need one: egui
-  (drawer, telemetry panel, notes, help, run cards), the globe, the touch layer, the
+- **A list of views.** A view is a 3D camera entity (`views::spawn_view`) with whose it is
+  (`ViewId`, the player's) and the car it follows (`Follows`), drawn as its `Profile`
+  says: in the scene's light or a flat one without shadows, into the player's part of the
+  window or into a picture of its own, so many times a second. Each player, one for now,
+  has two: the road (`camera::MainCamera`, with its camera state, `CamState`; `--views N`
+  splits the window among several for development) and the minimap (`minimap`), a picture.
+- **One interface to a view in a picture.** Its user says from where it looks and through
+  which lens (`Picture::show`), lays its picture out in the HUD (`Picture::node`,
+  `FrameOf`) and asks what lies where in it on the frames it is drawn (`Picture::drawn`).
+  The camera, its light and layers, the picture's size and the pacing stay in `views.rs`,
+  for any number of views; a mirror would use the same calls.
+- **What else is a player's.**
+  The player's HUD camera, whose viewport is their rectangle (`views::rect`, laid out each
+  frame in what the telemetry panel leaves), their map's marker, their painted sky and
+  every written part of their HUD carry their `ViewId`; systems go over the views and
+  show each the car it follows. The quality's pixel cap is shared among the road's views by
+  area. The window's own parts stay single and take the first view where they need one:
+  egui (drawer, telemetry panel, notes, help, run cards), the globe, the touch layer, the
   keys. One world is drawn for all: the render origin, the streaming, the sound and the
   replay follow car 0.
 - **One descriptor per car.** The game asks a car's `CarDef` (`cars/mod.rs`), never which
@@ -268,23 +276,22 @@ The driver's input is held for the whole frame while its ticks run; the shaping 
 it, so this shows as up to one frame of latency, not as steps.
 
 Which camera gets the sun's shadows is decided by render layers, not by the frame's order:
-the minimap sees its own layer (`minimap::MAP_LAYER`, which every mesh without layers of its
-own carries beside layer 0, and `world`'s sky fill too) and is lit by a shadowless twin of
-the sun, so only the 3D views' cameras have shadow cascades, each its own; `quality`
-drops the cascades Bevy builds for cameras that never draw them (the 2D ones, and the
-minimap's) before they are culled. What one view must not see of another's is on layers too:
-a view's 3D camera sees the world's layer 0 and its own (`views::eye_layer`: its painted
-dome, centred on it), its map's camera the maps' layer and its own (`views::map_layer`: its
-car's marker and the dots, sized for its span, and that dome). The globe's camera sees the
-maps' layer alone, so no dome.
+a view in flat light (the minimap) sees the world on its layer (`views::FLAT_LAYER`, which
+every mesh without layers of its own carries beside layer 0, and `world`'s sky fill too)
+and is lit by a shadowless sun of its own (`views::FlatSun`), so only the 3D views' cameras
+have shadow cascades, each its own; `quality` drops the cascades Bevy builds for cameras
+that never draw them (the 2D ones, and the minimap's) before they are culled. What one view
+must not see of another's is on layers too: a view's 3D camera sees the world's layer 0 and
+its own (`views::eye_layer`: its painted dome, centred on it), its map's camera the maps'
+layer and its own (`views::picture_layer`: its car's marker and the dots, sized for its span,
+and that dome). The globe's camera sees the maps' layer alone, so no dome.
 
 Which sky is drawn is decided by the preset at run time: `quality::apply` sets
 `sky::set_painted` (on `low`) before it restyles the chunks and the far field, since what
 casts follows the sky; `world::switch_sky` then dresses or undresses the views' cameras and
-swaps the atmosphere for the painted domes and fill light, and the minimaps' exposure
-(`minimap`), the skid marks' lighting (`effects`) and the flat lighting of every opaque
-material (`world::flat_light`) follow the same flag. Builds without
-the real sky (web, iPad, hole checks) see `sky::supported` false and never switch.
+swaps the atmosphere for the painted domes and fill light, and the skid marks' lighting
+(`effects`) and the flat lighting of every opaque material (`world::flat_light`) follow
+the same flag. Builds without the real sky (web, iPad, hole checks) see `sky::supported` false and never switch.
 
 ## 5. Review
 

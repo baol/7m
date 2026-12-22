@@ -1,30 +1,65 @@
-//! The views: one for each player, one for now. A view is its 3D camera (`MainCamera`),
-//! which carries which view it is (`ViewId`), the car it follows (`Follows`), its camera
-//! state (`camera::CamState`), the image it draws into (`camera::SceneView`) and what its
-//! minimap shows (`minimap::MinimapMode`). What belongs to a view beside it carries the
-//! same `ViewId`: its HUD camera, its map's camera and marker, its painted sky, and every
-//! part of its HUD that a system writes. A reader names the view it means or goes over
-//! them all (`Views`); what belongs to the window and needs a view (the touch layer, the
-//! run cards, the globe, the notes) takes the first (`ViewId::FIRST`).
+//! The views. A view is a 3D camera that draws the one world for a player (`ViewId`: whose
+//! it is, `Follows`: their car), as its `Profile` says: in which light, and into the window
+//! or into a picture of its own. Each player, one for now, has the road (`MainCamera`, over
+//! their part of the window) and the minimap (`minimap`, a picture in their HUD).
 //!
-//! Every view draws the one world. What one view must not see of another's (the painted
-//! sky round another's camera, the marker sized for another's map) is on a render layer of
-//! its own (`eye_layer`, `map_layer`).
+//! What a user of a view in a picture (the minimap; a mirror) has here:
+//! - `spawn_view`: the view, from its profile.
+//! - `Picture::show`: from where it looks and through which lens, set in `Stage::Camera`
+//!   before `draw_pictures`, on every frame; `None`: it is off.
+//! - `Picture::node`: the HUD node that shows the picture and gives it its size;
+//!   `FrameOf`: a HUD node that shows only while the view does.
+//! - `Picture::drawn`: on a frame it draws, what lies where in the picture, for marks laid
+//!   over it.
+//!
+//! The view's camera, its light, its layers, its image and when it draws are kept here: a
+//! user neither reads nor writes them. There may be any number of views.
+//!
+//! What else is a player's carries the same `ViewId`: their HUD camera, their painted sky,
+//! and every part of their HUD that a system writes. A reader names the player it means or
+//! goes over them all (`Views`); what belongs to the window and needs a view (the touch
+//! layer, the run cards, the globe, the notes) takes the first (`ViewId::FIRST`). What one
+//! player must not see of another's (the sky round another's camera) is on render layers
+//! of its own (`eye_layer`, `picture_layer`).
 
 use crate::camera::{CamState, HudCamera, MainCamera};
+use bevy::camera::visibility::RenderLayers;
 use bevy::camera::Viewport;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 
+pub struct ViewsPlugin;
+
+impl Plugin for ViewsPlugin {
+    fn build(&self, app: &mut App) {
+        // (The hole detector's pictures are scanned for flag colours: no other view.)
+        if crate::world::hole_check() > 0 {
+            return;
+        }
+        // Every mesh spawned without layers of its own is on the world's layer and the flat
+        // light's (`FLAT_LAYER`), from its spawn.
+        app.register_required_components_with::<Mesh3d, RenderLayers>(|| {
+            RenderLayers::from_layers(&[0, FLAT_LAYER])
+        });
+        app.add_systems(Update, draw_pictures.in_set(crate::Stage::Camera))
+            .add_systems(
+                PostUpdate,
+                light_flat
+                    .before(bevy::camera::visibility::VisibilitySystems::CheckVisibility)
+                    .before(bevy::transform::TransformSystems::Propagate),
+            );
+    }
+}
+
 /// The most views the window is split into.
 pub const MAX: usize = 4;
 
-/// Which view an entity is, or belongs to: 0 is player 1's.
+/// Whose view an entity is, or belongs to: 0 is player 1's.
 #[derive(Component, Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub struct ViewId(pub usize);
 
 impl ViewId {
-    /// Player 1's view.
+    /// Player 1's.
     pub const FIRST: ViewId = ViewId(0);
 }
 
@@ -32,6 +67,251 @@ impl ViewId {
 #[derive(Component, Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub struct Follows {
     pub car: usize,
+}
+
+/// The light a view is drawn in.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Light {
+    /// The preset's: the sun with its shadows, under its sky.
+    Scene,
+    /// The painted midday's strength on any preset, from where the sun stands: no shadows,
+    /// no atmosphere (`light_flat`).
+    Flat,
+}
+
+/// The render layer of the world in flat light: every mesh without layers of its own is on
+/// it and on the world's (0). Bevy lights a view with the suns on its layers, and draws
+/// shadow maps for it only from those: the scene's sun is on 0 alone.
+pub(crate) const FLAT_LAYER: usize = 2;
+
+/// Where a view is drawn.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Place {
+    /// The player's part of the window, on every frame (`camera::fit_view`).
+    Window,
+    /// A picture of its own (`Picture`), redrawn `rate` times a second on the game's clock
+    /// (`None`: on every frame), before the window's views. In between it keeps its last
+    /// picture, its camera off, so Bevy skips its culling, shadows and drawing.
+    Picture { rate: Option<f64> },
+}
+
+/// How a view is drawn.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Profile {
+    pub light: Light,
+    pub place: Place,
+}
+
+/// Spawn player `id`'s view of the car it `follows`; with the image it draws into. (A view
+/// in a picture is given its size by the node that shows it, one in the window by
+/// `camera::fit_view`.)
+pub fn spawn_view<'a>(
+    commands: &'a mut Commands,
+    images: &mut Assets<Image>,
+    (id, follows): (ViewId, Follows),
+    profile: Profile,
+) -> (Handle<Image>, EntityCommands<'a>) {
+    let format = bevy::render::render_resource::TextureFormat::Rgba8UnormSrgb;
+    let image = images.add(Image::new_target_texture(64, 64, format, None));
+    let world = match profile.light {
+        Light::Scene => 0,
+        Light::Flat => FLAT_LAYER,
+    };
+    let (own, order) = match profile.place {
+        Place::Window => (eye_layer(id), -1),
+        Place::Picture { .. } => (picture_layer(id), -2),
+    };
+    let mut view = commands.spawn((
+        (id, follows),
+        RenderLayers::from_layers(&[world, own]),
+        Camera3d::default(),
+        Camera { order, ..default() },
+        bevy::camera::RenderTarget::Image(image.clone().into()),
+    ));
+    if let Place::Picture { rate } = profile.place {
+        // (Its own MSAA: 4x costs little at a picture's size, and the roads' edges would
+        // crawl without it as the map turns.)
+        view.insert((Picture::new(image.clone(), rate), Msaa::Sample4));
+    }
+    if profile.light == Light::Flat {
+        view.insert(bevy::light::AmbientLight {
+            color: crate::world::AMBIENT_COLOUR,
+            brightness: crate::world::PAINTED_AMBIENT,
+            ..default()
+        });
+    }
+    (image, view)
+}
+
+/// A view in a picture: what its user asks for, and what it last drew.
+#[derive(Component)]
+pub struct Picture {
+    /// From where it looks and through which lens (`None`: off).
+    pub show: Option<(Transform, Projection)>,
+    image: Handle<Image>,
+    rate: Option<f64>,
+    /// The last picture (`None`: none since it is on), and whether it is this frame's.
+    last: Option<Drawn>,
+    fresh: bool,
+}
+
+impl Picture {
+    fn new(image: Handle<Image>, rate: Option<f64>) -> Picture {
+        Picture {
+            show: None,
+            image,
+            rate,
+            last: None,
+            fresh: false,
+        }
+    }
+
+    /// The parts of a HUD node that shows the picture of the view `view` (this one's
+    /// entity), drawn at the size the node is laid out at.
+    pub fn node(&self, view: Entity) -> (ImageNode, PictureOf) {
+        (ImageNode::new(self.image.clone()), PictureOf(view))
+    }
+
+    /// What lies where in the picture, on the frames it is drawn (`None`: the picture
+    /// stays, and so do the marks over it).
+    pub fn drawn(&self) -> Option<&Drawn> {
+        self.last.as_ref().filter(|_| self.fresh)
+    }
+
+    /// Whether it draws at `now` [s] what is seen through `eye` and `lens`: when it is due,
+    /// or at once if it is new, `resized` or its lens changed.
+    fn draws(&mut self, eye: Mat4, lens: Mat4, resized: bool, now: f64) -> bool {
+        self.fresh = resized
+            || self.last.as_ref().is_none_or(|d| {
+                // (A thousandth of the period early: frame times jitter about a multiple
+                // of it.)
+                let due = |r| now - d.at >= (1.0 - 1e-3) / r || now < d.at;
+                self.rate.is_none_or(due) || d.lens != lens
+            });
+        if self.fresh {
+            self.last = Some(Drawn { at: now, eye, lens });
+        }
+        self.fresh
+    }
+}
+
+/// A picture as drawn: when [s], and from the world (render space) to it.
+pub struct Drawn {
+    at: f64,
+    eye: Mat4,
+    lens: Mat4,
+}
+
+impl Drawn {
+    /// The turn of the direction `dir` on the picture, clockwise from up [deg].
+    pub fn turn(&self, dir: Vec3) -> f32 {
+        let d = self.eye.transform_vector3(dir);
+        d.x.atan2(d.y).to_degrees()
+    }
+}
+
+/// On a HUD node (`Picture::node`): the view whose picture it shows.
+#[derive(Component)]
+pub struct PictureOf(Entity);
+
+/// On a HUD node: shown only while this view is.
+#[derive(Component)]
+pub struct FrameOf(pub Entity);
+
+/// Draw the views in pictures that are due, each at the size of its node, and show their
+/// frames. (Written only on a change: a HUD at rest is not laid out again.)
+pub fn draw_pictures(
+    time: Res<Time>,
+    mut images: ResMut<Assets<Image>>,
+    nodes: Query<(&PictureOf, &ComputedNode)>,
+    mut frames: Query<(&FrameOf, &mut Node)>,
+    mut views: Query<(
+        Entity,
+        &mut Picture,
+        &mut Camera,
+        &mut Transform,
+        &mut Projection,
+    )>,
+) {
+    for (e, mut view, mut camera, mut at, mut lens) in &mut views {
+        let display = match view.show {
+            Some(_) => Display::Flex,
+            None => Display::None,
+        };
+        for (_, mut n) in frames.iter_mut().filter(|f| f.0 .0 == e) {
+            if n.display != display {
+                n.display = display;
+            }
+        }
+        let draw = if let Some((from, mut through)) = view.show.clone() {
+            // (A node not laid out yet has no size: the image keeps its own.)
+            let want = nodes.iter().find(|n| n.0 .0 == e).map(|n| n.1.size());
+            let want = want.map(|s| s.round().as_uvec2());
+            let resized = want
+                .filter(|s| s.min_element() >= 16)
+                .is_some_and(|s| fit_image(&mut images, &view.image, s));
+            let size = images.get(&view.image).map_or(Vec2::ONE, |i| i.size_f32());
+            through.update(size.x, size.y);
+            let (eye, clip) = (from.to_matrix().inverse(), through.get_clip_from_view());
+            let draw = view.draws(eye, clip, resized, time.elapsed_secs_f64());
+            if draw {
+                // (The projection written makes Bevy read the image's size on this frame.)
+                (*at, *lens) = (from, through);
+            }
+            draw
+        } else {
+            (view.last, view.fresh) = (None, false);
+            false
+        };
+        if camera.is_active != draw {
+            camera.is_active = draw;
+        }
+    }
+}
+
+/// Give a view's image the size it is shown at [physical pixels]; whether it changed.
+pub fn fit_image(images: &mut Assets<Image>, image: &Handle<Image>, want: UVec2) -> bool {
+    let other = images.get(image).is_some_and(|i| i.size() != want);
+    if let Some(mut i) = other.then(|| images.get_mut(image)).flatten() {
+        i.resize(bevy::render::render_resource::Extent3d {
+            width: want.x,
+            height: want.y,
+            depth_or_array_layers: 1,
+        });
+    }
+    other
+}
+
+/// The sun of the views in flat light.
+#[derive(Component)]
+pub(crate) struct FlatSun;
+
+/// Keep the flat sun in the scene's sun's direction and colour, at the painted midday's
+/// strength and without shadows (`quality` gives every sun the preset's); spawned with the
+/// first sun seen.
+#[allow(clippy::type_complexity)]
+fn light_flat(
+    mut commands: Commands,
+    suns: Query<(&DirectionalLight, &Transform), Without<RenderLayers>>,
+    mut flat: Query<(&mut DirectionalLight, &mut Transform), (With<FlatSun>, With<RenderLayers>)>,
+) {
+    let Some((sun, at)) = suns.iter().next() else {
+        return;
+    };
+    let Ok((mut light, mut t)) = flat.single_mut() else {
+        let light = DirectionalLight {
+            illuminance: crate::world::PAINTED_SUN_LUX,
+            shadow_maps_enabled: false,
+            ..sun.clone()
+        };
+        commands.spawn((FlatSun, light, *at, RenderLayers::layer(FLAT_LAYER)));
+        return;
+    };
+    if light.color != sun.color || light.shadow_maps_enabled {
+        light.color = sun.color;
+        light.shadow_maps_enabled = false;
+    }
+    t.set_if_neq(*at);
 }
 
 /// A view as the run starts it.
@@ -64,21 +344,28 @@ impl StartViews {
     }
 }
 
-/// The views and the car each follows.
+/// The players' views of the road and the car each follows.
 #[derive(SystemParam)]
 pub struct Views<'w, 's> {
-    q: Query<'w, 's, (&'static ViewId, &'static Follows), With<MainCamera>>,
+    q: Query<'w, 's, (&'static ViewId, &'static Follows, &'static CamState), With<MainCamera>>,
 }
 
 impl Views<'_, '_> {
     /// Each view with the car it follows.
     pub fn iter(&self) -> impl Iterator<Item = (ViewId, usize)> + '_ {
-        self.q.iter().map(|(v, f)| (*v, f.car))
+        self.q.iter().map(|(v, f, _)| (*v, f.car))
     }
 
     /// The car view `v` follows (`None`: no such view).
     pub fn car(&self, v: ViewId) -> Option<usize> {
         self.iter().find(|(id, _)| *id == v).map(|(_, car)| car)
+    }
+
+    /// Whether player `v`'s road camera goes with their car (not `--shots look`'s and
+    /// `--eye`'s, which stand still).
+    pub fn with_car(&self, v: ViewId) -> bool {
+        let mut q = self.q.iter();
+        q.any(|(id, _, cam)| *id == v && cam.fixed.is_none() && cam.car_eye.is_none())
     }
 }
 
@@ -184,17 +471,16 @@ pub fn lay_out(cams: &mut Query<(&ViewId, &mut Camera), With<HudCamera>>, below:
     }
 }
 
-/// The render layer only view `v`'s 3D camera sees beside the world's (0): its painted sky.
-/// (The others: 1 and 3 to 5 the views' maps, `map_layer`; 2 all the maps',
-/// `minimap::MAP_LAYER`, and the globe's, `globe::LAYER`.)
+/// The render layer only player `v`'s view of the road sees beside the world's (0): its
+/// painted sky. (The others: 1 and 3 to 5 the players' pictures, `picture_layer`; 2 the
+/// world in flat light, `FLAT_LAYER`, and the globe, `globe::LAYER`.)
 pub fn eye_layer(v: ViewId) -> usize {
     6 + v.0
 }
 
-/// The render layer only view `v`'s map sees beside the world's map layer
-/// (`minimap::MAP_LAYER`, 2): what is sized for its span (its car's marker, the dots) and
-/// its painted sky.
-pub fn map_layer(v: ViewId) -> usize {
+/// The render layer only player `v`'s views in pictures see beside the world's: their
+/// painted sky.
+pub fn picture_layer(v: ViewId) -> usize {
     match v.0 {
         0 => 1,
         k => 2 + k,
@@ -277,15 +563,15 @@ mod tests {
         assert_eq!(share(None, 10, 20), None);
     }
 
-    /// No layer is two views', the world's (0), the maps' (`minimap::MAP_LAYER`) or the
-    /// globe's. The maps and the globe share theirs, a known overlap (`globe::LAYER` says
+    /// No layer is two views', the world's (0), the flat light's (`FLAT_LAYER`)
+    /// or the globe's. The last two share theirs, a known overlap (`globe::LAYER` says
     /// what it shows).
     #[test]
     fn every_view_has_layers_of_its_own() {
-        assert_eq!(crate::globe::LAYER, crate::minimap::MAP_LAYER);
-        let mut all = vec![0, crate::minimap::MAP_LAYER];
+        assert_eq!(crate::globe::LAYER, FLAT_LAYER);
+        let mut all = vec![0, FLAT_LAYER];
         for v in (0..MAX).map(ViewId) {
-            all.extend([eye_layer(v), map_layer(v)]);
+            all.extend([eye_layer(v), picture_layer(v)]);
         }
         let n = all.len();
         all.sort();
@@ -404,6 +690,100 @@ mod tests {
             assert_eq!(at(1200.0, 700.0).0, 0, "the empty quarter");
         })
         .unwrap();
+    }
+
+    /// Another user than the minimap, through the same calls: for each of two players a view
+    /// as a mirror's (a perspective lens, the scene's light), one 10 times a second, one on
+    /// every frame. Each has its picture at its node's size and its rate, draws at once when
+    /// it is new, its node or its lens changes or the clock goes back (a new run of the
+    /// virtual clock), and neither draws nor shows its frame while it is off.
+    #[test]
+    fn any_user_gets_its_picture_at_its_size_and_rate() {
+        use bevy::ecs::system::{RunSystemOnce, SystemId};
+        let mut w = World::new();
+        w.init_resource::<Assets<Image>>();
+        w.init_resource::<Messages<bevy::window::WindowResized>>();
+        w.init_resource::<Messages<bevy::window::WindowCreated>>();
+        w.init_resource::<Messages<bevy::window::WindowScaleFactorChanged>>();
+        w.init_resource::<Messages<AssetEvent<Image>>>();
+        w.init_resource::<bevy::render::texture::ManualTextureViews>();
+        w.insert_resource(Time::<()>::default());
+        let lens = |fov: f32| {
+            Projection::Perspective(PerspectiveProjection {
+                fov: fov.to_radians(),
+                ..default()
+            })
+        };
+        let rates = [Some(10.0), None];
+        w.run_system_once(move |mut c: Commands, mut images: ResMut<Assets<Image>>| {
+            for (k, rate) in rates.into_iter().enumerate() {
+                let of = (ViewId(k), Follows { car: k });
+                let profile = Profile {
+                    light: Light::Scene,
+                    place: Place::Picture { rate },
+                };
+                spawn_view(&mut c, &mut images, of, profile);
+            }
+        })
+        .unwrap();
+        let mut mirrors = w.query::<(&ViewId, Entity)>();
+        let mut mirrors: Vec<_> = mirrors.iter(&w).map(|(v, e)| (v.0, e)).collect();
+        mirrors.sort();
+        let mirrors: Vec<Entity> = mirrors.iter().map(|m| m.1).collect();
+        let nodes: Vec<Entity> = mirrors
+            .iter()
+            .map(|&e| {
+                let shows = w.get::<Picture>(e).unwrap().node(e);
+                w.spawn((FrameOf(e), shows, ComputedNode::default())).id()
+            })
+            .collect();
+        let resize = |w: &mut World, k: usize, x: f32, y: f32| {
+            w.get_mut::<ComputedNode>(nodes[k]).unwrap().size = Vec2::new(x, y);
+        };
+        let show = |w: &mut World, k: usize, what: Option<(Transform, Projection)>| {
+            w.get_mut::<Picture>(mirrors[k]).unwrap().show = what;
+        };
+        for k in 0..2 {
+            resize(&mut w, k, 200.0, 50.0 * (k + 1) as f32);
+            show(&mut w, k, Some((Transform::default(), lens(40.0))));
+        }
+        let draw: SystemId = w.register_system(draw_pictures);
+        let sizes: SystemId = w.register_system(bevy::render::camera::camera_system);
+        // One frame `dt` later: whether mirror `k` drew, at the size of its image then.
+        let frame = |w: &mut World, k: usize, dt: f64| {
+            w.resource_mut::<Time>()
+                .advance_by(std::time::Duration::from_secs_f64(dt));
+            w.run_system(draw).unwrap();
+            w.run_system(sizes).unwrap();
+            let cam = w.get::<Camera>(mirrors[k]).unwrap();
+            let view = w.get::<Picture>(mirrors[k]).unwrap();
+            assert_eq!(cam.is_active, view.drawn().is_some());
+            cam.is_active.then(|| cam.physical_target_size().unwrap())
+        };
+        assert_eq!(frame(&mut w, 0, 0.0), Some(UVec2::new(200, 50)), "new");
+        assert_eq!(frame(&mut w, 1, 0.0), Some(UVec2::new(200, 100)));
+        for (k, want) in [(0, 100), (1, 600)] {
+            let n = (0..600)
+                .filter(|_| frame(&mut w, k, 1.0 / 60.0).is_some())
+                .count();
+            assert_eq!(n, want, "{:?} a second, in 10 s", rates[k]);
+        }
+        assert!(frame(&mut w, 0, 1.0).is_some() && frame(&mut w, 0, 0.01).is_none());
+        resize(&mut w, 0, 300.0, 60.0);
+        assert_eq!(frame(&mut w, 0, 0.01), Some(UVec2::new(300, 60)), "resized");
+        assert!(frame(&mut w, 0, 0.01).is_none());
+        show(&mut w, 0, Some((Transform::default(), lens(50.0))));
+        assert!(frame(&mut w, 0, 0.01).is_some(), "another lens");
+        show(&mut w, 0, None);
+        assert!(frame(&mut w, 0, 1.0).is_none(), "off");
+        let shown = |w: &World, k: usize| w.get::<Node>(nodes[k]).unwrap().display;
+        assert_eq!((shown(&w, 0), shown(&w, 1)), (Display::None, Display::Flex));
+        show(&mut w, 0, Some((Transform::default(), lens(50.0))));
+        assert!(frame(&mut w, 0, 0.01).is_some(), "on again");
+        assert_eq!(shown(&w, 0), Display::Flex);
+        assert!(frame(&mut w, 0, 0.01).is_none());
+        w.insert_resource(Time::<()>::default());
+        assert!(frame(&mut w, 0, 0.0).is_some(), "the clock went back");
     }
 
     #[test]

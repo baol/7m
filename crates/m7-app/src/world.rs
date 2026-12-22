@@ -149,7 +149,7 @@ pub fn sky_colour(y: f32) -> [f32; 3] {
 /// horizon's colour) around a view's camera, vertex coloured by elevation. One for each
 /// view: a dome is centred on its camera, so two cameras a few metres apart would each see
 /// another's a little off, and it lies on layers only its own view sees (its 3D camera,
-/// `views::eye_layer`, and its map, `views::map_layer`).
+/// `views::eye_layer`, and its pictures, `views::picture_layer`).
 #[derive(Component)]
 struct SkyDome;
 
@@ -245,7 +245,7 @@ fn spawn_domes(
             Transform::default(),
             bevy::camera::visibility::RenderLayers::from_layers(&[
                 crate::views::eye_layer(id),
-                crate::views::map_layer(id),
+                crate::views::picture_layer(id),
             ]),
             bevy::light::NotShadowCaster,
             bevy::light::NotShadowReceiver,
@@ -326,7 +326,7 @@ pub(crate) struct SkyParts<'w, 's> {
         'w,
         's,
         (&'static mut DirectionalLight, &'static mut Transform),
-        (Without<SkyFill>, Without<crate::minimap::MapSun>),
+        (Without<SkyFill>, Without<crate::views::FlatSun>),
     >,
     fills: Query<'w, 's, Entity, With<SkyFill>>,
     domes: Query<'w, 's, (Entity, &'static ViewId), With<SkyDome>>,
@@ -1952,7 +1952,7 @@ fn spawn_fill(commands: &mut Commands) {
     commands.spawn((
         SkyFill,
         // (on the minimap's layer too: it lights the map as it lights the road)
-        bevy::camera::visibility::RenderLayers::from_layers(&[0, crate::minimap::MAP_LAYER]),
+        bevy::camera::visibility::RenderLayers::from_layers(&[0, crate::views::FLAT_LAYER]),
         DirectionalLight {
             illuminance: 3000.0,
             shadow_maps_enabled: false,

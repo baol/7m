@@ -57,7 +57,7 @@ const R: f64 = 6371.0;
 /// The sea's sphere lies this far under the rest [km]: more than the land's flat
 /// triangles dip (0.97 km for `globe::MAX_EDGE`) and its own facets only go lower.
 const SEA_UNDER: f64 = 3.0;
-/// The render layer of everything on the globe: the maps' too (`minimap::MAP_LAYER`), which
+/// The render layer of everything on the globe: the maps' too (`views::FLAT_LAYER`), which
 /// the world's meshes are on, so this camera draws them too, a metre as a kilometre: the
 /// lot's lie inside the earth, a road scene's ground reaches out of it and covers part of
 /// the picture. The painted sky is on its view's own layers (`views::eye_layer`), so on the

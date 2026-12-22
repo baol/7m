@@ -39,12 +39,11 @@ pub(crate) fn gather_input(
     mut raw: ResMut<RawInputRes>,
     mut sim: ResMut<SimRes>,
     mut view: ResMut<ViewSettings>,
-    // (Player 1's view: the keys act on the first, `views::ViewId::FIRST`.)
-    mut views: Query<(
-        &crate::views::ViewId,
-        &mut CamState,
-        &mut crate::minimap::MinimapMode,
-    )>,
+    // (Player 1's view and map: the keys act on the first, `views::ViewId::FIRST`.)
+    (mut views, mut maps): (
+        Query<(&crate::views::ViewId, &mut CamState)>,
+        Query<(&crate::views::ViewId, &mut crate::minimap::MinimapMode)>,
+    ),
     mut flags: ResMut<UiFlags>,
     mut audio: Option<ResMut<EngineAudio>>,
     capture: Res<crate::UiCapture>,
@@ -308,13 +307,9 @@ pub(crate) fn gather_input(
     if just(Action::Restart) && !flags.paused {
         back_to_start(&mut sim.0);
     }
-    let first = |v: &(
-        &crate::views::ViewId,
-        Mut<CamState>,
-        Mut<crate::minimap::MinimapMode>,
-    )| { *v.0 == crate::views::ViewId::FIRST };
+    let first = crate::views::ViewId::FIRST;
     if cam_next {
-        if let Some((_, mut cam, _)) = views.iter_mut().find(first) {
+        if let Some((_, mut cam)) = views.iter_mut().find(|v| *v.0 == first) {
             cam.mode = cam.mode.next();
         }
     }
@@ -355,8 +350,8 @@ pub(crate) fn gather_input(
         engine_sound(audio.as_deref_mut());
     }
     if map_toggle {
-        if let Some((_, _, mut minimap)) = views.iter_mut().find(first) {
-            *minimap = minimap.next();
+        if let Some((_, mut minimap)) = maps.iter_mut().find(|v| *v.0 == first) {
+            minimap.step();
         }
     }
     // (In a browser tab Esc does not end the game: the page would just go blank. iOS apps
@@ -857,6 +852,10 @@ mod tests {
         w.insert_resource(crate::SimRes(sim));
         w.insert_resource(crate::car_view::ViewSettings::default());
         w.spawn(crate::camera::MainCamera);
+        w.spawn((
+            crate::minimap::MinimapMode::default(),
+            crate::views::ViewId::FIRST,
+        ));
         w.insert_resource(crate::UiFlags {
             help: false,
             paused: false,
@@ -1269,18 +1268,23 @@ mod tests {
         use bevy::prelude::*;
         let mut w = world(crate::sim::Sim::new());
         let mode = |w: &mut World| *w.query::<&M>().single(w).unwrap();
-        assert_eq!(mode(&mut w), M::Near);
+        let near = M::default();
+        let [mut wide, mut off] = [near; 2];
+        wide.step();
+        off.step();
+        off.step();
+        assert_eq!(mode(&mut w), near);
         press(&mut w, KeyCode::KeyU);
-        assert_eq!(mode(&mut w), M::Wide);
+        assert_eq!(mode(&mut w), wide);
         w.resource_mut::<crate::UiFlags>().paused = true;
         press(&mut w, KeyCode::KeyU);
-        assert_eq!(mode(&mut w), M::Off);
+        assert_eq!(mode(&mut w), off);
         let mut pad = Gamepad::default();
         pad.digital_mut().press(GamepadButton::DPadRight);
         let e = w.spawn(pad).id();
         w.run_system_once(super::gather_input).unwrap();
         w.despawn(e);
-        assert_eq!(mode(&mut w), M::Near);
+        assert_eq!(mode(&mut w), near);
     }
 
     #[test]
