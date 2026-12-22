@@ -216,6 +216,12 @@ Points that hold the design together:
   what is left of the older special cases. The Scrub Loop has the same property by another
   route: its land and track are one height field (`field.rs`) whose triangles are both
   driven on and drawn.
+- **A scene's roads are asked in one place** (`m7_scene::roads`): the road at a point, its
+  lanes, the ground there. The rules are the trait's own, over the parts of
+  ground in memory; a pack (one part) and the scene bricks (a part per felt tile) say only
+  which parts those are. `Sim::roads` hands out whichever the run is on. On it so far: the
+  reset to the road, the surface under a tyre, the globe's landing. A road is known by its
+  own number and stations, never by its place in a list.
 - **Scenes differ by data, not by code.** The coast road and the lake valley are two
   baked files of one format (version 9, which added the drawing rules a scene was baked
   for; version 8 added lakes, each at its own level, and ground above 605 m; files of

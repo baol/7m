@@ -962,12 +962,19 @@ impl WorldTerrain {
 
     /// The tile cells within `r` of (x, z) (their bounding boxes).
     pub fn cells_near(&self, x: f64, z: f64, r: f64) -> Vec<Cell> {
-        self.frame.cells_in([x - r, x + r, z - r, z + r], TILE_LEVEL, 200.0).into_iter().filter(|&c| {
-            let b = self.frame.bbox(c);
-            let dx = (b[0] - x).max(x - b[1]).max(0.0);
-            let dz = (b[2] - z).max(z - b[3]).max(0.0);
-            dx.hypot(dz) <= r
-        }).collect()
+        self.frame.cells_in([x - r, x + r, z - r, z + r], TILE_LEVEL, 200.0).into_iter().filter(|&c| self.within(c, x, z, r)).collect()
+    }
+
+    fn within(&self, c: Cell, x: f64, z: f64, r: f64) -> bool {
+        let b = self.frame.bbox(c);
+        let dx = (b[0] - x).max(x - b[1]).max(0.0);
+        let dz = (b[2] - z).max(z - b[3]).max(0.0);
+        dx.hypot(dz) <= r
+    }
+
+    /// The loaded tiles within `r` of (x, z).
+    pub fn tiles_near(&self, x: f64, z: f64, r: f64) -> Vec<std::sync::Arc<Tile>> {
+        self.tiles.read().unwrap().values().filter(|t| self.within(t.cell, x, z, r)).cloned().collect()
     }
 }
 

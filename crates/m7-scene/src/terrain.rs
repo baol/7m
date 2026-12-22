@@ -3569,7 +3569,8 @@ impl SceneTerrain {
         Some(Self::section_at(&r.samples[i], x, z))
     }
 
-    fn section_at(s: &RoadSample, x: f64, z: f64) -> (f64, f64, f64) {
+    /// A section as seen from (x, z): (its station, the lateral offset, the road's heading).
+    pub(crate) fn section_at(s: &RoadSample, x: f64, z: f64) -> (f64, f64, f64) {
         let d = (x - s.p[0]) * s.n[0] + (z - s.p[1]) * s.n[1];
         let tng = [s.n[1], -s.n[0]];
         (s.s, d, (-tng[1]).atan2(tng[0]))
@@ -3592,38 +3593,53 @@ impl SceneTerrain {
         Some(Self::section_at(&r.samples[i], x, z))
     }
 
-    /// Nearest road section to (x, z): (road, s, lateral offset d, road heading yaw). On a
-    /// formation that road wins, else, of the roads passing within 60 m of the nearest
-    /// open road point, the one with the smallest lateral offset at its nearest point.
+    /// Nearest road section to (x, z) ([`nearest`]): (road, s, lateral offset d, road
+    /// heading yaw).
     pub fn nearest_section(&self, x: f64, z: f64) -> Option<(usize, f64, f64, f64)> {
-        if let Some(ri) = self.owner_road(x, z) {
-            if let Some((s, d, yaw)) = self.nearest_on(ri, x, z) {
-                return Some((ri, s, d, yaw));
-            }
-        }
-        // The nearest open sample of any road (d0), then per road its nearest open sample
-        // if within d0 + 60 m (d², index).
-        let trees = &self.near.roads;
-        let mut d02 = f64::INFINITY;
-        for tr in trees {
-            if let Some((d2, _)) = tr.nearest(x, z, d02) {
-                d02 = d02.min(d2);
-            }
-        }
-        let d0 = d02.sqrt();
-        let reach = (d0 + 60.0) * (d0 + 60.0);
-        // (Squared and rounded, `reach` may sit below a d² whose root is d0 + 60: widen it
-        // a little and filter on the root as before.)
-        let per: Vec<Option<(f64, usize)>> = trees.iter().map(|tr| tr.nearest(x, z, reach * (1.0 + 1e-9) + 1e-9)).collect();
-        per.iter()
-            .enumerate()
-            .filter_map(|(ri, b)| b.filter(|b| b.0.sqrt() <= d0 + 60.0).map(|(_, i)| (ri, i)))
-            .map(|(ri, i)| {
-                let (s, d, yaw) = Self::section_at(&self.roads[ri].samples[i], x, z);
-                (ri, s, d, yaw)
-            })
-            .min_by(|a, b| a.2.abs().total_cmp(&b.2.abs()))
+        let owner = self.owner_road(x, z).map(|ri| (0, ri));
+        let (_, ri, i) = nearest(&[self], owner, x, z, f64::INFINITY, &|_, _| true)?;
+        let (s, d, yaw) = Self::section_at(&self.roads[ri].samples[i], x, z);
+        Some((ri, s, d, yaw))
     }
+}
+
+/// The road at (x, z) over one or more parts of a scene's ground, of the roads `takes`
+/// lets through (by part and road): (part, road, section). The road whose formation holds
+/// the point (`owner`) wins; else, of the roads passing within 60 m of the nearest open
+/// road point (itself within `reach`), the one with the smallest lateral offset at its
+/// nearest point. A road in several parts counts once, by its own number.
+pub(crate) fn nearest(parts: &[&SceneTerrain], owner: Option<(usize, usize)>, x: f64, z: f64, reach: f64, takes: &dyn Fn(usize, usize) -> bool) -> Option<(usize, usize, usize)> {
+    if let Some((k, ri)) = owner.filter(|&(k, ri)| takes(k, ri)) {
+        if let Some((_, i)) = parts[k].near.roads[ri].nearest(x, z, f64::INFINITY) {
+            return Some((k, ri, i));
+        }
+    }
+    let trees = || parts.iter().enumerate().flat_map(|(k, t)| t.near.roads.iter().enumerate().map(move |(ri, tr)| (k, ri, tr))).filter(|&(k, ri, _)| takes(k, ri));
+    let mut d02 = reach * reach;
+    let mut any = false;
+    for (_, _, tr) in trees() {
+        if let Some((d2, _)) = tr.nearest(x, z, d02) {
+            d02 = d2;
+            any = true;
+        }
+    }
+    if !any {
+        return None;
+    }
+    let d0 = d02.sqrt();
+    // (Squared and rounded, the bound may sit below a d² whose root is d0 + 60: widen it a
+    // little and filter on the root.)
+    let bound = (d0 + 60.0) * (d0 + 60.0) * (1.0 + 1e-9) + 1e-9;
+    let mut per: Vec<(u32, f64, f64, (usize, usize, usize))> = trees()
+        .filter_map(|(k, ri, tr)| {
+            let (d2, i) = tr.nearest(x, z, bound).filter(|b| b.0.sqrt() <= d0 + 60.0)?;
+            let (_, d, _) = SceneTerrain::section_at(&parts[k].roads[ri].samples[i], x, z);
+            Some((parts[k].pieces[ri].id, d2, d.abs(), (k, ri, i)))
+        })
+        .collect();
+    per.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
+    per.dedup_by_key(|p| p.0);
+    per.into_iter().min_by(|a, b| a.2.total_cmp(&b.2)).map(|p| p.3)
 }
 
 /// A sett joint profile over a pitch coordinate `u` (1 in the joint, 0 on the stone).

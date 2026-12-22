@@ -2461,7 +2461,7 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   line, `resets` in `best_times.json`). On the coast road R puts the car back on the
   course where a run under way last had it on the course's own streets
   (`road_course::Resolved::on_course`), in the right-hand lane heading along the run
-  (`sim::lane_spot`, the reset's own lane rule): a `Penalty::RoadReset` of
+  (`Roads::lane`, the reset's own lane rule): a `Penalty::RoadReset` of
   `ROAD_RESET_S`, 10 s (the owner's choice), the clock going on; split times and the
   record's time include it, and the record keeps the count (`resets`). Out of its place, in
   the lot or on the other place's ground, a run under way lasts 10 s (a choice: off the

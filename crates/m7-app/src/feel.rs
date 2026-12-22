@@ -152,10 +152,14 @@ pub fn at(sim: &crate::sim::Sim, x: f64, z: f64, y: f64) -> Feel {
     if let Some((a, b, x0)) = FORCE.with(|c| c.get()) {
         return if x < x0 { a } else { b };
     }
-    match &sim.road {
-        Some(road) => {
-            let t = &road.terrain;
+    match sim.roads() {
+        Some(roads) => {
             let y = if y.is_finite() { y } else { f64::INFINITY };
+            // (no ground in memory: the simulation holds until it is)
+            let Some(part) = roads.part_at(x, z) else {
+                return Feel::Rubber;
+            };
+            let t = part.terrain();
             of_surface(
                 t.surface_near(x, z, y).0,
                 t.moisture() == m7_physics::Moisture::Wet,

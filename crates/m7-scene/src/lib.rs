@@ -33,6 +33,7 @@ pub mod ground;
 pub mod lattice;
 pub mod meshfile;
 pub mod mosaic;
+pub mod roads;
 pub mod rough;
 pub mod s2cell;
 pub mod s2frame;
