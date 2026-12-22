@@ -2131,6 +2131,51 @@ mod tests {
         assert_eq!(over.len(), 1, "surfaces over a point of the street in the patch (group, height over the ground): {over:?}");
     }
 
+    /// A house, a wall and a tree on the line between two bricks keep the seeds of their looks
+    /// (`scenery_view::look_key`, `wall_key`, `road_view::tree_calls`) in either brick, cut,
+    /// written and read back: the brick keeps the frame its metres are in, though not its
+    /// scene's origin.
+    #[test]
+    fn a_brick_keeps_the_looks_of_the_scene_it_is_cut_from() {
+        use m7_scene::format::{Building, Tree, Wall};
+        let (ta, qa, _) = two_places();
+        let f = S2Frame::of(&ta);
+        // (the first brick's edge east of the place)
+        let x = f.cell(qa[0], qa[1], BRICK_LEVEL);
+        let d = (0..20_000).map(|k| 0.5 * k as f64).find(|d| f.cell(qa[0] + d, qa[1], BRICK_LEVEL) != x).expect("the brick's edge");
+        let q = [qa[0] + d, qa[1]];
+        let (mut road, _, f) = made_up_area(ta, q, 1024.0, false, (q, [1.0, 0.0], 1e6));
+        let y = f.cell(q[0], q[1], BRICK_LEVEL);
+        let s = &mut road.scene;
+        for k in 0..12 {
+            let (a, b) = (q[0] + 1.7 * k as f64 - 9.0, q[1] + 11.3 * k as f64 - 60.0);
+            s.buildings.push(Building { pts: vec![[a - 4.0, b - 3.0], [a + 4.0, b - 3.0], [a + 4.0, b + 3.0], [a - 4.0, b + 3.0]], foot: 0.0, floor: 0.0, height: 6.0, roof: 0, roof_h: 0.0, ridge: 0.0, wall_rgb: [0; 3], roof_rgb: [0; 3] });
+            s.walls.push(Wall { pts: vec![[a, b + 5.0], [a + 6.0, b + 5.0]], foot: vec![0.0; 2], top: vec![1.0; 2], thick: 0.3, kind: 0 });
+            s.trees.push(Tree { p: [a as f32, 0.0, (b + 4.0) as f32], height: 6.0, kind: 0 });
+        }
+        let looks = |s: &Scene| {
+            let geo = world::georef(s);
+            let trees = road_view::tree_calls(&s.trees, &geo, |t| Some(*t)).into_iter().map(|(_, c)| match c {
+                road_view::Call::Tree { k, .. } => k as i64,
+                _ => unreachable!(),
+            });
+            let mut v: Vec<(u8, i64)> = trees.map(|k| (0, k)).collect();
+            v.extend(s.buildings.iter().map(|b| (1, crate::scenery_view::look_key(&b.pts, &geo) as i64)));
+            v.extend(s.walls.iter().map(|w| (2, crate::scenery_view::wall_key(w, &geo))));
+            v
+        };
+        let whole = looks(&road.scene);
+        assert_eq!(whole.iter().collect::<BTreeSet<_>>().len(), 36, "each thing a look of its own");
+        let keys = world::road_keys(&road.scene);
+        for c in [x, y] {
+            let cut = brick_cut(&road, &keys, &f, c).0;
+            let o = brick_of(c, cut, &IntLattice::of(&empty_lattice(), |_| 0), &Default::default());
+            let read = Scene::from_bytes(o.get(SCEN).unwrap()).unwrap();
+            assert_eq!(read.origin_utm, [0.0, 0.0], "a brick names no origin");
+            assert_eq!(looks(&read), whole, "brick {}", c.token());
+        }
+    }
+
     /// The globe lists a folder of scene bricks: its bricks' tiles, on this disk, and its
     /// starts; a jump onto a brick's tile is allowed and one beside the bricks is not; the
     /// folder, or one holding it as `v11/`, is what `--baked-url` takes and reads.

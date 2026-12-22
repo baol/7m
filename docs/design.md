@@ -4350,13 +4350,46 @@ reach of the side roads).
     across a steep hillside are new baker work of unknown size; the wall-cut places and
     the gaps to the felt ground listed above are to be looked at again on the graded
     ground.
-- **A house's look from its own outline (`scenery_view::look_key`).** Every choice drawn
-  per house (the village core's extra storeys, facade colours and window spacing of
-  fronts and rows, the ±3 % wall shading, headland colours, roof shading, ruin and rock shapes) is seeded by
-  the mean of its outline's corners on a 0.5 m grid, hashed: never by its place in the
-  scene's list. A house added or dropped elsewhere changes no other house's look; a house
-  changes when its own outline does (or, rarely, when its corners' mean sits on a cell's
-  edge and a rebake's rounding moves it across). Two houses with the same mean look alike.
+- **A house's look, and the scenery's, from its own place on the earth
+  (`scenery_view::look_key`, `point_key`).** Every choice drawn per house (the village core's extra storeys, facade colours and window
+  spacing of fronts and rows, the ±3 % wall shading, headland colours, roof shading, ruin
+  and rock shapes) is seeded by where the house stands: the mean of its outline's
+  corners, turned into latitude and longitude through the scene's own georeference
+  (`m7_scene::world::georef`: a scene pack's UTM metres about its origin; a world frame's
+  true metres in a world area and in scene bricks), on a fixed grid of 0.5 / 111,320
+  degree (0.5 m north-south, 0.39 m east-west at Tusa; not whole micro-degrees, on whose
+  cells' edges the map's corners, whole tenths of a micro-degree, can sit exactly),
+  hashed. Never by its place in the scene's list, nor by the frame its scene is kept in:
+  a scene pack, the same pack about another origin and scene bricks draw every house
+  alike (all 5,346 houses of tusa-cefalu,
+  `every_house_of_the_scene_keeps_its_look_in_another_frame`). A house added or dropped
+  elsewhere changes no other house's look; a house changes when its own outline does, or
+  when its corners' mean sits near a cell's edge and a rebake moves it across: rounding
+  every corner to 1 cm moves 25 of the 5,346 keys, moving every corner 1 cm east 139
+  (the cells are 0.39 m wide that way). Two houses with the same mean look alike.
+  The rest of the scenery's drawn variety is seeded the same way, by one point's place
+  on the earth on the same grid (`scenery_view::point_key`): a wall's faces' shades and
+  its masonry's stones and joints, the earth behind it and a kerb's paving by the wall's
+  first point (`wall_key`); a tree's crown shade, twist and shape by its foot
+  (`road_view::tree_calls`, no longer by its place in the scene's list). A wall keeps its
+  look in a pack, about another origin and in bricks, block by block
+  (`a_wall_looks_the_same_in_a_pack_in_bricks_and_about_another_origin`; its masonry's
+  joints follow its length in the scene's metres, which the bricks' true metres stretch
+  by about 0.3 mm a metre here, up to about 1 mm a metre near a level-5 cell's edges). A
+  tree keeps it in every frame and list order
+  (`a_tree_looks_the_same_in_a_pack_in_bricks_and_about_another_origin`) except near a
+  cell's edge: its foot is kept in f32, a few mm of rounding at tens of km from the
+  frame's origin, and of tusa-cefalu's 191,267 trees 1,297 (0.7 %) take another key in
+  the bricks' frame, 67 with the pack's origin moved 5 km / 3 km
+  (`every_tree_of_the_scene_keeps_its_look_in_bricks`). Still seeded by the scene's metres
+  or a list index: the terrain's per-triangle shading and the hillside olives and scrub
+  (the terrain lattice's cells), the ground's colour noise (`ground_look`), the far
+  field's ground shading (`stream::far_builder` and the world bake's far ground: the
+  point's metres on a 16 m grid), the road surface's, paint's and verge tufts' shading
+  (the road's index and distance along it), bridges', tunnels', viaducts' and railway
+  bridges' stone shading (the road's index, or the first point's metres), junction
+  patch surfaces' shading (`junction_view::patch_surface`: the lattice cell's metres) and
+  junction islands' kerbs and planting (their centre's metres).
 - **Village core (`scenery_view::in_core`; not on `low`, where it put the budget's worst
   view at 302 k triangles).** Houses within 320 m of Castel di Tusa's
   place point, with a floor under 30 m and at most four storeys as baked, are drawn 0, 1

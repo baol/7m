@@ -7,6 +7,7 @@ use crate::road_view::{hash, shade, v3, Tiles};
 use bevy::prelude::*;
 use m7_scene::bake::features::{dir_of, roof_planes, roof_rise, shelter_posts};
 use m7_scene::format::{prop, roof, wall, Building, Prop, Wall, STONE_WALLS};
+use m7_scene::geo::Georef;
 use m7_scene::{Scene, SceneTerrain};
 
 /// Mesh layers (after the road view's terrain 0, road 1, rails 2, trees 3).
@@ -39,9 +40,10 @@ fn mix(a: [f32; 4], b: [f32; 4], t: f32) -> [f32; 4] {
 
 /// What the drawing of a scene brick (`world_bricks`) stores beside its cut of the map:
 /// each building's and tree's own number (`world::building_key`, `world::tree_key`: the same
-/// in every brick that holds them; a tree's look is seeded by it, a building's by its
-/// outline, `look_key`), the church porches (by their numbers) and the village core found where the brick was baked, and the names of
-/// the places its town signs name. A scene drawn with one draws its roads by their own
+/// in every brick that holds them; their looks are seeded by their places on the earth,
+/// `look_key` and `road_view::tree_calls`, as in every scene), the church porches (by their
+/// numbers) and the village core found where the brick was baked, and the names of the
+/// places its town signs name. A scene drawn with one draws its roads by their own
 /// numbers and by rules each brick can follow on its own (`local`); without one, a scene is
 /// drawn as the single-file scenes are.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -271,11 +273,6 @@ pub(crate) fn last_station(ri: usize) -> Option<f64> {
     road_entry(ri).map(|r| r.3)
 }
 
-/// The whole scene's number of tree `k` of the scene drawn (`Look`).
-pub(crate) fn tree_number(look: Option<&Look>, k: usize) -> usize {
-    look.and_then(|l| l.trees.get(k)).map_or(k, |&n| n as usize)
-}
-
 /// Draw every building, wall (bore walls excepted: the tunnel draws those) and prop.
 ///
 /// `sink(x, z)`: how far the drawn terrain at (x, z) lies under the 2 m lattice of terrain
@@ -294,6 +291,7 @@ pub(crate) fn spawn_scenery(
         Some(l) => l.core.clone(),
         None => Core::of(scene),
     };
+    let geo = m7_scene::world::georef(scene);
     // (the town work's look: `scene::town_look`)
     let town = crate::scene::town_look(scene);
     let porches: Vec<usize> = match &look {
@@ -302,6 +300,7 @@ pub(crate) fn spawn_scenery(
         None => Vec::new(),
     };
     for (k, b) in scene.buildings.iter().enumerate() {
+        // (a part's porches are listed by the buildings' own numbers)
         let k = look.as_ref().and_then(|l| l.buildings.get(k)).map_or(k, |&n| n as usize);
         if b.pts.len() < 3 {
             continue;
@@ -327,6 +326,7 @@ pub(crate) fn spawn_scenery(
             tiles.at(c[0], c[1], LAYER_BUILDINGS),
             b,
             core.as_ref(),
+            &geo,
             t,
             sink,
             match () {
@@ -351,7 +351,7 @@ pub(crate) fn spawn_scenery(
         } else if w.kind == wall::RAILING {
             railing_mesh(tiles, w);
         } else {
-            wall_mesh(tiles, t, w, sink, town);
+            wall_mesh(tiles, t, w, &geo, sink, town);
             // (every wall that holds ground, terraces too: the earth up to its top, on every
             // geometry setting: it is the ground the physics feels there)
             wall_backfill(tiles, t, wi, w);
@@ -446,13 +446,15 @@ impl Monuments {
 ///
 /// `sink`: as `spawn_scenery`'s (a shelter's posts). `monuments`: see `Monuments`. Its
 /// drawn variety (a core house's extra storeys, facade colours, window spacing, shading,
-/// a ruin's or a rock's shape) is drawn from `look_key`, the building's own outline, so a
-/// house looks the same in every bake that keeps its outline, wherever it stands in the
-/// scene's list.
+/// a ruin's or a rock's shape) is drawn from `look_key`, the building's own place on the
+/// earth (`geo`: where the scene's metres lie, `m7_scene::world::georef`), so a house
+/// looks the same in every bake and every frame that keeps its outline, wherever it
+/// stands in the scene's list.
 pub(crate) fn building_mesh(
     bld: &mut MeshBuilder,
     b: &Building,
     core: Option<&Core>,
+    geo: &Georef,
     t: &SceneTerrain,
     sink: &dyn Fn(f64, f64) -> f64,
     monuments: Monuments,
@@ -470,7 +472,7 @@ pub(crate) fn building_mesh(
         }
     }
     let b = &b;
-    let k = look_key(&b.pts);
+    let k = look_key(&b.pts, geo);
     match b.roof {
         roof::SHELTER => shelter(bld, b, t, sink),
         roof::NONE => ruin(bld, b, k),
@@ -974,14 +976,41 @@ fn in_core(b: &Building, p: P2) -> bool {
         && !crate::structures_view::is_station(b)
 }
 
-/// The seed of a building's drawn variety (`building_mesh`): its outline's vertex mean on
-/// a 0.5 m grid, hashed to 24 bits. It is the building's own: a bake that adds or drops
-/// other buildings, or changes its heights, leaves it as it was.
-pub(crate) fn look_key(pts: &[P2]) -> usize {
+/// The grid a house's place is taken on for its look (`look_key`): per degree of latitude
+/// and of longitude, 222,640 steps of 0.5 / 111,320 degree (0.5 m north-south; east-west
+/// 0.39 m at Tusa, 0.35 m at the Busa). Not a round number of micro-degrees: the map's
+/// corners are whole tenths of a micro-degree, and on a grid of 5 micro-degrees the
+/// corners' mean of 8 of tusa-cefalu's houses lay exactly on a cell's edge, where the last
+/// bits of the frame's arithmetic pick the side.
+const LOOK_STEPS_PER_DEG: f64 = 222_640.0;
+
+/// The seed of a building's drawn variety (`building_mesh`): the mean of its outline's
+/// corners, turned into latitude and longitude through the scene's georeference (`geo`),
+/// on a fixed grid of 0.5 / 111,320 degree (`LOOK_STEPS_PER_DEG`), hashed to 24 bits. It is the
+/// building's own place on the earth: a bake that adds or drops other buildings, changes
+/// its heights, moves the scene's origin or keeps it in another frame (a scene pack's UTM
+/// metres, scene bricks' world frame) leaves it as it was.
+pub(crate) fn look_key(pts: &[P2], geo: &Georef) -> usize {
     let n = pts.len().max(1) as f64;
     let m = pts.iter().fold([0.0, 0.0], |a, p| [a[0] + p[0], a[1] + p[1]]);
-    let q = |v: f64| (2.0 * v / n).round() as i64;
-    (hash(q(m[0]), q(m[1])) * (1u32 << 24) as f32) as usize
+    point_key([m[0] / n, m[1] / n], geo)
+}
+
+/// The seed of a drawn look kept by one point (a wall's first point: its faces', its
+/// masonry's, its kerb's paving's and its earth's shades; a tree's foot): the point turned
+/// into latitude and longitude through the scene's georeference (`geo`), on `look_key`'s
+/// grid, hashed to 24 bits. The same point on the earth gets the same key in every frame
+/// and about every origin.
+pub(crate) fn point_key(p: P2, geo: &Georef) -> usize {
+    let ll = geo.latlon(p);
+    let q = |v: f64| (v * LOOK_STEPS_PER_DEG).round() as i64;
+    (hash(q(ll[0]), q(ll[1])) * (1u32 << 24) as f32) as usize
+}
+
+/// The seed of wall `w`'s look (its faces' shades, its masonry, a kerb's paving, the earth
+/// behind it): its first point's `point_key`.
+pub(crate) fn wall_key(w: &Wall, geo: &Georef) -> i64 {
+    point_key(w.pts[0], geo) as i64
 }
 
 /// Extra wall height of a core house [m]: none, one or two storeys (0.2 / 0.55 / 0.25:
@@ -2284,11 +2313,13 @@ pub(crate) fn wall_bottom(t: &SceneTerrain, w: &Wall, i: usize) -> (f64, f64) {
 
 /// `sink`: as `spawn_scenery`'s (the foot lowered by its deepest along each segment: on its
 /// line and both faces, the end faces with it, with the town work's look, `town`; on its
-/// line alone without it, `scene::town_look`).
+/// line alone without it, `scene::town_look`). Its faces' shades and its masonry are
+/// seeded by its first point's place on the earth (`point_key`, `geo`: as `building_mesh`'s).
 pub(crate) fn wall_mesh(
     tiles: &mut Tiles,
     t: &SceneTerrain,
     w: &Wall,
+    geo: &Georef,
     sink: &dyn Fn(f64, f64) -> f64,
     town: bool,
 ) {
@@ -2346,7 +2377,7 @@ pub(crate) fn wall_mesh(
             .map(|p| sink(p[0], p[1]))
             .fold(0.0, f64::max)
     };
-    let seed = (w.pts[0][0] * 10.0) as i64 * 7919 + (w.pts[0][1] * 10.0) as i64;
+    let seed = wall_key(w, geo);
     let mut u = 0.0;
     for i in 0..n - 1 {
         let (y0a, y0b) = wall_bottom(t, w, i);
@@ -2358,7 +2389,7 @@ pub(crate) fn wall_mesh(
             0.5 * (y0a + y1a),
             0.5 * (w.pts[i][1] + w.pts[i + 1][1]),
         );
-        let jit = hash(i as i64, (w.pts[0][0] * 10.0) as i64);
+        let jit = hash(i as i64, seed);
         let seg = dist(w.pts[i], w.pts[i + 1]);
         for s in [-1.0, 1.0] {
             let (a, b) = (side(i, s), side(i + 1, s));
@@ -2568,8 +2599,9 @@ fn railing_mesh(tiles: &mut Tiles, w: &Wall) {
 /// chunk by `road_view::ground_set`: the very triangles the wheels feel): kerbstones along
 /// its edges (and along a cut at a road's asphalt), paving between them shaded per segment
 /// `seg` of kerb `w` (`GroundChunk::kerb_source`) by the key the kerb's own mesh used
-/// before the set drew it, and its sides' and ends' ramps.
-pub(crate) fn kerb_colour(f: m7_scene::ground::SlabFace, w: &Wall, seg: usize) -> [f32; 4] {
+/// before the set drew it, and its sides' and ends' ramps. The paving's shade is seeded by
+/// `key`, the kerb's `wall_key` (its first point's place on the earth).
+pub(crate) fn kerb_colour(f: m7_scene::ground::SlabFace, key: i64, seg: usize) -> [f32; 4] {
     use m7_scene::ground::SlabFace;
     const KERBSTONE: [f32; 4] = [0.80, 0.79, 0.76, 1.0];
     const PAVING: [f32; 4] = [0.60, 0.57, 0.54, 1.0];
@@ -2577,7 +2609,7 @@ pub(crate) fn kerb_colour(f: m7_scene::ground::SlabFace, w: &Wall, seg: usize) -
     match f {
         SlabFace::Stone => KERBSTONE,
         SlabFace::Paving => {
-            let jit = hash(seg as i64, (w.pts[0][0] * 10.0) as i64);
+            let jit = hash(seg as i64, key);
             shade(PAVING, 0.96 + 0.08 * jit)
         }
         SlabFace::Side => FACE,
@@ -3660,6 +3692,7 @@ mod tests {
         };
         let (scene, t) = (&road.scene, &road.terrain);
         let Some(core) = Core::of(scene) else { panic!("no village core in tusa-cefalu") };
+        let geo = m7_scene::world::georef(scene);
         let near: Vec<&Building> = scene
             .buildings
             .iter()
@@ -3670,7 +3703,7 @@ mod tests {
             list.iter()
                 .map(|b| {
                     let mut bld = MeshBuilder::new();
-                    building_mesh(&mut bld, b, Some(&core), t, &|_, _| 0.0, Monuments::On);
+                    building_mesh(&mut bld, b, Some(&core), &geo, t, &|_, _| 0.0, Monuments::On);
                     (bld.pos, bld.col)
                 })
                 .collect()
@@ -3685,20 +3718,439 @@ mod tests {
         assert_eq!(differ, 0, "{differ} of {} buildings drawn differently in another order", a.len());
         // (the key: the outline's, not the heights'; distinct for nearly every house)
         let raised = Building { height: near[0].height + 2.5, foot: near[0].foot - 1.0, ..near[0].clone() };
-        assert_eq!(look_key(&raised.pts), look_key(&near[0].pts));
+        assert_eq!(look_key(&raised.pts, &geo), look_key(&near[0].pts, &geo));
         // (nor the corner the outline starts at: a rebake may start the ring elsewhere)
         for b in &near {
             let mut turned = b.pts.clone();
             turned.rotate_left(1);
-            assert_eq!(look_key(&turned), look_key(&b.pts), "{:?}", b.pts);
+            assert_eq!(look_key(&turned, &geo), look_key(&b.pts, &geo), "{:?}", b.pts);
         }
-        let mut keys: Vec<usize> = near.iter().map(|b| look_key(&b.pts)).collect();
+        let mut keys: Vec<usize> = near.iter().map(|b| look_key(&b.pts, &geo)).collect();
         keys.sort_unstable();
         keys.dedup();
         assert!(keys.len() * 100 >= near.len() * 99, "{} keys for {} buildings", keys.len(), near.len());
         // (and the variety stays: the core lift takes all three heights)
-        let lifts: std::collections::BTreeSet<u64> = near.iter().map(|b| (core_lift(look_key(&b.pts)) * 10.0) as u64).collect();
+        let lifts: std::collections::BTreeSet<u64> = near.iter().map(|b| (core_lift(look_key(&b.pts, &geo)) * 10.0) as u64).collect();
         assert_eq!(lifts.len(), 3, "{lifts:?}");
+    }
+
+    /// A scene bricks' frame (format v11) for a place: the world frame touching the earth at
+    /// the centre of the level-5 S2 cell holding it (as `geo::Tangent::cells` on the bricks'
+    /// branch takes it).
+    fn bricks_frame(lat: f64, lon: f64) -> m7_scene::geo::Tangent {
+        use m7_scene::s2cell::{latlon_of_xyz, st_to_uv, uv_xyz, Cell};
+        let c = Cell::of_latlon(lat, lon, 5);
+        let b = c.st_bounds();
+        let ll = latlon_of_xyz(uv_xyz(c.face, st_to_uv(0.5 * (b[0] + b[1])), st_to_uv(0.5 * (b[2] + b[3]))));
+        m7_scene::geo::Tangent::new(ll[0], ll[1])
+    }
+
+    /// Outlines by Castel di Tusa in UTM 33N [m]: 400 made-up houses, 6-20 m wide, turned
+    /// every way, with 4 to 7 corners, over 2 km by 2 km.
+    fn houses_utm() -> Vec<Vec<P2>> {
+        (0..400)
+            .map(|k| {
+                let r = |s: i64| hash(k, s) as f64;
+                let (e, n) = (431_000.0 + 2000.0 * r(1), 4_207_000.0 + 2000.0 * r(2));
+                let (w, d, a) = (6.0 + 14.0 * r(3), 6.0 + 10.0 * r(4), std::f64::consts::TAU * r(5));
+                let corners = 4 + (k % 4) as usize;
+                (0..corners)
+                    .map(|j| {
+                        let t = std::f64::consts::TAU * j as f64 / corners as f64;
+                        let (x, z) = (0.5 * w * t.cos(), 0.5 * d * t.sin());
+                        [e + x * a.cos() - z * a.sin(), n + x * a.sin() + z * a.cos()]
+                    })
+                    .collect()
+            })
+            .collect()
+    }
+
+    /// A house keeps its look whichever frame its scene is kept in: the same outlines in a
+    /// scene pack's frame (UTM grid metres about the pack's origin) and in scene bricks'
+    /// frame (true metres on the plane touching the earth at their level-5 cell's centre)
+    /// get the same look key and the same core lift.
+    #[test]
+    fn a_house_looks_the_same_in_a_pack_and_in_bricks() {
+        use m7_scene::geo::{utm_to_latlon, Georef, LocalFrame};
+        use m7_scene::s2frame::S2Frame;
+        let pack = LocalFrame::utm([424_250.79, 4_208_385.46], 33);
+        let t = bricks_frame(38.02, 14.137);
+        let bricks = S2Frame::of(&t);
+        let (gp, gb) = (Georef::Utm(pack), Georef::World(bricks));
+        for h in houses_utm() {
+            let a: Vec<P2> = h.iter().map(|&u| pack.to_local(u)).collect();
+            let b: Vec<P2> = h
+                .iter()
+                .map(|&u| {
+                    let ll = utm_to_latlon(u[0], u[1], 33);
+                    t.latlon_to_local(ll[0], ll[1])
+                })
+                .collect();
+            // (the frames are far apart: the bricks' origin is tens of km away)
+            assert!(dist(a[0], b[0]) > 1000.0, "{:?} {:?}", a[0], b[0]);
+            let (ka, kb) = (look_key(&a, &gp), look_key(&b, &gb));
+            assert_eq!(ka, kb, "{h:?}");
+            assert_eq!(core_lift(ka), core_lift(kb));
+        }
+    }
+
+    /// A house keeps its look when the scene pack is rebaked about another origin, 7 km east
+    /// and 4 km south of the first.
+    #[test]
+    fn a_house_looks_the_same_about_another_origin() {
+        use m7_scene::geo::{Georef, LocalFrame};
+        let a = LocalFrame::utm([424_250.79, 4_208_385.46], 33);
+        let b = LocalFrame::utm([431_250.79, 4_204_385.46], 33);
+        let (ga, gb) = (Georef::Utm(a), Georef::Utm(b));
+        let mut lifts = std::collections::BTreeSet::new();
+        for h in houses_utm() {
+            let pa: Vec<P2> = h.iter().map(|&u| a.to_local(u)).collect();
+            let pb: Vec<P2> = h.iter().map(|&u| b.to_local(u)).collect();
+            let (ka, kb) = (look_key(&pa, &ga), look_key(&pb, &gb));
+            assert_eq!(ka, kb, "{h:?}");
+            assert_eq!(core_lift(ka), core_lift(kb));
+            lifts.insert((core_lift(ka) * 10.0) as u64);
+        }
+        assert_eq!(lifts.len(), 3, "{lifts:?}");
+    }
+
+    /// Every house of the baked tusa-cefalu scene re-expressed in another frame (the pack's
+    /// origin 5 km east and 3 km north; scene bricks' frame) keeps its look key; and how
+    /// many keys a shift of every corner by 1 cm, or a rounding of every corner to 1 cm,
+    /// moves to another cell (printed; the cell-edge case). Skipped without the scene.
+    #[test]
+    fn every_house_of_the_scene_keeps_its_look_in_another_frame() {
+        use m7_scene::geo::{Georef, LocalFrame};
+        use m7_scene::s2frame::S2Frame;
+        let Ok(road) = crate::scene::road(crate::scene::SceneId::TusaCefalu) else {
+            eprintln!("no tusa-cefalu scene: skipped");
+            return;
+        };
+        let scene = &road.scene;
+        let geo = m7_scene::world::georef(scene);
+        let Georef::Utm(pack) = geo else { panic!("tusa-cefalu is a scene pack: UTM metres") };
+        let moved = LocalFrame::utm([pack.origin[0] + 5000.0, pack.origin[1] + 3000.0], pack.zone);
+        let t = bricks_frame(scene.origin_latlon[0], scene.origin_latlon[1]);
+        let others = [("origin moved", Georef::Utm(moved)), ("bricks' frame", Georef::World(S2Frame::of(&t)))];
+        let to_other = |o: &Georef, p: P2| -> P2 {
+            let ll = geo.latlon(p);
+            match o {
+                Georef::Utm(f) => f.latlon_to_local(ll[0], ll[1]),
+                Georef::World(_) => t.latlon_to_local(ll[0], ll[1]),
+            }
+        };
+        let houses: Vec<&Building> = scene.buildings.iter().filter(|b| b.pts.len() >= 3).collect();
+        let n = houses.len();
+        let t0 = std::time::Instant::now();
+        let keys: Vec<usize> = houses.iter().map(|b| look_key(&b.pts, &geo)).collect();
+        let took = t0.elapsed();
+        for (name, o) in &others {
+            let (mut same, mut lift) = (0, 0);
+            for (b, &k) in houses.iter().zip(&keys) {
+                let p: Vec<P2> = b.pts.iter().map(|&p| to_other(o, p)).collect();
+                let ko = look_key(&p, o);
+                same += (ko == k) as usize;
+                lift += (core_lift(ko) == core_lift(k)) as usize;
+            }
+            eprintln!("{name}: {same} of {n} houses keep their key, {lift} their core lift");
+            assert_eq!(same, n, "{name}");
+        }
+        let shifted = |f: &dyn Fn(P2) -> P2| houses.iter().zip(&keys).filter(|(b, &k)| look_key(&b.pts.iter().map(|&p| f(p)).collect::<Vec<_>>(), &geo) != k).count();
+        let east = shifted(&|p| [p[0] + 0.01, p[1]]);
+        let south = shifted(&|p| [p[0], p[1] + 0.01]);
+        let round = shifted(&|p| [(p[0] * 100.0).round() / 100.0, (p[1] * 100.0).round() / 100.0]);
+        eprintln!(
+            "cell edge: {east} of {n} keys change with every corner 1 cm east, {south} 1 cm south, {round} with every corner rounded to 1 cm; {n} keys in {:.2} ms",
+            took.as_secs_f64() * 1e3
+        );
+        assert!(round * 100 <= n, "{round} of {n}");
+    }
+
+    /// The frames a test re-expresses a place in: a scene pack's (UTM grid metres about its
+    /// origin), the same pack rebaked about an origin 7 km east and 4 km south, and scene
+    /// bricks' (true metres on the plane touching the earth at their level-5 cell's centre);
+    /// each with its georeference and the map from UTM 33N into its metres.
+    #[allow(clippy::type_complexity)]
+    fn frames() -> Vec<(&'static str, Georef, Box<dyn Fn(P2) -> P2>)> {
+        use m7_scene::geo::{utm_to_latlon, LocalFrame};
+        use m7_scene::s2frame::S2Frame;
+        let pack = LocalFrame::utm([424_250.79, 4_208_385.46], 33);
+        let moved = LocalFrame::utm([431_250.79, 4_204_385.46], 33);
+        let t = bricks_frame(38.02, 14.137);
+        vec![
+            ("pack", Georef::Utm(pack), Box::new(move |u| pack.to_local(u))),
+            ("origin moved", Georef::Utm(moved), Box::new(move |u| moved.to_local(u))),
+            (
+                "bricks",
+                Georef::World(S2Frame::of(&t)),
+                Box::new(move |u: P2| {
+                    let ll = utm_to_latlon(u[0], u[1], 33);
+                    t.latlon_to_local(ll[0], ll[1])
+                }),
+            ),
+        ]
+    }
+
+    /// Made-up walls by Castel di Tusa in UTM 33N [m]: the made-up houses' outlines
+    /// (`houses_utm`), open, as free-standing walls 0.5 m thick and 2 m tall.
+    fn walls_utm() -> Vec<Vec<P2>> {
+        houses_utm().into_iter().take(80).collect()
+    }
+
+    fn free_wall(pts: Vec<P2>) -> Wall {
+        let n = pts.len();
+        Wall { pts, foot: vec![0.0; n], top: vec![2.0; n], thick: 0.5, kind: wall::FREE }
+    }
+
+    /// A scene of flat ground at 0 m under `walls`' box (and 50 m about it), for drawing them.
+    fn flat_terrain(walls: &[Wall]) -> SceneTerrain {
+        use m7_scene::format::{CoverGrid, Grid, RoughSpec};
+        let bb = crate::road_view::bbox2(walls.iter().flat_map(|w| w.pts.iter().copied()));
+        let (x0, z0, cell) = (bb[0] - 50.0, bb[2] - 50.0, 10.0);
+        let nx = ((bb[1] - bb[0] + 100.0) / cell).ceil() as usize + 1;
+        let nz = ((bb[3] - bb[2] + 100.0) / cell).ceil() as usize + 1;
+        let (cx, cz) = (nx.div_ceil(2), nz.div_ceil(2));
+        SceneTerrain::new(&Scene {
+            name: "t".into(),
+            title: "t".into(),
+            attribution: vec![],
+            notes: vec![],
+            zone: 33,
+            origin_utm: [0.0, 0.0],
+            origin_latlon: [0.0, 0.0],
+            start: [0.0, 0.0, 0.0],
+            sea_level: -100.0,
+            drawing: 0,
+            waters: Vec::new(),
+            water: Default::default(),
+            grid: Grid::dense(x0, z0, cell, nx, nz, vec![0.0; nx * nz]),
+            cover: CoverGrid::dense(x0, z0, 2.0 * cell, cx, cz, vec![3; cx * cz]),
+            roads: vec![],
+            rails: vec![],
+            barriers: vec![],
+            railway: vec![],
+            minor: vec![],
+            trees: vec![],
+            structures: vec![],
+            patches: vec![],
+            islands: vec![],
+            paint: vec![],
+            buildings: vec![],
+            walls: walls.to_vec(),
+            props: vec![],
+            scenery: vec![],
+            bridge_groups: vec![],
+            places: vec![],
+            panorama: Default::default(),
+            rough: RoughSpec::default(),
+            world: Default::default(),
+        })
+    }
+
+    /// One course of a wall's masonry as drawn on one face of one segment: its blocks'
+    /// colours (each block a quad of 6 vertices, its vertices' colours), in the order of
+    /// their block index j along the wall.
+    type Course = Vec<[[u32; 4]; 6]>;
+
+    /// Wall `w`'s drawn colours (`wall_mesh` on flat ground): its faces' and coping's in
+    /// order, and its masonry's, course by course (`Course`: a run of blocks with the same
+    /// foot; the cap stones' band is one too), segment by segment and face by face.
+    fn wall_colours(t: &SceneTerrain, w: &Wall, geo: &Georef) -> (Vec<[u32; 4]>, Vec<Course>) {
+        crate::road_view::LOW_HERE.with(|c| c.set(false));
+        let mut tiles = crate::road_view::Tiles::chunk([-1e9, 1e9, -1e9, 1e9]);
+        wall_mesh(&mut tiles, t, w, geo, &|_, _| 0.0, true);
+        let (mut faces, mut courses) = (Vec::new(), Vec::<Course>::new());
+        for ((_, _, layer), b) in tiles.into_layers() {
+            match layer {
+                LAYER_WALLS => faces.extend(b.col.iter().map(|c| c.map(f32::to_bits))),
+                LAYER_MASONRY => {
+                    assert_eq!(b.pos.len() % 6, 0, "masonry is quads");
+                    let mut foot = None;
+                    for (q, cols) in b.pos.chunks(6).zip(b.col.chunks(6)) {
+                        let y = (q.iter().map(|p| p[1]).fold(f32::INFINITY, f32::min) * 1000.0).round() as i64;
+                        let block: [[u32; 4]; 6] = std::array::from_fn(|k| cols[k].map(f32::to_bits));
+                        if foot != Some(y) {
+                            courses.push(Vec::new());
+                            foot = Some(y);
+                        }
+                        courses.last_mut().unwrap().push(block);
+                    }
+                }
+                _ => {}
+            }
+        }
+        (faces, courses)
+    }
+
+    /// Whether course `b` is course `a` block by block (the same colours for the same block
+    /// index j): all but the first and last block of each, which the wall's ends clip, and
+    /// a block's end may move by a joint at either end where the other frame's metres
+    /// stretch the wall (`b`'s blocks then start one index earlier or later).
+    fn same_course(a: &Course, b: &Course) -> bool {
+        let inner = |c: &Course| c.get(1..c.len().saturating_sub(1)).unwrap_or(&[]).to_vec();
+        let (ia, ib) = (inner(a), inner(b));
+        if ia.is_empty() && ib.is_empty() {
+            return true;
+        }
+        [0i64, 1, -1].iter().any(|&o| {
+            let pairs: Vec<(usize, usize)> = (0..ia.len())
+                .filter_map(|i| {
+                    let k = i as i64 + o;
+                    (k >= 0 && (k as usize) < ib.len()).then_some((i, k as usize))
+                })
+                .collect();
+            pairs.len() + 1 >= ia.len().min(ib.len()) && !pairs.is_empty() && pairs.iter().all(|&(i, k)| ia[i] == ib[k])
+        })
+    }
+
+    /// A stone wall keeps its look whichever frame its scene is kept in and about whichever
+    /// origin: the same walls drawn in a scene pack's frame, about an origin 7 km east and
+    /// 4 km south, and in scene bricks' frame get the same faces' shades and the same
+    /// masonry, block by block (`same_course`: the bricks' true metres stretch a wall by
+    /// about 0.3 mm a metre here against the pack's grid metres, so a joint may move by as
+    /// much, never a block's colour);
+    /// the earth behind it and a kerb's paving along it the same shades. And the variety
+    /// stays: the walls' first faces take nearly as many shades as there are walls.
+    #[test]
+    fn a_wall_looks_the_same_in_a_pack_in_bricks_and_about_another_origin() {
+        use m7_scene::ground::SlabFace;
+        let fr = frames();
+        let drawn: Vec<(Vec<Wall>, SceneTerrain)> = fr
+            .iter()
+            .map(|(_, _, to)| {
+                let ws: Vec<Wall> = walls_utm().into_iter().map(|h| free_wall(h.iter().map(|&u| to(u)).collect())).collect();
+                let t = flat_terrain(&ws);
+                (ws, t)
+            })
+            .collect();
+        let (ws0, t0) = &drawn[0];
+        let g0 = &fr[0].1;
+        let mut first = std::collections::BTreeSet::new();
+        for (wi, w0) in ws0.iter().enumerate() {
+            let (f0, s0) = wall_colours(t0, w0, g0);
+            assert!(!s0.is_empty(), "wall {wi}: no masonry");
+            first.insert(f0[0]);
+            for ((name, g, _), (ws, t)) in fr.iter().zip(&drawn).skip(1) {
+                let w = &ws[wi];
+                assert!(dist(w.pts[0], w0.pts[0]) > 1000.0, "{name}: the frames are far apart");
+                let (f, s) = wall_colours(t, w, g);
+                assert_eq!(f, f0, "{name}, wall {wi}: its faces' shades");
+                assert_eq!(s.len(), s0.len(), "{name}, wall {wi}: its masonry's courses");
+                if *name == "origin moved" {
+                    assert_eq!(s, s0, "{name}, wall {wi}: its masonry");
+                }
+                for (c, (a, b)) in s0.iter().zip(&s).enumerate() {
+                    assert!(same_course(a, b), "{name}, wall {wi}, course run {c}: its blocks ({} and {})", a.len(), b.len());
+                }
+                let (k, k0) = (wall_key(w, g), wall_key(w0, g0));
+                for i in 0..w.pts.len() - 1 {
+                    assert_eq!(earth_colour(k, i), earth_colour(k0, i), "{name}, wall {wi}: its earth");
+                    assert_eq!(kerb_colour(SlabFace::Paving, k, i), kerb_colour(SlabFace::Paving, k0, i), "{name}, wall {wi}: a kerb's paving");
+                }
+            }
+        }
+        assert!(first.len() * 10 >= ws0.len() * 9, "{} shades for {} walls", first.len(), ws0.len());
+    }
+
+    /// A tree keeps its look (`road_view::tree`, seeded by its foot's `point_key` through
+    /// `road_view::tree_calls`, as `road_view::chunk_tiles` draws the scene's trees)
+    /// whichever frame its scene is kept in, about whichever origin, and wherever it stands
+    /// in the scene's list (a rebake that adds or drops trees): made-up trees of every kind,
+    /// standing on the look grid's cells' centres (a tree's foot is kept in f32: a foot
+    /// within a few mm of a cell's edge may take the other side in another frame, see
+    /// `every_tree_of_the_scene_keeps_its_look_in_bricks`), drawn in each frame from the
+    /// list in its order, reversed, and with every seventh tree dropped.
+    #[test]
+    fn a_tree_looks_the_same_in_a_pack_in_bricks_and_about_another_origin() {
+        use m7_scene::format::Tree;
+        use m7_scene::geo::utm_to_latlon;
+        let fr = frames();
+        let feet: Vec<[f64; 2]> = houses_utm()
+            .iter()
+            .map(|h| {
+                let ll = utm_to_latlon(h[0][0], h[0][1], 33);
+                ll.map(|v| (v * LOOK_STEPS_PER_DEG).round() / LOOK_STEPS_PER_DEG)
+            })
+            .collect();
+        // (each tree's colours by its number, as drawn from the list `order` makes of them)
+        let drawn = |geo: &Georef, to: &dyn Fn(P2) -> P2, order: &dyn Fn(Vec<usize>) -> Vec<usize>| -> Vec<Option<Vec<[u32; 4]>>> {
+            // (the feet in this frame: through UTM, as a bake would place them)
+            let tree = |k: usize| {
+                let ll = feet[k];
+                let p = to(m7_scene::geo::latlon_to_utm(ll[0], ll[1], 33));
+                Tree { p: [p[0] as f32, 3.0, p[1] as f32], height: 4.0 + (k % 5) as f32, kind: (k % 10) as u8 }
+            };
+            let ks = order((0..feet.len()).collect());
+            let trees: Vec<Tree> = ks.iter().map(|&k| tree(k)).collect();
+            let calls = crate::road_view::tree_calls(&trees, geo, |tr| Some(*tr));
+            assert_eq!(calls.len(), ks.len());
+            let mut out = vec![None; feet.len()];
+            for (&k, (_, c)) in ks.iter().zip(calls) {
+                let mut b = MeshBuilder::new();
+                c.draw(&mut b);
+                out[k] = Some(b.col.iter().map(|c| c.map(f32::to_bits)).collect());
+            }
+            out
+        };
+        crate::road_view::LOW_HERE.with(|c| c.set(false));
+        let same = |ks: Vec<usize>| ks;
+        let reversed = |mut ks: Vec<usize>| {
+            ks.reverse();
+            ks
+        };
+        let thinned = |ks: Vec<usize>| ks.into_iter().filter(|k| k % 7 != 3).collect();
+        let orders: [(&str, &dyn Fn(Vec<usize>) -> Vec<usize>); 3] = [("in order", &same), ("reversed", &reversed), ("thinned", &thinned)];
+        let first = drawn(&fr[0].1, &*fr[0].2, &same);
+        for (name, g, to) in &fr {
+            for (oname, order) in &orders {
+                let other = drawn(g, &**to, *order);
+                for (k, (a, b)) in first.iter().zip(&other).enumerate() {
+                    if b.is_some() {
+                        assert_eq!(a, b, "{name}, {oname}: tree {k}");
+                    }
+                }
+            }
+        }
+        let shades: std::collections::BTreeSet<_> = first.iter().map(|c| c.as_ref().and_then(|c| c.last().copied())).collect();
+        assert!(shades.len() * 10 >= first.len() * 8, "{} crown shades for {} trees", shades.len(), first.len());
+    }
+
+    /// Every tree of the baked tusa-cefalu scene, its foot re-expressed in another frame
+    /// (scene bricks'; the pack's origin 5 km east and 3 km north) and kept in f32 as a
+    /// scene keeps it: how many trees take another look key (printed; the cell-edge case:
+    /// the f32 foot moves by up to a few mm). Skipped without the scene.
+    #[test]
+    fn every_tree_of_the_scene_keeps_its_look_in_bricks() {
+        use m7_scene::geo::LocalFrame;
+        use m7_scene::s2frame::S2Frame;
+        let Ok(road) = crate::scene::road(crate::scene::SceneId::TusaCefalu) else {
+            eprintln!("no tusa-cefalu scene: skipped");
+            return;
+        };
+        let scene = &road.scene;
+        let geo = m7_scene::world::georef(scene);
+        let Georef::Utm(pack) = geo else { panic!("tusa-cefalu is a scene pack: UTM metres") };
+        let moved = LocalFrame::utm([pack.origin[0] + 5000.0, pack.origin[1] + 3000.0], pack.zone);
+        let t = bricks_frame(scene.origin_latlon[0], scene.origin_latlon[1]);
+        let others: [(&str, Georef, Box<dyn Fn(f64, f64) -> P2>); 2] = [
+            ("bricks' frame", Georef::World(S2Frame::of(&t)), Box::new(|la, lo| t.latlon_to_local(la, lo))),
+            ("origin moved", Georef::Utm(moved), Box::new(move |la, lo| moved.latlon_to_local(la, lo))),
+        ];
+        let n = scene.trees.len();
+        assert!(n > 1000, "{n} trees");
+        for (name, o, to) in &others {
+            let (mut moved_keys, mut far) = (0, 0.0f64);
+            for tr in &scene.trees {
+                let p = [tr.p[0] as f64, tr.p[2] as f64];
+                let ll = geo.latlon(p);
+                let q = to(ll[0], ll[1]);
+                far = far.max(q[0].abs().max(q[1].abs()));
+                let q = [q[0] as f32 as f64, q[1] as f32 as f64];
+                moved_keys += (point_key(q, o) != point_key(p, &geo)) as usize;
+            }
+            eprintln!("{name}: {moved_keys} of {n} trees take another look key (feet up to {:.1} km off the frame's origin)", far / 1000.0);
+            assert!(moved_keys * 50 <= n, "{name}: {moved_keys} of {n}");
+        }
     }
 
     #[test]
@@ -3891,6 +4343,7 @@ mod tests {
                 &mut tiles,
                 t,
                 w,
+                &m7_scene::world::georef(scene),
                 &|_, _| 0.0,
                 crate::scene::town_look(scene),
             );
@@ -3968,6 +4421,7 @@ mod tests {
         };
         let (scene, t) = (&road.scene, &road.terrain);
         let core = Core::of(scene);
+        let geo = m7_scene::world::georef(scene);
         // (as the game draws them, `spawn_scenery`, a church porch as a plain monument)
         let monuments = if crate::scene::town_look(scene) {
             Monuments::On
@@ -3980,7 +4434,7 @@ mod tests {
                 continue;
             }
             let mut bld = MeshBuilder::new();
-            building_mesh(&mut bld, b, core.as_ref(), t, &|_, _| 0.0, monuments);
+            building_mesh(&mut bld, b, core.as_ref(), &geo, t, &|_, _| 0.0, monuments);
             let tris = tris_of(&bld);
             if tris.is_empty() {
                 continue;
@@ -4044,6 +4498,7 @@ mod tests {
         };
         let (scene, t) = (&road.scene, &road.terrain);
         let core = Core::of(scene);
+        let geo = m7_scene::world::georef(scene);
         // (as the game draws them, `spawn_scenery`, a church porch as a plain monument)
         let monuments = if crate::scene::town_look(scene) {
             Monuments::On
@@ -4079,7 +4534,7 @@ mod tests {
                     continue;
                 }
                 let mut bld = MeshBuilder::new();
-                building_mesh(&mut bld, b, core.as_ref(), t, &|_, _| 0.0, monuments);
+                building_mesh(&mut bld, b, core.as_ref(), &geo, t, &|_, _| 0.0, monuments);
                 let tris = tris_of(&bld);
                 if tris.is_empty() {
                     continue;
@@ -4415,13 +4870,11 @@ pub(crate) use m7_scene::backfill::{holds_at, Paving, MIN_ROOM, ROUGHNESS};
 /// The earth's colour.
 const EARTH: [f32; 4] = [0.55, 0.50, 0.41, 1.0];
 
-/// The shade of the earth behind segment `i` of wall `w` (drawn from the ground set,
-/// `road_view::ground_set`).
-pub(crate) fn earth_colour(w: &Wall, i: usize) -> [f32; 4] {
-    shade(
-        EARTH,
-        0.95 + 0.08 * hash(i as i64, (w.pts[0][0] * 3.0) as i64),
-    )
+/// The shade of the earth behind segment `i` of a wall (drawn from the ground set,
+/// `road_view::ground_set`), seeded by `key`, the wall's `wall_key` (its first point's
+/// place on the earth).
+pub(crate) fn earth_colour(key: i64, i: usize) -> [f32; 4] {
+    shade(EARTH, 0.95 + 0.08 * hash(i as i64, key))
 }
 
 /// The earth behind a wall that holds ground, on its high side (see `backfill`): a strip

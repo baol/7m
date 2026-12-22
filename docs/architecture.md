@@ -212,8 +212,8 @@ Points that hold the design together:
   origin at the cell's centre), every bake's grids starting at whole multiples of 256 m of
   it (`world::GRID_ANCHOR`), and a folder holds one frame. Each building, tree and road
   keeps its own number (`world::building_key`, `world::tree_key`, `world::road_keys`),
-  which seeds a tree's and a road's look (a building's comes from its outline,
-  `scenery_view::look_key`, as in a pack); a road's arrows and its `low` sections follow rules of its own
+  which seeds a road's look (a building's, a wall's and a tree's come from their places on
+  the earth, `scenery_view::look_key`, `point_key`, as in a pack); a road's arrows and its `low` sections follow rules of its own
   stations (`scenery_view::local`); a brick places its own parked vehicles
   (`parking::place_local`); each brick is baked on its own, and a bake measures and
   reports its borders with bricks already published (`world_bricks_border.rs`); a bake

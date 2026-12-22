@@ -179,12 +179,14 @@ be baked, published, merged or split on its own.
 
 ### Every thing keeps its own number
 
-A building's and a tree's look (its colours, its style, its height steps) is seeded by a
-number. Each building and tree keeps its own number, stored in the brick with it: the
+A building's, a wall's and a tree's look (its colours, its style, its height steps) is
+seeded by its place on the earth, found from the brick's metres through its frame
+(`scenery_view::look_key`, `wall_key`, `road_view::tree_calls`), as in a scene file. Each
+building and tree keeps its own number, stored in the brick with it: the
 FNV-1a hash of its footprint's corners (a tree: of its place) in whole centimetres of the
 frame (`world::building_key`, `world::tree_key`). It is made from the thing alone, so it
-is the same in every bake and in every brick that holds the thing: a building in two
-bricks' margins is drawn alike on both sides of the seam. A road's own number, which
+is the same in every bake and in every brick that holds the thing: the church porches are
+named by it, and the border report matches the two sides' things. A road's own number, which
 seeds its rough surface and the looks along it, is made from the map's ways it was built
 from, its kind and name (`world::road_keys`). Its stations, its first sample's number and
 its widest formation (`format::RoadPiece`) come from the road as the bake holds it: the
@@ -320,7 +322,7 @@ threads, as a scene file's chunks are today. Each 250 m square of the builder is
 once, from the whole brick, and gives its pieces to the felt tiles it meets as they are
 asked for; a square across the brick's edge is built from each brick for that brick's own
 cells. The look of what is drawn does not depend on where the brick is cut: buildings,
-trees and roads are seeded by their own numbers, roads and their samples drawn from the
+walls and trees are seeded by their places on the earth, roads by their own numbers, roads and their samples drawn from the
 whole road's stations, and the church porches, the village core and the town signs'
 names come with the brick (`scenery_view::Look`).
 
