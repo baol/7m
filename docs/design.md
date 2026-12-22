@@ -2903,13 +2903,15 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   car with the car's heading up, shows 400 m (near) or 1200 m (wide) from edge to edge
   (choices; its near plane 1.5 km behind the camera, so hills above it are drawn) in an
   image of its own, the size in pixels of its square in the HUD (a quarter of the HUD's height,
-  120-240 UI px, under the frame-rate block, out of the HUD's flow). The car is a flat
-  arrow 150 m above it on a render layer only this camera sees (1 for the first view,
-  `views::picture_layer`), with the challenges' dots and the view's painted dome. Its
-  profile (`views::Profile`) has it drawn 20 times a second on the game's clock and off in between: an inactive
-  camera is skipped by Bevy's visibility, shadow-cascade and render passes, and its image
-  keeps the last picture. The camera sees the flat light's render layer (`views::FLAT_LAYER`)
-  and the arrow's, not the world's layer 0: every mesh without layers of its own is on
+  120-240 UI px, under the frame-rate block, out of the HUD's flow). The marks are the
+  HUD's, laid over the picture: the car's arrow in its middle (`hud`), the starts' dots
+  (`start_arrow`) and the compass (`instruments`), the last two moved only on the frames
+  the picture is drawn (`views::Picture::drawn`), so they keep to it. Its profile
+  (`views::Profile`) has it drawn 20 times a second on the game's clock and off in
+  between: an inactive camera is skipped by Bevy's visibility, shadow-cascade and render
+  passes, and its image keeps the last picture. The camera sees the flat light's render
+  layer (`views::FLAT_LAYER`) and the one with its player's painted dome
+  (`views::picture_layer`), not the world's layer 0: every mesh without layers of its own is on
   layer 0 and this one (a required component of `Mesh3d`), the shadow-casting sun on
   layer 0 alone and a sun without shadows (`FlatSun`) on this one, so Bevy gives
   this view no shadow cascades and draws no shadow maps for it (it pairs a view with the
@@ -2928,7 +2930,7 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   map's corners; wide reaches past the loaded chunks at its corners on `low`, where the far
   field shows. U (`keymap::Action::Minimap`) or the gamepad's D-pad right steps it through
   near, wide and off for the session (`minimap::MinimapMode`, not saved; D-pad up is the
-  timed run's restart); the arrow is scaled with the span, so it keeps its size on screen.
+  timed run's restart); the arrow and the dots have the same size in both.
   Not shown on the touch layer (its corner buttons), for the fixed cameras of `--shots
   look` and `--eye`, nor built for the hole detector.
 - **Hitches with vsync (December 2026).** A drive at 120 Hz with vsync logged frames of

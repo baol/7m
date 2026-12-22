@@ -131,7 +131,12 @@ pub fn spawn_view<'a>(
     if let Place::Picture { rate } = profile.place {
         // (Its own MSAA: 4x costs little at a picture's size, and the roads' edges would
         // crawl without it as the map turns.)
-        view.insert((Picture::new(image.clone(), rate), Msaa::Sample4));
+        let picture = Picture {
+            image: image.clone(),
+            rate,
+            ..default()
+        };
+        view.insert((picture, Msaa::Sample4));
     }
     if profile.light == Light::Flat {
         view.insert(bevy::light::AmbientLight {
@@ -144,7 +149,7 @@ pub fn spawn_view<'a>(
 }
 
 /// A view in a picture: what its user asks for, and what it last drew.
-#[derive(Component)]
+#[derive(Component, Default)]
 pub struct Picture {
     /// From where it looks and through which lens (`None`: off).
     pub show: Option<(Transform, Projection)>,
@@ -156,16 +161,6 @@ pub struct Picture {
 }
 
 impl Picture {
-    fn new(image: Handle<Image>, rate: Option<f64>) -> Picture {
-        Picture {
-            show: None,
-            image,
-            rate,
-            last: None,
-            fresh: false,
-        }
-    }
-
     /// The parts of a HUD node that shows the picture of the view `view` (this one's
     /// entity), drawn at the size the node is laid out at.
     pub fn node(&self, view: Entity) -> (ImageNode, PictureOf) {
@@ -203,6 +198,13 @@ pub struct Drawn {
 }
 
 impl Drawn {
+    /// Where the point `p` is, in parts of the picture from its top left corner (outside
+    /// 0..1: beyond its edge; `None`: behind the view).
+    pub fn place(&self, p: Vec3) -> Option<Vec2> {
+        let c = self.lens * self.eye * p.extend(1.0);
+        (c.w > 0.0).then(|| Vec2::new(0.5 + 0.5 * c.x / c.w, 0.5 - 0.5 * c.y / c.w))
+    }
+
     /// The turn of the direction `dir` on the picture, clockwise from up [deg].
     pub fn turn(&self, dir: Vec3) -> f32 {
         let d = self.eye.transform_vector3(dir);
@@ -784,6 +786,45 @@ mod tests {
         assert!(frame(&mut w, 0, 0.01).is_none());
         w.insert_resource(Time::<()>::default());
         assert!(frame(&mut w, 0, 0.0).is_some(), "the clock went back");
+    }
+
+    /// Points and directions of the world where a lens of either kind draws them.
+    #[test]
+    fn what_is_drawn_lies_where_it_is_said_to() {
+        let at = Transform::from_xyz(5.0, 100.0, 7.0).looking_at(Vec3::new(5.0, 0.0, 7.0), Vec3::X);
+        let drawn = |mut lens: Projection| {
+            lens.update(200.0, 100.0);
+            Drawn {
+                at: 0.0,
+                eye: at.to_matrix().inverse(),
+                lens: lens.get_clip_from_view(),
+            }
+        };
+        let near = |d: &Drawn, p: [f32; 3], x: f32, y: f32| {
+            let got = d.place(p.into()).unwrap();
+            assert!((got - Vec2::new(x, y)).length() < 1e-5, "{p:?}: {got}");
+        };
+        // From above, x up and z right; 80 m by 40 m.
+        let map = drawn(Projection::Orthographic(OrthographicProjection {
+            scaling_mode: bevy::camera::ScalingMode::FixedVertical {
+                viewport_height: 40.0,
+            },
+            ..OrthographicProjection::default_3d()
+        }));
+        near(&map, [5.0, 0.0, 7.0], 0.5, 0.5);
+        near(&map, [25.0, 0.0, 47.0], 1.0, 0.0);
+        near(&map, [15.0, 90.0, -13.0], 0.25, 0.25);
+        assert!((map.turn(Vec3::X)).abs() < 1e-3);
+        assert!((map.turn(Vec3::Z) - 90.0).abs() < 1e-3, "clockwise");
+        // A right angle's lens: 100 m away its picture is 200 m high.
+        let eye = drawn(Projection::Perspective(PerspectiveProjection {
+            fov: std::f32::consts::FRAC_PI_2,
+            ..default()
+        }));
+        near(&eye, [5.0, 0.0, 7.0], 0.5, 0.5);
+        near(&eye, [105.0, 0.0, 7.0], 0.5, 0.0);
+        near(&eye, [5.0, 0.0, 107.0], 0.75, 0.5);
+        assert_eq!(eye.place(Vec3::new(5.0, 200.0, 7.0)), None, "behind it");
     }
 
     #[test]

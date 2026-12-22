@@ -167,14 +167,15 @@ Points that hold the design together:
   `FrameOf`) and asks what lies where in it on the frames it is drawn (`Picture::drawn`).
   The camera, its light and layers, the picture's size and the pacing stay in `views.rs`,
   for any number of views; a mirror would use the same calls.
-- **What else is a player's.**
-  The player's HUD camera, whose viewport is their rectangle (`views::rect`, laid out each
-  frame in what the telemetry panel leaves), their map's marker, their painted sky and
-  every written part of their HUD carry their `ViewId`; systems go over the views and
-  show each the car it follows. The quality's pixel cap is shared among the road's views by
-  area. The window's own parts stay single and take the first view where they need one:
-  egui (drawer, telemetry panel, notes, help, run cards), the globe, the touch layer, the
-  keys. One world is drawn for all: the render origin, the streaming, the sound and the
+  What is drawn over the map is its owner's, in the HUD: the car's arrow (`hud`), the
+  compass (`instruments`), the starts' dots (`start_arrow`).
+- **What else is a player's.** Their HUD camera, whose viewport is their rectangle
+  (`views::rect`, laid out each frame in what the telemetry panel leaves), their painted
+  sky and every written part of their HUD carry their `ViewId`; systems go over the views
+  and show each the car it follows. The quality's pixel cap is shared among the road's
+  views by area. The window's own parts stay single and take the first view where they need
+  one: egui (drawer, telemetry panel, notes, help, run cards), the globe, the touch layer,
+  the keys. One world is drawn for all: the render origin, the streaming, the sound and the
   replay follow car 0.
 - **One descriptor per car.** The game asks a car's `CarDef` (`cars/mod.rs`), never which
   car it is; its command-line flags and `--help` come from the descriptor too. `AGENTS.md`
@@ -185,10 +186,10 @@ Points that hold the design together:
   the browser.
 - **Timed runs are data in the core, drawn outside it.** A run's rules, penalties, best
   times and laps are plain data (`courses`, `laps`, `results`); `course_run` watches the
-  car after each physics step and queues what the run HUD shows, `run_hud` draws it in
-  egui and `name_prompt` asks who is driving. `start_arrow` points to the starts from
-  the `world::StartSpot`s the start markers leave in the world. Times are saved in game runs only, never
-  by a tool run.
+  car after each physics step and queues what the run HUD shows, `run_hud` draws it in egui
+  and `name_prompt` asks who is driving. `start_arrow` points to the starts, and marks them
+  on the minimaps, from the `world::StartSpot`s the start markers leave in the world. Times
+  are saved in game runs only, never by a tool run.
 - **One force-feedback path.** The wheel's force goes sim → feel → writer → device:
   `ffb/feel.rs` turns the sim's steering-column torque into a fraction of the wheel's
   motor (strength over the device's peak torque, soft limit under the force limit,
@@ -282,9 +283,9 @@ and is lit by a shadowless sun of its own (`views::FlatSun`), so only the 3D vie
 have shadow cascades, each its own; `quality` drops the cascades Bevy builds for cameras
 that never draw them (the 2D ones, and the minimap's) before they are culled. What one view
 must not see of another's is on layers too: a view's 3D camera sees the world's layer 0 and
-its own (`views::eye_layer`: its painted dome, centred on it), its map's camera the maps'
-layer and its own (`views::picture_layer`: its car's marker and the dots, sized for its span,
-and that dome). The globe's camera sees the maps' layer alone, so no dome.
+its own (`views::eye_layer`: its painted dome, centred on it), its map's camera the flat
+light's layer and its own (`views::picture_layer`: that dome). The globe's camera sees the
+flat light's layer alone, so no dome.
 
 Which sky is drawn is decided by the preset at run time: `quality::apply` sets
 `sky::set_painted` (on `low`) before it restyles the chunks and the far field, since what

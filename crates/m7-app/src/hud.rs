@@ -320,6 +320,88 @@ const MAP_SHARE: f32 = 25.0;
 const MAP_MIN: f32 = 120.0;
 const MAP_MAX: f32 = 240.0;
 
+/// The car's arrow on it: its length and width, as shares of the side.
+const ARROW: Vec2 = Vec2::new(0.065, 0.09);
+/// The dark outline's arrow, this much larger round the car; the picture just holds it.
+const OUTLINE: f32 = 1.35;
+
+/// On the node that shows a minimap, for the marks laid over it: its view.
+#[derive(Component)]
+pub struct MapMarks(pub Entity);
+
+/// The arrow that marks the car on its minimap: an arrowhead up, notched at the back, gold
+/// with a dark outline (the colours of the map's tone curve: they are laid over it).
+fn arrow_image() -> Image {
+    crate::instruments::smooth_image(64, |x, y| {
+        // (`across`: 1 at the back's corners; the notch is at 0.4 of the way back)
+        let inside = |k: f32| {
+            let across = x.abs() * ARROW.y / ARROW.x / k;
+            let up = y / k;
+            across <= 0.5 * (1.0 - up) && up >= -0.4 - 0.6 * across
+        };
+        if inside(1.0 / OUTLINE) {
+            Some([0.788, 0.686, 0.341])
+        } else {
+            inside(1.0).then_some([0.055, 0.067, 0.106])
+        }
+    })
+}
+
+/// A player's minimap: the view `map`'s picture in a frame, the car's arrow over its
+/// middle (the map turns with the car) and the compass.
+fn spawn_minimap(
+    p: &mut ChildSpawnerCommands,
+    map: Entity,
+    picture: &Picture,
+    arrow: &Handle<Image>,
+    needle: &Handle<Image>,
+) {
+    p.spawn((
+        Node {
+            width: vh(MAP_SHARE),
+            min_width: px(MAP_MIN),
+            max_width: px(MAP_MAX),
+            height: vh(MAP_SHARE),
+            min_height: px(MAP_MIN),
+            max_height: px(MAP_MAX),
+            padding: UiRect::all(px(3)),
+            border_radius: BorderRadius::all(px(8)),
+            display: Display::None,
+            ..default()
+        },
+        BackgroundColor(PANEL),
+        FrameOf(map),
+    ))
+    .with_children(|f| {
+        let side = 100.0 * OUTLINE * ARROW.y;
+        f.spawn((
+            Node {
+                width: percent(100),
+                height: percent(100),
+                border_radius: BorderRadius::all(px(5)),
+                overflow: Overflow::clip(),
+                ..default()
+            },
+            picture.node(map),
+            MapMarks(map),
+            children![(
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: percent(50.0 - 0.5 * side),
+                    top: percent(50.0 - 0.5 * side),
+                    width: percent(side),
+                    height: percent(side),
+                    ..default()
+                },
+                ImageNode::new(arrow.clone()),
+                // (over the starts' dots, `start_arrow`)
+                ZIndex(1),
+            )],
+        ));
+        crate::instruments::spawn_compass(f, map, needle);
+    });
+}
+
 /// Every view's HUD, laid out in its HUD camera.
 fn spawn_hud(
     mut commands: Commands,
@@ -327,13 +409,15 @@ fn spawn_hud(
     maps: Query<(&ViewId, Entity, &Picture), With<crate::minimap::MinimapMode>>,
     mut images: ResMut<Assets<Image>>,
 ) {
-    let needle = images.add(crate::minimap::needle_image());
+    let needle = images.add(crate::instruments::needle_image());
+    let arrow = images.add(arrow_image());
     let dash = crate::dash::DashImages::new(&mut images);
     let ball_mask = images.add(crate::instruments::ball_mask_image());
     for (cam, view) in &huds {
-        let map = maps.iter().find(|m| m.0 == view).map(|m| (m.1, m.2));
+        let map = maps.iter().find(|m| m.0 == view);
+        let map = map.map(|(_, map, picture)| (map, picture, &arrow, &needle));
         spawn_dial_panel(&mut commands, *view, cam, &dash);
-        spawn_rest(&mut commands, *view, cam, map, &needle, &ball_mask);
+        spawn_rest(&mut commands, *view, cam, map, &ball_mask);
     }
 }
 
@@ -438,8 +522,7 @@ fn spawn_rest(
     commands: &mut Commands,
     view: ViewId,
     cam: Entity,
-    minimap: Option<(Entity, &Picture)>,
-    needle: &Handle<Image>,
+    minimap: Option<(Entity, &Picture, &Handle<Image>, &Handle<Image>)>,
     ball_mask: &Handle<Image>,
 ) {
     // Bottom-centre: pedals and steering.
@@ -624,62 +707,8 @@ fn spawn_rest(
                     ..default()
                 })
                 .with_children(|h| {
-                    if let Some((map, picture)) = minimap {
-                        h.spawn((
-                            Node {
-                                width: vh(MAP_SHARE),
-                                min_width: px(MAP_MIN),
-                                max_width: px(MAP_MAX),
-                                height: vh(MAP_SHARE),
-                                min_height: px(MAP_MIN),
-                                max_height: px(MAP_MAX),
-                                padding: UiRect::all(px(3)),
-                                border_radius: BorderRadius::all(px(8)),
-                                display: Display::None,
-                                ..default()
-                            },
-                            BackgroundColor(PANEL),
-                            FrameOf(map),
-                        ))
-                        .with_children(|f| {
-                            f.spawn((
-                                Node {
-                                    width: percent(100),
-                                    height: percent(100),
-                                    border_radius: BorderRadius::all(px(5)),
-                                    ..default()
-                                },
-                                picture.node(map),
-                            ));
-                            // The compass in the bottom-right corner: a needle,
-                            // red to the north (turned by `minimap::mark`).
-                            let c = crate::minimap::COMPASS_SIZE;
-                            f.spawn((
-                                Node {
-                                    position_type: PositionType::Absolute,
-                                    right: px(6),
-                                    bottom: px(6),
-                                    width: px(c),
-                                    height: px(c),
-                                    border: UiRect::all(px(1)),
-                                    border_radius: BorderRadius::MAX,
-                                    ..default()
-                                },
-                                BackgroundColor(Color::srgba(0.05, 0.06, 0.10, 0.85)),
-                                BorderColor::all(Color::srgba(1.0, 1.0, 1.0, 0.35)),
-                                children![(
-                                    Node {
-                                        width: percent(100),
-                                        height: percent(100),
-                                        ..default()
-                                    },
-                                    ImageNode::new(needle.clone()),
-                                    UiTransform::default(),
-                                    crate::minimap::MinimapCompass,
-                                    view,
-                                )],
-                            ));
-                        });
+                    if let Some((map, picture, arrow, needle)) = minimap {
+                        spawn_minimap(h, map, picture, arrow, needle);
                     }
                     h.spawn((
                         Node {

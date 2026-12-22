@@ -670,7 +670,7 @@ struct StartMark {
     at: [f64; 3],
 }
 
-/// Where a place's start box is, for the HUD's arrow (`start_arrow`): the box's middle
+/// Where a place's start box is, for the HUD (`start_arrow`): the box's middle
 /// on the ground (`at`), and the point the arrow points to and that counts as the start
 /// being in view (`aim`: the middle of the flag's cloth), world x, y, z. One per start
 /// marker drawn, gone with the world.
@@ -1789,8 +1789,8 @@ pub(crate) fn flag_sweep(pole: [f64; 2], fly: f32) -> Vec<[f64; 2]> {
 /// A place's start marker (`StartMark`): the START board at `board` turned by its angle
 /// (none where no spot is clear for it), the flag on its pole at `flag` (its foot, world
 /// x, y, z, and its turn; where none is given, 4.5 m from the box's middle along +X, so
-/// every start has one), the minimap's gold dot at the box's middle `mid` (world x, y,
-/// z), and the box's `StartSpot` for the HUD's arrow. (Drawn only: nothing to hit.)
+/// every start has one), and the `StartSpot` of the box, its middle at `mid` (world x, y,
+/// z), for the HUD's arrow and the minimaps' dots. (Drawn only: nothing to hit.)
 pub(crate) fn spawn_start_mark(
     commands: &mut Commands,
     meshes: &mut Assets<Mesh>,
@@ -1869,10 +1869,6 @@ pub(crate) fn spawn_start_mark(
             bevy::light::NotShadowReceiver,
         ));
     }
-    // On the minimap: a gold dot at the box (moved with the render origin on a road
-    // scene).
-    let dot = crate::minimap::spawn_dot(commands, meshes, materials, render(mid), GOLD);
-    commands.entity(dot).insert(crate::origin::Rebased);
 }
 
 /// The places outside the walls (x0, x1, z0, z1): the training area, the circuit, the
