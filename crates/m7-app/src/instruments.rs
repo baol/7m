@@ -18,7 +18,7 @@
 
 use crate::hud::{gauge_face, ring_mark, text, DIAL, DIM, FACE, NEEDLE, WHITE};
 use crate::sky_clock::{now_unix, SkyClock, SHIFT_STEP_MIN};
-use crate::views::{in_view, under, HudCams, ViewId, Views};
+use crate::views::{in_view, under, HudCams, Picture, ViewId, Views};
 use bevy::input::mouse::{AccumulatedMouseScroll, MouseScrollUnit};
 use bevy::prelude::*;
 use bevy::ui::UiGlobalTransform;
@@ -31,7 +31,7 @@ impl Plugin for InstrumentsPlugin {
             .add_systems(Update, clock_input.before(crate::Stage::Camera))
             .add_systems(
                 Update,
-                (update_clock, update_incline, show_hover).in_set(crate::Stage::Hud),
+                (update_clock, update_incline, turn_compass, show_hover).in_set(crate::Stage::Hud),
             );
     }
 }
@@ -494,6 +494,31 @@ pub fn ball_mask_image() -> Image {
             data[i + 3] = (a * 255.0).round() as u8;
         }
     }
+    square_image(n, data)
+}
+
+/// A picture `n` pixels square of the colour `at` gives each point (x right, y up, both
+/// -1..1; `None`: clear), its edges smoothed (4 x 4 samples a pixel).
+pub fn smooth_image(n: usize, at: impl Fn(f32, f32) -> Option<[f32; 3]>) -> Image {
+    const SUB: usize = 4;
+    let place =
+        |k: usize, sub: usize| ((k * SUB + sub) as f32 + 0.5) / (n * SUB) as f32 * 2.0 - 1.0;
+    let mut data = Vec::with_capacity(n * n * 4);
+    for k in 0..n * n {
+        let hits: Vec<Vec3> = (0..SUB * SUB)
+            .filter_map(|s| at(place(k % n, s % SUB), -place(k / n, s / SUB)))
+            .map(Vec3::from_array)
+            .collect();
+        // (straight colour, the coverage as alpha)
+        let colour = hits.iter().sum::<Vec3>() / hits.len().max(1) as f32;
+        let pixel = colour.extend(hits.len() as f32 / (SUB * SUB) as f32);
+        data.extend(pixel.to_array().map(|v| (v * 255.0).round() as u8));
+    }
+    square_image(n, data)
+}
+
+/// `data` (sRGB and alpha, a byte each) as a picture `n` pixels square.
+fn square_image(n: usize, data: Vec<u8>) -> Image {
     Image::new(
         bevy::render::render_resource::Extent3d {
             width: n as u32,
@@ -505,6 +530,63 @@ pub fn ball_mask_image() -> Image {
         bevy::render::render_resource::TextureFormat::Rgba8UnormSrgb,
         bevy::asset::RenderAssetUsages::RENDER_WORLD,
     )
+}
+
+/// The compass's needle: a narrow diamond, its upper half red and its lower half white.
+pub fn needle_image() -> Image {
+    smooth_image(64, |x, y| {
+        let inside = x.abs() / 0.30 + y.abs() / 0.86 <= 1.0;
+        inside.then_some(if y >= 0.0 {
+            [0.86, 0.12, 0.10]
+        } else {
+            [0.95, 0.95, 0.95]
+        })
+    })
+}
+
+/// The compass's needle over the picture of this view.
+#[derive(Component)]
+struct Compass(Entity);
+
+/// The compass's disc across [px].
+const COMPASS: f32 = 30.0;
+
+/// A compass in the bottom right corner of the node that shows the picture of the view
+/// `map`.
+pub fn spawn_compass(p: &mut ChildSpawnerCommands, map: Entity, needle: &Handle<Image>) {
+    p.spawn((
+        Node {
+            position_type: PositionType::Absolute,
+            right: px(6),
+            bottom: px(6),
+            width: px(COMPASS),
+            height: px(COMPASS),
+            border: UiRect::all(px(1)),
+            border_radius: BorderRadius::MAX,
+            ..default()
+        },
+        BackgroundColor(Color::srgba(0.05, 0.06, 0.10, 0.85)),
+        BorderColor::all(Color::srgba(1.0, 1.0, 1.0, 0.35)),
+        children![(
+            Node {
+                width: percent(100),
+                height: percent(100),
+                ..default()
+            },
+            ImageNode::new(needle.clone()),
+            UiTransform::default(),
+            Compass(map),
+        )],
+    ));
+}
+
+/// The needle's red end to the north (the world's -z) of the picture under it.
+fn turn_compass(maps: Query<&Picture>, mut needles: Query<(&Compass, &mut UiTransform)>) {
+    for (needle, mut t) in &mut needles {
+        if let Some(map) = maps.get(needle.0).ok().and_then(|m| m.shown()) {
+            t.set_if_neq(UiTransform::from_rotation(Rot2::degrees(map.turn(Vec3::NEG_Z))));
+        }
+    }
 }
 
 /// The hands' turns [deg clockwise from 12]: hour, minute, second (a sweep), from a Rome
@@ -1085,5 +1167,51 @@ mod tests {
         assert_eq!(alpha(n / 2, n / 2), 0);
         assert_eq!(alpha(0, 0), 0);
         assert_eq!(alpha(n / 2, 2), 255);
+    }
+
+    #[test]
+    fn the_needle_is_red_up_white_down() {
+        let img = needle_image();
+        let d = img.data.as_ref().unwrap();
+        let px = |x: usize, y: usize| &d[(y * 64 + x) * 4..(y * 64 + x) * 4 + 4];
+        let (top, bottom, side) = (px(32, 12), px(32, 52), px(2, 32));
+        assert!(top[0] > 200 && top[1] < 60 && top[3] == 255, "red tip {top:?}");
+        assert!(bottom[0] > 200 && bottom[1] > 200 && bottom[3] == 255, "white tail {bottom:?}");
+        assert_eq!(side[3], 0, "clear beside it");
+    }
+
+    /// North on the heading-up map: up, left, down and right for a car heading north,
+    /// east, south and west.
+    #[test]
+    fn the_compass_turns_to_north_with_the_map() {
+        use bevy::ecs::system::RunSystemOnce;
+        let mut w = World::new();
+        w.init_resource::<Assets<Image>>();
+        w.insert_resource(Time::<()>::default());
+        w.run_system_once(|mut c: Commands, mut images: ResMut<Assets<Image>>| {
+            let profile = crate::views::Profile {
+                light: crate::views::Light::Flat,
+                place: crate::views::Place::Picture { rate: None },
+            };
+            crate::views::spawn_view(&mut c, &mut images, default(), profile);
+        })
+        .unwrap();
+        let mut maps = w.query_filtered::<Entity, With<Picture>>();
+        let map = maps.single(&w).unwrap();
+        let needle = w.spawn((Compass(map), UiTransform::default())).id();
+        for (heading, deg) in [
+            (Vec3::NEG_Z, 0.0f32),
+            (Vec3::X, -90.0),
+            (Vec3::Z, 180.0),
+            (Vec3::NEG_X, 90.0),
+        ] {
+            let at = Transform::from_xyz(0.0, 9.0, 0.0).looking_at(Vec3::ZERO, heading);
+            w.get_mut::<Picture>(map).unwrap().show = Some((at, default()));
+            w.run_system_once(crate::views::draw_pictures).unwrap();
+            w.run_system_once(turn_compass).unwrap();
+            let turn = w.get::<UiTransform>(needle).unwrap().rotation;
+            let off = turn.angle_to(Rot2::degrees(deg));
+            assert!(off.abs() < 1e-3, "{heading}: {turn:?}");
+        }
     }
 }
