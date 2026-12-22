@@ -143,26 +143,32 @@ The world scene (a beta, offered only when a run asks for it with `--scene world
 `docs/superpowers/plans/2026-12-19-world-scene.md`) is tiled by S2 cells
 (`m7_scene::s2cell`) in a true-metre frame (`geo::Tangent`, `s2frame`). Its tools so far:
 
-- `m7-bake --world busa DATA_DIR OUT_FILE` bakes the Busa's roads in the world frame from
-  the `busa` data folder, as one scene file (default `assets/scenes/world-busa.m7scene`);
-  not yet tiled, not yet read by the game. `--world tusa-cefalu` does the same for the
-  coast road with Cefalù's town, from the data folder its plain bake takes (the
-  geographic lidar brought onto the frame's 2 m nodes: `ascgrid::grid_frame`).
-  `--world etna` bakes the SP92 up Etna from `data/etna`, whose terrain is a 10 m
-  elevation model, not lidar: `window.json`'s `terrain` section names it with `"format":
-  "geotiff-utm"`, GeoTIFF files in any UTM zone (the zone from each file's GeoKeys),
-  interpolated bicubically onto the nodes (`m7_scene::utmdem`; [real-roads.md](real-roads.md#etna-a-world-area)). With
-  `--region PRESET|X0,Z0,X1,Z1` (the box in the scene's own metres, as for its plain bake)
-  only that region is baked, as `world-REGION.m7scene` (`--region village`: about a
-  minute). A world area's orthophoto measurements have a cache of their own
-  (`measurements/world-AREA.txt`, none written yet): without the orthophoto tiles a world
-  bake does not run. What is digitised in the scene's own metres (the feature file's
-  `landmarks`, `parking_rows` and `nose_in_rows`, the points and boxes written in
-  `bake/landmarks.rs`, `bake/cefalu.rs` and `bake/street.rs`) is carried into the world
-  frame point by point through UTM, latitude and longitude (`bake::hand`): the landmark
-  code works in the scene's metres and reads the terrain through `hand::Hand`, and what it
-  makes lands on the same ground as in the plain bake (the parking sidecar beside a world
-  file too). A plain bake is untouched by it, byte for byte.
+- `m7-bake --world busa DATA_DIR OUT_FILE` bakes an area of the world scene for format
+  v10, in a frame of its own touching the earth at the area's point, as one scene file
+  (default `assets/scenes/world-busa.m7scene`): the same data and settings as the scene of
+  that name (`--scene busa`), whose metres are its bricks' (below). `--world tusa-cefalu`
+  does the same for the coast road, `--world etna` for the SP92 up Etna, whose terrain is a
+  10 m elevation model, not lidar: `window.json`'s `terrain` section names it with
+  `"format": "geotiff-utm"`, GeoTIFF files in any UTM zone (the zone from each file's
+  GeoKeys), interpolated bicubically onto the nodes (`m7_scene::utmdem`;
+  [real-roads.md](real-roads.md#etna-a-world-area)). With `--region PRESET` only that
+  region is baked, as `world-REGION.m7scene`. An area's orthophoto measurements have a
+  cache of their own (`measurements/world-AREA.txt`, none written yet): without the
+  orthophoto tiles such a bake does not run.
+- Every scene is baked in the metres its scene bricks use: the frame of the level-5 cell
+  holding it (`geo::Tangent::cells`), from the cell's centre, its grids starting at whole
+  multiples of 256 m. The coast road lies some 78 km west and 37 km north of its cell's
+  centre, so its places read like `-68626,-36571`. What was measured by hand in UTM grid
+  metres about the scene's origin (the feature file's lists, the points and boxes written
+  in `bake/landmarks.rs`, `bake/cefalu.rs` and `bake/street.rs`) stays in those metres and
+  is carried over point by point (`bake::hand`): the landmark code reads the terrain
+  through `hand::Hand`.
+- `cargo run --release -p m7-scene --example places -- tusa-cefalu < OLD > NEW` turns the
+  places of the packs up to pack 5 into today's: `--at X,Z,HEADING`, `--shots` lines with
+  their `look`, `[X, Z]` points; with an old and a new scene file after the name also
+  stations of the route (`s NUMBER`). Notes and shot lists taken before pack 6 need it. With `--back`
+  at the end, the other way round: from a place read in the game to the metres the feature
+  file is written in.
 - `m7-bake --cut-world world-busa.m7scene OUT_DIR` cuts the area into its felt tiles
   (S2 level 13, about 1 km), written as `OUT_DIR/v10/13/<token>.<checksum>.m7t` (`v10`: the folder of the map
   format, `m7_scene::world::version_folder`);
@@ -171,13 +177,10 @@ The world scene (a beta, offered only when a run asks for it with `--scene world
   and `tusa-cefalu.m7scene` in `$M7_SCENES`; `M7_CUT_STEP` sets the spacing of the points,
   7 m by default).
 - Scene bricks, format v11 (on trial beside `v10`; design note
-  `docs/superpowers/specs/2026-12-20-scene-bricks-v11.md`): `m7-bake --world AREA
-  --world-format v11` bakes the area in the frame of the level-5 cell holding it (its
-  origin at the cell's centre), its grids starting at whole multiples of 256 m of that
-  frame, and writes its ground as measured beside it (`world-AREA.heights`); without the
-  option it bakes an area of format v10 as before, which the bricks refuse; `--region` is
-  refused with it (the bricks are baked from a whole area). `7m --bake-world
-  world-AREA.m7scene --bake-out OUT_DIR --world-format v11` writes the scene's bricks into
+  `docs/superpowers/specs/2026-12-20-scene-bricks-v11.md`): `m7-bake --scene NAME` bakes
+  the scene pack's file and, beside it, its ground as measured (`NAME.heights`); the two
+  are what the bricks are cut from, so the pack and the bricks are one bake. `7m --bake-world
+  NAME.m7scene --bake-out OUT_DIR --world-format v11` writes the scene's bricks into
   `OUT_DIR/v11/` (`world_bricks`): the map's set in `osm/`,
   the heights in `open/`, the brick lists (`osm/5/<token>.list`) and the index last. Into
   a folder holding bricks already, it measures every border with a brick there that it
@@ -191,33 +194,32 @@ The world scene (a beta, offered only when a run asks for it with `--scene world
   bake; a neighbour that cannot be read is named in it. Each kind is compared over the
   margin a brick holds (ground and land cover 128 m, roads and paved patches 48 m,
   railway 128 m, the rest 32 m); the full list is in the design note. Two windows of one
-  scene's data, each baked with `m7-bake --world AREA --world-format v11`, are baked into
+  scene's data, each baked with `m7-bake --scene NAME`, are baked into
   one folder and their borders reported by `M7_WINDOW_A=A.m7scene M7_WINDOW_B=B.m7scene
   M7_WINDOW_OUT=DIR cargo test --release -p m7-app two_windows_measured -- --ignored
-  --nocapture`. A folder whose
+  --nocapture`, which empties both DIR and `DIR-alone` (the second scene's
+  bricks baked on their own) first, and fails unless the bricks 1 km or more inside both windows (their map and
+  heights; not the coarse cells, which reach past the cut) are the same bytes in both. A folder whose
   bricks are in another frame (another level-5 cell, or an older bake's frame) it
   refuses; the coarse cells it shares with
   bricks there it writes over them (its own ground's values, the published ones beyond).
-  `7m --bake-world world-AREA.m7scene --bake-out REF_DIR --numbers local` bakes the `v10`
-  reference of the same file numbered and placed as the bricks are (each building, tree
-  and road by its own number, the arrows and `low` sections by the bricks' rules, the
-  parked vehicles every brick places); `--numbers area`, the default, bakes the shipped
-  `v10` as before. `7m --check-bricks OUT_DIR --against REF_DIR [--sample N] [--payloads
+  `7m --bake-world NAME.m7scene --bake-out REF_DIR` bakes the `v10` reference of the same
+  file. `7m --check-bricks OUT_DIR --against REF_DIR [--sample N] [--payloads
   DIR]` reads the bricks back against that reference: each felt tile equal to its brick
   read back, each level-15 picture built from the bricks equal to the stored one, with
   the build times. `M7_WORLD=OUT_DIR/v11` drives one;
   so does an address serving `OUT_DIR` (`python3 -m http.server -d OUT_DIR 8000` and
   `M7_WORLD=http://localhost:8000/v11`), downloaded into the cache as the bucket's `v10/`.
   `cargo test --release -p m7-app -- --ignored why_pictures_differ` (with `M7_SCENES`
-  holding the area, `M7_DIAG_V10` its reference bake, `--numbers local`, and `M7_DIAG_V11`
+  holding the area, `M7_DIAG_V10` its reference bake, and `M7_DIAG_V11`
   its bricks) names, for each level-15 picture built from a brick that differs from the
   reference's, the narrowest margin of the brick's cut that gives the reference's picture; with `M7_DIAG_PIECES` (cell
   tokens), `why_far_pictures_differ` (`M7_DIAG_VARIANTS`: `M/GM` margins, `roads`,
   `roads<`, `roads>`) shows what differs layer by layer and where, `why_walls_differ`
   compares the walls and the ground set there, and `where_pieces_are` prints each cell's
   middle for `--at`. These four live in `world_bricks_diag.rs`. Two more ignored tests
-  need the coast road baked in the world frame with its heights
-  (`world-tusa-cefalu.m7scene` and `.heights` in `$M7_SCENES`) and take some minutes:
+  need the coast road with its heights
+  (`tusa-cefalu.m7scene` and `.heights` in `$M7_SCENES`) and take some minutes:
   `cargo test --release -p m7-app -- --ignored bricks_read_back_and_draw_as_the_area
   an_edit_changes_only_the_bricks_round_it`.
   `cargo run --release -p m7-scene --example heights_size -- AREA.m7scene AREA.heights
@@ -406,8 +408,7 @@ macOS may add when Finder opens the app, is ignored.
 | `--where [file.csv]` | where a recorded drive left the asphalt or hit something (see [the guide](manual.md#telemetry-and-replay)) |
 | `--baked-url URL` | where the world scene's bricks are read from: an http(s) address or a folder; a bucket's address or a folder holding `v10/` is read in its `v10/` (the folder of the map format), an address ending in `/vN` or a folder holding `5/` as given; wins over `M7_WORLD` (read the same way) and the address in `packaging/world.txt` |
 | `--world-format v10\|v11` | with `--bake-world`: the picture objects (`v10/`, the default) or the scene bricks (`v11/`) |
-| `--numbers area\|local` | with `--bake-world` (v10): each building, tree and road numbered by its place in the area (the default, the shipped bakes) or by its own number as the scene bricks number it, with their arrows, `low` sections and parked vehicles (the reference `--check-bricks` compares with) |
-| `--check-bricks DIR --against V10DIR [--sample N] [--payloads DIR]` | scene bricks read back and their pictures built, against the `v10` bake of the same area with `--numbers local` |
+| `--check-bricks DIR --against V10DIR [--sample N] [--payloads DIR]` | scene bricks read back and their pictures built, against the `v10` bake of the same file |
 | `--merge-world DIR --merge-into OUT [--directories-only]` | put the area baked in DIR into the folder OUT of other areas: objects copied, the level-5 directories and lists merged and written last, the folder checked (see [world-publishing.md](world-publishing.md)) |
 | `--globe [LAT,LON,KM[,jump]]` | the world scene's globe over the game, a preview (see [The world scene's globe](#the-world-scenes-globe)) |
 | `--bake-top DIR` | the globe's map: pictures from above of a baked world folder's tiles, added to it (`--bake-world` makes them itself) |
@@ -570,6 +571,14 @@ on many cores; what the guide's [training area](manual.md#the-training-area) sec
 cargo test --release -p m7-app -- --ignored course_table --nocapture
 ```
 
+Every stretch of road where `low` draws more than its triangle limit, in both road scenes,
+with the worst view of each (about 15 s; what `low_quality_budget` and
+`low_quality_budget_busa` hold on the main roads, and the side streets they do not):
+
+```sh
+M7_LOW_REPORT=FILE cargo test --release -p m7-app -- --ignored low_over_limit_report
+```
+
 The Scrub Loop's measurements (what the guide's [Scrub Loop](manual.md#the-scrub-loop)
 section quotes) are part of the normal run; with `--nocapture` they print their figures.
 The loop is built once per test process (`Circuit::shared()`).
@@ -684,8 +693,8 @@ the set, so it checks what the set does with the earth (which walls, the order, 
 the on-edge rule), not the builder itself. The counts and hash are checked on scene pack
 3 only (the test reads the file's own checksum, its last 8 bytes); on another bake only
 the walk is, since main's code of then cannot read a newer file. The ground and
-minor-road tests' other recorded figures are kept by bake in the same way (`PACK3` and
-`TOWN_19E3A35` in `ground.rs`, `MINOR_BAKES` in `stream_tests.rs`): a bake with no row
+minor-road tests' other recorded figures are kept by bake in the same way (`PACK6` in
+`ground.rs`, `MINOR_BAKES` in `stream_tests.rs`): a bake with no row
 fails and names its checksum, and its figures are measured, their causes found, and
 recorded beside the others. The figure comes from
 main's own code, which this tree no longer has (main's index of the earth, and its

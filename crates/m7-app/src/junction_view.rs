@@ -290,7 +290,7 @@ impl Laid {
                 // (a square's setts have none; nor, on `low`, a street's inside a junction: their
                 // edges cut its cells, 2,000 triangles in the busiest view, Cefalù's station)
                 bands: hit.filter(|_| !crate::road_view::low_geometry()).map(|h| {
-                    (shade(crate::road_view::LIMESTONE, 0.95 + 0.08 * jit), h.road, sample_at(&h))
+                    (shade(crate::road_view::LIMESTONE, 0.95 + 0.08 * jit), h.road, sample_at(t, &h))
                 }),
             }),
             surf::GRAVEL => Some(Laid { colour: shade(crate::road_view::GRAVEL, 0.93 + 0.14 * jit), bands: None }),
@@ -315,7 +315,7 @@ impl Laid {
         let poly: Vec<(Vec3, f64)> = poly
             .iter()
             .map(|&q| {
-                let n = t.locate(road, crate::meshes::wx(q.x), crate::meshes::wz(q.z)).map(|h| sample_at(&h));
+                let n = t.locate(road, crate::meshes::wx(q.x), crate::meshes::wz(q.z)).map(|h| sample_at(t, &h));
                 (q, n.filter(|n| (n - mid).abs() < 8.0).unwrap_or(mid))
             })
             .collect();
@@ -337,9 +337,9 @@ impl Laid {
     }
 }
 
-/// A hit's place along its street in the whole road's samples (`scenery_view::sample_no`).
-fn sample_at(h: &m7_scene::terrain::Hit) -> f64 {
-    crate::scenery_view::sample_no(h.road, h.seg) as f64 + h.t
+/// A hit's place along its street in the whole road's samples (`SceneTerrain::sample_no`).
+fn sample_at(t: &SceneTerrain, h: &m7_scene::terrain::Hit) -> f64 {
+    t.sample_no(h.road, h.seg) as f64 + h.t
 }
 
 /// The part of a convex polygon where `f` of its corners' numbers is not negative.

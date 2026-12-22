@@ -337,7 +337,7 @@ directories; every stored object equal to the folder's; a second run uploaded no
 `https://bricks.gt.rattonero.com`. As of 20 December 2026 its `v10/` held the coast road
 (`tusa-cefalu`), the Busa and Etna, with their merged directories and lists, the index
 naming every directory, and the licence: 11,861 objects. On 21 December 2026 the Busa was
-published again with Arco's centre (`spec::BUSA_WORLD`, from `feat/arco-roads` before its
+published again with Arco's centre (from `feat/arco-roads` before its
 merge, at the owner's word): 1,864 objects (634.4 MB) up and read back in 4 min 33 s, then
 the licence, the two merged directories, the list and the index; the objects of the
 earlier bake stay (nothing is deleted). The public address answers 404

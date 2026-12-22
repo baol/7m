@@ -34,6 +34,9 @@ pub struct Region {
     pub name: String,
     pub title: String,
     pub bbox: [f64; 4],
+    /// A preset's box: written in the metres of what is placed by hand (`hand`), carried
+    /// into the bake's frame (`into_frame`).
+    pub hand: bool,
 }
 
 impl Region {
@@ -46,8 +49,8 @@ impl Region {
 /// Parse `--region` for a scene: a preset name of the spec, or `X0,Z0,X1,Z1` [m].
 /// A preset is written under its own scene name, a box under `Spec::region_scene`.
 pub fn parse(arg: &str, spec: &super::spec::Spec) -> Result<Region, String> {
-    let (name, bbox) = if let Some(r) = spec.regions.iter().find(|r| r.name == arg) {
-        (r.scene, r.bbox)
+    let (name, bbox, hand) = if let Some(r) = spec.regions.iter().find(|r| r.name == arg) {
+        (r.scene, r.bbox, true)
     } else {
         let v: Vec<f64> = arg.split(',').map(|s| s.trim().parse::<f64>()).collect::<Result<_, _>>().map_err(|_| {
             format!("--region {arg}: not a preset ({}) nor X0,Z0,X1,Z1 in scene metres", spec.regions.iter().map(|r| r.name).collect::<Vec<_>>().join(", "))
@@ -58,7 +61,7 @@ pub fn parse(arg: &str, spec: &super::spec::Spec) -> Result<Region, String> {
         let Some(name) = spec.region_scene else {
             return Err(format!("scene {} has no region scene name for a box (spec::Spec::region_scene)", spec.name));
         };
-        (name, [v[0].min(v[2]), v[1].min(v[3]), v[0].max(v[2]), v[1].max(v[3])])
+        (name, [v[0].min(v[2]), v[1].min(v[3]), v[0].max(v[2]), v[1].max(v[3])], false)
     };
     if bbox[2] - bbox[0] < 50.0 || bbox[3] - bbox[1] < 50.0 {
         return Err(format!("--region {arg}: the box must be at least 50 m each way"));
@@ -67,13 +70,14 @@ pub fn parse(arg: &str, spec: &super::spec::Spec) -> Result<Region, String> {
         name: name.to_string(),
         title: format!("{} \u{2014} REGION BAKE x {:.0}..{:.0}, z {:.0}..{:.0} (not the full scene)", spec.title, bbox[0], bbox[2], bbox[1], bbox[3]),
         bbox,
+        hand,
     })
 }
 
 /// A region given in a scene's own metres (`scene`: its UTM frame) as a region of the world
 /// frame `frame`: the bounding box of its outline there (the frame is turned against the
-/// scene's), written under the world area's name for it (`world-<name>`).
-pub fn into_frame(r: &Region, scene: &LocalFrame, frame: &LocalFrame) -> Region {
+/// scene's); a `world` area's (format v10) is written under its name for it (`world-<name>`).
+pub fn into_frame(r: &Region, scene: &LocalFrame, frame: &LocalFrame, world: bool) -> Region {
     let b = r.bbox;
     let mut bb = [f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY];
     for k in 0..=20 {
@@ -85,10 +89,14 @@ pub fn into_frame(r: &Region, scene: &LocalFrame, frame: &LocalFrame) -> Region 
         }
     }
     let bbox = [bb[0].floor(), bb[1].floor(), bb[2].ceil(), bb[3].ceil()];
+    if !world {
+        return Region { bbox, hand: false, ..r.clone() };
+    }
     Region {
         name: format!("world-{}", r.name),
         title: format!("World: {} (region of the world frame x {:.0}..{:.0}, z {:.0}..{:.0})", r.title, bbox[0], bbox[2], bbox[1], bbox[3]),
         bbox,
+        hand: false,
     }
 }
 

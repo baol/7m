@@ -529,9 +529,9 @@ pub struct Options<'a> {
     pub ortho: ocache::CacheOptions,
     /// Bake in the world frame touching the earth at this latitude and longitude [deg]
     /// (`geo::Tangent`, format v10), or in the frame of the level-5 cell holding it with
-    /// `cells`, not in the manifest's UTM frame.
+    /// `cells`; without one in the manifest's UTM frame (the tests' small bakes).
     pub world: Option<[f64; 2]>,
-    /// A world bake for the scene bricks (format v11): the frame of the level-5 cell with
+    /// Every scene's bake, and its scene bricks' (format v11): the frame of the level-5 cell with
     /// its origin at the cell's centre (`geo::Tangent::cells`), the grids starting at whole
     /// multiples of `world::GRID_ANCHOR` of it, the vegetation numbered by the frame's
     /// nodes, so every area under the cell lies on the same nodes. Without it a world bake
@@ -588,23 +588,24 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
         m.dtm_dir = l.join("dtm").to_string_lossy().into_owned();
         m.dsm_dir = l.join("dsm_first").to_string_lossy().into_owned();
     }
-    // The world frame (`world`): true metres about the area's point (v10), or in the frame
-    // of the level-5 cell holding it, origin at the cell's centre (`cells`, v11); else UTM
-    // grid metres about the manifest's origin, as every scene before.
+    // The bake's frame: that of the level-5 cell holding the scene, origin at the cell's
+    // centre (`cells`, every `--scene` bake); true metres about the area's own point (`world`
+    // alone, format v10); or UTM grid metres about the manifest's origin (neither).
     let frame = match o.world {
         Some(ll) if o.cells => LocalFrame::of_tangent(crate::geo::Tangent::cells(ll[0], ll[1]), m.zone),
         Some(ll) => LocalFrame::tangent(ll[0], ll[1], m.zone),
         None => LocalFrame::utm(m.origin_utm, m.zone),
     };
     // What is placed by hand (the feature file's landmarks and parking rows, the points of
-    // `landmarks`, `cefalu` and `street`'s old village) is in the scene's own metres: carried
-    // into a world frame point by point (`hand`); in the scene's own frame left as it is.
+    // `landmarks`, `cefalu` and `street`'s old village) is in UTM metres about the
+    // manifest's origin: carried into the bake's frame point by point (`hand`).
     let hand = hand::HandFrame::new(LocalFrame::utm(m.origin_utm, m.zone), frame);
     // (a region's box is given in the scene's own metres, as for its plain bake: in a world
     // frame, the bounding box of its outline there)
     let region = o.region.as_ref().map(|r| match o.world {
-        Some(_) => region::into_frame(r, &LocalFrame::utm(m.origin_utm, m.zone), &frame),
-        None => r.clone(),
+        // (a preset's box; a box given in numbers is in the bake's own metres)
+        Some(_) if r.hand => region::into_frame(r, &LocalFrame::utm(m.origin_utm, m.zone), &frame, !o.cells),
+        _ => r.clone(),
     });
     let (mut ways, mut nodes) = match o.inputs {
         Some(c) => c.osm(dir, &frame)?,
@@ -691,11 +692,10 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
     };
     let (dem, dsm, tiles) = (&lidar.dtm, lidar.dsm.as_ref(), &lidar.tiles);
     prog("reading the orthophotos");
-    // (a world area's measurements are made in its frame: a cache of their own)
+    // (measured in the bake's metres: an area of format v10 has a cache of its own)
     let ortho_cache_name = match o.world {
-        Some(_) if o.cells => format!("world-cells-{}", spec.name),
-        Some(_) => format!("world-{}", spec.name),
-        None => spec.name.to_string(),
+        Some(_) if !o.cells => format!("world-{}", spec.name),
+        _ => spec.name.to_string(),
     };
     let (ortho, ortho_note) = input::Ortho::open(dir, &frame, &m, &ortho_cache_name, region.as_ref().map(|r| r.bbox), &o.ortho)?;
     eprintln!("m7-bake: {ortho_note}");
@@ -757,8 +757,12 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
         let mut c = panorama::Copernicus::load(&dir.join(&m.pano_dir), &frame, [a[0].min(b[0]), a[0].max(b[0]), a[1].min(b[1]), a[1].max(b[1])])?;
         if let Some(c) = c.as_mut() {
             let (off, n) = panorama::offset(c, dem, 8);
-            c.offset = off;
-            report.push(format!("panorama: Copernicus GLO-30 tiles {:?}; lidar - Copernicus median difference {off:+.2} m over {n} land points (applied to the Copernicus heights)", c.files));
+            c.offset = spec.pano_offset;
+            report.push(format!("panorama: Copernicus GLO-30 tiles {:?}; lidar - Copernicus median difference {off:+.2} m over {n} land points here; the scene's {:+.2} m applied to the Copernicus heights", c.files, c.offset));
+            // (a part measures its own land; a whole scene should measure its spec's figure)
+            if (off - c.offset).abs() > 0.05 {
+                report.push(format!("panorama: WARNING: {off:+.2} m measured, {:+.2} m in the spec: right for a bake of a part, else write the measured figure in `Spec::pano_offset`", c.offset));
+            }
         } else {
             report.push(format!("panorama: no Copernicus tiles in {} (lidar holes filled by relaxation, no far field beyond the grid)", m.pano_dir));
         }
@@ -838,13 +842,13 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
     let mut scene = Scene {
         name: match (&region, o.world) {
             (Some(r), _) => r.name.clone(),
-            (None, Some(_)) => format!("world-{}", spec.name),
-            (None, None) => spec.name.into(),
+            (None, Some(_)) if !o.cells => format!("world-{}", spec.name),
+            (None, _) => spec.name.into(),
         },
         title: match (&region, o.world) {
             (Some(r), _) => r.title.clone(),
-            (None, Some(_)) => format!("World: {}", spec.title),
-            (None, None) => spec.title.into(),
+            (None, Some(_)) if !o.cells => format!("World: {}", spec.title),
+            (None, _) => spec.title.into(),
         },
         attribution: spec.attribution.iter().map(|s| s.to_string()).collect(),
         notes: Vec::new(),
@@ -1446,7 +1450,10 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
         let cut_walls: Vec<Vec<P2>> = walls.iter().filter(|w| crate::format::wall::holds_ground(w.kind) && w.pts.len() >= 2).map(|w| w.pts.clone()).collect();
         let j = junction::build(&t, &ortho, &nodes, &oneway, &|p| fac.inside(p), &|p| areas.iter().any(|a| a.contains(p)), &|a, b| joined_r[a][b], &squares, &level_walls, &cut_walls, &|p| dem.sample(p[0], p[1]));
         report.extend(j.report);
+        // (listed by place, not in the order the streets were found: the same in every bake
+        // that holds them, and which of two that touch is looked up first with it)
         scene.patches = j.patches;
+        scene.patches.sort_by(|a, b| a.x0.total_cmp(&b.x0).then(a.z0.total_cmp(&b.z0)));
         scene.islands = j.islands;
         report.push(match lm {
             Some(lm) => {
@@ -2031,6 +2038,11 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
         report.extend(rep);
         scene.props.extend(signs);
     }
+    // (listed by kind and place, as the patches: by every point in turn, then the width)
+    scene.paint.sort_by(|a, b| {
+        let mut along = a.pts.iter().flatten().zip(b.pts.iter().flatten()).map(|(x, y)| x.total_cmp(y));
+        a.kind.cmp(&b.kind).then_with(|| along.find(|o| o.is_ne()).unwrap_or(a.pts.len().cmp(&b.pts.len()))).then(a.width.total_cmp(&b.width))
+    });
     for p in &scene.places {
         report.push(format!("place: {} ({}) at s = {:.0} m ({:.1} km from the west barrier)", p.name, p.kind, p.s, (p.s - b0) / 1000.0));
     }
@@ -2090,10 +2102,21 @@ fn ss_s(t: &SceneTerrain, road: usize, i: usize) -> f64 {
     t.samples(road)[i].s
 }
 
+/// The frame a scene was baked in: its level-5 cell's, a world area's own (format v10,
+/// `m7-bake --world`), or UTM grid metres about the manifest's origin.
+pub(crate) fn baked_frame(scene: &Scene, m: &input::Manifest) -> LocalFrame {
+    let cell = crate::geo::Tangent::cells(m.origin_latlon[0], m.origin_latlon[1]);
+    match (crate::world::georef(scene), scene.world.frame) {
+        (crate::geo::Georef::Utm(f), _) => f,
+        (_, Some(f)) if f.p0 != cell.p0 => LocalFrame::tangent(f.lat0, f.lon0, m.zone),
+        _ => LocalFrame::of_tangent(cell, m.zone),
+    }
+}
+
 /// Debug views of the orthophoto with the baked road edges, for checking alignment.
 pub fn debug_views(dir: &Path, scene: &Scene, out: &Path) -> Result<Vec<std::path::PathBuf>, String> {
     let m = input::read_manifest(dir)?;
-    let frame = LocalFrame::utm(m.origin_utm, m.zone);
+    let frame = baked_frame(scene, &m);
     let ortho = input::Ortho::load(dir, &frame, &m)?;
     let mut lines: Vec<(Vec<P2>, [u8; 3])> = Vec::new();
     for r in &scene.roads {

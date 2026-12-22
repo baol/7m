@@ -108,8 +108,8 @@ be baked, published, merged or split on its own.
   join node for node; lengths in the plane differ from the ground's by at most about 0.1 %
   near the cell's edge. A bake into a folder whose bricks are in another frame stops and
   says so. Crossing into the next level-5 cell switches frame, as changing scene does
-  today. `m7-bake --world AREA --world-format v11` bakes a scene in its level-5 cell's
-  frame; the bricks are cut from such a scene.
+  today. `m7-bake --scene NAME` bakes a scene in its level-5 cell's frame; its file is
+  the scene pack's, and the bricks are cut from it.
 - **Exact up to 200 km from the frame's centre.** Everything stored is in f64 metres of
   the frame, except three kinds of f32 number: the trees' places (as the scene file has
   them: felt and drawn read the same number, rounded by up to 8 mm 150 km out), the lakes'
@@ -196,9 +196,9 @@ whose numbers or stations differ.
 What a whole scene counted along a road is counted by the road itself:
 
 - the one-way arrows stand every 35 m of the street's own stations from 8 m past its
-  first, each at the nearest clear station within 10 m (open, off the junction patches),
-  none within 8 m of an end, one in the middle of a street under 18 m
-  (`road_view::local_arrows`);
+  first, each at the nearest clear station within 10 m (open, off the junction patches;
+  the first one on a patch where there is no other), none within 8 m of an end, one in the
+  middle of a street under 18 m (`road_view::arrow_stations`);
 - at `low` geometry, sections are paired from the samples at even stations
   (`road_view::road_mesh`);
 - the parked vehicles are placed by each brick from its own cut (below).
@@ -228,11 +228,11 @@ revision (a start pose stored per brick is the alternative).
 
 Each brick places its parked vehicles from its own cut and keeps those whose centre lies
 in its cell: at the kerbs of its streets, on spots every 7 m of the street's own stations;
-at the kerbs of the other roads where they run through built-up ground (6 buildings within
-50 m), every 9 m; and in the marked parking rows of the file beside the scene. Every
+at the kerbs of the other roads where they run through built-up ground (2 buildings within
+28 m), every 9 m; and in the marked parking rows of the file beside the scene. Every
 choice is seeded by the spot's place, so the same data places the same vehicles, and an
 edit moves only the vehicles round it. For the physics a brick also carries its
-neighbours' vehicles within 32 m. The figures are estimates, `parking::place_local`.
+neighbours' vehicles within 32 m. The figures are estimates, `parking::place`.
 
 ## Two sets of files, one per licence
 
@@ -348,8 +348,7 @@ Intel i5-6600K), bricks read from a local folder.
 | Where the time goes | 97 % the chunk builder itself; 3 % the physics surface |
 
 The parity check compares the bricks with the reference bake of the same scene in `v10`,
-everything numbered and placed as the bricks number and place it (`7m --bake-world
---numbers local`).
+both numbered and placed by the same rules.
 
 | Parity with the reference bake | Low | Full |
 |---|---|---|
@@ -404,8 +403,7 @@ Each stage merges and can ship alone.
    its own parked vehicles, a bake writes the coarse cells over the published ones, and
    the level-9 headers list the places and the starts among them; every border with a
    published brick is measured and reported. Checks: the parity
-   check against the reference bake of the same scene numbered as the bricks are
-   (`--numbers local`); the same bake twice, and on macOS and Linux, gives the same
+   check against the reference bake of the same scene; the same bake twice, and on macOS and Linux, gives the same
    bytes; a small edit changes only the bricks within its margin; a section baked alone
    gives the same bricks as the whole road; splitting and merging lists; sizes measured;
    the frame rate and the chunk build times measured on the development machine and on

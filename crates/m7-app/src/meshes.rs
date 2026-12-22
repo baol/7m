@@ -18,18 +18,26 @@ pub fn origin() -> [f64; 2] {
     ORIGIN.with(|o| o.get())
 }
 
-/// Run `f` with the meshes built on this thread measured from `o` (a whole number of
-/// metres, so the corner of a chunk is exact either way).
-///
-/// The origin before is put back however `f` ends (a panic caught on the thread too).
-pub fn with_origin<R>(o: [f64; 2], f: impl FnOnce() -> R) -> R {
-    struct Back([f64; 2]);
-    impl Drop for Back {
-        fn drop(&mut self) {
-            ORIGIN.with(|c| c.set(self.0));
-        }
+/// Puts the origin before back when dropped (also when a panic is caught on the thread).
+pub(crate) struct OriginBack([f64; 2]);
+
+impl Drop for OriginBack {
+    fn drop(&mut self) {
+        ORIGIN.with(|c| c.set(self.0));
     }
-    let _back = Back(ORIGIN.with(|c| c.replace(o)));
+}
+
+/// The meshes built on this thread from here on are measured from `o` (a whole number of
+/// metres, so the corner of a chunk is exact either way), until what this returns is
+/// dropped.
+#[must_use]
+pub(crate) fn origin_from(o: [f64; 2]) -> OriginBack {
+    OriginBack(ORIGIN.with(|c| c.replace(o)))
+}
+
+/// Run `f` with the meshes built on this thread measured from `o` ([`origin_from`]).
+pub fn with_origin<R>(o: [f64; 2], f: impl FnOnce() -> R) -> R {
+    let _back = origin_from(o);
     f()
 }
 

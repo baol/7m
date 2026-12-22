@@ -42,7 +42,7 @@ const PORTAL_BACK: f64 = 2.5;
 /// into the tunnel by at most this to get there [m].
 const PORTAL_HEAD: f64 = 6.2;
 const PORTAL_ROAD_GAP: f64 = 0.5;
-const PORTAL_MOVE: f64 = 8.0;
+const PORTAL_MOVE: f64 = 10.0;
 /// Rail top above the formation level (ballast 0.45 m, sleeper and rail 0.16 m) [m].
 pub const RAIL_TOP: f64 = 0.60;
 /// Half width of a railway bridge's deck [m].
@@ -175,54 +175,55 @@ fn fill_nan(v: &mut [f64]) {
 /// The design profile through `ground` (NaN where the track is off the ground: bridges,
 /// tunnels, under a road bridge): gradient-limited and smoothed so its vertical curves
 /// stay above `MIN_VRADIUS`, following the ground's long trend (cut and fill take up the
-/// rest).
+/// rest). Local: a height counts only as far as the gradient limit carries it (1 m of
+/// misfit about 100 m), so a steep place leaves the track beyond it where the ground is.
 pub fn profile(ground: &[f64]) -> Vec<f64> {
     let n = ground.len();
-    if n < 3 {
-        let mut g = ground.to_vec();
-        fill_nan(&mut g);
-        return g;
-    }
     let mut g = ground.to_vec();
     fill_nan(&mut g);
-    let mut y = boxf(&boxf(&g, 50), 50);
-    for _ in 0..4 {
-        let slope: Vec<f64> = (0..n - 1).map(|i| ((y[i + 1] - y[i]) / STEP).clamp(-MAX_GRADE * 0.8, MAX_GRADE * 0.8)).collect();
-        // (two 100 m box filters: the slope changes by at most 2 x 0.96 % over 100 m, a
-        // vertical radius over 5200 m)
-        let slope = boxf(&boxf(&slope, 25), 25);
-        let mut z = vec![0.0; n];
+    if n < 3 {
+        return g;
+    }
+    let g = boxf(&boxf(&g, 50), 50);
+    // Midway between the lowest line over the ground and the highest line under it that
+    // keep the gradient (each a running maximum or minimum from both ends): it keeps the
+    // gradient too, and is the ground itself where that does.
+    let rise = 0.8 * MAX_GRADE * STEP;
+    let envelope = |sign: f64| {
+        let mut e: Vec<f64> = g.iter().map(|v| sign * v).collect();
         for i in 1..n {
-            z[i] = z[i - 1] + slope[i - 1] * STEP;
+            e[i] = e[i].max(e[i - 1] - rise);
         }
-        // (the level that leaves the ground as much above as below)
-        let mut d: Vec<f64> = (0..n).filter(|&i| ground[i].is_finite()).map(|i| ground[i] - z[i]).collect();
-        d.sort_by(|a, b| a.total_cmp(b));
-        let off = d.get(d.len() / 2).copied().unwrap_or(0.0);
-        z.iter_mut().for_each(|v| *v += off);
-        // (the long-wave misfit put back for the next round)
-        let mut e: Vec<f64> = (0..n).map(|i| if ground[i].is_finite() { ground[i] - z[i] } else { f64::NAN }).collect();
-        fill_nan(&mut e);
-        let e = boxf(&boxf(&e, 100), 100);
-        y = (0..n).map(|i| z[i] + e[i]).collect();
-        if e.iter().all(|v| v.abs() < 0.05) {
-            y = z;
-            break;
+        for i in (0..n - 1).rev() {
+            e[i] = e[i].max(e[i + 1] - rise);
         }
-        y = boxf(&y, 10);
+        e
+    };
+    let mid: Vec<f64> = envelope(1.0).iter().zip(envelope(-1.0)).map(|(over, under)| 0.5 * (over - under)).collect();
+    // (two 100 m box filters: the slope changes by at most 2 x 0.96 % over 100 m, a
+    // vertical radius over 5200 m)
+    boxf(&boxf(&mid, 25), 25)
+}
+
+/// What moves the profile onto the levels held at some places (`at`: index and the change
+/// there, in order): raised cosines, from one place to the next where they stand within
+/// `HOLD_W` of each other twice over, else down to nothing `HOLD_W` away.
+fn held_change(n: usize, at: &[(usize, f64)]) -> Vec<f64> {
+    let w = (HOLD_W / STEP) as usize;
+    let mut out = vec![0.0; n];
+    let ease = |u: f64| 0.5 * (1.0 + (std::f64::consts::PI * u.clamp(0.0, 1.0)).cos());
+    for (i, v) in out.iter_mut().enumerate() {
+        let k = at.partition_point(|q| q.0 <= i);
+        let (a, b) = (k.checked_sub(1).map(|k| at[k]), at.get(k).copied());
+        *v = match (a, b) {
+            (Some((p, d)), Some((q, e))) if q - p < 2 * w => e + (d - e) * ease((i - p) as f64 / (q - p) as f64),
+            _ => {
+                let fall = |q: Option<(usize, f64)>| q.map_or(0.0, |(p, d)| d * ease(p.abs_diff(i) as f64 / w as f64));
+                fall(a) + fall(b)
+            }
+        };
     }
-    // (the final pass: the limits exactly, from the last smoothed shape)
-    let slope: Vec<f64> = (0..n - 1).map(|i| ((y[i + 1] - y[i]) / STEP).clamp(-MAX_GRADE * 0.8, MAX_GRADE * 0.8)).collect();
-    let slope = boxf(&boxf(&slope, 25), 25);
-    let mut z = vec![y[0]; n];
-    for i in 1..n {
-        z[i] = z[i - 1] + slope[i - 1] * STEP;
-    }
-    let mut d: Vec<f64> = (0..n).filter(|&i| ground[i].is_finite()).map(|i| ground[i] - z[i]).collect();
-    d.sort_by(|a, b| a.total_cmp(b));
-    let off = d.get(d.len() / 2).copied().unwrap_or(0.0);
-    z.iter_mut().for_each(|v| *v += off);
-    z
+    out
 }
 
 fn radius3(a: P2, b: P2, c: P2) -> f64 {
@@ -415,16 +416,13 @@ pub fn build(ways: &[Way], grid: &mut Grid, inside: &dyn Fn(P2) -> bool, road_ga
             }
         }
         let mut y = profile(&g);
-        // Passed exactly through the decks: a raised-cosine correction HOLD_W either side
-        // (0.45 m adds at most 0.2 % of gradient; the profile keeps 0.24 % in hand).
-        for &(a, b) in &clusters {
-            let c = (a + b) / 2;
-            let d = g[c] - y[c];
-            let w = (HOLD_W / STEP) as usize;
-            for k in c.saturating_sub(w)..(c + w + 1).min(y.len()) {
-                let u = (k as f64 - c as f64).abs() / w as f64;
-                y[k] += d * 0.5 * (1.0 + (std::f64::consts::PI * u.min(1.0)).cos());
-            }
+        // Passed exactly through the decks (0.45 m of change adds at most 0.2 % of gradient
+        // over `HOLD_W`; the profile keeps 0.24 % in hand. Between decks closer than twice
+        // that it is as steep as their levels ask: `tests/tusa.rs` holds the baked track
+        // under 1.21 %).
+        let at: Vec<(usize, f64)> = clusters.iter().map(|&(a, b)| ((a + b) / 2, g[(a + b) / 2] - y[(a + b) / 2])).collect();
+        for (v, c) in y.iter_mut().zip(held_change(l.len(), &at)) {
+            *v += c;
         }
         let known: Vec<Option<f64>> = l.iter().map(|s| level(s.p)).collect();
         if known.iter().any(|k| k.is_some()) {
@@ -1194,4 +1192,56 @@ pub fn portal_solids(sc: &Scenery) -> Vec<Solid> {
         Solid { quad: [p(h, -0.5), p(h + 3.0, -0.5), p(h + 3.0, 3.0), p(h, 3.0)], lo: f[1] - 1.5, hi: top },
         Solid { quad: [p(-h, -0.5), p(h, -0.5), p(h, 3.0), p(-h, 3.0)], lo: f[1] + 0.45 * sc.height, hi: top },
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn steepest(y: &[f64]) -> f64 {
+        y.windows(2).map(|w| (w[1] - w[0]).abs() / STEP).fold(0.0, f64::max)
+    }
+
+    fn tightest(y: &[f64]) -> f64 {
+        y.windows(3).map(|w| STEP * STEP / (w[2] - 2.0 * w[1] + w[0]).abs().max(1e-12)).fold(f64::INFINITY, f64::min)
+    }
+
+    /// A 12 km line on level ground with a 40 m hill of 5 % in its middle and a tunnel: the
+    /// limits hold everywhere, and away from the hill the track lies on the ground.
+    #[test]
+    fn a_steep_place_moves_the_track_only_round_it() {
+        let ground: Vec<f64> = (0..6000)
+            .map(|i| {
+                let x = i as f64 * STEP;
+                if (1500.0..2500.0).contains(&x) { f64::NAN } else { 10.0 + (40.0 - 0.05 * (x - 6000.0).abs()).max(0.0) }
+            })
+            .collect();
+        let y = profile(&ground);
+        assert!(steepest(&y) <= 0.8 * MAX_GRADE + 1e-9, "{}", steepest(&y));
+        assert!(tightest(&y) > MIN_VRADIUS, "{}", tightest(&y));
+        for (i, v) in y.iter().enumerate() {
+            if (i as f64 * STEP - 6000.0).abs() > 4800.0 {
+                assert!((v - 10.0).abs() < 0.01, "{v} at {}", i as f64 * STEP);
+            }
+        }
+        // (the far end the same whatever stands at the near one)
+        let mut other = ground.clone();
+        other[..50].iter_mut().for_each(|v| *v += 15.0);
+        let z = profile(&other);
+        assert!(y[3000..].iter().zip(&z[3000..]).all(|(a, b)| (a - b).abs() < 1e-9));
+    }
+
+    /// Levels held 140 m apart (two decks at a station) and one far off are all met, and
+    /// the change is gone `HOLD_W` beyond them.
+    #[test]
+    fn held_levels_are_all_met() {
+        let at = [(1000, 0.6), (1070, -0.2), (3000, 0.4)];
+        let c = held_change(4000, &at);
+        for (i, d) in at {
+            assert!((c[i] - d).abs() < 1e-12, "{} at {i}", c[i]);
+        }
+        let w = (HOLD_W / STEP) as usize;
+        assert!(c[1000 - w].abs() < 1e-12 && c[1070 + w].abs() < 1e-12 && c[2000] == 0.0);
+        assert!(steepest(&c) < 0.01, "{}", steepest(&c));
+    }
 }

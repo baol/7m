@@ -47,12 +47,6 @@ pub fn to_world(v: Vec3) -> [f64; 3] {
     [v.x as f64 + o[0], v.y as f64, v.z as f64 + o[1]]
 }
 
-/// The origin as a render-space offset of world f32 data (exact: a multiple of `SNAP`).
-pub fn offset_f32() -> Vec3 {
-    let o = get();
-    Vec3::new(o[0] as f32, 0.0, o[1] as f32)
-}
-
 /// A root entity whose Transform is in render space: shifted when the origin moves.
 #[derive(Component)]
 pub struct Rebased;

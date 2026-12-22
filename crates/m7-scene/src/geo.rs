@@ -270,10 +270,10 @@ impl Tangent {
 /// ([`crate::world::georef`]): what turns a place of the scene into latitude and longitude.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Georef {
-    /// UTM grid metres about the scene's origin (every scene pack): x = E - E0,
+    /// UTM grid metres about the scene's origin (a scene without a world frame): x = E - E0,
     /// z = N0 - N, in the scene's zone.
     Utm(LocalFrame),
-    /// A world frame's true metres (a world area, its tiles, scene bricks): the frame's
+    /// A world frame's true metres (every baked scene, a world area, its tiles, scene bricks): the frame's
     /// numbers as the scene stores them (`FRAM`).
     World(crate::s2frame::S2Frame),
 }
@@ -284,6 +284,19 @@ impl Georef {
         match self {
             Georef::Utm(f) => f.local_to_latlon(p),
             Georef::World(f) => crate::s2cell::latlon_of_xyz(f.xyz(p[0], p[1])),
+        }
+    }
+
+    /// Latitude / longitude [deg] to (x, z).
+    pub fn latlon_to_local(&self, lat: f64, lon: f64) -> [f64; 2] {
+        match self {
+            Georef::Utm(f) => f.latlon_to_local(lat, lon),
+            Georef::World(f) => {
+                // (`xyz(x, z) = p0 + x ex + z ez`: solved for the direction's plane point)
+                let q = crate::s2cell::xyz_of_latlon(lat, lon);
+                let d = dot(q, f.p0) / dot(f.p0, f.p0);
+                [dot(q, f.ex) / (dot(f.ex, f.ex) * d), dot(q, f.ez) / (dot(f.ez, f.ez) * d)]
+            }
         }
     }
 }

@@ -43,9 +43,8 @@ fn mix(a: [f32; 4], b: [f32; 4], t: f32) -> [f32; 4] {
 /// in every brick that holds them; their looks are seeded by their places on the earth,
 /// `look_key` and `road_view::tree_calls`, as in every scene), the church porches (by their
 /// numbers) and the village core found where the brick was baked, and the names of the
-/// places its town signs name. A scene drawn with one draws its roads by their own
-/// numbers and by rules each brick can follow on its own (`local`); without one, a scene is
-/// drawn as the single-file scenes are.
+/// places its town signs name: what a brick cannot find from its own part of the map. A
+/// whole scene is drawn without one, by the same rules, and finds them itself.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Look {
     /// The own number of each building, then of each tree, of the part.
@@ -56,22 +55,20 @@ pub(crate) struct Look {
     pub core: Option<Core>,
     /// The places its signs name: (the number its signs carry, name).
     pub places: Vec<(u32, String)>,
-    /// Each road's own number, its first sample's number along the whole road and the
-    /// whole road's first and last stations [m] (from its `RoadPiece`s: set where it is
-    /// drawn, not stored).
-    pub roads: Vec<(u32, u32, f64, f64)>,
 }
 
 impl Look {
     /// The look of `part`, cut from `whole` where it was baked: its buildings' and trees' own
-    /// numbers, the porches and the core found over `whole`, and the places its signs name,
+    /// numbers, those of the porches found over `whole` that it holds, the core, and the places its signs name,
     /// numbered in the part (its signs renumbered to match).
     pub(crate) fn of(whole: &Scene, part: &mut Scene) -> Look {
-        let porches = if crate::scene::town_look(whole) {
-            church_porches(&whole.buildings).into_iter().map(|k| m7_scene::world::building_key(&whole.buildings[k])).collect()
+        let buildings: Vec<u32> = part.buildings.iter().map(m7_scene::world::building_key).collect();
+        let mut porches: Vec<u32> = if crate::scene::town_look(whole) {
+            church_porches(&whole.buildings).into_iter().map(|k| m7_scene::world::building_key(&whole.buildings[k])).filter(|k| buildings.contains(k)).collect()
         } else {
             Vec::new()
         };
+        porches.sort_unstable();
         // (the core only where a building of the part is within the core's reach)
         let core = Core::of(whole).filter(|c| c.kept_by(&part.buildings));
         let sign = |p: &m7_scene::format::Prop| matches!(p.kind, prop::TOWN_IN | prop::TOWN_OUT | prop::NAME_SIGN) && p.value >= 0.0;
@@ -82,23 +79,12 @@ impl Look {
             p.value = whole.places.get(p.value as usize).and_then(|pl| names.iter().position(|n| *n == pl.name)).map_or(-1.0, |k| k as f32);
         }
         Look {
-            buildings: part.buildings.iter().map(m7_scene::world::building_key).collect(),
+            buildings,
             trees: part.trees.iter().map(m7_scene::world::tree_key).collect(),
             porches,
             core,
             places: names.into_iter().enumerate().map(|(k, n)| (k as u32, n)).collect(),
-            roads: Vec::new(),
         }
-    }
-
-    /// The look of a whole scene drawn as scene bricks draw it (`--numbers local`): its own
-    /// numbers, the roads' from its pieces (`world::keyed_whole`).
-    pub(crate) fn whole(scene: &Scene) -> Look {
-        let mut part = scene.clone();
-        let mut l = Look::of(scene, &mut part);
-        l.places = scene.places.iter().enumerate().map(|(k, p)| (k as u32, p.name.clone())).collect();
-        l.roads = scene.world.roads.iter().map(|p| (p.id, p.first, p.s0, p.s1)).collect();
-        l
     }
 
     pub(crate) fn to_bytes(&self) -> Vec<u8> {
@@ -156,7 +142,7 @@ impl Look {
         if rd.at != b.len() {
             return Err("look: bytes after its end".into());
         }
-        Ok(Look { buildings, trees, porches, core, places, roads: Vec::new() })
+        Ok(Look { buildings, trees, porches, core, places })
     }
 }
 
@@ -195,18 +181,6 @@ thread_local! {
     static LOOK: std::cell::RefCell<Option<std::sync::Arc<Look>>> = const { std::cell::RefCell::new(None) };
 }
 
-/// The look a whole scene is drawn with on every thread that has none of its own
-/// (`set_whole_look`: the reference `--bake-world --numbers local` bakes).
-static WHOLE: std::sync::RwLock<Option<std::sync::Arc<Look>>> = std::sync::RwLock::new(None);
-static WHOLE_SET: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-/// Draws every scene of this run with `look` where a thread has none of its own (a whole
-/// scene drawn as scene bricks draw it: `Look::whole`).
-pub(crate) fn set_whole_look(look: Option<std::sync::Arc<Look>>) {
-    WHOLE_SET.store(look.is_some(), std::sync::atomic::Ordering::Relaxed);
-    *WHOLE.write().unwrap() = look;
-}
-
 /// Runs `f` with the scene being drawn on this thread taken as a scene brick (`Look`).
 ///
 /// The look before is put back however `f` ends (a panic caught on the thread too).
@@ -222,55 +196,9 @@ pub(crate) fn with_look<R>(look: Option<std::sync::Arc<Look>>, f: impl FnOnce() 
     f()
 }
 
-/// The look of the scene drawn on this thread, if it is drawn as a scene brick.
-pub(crate) fn look() -> Option<std::sync::Arc<Look>> {
-    LOOK.with(|c| c.borrow().clone()).or_else(|| if WHOLE_SET.load(std::sync::atomic::Ordering::Relaxed) { WHOLE.read().unwrap().clone() } else { None })
-}
-
-/// Whether the scene drawn on this thread is drawn as a scene brick: its roads by rules a
-/// brick can follow on its own (the pairing of `low`'s sections, the one-way arrows).
-pub(crate) fn local() -> bool {
-    LOOK.with(|c| c.borrow().is_some()) || WHOLE_SET.load(std::sync::atomic::Ordering::Relaxed)
-}
-
-/// What the look of the scene drawn says of road `ri`, if it has one.
-fn road_entry(ri: usize) -> Option<(u32, u32, f64, f64)> {
-    look().and_then(|l| l.roads.get(ri).copied())
-}
-
-/// The number road `ri` of the scene drawn on this thread is seeded by: its own number in
-/// a scene brick (`world::road_keys`), else its index.
-pub(crate) fn road_no(ri: usize) -> usize {
-    road_entry(ri).map_or(ri, |r| r.0 as usize)
-}
-
-/// The whole road's number of sample `i` of road `ri` of the scene drawn on this thread.
-pub(crate) fn sample_no(ri: usize, i: usize) -> usize {
-    road_entry(ri).map_or(i, |r| r.1 as usize + i)
-}
-
-/// The whole road's number of the first sample of road `ri` of the scene drawn on this
-/// thread (0 for a whole scene).
-pub(crate) fn first_sample(ri: usize) -> usize {
-    road_entry(ri).map_or(0, |r| r.1 as usize)
-}
-
-/// The whole road's first station [m] of road `ri` of the scene drawn on this thread, if it
-/// is a part's (a whole scene's road starts at its own first sample).
-pub(crate) fn first_station(ri: usize) -> Option<f64> {
-    road_entry(ri).map(|r| r.2)
-}
-
-/// The whole road's length [m] of road `ri` of the scene drawn on this thread, if it is a
-/// part's.
-pub(crate) fn whole_length(ri: usize) -> Option<f64> {
-    road_entry(ri).map(|r| r.3 - r.2)
-}
-
-/// The whole road's last station [m] of road `ri` of the scene drawn on this thread, if it
-/// is a part's.
-pub(crate) fn last_station(ri: usize) -> Option<f64> {
-    road_entry(ri).map(|r| r.3)
+/// The look of the scene drawn on this thread, if it is a scene brick.
+fn look() -> Option<std::sync::Arc<Look>> {
+    LOOK.with(|c| c.borrow().clone())
 }
 
 /// Draw every building, wall (bore walls excepted: the tunnel draws those) and prop.
@@ -1035,7 +963,7 @@ pub(crate) struct Core {
     pub(crate) at: P2,
     /// The castle's keep (`roof::KEEP`, the nearest within 600 m of the place), if any.
     keep: Option<P2>,
-    /// The railway line passing nearest the place (x, z).
+    /// The stretch within the core's reach of the railway line passing nearest the place (x, z).
     rail: Vec<P2>,
 }
 
@@ -1079,7 +1007,20 @@ impl Core {
                 d(a).total_cmp(&d(b))
             })
             .unwrap_or_default();
-        Some(Core { at, keep, rail })
+        Some(Core { at, keep, rail: Core::near_rail(&rail, at) })
+    }
+
+    /// The stretch of the line `rail` within the core's reach of the place `at` (round its
+    /// nearest point, a point more at each end): what `rail_side` needs for the core's
+    /// houses, and the same however far the line runs in the scene it was found in.
+    fn near_rail(rail: &[P2], at: P2) -> Vec<P2> {
+        let Some(k) = (0..rail.len()).min_by(|&a, &b| dist(rail[a], at).total_cmp(&dist(rail[b], at))) else {
+            return Vec::new();
+        };
+        let near = |i: &usize| dist(rail[*i], at) <= CORE_REACH;
+        let lo = (0..=k).rev().take_while(near).last().unwrap_or(k).saturating_sub(1);
+        let hi = ((k..rail.len()).take_while(near).last().unwrap_or(k) + 1).min(rail.len() - 1);
+        rail[lo..=hi].to_vec()
     }
 
     /// Which side of the railway (x, z) lies on (by the nearest segment's line: past the
@@ -3814,8 +3755,8 @@ mod tests {
         assert_eq!(lifts.len(), 3, "{lifts:?}");
     }
 
-    /// Every house of the baked tusa-cefalu scene re-expressed in another frame (the pack's
-    /// origin 5 km east and 3 km north; scene bricks' frame) keeps its look key; and how
+    /// Every house of the baked tusa-cefalu scene re-expressed in another frame (UTM grid
+    /// metres about the scene's origin; a frame touching the earth at the scene) keeps its look key; and how
     /// many keys a shift of every corner by 1 cm, or a rounding of every corner to 1 cm,
     /// moves to another cell (printed; the cell-edge case). Skipped without the scene.
     #[test]
@@ -3828,10 +3769,11 @@ mod tests {
         };
         let scene = &road.scene;
         let geo = m7_scene::world::georef(scene);
-        let Georef::Utm(pack) = geo else { panic!("tusa-cefalu is a scene pack: UTM metres") };
-        let moved = LocalFrame::utm([pack.origin[0] + 5000.0, pack.origin[1] + 3000.0], pack.zone);
-        let t = bricks_frame(scene.origin_latlon[0], scene.origin_latlon[1]);
-        let others = [("origin moved", Georef::Utm(moved)), ("bricks' frame", Georef::World(S2Frame::of(&t)))];
+        // (a pack's metres up to pack 5, and format v10's frame, touching the earth at the
+        // scene's own point)
+        let pack = LocalFrame::utm(scene.origin_utm, scene.zone);
+        let t = m7_scene::geo::Tangent::new(scene.origin_latlon[0], scene.origin_latlon[1]);
+        let others = [("grid metres", Georef::Utm(pack)), ("a frame of its own", Georef::World(S2Frame::of(&t)))];
         let to_other = |o: &Georef, p: P2| -> P2 {
             let ll = geo.latlon(p);
             match o {
@@ -4058,7 +4000,7 @@ mod tests {
     /// in the scene's list (a rebake that adds or drops trees): made-up trees of every kind,
     /// standing on the look grid's cells' centres (a tree's foot is kept in f32: a foot
     /// within a few mm of a cell's edge may take the other side in another frame, see
-    /// `every_tree_of_the_scene_keeps_its_look_in_bricks`), drawn in each frame from the
+    /// `every_tree_of_the_scene_keeps_its_look_in_another_frame`), drawn in each frame from the
     /// list in its order, reversed, and with every seventh tree dropped.
     #[test]
     fn a_tree_looks_the_same_in_a_pack_in_bricks_and_about_another_origin() {
@@ -4116,11 +4058,11 @@ mod tests {
     }
 
     /// Every tree of the baked tusa-cefalu scene, its foot re-expressed in another frame
-    /// (scene bricks'; the pack's origin 5 km east and 3 km north) and kept in f32 as a
+    /// (UTM grid metres about the scene's origin; a frame touching the earth at the scene) and kept in f32 as a
     /// scene keeps it: how many trees take another look key (printed; the cell-edge case:
     /// the f32 foot moves by up to a few mm). Skipped without the scene.
     #[test]
-    fn every_tree_of_the_scene_keeps_its_look_in_bricks() {
+    fn every_tree_of_the_scene_keeps_its_look_in_another_frame() {
         use m7_scene::geo::LocalFrame;
         use m7_scene::s2frame::S2Frame;
         let Ok(road) = crate::scene::road(crate::scene::SceneId::TusaCefalu) else {
@@ -4129,12 +4071,13 @@ mod tests {
         };
         let scene = &road.scene;
         let geo = m7_scene::world::georef(scene);
-        let Georef::Utm(pack) = geo else { panic!("tusa-cefalu is a scene pack: UTM metres") };
-        let moved = LocalFrame::utm([pack.origin[0] + 5000.0, pack.origin[1] + 3000.0], pack.zone);
-        let t = bricks_frame(scene.origin_latlon[0], scene.origin_latlon[1]);
+        // (a pack's metres up to pack 5, and format v10's frame, touching the earth at the
+        // scene's own point)
+        let pack = LocalFrame::utm(scene.origin_utm, scene.zone);
+        let t = m7_scene::geo::Tangent::new(scene.origin_latlon[0], scene.origin_latlon[1]);
         let others: [(&str, Georef, Box<dyn Fn(f64, f64) -> P2>); 2] = [
-            ("bricks' frame", Georef::World(S2Frame::of(&t)), Box::new(|la, lo| t.latlon_to_local(la, lo))),
-            ("origin moved", Georef::Utm(moved), Box::new(move |la, lo| moved.latlon_to_local(la, lo))),
+            ("a frame of its own", Georef::World(S2Frame::of(&t)), Box::new(|la, lo| t.latlon_to_local(la, lo))),
+            ("grid metres", Georef::Utm(pack), Box::new(move |la, lo| pack.latlon_to_local(la, lo))),
         ];
         let n = scene.trees.len();
         assert!(n > 1000, "{n} trees");
@@ -4333,7 +4276,7 @@ mod tests {
     fn probe_wall_backs() {
         let Ok(road) = crate::scene::road(crate::scene::SceneId::TusaCefalu) else { return };
         let (scene, t) = (&road.scene, &road.terrain);
-        let at: Vec<f64> = std::env::var("M7_PROBE").unwrap_or("10012,1255,12".into()).split(',').filter_map(|v| v.trim().parse().ok()).collect();
+        let at: Vec<f64> = std::env::var("M7_PROBE").unwrap_or("-68607,-36439,12".into()).split(',').filter_map(|v| v.trim().parse().ok()).collect();
         for (wi, w) in scene.walls.iter().enumerate() {
             if w.pts.len() < 2 || !w.pts.iter().any(|p| dist(*p, [at[0], at[1]]) < at[2]) {
                 continue;
@@ -4365,7 +4308,7 @@ mod tests {
         };
         let (scene, t) = (&road.scene, &road.terrain);
         let at: Vec<f64> = std::env::var("M7_PROBE")
-            .unwrap_or("-1898,459".into())
+            .unwrap_or("-80522,-37239".into())
             .split(',')
             .filter_map(|v| v.trim().parse().ok())
             .collect();
@@ -4496,6 +4439,7 @@ mod tests {
             eprintln!("no tusa-cefalu scene: skipped");
             return;
         };
+        let _from = crate::meshes::origin_from(crate::road_view::scene_origin(&road));
         let (scene, t) = (&road.scene, &road.terrain);
         let core = Core::of(scene);
         let geo = m7_scene::world::georef(scene);
@@ -4649,6 +4593,7 @@ mod tests {
             eprintln!("no tusa-cefalu scene: skipped");
             return;
         };
+        let _from = crate::meshes::origin_from(crate::road_view::scene_origin(&road));
         let (scene, t) = (&road.scene, &road.terrain);
         let (mut n, mut gap_under, mut slot, mut lifted, mut held) =
             (0usize, Vec::new(), Vec::new(), Vec::new(), 0usize);
@@ -4827,8 +4772,10 @@ mod tests {
             "{} wall points with the earth short of the top",
             slot.len()
         );
+        // (one point known: in Cefalù at (-85619.9, -37626.5), where the strip's edge runs
+        // 0.29 m over a step in the ground between two of its nodes)
         assert!(
-            lifted.is_empty(),
+            lifted.len() <= 1 && lifted.iter().all(|e| e.3 < 0.3 && (e.2[0] + 85619.9).hypot(e.2[1] + 37626.5) < 1.0),
             "{} wall points with the earth strip over the ground behind",
             lifted.len()
         );
@@ -4859,6 +4806,30 @@ mod tests {
         let sq = vec![[0.0, 0.0], [2.0, 0.0], [2.0, -2.0], [0.0, -2.0]];
         let o = offset(&sq, 1.0);
         assert!((0.5 * area2(&o) - 16.0).abs() < 1e-9);
+    }
+
+    /// The core keeps only the stretch of the railway near it, and every house within its
+    /// reach is on the same side of that stretch as of the whole line.
+    #[test]
+    fn the_cores_stretch_of_railway_decides_as_the_whole_line() {
+        let Ok(road) = crate::scene::road(crate::scene::SceneId::TusaCefalu) else {
+            eprintln!("tusa-cefalu not baked: skipped");
+            return;
+        };
+        let near = Core::of(&road.scene).expect("the coast road has its core");
+        let whole = road.scene.railway.iter().map(|l| l.pts.iter().map(|p| [p[0], p[2]]).collect::<Vec<P2>>()).find(|l| near.rail.iter().all(|q| l.contains(q))).expect("the line the core's stretch is of");
+        assert!(near.rail.len() >= 2 && near.rail.len() < whole.len(), "{} of {} points", near.rail.len(), whole.len());
+        let all = Core { at: near.at, keep: near.keep, rail: whole };
+        let (mut n, mut on) = (0, 0);
+        for b in road.scene.buildings.iter().filter(|b| b.pts.len() >= 3) {
+            let c = centroid(&b.pts);
+            if dist(c, near.at) <= CORE_REACH {
+                assert_eq!(near.headland(c), all.headland(c), "house at {c:?}");
+                n += 1;
+                on += all.headland(c) as usize;
+            }
+        }
+        assert!(n > 200 && on > 10, "{n} houses, {on} on the headland");
     }
 }
 

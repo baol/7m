@@ -272,8 +272,8 @@ harbour jetty; dry-stone terrace walls are found on the hillside in the lidar gr
 surfaces and patch kerbs, v7 the squares paved in setts (a game that reads only up to v6
 refuses a v7 file), v8 the lakes and ground above 605 m (see [The Busa](#the-busa-in-the-making)),
 v9 the drawing rules the scene was baked for (`Scene::drawing`: the baker writes the scene's
-`Spec::drawing`, `DRAWING_TOWN` for the coast road and 0 for the Busa; the game draws a scene of `DRAWING_TOWN` with the Cefalù town work's
-look, `scene::town_look`, and reads a v8 file or older as drawn before it, so scene pack 3
+`Spec::drawing`, `DRAWING_TOWN` for every scene since scene pack 6; the game draws a
+scene of `DRAWING_TOWN` with the Cefalù town work's look, `scene::town_look`, and reads a v8 file or older as drawn before it, so scene pack 3
 keeps its look); the game still reads v3 files, and `m7-bake --info` prints the rules.
 
 Status for `tusa-cefalu` (Castel di Tusa, 39 streets, 5.5 km): the bake is
@@ -489,15 +489,13 @@ what the signs of a baked scene stand on.
 - The rivers are still drawn as dry gravel beds, the Sarca included: under the lake
   road's bridge at Torbole it is a wide pale strip where the river should be.
 - The look is the Sicilian one: ground colours, trees and house colours are not adapted.
-- In the `busa` scene only Riva's centre has drivable streets; the world's Busa adds
-  Arco's (below). The streets of Torbole and Nago and the other numbered roads (the SS240 beyond Nago, the SS421 to Tenno, the SS249 down the east
+- Riva's and Arco's centres have drivable streets (below). The streets of Torbole and Nago and the other numbered roads (the SS240 beyond Nago, the SS421 to Tenno, the SS249 down the east
   shore and Via Linfano to Arco) are not built beyond 260 m from the route and the arms.
 - The walls: OSM maps many walls here (9,500 retaining and 3,800 free ones in the window);
   how they look along the roads has not been checked.
 - No parking rows, no hand-placed features, no village drives, no frame-rate figure.
 
-**Arco's centre, in the world's Busa only** (`spec::BUSA_WORLD`; the `busa` scene of the
-scene pack is the published one, byte for byte). Arco's area is a drawn outline
+**Arco's centre.** Arco's area is a drawn outline
 (`ARCO_OUTLINE`): the old town under the castle hill, the streets round it to the ring road,
 the river and the gate, and a strip along the road over the bridge to 200 m short of the
 route's roundabout, so that the route's 260 m reach meets it (the centre lies 500 to 700 m
@@ -519,7 +517,7 @@ from the bypass). Two switches of the area (`spec::Area`), by the owner's choice
   footprints trimmed (1,706 m2 of floor), none in pieces, none left out; 78 barrier lines
   cut (465 m). This departs from the map on purpose; the bake reports it.
 
-The world's bake has 242 street ribbons (15.8 km; the `busa` scene 106, 6.9 km). The street
+The bake has 242 street ribbons (15.8 km; with Riva's centre alone 106, 6.9 km). The street
 drives (`village_near_a_place_every_street_both_ways`, every street within 800 m of the
 place, both ways, on the world's bake) are 247 of 260 clean (21 December 2026). The 13 that
 are not fall into five situations, open:
@@ -631,7 +629,8 @@ map gives none for, `wall_heights`, and the OSM buildings a landmark stands for,
 report) are plain text in
 `crates/m7-scene/features/<scene>.ron`, one file per scene, read at bake time. Each entry
 is commented; the header says which coordinates each list uses (UTM for the digitised
-outlines, scene metres `x,z` for the rest, the same as `--at`). A bad entry stops the bake
+outlines, UTM grid metres about the scene's origin for the rest: the metres of the packs
+up to pack 5, which the bake carries into the scene's own). A bad entry stops the bake
 with the file, line and field, for example
 
 ```text
@@ -656,10 +655,10 @@ streets still follow the footprint: the landmark stands there.
 The full Tusa - Cefalu bake takes over a minute, so to try an edit bake only a region:
 
 ```sh
-# the village of Castel di Tusa (x 9450..11000, z 950..1750) in a few seconds
+# the village of Castel di Tusa in a few seconds
 cargo run --release -p m7-scene --bin m7-bake -- --scene tusa-cefalu data/tusa-cefalu /tmp/scenes/ --region village
 # or any box X0,Z0,X1,Z1 in scene metres (written under the same name)
-cargo run --release -p m7-scene --bin m7-bake -- --scene tusa-cefalu data/tusa-cefalu /tmp/scenes/ --region 10400,1200,10900,1500
+cargo run --release -p m7-scene --bin m7-bake -- --scene tusa-cefalu data/tusa-cefalu /tmp/scenes/ --region -68219,-36494,-67718,-36193
 ```
 
 This writes `tusa-village.m7scene` (and its parking rows, `tusa-village.parking.json`)
@@ -670,7 +669,7 @@ props); the far field is cut down to the box plus 400 m, and side roads leaving 
 its edge. Then look at it without opening a window:
 
 ```sh
-echo "/tmp/seafront.png 10600,1338,0,free look 10650,7,1325,10560,0,1345" > /tmp/shots.txt
+echo "/tmp/seafront.png -68019,-36356,0,free look -67969,7,-36369,-68059,0,-36349" > /tmp/shots.txt
 M7_SCENES=/tmp/scenes ./target/release/7m --scene tusa-village --shots /tmp/shots.txt
 ```
 

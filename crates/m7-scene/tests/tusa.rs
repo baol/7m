@@ -139,6 +139,10 @@ fn junction_patches_are_continuous() {
         .map(|i| i.pts.iter().fold([f64::INFINITY, f64::NEG_INFINITY, f64::INFINITY, f64::NEG_INFINITY], |b, p| [b[0].min(p[0] - 0.5), b[1].max(p[0] + 0.5), b[2].min(p[1] - 0.5), b[3].max(p[1] + 0.5)]))
         .collect();
     let near_kerb = |p: [f64; 2]| kerbs.iter().any(|b| p[0] > b[0] && p[0] < b[1] && p[1] > b[2] && p[1] < b[3]);
+    // (and a street's raised pavement, whose end stands at a lane's edge: a kerb face too)
+    let near_kerb = |p: [f64; 2]| {
+        near_kerb(p) || [[0.1, 0.0], [-0.1, 0.0], [0.0, 0.1], [0.0, -0.1]].iter().any(|o| t.surface(p[0] + o[0], p[1] + o[1]).0 == m7_scene::Surface::Pavement)
+    };
     t.set_roughness(0.0);
     let (mut max_dh, mut at, mut n, mut bad) = (0.0f64, (0, 0.0), 0, 0);
     for ri in 1..t.road_count() {
@@ -648,7 +652,7 @@ fn physics_throughput_in_the_village() {
         }
         10_000.0 / t0.elapsed().as_secs_f64()
     };
-    for (name, p) in [("Via Nazario Sauro", [10150.0, 1352.0]), ("junction by the underpass", [9922.0, 1244.0]), ("Via Castello (setts)", [9918.0, 1218.0]), ("Via Stazione junction", [10034.0, 1293.0])] {
+    for (name, p) in [("Via Nazario Sauro", [-68468.9, -36341.9]), ("junction by the underpass", [-68697.0, -36450.0]), ("Via Castello (setts)", [-68701.0, -36476.0]), ("Via Stazione junction", [-68584.9, -36400.9])] {
         let r = (0..2).map(|_| rate_at(p)).fold(0.0, f64::max);
         println!("physics in the village at {name}: {r:.0} steps/s");
         assert!(!std::env::var_os("M7_PERF_ASSERT").is_some() || r > 5000.0, "{r} steps/s at {name}");
@@ -1059,10 +1063,10 @@ fn rail_profile_is_smooth_and_on_formation() {
 /// zone, and why: (x, z) near the crossing, the reason. The structures there still keep
 /// out of the clear zone's plan.
 const LOW_CROSSINGS: &[([f64; 2], &str)] = &[
-    ([-6942.0, -245.0], "SS113 under the coast line at s 7119: the track's formation is 4.1 m over the road (the 1.2 % profile cannot rise 2 m here); the thinnest plate girder deck the game draws (0.6 m slab, 1.2 m girders) leaves 2.2 m"),
-    ([10688.0, 1400.0], "Via San Giovanni Bosco: the real underpass is about 2.6 m high (the lidar under the deck)"),
-    ([10688.0, 1393.0], "Via San Giovanni Bosco, the second track's deck: about 3.1 m (the lidar under the deck)"),
-    ([10011.0, 1255.0], "Via Cesare Battisti: signed 2.8 m (OSM maxheight), about 3 m in the lidar"),
+    ([-85568.6, -37944.8], "SS113 under the coast line at s 7119: the track's formation is 4.1 m over the road (the 1.2 % profile cannot rise 2 m here); the thinnest plate girder deck the game draws (0.6 m slab, 1.2 m girders) leaves 2.2 m"),
+    ([-67930.7, -36293.7], "Via San Giovanni Bosco: the real underpass is about 2.6 m high (the lidar under the deck)"),
+    ([-67930.7, -36300.7], "Via San Giovanni Bosco, the second track's deck: about 3.1 m (the lidar under the deck)"),
+    ([-68607.9, -36439.0], "Via Cesare Battisti: signed 2.8 m (OSM maxheight), about 3 m in the lidar"),
 ];
 
 /// Least headroom over a road's clear zone under a railway bridge [m].
@@ -1731,7 +1735,7 @@ fn one_way_ribbons_run_with_the_traffic() {
         eprintln!("{} has no map data: one-way check skipped", dir.display());
         return;
     }
-    let frame = m7_scene::geo::LocalFrame::utm(scene.origin_utm, scene.zone);
+    let frame = m7_scene::geo::LocalFrame::of_tangent(m7_scene::geo::Tangent::cells(scene.origin_latlon[0], scene.origin_latlon[1]), scene.zone);
     let ways = m7_scene::bake::input::read_osm(&dir, &frame).expect("the map");
     let mut checked = 0;
     let mut wrong = Vec::new();

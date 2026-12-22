@@ -174,14 +174,14 @@ impl Sizes {
 }
 
 /// `--bake-world FILE --world-format v11`: the area baked in `file` (with its ground as
-/// measured beside it, `FILE.heights`, written by `m7-bake --world AREA --world-format v11`) as bricks into
+/// measured beside it, `FILE.heights`, written by `m7-bake --scene NAME`) as bricks into
 /// `out/v11/`. A folder that holds bricks already takes these beside them: every border with
 /// a brick there that this bake does not make is measured and reported (`borders`), never
 /// stopping the bake; then the objects, the lists (this bake's rows win) and the index.
 pub fn bake(file: &str, out: &str) -> Result<String, String> {
     let (road, f, _) = world_bake::load_area(Path::new(file))?;
     let hfile = Path::new(file).with_extension("heights");
-    let heights = Scene::load(&hfile).map_err(|e| format!("{}: {e} (bake the area again with m7-bake --world AREA --world-format v11: it writes the ground as measured beside it)", hfile.display()))?;
+    let heights = Scene::load(&hfile).map_err(|e| format!("{}: {e} (bake the area again with m7-bake --scene NAME: it writes the ground as measured beside it)", hfile.display()))?;
     if heights.world.frame != road.scene.world.frame {
         return Err(format!("{}: not of {file}'s frame", hfile.display()));
     }
@@ -202,7 +202,7 @@ pub fn bake_road(road: &RoadScene, heights: &Scene, f: &S2Frame, root: &Path, se
     // (the bricks' frame is the level-5 cell's, from its centre: a scene of format v10, in a
     // frame of its own, is baked again for them)
     if !world_bake::in_cell_frame(&f) {
-        return Err("the scene is baked in a frame of its own (format v10): bake it again with m7-bake --world AREA --world-format v11".into());
+        return Err("the scene is baked in a frame of its own (format v10): bake it again with m7-bake --scene NAME".into());
     }
     let published = if is_bricks(&root) { Some(Bricks::open_uncached(&root)?) } else { None };
     // (one frame per level-5 cell: a folder in another frame is not added to)
@@ -391,7 +391,7 @@ pub fn bake_road(road: &RoadScene, heights: &Scene, f: &S2Frame, root: &Path, se
 /// `world::road_keys`): the map within `BRICK_MARGIN` of cell `c` and the ground within
 /// `BRICK_GROUND_MARGIN`, its roads named by their own numbers, nothing of the scene it
 /// was cut from as a whole (no title or start); its look (`Look::of`); and the parked
-/// vehicles it places (`parking::place_local`), those whose centre lies in its cell.
+/// vehicles it places (`parking::place`), those whose centre lies in its cell.
 pub(crate) fn brick_cut(road: &RoadScene, keys: &[u32], f: &S2Frame, c: Cell) -> (Scene, crate::scenery_view::Look, Vec<crate::parking::Parked>) {
     let whole = &road.scene;
     let mut cut = world::cut_in(whole, c, "", 0, BRICK_MARGIN, BRICK_GROUND_MARGIN);
@@ -399,47 +399,9 @@ pub(crate) fn brick_cut(road: &RoadScene, keys: &[u32], f: &S2Frame, c: Cell) ->
     world::keyed_pieces(&mut cut, keys);
     cut.title = String::new();
     cut.start = [0.0; 3];
-    let own = crate::parking::place_local(&cut, &whole.name, |p| f.cell(p.c[0], p.c[1], BRICK_LEVEL) == c);
+    let mut own = crate::parking::place(&cut, &SceneTerrain::new(&cut), &crate::parking::rows(whole));
+    own.retain(|p| f.cell(p.c[0], p.c[1], BRICK_LEVEL) == c);
     (cut, look, own)
-}
-
-/// `road`'s scene numbered and placed as its bricks number and place it, with the look it
-/// is drawn with: its roads as whole pieces named by their own numbers
-/// (`world::keyed_whole`), the parked vehicles its bricks place (`bricks_parked`, given to
-/// `parking::preset`), its look of own numbers (`Look::whole`). What the reference bake
-/// (`--bake-world --numbers local`) draws and feels.
-pub(crate) fn numbered(road: &RoadScene, f: &S2Frame) -> (RoadScene, crate::scenery_view::Look) {
-    let parked = bricks_parked(road, f);
-    let mut scene = road.scene.clone();
-    world::keyed_whole(&mut scene);
-    let terrain = Arc::new(SceneTerrain::new(&scene));
-    let r = RoadScene { scene, terrain, path: road.path.clone(), modified: None, file: road.file };
-    crate::parking::preset(&r, parked);
-    let look = crate::scenery_view::Look::whole(&r.scene);
-    (r, look)
-}
-
-/// The parked vehicles every brick of `road`'s scene places (`brick_cut`), all together.
-pub(crate) fn bricks_parked(road: &RoadScene, f: &S2Frame) -> Vec<crate::parking::Parked> {
-    crate::parking::load_rows(road);
-    let keys = world::road_keys(&road.scene);
-    let cells = brick_cells(road, f);
-    let next = AtomicUsize::new(0);
-    let all: Mutex<Vec<(Cell, Vec<crate::parking::Parked>)>> = Mutex::new(Vec::new());
-    let threads = std::thread::available_parallelism().map_or(4, |n| n.get()).clamp(1, 16);
-    std::thread::scope(|s| {
-        for _ in 0..threads {
-            s.spawn(|| loop {
-                let n = next.fetch_add(1, Ordering::Relaxed);
-                let Some(&c) = cells.get(n) else { break };
-                let own = brick_cut(road, &keys, f, c).2;
-                all.lock().unwrap().push((c, own));
-            });
-        }
-    });
-    let mut all = all.into_inner().unwrap();
-    all.sort_by_key(|a| a.0);
-    all.into_iter().flat_map(|a| a.1).collect()
 }
 
 /// A brick's object in the map's set: the cut without its ground's heights and its coarse
@@ -462,7 +424,7 @@ fn brick_of(c: Cell, mut cut: Scene, carve: &IntLattice, over: &bricks::Override
 
 /// The parked vehicles of a brick as its pictures draw them (kind, colour, footprint
 /// centre and heading, position and rotation as the brick placed them,
-/// `parking::place_local`).
+/// `parking::place`).
 fn park_bytes<'a>(list: impl Iterator<Item = &'a crate::parking::Parked>) -> Vec<u8> {
     let mut b = Vec::new();
     for p in list {
@@ -1063,9 +1025,7 @@ impl Bricks {
             let t2 = t.elapsed().as_secs_f64();
             // (the parked vehicles as the brick's bake placed them, not placed again)
             crate::parking::preset(&road, full.parked.clone());
-            let mut look = full.look.clone();
-            look.roads = road.scene.world.roads.iter().map(|p| (p.id, p.first, p.s0, p.s1)).collect();
-            let look = Arc::new(look);
+            let look = Arc::new(full.look.clone());
             let sh = crate::scenery_view::with_look(Some(look.clone()), || road_view::with_low(low, || road_view::shared(&road.terrain, &road.scene)));
             let t3 = t.elapsed().as_secs_f64();
             let mut st = STAGES.lock().unwrap();
@@ -1522,13 +1482,53 @@ mod tests {
     use super::*;
 
     /// The coast road baked in the world frame with its ground as measured, if at hand
-    /// (`$M7_SCENES/world-tusa-cefalu.m7scene` and `.heights`).
+    /// (`$M7_SCENES/tusa-cefalu.m7scene` and `.heights`).
     pub(super) fn area() -> Option<(RoadScene, Scene, S2Frame, u8)> {
         let dir = std::env::var("M7_SCENES").ok()?;
-        let file = Path::new(&dir).join("world-tusa-cefalu.m7scene");
+        let file = Path::new(&dir).join("tusa-cefalu.m7scene");
         let heights = Scene::load(&file.with_extension("heights")).ok()?;
         let (road, f, face) = world_bake::load_area(&file).ok()?;
         Some((road, heights, f, face))
+    }
+
+    /// The parked vehicles every brick of a scene places from its own cut are the ones the
+    /// scene places in one pass, kind, colour and place (each choice looks less than the 32 m
+    /// a brick sees past its cell, `BRICK_MARGIN`). Prints both counts and every
+    /// vehicle only one of them has, with its distance from the nearest brick's edge.
+    #[test]
+    fn vehicles_brick_by_brick_are_the_scenes() {
+        for id in [crate::scene::SceneId::TusaCefalu, crate::scene::SceneId::Busa] {
+            let Ok(road) = crate::scene::road(id) else {
+                eprintln!("{} not baked: skipped", id.key());
+                continue;
+            };
+            let f = world::s2frame(&road.scene).expect("a scene in its bricks' frame");
+            let keys = world::road_keys(&road.scene);
+            let whole = crate::parking::for_road(&road);
+            let cells = brick_cells(&road, &f);
+            let apart: Vec<crate::parking::Parked> = cells.iter().flat_map(|&c| brick_cut(&road, &keys, &f, c).2).collect();
+            let same = |a: &crate::parking::Parked, b: &crate::parking::Parked| {
+                a.kind == b.kind && a.colour == b.colour && (a.c[0] - b.c[0]).hypot(a.c[1] - b.c[1]) < 0.01 && (a.yaw - b.yaw).abs() < 1e-3
+            };
+            // How far a place lies from the next brick (to 1 m, up to 100 m).
+            let edge = |p: [f64; 2]| {
+                let c = f.cell(p[0], p[1], BRICK_LEVEL);
+                (1..100).find(|&r| (0..16).any(|k| {
+                    let (s, q) = (k as f64 * std::f64::consts::TAU / 16.0).sin_cos();
+                    f.cell(p[0] + r as f64 * q, p[1] + r as f64 * s, BRICK_LEVEL) != c
+                }))
+            };
+            let near = whole.iter().filter(|p| edge(p.c).is_some_and(|r| r <= 32)).count();
+            let mut odd = 0;
+            for (what, a, b) in [("only in the scene", &whole[..], &apart[..]), ("only in its brick", &apart[..], &whole[..])] {
+                for p in a.iter().filter(|p| !b.iter().any(|q| same(p, q))) {
+                    odd += 1;
+                    println!("{}: {what}: {} colour {} at {:.2},{:.2} heading {:.4}, {:?} m from an edge", id.key(), p.kind.name(), p.colour, p.c[0], p.c[1], p.yaw, edge(p.c));
+                }
+            }
+            println!("{}: {} vehicles in one pass, {} by {} bricks; {near} within 32 m of an edge; {odd} differ", id.key(), whole.len(), apart.len(), cells.len());
+            assert!(odd == 0, "{}: {odd} of {} vehicles differ", id.key(), whole.len());
+        }
     }
 
     fn scratch(name: &str) -> PathBuf {
@@ -1548,7 +1548,7 @@ mod tests {
     }
 
     /// A made-up world area of `size` metres square round `at` in the frame of `t` (a
-    /// level-5 cell's), laid out as `m7-bake --world --world-format v11` lays one out (grids from whole
+    /// level-5 cell's), laid out as `m7-bake --scene` lays one out (grids from whole
     /// multiples of `world::GRID_ANCHOR`): ground, far field, cover, panorama, with `trees`
     /// one every 500 m of the frame, and a road along the line through `road.0` in
     /// direction `road.1`, `road.2` metres either side of it at most (a sample every 2 m
@@ -1723,9 +1723,9 @@ mod tests {
     /// out 3 km away, the roads there up to 30 cm aside), as an edit from refined data
     /// would be. Prints each bake's report.
     #[test]
-    #[ignore = "needs world-tusa-cefalu.m7scene and .heights in $M7_SCENES; takes minutes"]
+    #[ignore = "needs tusa-cefalu.m7scene and .heights in $M7_SCENES; takes minutes"]
     fn borders_on_the_coast_road_measured() {
-        let (road, heights, f, _) = area().expect("world-tusa-cefalu.m7scene and .heights in $M7_SCENES");
+        let (road, heights, f, _) = area().expect("tusa-cefalu.m7scene and .heights in $M7_SCENES");
         let show = |name: &str, said: &str| {
             for l in said.lines().filter(|l| l.starts_with("borders") || l.starts_with("  ")) {
                 println!("{name}: {l}");
@@ -1783,9 +1783,12 @@ mod tests {
     /// both windows' ground, or beyond an edge both windows share. Prints the second bake's
     /// border report, each border marked by whether its band lies so ("inside") or not
     /// ("at a window's edge"), and on each inside border the trees and the viaducts and
-    /// portals held on one side only.
+    /// portals held on one side only. Fails unless every brick of the second 1 km or more
+    /// inside both windows (or up to an edge they share, cut alike in both), baked on its own
+    /// into a second folder (`M7_WINDOW_OUT` with `-alone` after its name, emptied first), is the first's to the byte: its map and its heights. (The coarse
+    /// cells are not compared: they reach past a window's edge.)
     #[test]
-    #[ignore = "needs two windows of one scene baked with m7-bake --world AREA --world-format v11 ($M7_WINDOW_A, $M7_WINDOW_B, $M7_WINDOW_OUT)"]
+    #[ignore = "needs two windows of one scene baked with m7-bake --scene NAME ($M7_WINDOW_A, $M7_WINDOW_B, $M7_WINDOW_OUT)"]
     fn two_windows_measured() {
         let var = |k: &str| PathBuf::from(std::env::var(k).unwrap_or_else(|_| panic!("${k}")));
         let load = |file: PathBuf| {
@@ -1844,6 +1847,29 @@ mod tests {
         assert!(cells.iter().any(|&c| c.neighbours().into_iter().flatten().any(|n| of_a(&n) && inside(c, n))), "no brick of B beside one of A with its band inside both windows");
         println!("WINDOW B bricks: {}", cells.iter().map(|c| c.token()).collect::<Vec<_>>().join(" "));
         let said = bake_road(&b, &hb, &fb, &out, Some(&cells)).unwrap();
+        // The second's bricks 1 km or more inside both windows (or up to an edge they share)
+        // are the first's to the byte. (Baked into a folder of their own: beside the first's
+        // they would take their neighbours' parked vehicles from it.)
+        let alone = out.with_file_name(format!("{}-alone", out.file_name().unwrap().to_string_lossy()));
+        let _ = std::fs::remove_dir_all(&alone);
+        bake_road(&b, &hb, &fb, &alone, None).unwrap();
+        let after = Bricks::open_uncached(&alone).unwrap();
+        let (mut deep, mut apart) = (0, Vec::new());
+        for c in brick_cells(&b, &fb) {
+            let bb = world::grow(fb.bbox(c), 1000.0);
+            let within = |e: [f64; 4], k: usize| if k % 2 == 0 { bb[k] >= e[k] } else { bb[k] <= e[k] };
+            if !(0..4).all(|k| (ea[k] - eb[k]).abs() <= 4.0 * ga.cell || (within(ea, k) && within(eb, k))) {
+                continue;
+            }
+            deep += 1;
+            for kind in [BKind::Brick, BKind::Heights] {
+                let (x, y) = (published.rows.get(&(c.id(), kind)), after.rows.get(&(c.id(), kind)));
+                if x != y {
+                    apart.push(format!("{} {}", c.token(), kind.name()));
+                }
+            }
+        }
+        println!("WINDOW {deep} bricks 1 km or more inside both windows, not the same bytes: {apart:?}");
         let pairs: Vec<(Cell, Cell)> = cells.iter().flat_map(|&c| c.neighbours().into_iter().flatten().filter(|n| of_a(n)).map(move |n| (c, n))).collect();
         for l in said.lines().filter(|l| l.starts_with("borders") || l.starts_with("  ") && l.contains("beside") || l.starts_with("border-json")) {
             let mark = pairs.iter().find(|(c, n)| l.contains(&c.token()) && l.contains(&n.token())).map_or("", |&(c, n)| if inside(c, n) { "[inside] " } else { "[at a window's edge] " });
@@ -1874,6 +1900,7 @@ mod tests {
             let (sx, sy) = (scenery(&x), scenery(&y));
             println!("WINDOW SCENERY {} beside {}: {} and {} in the overlap; B only: {}; A only: {}", c.token(), n.token(), sx.len(), sy.len(), only(&sx, &sy), only(&sy, &sx));
         }
+        assert!(deep > 0 && apart.is_empty(), "{deep} bricks deep inside both windows, {apart:?} not the same");
     }
 
     /// `area` with its ground (as built and as measured, `heights`) and its roads `dy` higher.
@@ -2200,7 +2227,9 @@ mod tests {
             for s in &mut scene.roads[0].samples {
                 s.surf = kind;
             }
-            let ends = [scene.roads[0].samples[0].s, scene.roads[0].samples.last().unwrap().s];
+            // (a piece of a longer street, its first sample the whole street's `first`)
+            scene.world.roads = world::whole_pieces(&scene);
+            scene.world.roads[0] = m7_scene::format::RoadPiece { id: 7, first, ..scene.world.roads[0] };
             let across = |x: f64, z: f64| (z - qa[1]) * dir[0] - (x - qa[0]) * dir[1];
             let nodes = || (0..n * n).map(|k| (x0 + (k % n) as f64 * cell, z0 + (k / n) as f64 * cell));
             let h = nodes().map(|(x, z)| made_up_height(x, z) as f32).collect();
@@ -2210,11 +2239,8 @@ mod tests {
             let terrain = Arc::new(SceneTerrain::new(&scene));
             let road = RoadScene { scene, terrain, path: PathBuf::new(), modified: None, file: Default::default() };
             let tile = f.cell(qa[0], qa[1], TILE_LEVEL);
-            let look = Arc::new(crate::scenery_view::Look { roads: vec![(7, first, ends[0], ends[1])], ..Default::default() });
-            let pics = crate::scenery_view::with_look(Some(look), || {
-                let sh = road_view::with_low(low, || road_view::shared(&road.terrain, &road.scene));
-                brick_pictures(&road, &sh, &f, tile.face, tile, low)
-            });
+            let sh = road_view::with_low(low, || road_view::shared(&road.terrain, &road.scene));
+            let pics = brick_pictures(&road, &sh, &f, tile.face, tile, low);
             let tris: Vec<([[f64; 3]; 3], [u8; 4])> = pics
                 .values()
                 .flat_map(|o| o.parts.iter().map(move |p| (o.reference, p)))
@@ -2363,7 +2389,7 @@ mod tests {
         let parked = bricks.full(b).unwrap().parked.clone();
         assert!(!parked.is_empty(), "no vehicle at the street's kerbs");
         assert!(parked.iter().all(|p| f.cell(p.c[0], p.c[1], BRICK_LEVEL) == b), "a vehicle of another brick");
-        assert_eq!(bricks_parked(&road, &f).iter().filter(|p| f.cell(p.c[0], p.c[1], BRICK_LEVEL) == b).map(|p| (p.c, p.kind)).collect::<Vec<_>>(), parked.iter().map(|p| (p.c, p.kind)).collect::<Vec<_>>(), "placed again: other vehicles");
+        assert_eq!(crate::parking::for_road(&road).iter().filter(|p| f.cell(p.c[0], p.c[1], BRICK_LEVEL) == b).map(|p| (p.c, p.kind)).collect::<Vec<_>>(), parked.iter().map(|p| (p.c, p.kind)).collect::<Vec<_>>(), "placed again: other vehicles");
         let car = parked.iter().find(|p| (p.c[0] - qa[0]).abs() < 300.0).unwrap_or(&parked[0]).clone();
         let (kind, c, rot) = (car.kind, car.c, car.rot);
         let tile = f.cell(c[0], c[1], TILE_LEVEL);
@@ -2729,9 +2755,9 @@ mod tests {
     /// pictures are the area's, for bricks spread over the road; the same bake twice gives
     /// the same objects.
     #[test]
-    #[ignore = "needs world-tusa-cefalu.m7scene and .heights in $M7_SCENES (the coast road baked with m7-bake --world tusa-cefalu --world-format v11); takes minutes"]
+    #[ignore = "needs tusa-cefalu.m7scene and .heights in $M7_SCENES (the coast road baked with m7-bake --scene tusa-cefalu); takes minutes"]
     fn bricks_read_back_and_draw_as_the_area() {
-        let (road, heights, f, face) = area().expect("world-tusa-cefalu.m7scene and .heights in $M7_SCENES");
+        let (road, heights, f, face) = area().expect("tusa-cefalu.m7scene and .heights in $M7_SCENES");
         let (a, b) = (scratch("a"), scratch("b"));
         bake_road(&road, &heights, &f, &a, None).unwrap();
         bake_road(&road, &heights, &f, &b, None).unwrap();
@@ -2740,13 +2766,10 @@ mod tests {
         assert!(other.is_empty(), "the same bake twice gives other objects: {other:?}");
         let bricks = Bricks::open_uncached(&a).unwrap();
         let cells = world::tile_cells(&road.scene);
-        // (the scene numbered as the bricks number it, its parked vehicles theirs)
         let keys = world::road_keys(&road.scene);
-        let (road, look) = numbered(&road, &f);
-        let look = Arc::new(look);
         let parked = crate::parking::for_road(&road);
-        let sh_low = crate::scenery_view::with_look(Some(look.clone()), || road_view::with_low(true, || road_view::shared(&road.terrain, &road.scene)));
-        let sh_full = crate::scenery_view::with_look(Some(look.clone()), || road_view::with_low(false, || road_view::shared(&road.terrain, &road.scene)));
+        let sh_low = road_view::with_low(true, || road_view::shared(&road.terrain, &road.scene));
+        let sh_full = road_view::with_low(false, || road_view::shared(&road.terrain, &road.scene));
         let sample = [cells[0], cells[cells.len() / 3], cells[cells.len() / 2], cells[cells.len() - 1]];
         for &c in sample.iter() {
             // (inside its brick a felt tile is the whole's cut; at the brick's edge, the cut of
@@ -2776,7 +2799,7 @@ mod tests {
         }
         for &c in sample.iter() {
             for (low, sh) in [(true, &sh_low), (false, &sh_full)] {
-                let from_area = crate::scenery_view::with_look(Some(look.clone()), || brick_pictures(&road, sh, &f, face, c, low));
+                let from_area = brick_pictures(&road, sh, &f, face, c, low);
                 let from_brick = bricks.build_chunks(c, low).unwrap();
                 // (the pieces deeper than `world::MARGIN` inside their brick: nearer its edge
                 // the brick holds only `BRICK_MARGIN` of what lies beyond)
@@ -2807,9 +2830,9 @@ mod tests {
     /// places), nothing coarse; and baked into the folder of the bake before, the borders
     /// with the bricks it does not make are measured.
     #[test]
-    #[ignore = "needs world-tusa-cefalu.m7scene and .heights in $M7_SCENES (the coast road baked with m7-bake --world tusa-cefalu --world-format v11); takes minutes"]
+    #[ignore = "needs tusa-cefalu.m7scene and .heights in $M7_SCENES (the coast road baked with m7-bake --scene tusa-cefalu); takes minutes"]
     fn an_edit_changes_only_the_bricks_round_it() {
-        let (road, heights, f, _) = area().expect("world-tusa-cefalu.m7scene and .heights in $M7_SCENES");
+        let (road, heights, f, _) = area().expect("tusa-cefalu.m7scene and .heights in $M7_SCENES");
         let a = scratch("edit-a");
         bake_road(&road, &heights, &f, &a, None).unwrap();
         let mut scene = road.scene.clone();

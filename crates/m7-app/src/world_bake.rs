@@ -815,13 +815,9 @@ fn cells_of(sums: &BTreeMap<(u32, u32), u64>, face: u8, level: u8) -> impl Itera
 /// (`out/v10/`, `m7_scene::world::version_folder`), which must not be there yet: one area a
 /// folder (`7m --merge-world` puts areas together).
 ///
-/// With `local` (`--numbers local`) everything is numbered and placed as the scene
-/// bricks number and place it (`world_bricks`): each building, tree and road by its own
-/// number (`world::building_key`, `world::tree_key`, `world::road_keys`), the roads drawn
-/// by the rules each brick follows (`scenery_view::local`), the parked vehicles those every
-/// brick places (`world_bricks::bricks_parked`). The reference `--check-bricks` compares
-/// a folder of bricks with.
-pub fn run(file: &str, out: &str, local: bool) -> Result<(), String> {
+/// Its roads are named by their own numbers (`world::road_keys`), as the scene bricks name
+/// them: it is the reference `--check-bricks` compares a folder of bricks with.
+pub fn run(file: &str, out: &str) -> Result<(), String> {
     let t0 = std::time::Instant::now();
     let base = std::path::Path::new(out);
     let vf = m7_scene::world::version_folder();
@@ -832,22 +828,7 @@ pub fn run(file: &str, out: &str, local: bool) -> Result<(), String> {
     let out = root.as_path();
     let bytes = std::fs::read(file).map_err(|e| format!("{file}: {e}"))?;
     let (road, f, face) = load_area(std::path::Path::new(file))?;
-    // (the whole look taken back however the bake ends, an error's early return too)
-    struct Unset;
-    impl Drop for Unset {
-        fn drop(&mut self) {
-            crate::scenery_view::set_whole_look(None);
-        }
-    }
-    let _unset = local.then_some(Unset);
-    let (road, keys) = if local {
-        let (r, look) = crate::world_bricks::numbered(&road, &f);
-        crate::scenery_view::set_whole_look(Some(Arc::new(look)));
-        let keys = m7_scene::world::road_keys(&r.scene);
-        (r, Some(keys))
-    } else {
-        (road, None)
-    };
+    let keys = m7_scene::world::road_keys(&road.scene);
     let whole = &road.scene;
     let area_name = whole.name.strip_prefix("world-").unwrap_or(&whole.name).to_string();
     let landmarks = whole.buildings.iter().filter(|b| b.roof == m7_scene::format::roof::PYRAMID || b.roof == m7_scene::format::roof::SCULPTURE).count() + whole.scenery.iter().filter(|s| s.kind == m7_scene::format::scenery::VIADUCT).count();
@@ -873,9 +854,7 @@ pub fn run(file: &str, out: &str, local: bool) -> Result<(), String> {
     let mut trep = Report::default();
     for &c in &tiles {
         let mut tile = m7_scene::world::cut(whole, c, &area_name, sum);
-        if let Some(k) = &keys {
-            m7_scene::world::keyed_pieces(&mut tile, k);
-        }
+        m7_scene::world::keyed_pieces(&mut tile, &keys);
         let bb = f.bbox(c);
         let m = m7_scene::world::MARGIN;
         tile.world.parked = parked

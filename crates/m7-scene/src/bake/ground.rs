@@ -54,22 +54,26 @@ pub fn coastline(ways: &[Way]) -> Vec<[P2; 2]> {
 
 /// Signed distance to the coastline: positive on the sea side (right of the way).
 pub fn sea_side(segs: &[[P2; 2]], p: P2) -> f64 {
-    let mut best = (f64::INFINITY, 0.0);
-    for s in segs {
-        let d = [s[1][0] - s[0][0], s[1][1] - s[0][1]];
-        let l2 = (d[0] * d[0] + d[1] * d[1]).max(1e-12);
-        let t = (((p[0] - s[0][0]) * d[0] + (p[1] - s[0][1]) * d[1]) / l2).clamp(0.0, 1.0);
-        let q = [s[0][0] + t * d[0], s[0][1] + t * d[1]];
-        let dist = line::dist(p, q);
-        if dist < best.0 - 1e-9 {
-            // Side: in the local frame (x east, z south) the 2-D cross product of the
-            // direction and (p - start) is positive to the right of the direction when
-            // looking down with north up (z grows downwards on the map).
-            let c = d[0] * (p[1] - s[0][1]) - d[1] * (p[0] - s[0][0]);
-            best = (dist, if c > 0.0 { dist } else { -dist });
+    // (distance, how far p lies to the right of that segment's line)
+    let mut best = (f64::INFINITY, 0.0f64);
+    for &s in segs {
+        let (dist, right) = (line::dist(super::index::closest(s[0], s[1], p).0, p), right_of(s, p));
+        if dist < best.0 - 1e-6 || (dist < best.0 + 1e-6 && right.abs() > best.1.abs()) {
+            best = (dist.min(best.0), right);
         }
     }
-    best.1
+    if best.1 > 0.0 { best.0 } else { -best.0 }
+}
+
+/// How far p lies to the right of the line through `s` (its direction's; the way's sea
+/// side), negative to the left: in the local frame (x east, z south) the 2-D cross product
+/// of the direction and (p - start) is positive to the right of the direction, looking down
+/// with north up. Nearest a corner of the coast both its segments are as near, and round a
+/// sharp one p may lie to the right of one and the left of the other: it is on the side of
+/// the one whose line it stands farther from, whatever order the ways are listed in.
+fn right_of(s: [P2; 2], p: P2) -> f64 {
+    let d = [s[1][0] - s[0][0], s[1][1] - s[0][1]];
+    (d[0] * (p[1] - s[0][1]) - d[1] * (p[0] - s[0][0])) / d[0].hypot(d[1]).max(1e-9)
 }
 
 /// [`sea_side`] through a segment index: exact within a radius, else the side only.
@@ -86,9 +90,11 @@ impl<'a> SeaSide<'a> {
     /// Signed distance (positive on the sea side) if the coast is within r.
     pub fn near(&self, p: P2, r: f64) -> Option<f64> {
         let h = self.index.nearest(p, r)?;
-        let s = self.segs[h.line];
-        let d = [s[1][0] - s[0][0], s[1][1] - s[0][1]];
-        let c = d[0] * (p[1] - s[0][1]) - d[1] * (p[0] - s[0][0]);
+        let c = if h.t > 0.0 && h.t < 1.0 {
+            right_of(self.segs[h.line], p)
+        } else {
+            self.index.as_near(p, &h).into_iter().map(|q| right_of(self.segs[q.0], p)).max_by(|a, b| a.abs().total_cmp(&b.abs())).unwrap_or(0.0)
+        };
         Some(if c > 0.0 { h.d } else { -h.d })
     }
 
@@ -1210,4 +1216,31 @@ pub fn shape_embankment(grid: &mut Grid, a: [f64; 3], b: [f64; 3]) -> (usize, f6
         }
     }
     (n, big)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Round a sharp point of the coast (a spit running east, the sea round it) the side is
+    /// the true one, and the same whichever way of the coast comes first in the list.
+    #[test]
+    fn a_sharp_points_side_is_the_same_in_any_order() {
+        // (land on the left of each way: out along the north shore from the east point, so
+        // the land lies between the two)
+        let (tip, a, b) = ([100.0, 0.0], [0.0, 10.0], [0.0, -10.0]);
+        let one = vec![[a, tip], [tip, b]];
+        let two = vec![[tip, b], [a, tip]];
+        for i in 0..60 {
+            for k in -20..=20 {
+                let p = [70.0 + i as f64, k as f64 + 0.37];
+                // in the spit: left of the tip and between the two shores
+                let land = p[0] < tip[0] && p[1].abs() < 10.0 * (tip[0] - p[0]) / 100.0;
+                for s in [&one, &two] {
+                    assert_eq!(sea_side(s, p) > 0.0, !land, "{p:?}");
+                    assert_eq!(SeaSide::new(s).near(p, 200.0).unwrap() > 0.0, !land, "{p:?}");
+                }
+            }
+        }
+    }
 }

@@ -14,16 +14,13 @@ use super::*;
 #[ignore]
 fn why_pictures_differ() {
     let (Some((road, _, f, face)), Ok(v10), Ok(v11)) = (area(), std::env::var("M7_DIAG_V10"), std::env::var("M7_DIAG_V11")) else {
-        eprintln!("needs $M7_SCENES/world-tusa-cefalu.m7scene, $M7_DIAG_V10 and $M7_DIAG_V11");
+        eprintln!("needs $M7_SCENES/tusa-cefalu.m7scene, $M7_DIAG_V10 and $M7_DIAG_V11");
         return;
     };
     let stored = Bricks::open_uncached(&resolve(&v11, bricks::FOLDER)).unwrap();
     let low = std::env::var("M7_DIAG_FULL").is_err();
-    // (the area numbered as its bricks number it: `$M7_DIAG_V10` is its reference bake,
-    // `--numbers local`)
+    // (`$M7_DIAG_V10` is the area's reference bake)
     let keys = world::road_keys(&road.scene);
-    let (road, wl) = numbered(&road, &f);
-    let wl = Arc::new(wl);
     let whole = &road.scene;
     let r10 = resolve(&v10, &world::version_folder());
     let mut tiles: Vec<(Cell, Vec<u64>)> = std::fs::read_dir(r10.join(TILE_LEVEL.to_string()))
@@ -43,7 +40,7 @@ fn why_pictures_differ() {
     // (a brick of margin `m` made ready to draw, as `Bricks::drawn` does)
     let made = |b: Cell, m: f64| -> (RoadScene, road_view::Shared, Arc<crate::scenery_view::Look>) {
         let mut cut = world::cut_in(whole, b, "", 0, m, m.max(BRICK_GROUND_MARGIN));
-        let mut look = crate::scenery_view::Look::of(whole, &mut cut);
+        let look = crate::scenery_view::Look::of(whole, &mut cut);
         world::keyed_pieces(&mut cut, &keys);
         let (g, gw) = world::tile_boxes(&f, b);
         cut.grid.far = world::mask_dense(&whole.grid.far, g);
@@ -54,14 +51,13 @@ fn why_pictures_differ() {
         let terrain = Arc::new(SceneTerrain::new(&cut));
         let r = RoadScene { scene: cut, terrain, path: PathBuf::new(), modified: None, file: Default::default() };
         crate::parking::preset(&r, parked);
-        look.roads = r.scene.world.roads.iter().map(|p| (p.id, p.first, p.s0, p.s1)).collect();
         let look = Arc::new(look);
         let sh = crate::scenery_view::with_look(Some(look.clone()), || road_view::with_low(low, || road_view::shared(&r.terrain, &r.scene)));
         (r, sh, look)
     };
     let g = if low { 0 } else { 1 };
     let margins = [BRICK_MARGIN, 128.0, 512.0, 2048.0];
-    let sh_whole = crate::scenery_view::with_look(Some(wl.clone()), || road_view::with_low(low, || road_view::shared(&road.terrain, &road.scene)));
+    let sh_whole = crate::scenery_view::with_look(None, || road_view::with_low(low, || road_view::shared(&road.terrain, &road.scene)));
     let mut by_brick: BTreeMap<Cell, Vec<&(Cell, Vec<u64>)>> = BTreeMap::new();
     for t in &tiles {
         by_brick.entry(t.0.parent(BRICK_LEVEL)).or_default().push(t);
@@ -98,7 +94,7 @@ fn why_pictures_differ() {
                 });
             }
             if !open.is_empty() {
-                let built = crate::scenery_view::with_look(Some(wl.clone()), || brick_pictures(&road, &sh_whole, &f, face, c, low));
+                let built = crate::scenery_view::with_look(None, || brick_pictures(&road, &sh_whole, &f, face, c, low));
                 for &(k, kc) in &open {
                     let w = want(k);
                     found.insert(k, if sums(&built, k, kc) == w { "the whole area only".into() } else { "not even the whole area".into() });
@@ -134,13 +130,11 @@ fn why_pictures_differ() {
 #[ignore]
 fn why_far_pictures_differ() {
     let (Some((road, _, f, face)), Ok(list)) = (area(), std::env::var("M7_DIAG_PIECES")) else {
-        eprintln!("needs $M7_SCENES/world-tusa-cefalu.m7scene and $M7_DIAG_PIECES");
+        eprintln!("needs $M7_SCENES/tusa-cefalu.m7scene and $M7_DIAG_PIECES");
         return;
     };
     let low = std::env::var("M7_DIAG_FULL").is_err();
     let keys = world::road_keys(&road.scene);
-    let (road, wl) = numbered(&road, &f);
-    let wl = Arc::new(wl);
     let whole = &road.scene;
     let pass = crate::parking::for_road(&road);
     let pieces: Vec<Cell> = list.split([',', ' ']).filter(|t| !t.is_empty()).map(|t| Cell::from_token(t).expect("a token")).collect();
@@ -169,7 +163,7 @@ fn why_far_pictures_differ() {
                 p.cut = if a > 0 { m7_scene::format::cut::FIRST } else { 0 } | if z + 1 < all.len() { m7_scene::format::cut::LAST } else { 0 };
             }
         }
-        let mut look = crate::scenery_view::Look::of(whole, &mut cut);
+        let look = crate::scenery_view::Look::of(whole, &mut cut);
         world::keyed_pieces(&mut cut, &keys);
         let (g, gw) = world::tile_boxes(&f, b);
         cut.grid.far = world::mask_dense(&whole.grid.far, g);
@@ -180,7 +174,6 @@ fn why_far_pictures_differ() {
         let terrain = Arc::new(SceneTerrain::new(&cut));
         let r = RoadScene { scene: cut, terrain, path: PathBuf::new(), modified: None, file: Default::default() };
         crate::parking::preset(&r, parked);
-        look.roads = r.scene.world.roads.iter().map(|p| (p.id, p.first, p.s0, p.s1)).collect();
         let look = Arc::new(look);
         let sh = crate::scenery_view::with_look(Some(look.clone()), || road_view::with_low(low, || road_view::shared(&r.terrain, &r.scene)));
         (r, sh, look)
@@ -202,11 +195,11 @@ fn why_far_pictures_differ() {
     };
     let kind = if low { Kind::ChunkLow } else { Kind::ChunkFull };
     let sum = |kc: Cell, o: world_bake::CellOut| world_bake::cell_object(&f, kc, kind, o).map_or(0, |(m, _)| MeshObject::checksum(&m.to_bytes()));
-    let sh_whole = crate::scenery_view::with_look(Some(wl.clone()), || road_view::with_low(low, || road_view::shared(&road.terrain, &road.scene)));
+    let sh_whole = crate::scenery_view::with_look(None, || road_view::with_low(low, || road_view::shared(&road.terrain, &road.scene)));
     let mut ready: BTreeMap<(Cell, String), (RoadScene, road_view::Shared, Arc<crate::scenery_view::Look>)> = BTreeMap::new();
     for kc in pieces {
         let b = kc.parent(BRICK_LEVEL);
-        let a = crate::scenery_view::with_look(Some(wl.clone()), || out_of(&road, &sh_whole, kc));
+        let a = crate::scenery_view::with_look(None, || out_of(&road, &sh_whole, kc));
         let mut line = format!("{}:", kc.token());
         for v in &variants {
             let (r, sh, look) = ready.entry((b, v.clone())).or_insert_with(|| made(b, v));
@@ -233,7 +226,7 @@ fn why_far_pictures_differ() {
                     }
                 }
             }
-            let same = sum(kc, crate::scenery_view::with_look(Some(look.clone()), || out_of(r, sh, kc))) == sum(kc, crate::scenery_view::with_look(Some(wl.clone()), || out_of(&road, &sh_whole, kc)));
+            let same = sum(kc, crate::scenery_view::with_look(Some(look.clone()), || out_of(r, sh, kc))) == sum(kc, crate::scenery_view::with_look(None, || out_of(&road, &sh_whole, kc)));
             line.push_str(&format!(" | {v}: {} [{}]", if same { "equal" } else { "differs" }, d.join(", ")));
         }
         println!("WHYFAR {line}");
@@ -247,7 +240,7 @@ fn why_far_pictures_differ() {
 #[ignore]
 fn why_walls_differ() {
     let (Some((road, _, f, _)), Ok(list)) = (area(), std::env::var("M7_DIAG_PIECES")) else {
-        eprintln!("needs $M7_SCENES/world-tusa-cefalu.m7scene and $M7_DIAG_PIECES");
+        eprintln!("needs $M7_SCENES/tusa-cefalu.m7scene and $M7_DIAG_PIECES");
         return;
     };
     let whole = &road.scene;

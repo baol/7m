@@ -376,21 +376,20 @@ pub fn road_keys(scene: &Scene) -> Vec<u32> {
     keys
 }
 
-/// Every road of `whole` as one piece numbered by its own number (`road_keys`), as a
-/// brick's road pieces are: the scene drawn and felt as scene bricks draw and feel it (the
-/// reference `--bake-world --numbers local` bakes).
-pub fn keyed_whole(whole: &mut Scene) {
-    let keys = road_keys(whole);
+/// Every road of a whole scene as one piece numbered by its own number (`road_keys`), as a
+/// brick's road pieces are: a scene kept in one file is drawn and felt by the numbers its
+/// bricks have (`SceneTerrain::piece`).
+pub fn whole_pieces(whole: &Scene) -> Vec<RoadPiece> {
     let form = |q: &crate::format::RoadSample| (q.hw[0] + q.verge.max(q.kerb[0])).max(q.hw[1] + q.verge.max(q.kerb[1]));
-    whole.world.roads = whole
+    whole
         .roads
         .iter()
-        .zip(&keys)
-        .map(|(r, &id)| {
+        .zip(road_keys(whole))
+        .map(|(r, id)| {
             let ss = &r.samples;
             RoadPiece { id, cut: 0, first: 0, s0: ss[0].s, s1: ss[ss.len() - 1].s, half: ss.iter().map(form).fold(0.0, f64::max), ds0: if ss.len() > 1 { ss[1].s - ss[0].s } else { 1.0 } }
         })
-        .collect();
+        .collect()
 }
 
 /// A cut's road pieces named by their roads' own numbers (`keys`, of the whole scene's
@@ -828,7 +827,7 @@ pub struct Comparison {
 /// every `step` m over the cell and points every `edge_step` m along its edges (each point
 /// taken by the cell the partition gives it). At each: the top height, the level and the
 /// ground (friction, soil) felt at four heights, the land cover, and the roads located
-/// there (by the whole road, segment, parameter, station, offset and distance beyond).
+/// there (by the road's own number, `road_keys`, segment, parameter, station, offset and distance beyond).
 /// Bit for bit.
 pub fn compare(whole: &SceneTerrain, tile_scene: &Scene, tile: &SceneTerrain, cell: Cell, step: f64, edge_step: f64) -> Comparison {
     use m7_physics::Terrain;
@@ -882,7 +881,7 @@ pub fn compare(whole: &SceneTerrain, tile_scene: &Scene, tile: &SceneTerrain, ce
             let (r, s) = map(h.road, h.seg);
             (r, s, h.t.to_bits(), h.s.to_bits(), h.d.to_bits(), h.beyond.to_bits())
         };
-        let mut ha: Vec<_> = whole.hits(x, z).iter().flatten().map(|h| key(h, &|r, s| (r, s))).collect();
+        let mut ha: Vec<_> = whole.hits(x, z).iter().flatten().map(|h| key(h, &|r, s| (whole.piece(r).id as usize, s))).collect();
         let mut hb: Vec<_> = tile.hits(x, z).iter().flatten().map(|h| key(h, &|r, s| (pieces[r].id as usize, s + pieces[r].first as usize))).collect();
         ha.sort();
         hb.sort();

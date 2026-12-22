@@ -2945,7 +2945,8 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   look, props 80 m, the rest 350 m). At `low` the worst view (`low_quality_budget`, the
   23 k of the far field and the car included) is 350 k in Cefalù on the released scenes
   (`scenes-3`) and 366-382 k in Cefalù's old town with its streets and the town work's
-  look (full bake of 2026-12-19: over the limit, open); the open road 150-250 k.
+  look (full bake of 2026-12-19, over the limit of then); the open road 150-250 k. Scene
+  pack 6's figures and today's limit are further down (`stream_tests::LOW_OVER`).
 - **Render scale.** The 3D camera draws into its own image (`camera::SceneView`) sized to
   the HUD camera's viewport, scaled down to the preset's pixel cap at the same aspect
   (`camera::view_size`); a full-size `ImageNode` under the Bevy UI shows it (linear
@@ -3108,10 +3109,19 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   `low` on such a chip. Along the route (`low_quality_budget`, scene pack 4) the worst view
   is then 448.1 k, at Castel di Tusa (s 27 026 towards Cefalù), with its street-parked
   cars: 1.9 k under the limit; the target is passed at km 26-27 (by up to 48 k) and km 3-4
-  (by up to 13 k). Views inside Cefalù's old town reach about 497 k at `low` (bench at
-  -10237.58,-2160.62), which that drive along the route does not pass: such a view is over the limit, and a
+  (by up to 13 k). Views inside Cefalù's old town reached about 497 k at `low` in scene pack 4 (bench at
+  -10237.58,-2160.62 of that pack), which that drive along the route does not pass: such a view is over the limit, and a
   `--bench` run there would fail; accepted for now (the HD 630's cost per triangle above
   puts those 47 k at about 0.1 ms), to be settled with the old town's own work.
+  Scene pack 6 (2026-12-22): four stretches of the main roads are over the limit and accepted
+  by name, each with its figure (`stream_tests::LOW_OVER`): by Cefalù s 3 468-3 498 (460.3 k),
+  s 3 819-3 809 (451.4 k) and s 3 857 (454.1 k), and the Busa's s 704-708 (463.7 k; 556.2 k at
+  worst on pack 5, which no test held to the limit; `low_quality_budget_busa` does now). A row
+  goes when its stretch keeps to the limit; all of them with the precise ground drawn as a
+  ring round the car. Every other street is counted by `low_over_limit_report` and not held:
+  3 399 of 31 202 views on the coast road's (3 416 of 31 170 on pack 5), 1 242 of 33 646 on the
+  Busa's, 1 001 of them in Arco's centre, which pack 5 has not (941 of 24 126). The worst are
+  629.9 k in Cefalù (667.7 k on pack 5) and 580.1 k in Arco's centre.
   Before, the target was 300 k and the limit 380 k (set earlier on 2026-12-19), an
   assumption: on an Intel
   i3-7100 (two cores) release 0.3.0's `low` view of 307 k triangles ran at 124 fps with a
@@ -3156,10 +3166,16 @@ per-scene input besides the data is `bake/spec.rs` (route number, extent: half l
 around the origin or two end points; start: the origin or a point and a direction;
 reach of the side roads).
 
-- **Frame.** ETRS89 / UTM 33N shifted to the scene origin: X = easting − E0 (east),
-  Y = height above sea level, Z = −(northing − N0) (south). Same handedness and axes as
-  the lot (X east, Z south). Grid convergence (≈ 0.5°) and the UTM scale factor are
-  ignored.
+- **Frame.** The plane touching the earth at the centre of the S2 level-5 cell (about
+  300 km across) that holds the scene (`geo::Tangent::cells`): X east, Y height above sea
+  level, Z south there, the same handedness and axes as the lot. Every scene and scene
+  brick under one cell shares it, so the pack's file and the bricks are one bake and two
+  scenes can meet. The coast road lies about 80 km from its centre: lengths come out
+  0.01-0.02 % long and north is turned by about half a degree, both ignored. The game
+  draws from a render origin near the car, and builds a scene's meshes from the scene's
+  middle (`road_view::scene_origin`), so single precision is never asked for more than
+  some 20 km. Up to pack 5 the scenes were in UTM grid metres about an origin of their own
+  (`examples/places.rs` converts).
 - **Terrain input (`mosaic.rs`, `bake/input.rs`).** MASE / PST lidar tiles (DTM bare
   earth and DSM first return, 0.00002° WGS84 pixels, PixelIsPoint, −9999 no data) are
   read as one mosaic (any number of tiles on a common lattice; a missing tile is no
@@ -3452,7 +3468,9 @@ reach of the side roads).
     at s 26.3 km towards Tusa, 301 k at s 27.0 km towards Cefalù, by the same count every
     10 m), from its streets, junction paving and buildings; no bound brings it under. The
     test asserts the limit on the whole route both ways and prints every kilometre over
-    the target with its margin.
+    the target with its margin. In scene pack 6 three stretches of the main road by Cefalù
+    (460.3 k at worst) and one of the Busa's (463.7 k) are over the limit: the tests name
+    each and hold it to its figures (`stream_tests::LOW_OVER`), until the precise ground is drawn as a ring round the car.
 
     The 2 m lidar is rough (field walls, terraces, rock, town edges), so most pieces need
     2 m for any bound under half a metre. On full geometry the bound hardly changes the
@@ -4360,13 +4378,12 @@ reach of the side roads).
   spacing of fronts and rows, the ±3 % wall shading, headland colours, roof shading, ruin
   and rock shapes) is seeded by where the house stands: the mean of its outline's
   corners, turned into latitude and longitude through the scene's own georeference
-  (`m7_scene::world::georef`: a scene pack's UTM metres about its origin; a world frame's
-  true metres in a world area and in scene bricks), on a fixed grid of 0.5 / 111,320
+  (`m7_scene::world::georef`), on a fixed grid of 0.5 / 111,320
   degree (0.5 m north-south, 0.39 m east-west at Tusa; not whole micro-degrees, on whose
   cells' edges the map's corners, whole tenths of a micro-degree, can sit exactly),
   hashed. Never by its place in the scene's list, nor by the frame its scene is kept in:
-  a scene pack, the same pack about another origin and scene bricks draw every house
-  alike (all 5,346 houses of tusa-cefalu,
+  a scene and its scene bricks draw every house
+  alike, about any origin (all 5,346 houses of tusa-cefalu,
   `every_house_of_the_scene_keeps_its_look_in_another_frame`). A house added or dropped
   elsewhere changes no other house's look; a house changes when its own outline does, or
   when its corners' mean sits near a cell's edge and a rebake moves it across: rounding
@@ -4386,7 +4403,7 @@ reach of the side roads).
   cell's edge: its foot is kept in f32, a few mm of rounding at tens of km from the
   frame's origin, and of tusa-cefalu's 191,267 trees 1,297 (0.7 %) take another key in
   the bricks' frame, 67 with the pack's origin moved 5 km / 3 km
-  (`every_tree_of_the_scene_keeps_its_look_in_bricks`). Still seeded by the scene's metres
+  (`every_tree_of_the_scene_keeps_its_look_in_another_frame`). Still seeded by the scene's metres
   or a list index: the terrain's per-triangle shading and the hillside olives and scrub
   (the terrain lattice's cells), the ground's colour noise (`ground_look`), the far
   field's ground shading (`stream::far_builder` and the world bake's far ground: the
@@ -4771,12 +4788,14 @@ loop), sampled every 2 m, smoothed over 10 m, and their curves eased to 250 m ra
 more over 40 m chords (the track moves up to 4.9 m off the OSM line; the smallest radius
 left is 265 m). Each line gets a design profile through the ground under its ground
 stretches (bridges, tunnels and the 8 m under road decks have none): the long trend of
-the ground, its gradient clamped to 0.96 % and its slope smoothed by two 100 m box
-filters (vertical curves over 5200 m radius), fitted in four rounds to the ground's
-long-wave misfit. The decks the village's streets pass under are held: each deck's
-samples are levelled to their mean and the profile passes through them by a
-raised-cosine correction 350 m either side (0.12 m at most left over); the decks are then
-re-levelled to the track (up to 1.22 m, the abutment walls' tops with them). A second
+the ground, taken midway between the lowest line over it and the highest line under it
+that keep a gradient of 0.96 %, then smoothed by two 100 m box filters (vertical curves
+over 5200 m radius). The rule is local: 1 m of misfit reaches about 100 m along the line,
+so a steep place leaves the track beyond it on its ground. The decks the village's streets
+pass under are held: each deck's samples are levelled to their mean and the profile passes
+through them all by raised cosines, from one deck to the next where they stand near each
+other, else down to nothing 350 m away (0.06 m at most left over); the decks are then
+re-levelled to the track (up to 0.21 m, the abutment walls' tops with them). A second
 track within 12 m of a longer one takes its level (the station loop), ramped between.
 The fine ground is shaped to the formation: level for 3 m either side of the centre, then
 1:1.5 cut or fill slopes back to the natural ground, out to 25 m (the last 3 m blended),
@@ -4925,21 +4944,22 @@ cells, the patch smooths it over that distance (`junction::JUMP`), except on and
 ### Parked vehicles (`parking.rs`, `vehicles.rs`)
 
 The real-road scenes get static parked vehicles without a scene change: `parking::place`
-derives them from the baked scene once per scene (`for_road`, cached; about 80 ms for
-`tusa-cefalu`), with every random choice drawn from a hash of the scene's name and the
-position, so the result does not depend on the order chunks are built in.
+derives them from the baked scene once per scene (`for_road`, cached; the time is in the
+log line). Every choice is drawn from a hash of the spot's own place and looks no further
+than a scene brick's margin (32 m), so a brick placed from its own cut of the map and the
+whole scene put the same vehicles in the same places. (Vehicles also keep clear of each
+other, so a chain of close spots could carry a difference in from beyond the margin; none
+does in the bakes for scene pack 6, which a test counts.)
 
-- *Where.* (1) Every village street, each side walked on its own: at each step a chance
-  (0.45) to try a vehicle, back-to-back gaps of 0.8-2.3 m after one, 2-11 m steps
-  otherwise. (2) The main road between each place's outermost town signs, where a building
-  stands within 35 m (chance 0.5 in the town, 0.4 in a village, 0.2 in a hamlet; 6-32 m
-  steps). (3) Paved ground cover (squares, quays, car parks) in built-up places: about 5 %
-  of its 4 m cells are tried, the vehicle along the nearest wall or building edge (at least
-  7 m long, within 6 m) 0.55 m off it, at most 4 within 300 m of each other. (4) Lay-bys of
-  the open main road: the first spot with room in 150 m, then 600-1300 m on. (5) Last, with
-  random streams of their own so that nothing placed before moves: up to six hatchback
-  4x4s (`FOUR_BY_FOUR_MOST`) in the kerbside room the others left on the streets, then on
-  the main road through the towns, 150 m apart.
+- *Where.* (1) Every village street, each side on its own: a spot every 7 m of the street's
+  stations, half of them tried (`STREET_STEP`, `STREET_CHANCE`). (2) The other roads where
+  they run through built-up ground (two buildings or more within 28 m, `BUILT_UP`, `NEAR`):
+  a spot every 9 m, 35 % of them tried. (3) Paved ground cover (squares, quays, car parks)
+  in built-up ground: 6 % of its 4 m cells are tried, the vehicle along the nearest wall or
+  building edge (at least 7 m long, within 6 m) 0.55 m off it. (4) The marked rows of the
+  scene's feature file (`rows`). (5) Lay-bys of the open main road: a spot every 12 m, 3 %
+  of them tried (`LAYBY_STEP`, `LAYBY_CHANCE`). The steps and chances are choices, set for about as many
+  vehicles as the scenes had before.
 - *Kerbside geometry.* The outer side `KERB_GAP` (0.3 m) inside the formation edge
   (asphalt + verge or kerbed pavement), checked over the vehicle's length plus 1 m. The
   inner side must stay outside the driven lane: on roads with painted edges outside the
@@ -4950,7 +4970,8 @@ position, so the result does not depend on the order chunks are built in.
   tight bend (0.2 rad over the length plus 12 m on a street, 0.3 on a road). Noses with the
   traffic on their side (right-hand traffic; a one-way street's direction), 15 % (10 %)
   the other way, ±3 degrees of yaw jitter; the first kind tried is drawn from `KIND_TRY` (van 0.24, saloon 0.26, sports saloon
-  0.17, hatchback 0.21, city car 0.12) and gives way to shorter kinds where it does not
+  0.17, hatchback 0.16, hatchback 4x4 0.05,
+  city car 0.12) and gives way to shorter kinds where it does not
   fit (`fallbacks`); a longer vehicle keeps a city car's rear end and reaches forward; all
   four wheel contacts lie within 2.5 cm of the vehicle's plane. Each kind's figures are one
   `VehicleSpec` (`vehicles::spec`), from which the mesh, wheels (`wheel_part`, separate
@@ -5000,10 +5021,7 @@ position, so the result does not depend on the order chunks are built in.
   walls and rails covers the whole scene (the obstacle grid makes that cheap); the game,
   the village drives and the tour use it, so a test drive that touched a parked vehicle
   fails.
-- *Counts (`tusa-cefalu`, 128, 20 of them vans).* Castel di Tusa 76 (62 on the streets,
-  8 on the main road, 4 on squares, 2 in lay-bys); Cefalù 27 (25 on the main road, where
-  its shoulders leave room, 2 on squares); Finale 13 (9 of them on squares); Milianni 5;
-  lay-bys elsewhere 7.
+- *Counts.* 265 on `tusa-cefalu`, 85 on `busa` (bakes of 2026-12-22).
   `parked_vehicles_clear_of_lanes_walls_and_each_other` checks the whole scene against the
   roads, the layout's walls and buildings and each other, and the count.
 
@@ -5087,8 +5105,10 @@ position, so the result does not depend on the order chunks are built in.
   meets the lidar without a step; without Copernicus, by relaxation alone.
 - **Panorama (`bake/panorama.rs`).** Copernicus GLO-30 tiles (deflate with the
   floating-point predictor, PixelIsPoint) are read for the scene's bounding box +-32 km
-  and shifted by the median lidar - Copernicus difference over land (-0.44 m for
-  tusa-cefalu; the canopy bias of a surface model is not removed). The
+  and shifted by the median lidar - Copernicus difference over the scene's land (-0.43 m for
+  tusa-cefalu, -1.51 m for the Busa; the canopy bias of a surface model is not removed):
+  measured once on the whole scene and written in its spec (`Spec::pano_offset`), so a bake
+  of a part has the same far ground. The
   baked panorama is a 60 m height field: inside the lidar grid the lidar (mean of 5
   samples), outside Copernicus, blended over 600 m.
 - **Streaming (`m7-app/src/stream.rs`).** 256 m chunks, built by 3 worker threads (every

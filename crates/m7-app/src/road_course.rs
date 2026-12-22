@@ -118,10 +118,10 @@ pub const RESTAURANT_START: LeadStart = LeadStart {
     name: "Lampare",
     from: "the restaurant on the beach \"Lampare\" (OpenStreetMap way 391590559): its forecourt",
     // (Measured on the bake of 21 December 2026: on the plain asphalt forecourt east of
-    // the restaurant, about x 9987 to 10001, z 1104 to 1133, which no street's ribbon
+    // the restaurant, about 14 m by 29 m, which no street's ribbon
     // covers; the 6 m square keeps 0.5 m or more off the loop's formation. The scene's
-    // local frame is fixed by its origin, so a rebake keeps the point.)
-    box_mid: [9992.5, 1123.0],
+    // frame is its level-5 cell's, so a rebake keeps the point.)
+    box_mid: [-68626.4, -36571.0],
     // (Measured likewise, at the loop's station 74 on that bake: where the loop, turned
     // inland off the forecourt, runs between two houses, the one between the loop's two
     // legs on its left and one on its right, so the line spans the way out of the
@@ -130,7 +130,7 @@ pub const RESTAURANT_START: LeadStart = LeadStart {
     // 15.1 m before it, its far side 12.1 m, as the Scrub Loop's box ends 12 m before its
     // line: a standing start rolling over the line a few metres after setting off. The
     // car's home, `--at lampare` and the scene's own start are the box's middle.)
-    line_at: [9993.3, 1137.9],
+    line_at: [-68625.6, -36556.1],
     // (A choice: the line reaches 2 m past the street's verges on either side, into the
     // houses' walls there.)
     line_past: 2.0,
@@ -184,9 +184,9 @@ pub const CEFALU_FINISH: TownFinish = TownFinish {
     name: "Cefalù",
     from: "the street \"Via Vittorio Emanuele\" in Cefalù (OpenStreetMap way 1419142552), by the club on the shore",
     // (Measured on the bake of 21 December 2026, the owner's pin: 45 m along the street
-    // from Piazza Garibaldi's corner, the houses close on either side. The scene's local
-    // frame is fixed by its origin, so a rebake keeps the point.)
-    line_at: [-10236.5, -2155.4],
+    // from Piazza Garibaldi's corner, the houses close on either side. The scene's
+    // frame is its level-5 cell's, so a rebake keeps the point.)
+    line_at: [-88864.1, -39856.9],
     line_way: 1419142552,
     // (A choice, as the start's: 2 m past the verges, into the houses' walls.)
     line_past: 2.0,
@@ -746,12 +746,23 @@ fn fork_of(lead: &Lead, dir: f64, ins: &[InPath]) -> f64 {
         .fold(f64::MAX, f64::min)
 }
 
+/// The course's first street passes within this of its line's middle [m], or the scene file
+/// is another version's. (A choice: well over a street's width, well under a scene's size.)
+const LINE_NEAR: f64 = 50.0;
+
 /// The lead of a start in the scene (`Lead`).
 pub fn lead(scene: &Scene, t: &SceneTerrain, ls: &LeadStart) -> Result<Lead, String> {
     let roads = roads_of(scene, ls.ways)?;
     let (line_s, _, _) = t
         .nearest_on(roads[0], ls.line_at[0], ls.line_at[1])
         .ok_or("the line's street has no centre line")?;
+    // (a scene file from before the scenes lay in their bricks' metres holds its streets some
+    // 80 km from the points written here)
+    let (q, _, _) = t.road_point(roads[0], line_s, 0.0);
+    let off = (q[0] - ls.line_at[0]).hypot(q[1] - ls.line_at[1]);
+    if off > LINE_NEAR {
+        return Err(format!("its street is {off:.0} m from the line: this scene file is not the one this version of the game was made for (scripts/fetch-scenes.sh fetches the one listed in packaging/scenes.txt; a packaged game brings its own)"));
+    }
     let to_route = |p: [f64; 2]| t.nearest_on(0, p[0], p[1]).map(|(_, d, _)| d.abs());
     let (legs, streets) = drive_streets(scene, t, &roads, line_s, &to_route)?;
     let dir = if legs[0].2 < legs[0].1 { -1.0 } else { 1.0 };
@@ -945,7 +956,7 @@ pub fn version_of(
 /// Station on the route of a mark, if found: (station, how far off the route the thing
 /// itself is [m]).
 pub fn find(scene: &Scene, t: &SceneTerrain, f: Find) -> Result<f64, String> {
-    let frame = m7_scene::geo::LocalFrame::utm(scene.origin_utm, scene.zone);
+    let frame = m7_scene::world::georef(scene);
     let on_route = |p: [f64; 2]| t.nearest_on(0, p[0], p[1]).map(|(s, d, _)| (s, d.abs()));
     match f {
         Find::Place(name) => scene

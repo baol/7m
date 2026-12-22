@@ -43,7 +43,7 @@ fn stats(v: &mut [f64]) -> String {
 /// The comparison report. `scene`: the baked scene (for the route's centre line).
 pub fn compare_sitr(dir: &Path, scene: &Scene) -> Result<Vec<String>, String> {
     let m = input::read_manifest(dir)?;
-    let frame = LocalFrame::utm(m.origin_utm, m.zone);
+    let frame = super::baked_frame(scene, &m);
     let sitr = input::read_sitr(dir, &frame, &m)?;
     let mase = input::read_lidar(dir, &frame, &m)?.dtm;
     let mut out = vec!["MASE lidar DTM (bake source) vs regional SITR 2 m model (comparison only); d = MASE - SITR".to_string()];

@@ -225,9 +225,11 @@ Points that hold the design together:
   it (`world::GRID_ANCHOR`), and a folder holds one frame. Each building, tree and road
   keeps its own number (`world::building_key`, `world::tree_key`, `world::road_keys`),
   which seeds a road's look (a building's, a wall's and a tree's come from their places on
-  the earth, `scenery_view::look_key`, `point_key`, as in a pack); a road's arrows and its `low` sections follow rules of its own
-  stations (`scenery_view::local`); a brick places its own parked vehicles
-  (`parking::place_local`); each brick is baked on its own, and a bake measures and
+  the earth, `scenery_view::look_key`, `point_key`, as in a pack); a road's arrows, its `low` sections and the vehicles parked along it
+  follow its own stations (`SceneTerrain::piece`: which stretch of the whole road the file
+  holds), so a brick draws and parks by the same code as the whole scene, on the ground of
+  the same bake: `m7-bake --scene` writes one file in the bricks' metres, the scene pack's
+  and what the bricks are cut from; each brick is baked on its own, and a bake measures and
   reports its borders with bricks already published (`world_bricks_border.rs`); a bake
   writes the coarse cells over the published ones, its
   own ground's values and others' beyond it (`world_bricks::coarse_over`,
@@ -238,7 +240,7 @@ Points that hold the design together:
   on this disk, with no per-second disk check. `World` and `world_view` read such a folder
   through `world_bricks::of`, which builds the felt tiles, the pictures (the split chunk
   builder of `world_bake`) and the distant views from the bricks; its measurements of
-  where they differ from the reference bake (`7m --bake-world ... --numbers local`) are
+  where they differ from the reference bake (`7m --bake-world`) are
   tests of their own (`world_bricks_diag.rs`). The game
   picks one from its scene
   list. The one road course is the coast road's; each record notes the scene it was set
@@ -254,16 +256,17 @@ Points that hold the design together:
   street's dead end and the room to turn there, which decides its no-exit sign; `bake/room.rs`:
   room for a car between the houses of an area that asks for it, footprints and barriers
   kept clear of the driven streets).
-  What these modules and the feature file place by hand is in the scene's own metres;
-  `bake/hand.rs` carries it into a world-frame bake point by point (the modules read the
+  What these modules and the feature file place by hand is in the metres it was measured
+  in, UTM grid metres about the scene's origin; `bake/hand.rs` carries it into the bake's
+  own metres point by point (the modules read the
   terrain through its `Hand` view, in those metres).
   One exception: the drawing that came with Cefalù's town (`low`'s ranges and paving
   grid, wall feet, stone monuments) is held back from the scene files players already
   have. The baker writes the drawing rules it bakes for into the file (`Scene::drawing`,
   format v9) and the game draws a scene with the town's look when they say so
-  (`scene::town_look`): the coast road and its region bakes have it (each scene's spec
-  says which rules it is baked for), the Busa and a file of version 8 or older (scene
-  pack 3) are drawn as before.
+  (`scene::town_look`): each scene's spec says which rules it is baked for, and every scene
+  has the town's look since scene pack 6; a file of version 8 or older (scene pack 3) is
+  drawn as before.
 
 ## 4. One frame
 

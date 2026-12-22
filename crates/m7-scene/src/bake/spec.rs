@@ -6,10 +6,15 @@ pub struct Spec {
     pub name: &'static str,
     pub title: &'static str,
     /// The drawing rules its scenes are written with (`Scene::drawing`): the town work's
-    /// look for the coast road, which carries Cefalù's old town; the drawing of before for
-    /// a scene the town work did not change (the Busa keeps the look of its released pack,
-    /// by the same hold-back as `m7-app`'s `scene::town_look`).
+    /// look for all of them (`m7-app`'s `scene::town_look`). The Busa has it since Arco's
+    /// centre is in it: without it `low` draws 507 k triangles on its main road, over the
+    /// limit of 450 k.
     pub drawing: u32,
+    /// What is added to the Copernicus heights beyond the lidar (the far panorama, the
+    /// lidar's holes, the lakes' levels) [m]: the median of lidar - Copernicus over the
+    /// scene's land, measured once on its whole bake (22 December 2026) and written here, so a
+    /// bake of part of the scene has the same far ground. The bake reports what it measures.
+    pub pano_offset: f64,
     pub attribution: &'static [&'static str],
     /// OSM `ref` of the route's ways.
     pub route_ref: &'static str,
@@ -137,10 +142,9 @@ pub struct WorldArea {
 
 /// Every area of the world scene.
 pub const WORLD: [&WorldArea; 3] = [
-    // The Busa's roads, start and settings, with a second town (`BUSA_WORLD`); the frame's
-    // point is the `busa` scene's origin, a round figure inside the lidar window (at most
+    // The frame's point is the scene's origin, a round figure inside the lidar window (at most
     // 8.6 km from its corners).
-    &WorldArea { name: "busa", spec: &BUSA_WORLD, latlon: [45.885, 10.842] },
+    &WorldArea { name: "busa", spec: &BUSA, latlon: [45.885, 10.842] },
     // The coast road with Cefal\u{f9}'s town, as `tusa-cefalu`; the frame's point is that
     // scene's origin, a round figure inside the lidar window 125 m from its middle (at most
     // 13.8 km from its corners).
@@ -214,6 +218,7 @@ pub const TUSA_CEFALU: Spec = Spec {
     name: "tusa-cefalu",
     title: "SS113, Castel di Tusa \u{2013} Cefal\u{f9}",
     drawing: crate::format::DRAWING_TOWN,
+    pano_offset: -0.43,
     attribution: ATTRIBUTION,
     route_ref: "SS113",
     route_skip: &[],
@@ -288,13 +293,8 @@ const RIVA: Area = Area { name: "Riva del Garda", latlon: [45.8857, 10.8413], ra
 
 /// An old town with every pedestrian lane driven (the owner's choice, 20 December 2026) and
 /// room made for a car between its houses (`room`); the place is its main square
-/// (`radius` is not used for an outlined area). In the world's area only (`BUSA_WORLD`).
+/// (`radius` is not used for an outlined area).
 const ARCO: Area = Area { name: "Arco", latlon: [45.9187, 10.8858], radius: 500.0, grow: 0.0, outline: Outline::Drawn(ARCO_OUTLINE), pedestrian: true, room: true };
-
-/// The Busa as an area of the world scene (`WORLD`): the `busa` scene's settings with a
-/// second town's centre drivable too (`ARCO`). Work on the area's towns goes into the
-/// world; the `busa` scene of the scene pack stays as it was published.
-pub const BUSA_WORLD: Spec = Spec { areas: &[RIVA, ARCO], ..BUSA };
 
 const ATTRIBUTION_BUSA: &[&str] = &[
     "Terrain: Provincia Autonoma di Trento \u{2014} LiDAR PAT 2014 / 2018 (terrain and first-return surface models), CC BY 4.0; averaged onto the scene grid, roads carved in, lake beds drawn",
@@ -305,13 +305,14 @@ const ATTRIBUTION_BUSA: &[&str] = &[
 /// The Busa, the plain at the head of Lake Garda between Riva del Garda and Arco: the
 /// SS45bis from where it leaves the lake-side tunnels south of Riva, round the town
 /// (Galleria Englo), east along Via Sant'Andrea and Via Santa Caterina, round Arco on its
-/// bypass and north towards Dro (10 km), the streets of Riva's centre, the lake road from
+/// bypass and north towards Dro (10 km), the streets of Riva's and Arco's centres, the lake road from
 /// Riva to Torbole and the roads from Torbole up to Nago and from Nago to Arco. The first
 /// stage of a larger scene.
 pub const BUSA: Spec = Spec {
     name: "busa",
     title: "Busa: SS45bis, Riva del Garda \u{2013} Arco",
-    drawing: 0,
+    drawing: crate::format::DRAWING_TOWN,
+    pano_offset: -1.51,
     attribution: ATTRIBUTION_BUSA,
     route_ref: "SS45bis",
     // In the middle of Arco, off the bypass the number runs on: 6 m of a tertiary street
@@ -326,8 +327,7 @@ pub const BUSA: Spec = Spec {
     start: Start::On { latlon: [45.88366, 10.84436], bearing: 0.0, way: Some(80746628) },
     runout: 20.0,
     reach: 260.0,
-    // (the second town's centre is in the world's area only: `BUSA_WORLD`)
-    areas: &[RIVA],
+    areas: &[RIVA, ARCO],
     // The lake road: the SS240 from Riva's Largo Bensheim roundabout along the shore (Viale
     // Rovereto, the two tunnels under the foot of Monte Brione, Via Gardesana), over the
     // Sarca and through Torbole (Via Matteotti) to the roundabout where the east shore
@@ -364,6 +364,7 @@ pub const ETNA: Spec = Spec {
     name: "etna",
     title: "SP92, Zafferana Etnea \u{2013} Rifugio Sapienza",
     drawing: crate::format::DRAWING_TOWN,
+    pano_offset: -1.31,
     attribution: ATTRIBUTION_ETNA,
     route_ref: "SP92",
     route_skip: &[],

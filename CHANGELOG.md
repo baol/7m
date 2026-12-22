@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+- The road scenes and the world scene's bricks are now one bake: the scene pack's files
+  are in the metres the bricks use, so a house, a tree, a wall or a parked car stands in
+  the same place and looks the same in both. What you notice:
+  - **The coast road's best times start again.** The first run on the new scene has no best
+    to beat. Your earlier times are kept: the Records tab lists them under the older
+    course's notes, as after any change of the course.
+  - The cars parked along the roads stand in other places, about as many as before.
+  - A place noted as `--at X,Z` on a road scene before this version has new numbers
+    (`examples/places.rs` converts them; town names and `--at lampare` work as before).
+  - The coast railway lies on its ground: east of Castel di Tusa its track stood about a
+    metre too high.
+  - The scene pack's Busa has Arco's centre too, every lane of its old town drivable.
+  - On `low` three short stretches of the main road by Cefalù draw up to 2.3 % over the
+    triangle limit; the Busa's main road, up to 24 % over it before, keeps to it but for 4 m.
+- Parked cars are placed by rules that look only at what stands round each one, so the
+  world scene's bricks and the whole scene park the same cars.
+
 - A stone street keeps its paving where it meets other streets: the surface of a junction
   is drawn as the tyres feel it, so the old streets of Castel di Tusa and Cefalù show their
   setts and pale cross bands from end to end, where they turned to asphalt at each junction.
@@ -70,10 +87,9 @@
   rock cliff on the Busa, say): its rear bump rubbers and droop limit act on the leaf
   springs' line over the axle, no longer on the dampers, which barely move when the axle
   swings far up or down. Ordinary driving is unchanged.
-- The world's Busa: Arco's centre is drivable, every lane of its old town included, with
+- The Busa: Arco's centre is drivable, every lane of its old town included, with
   room made for a car between the houses where the map draws them closer than a car is
-  wide (house outlines kept back from the lanes, walls and gates across them opened). The
-  `busa` scene of the scene pack is unchanged. A few lanes are still too tight to get
+  wide (house outlines kept back from the lanes, walls and gates across them opened). A few lanes are still too tight to get
   through: lanes under a house, hairpins between houses, some bends.
 - The status line is rearranged: it names the car, then its engine, what the car
   carries that matters while driving it (gearbox assist, tyres, roof, the 4x4 lever, from

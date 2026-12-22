@@ -672,6 +672,8 @@ fn build_courses(runs: &mut Runs, sim: &crate::sim::Sim) {
                 runs.coast = Some(r);
                 note_coast_bests(runs, sim);
             }
+            // (the coast road without its run is an old or foreign file; other scenes have none)
+            Err(e) if road.scene.name == "tusa-cefalu" => warn!("no timed run on this scene: {e}"),
             Err(e) => debug!("no timed run on this scene: {e}"),
         },
     }

@@ -8,9 +8,10 @@
 // Coordinates:
 //   - `squares`, `jetties`, `lot_walls`: ETRS89 / UTM 33N (easting, northing) [m], 0.1 m.
 //   - `wall_heights`: an OSM way's id and the wall's height over its foot [m].
-//   - `landmarks`, `parking_rows`, `nose_in_rows`: the scene's local frame (x, z) [m]:
-//     x = easting - 424250.79 (east), z = 4208385.46 - northing (south). The game's
-//     `--at X,Z` and the region bake's `--region X0,Z0,X1,Z1` use the same frame.
+//   - `landmarks`, `parking_rows`, `nose_in_rows`: metres about the map's own point (x, z):
+//     x = easting - 424250.79 (east), z = 4208385.46 - northing (south). A
+//     place read in the game (`--at X,Z`) is in the baked scene's metres: turn it into
+//     these with `cargo run --release -p m7-scene --example places -- tusa-cefalu --back`.
 Features(
     squares: [
         // Turning area at the end of the residential street loop (round its planted median

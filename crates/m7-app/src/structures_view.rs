@@ -184,8 +184,8 @@ pub(crate) fn spawn_structures(tiles: &mut Tiles, scene: &Scene, t: &SceneTerrai
         for g in t.gaps(ri) {
             let ss = t.samples(ri);
             // (the whole road's sample at a station, in this road's own numbering: a part's
-            // road starts at the whole's sample `first_sample`)
-            let first = crate::scenery_view::first_sample(ri);
+            // road starts at the whole's sample `RoadPiece::first`)
+            let first = t.piece(ri).first as usize;
             let (a, b) = (
                 ((g.s[0].max(0.0) as usize).saturating_sub(first)).min(ss.len() - 1),
                 ((g.s[1].max(0.0) as usize).saturating_sub(first)).min(ss.len() - 1),
@@ -270,7 +270,7 @@ fn bridge(tiles: &mut Tiles, piers: &[f64], t: &SceneTerrain, ri: usize, g: &Gap
     let ss = stations(s0, s1, 1.0);
     for w in ss.windows(2) {
         let (fa, fb) = (frame(t, ri, w[0]), frame(t, ri, w[1]));
-        let jit = hash(crate::scenery_view::road_no(ri) as i64, (w[0] * 3.0) as i64);
+        let jit = hash(t.piece(ri).id as i64, (w[0] * 3.0) as i64);
         let side = |f: &(P2, P2, P2, f64), s: f64, k: usize| {
             let d = if k == 0 { -half[0] } else { half[1] };
             let q = at(f.0, f.1, f.2, d, 0.0);
@@ -733,7 +733,7 @@ fn tunnel(tiles: &mut Tiles, scene: &Scene, t: &SceneTerrain, ri: usize, g: &Gap
         let f = frame(t, ri, 0.5 * (sw[0] + sw[1]));
         let bld = tiles.at(f.0[0], f.0[1], LAYER_STRUCTURES);
         let axis = v3(f.0[0], floor(sw[0], 0.0) + 0.5 * spring, f.0[1]);
-        let jit = hash(crate::scenery_view::road_no(ri) as i64, (sw[0] * 2.0) as i64);
+        let jit = hash(t.piece(ri).id as i64, (sw[0] * 2.0) as i64);
         for k in 0..prof.len() - 1 {
             let (a, b, c, d) = (w[0][k], w[0][k + 1], w[1][k + 1], w[1][k]);
             let m = (a + b + c + d) / 4.0;
@@ -794,7 +794,7 @@ fn tunnel(tiles: &mut Tiles, scene: &Scene, t: &SceneTerrain, ri: usize, g: &Gap
     // underside of the hill beyond it).
     let ss = t.samples(ri);
     // (a part's road: the whole road's length)
-    let len = crate::scenery_view::whole_length(ri).unwrap_or_else(|| t.road_length(ri));
+    let len = t.piece(ri).s1 - t.piece(ri).s0;
     for (sp, out, smp) in [(s0, -1.0, ss.first()), (s1, 1.0, ss.last())] {
         let free = smp.is_some_and(|q| q.flags & m7_scene::format::flags::ATTACHED == 0);
         if !free || (out > 0.0 && sp < len - 1.0) || (out < 0.0 && sp > 1.0) {
@@ -985,8 +985,8 @@ fn culvert(tiles: &mut Tiles, t: &SceneTerrain, st: &Structure) {
     let sc = 0.5 * (st.s[0] + st.s[1]);
     let f = frame(t, ri, sc);
     let dia = st.height.max(0.4);
-    // (the whole road's sample there, in a part's numbering: `scenery_view::first_sample`)
-    let first = crate::scenery_view::first_sample(ri);
+    // (the whole road's sample there, in a part's numbering: `SceneTerrain::piece`)
+    let first = t.piece(ri).first as usize;
     let smp = &t.samples(ri)[((sc.round().max(0.0) as usize).saturating_sub(first)).min(t.samples(ri).len() - 1)];
     for side in [-1.0f64, 1.0] {
         let form = (if side < 0.0 { smp.hw[0] } else { smp.hw[1] }) + smp.verge;
@@ -2122,6 +2122,7 @@ mod tests {
             eprintln!("no tusa-cefalu scene: skipped");
             return;
         };
+        let _from = crate::meshes::origin_from(crate::road_view::scene_origin(&road));
         let (scene, t) = (&road.scene, &road.terrain);
         let decks = crate::road_view::rail_decks(scene);
         let stations: Vec<[f64; 2]> = scene
@@ -2187,9 +2188,14 @@ mod tests {
                 {
                     continue;
                 }
-                let (a, b) = (c - dir * 0.5, c + dir * 0.5);
+                // (the metre of bank round the mast; beside a deck's end, the half of it
+                // that has a bank)
                 let nn = [n.x as f64, n.z as f64];
-                match crate::road_view::rail_skirt(t, &decks, a, b, nn, nn, 1.0) {
+                let h = dir * 0.5;
+                let side = [(c - h, c + h), (c - h, c), (c, c + h)]
+                    .iter()
+                    .find_map(|&(a, b)| crate::road_view::rail_skirt(t, &decks, a, b, nn, nn, 1.0));
+                match side {
                     Some([_, _, qb, qa]) if 0.5 * (qa.y + qb.y) < g(c + n * 2.6) - 0.1 => {}
                     _ => floating.push((c, f32::NAN)),
                 }

@@ -1064,7 +1064,9 @@ Emanuele by the shore: 24.1 km with ten splits on the way.
   loads (a place, a bridge, a level crossing, a junction, a beach), and the start's and
   the finish's streets by their names in the map. A new scene file can move a split or
   the ways in; the course then has a new **version**, and the drawer's Records tab shows
-  which version each record belongs to.
+  which version each record belongs to. Scene pack 6 is such a file: the first run on it
+  opens a new list of best times, with no best to beat yet, and every time set before stays
+  in the Records tab under the older course's notes. Nothing is deleted.
 - **Fair runs**: back to the start, a teleport, a new car or a new scene ends the run.
   For the first three the readout says so and why for 30 s (`RUN ENDED: car moved`, with
   `Cmd-Y / D-pad up: back to the start box`); a new scene has no coast readout, and the log says
@@ -1109,7 +1111,8 @@ The game starts at the scene's own start: the west end of the parking lot, the t
 run's start box at Lampare on the coast road, or on another road scene where its file
 says. `--at` picks another place for one run: a position
 (`--at -60,12,90`: x and z in metres, as the notes' `.txt` files give the car's position,
-and a heading in degrees), and on a road scene a distance along the route in metres or a
+and a heading in degrees; on the road scenes the metres changed with scene pack 6, and
+[developing.md](developing.md) says how to convert a place noted before), and on a road scene a distance along the route in metres or a
 town's name (`--at Finale`, `--at castel-di-tusa`, or just the start of the name, `--at
 castel`). In the parking lot the names are the places outside it: `offroad` and the
 training area's pieces (`ramp-20`, ...), `circuit` and the Scrub Loop's stations
@@ -1122,7 +1125,8 @@ and with a build from source: the Busa, the plain
 at the head of Lake Garda (`--scene busa`, or G; on Windows, "Play - Busa, Riva to Arco";
 [real-roads.md](real-roads.md#the-busa-in-the-making) describes it). It starts in
 Viale Giancarlo Maroni in Riva del Garda, by the lake, and has no timed run. `--at` takes
-its towns along the SS45bis (`--at arco`) and positions; the lake road and the roads to
+its towns along the SS45bis (`--at arco`) and positions; the centres of Riva and Arco are
+drivable, every lane of Arco's old town included (a few too tight to get through yet); the lake road and the roads to
 Nago and from Nago to Arco have no kilometre readout.
 
 That place is the start for the rest of the run. Back to the start (Cmd-R) puts the
@@ -1139,9 +1143,7 @@ scene is there only when you ask for it: `--scene world`, or `--globe` or `--bak
 which also add it to the scenes G goes through and to the touch menu for that run. It is
 the real roads again, from baked bricks instead of one scene file: the game reads what is
 round the car as it drives and builds nothing itself, so it should run on older computers.
-Every area baked so far is in it (the Busa, the coast road with Cefalù, Etna); the world's
-Busa has Arco's centre too, every lane of its old town drivable (a few too tight to get
-through yet: [real-roads.md](real-roads.md#the-busa-in-the-making)); `--scene
+Every area baked so far is in it (the Busa, the coast road with Cefalù, Etna); `--scene
 world` starts in the Busa, and a jump from the globe opens the area of the place you
 chose. The bricks are downloaded as you drive and kept on this computer (in
 `scenes/world` of the data folder, 4 GB at most); `--baked-url` names another place to take
@@ -1169,14 +1171,9 @@ these keys under GLOBE (BETA).
 
 ## Village lanes with no exit
 
-Not in the released scenes yet: the scene files of today's scene pack (`scenes-3`) have
-no such signs. They come with the Cefalù town work: in the next scene pack, and now in a
-scene you bake yourself (the region bake `cefalu-town`, see
-[real-roads.md](real-roads.md)).
-
 Some of the village lanes end with no room to turn a car round: less than about 45 m² of
-free paving (a bay 5 m by 9 m) near the end. With the town work there are 11 in Cefalù's
-old town and none in Castel di Tusa. They can still be driven, and you reverse out of
+free paving (a bay 5 m by 9 m) near the end. There are 13 in and round
+Cefalù, none in Castel di Tusa, and 54 in Riva's and Arco's towns. They can still be driven, and you reverse out of
 them. A blue square
 sign with a white upright and a red bar across its top stands at the mouth of each one,
 on the right as you turn in. A lane whose end has room to turn has no sign. Some are
@@ -1972,10 +1969,7 @@ crowns and no extra hillside crowns; windows without shutters; flat wall tops in
 copings; plain wall faces and bare verges; the distant landscape
 in coarser cells beyond 3 km.
 
-The Cefalù town work brings its own drawing: in the coast road baked from now on (it
-comes with the town in the next scene pack) and its region bakes (`cefalu-town`,
-`tusa-village`, see [real-roads.md](real-roads.md)); today's scene pack (`scenes-3`: `tusa-cefalu` and
-`busa`) looks as described above at every preset. With it, on `low`: buildings and walls
+The road scenes have towns to draw, and rules of their own for it. On `low`: buildings and walls
 drawn to 200 m instead of 350 m, village streets and squares on a 3 m grid (1.5 m beside a
 retaining wall), and a wall's foot reaching down to the lowest drawn ground under both its
 faces and its ends; on every preset, a bare-stone building 10 m or more to its eaves (the
@@ -2032,18 +2026,19 @@ budgets measured on a fast machine, not measured on old hardware**: per frame at
 most 150 mesh draws, 1280x720 shaded pixels without MSAA, no shadow pass and 6 ms of
 main-thread CPU, and triangles with a target of 400 k and a hard limit of 450 k. A
 benchmark run over the target is reported "over target" and still passes; one over the
-limit fails. Counted headlessly along the whole `tusa-cefalu` road (a count that agrees
-with `--bench` within about 1 k where both were run, at Castel di Tusa), `low` stays under the
-target everywhere except at Castel di Tusa (km 26-27), where it draws up to about 350 k on today's
-scene pack (`scenes-3`), 50 k over the target and 30 k under the limit (its streets,
-paving and buildings, and the off-road ground kept close to what the wheels roll on).
-With the Cefalù town work and its lighter `low` drawing (minor roads and tracks drawn
-to 200 m; the next scene pack) Cefalù's old town draws up to about 374 k. The limit is an
+limit fails. Counted headlessly along the main road of each road scene, both ways (a count that agrees
+with `--bench` within about 1 k where both were run, at Castel di Tusa), `low` keeps to the
+limit on the scenes of pack 6 except on four short stretches: three by Cefalù (30 m, 10 m and
+one point; at worst 460 k) and 4 m of the Busa's (464 k). They are accepted until the precise
+ground is drawn round the car alone. The towns' side streets are counted but not held to the
+limit: about one view in nine on the coast road's and one in 27 on the Busa's is over it, at
+worst 630 k in Cefalù. The limit is an
 assumption, not a measurement: on a ten-year-old two-core Intel processor's integrated
 graphics, release 0.3.0's `low` ran at about 17 fps and the same processor with a discrete
 card at 124 fps, the same triangles in both, so on such chips the pixels, not the triangle
 count, decide the frame rate; the limit is revisited when `low` holds 60 fps there. `low_quality_budget` checks the
-triangles and draws headlessly along the whole road, both ways. If you have such a machine,
+triangles and draws headlessly along the coast road, `low_quality_budget_busa` the triangles
+along the Busa's. If you have such a machine,
 `7m --bench` on it and an issue with the printed report would help.
 
 The renderer needs what Bevy needs on Vulkan 1.1, Metal or DX12-class GPUs; the game

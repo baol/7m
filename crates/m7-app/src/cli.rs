@@ -1152,8 +1152,9 @@ pub static OPTIONS: &[Opt] = &[
         short: None,
         takes: Takes::Value("FILE"),
         group: Group::Tools,
-        about: "Bake the world scene's picture from a world area (m7-bake --world): its chunks\n\
-                at low and full geometry, as S2 picture objects. No window.",
+        about: "Bake the world scene's files from a baked scene: for format v10 a world area\n\
+                (m7-bake --world), its chunks at low and full geometry as S2 picture objects;\n\
+                for v11 the scene's own file (m7-bake --scene), cut into bricks. No window.",
         values: none,
         default: "",
         needs: None,
@@ -1210,30 +1211,14 @@ pub static OPTIONS: &[Opt] = &[
         about: "The format --bake-world writes: v10, the picture objects (DIR/v10/); v11, the\n\
                 scene bricks the game builds the pictures from (DIR/v11/: the map's set in osm/,\n\
                 the heights in open/, the brick lists, the index), from the area file and its\n\
-                ground as measured beside it (FILE.heights, written by m7-bake --world AREA\n\
-                --world-format v11). A v11 folder may hold bricks already: each border with them\n\
+                ground as measured beside it (FILE.heights, written by m7-bake\n\
+                --scene NAME). A v11 folder may hold bricks already: each border with them\n\
                 is measured and reported.",
         values: || "v10, v11".into(),
         default: "v10",
         needs: Some("--bake-world"),
         check: |v| one_of(v, &["v10".into(), "v11".into()], v == "v10" || v == "v11"),
-        example: "--bake-world world-tusa-cefalu.m7scene --bake-out world --world-format v11",
-    },
-    Opt {
-        name: "--numbers",
-        short: None,
-        takes: Takes::Value("WHICH"),
-        group: Group::Tools,
-        about: "How a v10 --bake-world numbers what it draws: area, each building, tree and road\n\
-                by its place in the area (the shipped bakes); local, by its own number and the\n\
-                rules each scene brick follows (the parked vehicles each brick places, the\n\
-                one-way arrows, the pairing at low geometry): the reference --check-bricks\n\
-                compares a folder of scene bricks with.",
-        values: || "area, local".into(),
-        default: "area",
-        needs: Some("--bake-world"),
-        check: |v| one_of(v, &["area".into(), "local".into()], v == "area" || v == "local"),
-        example: "--bake-world world-tusa-cefalu.m7scene --bake-out ref --numbers local",
+        example: "--bake-world tusa-cefalu.m7scene --bake-out world --world-format v11",
     },
     Opt {
         name: "--check-bricks",
@@ -1241,7 +1226,7 @@ pub static OPTIONS: &[Opt] = &[
         takes: Takes::Value("DIR"),
         group: Group::Tools,
         about: "Check a folder of scene bricks (--world-format v11) against the v10 bake of the\n\
-                same area file with --numbers local (--against): every felt tile equal to its\n\
+                same area file (--against): every felt tile equal to its\n\
                 brick read back, the ground node for node, and every level-15 picture built from\n\
                 the bricks equal to the stored one, at low and full geometry; with the build\n\
                 times. DIR, V10DIR: a version folder or a folder holding one. No window.",
