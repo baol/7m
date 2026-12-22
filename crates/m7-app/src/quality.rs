@@ -603,7 +603,7 @@ impl Plugin for QualityPlugin {
 /// the extraction of those lists; what is drawn does not change.
 ///
 /// The same holds for a 3D camera whose render layers do not meet the light's (Bevy then
-/// gives that view neither the light nor its shadows): the minimap's (`minimap::MAP_LAYER`).
+/// gives that view neither the light nor its shadows): the minimap's (`views::FLAT_LAYER`).
 fn shadow_views_3d_only(
     cams3d: Query<Option<&RenderLayers>, With<Camera3d>>,
     mut suns: Query<(&mut bevy::light::Cascades, Option<&RenderLayers>)>,

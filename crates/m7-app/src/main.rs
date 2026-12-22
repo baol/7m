@@ -735,7 +735,7 @@ fn run(args: Vec<String>) {
         effects::EffectsPlugin,
         hud::HudPlugin,
         (instruments::InstrumentsPlugin, dash::DashPlugin),
-        minimap::MinimapPlugin,
+        (views::ViewsPlugin, minimap::MinimapPlugin),
         input::InputPlugin,
         audio::EngineAudioPlugin,
         drawer::DrawerPlugin,
