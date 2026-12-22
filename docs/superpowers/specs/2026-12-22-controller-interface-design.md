@@ -143,7 +143,7 @@ the car takes today. A separate shifter's lever joins it with the wheel plan's s
 |---|---|---|---|
 | `wheel_turn_deg` | `f64` | the car's descriptor (`CarDef::wheel_turn`) | per car |
 | `wheel_diameter_m` | `f64` | the car's descriptor, a new figure measured on the cabin's drawn wheel (stage 3) | per car |
-| `steer_limit` | `&SteerLimit`: for each kind of ground, points of speed against the share of lock | data: `steer_limits.json`, a default table and a car's own rows (stage 3) | per car |
+| `steer_limit` | `&SteerLimit`: for each kind of ground, points of speed against the share of lock | the car's own data: `cars/<car>/steer_limit.json`, named by its descriptor (stage 3) | per car |
 | `ground` | `GroundClass`: paved, loose or soft, from the surface the sim finds under the wheels (`m7_scene::terrain::Surface`) | the sim (stage 3) | per step |
 | `full_lock_deg` `wheelbase_m` | `f64` | the car's parameters | per car, per setup |
 | `clutch_pedal` `own_control` | `bool`, `Option<&'static str>` | the car's descriptor | per car |
@@ -297,14 +297,13 @@ tap the engine's keyboard input delivers at all on each system.
   rotation (612°, a setting). With the car's side a wheel can follow each car: the
   bus's four turns on a 900° wheel then reach five eighths of its lock. Recommended:
   follow the car where the wheel has the rotation, the setting otherwise, in stage 3.
-- **The steering limit: by speed and kind of ground, as data.** Drawn here: one table,
-  `steer_limits.json`, read by the game and handed up on the car's side; the module
+- **The steering limit: by speed and kind of ground, as data.** Each car has its own
+  table, `cars/<car>/steer_limit.json`, handed up on the car's side; the module
   applies it where the device's file asks for it. Stage 1 keeps today's two laws and
   figures in the *rates* kind and the stick's shaping, so no feel and no self-test line
-  changes; stage 3 brings the table and the ground, the first table sampled from
-  today's keys' law on paved ground, which changes the self-test's lines once. To
-  settle: whose rows they are (recommended: a default table, a car's own rows where it
-  differs); whether the tail's angle stays an allowance on top for the stick, as today
+  changes; stage 3 brings the table and the ground, every car's first table sampled from
+  today's keys' law at its own lock on paved ground, which changes the self-test's
+  lines once. To settle: whether the tail's angle stays an allowance on top for the stick, as today
   (recommended: yes, as the stick's own law); whether *taps* takes the limit
   (recommended: its file decides, on at first); the figures for loose and soft ground,
   found by driving and flagged as such.
