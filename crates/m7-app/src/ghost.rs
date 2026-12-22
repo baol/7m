@@ -463,10 +463,13 @@ pub fn step(g: &mut Ghosts, runs: &mut Runs, sim: &crate::sim::Sim) {
     }
 }
 
-/// How see-through the ghost is, and its tint (choices, by eye): seen against road and sky,
-/// not taken for a car that can be hit.
-const OPACITY: f32 = 0.5;
-const TINT: [f32; 3] = [0.75, 0.9, 1.0];
+/// How see-through the ghost is, its tint and how much light passes through its skin, as
+/// through frosted glass, so its shaded side is pale too (choices, by eye): seen against
+/// road and sky, and not taken for a car that can be hit. It is lit, never lights: a glow
+/// of its own would blind at night, when the exposure opens.
+const OPACITY: f32 = 0.45;
+const TINT: [f32; 3] = [0.8, 0.92, 1.0];
+const THROUGH: f32 = 0.5;
 /// It fades out as it comes this near the driver's car, middle to middle [m]: from a car's
 /// length and a half to where the two would be drawn into each other (choices).
 const FADE: [f32; 2] = [6.0, 3.0];
@@ -525,12 +528,19 @@ fn draw(
             shown.view = v;
         }
         let colour = Color::srgba(TINT[0], TINT[1], TINT[2], opacity);
-        if materials.get(&d.material).is_some_and(|m| m.base_color != colour) {
+        if materials
+            .get(&d.material)
+            .is_some_and(|m| m.base_color != colour)
+        {
             if let Some(mut m) = materials.get_mut(&d.material) {
                 m.base_color = colour;
             }
         }
-        let vis = if opacity > 0.0 { Visibility::Inherited } else { Visibility::Hidden };
+        let vis = if opacity > 0.0 {
+            Visibility::Inherited
+        } else {
+            Visibility::Hidden
+        };
         for (_, mut v) in visible.iter_mut().filter(|(of, _)| of.0 == root) {
             v.set_if_neq(vis);
         }
@@ -541,8 +551,8 @@ fn draw(
     let Some(kind) = CarKind::ALL.into_iter().find(|k| k.key() == ghost.car) else {
         return;
     };
-    // (The driver's own car is the pattern where it is the same one: building another takes
-    // a tenth of a second.)
+    // (The driver's own car is the pattern where it is the same one. Another kind's takes
+    // about 0.3 s to build, once: as a rule while the car stands in the start box.)
     let other;
     let like = if sim.0.cars[0].kind == kind {
         &sim.0.cars[0]
@@ -556,22 +566,25 @@ fn draw(
         material: materials.add(StandardMaterial {
             base_color: Color::NONE,
             alpha_mode: AlphaMode::Blend,
-            perceptual_roughness: 0.6,
+            diffuse_transmission: THROUGH,
+            perceptual_roughness: 0.9,
             ..default()
         }),
     });
 }
 
-/// A ghost's parts as they come: its one see-through material, no shadow, and no suspension
-/// links (they are not recorded).
+/// A ghost's parts as they come: its one see-through material in place of the car's paint
+/// (which is in the meshes' colours), no shadow, and no suspension links (they are not
+/// recorded).
 #[allow(clippy::type_complexity)]
 fn dress(
     mut commands: Commands,
     drawn: Query<&Drawn>,
-    new: Query<(Entity, Option<&CarVisual>, Has<LinkRod>), Added<Mesh3d>>,
+    mut new: Query<(Entity, &mut Mesh3d, Option<&CarVisual>, Has<LinkRod>), Added<Mesh3d>>,
     parents: Query<&ChildOf>,
+    mut meshes: ResMut<Assets<Mesh>>,
 ) {
-    for (e, top, link) in &new {
+    for (e, mut mesh, top, link) in &mut new {
         let root = top.map_or_else(|| parents.root_ancestor(e), |t| t.0);
         let Ok(d) = drawn.get(root) else {
             continue;
@@ -579,6 +592,10 @@ fn dress(
         if link {
             commands.entity(e).despawn();
             continue;
+        }
+        if let Some(mut plain) = meshes.get(&mesh.0).cloned() {
+            plain.remove_attribute(Mesh::ATTRIBUTE_COLOR);
+            mesh.0 = meshes.add(plain);
         }
         commands.entity(e).insert((
             MeshMaterial3d(d.material.clone()),
@@ -623,7 +640,11 @@ mod tests {
     /// recorded at every `nth` of 60 looks a second, and its poses [s, world place, body,
     /// wheels] at every look.
     #[allow(clippy::type_complexity)]
-    fn drive(kind: CarKind, seconds: f64, nth: u32) -> (Ghost, Vec<(f64, [f64; 3], Quat, [Pose; 4])>) {
+    fn drive(
+        kind: CarKind,
+        seconds: f64,
+        nth: u32,
+    ) -> (Ghost, Vec<(f64, [f64; 3], Quat, [Pose; 4])>) {
         let mut sim = crate::sim::Sim::new();
         sim.set_car(0, kind);
         for _ in 0..500 {
@@ -665,7 +686,10 @@ mod tests {
     fn a_ghost_goes_where_the_car_went() {
         for kind in CarKind::ALL {
             let (g, seen) = drive(kind, 12.0, 1);
-            assert!(g.frames.len() < seen.len() * 6 / 10, "{kind:?}: 30 a second");
+            assert!(
+                g.frames.len() < seen.len() * 6 / 10,
+                "{kind:?}: 30 a second"
+            );
             for (t, at, body, wheels) in &seen[..seen.len() - 2] {
                 let v = g.view(*t, [0.0; 2]).unwrap();
                 let off = v.chassis.p.distance(render(*at, [0.0; 2]));
@@ -688,7 +712,10 @@ mod tests {
     fn a_ghosts_fast_wheels_roll_as_they_did() {
         let (g, seen) = drive(CarKind::Roadster, 9.0, 4);
         let roll = |f: &Frame| f[8 + 5] as f64 * UNIT_A;
-        let most = g.frames.windows(2).map(|w| (roll(&w[1]) - roll(&w[0])).abs());
+        let most = g
+            .frames
+            .windows(2)
+            .map(|w| (roll(&w[1]) - roll(&w[0])).abs());
         let most = most.fold(0.0, f64::max);
         assert!(most > 3.3, "never past half a turn: {most} rad");
         for (t, _, _, wheels) in &seen[..seen.len() - 8] {
@@ -712,8 +739,14 @@ mod tests {
         println!("a ghost's file: {} bytes a second", text.len() / 20);
         assert!(text.len() < 20 * 3000, "{} bytes", text.len());
         assert_eq!(Ghost::from_json(&text[..text.len() / 2]), None);
-        assert_eq!(Ghost::from_json(&text.replace("\"frames\":\"", "\"frames\":\"AAAA")), None);
-        assert_eq!(Ghost::from_json(&text.replace("\"format\":1", "\"format\":2")), None);
+        assert_eq!(
+            Ghost::from_json(&text.replace("\"frames\":\"", "\"frames\":\"AAAA")),
+            None
+        );
+        assert_eq!(
+            Ghost::from_json(&text.replace("\"format\":1", "\"format\":2")),
+            None
+        );
         for n in 0..20u8 {
             let bytes: Vec<u8> = (0..n).map(|k| k.wrapping_mul(83)).collect();
             assert_eq!(from_base64(&to_base64(&bytes)).unwrap(), bytes);
@@ -741,7 +774,10 @@ mod tests {
     fn the_faster_run_is_the_ghost() {
         let car = SimCar::new(CarKind::Roadster, crate::sim::Sim::new().terrain.clone());
         let mut g = Ghosts::default();
-        let key = |car: &str| Key { car: car.into(), ..default() };
+        let key = |car: &str| Key {
+            car: car.into(),
+            ..default()
+        };
         let mut finish = |k: &str, total: f64| {
             g.recording = Some(Recording::new(&car, 0.0));
             g.keep(key(k), total, None);
@@ -790,7 +826,10 @@ mod tests {
         assert!(own > 4);
         // A run of 2 s whose car stood 10 m off.
         let (mut g, _) = drive(CarKind::CityCar, 2.0, 1);
-        let at = app.world().resource::<SimRes>().0.cars[0].car.chassis_pose().translation;
+        let at = app.world().resource::<SimRes>().0.cars[0]
+            .car
+            .chassis_pose()
+            .translation;
         for f in &mut g.frames {
             f[1] = ((at.x + 10.0) / UNIT_M) as i32;
             f[3] = (at.z / UNIT_M) as i32;
@@ -808,7 +847,10 @@ mod tests {
         };
         start(&mut app, 1.0);
         let (seen, own2, links) = count(&mut app);
-        assert!(seen > 4 && own2 == own && links == 0, "{seen} {own2} {links}");
+        assert!(
+            seen > 4 && own2 == own && links == 0,
+            "{seen} {own2} {links}"
+        );
         let w = app.world_mut();
         let mine = w.query::<&Drawn>().single(w).unwrap().material.clone();
         let root = w.query_filtered::<Entity, With<Drawn>>().single(w).unwrap();
@@ -822,7 +864,11 @@ mod tests {
         let (mut dressed, mut other) = (0, 0);
         for (e, m) in parts.iter_manual(w) {
             assert_eq!(m.0 == mine, of(e) == Some(root));
-            *(if m.0 == mine { &mut dressed } else { &mut other }) += 1;
+            *(if m.0 == mine {
+                &mut dressed
+            } else {
+                &mut other
+            }) += 1;
         }
         assert!(dressed > 6 && other > 6, "{dressed} {other}");
         start(&mut app, 3.0);
@@ -833,5 +879,41 @@ mod tests {
         let w = app.world_mut();
         assert_eq!(w.query::<&Drawn>().iter(w).count(), 0);
         assert_eq!(count(&mut app), (0, own, 0));
+    }
+
+    /// "The best of any car": the ghost of the car that holds the place's record, with the
+    /// driver's own car another one; the own best while the record's car has no ghost.
+    #[test]
+    fn the_places_best_is_another_cars_ghost() {
+        let mut sim = crate::sim::Sim::new();
+        let mut runs = Runs::for_tests();
+        let (p, yaw) = crate::test_yard::TestYard::shared().start("yard").unwrap();
+        sim.teleport(0, p, yaw);
+        crate::course_run::arm_here(&mut runs, &mut sim);
+        let best = |total| crate::courses::Best {
+            total: Some(total),
+            ..default()
+        };
+        for (car, total) in [("roadster", 60.0), ("bus", 50.0)] {
+            runs.bests
+                .rows
+                .insert(("yard".into(), car.into()), best(total));
+        }
+        runs.ghost = Choice::Place;
+        let mut g = Ghosts::default();
+        step(&mut g, &mut runs, &sim);
+        assert!(g.rival.is_none(), "the bus has no ghost yet");
+        let bus = Ghost {
+            car: "bus".into(),
+            total: 50.0,
+            ..default()
+        };
+        bus.save(&runs.place_best_key().unwrap().file());
+        g.seen = None;
+        step(&mut g, &mut runs, &sim);
+        assert_eq!(g.rival.as_deref(), Some(&bus));
+        runs.ghost = Choice::Own;
+        step(&mut g, &mut runs, &sim);
+        assert!(g.rival.is_none());
     }
 }
