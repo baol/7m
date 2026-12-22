@@ -141,6 +141,8 @@ mod selftest;
 mod shaping;
 mod solar;
 mod sim;
+#[cfg(test)]
+mod setts_drive_tests;
 mod setts_view;
 mod sim_car;
 mod sky;

@@ -38,7 +38,7 @@
 use crate::format::{flags, surf, Cover, CoverGrid, Grid, Island, Patch, RoadKind, RoadSample, Scene, StructKind};
 use crate::rough::Roughness;
 use m7_physics::{Ground, Moisture, SoilKind, Terrain};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU16, AtomicU64, Ordering};
 
 /// Steepest cut / fill slope next to a road (rise / run; about 1 : 1.5).
 pub const EMBANK_SLOPE: f64 = 0.65;
@@ -107,8 +107,10 @@ pub const DECK: f64 = 1.2;
 pub const KERB_UP: f64 = 0.12;
 pub const KERB_CHAMFER: f64 = 0.03;
 /// Friction of stone setts / paving stones and of a pavement top, relative to dry asphalt.
-/// The setts' 0.85 is an **estimate**: a published figure for dry granite setts has not
-/// been found.
+/// The setts' 0.85 is an **estimate**: a tyre's friction on dry granite setts has not been
+/// found published. Pendulum slip tests of textured granite paving (makers' data sheets:
+/// a rubber slider, not a tyre) read about 0.9 dry and 0.6 to 0.75 wet in their own units,
+/// polished granite far lower when wet.
 pub const STONE_MU: f64 = 0.85;
 pub const PAVEMENT_MU: f64 = 0.8;
 /// A square's paving (`paint::SQUARE`, `PAVEMENT`, `SETTS`) starts this far past a street's
@@ -872,6 +874,14 @@ mod island_grid_tests {
     }
 }
 
+/// A raster cell's setts (`PatchRt::lay`): not looked at yet; not the same at its corners
+/// and its middle; none; a square's; from `LAY_ROAD` on, that street's.
+const LAY_UNKNOWN: u16 = 0;
+const LAY_MIXED: u16 = 1;
+const LAY_NONE: u16 = 2;
+const LAY_SQUARE: u16 = 3;
+const LAY_ROAD: u16 = 4;
+
 struct PatchRt {
     p: Patch,
     /// The islands reaching into the patch's rectangle, by cell (`IslandIndex::all`: all
@@ -883,6 +893,10 @@ struct PatchRt {
     /// Whether stone may lie on the patch: a square paved in setts reaches into it or a
     /// stone street comes within its rectangle (the heights look for the setts only then).
     stone: bool,
+    /// Whose setts lie on each cell of the patch's raster (`LAY_*`; `SceneTerrain::
+    /// patch_lay_core`), worked out when a cell is first asked for: the same value whoever
+    /// writes it. Empty when no stone may lie on the patch.
+    lay: Vec<AtomicU16>,
     /// The retaining walls through the patch (`CutWall`).
     cuts: Vec<CutWall>,
     /// Broad phase over the cut walls' segments.
@@ -1448,7 +1462,8 @@ impl SceneTerrain {
                 let setts: Vec<(Vec<[f64; 2]>, [f64; 4])> = setts;
                 let reach = STREET_BLEND + 12.0;
                 let stone = !setts.is_empty() || stone_at.iter().any(|q| q[0] >= p.x0 - reach && q[0] <= x1 + reach && q[1] >= p.z0 - reach && q[1] <= z1 + reach);
-                PatchRt { p: p.clone(), island_index, setts, stone, cuts, cut_grid }
+                let lay = if stone { (0..(p.nx - 1) * (p.nz - 1)).map(|_| AtomicU16::new(LAY_UNKNOWN)).collect() } else { Vec::new() };
+                PatchRt { p: p.clone(), island_index, setts, stone, lay, cuts, cut_grid }
             })
             .collect();
         // Cell index: for each cell, the segment of each road nearest the cell centre among
@@ -2286,6 +2301,25 @@ impl SceneTerrain {
         }
     }
 
+    /// `hits_in` for one road alone: its hit in cell `c`, the nearer of its passes.
+    #[inline]
+    fn locate_in(&self, c: usize, road: usize, x: f64, z: f64) -> Option<Hit> {
+        let mut best: Option<Hit> = None;
+        for &(ri, seg) in &self.items[self.start[c] as usize..self.start[c + 1] as usize] {
+            if ri as usize != road {
+                continue;
+            }
+            if let Some(h) = self.walk(road, seg as usize, [x, z], true) {
+                let u = |q: &Hit| (q.d.abs() - q.lat.formation(q.d)).max(0.0).hypot(q.beyond);
+                best = match best {
+                    Some(o) if !(u(&h) < u(&o) || (u(&h) == u(&o) && h.d.abs() < o.d.abs())) => Some(o),
+                    _ => Some(h),
+                };
+            }
+        }
+        best
+    }
+
     /// Locate (x, z) on one road (any distance within its reach).
     pub fn locate(&self, road: usize, x: f64, z: f64) -> Option<Hit> {
         self.hits(x, z).into_iter().flatten().find(|h| h.road == road)
@@ -2887,7 +2921,7 @@ impl SceneTerrain {
                 // (setts on the patch: a street's own or a square's, as `sett_lay` says)
                 let lay = match hits {
                     Some(hits) => self.patch_lay(pi, x, z, hits),
-                    None => self.patch_lay(pi, x, z, &self.hits(x, z)),
+                    None => self.patch_lay_core(pi, x, z),
                 };
                 if let Some((_, at)) = lay {
                     r = self.stone_k * r + crate::setts::felt(at[0], at[1]);
@@ -3566,6 +3600,50 @@ impl SceneTerrain {
             }
         }
         self.on_setts(pi, x, z, hits).then_some((None, [x, -z]))
+    }
+
+    /// `patch_lay` for a point of the patch's core with no hits in hand (a tyre's contact
+    /// rays): the raster cell's street is located alone, where the cell's corners and
+    /// middle all lie on that street's setts; a cell with no setts or a square's answers at
+    /// once; any other cell, and a point its cell's street does not hold, is `patch_lay`.
+    /// (It differs from `patch_lay` only where another street's formation, earlier in the
+    /// index, cuts a cell without reaching its corners or its middle: less than half a
+    /// cell.)
+    fn patch_lay_core(&self, pi: usize, x: f64, z: f64) -> Option<(Option<usize>, [f64; 2])> {
+        let pr = &self.patches[pi];
+        let p = &pr.p;
+        let at = |v: f64, v0: f64, n: usize| (((v - v0) / p.cell).max(0.0) as usize).min(n - 2);
+        let (ix, iz) = (at(x, p.x0, p.nx), at(z, p.z0, p.nz));
+        let slot = &pr.lay[iz * (p.nx - 1) + ix];
+        let mut code = slot.load(Ordering::Relaxed);
+        if code == LAY_UNKNOWN {
+            let (x0, z0) = (p.x0 + ix as f64 * p.cell, p.z0 + iz as f64 * p.cell);
+            let of = |fx: f64, fz: f64| {
+                let (qx, qz) = (x0 + fx * p.cell, z0 + fz * p.cell);
+                match self.patch_lay(pi, qx, qz, &self.hits(qx, qz)) {
+                    None => LAY_NONE,
+                    Some((None, _)) => LAY_SQUARE,
+                    Some((Some(r), _)) => u16::try_from(r + LAY_ROAD as usize).unwrap_or(LAY_MIXED),
+                }
+            };
+            code = of(0.5, 0.5);
+            if [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)].into_iter().any(|(fx, fz)| of(fx, fz) != code) {
+                code = LAY_MIXED;
+            }
+            slot.store(code, Ordering::Relaxed);
+        }
+        match code {
+            LAY_NONE => None,
+            LAY_SQUARE => Some((None, [x, -z])),
+            LAY_MIXED => self.patch_lay(pi, x, z, &self.hits(x, z)),
+            _ => {
+                let road = (code - LAY_ROAD) as usize;
+                match self.cell(x, z).and_then(|c| self.locate_in(c, road, x, z)) {
+                    Some(h) if Self::in_formation(&h) && h.lat.surf == surf::STONE => Some((Some(road), Self::place_of(&h))),
+                    _ => self.patch_lay(pi, x, z, &self.hits(x, z)),
+                }
+            }
+        }
     }
 
     /// A hit's place on its street's setts: across from the centre line, along by the
