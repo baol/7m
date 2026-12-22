@@ -1163,20 +1163,39 @@ pub(crate) fn chunk_tiles(road: &RoadScene, sh: &Shared, key: (i32, i32), mut ti
             minor_road(&mut tiles, t, sh, &ground, &earth, &l.pts);
         }
     }
-    for tr in &scene.trees {
-        let (x, z) = (tr.p[0] as f64, tr.p[2] as f64);
-        if !tiles.near(x, z, 0.0) {
-            continue;
+    let trees = tree_calls(&scene.trees, &geo, |tr| {
+        if !tiles.near(tr.p[0] as f64, tr.p[2] as f64, 0.0) {
+            return None;
         }
-        if let Some(tr) = place_tree(t, sh, &ground, tr) {
-            let k = crate::scenery_view::point_key([x, z], &geo) as u32;
-            tiles.call(x, z, 3, Call::Tree { tr, k });
-        }
+        place_tree(t, sh, &ground, tr)
+    });
+    for (p, c) in trees {
+        tiles.call(p[0], p[1], 3, c);
     }
     crate::scenery_view::spawn_scenery(&mut tiles, scene, t, &|x, z| ground.below(t, sh, x, z));
     crate::parking::draw(&mut tiles, road);
     crate::course_view::draw(&mut tiles, road);
     tiles
+}
+
+/// The drawing calls of `trees` (a scene's, in its list's order) that `place` places (the
+/// tree as placed, or None: not drawn), each with its anchor (its foot in the scene's
+/// metres) and the seed of its look (`tree`): the foot's place on the earth
+/// (`scenery_view::point_key`, `geo`: the scene's georeference), never its place in the
+/// list. `chunk_tiles` draws the scene's trees through it.
+pub(crate) fn tree_calls(
+    trees: &[m7_scene::format::Tree],
+    geo: &m7_scene::geo::Georef,
+    mut place: impl FnMut(&m7_scene::format::Tree) -> Option<m7_scene::format::Tree>,
+) -> Vec<([f64; 2], Call)> {
+    trees
+        .iter()
+        .filter_map(|tr| {
+            let p = [tr.p[0] as f64, tr.p[2] as f64];
+            let tr = place(tr)?;
+            Some((p, Call::Tree { tr, k: crate::scenery_view::point_key(p, geo) as u32 }))
+        })
+        .collect()
 }
 
 /// The level of the water a point is by: the lake or reservoir within
@@ -4538,6 +4557,12 @@ fn ground_set(tiles: &mut Tiles, t: &SceneTerrain, geo: &m7_scene::geo::Georef, 
     let Some(g) = t.ground_chunk(key) else { return };
     let low = low_geometry();
     let (x0, z0) = (key.0 as f64 * CHUNK, key.1 as f64 * CHUNK);
+    // (each wall's look key, `scenery_view::wall_key`, once per wall: by kerb or fill
+    // wall index)
+    let mut keys: std::collections::HashMap<(bool, usize), i64> = std::collections::HashMap::new();
+    let mut key_of = |kerb: bool, wi: usize, w: &m7_scene::format::Wall| {
+        *keys.entry((kerb, wi)).or_insert_with(|| crate::scenery_view::wall_key(w, geo))
+    };
     for (j, tri) in g.tris().iter().enumerate().filter(|(_, tri)| tri.own) {
         let [a, b, c] = tri.p.map(|q| v3(q[0], q[1], q[2]));
         let (layer, colour) = match tri.part {
@@ -4558,7 +4583,7 @@ fn ground_set(tiles: &mut Tiles, t: &SceneTerrain, geo: &m7_scene::geo::Georef, 
                 let w = &t.ground_sets().kerbs()[wi];
                 (
                     crate::scenery_view::LAYER_WALLS,
-                    crate::scenery_view::kerb_colour(f, w, i, geo),
+                    crate::scenery_view::kerb_colour(f, key_of(true, wi, w), i),
                 )
             }
             Part::Platform(f) => (2, crate::structures_view::platform_colour(f)),
@@ -4571,12 +4596,12 @@ fn ground_set(tiles: &mut Tiles, t: &SceneTerrain, geo: &m7_scene::geo::Georef, 
             Part::DeckEnd { side: true } if low => continue,
             Part::DeckEnd { .. } => (2, BALLAST_RGB),
             Part::Fill => {
-                let Some((w, i)) = drawn_earth(t, g, j) else {
+                let (Some((w, i)), Some((wi, _))) = (drawn_earth(t, g, j), g.fill_source(j)) else {
                     continue;
                 };
                 (
                     crate::scenery_view::LAYER_WALLS,
-                    crate::scenery_view::earth_colour(w, i, geo),
+                    crate::scenery_view::earth_colour(key_of(false, wi, w), i),
                 )
             }
             Part::WallTop => continue,

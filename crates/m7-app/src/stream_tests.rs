@@ -2201,7 +2201,7 @@ fn drawn_kerbs_platforms_decks_and_earth_are_the_sets() {
                     wall = Some(wi);
                     (
                         crate::scenery_view::LAYER_WALLS,
-                        crate::scenery_view::earth_colour(&road.scene.walls[wi], i, &geo),
+                        crate::scenery_view::earth_colour(crate::scenery_view::wall_key(&road.scene.walls[wi], &geo), i),
                     )
                 }
                 Part::Kerb(f) => {
@@ -2218,7 +2218,7 @@ fn drawn_kerbs_platforms_decks_and_earth_are_the_sets() {
                     );
                     (
                         crate::scenery_view::LAYER_WALLS,
-                        crate::scenery_view::kerb_colour(f, w, i, &geo),
+                        crate::scenery_view::kerb_colour(f, crate::scenery_view::wall_key(w, &geo), i),
                     )
                 }
                 Part::Platform(f) => (2, crate::structures_view::platform_colour(f)),
