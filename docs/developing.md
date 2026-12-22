@@ -327,6 +327,7 @@ macOS may add when Finder opens the app, is ignored.
 | `--demo-wheel` | add a simulated bound wheel (layout checks without hardware) |
 | `--telemetry`, `--telemetry-window 10\|30\|60` | open the telemetry panel, set its span |
 | `--size WxH` | window size (default 1600x900) |
+| `--views N` | split the window into 1 to 4 views (default 1), all of the driven car, each with its own camera, HUD and minimap: two one above the other, three and four a quarter each. The first starts in `--camera`'s mode, each next one a mode on; the keys act on the first, the mouse on the one under it. The quality's pixel cap is shared by all, and each draws its own picture and shadows: the frame rate falls with each view |
 | `--touch` | the iPad's touch controls, menu and help picture on a computer (on iOS always on); with `--screenshot` the picture is drawn at 2 pixels a point, as on the iPad (`--size 2360x1640` is the iPad Air 11-inch's screen) |
 | `--touch-menu` | with `--touch`: the touch menu opened 30 frames before the screenshot, for pictures |
 | `--time HH:MM` or `--time YYYY-MM-DDTHH:MM` | the sky's time for this run, Italian time (not saved; default: the clock plus the drawer's shift, tool runs the clock); a screenshot's `.txt` records it and puts it in its `command:` line |

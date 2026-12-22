@@ -169,7 +169,8 @@ impl Preset {
         }
     }
 
-    /// The most pixels the 3D view is drawn at (`low` 1280x720, `medium` 1920x1080, `high`
+    /// The most pixels the 3D views are drawn at together, each its share by area
+    /// (`views::share`) (`low` 1280x720, `medium` 1920x1080, `high`
     /// the window's own); scaled up under the full-resolution HUD.
     pub fn pixel_cap(self) -> Option<u64> {
         match self {
@@ -734,15 +735,16 @@ fn apply(
     if g.applied == Some(p) {
         return;
     }
-    let Ok(cam) = cams.single() else { return };
-    if suns.is_empty() {
+    if cams.is_empty() || suns.is_empty() {
         return;
     }
     CURRENT.store(p as u8, Ordering::Relaxed);
     CHANGES.fetch_add(1, Ordering::Relaxed);
     // (before the chunks' styles: what casts depends on the sky)
     crate::sky::set_painted(p.painted_sky());
-    commands.entity(cam).insert(p.msaa());
+    for cam in &cams {
+        commands.entity(cam).insert(p.msaa());
+    }
     for (e, mut sun) in &mut suns {
         match p.shadow() {
             Some(s) => {

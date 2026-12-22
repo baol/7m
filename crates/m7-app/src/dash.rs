@@ -12,6 +12,7 @@
 //! black knob in a chrome ring with a chrome cap; the shapes and the light are our own.
 
 use crate::hud::{text, DIM, NEEDLE};
+use crate::views::{in_view, under, Follows, HudCams, ViewId, Views};
 use bevy::prelude::*;
 use bevy::ui::UiGlobalTransform;
 
@@ -80,9 +81,9 @@ impl Knob {
     }
 }
 
-/// The knob under the pointer.
+/// The knob under the pointer, and the view whose dash it is on.
 #[derive(Resource, Default, Clone, Copy, PartialEq, Eq, Debug)]
-pub struct KnobHover(pub Option<Knob>);
+pub struct KnobHover(pub Option<(ViewId, Knob)>);
 
 /// The column of lamp and knobs (hidden on the touch layer).
 #[derive(Component)]
@@ -111,9 +112,9 @@ enum Press {
     Elsewhere,
 }
 
-/// When CAMERA's lever was flicked (real time) [s].
+/// Whose CAMERA lever was flicked last, and when (real time) [s].
 #[derive(Resource, Default)]
-struct Flick(Option<f64>);
+struct Flick(Option<(ViewId, f64)>);
 
 /// A lamp's glass.
 #[derive(Component)]
@@ -142,7 +143,7 @@ impl DashImages {
 }
 
 /// A lamp with its name: bezel over a glass disc, with the glass's own glint.
-fn spawn_lamp(c: &mut ChildSpawnerCommands, img: &DashImages, k: Knob) {
+fn spawn_lamp(c: &mut ChildSpawnerCommands, img: &DashImages, k: Knob, view: ViewId) {
     c.spawn((
         Node {
             flex_direction: FlexDirection::Column,
@@ -151,6 +152,7 @@ fn spawn_lamp(c: &mut ChildSpawnerCommands, img: &DashImages, k: Knob) {
             ..default()
         },
         KnobSlot(k),
+        view,
     ))
     .with_children(|l| {
         l.spawn((
@@ -160,6 +162,7 @@ fn spawn_lamp(c: &mut ChildSpawnerCommands, img: &DashImages, k: Knob) {
                 ..default()
             },
             k,
+            view,
         ))
         .with_children(|g| {
             g.spawn((
@@ -175,6 +178,7 @@ fn spawn_lamp(c: &mut ChildSpawnerCommands, img: &DashImages, k: Knob) {
                 BackgroundColor(k.lamp().map_or(Color::BLACK, |l| l.1)),
                 BoxShadow::default(),
                 LampGlass(k),
+                view,
             ));
             g.spawn((
                 Node {
@@ -198,13 +202,13 @@ fn spawn_lamp(c: &mut ChildSpawnerCommands, img: &DashImages, k: Knob) {
                 ImageNode::new(img.bezel.clone()),
             ));
         });
-        l.spawn((text("", 9.0, DIM), KnobName(k)));
+        l.spawn((text("", 9.0, DIM), KnobName(k), view));
     });
 }
 
-/// The column beside the dials: the lamps (AIDS; 4X4 on a car with the lever), then
+/// The column beside `view`'s dials: the lamps (AIDS; 4X4 on a car with the lever), then
 /// HELP, CAMERA and the car's ROOF where it has one.
-pub fn spawn(p: &mut ChildSpawnerCommands, img: &DashImages) {
+pub fn spawn(p: &mut ChildSpawnerCommands, img: &DashImages, view: ViewId) {
     p.spawn((
         Node {
             width: px(COLUMN_W),
@@ -218,7 +222,7 @@ pub fn spawn(p: &mut ChildSpawnerCommands, img: &DashImages) {
     ))
     .with_children(|c| {
         for k in Knob::LAMPS {
-            spawn_lamp(c, img, k);
+            spawn_lamp(c, img, k, view);
         }
         for k in Knob::ALL {
             c.spawn((
@@ -229,6 +233,7 @@ pub fn spawn(p: &mut ChildSpawnerCommands, img: &DashImages) {
                     ..default()
                 },
                 KnobSlot(k),
+                view,
             ))
             .with_children(|b| {
                 b.spawn((
@@ -239,6 +244,7 @@ pub fn spawn(p: &mut ChildSpawnerCommands, img: &DashImages) {
                     },
                     ImageNode::new(img.knob.clone()),
                     k,
+                    view,
                 ))
                 .with_children(|t| {
                     // The lever, from the bushing up or down, its tip wider.
@@ -254,6 +260,7 @@ pub fn spawn(p: &mut ChildSpawnerCommands, img: &DashImages) {
                         },
                         BackgroundColor(LEVER),
                         Lever(k),
+                        view,
                     ))
                     .with_children(|l| {
                         l.spawn((
@@ -271,7 +278,7 @@ pub fn spawn(p: &mut ChildSpawnerCommands, img: &DashImages) {
                         ));
                     });
                 });
-                b.spawn((text("", 9.0, DIM), KnobName(k)));
+                b.spawn((text("", 9.0, DIM), KnobName(k), view));
             });
         }
     });
@@ -365,7 +372,9 @@ fn chrome_image(size: f32, part: Part) -> Image {
 fn knob_input(
     windows: Query<&Window, With<bevy::window::PrimaryWindow>>,
     buttons: Res<ButtonInput<MouseButton>>,
+    huds: HudCams,
     knobs: Query<(
+        &ViewId,
         &Knob,
         &ComputedNode,
         &UiGlobalTransform,
@@ -373,7 +382,10 @@ fn knob_input(
     )>,
     mut flags: ResMut<crate::UiFlags>,
     mut cap: ResMut<crate::UiCapture>,
-    mut cam: ResMut<crate::camera::CamState>,
+    mut views: Query<
+        (&ViewId, &Follows, &mut crate::camera::CamState),
+        With<crate::camera::MainCamera>,
+    >,
     mut sim: ResMut<crate::SimRes>,
     choice: Res<crate::cars::CarChoice>,
     offscreen: Option<Res<crate::camera::OffscreenTarget>>,
@@ -391,13 +403,16 @@ fn knob_input(
         .ok()
         .and_then(|w| w.physical_cursor_position());
     if let (Some(at), None, false) = (at, offscreen, flags.frozen) {
-        for (k, n, t, vis) in &knobs {
+        // (Each view's dash is laid out from the view's corner.)
+        let view = under(&huds, at);
+        let at = in_view(&huds, view, at);
+        for (_, k, n, t, vis) in knobs.iter().filter(|k| *k.0 == view) {
             if !vis.get() || n.size().x <= 0.0 {
                 continue;
             }
             let r = n.size().x * 0.5;
             if at.distance(t.translation) <= r + 2.0 {
-                over = Some(*k);
+                over = Some((view, *k));
             }
         }
     }
@@ -416,7 +431,7 @@ fn knob_input(
     if *press == Press::OnKnob {
         cap.pointer = true;
     }
-    let Some(k) = over else { return };
+    let Some((view, k)) = over else { return };
     cap.pointer = true;
     if pressed_now {
         *press = Press::OnKnob;
@@ -424,16 +439,21 @@ fn knob_input(
     if !buttons.just_pressed(MouseButton::Left) {
         return;
     }
+    // The knob works its view: that view's camera, the car it follows.
+    let Some((_, follows, mut cam)) = views.iter_mut().find(|v| *v.0 == view) else {
+        return;
+    };
+    let i = follows.car;
     match k {
         Knob::Help => flags.help = !flags.help,
         Knob::Camera => {
             cam.mode = cam.mode.next();
-            flick.0 = Some(real.elapsed_secs_f64());
+            flick.0 = Some((view, real.elapsed_secs_f64()));
         }
-        Knob::Aids => sim.0.cars[0].shaper.traction_aid = !sim.0.cars[0].shaper.traction_aid,
+        Knob::Aids => sim.0.cars[i].shaper.traction_aid = !sim.0.cars[i].shaper.traction_aid,
         // (Paused, the 4x4 lever stays, as with its key; a roof still opens and closes.)
         Knob::FourWd if !flags.paused => {
-            sim.0.cars[0].toggle_transfer();
+            sim.0.cars[i].toggle_transfer();
         }
         Knob::Own => {
             crate::input::open_close_sunroof(&sim.0, choice.persist);
@@ -442,8 +462,8 @@ fn knob_input(
     }
 }
 
-/// The lamp lit with the aids, hidden with a wheel; the knob under the pointer named in
-/// orange; the column hidden on the touch layer.
+/// Every view's column: the lamp lit with the aids, hidden with a wheel; the knob under
+/// the pointer named in orange; the column hidden on the touch layer.
 #[allow(clippy::too_many_arguments)]
 fn update_dash(
     sim: Res<crate::SimRes>,
@@ -451,13 +471,17 @@ fn update_dash(
     hover: Res<KnobHover>,
     touch: Option<Res<crate::touch_view::TouchMode>>,
     mut column: Query<&mut Node, With<DashColumn>>,
-    mut glass: Query<(&LampGlass, &mut BackgroundColor, &mut BoxShadow)>,
-    mut names: Query<(&KnobName, &mut TextColor, &mut Text)>,
+    views: Views,
+    mut glass: Query<(&ViewId, &LampGlass, &mut BackgroundColor, &mut BoxShadow)>,
+    mut names: Query<(&ViewId, &KnobName, &mut TextColor, &mut Text)>,
     mut slots: Query<
-        (&KnobSlot, &mut Node),
+        (&ViewId, &KnobSlot, &mut Node),
         (Without<DashColumn>, Without<Lever>, Without<LeverTip>),
     >,
-    mut levers: Query<(&Lever, &mut Node, &Children), (Without<DashColumn>, Without<KnobSlot>)>,
+    mut levers: Query<
+        (&ViewId, &Lever, &mut Node, &Children),
+        (Without<DashColumn>, Without<KnobSlot>),
+    >,
     mut tips: Query<
         &mut Node,
         (
@@ -469,37 +493,6 @@ fn update_dash(
     >,
     (flags, flick, real): (Res<crate::UiFlags>, Res<Flick>, Res<Time<Real>>),
 ) {
-    for (l, mut n, kids) in &mut levers {
-        let up = match l.0 {
-            Knob::Help => flags.help,
-            Knob::Camera => flick
-                .0
-                .is_some_and(|t| real.elapsed_secs_f64() - t < FLICK_S),
-            Knob::Own => crate::cars::options::roof_open(sim.0.cars[0].kind).unwrap_or(false),
-            _ => false,
-        };
-        let top = px(if up { KNOB * 0.5 - LEVER_L } else { KNOB * 0.5 });
-        if n.top != top {
-            n.top = top;
-            for k in kids.iter() {
-                if let Ok(mut t) = tips.get_mut(k) {
-                    // (the tip at the lever's free end)
-                    t.top = if up { px(-1) } else { Val::Auto };
-                    t.bottom = if up { Val::Auto } else { px(-1) };
-                }
-            }
-        }
-    }
-    let kind = sim.0.cars[0].kind;
-    let with_wheel = wheel.active.starts_with("wheel");
-    for (s, mut n) in &mut slots {
-        // (a wheel has no aids)
-        let on_car = s.0.name(kind).is_some() && !(s.0 == Knob::Aids && with_wheel);
-        let d = if on_car { Display::Flex } else { Display::None };
-        if n.display != d {
-            n.display = d;
-        }
-    }
     let on_touch = touch.is_some_and(|t| t.enabled);
     let shown = if on_touch {
         Display::None
@@ -511,32 +504,70 @@ fn update_dash(
             n.display = shown;
         }
     }
-    for (g, mut bg, mut sh) in &mut glass {
-        let on = match g.0 {
-            Knob::Aids => sim.0.cars[0].shaper.traction_aid && !with_wheel,
-            _ => kind.has_transfer() && sim.0.cars[0].car.transfer_engaged(),
-        };
-        let Some((lit, dark)) = g.0.lamp() else {
-            continue;
-        };
-        let c = if on { lit } else { dark };
-        if bg.0 != c {
-            bg.0 = c;
-            *sh = if on {
-                BoxShadow::new(lit.with_alpha(0.7), px(0), px(0), px(1), px(7))
-            } else {
-                BoxShadow::default()
+    let with_wheel = wheel.active.starts_with("wheel");
+    for (view, i) in views.iter() {
+        let car = &sim.0.cars[i];
+        let kind = car.kind;
+        for (_, l, mut n, kids) in levers.iter_mut().filter(|l| *l.0 == view) {
+            let up = match l.0 {
+                Knob::Help => flags.help,
+                Knob::Camera => flick
+                    .0
+                    .is_some_and(|(v, t)| v == view && real.elapsed_secs_f64() - t < FLICK_S),
+                Knob::Own => crate::cars::options::roof_open(kind).unwrap_or(false),
+                _ => false,
             };
+            let top = px(if up { KNOB * 0.5 - LEVER_L } else { KNOB * 0.5 });
+            if n.top != top {
+                n.top = top;
+                for k in kids.iter() {
+                    if let Ok(mut t) = tips.get_mut(k) {
+                        // (the tip at the lever's free end)
+                        t.top = if up { px(-1) } else { Val::Auto };
+                        t.bottom = if up { Val::Auto } else { px(-1) };
+                    }
+                }
+            }
         }
-    }
-    for (k, mut t, mut words) in &mut names {
-        let c = if hover.0 == Some(k.0) { NEEDLE } else { DIM };
-        if t.0 != c {
-            t.0 = c;
+        for (_, s, mut n) in slots.iter_mut().filter(|s| *s.0 == view) {
+            // (a wheel has no aids)
+            let on_car = s.0.name(kind).is_some() && !(s.0 == Knob::Aids && with_wheel);
+            let d = if on_car { Display::Flex } else { Display::None };
+            if n.display != d {
+                n.display = d;
+            }
         }
-        let w = k.0.name(kind).unwrap_or("");
-        if words.0 != w {
-            words.0 = w.into();
+        for (_, g, mut bg, mut sh) in glass.iter_mut().filter(|g| *g.0 == view) {
+            let on = match g.0 {
+                Knob::Aids => car.shaper.traction_aid && !with_wheel,
+                _ => kind.has_transfer() && car.car.transfer_engaged(),
+            };
+            let Some((lit, dark)) = g.0.lamp() else {
+                continue;
+            };
+            let c = if on { lit } else { dark };
+            if bg.0 != c {
+                bg.0 = c;
+                *sh = if on {
+                    BoxShadow::new(lit.with_alpha(0.7), px(0), px(0), px(1), px(7))
+                } else {
+                    BoxShadow::default()
+                };
+            }
+        }
+        for (_, k, mut t, mut words) in names.iter_mut().filter(|k| *k.0 == view) {
+            let c = if hover.0 == Some((view, k.0)) {
+                NEEDLE
+            } else {
+                DIM
+            };
+            if t.0 != c {
+                t.0 = c;
+            }
+            let w = k.0.name(kind).unwrap_or("");
+            if words.0 != w {
+                words.0 = w.into();
+            }
         }
     }
 }
@@ -544,7 +575,7 @@ fn update_dash(
 /// The pointer's look over the HUD: a hand on the clock's face (closed while turning), a
 /// pointing hand on the date and on the knobs.
 fn hud_cursor(
-    clock: Option<Res<crate::instruments::ClockHover>>,
+    clock: Option<Res<crate::instruments::ClockPointer>>,
     knob: Res<KnobHover>,
     window: Query<Entity, With<bevy::window::PrimaryWindow>>,
     mut commands: Commands,
@@ -552,7 +583,7 @@ fn hud_cursor(
 ) {
     use crate::instruments::ClockHover;
     use bevy::window::{CursorIcon, SystemCursorIcon};
-    let icon = match (clock.map(|c| *c).unwrap_or_default(), knob.0) {
+    let icon = match (clock.map(|c| c.on).unwrap_or_default(), knob.0) {
         (ClockHover::Turning, _) => SystemCursorIcon::Grabbing,
         (ClockHover::Face, _) => SystemCursorIcon::Grab,
         (ClockHover::Key(crate::instruments::ClockKey::Now), _) => SystemCursorIcon::Pointer,

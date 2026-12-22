@@ -196,11 +196,20 @@ fn drawer_names() -> Vec<String> {
         .map(|t| t.key().to_string())
         .collect()
 }
+fn view_counts() -> Vec<String> {
+    (1..=crate::views::MAX).map(|n| n.to_string()).collect()
+}
 fn vehicle_names() -> Vec<String> {
     crate::vehicles::VehicleKind::ALL
         .iter()
         .map(|k| k.name().to_string())
         .collect()
+}
+
+/// `--views N`: 1 to `views::MAX`.
+pub fn views_from_text(v: &str) -> Option<usize> {
+    let n: usize = v.parse().ok()?;
+    (1..=crate::views::MAX).contains(&n).then_some(n)
 }
 
 /// `--camera NAME`: the camera mode and whether it is the high top view.
@@ -593,6 +602,18 @@ pub static OPTIONS: &[Opt] = &[
         needs: None,
         check: |v| one_of(v, &CAMERAS.map(String::from), camera_from_name(v).is_some()),
         example: "--camera cockpit",
+    },
+    Opt {
+        name: "--views",
+        short: None,
+        takes: Takes::Value("N"),
+        group: Group::Window,
+        about: "For development: split the window into this many views of the car (1 to 4), each with its own camera, HUD and minimap. The first starts in --camera's mode, each next one a mode on; the keys act on the first.",
+        values: || view_counts().join(", "),
+        default: "1",
+        needs: None,
+        check: |v| one_of(v, &view_counts(), views_from_text(v).is_some()),
+        example: "--views 2",
     },
     Opt {
         name: "--body",
@@ -1657,6 +1678,15 @@ pub fn check(args: &[String]) -> Result<(), Wrong> {
             }
         }
     }
+    // (--shots draws one view, straight into the picture, with the HUD's camera off; it is
+    // the HUD's cameras that show the pictures of several.)
+    let views = value(args, "--views").and_then(|v| views_from_text(&v));
+    if seen.contains(&"--shots") && views.is_some_and(|n| n > 1) {
+        return Err(Wrong(
+            "--shots takes one view: --views 2 or more only works with --screenshot or in the game"
+                .into(),
+        ));
+    }
     Ok(())
 }
 
@@ -1744,6 +1774,18 @@ mod tests {
             .map(String::from)
             .collect()
     }
+    #[test]
+    fn shots_take_one_view() {
+        let m = wrong(&["--shots", "list.txt", "--views", "2"]);
+        assert!(m.contains("--shots takes one view"), "{m}");
+        let m = wrong(&["--views", "4", "--shots", "list.txt"]);
+        assert!(m.contains("--shots takes one view"), "{m}");
+        assert!(check(&args(&["--shots", "list.txt", "--views", "1"])).is_ok());
+        assert!(check(&args(&["--screenshot", "a.png", "--views", "4"])).is_ok());
+        let m = wrong(&["--views", "5"]);
+        assert!(m.contains("is not one of: 1, 2, 3, 4"), "{m}");
+    }
+
     fn wrong(a: &[&str]) -> String {
         match check(&args(a)) {
             Err(Wrong(m)) => m,

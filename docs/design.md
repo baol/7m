@@ -2895,13 +2895,17 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   saving the extra pass. The cameras on one target share one MSAA setting (a mismatch
   left the 3D view blank in screenshots); target and size changes mark the camera changed
   before Bevy's camera update so its depth buffer follows in the same frame. Nothing
-  projects through the window size: the camera's aspect comes from its target.
+  projects through the window size: the camera's aspect comes from its target. With
+  several views (`views.rs`) each always draws into its own image, at its share by area of
+  the pixel cap: cameras on one target share one picture, and the exposure meter, the glow
+  and the tone curve work on the whole of it.
 - **Minimap (`minimap.rs`).** A second 3D camera, orthographic, 300 m straight above the
   car with the car's heading up, shows 400 m (near) or 1200 m (wide) from edge to edge
   (choices; its near plane 1.5 km behind the camera, so hills above it are drawn) in an
   image of its own, the size in pixels of its square in the HUD (a quarter of the HUD's height,
   120-240 UI px, under the frame-rate block, out of the HUD's flow). The car is a flat
-  arrow 150 m above it on render layer 1, which only this camera sees. The camera is
+  arrow 150 m above it on a render layer only this camera sees (1 for the first view,
+  `views::map_layer`), with the challenges' dots and the view's painted dome. The camera is
   switched on 20 times a second on the game's clock and off in between: an inactive
   camera is skipped by Bevy's visibility, shadow-cascade and render passes, and its image
   keeps the last picture. The camera sees the map's render layer (`minimap::MAP_LAYER`)
@@ -4994,8 +4998,8 @@ position, so the result does not depend on the order chunks are built in.
   4 km, 80 % at 30 km), in the sky's horizon colour; the parking lot keeps linear fog
   (160 to 520 m) in the same colour. The top-down camera thins it with its height.
 - **Sky (`m7-app/src/world.rs`).** An unlit, fog-free dome (90 km radius, 17 rings dense
-  near the horizon, 32 segments, one draw) centred on the camera every frame, vertex
-  coloured by elevation: pale and a little warm at the horizon (a faint warm haze line
+  near the horizon, 32 segments, one draw for each view) centred on its view's camera
+  every frame, vertex coloured by elevation: pale and a little warm at the horizon (a faint warm haze line
   in the first degree), mid blue at about 17 degrees, deep blue at the zenith. The clear
   colour and the fog are the horizon colour, so the far field, the sea and the dome meet
   without a seam on every preset.

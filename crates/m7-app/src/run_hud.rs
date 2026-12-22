@@ -775,7 +775,14 @@ pub(crate) fn run_hud_ui(
     rewind: Res<crate::telemetry::Rewind>,
     time: Res<Time<Real>>,
     flags: Res<crate::UiFlags>,
-    slot: Query<(&ComputedNode, &bevy::ui::UiGlobalTransform), With<crate::hud::RunSlot>>,
+    slot: Query<
+        (
+            &crate::views::ViewId,
+            &ComputedNode,
+            &bevy::ui::UiGlobalTransform,
+        ),
+        With<crate::hud::RunSlot>,
+    >,
     touch: Option<Res<crate::touch_view::TouchMode>>,
     prompt: Res<crate::name_prompt::NamePrompt>,
     wheel: Res<crate::wheel::WheelState>,
@@ -811,11 +818,14 @@ pub(crate) fn run_hud_ui(
     let screen = ctx.content_rect();
     let layer = egui::LayerId::new(egui::Order::Background, egui::Id::new("run_hud"));
     let painter = ctx.layer_painter(layer);
-    // The top column, from the place the Bevy HUD keeps for it under its toasts.
+    // The top column, from the place the first view's HUD keeps for it under its toasts.
     let ppp = ctx.pixels_per_point();
-    let slot_top = slot.iter().next().map_or(56.0, |(node, at)| {
-        (at.translation.y - node.size.y / 2.0) / ppp
-    });
+    let slot_top = slot
+        .iter()
+        .find(|s| *s.0 == crate::views::ViewId::FIRST)
+        .map_or(56.0, |(_, node, at)| {
+            (at.translation.y - node.size.y / 2.0) / ppp
+        });
     let readout = readout.map(|r| {
         use crate::courses::Phase;
         let waiting =

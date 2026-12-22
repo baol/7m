@@ -16,7 +16,6 @@ use crate::car_view::iso_to_transform;
 use crate::rewind::{self, ch, Frame, Playhead, Pose, Ring, View, NCH, NLINK};
 use crate::sim::Sim;
 use crate::{RawInputRes, SimRes, UiCapture, UiFlags};
-use bevy::camera::Viewport;
 use bevy::prelude::*;
 use bevy_egui::{egui, EguiContexts, EguiPrimaryContextPass};
 use egui_plot::{Line, LineStyle, Plot, Span, VLine};
@@ -68,6 +67,10 @@ const SNAP_S: f64 = 0.25;
 /// Key repeat for frame stepping: delay and rate.
 const REPEAT_DELAY: f32 = 0.35;
 const REPEAT_HZ: f32 = 30.0;
+
+/// The car recorded and replayed: player 1's. (One buffer for now: a later step of the
+/// split screen gives each car its own.)
+pub const RECORDED_CAR: usize = 0;
 
 /// Recorder, replay cursor and panel state.
 #[derive(Resource)]
@@ -157,6 +160,12 @@ impl Rewind {
         } else {
             None
         }
+    }
+
+    /// Car `i` as recorded, shown instead of the live one: `shown`, for the car the buffer
+    /// was recorded on.
+    pub fn shown_of(&self, i: usize) -> Option<&View> {
+        self.shown().filter(|_| i == RECORDED_CAR)
     }
 
     /// Replayed sound follows the sample only when playing at 1x.
@@ -817,7 +826,7 @@ pub(crate) fn telemetry_ui(
     mut rw: ResMut<Rewind>,
     mut flags: ResMut<UiFlags>,
     wheel: Res<crate::wheel::WheelState>,
-    mut cams: Query<&mut Camera, With<crate::camera::HudCamera>>,
+    mut huds: Query<(&crate::views::ViewId, &mut Camera), With<crate::camera::HudCamera>>,
     mode: Res<crate::touch_view::TouchMode>,
     // (The touch layer's own pauses: no replayed-input panel under them.)
     touch_help: Option<Res<crate::touch_menu::TouchHelp>>,
@@ -926,28 +935,9 @@ pub(crate) fn telemetry_ui(
         inputs_overlay(&ctx, v, at, wheel.settings.lock_deg);
     }
 
-    // 3D view above the panel.
+    // The views above the panel.
     let ppp = ctx.pixels_per_point();
-    for mut cam in &mut cams {
-        let want = match cam.physical_target_size() {
-            Some(size) if panel_h > 0.0 => {
-                let ph = (panel_h * ppp).round() as u32;
-                (size.y > ph + 64).then(|| (UVec2::ZERO, UVec2::new(size.x, size.y - ph)))
-            }
-            _ => None,
-        };
-        let have = cam
-            .viewport
-            .as_ref()
-            .map(|v| (v.physical_position, v.physical_size));
-        if have != want {
-            cam.viewport = want.map(|(p, s)| Viewport {
-                physical_position: p,
-                physical_size: s,
-                ..default()
-            });
-        }
-    }
+    crate::views::lay_out(&mut huds, (panel_h * ppp).round() as u32);
     Ok(())
 }
 

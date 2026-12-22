@@ -626,7 +626,7 @@ pub(crate) fn drawer_ui(
     mut wheel: ResMut<WheelState>,
     mut ffb: ResMut<crate::ffb::FfbRes>,
     mut gfx: ResMut<crate::quality::Graphics>,
-    mut cam: ResMut<crate::camera::CamState>,
+    mut reverse: ResMut<crate::camera::ReverseSetting>,
     // Read-only inputs go in as one group: a system takes at most 16 inputs.
     (flags, choice, touch): (
         Res<crate::UiFlags>,
@@ -709,7 +709,7 @@ pub(crate) fn drawer_ui(
                             &mut ffb,
                             &mut gfx,
                             sky_clock.as_deref().zip(place.as_deref()),
-                            &mut cam,
+                            &mut reverse,
                             choice.persist,
                             now,
                             &mut toasts,
@@ -774,7 +774,7 @@ fn drawer_contents(
     ffb: &mut crate::ffb::FfbRes,
     gfx: &mut crate::quality::Graphics,
     sky: Option<(&crate::sky_clock::SkyClock, &crate::sky::Place)>,
-    cam: &mut crate::camera::CamState,
+    reverse: &mut crate::camera::ReverseSetting,
     persist_car: bool,
     now: f64,
     toasts: &mut Vec<String>,
@@ -883,7 +883,7 @@ fn drawer_contents(
                         sky_row(ui, clock, place);
                         ui.add_space(6.0);
                     }
-                    reverse_view_row(ui, cam);
+                    reverse_view_row(ui, reverse);
                     ui.add_space(6.0);
                     setups_tab(ui, model, sim, now, toasts);
                 });
@@ -1203,7 +1203,7 @@ fn graphics_row(ui: &mut egui::Ui, gfx: &mut crate::quality::Graphics) {
 }
 
 /// What the chase camera does while reversing (see `camera::ReverseView`).
-fn reverse_view_row(ui: &mut egui::Ui, cam: &mut crate::camera::CamState) {
+fn reverse_view_row(ui: &mut egui::Ui, reverse: &mut crate::camera::ReverseSetting) {
     use crate::camera::ReverseView;
     ui.label(egui::RichText::new("Reverse view").color(DIM));
     ui.horizontal(|ui| {
@@ -1216,12 +1216,12 @@ fn reverse_view_row(ui: &mut egui::Ui, cam: &mut crate::camera::CamState) {
                 ReverseView::Off => "the chase camera stays behind the car",
             };
             if ui
-                .selectable_label(cam.reverse_view == r, r.label())
+                .selectable_label(reverse.view == r, r.label())
                 .on_hover_text(hint)
                 .clicked()
-                && cam.reverse_view != r
+                && reverse.view != r
             {
-                cam.choose_reverse(r);
+                reverse.choose(r);
             }
         }
     });
