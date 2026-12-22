@@ -4,14 +4,15 @@
 //! has none: its flag is seen. None while a run is under way. Each view (`views`) has the
 //! arrows of its own car and camera, inside its rectangle. Drawn in egui on the run HUD's
 //! background layer (the same font, panel and gold), so it shows on the touch layer and in
-//! the browser as on the PC; it takes no input.
+//! the browser as on the PC; it takes no input. On the players' minimaps every start is a
+//! gold dot (`map_dots`).
 //!
 //! The starts are the world's `world::StartSpot`s (one a start marker drawn: the lot's
 //! challenges, the coast road's run on its scene).
 
 use crate::challenges::Place;
 use crate::run_hud::{lay, GOLD, PANEL, SMALL, TEXT};
-use crate::views::{hud_camera, Follows, HudCams, PerView, ViewId};
+use crate::views::{hud_camera, Follows, HudCams, PerView, Picture, PictureOf, ViewId};
 use crate::world::StartSpot;
 use bevy::prelude::*;
 use bevy_egui::{egui, EguiContexts, EguiPrimaryContextPass};
@@ -24,7 +25,8 @@ impl Plugin for StartArrowPlugin {
         app.add_systems(
             EguiPrimaryContextPass,
             start_arrow_ui.after(crate::run_hud::run_hud_ui),
-        );
+        )
+        .add_systems(Update, map_dots.in_set(crate::Stage::Hud));
     }
 }
 
@@ -66,6 +68,82 @@ const GAP: f32 = 6.0;
 /// characters of the 13 pt font, some 210 pt with the panel's padding) and an arrow
 /// either side. Narrower (a minimised or tiny window), nothing is drawn.
 const MIN_FRAME_W: f32 = 250.0;
+
+/// A start's dot on a minimap and the dark rim round it, in parts of the map's side [%],
+/// and their colours (sRGB; as the car's arrow there, `hud`).
+const DOT: f32 = 4.0;
+const DOT_RIM: f32 = 0.8;
+const DOT_GOLD: Color = Color::srgb(0.788, 0.686, 0.294);
+const DOT_DARK: Color = Color::srgb(0.055, 0.067, 0.106);
+
+/// The dot of the start `spot` on the minimap `map`: a clear node as large as the map, the
+/// dot in its middle.
+#[derive(Component)]
+struct MapDot {
+    map: Entity,
+    spot: Entity,
+}
+
+/// Give every new start its dot on each minimap, take away those of starts gone, and lay
+/// each where the map's picture shows its start.
+fn map_dots(
+    mut commands: Commands,
+    spots: Query<&StartSpot>,
+    new: Query<Entity, Added<StartSpot>>,
+    nodes: Query<(Entity, &PictureOf)>,
+    maps: Query<&Picture, With<crate::minimap::MinimapMode>>,
+    mut dots: Query<(Entity, &MapDot, &mut UiTransform)>,
+) {
+    let lie = |map: Entity, spot: &StartSpot| {
+        let at = maps.get(map).ok()?.shown()?.place(spot.at)?;
+        let off = 100.0 * (at - 0.5);
+        Some(UiTransform::from_translation(Val2::percent(off.x, off.y)))
+    };
+    for (spot, (node, map)) in new.iter().flat_map(|s| nodes.iter().map(move |n| (s, n))) {
+        if !maps.contains(map.0) {
+            continue;
+        }
+        let side = DOT + 2.0 * DOT_RIM;
+        commands.entity(node).with_child((
+            MapDot { map: map.0, spot },
+            Node {
+                position_type: PositionType::Absolute,
+                width: percent(100),
+                height: percent(100),
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::Center,
+                ..default()
+            },
+            // (off the map until it has a picture)
+            spots
+                .get(spot)
+                .ok()
+                .and_then(|s| lie(map.0, s))
+                .unwrap_or(UiTransform::from_translation(Val2::percent(200, 0))),
+            children![(
+                Node {
+                    width: percent(side),
+                    height: percent(side),
+                    border: UiRect::all(percent(DOT_RIM)),
+                    border_radius: BorderRadius::MAX,
+                    ..default()
+                },
+                BackgroundColor(DOT_GOLD),
+                BorderColor::all(DOT_DARK),
+            )],
+        ));
+    }
+    for (e, dot, mut t) in &mut dots {
+        match spots.get(dot.spot) {
+            Ok(spot) => {
+                if let Some(at) = lie(dot.map, spot) {
+                    t.set_if_neq(at);
+                }
+            }
+            Err(_) => commands.entity(e).despawn(),
+        }
+    }
+}
 
 /// A start to point to: its place and its distance from the car [m].
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -700,5 +778,93 @@ mod tests {
                 f.frame
             );
         }
+    }
+
+    /// Two players' maps: each start has a dot on both, where that map shows it; the dots
+    /// stay while the map keeps its picture and go with their start.
+    #[test]
+    fn a_start_s_dots_keep_to_the_maps_as_drawn() {
+        use bevy::ecs::system::RunSystemOnce;
+        let mut w = World::new();
+        w.init_resource::<Assets<Image>>();
+        w.insert_resource(Time::<()>::default());
+        w.run_system_once(|mut c: Commands, mut images: ResMut<Assets<Image>>| {
+            for k in 0..2 {
+                let profile = crate::views::Profile {
+                    light: crate::views::Light::Flat,
+                    place: crate::views::Place::Picture { rate: Some(20.0) },
+                };
+                let of = (ViewId(k), Follows::default());
+                crate::views::spawn_view(&mut c, &mut images, of, profile)
+                    .1
+                    .insert(crate::minimap::MinimapMode::default());
+            }
+        })
+        .unwrap();
+        // (From above, x up and z right, player 2's map three times as wide.)
+        let look = |w: &mut World, x: f32| {
+            for (v, mut p) in w.query::<(&ViewId, &mut Picture)>().iter_mut(w) {
+                let at = Transform::from_xyz(x, 9.0, 0.0);
+                let mut lens = OrthographicProjection::default_3d();
+                lens.scaling_mode = bevy::camera::ScalingMode::FixedVertical {
+                    viewport_height: [400.0, 1200.0][v.0],
+                };
+                let at = at.looking_at(Vec3::new(x, 0.0, 0.0), Vec3::X);
+                p.show = Some((at, Projection::Orthographic(lens)));
+            }
+            w.run_system_once(crate::views::draw_pictures).unwrap();
+        };
+        let maps: Vec<(usize, Entity)> = w
+            .query_filtered::<(&ViewId, Entity), With<Picture>>()
+            .iter(&w)
+            .map(|(v, e)| (v.0, e))
+            .collect();
+        for (_, e) in &maps {
+            w.spawn(PictureOf(*e));
+        }
+        let start = w.spawn(spot(Place::Yard, 100.0, 40.0)).id();
+        let dots: bevy::ecs::system::SystemId = w.register_system(map_dots);
+        let at = |w: &mut World| {
+            w.run_system(dots).unwrap();
+            let mut q = w.query::<(&MapDot, &UiTransform)>();
+            let mut v: Vec<(usize, [i32; 2])> = q
+                .iter(w)
+                .map(|(d, t)| {
+                    let (Val::Percent(x), Val::Percent(y)) = (t.translation.x, t.translation.y)
+                    else {
+                        panic!("{t:?}")
+                    };
+                    let k = maps.iter().find(|m| m.1 == d.map).unwrap().0;
+                    (k, [x, y].map(|v| (300.0 * v).round() as i32))
+                })
+                .collect();
+            v.sort();
+            v
+        };
+        // (The first run gives them their dots, there at once.)
+        look(&mut w, 0.0);
+        w.run_system(dots).unwrap();
+        // 100 m ahead and 40 m to the right: a quarter and a tenth of 400 m.
+        let first = [(0, [3000, -7500]), (1, [1000, -2500])];
+        assert_eq!(at(&mut w), first);
+        look(&mut w, 60.0);
+        assert_eq!(at(&mut w), first, "the picture stays, and so do its dots");
+        w.resource_mut::<Time>()
+            .advance_by(std::time::Duration::from_millis(50));
+        look(&mut w, 60.0);
+        assert_eq!(at(&mut w), [(0, [3000, -3000]), (1, [1000, -1000])]);
+        // Another in its place (the lot rebuilt) while the picture stays: no gap.
+        w.despawn(start);
+        let start = w.spawn(spot(Place::Yard, 160.0, 40.0)).id();
+        w.run_system(dots).unwrap();
+        let mut q = w.query::<(&MapDot, &UiTransform)>();
+        let off = Val::Percent(200.0);
+        assert_eq!(
+            q.iter(&w).filter(|(_, t)| t.translation.x != off).count(),
+            2
+        );
+        assert_eq!(at(&mut w), [(0, [3000, -7500]), (1, [1000, -2500])]);
+        w.despawn(start);
+        assert!(at(&mut w).is_empty());
     }
 }
