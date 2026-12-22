@@ -2,7 +2,7 @@
 //! `--export-car` and `--export-models`. No window.
 //!
 //! A parked vehicle is taken from its builder (`vehicles`). A driven car is spawned in an
-//! app without a window (`car_view::windowless`), as the game spawns it, and every entity
+//! app without a window (`car_view::windowless_as`), as the game spawns it, and every entity
 //! of it is written, named by its marker component: the file holds what the game draws,
 //! and follows it by being written again.
 //!
@@ -580,9 +580,111 @@ fn number_repeats(parts: &mut [Part]) {
     }
 }
 
-/// The car as the game draws it when it is put down.
-fn driven(kind: CarKind) -> Result<Model, String> {
-    let mut app = car_view::windowless(kind);
+/// The city car's cabin under the open roof without the daylight it is drawn with
+/// (`city_cabin::sky_lit`, which `model_car` puts on again): each face in the one colour it
+/// has, which a paint can be put on. `soup`: as drawn, for the paint `paint`.
+fn without_daylight(soup: &mut Soup, paint: [f32; 4]) -> Result<(), String> {
+    use crate::city_cabin::{cabin_open, roof_frame, split_trim};
+    let (painted, trim) = split_trim(cabin_open(paint));
+    let plain = [painted, trim, roof_frame(paint)]
+        .into_iter()
+        .find(|b| b.pos == soup.pos)
+        .ok_or("a part of the open roof's cabin that its builder does not know")?;
+    soup.col = plain.col.iter().map(|c| linear(*c)).collect();
+    Ok(())
+}
+
+/// The driven car in palette colour `paint` (None: its own option's), and which of its
+/// colours are paint.
+fn driven(kind: CarKind, paint: Option<usize>) -> Result<Model, String> {
+    let mut model = drawn(kind, paint)?;
+    if matches!(kind.def().body, car_view::Body::Own(_)) {
+        // (One paint only: told by its colour.)
+        return Ok(model);
+    }
+    follow_paint(
+        &mut model,
+        paint.unwrap_or(kind.paint()) % PALETTE.len(),
+        |c| drawn(kind, Some(c)),
+    )?;
+    Ok(model)
+}
+
+/// Find the triangles of `model` (in palette colour `colour`) that are paint, by the same
+/// car in other colours: those that are a share of the paint, and in another colour that
+/// gives the part the same shape the same share of that one. (One colour does not settle
+/// it: the cup hatchback's livery gives the paint to the other end in every second one.)
+fn follow_paint(
+    model: &mut Model,
+    colour: usize,
+    drawn: impl Fn(usize) -> Result<Model, String>,
+) -> Result<(), String> {
+    let share = |part: &Part, t: usize, paint: [f32; 4]| {
+        let [r, g, b, a] = srgb(triangle_colour(part, t)?);
+        paint_shade([r, g, b], paint).filter(|_| a == 1.0)
+    };
+    let shares: Vec<Vec<Option<f32>>> = model
+        .parts
+        .iter()
+        .map(|p| {
+            let n = if p.surface.glass {
+                0
+            } else {
+                p.soup.pos.len() / 3
+            };
+            (0..n).map(|t| share(p, t, model.paint)).collect()
+        })
+        .collect();
+    let mut follows: Vec<Vec<bool>> = shares.iter().map(|s| vec![false; s.len()]).collect();
+    // (Whether another colour gave the part this shape.)
+    let mut seen: Vec<bool> = shares
+        .iter()
+        .map(|s| s.iter().all(Option::is_none))
+        .collect();
+    for other in (0..PALETTE.len()).filter(|&c| c != colour) {
+        let mut each = shares.iter().zip(&follows);
+        if each.all(|(s, f)| s.iter().zip(f).all(|(s, f)| s.is_none() || *f)) {
+            break;
+        }
+        let o = drawn(other)?;
+        for (((p, s), f), seen) in (model.parts.iter().zip(&shares))
+            .zip(&mut follows)
+            .zip(&mut seen)
+        {
+            // (By its shape too: a second part of one name gets its number in `scene`.)
+            let same = |q: &&Part| q.name == p.name && q.soup.pos == p.soup.pos;
+            let Some(q) = o.parts.iter().find(same) else {
+                continue;
+            };
+            *seen = true;
+            for (t, k) in s.iter().enumerate().filter_map(|(t, k)| Some((t, (*k)?))) {
+                let there = share(q, t, o.paint);
+                f[t] |= there.is_some_and(|x| (x - k).abs() < 1e-5)
+                    && triangle_colour(p, t) != triangle_colour(q, t);
+            }
+        }
+    }
+    for ((p, f), seen) in model.parts.iter_mut().zip(follows).zip(seen) {
+        if !seen {
+            model.notes.push(format!(
+                "{}: no other palette colour gives this shape: none of it is taken for paint",
+                p.name
+            ));
+        }
+        p.repainted = Some(f);
+    }
+    Ok(())
+}
+
+/// The car as the game draws it when it is put down, in palette colour `paint` (None: its
+/// own option's).
+fn drawn(kind: CarKind, paint: Option<usize>) -> Result<Model, String> {
+    let as_said = car_view::DrawnAs { paint, ..default() };
+    let mut app = car_view::windowless_as(kind, as_said);
+    let paint = match kind.def().body {
+        car_view::Body::Own(_) => car_view::GREEN,
+        car_view::Body::Vehicle(..) => PALETTE[paint.unwrap_or(kind.paint()) % PALETTE.len()].1,
+    };
     let w = app.world_mut();
     let mut q = w.query_filtered::<(Entity, &Transform), With<car_view::CarRoot>>();
     let (root, chassis) = q
@@ -620,6 +722,14 @@ fn driven(kind: CarKind) -> Result<Model, String> {
             rotation: r.normalize().as_quat(),
             scale: t.scale,
         };
+        // (A wheel straight from the physics: its place is what the file is put on the
+        // physics by, and the way through the world in f32 loses some micrometres.)
+        let at = match w.get::<car_view::WheelVis>(e) {
+            Some(v) => {
+                crate::model_car::wheel_at_rest(&w.resource::<crate::SimRes>().0.cars[0].car, v.0)
+            }
+            None => at,
+        };
         found.push((e, at, hidden(w, e)));
     }
 
@@ -648,7 +758,10 @@ fn driven(kind: CarKind) -> Result<Model, String> {
         let (Some(mesh), Some(m)) = (mesh, m) else {
             return Err(format!("{name}: no mesh or material"));
         };
-        let soup = mesh_soup(mesh).map_err(|e| format!("{name}: {e}"))?;
+        let mut soup = mesh_soup(mesh).map_err(|e| format!("{name}: {e}"))?;
+        if name.starts_with("cabin_open") && !soup.pos.is_empty() {
+            without_daylight(&mut soup, paint).map_err(|e| format!("{name}: {e}"))?;
+        }
         if soup.pos.is_empty() {
             continue;
         }
@@ -709,11 +822,7 @@ fn driven(kind: CarKind) -> Result<Model, String> {
     )];
     Ok(Model {
         name: kind.key().into(),
-        paint: if own {
-            car_view::GREEN
-        } else {
-            PALETTE[kind.paint() % PALETTE.len()].1
-        },
+        paint,
         parts,
         views,
         chassis_origin: Some(-frame),
@@ -766,7 +875,12 @@ pub(crate) fn parked_scene(kind: VehicleKind, colour: usize) -> glb::Scene {
 
 #[cfg(test)]
 pub(crate) fn driven_scene(kind: CarKind) -> glb::Scene {
-    scene(&driven(kind).unwrap()).0
+    scene(&driven(kind, None).unwrap()).0
+}
+
+#[cfg(test)]
+pub(crate) fn driven_scene_in(kind: CarKind, paint: usize) -> glb::Scene {
+    scene(&driven(kind, Some(paint)).unwrap()).0
 }
 
 /// Every model: `DIR/parked/KIND.glb` in the first palette colour, `DIR/cars/NAME.glb`.
@@ -779,7 +893,7 @@ fn save_all(dir: &Path) -> Result<(), String> {
     }
     for k in CarKind::ALL {
         save(
-            &driven(k)?,
+            &driven(k, None)?,
             &dir.join("cars").join(format!("{}.glb", k.key())),
         )?;
     }
@@ -801,7 +915,7 @@ pub fn from_args(args: &[String]) -> Option<Result<(), String>> {
         }
         if let Some((what, out)) = car {
             let kind = CarKind::parse(&what).ok_or_else(|| format!("unknown car '{what}'"))?;
-            save(&driven(kind)?, &PathBuf::from(out))?;
+            save(&driven(kind, None)?, &PathBuf::from(out))?;
         }
         if let Some(dir) = all {
             save_all(&PathBuf::from(dir))?;
@@ -1263,7 +1377,7 @@ mod tests {
                 "{n}"
             );
             assert_eq!(car.car.chassis_pose(), run.car.chassis_pose(), "{n}");
-            let (p, model) = (car.car.params(), driven(kind).unwrap());
+            let (p, model) = (car.car.params(), driven(kind, None).unwrap());
             println!(
                 "{n}: paint {}, engine {}, tyres {:?}, roof open {:?}",
                 PALETTE[kind.paint()].0,
@@ -1302,9 +1416,13 @@ mod tests {
         crate::cars::set_city_sunroof(false);
         for kind in CarKind::ALL {
             let n = kind.key();
-            let model = driven(kind).unwrap();
+            let model = driven(kind, None).unwrap();
             let nodes = check_file(&model);
-            for want in contract::driven(kind).parts {
+            for want in contract::driven(kind)
+                .parts
+                .into_iter()
+                .chain(["camera_forward"])
+            {
                 named(&nodes, want);
             }
             let stray: Vec<&str> = nodes
@@ -1342,7 +1460,13 @@ mod tests {
                     .resource::<Assets<StandardMaterial>>()
                     .get(&mat.0)
                     .unwrap();
-                let soup = entity_soup(w, e);
+                let mut soup = entity_soup(w, e);
+                if name.starts_with("cabin_open") {
+                    // (The daylight is the game's: the file has the faces' own colours.)
+                    let lit = soup.clone();
+                    without_daylight(&mut soup, PALETTE[kind.paint()].1).unwrap();
+                    assert!(lit.col != soup.col, "{n} {name}: no daylight");
+                }
                 let game = triangles(&soup, mat.base_color.to_linear().to_f32_array());
                 assert!(node.triangles == game, "{n} {name}: the triangles differ");
                 for (m, r) in node.materials.iter().zip(&node.roughness) {
@@ -1399,7 +1523,7 @@ mod tests {
                 assert_eq!(said, hide, "{n} {}", node.name);
             }
 
-            let again = driven(kind).unwrap();
+            let again = driven(kind, None).unwrap();
             assert!(
                 glb::write(&scene(&again).0) == glb::write(&s),
                 "{n}: other bytes the second time"

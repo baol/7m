@@ -715,11 +715,15 @@ pub static OPTIONS: &[Opt] = &[
         short: None,
         takes: Takes::Value("DIR"),
         group: Group::Window,
-        about: "Draw the parked vehicles from GLB files: DIR/parked/KIND.glb, where there is one,\n\
-                stands in for that kind's own model, in every paint (--export-models writes such\n\
-                a folder). A file that breaks the rules stops the run and says why. The\n\
-                environment variable M7_MODELS=DIR does the same. Desktop only.",
-        values: || format!("KIND: {}", vehicle_names().join(", ")),
+        about: "Draw the parked vehicles and the driven cars from GLB files: DIR/parked/KIND.glb\n\
+                or DIR/cars/CAR.glb, where there is one, stands in for that kind's or car's own\n\
+                model, in every paint (--export-models writes such a folder). A file that breaks\n\
+                the rules stops the run and says why. The environment variable M7_MODELS=DIR\n\
+                does the same. Desktop only.",
+        values: || {
+            let cars = crate::cars::CarKind::ALL.map(|k| k.key()).join(", ");
+            format!("KIND: {}; CAR: {cars}", vehicle_names().join(", "))
+        },
         default: "",
         needs: None,
         check: not_empty,

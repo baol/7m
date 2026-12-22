@@ -24,21 +24,21 @@ pub struct Contract {
     pub parts: Vec<&'static str>,
     /// Those it may have beside them.
     pub may: Vec<&'static str>,
-    /// Whether a part may come again as `NAME_2`, `NAME_3`, ...
-    pub repeats: bool,
+    /// The parts that may come again as `NAME_2`, `NAME_3`, ... (those that do not move).
+    pub repeats: Vec<&'static str>,
 }
 
 impl Contract {
     /// Whether a node (not the root) may have this name.
     pub fn knows(&self, name: &str) -> bool {
         let has = |n: &str| self.parts.contains(&n) || self.may.contains(&n);
-        has(name) || (self.repeats && has(without_count(name)))
+        has(name) || self.repeats.contains(&without_count(name))
     }
 }
 
 /// A name without the `_2`, `_3`, ... of a repeat. (Up to `_99`: longer numbers are shares
 /// and colours, `paint_139`, `c_131314`.)
-fn without_count(name: &str) -> &str {
+pub fn without_count(name: &str) -> &str {
     match name.rsplit_once('_') {
         Some((base, n)) if matches!(n.parse::<u32>(), Ok(2..=99)) && !n.starts_with('0') => base,
         _ => name,
@@ -53,14 +53,13 @@ pub fn parked(kind: VehicleKind) -> Contract {
         root: kind.name(),
         parts,
         may: Vec::new(),
-        repeats: false,
+        repeats: Vec::new(),
     }
 }
 
 /// A driven car's file: the parts every car has, and each car's own.
-#[cfg_attr(not(test), allow(dead_code))] // (driven cars are written, and not yet read)
 pub fn driven(kind: CarKind) -> Contract {
-    let mut parts = vec!["body", "glass", "camera_forward"];
+    let mut parts = vec!["body", "glass"];
     parts.extend(WHEELS);
     parts.extend(match kind {
         CarKind::Roadster => &["wing_fl", "wing_fr"][..],
@@ -105,11 +104,22 @@ pub fn driven(kind: CarKind) -> Contract {
             "gear_lever",
         ],
     });
+    let still = |n: &&str| matches!(*n, "body" | "glass") || n.starts_with("cabin");
     Contract {
         root: kind.key(),
+        repeats: parts.iter().copied().filter(still).collect(),
         parts,
-        may: vec!["camera_back"],
-        repeats: true,
+        // Moving parts that a car's cabin built in code may lack (`model_car` turns them by
+        // the car's own figures, or says why it cannot); and the views: the game keeps its
+        // own.
+        may: vec![
+            "steering_wheel",
+            "needle_speed",
+            "needle_revs",
+            "gear_lever",
+            "camera_forward",
+            "camera_back",
+        ],
     }
 }
 
@@ -127,6 +137,8 @@ pub fn driven(kind: CarKind) -> Contract {
 pub enum MaterialIs {
     /// The body colour times this share, in sRGB.
     Paint(f32),
+    /// The windows' (drawn in the colour the file gives it).
+    Glass,
     /// Any other: drawn in the colour the file gives it.
     Fixed,
 }
@@ -164,7 +176,7 @@ pub fn material(name: &str) -> Result<MaterialIs, String> {
                 return Err(format!(
                     "material \"{name}\": a share of the paint has three digits or more, the \
                      first before the point (paint_070 is 0.70, paint_110 is 1.10)"
-                ))
+                ));
             }
             _ => (share(digits), tail),
         };
@@ -173,7 +185,10 @@ pub fn material(name: &str) -> Result<MaterialIs, String> {
             _ => Err(unknown()),
         };
     }
-    let fixed = [GLASS, CORNERS]
+    if name.strip_prefix(GLASS).is_some_and(ends_well) {
+        return Ok(MaterialIs::Glass);
+    }
+    let fixed = [CORNERS]
         .into_iter()
         .chain(ROLE_COLOURS.iter().map(|(n, _)| *n))
         .any(|base| name.strip_prefix(base).is_some_and(ends_well));
@@ -222,8 +237,9 @@ mod tests {
         ] {
             assert_eq!(material(name), Ok(MaterialIs::Paint(share)), "{name}");
         }
+        assert_eq!(material("glass"), Ok(MaterialIs::Glass));
+        assert_eq!(material("glass_r10_2"), Ok(MaterialIs::Glass));
         for name in [
-            "glass",
             "tyre",
             "dark_r55",
             "dark_matt",
@@ -297,7 +313,15 @@ mod tests {
         for name in ["body", "cabin_trim_2", "camera_back", "needle_revs"] {
             assert!(saloon.knows(name), "{name}");
         }
-        for name in ["Cube", "body.001", "shift_lamp_1", "part_1", "cabin_1"] {
+        for name in [
+            "wheel_fl_2",
+            "steering_wheel_2",
+            "Cube",
+            "body.001",
+            "shift_lamp_1",
+            "part_1",
+            "cabin_1",
+        ] {
             assert!(!saloon.knows(name), "{name}");
         }
         let parked = parked(VehicleKind::Saloon);

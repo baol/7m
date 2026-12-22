@@ -111,6 +111,8 @@ mod layout;
 mod meshes;
 mod minimap;
 #[cfg(not(target_arch = "wasm32"))]
+mod model_car;
+#[cfg(not(target_arch = "wasm32"))]
 mod model_contract;
 #[cfg(not(target_arch = "wasm32"))]
 mod model_export;

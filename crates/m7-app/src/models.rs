@@ -4,14 +4,17 @@
 //!
 //! In this stage the models are built in code (`vehicles`) and a folder of files can stand
 //! in for them, kind by kind: `--models DIR` or `M7_MODELS` (`install`, once at the start).
+//! The driven cars' files are read here too and drawn by `model_car`.
 //! `vehicles::build` and `build_body` ask here first, so whoever uses them draws the file.
 //! A file with something wrong stops the run and says everything that is wrong with it.
 //!
 //! Read on the CPU, at once: the parked cars on `low` are merged into the buildings' mesh,
 //! and the checks need the triangles.
 
+use crate::cars::CarKind;
 use crate::glb::axes;
 use crate::meshes::MeshBuilder;
+use crate::model_car::DrivenCar;
 use crate::model_contract::{self as contract, Contract, MaterialIs};
 use crate::vehicles::{self, VehicleKind, VehicleMesh, PALETTE};
 use bevy::prelude::*;
@@ -38,8 +41,11 @@ impl fmt::Display for ModelError {
 pub struct ModelFile {
     /// The file's name, for messages.
     pub file: String,
+    /// Below the root.
     pub nodes: Vec<Node>,
     pub materials: Vec<Material>,
+    /// The root's custom properties (glTF's `extras`), if it has any that can be read.
+    pub extras: Option<serde_json::Value>,
 }
 
 /// A node below the root.
@@ -48,6 +54,8 @@ pub struct Node {
     /// In the model frame, the game's axes (its parents' places included).
     pub at: Transform,
     pub mesh: Triangles,
+    /// As `ModelFile::extras`.
+    pub extras: Option<serde_json::Value>,
 }
 
 /// A node's triangles, three corners each, in its own frame and the game's axes.
@@ -67,6 +75,7 @@ pub struct Material {
     pub is: MaterialIs,
     /// Linear.
     pub colour: [f32; 4],
+    pub roughness: f32,
 }
 
 impl ModelFile {
@@ -110,6 +119,7 @@ pub fn read(file: &str, bytes: &[u8], contract: &Contract) -> Result<ModelFile, 
             Material {
                 is,
                 colour: m.pbr_metallic_roughness().base_color_factor(),
+                roughness: m.pbr_metallic_roughness().roughness_factor(),
             }
         })
         .collect();
@@ -148,6 +158,11 @@ pub fn read(file: &str, bytes: &[u8], contract: &Contract) -> Result<ModelFile, 
         })
         .collect();
     let scaled = |i: usize| (own[i].1 - Vec3::ONE).abs().max_element() > UNIT;
+    let extras = |n: &gltf::Node| {
+        let text = n.extras().as_ref()?;
+        serde_json::from_str(text.get()).ok()
+    };
+    let mut root_extras = None;
     let mut nodes = Vec::new();
     let mut corners = 0;
     for n in doc.nodes() {
@@ -188,6 +203,7 @@ pub fn read(file: &str, bytes: &[u8], contract: &Contract) -> Result<ModelFile, 
             bad.push(format!("node \"{name}\" is outside the file's scene"));
         }
         if root {
+            root_extras = extras(&n);
             if n.mesh().is_some() {
                 bad.push(format!("the root \"{name}\" has a mesh of its own"));
             }
@@ -207,6 +223,7 @@ pub fn read(file: &str, bytes: &[u8], contract: &Contract) -> Result<ModelFile, 
             name: name.clone(),
             at,
             mesh: triangles(&n, bin, &materials, &mut corners, &mut bad),
+            extras: extras(&n),
         });
     }
     for want in std::iter::once(&contract.root).chain(&contract.parts) {
@@ -219,6 +236,7 @@ pub fn read(file: &str, bytes: &[u8], contract: &Contract) -> Result<ModelFile, 
             file: file.into(),
             nodes,
             materials,
+            extras: root_extras,
         })
     } else {
         Err(fail(bad))
@@ -471,23 +489,23 @@ fn times(a: [f32; 4], b: [f32; 4]) -> [f32; 4] {
     std::array::from_fn(|k| a[k] * b[k])
 }
 
-fn linear(c: [f32; 4]) -> [f32; 4] {
+pub(crate) fn linear(c: [f32; 4]) -> [f32; 4] {
     Color::srgba(c[0], c[1], c[2], c[3])
         .to_linear()
         .to_f32_array()
 }
 
-fn srgb(c: [f32; 4]) -> [f32; 4] {
+pub(crate) fn srgb(c: [f32; 4]) -> [f32; 4] {
     Color::linear_rgba(c[0], c[1], c[2], c[3])
         .to_srgba()
         .to_f32_array()
 }
 
-// ---- Parked kinds --------------------------------------------------------------------------
+// ---- Painting ----------------------------------------------------------------------------
 
-/// Triangles in the model frame, ready to be painted.
+/// Triangles ready to be painted.
 #[derive(Default)]
-struct Painted {
+pub struct Painted {
     pos: Vec<[f32; 3]>,
     nor: Vec<[f32; 3]>,
     /// sRGB, as `MeshBuilder` has them; the painted corners' are set by `append_to`.
@@ -498,36 +516,30 @@ struct Painted {
 }
 
 impl Painted {
-    fn new(f: &ModelFile, name: &str) -> Painted {
-        let Some(n) = f.node(name) else {
-            return Painted::default();
+    /// A node's triangles, put where `at` says.
+    pub fn new(mesh: &Triangles, materials: &[Material], at: Transform) -> Painted {
+        let share = |t: usize| match materials[t].is {
+            MaterialIs::Paint(share) => Some(share),
+            MaterialIs::Glass | MaterialIs::Fixed => None,
         };
-        let share: Vec<Option<f32>> = f
-            .materials
-            .iter()
-            .map(|m| match m.is {
-                MaterialIs::Paint(share) => Some(share),
-                MaterialIs::Fixed => None,
-            })
-            .collect();
-        let t = n.at.translation;
-        let turned = n.at.rotation != Quat::IDENTITY;
+        let turned = at.rotation != Quat::IDENTITY;
         let turn = |v: &[f32; 3]| match turned {
-            true => n.at.rotation * Vec3::from(*v),
+            true => at.rotation * Vec3::from(*v),
             false => Vec3::from(*v),
         };
-        let m = &n.mesh;
         Painted {
-            pos: m.pos.iter().map(|p| (turn(p) + t).to_array()).collect(),
-            nor: m.nor.iter().map(|v| turn(v).to_array()).collect(),
-            col: m.col.iter().map(|c| srgb(*c)).collect(),
-            paint: (0..m.pos.len())
-                .filter_map(|i| Some((i, share[m.material[i / 3]]?, m.own[i])))
+            pos: (mesh.pos.iter())
+                .map(|p| (turn(p) + at.translation).to_array())
+                .collect(),
+            nor: mesh.nor.iter().map(|v| turn(v).to_array()).collect(),
+            col: mesh.col.iter().map(|c| srgb(*c)).collect(),
+            paint: (0..mesh.pos.len())
+                .filter_map(|i| Some((i, share(mesh.material[i / 3])?, mesh.own[i])))
                 .collect(),
         }
     }
 
-    fn append_to(&self, b: &mut MeshBuilder, paint: [f32; 4]) {
+    pub fn append_to(&self, b: &mut MeshBuilder, paint: [f32; 4]) {
         let first = b.col.len();
         b.pos.extend_from_slice(&self.pos);
         b.nor.extend_from_slice(&self.nor);
@@ -543,6 +555,8 @@ impl Painted {
     }
 }
 
+// ---- Parked kinds --------------------------------------------------------------------------
+
 /// A parked kind from its file, checked, for any paint.
 pub struct Parked {
     body: Painted,
@@ -554,7 +568,7 @@ pub struct Parked {
 /// measurement: five hundred times what a file loses on its way through Blender (1e-5 m), and
 /// small beside the gap round a tyre in its arch, so a wheel moved on purpose is caught (the
 /// physics and the colliders keep to the kind's centres).
-const WHEEL_OFF: f32 = 0.005;
+pub(crate) const WHEEL_OFF: f32 = 0.005;
 
 impl Parked {
     /// The model in a file, against the kind's figures: its size, its wheels' places and
@@ -579,10 +593,14 @@ impl Parked {
         for n in f.nodes.iter().filter(|n| n.mesh.pos.is_empty()) {
             bad.push(format!("node \"{}\" has no triangles", n.name));
         }
+        let part = |name: &str| match f.node(name) {
+            Some(n) => Painted::new(&n.mesh, &f.materials, n.at),
+            None => Painted::default(),
+        };
         let made = Parked {
-            body: Painted::new(f, "body"),
-            wheels: contract::WHEELS.map(|w| Painted::new(f, w)),
-            glass: Painted::new(f, "glass"),
+            body: part("body"),
+            wheels: contract::WHEELS.map(part),
+            glass: part("glass"),
         };
         let whole = made.vehicle(0, true);
         let (tris, budget) = (whole.triangles(), vehicles::budget(kind));
@@ -618,15 +636,31 @@ impl Parked {
 
 // ---- The folder of files -------------------------------------------------------------------
 
-/// The kinds read from files.
+/// The models read from files.
 #[derive(Default)]
-pub struct Registry(Vec<(VehicleKind, Parked)>);
+pub struct Registry {
+    parked: Vec<(VehicleKind, Parked)>,
+    cars: Vec<DrivenCar>,
+}
 
 impl Registry {
+    #[cfg(test)]
+    pub(crate) fn of(car: DrivenCar) -> Registry {
+        Registry {
+            cars: vec![car],
+            ..Default::default()
+        }
+    }
+
     /// The vehicle from its file, if there is one for the kind.
     pub fn vehicle(&self, kind: VehicleKind, colour: usize, wheels: bool) -> Option<VehicleMesh> {
-        let (_, p) = self.0.iter().find(|(k, _)| *k == kind)?;
+        let (_, p) = self.parked.iter().find(|(k, _)| *k == kind)?;
         Some(p.vehicle(colour, wheels))
+    }
+
+    /// The driven car from its file, if there is one for it (`car_view`).
+    pub fn car(&self, kind: CarKind) -> Option<&DrivenCar> {
+        self.cars.iter().find(|c| c.kind == kind)
     }
 }
 
@@ -634,7 +668,7 @@ impl Registry {
 /// builds every kind in code.
 static FROM_FILES: OnceLock<Registry> = OnceLock::new();
 
-/// This run's models from files, if it has any (`vehicles::assemble`).
+/// This run's models from files, if it has any (`vehicles::assemble`, `car_view::DrawnAs`).
 pub fn in_use() -> Option<&'static Registry> {
     FROM_FILES.get()
 }
@@ -667,63 +701,101 @@ fn glb_names(dir: &Path) -> Result<Vec<String>, String> {
     Ok(names)
 }
 
-/// Read `DIR/parked/KIND.glb` for every kind that has one, a line printed for each. Any other
-/// `.glb` there, or in `DIR` itself, is an error: it would be left out unnoticed.
-pub fn load(dir: &Path) -> Result<Registry, String> {
-    let kinds = VehicleKind::ALL.map(|k| k.name()).join(", ");
-    let parked = dir.join("parked");
-    let mut out = Registry::default();
-    let mut wrong: Vec<String> = glb_names(dir)?
-        .iter()
-        .map(|n| {
-            let path = dir.join(n);
-            format!(
-                "{}: models are read from {}",
-                path.display(),
-                parked.display()
-            )
-        })
-        .collect();
-    for file in glb_names(&parked)? {
-        let path = parked.join(&file);
+/// The models of a folder, each named in `names`, read and checked by `make`: it is given the
+/// index in `names`, the file's name and its bytes, and says what to print of it. (Each on a
+/// thread of its own: a car's file is checked against the car's physics, built for it.)
+fn load_each<T: Send>(
+    dir: &Path,
+    names: &[&str],
+    wrong: &mut Vec<String>,
+    make: impl Fn(usize, &str, &[u8]) -> Result<(T, String), ModelError> + Sync,
+) -> Vec<T> {
+    let (mut out, mut found) = (Vec::new(), Vec::new());
+    let files = glb_names(dir).unwrap_or_else(|e| {
+        wrong.push(e);
+        Vec::new()
+    });
+    for file in files {
+        let path = dir.join(&file);
         let name = path.display().to_string();
         // (Compared as listed: a disk that takes `Saloon.glb` for `saloon.glb` is not asked.)
-        let kind = VehicleKind::ALL
-            .into_iter()
-            .find(|k| file == format!("{}.glb", k.name()));
-        let Some(kind) = kind else {
+        let Some(i) = names.iter().position(|n| file == format!("{n}.glb")) else {
             wrong.push(format!(
-                "{name}: not a kind's name (KIND.glb, KIND one of {kinds})"
+                "{name}: not a name of a model here (NAME.glb, NAME one of {})",
+                names.join(", ")
             ));
             continue;
         };
+        found.push((i, path, name));
+    }
+    let one = |i: usize, path: &Path, name: &str| {
         let start = std::time::Instant::now();
-        let bytes = match std::fs::read(&path) {
-            Ok(b) => b,
-            Err(e) => {
-                wrong.push(format!("{name}: cannot be read: {e}"));
-                continue;
-            }
-        };
-        let made = read(&name, &bytes, &contract::parked(kind)).and_then(|f| Parked::new(kind, &f));
+        let bytes = std::fs::read(path).map_err(|e| format!("{name}: cannot be read: {e}"))?;
+        let (made, said) = make(i, name, &bytes).map_err(|e| e.to_string())?;
+        let ms = start.elapsed().as_secs_f64() * 1e3;
+        Ok((
+            made,
+            format!("{name}: {said}, read and checked in {ms:.2} ms"),
+        ))
+    };
+    let all: Vec<Result<(T, String), String>> = std::thread::scope(|s| {
+        let each: Vec<_> = (found.iter())
+            .map(|(i, path, name)| s.spawn(|| one(*i, path, name)))
+            .collect();
+        each.into_iter()
+            .map(|t| t.join().unwrap_or_else(|e| std::panic::resume_unwind(e)))
+            .collect()
+    });
+    for made in all {
         match made {
-            Ok(p) => {
-                let ms = start.elapsed().as_secs_f64() * 1e3;
-                let n = p.vehicle(0, true).triangles();
-                println!("{name}: {n} triangles, read and checked in {ms:.2} ms");
-                out.0.push((kind, p));
+            Ok((made, line)) => {
+                println!("{line}");
+                out.push(made);
             }
-            Err(e) => wrong.push(e.to_string()),
+            Err(e) => wrong.push(e),
         }
     }
+    out
+}
+
+/// Read `DIR/parked/KIND.glb` and `DIR/cars/CAR.glb` for every kind and every car that has
+/// one, a line printed for each. Any other `.glb` there, or in `DIR` itself, is an error: it
+/// would be left out unnoticed.
+pub fn load(dir: &Path) -> Result<Registry, String> {
+    let (parked, cars) = (dir.join("parked"), dir.join("cars"));
+    let folders = format!("{} and {}", parked.display(), cars.display());
+    let mut wrong: Vec<String> = glb_names(dir)?
+        .iter()
+        .map(|n| format!("{}: models are read from {folders}", dir.join(n).display()))
+        .collect();
+    let kinds = VehicleKind::ALL.map(|k| k.name());
+    let keys = CarKind::ALL.map(|k| k.key());
+    let out = Registry {
+        parked: load_each(&parked, &kinds, &mut wrong, |i, name, bytes| {
+            let kind = VehicleKind::ALL[i];
+            let f = read(name, bytes, &contract::parked(kind))?;
+            let p = Parked::new(kind, &f)?;
+            let said = format!("{} triangles", p.vehicle(0, true).triangles());
+            Ok(((kind, p), said))
+        }),
+        cars: load_each(&cars, &keys, &mut wrong, |i, name, bytes| {
+            let kind = CarKind::ALL[i];
+            let f = read(name, bytes, &contract::driven(kind))?;
+            DrivenCar::new(kind, &f)
+        }),
+    };
     if !wrong.is_empty() {
         return Err(wrong.join("\n"));
     }
-    if out.0.is_empty() {
+    if out.parked.is_empty() && out.cars.is_empty() {
         return Err(format!(
-            "no model in {} (KIND.glb, KIND one of {kinds})",
-            parked.display()
+            "no model in {folders} (parked: {}; cars: {})",
+            kinds.join(", "),
+            keys.join(", ")
         ));
+    }
+    if !out.cars.is_empty() {
+        println!("{}", crate::model_car::STAYS_CODE);
     }
     Ok(out)
 }
@@ -737,9 +809,8 @@ pub fn install(dir: &Path) -> Result<(), String> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
-    use crate::cars::CarKind;
     use crate::glb;
     use crate::model_export::{driven_scene, parked_scene};
     use serde_json::{json, Value};
@@ -757,7 +828,7 @@ mod tests {
 
     /// The same triangles in any order: places and normals to the bit, colours within
     /// `COLOUR`. The largest difference in colour.
-    fn same(a: &MeshBuilder, b: &MeshBuilder, what: &str) -> f32 {
+    pub(crate) fn same(a: &MeshBuilder, b: &MeshBuilder, what: &str) -> f32 {
         type Key = Vec<(u32, u32, u32)>;
         let sorted = |m: &MeshBuilder| {
             let mut v: Vec<(Key, Vec<i32>, usize)> = (0..m.pos.len() / 3)
@@ -827,7 +898,7 @@ mod tests {
 
     /// What of a kind follows the colour's number in code, beside the paint: a file has the
     /// one it was written with.
-    fn variant(kind: VehicleKind, colour: usize) -> Vec<bool> {
+    pub(crate) fn variant(kind: VehicleKind, colour: usize) -> Vec<bool> {
         match kind {
             VehicleKind::CityCar => {
                 let (a, b, c) = vehicles::city_variant(colour);
@@ -915,7 +986,7 @@ mod tests {
         assert_eq!(longest, Some("paint_000".len()), "{names:?}");
     }
 
-    /// The driven cars' files keep to the contract too, whatever reads them later.
+    /// The driven cars' files keep to the contract too.
     #[test]
     fn driven_files_keep_to_the_contract() {
         let _lock = crate::cars::SUNROOF_TEST_LOCK
@@ -1479,7 +1550,7 @@ mod tests {
         for name in ["salon.glb", "Hatchback.glb", "city_car.GLB"] {
             let file = parked.join(name);
             put(&file);
-            says(&file, &["not a kind's name"]);
+            says(&file, &["not a name of a model here"]);
         }
         let file = dir.join("saloon.glb");
         put(&file);
@@ -1492,6 +1563,46 @@ mod tests {
         {
             std::os::unix::fs::symlink(dir.join("gone.glb"), &file).unwrap();
             says(&file, &["cannot be read"]);
+        }
+        assert!(load(&dir).is_ok());
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(in_use().is_none(), "tests build in code");
+    }
+
+    /// The driven cars' side of the folder: a car's file is found by its name, any other name
+    /// is refused, and a file with something wrong stops the run beside the good ones.
+    #[test]
+    fn a_folder_of_cars() {
+        let _lock = crate::cars::SUNROOF_TEST_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let dir = std::env::temp_dir().join(format!("7m-cars-{}", std::process::id()));
+        let cars = dir.join("cars");
+        std::fs::create_dir_all(&cars).unwrap();
+        let good = glb::write(&driven_scene(CarKind::Saloon));
+        std::fs::write(cars.join("saloon.glb"), &good).unwrap();
+        let got = load(&dir).unwrap();
+        for kind in CarKind::ALL {
+            assert_eq!(got.car(kind).is_some(), kind == CarKind::Saloon, "{kind:?}");
+        }
+        assert!(got.parked.is_empty());
+        for (name, want) in [
+            ("salon.glb", "not a name of a model here"),
+            ("Saloon.glb", "not a name of a model here"),
+            // (A good file of another car.)
+            ("bus.glb", "no node \"bus\""),
+        ] {
+            let file = cars.join(name);
+            if file.exists() {
+                // (A disk that takes both spellings for one file.)
+                continue;
+            }
+            std::fs::write(&file, &good).unwrap();
+            let wrong = load(&dir).err().unwrap();
+            assert!(wrong.contains(want), "{wrong}");
+            assert!(wrong.contains(&file.display().to_string()), "{wrong}");
+            assert!(!wrong.contains("cars/saloon.glb"), "{wrong}");
+            std::fs::remove_file(&file).unwrap();
         }
         assert!(load(&dir).is_ok());
         std::fs::remove_dir_all(&dir).unwrap();

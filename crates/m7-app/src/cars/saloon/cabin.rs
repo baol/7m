@@ -1024,6 +1024,7 @@ mod tests {
     /// 5.8 m ahead of its driver's eyes. The test prints the figures.
     #[test]
     fn the_road_shows_over_the_dashboard() {
+        let _lock = crate::cars::SUNROOF_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let vm = crate::vehicles::build_driven_saloon(0);
         let (cab, dials) = (cabin(), instruments(200.0, 20.0, 7000.0, 5700.0));
         let wheel = steering_wheel();

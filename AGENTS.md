@@ -193,7 +193,9 @@ tests first and follow them.
      case, more than one engine, an option with `Role::Roof`).
    - `model_contract.rs`: the car's parts in `driven`; `model_export.rs`: a new marker
      component's name in `what_is`; and a part of a new name in the node table of `docs/developing.md`
-     ("Car models as GLB files").
+     ("Car models as GLB files"). `model_car.rs`: a row in `works` for its triangles, its
+     lever's gate, its shift lamps and a dial whose law is not `DialNeedle`'s, and a part of
+     a new name in `what_is` there (its tests take the car from the table).
    - `rewind.rs`: `NLINK` if it draws more suspension links than the cars before it.
    - Words written by hand: `cli.rs` only where a fixed option's text names cars (the
      `--car` and `--setup` entries' examples and defaults), `web.rs` (its notes on

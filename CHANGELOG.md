@@ -12,7 +12,11 @@
 - For developers: parked vehicles can be drawn from GLB files, so a model edited in Blender
   is seen in the game: `7m --models DIR` (or `M7_MODELS=DIR`) reads `DIR/parked/KIND.glb`
   for each kind that has one and paints it in every colour. A file that breaks the rules
-  (names, size, wheel places, triangles) stops the run and says why.
+  (names, size, wheel places, triangles) stops the run and says why. The driven cars are
+  drawn from `DIR/cars/CAR.glb` in the same way: body, glass, wheels, cabin, steering wheel,
+  needles and lever come from the file and move as before; suspension links and the city
+  car's cloth roof are still built in code. Their names, wheel places and materials are
+  checked, and not their size; many more triangles than before are said and let through.
 - A developer option for whoever opens the game for someone else: `--try-card FILE` and
   `--try "line; line"` (and `--try-card-shot` for screenshot runs) show a "Try this" card with a few short lines at the start, closed by
   a click, Enter or Esc (see docs/developing.md).
