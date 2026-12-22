@@ -1978,3 +1978,54 @@ fn going_round_a_split_adds_no_seconds_to_the_coast_clock() {
     assert!(shown.contains(&format!("FINISH {clock}")), "{shown}");
     assert!(shown.contains("1 SPLIT MISSED"), "{shown}");
 }
+
+/// The coast run's file (`assets/challenges/coast.json`, written by `--challenge-fix
+/// coast`) gives the course found by name in the scene: every line, the start box and
+/// its turn, the car's home, within a centimetre; and it names the version found in code
+/// as the same course, so times saved under it stay current.
+#[test]
+fn the_file_is_the_course_found_in_code() {
+    use crate::challenge_file::{built_in, read};
+    use crate::test_yard::Check;
+    let Some(r) = road() else { return };
+    let c = resolved(&r);
+    let g = m7_scene::world::georef(&r.scene);
+    let to = |lat: f64, lon: f64| g.latlon_to_local(lat, lon);
+    let file = read("coast.json", built_in("coast").unwrap(), Some(&to)).expect("the file reads");
+    let from_file = file.course(Place::Coast, 0);
+    let in_code = road_course::course(&c, &r.terrain);
+    const CM: f64 = 0.01;
+    let near = |a: [f64; 2], b: [f64; 2], what: &str| {
+        let d = (a[0] - b[0]).hypot(a[1] - b[1]);
+        assert!(d <= CM, "{what}: {d:.4} m apart");
+    };
+    let line = |l: Check| match l {
+        Check::Gate { a, b } => [a, b],
+        other => panic!("a gate, not {other:?}"),
+    };
+    let (crate::courses::Start::Line(a), crate::courses::Start::Line(b)) =
+        (&from_file.start, &in_code.start)
+    else {
+        panic!("both start at a line")
+    };
+    near(a[0], b[0], "start line");
+    near(a[1], b[1], "start line");
+    assert_eq!(from_file.stations, in_code.stations);
+    assert_eq!(from_file.steps.len(), in_code.steps.len());
+    for (k, (f, s)) in from_file.steps.iter().zip(&in_code.steps).enumerate() {
+        let what = &in_code.stations[s.station];
+        let (lf, ls) = (line(f.check.clone()), line(s.check.clone()));
+        near(lf[0], ls[0], what);
+        near(lf[1], ls[1], what);
+        assert_eq!(f.alt.is_some(), s.alt.is_some(), "step {k}");
+        assert_eq!(f.station, s.station);
+    }
+    near(from_file.home.0, in_code.home.0, "home");
+    assert!((from_file.home.1 - in_code.home.1).abs() < 1e-4, "home's yaw");
+    assert!((from_file.box_yaw - in_code.box_yaw).abs() < 1e-4, "box's turn");
+    for i in 0..4 {
+        assert!((from_file.start_box[i] - in_code.start_box[i]).abs() <= CM, "start box");
+    }
+    assert!(from_file.one_way && !from_file.laps);
+    assert_eq!(file.same_as, vec![c.version.clone()], "the file names the code's version");
+}

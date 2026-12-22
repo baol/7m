@@ -647,6 +647,14 @@ pub fn load(id: &str) -> Option<(String, String)> {
     built_in(id).map(|t| (format!("{id}.json (built in)"), t.to_string()))
 }
 
+/// The fields in the order a file is written in.
+const ORDER: &[&str] = &[
+    "id", "type", "frame", "name", "description", "rules", "words", "bounds", "start",
+    "legs", "ways_in", "checkpoints", "finish", "towns", "cones", "same_as", "kind", "from",
+    "box", "at", "heading_deg", "yaw_deg", "size_m", "r_m", "line", "posts", "board",
+    "osm_ways", "visible", "either_way", "to", "reach_m",
+];
+
 /// A file's text as written: indented, a point or a short list of numbers on one line,
 /// a list of points one point to a line.
 pub fn pretty(v: &Value) -> String {
@@ -658,7 +666,10 @@ pub fn pretty(v: &Value) -> String {
         match v {
             Value::Object(o) if !o.is_empty() => {
                 out.push_str("{\n");
-                for (i, (k, x)) in o.iter().enumerate() {
+                // (In the order a reader looks for them; any other after, by name.)
+                let mut keys: Vec<(&String, &Value)> = o.iter().collect();
+                keys.sort_by_key(|(k, _)| ORDER.iter().position(|o| o == k).unwrap_or(ORDER.len()));
+                for (i, (k, x)) in keys.into_iter().enumerate() {
                     out.push_str(&format!("{}{}: ", pad(ind + 1), Value::String(k.clone())));
                     put(x, ind + 1, out);
                     out.push_str(if i + 1 < o.len() { ",\n" } else { "\n" });

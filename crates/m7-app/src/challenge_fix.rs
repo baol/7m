@@ -90,9 +90,10 @@ pub fn simplify(pts: &[[f64; 2]], tol: f64) -> Vec<[f64; 2]> {
     pts.iter().zip(keep).filter(|(_, k)| *k).map(|(p, _)| *p).collect()
 }
 
-/// How far a written line may stray from the scene's centre line [m] (a choice: well
-/// under the centimetre the course is checked to).
-const SIMPLIFY: f64 = 0.002;
+/// How far a written route may stray from the scene's centre line [m] (a choice: it is
+/// what the run is measured along and judged off the route by, in metres; the lines and
+/// posts are written as they are, not thinned).
+const SIMPLIFY: f64 = 0.05;
 
 /// The coast run's file from the course found in the scene.
 pub fn coast_file(scene: &Scene, t: &SceneTerrain, r: &Resolved) -> Value {
