@@ -758,10 +758,11 @@ const RECIPE: [Recipe; FEELS] = [
         drum: 0.0,
         sett: 0.0,
     },
-    // Setts: the tyre's rolling noise on uneven stone paving, +6 dB(A) (a road traffic
-    // noise guideline's surface correction for uneven sett paving at 50 km/h and above;
-    // it gives +3 at 30 km/h, where this bed, which grows with speed as asphalt's does,
-    // is 3 dB over it; measured +5.5 in `ground_levels`), a little duller than asphalt's
+    // Setts: the tyre's rolling noise on uneven stone paving, +6 dB(A) (estimate: the
+    // surface correction of a road traffic noise guideline for uneven sett paving at
+    // 50 km/h and above, +3 at 30 km/h, as remembered and not checked against its text;
+    // this bed grows with speed as asphalt's does, so it is 3 dB over that at 30 km/h;
+    // measured +5.5 in `ground_levels`), a little duller than asphalt's
     // (estimate), and the stones' rumble, as strong as the bed before the ear's weighting
     // (15 dB(A) under asphalt's bed alone at 50 km/h; an estimate, not yet judged by ear).
     Recipe {

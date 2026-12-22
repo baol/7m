@@ -254,10 +254,13 @@ it finishes; the bake report's "pieces under 10 m" lists each one and what becam
 Widths come from the OSM `width` tag, else the
 orthophoto asphalt, else a default by class, at least 3 m where the facades leave room,
 moved away from a facade that crowds one side and narrowed (never under 2.2 m) where both
-do. Stone setts (`surface=sett`, `paving_stones`, `cobblestone`) have lower grip (0.85)
-and a joint texture, in junction patches too: a patch is drawn in the surface felt there
-(`SceneTerrain::surface_near_model`), a stone street's cross bands running on in step (on `low` they stop at the
-junction, to save triangles). Pavements are
+do. Stone setts (`surface=sett`, `paving_stones`, `cobblestone`: the baker's
+`surf::STONE`) have lower grip (0.85) and are one paving of granite setts laid in fans
+(`m7_scene::setts`), which the tyres meet stone by stone and the picture draws on the
+same stones, in junction patches too: a patch is drawn in the surface felt there
+(`SceneTerrain::surface_near_model`), the fans running on with the street they belong
+to. The scene file says only where the stone is; the paving itself is the game's, so a
+scene baked before it shows it too. Pavements are
 12 cm kerbs (3 cm chamfer) felt by the tyres and the same in junction patches. Footways and steps that open onto a street get bollards; short
 street bridges (under 15 m) are built as culverts; railway bridges over the streets are
 drawn as decks with the clearance measured from the lidar (rail level along the track
@@ -266,7 +269,8 @@ ground under them lowered to the street and the embankments beside them shaped a
 banks. Features the map lacks are digitised by hand from the orthophoto and the lidar in
 a small spec (`bake/digitised.rs`): squares and car parks (paved at the lidar level,
 lighter paving, joined to the street without a step; `setts: true` paves one in stone
-setts, drawn in the setts' grey and felt as stone off the streets' asphalt: the station
+setts (`paint::SETTS`), the same paving as a stone street's with its fans running north,
+drawn and felt as stone off the streets' asphalt: the station
 yard and the parking square by Via Littorio), the seafront parapet and the
 harbour jetty; dry-stone terrace walls are found on the hillside in the lidar ground. Scene file format v4 carries the kerbs,
 surfaces and patch kerbs, v7 the squares paved in setts (a game that reads only up to v6
