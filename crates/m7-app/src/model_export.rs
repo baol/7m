@@ -7,13 +7,14 @@
 //! and follows it by being written again.
 //!
 //! The files are in the model frame: on the ground (y = 0), metres, in glTF's axes. The
-//! names of nodes, materials and cameras are a contract with whoever edits the files;
-//! `docs/developing.md` ("Car models as GLB files") lists it.
+//! names of nodes, materials and cameras are a contract with whoever edits the files
+//! (`model_contract`), which `models` reads back.
 
 use crate::car_view;
 use crate::cars::{CarCamera, CarKind};
 use crate::glb::{self, axes};
 use crate::meshes::MeshBuilder;
+use crate::model_contract::{self as contract, WHEELS};
 use crate::vehicles::{self, VehicleKind, PALETTE};
 use bevy::math::{DQuat, DVec3};
 use bevy::mesh::VertexAttributeValues;
@@ -176,11 +177,17 @@ impl Materials {
         }
         let mut name = name();
         if s.roughness >= MATT {
-            name += "_matt";
+            name += contract::MATT_SUFFIX;
         } else if same.iter().any(|(r, _)| f32::from_bits(*r) < MATT) {
             name += &format!("_r{:02}", (s.roughness * 100.0).round() as u32);
         }
         same.push((s.roughness.to_bits(), self.list.len()));
+        // (A shade lighter than the paint may pass 1, where glTF's colours end. Its name has
+        // the share, which is what the game reads.)
+        let colour = match role {
+            Role::Paint => colour.map(|x| x.min(1.0)),
+            _ => colour,
+        };
         self.list.push(glb::Material {
             name: self.names.claim(&name),
             colour,
@@ -203,7 +210,7 @@ fn triangle_colour(part: &Part, t: usize) -> Option<[f32; 4]> {
 /// The role and name of the material of a part's triangle `t`, drawn in `colour`.
 fn material_role(part: &Part, t: usize, colour: [f32; 4], paint: [f32; 4]) -> (Role, String) {
     if part.surface.glass {
-        return (Role::Glass, "glass".into());
+        return (Role::Glass, contract::GLASS.into());
     }
     let fixed = vehicles::ROLE_COLOURS
         .iter()
@@ -217,11 +224,13 @@ fn material_role(part: &Part, t: usize, colour: [f32; 4], paint: [f32; 4]) -> (R
     };
     match shade {
         Some(k) if painted => {
-            let name = if (k - 1.0).abs() < 1e-4 {
-                "paint".to_string()
-            } else {
-                format!("paint_{:03}", (k * 100.0).round() as u32)
-            };
+            // (The code's own share, found again: the one that gives this very colour, or
+            // for a shade of a shade, a rounding apart, the shortest that is as near as `k`.)
+            let of = |k: f32| linear([paint[0] * k, paint[1] * k, paint[2] * k, 1.0]);
+            let near = |x: f32| (x - k).abs() < 1e-6;
+            let name = contract::paint_name(k, |x| bits(of(x)) == bits(colour))
+                .or_else(|| contract::paint_name(k, near))
+                .unwrap_or_else(|| panic!("a share of the paint without a name: {k}"));
             (Role::Paint, name)
         }
         _ => (Role::Fixed, fixed.unwrap_or_else(|| hex_name(colour))),
@@ -273,7 +282,7 @@ fn scene(model: &Model) -> (glb::Scene, Summary) {
                 }
                 None => {
                     sum.blended += 1;
-                    let name = || "vertex_colours".to_string();
+                    let name = || contract::CORNERS.to_string();
                     materials.of(part.surface.base, Role::Corners, name, &part.surface)
                 }
             };
@@ -385,8 +394,6 @@ fn wheel_as_drawn(whole: &MeshBuilder, wheel: MeshBuilder, centre: Vec3) -> Mesh
         ..wheel
     }
 }
-
-const WHEELS: [&str; 4] = ["wheel_fl", "wheel_fr", "wheel_rl", "wheel_rr"];
 
 /// A parked vehicle in palette colour `colour`.
 fn parked(kind: VehicleKind, colour: usize) -> Model {
@@ -751,6 +758,17 @@ fn save(model: &Model, path: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// The file's content of a parked kind and of a driven car, for the tests that read it back.
+#[cfg(test)]
+pub(crate) fn parked_scene(kind: VehicleKind, colour: usize) -> glb::Scene {
+    scene(&parked(kind, colour)).0
+}
+
+#[cfg(test)]
+pub(crate) fn driven_scene(kind: CarKind) -> glb::Scene {
+    scene(&driven(kind).unwrap()).0
+}
+
 /// Every model: `DIR/parked/KIND.glb` in the first palette colour, `DIR/cars/NAME.glb`.
 fn save_all(dir: &Path) -> Result<(), String> {
     for k in VehicleKind::ALL {
@@ -1077,56 +1095,6 @@ mod tests {
         assert_eq!(alone, ["city_car mustard", "city_car dark_green"]);
     }
 
-    /// The parts every driven car has, and each car's own.
-    fn contract(kind: CarKind) -> Vec<&'static str> {
-        let mut v = vec!["body", "glass", "camera_forward"];
-        v.extend(WHEELS);
-        v.extend(match kind {
-            CarKind::Roadster => &["wing_fl", "wing_fr"][..],
-            CarKind::Hatchback4x4 => &["cabin", "steering_wheel", "axle_rear"],
-            CarKind::CityCar => &[
-                "steering_wheel",
-                "needle_speed",
-                "gear_lever",
-                "roof_fabric",
-                "roof_lining",
-                "cabin_closed",
-                "cabin_closed_trim",
-                "cabin_open",
-                "cabin_open_trim",
-            ],
-            CarKind::CupHatchback => &[
-                "cabin",
-                "cabin_trim",
-                "steering_wheel",
-                "needle_revs",
-                "gear_lever",
-                "shift_lamp_1",
-                "shift_lamp_2",
-                "shift_lamp_3",
-                "shift_lamp_4",
-                "shift_lamp_5",
-            ],
-            CarKind::Saloon => &[
-                "cabin",
-                "cabin_trim",
-                "steering_wheel",
-                "needle_speed",
-                "needle_revs",
-                "gear_lever",
-                "axle_rear",
-            ],
-            CarKind::Bus => &[
-                "cabin",
-                "cabin_trim",
-                "steering_wheel",
-                "needle_speed",
-                "gear_lever",
-            ],
-        });
-        v
-    }
-
     /// The mesh of an entity of the drawn car.
     fn entity_soup(w: &World, e: Entity) -> Soup {
         let mesh = w.get::<Mesh3d>(e).unwrap();
@@ -1336,7 +1304,7 @@ mod tests {
             let n = kind.key();
             let model = driven(kind).unwrap();
             let nodes = check_file(&model);
-            for want in contract(kind) {
+            for want in contract::driven(kind).parts {
                 named(&nodes, want);
             }
             let stray: Vec<&str> = nodes

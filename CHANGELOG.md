@@ -9,6 +9,10 @@
   materials (`paint` and its shades, `glass`, `tyre`, ...), and a driven car carries the
   driver's view as a camera. `tools/blender-roundtrip.py` takes a file through Blender and
   back and says what changed (see docs/developing.md).
+- For developers: parked vehicles can be drawn from GLB files, so a model edited in Blender
+  is seen in the game: `7m --models DIR` (or `M7_MODELS=DIR`) reads `DIR/parked/KIND.glb`
+  for each kind that has one and paints it in every colour. A file that breaks the rules
+  (names, size, wheel places, triangles) stops the run and says why.
 - A developer option for whoever opens the game for someone else: `--try-card FILE` and
   `--try "line; line"` (and `--try-card-shot` for screenshot runs) show a "Try this" card with a few short lines at the start, closed by
   a click, Enter or Esc (see docs/developing.md).

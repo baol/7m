@@ -710,6 +710,21 @@ pub static OPTIONS: &[Opt] = &[
         },
         example: "--show-vehicle van,ivory --orbit 30,15,8",
     },
+    Opt {
+        name: "--models",
+        short: None,
+        takes: Takes::Value("DIR"),
+        group: Group::Window,
+        about: "Draw the parked vehicles from GLB files: DIR/parked/KIND.glb, where there is one,\n\
+                stands in for that kind's own model, in every paint (--export-models writes such\n\
+                a folder). A file that breaks the rules stops the run and says why. The\n\
+                environment variable M7_MODELS=DIR does the same. Desktop only.",
+        values: || format!("KIND: {}", vehicle_names().join(", ")),
+        default: "",
+        needs: None,
+        check: not_empty,
+        example: "--models models --show-vehicle saloon,mustard --orbit 30,15,8",
+    },
     // --- controllers, wheel, tuning
     Opt {
         name: "--no-ffb",
@@ -1766,6 +1781,11 @@ pub fn check(args: &[String]) -> Result<(), Wrong> {
              options of a tool run (--export-vehicle takes a colour: saloon,mustard)"
         )));
     }
+    if let (Some(export), true) = (export, seen.contains(&"--models")) {
+        return Err(Wrong(format!(
+            "--models does not work with {export}: it writes the models built in code"
+        )));
+    }
     // (--shots draws one view, straight into the picture, with the HUD's camera off; it is
     // the HUD's cameras that show the pictures of several.)
     let views = value(args, "--views").and_then(|v| views_from_text(&v));
@@ -2188,6 +2208,8 @@ mod tests {
                 assert!(m.contains(&format!("{} does not work with {}", flag[0], export[0])), "{m}");
             }
         }
+        let m = wrong(&["--models", "m", "--export-models", "d"]);
+        assert!(m.contains("--models does not work with --export-models"), "{m}");
         let m = wrong(&["--export-car", "bus", "bus.obj"]);
         assert!(m.contains("must end in .glb"), "{m}");
         let m = wrong(&["--telemetry-window", "45"]);

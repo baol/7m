@@ -191,8 +191,8 @@ tests first and follow them.
      and the touch menu's car row come with it. The touch menu's 4x4 and engine rows and
      the touch layer's ROOF button are shown by what the descriptor says (a transfer
      case, more than one engine, an option with `Role::Roof`).
-   - `model_export.rs`: the car's parts in the tests' `contract`, a new marker component's
-     name in `what_is`, and a part of a new name in the node table of `docs/developing.md`
+   - `model_contract.rs`: the car's parts in `driven`; `model_export.rs`: a new marker
+     component's name in `what_is`; and a part of a new name in the node table of `docs/developing.md`
      ("Car models as GLB files").
    - `rewind.rs`: `NLINK` if it draws more suspension links than the cars before it.
    - Words written by hand: `cli.rs` only where a fixed option's text names cars (the

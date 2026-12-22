@@ -20,7 +20,6 @@ pub mod axes {
     }
 
     /// `vector` undone.
-    #[cfg(test)]
     pub fn vector_back(p: [f32; 3]) -> [f32; 3] {
         [p[2], p[1], -p[0]]
     }
@@ -33,7 +32,6 @@ pub mod axes {
     }
 
     /// `rotation` undone.
-    #[cfg(test)]
     pub fn rotation_back(q: Quat) -> Quat {
         let [x, y, z] = vector_back([q.x, q.y, q.z]);
         Quat::from_xyzw(x, y, z, q.w)

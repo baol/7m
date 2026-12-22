@@ -34,13 +34,6 @@ qrcode = { version = "0.15", default-features = false }
 # pin (`ffb::tests`), so a new version is taken on purpose, with the hash re-pinned.
 libm = "=0.2.16"
 
-# Tests only: reads the exported car models back (`glb`, `model_export`), so that the
-# writer is checked by another's reader and not by one of its own. The parser Bevy's loader
-# uses (bevy_gltf), compiled anyway at this version; no more of its features than Bevy
-# turns on. MIT OR Apache-2.0.
-[dev-dependencies]
-gltf = { version = "=1.4.1", default-features = false, features = ["utils", "names", "extras"] }
-
 # The app icon inside 7m.exe (`build.rs`; built on every host as a build dependency,
 # used only when the target is Windows). The usual way to embed a
 # Windows resource: it finds the SDK's resource compiler for MSVC builds and MinGW's windres
@@ -69,6 +62,12 @@ ctrlc = "3.5"
 # system. No gzip: the objects are deflated already.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 ureq = { version = "3.6", default-features = false, features = ["rustls"] }
+# The car models' files (`models`, `--models`). The parser Bevy's own loader uses
+# (bevy_gltf), compiled anyway at this version, with no more of its features than Bevy turns
+# on; used directly because the models are read on the CPU at once: parked cars on `low` are
+# merged into the buildings' layer, and the checks and tests need the triangles. MIT OR
+# Apache-2.0.
+gltf = { version = "=1.4.1", default-features = false, features = ["utils", "names", "extras"] }
 
 # Web build (`web/build.sh`): scene download, browser storage, the page's loading line.
 # All of these are already in Bevy's dependency tree for wasm32.
