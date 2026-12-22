@@ -1741,3 +1741,35 @@ fn r_off_the_track_with_a_run_going() {
     assert_eq!(resets, 1);
     assert!((pen - pen0 - 5.0).abs() < 1e-9);
 }
+
+/// A lap of the loop through the run's own timing is its car's ghost, and the next lap is
+/// being recorded. With `M7_KEEP_GHOST` set the ghost is saved in `M7_HOME`, for pictures.
+#[test]
+fn a_lap_driven_is_a_ghost() {
+    let lap = &Circuit::shared().geo.ways[0];
+    let mut sim = sim_for(CarKind::Hatchback4x4, true);
+    let (p, yaw) = Circuit::shared().start("circuit").unwrap();
+    sim.teleport(0, p, yaw);
+    settle(&mut sim);
+    let mut r = runs();
+    crate::course_run::arm_here(&mut r, &mut sim);
+    let mut g = crate::ghost::Ghosts::default();
+    let mut s = lap.along(pos(&sim)) - lap.len;
+    while s < lap.len + 6.0 {
+        let to = lap.at((s + 8.0).rem_euclid(lap.len)).p;
+        assert!(follow(&mut sim, &mut r, &[to], 9.0, 20.0), "stuck at {s:.0} m");
+        crate::ghost::step(&mut g, &mut r, &sim);
+        s += 8.0;
+    }
+    let best = r.bests.get(Place::Circuit, "hatchback-4x4").total.expect("a best lap");
+    let ghost = g.best().expect("a ghost");
+    assert_eq!(ghost.total, best);
+    // (Looked at every 8 m here: its last frame is the finish within that.)
+    let o = [0.0; 2];
+    assert!(ghost.view(best - 5.0, o).is_some() && ghost.view(best + 5.0, o).is_none());
+    assert!(g.recording(), "the next lap");
+    println!("a lap: {best:.1} s");
+    if std::env::var_os("M7_KEEP_GHOST").is_some() {
+        g.save();
+    }
+}

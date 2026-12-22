@@ -41,6 +41,19 @@ pub fn records_tab(ui: &mut egui::Ui, runs: &mut Runs, sim: &Sim, toasts: &mut V
             .small(),
     );
     ui.add_space(6.0);
+    ui.horizontal(|ui| {
+        ui.label(egui::RichText::new("Ghost").color(YELLOW))
+            .on_hover_text("On a timed run, the run chosen here drives along: see-through, never touched.");
+        for c in crate::ghost::Choice::ALL {
+            if ui.selectable_label(runs.ghost == c, c.label()).clicked() {
+                runs.ghost = c;
+                if runs.persist {
+                    c.save();
+                }
+            }
+        }
+    });
+    ui.add_space(6.0);
 
     // The course as it is now, or the last one seen.
     let version = runs

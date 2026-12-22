@@ -7,6 +7,8 @@
 //! beside the best times. Poses are kept, not inputs, so a ghost is drawn the same on every
 //! machine.
 
+use crate::car_view::{self, CarVisual, LinkRod, Look, Shown};
+use crate::cars::CarKind;
 use crate::course_run::Runs;
 use crate::courses::{tenths, Phase};
 use crate::rewind::{slerp, Pose, View, JUMP_M};
@@ -62,9 +64,7 @@ impl Key {
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct Ghost {
     pub car: String,
-    /// The car's paint and its tyre's radius and width [m] where they are drawn as fitted.
-    pub paint: usize,
-    pub tyre: Option<(f32, f32)>,
+    pub look: Look,
     pub driver: Option<String>,
     /// The run's time with its penalties [s].
     pub total: f64,
@@ -95,8 +95,7 @@ impl Recording {
             t0,
             ghost: Ghost {
                 car: car.kind.key().into(),
-                paint: car.kind.paint(),
-                tyre: car.kind.def().drawn_tyre.map(|f| f(car.car.params())),
+                look: Look::of(car),
                 ..default()
             },
             roll: [0.0; 4],
@@ -231,13 +230,27 @@ impl Ghost {
         serde_json::json!({
             "format": FORMAT,
             "car": self.car,
-            "paint": self.paint,
-            "tyre": self.tyre.map(|(r, w)| [r, w]),
+            "paint": self.look.paint,
+            "tyre": self.look.tyre.map(|(r, w)| [r, w]),
             "driver": self.driver,
             "total_s": self.total,
             "frames": to_base64(&packed),
         })
         .to_string()
+    }
+
+    pub fn save(&self, path: &std::path::Path) {
+        let dir = path.parent().unwrap_or(path);
+        let _ = crate::store::create_dir_all(dir);
+        // (The browser's storage is some megabytes for everything the game saves: one
+        // ghost there, the last one.)
+        #[cfg(target_arch = "wasm32")]
+        for old in crate::store::list(dir) {
+            crate::store::remove(&old);
+        }
+        if let Err(e) = crate::store::write(path, &self.to_json()) {
+            warn!("cannot save {}: {e}", path.display());
+        }
     }
 
     fn from_json(text: &str) -> Option<Ghost> {
@@ -268,8 +281,10 @@ impl Ghost {
         let size = |k: usize| v["tyre"][k].as_f64().map(|x| x as f32);
         Some(Ghost {
             car: v["car"].as_str()?.into(),
-            paint: v["paint"].as_u64()? as usize,
-            tyre: size(0).zip(size(1)),
+            look: Look {
+                paint: v["paint"].as_u64()? as usize,
+                tyre: size(0).zip(size(1)),
+            },
             driver: v["driver"].as_str().map(String::from),
             total: v["total_s"].as_f64()?,
             frames,
@@ -304,30 +319,85 @@ fn from_base64(text: &str) -> Option<Vec<u8>> {
     Some(out)
 }
 
-/// The recorder and the ghost to race.
+/// Which ghost drives along: `Runs::ghost`, chosen in the drawer's Records tab.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Choice {
+    None,
+    /// The car's own best.
+    #[default]
+    Own,
+    /// The best of any car in the place (the car's own while that one has no ghost).
+    Place,
+}
+
+impl Choice {
+    pub const ALL: [Choice; 3] = [Choice::None, Choice::Own, Choice::Place];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Choice::None => "none",
+            Choice::Own => "this car's best",
+            Choice::Place => "the best of any car",
+        }
+    }
+
+    /// The choice saved with the view settings.
+    pub fn saved() -> Choice {
+        let s = crate::quality::saved_setting(&crate::quality::file(), "ghost");
+        let is = |c: &Choice| s.as_deref() == Some(c.label());
+        Choice::ALL.into_iter().find(is).unwrap_or_default()
+    }
+
+    pub fn save(self) {
+        crate::quality::save_setting(&crate::quality::file(), "ghost", self.label());
+    }
+}
+
+/// The recorder and the ghosts there are for the run.
 #[derive(Resource, Default)]
 pub struct Ghosts {
-    /// Kept in files (game runs; not tool runs).
+    /// Saved to files (game runs; a tool run only reads them).
     persist: bool,
     recording: Option<Recording>,
     /// The ghost of `key`, if there is one.
     best: Option<Arc<Ghost>>,
     key: Option<Key>,
-    phase: Option<Phase>,
+    /// The ghost of the place's best, where that is another car's.
+    rival: Option<Arc<Ghost>>,
+    /// The run's phase and the choice when the ghosts were last looked for.
+    seen: Option<(Option<Phase>, Choice)>,
 }
 
 impl Ghosts {
+    #[cfg(test)]
+    pub fn best(&self) -> Option<&Arc<Ghost>> {
+        self.best.as_ref()
+    }
+
+    #[cfg(test)]
+    pub fn recording(&self) -> bool {
+        self.recording.is_some()
+    }
+
+    /// The ghost here written to its file, as `keep` does.
+    #[cfg(test)]
+    pub fn save(&self) {
+        let (k, b) = (self.key.as_ref().unwrap(), self.best.as_ref().unwrap());
+        b.save(&k.file());
+    }
+
+    /// The ghost kept for `key`.
+    fn load(&self, key: &Key) -> Option<Arc<Ghost>> {
+        let text = crate::store::read_to_string(&key.file());
+        Ghost::from_json(&text.ok()?).map(Arc::new)
+    }
+
     /// The ghost for `key` brought in, if it is another than the one here.
     fn fetch(&mut self, key: Option<Key>) {
-        if self.key == key {
-            return;
+        if self.key != key {
+            self.best = key.as_ref().and_then(|k| self.load(k));
+            self.key = key;
         }
-        let text = key
-            .as_ref()
-            .filter(|_| self.persist)
-            .and_then(|k| crate::store::read_to_string(&k.file()).ok());
-        self.best = text.and_then(|t| Ghost::from_json(&t)).map(Arc::new);
-        self.key = key;
     }
 
     /// The run recorded finished and counts: kept if no ghost of its key is as fast (as the
@@ -351,23 +421,20 @@ impl Ghosts {
             return;
         };
         // (Beside the frame: a coast run is some megabytes to pack.)
-        let save = async move {
-            if let Some(d) = path.parent() {
-                let _ = crate::store::create_dir_all(d);
-            }
-            if let Err(e) = crate::store::write(&path, &ghost.to_json()) {
-                warn!("cannot save {}: {e}", path.display());
-            }
-        };
+        let save = async move { ghost.save(&path) };
         bevy::tasks::IoTaskPool::get().spawn(save).detach();
     }
 }
 
+fn follow(mut ghosts: ResMut<Ghosts>, mut runs: ResMut<Runs>, sim: Res<SimRes>) {
+    step(&mut ghosts, &mut runs, &sim.0);
+}
+
 /// The run followed: recorded while its clock goes, kept when it finishes and counts, and
 /// the ghost of the place and car brought in before the start.
-fn follow(mut ghosts: ResMut<Ghosts>, mut runs: ResMut<Runs>, sim: Res<SimRes>) {
-    let (g, car) = (&mut *ghosts, &sim.0.cars[0]);
-    let now = sim.0.ticks as f64 * crate::sim::DT;
+pub fn step(g: &mut Ghosts, runs: &mut Runs, sim: &crate::sim::Sim) {
+    let car = &sim.cars[0];
+    let now = sim.ticks as f64 * crate::sim::DT;
     if let Some((key, total, driver)) = runs.finished.take() {
         if let Some(r) = g.recording.as_mut() {
             r.take(car, now, true);
@@ -375,10 +442,13 @@ fn follow(mut ghosts: ResMut<Ghosts>, mut runs: ResMut<Runs>, sim: Res<SimRes>) 
         g.keep(key, total, driver);
     }
     let run = runs.run.as_ref().map(|r| &r.1);
-    let phase = run.map(|r| r.phase);
-    if phase != g.phase {
-        g.phase = phase;
-        g.fetch(runs.ghost_key(&sim.0));
+    let seen = Some((run.map(|r| r.phase), runs.ghost));
+    if seen != g.seen {
+        g.seen = seen;
+        g.fetch(runs.ghost_key(sim));
+        let rival = Some(runs.place_best_key()).filter(|_| runs.ghost == Choice::Place);
+        let other = rival.flatten().filter(|k| Some(k) != g.key.as_ref());
+        g.rival = other.and_then(|k| g.load(&k));
     }
     let Some(run) = run.filter(|r| r.phase == Phase::Running) else {
         g.recording = None;
@@ -389,6 +459,131 @@ fn follow(mut ghosts: ResMut<Ghosts>, mut runs: ResMut<Runs>, sim: Res<SimRes>) 
     }
     if let Some(r) = g.recording.as_mut().filter(|r| now > r.at) {
         r.take(car, now, false);
+    }
+}
+
+/// How see-through the ghost is, and its tint (choices, by eye): seen against road and sky,
+/// not taken for a car that can be hit.
+const OPACITY: f32 = 0.5;
+const TINT: [f32; 3] = [0.75, 0.9, 1.0];
+/// It fades out as it comes this near the driver's car, middle to middle [m]: from a car's
+/// length and a half to where the two would be drawn into each other (choices).
+const FADE: [f32; 2] = [6.0, 3.0];
+
+/// The ghost as drawn, on its root.
+#[derive(Component)]
+struct Drawn {
+    ghost: Arc<Ghost>,
+    material: Handle<StandardMaterial>,
+}
+
+/// The ghost of the run under way where it was at this time of its own run; none with the
+/// clock standing. (Replaying: where it was at the time shown.)
+#[allow(clippy::too_many_arguments)]
+fn draw(
+    mut commands: Commands,
+    ghosts: Res<Ghosts>,
+    runs: Res<Runs>,
+    sim: Res<SimRes>,
+    rewind: Res<crate::telemetry::Rewind>,
+    mut drawn: Query<(Entity, &Drawn, &mut Shown)>,
+    parts: Query<(Entity, &CarVisual)>,
+    mut visible: Query<(&CarVisual, &mut Visibility)>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+) {
+    let run = runs.run.as_ref().map(|r| &r.1);
+    let want = match runs.ghost {
+        Choice::None => None,
+        Choice::Own => ghosts.best.as_ref(),
+        Choice::Place => ghosts.rival.as_ref().or(ghosts.best.as_ref()),
+    };
+    let want = want.filter(|_| run.is_some_and(|r| r.phase != Phase::Idle));
+    let mut there = false;
+    for (root, d, mut shown) in &mut drawn {
+        if !want.is_some_and(|w| Arc::ptr_eq(w, &d.ghost)) {
+            car_view::despawn(&mut commands, root, &parts);
+            continue;
+        }
+        there = true;
+        let now = match rewind.active {
+            true => rewind.head.t,
+            false => sim.0.ticks as f64 * crate::sim::DT,
+        };
+        let running = run.filter(|r| r.phase == Phase::Running && now >= r.t0);
+        let view = running.and_then(|r| d.ghost.view(now - r.t0, crate::origin::get()));
+        let car = &sim.0.cars[0];
+        let mut opacity = 0.0;
+        if let Some(v) = view {
+            let own = rewind.shown().map_or_else(
+                || car_view::iso_to_transform(&car.car.chassis_pose()).translation,
+                |v| v.chassis.p,
+            );
+            let far = (v.chassis.p.distance(own) - FADE[1]) / (FADE[0] - FADE[1]);
+            opacity = OPACITY * far.clamp(0.0, 1.0);
+            shown.view = v;
+        }
+        let colour = Color::srgba(TINT[0], TINT[1], TINT[2], opacity);
+        if materials.get(&d.material).is_some_and(|m| m.base_color != colour) {
+            if let Some(mut m) = materials.get_mut(&d.material) {
+                m.base_color = colour;
+            }
+        }
+        let vis = if opacity > 0.0 { Visibility::Inherited } else { Visibility::Hidden };
+        for (_, mut v) in visible.iter_mut().filter(|(of, _)| of.0 == root) {
+            v.set_if_neq(vis);
+        }
+    }
+    let Some(ghost) = want.filter(|_| !there) else {
+        return;
+    };
+    let Some(kind) = CarKind::ALL.into_iter().find(|k| k.key() == ghost.car) else {
+        return;
+    };
+    // (The driver's own car is the pattern where it is the same one: building another takes
+    // a tenth of a second.)
+    let other;
+    let like = if sim.0.cars[0].kind == kind {
+        &sim.0.cars[0]
+    } else {
+        other = SimCar::new(kind, sim.0.terrain.clone());
+        &other
+    };
+    let root = car_view::spawn_kind(&mut commands, like, ghost.look, &mut meshes, &mut materials);
+    commands.entity(root).insert(Drawn {
+        ghost: ghost.clone(),
+        material: materials.add(StandardMaterial {
+            base_color: Color::NONE,
+            alpha_mode: AlphaMode::Blend,
+            perceptual_roughness: 0.6,
+            ..default()
+        }),
+    });
+}
+
+/// A ghost's parts as they come: its one see-through material, no shadow, and no suspension
+/// links (they are not recorded).
+#[allow(clippy::type_complexity)]
+fn dress(
+    mut commands: Commands,
+    drawn: Query<&Drawn>,
+    new: Query<(Entity, Option<&CarVisual>, Has<LinkRod>), Added<Mesh3d>>,
+    parents: Query<&ChildOf>,
+) {
+    for (e, top, link) in &new {
+        let root = top.map_or_else(|| parents.root_ancestor(e), |t| t.0);
+        let Ok(d) = drawn.get(root) else {
+            continue;
+        };
+        if link {
+            commands.entity(e).despawn();
+            continue;
+        }
+        commands.entity(e).insert((
+            MeshMaterial3d(d.material.clone()),
+            bevy::light::NotShadowCaster,
+            bevy::light::NotShadowReceiver,
+        ));
     }
 }
 
@@ -407,6 +602,13 @@ impl Plugin for GhostPlugin {
             follow
                 .in_set(crate::Stage::Physics)
                 .after(crate::course_run::update_runs),
+        )
+        .add_systems(
+            Update,
+            (draw, dress)
+                .chain()
+                .after(crate::Stage::Physics)
+                .before(crate::Stage::View),
         );
     }
 }
@@ -414,13 +616,13 @@ impl Plugin for GhostPlugin {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::cars::CarKind;
     use crate::rewind::render;
 
-    /// A car driven off the lot's start with some steering: recorded at 60 looks a second,
-    /// and its poses [s, world place, body, wheels] at every look.
+    /// A car driven off the lot's start with some steering and stopped short of the wall:
+    /// recorded at every `nth` of 60 looks a second, and its poses [s, world place, body,
+    /// wheels] at every look.
     #[allow(clippy::type_complexity)]
-    fn drive(kind: CarKind, seconds: f64) -> (Ghost, Vec<(f64, [f64; 3], Quat, [Pose; 4])>) {
+    fn drive(kind: CarKind, seconds: f64, nth: u32) -> (Ghost, Vec<(f64, [f64; 3], Quat, [Pose; 4])>) {
         let mut sim = crate::sim::Sim::new();
         sim.set_car(0, kind);
         for _ in 0..500 {
@@ -431,13 +633,16 @@ mod tests {
         let mut seen = Vec::new();
         for look in 0..(seconds * 60.0) as u32 {
             let raw = crate::shaping::RawInput {
-                throttle: 1.0,
+                throttle: if look < 420 { 1.0 } else { 0.0 },
+                brake: if look < 420 { 0.0 } else { 0.5 },
                 steer: (look as f64 * 0.02).sin() * 0.4,
                 ..Default::default()
             };
             sim.advance(1.0 / 60.0, &raw);
             let now = sim.ticks as f64 * crate::sim::DT;
-            r.take(&sim.cars[0], now, false);
+            if look % nth == 0 {
+                r.take(&sim.cars[0], now, false);
+            }
             let pose = |p: &m7_physics::nalgebra::Isometry3<f64>| {
                 let (v, q) = (p.translation.vector, p.rotation);
                 Pose {
@@ -454,12 +659,11 @@ mod tests {
         (r.ghost, seen)
     }
 
-    /// The ghost is where the car was, at the frames kept and between them, also once its
-    /// wheels turn more than half round from one frame to the next.
+    /// The ghost is where the car was, at the frames kept and between them.
     #[test]
     fn a_ghost_goes_where_the_car_went() {
         for kind in CarKind::ALL {
-            let (g, seen) = drive(kind, 12.0);
+            let (g, seen) = drive(kind, 12.0, 1);
             assert!(g.frames.len() < seen.len() * 6 / 10, "{kind:?}: 30 a second");
             for (t, at, body, wheels) in &seen[..seen.len() - 2] {
                 let v = g.view(*t, [0.0; 2]).unwrap();
@@ -476,11 +680,30 @@ mod tests {
         }
     }
 
+    /// The wheels roll on the right way and as far as they did, also where they turn more
+    /// than half round from one frame to the next (here with 15 looks a second, from 50 km/h;
+    /// with 30 from 100).
+    #[test]
+    fn a_ghosts_fast_wheels_roll_as_they_did() {
+        let (g, seen) = drive(CarKind::Roadster, 9.0, 4);
+        let roll = |f: &Frame| f[8 + 5] as f64 * UNIT_A;
+        let most = g.frames.windows(2).map(|w| (roll(&w[1]) - roll(&w[0])).abs());
+        let most = most.fold(0.0, f64::max);
+        assert!(most > 3.3, "never past half a turn: {most} rad");
+        for (t, _, _, wheels) in &seen[..seen.len() - 8] {
+            let v = g.view(*t, [0.0; 2]).unwrap();
+            for (i, (a, b)) in v.wheels.iter().zip(wheels).enumerate() {
+                let turn = a.q.angle_between(b.q);
+                assert!(turn < 0.2, "{t:.2} s, wheel {i}: {turn} rad off");
+            }
+        }
+    }
+
     /// The file gives back the run bit for bit and is small; a damaged one, or another
     /// format's, is no ghost.
     #[test]
     fn a_ghost_survives_its_file() {
-        let (mut g, _) = drive(CarKind::CupHatchback, 20.0);
+        let (mut g, _) = drive(CarKind::CupHatchback, 20.0, 1);
         g.driver = Some("Ann \"é\"".into());
         g.total = 20.0;
         let text = g.to_json();
@@ -528,5 +751,86 @@ mod tests {
         assert_eq!(finish("a", 59.98), Some(60.0), "the same on the clock");
         assert_eq!(finish("a", 58.0), Some(58.0));
         assert_eq!(finish("b", 90.0), Some(90.0), "another car's");
+    }
+
+    /// The ghost in the game's own systems: none before the clock runs; then there with its
+    /// own material on every part, no suspension links and the steps of its run; gone with
+    /// the choice "none"; the driver's car untouched by all of it.
+    #[test]
+    fn a_ghost_is_drawn_beside_the_car() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, bevy::asset::AssetPlugin::default()))
+            .init_asset::<Mesh>()
+            .init_asset::<StandardMaterial>()
+            .init_resource::<crate::telemetry::Rewind>();
+        // (The renderer's own plugin does this in the game.)
+        app.register_required_components::<Mesh3d, Visibility>();
+        let mut sim = crate::sim::Sim::new();
+        let mut runs = Runs::for_tests();
+        let (p, yaw) = crate::test_yard::TestYard::shared().start("yard").unwrap();
+        sim.teleport(0, p, yaw);
+        crate::course_run::arm_here(&mut runs, &mut sim);
+        app.insert_resource(SimRes(sim)).insert_resource(runs);
+        app.add_plugins((car_view::CarViewPlugin, GhostPlugin { persist: false }));
+        app.update();
+        let count = |app: &mut App| {
+            let w = app.world_mut();
+            let ghost = w.query_filtered::<Entity, With<Drawn>>().iter(w).next();
+            let all: Vec<_> = w
+                .query::<(&CarVisual, &Visibility, Has<LinkRod>)>()
+                .iter(w)
+                .map(|(of, v, l)| (Some(of.0) == ghost, *v != Visibility::Hidden, l))
+                .collect();
+            let n = |g: bool| all.iter().filter(|p| p.0 == g && p.1).count();
+            let links = all.iter().filter(|p| p.0 && p.2).count();
+            (n(true), n(false), links)
+        };
+        let (_, own, _) = count(&mut app);
+        assert!(own > 4);
+        // A run of 2 s whose car stood 10 m off.
+        let (mut g, _) = drive(CarKind::CityCar, 2.0, 1);
+        let at = app.world().resource::<SimRes>().0.cars[0].car.chassis_pose().translation;
+        for f in &mut g.frames {
+            f[1] = ((at.x + 10.0) / UNIT_M) as i32;
+            f[3] = (at.z / UNIT_M) as i32;
+        }
+        app.world_mut().resource_mut::<Ghosts>().best = Some(Arc::new(g));
+        app.update();
+        app.update();
+        assert_eq!(count(&mut app), (0, own, 0), "armed: not seen yet");
+        let start = |app: &mut App, ago: f64| {
+            let now = app.world().resource::<SimRes>().0.ticks as f64 * crate::sim::DT;
+            let mut runs = app.world_mut().resource_mut::<Runs>();
+            let run = &mut runs.run.as_mut().unwrap().1;
+            (run.phase, run.t0) = (Phase::Running, now - ago);
+            app.update();
+        };
+        start(&mut app, 1.0);
+        let (seen, own2, links) = count(&mut app);
+        assert!(seen > 4 && own2 == own && links == 0, "{seen} {own2} {links}");
+        let w = app.world_mut();
+        let mine = w.query::<&Drawn>().single(w).unwrap().material.clone();
+        let root = w.query_filtered::<Entity, With<Drawn>>().single(w).unwrap();
+        let parts = w.query::<(Entity, &MeshMaterial3d<StandardMaterial>)>();
+        let of = |mut e: Entity| {
+            while let Some(up) = w.get::<ChildOf>(e) {
+                e = up.parent();
+            }
+            w.get::<CarVisual>(e).map(|v| v.0)
+        };
+        let (mut dressed, mut other) = (0, 0);
+        for (e, m) in parts.iter_manual(w) {
+            assert_eq!(m.0 == mine, of(e) == Some(root));
+            *(if m.0 == mine { &mut dressed } else { &mut other }) += 1;
+        }
+        assert!(dressed > 6 && other > 6, "{dressed} {other}");
+        start(&mut app, 3.0);
+        assert_eq!(count(&mut app).0, 0, "past its finish");
+        app.world_mut().resource_mut::<Runs>().ghost = Choice::None;
+        app.update();
+        app.update();
+        let w = app.world_mut();
+        assert_eq!(w.query::<&Drawn>().iter(w).count(), 0);
+        assert_eq!(count(&mut app), (0, own, 0));
     }
 }

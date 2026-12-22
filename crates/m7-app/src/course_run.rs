@@ -85,6 +85,7 @@ impl Plugin for CourseRunPlugin {
             runs.bests = courses::Bests::load(&courses::Bests::file());
             runs.records = Records::load(&Records::file());
             runs.driver = road_records::load_driver();
+            runs.ghost = crate::ghost::Choice::saved();
             // (The prompt's last answer, from the game run before: the same name in its
             // prompt form, `prompt_name`.)
             runs.last_name = crate::name_prompt::load_last(&crate::name_prompt::file());
@@ -179,6 +180,8 @@ pub struct Runs {
     /// A run that just finished and counts: whose, its total [s] and who drove it (`ghost`
     /// takes it).
     pub finished: Option<(crate::ghost::Key, f64, Option<String>)>,
+    /// Which ghost drives along.
+    pub ghost: crate::ghost::Choice,
     /// The visit to the loop under way: its laps, from the first start to the restart
     /// or to leaving.
     pub session: Option<Session>,
@@ -282,6 +285,7 @@ impl Runs {
             cones: Vec::new(),
             hud: Vec::new(),
             finished: None,
+            ghost: Default::default(),
             session: None,
             still_since: None,
             last_name: None,
@@ -331,6 +335,20 @@ impl Runs {
             class,
             course: version,
         })
+    }
+
+    /// As `ghost_key`, of the place's best run by any car (None: no best).
+    pub fn place_best_key(&self) -> Option<crate::ghost::Key> {
+        let course = &self.courses[self.run.as_ref()?.0];
+        let (car, class, version) = match &self.coast {
+            Some(c) => {
+                let class = &self.coast_record.as_ref()?.class;
+                (class.car.clone(), format!("{class:?}"), c.version.clone())
+            }
+            None => (self.bests.record(course.place)?.0, String::new(), course.version()),
+        };
+        let place = course.place.key().into();
+        Some(crate::ghost::Key { place, car, class, course: version })
     }
 
     /// The driver's name from the drawer: used from now on for the coast road's records

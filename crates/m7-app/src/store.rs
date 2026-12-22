@@ -54,6 +54,11 @@ mod imp {
             .set_item(&key(path), text)
             .map_err(|_| io::Error::other("browser storage refused the write (full?)"))
     }
+    pub fn remove(path: &Path) {
+        if let Ok(s) = storage() {
+            let _ = s.remove_item(&key(path));
+        }
+    }
     pub fn create_dir_all(_dir: &Path) -> io::Result<()> {
         Ok(())
     }
@@ -80,6 +85,12 @@ pub fn read_to_string(path: &Path) -> io::Result<String> {
 /// Replace the file's contents.
 pub fn write(path: &Path, text: &str) -> io::Result<()> {
     imp::write(path, text)
+}
+
+/// Take the entry out of the browser's storage.
+#[cfg(target_arch = "wasm32")]
+pub fn remove(path: &Path) {
+    imp::remove(path)
 }
 
 /// Make sure the folder exists (nothing to do in the browser).
