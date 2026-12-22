@@ -131,6 +131,8 @@ mod rewind;
 mod road_board;
 mod road_course;
 #[cfg(test)]
+mod parity_tests;
+#[cfg(test)]
 mod road_course_tests;
 #[cfg(test)]
 mod road_eval;
