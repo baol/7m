@@ -788,7 +788,7 @@ pub(crate) fn run_hud_ui(
         hud.take(events, now);
     }
     if hud.showing() {
-        let v = sim.0.car.velocity();
+        let v = sim.0.cars[0].car.velocity();
         hud.expire(now, v.x.hypot(v.z));
         if prompt.is_open() && hud.finish.is_some() {
             hud.close_finish();
@@ -800,8 +800,9 @@ pub(crate) fn run_hud_ui(
     let touch = touch.filter(|t| t.enabled);
     let on_touch = touch.is_some();
     let key = start_key(&wheel.keys);
-    let readout = crate::course_run::readout(&runs, sim.0.kind.key(), key.as_deref(), on_touch)
-        .map(|r| hud.readout_shown(r));
+    let readout =
+        crate::course_run::readout(&runs, sim.0.cars[0].kind.key(), key.as_deref(), on_touch)
+            .map(|r| hud.readout_shown(r));
     let laps = runs.session.as_ref().filter(|s| !s.laps.is_empty());
     if readout.is_none() && laps.is_none() && !hud.showing() {
         return Ok(());
@@ -1322,6 +1323,7 @@ mod tests {
                     missed: 3,
                     over: 1,
                     resets: 0,
+                    road_resets: 0,
                 },
                 0,
             ),
@@ -1331,6 +1333,7 @@ mod tests {
                     missed: 1,
                     over: 0,
                     resets: 0,
+                    road_resets: 0,
                 },
                 2,
             ),
@@ -1366,6 +1369,7 @@ mod tests {
                 missed: 1,
                 over: 1,
                 resets: 0,
+                road_resets: 0,
             },
             skipped: 0,
             splits: vec![],
@@ -1455,6 +1459,7 @@ mod tests {
                     missed: 1,
                     over: 1,
                     resets: 0,
+                    road_resets: 0,
                 },
                 results::LapTag::Record { gain: Some(12.3) },
             ),

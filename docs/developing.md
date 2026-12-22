@@ -395,7 +395,7 @@ macOS may add when Finder opens the app, is ignored.
 | `--at offroad\|PIECE` | in the lot: start in the off-road training area outside the west gate, or 4 m before one of its pieces, facing in (`asphalt`, `gravel`, `loam`, `wet-sand`, `dry-sand`, `clay`, `mud-pit`, `deep-mud`, `ramp-10` ... `ramp-50`, `sand-10` ... `sand-30`, `loam-10` ... `loam-30`, `camber-15`, `camber-25`, `twister`, `ruts`, `step-15`, `step-25`, `ditch`, `crest-20`, `crest-40`) |
 | `--at circuit\|circuit-STATION` | in the lot: start 15 m before the Scrub Loop's start line (outside the east gate), or a little before one of its stations, facing the way round (`ford`, `esses`, `bowl`, `whoops`, `hairpin`, `climb`, `hilltop`, `ruts`, `knoll`, `last`) |
 | `--at yard\|yard-CHALLENGE` | in the lot: start in the Test Yard's start box (outside the south gate), or just before one of its challenges (`slalom`, `wet-pad`, `drift-gate`, `gates`, `stop-box`, `turn`, `eight`, `hill-start`, `park`) |
-| `--at lampare` | on `tusa-cefalu`: in the coast road's timed run's start box, 15 m before its start line, in the westbound lane (`road_course::home`; also the scene's own start) |
+| `--at lampare` | on `tusa-cefalu`: in the coast road's timed run's start box on the restaurant's forecourt, its middle, facing the start line (`road_course::home`; also the scene's own start) |
 | `--driver NAME` | the driver's name for this run: the coast road's records go under it, and "Who's driving?" offers it (cut to the prompt's 12 characters) in the yard and on the loop. Not saved by itself; confirming the prompt saves the answer in `driver.json`, as the drawer's Records tab does |
 | `--road-roughness K` | scale the road surface roughness on a road scene (0 = glass smooth, 1 = as baked, the default) |
 | `--setup NAME` | load a setup at start (a saved one, or the built-in `road` or `drift`) |
@@ -453,7 +453,7 @@ The game can take setup commands from an AI assistant while you drive:
 | `show_try_card` | the "Try this" card (`subtitle`, up to 8 `lines`) over the game until the driver closes it |
 
 The cup hatchback's tyres and engine are one state in the game (parts it keeps,
-`Sim::kept`): `set_engine`, `set_tyres`, `load_setup` and `reset_setup` change it as the
+`SimCar::kept`): `set_engine`, `set_tyres`, `load_setup` and `reset_setup` change it as the
 drawer and the engine key do, and a game run saves it to `car.json` for the next run.
 
 The MCP server only talks to the game over TCP; it reads and writes no files itself.
@@ -770,14 +770,20 @@ inventory: `docs/superpowers/specs/2026-12-18-challenge-table-design.md`.
 
 ## The coast road's timed run
 
-The course is defined in `crates/m7-app/src/road_course.rs` (`START`, `FINISH`,
-`SPLITS`): each point by a name and how to find it in the scene when it loads (a place
+The course is defined in `crates/m7-app/src/road_course.rs` (`RESTAURANT_START`,
+`FINISH`, `SPLITS`). The start is one block of plain data: its box's middle, its line's
+station on the first street of its climb, and the climb's streets by their OpenStreetMap
+way ids, joined into one path when the scene loads (`Lead`), with the gates' post
+figures. The splits and the finish are each found by a name and how to find it in the
+scene when it loads (a place
 of the scene, a structure, a side road's mouth, the level crossing near a map point, a
 map feature's latitude and longitude, all from the map the scene is baked from), never
 by the road's coordinates. To move a point, change its `Find`; to add a split, add a
 `Mark` in its order along the road. `road_course_tests.rs` checks, on the baked scene,
-that every point is found, in order, 1.4 to 3 km apart, and that a drive down the lane
-times each split and the finish (it prints the course with each point's km and where its
+that every point is found, in order, 1.4 to 3 km apart, that the start box stands on
+plain asphalt before the line, that the climb reaches the route with no step or slope a
+car cannot take, that the gates stand clear of the houses, and that a drive up the climb
+and down the lane times each split and the finish (it prints the course with each point's km and where its
 name comes from):
 
 ```sh
@@ -821,7 +827,8 @@ storage on the web), one pretty-printed JSON object:
     { "course": "tusa-cefalu", "start": "Lampare", "version": "1a2b3c4d",
       "scene": "tusa-cefalu 5e6f7a8b", "driver": "Player", "car": "city-car",
       "car_name": "city car", "fitted": "gear changes by the car, tyres ...",
-      "input_aid": false, "road": "", "time_s": 1298.412, "time": "21:38.4",
+      "input_aid": false, "road": "", "time_s": 1308.412, "time": "21:48.4",
+      "resets": 1,
       "splits": [ { "name": "Camping Lo Scoglio", "m": 1588.0, "time_s": 92.731 }, ... ],
       "date": "2026-12-17", "game": "0.2.1" }
   ]
@@ -829,8 +836,10 @@ storage on the web), one pretty-printed JSON object:
 ```
 
 One row per course version, driver and class (`car`, `fitted`, `input_aid`, `road`):
-that driver's best. `time` is `time_s` as the game shows it, for reading; `time_s` is
-what is read back. Rows that cannot be read are skipped; a file that cannot be read is
+that driver's best. `time_s` is start to finish with 10 s for each press of the reset key
+on the way (`courses::ROAD_RESET_S`), and `resets` how many there were; a split's
+`time_s` likewise counts the resets before it. `time` is `time_s` as the game shows it,
+for reading; `time_s` is what is read back. Rows that cannot be read are skipped; a file that cannot be read is
 taken as empty (and replaced by the next record). The driver's name is in
 `driver.json` (`{"driver": "Player"}`) next to `graphics.json`, the same name the yard's
 and the loop's "Who's driving?" offers and saves.

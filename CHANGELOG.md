@@ -4,9 +4,54 @@
 
 - The scattered trees and bushes of every real-road scene move a little at its next rebake,
   and from then on stay put however a place is cut into bakes.
+- The restaurant's pergola on the fishing beach at Castel di Tusa stands over its tables
+  again, no longer inside a house built from the map's outline of the terrace: a map
+  building that a hand-made landmark stands for is never built as a house (listed in the
+  scene's feature file, `replaced_buildings`). The scenes show it from their next bake.
+- A house keeps its look from one scene bake to the next: its colours, shading and (in
+  Castel di Tusa's core) its extra storeys come from its own outline, no longer from its
+  place in the scene's list, which a house added or dropped elsewhere shifted. Houses in
+  both scenes change colour or storeys once, with this change, and from then on keep their
+  look in every bake.
+- On the coast road's timed run R no longer ends the run when the car is off the road:
+  with the clock going it puts the car back on the course where it was last on it, in
+  the right-hand lane heading along the run, stopped, and adds 10 s a press (a `RESET +10 s`
+  pop-up, `resets 1` beside the clock). The clock, the splits, the finish line and the
+  record show the time with them, and the record keeps the count.
+- The START boards are lit as the scene round them, no longer drawn in a glowing gold:
+  bright by day, dark at night.
+
+- The coast road's timed run finishes in Cefalù's old town, on Via Vittorio Emanuele by
+  the shore, 45 m from Piazza Garibaldi, under its chequered gate. Two ways lead there
+  from the SS113 and the line counts from either side: the main road (Via Gibilmanna,
+  Viale Mazzini, Piazza Garibaldi), along which the run is measured, 24.1 km, and Via
+  Giovanni Meli through the old town, 1.1 km earlier off the coast road. In Castel di
+  Tusa (from the start to the village's end, 1.1 km) and in Cefalù (from Via Giovanni
+  Meli on) any street will do: the readout never calls the car off the route there, no
+  split stands there and no cones close the towns' streets. The ten splits stay where
+  they were. Times set on the old course stay apart from the new course's.
+
+- The coast road's timed run starts at the restaurant by the sea at Lampare: the start
+  box stands on the forecourt in front of it. The start line and its gate cross Via
+  Cesare Battisti's loop where it leaves the forecourt between two houses. The run climbs the village's streets (Via Cesare
+  Battisti, the street above the beach and Via Turrisi) to the SS113, then goes on to
+  Cefalù. The climb (0.54 km) counts in the run's length; the readout counts
+  the climb and does not call it off the route. The gates' posts are slimmer (120 mm)
+  and stand on the pavement beside the road, no longer 1 m beyond it. Times set on the
+  old course stay apart from the new course's, as for any change of the course.
+
+- The baker builds a street's last piece when OSM maps it as a way of its own under 10 m
+  long, so the street runs down to the road it meets instead of stopping short on a slab
+  above the pavement (Via Turrisi at Lampare, km 26.3, ended 10 m short of the coast
+  road). Houses lining the main road where village streets meet it are no longer held a
+  metre off its paving: ten at Lampare, one at Cefalù and five at Busa, missing before,
+  stand at the road's edge like their neighbours. The scenes show it from their next
+  bake.
+
 - A developer option for whoever opens the game for someone else: `--try-card FILE` and
   `--try "line; line"` (and `--try-card-shot` for screenshot runs) show a "Try this" card with a few short lines at the start, closed by
   a click, Enter or Esc (see docs/developing.md).
+
 - The column of gold light over each start box is gone. In its place a chequered flag
   on a 9 m pole stands by the START board, its cloth moving in the wind (livelier with
   the car stopped in the box), on the lot's Scrub Loop and Test Yard and at the coast

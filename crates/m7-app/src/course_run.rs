@@ -9,9 +9,11 @@
 //!
 //! Held outside the physics: it reads the car and the cones and never writes them, except
 //! on the restart key (which puts the car at the run's start and stands the cones up, as
-//! the back-to-start key does), at a lap's or run's start (the cones up again), when
-//! a place's cones come out or go (`sync_cones`) and when the coast road's route hints
-//! are put out or taken in. The clock is sim time, so it holds still while paused or
+//! the back-to-start key does), on the reset key (on a place, to its safe spot,
+//! `reset_on_course`; on the coast road with the clock running, back on the course's
+//! streets, `back_on_course`), at a lap's or run's start (the cones up again), when a
+//! place's cones come out or go (`sync_cones`) and when the coast road's route hints are
+//! put out or taken in. The clock is sim time, so it holds still while paused or
 //! replaying, and a rewind cannot leave a run with a wrong time.
 //!
 //! The coast road's run starts as the loop's: stopped in its start box at Lampare, the
@@ -23,10 +25,12 @@
 //! new scene ends the run. For the first three the readout says so and why for
 //! `ENDED_NOTE_S`; a new scene has no coast readout, and the log says why (on the lot a
 //! run ends as before, without a word). The reset key does not end it: the car is put
-//! down beside where it was, stopped, and the clock goes on (the time lost is the cost;
-//! no line counts across the move, `Run::forget_last`). Nor does leaving the route: a
-//! wrong turn costs the time it takes to come back, the readout says the car is off the
-//! route, and a split's line missed on the way makes the run no record (`coast_verdict`).
+//! back on the course's own street where it last was on it, in the right-hand lane
+//! heading along the run, stopped, the clock goes on and `courses::ROAD_RESET_S` is
+//! added (`back_on_course`; no line counts across the move, `Run::road_reset`). Nor does
+//! leaving the route: a wrong turn costs the time it takes to come back, the readout says
+//! the car is off the route, and a split's line missed on the way makes the run no record
+//! (`coast_verdict`).
 //! A finished run is a record only with every split passed, no autodrive, the car's
 //! parameters, options and road as at the start on every frame of the run (no setup
 //! change on the way), and the clock not slowed: sim time at least `SLOWED` of the real
@@ -206,8 +210,13 @@ pub struct Runs {
     split_gap: Option<f64>,
     /// How far the car is from the coast route when farther than `OFF_ROUTE` [m].
     off_route: Option<f64>,
+    /// Where a coast run under way last had the car on the course's own streets
+    /// (`road_course::Resolved::on_course`): the reset key puts it back there.
+    last_on: Option<road_course::OnCourse>,
     /// The restart key's name for the readout (the key map's, set by `note_keys`).
     pub restart_key: Option<String>,
+    /// The reset key's name, for the readout's off-the-route hint (as `restart_key`).
+    pub reset_key: Option<String>,
     /// The next-scene key's name, for the Records tab (the key map's, set by `note_keys`).
     pub next_scene_key: Option<String>,
     /// The route hints' cones of the coast course (`road_course::mouths`): put out when a
@@ -285,7 +294,9 @@ impl Runs {
             coast_record: None,
             split_gap: None,
             off_route: None,
+            last_on: None,
             restart_key: keys.first(crate::keymap::Action::RestartRun),
+            reset_key: keys.first(crate::keymap::Action::Reset),
             next_scene_key: keys.first(crate::keymap::Action::NextScene),
             hint_spots: Vec::new(),
         }
@@ -294,6 +305,13 @@ impl Runs {
     #[cfg(test)]
     pub fn for_tests() -> Runs {
         Runs::for_tests_or_tools()
+    }
+
+    /// For tests: no spot on the course's streets kept (as on the tick a run's clock
+    /// starts), so the reset key resets in place (`steady_at`, `RESET_ALONG`).
+    #[cfg(test)]
+    pub fn forget_last_on(&mut self) {
+        self.last_on = None;
     }
 
     /// The driver's name from the drawer: used from now on for the coast road's records
@@ -329,7 +347,7 @@ pub fn prompt_name(driver: &str) -> Option<String> {
 /// paint and roof, in the drawer's words), the input aid, the road's state.
 pub fn class_of(sim: &crate::sim::Sim) -> Class {
     use crate::cars::options::{self, Role};
-    let kind = sim.kind;
+    let kind = sim.cars[0].kind;
     let fit: Vec<String> = kind
         .def()
         .options
@@ -337,8 +355,8 @@ pub fn class_of(sim: &crate::sim::Sim) -> Class {
         .enumerate()
         .filter(|(_, o)| !matches!(o.role, Role::Paint | Role::Roof))
         .filter_map(|(i, o)| {
-            let c = options::current(sim, i)?;
-            let name = options::choices(sim, i).get(c)?.0.clone();
+            let c = options::current(&sim.cars[0], i)?;
+            let name = options::choices(&sim.cars[0], i).get(c)?.0.clone();
             Some(format!("{} {}", o.label.to_lowercase(), name))
         })
         .collect();
@@ -356,7 +374,7 @@ pub fn class_of(sim: &crate::sim::Sim) -> Class {
         car: kind.key().to_string(),
         car_label: kind.label().to_string(),
         fit: fit.join(", "),
-        aids: sim.shaper.traction_aid,
+        aids: sim.cars[0].shaper.traction_aid,
         road: road.join(", "),
     }
 }
@@ -364,7 +382,7 @@ pub fn class_of(sim: &crate::sim::Sim) -> Class {
 /// A fingerprint of the car's parameters (a setup change on the way shows as a change).
 fn params_print(sim: &crate::sim::Sim) -> String {
     let mut h = road_course::Fnv::default();
-    h.str(&format!("{:?}", sim.car.params()));
+    h.str(&format!("{:?}", sim.cars[0].car.params()));
     h.hex()
 }
 
@@ -398,11 +416,11 @@ pub fn coast_verdict(
 
 /// What the run sees of the car now.
 pub fn observe(sim: &crate::sim::Sim) -> Obs {
-    let pose = sim.car.chassis_pose();
+    let pose = sim.cars[0].car.chassis_pose();
     let f = pose.rotation * m7_physics::nalgebra::Vector3::x();
     let h = f.x.hypot(f.z).max(1e-9);
     let fwd = [f.x / h, f.z / h];
-    let nose_x = sim
+    let nose_x = sim.cars[0]
         .kind
         .shape()
         .pieces
@@ -410,7 +428,7 @@ pub fn observe(sim: &crate::sim::Sim) -> Obs {
         .map(|p| p.1)
         .fold(f64::MIN, f64::max);
     let p = [pose.translation.x, pose.translation.z];
-    let v = sim.car.velocity();
+    let v = sim.cars[0].car.velocity();
     Obs {
         t: sim.ticks as f64 * crate::sim::DT,
         pos: p,
@@ -673,13 +691,13 @@ pub fn step_with(runs: &mut Runs, sim: &mut crate::sim::Sim, restart: bool, fram
     if runs.courses.is_empty() {
         runs.run = None;
         if frame.reset {
-            sim.reset_in_place();
+            sim.reset_in_place(0);
         }
         return;
     }
     let o = observe(sim);
     let coast = runs.coast.is_some();
-    let stamp = (sim.resets, sim.car_gen, sim.scene_gen);
+    let stamp = (sim.cars[0].resets, sim.cars[0].car_gen, sim.scene_gen);
     if runs.was_on.is_some_and(|w| w.1 != stamp) {
         runs.was_on = None;
     }
@@ -700,9 +718,14 @@ pub fn step_with(runs: &mut Runs, sim: &mut crate::sim::Sim, restart: bool, fram
     runs.along = None;
     runs.off_route = None;
     if let (Some(c), Some(road)) = (&runs.coast, &sim.road) {
-        if let Some((s, d, _)) = road.terrain.nearest_on(0, o.pos[0], o.pos[1]) {
-            runs.along = Some(c.along(s));
-            runs.off_route = (d.abs() > road_course::OFF_ROUTE).then_some(d.abs());
+        // (On the start's streets, the route or a way in to the finish, whichever is
+        // nearer.)
+        if let Some((m, d)) = c.locate(&road.terrain, o.pos) {
+            runs.along = Some(m);
+            // (In a town any of its streets will do, `road_course::Town`.)
+            runs.off_route = (d > road_course::OFF_ROUTE
+                && c.town_at(&road.terrain, o.pos).is_none())
+            .then_some(d);
         }
     }
     if restart {
@@ -718,10 +741,10 @@ pub fn step_with(runs: &mut Runs, sim: &mut crate::sim::Sim, restart: bool, fram
             end_visit(runs);
             if let (Some(c), Some(road)) = (&runs.coast, sim.road.clone()) {
                 let (p, yaw, level) = road_course::home(&road.terrain, c);
-                sim.teleport_level(p, yaw, level);
+                sim.teleport_level(0, p, yaw, level);
             } else {
                 let (p, yaw) = runs.courses[k].home;
-                sim.teleport(p, yaw);
+                sim.teleport(0, p, yaw);
             }
             sim.reset_cones();
             if runs.live.is_some() {
@@ -762,16 +785,18 @@ pub fn step_with(runs: &mut Runs, sim: &mut crate::sim::Sim, restart: bool, fram
     // New physics only (paused, replaying, frozen: nothing to see).
     let key = (
         sim.ticks,
-        sim.resets,
-        sim.car_gen,
+        sim.cars[0].resets,
+        sim.cars[0].car_gen,
         sim.scene_gen,
-        sim.resets_in_place,
+        sim.cars[0].resets_in_place,
     );
     if runs.last_tick.is_some_and(|l| l.0 == key.0) {
         return;
     }
     // A teleport, a reset or a new car ends the run (the restart key starts a new one);
-    // on the coast road a reset in place does not (`coast_reset`).
+    // on the coast road a reset in place does not (`coast_reset`): with the clock running
+    // it puts the car back on the course where it last was on it, at a penalty
+    // (`back_on_course`).
     let prev = runs.last_tick.replace(key);
     let last_pos = runs.last_pos.replace(o.pos);
     let moved = prev.is_some_and(|l| l.1 != key.1 || l.2 != key.2 || l.3 != key.3);
@@ -779,28 +804,50 @@ pub fn step_with(runs: &mut Runs, sim: &mut crate::sim::Sim, restart: bool, fram
     if runs.note.as_ref().is_some_and(|n| o.t > n.1) {
         runs.note = None;
     }
-    let in_place = coast
-        && moved
-        && prev.is_some_and(|l| {
-            coast_reset(
-                key.1.wrapping_sub(l.1),
-                key.4.wrapping_sub(l.4),
-                l.2 != key.2 || l.3 != key.3,
-            )
-        })
-        // (Put down on another leg of the route, a hairpin's next one: a jump, not a reset.)
-        && runs
-            .along
-            .is_some_and(|a| (a - along_at(runs, sim, last_pos)).abs() <= RESET_ALONG);
+    // (How many presses of the reset key: several while paused are one move, each its
+    // own penalty.)
+    let presses = prev.filter(|_| coast && moved).map_or(0, |l| {
+        coast_reset(
+            key.1.wrapping_sub(l.1),
+            key.4.wrapping_sub(l.4),
+            l.2 != key.2 || l.3 != key.3,
+        )
+    });
+    let reset = presses > 0;
+    let running = runs
+        .run
+        .as_ref()
+        .is_some_and(|r| r.1.phase == Phase::Running);
+    if !running {
+        runs.last_on = None;
+    }
+    if let (true, true, Some(spot)) = (reset, running, runs.last_on) {
+        back_on_course(runs, sim, spot, presses);
+        return;
+    }
+    if running && !moved {
+        if let (Some(c), Some(road)) = (&runs.coast, &sim.road) {
+            if let Some(on) = c.on_course(&road.terrain, o.pos) {
+                runs.last_on = Some(on);
+            }
+        }
+    }
+    let in_place = reset
+        // (Put down on another leg of the route, a hairpin's next one: a jump, not a reset.
+        // Compared without the jump where a way in leaves the route, `steady_along`.)
+        && steady_at(runs, sim, Some(o.pos))
+            .zip(steady_at(runs, sim, last_pos))
+            .is_some_and(|(a, b)| (a - b).abs() <= RESET_ALONG);
     if in_place {
         let along = runs.along.unwrap_or(0.0);
         if let Some((_, run)) = runs.run.as_mut() {
-            run.forget_last();
-            if run.phase == Phase::Running {
+            // (Under way, not yet on the course's streets: a reset where it stands, the
+            // penalty as any reset's.)
+            if road_resets(&mut runs.hud, run, presses) {
                 info!(
                     "timed run: car reset at km {:.2} of the run, {}: the clock goes on",
                     along / 1000.0,
-                    courses::clock_text(run.clock())
+                    courses::clock_text(run.total())
                 );
             }
         }
@@ -847,7 +894,7 @@ fn advance(
         // (The back-to-start key puts the car at the run's start or the scene's, both
         // before the start line.)
         let home = runs.along.is_some_and(|a| a <= 0.0);
-        if prev.is_some_and(|l| l.2 != sim.car_gen) {
+        if prev.is_some_and(|l| l.2 != sim.cars[0].car_gen) {
             "car changed"
         } else if home {
             "car put back at the start"
@@ -860,7 +907,7 @@ fn advance(
             info!(
                 "timed run: ended at km {:.2} of the run after {}: {why}",
                 along_at(runs, sim, last_pos) / 1000.0,
-                courses::clock_text(run.now - run.t0)
+                courses::clock_text(run.total())
             );
         }
         if coast {
@@ -882,7 +929,7 @@ fn advance(
     if let Some(live) = runs.live.as_mut() {
         live.wall += frame.wall_dt;
         live.autodrive |= frame.autodrive;
-        live.aids |= sim.shaper.traction_aid;
+        live.aids |= sim.cars[0].shaper.traction_aid;
         if !live.changed {
             let now = class_of(sim);
             live.changed = live.params != params_print(sim)
@@ -914,7 +961,7 @@ fn advance(
         }
         return;
     }
-    let save = take_events(runs, events, sim.kind.key());
+    let save = take_events(runs, events, sim.cars[0].kind.key());
     note_still(runs, o.speed, o.t);
     if save && runs.persist {
         if let Err(e) = runs.bests.save(&courses::Bests::file()) {
@@ -950,7 +997,7 @@ fn coast_events(
                     c.version,
                     c.length() / 1000.0,
                     c.splits.len(),
-                    sim.kind.label()
+                    sim.cars[0].kind.label()
                 );
                 sim.put_out_hint_cones(&runs.hint_spots);
                 runs.note = None;
@@ -961,7 +1008,7 @@ fn coast_events(
                     splits: Vec::new(),
                     wall: 0.0,
                     autodrive: frame.autodrive,
-                    aids: sim.shaper.traction_aid,
+                    aids: sim.cars[0].shaper.traction_aid,
                     changed: false,
                 });
             }
@@ -997,17 +1044,33 @@ fn coast_events(
                 runs.split_gap = gap;
                 live.splits.push(sp);
             }
-            Event::Finished { time, skipped, .. } => {
-                let time = *time;
+            Event::Finished {
+                time,
+                penalties,
+                skipped,
+                counts,
+            } => {
+                // (The run's time: driving time plus the resets' penalties.)
+                let driving = *time;
+                let time = driving + *penalties;
+                let resets = counts.road_resets;
+                let pen = if resets > 0 {
+                    format!("  {} +{:.0} s", results::counts_text(*counts), penalties)
+                } else {
+                    String::new()
+                };
                 sim.take_in_hint_cones();
                 runs.split_gap = None;
                 let Some(live) = runs.live.take() else {
                     continue;
                 };
                 let same = !live.changed;
-                let text = match coast_verdict(*skipped, live.autodrive, same, time, live.wall) {
+                let text = match coast_verdict(*skipped, live.autodrive, same, driving, live.wall) {
                     Some(why) => {
-                        format!("FINISH {}  NOT A RECORD: {why}", courses::clock_text(time))
+                        format!(
+                            "FINISH {}{pen}  NOT A RECORD: {why}",
+                            courses::clock_text(time)
+                        )
                     }
                     None => {
                         let date = road_records::today();
@@ -1023,6 +1086,7 @@ fn coast_events(
                                 ..live.class
                             },
                             time,
+                            resets,
                             splits: live.splits,
                             date,
                             game: env!("CARGO_PKG_VERSION").to_string(),
@@ -1038,7 +1102,7 @@ fn coast_events(
                             }
                             Some(b) => format!("  {}", road_records::gap_text(time - b)),
                         };
-                        format!("FINISH {}{tag}", courses::clock_text(time))
+                        format!("FINISH {}{pen}{tag}", courses::clock_text(time))
                     }
                 };
                 info!("timed run: finish line at {}: {text}", c.finish.name);
@@ -1053,11 +1117,80 @@ fn coast_events(
     save
 }
 
-/// Whether the car's move since the last tick was only resets in place (the reset key),
-/// which a coast run goes on across: `resets` teleports and resets, `in_place` resets in
-/// place among them, `new_gen` a new car or scene.
-pub fn coast_reset(resets: u32, in_place: u32, new_gen: bool) -> bool {
-    resets > 0 && resets == in_place && !new_gen
+/// How many presses of the reset key the car's move since the last tick was, when it was
+/// only resets in place, which a coast run goes on across (0: something else, or none):
+/// `resets` teleports and resets, `in_place` resets in place among them, `new_gen` a new
+/// car or scene.
+pub fn coast_reset(resets: u32, in_place: u32, new_gen: bool) -> u32 {
+    if resets > 0 && resets == in_place && !new_gen {
+        in_place
+    } else {
+        0
+    }
+}
+
+/// `presses` resets of a coast run (`Run::road_reset`): `courses::ROAD_RESET_S` and a
+/// pop-up each while its clock runs. Whether any was charged.
+fn road_resets(hud: &mut Vec<HudEvent>, run: &mut Run, presses: u32) -> bool {
+    let mut charged = false;
+    for _ in 0..presses {
+        if let Some(Event::Penalty(p)) = run.road_reset() {
+            hud.push(HudEvent::Penalty(p));
+            charged = true;
+        }
+    }
+    charged
+}
+
+/// The reset key during a coast run under way: the car back on the course's street
+/// where it last was on it (`Runs::last_on`), in the right-hand lane heading along the
+/// run (`sim::lane_spot`), stopped; `courses::ROAD_RESET_S` on the clock for each of the
+/// key's `presses` (several while paused), which goes on. The move crosses no line.
+fn back_on_course(
+    runs: &mut Runs,
+    sim: &mut crate::sim::Sim,
+    spot: road_course::OnCourse,
+    presses: u32,
+) {
+    let Some(road) = sim.road.clone() else {
+        return;
+    };
+    let (p, yaw, level) = crate::sim::lane_spot(&road.terrain, spot.road, spot.s, spot.dir > 0.0);
+    sim.teleport_level(0, p, yaw, level);
+    let o = observe(sim);
+    runs.along = runs
+        .coast
+        .as_ref()
+        .and_then(|c| c.locate(&road.terrain, o.pos))
+        .map(|(m, _)| m);
+    runs.off_route = None;
+    if let Some((_, run)) = runs.run.as_mut() {
+        road_resets(&mut runs.hud, run, presses);
+        info!(
+            "timed run: car reset, back on the course at km {:.2} of the run, {} with {} \
+             resets: the clock goes on",
+            runs.along.unwrap_or(0.0) / 1000.0,
+            courses::clock_text(run.total()),
+            run.road_resets
+        );
+    }
+    // Not a jump: the run goes on from here.
+    runs.last_tick = Some((
+        sim.ticks,
+        sim.cars[0].resets,
+        sim.cars[0].car_gen,
+        sim.scene_gen,
+        sim.cars[0].resets_in_place,
+    ));
+    runs.last_pos = Some(o.pos);
+}
+
+/// Along the coast course at `p` without a jump (`road_course::Resolved::steady_along`).
+fn steady_at(runs: &Runs, sim: &crate::sim::Sim, p: Option<[f64; 2]>) -> Option<f64> {
+    let (Some(c), Some(road), Some(p)) = (&runs.coast, &sim.road, p) else {
+        return None;
+    };
+    c.steady_along(&road.terrain, p)
 }
 
 /// Along the coast course at `p` [m] (0 off it).
@@ -1065,9 +1198,7 @@ fn along_at(runs: &Runs, sim: &crate::sim::Sim, p: Option<[f64; 2]>) -> f64 {
     let (Some(c), Some(road), Some(p)) = (&runs.coast, &sim.road, p) else {
         return 0.0;
     };
-    road.terrain
-        .nearest_on(0, p[0], p[1])
-        .map_or(0.0, |(s, _, _)| c.along(s))
+    c.locate(&road.terrain, p).map_or(0.0, |(m, _)| m)
 }
 
 /// The coast course's best for the car as it is now (its class) and the course's record
@@ -1093,7 +1224,7 @@ fn note_coast_bests(runs: &mut Runs, sim: &crate::sim::Sim) {
 /// crosses no line). Off the places: as anywhere else.
 fn reset_on_course(runs: &mut Runs, sim: &mut crate::sim::Sim, at: [f64; 2]) {
     let Some(k) = runs.courses.iter().position(|c| c.holds(at)) else {
-        sim.reset_in_place();
+        sim.reset_in_place(0);
         return;
     };
     let course = &runs.courses[k];
@@ -1110,8 +1241,8 @@ fn reset_on_course(runs: &mut Runs, sim: &mut crate::sim::Sim, at: [f64; 2]) {
         .collect();
     let spot = course.safe_spot(at, step, &cones, runs.was_on.map(|w| w.0));
     match spot {
-        Some((p, yaw, _)) => sim.teleport(p, yaw),
-        None => sim.reset_in_place(),
+        Some((p, yaw, _)) => sim.teleport(0, p, yaw),
+        None => sim.reset_in_place(0),
     }
     let own = run.is_some();
     // (Its penalty's pop-up and the total clock: as any penalty's.)
@@ -1123,10 +1254,10 @@ fn reset_on_course(runs: &mut Runs, sim: &mut crate::sim::Sim, at: [f64; 2]) {
     // counting, so it still ends.
     runs.last_tick = Some((
         sim.ticks,
-        sim.resets,
-        sim.car_gen,
+        sim.cars[0].resets,
+        sim.cars[0].car_gen,
         sim.scene_gen,
-        sim.resets_in_place,
+        sim.cars[0].resets_in_place,
     ));
     runs.last_pos = Some(observe(sim).pos);
     if own {
@@ -1311,6 +1442,10 @@ fn note_keys(mut runs: ResMut<Runs>, wheel: Option<Res<crate::wheel::WheelState>
     if runs.restart_key != k {
         runs.restart_key = k;
     }
+    let k = w.keys.first(crate::keymap::Action::Reset);
+    if runs.reset_key != k {
+        runs.reset_key = k;
+    }
     let k = w.keys.first(crate::keymap::Action::NextScene);
     if runs.next_scene_key != k {
         runs.next_scene_key = k;
@@ -1470,8 +1605,8 @@ fn coast_readout(runs: &Runs, run: &Run, key: Option<&str>, touch: bool) -> Opti
     let along = runs.along?;
     let note = runs.note.as_ref().filter(|n| n.1 >= runs.now).map(|n| &n.0);
     let mut notes = Vec::new();
-    // (The clock: the coast road has no penalty seconds, `Course::one_way`.)
-    let mut clock = run.clock();
+    // (The clock: driving time plus the resets' penalties so far.)
+    let mut clock = run.total();
     // At the start box: within `SHOW_NEAR` of its middle.
     let at_box = runs
         .courses
@@ -1540,11 +1675,16 @@ fn coast_readout(runs: &Runs, run: &Run, key: Option<&str>, touch: bool) -> Opti
         Phase::Done => "finished".to_string(),
     };
     if let (Some(d), Phase::Running) = (runs.off_route, run.phase) {
+        let reset = match (&runs.reset_key, touch) {
+            (Some(k), false) => format!("{k}: reset"),
+            _ => "reset".to_string(),
+        };
         notes.insert(
             0,
             format!(
-                "OFF THE ROUTE ({}): back to the coast road",
-                distance_text(d)
+                "OFF THE ROUTE ({}): back to the coast road, or {reset} (+{:.0} s)",
+                distance_text(d),
+                courses::ROAD_RESET_S
             ),
         );
     }
@@ -1557,7 +1697,10 @@ fn coast_readout(runs: &Runs, run: &Run, key: Option<&str>, touch: bool) -> Opti
         lap: None,
         clock: courses::clock_text(clock),
         gap: runs.split_gap.filter(|_| run.phase == Phase::Running),
-        counts: String::new(),
+        counts: match run.phase {
+            Phase::Running | Phase::Done => results::counts_text(run.counts()),
+            _ => String::new(),
+        },
         state,
         notes,
         car_best: runs.coast_best.as_ref().map(|r| record_line("car best", r)),
@@ -1595,7 +1738,7 @@ mod tests {
         assert_eq!(offered, "Maria Antoni");
         let mut sim = crate::sim::Sim::new();
         let (p, yaw) = crate::test_yard::TestYard::shared().start("yard").unwrap();
-        sim.teleport(p, yaw);
+        sim.teleport(0, p, yaw);
         run_for(&mut r, &mut sim, 1.0);
         assert!(answer(&mut r, Some(offered.clone())));
         assert_eq!(r.driver, long, "confirmed unchanged: kept whole");
@@ -1678,15 +1821,15 @@ mod tests {
         let mut r = runs();
         let y = crate::test_yard::TestYard::new();
         let (p, yaw) = y.start("yard-slalom").unwrap();
-        sim.teleport(p, yaw);
+        sim.teleport(0, p, yaw);
         sim.tick(&Default::default());
         step(&mut r, &mut sim, false);
         assert_eq!(r.courses[r.run.as_ref().unwrap().0].place, Place::Yard);
         r.run.as_mut().unwrap().1.phase = Phase::Running;
         let carry = |sim: &mut crate::sim::Sim, x: f64, z: f64| {
-            let pose = sim.car.chassis_pose();
+            let pose = sim.cars[0].car.chassis_pose();
             let o = m7_physics::nalgebra::Vector3::new(x, pose.translation.y, z);
-            sim.car.set_pose(o, pose.rotation);
+            sim.cars[0].car.set_pose(o, pose.rotation);
         };
         for x in [100.0, 101.0] {
             carry(&mut sim, x, 100.0);
@@ -1714,7 +1857,7 @@ mod tests {
         // On the circuit: a run, waiting for the line.
         let c = crate::circuit::Circuit::new();
         let (p, yaw) = c.start("circuit-climb").unwrap();
-        sim.teleport(p, yaw);
+        sim.teleport(0, p, yaw);
         sim.tick(&Default::default());
         step(&mut r, &mut sim, false);
         let (k, run) = r.run.as_mut().unwrap();
@@ -1732,7 +1875,7 @@ mod tests {
         assert_eq!(run.phase, Phase::Idle);
         assert_eq!(run.penalties(), 0.0);
         let home = r.courses[*k].home.0;
-        let pose = sim.car.chassis_pose();
+        let pose = sim.cars[0].car.chassis_pose();
         assert!((pose.translation.x - home[0]).hypot(pose.translation.z - home[1]) < 0.5);
         assert!((sim.cones[n].x.x - sim.layout.cones[n][0]).abs() < 1e-9);
         // Driven a little, then teleported: the run starts again from nothing.
@@ -1741,12 +1884,12 @@ mod tests {
             step(&mut r, &mut sim, false);
         }
         r.run.as_mut().unwrap().1.phase = Phase::Running;
-        sim.teleport(p, yaw);
+        sim.teleport(0, p, yaw);
         sim.tick(&Default::default());
         step(&mut r, &mut sim, false);
         assert_eq!(r.run.as_ref().unwrap().1.phase, Phase::Idle);
         // Back in the lot: no run.
-        sim.reset_to_start();
+        sim.reset_to_start(0);
         sim.tick(&Default::default());
         step(&mut r, &mut sim, false);
         assert!(r.run.is_none());
@@ -1781,7 +1924,7 @@ mod tests {
         let centre = [0.5 * (b[0] + b[1]), 0.5 * (b[2] + b[3])];
         let (p, yaw) = y.start("yard").unwrap();
         assert!((p[0] - centre[0]).hypot(p[1] - centre[1]) < 1e-9, "{p:?}");
-        sim.teleport(p, yaw);
+        sim.teleport(0, p, yaw);
         assert!(
             tick_until(&mut r, &mut sim, Phase::Ready),
             "ready in the box"
@@ -1795,10 +1938,11 @@ mod tests {
         assert_eq!(r.run.as_ref().unwrap().1.phase, Phase::Armed);
         assert_eq!(start_pressed(&r), Some(Place::Yard));
         // Rolling in the box (3 m/s): not asked, and the run as it was.
-        sim.teleport(p, yaw);
+        sim.teleport(0, p, yaw);
         assert!(tick_until(&mut r, &mut sim, Phase::Ready));
         let v = m7_physics::nalgebra::Vector3::new(3.0, 0.0, 0.0);
-        sim.car
+        sim.cars[0]
+            .car
             .set_motion(v, m7_physics::nalgebra::Vector3::zeros());
         sim.tick(&Default::default());
         step(&mut r, &mut sim, false);
@@ -1806,7 +1950,7 @@ mod tests {
         assert_eq!(start_pressed(&r), None, "rolling");
         // The yard finished, standing away from the box: not asked.
         let (p2, yaw2) = y.start("yard-slalom").unwrap();
-        sim.teleport(p2, yaw2);
+        sim.teleport(0, p2, yaw2);
         for _ in 0..200 {
             sim.tick(&Default::default());
             step(&mut r, &mut sim, false);
@@ -1821,7 +1965,7 @@ mod tests {
         let (p, yaw) = c.start("circuit").unwrap();
         let sb = crate::circuit::START_BOX;
         assert!(p[0] > sb[0] && p[0] < sb[1] && p[1] > sb[2] && p[1] < sb[3]);
-        sim.teleport(p, yaw);
+        sim.teleport(0, p, yaw);
         assert!(
             tick_until(&mut r, &mut sim, Phase::Ready),
             "ready on the loop"
@@ -1845,7 +1989,7 @@ mod tests {
         let b = y.start_box;
         let centre = [0.5 * (b[0] + b[1]), 0.5 * (b[2] + b[3])];
         let (p, yaw) = y.start("yard").unwrap();
-        sim.teleport(p, yaw);
+        sim.teleport(0, p, yaw);
         assert!(tick_until(&mut r, &mut sim, Phase::Ready));
         assert!(answer(&mut r, Some("Anna".into())));
         assert_eq!(r.last_name.as_deref(), Some("Anna"));
@@ -1856,7 +2000,7 @@ mod tests {
             run.phase = Phase::Running;
             run.cones_hit = 1;
         }
-        sim.teleport(p2, yaw2);
+        sim.teleport(0, p2, yaw2);
         // The restart: back in the box, armed again under the same name.
         step(&mut r, &mut sim, true);
         let (k, run) = r.run.as_ref().unwrap();
@@ -1867,7 +2011,7 @@ mod tests {
             Some("Anna")
         );
         assert_eq!(run.penalties(), 0.0);
-        let t = sim.car.chassis_pose().translation;
+        let t = sim.cars[0].car.chassis_pose().translation;
         assert!(
             (t.x - centre[0]).hypot(t.z - centre[1]) < 0.5,
             "at {:?}",
@@ -1895,18 +2039,18 @@ mod tests {
         for at in ["circuit-climb", "yard-slalom"] {
             let mut sim = crate::sim::Sim::new();
             let mut r = runs();
-            sim.place(at).unwrap();
+            sim.place(0, at).unwrap();
             sim.tick(&Default::default());
             step(&mut r, &mut sim, false);
             let (k, run) = r.run.as_mut().unwrap();
             let place = r.courses[*k].place;
             run.phase = Phase::Running;
             run.cones_hit = 1;
-            let before = sim.car.chassis_pose().translation;
-            sim.change_car_in_place(CarKind::CityCar);
+            let before = sim.cars[0].car.chassis_pose().translation;
+            sim.change_car_in_place(0, CarKind::CityCar);
             sim.tick(&Default::default());
             step(&mut r, &mut sim, false);
-            let t = sim.car.chassis_pose().translation;
+            let t = sim.cars[0].car.chassis_pose().translation;
             assert!(
                 (t.x - before.x).hypot(t.z - before.z) < 0.05,
                 "{at}: in place"
@@ -1934,9 +2078,9 @@ mod tests {
 
     /// Carries the car to (x, z) as it stands (no teleport: the run goes on).
     fn carry(sim: &mut crate::sim::Sim, x: f64, z: f64) {
-        let pose = sim.car.chassis_pose();
+        let pose = sim.cars[0].car.chassis_pose();
         let o = m7_physics::nalgebra::Vector3::new(x, pose.translation.y, z);
-        sim.car.set_pose(o, pose.rotation);
+        sim.cars[0].car.set_pose(o, pose.rotation);
     }
 
     /// In the yard's start box, stopped, the start pressed under a name, the fade over:
@@ -1945,7 +2089,7 @@ mod tests {
         let mut sim = crate::sim::Sim::new();
         let mut r = runs();
         let (p, yaw) = crate::test_yard::TestYard::shared().start("yard").unwrap();
-        sim.teleport(p, yaw);
+        sim.teleport(0, p, yaw);
         assert!(tick_until(&mut r, &mut sim, Phase::Ready));
         assert!(arm(&mut r, Some("Anna".into())));
         run_for(&mut r, &mut sim, courses::CONE_FADE_S + 0.01);
@@ -1981,7 +2125,7 @@ mod tests {
         let mut sim = crate::sim::Sim::new();
         let mut r = runs();
         let (p, yaw) = crate::test_yard::TestYard::shared().start("yard").unwrap();
-        sim.teleport(p, yaw);
+        sim.teleport(0, p, yaw);
         assert!(tick_until(&mut r, &mut sim, Phase::Ready));
         r.last_name = Some("Anna".into());
         let w = ask_start(r, sim, true);
@@ -1999,7 +2143,7 @@ mod tests {
         // Not asked: closed.
         let mut sim = crate::sim::Sim::new();
         let mut r = runs();
-        sim.teleport(p, yaw);
+        sim.teleport(0, p, yaw);
         assert!(tick_until(&mut r, &mut sim, Phase::Ready));
         let w = ask_start(r, sim, false);
         assert!(!w.resource::<crate::name_prompt::NamePrompt>().is_open());
@@ -2007,10 +2151,11 @@ mod tests {
         // Rolling in the box: not opened, the ask taken.
         let mut sim = crate::sim::Sim::new();
         let mut r = runs();
-        sim.teleport(p, yaw);
+        sim.teleport(0, p, yaw);
         assert!(tick_until(&mut r, &mut sim, Phase::Ready));
         let v = m7_physics::nalgebra::Vector3::new(3.0, 0.0, 0.0);
-        sim.car
+        sim.cars[0]
+            .car
             .set_motion(v, m7_physics::nalgebra::Vector3::zeros());
         sim.tick(&Default::default());
         step(&mut r, &mut sim, false);
@@ -2028,7 +2173,7 @@ mod tests {
         let mut sim = crate::sim::Sim::new();
         let mut r = runs();
         let (p, yaw) = crate::test_yard::TestYard::shared().start("yard").unwrap();
-        sim.teleport(p, yaw);
+        sim.teleport(0, p, yaw);
         assert!(tick_until(&mut r, &mut sim, Phase::Ready));
         r.last_name = Some("Anna".into());
         assert!(answer(&mut r, Some("Ben".into())));
@@ -2066,7 +2211,7 @@ mod tests {
         let mut r = runs();
         let y = crate::test_yard::TestYard::shared();
         let (p, yaw) = y.start("yard").unwrap();
-        sim.teleport(p, yaw);
+        sim.teleport(0, p, yaw);
         sim.tick(&Default::default());
         step(&mut r, &mut sim, false);
         let (yard, lp) = (cone_range(&r, Place::Yard), cone_range(&r, Place::Circuit));
@@ -2142,9 +2287,10 @@ mod tests {
                 sim.cones.clear();
             }
             let south = crate::test_yard::yaw_of(0.0, 1.0);
-            sim.teleport([spot[0], spot[1] - 6.0], south);
+            sim.teleport(0, [spot[0], spot[1] - 6.0], south);
             let v = m7_physics::nalgebra::Vector3::new(8.0, 0.0, 0.0);
-            sim.car
+            sim.cars[0]
+                .car
                 .set_motion(v, m7_physics::nalgebra::Vector3::zeros());
             (sim, i, spot)
         };
@@ -2161,8 +2307,8 @@ mod tests {
             twin.tick(&input);
             step(&mut r, &mut sim, false);
             step(&mut rt, &mut twin, false);
-            assert_eq!(sim.car.state(), twin.car.state());
-            let t = sim.car.chassis_pose().translation;
+            assert_eq!(sim.cars[0].car.state(), twin.cars[0].car.state());
+            let t = sim.cars[0].car.chassis_pose().translation;
             nearest = nearest.min((t.x - spot[0]).hypot(t.z - spot[1]));
         }
         assert!(nearest < 0.2, "the car went over the spot: {nearest:.2} m");
@@ -2292,7 +2438,7 @@ mod tests {
         step(&mut r, &mut sim, true);
         assert!(lot_out(&sim), "restarted");
         run_for(&mut r, &mut sim, 0.01);
-        sim.reset_to_start();
+        sim.reset_to_start(0);
         run_for(&mut r, &mut sim, courses::CONE_FADE_S + 0.1);
         assert!(r.run.is_none());
         assert_eq!(cones_out(&r, Place::Yard), None);
@@ -2320,11 +2466,11 @@ mod tests {
         let (p2, yaw2) = crate::test_yard::TestYard::shared()
             .start("yard-slalom")
             .unwrap();
-        sim.teleport(p2, yaw2);
+        sim.teleport(0, p2, yaw2);
         run_for(&mut r, &mut sim, 0.01);
         assert_eq!(r.run.as_ref().unwrap().1.phase, Phase::Idle);
         assert_eq!(start_marker(&r, Place::Yard), (1.0, false), "idle");
-        sim.teleport(p, yaw);
+        sim.teleport(0, p, yaw);
         assert!(tick_until(&mut r, &mut sim, Phase::Ready));
         assert_eq!(start_marker(&r, Place::Yard), (1.0, true), "ready: pulsing");
         assert_eq!(start_marker(&r, Place::Circuit), (1.0, false));
@@ -2472,6 +2618,7 @@ mod tests {
             missed: 3,
             over: 1,
             resets: 0,
+            road_resets: 0,
         };
         let changed = take_events(
             &mut r,
@@ -2736,7 +2883,7 @@ mod tests {
         let mut sim = crate::sim::Sim::new();
         let c = crate::circuit::Circuit::new();
         let (p, yaw) = c.start("circuit").unwrap();
-        sim.teleport(p, yaw);
+        sim.teleport(0, p, yaw);
         let mut r = runs();
         sim.tick(&Default::default());
         step(&mut r, &mut sim, false);
@@ -2769,7 +2916,7 @@ mod tests {
         take_events(&mut r, vec![Event::Started], "roadster");
         lap_done(&mut r, 60.0);
         r.hud.clear();
-        sim.reset_to_start();
+        sim.reset_to_start(0);
         sim.tick(&Default::default());
         step(&mut r, &mut sim, false);
         assert!(r.run.is_none(), "in the lot");
@@ -2788,18 +2935,18 @@ mod tests {
         let mut sim = crate::sim::Sim::new();
         let mut r = runs();
         let (p, yaw) = crate::test_yard::TestYard::shared().start("yard").unwrap();
-        sim.teleport(p, yaw);
+        sim.teleport(0, p, yaw);
         sim.tick(&Default::default());
         step(&mut r, &mut sim, false);
         r.hud.push(HudEvent::Finish(Vec::new()));
-        sim.reset_to_start();
+        sim.reset_to_start(0);
         sim.tick(&Default::default());
         step(&mut r, &mut sim, false);
         assert_eq!(r.hud.last(), Some(&HudEvent::Clear), "{:?}", r.hud);
         // A new car where it stands: the same.
         r.hud.clear();
         r.hud.push(HudEvent::Finish(Vec::new()));
-        sim.set_car(crate::cars::CarKind::CityCar);
+        sim.set_car(0, crate::cars::CarKind::CityCar);
         sim.tick(&Default::default());
         step(&mut r, &mut sim, false);
         assert_eq!(r.hud.last(), Some(&HudEvent::Clear), "{:?}", r.hud);

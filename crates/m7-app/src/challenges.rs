@@ -264,7 +264,7 @@ mod tests {
                 assert!(area.holds(q[0], q[1]), "{p:?}: {n} at {q:?} off its ground");
             }
             let mut sim = crate::sim::Sim::new();
-            assert!(sim.place(p.key()).is_ok(), "--at {}", p.key());
+            assert!(sim.place(0, p.key()).is_ok(), "--at {}", p.key());
         }
     }
 

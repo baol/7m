@@ -423,7 +423,7 @@ fn frame_end(
         let c = crate::quality::CHANGES.load(Ordering::Relaxed);
         let preset = PRESETS.swap(c, Ordering::Relaxed) != c;
         let t = (now - *T0.get_or_init(|| now)).as_secs_f32();
-        let kmh = (sim.0.car.telemetry().speed * 3.6) as f32;
+        let kmh = (sim.0.cars[0].car.telemetry().speed * 3.6) as f32;
         let row = Row {
             t,
             gap_ms: b.gap_ms,
@@ -455,7 +455,8 @@ fn frame_end(
         Phase::Measure => {
             b.cpu
                 .push([cpu[0] as f32, cpu[1] as f32, cpu[2] as f32, main_ms as f32]);
-            b.speed.push((sim.0.car.telemetry().speed * 3.6) as f32);
+            b.speed
+                .push((sim.0.cars[0].car.telemetry().speed * 3.6) as f32);
             if b.frame_no % 10 == 0 {
                 let tris_of = |e: &Entity| -> u64 {
                     mesh_q.get(*e).ok().map_or(0, |m| {

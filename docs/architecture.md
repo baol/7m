@@ -110,7 +110,7 @@ flowchart TB
 
     subgraph core["Simulation core: plain Rust, no Bevy"]
         direction LR
-        simc["<b>Sim</b> (sim.rs)<br/>tick: shaping → contact → Car::step, 1 ms<br/>advance: accumulator, catch-up ≤ 50 ms"]
+        simc["<b>Sim</b> (sim.rs): the world and its cars (SimCar)<br/>tick: shaping → contact → Car::step, 1 ms, per car<br/>advance: accumulator, catch-up ≤ 50 ms"]
         shaping["shaping<br/>steering rate, stick law,<br/>countersteer, pedal ramps"]
         contact["contact · cones<br/>crush per car piece,<br/>guard-rail deflection"]
         places["layout · training · circuit<br/>test_yard · field (a place's ground<br/>as one height field)<br/>courses · road_course · laps · results<br/>(timed runs, best times, a visit's laps)"]
@@ -149,9 +149,13 @@ flowchart TB
 
 Points that hold the design together:
 
-- **One `Sim`.** `sim.rs` owns the car, the shaper, contacts, cones and the scene. Bevy
-  holds it as the `SimRes` resource; nothing outside `Stage::Physics` and the control
-  system changes it. Views and the HUD only read it.
+- **One `Sim`.** `sim.rs` owns the world (the scene, its obstacles, the cones, the guard
+  rails' deflection) and a list of cars, `cars: Vec<SimCar>` (`sim_car.rs`: the car model,
+  its shaper, contacts, crush, filters and faults), player 1's first. A method acting on
+  one car takes its index (`sim.teleport(0, ..)`); readers name it (`sim.cars[0]`). A tick
+  shapes and resolves each car in turn, steps the cones among all of them, then steps each
+  car. Bevy holds it as the `SimRes` resource; nothing outside `Stage::Physics` and the
+  control system changes it. Views and the HUD only read it.
 - **One descriptor per car.** The game asks a car's `CarDef` (`cars/mod.rs`), never which
   car it is; its command-line flags and `--help` come from the descriptor too. `AGENTS.md`
   ("Adding a car") lists the files a new car takes.
@@ -208,7 +212,8 @@ Points that hold the design together:
   origin at the cell's centre), every bake's grids starting at whole multiples of 256 m of
   it (`world::GRID_ANCHOR`), and a folder holds one frame. Each building, tree and road
   keeps its own number (`world::building_key`, `world::tree_key`, `world::road_keys`),
-  which seeds its look; a road's arrows and its `low` sections follow rules of its own
+  which seeds a tree's and a road's look (a building's comes from its outline,
+  `scenery_view::look_key`, as in a pack); a road's arrows and its `low` sections follow rules of its own
   stations (`scenery_view::local`); a brick places its own parked vehicles
   (`parking::place_local`); each brick is baked on its own, and a bake measures and
   reports its borders with bricks already published (`world_bricks_border.rs`); a bake

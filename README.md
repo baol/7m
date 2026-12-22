@@ -151,12 +151,13 @@ car with the record of the place (see [timed runs](docs/manual.md#timed-runs)).
 
 ![Tracks in the dry sand strip: each tyre leaves its print, wider where it slid](docs/img/training-tracks.png)
 
-On the coast road a timed run goes from the Lampare at Castel di Tusa to Cefalù, 22.6 km
-with ten splits at named places on the way, and keeps records by car and by driver
+On the coast road a timed run goes from the restaurant on the Lampare beach at Castel di
+Tusa, up the village's streets and along the SS113 into Cefalù's old town, 24.1 km with
+ten splits at named places on the way, and keeps records by car and by driver
 (`7m --scene tusa-cefalu --at lampare`; see
 [the coast road](docs/manual.md#the-coast-road-lampare-to-cefalù)).
 
-![The coast road's timed run: the car stopped in the start box at Lampare, the START board beside it, the start gate 12 m on](docs/img/coast-run.png)
+![The coast road's timed run: the car stopped in the start box on the forecourt of the restaurant on the Lampare beach, the run's card above it (Lampare - Cefalù, 24.12 km, 10 splits), the START board and the chequered flag beside it, the start gate between two houses 12 m on](docs/img/coast-run.png)
 
 See [choosing a car](docs/manual.md#choosing-a-car). The hatchback 4x4, the city car, the
 cup hatchback, the saloon and the bus are in the packages from version 0.3.0.

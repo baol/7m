@@ -1649,3 +1649,119 @@ fn hidden_markings_are_not_felt() {
     assert!(hidden > 0 && shown > 100, "the check found too few markings");
     assert!(bad.is_empty(), "{} hidden centre dashes still felt as paint", bad.len());
 }
+
+/// Bakes made before the baker built a street's last piece under 10 m (`bake::network::
+/// attach_short`), by the scene file's own checksum (its last 8 bytes): scene pack 5's
+/// (sha256 942330c4..., `packaging/scenes.txt`). Their checks on that piece are skipped.
+const BEFORE_SHORT_PIECES: [u64; 1] = [0x647d_90fa_00f3_c296];
+
+/// The checksum of the tusa-cefalu file `scene` read (its last 8 bytes, `Scene::write`).
+fn bake() -> u64 {
+    use std::io::{Read, Seek, SeekFrom};
+    let path = std::env::var_os("M7_SCENES")
+        .filter(|v| !v.is_empty())
+        .map_or_else(|| root().join("assets/scenes"), PathBuf::from)
+        .join("tusa-cefalu.m7scene");
+    let mut f = std::fs::File::open(&path).expect("the scene file");
+    let mut b = [0u8; 8];
+    f.seek(SeekFrom::End(-8))
+        .and_then(|_| f.read_exact(&mut b))
+        .expect("its checksum");
+    u64::from_le_bytes(b)
+}
+
+/// Via Turrisi at Lampare (km 26.3) comes down between houses to the coast road in two OSM
+/// ways: 199397414, then 162607128, 9.9 m from the node where Via Medici leaves it to the
+/// coast road's own node. The street is one ribbon of both and runs onto the coast road's
+/// formation (asphalt, verge or pavement), meeting it level, rather than stopping 10 m short
+/// on a slab above the pavement (the owner's note of 20 December, the car at 9894, 1262).
+#[test]
+fn via_turrisi_reaches_the_coast_road() {
+    let Some((scene, t)) = scene() else { return };
+    let Some(ri) = (0..scene.roads.len()).find(|&ri| scene.roads[ri].osm.contains(&162607128))
+    else {
+        let sum = bake();
+        assert!(
+            BEFORE_SHORT_PIECES.contains(&sum),
+            "no ribbon holds Via Turrisi's last piece (OSM 162607128) in the bake {sum:#018x}"
+        );
+        eprintln!("*** SKIPPED via_turrisi_reaches_the_coast_road: the bake {sum:#018x} predates the short pieces ***");
+        return;
+    };
+    assert!(
+        scene.roads[ri].osm.contains(&199397414),
+        "Via Turrisi's two ways in one ribbon: {:?}",
+        scene.roads[ri].osm
+    );
+    // Its open samples on the coast road's formation, and the step between the two
+    // surfaces there.
+    let mut on = 0;
+    let mut step = 0.0f64;
+    for q in t
+        .samples(ri)
+        .iter()
+        .filter(|q| q.flags & flags::CLOSED == 0)
+    {
+        for h in t.hits(q.p[0], q.p[1]).into_iter().flatten() {
+            if h.road == 0 && h.beyond == 0.0 && h.d.abs() <= h.lat.formation(h.d) {
+                on += 1;
+                step = step.max((t.design_y(ri, q.s, 0.0) - t.design_y(0, h.s, h.d)).abs());
+            }
+        }
+    }
+    eprintln!("Via Turrisi (ribbon {ri}): {on} open samples on the coast road's formation, largest step {step:.2} m");
+    assert!(on >= 1, "Via Turrisi stops short of the coast road");
+    // (0.15 m: a kerb's height, a chosen bound; the junction pins the two to one height)
+    assert!(
+        step < 0.15,
+        "Via Turrisi meets the coast road {step:.2} m off its level"
+    );
+}
+
+/// Every one-way ribbon runs in its direction of travel: its stations grow the way the
+/// traffic goes on each of its OpenStreetMap ways (`oneway=yes` along the way's nodes,
+/// `-1` against them). Checked on the points of each way that lie on the ribbon's centre
+/// line (a way cut at the reach or joined to another keeps those). Skipped without the
+/// map data (`data/tusa-cefalu`, not in the repository).
+#[test]
+fn one_way_ribbons_run_with_the_traffic() {
+    let Some((scene, t)) = scene() else { return };
+    let dir = root().join("data/tusa-cefalu");
+    if !dir.join("osm.json").exists() {
+        eprintln!("{} has no map data: one-way check skipped", dir.display());
+        return;
+    }
+    let frame = m7_scene::geo::LocalFrame::utm(scene.origin_utm, scene.zone);
+    let ways = m7_scene::bake::input::read_osm(&dir, &frame).expect("the map");
+    let mut checked = 0;
+    let mut wrong = Vec::new();
+    for (ri, road) in scene.roads.iter().enumerate().filter(|(_, r)| r.oneway) {
+        for id in &road.osm {
+            let Some(w) = ways.iter().find(|w| w.id == *id) else { continue };
+            let sign = match w.tag("oneway") {
+                Some("yes" | "1" | "true") => 1.0,
+                Some("-1" | "reverse") => -1.0,
+                _ => continue,
+            };
+            // The way's points on the ribbon's centre line, in the way's order: stations.
+            let on: Vec<f64> = w
+                .pts
+                .iter()
+                .filter_map(|p| t.nearest_on(ri, p[0], p[1]))
+                .filter(|&(_, d, _)| d.abs() < 1.0)
+                .map(|(s, _, _)| s)
+                .collect();
+            let (Some(a), Some(b)) = (on.first(), on.last()) else { continue };
+            if (b - a).abs() < 2.0 {
+                continue;
+            }
+            checked += 1;
+            if (b - a) * sign < 0.0 {
+                wrong.push(format!("{} (ribbon {ri}, way {id}): {a:.0} to {b:.0}", road.name));
+            }
+        }
+    }
+    eprintln!("one-way ribbons: {checked} ways checked");
+    assert!(checked > 10, "too few one-way ways checked: {checked}");
+    assert!(wrong.is_empty(), "against the traffic: {wrong:#?}");
+}

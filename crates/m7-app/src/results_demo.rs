@@ -134,6 +134,7 @@ pub fn stage(runs: &mut Runs, demo: Demo, car: &str) -> Staged {
                         missed: 3,
                         over: 1,
                         resets: 0,
+                        road_resets: 0,
                     },
                     0,
                 ),
@@ -145,6 +146,7 @@ pub fn stage(runs: &mut Runs, demo: Demo, car: &str) -> Staged {
                         missed: 0,
                         over: 0,
                         resets: 0,
+                        road_resets: 0,
                     },
                     0,
                 ),
@@ -155,6 +157,7 @@ pub fn stage(runs: &mut Runs, demo: Demo, car: &str) -> Staged {
                         missed: 2,
                         over: 0,
                         resets: 0,
+                        road_resets: 0,
                     },
                     1,
                 ),
@@ -273,12 +276,12 @@ pub fn install(app: &mut App, demo: Demo) {
                 // As in the game: once the car stands ready in the box.
                 let ready = |r: &(usize, Run)| r.1.phase == Phase::Ready;
                 if first && runs.run.as_ref().is_some_and(ready) {
-                    staged = Some(stage(&mut runs, demo, sim.0.kind.key()));
+                    staged = Some(stage(&mut runs, demo, sim.0.cars[0].kind.key()));
                     prompt.open(Place::Yard, Some("ANNA".into()), &mut flags);
                 }
                 return;
             }
-            let s = staged.get_or_insert_with(|| stage(&mut runs, demo, sim.0.kind.key()));
+            let s = staged.get_or_insert_with(|| stage(&mut runs, demo, sim.0.cars[0].kind.key()));
             runs.hud.clear();
             if let Some((k, mut run)) = s.run.clone() {
                 run.now = now;

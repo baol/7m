@@ -248,7 +248,10 @@ A scene spec can name drivable areas (`Spec::areas`: a place, a radius and the
 connected street inside them, the streets leaving them up to their next junction and
 a single stretch of street (one OSM edge) joining two kept streets outside them, as a ribbon of its own (`RoadKind::Street`: residential,
 service except driveways, unclassified, living streets, pedestrian ways open to vehicles),
-with junction patches where streets meet. Widths come from the OSM `width` tag, else the
+with junction patches where streets meet. A piece under 10 m (OSM often maps a street's
+last metres to the road it meets as a way of its own) is built as the end of the street
+it finishes; the bake report's "pieces under 10 m" lists each one and what became of it.
+Widths come from the OSM `width` tag, else the
 orthophoto asphalt, else a default by class, at least 3 m where the facades leave room,
 moved away from a facade that crowds one side and narrowed (never under 2.2 m) where both
 do. Stone setts (`surface=sett`, `paving_stones`, `cobblestone`) have lower grip (0.85)
@@ -621,7 +624,9 @@ and in Sarro).
 
 The features no map data has (the village squares and car parks, the jetty, the station's
 retaining wall, the landmarks' positions, the parking rows, the height of a mapped wall the
-map gives none for, `wall_heights`) are plain text in
+map gives none for, `wall_heights`, and the OSM buildings a landmark stands for,
+`replaced_buildings`: never built from their OSM footprints, each named in the bake
+report) are plain text in
 `crates/m7-scene/features/<scene>.ron`, one file per scene, read at bake time. Each entry
 is commented; the header says which coordinates each list uses (UTM for the digitised
 outlines, scene metres `x,z` for the rest, the same as `--at`). A bad entry stops the bake
@@ -630,6 +635,21 @@ with the file, line and field, for example
 ```text
 m7-bake: crates/m7-scene/features/tusa-cefalu.ron:99:19, field `width` of "jetty and breakwater, fishing beach": Expected float
 ```
+
+When a hand-made landmark stands where the map has a building (a pergola over a mapped
+terrace, a castle drawn as its parts), list that building in `replaced_buildings` with its
+OSM way id and the landmark it is drawn as:
+
+```ron
+ReplacedBuilding(way: 1088460432, by: "the restaurant's pergola terrace"),
+```
+
+The way id is on openstreetmap.org: click the building, the page is `way/<id>`.
+The next bake leaves that building out whatever its distance from the roads, keeps its
+ground taken so the lidar adds no house there either, and names it in the report
+(`buildings: OSM way 1088460432 (...) not built: drawn as ...`). A way listed twice stops
+the bake; a way the map lacks (or outside a `--region` box) is reported. The ground and the
+streets still follow the footprint: the landmark stands there.
 
 The full Tusa - Cefalu bake takes over a minute, so to try an edit bake only a region:
 

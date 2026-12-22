@@ -141,6 +141,7 @@ mod selftest;
 mod shaping;
 mod solar;
 mod sim;
+mod sim_car;
 mod sky;
 mod sky_clock;
 mod snapshot;
@@ -237,7 +238,7 @@ struct ScreenshotDone(std::sync::Arc<std::sync::atomic::AtomicBool>);
 /// A `--shots` line's place (`Sim::place`); a wrong one is reported and the shot taken
 /// where the car is.
 fn place_car(sim: &mut sim::Sim, at: &str) {
-    match sim.place(at) {
+    match sim.place(0, at) {
         Ok(what) => info!("shot at {what}"),
         Err(e) => {
             warn!("shot at {at}: {e}");
@@ -323,7 +324,7 @@ fn shot_list_driver(
             if orbit.len() == 3 {
                 let yaw = match shot[2].as_str() {
                     "left" | "right" => {
-                        let r = sim.0.car.chassis_pose().rotation;
+                        let r = sim.0.cars[0].car.chassis_pose().rotation;
                         let f = r * m7_physics::nalgebra::Vector3::x();
                         let h = (-f.z).atan2(f.x) as f32;
                         h + orbit[0].to_radians()
@@ -885,7 +886,7 @@ fn run(args: Vec<String>) {
     // `--at WHERE`: this run's start in this scene (`Sim::set_start`); the restart key brings
     // the car back to it. A name the scene does not know stops the run.
     if let Some(at) = arg_value(&args, "--at") {
-        match app.world_mut().resource_mut::<SimRes>().0.set_start(&at) {
+        match app.world_mut().resource_mut::<SimRes>().0.set_start(0, &at) {
             Ok(what) => info!("--at: {what}"),
             Err(e) => cli::fail(&format!("--at {at}: {e}")),
         }
@@ -913,10 +914,10 @@ fn run(args: Vec<String>) {
             );
         } else {
             let e = r["error"].as_str().unwrap_or("error").to_string();
-            let names = control::setup_names_for(&dir, sim.0.kind);
+            let names = control::setup_names_for(&dir, sim.0.cars[0].kind);
             cli::fail(&format!(
                 "--setup {name}: {e}; the {}'s setups: {}",
-                sim.0.kind.label(),
+                sim.0.cars[0].kind.label(),
                 if names.is_empty() {
                     "none saved".to_string()
                 } else {
@@ -926,7 +927,7 @@ fn run(args: Vec<String>) {
         }
     }
     // (Options the command line set, `--setup` among them, are for this run: not saved.)
-    cars::options::clear_changed(&mut app.world_mut().resource_mut::<SimRes>().0);
+    cars::options::clear_changed(&mut app.world_mut().resource_mut::<SimRes>().0.cars[0]);
 
     // `--drawer <tab>`: open the setup drawer on a tab (tyres_front, tyres_rear, ..., setups,
     // controller, keyboard).
@@ -1146,7 +1147,7 @@ fn step_physics(
     *log_timer += dt;
     if *log_timer >= 5.0 {
         *log_timer = 0.0;
-        let t = sim.0.car.telemetry();
+        let t = sim.0.cars[0].car.telemetry();
         info!(
             "status: {:.0} fps, physics {:.0} Hz, sim time {:.1} s, speed {:.1} km/h, gear {}",
             rate.fps,
@@ -1295,12 +1296,12 @@ fn csv_header() -> String {
 /// One recorder row for the current state.
 fn csv_row(sim: &Sim, raw: &RawInput) -> String {
     use std::fmt::Write as _;
-    let t = sim.car.telemetry();
+    let t = sim.cars[0].car.telemetry();
     let time = sim.ticks as f64 * sim::DT;
     let wh = &t.wheels;
-    let c = &sim.controls;
+    let c = &sim.cars[0].controls;
     // Velocity of the sprung CG in chassis axes (x forward, z right).
-    let v = sim.car.chassis_pose().rotation.inverse() * sim.car.velocity();
+    let v = sim.cars[0].car.chassis_pose().rotation.inverse() * sim.cars[0].car.velocity();
     let mut row = String::with_capacity(460);
     let _ = write!(
         row,
@@ -1327,16 +1328,16 @@ fn csv_row(sim: &Sim, raw: &RawInput) -> String {
         let _ = write!(row, ",{:.0}", wh[i].fy);
     }
     let _ = write!(row, ",{:.2},{:.2}", wh[2].spin_speed, wh[3].spin_speed);
-    let p = sim.car.cg_position();
+    let p = sim.cars[0].car.cg_position();
     let _ = write!(
         row,
         ",{}",
         incidents::fields(
             [p.x, p.y, p.z],
             sim.scene,
-            sim.road_position(),
-            sim.stats.frame_peak,
-            sim.kind
+            sim.road_position(0),
+            sim.cars[0].stats.frame_peak,
+            sim.cars[0].kind
         )
     );
     row
@@ -1356,7 +1357,7 @@ fn record_row(rec: &mut Recorder, sim: &Sim, raw: &RawInput, cost: [f64; 3]) {
         let _ = writeln!(w, "{}", csv_header());
         rec.out = Some(w);
     }
-    let t = sim.car.telemetry();
+    let t = sim.cars[0].car.telemetry();
     let time = sim.ticks as f64 * sim::DT;
     let spin = t
         .wheels
@@ -1364,7 +1365,7 @@ fn record_row(rec: &mut Recorder, sim: &Sim, raw: &RawInput, cost: [f64; 3]) {
         .map(|w| w.spin_speed.abs())
         .fold(0.0, f64::max);
     let idle = recorder_idle(
-        sim.car.velocity().norm(),
+        sim.cars[0].car.velocity().norm(),
         t.yaw_rate,
         spin,
         raw,
@@ -1427,7 +1428,7 @@ fn replay_row(line: &str) -> Option<(f64, RawInput, i32)> {
 fn replay(path: &str, aids: bool) {
     let text = std::fs::read_to_string(path).expect("cannot read recording");
     let mut sim = Sim::new();
-    sim.shaper.traction_aid = aids;
+    sim.cars[0].shaper.traction_aid = aids;
     // Same world as the recording (older recordings: the lot).
     if let Some(id) = incidents::scene_of(&text).filter(|id| *id != scene::SceneId::Lot) {
         if let Err(e) = sim.set_scene(id) {
@@ -1442,27 +1443,27 @@ fn replay(path: &str, aids: bool) {
             continue;
         };
         while gear < g {
-            sim.queue_shift(true);
+            sim.cars[0].queue_shift(true);
             gear += 1;
         }
         while gear > g {
-            sim.queue_shift(false);
+            sim.cars[0].queue_shift(false);
             gear -= 1;
         }
         while t_sim < t_row {
             sim.tick(&raw);
             t_sim += sim::DT;
-            let v = sim.car.chassis_pose().rotation.inverse() * sim.car.velocity();
+            let v = sim.cars[0].car.chassis_pose().rotation.inverse() * sim.cars[0].car.velocity();
             let speed = (v.x * v.x + v.z * v.z).sqrt();
             max_speed = max_speed.max(speed);
             if trace && ((t_sim * 1000.0).round() as i64) % 100 == 0 {
-                let t = sim.car.telemetry();
+                let t = sim.cars[0].car.telemetry();
                 let deg = |a: f64, b: f64| (0.5 * (a + b)).to_degrees();
                 println!("{:6.1} stick {:+.2} steer {:+.2} thr {:.2} {:3.0} km/h beta {:+5.0} aF {:+4.0} aR {:+4.0} kR {:+.2}",
-                    t_sim, raw.steer, sim.shaper.steer, sim.shaper.throttle, speed * 3.6,
+                    t_sim, raw.steer, sim.cars[0].shaper.steer, sim.cars[0].shaper.throttle, speed * 3.6,
                     v.z.atan2(v.x).to_degrees(), deg(t.wheels[0].alpha, t.wheels[1].alpha),
                     deg(t.wheels[2].alpha, t.wheels[3].alpha), t.wheels[2].kappa.max(t.wheels[3].kappa));
-                println!("        steer torque {:+.1} Nm", sim.steer_torque);
+                println!("        steer torque {:+.1} Nm", sim.cars[0].steer_torque);
             }
             if speed > 3.0 {
                 let beta = v.z.atan2(v.x.abs()).to_degrees().abs();
@@ -1584,7 +1585,7 @@ mod recorder_tests {
         let t = sim.road.as_ref().unwrap().terrain.clone();
         let (p, yaw, _) = t.road_point(0, 23209.0, 0.0);
         let (p, yaw, lvl) = sim.road_reset_point(p, yaw).unwrap();
-        sim.teleport_level(p, yaw, lvl);
+        sim.teleport_level(0, p, yaw, lvl);
         let mut text = csv_header() + "\n";
         for f in 0..60 * 12 {
             let t = f as f64 / 60.0;

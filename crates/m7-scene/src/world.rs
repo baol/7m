@@ -331,8 +331,8 @@ fn cm(v: f64) -> i64 {
 }
 
 /// A building's own number (scene bricks): from its footprint's corners on the frame, so
-/// the same building has the same number in every brick and bake that holds it. Its look
-/// is seeded by it.
+/// the same building has the same number in every brick and bake that holds it. (Its look
+/// is drawn from its outline: the game's `scenery_view::look_key`.)
 pub fn building_key(b: &crate::format::Building) -> u32 {
     key_of(b.pts.iter().flat_map(|p| [cm(p[0]), cm(p[1])]))
 }

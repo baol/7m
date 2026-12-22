@@ -1776,7 +1776,7 @@ mod tests {
             );
             let q = [board.0[0], board.0[2]];
             assert!(
-                !in_rect(&v.corners(crate::course_view::BOARD_CLEAR), q),
+                !in_rect(&v.corners(crate::road_course::BOARD_CLEAR), q),
                 "{:?} at {:?} at the START board {q:?}",
                 v.kind,
                 v.c

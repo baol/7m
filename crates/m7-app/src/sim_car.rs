@@ -1,0 +1,282 @@
+//! One car of the simulation (`sim::Sim::cars`): the car model and what belongs to it
+//! alone (its input shaping, queued shifts, contact memory and figures, force-feedback
+//! filters, faults, chosen start, drive log and kept parts). What needs the world (the
+//! ground, the obstacles, the cones, putting the car somewhere) is `Sim`'s, by the car's
+//! index.
+
+use crate::cars::CarKind;
+use crate::contact::{ContactForce, ContactState};
+use crate::scene::SceneId;
+use crate::shaping::{InputShaper, RawInput};
+use crate::sim::{ContactStats, DT, FFB_CUTOFF_HZ};
+use m7_physics::nalgebra::{Point3, Vector3};
+use m7_physics::{Car, CarParams, Controls, Terrain};
+use std::sync::Arc;
+
+/// One car in the simulation: its model and its own state, apart from the world's.
+pub struct SimCar {
+    pub car: Car,
+    /// Which car this is (`Sim::set_car`).
+    pub kind: CarKind,
+    /// Bumped on every car change (the renderer, HUD, replay buffer and skid marks follow).
+    pub car_gen: u32,
+    pub shaper: InputShaper,
+    /// Controls sent to the physics in the last tick.
+    pub controls: Controls,
+    pending_up: u32,
+    pending_down: u32,
+    pending_neutral: bool,
+    pub stats: ContactStats,
+    /// Number of times the car state went non-finite and was reset (should stay 0).
+    pub nan_resets: u32,
+    /// Physics faults (steps the car model refused, see `m7_physics::Fault`) since start:
+    /// should stay 0. While `fault` is set the car is frozen at its last good state until
+    /// it is reset (R, or back to the start).
+    pub faults: u32,
+    pub fault: Option<String>,
+    pub(crate) contacts: Vec<ContactForce>,
+    /// The car's crush and its contacts in progress (`contact::resolve`; the rails'
+    /// deflection is the world's, `Sim::rails`).
+    pub contact_state: ContactState,
+    /// The cones' pushes on the car in the last tick (world force, world point).
+    pub(crate) cone_forces: Vec<(Vector3<f64>, Point3<f64>)>,
+    /// Optional 100 Hz drive log (control channel); off unless enabled.
+    pub log: Option<Box<crate::drivelog::DriveLog>>,
+    /// Steering-wheel torque from the tie rods [Nm], low-passed at `FFB_CUTOFF_HZ` (force
+    /// feedback source; positive pushes the steering towards the right).
+    pub steer_torque: f64,
+    /// Steering rate [lock fractions / s], low-passed the same way (FFB damping).
+    pub steer_rate: f64,
+    /// Count of teleports / resets (FFB fades out across them).
+    pub resets: u32,
+    /// Of those, the resets in place (the reset key, `Sim::reset_in_place`): the coast
+    /// road's timed run goes on across one (`course_run`).
+    pub resets_in_place: u32,
+    /// This run's chosen start (`--at`) and the scene it was chosen in (`Sim::set_start`):
+    /// in that scene `Sim::reset_to_start` puts the car there instead of the scene's own
+    /// start, so the restart key keeps it.
+    pub start_at: Option<(SceneId, String)>,
+    /// A gearbox without synchromesh is shifted for the driver (double declutching and
+    /// matching the revs, `m7_physics::driveline::CrashBox::assist`); off: the lever does
+    /// only what the driver does with it. Kept across car and setup changes.
+    pub shift_assist: bool,
+    /// The parts each car keeps from one choice of it to the next (`cars::options::Holder::Kept`:
+    /// the cup hatchback's tyres and engine). While a car that keeps parts is driven they
+    /// follow what is fitted, however that changed (`apply_params`, `set_engine`), and a
+    /// change is marked for saving (`cars::options::save_on_change`).
+    pub kept: crate::cars::options::KeptParts,
+}
+
+impl SimCar {
+    /// A car of `kind` on its default setup on `terrain`, at its rest pose (not yet put
+    /// anywhere: `Sim::reset_to_start`).
+    pub fn new(kind: CarKind, terrain: Arc<dyn Terrain>) -> SimCar {
+        let mut car = Car::new(kind.params());
+        car.set_terrain(terrain);
+        SimCar {
+            car,
+            kind,
+            car_gen: 0,
+            shaper: InputShaper::default(),
+            controls: Controls::default(),
+            pending_up: 0,
+            pending_down: 0,
+            pending_neutral: false,
+            stats: ContactStats::default(),
+            nan_resets: 0,
+            faults: 0,
+            fault: None,
+            contacts: Vec::new(),
+            contact_state: ContactState::default(),
+            cone_forces: Vec::new(),
+            log: None,
+            steer_torque: 0.0,
+            steer_rate: 0.0,
+            resets: 0,
+            resets_in_place: 0,
+            start_at: None,
+            shift_assist: true,
+            kept: Default::default(),
+        }
+    }
+
+    pub fn queue_shift(&mut self, up: bool) {
+        if up {
+            self.pending_up += 1;
+        } else {
+            self.pending_down += 1;
+        }
+    }
+
+    /// Whether a change of a gearbox without synchromesh is in progress.
+    pub fn shift_busy(&self) -> bool {
+        matches!(
+            self.car.gearbox().phase,
+            m7_physics::driveline::ShiftPhase::Dog { .. }
+        )
+    }
+
+    /// Neutral on the next tick; drops any shifts still queued.
+    pub fn queue_neutral(&mut self) {
+        self.pending_neutral = true;
+        self.pending_up = 0;
+        self.pending_down = 0;
+    }
+
+    /// Swap the engine by code (one of the car's, `cars::CarKind::engines`); a car that
+    /// keeps its engine keeps this one.
+    pub fn set_engine(&mut self, code: &str) -> Result<(), String> {
+        let e = self.kind.engine(code)?;
+        self.car.set_engine(e);
+        self.follow_kept();
+        Ok(())
+    }
+
+    /// While a car that keeps parts is driven: they follow what is fitted now
+    /// (`cars::options::follow`).
+    fn follow_kept(&mut self) {
+        crate::cars::options::follow(self);
+    }
+
+    /// Move the 4x4 lever (a car without a transfer ignores it). Returns whether the
+    /// rear drive is now engaged.
+    pub fn toggle_transfer(&mut self) -> bool {
+        if self.car.params().drive.transfer.is_some() {
+            let on = !self.car.transfer_engaged();
+            self.car.set_transfer(on);
+        }
+        self.car.transfer_engaged()
+    }
+
+    /// Replace the car parameters (setup change). The one place that depends on how the
+    /// physics crate swaps parameters. Returns whether the car kept its motion. On error the
+    /// car is unchanged.
+    pub fn apply_params(&mut self, p: CarParams) -> Result<bool, String> {
+        // In-place swap in the physics: the motion state carries over (geometry changes
+        // rebuild the model, a brief hitch). On error the car is unchanged.
+        let mut p = p;
+        // (The shift assist is the driver's option, not part of a setup.)
+        if let Some(cb) = &mut p.driveline.crash_box {
+            cb.assist = self.shift_assist;
+        }
+        self.car.apply_params(p)?;
+        self.follow_kept();
+        Ok(true)
+    }
+
+    /// Turn the shift assist of a gearbox without synchromesh on or off (a car with
+    /// synchromesh keeps the choice for the next one). A change in progress is finished
+    /// as it began.
+    pub fn set_shift_assist(&mut self, on: bool) {
+        self.shift_assist = on;
+        if self.car.params().driveline.crash_box.is_some() {
+            let p = self.car.params().clone();
+            let _ = self.apply_params(p);
+        }
+    }
+
+    pub fn car_is_finite(&self) -> bool {
+        self.car.state().iter().all(|v| v.is_finite())
+    }
+
+    /// The contacts applied in the last tick.
+    pub fn contacts_debug(&self) -> &[ContactForce] {
+        &self.contacts
+    }
+
+    /// The on-screen message while the car is frozen by a physics fault.
+    pub fn fault_message(&self) -> Option<&str> {
+        self.fault.as_deref()
+    }
+
+    /// The car just put down somewhere (`Sim::teleport_level`): no crush (bent rails stay
+    /// bent), no fault, no input or shift carried over, the force-feedback filters at rest.
+    pub(crate) fn after_reset(&mut self) {
+        self.contact_state.reset_car();
+        self.fault = None;
+        self.shaper.reset();
+        self.pending_up = 0;
+        self.pending_down = 0;
+        self.pending_neutral = false;
+        self.controls = Controls::default();
+        self.steer_torque = 0.0;
+        self.steer_rate = 0.0;
+        self.resets = self.resets.wrapping_add(1);
+    }
+
+    /// A tick's first part: the driver's input shaped into this tick's controls, with the
+    /// shifts queued (`Sim::tick`).
+    pub(crate) fn shape_input(&mut self, raw: &RawInput) -> Controls {
+        let t = self.car.telemetry();
+        // The traction aid watches the spin of the wheels of the car's own axle
+        // (`cars::CarDef::traction_axle`).
+        let driven = self.kind.def().traction_axle.wheels();
+        let rear_slip = driven
+            .map(|i| t.wheels[i].kappa)
+            .fold(f64::NEG_INFINITY, f64::max);
+        let rear_alpha = 0.5 * (t.wheels[2].alpha + t.wheels[3].alpha);
+        self.shaper.front_alpha = 0.5 * (t.wheels[0].alpha + t.wheels[1].alpha);
+        self.shaper.full_lock_deg = self.car.info().full_lock_deg.abs();
+        self.shaper.wheel_turn_deg = self.kind.wheel_turn_deg(self.car.params());
+        self.shaper.wheelbase = self.car.params().wheelbase;
+        self.shaper.slip_rate = InputShaper::slip_rate_of(t.yaw_rate, t.lat_g, t.speed);
+        let mut c = self.shaper.update(raw, t.speed, rear_slip, rear_alpha, DT);
+        if self.pending_neutral {
+            self.pending_neutral = false;
+            self.car.shift_neutral();
+        }
+        // A gearbox without synchromesh makes one change at a time: the lever is busy until
+        // it is done (a second press would start it again from the beginning).
+        if self.shift_busy() {
+            self.pending_up = 0;
+            self.pending_down = 0;
+        }
+        // Edge-triggered shifts: true for exactly one physics call each.
+        if self.pending_up > 0 {
+            c.shift_up = true;
+            self.pending_up -= 1;
+        } else if self.pending_down > 0 {
+            c.shift_down = true;
+            self.pending_down -= 1;
+        }
+        c
+    }
+
+    /// The static world contacts of this tick (`contacts`, from `contact::resolve`)
+    /// applied to the car, and their figures.
+    pub(crate) fn apply_contacts(&mut self) {
+        let mut total = Vector3::zeros();
+        for cf in &self.contacts {
+            self.car.add_external_force(cf.force, cf.point);
+            total += cf.force;
+            self.stats.peak_depth = self.stats.peak_depth.max(cf.depth);
+            self.stats.peak_crush = self.stats.peak_crush.max(cf.crush);
+            self.stats.peak_deflection = self.stats.peak_deflection.max(cf.deflection);
+        }
+        self.stats.active = self.contacts.len();
+        let mut faces: Vec<(u8, u8)> = self.contacts.iter().map(|c| (c.piece, c.face)).collect();
+        faces.sort_unstable();
+        faces.dedup();
+        self.stats.force_bound = faces
+            .iter()
+            .map(|&(p, f)| crate::contact::face_force_bound(p as usize, f as usize))
+            .sum();
+        self.stats.force = total.norm();
+        self.stats.peak_force = self.stats.peak_force.max(self.stats.force);
+        self.stats.frame_peak = self.stats.frame_peak.max(self.stats.force);
+    }
+
+    /// A tick's last part: the cones' pushes (`cone_forces`) applied, the car stepped with
+    /// the controls `c`, the force-feedback filters followed.
+    pub(crate) fn step(&mut self, c: Controls) {
+        for (f, p) in &self.cone_forces {
+            self.car.add_external_force(*f, *p);
+        }
+        self.car.step(DT, &c);
+        let k = 1.0 - (-2.0 * std::f64::consts::PI * FFB_CUTOFF_HZ * DT).exp();
+        let rate = (c.steer - self.controls.steer) / DT;
+        self.steer_rate += (rate - self.steer_rate) * k;
+        self.steer_torque += (self.car.telemetry().rack_torque - self.steer_torque) * k;
+        self.controls = c;
+    }
+}

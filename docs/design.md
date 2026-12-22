@@ -1445,7 +1445,7 @@ no solution or its Jacobian is singular, a singular force balance) is refused: t
 stays as it was before it, `Car::fault()` says why and the car stays frozen until it is
 reset. The app then shows "physics fault (...) - press R to reset", logs the last good
 state once to stderr (position, velocity, attitude, wheel travel, contacts, crush) and
-counts it (`Sim::faults`; the selftest and every crash test require 0). This is a safety
+counts it (`SimCar::faults`; the selftest and every crash test require 0). This is a safety
 net: no known case reaches it.
 
 ## Tests
@@ -2349,17 +2349,73 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   `CONE_FADE_S` (1 s, a design choice; the loop has no cones and waits the same second)
   and only then is the run `Armed`; leaving the box before that voids the start. An armed yard run starts at
   the box's exit, a loop run at the line, so a lap is never timed without a start. The
-  coast road's run is started the same way, from a box of the same size on the road
-  (`road_course::box_middle`): its middle 15 m before the start line (`HOME_BACK`, so its
-  far side is 12 m before the line, as the loop's), over the westbound lane, moved
-  towards the centre line until its outer side is 0.3 m inside the asphalt's edge
-  (`BOX_EDGE_IN`; a lane is narrower than the box), and turned with the road
-  (`Course::box_yaw`: the box is tested in its own axes). The car's home, `--at lampare`
-  and the scene's own start are the lane's middle in it. Its START board stands level
-  with the box's far side, 1 m or more beyond the formation, on the right-hand verge, or
-  on the left where houses or walls stand within 1.5 m of it there (at Lampare the left:
-  the houses line the right; `course_view::start_box`). Before a start its readout shows
-  only within 40 m of the box's middle (`SHOW_NEAR`, a choice). A
+  coast road's run is started the same way, from a box of the same size off the route:
+  on the plain asphalt forecourt in front of the restaurant on the Lampare beach, a point
+  measured on the bake (`road_course::RESTAURANT_START`, one block of plain data: the
+  box, a point of the line, the streets of the climb), turned to face the start line's
+  middle 15.1 m away (so its far side is about 12 m before the line, as the loop's;
+  `Course::box_yaw`: the box is tested in its own axes). The line crosses Via Cesare
+  Battisti's one-way loop where, turned inland off the forecourt, it runs between two
+  houses, and reaches 2 m past the street's verges into their walls: the way out of the
+  forecourt is closed by the line from wall to wall, and no car gets round its ends. (The
+  loop's two legs are also joined behind the house between them by paved ground: a car
+  going up the first leg against its traffic reaches the climb past the line without
+  crossing it, and that run is never timed.) The car's home, `--at lampare` and the scene's own start are the box's
+  middle. Its START board stands level with the box's far side, 1 m or more beyond its
+  side, on the right for the run's way, or on the left where a road, a house or a wall is
+  within 1.5 m of it (`road_course::board_spot`). From the line the run climbs a fixed
+  list of streets, each named by its OpenStreetMap way and joined when the scene loads
+  (`road_course::Lead`: each street from where the last left off to where it comes
+  nearest the next, a one-way street only the way it runs, the last to where it comes
+  nearest the route): the loop, Via Cesare Battisti, the service street above the beach,
+  Via Turrisi's upper piece and Via Turrisi, 537 m on the bake of 21 December 2026, at
+  most 18 % steep, to the SS113 at Castel di Tusa. Distances along the course count from
+  the start line along the climb's path and then along the route; where the car is is
+  read from whichever of the two is nearer (`Resolved::locate`), so the readout counts
+  the climb and does not call it off the route. The climb has no splits and no hint
+  cones, and its streets get no row of cones where they meet the route. The finish is
+  off the route too, one block of plain data (`road_course::CEFALU_FINISH`): a point of
+  the line, the owner's pin measured on the same bake, taken to Via Vittorio Emanuele's
+  centre line (OpenStreetMap way 1419142552, 45 m from its south end), and the ways in
+  from the route, each a list of streets joined as the climb's (`road_course::way_in`,
+  from where its first street comes nearest the route, its last street to where it comes
+  nearest the line's middle, then straight to it): the main road (Via Gibilmanna, Viale
+  Mazzini, Piazza A. Diaz, Piazza Garibaldi, Via Vittorio Emanuele from the south; 940 m
+  from station 3663) and Via Giovanni Meli (Via Prof. Domenico Portera, Via Giudecca,
+  Via Candeloro, Via Veterani, Via Vittorio Emanuele from the north; 2342 m from station
+  4770, the last 17 m against the street's mapped one-way: no street reaches the line
+  from the north the way it runs). The finish line counts crossed either way: its
+  `Step::alt` is the same line the other way round, so a one-way course's rule (a line
+  counts from the side before it) passes both. The course is measured along the main
+  road: 24.12 km. Where the car is (`Resolved::locate`) is read from the nearest of the
+  climb, the route between the climb's join and the main road's way in (past it, the
+  distance to that point), and the ways in; on the main road along it, on another way
+  the finish less what is left of that way, so the readout's distance to the finish is
+  the way's own. No split lies past the fork, where the first way in leaves the route
+  (km 22.07; Contrada San Cosimo, the last, is at km 21.68), and the side roads of the
+  ways in get no row of cones, nor does a cone of another row stand on their asphalt or
+  verge (Via Giovanni Meli's other pieces at the fork stop at its edge). The towns
+  (`road_course::TOWNS`) are stretches of the course, each from and to a bound read
+  from the scene (the start, the fork, the finish, or a distance past the route's point
+  nearest a named place): Castel di Tusa from the start to 800 m past the village's
+  place (station 26543), where the houses along the route end (buildings within 200 m of
+  the route, per 100 m of it, fall from 10 to 20 to 2 or fewer, measured on the bake of
+  21 December 2026), 1.10 km from the start; Cefalù from the fork to the finish. Within
+  400 m of the course's centre line in a town (`TOWN_REACH`, a choice: the streets of
+  both lie within it) the car is never off the route and may take any street; no split
+  stands in a town (one there is dropped with the reason), and no row of cones closes a
+  side road with both ends in the same town (every side road meeting the route in either
+  town, on this scene: 13 rows fewer). Along a way other than the course's own, the town
+  reads the course's distance in proportion to the way, so it has no jump where the way
+  leaves. The towns' stretches and reaches and the ways' paths are part of the course's
+  version. The start's
+  and the finish's gates stand on posts 120 mm square (`road_course::POST_HALF`, an
+  estimate of a light banner gantry's steel posts), their middles 0.3 m beyond the
+  asphalt and its verge (`POST_OUT`, a choice: on the pavement just behind the kerb, or
+  just past the verge where there is none); where a house stands nearer, the post stands
+  against it on the verge, its face 5 cm off the asphalt and off the wall (`POST_GAP`,
+  the start's left post). Before a start
+  its readout shows only within 40 m of the box's middle (`SHOW_NEAR`, a choice). A
   cone keeps to its own place's bounds (`layout::place_bounds`: the lot's, the yard's or
   the loop's), so a cone hit in the yard lies where it lands; the yard's challenge cones
   (not the lot's) are out only while a run is armed, running or done, and
@@ -2375,7 +2431,12 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   not fed meanwhile. A teleport, a reset in place or a car change ends a run; the reset
   to a safe spot (R on a place, above) does not: with the clock running it is a
   `Penalty::Reset` event like any other penalty (its pop-up, the total clock, the count
-  line, `resets` in `best_times.json`). Out of its place, in
+  line, `resets` in `best_times.json`). On the coast road R puts the car back on the
+  course where a run under way last had it on the course's own streets
+  (`road_course::Resolved::on_course`), in the right-hand lane heading along the run
+  (`sim::lane_spot`, the reset's own lane rule): a `Penalty::RoadReset` of
+  `ROAD_RESET_S`, 10 s (the owner's choice), the clock going on; split times and the
+  record's time include it, and the record keeps the count (`resets`). Out of its place, in
   the lot or on the other place's ground, a run under way lasts 10 s (a choice: off the
   track and back), then ends and a run starts in the place the car is in; a run not under
   way gives way to the other place at once. Best times per place and car in
@@ -4289,6 +4350,13 @@ reach of the side roads).
     across a steep hillside are new baker work of unknown size; the wall-cut places and
     the gaps to the felt ground listed above are to be looked at again on the graded
     ground.
+- **A house's look from its own outline (`scenery_view::look_key`).** Every choice drawn
+  per house (the village core's extra storeys, facade colours and window spacing of
+  fronts and rows, the ±3 % wall shading, headland colours, roof shading, ruin and rock shapes) is seeded by
+  the mean of its outline's corners on a 0.5 m grid, hashed: never by its place in the
+  scene's list. A house added or dropped elsewhere changes no other house's look; a house
+  changes when its own outline does (or, rarely, when its corners' mean sits on a cell's
+  edge and a rebake's rounding moves it across). Two houses with the same mean look alike.
 - **Village core (`scenery_view::in_core`; not on `low`, where it put the budget's worst
   view at 302 k triangles).** Houses within 320 m of Castel di Tusa's
   place point, with a floor under 30 m and at most four storeys as baked, are drawn 0, 1
@@ -4522,7 +4590,17 @@ Tusa's station lane, the end of Cefalù's Via Antonio Gramsci; a stretch split i
 a node of another way in the network or mapped as two ways, or one reaching only streets
 the first pass did not take, stays out). Two one-way edges are chained into one ribbon
 only where one arrives at the node and the other leaves it (Via Antonio Gramsci and Via
-Luigi Pirandello both leave one junction and stay two ribbons). `bake::street`
+Luigi Pirandello both leave one junction and stay two ribbons). A line shorter than
+`network::MIN_LINE` (10 m, the shortest `bake::street` builds) is no ribbon of its own:
+OSM often maps a street's last few metres, from its junction with another street to the
+road it meets, as a way of its own (Lampare's Via Turrisi, 9.9 m down to the coast road,
+below the node where Via Medici leaves it). `network::attach_short` joins such a piece,
+when both its ends meet a road, to a line of at least 10 m ending where it does (the one
+of the same name first, then the longest; one-way into one-way with the traffic going on,
+two-way into two-way, never across the route), so the street reaches the road and its
+junction; a stub ending at nothing, and a piece only other short pieces meet (the forks
+of a junction mapped as a small triangle), stay out. The bake report lists every short
+piece and what became of it. `bake::street`
 builds each one: a tighter profile (`PROFILE_STREET`, grades up to 35 %, vertical
 curves no tighter than 25 m), pinned to the ribbons before it; widths per metre from
 the tag, the orthophoto or the class default, at least 3 m, shifted and narrowed against
@@ -4572,7 +4650,9 @@ only near the changes so the route elsewhere is unchanged to the bit.
 footprint in the area and in a 6.5 m strip to its street down to the street edge (at most
 4 m), so no bank stands between pavement and facade. Footprints that clash with a
 carriageway are trimmed (corner points moved to the formation edge, at most 3 m and 40 %
-of the area) or skipped and reported with id, centre and reason. Railway decks over a
+of the area) or skipped and reported with id, centre and reason; in a drivable area a
+footprint may stand at a street's or the route's formation edge, and in a junction patch
+at its paved edge (not past the 1 m verge the patch gives the ground). Railway decks over a
 street take their clearance from the lidar (median DSM minus street, 2.2-8 m), else OSM
 `maxheight` + 0.1 m, else 3 m. Each deck is one straight slab between the way's ends,
 with parapets. The lidar classes these decks as ground, so `ground::rail_underpasses`

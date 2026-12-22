@@ -913,7 +913,36 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
         .iter()
         .map(|a| network::ArmEnds { name: a.name.into(), road_ref: a.road_ref.into(), ends: [frame.latlon_to_local(a.ends[0][0], a.ends[0][1]), frame.latlon_to_local(a.ends[1][0], a.ends[1][1])] })
         .collect();
-    let mut lines = network::links(&ways, &route, near_open, 25.0, spec.reach, &areas, &named, &arms)?;
+    let (mut lines, short) = network::links(&ways, &route, near_open, 25.0, spec.reach, &areas, &named, &arms)?;
+    {
+        let joined = short.iter().filter(|p| p.fate.reason().is_none()).count();
+        report.push(format!(
+            "pieces under {:.0} m: {} found, {joined} built in the line they finish, {} left out",
+            network::MIN_LINE,
+            short.len(),
+            short.len() - joined
+        ));
+        for p in &short {
+            let what = match &p.fate {
+                network::Fate::Joined { line, name } => {
+                    format!("built in the line of ways {line:?} ({name})")
+                }
+                f => format!("left out: {}", f.reason().unwrap_or_default()),
+            };
+            report.push(format!(
+                "  {} {:?} ({:.1} m at {:.0}, {:.0}): {what}",
+                if p.name.is_empty() {
+                    "unnamed"
+                } else {
+                    &p.name
+                },
+                p.ways,
+                p.len,
+                p.at[0],
+                p.at[1]
+            ));
+        }
+    }
     if !arms.is_empty() {
         let on: Vec<&network::LinkLine> = lines.iter().filter(|l| l.arm > 0.0).collect();
         report.push(format!(
@@ -1657,17 +1686,26 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
         None => f64::NAN,
     };
     let ndsm: Option<&dyn Fn(f64, f64) -> f64> = if dsm.is_some() { Some(&ndsm_fn) } else { None };
+    // (An OSM building a landmark stands for, the feature file's `replaced_buildings`, is
+    // never built from its footprint, neither as a house nor as a cathedral's towers; the
+    // footprint stays taken for the lidar's houses. The ground and the streets still follow
+    // it on purpose: the landmark stands there, `seat_buildings`, `footprints`, `Facades`.)
+    let replaced: Vec<(u64, &str)> = feats.replaced_buildings.iter().map(|r| (r.way, r.by.as_str())).collect();
+    let (house_ways, replaced_fp, rep) = if replaced.is_empty() { (Vec::new(), Vec::new(), Vec::new()) } else { features::without_replaced(&ways, &replaced) };
+    report.extend(rep);
+    let house_ways: &[input::Way] = if replaced.is_empty() { &ways } else { &house_ways };
     // (A cathedral's towers and porch from the lidar first: the nave ends where they start.)
     let (towers, tower_rep, cuts) = match ndsm {
-        Some(f) => features::cathedral_towers(&ways, &t, f),
+        Some(f) => features::cathedral_towers(house_ways, &t, f),
         None => (Vec::new(), Vec::new(), Vec::new()),
     };
-    let (mut buildings, rep) = features::buildings(&ways, &t, ndsm, &|p| areas.iter().any(|a| a.contains(p)), &cuts);
+    let (mut buildings, rep) = features::buildings(house_ways, &t, ndsm, &|p| areas.iter().any(|a| a.contains(p)), &cuts);
     report.extend(rep);
     report.extend(tower_rep);
     buildings.extend(towers);
+    let taken = |bs: &[crate::format::Building]| -> Vec<crate::format::Building> { bs.iter().chain(&replaced_fp).cloned().collect() };
     if let Some(d) = dsm {
-        let (more, rep) = features::lidar_buildings(&t, dem, d, near_pts, 150.0, &buildings, &avoid);
+        let (more, rep) = features::lidar_buildings(&t, dem, d, near_pts, 150.0, &taken(&buildings), &avoid);
         report.extend(rep);
         buildings.extend(more);
         // (Only the areas drawn as an outline: a town whose blocks OSM leaves mostly empty.
@@ -1686,7 +1724,7 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
                 a.name,
                 &outline,
                 &scene.cover,
-                &buildings,
+                &taken(&buildings),
                 &avoid,
             );
             report.extend(rep);

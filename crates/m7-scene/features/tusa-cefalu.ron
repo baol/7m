@@ -289,4 +289,16 @@ Features(
         // reads 0.2-0.6 m (1.0 m at most).
         WallHeight(way: 1088937379, height: 0.6),
     ],
+    // OSM buildings a landmark stands for (`landmarks::buildings`): never built from their
+    // OSM footprints, whatever their distance from the roads.
+    replaced_buildings: [
+        // Castel di Tusa's castle: OSM's one footprint of the whole complex, drawn as its
+        // parts (the bastion, the keep, the wing, the house by the keep, the hut).
+        ReplacedBuilding(way: 1088460435, by: "the castle's parts"),
+        // The terrace of the restaurant on the fishing beach at Castel di Tusa: drawn as its
+        // pergola on posts over the tables.
+        ReplacedBuilding(way: 1088460432, by: "the restaurant's pergola terrace"),
+        // The restaurant itself: the seafront sandstone building, pulled in off the street.
+        ReplacedBuilding(way: 1088460440, by: "the seafront sandstone building"),
+    ],
 )
