@@ -201,6 +201,8 @@ pub struct LookBack {
     /// The eyes' move from `CarCamera::eye` once turned: back, up, towards the middle of
     /// the car [m].
     pub shift: [f32; 3],
+    /// The head's lean once turned, its top towards the middle of the car [deg].
+    pub tilt_deg: f32,
 }
 
 impl LookBack {
@@ -210,10 +212,12 @@ impl LookBack {
     /// the eyes about 35 more, so the head turns 115 deg and the view 150. The eyes are
     /// about 0.09 m ahead of the neck's axis, so that head turn carries them 0.13 m back
     /// and 0.08 m inwards (0.09 (1 - cos 115), 0.09 sin 115), and the driver leans about
-    /// 0.10 m towards the middle: 0.18 m inwards in all, at the same height.
+    /// 0.10 m towards the middle: 0.18 m inwards in all, at the same height. Leaning that
+    /// way with the trunk turned, the head ends a little off upright: about 5 deg, by eye.
     pub const SEATED: LookBack = LookBack {
         yaw_deg: 150.0,
         shift: [0.13, 0.0, 0.18],
+        tilt_deg: 5.0,
     };
 }
 

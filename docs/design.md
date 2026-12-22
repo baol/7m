@@ -1748,7 +1748,12 @@ Tuning to meet a test changes physical parameters, never adds fudge factors.
   the neck turns about 70 degrees, the seated trunk about 45, the eyes about 35, so the
   view turns 150 degrees; the eyes, about 0.09 m ahead of the neck's axis, move 0.13 m
   back and, with a lean of about 0.10 m, 0.18 m towards the middle, to the side away
-  from the door (read from the side the eye sits on). The cup hatchback's harnessed
+  from the door (read from the side the eye sits on). The turn takes 1.6 s
+  (`camera::LOOK_S`; at the chase swing's 0.7 s the owner found it sickening) and is
+  staged in `cockpit_seat`: eyes and head over the first four fifths, the trunk's move
+  over the last four fifths, a 5 degree lean of the head towards the middle in the
+  second half, each part with zero speed and acceleration at its ends; the view turns
+  at 220 deg/s at most. Shares, time and lean are set by eye. The cup hatchback's harnessed
   driver is given the same turn, more than the belts would allow: a liberty taken so
   the view is of use. The cabins were built for the view ahead; for the view back the
   4x4 got its rear (pillars, roof rails, load floor, wheel arch boxes, tail panel,

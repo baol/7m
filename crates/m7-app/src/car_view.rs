@@ -2178,25 +2178,26 @@ mod tests {
             }
         }
         // What is left, as ceilings (rays of 14,400; measured on 22 December 2026, each
-        // with a little room). Turned all the way the 4x4 is closed. The cup keeps 13
-        // rays: thin seams where its rear pillars' linings meet and along the glass's
-        // foot. The saloon keeps 20: seams where the door linings end at the rear arch
-        // and along the door tops. The city car keeps 126, along the edges of its
-        // windows, most at the wide rear one: its panes stand off the shell (10 mm at
-        // the back) and the eye sees past a pane's edge between it and the shell. Half-way
-        // round the eye passes the front cabins' own seams (pillar feet, door tops),
-        // which the forward view never shows: 61, 156, 148 and 77 rays, for the 0.35 s
-        // of the turn. A lining that comes apart shows as hundreds more (the cup's tail
-        // alone was 495, the city car's shelf 1240).
+        // with a little room). Turned all the way the 4x4 keeps 1 ray, at the joint of
+        // its side trim and the rear lining on the sill. The cup keeps 19: thin seams
+        // where its rear pillars' linings meet and along the glass's foot. The saloon
+        // keeps 22: seams where the door linings end at the rear arch and along the
+        // door tops. The city car keeps 116, along the edges of its windows, most at the
+        // wide rear one: its panes stand off the shell (10 mm at the back) and the eye
+        // sees past a pane's edge between it and the shell. Half-way through the turn
+        // the eye passes the front cabins' own seams (pillar feet, door tops), which the
+        // forward view never shows: 64, 195, 24 and 36 rays, in passing. A lining that
+        // comes apart shows as hundreds more (the cup's tail alone was 495, the city
+        // car's shelf 1240).
         let ceiling = |kind: CarKind, e: f32| match (kind, e == 1.0) {
-            (CarKind::Hatchback4x4, true) => 0,
-            (CarKind::CupHatchback, true) => 15,
-            (CarKind::Saloon, true) => 25,
-            (CarKind::CityCar, true) => 135,
-            (CarKind::Hatchback4x4, false) => 70,
-            (CarKind::CupHatchback, false) => 160,
-            (CarKind::Saloon, false) => 85,
-            _ => 165,
+            (CarKind::Hatchback4x4, true) => 3,
+            (CarKind::CupHatchback, true) => 25,
+            (CarKind::Saloon, true) => 28,
+            (CarKind::CityCar, true) => 125,
+            (CarKind::Hatchback4x4, false) => 72,
+            (CarKind::CupHatchback, false) => 32,
+            (CarKind::Saloon, false) => 45,
+            _ => 205,
         };
         for (kind, e, n) in worst {
             assert!(n <= ceiling(kind, e), "{kind:?} turned {e}: {n} rays see through");

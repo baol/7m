@@ -122,6 +122,13 @@ const TURN_AFTER: f32 = 0.3;
 /// Time [s] the chase camera takes to swing round (or rise above the car): an estimate,
 /// quick enough to see where the car goes, slow enough to keep one's bearings.
 pub const SWING_S: f32 = 0.7;
+
+/// How long the cockpit's driver takes to turn and look back, and to turn forwards again
+/// [s]. Slower than the chase camera's swing: here the whole picture turns 150 degrees
+/// about the viewer, and at 0.7 s that was sickening to watch. An unhurried look over the
+/// shoulder, the view never turning faster than about 220 deg/s; an estimate, set by
+/// eye.
+pub const LOOK_S: f32 = 1.6;
 /// Height [m] of the overhead reverse view above the car: an estimate that shows about
 /// 7 m either way along the car at the chase view's field of view, a parking bay and the
 /// cars either side of it. (The top-down camera, `CamMode::TopDown`, is a map: 45 m up,
@@ -229,9 +236,9 @@ pub struct CamState {
     /// The overhead spot was found inside or behind a wall in this reversal: turned round
     /// instead until the car goes forwards again.
     over_fallback: bool,
-    /// How far the driver in the cockpit has turned to look back (0 .. 1), moved linearly
-    /// over `SWING_S` as the swings are. It is the head's turn of this view: a look control
-    /// would add to the same turn.
+    /// How far through the turn to look back the driver in the cockpit is (0 .. 1), moved
+    /// linearly over `LOOK_S`; `cockpit_seat` makes the head's movement of it. It is the
+    /// head's turn of this view: a look control would add to the same turn.
     look_back: f32,
     /// The live car's teleport / reset count and car generation last seen (a change snaps
     /// the camera instead of easing).
@@ -371,12 +378,19 @@ impl CamState {
         self.swing_turn = step(self.swing_turn, turn_to);
         self.swing_over = step(self.swing_over, over_to);
         let back_to = if on && how != ReverseView::Off { 1.0 } else { 0.0 };
-        self.look_back = step(self.look_back, back_to);
+        self.look_back = if snap {
+            back_to
+        } else if back_to > self.look_back {
+            (self.look_back + dt / LOOK_S).min(back_to)
+        } else {
+            (self.look_back - dt / LOOK_S).max(back_to)
+        };
     }
 
-    /// How far the driver in the cockpit has turned to look back (eased, 0 .. 1).
+    /// How far through the turn to look back the driver in the cockpit is (0 .. 1, linear
+    /// in time; `cockpit_seat` eases it).
     pub fn looking_back(&self) -> f32 {
-        smoothstep(0.0, 1.0, self.look_back)
+        self.look_back
     }
 }
 
@@ -1062,18 +1076,35 @@ fn chase_view(
 const COCKPIT_DOWN: f32 = 0.08;
 
 /// The cockpit camera in the chassis frame (X forward, Y up, Z right): the eye and the
-/// camera's rotation with the driver turned `e` (0 facing forwards .. 1 looking back) of
-/// the car's look-back figures, over the inside shoulder (`CarCamera::look_back_side`).
-/// The head stays upright in the car.
-pub(crate) fn cockpit_seat(cc: &crate::cars::CarCamera, e: f32) -> (Vec3, Quat) {
+/// camera's rotation with the driver `t` of the way through the turn to look back (0
+/// facing forwards .. 1 looking back, linear in time), by the car's look-back figures,
+/// over the inside shoulder (`CarCamera::look_back_side`).
+///
+/// The parts of the body do not move together. The eyes and the head lead (the view's
+/// turn, over the first four fifths), the trunk follows (the eyes' move back and towards
+/// the middle, over the last four fifths), and the head settles into its lean in the
+/// second half. Each part starts and stops without a jolt (its speed and its
+/// acceleration are zero at both ends). The shares are estimates, set by eye. Turning
+/// forwards again is the same film run backwards.
+pub(crate) fn cockpit_seat(cc: &crate::cars::CarCamera, t: f32) -> (Vec3, Quat) {
+    let part = |from: f32, to: f32| {
+        let x = ((t - from) / (to - from)).clamp(0.0, 1.0);
+        x * x * x * (x * (6.0 * x - 15.0) + 10.0)
+    };
+    let (head, trunk, lean) = (part(0.0, 0.8), part(0.2, 1.0), part(0.5, 1.0));
     let side = cc.look_back_side();
     let [back, up, inwards] = cc.look_back.shift;
-    let eye = Vec3::from_array(cc.eye) + e * Vec3::new(-back, up, side * inwards);
-    let yaw = e * cc.look_back.yaw_deg.to_radians();
-    // (A turn about +Y takes X towards -Z: to the right is a negative one.)
+    let eye = Vec3::from_array(cc.eye) + trunk * Vec3::new(-back, up, side * inwards);
+    let yaw = head * cc.look_back.yaw_deg.to_radians();
+    let tilt = lean * cc.look_back.tilt_deg.to_radians();
+    // (A turn about +Y takes X towards -Z: to the right is a negative one. The lean is a
+    // roll about the camera's own axis, which points back at the viewer: a positive one
+    // takes the head's top to the view's left, the car's middle for a driver on the left
+    // looking back.)
     let look = Quat::from_rotation_y(-side * yaw)
         * Quat::from_rotation_z(-COCKPIT_DOWN)
-        * Quat::from_rotation_y(-std::f32::consts::FRAC_PI_2);
+        * Quat::from_rotation_y(-std::f32::consts::FRAC_PI_2)
+        * Quat::from_rotation_z(side * tilt);
     (eye, look)
 }
 
@@ -1908,8 +1939,8 @@ mod tests {
     /// Every car's cockpit camera: facing forwards it is where it always was; looking back
     /// it has turned by the car's own figure towards the middle of the car (the roadster's
     /// driver, on the right, to the left; the others to the right), level as before, the
-    /// eyes back and nearer the middle; half way it has turned to that side and not yet
-    /// past the car's flank.
+    /// head leaning a little towards the middle, the eyes back and nearer the middle;
+    /// half way the head is well ahead of the trunk, and both start and stop gently.
     #[test]
     fn the_cockpit_looks_back_over_the_inside_shoulder_in_every_car() {
         for kind in crate::cars::CarKind::ALL {
@@ -1932,21 +1963,39 @@ mod tests {
             let yaw = (side * dir.z).atan2(dir.x).to_degrees();
             assert!((yaw - lb.yaw_deg).abs() < 1e-3, "{kind:?}: {yaw}");
             assert!((dir.y + 0.08f32.sin()).abs() < 1e-5, "{kind:?}: {dir:?}");
-            assert!(up.y > 0.99, "{kind:?}: head upright, {up:?}");
+            assert!(up.y > 0.99, "{kind:?}: head nearly upright, {up:?}");
+            // (The lean: how far the line through the eyes is off level, its end on the
+            // middle's side down.)
+            let lean = (side * (look * Vec3::X).y).asin().to_degrees();
+            assert!((lean - lb.tilt_deg).abs() < 0.1, "{kind:?}: leans {lean}");
+            assert!((1.0..=10.0).contains(&lb.tilt_deg), "{kind:?}: {lb:?}");
             // The eyes go back and towards the middle, never past it, and stay inside the
             // car's width.
             assert!(eye.x < seat.x && eye.z.abs() < seat.z.abs(), "{kind:?}: {eye:?}");
             assert_eq!(eye.z.signum(), seat.z.signum(), "{kind:?}: {eye:?}");
 
-            let (_, half) = cockpit_seat(&cc, 0.5);
-            let d = half * Vec3::NEG_Z;
+            // Half way: the head has done most of its turn, the trunk less than half of
+            // its move, the lean has not begun.
+            let (at, half) = cockpit_seat(&cc, 0.5);
+            let (d, across) = (half * Vec3::NEG_Z, half * Vec3::X);
             let yaw = (side * d.z).atan2(d.x).to_degrees();
-            assert!((yaw - 0.5 * lb.yaw_deg).abs() < 1e-3, "{kind:?}: {yaw}");
+            assert!(yaw > 0.6 * lb.yaw_deg && yaw < 0.85 * lb.yaw_deg, "{kind:?}: {yaw}");
+            let moved = (at - seat).length() / (eye - seat).length();
+            assert!(moved > 0.1 && moved < 0.4, "{kind:?}: {moved}");
+            assert!(across.y.abs() < 1e-4, "{kind:?}: the head still level, {across:?}");
+            // No jolt at either end, and never faster than an unhurried turn of the
+            // head: under 250 deg/s at 60 frames a second over `LOOK_S`.
+            let dir = |t: f32| cockpit_seat(&cc, t).1 * Vec3::NEG_Z;
+            let step = 1.0 / (60.0 * LOOK_S);
+            let turn = |t: f32| dir(t).angle_between(dir(t + step)).to_degrees() * 60.0;
+            assert!(turn(0.0) < 1.0 && turn(1.0 - step) < 1.0, "{kind:?}");
+            let fastest = (0..(60.0 * LOOK_S) as usize).map(|k| turn(k as f32 * step)).fold(0.0, f32::max);
+            assert!(fastest < 250.0, "{kind:?}: {fastest} deg/s");
         }
     }
 
     /// A shift into and out of reverse, a frame at a time: nothing for the watch's delay,
-    /// then the head turns over `SWING_S` without a jump, stays, and returns the same way
+    /// then the head turns over `LOOK_S` without a jump, stays, and returns the same way
     /// after a forward gear; a quick shift through R does nothing; a change in mid-turn
     /// goes back from where it is.
     #[test]
@@ -1970,21 +2019,21 @@ mod tests {
         assert!(frames(&mut st, 1, 1.0).iter().all(|&e| e == 0.0));
         // R held: still facing forwards within the delay, turned after it and the swing.
         assert!(frames(&mut st, -1, TURN_AFTER - 0.05).iter().all(|&e| e == 0.0));
-        let turning = frames(&mut st, -1, 0.05 + SWING_S + 0.05);
+        let turning = frames(&mut st, -1, 0.05 + LOOK_S + 0.05);
         assert!(smooth(&turning) && turning.windows(2).all(|w| w[1] >= w[0]));
         assert_eq!(*turning.last().unwrap(), 1.0);
-        let half = turning[(0.05 * 60.0) as usize + (SWING_S * 30.0) as usize];
+        let half = turning[(0.05 * 60.0) as usize + (LOOK_S * 30.0) as usize];
         assert!((0.3..0.7).contains(&half), "half way through the swing: {half}");
         // Neutral: stays looking back.
         assert!(frames(&mut st, 0, 1.0).iter().all(|&e| e == 1.0));
         // First: back after the delay, the same way.
         assert!(frames(&mut st, 1, TURN_AFTER - 0.05).iter().all(|&e| e == 1.0));
-        let back = frames(&mut st, 1, 0.05 + 0.5 * SWING_S);
+        let back = frames(&mut st, 1, 0.05 + 0.5 * LOOK_S);
         assert!(smooth(&back) && back.windows(2).all(|w| w[1] <= w[0]));
         let part = *back.last().unwrap();
         assert!((0.3..0.7).contains(&part), "{part}");
         // R again in mid-turn: on from where it is, after the delay.
-        let again = frames(&mut st, -1, TURN_AFTER + SWING_S);
+        let again = frames(&mut st, -1, TURN_AFTER + LOOK_S);
         assert!(smooth(&again));
         assert!(again[0] < part && *again.last().unwrap() == 1.0, "{again:?}");
     }
@@ -2007,12 +2056,12 @@ mod tests {
             (ReverseView::Off, 0.0),
         ] {
             let mut st = CamState::default();
-            assert_eq!(run(&mut st, true, how, 1.0), to, "{how:?}");
-            assert_eq!(run(&mut st, false, how, 1.0), 0.0, "{how:?}");
+            assert_eq!(run(&mut st, true, how, 2.0), to, "{how:?}");
+            assert_eq!(run(&mut st, false, how, 2.0), 0.0, "{how:?}");
         }
         let mut st = CamState::default();
-        run(&mut st, true, ReverseView::Turn, 1.0);
-        let e = run(&mut st, true, ReverseView::Off, 0.5 * SWING_S);
+        run(&mut st, true, ReverseView::Turn, 2.0);
+        let e = run(&mut st, true, ReverseView::Off, 0.5 * LOOK_S);
         assert!(e > 0.0 && e < 1.0, "switched off while reversing: eases, {e}");
         let mut st = CamState::default();
         st.step_swings(true, ReverseView::Turn, true, dt, || false);
