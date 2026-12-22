@@ -85,10 +85,11 @@ from the car's side.
 | span and dead zone | `span::scale(raw, rest, full, deadzone, invert) -> f64` | every axis |
 | towards a target by rates | `rate::towards(x, target, up, down, dt) -> f64` | today's key rates, pedals |
 | towards a target by a time constant, capped | `rate::follow(x, target, tau, cap, dt) -> f64` | a tap train's level, damping |
+| the steering limit | `limit::steer(x, table: &SteerLimit, ground, speed) -> f64` | every kind whose file says `"steer_limit": true`: the game's keyboard and gamepad files do, its wheel files do not (stage 3) |
 
 A kind's shaping is one file beside them that calls the pieces and holds the laws only
 that kind has: `keyboard.rs` (today's speed-scaled key rates with their limit, as *rates*; the tap
-model, which has no limit, as *taps*), `stick.rs` (today's limit by speed and slip, its
+model, as *taps*), `stick.rs` (today's limit by speed and slip, its
 catch in a slide, flick steering), `wheel.rs` (rotation to lock, the brake's
 curve), `touch.rs`.
 
@@ -142,6 +143,8 @@ the car takes today. A separate shifter's lever joins it with the wheel plan's s
 |---|---|---|---|
 | `wheel_turn_deg` | `f64` | the car's descriptor (`CarDef::wheel_turn`) | per car |
 | `wheel_diameter_m` | `f64` | the car's descriptor, a new figure measured on the cabin's drawn wheel (stage 3) | per car |
+| `steer_limit` | `&SteerLimit`: for each kind of ground, points of speed against the share of lock | data: `steer_limits.json`, a default table and a car's own rows (stage 3) | per car |
+| `ground` | `GroundClass`: paved, loose or soft, from the surface the sim finds under the wheels (`m7_scene::terrain::Surface`) | the sim (stage 3) | per step |
 | `full_lock_deg` `wheelbase_m` | `f64` | the car's parameters | per car, per setup |
 | `clutch_pedal` `own_control` | `bool`, `Option<&'static str>` | the car's descriptor | per car |
 | `pedals` | `Option<PedalFeel>`: travel and force at full | the car's parameters where a car has them; none has today | per car |
@@ -234,7 +237,8 @@ Agreed on 22 December 2026 with the session that wrote it (`tools/keyfeel/`, its
   `measured_taps`) are kept in the file and not read by the game.
 - The keyboard has two kinds: *rates* (today's speed-scaled rates with the free-wheel
   return, its figures unchanged) and *taps*.
-- From the car's side the model takes two separate inputs: a pace that scales how
+- From the car's side the model takes three separate inputs: the steering limit at
+  this speed and ground, where the keyboard's file asks for it; a pace that scales how
   fast the control moves without touching tap timing (2 × `wheel_full_deg` / the car's `wheel_turn_deg`, and from
   stage 3 the wheel's diameter); and the traction aid's ceiling on the throttle.
 - A key's edge reaches the model at the first step of the frame it was read in. The
@@ -293,13 +297,17 @@ tap the engine's keyboard input delivers at all on each system.
   rotation (612°, a setting). With the car's side a wheel can follow each car: the
   bus's four turns on a 900° wheel then reach five eighths of its lock. Recommended:
   follow the car where the wheel has the rotation, the setting otherwise, in stage 3.
-- **The steering limit.** The interface carries none: the car's side offers no limit
-  and no device file asks for one. Today's two laws (the keys' by speed, the stick's
-  by speed and slip) stay inside the *rates* kind and the stick's shaping with their
-  figures, so stage 1 changes no feel and no self-test line. Taking them out of the
-  game changes what keys and stick feel like and the self-test's lines once.
-  Recommended: take the keys' out when *taps* ships, the stick's after a drive without
-  it.
+- **The steering limit: by speed and kind of ground, as data.** Drawn here: one table,
+  `steer_limits.json`, read by the game and handed up on the car's side; the module
+  applies it where the device's file asks for it. Stage 1 keeps today's two laws and
+  figures in the *rates* kind and the stick's shaping, so no feel and no self-test line
+  changes; stage 3 brings the table and the ground, the first table sampled from
+  today's keys' law on paved ground, which changes the self-test's lines once. To
+  settle: whose rows they are (recommended: a default table, a car's own rows where it
+  differs); whether the tail's angle stays an allowance on top for the stick, as today
+  (recommended: yes, as the stick's own law); whether *taps* takes the limit
+  (recommended: its file decides, on at first); the figures for loose and soft ground,
+  found by driving and flagged as such.
 - **Which kind the game's keyboard ships:** *rates* or *taps*. Recommended: *taps*
   once driven in the game.
 - **The hands' pace from the wheel's diameter** changes how fast keys and stick turn
