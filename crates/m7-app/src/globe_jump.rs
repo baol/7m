@@ -179,7 +179,7 @@ pub fn start(sim: &mut crate::sim::Sim, latlon: [f64; 2]) -> Result<[f64; 2], St
             FRAME_REACH / 1000.0
         ));
     }
-    sim.set_start(&at_words(p, 0.0))?;
+    sim.set_start(0, &at_words(p, 0.0))?;
     Ok(p)
 }
 
@@ -291,8 +291,8 @@ pub fn land(
             warn!("globe: {m}");
             globe.said = Some(m.into());
             globe.shot = None;
-            sim.start_at = None;
-            sim.reset_to_start();
+            sim.cars[0].start_at = None;
+            sim.reset_to_start(0);
         }
         return;
     }
@@ -301,8 +301,8 @@ pub fn land(
         Some((q, yaw, level, far)) => {
             // The start for this run (the restart key), then the car on the road's own
             // level (a deck, a tunnel's floor).
-            let _ = sim.set_start(&at_words(q, yaw));
-            sim.teleport_level(q, yaw, level);
+            let _ = sim.set_start(0, &at_words(q, yaw));
+            sim.teleport_level(0, q, yaw, level);
             info!(
                 "globe: landed on the road {far:.0} m from the place, at ({:.1}, {:.1}), {:.1} s after the jump ({} tiles in memory)",
                 q[0],
@@ -314,13 +314,13 @@ pub fn land(
         }
         None => {
             // (no road, and no ground there either: out at sea)
-            if let Err(e) = sim.set_start(&at_words(p, 0.0)) {
+            if let Err(e) = sim.set_start(0, &at_words(p, 0.0)) {
                 let m = format!("{e}: the car is back at the area's start");
                 warn!("globe: {m}");
                 globe.said = Some(m);
                 globe.shot = None;
-                sim.start_at = None;
-                sim.reset_to_start();
+                sim.cars[0].start_at = None;
+                sim.reset_to_start(0);
                 return;
             }
             info!(

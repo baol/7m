@@ -1412,15 +1412,15 @@ mod tests {
 
     fn sim_for(kind: CarKind, lever: bool) -> Sim {
         let mut sim = Sim::new();
-        sim.set_car(kind);
+        sim.set_car(0, kind);
         if lever {
-            sim.toggle_transfer();
+            sim.cars[0].toggle_transfer();
         }
         sim
     }
 
     fn steer_to(sim: &Sim, target: [f64; 2]) -> f64 {
-        let l = sim
+        let l = sim.cars[0]
             .car
             .chassis_pose()
             .inverse_transform_point(&Point3::new(target[0], 0.0, target[1]));
@@ -1432,15 +1432,15 @@ mod tests {
     /// (feathering against wheelspin, as `m7-physics/tests/soil.rs`). State: (integral,
     /// feather).
     fn drive(sim: &Sim, z: f64, target: f64, feather: bool, st: &mut (f64, f64)) -> RawInput {
-        let v = sim.car.telemetry().speed.max(0.0);
-        let p = sim.car.params();
+        let v = sim.cars[0].car.telemetry().speed.max(0.0);
+        let p = sim.cars[0].car.params();
         let r = [
             p.tyre_front.radius,
             p.tyre_front.radius,
             p.tyre_rear.radius,
             p.tyre_rear.radius,
         ];
-        let w = sim.car.telemetry().wheels;
+        let w = sim.cars[0].car.telemetry().wheels;
         // (Forward spin positive: a car rolling back has no wheelspin.)
         let rim = (0..4)
             .map(|k| w[k].spin_speed * r[k])
@@ -1452,7 +1452,7 @@ mod tests {
             1.0
         };
         let th = (st.0 + 0.4 * (target - v)).clamp(0.0, 1.0).min(st.1);
-        let cg = sim.car.cg_position();
+        let cg = sim.cars[0].car.cg_position();
         // (Pedals as a wheel's: used as given, no keyboard ramp or throttle aid.)
         RawInput {
             steer: steer_to(sim, [cg.x - 15.0, z]),
@@ -1463,7 +1463,7 @@ mod tests {
     }
 
     fn u_of(sim: &Sim) -> f64 {
-        WALL_X - sim.car.cg_position().x
+        WALL_X - sim.cars[0].car.cg_position().x
     }
 
     /// On the 20 % concrete ramp: (reached mid-slope, drift while held on the brake for
@@ -1473,7 +1473,7 @@ mod tests {
         let mut sim = sim_for(kind, lever);
         let (p, yaw) = area.start("ramp-20").unwrap();
         let z = p[1];
-        sim.teleport(p, yaw);
+        sim.teleport(0, p, yaw);
         for _ in 0..300 {
             sim.tick(&RawInput::default());
         }
@@ -1515,7 +1515,11 @@ mod tests {
         for i in 0..(30.0 / DT) as usize {
             let raw = drive(&sim, z, 2.5, false, &mut st);
             sim.tick(&raw);
-            assert!(sim.fault.is_none(), "{kind:?}: {:?}", sim.fault);
+            assert!(
+                sim.cars[0].fault.is_none(),
+                "{kind:?}: {:?}",
+                sim.cars[0].fault
+            );
             low = low.min(u_of(&sim));
             if u_of(&sim) >= top {
                 t_top = Some(i as f64 * DT);
@@ -1531,7 +1535,7 @@ mod tests {
         let area = Area::new();
         let mut sim = sim_for(kind, lever);
         let z = area.piece("dry-sand").unwrap().centre_z;
-        sim.teleport([WALL_X - STRIP_U[0] - 3.0, z], std::f64::consts::PI);
+        sim.teleport(0, [WALL_X - STRIP_U[0] - 3.0, z], std::f64::consts::PI);
         for _ in 0..300 {
             sim.tick(&RawInput::default());
         }
@@ -1541,10 +1545,18 @@ mod tests {
         for _ in 0..(20.0 / DT) as usize {
             let raw = drive(&sim, z, 6.0, true, &mut st);
             sim.tick(&raw);
-            assert!(sim.fault.is_none(), "{kind:?}: {:?}", sim.fault);
-            under = under.max(sim.car.telemetry().underbody_force);
+            assert!(
+                sim.cars[0].fault.is_none(),
+                "{kind:?}: {:?}",
+                sim.cars[0].fault
+            );
+            under = under.max(sim.cars[0].car.telemetry().underbody_force);
         }
-        (u_of(&sim) - u0, sim.car.telemetry().speed * 3.6, under)
+        (
+            u_of(&sim) - u0,
+            sim.cars[0].car.telemetry().speed * 3.6,
+            under,
+        )
     }
 
     /// Over the axle twister at 1.5 m/s: (a wheel off the ground, seconds through it).
@@ -1552,7 +1564,7 @@ mod tests {
         let area = Area::new();
         let mut sim = sim_for(kind, lever);
         let (p, yaw) = area.start("twister").unwrap();
-        sim.teleport(p, yaw);
+        sim.teleport(0, p, yaw);
         for _ in 0..300 {
             sim.tick(&RawInput::default());
         }
@@ -1562,10 +1574,19 @@ mod tests {
         for i in 0..(40.0 / DT) as usize {
             let raw = drive(&sim, TWIST_Z, 1.5, true, &mut st);
             sim.tick(&raw);
-            assert!(sim.fault.is_none(), "{kind:?}: {:?}", sim.fault);
+            assert!(
+                sim.cars[0].fault.is_none(),
+                "{kind:?}: {:?}",
+                sim.cars[0].fault
+            );
             let u = u_of(&sim);
             if u > 23.0 && u < end - 4.0 {
-                lifted |= sim.car.telemetry().wheels.iter().any(|w| w.fz < 1.0);
+                lifted |= sim.cars[0]
+                    .car
+                    .telemetry()
+                    .wheels
+                    .iter()
+                    .any(|w| w.fz < 1.0);
             }
             if u >= end {
                 return (lifted, Some(i as f64 * DT));
@@ -1657,14 +1678,14 @@ mod tests {
             } else {
                 std::f64::consts::PI
             };
-            sim.teleport(p, yaw);
+            sim.teleport(0, p, yaw);
             let mut st = (0.0, 1.0);
             let dir = if yaw == 0.0 { 1.0 } else { -1.0 };
             let n = 4000;
             let t0 = std::time::Instant::now();
             for _ in 0..n {
                 let mut raw = drive(&sim, z, 2.0, true, &mut st);
-                let cg = sim.car.cg_position();
+                let cg = sim.cars[0].car.cg_position();
                 raw.steer = steer_to(&sim, [cg.x + dir * 15.0, z]);
                 sim.tick(&raw);
             }
@@ -1683,7 +1704,7 @@ mod tests {
         let p = area.piece(key).unwrap();
         let mut sim = sim_for(kind, lever);
         let (at, yaw) = p.start();
-        sim.teleport(at, yaw);
+        sim.teleport(0, at, yaw);
         for _ in 0..300 {
             sim.tick(&RawInput::default());
         }
@@ -1695,10 +1716,14 @@ mod tests {
         for i in 0..(45.0 / DT) as usize {
             let raw = drive(&sim, p.centre_z, speed, soil, &mut st);
             sim.tick(&raw);
-            assert!(sim.fault.is_none(), "{key} {kind:?}: {:?}", sim.fault);
+            assert!(
+                sim.cars[0].fault.is_none(),
+                "{key} {kind:?}: {:?}",
+                sim.cars[0].fault
+            );
             let u = u_of(&sim);
             far = far.max(u - u0);
-            let tl = sim.car.telemetry();
+            let tl = sim.cars[0].car.telemetry();
             if u > u0 && u < u1 {
                 under = under.max(tl.underbody_force);
                 lifted |= tl.wheels.iter().any(|w| w.fz < 1.0);

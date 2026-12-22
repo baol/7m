@@ -96,7 +96,7 @@ pub fn rebase(
     mut rewind: ResMut<crate::telemetry::Rewind>,
 ) {
     rb.delta = None;
-    let p = sim.0.car.chassis_pose().translation.vector;
+    let p = sim.0.cars[0].car.chassis_pose().translation.vector;
     let o = get();
     let new_scene = rb.scene != Some(sim.0.scene_gen);
     rb.scene = Some(sim.0.scene_gen);

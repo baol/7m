@@ -273,7 +273,7 @@ pub(crate) fn snapshot_system(
     let (pos, rot) = match rewind.shown() {
         Some(v) => (v.world, v.chassis.q),
         None => {
-            let p = s.car.chassis_pose();
+            let p = s.cars[0].car.chassis_pose();
             let q = p.rotation;
             let t = p.translation.vector;
             (
@@ -317,7 +317,7 @@ pub(crate) fn snapshot_system(
         road: if rewind.active {
             None
         } else {
-            s.route_readout()
+            s.route_readout(0)
         },
         car: [pos[0], pos[1], pos[2], yaw],
         cam_mode: if cam.fixed.is_some() {

@@ -22,9 +22,9 @@ pub(super) fn cases(sim: &mut Sim, ck: &mut Checker, kind: crate::cars::CarKind)
         strain: Vec::new(),
         nodes: Vec::new(),
     };
-    sim.set_car(kind);
+    sim.set_car(0, kind);
     sim.reset_cones();
-    if sim.car.transfer_engaged() {
+    if sim.cars[0].car.transfer_engaged() {
         hk.fail("hatchback 4x4: starts with the 4x4 lever in".into());
     }
     run_for(sim, &mut hk, "hatch idle", 1.0, |_| RawInput::default());
@@ -42,14 +42,14 @@ pub(super) fn cases(sim: &mut Sim, ck: &mut Checker, kind: crate::cars::CarKind)
                 ..Default::default()
             }
         });
-        let t = sim.car.telemetry();
+        let t = sim.cars[0].car.telemetry();
         (t.speed, t.gear, pos2(sim)[0])
     };
     let (v2, g2, x2) = launch(sim, &mut hk, "hatch launch");
-    sim.reset_to_start();
+    sim.reset_to_start(0);
     run_for(sim, &mut hk, "hatch idle", 1.0, |_| RawInput::default());
-    sim.toggle_transfer();
-    let engaged = sim.car.transfer_engaged();
+    sim.cars[0].toggle_transfer();
+    let engaged = sim.cars[0].car.transfer_engaged();
     let (v4, g4, x4) = launch(sim, &mut hk, "hatch launch 4x4");
     println!(
         "  hatchback 4x4 launch: 3 s full throttle -> {:.1} km/h in gear {g2} (front drive), {:.1} km/h in gear {g4} (4x4 in), at x = {x2:.1} / {x4:.1} m",
@@ -62,8 +62,8 @@ pub(super) fn cases(sim: &mut Sim, ck: &mut Checker, kind: crate::cars::CarKind)
     if v2 < 6.0 || v4 < 6.0 {
         hk.fail(format!("hatch launch: only {v2:.1} / {v4:.1} m/s after 3 s"));
     }
-    sim.toggle_transfer();
-    if sim.car.transfer_engaged() {
+    sim.cars[0].toggle_transfer();
+    if sim.cars[0].car.transfer_engaged() {
         hk.fail("hatch: the 4x4 lever did not come out".into());
     }
 
@@ -71,7 +71,7 @@ pub(super) fn cases(sim: &mut Sim, ck: &mut Checker, kind: crate::cars::CarKind)
     // with margin under the grip of the M+S tyres, then straight on past the platform.
     let slalom: Vec<[f64; 2]> = sim.layout.cones[..sim.layout.slalom_cones].to_vec();
     let path = HatchSlalom::new(&slalom);
-    sim.teleport([path.x0 - 25.0, 0.0], 0.0);
+    sim.teleport(0, [path.x0 - 25.0, 0.0], 0.0);
     run_for(sim, &mut hk, "hatch slalom", 0.3, |_| RawInput::default());
     let (mut time, mut lat, mut off, mut z_after) = (0.0, 0.0f64, 0.0f64, 0.0f64);
     let trace = std::env::var_os("M7_TRACE").is_some();
@@ -81,7 +81,7 @@ pub(super) fn cases(sim: &mut Sim, ck: &mut Checker, kind: crate::cars::CarKind)
         sim.tick(&raw);
         hk.check(sim, "hatch slalom");
         time += DT;
-        let t = sim.car.telemetry();
+        let t = sim.cars[0].car.telemetry();
         if p[0] >= path.x0 - 2.0 * path.half {
             lat = lat.max(t.lat_g.abs());
             off = off.max((p[1] - path.z(p[0])).abs());
@@ -120,10 +120,10 @@ pub(super) fn cases(sim: &mut Sim, ck: &mut Checker, kind: crate::cars::CarKind)
     }
 
     // A straight stop from 60 km/h along the inner lane (z = 26 m, eastbound).
-    sim.teleport([-80.0, 26.0], 0.0);
+    sim.teleport(0, [-80.0, 26.0], 0.0);
     run_for(sim, &mut hk, "hatch brake", 0.3, |_| RawInput::default());
     let mut t_run = 0.0;
-    while sim.car.telemetry().speed < 60.0 / 3.6 && t_run < 25.0 {
+    while sim.cars[0].car.telemetry().speed < 60.0 / 3.6 && t_run < 25.0 {
         auto_shift(sim, 4);
         let raw = RawInput {
             steer: steer_to(sim, [pos2(sim)[0] + 30.0, 26.0]),
@@ -134,9 +134,9 @@ pub(super) fn cases(sim: &mut Sim, ck: &mut Checker, kind: crate::cars::CarKind)
         hk.check(sim, "hatch brake");
         t_run += DT;
     }
-    let (x0, v0) = (pos2(sim)[0], sim.car.telemetry().speed);
+    let (x0, v0) = (pos2(sim)[0], sim.cars[0].car.telemetry().speed);
     let mut t_stop = 0.0;
-    while sim.car.velocity().norm() > 0.05 && t_stop < 10.0 {
+    while sim.cars[0].car.velocity().norm() > 0.05 && t_stop < 10.0 {
         let raw = RawInput {
             steer: steer_to(sim, [pos2(sim)[0] + 30.0, 26.0]),
             brake: 1.0,
@@ -151,7 +151,7 @@ pub(super) fn cases(sim: &mut Sim, ck: &mut Checker, kind: crate::cars::CarKind)
         "  hatchback 4x4 brake: 0-{:.0} km/h in {t_run:.1} s, stop in {dist:.1} m ({t_stop:.1} s), heading at rest {:.1} deg (straight ahead: 0)",
         v0 * 3.6,
         {
-            let f = sim.car.chassis_pose().rotation * Vector3::x();
+            let f = sim.cars[0].car.chassis_pose().rotation * Vector3::x();
             (-f.z).atan2(f.x).to_degrees()
         }
     );
@@ -189,11 +189,11 @@ pub(super) fn cases(sim: &mut Sim, ck: &mut Checker, kind: crate::cars::CarKind)
     );
     report("hatchback 4x4 square 120 mm kerb at walking pace", &st, sim);
 
-    sim.reset_to_start();
+    sim.reset_to_start(0);
     run_for(sim, &mut hk, "hatch reset", 3.0, |_| RawInput::default());
     let p = pos2(sim);
     let s0 = sim.layout.spawn.0;
-    if (p[0] - s0[0]).hypot(p[1] - s0[1]) > 0.1 || sim.car.velocity().norm() > 0.05 {
+    if (p[0] - s0[0]).hypot(p[1] - s0[1]) > 0.1 || sim.cars[0].car.velocity().norm() > 0.05 {
         hk.fail("hatch reset: car not settled at the start".into());
     }
     let secs = (sim.ticks - t0) as f64 * DT;
@@ -206,8 +206,8 @@ pub(super) fn cases(sim: &mut Sim, ck: &mut Checker, kind: crate::cars::CarKind)
         hk.max_lat_g,
         hk.min_node_y,
         hk.max_strain,
-        sim.nan_resets,
-        sim.faults
+        sim.cars[0].nan_resets,
+        sim.cars[0].faults
     );
     ck.failures.append(&mut hk.failures);
 }

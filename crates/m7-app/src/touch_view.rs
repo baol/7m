@@ -111,7 +111,7 @@ pub fn update_layout(
     let Some(size) = cams.single().ok().and_then(|c| c.logical_viewport_size()) else {
         return;
     };
-    let roof = sim.is_some_and(|s| crate::cars::has_own_control(s.0.kind));
+    let roof = sim.is_some_and(|s| crate::cars::has_own_control(s.0.cars[0].kind));
     let l = layout(size, mode.insets, roof);
     if mode.layout != l {
         mode.layout = l;
@@ -544,7 +544,7 @@ pub fn label_own_control(
     sim: Option<Res<crate::SimRes>>,
     mut texts: Query<&mut Text, With<OwnControlLabel>>,
 ) {
-    let Some(word) = sim.and_then(|s| crate::cars::own_control_label(s.0.kind)) else {
+    let Some(word) = sim.and_then(|s| crate::cars::own_control_label(s.0.cars[0].kind)) else {
         return;
     };
     for mut t in &mut texts {
@@ -779,7 +779,7 @@ mod tests {
         let mut app = app();
         app.add_systems(Update, label_own_control);
         let mut sim = crate::sim::Sim::new();
-        sim.set_car(CarKind::CityCar);
+        sim.set_car(0, CarKind::CityCar);
         app.insert_resource(crate::SimRes(sim));
         app.update();
         let text = |app: &mut App| {
@@ -793,7 +793,7 @@ mod tests {
         app.world_mut()
             .resource_mut::<crate::SimRes>()
             .0
-            .set_car(CarKind::Hatchback4x4);
+            .set_car(0, CarKind::Hatchback4x4);
         app.update();
         assert_eq!(text(&mut app), ["4x4"]);
     }

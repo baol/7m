@@ -349,14 +349,14 @@ fn spawn(p: &mut ChildSpawnerCommands, parts: CabinParts) {
     let (Some(cabin), Some(cabin_mat)) = (extra, cabin_mats.first()) else {
         return;
     };
-    let car = &sim.car;
+    let car = &sim.cars[0].car;
     use bevy::light::NotShadowReceiver;
     let mat = || MeshMaterial3d(cabin_mat.clone());
     let dull = || MeshMaterial3d(cabin_mats[1].clone());
     let (painted, trim) = crate::city_cabin::split_trim(cabin);
     p.spawn((BodyPart, NotShadowReceiver, Mesh3d(meshes.add(painted.build())), mat(), at));
     p.spawn((BodyPart, NotShadowReceiver, Mesh3d(meshes.add(trim.build())), dull(), at));
-    let dials = sim.kind.dials();
+    let dials = sim.cars[0].kind.dials();
     p.spawn((
         BodyPart,
         NotShadowReceiver,

@@ -10,7 +10,7 @@
 //! changes; a part only fitted is the parameters' and is never saved.
 
 use super::CarKind;
-use crate::sim::Sim;
+use crate::sim::{Sim, SimCar};
 use m7_physics::CarParams;
 use serde_json::Value;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -41,7 +41,7 @@ pub struct CarOption {
 /// What an option does (a car has at most one option of each).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Role {
-    /// Who changes gear on a gearbox without synchromesh (`Sim::shift_assist`): choice 0
+    /// Who changes gear on a gearbox without synchromesh (`SimCar::shift_assist`): choice 0
     /// the car (assisted), 1 the driver.
     ShiftAssist,
     /// The tyre set fitted (`CarDef::tyre_sets`): a part (`Holder::Kept` or
@@ -88,10 +88,11 @@ pub enum Choices {
 pub enum Holder {
     /// This run's option store (`stored`; the drawn car follows it). Saved when chosen.
     Store,
-    /// The sim: its value read and set through these. Saved when chosen.
+    /// The car in the sim (`sim::SimCar`): its value read and set through these. Saved
+    /// when chosen.
     Sim {
-        get: fn(&Sim) -> usize,
-        put: fn(&mut Sim, usize),
+        get: fn(&SimCar) -> usize,
+        put: fn(&mut SimCar, usize),
     },
     /// A part the car keeps from one choice of it to the next (`KeptParts`, held by the
     /// sim): fitted whenever the car is chosen, following what is fitted while it is
@@ -307,8 +308,8 @@ fn fit_part(kind: CarKind, o: &CarOption, p: &mut CarParams, v: usize) {
 }
 
 /// Fit choice `v` of part option `i` to the car being driven, as it stands (the engine
-/// swapped, a tyre set fitted through `Sim::apply_params`).
-fn fit_part_now(sim: &mut Sim, i: usize, v: usize) -> Result<(), String> {
+/// swapped, a tyre set fitted through `SimCar::apply_params`).
+fn fit_part_now(sim: &mut SimCar, i: usize, v: usize) -> Result<(), String> {
     let kind = sim.kind;
     let o = &kind.def().options[i];
     match o.choices {
@@ -383,7 +384,7 @@ pub fn defaults(kind: CarKind) -> Values {
     kind.def().options.iter().map(|o| o.default).collect()
 }
 
-/// The parts every car keeps (`Holder::Kept`), held by the sim (`Sim::kept`): their values
+/// The parts every car keeps (`Holder::Kept`), held by the sim (`SimCar::kept`): their values
 /// for the car's next choice and for saving, and a mark per car that they changed.
 #[derive(Clone, Debug)]
 pub struct KeptParts {
@@ -420,7 +421,7 @@ pub fn keeps_parts(kind: CarKind) -> bool {
 
 /// Car `kind`'s parameters as it comes when chosen: its default setup with the parts it
 /// keeps fitted, in the options' order.
-pub fn kept_params(kind: CarKind, sim: &Sim) -> CarParams {
+pub fn kept_params(kind: CarKind, sim: &SimCar) -> CarParams {
     let mut p = kind.params();
     for (i, o) in kind.def().options.iter().enumerate() {
         if let Holder::Kept = o.holder {
@@ -431,10 +432,10 @@ pub fn kept_params(kind: CarKind, sim: &Sim) -> CarParams {
 }
 
 /// While a car that keeps parts is driven: they take what is fitted now, and a change is
-/// marked for saving. Called wherever the car's parameters change (`Sim::apply_params`,
-/// `Sim::set_engine`), so every way of changing them (key, drawer, control channel,
+/// marked for saving. Called wherever the car's parameters change (`SimCar::apply_params`,
+/// `SimCar::set_engine`), so every way of changing them (key, drawer, control channel,
 /// setups) keeps them in step.
-pub fn follow(sim: &mut Sim) {
+pub fn follow(sim: &mut SimCar) {
     let kind = sim.kind;
     for (i, o) in kind.def().options.iter().enumerate() {
         if let Holder::Kept = o.holder {
@@ -451,7 +452,7 @@ pub fn follow(sim: &mut Sim) {
 }
 
 /// Whether car `kind`'s kept parts changed since this was last asked (the mark cleared).
-fn take_changed(sim: &mut Sim, kind: CarKind) -> bool {
+fn take_changed(sim: &mut SimCar, kind: CarKind) -> bool {
     std::mem::take(&mut sim.kept.changed[kind as usize])
 }
 
@@ -542,7 +543,7 @@ pub fn all_from_args(args: &[String], tool_run: bool, driving: CarKind) -> Vec<V
 
 /// The car's options as they stand in this run (to save them): the store's, the sim's,
 /// the kept parts' and, while it is driven, the parts fitted (else their defaults).
-pub fn now(kind: CarKind, sim: &Sim) -> Values {
+pub fn now(kind: CarKind, sim: &SimCar) -> Values {
     kind.def()
         .options
         .iter()
@@ -570,7 +571,7 @@ pub fn put_stored(kind: CarKind, v: &[usize]) {
 
 /// ... and into the sim (its own settings and the parts the car keeps; fitted now if it
 /// is the car).
-pub fn put_held(kind: CarKind, sim: &mut Sim, v: &[usize]) {
+pub fn put_held(kind: CarKind, sim: &mut SimCar, v: &[usize]) {
     for (i, o) in kind.def().options.iter().enumerate() {
         match o.holder {
             Holder::Sim { put, .. } => put(sim, v[i]),
@@ -590,19 +591,19 @@ pub fn put_held(kind: CarKind, sim: &mut Sim, v: &[usize]) {
 /// with the parts it keeps.
 pub fn start(sim: &mut Sim, car: CarKind, values: &[Values]) {
     for (kind, v) in CarKind::ALL.into_iter().zip(values) {
-        put_held(kind, sim, v);
+        put_held(kind, &mut sim.cars[0], v);
     }
     // (Nothing happens for the start car.)
-    sim.set_car(car);
+    sim.set_car(0, car);
 }
 
 /// Save the car's options as they stand now.
-pub fn save_now(kind: CarKind, sim: &Sim) -> Result<(), String> {
+pub fn save_now(kind: CarKind, sim: &SimCar) -> Result<(), String> {
     save_to(&super::file(), kind, &now(kind, sim))
 }
 
 /// The drawer's choices for option `i` of the car being driven: (label, hover text).
-pub fn choices(sim: &Sim, i: usize) -> Vec<(String, Option<&'static str>)> {
+pub fn choices(sim: &SimCar, i: usize) -> Vec<(String, Option<&'static str>)> {
     let o = &sim.kind.def().options[i];
     match o.choices {
         Choices::Fixed(c) => c.iter().map(|&(l, h)| (l.to_string(), h)).collect(),
@@ -625,7 +626,7 @@ pub fn choices(sim: &Sim, i: usize) -> Vec<(String, Option<&'static str>)> {
 
 /// The drawer's current choice of option `i` of the car being driven: a part's as fitted,
 /// else the option's value.
-pub fn current(sim: &Sim, i: usize) -> Option<usize> {
+pub fn current(sim: &SimCar, i: usize) -> Option<usize> {
     let kind = sim.kind;
     let o = &kind.def().options[i];
     if o.holder.is_part() {
@@ -637,7 +638,7 @@ pub fn current(sim: &Sim, i: usize) -> Option<usize> {
 
 /// Choose `choice` for option `i` of the car being driven (the drawer): a part fitted to
 /// the car now, a setting set. Returns whether to save the car's options now.
-pub fn choose(sim: &mut Sim, i: usize, choice: usize) -> Result<bool, String> {
+pub fn choose(sim: &mut SimCar, i: usize, choice: usize) -> Result<bool, String> {
     let kind = sim.kind;
     let o = &kind.def().options[i];
     if choice >= o.count(kind) {
@@ -670,11 +671,11 @@ pub fn save_on_change(
     choice: Option<bevy::prelude::Res<super::CarChoice>>,
 ) {
     for kind in CarKind::ALL {
-        if !take_changed(&mut sim.0, kind) {
+        if !take_changed(&mut sim.0.cars[0], kind) {
             continue;
         }
         if choice.as_ref().is_some_and(|c| c.persist) {
-            if let Err(e) = save_now(kind, &sim.0) {
+            if let Err(e) = save_now(kind, &sim.0.cars[0]) {
                 bevy::log::warn!("{e}");
             }
         }
@@ -683,7 +684,7 @@ pub fn save_on_change(
 
 /// Drop the marks of kept parts changed (options set from the command line are for the
 /// run, not saved).
-pub fn clear_changed(sim: &mut Sim) {
+pub fn clear_changed(sim: &mut SimCar) {
     for kind in CarKind::ALL {
         take_changed(sim, kind);
     }
@@ -865,7 +866,7 @@ mod tests {
         ];
         for (kind, rows) in want {
             let mut sim = Sim::new();
-            sim.set_car(kind);
+            sim.set_car(0, kind);
             let def = kind.def();
             let labels: Vec<&str> = def.options.iter().map(|o| o.label).collect();
             assert_eq!(
@@ -875,7 +876,7 @@ mod tests {
             );
             for (i, (label, wrap, choices_want)) in rows.into_iter().enumerate() {
                 assert_eq!(def.options[i].wrap, wrap, "{kind:?} {label}");
-                assert_eq!(choices(&sim, i), choices_want, "{kind:?} {label}");
+                assert_eq!(choices(&sim.cars[0], i), choices_want, "{kind:?} {label}");
             }
         }
     }
@@ -890,53 +891,64 @@ mod tests {
             .lock()
             .unwrap_or_else(|e| e.into_inner());
         let row = |k: CarKind, r: Role| find(k, r).unwrap();
-        let tyres = |s: &Sim| crate::tuning::tyres_of(s.kind, s.car.params()).map(|t| t.key());
+        let tyres = |s: &Sim| {
+            crate::tuning::tyres_of(s.cars[0].kind, s.cars[0].car.params()).map(|t| t.key())
+        };
 
         let city = CarKind::CityCar;
         let mut s = Sim::new();
-        s.set_car(city);
-        assert_eq!(choose(&mut s, row(city, Role::ShiftAssist), 1), Ok(true));
-        assert!(!s.shift_assist);
-        assert_eq!(current(&s, row(city, Role::ShiftAssist)), Some(1));
-        assert_eq!(choose(&mut s, row(city, Role::Tyres), 1), Ok(false));
+        s.set_car(0, city);
+        assert_eq!(
+            choose(&mut s.cars[0], row(city, Role::ShiftAssist), 1),
+            Ok(true)
+        );
+        assert!(!s.cars[0].shift_assist);
+        assert_eq!(current(&s.cars[0], row(city, Role::ShiftAssist)), Some(1));
+        assert_eq!(choose(&mut s.cars[0], row(city, Role::Tyres), 1), Ok(false));
         assert_eq!(tyres(&s), Some("cross-ply"));
-        assert_eq!(current(&s, row(city, Role::Tyres)), Some(1));
-        assert!(!s.kept.changed(city), "the city car keeps no parts");
+        assert_eq!(current(&s.cars[0], row(city, Role::Tyres)), Some(1));
+        assert!(!s.cars[0].kept.changed(city), "the city car keeps no parts");
         let was = paint(city).unwrap();
         let other = (was + 1) % crate::vehicles::CLASSIC_COLOURS;
-        assert_eq!(choose(&mut s, row(city, Role::Paint), other), Ok(true));
+        assert_eq!(
+            choose(&mut s.cars[0], row(city, Role::Paint), other),
+            Ok(true)
+        );
         assert_eq!((paint(city), city.paint()), (Some(other), other));
         set_stored(city, row(city, Role::Paint), was);
         let open = roof_open(city).unwrap();
         assert_eq!(
-            choose(&mut s, row(city, Role::Roof), usize::from(!open)),
+            choose(&mut s.cars[0], row(city, Role::Roof), usize::from(!open)),
             Ok(true)
         );
         assert_eq!(roof_open(city), Some(!open));
         set_stored(city, row(city, Role::Roof), usize::from(open));
         // Past the choices: nothing.
-        assert_eq!(choose(&mut s, row(city, Role::Tyres), 2), Ok(false));
+        assert_eq!(choose(&mut s.cars[0], row(city, Role::Tyres), 2), Ok(false));
         assert_eq!(tyres(&s), Some("cross-ply"));
 
         let cup = CarKind::CupHatchback;
-        s.set_car(cup);
-        assert!(!s.kept.changed(cup));
-        assert_eq!(choose(&mut s, row(cup, Role::Tyres), 1), Ok(false));
+        s.set_car(0, cup);
+        assert!(!s.cars[0].kept.changed(cup));
+        assert_eq!(choose(&mut s.cars[0], row(cup, Role::Tyres), 1), Ok(false));
         assert_eq!(tyres(&s), Some("road"));
-        assert!(s.kept.changed(cup));
-        clear_changed(&mut s);
-        assert_eq!(choose(&mut s, row(cup, Role::Engine), 1), Ok(false));
-        assert_eq!(s.car.params().engine.id, "1.6f");
-        assert_eq!(current(&s, row(cup, Role::Engine)), Some(1));
-        assert!(s.kept.changed(cup));
-        let v = now(cup, &s);
+        assert!(s.cars[0].kept.changed(cup));
+        clear_changed(&mut s.cars[0]);
+        assert_eq!(choose(&mut s.cars[0], row(cup, Role::Engine), 1), Ok(false));
+        assert_eq!(s.cars[0].car.params().engine.id, "1.6f");
+        assert_eq!(current(&s.cars[0], row(cup, Role::Engine)), Some(1));
+        assert!(s.cars[0].kept.changed(cup));
+        let v = now(cup, &s.cars[0]);
         assert_eq!(
             (v[row(cup, Role::Tyres)], v[row(cup, Role::Engine)]),
             (1, 1)
         );
         let was = paint(cup).unwrap();
         let other = (was + 1) % crate::vehicles::PALETTE.len();
-        assert_eq!(choose(&mut s, row(cup, Role::Paint), other), Ok(true));
+        assert_eq!(
+            choose(&mut s.cars[0], row(cup, Role::Paint), other),
+            Ok(true)
+        );
         assert_eq!(cup.paint(), other);
         set_stored(cup, row(cup, Role::Paint), was);
     }
@@ -962,24 +974,24 @@ mod tests {
         let values = all_from_args(&args, true, car);
         let mut s = Sim::new();
         start(&mut s, car, &values);
-        assert_eq!(s.kind, car);
+        assert_eq!(s.cars[0].kind, car);
         assert_eq!(
-            crate::tuning::tyres_of(car, s.car.params()).map(|t| t.key()),
+            crate::tuning::tyres_of(car, s.cars[0].car.params()).map(|t| t.key()),
             Some("road")
         );
-        assert_eq!(s.car.params().engine.id, "1.6f");
+        assert_eq!(s.cars[0].car.params().engine.id, "1.6f");
         // (The command line's choice is not marked changed: it is saved only once changed
         // in the game.)
-        assert!(!s.kept.changed(car));
+        assert!(!s.cars[0].kept.changed(car));
         // The next choice of it comes with them too.
-        s.set_car(CarKind::Roadster);
-        s.set_car(car);
+        s.set_car(0, CarKind::Roadster);
+        s.set_car(0, car);
         assert_eq!(
-            crate::tuning::tyres_of(car, s.car.params()).map(|t| t.key()),
+            crate::tuning::tyres_of(car, s.cars[0].car.params()).map(|t| t.key()),
             Some("road")
         );
-        assert_eq!(s.car.params().engine.id, "1.6f");
-        assert!(!s.kept.changed(car));
+        assert_eq!(s.cars[0].car.params().engine.id, "1.6f");
+        assert!(!s.cars[0].kept.changed(car));
     }
 
     /// The engine key goes round the car's engines.
@@ -1001,15 +1013,19 @@ mod tests {
         let city = CarKind::CityCar;
         let row = |r: Role| find(city, r).unwrap();
         let mut s = Sim::new();
-        assert_eq!(now(city, &s)[row(Role::ShiftAssist)], 0, "assisted");
-        s.set_shift_assist(false);
-        assert_eq!(now(city, &s)[row(Role::ShiftAssist)], 1, "by hand");
-        s.set_car(city);
-        assert_eq!(now(city, &s)[row(Role::ShiftAssist)], 1, "kept across cars");
-        choose(&mut s, row(Role::Tyres), 1).unwrap();
-        assert_eq!(now(city, &s)[row(Role::Tyres)], 1);
-        s.set_car(CarKind::Roadster);
-        assert_eq!(now(city, &s)[row(Role::Tyres)], 0);
+        assert_eq!(now(city, &s.cars[0])[row(Role::ShiftAssist)], 0, "assisted");
+        s.cars[0].set_shift_assist(false);
+        assert_eq!(now(city, &s.cars[0])[row(Role::ShiftAssist)], 1, "by hand");
+        s.set_car(0, city);
+        assert_eq!(
+            now(city, &s.cars[0])[row(Role::ShiftAssist)],
+            1,
+            "kept across cars"
+        );
+        choose(&mut s.cars[0], row(Role::Tyres), 1).unwrap();
+        assert_eq!(now(city, &s.cars[0])[row(Role::Tyres)], 1);
+        s.set_car(0, CarKind::Roadster);
+        assert_eq!(now(city, &s.cars[0])[row(Role::Tyres)], 0);
     }
 
     /// `car.json` files as the city car's and the cup hatchback's options wrote them

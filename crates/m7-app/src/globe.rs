@@ -1263,7 +1263,7 @@ fn shot(
             let there = v.height == DIVE_TO && g::angle(v.middle(), to) * R * 1000.0 < 2.0;
             // The game holds still, so nobody else asks the store for the car's ground.
             if let (Some(_), Some(w)) = (jump.landed, sim.0.world.clone()) {
-                let p = sim.0.car.cg_position();
+                let p = sim.0.cars[0].car.cg_position();
                 w.pump([p.x, p.z], &mut sim.0.layout);
             }
             let drawn =

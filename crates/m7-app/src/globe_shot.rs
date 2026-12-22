@@ -109,8 +109,8 @@ pub fn fly(
     let Ok((mut tf, mut proj)) = cam.single_mut() else {
         return;
     };
-    let car =
-        crate::car_view::iso_to_transform(&sim.0.car.chassis_pose()).translation + Vec3::Y * 0.5;
+    let car = crate::car_view::iso_to_transform(&sim.0.cars[0].car.chassis_pose()).translation
+        + Vec3::Y * 0.5;
     let end = Pose {
         pos: tf.translation,
         rot: tf.rotation,

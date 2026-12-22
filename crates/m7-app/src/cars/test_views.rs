@@ -73,7 +73,7 @@ pub fn options_from_args(args: &[String], tool_run: bool) -> CityOptions {
 /// The city car's options as they stand in this run (`options::now`): who changes gear
 /// is the sim's, the paint and the roof are the drawn car's.
 pub fn city_options_now(sim: &Sim) -> CityOptions {
-    CityOptions::from_values(&options::now(CarKind::CityCar, sim))
+    CityOptions::from_values(&options::now(CarKind::CityCar, &sim.cars[0]))
 }
 
 pub fn city_car_colour() -> usize {
@@ -160,7 +160,7 @@ pub fn save_cup_options_to(path: &std::path::Path, o: CupOptions) -> Result<(), 
 /// The cup hatchback's options as they stand in this run (to save them): the tyres and
 /// engine the sim fits to it, the livery the drawn car's.
 pub fn cup_options_now(sim: &Sim) -> CupOptions {
-    CupOptions::from_values(&options::now(CarKind::CupHatchback, sim))
+    CupOptions::from_values(&options::now(CarKind::CupHatchback, &sim.cars[0]))
 }
 
 /// The cup hatchback's options for this run: the saved ones (not in tool runs), then
