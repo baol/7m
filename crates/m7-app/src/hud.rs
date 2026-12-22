@@ -144,17 +144,17 @@ fn respawn_dials(
     mut shown: Local<Option<u32>>,
     q: Query<Entity, With<DialPanel>>,
 ) {
-    let gen = sim.0.car_gen;
+    let gen = sim.0.cars[0].car_gen;
     if *shown == Some(gen) {
         return;
     }
     let first = shown.is_none();
     *shown = Some(gen);
     // (The panel is spawned with the start car's dials.)
-    if first && sim.0.kind == crate::cars::CarKind::default() {
+    if first && sim.0.cars[0].kind == crate::cars::CarKind::default() {
         return;
     }
-    let d = sim.0.kind.dials();
+    let d = sim.0.cars[0].kind.dials();
     for e in &q {
         commands.entity(e).despawn_related::<Children>();
         commands.entity(e).with_children(|p| spawn_dials(p, &d));
@@ -708,19 +708,19 @@ struct Shown {
 
 impl Shown {
     fn live(s: &crate::sim::Sim) -> Shown {
-        let t = s.car.telemetry();
-        let vel = s.car.velocity();
+        let t = s.cars[0].car.telemetry();
+        let vel = s.cars[0].car.velocity();
         let speed_h = (vel.x * vel.x + vel.z * vel.z).sqrt() as f32;
         Shown {
             rpm: t.rpm as f32,
             gear: t.gear,
             speed_kmh: (t.speed.abs() * 3.6) as f32,
-            thr: s.controls.throttle as f32,
-            brk: s.controls.brake as f32,
-            hb: s.controls.handbrake as f32,
-            steer: s.controls.steer as f32,
+            thr: s.cars[0].controls.throttle as f32,
+            brk: s.cars[0].controls.brake as f32,
+            hb: s.cars[0].controls.handbrake as f32,
+            steer: s.cars[0].controls.steer as f32,
             slide: rear_sliding(crate::ffb::rear_slip(t).0, speed_h),
-            contact: s.stats.active > 0,
+            contact: s.cars[0].stats.active > 0,
             scrape: t.underbody_force > SCRAPE_N,
         }
     }
@@ -812,7 +812,7 @@ pub struct Status {
 /// lever; `key` gives an action's key hint (" (L)"). The rest is left empty.
 pub fn car_status(s: &crate::sim::Sim, key: &dyn Fn(crate::keymap::Action) -> String, touch: bool) -> Status {
     use crate::cars::options;
-    let options = s
+    let options = s.cars[0]
         .kind
         .def()
         .options
@@ -820,8 +820,8 @@ pub fn car_status(s: &crate::sim::Sim, key: &dyn Fn(crate::keymap::Action) -> St
         .enumerate()
         .filter_map(|(i, o)| {
             let word = o.role.status_word()?;
-            let choice = options::current(s, i)?;
-            let name = options::choices(s, i).into_iter().nth(choice)?.0;
+            let choice = options::current(&s.cars[0], i)?;
+            let name = options::choices(&s.cars[0], i).into_iter().nth(choice)?.0;
             // (The roof moves on the car's own control.)
             let k = if o.role == options::Role::Roof {
                 key(crate::keymap::Action::CarControl)
@@ -832,16 +832,19 @@ pub fn car_status(s: &crate::sim::Sim, key: &dyn Fn(crate::keymap::Action) -> St
         })
         .collect();
     Status {
-        car: s.kind.label(),
-        engine: s.car.params().engine.name.to_string(),
+        car: s.cars[0].kind.label(),
+        engine: s.cars[0].car.params().engine.name.to_string(),
         // (The engine key only where there is a swap.)
-        engine_key: if s.kind.engine_swap() {
+        engine_key: if s.cars[0].kind.engine_swap() {
             key(crate::keymap::Action::Engine)
         } else {
             String::new()
         },
         options,
-        transfer: s.kind.has_transfer().then(|| s.car.transfer_engaged()),
+        transfer: s.cars[0]
+            .kind
+            .has_transfer()
+            .then(|| s.cars[0].car.transfer_engaged()),
         input: String::new(),
         aids: None,
         changed: vec![],
@@ -1123,7 +1126,7 @@ fn update_hud(
         Some(r) => Shown::replay(r),
         None => Shown::live(s),
     };
-    let dials = s.kind.dials();
+    let dials = s.cars[0].kind.dials();
     for mut tr in &mut q_needle {
         tr.rotation = Rot2::degrees(rpm_angle(v.rpm, &dials));
     }
@@ -1151,7 +1154,7 @@ fn update_hud(
         if let Some(l) = scene_line.get(s) {
             fps = format!("{fps}\n{l}");
         }
-        if let Some(r) = s.route_readout() {
+        if let Some(r) = s.route_readout(0) {
             // (Cut short with an ellipsis so it stays on one line in a narrow window.)
             let mut line = ascii(&r);
             if line.len() > 72 {
@@ -1170,9 +1173,9 @@ fn update_hud(
             input_label(&wheel.active, on_touch, overlay),
             wheel.ffb_label
         ),
-        aids: (!with_wheel).then_some(s.shaper.traction_aid),
+        aids: (!with_wheel).then_some(s.cars[0].shaper.traction_aid),
         changed: changed_items(
-            setup_changed.count(s.kind, s.car.params()),
+            setup_changed.count(s.cars[0].kind, s.cars[0].car.params()),
             view.exaggeration(),
             view.body_mode,
             on_touch,
@@ -1345,23 +1348,26 @@ fn update_control_hud(
     for (mut node, children) in &mut q_toast {
         // A physics fault stays on screen until the car is reset.
         // (With the reset key bound now.)
-        let fault =
-            sim.0
-                .fault_message()
-                .map(|f| match wheel.keys.first(crate::keymap::Action::Reset) {
-                    Some(k) => format!("{f} - press {k} to reset"),
-                    None => format!("{f} - reset the car (gamepad Back)"),
-                });
+        let fault = sim.0.cars[0].fault_message().map(|f| {
+            match wheel.keys.first(crate::keymap::Action::Reset) {
+                Some(k) => format!("{f} - press {k} to reset"),
+                None => format!("{f} - reset the car (gamepad Back)"),
+            }
+        });
         // A gearbox without synchromesh: the change in progress, a refused one for a
         // moment (live only: neither is recorded).
-        let gb = sim.0.car.gearbox();
+        let gb = sim.0.cars[0].car.gearbox();
         let refused = refusal.update(
             time.elapsed_secs_f64(),
             gb.refusals,
-            sim.0.car.telemetry().shift_refusal,
+            sim.0.cars[0].car.telemetry().shift_refusal,
         );
         let live = rewind.shown().is_none();
-        let shift = if live { shift_note(&sim.0.car) } else { None };
+        let shift = if live {
+            shift_note(&sim.0.cars[0].car)
+        } else {
+            None
+        };
         let refused = if live { refused } else { None };
         // The world scene holding for its ground: why, when an object could not be read; a
         // wait of more than a second, said too.
@@ -1468,23 +1474,30 @@ mod tests {
         // (The roadster changing gear: no note.)
         for k in 0..3000 {
             if k == 2000 {
-                sim.queue_shift(true);
+                sim.cars[0].queue_shift(true);
             }
             sim.tick(&go);
-            assert_eq!(shift_note(&sim.car), None);
+            assert_eq!(shift_note(&sim.cars[0].car), None);
         }
-        sim.set_car(CarKind::CityCar);
-        while sim.car.telemetry().rpm < 4000.0 {
+        sim.set_car(0, CarKind::CityCar);
+        while sim.cars[0].car.telemetry().rpm < 4000.0 {
             sim.tick(&go);
-            assert_eq!(shift_note(&sim.car), None, "in gear: nothing to say");
+            assert_eq!(
+                shift_note(&sim.cars[0].car),
+                None,
+                "in gear: nothing to say"
+            );
         }
-        sim.queue_shift(true);
+        sim.cars[0].queue_shift(true);
         let mut notes: Vec<String> = Vec::new();
         let mut ticks = 0;
         loop {
             sim.tick(&go);
             ticks += 1;
-            match (sim.car.gearbox().phase, shift_note(&sim.car)) {
+            match (
+                sim.cars[0].car.gearbox().phase,
+                shift_note(&sim.cars[0].car),
+            ) {
                 (ShiftPhase::Dog { .. }, Some(n)) => {
                     assert!(n.starts_with("SHIFT 1 > 2: "), "{n}");
                     let stage = n.split("  ").next().unwrap().to_string();
@@ -1493,7 +1506,7 @@ mod tests {
                     }
                 }
                 (ShiftPhase::Dog { .. }, None) => panic!("a change in progress not shown"),
-                _ if sim.car.gearbox().gear == 2 => break,
+                _ if sim.cars[0].car.gearbox().gear == 2 => break,
                 _ => {}
             }
             assert!(ticks < 6000, "the change did not finish");
@@ -1503,61 +1516,94 @@ mod tests {
         assert!(notes.len() >= 4, "stages shown: {notes:?}");
         assert!(notes[0].ends_with("clutch in") && notes[1].ends_with("revs falling"), "{notes:?}");
         // A second press while it works is ignored (the lever is busy).
-        while sim.car.telemetry().rpm < 3700.0 {
+        while sim.cars[0].car.telemetry().rpm < 3700.0 {
             sim.tick(&go);
         }
         // Down to first at this speed would over-rev: refused, shown, then gone.
         let mut shown = RefusalShown::default();
-        let code = |s: &crate::sim::Sim| s.car.telemetry().shift_refusal;
-        assert_eq!(shown.update(0.0, sim.car.gearbox().refusals, code(&sim)), None);
-        sim.queue_shift(false);
+        let code = |s: &crate::sim::Sim| s.cars[0].car.telemetry().shift_refusal;
+        assert_eq!(
+            shown.update(0.0, sim.cars[0].car.gearbox().refusals, code(&sim)),
+            None
+        );
+        sim.cars[0].queue_shift(false);
         for _ in 0..200 {
             sim.tick(&go);
         }
-        assert_eq!((sim.car.gearbox().gear, code(&sim)), (2, 1));
-        let note = shown.update(10.0, sim.car.gearbox().refusals, code(&sim));
+        assert_eq!((sim.cars[0].car.gearbox().gear, code(&sim)), (2, 1));
+        let note = shown.update(10.0, sim.cars[0].car.gearbox().refusals, code(&sim));
         assert_eq!(note, refusal_note(1));
         assert!(note.unwrap().contains("over-rev"));
-        assert_eq!(shown.update(10.0 + REFUSAL_SHOWN - 0.1, sim.car.gearbox().refusals, code(&sim)), note);
-        assert_eq!(shown.update(10.0 + REFUSAL_SHOWN + 0.1, sim.car.gearbox().refusals, code(&sim)), None);
+        assert_eq!(
+            shown.update(
+                10.0 + REFUSAL_SHOWN - 0.1,
+                sim.cars[0].car.gearbox().refusals,
+                code(&sim)
+            ),
+            note
+        );
+        assert_eq!(
+            shown.update(
+                10.0 + REFUSAL_SHOWN + 0.1,
+                sim.cars[0].car.gearbox().refusals,
+                code(&sim)
+            ),
+            None
+        );
         // (A refusal already there when the HUD first looks is not news.)
-        assert_eq!(RefusalShown::default().update(0.0, sim.car.gearbox().refusals, code(&sim)), None);
+        assert_eq!(
+            RefusalShown::default().update(0.0, sim.cars[0].car.gearbox().refusals, code(&sim)),
+            None
+        );
         assert!(refusal_note(2).unwrap().contains("other way") && refusal_note(0).is_none());
         // By hand: a press takes the lever out of gear; the speeds are not matched, so
         // it comes to rest in neutral, and the HUD says what the gears either side need.
-        sim.set_shift_assist(false);
-        sim.queue_shift(true);
+        sim.cars[0].set_shift_assist(false);
+        sim.cars[0].queue_shift(true);
         let mut pushed = false;
         for _ in 0..1500 {
             sim.tick(&go);
-            if let Some(n) = shift_note(&sim.car) {
+            if let Some(n) = shift_note(&sim.cars[0].car) {
                 pushed |= n.contains("pushing the lever");
             }
         }
         assert!(pushed, "the push was not shown");
-        let n = shift_note(&sim.car).expect("held in neutral");
+        let n = shift_note(&sim.cars[0].car).expect("held in neutral");
         assert!(n.starts_with("NEUTRAL  gearbox input ") && n.contains("3 needs ") && n.contains("1 needs "), "{n}");
-        assert!(matches!(sim.car.gearbox().phase, ShiftPhase::NeutralHeld { from: 2 }));
+        assert!(matches!(sim.cars[0].car.gearbox().phase, ShiftPhase::NeutralHeld { from: 2 }));
         // As a keyboard or pad player does it (no clutch pedal: the clutch stays in while
         // the lever is in neutral): off the throttle until the gearbox input has fallen to
         // what third needs, then the lever again, and it goes in without a refusal.
         let lift = RawInput { throttle: 0.0, ..go };
         let needs = |sim: &crate::sim::Sim| {
-            let t = sim.car.telemetry();
-            0.5 * (t.wheels[2].spin_speed + t.wheels[3].spin_speed) * sim.car.params().driveline.overall_ratio(3).unwrap() * 60.0 / std::f64::consts::TAU
+            let t = sim.cars[0].car.telemetry();
+            0.5 * (t.wheels[2].spin_speed + t.wheels[3].spin_speed)
+                * sim.cars[0].car.params().driveline.overall_ratio(3).unwrap()
+                * 60.0
+                / std::f64::consts::TAU
         };
         let mut waited = 0;
-        while sim.car.telemetry().gearbox_input_rpm > needs(&sim) + 40.0 {
+        while sim.cars[0].car.telemetry().gearbox_input_rpm > needs(&sim) + 40.0 {
             sim.tick(&lift);
             waited += 1;
-            assert!(waited < 8000, "the input never fell to third's speed ({:.0} rpm, needs {:.0})", sim.car.telemetry().gearbox_input_rpm, needs(&sim));
+            assert!(
+                waited < 8000,
+                "the input never fell to third's speed ({:.0} rpm, needs {:.0})",
+                sim.cars[0].car.telemetry().gearbox_input_rpm,
+                needs(&sim)
+            );
         }
-        sim.queue_shift(true);
+        sim.cars[0].queue_shift(true);
         for _ in 0..1500 {
             sim.tick(&lift);
         }
-        assert_eq!(sim.car.gearbox().gear, 3, "by hand, revs matched: {:?}", sim.car.gearbox().phase);
-        assert_eq!(shift_note(&sim.car), None);
+        assert_eq!(
+            sim.cars[0].car.gearbox().gear,
+            3,
+            "by hand, revs matched: {:?}",
+            sim.cars[0].car.gearbox().phase
+        );
+        assert_eq!(shift_note(&sim.cars[0].car), None);
     }
 
     #[test]
@@ -1602,7 +1648,7 @@ mod tests {
     /// keyboard, aids on, nothing changed (`touch`: on the touch layer).
     fn usual(kind: crate::cars::CarKind, touch: bool) -> String {
         let mut sim = crate::sim::Sim::new();
-        sim.set_car(kind);
+        sim.set_car(0, kind);
         let keys = crate::keymap::KeyMap::default();
         let key = |a| keys.hint(a);
         status_line(&Status {
@@ -1617,13 +1663,13 @@ mod tests {
         for k in crate::cars::CarKind::ALL {
             let sim = {
                 let mut s = crate::sim::Sim::new();
-                s.set_car(k);
+                s.set_car(0, k);
                 s
             };
             let line = usual(k, false);
             let parts: Vec<&str> = line.split(" | ").collect();
             assert_eq!(parts[0], k.label(), "{line}");
-            assert!(parts[1].starts_with(sim.car.params().engine.name), "{line}");
+            assert!(parts[1].starts_with(sim.cars[0].car.params().engine.name), "{line}");
             assert_eq!(k.engine_swap(), parts[1].ends_with(')'), "engine key only with a swap: {line}");
             assert!(!line.contains("| 4x4 "), "the lamp shows it: {line}");
             assert_eq!(k.has_transfer(), usual(k, true).contains("| 4x4 "));
@@ -1750,7 +1796,7 @@ mod tests {
         // Every item at once, the longest car's options, a wheel's name and all warnings.
         for k in crate::cars::CarKind::ALL {
             let mut sim = crate::sim::Sim::new();
-            sim.set_car(k);
+            sim.set_car(0, k);
             let keys = crate::keymap::KeyMap::default();
             let key = |a| keys.hint(a);
             let line = status_line(&Status {

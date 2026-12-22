@@ -546,7 +546,7 @@ fn the_start_box_is_on_the_forecourt_before_the_line() {
     // The scene's own start (no `--at`): in the box, facing the line.
     let mut sim = Sim::new();
     sim.set_scene(SceneId::TusaCefalu).unwrap();
-    let p = sim.car.chassis_pose().translation;
+    let p = sim.cars[0].car.chassis_pose().translation;
     assert!(
         (p.x - home[0]).hypot(p.z - home[1]) < 0.1,
         "the scene's start at the box: {:.1}, {:.1}",
@@ -855,7 +855,7 @@ fn the_restart_key_and_a_teleport_on_the_road() {
     let mut sim = Sim::new();
     sim.set_scene(SceneId::TusaCefalu).unwrap();
     assert!(sim.start_names().iter().any(|n| n == "Lampare"));
-    sim.place("lampare").expect("--at lampare");
+    sim.place(0, "lampare").expect("--at lampare");
     let mut r = Runs::for_tests();
     sim.tick(&Default::default());
     step(&mut r, &mut sim, false);
@@ -868,12 +868,12 @@ fn the_restart_key_and_a_teleport_on_the_road() {
     let run = &r.run.as_ref().unwrap().1;
     assert_eq!(run.phase, Phase::Ready, "stopped in the start box");
     let at = |sim: &Sim| {
-        let p = sim.car.chassis_pose().translation;
+        let p = sim.cars[0].car.chassis_pose().translation;
         let road = sim.road.as_ref().unwrap();
         c.locate(&road.terrain, [p.x, p.z]).unwrap()
     };
     let at_xz = |sim: &Sim| {
-        let p = sim.car.chassis_pose().translation;
+        let p = sim.cars[0].car.chassis_pose().translation;
         [p.x, p.z]
     };
     let (m, d) = at(&sim);
@@ -884,7 +884,7 @@ fn the_restart_key_and_a_teleport_on_the_road() {
     assert!(shown.contains("D-pad down to start"), "{shown}");
     // Pretend it is under way, then the restart key: a fresh run at the start.
     r.run.as_mut().unwrap().1.phase = Phase::Running;
-    sim.teleport([0.0, 0.0], 0.0);
+    sim.teleport(0, [0.0, 0.0], 0.0);
     sim.tick(&Default::default());
     step(&mut r, &mut sim, true);
     assert_eq!(r.run.as_ref().unwrap().1.phase, Phase::Idle);
@@ -901,7 +901,7 @@ fn the_restart_key_and_a_teleport_on_the_road() {
     sim.tick(&Default::default());
     step(&mut r, &mut sim, false);
     r.run.as_mut().unwrap().1.phase = Phase::Running;
-    sim.place("milianni").unwrap();
+    sim.place(0, "milianni").unwrap();
     sim.tick(&Default::default());
     step(&mut r, &mut sim, false);
     assert_eq!(r.run.as_ref().unwrap().1.phase, Phase::Idle);
@@ -1015,7 +1015,7 @@ impl<'a> Road<'a> {
     fn idle(r: &'a RoadScene) -> Road<'a> {
         let mut sim = Sim::new();
         sim.set_scene(SceneId::TusaCefalu).unwrap();
-        sim.place("lampare").unwrap();
+        sim.place(0, "lampare").unwrap();
         let mut runs = Runs::for_tests();
         sim.tick(&Default::default());
         step(&mut runs, &mut sim, false);
@@ -1042,7 +1042,7 @@ impl<'a> Road<'a> {
             &m7_physics::nalgebra::Vector3::y_axis(),
             yaw,
         );
-        self.sim
+        self.sim.cars[0]
             .car
             .set_pose(m7_physics::nalgebra::Vector3::new(p[0], y, p[1]), rot);
         self.t += 0.05;
@@ -1068,7 +1068,7 @@ impl<'a> Road<'a> {
             &m7_physics::nalgebra::Vector3::y_axis(),
             (-f[1]).atan2(f[0]),
         );
-        self.sim
+        self.sim.cars[0]
             .car
             .set_pose(m7_physics::nalgebra::Vector3::new(p[0], y, p[1]), rot);
         self.t += 0.05;
@@ -1110,7 +1110,7 @@ impl<'a> Road<'a> {
 
     /// The reset key (R) where the car stands, as the game does it, one tick on.
     fn reset(&mut self) {
-        self.sim.reset_in_place();
+        self.sim.reset_in_place(0);
         self.t += 0.05;
         self.sim.ticks = (self.t / crate::sim::DT).round() as u64;
         step(&mut self.runs, &mut self.sim, false);
@@ -1400,7 +1400,7 @@ fn a_reset_keeps_the_clock_and_a_teleport_ends_the_run_with_a_word() {
     g.run_to(&c, 5_000.0, 40.0);
     let t0 = g.runs.run.as_ref().unwrap().1.t0;
     g.put(st(5_000.0), -7.0, -c.dir); // spun round, off the lane
-    g.sim.reset_in_place();
+    g.sim.reset_in_place(0);
     // (The reset's own pose, one tick on.)
     g.t += 0.05;
     g.sim.ticks = (g.t / crate::sim::DT).round() as u64;
@@ -1417,7 +1417,7 @@ fn a_reset_keeps_the_clock_and_a_teleport_ends_the_run_with_a_word() {
     let mut g = Road::armed(&r);
     g.run_to(&c, 2_000.0, 40.0);
     assert_eq!(g.phase(), Some(Phase::Running));
-    g.sim.place("milianni").unwrap();
+    g.sim.place(0, "milianni").unwrap();
     g.t += 0.05;
     g.sim.ticks = (g.t / crate::sim::DT).round() as u64;
     step(&mut g.runs, &mut g.sim, false);
@@ -1428,7 +1428,7 @@ fn a_reset_keeps_the_clock_and_a_teleport_ends_the_run_with_a_word() {
     // The back-to-start key under way.
     let mut g = Road::armed(&r);
     g.run_to(&c, 800.0, 30.0);
-    g.sim.reset_to_start();
+    g.sim.reset_to_start(0);
     g.t += 0.05;
     g.sim.ticks = (g.t / crate::sim::DT).round() as u64;
     step(&mut g.runs, &mut g.sim, false);
@@ -1442,12 +1442,12 @@ fn a_reset_keeps_the_clock_and_a_teleport_ends_the_run_with_a_word() {
     let mut g = Road::armed(&r);
     g.run_to(&c, 800.0, 30.0);
     assert!(!g.sim.hint_cones.is_empty(), "the hints are out under way");
-    let before = g.sim.car.chassis_pose().translation;
-    g.sim.change_car_in_place(crate::cars::CarKind::CityCar);
+    let before = g.sim.cars[0].car.chassis_pose().translation;
+    g.sim.change_car_in_place(0, crate::cars::CarKind::CityCar);
     g.t += 0.05;
     g.sim.ticks = (g.t / crate::sim::DT).round() as u64;
     step(&mut g.runs, &mut g.sim, false);
-    let t = g.sim.car.chassis_pose().translation;
+    let t = g.sim.cars[0].car.chassis_pose().translation;
     assert!(
         (t.x - before.x).hypot(t.z - before.z) < 0.05,
         "in place: moved {:.2} m",
@@ -1461,7 +1461,7 @@ fn a_reset_keeps_the_clock_and_a_teleport_ends_the_run_with_a_word() {
     // The same through the tools' path (`set_car`, which also goes back to the start).
     let mut g = Road::armed(&r);
     g.run_to(&c, 800.0, 30.0);
-    g.sim.set_car(crate::cars::CarKind::CityCar);
+    g.sim.set_car(0, crate::cars::CarKind::CityCar);
     g.t += 0.05;
     g.sim.ticks = (g.t / crate::sim::DT).round() as u64;
     step(&mut g.runs, &mut g.sim, false);
@@ -1473,7 +1473,7 @@ fn a_reset_keeps_the_clock_and_a_teleport_ends_the_run_with_a_word() {
     assert!(g.sim.hint_cones.is_empty(), "the hints taken in");
     // Nothing ends a run that is not going: no word.
     let mut g = Road::armed(&r);
-    g.sim.place("milianni").unwrap();
+    g.sim.place(0, "milianni").unwrap();
     g.t += 0.05;
     g.sim.ticks = (g.t / crate::sim::DT).round() as u64;
     step(&mut g.runs, &mut g.sim, false);
@@ -1523,15 +1523,15 @@ fn a_reset_where_a_way_in_leaves_the_route_keeps_the_run() {
         g.go_path(&[t.road_point(0, c.station(from_m), -1.8).0, before], 5.0);
         let t0 = g.runs.run.as_ref().unwrap().1.t0;
         g.runs.forget_last_on();
-        g.sim.resets += 1;
-        g.sim.resets_in_place += 1;
+        g.sim.cars[0].resets += 1;
+        g.sim.cars[0].resets_in_place += 1;
         g.put_xy(after, [-1.0, 0.0]);
         assert_eq!(g.phase(), Some(Phase::Running), "{name}: {}", g.shown());
         let run = &g.runs.run.as_ref().unwrap().1;
         assert_eq!(run.t0, t0, "{name}");
         assert_eq!(run.road_resets, 1, "{name}");
         // Where it was put down, not moved back onto the route.
-        let p = g.sim.car.chassis_pose().translation;
+        let p = g.sim.cars[0].car.chassis_pose().translation;
         assert!(
             (p.x - after[0]).hypot(p.z - after[1]) < 0.5,
             "{name}: in place"
@@ -1596,7 +1596,7 @@ fn a_reset_off_the_road_puts_the_car_back_on_the_route_at_10_s() {
     assert!(g.shown().contains("resets 1"), "{}", g.shown());
     assert!(!g.shown().contains("OFF THE ROUTE"), "{}", g.shown());
     // On the route, in its right-hand lane, near where it left it, heading along the run.
-    let pose = g.sim.car.chassis_pose();
+    let pose = g.sim.cars[0].car.chassis_pose();
     let p = [pose.translation.x, pose.translation.z];
     let on = c.on_course(t, p).expect("on the course");
     assert_eq!(on.road, 0, "on the route");
@@ -1648,7 +1648,7 @@ fn a_reset_off_the_road_puts_the_car_back_on_the_route_at_10_s() {
     let mut g = Road::armed(&r);
     g.run_to(&c, m, 30.0);
     g.reset();
-    g.sim.place("milianni").unwrap();
+    g.sim.place(0, "milianni").unwrap();
     g.t += 0.05;
     g.sim.ticks = (g.t / crate::sim::DT).round() as u64;
     step(&mut g.runs, &mut g.sim, false);
@@ -1683,7 +1683,7 @@ fn each_reset_pressed_while_paused_costs_10_s() {
     g.run_to(&c, 3_000.0, 30.0);
     g.runs.hud.clear();
     for _ in 0..3 {
-        g.sim.reset_in_place();
+        g.sim.reset_in_place(0);
     }
     g.t += 0.05;
     g.sim.ticks = (g.t / crate::sim::DT).round() as u64;
@@ -1739,8 +1739,8 @@ fn replay_a_drive_recording() {
         }
         if last.is_some_and(|p| (p[0] - x).hypot(p[1] - z) > 5.0) {
             // (The recorder does not say which key moved the car: taken as a reset.)
-            sim.resets += 1;
-            sim.resets_in_place += 1;
+            sim.cars[0].resets += 1;
+            sim.cars[0].resets_in_place += 1;
             println!("t {t:8.2}  the car moved {:.0} m at once", {
                 let p = last.unwrap();
                 (p[0] - x).hypot(p[1] - z)
@@ -1751,7 +1751,8 @@ fn replay_a_drive_recording() {
             &m7_physics::nalgebra::Vector3::y_axis(),
             yaw,
         );
-        sim.car
+        sim.cars[0]
+            .car
             .set_pose(m7_physics::nalgebra::Vector3::new(x, y, z), rot);
         sim.ticks = (t / crate::sim::DT).round() as u64;
         step(&mut r, &mut sim, false);
@@ -1882,7 +1883,7 @@ fn hint_cones_only_while_the_clock_goes() {
     let mut g = Road::armed(&r);
     g.climb(&c, -c.lead.at_line, 50.0, 20.0);
     assert_eq!(g.sim.hint_cones.len(), n);
-    g.sim.place("milianni").unwrap();
+    g.sim.place(0, "milianni").unwrap();
     g.put(st(4_700.0), -1.8, c.dir);
     assert!(g.sim.hint_cones.is_empty(), "taken in when the run ends");
 }
@@ -1898,16 +1899,16 @@ fn a_hint_cone_on_the_road_is_hit() {
     }
     let mut sim = Sim::new();
     sim.set_scene(SceneId::TusaCefalu).unwrap();
-    sim.place("lampare").unwrap();
+    sim.place(0, "lampare").unwrap();
     for _ in 0..300 {
         sim.tick(&Default::default());
     }
-    sim.car.set_motion(
+    sim.cars[0].car.set_motion(
         m7_physics::nalgebra::Vector3::new(40.0 / 3.6, 0.0, 0.0),
         m7_physics::nalgebra::Vector3::zeros(),
     );
     // 12 m straight ahead of the car, in its lane.
-    let pose = sim.car.chassis_pose();
+    let pose = sim.cars[0].car.chassis_pose();
     let f = pose.rotation * m7_physics::nalgebra::Vector3::x();
     let p = [
         pose.translation.x + 12.0 * f.x,
@@ -1928,7 +1929,7 @@ fn a_hint_cone_on_the_road_is_hit() {
     let mut closest = f64::MAX;
     for _ in 0..4000 {
         sim.tick(&Default::default());
-        let q = sim.car.chassis_pose().translation;
+        let q = sim.cars[0].car.chassis_pose().translation;
         let k = &sim.hint_cones[0].x;
         closest = closest.min((q.x - k.x).hypot(q.z - k.z));
     }

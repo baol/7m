@@ -97,7 +97,7 @@ pub struct Rewind {
     last_cursor: f64,
     last_resets: u32,
     last_scene: u32,
-    /// The car the buffer was recorded on (`Sim::car_gen`), and whether it drives its
+    /// The car the buffer was recorded on (`SimCar::car_gen`), and whether it drives its
     /// front wheels (the slip-ratio plot then shows those).
     last_car: u32,
     front_drive: bool,
@@ -251,7 +251,7 @@ fn capture(
         m7_physics::nalgebra::Point3<f64>,
     )>,
 ) -> Frame {
-    let car = &sim.car;
+    let car = &sim.cars[0].car;
     let t = car.telemetry();
     let pose = car.chassis_pose();
     let tf = iso_to_transform(&pose);
@@ -282,7 +282,7 @@ fn capture(
     let vb = pose.rotation.inverse() * v;
     let speed_h = (v.x * v.x + v.z * v.z).sqrt();
     let beta = body_slip_deg(vb.x, vb.z);
-    let c = &sim.controls;
+    let c = &sim.cars[0].controls;
     let w = &t.wheels;
     let mut x = [0f32; NCH];
     x[ch::SPEED] = (t.speed * 3.6) as f32;
@@ -310,8 +310,12 @@ fn capture(
     x[ch::SPEED_H] = speed_h as f32;
     x[ch::TWIST] = t.frame_twist_deg as f32;
     x[ch::UNDERBODY] = t.underbody_force as f32;
-    x[ch::CONTACT] = if sim.stats.active > 0 { 1.0 } else { 0.0 };
-    let road = sim.road_position();
+    x[ch::CONTACT] = if sim.cars[0].stats.active > 0 {
+        1.0
+    } else {
+        0.0
+    };
+    let road = sim.road_position(0);
     x[ch::ROAD] = road.map_or(f32::NAN, |r| r.0 as f32);
     x[ch::STATION] = road.map_or(f32::NAN, |r| r.1 as f32);
     x[ch::OFFSET] = road.map_or(f32::NAN, |r| r.2 as f32);
@@ -371,14 +375,14 @@ fn record_and_replay(
             rw.scene = sim.0.scene;
             rw.ring.clear();
         }
-        if sim.0.car_gen != rw.last_car {
+        if sim.0.cars[0].car_gen != rw.last_car {
             // Another car: the old replay would show the wrong one.
-            rw.last_car = sim.0.car_gen;
-            rw.front_drive = sim.0.car.params().drive.driven_axle == 0;
+            rw.last_car = sim.0.cars[0].car_gen;
+            rw.front_drive = sim.0.cars[0].car.params().drive.driven_axle == 0;
             rw.ring.clear();
         }
-        if sim.0.resets != rw.last_resets {
-            rw.last_resets = sim.0.resets;
+        if sim.0.cars[0].resets != rw.last_resets {
+            rw.last_resets = sim.0.cars[0].resets;
             rw.ring.mark_gap();
         }
         let t = sim.0.ticks as f64 * crate::sim::DT;

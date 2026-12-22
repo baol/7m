@@ -790,7 +790,7 @@ mod tests {
         let w = Arc::new(World::open(&dir, None).unwrap());
         let mut sim = world_sim(&w);
         let at = format!("{},{},90,free", there[0], there[1]);
-        let what = sim.set_start(&at).unwrap();
+        let what = sim.set_start(0, &at).unwrap();
         assert!(what.contains("once the ground"), "{what}");
         assert!(!w.terrain.has(tiles[1]));
         let raw = crate::shaping::RawInput::default();
@@ -804,19 +804,19 @@ mod tests {
         }
         std::fs::remove_dir_all(&dir).ok();
         assert!(sim.world_place.is_none() && !sim.world_hold, "still waiting after 5 s");
-        let cg = sim.car.cg_position();
+        let cg = sim.cars[0].car.cg_position();
         assert!((cg.x - there[0]).hypot(cg.z - there[1]) < 1.0, "the car at ({:.1}, {:.1}), not at {there:?}", cg.x, cg.z);
         assert!(cg.y > 37.0 && cg.y < 39.0, "the car's centre of mass {:.2} m up, on ground at 37 m", cg.y);
         // (one second on: it rests on that ground)
         for _ in 0..60 {
             sim.advance(1.0 / 60.0, &raw);
         }
-        let y = sim.car.cg_position().y;
+        let y = sim.cars[0].car.cg_position().y;
         assert!((y - cg.y).abs() < 0.2, "after a second {y:.2} m, from {:.2} m ({held} frames held)", cg.y);
         // The restart key: the same place (its ground now in memory), at once.
-        sim.reset_to_start();
+        sim.reset_to_start(0);
         assert!(sim.world_place.is_none());
-        let q = sim.car.cg_position();
+        let q = sim.cars[0].car.cg_position();
         assert!((q.x - there[0]).hypot(q.z - there[1]) < 1.0);
     }
 
@@ -827,8 +827,8 @@ mod tests {
         sim.terrain = w.terrain.clone();
         sim.scene = crate::scene::SceneId::World;
         sim.world = Some(w.clone());
-        sim.car.set_terrain(sim.terrain.clone());
-        sim.reset_to_start();
+        sim.cars[0].car.set_terrain(sim.terrain.clone());
+        sim.reset_to_start(0);
         sim
     }
 
@@ -854,10 +854,10 @@ mod tests {
         far_world(&dir, Some(37.0), false);
         let w = Arc::new(World::open(&dir, None).unwrap());
         let mut sim = world_sim(&w);
-        let before = sim.car.cg_position();
+        let before = sim.cars[0].car.cg_position();
         let mut said = Vec::new();
         for at in ["-9000,-1000,0,free", "-9000,-1000"] {
-            let e = match sim.place(at) {
+            let e = match sim.place(0, at) {
                 // (refused at once, or once what is round it is known)
                 Err(e) => e,
                 Ok(what) => {
@@ -868,12 +868,12 @@ mod tests {
             };
             said.push(e);
         }
-        let q = sim.car.cg_position();
+        let q = sim.cars[0].car.cg_position();
         // The seabed: a brick, under the area's sea (its ground at 37 m, the sea put at 40).
         let mut wet = World::open(&dir, None).unwrap();
         wet.directory.sea_level = 40.0;
         let mut wet_sim = world_sim(&Arc::new(wet));
-        let e = match wet_sim.place("0,0,0,free") {
+        let e = match wet_sim.place(0, "0,0,0,free") {
             Err(e) => e,
             Ok(what) => {
                 wait_for_place(&mut wet_sim);
@@ -909,10 +909,10 @@ mod tests {
         assert!(gap > HOLD_REACH && gap < crate::globe_jump::ROAD_REACH, "{gap}");
         let mut sim = world_sim(&w);
         sim.world_give_up = 0.5;
-        let what = sim.set_start(&format!("{},{}", p[0], p[1])).unwrap();
+        let what = sim.set_start(0, &format!("{},{}", p[0], p[1])).unwrap();
         assert!(what.contains("once the ground"), "{what}");
         let notes = wait_for_place(&mut sim);
-        let q = sim.car.cg_position();
+        let q = sim.cars[0].car.cg_position();
         std::fs::remove_dir_all(&dir).ok();
         assert!(sim.world_place.is_none() && !sim.world_hold, "still waiting after 5 s");
         assert!(notes.iter().any(|n| n.contains("no answer (scripted)")), "no note of the broken brick: {notes:?}");
@@ -930,9 +930,11 @@ mod tests {
         let w = Arc::new(World::open(&dir, None).unwrap());
         let mut sim = world_sim(&w);
         sim.layout.starts.push(("home".into(), [0.0, 0.0], 0.0));
-        let what = sim.place(&format!("{},{},0,free", there[0], there[1])).unwrap();
+        let what = sim
+            .place(0, &format!("{},{},0,free", there[0], there[1]))
+            .unwrap();
         assert!(what.contains("once the ground"), "{what}");
-        assert_eq!(sim.place("home").unwrap(), "home");
+        assert_eq!(sim.place(0, "home").unwrap(), "home");
         assert!(sim.world_place.as_ref().is_none_or(|w| w.0.starts_with("0.000,0.000,")), "{:?}", sim.world_place);
         let raw = crate::shaping::RawInput::default();
         // (long enough for the far end's ground to be read, were it still asked for)
@@ -940,7 +942,7 @@ mod tests {
             sim.advance(1.0 / 60.0, &raw);
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
-        let q = sim.car.cg_position();
+        let q = sim.cars[0].car.cg_position();
         std::fs::remove_dir_all(&dir).ok();
         assert!(q.x.hypot(q.z) < 2.0 && q.y > 37.0 && q.y < 39.0, "the car at ({:.0}, {:.1}, {:.0}), not at the named start on 37 m ground", q.x, q.y, q.z);
     }

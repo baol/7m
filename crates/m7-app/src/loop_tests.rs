@@ -12,9 +12,9 @@ use m7_physics::nalgebra::Point3;
 
 pub(crate) fn sim_for(kind: CarKind, lever: bool) -> Sim {
     let mut sim = Sim::new();
-    sim.set_car(kind);
+    sim.set_car(0, kind);
     if lever {
-        sim.toggle_transfer();
+        sim.cars[0].toggle_transfer();
     }
     sim
 }
@@ -27,7 +27,7 @@ pub(crate) fn settle(sim: &mut Sim) {
 
 /// Steering towards a world point (as the training tests' driver).
 pub(crate) fn steer_to(sim: &Sim, target: [f64; 2]) -> f64 {
-    let l = sim
+    let l = sim.cars[0]
         .car
         .chassis_pose()
         .inverse_transform_point(&Point3::new(target[0], 0.0, target[1]));
@@ -41,15 +41,15 @@ pub(crate) fn steer_to(sim: &Sim, target: [f64; 2]) -> f64 {
 /// from the bus, whose inner rear wheel spun its tail wide round the carousel at the
 /// training tests' driver's 25 %), braking when too fast. State: (integral, feather).
 pub(crate) fn drive(sim: &Sim, aim: [f64; 2], target: f64, st: &mut (f64, f64)) -> RawInput {
-    let v = sim.car.telemetry().speed.max(0.0);
-    let p = sim.car.params();
+    let v = sim.cars[0].car.telemetry().speed.max(0.0);
+    let p = sim.cars[0].car.params();
     let r = [
         p.tyre_front.radius,
         p.tyre_front.radius,
         p.tyre_rear.radius,
         p.tyre_rear.radius,
     ];
-    let w = sim.car.telemetry().wheels;
+    let w = sim.cars[0].car.telemetry().wheels;
     let rim = (0..4)
         .map(|k| w[k].spin_speed * r[k])
         .fold(f64::MIN, f64::max);
@@ -71,7 +71,7 @@ pub(crate) fn drive(sim: &Sim, aim: [f64; 2], target: f64, st: &mut (f64, f64)) 
 }
 
 pub(crate) fn pos(sim: &Sim) -> [f64; 2] {
-    let c = sim.car.cg_position();
+    let c = sim.cars[0].car.cg_position();
     [c.x, c.z]
 }
 
@@ -183,7 +183,7 @@ pub fn drive_lap(sim: Sim, plan: &[([f64; 2], f64)]) -> Lap {
 /// As `drive_lap`, with the times [s] the car passed the plan's points `marks` at.
 pub fn drive_plan(mut sim: Sim, plan: &[([f64; 2], f64)], marks: &[usize]) -> Lap {
     let s0 = &Circuit::shared().stations[0];
-    sim.teleport(s0.start, s0.yaw);
+    sim.teleport(0, s0.start, s0.yaw);
     settle(&mut sim);
     drive_on(&mut sim, &mut Runs::for_tests(), plan, 0, None, marks)
 }
@@ -205,11 +205,11 @@ pub fn drive_on(
     if from == 0 {
         crate::course_run::arm_here(r, sim);
     }
-    let limiter = sim.car.params().engine.limiter_rpm;
+    let limiter = sim.cars[0].car.params().engine.limiter_rpm;
     let mut st = (0.0, 1.0);
     let (mut i, mut best, mut since) = (from, from, 0.0);
     let mut last_shift = 0u64;
-    let dog = sim.kind == CarKind::CityCar;
+    let dog = sim.cars[0].kind == CarKind::CityCar;
     let mut lap = Lap {
         slowest: f64::MAX,
         marks: vec![None; marks.len()],
@@ -238,7 +238,7 @@ pub fn drive_on(
         } else {
             since += DT;
         }
-        let tl = sim.car.telemetry().clone();
+        let tl = sim.cars[0].car.telemetry().clone();
         let along = c.geo.ways[0].along(q) as usize;
         for (k, &m) in marks.iter().enumerate() {
             if i >= m && lap.marks[k].is_none() {
@@ -325,7 +325,7 @@ pub fn drive_on(
             None
         };
         if let Some(up) = want {
-            sim.queue_shift(up);
+            sim.cars[0].queue_shift(up);
             last_shift = sim.ticks;
         }
         let raw = drive(sim, aim, plan[i].1, &mut st);
@@ -350,7 +350,7 @@ pub fn drive_on(
             }
         }
         sim.tick(&raw);
-        assert!(sim.fault.is_none(), "{:?}", sim.fault);
+        assert!(sim.cars[0].fault.is_none(), "{:?}", sim.cars[0].fault);
         step(r, sim, false);
     }
     lap
@@ -358,9 +358,9 @@ pub fn drive_on(
 
 /// The cup hatchback on road tyres (its other set; slicks are its default).
 pub(crate) fn on_road_tyres(sim: &mut Sim) {
-    let mut p = sim.car.params().clone();
-    (sim.kind.def().tyre_sets.as_ref().unwrap().fit)(&mut p, 1);
-    sim.apply_params(p).unwrap();
+    let mut p = sim.cars[0].car.params().clone();
+    (sim.cars[0].kind.def().tyre_sets.as_ref().unwrap().fit)(&mut p, 1);
+    sim.cars[0].apply_params(p).unwrap();
 }
 
 /// (name, car, the 4x4's lever in, road tyres)

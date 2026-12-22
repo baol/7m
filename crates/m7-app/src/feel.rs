@@ -264,7 +264,7 @@ mod tests {
             // Well into the strip, not at its start point on the yard.
             let p = area.piece(key).unwrap();
             let x = crate::training::WALL_X - p.start_u - 12.0;
-            sim.teleport([x, p.centre_z], std::f64::consts::PI);
+            sim.teleport(0, [x, p.centre_z], std::f64::consts::PI);
             // (On the brakes: the ramps.)
             let hold = crate::shaping::RawInput {
                 brake: 1.0,
@@ -274,7 +274,7 @@ mod tests {
             for _ in 0..1500 {
                 sim.tick(&hold);
             }
-            let t = sim.car.telemetry();
+            let t = sim.cars[0].car.telemetry();
             for (i, w) in t.wheels.iter().enumerate() {
                 let f = at(&sim, w.contact.x, w.contact.z, w.contact.y);
                 assert_eq!(f, want, "{key}: wheel {i} at {:?}", w.contact);
@@ -290,8 +290,8 @@ mod tests {
         }
         // The yard before the strips, and the lot inside the wall.
         let (p, yaw) = area.start("offroad").unwrap();
-        sim.teleport(p, yaw);
-        let t = sim.car.telemetry();
+        sim.teleport(0, p, yaw);
+        let t = sim.cars[0].car.telemetry();
         let w = &t.wheels[0];
         assert_eq!(
             at(&sim, w.contact.x, w.contact.z, w.contact.y),

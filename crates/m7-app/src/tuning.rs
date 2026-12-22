@@ -1102,8 +1102,8 @@ mod tests {
                     validate(&p).unwrap();
                     // Applied to a running car without rebuilding it.
                     let mut sim = crate::sim::Sim::new();
-                    sim.set_car(CarKind::CityCar);
-                    assert!(sim.apply_params(p).unwrap(), "tyres swap in place");
+                    sim.set_car(0, CarKind::CityCar);
+                    assert!(sim.cars[0].apply_params(p).unwrap(), "tyres swap in place");
                 }
             }
         }

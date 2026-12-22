@@ -127,7 +127,7 @@ fn place_blob(
     let mut p = [None; 4];
     for (w, g) in &wheels {
         if w.0 < 4 {
-            let r = sim.0.car.params().tyre(w.0 / 2).radius as f32;
+            let r = sim.0.cars[0].car.params().tyre(w.0 / 2).radius as f32;
             p[w.0] = Some(g.translation - Vec3::Y * r);
         }
     }
@@ -386,7 +386,7 @@ struct CarAssets {
     strain: Vec<f64>,
     links: Vec<(Point3<f64>, Point3<f64>)>,
     applied_mode: Option<BodyMode>,
-    /// The car drawn (`Sim::car_gen`).
+    /// The car drawn (`SimCar::car_gen`).
     car_gen: u32,
     /// The roadster's link rods have their own sizes by index; other cars' are all alike.
     roadster: bool,
@@ -739,7 +739,7 @@ fn spawn_kind(
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
 ) {
-    match sim.kind.def().body {
+    match sim.cars[0].kind.def().body {
         Body::Own(spawn) => spawn(commands, sim, meshes, materials),
         Body::Vehicle(kind, cabin) => spawn_prop_car(
             commands,
@@ -748,7 +748,7 @@ fn spawn_kind(
             materials,
             kind,
             cabin,
-            sim.kind.paint(),
+            sim.cars[0].kind.paint(),
         ),
     }
 }
@@ -762,9 +762,12 @@ fn respawn_car(
     mut materials: ResMut<Assets<StandardMaterial>>,
     q: Query<Entity, With<CarVisual>>,
 ) {
-    let repainted = sim.0.kind.prop().is_some_and(|(_, colour)| colour != assets.paint);
+    let repainted = sim.0.cars[0]
+        .kind
+        .prop()
+        .is_some_and(|(_, colour)| colour != assets.paint);
     let retyred = drawn_tyre(&sim.0).is_some_and(|(r, _)| r != assets.wheel_r);
-    if assets.car_gen == sim.0.car_gen && !repainted && !retyred {
+    if assets.car_gen == sim.0.cars[0].car_gen && !repainted && !retyred {
         return;
     }
     for e in &q {
@@ -780,7 +783,7 @@ pub fn spawn_roadster(
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
 ) {
-    let car = &sim.car;
+    let car = &sim.cars[0].car;
     let pose = car.chassis_pose();
     // Rear wheel centres in the chassis frame at design.
     let rear: [Vec3; 2] = [2, 3].map(|i| {
@@ -933,7 +936,7 @@ pub fn spawn_roadster(
         strain: Vec::new(),
         links: Vec::new(),
         applied_mode: None,
-        car_gen: sim.car_gen,
+        car_gen: sim.cars[0].car_gen,
         roadster: true,
         glass: ROADSTER_GLASS,
         frame_built: None,
@@ -954,7 +957,7 @@ fn spawn_prop_car(
     colour: usize,
 ) {
     use crate::vehicles;
-    let car = &sim.car;
+    let car = &sim.cars[0].car;
     let pose = car.chassis_pose();
     let sp = vehicles::spec(kind);
     // The model's frame (ground, footprint centre) in the chassis frame: its wheel centres
@@ -1133,7 +1136,7 @@ fn spawn_prop_car(
         strain: Vec::new(),
         links,
         applied_mode: None,
-        car_gen: sim.car_gen,
+        car_gen: sim.cars[0].car_gen,
         roadster: false,
         glass: glass_tint,
         frame_built: None,
@@ -1221,7 +1224,11 @@ fn spawn_hatchback_cabin(p: &mut ChildSpawnerCommands, parts: CabinParts) {
 /// (`cars::CarDef::drawn_tyre`: the cup hatchback's slick or road set); None for the
 /// other cars (their vehicle model's wheels are the physics' size).
 fn drawn_tyre(sim: &Sim) -> Option<(f32, f32)> {
-    sim.kind.def().drawn_tyre.map(|f| f(sim.car.params()))
+    sim.cars[0]
+        .kind
+        .def()
+        .drawn_tyre
+        .map(|f| f(sim.cars[0].car.params()))
 }
 
 /// Where the hatchback's steering wheel sits in its model's frame (ground, footprint
@@ -1486,7 +1493,7 @@ pub fn frame_mesh(
     nodes: &mut Vec<Point3<f64>>,
     strain: &mut Vec<f64>,
 ) -> Mesh {
-    let car = &sim.car;
+    let car = &sim.cars[0].car;
     car.deformed_nodes(exaggeration, nodes);
     car.tube_strain(strain);
     let mut b = MeshBuilder::new();
@@ -1576,7 +1583,7 @@ fn update_car(
     >,
     rewind: Res<crate::telemetry::Rewind>,
 ) {
-    let car = &sim.0.car;
+    let car = &sim.0.cars[0].car;
     // While replaying, the recorded snapshot at the cursor; else the live car.
     let replay = rewind.shown();
     let (root_t, wheel_t): (Transform, [Transform; 4]) = match replay {
@@ -1633,9 +1640,9 @@ fn update_car(
         // lock to lock (the replay: the recorded steering input).
         let frac = match replay {
             Some(v) => v.ch[crate::rewind::ch::STEER] as f64,
-            None => sim.0.controls.steer,
+            None => sim.0.cars[0].controls.steer,
         };
-        let turn = sim.0.kind.wheel_turn_deg(car.params()) * 0.5;
+        let turn = sim.0.cars[0].kind.wheel_turn_deg(car.params()) * 0.5;
         // (Steering right turns the rim clockwise as the driver sees it: negative about the
         // column's axis, which points at the driver.)
         let ang = -(frac.clamp(-1.0, 1.0) * turn).to_radians() as f32;
@@ -1725,9 +1732,9 @@ fn update_cabin(
             v.ch[crate::rewind::ch::RPM],
         ),
         None => (
-            (sim.0.car.telemetry().speed * 3.6) as f32,
-            sim.0.car.gearbox().gear,
-            sim.0.car.telemetry().rpm as f32,
+            (sim.0.cars[0].car.telemetry().speed * 3.6) as f32,
+            sim.0.cars[0].car.gearbox().gear,
+            sim.0.cars[0].car.telemetry().rpm as f32,
         ),
     };
     for (n, mut t) in &mut q_needle {
@@ -1766,7 +1773,7 @@ fn update_dials(
     let (kmh, rpm) = match rewind.shown() {
         Some(v) => (v.ch[crate::rewind::ch::SPEED], v.ch[crate::rewind::ch::RPM]),
         None => {
-            let t = sim.0.car.telemetry();
+            let t = sim.0.cars[0].car.telemetry();
             ((t.speed * 3.6) as f32, t.rpm as f32)
         }
     };
@@ -1928,7 +1935,7 @@ mod tests {
             .add_systems(Startup, spawn_car)
             .add_systems(Update, (respawn_car, update_car, update_cabin, update_dials, update_sunroof, apply_body_mode).chain());
         let mut sim = Sim::new();
-        sim.set_car(kind);
+        sim.set_car(0, kind);
         app.insert_resource(SimRes(sim));
         app.update();
         app
@@ -1974,13 +1981,16 @@ mod tests {
             {
                 let mut sim = app.world_mut().resource_mut::<SimRes>();
                 if frame == 60 {
-                    sim.0.toggle_transfer();
+                    sim.0.cars[0].toggle_transfer();
                 }
                 if frame == 240 {
-                    sim.0.toggle_transfer();
+                    sim.0.cars[0].toggle_transfer();
                 }
-                if frame % 50 == 0 && sim.0.car.telemetry().gear == 1 && sim.0.car.telemetry().rpm > 4500.0 {
-                    sim.0.queue_shift(true);
+                if frame % 50 == 0
+                    && sim.0.cars[0].car.telemetry().gear == 1
+                    && sim.0.cars[0].car.telemetry().rpm > 4500.0
+                {
+                    sim.0.cars[0].queue_shift(true);
                 }
                 for _ in 0..17 {
                     sim.0.tick(&raw);
@@ -1989,17 +1999,18 @@ mod tests {
             app.update();
             let w = app.world_mut();
             let sim = &w.resource::<SimRes>().0;
-            assert_eq!(sim.faults, 0, "{:?}", sim.fault_message());
-            assert!(sim.car_is_finite());
-            let want: [Transform; 4] = std::array::from_fn(|i| iso_to_transform(&sim.car.wheel_pose(i)));
-            let chassis = iso_to_transform(&sim.car.chassis_pose());
+            assert_eq!(sim.cars[0].faults, 0, "{:?}", sim.cars[0].fault_message());
+            assert!(sim.cars[0].car_is_finite());
+            let want: [Transform; 4] =
+                std::array::from_fn(|i| iso_to_transform(&sim.cars[0].car.wheel_pose(i)));
+            let chassis = iso_to_transform(&sim.cars[0].car.chassis_pose());
             // Front left wheel's heading against the chassis' (steer).
             let yaw = |q: Quat| {
                 let f = q * Vec3::X;
                 f.z.atan2(f.x) as f64
             };
             max_steer = max_steer.max((yaw(want[0].rotation) - yaw(chassis.rotation)).abs());
-            moved = sim.car.telemetry().speed.max(moved);
+            moved = sim.cars[0].car.telemetry().speed.max(moved);
             let mut q = w.query::<(&WheelVis, &Transform)>();
             for (wv, t) in q.iter(w) {
                 assert!(close(t, &want[wv.0]), "frame {frame}: wheel {} at {:?}, physics {:?}", wv.0, t, want[wv.0]);
@@ -2017,7 +2028,10 @@ mod tests {
         assert!(moved > 8.0, "the car hardly moved ({moved:.1} m/s)");
         assert!(max_steer > 0.1, "the front wheels hardly steered");
         // Another car: the drawn one is replaced.
-        app.world_mut().resource_mut::<SimRes>().0.set_car(CarKind::Roadster);
+        app.world_mut()
+            .resource_mut::<SimRes>()
+            .0
+            .set_car(0, CarKind::Roadster);
         app.update();
         app.update();
         assert_eq!(count(&mut app), (4, 0, 2, 0, 0));
@@ -2098,12 +2112,15 @@ mod tests {
         let mut app = new();
         assert_eq!(state(&mut app), (1.0, false, open_n, [1, 0, 0, 3]));
         // Another car has no roof to open; back in the city car it is still open.
-        app.world_mut().resource_mut::<SimRes>().0.set_car(CarKind::Hatchback4x4);
+        app.world_mut()
+            .resource_mut::<SimRes>()
+            .0
+            .set_car(0, CarKind::Hatchback4x4);
         app.update();
         app.update();
         assert!(app.world_mut().query::<&Sunroof>().iter(app.world()).next().is_none());
         assert!(app.world_mut().query::<&RoofPart>().iter(app.world()).next().is_none());
-        app.world_mut().resource_mut::<SimRes>().0.set_car(CarKind::CityCar);
+        app.world_mut().resource_mut::<SimRes>().0.set_car(0, CarKind::CityCar);
         app.update();
         app.update();
         assert_eq!(state(&mut app), (1.0, false, open_n, [1, 0, 0, 3]));
@@ -2167,8 +2184,10 @@ mod tests {
             };
             {
                 let mut sim = app.world_mut().resource_mut::<SimRes>();
-                if sim.0.car.telemetry().gear == 1 && sim.0.car.telemetry().rpm > 4300.0 {
-                    sim.0.queue_shift(true);
+                if sim.0.cars[0].car.telemetry().gear == 1
+                    && sim.0.cars[0].car.telemetry().rpm > 4300.0
+                {
+                    sim.0.cars[0].queue_shift(true);
                 }
                 for _ in 0..17 {
                     sim.0.tick(&raw);
@@ -2177,13 +2196,14 @@ mod tests {
             app.update();
             let w = app.world_mut();
             let sim = &w.resource::<SimRes>().0;
-            assert_eq!(sim.faults, 0, "{:?}", sim.fault_message());
-            assert!(sim.car_is_finite());
-            let tl = *sim.car.telemetry();
-            let gear = sim.car.gearbox().gear;
-            let steer = sim.controls.steer;
-            let want: [Transform; 4] = std::array::from_fn(|i| iso_to_transform(&sim.car.wheel_pose(i)));
-            let chassis = iso_to_transform(&sim.car.chassis_pose());
+            assert_eq!(sim.cars[0].faults, 0, "{:?}", sim.cars[0].fault_message());
+            assert!(sim.cars[0].car_is_finite());
+            let tl = *sim.cars[0].car.telemetry();
+            let gear = sim.cars[0].car.gearbox().gear;
+            let steer = sim.cars[0].controls.steer;
+            let want: [Transform; 4] =
+                std::array::from_fn(|i| iso_to_transform(&sim.cars[0].car.wheel_pose(i)));
+            let chassis = iso_to_transform(&sim.cars[0].car.chassis_pose());
             let yaw = |q: Quat| {
                 let f = q * Vec3::X;
                 f.z.atan2(f.x) as f64
@@ -2272,7 +2292,10 @@ mod tests {
             crate::cars::set_city_paint(was);
         }
         // Another car: no cabin parts left behind.
-        app.world_mut().resource_mut::<SimRes>().0.set_car(CarKind::Hatchback4x4);
+        app.world_mut()
+            .resource_mut::<SimRes>()
+            .0
+            .set_car(0, CarKind::Hatchback4x4);
         app.update();
         app.update();
         assert_eq!(count(&mut app), (4, 1, 1, 0, 0));
@@ -2311,8 +2334,8 @@ mod tests {
             let off = sw.centre - cc::wheel_place().0;
             // (The model's frame on the physics' wheel centres, as the sim has them.)
             let sim = &w.resource::<SimRes>().0;
-            let pose = sim.car.chassis_pose();
-            let phys = (0..4).map(|i| p3(&pose.inverse_transform_point(&Point3::from(sim.car.wheel_pose(i).translation.vector)))).sum::<Vec3>() / 4.0;
+            let pose = sim.cars[0].car.chassis_pose();
+            let phys = (0..4).map(|i| p3(&pose.inverse_transform_point(&Point3::from(sim.cars[0].car.wheel_pose(i).translation.vector)))).sum::<Vec3>() / 4.0;
             let model = crate::vehicles::spec(crate::vehicles::VehicleKind::CupHatchback).wheel_centres().iter().sum::<Vec3>() / 4.0;
             let want = phys - model;
             let o = cc::model_offset();
@@ -2327,7 +2350,7 @@ mod tests {
             let t = frame as f64 / 60.0;
             {
                 let mut sim = app.world_mut().resource_mut::<SimRes>();
-                let tl = *sim.0.car.telemetry();
+                let tl = *sim.0.cars[0].car.telemetry();
                 // Up through three gears, slow to 50 km/h, then a hard half turn on the
                 // lot (held at 50 km/h: about 30 m across, clear of its poles and edges),
                 // and a stop.
@@ -2341,7 +2364,7 @@ mod tests {
                     ..Default::default()
                 };
                 if (1..3).contains(&tl.gear) && tl.rpm > 6800.0 && t < 7.2 {
-                    sim.0.queue_shift(true);
+                    sim.0.cars[0].queue_shift(true);
                 }
                 for _ in 0..17 {
                     sim.0.tick(&raw);
@@ -2350,17 +2373,21 @@ mod tests {
             app.update();
             let w = app.world_mut();
             let sim = &w.resource::<SimRes>().0;
-            assert_eq!(sim.faults, 0, "{:?}", sim.fault_message());
-            assert!(sim.car_is_finite());
-            let tl = *sim.car.telemetry();
+            assert_eq!(sim.cars[0].faults, 0, "{:?}", sim.cars[0].fault_message());
+            assert!(sim.cars[0].car_is_finite());
+            let tl = *sim.cars[0].car.telemetry();
             if gears.last() != Some(&tl.gear) {
                 gears.push(tl.gear);
             }
-            let want: [Transform; 4] = std::array::from_fn(|i| iso_to_transform(&sim.car.wheel_pose(i)));
-            let chassis = iso_to_transform(&sim.car.chassis_pose());
-            let steer = sim.controls.steer;
+            let want: [Transform; 4] =
+                std::array::from_fn(|i| iso_to_transform(&sim.cars[0].car.wheel_pose(i)));
+            let chassis = iso_to_transform(&sim.cars[0].car.chassis_pose());
+            let steer = sim.cars[0].controls.steer;
             // How far each tyre's bottom is off the (level) lot.
-            let r = [sim.car.params().tyre_front.radius, sim.car.params().tyre_rear.radius];
+            let r = [
+                sim.cars[0].car.params().tyre_front.radius,
+                sim.cars[0].car.params().tyre_rear.radius,
+            ];
             let off: [f64; 4] = std::array::from_fn(|i| want[i].translation.y as f64 - r[i / 2]);
             let mut q = w.query_filtered::<&Transform, With<CarRoot>>();
             let root = *q.single(w).unwrap();
@@ -2434,11 +2461,11 @@ mod tests {
             let sw = q.single(w).unwrap();
             let off = sw.centre - bc::wheel_place().0;
             let sim = &w.resource::<SimRes>().0;
-            let pose = sim.car.chassis_pose();
+            let pose = sim.cars[0].car.chassis_pose();
             let phys = (0..4)
                 .map(|i| {
                     p3(&pose.inverse_transform_point(&Point3::from(
-                        sim.car.wheel_pose(i).translation.vector,
+                        sim.cars[0].car.wheel_pose(i).translation.vector,
                     )))
                 })
                 .sum::<Vec3>()
@@ -2460,7 +2487,7 @@ mod tests {
             );
             let ground = pose.translation.vector.y as f32 + o[1];
             let mut links = Vec::new();
-            sim.car.links(&mut links);
+            sim.cars[0].car.links(&mut links);
             println!(
                 "bus: model offset {o:?}, the model's ground {:.1} mm over the lot, {} links",
                 ground * 1000.0,
@@ -2479,7 +2506,7 @@ mod tests {
             let t = frame as f64 / 60.0;
             {
                 let mut sim = app.world_mut().resource_mut::<SimRes>();
-                let tl = *sim.0.car.telemetry();
+                let tl = *sim.0.cars[0].car.telemetry();
                 // Up through three gears, slow to 30 km/h, a half turn held at that speed
                 // (about 0.3 g), and a stop.
                 let hold = (0.3 + 0.5 * (30.0 / 3.6 - tl.speed)).clamp(0.0, 1.0);
@@ -2502,7 +2529,7 @@ mod tests {
                     ..Default::default()
                 };
                 if (1..3).contains(&tl.gear) && tl.rpm > 3600.0 && t < 9.0 {
-                    sim.0.queue_shift(true);
+                    sim.0.cars[0].queue_shift(true);
                 }
                 for _ in 0..17 {
                     sim.0.tick(&raw);
@@ -2511,16 +2538,16 @@ mod tests {
             app.update();
             let w = app.world_mut();
             let sim = &w.resource::<SimRes>().0;
-            assert_eq!(sim.faults, 0, "{:?}", sim.fault_message());
-            assert!(sim.car_is_finite());
-            let tl = *sim.car.telemetry();
+            assert_eq!(sim.cars[0].faults, 0, "{:?}", sim.cars[0].fault_message());
+            assert!(sim.cars[0].car_is_finite());
+            let tl = *sim.cars[0].car.telemetry();
             if gears.last() != Some(&tl.gear) {
                 gears.push(tl.gear);
             }
             let want: [Transform; 4] =
-                std::array::from_fn(|i| iso_to_transform(&sim.car.wheel_pose(i)));
-            let chassis = iso_to_transform(&sim.car.chassis_pose());
-            let steer = sim.controls.steer;
+                std::array::from_fn(|i| iso_to_transform(&sim.cars[0].car.wheel_pose(i)));
+            let chassis = iso_to_transform(&sim.cars[0].car.chassis_pose());
+            let steer = sim.cars[0].controls.steer;
             let mut q = w.query_filtered::<&Transform, With<CarRoot>>();
             let root = *q.single(w).unwrap();
             assert!(close(&root, &chassis));
@@ -2612,8 +2639,8 @@ mod tests {
             let sw = q.single(w).unwrap();
             let off = sw.centre - sc::wheel_place().0;
             let sim = &w.resource::<SimRes>().0;
-            let pose = sim.car.chassis_pose();
-            let phys = (0..4).map(|i| p3(&pose.inverse_transform_point(&Point3::from(sim.car.wheel_pose(i).translation.vector)))).sum::<Vec3>() / 4.0;
+            let pose = sim.cars[0].car.chassis_pose();
+            let phys = (0..4).map(|i| p3(&pose.inverse_transform_point(&Point3::from(sim.cars[0].car.wheel_pose(i).translation.vector)))).sum::<Vec3>() / 4.0;
             let model = crate::vehicles::spec(crate::vehicles::VehicleKind::Saloon).wheel_centres().iter().sum::<Vec3>() / 4.0;
             let want = phys - model;
             let o = sc::model_offset();
@@ -2632,7 +2659,7 @@ mod tests {
             // only links from pickups high in the wings (over 0.8 m, ahead of the
             // cabin), one a side.
             let mut links = Vec::new();
-            sim.car.links(&mut links);
+            sim.cars[0].car.links(&mut links);
             let ends = |k: usize| {
                 let (a, b) = links[k];
                 [a, b].map(|p| pose.inverse_transform_point(&p))
@@ -2649,7 +2676,7 @@ mod tests {
             let t = frame as f64 / 60.0;
             {
                 let mut sim = app.world_mut().resource_mut::<SimRes>();
-                let tl = *sim.0.car.telemetry();
+                let tl = *sim.0.cars[0].car.telemetry();
                 // Up through three gears, slow to 45 km/h, a hard half turn held at that
                 // speed, and a stop.
                 let hold = (0.3 + 0.5 * (45.0 / 3.6 - tl.speed)).clamp(0.0, 1.0);
@@ -2662,7 +2689,7 @@ mod tests {
                     ..Default::default()
                 };
                 if (1..3).contains(&tl.gear) && tl.rpm > 5400.0 && t < 9.0 {
-                    sim.0.queue_shift(true);
+                    sim.0.cars[0].queue_shift(true);
                 }
                 for _ in 0..17 {
                     sim.0.tick(&raw);
@@ -2671,15 +2698,16 @@ mod tests {
             app.update();
             let w = app.world_mut();
             let sim = &w.resource::<SimRes>().0;
-            assert_eq!(sim.faults, 0, "{:?}", sim.fault_message());
-            assert!(sim.car_is_finite());
-            let tl = *sim.car.telemetry();
+            assert_eq!(sim.cars[0].faults, 0, "{:?}", sim.cars[0].fault_message());
+            assert!(sim.cars[0].car_is_finite());
+            let tl = *sim.cars[0].car.telemetry();
             if gears.last() != Some(&tl.gear) {
                 gears.push(tl.gear);
             }
-            let want: [Transform; 4] = std::array::from_fn(|i| iso_to_transform(&sim.car.wheel_pose(i)));
-            let chassis = iso_to_transform(&sim.car.chassis_pose());
-            let steer = sim.controls.steer;
+            let want: [Transform; 4] =
+                std::array::from_fn(|i| iso_to_transform(&sim.cars[0].car.wheel_pose(i)));
+            let chassis = iso_to_transform(&sim.cars[0].car.chassis_pose());
+            let steer = sim.cars[0].controls.steer;
             let mut q = w.query_filtered::<&Transform, With<CarRoot>>();
             let root = *q.single(w).unwrap();
             assert!(close(&root, &chassis));
@@ -2745,10 +2773,10 @@ mod tests {
         let mut app = app(CarKind::CupHatchback);
         {
             let sim = &app.world().resource::<SimRes>().0;
-            let built = format!("{:?}", sim.car.params());
+            let built = format!("{:?}", sim.cars[0].car.params());
             let p = m7_physics::CarParams::cup_hatchback();
             assert_eq!(built, format!("{p:?}"), "the app's cup hatchback is the physics crate's");
-            assert_eq!(crate::tuning::tyres_of(sim.kind, sim.car.params()).map(|t| t.key()), Some("slick"));
+            assert_eq!(crate::tuning::tyres_of(sim.cars[0].kind, sim.cars[0].car.params()).map(|t| t.key()), Some("slick"));
         }
         // Roll (+: right side down) and pitch (+: nose up) of a rotation [deg].
         let rp = |q: Quat| {
@@ -2767,8 +2795,8 @@ mod tests {
                 wc[wv.0] = t.translation;
             }
             let sim = &w.resource::<SimRes>().0;
-            let tl = *sim.car.telemetry();
-            let (pr, pp) = rp(iso_to_transform(&sim.car.chassis_pose()).rotation);
+            let tl = *sim.cars[0].car.telemetry();
+            let (pr, pp) = rp(iso_to_transform(&sim.cars[0].car.chassis_pose()).rotation);
             let (dr, dp) = rp(root.rotation);
             // The wheel centres' lines' lean across the car (+: right side down).
             let right = root.rotation * Vec3::Z;
@@ -2777,7 +2805,7 @@ mod tests {
                 (-(d.y) / d.dot(right).abs().max(1e-3)).atan().to_degrees()
             };
             let wheels = 0.5 * (axle(wc[0], wc[1]) + axle(wc[2], wc[3]));
-            let r = sim.car.params().tyre_rear.radius;
+            let r = sim.cars[0].car.params().tyre_rear.radius;
             let lift = [2usize, 3].map(|i| (wc[i].y as f64 - r) * 1000.0);
             (tl.lat_g, tl.long_g, pr as f64, dr as f64, (dr - wheels) as f64, pp as f64, dp as f64, lift)
         };
@@ -2791,18 +2819,19 @@ mod tests {
             app.update();
         };
         let drive = |sim: &mut Sim, want: f64, c: [f64; 2], radius: f64| {
-            let p = sim.car.chassis_pose().translation.vector;
+            let p = sim.cars[0].car.chassis_pose().translation.vector;
             let th = (p.z - c[1]).atan2(p.x - c[0]);
-            let v = sim.car.telemetry().speed;
+            let v = sim.cars[0].car.telemetry().speed;
             let a = th + (0.6 * v).max(6.0) / radius;
             let target = m7_physics::nalgebra::Point3::new(c[0] + radius * a.cos(), 0.0, c[1] + radius * a.sin());
-            let l = sim.car.chassis_pose().inverse_transform_point(&target);
+            let l = sim.cars[0].car.chassis_pose().inverse_transform_point(&target);
             let d2 = (l.x * l.x + l.z * l.z).max(1.0);
-            let lock = sim.car.info().full_lock_deg.abs().to_radians();
-            let steer = (1.2 * (2.0 * l.z / d2 * sim.car.params().wheelbase).atan() / lock).clamp(-1.0, 1.0);
+            let lock = sim.cars[0].car.info().full_lock_deg.abs().to_radians();
+            let steer = (1.2 * (2.0 * l.z / d2 * sim.cars[0].car.params().wheelbase).atan() / lock)
+                .clamp(-1.0, 1.0);
             let e = want - v;
-            if sim.car.telemetry().gear == 1 && sim.car.telemetry().rpm > 6500.0 {
-                sim.queue_shift(true);
+            if sim.cars[0].car.telemetry().gear == 1 && sim.cars[0].car.telemetry().rpm > 6500.0 {
+                sim.cars[0].queue_shift(true);
             }
             RawInput {
                 steer,
@@ -2817,7 +2846,7 @@ mod tests {
             let w = app.world_mut();
             let mut sim = w.resource_mut::<SimRes>();
             let c = sim.0.layout.circle_centre;
-            sim.0.teleport([c[0] - 8.0, c[1] - 16.0], 0.0);
+            sim.0.teleport(0, [c[0] - 8.0, c[1] - 16.0], 0.0);
             (c, 16.0)
         };
         println!("cup hatchback body roll, as drawn and in the physics (deg; + right side down); 16 m circle, right-hand");
@@ -2850,17 +2879,21 @@ mod tests {
         // open tarmac (the circle it runs clears the lot's kerbs, poles and walls).
         {
             let mut sim = app.world_mut().resource_mut::<SimRes>();
-            sim.0.teleport([-85.0, 26.0], 0.0);
+            sim.0.teleport(0, [-85.0, 26.0], 0.0);
         }
         let mut t = 0.0;
         let mut acc = Vec::new();
         while t < 14.0 {
             let (v, gear, rpm) = {
                 let sim = &app.world().resource::<SimRes>().0;
-                (sim.car.telemetry().speed, sim.car.telemetry().gear, sim.car.telemetry().rpm)
+                (
+                    sim.cars[0].car.telemetry().speed,
+                    sim.cars[0].car.telemetry().gear,
+                    sim.cars[0].car.telemetry().rpm,
+                )
             };
             if gear == 1 && rpm > 6500.0 {
-                app.world_mut().resource_mut::<SimRes>().0.queue_shift(true);
+                app.world_mut().resource_mut::<SimRes>().0.cars[0].queue_shift(true);
             }
             let keys = t > 6.0;
             let raw = RawInput {
@@ -2878,9 +2911,9 @@ mod tests {
             }
             if t > 6.0 && std::env::var_os("M7_TRACE").is_some() && ((t * 60.0) as usize) % 10 == 0 {
                 let sim = &app.world().resource::<SimRes>().0;
-                let p = sim.car.chassis_pose().translation.vector;
-                let tl = sim.car.telemetry();
-                println!("    t {t:.2} at ({:.1}, {:.1}) {:.0} km/h steer {:.3} lat {:.2} g roll {:+.1} underbody {:.0} N fz {:?}", p.x, p.z, tl.speed * 3.6, sim.controls.steer, tl.lat_g, s.2, tl.underbody_force, tl.wheels.map(|w| w.fz.round()));
+                let p = sim.cars[0].car.chassis_pose().translation.vector;
+                let tl = sim.cars[0].car.telemetry();
+                println!("    t {t:.2} at ({:.1}, {:.1}) {:.0} km/h steer {:.3} lat {:.2} g roll {:+.1} underbody {:.0} N fz {:?}", p.x, p.z, tl.speed * 3.6, sim.cars[0].controls.steer, tl.lat_g, s.2, tl.underbody_force, tl.wheels.map(|w| w.fz.round()));
             }
         }
         let gmax = acc.iter().map(|s| s.0.abs()).fold(0.0, f64::max);
@@ -2890,16 +2923,20 @@ mod tests {
         // A stop from 100 km/h.
         {
             let mut sim = app.world_mut().resource_mut::<SimRes>();
-            sim.0.teleport([-90.0, 26.0], 0.0);
+            sim.0.teleport(0, [-90.0, 26.0], 0.0);
         }
         let (mut t, mut braking, mut acc) = (0.0, false, Vec::new());
         while t < 30.0 {
             let (v, gear, rpm) = {
                 let sim = &app.world().resource::<SimRes>().0;
-                (sim.car.telemetry().speed, sim.car.telemetry().gear, sim.car.telemetry().rpm)
+                (
+                    sim.cars[0].car.telemetry().speed,
+                    sim.cars[0].car.telemetry().gear,
+                    sim.cars[0].car.telemetry().rpm,
+                )
             };
             if (1..5).contains(&gear) && rpm > 6800.0 && !braking {
-                app.world_mut().resource_mut::<SimRes>().0.queue_shift(true);
+                app.world_mut().resource_mut::<SimRes>().0.cars[0].queue_shift(true);
             }
             braking |= v > 100.0 / 3.6;
             if braking && v < 0.5 {
@@ -2910,7 +2947,7 @@ mod tests {
                 brake: if braking { 1.0 } else { 0.0 },
                 steer: {
                     let sim = &app.world().resource::<SimRes>().0;
-                    let p = sim.car.chassis_pose().translation.vector;
+                    let p = sim.cars[0].car.chassis_pose().translation.vector;
                     (-(p.z - 26.0) * 0.1).clamp(-0.2, 0.2)
                 },
                 direct_steer: true,

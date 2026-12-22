@@ -1445,7 +1445,7 @@ no solution or its Jacobian is singular, a singular force balance) is refused: t
 stays as it was before it, `Car::fault()` says why and the car stays frozen until it is
 reset. The app then shows "physics fault (...) - press R to reset", logs the last good
 state once to stderr (position, velocity, attitude, wheel travel, contacts, crush) and
-counts it (`Sim::faults`; the selftest and every crash test require 0). This is a safety
+counts it (`SimCar::faults`; the selftest and every crash test require 0). This is a safety
 net: no known case reaches it.
 
 ## Tests

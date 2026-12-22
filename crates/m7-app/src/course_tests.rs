@@ -36,9 +36,9 @@ fn reset(on: bool) -> Frame {
 
 fn sim_for(kind: CarKind, lever: bool) -> Sim {
     let mut sim = Sim::new();
-    sim.set_car(kind);
+    sim.set_car(0, kind);
     if lever {
-        sim.toggle_transfer();
+        sim.cars[0].toggle_transfer();
     }
     sim
 }
@@ -51,7 +51,7 @@ fn settle(sim: &mut Sim) {
 
 /// Steering towards a world point (as the training tests' driver).
 fn steer_to(sim: &Sim, target: [f64; 2]) -> f64 {
-    let l = sim
+    let l = sim.cars[0]
         .car
         .chassis_pose()
         .inverse_transform_point(&Point3::new(target[0], 0.0, target[1]));
@@ -62,15 +62,15 @@ fn steer_to(sim: &Sim, target: [f64; 2]) -> f64 {
 /// rim at most 25 % plus 0.1 m/s ahead of the car, as the training tests' driver), braking
 /// when too fast. State: (integral, feather).
 fn drive(sim: &Sim, aim: [f64; 2], target: f64, st: &mut (f64, f64)) -> RawInput {
-    let v = sim.car.telemetry().speed.max(0.0);
-    let p = sim.car.params();
+    let v = sim.cars[0].car.telemetry().speed.max(0.0);
+    let p = sim.cars[0].car.params();
     let r = [
         p.tyre_front.radius,
         p.tyre_front.radius,
         p.tyre_rear.radius,
         p.tyre_rear.radius,
     ];
-    let w = sim.car.telemetry().wheels;
+    let w = sim.cars[0].car.telemetry().wheels;
     let rim = (0..4)
         .map(|k| w[k].spin_speed * r[k])
         .fold(f64::MIN, f64::max);
@@ -92,7 +92,7 @@ fn drive(sim: &Sim, aim: [f64; 2], target: f64, st: &mut (f64, f64)) -> RawInput
 }
 
 fn pos(sim: &Sim) -> [f64; 2] {
-    let c = sim.car.cg_position();
+    let c = sim.cars[0].car.cg_position();
     [c.x, c.z]
 }
 
@@ -116,7 +116,7 @@ fn follow(sim: &mut Sim, r: &mut Runs, pts: &[[f64; 2]], v: f64, secs: f64) -> b
         }
         let raw = drive(sim, pts[k], v, &mut st);
         sim.tick(&raw);
-        assert!(sim.fault.is_none(), "{:?}", sim.fault);
+        assert!(sim.cars[0].fault.is_none(), "{:?}", sim.cars[0].fault);
         step(r, sim, false);
     }
     k == pts.len()
@@ -146,7 +146,7 @@ fn enter_both(kind: CarKind, lever: bool) -> [Option<(Place, Phase)>; 2] {
     let c = Circuit::new();
     let mut sim = sim_for(kind, lever);
     let mut r = runs();
-    sim.teleport([80.0, -8.0], 0.0);
+    sim.teleport(0, [80.0, -8.0], 0.0);
     settle(&mut sim);
     let s0 = &c.stations[0];
     let mz = 0.5 * (s0.a[1] + s0.b[1]);
@@ -177,7 +177,7 @@ fn enter_both(kind: CarKind, lever: bool) -> [Option<(Place, Phase)>; 2] {
     let mut r = runs();
     let b = y.start_box;
     let xg = 0.5 * (b[0] + b[1]);
-    sim.teleport([xg, 40.0], -std::f64::consts::FRAC_PI_2);
+    sim.teleport(0, [xg, 40.0], -std::f64::consts::FRAC_PI_2);
     settle(&mut sim);
     let inside = 0.5 * (b[2] + b[3]);
     let ok = follow(
@@ -229,7 +229,7 @@ fn braking(kind: CarKind, wet: bool) -> f64 {
     let mut r = runs();
     // East along the pad's centre line (wet), or 40 m south of it (dry), from 45 m west.
     let z = if wet { pc[1] } else { pc[1] + 40.0 };
-    sim.teleport([y.area.bounds[0] + 5.0, z], 0.0);
+    sim.teleport(0, [y.area.bounds[0] + 5.0, z], 0.0);
     settle(&mut sim);
     let mut st = (0.0, 1.0);
     let brake_at = pc[0] - 12.0;
@@ -240,16 +240,16 @@ fn braking(kind: CarKind, wet: bool) -> f64 {
         }
         let raw = drive(&sim, [pos(&sim)[0] + 15.0, z], 12.5, &mut st);
         // Up through the gears (first gear tops out at about 7 m/s in the city car).
-        let tl = sim.car.telemetry();
+        let tl = sim.cars[0].car.telemetry();
         if sim.ticks >= next_shift
             && ((tl.gear == 1 && tl.speed > 6.0) || (tl.gear == 2 && tl.speed > 10.5))
         {
-            sim.queue_shift(true);
+            sim.cars[0].queue_shift(true);
             next_shift = sim.ticks + 1500;
         }
         sim.tick(&raw);
     }
-    let v0 = sim.car.telemetry().speed;
+    let v0 = sim.cars[0].car.telemetry().speed;
     assert!(v0 > 12.0, "{kind:?} reached {v0} m/s");
     let (mut t, mut t14, mut t4) = (0.0, None, None);
     for _ in 0..(10.0 / DT) as usize {
@@ -260,7 +260,7 @@ fn braking(kind: CarKind, wet: bool) -> f64 {
         });
         step(&mut r, &mut sim, false);
         t += DT;
-        let v = sim.car.telemetry().speed;
+        let v = sim.cars[0].car.telemetry().speed;
         if t14.is_none() && v <= 12.0 {
             t14 = Some(t);
         }
@@ -335,7 +335,7 @@ fn step_cost_on_the_courses() {
     for (name, p, yaw, way) in spots {
         let mut sim = sim_for(CarKind::Hatchback4x4, true);
         let mut r = runs();
-        sim.teleport(p, yaw);
+        sim.teleport(0, p, yaw);
         settle(&mut sim);
         let f = [yaw.cos(), -yaw.sin()];
         let mut st = (0.0, 1.0);
@@ -377,9 +377,9 @@ fn step_cost_stuck_in_the_mud() {
     // (The 4x4 with the lever in: the one car that drives all four wheels.)
     let kind = CarKind::Hatchback4x4;
     let mut sim = sim_for(kind, true);
-    sim.teleport(p.p, yaw_of(p.t));
+    sim.teleport(0, p.p, yaw_of(p.t));
     settle(&mut sim);
-    let pr = sim.car.params();
+    let pr = sim.cars[0].car.params();
     let rad = [
         pr.tyre_front.radius,
         pr.tyre_front.radius,
@@ -396,7 +396,7 @@ fn step_cost_stuck_in_the_mud() {
         let t0 = std::time::Instant::now();
         sim.tick(&raw);
         let us = t0.elapsed().as_secs_f64() * 1e6;
-        let tl = sim.car.telemetry();
+        let tl = sim.cars[0].car.telemetry();
         let v = tl.speed.abs();
         let spinning = (0..4).all(|k| (tl.wheels[k].spin_speed * rad[k]).abs() > v + 1.0);
         n += 1;
@@ -436,7 +436,7 @@ fn reset_keeps_another_places_run_ending() {
         .position(|c| c.place == Place::Circuit)
         .unwrap();
     let q = r.courses[kc].spots[r.courses[kc].spots.len() / 3].p;
-    sim.teleport(q, 0.0);
+    sim.teleport(0, q, 0.0);
     settle(&mut sim);
     step(&mut r, &mut sim, false);
     let mut run = crate::courses::Run::new(&r.courses[ky]);
@@ -483,10 +483,10 @@ fn reset_elsewhere() {
         let mut b = Sim::new();
         let mut r = runs();
         for s in [&mut a, &mut b] {
-            s.teleport(p, 0.3);
+            s.teleport(0, p, 0.3);
             settle(s);
         }
-        a.reset_in_place();
+        a.reset_in_place(0);
         step_with(&mut r, &mut b, false, reset(true));
         let (pa, pb) = (pos(&a), pos(&b));
         assert!((pa[0] - pb[0]).hypot(pa[1] - pb[1]) < 1e-9, "{p:?}");
@@ -498,7 +498,7 @@ fn reset_elsewhere() {
     let mut sim = sim_for(CarKind::CityCar, false);
     let mut r = runs();
     let q = course.spots[course.spots.len() / 2].p;
-    sim.teleport([q[0] + 2.0, q[1] + 1.0], 1.0);
+    sim.teleport(0, [q[0] + 2.0, q[1] + 1.0], 1.0);
     settle(&mut sim);
     step(&mut r, &mut sim, false);
     step_with(&mut r, &mut sim, false, reset(true));
@@ -509,7 +509,7 @@ fn reset_elsewhere() {
         .map(|s| (s.p[0] - a[0]).hypot(s.p[1] - a[1]))
         .fold(f64::INFINITY, f64::min);
     assert!(d < 0.3, "{a:?} {d}");
-    assert!(sim.car.telemetry().speed.abs() < 0.1);
+    assert!(sim.cars[0].car.telemetry().speed.abs() < 0.1);
 }
 
 // ---- The Scrub Loop: R, the handbrake, the bog, the cuts, the windrows.
@@ -525,7 +525,7 @@ fn yaw_of(t: [f64; 2]) -> f64 {
 
 /// The car's heading on the ground (unit, x z).
 fn heading(sim: &Sim) -> [f64; 2] {
-    let v = sim.car.chassis_pose().rotation * Vector3::x();
+    let v = sim.cars[0].car.chassis_pose().rotation * Vector3::x();
     let l = v.x.hypot(v.z).max(1e-9);
     [v.x / l, v.z / l]
 }
@@ -572,7 +572,7 @@ struct RPress {
 /// The car stopped at `q` facing `yaw` (held on the brake for a second), a run going
 /// that waits at step `tag` (as it would there): R pressed once.
 fn r_press(sim: &mut Sim, q: [f64; 2], yaw: f64, tag: usize) -> RPress {
-    sim.teleport(q, yaw);
+    sim.teleport(0, q, yaw);
     for _ in 0..(1.0 / DT) as usize {
         sim.tick(&RawInput {
             brake: KEY_BRAKE,
@@ -598,7 +598,7 @@ fn r_press(sim: &mut Sim, q: [f64; 2], yaw: f64, tag: usize) -> RPress {
         line,
         line_after: r.courses[0].line_at(after),
         heading: heading(sim),
-        speed: sim.car.telemetry().speed.abs(),
+        speed: sim.cars[0].car.telemetry().speed.abs(),
         run: run_state(&r),
     }
 }
@@ -829,7 +829,7 @@ fn the_handbrake_holds_every_car_where_r_puts_it() {
     for (way, (g, p, yaw)) in [("up", up), ("down", down)] {
         let rows = lt::every_car(|n| {
             let mut sim = lt::car(n);
-            sim.teleport(p, yaw);
+            sim.teleport(0, p, yaw);
             let hold = RawInput {
                 handbrake: 1.0,
                 direct_pedals: true,
@@ -842,7 +842,7 @@ fn the_handbrake_holds_every_car_where_r_puts_it() {
             for _ in 0..(10.0 / DT) as usize {
                 sim.tick(&hold);
             }
-            (d2(a, pos(&sim)), sim.car.telemetry().gear)
+            (d2(a, pos(&sim)), sim.cars[0].car.telemetry().gear)
         });
         println!(
             "The steepest spot R accepts facing {way}: {:+.1} % at {p:.1?}; with the handbrake on:",
@@ -882,7 +882,7 @@ fn a_car_stuck_in_the_bog_gets_out_with_r() {
                 sc.spawn(move || {
                     let mut sim = lt::car(n);
                     let s0 = &c.stations[0];
-                    sim.teleport(s0.start, s0.yaw);
+                    sim.teleport(0, s0.start, s0.yaw);
                     settle(&mut sim);
                     let mut r = runs();
                     let l = lt::drive_on(&mut sim, &mut r, plan, 0, Some(mark[1]), &[]);
@@ -1322,7 +1322,7 @@ fn over_a_windrow(
     if road {
         lt::on_road_tyres(&mut sim);
     }
-    sim.teleport(start, -head[1].atan2(head[0]));
+    sim.teleport(0, start, -head[1].atan2(head[0]));
     settle(&mut sim);
     let mut st = (0.0, 1.0);
     let mut floor: f64 = 0.0;
@@ -1367,7 +1367,7 @@ fn over_a_windrow(
             raw
         };
         sim.tick(&raw);
-        floor = floor.max(sim.car.telemetry().underbody_force);
+        floor = floor.max(sim.cars[0].car.telemetry().underbody_force);
     }
     let q = pos(&sim);
     (None, floor, w_of(q))
@@ -1467,6 +1467,7 @@ fn off_a_windrow(kind: CarKind, lever: bool, road: bool) -> Option<f64> {
         lt::on_road_tyres(&mut sim);
     }
     sim.teleport(
+        0,
         [m[0] + crest * r[0], m[1] + crest * r[1]],
         -f[1].atan2(f[0]),
     );
@@ -1482,12 +1483,12 @@ fn off_a_windrow(kind: CarKind, lever: bool, road: bool) -> Option<f64> {
             // (Into reverse or first, waiting for the box.)
             let want = if back { -1 } else { 1 };
             for _ in 0..3000 {
-                let g = sim.car.telemetry().gear;
+                let g = sim.cars[0].car.telemetry().gear;
                 if g == want {
                     break;
                 }
-                if !sim.shift_busy() {
-                    sim.queue_shift(g < want);
+                if !sim.cars[0].shift_busy() {
+                    sim.cars[0].queue_shift(g < want);
                 }
                 sim.tick(&RawInput {
                     brake: 0.3,
@@ -1500,7 +1501,7 @@ fn off_a_windrow(kind: CarKind, lever: bool, road: bool) -> Option<f64> {
                 if off(&sim) {
                     return Some(t);
                 }
-                let speed = sim.car.telemetry().speed.abs();
+                let speed = sim.cars[0].car.telemetry().speed.abs();
                 // Forward: towards the track, 8 m on and 4 m in; back: the wheel the
                 // other way.
                 let q = pos(&sim);
@@ -1668,7 +1669,7 @@ fn r_from_the_land_after_a_move_goes_to_the_nearest_line() {
     let trial = &c.routes.iter().find(|x| x.key == "trial").unwrap().pts;
     let k = trial.len() / 2;
     let (a, b) = (trial[k], trial[k + 1]);
-    sim.teleport(a, -(b[1] - a[1]).atan2(b[0] - a[0]));
+    sim.teleport(0, a, -(b[1] - a[1]).atan2(b[0] - a[0]));
     settle(&mut sim);
     step(&mut r, &mut sim, false);
     let course = r.courses[0].clone();
@@ -1681,7 +1682,7 @@ fn r_from_the_land_after_a_move_goes_to_the_nearest_line() {
         trial.iter().all(|&x| d2(x, q) > 30.0),
         "{q:?} near the Trial"
     );
-    sim.teleport(q, -s.f[1].atan2(s.f[0]));
+    sim.teleport(0, q, -s.f[1].atan2(s.f[0]));
     settle(&mut sim);
     step(&mut r, &mut sim, false);
     assert_eq!(course.line_at(pos(&sim)), None, "on the land");
@@ -1704,7 +1705,7 @@ fn r_off_the_track_with_a_run_going() {
         .unwrap();
     let mut sim = sim_for(CarKind::Hatchback4x4, true);
     let s0 = &c.stations[0];
-    sim.teleport(s0.start, s0.yaw);
+    sim.teleport(0, s0.start, s0.yaw);
     settle(&mut sim);
     let mut r = runs();
     let l = lt::drive_on(&mut sim, &mut r, &plan, 0, Some(target), &[]);

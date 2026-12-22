@@ -430,10 +430,10 @@ fn knob_input(
             cam.mode = cam.mode.next();
             flick.0 = Some(real.elapsed_secs_f64());
         }
-        Knob::Aids => sim.0.shaper.traction_aid = !sim.0.shaper.traction_aid,
+        Knob::Aids => sim.0.cars[0].shaper.traction_aid = !sim.0.cars[0].shaper.traction_aid,
         // (Paused, the 4x4 lever stays, as with its key; a roof still opens and closes.)
         Knob::FourWd if !flags.paused => {
-            sim.0.toggle_transfer();
+            sim.0.cars[0].toggle_transfer();
         }
         Knob::Own => {
             crate::input::open_close_sunroof(&sim.0, choice.persist);
@@ -475,7 +475,7 @@ fn update_dash(
             Knob::Camera => flick
                 .0
                 .is_some_and(|t| real.elapsed_secs_f64() - t < FLICK_S),
-            Knob::Own => crate::cars::options::roof_open(sim.0.kind).unwrap_or(false),
+            Knob::Own => crate::cars::options::roof_open(sim.0.cars[0].kind).unwrap_or(false),
             _ => false,
         };
         let top = px(if up { KNOB * 0.5 - LEVER_L } else { KNOB * 0.5 });
@@ -490,7 +490,7 @@ fn update_dash(
             }
         }
     }
-    let kind = sim.0.kind;
+    let kind = sim.0.cars[0].kind;
     let with_wheel = wheel.active.starts_with("wheel");
     for (s, mut n) in &mut slots {
         // (a wheel has no aids)
@@ -513,8 +513,8 @@ fn update_dash(
     }
     for (g, mut bg, mut sh) in &mut glass {
         let on = match g.0 {
-            Knob::Aids => sim.0.shaper.traction_aid && !with_wheel,
-            _ => kind.has_transfer() && sim.0.car.transfer_engaged(),
+            Knob::Aids => sim.0.cars[0].shaper.traction_aid && !with_wheel,
+            _ => kind.has_transfer() && sim.0.cars[0].car.transfer_engaged(),
         };
         let Some((lit, dark)) = g.0.lamp() else {
             continue;

@@ -395,7 +395,7 @@ The game can take setup commands from an AI assistant while you drive:
 | `show_try_card` | the "Try this" card (`subtitle`, up to 8 `lines`) over the game until the driver closes it |
 
 The cup hatchback's tyres and engine are one state in the game (parts it keeps,
-`Sim::kept`): `set_engine`, `set_tyres`, `load_setup` and `reset_setup` change it as the
+`SimCar::kept`): `set_engine`, `set_tyres`, `load_setup` and `reset_setup` change it as the
 drawer and the engine key do, and a game run saves it to `car.json` for the next run.
 
 The MCP server only talks to the game over TCP; it reads and writes no files itself.

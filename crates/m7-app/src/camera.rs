@@ -954,9 +954,9 @@ pub fn shown_car(sim: &crate::sim::Sim, rewind: &crate::telemetry::Rewind) -> (T
             v.vel,
         ),
         None => {
-            let v = sim.car.velocity();
+            let v = sim.cars[0].car.velocity();
             (
-                iso_to_transform(&sim.car.chassis_pose()),
+                iso_to_transform(&sim.cars[0].car.chassis_pose()),
                 Vec3::new(v.x as f32, v.y as f32, v.z as f32),
             )
         }
@@ -991,7 +991,7 @@ fn update_camera(
     let fwd = car.rotation * Vec3::X;
     let flat_fwd = Vec3::new(fwd.x, 0.0, fwd.z).normalize_or(Vec3::X);
     // Where the cameras sit on this car.
-    let cc = sim.0.kind.camera();
+    let cc = sim.0.cars[0].kind.camera();
 
     // Reversing: from the gear and speed of the car shown, stepped in its own
     // time (sim or replay time), so a replay turns the camera where the drive did.
@@ -1004,19 +1004,19 @@ fn update_camera(
             rewind.head.t,
         ),
         None => {
-            let t = sim.0.car.telemetry();
+            let t = sim.0.cars[0].car.telemetry();
             (
                 Drive {
                     gear: t.gear,
                     speed: t.speed as f32,
                 },
-                sim.0.car.time(),
+                sim.0.cars[0].car.time(),
             )
         }
     };
     // Re-initialise (no easing) at start and when the shown car jumps: scrubbing, frame
     // steps, entering / leaving replay, a reset, a teleport or another car.
-    let seen = (sim.0.resets, sim.0.car_gen);
+    let seen = (sim.0.cars[0].resets, sim.0.cars[0].car_gen);
     let jumped = rewind.shown().is_none() && st.seen.is_some_and(|s| s != seen);
     st.seen = Some(seen);
     let snap = !st.initialised || rewind.snap_camera || jumped;

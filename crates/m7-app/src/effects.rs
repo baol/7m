@@ -484,8 +484,8 @@ fn lay_skids(
     ground: &dyn Fn(f64, f64, f64) -> f64,
     max: usize,
 ) {
-    let t = sim.car.telemetry();
-    let p = sim.car.params();
+    let t = sim.cars[0].car.telemetry();
+    let p = sim.cars[0].car.params();
     for i in 0..4 {
         let w = &t.wheels[i];
         let feel = crate::feel::at(sim, w.contact.x, w.contact.z, w.contact.y);
@@ -610,8 +610,8 @@ fn smoke(
         return;
     }
     let dt = time.delta_secs().min(0.1);
-    let t = sim.0.car.telemetry();
-    let car_v = sim.0.car.velocity();
+    let t = sim.0.cars[0].car.telemetry();
+    let car_v = sim.0.cars[0].car.velocity();
     let car_v = Vec3::new(car_v.x as f32, 0.0, car_v.z as f32);
 
     // Smoke comes from a hot tread, not from slip as such. Each tyre's sliding contact
@@ -641,7 +641,7 @@ fn smoke(
             st.emit_acc[i] -= 1.0;
             // The tread surface drags the smoke with it: backwards for wheelspin,
             // forwards (relative to the car) for a locked wheel.
-            let fwd = sim.0.car.wheel_pose(i).rotation * m7_physics::nalgebra::Vector3::x();
+            let fwd = sim.0.cars[0].car.wheel_pose(i).rotation * m7_physics::nalgebra::Vector3::x();
             let fwd = Vec3::new(fwd.x as f32, 0.0, fwd.z as f32);
             let tread = (t.speed as f32 - w.spin_speed as f32 * 0.27).clamp(-6.0, 6.0);
             emit.push((
@@ -814,9 +814,9 @@ mod tests {
             ("sand-20", Feel::Sand),
         ] {
             let mut sim = crate::sim::Sim::new();
-            sim.set_car(crate::cars::CarKind::Hatchback4x4);
+            sim.set_car(0, crate::cars::CarKind::Hatchback4x4);
             let (p, yaw) = area.start(key).unwrap();
-            sim.teleport(p, yaw);
+            sim.teleport(0, p, yaw);
             sim.ticks = 0;
             let mut skids = Skids {
                 quads: VecDeque::new(),
@@ -837,7 +837,7 @@ mod tests {
                     let raw = crate::input::autodrive(&mut sim);
                     sim.tick(&raw);
                 }
-                slid += sim
+                slid += sim.cars[0]
                     .car
                     .telemetry()
                     .wheels
@@ -948,9 +948,9 @@ mod costs {
         // queries, the styles, the joins).
         let area = crate::training::Area::new();
         let mut sim = crate::sim::Sim::new();
-        sim.set_car(crate::cars::CarKind::Hatchback4x4);
+        sim.set_car(0, crate::cars::CarKind::Hatchback4x4);
         let (p, yaw) = area.start("gravel").unwrap();
-        sim.teleport(p, yaw);
+        sim.teleport(0, p, yaw);
         sim.ticks = 0;
         let mut skids = Skids {
             quads: VecDeque::new(),
