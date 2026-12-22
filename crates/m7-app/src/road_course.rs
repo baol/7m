@@ -1513,7 +1513,6 @@ pub fn post_offsets(scene: &Scene, t: &SceneTerrain, road: usize, s: f64) -> [f6
 }
 
 /// A gate's posts' middles (x, z), left and right (`post_offsets`).
-#[cfg(test)]
 pub fn gate_ends(scene: &Scene, t: &SceneTerrain, road: usize, s: f64) -> [[f64; 2]; 2] {
     let smp = sample_on(t, road, s);
     post_offsets(scene, t, road, s).map(|d| [smp.p[0] + smp.n[0] * d, smp.p[1] + smp.n[1] * d])
