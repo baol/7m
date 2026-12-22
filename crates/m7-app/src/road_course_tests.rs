@@ -2202,3 +2202,14 @@ fn a_file_that_does_not_fit_is_refused_at_its_field() {
         );
     }
 }
+
+/// The course is put on a scene's roads once and handed to every part (`for_scene`): the
+/// run, the marks, the spawn and `--at` hold the same one.
+#[test]
+fn the_course_is_placed_once_per_scene() {
+    let Some(r) = road() else { return };
+    let a = road_course::for_scene(&r).expect("the coast run");
+    let b = road_course::for_scene(&r).expect("the coast run");
+    assert!(Arc::ptr_eq(&a, &b));
+    assert_eq!(*a, resolved(&r));
+}

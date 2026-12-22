@@ -784,7 +784,7 @@ impl Layout {
         l.grid = Some(ObstacleGrid::build(&l.obstacles));
         // The coast road's scene starts in its timed run's start box at Lampare, not at
         // the baked scene's own start (`road_course::home`).
-        if let Ok(r) = crate::road_course::from_file(&road.scene, &road.terrain) {
+        if let Some(r) = crate::road_course::for_scene(road) {
             let (p, yaw, _) = crate::road_course::home(&road.terrain, &r);
             l.spawn = (p, yaw);
         }

@@ -24,6 +24,7 @@
 use crate::data_file::FileError;
 use m7_scene::format::Scene;
 use m7_scene::SceneTerrain;
+use std::sync::{Arc, Mutex, Weak};
 
 /// The scene the course is on.
 pub const SCENE_KEY: &str = "tusa-cefalu";
@@ -550,6 +551,40 @@ pub fn start_names(scene_key: &str) -> Vec<String> {
         .and_then(|v| v["start"]["name"].as_str().map(str::to_string))
         .into_iter()
         .collect()
+}
+
+/// The coast run in this scene, put on its roads once per scene (its file read and
+/// parsed once) and handed to every part that needs it: the run (`course_run`), the marks
+/// on the road (`course_view`), the scene's first spawn (`layout`) and `--at`. A file that
+/// does not fit is reported here, once, and then no part has the run: none can show a run
+/// another has not got. (Kept while the scene's terrain lives; a rebuilt scene, as
+/// `--watch-scene` makes, is put on its roads again.)
+pub fn for_scene(road: &crate::scene::RoadScene) -> Option<Arc<Resolved>> {
+    type Done = Vec<(Weak<SceneTerrain>, Option<Arc<Resolved>>)>;
+    static DONE: Mutex<Done> = Mutex::new(Vec::new());
+    let mut done = DONE.lock().unwrap_or_else(|e| e.into_inner());
+    done.retain(|(w, _)| w.strong_count() > 0);
+    let this = Arc::as_ptr(&road.terrain);
+    if let Some((_, r)) = done.iter().find(|(w, _)| std::ptr::eq(w.as_ptr(), this)) {
+        return r.clone();
+    }
+    let r = match from_file(&road.scene, &road.terrain) {
+        Ok(r) => {
+            bevy::log::info!("timed run: {}", r.describe());
+            Some(Arc::new(r))
+        }
+        // (The coast road without its run: its file does not fit; other scenes have none.)
+        Err(e) if road.scene.name == SCENE_KEY => {
+            bevy::log::warn!("no timed run on this scene: {e}");
+            None
+        }
+        Err(e) => {
+            bevy::log::debug!("no timed run on this scene: {e}");
+            None
+        }
+    };
+    done.push((Arc::downgrade(&road.terrain), r.clone()));
+    r
 }
 
 /// The coast run's course in this scene, from its file (`challenge_file::load`: the user's

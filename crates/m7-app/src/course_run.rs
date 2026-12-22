@@ -195,7 +195,7 @@ pub struct Runs {
     /// The scene the courses were built for (`Sim::scene_gen`).
     built: Option<u32>,
     /// The coast road's course as found in the scene (None off it).
-    pub coast: Option<Resolved>,
+    pub coast: Option<std::sync::Arc<Resolved>>,
     /// The coast road's records and the driver's name they are kept under.
     pub records: Records,
     pub driver: String,
@@ -655,9 +655,9 @@ fn build_courses(runs: &mut Runs, sim: &crate::sim::Sim) {
         // (the world scene has no road scene and no courses yet)
         None if !sim.in_lot() => {}
         None => runs.courses = courses::courses(sim.layout.lot_cones),
-        Some(road) => match road_course::from_file(&road.scene, &road.terrain) {
-            Ok(r) => {
-                info!("timed run: {}", r.describe());
+        // (Reported once, by `road_course::for_scene`, when it does not fit.)
+        Some(road) => {
+            if let Some(r) = road_course::for_scene(road) {
                 runs.courses = vec![road_course::course(&r, &road.terrain)];
                 runs.hint_spots = r.hints.clone();
                 info!(
@@ -667,10 +667,7 @@ fn build_courses(runs: &mut Runs, sim: &crate::sim::Sim) {
                 runs.coast = Some(r);
                 note_coast_bests(runs, sim);
             }
-            // (the coast road without its run is an old or foreign file; other scenes have none)
-            Err(e) if road.scene.name == "tusa-cefalu" => warn!("no timed run on this scene: {e}"),
-            Err(e) => debug!("no timed run on this scene: {e}"),
-        },
+        }
     }
 }
 

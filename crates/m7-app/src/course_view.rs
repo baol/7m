@@ -95,8 +95,9 @@ pub fn marks(road: &RoadScene) -> Arc<Drawn> {
         return v.clone();
     }
     let v = Arc::new(
-        match crate::road_course::from_file(&road.scene, &road.terrain) {
-            Ok(r) => Drawn {
+        // (`for_scene` reports a file that does not fit; then there are no marks.)
+        match crate::road_course::for_scene(road) {
+            Some(r) => Drawn {
                 marks: {
                     // (The posts as offsets from the street's centre line, left first.)
                     let mark = |road: usize, s: f64, kind: Kind, posts: [[f64; 2]; 2]| {
@@ -123,7 +124,7 @@ pub fn marks(road: &RoadScene) -> Arc<Drawn> {
                 },
                 start_box: Some(start_box(&road.scene, &road.terrain, &r)),
             },
-            Err(_) => Drawn::default(),
+            None => Drawn::default(),
         },
     );
     let mut c = CACHE.lock().unwrap();
