@@ -859,7 +859,10 @@ mod tests {
         w.run_system(dots).unwrap();
         let mut q = w.query::<(&MapDot, &UiTransform)>();
         let off = Val::Percent(200.0);
-        assert_eq!(q.iter(&w).filter(|(_, t)| t.translation.x != off).count(), 2);
+        assert_eq!(
+            q.iter(&w).filter(|(_, t)| t.translation.x != off).count(),
+            2
+        );
         assert_eq!(at(&mut w), [(0, [3000, -7500]), (1, [1000, -2500])]);
         w.despawn(start);
         assert!(at(&mut w).is_empty());
