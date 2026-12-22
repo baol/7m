@@ -28,7 +28,7 @@ drivable too** (owner, 20 December 2026), though they are closed to traffic in l
 
 - Anything outside the world's Busa changing: the `busa` scene of the scene pack and the
   other scenes bake to the same bytes as before (decided 21 December 2026: the work goes
-  into the tiled world only, `spec::BUSA_WORLD`; the `busa` scene keeps Riva alone).
+  into the tiled world only, then `spec::BUSA_WORLD`; the `busa` scene keeps Riva alone).
 - Changes reaching beyond the area: footprints change at most the clearance beyond its
   outline, barriers only inside it; a lane crossing its edge is opened whole and built to
   its next junction, as every street leaving an area is.

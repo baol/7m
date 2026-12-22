@@ -37,11 +37,12 @@
 //!   is armed in its start box (on the road before the start line, turned with the road,
 //!   `Course::box_yaw`), the clock starts as the car crosses the start line going west
 //!   (an armed run driven `ARMED_REACH` from the box instead is idle again); each split
-//!   is a line across the road crossed the same way, the finish line ends the run.
-//!   A line crossed the other way, or jumped over between two observations (`JUMP`),
-//!   counts for nothing. A split missed (the car never crossed its line) costs no
-//!   seconds (the coast road has no penalties: the clock is the total) and makes the run
-//!   no record, as a station missed whole makes a lap no time.
+//!   is a line across the road crossed the same way, the finish line (either way: its
+//!   `alt` is the same line turned round) ends the run. A line crossed the other way,
+//!   or jumped over between two observations (`JUMP`), counts for nothing. A split
+//!   missed (the car never crossed its line) costs no seconds and makes the run no
+//!   record, as a station missed whole makes a lap no time. Its one penalty is
+//!   `ROAD_RESET_S` per reset while the clock runs (`Run::road_reset`).
 
 use crate::circuit::Circuit;
 use crate::test_yard::{Check, TestYard};
@@ -60,6 +61,9 @@ pub const MISSED_S: f64 = 10.0;
 pub const OVER_S: f64 = 3.0;
 /// Penalty per reset (the R key) while the clock runs [s] (the owner's choice).
 pub const RESET_S: f64 = 5.0;
+/// Penalty per reset (the R key) on the coast road while the clock runs: the car is put
+/// back on the route and the run goes on [s] (the owner's choice).
+pub const ROAD_RESET_S: f64 = 10.0;
 /// The R key's safe spot (`Course::safe_spot`) is at least this far from a cone, a post,
 /// a tree's trunk, a rock or a parked car's body [m] (a choice).
 pub const RESET_CLEAR: f64 = 3.0;
@@ -155,7 +159,8 @@ pub struct Obs {
 /// `alt` (a Scrub Loop station's line where the Trial passes the station by): its line
 /// across the Trial; crossing it counts as crossing the check's own (and as coming to
 /// the station), and `alt_near`, that line longer (`Station::alt_reach`), as coming to
-/// it with the line missed.
+/// it with the line missed. (The coast road's finish: its own line turned round, so it
+/// counts either way on a one-way course.)
 #[derive(Clone, Debug)]
 pub struct Step {
     pub check: Check,
@@ -768,6 +773,8 @@ pub struct Counts {
     pub over: u32,
     /// Resets (the R key) while the clock ran.
     pub resets: u32,
+    /// Resets on the coast road while the clock ran (back on the route).
+    pub road_resets: u32,
 }
 
 impl Counts {
@@ -777,6 +784,7 @@ impl Counts {
             + MISSED_S * self.missed as f64
             + OVER_S * self.over as f64
             + RESET_S * self.resets as f64
+            + ROAD_RESET_S * self.road_resets as f64
     }
 
     /// No penalty at all.
@@ -789,6 +797,7 @@ impl Counts {
         self.missed += o.missed;
         self.over += o.over;
         self.resets += o.resets;
+        self.road_resets += o.road_resets;
     }
 }
 
@@ -803,6 +812,8 @@ pub enum Penalty {
     Over,
     /// A reset (the R key) while the clock ran.
     Reset,
+    /// A reset on the coast road while the clock ran: back on the route.
+    RoadReset,
 }
 
 impl Penalty {
@@ -823,6 +834,10 @@ impl Penalty {
             },
             Penalty::Reset => Counts {
                 resets: 1,
+                ..Counts::default()
+            },
+            Penalty::RoadReset => Counts {
+                road_resets: 1,
                 ..Counts::default()
             },
         }
@@ -846,8 +861,8 @@ pub enum Event {
     },
     /// A new furthest station.
     Reached(usize),
-    /// A check passed in order (its line crossed): the step and the time since the start
-    /// [s] (the coast road's splits).
+    /// A check passed in order (its line crossed): the step and the clock then, the time
+    /// since the start plus the penalties so far [s] (the coast road's splits).
     Passed { step: usize, time: f64 },
     /// A penalty, as it happens (while running).
     Penalty(Penalty),
@@ -878,6 +893,8 @@ pub struct Run {
     pub over: u32,
     /// Resets (the R key) while the clock ran.
     pub resets: u32,
+    /// Resets on the coast road while the clock ran.
+    pub road_resets: u32,
     /// The furthest station reached in order (none missed whole before it).
     pub furthest: usize,
     pub lap: u32,
@@ -991,6 +1008,7 @@ impl Run {
             missed: 0,
             over: 0,
             resets: 0,
+            road_resets: 0,
             furthest: 0,
             lap: 0,
             last_lap: None,
@@ -1049,6 +1067,7 @@ impl Run {
             missed: self.missed,
             over: self.over,
             resets: self.resets,
+            road_resets: self.road_resets,
         }
     }
 
@@ -1061,12 +1080,6 @@ impl Run {
     /// Whether the car came to `station` in this lap or run.
     pub fn came_through(&self, station: usize) -> bool {
         self.entered[station]
-    }
-
-    /// The car was put down elsewhere between the last observation and the next (a reset
-    /// in place on the coast road): no line counts across the move, the clock goes on.
-    pub fn forget_last(&mut self) {
-        self.last = None;
     }
 
     /// Penalties so far [s].
@@ -1095,6 +1108,18 @@ impl Run {
         })
     }
 
+    /// The car was put back on the route by the reset key on the coast road
+    /// (`course_run`): `ROAD_RESET_S` while the clock runs (its event, for the HUD's
+    /// pop-up), and the move is not a path (no line counts as crossed by it). The run
+    /// goes on.
+    pub fn road_reset(&mut self) -> Option<Event> {
+        self.last = None;
+        (self.phase == Phase::Running).then(|| {
+            self.road_resets += 1;
+            Event::Penalty(Penalty::RoadReset)
+        })
+    }
+
     /// The running clock [s] (0 before the start).
     pub fn clock(&self) -> f64 {
         match self.phase {
@@ -1120,6 +1145,7 @@ impl Run {
         self.missed = 0;
         self.over = 0;
         self.resets = 0;
+        self.road_resets = 0;
         self.result = None;
         self.splits.iter_mut().for_each(|s| *s = None);
         self.entered.iter_mut().for_each(|m| *m = false);
@@ -1292,8 +1318,8 @@ impl Run {
             });
             if line.is_some() {
                 if let Some(f) = at {
-                    // (A one-way course, the coast road, has no penalty seconds: a split
-                    // missed makes its run no record, `skipped`.)
+                    // (A one-way course, the coast road, has no seconds for a missed
+                    // split: one missed makes its run no record, `skipped`.)
                     if !course.one_way {
                         let k = (j - self.step) as u32;
                         self.missed += k;
@@ -1310,7 +1336,7 @@ impl Run {
                     if through {
                         ev.push(Event::Passed {
                             step: j,
-                            time: t - self.t0,
+                            time: t - self.t0 + self.penalties(),
                         });
                         self.advance(course, Some(t), &mut ev);
                         if self.step >= n {
@@ -1409,7 +1435,7 @@ impl Run {
             self.reach(course, self.step);
             ev.push(Event::Passed {
                 step: self.step,
-                time: t - self.t0,
+                time: t - self.t0 + self.penalties(),
             });
             self.advance(course, Some(t), &mut ev);
             if self.step >= course.steps.len() {
@@ -1612,6 +1638,8 @@ impl Bests {
                         missed,
                         over,
                         resets: count(&v["resets"]).unwrap_or(0),
+                        // (The coast road's: kept with its records, `road_records`.)
+                        road_resets: 0,
                     }),
                     _ => None,
                 };
@@ -2335,6 +2363,7 @@ mod tests {
                 missed: 1,
                 over: 1,
                 resets: 0,
+                road_resets: 0,
             }
         );
         assert_eq!(counts.seconds(), pen);
@@ -2351,6 +2380,7 @@ mod tests {
                 missed: 2,
                 over: 2,
                 resets: 0,
+                road_resets: 0,
             }
         );
         assert_eq!(c.seconds(), 2.0 * pen);
@@ -2374,6 +2404,7 @@ mod tests {
                 missed: 1,
                 over: 0,
                 resets: 0,
+                road_resets: 0,
             }
         );
         assert_eq!(r.penalties(), r.counts().seconds());
@@ -2717,6 +2748,7 @@ mod tests {
                 missed: 0,
                 over: 1,
                 resets: 0,
+                road_resets: 0,
             },
             skipped: 0,
             name: Some(name.into()),
@@ -2746,6 +2778,7 @@ mod tests {
                 missed: 0,
                 over: 1,
                 resets: 0,
+                road_resets: 0,
             })
         );
         assert_eq!(row.name.as_deref(), Some("Anna"));

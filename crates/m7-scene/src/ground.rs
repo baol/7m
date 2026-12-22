@@ -232,10 +232,11 @@ pub const FACE: f64 = 0.01;
 /// 1.2 % works).
 const SINK: f64 = 0.01;
 /// The bank's sides (the drawn skirts' rule, `bank`): ground sampled this far out [m],
-/// the side reaching this far under it [m], at least this deep [m], none over ground
-/// deeper than this under the foot [m]; their end held this far off a deck's reach [m].
+/// the side reaching this far under it at its ends and at least this far between them [m],
+/// at least this deep [m], none over ground deeper than this under the foot [m]; their end held this far off a deck's reach [m].
 const BANK_OUT: f64 = 3.5;
 const BANK_UNDER: f64 = 0.5;
+const BANK_DIP: f64 = 0.2;
 const BANK_MIN: f64 = 0.6;
 const BANK_MAX_DROP: f64 = 15.0;
 const DECK_GAP: f64 = 0.05;
@@ -637,9 +638,9 @@ pub fn bank_span(
 /// The bank's side on side `sd` (-1 or 1, along the offset vectors) of the part a-b of a
 /// segment off the decks (`bank_span`; ma, mb the offset vectors there): from the
 /// shoulders' foot down to `BANK_UNDER` under the lowest ground (`ground`) at the foot and
-/// `BANK_OUT` out (at least `BANK_MIN`), its bottom `FACE` further out than its top; `None`
-/// with an end on a deck or over ground more than `BANK_MAX_DROP` down. Its top at a and b,
-/// then its bottom at b and a.
+/// `BANK_OUT` out (at least `BANK_MIN`; between the ends at least `BANK_DIP` under it), its
+/// bottom `FACE` further out than its top; `None` with an end on a deck or over ground more
+/// than `BANK_MAX_DROP` down. Its top at a and b, then its bottom at b and a.
 pub fn bank(
     ground: &dyn Fn(f64, f64) -> f64,
     decks: &[(Vec<[f64; 2]>, f64)],
@@ -688,6 +689,17 @@ pub fn bank(
         (fa[1] - ga + BANK_UNDER).max(BANK_MIN),
         (fb[1] - gb + BANK_UNDER).max(BANK_MIN),
     );
+    // (the bottom runs straight between the ends: where the ground dips between them the
+    // whole side goes down until it is `BANK_DIP` under it there too)
+    let short = [0.25, 0.5, 0.75]
+        .iter()
+        .map(|&f| {
+            let (c, m) = (lerp3(a, b, f), lerp2(ma, mb, f));
+            let bottom = fa[1] - da + f * (fb[1] - db - fa[1] + da);
+            bottom + BANK_DIP - g(at(c, m, BANK_OUT * sd, 0.0)).min(g(foot(c, m)))
+        })
+        .fold(0.0, f64::max);
+    let (da, db) = (da + short, db + short);
     let out = |m: [f64; 2]| {
         let l = m[0].hypot(m[1]).max(1e-12);
         [m[0] / l * sd * FACE, m[1] / l * sd * FACE]

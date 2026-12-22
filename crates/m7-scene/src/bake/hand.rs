@@ -4,13 +4,15 @@
 //! manifest's origin (`geo::LocalFrame::utm`), X east and Z south. That holds for the
 //! landmarks' points of the feature file (`feature_file::Landmarks`), its parking rows, the
 //! points and boxes written in `landmarks` and `cefalu`, and the old village's box in
-//! `street`. A plain bake is in those metres. A world-frame bake (`geo::Tangent`) is not:
-//! its X is true east at its point, turned about half a degree against the UTM grid at the
-//! coast road, and its metres are true ones, not the grid's; so a point written in the
-//! scene's metres would land up to about 100 m off at the ends of the road.
+//! `street`. A bake is not in those metres but in its level-5 cell's frame
+//! (`geo::Tangent::cells`), some 90 km from its own middle; one in a frame of its own area
+//! (format v10) is not either: its X is true east at its point, turned about half a degree
+//! against the UTM grid at the coast road, and its metres are true ones, not the grid's; so
+//! a point written in the scene's metres would land up to about 100 m off at the ends of
+//! the road.
 //!
 //! [`HandFrame`] carries a point between the two: scene metres -> UTM -> latitude and
-//! longitude -> the world frame, and back. In a plain bake the two frames are the same and
+//! longitude -> the world frame, and back. Where the two frames are the same
 //! every point, heading and record is returned untouched (the same bytes as before).
 //!
 //! The landmark code runs in the scene's metres throughout: it reads the bake's terrain

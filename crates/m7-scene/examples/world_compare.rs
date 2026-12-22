@@ -11,16 +11,7 @@
 //! largest difference.
 
 use m7_physics::Terrain;
-use m7_scene::geo::LocalFrame;
 use m7_scene::{Scene, SceneTerrain};
-
-fn frame_of(s: &Scene) -> LocalFrame {
-    if s.name.starts_with("world-") {
-        LocalFrame::tangent(s.origin_latlon[0], s.origin_latlon[1], s.zone)
-    } else {
-        LocalFrame::utm(s.origin_utm, s.zone)
-    }
-}
 
 fn stats(mut v: Vec<f64>) -> String {
     if v.is_empty() {
@@ -39,7 +30,7 @@ fn road_length(s: &Scene) -> f64 {
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let [a, b] = [&args[0], &args[1]].map(|p| Scene::load(std::path::Path::new(p)).unwrap_or_else(|e| panic!("{e}")));
-    let (fa, fb) = (frame_of(&a), frame_of(&b));
+    let (fa, fb) = (m7_scene::world::georef(&a), m7_scene::world::georef(&b));
     println!("{}: {} | {}: {}", a.name, a.title, b.name, b.title);
     for (what, x, y) in [
         ("roads", a.roads.len() as f64, b.roads.len() as f64),
@@ -72,7 +63,7 @@ fn main() {
     }
     let (ta, tb) = (SceneTerrain::new(&a), SceneTerrain::new(&b));
     let to_b = |p: [f64; 2]| {
-        let ll = fa.local_to_latlon(p);
+        let ll = fa.latlon(p);
         fb.latlon_to_local(ll[0], ll[1])
     };
     // The start, in both.

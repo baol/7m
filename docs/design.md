@@ -2349,17 +2349,73 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   `CONE_FADE_S` (1 s, a design choice; the loop has no cones and waits the same second)
   and only then is the run `Armed`; leaving the box before that voids the start. An armed yard run starts at
   the box's exit, a loop run at the line, so a lap is never timed without a start. The
-  coast road's run is started the same way, from a box of the same size on the road
-  (`road_course::box_middle`): its middle 15 m before the start line (`HOME_BACK`, so its
-  far side is 12 m before the line, as the loop's), over the westbound lane, moved
-  towards the centre line until its outer side is 0.3 m inside the asphalt's edge
-  (`BOX_EDGE_IN`; a lane is narrower than the box), and turned with the road
-  (`Course::box_yaw`: the box is tested in its own axes). The car's home, `--at lampare`
-  and the scene's own start are the lane's middle in it. Its START board stands level
-  with the box's far side, 1 m or more beyond the formation, on the right-hand verge, or
-  on the left where houses or walls stand within 1.5 m of it there (at Lampare the left:
-  the houses line the right; `course_view::start_box`). Before a start its readout shows
-  only within 40 m of the box's middle (`SHOW_NEAR`, a choice). A
+  coast road's run is started the same way, from a box of the same size off the route:
+  on the plain asphalt forecourt in front of the restaurant on the Lampare beach, a point
+  measured on the bake (`road_course::RESTAURANT_START`, one block of plain data: the
+  box, a point of the line, the streets of the climb), turned to face the start line's
+  middle 15.1 m away (so its far side is about 12 m before the line, as the loop's;
+  `Course::box_yaw`: the box is tested in its own axes). The line crosses Via Cesare
+  Battisti's one-way loop where, turned inland off the forecourt, it runs between two
+  houses, and reaches 2 m past the street's verges into their walls: the way out of the
+  forecourt is closed by the line from wall to wall, and no car gets round its ends. (The
+  loop's two legs are also joined behind the house between them by paved ground: a car
+  going up the first leg against its traffic reaches the climb past the line without
+  crossing it, and that run is never timed.) The car's home, `--at lampare` and the scene's own start are the box's
+  middle. Its START board stands level with the box's far side, 1 m or more beyond its
+  side, on the right for the run's way, or on the left where a road, a house or a wall is
+  within 1.5 m of it (`road_course::board_spot`). From the line the run climbs a fixed
+  list of streets, each named by its OpenStreetMap way and joined when the scene loads
+  (`road_course::Lead`: each street from where the last left off to where it comes
+  nearest the next, a one-way street only the way it runs, the last to where it comes
+  nearest the route): the loop, Via Cesare Battisti, the service street above the beach,
+  Via Turrisi's upper piece and Via Turrisi, 537 m on the bake of 21 December 2026, at
+  most 18 % steep, to the SS113 at Castel di Tusa. Distances along the course count from
+  the start line along the climb's path and then along the route; where the car is is
+  read from whichever of the two is nearer (`Resolved::locate`), so the readout counts
+  the climb and does not call it off the route. The climb has no splits and no hint
+  cones, and its streets get no row of cones where they meet the route. The finish is
+  off the route too, one block of plain data (`road_course::CEFALU_FINISH`): a point of
+  the line, the owner's pin measured on the same bake, taken to Via Vittorio Emanuele's
+  centre line (OpenStreetMap way 1419142552, 45 m from its south end), and the ways in
+  from the route, each a list of streets joined as the climb's (`road_course::way_in`,
+  from where its first street comes nearest the route, its last street to where it comes
+  nearest the line's middle, then straight to it): the main road (Via Gibilmanna, Viale
+  Mazzini, Piazza A. Diaz, Piazza Garibaldi, Via Vittorio Emanuele from the south; 940 m
+  from station 3663) and Via Giovanni Meli (Via Prof. Domenico Portera, Via Giudecca,
+  Via Candeloro, Via Veterani, Via Vittorio Emanuele from the north; 2342 m from station
+  4770, the last 17 m against the street's mapped one-way: no street reaches the line
+  from the north the way it runs). The finish line counts crossed either way: its
+  `Step::alt` is the same line the other way round, so a one-way course's rule (a line
+  counts from the side before it) passes both. The course is measured along the main
+  road: 24.13 km. Where the car is (`Resolved::locate`) is read from the nearest of the
+  climb, the route between the climb's join and the main road's way in (past it, the
+  distance to that point), and the ways in; on the main road along it, on another way
+  the finish less what is left of that way, so the readout's distance to the finish is
+  the way's own. No split lies past the fork, where the first way in leaves the route
+  (km 22.07; Contrada San Cosimo, the last, is at km 21.68), and the side roads of the
+  ways in get no row of cones, nor does a cone of another row stand on their asphalt or
+  verge (Via Giovanni Meli's other pieces at the fork stop at its edge). The towns
+  (`road_course::TOWNS`) are stretches of the course, each from and to a bound read
+  from the scene (the start, the fork, the finish, or a distance past the route's point
+  nearest a named place): Castel di Tusa from the start to 800 m past the village's
+  place (station 26543), where the houses along the route end (buildings within 200 m of
+  the route, per 100 m of it, fall from 10 to 20 to 2 or fewer, measured on the bake of
+  21 December 2026), 1.10 km from the start; Cefalù from the fork to the finish. Within
+  400 m of the course's centre line in a town (`TOWN_REACH`, a choice: the streets of
+  both lie within it) the car is never off the route and may take any street; no split
+  stands in a town (one there is dropped with the reason), and no row of cones closes a
+  side road with both ends in the same town (every side road meeting the route in either
+  town, on this scene: 13 rows fewer). Along a way other than the course's own, the town
+  reads the course's distance in proportion to the way, so it has no jump where the way
+  leaves. The towns' stretches and reaches and the ways' paths are part of the course's
+  version. The start's
+  and the finish's gates stand on posts 120 mm square (`road_course::POST_HALF`, an
+  estimate of a light banner gantry's steel posts), their middles 0.3 m beyond the
+  asphalt and its verge (`POST_OUT`, a choice: on the pavement just behind the kerb, or
+  just past the verge where there is none); where a house stands nearer, the post stands
+  against it on the verge, its face 5 cm off the asphalt and off the wall (`POST_GAP`,
+  the start's left post). Before a start
+  its readout shows only within 40 m of the box's middle (`SHOW_NEAR`, a choice). A
   cone keeps to its own place's bounds (`layout::place_bounds`: the lot's, the yard's or
   the loop's), so a cone hit in the yard lies where it lands; the yard's challenge cones
   (not the lot's) are out only while a run is armed, running or done, and
@@ -2375,7 +2431,12 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   not fed meanwhile. A teleport, a reset in place or a car change ends a run; the reset
   to a safe spot (R on a place, above) does not: with the clock running it is a
   `Penalty::Reset` event like any other penalty (its pop-up, the total clock, the count
-  line, `resets` in `best_times.json`). Out of its place, in
+  line, `resets` in `best_times.json`). On the coast road R puts the car back on the
+  course where a run under way last had it on the course's own streets
+  (`road_course::Resolved::on_course`), in the right-hand lane heading along the run
+  (`sim::lane_spot`, the reset's own lane rule): a `Penalty::RoadReset` of
+  `ROAD_RESET_S`, 10 s (the owner's choice), the clock going on; split times and the
+  record's time include it, and the record keeps the count (`resets`). Out of its place, in
   the lot or on the other place's ground, a run under way lasts 10 s (a choice: off the
   track and back), then ends and a run starts in the place the car is in; a run not under
   way gives way to the other place at once. Best times per place and car in
@@ -2884,7 +2945,8 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   look, props 80 m, the rest 350 m). At `low` the worst view (`low_quality_budget`, the
   23 k of the far field and the car included) is 350 k in Cefalù on the released scenes
   (`scenes-3`) and 366-382 k in Cefalù's old town with its streets and the town work's
-  look (full bake of 2026-12-19: over the limit, open); the open road 150-250 k.
+  look (full bake of 2026-12-19, over the limit of then); the open road 150-250 k. Scene
+  pack 6's figures and today's limit are further down (`stream_tests::LOW_OVER`).
 - **Render scale.** The 3D camera draws into its own image (`camera::SceneView`) sized to
   the HUD camera's viewport, scaled down to the preset's pixel cap at the same aspect
   (`camera::view_size`); a full-size `ImageNode` under the Bevy UI shows it (linear
@@ -3050,10 +3112,19 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   `low` on such a chip. Along the route (`low_quality_budget`, scene pack 4) the worst view
   is then 448.1 k, at Castel di Tusa (s 27 026 towards Cefalù), with its street-parked
   cars: 1.9 k under the limit; the target is passed at km 26-27 (by up to 48 k) and km 3-4
-  (by up to 13 k). Views inside Cefalù's old town reach about 497 k at `low` (bench at
-  -10237.58,-2160.62), which that drive along the route does not pass: such a view is over the limit, and a
+  (by up to 13 k). Views inside Cefalù's old town reached about 497 k at `low` in scene pack 4 (bench at
+  -10237.58,-2160.62 of that pack), which that drive along the route does not pass: such a view is over the limit, and a
   `--bench` run there would fail; accepted for now (the HD 630's cost per triangle above
   puts those 47 k at about 0.1 ms), to be settled with the old town's own work.
+  Scene pack 6 (2026-12-22): four stretches of the main roads are over the limit and accepted
+  by name, each with its figure (`stream_tests::LOW_OVER`): by Cefalù s 3 468-3 498 (460.3 k),
+  s 3 819-3 809 (451.4 k) and s 3 857 (454.1 k), and the Busa's s 704-708 (463.7 k; 556.2 k at
+  worst on pack 5, which no test held to the limit; `low_quality_budget_busa` does now). A row
+  goes when its stretch keeps to the limit; all of them with the precise ground drawn as a
+  ring round the car. Every other street is counted by `low_over_limit_report` and not held:
+  3 399 of 31 202 views on the coast road's (3 416 of 31 170 on pack 5), 1 242 of 33 646 on the
+  Busa's, 1 001 of them in Arco's centre, which pack 5 has not (941 of 24 126). The worst are
+  629.9 k in Cefalù (667.7 k on pack 5) and 580.1 k in Arco's centre.
   Before, the target was 300 k and the limit 380 k (set earlier on 2026-12-19), an
   assumption: on an Intel
   i3-7100 (two cores) release 0.3.0's `low` view of 307 k triangles ran at 124 fps with a
@@ -3098,10 +3169,16 @@ per-scene input besides the data is `bake/spec.rs` (route number, extent: half l
 around the origin or two end points; start: the origin or a point and a direction;
 reach of the side roads).
 
-- **Frame.** ETRS89 / UTM 33N shifted to the scene origin: X = easting − E0 (east),
-  Y = height above sea level, Z = −(northing − N0) (south). Same handedness and axes as
-  the lot (X east, Z south). Grid convergence (≈ 0.5°) and the UTM scale factor are
-  ignored.
+- **Frame.** The plane touching the earth at the centre of the S2 level-5 cell (about
+  300 km across) that holds the scene (`geo::Tangent::cells`): X east, Y height above sea
+  level, Z south there, the same handedness and axes as the lot. Every scene and scene
+  brick under one cell shares it, so the pack's file and the bricks are one bake and two
+  scenes can meet. The coast road lies about 80 km from its centre: lengths come out
+  0.01-0.02 % long and north is turned by about half a degree, both ignored. The game
+  draws from a render origin near the car, and builds a scene's meshes from the scene's
+  middle (`road_view::scene_origin`), so single precision is never asked for more than
+  some 20 km. Up to pack 5 the scenes were in UTM grid metres about an origin of their own
+  (`examples/places.rs` converts).
 - **Terrain input (`mosaic.rs`, `bake/input.rs`).** MASE / PST lidar tiles (DTM bare
   earth and DSM first return, 0.00002° WGS84 pixels, PixelIsPoint, −9999 no data) are
   read as one mosaic (any number of tiles on a common lattice; a missing tile is no
@@ -3394,7 +3471,9 @@ reach of the side roads).
     at s 26.3 km towards Tusa, 301 k at s 27.0 km towards Cefalù, by the same count every
     10 m), from its streets, junction paving and buildings; no bound brings it under. The
     test asserts the limit on the whole route both ways and prints every kilometre over
-    the target with its margin.
+    the target with its margin. In scene pack 6 three stretches of the main road by Cefalù
+    (460.3 k at worst) and one of the Busa's (463.7 k) are over the limit: the tests name
+    each and hold it to its figures (`stream_tests::LOW_OVER`), until the precise ground is drawn as a ring round the car.
 
     The 2 m lidar is rough (field walls, terraces, rock, town edges), so most pieces need
     2 m for any bound under half a metre. On full geometry the bound hardly changes the
@@ -3446,7 +3525,8 @@ reach of the side roads).
   an edge whose coarser line runs more than 0.25 m over a finer neighbour's vertices), vertices under a formation pulled down,
   triangles cut away at tunnel portals; the roads as their own 1 m quads at their own
   level with painted strips 12 mm above; junction patches as 0.5 m cells cut along the
-  paved edge; structures, islands, paint and scenery as separate meshes; everything cut
+  paved edge, in the surface felt there (`SceneTerrain::surface_near_model`,
+  `junction_view::pave`), cut where two surfaces meet; structures, islands, paint and scenery as separate meshes; everything cut
   into 128 m tiles for culling; a sea plane at 0 m.
 - **Ground colours and hillsides (`road_view::ground_colour`, `hillside_detail`,
   `hill_cover`).** Per face (near) or vertex (far), the land cover's colour; green covers
@@ -4296,6 +4376,45 @@ reach of the side roads).
     across a steep hillside are new baker work of unknown size; the wall-cut places and
     the gaps to the felt ground listed above are to be looked at again on the graded
     ground.
+- **A house's look, and the scenery's, from its own place on the earth
+  (`scenery_view::look_key`, `point_key`).** Every choice drawn per house (the village core's extra storeys, facade colours and window
+  spacing of fronts and rows, the ±3 % wall shading, headland colours, roof shading, ruin
+  and rock shapes) is seeded by where the house stands: the mean of its outline's
+  corners, turned into latitude and longitude through the scene's own georeference
+  (`m7_scene::world::georef`), on a fixed grid of 0.5 / 111,320
+  degree (0.5 m north-south, 0.39 m east-west at Tusa; not whole micro-degrees, on whose
+  cells' edges the map's corners, whole tenths of a micro-degree, can sit exactly),
+  hashed. Never by its place in the scene's list, nor by the frame its scene is kept in:
+  a scene and its scene bricks draw every house
+  alike, about any origin (all 5,346 houses of tusa-cefalu,
+  `every_house_of_the_scene_keeps_its_look_in_another_frame`). A house added or dropped
+  elsewhere changes no other house's look; a house changes when its own outline does, or
+  when its corners' mean sits near a cell's edge and a rebake moves it across: rounding
+  every corner to 1 cm moves 25 of the 5,346 keys, moving every corner 1 cm east 139
+  (the cells are 0.39 m wide that way). Two houses with the same mean look alike.
+  The rest of the scenery's drawn variety is seeded the same way, by one point's place
+  on the earth on the same grid (`scenery_view::point_key`): a wall's faces' shades and
+  its masonry's stones and joints, the earth behind it and a kerb's paving by the wall's
+  first point (`wall_key`); a tree's crown shade, twist and shape by its foot
+  (`road_view::tree_calls`, no longer by its place in the scene's list). A wall keeps its
+  look in a pack, about another origin and in bricks, block by block
+  (`a_wall_looks_the_same_in_a_pack_in_bricks_and_about_another_origin`; its masonry's
+  joints follow its length in the scene's metres, which the bricks' true metres stretch
+  by about 0.3 mm a metre here, up to about 1 mm a metre near a level-5 cell's edges). A
+  tree keeps it in every frame and list order
+  (`a_tree_looks_the_same_in_a_pack_in_bricks_and_about_another_origin`) except near a
+  cell's edge: its foot is kept in f32, a few mm of rounding at tens of km from the
+  frame's origin, and of tusa-cefalu's 191,267 trees 1,297 (0.7 %) take another key in
+  the bricks' frame, 67 with the pack's origin moved 5 km / 3 km
+  (`every_tree_of_the_scene_keeps_its_look_in_another_frame`). Still seeded by the scene's metres
+  or a list index: the terrain's per-triangle shading and the hillside olives and scrub
+  (the terrain lattice's cells), the ground's colour noise (`ground_look`), the far
+  field's ground shading (`stream::far_builder` and the world bake's far ground: the
+  point's metres on a 16 m grid), the road surface's, paint's and verge tufts' shading
+  (the road's index and distance along it), bridges', tunnels', viaducts' and railway
+  bridges' stone shading (the road's index, or the first point's metres), junction
+  patch surfaces' shading (`junction_view::patch_surface`: the lattice cell's metres) and
+  junction islands' kerbs and planting (their centre's metres).
 - **Village core (`scenery_view::in_core`; not on `low`, where it put the budget's worst
   view at 302 k triangles).** Houses within 320 m of Castel di Tusa's
   place point, with a floor under 30 m and at most four storeys as baked, are drawn 0, 1
@@ -4529,7 +4648,17 @@ Tusa's station lane, the end of Cefalù's Via Antonio Gramsci; a stretch split i
 a node of another way in the network or mapped as two ways, or one reaching only streets
 the first pass did not take, stays out). Two one-way edges are chained into one ribbon
 only where one arrives at the node and the other leaves it (Via Antonio Gramsci and Via
-Luigi Pirandello both leave one junction and stay two ribbons). `bake::street`
+Luigi Pirandello both leave one junction and stay two ribbons). A line shorter than
+`network::MIN_LINE` (10 m, the shortest `bake::street` builds) is no ribbon of its own:
+OSM often maps a street's last few metres, from its junction with another street to the
+road it meets, as a way of its own (Lampare's Via Turrisi, 9.9 m down to the coast road,
+below the node where Via Medici leaves it). `network::attach_short` joins such a piece,
+when both its ends meet a road, to a line of at least 10 m ending where it does (the one
+of the same name first, then the longest; one-way into one-way with the traffic going on,
+two-way into two-way, never across the route), so the street reaches the road and its
+junction; a stub ending at nothing, and a piece only other short pieces meet (the forks
+of a junction mapped as a small triangle), stay out. The bake report lists every short
+piece and what became of it. `bake::street`
 builds each one: a tighter profile (`PROFILE_STREET`, grades up to 35 %, vertical
 curves no tighter than 25 m), pinned to the ribbons before it; widths per metre from
 the tag, the orthophoto or the class default, at least 3 m, shifted and narrowed against
@@ -4579,7 +4708,9 @@ only near the changes so the route elsewhere is unchanged to the bit.
 footprint in the area and in a 6.5 m strip to its street down to the street edge (at most
 4 m), so no bank stands between pavement and facade. Footprints that clash with a
 carriageway are trimmed (corner points moved to the formation edge, at most 3 m and 40 %
-of the area) or skipped and reported with id, centre and reason. Railway decks over a
+of the area) or skipped and reported with id, centre and reason; in a drivable area a
+footprint may stand at a street's or the route's formation edge, and in a junction patch
+at its paved edge (not past the 1 m verge the patch gives the ground). Railway decks over a
 street take their clearance from the lidar (median DSM minus street, 2.2-8 m), else OSM
 `maxheight` + 0.1 m, else 3 m. Each deck is one straight slab between the way's ends,
 with parapets. The lidar classes these decks as ground, so `ground::rail_underpasses`
@@ -4660,12 +4791,14 @@ loop), sampled every 2 m, smoothed over 10 m, and their curves eased to 250 m ra
 more over 40 m chords (the track moves up to 4.9 m off the OSM line; the smallest radius
 left is 265 m). Each line gets a design profile through the ground under its ground
 stretches (bridges, tunnels and the 8 m under road decks have none): the long trend of
-the ground, its gradient clamped to 0.96 % and its slope smoothed by two 100 m box
-filters (vertical curves over 5200 m radius), fitted in four rounds to the ground's
-long-wave misfit. The decks the village's streets pass under are held: each deck's
-samples are levelled to their mean and the profile passes through them by a
-raised-cosine correction 350 m either side (0.12 m at most left over); the decks are then
-re-levelled to the track (up to 1.22 m, the abutment walls' tops with them). A second
+the ground, taken midway between the lowest line over it and the highest line under it
+that keep a gradient of 0.96 %, then smoothed by two 100 m box filters (vertical curves
+over 5200 m radius). The rule is local: 1 m of misfit reaches about 100 m along the line,
+so a steep place leaves the track beyond it on its ground. The decks the village's streets
+pass under are held: each deck's samples are levelled to their mean and the profile passes
+through them all by raised cosines, from one deck to the next where they stand near each
+other, else down to nothing 350 m away (0.06 m at most left over); the decks are then
+re-levelled to the track (up to 0.21 m, the abutment walls' tops with them). A second
 track within 12 m of a longer one takes its level (the station loop), ramped between.
 The fine ground is shaped to the formation: level for 3 m either side of the centre, then
 1:1.5 cut or fill slopes back to the natural ground, out to 25 m (the last 3 m blended),
@@ -4814,21 +4947,22 @@ cells, the patch smooths it over that distance (`junction::JUMP`), except on and
 ### Parked vehicles (`parking.rs`, `vehicles.rs`)
 
 The real-road scenes get static parked vehicles without a scene change: `parking::place`
-derives them from the baked scene once per scene (`for_road`, cached; about 80 ms for
-`tusa-cefalu`), with every random choice drawn from a hash of the scene's name and the
-position, so the result does not depend on the order chunks are built in.
+derives them from the baked scene once per scene (`for_road`, cached; the time is in the
+log line). Every choice is drawn from a hash of the spot's own place and looks no further
+than a scene brick's margin (32 m), so a brick placed from its own cut of the map and the
+whole scene put the same vehicles in the same places. (Vehicles also keep clear of each
+other, so a chain of close spots could carry a difference in from beyond the margin; none
+does in the bakes for scene pack 6, which a test counts.)
 
-- *Where.* (1) Every village street, each side walked on its own: at each step a chance
-  (0.45) to try a vehicle, back-to-back gaps of 0.8-2.3 m after one, 2-11 m steps
-  otherwise. (2) The main road between each place's outermost town signs, where a building
-  stands within 35 m (chance 0.5 in the town, 0.4 in a village, 0.2 in a hamlet; 6-32 m
-  steps). (3) Paved ground cover (squares, quays, car parks) in built-up places: about 5 %
-  of its 4 m cells are tried, the vehicle along the nearest wall or building edge (at least
-  7 m long, within 6 m) 0.55 m off it, at most 4 within 300 m of each other. (4) Lay-bys of
-  the open main road: the first spot with room in 150 m, then 600-1300 m on. (5) Last, with
-  random streams of their own so that nothing placed before moves: up to six hatchback
-  4x4s (`FOUR_BY_FOUR_MOST`) in the kerbside room the others left on the streets, then on
-  the main road through the towns, 150 m apart.
+- *Where.* (1) Every village street, each side on its own: a spot every 7 m of the street's
+  stations, half of them tried (`STREET_STEP`, `STREET_CHANCE`). (2) The other roads where
+  they run through built-up ground (two buildings or more within 28 m, `BUILT_UP`, `NEAR`):
+  a spot every 9 m, 35 % of them tried. (3) Paved ground cover (squares, quays, car parks)
+  in built-up ground: 6 % of its 4 m cells are tried, the vehicle along the nearest wall or
+  building edge (at least 7 m long, within 6 m) 0.55 m off it. (4) The marked rows of the
+  scene's feature file (`rows`). (5) Lay-bys of the open main road: a spot every 12 m, 3 %
+  of them tried (`LAYBY_STEP`, `LAYBY_CHANCE`). The steps and chances are choices, set for about as many
+  vehicles as the scenes had before.
 - *Kerbside geometry.* The outer side `KERB_GAP` (0.3 m) inside the formation edge
   (asphalt + verge or kerbed pavement), checked over the vehicle's length plus 1 m. The
   inner side must stay outside the driven lane: on roads with painted edges outside the
@@ -4839,7 +4973,8 @@ position, so the result does not depend on the order chunks are built in.
   tight bend (0.2 rad over the length plus 12 m on a street, 0.3 on a road). Noses with the
   traffic on their side (right-hand traffic; a one-way street's direction), 15 % (10 %)
   the other way, ±3 degrees of yaw jitter; the first kind tried is drawn from `KIND_TRY` (van 0.24, saloon 0.26, sports saloon
-  0.17, hatchback 0.21, city car 0.12) and gives way to shorter kinds where it does not
+  0.17, hatchback 0.16, hatchback 4x4 0.05,
+  city car 0.12) and gives way to shorter kinds where it does not
   fit (`fallbacks`); a longer vehicle keeps a city car's rear end and reaches forward; all
   four wheel contacts lie within 2.5 cm of the vehicle's plane. Each kind's figures are one
   `VehicleSpec` (`vehicles::spec`), from which the mesh, wheels (`wheel_part`, separate
@@ -4889,10 +5024,7 @@ position, so the result does not depend on the order chunks are built in.
   walls and rails covers the whole scene (the obstacle grid makes that cheap); the game,
   the village drives and the tour use it, so a test drive that touched a parked vehicle
   fails.
-- *Counts (`tusa-cefalu`, 128, 20 of them vans).* Castel di Tusa 76 (62 on the streets,
-  8 on the main road, 4 on squares, 2 in lay-bys); Cefalù 27 (25 on the main road, where
-  its shoulders leave room, 2 on squares); Finale 13 (9 of them on squares); Milianni 5;
-  lay-bys elsewhere 7.
+- *Counts.* 265 on `tusa-cefalu`, 85 on `busa` (bakes of 2026-12-22).
   `parked_vehicles_clear_of_lanes_walls_and_each_other` checks the whole scene against the
   roads, the layout's walls and buildings and each other, and the count.
 
@@ -4976,8 +5108,10 @@ position, so the result does not depend on the order chunks are built in.
   meets the lidar without a step; without Copernicus, by relaxation alone.
 - **Panorama (`bake/panorama.rs`).** Copernicus GLO-30 tiles (deflate with the
   floating-point predictor, PixelIsPoint) are read for the scene's bounding box +-32 km
-  and shifted by the median lidar - Copernicus difference over land (-0.44 m for
-  tusa-cefalu; the canopy bias of a surface model is not removed). The
+  and shifted by the median lidar - Copernicus difference over the scene's land (-0.43 m for
+  tusa-cefalu, -1.51 m for the Busa; the canopy bias of a surface model is not removed):
+  measured once on the whole scene and written in its spec (`Spec::pano_offset`), so a bake
+  of a part has the same far ground. The
   baked panorama is a 60 m height field: inside the lidar grid the lidar (mean of 5
   samples), outside Copernicus, blended over 600 m.
 - **Streaming (`m7-app/src/stream.rs`).** 256 m chunks, built by 3 worker threads (every

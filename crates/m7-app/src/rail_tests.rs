@@ -391,7 +391,7 @@ fn rail_owner_stretch_s21300_to_21960() {
 }
 
 /// Every car driven head-on and at 45 degrees into the retaining wall under the road at the
-/// owner's note at Castel di Tusa (tusa-cefalu, about 10066, 1460), coasting in neutral from 8 m
+/// owner's note at Castel di Tusa (tusa-cefalu, about -68553, -36234), coasting in neutral from 8 m
 /// out on the grass in front of it at 6, 10, 15 and 22 m/s. The wall's top and the earth
 /// behind it are felt as ground, 3.7 m over the grass: a body point pressed past the wall's
 /// face is pushed back out across it, and the car stops against the wall instead of being
@@ -406,9 +406,9 @@ fn wall_at_the_cefalu_note() {
     sim.set_scene(SceneId::TusaCefalu)
         .expect("tusa-cefalu baked (M7_SCENES)");
     // The wall's face there, read off the felt ground on a 1 m grid: through
-    // (10066.5, 1460), running about (0.68, 0.73); into it from the grass (-0.73, 0.68).
+    // (-68552.5, -36234), running about (0.68, 0.73); into it from the grass (-0.73, 0.68).
     let n = [-0.73f64, 0.68];
-    let at = [10066.5 - 8.0 * n[0], 1460.0 - 8.0 * n[1]];
+    let at = [-68552.5 - 8.0 * n[0], -36233.9 - 8.0 * n[1]];
     let c = std::f64::consts::FRAC_1_SQRT_2;
     let oblique = [c * (n[0] - n[1]), c * (n[0] + n[1])];
     for kind in KINDS {

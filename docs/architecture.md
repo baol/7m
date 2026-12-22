@@ -104,7 +104,7 @@ flowchart TB
         direction LR
         control["control · control_web · qr<br/>MCP lines and the tuning page,<br/>handle() on Sim"]
         tele["telemetry · rewind<br/>drivelog · road_records<br/>(the coast road's records)"]
-        tools["selftest · replay · where<br/>snapshot · notes · bench<br/>results_demo · scene_watch<br/>(--watch-scene: the scene read again)<br/>world_bake · world_merge (bricks)"]
+        tools["selftest · replay · where<br/>snapshot · notes · bench<br/>results_demo · scene_watch<br/>(--watch-scene: the scene read again)<br/>world_bake · world_merge · world_bricks (bricks)"]
         store["store · paths · cli"]
     end
 
@@ -181,7 +181,10 @@ Points that hold the design together:
   car it is; its command-line flags and `--help` come from the descriptor too. `AGENTS.md`
   ("Adding a car") lists the files a new car takes.
 - **World in f64, GPU in f32.** Physics runs in world coordinates; everything drawn is
-  placed relative to a render origin kept near the car (`origin.rs`).
+  placed relative to a render origin kept near the car (`origin.rs`). Meshes are built
+  in f32 numbers measured from the thread's build origin (`meshes::with_origin`): the
+  world's origin for a scene, the brick's corner for a scene brick's pictures
+  (`world_bake::build_origin`), which lie up to 200 km from their frame's centre.
 - **One store.** User files go through `store`: plain files natively, `localStorage` in
   the browser.
 - **Timed runs are data in the core, drawn outside it.** A run's rules, penalties, best
@@ -222,7 +225,32 @@ Points that hold the design together:
   level-5 directories each object is named by its checksum, and a directory holds one
   part per area reaching its cell (`m7_scene::world::AreaParts`), merged when an area is
   added (`world_merge`, `7m --merge-world`; `scripts/publish-world.sh` for the bucket).
-  The game opens one area at a time on that area's own frame (`world_store`). The game
+  The game opens one area at a time on that area's own frame (`world_store`). The scene
+  bricks of format v11 (`v11/`, `world_bricks`, beside `v10` while they are tried) hold
+  the scene's own data instead of finished pictures, in two sets of files by licence
+  (`osm/`, `open/`), with sorted brick lists per level-5 cell; nothing in them names a
+  larger whole than a brick. The frames are the level-5 cells' (`geo::Tangent::of_cell`,
+  origin at the cell's centre), every bake's grids starting at whole multiples of 256 m of
+  it (`world::GRID_ANCHOR`), and a folder holds one frame. Each building, tree and road
+  keeps its own number (`world::building_key`, `world::tree_key`, `world::road_keys`),
+  which seeds a road's look (a building's, a wall's and a tree's come from their places on
+  the earth, `scenery_view::look_key`, `point_key`, as in a pack); a road's arrows, its `low` sections and the vehicles parked along it
+  follow its own stations (`SceneTerrain::piece`: which stretch of the whole road the file
+  holds), so a brick draws and parks by the same code as the whole scene, on the ground of
+  the same bake: `m7-bake --scene` writes one file in the bricks' metres, the scene pack's
+  and what the bricks are cut from; each brick is baked on its own, and a bake measures and
+  reports its borders with bricks already published (`world_bricks_border.rs`); a bake
+  writes the coarse cells over the published ones, its
+  own ground's values and others' beyond it (`world_bricks::coarse_over`,
+  `bricks::over`), and the level-9 headers hold the box of the bakes' 2 m ground (on
+  which the near ground is drawn) and list the places, those near a road as starts.
+  The globe lists such a folder through the same door
+  (`globe_world::list_area` → `world_bricks::of` → `list_bricks`): every brick's tiles,
+  on this disk, with no per-second disk check. `World` and `world_view` read such a folder
+  through `world_bricks::of`, which builds the felt tiles, the pictures (the split chunk
+  builder of `world_bake`) and the distant views from the bricks; its measurements of
+  where they differ from the reference bake (`7m --bake-world`) are
+  tests of their own (`world_bricks_diag.rs`). The game
   picks one from its scene
   list. The one road course is the coast road's; each record notes the scene it was set
   on. The list also holds region
@@ -237,16 +265,17 @@ Points that hold the design together:
   street's dead end and the room to turn there, which decides its no-exit sign; `bake/room.rs`:
   room for a car between the houses of an area that asks for it, footprints and barriers
   kept clear of the driven streets).
-  What these modules and the feature file place by hand is in the scene's own metres;
-  `bake/hand.rs` carries it into a world-frame bake point by point (the modules read the
+  What these modules and the feature file place by hand is in the metres it was measured
+  in, UTM grid metres about the scene's origin; `bake/hand.rs` carries it into the bake's
+  own metres point by point (the modules read the
   terrain through its `Hand` view, in those metres).
   One exception: the drawing that came with Cefalù's town (`low`'s ranges and paving
   grid, wall feet, stone monuments) is held back from the scene files players already
   have. The baker writes the drawing rules it bakes for into the file (`Scene::drawing`,
   format v9) and the game draws a scene with the town's look when they say so
-  (`scene::town_look`): the coast road and its region bakes have it (each scene's spec
-  says which rules it is baked for), the Busa and a file of version 8 or older (scene
-  pack 3) are drawn as before.
+  (`scene::town_look`): each scene's spec says which rules it is baked for, and every scene
+  has the town's look since scene pack 6; a file of version 8 or older (scene pack 3) is
+  drawn as before.
 
 ## 4. One frame
 

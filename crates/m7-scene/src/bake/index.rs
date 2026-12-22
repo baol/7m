@@ -16,7 +16,7 @@ fn key(cell: f64, x: f64, z: f64) -> (i32, i32) {
 }
 
 /// Closest point to p on segment a-b and its parameter.
-fn closest(a: P2, b: P2, p: P2) -> (P2, f64) {
+pub(super) fn closest(a: P2, b: P2, p: P2) -> (P2, f64) {
     let d = [b[0] - a[0], b[1] - a[1]];
     let l2 = d[0] * d[0] + d[1] * d[1];
     let t = if l2 > 0.0 { (((p[0] - a[0]) * d[0] + (p[1] - a[1]) * d[1]) / l2).clamp(0.0, 1.0) } else { 0.0 };
@@ -77,6 +77,24 @@ impl SegIndex {
             }
         }
         best
+    }
+
+    /// Every segment (line, start index) as near p as `h`, the nearest, to 1e-6 m: two where
+    /// p is nearest a corner.
+    pub fn as_near(&self, p: P2, h: &Near) -> Vec<(usize, usize)> {
+        let r = h.d + 1e-6;
+        let (a, b) = (key(self.cell, p[0] - r, p[1] - r), key(self.cell, p[0] + r, p[1] + r));
+        let mut out = Vec::new();
+        for v in (a.0..=b.0).flat_map(|i| (a.1..=b.1).map(move |k| (i, k))).filter_map(|c| self.cells.get(&c)) {
+            for &(li, si) in v.iter().filter(|q| q.1 != u32::MAX) {
+                let (li, si) = (li as usize, si as usize);
+                let (q, _) = closest(self.lines[li][si], self.lines[li][si + 1], p);
+                if (q[0] - p[0]).hypot(q[1] - p[1]) <= r && !out.contains(&(li, si)) {
+                    out.push((li, si));
+                }
+            }
+        }
+        out
     }
 
     /// Whether any line passes within r of p.

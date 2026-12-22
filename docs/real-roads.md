@@ -161,7 +161,9 @@ each node (straight through roundabouts), until the number resumes.
   tags, else from the lidar surface model, else defaults; pitched or flat roofs, solid)
   plus a few clearly rectangular raised roofs the lidar shows that OSM lacks, land cover
   and trees: trees and shrubs where the lidar canopy height is over 3 m / 0.7 to 3 m, the
-  kind from the OSM land cover (orchards in rows, reeds on wetland), milestones and stop / give-way signs facing their traffic, the
+  kind from the OSM land cover (orchards in rows, reeds on wetland); the scatter is
+  drawn on cells fixed in the scene's frame, each with draws of its own, so two bakes
+  whose data covers a place plant the same trees there; milestones and stop / give-way signs facing their traffic, the
   coastal railway (a smooth design profile on its own cut-and-fill formation, masonry
   arch and plate girder bridges, tunnel portals with the road held by a retaining wall
   where it runs close above a portal's approach, sleepers, masts and wire), landmarks
@@ -246,12 +248,17 @@ A scene spec can name drivable areas (`Spec::areas`: a place, a radius and the
 connected street inside them, the streets leaving them up to their next junction and
 a single stretch of street (one OSM edge) joining two kept streets outside them, as a ribbon of its own (`RoadKind::Street`: residential,
 service except driveways, unclassified, living streets, pedestrian ways open to vehicles),
-with junction patches where streets meet. Widths come from the OSM `width` tag, else the
+with junction patches where streets meet. A piece under 10 m (OSM often maps a street's
+last metres to the road it meets as a way of its own) is built as the end of the street
+it finishes; the bake report's "pieces under 10 m" lists each one and what became of it.
+Widths come from the OSM `width` tag, else the
 orthophoto asphalt, else a default by class, at least 3 m where the facades leave room,
 moved away from a facade that crowds one side and narrowed (never under 2.2 m) where both
 do. Stone setts (`surface=sett`, `paving_stones`, `cobblestone`) have lower grip (0.85)
-and a joint texture; pavements are 12 cm kerbs (3 cm chamfer) felt by the tyres and the
-same in junction patches. Footways and steps that open onto a street get bollards; short
+and a joint texture, in junction patches too: a patch is drawn in the surface felt there
+(`SceneTerrain::surface_near_model`), a stone street's cross bands running on in step (on `low` they stop at the
+junction, to save triangles). Pavements are
+12 cm kerbs (3 cm chamfer) felt by the tyres and the same in junction patches. Footways and steps that open onto a street get bollards; short
 street bridges (under 15 m) are built as culverts; railway bridges over the streets are
 drawn as decks with the clearance measured from the lidar (rail level along the track
 minus the street beside the deck, minus a 0.9 m deck: 2.6-4.5 m in Castel di Tusa), the
@@ -265,8 +272,8 @@ harbour jetty; dry-stone terrace walls are found on the hillside in the lidar gr
 surfaces and patch kerbs, v7 the squares paved in setts (a game that reads only up to v6
 refuses a v7 file), v8 the lakes and ground above 605 m (see [The Busa](#the-busa-in-the-making)),
 v9 the drawing rules the scene was baked for (`Scene::drawing`: the baker writes the scene's
-`Spec::drawing`, `DRAWING_TOWN` for the coast road and 0 for the Busa; the game draws a scene of `DRAWING_TOWN` with the Cefalù town work's
-look, `scene::town_look`, and reads a v8 file or older as drawn before it, so scene pack 3
+`Spec::drawing`, `DRAWING_TOWN` for every scene since scene pack 6; the game draws a
+scene of `DRAWING_TOWN` with the Cefalù town work's look, `scene::town_look`, and reads a v8 file or older as drawn before it, so scene pack 3
 keeps its look); the game still reads v3 files, and `m7-bake --info` prints the rules.
 
 Status for `tusa-cefalu` (Castel di Tusa, 39 streets, 5.5 km): the bake is
@@ -482,15 +489,13 @@ what the signs of a baked scene stand on.
 - The rivers are still drawn as dry gravel beds, the Sarca included: under the lake
   road's bridge at Torbole it is a wide pale strip where the river should be.
 - The look is the Sicilian one: ground colours, trees and house colours are not adapted.
-- In the `busa` scene only Riva's centre has drivable streets; the world's Busa adds
-  Arco's (below). The streets of Torbole and Nago and the other numbered roads (the SS240 beyond Nago, the SS421 to Tenno, the SS249 down the east
+- Riva's and Arco's centres have drivable streets (below). The streets of Torbole and Nago and the other numbered roads (the SS240 beyond Nago, the SS421 to Tenno, the SS249 down the east
   shore and Via Linfano to Arco) are not built beyond 260 m from the route and the arms.
 - The walls: OSM maps many walls here (9,500 retaining and 3,800 free ones in the window);
   how they look along the roads has not been checked.
 - No parking rows, no hand-placed features, no village drives, no frame-rate figure.
 
-**Arco's centre, in the world's Busa only** (`spec::BUSA_WORLD`; the `busa` scene of the
-scene pack is the published one, byte for byte). Arco's area is a drawn outline
+**Arco's centre.** Arco's area is a drawn outline
 (`ARCO_OUTLINE`): the old town under the castle hill, the streets round it to the ring road,
 the river and the gate, and a strip along the road over the bridge to 200 m short of the
 route's roundabout, so that the route's 260 m reach meets it (the centre lies 500 to 700 m
@@ -512,7 +517,7 @@ from the bypass). Two switches of the area (`spec::Area`), by the owner's choice
   footprints trimmed (1,706 m2 of floor), none in pieces, none left out; 78 barrier lines
   cut (465 m). This departs from the map on purpose; the bake reports it.
 
-The world's bake has 242 street ribbons (15.8 km; the `busa` scene 106, 6.9 km). The street
+The bake has 242 street ribbons (15.8 km; with Riva's centre alone 106, 6.9 km). The street
 drives (`village_near_a_place_every_street_both_ways`, every street within 800 m of the
 place, both ways, on the world's bake) are 247 of 260 clean (21 December 2026). The 13 that
 are not fall into five situations, open:
@@ -619,23 +624,41 @@ and in Sarro).
 
 The features no map data has (the village squares and car parks, the jetty, the station's
 retaining wall, the landmarks' positions, the parking rows, the height of a mapped wall the
-map gives none for, `wall_heights`) are plain text in
+map gives none for, `wall_heights`, and the OSM buildings a landmark stands for,
+`replaced_buildings`: never built from their OSM footprints, each named in the bake
+report) are plain text in
 `crates/m7-scene/features/<scene>.ron`, one file per scene, read at bake time. Each entry
 is commented; the header says which coordinates each list uses (UTM for the digitised
-outlines, scene metres `x,z` for the rest, the same as `--at`). A bad entry stops the bake
+outlines, UTM grid metres about the scene's origin for the rest: the metres of the packs
+up to pack 5, which the bake carries into the scene's own). A bad entry stops the bake
 with the file, line and field, for example
 
 ```text
 m7-bake: crates/m7-scene/features/tusa-cefalu.ron:99:19, field `width` of "jetty and breakwater, fishing beach": Expected float
 ```
 
+When a hand-made landmark stands where the map has a building (a pergola over a mapped
+terrace, a castle drawn as its parts), list that building in `replaced_buildings` with its
+OSM way id and the landmark it is drawn as:
+
+```ron
+ReplacedBuilding(way: 1088460432, by: "the restaurant's pergola terrace"),
+```
+
+The way id is on openstreetmap.org: click the building, the page is `way/<id>`.
+The next bake leaves that building out whatever its distance from the roads, keeps its
+ground taken so the lidar adds no house there either, and names it in the report
+(`buildings: OSM way 1088460432 (...) not built: drawn as ...`). A way listed twice stops
+the bake; a way the map lacks (or outside a `--region` box) is reported. The ground and the
+streets still follow the footprint: the landmark stands there.
+
 The full Tusa - Cefalu bake takes over a minute, so to try an edit bake only a region:
 
 ```sh
-# the village of Castel di Tusa (x 9450..11000, z 950..1750) in a few seconds
+# the village of Castel di Tusa in a few seconds
 cargo run --release -p m7-scene --bin m7-bake -- --scene tusa-cefalu data/tusa-cefalu /tmp/scenes/ --region village
 # or any box X0,Z0,X1,Z1 in scene metres (written under the same name)
-cargo run --release -p m7-scene --bin m7-bake -- --scene tusa-cefalu data/tusa-cefalu /tmp/scenes/ --region 10400,1200,10900,1500
+cargo run --release -p m7-scene --bin m7-bake -- --scene tusa-cefalu data/tusa-cefalu /tmp/scenes/ --region -68219,-36494,-67718,-36193
 ```
 
 This writes `tusa-village.m7scene` (and its parking rows, `tusa-village.parking.json`)
@@ -646,7 +669,7 @@ props); the far field is cut down to the box plus 400 m, and side roads leaving 
 its edge. Then look at it without opening a window:
 
 ```sh
-echo "/tmp/seafront.png 10600,1338,0,free look 10650,7,1325,10560,0,1345" > /tmp/shots.txt
+echo "/tmp/seafront.png -68019,-36356,0,free look -67969,7,-36369,-68059,0,-36349" > /tmp/shots.txt
 M7_SCENES=/tmp/scenes ./target/release/7m --scene tusa-village --shots /tmp/shots.txt
 ```
 

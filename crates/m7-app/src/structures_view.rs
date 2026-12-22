@@ -183,9 +183,12 @@ pub(crate) fn spawn_structures(tiles: &mut Tiles, scene: &Scene, t: &SceneTerrai
     for ri in 0..t.road_count() {
         for g in t.gaps(ri) {
             let ss = t.samples(ri);
+            // (the whole road's sample at a station, in this road's own numbering: a part's
+            // road starts at the whole's sample `RoadPiece::first`)
+            let first = t.piece(ri).first as usize;
             let (a, b) = (
-                (g.s[0].max(0.0) as usize).min(ss.len() - 1),
-                (g.s[1].max(0.0) as usize).min(ss.len() - 1),
+                ((g.s[0].max(0.0) as usize).saturating_sub(first)).min(ss.len() - 1),
+                ((g.s[1].max(0.0) as usize).saturating_sub(first)).min(ss.len() - 1),
             );
             let bb = crate::road_view::bbox2(ss[a..=b.max(a)].iter().map(|q| q.p));
             if !tiles.overlaps(bb, 40.0) {
@@ -267,7 +270,7 @@ fn bridge(tiles: &mut Tiles, piers: &[f64], t: &SceneTerrain, ri: usize, g: &Gap
     let ss = stations(s0, s1, 1.0);
     for w in ss.windows(2) {
         let (fa, fb) = (frame(t, ri, w[0]), frame(t, ri, w[1]));
-        let jit = hash(ri as i64, (w[0] * 3.0) as i64);
+        let jit = hash(t.piece(ri).id as i64, (w[0] * 3.0) as i64);
         let side = |f: &(P2, P2, P2, f64), s: f64, k: usize| {
             let d = if k == 0 { -half[0] } else { half[1] };
             let q = at(f.0, f.1, f.2, d, 0.0);
@@ -385,10 +388,10 @@ fn island_cell(
 ) -> bool {
     let c = (cell[0] + cell[1] + cell[2] + cell[3]) / 4.0;
     // (the deck's level: the abutment's top lies 6 cm under it)
-    let edges = t.asphalt_edges(c.x as f64, c.z as f64, c.y as f64 + 0.06, None, 1.0);
+    let edges = t.asphalt_edges(crate::meshes::wx(c.x), crate::meshes::wz(c.z), c.y as f64 + 0.06, None, 1.0);
     let (on, rest) = crate::road_view::split_at_edges(cell, &edges);
     let m = crate::road_view::centroid(&rest);
-    if rest.len() < 3 || !t.island_wedge(m.x as f64, m.z as f64) {
+    if rest.len() < 3 || !t.island_wedge(crate::meshes::wx(m.x), crate::meshes::wz(m.z)) {
         return false;
     }
     for (pc, col) in on
@@ -484,7 +487,7 @@ fn group_bridge(
             ) {
                 continue;
             }
-            let off = |v: Vec3| !on_asphalt([v.x as f64, v.z as f64], v.y as f64);
+            let off = |v: Vec3| !on_asphalt([crate::meshes::wx(v.x), crate::meshes::wz(v.z)], v.y as f64);
             let verge_cell = off(c)
                 && [ra[k], ra[k + 1], rb[k], rb[k + 1]]
                     .into_iter()
@@ -493,15 +496,15 @@ fn group_bridge(
                     >= 2;
             let gore = verge_cell
                 && (t
-                    .surface_near_model(c.x as f64, c.z as f64, c.y as f64 + 0.3)
+                    .surface_near_model(crate::meshes::wx(c.x), crate::meshes::wz(c.z), c.y as f64 + 0.3)
                     .1
-                    .is_some_and(|h| t.gore_half_plane(h.road, c.x as f64, c.z as f64).is_some())
-                    || t.enclosed_by_paving(c.x as f64, c.z as f64));
+                    .is_some_and(|h| t.gore_half_plane(h.road, crate::meshes::wx(c.x), crate::meshes::wz(c.z)).is_some())
+                    || t.enclosed_by_paving(crate::meshes::wx(c.x), crate::meshes::wz(c.z)));
             bld.colour = if gore {
                 crate::road_view::gore_grass(jit)
             } else if verge_cell
                 && !matches!(
-                    t.surface(c.x as f64, c.z as f64).0,
+                    t.surface(crate::meshes::wx(c.x), crate::meshes::wz(c.z)).0,
                     m7_scene::terrain::Surface::Asphalt | m7_scene::terrain::Surface::Paint
                 )
             {
@@ -730,7 +733,7 @@ fn tunnel(tiles: &mut Tiles, scene: &Scene, t: &SceneTerrain, ri: usize, g: &Gap
         let f = frame(t, ri, 0.5 * (sw[0] + sw[1]));
         let bld = tiles.at(f.0[0], f.0[1], LAYER_STRUCTURES);
         let axis = v3(f.0[0], floor(sw[0], 0.0) + 0.5 * spring, f.0[1]);
-        let jit = hash(ri as i64, (sw[0] * 2.0) as i64);
+        let jit = hash(t.piece(ri).id as i64, (sw[0] * 2.0) as i64);
         for k in 0..prof.len() - 1 {
             let (a, b, c, d) = (w[0][k], w[0][k + 1], w[1][k + 1], w[1][k]);
             let m = (a + b + c + d) / 4.0;
@@ -790,7 +793,8 @@ fn tunnel(tiles: &mut Tiles, scene: &Scene, t: &SceneTerrain, ri: usize, g: &Gap
     // there (looking out of the bore at the slip road's dead end, struct 29, showed the
     // underside of the hill beyond it).
     let ss = t.samples(ri);
-    let len = t.road_length(ri);
+    // (a part's road: the whole road's length)
+    let len = t.piece(ri).s1 - t.piece(ri).s0;
     for (sp, out, smp) in [(s0, -1.0, ss.first()), (s1, 1.0, ss.last())] {
         let free = smp.is_some_and(|q| q.flags & m7_scene::format::flags::ATTACHED == 0);
         if !free || (out > 0.0 && sp < len - 1.0) || (out < 0.0 && sp > 1.0) {
@@ -956,7 +960,7 @@ fn portal(
                 let (v00, v10, v11, v01) = (pt(i, j), pt(i + 1, j), pt(i + 1, j + 1), pt(i, j + 1));
                 let c = (v00 + v11) / 2.0;
                 bld.colour = ground_colour(
-                    cover_blend(&scene.cover, c.x as f64, c.z as f64),
+                    cover_blend(&scene.cover, crate::meshes::wx(c.x), crate::meshes::wz(c.z)),
                     0.5,
                     c.y,
                     0.5,
@@ -981,7 +985,9 @@ fn culvert(tiles: &mut Tiles, t: &SceneTerrain, st: &Structure) {
     let sc = 0.5 * (st.s[0] + st.s[1]);
     let f = frame(t, ri, sc);
     let dia = st.height.max(0.4);
-    let smp = &t.samples(ri)[(sc.round().max(0.0) as usize).min(t.samples(ri).len() - 1)];
+    // (the whole road's sample there, in a part's numbering: `SceneTerrain::piece`)
+    let first = t.piece(ri).first as usize;
+    let smp = &t.samples(ri)[((sc.round().max(0.0) as usize).saturating_sub(first)).min(t.samples(ri).len() - 1)];
     for side in [-1.0f64, 1.0] {
         let form = (if side < 0.0 { smp.hw[0] } else { smp.hw[1] }) + smp.verge;
         let road_y = t.design_y(ri, sc, side * form);
@@ -2116,6 +2122,7 @@ mod tests {
             eprintln!("no tusa-cefalu scene: skipped");
             return;
         };
+        let _from = crate::meshes::origin_from(crate::road_view::scene_origin(&road));
         let (scene, t) = (&road.scene, &road.terrain);
         let decks = crate::road_view::rail_decks(scene);
         let stations: Vec<[f64; 2]> = scene
@@ -2124,7 +2131,7 @@ mod tests {
             .filter(|b| is_station(b))
             .map(|b| centre(&b.pts))
             .collect();
-        let g = |p: Vec3| t.ground_at(p.x as f64, p.z as f64) as f32;
+        let g = |p: Vec3| t.ground_at(crate::meshes::wx(p.x), crate::meshes::wz(p.z)) as f32;
         let (mut segs, mut open, mut masts, mut floating) =
             (0usize, Vec::new(), 0usize, Vec::new());
         for l in &scene.railway {
@@ -2144,7 +2151,7 @@ mod tests {
                     let foot = |p: Vec3| p + n * (2.6 * sd);
                     let on_deck = [a, b, foot(a), foot(b)]
                         .iter()
-                        .any(|p| crate::road_view::on_rail_deck(&decks, p.x as f64, p.z as f64));
+                        .any(|p| crate::road_view::on_rail_deck(&decks, crate::meshes::wx(p.x), crate::meshes::wz(p.z)));
                     if on_deck {
                         continue;
                     }
@@ -2176,14 +2183,19 @@ mod tests {
                     continue;
                 }
                 let pole = c + n * 2.4;
-                if crate::road_view::on_rail_deck(&decks, pole.x as f64, pole.z as f64)
+                if crate::road_view::on_rail_deck(&decks, crate::meshes::wx(pole.x), crate::meshes::wz(pole.z))
                     || g(c) > c.y + 3.0
                 {
                     continue;
                 }
-                let (a, b) = (c - dir * 0.5, c + dir * 0.5);
+                // (the metre of bank round the mast; beside a deck's end, the half of it
+                // that has a bank)
                 let nn = [n.x as f64, n.z as f64];
-                match crate::road_view::rail_skirt(t, &decks, a, b, nn, nn, 1.0) {
+                let h = dir * 0.5;
+                let side = [(c - h, c + h), (c - h, c), (c, c + h)]
+                    .iter()
+                    .find_map(|&(a, b)| crate::road_view::rail_skirt(t, &decks, a, b, nn, nn, 1.0));
+                match side {
                     Some([_, _, qb, qa]) if 0.5 * (qa.y + qb.y) < g(c + n * 2.6) - 0.1 => {}
                     _ => floating.push((c, f32::NAN)),
                 }
@@ -2385,7 +2397,7 @@ mod tests {
             // vault's; its points once went in with height and depth swapped, a 9 m slab
             // standing on end behind the portal at km 12.6)
             let behind = tris.iter().flatten().filter(|v| {
-                (v.x as f64 - foot[0]) * tng[0] + (v.z as f64 - foot[2]) * tng[1] > 3.1
+                (crate::meshes::wx(v.x) - foot[0]) * tng[0] + (crate::meshes::wz(v.z) - foot[2]) * tng[1] > 3.1
             });
             let over = behind
                 .map(|v| v.y as f64 - foot[1] - sc.height - 0.5)
@@ -2453,7 +2465,7 @@ mod tests {
                         c[0] + d * n[0] + mid * into[0],
                         c[1] + d * n[1] + mid * into[1],
                     );
-                    if let Some(top) = top_at(tris, x as f32, z as f32) {
+                    if let Some(top) = top_at(tris, crate::meshes::to_f32(x, z)[0], crate::meshes::to_f32(x, z)[1]) {
                         let over =
                             top as f64 - beside(*c, *n, *into, d, [faces[0] - 0.5, faces[1] + 0.5]);
                         w = w.max(over);
@@ -2575,7 +2587,7 @@ mod tests {
                                 for r in [0.0f32, 0.25, 0.5, 0.75, 1.0] {
                                     let (u, w) = (q * (1.0 - r), q * r);
                                     let p = v[0] + (v[1] - v[0]) * u + (v[2] - v[0]) * w;
-                                    let Some(hit) = t.locate(ri, p.x as f64, p.z as f64) else {
+                                    let Some(hit) = t.locate(ri, crate::meshes::wx(p.x), crate::meshes::wz(p.z)) else {
                                         continue;
                                     };
                                     let (sr, d) = (hit.raw.2, hit.d);

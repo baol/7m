@@ -254,6 +254,7 @@ mod tests {
             missed: 0,
             over: 0,
             resets: 0,
+            road_resets: 0,
         }; // total 63.2
         s.push(l1);
         s.push(lap(2, 59.0, 0, vec![]));
@@ -263,6 +264,7 @@ mod tests {
             missed: 1,
             over: 0,
             resets: 0,
+            road_resets: 0,
         };
         s.push(l3);
         s.push(lap(4, 60.0, 0, vec![]));
@@ -277,6 +279,7 @@ mod tests {
                 missed: 1,
                 over: 0,
                 resets: 0,
+                road_resets: 0,
             }
         );
         assert_eq!(s.take_summary(), Some(sum));

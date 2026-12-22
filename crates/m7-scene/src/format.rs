@@ -1128,7 +1128,7 @@ impl R<'_> {
 }
 
 /// Heights are stored as u16 centimetres above this base [m].
-const H_BASE: f64 = -50.0;
+pub const H_BASE: f64 = -50.0;
 /// Patch signed distances are stored in steps of this [m].
 pub const SDF_STEP: f64 = 0.05;
 

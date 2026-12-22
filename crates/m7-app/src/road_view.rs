@@ -20,7 +20,7 @@ pub(crate) const PAINT_LIFT: f64 = 0.012;
 pub(crate) const ASPHALT: [f32; 4] = [0.27, 0.28, 0.31, 1.0];
 pub(crate) const VERGE: [f32; 4] = [0.55, 0.50, 0.42, 1.0];
 /// A gravel carriageway (`surf::GRAVEL`): the ground cover's gravel.
-const GRAVEL: [f32; 4] = [0.76, 0.73, 0.66, 1.0];
+pub(crate) const GRAVEL: [f32; 4] = [0.76, 0.73, 0.66, 1.0];
 pub(crate) const SKIRT: [f32; 4] = [0.42, 0.36, 0.28, 1.0];
 /// The skirts under a ribbon's formation edges: the earth of the shoulder's cut face (the
 /// terrain sits 0.15 m under the edge there, so a strip of it shows along the whole route;
@@ -30,7 +30,7 @@ pub(crate) const PAINT: [f32; 4] = [0.95, 0.95, 0.92, 1.0];
 /// Stone setts and pavement slabs.
 pub(crate) const STONE: [f32; 4] = [0.47, 0.46, 0.43, 1.0];
 /// The pale limestone strips framing the cobble panels of the old streets.
-const LIMESTONE: [f32; 4] = [0.76, 0.73, 0.65, 1.0];
+pub(crate) const LIMESTONE: [f32; 4] = [0.76, 0.73, 0.65, 1.0];
 pub(crate) const PAVEMENT: [f32; 4] = [0.66, 0.64, 0.60, 1.0];
 const RAIL: [f32; 4] = [0.72, 0.74, 0.77, 1.0];
 const POST: [f32; 4] = [0.45, 0.47, 0.50, 1.0];
@@ -151,11 +151,13 @@ pub(crate) struct Split {
 /// sets it per chunk: `with_low`).
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Call {
-    /// A tree of the scene (`tree`): placed (`place_tree`), and its index in the list.
+    /// A tree of the scene (`tree`): placed (`place_tree`), and the seed of its look: its
+    /// foot's place on the earth (`scenery_view::point_key`).
     Tree { tr: m7_scene::format::Tree, k: u32 },
-    /// A hillside olive crown (`hill_cover`).
+    /// A hillside olive crown (`hill_cover`); `base` from the build origin its chunk is
+    /// built and drawn from (`meshes::with_origin`), as a mesh's numbers are.
     Olive { base: Vec3, r: f32, twist: f32, colour: [f32; 4] },
-    /// A hillside scrub clump (`hill_cover`).
+    /// A hillside scrub clump (`hill_cover`); `base` as the olive's.
     Scrub { base: Vec3, r: f32, twist: f32, colour: [f32; 4] },
     /// A wall's masonry face (`scenery_view::masonry`).
     Masonry(crate::scenery_view::MasonryArgs),
@@ -436,8 +438,19 @@ pub(crate) fn bbox2(pts: impl Iterator<Item = [f64; 2]>) -> [f64; 4] {
     )
 }
 
+/// A world point as a mesh's vertex, measured from the thread's origin
+/// (`meshes::origin`: the world's, except for a scene brick's pictures).
 pub(crate) fn v3(x: f64, y: f64, z: f64) -> Vec3 {
-    Vec3::new(x as f32, y as f32, z as f32)
+    let o = crate::meshes::origin();
+    Vec3::new((x - o[0]) as f32, y as f32, (z - o[1]) as f32)
+}
+
+/// A world half-plane `a x + b z + c <= 0` as one over a mesh's vertices, measured from
+/// the thread's origin as `v3` measures them (the same numbers at the world's origin).
+pub(crate) fn model_plane(g: [f64; 3]) -> [f32; 3] {
+    let o = crate::meshes::origin();
+    let c = if o == [0.0, 0.0] { g[2] } else { g[2] + g[0] * o[0] + g[1] * o[1] };
+    [g[0] as f32, g[1] as f32, c as f32]
 }
 
 /// Small deterministic hash -> [0, 1).
@@ -489,7 +502,7 @@ pub(crate) fn terrain_colour(
     ylo: f32,
     yhi: f32,
 ) -> [f32; 4] {
-    let (x, z) = (c.x as f64, c.z as f64);
+    let (x, z) = (crate::meshes::wx(c.x), crate::meshes::wz(c.z));
     if t.enclosed_by_paving(x, z) {
         return gore_grass(jit);
     }
@@ -1011,14 +1024,31 @@ pub(crate) fn layer_range(layer: u8) -> Option<f32> {
 
 /// All meshes of chunk `key` (world [key.0 * CHUNK, +CHUNK) x [key.1 * CHUNK, +CHUNK)):
 /// (layer, mesh with vertices relative to the chunk's corner, triangles).
+///
+/// Measured from the middle of the scene (`scene_origin`) while it is built.
 pub(crate) fn build_chunk(
     road: &RoadScene,
     sh: &Shared,
     key: (i32, i32),
 ) -> Vec<(u8, Mesh, usize)> {
+    crate::meshes::with_origin(scene_origin(road), || build_chunk_here(road, sh, key))
+}
+
+/// Where a scene's chunks and its far ground are built from (`meshes::with_origin`): the
+/// middle of its fine ground, on a corner of the chunks' squares. A scene lies up to about
+/// 200 km from the centre of its frame, a level-5 cell's, where an f32 number steps by
+/// 16 mm; from here every one is within about 15 km (1 mm). One origin for the whole
+/// scene, so a point two meshes share comes out the same in both.
+pub(crate) fn scene_origin(road: &RoadScene) -> [f64; 2] {
+    let g = road.terrain.grid();
+    [(0.5 * (g.x0 + g.x_max()) / CHUNK).round() * CHUNK, (0.5 * (g.z0 + g.z_max()) / CHUNK).round() * CHUNK]
+}
+
+fn build_chunk_here(road: &RoadScene, sh: &Shared, key: (i32, i32)) -> Vec<(u8, Mesh, usize)> {
     let (x0, z0) = (key.0 as f64 * CHUNK, key.1 as f64 * CHUNK);
     let tiles = chunk_tiles(road, sh, key, Tiles::chunk([x0, x0 + CHUNK, z0, z0 + CHUNK]));
-    let off = Vec3::new(x0 as f32, 0.0, z0 as f32);
+    let off = crate::meshes::to_f32(x0, z0);
+    let off = Vec3::new(off[0], 0.0, off[1]);
     let mut out = Vec::new();
     // (debug: `M7_LAYER_TINT=1` draws each layer in a colour of its own, its own colours'
     // brightness kept: which mesh a face belongs to)
@@ -1080,6 +1110,9 @@ fn tint_layer(b: &mut MeshBuilder, layer: u8) {
 pub(crate) fn chunk_tiles(road: &RoadScene, sh: &Shared, key: (i32, i32), mut tiles: Tiles) -> Tiles {
     let t = road.terrain.as_ref();
     let scene = &road.scene;
+    // (where the scene's metres lie on the earth: the seed of the trees', walls' and
+    // earth's looks, `scenery_view::point_key`)
+    let geo = m7_scene::world::georef(scene);
     let ground = ChunkGround::new(t, sh, key);
     terrain_mesh_on(&mut tiles, t, scene, sh, key, &ground);
     if !low_geometry() {
@@ -1121,7 +1154,7 @@ pub(crate) fn chunk_tiles(road: &RoadScene, sh: &Shared, key: (i32, i32), mut ti
             railway(&mut tiles, t, &l.pts, &stations, &decks);
         }
     }
-    ground_set(&mut tiles, t, key);
+    ground_set(&mut tiles, t, &geo, key);
     for c in t.crossings() {
         if tiles.overlaps(line_box(&c.pts), 12.0) {
             level_crossing(&mut tiles, t, c);
@@ -1159,19 +1192,39 @@ pub(crate) fn chunk_tiles(road: &RoadScene, sh: &Shared, key: (i32, i32), mut ti
             minor_road(&mut tiles, t, sh, &ground, &earth, &l.pts);
         }
     }
-    for (k, tr) in scene.trees.iter().enumerate() {
-        let (x, z) = (tr.p[0] as f64, tr.p[2] as f64);
-        if !tiles.near(x, z, 0.0) {
-            continue;
+    let trees = tree_calls(&scene.trees, &geo, |tr| {
+        if !tiles.near(tr.p[0] as f64, tr.p[2] as f64, 0.0) {
+            return None;
         }
-        if let Some(tr) = place_tree(t, sh, &ground, tr) {
-            tiles.call(x, z, 3, Call::Tree { tr, k: k as u32 });
-        }
+        place_tree(t, sh, &ground, tr)
+    });
+    for (p, c) in trees {
+        tiles.call(p[0], p[1], 3, c);
     }
     crate::scenery_view::spawn_scenery(&mut tiles, scene, t, &|x, z| ground.below(t, sh, x, z));
     crate::parking::draw(&mut tiles, road);
     crate::course_view::draw(&mut tiles, road);
     tiles
+}
+
+/// The drawing calls of `trees` (a scene's, in its list's order) that `place` places (the
+/// tree as placed, or None: not drawn), each with its anchor (its foot in the scene's
+/// metres) and the seed of its look (`tree`): the foot's place on the earth
+/// (`scenery_view::point_key`, `geo`: the scene's georeference), never its place in the
+/// list. `chunk_tiles` draws the scene's trees through it.
+pub(crate) fn tree_calls(
+    trees: &[m7_scene::format::Tree],
+    geo: &m7_scene::geo::Georef,
+    mut place: impl FnMut(&m7_scene::format::Tree) -> Option<m7_scene::format::Tree>,
+) -> Vec<([f64; 2], Call)> {
+    trees
+        .iter()
+        .filter_map(|tr| {
+            let p = [tr.p[0] as f64, tr.p[2] as f64];
+            let tr = place(tr)?;
+            Some((p, Call::Tree { tr, k: crate::scenery_view::point_key(p, geo) as u32 }))
+        })
+        .collect()
 }
 
 /// The level of the water a point is by: the lake or reservoir within
@@ -1184,7 +1237,9 @@ pub(crate) fn water_level(t: &SceneTerrain, x: f64, z: f64) -> f64 {
 /// The surfaces of the scene's lakes and reservoirs, each flat at its own level, as
 /// quads: inside the scene's grid over the land cover's water cells (4 m) and the cells
 /// round them, outside it over the coarse water cells (`Scene::water`, 60 m). The quads
-/// reach a cell past the water: the shore is where the ground rises through them.
+/// reach a cell past the water: the shore is where the ground rises through them. Inside
+/// the grid's box, where the ground has no data (between two areas of scene bricks: the
+/// grid of their joined header spans both) the coarse cells draw them, as outside it.
 pub(crate) fn lake_quads(road: &RoadScene, sea: &mut MeshBuilder) -> usize {
     let t = road.terrain.as_ref();
     if t.waters().is_empty() {
@@ -1221,7 +1276,7 @@ pub(crate) fn lake_quads(road: &RoadScene, sea: &mut MeshBuilder) -> usize {
     for k in 0..nz {
         for i in 0..nx {
             let (x, z) = (cx0 + (i as f64 + 0.5) * cell, cz0 + (k as f64 + 0.5) * cell);
-            if cg.at(x, z) == Cover::Sea {
+            if cg.at(x, z) == Cover::Sea && !g.sample(x, z).is_nan() {
                 if let Some(l) = t.water_near(x, z) {
                     lv[k * nx + i] = l as f32;
                 }
@@ -1243,7 +1298,7 @@ pub(crate) fn lake_quads(road: &RoadScene, sea: &mut MeshBuilder) -> usize {
     rows(cx0, cz0, cell, nx, nz, &|i, k| grown[k * nx + i]);
     // Outside it: the coarse cells, each a square round its node.
     let w = t.water_cells();
-    let inside = |x: f64, z: f64| x >= g.x0 && x <= g.x_max() && z >= g.z0 && z <= g.z_max();
+    let inside = |x: f64, z: f64| x >= g.x0 && x <= g.x_max() && z >= g.z0 && z <= g.z_max() && !g.sample(x, z).is_nan();
     rows(w.x0 - 0.5 * w.cell, w.z0 - 0.5 * w.cell, w.cell, w.nx, w.nz, &|i, k| {
         let id = w.h[k * w.nx + i] as usize;
         if id == 0 || inside(w.x0 + i as f64 * w.cell, w.z0 + k as f64 * w.cell) {
@@ -1263,15 +1318,50 @@ pub fn spawn_road(
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
 ) {
+    // (measured from the scene's middle: the frame's centre may lie 200 km off)
+    let from = scene_origin(road);
+    let (mesh, lakes) = crate::meshes::with_origin(from, || sea_mesh(road));
+    if lakes > 0 {
+        info!("{} lakes and reservoirs: {} surface quads", road.terrain.waters().len(), lakes);
+    }
+    let o = crate::origin::get();
+    commands.spawn((
+        WorldEntity,
+        crate::origin::Rebased,
+        Mesh3d(meshes.add(mesh)),
+        MeshMaterial3d(materials.add(StandardMaterial {
+            base_color: Color::WHITE,
+            perceptual_roughness: 0.25,
+            reflectance: 0.3,
+            ..default()
+        })),
+        Transform::from_translation(Vec3::new((from[0] - o[0]) as f32, 0.0, (from[1] - o[1]) as f32)),
+        bevy::light::NotShadowCaster,
+    ));
+    info!(
+        "road scene '{}' from {}: streamed in {} m chunks",
+        road.scene.name,
+        road.path.display(),
+        CHUNK
+    );
+}
+
+/// Where the sea's sheet lies in plan [x0, x1, z0, z1]: 60 km each way from the scene's
+/// middle, past the horizon of a camera 200 m up (50 km).
+fn sea_reach(road: &RoadScene) -> [f64; 4] {
+    const REACH: f64 = 60_000.0;
+    let o = scene_origin(road);
+    [o[0] - REACH, o[0] + REACH, o[1] - REACH, o[1] + REACH]
+}
+
+/// The sea's sheet and the lakes' surfaces, and how many quads are lakes.
+pub(crate) fn sea_mesh(road: &RoadScene) -> (Mesh, usize) {
     let t = road.terrain.as_ref();
     let mut sea = MeshBuilder::new();
     sea.colour = SEA;
     let sl = t.sea_level();
-    let (a, b) = (-60_000.0, 60_000.0);
+    let [ax, bx, az, bz] = sea_reach(road);
     let lakes = lake_quads(road, &mut sea);
-    if lakes > 0 {
-        info!("{} lakes and reservoirs: {} surface quads", t.waters().len(), lakes);
-    }
     if !t.has_sea() {
         // (a scene with no sea: the lakes' surfaces only)
     } else if crate::world::hole_check() > 0 {
@@ -1280,12 +1370,12 @@ pub fn spawn_road(
         // their centre lies less than 0.5 m above the sea, the plane outside the grid)
         let g = t.grid();
         let (x0, x1, z0, z1) = (g.x0, g.x_max(), g.z0, g.z_max());
-        let up = Some(v3(0.0, sl - 1.0, 0.0));
+        let up = Some(v3(0.5 * (ax + bx), sl - 1.0, 0.5 * (az + bz)));
         for (qa, qb, qc, qd) in [
-            (a, x0, a, b),
-            (x1, b, a, b),
-            (x0, x1, a, z0),
-            (x0, x1, z1, b),
+            (ax, x0, az, bz),
+            (x1, bx, az, bz),
+            (x0, x1, az, z0),
+            (x0, x1, z1, bz),
         ] {
             sea.quad(
                 v3(qa, sl, qc),
@@ -1325,33 +1415,14 @@ pub fn spawn_road(
         }
     } else {
         sea.quad(
-            v3(a, sl, a),
-            v3(b, sl, a),
-            v3(b, sl, b),
-            v3(a, sl, b),
-            Some(v3(0.0, sl - 1.0, 0.0)),
+            v3(ax, sl, az),
+            v3(bx, sl, az),
+            v3(bx, sl, bz),
+            v3(ax, sl, bz),
+            Some(v3(0.5 * (ax + bx), sl - 1.0, 0.5 * (az + bz))),
         );
     }
-    let o = crate::origin::offset_f32();
-    commands.spawn((
-        WorldEntity,
-        crate::origin::Rebased,
-        Mesh3d(meshes.add(sea.build())),
-        MeshMaterial3d(materials.add(StandardMaterial {
-            base_color: Color::WHITE,
-            perceptual_roughness: 0.25,
-            reflectance: 0.3,
-            ..default()
-        })),
-        Transform::from_translation(Vec3::new(-o.x, 0.0, -o.z)),
-        bevy::light::NotShadowCaster,
-    ));
-    info!(
-        "road scene '{}' from {}: streamed in {} m chunks",
-        road.scene.name,
-        road.path.display(),
-        CHUNK
-    );
+    (sea.build(), lakes)
 }
 
 /// Tunnel portals as the terrain mesh sees them: per tunnel (road, station range, half
@@ -2208,7 +2279,6 @@ fn piece_dist(sh: &Shared, ax: f64, az: f64) -> f64 {
 
 /// Whether (x, z) is in the zone around a tunnel portal where the terrain mesh may leave
 /// triangles out (the headwall covers them).
-#[cfg(test)]
 pub(crate) fn near_portal(sh: &Shared, x: f64, z: f64) -> bool {
     sh.portals.v.iter().any(|(_, _, _, bb)| {
         x >= bb[0] - PIECE && x <= bb[1] + PIECE && z >= bb[2] - PIECE && z <= bb[3] + PIECE
@@ -2411,7 +2481,7 @@ pub(crate) type Curtain = ([Vec3; 4], Vec3);
 /// and stood in front of that wall's face as a pale spike (r8 shot w11lo).
 pub(crate) fn wall_cut_tri(t: &SceneTerrain, sh: &Shared, tri: [Vec3; 3]) -> Option<(Vec<Vec<Vec3>>, Vec<Curtain>)> {
     let c = (tri[0] + tri[1] + tri[2]) / 3.0;
-    let segs = sh.walls.get(&wall_cell(c.x as f64, c.z as f64))?;
+    let segs = sh.walls.get(&wall_cell(crate::meshes::wx(c.x), crate::meshes::wz(c.z)))?;
     let street: Vec<&WallSeg> = segs.iter().filter(|w| w.street).collect();
     // (the distance from a segment, along it past its ends too)
     let dist = |w: &WallSeg, x: f64, z: f64| {
@@ -2440,8 +2510,8 @@ pub(crate) fn wall_cut_tri(t: &SceneTerrain, sh: &Shared, tri: [Vec3; 3]) -> Opt
             .max_by(|a, b| a.locate(x, z).1.abs().total_cmp(&b.locate(x, z).1.abs()).then(std::cmp::Ordering::Greater))
     };
     let signed = |wall: usize, v: Vec3| {
-        near(wall, v.x as f64, v.z as f64).map(|w| {
-            let (u, sd) = w.locate(v.x as f64, v.z as f64);
+        near(wall, crate::meshes::wx(v.x), crate::meshes::wz(v.z)).map(|w| {
+            let (u, sd) = w.locate(crate::meshes::wx(v.x), crate::meshes::wz(v.z));
             (sd * w.high, u >= w.ends[0] && u <= w.ends[1])
         })
     };
@@ -2463,7 +2533,7 @@ pub(crate) fn wall_cut_tri(t: &SceneTerrain, sh: &Shared, tri: [Vec3; 3]) -> Opt
                 // The wall itself must cross the polygon, not only a segment's line carried
                 // on past a bend (a step in the ground metres from any wall): a wall across
                 // an edge is no farther from its two ends together than the edge is long.
-                let d: Vec<f64> = poly.iter().map(|&v| near(wall, v.x as f64, v.z as f64).map(|w| dist(w, v.x as f64, v.z as f64))).collect::<Option<_>>()?;
+                let d: Vec<f64> = poly.iter().map(|&v| near(wall, crate::meshes::wx(v.x), crate::meshes::wz(v.z)).map(|w| dist(w, crate::meshes::wx(v.x), crate::meshes::wz(v.z)))).collect::<Option<_>>()?;
                 let n = poly.len();
                 let crossed = (0..n).any(|j| {
                     let k = (j + 1) % n;
@@ -2487,9 +2557,9 @@ pub(crate) fn wall_cut_tri(t: &SceneTerrain, sh: &Shared, tri: [Vec3; 3]) -> Opt
                         wall,
                         f,
                         dist(
-                            near(wall, m.x as f64, m.z as f64).unwrap(),
-                            m.x as f64,
-                            m.z as f64,
+                            near(wall, crate::meshes::wx(m.x), crate::meshes::wz(m.z)).unwrap(),
+                            crate::meshes::wx(m.x),
+                            crate::meshes::wz(m.z),
                         ),
                     )
                 })
@@ -2515,9 +2585,9 @@ pub(crate) fn wall_cut_tri(t: &SceneTerrain, sh: &Shared, tri: [Vec3; 3]) -> Opt
                     // (the crossing from the lower-numbered end, the same for both triangles)
                     let (pa, pb, ga, gb) = if (poly[j].x, poly[j].z) < (poly[k].x, poly[k].z) { (poly[j], poly[k], f[j], f[k]) } else { (poly[k], poly[j], f[k], f[j]) };
                     let q = pa.lerp(pb, (ga / (ga - gb)) as f32);
-                    let w = near(wall, q.x as f64, q.z as f64)?;
+                    let w = near(wall, crate::meshes::wx(q.x), crate::meshes::wz(q.z))?;
                     let nr = w.normal();
-                    let (u, _) = w.locate(q.x as f64, q.z as f64);
+                    let (u, _) = w.locate(crate::meshes::wx(q.x), crate::meshes::wz(q.z));
                     // (a crossing past the wall's end, where the line runs on out of a
                     // triangle cut within the ends: the edge's own height on both sides, as
                     // the triangle beyond it, not cut, has it - the step closes to nothing
@@ -2529,7 +2599,7 @@ pub(crate) fn wall_cut_tri(t: &SceneTerrain, sh: &Shared, tri: [Vec3; 3]) -> Opt
                         q.y as f64
                     } else if high {
                         let top = w.top[0] + u * (w.top[1] - w.top[0]);
-                        t.ground_at(q.x as f64 + w.high * nr[0], q.z as f64 + w.high * nr[1]).min(top)
+                        t.ground_at(crate::meshes::wx(q.x) + w.high * nr[0], crate::meshes::wz(q.z) + w.high * nr[1]).min(top)
                     } else {
                         w.low[0] + u * (w.low[1] - w.low[0]) - 0.15
                     };
@@ -2546,7 +2616,7 @@ pub(crate) fn wall_cut_tri(t: &SceneTerrain, sh: &Shared, tri: [Vec3; 3]) -> Opt
         let curtain = match (&on_line[0][..], &on_line[1][..]) {
             ([l0, l1], [h0, h1]) => {
                 let (h0, h1) = if l0.distance_squared(*h0) <= l0.distance_squared(*h1) { (*h0, *h1) } else { (*h1, *h0) };
-                let w = near(wall, m.x as f64, m.z as f64)?;
+                let w = near(wall, crate::meshes::wx(m.x), crate::meshes::wz(m.z))?;
                 let nr = w.normal();
                 let back = (*l0 + *l1) / 2.0 + Vec3::new((w.high * nr[0]) as f32, 0.0, (w.high * nr[1]) as f32);
                 Some(([*l0, *l1, h1, h0], back))
@@ -2722,7 +2792,7 @@ fn terrain_mesh_on(
                         // ground's nodes 2 m, and other land cover may lie over a shore cell)
                         let in_water = !piece_lake
                             || (depth.iter().any(|&d| d > 0.0)
-                                && (-2..=2).any(|a| (-2..=2).any(|b| scene.cover.at(centre.x as f64 + 3.0 * a as f64, centre.z as f64 + 3.0 * b as f64) == Cover::Sea)));
+                                && (-2..=2).any(|a| (-2..=2).any(|b| scene.cover.at(crate::meshes::wx(centre.x) + 3.0 * a as f64, crate::meshes::wz(centre.z) + 3.0 * b as f64) == Cover::Sea)));
                         if in_water && depth.iter().any(|&d| d > 0.0) && depth.iter().any(|&d| d < fade.max(1e-3)) {
                             water.push((depth.map(shallow_water), tri.map(|v| v.with_y(sl + 0.03))));
                         }
@@ -3072,7 +3142,8 @@ fn hill_cover(
                         }
                     }
                     let k = hash(gi * 101 + 7, gk * 53 + 19);
-                    let base = Vec3::new(x as f32, y as f32, z as f32);
+                    // (from the build origin, as the chunk's meshes: `Call::Olive`)
+                    let base = v3(x, y, z);
                     let twist = k * 3.0;
                     let call = if olive {
                         // Grey-green olive crown, rounded, a little off the ground.
@@ -3164,7 +3235,7 @@ pub(crate) fn split_at_edges(pc: &[Vec3], edges: &[[f64; 3]]) -> (Vec<Vec<Vec3>>
     let mut rest = pc.to_vec();
     let mut on = Vec::new();
     for e in edges {
-        let g = e.map(|v| v as f32);
+        let g = model_plane(*e);
         on.push(clip3(&rest, g));
         rest = clip3(&rest, [-g[0], -g[1], -g[2]]);
         if rest.len() < 3 {
@@ -3196,12 +3267,17 @@ pub(crate) fn clip3(poly: &[Vec3], h: [f32; 3]) -> Vec<Vec3> {
     out
 }
 
-/// The pieces of a convex polygon outside the rectangles [x0, x1, z0, z1] (convex
-/// pieces; the polygon itself when it misses them all).
+/// The pieces of a convex polygon (a mesh's vertices, `v3`) outside the world's rectangles
+/// [x0, x1, z0, z1] (convex pieces; the polygon itself when it misses them all).
 fn outside_rects(poly: Vec<Vec3>, rects: &[[f64; 4]]) -> Vec<Vec<Vec3>> {
     let mut pieces = vec![poly];
+    let o = crate::meshes::origin();
     for r in rects {
-        let [x0, x1, z0, z1] = r.map(|v| v as f32);
+        // (measured from the origin the vertices are, as `v3`)
+        let [x0, x1, z0, z1] = match o {
+            [0.0, 0.0] => r.map(|v| v as f32),
+            _ => [(r[0] - o[0]) as f32, (r[1] - o[0]) as f32, (r[2] - o[1]) as f32, (r[3] - o[1]) as f32],
+        };
         let mut next = Vec::new();
         for pc in pieces {
             let (lo, hi) = pc.iter().fold(
@@ -3240,10 +3316,37 @@ fn gap_at(t: &SceneTerrain, ri: usize, s: f64) -> Option<&m7_scene::terrain::Gap
     t.gaps(ri).iter().find(|g| s >= g.s[0] && s <= g.s[1])
 }
 
+/// `low`: two samples per section from sample `i` of road `ri` where nothing changes across
+/// the middle one, else one. A stone street's pairs start at the whole road's even samples,
+/// so its bands stay in step (`stone_bands`).
+fn low_step(t: &SceneTerrain, ri: usize, i: usize) -> usize {
+    let ss = t.samples(ri);
+    if i + 2 < ss.len()
+        && knots(ss[i + 1].hw, ss[i + 1].verge, ss[i + 1].median, ss[i + 1].kerb).len()
+            == knots(ss[i].hw, ss[i].verge, ss[i].median, ss[i].kerb).len()
+        && gap_at(t, ri, ss[i].s).is_none()
+        && gap_at(t, ri, ss[i + 1].s).is_none()
+        && gap_at(t, ri, ss[i + 2].s).is_none()
+        && ss[i + 1].surf == ss[i].surf
+        && (ss[i].surf != m7_scene::format::surf::STONE || t.sample_no(ri, i).is_multiple_of(2))
+    {
+        2
+    } else {
+        1
+    }
+}
+
 /// Height of road `ri`'s own level at (s, d) and its point (x, z): the deck on a bridge,
 /// the floor in a tunnel, the surface elsewhere (with roughness and junction blending).
 fn road_y(t: &SceneTerrain, ri: usize, s: f64, d: f64, x: f64, z: f64) -> f64 {
     t.level_height_bare(x, z, t.design_y(ri, s, d) + 0.3)
+}
+
+/// The pale cross bands of a stone street, in the whole road's samples (1 m apart): one
+/// every so many, so many wide. On `low`, whose ribbons join two samples (`low_step`), both
+/// are doubled.
+pub(crate) fn stone_bands() -> (usize, usize) {
+    if low_geometry() { (6, 2) } else { (3, 1) }
 }
 
 /// Road surface (asphalt and verges) of road `ri` as 1 m ruled quads with exact heights,
@@ -3281,26 +3384,8 @@ fn road_mesh(
         if i < next {
             continue;
         }
-        // (`low`: two samples per section where nothing changes across the middle one.)
-        let step = if low
-            && i + 2 < ss.len()
-            && knots(
-                ss[i + 1].hw,
-                ss[i + 1].verge,
-                ss[i + 1].median,
-                ss[i + 1].kerb,
-            )
-            .len()
-                == knots(ss[i].hw, ss[i].verge, ss[i].median, ss[i].kerb).len()
-            && gap_at(t, ri, ss[i].s).is_none()
-            && gap_at(t, ri, ss[i + 1].s).is_none()
-            && gap_at(t, ri, ss[i + 2].s).is_none()
-            && ss[i + 1].surf == ss[i].surf
-        {
-            2
-        } else {
-            1
-        };
+        // (paired from the even stations, a rule each scene brick follows on its own)
+        let step = if low && (ss[i].s.round() as i64).rem_euclid(2) == 0 { low_step(t, ri, i) } else { 1 };
         next = i + step;
         let (a, b) = (&ss[i], &ss[i + step]);
         if !tiles.near(a.p[0], a.p[1], 8.0) {
@@ -3378,11 +3463,11 @@ fn road_mesh(
                     gd.secs[0].0 + DECK_LAP,
                     gd.secs[gd.secs.len() - 1].0 - DECK_LAP,
                 );
-                keep = Some(if near_start {
-                    [gd.u[0] as f32, gd.u[1] as f32, (-ou - c0) as f32]
+                keep = Some(model_plane(if near_start {
+                    [gd.u[0], gd.u[1], -ou - c0]
                 } else {
-                    [-gd.u[0] as f32, -gd.u[1] as f32, (ou + c1) as f32]
-                });
+                    [-gd.u[0], -gd.u[1], ou + c1]
+                }));
             }
             if skip {
                 continue;
@@ -3422,9 +3507,9 @@ fn road_mesh(
         let lay = if shared {
             1.0
         } else {
-            let k = (a.s / 64.0 + 0.4 * hash((a.s / 64.0).floor() as i64, ri as i64 + 501) as f64)
+            let k = (a.s / 64.0 + 0.4 * hash((a.s / 64.0).floor() as i64, t.piece(ri).id as i64 + 501) as f64)
                 .floor() as i64;
-            let h = hash(k, ri as i64 + 977);
+            let h = hash(k, t.piece(ri).id as i64 + 977);
             if h < 0.5 {
                 1.0
             } else {
@@ -3455,7 +3540,7 @@ fn road_mesh(
             // was dropped even where that ribbon's own quads did not reach, and the ground
             // showed through as green slivers between overlapping ribbons near km 11.6)
             let other = |v: Vec3| {
-                t.owner_road(v.x as f64, v.z as f64)
+                t.owner_road(crate::meshes::wx(v.x), crate::meshes::wz(v.z))
                     .is_some_and(|o| o != ri)
             };
             if other(c) && [ra[j], ra[j + 1], rb[j], rb[j + 1]].into_iter().all(other) {
@@ -3466,26 +3551,26 @@ fn road_mesh(
             // at their ends - is that asphalt, as `SceneTerrain::surface` has it)
             // (and the gore between two lanes, paved, as the physics has it)
             let own_asphalt = dm.abs() < if dm < 0.0 { a.hw[0] } else { a.hw[1] };
-            let jit = hash(i as i64, j as i64 + 100 * ri as i64);
+            let jit = hash(t.sample_no(ri, i) as i64, j as i64 + 100 * t.piece(ri).id as i64);
             let kerbed = (if dm < 0.0 { a.kerb[0] } else { a.kerb[1] }) > 0.0;
             // (a plain verge beside another ribbon: split exactly where the surface the tyres
             // feel turns from verge to paved gore, not coloured whole by its centre)
             let gore = if !own_asphalt && !kerbed && a.surf == m7_scene::format::surf::ASPHALT {
-                t.gore_half_plane(ri, c.x as f64, c.z as f64)
+                t.gore_half_plane(ri, crate::meshes::wx(c.x), crate::meshes::wz(c.z))
             } else {
                 None
             };
             let on_asphalt = own_asphalt
                 || (gore.is_none()
                     && matches!(
-                        t.surface_near_model(c.x as f64, c.z as f64, c.y as f64 + 0.3)
+                        t.surface_near_model(crate::meshes::wx(c.x), crate::meshes::wz(c.z), c.y as f64 + 0.3)
                             .0,
                         m7_scene::terrain::Surface::Asphalt | m7_scene::terrain::Surface::Paint
                     ));
             let asphalt_c = match a.surf {
                 // (the old streets: grey river-cobble panels between pale limestone cross
                 // bands, one every 3 m)
-                m7_scene::format::surf::STONE if i % 3 == 0 => shade(LIMESTONE, 0.95 + 0.08 * jit),
+                m7_scene::format::surf::STONE if t.sample_no(ri, i) % stone_bands().0 < stone_bands().1 => shade(LIMESTONE, 0.95 + 0.08 * jit),
                 m7_scene::format::surf::STONE => shade(STONE, 0.94 + 0.12 * jit),
                 m7_scene::format::surf::GRAVEL => shade(GRAVEL, 0.93 + 0.14 * jit),
                 _ => shade(ASPHALT, (0.97 + 0.06 * jit) * lay as f32),
@@ -3493,13 +3578,13 @@ fn road_mesh(
             let island = !on_asphalt
                 && !kerbed
                 && a.surf == m7_scene::format::surf::ASPHALT
-                && t.enclosed_by_paving(c.x as f64, c.z as f64);
+                && t.enclosed_by_paving(crate::meshes::wx(c.x), crate::meshes::wz(c.z));
             // (a verge in a hole or narrow seam of the paving - a piazza's seams, the strip
             // between the main road and a street beside it - is drawn paved, see
             // `SceneTerrain::paving_hole`)
             let verge_c = if kerbed {
                 shade(PAVEMENT, 0.95 + 0.08 * jit)
-            } else if !on_asphalt && !island && t.paving_hole(c.x as f64, c.z as f64) {
+            } else if !on_asphalt && !island && t.paving_hole(crate::meshes::wx(c.x), crate::meshes::wz(c.z)) {
                 asphalt_c
             } else {
                 shade(VERGE, 0.95 + 0.1 * jit)
@@ -3519,10 +3604,10 @@ fn road_mesh(
                     && a.surf == m7_scene::format::surf::ASPHALT
                     && (gore.is_some() || on_asphalt)
                 {
-                    let edges = t.asphalt_edges(c.x as f64, c.z as f64, c.y as f64, Some(ri), 1.5);
+                    let edges = t.asphalt_edges(crate::meshes::wx(c.x), crate::meshes::wz(c.z), c.y as f64, Some(ri), 1.5);
                     let (on, off) = split_at_edges(&pc, &edges);
                     let m = centroid(&off);
-                    (off.len() >= 3 && t.island_wedge(m.x as f64, m.z as f64)).then(|| {
+                    (off.len() >= 3 && t.island_wedge(crate::meshes::wx(m.x), crate::meshes::wz(m.z))).then(|| {
                         let mut v: Vec<(Vec<Vec3>, [f32; 4])> =
                             on.into_iter().map(|p| (p, asphalt_c)).collect();
                         // (each triangle of the fan on its own: at the island's tip the edges
@@ -3531,9 +3616,9 @@ fn road_mesh(
                         for k in 1..off.len() - 1 {
                             let tri = vec![off[0], off[k], off[k + 1]];
                             let m = centroid(&tri);
-                            let asphalt = !t.island_wedge(m.x as f64, m.z as f64)
+                            let asphalt = !t.island_wedge(crate::meshes::wx(m.x), crate::meshes::wz(m.z))
                                 && matches!(
-                                    t.surface(m.x as f64, m.z as f64).0,
+                                    t.surface(crate::meshes::wx(m.x), crate::meshes::wz(m.z)).0,
                                     m7_scene::terrain::Surface::Asphalt
                                         | m7_scene::terrain::Surface::Paint
                                 );
@@ -3551,13 +3636,13 @@ fn road_mesh(
                         // the island between them, whose edge is then the asphalt's edge)
                         let side = if dm < 0.0 { -1.0 } else { 1.0 };
                         let facing = side * (a.n[0] * g[0] + a.n[1] * g[1]) < 0.0;
-                        let g = g.map(|v| v as f32);
+                        let g = model_plane(g);
                         // (not in a hole or narrow seam of the paving: paved there, `verge_c`;
                         // nor where the surface has it as asphalt after all - the half-plane is
                         // the nearest other ribbon's edge only, straight: the gore's tip)
                         let off = clip3(&pc, [-g[0], -g[1], -g[2]]);
                         let m = centroid(&off);
-                        let (mx, mz) = (m.x as f64, m.z as f64);
+                        let (mx, mz) = (crate::meshes::wx(m.x), crate::meshes::wz(m.z));
                         let paved = off.len() >= 3
                             && matches!(
                                 t.surface_near_model(mx, mz, m.y as f64 + 0.3).0,
@@ -3645,7 +3730,7 @@ fn road_mesh(
             // own surface there, or on paving - a paved gore, a junction's mouth)
             let taken =
                 |p: Vec3| {
-                    let (x, z) = (p.x as f64, p.z as f64);
+                    let (x, z) = (crate::meshes::wx(p.x), crate::meshes::wz(p.z));
                     t.hits(x, z).iter().flatten().any(|h| {
                         h.road != ri && h.beyond == 0.0 && h.d.abs() <= h.lat.formation(h.d)
                     }) || matches!(
@@ -3661,7 +3746,7 @@ fn road_mesh(
             }
             let nrm = (edge.1 - edge.0).cross(oa - edge.0).normalize_or_zero();
             let slope = (1.0 - nrm.y * nrm.y).max(0.0).sqrt() / nrm.y.abs().max(0.05);
-            let jit = hash(i as i64, side as i64 + 31 * ri as i64 + 7);
+            let jit = hash(t.sample_no(ri, i) as i64, side as i64 + 31 * t.piece(ri).id as i64 + 7);
             let ys = [edge.0.y, edge.1.y, oa.y, ob.y];
             let (ylo, yhi) = (
                 ys.iter().copied().fold(f32::INFINITY, f32::min),
@@ -3679,10 +3764,10 @@ fn road_mesh(
         bld.colour = FORMATION_SKIRT;
         for (ea, eb) in edges {
             let c = (ea + eb) / 2.0;
-            if crate::junction_view::inside_any(rects, c.x as f64, c.z as f64) {
+            if crate::junction_view::inside_any(rects, crate::meshes::wx(c.x), crate::meshes::wz(c.z)) {
                 continue;
             }
-            if let Some(o) = t.owner_road(c.x as f64, c.z as f64) {
+            if let Some(o) = t.owner_road(crate::meshes::wx(c.x), crate::meshes::wz(c.z)) {
                 if o != ri {
                     continue;
                 }
@@ -3692,7 +3777,7 @@ fn road_mesh(
             // skirt showed through as dark slivers)
             // (or within the paved gore's reach of it: at the km 11.6 island's corner the skirt
             // showed as a thin dark line along the grass's edge)
-            if t.hits(c.x as f64, c.z as f64)
+            if t.hits(crate::meshes::wx(c.x), crate::meshes::wz(c.z))
                 .iter()
                 .flatten()
                 .any(|h| h.road != ri && h.beyond == 0.0 && h.d.abs() <= h.lat.formation(h.d) + 1.5)
@@ -3701,7 +3786,7 @@ fn road_mesh(
             }
             // (nor on a gore island enclosed by paving: the patch or ground beside it lies a
             // few centimetres lower and the skirt showed as a thin dark line in the grass)
-            if t.enclosed_by_paving(c.x as f64, c.z as f64) {
+            if t.enclosed_by_paving(crate::meshes::wx(c.x), crate::meshes::wz(c.z)) {
                 continue;
             }
             // (its foot 0.5 m out: a face leaning back like the shoulder's cut, lit like the
@@ -3753,7 +3838,7 @@ fn stripe(
             at(sa, d + 0.5 * w),
         );
         let m = (a + c) / 2.0;
-        if crate::junction_view::inside_any(rects, m.x as f64, m.z as f64) {
+        if crate::junction_view::inside_any(rects, crate::meshes::wx(m.x), crate::meshes::wz(m.z)) {
             continue;
         }
         bld.quad(a, b, c, e, Some(m - Vec3::Y));
@@ -3795,7 +3880,7 @@ fn stripe_outer(
             at(sa, d + 0.5 * w),
         );
         let m = (a + c) / 2.0;
-        if crate::junction_view::inside_any(rects, m.x as f64, m.z as f64) {
+        if crate::junction_view::inside_any(rects, crate::meshes::wx(m.x), crate::meshes::wz(m.z)) {
             continue;
         }
         bld.quad(a, b, c, e, Some(m - Vec3::Y));
@@ -3803,8 +3888,8 @@ fn stripe_outer(
 }
 
 /// Direction arrows painted on a one-way street (direction of increasing s): one 8 m in
-/// from each open end and about every 35 m between (none inside junction patches); 4 m
-/// long, draped on the street.
+/// from the street's first end and every 35 m on, off junction patches where it can
+/// (`arrow_stations`); 4 m long, draped on the street.
 fn oneway_arrows(tiles: &mut Tiles, t: &SceneTerrain, ri: usize, rects: &[[f64; 4]]) {
     for s in arrow_stations(t, ri, rects) {
         let (c, _, _) = t.road_point(ri, s, 0.0);
@@ -3833,65 +3918,64 @@ fn oneway_arrows(tiles: &mut Tiles, t: &SceneTerrain, ri: usize, rects: &[[f64; 
     }
 }
 
-/// Stations of the arrows on one-way street `ri` (see `oneway_arrows`): every 35 m or so
-/// from 8 m in, each moved to the nearest station whose whole arrow (from 2.5 m behind to
-/// 2.5 m ahead) lies outside the junction rectangles `rects`; on a street that is junction
-/// nearly all along, one at its middle stretch that is clear, if any.
+/// Stations of the arrows on one-way street `ri` (see `oneway_arrows`): from the whole
+/// street's first station (`SceneTerrain::piece`) every `ARROW_EVERY` m, 8 m in from either
+/// end, each at the nearest clear station within 10 m (0.25 m steps: open, off the junction
+/// rectangles `rects`, on the samples there are); a street under 18 m has one, at its
+/// middle. Where the first finds no clear station (a street that starts, or lies whole, in
+/// junctions), it stands on the stretch within those 10 m farthest from the patches'
+/// borders, laid on the patch there: every one-way street shows its direction. Each is
+/// found from the street round it alone, so two scene bricks holding it agree, and a whole
+/// scene with them; two neighbours, each moved 10 m towards the other, still stand 15 m
+/// apart.
 pub(crate) fn arrow_stations(t: &SceneTerrain, ri: usize, rects: &[[f64; 4]]) -> Vec<f64> {
+    const ARROW_EVERY: f64 = 35.0;
     let ss = t.samples(ri);
-    let open: Vec<f64> = ss
-        .iter()
-        .filter(|q| q.flags & flags::CLOSED == 0)
-        .map(|q| q.s)
-        .collect();
-    let (Some(&a), Some(&b)) = (open.first(), open.last()) else {
+    let (Some(f), Some(l)) = (ss.first(), ss.last()) else {
         return Vec::new();
     };
+    let a = t.piece(ri).s0;
+    let b = t.piece(ri).s1;
+    let at = |s: f64| ss.get(ss.partition_point(|q| q.s < s).min(ss.len() - 1));
     let clear = |s: f64| {
         s - 2.5 >= a
             && s + 2.5 <= b
+            && s - 2.5 >= f.s
+            && s + 2.5 <= l.s
             && [-2.5, -1.25, 0.0, 1.25, 2.5].iter().all(|&u| {
                 let (p, _, _) = t.road_point(ri, s + u, 0.0);
-                !crate::junction_view::inside_any(rects, p[0], p[1])
+                at(s + u).is_some_and(|q| q.flags & flags::CLOSED == 0) && !crate::junction_view::inside_any(rects, p[0], p[1])
             })
     };
-    let len = b - a;
-    let wanted: Vec<f64> = if len < 18.0 {
+    let wanted: Vec<f64> = if b - a < 18.0 {
         vec![0.5 * (a + b)]
     } else {
-        let n = ((len - 16.0) / 35.0).ceil().max(1.0) as usize;
-        (0..=n)
-            .map(|k| a + 8.0 + (len - 16.0) * k as f64 / n as f64)
-            .collect()
+        let (k0, k1) = (((f.s - 10.0 - a - 8.0) / ARROW_EVERY).floor().max(0.0) as i64, ((l.s + 10.0 - a - 8.0) / ARROW_EVERY).ceil() as i64);
+        (k0..=k1).map(|k| a + 8.0 + ARROW_EVERY * k as f64).filter(|&w| w <= b - 8.0).collect()
     };
-    let mut out: Vec<f64> = Vec::new();
-    for w in wanted {
-        // The nearest clear station within 15 m (0.5 m steps), at least 12 m from the last.
-        let found = (0..=60)
-            .flat_map(|k| [w + 0.25 * k as f64, w - 0.25 * k as f64])
-            .find(|&s| clear(s) && out.last().is_none_or(|&l| s - l >= 12.0));
-        if let Some(s) = found {
-            out.push(s);
-        }
-    }
-    if out.is_empty() && len >= 6.0 {
-        // (All junction: one arrow on the stretch farthest from the patches' borders, laid
-        // on the patch surface there.)
+    let first = if b - a < 18.0 { 0.5 * (a + b) } else { a + 8.0 };
+    // (how far inside a patch the arrow at `s` lies at its least; none where it does not
+    // fit on the open street)
+    let inside = |s: f64| {
+        let fits = s - 2.5 >= a.max(f.s) && s + 2.5 <= b.min(l.s);
         let free = |s: f64| {
             let (p, _, _) = t.road_point(ri, s, 0.0);
-            t.patch_sdf(p[0], p[1]).map_or(f64::INFINITY, |d| -d.1)
+            let open = at(s).is_some_and(|q| q.flags & flags::CLOSED == 0);
+            open.then(|| t.patch_sdf(p[0], p[1]).map_or(f64::INFINITY, |d| -d.1))
         };
-        let best = (0..=((len - 5.0) / 0.5) as usize)
-            .map(|k| a + 2.5 + 0.5 * k as f64)
-            .max_by(|x, y| {
-                free(*x)
-                    .min(free(x + 2.0))
-                    .min(free(x - 2.0))
-                    .total_cmp(&free(*y).min(free(y + 2.0)).min(free(y - 2.0)))
-            });
-        out.extend(best);
-    }
-    out
+        fits.then(|| Some(free(s - 2.5)?.min(free(s)?).min(free(s + 2.5)?))).flatten().map(|d| (s, d))
+    };
+    wanted
+        .into_iter()
+        .filter_map(|w| {
+            let near = || (0..=40).flat_map(|k| [w + 0.25 * k as f64, w - 0.25 * k as f64]);
+            near().find(|&s| clear(s)).or_else(|| {
+                // (the nearest of equals)
+                let best = near().filter_map(inside).fold(None, |m: Option<(f64, f64)>, x| if m.is_none_or(|m| x.1 > m.1) { Some(x) } else { m });
+                (w == first).then(|| best.map(|b| b.0)).flatten()
+            })
+        })
+        .collect()
 }
 
 /// Lane and edge markings, centre dashes, the hatched median.
@@ -3962,11 +4046,18 @@ fn paint(tiles: &mut Tiles, t: &SceneTerrain, ri: usize, rects: &[[f64; 4]]) {
             }
         }
     }
-    // Hatching in the median: diagonal stripes every 5 m, 0.4 m wide.
-    let mut s = ss[0].s;
-    let end = ss[ss.len() - 1].s;
+    // Hatching in the median: diagonal stripes every 5 m, 0.4 m wide. (A part's road: at
+    // the whole road's stations, from its first; those off the part are other parts'.)
+    let first = t.piece(ri).first as usize;
+    let mut s = t.piece(ri).s0;
+    let end = t.piece(ri).s1;
     while s < end - 10.0 {
-        let i = (s.round().max(0.0) as usize).min(ss.len() - 1);
+        let w = s.round().max(0.0) as usize;
+        if w < first || w - first >= ss.len() {
+            s += 5.0;
+            continue;
+        }
+        let i = w - first;
         let m = ss[i].median;
         if m > 0.6
             && ss[i].flags & flags::CLOSED == 0
@@ -3999,8 +4090,8 @@ fn paint(tiles: &mut Tiles, t: &SceneTerrain, ri: usize, rects: &[[f64; 4]]) {
                 );
                 if crate::junction_view::inside_any(
                     rects,
-                    ((a.x + c.x) / 2.0) as f64,
-                    ((a.z + c.z) / 2.0) as f64,
+                    crate::meshes::wx((a.x + c.x) / 2.0),
+                    crate::meshes::wz((a.z + c.z) / 2.0),
                 ) {
                     continue;
                 }
@@ -4047,7 +4138,7 @@ fn repairs(tiles: &mut Tiles, t: &SceneTerrain, ri: usize, rects: &[[f64; 4]]) {
             continue;
         }
         let bld = tiles.at(p[0], p[1], 1);
-        let jit = hash(ri as i64 + 31, k as i64);
+        let jit = hash(t.piece(ri).id as i64 + 31, k as i64);
         bld.colour = if rp.dz < 0.0 {
             shade(ASPHALT, 0.86 + 0.04 * jit)
         } else {
@@ -4058,10 +4149,13 @@ fn repairs(tiles: &mut Tiles, t: &SceneTerrain, ri: usize, rects: &[[f64; 4]]) {
         // road): cut it to the local asphalt, metre by metre (beyond the edge the surface
         // extrapolated from the crossfall stands up out of the verge as a grey slab).
         let ss = t.samples(ri);
+        // (counted from the whole road's first station and sample: a part's road starts
+        // further on, `SceneTerrain::piece`)
+        let (s_first, first) = (t.piece(ri).s0, t.piece(ri).first as usize);
         let mut s = rp.s[0];
         while s < rp.s[1] - 1e-6 {
             let s1 = (s.floor() + 1.0).min(rp.s[1]);
-            let q = &ss[((s - ss[0].s).max(0.0) as usize).min(ss.len() - 1)];
+            let q = &ss[(((s - s_first).max(0.0) as usize).saturating_sub(first)).min(ss.len() - 1)];
             let (a, b) = (d0.max(-q.hw[0]), d1.min(q.hw[1]));
             if b > a + 0.05 {
                 stripe(bld, t, rects, ri, s, s1, 0.5 * (a + b), b - a, 0.006);
@@ -4176,11 +4270,11 @@ fn level_crossing(tiles: &mut Tiles, t: &SceneTerrain, c: &m7_scene::terrain::Cr
     // `PAINT_LIFT` over the road as drawn (drawn only, as paint is), in pieces of
     // `XING_PIECE` wholly in that reach.
     let on = |p: Vec3| {
-        t.crossing_road(p.x as f64, p.z as f64, p.y as f64, XING_HOLD)
+        t.crossing_road(crate::meshes::wx(p.x), crate::meshes::wz(p.z), p.y as f64, XING_HOLD)
             .is_some()
     };
     let mark = |p: Vec3| {
-        let y = t.level_height_bare(p.x as f64, p.z as f64, p.y as f64 + 0.5) + PAINT_LIFT;
+        let y = t.level_height_bare(crate::meshes::wx(p.x), crate::meshes::wz(p.z), p.y as f64 + 0.5) + PAINT_LIFT;
         Vec3::new(p.x, y as f32, p.z)
     };
     for w in c.pts.windows(2) {
@@ -4242,7 +4336,7 @@ fn level_crossing(tiles: &mut Tiles, t: &SceneTerrain, c: &m7_scene::terrain::Cr
         // St Andrew's cross.
         let p = at(along + 1.5, hw + 1.1);
         let g = ground(p) as f32;
-        let base = Vec3::new(p[0] as f32, g, p[1] as f32);
+        let base = v3(p[0], g as f64, p[1]);
         bld.colour = [0.55, 0.56, 0.56, 1.0];
         bld.cuboid(base + Vec3::Y * 1.25, Vec3::new(0.05, 1.25, 0.05), yaw);
         for k in [-1.0f32, 1.0] {
@@ -4256,7 +4350,7 @@ fn level_crossing(tiles: &mut Tiles, t: &SceneTerrain, c: &m7_scene::terrain::Cr
         // Half barrier: cabinet and the raised boom (striped), leaning back a little.
         let q = at(along, hw + 0.7);
         let gq = ground(q) as f32;
-        let bq = Vec3::new(q[0] as f32, gq, q[1] as f32);
+        let bq = v3(q[0], gq as f64, q[1]);
         bld.colour = [0.62, 0.63, 0.60, 1.0];
         bld.cuboid(bq + Vec3::Y * 0.55, Vec3::new(0.22, 0.55, 0.22), yaw);
         let len = (hw + 0.4) as f32;
@@ -4290,7 +4384,7 @@ fn level_crossing(tiles: &mut Tiles, t: &SceneTerrain, c: &m7_scene::terrain::Cr
     ];
     let g = ground(p) as f32;
     let rot = Quat::from_rotation_arc(Vec3::X, Vec3::new(td[0] as f32, 0.0, td[1] as f32));
-    let base = Vec3::new(p[0] as f32, g, p[1] as f32);
+    let base = v3(p[0], g as f64, p[1]);
     bld.colour = [0.80, 0.74, 0.62, 1.0];
     bld.cuboid(base + Vec3::Y * 1.1, Vec3::new(1.1, 1.1, 0.8), rot);
     bld.colour = [0.45, 0.44, 0.42, 1.0];
@@ -4325,7 +4419,7 @@ pub(crate) fn rail_skirt(
     mb: [f64; 2],
     sd: f32,
 ) -> Option<[Vec3; 4]> {
-    let p = |v: Vec3| [v.x as f64, v.y as f64, v.z as f64];
+    let p = |v: Vec3| [crate::meshes::wx(v.x), v.y as f64, crate::meshes::wz(v.z)];
     let q = m7_scene::ground::bank(
         &|x, z| t.ground_at(x, z),
         decks,
@@ -4356,7 +4450,7 @@ pub(crate) fn rail_masts(pts: &[[f64; 3]], stations: &[[f64; 2]]) -> Vec<(Vec3, 
             let n = Vec3::new(-dir.z, 0.0, dir.x);
             next += SPAN;
             if stations.iter().any(|q| {
-                (q[0] - c.x as f64).hypot(q[1] - c.z as f64) < crate::structures_view::STATION_REACH
+                (q[0] - crate::meshes::wx(c.x)).hypot(q[1] - crate::meshes::wz(c.z)) < crate::structures_view::STATION_REACH
             }) {
                 continue;
             }
@@ -4379,7 +4473,7 @@ fn railway(
     decks: &[(Vec<[f64; 2]>, f64)],
 ) {
     for (c, n, dir) in rail_masts(pts, stations) {
-        let bld = tiles.at(c.x as f64, c.z as f64, 2);
+        let bld = tiles.at(crate::meshes::wx(c.x), crate::meshes::wz(c.z), 2);
         let rot = Quat::from_rotation_arc(Vec3::X, dir);
         // Mast (a grey steel pole), its foot in the ballast shoulder (the bank's slope lies
         // 0.16 m under the bed 2.4 m out: the pole had stood over it).
@@ -4474,7 +4568,7 @@ fn railway(
         };
         if let Some((c, away)) = cap {
             let bld = tiles.at(w[0][0], w[0][2], 2);
-            let bottom = |p: Vec3| t.ground_at(p.x as f64, p.z as f64) as f32 - 0.5;
+            let bottom = |p: Vec3| t.ground_at(crate::meshes::wx(p.x), crate::meshes::wz(p.z)) as f32 - 0.5;
             let (l, r) = (c - n * 2.6 - Vec3::Y * 0.3, c + n * 2.6 - Vec3::Y * 0.3);
             let lo = bottom(l).min(bottom(r)).min(bottom(c));
             if lo < l.y {
@@ -4528,11 +4622,17 @@ const FLANGEWAY: f32 = 0.08;
 /// before (`scenery_view::earth_colour`; on every geometry setting: it is the ground felt
 /// there). The wall's top band, felt with the earth, is the wall's own mesh's
 /// (`scenery_view::wall_mesh`, under its coping).
-fn ground_set(tiles: &mut Tiles, t: &SceneTerrain, key: (i32, i32)) {
+fn ground_set(tiles: &mut Tiles, t: &SceneTerrain, geo: &m7_scene::geo::Georef, key: (i32, i32)) {
     use m7_scene::ground::Part;
     let Some(g) = t.ground_chunk(key) else { return };
     let low = low_geometry();
     let (x0, z0) = (key.0 as f64 * CHUNK, key.1 as f64 * CHUNK);
+    // (each wall's look key, `scenery_view::wall_key`, once per wall: by kerb or fill
+    // wall index)
+    let mut keys: std::collections::HashMap<(bool, usize), i64> = std::collections::HashMap::new();
+    let mut key_of = |kerb: bool, wi: usize, w: &m7_scene::format::Wall| {
+        *keys.entry((kerb, wi)).or_insert_with(|| crate::scenery_view::wall_key(w, geo))
+    };
     for (j, tri) in g.tris().iter().enumerate().filter(|(_, tri)| tri.own) {
         let [a, b, c] = tri.p.map(|q| v3(q[0], q[1], q[2]));
         let (layer, colour) = match tri.part {
@@ -4553,7 +4653,7 @@ fn ground_set(tiles: &mut Tiles, t: &SceneTerrain, key: (i32, i32)) {
                 let w = &t.ground_sets().kerbs()[wi];
                 (
                     crate::scenery_view::LAYER_WALLS,
-                    crate::scenery_view::kerb_colour(f, w, i),
+                    crate::scenery_view::kerb_colour(f, key_of(true, wi, w), i),
                 )
             }
             Part::Platform(f) => (2, crate::structures_view::platform_colour(f)),
@@ -4566,12 +4666,12 @@ fn ground_set(tiles: &mut Tiles, t: &SceneTerrain, key: (i32, i32)) {
             Part::DeckEnd { side: true } if low => continue,
             Part::DeckEnd { .. } => (2, BALLAST_RGB),
             Part::Fill => {
-                let Some((w, i)) = drawn_earth(t, g, j) else {
+                let (Some((w, i)), Some((wi, _))) = (drawn_earth(t, g, j), g.fill_source(j)) else {
                     continue;
                 };
                 (
                     crate::scenery_view::LAYER_WALLS,
-                    crate::scenery_view::earth_colour(w, i),
+                    crate::scenery_view::earth_colour(key_of(false, wi, w), i),
                 )
             }
             Part::WallTop => continue,
@@ -4630,6 +4730,9 @@ pub(crate) fn minor_road(
             &|x, z, at| minor_ground(t, sh, ground, x, z, at),
             earth,
             &mut |p, nrm, on_earth| {
+                if !on_earth && minor_hangs(t, sh, ground, &p) {
+                    return;
+                }
                 // (`MeshBuilder::tri` facing up, with the normal of the triangle the piece
                 // lies on, worked out the same way for every piece on it: `build_chunk`
                 // shares their corners)
@@ -4856,6 +4959,22 @@ pub(crate) fn minor_ground(
         None => piece_res(t, sh, ax, az),
     };
     on_cell(x, z, res, |a, b| ground.drawn_y(t, sh, a, b)).0
+}
+
+/// Whether a piece of a minor road's strip lies on a terrain triangle that is left out
+/// (`terrain_mesh`: across a tunnel's portal face, where the headwall and its wings stand):
+/// nothing would carry it, and it would hang over the tunnel's mouth.
+pub(crate) fn minor_hangs(t: &SceneTerrain, sh: &Shared, ground: &ChunkGround, p: &[[f64; 3]; 3]) -> bool {
+    let [x, z] = [0, 2].map(|i| (p[0][i] + p[1][i] + p[2][i]) / 3.0);
+    if !near_portal(sh, x, z) {
+        return false;
+    }
+    let (ax, az) = ((x / PIECE).floor() * PIECE, (z / PIECE).floor() * PIECE);
+    let res = ground.lod(ax, az).map_or_else(|| piece_res(t, sh, ax, az), |l| l.res);
+    let (cx, cz) = ((x / res).floor() * res, (z / res).floor() * res);
+    let side = if x - cx >= z - cz { [cx + res, cz] } else { [cx, cz + res] };
+    let tags = [[cx, cz], side, [cx + res, cz + res]].map(|q| sh.portals.tag(t, q[0], q[1]));
+    tags.contains(&0) && (tags.contains(&-1) || tags.contains(&1))
 }
 
 /// The 4 m strip of a minor road's segment from `a` to `b` (plan), as triangles in the
@@ -5154,7 +5273,7 @@ fn blob(b: &mut MeshBuilder, c: Vec3, r: f32, scale: Vec3, segs: usize, rings: u
 }
 
 fn tree(b: &mut MeshBuilder, tr: &m7_scene::format::Tree, k: usize) {
-    let base = Vec3::new(tr.p[0], tr.p[1] - 0.1, tr.p[2]);
+    let base = v3(tr.p[0] as f64, (tr.p[1] - 0.1) as f64, tr.p[2] as f64);
     let h = tr.height;
     let jit = hash(k as i64, 77);
     let twist = jit * 3.0;
@@ -5414,6 +5533,8 @@ fn verge_detail(
     };
     let mut next_post = [DELINEATOR * 0.5; 2];
     for (i, q) in ss.iter().enumerate() {
+        // (the whole road's numbers: `SceneTerrain::piece`)
+        let (rn, si) = (t.piece(ri).id as usize, t.sample_no(ri, i));
         if !tiles.near(q.p[0], q.p[1], 4.0) || gap_at(t, ri, q.s).is_some() {
             continue;
         }
@@ -5424,18 +5545,18 @@ fn verge_detail(
             let y_at =
                 |d: f64, p: [f64; 2]| verge_ground_y(t, sh, ground, ri, q.s, sg * d, edge, p);
             // Tufts: about one per 1.3 m of verge, scattered across it and up to 1.8 m beyond.
-            let h0 = hash(i as i64 * 2 + side as i64, 7_000 + ri as i64);
+            let h0 = hash(si as i64 * 2 + side as i64, 7_000 + rn as i64);
             if h0 < 0.75 {
                 let d = q.hw[side]
                     + 0.35
-                    + (q.verge + 1.5) * hash(i as i64, 9_100 + side as i64 + 3 * ri as i64) as f64;
+                    + (q.verge + 1.5) * hash(si as i64, 9_100 + side as i64 + 3 * rn as i64) as f64;
                 let p = at(d);
                 if room(q, side, p) {
                     let y = y_at(d, p);
                     // (Not where the drawn ground drops off a bank or into a cutting.)
                     if (y - y_at(q.hw[side], at(q.hw[side]))).abs() < 1.2 {
-                        let k = (hash(i as i64, 31 + side as i64) * 3.0) as usize % 3;
-                        let size = 0.25 + 0.25 * hash(i as i64, 57 + side as i64);
+                        let k = (hash(si as i64, 31 + side as i64) * 3.0) as usize % 3;
+                        let size = 0.25 + 0.25 * hash(si as i64, 57 + side as i64);
                         tuft(
                             tiles.at(p[0], p[1], LAYER_VERGE),
                             v3(p[0], y - 0.03, p[1]),
@@ -5447,16 +5568,16 @@ fn verge_detail(
                 }
             }
             // Small shrubs: about one per 14 m, a little further out.
-            if hash(i as i64 * 3 + side as i64, 4_400 + ri as i64) < 0.07 {
-                let d = edge + 0.4 + 1.6 * hash(i as i64, 5_500 + side as i64) as f64;
+            if hash(si as i64 * 3 + side as i64, 4_400 + rn as i64) < 0.07 {
+                let d = edge + 0.4 + 1.6 * hash(si as i64, 5_500 + side as i64) as f64;
                 let p = at(d);
                 if room(q, side, p) {
                     let y = y_at(d, p);
                     if (y - y_at(q.hw[side], at(q.hw[side]))).abs() < 1.5 {
-                        let k = (hash(i as i64, 77) * 2.0) as usize % 2;
-                        let r = 0.28 + 0.14 * hash(i as i64, 78) as f32;
+                        let k = (hash(si as i64, 77) * 2.0) as usize % 2;
+                        let r = 0.28 + 0.14 * hash(si as i64, 78) as f32;
                         let bld = tiles.at(p[0], p[1], LAYER_VERGE);
-                        bld.colour = shade(SHRUBS[k], 0.92 + 0.14 * hash(i as i64, 79));
+                        bld.colour = shade(SHRUBS[k], 0.92 + 0.14 * hash(si as i64, 79));
                         blob(
                             bld,
                             v3(p[0], y + 0.6 * r as f64 * 0.55, p[1]),
@@ -5464,7 +5585,7 @@ fn verge_detail(
                             Vec3::new(1.1, 0.62, 1.0),
                             5,
                             2,
-                            hash(i as i64, 80) * 3.0,
+                            hash(si as i64, 80) * 3.0,
                         );
                     }
                 }
@@ -5634,7 +5755,7 @@ mod paving_tests {
                                 (p[0][1] + p[1][1] + p[2][1]) / 3.0,
                                 (p[0][2] + p[1][2] + p[2][2]) / 3.0,
                             ];
-                            let (x, z) = (c[0] as f64, c[2] as f64);
+                            let (x, z) = (crate::meshes::wx(c[0]), crate::meshes::wz(c[2]));
                             // (hidden under the surface, or the planted top of a raised island)
                             if (c[1] as f64) < t.height_at(x, z) - 0.05 || sh.isl.near(x, z, 0.05) {
                                 continue;
@@ -5690,7 +5811,7 @@ mod paving_tests {
             );
         }
         for (layer, c) in at.iter().take(12) {
-            let (x, z) = (c[0] as f64, c[2] as f64);
+            let (x, z) = (crate::meshes::wx(c[0]), crate::meshes::wz(c[2]));
             eprintln!("    layer {layer} ({x:.2}, {:.2}, {z:.2}) green-blue {:.2} surface {:?} h {:.2} patch {:?} wedge {} enclosed {} hole {}", c[1], c[3], t.surface(x, z).0, t.height_at(x, z), t.patch_sdf(x, z), t.island_wedge(x, z), t.enclosed_by_paving(x, z), t.paving_hole(x, z));
         }
         eprintln!(
@@ -5712,7 +5833,7 @@ mod pull_probe {
         let Ok(road) = crate::scene::road(crate::scene::SceneId::TusaCefalu) else { return };
         let (scene, t) = (&road.scene, road.terrain.as_ref());
         let sh = shared(t, scene);
-        let at: Vec<f64> = std::env::var("M7_PROBE").unwrap_or("-2905,540,12".into()).split(',').filter_map(|v| v.trim().parse().ok()).collect();
+        let at: Vec<f64> = std::env::var("M7_PROBE").unwrap_or("-81530,-37158,12".into()).split(',').filter_map(|v| v.trim().parse().ok()).collect();
         let n = (at[2] / 2.0) as i64;
         for k in -n..=n {
             for i in -n..=n {

@@ -1152,8 +1152,9 @@ pub static OPTIONS: &[Opt] = &[
         short: None,
         takes: Takes::Value("FILE"),
         group: Group::Tools,
-        about: "Bake the world scene's picture from a world area (m7-bake --world): its chunks\n\
-                at low and full geometry, as S2 picture objects. No window.",
+        about: "Bake the world scene's files from a baked scene: for format v10 a world area\n\
+                (m7-bake --world), its chunks at low and full geometry as S2 picture objects;\n\
+                for v11 the scene's own file (m7-bake --scene), cut into bricks. No window.",
         values: none,
         default: "",
         needs: None,
@@ -1201,6 +1202,76 @@ pub static OPTIONS: &[Opt] = &[
         needs: Some("--bake-world"),
         check: any,
         example: "--bake-world world-busa.m7scene --bake-out tiles",
+    },
+    Opt {
+        name: "--world-format",
+        short: None,
+        takes: Takes::Value("V"),
+        group: Group::Tools,
+        about: "The format --bake-world writes: v10, the picture objects (DIR/v10/); v11, the\n\
+                scene bricks the game builds the pictures from (DIR/v11/: the map's set in osm/,\n\
+                the heights in open/, the brick lists, the index), from the area file and its\n\
+                ground as measured beside it (FILE.heights, written by m7-bake\n\
+                --scene NAME). A v11 folder may hold bricks already: each border with them\n\
+                is measured and reported.",
+        values: || "v10, v11".into(),
+        default: "v10",
+        needs: Some("--bake-world"),
+        check: |v| one_of(v, &["v10".into(), "v11".into()], v == "v10" || v == "v11"),
+        example: "--bake-world tusa-cefalu.m7scene --bake-out world --world-format v11",
+    },
+    Opt {
+        name: "--check-bricks",
+        short: None,
+        takes: Takes::Value("DIR"),
+        group: Group::Tools,
+        about: "Check a folder of scene bricks (--world-format v11) against the v10 bake of the\n\
+                same area file (--against): every felt tile equal to its\n\
+                brick read back, the ground node for node, and every level-15 picture built from\n\
+                the bricks equal to the stored one, at low and full geometry; with the build\n\
+                times. DIR, V10DIR: a version folder or a folder holding one. No window.",
+        values: none,
+        default: "",
+        needs: Some("--against"),
+        check: any,
+        example: "--check-bricks world --against world --sample 12",
+    },
+    Opt {
+        name: "--against",
+        short: None,
+        takes: Takes::Value("DIR"),
+        group: Group::Tools,
+        about: "The v10 folder --check-bricks compares with.",
+        values: none,
+        default: "",
+        needs: Some("--check-bricks"),
+        check: any,
+        example: "--check-bricks world --against world",
+    },
+    Opt {
+        name: "--sample",
+        short: None,
+        takes: Takes::Value("N"),
+        group: Group::Tools,
+        about: "--check-bricks only N tiles, spread over the area (0: every tile).",
+        values: none,
+        default: "0",
+        needs: Some("--check-bricks"),
+        check: not_negative,
+        example: "--check-bricks world --against world --sample 12",
+    },
+    Opt {
+        name: "--payloads",
+        short: None,
+        takes: Takes::Value("DIR"),
+        group: Group::Tools,
+        about: "--check-bricks also writes each brick's payload before compression into DIR (to\n\
+                measure other compressors on them).",
+        values: none,
+        default: "",
+        needs: Some("--check-bricks"),
+        check: any,
+        example: "--check-bricks world --against world --payloads /tmp/payloads",
     },
     Opt {
         name: "--merge-world",
@@ -1265,7 +1336,9 @@ pub static OPTIONS: &[Opt] = &[
                 (the world scene is a beta: this option offers it with the others, G).\n\
                 The bricks of every area of a map format are in one folder of it, v10/ for this\n\
                 build: a bucket's address or a folder holding v10/ is read in its v10/; an\n\
-                address ending in /vN, or a folder holding the bricks' 5/ itself, as given. Wins\n\
+                address ending in /vN, or a folder holding the bricks' 5/ itself, as given. A\n\
+                folder of scene bricks (v11, its index.m7i) is read as given, a folder holding\n\
+                only v11/ in its v11/. Wins\n\
                 over M7_WORLD (read the same way) and over the address compiled in from\n\
                 packaging/world.txt.",
         values: none,
@@ -1276,12 +1349,13 @@ pub static OPTIONS: &[Opt] = &[
                 return Err(e);
             }
             let local = crate::world_fetch::version_root(std::path::Path::new(v));
-            if v.starts_with("http://") || v.starts_with("https://") || local.join("5").is_dir() {
+            if v.starts_with("http://") || v.starts_with("https://") || local.join("5").is_dir() || local.join(m7_scene::bricks::INDEX).is_file() {
                 Ok(())
             } else {
                 Err(format!(
-                    "neither an http(s) address nor a folder of baked bricks ({} holds no 5/)",
-                    local.display()
+                    "neither an http(s) address nor a folder of baked bricks ({} holds no 5/ and no {})",
+                    local.display(),
+                    m7_scene::bricks::INDEX
                 ))
             }
         },

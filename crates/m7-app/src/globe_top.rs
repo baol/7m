@@ -67,7 +67,7 @@ fn tile_picture(
         let mut o = MeshObject::from_bytes(&bytes).map_err(|e| format!("{rel}: {e}"))?;
         // A chunk stores its ground, trees and masonry as records of what to draw: drawn
         // here as the game draws them when it reads the chunk.
-        let unknown = crate::world_bake::expand(&mut o);
+        let unknown = crate::world_bake::expand(&mut o, crate::world_bake::build_origin(&frame, c));
         if unknown > 0 {
             return Err(format!("{rel}: {unknown} records this build cannot draw"));
         }
@@ -99,6 +99,13 @@ pub struct Baked {
 pub fn bake(folder: &Path) -> Result<Baked, String> {
     let root = crate::world_fetch::version_root(folder);
     let all: Listing = crate::globe_world::list(&Folder(root.clone()));
+    if all.bricks {
+        return Err(format!(
+            "{}: a folder of scene bricks ({}): its globe pictures are made from the bricks, not baked",
+            root.display(),
+            m7_scene::bricks::FOLDER
+        ));
+    }
     if all.dirs.is_empty() {
         return Err(format!(
             "{}: no world directory (5/): nothing to picture",
