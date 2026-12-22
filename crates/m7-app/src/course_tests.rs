@@ -1743,7 +1743,8 @@ fn r_off_the_track_with_a_run_going() {
 }
 
 /// A lap of the loop through the run's own timing is its car's ghost, and the next lap is
-/// being recorded. With `M7_KEEP_GHOST` set the ghost is saved in `M7_HOME`, for pictures.
+/// being recorded. With `M7_KEEP_GHOST` set the ghost is saved in the tests'
+/// scratch folder and its path printed, for pictures.
 #[test]
 fn a_lap_driven_is_a_ghost() {
     let lap = &Circuit::shared().geo.ways[0];
@@ -1754,19 +1755,28 @@ fn a_lap_driven_is_a_ghost() {
     let mut r = runs();
     crate::course_run::arm_here(&mut r, &mut sim);
     let mut g = crate::ghost::Ghosts::default();
+    // (At 9 m/s towards the line 8 m ahead, looked at 60 times a second, as in the game.)
     let mut s = lap.along(pos(&sim)) - lap.len;
-    while s < lap.len + 6.0 {
-        let to = lap.at((s + 8.0).rem_euclid(lap.len)).p;
-        assert!(follow(&mut sim, &mut r, &[to], 9.0, 20.0), "stuck at {s:.0} m");
-        crate::ghost::step(&mut g, &mut r, &sim);
-        s += 8.0;
+    let mut st = (0.0, 1.0);
+    for tick in 0.. {
+        let near = lap.along(pos(&sim));
+        s += (near - s + 0.5 * lap.len).rem_euclid(lap.len) - 0.5 * lap.len;
+        if s > lap.len + 6.0 {
+            break;
+        }
+        assert!((tick as f64) * DT < 300.0, "stuck at {s:.0} m");
+        let raw = drive(&sim, lap.at((s + 8.0).rem_euclid(lap.len)).p, 9.0, &mut st);
+        sim.tick(&raw);
+        step(&mut r, &mut sim, false);
+        if tick % 16 == 0 {
+            crate::ghost::step(&mut g, &mut r, &sim);
+        }
     }
     let best = r.bests.get(Place::Circuit, "hatchback-4x4").total.expect("a best lap");
     let ghost = g.best().expect("a ghost");
     assert_eq!(ghost.total, best);
-    // (Looked at every 8 m here: its last frame is the finish within that.)
     let o = [0.0; 2];
-    assert!(ghost.view(best - 5.0, o).is_some() && ghost.view(best + 5.0, o).is_none());
+    assert!(ghost.view(best - 0.05, o).is_some() && ghost.view(best + 0.05, o).is_none());
     assert!(g.recording(), "the next lap");
     println!("a lap: {best:.1} s");
     if std::env::var_os("M7_KEEP_GHOST").is_some() {

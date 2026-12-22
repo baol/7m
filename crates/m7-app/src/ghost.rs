@@ -384,6 +384,7 @@ impl Ghosts {
     pub fn save(&self) {
         let (k, b) = (self.key.as_ref().unwrap(), self.best.as_ref().unwrap());
         b.save(&k.file());
+        println!("the ghost: {}", k.file().display());
     }
 
     /// The ghost kept for `key`.

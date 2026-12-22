@@ -2475,7 +2475,16 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   folder), the one driver's name the coast road's records use too (`{"driver": name}`;
   a file this prompt wrote before as `{"name": name}` still loads). What is shown is built by pure modules (`results.rs`, `laps.rs`) and drawn
   in egui (`run_hud.rs`, `name_prompt.rs`) so the text can use dashes and dots the
-  Bevy HUD's ASCII font has not. The places are built
+  Bevy HUD's ASCII font has not.
+  The ghost (`ghost.rs`) is the best run's poses, not its inputs, so it is the same on every
+  machine and after a change of the physics. 30 frames a second (a choice: at 1 g the
+  straight line between two is 1.4 mm off, a t^2 / 8), each the body's place (0.1 mm) and
+  turn, each wheel's centre, axle and rolled angle in the body's frame, and the steering.
+  The rolled angle is kept whole, not as a turn: at 100 km/h a 0.3 m wheel turns half round
+  between two frames, and the shorter way from one to the next would roll it backwards; the
+  wheel's own speed says how many turns it made. The file is the frames' differences in
+  variable-length numbers, deflated: about 1 KB a second. It is not drawn with suspension
+  links. An impact is drawn over one frame (33 ms). The places are built
   once (`Circuit::shared`, `TestYard::shared`, `Area::shared`): a reset in the lot no
   longer builds them to find where the car is (0.15 ms to 0.005 ms a teleport).
 - **Cost.** The Test Yard's pieces are one mesh with the training area's, its flat

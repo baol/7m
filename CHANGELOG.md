@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- A ghost to race: the best timed run of each car in each place is recorded and drives
+  along on the next one, see-through and never in the way. The Records tab of the setup
+  drawer chooses this car's best, the best of any car, or none.
 - In the cockpit the driver now looks back when reversing: with R engaged the view
   turns over the shoulder on the passenger's side, through the rear window, and turns
   forwards again with a forward gear (the chase camera's rule; an unhurried 1.6 s, as a

@@ -122,7 +122,7 @@ flowchart TB
         v1["world · road_view · scenery_view<br/>structures_view · junction_view<br/>training/circuit/yard/course views · sky"]
         v3["stream: 256 m chunks on<br/>worker threads, far field<br/>origin · meshes"]
         v4["car_view · vehicles<br/>cabins · parking"]
-        v5["hud · instruments · dash · minimap · help<br/>drawer · effects · camera · views<br/>course_run · run_hud · name_prompt<br/>start_arrow (the run HUD, its start<br/>and the way to it)<br/>try_card (the Try this card,<br/>on qr::card_frame)"]
+        v5["hud · instruments · dash · minimap · help<br/>drawer · effects · camera · views<br/>course_run · run_hud · name_prompt<br/>ghost (the best run, recorded and raced)<br/>start_arrow (the run HUD, its start<br/>and the way to it)<br/>try_card (the Try this card,<br/>on qr::card_frame)"]
     end
 
     subgraph edge["Platform edges"]
@@ -193,6 +193,12 @@ Points that hold the design together:
   and `name_prompt` asks who is driving. `start_arrow` points to the starts, and marks them
   on the minimaps, from the `world::StartSpot`s the start markers leave in the world. Times
   are saved in game runs only, never by a tool run.
+- **A drawn car is a root with what it shows.** `car_view::spawn_kind` draws a car of any
+  kind; its root carries `Shown`, one instant of a car (`rewind::View`: poses and the
+  driver's channels), and every part of it goes where that says. Three sources fill it: the
+  simulation's car, the replay (`show_cars`) and a recorded run (`ghost`, which records
+  after `course_run`, keeps the best and dresses its car see-through). The drawing itself
+  never asks which.
 - **One force-feedback path.** The wheel's force goes sim → feel → writer → device:
   `ffb/feel.rs` turns the sim's steering-column torque into a fraction of the wheel's
   motor (strength over the device's peak torque, soft limit under the force limit,
