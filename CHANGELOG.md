@@ -2,6 +2,99 @@
 
 ## Unreleased
 
+- In the cockpit the driver now looks back when reversing: with R engaged the view
+  turns over the shoulder on the passenger's side, through the rear window, and turns
+  forwards again with a forward gear (the chase camera's rule; an unhurried 1.6 s, as a
+  seated body turns: eyes first, then the head, then the trunk twisting in the seat,
+  the picture a little tilted at the end; the drawer's **Reverse view** row set to **off** keeps the view ahead). The
+  cabins are closed for that view: the hatchback 4x4 has its rear, the cup hatchback
+  sees out of its tailgate, the city car's and the saloon's shelves meet their glass.
+- Scene pack 6 (both scenes rebaked from 99a0c8e's code, the `scenes-6` release): the road
+  scenes and the world scene's bricks are now one bake. The pack's files are in the metres
+  the bricks use, so a house, a tree, a wall or a parked car stands in
+  the same place and looks the same in both. What you notice:
+  - **The coast road's best times start again.** The first run on the new scene has no best
+    to beat. Your earlier times are kept: the Records tab lists them under the older
+    course's notes, as after any change of the course.
+  - The cars parked along the roads stand in other places, about as many as before.
+  - A place noted as `--at X,Z` on a road scene before this version has new numbers
+    (`examples/places.rs` converts them; town names and `--at lampare` work as before).
+  - The coast railway lies on its ground: east of Castel di Tusa its track stood about a
+    metre too high.
+  - The scene pack's Busa has Arco's centre too, every lane of its old town drivable.
+  - On `low` three short stretches of the main road by Cefalù draw up to 2.3 % over the
+    triangle limit; the Busa's main road, up to 24 % over it before, keeps to it but for 4 m.
+- The coast road's timed run is read from a file, `coast.json`, with every point a place on
+  the earth: the same course, the same splits, gates and cones. A copy in `challenges/`, beside
+  your folder of saved setups, is read instead, so a split or the finish can be moved by
+  editing it; a file the game cannot use is named in the log with its line and field.
+  **Saved times:** the times set on scene pack 6 stay current (the file names that course
+  as its own); an edited copy is a new course with a new list; nothing is deleted.
+- Parked cars are placed by rules that look only at what stands round each one, so the
+  world scene's bricks and the whole scene park the same cars.
+
+- A square paved in stone setts is stone right up to where a street ends: Piazza Duomo in
+  Cefalù had a block of asphalt 4 m by 3 m past the ends of Via Mandralisca and Corso
+  Ruggero, and Castel di Tusa's station yard had some too, drawn and felt.
+- In the world scene, the earth behind terrace walls and some kerbs are no longer missing
+  near the lines where two scene bricks meet (the car stood on air there).
+- A stone street keeps its paving where it meets other streets: the surface of a junction
+  is drawn as the tyres feel it, so the old streets of Castel di Tusa and Cefalù show their
+  setts and pale cross bands from end to end, where they turned to asphalt at each junction.
+  (On `low` the bands stop at the junction.)
+- Towns appear sooner: the paving of a large junction is worked out once for each piece of
+  ground it lies on, not whole for every piece. The old town of Cefalù is one such junction.
+- The scattered trees and bushes of every real-road scene moved a little with scene pack 6,
+  and from then on stay put however a place is cut into bakes.
+- The restaurant's pergola on the fishing beach at Castel di Tusa stands over its tables
+  again, no longer inside a house built from the map's outline of the terrace: a map
+  building that a hand-made landmark stands for is never built as a house (listed in the
+  scene's feature file, `replaced_buildings`). Scene pack 6 shows it.
+- Houses, stone walls and trees keep their look from one scene bake to the next: a
+  house's colours, shading and (in Castel di Tusa's core) extra storeys, a wall's shading
+  and masonry, the earth behind it, a kerb's paving and a tree's crown come from their own
+  place on the earth, no longer from their place in the scene's list, which a house or
+  tree added or dropped elsewhere shifted, nor from the scene's own metres. Houses, walls
+  and trees in both scenes change colour, storeys or stones once, with this change, and
+  from then on keep their look in every bake.
+- On the coast road's timed run R no longer ends the run when the car is off the road:
+  with the clock going it puts the car back on the course where it was last on it, in
+  the right-hand lane heading along the run, stopped, and adds 10 s a press (a `RESET +10 s`
+  pop-up, `resets 1` beside the clock). The clock, the splits, the finish line and the
+  record show the time with them, and the record keeps the count.
+- The START boards are lit as the scene round them, no longer drawn in a glowing gold:
+  bright by day, dark at night.
+
+- The coast road's timed run finishes in Cefalù's old town, on Via Vittorio Emanuele by
+  the shore, 45 m from Piazza Garibaldi, under its chequered gate. Two ways lead there
+  from the SS113 and the line counts from either side: the main road (Via Gibilmanna,
+  Viale Mazzini, Piazza Garibaldi), along which the run is measured, 24.1 km, and Via
+  Giovanni Meli through the old town, 1.1 km earlier off the coast road. In Castel di
+  Tusa (from the start to the village's end, 1.1 km) and in Cefalù (from Via Giovanni
+  Meli on) any street will do: the readout never calls the car off the route there, no
+  split stands there and no cones close the towns' streets. The ten splits stay where
+  they were. Times set on the old course stay apart from the new course's.
+
+- The coast road's timed run starts at the restaurant by the sea at Lampare: the start
+  box stands on the forecourt in front of it. The start line and its gate cross Via
+  Cesare Battisti's loop where it leaves the forecourt between two houses. The run climbs the village's streets (Via Cesare
+  Battisti, the street above the beach and Via Turrisi) to the SS113, then goes on to
+  Cefalù. The climb (0.54 km) counts in the run's length; the readout counts
+  the climb and does not call it off the route. The gates' posts are slimmer (120 mm)
+  and stand on the pavement beside the road, no longer 1 m beyond it. Times set on the
+  old course stay apart from the new course's, as for any change of the course.
+
+- The baker builds a street's last piece when OSM maps it as a way of its own under 10 m
+  long, so the street runs down to the road it meets instead of stopping short on a slab
+  above the pavement (Via Turrisi at Lampare, km 26.3, ended 10 m short of the coast
+  road). Houses lining the main road where village streets meet it are no longer held a
+  metre off its paving: ten at Lampare, one at Cefalù and five at Busa, missing before,
+  stand at the road's edge like their neighbours. Scene pack 6 shows it.
+
+- A developer option for whoever opens the game for someone else: `--try-card FILE` and
+  `--try "line; line"` (and `--try-card-shot` for screenshot runs) show a "Try this" card with a few short lines at the start, closed by
+  a click, Enter or Esc (see docs/developing.md).
+
 - The column of gold light over each start box is gone. In its place a chequered flag
   on a 9 m pole stands by the START board, its cloth moving in the wind (livelier with
   the car stopped in the box), on the lot's Scrub Loop and Test Yard and at the coast
@@ -12,6 +105,10 @@
   rock cliff on the Busa, say): its rear bump rubbers and droop limit act on the leaf
   springs' line over the axle, no longer on the dampers, which barely move when the axle
   swings far up or down. Ordinary driving is unchanged.
+- The Busa: Arco's centre is drivable, every lane of its old town included, with
+  room made for a car between the houses where the map draws them closer than a car is
+  wide (house outlines kept back from the lanes, walls and gates across them opened). A few lanes are still too tight to get
+  through: lanes under a house, hairpins between houses, some bends.
 - The status line is rearranged: it names the car, then its engine, what the car
   carries that matters while driving it (gearbox assist, tyres, roof, the 4x4 lever, from
   the car's own list), the input, **aids ON / OFF**, and **changed:** when setup values,
@@ -25,10 +122,22 @@
   the north.
 - The bottom-right panel is two dials, drawn as the speedometer and the rev counter: a
   clock with the sky's time and date, set in place with the mouse (drag the hands, the
-  wheel over the face, click or wheel on the date; the sky follows at once and the date
-  is saved with the time shift), and an inclinometer, a ball whose horizon shows the car's
+  wheel over the face, click or wheel on the date, right-click for now; the sky follows
+  at once and both are saved), in 5-minute steps. Round black buttons at its corners:
+  H, D and M move the time, the day and the month by the wheel or a drag up or down, NOW
+  goes back to the computer's clock. The pointer over the clock lights its rim, turns the cursor
+  into a hand and shows a line saying what it does (the date and time while the hands
+  turn). The drawer's time-shift slider and **now** button are gone: its **Time of day**
+  row only shows the time, the sunrise and the sunset. And an inclinometer, a ball whose horizon shows the car's
   pitch and roll. The g-g dot, the tyre bars, the drift and yaw figures and the frame
   twist leave the HUD (the tuning page's telemetry keeps the g-g diagram and the tyres).
+- Beside the rev counter, a column after the period's dashboards, each item clickable:
+  the green AIDS lamp (lit with the input aids on), the amber 4X4 lamp on the hatchback
+  4x4 (lit with the lever in), and toggle switches for HELP, CAMERA and, on the city car,
+  ROOF, their levers up while the help card shows or the roof is open. On the PC the top
+  line no longer names the aids and the 4x4 lever; the touch layer's still does.
+- The frame rate and the physics rate at the top right keep a fixed width and change
+  twice a second, so the line no longer shakes.
 - Scene pack 5 (both scenes rebaked from ce82337, the `scenes-5` release): open shelters stand on posts under their own roof,
   at its corners and every 8 m or less along its edges, no longer at the corners of a
   rectangle round it (an L-shaped canopy had posts in the street and in the house); a

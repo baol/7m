@@ -4,7 +4,7 @@
 //! (one of the period colours) and its roof.
 
 use super::options::{self, CarOption, Choices, Flag, FlagHelp, Holder, Role, Saved};
-use super::{Axle, CarCamera, CarDef, CarKind, EngineVoice, TyreSets};
+use super::{Axle, CarCamera, CarDef, CarKind, EngineVoice, TyreSets, LookBack};
 use crate::contact::CarShape;
 use crate::vehicles::VehicleKind;
 use m7_physics::cars::city_car::{self as cc, TyreSet};
@@ -39,6 +39,7 @@ pub static DEF: CarDef = CarDef {
         chase_look: 0.7,
         chase_ahead: 2.0,
         eye: crate::city_cabin::CHASSIS_EYE,
+        look_back: LookBack::SEATED,
     },
     // Top speed about 95 km/h; the car's own speedometer reads to 120.
     speedo: (120.0, 20.0),

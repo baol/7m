@@ -637,8 +637,10 @@ fn stream(
         st.stats.frame_ms_max = st.stats.frame_ms_max.max(dt);
     }
     st.stats.frames += 1;
-    let p = sim.0.car.chassis_pose().translation.vector;
-    let v = sim.0.car.velocity();
+    // (One place streamed round, car 0's: a view of a car far from it would see the far
+    // field only.)
+    let p = sim.0.cars[0].car.chassis_pose().translation.vector;
+    let v = sim.0.cars[0].car.velocity();
     let (x, z) = (p.x, p.z);
     let gb = grid_box(&road);
 
@@ -1168,6 +1170,16 @@ pub fn far_hole(holes: &BTreeSet<Key>, ext: [f64; 4], x0: f64, z0: f64, c: f64) 
     holes.contains(&k) && x0 >= ext[0] && x0 + c <= ext[1] && z0 >= ext[2] && z0 + c <= ext[3]
 }
 
+/// World points as the far field's vertices, relative to its centre (a multiple of 256 m):
+/// f32 numbers from the scene's middle (`road_view::scene_origin`) less the centre's,
+/// exactly what a chunk's mesh does with its corner, so shared vertices land on the same
+/// bits.
+fn from_centre(road: &RoadScene, centre: [f64; 2]) -> impl Fn(f64, f64, f64) -> Vec3 {
+    let o = road_view::scene_origin(road);
+    let (ox, oz) = ((centre[0] - o[0]) as f32, (centre[1] - o[1]) as f32);
+    move |x, y, z| Vec3::new((x - o[0]) as f32 - ox, y as f32, (z - o[1]) as f32 - oz)
+}
+
 /// The far-field triangles (see `far_mesh`).
 pub(crate) fn far_builder(
     road: &RoadScene,
@@ -1235,11 +1247,7 @@ pub(crate) fn far_builder(
         )
     };
     let mut b = MeshBuilder::new();
-    let ox = centre[0] as f32;
-    let oz = centre[1] as f32;
-    // f32 world coordinates made relative to the centre (a multiple of 256 m): exactly
-    // what a chunk's mesh does with its corner, so shared vertices land on the same bits.
-    let v = |x: f64, y: f64, z: f64| Vec3::new(x as f32 - ox, y as f32, z as f32 - oz);
+    let v = from_centre(road, centre);
     let cells = |cell: f64, lo: f64, hi: f64, skip_inner: bool, b: &mut MeshBuilder| {
         let n = ((2.0 * hi) / cell) as i64;
         let (x0, z0) = (centre[0] - hi, centre[1] - hi);
@@ -1432,8 +1440,7 @@ pub(crate) fn far_builder(
 /// summit never shows the foot floating; lowered for the earth's curvature like the land.
 fn far_landmarks(road: &RoadScene, b: &mut MeshBuilder, centre: [f64; 2], holes: &BTreeSet<Key>) {
     use m7_scene::format::roof;
-    let (ox, oz) = (centre[0] as f32, centre[1] as f32);
-    let v = |x: f64, y: f64, z: f64| Vec3::new(x as f32 - ox, y as f32, z as f32 - oz);
+    let v = from_centre(road, centre);
     for bd in road.scene.buildings.iter() {
         if bd.roof == roof::PYRAMID && bd.pts.len() == 3 {
             pyramid(b, bd, centre, &v);

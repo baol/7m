@@ -26,19 +26,19 @@ impl Checker {
 
     /// Per-tick invariants.
     pub(crate) fn check(&mut self, sim: &Sim, phase: &str) {
-        let t = sim.car.telemetry();
-        if !sim.car_is_finite() || sim.nan_resets > 0 {
+        let t = sim.cars[0].car.telemetry();
+        if !sim.cars[0].car_is_finite() || sim.cars[0].nan_resets > 0 {
             self.fail(format!("{phase}: non-finite car state"));
             return;
         }
-        if sim.faults > 0 {
+        if sim.cars[0].faults > 0 {
             self.fail(format!(
                 "{phase}: physics fault: {}",
-                sim.fault_message().unwrap_or("?")
+                sim.cars[0].fault_message().unwrap_or("?")
             ));
             return;
         }
-        let pose = sim.car.chassis_pose();
+        let pose = sim.cars[0].car.chassis_pose();
         let p = pose.translation.vector;
         if p.x.abs() > 100.0 || p.z.abs() > 60.0 {
             self.fail(format!(
@@ -56,7 +56,7 @@ impl Checker {
         self.max_speed = self.max_speed.max(t.speed.abs());
         self.max_lat_g = self.max_lat_g.max(t.lat_g.abs());
         if sim.ticks % 10 == 0 {
-            sim.car.deformed_nodes(1.0, &mut self.nodes);
+            sim.cars[0].car.deformed_nodes(1.0, &mut self.nodes);
             // Lowest frame node above the terrain under it (kerbs, islands, bumps).
             let low = self
                 .nodes
@@ -70,7 +70,7 @@ impl Checker {
             if low < -0.02 {
                 self.fail(format!("{phase}: frame below ground ({low:.3} m)"));
             }
-            sim.car.tube_strain(&mut self.strain);
+            sim.cars[0].car.tube_strain(&mut self.strain);
             let s = self.strain.iter().fold(0.0f64, |a, b| a.max(b.abs()));
             self.max_strain = self.max_strain.max(s);
         }
@@ -87,7 +87,7 @@ impl Checker {
 
 /// Simple pursuit driver producing *raw* keyboard-style input (the shaper still applies).
 pub(crate) fn steer_to(sim: &Sim, target: [f64; 2]) -> f64 {
-    let pose = sim.car.chassis_pose();
+    let pose = sim.cars[0].car.chassis_pose();
     let l = pose.inverse_transform_point(&m7_physics::nalgebra::Point3::new(
         target[0], 0.0, target[1],
     ));
@@ -96,16 +96,16 @@ pub(crate) fn steer_to(sim: &Sim, target: [f64; 2]) -> f64 {
 }
 
 pub(crate) fn auto_shift(sim: &mut Sim, max_gear: i32) {
-    let t = sim.car.telemetry();
+    let t = sim.cars[0].car.telemetry();
     // (6900 rpm on the roadster; 400 under a lower limiter.)
-    let up = 6900f64.min(sim.car.params().engine.limiter_rpm - 400.0);
+    let up = 6900f64.min(sim.cars[0].car.params().engine.limiter_rpm - 400.0);
     if t.rpm > up && t.gear >= 1 && t.gear < max_gear {
-        sim.queue_shift(true);
+        sim.cars[0].queue_shift(true);
     }
 }
 
 pub(crate) fn speed_throttle(sim: &Sim, target: f64) -> (f64, f64) {
-    let v = sim.car.telemetry().speed;
+    let v = sim.cars[0].car.telemetry().speed;
     let e = target - v;
     if e > 0.0 {
         ((e * 0.4).clamp(0.0, 1.0), 0.0)
@@ -134,20 +134,20 @@ pub(crate) fn run_for(
 
 pub(crate) fn trace(sim: &Sim, phase: &str) {
     if std::env::var_os("M7_TRACE").is_some() && sim.ticks % 250 == 0 {
-        let t = sim.car.telemetry();
+        let t = sim.cars[0].car.telemetry();
         let p = pos2(sim);
-        let fwd = sim.car.chassis_pose().rotation * Vector3::x();
+        let fwd = sim.cars[0].car.chassis_pose().rotation * Vector3::x();
         println!(
             "    [{phase}] t={:.2} pos=({:.1},{:.1}) hdg={:.0}deg v={:.1} gear={} rpm={:.0} steer={:.2} thr={:.2} brk={:.2} lat={:.2} slide={:.2},{:.2},{:.2},{:.2}",
             sim.ticks as f64 * DT, p[0], p[1], (-fwd.z).atan2(fwd.x).to_degrees(), t.speed, t.gear, t.rpm,
-            sim.controls.steer, sim.controls.throttle, sim.controls.brake, t.lat_g,
+            sim.cars[0].controls.steer, sim.cars[0].controls.throttle, sim.cars[0].controls.brake, t.lat_g,
             t.wheels[0].sliding, t.wheels[1].sliding, t.wheels[2].sliding, t.wheels[3].sliding
         );
     }
 }
 
 pub(crate) fn pos2(sim: &Sim) -> [f64; 2] {
-    let p = sim.car.chassis_pose().translation.vector;
+    let p = sim.cars[0].car.chassis_pose().translation.vector;
     [p.x, p.z]
 }
 
@@ -175,8 +175,8 @@ pub(crate) fn drive_path(
     speed: f64,
     secs: f64,
 ) -> DriveStats {
-    sim.teleport(start, yaw);
-    sim.stats = Default::default();
+    sim.teleport(0, start, yaw);
+    sim.cars[0].stats = Default::default();
     run_for(sim, ck, phase, 0.3, |_| RawInput::default());
     let mut st = DriveStats::default();
     let mut i = 0;
@@ -199,7 +199,7 @@ pub(crate) fn drive_path(
         ck.check(sim, phase);
         trace(sim, phase);
         st.time += DT;
-        let t = sim.car.telemetry();
+        let t = sim.cars[0].car.telemetry();
         st.max_speed = st.max_speed.max(t.speed.abs());
         st.underbody = st.underbody.max(t.underbody_force);
         for w in 0..4 {
@@ -207,12 +207,9 @@ pub(crate) fn drive_path(
             st.peak_fz[w] = st.peak_fz[w].max(t.wheels[w].fz);
         }
         let p = pos2(sim);
-        let l = sim
-            .car
-            .chassis_pose()
-            .inverse_transform_point(&m7_physics::nalgebra::Point3::new(
-                target[0], 0.0, target[1],
-            ));
+        let l = sim.cars[0].car.chassis_pose().inverse_transform_point(
+            &m7_physics::nalgebra::Point3::new(target[0], 0.0, target[1]),
+        );
         if (p[0] - target[0]).hypot(p[1] - target[1]) < 1.5 || l.x < 0.0 {
             i += 1;
         }
@@ -226,7 +223,7 @@ pub(crate) fn drive_path(
 }
 
 pub(crate) fn report(name: &str, st: &DriveStats, sim: &Sim) {
-    let pose = sim.car.chassis_pose();
+    let pose = sim.cars[0].car.chassis_pose();
     let p = pose.translation.vector;
     let up = (pose.rotation * Vector3::y()).y;
     println!(
@@ -255,7 +252,7 @@ pub(crate) fn terrain_cases(sim: &mut Sim, ck: &mut Checker) {
         }
     };
     let up_ok = |ck: &mut Checker, name: &str, sim: &Sim| {
-        let pose = sim.car.chassis_pose();
+        let pose = sim.cars[0].car.chassis_pose();
         let p = pose.translation.vector;
         if (pose.rotation * Vector3::y()).y < 0.95 {
             ck.fail(format!("{name}: car not upright at the end"));
@@ -349,11 +346,11 @@ pub(crate) fn terrain_cases(sim: &mut Sim, ck: &mut Checker) {
                 10.0,
             );
             // Front wheels on the island top at this point.
-            let t = sim.car.telemetry();
+            let t = sim.cars[0].car.telemetry();
             on_island = on_island.max(t.wheels[0].terrain_height.min(t.wheels[1].terrain_height));
             let p = pos2(sim);
             let yaw = {
-                let f = sim.car.chassis_pose().rotation * Vector3::x();
+                let f = sim.cars[0].car.chassis_pose().rotation * Vector3::x();
                 (-f.z).atan2(f.x)
             };
             // Continue from where it stopped (no teleport: keep the car on the island).
@@ -377,7 +374,7 @@ pub(crate) fn terrain_cases(sim: &mut Sim, ck: &mut Checker) {
                 };
                 sim.tick(&raw);
                 ck.check(sim, "island");
-                let t = sim.car.telemetry();
+                let t = sim.cars[0].car.telemetry();
                 st.max_speed = st.max_speed.max(t.speed.abs());
                 st.underbody = st.underbody.max(t.underbody_force);
                 for w in 0..4 {
@@ -400,7 +397,7 @@ pub(crate) fn terrain_cases(sim: &mut Sim, ck: &mut Checker) {
         report("dropped kerb up, square side down", &st, sim);
         bounded(ck, "island", &st, 4.5);
         up_ok(ck, "island", sim);
-        let end = sim.car.telemetry();
+        let end = sim.cars[0].car.telemetry();
         let end_ground = end
             .wheels
             .iter()
@@ -466,18 +463,18 @@ pub(crate) fn crash(
     secs: f64,
 ) {
     clear_run_up(sim, start, aim);
-    sim.teleport(start, yaw);
-    sim.stats = Default::default();
+    sim.teleport(0, start, yaw);
+    sim.cars[0].stats = Default::default();
     let mut impact_speed = 0.0;
     let mut hit_at: Option<u64> = None;
     let mut max_after = 0.0f64;
     let mut separation: Option<f64> = None;
     let n = (secs / DT) as usize;
     for _ in 0..n {
-        let in_contact = sim.stats.active > 0;
+        let in_contact = sim.cars[0].stats.active > 0;
         if in_contact && hit_at.is_none() {
             hit_at = Some(sim.ticks);
-            impact_speed = sim.car.velocity().norm();
+            impact_speed = sim.cars[0].car.velocity().norm();
         }
         let raw = if hit_at.is_some() {
             RawInput {
@@ -498,10 +495,10 @@ pub(crate) fn crash(
         if let Some(t0) = hit_at {
             // Kinetic energy must not grow after the impact; note the speed at separation.
             if sim.ticks > t0 + 5 {
-                max_after = max_after.max(sim.car.velocity().norm());
+                max_after = max_after.max(sim.cars[0].car.velocity().norm());
             }
-            if separation.is_none() && sim.stats.active == 0 {
-                separation = Some(sim.car.velocity().norm());
+            if separation.is_none() && sim.cars[0].stats.active == 0 {
+                separation = Some(sim.cars[0].car.velocity().norm());
             }
             if sim.ticks > t0 + 2500 {
                 break;
@@ -509,15 +506,15 @@ pub(crate) fn crash(
         }
     }
     let p = pos2(sim);
-    let final_speed = sim.car.velocity().norm();
+    let final_speed = sim.cars[0].car.velocity().norm();
     let dist = (p[0] - aim[0]).hypot(p[1] - aim[1]);
     println!(
         "  {name}: impact {:.1} m/s ({:.0} km/h), peak contact {:.1} kN, max depth {:.3} m, crush {:.3} m, max speed after {:.2} m/s, speed at separation {:.2} m/s, final {:.2} m/s, {:.2} m from target",
         impact_speed,
         impact_speed * 3.6,
-        sim.stats.peak_force / 1000.0,
-        sim.stats.peak_depth,
-        sim.stats.peak_crush,
+        sim.cars[0].stats.peak_force / 1000.0,
+        sim.cars[0].stats.peak_depth,
+        sim.cars[0].stats.peak_crush,
         max_after,
         separation.unwrap_or(0.0),
         final_speed,
@@ -532,8 +529,11 @@ pub(crate) fn crash(
             "{name}: impact too slow to be a test ({impact_speed:.1} m/s)"
         ));
     }
-    if sim.stats.peak_depth > 0.45 {
-        ck.fail(format!("{name}: penetration {:.3} m", sim.stats.peak_depth));
+    if sim.cars[0].stats.peak_depth > 0.45 {
+        ck.fail(format!(
+            "{name}: penetration {:.3} m",
+            sim.cars[0].stats.peak_depth
+        ));
     }
     if max_after > impact_speed * 1.02 + 0.3 {
         ck.fail(format!(
@@ -603,8 +603,8 @@ impl HatchSlalom {
 
     pub(crate) fn drive(&self, sim: &mut Sim) -> RawInput {
         let p = pos2(sim);
-        let v = sim.car.telemetry().speed;
-        let pose = sim.car.chassis_pose();
+        let v = sim.cars[0].car.telemetry().speed;
+        let pose = sim.cars[0].car.chassis_pose();
         // The line's curvature a little ahead (the steering and the tyres lag), plus
         // corrections for being off the line and for heading across it.
         let (xa, h) = (p[0] + 0.4 * v, 0.5);
@@ -614,8 +614,8 @@ impl HatchSlalom {
         let e = self.z(p[0]) - p[1];
         let e_heading = slope.atan() - f.z.atan2(f.x);
         let k = k_line + 0.5 * e + 0.8 * e_heading;
-        let wb = sim.car.params().wheelbase;
-        let lock = sim.car.info().full_lock_deg.abs().to_radians();
+        let wb = sim.cars[0].car.params().wheelbase;
+        let lock = sim.cars[0].car.info().full_lock_deg.abs().to_radians();
         // Positive steer = right = +Z; a little extra for the tyres' slip.
         let steer = (1.2 * (k * wb).atan() / lock).clamp(-1.0, 1.0);
         let (th, br) = speed_throttle(sim, self.speed);
@@ -659,7 +659,7 @@ pub fn run() -> bool {
             ..Default::default()
         }
     });
-    let t = sim.car.telemetry();
+    let t = sim.cars[0].car.telemetry();
     println!(
         "  launch: 3 s full throttle -> {:.1} km/h in gear {}, at x = {:.1} m",
         t.speed * 3.6,
@@ -803,16 +803,16 @@ pub fn run() -> bool {
     );
 
     // 7. Reset to the start and settle.
-    sim.reset_to_start();
+    sim.reset_to_start(0);
     run_for(&mut sim, &mut ck, "reset", 3.0, |_| RawInput::default());
     let p = pos2(&sim);
-    let v = sim.car.velocity().norm();
+    let v = sim.cars[0].car.velocity().norm();
     println!(
         "  reset: back at ({:.2}, {:.2}), speed {:.3} m/s, gear {}",
         p[0],
         p[1],
         v,
-        sim.car.telemetry().gear
+        sim.cars[0].car.telemetry().gear
     );
     let s = sim.layout.spawn.0;
     if (p[0] - s[0]).hypot(p[1] - s[1]) > 0.1 || v > 0.05 {
@@ -859,8 +859,8 @@ pub fn run() -> bool {
         ck.max_lat_g,
         ck.min_node_y,
         ck.max_strain,
-        sim.nan_resets,
-        sim.faults
+        sim.cars[0].nan_resets,
+        sim.cars[0].faults
     );
     // Each car's own part after the roadster's lines, which stay as they were
     // (`cars::CarDef::selftest`, in the car's own folder), in the table's order.

@@ -1,15 +1,18 @@
 //! The way to the challenges: while no run is under way, a small gold arrow at the
 //! screen's edge points to a challenge's start that is out of view (behind, to a side,
 //! beyond the screen), with its name and its distance, only near it. A start in view
-//! has none: its flag is seen. None while a run is under way. Drawn in egui on the run
-//! HUD's background layer (the same font, panel and gold), so it shows on the touch
-//! layer and in the browser as on the PC; it takes no input.
+//! has none: its flag is seen. None while a run is under way. Each view (`views`) has the
+//! arrows of its own car and camera, inside its rectangle. Drawn in egui on the run HUD's
+//! background layer (the same font, panel and gold), so it shows on the touch layer and in
+//! the browser as on the PC; it takes no input. On the players' minimaps every start is a
+//! gold dot (`map_dots`).
 //!
 //! The starts are the world's `world::StartSpot`s (one a start marker drawn: the lot's
 //! challenges, the coast road's run on its scene).
 
 use crate::challenges::Place;
 use crate::run_hud::{lay, GOLD, PANEL, SMALL, TEXT};
+use crate::views::{hud_camera, Follows, HudCams, PerView, Picture, PictureOf, ViewId};
 use crate::world::StartSpot;
 use bevy::prelude::*;
 use bevy_egui::{egui, EguiContexts, EguiPrimaryContextPass};
@@ -22,7 +25,8 @@ impl Plugin for StartArrowPlugin {
         app.add_systems(
             EguiPrimaryContextPass,
             start_arrow_ui.after(crate::run_hud::run_hud_ui),
-        );
+        )
+        .add_systems(Update, map_dots.in_set(crate::Stage::Hud));
     }
 }
 
@@ -64,6 +68,82 @@ const GAP: f32 = 6.0;
 /// characters of the 13 pt font, some 210 pt with the panel's padding) and an arrow
 /// either side. Narrower (a minimised or tiny window), nothing is drawn.
 const MIN_FRAME_W: f32 = 250.0;
+
+/// A start's dot on a minimap and the dark rim round it, in parts of the map's side [%],
+/// and their colours (sRGB; as the car's arrow there, `hud`).
+const DOT: f32 = 4.0;
+const DOT_RIM: f32 = 0.8;
+const DOT_GOLD: Color = Color::srgb(0.788, 0.686, 0.294);
+const DOT_DARK: Color = Color::srgb(0.055, 0.067, 0.106);
+
+/// The dot of the start `spot` on the minimap `map`: a clear node as large as the map, the
+/// dot in its middle.
+#[derive(Component)]
+struct MapDot {
+    map: Entity,
+    spot: Entity,
+}
+
+/// Give every new start its dot on each minimap, take away those of starts gone, and lay
+/// each where the map's picture shows its start.
+fn map_dots(
+    mut commands: Commands,
+    spots: Query<&StartSpot>,
+    new: Query<Entity, Added<StartSpot>>,
+    nodes: Query<(Entity, &PictureOf)>,
+    maps: Query<&Picture, With<crate::minimap::MinimapMode>>,
+    mut dots: Query<(Entity, &MapDot, &mut UiTransform)>,
+) {
+    let lie = |map: Entity, spot: &StartSpot| {
+        let at = maps.get(map).ok()?.shown()?.place(spot.at)?;
+        let off = 100.0 * (at - 0.5);
+        Some(UiTransform::from_translation(Val2::percent(off.x, off.y)))
+    };
+    for (spot, (node, map)) in new.iter().flat_map(|s| nodes.iter().map(move |n| (s, n))) {
+        if !maps.contains(map.0) {
+            continue;
+        }
+        let side = DOT + 2.0 * DOT_RIM;
+        commands.entity(node).with_child((
+            MapDot { map: map.0, spot },
+            Node {
+                position_type: PositionType::Absolute,
+                width: percent(100),
+                height: percent(100),
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::Center,
+                ..default()
+            },
+            // (off the map until it has a picture)
+            spots
+                .get(spot)
+                .ok()
+                .and_then(|s| lie(map.0, s))
+                .unwrap_or(UiTransform::from_translation(Val2::percent(200, 0))),
+            children![(
+                Node {
+                    width: percent(side),
+                    height: percent(side),
+                    border: UiRect::all(percent(DOT_RIM)),
+                    border_radius: BorderRadius::MAX,
+                    ..default()
+                },
+                BackgroundColor(DOT_GOLD),
+                BorderColor::all(DOT_DARK),
+            )],
+        ));
+    }
+    for (e, dot, mut t) in &mut dots {
+        match spots.get(dot.spot) {
+            Ok(spot) => {
+                if let Some(at) = lie(dot.map, spot) {
+                    t.set_if_neq(at);
+                }
+            }
+            Err(_) => commands.entity(e).despawn(),
+        }
+    }
+}
 
 /// A start to point to: its place and its distance from the car [m].
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -322,8 +402,13 @@ pub fn ease(shown: f32, want: f32, dt: f32) -> f32 {
     shown + (want - shown).clamp(-dt / FADE_S, dt / FADE_S)
 }
 
-/// Draws the arrows for this frame.
-#[allow(clippy::too_many_arguments)]
+/// The starts pointed to in one view: per place (`Place::ALL`'s order) how strongly it
+/// shows, eased, and where it was last seen and how far (kept, so one that drops out of
+/// the list fades where it was).
+type Shown = Vec<(f32, Option<(Seen, f64)>)>;
+
+/// Draws every view's arrows for this frame, in its own rectangle, for the car it follows.
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub fn start_arrow_ui(
     mut contexts: EguiContexts,
     runs: Res<crate::course_run::Runs>,
@@ -331,62 +416,86 @@ pub fn start_arrow_ui(
     rewind: Res<crate::telemetry::Rewind>,
     time: Res<Time<Real>>,
     spots: Query<&StartSpot>,
-    cams: Query<(&Camera, &GlobalTransform), With<crate::camera::MainCamera>>,
-    hud: Query<&Camera, With<crate::camera::HudCamera>>,
+    cams: Query<(&ViewId, &Follows, &Camera, &GlobalTransform), With<crate::camera::MainCamera>>,
+    huds: HudCams,
     touch: Option<Res<crate::touch_view::TouchMode>>,
-    // Per place (`Place::ALL`'s order): how strongly it shows, eased, and where it was
-    // last seen and how far (kept, so one that drops out of the list fades where it was).
-    mut shown: Local<Vec<(f32, Option<(Seen, f64)>)>>,
+    mut shown: Local<PerView<Shown>>,
 ) -> Result {
     use crate::courses::Phase;
-    shown.resize(Place::ALL.len(), (0.0, None));
     let ctx = contexts.ctx_mut()?.clone();
     let screen = ctx.content_rect();
-    // The 3D view on the screen: the HUD camera's viewport (it ends above the telemetry
-    // panel), in Bevy's logical pixels, which are egui's points unless egui is scaled.
-    let view = hud
-        .iter()
-        .next()
-        .and_then(|c| c.logical_viewport_rect())
-        .map_or(screen, |r| {
-            Rect::from_min_max(pos2(r.min.x, r.min.y), pos2(r.max.x, r.max.y))
-        })
-        .intersect(screen);
-    // (On the touch layer its buttons and pedals are kept clear: the live layout, laid
-    // on the HUD camera's viewport, ROOF button included.)
-    let avoid: Vec<Rect> = touch
-        .as_ref()
-        .filter(|t| t.enabled && t.visible)
-        .map_or(Vec::new(), |t| touch_controls(&t.layout, view.min));
-    let Some(f) = frames(view, &avoid) else {
-        return Ok(());
-    };
-    let pose = sim.0.car.chassis_pose();
-    let car = [pose.translation.x, pose.translation.z];
+    let spots: Vec<StartSpot> = spots.iter().copied().collect();
     let running = runs
         .run
         .as_ref()
         .is_some_and(|r| matches!(r.1.phase, Phase::Armed | Phase::Running));
-    let spots: Vec<StartSpot> = spots.iter().copied().collect();
-    // (Over a replay nothing: the car shown is a recorded one.)
-    let list = if rewind.shown().is_some() {
-        Vec::new()
-    } else {
-        targets(&spots, car, running)
-    };
-    let cam = cams.iter().next();
+    for (id, follows, cam, at) in &cams {
+        // The view on the screen: its HUD camera's viewport (it ends above the telemetry
+        // panel), in Bevy's logical pixels, which are egui's points unless egui is scaled.
+        let view = hud_camera(&huds, *id)
+            .and_then(|c| c.logical_viewport_rect())
+            .map_or(screen, |r| {
+                Rect::from_min_max(pos2(r.min.x, r.min.y), pos2(r.max.x, r.max.y))
+            })
+            .intersect(screen);
+        // (On the touch layer, the first view's, its buttons and pedals are kept clear: the
+        // live layout, laid on the HUD camera's viewport, ROOF button included.)
+        let avoid: Vec<Rect> = touch
+            .as_ref()
+            .filter(|t| t.enabled && t.visible && *id == ViewId::FIRST)
+            .map_or(Vec::new(), |t| touch_controls(&t.layout, view.min));
+        let Some(f) = frames(view, &avoid) else {
+            continue;
+        };
+        let pose = sim.0.cars[follows.car].car.chassis_pose();
+        let car = [pose.translation.x, pose.translation.z];
+        // (Over a replay nothing: the car shown is a recorded one.)
+        let list = if rewind.shown_of(follows.car).is_some() {
+            Vec::new()
+        } else {
+            targets(&spots, car, running)
+        };
+        draw(
+            &ctx,
+            *id,
+            (cam, at),
+            view,
+            f,
+            &spots,
+            &list,
+            shown.of(*id),
+            time.delta_secs(),
+        );
+    }
+    Ok(())
+}
+
+/// One view's arrows: `list` the starts to point to, `cam` its 3D camera, `view` its place
+/// on the screen with the bands `f`, `shown` what it showed last.
+#[allow(clippy::too_many_arguments)]
+fn draw(
+    ctx: &egui::Context,
+    id: ViewId,
+    cam: (&Camera, &GlobalTransform),
+    view: Rect,
+    f: Frames,
+    spots: &[StartSpot],
+    list: &[Target],
+    shown: &mut Shown,
+    dt: f32,
+) {
+    shown.resize(Place::ALL.len(), (0.0, None));
     // What each place wants now, and where.
     let mut want = vec![0.0f32; Place::ALL.len()];
-    for t in &list {
+    for t in list {
         let Some(s) = spots.iter().find(|s| s.place == t.place) else {
             continue;
         };
         let at = crate::origin::to_render(s.aim[0], s.aim[1], s.aim[2]);
-        let Some(on) = cam.and_then(|(c, g)| {
-            let local = g.affine().inverse().transform_point3(at);
-            let ndc = c.world_to_ndc(g, at).map(|n| n.truncate());
-            classify(local, ndc, view, f.sight)
-        }) else {
+        let (c, g) = cam;
+        let local = g.affine().inverse().transform_point3(at);
+        let ndc = c.world_to_ndc(g, at).map(|n| n.truncate());
+        let Some(on) = classify(local, ndc, view, f.sight) else {
             continue;
         };
         let in_view = matches!(on, Seen::In(_));
@@ -396,7 +505,6 @@ pub fn start_arrow_ui(
             shown[t.place as usize].1 = Some((on, t.dist));
         }
     }
-    let dt = time.delta_secs();
     for (s, w) in shown.iter_mut().zip(&want) {
         s.0 = ease(s.0, *w, dt);
     }
@@ -415,7 +523,7 @@ pub fn start_arrow_ui(
         .map(|p| {
             let (a, last) = shown[*p as usize];
             let dist = last.map_or(0.0, |l| l.1);
-            lay(&ctx, &words(*p, dist), SMALL, TEXT.gamma_multiply(a))
+            lay(ctx, &words(*p, dist), SMALL, TEXT.gamma_multiply(a))
         })
         .collect();
     let items: Vec<(Seen, EVec2)> = order
@@ -424,8 +532,17 @@ pub fn start_arrow_ui(
         .filter_map(|(p, g)| Some((shown[*p as usize].1?.0, g.size() + 2.0 * pad)))
         .collect();
     let laid = lay_out(f, &items);
-    let layer = egui::LayerId::new(egui::Order::Background, egui::Id::new("start_arrow"));
-    let painter = ctx.layer_painter(layer);
+    let layer = egui::LayerId::new(
+        egui::Order::Background,
+        // (The first view's name as it was before there were several: egui draws layers of
+        // one order in their ids' order.)
+        match id {
+            ViewId::FIRST => egui::Id::new("start_arrow"),
+            _ => egui::Id::new(("start_arrow", id.0)),
+        },
+    );
+    // (Clipped to the view: nothing of it over another's.)
+    let painter = ctx.layer_painter(layer).with_clip_rect(view);
     for ((p, g), l) in order.iter().zip(texts).zip(laid) {
         let Some(l) = l else {
             continue;
@@ -441,7 +558,6 @@ pub fn start_arrow_ui(
         painter.rect_filled(l.words, 6.0, PANEL.gamma_multiply(a));
         painter.galley(l.words.min + pad, g, TEXT);
     }
-    Ok(())
 }
 
 #[cfg(test)]
@@ -662,5 +778,93 @@ mod tests {
                 f.frame
             );
         }
+    }
+
+    /// Two players' maps: each start has a dot on both, where that map shows it; the dots
+    /// stay while the map keeps its picture and go with their start.
+    #[test]
+    fn a_start_s_dots_keep_to_the_maps_as_drawn() {
+        use bevy::ecs::system::RunSystemOnce;
+        let mut w = World::new();
+        w.init_resource::<Assets<Image>>();
+        w.insert_resource(Time::<()>::default());
+        w.run_system_once(|mut c: Commands, mut images: ResMut<Assets<Image>>| {
+            for k in 0..2 {
+                let profile = crate::views::Profile {
+                    light: crate::views::Light::Flat,
+                    place: crate::views::Place::Picture { rate: Some(20.0) },
+                };
+                let of = (ViewId(k), Follows::default());
+                crate::views::spawn_view(&mut c, &mut images, of, profile)
+                    .1
+                    .insert(crate::minimap::MinimapMode::default());
+            }
+        })
+        .unwrap();
+        // (From above, x up and z right, player 2's map three times as wide.)
+        let look = |w: &mut World, x: f32| {
+            for (v, mut p) in w.query::<(&ViewId, &mut Picture)>().iter_mut(w) {
+                let at = Transform::from_xyz(x, 9.0, 0.0);
+                let mut lens = OrthographicProjection::default_3d();
+                lens.scaling_mode = bevy::camera::ScalingMode::FixedVertical {
+                    viewport_height: [400.0, 1200.0][v.0],
+                };
+                let at = at.looking_at(Vec3::new(x, 0.0, 0.0), Vec3::X);
+                p.show = Some((at, Projection::Orthographic(lens)));
+            }
+            w.run_system_once(crate::views::draw_pictures).unwrap();
+        };
+        let maps: Vec<(usize, Entity)> = w
+            .query_filtered::<(&ViewId, Entity), With<Picture>>()
+            .iter(&w)
+            .map(|(v, e)| (v.0, e))
+            .collect();
+        for (_, e) in &maps {
+            w.spawn(PictureOf(*e));
+        }
+        let start = w.spawn(spot(Place::Yard, 100.0, 40.0)).id();
+        let dots: bevy::ecs::system::SystemId = w.register_system(map_dots);
+        let at = |w: &mut World| {
+            w.run_system(dots).unwrap();
+            let mut q = w.query::<(&MapDot, &UiTransform)>();
+            let mut v: Vec<(usize, [i32; 2])> = q
+                .iter(w)
+                .map(|(d, t)| {
+                    let (Val::Percent(x), Val::Percent(y)) = (t.translation.x, t.translation.y)
+                    else {
+                        panic!("{t:?}")
+                    };
+                    let k = maps.iter().find(|m| m.1 == d.map).unwrap().0;
+                    (k, [x, y].map(|v| (300.0 * v).round() as i32))
+                })
+                .collect();
+            v.sort();
+            v
+        };
+        // (The first run gives them their dots, there at once.)
+        look(&mut w, 0.0);
+        w.run_system(dots).unwrap();
+        // 100 m ahead and 40 m to the right: a quarter and a tenth of 400 m.
+        let first = [(0, [3000, -7500]), (1, [1000, -2500])];
+        assert_eq!(at(&mut w), first);
+        look(&mut w, 60.0);
+        assert_eq!(at(&mut w), first, "the picture stays, and so do its dots");
+        w.resource_mut::<Time>()
+            .advance_by(std::time::Duration::from_millis(50));
+        look(&mut w, 60.0);
+        assert_eq!(at(&mut w), [(0, [3000, -3000]), (1, [1000, -1000])]);
+        // Another in its place (the lot rebuilt) while the picture stays: no gap.
+        w.despawn(start);
+        let start = w.spawn(spot(Place::Yard, 160.0, 40.0)).id();
+        w.run_system(dots).unwrap();
+        let mut q = w.query::<(&MapDot, &UiTransform)>();
+        let off = Val::Percent(200.0);
+        assert_eq!(
+            q.iter(&w).filter(|(_, t)| t.translation.x != off).count(),
+            2
+        );
+        assert_eq!(at(&mut w), [(0, [3000, -7500]), (1, [1000, -2500])]);
+        w.despawn(start);
+        assert!(at(&mut w).is_empty());
     }
 }

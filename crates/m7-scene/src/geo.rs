@@ -108,6 +108,12 @@ impl LocalFrame {
     pub fn tangent(lat0: f64, lon0: f64, zone: u32) -> LocalFrame {
         LocalFrame { origin: latlon_to_utm(lat0, lon0, zone), zone, tangent: Some(Tangent::new(lat0, lon0)) }
     }
+    /// The world frame `t`, its UTM inputs in `zone`; `origin` is the UTM position of its
+    /// (0, 0).
+    pub fn of_tangent(t: Tangent, zone: u32) -> LocalFrame {
+        let ll = t.local_to_latlon(0.0, 0.0);
+        LocalFrame { origin: latlon_to_utm(ll[0], ll[1], zone), zone, tangent: Some(t) }
+    }
     /// UTM easting / northing to local (x, z).
     pub fn to_local(&self, utm: [f64; 2]) -> [f64; 2] {
         match &self.tangent {
@@ -173,6 +179,11 @@ pub struct Tangent {
     pub n: [f64; 3],
 }
 
+/// The S2 level of the cells whose centres the world's frames touch (about 300 km): every
+/// brick under one such cell is baked in that cell's frame
+/// (docs/superpowers/specs/2026-12-20-scene-bricks-v11.md).
+pub const FRAME_LEVEL: u8 = 5;
+
 fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
@@ -192,6 +203,43 @@ impl Tangent {
             e: [-sl, cl, 0.0],
             n: [-sp * cl, -sp * sl, cp],
         }
+    }
+
+    /// The frame touching the earth at the centre of `cell` (an S2 cell of any level), from
+    /// the cell alone with `+ - * /` and square roots: every machine gets the same bits
+    /// (IEEE 754 rounds those exactly; no `sin`, `cos` or `atan` enters). The centre's
+    /// direction `p` (unit) is read as the latitude's sine `p.z` and the longitude's sine
+    /// and cosine `p.y / r`, `p.x / r` with `r = sqrt(p.x^2 + p.y^2)`, exactly as
+    /// [`Tangent::new`] takes them from a latitude and longitude on the sphere; `lat0` and
+    /// `lon0` are for display only (their `atan2` does not enter the numbers).
+    pub fn of_cell(cell: crate::s2cell::Cell) -> Tangent {
+        use crate::s2cell::{st_to_uv, uv_xyz};
+        let b = cell.st_bounds();
+        let d = uv_xyz(cell.face, st_to_uv(0.5 * (b[0] + b[1])), st_to_uv(0.5 * (b[2] + b[3])));
+        let len = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
+        let p = d.map(|v| v / len);
+        let r = (p[0] * p[0] + p[1] * p[1]).sqrt();
+        let (sp, cp, sl, cl) = (p[2], r, p[1] / r, p[0] / r);
+        let e2 = F * (2.0 - F);
+        let w = 1.0 - e2 * sp * sp;
+        let ll = crate::s2cell::latlon_of_xyz(p);
+        Tangent {
+            lat0: ll[0],
+            lon0: ll[1],
+            ne: A / w.sqrt(),
+            nn: A * (1.0 - e2) / (w * w.sqrt()),
+            p0: p,
+            e: [-sl, cl, 0.0],
+            n: [-sp * cl, -sp * sl, cp],
+        }
+    }
+
+    /// The scene bricks' frame (format v11) for a place at (lat, lon) [deg]: the frame of
+    /// the level-5 cell holding it ([`Tangent::of_cell`]), its origin at the cell's centre.
+    /// It depends on the cell alone, so every area baked under the cell is in the same
+    /// frame.
+    pub fn cells(lat: f64, lon: f64) -> Tangent {
+        Tangent::of_cell(crate::s2cell::Cell::of_xyz(crate::s2cell::xyz_of_latlon(lat, lon), FRAME_LEVEL))
     }
 
     /// Latitude / longitude [deg] to (x, z).
@@ -215,6 +263,41 @@ impl Tangent {
     /// (x, z) to latitude / longitude [deg].
     pub fn local_to_latlon(&self, x: f64, z: f64) -> [f64; 2] {
         crate::s2cell::latlon_of_xyz(self.local_to_xyz(x, z))
+    }
+}
+
+/// Where a scene's metres lie on the earth, as the scene file records it
+/// ([`crate::world::georef`]): what turns a place of the scene into latitude and longitude.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Georef {
+    /// UTM grid metres about the scene's origin (a scene without a world frame): x = E - E0,
+    /// z = N0 - N, in the scene's zone.
+    Utm(LocalFrame),
+    /// A world frame's true metres (every baked scene, a world area, its tiles, scene bricks): the frame's
+    /// numbers as the scene stores them (`FRAM`).
+    World(crate::s2frame::S2Frame),
+}
+
+impl Georef {
+    /// (x, z) to latitude / longitude [deg].
+    pub fn latlon(&self, p: [f64; 2]) -> [f64; 2] {
+        match self {
+            Georef::Utm(f) => f.local_to_latlon(p),
+            Georef::World(f) => crate::s2cell::latlon_of_xyz(f.xyz(p[0], p[1])),
+        }
+    }
+
+    /// Latitude / longitude [deg] to (x, z).
+    pub fn latlon_to_local(&self, lat: f64, lon: f64) -> [f64; 2] {
+        match self {
+            Georef::Utm(f) => f.latlon_to_local(lat, lon),
+            Georef::World(f) => {
+                // (`xyz(x, z) = p0 + x ex + z ez`: solved for the direction's plane point)
+                let q = crate::s2cell::xyz_of_latlon(lat, lon);
+                let d = dot(q, f.p0) / dot(f.p0, f.p0);
+                [dot(q, f.ex) / (dot(f.ex, f.ex) * d), dot(q, f.ez) / (dot(f.ez, f.ez) * d)]
+            }
+        }
     }
 }
 
@@ -321,5 +404,48 @@ mod tests {
         let east = f.latlon_to_local(38.01140267284455, 14.2185);
         assert!(east[0] > 100.0 && east[1].abs() < 2.0, "{east:?}");
         assert_eq!(f.to_utm(f.to_local([431000.0, 4207000.0])), [431000.0, 4207000.0]);
+    }
+
+    #[test]
+    fn a_cell_s_frame_is_the_frame_at_its_centre() {
+        use crate::s2cell::{latlon_of_xyz, Cell};
+        // the level-5 cell of the coast road and Etna, and the Busa's
+        for c in [Cell::of_latlon(37.98, 14.23, FRAME_LEVEL), Cell::of_latlon(45.885, 10.842, FRAME_LEVEL)] {
+            let t = Tangent::of_cell(c);
+            let ll = latlon_of_xyz(t.p0);
+            let u = Tangent::new(ll[0], ll[1]);
+            for (a, b) in [(t.ne, u.ne), (t.nn, u.nn)] {
+                assert!((a - b).abs() < 1e-6, "{c}: radius {a} against {b}");
+            }
+            for k in 0..3 {
+                for (a, b) in [(t.p0[k], u.p0[k]), (t.e[k], u.e[k]), (t.n[k], u.n[k])] {
+                    assert!((a - b).abs() < 1e-14, "{c}: {a} against {b}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn places_under_one_level_5_cell_share_its_frame() {
+        // the coast road, Etna and a point at the other side of the coast road's cell
+        let c = crate::s2cell::Cell::of_latlon(37.98, 14.23, FRAME_LEVEL);
+        let t = Tangent::cells(37.98, 14.23);
+        for (lat, lon) in [(37.75, 15.0), (38.1, 13.4)] {
+            if crate::s2cell::Cell::of_latlon(lat, lon, FRAME_LEVEL) == c {
+                assert_eq!(Tangent::cells(lat, lon), t, "({lat}, {lon})");
+            }
+        }
+        assert_eq!(t, Tangent::of_cell(c));
+        // (x, z) round trip, and the cells' frame gives the same (x, z)
+        let f = crate::s2frame::S2Frame::of(&t);
+        for (lat, lon) in [(37.98, 14.23), (38.04, 14.02), (37.9, 14.4)] {
+            let a = t.latlon_to_local(lat, lon);
+            let back = t.local_to_latlon(a[0], a[1]);
+            assert!((back[0] - lat).abs() < 1e-11 && (back[1] - lon).abs() < 1e-11, "{back:?}");
+            let q = f.local_of(crate::s2cell::xyz_of_latlon(lat, lon));
+            assert!((q[0] - a[0]).abs() < 1e-6 && (q[1] - a[1]).abs() < 1e-6, "{q:?} against {a:?}");
+        }
+        let at = t.latlon_to_local(37.98, 14.23);
+        eprintln!("the coast road at ({:.0}, {:.0}) m from its level-5 cell's centre", at[0], at[1]);
     }
 }

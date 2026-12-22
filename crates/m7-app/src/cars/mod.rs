@@ -19,7 +19,7 @@ mod cup_hatchback;
 mod hatchback_4x4;
 pub mod options;
 mod roadster;
-mod saloon;
+pub(crate) mod saloon;
 #[cfg(test)]
 mod test_views;
 
@@ -187,6 +187,71 @@ pub struct CarCamera {
     pub chase_ahead: f32,
     /// Cockpit: the driver's eyes.
     pub eye: [f32; 3],
+    /// Cockpit, reversing: how the driver turns to look back.
+    pub look_back: LookBack,
+}
+
+/// How the driver of a car turns to look back when reversing: a seated body, the hips
+/// held by the seat, turning in three places. The trunk twists about the spine (which
+/// leans back with the seat), bends sideways towards the middle of the car and comes a
+/// little off the backrest; the neck turns the head on the shoulders; the eyes turn in the
+/// head. `camera::cockpit_seat` carries the eye point through that chain, so where the
+/// eyes go and how the head ends up tilted follow from the body, in all six degrees of
+/// freedom, not from figures of their own.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LookBack {
+    /// The trunk's twist about the spine, the neck's turn and the eyes' turn in the head
+    /// [deg]; the view turns by about their sum.
+    pub trunk_deg: f32,
+    pub neck_deg: f32,
+    pub eyes_deg: f32,
+    /// The trunk's bend towards the middle of the car and its lean forwards off the
+    /// backrest [deg].
+    pub bend_deg: f32,
+    pub forward_deg: f32,
+    /// How far the spine leans back from upright with the seat [deg].
+    pub rake_deg: f32,
+    /// From the hip joint up the spine to the base of the neck [m].
+    pub spine: f32,
+    /// From the base of the neck to the eyes with the head upright: forwards, up [m].
+    pub eyes: [f32; 2],
+    /// The share of the trunk's tilt the head keeps (0 .. 1): the neck rights the head,
+    /// not all the way.
+    pub tilt_kept: f32,
+}
+
+impl LookBack {
+    /// A belted driver in an ordinary seat, every car's unless its descriptor has a reason
+    /// for another. All estimates, none measured on a driver: the angles from the human
+    /// range of motion (the seated trunk with the shoulder off the backrest twists about
+    /// 45 deg, the neck turns about 70, the eyes about 35 more: 150 in all), the bend and
+    /// the lean forwards by eye, the seat's rake a common 20 deg, the lengths rounded
+    /// medians of an adult's sitting dimensions (hip joint to the base of the neck 0.52 m;
+    /// the eyes 0.10 m ahead of it and 0.15 m above), the head's righting a guess.
+    pub const SEATED: LookBack = LookBack {
+        trunk_deg: 45.0,
+        neck_deg: 70.0,
+        eyes_deg: 35.0,
+        bend_deg: 10.0,
+        forward_deg: 6.0,
+        rake_deg: 20.0,
+        spine: 0.52,
+        eyes: [0.10, 0.15],
+        tilt_kept: 0.25,
+    };
+}
+
+impl CarCamera {
+    /// The side the driver turns to look back, towards the middle of the car: +1 to the
+    /// right (the seat on the left, or in the middle), -1 to the left (the seat on the
+    /// right).
+    pub fn look_back_side(&self) -> f32 {
+        if self.eye[2] > 0.0 {
+            -1.0
+        } else {
+            1.0
+        }
+    }
 }
 
 /// The HUD's dials: the rev counter's full scale and red line [rpm], the speedometer's full
@@ -560,17 +625,53 @@ mod tests {
         assert!(c.engine("2.0").is_err() && c.engine("0.5").is_ok());
         assert!((c.wheel_turn_deg(&c.params()) / 360.0 - 2.5).abs() < 0.05);
         let mut s = crate::sim::Sim::new();
-        s.set_car(c);
-        assert!(!s.toggle_transfer() && !s.car.transfer_engaged());
+        s.set_car(0, c);
+        assert!(!s.cars[0].toggle_transfer() && !s.cars[0].car.transfer_engaged());
         // The assist is the driver's: it survives a setup change and another car.
-        assert!(s.car.params().driveline.crash_box.as_ref().unwrap().assist);
-        s.set_shift_assist(false);
-        assert!(!s.car.params().driveline.crash_box.as_ref().unwrap().assist);
-        s.apply_params(c.params()).unwrap();
-        assert!(!s.car.params().driveline.crash_box.as_ref().unwrap().assist);
-        s.set_car(CarKind::Roadster);
-        s.set_car(c);
-        assert!(!s.car.params().driveline.crash_box.as_ref().unwrap().assist);
+        assert!(
+            s.cars[0]
+                .car
+                .params()
+                .driveline
+                .crash_box
+                .as_ref()
+                .unwrap()
+                .assist
+        );
+        s.cars[0].set_shift_assist(false);
+        assert!(
+            !s.cars[0]
+                .car
+                .params()
+                .driveline
+                .crash_box
+                .as_ref()
+                .unwrap()
+                .assist
+        );
+        s.cars[0].apply_params(c.params()).unwrap();
+        assert!(
+            !s.cars[0]
+                .car
+                .params()
+                .driveline
+                .crash_box
+                .as_ref()
+                .unwrap()
+                .assist
+        );
+        s.set_car(0, CarKind::Roadster);
+        s.set_car(0, c);
+        assert!(
+            !s.cars[0]
+                .car
+                .params()
+                .driveline
+                .crash_box
+                .as_ref()
+                .unwrap()
+                .assist
+        );
     }
 
     /// The sunroof key: the city car's roof opens and closes; on the other cars nothing
@@ -830,21 +931,21 @@ mod tests {
     #[test]
     fn lever_ignored_on_roadster() {
         let mut s = crate::sim::Sim::new();
-        let before = format!("{:?}", s.car.params());
-        assert!(!s.toggle_transfer());
-        assert!(!s.toggle_transfer());
-        assert!(!s.car.transfer_engaged());
-        assert_eq!(format!("{:?}", s.car.params()), before);
-        s.set_car(CarKind::Hatchback4x4);
-        assert!(!s.car.transfer_engaged());
-        assert!(s.toggle_transfer());
-        assert!(s.car.transfer_engaged());
-        assert!(!s.toggle_transfer());
+        let before = format!("{:?}", s.cars[0].car.params());
+        assert!(!s.cars[0].toggle_transfer());
+        assert!(!s.cars[0].toggle_transfer());
+        assert!(!s.cars[0].car.transfer_engaged());
+        assert_eq!(format!("{:?}", s.cars[0].car.params()), before);
+        s.set_car(0, CarKind::Hatchback4x4);
+        assert!(!s.cars[0].car.transfer_engaged());
+        assert!(s.cars[0].toggle_transfer());
+        assert!(s.cars[0].car.transfer_engaged());
+        assert!(!s.cars[0].toggle_transfer());
         // A new car comes with its lever out.
-        s.toggle_transfer();
-        s.set_car(CarKind::Roadster);
-        s.set_car(CarKind::Hatchback4x4);
-        assert!(!s.car.transfer_engaged());
+        s.cars[0].toggle_transfer();
+        s.set_car(0, CarKind::Roadster);
+        s.set_car(0, CarKind::Hatchback4x4);
+        assert!(!s.cars[0].car.transfer_engaged());
     }
 
     /// The car's own control (one key, one button): the city car's roof, the hatchback
@@ -933,22 +1034,30 @@ mod tests {
         assert_eq!(cup_options_from_args(&args(&["7m", "--tyres", "bald"]), true, CarKind::CupHatchback), CupOptions::default());
 
         // The sim fits them when the car is chosen, and only to it.
-        let tyres = |s: &crate::sim::Sim| crate::tuning::tyres_of(CarKind::CupHatchback, s.car.params()).map(|t| t.key());
+        let tyres = |s: &crate::sim::Sim| {
+            crate::tuning::tyres_of(CarKind::CupHatchback, s.cars[0].car.params()).map(|t| t.key())
+        };
         let mut s = crate::sim::Sim::new();
         let row = |r| options::find(CarKind::CupHatchback, r).unwrap();
         let mut v = options::defaults(CarKind::CupHatchback);
         (v[row(options::Role::Tyres)], v[row(options::Role::Engine)]) = (1, 1);
-        options::put_held(CarKind::CupHatchback, &mut s, &v);
-        assert_eq!(s.car.params().engine.id, CarKind::Roadster.params().engine.id);
-        s.set_car(CarKind::CupHatchback);
-        assert_eq!(s.car.params().engine.id, "1.6f");
+        options::put_held(CarKind::CupHatchback, &mut s.cars[0], &v);
+        assert_eq!(
+            s.cars[0].car.params().engine.id,
+            CarKind::Roadster.params().engine.id
+        );
+        s.set_car(0, CarKind::CupHatchback);
+        assert_eq!(s.cars[0].car.params().engine.id, "1.6f");
         assert_eq!(tyres(&s), Some("road"));
-        options::choose(&mut s, row(options::Role::Tyres), 0).unwrap();
+        options::choose(&mut s.cars[0], row(options::Role::Tyres), 0).unwrap();
         assert_eq!(tyres(&s), Some("slick"));
-        s.set_car(CarKind::CityCar);
+        s.set_car(0, CarKind::CityCar);
         // (The city car as it comes, on its own tyres, rims and engine, none of the cup
         // hatchback's.)
-        assert_eq!(format!("{:?}", s.car.params()), format!("{:?}", CarKind::CityCar.params()));
-        assert_eq!(s.car.params().engine.id, "0.5");
+        assert_eq!(
+            format!("{:?}", s.cars[0].car.params()),
+            format!("{:?}", CarKind::CityCar.params())
+        );
+        assert_eq!(s.cars[0].car.params().engine.id, "0.5");
     }
 }

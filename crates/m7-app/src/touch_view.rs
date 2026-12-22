@@ -9,6 +9,7 @@ use crate::touch::{
     Phase, TouchControls, TouchFrame, TouchLayout,
 };
 use crate::touch_menu::TouchMenu;
+use crate::views::ViewId;
 use crate::UiFlags;
 use bevy::input::touch::{TouchInput, TouchPhase};
 use bevy::prelude::*;
@@ -104,14 +105,17 @@ fn current_gate(menu: &TouchMenu, flags: &UiFlags) -> Gate {
 /// control of its own (`cars::has_own_control`, as its key).
 pub fn update_layout(
     mut mode: ResMut<TouchMode>,
-    cams: Query<&Camera, With<crate::camera::HudCamera>>,
+    // (The touch layer is the first view's, player 1's.)
+    cams: crate::views::HudCams,
     // (Absent where only the touch layer is built.)
     sim: Option<Res<crate::SimRes>>,
 ) {
-    let Some(size) = cams.single().ok().and_then(|c| c.logical_viewport_size()) else {
+    let Some(size) =
+        crate::views::hud_camera(&cams, ViewId::FIRST).and_then(|c| c.logical_viewport_size())
+    else {
         return;
     };
-    let roof = sim.is_some_and(|s| crate::cars::has_own_control(s.0.kind));
+    let roof = sim.is_some_and(|s| crate::cars::has_own_control(s.0.cars[0].kind));
     let l = layout(size, mode.insets, roof);
     if mode.layout != l {
         mode.layout = l;
@@ -200,7 +204,7 @@ pub fn read_insets(
 pub fn fit_hud(
     mut mode: ResMut<TouchMode>,
     mut ui_scale: ResMut<UiScale>,
-    mut roots: Query<(&HudRoot, &mut Node)>,
+    mut roots: Query<(&ViewId, &HudRoot, &mut Node)>,
     // (Inserted by `TelemetryPlugin`; absent where only the touch layer is built.)
     rewind: Option<Res<crate::telemetry::Rewind>>,
     touch_menu: Option<Res<crate::touch_menu::TouchMenu>>,
@@ -219,7 +223,7 @@ pub fn fit_hud(
         hud_place(mode.layout.screen, mode.insets, &mode.layout, k)
     };
     let auto = Val::Auto;
-    for (r, mut n) in &mut roots {
+    for (_, r, mut n) in roots.iter_mut().filter(|n| *n.0 == ViewId::FIRST) {
         if *r == HudRoot::Instruments {
             if n.display != Display::None {
                 n.display = Display::None;
@@ -544,7 +548,7 @@ pub fn label_own_control(
     sim: Option<Res<crate::SimRes>>,
     mut texts: Query<&mut Text, With<OwnControlLabel>>,
 ) {
-    let Some(word) = sim.and_then(|s| crate::cars::own_control_label(s.0.kind)) else {
+    let Some(word) = sim.and_then(|s| crate::cars::own_control_label(s.0.cars[0].kind)) else {
         return;
     };
     for mut t in &mut texts {
@@ -779,7 +783,7 @@ mod tests {
         let mut app = app();
         app.add_systems(Update, label_own_control);
         let mut sim = crate::sim::Sim::new();
-        sim.set_car(CarKind::CityCar);
+        sim.set_car(0, CarKind::CityCar);
         app.insert_resource(crate::SimRes(sim));
         app.update();
         let text = |app: &mut App| {
@@ -793,7 +797,7 @@ mod tests {
         app.world_mut()
             .resource_mut::<crate::SimRes>()
             .0
-            .set_car(CarKind::Hatchback4x4);
+            .set_car(0, CarKind::Hatchback4x4);
         app.update();
         assert_eq!(text(&mut app), ["4x4"]);
     }

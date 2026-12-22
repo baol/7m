@@ -169,7 +169,8 @@ impl Preset {
         }
     }
 
-    /// The most pixels the 3D view is drawn at (`low` 1280x720, `medium` 1920x1080, `high`
+    /// The most pixels the 3D views are drawn at together, each its share by area
+    /// (`views::share`) (`low` 1280x720, `medium` 1920x1080, `high`
     /// the window's own); scaled up under the full-resolution HUD.
     pub fn pixel_cap(self) -> Option<u64> {
         match self {
@@ -602,7 +603,7 @@ impl Plugin for QualityPlugin {
 /// the extraction of those lists; what is drawn does not change.
 ///
 /// The same holds for a 3D camera whose render layers do not meet the light's (Bevy then
-/// gives that view neither the light nor its shadows): the minimap's (`minimap::MAP_LAYER`).
+/// gives that view neither the light nor its shadows): the minimap's (`views::FLAT_LAYER`).
 fn shadow_views_3d_only(
     cams3d: Query<Option<&RenderLayers>, With<Camera3d>>,
     mut suns: Query<(&mut bevy::light::Cascades, Option<&RenderLayers>)>,
@@ -734,15 +735,16 @@ fn apply(
     if g.applied == Some(p) {
         return;
     }
-    let Ok(cam) = cams.single() else { return };
-    if suns.is_empty() {
+    if cams.is_empty() || suns.is_empty() {
         return;
     }
     CURRENT.store(p as u8, Ordering::Relaxed);
     CHANGES.fetch_add(1, Ordering::Relaxed);
     // (before the chunks' styles: what casts depends on the sky)
     crate::sky::set_painted(p.painted_sky());
-    commands.entity(cam).insert(p.msaa());
+    for cam in &cams {
+        commands.entity(cam).insert(p.msaa());
+    }
     for (e, mut sun) in &mut suns {
         match p.shadow() {
             Some(s) => {

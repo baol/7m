@@ -81,8 +81,10 @@ pub struct Record {
     pub scene: String,
     pub driver: String,
     pub class: Class,
-    /// Start to finish [s].
+    /// Start to finish, with the penalties [s].
     pub time: f64,
+    /// Resets on the way (`courses::ROAD_RESET_S` each, counted in `time`).
+    pub resets: u32,
     pub splits: Vec<Split>,
     /// The day (YYYY-MM-DD: local time natively, UTC in the browser; "unknown" where
     /// there is no clock) and the game's version.
@@ -239,6 +241,7 @@ impl Records {
                     "road": r.class.road,
                     "time_s": (r.time * 1000.0).round() / 1000.0,
                     "time": crate::courses::clock_text(r.time),
+                    "resets": r.resets,
                     "splits": r.splits.iter().map(|s| json!({
                         "name": s.name,
                         "m": (s.m * 10.0).round() / 10.0,
@@ -250,7 +253,7 @@ impl Records {
             })
             .collect();
         serde_json::to_string_pretty(&json!({
-            "about": "7m: timed runs on the real roads. One row per course version, driver and car set-up: that driver's best run. Times in seconds of game time from the start line; distances in metres from it.",
+            "about": "7m: timed runs on the real roads. One row per course version, driver and car set-up: that driver's best run. Times in seconds of game time from the start line, with 10 s per reset; distances in metres from it.",
             "format": 1,
             "courses": courses,
             "runs": runs,
@@ -308,6 +311,11 @@ impl Records {
                     road: s(r, "road"),
                 },
                 time,
+                // (None in a file from before resets cost time.)
+                resets: r["resets"]
+                    .as_u64()
+                    .and_then(|n| u32::try_from(n).ok())
+                    .unwrap_or(0),
                 splits: r["splits"]
                     .as_array()
                     .into_iter()
@@ -539,6 +547,7 @@ mod tests {
             driver: driver.into(),
             class: class(car),
             time,
+            resets: 0,
             splits: splits
                 .iter()
                 .map(|&(n, m, t)| Split {

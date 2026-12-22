@@ -775,7 +775,14 @@ pub(crate) fn run_hud_ui(
     rewind: Res<crate::telemetry::Rewind>,
     time: Res<Time<Real>>,
     flags: Res<crate::UiFlags>,
-    slot: Query<(&ComputedNode, &bevy::ui::UiGlobalTransform), With<crate::hud::RunSlot>>,
+    slot: Query<
+        (
+            &crate::views::ViewId,
+            &ComputedNode,
+            &bevy::ui::UiGlobalTransform,
+        ),
+        With<crate::hud::RunSlot>,
+    >,
     touch: Option<Res<crate::touch_view::TouchMode>>,
     prompt: Res<crate::name_prompt::NamePrompt>,
     wheel: Res<crate::wheel::WheelState>,
@@ -788,7 +795,7 @@ pub(crate) fn run_hud_ui(
         hud.take(events, now);
     }
     if hud.showing() {
-        let v = sim.0.car.velocity();
+        let v = sim.0.cars[0].car.velocity();
         hud.expire(now, v.x.hypot(v.z));
         if prompt.is_open() && hud.finish.is_some() {
             hud.close_finish();
@@ -800,8 +807,9 @@ pub(crate) fn run_hud_ui(
     let touch = touch.filter(|t| t.enabled);
     let on_touch = touch.is_some();
     let key = start_key(&wheel.keys);
-    let readout = crate::course_run::readout(&runs, sim.0.kind.key(), key.as_deref(), on_touch)
-        .map(|r| hud.readout_shown(r));
+    let readout =
+        crate::course_run::readout(&runs, sim.0.cars[0].kind.key(), key.as_deref(), on_touch)
+            .map(|r| hud.readout_shown(r));
     let laps = runs.session.as_ref().filter(|s| !s.laps.is_empty());
     if readout.is_none() && laps.is_none() && !hud.showing() {
         return Ok(());
@@ -810,11 +818,14 @@ pub(crate) fn run_hud_ui(
     let screen = ctx.content_rect();
     let layer = egui::LayerId::new(egui::Order::Background, egui::Id::new("run_hud"));
     let painter = ctx.layer_painter(layer);
-    // The top column, from the place the Bevy HUD keeps for it under its toasts.
+    // The top column, from the place the first view's HUD keeps for it under its toasts.
     let ppp = ctx.pixels_per_point();
-    let slot_top = slot.iter().next().map_or(56.0, |(node, at)| {
-        (at.translation.y - node.size.y / 2.0) / ppp
-    });
+    let slot_top = slot
+        .iter()
+        .find(|s| *s.0 == crate::views::ViewId::FIRST)
+        .map_or(56.0, |(_, node, at)| {
+            (at.translation.y - node.size.y / 2.0) / ppp
+        });
     let readout = readout.map(|r| {
         use crate::courses::Phase;
         let waiting =
@@ -1322,6 +1333,7 @@ mod tests {
                     missed: 3,
                     over: 1,
                     resets: 0,
+                    road_resets: 0,
                 },
                 0,
             ),
@@ -1331,6 +1343,7 @@ mod tests {
                     missed: 1,
                     over: 0,
                     resets: 0,
+                    road_resets: 0,
                 },
                 2,
             ),
@@ -1366,6 +1379,7 @@ mod tests {
                 missed: 1,
                 over: 1,
                 resets: 0,
+                road_resets: 0,
             },
             skipped: 0,
             splits: vec![],
@@ -1455,6 +1469,7 @@ mod tests {
                     missed: 1,
                     over: 1,
                     resets: 0,
+                    road_resets: 0,
                 },
                 results::LapTag::Record { gain: Some(12.3) },
             ),

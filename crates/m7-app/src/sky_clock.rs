@@ -8,12 +8,14 @@ use bevy::prelude::*;
 /// The time the sky shows.
 #[derive(Resource, Clone, Debug, PartialEq)]
 pub struct SkyClock {
-    /// The time shift [min], -720 to 720 in 15-minute steps.
+    /// The time shift [min], -720 to 720 in 5-minute steps.
     pub shift_min: i32,
     /// The date shift [days], -366 to 366: the same clock time on another day.
     pub day_shift: i32,
     /// This run's fixed time (`--time`) [Unix s]: the sky stands still at it.
     pub fixed: Option<f64>,
+    /// The fixed time the run began with, where NOW (`reset`) takes a moved one back.
+    pub fixed_start: Option<f64>,
     /// Save shift changes to `sky.json` (not in tool runs).
     pub persist: bool,
     /// Saving held back while the HUD's clock is dragged (`hold_saves`), and whether a
@@ -24,8 +26,8 @@ pub struct SkyClock {
 
 /// The largest time shift either way [min].
 pub const MAX_SHIFT_MIN: i32 = 12 * 60;
-/// The shift's step [min].
-pub const SHIFT_STEP_MIN: i32 = 15;
+/// The shift's step [min]: the hands' drag, the wheel over the face and the H knob.
+pub const SHIFT_STEP_MIN: i32 = 5;
 /// The largest date shift either way [days]: a year, every season both ways.
 pub const MAX_DAYS: i32 = 366;
 
@@ -102,8 +104,27 @@ impl SkyClock {
         }
     }
 
-    /// Back to the computer's clock and date.
+    /// Months back or on, the day of the month kept (the month's last day when it is
+    /// shorter), the clock time kept; `real` is the computer's time now.
+    pub fn step_month(&mut self, months: i32, real: f64) {
+        let (day, _, _) = crate::solar::local_hm(self.shown(real));
+        let (y, m, d) = crate::solar::civil_from_days(day);
+        let k = y * 12 + i64::from(m) - 1 + i64::from(months);
+        let (y2, m2) = (k.div_euclid(12), (k.rem_euclid(12) + 1) as u32);
+        let last = (28..=31)
+            .rev()
+            .find(|&dd| crate::solar::civil_from_days(days_of(y2, m2, dd)).1 == m2)
+            .unwrap_or(28);
+        let days = days_of(y2, m2, d.min(last)) - day;
+        self.step_day(days as i32);
+    }
+
+    /// Back to the computer's clock and date (a run with `--time`: back to that time).
     pub fn reset(&mut self) {
+        if self.fixed.is_some() {
+            self.fixed = self.fixed_start;
+            return;
+        }
         if (self.shift_min, self.day_shift) != (0, 0) {
             (self.shift_min, self.day_shift) = (0, 0);
             self.changed();
@@ -136,6 +157,7 @@ impl SkyClock {
             shift_min: 0,
             day_shift: 0,
             fixed: None,
+            fixed_start: None,
             persist: false,
             hold: false,
             unsaved: false,
@@ -154,6 +176,7 @@ impl SkyClock {
             shift_min: 0,
             day_shift: 0,
             fixed,
+            fixed_start: fixed,
             persist: false,
             hold: false,
             unsaved: false,
@@ -252,6 +275,14 @@ pub fn parse_time(v: &str, today_days: i64) -> Result<f64, String> {
     Ok(t)
 }
 
+/// The day number (days since 1970) of a calendar date.
+fn days_of(y: i64, m: u32, d: u32) -> i64 {
+    // (noon, clear of any summer-time hour)
+    let t = unix_from_local(y, m, d.min(28), 12, 0);
+    let (base, _, _) = crate::solar::local_hm(t);
+    base + i64::from(d) - i64::from(d.min(28))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -262,6 +293,7 @@ mod tests {
             shift_min,
             day_shift: 0,
             fixed,
+            fixed_start: fixed,
             persist: false,
             hold: false,
             unsaved: false,
@@ -278,6 +310,26 @@ mod tests {
         assert_eq!(t, unix_from_local(2027, 6, 21, 14, 30));
         c.step_day(-9999);
         assert_eq!(c.day_shift, -MAX_DAYS);
+    }
+
+    /// A month on or back keeps the day of the month and the clock time; a day the
+    /// month lacks becomes its last.
+    #[test]
+    fn month_steps_keep_the_day() {
+        let real = unix_from_local(2026, 12, 21, 14, 30);
+        let mut c = clock(0, None);
+        c.step_month(1, real);
+        assert_eq!(c.shown(real), unix_from_local(2027, 1, 21, 14, 30));
+        c.step_month(-2, real);
+        assert_eq!(c.shown(real), unix_from_local(2026, 11, 21, 14, 30));
+        let real = unix_from_local(2027, 1, 31, 9, 0);
+        let mut c = clock(0, None);
+        c.step_month(1, real);
+        assert_eq!(c.shown(real), unix_from_local(2027, 2, 28, 9, 0));
+        // (summer time in between: the clock time still kept)
+        let mut c = clock(0, None);
+        c.step_month(6, real);
+        assert_eq!(c.shown(real), unix_from_local(2027, 7, 31, 9, 0));
     }
 
     /// Turning the hands past either end of the time shift carries into the date: +11:45
@@ -315,11 +367,38 @@ mod tests {
     fn shift_rounds_and_clamps() {
         let mut c = clock(0, None);
         c.set_shift(37);
-        assert_eq!(c.shift_min, 30);
+        assert_eq!(c.shift_min, 35, "to the 5-minute step");
         c.set_shift(-9999);
         assert_eq!(c.shift_min, -720);
         c.set_shift(9999);
         assert_eq!(c.shift_min, 720);
+    }
+
+    #[test]
+    fn now_takes_a_moved_fixed_time_back() {
+        let mut c = clock(0, Some(5000.0));
+        c.nudge(60);
+        assert_ne!(c.fixed, Some(5000.0));
+        c.reset();
+        assert_eq!(c.fixed, Some(5000.0));
+    }
+
+    /// A month on from the 31st of January is the 29th of February in a leap year, and
+    /// the year turns at either end.
+    #[test]
+    fn month_steps_through_leap_years_and_year_ends() {
+        let real = unix_from_local(2028, 1, 31, 10, 0);
+        let mut c = clock(0, None);
+        c.step_month(1, real);
+        assert_eq!(c.shown(real), unix_from_local(2028, 2, 29, 10, 0));
+        let real = unix_from_local(2026, 12, 15, 10, 0);
+        let mut c = clock(0, None);
+        c.step_month(1, real);
+        assert_eq!(c.shown(real), unix_from_local(2027, 1, 15, 10, 0));
+        let real = unix_from_local(2027, 1, 15, 10, 0);
+        let mut c = clock(0, None);
+        c.step_month(-1, real);
+        assert_eq!(c.shown(real), unix_from_local(2026, 12, 15, 10, 0));
     }
 
     #[test]

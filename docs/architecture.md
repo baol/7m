@@ -104,16 +104,16 @@ flowchart TB
         direction LR
         control["control · control_web · qr<br/>MCP lines and the tuning page,<br/>handle() on Sim"]
         tele["telemetry · rewind<br/>drivelog · road_records<br/>(the coast road's records)"]
-        tools["selftest · replay · where<br/>snapshot · notes · bench<br/>results_demo · scene_watch<br/>(--watch-scene: the scene read again)<br/>world_bake · world_merge (bricks)"]
-        store["store · paths · cli"]
+        tools["selftest · replay · where<br/>snapshot · notes · bench<br/>results_demo · scene_watch<br/>(--watch-scene: the scene read again)<br/>world_bake · world_merge · world_bricks (bricks)"]
+        store["store · paths · cli<br/>data_file (data files read with<br/>file, line and field in their errors)"]
     end
 
     subgraph core["Simulation core: plain Rust, no Bevy"]
         direction LR
-        simc["<b>Sim</b> (sim.rs)<br/>tick: shaping → contact → Car::step, 1 ms<br/>advance: accumulator, catch-up ≤ 50 ms"]
+        simc["<b>Sim</b> (sim.rs): the world and its cars (SimCar)<br/>tick: shaping → contact → Car::step, 1 ms, per car<br/>advance: accumulator, catch-up ≤ 50 ms"]
         shaping["shaping<br/>steering rate, stick law,<br/>countersteer, pedal ramps"]
         contact["contact · cones<br/>crush per car piece,<br/>guard-rail deflection"]
-        places["layout · training · circuit<br/>test_yard · field (a place's ground<br/>as one height field)<br/>courses · road_course · laps · results<br/>(timed runs, best times, a visit's laps)"]
+        places["layout · training · circuit<br/>test_yard · field (a place's ground<br/>as one height field)<br/>courses · road_course · laps · results<br/>(timed runs, best times, a visit's laps)<br/>challenge_file (a challenge read from<br/>assets/challenges, put on the scene's roads)"]
         cars["cars: CarDef table<br/>tuning registry · scene"]
     end
 
@@ -122,7 +122,7 @@ flowchart TB
         v1["world · road_view · scenery_view<br/>structures_view · junction_view<br/>training/circuit/yard/course views · sky"]
         v3["stream: 256 m chunks on<br/>worker threads, far field<br/>origin · meshes"]
         v4["car_view · vehicles<br/>cabins · parking"]
-        v5["hud · instruments · minimap · help<br/>drawer · effects · camera<br/>course_run · run_hud · name_prompt<br/>start_arrow (the run HUD, its start<br/>and the way to it)"]
+        v5["hud · instruments · dash · minimap · help<br/>drawer · effects · camera · views<br/>course_run · run_hud · name_prompt<br/>start_arrow (the run HUD, its start<br/>and the way to it)<br/>try_card (the Try this card,<br/>on qr::card_frame)"]
     end
 
     subgraph edge["Platform edges"]
@@ -149,22 +149,50 @@ flowchart TB
 
 Points that hold the design together:
 
-- **One `Sim`.** `sim.rs` owns the car, the shaper, contacts, cones and the scene. Bevy
-  holds it as the `SimRes` resource; nothing outside `Stage::Physics` and the control
-  system changes it. Views and the HUD only read it.
+- **One `Sim`.** `sim.rs` owns the world (the scene, its obstacles, the cones, the guard
+  rails' deflection) and a list of cars, `cars: Vec<SimCar>` (`sim_car.rs`: the car model,
+  its shaper, contacts, crush, filters and faults), player 1's first. A method acting on
+  one car takes its index (`sim.teleport(0, ..)`); readers name it (`sim.cars[0]`). A tick
+  shapes and resolves each car in turn, steps the cones among all of them, then steps each
+  car. Bevy holds it as the `SimRes` resource; nothing outside `Stage::Physics` and the
+  control system changes it. Views and the HUD only read it.
+- **A list of views.** A view is a 3D camera entity (`views::spawn_view`) with whose it is
+  (`ViewId`, the player's) and the car it follows (`Follows`), drawn as its `Profile`
+  says: in the scene's light or a flat one without shadows, into the player's part of the
+  window or into a picture of its own, so many times a second. Each player, one for now,
+  has two: the road (`camera::MainCamera`, with its camera state, `CamState`; `--views N`
+  splits the window among several for development) and the minimap (`minimap`), a picture.
+- **One interface to a view in a picture.** Its user says from where it looks and through
+  which lens (`Picture::show`), lays its picture out in the HUD (`Picture::node`,
+  `FrameOf`) and asks what lies where in the picture on show (`Picture::shown`).
+  The camera, its light, sky and layers, the picture's size and the pacing stay in `views.rs`,
+  for any number of views; a mirror would use the same calls.
+  What is drawn over the map is its owner's, in the HUD: the car's arrow (`hud`), the
+  compass (`instruments`), the starts' dots (`start_arrow`).
+- **What else is a player's.** Their HUD camera, whose viewport is their rectangle
+  (`views::rect`, laid out each frame in what the telemetry panel leaves), their painted
+  sky and every written part of their HUD carry their `ViewId`; systems go over the views
+  and show each the car it follows. The quality's pixel cap is shared among the road's
+  views by area. The window's own parts stay single and take the first view where they need
+  one: egui (drawer, telemetry panel, notes, help, run cards), the globe, the touch layer,
+  the keys. One world is drawn for all: the render origin, the streaming, the sound and the
+  replay follow car 0.
 - **One descriptor per car.** The game asks a car's `CarDef` (`cars/mod.rs`), never which
   car it is; its command-line flags and `--help` come from the descriptor too. `AGENTS.md`
   ("Adding a car") lists the files a new car takes.
 - **World in f64, GPU in f32.** Physics runs in world coordinates; everything drawn is
-  placed relative to a render origin kept near the car (`origin.rs`).
+  placed relative to a render origin kept near the car (`origin.rs`). Meshes are built
+  in f32 numbers measured from the thread's build origin (`meshes::with_origin`): the
+  world's origin for a scene, the brick's corner for a scene brick's pictures
+  (`world_bake::build_origin`), which lie up to 200 km from their frame's centre.
 - **One store.** User files go through `store`: plain files natively, `localStorage` in
   the browser.
 - **Timed runs are data in the core, drawn outside it.** A run's rules, penalties, best
   times and laps are plain data (`courses`, `laps`, `results`); `course_run` watches the
-  car after each physics step and queues what the run HUD shows, `run_hud` draws it in
-  egui and `name_prompt` asks who is driving. `start_arrow` points to the starts from
-  the `world::StartSpot`s the start markers leave in the world. Times are saved in game runs only, never
-  by a tool run.
+  car after each physics step and queues what the run HUD shows, `run_hud` draws it in egui
+  and `name_prompt` asks who is driving. `start_arrow` points to the starts, and marks them
+  on the minimaps, from the `world::StartSpot`s the start markers leave in the world. Times
+  are saved in game runs only, never by a tool run.
 - **One force-feedback path.** The wheel's force goes sim → feel → writer → device:
   `ffb/feel.rs` turns the sim's steering-column torque into a fraction of the wheel's
   motor (strength over the device's peak torque, soft limit under the force limit,
@@ -178,7 +206,7 @@ Points that hold the design together:
   the terrain (the railway bed, kerbs, station platforms, rail bridge decks' tops and the
   fills behind their ends, the earth behind retaining walls) is one classified set of
   triangles per 256 m chunk (`m7-scene`'s `ground.rs`), a function of the scene file alone. The views draw a chunk's
-  triangles (all but the walls' tops, which each wall's own mesh draws; the minor roads'
+  triangles, each filed where its wall, kerb or track segment starts (all but the walls' tops, which each wall's own mesh draws; the minor roads'
   strip lies on the earth behind walls by the same rule that draws it, `drawn_earth`) and
   `SceneTerrain` answers the wheels from the same triangles, so the picture
   and the physics cannot drift apart there. A coarse map turns a lookup away at once
@@ -197,7 +225,32 @@ Points that hold the design together:
   level-5 directories each object is named by its checksum, and a directory holds one
   part per area reaching its cell (`m7_scene::world::AreaParts`), merged when an area is
   added (`world_merge`, `7m --merge-world`; `scripts/publish-world.sh` for the bucket).
-  The game opens one area at a time on that area's own frame (`world_store`). The game
+  The game opens one area at a time on that area's own frame (`world_store`). The scene
+  bricks of format v11 (`v11/`, `world_bricks`, beside `v10` while they are tried) hold
+  the scene's own data instead of finished pictures, in two sets of files by licence
+  (`osm/`, `open/`), with sorted brick lists per level-5 cell; nothing in them names a
+  larger whole than a brick. The frames are the level-5 cells' (`geo::Tangent::of_cell`,
+  origin at the cell's centre), every bake's grids starting at whole multiples of 256 m of
+  it (`world::GRID_ANCHOR`), and a folder holds one frame. Each building, tree and road
+  keeps its own number (`world::building_key`, `world::tree_key`, `world::road_keys`),
+  which seeds a road's look (a building's, a wall's and a tree's come from their places on
+  the earth, `scenery_view::look_key`, `point_key`, as in a pack); a road's arrows, its `low` sections and the vehicles parked along it
+  follow its own stations (`SceneTerrain::piece`: which stretch of the whole road the file
+  holds), so a brick draws and parks by the same code as the whole scene, on the ground of
+  the same bake: `m7-bake --scene` writes one file in the bricks' metres, the scene pack's
+  and what the bricks are cut from; each brick is baked on its own, and a bake measures and
+  reports its borders with bricks already published (`world_bricks_border.rs`); a bake
+  writes the coarse cells over the published ones, its
+  own ground's values and others' beyond it (`world_bricks::coarse_over`,
+  `bricks::over`), and the level-9 headers hold the box of the bakes' 2 m ground (on
+  which the near ground is drawn) and list the places, those near a road as starts.
+  The globe lists such a folder through the same door
+  (`globe_world::list_area` → `world_bricks::of` → `list_bricks`): every brick's tiles,
+  on this disk, with no per-second disk check. `World` and `world_view` read such a folder
+  through `world_bricks::of`, which builds the felt tiles, the pictures (the split chunk
+  builder of `world_bake`) and the distant views from the bricks; its measurements of
+  where they differ from the reference bake (`7m --bake-world`) are
+  tests of their own (`world_bricks_diag.rs`). The game
   picks one from its scene
   list. The one road course is the coast road's; each record notes the scene it was set
   on. The list also holds region
@@ -209,17 +262,20 @@ Points that hold the design together:
   car. A place's own pieces the map lacks are code in the baker, one module per place
   (`bake/cefalu.rs`: the cathedral terrace's stair, railing and palms, the Lungomare's
   trees); rules shared by every scene are modules of their own (`bake/dead_end.rs`: a
-  street's dead end and the room to turn there, which decides its no-exit sign).
-  What these modules and the feature file place by hand is in the scene's own metres;
-  `bake/hand.rs` carries it into a world-frame bake point by point (the modules read the
+  street's dead end and the room to turn there, which decides its no-exit sign; `bake/room.rs`:
+  room for a car between the houses of an area that asks for it, footprints and barriers
+  kept clear of the driven streets).
+  What these modules and the feature file place by hand is in the metres it was measured
+  in, UTM grid metres about the scene's origin; `bake/hand.rs` carries it into the bake's
+  own metres point by point (the modules read the
   terrain through its `Hand` view, in those metres).
   One exception: the drawing that came with Cefalù's town (`low`'s ranges and paving
   grid, wall feet, stone monuments) is held back from the scene files players already
   have. The baker writes the drawing rules it bakes for into the file (`Scene::drawing`,
   format v9) and the game draws a scene with the town's look when they say so
-  (`scene::town_look`): the coast road and its region bakes have it (each scene's spec
-  says which rules it is baked for), the Busa and a file of version 8 or older (scene
-  pack 3) are drawn as before.
+  (`scene::town_look`): each scene's spec says which rules it is baked for, and every scene
+  has the town's look since scene pack 6; a file of version 8 or older (scene pack 3) is
+  drawn as before.
 
 ## 4. One frame
 
@@ -250,19 +306,22 @@ The driver's input is held for the whole frame while its ticks run; the shaping 
 it, so this shows as up to one frame of latency, not as steps.
 
 Which camera gets the sun's shadows is decided by render layers, not by the frame's order:
-the minimap sees its own layer (`minimap::MAP_LAYER`, which every mesh without layers of its
-own carries beside layer 0, and `world`'s sky fill too) and is lit by a shadowless twin of
-the sun, so only the road view's camera has shadow cascades; `quality` drops the cascades
-Bevy builds for cameras that never draw them (the 2D ones, and the minimap's) before they
-are culled.
+a view in flat light (the minimap) sees the world on its layer (`views::FLAT_LAYER`, which
+every mesh without layers of its own carries beside layer 0, and `world`'s sky fill too)
+and is lit by a shadowless sun of its own (`views::FlatSun`), so only the 3D views' cameras
+have shadow cascades, each its own; `quality` drops the cascades Bevy builds for cameras
+that never draw them (the 2D ones, and the minimap's) before they are culled. What one view
+must not see of another's is on layers too: a view's 3D camera sees the world's layer 0 and
+its own (`views::eye_layer`: its painted dome, centred on it), its map's camera the flat
+light's layer and its own (`views::picture_layer`: that dome). The globe's camera sees the
+flat light's layer alone, so no dome.
 
 Which sky is drawn is decided by the preset at run time: `quality::apply` sets
 `sky::set_painted` (on `low`) before it restyles the chunks and the far field, since what
-casts follows the sky; `world::switch_sky` then dresses or undresses the main camera and
-swaps the atmosphere for the painted dome and fill light, and the minimap's exposure
-(`minimap`), the skid marks' lighting (`effects`) and the flat lighting of every opaque
-material (`world::flat_light`) follow the same flag. Builds without
-the real sky (web, iPad, hole checks) see `sky::supported` false and never switch.
+casts follows the sky; `world::switch_sky` then dresses or undresses the views' cameras and
+swaps the atmosphere for the painted domes and fill light, and the skid marks' lighting
+(`effects`) and the flat lighting of every opaque material (`world::flat_light`) follow
+the same flag. Builds without the real sky (web, iPad, hole checks) see `sky::supported` false and never switch.
 
 ## 5. Review
 

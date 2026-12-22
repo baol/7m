@@ -25,6 +25,7 @@ pub mod panorama;
 pub mod railway;
 pub mod region;
 pub mod road;
+pub mod room;
 pub mod spec;
 pub mod street;
 pub mod steep;
@@ -47,6 +48,13 @@ pub struct Baked {
     /// The scene's parking rows in its frame, for the file beside it
     /// (`feature_file::sidecar`).
     pub parking: feature_file::ParkingRows,
+    /// A world area's ground as measured (`Options::cells`): the elevation data resampled
+    /// onto the scene's grids before anything is carved into it from the map (road beds,
+    /// embankments, cuttings, lake beds, buildings' seats), on the same nodes as the
+    /// scene's own: its 2 m lattice (the same tiles), its 16 m far field and its panorama.
+    /// A scene file holding only those grids, for the scene bricks' sets of files
+    /// (`bricks`); None outside a world bake for the scene bricks.
+    pub heights: Option<Scene>,
 }
 
 fn smoothstep(x: f64) -> f64 {
@@ -520,8 +528,15 @@ pub struct Options<'a> {
     /// Where the orthophoto measurements come from (the tiles, the cache: `ocache`).
     pub ortho: ocache::CacheOptions,
     /// Bake in the world frame touching the earth at this latitude and longitude [deg]
-    /// (`geo::Tangent`), not in the manifest's UTM frame.
+    /// (`geo::Tangent`, format v10), or in the frame of the level-5 cell holding it with
+    /// `cells`; without one in the manifest's UTM frame (the tests' small bakes).
     pub world: Option<[f64; 2]>,
+    /// Every scene's bake, and its scene bricks' (format v11): the frame of the level-5 cell with
+    /// its origin at the cell's centre (`geo::Tangent::cells`), the grids starting at whole
+    /// multiples of `world::GRID_ANCHOR` of it, the vegetation numbered by the frame's
+    /// nodes, so every area under the cell lies on the same nodes. Without it a world bake
+    /// is format v10's, as before.
+    pub cells: bool,
     /// The raw inputs read by an earlier bake of the same data (`m7-bake --watch`): each
     /// bake takes fresh copies, so it gives the same bytes as one reading them itself.
     pub inputs: Option<&'a InputCache>,
@@ -573,21 +588,24 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
         m.dtm_dir = l.join("dtm").to_string_lossy().into_owned();
         m.dsm_dir = l.join("dsm_first").to_string_lossy().into_owned();
     }
-    // The world frame (`world`): true metres about the area's point; else UTM grid metres
-    // about the manifest's origin, as every scene before.
+    // The bake's frame: that of the level-5 cell holding the scene, origin at the cell's
+    // centre (`cells`, every `--scene` bake); true metres about the area's own point (`world`
+    // alone, format v10); or UTM grid metres about the manifest's origin (neither).
     let frame = match o.world {
+        Some(ll) if o.cells => LocalFrame::of_tangent(crate::geo::Tangent::cells(ll[0], ll[1]), m.zone),
         Some(ll) => LocalFrame::tangent(ll[0], ll[1], m.zone),
         None => LocalFrame::utm(m.origin_utm, m.zone),
     };
     // What is placed by hand (the feature file's landmarks and parking rows, the points of
-    // `landmarks`, `cefalu` and `street`'s old village) is in the scene's own metres: carried
-    // into a world frame point by point (`hand`); in the scene's own frame left as it is.
+    // `landmarks`, `cefalu` and `street`'s old village) is in UTM metres about the
+    // manifest's origin: carried into the bake's frame point by point (`hand`).
     let hand = hand::HandFrame::new(LocalFrame::utm(m.origin_utm, m.zone), frame);
     // (a region's box is given in the scene's own metres, as for its plain bake: in a world
     // frame, the bounding box of its outline there)
     let region = o.region.as_ref().map(|r| match o.world {
-        Some(_) => region::into_frame(r, &LocalFrame::utm(m.origin_utm, m.zone), &frame),
-        None => r.clone(),
+        // (a preset's box; a box given in numbers is in the bake's own metres)
+        Some(_) if r.hand => region::into_frame(r, &LocalFrame::utm(m.origin_utm, m.zone), &frame, !o.cells),
+        _ => r.clone(),
     });
     let (mut ways, mut nodes) = match o.inputs {
         Some(c) => c.osm(dir, &frame)?,
@@ -607,6 +625,38 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
     };
     let named: Vec<u64> = spec.streets.iter().copied().chain(made_up.iter().map(|w| w.id)).collect();
     ways.extend(made_up);
+    // The pedestrian ways of the areas that drive them (`spec::Area::pedestrian`), opened to
+    // motor vehicles before anything reads the streets.
+    let opened: Vec<(&str, usize, f64)> = spec
+        .areas
+        .iter()
+        .filter(|a| a.pedestrian)
+        .map(|a| {
+            let shape = area_shape(&ways, &frame, a);
+            let (n, len) = network::open_pedestrian(&mut ways, &|p| shape.contains(p));
+            (a.name, n, len)
+        })
+        .collect();
+    // Room for a car between the houses of the areas that ask for it (`spec::Area::room`):
+    // their footprints kept the street builder's clearance from the driven streets.
+    let rooms: Vec<(&str, room::Room)> = spec
+        .areas
+        .iter()
+        .filter(|a| a.room)
+        .map(|a| {
+            let shape = area_shape(&ways, &frame, a);
+            let streets: Vec<Vec<P2>> = ways
+                .iter()
+                .filter(|w| (network::is_street(w) || w.tag("highway").is_some_and(network::is_link_class)) && w.tag("area").is_none() && w.pts.iter().any(|p| shape.contains(*p)))
+                // (a street mapped as a tunnel or covered passes under its house as the map
+                // has it: the baker builds it so)
+                .filter(|w| w.tag("tunnel").is_none_or(|t| t == "no") && w.tag("covered").is_none_or(|t| t == "no"))
+                .map(|w| w.pts.clone())
+                .collect();
+            let clear = street::MIN_HALF + street::VERGE + street::FACADE_GAP;
+            (a.name, room::make_room(&mut ways, &streets, &|p| shape.contains(p), clear))
+        })
+        .collect();
     // A region bake: the route made from every way (as in the full bake), then the inputs
     // cut to the region and its margin.
     let (early_route, grid_at) = match &region {
@@ -625,6 +675,14 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
         Some(c) => c.lidar(dir, &frame, &m)?,
         None => input::read_lidar(dir, &frame, &m)?,
     };
+    // (a world area's grids start at whole multiples of `GRID_ANCHOR`: its nodes and tiles
+    // lie where every other area's under the same level-5 cell do)
+    if o.world.is_some() && o.cells {
+        lidar.dtm = input::anchored(&lidar.dtm, crate::world::GRID_ANCHOR)?;
+        if let Some(d) = lidar.dsm.as_mut() {
+            *d = input::anchored(d, crate::world::GRID_ANCHOR)?;
+        }
+    }
     // (Before anything reads the ground model: the streets under short railway decks.)
     let underpasses = {
         // (within reach of a place without an outline; inside the outline of one with it)
@@ -634,14 +692,26 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
     };
     let (dem, dsm, tiles) = (&lidar.dtm, lidar.dsm.as_ref(), &lidar.tiles);
     prog("reading the orthophotos");
-    // (a world area's measurements are made in its frame: a cache of their own)
+    // (measured in the bake's metres: an area of format v10 has a cache of its own)
     let ortho_cache_name = match o.world {
-        Some(_) => format!("world-{}", spec.name),
-        None => spec.name.to_string(),
+        Some(_) if !o.cells => format!("world-{}", spec.name),
+        _ => spec.name.to_string(),
     };
     let (ortho, ortho_note) = input::Ortho::open(dir, &frame, &m, &ortho_cache_name, region.as_ref().map(|r| r.bbox), &o.ortho)?;
     eprintln!("m7-bake: {ortho_note}");
     let mut report = Vec::new();
+    for (name, n, len) in &opened {
+        report.push(format!("drivable area {name}: its pedestrian ways are streets: {n} OSM ways ({len:.0} m) opened to motor vehicles"));
+    }
+    for (name, r) in &rooms {
+        report.push(format!(
+            "drivable area {name}: room made for a car: {} footprints trimmed and kept ({} of them in pieces), {} left out (under 3 m2 left), {} with a street wholly inside and {} the subtraction could not take kept as they were; {:.0} m2 of floor taken; {} barrier lines cut ({:.0} m)",
+            r.trimmed, r.split, r.removed, r.enclosed, r.failed, r.area, r.barriers, r.barrier_m
+        ));
+        for (id, c) in &r.splits {
+            report.push(format!("  left in pieces: building {id} at ({:.0}, {:.0})", c[0], c[1]));
+        }
+    }
     if let Some(r) = &region {
         report.push(format!(
             "REGION BAKE of {} (not the full scene): x {:.0}..{:.0}, z {:.0}..{:.0}; inputs cut {:.0} m beyond it, roads {:.0} m beyond it",
@@ -687,8 +757,12 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
         let mut c = panorama::Copernicus::load(&dir.join(&m.pano_dir), &frame, [a[0].min(b[0]), a[0].max(b[0]), a[1].min(b[1]), a[1].max(b[1])])?;
         if let Some(c) = c.as_mut() {
             let (off, n) = panorama::offset(c, dem, 8);
-            c.offset = off;
-            report.push(format!("panorama: Copernicus GLO-30 tiles {:?}; lidar - Copernicus median difference {off:+.2} m over {n} land points (applied to the Copernicus heights)", c.files));
+            c.offset = spec.pano_offset;
+            report.push(format!("panorama: Copernicus GLO-30 tiles {:?}; lidar - Copernicus median difference {off:+.2} m over {n} land points here; the scene's {:+.2} m applied to the Copernicus heights", c.files, c.offset));
+            // (a part measures its own land; a whole scene should measure its spec's figure)
+            if (off - c.offset).abs() > 0.05 {
+                report.push(format!("panorama: WARNING: {off:+.2} m measured, {:+.2} m in the spec: right for a bake of a part, else write the measured figure in `Spec::pano_offset`", c.offset));
+            }
         } else {
             report.push(format!("panorama: no Copernicus tiles in {} (lidar holes filled by relaxation, no far field beyond the grid)", m.pano_dir));
         }
@@ -696,6 +770,13 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
     };
     prog("cleaning the terrain model");
     let (mut grid, mut sea, n_sea, n_holes) = ground::clean_dem(&dem, &coast, cop.as_ref());
+    // (a world area's ground as measured, before anything from the map is carved into it:
+    // the heights set of its bricks)
+    let mut measured = o.world.filter(|_| o.cells).map(|_| {
+        let mut g = grid.clone();
+        g.quantise();
+        g
+    });
     report.push(format!(
         "terrain grid {} x {} at {} m; no-data pixels: {} sea (seabed made), {} land holes filled",
         grid.nx, grid.nz, grid.cell, n_sea, n_holes
@@ -761,13 +842,13 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
     let mut scene = Scene {
         name: match (&region, o.world) {
             (Some(r), _) => r.name.clone(),
-            (None, Some(_)) => format!("world-{}", spec.name),
-            (None, None) => spec.name.into(),
+            (None, Some(_)) if !o.cells => format!("world-{}", spec.name),
+            (None, _) => spec.name.into(),
         },
         title: match (&region, o.world) {
             (Some(r), _) => r.title.clone(),
-            (None, Some(_)) => format!("World: {}", spec.title),
-            (None, None) => spec.title.into(),
+            (None, Some(_)) if !o.cells => format!("World: {}", spec.title),
+            (None, _) => spec.title.into(),
         },
         attribution: spec.attribution.iter().map(|s| s.to_string()).collect(),
         notes: Vec::new(),
@@ -836,7 +917,36 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
         .iter()
         .map(|a| network::ArmEnds { name: a.name.into(), road_ref: a.road_ref.into(), ends: [frame.latlon_to_local(a.ends[0][0], a.ends[0][1]), frame.latlon_to_local(a.ends[1][0], a.ends[1][1])] })
         .collect();
-    let mut lines = network::links(&ways, &route, near_open, 25.0, spec.reach, &areas, &named, &arms)?;
+    let (mut lines, short) = network::links(&ways, &route, near_open, 25.0, spec.reach, &areas, &named, &arms)?;
+    {
+        let joined = short.iter().filter(|p| p.fate.reason().is_none()).count();
+        report.push(format!(
+            "pieces under {:.0} m: {} found, {joined} built in the line they finish, {} left out",
+            network::MIN_LINE,
+            short.len(),
+            short.len() - joined
+        ));
+        for p in &short {
+            let what = match &p.fate {
+                network::Fate::Joined { line, name } => {
+                    format!("built in the line of ways {line:?} ({name})")
+                }
+                f => format!("left out: {}", f.reason().unwrap_or_default()),
+            };
+            report.push(format!(
+                "  {} {:?} ({:.1} m at {:.0}, {:.0}): {what}",
+                if p.name.is_empty() {
+                    "unnamed"
+                } else {
+                    &p.name
+                },
+                p.ways,
+                p.len,
+                p.at[0],
+                p.at[1]
+            ));
+        }
+    }
     if !arms.is_empty() {
         let on: Vec<&network::LinkLine> = lines.iter().filter(|l| l.arm > 0.0).collect();
         report.push(format!(
@@ -1340,7 +1450,10 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
         let cut_walls: Vec<Vec<P2>> = walls.iter().filter(|w| crate::format::wall::holds_ground(w.kind) && w.pts.len() >= 2).map(|w| w.pts.clone()).collect();
         let j = junction::build(&t, &ortho, &nodes, &oneway, &|p| fac.inside(p), &|p| areas.iter().any(|a| a.contains(p)), &|a, b| joined_r[a][b], &squares, &level_walls, &cut_walls, &|p| dem.sample(p[0], p[1]));
         report.extend(j.report);
+        // (listed by place, not in the order the streets were found: the same in every bake
+        // that holds them, and which of two that touch is looked up first with it)
         scene.patches = j.patches;
+        scene.patches.sort_by(|a, b| a.x0.total_cmp(&b.x0).then(a.z0.total_cmp(&b.z0)));
         scene.islands = j.islands;
         report.push(match lm {
             Some(lm) => {
@@ -1580,17 +1693,26 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
         None => f64::NAN,
     };
     let ndsm: Option<&dyn Fn(f64, f64) -> f64> = if dsm.is_some() { Some(&ndsm_fn) } else { None };
+    // (An OSM building a landmark stands for, the feature file's `replaced_buildings`, is
+    // never built from its footprint, neither as a house nor as a cathedral's towers; the
+    // footprint stays taken for the lidar's houses. The ground and the streets still follow
+    // it on purpose: the landmark stands there, `seat_buildings`, `footprints`, `Facades`.)
+    let replaced: Vec<(u64, &str)> = feats.replaced_buildings.iter().map(|r| (r.way, r.by.as_str())).collect();
+    let (house_ways, replaced_fp, rep) = if replaced.is_empty() { (Vec::new(), Vec::new(), Vec::new()) } else { features::without_replaced(&ways, &replaced) };
+    report.extend(rep);
+    let house_ways: &[input::Way] = if replaced.is_empty() { &ways } else { &house_ways };
     // (A cathedral's towers and porch from the lidar first: the nave ends where they start.)
     let (towers, tower_rep, cuts) = match ndsm {
-        Some(f) => features::cathedral_towers(&ways, &t, f),
+        Some(f) => features::cathedral_towers(house_ways, &t, f),
         None => (Vec::new(), Vec::new(), Vec::new()),
     };
-    let (mut buildings, rep) = features::buildings(&ways, &t, ndsm, &|p| areas.iter().any(|a| a.contains(p)), &cuts);
+    let (mut buildings, rep) = features::buildings(house_ways, &t, ndsm, &|p| areas.iter().any(|a| a.contains(p)), &cuts);
     report.extend(rep);
     report.extend(tower_rep);
     buildings.extend(towers);
+    let taken = |bs: &[crate::format::Building]| -> Vec<crate::format::Building> { bs.iter().chain(&replaced_fp).cloned().collect() };
     if let Some(d) = dsm {
-        let (more, rep) = features::lidar_buildings(&t, dem, d, near_pts, 150.0, &buildings, &avoid);
+        let (more, rep) = features::lidar_buildings(&t, dem, d, near_pts, 150.0, &taken(&buildings), &avoid);
         report.extend(rep);
         buildings.extend(more);
         // (Only the areas drawn as an outline: a town whose blocks OSM leaves mostly empty.
@@ -1609,7 +1731,7 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
                 a.name,
                 &outline,
                 &scene.cover,
-                &buildings,
+                &taken(&buildings),
                 &avoid,
             );
             report.extend(rep);
@@ -1663,7 +1785,12 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
                 (ss.iter().filter(|q| q.s >= st.s[0] && q.s <= st.s[1]).map(|q| q.p).collect(), st.half[0].max(st.half[1]))
             }))
             .collect(),
-        at: grid_at,
+        // (in a world frame the node's own number in the level-5 cell's frame, the same
+        // whichever area or region holds it)
+        at: match o.world {
+            Some(_) if o.cells => ((dem.x0 / dem.cell).round() as i64, (dem.z0 / dem.cell).round() as i64),
+            _ => (grid_at.0 as i64, grid_at.1 as i64),
+        },
     });
     // (The landmarks are digitised in the Tusa - Cefalu scene's own metres: `hand`.)
     if let Some(lm) = lm {
@@ -1911,6 +2038,11 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
         report.extend(rep);
         scene.props.extend(signs);
     }
+    // (listed by kind and place, as the patches: by every point in turn, then the width)
+    scene.paint.sort_by(|a, b| {
+        let mut along = a.pts.iter().flatten().zip(b.pts.iter().flatten()).map(|(x, y)| x.total_cmp(y));
+        a.kind.cmp(&b.kind).then_with(|| along.find(|o| o.is_ne()).unwrap_or(a.pts.len().cmp(&b.pts.len()))).then(a.width.total_cmp(&b.width))
+    });
     for p in &scene.places {
         report.push(format!("place: {} ({}) at s = {:.0} m ({:.1} km from the west barrier)", p.name, p.kind, p.s, (p.s - b0) / 1000.0));
     }
@@ -1918,6 +2050,7 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
         report.push(region::drop_outside(&mut scene, r.grown(region::TERRAIN_MARGIN)));
     }
     prog("panorama");
+    let measured_panorama = measured.as_ref().map(|g| panorama::build(g, cop.as_ref()));
     scene.panorama = panorama::build(&scene.grid, cop.as_ref());
     scene.water = waters.cells(&scene.panorama, &scene.grid);
     if !scene.water.is_empty() {
@@ -1941,6 +2074,10 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
     report.push(format!(
         "terrain stored at 2 m in {kept} of {all} tiles of 256 m (within 500 m of a road, building or minor road), elsewhere a 16 m far field; land cover likewise at 4 m / 32 m"
     ));
+    let heights = match (measured.take(), measured_panorama) {
+        (Some(g), Some(p)) => Some(ground::heights_scene(&scene, &g, p)?),
+        _ => None,
+    };
     scene.notes = report.clone();
     // (where the orthophoto measurements came from: not in the scene's notes, the same
     // scene either way)
@@ -1949,7 +2086,11 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
     prog("round trip through the file format");
     // Normalise through the file format so the baker's checks see exactly what the game loads.
     let scene = Scene::from_bytes(&scene.to_bytes())?;
-    Ok(Baked { scene, report, parking })
+    let heights = match heights {
+        Some(h) => Some(Scene::from_bytes(&h.to_bytes())?),
+        None => None,
+    };
+    Ok(Baked { scene, report, parking, heights })
 }
 
 /// Smallest vertical curve radius [m] of a 1 m profile (second difference over +-5 m).
@@ -1961,10 +2102,21 @@ fn ss_s(t: &SceneTerrain, road: usize, i: usize) -> f64 {
     t.samples(road)[i].s
 }
 
+/// The frame a scene was baked in: its level-5 cell's, a world area's own (format v10,
+/// `m7-bake --world`), or UTM grid metres about the manifest's origin.
+pub(crate) fn baked_frame(scene: &Scene, m: &input::Manifest) -> LocalFrame {
+    let cell = crate::geo::Tangent::cells(m.origin_latlon[0], m.origin_latlon[1]);
+    match (crate::world::georef(scene), scene.world.frame) {
+        (crate::geo::Georef::Utm(f), _) => f,
+        (_, Some(f)) if f.p0 != cell.p0 => LocalFrame::tangent(f.lat0, f.lon0, m.zone),
+        _ => LocalFrame::of_tangent(cell, m.zone),
+    }
+}
+
 /// Debug views of the orthophoto with the baked road edges, for checking alignment.
 pub fn debug_views(dir: &Path, scene: &Scene, out: &Path) -> Result<Vec<std::path::PathBuf>, String> {
     let m = input::read_manifest(dir)?;
-    let frame = LocalFrame::utm(m.origin_utm, m.zone);
+    let frame = baked_frame(scene, &m);
     let ortho = input::Ortho::load(dir, &frame, &m)?;
     let mut lines: Vec<(Vec<P2>, [u8; 3])> = Vec::new();
     for r in &scene.roads {

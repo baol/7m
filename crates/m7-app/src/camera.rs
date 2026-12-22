@@ -1,11 +1,15 @@
 //! Cameras: smoothed chase, cockpit (driver's eyes, right-hand seat), mouse orbit, and
-//! top-down. One Bevy camera whose transform is driven by the selected mode.
+//! top-down. Each view (`views`) has one Bevy 3D camera whose transform is driven by the
+//! mode selected for it.
 //!
 //! While the car reverses, the chase camera turns round to look the way the car goes, or
 //! rises to a view from above (`ReverseView`, chosen in the drawer); `ReverseWatch` decides
-//! when the car is reversing, from the gear and the motion only.
+//! when the car is reversing, from the gear and the motion only. The cockpit camera turns
+//! too, as a driver does: over the inside shoulder, by the car's own figures
+//! (`cars::LookBack`).
 
 use crate::car_view::iso_to_transform;
+use crate::views::{Follows, StartViews, ViewId};
 use crate::SimRes;
 use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll};
 use bevy::prelude::*;
@@ -14,8 +18,9 @@ pub struct CameraPlugin;
 
 impl Plugin for CameraPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<CamState>()
-            .add_systems(Startup, spawn_camera)
+        app.init_resource::<ReverseSetting>()
+            // (before Startup, whose systems build each view's HUD and sky)
+            .add_systems(PreStartup, spawn_views)
             .add_systems(
                 PostUpdate,
                 (fit_view, match_overlay_hdr)
@@ -54,7 +59,8 @@ impl CamMode {
     }
 }
 
-/// What the chase camera does while the car reverses (the drawer's "Reverse view").
+/// What the chase camera does while the car reverses (the drawer's "Reverse view"). The
+/// cockpit camera looks back over the driver's shoulder unless this is `Off`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum ReverseView {
     /// Swing round the car to look the way it is going.
@@ -116,6 +122,13 @@ const TURN_AFTER: f32 = 0.3;
 /// Time [s] the chase camera takes to swing round (or rise above the car): an estimate,
 /// quick enough to see where the car goes, slow enough to keep one's bearings.
 pub const SWING_S: f32 = 0.7;
+
+/// How long the cockpit's driver takes to turn and look back, and to turn forwards again
+/// [s]. Slower than the chase camera's swing: here the whole picture turns 150 degrees
+/// about the viewer, and at 0.7 s that was sickening to watch. An unhurried look over the
+/// shoulder, the view never turning faster than about 220 deg/s; an estimate, set by
+/// eye.
+pub const LOOK_S: f32 = 1.6;
 /// Height [m] of the overhead reverse view above the car: an estimate that shows about
 /// 7 m either way along the car at the chase view's field of view, a parking bay and the
 /// cars either side of it. (The top-down camera, `CamMode::TopDown`, is a map: 45 m up,
@@ -176,7 +189,19 @@ impl ReverseWatch {
     }
 }
 
-#[derive(Resource)]
+/// What the chase cameras do while reversing, and whether the cockpit's driver looks
+/// back: one saved setting for the game.
+#[derive(Resource, Default)]
+pub struct ReverseSetting {
+    /// The drawer's choice, saved with the graphics quality in `graphics.json`.
+    pub view: ReverseView,
+    /// Save a change made in the drawer (not in tool runs, nor when `--reverse-view` chose
+    /// it for this run).
+    save: bool,
+}
+
+/// A view's camera: its mode and its eased state. On the view's 3D camera.
+#[derive(Component, Clone)]
 pub struct CamState {
     pub mode: CamMode,
     /// Height of the top-down camera above the car [m].
@@ -197,12 +222,6 @@ pub struct CamState {
     /// A camera fixed in the car (eye and target in the chassis frame, vertical field of
     /// view in degrees), for `--eye`: a cabin seen from a chosen place.
     pub car_eye: Option<(Vec3, Vec3, f32)>,
-    /// What the chase camera does while reversing (the drawer's choice, saved with the
-    /// graphics quality in `graphics.json`).
-    pub reverse_view: ReverseView,
-    /// Save a change of `reverse_view` made in the drawer (not in tool runs, nor when
-    /// `--reverse-view` chose it for this run).
-    pub save_reverse: bool,
     /// Reversing, and the time of the car it was last stepped at (`None`: settle afresh).
     watch: ReverseWatch,
     watch_t: Option<f64>,
@@ -217,6 +236,10 @@ pub struct CamState {
     /// The overhead spot was found inside or behind a wall in this reversal: turned round
     /// instead until the car goes forwards again.
     over_fallback: bool,
+    /// How far through the turn to look back the driver in the cockpit is (0 .. 1), moved
+    /// linearly over `LOOK_S`; `cockpit_seat` makes the head's movement of it. It is the
+    /// head's turn of this view: a look control would add to the same turn.
+    look_back: f32,
     /// The live car's teleport / reset count and car generation last seen (a change snaps
     /// the camera instead of easing).
     seen: Option<(u32, u32)>,
@@ -245,8 +268,6 @@ impl Default for CamState {
             initialised: false,
             fixed: None,
             car_eye: None,
-            reverse_view: ReverseView::Turn,
-            save_reverse: false,
             watch: ReverseWatch::default(),
             watch_t: None,
             swing_turn: 0.0,
@@ -254,13 +275,52 @@ impl Default for CamState {
             turned: 0.0,
             side: 1.0,
             over_fallback: false,
+            look_back: 0.0,
             seen: None,
         }
     }
 }
 
+/// A player's view of the road (`views`): its 3D camera, with the car it follows and its
+/// camera state (without more, the first view, on car 0).
 #[derive(Component)]
+#[require(ViewId, Follows, CamState)]
 pub struct MainCamera;
+
+impl ReverseSetting {
+    /// The drawer: choose the reverse view (saved unless this run is a tool run or chose
+    /// it with `--reverse-view`).
+    pub fn choose(&mut self, r: ReverseView) {
+        self.view = r;
+        if self.save {
+            crate::quality::save_setting(&crate::quality::file(), "reverse_view", r.key());
+        }
+    }
+
+    /// The reverse view for this run: `--reverse-view` (this run only), else the saved
+    /// choice (not in tool runs), else turn round.
+    pub fn from_args(args: &[String], tool_run: bool) -> ReverseSetting {
+        Self::read(args, tool_run, &crate::quality::file())
+    }
+
+    /// `from_args`, the choices saved in `file`.
+    fn read(args: &[String], tool_run: bool, file: &std::path::Path) -> ReverseSetting {
+        let arg = args
+            .iter()
+            .position(|a| a == "--reverse-view")
+            .and_then(|i| args.get(i + 1))
+            .and_then(|v| ReverseView::parse(v));
+        let saved = if tool_run {
+            None
+        } else {
+            crate::quality::saved_setting(file, "reverse_view").and_then(|v| ReverseView::parse(&v))
+        };
+        ReverseSetting {
+            view: arg.or(saved).unwrap_or_default(),
+            save: arg.is_none() && !tool_run,
+        }
+    }
+}
 
 impl CamState {
     /// The render origin moved: keep the camera's eased state in place.
@@ -274,33 +334,6 @@ impl CamState {
         self.initialised = false;
     }
 
-    /// The drawer: choose the reverse view (saved unless this run is a tool run or chose
-    /// it with `--reverse-view`).
-    pub fn choose_reverse(&mut self, r: ReverseView) {
-        self.reverse_view = r;
-        if self.save_reverse {
-            crate::quality::save_setting(&crate::quality::file(), "reverse_view", r.key());
-        }
-    }
-
-    /// The reverse view for this run: `--reverse-view` (this run only), else the saved
-    /// choice (not in tool runs), else turn round.
-    pub fn reverse_from_args(&mut self, args: &[String], tool_run: bool) {
-        let arg = args
-            .iter()
-            .position(|a| a == "--reverse-view")
-            .and_then(|i| args.get(i + 1))
-            .and_then(|v| ReverseView::parse(v));
-        let saved = if tool_run {
-            None
-        } else {
-            crate::quality::saved_setting(&crate::quality::file(), "reverse_view")
-                .and_then(|v| ReverseView::parse(&v))
-        };
-        self.reverse_view = arg.or(saved).unwrap_or_default();
-        self.save_reverse = arg.is_none() && !tool_run;
-    }
-
     /// How far the chase camera is turned round and how far overhead (eased, 0 .. 1 each).
     pub fn reverse_swing(&self) -> (f32, f32) {
         (
@@ -309,17 +342,25 @@ impl CamState {
         )
     }
 
-    /// Move the reverse swings one frame towards what the car wants: `on` reversing,
-    /// `over_blocked` tells whether the overhead spot is inside or behind a wall (asked
-    /// only while the overhead view is wanted), `snap` jumps there.
-    fn step_swings(&mut self, on: bool, snap: bool, dt: f32, over_blocked: impl FnOnce() -> bool) {
+    /// Move the reverse swings one frame towards what the car wants: `on` reversing, `how`
+    /// the setting (`ReverseSetting`), `over_blocked` tells whether the overhead spot is
+    /// inside or behind a wall (asked only while the overhead view is wanted), `snap` jumps
+    /// there.
+    fn step_swings(
+        &mut self,
+        on: bool,
+        how: ReverseView,
+        snap: bool,
+        dt: f32,
+        over_blocked: impl FnOnce() -> bool,
+    ) {
         if !on {
             self.over_fallback = false;
-        } else if self.reverse_view == ReverseView::Overhead && !self.over_fallback {
+        } else if how == ReverseView::Overhead && !self.over_fallback {
             self.over_fallback = over_blocked();
         }
-        let over = self.reverse_view == ReverseView::Overhead && !self.over_fallback;
-        let turn_to = if on && (self.reverse_view == ReverseView::Turn || self.over_fallback) {
+        let over = how == ReverseView::Overhead && !self.over_fallback;
+        let turn_to = if on && (how == ReverseView::Turn || self.over_fallback) {
             1.0
         } else {
             0.0
@@ -336,6 +377,20 @@ impl CamState {
         };
         self.swing_turn = step(self.swing_turn, turn_to);
         self.swing_over = step(self.swing_over, over_to);
+        let back_to = if on && how != ReverseView::Off { 1.0 } else { 0.0 };
+        self.look_back = if snap {
+            back_to
+        } else if back_to > self.look_back {
+            (self.look_back + dt / LOOK_S).min(back_to)
+        } else {
+            (self.look_back - dt / LOOK_S).max(back_to)
+        };
+    }
+
+    /// How far through the turn to look back the driver in the cockpit is (0 .. 1, linear
+    /// in time; `cockpit_seat` eases it).
+    pub fn looking_back(&self) -> f32 {
+        self.look_back
     }
 }
 
@@ -377,89 +432,71 @@ impl OffscreenTarget {
     }
 }
 
-/// The 3D view's own image: drawn at the quality's render scale (`quality::Preset::
-/// pixel_cap`), shown scaled up to the view's size under the HUD, which (with egui) stays
-/// at the window's resolution.
-#[derive(Resource, Clone)]
-pub struct SceneView(pub Handle<Image>);
+/// A road view's own image, on its 3D camera: drawn at the quality's render scale
+/// (`quality::Preset::pixel_cap`), shown scaled up to the view's size under the HUD, which
+/// (with egui) stays at the window's resolution. `direct`: the camera draws straight into
+/// the window instead (`fit_view`; `None` before its first look).
+#[derive(Component, Clone)]
+pub struct SceneView {
+    pub image: Handle<Image>,
+    direct: Option<bool>,
+}
 
-/// The camera the Bevy UI HUD is laid out in (over the 3D view's image; its viewport ends
-/// above the telemetry panel).
+/// The camera a view's Bevy UI HUD is laid out in, over the 3D view's image: its viewport
+/// is the view's rectangle in the window (`views::lay_out`; it ends above the telemetry
+/// panel).
 #[derive(Component)]
+#[require(ViewId)]
 pub struct HudCamera;
 
-fn spawn_camera(
+/// The views the run starts with (`StartViews`; without it one, of car 0): for each its 3D
+/// camera, its HUD camera and the node that shows its image; and over them all egui's.
+pub fn spawn_views(
     mut commands: Commands,
+    start: Option<ResMut<StartViews>>,
     offscreen: Option<Res<OffscreenTarget>>,
     mut images: ResMut<Assets<Image>>,
 ) {
-    let view = images.add(Image::new_target_texture(
-        64,
-        64,
-        bevy::render::render_resource::TextureFormat::Rgba8UnormSrgb,
-        None,
-    ));
-    commands.insert_resource(SceneView(view.clone()));
-    let main = commands
-        .spawn((
-            MainCamera,
-            Camera3d::default(),
-            Camera {
-                order: -1,
-                ..default()
-            },
-            bevy::camera::RenderTarget::Image(view.clone().into()),
-            Projection::Perspective(PerspectiveProjection {
-                fov: 60f32.to_radians(),
-                near: 0.05,
-                far: 100_000.0,
-                ..default()
-            }),
-            Transform::from_xyz(-88.0, 2.5, 0.0).looking_at(Vec3::new(-80.0, 0.5, 0.0), Vec3::Y),
-            painted_fog(),
-        ))
-        .id();
-    // (The 3D camera alone has the quality's MSAA, in its own image; the two cameras on
-    // the window share one setting, none.)
-    if crate::world::hole_check() > 0 {
-        // (the hole detector: its flag colours come out as they are)
-        commands
-            .entity(main)
-            .insert(bevy::core_pipeline::tonemapping::Tonemapping::None);
+    let views = start.map_or_else(
+        || StartViews::of_one_car(1, CamState::default()).0,
+        |mut s| std::mem::take(&mut s.0),
+    );
+    let n = views.len();
+    for (k, v) in views.into_iter().enumerate() {
+        spawn_view(
+            &mut commands,
+            n,
+            ViewId(k),
+            v,
+            offscreen.as_deref(),
+            &mut images,
+        );
     }
-    let mut hud = commands.spawn((
-        HudCamera,
-        Camera2d,
-        Camera {
-            order: 0,
-            ..default()
-        },
-        Msaa::Off,
-        bevy::core_pipeline::tonemapping::Tonemapping::None,
-        IsDefaultUiCamera,
-    ));
-    if let Some(t) = &offscreen {
-        hud.insert(t.target());
-    }
-    // The 3D view under everything else of the HUD.
-    commands.spawn((
-        ViewImage,
-        Node {
-            position_type: PositionType::Absolute,
-            width: Val::Percent(100.0),
-            height: Val::Percent(100.0),
-            ..default()
-        },
-        ImageNode::new(view),
-        GlobalZIndex(i32::MIN),
-    ));
-    // egui overlay: its own camera over the whole target, drawn after the 3D view (whose
-    // viewport ends above the telemetry panel).
+    // egui overlay: its own camera over the whole target, drawn after every view (whose
+    // viewports end above the telemetry panel).
     let mut ui = commands.spawn((
         Camera2d,
         Camera {
-            order: 1,
-            clear_color: ClearColorConfig::None,
+            order: crate::views::MAX as isize,
+            // (With one view it draws on in that view's picture, which fills the window.
+            // Several views leave only the last one's in the cameras' common picture: egui
+            // then starts a clear one and lays it over the window, its colours already
+            // multiplied by their alpha.)
+            clear_color: if n < 2 {
+                ClearColorConfig::None
+            } else {
+                ClearColorConfig::Custom(Color::NONE)
+            },
+            output_mode: if n < 2 {
+                default()
+            } else {
+                bevy::camera::CameraOutputMode::Write {
+                    blend_state: Some(
+                        bevy::render::render_resource::BlendState::PREMULTIPLIED_ALPHA_BLENDING,
+                    ),
+                    clear_color: ClearColorConfig::None,
+                }
+            },
             ..default()
         },
         Msaa::Off,
@@ -473,104 +510,198 @@ fn spawn_camera(
     }
 }
 
+/// One view's cameras and the node that shows its image; `n` views in all.
+fn spawn_view(
+    commands: &mut Commands,
+    n: usize,
+    id: ViewId,
+    start: crate::views::Start,
+    offscreen: Option<&OffscreenTarget>,
+    images: &mut Assets<Image>,
+) {
+    let profile = crate::views::Profile {
+        light: crate::views::Light::Scene,
+        place: crate::views::Place::Window,
+    };
+    let follows = Follows { car: start.car };
+    let (view, mut main) = crate::views::spawn_view(commands, images, (id, follows), profile);
+    let main = main
+        .insert((
+            MainCamera,
+            start.cam,
+            SceneView {
+                image: view.clone(),
+                direct: None,
+            },
+            Projection::Perspective(PerspectiveProjection {
+                fov: 60f32.to_radians(),
+                near: 0.05,
+                far: 100_000.0,
+                ..default()
+            }),
+            Transform::from_xyz(-88.0, 2.5, 0.0).looking_at(Vec3::new(-80.0, 0.5, 0.0), Vec3::Y),
+        ))
+        .id();
+    // (The 3D camera alone has the quality's MSAA, in its own image; the two cameras on
+    // the window share one setting, none.)
+    if crate::world::hole_check() > 0 {
+        // (the hole detector: its flag colours come out as they are)
+        commands
+            .entity(main)
+            .insert(bevy::core_pipeline::tonemapping::Tonemapping::None);
+    }
+    let mut hud = commands.spawn((
+        HudCamera,
+        id,
+        Camera2d,
+        Camera {
+            order: id.0 as isize,
+            // (The window is cleared once, by the first camera drawn into it: of three
+            // views the empty quarter is black on every preset.)
+            output_mode: bevy::camera::CameraOutputMode::Write {
+                blend_state: None,
+                clear_color: if n < 2 {
+                    ClearColorConfig::Default
+                } else {
+                    ClearColorConfig::Custom(Color::BLACK)
+                },
+            },
+            ..default()
+        },
+        Msaa::Off,
+        bevy::core_pipeline::tonemapping::Tonemapping::None,
+    ));
+    if id == ViewId::FIRST {
+        // (nodes that name no camera, the touch layer's and the globe's, are laid out here)
+        hud.insert(IsDefaultUiCamera);
+    }
+    if let Some(t) = offscreen {
+        hud.insert(t.target());
+    }
+    let hud = hud.id();
+    // The 3D view under everything else of the HUD.
+    commands.spawn((
+        ViewImage,
+        id,
+        UiTargetCamera(hud),
+        Node {
+            position_type: PositionType::Absolute,
+            width: Val::Percent(100.0),
+            height: Val::Percent(100.0),
+            ..default()
+        },
+        ImageNode::new(view),
+        GlobalZIndex(i32::MIN),
+    ));
+}
+
 #[derive(Component)]
 struct ViewImage;
 
-/// Keeps the 3D view's image at the HUD viewport's size scaled down to the quality's pixel
-/// cap (same aspect). Without a cap (`high`, or a view already within it) the 3D camera
-/// draws straight into the window (or the screenshot image) in the HUD's viewport, as
-/// before render scaling: no extra pass. The cameras on one target share one MSAA setting.
+/// Keeps each 3D view's image at its HUD viewport's size scaled down to its share of the
+/// quality's pixel cap (same aspect; `views::share`). One view without a cap (`high`, or a
+/// view already within it) draws straight into the window (or the screenshot image) in the
+/// HUD's viewport, as before render scaling: no extra pass. Several views always draw into
+/// their own images: Bevy's cameras on one target share one picture, and the passes over
+/// the whole of it (the exposure meter, the glow, the tone curve) would mix the views. The
+/// cameras on one target share one MSAA setting.
 #[allow(clippy::type_complexity)]
 fn fit_view(
-    view: Option<Res<SceneView>>,
     offscreen: Option<Res<OffscreenTarget>>,
-    mut cams: ParamSet<(
-        Query<(&mut Camera, &mut bevy::camera::RenderTarget, Option<&Msaa>), With<MainCamera>>,
-        Query<(&mut Camera, &mut Msaa), With<HudCamera>>,
-        Query<&mut Msaa, With<bevy_egui::PrimaryEguiContext>>,
-    )>,
-    mut node: Query<&mut Node, With<ViewImage>>,
+    mut main: Query<
+        (
+            &ViewId,
+            &mut Camera,
+            &mut bevy::camera::RenderTarget,
+            Option<&Msaa>,
+            &mut SceneView,
+        ),
+        With<MainCamera>,
+    >,
+    mut huds: Query<(&ViewId, &mut Camera, &mut Msaa), (With<HudCamera>, Without<MainCamera>)>,
+    mut overlay: Query<
+        &mut Msaa,
+        (
+            With<bevy_egui::PrimaryEguiContext>,
+            Without<MainCamera>,
+            Without<HudCamera>,
+        ),
+    >,
+    mut node: Query<(&ViewId, &mut Node), With<ViewImage>>,
     mut images: ResMut<Assets<Image>>,
-    mut direct_was: Local<Option<bool>>,
 ) {
-    let Some(view) = view else { return };
-    let Ok((hud_vp, full)) = cams
-        .p1()
-        .single()
-        .map(|(c, _)| (c.viewport.clone(), c.physical_viewport_size()))
-    else {
-        return;
-    };
-    let Some(full) = full else { return };
-    let want = view_size(full, crate::quality::current().pixel_cap());
-    let direct = want == full;
-    let mut resized = false;
-    if !direct && images.get(&view.0).is_some_and(|i| i.size() != want) {
-        if let Some(mut img) = images.get_mut(&view.0) {
-            img.resize(bevy::render::render_resource::Extent3d {
-                width: want.x,
-                height: want.y,
-                depth_or_array_layers: 1,
-            });
-            resized = true;
-        }
-    }
-    let msaa = {
-        let mut q = cams.p0();
-        let Ok((mut cam, mut target, m)) = q.single_mut() else {
-            return;
+    let n = huds.iter().count();
+    let px = |s: UVec2| s.x as u64 * s.y as u64;
+    let all: u64 = huds
+        .iter()
+        .filter_map(|(_, c, _)| c.physical_viewport_size())
+        .map(px)
+        .sum();
+    let cap = crate::quality::current().pixel_cap();
+    for (id, mut hud, mut hud_msaa) in &mut huds {
+        let Some(full) = hud.physical_viewport_size() else {
+            continue;
         };
-        let m = m.copied().unwrap_or_default();
-        let vp = if direct { hud_vp } else { None };
+        let Some((_, mut cam, mut target, msaa, mut view)) =
+            main.iter_mut().find(|(v, ..)| *v == id)
+        else {
+            continue;
+        };
+        let want = view_size(full, crate::views::share(cap, px(full), all));
+        let direct = n < 2 && want == full;
+        let turned = view.direct != Some(direct);
+        let resized = !direct && crate::views::fit_image(&mut images, &view.image, want);
+        let vp = if direct { hud.viewport.clone() } else { None };
         let key = |v: &Option<bevy::camera::Viewport>| {
             v.as_ref().map(|v| (v.physical_position, v.physical_size))
         };
         if key(&cam.viewport) != key(&vp) {
             cam.viewport = vp;
         }
-        if *direct_was != Some(direct) {
+        if turned {
             *target = match (direct, &offscreen) {
                 (true, Some(t)) => t.target(),
                 (true, None) => {
                     bevy::camera::RenderTarget::Window(bevy::window::WindowRef::Primary)
                 }
-                (false, _) => bevy::camera::RenderTarget::Image(view.0.clone().into()),
+                (false, _) => bevy::camera::RenderTarget::Image(view.image.clone().into()),
             };
-            cam.set_changed();
         }
         // (The camera's target size is recomputed only when the camera changes.)
-        if resized {
+        if turned || resized {
             cam.set_changed();
         }
-        m
-    };
-    let window_msaa = if direct { msaa } else { Msaa::Off };
-    {
-        let mut q = cams.p1();
-        if let Ok((mut cam, mut m)) = q.single_mut() {
-            let clear = if direct {
+        // (Over a view drawn straight into the window its HUD does not clear it.)
+        let window_msaa = if direct {
+            msaa.copied().unwrap_or_default()
+        } else {
+            Msaa::Off
+        };
+        if turned {
+            hud.clear_color = if direct {
                 ClearColorConfig::None
             } else {
                 ClearColorConfig::Default
             };
-            if *direct_was != Some(direct) {
-                cam.clear_color = clear;
+        }
+        if *hud_msaa != window_msaa {
+            *hud_msaa = window_msaa;
+        }
+        // (egui's camera draws on in the first view's picture; with several views each has
+        // its own image and all of them say none)
+        if *id == ViewId::FIRST {
+            for mut m in &mut overlay {
+                if *m != window_msaa {
+                    *m = window_msaa;
+                }
             }
-            if *m != window_msaa {
-                *m = window_msaa;
+        }
+        if turned {
+            for (_, mut n) in node.iter_mut().filter(|(v, _)| *v == id) {
+                n.display = if direct { Display::None } else { Display::Flex };
             }
+            view.direct = Some(direct);
         }
-    }
-    for mut m in &mut cams.p2() {
-        if *m != window_msaa {
-            *m = window_msaa;
-        }
-    }
-    if *direct_was != Some(direct) {
-        for mut n in &mut node {
-            n.display = if direct { Display::None } else { Display::Flex };
-        }
-        *direct_was = Some(direct);
     }
 }
 
@@ -583,21 +714,31 @@ fn fit_view(
 #[allow(clippy::type_complexity)]
 fn match_overlay_hdr(
     mut commands: Commands,
-    view: Option<Res<SceneView>>,
-    main: Query<(&bevy::camera::RenderTarget, Has<bevy::camera::Hdr>), With<MainCamera>>,
+    main: Query<
+        (
+            &ViewId,
+            &SceneView,
+            &bevy::camera::RenderTarget,
+            Has<bevy::camera::Hdr>,
+        ),
+        With<MainCamera>,
+    >,
     overlays: Query<
-        (Entity, Has<bevy::camera::Hdr>),
+        (Entity, Option<&ViewId>, Has<bevy::camera::Hdr>),
         Or<(With<HudCamera>, With<bevy_egui::PrimaryEguiContext>)>,
     >,
 ) {
-    let (Some(view), Ok((target, hdr))) = (view, main.single()) else {
-        return;
-    };
-    // (direct: anywhere but the 3D view's own image; a screenshot run's target is an
-    // image too)
-    let own_image = matches!(target, bevy::camera::RenderTarget::Image(t) if t.handle == view.0);
-    let want = overlay_hdr(!own_image, hdr);
-    for (cam, has) in &overlays {
+    for (cam, of, has) in &overlays {
+        // (egui's camera goes with the first view, as in `fit_view`)
+        let of = of.copied().unwrap_or(ViewId::FIRST);
+        let Some((_, view, target, hdr)) = main.iter().find(|(v, ..)| **v == of) else {
+            continue;
+        };
+        // (direct: anywhere but the 3D view's own image; a screenshot run's target is an
+        // image too)
+        let own_image =
+            matches!(target, bevy::camera::RenderTarget::Image(t) if t.handle == view.image);
+        let want = overlay_hdr(!own_image, hdr);
         if has != want {
             if want {
                 commands.entity(cam).insert(bevy::camera::Hdr);
@@ -930,6 +1071,67 @@ fn chase_view(
     cam
 }
 
+/// How far down the driver looks in the cockpit view [rad]: a little under level, the
+/// same looking back.
+const COCKPIT_DOWN: f32 = 0.08;
+
+/// The cockpit camera in the chassis frame (X forward, Y up, Z right): the eye and the
+/// camera's rotation with the driver `t` of the way through the turn to look back (0
+/// facing forwards .. 1 looking back, linear in time), over the inside shoulder
+/// (`CarCamera::look_back_side`).
+///
+/// The driver is a seated body (`cars::LookBack`): hips fixed in the seat, a spine up to
+/// the base of the neck, the head on it, the eyes in the head. Facing forwards the eyes
+/// are at `CarCamera::eye` and the body is placed under them. To look back:
+///
+/// - the eyes turn in their sockets first (the first 35 % of the time);
+/// - the neck turns the head on the shoulders (5 % to 75 %);
+/// - the trunk follows (20 % to the end): it twists about the spine, bends towards the
+///   middle of the car and comes off the backrest, all about the hips.
+///
+/// The eye point is carried through that chain, so it swings back and inwards on the arcs
+/// the body makes, and rises or sinks as they do. The spine leans back with the seat, so
+/// twisting about it tips the shoulders towards the turn; the neck rights the head but
+/// keeps a share of that tilt, which is the slight tilt of the picture at the end. The
+/// eyes hold the look at its usual angle under level throughout. Each part starts and
+/// stops without a jolt (speed and acceleration zero at both ends). The shares of the
+/// time are estimates. Turning forwards again is the same film run backwards.
+pub(crate) fn cockpit_seat(cc: &crate::cars::CarCamera, t: f32) -> (Vec3, Quat) {
+    let part = |from: f32, to: f32| {
+        let x = ((t - from) / (to - from)).clamp(0.0, 1.0);
+        x * x * x * (x * (6.0 * x - 15.0) + 10.0)
+    };
+    let (eyes, neck, trunk) = (part(0.0, 0.35), part(0.05, 0.75), part(0.2, 1.0));
+    let b = cc.look_back;
+    let side = cc.look_back_side();
+    let rad = |deg: f32| deg.to_radians();
+    // The body at rest, placed under the eyes: the neck's base, the hip joint.
+    let eye0 = Vec3::from_array(cc.eye);
+    let head = Vec3::new(b.eyes[0], b.eyes[1], 0.0);
+    let up_spine = Vec3::new(-rad(b.rake_deg).sin(), rad(b.rake_deg).cos(), 0.0);
+    let hip = eye0 - head - up_spine * b.spine;
+    // The trunk about the hips: the twist about the spine, then off the backrest, then
+    // towards the middle. (A turn about +Y takes X towards -Z: to the right is a negative
+    // one. About +X, Y goes towards +Z; about +Z, Y goes towards -X.)
+    let trunk_rot = Quat::from_rotation_x(side * trunk * rad(b.bend_deg))
+        * Quat::from_rotation_z(-trunk * rad(b.forward_deg))
+        * Quat::from_axis_angle(up_spine, -side * trunk * rad(b.trunk_deg));
+    let neck_base = hip + trunk_rot * (up_spine * b.spine);
+    // The head on the shoulders, then righted: the neck takes out all but a share of the
+    // tilt the trunk gave it.
+    let turned = trunk_rot * Quat::from_rotation_y(-side * neck * rad(b.neck_deg));
+    let righting = Quat::from_rotation_arc(turned * Vec3::Y, Vec3::Y);
+    let head_rot = Quat::IDENTITY.slerp(righting, 1.0 - b.tilt_kept) * turned;
+    let eye = neck_base + head_rot * head;
+    // The eyes in the head: turned towards the look, and held `COCKPIT_DOWN` under level
+    // whatever the head does.
+    let gaze = head_rot * Quat::from_rotation_y(-side * eyes * rad(b.eyes_deg)) * Vec3::X;
+    let flat = Vec3::new(gaze.x, 0.0, gaze.z).normalize();
+    let dir = flat * COCKPIT_DOWN.cos() - Vec3::Y * COCKPIT_DOWN.sin();
+    let look = Transform::IDENTITY.looking_to(dir, head_rot * Vec3::Y).rotation;
+    (eye, look)
+}
+
 /// The overhead reverse view's eye: `OVERHEAD_H` over a point `OVERHEAD_BEHIND` behind
 /// the car.
 fn overhead_spot(car_pos: Vec3, flat_fwd: Vec3) -> Vec3 {
@@ -941,10 +1143,14 @@ fn overhead_blocked(wall: &impl Fn(Vec3) -> bool, anchor: Vec3, spot: Vec3) -> b
     clear_reach_by(wall, anchor, spot) < (spot - anchor).length() - 1e-3
 }
 
-/// The car the cameras follow: the replayed one while paused, else the live one (its
+/// Car `i` as the views show it: the replayed one while paused, else the live one (its
 /// chassis in render space, and its velocity).
-pub fn shown_car(sim: &crate::sim::Sim, rewind: &crate::telemetry::Rewind) -> (Transform, Vec3) {
-    match rewind.shown() {
+pub fn shown_car(
+    sim: &crate::sim::Sim,
+    rewind: &crate::telemetry::Rewind,
+    i: usize,
+) -> (Transform, Vec3) {
+    match rewind.shown_of(i) {
         Some(v) => (
             Transform {
                 translation: v.chassis.p,
@@ -954,48 +1160,118 @@ pub fn shown_car(sim: &crate::sim::Sim, rewind: &crate::telemetry::Rewind) -> (T
             v.vel,
         ),
         None => {
-            let v = sim.car.velocity();
+            let car = &sim.cars[i].car;
+            let v = car.velocity();
             (
-                iso_to_transform(&sim.car.chassis_pose()),
+                iso_to_transform(&car.chassis_pose()),
                 Vec3::new(v.x as f32, v.y as f32, v.z as f32),
             )
         }
     }
 }
 
+/// The mouse over a view this frame: its motion while a button is held, and its wheel.
+#[derive(Clone, Copy, Default)]
+struct Orbiting {
+    turn: Vec2,
+    zoom: f32,
+}
+
+/// Move every view's camera after its car. The mouse turns the view it was pressed over
+/// until the button is let go, and its wheel the view under it.
+#[allow(clippy::type_complexity, clippy::too_many_arguments)]
 fn update_camera(
     time: Res<Time>,
     sim: Res<SimRes>,
-    mut st: ResMut<CamState>,
+    reverse: Res<ReverseSetting>,
     buttons: Res<ButtonInput<MouseButton>>,
     motion: Res<AccumulatedMouseMotion>,
     scroll: Res<AccumulatedMouseScroll>,
     capture: Res<crate::UiCapture>,
     rewind: Res<crate::telemetry::Rewind>,
-    mut q: Query<(&mut Transform, &mut Projection), With<MainCamera>>,
+    mut views: Query<
+        (
+            &ViewId,
+            &Follows,
+            &mut CamState,
+            &mut Transform,
+            &mut Projection,
+            Option<&mut DistanceFog>,
+        ),
+        With<MainCamera>,
+    >,
     fog_base: Option<Res<crate::world::FogBase>>,
-    mut fog: Query<&mut DistanceFog, With<MainCamera>>,
     offscreen: Option<Res<OffscreenTarget>>,
+    windows: Query<&Window, With<bevy::window::PrimaryWindow>>,
+    huds: crate::views::HudCams,
+    // The view the button now held went down over.
+    mut pressed_on: Local<Option<ViewId>>,
 ) {
-    let Ok((mut cam, mut proj)) = q.single_mut() else {
-        return;
-    };
-    if st.mode != CamMode::TopDown {
-        if let (Some(base), Ok(mut f)) = (fog_base.as_ref(), fog.single_mut()) {
-            f.falloff = base.falloff(0.0);
+    let dt = time.delta_secs().min(0.1);
+    // Orbit controls are live in every mode so switching to orbit keeps the last view.
+    // Mouse over / dragging in the setup drawer does not move the camera, nor does the
+    // mouse at all in a screenshot run (its window may be under the pointer).
+    let mouse = !capture.pointer && offscreen.is_none();
+    let held = buttons.any_pressed([MouseButton::Left, MouseButton::Right]);
+    let under = windows
+        .iter()
+        .next()
+        .and_then(|w| w.physical_cursor_position())
+        .map_or(ViewId::FIRST, |at| crate::views::under(&huds, at));
+    *pressed_on = held.then(|| pressed_on.unwrap_or(under));
+    for (id, follows, mut st, mut cam, mut proj, mut fog) in &mut views {
+        let orbiting = Orbiting {
+            turn: if mouse && *pressed_on == Some(*id) {
+                motion.delta
+            } else {
+                Vec2::ZERO
+            },
+            zoom: if mouse && under == *id {
+                scroll.delta.y
+            } else {
+                0.0
+            },
+        };
+        let (at, fov, height) = view_from(
+            &mut st,
+            &sim.0,
+            &rewind,
+            follows.car,
+            reverse.view,
+            orbiting,
+            dt,
+        );
+        *cam = at;
+        if let Projection::Perspective(p) = &mut *proj {
+            p.fov = fov.to_radians();
+        }
+        if let (Some(base), Some(f)) = (fog_base.as_ref(), fog.as_mut()) {
+            f.falloff = base.falloff(height);
         }
     }
-    let dt = time.delta_secs().min(0.1);
-    let (car, vel) = shown_car(&sim.0, &rewind);
+}
+
+/// One frame of a view's camera on car `i`: where it is, its vertical field of view [deg]
+/// and the height its fog is thinned for (`world::FogBase::falloff`) [m].
+fn view_from(
+    st: &mut CamState,
+    sim: &crate::sim::Sim,
+    rewind: &crate::telemetry::Rewind,
+    i: usize,
+    reverse: ReverseView,
+    mouse: Orbiting,
+    dt: f32,
+) -> (Transform, f32, f32) {
+    let (car, vel) = shown_car(sim, rewind, i);
     let car_pos = car.translation;
     let fwd = car.rotation * Vec3::X;
     let flat_fwd = Vec3::new(fwd.x, 0.0, fwd.z).normalize_or(Vec3::X);
     // Where the cameras sit on this car.
-    let cc = sim.0.kind.camera();
+    let cc = sim.cars[i].kind.camera();
 
     // Reversing: from the gear and speed of the car shown, stepped in its own
     // time (sim or replay time), so a replay turns the camera where the drive did.
-    let (drive, car_t) = match rewind.shown() {
+    let (drive, car_t) = match rewind.shown_of(i) {
         Some(v) => (
             Drive {
                 gear: v.ch[crate::rewind::ch::GEAR].round() as i32,
@@ -1004,22 +1280,23 @@ fn update_camera(
             rewind.head.t,
         ),
         None => {
-            let t = sim.0.car.telemetry();
+            let t = sim.cars[i].car.telemetry();
             (
                 Drive {
                     gear: t.gear,
                     speed: t.speed as f32,
                 },
-                sim.0.car.time(),
+                sim.cars[i].car.time(),
             )
         }
     };
     // Re-initialise (no easing) at start and when the shown car jumps: scrubbing, frame
     // steps, entering / leaving replay, a reset, a teleport or another car.
-    let seen = (sim.0.resets, sim.0.car_gen);
-    let jumped = rewind.shown().is_none() && st.seen.is_some_and(|s| s != seen);
+    let seen = (sim.cars[i].resets, sim.cars[i].car_gen);
+    let jumped = rewind.shown_of(i).is_none() && st.seen.is_some_and(|s| s != seen);
     st.seen = Some(seen);
-    let snap = !st.initialised || rewind.snap_camera || jumped;
+    let snap =
+        !st.initialised || (rewind.snap_camera && i == crate::telemetry::RECORDED_CAR) || jumped;
     match st.watch_t {
         Some(t0) if !snap && car_t >= t0 => {
             st.watch.step(drive, (car_t - t0).min(0.1) as f32);
@@ -1027,10 +1304,10 @@ fn update_camera(
         _ => st.watch.settle(drive),
     }
     st.watch_t = Some(car_t);
-    let wall = |p: Vec3| blocked(&sim.0, p, 0.3);
+    let wall = |p: Vec3| blocked(sim, p, 0.3);
     let anchor = car_pos + Vec3::Y * cc.chase_look;
     let on = st.watch.on;
-    st.step_swings(on, snap, dt, || {
+    st.step_swings(on, reverse, snap, dt, || {
         overhead_blocked(&wall, anchor, overhead_spot(car_pos, flat_fwd))
     });
     let (e_turn, e_over) = st.reverse_swing();
@@ -1043,16 +1320,12 @@ fn update_camera(
         st.initialised = true;
     }
 
-    // Orbit controls are live in every mode so switching to orbit keeps the last view.
-    // Mouse over / dragging in the setup drawer does not move the camera, nor does the
-    // mouse at all in a screenshot run (its window may be under the pointer).
-    let mouse = !capture.pointer && offscreen.is_none();
-    if mouse && (buttons.pressed(MouseButton::Left) || buttons.pressed(MouseButton::Right)) {
-        st.orbit_yaw -= motion.delta.x * 0.006;
-        st.orbit_pitch = (st.orbit_pitch + motion.delta.y * 0.004).clamp(-0.05, 1.45);
+    if mouse.turn != Vec2::ZERO {
+        st.orbit_yaw -= mouse.turn.x * 0.006;
+        st.orbit_pitch = (st.orbit_pitch + mouse.turn.y * 0.004).clamp(-0.05, 1.45);
     }
-    if mouse && scroll.delta.y != 0.0 {
-        st.orbit_dist = (st.orbit_dist * (1.0 - scroll.delta.y * 0.08)).clamp(2.5, 60.0);
+    if mouse.zoom != 0.0 {
+        st.orbit_dist = (st.orbit_dist * (1.0 - mouse.zoom * 0.08)).clamp(2.5, 60.0);
     }
 
     if let Some((e, t)) = st.fixed {
@@ -1060,24 +1333,21 @@ fn update_camera(
             crate::origin::to_render(e[0], e[1], e[2]),
             crate::origin::to_render(t[0], t[1], t[2]),
         );
-        *cam = Transform::from_translation(e).looking_at(t, Vec3::Y);
-        if let Projection::Perspective(p) = &mut *proj {
-            p.fov = 62f32.to_radians();
-        }
-        return;
+        return (
+            Transform::from_translation(e).looking_at(t, Vec3::Y),
+            62.0,
+            0.0,
+        );
     }
     if let Some((e, t, fov)) = st.car_eye {
         let up = car.rotation * Vec3::Y;
-        *cam = Transform::from_translation(car.transform_point(e)).looking_at(car.transform_point(t), up);
-        if let Projection::Perspective(p) = &mut *proj {
-            p.fov = fov.to_radians();
-        }
-        return;
+        let (e, t) = (car.transform_point(e), car.transform_point(t));
+        return (Transform::from_translation(e).looking_at(t, up), fov, 0.0);
     }
-    let fov: f32 = match st.mode {
+    let (cam, fov, height) = match st.mode {
         CamMode::Chase => {
-            *cam = chase_view(
-                &mut st,
+            let cam = chase_view(
+                st,
                 car_pos,
                 flat_fwd,
                 vel_h,
@@ -1086,52 +1356,41 @@ fn update_camera(
                 snap,
                 dt,
                 &cc,
-                |p| ground_at(&sim.0, p),
+                |p| ground_at(sim, p),
                 wall,
             );
-            if e_over > 0.0 {
-                if let (Some(base), Ok(mut f)) = (fog_base.as_ref(), fog.single_mut()) {
-                    f.falloff = base.falloff(OVERHEAD_H * e_over);
-                }
-            }
-            62.0
+            (cam, 62.0, OVERHEAD_H * e_over.max(0.0))
         }
         CamMode::Cockpit => {
             // Driver's eyes: the roadster's in the right-hand seat (+Z), inside the helmet
             // (back faces culled); the hatchback's and the city car's in the left-hand seat.
-            let eye = car.transform_point(Vec3::from_array(cc.eye));
-            let look = car.rotation * Quat::from_rotation_z(-0.08);
-            *cam = Transform {
-                translation: eye,
-                rotation: look * Quat::from_rotation_y(-std::f32::consts::FRAC_PI_2),
+            // Reversing, the driver turns to look back (`cockpit_seat`).
+            let (eye, look) = cockpit_seat(&cc, st.looking_back());
+            let cam = Transform {
+                translation: car.transform_point(eye),
+                rotation: car.rotation * look,
                 scale: Vec3::ONE,
             };
-            75.0
+            (cam, 75.0, 0.0)
         }
         CamMode::Orbit => {
             let (y, p, d) = (st.orbit_yaw, st.orbit_pitch, st.orbit_dist);
             let offset = Vec3::new(y.cos() * p.cos(), p.sin(), -y.sin() * p.cos()) * d;
             let target = car_pos + Vec3::Y * 0.5;
             let mut pos = target + offset;
-            pos.y = pos.y.max(ground_at(&sim.0, pos) + 0.25);
+            pos.y = pos.y.max(ground_at(sim, pos) + 0.25);
             // Not inside a hill or a retaining wall: raised or pulled in until the line
             // from the car is clear.
-            let pos = unblocked(&sim.0, target, pos, 1.45);
-            *cam = Transform::from_translation(pos).looking_at(target, Vec3::Y);
-            55.0
+            let pos = unblocked(sim, target, pos, 1.45);
+            let cam = Transform::from_translation(pos).looking_at(target, Vec3::Y);
+            (cam, 55.0, 0.0)
         }
         CamMode::TopDown => {
-            if let (Some(base), Ok(mut f)) = (fog_base.as_ref(), fog.single_mut()) {
-                f.falloff = base.falloff(st.top_height);
-            }
             let pos = car_pos + Vec3::new(0.0, st.top_height, 0.0);
-            *cam = Transform::from_translation(pos).looking_at(car_pos, Vec3::X);
-            50.0
+            let cam = Transform::from_translation(pos).looking_at(car_pos, Vec3::X);
+            (cam, 50.0, st.top_height)
         }
     };
-    if let Projection::Perspective(p) = &mut *proj {
-        p.fov = fov.to_radians();
-    }
     // Keep the chase camera warm while in other modes so switching back is smooth.
     if st.mode != CamMode::Chase {
         st.chase_dir = base_target(flat_fwd, flat_fwd, e_turn);
@@ -1139,6 +1398,7 @@ fn update_camera(
         st.chase_pos =
             car_pos - turn(st.chase_dir, st.turned) * cc.chase_back + Vec3::Y * cc.chase_up;
     }
+    (cam, fov, height)
 }
 
 #[cfg(test)]
@@ -1151,6 +1411,213 @@ mod tests {
         assert!(!overlay_hdr(false, true), "3D view in its own image");
         assert!(!overlay_hdr(true, false), "no sky: as before");
         assert!(!overlay_hdr(false, false));
+    }
+
+    /// `n` views as `fit_view` finds them, each with a HUD rectangle of `size` (small enough
+    /// for every preset's cap), after two frames of it.
+    fn fitted(n: usize, size: UVec2) -> World {
+        use bevy::ecs::system::RunSystemOnce;
+        let mut w = World::new();
+        w.init_resource::<Assets<Image>>();
+        for k in 0..n {
+            let image = w
+                .resource_mut::<Assets<Image>>()
+                .add(Image::new_target_texture(
+                    64,
+                    64,
+                    bevy::render::render_resource::TextureFormat::Rgba8UnormSrgb,
+                    None,
+                ));
+            w.spawn((
+                MainCamera,
+                ViewId(k),
+                Camera::default(),
+                Msaa::Sample4,
+                bevy::camera::RenderTarget::Image(image.clone().into()),
+                SceneView {
+                    image,
+                    direct: None,
+                },
+            ));
+            let viewport = bevy::camera::Viewport {
+                physical_position: UVec2::new(0, k as u32 * size.y),
+                physical_size: size,
+                ..default()
+            };
+            let camera = Camera {
+                viewport: Some(viewport),
+                ..default()
+            };
+            w.spawn((HudCamera, ViewId(k), camera, Msaa::Off));
+            w.spawn((ViewImage, ViewId(k), Node::default()));
+        }
+        w.spawn((bevy_egui::PrimaryEguiContext, Msaa::Off));
+        for _ in 0..2 {
+            w.run_system_once(fit_view).unwrap();
+        }
+        w
+    }
+
+    /// One view within the cap draws straight into the window, in its HUD's rectangle: the
+    /// HUD and egui draw on over it, with its MSAA, and its image is not shown.
+    #[test]
+    fn one_view_draws_into_the_window() {
+        let size = UVec2::new(640, 300);
+        let mut w = fitted(1, size);
+        let (cam, target, view) = w
+            .query::<(&Camera, &bevy::camera::RenderTarget, &SceneView)>()
+            .single(&w)
+            .unwrap();
+        assert!(matches!(target, bevy::camera::RenderTarget::Window(_)));
+        assert_eq!(cam.viewport.as_ref().map(|v| v.physical_size), Some(size));
+        assert_eq!(view.direct, Some(true));
+        let (hud, msaa) = w
+            .query_filtered::<(&Camera, &Msaa), With<HudCamera>>()
+            .single(&w)
+            .unwrap();
+        assert!(matches!(hud.clear_color, ClearColorConfig::None));
+        assert_eq!(*msaa, Msaa::Sample4);
+        let egui = w
+            .query_filtered::<&Msaa, With<bevy_egui::PrimaryEguiContext>>()
+            .single(&w)
+            .unwrap();
+        assert_eq!(*egui, Msaa::Sample4);
+        let node = w
+            .query_filtered::<&Node, With<ViewImage>>()
+            .single(&w)
+            .unwrap();
+        assert_eq!(node.display, Display::None);
+    }
+
+    /// Several views draw each into its own image, whole, at its rectangle's size; the HUDs
+    /// clear, show them, and have no MSAA, as egui.
+    #[test]
+    fn several_views_draw_into_their_own_images() {
+        let size = UVec2::new(640, 180);
+        let mut w = fitted(2, size);
+        let mut seen = Vec::new();
+        for (cam, target, view) in w
+            .query::<(&Camera, &bevy::camera::RenderTarget, &SceneView)>()
+            .iter(&w)
+        {
+            let bevy::camera::RenderTarget::Image(t) = target else {
+                panic!("not into an image");
+            };
+            assert_eq!(t.handle, view.image);
+            assert!(cam.viewport.is_none());
+            assert_eq!(view.direct, Some(false));
+            let image = w.resource::<Assets<Image>>().get(&view.image).unwrap();
+            assert_eq!(image.size(), size);
+            seen.push(view.image.id());
+        }
+        assert!(seen.len() == 2 && seen[0] != seen[1], "{seen:?}");
+        for hud in w.query_filtered::<&Camera, With<HudCamera>>().iter(&w) {
+            assert!(matches!(hud.clear_color, ClearColorConfig::Default));
+        }
+        for msaa in w.query_filtered::<&Msaa, Without<MainCamera>>().iter(&w) {
+            assert_eq!(*msaa, Msaa::Off);
+        }
+        for node in w.query_filtered::<&Node, With<ViewImage>>().iter(&w) {
+            assert_eq!(node.display, Display::Flex);
+        }
+    }
+
+    /// The mouse turns the view it was pressed over until the button is let go, wherever it
+    /// goes; the wheel is the view's under it; over the drawer it moves none.
+    #[test]
+    fn a_drag_stays_with_the_view_it_began_in() {
+        let mut w = World::new();
+        w.insert_resource(Time::<()>::default());
+        w.insert_resource(SimRes(crate::sim::Sim::new()));
+        w.init_resource::<ReverseSetting>();
+        w.init_resource::<ButtonInput<MouseButton>>();
+        w.init_resource::<AccumulatedMouseMotion>();
+        w.init_resource::<AccumulatedMouseScroll>();
+        w.init_resource::<crate::UiCapture>();
+        w.insert_resource(crate::telemetry::Rewind::default());
+        let window = w
+            .spawn((Window::default(), bevy::window::PrimaryWindow))
+            .id();
+        let size = UVec2::new(1280, 720);
+        for k in 0..2 {
+            let r = crate::views::rect(size, 2, k);
+            let camera = Camera {
+                viewport: Some(bevy::camera::Viewport {
+                    physical_position: r.min,
+                    physical_size: r.size(),
+                    ..default()
+                }),
+                ..default()
+            };
+            w.spawn((HudCamera, ViewId(k), camera));
+            w.spawn((
+                MainCamera,
+                ViewId(k),
+                Transform::default(),
+                Projection::default(),
+            ));
+        }
+        let camera = w.register_system(update_camera);
+        // One frame with the pointer at `y`, moved 10 across, the wheel turned by `wheel`:
+        // whether each view turned, and whether it came nearer.
+        let frame = |w: &mut World, y: f64, held: bool, wheel: f32| -> [(bool, bool); 2] {
+            let read = |w: &mut World| {
+                let mut v = [(0.0, 0.0); 2];
+                for (id, st) in w.query::<(&ViewId, &CamState)>().iter(w) {
+                    v[id.0] = (st.orbit_yaw, st.orbit_dist);
+                }
+                v
+            };
+            let was = read(w);
+            w.get_mut::<Window>(window)
+                .unwrap()
+                .set_physical_cursor_position(Some(bevy::math::DVec2::new(600.0, y)));
+            let mut b = w.resource_mut::<ButtonInput<MouseButton>>();
+            if held {
+                b.press(MouseButton::Left);
+            } else {
+                b.release(MouseButton::Left);
+            }
+            w.resource_mut::<AccumulatedMouseMotion>().delta = Vec2::new(10.0, 0.0);
+            w.resource_mut::<AccumulatedMouseScroll>().delta = Vec2::new(0.0, wheel);
+            w.run_system(camera).unwrap();
+            let now = read(w);
+            [0, 1].map(|k| (now[k].0 != was[k].0, now[k].1 != was[k].1))
+        };
+        let (none, turn, zoom) = ((false, false), (true, false), (false, true));
+        let (top, bottom) = (100.0, 600.0);
+        assert_eq!(frame(&mut w, top, false, 0.0), [none, none], "no button");
+        assert_eq!(frame(&mut w, top, true, 0.0), [turn, none]);
+        assert_eq!(frame(&mut w, bottom, true, 0.0), [turn, none], "crossed");
+        assert_eq!(frame(&mut w, bottom, true, 1.0), [turn, zoom], "its wheel");
+        assert_eq!(frame(&mut w, bottom, false, 0.0), [none, none], "let go");
+        assert_eq!(frame(&mut w, bottom, true, 0.0), [none, turn]);
+        assert_eq!(frame(&mut w, top, true, 0.0), [none, turn], "crossed back");
+        w.resource_mut::<crate::UiCapture>().pointer = true;
+        assert_eq!(frame(&mut w, top, true, 1.0), [none, none], "the drawer's");
+    }
+
+    /// The reverse view of a run: the option for this run only, else the saved choice, else
+    /// round; a tool run neither reads nor saves a choice.
+    #[test]
+    fn the_reverse_view_comes_from_the_option_or_the_saved_choice() {
+        let dir = std::env::temp_dir().join(format!("m7-reverse-{}", std::process::id()));
+        let file = dir.join("graphics.json");
+        let read = |a: &[&str], tool: bool| {
+            let a: Vec<String> = a.iter().map(|s| s.to_string()).collect();
+            let r = ReverseSetting::read(&a, tool, &file);
+            (r.view, r.save)
+        };
+        assert_eq!(read(&[], false), (ReverseView::Turn, true), "nothing saved");
+        let saved = ReverseView::Overhead;
+        crate::quality::save_setting(&file, "reverse_view", saved.key());
+        assert_eq!(read(&[], false), (saved, true));
+        assert_eq!(read(&[], true), (ReverseView::Turn, false), "a tool run");
+        let off = ["--reverse-view", "off"];
+        assert_eq!(read(&off, false), (ReverseView::Off, false));
+        assert_eq!(read(&off, true), (ReverseView::Off, false));
+        assert_eq!(read(&[], false), (saved, true), "the option saved nothing");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     fn close(a: Vec3, b: Vec3) -> bool {
@@ -1368,7 +1835,7 @@ mod tests {
                 let check = |st: &mut CamState, to: f32| {
                     let mut view = fwd;
                     for _ in 0..90 {
-                        st.step_swings(to > 0.5, false, dt, || false);
+                        st.step_swings(to > 0.5, ReverseView::Turn, false, dt, || false);
                         let e = st.reverse_swing().0;
                         view = chase_follow(st, car, fwd, Vec3::ZERO, e, dt, &cc, &ground);
                         let p = st.chase_pos;
@@ -1462,6 +1929,7 @@ mod tests {
     /// `secs` of frames reversing (`on`) or not, `check` seeing every frame's camera.
     fn drive_frames(
         st: &mut CamState,
+        how: ReverseView,
         cc: &crate::cars::CarCamera,
         wall: &impl Fn(Vec3) -> bool,
         on: bool,
@@ -1471,7 +1939,7 @@ mod tests {
         let (car, fwd, dt) = (Vec3::ZERO, Vec3::X, 1.0 / 60.0);
         let anchor = car + Vec3::Y * cc.chase_look;
         for _ in 0..(secs * 60.0) as usize {
-            st.step_swings(on, false, dt, || {
+            st.step_swings(on, how, false, dt, || {
                 overhead_blocked(wall, anchor, overhead_spot(car, fwd))
             });
             let (e_turn, e_over) = st.reverse_swing();
@@ -1492,11 +1960,182 @@ mod tests {
         }
     }
 
-    fn settled(cc: &crate::cars::CarCamera, view: ReverseView) -> CamState {
-        let mut st = CamState {
-            reverse_view: view,
-            ..Default::default()
+    /// Every car's cockpit camera: facing forwards it is where it always was; looking back
+    /// the view has turned by about the sum of the body's three turns towards the middle
+    /// of the car (the roadster's driver, on the right, to the left; the others to the
+    /// right), under level as before, the head a little tilted towards the middle, the
+    /// eyes back and nearer the middle on the arcs the body makes; on the way the eyes
+    /// lead, the trunk comes last, and nothing jolts.
+    #[test]
+    fn the_cockpit_looks_back_over_the_inside_shoulder_in_every_car() {
+        for kind in crate::cars::CarKind::ALL {
+            let cc = kind.camera();
+            let lb = cc.look_back;
+            let sum = lb.trunk_deg + lb.neck_deg + lb.eyes_deg;
+            assert!((120.0..=170.0).contains(&sum), "{kind:?}: {lb:?}");
+            let seat = Vec3::from_array(cc.eye);
+            let (eye, look) = cockpit_seat(&cc, 0.0);
+            assert!(close(eye, seat), "{kind:?}: {eye:?}");
+            let was = Quat::from_rotation_z(-0.08)
+                * Quat::from_rotation_y(-std::f32::consts::FRAC_PI_2);
+            assert!(look.angle_between(was) < 1e-4, "{kind:?}");
+
+            let (eye, look) = cockpit_seat(&cc, 1.0);
+            let dir = look * Vec3::NEG_Z;
+            let side = if kind == crate::cars::CarKind::Roadster { -1.0 } else { 1.0 };
+            assert_eq!(cc.look_back_side(), side, "{kind:?}");
+            assert_eq!(seat.z.signum(), -side, "{kind:?}: turns away from its door");
+            let yaw = (side * dir.z).atan2(dir.x).to_degrees();
+            assert!((yaw - sum).abs() < 8.0, "{kind:?}: the view turned {yaw} of {sum}");
+            assert!((dir.y + 0.08f32.sin()).abs() < 1e-5, "{kind:?}: {dir:?}");
+            // The tilt: how far the line through the eyes is off level, its end on the
+            // middle's side down. A little, and to that side.
+            let tilt = (side * (look * Vec3::X).y).asin().to_degrees();
+            assert!((2.0..=9.0).contains(&tilt), "{kind:?}: tilted {tilt}");
+            // The eyes go back and towards the middle, never past it, stay inside the
+            // car's width, and neither rise nor sink by more than a few centimetres.
+            let moved = eye - seat;
+            assert!(moved.x < -0.05 && moved.x > -0.30, "{kind:?}: {moved:?}");
+            assert!(side * moved.z > 0.08 && side * moved.z < 0.30, "{kind:?}: {moved:?}");
+            assert!(moved.y.abs() < 0.06, "{kind:?}: {moved:?}");
+            assert_eq!(eye.z.signum(), seat.z.signum(), "{kind:?}: {eye:?}");
+            if kind == crate::cars::CarKind::Saloon {
+                println!("the seated driver looking back: view {yaw:.1} deg, tilt {tilt:.1} deg, eyes moved {moved:?}");
+            }
+
+            // A third of the way: the eyes have all but done their turn, the head is
+            // under way, the trunk has barely begun (the eye point has hardly moved).
+            let (at, third) = cockpit_seat(&cc, 0.33);
+            let d = third * Vec3::NEG_Z;
+            let yaw_then = (side * d.z).atan2(d.x).to_degrees();
+            assert!(yaw_then > lb.eyes_deg && yaw_then < 0.6 * sum, "{kind:?}: {yaw_then}");
+            assert!((at - seat).length() < 0.4 * moved.length(), "{kind:?}");
+            // No jolt at either end, and never faster than an unhurried turn of the
+            // head: under 250 deg/s at 60 frames a second over `LOOK_S`.
+            let dir = |t: f32| cockpit_seat(&cc, t).1 * Vec3::NEG_Z;
+            let step = 1.0 / (60.0 * LOOK_S);
+            let turn = |t: f32| dir(t).angle_between(dir(t + step)).to_degrees() * 60.0;
+            assert!(turn(0.0) < 1.0 && turn(1.0 - step) < 1.0, "{kind:?}");
+            let fastest = (0..(60.0 * LOOK_S) as usize).map(|k| turn(k as f32 * step)).fold(0.0, f32::max);
+            assert!(fastest < 250.0, "{kind:?}: {fastest} deg/s");
+            // The eye point moves without a jump too: under 0.6 m/s.
+            let at = |t: f32| cockpit_seat(&cc, t).0;
+            let quickest = (0..(60.0 * LOOK_S) as usize)
+                .map(|k| (at(k as f32 * step + step) - at(k as f32 * step)).length() * 60.0)
+                .fold(0.0, f32::max);
+            assert!(quickest < 0.6, "{kind:?}: {quickest} m/s");
+        }
+    }
+
+    /// A shift into and out of reverse, a frame at a time: nothing for the watch's delay,
+    /// then the head turns over `LOOK_S` without a jump, stays, and returns the same way
+    /// after a forward gear; a quick shift through R does nothing; a change in mid-turn
+    /// goes back from where it is.
+    #[test]
+    fn the_cockpit_turns_and_returns_with_the_gear() {
+        let dt = 1.0 / 60.0;
+        let how = ReverseView::Turn;
+        // `secs` in `gear` at a standstill; the turn after every frame.
+        let frames = |st: &mut CamState, gear: i32, secs: f32| -> Vec<f32> {
+            (0..(secs * 60.0).round() as usize)
+                .map(|_| {
+                    let on = st.watch.step(drive(gear, 0.0), dt);
+                    st.step_swings(on, how, false, dt, || false);
+                    st.looking_back()
+                })
+                .collect()
         };
+        let smooth = |v: &[f32]| v.windows(2).all(|w| (w[1] - w[0]).abs() < 0.05);
+        let mut st = CamState::default();
+        // A quick shift through R: nothing.
+        assert!(frames(&mut st, -1, 0.2).iter().all(|&e| e == 0.0));
+        assert!(frames(&mut st, 1, 1.0).iter().all(|&e| e == 0.0));
+        // R held: still facing forwards within the delay, turned after it and the swing.
+        assert!(frames(&mut st, -1, TURN_AFTER - 0.05).iter().all(|&e| e == 0.0));
+        let turning = frames(&mut st, -1, 0.05 + LOOK_S + 0.05);
+        assert!(smooth(&turning) && turning.windows(2).all(|w| w[1] >= w[0]));
+        assert_eq!(*turning.last().unwrap(), 1.0);
+        let half = turning[(0.05 * 60.0) as usize + (LOOK_S * 30.0) as usize];
+        assert!((0.3..0.7).contains(&half), "half way through the swing: {half}");
+        // Neutral: stays looking back.
+        assert!(frames(&mut st, 0, 1.0).iter().all(|&e| e == 1.0));
+        // First: back after the delay, the same way.
+        assert!(frames(&mut st, 1, TURN_AFTER - 0.05).iter().all(|&e| e == 1.0));
+        let back = frames(&mut st, 1, 0.05 + 0.5 * LOOK_S);
+        assert!(smooth(&back) && back.windows(2).all(|w| w[1] <= w[0]));
+        let part = *back.last().unwrap();
+        assert!((0.3..0.7).contains(&part), "{part}");
+        // R again in mid-turn: on from where it is, after the delay.
+        let again = frames(&mut st, -1, TURN_AFTER + LOOK_S);
+        assert!(smooth(&again));
+        assert!(again[0] < part && *again.last().unwrap() == 1.0, "{again:?}");
+    }
+
+    /// The reverse view's setting governs the cockpit too: `Off` leaves it facing forwards,
+    /// the others turn it (overhead has no meaning from inside), a change of the setting
+    /// eases, and a jump of the car (a reset, a scrub) puts it there at once.
+    #[test]
+    fn the_cockpit_follows_the_reverse_setting_and_snaps_with_the_car() {
+        let dt = 1.0 / 60.0;
+        let run = |st: &mut CamState, on: bool, how: ReverseView, secs: f32| {
+            for _ in 0..(secs * 60.0) as usize {
+                st.step_swings(on, how, false, dt, || false);
+            }
+            st.looking_back()
+        };
+        for (how, to) in [
+            (ReverseView::Turn, 1.0),
+            (ReverseView::Overhead, 1.0),
+            (ReverseView::Off, 0.0),
+        ] {
+            let mut st = CamState::default();
+            assert_eq!(run(&mut st, true, how, 2.0), to, "{how:?}");
+            assert_eq!(run(&mut st, false, how, 2.0), 0.0, "{how:?}");
+        }
+        let mut st = CamState::default();
+        run(&mut st, true, ReverseView::Turn, 2.0);
+        let e = run(&mut st, true, ReverseView::Off, 0.5 * LOOK_S);
+        assert!(e > 0.0 && e < 1.0, "switched off while reversing: eases, {e}");
+        let mut st = CamState::default();
+        st.step_swings(true, ReverseView::Turn, true, dt, || false);
+        assert_eq!(st.looking_back(), 1.0);
+        st.step_swings(false, ReverseView::Turn, true, dt, || false);
+        assert_eq!(st.looking_back(), 0.0);
+    }
+
+    /// The view's camera in the cockpit of the car it follows: at the car's eye point
+    /// facing forwards, and turned by `cockpit_seat` in the car's own frame when the view
+    /// is looking back.
+    #[test]
+    fn a_view_in_the_cockpit_draws_the_look_back() {
+        let sim = crate::sim::Sim::new();
+        let rewind = crate::telemetry::Rewind::default();
+        let cc = sim.cars[0].kind.camera();
+        let mut st = CamState {
+            mode: CamMode::Cockpit,
+            ..default()
+        };
+        let frame = |st: &mut CamState| {
+            view_from(st, &sim, &rewind, 0, ReverseView::Turn, Orbiting::default(), 1.0 / 60.0).0
+        };
+        let (car, _) = shown_car(&sim, &rewind, 0);
+        let at = frame(&mut st);
+        let (eye, look) = cockpit_seat(&cc, 0.0);
+        assert!(close(at.translation, car.transform_point(eye)));
+        assert!(at.rotation.angle_between(car.rotation * look) < 1e-3);
+        // Looking back (the watch on and the turn done: one frame does not undo either).
+        st.watch.on = true;
+        st.look_back = 1.0;
+        let at = frame(&mut st);
+        let (eye, look) = cockpit_seat(&cc, 1.0);
+        assert!(close(at.translation, car.transform_point(eye)));
+        assert!(at.rotation.angle_between(car.rotation * look) < 1e-3);
+        let back = at.rotation * Vec3::NEG_Z;
+        assert!(back.dot(car.rotation * Vec3::X) < -0.8, "{back:?}");
+    }
+
+    fn settled(cc: &crate::cars::CarCamera) -> CamState {
+        let mut st = CamState::default();
         st.chase_dir = Vec3::X;
         st.chase_pos = -Vec3::X * cc.chase_back + Vec3::Y * cc.chase_up;
         st
@@ -1520,8 +2159,16 @@ mod tests {
                 let inside = |p: Vec3| {
                     right.is_some_and(|z: f32| p.z > z) || left.is_some_and(|z: f32| p.z < -z)
                 };
-                let mut st = settled(&cc, ReverseView::Turn);
-                drive_frames(&mut st, &cc, &wall, false, 0.5, |_, _| {});
+                let mut st = settled(&cc);
+                drive_frames(
+                    &mut st,
+                    ReverseView::Turn,
+                    &cc,
+                    &wall,
+                    false,
+                    0.5,
+                    |_, _| {},
+                );
                 let widest = std::cell::Cell::new(0f32);
                 let look = |st: &CamState, p: Vec3| {
                     assert!(
@@ -1534,7 +2181,7 @@ mod tests {
                         }
                     }
                 };
-                drive_frames(&mut st, &cc, &wall, true, 1.5, look);
+                drive_frames(&mut st, ReverseView::Turn, &cc, &wall, true, 1.5, look);
                 let widest = widest.get();
                 assert_eq!(st.reverse_swing().0, 1.0);
                 // One wall: round the other side, at the full distance.
@@ -1544,7 +2191,7 @@ mod tests {
                 if right.is_none() {
                     assert!(widest > 0.9 * cc.chase_back, "{kind:?}: {widest}");
                 }
-                drive_frames(&mut st, &cc, &wall, false, 1.5, look);
+                drive_frames(&mut st, ReverseView::Turn, &cc, &wall, false, 1.5, look);
                 assert_eq!(st.reverse_swing().0, 0.0);
             }
         }
@@ -1560,19 +2207,35 @@ mod tests {
             let cc = kind.camera();
             for face in [-2.0f32, -4.5] {
                 let wall = move |p: Vec3| p.y < pad || p.x < face + pad;
-                let mut st = settled(&cc, ReverseView::Overhead);
-                drive_frames(&mut st, &cc, &wall, false, 1.0, |_, _| {});
+                let mut st = settled(&cc);
+                drive_frames(
+                    &mut st,
+                    ReverseView::Overhead,
+                    &cc,
+                    &wall,
+                    false,
+                    1.0,
+                    |_, _| {},
+                );
                 let check = |_: &CamState, p: Vec3| {
                     assert!(p.x > face, "{kind:?} face {face}: inside at {p:?}");
                 };
-                drive_frames(&mut st, &cc, &wall, true, 1.5, check);
+                drive_frames(&mut st, ReverseView::Overhead, &cc, &wall, true, 1.5, check);
                 let (t, o) = st.reverse_swing();
                 if face > -OVERHEAD_BEHIND {
                     assert!(t == 1.0 && o == 0.0, "{kind:?}: no fallback ({t}, {o})");
                 } else {
                     assert!(t == 0.0 && o == 1.0, "{kind:?}: ({t}, {o})");
                 }
-                drive_frames(&mut st, &cc, &wall, false, 1.5, check);
+                drive_frames(
+                    &mut st,
+                    ReverseView::Overhead,
+                    &cc,
+                    &wall,
+                    false,
+                    1.5,
+                    check,
+                );
                 assert_eq!(st.reverse_swing(), (0.0, 0.0));
             }
         }
@@ -1583,16 +2246,23 @@ mod tests {
     fn changing_the_option_while_reversing_eases() {
         let cc = crate::cars::CarKind::ALL[0].camera();
         let open = |p: Vec3| p.y < 0.3;
-        let mut st = settled(&cc, ReverseView::Turn);
-        drive_frames(&mut st, &cc, &open, true, 1.5, |_, _| {});
-        st.reverse_view = ReverseView::Overhead;
+        let mut st = settled(&cc);
+        drive_frames(&mut st, ReverseView::Turn, &cc, &open, true, 1.5, |_, _| {});
         let mut last: Option<Vec3> = None;
-        drive_frames(&mut st, &cc, &open, true, 1.5, |_, p| {
-            if let Some(q) = last {
-                assert!((p - q).length() < 1.0, "jump {q:?} -> {p:?}");
-            }
-            last = Some(p);
-        });
+        drive_frames(
+            &mut st,
+            ReverseView::Overhead,
+            &cc,
+            &open,
+            true,
+            1.5,
+            |_, p| {
+                if let Some(q) = last {
+                    assert!((p - q).length() < 1.0, "jump {q:?} -> {p:?}");
+                }
+                last = Some(p);
+            },
+        );
         assert_eq!(st.reverse_swing(), (0.0, 1.0));
     }
 
@@ -1614,8 +2284,16 @@ mod tests {
                         let mut st = if fresh {
                             CamState::default()
                         } else {
-                            let mut st = settled(&cc, ReverseView::Turn);
-                            drive_frames(&mut st, &cc, &|p: Vec3| p.y < pad, false, 1.0, |_, _| {});
+                            let mut st = settled(&cc);
+                            drive_frames(
+                                &mut st,
+                                ReverseView::Turn,
+                                &cc,
+                                &|p: Vec3| p.y < pad,
+                                false,
+                                1.0,
+                                |_, _| {},
+                            );
                             st
                         };
                         let (car, fwd) = (Vec3::ZERO, Vec3::X);

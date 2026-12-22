@@ -23,9 +23,12 @@ use bevy::prelude::*;
 use m7_scene::s2cell;
 use m7_scene::SceneTerrain;
 
-/// A place farther than this from the world frame's point is not jumped to [m]: the
-/// frame's metres and the drawn 32-bit positions are good to about 16 km from it (the
-/// world scene's design, 5.2 and 14).
+/// A place farther than this from an area's frame's point is not jumped to in a world of
+/// format v10 (each area in a frame of its own) [m]: the frame's metres and the drawn
+/// 32-bit positions are good to about 16 km from it (the world scene's design, 5.2 and
+/// 14). A folder of scene bricks reaches as far as its bricks, anywhere in its level-5
+/// cell (`world_store::AreaFrame::holds`): their pictures are drawn relative to each
+/// brick (`meshes::with_origin`).
 pub const FRAME_REACH: f64 = 16_000.0;
 /// The car goes onto the nearest road no farther than this from the place [m]: the tiles
 /// within it are read before the road is chosen. Inside the store's own reach round the
@@ -58,7 +61,7 @@ pub const END_CLEAR: f64 = 8.0;
 /// (`m7_scene::format::RoadPiece`).
 #[derive(Clone, Copy, Debug)]
 pub struct Whole {
-    /// The area's route (its road 0).
+    /// The scene's route (a road of kind `Main`).
     pub route: bool,
     /// Which of the piece's ends are cuts, not the road's ends (`format::cut`).
     pub cut: u8,
@@ -158,7 +161,7 @@ pub fn start(sim: &mut crate::sim::Sim, latlon: [f64; 2]) -> Result<[f64; 2], St
     };
     let Some((area, _)) = area_for(&areas, latlon) else {
         return Err(format!(
-            "that place is in no area of the world: beyond what one area reaches ({:.0} km from its middle)",
+            "that place is in no area of the world: no ground of the world there (an area of format v10 reaches {:.0} km from its middle)",
             FRAME_REACH / 1000.0
         ));
     };
@@ -168,23 +171,18 @@ pub fn start(sim: &mut crate::sim::Sim, latlon: [f64; 2]) -> Result<[f64; 2], St
         info!("scene: {} ({area})", SceneId::World.label());
     }
     let w = sim.world.clone().ok_or("the world scene is not open")?;
-    let p = w
-        .frame
-        .local_of(s2cell::xyz_of_latlon(latlon[0], latlon[1]));
-    let far = p[0].hypot(p[1]);
-    if !far.is_finite() || far > FRAME_REACH {
-        return Err(format!(
-            "that place is {:.0} km from this area's middle: beyond what one area reaches ({:.0} km)",
-            far / 1000.0,
-            FRAME_REACH / 1000.0
-        ));
-    }
-    sim.set_start(&at_words(p, 0.0))?;
+    let Some(p) = w.areas.iter().find(|a| a.name == w.area).and_then(|a| a.holds(s2cell::xyz_of_latlon(latlon[0], latlon[1]))) else {
+        return Err(format!("that place is not in this area's ground ({})", w.area));
+    };
+    sim.set_start(0, &at_words(p, 0.0))?;
     Ok(p)
 }
 
-/// The area a place is in: of the world's areas, the one whose frame's point is nearest,
-/// if the place is within [`FRAME_REACH`] of it; with the place in that frame's metres.
+/// The area a place is in: of the world's areas that hold it
+/// (`world_store::AreaFrame::holds`: a folder of scene bricks where its bricks lie, an
+/// area of format v10 within [`FRAME_REACH`] of its frame's point), a folder of scene
+/// bricks first, else the area whose frame's point is nearest; with the place in that
+/// frame's metres.
 pub fn area_for(
     areas: &[crate::world_store::AreaFrame],
     latlon: [f64; 2],
@@ -192,12 +190,9 @@ pub fn area_for(
     let xyz = s2cell::xyz_of_latlon(latlon[0], latlon[1]);
     areas
         .iter()
-        .map(|a| (a.name.clone(), a.frame.local_of(xyz), a.frame.xyz(0.0, 0.0)))
-        // (on the frame's side of the earth: the frame's plane meets the line through the
-        // other side too)
-        .filter(|(_, p, o)| xyz[0] * o[0] + xyz[1] * o[1] + xyz[2] * o[2] > 0.0 && p[0].hypot(p[1]) <= FRAME_REACH)
+        .filter_map(|a| a.holds(xyz).map(|p| (a.name.clone(), p, a.bricks.is_none())))
+        .min_by(|a, b| (a.2, a.1[0].hypot(a.1[1])).partial_cmp(&(b.2, b.1[0].hypot(b.1[1]))).unwrap_or(std::cmp::Ordering::Equal))
         .map(|(n, p, _)| (n, p))
-        .min_by(|a, b| a.1[0].hypot(a.1[1]).total_cmp(&b.1[0].hypot(b.1[1])))
 }
 
 /// Ask for a jump: [`start`], and the second half left for [`land`].
@@ -225,7 +220,7 @@ pub fn landing(w: &crate::world_store::World, p: [f64; 2]) -> Option<Landing> {
         let Some(t) = w.tile(c) else { continue };
         let whole = |ri: usize| {
             t.scene.world.roads.get(ri).map(|r| Whole {
-                route: r.id == 0,
+                route: t.scene.roads[ri].kind == m7_scene::format::RoadKind::Main,
                 cut: r.cut,
                 s0: r.s0,
                 s1: r.s1,
@@ -291,8 +286,8 @@ pub fn land(
             warn!("globe: {m}");
             globe.said = Some(m.into());
             globe.shot = None;
-            sim.start_at = None;
-            sim.reset_to_start();
+            sim.cars[0].start_at = None;
+            sim.reset_to_start(0);
         }
         return;
     }
@@ -301,8 +296,8 @@ pub fn land(
         Some((q, yaw, level, far)) => {
             // The start for this run (the restart key), then the car on the road's own
             // level (a deck, a tunnel's floor).
-            let _ = sim.set_start(&at_words(q, yaw));
-            sim.teleport_level(q, yaw, level);
+            let _ = sim.set_start(0, &at_words(q, yaw));
+            sim.teleport_level(0, q, yaw, level);
             info!(
                 "globe: landed on the road {far:.0} m from the place, at ({:.1}, {:.1}), {:.1} s after the jump ({} tiles in memory)",
                 q[0],
@@ -314,13 +309,13 @@ pub fn land(
         }
         None => {
             // (no road, and no ground there either: out at sea)
-            if let Err(e) = sim.set_start(&at_words(p, 0.0)) {
+            if let Err(e) = sim.set_start(0, &at_words(p, 0.0)) {
                 let m = format!("{e}: the car is back at the area's start");
                 warn!("globe: {m}");
                 globe.said = Some(m);
                 globe.shot = None;
-                sim.start_at = None;
-                sim.reset_to_start();
+                sim.cars[0].start_at = None;
+                sim.reset_to_start(0);
                 return;
             }
             info!(
@@ -351,9 +346,9 @@ mod tests {
         use crate::world_store::AreaFrame;
         let frame = |lat: f64, lon: f64| m7_scene::s2frame::S2Frame::of(&m7_scene::geo::Tangent::new(lat, lon));
         let areas = [
-            AreaFrame { name: "tusa-cefalu".into(), frame: frame(38.02, 14.137) },
-            AreaFrame { name: "etna".into(), frame: frame(37.7, 15.0) },
-            AreaFrame { name: "busa".into(), frame: frame(45.885, 10.842) },
+            AreaFrame { name: "tusa-cefalu".into(), frame: frame(38.02, 14.137), bricks: None },
+            AreaFrame { name: "etna".into(), frame: frame(37.7, 15.0), bricks: None },
+            AreaFrame { name: "busa".into(), frame: frame(45.885, 10.842), bricks: None },
         ];
         let (a, p) = area_for(&areas, [38.03, 14.2]).unwrap();
         assert_eq!(a, "tusa-cefalu");

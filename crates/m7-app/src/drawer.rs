@@ -2,7 +2,7 @@
 //! driver sees and tunes every parameter of the tunables registry, grouped in tabs, plus an
 //! Engine / Setups tab, the Controller tab (wheel, pedals, curves) and the Keyboard tab
 //! (key bindings, `keymap`). Changes go through the same single apply path as the MCP control
-//! channel (`control::apply_changes` -> `Sim::apply_params`).
+//! channel (`control::apply_changes` -> `SimCar::apply_params`).
 //!
 //! The non-visual part (`DrawerModel`: step/format helpers, pending/debounced rebuild
 //! changes, external-change flashes, setup commands) is plain Rust and unit-tested on a
@@ -208,7 +208,7 @@ pub struct DrawerModel {
     pub setups_dir: PathBuf,
     /// The Keyboard tab's key capture.
     pub kb: KeyEdit,
-    /// The car the rows were last seen on (`Sim::car_gen`): a new car is not an outside
+    /// The car the rows were last seen on (`SimCar::car_gen`): a new car is not an outside
     /// change, and has its own setups.
     car_gen: u32,
     /// That car (whose setups are listed).
@@ -385,9 +385,9 @@ impl Default for DrawerModel {
 impl DrawerModel {
     /// Every entry's value on the driven car (another car's own: 0).
     fn current(sim: &Sim) -> Vec<f64> {
-        let p = sim.car.params();
+        let p = sim.cars[0].car.params();
         (0..tuning::all().len())
-            .map(|i| tuning::value_on(i, sim.kind, p))
+            .map(|i| tuning::value_on(i, sim.cars[0].kind, p))
             .collect()
     }
 
@@ -395,7 +395,7 @@ impl DrawerModel {
     pub fn shown(&self, sim: &Sim, idx: usize) -> f64 {
         match self.pending {
             Some(p) if p.idx == idx => p.value,
-            _ => (tuning::all()[idx].get)(sim.car.params()),
+            _ => (tuning::all()[idx].get)(sim.cars[0].car.params()),
         }
     }
 
@@ -412,7 +412,7 @@ impl DrawerModel {
     /// error is shown.
     pub fn commit(&mut self, sim: &mut Sim, idx: usize, value: f64, now: f64) -> bool {
         let t = &tuning::all()[idx];
-        let cur = (t.get)(sim.car.params());
+        let cur = (t.get)(sim.cars[0].car.params());
         if (cur - value).abs() <= 1e-12 * cur.abs().max(1.0) {
             return true;
         }
@@ -465,15 +465,17 @@ impl DrawerModel {
     /// Once per frame: apply a held change when the pointer is up or it has rested for
     /// `DEBOUNCE`; flash rows changed from outside (MCP, E key, reset).
     pub fn update(&mut self, sim: &mut Sim, now: f64, pointer_down: bool) {
-        if self.car_gen != sim.car_gen {
+        if self.car_gen != sim.cars[0].car_gen {
             // Another car: nothing held over, its own rows and setups.
-            self.car_gen = sim.car_gen;
-            self.kind = sim.kind;
+            self.car_gen = sim.cars[0].car_gen;
+            self.kind = sim.cars[0].kind;
             self.pending = None;
             self.seen = Self::current(sim);
             self.setups_loaded = false;
             if let Tab::Group(g) = self.tab {
-                if !tuning::for_car(sim.kind, sim.car.params()).any(|(_, t)| t.group == g) {
+                if !tuning::for_car(sim.cars[0].kind, sim.cars[0].car.params())
+                    .any(|(_, t)| t.group == g)
+                {
                     self.tab = Tab::Setups;
                 }
             }
@@ -539,7 +541,7 @@ impl DrawerModel {
     /// car stands where the old one was; the choice is saved unless `persist` is off (tool
     /// runs).
     pub fn choose_car(&mut self, sim: &mut Sim, kind: CarKind, persist: bool, now: f64) {
-        if sim.kind == kind {
+        if sim.cars[0].kind == kind {
             return;
         }
         let saved = crate::input::choose_car(sim, kind, persist);
@@ -624,15 +626,15 @@ pub(crate) fn drawer_ui(
     mut wheel: ResMut<WheelState>,
     mut ffb: ResMut<crate::ffb::FfbRes>,
     mut gfx: ResMut<crate::quality::Graphics>,
-    mut cam: ResMut<crate::camera::CamState>,
+    mut reverse: ResMut<crate::camera::ReverseSetting>,
     // Read-only inputs go in as one group: a system takes at most 16 inputs.
     (flags, choice, touch): (
         Res<crate::UiFlags>,
         Res<crate::cars::CarChoice>,
         Res<crate::touch_view::TouchMode>,
     ),
-    (mut sky_clock, place): (
-        Option<ResMut<crate::sky_clock::SkyClock>>,
+    (sky_clock, place): (
+        Option<Res<crate::sky_clock::SkyClock>>,
         Option<Res<crate::sky::Place>>,
     ),
     mut runs: Option<ResMut<crate::course_run::Runs>>,
@@ -706,8 +708,8 @@ pub(crate) fn drawer_ui(
                             &mut wheel,
                             &mut ffb,
                             &mut gfx,
-                            sky_clock.as_deref_mut().zip(place.as_deref()),
-                            &mut cam,
+                            sky_clock.as_deref().zip(place.as_deref()),
+                            &mut reverse,
                             choice.persist,
                             now,
                             &mut toasts,
@@ -771,15 +773,15 @@ fn drawer_contents(
     wheel: &mut WheelState,
     ffb: &mut crate::ffb::FfbRes,
     gfx: &mut crate::quality::Graphics,
-    sky: Option<(&mut crate::sky_clock::SkyClock, &crate::sky::Place)>,
-    cam: &mut crate::camera::CamState,
+    sky: Option<(&crate::sky_clock::SkyClock, &crate::sky::Place)>,
+    reverse: &mut crate::camera::ReverseSetting,
     persist_car: bool,
     now: f64,
     toasts: &mut Vec<String>,
     runs: Option<&mut crate::course_run::Runs>,
     tuning: (&[String], bool, &mut bool),
 ) {
-    let def = control::defaults(sim.kind, sim.car.params());
+    let def = control::defaults(sim.cars[0].kind, sim.cars[0].car.params());
     // Header.
     ui.horizontal(|ui| {
         ui.label(
@@ -788,14 +790,14 @@ fn drawer_contents(
                 .color(YELLOW)
                 .strong(),
         );
-        let changed = tuning::for_car(sim.kind, sim.car.params())
-            .filter(|(_, t)| control::differs(t, sim.car.params(), def.of(t)))
+        let changed = tuning::for_car(sim.cars[0].kind, sim.cars[0].car.params())
+            .filter(|(_, t)| control::differs(t, sim.cars[0].car.params(), def.of(t)))
             .count();
         ui.label(
             egui::RichText::new(format!(
                 "{}  |  {}  |  {} changed",
-                sim.kind.label(),
-                sim.car.params().engine.name,
+                sim.cars[0].kind.label(),
+                sim.cars[0].car.params().engine.name,
                 changed
             ))
             .color(DIM)
@@ -815,14 +817,18 @@ fn drawer_contents(
             // (A tab with nothing this car has is left out: the hatchback 4x4's open
             // differentials have no settings.)
             if let Tab::Group(g) = tab {
-                if !tuning::for_car(sim.kind, sim.car.params()).any(|(_, t)| t.group == g) {
+                if !tuning::for_car(sim.cars[0].kind, sim.cars[0].car.params())
+                    .any(|(_, t)| t.group == g)
+                {
                     continue;
                 }
             }
             let changed = match tab {
-                Tab::Group(g) => tuning::for_car(sim.kind, sim.car.params()).any(|(_, t)| {
-                    t.group == g && control::differs(t, sim.car.params(), def.of(t))
-                }),
+                Tab::Group(g) => {
+                    tuning::for_car(sim.cars[0].kind, sim.cars[0].car.params()).any(|(_, t)| {
+                        t.group == g && control::differs(t, sim.cars[0].car.params(), def.of(t))
+                    })
+                }
                 Tab::Setups | Tab::Controller | Tab::Records => false,
                 Tab::Keyboard => !wheel.keys.is_default(),
             };
@@ -852,7 +858,9 @@ fn drawer_contents(
                 .max_height(body_h)
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
-                    for (idx, t) in tuning::for_car(sim.kind, &sim.car.params().clone()) {
+                    for (idx, t) in
+                        tuning::for_car(sim.cars[0].kind, &sim.cars[0].car.params().clone())
+                    {
                         if t.group == g {
                             row(ui, model, sim, idx, t, def.of(t), now);
                         }
@@ -875,7 +883,7 @@ fn drawer_contents(
                         sky_row(ui, clock, place);
                         ui.add_space(6.0);
                     }
-                    reverse_view_row(ui, cam);
+                    reverse_view_row(ui, reverse);
                     ui.add_space(6.0);
                     setups_tab(ui, model, sim, now, toasts);
                 });
@@ -958,7 +966,7 @@ fn row(
     now: f64,
 ) {
     let def = (t.get)(defaults);
-    let range = tuning::range(t, sim.kind);
+    let range = tuning::range(t, sim.cars[0].kind);
     let mut v = model.shown(sim, idx);
     let changed = (v - def).abs() > 1e-9 * def.abs().max(1.0);
     let flash = ((model.flash_until[idx] - now) / FLASH_SECS).clamp(0.0, 1.0) as f32;
@@ -1061,7 +1069,7 @@ fn car_row(ui: &mut egui::Ui, model: &mut DrawerModel, sim: &mut Sim, persist: b
     ui.horizontal(|ui| {
         for k in CarKind::ALL {
             if ui
-                .selectable_label(sim.kind == k, k.label())
+                .selectable_label(sim.cars[0].kind == k, k.label())
                 .on_hover_text("drive this car (where this one stands; saved for the next run)")
                 .clicked()
             {
@@ -1069,15 +1077,15 @@ fn car_row(ui: &mut egui::Ui, model: &mut DrawerModel, sim: &mut Sim, persist: b
             }
         }
     });
-    if sim.kind.has_transfer() {
+    if sim.cars[0].kind.has_transfer() {
         ui.horizontal(|ui| {
             ui.label(egui::RichText::new("4x4 lever").size(12.0));
-            let on = sim.car.transfer_engaged();
+            let on = sim.cars[0].car.transfer_engaged();
             if ui.selectable_label(!on, "out (front drive)").clicked() && on {
-                sim.toggle_transfer();
+                sim.cars[0].toggle_transfer();
             }
             if ui.selectable_label(on, "in (four-wheel drive)").clicked() && !on {
-                sim.toggle_transfer();
+                sim.cars[0].toggle_transfer();
             }
         });
     }
@@ -1085,11 +1093,11 @@ fn car_row(ui: &mut egui::Ui, model: &mut DrawerModel, sim: &mut Sim, persist: b
     // paint and sunroof; the cup hatchback's tyres, engine and livery), one row each.
     // Saved with the car chosen.
     let mut changed = false;
-    for (i, o) in sim.kind.def().options.iter().enumerate() {
+    for (i, o) in sim.cars[0].kind.def().options.iter().enumerate() {
         let row = |ui: &mut egui::Ui| {
             ui.label(egui::RichText::new(o.label).size(12.0));
-            let cur = crate::cars::options::current(sim, i);
-            for (j, (label, hover)) in crate::cars::options::choices(sim, i)
+            let cur = crate::cars::options::current(&sim.cars[0], i);
+            for (j, (label, hover)) in crate::cars::options::choices(&sim.cars[0], i)
                 .into_iter()
                 .enumerate()
             {
@@ -1099,7 +1107,7 @@ fn car_row(ui: &mut egui::Ui, model: &mut DrawerModel, sim: &mut Sim, persist: b
                     None => r,
                 };
                 if r.clicked() && cur != Some(j) {
-                    match crate::cars::options::choose(sim, i, j) {
+                    match crate::cars::options::choose(&mut sim.cars[0], i, j) {
                         Ok(save) => changed |= save,
                         Err(e) => model.set_message(e, now, true),
                     }
@@ -1113,7 +1121,7 @@ fn car_row(ui: &mut egui::Ui, model: &mut DrawerModel, sim: &mut Sim, persist: b
         }
     }
     if changed && persist {
-        if let Err(e) = crate::cars::options::save_now(sim.kind, sim) {
+        if let Err(e) = crate::cars::options::save_now(sim.cars[0].kind, &sim.cars[0]) {
             model.set_message(e, now, true);
         }
     }
@@ -1150,44 +1158,21 @@ pub fn sky_text(shown: f64, real: f64, place: &crate::sky::Place) -> String {
     )
 }
 
-/// A time shift for people: `+2:00 h`.
-pub fn shift_label(min: i32) -> String {
-    let sign = match min.signum() {
-        1 => "+",
-        -1 => "-",
-        _ => "",
-    };
-    format!("{sign}{}:{:02} h", min.abs() / 60, min.abs() % 60)
-}
-
-/// The drawer's time-of-day row: the time shift (saved), back to now, and when the sun
-/// rises and sets on the shown day.
-fn sky_row(ui: &mut egui::Ui, clock: &mut crate::sky_clock::SkyClock, place: &crate::sky::Place) {
-    use crate::sky_clock::{now_unix, MAX_SHIFT_MIN, SHIFT_STEP_MIN};
+/// The drawer's time-of-day row: the shown time and when the sun rises and sets on the
+/// shown day (the time and the date are set on the HUD's clock).
+fn sky_row(ui: &mut egui::Ui, clock: &crate::sky_clock::SkyClock, place: &crate::sky::Place) {
+    use crate::sky_clock::now_unix;
     ui.label(egui::RichText::new("Time of day").color(DIM));
-    ui.horizontal(|ui| {
-        let mut h = f64::from(clock.shift_min) / 60.0;
-        let max = f64::from(MAX_SHIFT_MIN) / 60.0;
-        let s = ui
-            .add(
-                egui::Slider::new(&mut h, -max..=max)
-                    .step_by(f64::from(SHIFT_STEP_MIN) / 60.0)
-                    .show_value(false),
-            )
-            .on_hover_text("moves the sky's time away from the clock (saved)");
-        if s.changed() {
-            clock.set_shift((h * 60.0).round() as i32);
-        }
-        ui.label(shift_label(clock.shift_min));
-        if ui.button("now").on_hover_text("back to the computer's clock and date").clicked() {
-            clock.reset();
-        }
-    });
-    if clock.fixed.is_some() {
-        ui.label(egui::RichText::new("fixed for this run (--time)").color(DIM));
-    }
     let real = now_unix();
     ui.label(egui::RichText::new(sky_text(clock.shown(real), real, place)).color(DIM));
+    ui.label(
+        egui::RichText::new(if clock.fixed.is_some() {
+            "fixed for this run (--time); moved on the clock, bottom right"
+        } else {
+            "set on the clock, bottom right: its hands, its date, H D M and NOW"
+        })
+        .color(DIM),
+    );
 }
 
 fn graphics_row(ui: &mut egui::Ui, gfx: &mut crate::quality::Graphics) {
@@ -1218,25 +1203,31 @@ fn graphics_row(ui: &mut egui::Ui, gfx: &mut crate::quality::Graphics) {
 }
 
 /// What the chase camera does while reversing (see `camera::ReverseView`).
-fn reverse_view_row(ui: &mut egui::Ui, cam: &mut crate::camera::CamState) {
+fn reverse_view_row(ui: &mut egui::Ui, reverse: &mut crate::camera::ReverseSetting) {
     use crate::camera::ReverseView;
     ui.label(egui::RichText::new("Reverse view").color(DIM));
     ui.horizontal(|ui| {
         for r in ReverseView::ALL {
             let hint = match r {
                 ReverseView::Turn => {
-                    "the chase camera swings round to look the way the car reverses"
+                    "the chase camera swings round to look the way the car reverses; \
+                     in the cockpit the driver looks back"
                 }
-                ReverseView::Overhead => "the chase camera rises above the car while reversing",
-                ReverseView::Off => "the chase camera stays behind the car",
+                ReverseView::Overhead => {
+                    "the chase camera rises above the car while reversing; \
+                     in the cockpit the driver looks back"
+                }
+                ReverseView::Off => {
+                    "the chase camera stays behind the car, the cockpit's driver looks ahead"
+                }
             };
             if ui
-                .selectable_label(cam.reverse_view == r, r.label())
+                .selectable_label(reverse.view == r, r.label())
                 .on_hover_text(hint)
                 .clicked()
-                && cam.reverse_view != r
+                && reverse.view != r
             {
-                cam.choose_reverse(r);
+                reverse.choose(r);
             }
         }
     });
@@ -1271,14 +1262,14 @@ fn setups_tab(
     now: f64,
     toasts: &mut Vec<String>,
 ) {
-    let kind = sim.kind;
+    let kind = sim.cars[0].kind;
     if !model.setups_loaded || model.kind != kind {
         model.kind = kind;
         model.refresh_setups();
     }
     ui.label(egui::RichText::new("Engine").color(DIM));
     ui.horizontal(|ui| {
-        let cur = control::engine_code(&sim.car.params().engine);
+        let cur = control::engine_code(&sim.cars[0].car.params().engine);
         for &(code, text) in kind.engines() {
             if !kind.engine_swap() {
                 // One engine: shown, nothing to choose.
@@ -1355,10 +1346,10 @@ fn setups_tab(
     files_location(ui, model, kind, now);
     ui.add_space(6.0);
     ui.label(egui::RichText::new("Changed from default").color(DIM));
-    let def = control::defaults(kind, sim.car.params());
+    let def = control::defaults(kind, sim.cars[0].car.params());
     let mut any = false;
-    for (idx, t) in tuning::for_car(sim.kind, &sim.car.params().clone()) {
-        if !control::differs(t, sim.car.params(), def.of(t)) {
+    for (idx, t) in tuning::for_car(sim.cars[0].kind, &sim.cars[0].car.params().clone()) {
+        if !control::differs(t, sim.cars[0].car.params(), def.of(t)) {
             continue;
         }
         any = true;
@@ -1386,7 +1377,7 @@ fn setups_tab(
                     egui::RichText::new(format!(
                         "{} -> {} {unit}",
                         format_value(t, (t.get)(def.of(t))),
-                        format_value(t, (t.get)(sim.car.params()))
+                        format_value(t, (t.get)(sim.cars[0].car.params()))
                     ))
                     .monospace()
                     .size(12.0)
@@ -1665,7 +1656,7 @@ fn controller_tab(
         small(format!(
             "1:1 steering: {:.0} deg of wheel each way = {:.1} deg at the road wheels (full lock). No input aids with a wheel.",
             s.lock_deg / 2.0,
-            sim.shaper.full_lock_deg
+            sim.cars[0].shaper.full_lock_deg
         ))
         .color(DIM),
     );
@@ -2345,9 +2336,6 @@ mod sky_tests {
             &place
         )
         .starts_with("shown 21 JUN 2027 14:46 (real 14:46)"));
-        assert_eq!(shift_label(120), "+2:00 h");
-        assert_eq!(shift_label(-45), "-0:45 h");
-        assert_eq!(shift_label(0), "0:00 h");
     }
 }
 
@@ -2519,7 +2507,7 @@ mod tests {
     /// The rows an outside change flashes on car `kind` (`change`: through the MCP path).
     fn flashed_after(kind: CarKind, change: (&str, f64)) -> Vec<usize> {
         let mut sim = Sim::new();
-        sim.set_car(kind);
+        sim.set_car(0, kind);
         let mut m = DrawerModel {
             setups_dir: std::env::temp_dir().join(format!("m7-drawer-own-{}", std::process::id())),
             ..Default::default()
@@ -2587,15 +2575,18 @@ mod tests {
         let mut sim = Sim::new();
         let mut m = DrawerModel::default();
         m.update(&mut sim, 0.0, false);
-        let (gen, (p, _)) = (sim.car_gen, sim.layout.spawn);
-        sim.teleport([p[0] + 30.0, p[1]], 0.0);
+        let (gen, (p, _)) = (sim.cars[0].car_gen, sim.layout.spawn);
+        sim.teleport(0, [p[0] + 30.0, p[1]], 0.0);
         m.choose_car(&mut sim, CarKind::Roadster, false, 1.0);
-        assert_eq!(sim.car_gen, gen, "the same car is left alone");
-        assert!(sim.car.chassis_pose().translation.x - p[0] > 20.0);
+        assert_eq!(sim.cars[0].car_gen, gen, "the same car is left alone");
+        assert!(sim.cars[0].car.chassis_pose().translation.x - p[0] > 20.0);
         m.choose_car(&mut sim, CarKind::CityCar, false, 2.0);
-        assert_eq!((sim.kind, m.kind), (CarKind::CityCar, CarKind::CityCar));
-        assert_eq!(m.car_gen, sim.car_gen);
-        assert!((sim.car.chassis_pose().translation.x - (p[0] + 30.0)).abs() < 1e-6);
+        assert_eq!(
+            (sim.cars[0].kind, m.kind),
+            (CarKind::CityCar, CarKind::CityCar)
+        );
+        assert_eq!(m.car_gen, sim.cars[0].car_gen);
+        assert!((sim.cars[0].car.chassis_pose().translation.x - (p[0] + 30.0)).abs() < 1e-6);
         assert!(m.message.is_none());
     }
 
@@ -2606,7 +2597,7 @@ mod tests {
             setups_dir: std::env::temp_dir().join(format!("m7-drawer-test-{}", std::process::id())),
             ..Default::default()
         };
-        let get = |sim: &Sim, n: &str| (tuning::find(n).unwrap().get)(sim.car.params());
+        let get = |sim: &Sim, n: &str| (tuning::find(n).unwrap().get)(sim.cars[0].car.params());
         m.update(&mut sim, 0.0, false);
 
         // Per-step parameter: applied live even while dragging.

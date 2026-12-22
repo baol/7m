@@ -39,7 +39,11 @@ pub(crate) fn gather_input(
     mut raw: ResMut<RawInputRes>,
     mut sim: ResMut<SimRes>,
     mut view: ResMut<ViewSettings>,
-    mut cam: ResMut<CamState>,
+    // (Player 1's view and map: the keys act on the first, `views::ViewId::FIRST`.)
+    (mut views, mut maps): (
+        Query<(&crate::views::ViewId, &mut CamState)>,
+        Query<(&crate::views::ViewId, &mut crate::minimap::MinimapMode)>,
+    ),
     mut flags: ResMut<UiFlags>,
     mut audio: Option<ResMut<EngineAudio>>,
     capture: Res<crate::UiCapture>,
@@ -53,9 +57,9 @@ pub(crate) fn gather_input(
         touch,
         menu,
         (mut run_ask, mut start_ask, mut reset_ask),
-        mut minimap,
         mut prompt,
         mut steer_held,
+        try_card,
     ): (
         Res<crate::touch_view::TouchFrameRes>,
         Res<crate::touch_menu::TouchMenu>,
@@ -64,17 +68,18 @@ pub(crate) fn gather_input(
             ResMut<crate::course_run::StartAsk>,
             ResMut<crate::course_run::ResetAsk>,
         ),
-        ResMut<crate::minimap::MinimapMode>,
         ResMut<crate::name_prompt::NamePrompt>,
         // (Which way the wheel is turned for the prompt's picks: `wheel_picks`.)
         Local<i8>,
+        // (The "Try this" card: Esc ends it, and does not quit.)
+        Option<Res<crate::try_card::TryCard>>,
     ),
 ) {
     // Note mode: no driving, no shifts or resets queued, no toggles (the keys type the
     // notes); the wheel is still read so no button press is left over for afterwards.
     // Flick steering switch (Controller tab, `controls.json`).
-    if sim.0.shaper.flick != wheel.settings.flick_steer {
-        sim.0.shaper.flick = wheel.settings.flick_steer;
+    if sim.0.cars[0].shaper.flick != wheel.settings.flick_steer {
+        sim.0.cars[0].shaper.flick = wheel.settings.flick_steer;
     }
     if flags.frozen {
         let _ = wheel.poll();
@@ -204,7 +209,7 @@ pub(crate) fn gather_input(
     let touch_steer =
         crate::touch::apply_to_raw(&touch.0, &mut r, key_left || key_right, key_thr || key_brk);
     if touch_steer {
-        sim.0.shaper.flick = false;
+        sim.0.cars[0].shaper.flick = false;
     }
     if touch_steer || touch.0.throttle.is_some() || touch.0.brake.is_some() {
         active = "touch".to_string();
@@ -269,27 +274,27 @@ pub(crate) fn gather_input(
         // (The car's own control keeps each car's way from before the two merged: a roof
         // opens and closes while paused, it is no part of the live car's motion; the 4x4
         // lever does not, as the shifts.)
-        own_control &= crate::cars::has_sunroof(sim.0.kind);
+        own_control &= crate::cars::has_sunroof(sim.0.cars[0].kind);
     }
     if own_control {
         car_control(&mut sim.0, choice.persist);
     }
     if neutral {
-        sim.0.queue_neutral();
+        sim.0.cars[0].queue_neutral();
     }
     if up {
-        sim.0.queue_shift(true);
+        sim.0.cars[0].queue_shift(true);
     }
     if down {
-        sim.0.queue_shift(false);
+        sim.0.cars[0].queue_shift(false);
     }
     if reset {
         // On the Scrub Loop or the Test Yard: to a safe spot nearby (`course_run`).
-        let c = sim.0.car.cg_position();
+        let c = sim.0.cars[0].car.cg_position();
         if sim.0.in_lot() && crate::course_run::in_a_place([c.x, c.z]) {
             reset_ask.0 = true;
         } else {
-            sim.0.reset_in_place();
+            sim.0.reset_in_place(0);
         }
     }
     if restart_run && !flags.paused {
@@ -302,8 +307,11 @@ pub(crate) fn gather_input(
     if just(Action::Restart) && !flags.paused {
         back_to_start(&mut sim.0);
     }
+    let first = crate::views::ViewId::FIRST;
     if cam_next {
-        cam.mode = cam.mode.next();
+        if let Some((_, mut cam)) = views.iter_mut().find(|v| *v.0 == first) {
+            cam.mode = cam.mode.next();
+        }
     }
     if just(Action::Flex) {
         view.flex_idx = (view.flex_idx + 1) % FLEX_STEPS.len();
@@ -316,7 +324,7 @@ pub(crate) fn gather_input(
     }
     if just(Action::Car) && !flags.paused {
         // Next car, where this one stands; the choice is saved for the next run.
-        let next = sim.0.kind.next();
+        let next = sim.0.cars[0].kind.next();
         if let Err(e) = choose_car(&mut sim.0, next, choice.persist) {
             warn!("{e}");
         }
@@ -329,7 +337,7 @@ pub(crate) fn gather_input(
         }
     }
     if just(Action::Aids) {
-        sim.0.shaper.traction_aid = !sim.0.shaper.traction_aid;
+        sim.0.cars[0].shaper.traction_aid = !sim.0.cars[0].shaper.traction_aid;
     }
     if help {
         flags.help = !flags.help;
@@ -342,11 +350,14 @@ pub(crate) fn gather_input(
         engine_sound(audio.as_deref_mut());
     }
     if map_toggle {
-        *minimap = minimap.next();
+        if let Some((_, mut minimap)) = maps.iter_mut().find(|v| *v.0 == first) {
+            minimap.step();
+        }
     }
     // (In a browser tab Esc does not end the game: the page would just go blank. iOS apps
     // do not quit themselves.)
-    if crate::help::can_quit() && fixed(&[KeyCode::Escape]) {
+    let try_card_up = try_card.is_some_and(|t| t.shown);
+    if crate::help::can_quit() && !try_card_up && fixed(&[KeyCode::Escape]) {
         exit.write(AppExit::Success);
     }
 }
@@ -364,10 +375,10 @@ pub(crate) fn choose_car(
     kind: crate::cars::CarKind,
     persist: bool,
 ) -> Result<(), String> {
-    if sim.kind == kind {
+    if sim.cars[0].kind == kind {
         return Ok(());
     }
-    sim.change_car_in_place(kind);
+    sim.change_car_in_place(0, kind);
     info!("car: {}", kind.label());
     if persist {
         crate::cars::save_to(&crate::cars::file(), kind)?;
@@ -397,7 +408,7 @@ pub(crate) fn choose_scene(
 /// The car back at the scene's start and the cones put back (the restart key, the touch
 /// menu).
 pub(crate) fn back_to_start(sim: &mut crate::sim::Sim) {
-    sim.reset_to_start();
+    sim.reset_to_start(0);
     sim.reset_cones();
 }
 
@@ -407,40 +418,41 @@ pub(crate) fn back_to_start(sim: &mut crate::sim::Sim) {
 /// (`cars::options::save_on_change`), and the swap is logged. The touch menu's engine row
 /// comes here too.
 pub(crate) fn next_engine(sim: &mut crate::sim::Sim) {
-    if !sim.kind.engine_swap() {
+    if !sim.cars[0].kind.engine_swap() {
         return;
     }
-    let next = crate::cars::options::next_engine(sim.kind, sim.car.params().engine.id);
-    if sim.set_engine(next).is_ok() && crate::cars::options::keeps_parts(sim.kind) {
-        info!("engine: {}", sim.car.params().engine.name);
+    let next =
+        crate::cars::options::next_engine(sim.cars[0].kind, sim.cars[0].car.params().engine.id);
+    if sim.cars[0].set_engine(next).is_ok() && crate::cars::options::keeps_parts(sim.cars[0].kind) {
+        info!("engine: {}", sim.cars[0].car.params().engine.name);
     }
 }
 
 /// The car's own control (its key, the gamepad's d-pad left, the wheel's button, the touch
 /// layer's ROOF button): the roof if the car has one that opens (`open_close_sunroof`),
-/// else the 4x4 lever (`Sim::toggle_transfer`); false, and nothing changed, on a car with
+/// else the 4x4 lever (`SimCar::toggle_transfer`); false, and nothing changed, on a car with
 /// neither (`cars::has_own_control`).
 pub(crate) fn car_control(sim: &mut crate::sim::Sim, persist: bool) -> bool {
-    if crate::cars::has_sunroof(sim.kind) {
+    if crate::cars::has_sunroof(sim.cars[0].kind) {
         return open_close_sunroof(sim, persist);
     }
-    if !sim.kind.has_transfer() {
+    if !sim.cars[0].kind.has_transfer() {
         return false;
     }
-    sim.toggle_transfer();
+    sim.cars[0].toggle_transfer();
     true
 }
 
 /// A roof that opens (the city car's fabric roof) opens or closes, saved with the car's
 /// other options unless `persist` is off (a car without one: nothing happens, false).
 pub(crate) fn open_close_sunroof(sim: &crate::sim::Sim, persist: bool) -> bool {
-    if !crate::cars::toggle_sunroof(sim.kind) {
+    if !crate::cars::toggle_sunroof(sim.cars[0].kind) {
         return false;
     }
-    let open = crate::cars::options::roof_open(sim.kind).unwrap_or(false);
+    let open = crate::cars::options::roof_open(sim.cars[0].kind).unwrap_or(false);
     info!("sunroof: {}", if open { "open" } else { "closed" });
     if persist {
-        if let Err(e) = crate::cars::options::save_now(sim.kind, sim) {
+        if let Err(e) = crate::cars::options::save_now(sim.cars[0].kind, &sim.cars[0]) {
             warn!("{e}");
         }
     }
@@ -530,11 +542,11 @@ pub fn set_autodrive_kmh(kmh: f64) {
 /// slowing for tight bends.
 fn autodrive_road(sim: &mut crate::sim::Sim, road: &crate::scene::RoadScene) -> RawInput {
     let t = &road.terrain;
-    let tl = *sim.car.telemetry();
-    let pose = sim.car.chassis_pose();
+    let tl = *sim.cars[0].car.telemetry();
+    let pose = sim.cars[0].car.chassis_pose();
     let f = pose.rotation * m7_physics::nalgebra::Vector3::x();
     let yaw = (-f.z).atan2(f.x);
-    let cg = sim.car.cg_position();
+    let cg = sim.cars[0].car.cg_position();
     let mut r = RawInput {
         direct_steer: true,
         direct_pedals: true,
@@ -560,14 +572,14 @@ fn autodrive_road(sim: &mut crate::sim::Sim, road: &crate::scene::RoadScene) -> 
     let rel = [tp[0] - cg.x, tp[1] - cg.z];
     let right = [-fh[1], fh[0]];
     let alpha = (rel[0] * right[0] + rel[1] * right[1]).atan2(rel[0] * fh[0] + rel[1] * fh[1]);
-    let wb = sim.car.params().wheelbase;
+    let wb = sim.cars[0].car.params().wheelbase;
     let delta = (2.0 * wb * alpha.sin() / look).atan();
     // Road-wheel angle at full lock (`cars::CarDef::autodrive_full_lock`: on the roadster
     // rack travel scales the 24.7 deg of the base car; another car's from its steering
     // geometry).
-    let full = match sim.kind.def().autodrive_full_lock {
-        Some(f) => f(sim.car.params()),
-        None => sim.car.info().full_lock_deg.abs().to_radians(),
+    let full = match sim.cars[0].kind.def().autodrive_full_lock {
+        Some(f) => f(sim.cars[0].car.params()),
+        None => sim.cars[0].car.info().full_lock_deg.abs().to_radians(),
     };
     r.steer = (delta / full).clamp(-1.0, 1.0);
     // Target speed: 50 km/h, less where the road ahead bends tightly (lateral 0.6 g).
@@ -614,8 +626,8 @@ fn autodrive_road(sim: &mut crate::sim::Sim, road: &crate::scene::RoadScene) -> 
     let gear = tl.gear;
     let last = LAST_SHIFT.load(Ordering::Relaxed);
     // Up at 5500 rpm (500 under a lower limiter), up to the top gear.
-    let up_rpm = 5500f64.min(sim.car.params().engine.limiter_rpm - 500.0);
-    let top = sim.car.params().driveline.ratios.len() as i32;
+    let up_rpm = 5500f64.min(sim.cars[0].car.params().engine.limiter_rpm - 500.0);
+    let top = sim.cars[0].car.params().driveline.ratios.len() as i32;
     if sim.ticks.saturating_sub(last) > 1000 || last > sim.ticks {
         let shift = if gear <= 0 || (tl.rpm > up_rpm && gear < top) {
             Some(true)
@@ -625,7 +637,7 @@ fn autodrive_road(sim: &mut crate::sim::Sim, road: &crate::scene::RoadScene) -> 
             None
         };
         if let Some(up) = shift {
-            sim.queue_shift(up);
+            sim.cars[0].queue_shift(up);
             LAST_SHIFT.store(sim.ticks, Ordering::Relaxed);
         }
     }
@@ -641,7 +653,7 @@ fn area_lane(sim: &crate::sim::Sim) -> Option<f64> {
     // run on any thread): tests that drive it in parallel can disturb each other.
     static LANE: AtomicU64 = AtomicU64::new(0x7ff8_0000_0000_0000);
     if sim.ticks < 100 {
-        let p = sim.car.cg_position();
+        let p = sim.cars[0].car.cg_position();
         let lane = if crate::training::Area::covers(p.x, p.z) {
             p.z
         } else {
@@ -661,13 +673,16 @@ fn area_lane(sim: &crate::sim::Sim) -> Option<f64> {
 fn autodrive_area(sim: &mut crate::sim::Sim, lane: f64) -> RawInput {
     use std::sync::atomic::{AtomicU64, Ordering};
     static FEATHER: AtomicU64 = AtomicU64::new(0);
-    let (gear, speed) = (sim.car.telemetry().gear, sim.car.telemetry().speed);
+    let (gear, speed) = (
+        sim.cars[0].car.telemetry().gear,
+        sim.cars[0].car.telemetry().speed,
+    );
     if gear == 1 && speed > 6.0 {
-        sim.queue_shift(true);
+        sim.cars[0].queue_shift(true);
     }
-    let t = sim.car.telemetry();
+    let t = sim.cars[0].car.telemetry();
     let time = sim.ticks as f64 * crate::sim::DT;
-    let p = sim.car.params();
+    let p = sim.cars[0].car.params();
     let rim = (0..4)
         .map(|k| {
             let r = if k < 2 {
@@ -686,13 +701,13 @@ fn autodrive_area(sim: &mut crate::sim::Sim, lane: f64) -> RawInput {
     // The fastest rim at most 25 % (plus 0.3 m/s) ahead of the car.
     feather = (feather + (1.25 * v + 0.3 - rim) * 2.0 * crate::sim::DT).clamp(0.2, 1.0);
     FEATHER.store(feather.to_bits(), Ordering::Relaxed);
-    let cg = sim.car.cg_position();
+    let cg = sim.cars[0].car.cg_position();
     let aim_z = if (5.0..9.0).contains(&time) {
         lane + 3.0 * (std::f64::consts::TAU * (time - 5.0) / 2.0).sin()
     } else {
         lane
     };
-    let local = sim
+    let local = sim.cars[0]
         .car
         .chassis_pose()
         .inverse_transform_point(&m7_physics::nalgebra::Point3::new(cg.x - 12.0, 0.0, aim_z));
@@ -736,14 +751,17 @@ fn autodrive_reverse(sim: &mut crate::sim::Sim) -> RawInput {
     const THR_BASE: f64 = 0.15;
     const BRK_GAIN: f64 = 0.5;
     const CAP: f64 = 0.6;
-    let (gear, speed) = (sim.car.telemetry().gear, sim.car.telemetry().speed);
+    let (gear, speed) = (
+        sim.cars[0].car.telemetry().gear,
+        sim.cars[0].car.telemetry().speed,
+    );
     let mut r = RawInput {
         direct_pedals: true,
         ..Default::default()
     };
     if gear >= 0 {
-        if speed.abs() < STILL && sim.ticks % 30 == 0 && !sim.shift_busy() {
-            sim.queue_shift(false);
+        if speed.abs() < STILL && sim.ticks % 30 == 0 && !sim.cars[0].shift_busy() {
+            sim.cars[0].queue_shift(false);
         }
         r.brake = HOLD_BRAKE;
         return r;
@@ -771,11 +789,14 @@ pub(crate) fn autodrive(sim: &mut crate::sim::Sim) -> RawInput {
     if let Some(lane) = area_lane(sim) {
         return autodrive_area(sim, lane);
     }
-    let (gear, speed) = (sim.car.telemetry().gear, sim.car.telemetry().speed);
+    let (gear, speed) = (
+        sim.cars[0].car.telemetry().gear,
+        sim.cars[0].car.telemetry().speed,
+    );
     if gear == 1 && speed > 8.0 {
-        sim.queue_shift(true);
+        sim.cars[0].queue_shift(true);
     }
-    let t = sim.car.telemetry();
+    let t = sim.cars[0].car.telemetry();
     let time = sim.ticks as f64 * crate::sim::DT;
     let mut r = RawInput {
         direct_steer: true,
@@ -830,7 +851,11 @@ mod tests {
         w.insert_resource(crate::RawInputRes::default());
         w.insert_resource(crate::SimRes(sim));
         w.insert_resource(crate::car_view::ViewSettings::default());
-        w.insert_resource(crate::camera::CamState::default());
+        w.spawn(crate::camera::MainCamera);
+        w.spawn((
+            crate::minimap::MinimapMode::default(),
+            crate::views::ViewId::FIRST,
+        ));
         w.insert_resource(crate::UiFlags {
             help: false,
             paused: false,
@@ -848,7 +873,6 @@ mod tests {
         w.init_resource::<crate::course_run::StartAsk>();
         w.init_resource::<crate::name_prompt::NamePrompt>();
         w.init_resource::<crate::course_run::ResetAsk>();
-        w.init_resource::<crate::minimap::MinimapMode>();
         w
     }
 
@@ -881,8 +905,8 @@ mod tests {
         assert_eq!(w.resource::<crate::UiFlags>().paused, paused);
         assert!(!w.resource::<crate::UiFlags>().help);
         assert_eq!(
-            w.resource::<crate::SimRes>().0.kind,
-            crate::sim::Sim::new().kind,
+            w.resource::<crate::SimRes>().0.cars[0].kind,
+            crate::sim::Sim::new().cars[0].kind,
             "O did not change the car"
         );
         // Throttle held: no driving input.
@@ -922,14 +946,14 @@ mod tests {
     fn moved() -> crate::sim::Sim {
         let mut sim = crate::sim::Sim::new();
         let (p, yaw) = sim.layout.spawn;
-        sim.teleport([p[0] + 30.0, p[1] - 20.0], yaw + 1.0);
+        sim.teleport(0, [p[0] + 30.0, p[1] - 20.0], yaw + 1.0);
         sim.cones[0].x.y += 3.0;
         sim
     }
 
     fn at_start(sim: &crate::sim::Sim) -> bool {
         let (p, _) = sim.layout.spawn;
-        let t = sim.car.chassis_pose().translation;
+        let t = sim.cars[0].car.chassis_pose().translation;
         (t.x - p[0]).hypot(t.z - p[1]) < 0.5
     }
 
@@ -952,11 +976,11 @@ mod tests {
     #[test]
     fn o_key_takes_the_next_car_in_place() {
         let mut w = world(moved());
-        let before = w.resource::<crate::SimRes>().0.car.chassis_pose();
+        let before = w.resource::<crate::SimRes>().0.cars[0].car.chassis_pose();
         press(&mut w, bevy::prelude::KeyCode::KeyO);
         let sim = &w.resource::<crate::SimRes>().0;
-        assert_eq!(sim.kind, crate::cars::CarKind::Roadster.next());
-        let after = sim.car.chassis_pose();
+        assert_eq!(sim.cars[0].kind, crate::cars::CarKind::Roadster.next());
+        let after = sim.cars[0].car.chassis_pose();
         let d = after.translation.vector - before.translation.vector;
         assert!(
             d.x.hypot(d.z) < 1e-6,
@@ -973,7 +997,10 @@ mod tests {
         assert!(!cones_back(sim), "the cones stay as they lie");
         press(&mut w, bevy::prelude::KeyCode::KeyO);
         let sim = &w.resource::<crate::SimRes>().0;
-        assert_eq!(sim.kind, crate::cars::CarKind::Roadster.next().next());
+        assert_eq!(
+            sim.cars[0].kind,
+            crate::cars::CarKind::Roadster.next().next()
+        );
         assert!(!at_start(sim));
         press_cmd(&mut w, bevy::prelude::KeyCode::KeyR);
         let sim = &w.resource::<crate::SimRes>().0;
@@ -990,7 +1017,7 @@ mod tests {
         }
         press_cmd(&mut w, bevy::prelude::KeyCode::KeyR);
         let sim = &w.resource::<crate::SimRes>().0;
-        assert_eq!(sim.kind, crate::cars::CarKind::Roadster);
+        assert_eq!(sim.cars[0].kind, crate::cars::CarKind::Roadster);
         assert_eq!(sim.scene, SceneId::Lot);
         assert!(!at_start(sim));
         assert!(!cones_back(sim));
@@ -1057,18 +1084,18 @@ mod tests {
     #[test]
     fn cmd_r_puts_car_and_cones_back_at_the_start() {
         let mut w = world(moved());
-        let resets = w.resource::<crate::SimRes>().0.resets;
+        let resets = w.resource::<crate::SimRes>().0.cars[0].resets;
         press(&mut w, bevy::prelude::KeyCode::Backspace);
         let sim = &w.resource::<crate::SimRes>().0;
-        assert_eq!(sim.resets, resets, "Backspace: nothing");
+        assert_eq!(sim.cars[0].resets, resets, "Backspace: nothing");
         assert!(!at_start(sim));
         press_cmd(&mut w, bevy::prelude::KeyCode::KeyR);
         let sim = &w.resource::<crate::SimRes>().0;
-        assert_eq!(sim.kind, crate::cars::CarKind::Roadster);
+        assert_eq!(sim.cars[0].kind, crate::cars::CarKind::Roadster);
         assert!(at_start(sim));
         assert!(cones_back(sim));
         // One teleport: the start's, not also R's reset (which would count two).
-        assert_eq!(sim.resets, resets.wrapping_add(1));
+        assert_eq!(sim.cars[0].resets, resets.wrapping_add(1));
     }
 
     /// G goes to the next available scene (the road when it is baked, else the lot again)
@@ -1086,16 +1113,18 @@ mod tests {
 
     // Characterisation of the J, L, V and N paths, written before they were shared with
     // the touch layer (`open_close_sunroof`, `next_engine`, `engine_sound`; neutral is
-    // `Sim::queue_neutral` as before): they pin what the keys did.
+    // `SimCar::queue_neutral` as before): they pin what the keys did.
 
     fn sim_with(kind: crate::cars::CarKind) -> crate::sim::Sim {
         let mut sim = crate::sim::Sim::new();
-        sim.set_car(kind);
+        sim.set_car(0, kind);
         sim
     }
 
     fn lever(w: &bevy::prelude::World) -> bool {
-        w.resource::<crate::SimRes>().0.car.transfer_engaged()
+        w.resource::<crate::SimRes>().0.cars[0]
+            .car
+            .transfer_engaged()
     }
 
     /// X and J are the car's own control: the hatchback 4x4's lever in and out, the city
@@ -1139,9 +1168,7 @@ mod tests {
         press(&mut w, KeyCode::KeyJ);
         assert_eq!(cars::city_sunroof_open(), was, "the roadster has no roof");
         assert!(!lever(&w), "nor a lever");
-        assert!(w
-            .resource::<crate::SimRes>()
-            .0
+        assert!(w.resource::<crate::SimRes>().0.cars[0]
             .car
             .params()
             .drive
@@ -1192,7 +1219,13 @@ mod tests {
     fn l_key_swaps_the_engine_on_two_engine_cars_only() {
         use crate::cars::CarKind;
         use bevy::prelude::KeyCode;
-        let id = |w: &bevy::prelude::World| w.resource::<crate::SimRes>().0.car.params().engine.id;
+        let id = |w: &bevy::prelude::World| {
+            w.resource::<crate::SimRes>().0.cars[0]
+                .car
+                .params()
+                .engine
+                .id
+        };
         let mut w = world(sim_with(CarKind::Roadster));
         assert_eq!(id(&w), "2.0");
         press(&mut w, KeyCode::KeyL);
@@ -1234,19 +1267,24 @@ mod tests {
         use bevy::ecs::system::RunSystemOnce;
         use bevy::prelude::*;
         let mut w = world(crate::sim::Sim::new());
-        let mode = |w: &World| *w.resource::<M>();
-        assert_eq!(mode(&w), M::Near);
+        let mode = |w: &mut World| *w.query::<&M>().single(w).unwrap();
+        let near = M::default();
+        let [mut wide, mut off] = [near; 2];
+        wide.step();
+        off.step();
+        off.step();
+        assert_eq!(mode(&mut w), near);
         press(&mut w, KeyCode::KeyU);
-        assert_eq!(mode(&w), M::Wide);
+        assert_eq!(mode(&mut w), wide);
         w.resource_mut::<crate::UiFlags>().paused = true;
         press(&mut w, KeyCode::KeyU);
-        assert_eq!(mode(&w), M::Off);
+        assert_eq!(mode(&mut w), off);
         let mut pad = Gamepad::default();
         pad.digital_mut().press(GamepadButton::DPadRight);
         let e = w.spawn(pad).id();
         w.run_system_once(super::gather_input).unwrap();
         w.despawn(e);
-        assert_eq!(mode(&w), M::Near);
+        assert_eq!(mode(&mut w), near);
     }
 
     #[test]
@@ -1254,7 +1292,7 @@ mod tests {
         use bevy::prelude::KeyCode;
         // (The car starts in first.)
         let sim = crate::sim::Sim::new();
-        assert_eq!(sim.car.gear(), 1);
+        assert_eq!(sim.cars[0].car.gear(), 1);
         let mut w = world(sim);
         w.resource_mut::<crate::UiFlags>().paused = true;
         press(&mut w, KeyCode::KeyN);
@@ -1263,7 +1301,7 @@ mod tests {
             for _ in 0..200 {
                 sim.tick(&Default::default());
             }
-            sim.car.gear()
+            sim.cars[0].car.gear()
         };
         assert_eq!(tick(&mut w), 1, "paused: no neutral queued");
         w.resource_mut::<crate::UiFlags>().paused = false;
@@ -1363,7 +1401,7 @@ mod tests {
         use bevy::prelude::*;
         let mut sim = crate::sim::Sim::new();
         let (p, yaw) = crate::test_yard::TestYard::shared().start("yard").unwrap();
-        sim.teleport(p, yaw);
+        sim.teleport(0, p, yaw);
         let mut w = world(sim);
         let mut runs = Runs::for_tests();
         runs.last_name = Some("Anna".into());
@@ -1502,22 +1540,22 @@ mod tests {
                 yaw
             };
             let (p, y, lvl) = sim.road_reset_point(p, yaw).unwrap();
-            sim.teleport_level(p, y, lvl);
+            sim.teleport_level(0, p, y, lvl);
             let (mut peak, mut off, mut lo, mut hi) =
                 (0.0f64, 0usize, f64::INFINITY, f64::NEG_INFINITY);
             for k in 0..max_ticks {
                 let raw = super::autodrive_road(&mut sim, &road);
                 sim.tick(&raw);
-                assert!(sim.car_is_finite(), "{name}: NaN");
+                assert!(sim.cars[0].car_is_finite(), "{name}: NaN");
                 if k > 3000 {
-                    if sim.stats.force > peak {
-                        let cg = sim.car.cg_position();
-                        if sim.stats.force > 1.0 && peak <= 1.0 {
-                            eprintln!("  {name}: first contact at ({:.1}, {:.1}, {:.1}) road position {:?}, speed {:.1}", cg.x, cg.y, cg.z, sim.road_position(), sim.car.telemetry().speed);
+                    if sim.cars[0].stats.force > peak {
+                        let cg = sim.cars[0].car.cg_position();
+                        if sim.cars[0].stats.force > 1.0 && peak <= 1.0 {
+                            eprintln!("  {name}: first contact at ({:.1}, {:.1}, {:.1}) road position {:?}, speed {:.1}", cg.x, cg.y, cg.z, sim.road_position(0), sim.cars[0].car.telemetry().speed);
                         }
-                        peak = sim.stats.force;
+                        peak = sim.cars[0].stats.force;
                     }
-                    for w in &sim.car.telemetry().wheels {
+                    for w in &sim.cars[0].car.telemetry().wheels {
                         if w.fz > 10.0 {
                             let (srf, _) =
                                 t.surface_near(w.contact.x, w.contact.z, w.contact.y + 0.3);
@@ -1528,7 +1566,7 @@ mod tests {
                         }
                     }
                 }
-                let cg = sim.car.cg_position();
+                let cg = sim.cars[0].car.cg_position();
                 if let Some((s, _, _)) = t.nearest_on(0, cg.x, cg.z) {
                     lo = lo.min(s);
                     hi = hi.max(s);
@@ -1537,20 +1575,28 @@ mod tests {
                         panic!("{name}: ran on to s = {s:.0} m (barrier zone)");
                     }
                 }
-                if k > 20_000 && sim.car.telemetry().speed < 0.05 {
+                if k > 20_000 && sim.cars[0].car.telemetry().speed < 0.05 {
                     // Stopped: it must hold short of the barrier for 5 s.
                     let s_stop = t
-                        .nearest_on(0, sim.car.cg_position().x, sim.car.cg_position().z)
+                        .nearest_on(
+                            0,
+                            sim.cars[0].car.cg_position().x,
+                            sim.cars[0].car.cg_position().z,
+                        )
                         .map_or(0.0, |o| o.0);
                     for _ in 0..5000 {
                         let raw = super::autodrive_road(&mut sim, &road);
                         sim.tick(&raw);
                     }
                     let s_hold = t
-                        .nearest_on(0, sim.car.cg_position().x, sim.car.cg_position().z)
+                        .nearest_on(
+                            0,
+                            sim.cars[0].car.cg_position().x,
+                            sim.cars[0].car.cg_position().z,
+                        )
                         .map_or(0.0, |o| o.0);
                     let barrier = if flip { open[0] } else { open[open.len() - 1] };
-                    eprintln!("  {name}: stopped at s {s_stop:.1} m, {:.1} m short of the barrier; after 5 s at {s_hold:.1} m (speed {:.2} m/s)", (barrier - s_stop).abs(), sim.car.telemetry().speed);
+                    eprintln!("  {name}: stopped at s {s_stop:.1} m, {:.1} m short of the barrier; after 5 s at {s_hold:.1} m (speed {:.2} m/s)", (barrier - s_stop).abs(), sim.cars[0].car.telemetry().speed);
                     assert!(
                         (s_hold - s_stop).abs() < 0.3,
                         "{name}: creeps on after stopping ({s_stop:.1} -> {s_hold:.1})"

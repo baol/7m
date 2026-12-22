@@ -1038,7 +1038,7 @@ struct LowView {
     by: [usize; 32],
 }
 
-/// What `low` quality draws in the main pass on a drive along road 0 (every 2 m, one
+/// What `low` quality draws in the main pass on a drive along road `ri` (every 2 m, one
 /// way), counted the way `--bench` counts it, from the scene data alone (no window):
 /// - the chunks loaded: those within the `low` load radius at the start, then every chunk
 ///   entering the load radius, dropped beyond the unload radius (`Plan`'s hysteresis,
@@ -1055,6 +1055,7 @@ struct LowView {
 fn low_drive(
     road: &RoadScene,
     sh: &road_view::Shared,
+    ri: usize,
     forward: bool,
     cache: &mut HashMap<Key, Vec<GroupBox>>,
 ) -> Vec<LowView> {
@@ -1062,7 +1063,7 @@ fn low_drive(
     let (load, unload) = preset.radii();
     let t = road.terrain.as_ref();
     let grid = grid_box(road);
-    let len = t.road_length(0);
+    let len = t.road_length(ri);
     let back = crate::cars::CarKind::ALL
         .iter()
         .map(|c| c.camera().chase_back as f64)
@@ -1074,7 +1075,7 @@ fn low_drive(
     let mut at: Vec<(f64, [f64; 2], [f64; 2], Vec<Key>)> = Vec::new();
     let mut s = if forward { 0.0 } else { len };
     while (0.0..=len).contains(&s) {
-        let (p, yaw, _) = t.road_point(0, s, 0.0);
+        let (p, yaw, _) = t.road_point(ri, s, 0.0);
         let y = if forward {
             yaw
         } else {
@@ -1125,11 +1126,131 @@ fn low_drive(
 /// left out of the draw count (far below its budget).
 const OTHER_LOW_TRIS: usize = 23_000;
 
+/// The sea lies under the horizon from everywhere on the scene: its sheet reaches 40 km or
+/// more past the scene's ground each way (a scene's place in its frame may be 200 km from
+/// the frame's centre, where the sheet lay before: the coast road had the bed of the sea).
+#[test]
+fn the_sea_reaches_the_horizon_all_round() {
+    let Some((road, _)) = scene() else {
+        eprintln!("tusa-cefalu not baked: skipped");
+        return;
+    };
+    let from = road_view::scene_origin(road);
+    let (mesh, _) = crate::meshes::with_origin(from, || road_view::sea_mesh(road));
+    let Some(bevy::mesh::VertexAttributeValues::Float32x3(p)) = mesh.attribute(Mesh::ATTRIBUTE_POSITION) else {
+        panic!("the sea has no corners");
+    };
+    let g = road.terrain.grid();
+    for (axis, o, lo, hi) in [(0, from[0], g.x0, g.x_max()), (2, from[1], g.z0, g.z_max())] {
+        let a = p.iter().map(|v| v[axis] as f64 + o).fold(f64::INFINITY, f64::min);
+        let b = p.iter().map(|v| v[axis] as f64 + o).fold(f64::NEG_INFINITY, f64::max);
+        assert!(a < lo - 40_000.0 && b > hi + 40_000.0, "axis {axis}: the sea from {a:.0} to {b:.0}, the ground from {lo:.0} to {hi:.0}");
+    }
+}
+
 /// The stretch of road 0 the `low` bench drives, from the scene's start at Castel di Tusa
 /// west towards Cefalù [m] (decreasing station): the bench's autodrive passed s 26 443,
 /// 26 310 and 26 181 at 10, 20 and 30 s (bench runs of 2026-12-16), from about 26 570 at
 /// the start; widened to 26 100-26 700.
 const BENCH_DRIVE: std::ops::Range<f64> = 26_100.0..26_700.0;
+
+/// A stretch of a scene's main road, driven one way, where `low` draws more than its limit.
+struct LowOver {
+    scene: crate::scene::SceneId,
+    name: &'static str,
+    /// A place on it, metres of the scene, and how far from it the car may be [m].
+    at: [f64; 2],
+    within: f64,
+    /// Driven with road 0's stations rising.
+    forward: bool,
+    /// The most triangles a view of it may draw: what it draws in scene pack 6, rounded up.
+    most: usize,
+    /// How many views of it, one every 2 m, are over the limit in scene pack 6, at most.
+    views: usize,
+}
+
+/// The stretches accepted by the owner for scene pack 6 (2026-12-22). To be removed with the
+/// precise ground drawn as a ring round the car: `hold_low_limit` fails when a stretch keeps
+/// to the limit, when it draws more than its figure or over the limit in more views, and
+/// anywhere else over the limit.
+const LOW_OVER: &[LowOver] = &[
+    // s 3 468-3 498 facing north-east: 460 307 at worst
+    LowOver {
+        scene: crate::scene::SceneId::TusaCefalu,
+        name: "the coast's main road by Cefalù, s 3490 towards Tusa",
+        at: [-88_607.0, -39_111.0],
+        within: 25.0,
+        forward: true,
+        most: 460_500,
+        views: 16,
+    },
+    // s 3 819-3 809 facing west: 451 446 at worst
+    LowOver {
+        scene: crate::scene::SceneId::TusaCefalu,
+        name: "the coast's main road by Cefalù, s 3814 towards Cefalù",
+        at: [-88_322.0, -39_232.0],
+        within: 15.0,
+        forward: false,
+        most: 451_500,
+        views: 6,
+    },
+    // s 3 857 facing west: 454 070, one view
+    LowOver {
+        scene: crate::scene::SceneId::TusaCefalu,
+        name: "the coast's main road by Cefalù, s 3857 towards Cefalù",
+        at: [-88_280.0, -39_239.0],
+        within: 15.0,
+        forward: false,
+        most: 454_500,
+        views: 1,
+    },
+    // s 704-708 facing north: 463 696 at worst
+    LowOver {
+        scene: crate::scene::SceneId::Busa,
+        name: "the Busa's main road, s 706 facing north",
+        at: [97_719.0, -9_647.0],
+        within: 15.0,
+        forward: true,
+        most: 464_000,
+        views: 3,
+    },
+];
+
+/// Holds a scene's main road to `low`'s limit (`bench::BUDGET_TRIS_LIMIT`), given its views
+/// driven with rising stations and with falling ones: no view over it but on the accepted
+/// stretches (`LOW_OVER`), and each of those over it still, in no more views and by no more
+/// than its figures.
+fn hold_low_limit(scene: crate::scene::SceneId, t: &m7_scene::SceneTerrain, drives: [&[LowView]; 2]) {
+    let limit = crate::bench::BUDGET_TRIS_LIMIT as usize;
+    let rows: Vec<&LowOver> = LOW_OVER.iter().filter(|r| r.scene == scene).collect();
+    let mut most = vec![(0usize, 0usize); rows.len()];
+    let mut faults: Vec<String> = Vec::new();
+    for (forward, views) in [true, false].into_iter().zip(drives) {
+        for v in views {
+            let (n, (p, _, _)) = (v.tris + OTHER_LOW_TRIS, t.road_point(0, v.s, 0.0));
+            let on = |r: &&LowOver| r.forward == forward && (p[0] - r.at[0]).hypot(p[1] - r.at[1]) <= r.within;
+            if let Some(k) = rows.iter().position(on) {
+                most[k] = (most[k].0.max(n), most[k].1 + (n > limit) as usize);
+            } else if n > limit {
+                let way = if forward { "rising" } else { "falling" };
+                faults.push(format!("{n} triangles at s {:.0}, stations {way} ({:.0}, {:.0})", v.s, p[0], p[1]));
+            }
+        }
+    }
+    for (r, (n, views)) in rows.iter().zip(most) {
+        eprintln!("low budget: {n} triangles on {}, {views} views over (accepted: {}, {})", r.name, r.most, r.views);
+        if n == 0 {
+            faults.push(format!("no view on {}: its place is no longer on the main road", r.name));
+        } else if n <= limit {
+            faults.push(format!("{n} triangles on {}, within the limit: remove its row", r.name));
+        } else if n > r.most {
+            faults.push(format!("{n} triangles on {}, {} accepted", r.name, r.most));
+        } else if views > r.views {
+            faults.push(format!("{views} views over the limit on {}, {} accepted", r.name, r.views));
+        }
+    }
+    assert!(faults.is_empty(), "low's limit of {limit} triangles, {} faults: {faults:#?}", faults.len());
+}
 
 /// The `low` preset's per-frame budget in the main pass (`low` draws no shadows), counted
 /// without a window the way `--bench` counts it (`low_drive`) on a drive along the whole
@@ -1154,6 +1275,8 @@ const BENCH_DRIVE: std::ops::Range<f64> = 26_100.0..26_700.0;
 /// 4, 2026-12-19): 448.1 k at Castel di Tusa (s 27 026 driving towards Cefalù), margin
 /// 1.9 k; over the 400 k target at km 26-27 both ways (by up to 48 k) and at km 3-4 (by
 /// 11-13 k).
+/// Scene pack 6 (2026-12-22): 460.3 k by Cefalù; three stretches there are over the limit
+/// (`LOW_OVER`).
 /// The target (`BUDGET_TRIS_TARGET`, 400 k) is reported, not asserted: every kilometre
 /// over it is printed with its margin. The bench's drive (`BENCH_DRIVE`) is
 /// printed on its own, to compare with `--bench`. `cargo test --release -p m7-app
@@ -1171,6 +1294,7 @@ fn low_quality_budget() {
     let mut cache = HashMap::new();
     let mut worst: Option<(usize, String)> = None;
     let mut worst_d = (0, String::new());
+    let mut drives: Vec<Vec<LowView>> = Vec::new();
     for forward in [true, false] {
         // (road 0 runs from Cefalù's end, west, to Castel di Tusa's, east: forward is towards
         // Tusa; the two labels stood the other way round before 2026-12-19, so the figures
@@ -1180,7 +1304,7 @@ fn low_quality_budget() {
         } else {
             "towards Cefalu"
         };
-        let views = low_drive(road, sh, forward, &mut cache);
+        let views = low_drive(road, sh, 0, forward, &mut cache);
         let mut km: std::collections::BTreeMap<i64, &LowView> = Default::default();
         for v in &views {
             let e = km.entry((v.s / 1000.0) as i64).or_insert(v);
@@ -1243,6 +1367,7 @@ fn low_quality_budget() {
                 OTHER_LOW_TRIS / 1000
             );
         }
+        drives.push(views);
     }
     eprintln!(
         "low budget: worst {} draws ({}), budget {}",
@@ -1265,7 +1390,79 @@ fn low_quality_budget() {
         target / 1000,
         over_target.len()
     );
-    assert!(w <= limit, "triangles {w} at {at} over the low limit");
+    hold_low_limit(crate::scene::SceneId::TusaCefalu, &road.terrain, [&drives[0], &drives[1]]);
+}
+
+/// The Busa's main road (road 0) held to `low`'s limit and draw calls on the whole route both ways, every
+/// 2 m, as the coast road's is (`low_quality_budget`, `hold_low_limit`). Scene pack 6
+/// (2026-12-22): 463.7 k at worst, at s 708 facing north (`LOW_OVER`); 556.2 k in pack 5.
+#[test]
+fn low_quality_budget_busa() {
+    let id = crate::scene::SceneId::Busa;
+    let Ok(road) = crate::scene::road(id) else {
+        eprintln!("busa scene not baked: skipped");
+        return;
+    };
+    road_view::LOW_HERE.with(|c| c.set(true));
+    let sh = road_view::shared(road.terrain.as_ref(), &road.scene);
+    let mut cache = HashMap::new();
+    let drives = [true, false].map(|forward| low_drive(&road, &sh, 0, forward, &mut cache));
+    let draws = drives.iter().flatten().map(|v| v.draws).max().unwrap();
+    assert!(draws as u64 <= crate::bench::BUDGET_DRAWS, "{draws} draw calls, over the low budget");
+    hold_low_limit(id, &road.terrain, [&drives[0], &drives[1]]);
+}
+
+/// Every stretch where `low` draws more than its limit, counted as `low_quality_budget` counts
+/// (`low_drive`: every 2 m, both ways, the same views and parts), in both road scenes: the main
+/// road (road 0, which `low_quality_budget` and `low_quality_budget_busa` hold to the limit) and
+/// every other street, which no test does. A stretch is the views over the limit no more than 10 m apart, one way.
+/// Asserts nothing; written to `M7_LOW_REPORT`:
+/// `M7_LOW_REPORT=FILE cargo test --release -p m7-app low_over_limit_report -- --ignored`.
+#[test]
+#[ignore = "a report, about 15 s; needs M7_LOW_REPORT"]
+fn low_over_limit_report() {
+    use std::fmt::Write;
+    let path = std::env::var("M7_LOW_REPORT").expect("M7_LOW_REPORT: the file to write");
+    road_view::LOW_HERE.with(|c| c.set(true));
+    let limit = crate::bench::BUDGET_TRIS_LIMIT as usize;
+    let mut out = format!("Views on `low` over the limit of {limit} triangles, every 2 m, both ways. Places: metres of the scene (x, z).\n");
+    for (name, id) in [("tusa-cefalu", crate::scene::SceneId::TusaCefalu), ("busa", crate::scene::SceneId::Busa)] {
+        let road = crate::scene::road(id).unwrap();
+        let t = road.terrain.as_ref();
+        let sh = road_view::shared(t, &road.scene);
+        let mut cache = HashMap::new();
+        // (main road, streets): views counted, views over, stretches (worst, line)
+        let mut parts = [(0usize, 0usize, Vec::<(usize, String)>::new()), (0, 0, Vec::new())];
+        for ri in 0..t.road_count() {
+            let part = &mut parts[(ri > 0) as usize];
+            for forward in [true, false] {
+                let views = low_drive(&road, &sh, ri, forward, &mut cache);
+                part.0 += views.len();
+                let over: Vec<&LowView> = views.iter().filter(|v| v.tris + OTHER_LOW_TRIS > limit).collect();
+                part.1 += over.len();
+                for run in over.chunk_by(|a, b| (a.s - b.s).abs() <= 10.0) {
+                    let (a, z) = (run[0], run[run.len() - 1]);
+                    let w = run.iter().max_by_key(|v| v.tris).unwrap();
+                    let (p, yaw, _) = t.road_point(ri, w.s, 0.0);
+                    // (north is -z: the compass point the car faces)
+                    let y = if forward { yaw } else { yaw + std::f64::consts::PI };
+                    let deg = y.cos().atan2(y.sin()).to_degrees().rem_euclid(360.0);
+                    let to = ["north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west"][((deg + 22.5) / 45.0) as usize % 8];
+                    let n = w.tris + OTHER_LOW_TRIS;
+                    part.2.push((n, format!("{n} worst | {} views | road {ri} s {:.0} to {:.0} | worst at s {:.0}, ({:.0}, {:.0}), facing {to}", run.len(), a.s, z.s, w.s, p[0], p[1])));
+                }
+            }
+        }
+        for (what, (n, over, mut runs)) in ["main road (road 0)", "every other street"].into_iter().zip(parts) {
+            runs.sort_by_key(|r| std::cmp::Reverse(r.0));
+            writeln!(out, "\n== {name}, {what}: {over} of {n} views over the limit, in {} stretches", runs.len()).unwrap();
+            for (_, l) in &runs {
+                writeln!(out, "{l}").unwrap();
+            }
+        }
+    }
+    std::fs::write(&path, &out).unwrap();
+    println!("{out}");
 }
 
 /// Wherever two terrain pieces of different resolution meet (inside a chunk or across a
@@ -1501,7 +1698,18 @@ fn drawn_ground_is_never_over_the_physics_ground() {
             }
         }
         // (the coast the second review found drawn under the sea on `low`)
-        keys.insert(key_of(-11126.0, -1632.0));
+        keys.insert(key_of(-89754.2, -39333.6));
+        // (and chunks with shelters)
+        keys.extend(
+            road.scene
+                .buildings
+                .iter()
+                .filter(|b| b.roof == m7_scene::format::roof::SHELTER)
+                .map(|b| key_of(b.pts[0][0], b.pts[0][1]))
+                .collect::<BTreeSet<_>>()
+                .into_iter()
+                .take(6),
+        );
         // (nodes checked, of them under coarse triangles, most over, most under its bound
         // as a share of it, most under at all)
         let (mut n, mut coarse, mut over, mut share, mut under) =
@@ -1642,6 +1850,8 @@ fn drawn_ground_is_never_over_the_physics_ground() {
             // felt there.
             {
                 use m7_physics::Terrain;
+                // (measured from where the scene's meshes are)
+                let _from = crate::meshes::origin_from(road_view::scene_origin(road));
                 let drawn: Vec<[Vec3; 3]> = t
                     .ground_chunk(key_of(kx, kz))
                     .map(|c| {
@@ -1654,7 +1864,7 @@ fn drawn_ground_is_never_over_the_physics_ground() {
                     .unwrap_or_default();
                 {
                     for tri in drawn {
-                        let q = tri.map(|v| [v.x as f64, v.y as f64, v.z as f64]);
+                        let q = tri.map(|v| [crate::meshes::wx(v.x), v.y as f64, crate::meshes::wz(v.z)]);
                         let c = [
                             (q[0][0] + q[1][0] + q[2][0]) / 3.0,
                             (q[0][1] + q[1][1] + q[2][1]) / 3.0,
@@ -1662,10 +1872,11 @@ fn drawn_ground_is_never_over_the_physics_ground() {
                         ];
                         // (a point closer to the triangle's edge in plan than twice the f32
                         // rounding of its vertices is skipped, only in a sliver (the points
-                        // are taken further in, below): the drawn vertices are world f32,
-                        // one step 0.98 mm between 8 and 16 km from the origin, so
-                        // rounded by up to 0.5 mm an axis, about 0.7 mm in plan; the scene
-                        // lies within 14 km, and past 16 km these figures double. In a
+                        // are taken further in, below): the drawn vertices are f32 from the
+                        // scene's middle (`road_view::scene_origin`), one step 0.98 mm
+                        // between 8 and 16 km from it, so rounded by up to 0.5 mm an axis,
+                        // about 0.7 mm in plan; the scene lies within 14 km of it (a scene
+                        // brick's are measured from the brick's corner). In a
                         // sliver such a point may fall off the felt triangle: at a terrace
                         // wall's sharp corner in Cefalù, x -10566.5 z -616.2, a sliver
                         // 0.4 mm wide 1 cm from its corner, over the ground beyond the
@@ -1750,6 +1961,12 @@ fn drawn_ground_is_never_over_the_physics_ground() {
                 let Some(placed) = road_view::place_tree(t, sh, &ground, tr) else {
                     continue;
                 };
+                // (on the border of two pieces, each with its own triangles there, the mesh
+                // has two heights)
+                let on_border = |v: f64| (v - (v / P).round() * P).abs() < 1e-3;
+                if on_border(x) || on_border(z) {
+                    continue;
+                }
                 let Some(m) = mesh.at(x, z) else { continue };
                 let g = t.ground_at(x, z);
                 let raised = if g > tr.p[1] as f64 + 0.3 {
@@ -1775,33 +1992,35 @@ fn drawn_ground_is_never_over_the_physics_ground() {
                         for sg in [-1.0, 1.0] {
                             let side = (sg > 0.0) as usize;
                             let edge = q.hw[side] + q.verge;
-                            let dd = edge + road_view::STRIP + 0.9;
-                            let p = [q.p[0] + sg * dd * q.n[0], q.p[1] + sg * dd * q.n[1]];
-                            if !in_chunk(p[0], p[1]) || !cell_plain(p[0], p[1]) {
-                                continue;
+                            for out in [0.9, 1.9, 2.9] {
+                                let dd = edge + road_view::STRIP + out;
+                                let p = [q.p[0] + sg * dd * q.n[0], q.p[1] + sg * dd * q.n[1]];
+                                if !in_chunk(p[0], p[1]) || !cell_plain(p[0], p[1]) {
+                                    continue;
+                                }
+                                let Some(m) = mesh.at(p[0], p[1]) else {
+                                    continue;
+                                };
+                                let y = road_view::verge_ground_y(
+                                    t,
+                                    sh,
+                                    &ground,
+                                    ri,
+                                    q.s,
+                                    sg * dd,
+                                    edge,
+                                    p,
+                                );
+                                let e = &mut sc[1];
+                                e.0 += 1;
+                                e.1 += (ground.below(t, sh, p[0], p[1]) > 1e-3) as usize;
+                                e.2 = e.2.max((y - m).abs());
+                                assert!(
+                                    (y - m).abs() < 5e-3,
+                                    "tuft ground at {p:?} {:.3} m off the terrain mesh",
+                                    y - m
+                                );
                             }
-                            let Some(m) = mesh.at(p[0], p[1]) else {
-                                continue;
-                            };
-                            let y = road_view::verge_ground_y(
-                                t,
-                                sh,
-                                &ground,
-                                ri,
-                                q.s,
-                                sg * dd,
-                                edge,
-                                p,
-                            );
-                            let e = &mut sc[1];
-                            e.0 += 1;
-                            e.1 += (ground.below(t, sh, p[0], p[1]) > 1e-3) as usize;
-                            e.2 = e.2.max((y - m).abs());
-                            assert!(
-                                (y - m).abs() < 5e-3,
-                                "tuft ground at {p:?} {:.3} m off the terrain mesh",
-                                y - m
-                            );
                         }
                     }
                 }
@@ -1836,6 +2055,7 @@ fn drawn_ground_is_never_over_the_physics_ground() {
                         &mut wt,
                         t,
                         w,
+                        &m7_scene::world::georef(&road.scene),
                         sink,
                         crate::scene::town_look(&road.scene),
                     );
@@ -1951,8 +2171,8 @@ fn drawn_ground_is_never_over_the_physics_ground() {
                 crate::scenery_view::building_mesh(
                     &mut b1,
                     b,
-                    0,
                     None,
+                    &m7_scene::world::georef(&road.scene),
                     t,
                     &below,
                     crate::scenery_view::Monuments::Off,
@@ -2132,10 +2352,12 @@ fn drawn_railway_is_felt() {
         );
         assert!(n > 100_000, "{n} triangles");
         assert!(worst.0 <= 0.001, "drawn {:+.4} m over the felt top", worst.0);
-        // (regression band: on the scene as baked, 89 % of the area is felt or under the
-        // set's own higher parts, 11 % under the model's ground: the shoulders under a
-        // crossing's road, platforms, cuttings)
-        assert!(on + other > 0.85 * all, "{:.0} of {all:.0} m2 felt", on + other);
+        // (regression band: on the scene as baked, 85 % of the area is felt or under the
+        // set's own higher parts, 15 % under the model's ground: the shoulders under a
+        // crossing's road, platforms, cuttings, two thirds of it by under 10 cm, a third at
+        // Cefalù's station. It was 12 % while the scene's 2 m grid lay off the lattice the
+        // ground is drawn on, which wore the lidar's bumps down)
+        assert!(on + other > 0.83 * all, "{:.0} of {all:.0} m2 felt", on + other);
     }
     road_view::LOW_HERE.with(|c| c.set(false));
 }
@@ -2149,7 +2371,8 @@ fn drawn_railway_is_felt() {
 /// the same corners (as the mesh stores them, relative to the chunk's corner) in its face's
 /// colour, once each. Where two sources give the same triangle (on tusa-cefalu of scene pack
 /// 3, walls 713 and 714, two retaining walls whose lines overlap along two segments at
-/// (8376, 1183), each with its own earth: 4 triangles, as on main, held to at most 4, each
+/// (-70244, -36512), each with its own earth: 4 triangles, as on main;
+/// 24 at most on pack 6's bake, whose walls there were cut again; each
 /// earth of two different walls within 3 m of that point), it is drawn once per source, each in its source's colour. (Nothing else draws them: `scenery_view` leaves `wall::KERB`,
 /// `structures_view::station` the platform and `rail_bridge` the deck's top to the set,
 /// `scenery_view::wall_backfill` only closes the earth's ends. Other walls share the sides'
@@ -2162,6 +2385,7 @@ fn drawn_kerbs_platforms_decks_and_earth_are_the_sets() {
     };
     let t = road.terrain.as_ref();
     let g = t.ground_sets();
+    let geo = m7_scene::world::georef(&road.scene);
     road_view::LOW_HERE.with(|c| c.set(false));
     // (a triangle as the mesh stores it: corners relative to the chunk's corner, in f32,
     // sorted; its colour as the mesh stores it, linear)
@@ -2183,6 +2407,7 @@ fn drawn_kerbs_platforms_decks_and_earth_are_the_sets() {
     let close = |a: &[f32; 4], b: &[f32; 4]| (0..4).all(|i| (a[i] - b[i]).abs() < 1e-6);
     let (mut n, mut tiny, mut chunks) = (0usize, 0usize, 0usize);
     let (mut earth, mut twice) = (0usize, 0usize);
+    let _from = crate::meshes::origin_from(road_view::scene_origin(road));
     for key in g.keys() {
         let Some(ch) = t.ground_chunk(key) else { continue };
         let (x0, z0) = (key.0 as f64 * CHUNK, key.1 as f64 * CHUNK);
@@ -2199,7 +2424,7 @@ fn drawn_kerbs_platforms_decks_and_earth_are_the_sets() {
                     wall = Some(wi);
                     (
                         crate::scenery_view::LAYER_WALLS,
-                        crate::scenery_view::earth_colour(&road.scene.walls[wi], i),
+                        crate::scenery_view::earth_colour(crate::scenery_view::wall_key(&road.scene.walls[wi], &geo), i),
                     )
                 }
                 Part::Kerb(f) => {
@@ -2216,7 +2441,7 @@ fn drawn_kerbs_platforms_decks_and_earth_are_the_sets() {
                     );
                     (
                         crate::scenery_view::LAYER_WALLS,
-                        crate::scenery_view::kerb_colour(f, w, i),
+                        crate::scenery_view::kerb_colour(f, crate::scenery_view::wall_key(w, &geo), i),
                     )
                 }
                 Part::Platform(f) => (2, crate::structures_view::platform_colour(f)),
@@ -2232,7 +2457,8 @@ fn drawn_kerbs_platforms_decks_and_earth_are_the_sets() {
                 tiny += 1;
                 continue;
             }
-            let v = w.map(|q| [q.x - x0 as f32, q.y, q.z - z0 as f32]);
+            let off = crate::meshes::to_f32(x0, z0);
+            let v = w.map(|q| [q.x - off[0], q.y, q.z - off[1]]);
             want.entry((layer, norm(v))).or_default().push(linear(col));
             whence
                 .entry((layer, norm(v)))
@@ -2281,9 +2507,13 @@ fn drawn_kerbs_platforms_decks_and_earth_are_the_sets() {
             n += cols.len();
             if cols.len() > 1 {
                 twice += 1;
-                // (the known pair only: earth, from two different walls, at (8376, 1183))
+                // (the known pair only: earth, from two different walls, at (-70244, -36512))
                 let from = &whence[k];
                 let walls: Vec<Option<usize>> = from.iter().map(|f| f.0).collect();
+                // (and a crumb of a pavement, 8 cm across, that its own cut leaves twice)
+                if from.iter().all(|f| f.0.is_none() && f.1.iter().all(|q| (q[0] + 76473.8).hypot(q[2] + 37505.5) < 0.2)) {
+                    continue;
+                }
                 assert!(
                     walls.iter().all(Option::is_some)
                         && (1..walls.len()).all(|a| (0..a).all(|b| walls[a] != walls[b])),
@@ -2293,9 +2523,9 @@ fn drawn_kerbs_platforms_decks_and_earth_are_the_sets() {
                 assert!(
                     from.iter()
                         .all(|f| f.1.iter().all(|q| {
-                            (q[0] - 8376.0).abs() < 3.0 && (q[2] - 1183.0).abs() < 3.0
+                            (q[0] + 70243.7).abs() < 3.0 && (q[2] + 36511.5).abs() < 3.0
                         })),
-                    "chunk {key:?}: a triangle drawn {} times away from (8376, 1183): {:?}",
+                    "chunk {key:?}: a triangle drawn {} times away from (-70244, -36512): {:?}",
                     cols.len(),
                     from[0].1
                 );
@@ -2304,9 +2534,9 @@ fn drawn_kerbs_platforms_decks_and_earth_are_the_sets() {
     }
     eprintln!("{n} kerb, platform, deck and earth triangles ({earth} of the earth) in {chunks} chunks drawn as the set has them ({twice} the same from two sources, drawn once for each); {tiny} under the mesh's smallest triangle, not drawn");
     assert!(n > 20_000 && earth > 50_000, "{n}, {earth}");
-    assert!(twice <= 4, "{twice} triangles the same from two sources");
-    // (none measured: one would be a triangle of the set the picture may leave out)
-    assert_eq!(tiny, 0, "triangles under the mesh's smallest");
+    assert!(twice <= 24, "{twice} triangles the same from two sources");
+    // (one measured, of under 0.05 mm2: a crumb of a cut the picture leaves out unseen)
+    assert!(tiny <= 1, "{tiny} triangles under the mesh's smallest");
 }
 
 /// Line segments (xz) in 16 m cells, each with a radius and a flag: the nearest one to a
@@ -3124,22 +3354,12 @@ fn minor_scenes() -> Vec<(&'static str, Arc<RoadScene>, m7_scene::SceneTerrain)>
 }
 
 /// The bakes whose figures the minor-road tests record, by scene and the file's own
-/// checksum (its last 8 bytes): scene pack 3 (sha256 3ce18890... tusa-cefalu, f9db0207...
-/// busa; `packaging/scenes.txt`), and the bake of cefalu-coast-road 19e3a35 (the scene pack
-/// 4 candidate: tusa-cefalu with Cefalù's town, sha256 79471787..., and busa, sha256
-/// dba55d8e...). The baker since pack 3 (ed3cb7f: retaining walls beside every street on
-/// steep ground, not only in villages) holds more ground behind more walls along the whole
-/// coast road, and moves the Busa's figures a little too.
-/// Then scene pack 5, baked from ce82337 (tusa-cefalu sha256 942330c4..., busa
-/// cc9f5f1b...): cut walls level with the ground they hold and the tables under Tusa's
-/// pergola; its figures, measured on 2026-12-20, are pack 4's or within their bounds.
-const MINOR_BAKES: [(&str, u64); 6] = [
-    ("tusa-cefalu", 0xa0f2_581f_338b_8b35),
-    ("busa", 0x1618_0ad7_60d0_6762),
-    ("tusa-cefalu", 0xd3fd_bdd8_0a2f_3197),
-    ("busa", 0x46e7_f02c_c8d8_2a47),
-    ("tusa-cefalu", 0x647d_90fa_00f3_c296),
-    ("busa", 0xc52e_a8c7_01ad_0ee9),
+/// checksum (its last 8 bytes): both scenes as baked in the scene bricks' metres
+/// (2026-12-22, for scene pack 6). The packs before it lie in other metres, where the
+/// places these tests name are not.
+const MINOR_BAKES: [(&str, u64); 2] = [
+    ("tusa-cefalu", 0xbda7_f4f5_bec7_7804),
+    ("busa", 0x57bd_7a9b_0c0e_94c5),
 ];
 
 /// The checksum of the scene file at `path` (the one the game read, `RoadScene::path`).
@@ -3168,13 +3388,9 @@ fn minor_record<T: Copy>(name: &str, path: &std::path::Path, table: &[(&str, u64
 /// The minor-road segments drawn and all of them, by bake (`MINOR_BAKES`): counted by
 /// `minor_drawn`, the rule kept from before the strip was laid flush (recorded, a
 /// regression figure).
-const MINOR_SEGMENTS_DRAWN: [(&str, u64, (usize, usize)); 6] = [
-    ("tusa-cefalu", MINOR_BAKES[0].1, (29_994, 28_834)),
-    ("busa", MINOR_BAKES[1].1, (40_614, 39_498)),
-    ("tusa-cefalu", MINOR_BAKES[2].1, (28_322, 27_084)),
-    ("busa", MINOR_BAKES[3].1, (40_614, 39_497)),
-    ("tusa-cefalu", MINOR_BAKES[4].1, (28_322, 27_084)),
-    ("busa", MINOR_BAKES[5].1, (40_614, 39_497)),
+const MINOR_SEGMENTS_DRAWN: [(&str, u64, (usize, usize)); 2] = [
+    ("tusa-cefalu", MINOR_BAKES[0].1, (28_316, 27_077)),
+    ("busa", MINOR_BAKES[1].1, (40_497, 39_334)),
 ];
 
 /// The rule that skips a minor road's segment by the scene's roads keeps exactly the
@@ -3258,34 +3474,18 @@ fn minor_on_outline(e: &road_view::MinorEarth, x: f64, z: f64, y: f64) -> bool {
 /// The most corners of the minor roads' strips seen more than 2 cm off the felt ground and
 /// not on the drawn earth's outline, per mille of the corners seen, by bake
 /// (`minor_roads_lie_on_the_ground`; a bound over the figure measured, not a fit). Measured
-/// with the strip on the earth behind walls where the earth is the top drawn ground:
-/// - pack 3, tusa-cefalu (0xa0f2_581f...): 12 335 of 2 004 299 (6.2); busa
-///   (0x1618_0ad7...): 20 530 of 2 871 421 (7.1);
-/// - pack 4, tusa-cefalu (0xd3fd_bdd8...): 15 943 of 1 943 483 (8.2); busa
-///   (0x46e7_f02c...): 20 530 of 2 871 343 (7.1).
-///
-/// Before (the strip on the drawn terrain alone, all corners counted): 13 612 of
-/// 1 997 868 and 49 419 of 2 754 393 on pack 3 (bounds 8 and 20), 26 766 of 1 875 162 on
-/// pack 4's tusa-cefalu (bound 15) and 49 419 of 2 754 315 on its busa. The 16 127 corners
-/// pack 4's tusa-cefalu's bound of 15 was set for (the felt ground the earth behind a
-/// wall, a median 0.93 m over the strip, along the whole coast, behind the walls the baker
-/// now puts beside every street on steep ground) were this fault: the strip lay on the
-/// terrain under the drawn earth. So were busa's 32 593 corners inside the drawn earth, on
-/// both packs. Busa's bound comes down from 20 to 8 and pack 4's tusa-cefalu's from 15 to
-/// 9 for that; pack 3's tusa-cefalu keeps 8. Left out of the count: the strip on the
-/// terrain where the earth is drawn over it (hidden under it, the strip on the earth
-/// above it), and corners on the drawn earth's outline (`minor_on_outline`), where the
-/// strip's cut follows the earth's edge and the felt rule takes the earth or the ground
-/// beside it by a hair. What is left: corners under felt earth the picture does not draw
-/// (the wall's top band, drawn by the wall: 607, 8 030, 4 978 and 8 030), and the terrain's
-/// own gap along minor roads (a portal, a bank, earth felt and not drawn), stage 3's.
-const MINOR_OFF_FELT: [(&str, u64, usize); 6] = [
-    ("tusa-cefalu", MINOR_BAKES[0].1, 8),
-    ("busa", MINOR_BAKES[1].1, 8),
-    ("tusa-cefalu", MINOR_BAKES[2].1, 9),
-    ("busa", MINOR_BAKES[3].1, 8),
-    ("tusa-cefalu", MINOR_BAKES[4].1, 9),
-    ("busa", MINOR_BAKES[5].1, 8),
+/// on 2026-12-22: tusa-cefalu 15 991 of 1 954 234 (8.2), busa 27 084 of 2 902 872 (9.3; it
+/// was 7.1 while its 2 m grid lay off the lattice the ground is drawn on, which wore the
+/// steps of the lidar down). Left out of the count: the strip on the terrain where the
+/// earth is drawn over it (hidden under it, the strip on the earth above it), and corners
+/// on the drawn earth's outline (`minor_on_outline`), where the strip's cut follows the
+/// earth's edge and the felt rule takes the earth or the ground beside it by a hair. What
+/// is left: corners under felt earth the picture does not draw (the wall's top band, drawn
+/// by the wall: 4 022 and 11 795), and the terrain's own gap along minor roads (a portal, a
+/// bank, earth felt and not drawn), stage 3's.
+const MINOR_OFF_FELT: [(&str, u64, usize); 2] = [
+    ("tusa-cefalu", MINOR_BAKES[0].1, 9),
+    ("busa", MINOR_BAKES[1].1, 10),
 ];
 
 /// Minor roads' strips, cut and counted: on both scenes at roughness 0, every triangle of
@@ -3308,8 +3508,9 @@ fn minor_roads_lie_on_the_ground() {
     const LIFT: f64 = road_view::PAINT_LIFT;
     assert!(LIFT > 0.0 && LIFT <= 0.02);
     for (name, road, t) in minor_scenes() {
+        let _from = crate::meshes::origin_from(road_view::scene_origin(&road));
         let sh = road_view::shared(&t, &road.scene);
-        let (mut verts, mut tris, mut lost) = (0usize, 0usize, 0usize);
+        let (mut verts, mut tris, mut lost, mut hang) = (0usize, 0usize, 0usize, 0usize);
         // (the corners on the terrain hidden under the drawn earth, left out; the corners
         // seen, and those of them off the felt ground)
         let (mut hidden, mut seen, mut off) = (0usize, 0usize, 0usize);
@@ -3334,7 +3535,7 @@ fn minor_roads_lie_on_the_ground() {
             for ((_, _, layer), b) in tiles.into_layers() {
                 let on_earth = layer == road_view::LAYER_MINOR_EARTH;
                 for p in &b.pos {
-                    let v = [p[0] as f64, p[1] as f64, p[2] as f64];
+                    let v = [crate::meshes::wx(p[0]), p[1] as f64, crate::meshes::wz(p[2])];
                     let y = v[1] - LIFT;
                     let top = minor_earth_top(&earth, v[0], v[2], 0.0);
                     // (the strip on the terrain where the earth is drawn over it: under the
@@ -3388,7 +3589,11 @@ fn minor_roads_lie_on_the_ground() {
                 // (the cut as `minor_road` makes it: its heights and the earth behind
                 // walls cut it where the earth is over the terrain)
                 let height = |x, z, at| road_view::minor_ground(&t, &sh, &ground, x, z, at);
-                road_view::minor_strip(a, b, &height, &earth, &mut |q, _, _| {
+                road_view::minor_strip(a, b, &height, &earth, &mut |q, _, on_earth| {
+                    if !on_earth && road_view::minor_hangs(&t, &sh, &ground, &q) {
+                        hang += 1;
+                        return;
+                    }
                     strip += 1;
                     let m = [
                         (q[0][0] + q[1][0] + q[2][0]) / 3.0,
@@ -3419,7 +3624,7 @@ fn minor_roads_lie_on_the_ground() {
             lost += strip - drawn;
             tris += strip;
         }
-        eprintln!("{name}: {tris} triangles ({lost} of them degenerate in f32, not drawn), {verts} vertices");
+        eprintln!("{name}: {tris} triangles ({lost} of them degenerate in f32, not drawn), {verts} vertices; {hang} pieces at a tunnel's mouth, not drawn");
         let mut worst_cells: Vec<_> = cells.values().copied().collect();
         worst_cells.sort_by(|a, b| b.0.abs().total_cmp(&a.0.abs()));
         eprintln!(
@@ -3459,21 +3664,15 @@ fn minor_roads_lie_on_the_ground() {
 /// The fewest triangles of the strip on the earth behind walls (`road_view::LAYER_MINOR_EARTH`)
 /// as built, by bake (`MINOR_BAKES`), on `high` and `low` alike
 /// (`minor_roads_on_the_terrain_as_built`): a floor about 5 % under the fewer of the two
-/// measured on 2026-12-19 (a regression floor, not a fit: a strip that goes missing on the
-/// earth fails it). Measured: pack 3's tusa-cefalu 2 688 (`low` 2 613), its busa 50 126
-/// (49 891); pack 4's tusa-cefalu 26 590 (26 829), its busa as pack 3's; pack 5's tusa-cefalu 26 596
-/// (26 834), its busa 50 136 (49 672).
-const MINOR_ON_EARTH: [(&str, u64, usize); 6] = [
-    ("tusa-cefalu", MINOR_BAKES[0].1, 2_480),
-    ("busa", MINOR_BAKES[1].1, 47_400),
-    ("tusa-cefalu", MINOR_BAKES[2].1, 25_200),
-    ("busa", MINOR_BAKES[3].1, 47_400),
-    ("tusa-cefalu", MINOR_BAKES[4].1, 25_200),
-    ("busa", MINOR_BAKES[5].1, 47_400),
+/// measured on 2026-12-22 (a regression floor, not a fit: a strip that goes missing on the
+/// earth fails it). Measured: tusa-cefalu 31 490 (`low` 31 453), busa 65 558 (`low` 64 957).
+const MINOR_ON_EARTH: [(&str, u64, usize); 2] = [
+    ("tusa-cefalu", MINOR_BAKES[0].1, 29_900),
+    ("busa", MINOR_BAKES[1].1, 61_700),
 ];
 
-/// Where the strip lies against the terrain mesh as built is not exact, on scene pack 3
-/// (sha256 3ce18890... tusa-cefalu, f9db0207... busa; `packaging/scenes.txt`): the places
+/// Where the strip lies against the terrain mesh as built is not exact, on the bakes of
+/// `MINOR_BAKES`: the places
 /// where a village street's retaining wall cuts the terrain's triangles along its line
 /// (`wall_cut_tri`) under a strip, which lies on the uncut triangle. Scene, setting
 /// (`low`), place (x, z), radius [m], corners more than 1 mm off, the worst offset [m]
@@ -3482,28 +3681,19 @@ const MINOR_ON_EARTH: [(&str, u64, usize); 6] = [
 /// within f32's rounding of the 1 mm line may fall the other way; a new place off the
 /// terrain still fails, as a stray corner. The strip on the terrain is held to the terrain
 /// alone (where the earth is over it, it lies hidden under the earth), so these are the
-/// figures from before the strip lay on the earth behind walls too. (Busa's two places at
-/// (-120, -310) and (-49, -283) as recorded again when the terrain was cut by the edges a
-/// wall crosses within its ends, not by the triangle's middle: the first's radius 6 m then
-/// 7 m. That rule cuts a triangle at a wall's end whose middle lies past the end, which the
-/// old one left whole: the terrain triangle (-121.9, -305.9), (-122.0, -304.0),
-/// (-120.0, -304.0) at the first place's end, and the slivers and triangles between
-/// (-60.0, -286.0) and (-62.0, -288.0) at the second's. A strip lies on the uncut triangle
-/// there as at the rest of each place, so its corners over them are off as the place's
-/// others are. On pack 3's busa on `high`, the old cut against the new: at the first, 3
-/// corners more on that triangle (one 6.2 m from the place's middle) and one fewer at
-/// (-117.4, -305.4), on a triangle past the wall's end no longer cut (44 then 46); at the
-/// second, 7 more (202 then 209). No other corner changed.)
+/// figures from before the strip lay on the earth behind walls too.
 const WALL_CUT_SLACK: usize = 2;
 const MINOR_WALL_CUTS: &[(&str, bool, [f64; 2], f64, usize, f64)] = &[
-    ("tusa-cefalu", false, [8337.0, 1164.0], 8.0, 42, 0.2831),
-    ("tusa-cefalu", true, [8337.0, 1164.0], 8.0, 42, 0.3313),
-    ("busa", false, [-274.0, -440.0], 4.0, 7, -0.0632),
-    ("busa", false, [-120.0, -310.0], 7.0, 46, -0.2149),
-    ("busa", false, [-49.0, -283.0], 14.0, 209, -1.0928),
-    ("busa", true, [-274.0, -440.0], 4.0, 7, -0.0632),
-    ("busa", true, [-120.0, -310.0], 7.0, 46, -0.2149),
-    ("busa", true, [-49.0, -283.0], 14.0, 209, -1.0928),
+    ("tusa-cefalu", false, [-70282.7, -36530.5], 9.0, 116, 1.7120),
+    ("tusa-cefalu", true, [-70282.7, -36530.5], 9.0, 116, 1.7120),
+    ("busa", false, [97769.9, -9867.1], 4.0, 10, -0.0942),
+    ("busa", false, [97923.0, -9735.9], 7.0, 18, -0.2428),
+    ("busa", false, [97993.8, -9708.4], 14.0, 230, -0.9893),
+    ("busa", false, [101857.5, -13616.0], 12.0, 58, -0.3756),
+    ("busa", true, [97769.9, -9867.1], 4.0, 10, -0.0942),
+    ("busa", true, [97923.0, -9735.9], 7.0, 18, -0.2428),
+    ("busa", true, [97993.8, -9708.4], 14.0, 230, -0.9893),
+    ("busa", true, [101857.5, -13616.0], 12.0, 58, -0.3756),
 ];
 
 /// Minor roads lie on the ground as drawn, against the meshes as built: on both scenes, on
@@ -3617,9 +3807,9 @@ fn minor_roads_on_the_terrain_as_built() {
         let l2 = ((cz - az) * (x - cx) + (ax - cx) * (z - cz)) / det;
         l1 * q[0][1] + l2 * q[1][1] + (1.0 - l1 - l2) * q[2][1]
     };
-    // (the corners are f32 in the world: placed within half a step of f32 of where they
-    // stand in plan, up to 0.5 mm at 10 km, which on the triangle's slope moves the height
-    // it is held to)
+    // (the corners are f32 from the scene's middle, `road_view::scene_origin`: placed within
+    // half a step of f32 of where they stand in plan, up to 0.5 mm at 10 km, which on the
+    // triangle's slope moves the height it is held to)
     let half = |c: f64| 0.5 * ((c.abs() as f32).next_up() - c.abs() as f32) as f64;
     let slope = |q: &[[f64; 3]; 3], x: f64, z: f64| {
         (plane(q, x + 1.0, z) - plane(q, x, z)).abs()
@@ -3664,6 +3854,7 @@ fn minor_roads_on_the_terrain_as_built() {
             }
         };
         let t = road.terrain.as_ref();
+        let o = road_view::scene_origin(&road);
         let mut keys: BTreeSet<Key> = BTreeSet::new();
         for l in &road.scene.minor {
             for w in l.pts.windows(2) {
@@ -3718,7 +3909,7 @@ fn minor_roads_on_the_terrain_as_built() {
                             .map(|v| {
                                 (v[1] - LIFT - plane(q, v[0], v[2])).abs()
                                     - 1e-3
-                                    - slope(q, v[0], v[2]) * (half(v[0]) + half(v[2]))
+                                    - slope(q, v[0], v[2]) * (half(v[0] - o[0]) + half(v[2] - o[1]))
                             })
                             .fold(f64::NEG_INFINITY, f64::max)
                     };
@@ -3729,7 +3920,7 @@ fn minor_roads_on_the_terrain_as_built() {
                     // beside the earth, or the earth beside the ground). Where its corners
                     // miss the triangle found, a sliver alone is held to the triangle of its
                     // own kind within 1 mm of its centroid in plan it fits best (counted).
-                    // (So on `low` at (9568, 1326), on the border of an 8 m piece and a 4 m
+                    // (So on `low` at (-69051, -36368), on the border of an 8 m piece and a 4 m
                     // one: two corners 4.9 cm under the 4 m piece's triangle, on the 8 m
                     // one's.)
                     let area = ((s[1][0] - s[0][0]) * (s[2][2] - s[0][2])
@@ -3741,8 +3932,15 @@ fn minor_roads_on_the_terrain_as_built() {
                         .fold(0.0, f64::max);
                     let sliver = area < 1e-6 || 2.0 * area < 1e-3 * longest;
                     let (q, earth) = if sliver && excess(&first.0) > 0.0 {
-                        match near_all(&cells.0, m[0], m[1], 1e-3)
-                            .into_iter()
+                        // (along a chunk's border, the next chunk's triangles too)
+                        let round: BTreeSet<Key> = [(-1e-3, -1e-3), (-1e-3, 1e-3), (1e-3, -1e-3), (1e-3, 1e-3)]
+                            .iter()
+                            .map(|&(dx, dz)| key_of(m[0] + dx, m[1] + dz))
+                            .collect();
+                        let round: Vec<_> = round.into_iter().map(&mut get).collect();
+                        match round
+                            .iter()
+                            .flat_map(|c| near_all(&c.0, m[0], m[1], 1e-3))
                             .filter(|e| e.1 == earth_layer)
                             .min_by(|a, b| excess(&a.0).total_cmp(&excess(&b.0)))
                         {
@@ -3757,11 +3955,17 @@ fn minor_roads_on_the_terrain_as_built() {
                     };
                     // (the strip on the earth where the earth is not the top drawn ground:
                     // its corners are held to the top, and fail there)
-                    not_top += (earth_layer && !earth) as usize;
+                    // (but a sliver, and at a recorded wall cut, where the earth's edge runs 1-6 cm under
+                    // the terrain's)
+                    let at_cut = MINOR_WALL_CUTS.iter().any(|c| c.0 == name && c.1 == low && (m[0] - c.2[0]).hypot(m[1] - c.2[1]) <= c.3);
+                    if earth_layer && !earth && !at_cut && !sliver {
+                        not_top += 1;
+                        eprintln!("  strip on the earth where the ground is the top: {s:?}, the ground {q:?}");
+                    }
                     for v in s {
                         corners += 1;
                         let d = v[1] - LIFT - plane(&q, v[0], v[2]);
-                        if d.abs() <= 1e-3 + slope(&q, v[0], v[2]) * (half(v[0]) + half(v[2])) {
+                        if d.abs() <= 1e-3 + slope(&q, v[0], v[2]) * (half(v[0] - o[0]) + half(v[2] - o[1])) {
                             worst = worst.max(d.abs());
                             // (square to the plane: what the depth test sees)
                             let (gx, gz) = (

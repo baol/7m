@@ -232,10 +232,11 @@ pub const FACE: f64 = 0.01;
 /// 1.2 % works).
 const SINK: f64 = 0.01;
 /// The bank's sides (the drawn skirts' rule, `bank`): ground sampled this far out [m],
-/// the side reaching this far under it [m], at least this deep [m], none over ground
-/// deeper than this under the foot [m]; their end held this far off a deck's reach [m].
+/// the side reaching this far under it at its ends and at least this far between them [m],
+/// at least this deep [m], none over ground deeper than this under the foot [m]; their end held this far off a deck's reach [m].
 const BANK_OUT: f64 = 3.5;
 const BANK_UNDER: f64 = 0.5;
+const BANK_DIP: f64 = 0.2;
 const BANK_MIN: f64 = 0.6;
 const BANK_MAX_DROP: f64 = 15.0;
 const DECK_GAP: f64 = 0.05;
@@ -637,9 +638,9 @@ pub fn bank_span(
 /// The bank's side on side `sd` (-1 or 1, along the offset vectors) of the part a-b of a
 /// segment off the decks (`bank_span`; ma, mb the offset vectors there): from the
 /// shoulders' foot down to `BANK_UNDER` under the lowest ground (`ground`) at the foot and
-/// `BANK_OUT` out (at least `BANK_MIN`), its bottom `FACE` further out than its top; `None`
-/// with an end on a deck or over ground more than `BANK_MAX_DROP` down. Its top at a and b,
-/// then its bottom at b and a.
+/// `BANK_OUT` out (at least `BANK_MIN`; between the ends at least `BANK_DIP` under it), its
+/// bottom `FACE` further out than its top; `None` with an end on a deck or over ground more
+/// than `BANK_MAX_DROP` down. Its top at a and b, then its bottom at b and a.
 pub fn bank(
     ground: &dyn Fn(f64, f64) -> f64,
     decks: &[(Vec<[f64; 2]>, f64)],
@@ -688,6 +689,17 @@ pub fn bank(
         (fa[1] - ga + BANK_UNDER).max(BANK_MIN),
         (fb[1] - gb + BANK_UNDER).max(BANK_MIN),
     );
+    // (the bottom runs straight between the ends: where the ground dips between them the
+    // whole side goes down until it is `BANK_DIP` under it there too)
+    let short = [0.25, 0.5, 0.75]
+        .iter()
+        .map(|&f| {
+            let (c, m) = (lerp3(a, b, f), lerp2(ma, mb, f));
+            let bottom = fa[1] - da + f * (fb[1] - db - fa[1] + da);
+            bottom + BANK_DIP - g(at(c, m, BANK_OUT * sd, 0.0)).min(g(foot(c, m)))
+        })
+        .fold(0.0, f64::max);
+    let (da, db) = (da + short, db + short);
     let out = |m: [f64; 2]| {
         let l = m[0].hypot(m[1]).max(1e-12);
         [m[0] / l * sd * FACE, m[1] / l * sd * FACE]
@@ -1960,13 +1972,16 @@ pub struct GroundChunk {
     /// kerb (`GroundSets::kerbs`) and segment, for the picture's paving shade
     /// (`kerb_source`).
     kerb_runs: Vec<[u32; 4]>,
+    /// Per source with triangles, in order: its first triangle and where it starts (the
+    /// point that says which chunk draws it, `GroundTri::own`), for `anchor`.
+    anchors: Vec<(u32, [f64; 2])>,
 }
 
 impl GroundChunk {
     /// The index of `tris` over the chunk with corner (x0, z0) (triangles reaching out of
     /// the chunk are kept whole and indexed where they lie in it).
     pub fn new(x0: f64, z0: f64, tris: Vec<GroundTri>) -> GroundChunk {
-        GroundChunk::with_fill(x0, z0, tris, Vec::new(), FillGrid::NONE, Vec::new())
+        GroundChunk::with_fill(x0, z0, tris, Vec::new(), FillGrid::NONE, Vec::new(), Vec::new())
     }
 
     /// `new`, the last `fill.len()` of `tris` the earth behind walls: each is indexed in
@@ -1979,6 +1994,7 @@ impl GroundChunk {
         fill: Vec<FillMeta>,
         grid: FillGrid,
         kerb_runs: Vec<[u32; 4]>,
+        anchors: Vec<(u32, [f64; 2])>,
     ) -> GroundChunk {
         let fill0 = tris.len() - fill.len();
         // (the earth's sources are a chunk's last, `Src::Fill`: its triangles are the last
@@ -2089,6 +2105,7 @@ impl GroundChunk {
             fill,
             grid,
             kerb_runs,
+            anchors,
         }
     }
 
@@ -2213,6 +2230,15 @@ impl GroundChunk {
         (j < r[1]).then_some((r[2] as usize, r[3] as usize))
     }
 
+    /// Where the source of triangle `j` (of `tris`) starts (a wall's, kerb's or track's
+    /// segment, a platform, a deck): inside this chunk for a triangle it draws (`own`), and
+    /// the same whichever cut of the scene holds the source. `None` for a chunk made from
+    /// bare triangles (`new`).
+    pub fn anchor(&self, j: usize) -> Option<[f64; 2]> {
+        let n = self.anchors.partition_point(|a| a.0 as usize <= j);
+        Some(self.anchors[n.checked_sub(1)?].1)
+    }
+
     /// Bytes it takes (triangles and index).
     pub fn bytes(&self) -> usize {
         self.tris.capacity() * std::mem::size_of::<GroundTri>()
@@ -2220,6 +2246,7 @@ impl GroundChunk {
             + 4 * (self.block.capacity() + self.start.capacity() + self.items.capacity())
             + self.fill.capacity() * std::mem::size_of::<FillMeta>()
             + 16 * self.kerb_runs.capacity()
+            + self.anchors.capacity() * std::mem::size_of::<(u32, [f64; 2])>()
     }
 }
 
@@ -3127,6 +3154,7 @@ impl GroundSets {
         let mut tris = Vec::new();
         let mut fill = Vec::new();
         let mut kerb_runs = Vec::new();
+        let mut anchors = Vec::new();
         let (mut buf, mut kbuf) = (Vec::new(), Vec::new());
         for &src in &self.segs[c] {
             buf.clear();
@@ -3180,6 +3208,9 @@ impl GroundSets {
             };
             // (drawn from the chunk its source starts in)
             let own = key_of(a[0], a[1]) == key;
+            if !buf.is_empty() {
+                anchors.push((tris.len() as u32, a));
+            }
             tris.extend(buf.iter().map(|&(p, part)| GroundTri { p, part, own }));
         }
         Some(Box::new(GroundChunk::with_fill(
@@ -3189,6 +3220,7 @@ impl GroundSets {
             fill,
             self.fill_grid,
             kerb_runs,
+            anchors,
         )))
     }
 }

@@ -1,32 +1,30 @@
-//! The coast road's timed run on `tusa-cefalu`: from the Lampare (the fishing beach below
-//! the castle at Castel di Tusa) west along the SS113 to Cefalù, with splits at named
-//! places on the way (plain data, no Bevy; timed by `courses::Run`, kept by
+//! The coast road's timed run on `tusa-cefalu`: from the restaurant on the Lampare (the
+//! fishing beach below the castle at Castel di Tusa), up the village's streets to the
+//! SS113, west along it to Cefalù and through the town to its finish line, with splits
+//! at named places on the way (plain data, no Bevy; timed by `courses::Run`, kept by
 //! `road_records`).
 //!
-//! Every point of the course is named and found in the scene when it loads, never
-//! written down as coordinates of the road: a place of the scene by its name, a
-//! structure of the scene by its name, the mouth of a side road by its name, a level
-//! crossing of the scene near a named map feature, or a named map feature's position
-//! (OpenStreetMap, as in `data/tusa-cefalu/`: the same map the scene was baked from),
-//! each taken to the nearest point of the route (road 0) and so to its chainage. A rebake
-//! that moves the road, the town place or a junction moves the point with it; the finish
-//! is the scene's own "Cefalù" place, so more detail at the Cefalù end moves the finish
-//! line with the scene. A split that ends up past the finish (or too near it or the
-//! start) is left out and said so (`Resolved::dropped`).
+//! The course is read from its file (`assets/challenges/coast.json`, `challenge_file`),
+//! where every point is on the earth, and put on this scene's roads when the scene loads
+//! (`from_file`): each street found by its OpenStreetMap ways (what a scene's roads keep),
+//! each line, split and town end taken to its station there. Nothing is searched by name
+//! here: the names were turned into points once, by the tool that wrote the file
+//! (`challenge_fix`, a test). A line that lies off its street is refused with the file,
+//! the line and the field, and the scene goes on without its run.
 //!
-//! What the course is (its points' names and chainages and the route between start and
-//! finish) gives its version (`Resolved::version`): records keep it, and times are
-//! compared only within one version (`road_records`).
+//! The start stands off the route: its box, its line and the streets climbed from there
+//! to the route (`Lead`). The finish stands off the route in the same way, with the ways
+//! in to it from the route (`InPath`), any of which the run may take; the course is
+//! measured along the first. In the towns it passes through any street will do.
 //!
-//! The splits were chosen for even spacing, about every 1.5 to 3 km, from the named
-//! places along the road (the owner's list: the tonnara, the campsite, the tower,
-//! Milianni, the Castelbuono junction, the level crossings by name, the holiday
-//! village, the contrade, Rais Gerbi, the beaches); places that crowd one another were
-//! dropped, and the choice is listed in `docs/manual.md`. The level crossings carry no
-//! name in the data: each is called after the named place beside it.
+//! The course's version is the file's (`challenge_file`: a fingerprint of its course), or
+//! the earlier version the file names as the same course (`same_as`), so times saved
+//! under it stay current (`road_records`).
 
-use m7_scene::format::{RoadKind, Scene};
+use crate::data_file::FileError;
+use m7_scene::format::Scene;
 use m7_scene::SceneTerrain;
+use std::sync::{Arc, Mutex, Weak};
 
 /// The scene the course is on.
 pub const SCENE_KEY: &str = "tusa-cefalu";
@@ -45,216 +43,211 @@ pub const PLACE: crate::challenges::PlaceDef = crate::challenges::PlaceDef {
     lot: None,
 };
 
-/// How a course point is found in the scene.
-#[derive(Clone, Copy, Debug)]
-pub enum Find {
-    /// A place of the scene (`Scene::places`) by its exact name: its station.
-    Place(&'static str),
-    /// A structure of the scene (`Scene::structures`) by its name: the route's point
-    /// nearest its middle.
-    Structure(&'static str),
-    /// Where a side road of this name meets the route (its end nearest the route).
-    SideRoad(&'static str),
-    /// The scene's level crossing on the route nearest this map point (lat, lon), within
-    /// `XING_NEAR`.
-    LevelCrossing(f64, f64),
-    /// A map feature's position (lat, lon): the route's point nearest it, within
-    /// `MAP_NEAR`.
-    Map(f64, f64),
-}
-
-/// A named point of the course: what is shown, how it is found, where the name comes
-/// from.
-#[derive(Clone, Copy, Debug)]
-pub struct Mark {
-    pub name: &'static str,
-    pub find: Find,
-    pub from: &'static str,
-}
-
-/// The start line: the Lampare beach's centre (map feature), taken to the road above it.
-pub const START: Mark = Mark {
-    name: "Lampare",
-    find: Find::Map(38.0108672, 14.2511272),
-    from: "map: the beach \"Lampare\" (OpenStreetMap way 391590559), its centre",
-};
-
-/// The finish line: the scene's town place.
-pub const FINISH: Mark = Mark {
-    name: "Cefalù",
-    find: Find::Place("Cefalù"),
-    from: "scene: the town place \"Cefalù\" (OpenStreetMap node 67256494)",
-};
-
-/// The splits, in the order they are met from the start (the order is checked when the
-/// course is resolved).
-pub const SPLITS: &[Mark] = &[
-    Mark {
-        name: "Camping Lo Scoglio",
-        find: Find::Place("Camping Lo Scoglio"),
-        from: "scene: the place \"Camping Lo Scoglio\" (digitised landmark)",
-    },
-    Mark {
-        name: "Galleria Tonnara",
-        find: Find::Structure("Galleria Tonnara"),
-        from: "scene: the tunnel \"Galleria Tonnara\" on the motorway's slip road (OpenStreetMap way 60168013)",
-    },
-    Mark {
-        name: "Milianni",
-        find: Find::Place("Milianni"),
-        from: "scene: the hamlet place \"Milianni\" (OpenStreetMap node 2700604323)",
-    },
-    Mark {
-        name: "Ponte Pollina",
-        find: Find::Structure("Ponte Pollina"),
-        from: "scene: the bridge \"Ponte Pollina\" on the route",
-    },
-    Mark {
-        name: "Spiaggia Rais Gerbi",
-        find: Find::Map(38.0255688, 14.1526599),
-        from: "map: the beach \"Spiaggia Rais Gerbi\" (OpenStreetMap way 217284335), its centre",
-    },
-    Mark {
-        name: "Passaggio a livello Santa Maria",
-        find: Find::LevelCrossing(38.0170396, 14.1270980),
-        from: "scene: the level crossing on the route by the beach \"Spiaggia di Santa Maria\" (OpenStreetMap way 217284338)",
-    },
-    Mark {
-        name: "Bivio Castelbuono",
-        find: Find::SideRoad("Strada statale di Castelbuono"),
-        from: "scene: where the side road \"Strada statale di Castelbuono\" meets the route (a level crossing is beside it)",
-    },
-    Mark {
-        name: "Passaggio a livello Sant'Ambrogio",
-        find: Find::LevelCrossing(38.0186529, 14.0867733),
-        from: "scene: the level crossing on the route below the village \"Sant'Ambrogio\" (OpenStreetMap node 5660967114)",
-    },
-    Mark {
-        name: "Fiume Carbone",
-        find: Find::Map(38.0208954, 14.0587771),
-        from: "map: the street \"Via Fiume Carbone\" (OpenStreetMap way 135903615), its end at the SS113",
-    },
-    Mark {
-        name: "Contrada San Cosimo",
-        find: Find::Place("Contrada San Cosimo"),
-        from: "scene: the hamlet place \"Contrada San Cosimo\" (OpenStreetMap node 13041093535)",
-    },
-];
-
-/// A map feature farther from the route than this is not on the course [m] (a choice:
-/// the beaches here lie up to about 300 m below the road).
-pub const MAP_NEAR: f64 = 700.0;
-/// A level crossing farther than this from its named map feature is not the one [m] (a
-/// choice: Sant'Ambrogio's crossing lies about 550 m below the village's map point).
-pub const XING_NEAR: f64 = 800.0;
-/// A side road's end farther than this from the route does not meet it [m] (a choice:
-/// the mapped end of a junction lies on the route's centre line or within a lane or two
-/// of it).
-pub const MOUTH_NEAR: f64 = 30.0;
-/// A split nearer than this to the start, the finish or the split before it is left out
-/// [m] (a choice: a split every 1.5 to 3 km is the aim; this only guards a moved finish).
-pub const MIN_GAP: f64 = 1000.0;
-/// Each line reaches this far past the asphalt, its verge and pavement on either side
-/// [m] (a choice: a car run wide onto the shoulder still crosses it; a parallel street is
-/// farther out, and a run that misses a line has left the route).
-pub const LINE_PAST: f64 = 8.0;
-/// The start box's middle and the car's home in it (the restart key, `--at lampare`, the
-/// scene's own start) lie this far before the start line [m] (as the Scrub Loop's: its
-/// 6 m box ends 12 m before its line, a standing start rolling over the line a few
-/// metres after setting off).
-pub const HOME_BACK: f64 = 15.0;
+/// Every gate's posts (start and finish): their half side [m]. (Estimate: a light
+/// banner's gantry stands on 100 to 150 mm square steel posts; 120 mm here.)
+pub const POST_HALF: f64 = 0.06;
 /// The start box's side [m] (as the lot's challenges': 6 m by 6 m).
 pub const BOX_SIDE: f64 = 6.0;
-/// The start box's outer sides keep this far inside the asphalt's edges [m] (a choice:
-/// on the carriageway, clear of the verge, with the edge line's width to spare).
-pub const BOX_EDGE_IN: f64 = 0.3;
-/// The run goes on while the car is within this distance of the route's centre line [m]
+/// The START board stands at least this far beyond the start box's side, level with its
+/// far side, on the right-hand side for the run's way, else on the left [m] (a choice),
+/// moved out by up to `BOARD_SEARCH` until it is off every road and `BOARD_CLEAR` from
+/// every building and wall (`board_spot`).
+pub const BOARD_OUT: f64 = 1.0;
+pub const BOARD_SEARCH: f64 = 6.0;
+/// ... its foot's distance from a building's or a wall's line [m] (a choice: half the
+/// board's 2.5 m width and a little).
+pub const BOARD_CLEAR: f64 = 1.5;
+/// The car is on the route while within this distance of the course's centre line [m]
 /// (a choice: the road's width, its verges and a lay-by or a forecourt beside it);
-/// farther for `course_run::OUT_S`, it ends.
+/// farther, the readout says it is off the route (the run goes on).
 pub const OFF_ROUTE: f64 = 60.0;
 /// Before a start the HUD shows the run's panel only this near the start box [m] (a
 /// choice: the box and a few car lengths around it, as the loop's panel shows on the
 /// loop's own ground).
 pub const SHOW_NEAR: f64 = 40.0;
 
-/// Route hints: a side road's end within this of the route's formation edge meets the
-/// route [m] (a choice: a junction's mapped end lies on the route's centre line or in its
-/// mouth, a lane or two off).
-pub const MOUTH_MEET: f64 = 12.0;
-/// ... and within this height of the route there (else it passes over or under it) [m] (a
-/// choice: a junction's mouth is graded to the road; an overpass clears it by 5 m).
-pub const MOUTH_LEVEL: f64 = 3.0;
-/// The row of cones across a side road stands where its centre line is this far beyond
-/// the route's formation edge [m] (a choice: past the mouth's flare, clear of a car on
-/// the route running wide onto the verge).
-pub const MOUTH_IN: f64 = 4.0;
-/// A side road that does not get that far from the route within this length of its end
-/// runs beside the route (a lay-by, a frontage lane): no row [m] (a choice).
-pub const MOUTH_WALK: f64 = 80.0;
-/// Cone centres across a side road are at most this far apart [m] (a choice: 1.6 m less
-/// a cone's 0.34 m base leaves a gap narrower than any car), the outer ones
-/// `CONE_EDGE` inside the edges of its formation (asphalt, verges, pavements).
-pub const CONE_GAP: f64 = 1.6;
-pub const CONE_EDGE: f64 = 0.3;
-/// A cone nearer than this to one already placed is left out (a side road mapped as two
-/// ribbons over each other, a chain of short ones) [m] (a choice: half the gap).
-pub const CONE_APART: f64 = 0.8;
-
-/// A side road meeting the route on the course, and the row of cones across it (the
-/// route hint shown while a run's clock is going).
-#[derive(Clone, Debug, PartialEq)]
-pub struct Mouth {
-    /// The side road (index in the scene's roads) and its name.
-    pub road: usize,
-    pub name: String,
-    /// Where it meets the route: from the start along the route [m].
-    pub m: f64,
-    /// The cones' spots (x, z).
-    pub cones: Vec<[f64; 2]>,
-}
-
 /// A course point found in the scene.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Point {
     pub name: String,
-    /// Station on the route [m].
+    /// Station on the route [m] (the start's and the finish's: on their own streets,
+    /// `Lead::roads`, `Resolved::finish_road`).
     pub s: f64,
     /// From the start along the route [m].
     pub m: f64,
-    pub from: &'static str,
+    pub from: String,
 }
 
 /// The course as found in one scene.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Resolved {
+    /// The start line: `s` its station on the lead's first street (`Lead::road`).
     pub start: Point,
+    /// The streets from the start to the route.
+    pub lead: Lead,
     pub splits: Vec<Point>,
+    /// The finish line: `s` its station on its street, `finish_road`.
     pub finish: Point,
-    /// Splits left out: name and why.
-    pub dropped: Vec<(String, String)>,
-    /// The side roads meeting the route between the start and the finish, with their
-    /// rows of cones (`mouths`), and how many ends near the route got none because the
-    /// road runs beside the route there.
-    pub mouths: Vec<Mouth>,
-    pub beside: usize,
+    pub finish_road: usize,
+    /// The ways in from the route to the finish, the course's own first (`way_in`).
+    pub ins: Vec<InPath>,
+    /// The towns' stretches of the course: name, along the course from and to [m], and
+    /// their reach (`Town`).
+    pub towns: Vec<(String, [f64; 2], f64)>,
+    /// The lines as timed: the start's, each split's (as `splits`), the finish's (oriented
+    /// for a run by the course's own way in).
+    pub start_line: [[f64; 2]; 2],
+    pub split_lines: Vec<[[f64; 2]; 2]>,
+    pub finish_line: [[f64; 2]; 2],
+    /// The start box's middle (x, z) and its turn (a car's yaw: facing the start line).
+    pub box_at: ([f64; 2], f64),
+    /// The START board's foot (x, z), if a clear spot was found for it.
+    pub board: Option<[f64; 2]>,
+    /// The gates' posts' middles (x, z), left and right: the start's, the finish's.
+    pub posts: [[[f64; 2]; 2]; 2],
+    /// The route hint's cones, across the side roads meeting the route.
+    pub hints: Vec<[f64; 2]>,
+    /// How far from the course the readout says the car is off it [m] (the file's
+    /// `rules.off_route_m`, else `OFF_ROUTE`).
+    pub off_route: f64,
+    /// Whether the finish counts crossed either way (the file's `finish.either_way`).
+    pub finish_either_way: bool,
+    /// Each split's band and flags drawn (the file's `visible`), as `splits`.
+    pub split_shown: Vec<bool>,
     /// +1 when the run goes the way the station grows, -1 when against it.
     pub dir: f64,
-    /// The course's version: its points and the route between start and finish
-    /// (`version_of`).
+    /// The course's version: the fingerprint of the file's course, or the earlier version
+    /// it names as the same course (`challenge_file::Challenge::version`, `same_as`).
     pub version: String,
     /// The scene's identity (`scene_id`).
     pub scene: String,
 }
 
 impl Resolved {
-    /// Start to finish along the route [m].
+    /// Start to finish along the course [m].
     pub fn length(&self) -> f64 {
         self.finish.m
     }
 
-    /// From the start along the route to station `s` [m] (negative before the start).
+    /// From the start along the course to the route's station `s` [m] (under the lead's
+    /// length before the lead joins the route).
     pub fn along(&self, s: f64) -> f64 {
-        (s - self.start.s) * self.dir
+        self.lead.len + (s - self.lead.join) * self.dir
+    }
+
+    /// The route's station `m` along the course [m] (from the lead's length on).
+    #[cfg(test)]
+    pub fn station(&self, m: f64) -> f64 {
+        self.lead.join + (m - self.lead.len) * self.dir
+    }
+
+    /// Where the point `p` is on the course: along it [m] (negative in the box, before the
+    /// line) and how far off it [m]: on the lead's streets, the route or a way in to the
+    /// finish, whichever is nearest.
+    ///
+    /// On the route only between the lead's join and where the course's way in leaves it
+    /// (farther along: the distance to that point). On a way in to the finish: along the
+    /// course's own, from where it leaves the route; along another, the finish less what
+    /// is left of that way (so the readout's distance to the finish is that way's).
+    pub fn locate(&self, t: &SceneTerrain, p: [f64; 2]) -> Option<(f64, f64)> {
+        self.nearest(t, p).map(|(m, d, _)| (m, d))
+    }
+
+    /// `locate`, and a third figure: along the course as a stretch of it sees it (on a
+    /// way in other than the course's own, from where it leaves the route to the finish
+    /// in proportion to the way's length: no jump where it leaves).
+    fn nearest(&self, t: &SceneTerrain, p: [f64; 2]) -> Option<(f64, f64, f64)> {
+        let turn = self.ins[0].leave;
+        let route = t.nearest_on(0, p[0], p[1]).map(|(s, d, _)| {
+            if self.along(s) > self.along(turn) {
+                let (q, _, _) = t.road_point(0, turn, 0.0);
+                let m = self.along(turn);
+                (m, (p[0] - q[0]).hypot(p[1] - q[1]), m)
+            } else {
+                let m = self.along(s);
+                (m, d.abs(), m)
+            }
+        });
+        let lead = self.lead.nearest(p).map(|(m, d)| (m, d, m));
+        let ins = self.ins.iter().enumerate().filter_map(|(k, w)| {
+            nearest_on_path(&w.path, p).map(|(u, d)| {
+                let from = self.along(w.leave);
+                if k == 0 {
+                    (from + u, d, from + u)
+                } else {
+                    let f = u / w.len.max(1.0);
+                    (
+                        self.finish.m - (w.len - u),
+                        d,
+                        from + f * (self.finish.m - from),
+                    )
+                }
+            })
+        });
+        route
+            .into_iter()
+            .chain(lead)
+            .chain(ins)
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+    }
+
+    /// The town the point `p` is in, if any (`Town`): within its reach of the course's
+    /// centre line, along the course in its stretch.
+    pub fn town_at(&self, t: &SceneTerrain, p: [f64; 2]) -> Option<&str> {
+        let (_, d, m) = self.nearest(t, p)?;
+        self.towns
+            .iter()
+            .find(|(_, r, reach)| d <= *reach && (r[0]..=r[1]).contains(&m))
+            .map(|(n, _, _)| n.as_str())
+    }
+
+    /// Where the first way in to the finish leaves the route, along the course [m]: no
+    /// split past it.
+    #[cfg(test)]
+    pub fn fork(&self) -> f64 {
+        crate::challenge_fix::fork_of(&self.lead, self.dir, &self.ins)
+    }
+
+    /// The course's own street under `p` (on its asphalt, kerbs or verge): the route
+    /// between the lead's join and where the course's way in leaves it, the lead's
+    /// streets, the ways in to the finish; the nearest of them, `None` when `p` is on
+    /// none (off the road, or on another street).
+    pub fn on_course(&self, t: &SceneTerrain, p: [f64; 2]) -> Option<OnCourse> {
+        let lo = |a: f64, b: f64| a.min(b) - 1.0;
+        let hi = |a: f64, b: f64| a.max(b) + 1.0;
+        let route = {
+            let (a, b) = (self.lead.join, self.ins[0].leave);
+            t.nearest_on(0, p[0], p[1])
+                .filter(|(s, _, _)| (lo(a, b)..=hi(a, b)).contains(s))
+                .map(|(s, d, _)| (0, s, self.dir, d))
+        };
+        let legs = self
+            .lead
+            .legs
+            .iter()
+            .chain(self.ins.iter().flat_map(|w| w.legs.iter()))
+            .filter_map(|&(road, a, b)| {
+                t.nearest_on(road, p[0], p[1])
+                    .filter(|(s, _, _)| (lo(a, b)..=hi(a, b)).contains(s))
+                    .map(|(s, d, _)| (road, s, if b >= a { 1.0 } else { -1.0 }, d))
+            });
+        route
+            .into_iter()
+            .chain(legs)
+            .min_by(|x, y| x.3.abs().total_cmp(&y.3.abs()))
+            .filter(|&(road, s, _, d)| {
+                let smp = sample_on(t, road, s);
+                let k = usize::from(d > 0.0);
+                d.abs() <= smp.hw[k] + smp.kerb[k] + smp.verge
+            })
+            .map(|(road, s, dir, _)| OnCourse { road, s, dir })
+    }
+
+    /// Along the course at `p` without a jump anywhere (`nearest`'s third figure: on a way
+    /// in other than the course's own, in proportion to it), for comparing two points
+    /// near each other (a reset in place).
+    pub fn steady_along(&self, t: &SceneTerrain, p: [f64; 2]) -> Option<f64> {
+        self.nearest(t, p).map(|(_, _, m)| m)
     }
 
     /// One line per point, for the board and the record file's course notes.
@@ -271,6 +264,108 @@ impl Resolved {
         }
         out
     }
+}
+
+/// A spot on the course's own streets (`Resolved::on_course`): the scene road, its
+/// station, and the run's way along it (+1: the station growing).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct OnCourse {
+    pub road: usize,
+    pub s: f64,
+    pub dir: f64,
+}
+
+/// The streets from the start line to the route (`LeadStart::ways`), as found in the
+/// scene: each street is driven from where the one before it left off to where it comes
+/// nearest the next (on a one-way street only the way it runs), the last to where it
+/// comes nearest the route.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Lead {
+    /// The scene roads, in order; the first is the line's.
+    pub roads: Vec<usize>,
+    /// The way the run crosses the line: +1 the first road's station growing.
+    pub dir: f64,
+    /// The path: from the start box's middle over the line along the streets' centre
+    /// lines to the route's centre line at `join` (x, z), and the line's distance along it.
+    pub path: Vec<[f64; 2]>,
+    pub at_line: f64,
+    /// The line's station on the first road (`LeadStart::line_at` taken to it).
+    pub line_s: f64,
+    /// Each street as driven: its road, and its stations where it is entered and left.
+    pub legs: Vec<(usize, f64, f64)>,
+    /// From the line to the route [m], and the route's station there.
+    pub len: f64,
+    pub join: f64,
+}
+
+impl Lead {
+    /// Along the lead from the line [m] and the distance off its path, for the point
+    /// nearest `p` on the path.
+    pub fn nearest(&self, p: [f64; 2]) -> Option<(f64, f64)> {
+        nearest_on_path(&self.path, p).map(|(u, d)| (u - self.at_line, d))
+    }
+}
+
+/// The scene roads holding these OpenStreetMap ways, one each, in order.
+pub(crate) fn roads_of(scene: &Scene, ids: &[u64]) -> Result<Vec<usize>, String> {
+    ids.iter()
+        .map(|id| {
+            scene
+                .roads
+                .iter()
+                .enumerate()
+                .skip(1)
+                .find(|(_, r)| r.osm.contains(id))
+                .map(|(k, _)| k)
+                .ok_or_else(|| format!("no street of OpenStreetMap way {id} in the scene"))
+        })
+        .collect()
+}
+
+/// A path's length [m].
+pub(crate) fn path_length(pts: &[[f64; 2]]) -> f64 {
+    pts.windows(2)
+        .map(|w| (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]))
+        .sum()
+}
+
+/// The point of a path nearest `p`: its distance along the path from its first point
+/// [m] and from `p` [m].
+pub(crate) fn nearest_on_path(path: &[[f64; 2]], p: [f64; 2]) -> Option<(f64, f64)> {
+    let mut u = 0.0;
+    let mut best: Option<(f64, f64)> = None;
+    for w in path.windows(2) {
+        let (a, b) = (w[0], w[1]);
+        let (dx, dz) = (b[0] - a[0], b[1] - a[1]);
+        let l = dx.hypot(dz);
+        let f = if l > 0.0 {
+            (((p[0] - a[0]) * dx + (p[1] - a[1]) * dz) / (l * l)).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        let d = (a[0] + f * dx - p[0]).hypot(a[1] + f * dz - p[1]);
+        if best.is_none_or(|b| d < b.1) {
+            best = Some((u + f * l, d));
+        }
+        u += l;
+    }
+    best
+}
+
+/// A way from the route to the finish line, as found in the scene (`WayIn`'s streets
+/// driven by `drive_streets`): from the route's centre line where its first street
+/// leaves it to the line's middle.
+#[derive(Clone, Debug, PartialEq)]
+pub struct InPath {
+    pub name: String,
+    /// The scene roads, in order, and each as driven (`Lead::legs`).
+    pub roads: Vec<usize>,
+    pub legs: Vec<(usize, f64, f64)>,
+    /// The route's station where the way leaves it, and the path from there to the
+    /// line's middle (x, z) and its length [m].
+    pub leave: f64,
+    pub path: Vec<[f64; 2]>,
+    pub len: f64,
 }
 
 /// FNV-1a, 64 bits (a fingerprint, not a checksum against tampering).
@@ -333,286 +428,15 @@ pub fn scene_id(scene: &Scene) -> String {
     format!("{} {}", scene.name, h.hex())
 }
 
-/// The course's version: the scene's name, each point's name and station to the metre,
-/// and the route between start and finish (its centre line and height to 0.1 m).
-pub fn version_of(scene: &Scene, start: &Point, splits: &[Point], finish: &Point) -> String {
-    let mut h = Fnv::default();
-    h.str(&scene.name);
-    for p in std::iter::once(start).chain(splits).chain([finish]) {
-        h.str(&p.name);
-        h.metres(p.s, 1.0);
-    }
-    let (lo, hi) = (start.s.min(finish.s), start.s.max(finish.s));
-    for smp in scene.roads[0]
-        .samples
-        .iter()
-        .filter(|q| q.s >= lo && q.s <= hi)
-    {
-        h.metres(smp.p[0], 0.1);
-        h.metres(smp.p[1], 0.1);
-        h.metres(smp.y, 0.1);
-    }
-    h.hex()
-}
-
-/// Station on the route of a mark, if found: (station, how far off the route the thing
-/// itself is [m]).
-pub fn find(scene: &Scene, t: &SceneTerrain, f: Find) -> Result<f64, String> {
-    let frame = m7_scene::geo::LocalFrame::utm(scene.origin_utm, scene.zone);
-    let on_route = |p: [f64; 2]| t.nearest_on(0, p[0], p[1]).map(|(s, d, _)| (s, d.abs()));
-    match f {
-        Find::Place(name) => scene
-            .places
-            .iter()
-            .find(|p| p.name == name)
-            .map(|p| p.s)
-            .ok_or_else(|| format!("no place \"{name}\" in the scene")),
-        Find::Structure(name) => {
-            let st = scene
-                .structures
-                .iter()
-                .find(|st| st.name == name)
-                .ok_or_else(|| format!("no structure \"{name}\" in the scene"))?;
-            let mid = 0.5 * (st.s[0] + st.s[1]);
-            if st.road == 0 {
-                return Ok(mid);
-            }
-            let (p, _, _) = t.road_point(st.road as usize, mid, 0.0);
-            match on_route(p) {
-                Some((s, d)) if d <= MAP_NEAR => Ok(s),
-                _ => Err(format!("\"{name}\" lies too far from the route")),
-            }
-        }
-        Find::SideRoad(name) => scene
-            .roads
-            .iter()
-            .filter(|r| r.kind != RoadKind::Main && r.name == name)
-            .flat_map(|r| [r.samples.first(), r.samples.last()])
-            .flatten()
-            .filter_map(|smp| on_route(smp.p))
-            .filter(|&(_, d)| d <= MOUTH_NEAR)
-            .min_by(|a, b| a.1.total_cmp(&b.1))
-            .map(|(s, _)| s)
-            .ok_or_else(|| format!("no road \"{name}\" meets the route")),
-        Find::LevelCrossing(lat, lon) => {
-            let q = frame.latlon_to_local(lat, lon);
-            t.crossings()
-                .iter()
-                .filter(|c| c.road == 0)
-                .map(|c| (c, (c.centre[0] - q[0]).hypot(c.centre[1] - q[1])))
-                .filter(|&(_, d)| d <= XING_NEAR)
-                .min_by(|a, b| a.1.total_cmp(&b.1))
-                .and_then(|(c, _)| on_route(c.centre))
-                .map(|(s, _)| s)
-                .ok_or_else(|| "no level crossing on the route near it".to_string())
-        }
-        Find::Map(lat, lon) => match on_route(frame.latlon_to_local(lat, lon)) {
-            Some((s, d)) if d <= MAP_NEAR => Ok(s),
-            Some((_, d)) => Err(format!("{d:.0} m from the route")),
-            None => Err("not near the route".into()),
-        },
-    }
-}
-
-/// Finds the course in a scene. `Err` when the scene is not the course's, or its start or
-/// finish cannot be found.
-pub fn resolve(scene: &Scene, t: &SceneTerrain) -> Result<Resolved, String> {
-    if scene.name != SCENE_KEY {
-        return Err(format!(
-            "the timed run is on {SCENE_KEY}, not {}",
-            scene.name
-        ));
-    }
-    let s0 = find(scene, t, START.find).map_err(|e| format!("start {}: {e}", START.name))?;
-    let s1 = find(scene, t, FINISH.find).map_err(|e| format!("finish {}: {e}", FINISH.name))?;
-    let dir = if s1 < s0 { -1.0 } else { 1.0 };
-    let point = |m: &Mark, s: f64| Point {
-        name: m.name.to_string(),
-        s,
-        m: (s - s0) * dir,
-        from: m.from,
-    };
-    let start = point(&START, s0);
-    let finish = point(&FINISH, s1);
-    let mut splits: Vec<Point> = Vec::new();
-    let mut dropped = Vec::new();
-    for m in SPLITS {
-        match find(scene, t, m.find) {
-            Err(e) => dropped.push((m.name.to_string(), e)),
-            Ok(s) => {
-                let p = point(m, s);
-                let before = splits.last().map_or(0.0, |q| q.m);
-                if p.m < before + MIN_GAP {
-                    dropped.push((
-                        m.name.to_string(),
-                        format!(
-                            "{:.2} km from the start, too near the point before it",
-                            p.m / 1000.0
-                        ),
-                    ));
-                } else if p.m > finish.m - MIN_GAP {
-                    dropped.push((
-                        m.name.to_string(),
-                        format!(
-                            "{:.2} km from the start, past or too near the finish ({:.2} km)",
-                            p.m / 1000.0,
-                            finish.m / 1000.0
-                        ),
-                    ));
-                } else {
-                    splits.push(p);
-                }
-            }
-        }
-    }
-    let version = version_of(scene, &start, &splits, &finish);
-    let (mouths, beside) = mouths(scene, t, s0, dir, finish.m);
-    Ok(Resolved {
-        start,
-        splits,
-        finish,
-        dropped,
-        mouths,
-        beside,
-        dir,
-        version,
-        scene: scene_id(scene),
-    })
-}
-
-/// The route's formation half width on the side `d` is on at station `s` [m] (asphalt,
-/// verge, kerbed pavement).
-fn edge(t: &SceneTerrain, s: f64, d: f64) -> f64 {
-    let ss = t.samples(0);
-    let smp = &ss[(s.round().max(0.0) as usize).min(ss.len() - 1)];
-    let k = (d > 0.0) as usize;
-    smp.hw[k] + smp.verge + smp.kerb[k]
-}
-
-/// The side roads that meet the route between the start (station `s0`, the run going
-/// `dir`) and the finish (`len` along), found from the scene's roads: every end of
-/// another road within `MOUTH_MEET` of the route's formation and `MOUTH_LEVEL` of its
-/// height. Each gets a row of cones across it where it has left the route by `MOUTH_IN`
-/// (a road that does not within `MOUTH_WALK` runs beside the route: counted, no row).
-/// A cone within `CONE_APART` of one already placed is left out.
-pub fn mouths(scene: &Scene, t: &SceneTerrain, s0: f64, dir: f64, len: f64) -> (Vec<Mouth>, usize) {
-    let mut out: Vec<Mouth> = Vec::new();
-    let mut beside = 0;
-    for (ri, road) in scene.roads.iter().enumerate().skip(1) {
-        let ss = &road.samples;
-        if ss.len() < 2 {
-            continue;
-        }
-        for from_end in [false, true] {
-            let at = |k: usize| {
-                if from_end {
-                    &ss[ss.len() - 1 - k]
-                } else {
-                    &ss[k]
-                }
-            };
-            let e = at(0);
-            let Some((s, d, _)) = t.nearest_on(0, e.p[0], e.p[1]) else {
-                continue;
-            };
-            let m = (s - s0) * dir;
-            if !(0.0..=len).contains(&m)
-                || d.abs() > edge(t, s, d) + MOUTH_MEET
-                || (e.y - t.design_y(0, s, d.clamp(-edge(t, s, -1.0), edge(t, s, 1.0)))).abs()
-                    > MOUTH_LEVEL
-            {
-                continue;
-            }
-            // Along the side road until it has left the route.
-            let mut row = None;
-            for k in 0..ss.len() {
-                let q = at(k);
-                if (q.s - e.s).abs() > MOUTH_WALK {
-                    break;
-                }
-                let Some((sq, dq, _)) = t.nearest_on(0, q.p[0], q.p[1]) else {
-                    break;
-                };
-                // (Nearest another stretch of the route: the side road has left this one.
-                // The margin over `MOUTH_WALK` is for a side road at a slant, a choice.)
-                if (sq - s).abs() > MOUTH_WALK + 20.0 {
-                    break;
-                }
-                if dq.abs() >= edge(t, sq, dq) + MOUTH_IN {
-                    row = Some(q);
-                    break;
-                }
-            }
-            let Some(q) = row else {
-                beside += 1;
-                continue;
-            };
-            // Across the side road's formation at that sample.
-            // (Its verges and pavements too: a car could go round a row on them.)
-            let (l, r) = (
-                -(q.hw[0] + q.verge + q.kerb[0]) + CONE_EDGE,
-                q.hw[1] + q.verge + q.kerb[1] - CONE_EDGE,
-            );
-            let n = (((r - l) / CONE_GAP).ceil().max(1.0)) as usize;
-            let cones: Vec<[f64; 2]> = (0..=n)
-                .map(|i| l + (r - l) * i as f64 / n as f64)
-                .map(|w| [q.p[0] + q.n[0] * w, q.p[1] + q.n[1] * w])
-                // (None on the route's own formation.)
-                .filter(|c| {
-                    t.nearest_on(0, c[0], c[1])
-                        .is_none_or(|(sc, dc, _)| dc.abs() > edge(t, sc, dc))
-                })
-                .filter(|c| {
-                    !out.iter()
-                        .flat_map(|o| &o.cones)
-                        .any(|o| (o[0] - c[0]).hypot(o[1] - c[1]) < CONE_APART)
-                })
-                .collect();
-            if cones.is_empty() {
-                continue;
-            }
-            out.push(Mouth {
-                road: ri,
-                name: road.name.clone(),
-                m,
-                cones,
-            });
-        }
-    }
-    out.sort_by(|a, b| a.m.total_cmp(&b.m));
-    (out, beside)
-}
-
-/// The line across the route at station `s`, oriented for a one-way course (the side
-/// the run comes from first, `courses::Course::one_way`).
-pub fn line(t: &SceneTerrain, s: f64, dir: f64) -> [[f64; 2]; 2] {
-    let ss = t.samples(0);
-    let k = (s.round().max(0.0) as usize).min(ss.len() - 1);
-    let smp = &ss[k];
-    let reach = |i: usize| smp.hw[i] + smp.verge + smp.kerb[i] + LINE_PAST;
-    let (p, n) = (smp.p, smp.n);
-    let a = [p[0] - n[0] * reach(0), p[1] - n[1] * reach(0)];
-    let b = [p[0] + n[0] * reach(1), p[1] + n[1] * reach(1)];
-    // A point just before the line (the way the run comes from).
-    let (q, _, _) = t.road_point(0, s - dir * 2.0, 0.0);
-    let side = (b[0] - a[0]) * (q[1] - a[1]) - (b[1] - a[1]) * (q[0] - a[0]);
-    if side > 0.0 {
-        [a, b]
-    } else {
-        [b, a]
-    }
-}
-
 /// The run's course for the timer (`courses::Course`): the start line, a line per split
-/// and the finish line, one way.
+/// and the finish line, one way (the finish either way).
 pub fn course(r: &Resolved, t: &SceneTerrain) -> crate::courses::Course {
     use crate::courses::{Course, Lie, Place, Start, Step};
     use crate::test_yard::Check;
     let mut steps = Vec::new();
     let mut stations = vec![r.start.name.clone()];
-    for p in r.splits.iter().chain([&r.finish]) {
+    for (p, &[a, b]) in r.splits.iter().zip(&r.split_lines) {
         stations.push(p.name.clone());
-        let [a, b] = line(t, p.s, r.dir);
         steps.push(Step {
             check: Check::Gate { a, b },
             entry: None,
@@ -622,13 +446,25 @@ pub fn course(r: &Resolved, t: &SceneTerrain) -> crate::courses::Course {
             station: stations.len() - 1,
         });
     }
+    // The finish: crossed either way (the ways in reach it from both ends of its
+    // street): its line, and the same line the other way round as its `alt`.
+    stations.push(r.finish.name.clone());
+    let [a, b] = r.finish_line;
+    steps.push(Step {
+        check: Check::Gate { a, b },
+        entry: None,
+        near: None,
+        alt: r.finish_either_way.then_some([b, a]),
+        alt_near: None,
+        station: stations.len() - 1,
+    });
     let (hp, yaw, _) = home(t, r);
     let (bc, box_yaw) = box_middle(t, r);
     let h = 0.5 * BOX_SIDE;
     Course {
         place: Place::Coast,
         bounds: [f64::MIN, f64::MAX, f64::MIN, f64::MAX],
-        start: Start::Line(line(t, r.start.s, r.dir)),
+        start: Start::Line(r.start_line),
         steps,
         stations,
         laps: false,
@@ -647,59 +483,409 @@ pub fn course(r: &Resolved, t: &SceneTerrain) -> crate::courses::Course {
     }
 }
 
-/// `--at lampare`, the restart key and the scene's own start: the car in the start box,
-/// `HOME_BACK` before the start line, in the right-hand lane of the route for the run's
-/// way, facing it: (x, z), yaw, the road's level there (`Sim::teleport_level`).
+/// `--at lampare`, the restart key and the scene's own start: the car in the start box's
+/// middle, facing the start line's middle: (x, z), yaw, the ground's level there
+/// (`Sim::teleport_level`).
 pub fn home(t: &SceneTerrain, r: &Resolved) -> ([f64; 2], f64, f64) {
-    let s = r.start.s - r.dir * HOME_BACK;
-    let (p, yaw, level) = t.road_point(0, s, lane(t, r, s));
-    (p, heading(yaw, r), level)
+    let (p, yaw) = box_middle(t, r);
+    (p, yaw, t.height_at_bare(p[0], p[1]))
 }
 
-/// The right-hand lane's middle for the run's way at station `s`: its offset from the
-/// route's centre line [m] (negative: left of the route's own direction).
-fn lane(t: &SceneTerrain, r: &Resolved, s: f64) -> f64 {
-    let smp = sample(t, s);
-    if r.dir > 0.0 {
-        crate::scene::lane_offset(smp)
+/// The sample of road `road` nearest station `s`.
+pub fn sample_on(t: &SceneTerrain, road: usize, s: f64) -> &m7_scene::format::RoadSample {
+    let ss = t.samples(road);
+    let k = ss.partition_point(|q| q.s < s).min(ss.len() - 1);
+    if k > 0 && (ss[k - 1].s - s).abs() < (ss[k].s - s).abs() {
+        &ss[k - 1]
     } else {
-        -m7_scene::bake::lane_offset_left(smp)
+        &ss[k]
     }
 }
 
-/// The route's sample at station `s`.
-fn sample(t: &SceneTerrain, s: f64) -> &m7_scene::format::RoadSample {
-    let ss = t.samples(0);
-    &ss[(s.round().max(0.0) as usize).min(ss.len() - 1)]
+/// The start box's middle (x, z) and its turn, facing the start line's middle (a yaw as
+/// the road's: `[cos, -sin]` is forward).
+pub fn box_middle(_t: &SceneTerrain, r: &Resolved) -> ([f64; 2], f64) {
+    r.box_at
 }
 
-/// The road's heading `yaw` turned to the run's way.
-fn heading(yaw: f64, r: &Resolved) -> f64 {
-    if r.dir < 0.0 {
-        yaw + std::f64::consts::PI
-    } else {
-        yaw
+/// Whether `q` lies within `clear` of the line through `pts` (`closed`: a footprint, `q`
+/// inside it too).
+pub fn near_line(pts: &[[f64; 2]], closed: bool, q: [f64; 2], clear: f64) -> bool {
+    let n = pts.len();
+    // (Far off: not near. A footprint or a wall is a few hundred metres at most.)
+    if n == 0
+        || pts
+            .iter()
+            .all(|p| (p[0] - q[0]).abs().max((p[1] - q[1]).abs()) > 500.0)
+    {
+        return false;
     }
+    let segs = if closed { n } else { n - 1 };
+    let mut inside = false;
+    for i in 0..segs.max(1) {
+        let (a, b) = (pts[i], pts[(i + 1) % n]);
+        let (dx, dz) = (b[0] - a[0], b[1] - a[1]);
+        let l2 = dx * dx + dz * dz;
+        let f = if l2 > 0.0 {
+            (((q[0] - a[0]) * dx + (q[1] - a[1]) * dz) / l2).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        if (a[0] + f * dx - q[0]).hypot(a[1] + f * dz - q[1]) < clear {
+            return true;
+        }
+        if closed && (a[1] > q[1]) != (b[1] > q[1]) && q[0] < a[0] + (q[1] - a[1]) / dz * dx {
+            inside = !inside;
+        }
+    }
+    inside
 }
 
-/// The start box's middle (x, z) and its turn (the road's heading for the run's way):
-/// `HOME_BACK` before the start line, across the road over the home's lane, moved
-/// towards the centre line as far as its outer side needs to keep `BOX_EDGE_IN` inside
-/// the asphalt (a lane is narrower than the box: it reaches over the centre line).
-pub fn box_middle(t: &SceneTerrain, r: &Resolved) -> ([f64; 2], f64) {
-    let s = r.start.s - r.dir * HOME_BACK;
-    let d = lane(t, r, s);
-    let edge = sample(t, s).hw[usize::from(d > 0.0)];
-    let d = d.signum() * d.abs().min(edge - BOX_EDGE_IN - 0.5 * BOX_SIDE).max(0.0);
-    let (p, yaw, _) = t.road_point(0, s, d);
-    (p, heading(yaw, r))
-}
-
-/// The start names `--at` knows on this scene (the course's start).
+/// The start names `--at` knows on this scene (the course's start, as its file names it).
 pub fn start_names(scene_key: &str) -> Vec<String> {
-    if scene_key == SCENE_KEY {
-        vec![START.name.to_string()]
-    } else {
-        Vec::new()
+    if scene_key != SCENE_KEY {
+        return Vec::new();
     }
+    crate::challenge_file::load(PLACE.key)
+        .and_then(|(_, text)| serde_json::from_str::<serde_json::Value>(&text).ok())
+        .and_then(|v| v["start"]["name"].as_str().map(str::to_string))
+        .into_iter()
+        .collect()
+}
+
+/// The coast run in this scene, put on its roads once per scene (its file read and
+/// parsed once) and handed to every part that needs it: the run (`course_run`), the marks
+/// on the road (`course_view`), the scene's first spawn (`layout`) and `--at`. A file that
+/// does not fit is reported here, once, and then no part has the run: none can show a run
+/// another has not got. (Kept while the scene's terrain lives; a rebuilt scene, as
+/// `--watch-scene` makes, is put on its roads again.)
+pub fn for_scene(road: &crate::scene::RoadScene) -> Option<Arc<Resolved>> {
+    type Done = Vec<(Weak<SceneTerrain>, Option<Arc<Resolved>>)>;
+    static DONE: Mutex<Done> = Mutex::new(Vec::new());
+    let mut done = DONE.lock().unwrap_or_else(|e| e.into_inner());
+    done.retain(|(w, _)| w.strong_count() > 0);
+    let this = Arc::as_ptr(&road.terrain);
+    if let Some((_, r)) = done.iter().find(|(w, _)| std::ptr::eq(w.as_ptr(), this)) {
+        return r.clone();
+    }
+    let r = match from_file(&road.scene, &road.terrain) {
+        Ok(r) => {
+            bevy::log::info!("timed run: {}", r.describe());
+            Some(Arc::new(r))
+        }
+        // (The coast road without its run: its file does not fit; other scenes have none.)
+        Err(e) if road.scene.name == SCENE_KEY => {
+            bevy::log::warn!("no timed run on this scene: {e}");
+            None
+        }
+        Err(e) => {
+            bevy::log::debug!("no timed run on this scene: {e}");
+            None
+        }
+    };
+    done.push((Arc::downgrade(&road.terrain), r.clone()));
+    r
+}
+
+/// The coast run's course in this scene, from its file (`challenge_file::load`: the user's
+/// copy if there is one, else the game's own). `Err` names the file, the line and the
+/// field of what does not fit the scene (`FileError`), or says the scene is another.
+pub fn from_file(scene: &Scene, t: &SceneTerrain) -> Result<Resolved, String> {
+    if scene.name != SCENE_KEY {
+        return Err(format!(
+            "the timed run is on {SCENE_KEY}, not {}",
+            scene.name
+        ));
+    }
+    let (file, text) = crate::challenge_file::load(PLACE.key).ok_or("no coast.json")?;
+    place(scene, t, &file, &text).map_err(|e| e.to_string())
+}
+
+/// The station where the line `l` crosses road `road`'s centre line; `Err` how far its
+/// middle lies from it [m] when it does not cross it (its ends on one side, or the
+/// crossing found not on the road: past its end, or between two of its strands).
+fn crossing(t: &SceneTerrain, road: usize, l: [[f64; 2]; 2]) -> Result<f64, f64> {
+    let at = |f: f64| {
+        let p = [
+            l[0][0] + f * (l[1][0] - l[0][0]),
+            l[0][1] + f * (l[1][1] - l[0][1]),
+        ];
+        t.nearest_on(road, p[0], p[1]).map(|(s, d, _)| (s, d))
+    };
+    let off = || at(0.5).map_or(f64::INFINITY, |(_, d)| d.abs());
+    let (Some((_, d0)), Some((_, d1))) = (at(0.0), at(1.0)) else {
+        return Err(off());
+    };
+    if d0.signum() == d1.signum() {
+        return Err(off());
+    }
+    let (mut lo, mut hi) = (0.0, 1.0);
+    for _ in 0..40 {
+        let m = 0.5 * (lo + hi);
+        match at(m) {
+            Some((_, d)) if d.signum() == d0.signum() => lo = m,
+            _ => hi = m,
+        }
+    }
+    match at(0.5 * (lo + hi)) {
+        Some((s, d)) if d.abs() <= ON_LINE => Ok(s),
+        _ => Err(off()),
+    }
+}
+
+/// A file's point on a street's centre line is this near it [m] (a choice: the file's
+/// points are written to the millimetre from the same centre line; a metre takes in a
+/// rebake's small moves and nothing of a neighbouring street).
+const ON_LINE: f64 = 1.0;
+
+/// A leg's streets as driven (`Lead::legs`): each scene road found by its way, and its
+/// stations at the file's points where it is entered and left.
+fn streets_of(
+    scene: &Scene,
+    t: &SceneTerrain,
+    leg: &crate::challenge_file::Leg,
+    at: &crate::data_file::Reader,
+    field: &str,
+) -> Result<Vec<(usize, f64, f64)>, FileError> {
+    leg.streets
+        .iter()
+        .enumerate()
+        .map(|(k, st)| {
+            let f = format!("{field}.streets[{k}]");
+            let road = roads_of(scene, &[st.way]).map_err(|e| at.at(&f, e))?[0];
+            let Some((a, da, _)) = t.nearest_on(road, st.enter[0], st.enter[1]) else {
+                return Err(at.at(&f, "its street has no centre line".into()));
+            };
+            if da.abs() > ON_LINE {
+                return Err(at.at(
+                    &format!("{f}.enter"),
+                    format!("{:.0} m off its street: not this scene's", da.abs()),
+                ));
+            }
+            // (The leave: `length` from the entry, either way along the street, whichever
+            // lies at the file's point.)
+            let end = t.samples(road).last().map_or(0.0, |q| q.s);
+            let b = [a + st.length, a - st.length]
+                .into_iter()
+                .filter(|s| (-0.5..=end + 0.5).contains(s))
+                .map(|s| {
+                    let p = t.road_point(road, s.clamp(0.0, end), 0.0).0;
+                    (
+                        s.clamp(0.0, end),
+                        (p[0] - st.leave[0]).hypot(p[1] - st.leave[1]),
+                    )
+                })
+                .min_by(|x, y| x.1.total_cmp(&y.1));
+            match b {
+                Some((b, d)) if d <= ON_LINE => Ok((road, a, b)),
+                _ => Err(at.at(
+                    &format!("{f}.leave"),
+                    "not its street's centre line `length_m` from its entry".into(),
+                )),
+            }
+        })
+        .collect()
+}
+
+fn mid(l: [[f64; 2]; 2]) -> [f64; 2] {
+    [0.5 * (l[0][0] + l[1][0]), 0.5 * (l[0][1] + l[1][1])]
+}
+
+/// The file's course put on this scene's roads (`from_file`).
+pub fn place(
+    scene: &Scene,
+    t: &SceneTerrain,
+    file: &str,
+    text: &str,
+) -> Result<Resolved, FileError> {
+    let g = m7_scene::world::georef(scene);
+    let to = |lat: f64, lon: f64| g.latlon_to_local(lat, lon);
+    let c = crate::challenge_file::read(file, text, Some(&to))?;
+    let at = crate::data_file::Reader { file, text };
+    let off = |f: &str, d: f64, of: &str| {
+        at.at(
+            f,
+            format!("does not cross {of} (its middle {d:.0} m from it): not this scene's"),
+        )
+    };
+    let (Some(finish), [climb, route], false) = (&c.finish, &c.legs[..], c.ways_in.is_empty())
+    else {
+        return Err(at.at(
+            "legs",
+            "the coast run has two legs (the climb, the route), ways in and a finish".into(),
+        ));
+    };
+    if route
+        .osm_ways
+        .iter()
+        .any(|w| !scene.roads[0].osm.contains(w))
+    {
+        return Err(at.at(
+            "legs[1].osm_ways",
+            "not all on this scene's main road".into(),
+        ));
+    }
+    // The start and the streets climbed from it to the route.
+    let legs = streets_of(scene, t, climb, &at, "legs[0]")?;
+    let roads: Vec<usize> = legs.iter().map(|l| l.0).collect();
+    let Some(&(first, _, first_out)) = legs.first() else {
+        return Err(at.at("legs[0].streets", "the climb has no streets".into()));
+    };
+    let line_s =
+        crossing(t, first, c.start.line).map_err(|d| off("start.line", d, "its street"))?;
+    let path = climb.line.clone();
+    let at_line = nearest_on_path(&path, mid(c.start.line)).map_or(0.0, |(u, _)| u);
+    let ldir = if first_out < line_s { -1.0 } else { 1.0 };
+    let end = *path.last().unwrap();
+    let (join, _, _) = t
+        .nearest_on(0, end[0], end[1])
+        .ok_or_else(|| at.at("legs[0].line", "not near the route".into()))?;
+    let lead = Lead {
+        roads,
+        dir: ldir,
+        len: path_length(&path) - at_line,
+        path,
+        at_line,
+        line_s,
+        legs,
+        join,
+    };
+    // The ways in to the finish.
+    let ins: Vec<InPath> = c
+        .ways_in
+        .iter()
+        .enumerate()
+        .map(|(k, w)| {
+            let legs = streets_of(scene, t, w, &at, &format!("ways_in[{k}]"))?;
+            let roads: Vec<usize> = legs.iter().map(|l| l.0).collect();
+            if roads.is_empty() {
+                return Err(at.at(
+                    &format!("ways_in[{k}].streets"),
+                    "a way in has no streets".into(),
+                ));
+            }
+            let p0 = w.line[0];
+            let (leave, _, _) = t
+                .nearest_on(0, p0[0], p0[1])
+                .ok_or_else(|| at.at(&format!("ways_in[{k}].line"), "not near the route".into()))?;
+            Ok(InPath {
+                name: w.name.clone(),
+                legs,
+                roads,
+                leave,
+                len: path_length(&w.line),
+                path: w.line.clone(),
+            })
+        })
+        .collect::<Result<_, FileError>>()?;
+    let dir = if ins[0].leave < lead.join { -1.0 } else { 1.0 };
+    let along = |s: f64| lead.len + (s - lead.join) * dir;
+    // The finish: on the street of the course's own way in nearest its line.
+    let fm = mid(finish.line);
+    let finish_road = ins[0]
+        .roads
+        .iter()
+        .copied()
+        .filter_map(|r| t.nearest_on(r, fm[0], fm[1]).map(|(_, d, _)| (r, d.abs())))
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+        .map_or(ins[0].roads[0], |(r, _)| r);
+    let fs =
+        crossing(t, finish_road, finish.line).map_err(|d| off("finish.line", d, "its street"))?;
+    let finish_pt = Point {
+        name: finish.name.clone(),
+        s: fs,
+        m: along(ins[0].leave) + ins[0].len,
+        from: finish.from.clone(),
+    };
+    // The splits, in order along the route between the climb's end and the first way in
+    // to leave it (a split past it is not on every way in).
+    let fork = ins
+        .iter()
+        .map(|w| along(w.leave))
+        .fold(f64::INFINITY, f64::min);
+    let mut splits = Vec::new();
+    let mut split_lines = Vec::new();
+    for (k, cp) in c.checkpoints.iter().enumerate() {
+        let f = format!("checkpoints[{k}].line");
+        let crate::test_yard::Check::Gate { a, b } = cp.check else {
+            return Err(at.at(
+                &format!("checkpoints[{k}].kind"),
+                "a split on the road is a gate".into(),
+            ));
+        };
+        let s = crossing(t, 0, [a, b]).map_err(|d| off(&f, d, "the route"))?;
+        let m = along(s);
+        let before = splits.last().map_or(lead.len, |p: &Point| p.m);
+        if m <= before || m >= fork {
+            return Err(at.at(
+                &f,
+                format!(
+                    "{:.2} km along the course: out of order, or not on the route between \
+                     the climb's end and the first way in ({:.2} to {:.2} km)",
+                    m / 1000.0,
+                    lead.len / 1000.0,
+                    fork / 1000.0
+                ),
+            ));
+        }
+        splits.push(Point {
+            name: cp.name.clone(),
+            s,
+            m,
+            from: cp.from.clone(),
+        });
+        split_lines.push([a, b]);
+    }
+    let towns = c
+        .towns
+        .iter()
+        .map(|tw| {
+            let end = |p: Option<[f64; 2]>, open: f64| {
+                p.and_then(|p| t.nearest_on(0, p[0], p[1]))
+                    .map_or(open, |(s, _, _)| along(s))
+            };
+            (
+                tw.name.clone(),
+                [end(tw.from, f64::NEG_INFINITY), end(tw.to, f64::INFINITY)],
+                tw.reach,
+            )
+        })
+        .collect();
+    if c.box_size != [BOX_SIDE, BOX_SIDE] {
+        return Err(at.at(
+            "start.box.size_m",
+            format!("a start box on the road is {BOX_SIDE} m by {BOX_SIDE} m"),
+        ));
+    }
+    let posts = |g: &crate::challenge_file::Gate, f: &str| {
+        g.posts
+            .ok_or_else(|| at.at(f, "a gate's posts are missing".into()))
+    };
+    Ok(Resolved {
+        start: Point {
+            name: c.start.name.clone(),
+            s: line_s,
+            m: 0.0,
+            from: c.start.from.clone(),
+        },
+        lead,
+        splits,
+        finish: finish_pt,
+        finish_road,
+        ins,
+        towns,
+        dir,
+        version: c.same_as.first().cloned().unwrap_or(c.version),
+        scene: scene_id(scene),
+        start_line: c.start.line,
+        split_lines,
+        finish_line: finish.line,
+        box_at: (c.box_at, c.box_yaw),
+        board: c.board.map(|b| b.0),
+        posts: [posts(&c.start, "start")?, posts(finish, "finish")?],
+        hints: c.cones,
+        off_route: c.off_route.unwrap_or(OFF_ROUTE),
+        finish_either_way: c.finish_either_way,
+        split_shown: c.checkpoints.iter().map(|cp| cp.visible).collect(),
+    })
 }

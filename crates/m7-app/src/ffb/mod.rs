@@ -198,14 +198,14 @@ fn ffb_system(
     // (The default lock when no wheel is bound: the settings always have one.)
     let half_lock = (wheel.settings.lock_deg as f64 / 2.0).to_radians();
     let input = FfbInput {
-        torque_nm: sim.steer_torque as f32,
-        speed: sim.car.telemetry().speed as f32,
-        steer: sim.controls.steer as f32,
-        wheel_rate: (sim.steer_rate * half_lock) as f32,
+        torque_nm: sim.cars[0].steer_torque as f32,
+        speed: sim.cars[0].car.telemetry().speed as f32,
+        steer: sim.cars[0].controls.steer as f32,
+        wheel_rate: (sim.cars[0].steer_rate * half_lock) as f32,
     };
-    let vel = sim.car.velocity();
+    let vel = sim.cars[0].car.velocity();
     let speed_h = (vel.x * vel.x + vel.z * vel.z).sqrt() as f32;
-    let (rear_alpha, rear_kappa) = rear_slip(sim.car.telemetry());
+    let (rear_alpha, rear_kappa) = rear_slip(sim.cars[0].car.telemetry());
     // The trace is taken before anything below can return: it works without a wheel.
     if running {
         if let Some(r) = res.recorder.as_mut() {
@@ -254,8 +254,8 @@ fn ffb_system(
                 .map(|b| b.invert)
         })
         .unwrap_or(false);
-    if sim.resets != res.last_resets {
-        res.last_resets = sim.resets;
+    if sim.cars[0].resets != res.last_resets {
+        res.last_resets = sim.cars[0].resets;
         res.hold_until = now + 0.5;
     }
     let focused = windows.iter().any(|w| w.focused);

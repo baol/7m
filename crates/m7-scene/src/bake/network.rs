@@ -36,6 +36,28 @@ pub fn is_street(w: &Way) -> bool {
         && !matches!(w.tag("motor_vehicle"), Some("no") | Some("private"))
 }
 
+/// The pedestrian ways of an area that drives them (`spec::Area::pedestrian`): every
+/// linear `highway=pedestrian` way with a point `inside` is opened to motor vehicles (its
+/// `access`, `vehicle` and `motor_vehicle` tags replaced by `motor_vehicle=yes`), so that
+/// every later step takes it for a street (`is_street`). Pedestrian areas (`area=*`) and
+/// passages through a building stay as they were. A way crossing the area's edge is opened
+/// whole, as a street of the area is (`links`: a street leaving an area is built on to its
+/// next junction outside it). Returns how many ways were opened and their length [m].
+pub fn open_pedestrian(ways: &mut [Way], inside: &dyn Fn(P2) -> bool) -> (usize, f64) {
+    let mut n = 0;
+    let mut len = 0.0;
+    for w in ways.iter_mut() {
+        if w.tag("highway") != Some("pedestrian") || w.tag("area").is_some() || w.tag("tunnel") == Some("building_passage") || !w.pts.iter().any(|p| inside(*p)) {
+            continue;
+        }
+        w.tags.retain(|t| !matches!(t.0.as_str(), "access" | "vehicle" | "motor_vehicle"));
+        w.tags.push(("motor_vehicle".into(), "yes".into()));
+        n += 1;
+        len += w.pts.windows(2).map(|s| dist(s[0], s[1])).sum::<f64>();
+    }
+    (n, len)
+}
+
 /// One-way streets whose only way in is a passage through a building
 /// (`tunnel=building_passage`, which is not built, `is_street`), by way id: with the
 /// passage left out, their only way in would be against their one-way, from their far
@@ -734,9 +756,221 @@ impl ArmEnds {
 /// Steepest gradient of a way named in the spec (`Spec::streets`).
 pub const NAMED_MAX_GRADE: f64 = 0.12;
 
+/// Shortest line made into a ribbon [m]: shorter ones are left out. A chosen floor, the
+/// length of the shortest street `street::natural` builds (10 samples 1 m apart).
+pub const MIN_LINE: f64 = 10.0;
+
+/// A line of edges shorter than `MIN_LINE` as the chains first come out of `links`
+/// (OSM often maps the last few metres of a street, between its junction with another
+/// street and the road it meets, as a way of its own), and what became of it.
+#[derive(Clone, Debug)]
+pub struct ShortPiece {
+    /// Its OSM ways.
+    pub ways: Vec<u64>,
+    /// The OSM name of its first way (empty if none).
+    pub name: String,
+    /// Its length [m] and its middle point.
+    pub len: f64,
+    pub at: P2,
+    pub fate: Fate,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Fate {
+    /// Built as part of the line of these OSM ways (`line`, the piece's own among them),
+    /// named `name` (its first named way's).
+    Joined { line: Vec<u64>, name: String },
+    /// Left out: one end meets no other road (a stub of a few metres).
+    Stub,
+    /// Left out: no line of at least `MIN_LINE` ends where it does with the same one-way
+    /// kind and the traffic going on through the node (its ends meet only the route, only
+    /// lines it cannot continue, or only other short pieces: the forks of a junction
+    /// mapped as a small triangle of one-way ways).
+    Alone,
+}
+
+impl Fate {
+    /// Why it is not built, in words; None when it is.
+    pub fn reason(&self) -> Option<String> {
+        match self {
+            Fate::Joined { .. } => None,
+            Fate::Stub => Some("a stub: one end meets no other road".into()),
+            Fate::Alone => Some(format!("no line of {MIN_LINE} m or more it could continue ends where it does")),
+        }
+    }
+}
+
+/// Whether a line is built whole as a way named in the spec: every edge of it is of a
+/// named way (`named_edge`), the short pieces joined to it left out (`in_short`: a piece
+/// finishing a named street does not make it a line cut at the reach, and a piece
+/// finishing an unnamed one does not make it named); a line of short pieces only is
+/// judged by them all.
+fn named_whole(edges: &[usize], in_short: &[bool], named_edge: impl Fn(usize) -> bool) -> bool {
+    let own: Vec<usize> = edges.iter().copied().filter(|&e| !in_short[e]).collect();
+    if own.is_empty() {
+        edges.iter().all(|&e| named_edge(e))
+    } else {
+        own.into_iter().all(named_edge)
+    }
+}
+
+/// Joins each chain shorter than `MIN_LINE` that links two roads (each end on the route or
+/// on another kept edge) to a chain of at least `MIN_LINE` that ends where it does, so the
+/// street it finishes reaches the road it meets: the chain of the same name first, then
+/// the longest (short pieces are not joined to each other into a new line); one-way
+/// only into one-way with the traffic going on through the node, two-way into two-way,
+/// and never across the route. Joined chains are emptied. Returns every short chain and
+/// what became of it.
+fn attach_short(
+    net: &Net,
+    chains: &mut [Vec<(usize, bool)>],
+    kept_b: &[bool],
+    route_node: &[bool],
+    ways: &[Way],
+) -> Vec<ShortPiece> {
+    let len = |c: &[(usize, bool)]| c.iter().map(|&(e, _)| net.edges[e].len).sum::<f64>();
+    let start = |c: &[(usize, bool)]| {
+        if c[0].1 {
+            net.edges[c[0].0].a
+        } else {
+            net.edges[c[0].0].b
+        }
+    };
+    let end = |c: &[(usize, bool)]| {
+        let (e, f) = c[c.len() - 1];
+        if f {
+            net.edges[e].b
+        } else {
+            net.edges[e].a
+        }
+    };
+    let arrives = |ei: usize, v: usize| {
+        let x = &net.edges[ei];
+        (x.oneway == 1 && x.b == v) || (x.oneway == -1 && x.a == v)
+    };
+    let name_of = |ei: usize| ways[net.edges[ei].way].tag("name").unwrap_or("");
+    // (first edge of each short chain as found, and its record)
+    let mut found: Vec<(usize, ShortPiece)> = Vec::new();
+    for c in chains.iter().filter(|c| len(c) < MIN_LINE) {
+        let mut ids: Vec<u64> = c.iter().map(|&(e, _)| ways[net.edges[e].way].id).collect();
+        ids.dedup();
+        let pts: Vec<P2> = c
+            .iter()
+            .flat_map(|&(e, _)| net.edges[e].pts.iter().copied())
+            .collect();
+        let at = line::resample_n(&pts, 3)[1];
+        found.push((
+            c[0].0,
+            ShortPiece {
+                ways: ids,
+                name: name_of(c[0].0).to_string(),
+                len: len(c),
+                at,
+                fate: Fate::Alone,
+            },
+        ));
+    }
+    loop {
+        // (score: same name, host length; host, its end or start, the piece's end or start)
+        let mut best: Option<((bool, f64), usize, usize, bool, bool)> = None;
+        for si in 0..chains.len() {
+            let s = &chains[si];
+            if s.is_empty() || len(s) >= MIN_LINE || start(s) == end(s) {
+                continue;
+            }
+            let own = |e: usize| s.iter().any(|q| q.0 == e);
+            let links_on =
+                |y: usize| route_node[y] || net.adj[y].iter().any(|&e| kept_b[e] && !own(e));
+            if !links_on(start(s)) || !links_on(end(s)) {
+                continue;
+            }
+            for s_end in [false, true] {
+                let x = if s_end { end(s) } else { start(s) };
+                if route_node[x] {
+                    continue;
+                }
+                let es = if s_end { s[s.len() - 1].0 } else { s[0].0 };
+                for (ci, c) in chains.iter().enumerate() {
+                    if ci == si || c.is_empty() || start(c) == end(c) || len(c) < MIN_LINE {
+                        continue;
+                    }
+                    for c_end in [false, true] {
+                        if (if c_end { end(c) } else { start(c) }) != x {
+                            continue;
+                        }
+                        let ec = if c_end { c[c.len() - 1].0 } else { c[0].0 };
+                        let (os, oc) = (net.edges[es].oneway, net.edges[ec].oneway);
+                        if (os != 0) != (oc != 0) || (os != 0 && arrives(es, x) == arrives(ec, x)) {
+                            continue;
+                        }
+                        let score = (
+                            name_of(es) == name_of(ec) && !name_of(es).is_empty(),
+                            len(c),
+                        );
+                        if best.as_ref().is_none_or(|b| {
+                            score.0 > b.0 .0 || (score.0 == b.0 .0 && score.1 > b.0 .1)
+                        }) {
+                            best = Some((score, si, ci, c_end, s_end));
+                        }
+                    }
+                }
+            }
+        }
+        let Some((_, si, ci, c_end, s_end)) = best else {
+            break;
+        };
+        let mut s = std::mem::take(&mut chains[si]);
+        // The piece runs away from the host's end, or into the host's start.
+        if s_end == c_end {
+            s.reverse();
+            for q in s.iter_mut() {
+                q.1 = !q.1;
+            }
+        }
+        if c_end {
+            chains[ci].extend(s);
+        } else {
+            s.extend(std::mem::take(&mut chains[ci]));
+            chains[ci] = s;
+        }
+    }
+    for (e0, piece) in found.iter_mut() {
+        let host = chains
+            .iter()
+            .find(|c| c.iter().any(|q| q.0 == *e0))
+            .unwrap();
+        piece.fate = if len(host) >= MIN_LINE {
+            let mut line: Vec<u64> = host.iter().map(|q| ways[net.edges[q.0].way].id).collect();
+            line.dedup();
+            let name = host.iter().map(|q| name_of(q.0)).find(|n| !n.is_empty()).unwrap_or("");
+            Fate::Joined { line, name: name.to_string() }
+        } else {
+            let own = |e: usize| host.iter().any(|q| q.0 == e);
+            let links_on =
+                |y: usize| route_node[y] || net.adj[y].iter().any(|&e| kept_b[e] && !own(e));
+            if links_on(start(host)) && links_on(end(host)) {
+                Fate::Alone
+            } else {
+                Fate::Stub
+            }
+        };
+    }
+    found.into_iter().map(|f| f.1).collect()
+}
+
 /// Links and side roads connected to the route near `centre` (within `near` of it),
-/// followed up to path distance `reach` from the route.
-pub fn links(ways: &[Way], route: &Route, centre: &[P2], near: f64, reach: f64, areas: &[AreaShape], extra: &[u64], arms: &[ArmEnds]) -> Result<Vec<LinkLine>, String> {
+/// followed up to path distance `reach` from the route; and the pieces shorter than
+/// `MIN_LINE` found on the way, joined to a line or left out (`attach_short`).
+pub fn links(
+    ways: &[Way],
+    route: &Route,
+    centre: &[P2],
+    near: f64,
+    reach: f64,
+    areas: &[AreaShape],
+    extra: &[u64],
+    arms: &[ArmEnds],
+) -> Result<(Vec<LinkLine>, Vec<ShortPiece>), String> {
     let route_ids: Vec<u64> = route.ways.clone();
     let in_area = |p: P2| areas.iter().any(|a| a.contains(p));
     // Streets inside an area, then streets sharing a node with those (leaving the area).
@@ -893,6 +1127,7 @@ pub fn links(ways: &[Way], route: &Route, centre: &[P2], near: f64, reach: f64, 
     let mut used = vec![false; net.edges.len()];
     let deg = |v: usize| net.adj[v].iter().filter(|&&e| kept_b[e]).count() + net.adj[v].iter().filter(|&&e| is_route(e)).count();
     let mut out = Vec::new();
+    let mut chains: Vec<Vec<(usize, bool)>> = Vec::new();
     // Start chains from edges whose near end is closest to the route.
     let mut order = kept.clone();
     order.sort_by(|&x, &y| d[net.edges[x].a].min(d[net.edges[x].b]).total_cmp(&d[net.edges[y].a].min(d[net.edges[y].b])));
@@ -937,6 +1172,19 @@ pub fn links(ways: &[Way], route: &Route, centre: &[P2], near: f64, reach: f64, 
                 }
             }
         }
+        chains.push(chain);
+    }
+    // (the edges of the short pieces: a line takes its name, class and lanes from its first
+    // way that is not one, as before the piece was joined to it)
+    let mut in_short = vec![false; net.edges.len()];
+    let chain_len = |c: &[(usize, bool)]| c.iter().map(|q| net.edges[q.0].len).sum::<f64>();
+    for c in chains.iter().filter(|c| chain_len(c) < MIN_LINE) {
+        for q in c {
+            in_short[q.0] = true;
+        }
+    }
+    let short = attach_short(&net, &mut chains, &kept_b, &route_node, ways);
+    for chain in chains.into_iter().filter(|c| !c.is_empty()) {
         // Assemble, then orient: one-way in travel direction, two-way away from the route.
         let mut pts: Vec<P2> = Vec::new();
         let mut segs: Vec<(usize, f64, f64)> = Vec::new();
@@ -976,14 +1224,15 @@ pub fn links(ways: &[Way], route: &Route, centre: &[P2], near: f64, reach: f64, 
         }
         let d_start = if reverse { d[end_node] } else { d[start_node] };
         let order = if reverse { d_real[end_node] } else { d_real[start_node] };
-        if total < 10.0 {
+        if total < MIN_LINE {
             continue;
         }
         let inside_len: f64 = segs.iter().filter(|s| ins[s.0]).map(|s| s.2 - s.1).sum();
         let street = segs.iter().any(|s| is_street_edge(s.0)) || inside_len > 0.5 * total;
         let mut wids: Vec<u64> = segs.iter().map(|s| ways[net.edges[s.0].way].id).collect();
         wids.dedup();
-        let w0 = &ways[net.edges[segs[0].0].way];
+        let first = segs.iter().find(|s| !in_short[s.0]).unwrap_or(&segs[0]);
+        let w0 = &ways[net.edges[first.0].way];
         let lanes = w0.tag("lanes").and_then(|l| l.parse::<u8>().ok()).unwrap_or(if ow { 1 } else { 2 });
         let ranges = |k: &str| -> Vec<(f64, f64, String)> {
             let mut r: Vec<(f64, f64, String)> = Vec::new();
@@ -1007,7 +1256,8 @@ pub fn links(ways: &[Way], route: &Route, centre: &[P2], near: f64, reach: f64, 
         // Along the line, the inside of an area costs nothing.
         let cost_end = d_start + segs.iter().filter(|s| !free[s.0]).map(|s| s.2 - s.1).sum::<f64>();
         // (a way named in the spec is built whole)
-        let named_chain = segs.iter().all(|s| named[net.edges[s.0].way]);
+        let seg_edges: Vec<usize> = segs.iter().map(|s| s.0).collect();
+        let named_chain = named_whole(&seg_edges, &in_short, |e| named[net.edges[e].way]);
         if cost_end > reach && !named_chain {
             let mut c = reach - d_start;
             if segs.iter().any(|s| free[s.0]) {
@@ -1062,7 +1312,7 @@ pub fn links(ways: &[Way], route: &Route, centre: &[P2], near: f64, reach: f64, 
             }
         })
     });
-    Ok(out)
+    Ok((out, short))
 }
 
 #[cfg(test)]
@@ -1134,12 +1384,222 @@ mod tests {
         let (route, _) = route(&ways, "SS1", &[]).unwrap();
         let centre: Vec<P2> = (0..=800).map(|i| [-100.0 + i as f64, 0.0]).collect();
         let area = AreaShape::new(&ways, "town", [300.0, 50.0], 400.0, 5.0, &[]);
-        let lines = links(&ways, &route, &centre, 25.0, 1000.0, &[area], &[], &[]).unwrap();
+        let (lines, _) = links(&ways, &route, &centre, 25.0, 1000.0, &[area], &[], &[]).unwrap();
         let built: Vec<u64> = lines.iter().flat_map(|l| l.ways.iter().copied()).collect();
         for id in [10, 11, 20, 21, 30] {
             assert!(built.contains(&id), "way {id} not built: {built:?}");
         }
         assert!(!built.contains(&31), "{built:?}");
+    }
+
+    /// A one-way street mapped in two ways, the second under `MIN_LINE` from a junction
+    /// with a two-way street down to the route (Via Turrisi at Lampare: way 162607128,
+    /// 9.9 m, below the node where Via Medici leaves it): the short piece is built as the
+    /// end of the street's own line, which reaches the route. A short stub ending at no
+    /// other road, and a short piece only a line of the other one-way kind meets, stay out
+    /// with their reasons; every short piece is accounted for. A piece is never joined
+    /// across the route, a host of its own name wins over a longer one, and a line takes
+    /// its class from its own street, not from a piece starting it.
+    #[test]
+    fn a_short_piece_finishing_a_street_is_built() {
+        let two = [("highway", "residential"), ("name", "Via Medici")];
+        let one = [
+            ("highway", "residential"),
+            ("name", "Via Turrisi"),
+            ("oneway", "yes"),
+        ];
+        let ways = vec![
+            way(
+                1,
+                &[("highway", "primary"), ("ref", "SS1")],
+                &[
+                    [-100.0, 0.0],
+                    [50.0, 0.0],
+                    [150.0, 0.0],
+                    [200.0, 0.0],
+                    [250.0, 0.0],
+                    [280.0, 0.0],
+                    [400.0, 0.0],
+                ],
+            ),
+            way(
+                2,
+                &[("landuse", "residential")],
+                &[
+                    [0.0, 1.0],
+                    [300.0, 1.0],
+                    [300.0, 100.0],
+                    [0.0, 100.0],
+                    [0.0, 1.0],
+                ],
+            ),
+            // the one-way street down to the junction at (50, 9.9), then its 9.9 m piece
+            way(10, &one, &[[50.0, 70.0], [50.0, 30.0], [50.0, 9.9]]),
+            way(11, &one, &[[50.0, 9.9], [50.0, 0.0]]),
+            // the two-way street leaving the junction
+            way(12, &two, &[[50.0, 9.9], [100.0, 9.9], [100.0, 60.0]]),
+            // a 6 m stub off it to nowhere
+            way(
+                13,
+                &[("highway", "service")],
+                &[[100.0, 60.0], [106.0, 60.0]],
+            ),
+            // a two-way street from the route, and a one-way 8 m piece joining it to the
+            // two-way street above: nothing it could continue
+            way(
+                14,
+                &[("highway", "residential")],
+                &[[150.0, 0.0], [150.0, 52.0]],
+            ),
+            way(
+                15,
+                &[("highway", "residential"), ("oneway", "yes")],
+                &[[150.0, 52.0], [150.0, 60.0]],
+            ),
+            way(
+                16,
+                &[("highway", "residential")],
+                &[[150.0, 60.0], [100.0, 60.0]],
+            ),
+            // a 6 m unnamed two-lane piece off the route at the start of a one-way street,
+            // where a two-way street leaves it: the line keeps its street's name and lanes
+            way(
+                20,
+                &[("highway", "service"), ("oneway", "yes"), ("lanes", "2")],
+                &[[250.0, 0.0], [250.0, 6.0]],
+            ),
+            way(
+                21,
+                &[
+                    ("highway", "residential"),
+                    ("oneway", "yes"),
+                    ("name", "Via Lunga"),
+                ],
+                &[[250.0, 6.0], [250.0, 60.0]],
+            ),
+            way(
+                22,
+                &[("highway", "residential")],
+                &[[250.0, 6.0], [220.0, 40.0]],
+            ),
+            // a street from the route north, and an 8 m piece of its name going on south
+            // of the route to a one-way road: not joined to it across the route
+            way(
+                30,
+                &[("highway", "tertiary"), ("name", "Via Nord")],
+                &[[280.0, 0.0], [280.0, 60.0]],
+            ),
+            way(
+                31,
+                &[("highway", "tertiary"), ("name", "Via Nord")],
+                &[[280.0, 0.0], [280.0, -8.0]],
+            ),
+            way(
+                32,
+                &[("highway", "tertiary"), ("oneway", "yes")],
+                &[[280.0, -8.0], [320.0, -8.0], [320.0, -30.0]],
+            ),
+            // an 8 m piece from the route to where its own short street and a longer
+            // street of another name leave: joined to its own street
+            way(
+                40,
+                &[("highway", "residential"), ("name", "Via Corta")],
+                &[[200.0, 0.0], [200.0, 8.0]],
+            ),
+            way(
+                41,
+                &[("highway", "residential"), ("name", "Via Corta")],
+                &[[200.0, 8.0], [200.0, 30.0]],
+            ),
+            way(
+                42,
+                &[("highway", "residential"), ("name", "Via Larga")],
+                &[[200.0, 8.0], [160.0, 8.0], [160.0, 90.0]],
+            ),
+        ];
+        let (route, _) = route(&ways, "SS1", &[]).unwrap();
+        let centre: Vec<P2> = (0..=500).map(|i| [-100.0 + i as f64, 0.0]).collect();
+        let area = AreaShape::new(&ways, "town", [150.0, 50.0], 300.0, 5.0, &[]);
+        let (lines, short) =
+            links(&ways, &route, &centre, 25.0, 1000.0, &[area], &[], &[]).unwrap();
+        let with: Vec<&LinkLine> = lines.iter().filter(|l| l.ways.contains(&11)).collect();
+        assert_eq!(
+            with.len(),
+            1,
+            "the short piece is built once: {:?}",
+            lines.iter().map(|l| &l.ways).collect::<Vec<_>>()
+        );
+        assert_eq!(with[0].ways, vec![10, 11], "as the end of its own street");
+        assert!(
+            dist(with[0].pts[0], [50.0, 70.0]) < 0.01
+                && dist(*with[0].pts.last().unwrap(), [50.0, 0.0]) < 0.01,
+            "from the top down to the route: {:?}",
+            with[0].pts
+        );
+        let fate = |id: u64| {
+            short
+                .iter()
+                .find(|p| p.ways.contains(&id))
+                .map(|p| p.fate.clone())
+        };
+        assert_eq!(
+            fate(11),
+            Some(Fate::Joined {
+                line: vec![10, 11],
+                name: "Via Turrisi".into()
+            })
+        );
+        assert_eq!(fate(13), Some(Fate::Stub));
+        assert_eq!(fate(15), Some(Fate::Alone));
+        assert_eq!(fate(31), Some(Fate::Alone), "never joined across the route");
+        assert!(
+            lines.iter().all(|l| !l.ways.contains(&31)),
+            "{:?}",
+            lines.iter().map(|l| &l.ways).collect::<Vec<_>>()
+        );
+        assert_eq!(
+            fate(40),
+            Some(Fate::Joined {
+                line: vec![40, 41],
+                name: "Via Corta".into()
+            }),
+            "its own street, not the longer Via Larga"
+        );
+        assert_eq!(short.len(), 6, "{short:?}");
+        let lunga = lines
+            .iter()
+            .find(|l| l.ways.contains(&20))
+            .expect("way 20 built");
+        assert_eq!(lunga.ways, vec![20, 21]);
+        assert_eq!(
+            (lunga.name.as_str(), lunga.lanes, lunga.class.as_str()),
+            ("Via Lunga", 1, "residential"),
+            "the street's own name, lanes and class, not the service piece's"
+        );
+        // Every short piece is in a line or left out for a stated reason.
+        let built: Vec<u64> = lines.iter().flat_map(|l| l.ways.iter().copied()).collect();
+        for p in &short {
+            assert_eq!(
+                p.fate.reason().is_none(),
+                p.ways.iter().all(|w| built.contains(w)),
+                "{p:?}"
+            );
+        }
+    }
+
+    /// A line is built whole as a named way by its own edges: a short piece joined to it
+    /// changes nothing either way.
+    #[test]
+    fn a_short_piece_does_not_decide_whether_a_line_is_named() {
+        // Edges 0 and 1 of a named way, 2 an unnamed short piece, 3 a named short piece.
+        let named = |e: usize| e == 0 || e == 1 || e == 3;
+        let in_short = [false, false, true, true, false];
+        assert!(named_whole(&[0, 1], &in_short, named));
+        assert!(named_whole(&[2, 0, 1], &in_short, named), "an unnamed piece finishing a named street");
+        assert!(!named_whole(&[4, 3], &in_short, named), "a named piece finishing an unnamed street");
+        assert!(!named_whole(&[0, 4], &in_short, named));
+        assert!(named_whole(&[3], &in_short, named) && !named_whole(&[2], &in_short, named), "short pieces alone");
+        assert!(Fate::Alone.reason().unwrap().contains(&format!("{MIN_LINE} m")));
     }
 
     /// Two one-way streets that both leave a node (and meet nothing else there) are two
@@ -1159,7 +1619,7 @@ mod tests {
         let (route, _) = route(&ways, "SS1", &[]).unwrap();
         let centre: Vec<P2> = (0..=300).map(|i| [-100.0 + i as f64, 0.0]).collect();
         let area = AreaShape::new(&ways, "town", [50.0, 50.0], 200.0, 5.0, &[]);
-        let lines = links(&ways, &route, &centre, 25.0, 1000.0, &[area], &[], &[]).unwrap();
+        let (lines, _) = links(&ways, &route, &centre, 25.0, 1000.0, &[area], &[], &[]).unwrap();
         for id in [20, 21] {
             let with: Vec<&LinkLine> = lines.iter().filter(|l| l.ways.contains(&id)).collect();
             assert_eq!(with.len(), 1, "way {id}");
@@ -1178,6 +1638,32 @@ mod tests {
         assert!(is_street(&way(1, &lane, &[[0.0, 0.0], [10.0, 0.0]])));
         assert!(!is_street(&way(2, &passage, &[[0.0, 0.0], [10.0, 0.0]])));
         assert!(is_street(&way(3, &[("highway", "residential"), ("tunnel", "yes")], &[[0.0, 0.0], [10.0, 0.0]])));
+    }
+
+    /// In an area whose pedestrian ways are streets (`spec::Area::pedestrian`): a linear
+    /// pedestrian way with a point inside becomes a street whatever its access tags; one
+    /// wholly outside, a pedestrian area, a footway and a passage through a building stay
+    /// as they were.
+    #[test]
+    fn pedestrian_ways_in_an_area_become_streets() {
+        let inside = |p: P2| p[0] < 100.0;
+        let mut ways = vec![
+            way(1, &[("highway", "pedestrian"), ("motor_vehicle", "no")], &[[50.0, 0.0], [150.0, 0.0]]),
+            way(2, &[("highway", "pedestrian"), ("access", "no"), ("vehicle", "no")], &[[0.0, 0.0], [10.0, 0.0]]),
+            way(3, &[("highway", "pedestrian")], &[[0.0, 5.0], [20.0, 5.0]]),
+            way(4, &[("highway", "pedestrian")], &[[200.0, 0.0], [300.0, 0.0]]),
+            way(5, &[("highway", "pedestrian"), ("area", "yes")], &[[0.0, 0.0], [10.0, 0.0], [10.0, 10.0], [0.0, 0.0]]),
+            way(6, &[("highway", "footway")], &[[0.0, 0.0], [10.0, 0.0]]),
+            way(7, &[("highway", "pedestrian"), ("tunnel", "building_passage")], &[[0.0, 0.0], [10.0, 0.0]]),
+            way(8, &[("highway", "pedestrian"), ("tunnel", "yes"), ("layer", "-1")], &[[0.0, 0.0], [10.0, 0.0]]),
+        ];
+        let (n, len) = open_pedestrian(&mut ways, &inside);
+        let street: Vec<bool> = ways.iter().map(is_street).collect();
+        assert_eq!(street, vec![true, true, true, false, false, false, false, true]);
+        assert_eq!(n, 4);
+        assert!((len - 140.0).abs() < 1e-9, "{len}");
+        // (the other tags are kept)
+        assert_eq!(ways[7].tag("layer"), Some("-1"));
     }
 
     /// A one-way street entered only through a passage through a building is not driven,

@@ -14,6 +14,7 @@
 //! `M7_SNAPSHOT_NOTES` adds notes to it (see `notes`).
 
 use crate::camera::{CamState, MainCamera};
+use crate::views::ViewId;
 use crate::{SimRes, UiCapture};
 use bevy::prelude::*;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -205,12 +206,12 @@ impl Record {
     }
 }
 
-/// The views the notes need: the HUD camera (its viewport is the 3D view's place on the
-/// picture) and the egui camera (its target is the whole picture).
+/// The cameras the notes need: the HUD's (their viewports are the 3D views' places on the
+/// picture) and egui's, which has no view (its target is the whole picture).
 type ViewCams<'w, 's> = Query<
     'w,
     's,
-    (&'static Camera, Has<crate::camera::HudCamera>),
+    (&'static Camera, Option<&'static ViewId>),
     Or<(
         With<crate::camera::HudCamera>,
         With<bevy_egui::PrimaryEguiContext>,
@@ -222,13 +223,9 @@ pub(crate) fn snapshot_system(
     mut commands: Commands,
     (keys, capture): (Res<ButtonInput<KeyCode>>, Res<UiCapture>),
     sim: Res<SimRes>,
-    (cam, rate, gfx): (
-        Res<CamState>,
-        Res<crate::PhysRate>,
-        Res<crate::quality::Graphics>,
-    ),
+    (rate, gfx): (Res<crate::PhysRate>, Res<crate::quality::Graphics>),
     (rewind, wheel): (Res<crate::telemetry::Rewind>, Res<crate::wheel::WheelState>),
-    q_cam: Query<(&Transform, &Projection), With<MainCamera>>,
+    q_cam: Query<(&ViewId, &Transform, &Projection, &CamState), With<MainCamera>>,
     views: ViewCams,
     window: Query<&Window, With<bevy::window::PrimaryWindow>>,
     (offscreen, streamer, sky_clock): (
@@ -265,7 +262,9 @@ pub(crate) fn snapshot_system(
         return;
     }
     *test_done |= test;
-    let Ok((tf, proj)) = q_cam.single() else {
+    // The first view's camera, player 1's, and car 0. (Notes in the view clicked in, on
+    // its car, are a later step.)
+    let Some((_, tf, proj, cam)) = q_cam.iter().find(|c| *c.0 == ViewId::FIRST) else {
         return;
     };
     let s = &sim.0;
@@ -273,7 +272,7 @@ pub(crate) fn snapshot_system(
     let (pos, rot) = match rewind.shown() {
         Some(v) => (v.world, v.chassis.q),
         None => {
-            let p = s.car.chassis_pose();
+            let p = s.cars[0].car.chassis_pose();
             let q = p.rotation;
             let t = p.translation.vector;
             (
@@ -317,7 +316,7 @@ pub(crate) fn snapshot_system(
         road: if rewind.active {
             None
         } else {
-            s.route_readout()
+            s.route_readout(0)
         },
         car: [pos[0], pos[1], pos[2], yaw],
         cam_mode: if cam.fixed.is_some() {
@@ -354,11 +353,11 @@ pub(crate) fn snapshot_system(
     };
     // Note mode: the 3D view as it is now, for the notes' ground points.
     let (mut pic, mut rect) = ([size[0] as f64, size[1] as f64], None);
-    for (c, hud) in &views {
+    for (c, of) in &views {
         if let Some(t) = c.physical_target_size() {
-            if !hud {
+            if of.is_none() {
                 pic = [t.x as f64, t.y as f64];
-            } else if rect.is_none() {
+            } else if of == Some(&ViewId::FIRST) {
                 rect = Some(match &c.viewport {
                     Some(v) => [
                         v.physical_position.x as f64,

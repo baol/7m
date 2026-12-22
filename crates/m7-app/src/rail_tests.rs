@@ -26,11 +26,11 @@ fn none() -> RawInput {
 
 /// The car of `kind` in neutral, on the sim's terrain.
 fn car_of(sim: &mut Sim, kind: CarKind) {
-    sim.set_car(kind);
-    let mut p = sim.car.params().clone();
+    sim.set_car(0, kind);
+    let mut p = sim.cars[0].car.params().clone();
     p.start_gear = 0;
-    sim.car = Car::new(p);
-    sim.car.set_terrain(sim.terrain.clone());
+    sim.cars[0].car = Car::new(p);
+    sim.cars[0].car.set_terrain(sim.terrain.clone());
 }
 
 /// What a hit did.
@@ -61,24 +61,24 @@ fn run(sim: &mut Sim, secs: f64, past: impl Fn([f64; 2]) -> f64, out: [f64; 2]) 
         cg_past: f64::NEG_INFINITY,
         ..Default::default()
     };
-    sim.stats = Default::default();
-    let mass = sim.car.info().total_mass;
+    sim.cars[0].stats = Default::default();
+    let mass = sim.cars[0].car.info().total_mass;
     let (mut first, mut last) = (None, 0);
     for i in 0..(secs / DT) as usize {
         sim.tick(&none());
-        let v = sim.car.velocity();
-        if sim.stats.active > 0 {
+        let v = sim.cars[0].car.velocity();
+        if sim.cars[0].stats.active > 0 {
             if first.is_none() {
                 first = Some(i);
                 h.impact_kmh = v.norm() * 3.6;
                 let vl = v.x * out[0] + v.z * out[1];
                 h.lateral_kj = 0.5 * mass * vl * vl / 1e3;
             }
-            if sim.stats.force > 500.0 {
+            if sim.cars[0].stats.force > 500.0 {
                 last = i;
             }
         }
-        for c in sim.contacts_debug() {
+        for c in sim.cars[0].contacts_debug() {
             if c.piece == 0 && c.face == 5 {
                 h.floor_kn = h.floor_kn.max(c.force.norm() / 1e3);
             }
@@ -86,18 +86,18 @@ fn run(sim: &mut Sim, secs: f64, past: impl Fn([f64; 2]) -> f64, out: [f64; 2]) 
                 .out_kn
                 .max((c.force.x * out[0] + c.force.z * out[1]) / 1e3);
         }
-        let cg = sim.car.cg_position();
+        let cg = sim.cars[0].car.cg_position();
         h.cg_past = h.cg_past.max(past([cg.x, cg.z]));
-        if sim.faults > 0 || (first.is_some() && i > last + 600) {
+        if sim.cars[0].faults > 0 || (first.is_some() && i > last + 600) {
             break;
         }
     }
-    let (cg, v) = (sim.car.cg_position(), sim.car.velocity());
+    let (cg, v) = (sim.cars[0].car.cg_position(), sim.cars[0].car.velocity());
     h.end_past = past([cg.x, cg.z]);
     h.end_out_kmh = (v.x * out[0] + v.z * out[1]) * 3.6;
     h.final_kmh = v.x.hypot(v.z) * 3.6;
-    h.rail_m = sim.contact_state.max_rail_deflection();
-    h.faults = sim.faults;
+    h.rail_m = crate::contact::max_rail_deflection(&sim.rails);
+    h.faults = sim.cars[0].faults;
     assert!(first.is_some(), "never touched the rail");
     h
 }
@@ -138,8 +138,9 @@ fn flat(kind: CarKind, kmh: f64, angle: f64, base: f64) -> Hit {
         .iter()
         .map(|&(x, z)| x * a.sin() + z * a.cos())
         .fold(f64::NEG_INFINITY, f64::max);
-    sim.teleport([0.0, -(0.12 + reach + 0.3)], -a);
-    sim.car
+    sim.teleport(0, [0.0, -(0.12 + reach + 0.3)], -a);
+    sim.cars[0]
+        .car
         .set_motion(Vector3::new(kmh / 3.6, 0.0, 0.0), Vector3::zeros());
     run(&mut sim, 3.0, |p| p[1], [0.0, 1.0])
 }
@@ -251,25 +252,28 @@ fn cars_dropped_across_a_rail_a_barrier_and_a_low_wall_rest_on_them() {
             let floor = car.shape().piece_y[0].0;
             let rot =
                 UnitQuaternion::from_axis_angle(&Vector3::y_axis(), std::f64::consts::FRAC_PI_2);
-            sim.car
+            sim.cars[0]
+                .car
                 .set_pose(Vector3::new(0.0, y[1] + 0.3 - floor, 0.0), rot);
-            sim.car.set_motion(Vector3::zeros(), Vector3::zeros());
-            sim.stats = Default::default();
+            sim.cars[0]
+                .car
+                .set_motion(Vector3::zeros(), Vector3::zeros());
+            sim.cars[0].stats = Default::default();
             let (mut floor_kn, mut ground) = (0.0f64, 0.0f64);
             for _ in 0..2000 {
                 sim.tick(&none());
-                for c in sim.contacts_debug() {
+                for c in sim.cars[0].contacts_debug() {
                     if c.piece == 0 && c.face == 5 {
                         floor_kn = floor_kn.max(c.force.y / 1e3);
                     }
                 }
-                let v = sim.car.velocity();
+                let v = sim.cars[0].car.velocity();
                 ground = ground.max(v.x.hypot(v.z));
-                if sim.faults > 0 {
+                if sim.cars[0].faults > 0 {
                     break;
                 }
             }
-            (sim.faults, floor_kn, ground)
+            (sim.cars[0].faults, floor_kn, ground)
         });
         for (car, (faults, floor_kn, ground)) in KINDS.into_iter().zip(runs) {
             let name = format!("{car:?} dropped across a {what}");
@@ -336,6 +340,7 @@ fn rail_owner_stretch_s21300_to_21960() {
             ];
             let back = 2.6 / a.sin();
             sim.teleport(
+                0,
                 [p[0] - h[0] * back, p[1] - h[1] * back],
                 (-h[1]).atan2(h[0]),
             );
@@ -343,8 +348,10 @@ fn rail_owner_stretch_s21300_to_21960() {
             for _ in 0..1500 {
                 sim.tick(&none());
             }
-            sim.contact_state = Default::default();
-            sim.car
+            sim.cars[0].contact_state = Default::default();
+            sim.rails = Default::default();
+            sim.cars[0]
+                .car
                 .set_motion(Vector3::new(kmh / 3.6, 0.0, 0.0), Vector3::zeros());
             let r = run(
                 &mut sim,
@@ -363,7 +370,7 @@ fn rail_owner_stretch_s21300_to_21960() {
             );
             // On the road side of the rail at the end (the rail curves: measured by the
             // road's own lateral offset d against that of the rail point nearest the car).
-            let cg = sim.car.cg_position();
+            let cg = sim.cars[0].car.cg_position();
             let (_, d, _) = t.nearest_on(0, cg.x, cg.z).unwrap();
             let q = l
                 .pts
@@ -384,7 +391,7 @@ fn rail_owner_stretch_s21300_to_21960() {
 }
 
 /// Every car driven head-on and at 45 degrees into the retaining wall under the road at the
-/// owner's note at Castel di Tusa (tusa-cefalu, about 10066, 1460), coasting in neutral from 8 m
+/// owner's note at Castel di Tusa (tusa-cefalu, about -68553, -36234), coasting in neutral from 8 m
 /// out on the grass in front of it at 6, 10, 15 and 22 m/s. The wall's top and the earth
 /// behind it are felt as ground, 3.7 m over the grass: a body point pressed past the wall's
 /// face is pushed back out across it, and the car stops against the wall instead of being
@@ -399,9 +406,9 @@ fn wall_at_the_cefalu_note() {
     sim.set_scene(SceneId::TusaCefalu)
         .expect("tusa-cefalu baked (M7_SCENES)");
     // The wall's face there, read off the felt ground on a 1 m grid: through
-    // (10066.5, 1460), running about (0.68, 0.73); into it from the grass (-0.73, 0.68).
+    // (-68552.5, -36234), running about (0.68, 0.73); into it from the grass (-0.73, 0.68).
     let n = [-0.73f64, 0.68];
-    let at = [10066.5 - 8.0 * n[0], 1460.0 - 8.0 * n[1]];
+    let at = [-68552.5 - 8.0 * n[0], -36233.9 - 8.0 * n[1]];
     let c = std::f64::consts::FRAC_1_SQRT_2;
     let oblique = [c * (n[0] - n[1]), c * (n[0] + n[1])];
     for kind in KINDS {
@@ -409,25 +416,27 @@ fn wall_at_the_cefalu_note() {
             for v in [6.0, 10.0, 15.0, 22.0] {
                 car_of(&mut sim, kind);
                 let ground = sim.terrain.height_near(at[0], at[1], 1e9);
-                sim.teleport_level(at, (-h[1]).atan2(h[0]), ground);
+                sim.teleport_level(0, at, (-h[1]).atan2(h[0]), ground);
                 for _ in 0..1500 {
                     sim.tick(&none());
                 }
-                sim.contact_state = Default::default();
-                sim.car
+                sim.cars[0].contact_state = Default::default();
+                sim.rails = Default::default();
+                sim.cars[0]
+                    .car
                     .set_motion(Vector3::new(v, 0.0, 0.0), Vector3::zeros());
-                let y0 = sim.car.cg_position().y;
+                let y0 = sim.cars[0].car.cg_position().y;
                 let mut rise = 0.0f64;
                 let name = format!("{kind:?} {how} into the wall at {v} m/s");
                 for _ in 0..(4.0 / DT) as usize {
                     sim.tick(&none());
                     assert!(
-                        sim.fault.is_none() && sim.car.fault().is_none(),
+                        sim.cars[0].fault.is_none() && sim.cars[0].car.fault().is_none(),
                         "{name}: physics fault"
                     );
-                    rise = rise.max(sim.car.cg_position().y - y0);
+                    rise = rise.max(sim.cars[0].car.cg_position().y - y0);
                 }
-                let up = (sim.car.chassis_pose().rotation * Vector3::y()).y;
+                let up = (sim.cars[0].car.chassis_pose().rotation * Vector3::y()).y;
                 println!(
                     "{name}: centre of mass rose at most {rise:.2} m; ends with body up.y {up:.2}"
                 );
@@ -503,10 +512,10 @@ fn reset_beside_a_bridge_deck_stays_on_the_ground() {
     for kind in KINDS {
         for &(p, yaw, h) in &spots {
             car_of(&mut sim, kind);
-            let cg0 = sim.car.cg_position().y;
-            sim.teleport_level(p, yaw, f64::INFINITY);
+            let cg0 = sim.cars[0].car.cg_position().y;
+            sim.teleport_level(0, p, yaw, f64::INFINITY);
             let ground = sim.terrain.height_near(p[0], p[1], f64::INFINITY);
-            let lift = sim.car.cg_position().y - (cg0 + 0.12 + ground);
+            let lift = sim.cars[0].car.cg_position().y - (cg0 + 0.12 + ground);
             let (nose, tail) = (ahead(p, yaw, 1.8), ahead(p, yaw, -1.8));
             println!(
                 "{kind:?} at ({:.1}, {:.1}), the deck {h:.1} m over the ground under its nose: lifted {lift:.3} m (the ground under nose and tail {:+.2} / {:+.2} m from under the centre)",

@@ -4,6 +4,70 @@ use bevy::asset::RenderAssetUsages;
 use bevy::mesh::PrimitiveTopology;
 use bevy::prelude::*;
 
+thread_local! {
+    static ORIGIN: std::cell::Cell<[f64; 2]> = const { std::cell::Cell::new([0.0, 0.0]) };
+}
+
+/// Where the meshes built on this thread are measured from (world x, z): (0, 0), the
+/// world's origin, except inside [`with_origin`]. A builder casts a world point to f32 as
+/// `p - origin()` (`road_view::v3`, `to_f32`) and reads one back as `p + origin()`
+/// (`wx`, `wz`), so its f32 numbers stay small however far the place is from the frame's
+/// centre: a scene brick's pictures are built from the brick's corner, up to 200 km from
+/// the level-5 cell's centre (`world_bake::build_origin`).
+pub fn origin() -> [f64; 2] {
+    ORIGIN.with(|o| o.get())
+}
+
+/// Puts the origin before back when dropped (also when a panic is caught on the thread).
+pub(crate) struct OriginBack([f64; 2]);
+
+impl Drop for OriginBack {
+    fn drop(&mut self) {
+        ORIGIN.with(|c| c.set(self.0));
+    }
+}
+
+/// The meshes built on this thread from here on are measured from `o` (a whole number of
+/// metres, so the corner of a chunk is exact either way), until what this returns is
+/// dropped.
+#[must_use]
+pub(crate) fn origin_from(o: [f64; 2]) -> OriginBack {
+    OriginBack(ORIGIN.with(|c| c.replace(o)))
+}
+
+/// Run `f` with the meshes built on this thread measured from `o` ([`origin_from`]).
+pub fn with_origin<R>(o: [f64; 2], f: impl FnOnce() -> R) -> R {
+    let _back = origin_from(o);
+    f()
+}
+
+/// World (x, z) as the f32 numbers of a mesh built on this thread ([`origin`]).
+#[inline]
+pub fn to_f32(x: f64, z: f64) -> [f32; 2] {
+    let o = origin();
+    [(x - o[0]) as f32, (z - o[1]) as f32]
+}
+
+/// A mesh's f32 x built on this thread, back in the world's f64 ([`origin`]).
+#[inline]
+pub fn wx(x: f32) -> f64 {
+    // (from the world's origin, the number itself: -0 stays -0)
+    match origin()[0] {
+        0.0 => x as f64,
+        o => x as f64 + o,
+    }
+}
+
+/// A mesh's f32 z built on this thread, back in the world's f64 ([`origin`]).
+#[inline]
+pub fn wz(z: f32) -> f64 {
+    // (from the world's origin, the number itself: -0 stays -0)
+    match origin()[1] {
+        0.0 => z as f64,
+        o => z as f64 + o,
+    }
+}
+
 /// Accumulates flat-shaded triangles (one normal per face, optional vertex colours).
 #[derive(Default)]
 pub struct MeshBuilder {

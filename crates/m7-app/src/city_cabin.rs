@@ -390,10 +390,13 @@ fn cabin_with(paint: [f32; 4], roof_open: bool) -> MeshBuilder {
     // the door cards and the rear side panels in black.
     let xs = [0.80f32, 0.66, 0.535, 0.35, 0.165, -0.02, -0.205, -0.40, -0.62, -0.85, -1.05];
     let ys = [0.20f32, 0.40, 0.60, 0.775, 0.847];
+    // (The lining stands 16 mm in from the skin; its top edge, at the window sill, leans
+    // out to the glass, so nothing shows between them from above.)
     let wall = |x: f32, y: f32, s: f32| {
+        let top = y > 0.84;
         let y = y.min(shell.sill(x).0 - 0.002);
         let p = shell.side(x, y, s);
-        Vec3::new(x, y, p.z - s * 0.016)
+        Vec3::new(x, y, p.z - s * if top { 0.002 } else { 0.016 })
     };
     for s in [-1.0f32, 1.0] {
         for w in xs.windows(2) {
@@ -496,7 +499,7 @@ fn cabin_with(paint: [f32; 4], roof_open: bool) -> MeshBuilder {
     }
     b.colour = LINER;
     let l0 = b.pos.len();
-    for w in [CityShell::SCREEN.1, 0.34, 0.2, 0.03, -0.14, -0.3, -0.42, -0.575, -0.70, -0.805].windows(2) {
+    for w in [CityShell::SCREEN.1, 0.34, 0.2, 0.03, -0.14, -0.3, -0.42, -0.575, -0.70, -0.815].windows(2) {
         let (r0, r1) = (roof(w[0]), roof(w[1]));
         for i in 0..r0.len() - 1 {
             if !(roof_open && in_opening(w[0], w[1], i)) {
@@ -507,15 +510,56 @@ fn cabin_with(paint: [f32; 4], roof_open: bool) -> MeshBuilder {
     let l1 = b.pos.len();
     crate::vehicles::smooth_normals(&mut b, l0..l1, 60.0);
     b.colour = shade(paint, 0.95);
-    for w in [-0.805f32, -0.90, -0.985, -1.05].windows(2) {
+    // (The glass is drawn from x -0.815 to -0.975, 0.67 m wide: the lining is open
+    // between those stations, and across from 0.335 m either side of the middle, a point
+    // on the span from the third point in from each side to the fourth.)
+    for w in [-0.815f32, -0.90, -0.975, -1.05].windows(2) {
         let (r0, r1) = (roof(w[0]), roof(w[1]));
         let n = r0.len();
-        // (The rear window is 0.67 m wide between the third points in from each side.)
-        let open = w[0] > -0.98;
+        let open = w[0] > -0.97;
+        let edge = |r: &[Vec3], out: usize, inn: usize| {
+            r[out].lerp(r[inn], (r[out].z.abs() - 0.335) / (r[out].z.abs() - r[inn].z.abs()))
+        };
         for i in 0..n - 1 {
             if !open || !(2..n - 3).contains(&i) {
                 lined(&mut b, [r0[i], r0[i + 1], r1[i + 1], r1[i]]);
+            } else if i == 2 {
+                lined(&mut b, [r0[2], edge(&r0, 2, 3), edge(&r1, 2, 3), r1[2]]);
+            } else if i == n - 4 {
+                lined(&mut b, [edge(&r0, n - 3, n - 4), r0[n - 3], r1[n - 3], edge(&r1, n - 3, n - 4)]);
             }
+        }
+    }
+    // The opening's reveal: from the lining's edge out to the skin all round the glass,
+    // facing the opening's middle (seen along the roof from the seat, the 8 mm between
+    // them would show the outside).
+    let skin = |x: f32| -> Vec<Vec3> {
+        let (r, l) = (shell.roof(x), roof(x));
+        let n = r.len();
+        let at = |r: &[Vec3], out: usize, inn: usize| {
+            r[out].lerp(r[inn], (l[out].z.abs() - 0.335) / (l[out].z.abs() - l[inn].z.abs()))
+        };
+        let mut v = vec![at(&r, 2, 3)];
+        v.extend_from_slice(&r[3..n - 3]);
+        v.push(at(&r, n - 3, n - 4));
+        v
+    };
+    let rim = |x: f32| -> Vec<Vec3> { skin(x).into_iter().map(|p| inset(p, 0.008)).collect() };
+    let middle = 0.5 * (shell.roof(-0.815)[4] + shell.roof(-0.975)[4]);
+    let mut reveal = |a: [Vec3; 2], b2: [Vec3; 2]| {
+        let c = 0.25 * (a[0] + a[1] + b2[0] + b2[1]);
+        b.quad(a[0], a[1], b2[1], b2[0], Some(c + (c - middle)));
+    };
+    for x in [-0.815f32, -0.975] {
+        let (s, l) = (skin(x), rim(x));
+        for i in 0..s.len() - 1 {
+            reveal([l[i], l[i + 1]], [s[i], s[i + 1]]);
+        }
+    }
+    for w in [-0.815f32, -0.90, -0.975].windows(2) {
+        let (s0, l0, s1, l1) = (skin(w[0]), rim(w[0]), skin(w[1]), rim(w[1]));
+        for i in [0, s0.len() - 1] {
+            reveal([l0[i], l1[i]], [s0[i], s1[i]]);
         }
     }
 
@@ -603,8 +647,10 @@ fn cabin_with(paint: [f32; 4], roof_open: bool) -> MeshBuilder {
     b.quad(
         Vec3::new(-0.88, 0.855, -0.58),
         Vec3::new(-0.88, 0.855, 0.58),
-        Vec3::new(-1.05, 0.845, 0.57),
-        Vec3::new(-1.05, 0.845, -0.57),
+        // (Its rear edge at the crown of the metal under the rear window, 0.932 m less
+        // the lining's depth, so no slot is left between them.)
+        Vec3::new(-1.05, 0.924, 0.57),
+        Vec3::new(-1.05, 0.924, -0.57),
         Some(Vec3::new(-0.95, -3.0, 0.0)),
     );
     piping(
@@ -1027,7 +1073,7 @@ fn spawn(p: &mut ChildSpawnerCommands, parts: CabinParts) {
     let mat = || MeshMaterial3d(cabin_mat.clone());
     // The roof as it stands (no folding when the car is put down), and what
     // follows it: the cloth, and the cabin under a closed roof or an open one.
-    let open = if crate::cars::options::roof_open(sim.kind).unwrap_or(false) {
+    let open = if crate::cars::options::roof_open(sim.cars[0].kind).unwrap_or(false) {
         1.0
     } else {
         0.0
@@ -1042,7 +1088,7 @@ fn spawn(p: &mut ChildSpawnerCommands, parts: CabinParts) {
     sky_lit(&mut trim_open);
     let mut frame = roof_frame(paint);
     sky_lit(&mut frame);
-    p.spawn((BodyPart, Sunroof { car: sim.kind, open, closed, moving, lining: lining.clone() }, at, Visibility::default()))
+    p.spawn((BodyPart, Sunroof { car: sim.cars[0].kind, open, closed, moving, lining: lining.clone() }, at, Visibility::default()))
         .with_children(|r| {
             let part = |part: RoofPart| (part, part.visibility(open), Transform::IDENTITY);
             r.spawn((part(RoofPart::Fabric), Mesh3d(cloth), MeshMaterial3d(body_mat.clone())));

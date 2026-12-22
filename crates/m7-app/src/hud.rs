@@ -2,8 +2,13 @@
 //! the inclinometer (`instruments`), pedal and steering bars, status line, FPS /
 //! physics-rate readout and the live-tuning toasts and the replay tag (the key help is
 //! `help`).
+//!
+//! Every view (`views`) has a HUD of its own: its roots are laid out in the view's HUD
+//! camera, and every part a system writes carries the view's `ViewId`, so the systems show
+//! each view the car it follows.
 
 use crate::car_view::ViewSettings;
+use crate::views::{FrameOf, PerView, Picture, ViewId, Views};
 use crate::{PhysRate, SimRes, UiFlags};
 use bevy::prelude::*;
 
@@ -30,11 +35,14 @@ const SLIDE_SPEED: f32 = 15.0 / 3.6;
 pub fn rear_sliding(rear_alpha: f32, speed_h: f32) -> bool {
     speed_h > SLIDE_SPEED && rear_alpha.abs().to_degrees() > crate::ffb::REAR_SLIDE_DEG
 }
-const PANEL: Color = Color::srgba(0.05, 0.06, 0.10, 0.72);
+pub(crate) const PANEL: Color = Color::srgba(0.05, 0.06, 0.10, 0.72);
+/// A gauge's rim.
+pub(crate) const RIM: Color = Color::srgb(0.62, 0.64, 0.70);
 
 /// The HUD's four root nodes, for the touch layer to place or hide (`touch_view::fit_hud`);
 /// nothing reads it on the PC.
 #[derive(Component, Clone, Copy, PartialEq, Eq, Debug)]
+#[require(ViewId)]
 pub enum HudRoot {
     /// Speedometer and rev counter, bottom left.
     Dials,
@@ -135,27 +143,35 @@ fn speed_angle(kmh: f32, d: &crate::cars::Dials) -> f32 {
 #[derive(Component)]
 struct DialPanel;
 
-/// A car change: the dials again with that car's scales.
+/// A view's car changed: its dials again with that car's scales.
 fn respawn_dials(
     mut commands: Commands,
     sim: Res<SimRes>,
-    mut shown: Local<Option<u32>>,
-    q: Query<Entity, With<DialPanel>>,
+    views: Views,
+    // (The car and its generation whose dials each view has.)
+    mut shown: Local<PerView<Option<(usize, u32)>>>,
+    q: Query<(Entity, &ViewId), With<DialPanel>>,
 ) {
-    let gen = sim.0.car_gen;
-    if *shown == Some(gen) {
-        return;
-    }
-    let first = shown.is_none();
-    *shown = Some(gen);
-    // (The panel is spawned with the start car's dials.)
-    if first && sim.0.kind == crate::cars::CarKind::default() {
-        return;
-    }
-    let d = sim.0.kind.dials();
-    for e in &q {
-        commands.entity(e).despawn_related::<Children>();
-        commands.entity(e).with_children(|p| spawn_dials(p, &d));
+    for (view, i) in views.iter() {
+        let car = &sim.0.cars[i];
+        let shown = shown.of(view);
+        let now = Some((i, car.car_gen));
+        if *shown == now {
+            continue;
+        }
+        let first = shown.is_none();
+        *shown = now;
+        // (The panel is spawned with the start car's dials.)
+        if first && car.kind == crate::cars::CarKind::default() {
+            continue;
+        }
+        let d = car.kind.dials();
+        for (e, _) in q.iter().filter(|p| *p.1 == view) {
+            commands.entity(e).despawn_related::<Children>();
+            commands
+                .entity(e)
+                .with_children(|p| spawn_dials(p, &d, view));
+        }
     }
 }
 
@@ -178,7 +194,7 @@ pub(crate) fn gauge_face<'a>(p: &'a mut ChildSpawnerCommands) -> EntityCommands<
             ..default()
         },
         BackgroundColor(FACE),
-        BorderColor::all(Color::srgb(0.62, 0.64, 0.70)),
+        BorderColor::all(RIM),
     ))
 }
 
@@ -297,14 +313,118 @@ struct Speedo;
 #[derive(Component)]
 struct SpeedNeedle;
 
+/// The minimap's side: this share of the HUD's height [%], within these bounds [px] (a
+/// choice: small enough to stay clear of the clock and the inclinometer with the telemetry
+/// panel open).
+const MAP_SHARE: f32 = 25.0;
+const MAP_MIN: f32 = 120.0;
+const MAP_MAX: f32 = 240.0;
+
+/// The car's arrow on it: its length and width, as shares of the side.
+const ARROW: Vec2 = Vec2::new(0.065, 0.09);
+/// The dark outline's arrow, this much larger round the car; the picture just holds it.
+const OUTLINE: f32 = 1.35;
+
+/// The arrow that marks the car on its minimap: an arrowhead up, notched at the back, gold
+/// with a dark outline (the colours of the map's tone curve: they are laid over it).
+fn arrow_image() -> Image {
+    crate::instruments::smooth_image(64, |x, y| {
+        // (`across`: 1 at the back's corners; the notch is at 0.4 of the way back)
+        let inside = |k: f32| {
+            let across = x.abs() * ARROW.y / ARROW.x / k;
+            let up = y / k;
+            across <= 0.5 * (1.0 - up) && up >= -0.4 - 0.6 * across
+        };
+        if inside(1.0 / OUTLINE) {
+            Some([0.788, 0.686, 0.341])
+        } else {
+            inside(1.0).then_some([0.055, 0.067, 0.106])
+        }
+    })
+}
+
+/// A player's minimap: the view `map`'s picture in a frame, the car's arrow over its
+/// middle (the map turns with the car) and the compass.
+fn spawn_minimap(
+    p: &mut ChildSpawnerCommands,
+    map: Entity,
+    picture: &Picture,
+    arrow: &Handle<Image>,
+    needle: &Handle<Image>,
+) {
+    p.spawn((
+        Node {
+            width: vh(MAP_SHARE),
+            min_width: px(MAP_MIN),
+            max_width: px(MAP_MAX),
+            height: vh(MAP_SHARE),
+            min_height: px(MAP_MIN),
+            max_height: px(MAP_MAX),
+            padding: UiRect::all(px(3)),
+            border_radius: BorderRadius::all(px(8)),
+            display: Display::None,
+            ..default()
+        },
+        BackgroundColor(PANEL),
+        FrameOf(map),
+    ))
+    .with_children(|f| {
+        let side = 100.0 * OUTLINE * ARROW.y;
+        f.spawn((
+            Node {
+                width: percent(100),
+                height: percent(100),
+                border_radius: BorderRadius::all(px(5)),
+                overflow: Overflow::clip(),
+                ..default()
+            },
+            picture.node(map),
+            children![(
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: percent(50.0 - 0.5 * side),
+                    top: percent(50.0 - 0.5 * side),
+                    width: percent(side),
+                    height: percent(side),
+                    ..default()
+                },
+                ImageNode::new(arrow.clone()),
+                // (over the starts' dots, `start_arrow`)
+                ZIndex(1),
+            )],
+        ));
+        crate::instruments::spawn_compass(f, map, needle);
+    });
+}
+
+/// Every view's HUD, laid out in its HUD camera.
 fn spawn_hud(
     mut commands: Commands,
-    minimap: Option<Res<crate::minimap::MinimapImage>>,
+    huds: Query<(Entity, &ViewId), With<crate::camera::HudCamera>>,
+    maps: Query<(&ViewId, Entity, &Picture), With<crate::minimap::MinimapMode>>,
     mut images: ResMut<Assets<Image>>,
 ) {
-    let needle = images.add(crate::minimap::needle_image());
-    // Bottom-left: speedometer and rev counter side by side, as on the car's dash (the
-    // start car's scales, the roadster's; `respawn_dials` changes them with the car).
+    let needle = images.add(crate::instruments::needle_image());
+    let arrow = images.add(arrow_image());
+    let dash = crate::dash::DashImages::new(&mut images);
+    let ball_mask = images.add(crate::instruments::ball_mask_image());
+    for (cam, view) in &huds {
+        let map = maps.iter().find(|m| m.0 == view);
+        let map = map.map(|(_, map, picture)| (map, picture, &arrow, &needle));
+        spawn_dial_panel(&mut commands, *view, cam, &dash);
+        spawn_rest(&mut commands, *view, cam, map, &ball_mask);
+    }
+}
+
+/// Bottom-left: speedometer and rev counter side by side, as on the car's dash (the start
+/// car's scales, the roadster's; `respawn_dials` changes them with the car). Beside them,
+/// the dash's lamp and knobs (`dash`).
+fn spawn_dial_panel(
+    commands: &mut Commands,
+    view: ViewId,
+    cam: Entity,
+    dash: &crate::dash::DashImages,
+) {
     let dials = crate::cars::CarKind::default().dials();
     commands
         .spawn((
@@ -319,16 +439,27 @@ fn spawn_hud(
                 ..default()
             },
             BackgroundColor(PANEL),
-            DialPanel,
             HudRoot::Dials,
+            view,
+            UiTargetCamera(cam),
         ))
-        .with_children(|p| spawn_dials(p, &dials));
-    let ball_mask = images.add(crate::instruments::ball_mask_image());
-    spawn_rest(&mut commands, minimap.as_deref(), &needle, &ball_mask);
+        .with_children(|p| {
+            p.spawn((
+                Node {
+                    column_gap: px(10),
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+                DialPanel,
+                view,
+            ))
+            .with_children(|p| spawn_dials(p, &dials, view));
+            crate::dash::spawn(p, dash, view);
+        });
 }
 
 /// The speedometer and the rev counter with a car's scales.
-fn spawn_dials(p: &mut ChildSpawnerCommands, dials: &crate::cars::Dials) {
+fn spawn_dials(p: &mut ChildSpawnerCommands, dials: &crate::cars::Dials, view: ViewId) {
     let white = Color::srgb(0.95, 0.95, 0.97);
     let dim = Color::srgb(0.7, 0.72, 0.8);
     let needle_col = Color::srgb(1.0, 0.55, 0.05);
@@ -338,7 +469,7 @@ fn spawn_dials(p: &mut ChildSpawnerCommands, dials: &crate::cars::Dials) {
             let speedo = gauge(p, dials.speedo_max, minor, dials.speedo_major, |v| format!("{v:.0}"), None, "km/h", Speedo);
             p.commands().entity(speedo).with_children(|d| {
                 let n = dial_spoke(d, speed_angle(0.0, dials), 48.0, 4.0, needle_col);
-                d.commands().entity(n).insert(SpeedNeedle);
+                d.commands().entity(n).insert((SpeedNeedle, view));
                 // Digital read-out at the bottom of the face.
                 d.spawn(Node {
                     position_type: PositionType::Absolute,
@@ -348,7 +479,7 @@ fn spawn_dials(p: &mut ChildSpawnerCommands, dials: &crate::cars::Dials) {
                     ..default()
                 })
                 .with_children(|t| {
-                    t.spawn((text("0", 22.0, white), SpeedText));
+                    t.spawn((text("0", 22.0, white), SpeedText, view));
                 });
             });
             let tacho = gauge(
@@ -363,7 +494,7 @@ fn spawn_dials(p: &mut ChildSpawnerCommands, dials: &crate::cars::Dials) {
             );
             p.commands().entity(tacho).with_children(|d| {
                 let n = dial_spoke(d, rpm_angle(0.0, dials), 48.0, 4.0, needle_col);
-                d.commands().entity(n).insert(Needle);
+                d.commands().entity(n).insert((Needle, view));
                 // Gear in the middle of the bottom gap, rpm under it.
                 d.spawn(Node {
                     position_type: PositionType::Absolute,
@@ -374,8 +505,8 @@ fn spawn_dials(p: &mut ChildSpawnerCommands, dials: &crate::cars::Dials) {
                     ..default()
                 })
                 .with_children(|t| {
-                    t.spawn((text("1", 28.0, Color::srgb(1.0, 0.85, 0.2)), GearText));
-                    t.spawn((text("0 rpm", 11.0, dim), RpmText));
+                    t.spawn((text("1", 28.0, Color::srgb(1.0, 0.85, 0.2)), GearText, view));
+                    t.spawn((text("0 rpm", 11.0, dim), RpmText, view));
                 });
             });
         }
@@ -384,8 +515,9 @@ fn spawn_dials(p: &mut ChildSpawnerCommands, dials: &crate::cars::Dials) {
 
 fn spawn_rest(
     commands: &mut Commands,
-    minimap: Option<&crate::minimap::MinimapImage>,
-    needle: &Handle<Image>,
+    view: ViewId,
+    cam: Entity,
+    minimap: Option<(Entity, &Picture, &Handle<Image>, &Handle<Image>)>,
     ball_mask: &Handle<Image>,
 ) {
     // Bottom-centre: pedals and steering.
@@ -405,6 +537,8 @@ fn spawn_rest(
             },
             BackgroundColor(PANEL),
             HudRoot::Centre,
+            view,
+            UiTargetCamera(cam),
         ))
         .with_children(|p| {
             p.spawn(Node {
@@ -446,6 +580,7 @@ fn spawn_rest(
                                     },
                                     BackgroundColor(col),
                                     kind,
+                                    view,
                                 ));
                             });
                         col_node.spawn(text(label, 11.0, Color::srgb(0.7, 0.72, 0.8)));
@@ -472,6 +607,7 @@ fn spawn_rest(
                     },
                     BackgroundColor(Color::srgb(0.3, 0.7, 1.0)),
                     SteerBar,
+                    view,
                 ));
                 b.spawn((
                     Node {
@@ -509,8 +645,10 @@ fn spawn_rest(
             },
             BackgroundColor(PANEL),
             HudRoot::Instruments,
+            view,
+            UiTargetCamera(cam),
         ))
-        .with_children(|p| crate::instruments::spawn(p, ball_mask));
+        .with_children(|p| crate::instruments::spawn(p, ball_mask, view));
 
     // The top bar is one column in the normal flow, so nothing in it can overlap whatever
     // the window width: the status line (left, wrapping if it must), the fps / physics
@@ -529,6 +667,8 @@ fn spawn_rest(
                 ..default()
             },
             HudRoot::TopBar,
+            view,
+            UiTargetCamera(cam),
         ))
         .with_children(|bar| {
             bar.spawn((
@@ -538,6 +678,7 @@ fn spawn_rest(
                 },
                 text("", 14.0, Color::srgb(0.1, 0.12, 0.2)),
                 StatusText,
+                view,
             ));
             bar.spawn(Node {
                 align_self: AlignSelf::FlexEnd,
@@ -548,6 +689,7 @@ fn spawn_rest(
                     text("fps", 14.0, Color::srgb(0.1, 0.12, 0.2)),
                     TextLayout::justify(Justify::Right),
                     FpsText,
+                    view,
                 ));
                 r.spawn(Node {
                     position_type: PositionType::Absolute,
@@ -560,57 +702,8 @@ fn spawn_rest(
                     ..default()
                 })
                 .with_children(|h| {
-                    if let Some(img) = minimap {
-                        // (side and visibility set by `minimap::follow`)
-                        h.spawn((
-                            Node {
-                                padding: UiRect::all(px(3)),
-                                border_radius: BorderRadius::all(px(8)),
-                                display: Display::None,
-                                ..default()
-                            },
-                            BackgroundColor(PANEL),
-                            crate::minimap::MinimapFrame,
-                        ))
-                        .with_children(|f| {
-                            f.spawn((
-                                Node {
-                                    width: percent(100),
-                                    height: percent(100),
-                                    border_radius: BorderRadius::all(px(5)),
-                                    ..default()
-                                },
-                                ImageNode::new(img.0.clone()),
-                                crate::minimap::MinimapView,
-                            ));
-                            // The compass in the bottom-right corner: a needle,
-                            // red to the north (turned by `minimap::follow`).
-                            let c = crate::minimap::COMPASS_SIZE;
-                            f.spawn((
-                                Node {
-                                    position_type: PositionType::Absolute,
-                                    right: px(6),
-                                    bottom: px(6),
-                                    width: px(c),
-                                    height: px(c),
-                                    border: UiRect::all(px(1)),
-                                    border_radius: BorderRadius::MAX,
-                                    ..default()
-                                },
-                                BackgroundColor(Color::srgba(0.05, 0.06, 0.10, 0.85)),
-                                BorderColor::all(Color::srgba(1.0, 1.0, 1.0, 0.35)),
-                                children![(
-                                    Node {
-                                        width: percent(100),
-                                        height: percent(100),
-                                        ..default()
-                                    },
-                                    ImageNode::new(needle.clone()),
-                                    UiTransform::default(),
-                                    crate::minimap::MinimapCompass,
-                                )],
-                            ));
-                        });
+                    if let Some((map, picture, arrow, needle)) = minimap {
+                        spawn_minimap(h, map, picture, arrow, needle);
                     }
                     h.spawn((
                         Node {
@@ -640,6 +733,7 @@ fn spawn_rest(
                     },
                     BackgroundColor(PANEL),
                     ToastText,
+                    view,
                 ))
                 .with_children(|t| {
                     t.spawn(text("", 16.0, Color::srgb(1.0, 0.85, 0.3)));
@@ -654,6 +748,7 @@ fn spawn_rest(
                     ..default()
                 },
                 RunSlot,
+                view,
             ));
             bar.spawn(Node {
                 width: percent(100),
@@ -670,6 +765,7 @@ fn spawn_rest(
                     },
                     BackgroundColor(Color::srgba(0.75, 0.08, 0.06, 0.88)),
                     ReplayTag,
+                    view,
                 ))
                 .with_children(|t| {
                     t.spawn(text("REPLAY", 20.0, Color::WHITE));
@@ -693,20 +789,20 @@ struct Shown {
 }
 
 impl Shown {
-    fn live(s: &crate::sim::Sim) -> Shown {
-        let t = s.car.telemetry();
-        let vel = s.car.velocity();
+    fn live(c: &crate::sim_car::SimCar) -> Shown {
+        let t = c.car.telemetry();
+        let vel = c.car.velocity();
         let speed_h = (vel.x * vel.x + vel.z * vel.z).sqrt() as f32;
         Shown {
             rpm: t.rpm as f32,
             gear: t.gear,
             speed_kmh: (t.speed.abs() * 3.6) as f32,
-            thr: s.controls.throttle as f32,
-            brk: s.controls.brake as f32,
-            hb: s.controls.handbrake as f32,
-            steer: s.controls.steer as f32,
+            thr: c.controls.throttle as f32,
+            brk: c.controls.brake as f32,
+            hb: c.controls.handbrake as f32,
+            steer: c.controls.steer as f32,
             slide: rear_sliding(crate::ffb::rear_slip(t).0, speed_h),
-            contact: s.stats.active > 0,
+            contact: c.stats.active > 0,
             scrape: t.underbody_force > SCRAPE_N,
         }
     }
@@ -777,9 +873,8 @@ pub struct Status {
     /// The car's options that matter while driving it (`Role::status_word`), in the
     /// descriptor's order: the word, the choice and a key's hint (the roof's).
     pub options: Vec<(&'static str, String, String)>,
-    /// The 4x4 lever, engaged or not (None: no transfer case), and its key's hint.
+    /// The 4x4 lever, engaged or not (None: no transfer case).
     pub transfer: Option<bool>,
-    pub transfer_key: String,
     /// The input in use (`input_label`) with the wheel's force feedback (" FFB on").
     pub input: String,
     /// The input aids (None: driving with a wheel, which has none).
@@ -797,9 +892,13 @@ pub struct Status {
 /// The car's part of the status line, from its descriptor: its name, the engine (with
 /// its key where it has more than one), the options that matter while driving it, the 4x4
 /// lever; `key` gives an action's key hint (" (L)"). The rest is left empty.
-pub fn car_status(s: &crate::sim::Sim, key: &dyn Fn(crate::keymap::Action) -> String, touch: bool) -> Status {
+pub fn car_status(
+    c: &crate::sim_car::SimCar,
+    key: &dyn Fn(crate::keymap::Action) -> String,
+    touch: bool,
+) -> Status {
     use crate::cars::options;
-    let options = s
+    let options = c
         .kind
         .def()
         .options
@@ -807,8 +906,8 @@ pub fn car_status(s: &crate::sim::Sim, key: &dyn Fn(crate::keymap::Action) -> St
         .enumerate()
         .filter_map(|(i, o)| {
             let word = o.role.status_word()?;
-            let choice = options::current(s, i)?;
-            let name = options::choices(s, i).into_iter().nth(choice)?.0;
+            let choice = options::current(c, i)?;
+            let name = options::choices(c, i).into_iter().nth(choice)?.0;
             // (The roof moves on the car's own control.)
             let k = if o.role == options::Role::Roof {
                 key(crate::keymap::Action::CarControl)
@@ -819,17 +918,16 @@ pub fn car_status(s: &crate::sim::Sim, key: &dyn Fn(crate::keymap::Action) -> St
         })
         .collect();
     Status {
-        car: s.kind.label(),
-        engine: s.car.params().engine.name.to_string(),
+        car: c.kind.label(),
+        engine: c.car.params().engine.name.to_string(),
         // (The engine key only where there is a swap.)
-        engine_key: if s.kind.engine_swap() {
+        engine_key: if c.kind.engine_swap() {
             key(crate::keymap::Action::Engine)
         } else {
             String::new()
         },
         options,
-        transfer: s.kind.has_transfer().then(|| s.car.transfer_engaged()),
-        transfer_key: key(crate::keymap::Action::CarControl),
+        transfer: c.kind.has_transfer().then(|| c.car.transfer_engaged()),
         input: String::new(),
         aids: None,
         changed: vec![],
@@ -841,6 +939,32 @@ pub fn car_status(s: &crate::sim::Sim, key: &dyn Fn(crate::keymap::Action) -> St
     }
 }
 
+/// The frame rate and the physics rate as the HUD shows them: held for half a second at a
+/// time, in columns of fixed width, so the line does not shake as the figures change.
+#[derive(Default)]
+pub struct RateShown {
+    at: Option<f64>,
+    text: String,
+}
+
+impl RateShown {
+    /// How long a reading stays [s].
+    const HOLD_S: f64 = 0.5;
+
+    pub fn line(&mut self, now: f64, fps: f64, hz: f64) -> &str {
+        if self.at.is_none_or(|t| now - t >= Self::HOLD_S || now < t) {
+            self.at = Some(now);
+            self.text = rate_line(fps, hz);
+        }
+        &self.text
+    }
+}
+
+/// "  96 fps | physics 1000 Hz": the figures right-aligned in four places each.
+pub fn rate_line(fps: f64, hz: f64) -> String {
+    format!("{:>4.0} fps | physics {:>4.0} Hz", fps, hz)
+}
+
 /// The status line: the car and its engine, the options that matter for it, the input
 /// and the aids, what is not at its default, the warnings, and the help key (on the PC).
 pub fn status_line(s: &Status) -> String {
@@ -849,11 +973,13 @@ pub fn status_line(s: &Status) -> String {
     for (word, choice, k) in &s.options {
         p.push(format!("{word} {choice}{}", key(k)));
     }
-    if let Some(t) = s.transfer {
-        p.push(format!("4x4 {}{}", if t { "in" } else { "out" }, key(&s.transfer_key)));
+    // (On the PC the dash's 4X4 lamp shows the lever, `dash`.)
+    if let (Some(t), true) = (s.transfer, s.touch) {
+        p.push(format!("4x4 {}", if t { "in" } else { "out" }));
     }
     p.push(s.input.clone());
-    if let Some(a) = s.aids {
+    // (On the PC the dash's lamp shows the aids, `dash`.)
+    if let (Some(a), true) = (s.aids, s.touch) {
         p.push(format!("aids {}", if a { "ON" } else { "OFF" }));
     }
     if !s.changed.is_empty() {
@@ -947,8 +1073,18 @@ pub enum SceneFrom {
     },
 }
 
+/// The world scene's format in the readout: its version folder ("v10"), or the scene
+/// bricks' ("v11 (scene bricks)") when the area open is a folder of them.
+pub fn world_format(bricks: bool) -> String {
+    match bricks {
+        true => format!("{} (scene bricks)", m7_scene::bricks::FOLDER),
+        false => m7_scene::world::version_folder(),
+    }
+}
+
 /// The scene readout's line: "tusa-cefalu | pack 5 | format v9", "tusa-cefalu | own bake
-/// | format v10", "world | online | format v10".
+/// | format v10", "world | online | format v10", "world | from a folder | format v11
+/// (scene bricks)".
 pub fn scene_label(key: &str, from: &SceneFrom) -> String {
     match from {
         SceneFrom::File { format, pack } => format!(
@@ -991,7 +1127,7 @@ impl SceneLine {
         if self.key != Some(key) || stale {
             let from = match (s.scene, &s.road) {
                 (SceneId::World, _) => Some(SceneFrom::World {
-                    format: m7_scene::world::version_folder(),
+                    format: world_format(s.world.as_ref().and_then(|w| w.areas.iter().find(|a| a.name == w.area)).is_some_and(|a| a.bricks.is_some())),
                     source: *self.source.get_or_insert_with(world_source_now),
                     stale: crate::world_fetch::out_of_date(),
                 }),
@@ -1053,110 +1189,37 @@ fn update_hud(
     touch_menu: Option<Res<crate::touch_menu::TouchMenu>>,
     // ("Who's driving?" pauses too: no replay was asked for.)
     prompt: Option<Res<crate::name_prompt::NamePrompt>>,
-    mut setup_changed: Local<SetupChanged>,
-    mut scene_line: Local<SceneLine>,
-    mut q_needle: Query<&mut UiTransform, (With<Needle>, Without<SpeedNeedle>)>,
-    mut q_speed_needle: Query<&mut UiTransform, (With<SpeedNeedle>, Without<Needle>)>,
+    views: Views,
+    // (What changed from each view's car's defaults; the scene's line and the rates are the
+    // same in every view.)
+    (mut setup_changed, mut scene_line, mut rate_shown, real): (
+        Local<PerView<SetupChanged>>,
+        Local<SceneLine>,
+        Local<RateShown>,
+        Res<Time<Real>>,
+    ),
+    mut q_needles: ParamSet<(
+        Query<(&ViewId, &mut UiTransform), With<Needle>>,
+        Query<(&ViewId, &mut UiTransform), With<SpeedNeedle>>,
+    )>,
     mut q_text: ParamSet<(
-        Query<&mut Text, With<GearText>>,
-        Query<&mut Text, With<SpeedText>>,
-        Query<&mut Text, With<RpmText>>,
-        Query<&mut Text, With<FpsText>>,
-        Query<&mut Text, With<StatusText>>,
-        Query<&mut Text, Without<ReplayTag>>,
+        Query<(&ViewId, &mut Text), With<GearText>>,
+        Query<(&ViewId, &mut Text), With<SpeedText>>,
+        Query<(&ViewId, &mut Text), With<RpmText>>,
+        Query<(&ViewId, &mut Text), With<FpsText>>,
+        Query<(&ViewId, &mut Text), With<StatusText>>,
+        Query<&mut Text>,
     )>,
     mut q_nodes: ParamSet<(
-        Query<(&PedalBar, &mut Node)>,
-        Query<&mut Node, With<SteerBar>>,
-        Query<(&mut Node, &Children), With<ReplayTag>>,
+        Query<(&ViewId, &PedalBar, &mut Node)>,
+        Query<(&ViewId, &mut Node), With<SteerBar>>,
+        Query<(&ViewId, &mut Node, &Children), With<ReplayTag>>,
     )>,
 ) {
     let _t = crate::bench::timer(crate::bench::Slot::Hud);
     let on_touch = touch.as_ref().is_some_and(|t| t.enabled);
     let overlay = touch.as_ref().is_some_and(|t| t.visible);
     let s = &sim.0;
-    let v = match rewind.shown() {
-        Some(r) => Shown::replay(r),
-        None => Shown::live(s),
-    };
-    let dials = s.kind.dials();
-    for mut tr in &mut q_needle {
-        tr.rotation = Rot2::degrees(rpm_angle(v.rpm, &dials));
-    }
-    for mut tr in &mut q_speed_needle {
-        tr.rotation = Rot2::degrees(speed_angle(v.speed_kmh, &dials));
-    }
-    let gear = match v.gear {
-        -1 => "R".to_string(),
-        0 => "N".to_string(),
-        g => g.to_string(),
-    };
-    for mut x in &mut q_text.p0() {
-        put(&mut x, gear.clone());
-    }
-    for mut x in &mut q_text.p1() {
-        put(&mut x, format!("{:.0}", v.speed_kmh));
-    }
-    for mut x in &mut q_text.p2() {
-        put(&mut x, format!("{:>4.0} rpm", v.rpm));
-    }
-    for mut x in &mut q_text.p3() {
-        let mut fps = format!("{:.0} fps | physics {:.0} Hz", rate.fps, rate.hz);
-        // Scenes from a file or the bricks: the scene and where it comes from; road scenes:
-        // where the car is and what lies ahead (the HUD font has ASCII only).
-        if let Some(l) = scene_line.get(s) {
-            fps = format!("{fps}\n{l}");
-        }
-        if let Some(r) = s.route_readout() {
-            // (Cut short with an ellipsis so it stays on one line in a narrow window.)
-            let mut line = ascii(&r);
-            if line.len() > 72 {
-                line.truncate(69);
-                line.push_str("...");
-            }
-            fps = format!("{fps}\n{line}");
-        }
-        put(&mut x, fps);
-    }
-    let key = |a| wheel.keys.hint(a);
-    let with_wheel = wheel.active.starts_with("wheel");
-    let status = Status {
-        input: format!(
-            "{}{}",
-            input_label(&wheel.active, on_touch, overlay),
-            wheel.ffb_label
-        ),
-        aids: (!with_wheel).then_some(s.shaper.traction_aid),
-        changed: changed_items(
-            setup_changed.count(s.kind, s.car.params()),
-            view.exaggeration(),
-            view.body_mode,
-            on_touch,
-        ),
-        // Paused = replaying: the REPLAY tag says it.
-        paused: flags.paused && !rewind.active,
-        contact: v.contact,
-        scrape: v.scrape,
-        slide: v.slide,
-        ..car_status(&s, &key, on_touch)
-    };
-    let line = status_line(&status);
-    for mut x in &mut q_text.p4() {
-        put(&mut x, line.clone());
-    }
-    for (k, mut n) in &mut q_nodes.p0() {
-        let x = match k {
-            PedalBar::Throttle => v.thr,
-            PedalBar::Brake => v.brk,
-            PedalBar::Handbrake => v.hb,
-        };
-        n.height = percent(x * 100.0);
-    }
-    for mut n in &mut q_nodes.p1() {
-        let st = v.steer;
-        n.width = percent(st.abs() * 50.0);
-        n.left = percent(if st < 0.0 { 50.0 + st * 50.0 } else { 50.0 });
-    }
     let pause_only = crate::touch_menu::ui_pause_only(touch_help.as_deref(), touch_menu.as_deref())
         || prompt.is_some_and(|p| p.pause_is_ours());
     let tag = replay_tag_shows(rewind.active, pause_only).then(|| {
@@ -1166,19 +1229,97 @@ fn update_hud(
             rewind.head.playing,
         )
     });
-    let mut tag_child = None;
-    for (mut n, children) in &mut q_nodes.p2() {
-        n.display = if tag.is_some() {
-            Display::Flex
-        } else {
-            Display::None
+    for (id, i) in views.iter() {
+        let car = &s.cars[i];
+        let v = match rewind.shown_of(i) {
+            Some(r) => Shown::replay(r),
+            None => Shown::live(car),
         };
-        tag_child = children.first().copied();
-    }
-    if let (Some(tag), Some(c)) = (tag, tag_child) {
-        if let Ok(mut x) = q_text.p5().get_mut(c) {
-            if x.0 != tag {
-                x.0 = tag;
+        let dials = car.kind.dials();
+        for (_, mut tr) in q_needles.p0().iter_mut().filter(|p| *p.0 == id) {
+            tr.rotation = Rot2::degrees(rpm_angle(v.rpm, &dials));
+        }
+        for (_, mut tr) in q_needles.p1().iter_mut().filter(|p| *p.0 == id) {
+            tr.rotation = Rot2::degrees(speed_angle(v.speed_kmh, &dials));
+        }
+        for (_, mut x) in q_text.p0().iter_mut().filter(|p| *p.0 == id) {
+            put(&mut x, gear_name(v.gear));
+        }
+        for (_, mut x) in q_text.p1().iter_mut().filter(|p| *p.0 == id) {
+            put(&mut x, format!("{:.0}", v.speed_kmh));
+        }
+        for (_, mut x) in q_text.p2().iter_mut().filter(|p| *p.0 == id) {
+            put(&mut x, format!("{:>4.0} rpm", v.rpm));
+        }
+        for (_, mut x) in q_text.p3().iter_mut().filter(|p| *p.0 == id) {
+            let mut fps = rate_shown
+                .line(real.elapsed_secs_f64(), rate.fps, rate.hz)
+                .to_string();
+            // Scenes from a file or the bricks: the scene and where it comes from; road
+            // scenes: where the car is and what lies ahead (the HUD font has ASCII only).
+            if let Some(l) = scene_line.get(s) {
+                fps = format!("{fps}\n{l}");
+            }
+            if let Some(r) = s.route_readout(i) {
+                // (Cut short with an ellipsis so it stays on one line in a narrow window.)
+                let mut line = ascii(&r);
+                if line.len() > 72 {
+                    line.truncate(69);
+                    line.push_str("...");
+                }
+                fps = format!("{fps}\n{line}");
+            }
+            put(&mut x, fps);
+        }
+        let key = |a| wheel.keys.hint(a);
+        let with_wheel = wheel.active.starts_with("wheel");
+        let status = Status {
+            input: format!(
+                "{}{}",
+                input_label(&wheel.active, on_touch, overlay),
+                wheel.ffb_label
+            ),
+            aids: (!with_wheel).then_some(car.shaper.traction_aid),
+            changed: changed_items(
+                setup_changed.of(id).count(car.kind, car.car.params()),
+                view.exaggeration(),
+                view.body_mode,
+                on_touch,
+            ),
+            // Paused = replaying: the REPLAY tag says it.
+            paused: flags.paused && !rewind.active,
+            contact: v.contact,
+            scrape: v.scrape,
+            slide: v.slide,
+            ..car_status(car, &key, on_touch)
+        };
+        let line = status_line(&status);
+        for (_, mut x) in q_text.p4().iter_mut().filter(|p| *p.0 == id) {
+            put(&mut x, line.clone());
+        }
+        for (_, k, mut n) in q_nodes.p0().iter_mut().filter(|p| *p.0 == id) {
+            let x = match k {
+                PedalBar::Throttle => v.thr,
+                PedalBar::Brake => v.brk,
+                PedalBar::Handbrake => v.hb,
+            };
+            n.height = percent(x * 100.0);
+        }
+        for (_, mut n) in q_nodes.p1().iter_mut().filter(|p| *p.0 == id) {
+            let st = v.steer;
+            n.width = percent(st.abs() * 50.0);
+            n.left = percent(if st < 0.0 { 50.0 + st * 50.0 } else { 50.0 });
+        }
+        for (_, mut n, children) in q_nodes.p2().iter_mut().filter(|p| *p.0 == id) {
+            n.display = if tag.is_some() {
+                Display::Flex
+            } else {
+                Display::None
+            };
+            if let (Some(tag), Some(c)) = (&tag, children.first()) {
+                if let Ok(mut x) = q_text.p5().get_mut(*c) {
+                    put(&mut x, tag.clone());
+                }
             }
         }
     }
@@ -1290,34 +1431,38 @@ fn update_control_hud(
     sim: Res<SimRes>,
     time: Res<Time>,
     rewind: Res<crate::telemetry::Rewind>,
-    mut refusal: Local<RefusalShown>,
+    views: Views,
+    // (Each view's own: the refusal its car's gearbox made. The wait for the ground is the
+    // one simulation's.)
+    mut refusal: Local<PerView<RefusalShown>>,
     mut held_since: Local<Option<f64>>,
     wheel: Res<crate::wheel::WheelState>,
-    mut q_toast: Query<(&mut Node, &Children), (With<ToastText>, Without<McpText>)>,
+    mut q_toast: Query<(&ViewId, &mut Node, &Children), (With<ToastText>, Without<McpText>)>,
     mut q_mcp: Query<(&mut Node, &Children), (With<McpText>, Without<ToastText>)>,
     mut q_text: Query<&mut Text>,
 ) {
     let _t = crate::bench::timer(crate::bench::Slot::Hud);
-    for (mut node, children) in &mut q_toast {
+    for (view, mut node, children) in &mut q_toast {
+        let Some(i) = views.car(*view) else { continue };
+        let car = &sim.0.cars[i];
         // A physics fault stays on screen until the car is reset.
         // (With the reset key bound now.)
         let fault =
-            sim.0
-                .fault_message()
+            car.fault_message()
                 .map(|f| match wheel.keys.first(crate::keymap::Action::Reset) {
                     Some(k) => format!("{f} - press {k} to reset"),
                     None => format!("{f} - reset the car (gamepad Back)"),
                 });
         // A gearbox without synchromesh: the change in progress, a refused one for a
         // moment (live only: neither is recorded).
-        let gb = sim.0.car.gearbox();
-        let refused = refusal.update(
+        let gb = car.car.gearbox();
+        let refused = refusal.of(*view).update(
             time.elapsed_secs_f64(),
             gb.refusals,
-            sim.0.car.telemetry().shift_refusal,
+            car.car.telemetry().shift_refusal,
         );
-        let live = rewind.shown().is_none();
-        let shift = if live { shift_note(&sim.0.car) } else { None };
+        let live = rewind.shown_of(i).is_none();
+        let shift = if live { shift_note(&car.car) } else { None };
         let refused = if live { refused } else { None };
         // The world scene holding for its ground: why, when an object could not be read; a
         // wait of more than a second, said too.
@@ -1424,23 +1569,30 @@ mod tests {
         // (The roadster changing gear: no note.)
         for k in 0..3000 {
             if k == 2000 {
-                sim.queue_shift(true);
+                sim.cars[0].queue_shift(true);
             }
             sim.tick(&go);
-            assert_eq!(shift_note(&sim.car), None);
+            assert_eq!(shift_note(&sim.cars[0].car), None);
         }
-        sim.set_car(CarKind::CityCar);
-        while sim.car.telemetry().rpm < 4000.0 {
+        sim.set_car(0, CarKind::CityCar);
+        while sim.cars[0].car.telemetry().rpm < 4000.0 {
             sim.tick(&go);
-            assert_eq!(shift_note(&sim.car), None, "in gear: nothing to say");
+            assert_eq!(
+                shift_note(&sim.cars[0].car),
+                None,
+                "in gear: nothing to say"
+            );
         }
-        sim.queue_shift(true);
+        sim.cars[0].queue_shift(true);
         let mut notes: Vec<String> = Vec::new();
         let mut ticks = 0;
         loop {
             sim.tick(&go);
             ticks += 1;
-            match (sim.car.gearbox().phase, shift_note(&sim.car)) {
+            match (
+                sim.cars[0].car.gearbox().phase,
+                shift_note(&sim.cars[0].car),
+            ) {
                 (ShiftPhase::Dog { .. }, Some(n)) => {
                     assert!(n.starts_with("SHIFT 1 > 2: "), "{n}");
                     let stage = n.split("  ").next().unwrap().to_string();
@@ -1449,7 +1601,7 @@ mod tests {
                     }
                 }
                 (ShiftPhase::Dog { .. }, None) => panic!("a change in progress not shown"),
-                _ if sim.car.gearbox().gear == 2 => break,
+                _ if sim.cars[0].car.gearbox().gear == 2 => break,
                 _ => {}
             }
             assert!(ticks < 6000, "the change did not finish");
@@ -1459,61 +1611,94 @@ mod tests {
         assert!(notes.len() >= 4, "stages shown: {notes:?}");
         assert!(notes[0].ends_with("clutch in") && notes[1].ends_with("revs falling"), "{notes:?}");
         // A second press while it works is ignored (the lever is busy).
-        while sim.car.telemetry().rpm < 3700.0 {
+        while sim.cars[0].car.telemetry().rpm < 3700.0 {
             sim.tick(&go);
         }
         // Down to first at this speed would over-rev: refused, shown, then gone.
         let mut shown = RefusalShown::default();
-        let code = |s: &crate::sim::Sim| s.car.telemetry().shift_refusal;
-        assert_eq!(shown.update(0.0, sim.car.gearbox().refusals, code(&sim)), None);
-        sim.queue_shift(false);
+        let code = |s: &crate::sim::Sim| s.cars[0].car.telemetry().shift_refusal;
+        assert_eq!(
+            shown.update(0.0, sim.cars[0].car.gearbox().refusals, code(&sim)),
+            None
+        );
+        sim.cars[0].queue_shift(false);
         for _ in 0..200 {
             sim.tick(&go);
         }
-        assert_eq!((sim.car.gearbox().gear, code(&sim)), (2, 1));
-        let note = shown.update(10.0, sim.car.gearbox().refusals, code(&sim));
+        assert_eq!((sim.cars[0].car.gearbox().gear, code(&sim)), (2, 1));
+        let note = shown.update(10.0, sim.cars[0].car.gearbox().refusals, code(&sim));
         assert_eq!(note, refusal_note(1));
         assert!(note.unwrap().contains("over-rev"));
-        assert_eq!(shown.update(10.0 + REFUSAL_SHOWN - 0.1, sim.car.gearbox().refusals, code(&sim)), note);
-        assert_eq!(shown.update(10.0 + REFUSAL_SHOWN + 0.1, sim.car.gearbox().refusals, code(&sim)), None);
+        assert_eq!(
+            shown.update(
+                10.0 + REFUSAL_SHOWN - 0.1,
+                sim.cars[0].car.gearbox().refusals,
+                code(&sim)
+            ),
+            note
+        );
+        assert_eq!(
+            shown.update(
+                10.0 + REFUSAL_SHOWN + 0.1,
+                sim.cars[0].car.gearbox().refusals,
+                code(&sim)
+            ),
+            None
+        );
         // (A refusal already there when the HUD first looks is not news.)
-        assert_eq!(RefusalShown::default().update(0.0, sim.car.gearbox().refusals, code(&sim)), None);
+        assert_eq!(
+            RefusalShown::default().update(0.0, sim.cars[0].car.gearbox().refusals, code(&sim)),
+            None
+        );
         assert!(refusal_note(2).unwrap().contains("other way") && refusal_note(0).is_none());
         // By hand: a press takes the lever out of gear; the speeds are not matched, so
         // it comes to rest in neutral, and the HUD says what the gears either side need.
-        sim.set_shift_assist(false);
-        sim.queue_shift(true);
+        sim.cars[0].set_shift_assist(false);
+        sim.cars[0].queue_shift(true);
         let mut pushed = false;
         for _ in 0..1500 {
             sim.tick(&go);
-            if let Some(n) = shift_note(&sim.car) {
+            if let Some(n) = shift_note(&sim.cars[0].car) {
                 pushed |= n.contains("pushing the lever");
             }
         }
         assert!(pushed, "the push was not shown");
-        let n = shift_note(&sim.car).expect("held in neutral");
+        let n = shift_note(&sim.cars[0].car).expect("held in neutral");
         assert!(n.starts_with("NEUTRAL  gearbox input ") && n.contains("3 needs ") && n.contains("1 needs "), "{n}");
-        assert!(matches!(sim.car.gearbox().phase, ShiftPhase::NeutralHeld { from: 2 }));
+        assert!(matches!(sim.cars[0].car.gearbox().phase, ShiftPhase::NeutralHeld { from: 2 }));
         // As a keyboard or pad player does it (no clutch pedal: the clutch stays in while
         // the lever is in neutral): off the throttle until the gearbox input has fallen to
         // what third needs, then the lever again, and it goes in without a refusal.
         let lift = RawInput { throttle: 0.0, ..go };
         let needs = |sim: &crate::sim::Sim| {
-            let t = sim.car.telemetry();
-            0.5 * (t.wheels[2].spin_speed + t.wheels[3].spin_speed) * sim.car.params().driveline.overall_ratio(3).unwrap() * 60.0 / std::f64::consts::TAU
+            let t = sim.cars[0].car.telemetry();
+            0.5 * (t.wheels[2].spin_speed + t.wheels[3].spin_speed)
+                * sim.cars[0].car.params().driveline.overall_ratio(3).unwrap()
+                * 60.0
+                / std::f64::consts::TAU
         };
         let mut waited = 0;
-        while sim.car.telemetry().gearbox_input_rpm > needs(&sim) + 40.0 {
+        while sim.cars[0].car.telemetry().gearbox_input_rpm > needs(&sim) + 40.0 {
             sim.tick(&lift);
             waited += 1;
-            assert!(waited < 8000, "the input never fell to third's speed ({:.0} rpm, needs {:.0})", sim.car.telemetry().gearbox_input_rpm, needs(&sim));
+            assert!(
+                waited < 8000,
+                "the input never fell to third's speed ({:.0} rpm, needs {:.0})",
+                sim.cars[0].car.telemetry().gearbox_input_rpm,
+                needs(&sim)
+            );
         }
-        sim.queue_shift(true);
+        sim.cars[0].queue_shift(true);
         for _ in 0..1500 {
             sim.tick(&lift);
         }
-        assert_eq!(sim.car.gearbox().gear, 3, "by hand, revs matched: {:?}", sim.car.gearbox().phase);
-        assert_eq!(shift_note(&sim.car), None);
+        assert_eq!(
+            sim.cars[0].car.gearbox().gear,
+            3,
+            "by hand, revs matched: {:?}",
+            sim.cars[0].car.gearbox().phase
+        );
+        assert_eq!(shift_note(&sim.cars[0].car), None);
     }
 
     #[test]
@@ -1533,6 +1718,16 @@ mod tests {
     }
 
     #[test]
+    fn rate_line_keeps_its_width_and_holds() {
+        assert_eq!(rate_line(96.4, 999.6), "  96 fps | physics 1000 Hz");
+        assert_eq!(rate_line(212.0, 999.4).len(), rate_line(9.0, 1001.0).len());
+        let mut r = RateShown::default();
+        assert_eq!(r.line(0.0, 100.0, 1000.0), " 100 fps | physics 1000 Hz");
+        assert_eq!(r.line(0.3, 120.0, 999.0), " 100 fps | physics 1000 Hz", "held");
+        assert_eq!(r.line(0.6, 120.0, 999.0), " 120 fps | physics  999 Hz");
+    }
+
+    #[test]
     fn status_line_input_on_the_touch_layer_names_the_source() {
         // (gather_input's word, the overlay shows) -> label
         assert_eq!(input_label("touch", true, true), "touch");
@@ -1548,13 +1743,13 @@ mod tests {
     /// keyboard, aids on, nothing changed (`touch`: on the touch layer).
     fn usual(kind: crate::cars::CarKind, touch: bool) -> String {
         let mut sim = crate::sim::Sim::new();
-        sim.set_car(kind);
+        sim.set_car(0, kind);
         let keys = crate::keymap::KeyMap::default();
         let key = |a| keys.hint(a);
         status_line(&Status {
             input: if touch { "touch" } else { "keyboard" }.into(),
             aids: Some(true),
-            ..car_status(&sim, &key, touch)
+            ..car_status(&sim.cars[0], &key, touch)
         })
     }
 
@@ -1563,16 +1758,18 @@ mod tests {
         for k in crate::cars::CarKind::ALL {
             let sim = {
                 let mut s = crate::sim::Sim::new();
-                s.set_car(k);
+                s.set_car(0, k);
                 s
             };
             let line = usual(k, false);
             let parts: Vec<&str> = line.split(" | ").collect();
             assert_eq!(parts[0], k.label(), "{line}");
-            assert!(parts[1].starts_with(sim.car.params().engine.name), "{line}");
+            assert!(parts[1].starts_with(sim.cars[0].car.params().engine.name), "{line}");
             assert_eq!(k.engine_swap(), parts[1].ends_with(')'), "engine key only with a swap: {line}");
-            assert_eq!(k.has_transfer(), line.contains("| 4x4 "), "{line}");
-            assert!(line.ends_with("| keyboard | aids ON | H help"), "{line}");
+            assert!(!line.contains("| 4x4 "), "the lamp shows it: {line}");
+            assert_eq!(k.has_transfer(), usual(k, true).contains("| 4x4 "));
+            // (on the PC the aids are the dash's lamp)
+            assert!(line.ends_with("| keyboard | H help"), "{line}");
             for o in k.def().options {
                 if let Some(w) = o.role.status_word() {
                     assert!(line.contains(&format!("| {w} ")), "{w} missing: {line}");
@@ -1601,7 +1798,6 @@ mod tests {
             engine_key: String::new(),
             options: vec![],
             transfer: None,
-            transfer_key: " (X)".into(),
             input: "keyboard".into(),
             aids: Some(true),
             changed: vec![],
@@ -1611,14 +1807,15 @@ mod tests {
             slide: false,
             touch: false,
         };
-        assert_eq!(status_line(&base), "roadster | 1.6 sixteen-valve | keyboard | aids ON | H help");
-        let off = Status { aids: Some(false), ..base.clone() };
-        assert!(status_line(&off).contains("| aids OFF |"));
+        // On the PC the dash's lamp shows the aids; on the touch layer the line names them.
+        assert_eq!(status_line(&base), "roadster | 1.6 sixteen-valve | keyboard | H help");
+        let off = Status { aids: Some(false), touch: true, ..base.clone() };
+        assert!(status_line(&off).ends_with("| aids OFF"));
         // A wheel has no aids: the item is left out.
         let wheel = Status { input: "wheel (G29) FFB on".into(), aids: None, ..base.clone() };
         assert_eq!(status_line(&wheel), "roadster | 1.6 sixteen-valve | wheel (G29) FFB on | H help");
         let four = Status { transfer: Some(true), ..base.clone() };
-        assert!(status_line(&four).contains("| 4x4 in (X) |"));
+        assert!(!status_line(&four).contains("4x4"), "the dash's lamp shows it");
         let four = Status { transfer: Some(false), touch: true, ..base.clone() };
         assert!(status_line(&four).contains("| 4x4 out |"));
         let opts = Status {
@@ -1657,6 +1854,10 @@ mod tests {
         assert_eq!(scene_label("world", &w(WorldSource::Online, false)), "world | online | format v10");
         assert_eq!(scene_label("world", &w(WorldSource::Online, true)), "world | offline: cached copy | format v10");
         assert_eq!(scene_label("world", &w(WorldSource::Folder, false)), "world | from a folder | format v10");
+        // (the world's format as the readout names it: the version folder, or the bricks')
+        assert_eq!(world_format(false), m7_scene::world::version_folder());
+        let bricks = SceneFrom::World { format: world_format(true), source: WorldSource::Folder, stale: false };
+        assert_eq!(scene_label("world", &bricks), "world | from a folder | format v11 (scene bricks)");
     }
 
     /// Lines of `text` word-wrapped greedily at `chars` characters (as the HUD's text wraps
@@ -1694,7 +1895,7 @@ mod tests {
         // Every item at once, the longest car's options, a wheel's name and all warnings.
         for k in crate::cars::CarKind::ALL {
             let mut sim = crate::sim::Sim::new();
-            sim.set_car(k);
+            sim.set_car(0, k);
             let keys = crate::keymap::KeyMap::default();
             let key = |a| keys.hint(a);
             let line = status_line(&Status {
@@ -1705,7 +1906,7 @@ mod tests {
                 contact: true,
                 scrape: true,
                 slide: true,
-                ..car_status(&sim, &key, false)
+                ..car_status(&sim.cars[0], &key, false)
             });
             assert!(wrapped_lines(&line, across(1280.0)) <= 2, "{line}");
             assert!(wrapped_lines(&line, across(800.0)) <= 3, "{line}");
@@ -1757,6 +1958,65 @@ mod tests {
             "the help or menu paused, no replay asked for"
         );
         assert!(!replay_tag_shows(false, false));
+    }
+
+    /// The car's arrow: its tip up, its notch at the back clear, gold inside a dark line.
+    #[test]
+    fn the_map_s_arrow_points_up() {
+        let img = super::arrow_image();
+        let d = img.data.as_ref().unwrap();
+        let px = |x: usize, y: usize| &d[(y * 64 + x) * 4..(y * 64 + x) * 4 + 4];
+        let gold = |p: &[u8]| p[0] > 190 && p[2] < 100 && p[3] == 255;
+        let dark = |p: &[u8]| p[0] < 30 && p[3] > 100;
+        assert!(dark(px(32, 4)) && gold(px(32, 24)), "the tip");
+        assert_eq!(px(32, 56)[3], 0, "the notch");
+        assert!(px(12, 58)[3] > 0 && px(51, 58)[3] > 0, "the back's corners");
+        assert_eq!((px(12, 8)[3], px(51, 8)[3]), (0, 0), "narrow in front");
+    }
+
+    /// Two players' HUDs: in each the frame and the picture of that player's own map, a
+    /// quarter of the view's height within its bounds.
+    #[test]
+    fn each_hud_shows_its_player_s_map() {
+        use crate::views::{FrameOf, PictureOf, ViewId};
+        use bevy::ecs::system::RunSystemOnce;
+        use bevy::prelude::*;
+        let mut w = World::new();
+        w.init_resource::<Assets<Image>>();
+        w.run_system_once(|mut c: Commands, mut images: ResMut<Assets<Image>>| {
+            for k in 0..2 {
+                c.spawn((crate::camera::HudCamera, ViewId(k)));
+                let profile = crate::views::Profile {
+                    light: crate::views::Light::Flat,
+                    place: crate::views::Place::Picture { rate: None },
+                };
+                let of = (ViewId(k), default());
+                crate::views::spawn_view(&mut c, &mut images, of, profile)
+                    .1
+                    .insert(crate::minimap::MinimapMode::default());
+            }
+        })
+        .unwrap();
+        w.run_system_once(super::spawn_hud).unwrap();
+        let mut frames = w.query::<(Entity, &FrameOf, &Node)>();
+        let frames: Vec<_> = frames.iter(&w).map(|(e, f, n)| (e, f.0, n.clone())).collect();
+        assert_eq!(frames.len(), 2);
+        for (e, map, node) in frames {
+            for (side, min, max) in [
+                (node.width, node.min_width, node.max_width),
+                (node.height, node.min_height, node.max_height),
+            ] {
+                assert_eq!((side, min, max), (vh(25), px(120), px(240)));
+            }
+            let picture = w.get::<Children>(e).unwrap()[0];
+            assert_eq!(w.get::<PictureOf>(picture).unwrap().0, map);
+            let mut root = e;
+            while let Some(up) = w.get::<ChildOf>(root) {
+                root = up.parent();
+            }
+            let hud = w.get::<UiTargetCamera>(root).unwrap().entity();
+            assert_eq!(w.get::<ViewId>(hud), w.get::<ViewId>(map));
+        }
     }
 }
 

@@ -196,11 +196,20 @@ fn drawer_names() -> Vec<String> {
         .map(|t| t.key().to_string())
         .collect()
 }
+fn view_counts() -> Vec<String> {
+    (1..=crate::views::MAX).map(|n| n.to_string()).collect()
+}
 fn vehicle_names() -> Vec<String> {
     crate::vehicles::VehicleKind::ALL
         .iter()
         .map(|k| k.name().to_string())
         .collect()
+}
+
+/// `--views N`: 1 to `views::MAX`.
+pub fn views_from_text(v: &str) -> Option<usize> {
+    let n: usize = v.parse().ok()?;
+    (1..=crate::views::MAX).contains(&n).then_some(n)
 }
 
 /// `--camera NAME`: the camera mode and whether it is the high top view.
@@ -448,7 +457,8 @@ pub static OPTIONS: &[Opt] = &[
         takes: Takes::Value("V"),
         group: Group::Window,
         about: "What the chase camera does while reversing, this run: turn round to look the\n\
-                way the car goes, rise overhead, or stay behind the car (off).",
+                way the car goes, rise overhead, or stay behind the car (off: the cockpit's\n\
+                driver looks ahead too).",
         values: || reverse_view_names().join(", "),
         default: "the choice last made in the drawer, else turn; screenshot and bench runs: turn",
         needs: None,
@@ -547,6 +557,42 @@ pub static OPTIONS: &[Opt] = &[
         example: "--screenshot qr.png --control-key my-garage-7 --qr-card",
     },
     Opt {
+        name: "--try-card",
+        short: None,
+        takes: Takes::Value("FILE"),
+        group: Group::Window,
+        about: "Show a \"Try this\" card over the game at a normal start, with the lines of a text file: the first line is its subtitle, then up to 8 lines (what to look at, which keys). A click, Enter or Esc closes it. For whoever opens the game for someone else. Not in the browser.",
+        values: none,
+        default: "",
+        needs: None,
+        check: any,
+        example: "--try-card try.txt",
+    },
+    Opt {
+        name: "--try",
+        short: None,
+        takes: Takes::Value("LINES"),
+        group: Group::Window,
+        about: "The same card with up to 8 lines given here, separated by semicolons (added after the file's, with --try-card).",
+        values: none,
+        default: "",
+        needs: None,
+        check: not_empty,
+        example: "--try \"Brake-hard;Look-left\"",
+    },
+    Opt {
+        name: "--try-card-shot",
+        short: None,
+        takes: Takes::Nothing,
+        group: Group::Window,
+        about: "Show the \"Try this\" card in a screenshot run too (it is on at a normal start, off in tool runs and the bench).",
+        values: none,
+        default: "",
+        needs: None,
+        check: any,
+        example: "--screenshot try.png --try Look-here --try-card-shot",
+    },
+    Opt {
         name: "--camera",
         short: None,
         takes: Takes::Value("NAME"),
@@ -557,6 +603,18 @@ pub static OPTIONS: &[Opt] = &[
         needs: None,
         check: |v| one_of(v, &CAMERAS.map(String::from), camera_from_name(v).is_some()),
         example: "--camera cockpit",
+    },
+    Opt {
+        name: "--views",
+        short: None,
+        takes: Takes::Value("N"),
+        group: Group::Window,
+        about: "For development: split the window into this many views of the car (1 to 4), each with its own camera, HUD and minimap. The first starts in --camera's mode, each next one a mode on; the keys act on the first.",
+        values: || view_counts().join(", "),
+        default: "1",
+        needs: None,
+        check: |v| one_of(v, &view_counts(), views_from_text(v).is_some()),
+        example: "--views 2",
     },
     Opt {
         name: "--body",
@@ -1095,8 +1153,9 @@ pub static OPTIONS: &[Opt] = &[
         short: None,
         takes: Takes::Value("FILE"),
         group: Group::Tools,
-        about: "Bake the world scene's picture from a world area (m7-bake --world): its chunks\n\
-                at low and full geometry, as S2 picture objects. No window.",
+        about: "Bake the world scene's files from a baked scene: for format v10 a world area\n\
+                (m7-bake --world), its chunks at low and full geometry as S2 picture objects;\n\
+                for v11 the scene's own file (m7-bake --scene), cut into bricks. No window.",
         values: none,
         default: "",
         needs: None,
@@ -1144,6 +1203,76 @@ pub static OPTIONS: &[Opt] = &[
         needs: Some("--bake-world"),
         check: any,
         example: "--bake-world world-busa.m7scene --bake-out tiles",
+    },
+    Opt {
+        name: "--world-format",
+        short: None,
+        takes: Takes::Value("V"),
+        group: Group::Tools,
+        about: "The format --bake-world writes: v10, the picture objects (DIR/v10/); v11, the\n\
+                scene bricks the game builds the pictures from (DIR/v11/: the map's set in osm/,\n\
+                the heights in open/, the brick lists, the index), from the area file and its\n\
+                ground as measured beside it (FILE.heights, written by m7-bake\n\
+                --scene NAME). A v11 folder may hold bricks already: each border with them\n\
+                is measured and reported.",
+        values: || "v10, v11".into(),
+        default: "v10",
+        needs: Some("--bake-world"),
+        check: |v| one_of(v, &["v10".into(), "v11".into()], v == "v10" || v == "v11"),
+        example: "--bake-world tusa-cefalu.m7scene --bake-out world --world-format v11",
+    },
+    Opt {
+        name: "--check-bricks",
+        short: None,
+        takes: Takes::Value("DIR"),
+        group: Group::Tools,
+        about: "Check a folder of scene bricks (--world-format v11) against the v10 bake of the\n\
+                same area file (--against): every felt tile equal to its\n\
+                brick read back, the ground node for node, and every level-15 picture built from\n\
+                the bricks equal to the stored one, at low and full geometry; with the build\n\
+                times. DIR, V10DIR: a version folder or a folder holding one. No window.",
+        values: none,
+        default: "",
+        needs: Some("--against"),
+        check: any,
+        example: "--check-bricks world --against world --sample 12",
+    },
+    Opt {
+        name: "--against",
+        short: None,
+        takes: Takes::Value("DIR"),
+        group: Group::Tools,
+        about: "The v10 folder --check-bricks compares with.",
+        values: none,
+        default: "",
+        needs: Some("--check-bricks"),
+        check: any,
+        example: "--check-bricks world --against world",
+    },
+    Opt {
+        name: "--sample",
+        short: None,
+        takes: Takes::Value("N"),
+        group: Group::Tools,
+        about: "--check-bricks only N tiles, spread over the area (0: every tile).",
+        values: none,
+        default: "0",
+        needs: Some("--check-bricks"),
+        check: not_negative,
+        example: "--check-bricks world --against world --sample 12",
+    },
+    Opt {
+        name: "--payloads",
+        short: None,
+        takes: Takes::Value("DIR"),
+        group: Group::Tools,
+        about: "--check-bricks also writes each brick's payload before compression into DIR (to\n\
+                measure other compressors on them).",
+        values: none,
+        default: "",
+        needs: Some("--check-bricks"),
+        check: any,
+        example: "--check-bricks world --against world --payloads /tmp/payloads",
     },
     Opt {
         name: "--merge-world",
@@ -1208,7 +1337,9 @@ pub static OPTIONS: &[Opt] = &[
                 (the world scene is a beta: this option offers it with the others, G).\n\
                 The bricks of every area of a map format are in one folder of it, v10/ for this\n\
                 build: a bucket's address or a folder holding v10/ is read in its v10/; an\n\
-                address ending in /vN, or a folder holding the bricks' 5/ itself, as given. Wins\n\
+                address ending in /vN, or a folder holding the bricks' 5/ itself, as given. A\n\
+                folder of scene bricks (v11, its index.m7i) is read as given, a folder holding\n\
+                only v11/ in its v11/. Wins\n\
                 over M7_WORLD (read the same way) and over the address compiled in from\n\
                 packaging/world.txt.",
         values: none,
@@ -1219,12 +1350,13 @@ pub static OPTIONS: &[Opt] = &[
                 return Err(e);
             }
             let local = crate::world_fetch::version_root(std::path::Path::new(v));
-            if v.starts_with("http://") || v.starts_with("https://") || local.join("5").is_dir() {
+            if v.starts_with("http://") || v.starts_with("https://") || local.join("5").is_dir() || local.join(m7_scene::bricks::INDEX).is_file() {
                 Ok(())
             } else {
                 Err(format!(
-                    "neither an http(s) address nor a folder of baked bricks ({} holds no 5/)",
-                    local.display()
+                    "neither an http(s) address nor a folder of baked bricks ({} holds no 5/ and no {})",
+                    local.display(),
+                    m7_scene::bricks::INDEX
                 ))
             }
         },
@@ -1621,6 +1753,15 @@ pub fn check(args: &[String]) -> Result<(), Wrong> {
             }
         }
     }
+    // (--shots draws one view, straight into the picture, with the HUD's camera off; it is
+    // the HUD's cameras that show the pictures of several.)
+    let views = value(args, "--views").and_then(|v| views_from_text(&v));
+    if seen.contains(&"--shots") && views.is_some_and(|n| n > 1) {
+        return Err(Wrong(
+            "--shots takes one view: --views 2 or more only works with --screenshot or in the game"
+                .into(),
+        ));
+    }
     Ok(())
 }
 
@@ -1708,6 +1849,18 @@ mod tests {
             .map(String::from)
             .collect()
     }
+    #[test]
+    fn shots_take_one_view() {
+        let m = wrong(&["--shots", "list.txt", "--views", "2"]);
+        assert!(m.contains("--shots takes one view"), "{m}");
+        let m = wrong(&["--views", "4", "--shots", "list.txt"]);
+        assert!(m.contains("--shots takes one view"), "{m}");
+        assert!(check(&args(&["--shots", "list.txt", "--views", "1"])).is_ok());
+        assert!(check(&args(&["--screenshot", "a.png", "--views", "4"])).is_ok());
+        let m = wrong(&["--views", "5"]);
+        assert!(m.contains("is not one of: 1, 2, 3, 4"), "{m}");
+    }
+
     fn wrong(a: &[&str]) -> String {
         match check(&args(a)) {
             Err(Wrong(m)) => m,

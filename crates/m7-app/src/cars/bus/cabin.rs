@@ -1001,7 +1001,7 @@ fn spawn(p: &mut ChildSpawnerCommands, parts: CabinParts) {
         dull(),
         at,
     ));
-    let dials = sim.kind.dials();
+    let dials = sim.cars[0].kind.dials();
     let metal = [paint[0] * 0.92, paint[1] * 0.92, paint[2] * 0.92, 1.0];
     p.spawn((
         BodyPart,
@@ -1374,6 +1374,8 @@ mod tests {
         let eyes = [
             EYE_MODEL,
             EYE_MODEL + Vec3::new(0.05, 0.0, 0.10),
+            // (the driver's, turned to look back: where `camera::cockpit_seat` takes the eyes)
+            EYE_MODEL + Vec3::new(-0.09, 0.0, 0.19),
             Vec3::new(-0.25, 1.50, 0.0),
         ];
         let mut all = 0;

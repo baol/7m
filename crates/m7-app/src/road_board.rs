@@ -137,7 +137,19 @@ fn row(ui: &mut egui::Ui, key: &str, r: &Record, salt: (&str, usize)) {
         .id_salt((salt, key, r.driver.as_str(), r.class.fit.as_str()))
         .show(ui, |ui| {
             let mut who = format!("{}, {}", r.driver, r.class.car_label);
-            let notes = r.class.notes();
+            let mut notes = r.class.notes();
+            if r.resets > 0 {
+                let n = crate::courses::Counts {
+                    road_resets: r.resets,
+                    ..Default::default()
+                };
+                let pen = format!("{} +{:.0} s", crate::results::counts_text(n), n.seconds());
+                notes = [notes, pen]
+                    .into_iter()
+                    .filter(|s| !s.is_empty())
+                    .collect::<Vec<_>>()
+                    .join(", ");
+            }
             if !notes.is_empty() {
                 who += &format!(" ({notes})");
             }
