@@ -26,6 +26,7 @@ nothing of the course itself.
       "length_m": 21400,
       "description": "West along the coast road from the Lampare at Castel di Tusa to Cefalù.",
       "start": { "lat": 38.01087, "lon": 14.25113, "heading_deg": 262.0 },
+      "flag": { "lat": 38.01090, "lon": 14.25105, "cloth_deg": 82.0 },
       "ground": "tusa-cefalu",
       "file": "coast.json"
     },
@@ -36,6 +37,7 @@ nothing of the course itself.
       "length_m": 420,
       "description": "Nine challenges on the flat yard: slalom, gates, ring, eight, stops, park.",
       "start": { "x": 61.0, "z": 69.0, "heading_deg": 90.0 },
+      "flag": { "x": 66.0, "z": 72.5, "cloth_deg": 270.0 },
       "ground": "lot",
       "file": "yard.json"
     }
@@ -50,6 +52,9 @@ nothing of the course itself.
   or the world scene), so the globe can ring it; metres on the lot, which is not on the
   globe. The challenge's own file is the authority for the box; a test checks the list
   agrees within 0.5 m.
+- `start.heading_deg`, `flag`: the box's heading (degrees from north, the run's way),
+  and where its flag's pole stands with the way its cloth flies. They are all the game
+  needs to draw a challenge before it is accepted, so the scene holds nothing of it.
 - `ground`: `lot`, a baked scene's key, or `world`. A `world` challenge is reached from
   the globe like any place there (`globe_jump`); a baked scene's is reached in that scene
   and, once the area is in the world scene, from the globe as well.
@@ -161,14 +166,18 @@ rate (the least angle and speed that count) are set and given their basis in sta
 
 ## Loaded on demand, built up in a festive way
 
-Before a challenge is accepted, only its start is marked: its start box painted on the
-road, its column of light and its board (today's `world` start marks). These three
-are what makes a challenge found by driving: the column is seen from far off, the board
-names the challenge, and the box is where the driver stops to accept it. They come from
-the list alone (`start`), so nothing of the course is read for them. Everything else
-of the course (its checkpoints, splits, finish, cones and banners) appears only once the
-challenge is accepted. A challenge picked on the globe or in the drawer puts the car in
-its box, accepted.
+Before a challenge is accepted, two marks stand at its start: the start box painted on
+the ground and its flag. Both are placed from the list's entry (`start` and
+`flag`): nothing of a challenge is baked into a scene or read from one, so a challenge
+is added by adding its file, with no rebake. The flag is seen from down the road and
+the box is where the driver stops to accept; stopped in it, the readout names the
+challenge. Everything else (the START board, the checkpoints, splits, finish, cones and
+banners) appears once the challenge is accepted. A challenge picked on the globe or in
+the drawer puts the car in its box, accepted.
+
+The START board rises first in the build-up, beside the box, from the file's `board`.
+The parked cars keep clear of every box and flag in the list when a scene is loaded
+(today the coast box is clear because of where the parked cars happen to fall).
 
 What comes with acceptance: the file is read, placed on the roads here, its course built
 (`Course::from_file`), and its marks appear along the track from the start box outward,
@@ -193,7 +202,7 @@ stands on:
 - The marks up to the first stretch of the course whose brick is still loading build up
   at once. The clock is armed when the bricks under the start, the start line and the
   first checkpoint are in; until then the readout says "LOADING THE ROAD" with a filling
-  bar, and the start light stays red.
+  bar.
 - A mark farther along whose brick arrives later builds up when its brick does: the wave
   starts again from the edge of the brick and runs on to the end of it, with its cones
   and bands. The wave never waits for the whole route.
