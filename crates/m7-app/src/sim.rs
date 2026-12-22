@@ -382,11 +382,9 @@ impl Sim {
         }
         if let Some(road) = self.road.clone() {
             // The coast road's timed run: its start (`--at lampare`).
-            if crate::road_course::start_names(&road.scene.name)
-                .iter()
-                .any(|n| norm(n) == norm(at))
+            if let Some(r) = crate::road_course::for_scene(&road)
+                .filter(|r| norm(&r.start.name) == norm(at))
             {
-                let r = crate::road_course::resolve(&road.scene, &road.terrain)?;
                 let (p, yaw, level) = crate::road_course::home(&road.terrain, &r);
                 self.teleport_level(i, p, yaw, level);
                 return Ok(format!("the timed run's start, {}", r.start.name));
@@ -410,7 +408,8 @@ impl Sim {
     pub fn start_names(&self) -> Vec<String> {
         let mut v: Vec<String> = self.layout.starts.iter().map(|s| s.0.clone()).collect();
         if let Some(r) = &self.road {
-            v.extend(crate::road_course::start_names(&r.scene.name));
+            // (The timed run's start, when its file fits this scene, `road_course::for_scene`.)
+            v.extend(crate::road_course::for_scene(r).map(|c| c.start.name.clone()));
             v.extend(r.scene.places.iter().map(|p| p.name.clone()));
         }
         v

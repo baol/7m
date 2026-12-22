@@ -783,30 +783,60 @@ inventory: `docs/superpowers/specs/2026-12-18-challenge-table-design.md`.
 
 ## The coast road's timed run
 
-The course is defined in `crates/m7-app/src/road_course.rs` (`RESTAURANT_START`,
-`FINISH`, `SPLITS`). The start is one block of plain data: its box's middle, its line's
-station on the first street of its climb, and the climb's streets by their OpenStreetMap
-way ids, joined into one path when the scene loads (`Lead`), with the gates' post
-figures. The splits and the finish are each found by a name and how to find it in the
-scene when it loads (a place
-of the scene, a structure, a side road's mouth, the level crossing near a map point, a
-map feature's latitude and longitude, all from the map the scene is baked from), never
-by the road's coordinates. To move a point, change its `Find`; to add a split, add a
-`Mark` in its order along the road. `road_course_tests.rs` checks, on the baked scene,
-that every point is found, in order, 1.4 to 3 km apart, that the start box stands on
-plain asphalt before the line, that the climb reaches the route with no step or slope a
-car cannot take, that the gates stand clear of the houses, and that a drive up the climb
-and down the lane times each split and the finish (it prints the course with each point's km and where its
-name comes from):
+The course is a data file, `assets/challenges/coast.json`, built into the game. Its shape
+is the one every challenge file has (`crates/m7-app/src/challenge_file.rs`, the design
+note `docs/superpowers/specs/2026-12-21-challenge-files-design.md`): its type and rules,
+the start box, the start line and its gate's posts, the START board, the route as legs
+(the climb, the coast road), each with its streets' OpenStreetMap way numbers and its
+centre line, the ways in to the finish, the splits as checkpoints (a gate line each), the
+finish, the towns, and the route hint's cones. Every point is a latitude and longitude
+(8 decimals, about a millimetre). When the scene loads the game puts the file on the
+scene's roads (`road_course::from_file`): each street found by its way numbers, each line
+taken to its station. A line that does not cross its street is refused, and so is a file that
+is not JSON or misses a field: the log names the file (the built-in copy or the user's,
+by its path), the line and the field, and the scene has no timed run.
+
+A copy in the user's folder, `challenges/coast.json` in the data folder (`M7_HOME` when
+set), is read before the built-in one: edit a copy there and start the game again to try
+a change. A split moved, added or taken away shows in the split list and on the road;
+the finish line moved changes the length (its gate's `posts` and the `board` are points
+of their own: move them with it). The file's rules are read too (`off_route_m`, the
+finish's `either_way`, each split's `visible`); the start box on the road is 6 m by 6 m,
+and the words on the readout and the cards are still the game's own (`road_course::PLACE`)
+until challenges are listed from their files. A split must lie on the route between the
+climb's end and the first way in to leave it; each street's `enter` and `leave` on its
+centre line, within a metre. The course's version is a fingerprint of the file's course; `same_as`
+names an earlier version that drives the same course (with the file's version it was
+written for), so times saved under it stay current while the file is as written.
+
+The file was written once from the names the course was first defined by (places,
+structures, side roads' mouths, level crossings near map points, map features, from the
+map the scene is baked from), by a test that is not part of the game:
+
+```sh
+M7_SCENES=$PWD/assets/scenes cargo test --release -p m7-app write_coast_file -- --ignored --nocapture
+```
+
+(`crates/m7-app/src/challenge_fix.rs`.) A rebake from the same map data needs no new
+file: `the_file_fits_this_scene` checks on the baked scene that every line reaches across
+its street, the posts and the board stand off the asphalt and the cones off the route,
+and `the_file_is_the_course_found_in_code` that the file is the course found by name
+(every line, the box and the home within a centimetre). That module, with its list of
+names, is a one-time migration: it is deleted in the step that reads the same file on the
+bricks, once the file has been read there unedited. Only new map data (way numbers that
+change) or a moved building beside a gate can make the file stale; the same test says
+which line or post. `road_course_tests.rs` also checks that the start box stands on plain
+asphalt before the line, that the climb reaches the route with no step or slope a car
+cannot take, and that a drive up the climb and down the lane times each split and the
+finish (it prints the course with each point's km and where its name comes from):
 
 ```sh
 cargo test --release -p m7-app road_course -- --nocapture
 ```
 
 The marks on the road (`course_view.rs`: the bands, the gates) and the route hints
-(`road_course::mouths`: a row of cones across each side road meeting the route, out only
-while a run's clock is going, `Sim::hint_cones`) are found from the same resolved course,
-so they move with it. `M7_HINT_CONES=1` puts the hints out with no run going (pictures).
+(the file's `cones`: a row across each side road meeting the route, out only while a
+run's clock is going, `Sim::hint_cones`) come from the same file. `M7_HINT_CONES=1` puts the hints out with no run going (pictures).
 The log has one `timed run:` line for the start, each split, the finish (with its verdict)
 and a run's end (with why). A drive recorder file (`telemetry.csv`) replays through the
 timer, printing what the panel showed and when:
@@ -816,12 +846,10 @@ M7_TRACE=~/Library/Application\ Support/7m/telemetry.csv \
   cargo test --release -p m7-app replay_a_drive_recording -- --ignored --nocapture
 ```
 
-A split that ends up within 1 km of the start, of the split before it or of the finish,
-or past the finish, is left out with a line in the log (`timed run: split ... left
-out`). The course version (an FNV-1a fingerprint of the points' names and stations to the
-metre and of the route's centre line and height between start and finish to 0.1 m) and
-the scene's identity (a fingerprint of its roads, places and counts of what it holds)
-are what a record is tied to.
+The course version (an FNV-1a fingerprint of the file's course: everything but its
+name, words, description and `same_as`, or the version `same_as` names) and the scene's
+identity (a fingerprint of its roads, places and counts of what it holds) are what a
+record is tied to.
 
 The records, `road_records.json` in the data folder (`M7_HOME` when set; the browser's
 storage on the web), one pretty-printed JSON object:

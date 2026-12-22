@@ -195,7 +195,7 @@ pub struct Runs {
     /// The scene the courses were built for (`Sim::scene_gen`).
     built: Option<u32>,
     /// The coast road's course as found in the scene (None off it).
-    pub coast: Option<Resolved>,
+    pub coast: Option<std::sync::Arc<Resolved>>,
     /// The coast road's records and the driver's name they are kept under.
     pub records: Records,
     pub driver: String,
@@ -655,27 +655,19 @@ fn build_courses(runs: &mut Runs, sim: &crate::sim::Sim) {
         // (the world scene has no road scene and no courses yet)
         None if !sim.in_lot() => {}
         None => runs.courses = courses::courses(sim.layout.lot_cones),
-        Some(road) => match road_course::resolve(&road.scene, &road.terrain) {
-            Ok(r) => {
-                info!("timed run: {}", r.describe());
-                for (n, why) in &r.dropped {
-                    info!("timed run: split {n} left out: {why}");
-                }
+        // (Reported once, by `road_course::for_scene`, when it does not fit.)
+        Some(road) => {
+            if let Some(r) = road_course::for_scene(road) {
                 runs.courses = vec![road_course::course(&r, &road.terrain)];
-                runs.hint_spots = r.mouths.iter().flat_map(|m| m.cones.clone()).collect();
+                runs.hint_spots = r.hints.clone();
                 info!(
-                    "timed run: {} side roads meet the route, {} cones across them while a run is going ({} ends beside the route left open)",
-                    r.mouths.len(),
-                    runs.hint_spots.len(),
-                    r.beside
+                    "timed run: {} cones across the side roads while a run is going",
+                    runs.hint_spots.len()
                 );
                 runs.coast = Some(r);
                 note_coast_bests(runs, sim);
             }
-            // (the coast road without its run is an old or foreign file; other scenes have none)
-            Err(e) if road.scene.name == "tusa-cefalu" => warn!("no timed run on this scene: {e}"),
-            Err(e) => debug!("no timed run on this scene: {e}"),
-        },
+        }
     }
 }
 
@@ -725,9 +717,8 @@ pub fn step_with(runs: &mut Runs, sim: &mut crate::sim::Sim, restart: bool, fram
         if let Some((m, d)) = c.locate(&road.terrain, o.pos) {
             runs.along = Some(m);
             // (In a town any of its streets will do, `road_course::Town`.)
-            runs.off_route = (d > road_course::OFF_ROUTE
-                && c.town_at(&road.terrain, o.pos).is_none())
-            .then_some(d);
+            runs.off_route =
+                (d > c.off_route && c.town_at(&road.terrain, o.pos).is_none()).then_some(d);
         }
     }
     if restart {
