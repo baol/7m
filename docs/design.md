@@ -4017,7 +4017,13 @@ reach of the side roads).
   the one kind not made at 0, because its heights were made at the default before and are
   kept bit for bit (flagged: at another roughness setting the earth is not remade, as it
   was not before). The chunk the earth's segment starts in draws it (the walls' layer,
-  shaded per wall segment as before); the picture's own faces that close the strip's ends
+  shaded per wall segment as before), filed where
+  that segment starts, as every part of the set is where its own source starts
+  (`GroundChunk::anchor`). A scene brick draws what starts in its own cells, and holds all
+  of it (`every_brick_holds_the_ground_set_it_draws`). Until 22 December 2026 the whole
+  chunk was filed under its corner: where a chunk lies across two bricks' border, the walls'
+  earth and the kerbs further than a brick's margin (32 m) into the brick without the
+  corner were not drawn. The picture's own faces that close the strip's ends
   stay in `scenery_view::wall_backfill`; the wall's top band is drawn by the wall's mesh,
   under its coping, as before. `without_ground_set` keeps the earth (the baker reads it),
   and nothing else of the set: its other parts' sources (`kerbs`, `platforms`,

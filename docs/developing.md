@@ -222,6 +222,9 @@ The world scene (a beta, offered only when a run asks for it with `--scene world
   (`tusa-cefalu.m7scene` and `.heights` in `$M7_SCENES`) and take some minutes:
   `cargo test --release -p m7-app -- --ignored bricks_read_back_and_draw_as_the_area
   an_edit_changes_only_the_bricks_round_it`.
+  `cargo test --release -p m7-app -- --ignored every_brick_holds_the_ground_set_it_draws`
+  cuts every scene in `$M7_SCENES` into its bricks and names each square whose walls' earth,
+  kerbs, railway bed, platforms or decks a brick lacks (seconds, no heights needed).
   `cargo run --release -p m7-scene --example heights_size -- AREA.m7scene AREA.heights
   OUT_DIR [--codecs]` measures how the heights and the carving compress.
 - `7m --bake-world world-busa.m7scene --bake-out OUT_DIR` bakes everything else of the

@@ -27,6 +27,11 @@
 - Parked cars are placed by rules that look only at what stands round each one, so the
   world scene's bricks and the whole scene park the same cars.
 
+- A square paved in stone setts is stone right up to where a street ends: Piazza Duomo in
+  Cefalù had a block of asphalt 4 m by 3 m past the ends of Via Mandralisca and Corso
+  Ruggero, and Castel di Tusa's station yard had some too, drawn and felt.
+- In the world scene, the earth behind terrace walls and some kerbs are no longer missing
+  near the lines where two scene bricks meet (the car stood on air there).
 - A stone street keeps its paving where it meets other streets: the surface of a junction
   is drawn as the tyres feel it, so the old streets of Castel di Tusa and Cefalù show their
   setts and pale cross bands from end to end, where they turned to asphalt at each junction.

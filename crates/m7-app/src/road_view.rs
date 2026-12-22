@@ -4626,7 +4626,6 @@ fn ground_set(tiles: &mut Tiles, t: &SceneTerrain, geo: &m7_scene::geo::Georef, 
     use m7_scene::ground::Part;
     let Some(g) = t.ground_chunk(key) else { return };
     let low = low_geometry();
-    let (x0, z0) = (key.0 as f64 * CHUNK, key.1 as f64 * CHUNK);
     // (each wall's look key, `scenery_view::wall_key`, once per wall: by kerb or fill
     // wall index)
     let mut keys: std::collections::HashMap<(bool, usize), i64> = std::collections::HashMap::new();
@@ -4676,7 +4675,10 @@ fn ground_set(tiles: &mut Tiles, t: &SceneTerrain, geo: &m7_scene::geo::Georef, 
             }
             Part::WallTop => continue,
         };
-        let bld = tiles.at(x0, z0, layer);
+        // (filed where its source starts, as the walls' own meshes are: a scene brick draws
+        // the cells inside it and holds what starts there)
+        let at = g.anchor(j).expect("a built chunk set's triangles have their source's place");
+        let bld = tiles.at(at[0], at[1], layer);
         bld.colour = colour;
         // (every triangle of the set faces upwards: its ramps outwards and up)
         bld.tri(a, b, c, Some((a + b + c) / 3.0 - Vec3::Y));
