@@ -77,8 +77,8 @@ pub fn counts_text(c: Counts) -> String {
     if c.over > 0 {
         parts.push(format!("over {}", c.over));
     }
-    if c.resets > 0 {
-        parts.push(format!("resets {}", c.resets));
+    if c.resets + c.road_resets > 0 {
+        parts.push(format!("resets {}", c.resets + c.road_resets));
     }
     parts.join(" · ")
 }
@@ -91,6 +91,7 @@ pub fn penalty_rows(c: Counts) -> Vec<(String, f64)> {
             missed,
             over,
             resets,
+            road_resets: 0,
         }
         .seconds()
     };
@@ -110,6 +111,13 @@ pub fn penalty_rows(c: Counts) -> Vec<(String, f64)> {
     if c.resets > 0 {
         rows.push((plural(c.resets, "reset", "resets"), only(0, 0, 0, c.resets)));
     }
+    if c.road_resets > 0 {
+        let road = Counts {
+            road_resets: c.road_resets,
+            ..Counts::default()
+        };
+        rows.push((plural(c.road_resets, "reset", "resets"), road.seconds()));
+    }
     rows
 }
 
@@ -121,7 +129,7 @@ pub fn popup_text(p: Penalty) -> String {
         Penalty::Missed(1) => format!("GATE MISSED +{s:.0} s"),
         Penalty::Missed(n) => format!("{n} GATES MISSED +{s:.0} s"),
         Penalty::Over => format!("OVER THE LINE +{s:.0} s"),
-        Penalty::Reset => format!("RESET +{s:.0} s"),
+        Penalty::Reset | Penalty::RoadReset => format!("RESET +{s:.0} s"),
     }
 }
 
@@ -523,6 +531,7 @@ mod tests {
                 missed: 1,
                 over: 0,
                 resets: 0,
+                road_resets: 0,
             }),
             "cones 2 · gates 1"
         );
@@ -531,7 +540,8 @@ mod tests {
                 cones: 2,
                 missed: 1,
                 over: 1,
-                resets: 2
+                resets: 2,
+                road_resets: 0,
             }),
             "cones 2 · gates 1 · over 1 · resets 2"
         );
@@ -549,7 +559,8 @@ mod tests {
                 cones: 2,
                 missed: 3,
                 over: 1,
-                resets: 1
+                resets: 1,
+                road_resets: 0,
             }),
             vec![
                 ("2 cones".to_string(), 4.0),
@@ -564,6 +575,7 @@ mod tests {
                 missed: 1,
                 over: 0,
                 resets: 0,
+                road_resets: 0,
             })[0]
                 .0,
             "1 cone"
@@ -574,6 +586,7 @@ mod tests {
                 missed: 1,
                 over: 0,
                 resets: 0,
+                road_resets: 0,
             })[1]
                 .0,
             "1 gate missed"
@@ -620,6 +633,7 @@ mod tests {
                 missed: 3,
                 over: 1,
                 resets: 0,
+                road_resets: 0,
             },
             0,
         );
@@ -778,6 +792,7 @@ mod tests {
                 missed: 0,
                 over: 0,
                 resets: 0,
+                road_resets: 0,
             },
             1,
         );
@@ -887,6 +902,7 @@ mod tests {
                 missed: 0,
                 over: 0,
                 resets: 0,
+                road_resets: 0,
             },
             skipped: 0,
             splits: vec![],
@@ -929,6 +945,7 @@ mod tests {
                 missed: 1,
                 over: 1,
                 resets: 0,
+                road_resets: 0,
             },
             ..lap.clone()
         };
@@ -1003,6 +1020,7 @@ mod tests {
                 missed: 0,
                 over: 0,
                 resets: 0,
+                road_resets: 0,
             },
         };
         let car = best(59.0, "Anna", "2026-12-17");
@@ -1047,6 +1065,7 @@ mod tests {
                 missed: 3,
                 over: 1,
                 resets: 0,
+                road_resets: 0,
             },
             0,
         );

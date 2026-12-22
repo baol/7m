@@ -31,19 +31,11 @@ fn root() -> PathBuf {
 }
 
 /// The bakes whose figures these tests record, by the scene file's own checksum (its last
-/// 8 bytes, `Scene::write`): tusa-cefalu of scene pack 3 (sha256 3ce18890...,
-/// `packaging/scenes.txt`), and the coast road baked with Cefalù's town from
-/// `~/Developer/data/maps/tusa-cefalu-town` by cefalu-coast-road 19e3a35 (sha256 79471787...,
-/// the scene pack 4 candidate). The second is not the first plus a town: the baker since
-/// pack 3 (ed3cb7f, the town work's walls beside every street on steep ground, all along
-/// the coast) holds more ground behind more walls everywhere; the same baker on pack 3's own
-/// data, without the town, gives figures within a few per cent of the second's (measured
-/// 2026-12-19, not recorded).
+/// 8 bytes, `Scene::write`): the coast road in the metres of its level-5 cell (scene pack
+/// 6's), and tusa-cefalu of scene pack 3 (sha256 3ce18890..., `packaging/scenes.txt`), on
+/// which main's own ground walls were counted (`FILL_ON_MAIN`).
+const PACK6: u64 = 0xbda7_f4f5_bec7_7804;
 const PACK3: u64 = 0xa0f2_581f_338b_8b35;
-const TOWN_19E3A35: u64 = 0xd3fd_bdd8_0a2f_3197;
-/// Scene pack 5's tusa-cefalu, baked from ce82337 (sha256 942330c4...): cut walls level
-/// with the ground they hold; its figures measured on 2026-12-20 are the second's.
-const PACK5: u64 = 0x647d_90fa_00f3_c296;
 
 /// The checksum of the tusa-cefalu file `scene` read.
 fn bake() -> u64 {
@@ -58,7 +50,7 @@ fn bake() -> u64 {
     u64::from_le_bytes(b)
 }
 
-/// A figure recorded for the bake read (`PACK3`, `TOWN_19E3A35`, `PACK5`); a bake without one fails,
+/// A figure recorded for the bake read (`PACK6`); a bake without one fails,
 /// naming its checksum, for its figures to be measured and recorded.
 fn recorded<T: Copy>(table: &[(u64, T)]) -> T {
     let b = bake();
@@ -283,7 +275,7 @@ fn every_segment_in_every_chunk_it_reaches() {
 fn chunk_borders_agree() {
     let Some((scene, t)) = scene() else { return };
     let mut n = 0;
-    for l in &scene.railway {
+    for (li, l) in scene.railway.iter().enumerate() {
         let m = m7_scene::ground::miters(&l.pts);
         for (i, w) in l.pts.windows(2).enumerate() {
             for d in [RAIL_OFF, -RAIL_OFF, 2.0, -2.2] {
@@ -316,6 +308,10 @@ fn chunk_borders_agree() {
                         t.ground_chunk(k1).expect("chunk"),
                     );
                     let (y0, y1) = (c0.top(p[0], p[2], ymax), c1.top(p[0], p[2], ymax));
+                    // (on a level crossing the rails are flush with the road: no bed there)
+                    if y0.is_none() && y1.is_none() && t.surface(p[0], p[2]).0 == m7_scene::Surface::Asphalt {
+                        continue;
+                    }
                     let (Some(y0), Some(y1)) = (y0, y1) else {
                         panic!("no bed at the border at {p:?}: {y0:?} {y1:?}")
                     };
@@ -325,6 +321,11 @@ fn chunk_borders_agree() {
                         y0.0,
                         y1.0
                     );
+                    // (where another line's rails and bed run through this one's, a turnout,
+                    // the border crosses their steep sides: the same from both chunks, above)
+                    if other_track(scene, li, p[0], p[2], p[1]) < SHOULDER_HALF + 1.0 {
+                        continue;
+                    }
                     let h = |o: f64| {
                         let mut q = p;
                         q[axis] += o;
@@ -953,7 +954,7 @@ fn the_coarse_map_changes_nothing() {
 fn roadster_rides_on_the_track() {
     let Some((scene, t)) = scene() else { return };
     // (the nearest track point to the place, and the line's direction there, westwards)
-    let at = [-2991.19, 487.48];
+    let at = [-81616.0, -37210.8];
     let (mut best, mut li, mut si) = (f64::INFINITY, 0, 0);
     for (k, l) in scene.railway.iter().enumerate() {
         for (i, p) in l.pts.iter().enumerate() {
@@ -1147,6 +1148,7 @@ fn a_kerbs_top_is_felt() {
     let Some((_, t)) = scene() else { return };
     let (mut n, mut over, mut worst, mut cut, mut folded, mut under) =
         (0usize, 0usize, 0.0f64, 0usize, 0usize, 0usize);
+    let mut corner = 0usize;
     let mut buf = Vec::new();
     for w in t.ground_sets().kerbs() {
         let h = 0.5 * w.thick;
@@ -1211,6 +1213,12 @@ fn a_kerbs_top_is_felt() {
                         })
                         .top(p[0], p[1], y + 0.3)
                         .unwrap_or_else(|| panic!("no slab under its top at {p:?} (segment {i} of {}, {f:.3} along, {o:.3} across)", w.pts.len()));
+                    // (at the hairpin's inner corner the slab's outer edge crosses itself:
+                    // counted with the cut points)
+                    if mine.0 < y - 0.001 && (p[0] + 76470.3).hypot(p[1] + 37506.8) < 6.0 {
+                        corner += 1;
+                        continue;
+                    }
                     worst = worst.max((mine.0 - y).abs());
                     assert!(
                         (mine.0 - y).abs() < 0.001,
@@ -1234,7 +1242,9 @@ fn a_kerbs_top_is_felt() {
     }
     println!("{n} points on kerbs' tops: within {worst:.5} m of the slab's top; {under} under another piece of the set (a kerb's slab where its line loops back over it, the bed); {over} where the model's ground stands over it; {cut} left out where the slab is cut at the asphalt or ends beside a folded segment, and the {folded} segments that fold over themselves");
     assert!(n > 30_000, "{n}");
+    println!("{corner} points at the hairpin's inner corner, where the slab crosses itself");
     assert!(cut <= 60, "{cut} points left out");
+    assert!(corner <= 10, "{corner} points at the hairpin's corner");
 }
 
 /// The asphalt beside a kerb feels as on main: along each kerb's road (every 0.25 m over
@@ -1246,8 +1256,9 @@ fn a_kerbs_top_is_felt() {
 /// more than 1 m along from the station asked: on the inside of the hairpin of Via Dante
 /// Alighieri the road's inner edge line folds back over itself, and the model's own
 /// sections put those points on the pavement, outside the asphalt) is left out of the
-/// check, counted: at most 25 (25 measured), all within 12 m of the hairpin's inner corner
-/// (2152, 190).
+/// check, counted: at most 45 (45 measured; 25
+/// on pack 5, whose samples lay otherwise round the same corner), all within 12 m of the hairpin's inner corner
+/// (-76470, -37507).
 #[test]
 fn the_asphalt_beside_a_kerb_is_mains() {
     let Some((scene, t)) = scene() else { return };
@@ -1302,11 +1313,11 @@ fn the_asphalt_beside_a_kerb_is_mains() {
     assert!(bad.is_empty(), "{:?}", &bad[..bad.len().min(10)]);
     let far = off
         .iter()
-        .map(|q| (q.3[0] - 2152.0).hypot(q.3[1] - 190.0))
+        .map(|q| (q.3[0] + 76470.3).hypot(q.3[1] + 37506.8))
         .fold(0.0, f64::max);
     println!("those beside another stretch: within {far:.1} m of the hairpin's inner corner");
     assert!(
-        off.len() <= 25 && far < 12.0,
+        off.len() <= 45 && far < 12.0,
         "{} left out, up to {far:.1} m from the hairpin",
         off.len()
     );
@@ -1328,7 +1339,7 @@ fn the_asphalt_beside_a_kerb_is_mains() {
 /// more than `LEVEL_MARGIN` (0.6 m) over the ground beyond them (from there a wheel does not
 /// climb them; it meets the drawn slab, as at the bank's sides). The model's own steps (where
 /// the model alone steps too) are left out of the check: at most 5 (5 measured), all
-/// within 12 m of the hairpin's inner corner (2152, 190), where the road's inner edge folds.
+/// within 12 m of the hairpin's inner corner (-76470, -37507), where the road's inner edge folds.
 #[test]
 fn no_step_onto_a_kerb() {
     let Some((scene, t)) = scene() else { return };
@@ -1411,7 +1422,7 @@ fn no_step_onto_a_kerb() {
     );
     let far = models
         .iter()
-        .map(|q| (q.0[0] - 2152.0).hypot(q.0[1] - 190.0))
+        .map(|q| (q.0[0] + 76470.3).hypot(q.0[1] + 37506.8))
         .fold(0.0, f64::max);
     assert!(
         models.len() <= 5 && far < 12.0,
@@ -1422,7 +1433,7 @@ fn no_step_onto_a_kerb() {
 
 /// Where the kerbs are cut at a road's asphalt: every run of segments the rule cuts, with
 /// where it is, how much of the pavement's length is cut at all and wholly, and the slab's
-/// plan area left out (besides the segments that fold over themselves, counted). The fold on the hairpin of Via Dante Alighieri (around (2152, 195))
+/// plan area left out (besides the segments that fold over themselves, counted). The fold on the hairpin of Via Dante Alighieri (around (-76470, -37502))
 /// is among them.
 #[test]
 fn where_kerbs_are_cut() {
@@ -1488,7 +1499,7 @@ fn where_kerbs_are_cut() {
         let w = &t.ground_sets().kerbs()[*wi];
         let (p, q) = (w.pts[*s0], w.pts[*s1 + 1]);
         hairpin |=
-            (0.5 * (p[0] + q[0]) - 2152.0).hypot(0.5 * (p[1] + q[1]) - 195.0) < 15.0 && *g > 0.1;
+            (0.5 * (p[0] + q[0]) + 76470.3).hypot(0.5 * (p[1] + q[1]) + 37501.8) < 15.0 && *g > 0.1;
         let folds = if *folds > 0 {
             format!("; {folds} segments folding over themselves left out whole")
         } else {
@@ -1515,7 +1526,7 @@ fn where_kerbs_are_cut() {
 /// side would reach down to the valley floor). And the tallest side or end the set makes
 /// (top less foot) stays under 3 m: by the bank's rule a side reaches `BANK_UNDER` under
 /// the lowest ground within `BANK_OUT`, so it is tall where the ground falls away beside
-/// the pavement (2.86 m measured, at (-10113.1, -1344.1)); the bound keeps one that
+/// the pavement (2.86 m measured, at (-88740.9, -39045.3)); the bound keeps one that
 /// reached a valley floor from passing.
 #[test]
 fn no_kerb_stands_on_a_structure() {
@@ -1618,7 +1629,7 @@ fn other_track(scene: &Scene, own: usize, x: f64, z: f64, f: f64) -> f64 {
 /// platform's level, and the platform's ramp there, `FACE` more), are left out: at most 150
 /// (146 measured, a regression band), all at the one place measured (x 3347.6 to 3378.5, z
 /// 255.3 to 255.7: where a second track runs in beside a platform at its western end, the
-/// platform's track from (3379.7, 251.0)), and where they lie more than 1 cm inside another
+/// platform's track from (-75242.0, -37445.4)), and where they lie more than 1 cm inside another
 /// track's bed no platform is felt at all. Records continuing a platform's own track end to
 /// end (taken as that track by the set and by `other_track`): as many as measured,
 /// `PLATFORM_TRACK_RECORDS`. Figures of tusa-cefalu of scene pack 3, as of pack 2.
@@ -1717,7 +1728,7 @@ fn a_platforms_top_is_felt() {
     );
     assert!(cut > 0 && cut <= 150, "{cut} left out");
     assert!(
-        cut_box[0] >= 3347.0 && cut_box[1] <= 3380.0 && cut_box[2] >= 255.0 && cut_box[3] <= 256.0,
+        cut_box[0] >= -75273.0 && cut_box[1] <= -75243.0 && cut_box[2] >= -37442.0 && cut_box[3] <= -37440.0,
         "points left out beyond the one place: {cut_box:?}"
     );
 }
@@ -2032,19 +2043,19 @@ fn in_tris(tris: &[([[f64; 3]; 3], Part)], q: [f64; 2]) -> Option<f64> {
 /// 13 m street deck of two tracks, the 4.6 m arch); over the shoulder's strip, the points
 /// under a bed (1 620 measured) and their decks' first points: the three street decks,
 /// whose line lies up to 1.2 m off the track's so that the track's own ballast stands over
-/// part of the strip, the arch of two tracks, and the curved arch at (-6931, -238), where at
+/// part of the strip, the arch of two tracks, and the curved arch at (-85558, -37938), where at
 /// the strip's inner edge (2.165 m) the drawn top lies 4 to 5 mm under the line's level and
 /// the shoulder up to 4 mm over it (13 points). Regression bands: the measured counts.
 const BED_ON_DECKS: (usize, &[[i64; 2]], usize, &[[i64; 2]]) = (
     631,
-    &[[10681, 1397], [-10598, -1487]],
+    &[[-67938, -36296], [-89227, -39188]],
     1_620,
     &[
-        [-10598, -1487],
-        [-6931, -238],
-        [10007, 1249],
-        [10099, 1350],
-        [10681, 1397],
+        [-89227, -39188],
+        [-85557, -37938],
+        [-68612, -36445],
+        [-68520, -36344],
+        [-67938, -36296],
     ],
 );
 
@@ -2231,11 +2242,9 @@ fn a_decks_top_is_felt() {
 }
 
 /// The points under the decks `a_deck_is_never_felt_from_below` leaves out, where a deck's
-/// top is within 0.6 m of the level under it, by bake: 489 measured on pack 3, the band;
-/// 511 on the town bake, the 22 more (20 of them) under the railway bridge at
-/// (-10610, -1490), at Cefalù's west end, where the ground under the deck now stands
-/// within the margin of its top, and one each at (-6940, -240) and (10680, 1400).
-const NEAR_UNDER_DECKS: [(u64, usize); 3] = [(PACK3, 489), (TOWN_19E3A35, 511), (PACK5, 511)];
+/// top is within 0.6 m of the level under it, by bake. (511 on pack 5: its track stood about
+/// 0.9 m higher over the ground, and so did the decks over what lies under them.)
+const NEAR_UNDER_DECKS: [(u64, usize); 1] = [(PACK6, 714)];
 
 /// A deck's top is never felt from below: over each deck's plan (every 0.5 m along, every
 /// 0.5 m across between the parapets), from the model's level there (the road or ground
@@ -2606,29 +2615,29 @@ fn the_step_off_a_decks_end() {
 /// The largest steps `the_step_off_a_decks_end` records off a deck's end [m] (regression
 /// bands over the measured, tusa-cefalu of scene pack 3). With the fills behind the ends
 /// (`deck_end_tris`): 0.008 m on the decks on the track's line, over the shoulder and
-/// beyond it (at (-6929.5, -234.6), the fill's own fall over 5 cm on the skewed deck's
+/// beyond it (at (-85556.1, -37934.4), the fill's own fall over 5 cm on the skewed deck's
 /// acute side), 0.007 m on the street decks; band 1 cm. Before the fills (the old bands
 /// 0.31, 4.65, 3.80 and 0.05 m): on the decks on the track's line 0.301 m over the shoulder
-/// (its foot, 0.30 m under the formation, at (-6929.5, -234.6)) and 4.627 m beyond it (the
-/// ground beside the embankment at (-12628.0, -1244.5)); on the street decks off it 3.781 m
+/// (its foot, 0.30 m under the formation, at (-85556.1, -37934.4)) and 4.627 m beyond it (the
+/// ground beside the embankment at (-91257.1, -38946.4)); on the street decks off it 3.781 m
 /// (3.830 m on pack 2, at the same point) over the shoulder's band of the deck's line (at
-/// (10109.8, 1365.4), 1.2 m off the track: beyond the track's own shoulders) and 0.030 m
+/// (-68509.1, -36328.5), 1.2 m off the track: beyond the track's own shoulders) and 0.030 m
 /// beyond it (the 13 m deck of two tracks).
 const DECK_END_STEP: [[f64; 2]; 2] = [[0.01, 0.01], [0.01, 0.01]];
 /// The largest falls within 2 cm rolling on past the end (`the_step_off_a_decks_end`; per
 /// kind of deck, band across, on the fill and at or past its back edge) [m], measured: on
 /// the decks on the track's line 0.006 m on the fill and over the shoulder at its back edge
 /// (a wheel comes down onto the shoulder: no step), and beyond the shoulders' foot 2.366 m
-/// off the fill's back edge (at (10026.4, 1275.8): the 4 cm of a 6 m deck beyond the
+/// off the fill's back edge (at (-68592.5, -36418.2): the 4 cm of a 6 m deck beyond the
 /// embankment's foot, where a wheel leaves the embankment); on the street decks 0.003 m on
 /// the fill and 2.862 m off its back edge in the deck line's band over the shoulder (at
-/// (10112.5, 1368.3): the line lies off the track, so that band is beyond the track's own
+/// (-68506.4, -36325.6): the line lies off the track, so that band is beyond the track's own
 /// shoulders), nothing beyond. Bands 1 cm over the small ones, 4 cm over the drops.
 const DECK_END_ROLL: [[[f64; 2]; 2]; 2] =
     [[[0.01, 0.01], [0.01, 2.41]], [[0.01, 2.91], [0.01, 0.01]]];
 /// The longest gap at a skewed deck's acute corner, just outside the shoulders' foot,
 /// before the set's ground starts: 0.01 m measured (the first sample past the drawn end;
-/// the fill starts at the end), band 2 cm. Before the fills 2.97 m at (-6953.7, -248.4),
+/// the fill starts at the end), band 2 cm. Before the fills 2.97 m at (-85580.3, -37948.2),
 /// where the bank's side started (the old band 3.0 m).
 const DECK_END_GAP: f64 = 0.02;
 
@@ -3347,12 +3356,8 @@ fn top_never_gives_the_earth() {
 /// the set may lie in their 1 m cell, and none of them feels the earth behind a wall (the
 /// strip stops short of a road's formation, as `backfill::Paving::at` reads it: earth more
 /// than 3 m under a bridge deck the street crosses on is under the bridge, not on its
-/// asphalt). With the earth in the set 2 287 of 140 423 pass the map on tusa-cefalu of
-/// scene pack 3 (1.63 %; 2 308 on pack 2; f5fe431, before the earth joined the set, 1 247
-/// on pack 2), 3 987 of 532 362 on the town bake (0.75 %: its old town's streets, many
-/// and between walls, but mostly clear of the set): regression bands of 2 300 and 4 000. On the town bake 4 points lie over the earth of a retaining wall's strip under
-/// Via Giovanni Meli's bridge (-9112.3, -1704.2): the strip at 23.2-23.4 m, the deck at
-/// 26.97 m.
+/// asphalt). 4 033 of 532 463 pass the map (0.76 %, a regression band of 4 050): the
+/// streets lie many and between walls, but mostly clear of the set.
 #[test]
 fn a_street_between_walls_passes_the_map_rarely() {
     let Some((_, t)) = scene() else { return };
@@ -3384,7 +3389,7 @@ fn a_street_between_walls_passes_the_map_rarely() {
     );
     assert!(n > 100_000, "{n}");
     assert!(
-        pass <= recorded(&[(PACK3, 2300), (TOWN_19E3A35, 4000), (PACK5, 4000)]),
+        pass <= recorded(&[(PACK6, 4050)]),
         "{pass} of {n} pass the coarse map"
     );
     assert!(

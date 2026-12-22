@@ -337,7 +337,7 @@ directories; every stored object equal to the folder's; a second run uploaded no
 `https://bricks.gt.rattonero.com`. As of 20 December 2026 its `v10/` held the coast road
 (`tusa-cefalu`), the Busa and Etna, with their merged directories and lists, the index
 naming every directory, and the licence: 11,861 objects. On 21 December 2026 the Busa was
-published again with Arco's centre (`spec::BUSA_WORLD`, from `feat/arco-roads` before its
+published again with Arco's centre (from `feat/arco-roads` before its
 merge, at the owner's word): 1,864 objects (634.4 MB) up and read back in 4 min 33 s, then
 the licence, the two merged directories, the list and the index; the objects of the
 earlier bake stay (nothing is deleted). The public address answers 404
@@ -362,6 +362,32 @@ in 4 min 53 s; a second run (`--dry-run`) found nothing to upload (44 s). The pi
 above, 123 of them (46.2 MB) and one list, went up the same way in 59 s. From an empty
 cache the globe listed 111 bricks and 123 pictures and showed the Busa's map. These have to
 be published again to `rattonero-gt`.
+
+### 2.6 Scene bricks, `v11/` (on trial)
+
+The scene bricks (design note `docs/superpowers/specs/2026-12-20-scene-bricks-v11.md`) go
+beside `v10/` in `v11/`, written by `7m --bake-world FILE --world-format v11`, in two sets
+of files, one per licence, each with its `LICENCE.txt`:
+
+| Path | What |
+|---|---|
+| `v11/osm/11/<token>.<sum>.brick.m7z` | a scene brick (about 4.5 km): its cut of the scene, 32 m beyond its cell (roads, structures, buildings, trees, props, parked vehicles, land cover; no heights), the carving of its 2 m ground, the parked vehicles as drawn, the look of its pictures |
+| `v11/open/11/<token>.<sum>.heights.m7z` | the brick's 2 m ground as measured |
+| `v11/osm/11/...coarse.m7z`, `v11/open/11/...coarseheights.m7z` | round a level-11 cell: the far field's carving, its land cover and the water cells; the far field as measured |
+| `v11/osm/9/...coarse.m7z`, `v11/open/9/...coarseheights.m7z` | round a level-9 cell: the panorama's carving and the scene's header (frame, credits, start, sea level, waters, places); the panorama as measured |
+| `v11/osm/5/<token>.list` | the brick list of a level-5 cell: one row per object under it (cell number, kind, checksum), sorted by cell number |
+| `v11/index.m7i` | the level-5 cells that have a list |
+| `v11/osm/LICENCE.txt`, `v11/open/LICENCE.txt` | each set's credits (`packaging/world/v11/`) |
+
+Every object (`m7_scene::bricks::Object`) is deflated and named by its payload's
+checksum, so an unchanged brick keeps its name. Publishing writes the objects first, then
+the lists, then the index; the lists and the index take the short Cache-Control of the
+directories (`v*/5/*` does not reach `v11/osm/5/`: a pattern for it is to be added before
+`v11/` is published). The game reads `v11/` given as `M7_WORLD` or `--baked-url`: a
+folder, or an `http(s)://` address ending in `/v11`, whose objects go through the same
+fetcher as `v10/`'s into the cache's `v11/` (each object checked against the checksum in
+its name and kept; the index and the lists asked once a run, the cache's copies used when
+the address does not answer).
 
 ## 3. What it costs
 

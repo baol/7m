@@ -9,9 +9,81 @@
   the picture a little tilted at the end; the drawer's **Reverse view** row set to **off** keeps the view ahead). The
   cabins are closed for that view: the hatchback 4x4 has its rear, the cup hatchback
   sees out of its tailgate, the city car's and the saloon's shelves meet their glass.
+- Scene pack 6 (both scenes rebaked from 99a0c8e's code, the `scenes-6` release): the road
+  scenes and the world scene's bricks are now one bake. The pack's files are in the metres
+  the bricks use, so a house, a tree, a wall or a parked car stands in
+  the same place and looks the same in both. What you notice:
+  - **The coast road's best times start again.** The first run on the new scene has no best
+    to beat. Your earlier times are kept: the Records tab lists them under the older
+    course's notes, as after any change of the course.
+  - The cars parked along the roads stand in other places, about as many as before.
+  - A place noted as `--at X,Z` on a road scene before this version has new numbers
+    (`examples/places.rs` converts them; town names and `--at lampare` work as before).
+  - The coast railway lies on its ground: east of Castel di Tusa its track stood about a
+    metre too high.
+  - The scene pack's Busa has Arco's centre too, every lane of its old town drivable.
+  - On `low` three short stretches of the main road by Cefalù draw up to 2.3 % over the
+    triangle limit; the Busa's main road, up to 24 % over it before, keeps to it but for 4 m.
+- Parked cars are placed by rules that look only at what stands round each one, so the
+  world scene's bricks and the whole scene park the same cars.
+
+- A stone street keeps its paving where it meets other streets: the surface of a junction
+  is drawn as the tyres feel it, so the old streets of Castel di Tusa and Cefalù show their
+  setts and pale cross bands from end to end, where they turned to asphalt at each junction.
+  (On `low` the bands stop at the junction.)
+- Towns appear sooner: the paving of a large junction is worked out once for each piece of
+  ground it lies on, not whole for every piece. The old town of Cefalù is one such junction.
+- The scattered trees and bushes of every real-road scene moved a little with scene pack 6,
+  and from then on stay put however a place is cut into bakes.
+- The restaurant's pergola on the fishing beach at Castel di Tusa stands over its tables
+  again, no longer inside a house built from the map's outline of the terrace: a map
+  building that a hand-made landmark stands for is never built as a house (listed in the
+  scene's feature file, `replaced_buildings`). Scene pack 6 shows it.
+- Houses, stone walls and trees keep their look from one scene bake to the next: a
+  house's colours, shading and (in Castel di Tusa's core) extra storeys, a wall's shading
+  and masonry, the earth behind it, a kerb's paving and a tree's crown come from their own
+  place on the earth, no longer from their place in the scene's list, which a house or
+  tree added or dropped elsewhere shifted, nor from the scene's own metres. Houses, walls
+  and trees in both scenes change colour, storeys or stones once, with this change, and
+  from then on keep their look in every bake.
+- On the coast road's timed run R no longer ends the run when the car is off the road:
+  with the clock going it puts the car back on the course where it was last on it, in
+  the right-hand lane heading along the run, stopped, and adds 10 s a press (a `RESET +10 s`
+  pop-up, `resets 1` beside the clock). The clock, the splits, the finish line and the
+  record show the time with them, and the record keeps the count.
+- The START boards are lit as the scene round them, no longer drawn in a glowing gold:
+  bright by day, dark at night.
+
+- The coast road's timed run finishes in Cefalù's old town, on Via Vittorio Emanuele by
+  the shore, 45 m from Piazza Garibaldi, under its chequered gate. Two ways lead there
+  from the SS113 and the line counts from either side: the main road (Via Gibilmanna,
+  Viale Mazzini, Piazza Garibaldi), along which the run is measured, 24.1 km, and Via
+  Giovanni Meli through the old town, 1.1 km earlier off the coast road. In Castel di
+  Tusa (from the start to the village's end, 1.1 km) and in Cefalù (from Via Giovanni
+  Meli on) any street will do: the readout never calls the car off the route there, no
+  split stands there and no cones close the towns' streets. The ten splits stay where
+  they were. Times set on the old course stay apart from the new course's.
+
+- The coast road's timed run starts at the restaurant by the sea at Lampare: the start
+  box stands on the forecourt in front of it. The start line and its gate cross Via
+  Cesare Battisti's loop where it leaves the forecourt between two houses. The run climbs the village's streets (Via Cesare
+  Battisti, the street above the beach and Via Turrisi) to the SS113, then goes on to
+  Cefalù. The climb (0.54 km) counts in the run's length; the readout counts
+  the climb and does not call it off the route. The gates' posts are slimmer (120 mm)
+  and stand on the pavement beside the road, no longer 1 m beyond it. Times set on the
+  old course stay apart from the new course's, as for any change of the course.
+
+- The baker builds a street's last piece when OSM maps it as a way of its own under 10 m
+  long, so the street runs down to the road it meets instead of stopping short on a slab
+  above the pavement (Via Turrisi at Lampare, km 26.3, ended 10 m short of the coast
+  road). Houses lining the main road where village streets meet it are no longer held a
+  metre off its paving: ten at Lampare, one at Cefalù and five at Busa, missing before,
+  stand at the road's edge like their neighbours. Scene pack 6 shows it.
+
 - A developer option for whoever opens the game for someone else: `--try-card FILE` and
   `--try "line; line"` (and `--try-card-shot` for screenshot runs) show a "Try this" card with a few short lines at the start, closed by
   a click, Enter or Esc (see docs/developing.md).
+
 - The column of gold light over each start box is gone. In its place a chequered flag
   on a 9 m pole stands by the START board, its cloth moving in the wind (livelier with
   the car stopped in the box), on the lot's Scrub Loop and Test Yard and at the coast
@@ -22,10 +94,9 @@
   rock cliff on the Busa, say): its rear bump rubbers and droop limit act on the leaf
   springs' line over the axle, no longer on the dampers, which barely move when the axle
   swings far up or down. Ordinary driving is unchanged.
-- The world's Busa: Arco's centre is drivable, every lane of its old town included, with
+- The Busa: Arco's centre is drivable, every lane of its old town included, with
   room made for a car between the houses where the map draws them closer than a car is
-  wide (house outlines kept back from the lanes, walls and gates across them opened). The
-  `busa` scene of the scene pack is unchanged. A few lanes are still too tight to get
+  wide (house outlines kept back from the lanes, walls and gates across them opened). A few lanes are still too tight to get
   through: lanes under a house, hairpins between houses, some bends.
 - The status line is rearranged: it names the car, then its engine, what the car
   carries that matters while driving it (gearbox assist, tyres, roof, the 4x4 lever, from

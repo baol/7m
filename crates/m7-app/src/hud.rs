@@ -1073,8 +1073,18 @@ pub enum SceneFrom {
     },
 }
 
+/// The world scene's format in the readout: its version folder ("v10"), or the scene
+/// bricks' ("v11 (scene bricks)") when the area open is a folder of them.
+pub fn world_format(bricks: bool) -> String {
+    match bricks {
+        true => format!("{} (scene bricks)", m7_scene::bricks::FOLDER),
+        false => m7_scene::world::version_folder(),
+    }
+}
+
 /// The scene readout's line: "tusa-cefalu | pack 5 | format v9", "tusa-cefalu | own bake
-/// | format v10", "world | online | format v10".
+/// | format v10", "world | online | format v10", "world | from a folder | format v11
+/// (scene bricks)".
 pub fn scene_label(key: &str, from: &SceneFrom) -> String {
     match from {
         SceneFrom::File { format, pack } => format!(
@@ -1117,7 +1127,7 @@ impl SceneLine {
         if self.key != Some(key) || stale {
             let from = match (s.scene, &s.road) {
                 (SceneId::World, _) => Some(SceneFrom::World {
-                    format: m7_scene::world::version_folder(),
+                    format: world_format(s.world.as_ref().and_then(|w| w.areas.iter().find(|a| a.name == w.area)).is_some_and(|a| a.bricks.is_some())),
                     source: *self.source.get_or_insert_with(world_source_now),
                     stale: crate::world_fetch::out_of_date(),
                 }),
@@ -1844,6 +1854,10 @@ mod tests {
         assert_eq!(scene_label("world", &w(WorldSource::Online, false)), "world | online | format v10");
         assert_eq!(scene_label("world", &w(WorldSource::Online, true)), "world | offline: cached copy | format v10");
         assert_eq!(scene_label("world", &w(WorldSource::Folder, false)), "world | from a folder | format v10");
+        // (the world's format as the readout names it: the version folder, or the bricks')
+        assert_eq!(world_format(false), m7_scene::world::version_folder());
+        let bricks = SceneFrom::World { format: world_format(true), source: WorldSource::Folder, stale: false };
+        assert_eq!(scene_label("world", &bricks), "world | from a folder | format v11 (scene bricks)");
     }
 
     /// Lines of `text` word-wrapped greedily at `chars` characters (as the HUD's text wraps

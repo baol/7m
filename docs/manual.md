@@ -779,9 +779,9 @@ is drawn only: the car passes through it.
 
 On the Scrub Loop, in the Test Yard and on the coast road (see
 [the coast road](#the-coast-road-lampare-to-cefalù)) a readout at the top of the screen
-shows the clock, the penalties so far (none on the coast road) and the next station,
+shows the clock, the penalties so far (on the coast road, only resets) and the next station,
 challenge or split. Nothing is timed until you start a run: each place has a start box
-(on the coast road, on the road before its start line at Lampare), and the run begins
+(on the coast road, on the forecourt of the restaurant on the beach at Lampare), and the run begins
 from there, under your name.
 
 **Starting.** Find the chequered flag by the place's start box (below; the gold arrow at
@@ -961,34 +961,62 @@ to the lot's wall.
 
 ### The coast road: Lampare to Cefalù
 
-On the real road (`--scene tusa-cefalu`, or G) there is a timed run along the SS113 from
-the Lampare, the fishing beach below the castle at Castel di Tusa, west to Cefalù: 22.6 km
-with ten splits on the way.
+On the real road (`--scene tusa-cefalu`, or G) there is a timed run from the restaurant on
+the Lampare, the fishing beach below the castle at Castel di Tusa, up the village's
+streets to the SS113, west along it to Cefalù and through the town to Via Vittorio
+Emanuele by the shore: 24.1 km with ten splits on the way.
 
-- **Start**: as on the Scrub Loop. The start box is a square of white lines on the road
-  6 m by 6 m, its far side 12 m before the start line, over the
-  westbound lane (it reaches over the centre line: a lane is narrower than the box), with
-  a START board and the chequered flag beside it off the road and a gold dot on the
-  minimap (within 100 m, the gold arrow at the screen's edge points to it). The scene starts
-  there, and `--at lampare` or the restart key anywhere on the road (Cmd-Y, Ctrl-Y on
-  Windows and Linux, a gamepad's d-pad up) puts the car in it, in the westbound lane.
+- **Start**: as on the Scrub Loop. The start box is a square of white lines, 6 m by 6 m,
+  on the asphalt forecourt in front of the restaurant by the sea, its far side about 12 m
+  before the start line, which crosses Via Cesare Battisti's one-way loop where it leaves
+  the forecourt between two houses, with a START board and the chequered flag beside it
+  and a gold dot on the minimap (within 100 m, the gold arrow at the screen's edge points
+  to it). The scene starts there, and `--at lampare` or the restart key anywhere on the
+  road (Cmd-Y, Ctrl-Y on Windows and Linux, a gamepad's d-pad up) puts the car in the
+  box's middle, facing the line.
   Stop in the box and press the start (**Y**, **d-pad down**, a wheel's **Start run**,
   or **Start the run** in the touch menu): **Who's driving?** asks for the name, and the
-  run is armed. The clock starts as you cross the start line going west, and stops at the
-  finish line in Cefalù. Driving over the line without a start times nothing, and an
-  armed run driven more than 200 m from the box without crossing the line is no longer
-  armed (start again in the box). Before a
-  start the readout shows only within 40 m of the box: how to start, and the course
-  (its length, its splits, the start line). The run is kept under the name you give,
-  the game's one driver's name (also set in the Records tab, below). The restart key
-  puts the car back in the box with the run armed again under the same name.
-- **On the road**: the start line and the finish line are chequered bands across the
-  carriageway under a gate over the road (two grey posts beyond the verges and a banner
-  5 m over the road: green at the start, chequered at the finish); each split is a
+  run is armed. The clock starts as you cross the start line, and stops at the finish
+  line in Cefalù. Driving over the line without a start times nothing, and an armed run
+  driven more than 200 m from the box without crossing the line is no longer armed
+  (start again in the box). Before a start the readout shows only within 40 m of the
+  box: how to start, and the course (its length, its splits, the start line). The run is
+  kept under the name you give, the game's one driver's name (also set in the Records
+  tab, below). The restart key puts the car back in the box with the run armed again
+  under the same name.
+- **The climb**: from the line the run follows the loop the way it runs, up Via Cesare
+  Battisti to the junction under the railway, west along the street above the beach, up
+  Via Turrisi's one-way upper piece and down Via Turrisi to the SS113: about 540 m, at
+  most 18 % steep, then west along the coast road. There are no splits and no cones on the
+  climb; the readout counts the distance from the start line along it.
+- **Into Cefalù**: the finish line crosses Via Vittorio Emanuele, the narrow one-way
+  street along the shore in the old town, between the houses, 45 m north of its corner
+  with Piazza Garibaldi. Two ways lead there from the SS113, and the line counts
+  whichever way you cross it:
+  - **the main road** (the course's own, 940 m): off the SS113 at km 23.18 into Via
+    Gibilmanna, down Viale Mazzini, round Piazza A. Diaz and Piazza Garibaldi and north
+    up Via Vittorio Emanuele to the line. The course's length and the readout's distances
+    are measured this way.
+  - **Via Giovanni Meli** (2.34 km, 1.1 km earlier off the SS113, at km 22.07): down Via
+    Giovanni Meli where the main road bends, Via Prof. Domenico Portera, Via Giudecca,
+    Via Candeloro, Via Veterani and Via Vittorio Emanuele from the north, the last 17 m
+    against the street's one-way, to the line. On this way the readout's distance to the
+    finish is this way's.
+- **In the towns any street will do**: in Castel di Tusa, from the start to where its
+  houses along the coast road end (1.1 km from the start), and in Cefalù, from the fork
+  at Via Giovanni Meli to the finish, you may take any of the town's streets: the run is
+  not called off the route anywhere within 400 m of the course there, no split stands
+  in either town, and no cones close a street that stays in the town.
+- **On the road**: the start line and the finish line are chequered bands painted across
+  the carriageway under a gate over the road (two slim grey posts on the pavements, or
+  just past the verges where there is none, or against a house at the road's edge, and
+  a banner 5 m over the road: green at the
+  start, chequered at the finish); each split is a
   yellow band across the carriageway. The gates are drawn only: a car does not hit them.
   Under 1.5 km from the finish the readout calls it with its distance (`FINISH 900 m`).
 - **Route hints**: while the clock is going, every side road that meets the route on the
-  way (27 of them on this scene, most in Cefalù) has a row of cones across it, about 4 m
+  way out of the towns (17 of them on this scene; in the towns every side road that meets
+  the route stays in its town, so none there) has a row of cones across it, about 4 m
   in from the edge of the main road, across its verges and pavements too, no more than
   1.6 m apart, so the way on is the
   one left open. They are real cones, knocked over like the lot's, and with no penalty:
@@ -1002,45 +1030,52 @@ with ten splits on the way.
   orange when behind. Between splits it shows the next one and how far it is. Under the
   readout's lines, as in the yard and on the loop, `car best` (this car and set-up) and
   `record` (the course's best of every car) with the driver, the car and the day. The
-  finish shows as a line of the readout for 12 s: its time and **RECORD**, **PERSONAL
+  finish shows as a line of the readout for 12 s: its time (with the resets' seconds,
+  and `resets 2 +20 s` when there were any) and **RECORD**, **PERSONAL
   BEST**, **FIRST RECORD**, the difference to this set-up's record, or **NOT A RECORD**
   and why; there is no finish card on the coast road.
 
   | km | split | where the name comes from |
   | --- | --- | --- |
-  | 0.00 | start: Lampare | the beach "Lampare" on the map, the road above its middle |
-  | 1.59 | Camping Lo Scoglio | the scene's campsite |
-  | 3.04 | Galleria Tonnara | the scene's tunnel of that name on the motorway's slip road above the road |
-  | 4.75 | Milianni | the scene's hamlet |
-  | 7.28 | Ponte Pollina | the scene's bridge over the Pollina |
-  | 10.05 | Spiaggia Rais Gerbi | the beach of that name on the map |
-  | 12.65 | Passaggio a livello Santa Maria | the scene's level crossing by the beach "Spiaggia di Santa Maria" |
-  | 14.74 | Bivio Castelbuono | where the "Strada statale di Castelbuono" meets the road (a level crossing beside it) |
-  | 16.97 | Passaggio a livello Sant'Ambrogio | the scene's level crossing below Sant'Ambrogio |
-  | 19.06 | Fiume Carbone | where "Via Fiume Carbone" meets the road |
-  | 21.14 | Contrada San Cosimo | the scene's hamlet |
-  | 22.62 | finish: Cefalù | the scene's town of Cefalù |
+  | 0.00 | start: Lampare | the forecourt of the restaurant on the beach "Lampare" |
+  | 0.54 | (the SS113) | where Via Turrisi meets the coast road; no split |
+  | 2.13 | Camping Lo Scoglio | the scene's campsite |
+  | 3.59 | Galleria Tonnara | the scene's tunnel of that name on the motorway's slip road above the road |
+  | 5.30 | Milianni | the scene's hamlet |
+  | 7.83 | Ponte Pollina | the scene's bridge over the Pollina |
+  | 10.60 | Spiaggia Rais Gerbi | the beach of that name on the map |
+  | 13.20 | Passaggio a livello Santa Maria | the scene's level crossing by the beach "Spiaggia di Santa Maria" |
+  | 15.29 | Bivio Castelbuono | where the "Strada statale di Castelbuono" meets the road (a level crossing beside it) |
+  | 17.52 | Passaggio a livello Sant'Ambrogio | the scene's level crossing below Sant'Ambrogio |
+  | 19.62 | Fiume Carbone | where "Via Fiume Carbone" meets the road |
+  | 21.69 | Contrada San Cosimo | the scene's hamlet |
+  | 22.07 | (Via Giovanni Meli) | the fork: the second way into Cefalù leaves the road; no split from here on |
+  | 23.18 | (Via Gibilmanna) | the main road leaves the SS113 into Cefalù |
+  | 24.13 | finish: Cefalù | Via Vittorio Emanuele in Cefalù's old town, by the shore |
 
-  The splits are about 2 km apart (1.45 to 2.77 km). Other named places were left out
+  The splits are about 2 km apart (1.45 to 2.77 km; 2.44 km from the last to the
+  finish). Other named places were left out
   where they crowd these: Torre Selichente (0.8 km from the tonnara and 1 km from
   Milianni), Finale and the beaches of Costa Turchina, Torre Conca, Ai Pini, Santa Maria
   (its level crossing is the split) and Rocca Palumma. The level crossings carry no name
   in the map: each is called after the named place beside it. The holiday village in the
   map lies west of Cefalù, past the finish, so it is not a split.
-- **The finish may move**: every point of the course is found by its name in the scene
-  when the scene loads (a place, a bridge, a level crossing, a junction, a beach), and the
-  finish is the scene's own Cefalù. A new scene file with more of Cefalù can move the
-  finish or a split; the course then has a new **version**, and the drawer's Records tab
-  shows which version each record belongs to.
+- **The course may move**: every split is found by its name in the scene when the scene
+  loads (a place, a bridge, a level crossing, a junction, a beach), and the start's and
+  the finish's streets by their names in the map. A new scene file can move a split or
+  the ways in; the course then has a new **version**, and the drawer's Records tab shows
+  which version each record belongs to. Scene pack 6 is such a file: the first run on it
+  opens a new list of best times, with no best to beat yet, and every time set before stays
+  in the Records tab under the older course's notes. Nothing is deleted.
 - **Fair runs**: back to the start, a teleport, a new car or a new scene ends the run.
   For the first three the readout says so and why for 30 s (`RUN ENDED: car moved`, with
   `Cmd-Y / D-pad up: back to the start box`); a new scene has no coast readout, and the log says
-  why. R does not: the car is put back on its wheels on the road where it was
-  (in the lane for the way it faces), stopped, and the clock goes on; the time lost is
-  the cost. (A reset that would put it down more than 30 m along the route from where it
-  was, on another leg of a hairpin, ends the run.) Nor does a wrong turn: off
-  the route by more than 60 m the readout says `OFF THE ROUTE` until you are back, and
-  the clock goes on. A run that finishes is a record
+  why. R does not: with the clock going it puts the car back on the course where it was
+  last on it (where it left the road, or the route in a town), in the right-hand lane
+  heading along the run, stopped, and adds **10 s** for each press, paused or not (a
+  `RESET +10 s` pop-up, and `resets 1` beside the clock, which shows the total). Nor does a wrong turn: off
+  the route by more than 60 m outside the towns the readout says `OFF THE ROUTE` until
+  you are back (or R puts you back for 10 s), and the clock goes on. A run that finishes is a record
   only with every split crossed (going round one is no time), without autodrive, with the
   car's setup unchanged all the way from the start line to the finish (changed and put
   back counts as changed), and with the clock not slowed:
@@ -1048,7 +1083,8 @@ with ten splits on the way.
   took more than 2 % or 3 s longer in real time than on the clock is shown but not kept.
   Pausing holds the clock; a replay does not change the run.
 - **Records** are kept by driver and by car: for each course version, driver and car
-  set-up, the best run with its split times, the day, the game's version, the course
+  set-up, the best run with its split times (each with the resets' seconds so far) and
+  its resets (counted in its time), the day, the game's version, the course
   version and the scene file it was driven on. The set-up is what is fitted (engine, tyre
   set, who changes gear on the city car), whether the input aid was on at any time of the
   run, and the road when it is not as the scene has it (`--road-roughness` other than 1,
@@ -1075,7 +1111,8 @@ The game starts at the scene's own start: the west end of the parking lot, the t
 run's start box at Lampare on the coast road, or on another road scene where its file
 says. `--at` picks another place for one run: a position
 (`--at -60,12,90`: x and z in metres, as the notes' `.txt` files give the car's position,
-and a heading in degrees), and on a road scene a distance along the route in metres or a
+and a heading in degrees; on the road scenes the metres changed with scene pack 6, and
+[developing.md](developing.md) says how to convert a place noted before), and on a road scene a distance along the route in metres or a
 town's name (`--at Finale`, `--at castel-di-tusa`, or just the start of the name, `--at
 castel`). In the parking lot the names are the places outside it: `offroad` and the
 training area's pieces (`ramp-20`, ...), `circuit` and the Scrub Loop's stations
@@ -1088,7 +1125,8 @@ and with a build from source: the Busa, the plain
 at the head of Lake Garda (`--scene busa`, or G; on Windows, "Play - Busa, Riva to Arco";
 [real-roads.md](real-roads.md#the-busa-in-the-making) describes it). It starts in
 Viale Giancarlo Maroni in Riva del Garda, by the lake, and has no timed run. `--at` takes
-its towns along the SS45bis (`--at arco`) and positions; the lake road and the roads to
+its towns along the SS45bis (`--at arco`) and positions; the centres of Riva and Arco are
+drivable, every lane of Arco's old town included (a few too tight to get through yet); the lake road and the roads to
 Nago and from Nago to Arco have no kilometre readout.
 
 That place is the start for the rest of the run. Back to the start (Cmd-R) puts the
@@ -1105,9 +1143,7 @@ scene is there only when you ask for it: `--scene world`, or `--globe` or `--bak
 which also add it to the scenes G goes through and to the touch menu for that run. It is
 the real roads again, from baked bricks instead of one scene file: the game reads what is
 round the car as it drives and builds nothing itself, so it should run on older computers.
-Every area baked so far is in it (the Busa, the coast road with Cefalù, Etna); the world's
-Busa has Arco's centre too, every lane of its old town drivable (a few too tight to get
-through yet: [real-roads.md](real-roads.md#the-busa-in-the-making)); `--scene
+Every area baked so far is in it (the Busa, the coast road with Cefalù, Etna); `--scene
 world` starts in the Busa, and a jump from the globe opens the area of the place you
 chose. The bricks are downloaded as you drive and kept on this computer (in
 `scenes/world` of the data folder, 4 GB at most); `--baked-url` names another place to take
@@ -1135,14 +1171,9 @@ these keys under GLOBE (BETA).
 
 ## Village lanes with no exit
 
-Not in the released scenes yet: the scene files of today's scene pack (`scenes-3`) have
-no such signs. They come with the Cefalù town work: in the next scene pack, and now in a
-scene you bake yourself (the region bake `cefalu-town`, see
-[real-roads.md](real-roads.md)).
-
 Some of the village lanes end with no room to turn a car round: less than about 45 m² of
-free paving (a bay 5 m by 9 m) near the end. With the town work there are 11 in Cefalù's
-old town and none in Castel di Tusa. They can still be driven, and you reverse out of
+free paving (a bay 5 m by 9 m) near the end. There are 13 in and round
+Cefalù, none in Castel di Tusa, and 54 in Riva's and Arco's towns. They can still be driven, and you reverse out of
 them. A blue square
 sign with a white upright and a red bar across its top stands at the mouth of each one,
 on the right as you turn in. A lane whose end has room to turn has no sign. Some are
@@ -1222,8 +1253,8 @@ driven street.)
   ground), **SLIDE** (the rear axle slides, above 15 km/h); and **H help** on the PC.
   The usual line of every car fits on one line in a window 1280 pixels wide.
 - Top right: frame rate and physics rate. On a scene read from a file, the scene, the
-  scene pack it belongs to (**pack 5**; **own bake** for a file that is not the release's)
-  and its file format (**format v9**); on the world scene (a beta), where its bricks come
+  scene pack it belongs to (**pack 6**; **own bake** for a file that is not the release's)
+  and its file format (**format v10**); on the world scene (a beta), where its bricks come
   from (**online**, **offline: cached copy** when the network did not answer, **from a
   folder**) and their format. On a road scene also the kilometre along the route and the
   next place.
@@ -1948,10 +1979,7 @@ crowns and no extra hillside crowns; windows without shutters; flat wall tops in
 copings; plain wall faces and bare verges; the distant landscape
 in coarser cells beyond 3 km.
 
-The Cefalù town work brings its own drawing: in the coast road baked from now on (it
-comes with the town in the next scene pack) and its region bakes (`cefalu-town`,
-`tusa-village`, see [real-roads.md](real-roads.md)); today's scene pack (`scenes-3`: `tusa-cefalu` and
-`busa`) looks as described above at every preset. With it, on `low`: buildings and walls
+The road scenes have towns to draw, and rules of their own for it. On `low`: buildings and walls
 drawn to 200 m instead of 350 m, village streets and squares on a 3 m grid (1.5 m beside a
 retaining wall), and a wall's foot reaching down to the lowest drawn ground under both its
 faces and its ends; on every preset, a bare-stone building 10 m or more to its eaves (the
@@ -2008,18 +2036,19 @@ budgets measured on a fast machine, not measured on old hardware**: per frame at
 most 150 mesh draws, 1280x720 shaded pixels without MSAA, no shadow pass and 6 ms of
 main-thread CPU, and triangles with a target of 400 k and a hard limit of 450 k. A
 benchmark run over the target is reported "over target" and still passes; one over the
-limit fails. Counted headlessly along the whole `tusa-cefalu` road (a count that agrees
-with `--bench` within about 1 k where both were run, at Castel di Tusa), `low` stays under the
-target everywhere except at Castel di Tusa (km 26-27), where it draws up to about 350 k on today's
-scene pack (`scenes-3`), 50 k over the target and 30 k under the limit (its streets,
-paving and buildings, and the off-road ground kept close to what the wheels roll on).
-With the Cefalù town work and its lighter `low` drawing (minor roads and tracks drawn
-to 200 m; the next scene pack) Cefalù's old town draws up to about 374 k. The limit is an
+limit fails. Counted headlessly along the main road of each road scene, both ways (a count that agrees
+with `--bench` within about 1 k where both were run, at Castel di Tusa), `low` keeps to the
+limit on the scenes of pack 6 except on four short stretches: three by Cefalù (30 m, 10 m and
+one point; at worst 460 k) and 4 m of the Busa's (464 k). They are accepted until the precise
+ground is drawn round the car alone. The towns' side streets are counted but not held to the
+limit: about one view in nine on the coast road's and one in 27 on the Busa's is over it, at
+worst 630 k in Cefalù. The limit is an
 assumption, not a measurement: on a ten-year-old two-core Intel processor's integrated
 graphics, release 0.3.0's `low` ran at about 17 fps and the same processor with a discrete
 card at 124 fps, the same triangles in both, so on such chips the pixels, not the triangle
 count, decide the frame rate; the limit is revisited when `low` holds 60 fps there. `low_quality_budget` checks the
-triangles and draws headlessly along the whole road, both ways. If you have such a machine,
+triangles and draws headlessly along the coast road, `low_quality_budget_busa` the triangles
+along the Busa's. If you have such a machine,
 `7m --bench` on it and an issue with the printed report would help.
 
 The renderer needs what Bevy needs on Vulkan 1.1, Metal or DX12-class GPUs; the game

@@ -226,8 +226,7 @@ pub fn place_names(id: SceneId) -> Result<Vec<String>, String> {
 ///   (`road_view::edge_pull`).
 ///
 /// Read from the scene file: the drawing rules the baker wrote (`Scene::drawing`, format
-/// v9, from the scene's spec), so the coast road with the town and its region bakes are
-/// drawn with this look, and the Busa (whose spec keeps the drawing of before) and a file of
+/// v9, from the scene's spec), so every scene baked today is drawn with this look, and a file of
 /// format v8 or older (scene pack 3) as before it, whatever the game's version. (Before format v9 this was keyed on
 /// the scene's name, `cefalu-town`: nothing else told pack 3 from a bake with the town.)
 pub(crate) fn town_look(scene: &Scene) -> bool {

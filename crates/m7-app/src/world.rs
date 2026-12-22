@@ -623,8 +623,10 @@ pub fn cone_rise(fade: f32, along: f32) -> f32 {
 
 /// The HUD's gold (`hud`: the gear, the notes), for the start markers.
 const GOLD: [f32; 3] = [1.0, 0.85, 0.2];
-/// The board's face: the same gold, brighter (drawn unlit).
-const GOLD_BOARD: [f32; 4] = [1.3, 0.98, 0.0, 1.0];
+/// The board's face: a painted gold, lit by the sun, the sky and the night as the
+/// scene round it is (a drawing choice: a saturated yellow paint, 0.95 of white at most,
+/// so it reads from afar by day and darkens with the scene at night).
+const GOLD_BOARD: [f32; 4] = [0.95, 0.7, 0.04, 1.0];
 
 // The start flag: a chequered flag on a tall pole beside each start board, seen over the
 // lot's walls and the parked cars from across the lot. Every size is a drawing choice.
@@ -1880,15 +1882,14 @@ pub(crate) fn spawn_start_mark(
                 at,
             },
             Mesh3d(meshes.add(start_board_mesh())),
-            // (Unlit: the board keeps the HUD's gold whichever way the sun stands.)
+            // (A painted sign: lit as the scene round it, its shadows on it.)
             MeshMaterial3d(materials.add(StandardMaterial {
                 base_color: Color::WHITE,
-                unlit: true,
+                perceptual_roughness: 0.6,
                 ..default()
             })),
             Transform::from_translation(render(at)).with_rotation(Quat::from_rotation_y(turn)),
             Visibility::Hidden,
-            bevy::light::NotShadowReceiver,
         ));
     }
 }

@@ -1125,6 +1125,8 @@ pub struct SceneTerrain {
     roads: Vec<RoadRt>,
     patches: Vec<PatchRt>,
     islands: Vec<IslandRt>,
+    /// Each road's own number and its whole road's ends (`piece`).
+    pieces: Vec<crate::format::RoadPiece>,
     /// Zebra crossings (painted bars on the asphalt).
     zebras: Vec<ZebraRt>,
     /// Per road, per sample: a junction section (`junction_sections`), made on first use.
@@ -1285,6 +1287,9 @@ impl SceneTerrain {
         // (a road and the track side by side on the coast each keep their own level).
         let rail = crate::bake::index::SegIndex::new(scene.railway.iter().map(|l| l.pts.iter().map(|p| [p[0], p[2]]).collect()).collect(), 16.0);
         let portals: Vec<[f64; 2]> = scene.scenery.iter().filter(|sc| sc.kind == crate::format::scenery::PORTAL && !sc.pts.is_empty()).map(|sc| [sc.pts[0][0], sc.pts[0][2]]).collect();
+        // (each road's own number and the whole road's ends: a part's as its file has them, a
+        // whole scene's worked out here, the same numbers)
+        let pieces = if scene.world.roads.len() == scene.roads.len() { scene.world.roads.clone() } else { crate::world::whole_pieces(scene) };
         for (ri, r) in scene.roads.iter().enumerate() {
             let ss = &r.samples;
             let segs: Vec<Seg> = ss
@@ -1295,12 +1300,11 @@ impl SceneTerrain {
                 .collect();
             let street = r.kind == RoadKind::Street;
             let form = |s: &RoadSample, k: usize| s.hw[k] + s.verge.max(s.kerb[k]);
-            // (a world tile's road is a piece of a whole road: its widest formation and its
-            // first section's length are the whole road's, `format::RoadPiece`, so the piece
-            // gets the same surface)
-            let piece = scene.world.roads.get(ri);
-            let reach = piece.map_or_else(|| ss.iter().map(|s| form(s, 0).max(form(s, 1))).fold(0.0, f64::max), |p| p.half) + if street { STREET_BLEND } else { BLEND1 };
-            let mut lim = inner_limits(ss, piece.map(|p| p.ds0));
+            // (a part's road is a piece of a whole road: its widest formation and its first
+            // section's length are the whole road's, `format::RoadPiece`, so the piece gets
+            // the same surface)
+            let reach = pieces[ri].half + if street { STREET_BLEND } else { BLEND1 };
+            let mut lim = inner_limits(ss, pieces[ri].ds0);
             let mut hold = vec![[false; 2]; ss.len()];
             if !street && !scene.railway.is_empty() {
                 let mut cap = vec![[f64::INFINITY; 2]; ss.len()];
@@ -1381,7 +1385,7 @@ impl SceneTerrain {
                 let in_gap = |q: &RoadSample| gaps.iter().any(|g| q.s > g.s[0] - 1.0 && q.s < g.s[1] + 1.0);
                 wall_weights(ss, &|i| ss[i].flags & flags::CLOSED == 0 && !in_gap(&ss[i]))
             };
-            let len = piece.map_or(ss[ss.len() - 1].s - ss[0].s, |p| p.s1 - p.s0);
+            let len = pieces[ri].s1 - pieces[ri].s0;
             roads.push(RoadRt { lim, hold, wallw, samples: ss.clone(), segs, group_ends: vec![None; gaps.len()], grouped: Vec::new(), gaps, gap_end, reach, street, len });
         }
         let islands: Vec<IslandRt> = scene.islands.iter().filter(|i| i.pts.len() >= 3).map(island_rt).collect();
@@ -1583,17 +1587,11 @@ impl SceneTerrain {
                 }
             }
         }
-        // (a piece of a world tile is rough as its whole road: seeded by the whole road's
-        // index, tabulated over its whole stations)
-        let spans: Vec<(u64, f64, f64, f64)> = roads
-            .iter()
-            .enumerate()
-            .map(|(i, r)| match scene.world.roads.get(i) {
-                Some(p) => (p.id as u64, p.s0, p.s1, p.half),
-                None => (i as u64, r.samples[0].s, r.samples[r.samples.len() - 1].s, r.samples.iter().map(|s| (s.hw[0] + s.verge.max(s.kerb[0])).max(s.hw[1] + s.verge.max(s.kerb[1]))).fold(0.0, f64::max)),
-            })
-            .collect();
+        // (a road is rough by its own number, tabulated over the whole road's stations: a
+        // piece of it is rough as the whole)
+        let spans: Vec<(u64, f64, f64, f64)> = pieces.iter().map(|p| (p.id as u64, p.s0, p.s1, p.half)).collect();
         let mut t = SceneTerrain {
+            pieces,
             xings: Vec::new(),
             grid: scene.grid.clone(),
             cover: scene.cover.clone(),
@@ -1902,6 +1900,17 @@ impl SceneTerrain {
     }
     pub fn samples(&self, road: usize) -> &[RoadSample] {
         &self.roads[road].samples
+    }
+    /// Road `road` as a piece of its whole road: the whole road's own number
+    /// (`world::road_keys`, the seed of its looks and its roughness), its stations and the
+    /// number of this piece's first sample along it. The same road says the same in a whole
+    /// scene and in every scene brick, so what is drawn along it by these is the same too.
+    pub fn piece(&self, road: usize) -> &crate::format::RoadPiece {
+        &self.pieces[road]
+    }
+    /// The number along the whole road of sample `i` of road `road` (`piece`).
+    pub fn sample_no(&self, road: usize, i: usize) -> usize {
+        self.pieces[road].first as usize + i
     }
     pub fn road_length(&self, road: usize) -> f64 {
         let s = &self.roads[road].samples;
@@ -3699,7 +3708,7 @@ fn island_rt(i: &Island) -> IslandRt {
 /// Per section and side, how far from the centre line the embankment may reach: 0.85 of
 /// the radius on the inside of curves (the smallest within 30 m either side), unlimited
 /// outside.
-fn inner_limits(ss: &[RoadSample], ds0: Option<f64>) -> Vec<[f64; 2]> {
+fn inner_limits(ss: &[RoadSample], ds0: f64) -> Vec<[f64; 2]> {
     let n = ss.len();
     let kappa: Vec<f64> = (0..n)
         .map(|i| {
@@ -3718,12 +3727,7 @@ fn inner_limits(ss: &[RoadSample], ds0: Option<f64>) -> Vec<[f64; 2]> {
             1e9
         }
     };
-    let ds = match ds0 {
-        Some(d) => d.max(1e-9),
-        None if n > 1 => (ss[1].s - ss[0].s).max(1e-9),
-        None => 1.0,
-    };
-    let w = (30.0 / ds).ceil() as usize;
+    let w = (30.0 / ds0.max(1e-9)).ceil() as usize;
     (0..n)
         .map(|i| {
             let r = i.saturating_sub(w)..(i + w + 1).min(n);

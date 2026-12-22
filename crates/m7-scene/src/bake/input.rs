@@ -383,6 +383,25 @@ impl Dem {
     }
 }
 
+/// `d` grown to start at whole multiples of `a` [m] in x and z (its nodes lie at whole
+/// multiples of its cell, as a world frame's do: `read_lidar`), the nodes added holding no
+/// data. In a world frame every area's grids then lay their nodes and their tiles on the
+/// same places of the level-5 cell's frame (`world::GRID_ANCHOR`).
+pub fn anchored(d: &Dem, a: f64) -> Result<Dem, String> {
+    let whole = |v: f64| (v / d.cell).round() * d.cell == v;
+    if !whole(d.x0) || !whole(d.z0) || (a / d.cell).fract() != 0.0 {
+        return Err(format!("terrain: a grid at ({}, {}) every {} m is not on the frame's nodes", d.x0, d.z0, d.cell));
+    }
+    let (x0, z0) = ((d.x0 / a).floor() * a, (d.z0 / a).floor() * a);
+    let (di, dk) = (((d.x0 - x0) / d.cell).round() as usize, ((d.z0 - z0) / d.cell).round() as usize);
+    let (nx, nz) = (d.nx + di, d.nz + dk);
+    let mut h = vec![f64::NAN; nx * nz];
+    for k in 0..d.nz {
+        h[(k + dk) * nx + di..(k + dk) * nx + di + d.nx].copy_from_slice(&d.h[k * d.nx..(k + 1) * d.nx]);
+    }
+    Ok(Dem { x0, z0, cell: d.cell, nx, nz, h })
+}
+
 /// The window's grid: pixel centres every `m.cell` metres inside the bbox, row 0 at the
 /// north edge (local z grows southwards).
 fn window_grid(frame: &LocalFrame, m: &Manifest) -> (f64, f64, usize, usize) {
