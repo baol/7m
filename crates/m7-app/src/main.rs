@@ -141,6 +141,7 @@ mod selftest;
 mod shaping;
 mod solar;
 mod sim;
+mod setts_view;
 mod sim_car;
 mod sky;
 mod sky_clock;

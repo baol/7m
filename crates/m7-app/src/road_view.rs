@@ -27,10 +27,6 @@ pub(crate) const SKIRT: [f32; 4] = [0.42, 0.36, 0.28, 1.0];
 /// in `SKIRT`'s dark brown it read as a gap between the verge and the grass).
 const FORMATION_SKIRT: [f32; 4] = [0.56, 0.50, 0.40, 1.0];
 pub(crate) const PAINT: [f32; 4] = [0.95, 0.95, 0.92, 1.0];
-/// Stone setts and pavement slabs.
-pub(crate) const STONE: [f32; 4] = [0.47, 0.46, 0.43, 1.0];
-/// The pale limestone strips framing the cobble panels of the old streets.
-pub(crate) const LIMESTONE: [f32; 4] = [0.76, 0.73, 0.65, 1.0];
 pub(crate) const PAVEMENT: [f32; 4] = [0.66, 0.64, 0.60, 1.0];
 const RAIL: [f32; 4] = [0.72, 0.74, 0.77, 1.0];
 const POST: [f32; 4] = [0.45, 0.47, 0.50, 1.0];
@@ -47,6 +43,10 @@ const SURF: [f32; 4] = [0.93, 0.95, 0.93, 1.0];
 const WATER_FADE: f32 = 4.0;
 /// Layer (and draw group, alpha-blended over the sea plane) of the shallow-water band.
 pub(crate) const LAYER_WATER: u8 = 12;
+/// Layer (and draw group) of the triangles laid in setts: stone streets, the junction
+/// pieces that are theirs and the squares paved in setts, drawn with the setts' pattern
+/// (`setts_view`). The same triangles the plain paving had; they cast no shadow.
+pub(crate) const LAYER_SETTS: u8 = 20;
 
 /// Colour and opacity of the shallow-water layer over a seabed `depth` m down (negative:
 /// on land, where the waterline crosses the triangle): a thin white surf line at the
@@ -312,7 +312,7 @@ impl Tiles {
         }
         let r = self.keep.expect("split mode has a square");
         if x < r[0] || x >= r[1] || z < r[2] || z >= r[3] {
-            if self.sink.pos.len() > 30_000 {
+            if self.sink.pos.len() > 30_000 || self.sink.setts.is_some() {
                 self.sink = MeshBuilder::new();
             }
             return &mut self.sink;
@@ -371,7 +371,7 @@ impl Tiles {
             })
             .contains(&layer)
         {
-            if self.sink.pos.len() > 30_000 {
+            if self.sink.pos.len() > 30_000 || self.sink.setts.is_some() {
                 self.sink = MeshBuilder::new();
             }
             return &mut self.sink;
@@ -379,7 +379,7 @@ impl Tiles {
         let k = match self.keep {
             Some(r) => {
                 if x < r[0] || x >= r[1] || z < r[2] || z >= r[3] {
-                    if self.sink.pos.len() > 30_000 {
+                    if self.sink.pos.len() > 30_000 || self.sink.setts.is_some() {
                         self.sink = MeshBuilder::new();
                     }
                     return &mut self.sink;
@@ -413,7 +413,29 @@ impl Tiles {
         })
     }
 
-    pub(crate) fn into_layers(self) -> impl Iterator<Item = ((i32, i32, u8), MeshBuilder)> {
+    /// Places the triangles laid in setts on their paving (`setts_view::place`): once the
+    /// chunk's meshes are built, before they are taken (`into_layers`).
+    pub(crate) fn lay_setts(&mut self, t: &SceneTerrain) {
+        for b in self.map.values_mut() {
+            if let Some(s) = &mut b.setts {
+                crate::setts_view::place(Some(t), s);
+            }
+        }
+    }
+
+    /// The layers' meshes by cell. The triangles laid in setts, met in whichever layer
+    /// (`MeshBuilder::tri`), are one layer of their cell, `LAYER_SETTS`; any not placed
+    /// yet (`lay_setts`) are placed by the scene's metres.
+    pub(crate) fn into_layers(mut self) -> impl Iterator<Item = ((i32, i32, u8), MeshBuilder)> {
+        let setts: Vec<((i32, i32, u8), Box<MeshBuilder>)> = self.map.iter_mut().filter_map(|(k, b)| b.setts.take().map(|s| ((k.0, k.1, LAYER_SETTS), s))).collect();
+        for (k, mut s) in setts {
+            crate::setts_view::place(None, &mut s);
+            let b = self.map.entry(k).or_insert_with(MeshBuilder::new);
+            b.pos.extend(s.pos);
+            b.nor.extend(s.nor);
+            b.col.extend(s.col);
+            b.uv.extend(s.uv);
+        }
         self.map.into_iter()
     }
 }
@@ -1204,6 +1226,7 @@ pub(crate) fn chunk_tiles(road: &RoadScene, sh: &Shared, key: (i32, i32), mut ti
     crate::scenery_view::spawn_scenery(&mut tiles, scene, t, &|x, z| ground.below(t, sh, x, z));
     crate::parking::draw(&mut tiles, road);
     crate::course_view::draw(&mut tiles, road);
+    tiles.lay_setts(t);
     tiles
 }
 
@@ -3317,8 +3340,7 @@ fn gap_at(t: &SceneTerrain, ri: usize, s: f64) -> Option<&m7_scene::terrain::Gap
 }
 
 /// `low`: two samples per section from sample `i` of road `ri` where nothing changes across
-/// the middle one, else one. A stone street's pairs start at the whole road's even samples,
-/// so its bands stay in step (`stone_bands`).
+/// the middle one, else one.
 fn low_step(t: &SceneTerrain, ri: usize, i: usize) -> usize {
     let ss = t.samples(ri);
     if i + 2 < ss.len()
@@ -3328,7 +3350,6 @@ fn low_step(t: &SceneTerrain, ri: usize, i: usize) -> usize {
         && gap_at(t, ri, ss[i + 1].s).is_none()
         && gap_at(t, ri, ss[i + 2].s).is_none()
         && ss[i + 1].surf == ss[i].surf
-        && (ss[i].surf != m7_scene::format::surf::STONE || t.sample_no(ri, i).is_multiple_of(2))
     {
         2
     } else {
@@ -3340,13 +3361,6 @@ fn low_step(t: &SceneTerrain, ri: usize, i: usize) -> usize {
 /// the floor in a tunnel, the surface elsewhere (with roughness and junction blending).
 fn road_y(t: &SceneTerrain, ri: usize, s: f64, d: f64, x: f64, z: f64) -> f64 {
     t.level_height_bare(x, z, t.design_y(ri, s, d) + 0.3)
-}
-
-/// The pale cross bands of a stone street, in the whole road's samples (1 m apart): one
-/// every so many, so many wide. On `low`, whose ribbons join two samples (`low_step`), both
-/// are doubled.
-pub(crate) fn stone_bands() -> (usize, usize) {
-    if low_geometry() { (6, 2) } else { (3, 1) }
 }
 
 /// Road surface (asphalt and verges) of road `ri` as 1 m ruled quads with exact heights,
@@ -3568,10 +3582,8 @@ fn road_mesh(
                         m7_scene::terrain::Surface::Asphalt | m7_scene::terrain::Surface::Paint
                     ));
             let asphalt_c = match a.surf {
-                // (the old streets: grey river-cobble panels between pale limestone cross
-                // bands, one every 3 m)
-                m7_scene::format::surf::STONE if t.sample_no(ri, i) % stone_bands().0 < stone_bands().1 => shade(LIMESTONE, 0.95 + 0.08 * jit),
-                m7_scene::format::surf::STONE => shade(STONE, 0.94 + 0.12 * jit),
+                // (the old streets: setts laid in fans, `setts_view`)
+                m7_scene::format::surf::STONE => crate::setts_view::LAID,
                 m7_scene::format::surf::GRAVEL => shade(GRAVEL, 0.93 + 0.14 * jit),
                 _ => shade(ASPHALT, (0.97 + 0.06 * jit) * lay as f32),
             };

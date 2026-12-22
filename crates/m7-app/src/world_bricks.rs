@@ -2262,7 +2262,7 @@ mod tests {
             };
             let near = |c: [u8; 4]| {
                 let of = |k: [f32; 4]| (0..3).map(|j| (k[j] * 255.0 - c[j] as f32).powi(2)).sum::<f32>();
-                [("asphalt", road_view::ASPHALT), ("stone", road_view::STONE), ("pale band", road_view::LIMESTONE), ("verge", road_view::VERGE)].into_iter().min_by(|a, b| of(a.1).total_cmp(&of(b.1))).unwrap().0
+                [("asphalt", road_view::ASPHALT), ("stone", crate::setts_view::PLAIN), ("verge", road_view::VERGE)].into_iter().min_by(|a, b| of(a.1).total_cmp(&of(b.1))).unwrap().0
             };
             let (every, wide) = if low { (6, 2) } else { (3, 1) };
             let (mut wrong, mut seen, mut looked) = (Vec::new(), BTreeMap::new(), 0);
