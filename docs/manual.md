@@ -1039,7 +1039,7 @@ Emanuele by the shore: 24.1 km with ten splits on the way.
   | --- | --- | --- |
   | 0.00 | start: Lampare | the forecourt of the restaurant on the beach "Lampare" |
   | 0.54 | (the SS113) | where Via Turrisi meets the coast road; no split |
-  | 2.14 | Camping Lo Scoglio | the scene's campsite |
+  | 2.13 | Camping Lo Scoglio | the scene's campsite |
   | 3.59 | Galleria Tonnara | the scene's tunnel of that name on the motorway's slip road above the road |
   | 5.30 | Milianni | the scene's hamlet |
   | 7.83 | Ponte Pollina | the scene's bridge over the Pollina |
@@ -1047,11 +1047,11 @@ Emanuele by the shore: 24.1 km with ten splits on the way.
   | 13.20 | Passaggio a livello Santa Maria | the scene's level crossing by the beach "Spiaggia di Santa Maria" |
   | 15.29 | Bivio Castelbuono | where the "Strada statale di Castelbuono" meets the road (a level crossing beside it) |
   | 17.52 | Passaggio a livello Sant'Ambrogio | the scene's level crossing below Sant'Ambrogio |
-  | 19.61 | Fiume Carbone | where "Via Fiume Carbone" meets the road |
+  | 19.62 | Fiume Carbone | where "Via Fiume Carbone" meets the road |
   | 21.69 | Contrada San Cosimo | the scene's hamlet |
   | 22.07 | (Via Giovanni Meli) | the fork: the second way into Cefalù leaves the road; no split from here on |
   | 23.18 | (Via Gibilmanna) | the main road leaves the SS113 into Cefalù |
-  | 24.12 | finish: Cefalù | Via Vittorio Emanuele in Cefalù's old town, by the shore |
+  | 24.13 | finish: Cefalù | Via Vittorio Emanuele in Cefalù's old town, by the shore |
 
   The splits are about 2 km apart (1.45 to 2.77 km; 2.44 km from the last to the
   finish). Other named places were left out
