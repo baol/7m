@@ -24,7 +24,7 @@
   Cefalù had a block of asphalt 4 m by 3 m past the ends of Via Mandralisca and Corso
   Ruggero, and Castel di Tusa's station yard had some too, drawn and felt.
 - In the world scene, the earth behind terrace walls and some kerbs are no longer missing
-  along the lines where two scene bricks meet (the car stood on air there).
+  near the lines where two scene bricks meet (the car stood on air there).
 - A stone street keeps its paving where it meets other streets: the surface of a junction
   is drawn as the tyres feel it, so the old streets of Castel di Tusa and Cefalù show their
   setts and pale cross bands from end to end, where they turned to asphalt at each junction.

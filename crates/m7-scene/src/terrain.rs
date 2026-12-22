@@ -3520,9 +3520,11 @@ impl SceneTerrain {
     }
 
     /// Whether (x, z) on patch `pi` lies on a square paved in setts (`paint::SETTS`) and off
-    /// every street's asphalt (by `SQUARE_EDGE`, as the junction surface draws it). A street
-    /// ends where it ends: its lane carried on past its last point takes nothing from the
-    /// square.
+    /// every street's asphalt (by `SQUARE_EDGE`). A street takes nothing from the square where
+    /// it has no asphalt of its own (`Hit::beyond`): past its last point, and under or over
+    /// its bridge or tunnel. The junction surface draws a square in setts by this answer; a
+    /// pale one (`paint::SQUARE`, `PAVEMENT`) still has the street's asphalt drawn on past the
+    /// street's end, and is felt as asphalt all over.
     fn on_setts(&self, pi: usize, x: f64, z: f64, hits: &[Option<Hit>; MAX_HITS]) -> bool {
         let setts = &self.patches[pi].setts;
         !setts.is_empty()

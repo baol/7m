@@ -1540,9 +1540,10 @@ fn station_yard_setts_are_stone() {
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Why {
     /// Paving no street covers is asphalt whatever the streets round it are
-    /// (`SceneTerrain::surface`'s last answer in a junction patch).
+    /// (`SceneTerrain::surface`'s last answer in a junction patch), and that alone.
     Fill,
-    /// A street the map gives no surface, baked as asphalt (`UNTAGGED_BETWEEN_STONE`).
+    /// A street the map gives no surface, baked as asphalt (`UNTAGGED_BETWEEN_STONE`); the
+    /// row's figure holds the `Fill` round it as well.
     Untagged,
 }
 
@@ -1552,8 +1553,8 @@ struct StoneJunction {
     name: &'static str,
     /// Its place, metres of the scene.
     at: [f64; 2],
-    /// The most asphalt in it: what it has in scene pack 6 [m2].
-    most: f64,
+    /// The asphalt in it in scene pack 6, on the test's grid [m2].
+    m2: f64,
     why: Why,
 }
 
@@ -1563,72 +1564,74 @@ struct StoneJunction {
 const UNTAGGED_BETWEEN_STONE: [u64; 3] = [251_048_021, 54_893_728, 71_747_854];
 
 /// The junctions of stone streets with asphalt in them in scene pack 6 (2026-12-22). The list
-/// only shrinks: `stone_junctions_are_stone` fails when one of them has no asphalt left, when
-/// one has more than its figure, and on any junction that is not here.
+/// only shrinks: `stone_junctions_are_stone` fails when one of them has no asphalt left (its row
+/// goes), when one has less than its figure (the figure is lowered) or more, and on any
+/// junction that is not here. A street is named as its ribbon is; one ribbon can be made of
+/// several of the map's ways.
 const STONE_JUNCTIONS: &[StoneJunction] = &[
-    StoneJunction { scene: SceneId::TusaCefalu, name: "Via Medici / Via Turrisi", at: [-68_721.1, -36_437.8], most: 0.75, why: Why::Fill },
-    StoneJunction { scene: SceneId::TusaCefalu, name: "Via Medici / Via Turrisi", at: [-68_709.4, -36_482.3], most: 0.75, why: Why::Fill },
-    StoneJunction { scene: SceneId::TusaCefalu, name: "Via Tusa / service street", at: [-68_740.4, -36_412.9], most: 5.75, why: Why::Fill },
-    StoneJunction { scene: SceneId::TusaCefalu, name: "Via Medici / Via Turrisi / service street", at: [-68_701.9, -36_465.6], most: 0.75, why: Why::Fill },
-    StoneJunction { scene: SceneId::TusaCefalu, name: "Via Littorio / service street", at: [-68_650.2, -36_437.6], most: 0.25, why: Why::Fill },
-    StoneJunction { scene: SceneId::TusaCefalu, name: "Via Alesa / Via Littorio / Via Messina", at: [-68_667.2, -36_416.5], most: 2.0, why: Why::Fill },
-    StoneJunction { scene: SceneId::TusaCefalu, name: "Via Cesare Battisti", at: [-68_607.1, -36_508.1], most: 2.0, why: Why::Fill },
-    StoneJunction { scene: SceneId::TusaCefalu, name: "Piazza Giuseppe Garibaldi / Via Bagni Cicerone", at: [-88_880.8, -39_816.6], most: 1.0, why: Why::Fill },
-    StoneJunction { scene: SceneId::TusaCefalu, name: "Piazza Giuseppe Garibaldi / service street", at: [-88_807.7, -39_776.2], most: 2.0, why: Why::Fill },
-    StoneJunction { scene: SceneId::TusaCefalu, name: "Corso Ruggero / Via Carbonari / Vicolo Saraceni", at: [-88_718.0, -39_743.6], most: 33.5, why: Why::Untagged },
-    StoneJunction { scene: SceneId::TusaCefalu, name: "Piazza Giuseppe Garibaldi / Via Carbonari", at: [-88_795.7, -39_763.8], most: 5.25, why: Why::Fill },
-    StoneJunction { scene: SceneId::TusaCefalu, name: "Salita Saraceni / Via Costa / Vicolo Saraceni", at: [-88_689.6, -39_736.7], most: 28.5, why: Why::Untagged },
-    StoneJunction { scene: SceneId::TusaCefalu, name: "Piazza Giuseppe Garibaldi / Via Vittorio Emanuele", at: [-88_865.8, -39_812.5], most: 0.75, why: Why::Fill },
-    StoneJunction { scene: SceneId::TusaCefalu, name: "Via Bagni Cicerone / Via Nicola Botta / Via Vittorio Emanuele", at: [-88_863.7, -39_873.3], most: 3.0, why: Why::Fill },
-    StoneJunction { scene: SceneId::TusaCefalu, name: "Via Costa / Via Madonna degli Angeli / Via Passafiume", at: [-88_668.1, -39_936.9], most: 34.0, why: Why::Untagged },
-    StoneJunction { scene: SceneId::TusaCefalu, name: "Corso Ruggero / Via Mandralisca", at: [-88_684.5, -40_006.1], most: 5.5, why: Why::Fill },
-    StoneJunction { scene: SceneId::TusaCefalu, name: "Corso Ruggero / Via Giovanni Amendola", at: [-88_709.2, -39_824.9], most: 0.5, why: Why::Fill },
-    StoneJunction { scene: SceneId::TusaCefalu, name: "Piazza Giuseppe Garibaldi / Via Giovanni Amendola", at: [-88_844.0, -39_802.6], most: 3.5, why: Why::Fill },
-    StoneJunction { scene: SceneId::TusaCefalu, name: "Via Gioeni / Via Vittorio Emanuele", at: [-88_863.3, -39_904.9], most: 2.75, why: Why::Fill },
-    StoneJunction { scene: SceneId::TusaCefalu, name: "Corso Ruggero / Via Gioeni / Via Madonna degli Angeli", at: [-88_696.1, -39_930.0], most: 7.0, why: Why::Fill },
-    StoneJunction { scene: SceneId::TusaCefalu, name: "Corso Ruggero / Via Vanni", at: [-88_705.8, -39_853.9], most: 28.0, why: Why::Untagged },
-    StoneJunction { scene: SceneId::TusaCefalu, name: "Via Bagni Cicerone / Via Vanni / Via Vittorio Emanuele", at: [-88_864.9, -39_838.4], most: 30.25, why: Why::Untagged },
-    StoneJunction { scene: SceneId::TusaCefalu, name: "Corso Ruggero / Via Nicola Botta", at: [-88_701.5, -39_890.3], most: 2.5, why: Why::Fill },
-    StoneJunction { scene: SceneId::TusaCefalu, name: "Corso Ruggero / Via 25 Novembre 1856", at: [-88_689.8, -39_965.9], most: 5.5, why: Why::Fill },
-    StoneJunction { scene: SceneId::TusaCefalu, name: "Via 25 Novembre 1856 / Via Vittorio Emanuele", at: [-88_865.1, -39_937.9], most: 2.0, why: Why::Fill },
-    StoneJunction { scene: SceneId::TusaCefalu, name: "Via Carlo Ortolani di Bordonaro / Via Veterani / Via Vittorio Emanuele", at: [-88_868.6, -40_041.9], most: 0.75, why: Why::Fill },
-    StoneJunction { scene: SceneId::TusaCefalu, name: "Via Passafiume / service street", at: [-88_634.0, -39_959.4], most: 61.25, why: Why::Untagged },
-    StoneJunction { scene: SceneId::TusaCefalu, name: "Via Mandralisca / Via Vittorio Emanuele", at: [-88_867.2, -39_980.9], most: 2.25, why: Why::Fill },
-    StoneJunction { scene: SceneId::TusaCefalu, name: "Corso Ruggero / Via Carlo Ortolani di Bordonaro / Via Porpora", at: [-88_672.5, -40_133.1], most: 3.5, why: Why::Fill },
-    StoneJunction { scene: SceneId::TusaCefalu, name: "Corso Ruggero / Via Candeloro / Via Veterani", at: [-88_674.5, -40_092.6], most: 5.75, why: Why::Fill },
-    StoneJunction { scene: SceneId::TusaCefalu, name: "Via Auria / Via Candeloro", at: [-88_636.4, -40_098.3], most: 0.75, why: Why::Fill },
-    StoneJunction { scene: SceneId::TusaCefalu, name: "Via Auria / Via Porpora", at: [-88_635.5, -40_123.3], most: 2.5, why: Why::Fill },
-    StoneJunction { scene: SceneId::TusaCefalu, name: "Via Candeloro / Via Porpora", at: [-88_577.9, -40_111.5], most: 0.25, why: Why::Fill },
-    StoneJunction { scene: SceneId::Busa, name: "service street", at: [97_795.7, -9_261.9], most: 0.25, why: Why::Fill },
-    StoneJunction { scene: SceneId::Busa, name: "Piazza Marchetti / Via Giovanni Segantini", at: [101_549.8, -13_347.9], most: 0.25, why: Why::Fill },
-    StoneJunction { scene: SceneId::Busa, name: "Via Giovanni Segantini", at: [101_655.5, -13_458.4], most: 1.0, why: Why::Fill },
-    StoneJunction { scene: SceneId::Busa, name: "Piazza San Giuseppe / Via Giovanni Segantini", at: [101_631.4, -13_448.1], most: 1.0, why: Why::Fill },
-    StoneJunction { scene: SceneId::Busa, name: "Via Giovanni Segantini / Vicolo delle Ere", at: [101_641.3, -13_454.9], most: 1.0, why: Why::Fill },
-    StoneJunction { scene: SceneId::Busa, name: "Piazza Marchetti / Piazzale Giovanni Segantini / Via Giovanni Segantini", at: [101_382.1, -13_227.2], most: 2.5, why: Why::Fill },
-    StoneJunction { scene: SceneId::Busa, name: "Via G. Bettinazzi / Vicolo degli Orti", at: [101_533.6, -13_366.4], most: 0.25, why: Why::Fill },
-    StoneJunction { scene: SceneId::Busa, name: "Via Giovanni Segantini / Via al Castello", at: [101_406.1, -13_310.1], most: 0.25, why: Why::Fill },
-    StoneJunction { scene: SceneId::Busa, name: "Via Stranfora / Via del Dosso / Vicolo scale", at: [101_258.5, -13_388.1], most: 0.25, why: Why::Fill },
-    StoneJunction { scene: SceneId::Busa, name: "Via del Dosso / Vicolo Stretto", at: [101_350.5, -13_346.8], most: 0.25, why: Why::Fill },
-    StoneJunction { scene: SceneId::Busa, name: "Piazza Delle Canoniche / Piazza III Novembre", at: [101_368.4, -13_287.1], most: 2.5, why: Why::Fill },
-    StoneJunction { scene: SceneId::Busa, name: "Piazza III Novembre / Via Monte Santo / Via San Bernardino / Via Vergolano", at: [101_191.9, -13_350.4], most: 15.75, why: Why::Fill },
-    StoneJunction { scene: SceneId::Busa, name: "Piazza III Novembre / Via del Dosso", at: [101_363.0, -13_315.6], most: 1.25, why: Why::Fill },
-    StoneJunction { scene: SceneId::Busa, name: "Piazza Marchetti / Via Bruno Galas / Via Foro Boario / Via Sant'Anna", at: [101_408.8, -13_222.1], most: 8.5, why: Why::Fill },
-    StoneJunction { scene: SceneId::Busa, name: "Piazza Marchetti / Piazzale Giovanni Segantini / Via Giovanni Segantini", at: [101_384.0, -13_235.4], most: 0.25, why: Why::Fill },
-    StoneJunction { scene: SceneId::Busa, name: "Piazzale Giovanni Segantini / pedestrian street", at: [101_375.4, -13_207.3], most: 30.5, why: Why::Fill },
-    StoneJunction { scene: SceneId::Busa, name: "Via Bruno Galas / pedestrian street", at: [101_408.7, -13_190.5], most: 3.0, why: Why::Fill },
-    StoneJunction { scene: SceneId::Busa, name: "Via del Dosso / Vicolo Tortuoso", at: [101_304.7, -13_366.6], most: 0.5, why: Why::Fill },
-    StoneJunction { scene: SceneId::Busa, name: "Piazza Delle Canoniche / Piazzale Giovanni Segantini", at: [101_344.0, -13_233.8], most: 13.0, why: Why::Fill },
-    StoneJunction { scene: SceneId::Busa, name: "Piazza Delle Canoniche / Via Giovanni Segantini", at: [101_391.5, -13_283.4], most: 1.25, why: Why::Fill },
-    StoneJunction { scene: SceneId::Busa, name: "Via Bruno Galas / Via Foro Boario", at: [101_408.3, -13_179.0], most: 3.25, why: Why::Fill },
-    StoneJunction { scene: SceneId::Busa, name: "Piazzale Giovanni Segantini / Viale delle Magnolie / pedestrian street", at: [101_339.1, -13_218.3], most: 22.75, why: Why::Fill },
-    StoneJunction { scene: SceneId::Busa, name: "Via San Bernardino / Via Stranfora", at: [101_260.9, -13_428.3], most: 2.0, why: Why::Fill },
-    StoneJunction { scene: SceneId::Busa, name: "Vicolo Cieco / Vicolo scale", at: [101_266.5, -13_393.5], most: 0.25, why: Why::Fill },
-    StoneJunction { scene: SceneId::Busa, name: "service street", at: [98_422.9, -9_450.0], most: 0.5, why: Why::Fill },
-    StoneJunction { scene: SceneId::Busa, name: "Via Stranfora / Vicolo Erto", at: [101_273.8, -13_459.8], most: 0.25, why: Why::Fill },
-    StoneJunction { scene: SceneId::Busa, name: "Vicolo Erto", at: [101_289.5, -13_453.2], most: 1.0, why: Why::Fill },
-    StoneJunction { scene: SceneId::Busa, name: "Via Stranfora / Vicolo Umido", at: [101_277.5, -13_478.1], most: 2.25, why: Why::Fill },
-    StoneJunction { scene: SceneId::Busa, name: "Via Stranfora / Vicolo Curvo", at: [101_278.1, -13_489.5], most: 1.0, why: Why::Fill },
-    StoneJunction { scene: SceneId::Busa, name: "Via Stranfora / Via orbia", at: [101_282.3, -13_618.3], most: 11.5, why: Why::Fill },
+    StoneJunction { scene: SceneId::TusaCefalu, name: "Via Medici / Via Turrisi", at: [-68_721.1, -36_437.8], m2: 0.75, why: Why::Fill },
+    StoneJunction { scene: SceneId::TusaCefalu, name: "Via Medici / Via Turrisi", at: [-68_709.4, -36_482.3], m2: 0.75, why: Why::Fill },
+    StoneJunction { scene: SceneId::TusaCefalu, name: "Via Tusa / service street", at: [-68_740.4, -36_412.9], m2: 5.75, why: Why::Fill },
+    StoneJunction { scene: SceneId::TusaCefalu, name: "Via Medici / Via Turrisi / service street", at: [-68_701.9, -36_465.6], m2: 0.75, why: Why::Fill },
+    StoneJunction { scene: SceneId::TusaCefalu, name: "Via Littorio / service street", at: [-68_650.2, -36_437.6], m2: 0.25, why: Why::Fill },
+    StoneJunction { scene: SceneId::TusaCefalu, name: "Via Alesa / Via Littorio / Via Messina", at: [-68_667.2, -36_416.5], m2: 2.0, why: Why::Fill },
+    StoneJunction { scene: SceneId::TusaCefalu, name: "Via Cesare Battisti", at: [-68_607.1, -36_508.1], m2: 2.0, why: Why::Fill },
+    StoneJunction { scene: SceneId::TusaCefalu, name: "Piazza Giuseppe Garibaldi / Via Bagni Cicerone", at: [-88_880.8, -39_816.6], m2: 1.0, why: Why::Fill },
+    StoneJunction { scene: SceneId::TusaCefalu, name: "Piazza Giuseppe Garibaldi / service street", at: [-88_807.7, -39_776.2], m2: 2.0, why: Why::Fill },
+    StoneJunction { scene: SceneId::TusaCefalu, name: "Corso Ruggero / Via Carbonari / Vicolo Saraceni", at: [-88_718.0, -39_743.6], m2: 33.5, why: Why::Untagged },
+    StoneJunction { scene: SceneId::TusaCefalu, name: "Piazza Giuseppe Garibaldi / Via Carbonari", at: [-88_795.7, -39_763.8], m2: 5.25, why: Why::Fill },
+    StoneJunction { scene: SceneId::TusaCefalu, name: "Salita Saraceni / Via Costa / Vicolo Saraceni", at: [-88_689.6, -39_736.7], m2: 28.5, why: Why::Untagged },
+    StoneJunction { scene: SceneId::TusaCefalu, name: "Piazza Giuseppe Garibaldi / Via Vittorio Emanuele", at: [-88_865.8, -39_812.5], m2: 0.75, why: Why::Fill },
+    StoneJunction { scene: SceneId::TusaCefalu, name: "Via Bagni Cicerone / Via Nicola Botta / Via Vittorio Emanuele", at: [-88_863.7, -39_873.3], m2: 3.0, why: Why::Fill },
+    StoneJunction { scene: SceneId::TusaCefalu, name: "Via Costa / Via Madonna degli Angeli / Via Passafiume", at: [-88_668.1, -39_936.9], m2: 34.0, why: Why::Untagged },
+    StoneJunction { scene: SceneId::TusaCefalu, name: "Corso Ruggero / Via Mandralisca", at: [-88_684.5, -40_006.1], m2: 5.5, why: Why::Fill },
+    StoneJunction { scene: SceneId::TusaCefalu, name: "Corso Ruggero / Via Giovanni Amendola", at: [-88_709.2, -39_824.9], m2: 0.5, why: Why::Fill },
+    StoneJunction { scene: SceneId::TusaCefalu, name: "Piazza Giuseppe Garibaldi / Via Giovanni Amendola", at: [-88_844.0, -39_802.6], m2: 3.5, why: Why::Fill },
+    StoneJunction { scene: SceneId::TusaCefalu, name: "Via Gioeni / Via Vittorio Emanuele", at: [-88_863.3, -39_904.9], m2: 2.75, why: Why::Fill },
+    StoneJunction { scene: SceneId::TusaCefalu, name: "Corso Ruggero / Via Gioeni / Via Madonna degli Angeli", at: [-88_696.1, -39_930.0], m2: 7.0, why: Why::Fill },
+    StoneJunction { scene: SceneId::TusaCefalu, name: "Corso Ruggero / Via Vanni", at: [-88_705.8, -39_853.9], m2: 28.0, why: Why::Untagged },
+    StoneJunction { scene: SceneId::TusaCefalu, name: "Via Bagni Cicerone / Via Vanni / Via Vittorio Emanuele", at: [-88_864.9, -39_838.4], m2: 30.25, why: Why::Untagged },
+    StoneJunction { scene: SceneId::TusaCefalu, name: "Corso Ruggero / Via Nicola Botta", at: [-88_701.5, -39_890.3], m2: 2.5, why: Why::Fill },
+    StoneJunction { scene: SceneId::TusaCefalu, name: "Corso Ruggero / Via 25 Novembre 1856", at: [-88_689.8, -39_965.9], m2: 5.5, why: Why::Fill },
+    StoneJunction { scene: SceneId::TusaCefalu, name: "Via 25 Novembre 1856 / Via Vittorio Emanuele", at: [-88_865.1, -39_937.9], m2: 2.0, why: Why::Fill },
+    StoneJunction { scene: SceneId::TusaCefalu, name: "Via Carlo Ortolani di Bordonaro / Via Veterani / Via Vittorio Emanuele", at: [-88_868.6, -40_041.9], m2: 0.75, why: Why::Fill },
+    StoneJunction { scene: SceneId::TusaCefalu, name: "Via Passafiume / service street", at: [-88_634.0, -39_959.4], m2: 61.25, why: Why::Untagged },
+    StoneJunction { scene: SceneId::TusaCefalu, name: "Via Mandralisca / Via Vittorio Emanuele", at: [-88_867.2, -39_980.9], m2: 2.25, why: Why::Fill },
+    StoneJunction { scene: SceneId::TusaCefalu, name: "Corso Ruggero / Via Carlo Ortolani di Bordonaro / Via Porpora", at: [-88_672.5, -40_133.1], m2: 3.5, why: Why::Fill },
+    StoneJunction { scene: SceneId::TusaCefalu, name: "Corso Ruggero / Via Candeloro / Via Veterani", at: [-88_674.5, -40_092.6], m2: 5.75, why: Why::Fill },
+    StoneJunction { scene: SceneId::TusaCefalu, name: "Via Auria / Via Candeloro", at: [-88_636.4, -40_098.3], m2: 0.75, why: Why::Fill },
+    StoneJunction { scene: SceneId::TusaCefalu, name: "Via Auria / Via Porpora", at: [-88_635.5, -40_123.3], m2: 2.5, why: Why::Fill },
+    StoneJunction { scene: SceneId::TusaCefalu, name: "Via Candeloro / Via Porpora", at: [-88_577.9, -40_111.5], m2: 0.25, why: Why::Fill },
+    StoneJunction { scene: SceneId::Busa, name: "service street", at: [97_795.7, -9_261.9], m2: 0.25, why: Why::Fill },
+    StoneJunction { scene: SceneId::Busa, name: "Piazza Marchetti / Via Giovanni Segantini", at: [101_549.8, -13_347.9], m2: 0.25, why: Why::Fill },
+    StoneJunction { scene: SceneId::Busa, name: "Via Giovanni Segantini", at: [101_655.5, -13_458.4], m2: 1.0, why: Why::Fill },
+    StoneJunction { scene: SceneId::Busa, name: "Piazza San Giuseppe / Via Giovanni Segantini", at: [101_631.4, -13_448.1], m2: 1.0, why: Why::Fill },
+    StoneJunction { scene: SceneId::Busa, name: "Via Giovanni Segantini / Vicolo delle Ere", at: [101_641.3, -13_454.9], m2: 1.0, why: Why::Fill },
+    StoneJunction { scene: SceneId::Busa, name: "Piazza Marchetti / Piazzale Giovanni Segantini / Via Giovanni Segantini", at: [101_382.1, -13_227.2], m2: 2.5, why: Why::Fill },
+    StoneJunction { scene: SceneId::Busa, name: "Via G. Bettinazzi / Vicolo degli Orti", at: [101_533.6, -13_366.4], m2: 0.25, why: Why::Fill },
+    StoneJunction { scene: SceneId::Busa, name: "Via Giovanni Segantini / Via al Castello", at: [101_406.1, -13_310.1], m2: 0.25, why: Why::Fill },
+    StoneJunction { scene: SceneId::Busa, name: "Via Stranfora / Via del Dosso / Vicolo scale", at: [101_258.5, -13_388.1], m2: 0.25, why: Why::Fill },
+    StoneJunction { scene: SceneId::Busa, name: "Via del Dosso / Vicolo Stretto", at: [101_350.5, -13_346.8], m2: 0.25, why: Why::Fill },
+    StoneJunction { scene: SceneId::Busa, name: "Piazza Delle Canoniche / Piazza III Novembre", at: [101_368.4, -13_287.1], m2: 2.5, why: Why::Fill },
+    StoneJunction { scene: SceneId::Busa, name: "Piazza III Novembre / Via Monte Santo / Via San Bernardino / Via Vergolano", at: [101_191.9, -13_350.4], m2: 15.75, why: Why::Fill },
+    StoneJunction { scene: SceneId::Busa, name: "Piazza III Novembre / Via del Dosso", at: [101_363.0, -13_315.6], m2: 1.25, why: Why::Fill },
+    StoneJunction { scene: SceneId::Busa, name: "Piazza Marchetti / Via Bruno Galas / Via Foro Boario / Via Sant'Anna", at: [101_408.8, -13_222.1], m2: 8.5, why: Why::Fill },
+    StoneJunction { scene: SceneId::Busa, name: "Piazza Marchetti / Piazzale Giovanni Segantini / Via Giovanni Segantini", at: [101_384.0, -13_235.4], m2: 0.25, why: Why::Fill },
+    StoneJunction { scene: SceneId::Busa, name: "Piazzale Giovanni Segantini / pedestrian street", at: [101_375.4, -13_207.3], m2: 30.5, why: Why::Fill },
+    StoneJunction { scene: SceneId::Busa, name: "Via Bruno Galas / pedestrian street", at: [101_408.7, -13_190.5], m2: 3.0, why: Why::Fill },
+    StoneJunction { scene: SceneId::Busa, name: "Via del Dosso / Vicolo Tortuoso", at: [101_304.7, -13_366.6], m2: 0.5, why: Why::Fill },
+    StoneJunction { scene: SceneId::Busa, name: "Piazza Delle Canoniche / Piazzale Giovanni Segantini", at: [101_344.0, -13_233.8], m2: 13.0, why: Why::Fill },
+    StoneJunction { scene: SceneId::Busa, name: "Piazza Delle Canoniche / Via Giovanni Segantini", at: [101_391.5, -13_283.4], m2: 1.25, why: Why::Fill },
+    StoneJunction { scene: SceneId::Busa, name: "Via Bruno Galas / Via Foro Boario", at: [101_408.3, -13_179.0], m2: 3.25, why: Why::Fill },
+    StoneJunction { scene: SceneId::Busa, name: "Piazzale Giovanni Segantini / Viale delle Magnolie / pedestrian street", at: [101_339.1, -13_218.3], m2: 22.75, why: Why::Fill },
+    StoneJunction { scene: SceneId::Busa, name: "Via San Bernardino / Via Stranfora", at: [101_260.9, -13_428.3], m2: 2.0, why: Why::Fill },
+    StoneJunction { scene: SceneId::Busa, name: "Vicolo Cieco / Vicolo scale", at: [101_266.5, -13_393.5], m2: 0.25, why: Why::Fill },
+    StoneJunction { scene: SceneId::Busa, name: "service street", at: [98_422.9, -9_450.0], m2: 0.5, why: Why::Fill },
+    StoneJunction { scene: SceneId::Busa, name: "Via Stranfora / Vicolo Erto", at: [101_273.8, -13_459.8], m2: 0.25, why: Why::Fill },
+    StoneJunction { scene: SceneId::Busa, name: "Vicolo Erto", at: [101_289.5, -13_453.2], m2: 1.0, why: Why::Fill },
+    StoneJunction { scene: SceneId::Busa, name: "Via Stranfora / Vicolo Umido", at: [101_277.5, -13_478.1], m2: 2.25, why: Why::Fill },
+    StoneJunction { scene: SceneId::Busa, name: "Via Stranfora / Vicolo Curvo", at: [101_278.1, -13_489.5], m2: 1.0, why: Why::Fill },
+    StoneJunction { scene: SceneId::Busa, name: "Via Stranfora / Via orbia", at: [101_282.3, -13_618.3], m2: 11.5, why: Why::Fill },
 ];
 
 /// Every junction whose streets are all stone is stone all over, but those listed
@@ -1645,6 +1648,7 @@ fn stone_junctions_are_stone() {
     let mut faults: Vec<String> = Vec::new();
     for id in [SceneId::TusaCefalu, SceneId::Busa] {
         let Ok(road) = scene::road(id) else {
+            println!("{id:?}: no scene file, skipped");
             continue;
         };
         let (t, roads) = (&road.terrain, &road.scene.roads);
@@ -1686,19 +1690,19 @@ fn stone_junctions_are_stone() {
             found.push((e.p, names.join(" / "), m2, if lane > 0 { Why::Untagged } else { Why::Fill }));
         }
         let rows: Vec<&StoneJunction> = STONE_JUNCTIONS.iter().filter(|r| r.scene == id).collect();
-        let of = |p: [f64; 2]| rows.iter().find(|r| near(r.at, p, 0.5 * APART));
+        let of = |p: [f64; 2]| rows.iter().filter(|r| near(r.at, p, APART)).min_by(|a, b| (a.at[0] - p[0]).hypot(a.at[1] - p[1]).total_cmp(&(b.at[0] - p[0]).hypot(b.at[1] - p[1])));
         println!("{id:?}: {} junctions, {} of stone streets alone, {} of them with asphalt", seen.len(), found.len(), found.iter().filter(|j| j.2 > 0.0).count());
         for (p, name, m2, why) in &found {
             match of(*p) {
                 None if *m2 > 0.0 => faults.push(format!("{id:?} {name} at [{:.1}, {:.1}]: {m2} m2 of asphalt ({why:?})", p[0], p[1])),
                 Some(r) if *m2 == 0.0 => faults.push(format!("{id:?} {}: stone all over, remove its row", r.name)),
-                Some(r) if *m2 > r.most => faults.push(format!("{id:?} {}: {m2} m2 of asphalt, {} listed", r.name, r.most)),
+                Some(r) if *m2 != r.m2 => faults.push(format!("{id:?} {}: {m2} m2 of asphalt, {} listed{}", r.name, r.m2, if *m2 < r.m2 { ": lower its figure" } else { "" })),
                 Some(r) if *why != r.why => faults.push(format!("{id:?} {}: {why:?}, listed as {:?}", r.name, r.why)),
                 _ => {}
             }
         }
         for r in &rows {
-            if !found.iter().any(|j| near(r.at, j.0, 0.5 * APART)) {
+            if !found.iter().any(|j| near(r.at, j.0, APART)) {
                 faults.push(format!("{id:?} {}: no junction of stone streets at {:?} any more, remove its row", r.name, r.at));
             }
         }
@@ -1713,6 +1717,7 @@ fn stone_junctions_are_stone() {
 fn setts_squares_are_stone_past_the_streets_ends() {
     use m7_scene::format::paint;
     let Ok(road) = scene::road(SceneId::TusaCefalu) else {
+        println!("no scene file, skipped");
         return;
     };
     let t = &road.terrain;

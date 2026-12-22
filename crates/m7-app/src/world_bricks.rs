@@ -2479,7 +2479,7 @@ mod tests {
                         // corner lies in another brick)
                         let own = |t: &SceneTerrain| -> Vec<(Part, [[u64; 3]; 3])> {
                             let Some(g) = t.ground_chunk((i, k)) else { return Vec::new() };
-                            let mine = |j: usize| g.anchor(j).is_some_and(|a| f.cell(a[0], a[1], BRICK_LEVEL) == b);
+                            let mine = |j: usize| g.anchor(j).map(|a| f.cell(a[0], a[1], BRICK_LEVEL)).expect("its source's place") == b;
                             g.tris().iter().enumerate().filter(|(j, t)| t.own && t.part != Part::WallTop && mine(*j)).map(|(_, t)| (t.part, t.p.map(|p| p.map(f64::to_bits)))).collect()
                         };
                         let (want, have) = (own(&road.terrain), own(&part));

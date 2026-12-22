@@ -4677,7 +4677,7 @@ fn ground_set(tiles: &mut Tiles, t: &SceneTerrain, geo: &m7_scene::geo::Georef, 
         };
         // (filed where its source starts, as the walls' own meshes are: a scene brick draws
         // the cells inside it and holds what starts there)
-        let Some(at) = g.anchor(j) else { continue };
+        let at = g.anchor(j).expect("a built chunk set's triangles have their source's place");
         let bld = tiles.at(at[0], at[1], layer);
         bld.colour = colour;
         // (every triangle of the set faces upwards: its ramps outwards and up)
