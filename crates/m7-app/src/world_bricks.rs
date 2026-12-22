@@ -2131,6 +2131,115 @@ mod tests {
         assert_eq!(over.len(), 1, "surfaces over a point of the street in the patch (group, height over the ground): {over:?}");
     }
 
+    /// A stone street across a junction's paved patch is drawn in stone there, where the
+    /// tyres feel stone, right up to the paving's edge, with its pale cross bands in step
+    /// with the ribbon's beyond the patch (on `low` without them inside it); an asphalt street's patch is asphalt all over.
+    /// Along the lattice and at an angle to it, in full and on `low`, in a brick whose piece
+    /// of the street starts at any sample of the whole road.
+    #[test]
+    fn a_stone_street_keeps_its_stone_through_a_junction_patch() {
+        use m7_scene::format::surf;
+        let (ta, qa, _) = two_places();
+        let (cell, n) = (0.5, 49);
+        let (x0, z0) = ((qa[0] / cell).round() * cell - 12.0, (qa[1] / cell).round() * cell - 12.0);
+        let mut failed = Vec::new();
+        for (dir, first, low, kind) in [
+            ([1.0, 0.0], 0, false, surf::STONE),
+            ([0.8, 0.6], 1, false, surf::STONE),
+            ([0.8, 0.6], 2, true, surf::STONE),
+            ([0.8, 0.6], 0, false, surf::ASPHALT),
+        ] {
+            let (road0, _, f) = made_up_area(ta, qa, 1024.0, false, (qa, dir, 1e6));
+            let mut scene = road0.scene;
+            scene.roads[0].kind = m7_scene::format::RoadKind::Street;
+            for s in &mut scene.roads[0].samples {
+                s.surf = kind;
+            }
+            let ends = [scene.roads[0].samples[0].s, scene.roads[0].samples.last().unwrap().s];
+            let across = |x: f64, z: f64| (z - qa[1]) * dir[0] - (x - qa[0]) * dir[1];
+            let nodes = || (0..n * n).map(|k| (x0 + (k % n) as f64 * cell, z0 + (k / n) as f64 * cell));
+            let h = nodes().map(|(x, z)| made_up_height(x, z) as f32).collect();
+            // (paved over the street's own 7 m)
+            let sdf = nodes().map(|(x, z)| (across(x, z).abs() - 3.5) as f32).collect();
+            scene.patches.push(m7_scene::format::Patch { x0, z0, cell, nx: n, nz: n, h, sdf, blend: 1.0, kerb: vec![0.0; n * n] });
+            let terrain = Arc::new(SceneTerrain::new(&scene));
+            let road = RoadScene { scene, terrain, path: PathBuf::new(), modified: None, file: Default::default() };
+            let tile = f.cell(qa[0], qa[1], TILE_LEVEL);
+            let look = Arc::new(crate::scenery_view::Look { roads: vec![(7, first, ends[0], ends[1])], ..Default::default() });
+            let pics = crate::scenery_view::with_look(Some(look), || {
+                let sh = road_view::with_low(low, || road_view::shared(&road.terrain, &road.scene));
+                brick_pictures(&road, &sh, &f, tile.face, tile, low)
+            });
+            let tris: Vec<([[f64; 3]; 3], [u8; 4])> = pics
+                .values()
+                .flat_map(|o| o.parts.iter().map(move |p| (o.reference, p)))
+                // (the roads' surfaces and the junctions', on `low` drawn with the ground's)
+                .filter(|(_, p)| p.group == 1 || p.group == if low { 0 } else { crate::junction_view::LAYER_JUNCTION })
+                .flat_map(|(at, p)| p.pos.chunks_exact(3).zip(p.col.chunks_exact(3)).map(move |(t, c)| (std::array::from_fn(|k| std::array::from_fn(|a| t[k][a] as f64 + at[a])), c[0])))
+                .filter(|(q, _): &([[f64; 3]; 3], _)| (q[0][0] - qa[0]).abs() < 40.0 && (q[0][2] - qa[1]).abs() < 40.0)
+                .collect();
+            // The top surface's colour at a point, and how many more lie on it.
+            let drawn = |p: [f64; 2]| {
+                let mut over: Vec<(f64, [u8; 4])> = tris.iter().filter_map(|(q, c)| {
+                    let side = |a: [f64; 3], b: [f64; 3]| (b[0] - a[0]) * (p[1] - a[2]) - (b[2] - a[2]) * (p[0] - a[0]);
+                    let d = [side(q[1], q[2]), side(q[2], q[0]), side(q[0], q[1])];
+                    let y = (0..3).map(|k| d[k] * q[k][1]).sum::<f64>() / d.iter().sum::<f64>();
+                    (d.iter().all(|&v| v > 0.0) || d.iter().all(|&v| v < 0.0)).then_some((y, *c))
+                }).collect();
+                over.sort_by(|a, b| b.0.total_cmp(&a.0));
+                (over.first().map(|o| o.1), over.iter().skip(1).filter(|o| over[0].0 - o.0 < 0.002).count())
+            };
+            let near = |c: [u8; 4]| {
+                let of = |k: [f32; 4]| (0..3).map(|j| (k[j] * 255.0 - c[j] as f32).powi(2)).sum::<f32>();
+                [("asphalt", road_view::ASPHALT), ("stone", road_view::STONE), ("pale band", road_view::LIMESTONE), ("verge", road_view::VERGE)].into_iter().min_by(|a, b| of(a.1).total_cmp(&of(b.1))).unwrap().0
+            };
+            let (every, wide) = if low { (6, 2) } else { (3, 1) };
+            let (mut wrong, mut seen, mut looked) = (Vec::new(), BTreeMap::new(), 0);
+            // (along the street through the patch and beyond it both ways, on lines across its
+            // whole width, 10 cm inside its edges, off the painted ones)
+            for k in 0..500 {
+                for d in [-3.4, -2.3, -1.1, 0.6, 1.7, 3.4] {
+                    let u = -25.0 + 0.1 * k as f64 + 0.03;
+                    let p = [qa[0] + u * dir[0] - d * dir[1], qa[1] + u * dir[1] + d * dir[0]];
+                    let (Some(c), more) = drawn(p) else { continue };
+                    let (felt, hit) = road.terrain.surface(p[0], p[1]);
+                    let hit = hit.expect("on the street");
+                    // (nor at a band's edge)
+                    if felt == m7_scene::terrain::Surface::Paint || !(0.05..0.95).contains(&hit.t) {
+                        continue;
+                    }
+                    let patch = p[0] > x0 && p[0] < x0 + 24.0 && p[1] > z0 && p[1] < z0 + 24.0;
+                    let want = match felt {
+                        m7_scene::terrain::Surface::Stone if !(low && patch) && (hit.seg + first as usize) % every < wide => "pale band",
+                        m7_scene::terrain::Surface::Stone => "stone",
+                        _ => "asphalt",
+                    };
+                    *seen.entry((patch, want)).or_insert(0) += 1;
+                    looked += 1;
+                    if more > 0 {
+                        wrong.push((u, d, patch, "one surface", "several"));
+                    }
+                    if near(c) != want {
+                        wrong.push((u, d, patch, want, near(c)));
+                    }
+                }
+            }
+            let name = format!("street along {dir:?} from sample {first}, low {low}, surface {kind}");
+            if !wrong.is_empty() {
+                failed.push(format!("{name}: {} of {looked} places drawn as another surface than is felt (along, across, in the patch, felt, drawn): {:?}", wrong.len(), &wrong[..wrong.len().min(12)]));
+            }
+            let want = match (kind, low) {
+                (surf::STONE, false) => vec![(false, "pale band"), (false, "stone"), (true, "pale band"), (true, "stone")],
+                (surf::STONE, true) => vec![(false, "pale band"), (false, "stone"), (true, "stone")],
+                _ => vec![(false, "asphalt"), (true, "asphalt")],
+            };
+            if seen.keys().copied().collect::<Vec<_>>() != want {
+                failed.push(format!("{name}: looked at {seen:?}"));
+            }
+        }
+        assert!(failed.is_empty(), "{}", failed.join("\n"));
+    }
+
     /// The globe lists a folder of scene bricks: its bricks' tiles, on this disk, and its
     /// starts; a jump onto a brick's tile is allowed and one beside the bricks is not; the
     /// folder, or one holding it as `v11/`, is what `--baked-url` takes and reads.

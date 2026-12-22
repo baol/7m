@@ -255,8 +255,10 @@ Widths come from the OSM `width` tag, else the
 orthophoto asphalt, else a default by class, at least 3 m where the facades leave room,
 moved away from a facade that crowds one side and narrowed (never under 2.2 m) where both
 do. Stone setts (`surface=sett`, `paving_stones`, `cobblestone`) have lower grip (0.85)
-and a joint texture; pavements are 12 cm kerbs (3 cm chamfer) felt by the tyres and the
-same in junction patches. Footways and steps that open onto a street get bollards; short
+and a joint texture, in junction patches too: a patch is drawn in the surface felt there
+(`SceneTerrain::surface_near_model`), a stone street's cross bands running on in step (on `low` they stop at the
+junction, to save triangles). Pavements are
+12 cm kerbs (3 cm chamfer) felt by the tyres and the same in junction patches. Footways and steps that open onto a street get bollards; short
 street bridges (under 15 m) are built as culverts; railway bridges over the streets are
 drawn as decks with the clearance measured from the lidar (rail level along the track
 minus the street beside the deck, minus a 0.9 m deck: 2.6-4.5 m in Castel di Tusa), the

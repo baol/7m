@@ -206,8 +206,161 @@ fn fan(bld: &mut MeshBuilder, poly: &[Cv]) {
     }
 }
 
-/// The patch's paved area (sdf <= 0, asphalt) and verge (0 < sdf < 1, gravel) on its
-/// 0.5 m raster, the cells cut along both contours so the edges are smooth, a skirt
+/// What a piece of a junction patch's paving is laid in where that is not asphalt: the
+/// surface the tyres feel there (`SceneTerrain::surface_near_model`), coloured as the street's own
+/// ribbon (`road_view::road_mesh`).
+struct Laid {
+    colour: [f32; 4],
+    /// A stone street's pale cross bands: their colour, the street, and the sample number
+    /// the piece's middle lies at.
+    bands: Option<([f32; 4], usize, f64)>,
+}
+
+/// The surface kind (`surf::*`) a junction patch's paving is laid in at `q`, and the street
+/// it comes from; asphalt without its street, whose joins do not show.
+fn laid_kind(t: &SceneTerrain, q: Vec3) -> (u8, Option<m7_scene::terrain::Hit>) {
+    use m7_scene::format::surf;
+    use m7_scene::terrain::Surface;
+    let (x, z) = (crate::meshes::wx(q.x), crate::meshes::wz(q.z));
+    // (on the patch's own level, under a deck above it)
+    let (felt, hit) = t.surface_near_model(x, z, q.y as f64 + 0.3);
+    match felt {
+        Surface::Asphalt => (surf::ASPHALT, None),
+        Surface::Stone => (surf::STONE, hit.filter(|h| h.lat.surf == surf::STONE)),
+        // (paint, and a spot off the paving felt but drawn paved - a filled hole, the
+        // smoothed edge: the street's there)
+        _ => {
+            let off = |h: &m7_scene::terrain::Hit| h.d.abs() - h.lat.asphalt(h.d) + h.beyond;
+            match hit.or_else(|| t.hits(x, z).into_iter().flatten().min_by(|a, b| off(a).total_cmp(&off(b)))) {
+                Some(h) if h.lat.surf != surf::ASPHALT => (h.lat.surf, Some(h)),
+                _ => (surf::ASPHALT, None),
+            }
+        }
+    }
+}
+
+/// Draws a convex piece of a junction patch's paving in what is laid there, `asphalt` its
+/// colour where that is asphalt: cut in two where the border between two surfaces, or two
+/// stone streets, crosses it.
+fn pave(bld: &mut MeshBuilder, t: &SceneTerrain, poly: &[Vec3], asphalt: [f32; 4], jit: f32) {
+    let n = poly.len();
+    if n < 3 {
+        return;
+    }
+    let of = |q: Vec3| {
+        let (kind, hit) = laid_kind(t, q);
+        (kind, hit.map(|h| h.road))
+    };
+    let at: Vec<_> = poly.iter().map(|&q| of(q)).collect();
+    let turns: Vec<usize> = (0..n).filter(|&j| at[j] != at[(j + 1) % n]).collect();
+    let mut parts = vec![poly.to_vec()];
+    // (two surfaces, each at corners in a row; more meeting in one cell are drawn as the
+    // piece's middle)
+    if let [a, b] = turns[..] {
+        let cross = |j: usize| {
+            let (mut p, mut q) = (poly[j], poly[(j + 1) % n]);
+            // (to under a centimetre on a 3 m cell)
+            for _ in 0..9 {
+                let m = (p + q) / 2.0;
+                if of(m) == at[j] { p = m } else { q = m }
+            }
+            (p + q) / 2.0
+        };
+        let (ca, cb) = (cross(a), cross(b));
+        let one = [ca].into_iter().chain((a + 1..=b).map(|j| poly[j])).chain([cb]).collect();
+        let two = [cb].into_iter().chain((b + 1..=a + n).map(|j| poly[j % n])).chain([ca]).collect();
+        parts = vec![one, two];
+    }
+    for part in &parts {
+        match Laid::at(t, part, jit) {
+            Some(l) => l.draw(bld, t, part),
+            None => Laid { colour: asphalt, bands: None }.draw(bld, t, part),
+        }
+    }
+}
+
+impl Laid {
+    /// What the piece `poly` is laid in, asked at its middle; None for asphalt.
+    fn at(t: &SceneTerrain, poly: &[Vec3], jit: f32) -> Option<Laid> {
+        use m7_scene::format::surf;
+        let (kind, hit) = laid_kind(t, poly.iter().copied().sum::<Vec3>() / poly.len().max(1) as f32);
+        match kind {
+            surf::STONE => Some(Laid {
+                colour: shade(crate::road_view::STONE, 0.94 + 0.12 * jit),
+                // (a square's setts have none; nor, on `low`, a street's inside a junction: their
+                // edges cut its cells, 2,000 triangles in the busiest view, Cefalù's station)
+                bands: hit.filter(|_| !crate::road_view::low_geometry()).map(|h| {
+                    (shade(crate::road_view::LIMESTONE, 0.95 + 0.08 * jit), h.road, sample_at(&h))
+                }),
+            }),
+            surf::GRAVEL => Some(Laid { colour: shade(crate::road_view::GRAVEL, 0.93 + 0.14 * jit), bands: None }),
+            _ => None,
+        }
+    }
+
+    /// Draws the piece, cut along its bands' edges.
+    fn draw(&self, bld: &mut MeshBuilder, t: &SceneTerrain, poly: &[Vec3]) {
+        let mut fan = |poly: &[(Vec3, f64)], colour: [f32; 4]| {
+            bld.colour = colour;
+            let c = poly.iter().map(|q| q.0).sum::<Vec3>() / poly.len() as f32;
+            for e in 1..poly.len() - 1 {
+                bld.tri(poly[0].0, poly[e].0, poly[e + 1].0, Some(c - Vec3::Y));
+            }
+        };
+        let Some((pale, road, mid)) = self.bands else {
+            return fan(&poly.iter().map(|&q| (q, 0.0)).collect::<Vec<_>>(), self.colour);
+        };
+        // (each corner's place along the street, the same for the pieces that share it; the
+        // middle's where the corner is off the street's reach or on another pass of it)
+        let poly: Vec<(Vec3, f64)> = poly
+            .iter()
+            .map(|&q| {
+                let n = t.locate(road, crate::meshes::wx(q.x), crate::meshes::wz(q.z)).map(|h| sample_at(&h));
+                (q, n.filter(|n| (n - mid).abs() < 8.0).unwrap_or(mid))
+            })
+            .collect();
+        let (lo, hi) = poly.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), q| (lo.min(q.1), hi.max(q.1)));
+        let (every, wide) = crate::road_view::stone_bands();
+        let (every, wide) = (every as f64, wide as f64);
+        for k in (lo / every).floor() as i64..=(hi / every).floor() as i64 {
+            let a = k as f64 * every;
+            for (from, to, colour) in [(a, a + wide, pale), (a + wide, a + every, self.colour)] {
+                let part = clip_n(&clip_n(&poly, |n| n - from), |n| to - n);
+                // (past a street's end every corner has its last number: such a part lies
+                // in the one beside it, and a whole piece there is in one band)
+                let flat = part.iter().all(|q| q.1 == part[0].1) && !(lo == hi && from <= lo && lo < to);
+                if part.len() >= 3 && !flat {
+                    fan(&part, colour);
+                }
+            }
+        }
+    }
+}
+
+/// A hit's place along its street in the whole road's samples (`scenery_view::sample_no`).
+fn sample_at(h: &m7_scene::terrain::Hit) -> f64 {
+    crate::scenery_view::sample_no(h.road, h.seg) as f64 + h.t
+}
+
+/// The part of a convex polygon where `f` of its corners' numbers is not negative.
+fn clip_n(poly: &[(Vec3, f64)], f: impl Fn(f64) -> f64) -> Vec<(Vec3, f64)> {
+    let mut out = Vec::with_capacity(poly.len() + 1);
+    for (j, &a) in poly.iter().enumerate() {
+        let b = poly[(j + 1) % poly.len()];
+        let (fa, fb) = (f(a.1), f(b.1));
+        if fa >= 0.0 {
+            out.push(a);
+        }
+        if (fa > 0.0 && fb < 0.0) || (fa < 0.0 && fb > 0.0) {
+            let u = fa / (fa - fb);
+            out.push((a.0.lerp(b.0, u as f32), a.1 + (b.1 - a.1) * u));
+        }
+    }
+    out
+}
+
+/// The patch's paved area (sdf <= 0: asphalt, or what the street there is laid in, `Laid`)
+/// and verge (0 < sdf < 1, gravel) on its 0.5 m raster, the cells cut along both contours so the edges are smooth, a skirt
 /// under the verge's outer edge. Beyond the verge the terrain mesh shows the ground.
 fn patch_surface(
     tiles: &mut Tiles,
@@ -283,6 +436,15 @@ fn patch_surface(
     // full bake of 2026-12-17). A 1.5 m block meets a 3 m one with a node in the middle of the coarse
     // edge, under which the skirts reach. Only with the town work's look, `town`
     // (`scene::town_look`); without it 1.5 m everywhere.)
+    // (whether the patch has any but asphalt: a street, asked every 2 m, or a square in
+    // setts; the paving of one without is not asked piece by piece)
+    let every = ((2.0 / p.cell) as usize).max(1);
+    let mixed = squares.iter().any(|(_, bb, k)| *k == paint::SETTS && bb[0] <= p.x0 + nx as f64 * p.cell && bb[1] >= p.x0 && bb[2] <= p.z0 + nz as f64 * p.cell && bb[3] >= p.z0) || (0..nz).step_by(every).any(|k| {
+        (0..nx).step_by(every).any(|i| {
+            let (x, z) = node(i, k);
+            t.hits(x, z).iter().flatten().any(|h| h.lat.surf != m7_scene::format::surf::ASPHALT)
+        })
+    });
     let (fine, coarse) = match (crate::road_view::low_geometry(), town) {
         (true, true) => (3, 6),
         (true, false) => (3, 3),
@@ -315,6 +477,12 @@ fn patch_surface(
             if s4.iter().all(|&s| s >= lim) {
                 continue;
             }
+            // (only the chunk's own cells are drawn, by the place `tiles.at` takes below: a
+            // town's one patch reaches over dozens of chunks)
+            let (cx, cz) = node(i, k);
+            if !tiles.near(cx + 0.25, cz + 0.25, 0.0) {
+                continue;
+            }
             let ij = [(i, k), (i1, k), (i1, k1), (i, k1)];
             let mut v = [Vec3::ZERO; 4];
             for c in 0..4 {
@@ -324,7 +492,6 @@ fn patch_surface(
                 }
                 v[c] = crate::road_view::v3(x, hy[idx[c]] as f64, z); // from the thread's origin (made chunk-relative later)
             }
-            let (cx, cz) = node(i, k);
             // A retaining wall's line across the cell (`SceneTerrain::wall_cut`): the cell is
             // cut along it, each side at its own level up to the line (inside the wall), no
             // face across the step rising in front of the wall's lower face.
@@ -372,7 +539,10 @@ fn patch_surface(
             let asphalt = if n_sq >= 2 { sq_paving } else { street_asphalt };
             let verge = shade(VERGE, 0.95 + 0.1 * jit);
             if s4.iter().all(|&s| s <= 0.0) && cut.is_none() {
-                if n_sq == 0 || n_sq == 4 {
+                // (a stone or gravel street crossing the patch keeps its own surface)
+                if mixed && n_sq == 0 {
+                    pave(bld, t, &v, asphalt, jit);
+                } else if n_sq == 0 || n_sq == 4 {
                     bld.colour = asphalt;
                     let c = (v[0] + v[2]) / 2.0;
                     bld.quad(v[0], v[1], v[2], v[3], Some(c - Vec3::Y));
@@ -411,6 +581,10 @@ fn patch_surface(
                         }
                     }
                     for (q, poly) in polys {
+                        if mixed && !q {
+                            pave(bld, t, &poly, street_asphalt, jit);
+                            continue;
+                        }
                         bld.colour = if q { sq_paving } else { street_asphalt };
                         let c = poly.iter().copied().sum::<Vec3>() / poly.len() as f32;
                         for e in 1..poly.len() - 1 {
@@ -478,8 +652,13 @@ fn patch_surface(
                 if p1.len() < 3 {
                     continue;
                 }
-                bld.colour = asphalt;
-                fan(bld, &clip_s(&p1, 0.0, true, false));
+                let inner_part = clip_s(&p1, 0.0, true, false);
+                if mixed && n_sq < 2 {
+                    pave(bld, t, &inner_part.iter().map(|q| q.p).collect::<Vec<_>>(), asphalt, jit);
+                } else {
+                    bld.colour = asphalt;
+                    fan(bld, &inner_part);
+                }
                 let outer = clip_s(&p1, 0.0, false, false);
                 if kerbed {
                     // The pavement top (lifted by the patch's kerb) and the kerb face down
@@ -552,7 +731,7 @@ fn patch_surface(
                 let paved = outer.len() >= 3
                     && (matches!(
                         t.surface(ox, oz).0,
-                        m7_scene::terrain::Surface::Asphalt | m7_scene::terrain::Surface::Paint
+                        m7_scene::terrain::Surface::Asphalt | m7_scene::terrain::Surface::Paint | m7_scene::terrain::Surface::Stone
                     ) || (!in_gore && t.patch_sdf(ox, oz).is_none() && t.paving_hole(ox, oz)));
                 // (a gore cell whose middle the surface has as a carriageway's asphalt is that
                 // asphalt, unless it is the island's wedge on the paved gore, `island_wedge`:
@@ -566,7 +745,11 @@ fn patch_surface(
                 } else {
                     verge
                 };
-                fan(bld, &outer);
+                if mixed && paved && !grass && n_sq < 2 {
+                    pave(bld, t, &outer.iter().map(|q| q.p).collect::<Vec<_>>(), asphalt, jit);
+                } else {
+                    fan(bld, &outer);
+                }
                 // Skirt under the verge's outer edge (outwards, away from the paving).
                 let inner = p1.iter().map(|q| q.p).sum::<Vec3>() / p1.len() as f32;
                 bld.colour = if paved {
