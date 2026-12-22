@@ -1,6 +1,6 @@
 # The controller module and the game's controller interface
 
-A plan, 22 December 2026. Read from the code at main e443326; nothing of it is built.
+A plan, 22 December 2026. Read from the code at main e443326, and its input code again at 6e4a144; nothing of it is built.
 
 ## Why
 
@@ -211,6 +211,7 @@ holds from the stage named.
 
 | Rule | Check | From stage |
 |---|---|---|
+| A kind's base law drives alone; every aid is a layer on top. | Each kind's shaping has one base law (keys or stick to the wheel) and its aids (the steering limit, the catch in a slide, flick steering, the traction aid) as separate steps, each switched by a setting in the device's file. A test per kind drives its recorded patterns with every aid off and with each one on alone. | 1 |
 | The game never reads a device. | `sim.rs`, `sim_car.rs`, `main.rs`'s `step_physics`, the recorder and the rewind take input only as `Controller`, `Actions`, `m7_physics::Controls`. | 1 |
 | | No key, button, axis or touch type is named outside `controls/`, `keymap.rs` (key names) and `ios_pad.rs`. | 2 |
 | No device knows a car. | Nothing under `controls/` imports `cars`, `sim`, `sim_car`, or a car's parameters; the roadster's figure in today's key limit becomes a setting of the *rates* kind, held equal to the roadster's by a test. | 1 |
@@ -235,6 +236,9 @@ Agreed on 22 December 2026 with the session that wrote it (`tools/keyfeel/`, its
   `follow_up`, `follow_down`, `train_gap`, `stamp_after`, `average`, `hold_wait`,
   `hold_gain`. The page's own fields (`fast_rate`, `slow_rate`, `heavy_tap`,
   `measured_taps`) are kept in the file and not read by the game.
+- The lab's finding, 22 December 2026: the base steering law must be drivable alone,
+  with the aids as layers on top; the game is driven with the aids off. It is the rule
+  above, for every kind.
 - The keyboard has two kinds: *rates* (today's speed-scaled rates with the free-wheel
   return, its figures unchanged) and *taps*.
 - From the car's side the model takes three separate inputs: the steering limit at
@@ -252,7 +256,7 @@ Agreed on 22 December 2026 with the session that wrote it (`tools/keyfeel/`, its
 | Today | Lines | Becomes |
 |---|---|---|
 | `input::gather_input`, device reading (`input.rs:95-262`) | 168 | the device kinds' systems and the seat's merge (stage 1: as it is, behind `Seat`; stage 2: from files) |
-| `input::gather_input`, what a function does (`input.rs:274-351`) | 78 | stays the game's, reading `Actions::pressed` |
+| `input::gather_input`, what a function does (`input.rs:274-351`) | 78 | stays the game's, reading `Actions::pressed`; a player's camera and map functions act on that player's view (`views::ViewId`, the first for player 1) |
 | `input::autodrive` (`input.rs:475-800`) | 330 | stays the game's script; its `RawInput` goes to a `Scripted` controller |
 | `shaping.rs`: `RawInput`, `InputShaper` | 1,062 with tests | `RawInput` stays, the merged record; the shaper's paths become `shaping/keyboard.rs` (*rates*) and `stick.rs` on the shared pieces |
 | `InputShaper::traction_aid`, read in 12 places (head-up display, timed runs, the dash, the control channel, the touch menu, three self-tests) | | `Actions::aid`; set through the function `input_aids` and `Controller` |
