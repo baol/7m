@@ -23,7 +23,8 @@ interfaces they sit behind.
  remote   ─┘  Feedback  └───────────────────────────────┘  CarSide, CarFeel, Situation
 ```
 
-Two clocks run through it, as they do today: devices are read once a drawn frame; the
+Three layers: the device drivers, the controller abstraction (the module), and the
+game's physics and rendering. Two clocks run through it, as they do today: devices are read once a drawn frame; the
 car is stepped every millisecond, none to fifty times a frame (`sim.rs`, `DT`), and
 the shaping runs in each step.
 
@@ -84,11 +85,11 @@ from the car's side.
 | span and dead zone | `span::scale(raw, rest, full, deadzone, invert) -> f64` | every axis |
 | towards a target by rates | `rate::towards(x, target, up, down, dt) -> f64` | today's key rates, pedals |
 | towards a target by a time constant, capped | `rate::follow(x, target, tau, cap, dt) -> f64` | a tap train's level, damping |
+| the car's steering limit | `limit::steer(x, car.steer_limit, car) -> f64` | every kind whose file says `"steer_limit": true`: the game's keyboard and gamepad files do, its wheel files do not |
 
 A kind's shaping is one file beside them that calls the pieces and holds the laws only
-that kind has: `keyboard.rs` (today's speed-scaled key rates and their limit, as
-*rates*; the tap model, as *taps*), `stick.rs` (the stick's limit by speed and slip,
-its catch in a slide, flick steering), `wheel.rs` (rotation to lock, the brake's
+that kind has: `keyboard.rs` (today's speed-scaled key rates, as *rates*; the tap model, as
+*taps*), `stick.rs` (its catch in a slide, flick steering), `wheel.rs` (rotation to lock, the brake's
 curve), `touch.rs`.
 
 ## 2. The game's abstract controller interface
@@ -141,6 +142,7 @@ the car takes today. A separate shifter's lever joins it with the wheel plan's s
 |---|---|---|---|
 | `wheel_turn_deg` | `f64` | the car's descriptor (`CarDef::wheel_turn`) | per car |
 | `wheel_diameter_m` | `f64` | the car's descriptor, a new figure measured on the cabin's drawn wheel (stage 3) | per car |
+| `steer_limit` | `&SteerLimit`: how much of its lock the car gives hands without feel, against speed and slip | the car's descriptor. The limit is the car's and the module applies it. Every car starts with today's two laws and their figures (the keys' by speed, calibrated on the roadster's rack; the stick's by wheelbase and slip), so the self-test's lines stay; a car's own comes with stage 3 | per car |
 | `full_lock_deg` `wheelbase_m` | `f64` | the car's parameters | per car, per setup |
 | `clutch_pedal` `own_control` | `bool`, `Option<&'static str>` | the car's descriptor | per car |
 | `pedals` | `Option<PedalFeel>`: travel and force at full | the car's parameters where a car has them; none has today | per car |
@@ -180,7 +182,7 @@ A STICK, pushed half left at 90 km/h
  file        → `left_x` is `steer`; settings: deadzone 0.08, curve 0.5, flick on
  merge       → raw.steer −0.50, raw.analog_steer
  step        → span::scale(−0.50, 0, 1, 0.08) = −0.457 → curve::power(−0.457, 0.5, 1.0) = −0.21
-               × stick's limit(25 m/s, car.rear_alpha, car.full_lock_deg, car.wheelbase_m) ≈ 0.25
+               the file says steer_limit: limit::steer(−0.21, car.steer_limit, car) at 25 m/s ≈ × 0.25
  Controls    → steer −0.05;  Actions.from.steer gamepad
 ```
 
@@ -209,7 +211,7 @@ holds from the stage named.
 |---|---|---|
 | The game never reads a device. | `sim.rs`, `sim_car.rs`, `main.rs`'s `step_physics`, the recorder and the rewind take input only as `Controller`, `Actions`, `m7_physics::Controls`. | 1 |
 | | No key, button, axis or touch type is named outside `controls/`, `keymap.rs` (key names) and `ios_pad.rs`. | 2 |
-| No device knows a car. | Nothing under `controls/` imports `cars`, `sim`, `sim_car`, or a car's parameters; the one figure today's key limit takes from the roadster becomes a setting, held equal to the roadster's by a test. | 1 |
+| No device knows a car. | Nothing under `controls/` imports `cars`, `sim`, `sim_car`, or a car's parameters; the roadster's figure in today's key limit moves to the car's side (`CarSide::steer_limit`). | 1 |
 | Shaping is written once. | `shaping.rs`, `response.rs` and the key-feel trial module are gone; each piece's name is defined once in the sources. That a kind's file holds only its own laws is the reviewer's read. | 1 |
 | Every parameter is in a file, with a default. | For each kind, the settings its shaping reads equal the keys of `settings` in the game's file for it, both ways. | 2 |
 | A saved file is complete. | A player's file written by the game parses and passes its check with the game's files taken away. | 2 |
@@ -233,8 +235,8 @@ Agreed on 22 December 2026 with the session that wrote it (`tools/keyfeel/`, its
   `measured_taps`) are kept in the file and not read by the game.
 - The keyboard has two kinds: *rates* (today's speed-scaled rates with the free-wheel
   return, its figures unchanged) and *taps*.
-- From the car's side the model takes three separate inputs: the keys' limit on the
-  steering at this speed; a pace that scales how fast the control moves without
+- From the car's side the model takes three separate inputs: the car's limit on the
+  steering at this speed, applied because the keyboard's file says so; a pace that scales how fast the control moves without
   touching tap timing (2 × `wheel_full_deg` / the car's `wheel_turn_deg`, and from
   stage 3 the wheel's diameter); and the traction aid's ceiling on the throttle.
 - A key's edge reaches the model at the first step of the frame it was read in. The
@@ -293,6 +295,10 @@ tap the engine's keyboard input delivers at all on each system.
   rotation (612°, a setting). With the car's side a wheel can follow each car: the
   bus's four turns on a 900° wheel then reach five eighths of its lock. Recommended:
   follow the car where the wheel has the rotation, the setting otherwise, in stage 3.
+- **Where a car's steering limit comes from.** Drawn here: the car's, applied by the
+  module where the device's file asks for it. Each car's own can be derived from its
+  wheelbase, grip and understeer, or tuned by driving. Recommended: derived, with the
+  figures' basis in the car's file, in stage 3.
 - **Which kind the game's keyboard ships:** *rates* or *taps*. Recommended: *taps*
   once driven in the game.
 - **The hands' pace from the wheel's diameter** changes how fast keys and stick turn
