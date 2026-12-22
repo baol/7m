@@ -3425,6 +3425,12 @@ mod tests {
         // (the key: the outline's, not the heights'; distinct for nearly every house)
         let raised = Building { height: near[0].height + 2.5, foot: near[0].foot - 1.0, ..near[0].clone() };
         assert_eq!(look_key(&raised.pts), look_key(&near[0].pts));
+        // (nor the corner the outline starts at: a rebake may start the ring elsewhere)
+        for b in &near {
+            let mut turned = b.pts.clone();
+            turned.rotate_left(1);
+            assert_eq!(look_key(&turned), look_key(&b.pts), "{:?}", b.pts);
+        }
         let mut keys: Vec<usize> = near.iter().map(|b| look_key(&b.pts)).collect();
         keys.sort_unstable();
         keys.dedup();

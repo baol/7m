@@ -4351,11 +4351,12 @@ reach of the side roads).
     the gaps to the felt ground listed above are to be looked at again on the graded
     ground.
 - **A house's look from its own outline (`scenery_view::look_key`).** Every choice drawn
-  per house (the village core's extra storeys, facade colours of fronts and rows, the
-  ±3 % wall shading, headland colours, roof shading, ruin and rock shapes) is seeded by
+  per house (the village core's extra storeys, facade colours and window spacing of
+  fronts and rows, the ±3 % wall shading, headland colours, roof shading, ruin and rock shapes) is seeded by
   the mean of its outline's corners on a 0.5 m grid, hashed: never by its place in the
   scene's list. A house added or dropped elsewhere changes no other house's look; a house
-  changes only when its own outline does.
+  changes when its own outline does (or, rarely, when its corners' mean sits on a cell's
+  edge and a rebake's rounding moves it across). Two houses with the same mean look alike.
 - **Village core (`scenery_view::in_core`; not on `low`, where it put the budget's worst
   view at 302 k triangles).** Houses within 320 m of Castel di Tusa's
   place point, with a floor under 30 m and at most four storeys as baked, are drawn 0, 1
