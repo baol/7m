@@ -255,22 +255,22 @@ Agreed on 22 December 2026 with the session that wrote it (`tools/keyfeel/`, its
 
 | Today | Lines | Becomes |
 |---|---|---|
-| `input::gather_input`, device reading (`input.rs:95-262`) | 168 | the device kinds' systems and the seat's merge (stage 1: as it is, behind `Seat`; stage 2: from files) |
-| `input::gather_input`, what a function does (`input.rs:274-351`) | 78 | stays the game's, reading `Actions::pressed`; a player's camera and map functions act on that player's view (`views::ViewId`, the first for player 1) |
-| `input::autodrive` (`input.rs:475-800`) | 330 | stays the game's script; its `RawInput` goes to a `Scripted` controller |
+| `input::gather_input`, device reading (`input.rs:98-265`) | 168 | the device kinds' systems and the seat's merge (stage 1: as it is, behind `Seat`; stage 2: from files) |
+| `input::gather_input`, what a function does (`input.rs:277-359`) | 83 | stays the game's, reading `Actions::pressed`; a player's camera and map functions act on that player's view (`views::ViewId`, the first for player 1) |
+| `input::autodrive` (`input.rs:478-830`) | 350 | stays the game's script; its `RawInput` goes to a `Scripted` controller |
 | `shaping.rs`: `RawInput`, `InputShaper` | 1,062 with tests | `RawInput` stays, the merged record; the shaper's paths become `shaping/keyboard.rs` (*rates*) and `stick.rs` on the shared pieces |
-| `InputShaper::traction_aid`, read in 12 places (head-up display, timed runs, the dash, the control channel, the touch menu, three self-tests) | | `Actions::aid`; set through the function `input_aids` and `Controller` |
+| `InputShaper::traction_aid`, read in ten files outside the shaper (head-up display, timed runs, the dash, the control channel, the touch menu, three self-tests) | | `Actions::aid`; set through the function `input_aids` and `Controller` |
 | `response.rs` | 406 with tests | `curve::power`; the curves' figures stay in `controls.json` until stage 2 puts them in each device's `settings` |
 | `sim_car::shape_input` and `SimCar::shaper` (`sim_car.rs:23, 194-230`) | | fills `CarSide` and calls the car's controller; a reset calls `Controller::reset` |
 | `Sim::tick`, `advance`: every car takes the one `raw` | | take the controllers; one player: every car takes player 1's |
 | the recorder's rows, the rewind's raw channels, the drive log, the force's gate on `direct_steer` | | read `Actions::raw` and `Actions::from` |
-| `wheel.rs`: devices, raw values, capture; `wheel_to_steer` | 1,072 | the gamepad's and the wheel's systems; `shaping/wheel.rs` |
+| `wheel.rs`: devices, raw values, capture; `wheel_to_steer` | 1,072, and 483 of tests | the gamepad's and the wheel's systems; `shaping/wheel.rs` |
 | `ffb/`: `FfbDevice`, `feel`, the writer, the first supported wheel on USB | | reads `CarFeel`; from stage 3 the force device is the seat's wheel's, through `feedback` |
-| `touch.rs`, `touch_view.rs` | 606, 660 | the touch kind's system; the layout and drawing stay |
+| `touch.rs`, `touch_view.rs` | 606 and 664, without tests | the touch kind's system; the layout and drawing stay |
 | the in-game replay: recorded poses, shown | | unchanged: it shows, it does not drive |
 | `control.rs`, the MCP server's channel: reads the car, sets tunables | | gains a remote device when a remote driver is wanted |
 | the key-feel trial (`keyfeel.rs`, branch `keyfeel`) | 432 | `shaping/keyboard.rs`, `curve.rs`, `rate.rs` |
-| code that builds a `RawInput` by hand (self-tests, course, rail and loop tests) | 32 files | unchanged, through `Scripted` |
+| code that builds a `RawInput` by hand (self-tests, course, rail and loop tests) | 30 files | unchanged, through `Scripted` |
 
 ## Size and stages (each merges and can ship alone)
 
@@ -283,6 +283,22 @@ Each stage ends with its own targeted checks; the full list runs once before rev
 | 3 | The way up: a wheel's force through its own device, a gamepad's rumble, the steering wheel's diameter in each car's descriptor and the hands' pace from it, a wheel that follows the car's own turns | force on the wheel that is steered; rumble on a controller; a big wheel turns slower | not estimated; counted by its plan (`ffb/mod.rs` is 511 lines of code today) |
 | 4 | Names in the player's hands (the bindings plan's stage) | "L3 to start" | that plan's |
 | 5 | The controller, rebindable (the bindings plan's stage) | a controller can be rebound | that plan's |
+
+What each stage takes out of today's input code, and the net:
+
+| Stage | Added | Leaves today's code | Net |
+|---|---|---|---|
+| 1 | 2,800 to 3,900 new | 1,468 lines move as they are (`shaping.rs` 1,062, `response.rs` 406, both files gone; the trial's 432 arrive from its branch); 100 to 200 are removed (the shaper's wiring in `sim_car.rs` and `sim.rs`, the aid's readers) | 3,000 to 4,200 more |
+| 2 | 6,400 to 7,800: code 3,700 to 4,400, tests 2,200 to 2,800, data 350, docs 250 | 1,500 to 2,000 removed: 811 counted (the reading in `input.rs`, `keymap.rs`'s `Action` and saved forms, `wheel.rs`'s `Func` and reading, the fixed keys, the cards' own reading), the rest test setup and call sites, estimated | 4,400 to 6,300 more |
+| 3 | counted by its plan | the force's own search for its device in `ffb/mod.rs` | counted by its plan |
+
+The game grows because today's code reads one keyboard, one controller and one wheel in
+code; after stage 2 it reads any number of each from files, checks every file, keeps the
+player's own whole, and tests each of those. A third of stage 2 is tests.
+
+Every file of these stages (a device's, a car's steering limit) is read through
+`data_file.rs`, the game's one reader of data files since main 6e4a144: a mistake is
+named with the file, the line and the field.
 
 Stage 1 comes before the bindings because each device is then written once, against
 this interface, and the keyboard's feel gets its place first.

@@ -146,7 +146,9 @@ interface, not bindings.
 One form for every kind of device, and every file whole: it needs no other file to be
 read. The game's own are built in, wheels in `assets/wheels/` as the wheel plan has
 them, the others in `assets/controls/`. A player's own sit in `wheels/` and
-`controls/` beside `controls.json` and come first.
+`controls/` beside `controls.json` and come first. Every file is read through
+`data_file.rs`, the game's one reader of data files: a mistake is named with the file,
+the line and the field.
 
 - `kind`: `keyboard`, `controller`, `wheel` or `touch`. `name`: shown in the tabs.
 - `revision`: counted up whenever the game's file changes. A player's file carries

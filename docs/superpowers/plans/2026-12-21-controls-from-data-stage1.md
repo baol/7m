@@ -234,6 +234,11 @@ and while paused the arrow steps the replay; `keymap::skip_while_paused`).
 
 **Files:** create `controls/file.rs`.
 
+The file is read through `data_file.rs` (`parse`, `Reader`, `FileError`; on main since
+6e4a144, the game's one reader of data files): a refusal names the file, the line and the
+field's path, so the check here adds the rules of a device file and no error type of its
+own.
+
 **Interfaces, consumed:** `Function`, `FunctionSet`; `keymap::{Bind, parse_bind,
 bind_name}`; `wheel::Source` (its `key` and `parse`: `axis:LeftStickX`,
 `button:Other(589827)`).
