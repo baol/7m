@@ -142,11 +142,11 @@ impl Plugin for SkyPlugin {
 #[derive(Component)]
 pub struct Air;
 
-/// Put the real sky on: the atmosphere and the main camera's high dynamic range, sky
+/// Put the real sky on: the atmosphere and the 3D cameras' high dynamic range, sky
 /// light, metered exposure and glow (`world::switch_sky`).
 pub fn dress(
     commands: &mut Commands,
-    cam: Entity,
+    cams: impl Iterator<Item = Entity>,
     media: &mut Assets<bevy::light::atmosphere::ScatteringMedium>,
     curves: &mut Assets<bevy::post_process::auto_exposure::AutoExposureCompensationCurve>,
 ) {
@@ -154,22 +154,30 @@ pub fn dress(
     // (Bevy's `ScatteringMedium::earth`, after Hillaire 2020).
     let medium = media.add(bevy::light::atmosphere::ScatteringMedium::default());
     commands.spawn((Air, bevy::light::Atmosphere::earth(medium)));
-    dress_camera(commands, cam, curves);
+    for cam in cams {
+        dress_camera(commands, cam, curves);
+    }
 }
 
-/// Take the real sky off again (`dress`): the camera keeps only what the painted sky uses.
-pub fn undress(commands: &mut Commands, cam: Entity, air: impl Iterator<Item = Entity>) {
+/// Take the real sky off again (`dress`): the cameras keep only what the painted sky uses.
+pub fn undress(
+    commands: &mut Commands,
+    cams: impl Iterator<Item = Entity>,
+    air: impl Iterator<Item = Entity>,
+) {
     for e in air {
         commands.entity(e).despawn();
     }
-    commands.entity(cam).remove::<(
-        bevy::camera::Hdr,
-        bevy::pbr::AtmosphereSettings,
-        bevy::light::AtmosphereEnvironmentMapLight,
-        bevy::post_process::auto_exposure::AutoExposure,
-        bevy::camera::Exposure,
-        bevy::post_process::bloom::Bloom,
-    )>();
+    for cam in cams {
+        commands.entity(cam).remove::<(
+            bevy::camera::Hdr,
+            bevy::pbr::AtmosphereSettings,
+            bevy::light::AtmosphereEnvironmentMapLight,
+            bevy::post_process::auto_exposure::AutoExposure,
+            bevy::camera::Exposure,
+            bevy::post_process::bloom::Bloom,
+        )>();
+    }
 }
 
 /// The atmosphere's entities (`world::switch_sky`).
@@ -210,7 +218,7 @@ pub fn update_sun(
     }
 }
 
-/// The 3D camera's part of the sky: high dynamic range, the atmosphere and its light on the
+/// A 3D camera's part of the sky: high dynamic range, the atmosphere and its light on the
 /// scene, the metered exposure, the glow round the sun (no distance fog: the atmosphere's
 /// aerial perspective replaces it). The glow is drawn before the HUD, so its text and
 /// panels never glow.

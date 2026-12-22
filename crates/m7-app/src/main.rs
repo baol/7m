@@ -160,6 +160,7 @@ mod touch_view;
 mod try_card;
 mod tuning;
 mod vehicles;
+mod views;
 #[cfg(test)]
 mod village;
 #[cfg(target_arch = "wasm32")]
@@ -269,7 +270,7 @@ fn shot_list_driver(
     mut commands: Commands,
     mut list: ResMut<ShotList>,
     mut sim: ResMut<SimRes>,
-    mut cam: ResMut<camera::CamState>,
+    mut cams: Query<(&views::ViewId, &mut camera::CamState)>,
     offscreen: Res<camera::OffscreenTarget>,
     mut hud: Query<&mut Camera, With<camera::HudCamera>>,
     streamer: Res<stream::Streamer>,
@@ -290,6 +291,10 @@ fn shot_list_driver(
         }
         return;
     }
+    // (The pictures are the first view's camera; with more views each keeps its own.)
+    let Some((_, mut cam)) = cams.iter_mut().find(|c| *c.0 == views::ViewId::FIRST) else {
+        return;
+    };
     let shot = list.shots[list.i].clone();
     let orbit: Vec<f32> = shot[3]
         .split(',')
@@ -970,8 +975,12 @@ fn run(args: Vec<String>) {
     if let Some(h) = arg_value(&args, "--top-height").and_then(|v| v.parse::<f32>().ok()) {
         cam.top_height = h.clamp(5.0, 3000.0);
     }
-    cam.reverse_from_args(&args, tool_run);
-    app.insert_resource(cam);
+    app.insert_resource(camera::ReverseSetting::from_args(&args, tool_run));
+    // `--views N`: that many views of the car (`views`).
+    let n = arg_value(&args, "--views")
+        .and_then(|v| cli::views_from_text(&v))
+        .unwrap_or(1);
+    app.insert_resource(views::StartViews::of_one_car(n, cam));
     // `--show-vehicle city_car|van|saloon|hatchback|sport_saloon|hatchback_4x4|cup_hatchback`
     // `[,COLOUR[,body]]`: a parked vehicle beside the car (screenshots); `body`: without
     // its wheels.

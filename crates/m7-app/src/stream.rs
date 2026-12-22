@@ -637,6 +637,8 @@ fn stream(
         st.stats.frame_ms_max = st.stats.frame_ms_max.max(dt);
     }
     st.stats.frames += 1;
+    // (One place streamed round, car 0's: a view of a car far from it would see the far
+    // field only.)
     let p = sim.0.cars[0].car.chassis_pose().translation.vector;
     let v = sim.0.cars[0].car.velocity();
     let (x, z) = (p.x, p.z);

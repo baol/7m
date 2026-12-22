@@ -1,7 +1,9 @@
 //! The minimap: a small square in the HUD's top-right corner, under the frame-rate block
 //! (`hud`), showing the scene from straight above the car with its heading up. A second 3D
 //! camera draws it into an image of its own with an orthographic projection; a flat arrow
-//! on a render layer only that camera sees marks the car.
+//! on a render layer only that camera sees marks the car. Every view (`views`) has a map of
+//! its own: its camera, image, frame, compass, mode and pace, and its own marker and dots
+//! (`views::map_layer`), sized for its span.
 //!
 //! It is redrawn `RATE` times a second, not every frame: in between the camera is
 //! switched off, Bevy skips its culling, shadow cascades and drawing, and the image keeps
@@ -15,7 +17,8 @@
 //! (no car to follow), and not built at all for the hole detector (`world::hole_check`),
 //! whose pictures are scanned for flag colours.
 
-use crate::camera::{CamState, HudCamera};
+use crate::camera::{CamState, MainCamera};
+use crate::views::{Follows, HudCams, ViewId};
 use bevy::camera::visibility::RenderLayers;
 use bevy::camera::{RenderTarget, ScalingMode};
 use bevy::prelude::*;
@@ -24,7 +27,6 @@ pub struct MinimapPlugin;
 
 impl Plugin for MinimapPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<MinimapMode>();
         if crate::world::hole_check() > 0 {
             return;
         }
@@ -34,8 +36,11 @@ impl Plugin for MinimapPlugin {
         app.register_required_components_with::<Mesh3d, RenderLayers>(|| {
             RenderLayers::from_layers(&[0, MAP_LAYER])
         });
-        app.add_systems(PreStartup, setup)
-            .add_systems(Update, follow.in_set(crate::Stage::Camera))
+        app.add_systems(PreStartup, setup.after(crate::camera::spawn_views))
+            .add_systems(
+                Update,
+                (mark_dots, follow).chain().in_set(crate::Stage::Camera),
+            )
             .add_systems(
                 PostUpdate,
                 (light_map, follow_sky)
@@ -68,10 +73,8 @@ pub const RATE: f64 = 20.0;
 const SHARE: f32 = 0.25;
 const MIN_SIDE: f32 = 120.0;
 const MAX_SIDE: f32 = 240.0;
-/// The render layer of the car marker (only the minimap camera sees it).
-const MARK_LAYER: usize = 1;
-/// The map's render layer: the minimap camera sees this one and `MARK_LAYER`, not the
-/// world's layer 0. Every mesh without layers of its own is put on both (a required
+/// The maps' render layer: a minimap camera sees this one and its view's own
+/// (`views::map_layer`: the marker, the dots, the painted sky), not the world's layer 0. Every mesh without layers of its own is put on both (a required
 /// component of `Mesh3d`, `MinimapPlugin`), so the map shows what it showed; the sun that
 /// casts shadows stays on layer 0 alone, so Bevy draws no shadow maps for the minimap
 /// (`bevy_pbr`'s `prepare_lights` gives a view only the directional lights whose layers
@@ -89,8 +92,9 @@ const MARK_LEN: f32 = 0.09;
 const MARK_WIDTH: f32 = 0.065;
 const MARK_UP: f32 = 150.0;
 
-/// What the player wants the minimap to show (stepped in `input::gather_input`).
-#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+/// What the player wants a view's minimap to show (stepped in `input::gather_input`). On
+/// the view's 3D camera.
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum MinimapMode {
     #[default]
     Near,
@@ -159,19 +163,31 @@ fn light_map(
     }
 }
 
-/// The image the minimap camera draws into (shown by the HUD's `MinimapView`).
-#[derive(Resource, Clone)]
+/// The image a view's minimap camera draws into (shown by its HUD's `MinimapView`). On the
+/// minimap camera.
+#[derive(Component, Clone)]
 pub struct MinimapImage(pub Handle<Image>);
 
-#[derive(Component)]
-struct MinimapCamera;
+/// A view's minimap camera, and when it last drew [s] (`None`: not since it was shown).
+#[derive(Component, Default)]
+struct MinimapCamera {
+    last: Option<f64>,
+}
 
+/// The marker of a view's car on that view's map.
 #[derive(Component)]
 struct Marker;
 
-/// A dot on the map (`spawn_dot`).
+/// A dot on the maps (`spawn_dot`): its place, with a disc for each view's map under it
+/// (`mark_dots`).
 #[derive(Component)]
-struct Dot;
+struct Dot {
+    mesh: Handle<Mesh>,
+    material: Handle<StandardMaterial>,
+}
+/// A dot's disc on one view's map, sized for its span.
+#[derive(Component)]
+struct DotMark;
 /// A dot's width as a share of the map's (a choice: about 9 px at the usual size, seen
 /// but smaller than the car's marker).
 const DOT: f32 = 0.04;
@@ -267,6 +283,29 @@ fn setup(
     mut images: ResMut<Assets<Image>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
+    views: Query<&ViewId, With<MainCamera>>,
+) {
+    let marker = (
+        meshes.add(marker_mesh()),
+        materials.add(StandardMaterial {
+            base_color: Color::WHITE,
+            unlit: true,
+            fog_enabled: false,
+            cull_mode: None,
+            ..default()
+        }),
+    );
+    for id in &views {
+        spawn_map(&mut commands, *id, &mut images, &marker);
+    }
+}
+
+/// A view's minimap: its camera with its image, and its car's marker.
+fn spawn_map(
+    commands: &mut Commands,
+    id: ViewId,
+    images: &mut Assets<Image>,
+    marker: &(Handle<Mesh>, Handle<StandardMaterial>),
 ) {
     let image = images.add(Image::new_target_texture(
         256,
@@ -274,9 +313,10 @@ fn setup(
         bevy::render::render_resource::TextureFormat::Rgba8UnormSrgb,
         None,
     ));
-    commands.insert_resource(MinimapImage(image.clone()));
     commands.spawn((
-        MinimapCamera,
+        MinimapCamera::default(),
+        id,
+        MinimapImage(image.clone()),
         Camera3d::default(),
         Camera {
             // (before the 3D view, -1, and the HUD, 0, which shows the image)
@@ -296,27 +336,22 @@ fn setup(
         // (Its own target, so its own MSAA: 4x costs little at this size, and the roads'
         // edges would crawl as the map turns without it.)
         Msaa::Sample4,
-        RenderLayers::from_layers(&[MAP_LAYER, MARK_LAYER]),
+        RenderLayers::from_layers(&[MAP_LAYER, crate::views::map_layer(id)]),
         Transform::from_xyz(0.0, HEIGHT, 0.0).looking_at(Vec3::ZERO, Vec3::X),
     ));
     commands.spawn((
         Marker,
-        Mesh3d(meshes.add(marker_mesh())),
-        MeshMaterial3d(materials.add(StandardMaterial {
-            base_color: Color::WHITE,
-            unlit: true,
-            fog_enabled: false,
-            cull_mode: None,
-            ..default()
-        })),
+        id,
+        Mesh3d(marker.0.clone()),
+        MeshMaterial3d(marker.1.clone()),
         Transform::default(),
-        RenderLayers::layer(MARK_LAYER),
+        RenderLayers::layer(crate::views::map_layer(id)),
         bevy::light::NotShadowCaster,
         bevy::light::NotShadowReceiver,
     ));
 }
 
-/// The minimap camera's exposure and ambient light under the real sky (`real_sky_light`),
+/// Each minimap camera's exposure and ambient light under the real sky (`real_sky_light`),
 /// on and off with it (`sky::enabled`: `low` draws the painted sky).
 fn follow_sky(
     mut commands: Commands,
@@ -327,14 +362,15 @@ fn follow_sky(
     if *last == Some(real) {
         return;
     }
-    let Ok(cam) = cams.single() else { return };
-    *last = Some(real);
-    if real {
-        commands.entity(cam).insert(real_sky_light());
-    } else {
-        commands
-            .entity(cam)
-            .remove::<(bevy::camera::Exposure, bevy::light::AmbientLight)>();
+    for cam in &cams {
+        *last = Some(real);
+        if real {
+            commands.entity(cam).insert(real_sky_light());
+        } else {
+            commands
+                .entity(cam)
+                .remove::<(bevy::camera::Exposure, bevy::light::AmbientLight)>();
+        }
     }
 }
 
@@ -359,9 +395,9 @@ fn real_sky_light() -> (bevy::camera::Exposure, bevy::light::AmbientLight) {
     )
 }
 
-/// A dot on the minimap at `at` (world), in `colour` (sRGB): a flat disc only the
+/// A dot on every view's minimap at `at` (world), in `colour` (sRGB): a flat disc only a
 /// minimap's camera sees, a dark rim under it, `DOT` of the map's width across at any
-/// span (`follow`). A world entity: gone with the scene; its entity is returned (a road
+/// span (`mark_dots` gives each map its own disc, `follow` sizes it). A world entity: gone with the scene; its entity is returned (a road
 /// scene's dot is made `origin::Rebased`).
 pub fn spawn_dot(
     commands: &mut Commands,
@@ -389,22 +425,46 @@ pub fn spawn_dot(
     commands
         .spawn((
             crate::world::WorldEntity,
-            Dot,
-            Mesh3d(meshes.add(b.build())),
-            MeshMaterial3d(materials.add(StandardMaterial {
-                base_color: Color::WHITE,
-                unlit: true,
-                fog_enabled: false,
-                cull_mode: None,
-                ..default()
-            })),
+            Dot {
+                mesh: meshes.add(b.build()),
+                material: materials.add(StandardMaterial {
+                    base_color: Color::WHITE,
+                    unlit: true,
+                    fog_enabled: false,
+                    cull_mode: None,
+                    ..default()
+                }),
+            },
             // (Under the car's marker, over everything on the ground.)
             Transform::from_translation(Vec3::new(at.x, at.y + 0.5 * MARK_UP, at.z)),
-            RenderLayers::layer(MARK_LAYER),
-            bevy::light::NotShadowCaster,
-            bevy::light::NotShadowReceiver,
+            Visibility::default(),
         ))
         .id()
+}
+
+/// Give a new dot its disc on each view's map: the maps' spans differ, so one disc could
+/// keep its size on one of them only.
+fn mark_dots(
+    mut commands: Commands,
+    dots: Query<(Entity, &Dot), Added<Dot>>,
+    maps: Query<&ViewId, With<MinimapCamera>>,
+) {
+    for (e, dot) in &dots {
+        commands.entity(e).with_children(|d| {
+            for id in &maps {
+                d.spawn((
+                    DotMark,
+                    *id,
+                    Mesh3d(dot.mesh.clone()),
+                    MeshMaterial3d(dot.material.clone()),
+                    Transform::default(),
+                    RenderLayers::layer(crate::views::map_layer(*id)),
+                    bevy::light::NotShadowCaster,
+                    bevy::light::NotShadowReceiver,
+                ));
+            }
+        });
+    }
 }
 
 /// The car marker: an arrowhead pointing along +X (the car's forward), flat in the
@@ -453,126 +513,140 @@ pub fn placed(car: &Transform, span: f32) -> (Transform, Transform) {
     (cam, mark)
 }
 
-#[allow(clippy::too_many_arguments)]
+/// Every view's map: shown or not, its size, its camera and its car's marker placed when a
+/// redraw is due.
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
 fn follow(
     time: Res<Time>,
     sim: Res<crate::SimRes>,
     rewind: Res<crate::telemetry::Rewind>,
-    cam_state: Res<CamState>,
-    mode: Res<MinimapMode>,
+    views: Query<(&ViewId, &Follows, &CamState, &MinimapMode), With<MainCamera>>,
     touch: Option<Res<crate::touch_view::TouchMode>>,
     ui_scale: Res<UiScale>,
-    image: Option<Res<MinimapImage>>,
     mut images: ResMut<Assets<Image>>,
-    hud: Query<&Camera, (With<HudCamera>, Without<MinimapCamera>)>,
-    mut cam: Query<
-        (&mut Camera, &mut Transform, &mut Projection),
-        (With<MinimapCamera>, Without<Marker>),
+    huds: HudCams,
+    mut cams: Query<
+        (
+            &ViewId,
+            &mut MinimapCamera,
+            &MinimapImage,
+            &mut Camera,
+            &mut Transform,
+            &mut Projection,
+        ),
+        (
+            Without<Marker>,
+            Without<DotMark>,
+            Without<crate::camera::HudCamera>,
+        ),
     >,
-    mut marker: Query<&mut Transform, (With<Marker>, Without<MinimapCamera>)>,
-    mut dots: Query<&mut Transform, (With<Dot>, Without<Marker>, Without<MinimapCamera>)>,
-    // (The frame and the compass's needle.)
-    mut nodes: ParamSet<(
-        Query<&mut Node, With<MinimapFrame>>,
-        Query<&mut UiTransform, With<MinimapCompass>>,
+    mut marks: ParamSet<(
+        Query<(&ViewId, &mut Transform), With<Marker>>,
+        Query<(&ViewId, &mut Transform), With<DotMark>>,
     )>,
-    view: Query<&ComputedNode, With<MinimapView>>,
-    mut last: Local<Option<f64>>,
+    // (The frames and the compasses' needles.)
+    mut nodes: ParamSet<(
+        Query<(&ViewId, &mut Node), With<MinimapFrame>>,
+        Query<(&ViewId, &mut UiTransform), With<MinimapCompass>>,
+    )>,
+    pictures: Query<(&ViewId, &ComputedNode), With<MinimapView>>,
 ) {
-    let Ok((mut camera, mut ct, mut proj)) = cam.single_mut() else {
-        return;
-    };
-    let span = mode.span();
-    let show = span.is_some()
-        && !touch.is_some_and(|t| t.enabled)
-        && cam_state.fixed.is_none()
-        && cam_state.car_eye.is_none();
-    // The frame: shown or not, its side from the HUD's height (assigned only on a change,
-    // so a HUD at rest is not laid out again).
-    let hud_h = hud
-        .single()
-        .ok()
-        .and_then(|c| c.logical_viewport_size())
-        .map_or(900.0, |s| s.y / ui_scale.0.max(1e-3));
-    let s = px(side(hud_h));
-    let display = if show { Display::Flex } else { Display::None };
-    for mut n in &mut nodes.p0() {
-        if (n.display, n.width, n.height) != (display, s, s) {
-            (n.display, n.width, n.height) = (display, s, s);
-        }
-    }
-    if !show {
-        if camera.is_active {
-            camera.is_active = false;
-        }
-        *last = None;
-        return;
-    }
-    // The image at the node's size in pixels (sharp at any window scale).
-    let mut resized = false;
-    if let (Some(img), Ok(node)) = (image.as_ref(), view.single()) {
-        let want = node.size().round().as_uvec2();
-        if want.min_element() >= 16 && images.get(&img.0).is_some_and(|i| i.size() != want) {
-            if let Some(mut i) = images.get_mut(&img.0) {
-                i.resize(bevy::render::render_resource::Extent3d {
-                    width: want.x,
-                    height: want.y,
-                    depth_or_array_layers: 1,
-                });
-                resized = true;
+    let on_touch = touch.is_some_and(|t| t.enabled);
+    for (id, mut map, image, mut camera, mut ct, mut proj) in &mut cams {
+        let Some((_, follows, cam_state, mode)) = views.iter().find(|v| v.0 == id) else {
+            continue;
+        };
+        let span = mode
+            .span()
+            .filter(|_| !on_touch && cam_state.fixed.is_none() && cam_state.car_eye.is_none());
+        // The frame: shown or not, its side from the HUD's height (assigned only on a
+        // change, so a HUD at rest is not laid out again).
+        let hud_h = crate::views::hud_camera(&huds, *id)
+            .and_then(|c| c.logical_viewport_size())
+            .map_or(900.0, |s| s.y / ui_scale.0.max(1e-3));
+        let s = px(side(hud_h));
+        let display = if span.is_some() {
+            Display::Flex
+        } else {
+            Display::None
+        };
+        for (_, mut n) in nodes.p0().iter_mut().filter(|n| n.0 == id) {
+            if (n.display, n.width, n.height) != (display, s, s) {
+                (n.display, n.width, n.height) = (display, s, s);
             }
         }
-    }
-    let span = span.unwrap_or(SPAN);
-    // A new span: set at once and drawn now (not up to a period late).
-    let mut zoomed = false;
-    if let Projection::Orthographic(o) = &mut *proj {
-        let now_h = match o.scaling_mode {
-            ScalingMode::FixedVertical { viewport_height } => Some(viewport_height),
-            _ => None,
+        let Some(span) = span else {
+            if camera.is_active {
+                camera.is_active = false;
+            }
+            map.last = None;
+            continue;
         };
-        if now_h != Some(span) {
-            o.scaling_mode = ScalingMode::FixedVertical {
-                viewport_height: span,
+        // The image at the node's size in pixels (sharp at any window scale).
+        let mut resized = false;
+        if let Some((_, node)) = pictures.iter().find(|n| n.0 == id) {
+            let want = node.size().round().as_uvec2();
+            if want.min_element() >= 16 && images.get(&image.0).is_some_and(|i| i.size() != want) {
+                if let Some(mut i) = images.get_mut(&image.0) {
+                    i.resize(bevy::render::render_resource::Extent3d {
+                        width: want.x,
+                        height: want.y,
+                        depth_or_array_layers: 1,
+                    });
+                    resized = true;
+                }
+            }
+        }
+        // A new span: set at once and drawn now (not up to a period late).
+        let mut zoomed = false;
+        if let Projection::Orthographic(o) = &mut *proj {
+            let now_h = match o.scaling_mode {
+                ScalingMode::FixedVertical { viewport_height } => Some(viewport_height),
+                _ => None,
             };
-            zoomed = true;
+            if now_h != Some(span) {
+                o.scaling_mode = ScalingMode::FixedVertical {
+                    viewport_height: span,
+                };
+                zoomed = true;
+            }
         }
-    }
-    let now = time.elapsed_secs_f64();
-    if !(due(*last, now) || resized || zoomed) {
-        if camera.is_active {
-            camera.is_active = false;
+        let now = time.elapsed_secs_f64();
+        if !(due(map.last, now) || resized || zoomed) {
+            if camera.is_active {
+                camera.is_active = false;
+            }
+            continue;
         }
-        return;
-    }
-    *last = Some(now);
-    let (car, _) = crate::camera::shown_car(&sim.0, &rewind);
-    let (c, m) = placed(&car, span);
-    *ct = c;
-    // The compass: the needle turned to north as the picture now drawn shows it.
-    let fwd = car.rotation * Vec3::X;
-    let flat = Vec3::new(fwd.x, 0.0, fwd.z).normalize_or(Vec3::X);
-    let turn = Rot2::degrees(needle_deg(north_on_map(flat)));
-    for mut t in &mut nodes.p1() {
-        if t.rotation != turn {
-            t.rotation = turn;
+        map.last = Some(now);
+        let (car, _) = crate::camera::shown_car(&sim.0, &rewind, follows.car);
+        let (c, m) = placed(&car, span);
+        *ct = c;
+        // The compass: the needle turned to north as the picture now drawn shows it.
+        let fwd = car.rotation * Vec3::X;
+        let flat = Vec3::new(fwd.x, 0.0, fwd.z).normalize_or(Vec3::X);
+        let turn = Rot2::degrees(needle_deg(north_on_map(flat)));
+        for (_, mut t) in nodes.p1().iter_mut().filter(|n| n.0 == id) {
+            if t.rotation != turn {
+                t.rotation = turn;
+            }
         }
-    }
-    if let Ok(mut t) = marker.single_mut() {
-        *t = m;
-    }
-    // (The dots keep their size on screen, as the marker does.)
-    for mut t in &mut dots {
-        let s = Vec3::splat(span / SPAN);
-        if t.scale != s {
-            t.scale = s;
+        for (_, mut t) in marks.p0().iter_mut().filter(|n| n.0 == id) {
+            *t = m;
         }
-    }
-    camera.is_active = true;
-    // (The camera's target size is recomputed only when the camera changes; switching it
-    // on marks it changed.)
-    if resized {
-        camera.set_changed();
+        // (The dots keep their size on screen, as the marker does.)
+        for (_, mut t) in marks.p1().iter_mut().filter(|n| n.0 == id) {
+            let s = Vec3::splat(span / SPAN);
+            if t.scale != s {
+                t.scale = s;
+            }
+        }
+        camera.is_active = true;
+        // (The camera's target size is recomputed only when the camera changes; switching it
+        // on marks it changed.)
+        if resized {
+            camera.set_changed();
+        }
     }
 }
 
@@ -682,5 +756,53 @@ mod tests {
             panic!("no normals");
         };
         assert!(!n.is_empty() && n.iter().all(|v| v[1] > 0.999));
+    }
+
+    /// Two views' maps at different spans: each has its own marker and its own disc of a
+    /// dot, on its own layer, sized for its own span.
+    #[test]
+    fn each_map_has_its_own_marks_at_its_own_span() {
+        use bevy::ecs::system::RunSystemOnce;
+        let mut w = World::new();
+        w.init_resource::<Assets<Image>>();
+        w.init_resource::<Assets<Mesh>>();
+        w.init_resource::<Assets<StandardMaterial>>();
+        w.insert_resource(Time::<()>::default());
+        w.insert_resource(UiScale(1.0));
+        w.insert_resource(crate::SimRes(crate::sim::Sim::new()));
+        w.insert_resource(crate::telemetry::Rewind::default());
+        let modes = [MinimapMode::Near, MinimapMode::Wide];
+        for (k, m) in modes.into_iter().enumerate() {
+            w.spawn((MainCamera, ViewId(k), m));
+        }
+        w.run_system_once(setup).unwrap();
+        w.run_system_once(
+            |mut c: Commands,
+             mut meshes: ResMut<Assets<Mesh>>,
+             mut mats: ResMut<Assets<StandardMaterial>>| {
+                spawn_dot(&mut c, &mut meshes, &mut mats, Vec3::X, [1.0, 1.0, 1.0]);
+            },
+        )
+        .unwrap();
+        w.run_system_once(mark_dots).unwrap();
+        w.run_system_once(follow).unwrap();
+        let mut dots = w.query_filtered::<(&ViewId, &Transform, &RenderLayers), With<DotMark>>();
+        let mut marks = w.query_filtered::<(&ViewId, &Transform, &RenderLayers), With<Marker>>();
+        let mut maps = w.query_filtered::<(&ViewId, &RenderLayers), With<MinimapCamera>>();
+        assert_eq!(dots.iter(&w).count(), 2);
+        assert_eq!(marks.iter(&w).count(), 2);
+        let maps: Vec<(ViewId, RenderLayers)> =
+            maps.iter(&w).map(|(v, l)| (*v, l.clone())).collect();
+        for (v, t, layers) in dots.iter(&w).chain(marks.iter(&w)) {
+            let span = modes[v.0].span().unwrap();
+            assert!(
+                (t.scale.x - span / SPAN).abs() < 1e-6,
+                "{v:?}: {}",
+                t.scale.x
+            );
+            for (of, sees) in &maps {
+                assert_eq!(layers.intersects(sees), of == v, "{v:?} on {of:?}'s map");
+            }
+        }
     }
 }

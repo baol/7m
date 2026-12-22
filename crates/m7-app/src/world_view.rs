@@ -291,6 +291,7 @@ fn show(mut commands: Commands, sim: Res<crate::SimRes>, time: Res<Time>, mut wv
         }
     }
     let mats = wv.mats.as_ref().unwrap();
+    // (Loaded round one place, car 0's, as in `stream`.)
     let car = sim.0.cars[0].car.chassis_pose().translation.vector;
     let p = [car.x, car.z];
     let (load, unload) = preset.radii();

@@ -122,7 +122,7 @@ flowchart TB
         v1["world · road_view · scenery_view<br/>structures_view · junction_view<br/>training/circuit/yard/course views · sky"]
         v3["stream: 256 m chunks on<br/>worker threads, far field<br/>origin · meshes"]
         v4["car_view · vehicles<br/>cabins · parking"]
-        v5["hud · instruments · dash · minimap · help<br/>drawer · effects · camera<br/>course_run · run_hud · name_prompt<br/>start_arrow (the run HUD, its start<br/>and the way to it)<br/>try_card (the Try this card,<br/>on qr::card_frame)"]
+        v5["hud · instruments · dash · minimap · help<br/>drawer · effects · camera · views<br/>course_run · run_hud · name_prompt<br/>start_arrow (the run HUD, its start<br/>and the way to it)<br/>try_card (the Try this card,<br/>on qr::card_frame)"]
     end
 
     subgraph edge["Platform edges"]
@@ -156,6 +156,18 @@ Points that hold the design together:
   shapes and resolves each car in turn, steps the cones among all of them, then steps each
   car. Bevy holds it as the `SimRes` resource; nothing outside `Stage::Physics` and the
   control system changes it. Views and the HUD only read it.
+- **A list of views.** The window shows one view for each player, one for now
+  (`views.rs`; `--views N` splits it for development). A view is its 3D camera entity
+  (`camera::MainCamera`): which view it is (`ViewId`), the car it follows (`Follows`), its
+  camera state (`CamState`), its image (`SceneView`) and its minimap's mode
+  (`MinimapMode`). Its HUD camera, whose viewport is its rectangle (`views::rect`, laid out
+  each frame in what the telemetry panel leaves), its map's camera and marker, its painted
+  sky and every written part of its HUD carry the same `ViewId`; systems go over the views
+  and show each the car it follows. The quality's pixel cap is shared among them by area.
+  The window's own parts stay single and take the first view where they need one: egui
+  (drawer, telemetry panel, notes, help, run cards), the globe, the touch layer, the
+  keys. One world is drawn for all: the render origin, the streaming, the sound and the
+  replay follow car 0.
 - **One descriptor per car.** The game asks a car's `CarDef` (`cars/mod.rs`), never which
   car it is; its command-line flags and `--help` come from the descriptor too. `AGENTS.md`
   ("Adding a car") lists the files a new car takes.
@@ -258,14 +270,17 @@ it, so this shows as up to one frame of latency, not as steps.
 Which camera gets the sun's shadows is decided by render layers, not by the frame's order:
 the minimap sees its own layer (`minimap::MAP_LAYER`, which every mesh without layers of its
 own carries beside layer 0, and `world`'s sky fill too) and is lit by a shadowless twin of
-the sun, so only the road view's camera has shadow cascades; `quality` drops the cascades
-Bevy builds for cameras that never draw them (the 2D ones, and the minimap's) before they
-are culled.
+the sun, so only the 3D views' cameras have shadow cascades, each its own; `quality`
+drops the cascades Bevy builds for cameras that never draw them (the 2D ones, and the
+minimap's) before they are culled. What one view must not see of another's is on layers too: a view's 3D camera
+sees the world's layer 0 and its own (`views::eye_layer`: its painted dome, centred on it),
+its map's camera the maps' layer and its own (`views::map_layer`: its car's marker and the
+dots, sized for its span, and that dome).
 
 Which sky is drawn is decided by the preset at run time: `quality::apply` sets
 `sky::set_painted` (on `low`) before it restyles the chunks and the far field, since what
-casts follows the sky; `world::switch_sky` then dresses or undresses the main camera and
-swaps the atmosphere for the painted dome and fill light, and the minimap's exposure
+casts follows the sky; `world::switch_sky` then dresses or undresses the views' cameras and
+swaps the atmosphere for the painted domes and fill light, and the minimaps' exposure
 (`minimap`), the skid marks' lighting (`effects`) and the flat lighting of every opaque
 material (`world::flat_light`) follow the same flag. Builds without
 the real sky (web, iPad, hole checks) see `sky::supported` false and never switch.

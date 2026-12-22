@@ -196,11 +196,20 @@ fn drawer_names() -> Vec<String> {
         .map(|t| t.key().to_string())
         .collect()
 }
+fn view_counts() -> Vec<String> {
+    (1..=crate::views::MAX).map(|n| n.to_string()).collect()
+}
 fn vehicle_names() -> Vec<String> {
     crate::vehicles::VehicleKind::ALL
         .iter()
         .map(|k| k.name().to_string())
         .collect()
+}
+
+/// `--views N`: 1 to `views::MAX`.
+pub fn views_from_text(v: &str) -> Option<usize> {
+    let n: usize = v.parse().ok()?;
+    (1..=crate::views::MAX).contains(&n).then_some(n)
 }
 
 /// `--camera NAME`: the camera mode and whether it is the high top view.
@@ -593,6 +602,18 @@ pub static OPTIONS: &[Opt] = &[
         needs: None,
         check: |v| one_of(v, &CAMERAS.map(String::from), camera_from_name(v).is_some()),
         example: "--camera cockpit",
+    },
+    Opt {
+        name: "--views",
+        short: None,
+        takes: Takes::Value("N"),
+        group: Group::Window,
+        about: "For development: split the window into this many views of the car (1 to 4), each with its own camera, HUD and minimap. The first starts in --camera's mode, each next one a mode on; the keys act on the first.",
+        values: || view_counts().join(", "),
+        default: "1",
+        needs: None,
+        check: |v| one_of(v, &view_counts(), views_from_text(v).is_some()),
+        example: "--views 2",
     },
     Opt {
         name: "--body",

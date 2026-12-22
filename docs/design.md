@@ -2895,7 +2895,10 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   saving the extra pass. The cameras on one target share one MSAA setting (a mismatch
   left the 3D view blank in screenshots); target and size changes mark the camera changed
   before Bevy's camera update so its depth buffer follows in the same frame. Nothing
-  projects through the window size: the camera's aspect comes from its target.
+  projects through the window size: the camera's aspect comes from its target. With
+  several views (`views.rs`) each always draws into its own image, at its share by area of
+  the pixel cap: cameras on one target share one picture, and the exposure meter, the glow
+  and the tone curve work on the whole of it.
 - **Minimap (`minimap.rs`).** A second 3D camera, orthographic, 300 m straight above the
   car with the car's heading up, shows 400 m (near) or 1200 m (wide) from edge to edge
   (choices; its near plane 1.5 km behind the camera, so hills above it are drawn) in an
@@ -4994,8 +4997,8 @@ position, so the result does not depend on the order chunks are built in.
   4 km, 80 % at 30 km), in the sky's horizon colour; the parking lot keeps linear fog
   (160 to 520 m) in the same colour. The top-down camera thins it with its height.
 - **Sky (`m7-app/src/world.rs`).** An unlit, fog-free dome (90 km radius, 17 rings dense
-  near the horizon, 32 segments, one draw) centred on the camera every frame, vertex
-  coloured by elevation: pale and a little warm at the horizon (a faint warm haze line
+  near the horizon, 32 segments, one draw for each view) centred on its view's camera
+  every frame, vertex coloured by elevation: pale and a little warm at the horizon (a faint warm haze line
   in the first degree), mid blue at about 17 degrees, deep blue at the zenith. The clear
   colour and the fog are the horizon colour, so the far field, the sea and the dome meet
   without a seam on every preset.

@@ -94,42 +94,41 @@ pub fn globe_alpha(t: f64) -> f32 {
     (1.0 - smoothstep(0.0, FADE, t)) as f32
 }
 
-/// The descent on the game's camera: after the game's own camera system, whose camera is
-/// the shot's end. The fog is thinned for the camera's height, as the top-down camera's.
+/// The descent on every view's camera: after the game's own camera system, whose camera is
+/// the shot's end. A jump on the globe takes every player along, down to car 0's place. The
+/// fog is thinned for the camera's height, as the top-down camera's.
 pub fn fly(
     globe: Res<Globe>,
     sim: Res<crate::SimRes>,
-    mut cam: Query<(&mut Transform, &mut Projection), With<MainCamera>>,
+    mut cams: Query<(&mut Transform, &mut Projection, Option<&mut DistanceFog>), With<MainCamera>>,
     fog_base: Option<Res<crate::world::FogBase>>,
-    mut fog: Query<&mut DistanceFog, With<MainCamera>>,
 ) {
     let Some(Shot::Descent { t, rate0 }) = globe.shot else {
         return;
     };
-    let Ok((mut tf, mut proj)) = cam.single_mut() else {
-        return;
-    };
     let car = crate::car_view::iso_to_transform(&sim.0.cars[0].car.chassis_pose()).translation
         + Vec3::Y * 0.5;
-    let end = Pose {
-        pos: tf.translation,
-        rot: tf.rotation,
-        fov: match &*proj {
-            Projection::Perspective(p) => p.fov,
-            _ => FOV,
-        },
-    };
-    let p = pose(t, rate0, car, end);
-    *tf = Transform {
-        translation: p.pos,
-        rotation: p.rot,
-        scale: Vec3::ONE,
-    };
-    if let Projection::Perspective(pr) = &mut *proj {
-        pr.fov = p.fov;
-    }
-    if let (Some(base), Ok(mut f)) = (fog_base, fog.single_mut()) {
-        f.falloff = base.falloff((p.pos.y - car.y).max(0.0));
+    for (mut tf, mut proj, fog) in &mut cams {
+        let end = Pose {
+            pos: tf.translation,
+            rot: tf.rotation,
+            fov: match &*proj {
+                Projection::Perspective(p) => p.fov,
+                _ => FOV,
+            },
+        };
+        let p = pose(t, rate0, car, end);
+        *tf = Transform {
+            translation: p.pos,
+            rotation: p.rot,
+            scale: Vec3::ONE,
+        };
+        if let Projection::Perspective(pr) = &mut *proj {
+            pr.fov = p.fov;
+        }
+        if let (Some(base), Some(mut f)) = (fog_base.as_ref(), fog) {
+            f.falloff = base.falloff((p.pos.y - car.y).max(0.0));
+        }
     }
 }
 

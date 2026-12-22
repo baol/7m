@@ -86,16 +86,18 @@ pub fn target(road: bool, x: f64, z: f64, o: [f64; 2], new_scene: bool) -> Optio
 }
 
 /// Move the origin when the car is far from it (or the scene changed) and shift the
-/// render-space state (on a road scene; in the lot it stays at (0, 0), `target`): tagged entities and the camera (the replay buffer and the skid
+/// render-space state (on a road scene; in the lot it stays at (0, 0), `target`): tagged entities and the views' cameras (the replay buffer and the skid
 /// marks keep world coordinates and are placed again for the new origin).
 pub fn rebase(
     sim: Res<crate::SimRes>,
     mut rb: ResMut<Rebase>,
     mut q: Query<&mut Transform, With<Rebased>>,
-    mut cam: ResMut<crate::camera::CamState>,
+    mut cams: Query<&mut crate::camera::CamState>,
     mut rewind: ResMut<crate::telemetry::Rewind>,
 ) {
     rb.delta = None;
+    // (One origin for every view, kept near car 0: a later step of the split screen keeps
+    // it between the cars.)
     let p = sim.0.cars[0].car.chassis_pose().translation.vector;
     let o = get();
     let new_scene = rb.scene != Some(sim.0.scene_gen);
@@ -110,7 +112,9 @@ pub fn rebase(
     for mut t in &mut q {
         t.translation += d;
     }
-    cam.shift(d);
+    for mut cam in &mut cams {
+        cam.shift(d);
+    }
     rewind.rebased();
 }
 
