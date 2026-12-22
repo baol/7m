@@ -245,6 +245,37 @@ where each result is a whole entry that stands on its own:
 - An online board later takes the same entries as they are; the file needs no change
   for it.
 
+## The same course on a scene pack and on bricks
+
+A course is measured on the file's own lines, the same in every scene: along the climb,
+the route and each way in, from the start line. The clock's lines, the splits, the
+finish, R's spots and the readout's distance all come from those lines and the points
+of the file. A scene is asked only local questions, which a brick holding a small piece
+of the place answers as well as a whole pack:
+
+- **The street at a point**: the nearest stretch of road to a point, with its
+  OpenStreetMap way, the point's offset across it, its heading, and the half widths of
+  its asphalt, kerbs and verge. This places a gate's posts beside the asphalt, tells
+  whether R's spot is on the course's own street, and checks that the file fits.
+- **The ground's height at a point**, to drape the bands and stand the posts, the board
+  and the cones.
+- **The georeference** of the place: latitude and longitude to the scene's metres.
+
+The pack and the bricks answer these through one interface ("the roads here"), so the
+course is placed by the same code in both. No station along a scene road and no road's
+number is kept: a course placed on bricks is the same course as on the pack wherever the
+two scenes' roads agree.
+
+The per-scene test checks that the file fits each scene: every line of the file reaches
+across its street, each point of the file's lines lies on a street carrying its way
+within a metre of its centre, the posts and the board stand off the asphalt. It runs on
+the pack and on the bricks of the place. When the coast file passes it on the bricks
+unedited, the tool that wrote it is deleted with its names.
+
+A time goes in the list of its challenge and course version, wherever it was set: a time
+set on the pack and one set on the bricks of the same file are in one list. The scene is
+noted beside each time.
+
 ## Stages
 
 Each stage merges and can ship alone. Each step ends with targeted checks; the full
