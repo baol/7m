@@ -151,7 +151,8 @@ pub(crate) struct Split {
 /// sets it per chunk: `with_low`).
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Call {
-    /// A tree of the scene (`tree`): placed (`place_tree`), and its index in the list.
+    /// A tree of the scene (`tree`): placed (`place_tree`), and the seed of its look: its
+    /// foot's place on the earth (`scenery_view::point_key`).
     Tree { tr: m7_scene::format::Tree, k: u32 },
     /// A hillside olive crown (`hill_cover`).
     Olive { base: Vec3, r: f32, twist: f32, colour: [f32; 4] },
@@ -1080,6 +1081,9 @@ fn tint_layer(b: &mut MeshBuilder, layer: u8) {
 pub(crate) fn chunk_tiles(road: &RoadScene, sh: &Shared, key: (i32, i32), mut tiles: Tiles) -> Tiles {
     let t = road.terrain.as_ref();
     let scene = &road.scene;
+    // (where the scene's metres lie on the earth: the seed of the trees', walls' and
+    // earth's looks, `scenery_view::point_key`)
+    let geo = m7_scene::world::georef(scene);
     let ground = ChunkGround::new(t, sh, key);
     terrain_mesh_on(&mut tiles, t, scene, sh, key, &ground);
     if !low_geometry() {
@@ -1121,7 +1125,7 @@ pub(crate) fn chunk_tiles(road: &RoadScene, sh: &Shared, key: (i32, i32), mut ti
             railway(&mut tiles, t, &l.pts, &stations, &decks);
         }
     }
-    ground_set(&mut tiles, t, key);
+    ground_set(&mut tiles, t, &geo, key);
     for c in t.crossings() {
         if tiles.overlaps(line_box(&c.pts), 12.0) {
             level_crossing(&mut tiles, t, c);
@@ -1159,13 +1163,14 @@ pub(crate) fn chunk_tiles(road: &RoadScene, sh: &Shared, key: (i32, i32), mut ti
             minor_road(&mut tiles, t, sh, &ground, &earth, &l.pts);
         }
     }
-    for (k, tr) in scene.trees.iter().enumerate() {
+    for tr in &scene.trees {
         let (x, z) = (tr.p[0] as f64, tr.p[2] as f64);
         if !tiles.near(x, z, 0.0) {
             continue;
         }
         if let Some(tr) = place_tree(t, sh, &ground, tr) {
-            tiles.call(x, z, 3, Call::Tree { tr, k: k as u32 });
+            let k = crate::scenery_view::point_key([x, z], &geo) as u32;
+            tiles.call(x, z, 3, Call::Tree { tr, k });
         }
     }
     crate::scenery_view::spawn_scenery(&mut tiles, scene, t, &|x, z| ground.below(t, sh, x, z));
@@ -4528,7 +4533,7 @@ const FLANGEWAY: f32 = 0.08;
 /// before (`scenery_view::earth_colour`; on every geometry setting: it is the ground felt
 /// there). The wall's top band, felt with the earth, is the wall's own mesh's
 /// (`scenery_view::wall_mesh`, under its coping).
-fn ground_set(tiles: &mut Tiles, t: &SceneTerrain, key: (i32, i32)) {
+fn ground_set(tiles: &mut Tiles, t: &SceneTerrain, geo: &m7_scene::geo::Georef, key: (i32, i32)) {
     use m7_scene::ground::Part;
     let Some(g) = t.ground_chunk(key) else { return };
     let low = low_geometry();
@@ -4553,7 +4558,7 @@ fn ground_set(tiles: &mut Tiles, t: &SceneTerrain, key: (i32, i32)) {
                 let w = &t.ground_sets().kerbs()[wi];
                 (
                     crate::scenery_view::LAYER_WALLS,
-                    crate::scenery_view::kerb_colour(f, w, i),
+                    crate::scenery_view::kerb_colour(f, w, i, geo),
                 )
             }
             Part::Platform(f) => (2, crate::structures_view::platform_colour(f)),
@@ -4571,7 +4576,7 @@ fn ground_set(tiles: &mut Tiles, t: &SceneTerrain, key: (i32, i32)) {
                 };
                 (
                     crate::scenery_view::LAYER_WALLS,
-                    crate::scenery_view::earth_colour(w, i),
+                    crate::scenery_view::earth_colour(w, i, geo),
                 )
             }
             Part::WallTop => continue,

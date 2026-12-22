@@ -6,11 +6,13 @@
   again, no longer inside a house built from the map's outline of the terrace: a map
   building that a hand-made landmark stands for is never built as a house (listed in the
   scene's feature file, `replaced_buildings`). The scenes show it from their next bake.
-- A house keeps its look from one scene bake to the next: its colours, shading and (in
-  Castel di Tusa's core) its extra storeys come from its own place on the earth, no
-  longer from its place in the scene's list, which a house added or dropped elsewhere
-  shifted. Houses in both scenes change colour or storeys once, with this change, and from
-  then on keep their look in every bake.
+- Houses, stone walls and trees keep their look from one scene bake to the next: a
+  house's colours, shading and (in Castel di Tusa's core) extra storeys, a wall's shading
+  and masonry, the earth behind it, a kerb's paving and a tree's crown come from their own
+  place on the earth, no longer from their place in the scene's list, which a house or
+  tree added or dropped elsewhere shifted, nor from the scene's own metres. Houses, walls
+  and trees in both scenes change colour, storeys or stones once, with this change, and
+  from then on keep their look in every bake.
 - On the coast road's timed run R no longer ends the run when the car is off the road:
   with the clock going it puts the car back on the course where it was last on it, in
   the right-hand lane heading along the run, stopped, and adds 10 s a press (a `RESET +10 s`

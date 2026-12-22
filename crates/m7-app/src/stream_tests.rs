@@ -1836,6 +1836,7 @@ fn drawn_ground_is_never_over_the_physics_ground() {
                         &mut wt,
                         t,
                         w,
+                        &m7_scene::world::georef(&road.scene),
                         sink,
                         crate::scene::town_look(&road.scene),
                     );
@@ -2162,6 +2163,7 @@ fn drawn_kerbs_platforms_decks_and_earth_are_the_sets() {
     };
     let t = road.terrain.as_ref();
     let g = t.ground_sets();
+    let geo = m7_scene::world::georef(&road.scene);
     road_view::LOW_HERE.with(|c| c.set(false));
     // (a triangle as the mesh stores it: corners relative to the chunk's corner, in f32,
     // sorted; its colour as the mesh stores it, linear)
@@ -2199,7 +2201,7 @@ fn drawn_kerbs_platforms_decks_and_earth_are_the_sets() {
                     wall = Some(wi);
                     (
                         crate::scenery_view::LAYER_WALLS,
-                        crate::scenery_view::earth_colour(&road.scene.walls[wi], i),
+                        crate::scenery_view::earth_colour(&road.scene.walls[wi], i, &geo),
                     )
                 }
                 Part::Kerb(f) => {
@@ -2216,7 +2218,7 @@ fn drawn_kerbs_platforms_decks_and_earth_are_the_sets() {
                     );
                     (
                         crate::scenery_view::LAYER_WALLS,
-                        crate::scenery_view::kerb_colour(f, w, i),
+                        crate::scenery_view::kerb_colour(f, w, i, &geo),
                     )
                 }
                 Part::Platform(f) => (2, crate::structures_view::platform_colour(f)),
