@@ -8,7 +8,7 @@
 //! each view the car it follows.
 
 use crate::car_view::ViewSettings;
-use crate::views::{PerView, ViewId, Views};
+use crate::views::{FrameOf, PerView, Picture, ViewId, Views};
 use crate::{PhysRate, SimRes, UiFlags};
 use bevy::prelude::*;
 
@@ -313,20 +313,106 @@ struct Speedo;
 #[derive(Component)]
 struct SpeedNeedle;
 
+/// The minimap's side: this share of the HUD's height [%], within these bounds [px] (a
+/// choice: small enough to stay clear of the clock and the inclinometer with the telemetry
+/// panel open).
+const MAP_SHARE: f32 = 25.0;
+const MAP_MIN: f32 = 120.0;
+const MAP_MAX: f32 = 240.0;
+
+/// The car's arrow on it: its length and width, as shares of the side.
+const ARROW: Vec2 = Vec2::new(0.065, 0.09);
+/// The dark outline's arrow, this much larger round the car; the picture just holds it.
+const OUTLINE: f32 = 1.35;
+
+/// The arrow that marks the car on its minimap: an arrowhead up, notched at the back, gold
+/// with a dark outline (the colours of the map's tone curve: they are laid over it).
+fn arrow_image() -> Image {
+    crate::instruments::smooth_image(64, |x, y| {
+        // (`across`: 1 at the back's corners; the notch is at 0.4 of the way back)
+        let inside = |k: f32| {
+            let across = x.abs() * ARROW.y / ARROW.x / k;
+            let up = y / k;
+            across <= 0.5 * (1.0 - up) && up >= -0.4 - 0.6 * across
+        };
+        if inside(1.0 / OUTLINE) {
+            Some([0.788, 0.686, 0.341])
+        } else {
+            inside(1.0).then_some([0.055, 0.067, 0.106])
+        }
+    })
+}
+
+/// A player's minimap: the view `map`'s picture in a frame, the car's arrow over its
+/// middle (the map turns with the car) and the compass.
+fn spawn_minimap(
+    p: &mut ChildSpawnerCommands,
+    map: Entity,
+    picture: &Picture,
+    arrow: &Handle<Image>,
+    needle: &Handle<Image>,
+) {
+    p.spawn((
+        Node {
+            width: vh(MAP_SHARE),
+            min_width: px(MAP_MIN),
+            max_width: px(MAP_MAX),
+            height: vh(MAP_SHARE),
+            min_height: px(MAP_MIN),
+            max_height: px(MAP_MAX),
+            padding: UiRect::all(px(3)),
+            border_radius: BorderRadius::all(px(8)),
+            display: Display::None,
+            ..default()
+        },
+        BackgroundColor(PANEL),
+        FrameOf(map),
+    ))
+    .with_children(|f| {
+        let side = 100.0 * OUTLINE * ARROW.y;
+        f.spawn((
+            Node {
+                width: percent(100),
+                height: percent(100),
+                border_radius: BorderRadius::all(px(5)),
+                overflow: Overflow::clip(),
+                ..default()
+            },
+            picture.node(map),
+            children![(
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: percent(50.0 - 0.5 * side),
+                    top: percent(50.0 - 0.5 * side),
+                    width: percent(side),
+                    height: percent(side),
+                    ..default()
+                },
+                ImageNode::new(arrow.clone()),
+                // (over the starts' dots, `start_arrow`)
+                ZIndex(1),
+            )],
+        ));
+        crate::instruments::spawn_compass(f, map, needle);
+    });
+}
+
 /// Every view's HUD, laid out in its HUD camera.
 fn spawn_hud(
     mut commands: Commands,
     huds: Query<(Entity, &ViewId), With<crate::camera::HudCamera>>,
-    maps: Query<(&ViewId, &crate::minimap::MinimapImage)>,
+    maps: Query<(&ViewId, Entity, &Picture), With<crate::minimap::MinimapMode>>,
     mut images: ResMut<Assets<Image>>,
 ) {
-    let needle = images.add(crate::minimap::needle_image());
+    let needle = images.add(crate::instruments::needle_image());
+    let arrow = images.add(arrow_image());
     let dash = crate::dash::DashImages::new(&mut images);
     let ball_mask = images.add(crate::instruments::ball_mask_image());
     for (cam, view) in &huds {
-        let map = maps.iter().find(|m| m.0 == view).map(|m| m.1);
+        let map = maps.iter().find(|m| m.0 == view);
+        let map = map.map(|(_, map, picture)| (map, picture, &arrow, &needle));
         spawn_dial_panel(&mut commands, *view, cam, &dash);
-        spawn_rest(&mut commands, *view, cam, map, &needle, &ball_mask);
+        spawn_rest(&mut commands, *view, cam, map, &ball_mask);
     }
 }
 
@@ -431,8 +517,7 @@ fn spawn_rest(
     commands: &mut Commands,
     view: ViewId,
     cam: Entity,
-    minimap: Option<&crate::minimap::MinimapImage>,
-    needle: &Handle<Image>,
+    minimap: Option<(Entity, &Picture, &Handle<Image>, &Handle<Image>)>,
     ball_mask: &Handle<Image>,
 ) {
     // Bottom-centre: pedals and steering.
@@ -617,60 +702,8 @@ fn spawn_rest(
                     ..default()
                 })
                 .with_children(|h| {
-                    if let Some(img) = minimap {
-                        // (side and visibility set by `minimap::follow`)
-                        h.spawn((
-                            Node {
-                                padding: UiRect::all(px(3)),
-                                border_radius: BorderRadius::all(px(8)),
-                                display: Display::None,
-                                ..default()
-                            },
-                            BackgroundColor(PANEL),
-                            crate::minimap::MinimapFrame,
-                            view,
-                        ))
-                        .with_children(|f| {
-                            f.spawn((
-                                Node {
-                                    width: percent(100),
-                                    height: percent(100),
-                                    border_radius: BorderRadius::all(px(5)),
-                                    ..default()
-                                },
-                                ImageNode::new(img.0.clone()),
-                                crate::minimap::MinimapView,
-                                view,
-                            ));
-                            // The compass in the bottom-right corner: a needle,
-                            // red to the north (turned by `minimap::follow`).
-                            let c = crate::minimap::COMPASS_SIZE;
-                            f.spawn((
-                                Node {
-                                    position_type: PositionType::Absolute,
-                                    right: px(6),
-                                    bottom: px(6),
-                                    width: px(c),
-                                    height: px(c),
-                                    border: UiRect::all(px(1)),
-                                    border_radius: BorderRadius::MAX,
-                                    ..default()
-                                },
-                                BackgroundColor(Color::srgba(0.05, 0.06, 0.10, 0.85)),
-                                BorderColor::all(Color::srgba(1.0, 1.0, 1.0, 0.35)),
-                                children![(
-                                    Node {
-                                        width: percent(100),
-                                        height: percent(100),
-                                        ..default()
-                                    },
-                                    ImageNode::new(needle.clone()),
-                                    UiTransform::default(),
-                                    crate::minimap::MinimapCompass,
-                                    view,
-                                )],
-                            ));
-                        });
+                    if let Some((map, picture, arrow, needle)) = minimap {
+                        spawn_minimap(h, map, picture, arrow, needle);
                     }
                     h.spawn((
                         Node {
@@ -1040,8 +1073,18 @@ pub enum SceneFrom {
     },
 }
 
+/// The world scene's format in the readout: its version folder ("v10"), or the scene
+/// bricks' ("v11 (scene bricks)") when the area open is a folder of them.
+pub fn world_format(bricks: bool) -> String {
+    match bricks {
+        true => format!("{} (scene bricks)", m7_scene::bricks::FOLDER),
+        false => m7_scene::world::version_folder(),
+    }
+}
+
 /// The scene readout's line: "tusa-cefalu | pack 5 | format v9", "tusa-cefalu | own bake
-/// | format v10", "world | online | format v10".
+/// | format v10", "world | online | format v10", "world | from a folder | format v11
+/// (scene bricks)".
 pub fn scene_label(key: &str, from: &SceneFrom) -> String {
     match from {
         SceneFrom::File { format, pack } => format!(
@@ -1084,7 +1127,7 @@ impl SceneLine {
         if self.key != Some(key) || stale {
             let from = match (s.scene, &s.road) {
                 (SceneId::World, _) => Some(SceneFrom::World {
-                    format: m7_scene::world::version_folder(),
+                    format: world_format(s.world.as_ref().and_then(|w| w.areas.iter().find(|a| a.name == w.area)).is_some_and(|a| a.bricks.is_some())),
                     source: *self.source.get_or_insert_with(world_source_now),
                     stale: crate::world_fetch::out_of_date(),
                 }),
@@ -1811,6 +1854,10 @@ mod tests {
         assert_eq!(scene_label("world", &w(WorldSource::Online, false)), "world | online | format v10");
         assert_eq!(scene_label("world", &w(WorldSource::Online, true)), "world | offline: cached copy | format v10");
         assert_eq!(scene_label("world", &w(WorldSource::Folder, false)), "world | from a folder | format v10");
+        // (the world's format as the readout names it: the version folder, or the bricks')
+        assert_eq!(world_format(false), m7_scene::world::version_folder());
+        let bricks = SceneFrom::World { format: world_format(true), source: WorldSource::Folder, stale: false };
+        assert_eq!(scene_label("world", &bricks), "world | from a folder | format v11 (scene bricks)");
     }
 
     /// Lines of `text` word-wrapped greedily at `chars` characters (as the HUD's text wraps
@@ -1911,6 +1958,65 @@ mod tests {
             "the help or menu paused, no replay asked for"
         );
         assert!(!replay_tag_shows(false, false));
+    }
+
+    /// The car's arrow: its tip up, its notch at the back clear, gold inside a dark line.
+    #[test]
+    fn the_map_s_arrow_points_up() {
+        let img = super::arrow_image();
+        let d = img.data.as_ref().unwrap();
+        let px = |x: usize, y: usize| &d[(y * 64 + x) * 4..(y * 64 + x) * 4 + 4];
+        let gold = |p: &[u8]| p[0] > 190 && p[2] < 100 && p[3] == 255;
+        let dark = |p: &[u8]| p[0] < 30 && p[3] > 100;
+        assert!(dark(px(32, 4)) && gold(px(32, 24)), "the tip");
+        assert_eq!(px(32, 56)[3], 0, "the notch");
+        assert!(px(12, 58)[3] > 0 && px(51, 58)[3] > 0, "the back's corners");
+        assert_eq!((px(12, 8)[3], px(51, 8)[3]), (0, 0), "narrow in front");
+    }
+
+    /// Two players' HUDs: in each the frame and the picture of that player's own map, a
+    /// quarter of the view's height within its bounds.
+    #[test]
+    fn each_hud_shows_its_player_s_map() {
+        use crate::views::{FrameOf, PictureOf, ViewId};
+        use bevy::ecs::system::RunSystemOnce;
+        use bevy::prelude::*;
+        let mut w = World::new();
+        w.init_resource::<Assets<Image>>();
+        w.run_system_once(|mut c: Commands, mut images: ResMut<Assets<Image>>| {
+            for k in 0..2 {
+                c.spawn((crate::camera::HudCamera, ViewId(k)));
+                let profile = crate::views::Profile {
+                    light: crate::views::Light::Flat,
+                    place: crate::views::Place::Picture { rate: None },
+                };
+                let of = (ViewId(k), default());
+                crate::views::spawn_view(&mut c, &mut images, of, profile)
+                    .1
+                    .insert(crate::minimap::MinimapMode::default());
+            }
+        })
+        .unwrap();
+        w.run_system_once(super::spawn_hud).unwrap();
+        let mut frames = w.query::<(Entity, &FrameOf, &Node)>();
+        let frames: Vec<_> = frames.iter(&w).map(|(e, f, n)| (e, f.0, n.clone())).collect();
+        assert_eq!(frames.len(), 2);
+        for (e, map, node) in frames {
+            for (side, min, max) in [
+                (node.width, node.min_width, node.max_width),
+                (node.height, node.min_height, node.max_height),
+            ] {
+                assert_eq!((side, min, max), (vh(25), px(120), px(240)));
+            }
+            let picture = w.get::<Children>(e).unwrap()[0];
+            assert_eq!(w.get::<PictureOf>(picture).unwrap().0, map);
+            let mut root = e;
+            while let Some(up) = w.get::<ChildOf>(root) {
+                root = up.parent();
+            }
+            let hud = w.get::<UiTargetCamera>(root).unwrap().entity();
+            assert_eq!(w.get::<ViewId>(hud), w.get::<ViewId>(map));
+        }
     }
 }
 

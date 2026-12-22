@@ -17,6 +17,27 @@ impl Rng {
     }
 }
 
+/// The draws of cell (`i`, `k`) of a lattice on whole multiples of its cell in the scene's
+/// frame, for what `salt` scatters: seeded from the cell alone (mixed, so neighbouring
+/// cells' draws are not alike), the same in every bake whose ground holds the cell.
+pub fn cell_rng(i: i64, k: i64, salt: u64) -> Rng {
+    let mut z = (i as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ (k as u64).wrapping_mul(0xC2B2_AE3D_27D4_EB4F) ^ salt;
+    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    Rng(z ^ (z >> 31))
+}
+
+/// The 5 m vegetation cells whose whole square lies on grid `g`, as whole multiples of
+/// `cell` in the scene's frame (i, k).
+pub fn scatter_cells(g: &Grid, cell: f64) -> impl Iterator<Item = (i64, i64)> {
+    let (i0, i1) = ((g.x0 / cell).ceil() as i64, (g.x_max() / cell).floor() as i64);
+    let (k0, k1) = ((g.z0 / cell).ceil() as i64, (g.z_max() / cell).floor() as i64);
+    (k0..k1).flat_map(move |k| (i0..i1).map(move |i| (i, k)))
+}
+
+/// The salt of the vegetation's 5 m cells.
+pub const SCATTER_SALT: u64 = 0x7EE5_5EED;
+
 /// Coastline segments (land on the left of the way direction, OSM convention); closed
 /// islets are skipped.
 pub fn coastline(ways: &[Way]) -> Vec<[P2; 2]> {
@@ -33,22 +54,26 @@ pub fn coastline(ways: &[Way]) -> Vec<[P2; 2]> {
 
 /// Signed distance to the coastline: positive on the sea side (right of the way).
 pub fn sea_side(segs: &[[P2; 2]], p: P2) -> f64 {
-    let mut best = (f64::INFINITY, 0.0);
-    for s in segs {
-        let d = [s[1][0] - s[0][0], s[1][1] - s[0][1]];
-        let l2 = (d[0] * d[0] + d[1] * d[1]).max(1e-12);
-        let t = (((p[0] - s[0][0]) * d[0] + (p[1] - s[0][1]) * d[1]) / l2).clamp(0.0, 1.0);
-        let q = [s[0][0] + t * d[0], s[0][1] + t * d[1]];
-        let dist = line::dist(p, q);
-        if dist < best.0 - 1e-9 {
-            // Side: in the local frame (x east, z south) the 2-D cross product of the
-            // direction and (p - start) is positive to the right of the direction when
-            // looking down with north up (z grows downwards on the map).
-            let c = d[0] * (p[1] - s[0][1]) - d[1] * (p[0] - s[0][0]);
-            best = (dist, if c > 0.0 { dist } else { -dist });
+    // (distance, how far p lies to the right of that segment's line)
+    let mut best = (f64::INFINITY, 0.0f64);
+    for &s in segs {
+        let (dist, right) = (line::dist(super::index::closest(s[0], s[1], p).0, p), right_of(s, p));
+        if dist < best.0 - 1e-6 || (dist < best.0 + 1e-6 && right.abs() > best.1.abs()) {
+            best = (dist.min(best.0), right);
         }
     }
-    best.1
+    if best.1 > 0.0 { best.0 } else { -best.0 }
+}
+
+/// How far p lies to the right of the line through `s` (its direction's; the way's sea
+/// side), negative to the left: in the local frame (x east, z south) the 2-D cross product
+/// of the direction and (p - start) is positive to the right of the direction, looking down
+/// with north up. Nearest a corner of the coast both its segments are as near, and round a
+/// sharp one p may lie to the right of one and the left of the other: it is on the side of
+/// the one whose line it stands farther from, whatever order the ways are listed in.
+fn right_of(s: [P2; 2], p: P2) -> f64 {
+    let d = [s[1][0] - s[0][0], s[1][1] - s[0][1]];
+    (d[0] * (p[1] - s[0][1]) - d[1] * (p[0] - s[0][0])) / d[0].hypot(d[1]).max(1e-9)
 }
 
 /// [`sea_side`] through a segment index: exact within a radius, else the side only.
@@ -65,9 +90,11 @@ impl<'a> SeaSide<'a> {
     /// Signed distance (positive on the sea side) if the coast is within r.
     pub fn near(&self, p: P2, r: f64) -> Option<f64> {
         let h = self.index.nearest(p, r)?;
-        let s = self.segs[h.line];
-        let d = [s[1][0] - s[0][0], s[1][1] - s[0][1]];
-        let c = d[0] * (p[1] - s[0][1]) - d[1] * (p[0] - s[0][0]);
+        let c = if h.t > 0.0 && h.t < 1.0 {
+            right_of(self.segs[h.line], p)
+        } else {
+            self.index.as_near(p, &h).into_iter().map(|q| right_of(self.segs[q.0], p)).max_by(|a, b| a.abs().total_cmp(&b.abs())).unwrap_or(0.0)
+        };
         Some(if c > 0.0 { h.d } else { -h.d })
     }
 
@@ -393,18 +420,15 @@ pub fn drape(t: &SceneTerrain, pts: &[P2], lift: f64) -> Line3 {
 /// Trees and shrubs: jittered cells over the land cover near the roads, clear of the road
 /// formations, rails and railway, on slopes below 45 degrees.
 pub fn trees(t: &SceneTerrain, cg: &CoverGrid, near: &[P2], reach: f64, avoid: &[Vec<P2>]) -> Vec<Tree> {
-    let mut rng = Rng(0x7EE5_5EED);
     let cell = 5.0;
     let g = t.grid();
     let mut out = Vec::new();
-    let nx = ((g.x_max() - g.x0) / cell) as usize;
-    let nz = ((g.z_max() - g.z0) / cell) as usize;
-    // Coarse "near the road" mask from the road samples.
-    for k in 0..nz {
-        for i in 0..nx {
+    {
+        for (i, k) in scatter_cells(&g, cell) {
+            let mut rng = cell_rng(i, k, SCATTER_SALT);
             let (r1, r2, r3, r4) = (rng.next(), rng.next(), rng.next(), rng.next());
-            let x = g.x0 + (i as f64 + r1) * cell;
-            let z = g.z0 + (k as f64 + r2) * cell;
+            let x = (i as f64 + r1) * cell;
+            let z = (k as f64 + r2) * cell;
             let class = cg.at(x, z);
             let p = match class {
                 Cover::Trees => 0.55,
@@ -536,6 +560,43 @@ pub fn sparsify(scene: &mut crate::format::Scene, keep: f64) -> (usize, usize) {
     }
     scene.cover = CoverGrid { cells: cout, far: cfar };
     kept
+}
+
+/// A world area's ground as measured (`Baked::heights`), on the nodes of `scene`'s grids
+/// once `sparsify` has made them: the 2 m lattice's own tiles taken from `measured` (the
+/// whole lattice as the elevation data gave it, before anything was carved into it), the
+/// 16 m far field sampled from it as `sparsify` samples the carved one, and the panorama
+/// made from it (`panorama::build`). Everything else is empty.
+pub fn heights_scene(scene: &crate::format::Scene, measured: &Grid, panorama: crate::lattice::Dense) -> Result<crate::format::Scene, String> {
+    use crate::lattice::{Dense, Lattice};
+    let fine = &scene.grid.fine;
+    let m = &measured.fine;
+    if (m.x0, m.z0, m.cell, m.nx, m.nz) != (fine.x0, fine.z0, fine.cell, fine.nx, fine.nz) {
+        return Err("heights: the measured lattice is not the scene's".into());
+    }
+    let far = &scene.grid.far;
+    let mut fh = Vec::with_capacity(far.nx * far.nz);
+    for k in 0..far.nz {
+        for i in 0..far.nx {
+            fh.push(measured.sample(far.x0 + i as f64 * far.cell, far.z0 + k as f64 * far.cell) as f32);
+        }
+    }
+    let mut out = Lattice::new(fine.x0, fine.z0, fine.cell, fine.nx, fine.nz, fine.tile);
+    for (ti, tk) in fine.tiles() {
+        out.add_tile(ti, tk);
+        let (is, ks) = fine.tile_nodes(ti, tk);
+        for k in ks {
+            for i in is.clone() {
+                out.set(i, k, m.get(i, k));
+            }
+        }
+    }
+    let mut grid = Grid { fine: out, far: Dense { h: fh, ..far.clone() } };
+    grid.quantise();
+    let mut h = crate::world::bare_scene(scene, &format!("{}.heights", scene.name));
+    h.grid = grid;
+    h.panorama = panorama;
+    Ok(h)
 }
 
 /// Named places (OSM place nodes: town, village, suburb, hamlet) within `near` of road 0,
@@ -1155,4 +1216,31 @@ pub fn shape_embankment(grid: &mut Grid, a: [f64; 3], b: [f64; 3]) -> (usize, f6
         }
     }
     (n, big)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Round a sharp point of the coast (a spit running east, the sea round it) the side is
+    /// the true one, and the same whichever way of the coast comes first in the list.
+    #[test]
+    fn a_sharp_points_side_is_the_same_in_any_order() {
+        // (land on the left of each way: out along the north shore from the east point, so
+        // the land lies between the two)
+        let (tip, a, b) = ([100.0, 0.0], [0.0, 10.0], [0.0, -10.0]);
+        let one = vec![[a, tip], [tip, b]];
+        let two = vec![[tip, b], [a, tip]];
+        for i in 0..60 {
+            for k in -20..=20 {
+                let p = [70.0 + i as f64, k as f64 + 0.37];
+                // in the spit: left of the tip and between the two shores
+                let land = p[0] < tip[0] && p[1].abs() < 10.0 * (tip[0] - p[0]) / 100.0;
+                for s in [&one, &two] {
+                    assert_eq!(sea_side(s, p) > 0.0, !land, "{p:?}");
+                    assert_eq!(SeaSide::new(s).near(p, 200.0).unwrap() > 0.0, !land, "{p:?}");
+                }
+            }
+        }
+    }
 }

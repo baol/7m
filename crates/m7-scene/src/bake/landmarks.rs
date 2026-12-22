@@ -781,7 +781,8 @@ pub fn buildings(lm: &Landmarks, t: &Hand, out: &mut Vec<Building>) -> Vec<Strin
     // --- Castel di Tusa station (owner's photos; lidar 2008; orthophoto 2019).
     let late = station_buildings(t, out, &mut rep);
     // Existing buildings under the new ones are replaced, in their slots (the buildings
-    // after them keep their indices, which seed their details).
+    // after them keep their indices, which seed their details). (An OSM building a landmark
+    // stands for is not built at all: the feature file's `replaced_buildings`, by way id.)
     let n_add = add.len();
     let gone: Vec<usize> = (0..out.len()).filter(|&i| add.iter().filter(|a| a.height > 3.0).any(|a| overlaps(&out[i], &a.pts))).collect();
     let mut add = add.into_iter();

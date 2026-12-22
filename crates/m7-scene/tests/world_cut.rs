@@ -4,9 +4,8 @@
 //! `M7_CUT_STEP` m (default 7) over its cell and every 0.5 m along its edges, bit for bit.
 //! Needs `world-busa.m7scene` (`m7-bake --world busa`) in `$M7_SCENES` or `assets/scenes`;
 //! skipped without it. The Busa has no railway and no bridge groups: the same check runs
-//! on `tusa-cefalu.m7scene` (railway, level crossings, bridges side by side), given a world
-//! frame at its origin for the partition (its metres are UTM grid metres, which the cut
-//! does not care about: a frame only decides which cell a point is in).
+//! on `tusa-cefalu.m7scene` (railway, level crossings, bridges side by side), in the frame
+//! it is baked in.
 
 use m7_scene::world;
 use m7_scene::{Scene, SceneTerrain};
@@ -29,15 +28,12 @@ fn tiles_answer_as_the_whole_area() {
 
 #[test]
 fn tiles_answer_as_the_whole_area_along_the_railway() {
-    let Some((mut whole, _)) = load("tusa-cefalu.m7scene") else {
+    let Some((whole, bytes)) = load("tusa-cefalu.m7scene") else {
         eprintln!("tusa-cefalu.m7scene not found: skipped");
         return;
     };
-    let t = m7_scene::geo::Tangent::new(whole.origin_latlon[0], whole.origin_latlon[1]);
-    let f = m7_scene::s2frame::S2Frame::of(&t);
-    whole.world.frame = Some(m7_scene::format::FrameRec { lat0: t.lat0, lon0: t.lon0, ne: t.ne, nn: t.nn, p0: f.p0, ex: f.ex, ez: f.ez });
+    assert!(whole.world.frame.is_some(), "the coast road is baked in the frame of its level-5 cell");
     assert!(!whole.railway.is_empty() && !whole.bridge_groups.is_empty());
-    let bytes = whole.to_bytes();
     check(&whole, &bytes, 1);
 }
 
@@ -52,6 +48,7 @@ fn check(whole: &Scene, bytes: &[u8], at_least: usize) {
     // reaches a few more)
     assert!(cells.len() >= at_least, "{}", cells.len());
     let sum = world::file_checksum(bytes);
+    let keys = world::road_keys(&whole);
     let next = std::sync::atomic::AtomicUsize::new(0);
     let results = std::sync::Mutex::new(Vec::new());
     let threads = std::thread::available_parallelism().map_or(4, |n| n.get()).min(12);
@@ -60,7 +57,10 @@ fn check(whole: &Scene, bytes: &[u8], at_least: usize) {
             s.spawn(|| loop {
                 let k = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                 let Some(&cell) = cells.get(k) else { break };
-                let file = world::cut(&whole, cell, "busa", sum).to_bytes();
+                let mut part = world::cut(&whole, cell, "busa", sum);
+                // (its roads by their own numbers, as a scene brick's and the whole scene's)
+                world::keyed_pieces(&mut part, &keys);
+                let file = part.to_bytes();
                 let object = world::object_bytes(&file);
                 let back = Scene::from_bytes(&world::object_scene_file(&object).unwrap()).unwrap();
                 let tb = std::time::Instant::now();
@@ -98,8 +98,8 @@ fn check(whole: &Scene, bytes: &[u8], at_least: usize) {
     assert_eq!(differ, 0);
 }
 
-/// The shipped scenes (format v9, no world records) read and are written back byte for
-/// byte: the world records' version 10 leaves them as they are.
+/// The shipped scenes (format v10: they carry their world frame) read and are written back
+/// byte for byte.
 #[test]
 fn shipped_scenes_write_back_byte_for_byte() {
     for file in ["tusa-cefalu.m7scene", "busa.m7scene"] {
@@ -107,8 +107,8 @@ fn shipped_scenes_write_back_byte_for_byte() {
             eprintln!("{file} not found: skipped");
             continue;
         };
-        assert_eq!(u32::from_le_bytes(b[8..12].try_into().unwrap()), m7_scene::format::PLAIN_VERSION, "{file}");
-        assert!(s.world.is_empty(), "{file}");
+        assert_eq!(u32::from_le_bytes(b[8..12].try_into().unwrap()), m7_scene::format::VERSION, "{file}");
+        assert!(s.world.frame.is_some(), "{file}");
         assert!(s.to_bytes() == b, "{file}: not written back byte for byte");
     }
 }

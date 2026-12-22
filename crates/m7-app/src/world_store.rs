@@ -108,6 +108,29 @@ struct Failed {
 pub struct AreaFrame {
     pub name: String,
     pub frame: S2Frame,
+    /// A folder of scene bricks: the level-11 cells its bricks are of (its areas' ground,
+    /// one frame for them all). None for an area of format v10.
+    pub bricks: Option<Arc<std::collections::HashSet<u64>>>,
+}
+
+impl AreaFrame {
+    /// The place `xyz` (a direction) in the frame's metres, if the area holds it: a
+    /// folder of scene bricks where a brick of it lies (anywhere in its level-5 cell); an
+    /// area of format v10 within `globe_jump::FRAME_REACH` of its frame's point.
+    pub fn holds(&self, xyz: [f64; 3]) -> Option<[f64; 2]> {
+        let o = self.frame.xyz(0.0, 0.0);
+        // (on the frame's side of the earth: the frame's plane meets the line through the
+        // other side too)
+        if xyz[0] * o[0] + xyz[1] * o[1] + xyz[2] * o[2] <= 0.0 {
+            return None;
+        }
+        let p = self.frame.local_of(xyz);
+        let held = match &self.bricks {
+            Some(b) => b.contains(&self.frame.cell(p[0], p[1], crate::world_bricks::BRICK_LEVEL).id()),
+            None => p[0].hypot(p[1]) <= crate::globe_jump::FRAME_REACH,
+        };
+        (held && p.iter().all(|v| v.is_finite())).then_some(p)
+    }
 }
 
 pub struct World {
@@ -149,6 +172,10 @@ pub fn read_object(root: &Path, rel: &str) -> Result<Vec<u8>, String> {
 }
 
 fn read_mid(read: &Reader, root: &Path, c: Cell, sum: u64) -> Result<Arc<MeshObject>, String> {
+    // (a folder of scene bricks: built from its coarse cells, `world_bricks`)
+    if let Some(b) = crate::world_bricks::of(root) {
+        return b?.distant(c).map(Arc::new);
+    }
     let rel = format!("{}/{}.{sum:016x}.mid.m7m", c.level, c.token());
     let b = read(root, &rel)?;
     let o = MeshObject::from_bytes(&b).map_err(|e| format!("{rel}: {e}"))?;
@@ -159,6 +186,9 @@ fn read_mid(read: &Reader, root: &Path, c: Cell, sum: u64) -> Result<Arc<MeshObj
 }
 
 fn read_tile(read: &Reader, root: &Path, c: Cell, sum: u64) -> Result<Arc<Tile>, String> {
+    if let Some(b) = crate::world_bricks::of(root) {
+        return b?.tile(c).map(Arc::new);
+    }
     let rel = format!("{}/{}.{sum:016x}.m7t", c.level, c.token());
     let b = read(root, &rel)?;
     let t = Tile::read(&b, sum).map_err(|e| format!("{rel}: {e}"))?;
@@ -231,6 +261,9 @@ impl World {
                     .iter()
                     .map(|&(fc, sum)| {
                         sc.spawn(move || {
+                            if let Some(b) = crate::world_bricks::of(root) {
+                                return b?.distant(fc);
+                            }
                             let rel = format!("{}/{}.{sum:016x}.far.m7m", fc.level, fc.token());
                             let b = reader(root, &rel)?;
                             let o = MeshObject::from_bytes(&b).map_err(|e| format!("{rel}: {e}"))?;
@@ -578,6 +611,11 @@ fn default_area(areas: &[AreaFrame]) -> Option<String> {
 /// sorted by name. Listed in a baked folder; of a download, which cannot be listed, found
 /// through its index or from the places known to be in the world (`world_fetch`).
 fn directories_of(folder: &Path) -> Result<(Vec<(String, Scene)>, Vec<AreaFrame>), String> {
+    // (a folder of scene bricks: one directory, of no area, `world_bricks`)
+    if let Some(b) = crate::world_bricks::of(folder) {
+        let b = b?;
+        return Ok((vec![(crate::world_bricks::AREA.to_string(), b.directory())], vec![AreaFrame { name: crate::world_bricks::AREA.to_string(), frame: b.frame, bricks: Some(Arc::new(b.brick_cells())) }]));
+    }
     let root = folder.to_path_buf();
     let dir_level = crate::world_bake::DIR_LEVEL;
     let objects: Vec<(Cell, Vec<u8>)> = if crate::world_fetch::is_fetched(folder) {
@@ -596,7 +634,7 @@ fn directories_of(folder: &Path) -> Result<(Vec<(String, Scene)>, Vec<AreaFrame>
     for (name, d) in &all {
         if !areas.iter().any(|a| &a.name == name) {
             let frame = m7_scene::world::s2frame(d).ok_or(format!("world directory of {name}: no frame"))?;
-            areas.push(AreaFrame { name: name.clone(), frame });
+            areas.push(AreaFrame { name: name.clone(), frame, bricks: None });
         }
     }
     areas.sort_by(|a, b| a.name.cmp(&b.name));

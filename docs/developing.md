@@ -143,26 +143,32 @@ The world scene (a beta, offered only when a run asks for it with `--scene world
 `docs/superpowers/plans/2026-12-19-world-scene.md`) is tiled by S2 cells
 (`m7_scene::s2cell`) in a true-metre frame (`geo::Tangent`, `s2frame`). Its tools so far:
 
-- `m7-bake --world busa DATA_DIR OUT_FILE` bakes the Busa's roads in the world frame from
-  the `busa` data folder, as one scene file (default `assets/scenes/world-busa.m7scene`);
-  not yet tiled, not yet read by the game. `--world tusa-cefalu` does the same for the
-  coast road with Cefalù's town, from the data folder its plain bake takes (the
-  geographic lidar brought onto the frame's 2 m nodes: `ascgrid::grid_frame`).
-  `--world etna` bakes the SP92 up Etna from `data/etna`, whose terrain is a 10 m
-  elevation model, not lidar: `window.json`'s `terrain` section names it with `"format":
-  "geotiff-utm"`, GeoTIFF files in any UTM zone (the zone from each file's GeoKeys),
-  interpolated bicubically onto the nodes (`m7_scene::utmdem`; [real-roads.md](real-roads.md#etna-a-world-area)). With
-  `--region PRESET|X0,Z0,X1,Z1` (the box in the scene's own metres, as for its plain bake)
-  only that region is baked, as `world-REGION.m7scene` (`--region village`: about a
-  minute). A world area's orthophoto measurements have a cache of their own
-  (`measurements/world-AREA.txt`, none written yet): without the orthophoto tiles a world
-  bake does not run. What is digitised in the scene's own metres (the feature file's
-  `landmarks`, `parking_rows` and `nose_in_rows`, the points and boxes written in
-  `bake/landmarks.rs`, `bake/cefalu.rs` and `bake/street.rs`) is carried into the world
-  frame point by point through UTM, latitude and longitude (`bake::hand`): the landmark
-  code works in the scene's metres and reads the terrain through `hand::Hand`, and what it
-  makes lands on the same ground as in the plain bake (the parking sidecar beside a world
-  file too). A plain bake is untouched by it, byte for byte.
+- `m7-bake --world busa DATA_DIR OUT_FILE` bakes an area of the world scene for format
+  v10, in a frame of its own touching the earth at the area's point, as one scene file
+  (default `assets/scenes/world-busa.m7scene`): the same data and settings as the scene of
+  that name (`--scene busa`), whose metres are its bricks' (below). `--world tusa-cefalu`
+  does the same for the coast road, `--world etna` for the SP92 up Etna, whose terrain is a
+  10 m elevation model, not lidar: `window.json`'s `terrain` section names it with
+  `"format": "geotiff-utm"`, GeoTIFF files in any UTM zone (the zone from each file's
+  GeoKeys), interpolated bicubically onto the nodes (`m7_scene::utmdem`;
+  [real-roads.md](real-roads.md#etna-a-world-area)). With `--region PRESET` only that
+  region is baked, as `world-REGION.m7scene`. An area's orthophoto measurements have a
+  cache of their own (`measurements/world-AREA.txt`, none written yet): without the
+  orthophoto tiles such a bake does not run.
+- Every scene is baked in the metres its scene bricks use: the frame of the level-5 cell
+  holding it (`geo::Tangent::cells`), from the cell's centre, its grids starting at whole
+  multiples of 256 m. The coast road lies some 78 km west and 37 km north of its cell's
+  centre, so its places read like `-68626,-36571`. What was measured by hand in UTM grid
+  metres about the scene's origin (the feature file's lists, the points and boxes written
+  in `bake/landmarks.rs`, `bake/cefalu.rs` and `bake/street.rs`) stays in those metres and
+  is carried over point by point (`bake::hand`): the landmark code reads the terrain
+  through `hand::Hand`.
+- `cargo run --release -p m7-scene --example places -- tusa-cefalu < OLD > NEW` turns the
+  places of the packs up to pack 5 into today's: `--at X,Z,HEADING`, `--shots` lines with
+  their `look`, `[X, Z]` points; with an old and a new scene file after the name also
+  stations of the route (`s NUMBER`). Notes and shot lists taken before pack 6 need it. With `--back`
+  at the end, the other way round: from a place read in the game to the metres the feature
+  file is written in.
 - `m7-bake --cut-world world-busa.m7scene OUT_DIR` cuts the area into its felt tiles
   (S2 level 13, about 1 km), written as `OUT_DIR/v10/13/<token>.<checksum>.m7t` (`v10`: the folder of the map
   format, `m7_scene::world::version_folder`);
@@ -170,6 +176,54 @@ The world scene (a beta, offered only when a run asks for it with `--scene world
   that every tile answers as the whole area, bit for bit (it needs `world-busa.m7scene`
   and `tusa-cefalu.m7scene` in `$M7_SCENES`; `M7_CUT_STEP` sets the spacing of the points,
   7 m by default).
+- Scene bricks, format v11 (on trial beside `v10`; design note
+  `docs/superpowers/specs/2026-12-20-scene-bricks-v11.md`): `m7-bake --scene NAME` bakes
+  the scene pack's file and, beside it, its ground as measured (`NAME.heights`); the two
+  are what the bricks are cut from, so the pack and the bricks are one bake. `7m --bake-world
+  NAME.m7scene --bake-out OUT_DIR --world-format v11` writes the scene's bricks into
+  `OUT_DIR/v11/` (`world_bricks`): the map's set in `osm/`,
+  the heights in `open/`, the brick lists (`osm/5/<token>.list`) and the index last. Into
+  a folder holding bricks already, it measures every border with a brick there that it
+  does not make and ends its output with the report: `borders: N with published bricks,
+  S the same, D differing, U not read`, a line per differing border (`BRICK beside
+  published NEIGHBOUR:` the ground as built and as measured, road height and road line,
+  each the largest with where it is and the typical with the count compared; the nodes
+  held on one side only; land cover; the widths' largest; the roads on one side only;
+  road samples moved and renumbered; and the things on one side only, by kind), then one
+  `border-json {...}` line per border with the same figures. The report never stops the
+  bake; a neighbour that cannot be read is named in it. Each kind is compared over the
+  margin a brick holds (ground and land cover 128 m, roads and paved patches 48 m,
+  railway 128 m, the rest 32 m); the full list is in the design note. Two windows of one
+  scene's data, each baked with `m7-bake --scene NAME`, are baked into
+  one folder and their borders reported by `M7_WINDOW_A=A.m7scene M7_WINDOW_B=B.m7scene
+  M7_WINDOW_OUT=DIR cargo test --release -p m7-app two_windows_measured -- --ignored
+  --nocapture`, which empties both DIR and `DIR-alone` (the second scene's
+  bricks baked on their own) first, and fails unless the bricks 1 km or more inside both windows (their map and
+  heights; not the coarse cells, which reach past the cut) are the same bytes in both. A folder whose
+  bricks are in another frame (another level-5 cell, or an older bake's frame) it
+  refuses; the coarse cells it shares with
+  bricks there it writes over them (its own ground's values, the published ones beyond).
+  `7m --bake-world NAME.m7scene --bake-out REF_DIR` bakes the `v10` reference of the same
+  file. `7m --check-bricks OUT_DIR --against REF_DIR [--sample N] [--payloads
+  DIR]` reads the bricks back against that reference: each felt tile equal to its brick
+  read back, each level-15 picture built from the bricks equal to the stored one, with
+  the build times. `M7_WORLD=OUT_DIR/v11` drives one;
+  so does an address serving `OUT_DIR` (`python3 -m http.server -d OUT_DIR 8000` and
+  `M7_WORLD=http://localhost:8000/v11`), downloaded into the cache as the bucket's `v10/`.
+  `cargo test --release -p m7-app -- --ignored why_pictures_differ` (with `M7_SCENES`
+  holding the area, `M7_DIAG_V10` its reference bake, and `M7_DIAG_V11`
+  its bricks) names, for each level-15 picture built from a brick that differs from the
+  reference's, the narrowest margin of the brick's cut that gives the reference's picture; with `M7_DIAG_PIECES` (cell
+  tokens), `why_far_pictures_differ` (`M7_DIAG_VARIANTS`: `M/GM` margins, `roads`,
+  `roads<`, `roads>`) shows what differs layer by layer and where, `why_walls_differ`
+  compares the walls and the ground set there, and `where_pieces_are` prints each cell's
+  middle for `--at`. These four live in `world_bricks_diag.rs`. Two more ignored tests
+  need the coast road with its heights
+  (`tusa-cefalu.m7scene` and `.heights` in `$M7_SCENES`) and take some minutes:
+  `cargo test --release -p m7-app -- --ignored bricks_read_back_and_draw_as_the_area
+  an_edit_changes_only_the_bricks_round_it`.
+  `cargo run --release -p m7-scene --example heights_size -- AREA.m7scene AREA.heights
+  OUT_DIR [--codecs]` measures how the heights and the carving compress.
 - `7m --bake-world world-busa.m7scene --bake-out OUT_DIR` bakes everything else of the
   area into `OUT_DIR/v10/` (one area a folder; no window; about 2.5 min and 3 GB for the Busa,
   1.6 GB of objects): its chunks (S2 level 15, about 250 m) at `low` and full geometry,
@@ -217,7 +271,10 @@ colour where they are in the cloud and in another where they are on this machine
   Page Up / Page Down do the same, Home goes to an area's start, Esc closes it. A click
   chooses a place and Enter drives there: the world scene becomes the scene and the car
   goes onto the nearest road within 1.5 km, in its right-hand lane (`globe_jump`). Only
-  where the tile is on this disk; elsewhere the line at the bottom says why not. The
+  where the tile is on this disk; elsewhere the line at the bottom says why not. A
+  folder of scene bricks (`v11`) is listed from its bricks (`globe_world::list_bricks`):
+  every brick's tiles, its places and its starts; the bricks of an address show as in the
+  cloud. The
   globe then dives onto the place and the game's camera comes down behind the car, in one
   move (`globe_shot`); `M7_GLOBE_HOLD=S` stops that S seconds into the descent, for a
   picture of the moment. The line at the bottom says what is under the pointer. With `--screenshot` it is rendered offscreen like any other view.
@@ -341,7 +398,7 @@ macOS may add when Finder opens the app, is ignored.
 | `--at offroad\|PIECE` | in the lot: start in the off-road training area outside the west gate, or 4 m before one of its pieces, facing in (`asphalt`, `gravel`, `loam`, `wet-sand`, `dry-sand`, `clay`, `mud-pit`, `deep-mud`, `ramp-10` ... `ramp-50`, `sand-10` ... `sand-30`, `loam-10` ... `loam-30`, `camber-15`, `camber-25`, `twister`, `ruts`, `step-15`, `step-25`, `ditch`, `crest-20`, `crest-40`) |
 | `--at circuit\|circuit-STATION` | in the lot: start 15 m before the Scrub Loop's start line (outside the east gate), or a little before one of its stations, facing the way round (`ford`, `esses`, `bowl`, `whoops`, `hairpin`, `climb`, `hilltop`, `ruts`, `knoll`, `last`) |
 | `--at yard\|yard-CHALLENGE` | in the lot: start in the Test Yard's start box (outside the south gate), or just before one of its challenges (`slalom`, `wet-pad`, `drift-gate`, `gates`, `stop-box`, `turn`, `eight`, `hill-start`, `park`) |
-| `--at lampare` | on `tusa-cefalu`: in the coast road's timed run's start box, 15 m before its start line, in the westbound lane (`road_course::home`; also the scene's own start) |
+| `--at lampare` | on `tusa-cefalu`: in the coast road's timed run's start box on the restaurant's forecourt, its middle, facing the start line (`road_course::home`; also the scene's own start) |
 | `--driver NAME` | the driver's name for this run: the coast road's records go under it, and "Who's driving?" offers it (cut to the prompt's 12 characters) in the yard and on the loop. Not saved by itself; confirming the prompt saves the answer in `driver.json`, as the drawer's Records tab does |
 | `--road-roughness K` | scale the road surface roughness on a road scene (0 = glass smooth, 1 = as baked, the default) |
 | `--setup NAME` | load a setup at start (a saved one, or the built-in `road` or `drift`) |
@@ -350,6 +407,8 @@ macOS may add when Finder opens the app, is ignored.
 | `--replay [file.csv] [--raw]` | headless open-loop replay of a recorded drive (`--raw`: aids off), in the scene it was recorded in |
 | `--where [file.csv]` | where a recorded drive left the asphalt or hit something (see [the guide](manual.md#telemetry-and-replay)) |
 | `--baked-url URL` | where the world scene's bricks are read from: an http(s) address or a folder; a bucket's address or a folder holding `v10/` is read in its `v10/` (the folder of the map format), an address ending in `/vN` or a folder holding `5/` as given; wins over `M7_WORLD` (read the same way) and the address in `packaging/world.txt` |
+| `--world-format v10\|v11` | with `--bake-world`: the picture objects (`v10/`, the default) or the scene bricks (`v11/`) |
+| `--check-bricks DIR --against V10DIR [--sample N] [--payloads DIR]` | scene bricks read back and their pictures built, against the `v10` bake of the same file |
 | `--merge-world DIR --merge-into OUT [--directories-only]` | put the area baked in DIR into the folder OUT of other areas: objects copied, the level-5 directories and lists merged and written last, the folder checked (see [world-publishing.md](world-publishing.md)) |
 | `--globe [LAT,LON,KM[,jump]]` | the world scene's globe over the game, a preview (see [The world scene's globe](#the-world-scenes-globe)) |
 | `--bake-top DIR` | the globe's map: pictures from above of a baked world folder's tiles, added to it (`--bake-world` makes them itself) |
@@ -516,6 +575,14 @@ on many cores; what the guide's [training area](manual.md#the-training-area) sec
 cargo test --release -p m7-app -- --ignored course_table --nocapture
 ```
 
+Every stretch of road where `low` draws more than its triangle limit, in both road scenes,
+with the worst view of each (about 15 s; what `low_quality_budget` and
+`low_quality_budget_busa` hold on the main roads, and the side streets they do not):
+
+```sh
+M7_LOW_REPORT=FILE cargo test --release -p m7-app -- --ignored low_over_limit_report
+```
+
 The Scrub Loop's measurements (what the guide's [Scrub Loop](manual.md#the-scrub-loop)
 section quotes) are part of the normal run; with `--nocapture` they print their figures.
 The loop is built once per test process (`Circuit::shared()`).
@@ -630,8 +697,8 @@ the set, so it checks what the set does with the earth (which walls, the order, 
 the on-edge rule), not the builder itself. The counts and hash are checked on scene pack
 3 only (the test reads the file's own checksum, its last 8 bytes); on another bake only
 the walk is, since main's code of then cannot read a newer file. The ground and
-minor-road tests' other recorded figures are kept by bake in the same way (`PACK3` and
-`TOWN_19E3A35` in `ground.rs`, `MINOR_BAKES` in `stream_tests.rs`): a bake with no row
+minor-road tests' other recorded figures are kept by bake in the same way (`PACK6` in
+`ground.rs`, `MINOR_BAKES` in `stream_tests.rs`): a bake with no row
 fails and names its checksum, and its figures are measured, their causes found, and
 recorded beside the others. The figure comes from
 main's own code, which this tree no longer has (main's index of the earth, and its
@@ -987,14 +1054,20 @@ inventory: `docs/superpowers/specs/2026-12-18-challenge-table-design.md`.
 
 ## The coast road's timed run
 
-The course is defined in `crates/m7-app/src/road_course.rs` (`START`, `FINISH`,
-`SPLITS`): each point by a name and how to find it in the scene when it loads (a place
+The course is defined in `crates/m7-app/src/road_course.rs` (`RESTAURANT_START`,
+`FINISH`, `SPLITS`). The start is one block of plain data: its box's middle, its line's
+station on the first street of its climb, and the climb's streets by their OpenStreetMap
+way ids, joined into one path when the scene loads (`Lead`), with the gates' post
+figures. The splits and the finish are each found by a name and how to find it in the
+scene when it loads (a place
 of the scene, a structure, a side road's mouth, the level crossing near a map point, a
 map feature's latitude and longitude, all from the map the scene is baked from), never
 by the road's coordinates. To move a point, change its `Find`; to add a split, add a
 `Mark` in its order along the road. `road_course_tests.rs` checks, on the baked scene,
-that every point is found, in order, 1.4 to 3 km apart, and that a drive down the lane
-times each split and the finish (it prints the course with each point's km and where its
+that every point is found, in order, 1.4 to 3 km apart, that the start box stands on
+plain asphalt before the line, that the climb reaches the route with no step or slope a
+car cannot take, that the gates stand clear of the houses, and that a drive up the climb
+and down the lane times each split and the finish (it prints the course with each point's km and where its
 name comes from):
 
 ```sh
@@ -1038,7 +1111,8 @@ storage on the web), one pretty-printed JSON object:
     { "course": "tusa-cefalu", "start": "Lampare", "version": "1a2b3c4d",
       "scene": "tusa-cefalu 5e6f7a8b", "driver": "Player", "car": "city-car",
       "car_name": "city car", "fitted": "gear changes by the car, tyres ...",
-      "input_aid": false, "road": "", "time_s": 1298.412, "time": "21:38.4",
+      "input_aid": false, "road": "", "time_s": 1308.412, "time": "21:48.4",
+      "resets": 1,
       "splits": [ { "name": "Camping Lo Scoglio", "m": 1588.0, "time_s": 92.731 }, ... ],
       "date": "2026-12-17", "game": "0.2.1" }
   ]
@@ -1046,8 +1120,10 @@ storage on the web), one pretty-printed JSON object:
 ```
 
 One row per course version, driver and class (`car`, `fitted`, `input_aid`, `road`):
-that driver's best. `time` is `time_s` as the game shows it, for reading; `time_s` is
-what is read back. Rows that cannot be read are skipped; a file that cannot be read is
+that driver's best. `time_s` is start to finish with 10 s for each press of the reset key
+on the way (`courses::ROAD_RESET_S`), and `resets` how many there were; a split's
+`time_s` likewise counts the resets before it. `time` is `time_s` as the game shows it,
+for reading; `time_s` is what is read back. Rows that cannot be read are skipped; a file that cannot be read is
 taken as empty (and replaced by the next record). The driver's name is in
 `driver.json` (`{"driver": "Player"}`) next to `graphics.json`, the same name the yard's
 and the loop's "Who's driving?" offers and saves.

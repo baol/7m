@@ -30,6 +30,19 @@ pub struct Features {
     pub nose_in_rows: Vec<Vec<P2>>,
     #[serde(default)]
     pub wall_heights: Vec<WallHeight>,
+    #[serde(default)]
+    pub replaced_buildings: Vec<ReplacedBuilding>,
+}
+
+/// An OSM building (a way) that a landmark of the scene stands for (`replaced_buildings`):
+/// it is never built from its OSM footprint, whatever its distance from the roads, and the
+/// lidar adds no house on that footprint either. One entry a way.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReplacedBuilding {
+    pub way: u64,
+    /// The landmark that stands for it, as the bake report names it ("drawn as ...").
+    pub by: String,
 }
 
 /// The height of a mapped wall (`barrier=wall`, an OSM way) where the map gives none and
@@ -225,6 +238,12 @@ pub fn parse(text: &str, file: &str) -> Result<Features, String> {
             return Err(format!("{file}:{line}: wall height of way {}, field `way`: the way is listed twice", w.way));
         }
     }
+    for (k, r) in f.replaced_buildings.iter().enumerate() {
+        let line = text.rfind(&format!("way: {}", r.way)).map(|at| text[..at].lines().count().max(1)).unwrap_or(1);
+        if f.replaced_buildings[..k].iter().any(|o| o.way == r.way) {
+            return Err(format!("{file}:{line}: replaced building way {}, field `way`: the way is listed twice", r.way));
+        }
+    }
     if let Some(l) = &f.landmarks {
         for (name, pts, min) in [("seawall", &l.seawall, 2), ("europa", &l.europa, 2), ("torre_lane", &l.torre_lane, 2), ("lampare", &l.lampare, 3), ("bank", &l.bank, 3)] {
             if pts.len() < min {
@@ -290,6 +309,7 @@ mod tests {
         assert_eq!(f.parking_rows.len(), 1);
         assert_eq!(f.nose_in_rows.len(), 1);
         assert_eq!(f.wall_heights.len(), 1);
+        assert!(f.replaced_buildings.iter().any(|r| r.way == 1088460432 && r.by.contains("pergola")));
         // The region bake's scene reads its source scene's file.
         assert_eq!(built_in_parking("tusa-village"), f.parking());
         // A scene without a feature file has none.
@@ -329,6 +349,10 @@ mod tests {
         let bad = text.replacen("WallHeight(way: 1088937379, height: 0.6),", "WallHeight(way: 1088937379, height: 0.6), WallHeight(way: 1088937379, height: 0.8),", 1);
         let e = parse(&bad, "f.ron").unwrap_err();
         assert!(e.contains("listed twice"), "{e}");
+        // A replaced building listed twice.
+        let bad = text.replacen("ReplacedBuilding(way: 1088460432,", "ReplacedBuilding(way: 1088460440, by: \"x\"), ReplacedBuilding(way: 1088460432,", 1);
+        let e = parse(&bad, "f.ron").unwrap_err();
+        assert!(e.contains("way 1088460440") && e.contains("listed twice"), "{e}");
     }
 
     #[test]

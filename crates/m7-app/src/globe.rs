@@ -57,7 +57,7 @@ const R: f64 = 6371.0;
 /// The sea's sphere lies this far under the rest [km]: more than the land's flat
 /// triangles dip (0.97 km for `globe::MAX_EDGE`) and its own facets only go lower.
 const SEA_UNDER: f64 = 3.0;
-/// The render layer of everything on the globe: the maps' too (`minimap::MAP_LAYER`), which
+/// The render layer of everything on the globe: the maps' too (`views::FLAT_LAYER`), which
 /// the world's meshes are on, so this camera draws them too, a metre as a kilometre: the
 /// lot's lie inside the earth, a road scene's ground reaches out of it and covers part of
 /// the picture. The painted sky is on its view's own layers (`views::eye_layer`), so on the
@@ -259,6 +259,8 @@ pub struct GlobeTiles {
     pub sums: std::collections::BTreeMap<Cell, u64>,
     /// Whether a tile that is not on this disk can be fetched (the source is a download).
     pub fetches: bool,
+    /// Listed from a folder of scene bricks: no tile objects to look for on this disk.
+    pub bricks: bool,
 }
 
 /// The tile level (the world scene's felt tiles).
@@ -369,6 +371,7 @@ pub fn load_world(reader: &dyn Reader) -> (GlobeTiles, GlobeWorld, Listing, Stri
             disk: l.on_disk.clone(),
             sums: l.tiles.clone(),
             fetches: l.fetches,
+            bricks: l.bricks,
         };
         let world = GlobeWorld {
             places: important(l.places.clone(), NAMED),
@@ -443,7 +446,7 @@ fn on_disk_now(
     mut next: Local<f64>,
 ) {
     let now = time.elapsed_secs_f64();
-    if !globe.open || !globe.loaded || now < *next || tiles.sums.is_empty() {
+    if !globe.open || !globe.loaded || now < *next || tiles.sums.is_empty() || tiles.bricks {
         return;
     }
     *next = now + 1.0;

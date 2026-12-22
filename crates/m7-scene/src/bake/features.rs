@@ -795,6 +795,29 @@ fn west_front(b: &Building, towers: &[(P2, f64)], t: &SceneTerrain, ndsm: &dyn F
     Some(((at, toward), Building { pts, foot, floor, height, roof: roof::FLAT, roof_h: 0.0, ridge: b.ridge, wall_rgb: b.wall_rgb, roof_rgb: b.wall_rgb }))
 }
 
+/// The OSM buildings a landmark stands for (`replaced`: way and the landmark's name, the
+/// feature file's `replaced_buildings`) taken out of the ways `buildings` builds houses
+/// from: the other ways, the taken-out footprints (kept as taken: the lidar adds no house
+/// on them, `lidar_buildings`, `town_blocks`) and a report line for each entry.
+pub fn without_replaced(ways: &[Way], replaced: &[(u64, &str)]) -> (Vec<Way>, Vec<Building>, Vec<String>) {
+    let mut taken = Vec::new();
+    let mut rep = Vec::new();
+    for &(id, by) in replaced {
+        // (Every piece: a footprint split to make room keeps its way id on each.)
+        let pieces: Vec<Building> = ways.iter().filter(|w| w.id == id).filter_map(building_shape).collect();
+        if pieces.is_empty() {
+            rep.push(format!("buildings: OSM way {id} (replaced by {by}) is not a building in the map (or outside the region baked)"));
+            continue;
+        }
+        let a: f64 = pieces.iter().map(|b| area_ccw(&b.pts)).sum();
+        let c = centroid(&pieces[0].pts);
+        rep.push(format!("buildings: OSM way {id} ({:.0}, {:.0}) {:.0} m2 not built: drawn as {by}", c[0], c[1], a));
+        taken.extend(pieces);
+    }
+    let kept = ways.iter().filter(|w| !replaced.iter().any(|r| r.0 == w.id)).cloned().collect();
+    (kept, taken, rep)
+}
+
 /// Buildings from the OSM footprints, standing on the final surface. Footprints that
 /// reach into a road formation are skipped (and counted). `ndsm`: height above ground from
 /// the lidar surface and terrain models, if available (see `lidar_heights`).
@@ -818,21 +841,22 @@ pub fn buildings(ways: &[Way], t: &SceneTerrain, ndsm: Option<&dyn Fn(f64, f64) 
         let n = b.pts.len();
         // Clear of the roads by 0.5 m; houses may stand right at a street's edge (and, among
         // the streets, at the main road's).
+        // (Among the streets of a village a house may line the main road too.)
+        let on_main = |p: &P2| {
+            t.hits(p[0], p[1]).iter().flatten().any(|h| !t.is_street(h.road) && h.gap == u16::MAX && {
+                let u = h.d.abs() - h.lat.formation(h.d);
+                (if h.beyond > 0.0 { u.max(0.0).hypot(h.beyond) } else { u }) < 0.0
+            })
+        };
         let clash = |p: &P2| match t.street_gap(p[0], p[1]) {
-            Some(g) => {
-                g < 0.0
-                    || t.hits(p[0], p[1]).iter().flatten().any(|h| !t.is_street(h.road) && h.gap == u16::MAX && {
-                        let u = h.d.abs() - h.lat.formation(h.d);
-                        // (Among the streets of a village a house may line the main road too.)
-                        (if h.beyond > 0.0 { u.max(0.0).hypot(h.beyond) } else { u }) < 0.0
-                    })
-            }
-            // (In a drivable area, where the road's verge is narrowed to the houses,
-            // `street::fit_route`, they stand at its edge.)
-            None => {
-                let g = t.formation_gap(p[0], p[1]);
-                g < 0.0 || (g < 0.5 && !area(*p))
-            }
+            Some(g) => g < 0.0 || on_main(p),
+            // In a drivable area, where the road's verge is narrowed to the houses
+            // (`street::fit_route`), they stand at its edge: at its formation's, or in a
+            // junction patch at the paved edge (not past the 1 m verge `formation_gap` gives
+            // a patch for the ground: a house lining the coast road at a street's mouth, Via
+            // Turrisi's at Lampare, stood 0.99 m from the paving).
+            None if area(*p) => on_main(p) || t.patch_sdf(p[0], p[1]).is_some_and(|(_, d)| d < 0.0),
+            None => t.formation_gap(p[0], p[1]) < 0.5,
         };
         // A footprint reaching a little onto the main road where it runs between the houses
         // (its verge narrowed to them: the mapped outline and the road's centre line
@@ -1699,17 +1723,17 @@ pub fn trees(
         walls: walls.iter().flat_map(|w| w.pts.iter().copied()).collect(),
     };
     let near_road = |x: f64, z: f64| near.iter().step_by(4).map(|q| line::dist(*q, [x, z])).fold(f64::INFINITY, f64::min) <= reach;
-    let mut rng = Rng(0x7EE5_5EED);
+    // (the 5 m cells on whole multiples in the scene's frame, each with draws of its own:
+    // a cell is scattered alike by every bake whose ground holds it)
     let cell = 5.0;
     let g = t.grid();
     let mut out = Vec::new();
-    let nx = ((g.x_max() - g.x0) / cell) as usize;
-    let nz = ((g.z_max() - g.z0) / cell) as usize;
-    for k in 0..nz {
-        for i in 0..nx {
+    {
+        for (i, k) in super::ground::scatter_cells(g, cell) {
+            let mut rng = super::ground::cell_rng(i, k, super::ground::SCATTER_SALT);
             let (r1, r2, r3, r4) = (rng.next(), rng.next(), rng.next(), rng.next());
-            let x = g.x0 + (i as f64 + r1) * cell;
-            let z = g.z0 + (k as f64 + r2) * cell;
+            let x = (i as f64 + r1) * cell;
+            let z = (k as f64 + r2) * cell;
             let class = cg.at(x, z);
             let p = match class {
                 // With a canopy height model these come from it (below).
@@ -1872,15 +1896,22 @@ pub struct Chm<'a> {
     pub dsm: &'a super::input::Dem,
     pub decks: Vec<(Vec<P2>, f64)>,
     /// The models' node (0, 0) as a node of the full scene's grid (a region bake's grid
-    /// is a window of it, `bake::region`; (0, 0) otherwise): what is drawn by node is
-    /// drawn as in the full bake.
-    pub at: (usize, usize),
+    /// is a window of it, `bake::region`; (0, 0) otherwise), in a world frame as a node of
+    /// the frame (its whole multiples of the cell): what is drawn by node is drawn as in the
+    /// full bake, and in a world frame as in any area's.
+    pub at: (i64, i64),
 }
 
 impl Chm<'_> {
     fn h(&self, i: usize, k: usize) -> f64 {
         self.dsm.at(i, k) - self.dtm.at(i, k)
     }
+}
+
+/// The first node, from 2 on, of the bush blocks of a canopy model whose node 0 is the
+/// frame's node `at`: the blocks start on the frame's whole multiples of three nodes.
+fn block_first(at: i64) -> usize {
+    2 + (-(at + 2)).rem_euclid(3) as usize
 }
 
 /// Trees and bushes where the canopy height model shows them (flown 2008): a tree at each
@@ -1896,7 +1927,7 @@ fn chm_vegetation(chm: &Chm, cg: &CoverGrid, clear: &Clear, near_road: &dyn Fn(f
     let g = chm.dtm;
     let (nx, nz) = (g.nx, g.nz);
     let hash = |i: usize, k: usize, salt: u64| {
-        let (i, k) = (i + chm.at.0, k + chm.at.1);
+        let (i, k) = ((i as i64).wrapping_add(chm.at.0), (k as i64).wrapping_add(chm.at.1));
         let mut r = Rng((i as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ (k as u64).wrapping_mul(0xC2B2_AE3D_27D4_EB4F) ^ salt);
         r.next();
         r.next()
@@ -1956,9 +1987,10 @@ fn chm_vegetation(chm: &Chm, cg: &CoverGrid, clear: &Clear, near_road: &dyn Fn(f
             out.push(Tree { p: [x as f32, y as f32, z as f32], height: height as f32, kind });
         }
     }
-    // Bushes: one per 3 x 3 cell block (6 m), at its highest cell.
-    for k in (2..nz - 4).step_by(3) {
-        for i in (2..nx - 4).step_by(3) {
+    // Bushes: one per 3 x 3 cell block (6 m), at its highest cell; the blocks on whole
+    // multiples of three nodes of the frame (`Chm::at`), alike in every bake.
+    for k in (block_first(chm.at.1)..nz - 4).step_by(3) {
+        for i in (block_first(chm.at.0)..nx - 4).step_by(3) {
             let cells: Vec<(usize, usize)> = (0..9).map(|j| (i + j % 3, k + j / 3)).collect();
             if cells.iter().any(|&(ii, kk)| top[kk * nx + ii] || !chm.h(ii, kk).is_finite() || chm.h(ii, kk) >= 3.0) {
                 continue;
@@ -3252,6 +3284,56 @@ mod tests {
         assert!((bs[0].foot - 10.0).abs() < 0.05 && (bs[0].floor - 10.0).abs() < 0.05);
     }
 
+    /// A footprint 0.5 m from a junction patch's paving: inside a drivable area a house
+    /// may stand at the paved edge, so it is kept; outside one it keeps clear of the
+    /// patch's 1 m verge, so it is left out.
+    #[test]
+    fn a_house_at_a_patch_paving_is_kept_only_in_a_drivable_area() {
+        let mut s = scene();
+        // A patch 40 m square at (20..60, -60..-20), paved within 8 m of its middle.
+        let (n, cell) = (81, 0.5);
+        let sdf: Vec<f32> = (0..n * n)
+            .map(|k| {
+                let (x, z) = (20.0 + cell * (k % n) as f64, -60.0 + cell * (k / n) as f64);
+                ((x - 40.0).hypot(z + 40.0) - 8.0) as f32
+            })
+            .collect();
+        let mut p = crate::format::Patch { x0: 20.0, z0: -60.0, cell, nx: n, nz: n, h: vec![10.0; n * n], sdf, blend: 3.0, kerb: vec![0.0; n * n] };
+        p.quantise();
+        s.patches.push(p);
+        let t = SceneTerrain::new(&s);
+        assert!(t.patch_sdf(48.5, -40.0).is_some_and(|(_, d)| (d - 0.5).abs() < 0.06));
+        // Its near side 0.5 m from the paving's edge at (48, -40).
+        let house = || way(1, &[("building", "yes")], &ring(&[[48.5, -41.0], [54.5, -41.0], [54.5, -39.0], [48.5, -39.0]]));
+        let (bs, rep) = buildings(&[house()], &t, None, &|_| true, &[]);
+        assert_eq!(bs.len(), 1, "kept in a drivable area: {rep:?}");
+        let (bs, rep) = buildings(&[house()], &t, None, &|_| false, &[]);
+        assert!(bs.is_empty(), "kept clear outside one: {rep:?}");
+    }
+
+    /// An OSM building a landmark stands for is not built, wherever it stands; its footprint
+    /// is handed back as taken and the report names it. A way the map lacks is reported.
+    #[test]
+    fn a_replaced_building_is_not_built_and_is_handed_back_as_taken() {
+        let s = scene();
+        let t = SceneTerrain::new(&s);
+        let ways = [
+            way(1, &[("building", "yes")], &ring(&[[20.0, 30.0], [30.0, 30.0], [30.0, 40.0], [20.0, 40.0]])),
+            way(2, &[("building", "yes")], &ring(&[[40.0, 30.0], [50.0, 30.0], [50.0, 40.0], [40.0, 40.0]])),
+        ];
+        let (bs, _) = buildings(&ways, &t, None, &|_| false, &[]);
+        assert_eq!(bs.len(), 2);
+        let (kept, taken, rep) = without_replaced(&ways, &[(2, "the pergola"), (9, "a tower")]);
+        assert_eq!(kept.iter().map(|w| w.id).collect::<Vec<_>>(), vec![1]);
+        assert_eq!(taken.len(), 1);
+        assert!((centroid(&taken[0].pts)[0] - 45.0).abs() < 1e-9, "{:?}", taken[0].pts);
+        assert!(rep[0].contains("OSM way 2") && rep[0].contains("drawn as the pergola"), "{rep:?}");
+        assert!(rep[1].contains("OSM way 9") && rep[1].contains("not a building"), "{rep:?}");
+        let (bs, _) = buildings(&kept, &t, None, &|_| false, &[]);
+        assert_eq!(bs.len(), 1);
+        assert!((centroid(&bs[0].pts)[0] - 25.0).abs() < 1e-9);
+    }
+
     #[test]
     fn walls_are_draped_with_short_segments() {
         let s = scene();
@@ -3297,6 +3379,14 @@ mod tests {
         assert_eq!(cg.at(70.0, 50.0), Cover::Scrub);
         // 100 orchard cells minus the 4 wetland cells, sea and paved.
         assert!(rep[0].contains("Orchard 94") && rep[0].contains("Wetland 4"), "{}", rep[0]);
+    }
+
+    #[test]
+    fn bush_blocks_start_on_the_frames_multiples_of_three() {
+        for at in [-7i64, -6, -5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5, 1000, -1001] {
+            let i = block_first(at);
+            assert!((2..5).contains(&i) && (at + i as i64).rem_euclid(3) == 0, "at {at}: first {i}");
+        }
     }
 
     #[test]

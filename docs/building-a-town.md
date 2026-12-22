@@ -12,7 +12,10 @@ from above, compare them with public photos of the same spots and with the ortho
 the features file, the spec or the baker, and again. Photos and orthophotos are look and
 measuring references only: never copied into the repository or a scene, never traced.
 
-1. **Declare the place** in `crates/m7-scene/src/bake/spec.rs`:
+1. **Declare the place** in `crates/m7-scene/src/bake/spec.rs` (a whole new scene also needs
+   its `Spec::pano_offset`, the lidar's median difference from the far ground's heights: bake
+   once with 0, write the figure the bake reports, bake again; a whole bake warns when the
+   two differ by more than 5 cm):
    - an `Area` (name, place, radius, grow, outline). `outline: &[]` builds the streets of
      the OSM `landuse=residential` polygons near the place; a drawn `outline` (latitude,
      longitude points, as `CEFALU_OUTLINE`) is for a town whose built-up polygon is larger
@@ -75,7 +78,7 @@ design note awaiting the owner's approval).
 Each place keeps a short log of its rounds here: what was compared, what was wrong, what
 changed.
 
-### Arco (the world's Busa, in progress)
+### Arco (in progress)
 
 - Round 1: the centre as a drawn outline, every lane of the old town a street
   (`pedestrian`): 72 OSM ways, 3.2 km; 239 street ribbons in the Busa (106 before). No
@@ -88,7 +91,7 @@ changed.
   tunnels made six drives fail that had passed (the tunnel's own walls left standing in the
   open): such lanes are left to pass under their house. 243 of 256 clean.
 - Round 3: moved to the world's Busa alone (`BUSA_WORLD`); the `busa` scene bakes to the
-  published bytes again. On the world's bake 237 of 256 clean (its frame puts the grid and
+  published bytes again (both have it since scene pack 6). On the world's bake 237 of 256 clean (its frame puts the grid and
   the lanes slightly differently). Open: the five situations in
   [real-roads.md](real-roads.md#the-busa-in-the-making). The new tiles were published to
   the bucket on 21 December 2026.
@@ -171,8 +174,8 @@ changed.
   `format::STONE_WALLS`): whole, in its stone, with a row of narrow openings high up on
   each wall. On the whole route that is only Cefalù's cathedral and three other tall stone
   buildings of its old town; Castel di Tusa has none. (Only in scenes drawn with the town
-  work's look, `scene::town_look`: the coast road and its region bakes, which the baker
-  marks in the file, format v9; the Busa and scene pack 3, format v8, are drawn as before.) Still wrong: the porch's three arches,
+  work's look, `scene::town_look`, which the baker marks in the file: the coast road since
+  format v9, every scene since scene pack 6.) Still wrong: the porch's three arches,
   the towers' tops (arched openings, battlements, small spires), the statues on the
   railing, the cloister and the bishop's palace.
 - Round 7: the towers' tops. A keep 25 m or taller is drawn as a bell tower

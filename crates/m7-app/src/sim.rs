@@ -440,42 +440,7 @@ impl Sim {
         let (ri, s, _, ryaw) = t.nearest_section(p[0], p[1])?;
         // Same way as the road or against it?
         let along = (yaw - ryaw).cos() >= 0.0;
-        // Keep clear of the end barriers: a car put down at the barrier would start inside it.
-        let ss = t.samples(ri);
-        let closed = m7_scene::format::flags::CLOSED;
-        let lo = ss.iter().find(|q| q.flags & closed == 0).map_or(s, |q| q.s);
-        let hi = ss
-            .iter()
-            .rev()
-            .find(|q| q.flags & closed == 0)
-            .map_or(s, |q| q.s);
-        let s = if hi - lo > 2.0 * RESET_CLEAR {
-            s.clamp(lo + RESET_CLEAR, hi - RESET_CLEAR)
-        } else {
-            s
-        };
-        let smp = &ss[(s.round().max(0.0) as usize).min(ss.len() - 1)];
-        // A narrow street has room for one car only: its middle.
-        // (offset to the right of the road's direction; the middle of the asphalt).
-        let mid = 0.5 * (smp.hw[1] - smp.hw[0]);
-        let total = smp.hw[0] + smp.hw[1];
-        let d = if ri == 0 || smp.kerb == [0.0; 2] && smp.hw[0] == smp.hw[1] {
-            if along {
-                crate::scene::lane_offset(smp)
-            } else {
-                -m7_scene::bake::lane_offset_left(smp)
-            }
-        } else {
-            mid + if total < 5.2 {
-                0.0
-            } else if along {
-                (0.25 * total).min(1.3)
-            } else {
-                -(0.25 * total).min(1.3)
-            }
-        };
-        let (q, ry, level) = t.road_point(ri, s, d);
-        Some((q, if along { ry } else { ry + std::f64::consts::PI }, level))
+        Some(lane_spot(t, ri, s, along))
     }
 
     /// On a road scene: where car `i` is along road 0 and what lies ahead in the direction
@@ -1046,6 +1011,54 @@ fn world_place_reach(free: bool) -> f64 {
         true => crate::world_store::HOLD_REACH,
         false => crate::globe_jump::ROAD_REACH,
     }
+}
+
+/// Where a reset puts the car on road `ri` near station `s`: in the right-hand lane for
+/// the way it faces (`along`: the way the station grows), clear of the road's end
+/// barriers; (x, z), heading, and the height of that road's own level there (a bridge
+/// deck, a tunnel floor).
+pub fn lane_spot(
+    t: &m7_scene::SceneTerrain,
+    ri: usize,
+    s: f64,
+    along: bool,
+) -> ([f64; 2], f64, f64) {
+    // Keep clear of the end barriers: a car put down at the barrier would start inside it.
+    let ss = t.samples(ri);
+    let closed = m7_scene::format::flags::CLOSED;
+    let lo = ss.iter().find(|q| q.flags & closed == 0).map_or(s, |q| q.s);
+    let hi = ss
+        .iter()
+        .rev()
+        .find(|q| q.flags & closed == 0)
+        .map_or(s, |q| q.s);
+    let s = if hi - lo > 2.0 * RESET_CLEAR {
+        s.clamp(lo + RESET_CLEAR, hi - RESET_CLEAR)
+    } else {
+        s
+    };
+    let smp = &ss[(s.round().max(0.0) as usize).min(ss.len() - 1)];
+    // A narrow street has room for one car only: its middle.
+    // (offset to the right of the road's direction; the middle of the asphalt).
+    let mid = 0.5 * (smp.hw[1] - smp.hw[0]);
+    let total = smp.hw[0] + smp.hw[1];
+    let d = if ri == 0 || smp.kerb == [0.0; 2] && smp.hw[0] == smp.hw[1] {
+        if along {
+            crate::scene::lane_offset(smp)
+        } else {
+            -m7_scene::bake::lane_offset_left(smp)
+        }
+    } else {
+        mid + if total < 5.2 {
+            0.0
+        } else if along {
+            (0.25 * total).min(1.3)
+        } else {
+            -(0.25 * total).min(1.3)
+        }
+    };
+    let (q, ry, level) = t.road_point(ri, s, d);
+    (q, if along { ry } else { ry + std::f64::consts::PI }, level)
 }
 
 #[cfg(test)]
