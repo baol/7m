@@ -3,11 +3,10 @@
 //! vertex-coloured, flat-shaded meshes.
 
 use crate::camera::MainCamera;
-use crate::views::SceneLit;
 use crate::cones::{CONE_BASE, CONE_HEIGHT};
 use crate::layout::{GroundKind, Layout, ObstacleKind, Shape, LOT_HALF_X, LOT_HALF_Z};
 use crate::meshes::{ball, cylinder, MeshBuilder};
-use crate::views::ViewId;
+use crate::views::{SceneLit, ViewId};
 use crate::SimRes;
 use crate::{
     circuit, circuit_view, ground_look, test_yard, test_yard_view, training, training_view,
@@ -44,7 +43,12 @@ impl Plugin for WorldPlugin {
         )
         .add_systems(Update, follow_sky.after(crate::Stage::Camera))
         .init_resource::<FlatLight>()
-        .add_systems(Update, switch_sky.after(crate::Stage::Hud))
+        .add_systems(
+            Update,
+            (switch_sky, picture_fog)
+                .chain()
+                .after(crate::Stage::Hud),
+        )
         // (after Update, so a material added this frame is drawn flat from its first frame)
         .add_systems(PostUpdate, flat_light);
     }
@@ -440,6 +444,19 @@ fn follow_sky(
     for (of, mut t) in &mut sky {
         if let Some((_, c)) = cams.iter().find(|(v, _)| *v == of) {
             t.translation = c.translation;
+        }
+    }
+}
+
+/// The scene's fog on the views in a picture, whatever last dressed them (the road's
+/// camera takes it as it moves, `camera::update_camera`).
+fn picture_fog(
+    base: Option<Res<FogBase>>,
+    mut fogs: Query<&mut DistanceFog, (With<SceneLit>, Without<MainCamera>)>,
+) {
+    if let Some(base) = base {
+        for mut fog in &mut fogs {
+            fog.falloff = base.falloff(0.0);
         }
     }
 }
@@ -2225,6 +2242,36 @@ mod tests {
             assert_eq!(air(w), 1);
             assert_eq!((hdr(w), fog(w)), ([true; 2], [false; 2]));
         }
+    }
+
+    /// A view in a picture in the scene's light (a mirror): the sky's systems find it, and
+    /// under the painted sky it has the scene's own fog, not the lot's.
+    #[test]
+    fn a_view_in_a_picture_has_the_scene_s_sky_and_fog() {
+        use bevy::core_pipeline::tonemapping::DebandDither;
+        use bevy::ecs::system::RunSystemOnce;
+        use bevy::post_process::auto_exposure::AutoExposureCompensationCurve;
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, bevy::asset::AssetPlugin::default()))
+            .init_asset::<Mesh>()
+            .init_asset::<StandardMaterial>()
+            .init_asset::<bevy::light::atmosphere::ScatteringMedium>()
+            .init_asset::<AutoExposureCompensationCurve>()
+            .insert_resource(ClearColor(Color::WHITE))
+            .insert_resource(GlobalAmbientLight::default());
+        let w = app.world_mut();
+        let cam = w.spawn((SceneLit, ViewId(0), Transform::default())).id();
+        w.run_system_once(switch_sky).unwrap();
+        assert!(w.entity(cam).contains::<DebandDither>(), "dressed");
+        w.run_system_once(move |mut p: SkyParts| set_sky(false, &[(cam, ViewId(0))], &mut p))
+            .unwrap();
+        w.insert_resource(FogBase::Exponential(ROAD_FOG_DENSITY));
+        w.run_system_once(picture_fog).unwrap();
+        let fog = &w.get::<DistanceFog>(cam).unwrap().falloff;
+        assert!(
+            matches!(fog, FogFalloff::Exponential { density } if *density == ROAD_FOG_DENSITY),
+            "{fog:?}"
+        );
     }
 
     /// `low` draws the painted sky (`quality::Preset::painted_sky`): `set_sky` takes the

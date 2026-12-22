@@ -214,8 +214,8 @@ pub struct Drawn {
 }
 
 impl Drawn {
-    /// Where the point `p` of the world is, in parts of the picture from its top left corner (outside
-    /// 0..1: beyond its edge; `None`: behind the view).
+    /// Where the point `p` of the world is, in parts of the picture from its top left
+    /// corner (outside 0..1: beyond its edge; `None`: behind the view).
     pub fn place(&self, p: [f64; 3]) -> Option<Vec2> {
         let [x, z] = [p[0] - self.origin[0], p[2] - self.origin[1]];
         let c = self.lens * self.eye * DVec3::new(x, p[1], z).as_vec3().extend(1.0);
