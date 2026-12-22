@@ -2,8 +2,9 @@
 
 ## Unreleased
 
-- The road scenes and the world scene's bricks are now one bake: the scene pack's files
-  are in the metres the bricks use, so a house, a tree, a wall or a parked car stands in
+- Scene pack 6 (both scenes rebaked from 99a0c8e's code, the `scenes-6` release): the road
+  scenes and the world scene's bricks are now one bake. The pack's files are in the metres
+  the bricks use, so a house, a tree, a wall or a parked car stands in
   the same place and looks the same in both. What you notice:
   - **The coast road's best times start again.** The first run on the new scene has no best
     to beat. Your earlier times are kept: the Records tab lists them under the older
@@ -25,12 +26,12 @@
   (On `low` the bands stop at the junction.)
 - Towns appear sooner: the paving of a large junction is worked out once for each piece of
   ground it lies on, not whole for every piece. The old town of Cefalù is one such junction.
-- The scattered trees and bushes of every real-road scene move a little at its next rebake,
+- The scattered trees and bushes of every real-road scene moved a little with scene pack 6,
   and from then on stay put however a place is cut into bakes.
 - The restaurant's pergola on the fishing beach at Castel di Tusa stands over its tables
   again, no longer inside a house built from the map's outline of the terrace: a map
   building that a hand-made landmark stands for is never built as a house (listed in the
-  scene's feature file, `replaced_buildings`). The scenes show it from their next bake.
+  scene's feature file, `replaced_buildings`). Scene pack 6 shows it.
 - Houses, stone walls and trees keep their look from one scene bake to the next: a
   house's colours, shading and (in Castel di Tusa's core) extra storeys, a wall's shading
   and masonry, the earth behind it, a kerb's paving and a tree's crown come from their own
@@ -70,8 +71,7 @@
   above the pavement (Via Turrisi at Lampare, km 26.3, ended 10 m short of the coast
   road). Houses lining the main road where village streets meet it are no longer held a
   metre off its paving: ten at Lampare, one at Cefalù and five at Busa, missing before,
-  stand at the road's edge like their neighbours. The scenes show it from their next
-  bake.
+  stand at the road's edge like their neighbours. Scene pack 6 shows it.
 
 - A developer option for whoever opens the game for someone else: `--try-card FILE` and
   `--try "line; line"` (and `--try-card-shot` for screenshot runs) show a "Try this" card with a few short lines at the start, closed by

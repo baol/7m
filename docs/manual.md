@@ -1253,8 +1253,8 @@ driven street.)
   ground), **SLIDE** (the rear axle slides, above 15 km/h); and **H help** on the PC.
   The usual line of every car fits on one line in a window 1280 pixels wide.
 - Top right: frame rate and physics rate. On a scene read from a file, the scene, the
-  scene pack it belongs to (**pack 5**; **own bake** for a file that is not the release's)
-  and its file format (**format v9**); on the world scene (a beta), where its bricks come
+  scene pack it belongs to (**pack 6**; **own bake** for a file that is not the release's)
+  and its file format (**format v10**); on the world scene (a beta), where its bricks come
   from (**online**, **offline: cached copy** when the network did not answer, **from a
   folder**) and their format. On a road scene also the kilometre along the route and the
   next place.
