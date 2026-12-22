@@ -627,6 +627,19 @@ const RED: [f32; 4] = [0.80, 0.08, 0.06, 1.0];
 const PLATE: [f32; 4] = [0.90, 0.90, 0.86, 1.0];
 const WHITE: [f32; 4] = [0.94, 0.93, 0.89, 1.0];
 
+/// The shared colours by role, as `model_export` names their materials.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) const ROLE_COLOURS: [(&str, [f32; 4]); 8] = [
+    ("tyre", TYRE),
+    ("dark", DARK),
+    ("chrome", CHROME),
+    ("lamp", LAMP),
+    ("amber", AMBER),
+    ("red", RED),
+    ("plate", PLATE),
+    ("white", WHITE),
+];
+
 fn shade(c: [f32; 4], k: f32) -> [f32; 4] {
     [c[0] * k, c[1] * k, c[2] * k, c[3]]
 }

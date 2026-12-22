@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- For developers: the car models can be written as GLB files, which Blender opens:
+  `7m --export-models DIR` writes every parked vehicle and every driven car,
+  `--export-vehicle KIND[,COLOUR] OUT.glb` and `--export-car NAME OUT.glb` one. Wheels,
+  steering wheel, needles, lever and axle are nodes with their pivots, colours are named
+  materials (`paint` and its shades, `glass`, `tyre`, ...), and a driven car carries the
+  driver's view as a camera. `tools/blender-roundtrip.py` takes a file through Blender and
+  back and says what changed (see docs/developing.md).
 - A developer option for whoever opens the game for someone else: `--try-card FILE` and
   `--try "line; line"` (and `--try-card-shot` for screenshot runs) show a "Try this" card with a few short lines at the start, closed by
   a click, Enter or Esc (see docs/developing.md).

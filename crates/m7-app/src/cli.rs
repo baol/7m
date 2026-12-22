@@ -22,6 +22,9 @@ pub enum Takes {
     Nothing,
     /// One value, always the next argument (`--at -120,40` too: a value may start with `-`).
     Value(&'static str),
+    /// Two values, the next two arguments (`--export-car saloon saloon.glb`): `Opt::check`
+    /// checks the first, the second is the file written (`output_file`).
+    ValueAndFile(&'static str, &'static str),
     /// An optional value: the next argument unless it starts with `--`.
     Optional(&'static str),
 }
@@ -42,7 +45,8 @@ pub struct Opt {
     pub default: &'static str,
     /// Another option it only works with (`--raw` with `--replay`).
     pub needs: Option<&'static str>,
-    /// Checks a value (`Takes::Value`, `Takes::Optional`): `Err` says what is wrong.
+    /// Checks a value (`Takes::Value`, `Takes::Optional`, the first of
+    /// `Takes::ValueAndFile`): `Err` says what is wrong.
     pub check: fn(&str) -> Result<(), String>,
     /// A whole example command line, without the leading `7m`.
     pub example: &'static str,
@@ -96,6 +100,16 @@ fn not_empty(v: &str) -> Result<(), String> {
         Err("an empty value".into())
     } else {
         Ok(())
+    }
+}
+
+/// The file a model is written to: named as one, so that two values given the wrong way
+/// round, or a forgotten one, are found here.
+fn output_file(v: &str) -> Result<(), String> {
+    if v.to_ascii_lowercase().ends_with(".glb") {
+        Ok(())
+    } else {
+        Err("the file to write must end in .glb".into())
     }
 }
 
@@ -1112,6 +1126,54 @@ pub static OPTIONS: &[Opt] = &[
     },
     // --- tools
     Opt {
+        name: "--export-vehicle",
+        short: None,
+        takes: Takes::ValueAndFile("KIND[,COLOUR]", "OUT.glb"),
+        group: Group::Tools,
+        about: "Write a parked vehicle's model to OUT.glb (glTF binary, which Blender opens): its\n\
+                body, glass and wheels as nodes, its colours as materials. COLOUR is a palette\n\
+                name (pastel_blue, red, ...) or number. No window.",
+        values: || vehicle_names().join(", "),
+        default: "",
+        needs: None,
+        check: |v| {
+            crate::vehicles::parse_show(v)?;
+            match v.split(',').nth(2) {
+                None => Ok(()),
+                Some(x) => Err(format!("'{x}' after the colour")),
+            }
+        },
+        example: "--export-vehicle saloon,mustard saloon.glb",
+    },
+    Opt {
+        name: "--export-car",
+        short: None,
+        takes: Takes::ValueAndFile("NAME", "OUT.glb"),
+        group: Group::Tools,
+        about: "Write a car as the game draws it when driven to OUT.glb: every part a node with\n\
+                its pivot, the cabin included, and the driver's view as a camera. In the paint\n\
+                and with the options of a tool run (--screenshot). No window.",
+        values: || car_names().join(", "),
+        default: "",
+        needs: None,
+        check: |v| one_of(v, &car_names(), CarKind::parse(v).is_some()),
+        example: "--export-car saloon saloon.glb",
+    },
+    Opt {
+        name: "--export-models",
+        short: None,
+        takes: Takes::Value("DIR"),
+        group: Group::Tools,
+        about: "Write every model: DIR/parked/KIND.glb for each parked vehicle (the first palette\n\
+                colour) and DIR/cars/NAME.glb for each car. Folders are made as needed; files\n\
+                of these names are written again, others stay. No window.",
+        values: none,
+        default: "",
+        needs: None,
+        check: not_empty,
+        example: "--export-models models",
+    },
+    Opt {
         name: "--selftest",
         short: None,
         takes: Takes::Nothing,
@@ -1587,6 +1649,7 @@ fn usage_of(o: &Listed) -> String {
     match o.takes {
         Takes::Nothing => format!("{short}{}", o.name),
         Takes::Value(m) => format!("{short}{} {m}", o.name),
+        Takes::ValueAndFile(m, f) => format!("{short}{} {m} {f}", o.name),
         Takes::Optional(m) => format!("{short}{} [{m}]", o.name),
     }
 }
@@ -1627,7 +1690,7 @@ pub fn check(args: &[String]) -> Result<(), Wrong> {
         seen.push(o.name);
         let value = match o.takes {
             Takes::Nothing => None,
-            Takes::Value(m) => match args.get(i) {
+            Takes::Value(m) | Takes::ValueAndFile(m, _) => match args.get(i) {
                 // (a value may start with -, as --at -120,40, but not with --: a mistyped
                 // option is not taken for the value before it)
                 Some(v) if !v.starts_with("--") => {
@@ -1668,6 +1731,21 @@ pub fn check(args: &[String]) -> Result<(), Wrong> {
         if let Some(v) = value {
             o.check(v)
                 .map_err(|e| Wrong(format!("{} {v}: {e}", o.name)))?;
+            if let Takes::ValueAndFile(m, f) = o.takes {
+                match args.get(i) {
+                    Some(file) if !file.starts_with("--") => {
+                        i += 1;
+                        output_file(file)
+                            .map_err(|e| Wrong(format!("{} {v} {file}: {e}", o.name)))?;
+                    }
+                    _ => {
+                        return Err(Wrong(format!(
+                            "{} needs a file after {v}: {} {m} {f}",
+                            o.name, o.name
+                        )))
+                    }
+                }
+            }
         }
     }
     for name in &seen {
@@ -1677,6 +1755,16 @@ pub fn check(args: &[String]) -> Result<(), Wrong> {
                 return Err(Wrong(format!("{} only works with {need}", o.name)));
             }
         }
+    }
+    // (The models are written as a tool run without flags has them: a car's option flag
+    // would change nothing, so it is refused rather than ignored.)
+    let export = seen.iter().find(|n| n.starts_with("--export-"));
+    let flags = options::flag_names();
+    if let (Some(export), Some(flag)) = (export, seen.iter().find(|n| flags.contains(n))) {
+        return Err(Wrong(format!(
+            "{flag} does not work with {export}: cars are written in the paint and with the \
+             options of a tool run (--export-vehicle takes a colour: saloon,mustard)"
+        )));
     }
     // (--shots draws one view, straight into the picture, with the HUD's camera off; it is
     // the HUD's cameras that show the pictures of several.)
@@ -1698,9 +1786,16 @@ pub fn value(args: &[String], name: &str) -> Option<String> {
     let v = args.get(i + 1)?;
     match o.takes {
         Takes::Nothing => None,
-        Takes::Value(_) => Some(v.clone()),
+        Takes::Value(_) | Takes::ValueAndFile(..) => Some(v.clone()),
         Takes::Optional(_) => (!v.starts_with("--")).then(|| v.clone()),
     }
+}
+
+/// The value and the file of option `name` on a checked command line (`Takes::ValueAndFile`).
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))] // (no files in the web build)
+pub fn value_and_file(args: &[String], name: &str) -> Option<(String, String)> {
+    let i = args.iter().position(|a| a == name)?;
+    Some((args.get(i + 1)?.clone(), args.get(i + 2)?.clone()))
 }
 
 /// `--help`: every option, by group, one block each: its argument, what it does, the values
@@ -2075,6 +2170,26 @@ mod tests {
         assert!(m.contains("not a port number"), "{m}");
         let m = wrong(&["--show-vehicle", "bus"]);
         assert!(m.contains("unknown vehicle 'bus'"), "{m}");
+        let m = wrong(&["--export-vehicle", "bus", "bus.glb"]);
+        assert!(m.contains("unknown vehicle 'bus'"), "{m}");
+        let m = wrong(&["--export-vehicle", "van,ivory,body", "van.glb"]);
+        assert!(m.contains("'body' after the colour"), "{m}");
+        let m = wrong(&["--export-car", "tram", "tram.glb"]);
+        assert!(m.contains("'tram' is not one of: roadster"), "{m}");
+        let m = wrong(&["--export-car"]);
+        assert!(m.contains("--export-car needs a value"), "{m}");
+        for a in [&["--export-car", "bus"][..], &["--export-car", "bus", "--selftest"]] {
+            let m = wrong(a);
+            assert!(m.contains("--export-car needs a file after bus"), "{m}");
+        }
+        for flag in [&["--paint", "red"][..], &["--no-shift-assist"], &["--tyres", "road"]] {
+            for export in [&["--export-car", "bus", "b.glb"][..], &["--export-models", "d"]] {
+                let m = wrong(&[export, flag].concat());
+                assert!(m.contains(&format!("{} does not work with {}", flag[0], export[0])), "{m}");
+            }
+        }
+        let m = wrong(&["--export-car", "bus", "bus.obj"]);
+        assert!(m.contains("must end in .glb"), "{m}");
         let m = wrong(&["--telemetry-window", "45"]);
         assert!(m.contains("10, 30, 60"), "{m}");
         let m = wrong(&["--drawer", "nope"]);
@@ -2128,6 +2243,13 @@ mod tests {
         assert_eq!(value(&a, "--at").as_deref(), Some("-5,3"));
         assert_eq!(value(&a, "--replay").as_deref(), Some("x.csv"));
         assert_eq!(value(&a, "--car"), None);
+        let e = args(&["--export-car", "bus", "out/bus.glb"]);
+        assert_eq!(check(&e), Ok(()));
+        assert_eq!(
+            value_and_file(&e, "--export-car"),
+            Some(("bus".into(), "out/bus.glb".into()))
+        );
+        assert_eq!(value_and_file(&e, "--export-vehicle"), None);
         assert_eq!(at_coords("1,2"), Some(Ok((1.0, 2.0, 0.0, false))));
         assert_eq!(at_coords("1,2,90,free"), Some(Ok((1.0, 2.0, 90.0, true))));
         assert_eq!(at_coords("cefalu"), None);

@@ -82,7 +82,7 @@ flowchart TB
 | --- | --- | --- | --- |
 | `m7-physics` | library | `nalgebra` | about 16 000 lines |
 | `m7-scene` | library + `m7-bake` | `m7-physics`, `serde`, `ron`, `image` (JPEG), `miniz_oxide` | about 32 000, of which `bake/` about 20 000 and the ground set (`ground.rs`) about 3 600 |
-| `m7-app` (`7m`) | binary | `m7-physics`, `m7-scene`, Bevy, egui, `hidapi` (native), `libm` (force feedback's maths, pinned), `ctrlc` (native: stopping a trace replay's force), `wasm-bindgen` (web), `winresource` (build script: the icon in `7m.exe`) | about 117 000 |
+| `m7-app` (`7m`) | binary | `m7-physics`, `m7-scene`, Bevy, egui, `hidapi` (native), `libm` (force feedback's maths, pinned), `ctrlc` (native: stopping a trace replay's force), `wasm-bindgen` (web), `winresource` (build script: the icon in `7m.exe`), `gltf` (tests: reads the exported models back) | about 117 000 |
 | `m7-mcp` | binary | `serde_json` | about 300 |
 
 `m7-mcp` shares no code with the game, only the control channel's protocol: it reads and
@@ -122,6 +122,7 @@ flowchart TB
         v1["world · road_view · scenery_view<br/>structures_view · junction_view<br/>training/circuit/yard/course views · sky"]
         v3["stream: 256 m chunks on<br/>worker threads, far field<br/>origin · meshes"]
         v4["car_view · vehicles<br/>cabins · parking"]
+        v6["model_export · glb<br/>(car models as GLB files,<br/>--export-models; no window)"]
         v5["hud · instruments · dash · minimap · help<br/>drawer · effects · camera · views<br/>course_run · run_hud · name_prompt<br/>start_arrow (the run HUD, its start<br/>and the way to it)<br/>try_card (the Try this card,<br/>on qr::card_frame)"]
     end
 
@@ -142,6 +143,7 @@ flowchart TB
     core -- "state" --> edge
     core -- "Car::step" --> phys
     core -- "RoadScene, terrain" --> scn
+    v4 -- "a kind's triangles; the drawn car's<br/>entities, by their markers" --> v6
     v3 -- "chunk geometry; the ground set's<br/>triangles, drawn as they are felt" --> scn
 
     style core fill:#ffe600,stroke:#111,color:#111
@@ -171,6 +173,14 @@ Points that hold the design together:
 - **One descriptor per car.** The game asks a car's `CarDef` (`cars/mod.rs`), never which
   car it is; its command-line flags and `--help` come from the descriptor too. `AGENTS.md`
   ("Adding a car") lists the files a new car takes.
+- **Car models leave the game as files.** `7m --export-models` (and `--export-vehicle`,
+  `--export-car`) writes them as GLB for Blender. `model_export` takes a parked kind from
+  its builder in `vehicles`, and a driven car from the entities `car_view` spawns for it in
+  an app without a window (`car_view::windowless`), each named by its marker component: a
+  new part of a car is in the file by being drawn, and a new marker gets its name in
+  `model_export::what_is`. `glb` writes the file and holds the one step between the game's
+  axes and glTF's (`glb::axes`). The names are a contract with whoever edits the files,
+  listed in [developing.md](developing.md#car-models-as-glb-files).
 - **World in f64, GPU in f32.** Physics runs in world coordinates; everything drawn is
   placed relative to a render origin kept near the car (`origin.rs`).
 - **One store.** User files go through `store`: plain files natively, `localStorage` in
@@ -322,7 +332,7 @@ the real sky (web, iPad, hole checks) see `sky::supported` false and never switc
    *Change:* move the helpers the runtime needs, the scene crate's included, into
    `format` or `terrain`, and put `bake` behind a `bake` feature that `m7-bake` and the
    village tests turn on.
-3. **`m7-app` is one binary crate with no library inside.** About 88 modules sit flat
+3. **`m7-app` is one binary crate with no library inside.** About 90 modules sit flat
    under `main.rs`. The Bevy-free core compiles with Bevy, so its tests build the whole
    engine, and test-only modules (`road_eval`, `stream_tests`, `village`, `crash_tests`,
    `rail_tests`, ...) live in `src/` behind `#[cfg(test)]`. `sim` is imported by 41

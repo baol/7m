@@ -34,6 +34,13 @@ qrcode = { version = "0.15", default-features = false }
 # pin (`ffb::tests`), so a new version is taken on purpose, with the hash re-pinned.
 libm = "=0.2.16"
 
+# Tests only: reads the exported car models back (`glb`, `model_export`), so that the
+# writer is checked by another's reader and not by one of its own. The parser Bevy's loader
+# uses (bevy_gltf), compiled anyway at this version; no more of its features than Bevy
+# turns on. MIT OR Apache-2.0.
+[dev-dependencies]
+gltf = { version = "=1.4.1", default-features = false, features = ["utils", "names", "extras"] }
+
 # The app icon inside 7m.exe (`build.rs`; built on every host as a build dependency,
 # used only when the target is Windows). The usual way to embed a
 # Windows resource: it finds the SDK's resource compiler for MSVC builds and MinGW's windres

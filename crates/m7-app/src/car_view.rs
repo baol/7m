@@ -203,22 +203,22 @@ pub struct CarVisual;
 #[derive(Component)]
 pub(crate) struct BodyPart;
 #[derive(Component)]
-struct WheelVis(usize);
+pub(crate) struct WheelVis(pub(crate) usize);
 #[derive(Component)]
-struct CycleWing(usize);
+pub(crate) struct CycleWing(pub(crate) usize);
 #[derive(Component)]
-struct LinkRod(usize);
+pub(crate) struct LinkRod(usize);
 #[derive(Component)]
-struct DeDionTube;
+pub(crate) struct DeDionTube;
 #[derive(Component)]
-struct FrameVis;
+pub(crate) struct FrameVis;
 /// A rigid rear axle drawn between the rear wheel centres (the hatchback 4x4's).
 #[derive(Component)]
-struct AxleVis;
+pub(crate) struct AxleVis;
 /// A part tied between the body and the rigid axle (a leaf spring's half, the propeller
 /// shaft): a rod from `body` (chassis frame) to `axle` (the axle's frame), radius `r`.
 #[derive(Component)]
-struct TiedRod {
+pub(crate) struct TiedRod {
     body: Vec3,
     axle: Vec3,
     r: f32,
@@ -369,12 +369,12 @@ const ROADSTER_GLASS: crate::vehicles::GlassTint = crate::vehicles::GlassTint {
 };
 
 #[derive(Resource)]
-struct CarAssets {
-    body_mat: Handle<StandardMaterial>,
-    glass_mat: Handle<StandardMaterial>,
+pub(crate) struct CarAssets {
+    pub(crate) body_mat: Handle<StandardMaterial>,
+    pub(crate) glass_mat: Handle<StandardMaterial>,
     /// A cabin with a material of its own (the city car's), see-through with the body.
     /// The city car's cabin materials (paint and bright parts; black trim).
-    cabin_mat: Vec<Handle<StandardMaterial>>,
+    pub(crate) cabin_mat: Vec<Handle<StandardMaterial>>,
     /// The paint the car was drawn in (`cars::CarKind::paint`: the city car's paint, the
     /// cup hatchback's livery).
     paint: usize,
@@ -426,7 +426,7 @@ pub fn wp3(p: &Point3<f64>) -> Vec3 {
 }
 
 // ---- Palette ------------------------------------------------------------------------
-const GREEN: [f32; 4] = [0.05, 0.55, 0.22, 1.0];
+pub(crate) const GREEN: [f32; 4] = [0.05, 0.55, 0.22, 1.0];
 const YELLOW: [f32; 4] = [1.0, 0.80, 0.05, 1.0];
 const BLACK: [f32; 4] = [0.04, 0.04, 0.05, 1.0];
 const DARK: [f32; 4] = [0.12, 0.12, 0.14, 1.0];
@@ -730,6 +730,32 @@ fn spawn_car(
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
     spawn_kind(&mut commands, &sim.0, &mut meshes, &mut materials);
+}
+
+/// The car drawn as the game draws it, just put down, in an app with no window and no
+/// renderer, with the options of a tool run (as `main` starts one, no flag given): what
+/// `model_export` reads. (Two frames: on the first the body mode shows
+/// every part of the body, the shift lamps with them, and the next puts those out.)
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn windowless(kind: crate::cars::CarKind) -> App {
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, bevy::asset::AssetPlugin::default()))
+        .init_asset::<Mesh>()
+        .init_asset::<StandardMaterial>()
+        .init_resource::<ViewSettings>()
+        .init_resource::<crate::telemetry::Rewind>()
+        .add_systems(Startup, spawn_car)
+        .add_systems(Update, (update_car, update_cabin, update_dials, apply_body_mode).chain());
+    let values = crate::cars::options::all_from_args(&[], true, kind);
+    for (k, v) in crate::cars::CarKind::ALL.into_iter().zip(&values) {
+        crate::cars::options::put_stored(k, v);
+    }
+    let mut sim = Sim::new();
+    crate::cars::options::start(&mut sim, kind, &values);
+    app.insert_resource(SimRes(sim));
+    app.update();
+    app.update();
+    app
 }
 
 /// The drawn car for the sim's car kind.
