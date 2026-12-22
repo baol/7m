@@ -2660,7 +2660,7 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
     92, 192) after. The other cameras' cascades (the minimap's, on only 20 times a second,
     and the 2D cameras' of the HUD, which Bevy also builds and culls cascades for and
     which draw no shadows) listed about 1200 entities in both; since then those views have
-    no cascades (`quality::shadow_views_3d_only`, the minimap's own render layer). The same
+    no cascades (`quality::shadow_views_3d_only`, the minimap's render layer). The same
     measurement on the code with that change (main 51fcd56), three alternated rounds at
     load average 3-5: 8.0 ms a frame (124 fps median) with 140 m on 2048 texels, 9.1 ms
     (110 fps) with 650 m on 4096; shadow draws of the road view 243 and 355, of every
@@ -2694,7 +2694,7 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
     switch, runs alternated, while other sessions loaded the machine (load average
     20-50): median of 8-9 runs `high` 114 fps before and 111 after, `medium` 134 and
     120 (best 188 and 141), the minimap shown (its own cascades, redrawn 20 times a
-    second, then drew the ground too; since the minimap's own render layer it has none,
+    second, then drew the ground too; since it sees the flat light's render layer it has none,
     "Performance"). The figures are rough; they stay well above 60.
 ### The bus as drawn
 
@@ -2836,8 +2836,8 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   had boxes as wide as the window in pixels, read as metres, round the render origin,
   holding most of the loaded scene; and the minimap's camera drew three shadow maps of its
   own on each of its 20 redraws a second. `quality::shadow_views_3d_only` drops the
-  cascades of cameras that do not draw them, and the minimap sees a render layer of its
-  own, lit by a shadowless twin of the sun (minimap, below). Measured with `--bench` on the
+  cascades of cameras that do not draw them, and the minimap sees the flat light's render
+  layer, lit by a shadowless sun (minimap, below). Measured with `--bench` on the
   coast road at `high` (3200x1800, 4x MSAA, roadster, `--time 12:00`, 30 s, M5 Max, 19
   December 2026, the same quiet window, three runs each): shadow visible-entity lists 1,295
   a frame (max 1,607) before, 173 (max 196) after, the road view's own; mean 218.5, 217.2
@@ -2905,8 +2905,8 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   image of its own, the size in pixels of its square in the HUD (a quarter of the HUD's height,
   120-240 UI px, under the frame-rate block, out of the HUD's flow). The marks are the
   HUD's, laid over the picture: the car's arrow in its middle (`hud`), the starts' dots
-  (`start_arrow`) and the compass (`instruments`), the last two moved only on the frames
-  the picture is drawn (`views::Picture::drawn`), so they keep to it. Its profile
+  (`start_arrow`) and the compass (`instruments`), the last two laid where
+  the picture on show has them (`views::Picture::shown`), so they keep to it. Its profile
   (`views::Profile`) has it drawn 20 times a second on the game's clock and off in
   between: an inactive camera is skipped by Bevy's visibility, shadow-cascade and render
   passes, and its image keeps the last picture. The camera sees the flat light's render
@@ -2965,8 +2965,8 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   (below) and linear fog, in an 8-bit target without tone mapping, with no multisampling
   and the view at most 1280x720; the car stands on a
   blended patch (`car_view::ContactBlob`, two rings of 4 vertices, one draw). The
-  minimap's light is the same on every preset (its colours are not: `low`'s materials are
-  flat). Switching happens at run time
+  minimap's sun and ambient light are the same on every preset (its colours are not: `low`'s
+  materials are flat, and the painted sky's fill light is on the map too). Switching happens at run time
   (`world::switch_sky`, `world::set_sky`): the drawer and the governor change between
   the two skies without a restart, as `quality::tests::low_switches_off_the_shadows_the_samples_and_the_real_sky`
   and `world::tests::low_takes_the_real_sky_off_and_puts_it_back` pin. Two cores also

@@ -325,10 +325,6 @@ const ARROW: Vec2 = Vec2::new(0.065, 0.09);
 /// The dark outline's arrow, this much larger round the car; the picture just holds it.
 const OUTLINE: f32 = 1.35;
 
-/// On the node that shows a minimap, for the marks laid over it: its view.
-#[derive(Component)]
-pub struct MapMarks(pub Entity);
-
 /// The arrow that marks the car on its minimap: an arrowhead up, notched at the back, gold
 /// with a dark outline (the colours of the map's tone curve: they are laid over it).
 fn arrow_image() -> Image {
@@ -383,7 +379,6 @@ fn spawn_minimap(
                 ..default()
             },
             picture.node(map),
-            MapMarks(map),
             children![(
                 Node {
                     position_type: PositionType::Absolute,
@@ -1949,6 +1944,65 @@ mod tests {
             "the help or menu paused, no replay asked for"
         );
         assert!(!replay_tag_shows(false, false));
+    }
+
+    /// The car's arrow: its tip up, its notch at the back clear, gold inside a dark line.
+    #[test]
+    fn the_map_s_arrow_points_up() {
+        let img = super::arrow_image();
+        let d = img.data.as_ref().unwrap();
+        let px = |x: usize, y: usize| &d[(y * 64 + x) * 4..(y * 64 + x) * 4 + 4];
+        let gold = |p: &[u8]| p[0] > 190 && p[2] < 100 && p[3] == 255;
+        let dark = |p: &[u8]| p[0] < 30 && p[3] > 100;
+        assert!(dark(px(32, 4)) && gold(px(32, 24)), "the tip");
+        assert_eq!(px(32, 56)[3], 0, "the notch");
+        assert!(px(12, 58)[3] > 0 && px(51, 58)[3] > 0, "the back's corners");
+        assert_eq!((px(12, 8)[3], px(51, 8)[3]), (0, 0), "narrow in front");
+    }
+
+    /// Two players' HUDs: in each the frame and the picture of that player's own map, a
+    /// quarter of the view's height within its bounds.
+    #[test]
+    fn each_hud_shows_its_player_s_map() {
+        use crate::views::{FrameOf, PictureOf, ViewId};
+        use bevy::ecs::system::RunSystemOnce;
+        use bevy::prelude::*;
+        let mut w = World::new();
+        w.init_resource::<Assets<Image>>();
+        w.run_system_once(|mut c: Commands, mut images: ResMut<Assets<Image>>| {
+            for k in 0..2 {
+                c.spawn((crate::camera::HudCamera, ViewId(k)));
+                let profile = crate::views::Profile {
+                    light: crate::views::Light::Flat,
+                    place: crate::views::Place::Picture { rate: None },
+                };
+                let of = (ViewId(k), default());
+                crate::views::spawn_view(&mut c, &mut images, of, profile)
+                    .1
+                    .insert(crate::minimap::MinimapMode::default());
+            }
+        })
+        .unwrap();
+        w.run_system_once(super::spawn_hud).unwrap();
+        let mut frames = w.query::<(Entity, &FrameOf, &Node)>();
+        let frames: Vec<_> = frames.iter(&w).map(|(e, f, n)| (e, f.0, n.clone())).collect();
+        assert_eq!(frames.len(), 2);
+        for (e, map, node) in frames {
+            for (side, min, max) in [
+                (node.width, node.min_width, node.max_width),
+                (node.height, node.min_height, node.max_height),
+            ] {
+                assert_eq!((side, min, max), (vh(25), px(120), px(240)));
+            }
+            let picture = w.get::<Children>(e).unwrap()[0];
+            assert_eq!(w.get::<PictureOf>(picture).unwrap().0, map);
+            let mut root = e;
+            while let Some(up) = w.get::<ChildOf>(root) {
+                root = up.parent();
+            }
+            let hud = w.get::<UiTargetCamera>(root).unwrap().entity();
+            assert_eq!(w.get::<ViewId>(hud), w.get::<ViewId>(map));
+        }
     }
 }
 

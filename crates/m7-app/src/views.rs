@@ -9,11 +9,12 @@
 //!   before `draw_pictures`, on every frame; `None`: it is off.
 //! - `Picture::node`: the HUD node that shows the picture and gives it its size;
 //!   `FrameOf`: a HUD node that shows only while the view does.
-//! - `Picture::drawn`: on a frame it draws, what lies where in the picture, for marks laid
-//!   over it.
+//! - `Picture::shown`: what lies where in the picture on show, for marks laid over it.
 //!
-//! The view's camera, its light, its layers, its image and when it draws are kept here: a
-//! user neither reads nor writes them. There may be any number of views.
+//! The view's camera, its light and sky, its layers, its image and when it draws are kept
+//! here: a user neither reads nor writes them. There may be any number of views. (The hole
+//! detector, `world::hole_check`, whose pictures are scanned for flag colours, draws none
+//! in a picture.)
 //!
 //! What else is a player's carries the same `ViewId`: their HUD camera, their painted sky,
 //! and every part of their HUD that a system writes. A reader names the player it means or
@@ -26,13 +27,13 @@ use crate::camera::{CamState, HudCamera, MainCamera};
 use bevy::camera::visibility::RenderLayers;
 use bevy::camera::Viewport;
 use bevy::ecs::system::SystemParam;
+use bevy::math::DVec3;
 use bevy::prelude::*;
 
 pub struct ViewsPlugin;
 
 impl Plugin for ViewsPlugin {
     fn build(&self, app: &mut App) {
-        // (The hole detector's pictures are scanned for flag colours: no other view.)
         if crate::world::hole_check() > 0 {
             return;
         }
@@ -74,10 +75,15 @@ pub struct Follows {
 pub enum Light {
     /// The preset's: the sun with its shadows, under its sky.
     Scene,
-    /// The painted midday's strength on any preset, from where the sun stands: no shadows,
-    /// no atmosphere (`light_flat`).
+    /// The painted midday's sun and ambient light on any preset, from where the sun stands:
+    /// no shadows, no atmosphere (`light_flat`).
     Flat,
 }
+
+/// On the camera of a view in the scene's light: `world::switch_sky` gives it the sky of the
+/// preset, with its exposure and fog.
+#[derive(Component)]
+pub struct SceneLit;
 
 /// The render layer of the world in flat light: every mesh without layers of its own is on
 /// it and on the world's (0). Bevy lights a view with the suns on its layers, and draws
@@ -125,7 +131,11 @@ pub fn spawn_view<'a>(
         (id, follows),
         RenderLayers::from_layers(&[world, own]),
         Camera3d::default(),
-        Camera { order, ..default() },
+        Camera {
+            order,
+            is_active: profile.place == Place::Window,
+            ..default()
+        },
         bevy::camera::RenderTarget::Image(image.clone().into()),
     ));
     if let Place::Picture { rate } = profile.place {
@@ -138,13 +148,14 @@ pub fn spawn_view<'a>(
         };
         view.insert((picture, Msaa::Sample4));
     }
-    if profile.light == Light::Flat {
-        view.insert(bevy::light::AmbientLight {
+    match profile.light {
+        Light::Scene => view.insert((SceneLit, crate::camera::painted_fog())),
+        Light::Flat => view.insert(bevy::light::AmbientLight {
             color: crate::world::AMBIENT_COLOUR,
             brightness: crate::world::PAINTED_AMBIENT,
             ..default()
-        });
-    }
+        }),
+    };
     (image, view)
 }
 
@@ -155,9 +166,8 @@ pub struct Picture {
     pub show: Option<(Transform, Projection)>,
     image: Handle<Image>,
     rate: Option<f64>,
-    /// The last picture (`None`: none since it is on), and whether it is this frame's.
+    /// The last picture (`None`: none since it is on).
     last: Option<Drawn>,
-    fresh: bool,
 }
 
 impl Picture {
@@ -167,41 +177,48 @@ impl Picture {
         (ImageNode::new(self.image.clone()), PictureOf(view))
     }
 
-    /// What lies where in the picture, on the frames it is drawn (`None`: the picture
-    /// stays, and so do the marks over it).
-    pub fn drawn(&self) -> Option<&Drawn> {
-        self.last.as_ref().filter(|_| self.fresh)
+    /// What lies where in the picture on show, until the next is drawn (`None`: it is off).
+    pub fn shown(&self) -> Option<&Drawn> {
+        self.last.as_ref()
     }
 
     /// Whether it draws at `now` [s] what is seen through `eye` and `lens`: when it is due,
     /// or at once if it is new, `resized` or its lens changed.
     fn draws(&mut self, eye: Mat4, lens: Mat4, resized: bool, now: f64) -> bool {
-        self.fresh = resized
+        let draw = resized
             || self.last.as_ref().is_none_or(|d| {
                 // (A thousandth of the period early: frame times jitter about a multiple
                 // of it.)
                 let due = |r| now - d.at >= (1.0 - 1e-3) / r || now < d.at;
                 self.rate.is_none_or(due) || d.lens != lens
             });
-        if self.fresh {
-            self.last = Some(Drawn { at: now, eye, lens });
+        if draw {
+            self.last = Some(Drawn {
+                at: now,
+                origin: crate::origin::get(),
+                eye,
+                lens,
+            });
         }
-        self.fresh
+        draw
     }
 }
 
-/// A picture as drawn: when [s], and from the world (render space) to it.
+/// A picture as drawn: when [s], and from the world to it, through render space (its origin
+/// then).
 pub struct Drawn {
     at: f64,
+    origin: [f64; 2],
     eye: Mat4,
     lens: Mat4,
 }
 
 impl Drawn {
-    /// Where the point `p` is, in parts of the picture from its top left corner (outside
+    /// Where the point `p` of the world is, in parts of the picture from its top left corner (outside
     /// 0..1: beyond its edge; `None`: behind the view).
-    pub fn place(&self, p: Vec3) -> Option<Vec2> {
-        let c = self.lens * self.eye * p.extend(1.0);
+    pub fn place(&self, p: [f64; 3]) -> Option<Vec2> {
+        let [x, z] = [p[0] - self.origin[0], p[2] - self.origin[1]];
+        let c = self.lens * self.eye * DVec3::new(x, p[1], z).as_vec3().extend(1.0);
         (c.w > 0.0).then(|| Vec2::new(0.5 + 0.5 * c.x / c.w, 0.5 - 0.5 * c.y / c.w))
     }
 
@@ -214,7 +231,7 @@ impl Drawn {
 
 /// On a HUD node (`Picture::node`): the view whose picture it shows.
 #[derive(Component)]
-pub struct PictureOf(Entity);
+pub struct PictureOf(pub Entity);
 
 /// On a HUD node: shown only while this view is.
 #[derive(Component)]
@@ -262,7 +279,7 @@ pub fn draw_pictures(
             }
             draw
         } else {
-            (view.last, view.fresh) = (None, false);
+            view.last = None;
             false
         };
         if camera.is_active != draw {
@@ -758,8 +775,6 @@ mod tests {
             w.run_system(draw).unwrap();
             w.run_system(sizes).unwrap();
             let cam = w.get::<Camera>(mirrors[k]).unwrap();
-            let view = w.get::<Picture>(mirrors[k]).unwrap();
-            assert_eq!(cam.is_active, view.drawn().is_some());
             cam.is_active.then(|| cam.physical_target_size().unwrap())
         };
         assert_eq!(frame(&mut w, 0, 0.0), Some(UVec2::new(200, 50)), "new");
@@ -796,12 +811,14 @@ mod tests {
             lens.update(200.0, 100.0);
             Drawn {
                 at: 0.0,
+                origin: [1000.0, -2000.0],
                 eye: at.to_matrix().inverse(),
                 lens: lens.get_clip_from_view(),
             }
         };
-        let near = |d: &Drawn, p: [f32; 3], x: f32, y: f32| {
-            let got = d.place(p.into()).unwrap();
+        let world = |p: [f64; 3]| [p[0] + 1000.0, p[1], p[2] - 2000.0];
+        let near = |d: &Drawn, p: [f64; 3], x: f32, y: f32| {
+            let got = d.place(world(p)).unwrap();
             assert!((got - Vec2::new(x, y)).length() < 1e-5, "{p:?}: {got}");
         };
         // From above, x up and z right; 80 m by 40 m.
@@ -824,7 +841,52 @@ mod tests {
         near(&eye, [5.0, 0.0, 7.0], 0.5, 0.5);
         near(&eye, [105.0, 0.0, 7.0], 0.5, 0.0);
         near(&eye, [5.0, 0.0, 107.0], 0.75, 0.5);
-        assert_eq!(eye.place(Vec3::new(5.0, 200.0, 7.0)), None, "behind it");
+        assert_eq!(eye.place(world([5.0, 200.0, 7.0])), None, "behind it");
+    }
+
+    /// A view in flat light sees the world on the flat light's layer alone, whose sun has
+    /// the painted midday's strength and never a shadow, whatever the preset gives the suns;
+    /// one in the scene's light sees the world's layer and is marked for the sky. In a
+    /// picture neither draws before it is asked to.
+    #[test]
+    fn a_view_is_drawn_in_its_own_light() {
+        use bevy::ecs::system::RunSystemOnce;
+        let mut w = World::new();
+        w.init_resource::<Assets<Image>>();
+        w.run_system_once(|mut c: Commands, mut images: ResMut<Assets<Image>>| {
+            for (k, light) in [Light::Scene, Light::Flat].into_iter().enumerate() {
+                let place = Place::Picture { rate: None };
+                let of = (ViewId(k), Follows::default());
+                spawn_view(&mut c, &mut images, of, Profile { light, place });
+            }
+        })
+        .unwrap();
+        let mut views = w.query::<(&ViewId, &RenderLayers, &Camera, Has<SceneLit>)>();
+        for (id, layers, camera, lit) in views.iter(&w) {
+            let flat = id.0 == 1;
+            assert_eq!(layers.intersects(&RenderLayers::layer(0)), !flat);
+            assert_eq!(layers.intersects(&RenderLayers::layer(FLAT_LAYER)), flat);
+            assert!(layers.intersects(&RenderLayers::layer(picture_layer(*id))));
+            assert_eq!((lit, camera.is_active), (!flat, false));
+        }
+        let sun = DirectionalLight {
+            illuminance: 130_000.0,
+            shadow_maps_enabled: true,
+            ..default()
+        };
+        let at = Transform::default().looking_to(Vec3::new(1.0, -1.0, 0.0), Vec3::Y);
+        w.spawn((sun, at));
+        w.run_system_once(light_flat).unwrap();
+        for mut sun in w.query::<&mut DirectionalLight>().iter_mut(&mut w) {
+            sun.shadow_maps_enabled = true;
+        }
+        w.run_system_once(light_flat).unwrap();
+        let mut flat =
+            w.query_filtered::<(&DirectionalLight, &Transform, &RenderLayers), With<FlatSun>>();
+        let (sun, t, layers) = flat.single(&w).unwrap();
+        assert_eq!(sun.illuminance, crate::world::PAINTED_SUN_LUX);
+        assert!(!sun.shadow_maps_enabled);
+        assert_eq!((t, layers), (&at, &RenderLayers::layer(FLAT_LAYER)));
     }
 
     #[test]

@@ -494,17 +494,7 @@ pub fn ball_mask_image() -> Image {
             data[i + 3] = (a * 255.0).round() as u8;
         }
     }
-    Image::new(
-        bevy::render::render_resource::Extent3d {
-            width: n as u32,
-            height: n as u32,
-            depth_or_array_layers: 1,
-        },
-        bevy::render::render_resource::TextureDimension::D2,
-        data,
-        bevy::render::render_resource::TextureFormat::Rgba8UnormSrgb,
-        bevy::asset::RenderAssetUsages::RENDER_WORLD,
-    )
+    square_image(n, data)
 }
 
 /// A picture `n` pixels square of the colour `at` gives each point (x right, y up, both
@@ -524,6 +514,11 @@ pub fn smooth_image(n: usize, at: impl Fn(f32, f32) -> Option<[f32; 3]>) -> Imag
         let pixel = colour.extend(hits.len() as f32 / (SUB * SUB) as f32);
         data.extend(pixel.to_array().map(|v| (v * 255.0).round() as u8));
     }
+    square_image(n, data)
+}
+
+/// `data` (sRGB and alpha, a byte each) as a picture `n` pixels square.
+fn square_image(n: usize, data: Vec<u8>) -> Image {
     Image::new(
         bevy::render::render_resource::Extent3d {
             width: n as u32,
@@ -585,11 +580,11 @@ pub fn spawn_compass(p: &mut ChildSpawnerCommands, map: Entity, needle: &Handle<
     ));
 }
 
-/// The needle's red end to the north (the world's -z), as the picture under it is drawn.
+/// The needle's red end to the north (the world's -z) of the picture under it.
 fn turn_compass(maps: Query<&Picture>, mut needles: Query<(&Compass, &mut UiTransform)>) {
     for (needle, mut t) in &mut needles {
-        if let Some(drawn) = maps.get(needle.0).ok().and_then(|m| m.drawn()) {
-            t.rotation = Rot2::degrees(drawn.turn(Vec3::NEG_Z));
+        if let Some(map) = maps.get(needle.0).ok().and_then(|m| m.shown()) {
+            t.set_if_neq(UiTransform::from_rotation(Rot2::degrees(map.turn(Vec3::NEG_Z))));
         }
     }
 }

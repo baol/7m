@@ -510,7 +510,6 @@ fn spawn_view(
                 ..default()
             }),
             Transform::from_xyz(-88.0, 2.5, 0.0).looking_at(Vec3::new(-80.0, 0.5, 0.0), Vec3::Y),
-            painted_fog(),
         ))
         .id();
     // (The 3D camera alone has the quality's MSAA, in its own image; the two cameras on

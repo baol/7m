@@ -164,8 +164,8 @@ Points that hold the design together:
   splits the window among several for development) and the minimap (`minimap`), a picture.
 - **One interface to a view in a picture.** Its user says from where it looks and through
   which lens (`Picture::show`), lays its picture out in the HUD (`Picture::node`,
-  `FrameOf`) and asks what lies where in it on the frames it is drawn (`Picture::drawn`).
-  The camera, its light and layers, the picture's size and the pacing stay in `views.rs`,
+  `FrameOf`) and asks what lies where in the picture on show (`Picture::shown`).
+  The camera, its light, sky and layers, the picture's size and the pacing stay in `views.rs`,
   for any number of views; a mirror would use the same calls.
   What is drawn over the map is its owner's, in the HUD: the car's arrow (`hud`), the
   compass (`instruments`), the starts' dots (`start_arrow`).

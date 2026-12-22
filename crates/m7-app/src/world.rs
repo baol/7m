@@ -3,6 +3,7 @@
 //! vertex-coloured, flat-shaded meshes.
 
 use crate::camera::MainCamera;
+use crate::views::SceneLit;
 use crate::cones::{CONE_BASE, CONE_HEIGHT};
 use crate::layout::{GroundKind, Layout, ObstacleKind, Shape, LOT_HALF_X, LOT_HALF_Z};
 use crate::meshes::{ball, cylinder, MeshBuilder};
@@ -59,7 +60,7 @@ impl Plugin for WorldPlugin {
 pub const ZENITH: [f32; 3] = [0.13, 0.35, 0.78];
 const MID_SKY: [f32; 3] = [0.38, 0.62, 0.92];
 /// The painted midday's sun [lux] and ambient light [cd/m^2] and the ambient's colour (the
-/// look the minimap keeps under the real sky, `minimap.rs`).
+/// look a view in flat light keeps under the real sky, `views::Light`).
 pub const PAINTED_SUN_LUX: f32 = 9000.0;
 pub const PAINTED_AMBIENT: f32 = 350.0;
 pub const AMBIENT_COLOUR: Color = Color::srgb(0.75, 0.85, 1.0);
@@ -342,13 +343,14 @@ pub(crate) struct SkyParts<'w, 's> {
 /// Follow the sky asked for (`sky::enabled`: the real sky, or the painted one on `low`)
 /// where this build can draw both: the clear colour and the ambient light, the sun's
 /// strength, colour and direction, the painted sky's dome and fill light, the atmosphere
-/// and the 3D cameras' dress (`sky::dress`, `sky::undress`). The startup systems spawn the
+/// and the dress of the cameras of the views in its light (`views::SceneLit`; `sky::dress`,
+/// `sky::undress`). The startup systems spawn the
 /// sky of the preset the run starts on; this follows a change of preset (the drawer, the
 /// governor, the adapter's pick on the first frame).
 fn switch_sky(
     mut last: Local<Option<bool>>,
-    cams: Query<(Entity, &ViewId), With<MainCamera>>,
-    new_cam: Query<(), Added<MainCamera>>,
+    cams: Query<(Entity, &ViewId), With<SceneLit>>,
+    new_cam: Query<(), Added<SceneLit>>,
     parts: Option<SkyParts>,
 ) {
     if !crate::sky::supported() {
@@ -401,11 +403,14 @@ pub(crate) fn set_sky(real: bool, cams: &[(Entity, ViewId)], p: &mut SkyParts) {
         if p.fills.is_empty() {
             spawn_fill(&mut p.commands);
         }
-        let bare: Vec<ViewId> = cams
+        let mut bare: Vec<ViewId> = cams
             .iter()
             .map(|c| c.1)
             .filter(|v| !p.domes.iter().any(|(_, of)| of == v))
             .collect();
+        // (one for all the views of a player)
+        bare.sort_by_key(|v| v.0);
+        bare.dedup();
         if !bare.is_empty() {
             spawn_domes(
                 &mut p.commands,

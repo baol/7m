@@ -12,7 +12,7 @@
 
 use crate::challenges::Place;
 use crate::run_hud::{lay, GOLD, PANEL, SMALL, TEXT};
-use crate::views::{hud_camera, Follows, HudCams, PerView, Picture, ViewId};
+use crate::views::{hud_camera, Follows, HudCams, PerView, Picture, PictureOf, ViewId};
 use crate::world::StartSpot;
 use bevy::prelude::*;
 use bevy_egui::{egui, EguiContexts, EguiPrimaryContextPass};
@@ -85,54 +85,62 @@ struct MapDot {
 }
 
 /// Give every new start its dot on each minimap, take away those of starts gone, and lay
-/// the others where the map, as drawn, shows their start.
+/// each where the map's picture shows its start.
 fn map_dots(
     mut commands: Commands,
     spots: Query<&StartSpot>,
     new: Query<Entity, Added<StartSpot>>,
-    nodes: Query<(Entity, &crate::hud::MapMarks)>,
-    maps: Query<&Picture>,
+    nodes: Query<(Entity, &PictureOf)>,
+    maps: Query<&Picture, With<crate::minimap::MinimapMode>>,
     mut dots: Query<(Entity, &MapDot, &mut UiTransform)>,
 ) {
-    for spot in &new {
-        for (node, map) in &nodes {
-            let side = DOT + 2.0 * DOT_RIM;
-            commands.entity(node).with_child((
-                MapDot { map: map.0, spot },
+    let lie = |map: Entity, spot: &StartSpot| {
+        let at = maps.get(map).ok()?.shown()?.place(spot.at)?;
+        let off = 100.0 * (at - 0.5);
+        Some(UiTransform::from_translation(Val2::percent(off.x, off.y)))
+    };
+    for (spot, (node, map)) in new.iter().flat_map(|s| nodes.iter().map(move |n| (s, n))) {
+        if !maps.contains(map.0) {
+            continue;
+        }
+        let side = DOT + 2.0 * DOT_RIM;
+        commands.entity(node).with_child((
+            MapDot { map: map.0, spot },
+            Node {
+                position_type: PositionType::Absolute,
+                width: percent(100),
+                height: percent(100),
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::Center,
+                ..default()
+            },
+            // (off the map until it has a picture)
+            spots
+                .get(spot)
+                .ok()
+                .and_then(|s| lie(map.0, s))
+                .unwrap_or(UiTransform::from_translation(Val2::percent(200, 0))),
+            children![(
                 Node {
-                    position_type: PositionType::Absolute,
-                    width: percent(100),
-                    height: percent(100),
-                    align_items: AlignItems::Center,
-                    justify_content: JustifyContent::Center,
+                    width: percent(side),
+                    height: percent(side),
+                    border: UiRect::all(percent(DOT_RIM)),
+                    border_radius: BorderRadius::MAX,
                     ..default()
                 },
-                // (off the map until it is drawn)
-                UiTransform::from_translation(Val2::percent(200, 0)),
-                children![(
-                    Node {
-                        width: percent(side),
-                        height: percent(side),
-                        border: UiRect::all(percent(DOT_RIM)),
-                        border_radius: BorderRadius::MAX,
-                        ..default()
-                    },
-                    BackgroundColor(DOT_GOLD),
-                    BorderColor::all(DOT_DARK),
-                )],
-            ));
-        }
+                BackgroundColor(DOT_GOLD),
+                BorderColor::all(DOT_DARK),
+            )],
+        ));
     }
     for (e, dot, mut t) in &mut dots {
-        let Ok(spot) = spots.get(dot.spot) else {
-            commands.entity(e).despawn();
-            continue;
-        };
-        let at = crate::origin::to_render(spot.at[0], spot.at[1], spot.at[2]);
-        let drawn = maps.get(dot.map).ok().and_then(|m| m.drawn());
-        if let Some(p) = drawn.and_then(|d| d.place(at)) {
-            let off = 100.0 * (p - 0.5);
-            t.translation = Val2::percent(off.x, off.y);
+        match spots.get(dot.spot) {
+            Ok(spot) => {
+                if let Some(at) = lie(dot.map, spot) {
+                    t.set_if_neq(at);
+                }
+            }
+            Err(_) => commands.entity(e).despawn(),
         }
     }
 }
@@ -787,7 +795,9 @@ mod tests {
                     place: crate::views::Place::Picture { rate: Some(20.0) },
                 };
                 let of = (ViewId(k), Follows::default());
-                crate::views::spawn_view(&mut c, &mut images, of, profile);
+                crate::views::spawn_view(&mut c, &mut images, of, profile)
+                    .1
+                    .insert(crate::minimap::MinimapMode::default());
             }
         })
         .unwrap();
@@ -810,7 +820,7 @@ mod tests {
             .map(|(v, e)| (v.0, e))
             .collect();
         for (_, e) in &maps {
-            w.spawn(crate::hud::MapMarks(*e));
+            w.spawn(PictureOf(*e));
         }
         let start = w.spawn(spot(Place::Yard, 100.0, 40.0)).id();
         let dots: bevy::ecs::system::SystemId = w.register_system(map_dots);
@@ -831,8 +841,9 @@ mod tests {
             v.sort();
             v
         };
+        // (The first run gives them their dots, there at once.)
         look(&mut w, 0.0);
-        at(&mut w);
+        w.run_system(dots).unwrap();
         // 100 m ahead and 40 m to the right: a quarter and a tenth of 400 m.
         let first = [(0, [3000, -7500]), (1, [1000, -2500])];
         assert_eq!(at(&mut w), first);
@@ -842,6 +853,14 @@ mod tests {
             .advance_by(std::time::Duration::from_millis(50));
         look(&mut w, 60.0);
         assert_eq!(at(&mut w), [(0, [3000, -3000]), (1, [1000, -1000])]);
+        // Another in its place (the lot rebuilt) while the picture stays: no gap.
+        w.despawn(start);
+        let start = w.spawn(spot(Place::Yard, 160.0, 40.0)).id();
+        w.run_system(dots).unwrap();
+        let mut q = w.query::<(&MapDot, &UiTransform)>();
+        let off = Val::Percent(200.0);
+        assert_eq!(q.iter(&w).filter(|(_, t)| t.translation.x != off).count(), 2);
+        assert_eq!(at(&mut w), [(0, [3000, -7500]), (1, [1000, -2500])]);
         w.despawn(start);
         assert!(at(&mut w).is_empty());
     }
