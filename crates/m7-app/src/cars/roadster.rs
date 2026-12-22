@@ -2,7 +2,7 @@
 //! first car, drawn by its own model (`car_view`). Its setups are the setups folder
 //! itself and its files are written as before there was a second car.
 
-use super::{Axle, CarCamera, CarDef, CarKind, EngineVoice};
+use super::{Axle, CarCamera, CarDef, CarKind, EngineVoice, LookBack};
 use m7_physics::engine::EngineParams;
 use m7_physics::CarParams;
 
@@ -27,6 +27,7 @@ pub static DEF: CarDef = CarDef {
         chase_look: 0.7,
         chase_ahead: 2.0,
         eye: [-0.27, 0.97, 0.24],
+        look_back: LookBack::SEATED,
     },
     speedo: (240.0, 40.0),
     // The 2.0 l twin-cam on open exhausts: deep, burbling, hard-edged on load.

@@ -4,7 +4,9 @@
 //!
 //! While the car reverses, the chase camera turns round to look the way the car goes, or
 //! rises to a view from above (`ReverseView`, chosen in the drawer); `ReverseWatch` decides
-//! when the car is reversing, from the gear and the motion only.
+//! when the car is reversing, from the gear and the motion only. The cockpit camera turns
+//! too, as a driver does: over the inside shoulder, by the car's own figures
+//! (`cars::LookBack`).
 
 use crate::car_view::iso_to_transform;
 use crate::views::{Follows, StartViews, ViewId};
@@ -57,7 +59,8 @@ impl CamMode {
     }
 }
 
-/// What the chase camera does while the car reverses (the drawer's "Reverse view").
+/// What the chase camera does while the car reverses (the drawer's "Reverse view"). The
+/// cockpit camera looks back over the driver's shoulder unless this is `Off`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum ReverseView {
     /// Swing round the car to look the way it is going.
@@ -179,7 +182,8 @@ impl ReverseWatch {
     }
 }
 
-/// What the chase cameras do while reversing: one saved setting for the game.
+/// What the chase cameras do while reversing, and whether the cockpit's driver looks
+/// back: one saved setting for the game.
 #[derive(Resource, Default)]
 pub struct ReverseSetting {
     /// The drawer's choice, saved with the graphics quality in `graphics.json`.
@@ -225,6 +229,10 @@ pub struct CamState {
     /// The overhead spot was found inside or behind a wall in this reversal: turned round
     /// instead until the car goes forwards again.
     over_fallback: bool,
+    /// How far the driver in the cockpit has turned to look back (0 .. 1), moved linearly
+    /// over `SWING_S` as the swings are. It is the head's turn of this view: a look control
+    /// would add to the same turn.
+    look_back: f32,
     /// The live car's teleport / reset count and car generation last seen (a change snaps
     /// the camera instead of easing).
     seen: Option<(u32, u32)>,
@@ -260,6 +268,7 @@ impl Default for CamState {
             turned: 0.0,
             side: 1.0,
             over_fallback: false,
+            look_back: 0.0,
             seen: None,
         }
     }
@@ -361,6 +370,13 @@ impl CamState {
         };
         self.swing_turn = step(self.swing_turn, turn_to);
         self.swing_over = step(self.swing_over, over_to);
+        let back_to = if on && how != ReverseView::Off { 1.0 } else { 0.0 };
+        self.look_back = step(self.look_back, back_to);
+    }
+
+    /// How far the driver in the cockpit has turned to look back (eased, 0 .. 1).
+    pub fn looking_back(&self) -> f32 {
+        smoothstep(0.0, 1.0, self.look_back)
     }
 }
 
@@ -1060,6 +1076,26 @@ fn chase_view(
     cam
 }
 
+/// How far down the driver looks in the cockpit view [rad]: a little under level, the
+/// same looking back.
+const COCKPIT_DOWN: f32 = 0.08;
+
+/// The cockpit camera in the chassis frame (X forward, Y up, Z right): the eye and the
+/// camera's rotation with the driver turned `e` (0 facing forwards .. 1 looking back) of
+/// the car's look-back figures, over the inside shoulder (`CarCamera::look_back_side`).
+/// The head stays upright in the car.
+pub(crate) fn cockpit_seat(cc: &crate::cars::CarCamera, e: f32) -> (Vec3, Quat) {
+    let side = cc.look_back_side();
+    let [back, up, inwards] = cc.look_back.shift;
+    let eye = Vec3::from_array(cc.eye) + e * Vec3::new(-back, up, side * inwards);
+    let yaw = e * cc.look_back.yaw_deg.to_radians();
+    // (A turn about +Y takes X towards -Z: to the right is a negative one.)
+    let look = Quat::from_rotation_y(-side * yaw)
+        * Quat::from_rotation_z(-COCKPIT_DOWN)
+        * Quat::from_rotation_y(-std::f32::consts::FRAC_PI_2);
+    (eye, look)
+}
+
 /// The overhead reverse view's eye: `OVERHEAD_H` over a point `OVERHEAD_BEHIND` behind
 /// the car.
 fn overhead_spot(car_pos: Vec3, flat_fwd: Vec3) -> Vec3 {
@@ -1292,11 +1328,11 @@ fn view_from(
         CamMode::Cockpit => {
             // Driver's eyes: the roadster's in the right-hand seat (+Z), inside the helmet
             // (back faces culled); the hatchback's and the city car's in the left-hand seat.
-            let eye = car.transform_point(Vec3::from_array(cc.eye));
-            let look = car.rotation * Quat::from_rotation_z(-0.08);
+            // Reversing, the driver turns to look back (`cockpit_seat`).
+            let (eye, look) = cockpit_seat(&cc, st.looking_back());
             let cam = Transform {
-                translation: eye,
-                rotation: look * Quat::from_rotation_y(-std::f32::consts::FRAC_PI_2),
+                translation: car.transform_point(eye),
+                rotation: car.rotation * look,
                 scale: Vec3::ONE,
             };
             (cam, 75.0, 0.0)
@@ -1886,6 +1922,153 @@ mod tests {
             );
             check(st, cam.translation);
         }
+    }
+
+    /// Every car's cockpit camera: facing forwards it is where it always was; looking back
+    /// it has turned by the car's own figure towards the middle of the car (the roadster's
+    /// driver, on the right, to the left; the others to the right), level as before, the
+    /// eyes back and nearer the middle; half way it has turned to that side and not yet
+    /// past the car's flank.
+    #[test]
+    fn the_cockpit_looks_back_over_the_inside_shoulder_in_every_car() {
+        for kind in crate::cars::CarKind::ALL {
+            let cc = kind.camera();
+            let lb = cc.look_back;
+            assert!((90.0..=180.0).contains(&lb.yaw_deg), "{kind:?}: {lb:?}");
+            assert!(lb.shift.iter().all(|m| m.abs() <= 0.3), "{kind:?}: {lb:?}");
+            let seat = Vec3::from_array(cc.eye);
+            let (eye, look) = cockpit_seat(&cc, 0.0);
+            assert_eq!(eye, seat, "{kind:?}");
+            let was = Quat::from_rotation_z(-0.08)
+                * Quat::from_rotation_y(-std::f32::consts::FRAC_PI_2);
+            assert!(look.angle_between(was) < 1e-6, "{kind:?}");
+
+            let (eye, look) = cockpit_seat(&cc, 1.0);
+            let (dir, up) = (look * Vec3::NEG_Z, look * Vec3::Y);
+            let side = if kind == crate::cars::CarKind::Roadster { -1.0 } else { 1.0 };
+            assert_eq!(cc.look_back_side(), side, "{kind:?}");
+            assert_eq!(seat.z.signum(), -side, "{kind:?}: turns away from its door");
+            let yaw = (side * dir.z).atan2(dir.x).to_degrees();
+            assert!((yaw - lb.yaw_deg).abs() < 1e-3, "{kind:?}: {yaw}");
+            assert!((dir.y + 0.08f32.sin()).abs() < 1e-5, "{kind:?}: {dir:?}");
+            assert!(up.y > 0.99, "{kind:?}: head upright, {up:?}");
+            // The eyes go back and towards the middle, never past it, and stay inside the
+            // car's width.
+            assert!(eye.x < seat.x && eye.z.abs() < seat.z.abs(), "{kind:?}: {eye:?}");
+            assert_eq!(eye.z.signum(), seat.z.signum(), "{kind:?}: {eye:?}");
+
+            let (_, half) = cockpit_seat(&cc, 0.5);
+            let d = half * Vec3::NEG_Z;
+            let yaw = (side * d.z).atan2(d.x).to_degrees();
+            assert!((yaw - 0.5 * lb.yaw_deg).abs() < 1e-3, "{kind:?}: {yaw}");
+        }
+    }
+
+    /// A shift into and out of reverse, a frame at a time: nothing for the watch's delay,
+    /// then the head turns over `SWING_S` without a jump, stays, and returns the same way
+    /// after a forward gear; a quick shift through R does nothing; a change in mid-turn
+    /// goes back from where it is.
+    #[test]
+    fn the_cockpit_turns_and_returns_with_the_gear() {
+        let dt = 1.0 / 60.0;
+        let how = ReverseView::Turn;
+        // `secs` in `gear` at a standstill; the turn after every frame.
+        let frames = |st: &mut CamState, gear: i32, secs: f32| -> Vec<f32> {
+            (0..(secs * 60.0).round() as usize)
+                .map(|_| {
+                    let on = st.watch.step(drive(gear, 0.0), dt);
+                    st.step_swings(on, how, false, dt, || false);
+                    st.looking_back()
+                })
+                .collect()
+        };
+        let smooth = |v: &[f32]| v.windows(2).all(|w| (w[1] - w[0]).abs() < 0.05);
+        let mut st = CamState::default();
+        // A quick shift through R: nothing.
+        assert!(frames(&mut st, -1, 0.2).iter().all(|&e| e == 0.0));
+        assert!(frames(&mut st, 1, 1.0).iter().all(|&e| e == 0.0));
+        // R held: still facing forwards within the delay, turned after it and the swing.
+        assert!(frames(&mut st, -1, TURN_AFTER - 0.05).iter().all(|&e| e == 0.0));
+        let turning = frames(&mut st, -1, 0.05 + SWING_S + 0.05);
+        assert!(smooth(&turning) && turning.windows(2).all(|w| w[1] >= w[0]));
+        assert_eq!(*turning.last().unwrap(), 1.0);
+        let half = turning[(0.05 * 60.0) as usize + (SWING_S * 30.0) as usize];
+        assert!((0.3..0.7).contains(&half), "half way through the swing: {half}");
+        // Neutral: stays looking back.
+        assert!(frames(&mut st, 0, 1.0).iter().all(|&e| e == 1.0));
+        // First: back after the delay, the same way.
+        assert!(frames(&mut st, 1, TURN_AFTER - 0.05).iter().all(|&e| e == 1.0));
+        let back = frames(&mut st, 1, 0.05 + 0.5 * SWING_S);
+        assert!(smooth(&back) && back.windows(2).all(|w| w[1] <= w[0]));
+        let part = *back.last().unwrap();
+        assert!((0.3..0.7).contains(&part), "{part}");
+        // R again in mid-turn: on from where it is, after the delay.
+        let again = frames(&mut st, -1, TURN_AFTER + SWING_S);
+        assert!(smooth(&again));
+        assert!(again[0] < part && *again.last().unwrap() == 1.0, "{again:?}");
+    }
+
+    /// The reverse view's setting governs the cockpit too: `Off` leaves it facing forwards,
+    /// the others turn it (overhead has no meaning from inside), a change of the setting
+    /// eases, and a jump of the car (a reset, a scrub) puts it there at once.
+    #[test]
+    fn the_cockpit_follows_the_reverse_setting_and_snaps_with_the_car() {
+        let dt = 1.0 / 60.0;
+        let run = |st: &mut CamState, on: bool, how: ReverseView, secs: f32| {
+            for _ in 0..(secs * 60.0) as usize {
+                st.step_swings(on, how, false, dt, || false);
+            }
+            st.looking_back()
+        };
+        for (how, to) in [
+            (ReverseView::Turn, 1.0),
+            (ReverseView::Overhead, 1.0),
+            (ReverseView::Off, 0.0),
+        ] {
+            let mut st = CamState::default();
+            assert_eq!(run(&mut st, true, how, 1.0), to, "{how:?}");
+            assert_eq!(run(&mut st, false, how, 1.0), 0.0, "{how:?}");
+        }
+        let mut st = CamState::default();
+        run(&mut st, true, ReverseView::Turn, 1.0);
+        let e = run(&mut st, true, ReverseView::Off, 0.5 * SWING_S);
+        assert!(e > 0.0 && e < 1.0, "switched off while reversing: eases, {e}");
+        let mut st = CamState::default();
+        st.step_swings(true, ReverseView::Turn, true, dt, || false);
+        assert_eq!(st.looking_back(), 1.0);
+        st.step_swings(false, ReverseView::Turn, true, dt, || false);
+        assert_eq!(st.looking_back(), 0.0);
+    }
+
+    /// The view's camera in the cockpit of the car it follows: at the car's eye point
+    /// facing forwards, and turned by `cockpit_seat` in the car's own frame when the view
+    /// is looking back.
+    #[test]
+    fn a_view_in_the_cockpit_draws_the_look_back() {
+        let sim = crate::sim::Sim::new();
+        let rewind = crate::telemetry::Rewind::default();
+        let cc = sim.cars[0].kind.camera();
+        let mut st = CamState {
+            mode: CamMode::Cockpit,
+            ..default()
+        };
+        let frame = |st: &mut CamState| {
+            view_from(st, &sim, &rewind, 0, ReverseView::Turn, Orbiting::default(), 1.0 / 60.0).0
+        };
+        let (car, _) = shown_car(&sim, &rewind, 0);
+        let at = frame(&mut st);
+        let (eye, look) = cockpit_seat(&cc, 0.0);
+        assert!(close(at.translation, car.transform_point(eye)));
+        assert!(at.rotation.angle_between(car.rotation * look) < 1e-3);
+        // Looking back (the watch on and the turn done: one frame does not undo either).
+        st.watch.on = true;
+        st.look_back = 1.0;
+        let at = frame(&mut st);
+        let (eye, look) = cockpit_seat(&cc, 1.0);
+        assert!(close(at.translation, car.transform_point(eye)));
+        assert!(at.rotation.angle_between(car.rotation * look) < 1e-3);
+        let back = at.rotation * Vec3::NEG_Z;
+        assert!(back.dot(car.rotation * Vec3::X) < -0.8, "{back:?}");
     }
 
     fn settled(cc: &crate::cars::CarCamera) -> CamState {

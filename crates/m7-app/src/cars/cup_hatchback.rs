@@ -5,7 +5,7 @@
 //! and its livery.
 
 use super::options::{self, CarOption, Choices, Flag, FlagHelp, Holder, Role, Saved};
-use super::{Axle, CarCamera, CarDef, CarKind, EngineVoice, TyreSets};
+use super::{Axle, CarCamera, CarDef, CarKind, EngineVoice, TyreSets, LookBack};
 use crate::contact::CarShape;
 use crate::vehicles::VehicleKind;
 use m7_physics::cars::cup_hatchback::{self as ch, TyreSet};
@@ -44,6 +44,9 @@ pub static DEF: CarDef = CarDef {
         chase_look: 0.8,
         chase_ahead: 2.0,
         eye: crate::cup_cabin::eye(),
+        // (The seated driver's figures, more than a harnessed driver in a bucket seat
+        // could turn: a liberty, so that the view back is of use; an assumption.)
+        look_back: LookBack::SEATED,
     },
     // Top speed about 213 km/h on the cup engine (power-limited; fifth reaches about 226
     // at the limiter).

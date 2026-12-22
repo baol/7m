@@ -1740,7 +1740,24 @@ Tuning to meet a test changes physical parameters, never adds fudge factors.
   driver's helmet), wheels, visible suspension links. Body solid / translucent / frame
   only; frame tubes drawn deformed and coloured by strain, exaggeration ×1 / ×20 / ×100.
 - Skid marks, tyre smoke, synthesised engine and tyre sounds.
-- Cameras: chase, cockpit, orbit, top-down.
+- Cameras: chase, cockpit, orbit, top-down. Reversing, the chase camera turns round
+  the car and the cockpit's driver looks back (`camera.rs`: `ReverseWatch` decides from
+  gear and speed, each view's `CamState` carries its swing). The look back is the car's
+  own figure, `CarCamera::look_back` (`cars::LookBack`), every car's the seated
+  driver's so far, estimated from the human range of motion and flagged so in the code:
+  the neck turns about 70 degrees, the seated trunk about 45, the eyes about 35, so the
+  view turns 150 degrees; the eyes, about 0.09 m ahead of the neck's axis, move 0.13 m
+  back and, with a lean of about 0.10 m, 0.18 m towards the middle, to the side away
+  from the door (read from the side the eye sits on). The cup hatchback's harnessed
+  driver is given the same turn, more than the belts would allow: a liberty taken so
+  the view is of use. The cabins were built for the view ahead; for the view back the
+  4x4 got its rear (pillars, roof rails, load floor, wheel arch boxes, tail panel,
+  following the body's own sections 4 mm inside the skin), the driven cup hatchback's
+  tailgate lost the prop's inner panel behind the glass and got its frame lined, the
+  city car's shelf and the saloon's were moved to the glass's foot. A test casts the
+  picture's rays from the turned eye (half-way and all the way) and counts those that
+  reach the outside through painted metal (`car_view::tests::
+  looking_back_no_cabin_is_see_through`, with what is left as ceilings).
 - HUD: speedometer and rev counter as twin dials with the gear, a clock (the sky's time
   and date, set in place) and an inclinometer, pedal bars, SLIDE, CONTACT and SCRAPE tags, and a minimap (below). The key help (`help.rs`) is an
   egui card over the dimmed view, built from a table of sections, so the in-game list is

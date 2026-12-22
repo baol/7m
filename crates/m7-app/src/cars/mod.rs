@@ -19,7 +19,7 @@ mod cup_hatchback;
 mod hatchback_4x4;
 pub mod options;
 mod roadster;
-mod saloon;
+pub(crate) mod saloon;
 #[cfg(test)]
 mod test_views;
 
@@ -187,6 +187,47 @@ pub struct CarCamera {
     pub chase_ahead: f32,
     /// Cockpit: the driver's eyes.
     pub eye: [f32; 3],
+    /// Cockpit, reversing: how the driver turns to look back.
+    pub look_back: LookBack,
+}
+
+/// How a driver looks back over the inside shoulder while reversing (`camera`'s cockpit
+/// view): how far the view turns from straight ahead, towards the middle of the car, and
+/// where the eyes go meanwhile.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LookBack {
+    /// The view's turn from straight ahead [deg].
+    pub yaw_deg: f32,
+    /// The eyes' move from `CarCamera::eye` once turned: back, up, towards the middle of
+    /// the car [m].
+    pub shift: [f32; 3],
+}
+
+impl LookBack {
+    /// A belted driver in an ordinary seat, every car's unless its descriptor has a reason
+    /// for another. Estimates from the human range of motion, not measurements: the neck
+    /// turns about 70 deg, the seated trunk with the shoulder off the backrest about 45,
+    /// the eyes about 35 more, so the head turns 115 deg and the view 150. The eyes are
+    /// about 0.09 m ahead of the neck's axis, so that head turn carries them 0.13 m back
+    /// and 0.08 m inwards (0.09 (1 - cos 115), 0.09 sin 115), and the driver leans about
+    /// 0.10 m towards the middle: 0.18 m inwards in all, at the same height.
+    pub const SEATED: LookBack = LookBack {
+        yaw_deg: 150.0,
+        shift: [0.13, 0.0, 0.18],
+    };
+}
+
+impl CarCamera {
+    /// The side the driver turns to look back, towards the middle of the car: +1 to the
+    /// right (the seat on the left, or in the middle), -1 to the left (the seat on the
+    /// right).
+    pub fn look_back_side(&self) -> f32 {
+        if self.eye[2] > 0.0 {
+            -1.0
+        } else {
+            1.0
+        }
+    }
 }
 
 /// The HUD's dials: the rev counter's full scale and red line [rpm], the speedometer's full
