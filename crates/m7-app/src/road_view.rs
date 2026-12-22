@@ -20,7 +20,7 @@ pub(crate) const PAINT_LIFT: f64 = 0.012;
 pub(crate) const ASPHALT: [f32; 4] = [0.27, 0.28, 0.31, 1.0];
 pub(crate) const VERGE: [f32; 4] = [0.55, 0.50, 0.42, 1.0];
 /// A gravel carriageway (`surf::GRAVEL`): the ground cover's gravel.
-const GRAVEL: [f32; 4] = [0.76, 0.73, 0.66, 1.0];
+pub(crate) const GRAVEL: [f32; 4] = [0.76, 0.73, 0.66, 1.0];
 pub(crate) const SKIRT: [f32; 4] = [0.42, 0.36, 0.28, 1.0];
 /// The skirts under a ribbon's formation edges: the earth of the shoulder's cut face (the
 /// terrain sits 0.15 m under the edge there, so a strip of it shows along the whole route;
@@ -30,7 +30,7 @@ pub(crate) const PAINT: [f32; 4] = [0.95, 0.95, 0.92, 1.0];
 /// Stone setts and pavement slabs.
 pub(crate) const STONE: [f32; 4] = [0.47, 0.46, 0.43, 1.0];
 /// The pale limestone strips framing the cobble panels of the old streets.
-const LIMESTONE: [f32; 4] = [0.76, 0.73, 0.65, 1.0];
+pub(crate) const LIMESTONE: [f32; 4] = [0.76, 0.73, 0.65, 1.0];
 pub(crate) const PAVEMENT: [f32; 4] = [0.66, 0.64, 0.60, 1.0];
 const RAIL: [f32; 4] = [0.72, 0.74, 0.77, 1.0];
 const POST: [f32; 4] = [0.45, 0.47, 0.50, 1.0];
@@ -3286,7 +3286,8 @@ fn gap_at(t: &SceneTerrain, ri: usize, s: f64) -> Option<&m7_scene::terrain::Gap
 }
 
 /// `low`: two samples per section from sample `i` of road `ri` where nothing changes across
-/// the middle one, else one.
+/// the middle one, else one. A stone street's pairs start at the whole road's even samples,
+/// so its bands stay in step (`stone_bands`).
 fn low_step(t: &SceneTerrain, ri: usize, i: usize) -> usize {
     let ss = t.samples(ri);
     if i + 2 < ss.len()
@@ -3296,6 +3297,7 @@ fn low_step(t: &SceneTerrain, ri: usize, i: usize) -> usize {
         && gap_at(t, ri, ss[i + 1].s).is_none()
         && gap_at(t, ri, ss[i + 2].s).is_none()
         && ss[i + 1].surf == ss[i].surf
+        && (ss[i].surf != m7_scene::format::surf::STONE || crate::scenery_view::sample_no(ri, i).is_multiple_of(2))
     {
         2
     } else {
@@ -3307,6 +3309,13 @@ fn low_step(t: &SceneTerrain, ri: usize, i: usize) -> usize {
 /// the floor in a tunnel, the surface elsewhere (with roughness and junction blending).
 fn road_y(t: &SceneTerrain, ri: usize, s: f64, d: f64, x: f64, z: f64) -> f64 {
     t.level_height_bare(x, z, t.design_y(ri, s, d) + 0.3)
+}
+
+/// The pale cross bands of a stone street, in the whole road's samples (1 m apart): one
+/// every so many, so many wide. On `low`, whose ribbons join two samples (`low_step`), both
+/// are doubled.
+pub(crate) fn stone_bands() -> (usize, usize) {
+    if low_geometry() { (6, 2) } else { (3, 1) }
 }
 
 /// Road surface (asphalt and verges) of road `ri` as 1 m ruled quads with exact heights,
@@ -3537,7 +3546,7 @@ fn road_mesh(
             let asphalt_c = match a.surf {
                 // (the old streets: grey river-cobble panels between pale limestone cross
                 // bands, one every 3 m)
-                m7_scene::format::surf::STONE if i % 3 == 0 => shade(LIMESTONE, 0.95 + 0.08 * jit),
+                m7_scene::format::surf::STONE if crate::scenery_view::sample_no(ri, i) % stone_bands().0 < stone_bands().1 => shade(LIMESTONE, 0.95 + 0.08 * jit),
                 m7_scene::format::surf::STONE => shade(STONE, 0.94 + 0.12 * jit),
                 m7_scene::format::surf::GRAVEL => shade(GRAVEL, 0.93 + 0.14 * jit),
                 _ => shade(ASPHALT, (0.97 + 0.06 * jit) * lay as f32),

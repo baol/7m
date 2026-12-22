@@ -3500,7 +3500,8 @@ reach of the side roads).
   an edge whose coarser line runs more than 0.25 m over a finer neighbour's vertices), vertices under a formation pulled down,
   triangles cut away at tunnel portals; the roads as their own 1 m quads at their own
   level with painted strips 12 mm above; junction patches as 0.5 m cells cut along the
-  paved edge; structures, islands, paint and scenery as separate meshes; everything cut
+  paved edge, in the surface felt there (`SceneTerrain::surface_near_model`,
+  `junction_view::pave`), cut where two surfaces meet; structures, islands, paint and scenery as separate meshes; everything cut
   into 128 m tiles for culling; a sea plane at 0 m.
 - **Ground colours and hillsides (`road_view::ground_colour`, `hillside_detail`,
   `hill_cover`).** Per face (near) or vertex (far), the land cover's colour; green covers

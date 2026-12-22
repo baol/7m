@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- A stone street keeps its paving where it meets other streets: the surface of a junction
+  is drawn as the tyres feel it, so the old streets of Castel di Tusa and Cefalù show their
+  setts and pale cross bands from end to end, where they turned to asphalt at each junction.
+  (On `low` the bands stop at the junction.)
+- Towns appear sooner: the paving of a large junction is worked out once for each piece of
+  ground it lies on, not whole for every piece. The old town of Cefalù is one such junction.
 - The scattered trees and bushes of every real-road scene move a little at its next rebake,
   and from then on stay put however a place is cut into bakes.
 - The restaurant's pergola on the fishing beach at Castel di Tusa stands over its tables
