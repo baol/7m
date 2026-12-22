@@ -10,6 +10,9 @@ A second player, a better keyboard feel, a wheel whose force and buttons belong
 together and a car that tells the hands how big its wheel is all need the same thing: a
 line between the devices and the game, with one small interface on each side of it.
 
+Three aims, in this order: a clean architecture; every device behaving as it does
+today, for now; and one kind of device (keys, stick, wheel) changed on its own, simply.
+
 The files a device is described by, its bindings and the function table are the plan
 `2026-12-21-controls-from-data-design.md` ("the bindings plan"); this note is the two
 interfaces they sit behind.
@@ -212,6 +215,7 @@ holds from the stage named.
 | Rule | Check | From stage |
 |---|---|---|
 | A kind's base law drives alone; every aid is a layer on top. | Each kind's shaping has one base law (keys or stick to the wheel) and its aids (the steering limit, the catch in a slide, flick steering, the traction aid) as separate steps, each switched by a setting in the device's file. A test per kind drives its recorded patterns with every aid off and with each one on alone. | 1 |
+| One kind is changed on its own. | A change to how keys, a stick or a wheel behaves touches that kind's shaping file and its device file, nothing else: no kind's shaping file imports another's, and each kind's recorded patterns are a test of their own, so a change to the keys leaves the stick's and the wheel's tests untouched. | 1 |
 | The game never reads a device. | `sim.rs`, `sim_car.rs`, `main.rs`'s `step_physics`, the recorder and the rewind take input only as `Controller`, `Actions`, `m7_physics::Controls`. | 1 |
 | | No key, button, axis or touch type is named outside `controls/`, `keymap.rs` (key names) and `ios_pad.rs`. | 2 |
 | No device knows a car. | Nothing under `controls/` imports `cars`, `sim`, `sim_car`, or a car's parameters; the roadster's figure in today's key limit becomes a setting of the *rates* kind, held equal to the roadster's by a test. | 1 |
@@ -320,15 +324,13 @@ tap the engine's keyboard input delivers at all on each system.
 - **The steering limit: by speed and kind of ground, as data.** Each car has its own
   table, `cars/<car>/steer_limit.json`, handed up on the car's side; the module
   applies it where the device's file asks for it. Stage 1 keeps today's two laws and
-  figures in the *rates* kind and the stick's shaping, so no feel and no self-test line
-  changes; stage 3 brings the table and the ground, every car's first table sampled from
-  today's keys' law at its own lock on paved ground, which changes the self-test's
-  lines once. To settle: whether the tail's angle stays an allowance on top for the stick, as today
-  (recommended: yes, as the stick's own law); whether *taps* takes the limit
-  (recommended: its file decides, on at first); the figures for loose and soft ground,
-  found by driving and flagged as such.
-- **Which kind the game's keyboard ships:** *rates* or *taps*. Recommended: *taps*
-  once driven in the game.
+  figures, so no feel and no self-test line changes. Stage 3 brings the table and the
+  ground with today's behaviour: the limit on for keys and stick, the stick keeping
+  the tail's angle as its allowance, loose and soft ground given the paved figures
+  until they are driven. Every car's first table is sampled from today's keys' law at
+  its own lock, which changes the self-test's lines once.
+- **Which kind the game's keyboard ships.** *Rates*, today's, until *taps* has been
+  driven in the game; *taps* is one setting away and takes the limit as *rates* does.
 - **The hands' pace from the wheel's diameter** changes how fast keys and stick turn
   the wheel on every car but the one the rim speed is fixed on, so those cars'
   self-test lines change once. Recommended: fix it on the roadster's wheel at today's
