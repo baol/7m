@@ -1952,6 +1952,7 @@ fn drawn_ground_is_never_over_the_physics_ground() {
                     &mut b1,
                     b,
                     None,
+                    &m7_scene::world::georef(&road.scene),
                     t,
                     &below,
                     crate::scenery_view::Monuments::Off,

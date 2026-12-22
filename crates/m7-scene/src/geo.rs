@@ -218,6 +218,28 @@ impl Tangent {
     }
 }
 
+/// Where a scene's metres lie on the earth, as the scene file records it
+/// ([`crate::world::georef`]): what turns a place of the scene into latitude and longitude.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Georef {
+    /// UTM grid metres about the scene's origin (every scene pack): x = E - E0,
+    /// z = N0 - N, in the scene's zone.
+    Utm(LocalFrame),
+    /// A world frame's true metres (a world area, its tiles, scene bricks): the frame's
+    /// numbers as the scene stores them (`FRAM`).
+    World(crate::s2frame::S2Frame),
+}
+
+impl Georef {
+    /// (x, z) to latitude / longitude [deg].
+    pub fn latlon(&self, p: [f64; 2]) -> [f64; 2] {
+        match self {
+            Georef::Utm(f) => f.local_to_latlon(p),
+            Georef::World(f) => crate::s2cell::latlon_of_xyz(f.xyz(p[0], p[1])),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -50,6 +50,15 @@ pub fn s2frame(s: &Scene) -> Option<S2Frame> {
     s.world.frame.map(|f: FrameRec| S2Frame { p0: f.p0, ex: f.ex, ez: f.ez })
 }
 
+/// Where the scene's metres lie on the earth: its world frame if it has one, else UTM grid
+/// metres about its origin in its zone.
+pub fn georef(s: &Scene) -> crate::geo::Georef {
+    match s2frame(s) {
+        Some(f) => crate::geo::Georef::World(f),
+        None => crate::geo::Georef::Utm(crate::geo::LocalFrame::utm(s.origin_utm, s.zone)),
+    }
+}
+
 /// The tile cells of a whole area: every cell of `TILE_LEVEL` meeting a block of its fine
 /// ground, sorted.
 pub fn tile_cells(whole: &Scene) -> Vec<Cell> {

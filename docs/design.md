@@ -4350,13 +4350,23 @@ reach of the side roads).
     across a steep hillside are new baker work of unknown size; the wall-cut places and
     the gaps to the felt ground listed above are to be looked at again on the graded
     ground.
-- **A house's look from its own outline (`scenery_view::look_key`).** Every choice drawn
-  per house (the village core's extra storeys, facade colours and window spacing of
-  fronts and rows, the ±3 % wall shading, headland colours, roof shading, ruin and rock shapes) is seeded by
-  the mean of its outline's corners on a 0.5 m grid, hashed: never by its place in the
-  scene's list. A house added or dropped elsewhere changes no other house's look; a house
-  changes when its own outline does (or, rarely, when its corners' mean sits on a cell's
-  edge and a rebake's rounding moves it across). Two houses with the same mean look alike.
+- **A house's look from its own place on the earth (`scenery_view::look_key`).** Every
+  choice drawn per house (the village core's extra storeys, facade colours and window
+  spacing of fronts and rows, the ±3 % wall shading, headland colours, roof shading, ruin
+  and rock shapes) is seeded by where the house stands: the mean of its outline's
+  corners, turned into latitude and longitude through the scene's own georeference
+  (`m7_scene::world::georef`: a scene pack's UTM metres about its origin; a world frame's
+  true metres in a world area and in scene bricks), on a fixed grid of 0.5 / 111,320
+  degree (0.5 m north-south, 0.39 m east-west at Tusa; not whole micro-degrees, on whose
+  cells' edges the map's corners, whole tenths of a micro-degree, can sit exactly),
+  hashed. Never by its place in the scene's list, nor by the frame its scene is kept in:
+  a scene pack, the same pack about another origin and scene bricks draw every house
+  alike (all 5,346 houses of tusa-cefalu,
+  `every_house_of_the_scene_keeps_its_look_in_another_frame`). A house added or dropped
+  elsewhere changes no other house's look; a house changes when its own outline does, or
+  when its corners' mean sits near a cell's edge and a rebake moves it across: rounding
+  every corner to 1 cm moves 25 of the 5,346 keys, moving every corner 1 cm east 139
+  (the cells are 0.39 m wide that way). Two houses with the same mean look alike.
 - **Village core (`scenery_view::in_core`; not on `low`, where it put the budget's worst
   view at 302 k triangles).** Houses within 320 m of Castel di Tusa's
   place point, with a floor under 30 m and at most four storeys as baked, are drawn 0, 1

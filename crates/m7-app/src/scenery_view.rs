@@ -7,6 +7,7 @@ use crate::road_view::{hash, shade, v3, Tiles};
 use bevy::prelude::*;
 use m7_scene::bake::features::{dir_of, roof_planes, roof_rise, shelter_posts};
 use m7_scene::format::{prop, roof, wall, Building, Prop, Wall, STONE_WALLS};
+use m7_scene::geo::Georef;
 use m7_scene::{Scene, SceneTerrain};
 
 /// Mesh layers (after the road view's terrain 0, road 1, rails 2, trees 3).
@@ -51,6 +52,7 @@ pub(crate) fn spawn_scenery(
     sink: &dyn Fn(f64, f64) -> f64,
 ) {
     let core = Core::of(scene);
+    let geo = m7_scene::world::georef(scene);
     // (the town work's look: `scene::town_look`)
     let town = crate::scene::town_look(scene);
     let porches = if town {
@@ -83,6 +85,7 @@ pub(crate) fn spawn_scenery(
             tiles.at(c[0], c[1], LAYER_BUILDINGS),
             b,
             core.as_ref(),
+            &geo,
             t,
             sink,
             match () {
@@ -202,13 +205,15 @@ impl Monuments {
 ///
 /// `sink`: as `spawn_scenery`'s (a shelter's posts). `monuments`: see `Monuments`. Its
 /// drawn variety (a core house's extra storeys, facade colours, window spacing, shading,
-/// a ruin's or a rock's shape) is drawn from `look_key`, the building's own outline, so a
-/// house looks the same in every bake that keeps its outline, wherever it stands in the
-/// scene's list.
+/// a ruin's or a rock's shape) is drawn from `look_key`, the building's own place on the
+/// earth (`geo`: where the scene's metres lie, `m7_scene::world::georef`), so a house
+/// looks the same in every bake and every frame that keeps its outline, wherever it
+/// stands in the scene's list.
 pub(crate) fn building_mesh(
     bld: &mut MeshBuilder,
     b: &Building,
     core: Option<&Core>,
+    geo: &Georef,
     t: &SceneTerrain,
     sink: &dyn Fn(f64, f64) -> f64,
     monuments: Monuments,
@@ -226,7 +231,7 @@ pub(crate) fn building_mesh(
         }
     }
     let b = &b;
-    let k = look_key(&b.pts);
+    let k = look_key(&b.pts, geo);
     match b.roof {
         roof::SHELTER => shelter(bld, b, t, sink),
         roof::NONE => ruin(bld, b, k),
@@ -730,14 +735,26 @@ fn in_core(b: &Building, p: P2) -> bool {
         && !crate::structures_view::is_station(b)
 }
 
-/// The seed of a building's drawn variety (`building_mesh`): its outline's vertex mean on
-/// a 0.5 m grid, hashed to 24 bits. It is the building's own: a bake that adds or drops
-/// other buildings, or changes its heights, leaves it as it was.
-pub(crate) fn look_key(pts: &[P2]) -> usize {
+/// The grid a house's place is taken on for its look (`look_key`): per degree of latitude
+/// and of longitude, 222,640 steps of 0.5 / 111,320 degree (0.5 m north-south; east-west
+/// 0.39 m at Tusa, 0.35 m at the Busa). Not a round number of micro-degrees: the map's
+/// corners are whole tenths of a micro-degree, and on a grid of 5 micro-degrees the
+/// corners' mean of 8 of tusa-cefalu's houses lay exactly on a cell's edge, where the last
+/// bits of the frame's arithmetic pick the side.
+const LOOK_STEPS_PER_DEG: f64 = 222_640.0;
+
+/// The seed of a building's drawn variety (`building_mesh`): the mean of its outline's
+/// corners, turned into latitude and longitude through the scene's georeference (`geo`),
+/// on a fixed grid of 0.5 / 111,320 degree (`LOOK_STEPS_PER_DEG`), hashed to 24 bits. It is the
+/// building's own place on the earth: a bake that adds or drops other buildings, changes
+/// its heights, moves the scene's origin or keeps it in another frame (a scene pack's UTM
+/// metres, scene bricks' world frame) leaves it as it was.
+pub(crate) fn look_key(pts: &[P2], geo: &Georef) -> usize {
     let n = pts.len().max(1) as f64;
     let m = pts.iter().fold([0.0, 0.0], |a, p| [a[0] + p[0], a[1] + p[1]]);
-    let q = |v: f64| (2.0 * v / n).round() as i64;
-    (hash(q(m[0]), q(m[1])) * (1u32 << 24) as f32) as usize
+    let ll = geo.latlon([m[0] / n, m[1] / n]);
+    let q = |v: f64| (v * LOOK_STEPS_PER_DEG).round() as i64;
+    (hash(q(ll[0]), q(ll[1])) * (1u32 << 24) as f32) as usize
 }
 
 /// Extra wall height of a core house [m]: none, one or two storeys (0.2 / 0.55 / 0.25:
@@ -3399,6 +3416,7 @@ mod tests {
         };
         let (scene, t) = (&road.scene, &road.terrain);
         let Some(core) = Core::of(scene) else { panic!("no village core in tusa-cefalu") };
+        let geo = m7_scene::world::georef(scene);
         let near: Vec<&Building> = scene
             .buildings
             .iter()
@@ -3409,7 +3427,7 @@ mod tests {
             list.iter()
                 .map(|b| {
                     let mut bld = MeshBuilder::new();
-                    building_mesh(&mut bld, b, Some(&core), t, &|_, _| 0.0, Monuments::On);
+                    building_mesh(&mut bld, b, Some(&core), &geo, t, &|_, _| 0.0, Monuments::On);
                     (bld.pos, bld.col)
                 })
                 .collect()
@@ -3424,20 +3442,152 @@ mod tests {
         assert_eq!(differ, 0, "{differ} of {} buildings drawn differently in another order", a.len());
         // (the key: the outline's, not the heights'; distinct for nearly every house)
         let raised = Building { height: near[0].height + 2.5, foot: near[0].foot - 1.0, ..near[0].clone() };
-        assert_eq!(look_key(&raised.pts), look_key(&near[0].pts));
+        assert_eq!(look_key(&raised.pts, &geo), look_key(&near[0].pts, &geo));
         // (nor the corner the outline starts at: a rebake may start the ring elsewhere)
         for b in &near {
             let mut turned = b.pts.clone();
             turned.rotate_left(1);
-            assert_eq!(look_key(&turned), look_key(&b.pts), "{:?}", b.pts);
+            assert_eq!(look_key(&turned, &geo), look_key(&b.pts, &geo), "{:?}", b.pts);
         }
-        let mut keys: Vec<usize> = near.iter().map(|b| look_key(&b.pts)).collect();
+        let mut keys: Vec<usize> = near.iter().map(|b| look_key(&b.pts, &geo)).collect();
         keys.sort_unstable();
         keys.dedup();
         assert!(keys.len() * 100 >= near.len() * 99, "{} keys for {} buildings", keys.len(), near.len());
         // (and the variety stays: the core lift takes all three heights)
-        let lifts: std::collections::BTreeSet<u64> = near.iter().map(|b| (core_lift(look_key(&b.pts)) * 10.0) as u64).collect();
+        let lifts: std::collections::BTreeSet<u64> = near.iter().map(|b| (core_lift(look_key(&b.pts, &geo)) * 10.0) as u64).collect();
         assert_eq!(lifts.len(), 3, "{lifts:?}");
+    }
+
+    /// A scene bricks' frame (format v11) for a place: the world frame touching the earth at
+    /// the centre of the level-5 S2 cell holding it (as `geo::Tangent::cells` on the bricks'
+    /// branch takes it).
+    fn bricks_frame(lat: f64, lon: f64) -> m7_scene::geo::Tangent {
+        use m7_scene::s2cell::{latlon_of_xyz, st_to_uv, uv_xyz, Cell};
+        let c = Cell::of_latlon(lat, lon, 5);
+        let b = c.st_bounds();
+        let ll = latlon_of_xyz(uv_xyz(c.face, st_to_uv(0.5 * (b[0] + b[1])), st_to_uv(0.5 * (b[2] + b[3]))));
+        m7_scene::geo::Tangent::new(ll[0], ll[1])
+    }
+
+    /// Outlines by Castel di Tusa in UTM 33N [m]: 400 made-up houses, 6-20 m wide, turned
+    /// every way, with 4 to 7 corners, over 2 km by 2 km.
+    fn houses_utm() -> Vec<Vec<P2>> {
+        (0..400)
+            .map(|k| {
+                let r = |s: i64| hash(k, s) as f64;
+                let (e, n) = (431_000.0 + 2000.0 * r(1), 4_207_000.0 + 2000.0 * r(2));
+                let (w, d, a) = (6.0 + 14.0 * r(3), 6.0 + 10.0 * r(4), std::f64::consts::TAU * r(5));
+                let corners = 4 + (k % 4) as usize;
+                (0..corners)
+                    .map(|j| {
+                        let t = std::f64::consts::TAU * j as f64 / corners as f64;
+                        let (x, z) = (0.5 * w * t.cos(), 0.5 * d * t.sin());
+                        [e + x * a.cos() - z * a.sin(), n + x * a.sin() + z * a.cos()]
+                    })
+                    .collect()
+            })
+            .collect()
+    }
+
+    /// A house keeps its look whichever frame its scene is kept in: the same outlines in a
+    /// scene pack's frame (UTM grid metres about the pack's origin) and in scene bricks'
+    /// frame (true metres on the plane touching the earth at their level-5 cell's centre)
+    /// get the same look key and the same core lift.
+    #[test]
+    fn a_house_looks_the_same_in_a_pack_and_in_bricks() {
+        use m7_scene::geo::{utm_to_latlon, Georef, LocalFrame};
+        use m7_scene::s2frame::S2Frame;
+        let pack = LocalFrame::utm([424_250.79, 4_208_385.46], 33);
+        let t = bricks_frame(38.02, 14.137);
+        let bricks = S2Frame::of(&t);
+        let (gp, gb) = (Georef::Utm(pack), Georef::World(bricks));
+        for h in houses_utm() {
+            let a: Vec<P2> = h.iter().map(|&u| pack.to_local(u)).collect();
+            let b: Vec<P2> = h
+                .iter()
+                .map(|&u| {
+                    let ll = utm_to_latlon(u[0], u[1], 33);
+                    t.latlon_to_local(ll[0], ll[1])
+                })
+                .collect();
+            // (the frames are far apart: the bricks' origin is tens of km away)
+            assert!(dist(a[0], b[0]) > 1000.0, "{:?} {:?}", a[0], b[0]);
+            let (ka, kb) = (look_key(&a, &gp), look_key(&b, &gb));
+            assert_eq!(ka, kb, "{h:?}");
+            assert_eq!(core_lift(ka), core_lift(kb));
+        }
+    }
+
+    /// A house keeps its look when the scene pack is rebaked about another origin, 7 km east
+    /// and 4 km south of the first.
+    #[test]
+    fn a_house_looks_the_same_about_another_origin() {
+        use m7_scene::geo::{Georef, LocalFrame};
+        let a = LocalFrame::utm([424_250.79, 4_208_385.46], 33);
+        let b = LocalFrame::utm([431_250.79, 4_204_385.46], 33);
+        let (ga, gb) = (Georef::Utm(a), Georef::Utm(b));
+        let mut lifts = std::collections::BTreeSet::new();
+        for h in houses_utm() {
+            let pa: Vec<P2> = h.iter().map(|&u| a.to_local(u)).collect();
+            let pb: Vec<P2> = h.iter().map(|&u| b.to_local(u)).collect();
+            let (ka, kb) = (look_key(&pa, &ga), look_key(&pb, &gb));
+            assert_eq!(ka, kb, "{h:?}");
+            assert_eq!(core_lift(ka), core_lift(kb));
+            lifts.insert((core_lift(ka) * 10.0) as u64);
+        }
+        assert_eq!(lifts.len(), 3, "{lifts:?}");
+    }
+
+    /// Every house of the baked tusa-cefalu scene re-expressed in another frame (the pack's
+    /// origin 5 km east and 3 km north; scene bricks' frame) keeps its look key; and how
+    /// many keys a shift of every corner by 1 cm, or a rounding of every corner to 1 cm,
+    /// moves to another cell (printed; the cell-edge case). Skipped without the scene.
+    #[test]
+    fn every_house_of_the_scene_keeps_its_look_in_another_frame() {
+        use m7_scene::geo::{Georef, LocalFrame};
+        use m7_scene::s2frame::S2Frame;
+        let Ok(road) = crate::scene::road(crate::scene::SceneId::TusaCefalu) else {
+            eprintln!("no tusa-cefalu scene: skipped");
+            return;
+        };
+        let scene = &road.scene;
+        let geo = m7_scene::world::georef(scene);
+        let Georef::Utm(pack) = geo else { panic!("tusa-cefalu is a scene pack: UTM metres") };
+        let moved = LocalFrame::utm([pack.origin[0] + 5000.0, pack.origin[1] + 3000.0], pack.zone);
+        let t = bricks_frame(scene.origin_latlon[0], scene.origin_latlon[1]);
+        let others = [("origin moved", Georef::Utm(moved)), ("bricks' frame", Georef::World(S2Frame::of(&t)))];
+        let to_other = |o: &Georef, p: P2| -> P2 {
+            let ll = geo.latlon(p);
+            match o {
+                Georef::Utm(f) => f.latlon_to_local(ll[0], ll[1]),
+                Georef::World(_) => t.latlon_to_local(ll[0], ll[1]),
+            }
+        };
+        let houses: Vec<&Building> = scene.buildings.iter().filter(|b| b.pts.len() >= 3).collect();
+        let n = houses.len();
+        let t0 = std::time::Instant::now();
+        let keys: Vec<usize> = houses.iter().map(|b| look_key(&b.pts, &geo)).collect();
+        let took = t0.elapsed();
+        for (name, o) in &others {
+            let (mut same, mut lift) = (0, 0);
+            for (b, &k) in houses.iter().zip(&keys) {
+                let p: Vec<P2> = b.pts.iter().map(|&p| to_other(o, p)).collect();
+                let ko = look_key(&p, o);
+                same += (ko == k) as usize;
+                lift += (core_lift(ko) == core_lift(k)) as usize;
+            }
+            eprintln!("{name}: {same} of {n} houses keep their key, {lift} their core lift");
+            assert_eq!(same, n, "{name}");
+        }
+        let shifted = |f: &dyn Fn(P2) -> P2| houses.iter().zip(&keys).filter(|(b, &k)| look_key(&b.pts.iter().map(|&p| f(p)).collect::<Vec<_>>(), &geo) != k).count();
+        let east = shifted(&|p| [p[0] + 0.01, p[1]]);
+        let south = shifted(&|p| [p[0], p[1] + 0.01]);
+        let round = shifted(&|p| [(p[0] * 100.0).round() / 100.0, (p[1] * 100.0).round() / 100.0]);
+        eprintln!(
+            "cell edge: {east} of {n} keys change with every corner 1 cm east, {south} 1 cm south, {round} with every corner rounded to 1 cm; {n} keys in {:.2} ms",
+            took.as_secs_f64() * 1e3
+        );
+        assert!(round * 100 <= n, "{round} of {n}");
     }
 
     #[test]
@@ -3707,6 +3857,7 @@ mod tests {
         };
         let (scene, t) = (&road.scene, &road.terrain);
         let core = Core::of(scene);
+        let geo = m7_scene::world::georef(scene);
         // (as the game draws them, `spawn_scenery`, a church porch as a plain monument)
         let monuments = if crate::scene::town_look(scene) {
             Monuments::On
@@ -3719,7 +3870,7 @@ mod tests {
                 continue;
             }
             let mut bld = MeshBuilder::new();
-            building_mesh(&mut bld, b, core.as_ref(), t, &|_, _| 0.0, monuments);
+            building_mesh(&mut bld, b, core.as_ref(), &geo, t, &|_, _| 0.0, monuments);
             let tris = tris_of(&bld);
             if tris.is_empty() {
                 continue;
@@ -3783,6 +3934,7 @@ mod tests {
         };
         let (scene, t) = (&road.scene, &road.terrain);
         let core = Core::of(scene);
+        let geo = m7_scene::world::georef(scene);
         // (as the game draws them, `spawn_scenery`, a church porch as a plain monument)
         let monuments = if crate::scene::town_look(scene) {
             Monuments::On
@@ -3818,7 +3970,7 @@ mod tests {
                     continue;
                 }
                 let mut bld = MeshBuilder::new();
-                building_mesh(&mut bld, b, core.as_ref(), t, &|_, _| 0.0, monuments);
+                building_mesh(&mut bld, b, core.as_ref(), &geo, t, &|_, _| 0.0, monuments);
                 let tris = tris_of(&bld);
                 if tris.is_empty() {
                     continue;
