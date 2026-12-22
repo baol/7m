@@ -18,6 +18,7 @@
 
 use crate::hud::{gauge_face, ring_mark, text, DIAL, DIM, FACE, NEEDLE, WHITE};
 use crate::sky_clock::{now_unix, SkyClock, SHIFT_STEP_MIN};
+use crate::views::{in_view, under, HudCams, ViewId, Views};
 use bevy::input::mouse::{AccumulatedMouseScroll, MouseScrollUnit};
 use bevy::prelude::*;
 use bevy::ui::UiGlobalTransform;
@@ -26,7 +27,7 @@ pub struct InstrumentsPlugin;
 
 impl Plugin for InstrumentsPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<ClockHover>()
+        app.init_resource::<ClockPointer>()
             .add_systems(Update, clock_input.before(crate::Stage::Camera))
             .add_systems(
                 Update,
@@ -106,13 +107,13 @@ struct BallPitch;
 #[derive(Component)]
 struct RollMarks;
 
-/// Both dials, in the panel `p`; the clock only where the real sky is drawn
+/// Both dials of `view`, in the panel `p`; the clock only where the real sky is drawn
 /// (`sky::supported`).
-pub fn spawn(p: &mut ChildSpawnerCommands, ball_mask: &Handle<Image>) {
+pub fn spawn(p: &mut ChildSpawnerCommands, ball_mask: &Handle<Image>, view: ViewId) {
     if crate::sky::supported() {
-        spawn_clock(p);
+        spawn_clock(p, view);
     }
-    spawn_incline(p, ball_mask);
+    spawn_incline(p, ball_mask, view);
 }
 
 /// A hand from the hub: `len` towards the turned end, `tail` behind the hub, in a
@@ -153,9 +154,9 @@ fn hand(
     });
 }
 
-fn spawn_clock(p: &mut ChildSpawnerCommands) {
+fn spawn_clock(p: &mut ChildSpawnerCommands, view: ViewId) {
     let mut face = gauge_face(p);
-    face.insert(ClockFace);
+    face.insert((ClockFace, view));
     face.with_children(|d| {
         // The corner buttons, one in each corner of the dial's square, all alike.
         for (i, k) in ClockKey::ALL.into_iter().enumerate() {
@@ -179,6 +180,7 @@ fn spawn_clock(p: &mut ChildSpawnerCommands) {
                 BackgroundColor(FACE),
                 BorderColor::all(crate::hud::RIM),
                 k,
+                view,
             ))
             .with_children(|b| {
                 let size = if k == ClockKey::Now { 9.0 } else { 13.0 };
@@ -198,6 +200,7 @@ fn spawn_clock(p: &mut ChildSpawnerCommands) {
                 ..default()
             },
             ClockHint,
+            view,
         ))
         .with_children(|h| {
             h.spawn((
@@ -255,7 +258,7 @@ fn spawn_clock(p: &mut ChildSpawnerCommands) {
                 if year {
                     e.insert(YearText);
                 } else {
-                    e.insert(DateText);
+                    e.insert((DateText, view));
                 }
             });
         }
@@ -278,7 +281,7 @@ fn spawn_clock(p: &mut ChildSpawnerCommands) {
     });
 }
 
-fn spawn_incline(p: &mut ChildSpawnerCommands, ball_mask: &Handle<Image>) {
+fn spawn_incline(p: &mut ChildSpawnerCommands, ball_mask: &Handle<Image>, view: ViewId) {
     let mut face = gauge_face(p);
     face.with_children(|d| {
         // The ball, clipped to its square; the mask rounds it.
@@ -304,8 +307,9 @@ fn spawn_incline(p: &mut ChildSpawnerCommands, ball_mask: &Handle<Image>) {
                 },
                 UiTransform::default(),
                 BallRoll,
+                view,
             ))
-            .with_children(|r| spawn_ball_strip(r, side));
+            .with_children(|r| spawn_ball_strip(r, side, view));
         });
         d.spawn((
             Node {
@@ -365,6 +369,7 @@ fn spawn_incline(p: &mut ChildSpawnerCommands, ball_mask: &Handle<Image>) {
             },
             UiTransform::default(),
             RollMarks,
+            view,
         ))
         .with_children(|m| {
             ring_mark(m, 0.0, BALL_R - 4.0, BALL_R + 9.0, 3.0, NEEDLE);
@@ -401,7 +406,7 @@ fn spawn_incline(p: &mut ChildSpawnerCommands, ball_mask: &Handle<Image>) {
 
 /// The ball's face: the upper and lower halves, the horizon and the pitch ladder (every
 /// 10 degrees, figured at 20 and 40), in a strip as wide as the turned square.
-fn spawn_ball_strip(r: &mut ChildSpawnerCommands, side: f32) {
+fn spawn_ball_strip(r: &mut ChildSpawnerCommands, side: f32, view: ViewId) {
     let h = 2.0 * (BALL_R + SCALE_END_DEG * PX_PER_DEG) + 8.0;
     let mid = h * 0.5;
     r.spawn((
@@ -414,6 +419,7 @@ fn spawn_ball_strip(r: &mut ChildSpawnerCommands, side: f32) {
             ..default()
         },
         BallPitch,
+        view,
     ))
     .with_children(|s| {
         for (top, colour) in [(0.0, SKY), (mid, GROUND)] {
@@ -519,6 +525,7 @@ pub fn date_words(day: i64) -> (String, String) {
     (format!("{d} {}", MO[m as usize - 1]), y.to_string())
 }
 
+/// Every view's clock shows the sky's one time.
 fn update_clock(
     clock: Option<Res<SkyClock>>,
     mut hands: ParamSet<(
@@ -575,33 +582,36 @@ pub fn roll_pitch_deg(q: Quat) -> (f32, f32) {
 fn update_incline(
     sim: Res<crate::SimRes>,
     rewind: Res<crate::telemetry::Rewind>,
+    views: Views,
     mut q: ParamSet<(
-        Query<&mut UiTransform, With<BallRoll>>,
-        Query<&mut UiTransform, With<RollMarks>>,
-        Query<&mut UiTransform, With<BallPitch>>,
+        Query<(&ViewId, &mut UiTransform), With<BallRoll>>,
+        Query<(&ViewId, &mut UiTransform), With<RollMarks>>,
+        Query<(&ViewId, &mut UiTransform), With<BallPitch>>,
     )>,
 ) {
     let _t = crate::bench::timer(crate::bench::Slot::Hud);
-    let (car, _) = crate::camera::shown_car(&sim.0, &rewind);
-    let (roll, pitch) = roll_pitch_deg(car.rotation);
-    // The horizon stays level as the car rolls: on the screen it turns the other way (the
-    // UI's turns are clockwise); nose up, it sinks.
-    let r = Rot2::degrees(-roll.clamp(-SCALE_END_DEG - 5.0, SCALE_END_DEG + 5.0));
-    for mut tr in &mut q.p0() {
-        if tr.rotation != r {
-            tr.rotation = r;
+    for (view, i) in views.iter() {
+        let (car, _) = crate::camera::shown_car(&sim.0, &rewind, i);
+        let (roll, pitch) = roll_pitch_deg(car.rotation);
+        // The horizon stays level as the car rolls: on the screen it turns the other way
+        // (the UI's turns are clockwise); nose up, it sinks.
+        let r = Rot2::degrees(-roll.clamp(-SCALE_END_DEG - 5.0, SCALE_END_DEG + 5.0));
+        for (_, mut tr) in q.p0().iter_mut().filter(|p| *p.0 == view) {
+            if tr.rotation != r {
+                tr.rotation = r;
+            }
         }
-    }
-    for mut tr in &mut q.p1() {
-        if tr.rotation != r {
-            tr.rotation = r;
+        for (_, mut tr) in q.p1().iter_mut().filter(|p| *p.0 == view) {
+            if tr.rotation != r {
+                tr.rotation = r;
+            }
         }
-    }
-    let dy = pitch.clamp(-SCALE_END_DEG, SCALE_END_DEG) * PX_PER_DEG;
-    for mut tr in &mut q.p2() {
-        let t = Val2::px(0.0, dy);
-        if tr.translation != t {
-            tr.translation = t;
+        let dy = pitch.clamp(-SCALE_END_DEG, SCALE_END_DEG) * PX_PER_DEG;
+        for (_, mut tr) in q.p2().iter_mut().filter(|p| *p.0 == view) {
+            let t = Val2::px(0.0, dy);
+            if tr.translation != t {
+                tr.translation = t;
+            }
         }
     }
 }
@@ -609,6 +619,8 @@ fn update_incline(
 /// The clock's drag and wheel (`ClockDrag::turn`), and the date's clicks.
 #[derive(Default)]
 struct ClockDrag {
+    /// The view whose clock it is, while dragging.
+    view: ViewId,
     /// The pointer's last angle round the hub [deg clockwise from 12], while dragging.
     last: Option<f32>,
     /// Minutes turned and not yet stepped.
@@ -619,6 +631,13 @@ struct ClockDrag {
     pressed_elsewhere: bool,
     /// The knob being dragged, and the pointer's height where it last stepped [px].
     key: Option<(ClockKey, f32)>,
+}
+
+impl ClockDrag {
+    /// Its hands or a knob are being turned.
+    fn busy(&self) -> bool {
+        self.last.is_some() || self.key.is_some()
+    }
 }
 
 /// A knob dragged from height `y0` to `y` [px, down]: whole steps up (positive) or down
@@ -651,8 +670,8 @@ pub fn drag_minutes(from: f32, to: f32) -> f32 {
     d * 2.0
 }
 
-/// Where the pointer is on the clock, for the hint, the rim and the cursor.
-#[derive(Resource, Default, Clone, Copy, PartialEq, Eq, Debug)]
+/// Where the pointer is on a clock, for the hint, the rim and the cursor.
+#[derive(Default, Clone, Copy, PartialEq, Eq, Debug)]
 pub enum ClockHover {
     #[default]
     Off,
@@ -662,6 +681,24 @@ pub enum ClockHover {
     Turning,
     /// A corner button (being turned or not).
     Key(ClockKey),
+}
+
+/// The pointer on the clocks: which view's it is on (or turning), and where.
+#[derive(Resource, Default, Clone, Copy, PartialEq, Eq, Debug)]
+pub struct ClockPointer {
+    pub view: ViewId,
+    pub on: ClockHover,
+}
+
+impl ClockPointer {
+    /// Where the pointer is on view `v`'s clock.
+    fn over(&self, v: ViewId) -> ClockHover {
+        if v == self.view {
+            self.on
+        } else {
+            ClockHover::Off
+        }
+    }
 }
 
 /// The shown date and time: "21 JUN 2027  14:45".
@@ -699,19 +736,19 @@ pub fn hint_text(hover: ClockHover, shown: f64) -> String {
 /// The rim lit, the hint shown and the cursor changed while the pointer is on the clock.
 #[allow(clippy::too_many_arguments)]
 fn show_hover(
-    hover: Res<ClockHover>,
+    pointer: Res<ClockPointer>,
     clock: Option<Res<SkyClock>>,
-    mut rim: Query<&mut BorderColor, With<ClockFace>>,
-    mut keys: Query<(&ClockKey, &mut BorderColor), Without<ClockFace>>,
-    mut date: Query<&mut TextColor, With<DateText>>,
-    mut hint: Query<(&mut Node, &Children), With<ClockHint>>,
+    mut rim: Query<(&ViewId, &mut BorderColor), With<ClockFace>>,
+    mut keys: Query<(&ViewId, &ClockKey, &mut BorderColor), Without<ClockFace>>,
+    mut date: Query<(&ViewId, &mut TextColor), With<DateText>>,
+    mut hint: Query<(&ViewId, &mut Node, &Children), With<ClockHint>>,
     children: Query<&Children>,
     mut texts: Query<&mut Text>,
-    mut last: Local<ClockHover>,
+    mut last: Local<ClockPointer>,
 ) {
-    let h = *hover;
     let shown = clock.map(|c| c.shown(now_unix())).unwrap_or(0.0);
-    for (mut n, kids) in &mut hint {
+    for (v, mut n, kids) in &mut hint {
+        let h = pointer.over(*v);
         let d = if h == ClockHover::Off {
             Display::None
         } else {
@@ -731,29 +768,28 @@ fn show_hover(
             }
         }
     }
-    if *last == h {
+    if *last == *pointer {
         return;
     }
-    *last = h;
-    let c = if h == ClockHover::Off {
-        crate::hud::RIM
-    } else {
-        RIM_LIT
-    };
-    for mut b in &mut rim {
+    *last = *pointer;
+    for (v, mut b) in &mut rim {
+        let c = if pointer.over(*v) == ClockHover::Off {
+            crate::hud::RIM
+        } else {
+            RIM_LIT
+        };
         *b = BorderColor::all(c);
     }
-    for (k, mut b) in &mut keys {
-        let lit = h == ClockHover::Key(*k);
+    for (v, k, mut b) in &mut keys {
+        let lit = pointer.over(*v) == ClockHover::Key(*k);
         *b = BorderColor::all(if lit { RIM_LIT } else { crate::hud::RIM });
     }
-    let d = if h == ClockHover::Date {
-        RIM_LIT
-    } else {
-        WHITE
-    };
-    for mut t in &mut date {
-        t.0 = d;
+    for (v, mut t) in &mut date {
+        t.0 = if pointer.over(*v) == ClockHover::Date {
+            RIM_LIT
+        } else {
+            WHITE
+        };
     }
 }
 
@@ -762,24 +798,33 @@ fn clock_input(
     windows: Query<&Window, With<bevy::window::PrimaryWindow>>,
     buttons: Res<ButtonInput<MouseButton>>,
     scroll: Res<AccumulatedMouseScroll>,
-    face: Query<(&ComputedNode, &UiGlobalTransform, &InheritedVisibility), With<ClockFace>>,
-    date: Query<(&ComputedNode, &UiGlobalTransform), With<DateText>>,
-    keys: Query<(&ClockKey, &ComputedNode, &UiGlobalTransform)>,
+    huds: HudCams,
+    faces: FaceQuery,
+    dates: DateQuery,
+    keys: KeyQuery,
     clock: Option<ResMut<SkyClock>>,
     flags: Res<crate::UiFlags>,
     mut cap: ResMut<crate::UiCapture>,
     offscreen: Option<Res<crate::camera::OffscreenTarget>>,
-    mut hover: ResMut<ClockHover>,
+    mut pointer: ResMut<ClockPointer>,
     mut st: Local<ClockDrag>,
 ) {
-    let was = *hover;
+    // The clock turned stays the one until it is let go; else the one of the view under
+    // the pointer. (In physical pixels from the view's corner, as the UI's layout.)
+    let window = windows.single().ok();
+    let at = window.and_then(|w| w.cursor_position().map(|p| p * w.scale_factor()));
+    if !st.busy() {
+        st.view = at.map_or(ViewId::FIRST, |p| under(&huds, p));
+    }
+    let view = st.view;
     let mut now = ClockHover::Off;
     clock_pointer(
-        &windows,
+        window.map(|w| (w.scale_factor(), at.map(|p| in_view(&huds, view, p)))),
         &buttons,
         &scroll,
-        &face,
-        &date,
+        view,
+        &faces,
+        &dates,
         &keys,
         clock,
         &flags,
@@ -788,19 +833,55 @@ fn clock_input(
         &mut st,
         &mut now,
     );
-    if now != was {
-        *hover = now;
+    let now = ClockPointer { view, on: now };
+    if now != *pointer {
+        *pointer = now;
     }
 }
 
+type FaceQuery<'w, 's> = Query<
+    'w,
+    's,
+    (
+        &'static ViewId,
+        &'static ComputedNode,
+        &'static UiGlobalTransform,
+        &'static InheritedVisibility,
+    ),
+    With<ClockFace>,
+>;
+type DateQuery<'w, 's> = Query<
+    'w,
+    's,
+    (
+        &'static ViewId,
+        &'static ComputedNode,
+        &'static UiGlobalTransform,
+    ),
+    With<DateText>,
+>;
+type KeyQuery<'w, 's> = Query<
+    'w,
+    's,
+    (
+        &'static ViewId,
+        &'static ClockKey,
+        &'static ComputedNode,
+        &'static UiGlobalTransform,
+    ),
+>;
+
+/// The pointer on view `view`'s clock: `window` is the window's scale factor and the
+/// pointer from the view's corner [physical pixels] (`None`: off the window).
 #[allow(clippy::too_many_arguments)]
 fn clock_pointer(
-    windows: &Query<&Window, With<bevy::window::PrimaryWindow>>,
+    window: Option<(f32, Option<Vec2>)>,
     buttons: &ButtonInput<MouseButton>,
     scroll: &AccumulatedMouseScroll,
-    face: &Query<(&ComputedNode, &UiGlobalTransform, &InheritedVisibility), With<ClockFace>>,
-    date: &Query<(&ComputedNode, &UiGlobalTransform), With<DateText>>,
-    keys: &Query<(&ClockKey, &ComputedNode, &UiGlobalTransform)>,
+    view: ViewId,
+    faces: &FaceQuery,
+    dates: &DateQuery,
+    keys: &KeyQuery,
     clock: Option<ResMut<SkyClock>>,
     flags: &crate::UiFlags,
     cap: &mut crate::UiCapture,
@@ -810,7 +891,7 @@ fn clock_pointer(
 ) {
     let Some(mut clock) = clock else { return };
     let held = buttons.pressed(MouseButton::Left);
-    if !held && (st.last.is_some() || st.key.is_some()) {
+    if !held && st.busy() {
         // A drag ends: its time is saved once.
         clock.hold_saves(false);
     }
@@ -824,7 +905,8 @@ fn clock_pointer(
     }
     // (Under the globe or in note mode, everything else holds still and owns the mouse; a
     // hidden or unplaced face, as on the touch layer, takes nothing.)
-    let (Ok(window), Ok((node, tr, seen))) = (windows.single(), face.single()) else {
+    let face = faces.iter().find(|f| *f.0 == view);
+    let (Some((scale, at)), Some((_, node, tr, seen))) = (window, face) else {
         return;
     };
     if offscreen || flags.frozen || !seen.get() || node.size().x <= 0.0 {
@@ -833,22 +915,19 @@ fn clock_pointer(
         }
         return;
     }
-    let Some(at) = window.cursor_position().map(|p| p * window.scale_factor()) else {
-        return;
-    };
-    // (In physical pixels, as the UI's layout.)
+    let Some(at) = at else { return };
     let centre = tr.translation;
     let key = keys
         .iter()
-        .find(|(_, n, t)| at.distance(t.translation) <= n.size().x * 0.5 + 1.0)
-        .map(|(k, _, _)| *k);
+        .filter(|k| *k.0 == view)
+        .find(|(_, _, n, t)| at.distance(t.translation) <= n.size().x * 0.5 + 1.0)
+        .map(|(_, k, _, _)| *k);
     let over = key.is_some() || at.distance(centre) <= node.size().x * 0.5;
     if buttons.any_just_pressed([MouseButton::Left, MouseButton::Right]) && !over {
         // A drag begun on the view (an orbit) keeps the mouse while it crosses the clock.
         st.pressed_elsewhere = true;
     }
-    let busy = st.last.is_some() || st.key.is_some();
-    if !busy && (!over || cap.pointer || st.pressed_elsewhere) {
+    if !st.busy() && (!over || cap.pointer || st.pressed_elsewhere) {
         st.wheel = 0.0;
         return;
     }
@@ -856,7 +935,7 @@ fn clock_pointer(
     cap.pointer = true;
     // A corner button: NOW on a click; a knob dragged up or down, or the wheel over it.
     if let Some((k, y0)) = st.key {
-        let (n, y) = drag_steps(y0, at.y, KEY_DRAG_PX * window.scale_factor());
+        let (n, y) = drag_steps(y0, at.y, KEY_DRAG_PX * scale);
         if n != 0 {
             step_key(&mut clock, k, n);
             st.key = Some((k, y));
@@ -891,15 +970,13 @@ fn clock_pointer(
         }
         return;
     }
-    let on_date = date.single().is_ok_and(|(n, t)| {
-        let half = n.size() * 0.5 + Vec2::new(12.0, 4.0) * window.scale_factor();
+    let date = dates.iter().find(|d| *d.0 == view);
+    let on_date = date.is_some_and(|(_, n, t)| {
+        let half = n.size() * 0.5 + Vec2::new(12.0, 4.0) * scale;
         let d = (at - t.translation).abs();
         d.x <= half.x && d.y <= half.y
     });
-    let date_x = date
-        .single()
-        .map(|(_, t)| t.translation.x)
-        .unwrap_or(centre.x);
+    let date_x = date.map_or(centre.x, |(.., t)| t.translation.x);
     if buttons.just_pressed(MouseButton::Right) {
         clock.reset();
     }

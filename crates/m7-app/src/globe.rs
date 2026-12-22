@@ -36,6 +36,7 @@ use crate::camera::HudCamera;
 use crate::globe_shot::{DIVE_RATE, DIVE_TO, SLIDE_RATE};
 use crate::globe_top::Tops;
 use crate::globe_world::{Area, Listing, Place, Reader};
+use crate::views::{hud_camera, HudCams, ViewId};
 use bevy::asset::RenderAssetUsages;
 use bevy::camera::visibility::RenderLayers;
 use bevy::camera::RenderTarget;
@@ -56,8 +57,12 @@ const R: f64 = 6371.0;
 /// The sea's sphere lies this far under the rest [km]: more than the land's flat
 /// triangles dip (0.97 km for `globe::MAX_EDGE`) and its own facets only go lower.
 const SEA_UNDER: f64 = 3.0;
-/// The render layer of everything on the globe (the minimap's marker has 1).
-const LAYER: usize = 2;
+/// The render layer of everything on the globe: the maps' too (`minimap::MAP_LAYER`), which
+/// the world's meshes are on, so this camera draws them too, a metre as a kilometre: the
+/// lot's lie inside the earth, a road scene's ground reaches out of it and covers part of
+/// the picture. The painted sky is on its view's own layers (`views::eye_layer`), so on the
+/// lot space is dark behind the earth on every preset.
+pub const LAYER: usize = 2;
 /// The camera's vertical field of view.
 const FOV: f32 = 40.0 * std::f32::consts::PI / 180.0;
 /// The camera's height above the ground [km]: from a tile filling the view (a tile is
@@ -1047,14 +1052,14 @@ fn apply_open(
 fn fit_image(
     globe: Res<Globe>,
     image: Res<GlobeImage>,
-    hud: Query<&Camera, With<HudCamera>>,
+    hud: HudCams,
     mut cam: Query<&mut Camera, (With<GlobeCamera>, Without<HudCamera>)>,
     mut images: ResMut<Assets<Image>>,
 ) {
     if !globe.open {
         return;
     }
-    let Some(want) = hud.single().ok().and_then(|c| c.physical_target_size()) else {
+    let Some(want) = hud_camera(&hud, ViewId::FIRST).and_then(|c| c.physical_target_size()) else {
         return;
     };
     if want.x == 0 || want.y == 0 || images.get(&image.0).is_some_and(|i| i.size() == want) {
@@ -1073,9 +1078,9 @@ fn fit_image(
     }
 }
 
-/// The view's size in points (the HUD's).
-fn view_points(hud: &Query<&Camera, With<HudCamera>>) -> Option<Vec2> {
-    hud.single().ok().and_then(|c| c.logical_viewport_size())
+/// The size in points of the view the globe is drawn in: the first's HUD's.
+fn view_points(hud: &HudCams) -> Option<Vec2> {
+    hud_camera(hud, ViewId::FIRST).and_then(|c| c.logical_viewport_size())
 }
 
 /// Turning and zooming: drag with the mouse (the ground follows the pointer), the wheel
@@ -1090,7 +1095,7 @@ fn control(
     buttons: Res<ButtonInput<MouseButton>>,
     motion: Res<AccumulatedMouseMotion>,
     scroll: Res<AccumulatedMouseScroll>,
-    hud: Query<&Camera, With<HudCamera>>,
+    hud: HudCams,
     offscreen: Option<Res<crate::camera::OffscreenTarget>>,
     world: Res<GlobeWorld>,
     window: Query<&Window, With<bevy::window::PrimaryWindow>>,
@@ -1415,7 +1420,7 @@ fn overlay(
     mut globe: ResMut<Globe>,
     tiles: Res<GlobeTiles>,
     look: Option<Res<OverlayLook>>,
-    hud: Query<&Camera, With<HudCamera>>,
+    hud: HudCams,
     old: Query<Entity, With<Overlay>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut tops: ResMut<Tops>,
@@ -1655,7 +1660,7 @@ fn labels_for(
 fn labels(
     globe: Res<Globe>,
     world: Res<GlobeWorld>,
-    hud: Query<&Camera, With<HudCamera>>,
+    hud: HudCams,
     mut names: Query<(&PlaceLabel, &mut Node), Without<AreaMark>>,
     mut texts: Query<(&PlaceName, &mut Text)>,
     mut marks: Query<(&AreaMark, &mut Node), Without<PlaceLabel>>,
@@ -1756,7 +1761,7 @@ pub fn describe(tiles: &GlobeTiles, p: [f64; 3]) -> String {
 fn readout(
     globe: Res<Globe>,
     tiles: Res<GlobeTiles>,
-    hud: Query<&Camera, With<HudCamera>>,
+    hud: HudCams,
     window: Query<&Window, With<bevy::window::PrimaryWindow>>,
     offscreen: Option<Res<crate::camera::OffscreenTarget>>,
     mut text: Query<&mut Text, With<Readout>>,

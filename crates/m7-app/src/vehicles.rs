@@ -596,26 +596,24 @@ fn show_vehicle(
     }
 }
 
-/// Orbit camera: keep the view the camera system chose round the car, moved so it looks at
+/// Orbit cameras: keep the view the camera system chose round the car, moved so it looks at
 /// the middle of the shown vehicle.
 fn focus_on_shown(
     shown: Option<Res<ShownVehicle>>,
-    st: Res<crate::camera::CamState>,
     sim: Res<crate::SimRes>,
     roots: Query<&Transform, Without<crate::camera::MainCamera>>,
-    mut cam: Query<&mut Transform, With<crate::camera::MainCamera>>,
+    mut cams: Query<(&crate::camera::CamState, &mut Transform), With<crate::camera::MainCamera>>,
 ) {
     let Some(shown) = shown else { return };
-    if st.mode != crate::camera::CamMode::Orbit {
-        return;
-    }
-    let (Ok(v), Ok(mut cam)) = (roots.get(shown.0), cam.single_mut()) else {
-        return;
-    };
+    let Ok(v) = roots.get(shown.0) else { return };
     let car = crate::car_view::iso_to_transform(&sim.0.cars[0].car.chassis_pose()).translation
         + Vec3::Y * 0.5;
     let target = v.translation + Vec3::Y * 0.6;
-    cam.translation += target - car;
+    for (st, mut cam) in &mut cams {
+        if st.mode == crate::camera::CamMode::Orbit {
+            cam.translation += target - car;
+        }
+    }
 }
 
 // ---- Shared colours ------------------------------------------------------------------

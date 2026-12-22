@@ -2,9 +2,11 @@
 //! cars, trees, sky, sun, and the knockable cones. Static geometry is merged into a few
 //! vertex-coloured, flat-shaded meshes.
 
+use crate::camera::MainCamera;
 use crate::cones::{CONE_BASE, CONE_HEIGHT};
 use crate::layout::{GroundKind, Layout, ObstacleKind, Shape, LOT_HALF_X, LOT_HALF_Z};
 use crate::meshes::{ball, cylinder, MeshBuilder};
+use crate::views::ViewId;
 use crate::SimRes;
 use crate::{
     circuit, circuit_view, ground_look, test_yard, test_yard_view, training, training_view,
@@ -144,7 +146,10 @@ pub fn sky_colour(y: f32) -> [f32; 3] {
 }
 
 /// The sky dome: an unlit, fog-free hemisphere (and a skirt below the horizon in the
-/// horizon's colour) around the camera, vertex coloured by elevation.
+/// horizon's colour) around a view's camera, vertex coloured by elevation. One for each
+/// view: a dome is centred on its camera, so two cameras a few metres apart would each see
+/// another's a little off, and it lies on layers only its own view sees (its 3D camera,
+/// `views::eye_layer`, and its map, `views::map_layer`).
 #[derive(Component)]
 struct SkyDome;
 
@@ -203,33 +208,50 @@ fn spawn_sky(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
+    views: Query<&ViewId, With<MainCamera>>,
 ) {
     if crate::sky::enabled() {
         return;
     }
-    spawn_dome(&mut commands, &mut meshes, &mut materials);
+    spawn_domes(
+        &mut commands,
+        &mut meshes,
+        &mut materials,
+        views.iter().copied(),
+    );
 }
 
-fn spawn_dome(
+/// A dome for each of `views`.
+fn spawn_domes(
     commands: &mut Commands,
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
+    views: impl Iterator<Item = ViewId>,
 ) {
-    commands.spawn((
-        SkyDome,
-        Mesh3d(meshes.add(sky_mesh())),
-        MeshMaterial3d(materials.add(StandardMaterial {
-            base_color: Color::WHITE,
-            unlit: true,
-            fog_enabled: false,
-            cull_mode: None,
-            ..default()
-        })),
-        Transform::default(),
-        bevy::light::NotShadowCaster,
-        bevy::light::NotShadowReceiver,
-        bevy::camera::visibility::NoFrustumCulling,
-    ));
+    let mesh = meshes.add(sky_mesh());
+    let material = materials.add(StandardMaterial {
+        base_color: Color::WHITE,
+        unlit: true,
+        fog_enabled: false,
+        cull_mode: None,
+        ..default()
+    });
+    for id in views {
+        commands.spawn((
+            SkyDome,
+            id,
+            Mesh3d(mesh.clone()),
+            MeshMaterial3d(material.clone()),
+            Transform::default(),
+            bevy::camera::visibility::RenderLayers::from_layers(&[
+                crate::views::eye_layer(id),
+                crate::views::map_layer(id),
+            ]),
+            bevy::light::NotShadowCaster,
+            bevy::light::NotShadowReceiver,
+            bevy::camera::visibility::NoFrustumCulling,
+        ));
+    }
 }
 
 /// The materials `flat_light` made unlit (and gives their light back when `low` is left).
@@ -307,7 +329,7 @@ pub(crate) struct SkyParts<'w, 's> {
         (Without<SkyFill>, Without<crate::minimap::MapSun>),
     >,
     fills: Query<'w, 's, Entity, With<SkyFill>>,
-    domes: Query<'w, 's, Entity, With<SkyDome>>,
+    domes: Query<'w, 's, (Entity, &'static ViewId), With<SkyDome>>,
     air: crate::sky::AirQuery<'w, 's>,
     clear: ResMut<'w, ClearColor>,
     ambient: ResMut<'w, GlobalAmbientLight>,
@@ -320,13 +342,13 @@ pub(crate) struct SkyParts<'w, 's> {
 /// Follow the sky asked for (`sky::enabled`: the real sky, or the painted one on `low`)
 /// where this build can draw both: the clear colour and the ambient light, the sun's
 /// strength, colour and direction, the painted sky's dome and fill light, the atmosphere
-/// and the camera's dress (`sky::dress`, `sky::undress`). The startup systems spawn the
+/// and the 3D cameras' dress (`sky::dress`, `sky::undress`). The startup systems spawn the
 /// sky of the preset the run starts on; this follows a change of preset (the drawer, the
 /// governor, the adapter's pick on the first frame).
 fn switch_sky(
     mut last: Local<Option<bool>>,
-    cams: Query<Entity, With<crate::camera::MainCamera>>,
-    new_cam: Query<(), Added<crate::camera::MainCamera>>,
+    cams: Query<(Entity, &ViewId), With<MainCamera>>,
+    new_cam: Query<(), Added<MainCamera>>,
     parts: Option<SkyParts>,
 ) {
     if !crate::sky::supported() {
@@ -336,15 +358,19 @@ fn switch_sky(
     if *last == Some(real) && new_cam.is_empty() {
         return;
     }
-    let (Ok(cam), Some(mut parts)) = (cams.single(), parts) else {
+    let Some(mut parts) = parts else {
         return;
     };
+    let cams: Vec<(Entity, ViewId)> = cams.iter().map(|(e, v)| (e, *v)).collect();
+    if cams.is_empty() {
+        return;
+    }
     *last = Some(real);
-    set_sky(real, cam, &mut parts);
+    set_sky(real, &cams, &mut parts);
 }
 
-/// Put on the real sky (`real`) or the painted one, from either.
-pub(crate) fn set_sky(real: bool, cam: Entity, p: &mut SkyParts) {
+/// Put on the real sky (`real`) or the painted one, from either, on the views' cameras.
+pub(crate) fn set_sky(real: bool, cams: &[(Entity, ViewId)], p: &mut SkyParts) {
     p.clear.0 = if real { Color::BLACK } else { srgb(HORIZON) };
     p.ambient.brightness = if real { 0.0 } else { PAINTED_AMBIENT };
     for (mut sun, mut t) in &mut p.suns {
@@ -358,42 +384,58 @@ pub(crate) fn set_sky(real: bool, cam: Entity, p: &mut SkyParts) {
             *t = Transform::default().looking_to(PAINTED_SUN_DIR, Vec3::Y);
         }
     }
-    crate::sky::undress(&mut p.commands, cam, p.air.iter());
+    crate::sky::undress(&mut p.commands, cams.iter().map(|c| c.0), p.air.iter());
     if real {
-        for e in p.fills.iter().chain(p.domes.iter()) {
+        for e in p.fills.iter().chain(p.domes.iter().map(|d| d.0)) {
             p.commands.entity(e).despawn();
         }
-        p.commands
-            .entity(cam)
-            .remove::<DistanceFog>()
-            .insert(bevy::core_pipeline::tonemapping::DebandDither::Enabled);
-        crate::sky::dress(&mut p.commands, cam, &mut p.media, &mut p.curves);
+        for (cam, _) in cams {
+            p.commands
+                .entity(*cam)
+                .remove::<DistanceFog>()
+                .insert(bevy::core_pipeline::tonemapping::DebandDither::Enabled);
+        }
+        let cams = cams.iter().map(|c| c.0);
+        crate::sky::dress(&mut p.commands, cams, &mut p.media, &mut p.curves);
     } else {
         if p.fills.is_empty() {
             spawn_fill(&mut p.commands);
         }
-        if p.domes.is_empty() {
-            spawn_dome(&mut p.commands, &mut p.meshes, &mut p.materials);
+        let bare: Vec<ViewId> = cams
+            .iter()
+            .map(|c| c.1)
+            .filter(|v| !p.domes.iter().any(|(_, of)| of == v))
+            .collect();
+        if !bare.is_empty() {
+            spawn_domes(
+                &mut p.commands,
+                &mut p.meshes,
+                &mut p.materials,
+                bare.into_iter(),
+            );
         }
         // No tone mapping or debanding either: on the owner's HD 630 they cost about
         // 1.5 ms a frame (design.md, "What each part costs on the HD 630"); the painted
         // sky's colours are within the 8-bit range without them.
-        p.commands.entity(cam).insert((
-            crate::camera::painted_fog(),
-            bevy::core_pipeline::tonemapping::Tonemapping::None,
-            bevy::core_pipeline::tonemapping::DebandDither::Disabled,
-        ));
+        for (cam, _) in cams {
+            p.commands.entity(*cam).insert((
+                crate::camera::painted_fog(),
+                bevy::core_pipeline::tonemapping::Tonemapping::None,
+                bevy::core_pipeline::tonemapping::DebandDither::Disabled,
+            ));
+        }
     }
 }
 
-/// Keep the dome centred on the camera.
+/// Keep each view's dome centred on its camera.
 fn follow_sky(
-    cam: Query<&Transform, (With<crate::camera::MainCamera>, Without<SkyDome>)>,
-    mut sky: Query<&mut Transform, With<SkyDome>>,
+    cams: Query<(&ViewId, &Transform), (With<MainCamera>, Without<SkyDome>)>,
+    mut sky: Query<(&ViewId, &mut Transform), With<SkyDome>>,
 ) {
-    let Ok(c) = cam.single() else { return };
-    for mut t in &mut sky {
-        t.translation = c.translation;
+    for (of, mut t) in &mut sky {
+        if let Some((_, c)) = cams.iter().find(|(v, _)| *v == of) {
+            t.translation = c.translation;
+        }
     }
 }
 
@@ -2011,7 +2053,7 @@ fn update_start_marks(
         &ViewVisibility,
         &Mesh3d,
     )>,
-    cams: Query<&GlobalTransform, With<crate::camera::MainCamera>>,
+    cams: Query<&GlobalTransform, With<MainCamera>>,
     // Per place (`challenges::Place::ALL`'s order): how much shows and how lively the
     // flag is, both eased (0..1).
     mut eased: Local<Vec<[f32; 2]>>,
@@ -2027,7 +2069,6 @@ fn update_start_marks(
             *e += (w - *e).clamp(-dt / 0.4, dt / 0.4);
         }
     }
-    let eye = cams.iter().next().map(|g| g.translation());
     for (mut mark, mut t, mut vis, seen, mesh) in &mut q {
         // (`ALL` is in the enum's order: a place's index there is its own.)
         let Some(&[level, ready]) = eased.get(mark.place as usize) else {
@@ -2063,9 +2104,12 @@ fn update_start_marks(
             *wave = (*wave + std::f32::consts::TAU * WAVE_HZ * pace * dt)
                 % (1000.0 * std::f32::consts::TAU);
             let (from, coarse, phase) = (*cloth, *coarse, *wave);
-            // (Out of every view, or too far for its swing to show: the cloth is left
+            // (Out of every view, or too far from them all for its swing to show: the cloth is left
             // as it is, the wave's phase going on.)
-            let far = eye.is_some_and(|e| e.distance(t.translation) > WAVE_FAR);
+            let far = !cams.is_empty()
+                && cams
+                    .iter()
+                    .all(|g| g.translation().distance(t.translation) > WAVE_FAR);
             if !seen.get() || far {
                 continue;
             }
@@ -2135,6 +2179,54 @@ mod tests {
         assert!(st.made.is_empty());
     }
 
+    /// Two views: a painted dome for each, never a second one, one fill light and one air
+    /// between them; the real sky takes both domes away and dresses both cameras.
+    #[test]
+    fn each_view_has_its_own_painted_dome() {
+        use bevy::ecs::system::RunSystemOnce;
+        use bevy::post_process::auto_exposure::AutoExposureCompensationCurve;
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, bevy::asset::AssetPlugin::default()))
+            .init_asset::<Mesh>()
+            .init_asset::<StandardMaterial>()
+            .init_asset::<bevy::light::atmosphere::ScatteringMedium>()
+            .init_asset::<AutoExposureCompensationCurve>()
+            .insert_resource(ClearColor(Color::WHITE))
+            .insert_resource(GlobalAmbientLight::default());
+        let w = app.world_mut();
+        let cams = [0, 1].map(|k| {
+            let at = Transform::from_xyz(k as f32 * 50.0, 2.0, 0.0);
+            (w.spawn((MainCamera, ViewId(k), at)).id(), ViewId(k))
+        });
+        let set = |w: &mut World, real: bool| {
+            w.run_system_once(move |mut p: SkyParts| set_sky(real, &cams, &mut p))
+                .unwrap();
+        };
+        let hdr = |w: &World| cams.map(|c| w.entity(c.0).contains::<bevy::camera::Hdr>());
+        let fog = |w: &World| cams.map(|c| w.entity(c.0).contains::<DistanceFog>());
+        let air = |w: &mut World| w.query::<&bevy::light::Atmosphere>().iter(w).count();
+        for _ in 0..2 {
+            for _ in 0..2 {
+                set(w, false);
+                w.run_system_once(follow_sky).unwrap();
+                let mut domes: Vec<(usize, f32)> = w
+                    .query_filtered::<(&ViewId, &Transform), With<SkyDome>>()
+                    .iter(w)
+                    .map(|(v, t)| (v.0, t.translation.x))
+                    .collect();
+                domes.sort_by_key(|d| d.0);
+                assert_eq!(domes, [(0, 0.0), (1, 50.0)], "each on its camera");
+                let fills = w.query_filtered::<(), With<SkyFill>>().iter(w).count();
+                assert_eq!((fills, air(w)), (1, 0));
+                assert_eq!((hdr(w), fog(w)), ([false; 2], [true; 2]));
+            }
+            set(w, true);
+            assert_eq!(w.query::<&SkyDome>().iter(w).count(), 0);
+            assert_eq!(air(w), 1);
+            assert_eq!((hdr(w), fog(w)), ([true; 2], [false; 2]));
+        }
+    }
+
     /// `low` draws the painted sky (`quality::Preset::painted_sky`): `set_sky` takes the
     /// real sky's parts off the camera (high dynamic range, the atmosphere and its light,
     /// the exposure meter, the glow) and puts the painted sky's on (the dome, the fill
@@ -2154,7 +2246,7 @@ mod tests {
             .insert_resource(GlobalAmbientLight::default());
         let cam = app
             .world_mut()
-            .spawn((crate::camera::MainCamera, Transform::default()))
+            .spawn((MainCamera, Transform::default()))
             .id();
         let sun = app
             .world_mut()
@@ -2162,7 +2254,9 @@ mod tests {
             .id();
         let set = |app: &mut App, real: bool| {
             app.world_mut()
-                .run_system_once(move |mut p: SkyParts| set_sky(real, cam, &mut p))
+                .run_system_once(move |mut p: SkyParts| {
+                    set_sky(real, &[(cam, ViewId::FIRST)], &mut p)
+                })
                 .unwrap();
         };
         let count = |app: &mut App| {

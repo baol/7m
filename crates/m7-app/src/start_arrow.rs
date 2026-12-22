@@ -1,15 +1,17 @@
 //! The way to the challenges: while no run is under way, a small gold arrow at the
 //! screen's edge points to a challenge's start that is out of view (behind, to a side,
 //! beyond the screen), with its name and its distance, only near it. A start in view
-//! has none: its flag is seen. None while a run is under way. Drawn in egui on the run
-//! HUD's background layer (the same font, panel and gold), so it shows on the touch
-//! layer and in the browser as on the PC; it takes no input.
+//! has none: its flag is seen. None while a run is under way. Each view (`views`) has the
+//! arrows of its own car and camera, inside its rectangle. Drawn in egui on the run HUD's
+//! background layer (the same font, panel and gold), so it shows on the touch layer and in
+//! the browser as on the PC; it takes no input.
 //!
 //! The starts are the world's `world::StartSpot`s (one a start marker drawn: the lot's
 //! challenges, the coast road's run on its scene).
 
 use crate::challenges::Place;
 use crate::run_hud::{lay, GOLD, PANEL, SMALL, TEXT};
+use crate::views::{hud_camera, Follows, HudCams, PerView, ViewId};
 use crate::world::StartSpot;
 use bevy::prelude::*;
 use bevy_egui::{egui, EguiContexts, EguiPrimaryContextPass};
@@ -322,8 +324,13 @@ pub fn ease(shown: f32, want: f32, dt: f32) -> f32 {
     shown + (want - shown).clamp(-dt / FADE_S, dt / FADE_S)
 }
 
-/// Draws the arrows for this frame.
-#[allow(clippy::too_many_arguments)]
+/// The starts pointed to in one view: per place (`Place::ALL`'s order) how strongly it
+/// shows, eased, and where it was last seen and how far (kept, so one that drops out of
+/// the list fades where it was).
+type Shown = Vec<(f32, Option<(Seen, f64)>)>;
+
+/// Draws every view's arrows for this frame, in its own rectangle, for the car it follows.
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub fn start_arrow_ui(
     mut contexts: EguiContexts,
     runs: Res<crate::course_run::Runs>,
@@ -331,62 +338,86 @@ pub fn start_arrow_ui(
     rewind: Res<crate::telemetry::Rewind>,
     time: Res<Time<Real>>,
     spots: Query<&StartSpot>,
-    cams: Query<(&Camera, &GlobalTransform), With<crate::camera::MainCamera>>,
-    hud: Query<&Camera, With<crate::camera::HudCamera>>,
+    cams: Query<(&ViewId, &Follows, &Camera, &GlobalTransform), With<crate::camera::MainCamera>>,
+    huds: HudCams,
     touch: Option<Res<crate::touch_view::TouchMode>>,
-    // Per place (`Place::ALL`'s order): how strongly it shows, eased, and where it was
-    // last seen and how far (kept, so one that drops out of the list fades where it was).
-    mut shown: Local<Vec<(f32, Option<(Seen, f64)>)>>,
+    mut shown: Local<PerView<Shown>>,
 ) -> Result {
     use crate::courses::Phase;
-    shown.resize(Place::ALL.len(), (0.0, None));
     let ctx = contexts.ctx_mut()?.clone();
     let screen = ctx.content_rect();
-    // The 3D view on the screen: the HUD camera's viewport (it ends above the telemetry
-    // panel), in Bevy's logical pixels, which are egui's points unless egui is scaled.
-    let view = hud
-        .iter()
-        .next()
-        .and_then(|c| c.logical_viewport_rect())
-        .map_or(screen, |r| {
-            Rect::from_min_max(pos2(r.min.x, r.min.y), pos2(r.max.x, r.max.y))
-        })
-        .intersect(screen);
-    // (On the touch layer its buttons and pedals are kept clear: the live layout, laid
-    // on the HUD camera's viewport, ROOF button included.)
-    let avoid: Vec<Rect> = touch
-        .as_ref()
-        .filter(|t| t.enabled && t.visible)
-        .map_or(Vec::new(), |t| touch_controls(&t.layout, view.min));
-    let Some(f) = frames(view, &avoid) else {
-        return Ok(());
-    };
-    let pose = sim.0.cars[0].car.chassis_pose();
-    let car = [pose.translation.x, pose.translation.z];
+    let spots: Vec<StartSpot> = spots.iter().copied().collect();
     let running = runs
         .run
         .as_ref()
         .is_some_and(|r| matches!(r.1.phase, Phase::Armed | Phase::Running));
-    let spots: Vec<StartSpot> = spots.iter().copied().collect();
-    // (Over a replay nothing: the car shown is a recorded one.)
-    let list = if rewind.shown().is_some() {
-        Vec::new()
-    } else {
-        targets(&spots, car, running)
-    };
-    let cam = cams.iter().next();
+    for (id, follows, cam, at) in &cams {
+        // The view on the screen: its HUD camera's viewport (it ends above the telemetry
+        // panel), in Bevy's logical pixels, which are egui's points unless egui is scaled.
+        let view = hud_camera(&huds, *id)
+            .and_then(|c| c.logical_viewport_rect())
+            .map_or(screen, |r| {
+                Rect::from_min_max(pos2(r.min.x, r.min.y), pos2(r.max.x, r.max.y))
+            })
+            .intersect(screen);
+        // (On the touch layer, the first view's, its buttons and pedals are kept clear: the
+        // live layout, laid on the HUD camera's viewport, ROOF button included.)
+        let avoid: Vec<Rect> = touch
+            .as_ref()
+            .filter(|t| t.enabled && t.visible && *id == ViewId::FIRST)
+            .map_or(Vec::new(), |t| touch_controls(&t.layout, view.min));
+        let Some(f) = frames(view, &avoid) else {
+            continue;
+        };
+        let pose = sim.0.cars[follows.car].car.chassis_pose();
+        let car = [pose.translation.x, pose.translation.z];
+        // (Over a replay nothing: the car shown is a recorded one.)
+        let list = if rewind.shown_of(follows.car).is_some() {
+            Vec::new()
+        } else {
+            targets(&spots, car, running)
+        };
+        draw(
+            &ctx,
+            *id,
+            (cam, at),
+            view,
+            f,
+            &spots,
+            &list,
+            shown.of(*id),
+            time.delta_secs(),
+        );
+    }
+    Ok(())
+}
+
+/// One view's arrows: `list` the starts to point to, `cam` its 3D camera, `view` its place
+/// on the screen with the bands `f`, `shown` what it showed last.
+#[allow(clippy::too_many_arguments)]
+fn draw(
+    ctx: &egui::Context,
+    id: ViewId,
+    cam: (&Camera, &GlobalTransform),
+    view: Rect,
+    f: Frames,
+    spots: &[StartSpot],
+    list: &[Target],
+    shown: &mut Shown,
+    dt: f32,
+) {
+    shown.resize(Place::ALL.len(), (0.0, None));
     // What each place wants now, and where.
     let mut want = vec![0.0f32; Place::ALL.len()];
-    for t in &list {
+    for t in list {
         let Some(s) = spots.iter().find(|s| s.place == t.place) else {
             continue;
         };
         let at = crate::origin::to_render(s.aim[0], s.aim[1], s.aim[2]);
-        let Some(on) = cam.and_then(|(c, g)| {
-            let local = g.affine().inverse().transform_point3(at);
-            let ndc = c.world_to_ndc(g, at).map(|n| n.truncate());
-            classify(local, ndc, view, f.sight)
-        }) else {
+        let (c, g) = cam;
+        let local = g.affine().inverse().transform_point3(at);
+        let ndc = c.world_to_ndc(g, at).map(|n| n.truncate());
+        let Some(on) = classify(local, ndc, view, f.sight) else {
             continue;
         };
         let in_view = matches!(on, Seen::In(_));
@@ -396,7 +427,6 @@ pub fn start_arrow_ui(
             shown[t.place as usize].1 = Some((on, t.dist));
         }
     }
-    let dt = time.delta_secs();
     for (s, w) in shown.iter_mut().zip(&want) {
         s.0 = ease(s.0, *w, dt);
     }
@@ -415,7 +445,7 @@ pub fn start_arrow_ui(
         .map(|p| {
             let (a, last) = shown[*p as usize];
             let dist = last.map_or(0.0, |l| l.1);
-            lay(&ctx, &words(*p, dist), SMALL, TEXT.gamma_multiply(a))
+            lay(ctx, &words(*p, dist), SMALL, TEXT.gamma_multiply(a))
         })
         .collect();
     let items: Vec<(Seen, EVec2)> = order
@@ -424,8 +454,17 @@ pub fn start_arrow_ui(
         .filter_map(|(p, g)| Some((shown[*p as usize].1?.0, g.size() + 2.0 * pad)))
         .collect();
     let laid = lay_out(f, &items);
-    let layer = egui::LayerId::new(egui::Order::Background, egui::Id::new("start_arrow"));
-    let painter = ctx.layer_painter(layer);
+    let layer = egui::LayerId::new(
+        egui::Order::Background,
+        // (The first view's name as it was before there were several: egui draws layers of
+        // one order in their ids' order.)
+        match id {
+            ViewId::FIRST => egui::Id::new("start_arrow"),
+            _ => egui::Id::new(("start_arrow", id.0)),
+        },
+    );
+    // (Clipped to the view: nothing of it over another's.)
+    let painter = ctx.layer_painter(layer).with_clip_rect(view);
     for ((p, g), l) in order.iter().zip(texts).zip(laid) {
         let Some(l) = l else {
             continue;
@@ -441,7 +480,6 @@ pub fn start_arrow_ui(
         painter.rect_filled(l.words, 6.0, PANEL.gamma_multiply(a));
         painter.galley(l.words.min + pad, g, TEXT);
     }
-    Ok(())
 }
 
 #[cfg(test)]

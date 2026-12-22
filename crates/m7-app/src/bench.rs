@@ -327,7 +327,7 @@ fn frame_start(mut b: ResMut<Bench>) {
     b.main_t0 = Some(now);
 }
 
-/// `--bench-off`: switch features off once the camera and the sun exist.
+/// `--bench-off`: switch features off once the cameras and the sun exist.
 fn apply_off(
     mut b: ResMut<Bench>,
     mut commands: Commands,
@@ -338,9 +338,13 @@ fn apply_off(
     if b.applied {
         return;
     }
-    let Ok(cam) = cams.single() else { return };
+    if cams.is_empty() {
+        return;
+    }
     if b.cfg.off("msaa") {
-        commands.entity(cam).insert(Msaa::Off);
+        for cam in &cams {
+            commands.entity(cam).insert(Msaa::Off);
+        }
     }
     if b.cfg.off("shadows") {
         for mut s in &mut suns {
@@ -403,8 +407,16 @@ fn frame_end(
     groups: Query<&crate::stream::ChunkGroup>,
     meshes: Res<Assets<Mesh>>,
     windows: Query<&Window>,
-    view: Option<Res<crate::camera::SceneView>>,
-    main_cam: Query<(&Camera, &bevy::camera::RenderTarget), With<crate::camera::MainCamera>>,
+    // (the first view's: `views::ViewId::FIRST`)
+    main_cam: Query<
+        (
+            &crate::views::ViewId,
+            &Camera,
+            &bevy::camera::RenderTarget,
+            &crate::camera::SceneView,
+        ),
+        With<crate::camera::MainCamera>,
+    >,
     images: Res<Assets<Image>>,
     quality: Option<Res<crate::quality::Graphics>>,
     rebase: Res<crate::origin::Rebase>,
@@ -506,17 +518,20 @@ fn frame_end(
                 let (w, h, sf) = windows.iter().next().map_or((0, 0, 1.0), |w| {
                     (w.physical_width(), w.physical_height(), w.scale_factor())
                 });
-                // What the 3D view is drawn at (the render scale).
+                // What the first 3D view is drawn at (the render scale).
                 // (Drawn straight into the window when not scaled: its viewport.)
-                let (shade_w, shade_h) = match main_cam.iter().next() {
-                    Some((_, bevy::camera::RenderTarget::Image(i)))
-                        if view.as_ref().is_some_and(|v| i.handle == v.0) =>
+                let (shade_w, shade_h) = match main_cam
+                    .iter()
+                    .find(|c| *c.0 == crate::views::ViewId::FIRST)
+                {
+                    Some((_, _, bevy::camera::RenderTarget::Image(i), v))
+                        if i.handle == v.image =>
                     {
                         images
                             .get(&i.handle)
                             .map_or((w, h), |i| (i.width(), i.height()))
                     }
-                    Some((c, _)) => c.physical_viewport_size().map_or((w, h), |s| (s.x, s.y)),
+                    Some((_, c, ..)) => c.physical_viewport_size().map_or((w, h), |s| (s.x, s.y)),
                     None => (w, h),
                 };
                 let qname = quality.as_ref().map_or("-".to_string(), |q| q.label());
