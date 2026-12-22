@@ -422,11 +422,10 @@ impl Reader<'_> {
         let wp = [key("words")];
         let missed = self.get(words, &wp, "missed")?;
         let mp = join(&wp, key("missed"));
-        let missed: Vec<&str> = self
-            .arr(missed, &mp)?
-            .iter()
-            .filter_map(Value::as_str)
-            .collect();
+        let missed = self.arr(missed, &mp)?;
+        if let Some(k) = missed.iter().position(|x| !x.is_string()) {
+            return Err(self.err(&join(&mp, Seg::Idx(k)), "should be text".into()));
+        }
         if missed.len() != 2 {
             return Err(self.err(&mp, "should be 2 words, one and more".into()));
         }
@@ -576,9 +575,10 @@ impl Reader<'_> {
     }
 }
 
-/// The course's version: a fingerprint of the file without its words, description and
-/// `same_as` (`serde_json` writes an object's keys in order, and numbers as they were
-/// read, so the same course gives the same text).
+/// The course's version: a fingerprint of the file without its name, words, description
+/// and `same_as` (`serde_json` writes an object's keys in order, so the same course gives
+/// the same text; a number written another way, `6` for `6.0`, is another text, and so
+/// another version).
 pub fn version_of(root: &Value) -> String {
     let mut v = root.clone();
     if let Some(o) = v.as_object_mut() {
@@ -591,8 +591,8 @@ pub fn version_of(root: &Value) -> String {
     h.hex()
 }
 
-/// The user's copy of a challenge's file: read before the game's own (`load`), written by
-/// `--challenge-fix`.
+/// The user's copy of a challenge's file: read before the game's own (`load`), edited by
+/// hand.
 pub fn user_file(id: &str) -> std::path::PathBuf {
     crate::paths::dirs()
         .data

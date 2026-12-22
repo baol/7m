@@ -789,14 +789,20 @@ centre line, the ways in to the finish, the splits as checkpoints (a gate line e
 finish, the towns, and the route hint's cones. Every point is a latitude and longitude
 (8 decimals, about a millimetre). When the scene loads the game puts the file on the
 scene's roads (`road_course::from_file`): each street found by its way numbers, each line
-taken to its station. A line that lies off its street is refused, and so is a file that
+taken to its station. A line that does not cross its street is refused, and so is a file that
 is not JSON or misses a field: the log names the file (the built-in copy or the user's,
 by its path), the line and the field, and the scene has no timed run.
 
 A copy in the user's folder, `challenges/coast.json` in the data folder (`M7_HOME` when
 set), is read before the built-in one: edit a copy there and start the game again to try
-a change (move a split's line or the finish, and the board, the posts, the splits and the
-length follow). The course's version is a fingerprint of the file's course; `same_as`
+a change. A split moved, added or taken away shows in the split list and on the road;
+the finish line moved changes the length (its gate's `posts` and the `board` are points
+of their own: move them with it). The file's rules are read too (`off_route_m`, the
+finish's `either_way`, each split's `visible`); the start box on the road is 6 m by 6 m,
+and the words on the readout and the cards are still the game's own (`road_course::PLACE`)
+until challenges are listed from their files. A split must lie on the route between the
+climb's end and the first way in to leave it; each street's `enter` and `leave` on its
+centre line, within a metre. The course's version is a fingerprint of the file's course; `same_as`
 names an earlier version that drives the same course (with the file's version it was
 written for), so times saved under it stay current while the file is as written.
 

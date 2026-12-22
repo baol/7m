@@ -114,7 +114,9 @@ pub fn marks(road: &RoadScene) -> Arc<Drawn> {
                         .chain(
                             r.splits
                                 .iter()
-                                .map(|p| mark(0, p.s, Kind::Split, [[0.0; 2]; 2])),
+                                .zip(&r.split_shown)
+                                .filter(|(_, &shown)| shown)
+                                .map(|(p, _)| mark(0, p.s, Kind::Split, [[0.0; 2]; 2])),
                         )
                         .chain([mark(r.finish_road, r.finish.s, Kind::Finish, r.posts[1])])
                         .collect()

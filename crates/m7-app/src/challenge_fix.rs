@@ -757,6 +757,7 @@ pub fn resolve(scene: &Scene, t: &SceneTerrain) -> Result<(Resolved, Found), Str
         gate_ends(scene, t, lead.roads[0], start.s),
         gate_ends(scene, t, finish_road, finish.s),
     ];
+    let split_shown = vec![true; splits.len()];
     let mut r = Resolved {
         start,
         lead,
@@ -775,6 +776,9 @@ pub fn resolve(scene: &Scene, t: &SceneTerrain) -> Result<(Resolved, Found), Str
         board: None,
         posts,
         hints: Vec::new(),
+        off_route: OFF_ROUTE,
+        finish_either_way: true,
+        split_shown,
     };
     r.finish_line = finish_line(t, &r);
     r.board = board_spot(scene, t, &r);

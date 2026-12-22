@@ -720,9 +720,8 @@ pub fn step_with(runs: &mut Runs, sim: &mut crate::sim::Sim, restart: bool, fram
         if let Some((m, d)) = c.locate(&road.terrain, o.pos) {
             runs.along = Some(m);
             // (In a town any of its streets will do, `road_course::Town`.)
-            runs.off_route = (d > road_course::OFF_ROUTE
-                && c.town_at(&road.terrain, o.pos).is_none())
-            .then_some(d);
+            runs.off_route =
+                (d > c.off_route && c.town_at(&road.terrain, o.pos).is_none()).then_some(d);
         }
     }
     if restart {

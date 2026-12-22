@@ -2150,3 +2150,55 @@ fn the_file_fits_this_scene() {
         );
     }
 }
+
+/// A file that does not fit the scene is refused at its field: splits out of order, a
+/// street's entry off its street, the finish moved off its street, a start box of another
+/// size. (The file's own copy fits, `the_file_fits_this_scene`.)
+#[test]
+fn a_file_that_does_not_fit_is_refused_at_its_field() {
+    let Some(r) = road() else { return };
+    let (_, text) = crate::challenge_file::load(road_course::PLACE.key).unwrap();
+    let base: serde_json::Value = serde_json::from_str(&text).unwrap();
+    let edits: Vec<(&str, Box<dyn Fn(&mut serde_json::Value)>)> = vec![
+        (
+            "checkpoints[1].line",
+            Box::new(|v| v["checkpoints"].as_array_mut().unwrap().swap(0, 1)),
+        ),
+        (
+            "legs[0].streets[0].enter",
+            Box::new(|v| {
+                let e = &mut v["legs"][0]["streets"][0]["enter"];
+                e[0] = (e[0].as_f64().unwrap() + 0.001).into();
+            }),
+        ),
+        (
+            "finish.line",
+            Box::new(|v| {
+                for p in v["finish"]["line"].as_array_mut().unwrap() {
+                    p[0] = (p[0].as_f64().unwrap() + 0.01).into();
+                }
+            }),
+        ),
+        (
+            "start.box.size_m",
+            Box::new(|v| v["start"]["box"]["size_m"] = serde_json::json!([5.0, 6.0])),
+        ),
+    ];
+    for (field, edit) in &edits {
+        let mut v = base.clone();
+        edit(&mut v);
+        let e = road_course::place(
+            &r.scene,
+            &r.terrain,
+            "edited.json",
+            &crate::challenge_file::pretty(&v),
+        )
+        .expect_err(field)
+        .to_string();
+        println!("{e}");
+        assert!(
+            e.starts_with("edited.json:") && e.contains(&format!(" {field}:")),
+            "{e}"
+        );
+    }
+}

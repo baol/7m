@@ -106,10 +106,17 @@ pub struct Resolved {
     pub posts: [[[f64; 2]; 2]; 2],
     /// The route hint's cones, across the side roads meeting the route.
     pub hints: Vec<[f64; 2]>,
+    /// How far from the course the readout says the car is off it [m] (the file's
+    /// `rules.off_route_m`, else `OFF_ROUTE`).
+    pub off_route: f64,
+    /// Whether the finish counts crossed either way (the file's `finish.either_way`).
+    pub finish_either_way: bool,
+    /// Each split's band and flags drawn (the file's `visible`), as `splits`.
+    pub split_shown: Vec<bool>,
     /// +1 when the run goes the way the station grows, -1 when against it.
     pub dir: f64,
-    /// The course's version: its points and the route between start and finish
-    /// (`version_of`).
+    /// The course's version: the fingerprint of the file's course, or the earlier version
+    /// it names as the same course (`challenge_file::Challenge::version`, `same_as`).
     pub version: String,
     /// The scene's identity (`scene_id`).
     pub scene: String,
@@ -446,7 +453,7 @@ pub fn course(r: &Resolved, t: &SceneTerrain) -> crate::courses::Course {
         check: Check::Gate { a, b },
         entry: None,
         near: None,
-        alt: Some([b, a]),
+        alt: r.finish_either_way.then_some([b, a]),
         alt_near: None,
         station: stations.len() - 1,
     });
@@ -560,7 +567,8 @@ pub fn from_file(scene: &Scene, t: &SceneTerrain) -> Result<Resolved, String> {
 }
 
 /// The station where the line `l` crosses road `road`'s centre line; `Err` how far its
-/// middle lies from it [m] when it does not cross it.
+/// middle lies from it [m] when it does not cross it (its ends on one side, or the
+/// crossing found not on the road: past its end, or between two of its strands).
 fn crossing(t: &SceneTerrain, road: usize, l: [[f64; 2]; 2]) -> Result<f64, f64> {
     let at = |f: f64| {
         let p = [
@@ -584,8 +592,16 @@ fn crossing(t: &SceneTerrain, road: usize, l: [[f64; 2]; 2]) -> Result<f64, f64>
             _ => hi = m,
         }
     }
-    at(0.5 * (lo + hi)).map(|(s, _)| s).ok_or_else(off)
+    match at(0.5 * (lo + hi)) {
+        Some((s, d)) if d.abs() <= ON_LINE => Ok(s),
+        _ => Err(off()),
+    }
 }
+
+/// A file's point on a street's centre line is this near it [m] (a choice: the file's
+/// points are written to the millimetre from the same centre line; a metre takes in a
+/// rebake's small moves and nothing of a neighbouring street).
+const ON_LINE: f64 = 1.0;
 
 /// A leg's streets as driven (`Lead::legs`): each scene road found by its way, and its
 /// stations at the file's points where it is entered and left.
@@ -602,22 +618,36 @@ fn streets_of(
         .map(|(k, st)| {
             let f = format!("{field}.streets[{k}]");
             let road = roads_of(scene, &[st.way]).map_err(|e| at.at(&f, e))?[0];
-            let Some((a, _, _)) = t.nearest_on(road, st.enter[0], st.enter[1]) else {
+            let Some((a, da, _)) = t.nearest_on(road, st.enter[0], st.enter[1]) else {
                 return Err(at.at(&f, "its street has no centre line".into()));
             };
+            if da.abs() > ON_LINE {
+                return Err(at.at(
+                    &format!("{f}.enter"),
+                    format!("{:.0} m off its street: not this scene's", da.abs()),
+                ));
+            }
             // (The leave: `length` from the entry, either way along the street, whichever
             // lies at the file's point.)
             let end = t.samples(road).last().map_or(0.0, |q| q.s);
             let b = [a + st.length, a - st.length]
                 .into_iter()
                 .filter(|s| (-0.5..=end + 0.5).contains(s))
-                .map(|s| (s, t.road_point(road, s, 0.0).0))
-                .min_by(|x, y| {
-                    let d = |p: [f64; 2]| (p[0] - st.leave[0]).hypot(p[1] - st.leave[1]);
-                    d(x.1).total_cmp(&d(y.1))
+                .map(|s| {
+                    let p = t.road_point(road, s.clamp(0.0, end), 0.0).0;
+                    (
+                        s.clamp(0.0, end),
+                        (p[0] - st.leave[0]).hypot(p[1] - st.leave[1]),
+                    )
                 })
-                .map_or(a, |(s, _)| s.clamp(0.0, end));
-            Ok((road, a, b))
+                .min_by(|x, y| x.1.total_cmp(&y.1));
+            match b {
+                Some((b, d)) if d <= ON_LINE => Ok((road, a, b)),
+                _ => Err(at.at(
+                    &format!("{f}.leave"),
+                    "not its street's centre line `length_m` from its entry".into(),
+                )),
+            }
         })
         .collect()
 }
@@ -732,7 +762,12 @@ pub fn place(
         m: along(ins[0].leave) + ins[0].len,
         from: finish.from.clone(),
     };
-    // The splits, in order along the route between the start and the finish.
+    // The splits, in order along the route between the climb's end and the first way in
+    // to leave it (a split past it is not on every way in).
+    let fork = ins
+        .iter()
+        .map(|w| along(w.leave))
+        .fold(f64::INFINITY, f64::min);
     let mut splits = Vec::new();
     let mut split_lines = Vec::new();
     for (k, cp) in c.checkpoints.iter().enumerate() {
@@ -745,11 +780,17 @@ pub fn place(
         };
         let s = crossing(t, 0, [a, b]).map_err(|d| off(&f, d, "the route"))?;
         let m = along(s);
-        let before = splits.last().map_or(0.0, |p: &Point| p.m);
-        if m <= before || m >= finish_pt.m {
+        let before = splits.last().map_or(lead.len, |p: &Point| p.m);
+        if m <= before || m >= fork {
             return Err(at.at(
                 &f,
-                format!("{:.2} km along the course: out of order", m / 1000.0),
+                format!(
+                    "{:.2} km along the course: out of order, or not on the route between \
+                     the climb's end and the first way in ({:.2} to {:.2} km)",
+                    m / 1000.0,
+                    lead.len / 1000.0,
+                    fork / 1000.0
+                ),
             ));
         }
         splits.push(Point {
@@ -775,6 +816,12 @@ pub fn place(
             )
         })
         .collect();
+    if c.box_size != [BOX_SIDE, BOX_SIDE] {
+        return Err(at.at(
+            "start.box.size_m",
+            format!("a start box on the road is {BOX_SIDE} m by {BOX_SIDE} m"),
+        ));
+    }
     let posts = |g: &crate::challenge_file::Gate, f: &str| {
         g.posts
             .ok_or_else(|| at.at(f, "a gate's posts are missing".into()))
@@ -802,5 +849,8 @@ pub fn place(
         board: c.board.map(|b| b.0),
         posts: [posts(&c.start, "start")?, posts(finish, "finish")?],
         hints: c.cones,
+        off_route: c.off_route.unwrap_or(OFF_ROUTE),
+        finish_either_way: c.finish_either_way,
+        split_shown: c.checkpoints.iter().map(|cp| cp.visible).collect(),
     })
 }
