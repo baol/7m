@@ -259,7 +259,8 @@ fn stone_height_is_the_fans() {
                 q.inset(p[0], p[1]) >= q.blend
             }),
         };
-        if !inside {
+        // (nor where the setts are eased into other paving)
+        if !inside || t.sett_share(p[0], p[1]) < 1.0 {
             continue;
         }
         t.set_roughness(1.0);
@@ -362,4 +363,95 @@ fn stone_spectrum_class_c() {
     assert!(used >= 3 && ratio_n >= 30);
     assert!(gd > 128e-6 && gd < 512e-6, "Gd(n0) {gd}: not class C");
     assert!(line > 10.0 * beside, "no line at 10 cycles/m: {line} against {beside}");
+}
+
+/// Where a road turns from stone to asphalt, between junctions or in one, the tyres meet
+/// no lip: along the wheel track
+/// the roughness (the waves and the setts) changes by no more than the setts' own steps
+/// from one centimetre to the next.
+#[test]
+fn stone_meets_asphalt_without_a_lip() {
+    let Some((_, t)) = scene() else { return };
+    let _turn = ROUGHNESS.lock().unwrap_or_else(|e| e.into_inner());
+    let (mut seen, mut worst) = ([0usize; 2], (0.0f64, 0usize, 0.0f64));
+    for (r, a, b) in stone_runs(t) {
+        let ss = t.samples(r);
+        for (i, j) in [(a.wrapping_sub(1), a), (b, b + 1)] {
+            if i >= ss.len() || j >= ss.len() || ss[if i == b { j } else { i }].surf != surf::ASPHALT {
+                continue;
+            }
+            let (s0, s1) = (ss[i].s - 1.0, ss[j].s + 1.0);
+            let n = ((s1 - s0) / 0.01) as usize;
+            let rough = |k: usize| {
+                let (p, _, _) = t.road_point(r, s0 + 0.01 * k as f64, 0.9);
+                t.set_roughness(1.0);
+                let h = t.height_at_bare(p[0], p[1]);
+                t.set_roughness(0.0);
+                let h0 = t.height_at_bare(p[0], p[1]);
+                (h - h0, t.patch_sdf(p[0], p[1]).is_some())
+            };
+            let prof: Vec<(f64, bool)> = (0..=n).map(rough).collect();
+            t.set_roughness(1.0);
+            seen[prof.iter().any(|q| q.1) as usize] += 1;
+            for k in 0..n {
+                let step = (prof[k + 1].0 - prof[k].0).abs();
+                if step > worst.0 {
+                    worst = (step, r, s0 + 0.01 * k as f64);
+                }
+            }
+        }
+    }
+    println!("{} changes between stone and asphalt outside junctions and {} in them; the largest step in 1 cm: {:.2} mm (road {} at s {:.2})", seen[0], seen[1], worst.0 * 1e3, worst.1, worst.2);
+    assert!(seen[0] >= 1 && seen[1] >= 5, "{seen:?}");
+    // In the junctions, off the streets' own lines: from points on their setts 3 m east,
+    // west, north and south, every centimetre where one side at least is asphalt.
+    let Some((scene, _)) = scene() else { return };
+    let (mut crossed, mut lip) = (0, (0.0f64, [0.0f64; 2]));
+    for &(p, _) in stone_points(scene, t, 3000).iter().filter(|q| q.1 == 1).step_by(5) {
+        for dir in [[1.0, 0.0], [-1.0, 0.0], [0.0, 1.0], [0.0, -1.0]] {
+            let at = |k: usize| [p[0] + 0.01 * k as f64 * dir[0], p[1] + 0.01 * k as f64 * dir[1]];
+            let line: Vec<(f64, u8)> = (0..=300)
+                .map(|k| {
+                    let q = at(k);
+                    t.set_roughness(1.0);
+                    let h = t.height_at_bare(q[0], q[1]);
+                    t.set_roughness(0.0);
+                    let h0 = t.height_at_bare(q[0], q[1]);
+                    use m7_scene::terrain::Surface;
+                    (h - h0, match t.surface(q[0], q[1]).0 {
+                        Surface::Stone => 1,
+                        Surface::Asphalt | Surface::Paint => 2,
+                        _ => 0,
+                    })
+                })
+                .collect();
+            // (asphalt at least a raster cell of the junction wide, 0.5 m: a pocket
+            // smaller than a cell between the setts keeps its edge)
+            let mut wide = vec![false; 301];
+            let mut k = 0;
+            while k <= 300 {
+                let a = k;
+                while k <= 300 && line[k].1 == 2 {
+                    k += 1;
+                }
+                if k - a >= 50 {
+                    wide[a..k].fill(true);
+                }
+                k += 1;
+            }
+            for k in 0..300 {
+                if line[k].1 != line[k + 1].1 && (wide[k] || wide[k + 1]) {
+                    crossed += 1;
+                }
+                if (wide[k] || wide[k + 1]) && (line[k + 1].0 - line[k].0).abs() > lip.0 {
+                    lip = ((line[k + 1].0 - line[k].0).abs(), at(k));
+                }
+            }
+        }
+    }
+    t.set_roughness(1.0);
+    println!("{crossed} crossings of the setts' edge in junctions; the largest step in 1 cm there: {:.2} mm at {:?}", lip.0 * 1e3, lip.1);
+    assert!(crossed >= 50, "{crossed}");
+    assert!(lip.0 < 0.0025, "a lip of {:.1} mm at {:?}", lip.0 * 1e3, lip.1);
+    assert!(worst.0 < 0.0025, "a lip of {:.1} mm on road {} at s {:.2}", worst.0 * 1e3, worst.1, worst.2);
 }

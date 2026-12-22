@@ -3448,7 +3448,7 @@ reach of the side roads).
     the tyres do.
   - *Speed.* In a junction's core a tyre's contact rays ask for the setts without the
     streets located; each cell of the junction's raster remembers whose setts lie on it
-    the first time it is asked (`patch_lay_core`), and that street is located alone.
+    the first time it is asked (`lay_cell`), and that street is located alone.
     With every obstacle of the village the roadster's physics runs 7,650 steps a second
     on Via Castello's setts and 6,790 on Via Messina's (one core; the floor is 5,000;
     18,800 on asphalt).
@@ -3458,6 +3458,19 @@ reach of the side roads).
     against 64 N on the roadster (road setup) and 126 N against 53 N on the city car;
     of the rack torque at the column 0.44 against 0.14 N m and 0.10 against 0.04 N m.
     Measured on scene pack 6; the test holds them within a third.
+  - *Frame rate.* Offscreen at 1600x900 on the development machine (Apple M-series
+    laptop), from Via Castello and from Via Vittorio Emanuele, with the pattern read
+    with 16, 4 and 1 samples: 160/151, 160/152 and 160/152 frames a second on
+    `medium`, 136/125, 141/126 and 140/125 on `high`; a build of the day before
+    without setts 159/154 and 139/127. The filtering costs nothing that this
+    measures, so 16 stays. Not measured on other graphics hardware.
+  - *Where setts meet asphalt.* The tyres meet no lip: along a road the stone's waves
+    and setts are eased in over the one segment between a stone section and the next
+    (`Lateral::stone`), in a junction over one cell of its raster (0.5 m) towards
+    asphalt (`patch_felt`). Measured: the largest change of the roughness in 1 cm is
+    1.7 mm along the roads and 0.8 mm across 58 junction seams; it was 9 mm. Towards
+    kerbs and verges the setts are not eased, and a pocket of asphalt smaller than a
+    raster cell between setts keeps its edge.
   - *Grip.* `STONE_MU` 0.85 of asphalt's, an estimate: a tyre's friction on dry granite
     setts has not been found published (pendulum slip tests of textured granite paving
     read about 0.9 dry and 0.6 to 0.75 wet in their own units, with a rubber slider).

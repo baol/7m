@@ -2204,8 +2204,9 @@ mod tests {
     }
 
     /// A stone street across a junction's paved patch is drawn in stone there, where the
-    /// tyres feel stone, right up to the paving's edge, with its pale cross bands in step
-    /// with the ribbon's beyond the patch (on `low` without them inside it); an asphalt street's patch is asphalt all over.
+    /// tyres feel stone, right up to the paving's edge, as the ribbon is beyond the patch
+    /// (the setts' own draw group, in a brick's picture the paving's mean colour); an
+    /// asphalt street's patch is asphalt all over.
     /// Along the lattice and at an angle to it, in full and on `low`, in a brick whose piece
     /// of the street starts at any sample of the whole road.
     #[test]
@@ -2244,8 +2245,9 @@ mod tests {
             let tris: Vec<([[f64; 3]; 3], [u8; 4])> = pics
                 .values()
                 .flat_map(|o| o.parts.iter().map(move |p| (o.reference, p)))
-                // (the roads' surfaces and the junctions', on `low` drawn with the ground's)
-                .filter(|(_, p)| p.group == 1 || p.group == if low { 0 } else { crate::junction_view::LAYER_JUNCTION })
+                // (the roads' surfaces and the junctions', on `low` drawn with the ground's,
+                // and the setts)
+                .filter(|(_, p)| p.group == 1 || p.group == road_view::LAYER_SETTS || p.group == if low { 0 } else { crate::junction_view::LAYER_JUNCTION })
                 .flat_map(|(at, p)| p.pos.chunks_exact(3).zip(p.col.chunks_exact(3)).map(move |(t, c)| (std::array::from_fn(|k| std::array::from_fn(|a| t[k][a] as f64 + at[a])), c[0])))
                 .filter(|(q, _): &([[f64; 3]; 3], _)| (q[0][0] - qa[0]).abs() < 40.0 && (q[0][2] - qa[1]).abs() < 40.0)
                 .collect();
@@ -2264,7 +2266,6 @@ mod tests {
                 let of = |k: [f32; 4]| (0..3).map(|j| (k[j] * 255.0 - c[j] as f32).powi(2)).sum::<f32>();
                 [("asphalt", road_view::ASPHALT), ("stone", crate::setts_view::PLAIN), ("verge", road_view::VERGE)].into_iter().min_by(|a, b| of(a.1).total_cmp(&of(b.1))).unwrap().0
             };
-            let (every, wide) = if low { (6, 2) } else { (3, 1) };
             let (mut wrong, mut seen, mut looked) = (Vec::new(), BTreeMap::new(), 0);
             // (along the street through the patch and beyond it both ways, on lines across its
             // whole width, 10 cm inside its edges, off the painted ones)
@@ -2275,13 +2276,12 @@ mod tests {
                     let (Some(c), more) = drawn(p) else { continue };
                     let (felt, hit) = road.terrain.surface(p[0], p[1]);
                     let hit = hit.expect("on the street");
-                    // (nor at a band's edge)
-                    if felt == m7_scene::terrain::Surface::Paint || !(0.05..0.95).contains(&hit.t) {
+                    // (nor where the surface changes, at a segment's middle)
+                    if felt == m7_scene::terrain::Surface::Paint || (0.45..0.55).contains(&hit.t) {
                         continue;
                     }
                     let patch = p[0] > x0 && p[0] < x0 + 24.0 && p[1] > z0 && p[1] < z0 + 24.0;
                     let want = match felt {
-                        m7_scene::terrain::Surface::Stone if !(low && patch) && (hit.seg + first as usize) % every < wide => "pale band",
                         m7_scene::terrain::Surface::Stone => "stone",
                         _ => "asphalt",
                     };
@@ -2300,8 +2300,7 @@ mod tests {
                 failed.push(format!("{name}: {} of {looked} places drawn as another surface than is felt (along, across, in the patch, felt, drawn): {:?}", wrong.len(), &wrong[..wrong.len().min(12)]));
             }
             let want = match (kind, low) {
-                (surf::STONE, false) => vec![(false, "pale band"), (false, "stone"), (true, "pale band"), (true, "stone")],
-                (surf::STONE, true) => vec![(false, "pale band"), (false, "stone"), (true, "stone")],
+                (surf::STONE, _) => vec![(false, "stone"), (true, "stone")],
                 _ => vec![(false, "asphalt"), (true, "asphalt")],
             };
             if seen.keys().copied().collect::<Vec<_>>() != want {
