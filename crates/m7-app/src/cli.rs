@@ -471,7 +471,8 @@ pub static OPTIONS: &[Opt] = &[
         takes: Takes::Value("V"),
         group: Group::Window,
         about: "What the chase camera does while reversing, this run: turn round to look the\n\
-                way the car goes, rise overhead, or stay behind the car (off).",
+                way the car goes, rise overhead, or stay behind the car (off: the cockpit's\n\
+                driver looks ahead too).",
         values: || reverse_view_names().join(", "),
         default: "the choice last made in the drawer, else turn; screenshot and bench runs: turn",
         needs: None,

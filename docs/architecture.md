@@ -105,7 +105,7 @@ flowchart TB
         control["control · control_web · qr<br/>MCP lines and the tuning page,<br/>handle() on Sim"]
         tele["telemetry · rewind<br/>drivelog · road_records<br/>(the coast road's records)"]
         tools["selftest · replay · where<br/>snapshot · notes · bench<br/>results_demo · scene_watch<br/>(--watch-scene: the scene read again)<br/>world_bake · world_merge · world_bricks (bricks)"]
-        store["store · paths · cli"]
+        store["store · paths · cli<br/>data_file (data files read with<br/>file, line and field in their errors)"]
     end
 
     subgraph core["Simulation core: plain Rust, no Bevy"]
@@ -113,7 +113,7 @@ flowchart TB
         simc["<b>Sim</b> (sim.rs): the world and its cars (SimCar)<br/>tick: shaping → contact → Car::step, 1 ms, per car<br/>advance: accumulator, catch-up ≤ 50 ms"]
         shaping["shaping<br/>steering rate, stick law,<br/>countersteer, pedal ramps"]
         contact["contact · cones<br/>crush per car piece,<br/>guard-rail deflection"]
-        places["layout · training · circuit<br/>test_yard · field (a place's ground<br/>as one height field)<br/>courses · road_course · laps · results<br/>(timed runs, best times, a visit's laps)"]
+        places["layout · training · circuit<br/>test_yard · field (a place's ground<br/>as one height field)<br/>courses · road_course · laps · results<br/>(timed runs, best times, a visit's laps)<br/>challenge_file (a challenge read from<br/>assets/challenges, put on the scene's roads)"]
         cars["cars: CarDef table<br/>tuning registry · scene"]
     end
 
@@ -231,7 +231,7 @@ Points that hold the design together:
   the terrain (the railway bed, kerbs, station platforms, rail bridge decks' tops and the
   fills behind their ends, the earth behind retaining walls) is one classified set of
   triangles per 256 m chunk (`m7-scene`'s `ground.rs`), a function of the scene file alone. The views draw a chunk's
-  triangles (all but the walls' tops, which each wall's own mesh draws; the minor roads'
+  triangles, each filed where its wall, kerb or track segment starts (all but the walls' tops, which each wall's own mesh draws; the minor roads'
   strip lies on the earth behind walls by the same rule that draws it, `drawn_earth`) and
   `SceneTerrain` answers the wheels from the same triangles, so the picture
   and the physics cannot drift apart there. A coarse map turns a lookup away at once

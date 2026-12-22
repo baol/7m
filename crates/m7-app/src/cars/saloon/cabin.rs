@@ -511,8 +511,10 @@ pub fn cabin() -> MeshBuilder {
         let p = shell.side(x, y.min(sill - 0.002), s);
         Vec3::new(x, y, p.z - s * 0.028)
     };
-    // (To the rear arch's front edge: nothing of the cabin stands in the arch.)
-    let xs = [0.86f32, 0.45, bp0, bp1, -0.50, -0.86];
+    // (To the rear arch's front edge, and on over the arch to where its trim's panel
+    // ends: the side beside the bench's back, seen from the driver's seat looking back.
+    // Below that panel the lining is behind it.)
+    let xs = [0.86f32, 0.45, bp0, bp1, -0.50, -0.86, -1.02];
     let ys = [FLOOR_Y, 0.30, 0.72, 0.835, sill];
     for s in [-1.0f32, 1.0] {
         for w in xs.windows(2) {
@@ -675,13 +677,17 @@ pub fn cabin() -> MeshBuilder {
         Quat::IDENTITY,
     );
     b.colour = GREY;
-    b.quad(
-        Vec3::new(-0.99, 0.935, -0.74),
-        Vec3::new(-0.99, 0.935, 0.74),
-        Vec3::new(rw1, 0.925, 0.70),
-        Vec3::new(rw1, 0.925, -0.70),
-        Some(Vec3::new(-1.1, -5.0, 0.0)),
-    );
+    // (Its rear edge at the glass's foot, which is crowned: 0.955 m on the centre line,
+    // 0.935 m at the shelf's ends; the shelf follows it in two halves.)
+    for s in [-1.0f32, 1.0] {
+        b.quad(
+            Vec3::new(-0.99, 0.935, 0.0),
+            Vec3::new(-0.99, 0.935, s * 0.74),
+            Vec3::new(rw1, 0.937, s * 0.70),
+            Vec3::new(rw1, 0.957, 0.0),
+            Some(Vec3::new(-1.1, -5.0, 0.0)),
+        );
+    }
 
     // ---- The front seats, the handbrake between them, the lever's surround. -----------
     for z in [-SEAT_Z, SEAT_Z] {

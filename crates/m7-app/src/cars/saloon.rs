@@ -10,7 +10,7 @@
 //! outline below, which follows what is drawn, is 70 mm shorter than the published car.
 
 use super::options::{self, CarOption, Choices, Flag, FlagHelp, Holder, Role, Saved};
-use super::{Axle, CarCamera, CarDef, CarKind, EngineVoice};
+use super::{Axle, CarCamera, CarDef, CarKind, EngineVoice, LookBack};
 use crate::contact::CarShape;
 use crate::vehicles::VehicleKind;
 use m7_physics::cars::saloon as sa;
@@ -39,6 +39,7 @@ pub static DEF: CarDef = CarDef {
         chase_look: 0.85,
         chase_ahead: 2.0,
         eye: cabin::eye(),
+        look_back: LookBack::SEATED,
     },
     // Top speed about 176 km/h in the model (the maker's figure 173).
     speedo: (200.0, 20.0),

@@ -1,0 +1,23 @@
+{
+  "id": "test-lap",
+  "type": "lap",
+  "frame": "lot",
+  "name": "TEST LAP",
+  "description": "A small loop on the lot, for the reader's tests: a box start, two gates and a round.",
+  "rules": { "start": "box", "laps": true },
+  "words": { "record": "LAP", "missed": ["GATE", "GATES"], "armed": "go when ready" },
+  "bounds": [-30.0, 30.0, -20.0, 20.0],
+  "start": {
+    "name": "START",
+    "box": { "at": [0.0, 10.0], "yaw_deg": 0.0, "size_m": [6, 6] },
+    "line": [[3.0, 7.0], [3.0, 13.0]],
+    "board": { "at": [3.0, 15.0], "yaw_deg": 0.0 }
+  },
+  "checkpoints": [
+    { "name": "WEST GATE", "kind": "gate", "line": [[-12.0, 3.0], [-12.0, 9.0]], "visible": true },
+    { "name": "THE ROUND", "kind": "round", "at": [0.0, -8.0], "r_m": 6.0, "visible": false },
+    { "name": "EAST GATE", "line": [[15.0, -3.0], [21.0, -3.0]] }
+  ],
+  "cones": [[-12.0, 2.5], [-12.0, 9.5], [0.0, -8.0]],
+  "same_as": [{ "version": "0badc0de", "for": "0" }]
+}

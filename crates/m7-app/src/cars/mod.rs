@@ -187,6 +187,71 @@ pub struct CarCamera {
     pub chase_ahead: f32,
     /// Cockpit: the driver's eyes.
     pub eye: [f32; 3],
+    /// Cockpit, reversing: how the driver turns to look back.
+    pub look_back: LookBack,
+}
+
+/// How the driver of a car turns to look back when reversing: a seated body, the hips
+/// held by the seat, turning in three places. The trunk twists about the spine (which
+/// leans back with the seat), bends sideways towards the middle of the car and comes a
+/// little off the backrest; the neck turns the head on the shoulders; the eyes turn in the
+/// head. `camera::cockpit_seat` carries the eye point through that chain, so where the
+/// eyes go and how the head ends up tilted follow from the body, in all six degrees of
+/// freedom, not from figures of their own.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LookBack {
+    /// The trunk's twist about the spine, the neck's turn and the eyes' turn in the head
+    /// [deg]; the view turns by about their sum.
+    pub trunk_deg: f32,
+    pub neck_deg: f32,
+    pub eyes_deg: f32,
+    /// The trunk's bend towards the middle of the car and its lean forwards off the
+    /// backrest [deg].
+    pub bend_deg: f32,
+    pub forward_deg: f32,
+    /// How far the spine leans back from upright with the seat [deg].
+    pub rake_deg: f32,
+    /// From the hip joint up the spine to the base of the neck [m].
+    pub spine: f32,
+    /// From the base of the neck to the eyes with the head upright: forwards, up [m].
+    pub eyes: [f32; 2],
+    /// The share of the trunk's tilt the head keeps (0 .. 1): the neck rights the head,
+    /// not all the way.
+    pub tilt_kept: f32,
+}
+
+impl LookBack {
+    /// A belted driver in an ordinary seat, every car's unless its descriptor has a reason
+    /// for another. All estimates, none measured on a driver: the angles from the human
+    /// range of motion (the seated trunk with the shoulder off the backrest twists about
+    /// 45 deg, the neck turns about 70, the eyes about 35 more: 150 in all), the bend and
+    /// the lean forwards by eye, the seat's rake a common 20 deg, the lengths rounded
+    /// medians of an adult's sitting dimensions (hip joint to the base of the neck 0.52 m;
+    /// the eyes 0.10 m ahead of it and 0.15 m above), the head's righting a guess.
+    pub const SEATED: LookBack = LookBack {
+        trunk_deg: 45.0,
+        neck_deg: 70.0,
+        eyes_deg: 35.0,
+        bend_deg: 10.0,
+        forward_deg: 6.0,
+        rake_deg: 20.0,
+        spine: 0.52,
+        eyes: [0.10, 0.15],
+        tilt_kept: 0.25,
+    };
+}
+
+impl CarCamera {
+    /// The side the driver turns to look back, towards the middle of the car: +1 to the
+    /// right (the seat on the left, or in the middle), -1 to the left (the seat on the
+    /// right).
+    pub fn look_back_side(&self) -> f32 {
+        if self.eye[2] > 0.0 {
+            -1.0
+        } else {
+            1.0
+        }
+    }
 }
 
 /// The HUD's dials: the rev counter's full scale and red line [rpm], the speedometer's full
