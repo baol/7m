@@ -584,7 +584,7 @@ The first start with this plan reads it once, device by device:
 - The read happens when `controls.json` says `"version": 1`. It is first copied to
   `controls-v1.json`, then written back as version 2 without its `keyboard` and
   `devices` sections. Its response curves, wheel settings and force settings stay in
-  it and are read as today, before a file's own, until the stage that moves each into
+  it and are read as today, before a file's own, until stage 2 moves each into
   its device's `settings`. A player's file that is already there is left as it is.
 
 ## Where the words come from
@@ -695,6 +695,73 @@ Not known: whether the input layer hands a reconnecting device over as the same
 instance; how two wheels of one model are told apart for force feedback, where the
 buttons come from one library and the force goes to another.
 
+## The control frame, shaping, and the car's side
+
+Added 22 December 2026. The devices fill one frame of control positions; what turns a
+device's raw values into those positions is a small set of shared pieces; and the game
+hands the control module what the driven car offers.
+
+**The frame** (one per seat, per step): the positions of the car's own controls and
+what was pressed.
+
+| Field | Is | Filled by |
+|---|---|---|
+| `steer` | the car's steering wheel, −1..1 lock to lock | keys, a stick, a finger, a rim |
+| `throttle` `brake` `clutch` `handbrake` | each 0..1 | keys, triggers, touch pedals, pedals |
+| `gear` | the lever asked for: none, neutral, 1 to 6, reverse | a separate shifter |
+| `steer_from` `pedals_from` | the kind of device that gave them | the seat's merge |
+| `pressed` `held` | sets of functions | every device |
+| `value` `choice` | a slider's value, an item of a list | touch |
+| `device` | the device in use, for the names | the seat's merge |
+
+It is filled in two steps. Reading, once a drawn frame, gives each device's raw
+values per function and merges them by the seat's rules; this is what a replay
+records, as today (`RawInput`). Shaping, once a physics step, turns the merged values
+into the positions, with the car's side in hand.
+
+**Shaping** is the device's, chosen and set in its file's `settings`, and made of
+pieces written once (`controls/shaping/`):
+
+| Piece | Does | Today in |
+|---|---|---|
+| a curve through points, read forwards and backwards | press, release and level curves | the key-feel model |
+| a power curve with a maximum | a stick's, a trigger's, a pedal's response | `response.rs` |
+| a deadzone and a rest-to-full scale | axes | `wheel.rs`, `input.rs` |
+| moving towards a target by a rate or a time constant, capped | key rates, the follow of a tap train, damping | `shaping.rs`, the key-feel model |
+| a limit that depends on road speed and slip | the lock a stick or the keys may ask for | `shaping.rs` |
+
+Each device's shaping is a combination of them:
+
+- **Keyboard.** Two kinds, chosen by the file. *Rates*: today's speed-scaled rates
+  with the free-wheel return (`InputShaper`'s keyboard path, moved, its figures
+  unchanged). *Taps*: the key-feel model (`tools/keyfeel/`, fitted to measured
+  tapping), one channel per key: a press and a release curve, a tap train's steady
+  level, flick to hold. Its parameters are the object the key-feel page saves, as it
+  is, under `"settings": { "feel": { … } }`. The frame gives the model the time of
+  each key edge inside a step.
+- **Controller.** Deadzone, the power curves, flick steering, the speed and slip
+  limit: today's stick path, moved.
+- **Wheel.** Rest-to-full, the rotation for full lock, the pedals' curves; the hands
+  are the rest.
+- **Touch.** The slide's travel and the pedals' curves.
+
+**The car's side.** Each step the game gives the control module what the driven car
+offers, and each device takes what it can use:
+
+| Offered | From | Used by |
+|---|---|---|
+| steering wheel turns lock to lock | the car's descriptor (`wheel_turn`) | keys and stick (the hands' speed), a rim (rotation for full lock) |
+| steering wheel diameter | the car's descriptor, a new figure taken from the cabin's drawn wheel | keys and stick: the hands move the rim at a speed, so a large wheel turns slower than a small one |
+| road-wheel full lock, wheelbase | the car's parameters | the speed and slip limit |
+| speed, front and rear slip, slip rate | the sim, each step | limits, the traction aid, the free-wheel return |
+| the steering's force | the sim (`ffb::FfbInput`) | a wheel's force feedback |
+| rumble sources: slide, wheelspin, a hit | the sim (`ffb::slide_rumble` and the like) | a wheel's rumble, a controller's motors |
+| gears and their pattern, a clutch or none | the car's parameters | a shifter, the clutch pedal |
+| the word for its own control | the car's descriptor | touch, the names |
+
+A wheel's force device is found for the seat's wheel and driven through this side,
+so the force and the buttons belong to one device.
+
 ## Approaches considered
 
 - **A table of functions in code, devices as whole files** (taken). The
@@ -736,7 +803,7 @@ device, and it merges as one.
    not pressed). On the name card a G29's cross confirms and circle keeps the name.
    Saved bindings are now files in `controls/` and `wheels/`, and `controls-v1.json`
    is the old file. The sentences of the hints and the help card still carry their
-   control names in their own text until stage 2. *Tests:* the table's own (keys
+   control names in their own text until stage 3. *Tests:* the table's own (keys
    unique, the 26 keys of today unchanged, words present); each of the game's files
    does, control by control and mode by mode, what the code did; `input.rs`'s,
    `keymap.rs`'s and the touch layer's tests keep every case and every expected value,
@@ -744,7 +811,17 @@ device, and it merges as one.
    it; a saved file of today gives the same bindings, the saved wheel of 21 December
    as shown above; no key, button or axis is read by name outside the input layer
    (`keymap.rs`'s modifiers, `ios_pad.rs`, text editing), a search kept as a test.
-2. **Names in the player's hands.** `name(function, seat)`, and through it the hints,
+2. **Shaping in the control module, and the car's side.** The frame's second step:
+   the shared pieces in `controls/shaping/`, the keyboard's two kinds with the key-feel
+   model as *taps*, the controller's and the wheel's shaping moved there, each
+   device's `settings` read from its file (today's saved curves, flick and wheel
+   settings arrive there), the car's side handed over each step, the steering wheel's
+   diameter in each car's descriptor. *The player sees:* the keyboard's feel chosen
+   and tuned in its file, and the page's saved file driving the game; everything else
+   as before. *Tests:* the *rates* kind gives today's positions step for step; the
+   *taps* kind gives the page's model's positions on its recorded key patterns; the
+   self-test's lines unchanged; each car's side equals its descriptor.
+3. **Names in the player's hands.** `name(function, seat)`, and through it the hints,
    the whole help card and the tabs; Reset to profile and the note on a newer file.
    *The player sees:* "L3 to start" with the wheel, "d-pad down to start" with a
    controller; rim names in the tab; the status line names the device in use (today a
@@ -753,11 +830,10 @@ device, and it merges as one.
    function leaves the others; a file older than the game's is noticed, taken or
    kept; no control is named in a sentence's own text (the search of stage 1,
    widened).
-3. **The controller, rebindable.** Controllers in the Controller tab, with capture,
-   their own file when changed, and the stick's deadzone, curves and flick as the
-   file's settings. *The player sees:* a controller can be rebound, and its hints and
+4. **The controller, rebindable.** Controllers in the Controller tab, with capture
+   and their own file when changed. *The player sees:* a controller can be rebound, and its hints and
    help section follow. *Tests:* a rebound button moves its hint and its help row;
-   today's saved curves and flick arrive in the controller's file.
+   its rumble from the car's side.
 
 ### Sizes
 
@@ -774,9 +850,10 @@ Counted on main: what each stage takes over.
 | 1 | fixed keys read directly: telemetry 11, globe 6, drawer 3, input 2, snapshot 1 | 23 |
 | 1 | `touch::Control`, `Button`, `touch_menu::MenuItem`, their words and rows | 12 + 12 kinds |
 | 1 | the setup of the cases in the tests of `input.rs` (756 lines), `keymap.rs` (470), `touch.rs` (872), `touch_menu.rs` (721) | not counted |
-| 2 | places that put a control's name into a sentence | 20 places |
-| 2 | `help.rs`: 70 rows in 9 sections, 45 of them literal | 70 rows |
-| 3 | the Controller tab's rows for a wheel, opened to controllers, `drawer.rs:1408-1685` | 278 |
+| 2 | `shaping.rs` 1,062 lines and `response.rs` 406 with their tests, the key-feel port 432 | 1,900, mostly moved |
+| 3 | places that put a control's name into a sentence | 20 places |
+| 3 | `help.rs`: 70 rows in 9 sections, 45 of them literal | 70 rows |
+| 4 | the Controller tab's rows for a wheel, opened to controllers, `drawer.rs:1408-1685` | 278 |
 
 The files written out above are the data: 65, 60, 60, 18 and 62 lines between their fences.
 
@@ -785,11 +862,22 @@ comparable job for one device each and give its order: `keymap.rs` 1162 lines of
 and 470 of tests (a list, defaults, saved form, names, conflicts), `wheel.rs` 1072 and
 483 (devices, bindings, capture, saved form). Stage 1 carries nearly all the new code
 (the table's 68 rows, the file form, reading, merging, the one-time read) and touches
-the tests of four modules; stages 2 and 3 build on it. Each stage's plan counts its
+the tests of four modules; the later stages build on it. Each stage's plan counts its
 own tasks before it starts, and that count is reported with it.
 
 ## Open
 
+- **Which kind the game's keyboard file ships:** today's *rates*, or *taps* with the
+  parameters fitted on 22 December 2026. Recommended: *taps* once it has been driven
+  in the game; until then *rates*.
+- **The hands' speed from the wheel's diameter** changes how fast the keys and the
+  stick turn the wheel on every car but the one it is fixed on, so those cars' lines
+  of the self-test change. Recommended: fix the rim speed on the roadster (800
+  degrees a second on its wheel, today's figure), let the others follow from their
+  diameters, and accept their new lines once, with the figures shown.
+- Where the key-feel code is first committed, `controls/shaping/` or its trial
+  place, is being agreed with the session that wrote it.
+- A controller's rumble: which sources, and how strong, is a feel to be tried.
 - **What differs per system or mode: inside the file, or a file each.** Drawn here:
   `variants` inside the one file (the browser's two keys, Start on the touch layer),
   so each device has one whole file. The other way is a whole file per case

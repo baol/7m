@@ -82,7 +82,7 @@ Counted where code exists, estimated where it does not, and said which.
 | Call sites rewritten | 64 `Action::` and 17 `Func::` in code, 33 and 8 in tests; 23 lines reading a fixed key; 28 places naming a controller button or axis (input 17, name_prompt 6, touch_menu 5) | counted |
 | Tests in the files whose setup is adapted | 159 in 9 files (input 19, keymap 12, wheel 13, touch 29, touch_menu 39, touch_view 16, name_prompt 15, help 6, drawer 10), and 3 in `hud.rs` and `run_hud.rs` that build a `KeyMap`; about 70 of them name a device type and change | counted; the 70 from the survey's per-type counts |
 | Lines removed | 1,500 to 2,000 | counted: 811 in the note's table (reading, `Action`, saved forms, `Func`, fixed keys, card reading); the rest is test setup and call sites, estimated |
-| Lines added | 6,900 to 8,200: code 4,000 to 4,600, tests 2,400 to 3,000, data 350, docs 250 | estimated per task below; raised after the plan's review, which found Tasks 7, 8, 10 and 11 low and five pieces of work without lines |
+| Lines added | 7,000 to 8,400 (the frame's fields for stage 2 add 100 to 200): code 4,100 to 4,800, tests 2,400 to 3,000, data 350, docs 250 | estimated per task below; raised after the plan's review, which found Tasks 7, 8, 10 and 11 low and five pieces of work without lines |
 
 What the estimate rests on: `keymap.rs` (1,162 lines of code, 470 of tests) and
 `wheel.rs` (1,072 and 483) do this job for one device each; stage 1 does it once for
@@ -544,7 +544,10 @@ pub struct DeviceReading<'a> { pub kind: DeviceKind, pub steers: bool, pub name:
 pub struct SeatInput { pub raw: RawInput, pub pressed: FunctionSet, pub held: FunctionSet,
     pub value: [Option<f32>; NFUNCTION], pub choice: Option<(Function, usize)>,
     pub active: String, pub live_pad: [f64; 3],
-    pub live_wheel: [Option<(String, f64)>; 3], pub touch_steers: bool }
+    pub live_wheel: [Option<(String, f64)>; 3], pub touch_steers: bool,
+    pub steer_from: Option<DeviceKind>, pub pedals_from: Option<DeviceKind>,
+    pub gear: Option<Function>,                 // a shifter's lever: Gear1..GearReverse, Neutral
+    pub edges: Vec<(Function, bool, f64)> }     // a key's function, down or up, seconds before the step's end
 pub fn merge(devs: &[DeviceReading], sit: &Situation, capture_waits: bool,
     response: &response::ResponseSet, wheel: &wheel::WheelSettings) -> SeatInput;
 #[derive(Resource, Default)] pub struct ControlsFrame(pub SeatInput);
@@ -552,6 +555,13 @@ pub fn merge(devs: &[DeviceReading], sit: &Situation, capture_waits: bool,
     /* a Reader per device */ }
 pub fn read_devices(/* keys, gamepads, WheelState, TouchState, Controls, the resources a Situation needs */);
 ```
+
+`SeatInput` is the first step of the note's control frame: what was read and merged,
+with the kind of device that gave the steering and the pedals, the lever a shifter
+asks for and the keys' edges with their times, so that stage 2 puts the shared
+shaping on it without reshaping it. In stage 1 the shaping stays where it is
+(`shaping::InputShaper`, fed the `RawInput` as today); `edges` carry the frame's
+time, as no finer one reaches the game yet.
 
 `merge` is the note's "A seat … merges their values by today's rules", one rule per
 bullet there, in that order. A wheel's values pass `wheel::wheel_to_steer`, the brake's
@@ -671,7 +681,7 @@ become `Function::` here.
   today.
   The stick's deadzone 0.08, the curves and `pedal_wake` are read from
   `wheel.response.gamepad` and `controls.json` as today; the file's `settings` are
-  not yet read (stage 3), and a test holds that the file's figures equal the code's.
+  not yet read (stage 2), and a test holds that the file's figures equal the code's.
 - [ ] **Step 4:** run `-- input:: name_prompt:: touch_menu:: controls::`; pass.
   **Step 5:** commit.
 
@@ -697,7 +707,7 @@ become `Function::` here.
   source the file does not list becomes a control named by its label.
 - The Controller tab's rows (`drawer.rs:1528`, `Func::ALL`) are today's twelve
   functions and, after them, every other function the file in use binds; the words
-  shown stay the source's label (the rim's names come with stage 2).
+  shown stay the source's label (the rim's names come with stage 3).
 - `ffb/mod.rs:253, 490` read the steering's `invert` from the file's `rim` control.
 - `name_prompt::wheel_picks` (353-373) goes: the card takes `up`, `down`, `left`,
   `right`, `accept`, `back` from the frame, which the wheel's file gives
