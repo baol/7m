@@ -2337,7 +2337,7 @@ mod tests {
         let pics = brick_pictures(&road, &sh, &f, tile.face, tile, false);
         let drawn = |p: [f64; 2]| {
             pics.values()
-                .flat_map(|o| o.parts.iter().filter(|q| q.group == crate::junction_view::LAYER_JUNCTION).map(move |q| (o.reference, q)))
+                .flat_map(|o| o.parts.iter().filter(|q| q.group == crate::junction_view::LAYER_JUNCTION || q.group == road_view::LAYER_SETTS).map(move |q| (o.reference, q)))
                 .flat_map(|(at, q)| q.pos.chunks_exact(3).zip(q.col.chunks_exact(3)).map(move |(t, c)| (t, c[0], at)))
                 .find_map(|(t, c, at)| {
                     let q: [[f64; 2]; 3] = std::array::from_fn(|k| [t[k][0] as f64 + at[0], t[k][2] as f64 + at[2]]);
@@ -2350,7 +2350,7 @@ mod tests {
         };
         let nearer_stone = |c: [u8; 4]| {
             let of = |k: [f32; 4]| (0..3).map(|j| (k[j] * 255.0 - c[j] as f32).powi(2)).sum::<f32>();
-            of(road_view::STONE) < of(road_view::ASPHALT)
+            of(crate::setts_view::PLAIN) < of(road_view::ASPHALT)
         };
         let mut wrong = Vec::new();
         for i in 0..42 {
