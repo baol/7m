@@ -1972,13 +1972,16 @@ pub struct GroundChunk {
     /// kerb (`GroundSets::kerbs`) and segment, for the picture's paving shade
     /// (`kerb_source`).
     kerb_runs: Vec<[u32; 4]>,
+    /// Per source with triangles, in order: its first triangle and where it starts (the
+    /// point that says which chunk draws it, `GroundTri::own`), for `anchor`.
+    anchors: Vec<(u32, [f64; 2])>,
 }
 
 impl GroundChunk {
     /// The index of `tris` over the chunk with corner (x0, z0) (triangles reaching out of
     /// the chunk are kept whole and indexed where they lie in it).
     pub fn new(x0: f64, z0: f64, tris: Vec<GroundTri>) -> GroundChunk {
-        GroundChunk::with_fill(x0, z0, tris, Vec::new(), FillGrid::NONE, Vec::new())
+        GroundChunk::with_fill(x0, z0, tris, Vec::new(), FillGrid::NONE, Vec::new(), Vec::new())
     }
 
     /// `new`, the last `fill.len()` of `tris` the earth behind walls: each is indexed in
@@ -1991,6 +1994,7 @@ impl GroundChunk {
         fill: Vec<FillMeta>,
         grid: FillGrid,
         kerb_runs: Vec<[u32; 4]>,
+        anchors: Vec<(u32, [f64; 2])>,
     ) -> GroundChunk {
         let fill0 = tris.len() - fill.len();
         // (the earth's sources are a chunk's last, `Src::Fill`: its triangles are the last
@@ -2101,6 +2105,7 @@ impl GroundChunk {
             fill,
             grid,
             kerb_runs,
+            anchors,
         }
     }
 
@@ -2225,6 +2230,15 @@ impl GroundChunk {
         (j < r[1]).then_some((r[2] as usize, r[3] as usize))
     }
 
+    /// Where the source of triangle `j` (of `tris`) starts (a wall's, kerb's or track's
+    /// segment, a platform, a deck): inside this chunk for a triangle it draws (`own`), and
+    /// the same whichever cut of the scene holds the source. `None` for a chunk made from
+    /// bare triangles (`new`).
+    pub fn anchor(&self, j: usize) -> Option<[f64; 2]> {
+        let n = self.anchors.partition_point(|a| a.0 as usize <= j);
+        Some(self.anchors[n.checked_sub(1)?].1)
+    }
+
     /// Bytes it takes (triangles and index).
     pub fn bytes(&self) -> usize {
         self.tris.capacity() * std::mem::size_of::<GroundTri>()
@@ -2232,6 +2246,7 @@ impl GroundChunk {
             + 4 * (self.block.capacity() + self.start.capacity() + self.items.capacity())
             + self.fill.capacity() * std::mem::size_of::<FillMeta>()
             + 16 * self.kerb_runs.capacity()
+            + self.anchors.capacity() * std::mem::size_of::<(u32, [f64; 2])>()
     }
 }
 
@@ -3139,6 +3154,7 @@ impl GroundSets {
         let mut tris = Vec::new();
         let mut fill = Vec::new();
         let mut kerb_runs = Vec::new();
+        let mut anchors = Vec::new();
         let (mut buf, mut kbuf) = (Vec::new(), Vec::new());
         for &src in &self.segs[c] {
             buf.clear();
@@ -3192,6 +3208,9 @@ impl GroundSets {
             };
             // (drawn from the chunk its source starts in)
             let own = key_of(a[0], a[1]) == key;
+            if !buf.is_empty() {
+                anchors.push((tris.len() as u32, a));
+            }
             tris.extend(buf.iter().map(|&(p, part)| GroundTri { p, part, own }));
         }
         Some(Box::new(GroundChunk::with_fill(
@@ -3201,6 +3220,7 @@ impl GroundSets {
             fill,
             self.fill_grid,
             kerb_runs,
+            anchors,
         )))
     }
 }

@@ -3520,12 +3520,14 @@ impl SceneTerrain {
     }
 
     /// Whether (x, z) on patch `pi` lies on a square paved in setts (`paint::SETTS`) and off
-    /// every street's asphalt (by `SQUARE_EDGE`, as the junction surface draws it).
+    /// every street's asphalt (by `SQUARE_EDGE`, as the junction surface draws it). A street
+    /// ends where it ends: its lane carried on past its last point takes nothing from the
+    /// square.
     fn on_setts(&self, pi: usize, x: f64, z: f64, hits: &[Option<Hit>; MAX_HITS]) -> bool {
         let setts = &self.patches[pi].setts;
         !setts.is_empty()
             && setts.iter().any(|(pts, bb)| x >= bb[0] && x <= bb[1] && z >= bb[2] && z <= bb[3] && point_in(pts, x, z))
-            && !hits.iter().flatten().any(|h| h.d.abs() <= h.lat.asphalt(h.d) + SQUARE_EDGE)
+            && !hits.iter().flatten().any(|h| h.beyond == 0.0 && h.d.abs() <= h.lat.asphalt(h.d) + SQUARE_EDGE)
     }
 
     /// The surface kind at (x, z) on the model's top level, seen from above (as `height_at`:

@@ -266,7 +266,8 @@ ground under them lowered to the street and the embankments beside them shaped a
 banks. Features the map lacks are digitised by hand from the orthophoto and the lidar in
 a small spec (`bake/digitised.rs`): squares and car parks (paved at the lidar level,
 lighter paving, joined to the street without a step; `setts: true` paves one in stone
-setts, drawn in the setts' grey and felt as stone off the streets' asphalt: the station
+setts, drawn in the setts' grey and felt as stone off the streets' asphalt (which stops at
+a street's last point, not carried on into the square): the station
 yard and the parking square by Via Littorio), the seafront parapet and the
 harbour jetty; dry-stone terrace walls are found on the hillside in the lidar ground. Scene file format v4 carries the kerbs,
 surfaces and patch kerbs, v7 the squares paved in setts (a game that reads only up to v6
