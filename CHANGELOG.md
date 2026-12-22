@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- In the cockpit the driver now looks back when reversing: with R engaged the view
+  turns over the shoulder on the passenger's side, through the rear window, and turns
+  forwards again with a forward gear (the chase camera's rule; an unhurried 1.6 s, as a
+  seated body turns: eyes first, then the head, then the trunk twisting in the seat,
+  the picture a little tilted at the end; the drawer's **Reverse view** row set to **off** keeps the view ahead). The
+  cabins are closed for that view: the hatchback 4x4 has its rear, the cup hatchback
+  sees out of its tailgate, the city car's and the saloon's shelves meet their glass.
 - Scene pack 6 (both scenes rebaked from 99a0c8e's code, the `scenes-6` release): the road
   scenes and the world scene's bricks are now one bake. The pack's files are in the metres
   the bricks use, so a house, a tree, a wall or a parked car stands in
@@ -17,9 +24,20 @@
   - The scene pack's Busa has Arco's centre too, every lane of its old town drivable.
   - On `low` three short stretches of the main road by Cefalù draw up to 2.3 % over the
     triangle limit; the Busa's main road, up to 24 % over it before, keeps to it but for 4 m.
+- The coast road's timed run is read from a file, `coast.json`, with every point a place on
+  the earth: the same course, the same splits, gates and cones. A copy in `challenges/`, beside
+  your folder of saved setups, is read instead, so a split or the finish can be moved by
+  editing it; a file the game cannot use is named in the log with its line and field.
+  **Saved times:** the times set on scene pack 6 stay current (the file names that course
+  as its own); an edited copy is a new course with a new list; nothing is deleted.
 - Parked cars are placed by rules that look only at what stands round each one, so the
   world scene's bricks and the whole scene park the same cars.
 
+- A square paved in stone setts is stone right up to where a street ends: Piazza Duomo in
+  Cefalù had a block of asphalt 4 m by 3 m past the ends of Via Mandralisca and Corso
+  Ruggero, and Castel di Tusa's station yard had some too, drawn and felt.
+- In the world scene, the earth behind terrace walls and some kerbs are no longer missing
+  near the lines where two scene bricks meet (the car stood on air there).
 - A stone street keeps its paving where it meets other streets: the surface of a junction
   is drawn as the tyres feel it, so the old streets of Castel di Tusa and Cefalù show their
   setts and pale cross bands from end to end, where they turned to asphalt at each junction.

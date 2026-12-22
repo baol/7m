@@ -1210,10 +1210,16 @@ fn reverse_view_row(ui: &mut egui::Ui, reverse: &mut crate::camera::ReverseSetti
         for r in ReverseView::ALL {
             let hint = match r {
                 ReverseView::Turn => {
-                    "the chase camera swings round to look the way the car reverses"
+                    "the chase camera swings round to look the way the car reverses; \
+                     in the cockpit the driver looks back"
                 }
-                ReverseView::Overhead => "the chase camera rises above the car while reversing",
-                ReverseView::Off => "the chase camera stays behind the car",
+                ReverseView::Overhead => {
+                    "the chase camera rises above the car while reversing; \
+                     in the cockpit the driver looks back"
+                }
+                ReverseView::Off => {
+                    "the chase camera stays behind the car, the cockpit's driver looks ahead"
+                }
             };
             if ui
                 .selectable_label(reverse.view == r, r.label())

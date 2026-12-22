@@ -15,7 +15,7 @@
 //! scene file does not know, and a post hit would end a run that the timing line
 //! already judges).
 
-use crate::road_course::{post_offsets, sample_on, POST_HALF};
+use crate::road_course::{sample_on, POST_HALF};
 use crate::road_view::{Tiles, PAINT_LIFT};
 use crate::scene::RoadScene;
 use bevy::prelude::*;
@@ -37,7 +37,7 @@ pub struct Mark {
     pub road: usize,
     pub s: f64,
     pub kind: Kind,
-    /// Its gate's posts' offsets from the centre line (`post_offsets`; none drawn at a
+    /// Its gate's posts' offsets from the centre line (the file's posts; none drawn at a
     /// split).
     pub posts: [f64; 2],
 }
@@ -95,23 +95,36 @@ pub fn marks(road: &RoadScene) -> Arc<Drawn> {
         return v.clone();
     }
     let v = Arc::new(
-        match crate::road_course::resolve(&road.scene, &road.terrain) {
-            Ok(r) => Drawn {
+        // (`for_scene` reports a file that does not fit; then there are no marks.)
+        match crate::road_course::for_scene(road) {
+            Some(r) => Drawn {
                 marks: {
-                    let mark = |road: usize, s: f64, kind: Kind| Mark {
-                        road,
-                        s,
-                        kind,
-                        posts: post_offsets(&road_scene.scene, &road_scene.terrain, road, s),
+                    // (The posts as offsets from the street's centre line, left first.)
+                    let mark = |road: usize, s: f64, kind: Kind, posts: [[f64; 2]; 2]| {
+                        let smp = sample_on(&road_scene.terrain, road, s);
+                        let off = posts
+                            .map(|p| (p[0] - smp.p[0]) * smp.n[0] + (p[1] - smp.p[1]) * smp.n[1]);
+                        Mark {
+                            road,
+                            s,
+                            kind,
+                            posts: [off[0].min(off[1]), off[0].max(off[1])],
+                        }
                     };
-                    std::iter::once(mark(r.lead.roads[0], r.start.s, Kind::Start))
-                        .chain(r.splits.iter().map(|p| mark(0, p.s, Kind::Split)))
-                        .chain([mark(r.finish_road, r.finish.s, Kind::Finish)])
+                    std::iter::once(mark(r.lead.roads[0], r.start.s, Kind::Start, r.posts[0]))
+                        .chain(
+                            r.splits
+                                .iter()
+                                .zip(&r.split_shown)
+                                .filter(|(_, &shown)| shown)
+                                .map(|(p, _)| mark(0, p.s, Kind::Split, [[0.0; 2]; 2])),
+                        )
+                        .chain([mark(r.finish_road, r.finish.s, Kind::Finish, r.posts[1])])
                         .collect()
                 },
                 start_box: Some(start_box(&road.scene, &road.terrain, &r)),
             },
-            Err(_) => Drawn::default(),
+            None => Drawn::default(),
         },
     );
     let mut c = CACHE.lock().unwrap();
@@ -128,12 +141,10 @@ pub fn start_box(
     t: &SceneTerrain,
     r: &crate::road_course::Resolved,
 ) -> StartBox {
-    use crate::road_course::{
-        board_spot, box_middle, BOARD_CLEAR, BOARD_OUT, BOARD_SEARCH, BOX_SIDE,
-    };
+    use crate::road_course::{box_middle, BOARD_CLEAR, BOARD_OUT, BOARD_SEARCH, BOX_SIDE};
     let (m, yaw) = box_middle(t, r);
     let y = ground_y(t, m);
-    let board = board_spot(scene, t, r);
+    let board = r.board;
     // (The board's face looks along +Z at turn 0: turned to look along the run's way.)
     let board_turn = yaw.cos().atan2(-yaw.sin()) as f32;
     // The flag: beside the board (`world::flag_choices`), else beside the box in the
@@ -353,7 +364,7 @@ fn box_sides(tiles: &mut Tiles, t: &SceneTerrain, b: &StartBox) {
     }
 }
 
-/// Two slim posts on the pavements (`post_offsets`) and the banner between them.
+/// Two slim posts on the pavements (the file's) and the banner between them.
 fn gate(tiles: &mut Tiles, t: &SceneTerrain, m: &Mark) {
     let smp = sample_on(t, m.road, m.s);
     let (p, n) = (smp.p, smp.n);

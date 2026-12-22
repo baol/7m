@@ -66,7 +66,7 @@ pub const RAMP_GRADE: f64 = 0.12;
 const FACE: f64 = 0.02;
 
 /// What a challenge asks.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Check {
     /// Cross the line a → b (either way).
     Gate { a: [f64; 2], b: [f64; 2] },

@@ -11,7 +11,7 @@
 //! outline below follows what is drawn.
 
 use super::options::{self, CarOption, Choices, Flag, FlagHelp, Holder, Role, Saved};
-use super::{Axle, CarCamera, CarDef, CarKind, EngineVoice};
+use super::{Axle, CarCamera, CarDef, CarKind, EngineVoice, LookBack};
 use crate::contact::CarShape;
 use crate::vehicles::VehicleKind;
 use m7_physics::cars::bus as bu;
@@ -41,6 +41,7 @@ pub static DEF: CarDef = CarDef {
         chase_look: 1.3,
         chase_ahead: 2.0,
         eye: cabin::eye(),
+        look_back: LookBack::SEATED,
     },
     // Top speed about 113 km/h in the model (the maker's figure 105).
     speedo: (120.0, 20.0),
