@@ -107,15 +107,23 @@ pub const DECK: f64 = 1.2;
 pub const KERB_UP: f64 = 0.12;
 pub const KERB_CHAMFER: f64 = 0.03;
 /// Friction of stone setts / paving stones and of a pavement top, relative to dry asphalt.
+/// The setts' 0.85 is an **estimate**: a published figure for dry granite setts has not
+/// been found.
 pub const STONE_MU: f64 = 0.85;
 pub const PAVEMENT_MU: f64 = 0.8;
 /// A square's paving (`paint::SQUARE`, `PAVEMENT`, `SETTS`) starts this far past a street's
 /// asphalt edge [m]: the junction surface is drawn so, and the tyres feel a square paved in
 /// setts as stone from there.
 pub const SQUARE_EDGE: f64 = 0.3;
-/// Sett joints: depth [m] and spacing along / across the street [m].
-pub const SETT_JOINT: f64 = 0.003;
-pub const SETT_PITCH: [f64; 2] = [0.14, 0.11];
+/// A stone street's long waves: ISO 8608 `Gd(n0)` [m^3], class C (its band's middle).
+/// Basis: a published survey of stone pavements' profiles, which fall in classes C to E
+/// (of 54 profiles 20 in C, 28 in D, 6 in E); **assumed**: a kept village street is at the
+/// smooth end. The scene's own waves (`RoughSpec::gd0`, the asphalt's) are scaled to it.
+pub const STONE_GD0: f64 = 256e-6;
+/// A point of a street's setts asked for near a station takes the terrain's own answer
+/// when that lies within this far of it along the street [m], else the section at the
+/// station carried straight on (`SceneTerrain::sett_place_on`).
+pub const SETT_NEAR: f64 = 8.0;
 /// A street's (`RoadKind::Street`) embankment fades out over this distance from its
 /// formation edge [m] (houses stand close).
 pub const STREET_BLEND: f64 = 6.0;
@@ -872,6 +880,9 @@ struct PatchRt {
     /// The squares paved in setts reaching into the patch (`paint::SETTS`): outline and
     /// bounding box.
     setts: Vec<(Vec<[f64; 2]>, [f64; 4])>,
+    /// Whether stone may lie on the patch: a square paved in setts reaches into it or a
+    /// stone street comes within its rectangle (the heights look for the setts only then).
+    stone: bool,
     /// The retaining walls through the patch (`CutWall`).
     cuts: Vec<CutWall>,
     /// Broad phase over the cut walls' segments.
@@ -1153,6 +1164,8 @@ pub struct SceneTerrain {
     /// index cell): looked at where the other does not reach.
     cell_patch2: Vec<u16>,
     rough: Roughness,
+    /// The scene's waves scaled to a stone street's (`STONE_GD0`): their amplitude's ratio.
+    stone_k: f64,
     rough_scale: AtomicU64,
     /// Wet ground (see `set_moisture`).
     wet: AtomicBool,
@@ -1389,6 +1402,8 @@ impl SceneTerrain {
             roads.push(RoadRt { lim, hold, wallw, samples: ss.clone(), segs, group_ends: vec![None; gaps.len()], grouped: Vec::new(), gaps, gap_end, reach, street, len });
         }
         let islands: Vec<IslandRt> = scene.islands.iter().filter(|i| i.pts.len() >= 3).map(island_rt).collect();
+        // (where stone streets run: a patch near one may hold setts)
+        let stone_at: Vec<[f64; 2]> = scene.roads.iter().flat_map(|r| r.samples.iter().filter(|s| s.surf == surf::STONE).map(|s| s.p)).collect();
         let patches: Vec<PatchRt> = scene
             .patches
             .iter()
@@ -1430,7 +1445,10 @@ impl SceneTerrain {
                     .filter(|(_, bb)| bb[0] <= x1 && bb[1] >= p.x0 && bb[2] <= z1 && bb[3] >= p.z0)
                     .collect();
                 let island_index = IslandIndex::build(p.x0, p.z0, x1, z1, &isl, &islands);
-                PatchRt { p: p.clone(), island_index, setts, cuts, cut_grid }
+                let setts: Vec<(Vec<[f64; 2]>, [f64; 4])> = setts;
+                let reach = STREET_BLEND + 12.0;
+                let stone = !setts.is_empty() || stone_at.iter().any(|q| q[0] >= p.x0 - reach && q[0] <= x1 + reach && q[1] >= p.z0 - reach && q[1] <= z1 + reach);
+                PatchRt { p: p.clone(), island_index, setts, stone, cuts, cut_grid }
             })
             .collect();
         // Cell index: for each cell, the segment of each road nearest the cell centre among
@@ -1614,6 +1632,7 @@ impl SceneTerrain {
             cell_patch,
             cell_patch2,
             rough: Roughness::new(&scene.rough, &spans),
+            stone_k: if scene.rough.gd0 > 0.0 { (STONE_GD0 / scene.rough.gd0).sqrt() } else { 0.0 },
             rough_scale: AtomicU64::new(1.0f64.to_bits()),
             wet: AtomicBool::new(false),
             near: SampleIndex::new(&roads),
@@ -2314,10 +2333,8 @@ impl SceneTerrain {
         if w == 0.0 {
             return 0.0;
         }
-        let mut r = self.rough.at(ri, s, d, x, z);
-        if lat.surf == surf::STONE {
-            r -= SETT_JOINT * (joint(s / SETT_PITCH[0]).max(joint(d / SETT_PITCH[1])));
-        }
+        // (a stone street: its own waves, and the setts laid along it, `sett_place`)
+        let r = if lat.surf == surf::STONE { self.stone_k * self.rough.waves(ri, s, d, x, z) + crate::setts::felt(d, s) } else { self.rough.at(ri, s, d, x, z) };
         k * w * r
     }
 
@@ -2852,7 +2869,7 @@ impl SceneTerrain {
 
     /// Patch surface at (x, z): baked height, kerbs of raised islands, roughness on the
     /// paved area.
-    fn patch_height(&self, pi: usize, x: f64, z: f64, rk: f64) -> f64 {
+    fn patch_height(&self, pi: usize, x: f64, z: f64, rk: f64, hits: Option<&[Option<Hit>; MAX_HITS]>) -> f64 {
         let pr = &self.patches[pi];
         let p = &pr.p;
         let mut h = self.patch_h(pi, x, z);
@@ -2865,7 +2882,18 @@ impl SceneTerrain {
         }
         let k = rk;
         if k > 0.0 && sdf < ROUGH_EDGE {
-            h += k * smoothstep((ROUGH_EDGE - sdf) / ROUGH_EDGE) * self.rough.texture(x, z);
+            let mut r = self.rough.texture(x, z);
+            if pr.stone {
+                // (setts on the patch: a street's own or a square's, as `sett_lay` says)
+                let lay = match hits {
+                    Some(hits) => self.patch_lay(pi, x, z, hits),
+                    None => self.patch_lay(pi, x, z, &self.hits(x, z)),
+                };
+                if let Some((_, at)) = lay {
+                    r = self.stone_k * r + crate::setts::felt(at[0], at[1]);
+                }
+            }
+            h += k * smoothstep((ROUGH_EDGE - sdf) / ROUGH_EDGE) * r;
         }
         h + self.island_kerb(pi, x, z)
     }
@@ -2918,7 +2946,7 @@ impl SceneTerrain {
     fn base_in(&self, patch: Option<usize>, x: f64, z: f64, hits: &[Option<Hit>; MAX_HITS], rk: f64) -> f64 {
         let mut b = if let Some(pi) = patch {
             let p = &self.patches[pi].p;
-            let hp = self.patch_height(pi, x, z, rk);
+            let hp = self.patch_height(pi, x, z, rk, Some(hits));
             let ins = p.inset(x, z);
             if ins >= p.blend {
                 hp
@@ -3024,7 +3052,7 @@ impl SceneTerrain {
         if let Some(pi) = patch {
             let p = &self.patches[pi].p;
             if p.inset(x, z) >= p.blend {
-                return up(self.patch_height(pi, x, z, rk));
+                return up(self.patch_height(pi, x, z, rk, None));
             }
         }
         // Fast path: one ribbon in reach, no junction patch (most of a road).
@@ -3528,6 +3556,71 @@ impl SceneTerrain {
             && !hits.iter().flatten().any(|h| h.d.abs() <= h.lat.asphalt(h.d) + SQUARE_EDGE)
     }
 
+    /// The setts laid at (x, z) of patch `pi`, wherever the patch is paved: the street's
+    /// whose formation holds the point (the first, as the surface is told), else a square's
+    /// (`on_setts`). The street if any, and the point's place on the paving.
+    fn patch_lay(&self, pi: usize, x: f64, z: f64, hits: &[Option<Hit>; MAX_HITS]) -> Option<(Option<usize>, [f64; 2])> {
+        if let Some(h) = hits.iter().flatten().find(|h| Self::in_formation(h)) {
+            if h.lat.surf == surf::STONE {
+                return Some((Some(h.road), Self::place_of(h)));
+            }
+        }
+        self.on_setts(pi, x, z, hits).then_some((None, [x, -z]))
+    }
+
+    /// A hit's place on its street's setts: across from the centre line, along by the
+    /// whole road's stations (the same in a scene pack and in every scene brick); past the
+    /// street's end straight on from its last section.
+    #[inline]
+    fn place_of(h: &Hit) -> [f64; 2] {
+        [h.d, if h.seg == 0 && h.t <= 0.0 { h.s - h.beyond } else { h.s + h.beyond }]
+    }
+
+    /// The setts laid under a point on the level a point at height `y` belongs to: the
+    /// street they belong to (None on a square paved in setts) and the point's place on the
+    /// paving, (across, along) [m], which `setts` reads. None where the surface is not
+    /// stone. On a street, and on a junction that is the street's, across is the offset
+    /// from its centre line and along its station; on a square the fans run north: east and
+    /// north in the scene's metres, which a scene pack and its bricks share.
+    pub fn sett_lay(&self, x: f64, z: f64, y: f64) -> Option<(Option<usize>, [f64; 2])> {
+        let (sf, hit) = self.surface_near_model(x, z, y);
+        if sf != Surface::Stone {
+            return None;
+        }
+        match hit {
+            Some(h) if h.lat.surf == surf::STONE => Some((Some(h.road), Self::place_of(&h))),
+            _ => Some((None, [x, -z])),
+        }
+    }
+
+    /// A point's place on the setts laid there (`sett_lay`), None off the stone.
+    pub fn sett_place(&self, x: f64, z: f64, y: f64) -> Option<[f64; 2]> {
+        self.sett_lay(x, z, y).map(|l| l.1)
+    }
+
+    /// The place of (x, z) on street `road`'s setts, for a point known to belong to it near
+    /// station `near` (a corner of a piece of its paving): the terrain's own answer where
+    /// that lies within `SETT_NEAR` of the station, else the section at the station carried
+    /// straight on (past the street's end, off its reach, or where the street passes by
+    /// again and the nearer pass is the other one).
+    pub fn sett_place_on(&self, road: usize, x: f64, z: f64, near: f64) -> [f64; 2] {
+        if let Some(h) = self.locate(road, x, z) {
+            let at = Self::place_of(&h);
+            if (at[1] - near).abs() <= SETT_NEAR {
+                return at;
+            }
+        }
+        let ss = &self.roads[road].samples;
+        let (seg, t) = self.seg_at(road, near.clamp(ss[0].s, ss[ss.len() - 1].s));
+        let sg = &self.roads[road].segs[seg];
+        let c = [sg.c0[0] + t * sg.dc[0], sg.c0[1] + t * sg.dc[1]];
+        let n = [sg.n0[0] + t * sg.dn[0], sg.n0[1] + t * sg.dn[1]];
+        let l = n[0].hypot(n[1]);
+        let n = [n[0] / l, n[1] / l];
+        let q = [x - c[0], z - c[1]];
+        [q[0] * n[0] + q[1] * n[1], sg.s0 + t * sg.len + q[0] * n[1] - q[1] * n[0]]
+    }
+
     /// The surface kind at (x, z) on the model's top level, seen from above (as `height_at`:
     /// without the ground set; a street under a rail bridge is its asphalt).
     pub fn surface(&self, x: f64, z: f64) -> (Surface, Option<Hit>) {
@@ -3620,13 +3713,6 @@ impl SceneTerrain {
             })
             .min_by(|a, b| a.2.abs().total_cmp(&b.2.abs()))
     }
-}
-
-/// A sett joint profile over a pitch coordinate `u` (1 in the joint, 0 on the stone).
-#[inline]
-fn joint(u: f64) -> f64 {
-    let f = (u.rem_euclid(1.0) - 0.5).abs() * 2.0;
-    smoothstep((f - 0.82) / 0.18)
 }
 
 /// Of two levels, the one a point at height `y` stands on: the highest not more than
