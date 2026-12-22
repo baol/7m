@@ -176,6 +176,9 @@ pub struct Runs {
     cones: Vec<(f64, f64)>,
     /// What happened that the run HUD shows, oldest first; `run_hud` empties it.
     pub hud: Vec<HudEvent>,
+    /// A run that just finished and counts: whose, its total [s] and who drove it (`ghost`
+    /// takes it).
+    pub finished: Option<(crate::ghost::Key, f64, Option<String>)>,
     /// The visit to the loop under way: its laps, from the first start to the restart
     /// or to leaving.
     pub session: Option<Session>,
@@ -278,6 +281,7 @@ impl Runs {
             out_since: None,
             cones: Vec::new(),
             hud: Vec::new(),
+            finished: None,
             session: None,
             still_since: None,
             last_name: None,
@@ -312,6 +316,21 @@ impl Runs {
     #[cfg(test)]
     pub fn forget_last_on(&mut self) {
         self.last_on = None;
+    }
+
+    /// What a ghost of `sim`'s car in the place of the run is kept under (None: no run).
+    pub fn ghost_key(&self, sim: &crate::sim::Sim) -> Option<crate::ghost::Key> {
+        let course = &self.courses[self.run.as_ref()?.0];
+        let (class, version) = match &self.coast {
+            Some(c) => (format!("{:?}", class_of(sim)), c.version.clone()),
+            None => (String::new(), course.version()),
+        };
+        Some(crate::ghost::Key {
+            place: course.place.key().into(),
+            car: sim.cars[0].kind.key().into(),
+            class,
+            course: version,
+        })
     }
 
     /// The driver's name from the drawer: used from now on for the coast road's records
@@ -954,6 +973,16 @@ fn advance(
         }
         return;
     }
+    let finished = events.iter().find_map(|e| match e {
+        Event::Finished { time, penalties, skipped: 0, .. } => Some(time + penalties),
+        _ => None,
+    });
+    if let Some(total) = finished {
+        let driver = runs.run.as_ref().and_then(|r| r.1.entrant.clone());
+        runs.finished = runs
+            .ghost_key(sim)
+            .map(|k| (k, total, driver.and_then(|e| e.name)));
+    }
     let save = take_events(runs, events, sim.cars[0].kind.key());
     note_still(runs, o.speed, o.t);
     if save && runs.persist {
@@ -1066,6 +1095,9 @@ fn coast_events(
                         )
                     }
                     None => {
+                        runs.finished = runs
+                            .ghost_key(sim)
+                            .map(|k| (k, time, Some(runs.driver.clone())));
                         let date = road_records::today();
                         save |= runs.records.note_course(&c, &date);
                         let n = runs.records.note_run(road_records::Record {

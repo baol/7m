@@ -89,6 +89,7 @@ mod alloc_count {
 // (No HID on the web or iOS.)
 #[cfg_attr(any(target_arch = "wasm32", target_os = "ios"), allow(dead_code))]
 mod ffb;
+mod ghost;
 mod globe;
 mod globe_jump;
 mod globe_shot;
@@ -706,6 +707,10 @@ fn run(args: Vec<String>) {
     .add_plugins(course_run::CourseRunPlugin {
         persist: !tool_run,
         driver: arg_value(&args, "--driver"),
+    })
+    // The best run of each place and car recorded: kept in game runs only.
+    .add_plugins(ghost::GhostPlugin {
+        persist: !tool_run,
     })
     // "Who's driving?" before a timed run: the last name saved in game runs only.
     .add_plugins(name_prompt::NamePromptPlugin {
