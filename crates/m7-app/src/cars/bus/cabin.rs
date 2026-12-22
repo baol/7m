@@ -1374,8 +1374,8 @@ mod tests {
         let eyes = [
             EYE_MODEL,
             EYE_MODEL + Vec3::new(0.05, 0.0, 0.10),
-            // (the driver's, turned to look back: `cars::LookBack::SEATED`)
-            EYE_MODEL + Vec3::new(-0.13, 0.0, 0.18),
+            // (the driver's, turned to look back: where `camera::cockpit_seat` takes the eyes)
+            EYE_MODEL + Vec3::new(-0.09, 0.0, 0.19),
             Vec3::new(-0.25, 1.50, 0.0),
         ];
         let mut all = 0;

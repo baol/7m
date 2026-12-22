@@ -1077,34 +1077,58 @@ const COCKPIT_DOWN: f32 = 0.08;
 
 /// The cockpit camera in the chassis frame (X forward, Y up, Z right): the eye and the
 /// camera's rotation with the driver `t` of the way through the turn to look back (0
-/// facing forwards .. 1 looking back, linear in time), by the car's look-back figures,
-/// over the inside shoulder (`CarCamera::look_back_side`).
+/// facing forwards .. 1 looking back, linear in time), over the inside shoulder
+/// (`CarCamera::look_back_side`).
 ///
-/// The parts of the body do not move together. The eyes and the head lead (the view's
-/// turn, over the first four fifths), the trunk follows (the eyes' move back and towards
-/// the middle, over the last four fifths), and the head settles into its lean in the
-/// second half. Each part starts and stops without a jolt (its speed and its
-/// acceleration are zero at both ends). The shares are estimates, set by eye. Turning
-/// forwards again is the same film run backwards.
+/// The driver is a seated body (`cars::LookBack`): hips fixed in the seat, a spine up to
+/// the base of the neck, the head on it, the eyes in the head. Facing forwards the eyes
+/// are at `CarCamera::eye` and the body is placed under them. To look back:
+///
+/// - the eyes turn in their sockets first (the first 35 % of the time);
+/// - the neck turns the head on the shoulders (5 % to 75 %);
+/// - the trunk follows (20 % to the end): it twists about the spine, bends towards the
+///   middle of the car and comes off the backrest, all about the hips.
+///
+/// The eye point is carried through that chain, so it swings back and inwards on the arcs
+/// the body makes, and rises or sinks as they do. The spine leans back with the seat, so
+/// twisting about it tips the shoulders towards the turn; the neck rights the head but
+/// keeps a share of that tilt, which is the slight tilt of the picture at the end. The
+/// eyes hold the look at its usual angle under level throughout. Each part starts and
+/// stops without a jolt (speed and acceleration zero at both ends). The shares of the
+/// time are estimates. Turning forwards again is the same film run backwards.
 pub(crate) fn cockpit_seat(cc: &crate::cars::CarCamera, t: f32) -> (Vec3, Quat) {
     let part = |from: f32, to: f32| {
         let x = ((t - from) / (to - from)).clamp(0.0, 1.0);
         x * x * x * (x * (6.0 * x - 15.0) + 10.0)
     };
-    let (head, trunk, lean) = (part(0.0, 0.8), part(0.2, 1.0), part(0.5, 1.0));
+    let (eyes, neck, trunk) = (part(0.0, 0.35), part(0.05, 0.75), part(0.2, 1.0));
+    let b = cc.look_back;
     let side = cc.look_back_side();
-    let [back, up, inwards] = cc.look_back.shift;
-    let eye = Vec3::from_array(cc.eye) + trunk * Vec3::new(-back, up, side * inwards);
-    let yaw = head * cc.look_back.yaw_deg.to_radians();
-    let tilt = lean * cc.look_back.tilt_deg.to_radians();
-    // (A turn about +Y takes X towards -Z: to the right is a negative one. The lean is a
-    // roll about the camera's own axis, which points back at the viewer: a positive one
-    // takes the head's top to the view's left, the car's middle for a driver on the left
-    // looking back.)
-    let look = Quat::from_rotation_y(-side * yaw)
-        * Quat::from_rotation_z(-COCKPIT_DOWN)
-        * Quat::from_rotation_y(-std::f32::consts::FRAC_PI_2)
-        * Quat::from_rotation_z(side * tilt);
+    let rad = |deg: f32| deg.to_radians();
+    // The body at rest, placed under the eyes: the neck's base, the hip joint.
+    let eye0 = Vec3::from_array(cc.eye);
+    let head = Vec3::new(b.eyes[0], b.eyes[1], 0.0);
+    let up_spine = Vec3::new(-rad(b.rake_deg).sin(), rad(b.rake_deg).cos(), 0.0);
+    let hip = eye0 - head - up_spine * b.spine;
+    // The trunk about the hips: the twist about the spine, then off the backrest, then
+    // towards the middle. (A turn about +Y takes X towards -Z: to the right is a negative
+    // one. About +X, Y goes towards +Z; about +Z, Y goes towards -X.)
+    let trunk_rot = Quat::from_rotation_x(side * trunk * rad(b.bend_deg))
+        * Quat::from_rotation_z(-trunk * rad(b.forward_deg))
+        * Quat::from_axis_angle(up_spine, -side * trunk * rad(b.trunk_deg));
+    let neck_base = hip + trunk_rot * (up_spine * b.spine);
+    // The head on the shoulders, then righted: the neck takes out all but a share of the
+    // tilt the trunk gave it.
+    let turned = trunk_rot * Quat::from_rotation_y(-side * neck * rad(b.neck_deg));
+    let righting = Quat::from_rotation_arc(turned * Vec3::Y, Vec3::Y);
+    let head_rot = Quat::IDENTITY.slerp(righting, 1.0 - b.tilt_kept) * turned;
+    let eye = neck_base + head_rot * head;
+    // The eyes in the head: turned towards the look, and held `COCKPIT_DOWN` under level
+    // whatever the head does.
+    let gaze = head_rot * Quat::from_rotation_y(-side * eyes * rad(b.eyes_deg)) * Vec3::X;
+    let flat = Vec3::new(gaze.x, 0.0, gaze.z).normalize();
+    let dir = flat * COCKPIT_DOWN.cos() - Vec3::Y * COCKPIT_DOWN.sin();
+    let look = Transform::IDENTITY.looking_to(dir, head_rot * Vec3::Y).rotation;
     (eye, look)
 }
 
@@ -1937,52 +1961,55 @@ mod tests {
     }
 
     /// Every car's cockpit camera: facing forwards it is where it always was; looking back
-    /// it has turned by the car's own figure towards the middle of the car (the roadster's
-    /// driver, on the right, to the left; the others to the right), level as before, the
-    /// head leaning a little towards the middle, the eyes back and nearer the middle;
-    /// half way the head is well ahead of the trunk, and both start and stop gently.
+    /// the view has turned by about the sum of the body's three turns towards the middle
+    /// of the car (the roadster's driver, on the right, to the left; the others to the
+    /// right), under level as before, the head a little tilted towards the middle, the
+    /// eyes back and nearer the middle on the arcs the body makes; on the way the eyes
+    /// lead, the trunk comes last, and nothing jolts.
     #[test]
     fn the_cockpit_looks_back_over_the_inside_shoulder_in_every_car() {
         for kind in crate::cars::CarKind::ALL {
             let cc = kind.camera();
             let lb = cc.look_back;
-            assert!((90.0..=180.0).contains(&lb.yaw_deg), "{kind:?}: {lb:?}");
-            assert!(lb.shift.iter().all(|m| m.abs() <= 0.3), "{kind:?}: {lb:?}");
+            let sum = lb.trunk_deg + lb.neck_deg + lb.eyes_deg;
+            assert!((120.0..=170.0).contains(&sum), "{kind:?}: {lb:?}");
             let seat = Vec3::from_array(cc.eye);
             let (eye, look) = cockpit_seat(&cc, 0.0);
-            assert_eq!(eye, seat, "{kind:?}");
+            assert!(close(eye, seat), "{kind:?}: {eye:?}");
             let was = Quat::from_rotation_z(-0.08)
                 * Quat::from_rotation_y(-std::f32::consts::FRAC_PI_2);
-            assert!(look.angle_between(was) < 1e-6, "{kind:?}");
+            assert!(look.angle_between(was) < 1e-4, "{kind:?}");
 
             let (eye, look) = cockpit_seat(&cc, 1.0);
-            let (dir, up) = (look * Vec3::NEG_Z, look * Vec3::Y);
+            let dir = look * Vec3::NEG_Z;
             let side = if kind == crate::cars::CarKind::Roadster { -1.0 } else { 1.0 };
             assert_eq!(cc.look_back_side(), side, "{kind:?}");
             assert_eq!(seat.z.signum(), -side, "{kind:?}: turns away from its door");
             let yaw = (side * dir.z).atan2(dir.x).to_degrees();
-            assert!((yaw - lb.yaw_deg).abs() < 1e-3, "{kind:?}: {yaw}");
+            assert!((yaw - sum).abs() < 8.0, "{kind:?}: the view turned {yaw} of {sum}");
             assert!((dir.y + 0.08f32.sin()).abs() < 1e-5, "{kind:?}: {dir:?}");
-            assert!(up.y > 0.99, "{kind:?}: head nearly upright, {up:?}");
-            // (The lean: how far the line through the eyes is off level, its end on the
-            // middle's side down.)
-            let lean = (side * (look * Vec3::X).y).asin().to_degrees();
-            assert!((lean - lb.tilt_deg).abs() < 0.1, "{kind:?}: leans {lean}");
-            assert!((1.0..=10.0).contains(&lb.tilt_deg), "{kind:?}: {lb:?}");
-            // The eyes go back and towards the middle, never past it, and stay inside the
-            // car's width.
-            assert!(eye.x < seat.x && eye.z.abs() < seat.z.abs(), "{kind:?}: {eye:?}");
+            // The tilt: how far the line through the eyes is off level, its end on the
+            // middle's side down. A little, and to that side.
+            let tilt = (side * (look * Vec3::X).y).asin().to_degrees();
+            assert!((2.0..=9.0).contains(&tilt), "{kind:?}: tilted {tilt}");
+            // The eyes go back and towards the middle, never past it, stay inside the
+            // car's width, and neither rise nor sink by more than a few centimetres.
+            let moved = eye - seat;
+            assert!(moved.x < -0.05 && moved.x > -0.30, "{kind:?}: {moved:?}");
+            assert!(side * moved.z > 0.08 && side * moved.z < 0.30, "{kind:?}: {moved:?}");
+            assert!(moved.y.abs() < 0.06, "{kind:?}: {moved:?}");
             assert_eq!(eye.z.signum(), seat.z.signum(), "{kind:?}: {eye:?}");
+            if kind == crate::cars::CarKind::Saloon {
+                println!("the seated driver looking back: view {yaw:.1} deg, tilt {tilt:.1} deg, eyes moved {moved:?}");
+            }
 
-            // Half way: the head has done most of its turn, the trunk less than half of
-            // its move, the lean has not begun.
-            let (at, half) = cockpit_seat(&cc, 0.5);
-            let (d, across) = (half * Vec3::NEG_Z, half * Vec3::X);
-            let yaw = (side * d.z).atan2(d.x).to_degrees();
-            assert!(yaw > 0.6 * lb.yaw_deg && yaw < 0.85 * lb.yaw_deg, "{kind:?}: {yaw}");
-            let moved = (at - seat).length() / (eye - seat).length();
-            assert!(moved > 0.1 && moved < 0.4, "{kind:?}: {moved}");
-            assert!(across.y.abs() < 1e-4, "{kind:?}: the head still level, {across:?}");
+            // A third of the way: the eyes have all but done their turn, the head is
+            // under way, the trunk has barely begun (the eye point has hardly moved).
+            let (at, third) = cockpit_seat(&cc, 0.33);
+            let d = third * Vec3::NEG_Z;
+            let yaw_then = (side * d.z).atan2(d.x).to_degrees();
+            assert!(yaw_then > lb.eyes_deg && yaw_then < 0.6 * sum, "{kind:?}: {yaw_then}");
+            assert!((at - seat).length() < 0.4 * moved.length(), "{kind:?}");
             // No jolt at either end, and never faster than an unhurried turn of the
             // head: under 250 deg/s at 60 frames a second over `LOOK_S`.
             let dir = |t: f32| cockpit_seat(&cc, t).1 * Vec3::NEG_Z;
@@ -1991,6 +2018,12 @@ mod tests {
             assert!(turn(0.0) < 1.0 && turn(1.0 - step) < 1.0, "{kind:?}");
             let fastest = (0..(60.0 * LOOK_S) as usize).map(|k| turn(k as f32 * step)).fold(0.0, f32::max);
             assert!(fastest < 250.0, "{kind:?}: {fastest} deg/s");
+            // The eye point moves without a jump too: under 0.6 m/s.
+            let at = |t: f32| cockpit_seat(&cc, t).0;
+            let quickest = (0..(60.0 * LOOK_S) as usize)
+                .map(|k| (at(k as f32 * step + step) - at(k as f32 * step)).length() * 60.0)
+                .fold(0.0, f32::max);
+            assert!(quickest < 0.6, "{kind:?}: {quickest} m/s");
         }
     }
 

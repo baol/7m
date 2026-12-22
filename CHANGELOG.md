@@ -4,8 +4,9 @@
 
 - In the cockpit the driver now looks back when reversing: with R engaged the view
   turns over the shoulder on the passenger's side, through the rear window, and turns
-  forwards again with a forward gear (the chase camera's rule; an unhurried 1.6 s,
-  head first, shoulders after, the head a little tilted at the end; the drawer's **Reverse view** row set to **off** keeps the view ahead). The
+  forwards again with a forward gear (the chase camera's rule; an unhurried 1.6 s, as a
+  seated body turns: eyes first, then the head, then the trunk twisting in the seat,
+  the picture a little tilted at the end; the drawer's **Reverse view** row set to **off** keeps the view ahead). The
   cabins are closed for that view: the hatchback 4x4 has its rear, the cup hatchback
   sees out of its tailgate, the city car's and the saloon's shelves meet their glass.
 - A developer option for whoever opens the game for someone else: `--try-card FILE` and

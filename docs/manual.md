@@ -1685,12 +1685,13 @@ saved with the graphics quality; `--reverse-view turn|overhead|off` sets it for 
 and changing it while reversing eases from one view to the other.
 
 In the cockpit the driver looks back over the shoulder towards the middle of the car,
-by the same rule: the view turns 150 degrees and the head moves 13 cm back and 18 cm
-towards the middle of the car, so you look out through the rear window (over the tail
-in the roadster, down the aisle in the bus), and it turns forwards again with a forward
-gear. The turn takes 1.6 s and moves as a person does: the eyes and head lead, the
-shoulders follow, both start and stop gently, and the head ends leaning a little
-(5 degrees) towards the middle.
+by the same rule, so you look out through the rear window (over the tail in the
+roadster, down the aisle in the bus), and turns forwards again with a forward gear.
+The turn takes 1.6 s and is a seated body's: the eyes turn first, the neck turns the
+head, then the trunk twists, bends towards the middle and comes off the backrest, the
+hips staying in the seat. The view ends about 150 degrees round, the eyes about 9 cm
+back and 19 cm nearer the middle, and the picture a little tilted (5 degrees), because
+a body twisting in a raked seat tips that way. Each part starts and stops gently.
 With **turn round** or **overhead** chosen the driver looks back; with **off** the
 view stays ahead. The orbit and top-down views stay as they are. A replay turns the
 camera where the drive did, from the recorded gear and speed. On the iPad the drawer is
