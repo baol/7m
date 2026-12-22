@@ -1740,7 +1740,34 @@ Tuning to meet a test changes physical parameters, never adds fudge factors.
   driver's helmet), wheels, visible suspension links. Body solid / translucent / frame
   only; frame tubes drawn deformed and coloured by strain, exaggeration ×1 / ×20 / ×100.
 - Skid marks, tyre smoke, synthesised engine and tyre sounds.
-- Cameras: chase, cockpit, orbit, top-down.
+- Cameras: chase, cockpit, orbit, top-down. Reversing, the chase camera turns round
+  the car and the cockpit's driver looks back (`camera.rs`: `ReverseWatch` decides from
+  gear and speed, each view's `CamState` carries its swing). The look back is a seated
+  body's (`cars::LookBack`, every car's the same so far; `camera::cockpit_seat` carries
+  the eye point through it): the hips fixed in the seat, a spine of 0.52 m leaning back
+  20 degrees with the seat up to the base of the neck, the eyes 0.10 m ahead of that
+  and 0.15 m above. The trunk twists 45 degrees about the spine, bends 10 degrees
+  towards the middle and comes 6 degrees off the backrest; the neck turns the head 70
+  degrees; the eyes turn 35 in the head and hold the look at its usual angle under
+  level. Twisting about a raked spine tips the shoulders towards the turn; the neck
+  rights the head but for a quarter of that tilt. What comes out: the view 148 degrees
+  round, the picture tilted 5 degrees, the eyes 0.09 m back, 0.19 m towards the middle
+  and 2 mm lower, to the side away from the door (read from the side the eye sits on).
+  The turn takes 1.6 s (`camera::LOOK_S`; at the chase swing's 0.7 s the owner found
+  it sickening): the eyes over the first 35 % of it, the neck from 5 to 75 %, the trunk
+  from 20 % to the end, each with zero speed and acceleration at its ends; the view
+  turns at under 250 deg/s. All of these figures are estimates (range of motion,
+  rounded sitting dimensions, shares and the righting by eye), none measured on a
+  driver. The cup hatchback's harnessed
+  driver is given the same turn, more than the belts would allow: a liberty taken so
+  the view is of use. The cabins were built for the view ahead; for the view back the
+  4x4 got its rear (pillars, roof rails, load floor, wheel arch boxes, tail panel,
+  following the body's own sections 4 mm inside the skin), the driven cup hatchback's
+  tailgate lost the prop's inner panel behind the glass and got its frame lined, the
+  city car's shelf and the saloon's were moved to the glass's foot. A test casts the
+  picture's rays from the turned eye (half-way and all the way) and counts those that
+  reach the outside through painted metal (`car_view::tests::
+  looking_back_no_cabin_is_see_through`, with what is left as ceilings).
 - HUD: speedometer and rev counter as twin dials with the gear, a clock (the sky's time
   and date, set in place) and an inclinometer, pedal bars, SLIDE, CONTACT and SCRAPE tags, and a minimap (below). The key help (`help.rs`) is an
   egui card over the dimmed view, built from a table of sections, so the in-game list is
@@ -4068,7 +4095,13 @@ reach of the side roads).
   the one kind not made at 0, because its heights were made at the default before and are
   kept bit for bit (flagged: at another roughness setting the earth is not remade, as it
   was not before). The chunk the earth's segment starts in draws it (the walls' layer,
-  shaded per wall segment as before); the picture's own faces that close the strip's ends
+  shaded per wall segment as before), filed where
+  that segment starts, as every part of the set is where its own source starts
+  (`GroundChunk::anchor`). A scene brick draws what starts in its own cells, and holds all
+  of it (`every_brick_holds_the_ground_set_it_draws`). Until 22 December 2026 the whole
+  chunk was filed under its corner: where a chunk lies across two bricks' border, the walls'
+  earth and the kerbs further than a brick's margin (32 m) into the brick without the
+  corner were not drawn. The picture's own faces that close the strip's ends
   stay in `scenery_view::wall_backfill`; the wall's top band is drawn by the wall's mesh,
   under its coping, as before. `without_ground_set` keeps the earth (the baker reads it),
   and nothing else of the set: its other parts' sources (`kerbs`, `platforms`,

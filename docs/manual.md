@@ -1061,13 +1061,19 @@ Emanuele by the shore: 24.1 km with ten splits on the way.
   (its level crossing is the split) and Rocca Palumma. The level crossings carry no name
   in the map: each is called after the named place beside it. The holiday village in the
   map lies west of Cefalù, past the finish, so it is not a split.
-- **The course may move**: every split is found by its name in the scene when the scene
-  loads (a place, a bridge, a level crossing, a junction, a beach), and the start's and
-  the finish's streets by their names in the map. A new scene file can move a split or
-  the ways in; the course then has a new **version**, and the drawer's Records tab shows
-  which version each record belongs to. Scene pack 6 is such a file: the first run on it
-  opens a new list of best times, with no best to beat yet, and every time set before stays
-  in the Records tab under the older course's notes. Nothing is deleted.
+- **The course is a file**: the start, the splits, the finish, the gates and the cones
+  are read from `coast.json`, every point a place on the earth, and put on the scene's
+  roads when the scene loads. The game brings its own copy; a copy in `challenges/`, beside
+  the folder of your saved setups (see [Where your files live](#where-your-files-live)), is
+  read instead, so a split or the finish moved there shows at the next start. A file the
+  game cannot use (a field missing, a line off its street) is named in the log with the
+  line and the field, and the scene then has no timed run. Each course has a **version**,
+  and the drawer's Records tab shows which version each record belongs to. Scene pack 6
+  opened a new list of best times (its course stands a little differently), with no best
+  to beat yet; every time set before stays in the Records tab under the older course's
+  notes. Times set on scene pack 6 stay current with the course read from its file: the
+  file names pack 6's course as its own. A copy you have edited is a new course, with its
+  own list. Nothing is deleted.
 - **Fair runs**: back to the start, a teleport, a new car or a new scene ends the run.
   For the first three the readout says so and why for 30 s (`RUN ENDED: car moved`, with
   `Cmd-Y / D-pad up: back to the start box`); a new scene has no coast readout, and the log says
@@ -1734,8 +1740,18 @@ at the top of the screen; handy for a parking gap), or **off** (the camera stays
 the car). Backing up to a building, when the overhead spot would be inside it or hidden
 behind it, the camera turns round instead until you go forwards again. The choice is
 saved with the graphics quality; `--reverse-view turn|overhead|off` sets it for one run,
-and changing it while reversing eases from one view to the other. Only the chase camera
-changes: the cockpit, orbit and top-down views stay as they are. A replay turns the
+and changing it while reversing eases from one view to the other.
+
+In the cockpit the driver looks back over the shoulder towards the middle of the car,
+by the same rule, so you look out through the rear window (over the tail in the
+roadster, down the aisle in the bus), and turns forwards again with a forward gear.
+The turn takes 1.6 s and is a seated body's: the eyes turn first, the neck turns the
+head, then the trunk twists, bends towards the middle and comes off the backrest, the
+hips staying in the seat. The view ends about 150 degrees round, the eyes about 9 cm
+back and 19 cm nearer the middle, and the picture a little tilted (5 degrees), because
+a body twisting in a raked seat tips that way. Each part starts and stops gently.
+With **turn round** or **overhead** chosen the driver looks back; with **off** the
+view stays ahead. The orbit and top-down views stay as they are. A replay turns the
 camera where the drive did, from the recorded gear and speed. On the iPad the drawer is
 shut and the touch menu has no row for it, so the camera turns round.
 
@@ -2079,6 +2095,7 @@ passes: their cost on a real graphics card has not been measured yet.
 | saved setups (`setups/*.json`; the hatchback 4x4's in `setups/hatchback-4x4/`) | `~/Library/Application Support/7m/setups/` | `$XDG_DATA_HOME/7m/setups/` (default `~/.local/share/7m/setups/`) |
 | best times on the Scrub Loop and in the Test Yard (`best_times.json`) | `~/Library/Application Support/7m/` | `$XDG_DATA_HOME/7m/` (default `~/.local/share/7m/`) |
 | the coast road's records (`road_records.json`) | `~/Library/Application Support/7m/` | `$XDG_DATA_HOME/7m/` (default `~/.local/share/7m/`) |
+| your copy of the coast road's course, read instead of the game's (`challenges/coast.json`) | `~/Library/Application Support/7m/challenges/` | `$XDG_DATA_HOME/7m/challenges/` (default `~/.local/share/7m/challenges/`) |
 | driver's name for every timed run: the last one given to **Who's driving?** or the Records tab (`driver.json`, `{"driver": "Anna"}`) | `~/Library/Application Support/7m/` | `$XDG_CONFIG_HOME/7m/` (default `~/.config/7m/`) |
 | last drive (`telemetry.csv`) | `~/Library/Application Support/7m/` | `$XDG_DATA_HOME/7m/` (default `~/.local/share/7m/`) |
 | screenshots (I or F12, `screenshots/shot-*.png` and `.txt`) | `~/Library/Application Support/7m/screenshots/` | `$XDG_DATA_HOME/7m/screenshots/` (default `~/.local/share/7m/screenshots/`) |

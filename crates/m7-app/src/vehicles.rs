@@ -365,10 +365,37 @@ pub fn build_driven(kind: VehicleKind, colour: usize) -> VehicleMesh {
 /// its own (`cup_cabin`). A copy of the prop's figures.
 pub const CUP_WHEEL_HUB: (Vec3, f32) = (Vec3::new(0.34, 0.88, -0.36), 0.18);
 
+/// The cup hatchback's tailgate along the car (model frame x) [m]: the roof's end at its
+/// hinges and the foot of its window.
+const CUP_TAILGATE: (f32, f32) = (-1.63, -1.85);
+
+/// A rear wheel's house as the cabin sees it: the inner wall, the top and the two ends of
+/// a box about `centre` (`half` its half sizes, on the side `centre.z` is), facing the
+/// cabin. It has no outer face and no underside: the cabin's parts are drawn from every
+/// camera, and those would stand in front of the wheel seen from outside.
+pub(crate) fn wheel_house(b: &mut MeshBuilder, centre: Vec3, half: Vec3) {
+    let s = centre.z.signum();
+    // (x: -1 rear, 1 front; y: -1 foot, 1 top; z: 1 the inner wall, -1 the outer edge)
+    let p = |x: f32, y: f32, z: f32| centre + Vec3::new(x * half.x, y * half.y, -s * z * half.z);
+    for q in [
+        [p(-1.0, -1.0, 1.0), p(1.0, -1.0, 1.0), p(1.0, 1.0, 1.0), p(-1.0, 1.0, 1.0)],
+        [p(-1.0, 1.0, 1.0), p(1.0, 1.0, 1.0), p(1.0, 1.0, -1.0), p(-1.0, 1.0, -1.0)],
+        [p(1.0, -1.0, 1.0), p(1.0, -1.0, -1.0), p(1.0, 1.0, -1.0), p(1.0, 1.0, 1.0)],
+        [p(-1.0, -1.0, 1.0), p(-1.0, -1.0, -1.0), p(-1.0, 1.0, -1.0), p(-1.0, 1.0, 1.0)],
+    ] {
+        b.quad(q[0], q[1], q[2], q[3], Some(centre));
+    }
+}
+
 /// The driven cup hatchback: `build_driven`'s body less its fixed steering wheel, and its
 /// bare cabin (the floor, the inner panels, the headlining, the cage) as a part of its own
 /// (so it can be drawn without the roof's shadow), the bare metal painted in the livery's
-/// main colour. The parked ones are untouched.
+/// main colour. The prop's cabin closes the tailgate with one panel under its window (all
+/// that is seen through the side windows from outside); the driver looking back needs the
+/// window, so here that panel is left out and the tailgate's frame is lined instead, each
+/// side from the window sill up to the glass's edge; a strip joins the tail's panel to
+/// the glass's foot, and the pillar's leaning front edge is set in with the panel behind
+/// it. The parked ones are untouched.
 pub fn build_driven_cup(colour: usize) -> (VehicleMesh, MeshBuilder) {
     let mut vm = build_driven(VehicleKind::CupHatchback, colour);
     let (_, main, _) = cup_livery(colour);
@@ -376,7 +403,44 @@ pub fn build_driven_cup(colour: usize) -> (VehicleMesh, MeshBuilder) {
     let (hub, r) = CUP_WHEEL_HUB;
     let (mut body, mut cabin) = (MeshBuilder::new(), MeshBuilder::new());
     let b = &vm.body;
+    // The tailgate's inside: the cabin's one panel wholly between the roof's end and the
+    // window's foot (the sides' panels there reach down to the floor, the tail's stands at
+    // the foot).
+    let (x_end, x_base) = CUP_TAILGATE;
+    let tailgate = |t: usize| {
+        let p = &b.pos[t..t + 3];
+        b.col[t] == CUP_CABIN
+            && p.iter().all(|p| p[0] < x_end + 1e-4 && p[0] > x_base - 1e-4 && p[1] > 0.5)
+            && p.iter().any(|q| (q[0] - p[0][0]).abs() > 0.1)
+    };
+    // Its corners (the roof edge's foot each side at both ends) and the glass's (the
+    // widest points of the window at the same ends).
+    let widest = |pos: &[[f32; 3]], x: f32| {
+        let at = pos.iter().filter(|p| (p[0] - x).abs() < 1e-4);
+        at.max_by(|a, b| a[2].total_cmp(&b[2])).map(|p| Vec3::from(*p))
+    };
+    let panel: Vec<[f32; 3]> = (0..b.pos.len())
+        .step_by(3)
+        .filter(|&t| tailgate(t))
+        .flat_map(|t| b.pos[t..t + 3].to_vec())
+        .collect();
+    let frame = [x_end, x_base].map(|x| (widest(&panel, x), widest(&vm.glass.pos, x)));
+    // The window sill each end (the top of the sides' panels there), and the rear door
+    // window's end, where the pillar's leaning front edge stands on the skin itself.
+    let xe = spec(VehicleKind::CupHatchback).axle_x()[1];
+    let sills = [x_end, x_base].map(|x| {
+        let at = b.pos.iter().zip(&b.col).filter(|(p, c)| {
+            **c == CUP_CABIN && (p[0] - x).abs() < 1e-4 && p[2] > 0.5 && p[1] < 0.95
+        });
+        at.max_by(|a, b| a.0[1].total_cmp(&b.0[1])).map(|(p, _)| Vec3::from(*p))
+    });
+    let leaning = |t: usize| {
+        b.col[t] == CUP_CABIN && b.pos[t..t + 3].iter().any(|p| (p[0] - xe - 0.22).abs() < 1e-4)
+    };
     for t in (0..b.pos.len()).step_by(3) {
+        if tailgate(t) {
+            continue;
+        }
         let c = b.col[t];
         let near = b.pos[t..t + 3].iter().all(|p| Vec3::from(*p).distance(hub) < r);
         if near && c == SATIN_BLACK {
@@ -395,12 +459,55 @@ pub fn build_driven_cup(colour: usize) -> (VehicleMesh, MeshBuilder) {
             _ => None,
         };
         let to = if repaint.is_some() { &mut cabin } else { &mut body };
-        to.pos.extend_from_slice(&b.pos[t..t + 3]);
+        let mut tri = [b.pos[t], b.pos[t + 1], b.pos[t + 2]];
+        if repaint.is_some() && leaning(t) {
+            // In with the panel behind it (4 mm under the skin), so they meet.
+            for p in &mut tri {
+                p[2] -= p[2].signum() * 0.004;
+            }
+        }
+        to.pos.extend_from_slice(&tri);
         to.nor.extend_from_slice(&b.nor[t..t + 3]);
         match repaint {
             Some(col) => to.col.extend(std::iter::repeat_n(col, 3)),
             None => to.col.extend_from_slice(&b.col[t..t + 3]),
         }
+    }
+    // The frame's lining each side, 4 mm under the skin, facing in: the side from the
+    // window sill up to the roof edge's foot (where the panel's edge was), then the
+    // corner from there to the glass's edge.
+    if let ([(Some(e0), Some(g0)), (Some(e1), Some(g1))], [Some(s0), Some(s1)]) = (frame, sills) {
+        cabin.colour = shade(main, 0.92);
+        // The tail's panel ends at the sill's height; from there to the glass's foot,
+        // narrowing from the sills' ends to the glass's corners as the skin does.
+        let (lo, hi) = (s1.y - 0.004, g1.y + 0.002);
+        cabin.quad(
+            Vec3::new(x_base, lo, -s1.z + 0.004),
+            Vec3::new(x_base, lo, s1.z - 0.004),
+            Vec3::new(x_base, hi, g1.z),
+            Vec3::new(x_base, hi, -g1.z),
+            Some(Vec3::new(x_base - 1.0, lo, 0.0)),
+        );
+        let centre = 0.25 * (e0 + g0 + e1 + g1);
+        let inside = Vec3::new(centre.x + 0.3, centre.y - 0.3, 0.0);
+        for s in [-1.0f32, 1.0] {
+            for q in [[s0, e0, e1, s1], [e0, g0, g1, e1]] {
+                let q = q.map(|v| {
+                    let v = Vec3::new(v.x, v.y, v.z * s);
+                    v + (inside - v).normalize() * 0.004
+                });
+                let c = 0.25 * (q[0] + q[1] + q[2] + q[3]);
+                cabin.quad(q[0], q[1], q[2], q[3], Some(c + (c - inside)));
+            }
+        }
+    }
+    // The rear wheels' arches: a box over each tyre (0.50 m across, its inner wall about
+    // 0.59 m off the centre line, inside the sides' panels), with room for the axle's
+    // travel; a drawn estimate. Without them the tyre and the road show beside the
+    // driver looking back.
+    cabin.colour = shade(main, 0.92);
+    for s in [-1.0f32, 1.0] {
+        wheel_house(&mut cabin, Vec3::new(xe, 0.41, s * 0.675), Vec3::new(0.30, 0.20, 0.095));
     }
     vm.body = body;
     (vm, cabin)
@@ -620,7 +727,7 @@ fn focus_on_shown(
 const GLASS: [f32; 4] = [0.10, 0.13, 0.17, 1.0];
 const TYRE: [f32; 4] = [0.07, 0.07, 0.08, 1.0];
 const DARK: [f32; 4] = [0.10, 0.10, 0.11, 1.0];
-const CHROME: [f32; 4] = [0.88, 0.89, 0.92, 1.0];
+pub(crate) const CHROME: [f32; 4] = [0.88, 0.89, 0.92, 1.0];
 const LAMP: [f32; 4] = [1.0, 0.98, 0.85, 1.0];
 const AMBER: [f32; 4] = [1.0, 0.62, 0.12, 1.0];
 const RED: [f32; 4] = [0.80, 0.08, 0.06, 1.0];
@@ -5122,6 +5229,17 @@ pub fn hatch_4x4_screen_foot() -> f32 {
     spec(VehicleKind::Hatchback4x4).axle_x()[0] - HATCH_4X4_ARCH
 }
 
+/// The hatchback 4x4's section stations (model frame x), front to back: where
+/// `hatch_4x4_ring` may be asked.
+pub fn hatch_4x4_stations() -> Vec<f32> {
+    let secs = hatch_4x4_body().sections(&HATCH_4X4_WINDOW_EDGES);
+    secs.iter().map(|s| s.x).collect()
+}
+
+/// The hatchback 4x4's glass along the car (model frame x, front edge then rear edge): the
+/// rear side window and the tailgate's window.
+pub const HATCH_4X4_REAR_GLASS: [(f32, f32); 2] = [(-0.494, -1.235), (-1.235, -1.615)];
+
 /// The hatchback 4x4's shell section at the station `x` (model frame): the ring of points
 /// from the right side's underside (+Z) up round the crown (index 8) and down the left,
 /// the very points the body lofts there. Only a station's ring is the skin: the loft joins
@@ -5165,9 +5283,9 @@ fn hatchback_4x4(vm: &mut VehicleMesh, paint: [f32; 4], colour: usize) {
     };
     let panels = HatchPanels {
         screen: (xf - ra, 0.225),
-        rear_window: (-1.235, -1.615),
+        rear_window: HATCH_4X4_REAR_GLASS[1],
         tail: None,
-        windows: [(0.60, -0.40), (-0.494, -1.235)],
+        windows: [(0.60, -0.40), HATCH_4X4_REAR_GLASS[0]],
         b_pillar: (-0.40, -0.494),
     };
     hatch_loft(vm, &body, &panels, &HATCH_4X4_WINDOW_EDGES, paint, MATT_BLACK);
@@ -5851,7 +5969,7 @@ fn cup_hatchback(vm: &mut VehicleMesh, colour: usize) {
     let (x_bonnet, x_foot, x_header, x_peak, x_c) = (0.95, 0.72, 0.20, -0.21, -0.93);
     // The rear door window's end (over the axle), the roof's end at the tailgate's
     // hinges and that window's base.
-    let (xe, x_end, x_base) = (xr, -1.63, -1.85);
+    let (xe, (x_end, x_base)) = (xr, CUP_TAILGATE);
     // The lamps' clear and amber lengths of the nose.
     let (x_lens, x_amber, x_wing) = (xn - 0.030, xn - 0.150, xn - 0.200);
     let body = Body {
@@ -7022,6 +7140,71 @@ mod tests {
             );
             let axle = d.axle.as_ref().expect("the 4x4's rigid axle");
             assert_eq!(fnv(&[axle]), 0xb8184647f31e72f5, "colour {colour}");
+        }
+    }
+
+    /// Looking back from the cup hatchback's seat: the prop's cabin shuts the tailgate with
+    /// one panel; the driven car's leaves its window open (the glass is the first thing
+    /// straight behind) and lines the frame beside it, each side, facing in. Nothing else
+    /// of the cabin is lost.
+    #[test]
+    fn the_driven_cup_hatchback_sees_out_of_its_tailgate() {
+        // Where a ray from `o` along `d` first meets a triangle seen from its front.
+        let first = |m: &MeshBuilder, o: Vec3, d: Vec3| -> Option<f32> {
+            (0..m.pos.len())
+                .step_by(3)
+                .filter_map(|t| {
+                    let [a, b, c] = [0, 1, 2].map(|k| Vec3::from(m.pos[t + k]));
+                    let (e1, e2) = (b - a, c - a);
+                    let p = d.cross(e2);
+                    let det = e1.dot(p);
+                    let (s, q) = (o - a, (o - a).cross(e1));
+                    let (u, v) = (s.dot(p) / det, d.dot(q) / det);
+                    let dist = e2.dot(q) / det;
+                    let front = e1.cross(e2).dot(d) < 0.0;
+                    (det.abs() > 1e-12
+                        && u >= 0.0
+                        && v >= 0.0
+                        && u + v <= 1.0
+                        && dist > 1e-4
+                        && front)
+                        .then_some(dist)
+                })
+                .min_by(f32::total_cmp)
+        };
+        // (the driver's eyes turned to look back, about; the window's middle; its frame)
+        let eye = Vec3::new(-0.30, 1.08, -0.25);
+        let (x_end, x_base) = CUP_TAILGATE;
+        let window = Vec3::new(0.5 * (x_end + x_base), 1.10, 0.0);
+        for colour in 0..PALETTE.len().min(4) {
+            let prop = build_driven(VehicleKind::CupHatchback, colour);
+            let (vm, cabin) = build_driven_cup(colour);
+            let d = (window - eye).normalize();
+            let shut = first(&prop.body, eye, d).expect("the prop's panel");
+            assert!(shut < (window - eye).length(), "colour {colour}: {shut}");
+            assert_eq!(first(&cabin, eye, d), None, "colour {colour}: the cabin");
+            assert_eq!(first(&vm.body, eye, d), None, "colour {colour}: the body");
+            // (The glass is drawn two-sided: met from either face.)
+            let pane = MeshBuilder {
+                pos: vm.glass.pos.iter().rev().chain(&vm.glass.pos).copied().collect(),
+                ..Default::default()
+            };
+            assert!(first(&pane, eye, d).is_some(), "colour {colour}: no glass");
+            // The frame beside the glass, each side (the cabin's last eight triangles):
+            // between the roof's end and the window's foot, facing the eye.
+            // (before the two wheel houses, 8 triangles each)
+            let n = cabin.pos.len() - 48;
+            let frame: Vec<Vec3> = cabin.pos[n - 24..n]
+                .iter()
+                .map(|p| Vec3::from(*p))
+                .collect();
+            for (k, tri) in frame.chunks(3).enumerate() {
+                let c = (tri[0] + tri[1] + tri[2]) / 3.0;
+                assert!(c.x < x_end && c.x > x_base, "colour {colour}: {c:?}");
+                assert_eq!(c.z > 0.0, k >= 4, "colour {colour}: {c:?}");
+                let hit = first(&cabin, eye, (c - eye).normalize());
+                assert!(hit.is_some(), "colour {colour}: the frame at {c:?} is not seen");
+            }
         }
     }
 

@@ -1604,7 +1604,7 @@ mod tests {
             return;
         };
         let (sc, t) = (&road.scene, road.terrain.as_ref());
-        let r = crate::road_course::resolve(sc, t).expect("the coast course");
+        let r = crate::road_course::from_file(sc, t).expect("the coast course");
         let b = crate::course_view::start_box(sc, t, &r);
         let half = 0.5 * crate::road_course::BOX_SIDE;
         let (f, rr) = ([b.yaw.cos(), -b.yaw.sin()], [b.yaw.sin(), b.yaw.cos()]);

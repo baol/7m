@@ -2,7 +2,7 @@
 //! (`m7_physics::cars::hatchback_4x4`), drawn from its vehicle model with a plain cabin.
 //! Its 4x4 lever comes from its parameters (`CarKind::has_transfer`).
 
-use super::{Axle, CarCamera, CarDef, CarKind, EngineVoice};
+use super::{Axle, CarCamera, CarDef, CarKind, EngineVoice, LookBack};
 use crate::contact::CarShape;
 use crate::vehicles::VehicleKind;
 use m7_physics::CarParams;
@@ -28,6 +28,7 @@ pub static DEF: CarDef = CarDef {
         chase_look: 0.9,
         chase_ahead: 2.0,
         eye: [-0.28, 1.17, -0.33],
+        look_back: LookBack::SEATED,
     },
     // Top speed about 135 km/h.
     speedo: (160.0, 20.0),
