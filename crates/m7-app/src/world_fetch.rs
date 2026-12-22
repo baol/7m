@@ -1226,6 +1226,8 @@ mod tests {
     struct Log {
         hits: HashMap<String, usize>,
         if_none_match: Vec<(String, Option<String>)>,
+        /// Requests taken whose answer still lacks its last byte: each of them has its
+        /// client waiting. And the most of them at once.
         open: usize,
         most_open: usize,
     }
@@ -1339,10 +1341,6 @@ mod tests {
             *l.hits.entry(path.clone()).or_default() += 1;
             l.if_none_match.push((path, inm.clone()));
         }
-        // (long enough for several downloads to overlap)
-        if root.is_none() {
-            std::thread::sleep(std::time::Duration::from_millis(30));
-        }
         let head = |status: &str, len: usize, etag: &Option<String>| {
             let e = etag
                 .as_ref()
@@ -1350,29 +1348,36 @@ mod tests {
                 .unwrap_or_default();
             format!("HTTP/1.1 {status}\r\nContent-Length: {len}\r\n{e}Connection: close\r\n\r\n")
         };
-        let _ = match reply {
+        let mut answer = |status: &str, len: usize, etag: &Option<String>, body: &[u8]| {
+            let mut all = head(status, len, etag).into_bytes();
+            all.extend_from_slice(body);
+            let (most, last) = all.split_at(all.len() - 1);
+            let _ = conn.write_all(most);
+            // (long enough for several downloads to overlap, within the answer's body)
+            if root.is_none() {
+                std::thread::sleep(std::time::Duration::from_millis(30));
+            }
+            // (counted out before the last byte goes: with it the client can be done, and
+            // the next one here, before this thread runs again)
+            log.lock().unwrap().open -= 1;
+            let _ = conn.write_all(last);
+            let _ = conn.flush();
+        };
+        match reply {
             Some(Reply::Body(_, etag)) if etag.is_some() && inm == etag => {
-                conn.write_all(head("304 Not Modified", 0, &etag).as_bytes())
+                answer("304 Not Modified", 0, &etag, &[])
             }
             Some(Reply::Body(body, etag)) => match range {
                 Some(n) => {
                     let end = &body[body.len().saturating_sub(n)..];
-                    conn.write_all(head("206 Partial Content", end.len(), &etag).as_bytes())
-                        .and_then(|_| conn.write_all(end))
+                    answer("206 Partial Content", end.len(), &etag, end)
                 }
-                None => conn
-                    .write_all(head("200 OK", body.len(), &etag).as_bytes())
-                    .and_then(|_| conn.write_all(&body)),
+                None => answer("200 OK", body.len(), &etag, &body),
             },
-            Some(Reply::Cut(body)) => conn
-                .write_all(head("200 OK", body.len(), &None).as_bytes())
-                .and_then(|_| conn.write_all(&body[..body.len() / 2])),
-            Some(Reply::Status(s)) => conn.write_all(head(&format!("{s} X"), 0, &None).as_bytes()),
-            None => conn.write_all(head("404 Not Found", 0, &None).as_bytes()),
-        };
-        let _ = conn.flush();
-        drop(conn);
-        log.lock().unwrap().open -= 1;
+            Some(Reply::Cut(body)) => answer("200 OK", body.len(), &None, &body[..body.len() / 2]),
+            Some(Reply::Status(s)) => answer(&format!("{s} X"), 0, &None, &[]),
+            None => answer("404 Not Found", 0, &None, &[]),
+        }
     }
 
     /// The version folder's name.
@@ -2172,6 +2177,8 @@ mod tests {
         assert_eq!(files(&cache).len(), objs.len());
     }
 
+    /// Of twelve objects asked for at once, at most four are being downloaded at any time,
+    /// each from its request to the last byte of its body.
     #[test]
     fn downloads_at_once_are_at_most_four() {
         let s = Server::start();
