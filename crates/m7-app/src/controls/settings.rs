@@ -9,8 +9,10 @@
 //!
 //! Whoever builds a car says which (`Sim::with_settings`, `SimCar::new`), and the car's
 //! controller keeps it until it is given another (`Sim::set_settings`: a figure tuned while
-//! driving). A normal run saves the keyboard's figures when they change (`save_keys`).
+//! driving). A normal run saves a kind's figures when they change. Every kind goes the same way,
+//! through its description (`figures::Kind`).
 
+use super::figures::{Kind, GROUPS};
 use super::shaping::traction::AidSettings;
 use super::shaping::wheel::WheelFeel;
 use super::shaping::{ControllerSettings, KeySettings};
@@ -51,15 +53,10 @@ pub fn settings() -> Settings {
     PLAYER.get().copied().unwrap_or_else(Settings::built_in)
 }
 
-/// The game's keyboard figures, for the drawer and the control channel to show and go back to.
-pub fn game_keys() -> &'static KeySettings {
-    KeySettings::built_in()
-}
-
 /// Reads the player's own files (`paths::keyboard_file` and the ones after it). For the start
 /// of a normal run alone, before a car is built (a car starts on the settings it is built with):
 /// the self-test, the tests and the tool runs never call it. A refused file is reported and
-/// the game's stay in use in its place; a keyboard's that lacks a figure is completed.
+/// the game's stay in use in its place; one that lacks a figure is completed.
 pub fn load_player() {
     let (settings, said) = Settings::with_player(&paths::dirs().config);
     for line in said {
@@ -103,94 +100,90 @@ impl Settings {
     /// the game's of its kind; and a line for each that is refused or completed.
     fn with_player(config: &Path) -> (Settings, Vec<String>) {
         let mut s = Settings::built_in();
-        let file = paths::keyboard_file(config);
-        let completed = complete_keys(&file);
-        let results = [
-            match &completed {
-                Some((keys, _)) => {
-                    s.keys = *keys;
-                    Ok(())
-                }
-                None => put(&mut s.keys, &file, KeySettings::from_text),
+        let said = GROUPS.iter().filter_map(|g| g.load(config, &mut s)).collect();
+        (s, said)
+    }
+}
+
+/// The player's own file of a kind.
+impl<S: Copy + Default + PartialEq + 'static> Kind<S> {
+    /// What the player's file under `config` holds; None without one, or when it is refused.
+    /// And what there is to say of it: refused and why, or completed.
+    pub(super) fn read_player(&self, config: &Path) -> (Option<S>, Option<String>) {
+        let file = (self.file)(config);
+        if !crate::store::exists(&file) {
+            return (None, None);
+        }
+        let name = file.display().to_string();
+        let refused = |e: String| {
+            let said = format!("{e} (the game's own figures are used in its place)");
+            (None, Some(said))
+        };
+        let text = match crate::store::read_to_string(&file) {
+            Ok(text) => text,
+            Err(e) => return refused(format!("cannot read {name}: {e}")),
+        };
+        match self.from_text(&name, &text) {
+            Ok(s) => (Some(s), None),
+            Err(e) => match self.complete(&file, &text) {
+                Some((s, said)) => (Some(s), Some(said)),
+                None => refused(e.to_string()),
             },
-            put(
-                &mut s.controller,
-                &paths::controller_file(config),
-                ControllerSettings::from_text,
-            ),
-            put(
-                &mut s.wheel,
-                &paths::wheel_file(config),
-                WheelFeel::from_text,
-            ),
-            put(
-                &mut s.aids,
-                &paths::aids_file(config),
-                AidSettings::from_text,
-            ),
-        ];
-        let refused = results
-            .into_iter()
-            .filter_map(Result::err)
-            .map(|e| format!("{e} (the game's own figures are used in its place)"));
-        (s, completed.map(|c| c.1).into_iter().chain(refused).collect())
+        }
     }
-}
 
-/// The player's keyboard `file` completed and written back, if all it lacks is figures newer
-/// than it: its settings, which hold even where it cannot be written, and what was done.
-fn complete_keys(file: &Path) -> Option<(KeySettings, String)> {
-    let name = file.display().to_string();
-    let text = crate::store::read_to_string(file).ok()?;
-    if KeySettings::from_text(&name, &text).is_ok() {
-        return None;
+    /// The player's `file`, which holds `text`, completed and written back, if all it lacks is
+    /// figures newer than it: its settings, which hold even where it cannot be written, and
+    /// what was done.
+    fn complete(&self, file: &Path, text: &str) -> Option<(S, String)> {
+        let name = file.display().to_string();
+        let (whole, added) = self.completed(text)?;
+        let s = self.from_text(&name, &whole).ok()?;
+        let mut said = format!("{name}: added from the game's file: {}", added.join(", "));
+        if let Err(e) = crate::store::write(file, &whole) {
+            said = format!("{said} (for this run: the file cannot be written: {e})");
+        }
+        Some((s, said))
     }
-    let (whole, added) = KeySettings::completed(&text)?;
-    let keys = KeySettings::from_text(&name, &whole).ok()?;
-    let mut said = format!("{name}: added from the game's file: {}", added.join(", "));
-    if let Err(e) = crate::store::write(file, &whole) {
-        said = format!("{said} (for this run: the file cannot be written: {e})");
-    }
-    Some((keys, said))
-}
 
-/// Saves `keys` as the player's keyboard file under `config`, whole. A file that is refused is
-/// copied aside first; the game's own figures are not written where there is no file.
-pub fn save_keys(config: &Path, keys: &KeySettings) -> Result<(), String> {
-    let file = paths::keyboard_file(config);
-    let name = file.display().to_string();
-    let mut own = None;
-    if crate::store::exists(&file) {
+    /// Saves `s` as the player's file under `config`, whole. A file that is refused is copied
+    /// aside first; the game's own figures are not written where there is no file.
+    pub(super) fn save_player(&self, config: &Path, s: &S) -> Result<(), String> {
+        let file = (self.file)(config);
+        let name = file.display().to_string();
+        let mut own = None;
+        if crate::store::exists(&file) {
+            let text = crate::store::read_to_string(&file)
+                .map_err(|e| format!("cannot read {name}: {e}"))?;
+            if self.from_text(&name, &text).is_ok() {
+                own = Some(text);
+            } else {
+                copy_aside(&file, &text)?;
+            }
+        } else if s == self.game() {
+            return Ok(());
+        }
+        let dir = file.parent().unwrap_or(config);
+        crate::store::create_dir_all(dir)
+            .map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
+        crate::store::write(&file, &self.to_text(own.as_deref(), s))
+            .map_err(|e| format!("cannot write {name}: {e}"))
+    }
+
+    /// The player's file under `config` moved aside, so the next run is on the game's figures:
+    /// copied, then taken away. Where it is now; None without one.
+    pub(super) fn move_player_aside(&self, config: &Path) -> Result<Option<PathBuf>, String> {
+        let file = (self.file)(config);
+        if !crate::store::exists(&file) {
+            return Ok(None);
+        }
+        let name = file.display();
         let text =
             crate::store::read_to_string(&file).map_err(|e| format!("cannot read {name}: {e}"))?;
-        if KeySettings::from_text(&name, &text).is_ok() {
-            own = Some(text);
-        } else {
-            copy_aside(&file, &text)?;
-        }
-    } else if keys == KeySettings::built_in() {
-        return Ok(());
+        let to = copy_aside(&file, &text)?;
+        crate::store::remove(&file).map_err(|e| format!("cannot take {name} away: {e}"))?;
+        Ok(Some(to))
     }
-    let dir = file.parent().unwrap_or(config);
-    crate::store::create_dir_all(dir)
-        .map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
-    crate::store::write(&file, &keys.to_text(own.as_deref()))
-        .map_err(|e| format!("cannot write {name}: {e}"))
-}
-
-/// The player's keyboard file under `config` moved aside, so the next run is on the game's
-/// figures: copied, then taken away. Where it is now; None without one.
-pub fn move_keys_aside(config: &Path) -> Result<Option<PathBuf>, String> {
-    let file = paths::keyboard_file(config);
-    if !crate::store::exists(&file) {
-        return Ok(None);
-    }
-    let name = file.display();
-    let text =
-        crate::store::read_to_string(&file).map_err(|e| format!("cannot read {name}: {e}"))?;
-    let to = copy_aside(&file, &text)?;
-    crate::store::remove(&file).map_err(|e| format!("cannot take {name} away: {e}"))?;
-    Ok(Some(to))
 }
 
 /// A copy of the player's `file`, which holds `text`, beside it under a name that is free:
@@ -206,23 +199,6 @@ fn copy_aside(file: &Path, text: &str) -> Result<PathBuf, String> {
     }
     crate::store::write(&to, text).map_err(|e| format!("cannot write {}: {e}", to.display()))?;
     Ok(to)
-}
-
-/// `to` replaced by what the player's `file` holds, read by `from_text`; left as it is without
-/// one, or when it is refused.
-fn put<T>(
-    to: &mut T,
-    file: &Path,
-    from_text: fn(&str, &str) -> Result<T, FileError>,
-) -> Result<(), String> {
-    if !crate::store::exists(file) {
-        return Ok(());
-    }
-    let name = file.display().to_string();
-    let text =
-        crate::store::read_to_string(file).map_err(|e| format!("cannot read {name}: {e}"))?;
-    *to = from_text(&name, &text).map_err(|e| e.to_string())?;
-    Ok(())
 }
 
 #[cfg(test)]

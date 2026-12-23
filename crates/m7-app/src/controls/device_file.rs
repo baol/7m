@@ -1,21 +1,13 @@
 //! What every device file has in common (`assets/controls/`, `assets/wheels/`, a player's
-//! own): its header, and its `settings`, read figure by figure. Which figures a kind has is
-//! the kind's own (the keyboard's by its table, `figures`). A file is whole: a figure missing
-//! or out of range refuses it, named with its line. Fields nobody asks for are let through.
+//! own): its header, and its `settings`, read figure by figure as the kind's table says
+//! (`figures`). A mistake is named with its line. Fields nobody asks for are let through.
 
-use super::shaping::rate::RiseFall;
 use crate::data_file::{self, path, FileError, Reader, Seg};
 use serde_json::Value;
 
-/// The form of a kind's files this code reads (their `format`): the keyboard's second has its
-/// figures under other names, its speeds in km/h.
-fn format_of(kind: &str) -> f64 {
-    if kind == "keyboard" {
-        2.0
-    } else {
-        1.0
-    }
-}
+/// The form of the files this code reads (their `format`): the second has its figures under
+/// other names than the first, its speeds in km/h.
+const FORMAT: f64 = 2.0;
 
 /// A device's file, its header checked.
 pub struct DeviceFile<'a> {
@@ -31,7 +23,7 @@ impl<'a> DeviceFile<'a> {
             root: data_file::parse(file, text)?,
         };
         let r = &d.reader;
-        let (format, now) = (r.num(d.value("format")?, &path("format"))?, format_of(kind));
+        let (format, now) = (r.num(d.value("format")?, &path("format"))?, FORMAT);
         if format != now {
             let older = (format < now)
                 .then_some(", an older game's form: names and units differ, start from the game's")
@@ -47,7 +39,7 @@ impl<'a> DeviceFile<'a> {
         Ok(d)
     }
 
-    /// The value at `field`, its path as it is written (`settings.brake.rise`).
+    /// The value at `field`, its path as it is written (`settings.brake.press_speed`).
     fn value(&self, field: &str) -> Result<&Value, FileError> {
         let whole = path(field);
         let mut v = &self.root;
@@ -59,7 +51,7 @@ impl<'a> DeviceFile<'a> {
         Ok(v)
     }
 
-    /// The number at `settings.<place>` (`brake.rise`), any.
+    /// The number at `settings.<place>` (`brake.press_speed`), any.
     pub fn number(&self, place: &str) -> Result<f64, FileError> {
         let field = format!("settings.{place}");
         self.reader.num(self.value(&field)?, &path(&field))
@@ -68,55 +60,6 @@ impl<'a> DeviceFile<'a> {
     /// The refusal of the figure at `settings.<place>`.
     pub fn refused(&self, place: &str, what: String) -> FileError {
         self.reader.at(&format!("settings.{place}"), what)
-    }
-
-    /// The figure `settings.<part>.<name>`, above 0.
-    pub fn figure(&self, part: &str, name: &str) -> Result<f64, FileError> {
-        let field = format!("settings.{part}.{name}");
-        self.reader.positive(self.value(&field)?, &path(&field))
-    }
-
-    /// The figure `settings.<part>.<name>` where 0 has a meaning (a step switched off, a
-    /// margin of none): at least 0.
-    pub fn from_zero(&self, part: &str, name: &str) -> Result<f64, FileError> {
-        let field = format!("settings.{part}.{name}");
-        let x = self.reader.num(self.value(&field)?, &path(&field))?;
-        if x < 0.0 {
-            return Err(self.refuse(part, name, format!("should be at least 0, is {x}")));
-        }
-        Ok(x)
-    }
-
-    /// The same for a share: above 0 and at most 1.
-    pub fn share(&self, part: &str, name: &str) -> Result<f64, FileError> {
-        let x = self.figure(part, name)?;
-        if x > 1.0 {
-            return Err(self.refuse(part, name, format!("should be at most 1, is {x}")));
-        }
-        Ok(x)
-    }
-
-    /// The same for the end of a range: above `start`, the figure of the same part named
-    /// `from`.
-    pub fn above(&self, part: &str, name: &str, from: &str, start: f64) -> Result<f64, FileError> {
-        let x = self.figure(part, name)?;
-        if x <= start {
-            let what = format!("should be above \"{from}\", {start}, is {x}");
-            return Err(self.refuse(part, name, what));
-        }
-        Ok(x)
-    }
-
-    /// The two rates of a pedal or the handbrake.
-    pub fn rise_fall(&self, part: &str) -> Result<RiseFall, FileError> {
-        Ok(RiseFall {
-            rise: self.figure(part, "rise")?,
-            fall: self.figure(part, "fall")?,
-        })
-    }
-
-    fn refuse(&self, part: &str, name: &str, what: String) -> FileError {
-        self.refused(&format!("{part}.{name}"), what)
     }
 }
 
@@ -134,29 +77,24 @@ mod tests {
     use serde_json::json;
 
     const FILE: &str = r#"{
-  "format": 1,
+  "format": 2,
   "revision": 1,
   "kind": "wheel",
   "name": "Mine",
-  "settings": { "a": { "b": { "rise": 2, "fall": 3 }, "from": 4, "full": 5 } }
+  "settings": { "a": { "b": 2, "c": "3" } }
 }"#;
 
     #[test]
-    fn figures_are_read_at_any_depth() {
+    fn a_figure_is_read_or_named() {
         let d = DeviceFile::open("f.json", FILE, "wheel").unwrap();
-        let both = RiseFall {
-            rise: 2.0,
-            fall: 3.0,
-        };
-        assert_eq!(d.rise_fall("a.b"), Ok(both));
-        assert_eq!(d.above("a", "full", "from", 4.0), Ok(5.0));
-        let e = d.above("a", "full", "from", 5.0).unwrap_err();
-        assert_eq!((e.field.as_str(), e.line), ("settings.a.full", 6));
-        let e = d.share("a", "from").unwrap_err();
-        assert_eq!(e.field, "settings.a.from");
-        let e = d.figure("a.b", "limit").unwrap_err();
-        assert_eq!(e.field, "settings.a.b");
-        assert!(e.what.contains("\"limit\" is missing"), "{e}");
+        assert_eq!(d.number("a.b"), Ok(2.0));
+        let e = d.number("a.c").unwrap_err();
+        assert_eq!((e.field.as_str(), e.line), ("settings.a.c", 6));
+        let e = d.number("a.d").unwrap_err();
+        assert_eq!(e.field, "settings.a");
+        assert!(e.what.contains("\"d\" is missing"), "{e}");
+        let e = d.refused("a.b", "why".into());
+        assert_eq!((e.field.as_str(), e.what.as_str()), ("settings.a.b", "why"));
     }
 
     #[test]
@@ -167,7 +105,7 @@ mod tests {
             refused.expect("refused").field
         };
         assert_eq!(field(|v| v["kind"] = json!("keyboard")), "kind");
-        assert_eq!(field(|v| v["format"] = json!(2)), "format");
+        assert_eq!(field(|v| v["format"] = json!(1)), "format");
         assert_eq!(field(|v| v["revision"] = json!(0)), "revision");
         assert_eq!(field(|v| v["name"] = json!(3)), "name");
     }

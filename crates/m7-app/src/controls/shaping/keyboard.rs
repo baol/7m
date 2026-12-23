@@ -5,13 +5,9 @@
 
 use super::rate::{key_rate, towards, RiseFall};
 use super::RawInput;
-use crate::controls::device_file::DeviceFile;
 use crate::controls::{figures, CarSide};
 use crate::data_file::FileError;
 use std::sync::OnceLock;
-
-/// The game's own file, built in.
-const BUILT_IN: &str = include_str!("../../../../../assets/controls/keyboard.json");
 
 /// How the keys move the controls. The game's own figures are assumed: carried unchanged from
 /// the shaping before this module, no measured basis is recorded for them.
@@ -62,29 +58,15 @@ pub struct KeyBrake {
 
 impl KeySettings {
     /// The settings of a keyboard's file, `file` its name for the errors, by the keyboard's
-    /// table (`figures::KEYBOARD`). The file is whole: a figure missing or out of range refuses
-    /// it. Fields this does not know are let through.
+    /// table (`figures::KEYBOARD`).
     pub fn from_text(file: &str, text: &str) -> Result<KeySettings, FileError> {
-        figures::read(figures::KEYBOARD, &DeviceFile::open(file, text, "keyboard")?)
-    }
-
-    /// A player's file with the figures it lacks from the game's (`figures::completed`).
-    pub fn completed(text: &str) -> Option<(String, Vec<&'static str>)> {
-        figures::completed(figures::KEYBOARD, BUILT_IN, text)
-    }
-
-    /// These as a player's whole file, over the text of the one they have (else the game's).
-    pub fn to_text(&self, own: Option<&str>) -> String {
-        figures::to_text(figures::KEYBOARD, BUILT_IN, own.unwrap_or(BUILT_IN), self)
+        figures::KEYBOARD.from_text(file, text)
     }
 
     /// The game's own settings.
     pub fn built_in() -> &'static KeySettings {
         static KEYS: OnceLock<KeySettings> = OnceLock::new();
-        KEYS.get_or_init(|| {
-            KeySettings::from_text("assets/controls/keyboard.json", BUILT_IN)
-                .unwrap_or_else(|e| panic!("{e}"))
-        })
+        KEYS.get_or_init(|| figures::KEYBOARD.read_game())
     }
 }
 
@@ -278,10 +260,11 @@ mod tests {
     /// what else the file holds stays, and it says what it was made from.
     #[test]
     fn a_file_written_reads_back_the_same() {
-        for text in [BUILT_IN, KEYBOARD_FIXTURE] {
+        let kind = &figures::KEYBOARD;
+        for text in [kind.text, KEYBOARD_FIXTURE] {
             let keys = KeySettings::from_text("keyboard.json", text).unwrap();
-            let own = device_file::edited(BUILT_IN, |v| v["name"] = json!("Mine"));
-            let out = keys.to_text(Some(&own));
+            let own = device_file::edited(kind.text, |v| v["name"] = json!("Mine"));
+            let out = kind.to_text(Some(&own), &keys);
             assert_eq!(KeySettings::from_text("keyboard.json", &out), Ok(keys));
             let v: Value = serde_json::from_str(&out).unwrap();
             assert_eq!((&v["name"], &v["made_from"]["file"]), (&json!("Mine"), &json!("keyboard")));

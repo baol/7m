@@ -1,15 +1,20 @@
-//! The figures of a kind of device's settings, one table per kind: each figure's place in the
-//! file, its name for a person, unit, range and what it does. Whatever reads, writes, shows or
-//! sets a figure goes by the table. It holds no values: the game's are in the game's file, the
-//! frozen ones in the fixture.
+//! The figures of each kind of device's settings, and of the aids', one description per kind
+//! (`Kind`): its table of figures (each one's place in the file, its name for a person, unit,
+//! range and what it does), which of them stay in order, and where the kind belongs (its files,
+//! its group on the screen, its part of the `Settings`). Whatever reads, writes, shows or sets a
+//! figure goes by it, through the list of them all (`GROUPS`). No value is written here: the
+//! game's are in the game's file, the frozen ones in the fixture.
 
 use super::device_file::DeviceFile;
+use super::settings::Settings;
 use super::shaping::KeySettings;
-use crate::data_file::{sig, FileError};
+use crate::data_file::{digits, sig, FileError};
+use crate::paths;
 use serde_json::{json, Value};
+use std::path::{Path, PathBuf};
 
-/// One figure of the settings `S`.
-pub struct Figure<S> {
+/// What is told of a figure.
+pub struct Row {
     /// Its place under the file's `settings` (`brake.press_speed`).
     pub path: &'static str,
     pub label: &'static str,
@@ -20,6 +25,11 @@ pub struct Figure<S> {
     pub min: f64,
     pub max: f64,
     pub description: &'static str,
+}
+
+/// One figure of the settings `S`.
+pub struct Figure<S> {
+    pub row: Row,
     get: fn(&S) -> f64,
     set: fn(&mut S, f64),
 }
@@ -29,44 +39,79 @@ macro_rules! figures {
     ($s:ty: $($path:literal = $($field:ident).+, $label:literal, $unit:literal,
         $min:literal, $max:literal, $what:literal;)+) => {
         &[$(Figure {
-            path: $path,
-            label: $label,
-            unit: $unit,
-            min: $min,
-            max: $max,
-            description: $what,
+            row: Row {
+                path: $path,
+                label: $label,
+                unit: $unit,
+                min: $min,
+                max: $max,
+                description: $what,
+            },
             get: |s: &$s| s.$($field).+,
             set: |s: &mut $s, x: f64| s.$($field).+ = x,
         }),+]
     };
 }
 
-/// The keyboard's table as a group among the setup's: its key and its title. On the control
-/// channel a figure is `keyboard.<path>`.
-pub const KEYBOARD_GROUP: (&str, &str) = ("keyboard_feel", "Keyboard feel");
-
-/// The keyboard's parts, what a key does: the first word of its figures' paths and the name
-/// shown over them.
-pub const KEYBOARD_PARTS: [(&str, &str); 4] = [
-    ("steer", "Steering"),
-    ("throttle", "Throttle"),
-    ("brake", "Brake"),
-    ("handbrake", "Handbrake"),
-];
-
-/// The part a figure belongs to: the first word of its path.
-pub fn part<S>(f: &Figure<S>) -> &'static str {
-    f.path.split('.').next().unwrap_or(f.path)
+/// Where the drawer shows a kind's figures.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Shown {
+    /// At the top of the Keyboard tab, unfolded.
+    KeyboardTab,
 }
 
-/// The keyboard's figure the control channel calls `name`.
-pub fn keyboard_figure(name: &str) -> Option<&'static Figure<KeySettings>> {
-    let path = name.strip_prefix("keyboard.")?;
-    KEYBOARD.iter().find(|f| f.path == path)
+/// All there is to say of a kind whose settings are `S`.
+pub struct Kind<S: 'static> {
+    /// Its file's `kind`, and the first word of its figures on the control channel
+    /// (`keyboard.brake.press_speed`).
+    word: &'static str,
+    /// Its group among the setup's: key and title.
+    key: &'static str,
+    title: &'static str,
+    shown: Shown,
+    /// Its parts: the first word of its figures' paths and the name shown over them.
+    parts: &'static [(&'static str, &'static str)],
+    table: &'static [Figure<S>],
+    /// The figures that stay in order, by their paths: in each pair the second is above the
+    /// first. (What changes between the two is divided by their distance.)
+    order: &'static [(&'static str, &'static str)],
+    /// The game's own file: its name for the errors, and its text, built in.
+    game_file: &'static str,
+    pub text: &'static str,
+    /// The game's own settings, read once.
+    game: fn() -> &'static S,
+    of: fn(&Settings) -> &S,
+    of_mut: fn(&mut Settings) -> &mut S,
+    /// The player's own file, under the folder of their files.
+    pub(super) file: fn(&Path) -> PathBuf,
 }
 
-/// The keyboard's.
-pub static KEYBOARD: &[Figure<KeySettings>] = figures! { KeySettings:
+/// Every kind, in the order the control channel lists them.
+pub static GROUPS: &[&dyn FigureGroup] = &[&KEYBOARD];
+
+pub static KEYBOARD: Kind<KeySettings> = Kind {
+    word: "keyboard",
+    key: "keyboard_feel",
+    title: "Keyboard feel",
+    shown: Shown::KeyboardTab,
+    parts: &[
+        ("steer", "Steering"),
+        ("throttle", "Throttle"),
+        ("brake", "Brake"),
+        ("handbrake", "Handbrake"),
+    ],
+    table: KEYBOARD_TABLE,
+    order: &[],
+    game_file: "assets/controls/keyboard.json",
+    text: include_str!("../../../../assets/controls/keyboard.json"),
+    game: KeySettings::built_in,
+    of: |s| &s.keys,
+    of_mut: |s| &mut s.keys,
+    file: paths::keyboard_file,
+};
+
+/// The keyboard's figures.
+const KEYBOARD_TABLE: &[Figure<KeySettings>] = figures! { KeySettings:
     "steer.turn_in_speed" = steer.turn_in_speed, "Turn-in speed", "full locks per second",
         0.2, 10.0,
         "how fast the wheel turns while a steering key is held, standing still";
@@ -118,28 +163,19 @@ pub static KEYBOARD: &[Figure<KeySettings>] = figures! { KeySettings:
         "how fast the handbrake lets go";
 };
 
-impl<S> Figure<S> {
+impl Row {
+    /// The part it belongs to: the first word of its path.
+    pub fn part(&self) -> &'static str {
+        self.place().0
+    }
+
     /// Its part of the settings and its name there.
     fn place(&self) -> (&'static str, &'static str) {
         self.path.split_once('.').expect("a part and a name")
     }
 
-    /// How many of its unit are one of the settings'.
-    fn per(&self) -> f64 {
-        if self.unit == "km/h" {
-            3.6
-        } else {
-            1.0
-        }
-    }
-
-    /// What it is set to, in its unit, without the noise of the conversion.
-    pub fn value(&self, s: &S) -> f64 {
-        sig((self.get)(s) * self.per())
-    }
-
     /// `x` if it is within the range.
-    pub fn check(&self, x: f64) -> Result<f64, String> {
+    fn check(&self, x: f64) -> Result<f64, String> {
         let (min, max, unit) = (self.min, self.max, self.unit);
         if (min..=max).contains(&x) {
             Ok(x)
@@ -148,21 +184,33 @@ impl<S> Figure<S> {
         }
     }
 
-    /// Sets it to `x`, in its unit.
-    pub fn put(&self, s: &mut S, x: f64) {
-        (self.set)(s, x / self.per());
+    /// Whether it is a speed: km/h in the file and on the screen, m/s in the settings.
+    fn is_speed(&self) -> bool {
+        self.unit == "km/h"
     }
 }
 
-/// The settings of a kind's file: every figure of its `table`, there and within its range.
-pub fn read<S: Default>(table: &[Figure<S>], file: &DeviceFile) -> Result<S, FileError> {
-    let mut s = S::default();
-    for f in table {
-        let x = file.number(f.path)?;
-        let x = f.check(x).map_err(|e| file.refused(f.path, e))?;
-        f.put(&mut s, x);
+impl<S> Figure<S> {
+    /// What it is set to, in its unit, without the noise of the conversion. (A speed to five
+    /// digits: the settings hold six, and five are the most that come back as they were given.)
+    fn value(&self, s: &S) -> f64 {
+        let x = (self.get)(s);
+        if self.row.is_speed() {
+            digits(x * 3.6, 5)
+        } else {
+            sig(x)
+        }
     }
-    Ok(s)
+
+    /// Sets it to `x`, in its unit; from a file, the drawer or the control channel alike.
+    ///
+    /// A speed is rounded to six digits as the game writes its figures: 47 m/s is 169.2 km/h, and
+    /// no double near 169.2 divided by 3.6 is exactly 47; rounded, it is. Every other figure is
+    /// kept as given.
+    fn put(&self, s: &mut S, x: f64) {
+        let x = if self.row.is_speed() { sig(x / 3.6) } else { x };
+        (self.set)(s, x);
+    }
 }
 
 /// A file's JSON as it is written.
@@ -170,40 +218,219 @@ fn written(v: &Value) -> String {
     format!("{v:#}\n")
 }
 
-/// A player's `text` with the figures of `table` it lacks (an older game wrote it) taken from
-/// `game`, the text of the game's file; and which those are. None with nothing to add.
-pub fn completed<S>(
-    table: &[Figure<S>],
-    game: &str,
-    text: &str,
-) -> Option<(String, Vec<&'static str>)> {
-    let game: Value = serde_json::from_str(game).ok()?;
-    let mut mine: Value = serde_json::from_str(text).ok()?;
-    let settings = mine.get_mut("settings")?.as_object_mut()?;
-    let mut added = Vec::new();
-    for f in table {
-        let (part, name) = f.place();
-        let part_of = settings.entry(part).or_insert_with(|| json!({}));
-        let part_of = part_of.as_object_mut()?;
-        if !part_of.contains_key(name) {
-            part_of.insert(name.to_string(), game["settings"][part][name].clone());
-            added.push(f.path);
+impl<S: Copy + Default + PartialEq + 'static> Kind<S> {
+    /// The settings of a file of this kind, `file` its name for the errors. The file is whole: a
+    /// figure missing, out of range or out of order refuses it. Fields the table does not know
+    /// are let through.
+    pub fn from_text(&self, file: &str, text: &str) -> Result<S, FileError> {
+        let file = DeviceFile::open(file, text, self.word)?;
+        let mut s = S::default();
+        for f in self.table {
+            let path = f.row.path;
+            let x = f.row.check(file.number(path)?);
+            f.put(&mut s, x.map_err(|e| file.refused(path, e))?);
         }
+        if let Some((low, high)) = self.disorder(&s) {
+            let (from, start) = (low.row.place().1, low.value(&s));
+            let e = format!("should be above \"{from}\", {start}, is {}", high.value(&s));
+            return Err(file.refused(high.row.path, e));
+        }
+        Ok(s)
     }
-    (!added.is_empty()).then(|| (written(&mine), added))
+
+    /// The settings of the game's own file, which is whole.
+    pub fn read_game(&self) -> S {
+        self.from_text(self.game_file, self.text)
+            .unwrap_or_else(|e| panic!("{e}"))
+    }
+
+    /// The game's own settings.
+    pub(super) fn game(&self) -> &'static S {
+        (self.game)()
+    }
+
+    /// The first pair of figures that is not in order in `s`: the lower and the higher one.
+    fn disorder(&self, s: &S) -> Option<(&'static Figure<S>, &'static Figure<S>)> {
+        let table = self.table;
+        let at = |path: &str| table.iter().find(|f| f.row.path == path);
+        self.order
+            .iter()
+            .map(|&(low, high)| {
+                let (low, high) = (at(low), at(high));
+                (low.expect("a figure's path"), high.expect("a figure's path"))
+            })
+            .find(|(low, high)| low.value(s) >= high.value(s))
+    }
+
+    /// Whether `s` has its figures in order; if not, which two are not, in a sentence.
+    fn allowed(&self, s: &S) -> Result<(), String> {
+        let Some((low, high)) = self.disorder(s) else {
+            return Ok(());
+        };
+        let name = |r: &Row| format!("{} ({}.{})", r.label, self.word, r.path);
+        Err(format!(
+            "{} should be above {}, {} {}, is {}",
+            name(&high.row),
+            name(&low.row),
+            low.value(s),
+            low.row.unit,
+            high.value(s)
+        ))
+    }
+
+    /// A player's `text` with the figures it lacks (an older game wrote it) taken from the
+    /// game's file; and which those are. None with nothing to add.
+    pub(super) fn completed(&self, text: &str) -> Option<(String, Vec<&'static str>)> {
+        let game: Value = serde_json::from_str(self.text).ok()?;
+        let mut mine: Value = serde_json::from_str(text).ok()?;
+        let settings = mine.get_mut("settings")?.as_object_mut()?;
+        let mut added = Vec::new();
+        for f in self.table {
+            let (part, name) = f.row.place();
+            let part_of = settings.entry(part).or_insert_with(|| json!({}));
+            let part_of = part_of.as_object_mut()?;
+            if !part_of.contains_key(name) {
+                part_of.insert(name.to_string(), game["settings"][part][name].clone());
+                added.push(f.row.path);
+            }
+        }
+        (!added.is_empty()).then(|| (written(&mine), added))
+    }
+
+    /// `s` as a player's whole file: over `own`, the text of the one they have (else the
+    /// game's), with every figure as in `s` and the name and revision of the game's file it was
+    /// made from.
+    pub fn to_text(&self, own: Option<&str>, s: &S) -> String {
+        let read = |text| serde_json::from_str::<Value>(text).expect("a file read before");
+        let (game, mut v) = (read(self.text), read(own.unwrap_or(self.text)));
+        for f in self.table {
+            let (part, name) = f.row.place();
+            v["settings"][part][name] = json!(f.value(s));
+        }
+        v["made_from"] = json!({ "file": game["kind"], "revision": game["revision"] });
+        written(&v)
+    }
 }
 
-/// A whole file for the player: `base` (theirs, or the game's) with every figure of `table`
-/// as in `s`, and `made_from`, the name and revision of the game's file, `game`.
-pub fn to_text<S>(table: &[Figure<S>], game: &str, base: &str, s: &S) -> String {
-    let read = |text| serde_json::from_str::<Value>(text).expect("a file read before");
-    let (game, mut v) = (read(game), read(base));
-    for f in table {
-        let (part, name) = f.place();
-        v["settings"][part][name] = json!(f.value(s));
+/// A kind without the type of its settings, for whoever walks them all (`GROUPS`): its figures
+/// go by their place in `rows`, its settings are its part of the whole `Settings`.
+pub trait FigureGroup: Sync {
+    fn word(&self) -> &'static str;
+    fn key(&self) -> &'static str;
+    fn title(&self) -> &'static str;
+    fn shown(&self) -> Shown;
+    fn parts(&self) -> &'static [(&'static str, &'static str)];
+    /// Its figures, those of a part together.
+    fn rows(&self) -> Vec<&'static Row>;
+    /// What figure `i` is set to, in its unit.
+    fn value(&self, s: &Settings, i: usize) -> f64;
+    /// The game's own of figure `i`.
+    fn game_value(&self, i: usize) -> f64;
+    /// Sets figures, each to a value in its unit: all of them, or none and why, when one is out
+    /// of its range or they leave two out of order.
+    fn set(&self, s: &mut Settings, to: &[(usize, f64)]) -> Result<(), String>;
+    /// Whether the two have other figures of this kind.
+    fn differs(&self, a: &Settings, b: &Settings) -> bool;
+    /// Its figures back to the game's.
+    fn reset(&self, s: &mut Settings);
+    /// The player's own file under `config`.
+    fn file(&self, config: &Path) -> PathBuf;
+    /// Its figures from the player's file under `config`, if there is one; and what there is to
+    /// say of that (`settings.rs`, as the next two).
+    fn load(&self, config: &Path, s: &mut Settings) -> Option<String>;
+    /// Its figures saved as the player's file.
+    fn save(&self, config: &Path, s: &Settings) -> Result<(), String>;
+    /// The player's file moved aside, and where it is now.
+    fn move_aside(&self, config: &Path) -> Result<Option<PathBuf>, String>;
+
+    /// Figure `i` as the control channel calls it.
+    fn name(&self, i: usize) -> String {
+        format!("{}.{}", self.word(), self.rows()[i].path)
     }
-    v["made_from"] = json!({ "file": game["kind"], "revision": game["revision"] });
-    written(&v)
+}
+
+/// The figure the control channel calls `name`: its kind, and its place there.
+pub fn find(name: &str) -> Option<(&'static dyn FigureGroup, usize)> {
+    GROUPS.iter().find_map(|&g| {
+        let path = name.strip_prefix(g.word())?.strip_prefix('.')?;
+        let i = g.rows().iter().position(|r| r.path == path)?;
+        Some((g, i))
+    })
+}
+
+impl<S: Copy + Default + PartialEq + 'static> FigureGroup for Kind<S> {
+    fn word(&self) -> &'static str {
+        self.word
+    }
+
+    fn key(&self) -> &'static str {
+        self.key
+    }
+
+    fn title(&self) -> &'static str {
+        self.title
+    }
+
+    fn shown(&self) -> Shown {
+        self.shown
+    }
+
+    fn parts(&self) -> &'static [(&'static str, &'static str)] {
+        self.parts
+    }
+
+    fn rows(&self) -> Vec<&'static Row> {
+        let table = self.table;
+        table.iter().map(|f| &f.row).collect()
+    }
+
+    fn value(&self, s: &Settings, i: usize) -> f64 {
+        self.table[i].value((self.of)(s))
+    }
+
+    fn game_value(&self, i: usize) -> f64 {
+        self.table[i].value(self.game())
+    }
+
+    fn set(&self, s: &mut Settings, to: &[(usize, f64)]) -> Result<(), String> {
+        let mut mine = *(self.of)(s);
+        for &(i, x) in to {
+            let f = &self.table[i];
+            let x = f.row.check(x);
+            f.put(&mut mine, x.map_err(|e| format!("{}: {e}", self.name(i)))?);
+        }
+        self.allowed(&mine)?;
+        *(self.of_mut)(s) = mine;
+        Ok(())
+    }
+
+    fn differs(&self, a: &Settings, b: &Settings) -> bool {
+        (self.of)(a) != (self.of)(b)
+    }
+
+    fn reset(&self, s: &mut Settings) {
+        *(self.of_mut)(s) = *self.game();
+    }
+
+    fn file(&self, config: &Path) -> PathBuf {
+        (self.file)(config)
+    }
+
+    fn load(&self, config: &Path, s: &mut Settings) -> Option<String> {
+        let (read, said) = self.read_player(config);
+        if let Some(read) = read {
+            *(self.of_mut)(s) = read;
+        }
+        said
+    }
+
+    fn save(&self, config: &Path, s: &Settings) -> Result<(), String> {
+        self.save_player(config, (self.of)(s))
+    }
+
+    fn move_aside(&self, config: &Path) -> Result<Option<PathBuf>, String> {
+        self.move_player_aside(config)
+    }
 }
 
 #[cfg(test)]
