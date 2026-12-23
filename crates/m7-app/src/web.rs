@@ -6,7 +6,8 @@
 //! `--at` (without `?car=` the car last chosen in the game, kept in the browser). A road scene's file is
 //! downloaded from `assets/scenes/<name>.m7scene` next to the page first, with its progress
 //! on the page's loading line, and handed to `scene` as bytes; then the game starts as
-//! natively with those options. User files go to the browser's storage (`store`).
+//! natively with those options; a scene that does not come, or the world scene, which is not
+//! in the web build, leaves the start in the lot. User files go to the browser's storage (`store`).
 
 use bevy::prelude::*;
 use wasm_bindgen::JsCast;
@@ -168,10 +169,13 @@ pub fn start() {
             .and_then(|n| crate::scene::SceneId::parse(n))
             .filter(|id| *id != crate::scene::SceneId::Lot);
         if let Some(id) = scene {
-            let file = id.file().unwrap_or_default();
-            let url = format!("assets/scenes/{file}");
             status(&format!("loading {}...", id.label()));
-            match fetch_bytes(&url, id.label()).await {
+            let got = match id.file() {
+                Some(file) => fetch_bytes(&format!("assets/scenes/{file}"), id.label()).await,
+                // (the world scene: `world_fetch`'s `no_store`)
+                None => Err("not in the web build yet".into()),
+            };
+            match got {
                 Ok(bytes) => {
                     crate::scene::web_bytes::provide(id, bytes);
                     status(&format!("building {}...", id.label()));
@@ -183,7 +187,7 @@ pub fn start() {
                     ));
                     // (and `--at`: a place on that road is no place in the lot)
                     for opt in ["--scene", "--at"] {
-                        if let Some(i) = args.iter().position(|a| a == opt) {
+                        while let Some(i) = args.iter().position(|a| a == opt) {
                             args.drain(i..(i + 2).min(args.len()));
                         }
                     }

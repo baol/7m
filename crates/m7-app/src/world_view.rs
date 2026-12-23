@@ -28,6 +28,7 @@ use crate::origin::Rebased;
 use bevy::asset::RenderAssetUsages;
 use bevy::camera::primitives::Aabb;
 use bevy::mesh::PrimitiveTopology;
+use bevy::platform::time::Instant;
 use bevy::prelude::*;
 use m7_scene::meshfile::{Kind, MeshObject};
 use m7_scene::s2cell::Cell;
@@ -170,13 +171,21 @@ type ChunkKey = (u32, u32);
 /// A chunk read: its cell, geometry, reference point and meshes by group.
 type Read = (Cell, Kind, [f64; 3], Result<Vec<(u8, Mesh, usize, Aabb)>, String>);
 
-#[derive(Resource)]
-pub struct WorldView {
-    gen: Option<(u32, bool)>,
-    mats: Option<Mats>,
+/// The threads that read chunks: started when a world is first shown, so a run without one
+/// (the lot, a road scene, every run in the browser) starts none.
+struct Readers {
     /// (root, chunk, kind, checksum, the origin its picture is drawn from)
     jobs: Sender<(Arc<std::path::PathBuf>, Cell, Kind, u64, [f64; 2])>,
     done: Mutex<Receiver<Read>>,
+    /// Since when they have been there (the clock of `WorldView::failed`).
+    started: Instant,
+}
+
+#[derive(Resource, Default)]
+pub struct WorldView {
+    gen: Option<(u32, bool)>,
+    mats: Option<Mats>,
+    readers: Option<Readers>,
     /// Chunks shown: their entities and triangles.
     chunks: HashMap<ChunkKey, (Vec<Entity>, usize)>,
     pending: HashSet<ChunkKey>,
@@ -184,8 +193,6 @@ pub struct WorldView {
     /// Chunks that could not be read: how often, and when they are asked for again (the
     /// store's pauses, `world_store::retry_wait`).
     failed: HashMap<ChunkKey, (u32, f64)>,
-    /// Since when the view has been there (the clock of `failed`).
-    opened: std::time::Instant,
     /// Mid objects shown: entity, the chunks it was built without, where the car was.
     mids: HashMap<ChunkKey, (Entity, BTreeSet<ChunkKey>, [f64; 2])>,
     /// Far objects shown: ground and lakes entities, the mids it was built without, where
@@ -197,8 +204,8 @@ pub struct WorldView {
     last_log: f64,
 }
 
-impl Default for WorldView {
-    fn default() -> Self {
+impl Readers {
+    fn start() -> Readers {
         let (jtx, jrx) = channel::<(Arc<std::path::PathBuf>, Cell, Kind, u64, [f64; 2])>();
         let (dtx, drx) = channel::<Read>();
         let jrx = Arc::new(Mutex::new(jrx));
@@ -233,7 +240,7 @@ impl Default for WorldView {
                 }
             });
         }
-        WorldView { gen: None, mats: None, jobs: jtx, done: Mutex::new(drx), chunks: HashMap::new(), pending: HashSet::new(), ready: Vec::new(), failed: HashMap::new(), opened: std::time::Instant::now(), mids: HashMap::new(), fars: HashMap::new(), sea: None, last_log: 0.0 }
+        Readers { jobs: jtx, done: Mutex::new(drx), started: Instant::now() }
     }
 }
 
@@ -299,10 +306,11 @@ fn show(mut commands: Commands, sim: Res<crate::SimRes>, time: Res<Time>, mut wv
     let (load, unload) = preset.radii();
     let root = Arc::new(w.root.clone());
     let lvl = crate::world_bake::CHUNK_LEVEL;
-    let clock = wv.opened.elapsed().as_secs_f64();
+    let readers = wv.readers.get_or_insert_with(Readers::start);
+    let clock = readers.started.elapsed().as_secs_f64();
 
     // Chunks read: kept while still wanted at this geometry.
-    let done: Vec<Read> = wv.done.lock().unwrap().try_iter().collect();
+    let done: Vec<Read> = readers.done.lock().unwrap().try_iter().collect();
     for d in done {
         let key = (d.0.i, d.0.j);
         wv.pending.remove(&key);
@@ -342,7 +350,7 @@ fn show(mut commands: Commands, sim: Res<crate::SimRes>, time: Res<Time>, mut wv
         let key = (c.i, c.j);
         if !wv.chunks.contains_key(&key) && !wv.pending.contains(&key) && wv.failed.get(&key).is_none_or(|f| f.1 <= clock) && !wv.ready.iter().any(|r| (r.0.i, r.0.j) == key) {
             wv.pending.insert(key);
-            let _ = wv.jobs.send((root.clone(), c, kind, sum, crate::world_bake::build_origin(&w.frame, c)));
+            let _ = readers.jobs.send((root.clone(), c, kind, sum, crate::world_bake::build_origin(&w.frame, c)));
         }
     }
     // Shown: a few read chunks (nearest first), at most `SPAWN_TRIS` triangles a frame.

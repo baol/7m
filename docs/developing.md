@@ -1332,6 +1332,16 @@ Options go in the address: `?scene=tusa-cefalu` (default: the parking lot), `?qu
 Settings, controller bindings and saved setups are kept in the browser's local storage
 (keys `7m/...`) instead of the user folder; the drive recorder (telemetry.csv) is off.
 
+A browser starts no threads and refuses the standard library's clocks, sleeps, process
+number and temporary folder: `std::thread::spawn` and `std::time::Instant::now` compile for
+the web and stop the page when they run. Start a
+thread only when something the browser does not have asks for it (the world's readers start
+when a world is first shown, `world_view::Readers`), and take the time from
+`bevy::platform::time::Instant`. The test `browser_tests` reads the source as the web build
+has it and fails at every such line that is not listed there with the reason it is never
+reached. The world scene is not in the web build: `?scene=world` starts in the parking lot,
+the loading line saying why.
+
 ## iPad build
 
 The touch layer (`touch.rs` for the layout and the fingers, `touch_view.rs` for the

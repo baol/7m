@@ -69,14 +69,14 @@ pub struct Sim {
     /// is put there once the ground is there (as a jump lands, `globe_jump::land`), and
     /// since when it waits. Any other move of the car drops it (`place`,
     /// `teleport_level`).
-    pub world_place: Option<(String, Goal, std::time::Instant)>,
+    pub world_place: Option<(String, Goal, bevy::platform::time::Instant)>,
     /// How long a place asked for waits for the bricks the nearest road is looked for in
     /// (`globe_jump::ROAD_REACH`) before it makes do with those round the place itself
     /// (`HOLD_REACH`) [s]: `globe_jump::GIVE_UP` (the tests shorten it).
     pub world_give_up: f64,
     /// A place asked for in the world scene that has no ground (out at sea, beyond the
     /// bricks): why, and since when, for the screen (`hud`) for a few seconds.
-    pub world_said: Option<(String, std::time::Instant)>,
+    pub world_said: Option<(String, bevy::platform::time::Instant)>,
     /// Bumped on every scene change (the renderer, replay buffer and skid marks follow),
     /// and when the scene is read again (`reload_scene`).
     pub scene_gen: u32,
@@ -356,7 +356,7 @@ impl Sim {
             w.pump(p, &mut layout);
             self.layout = layout;
             if i == 0 && !w.ready_within(p, goal.reach()) {
-                self.world_place = Some((at.to_string(), goal, std::time::Instant::now()));
+                self.world_place = Some((at.to_string(), goal, bevy::platform::time::Instant::now()));
                 return Ok(format!("{label}, once the ground there is read"));
             }
         }
@@ -619,7 +619,7 @@ impl Sim {
             self.layout = layout;
             let at = format!("{:.3},{:.3},{:.3},free", p[0], p[1], yaw.to_degrees());
             let goal = Goal::At { p, yaw, free: true };
-            self.world_place = Some((at, goal, std::time::Instant::now()));
+            self.world_place = Some((at, goal, bevy::platform::time::Instant::now()));
             return;
         }
         // Road scenes are not flat: drop the car from a little higher so no wheel starts
@@ -958,7 +958,7 @@ impl Sim {
                         if self.cars[0].start_at.as_ref().is_some_and(|s| s.1 == at) {
                             self.cars[0].start_at = None;
                         }
-                        self.world_said = Some((e, std::time::Instant::now()));
+                        self.world_said = Some((e, bevy::platform::time::Instant::now()));
                     }
                 }
                 let q = self.cars[0].car.cg_position();

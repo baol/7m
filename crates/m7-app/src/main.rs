@@ -7,6 +7,8 @@
 
 mod audio;
 mod bench;
+#[cfg(test)]
+mod browser_tests;
 mod camera;
 mod car_view;
 mod cars;
@@ -457,10 +459,7 @@ fn run(args: Vec<String>) {
     }
     if args.iter().any(|a| a == "--selftest") && std::env::var_os(paths::HOME_ENV).is_none() {
         // Never touch the player's folders from the self-test.
-        std::env::set_var(
-            paths::HOME_ENV,
-            std::env::temp_dir().join(format!("m7-selftest-{}", std::process::id())),
-        );
+        std::env::set_var(paths::HOME_ENV, selftest::scratch_home());
     }
     if let Some(i) = args.iter().position(|a| a == "--check-world") {
         match world_bake::check_folder(std::path::Path::new(&args[i + 1])) {
