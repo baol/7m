@@ -730,14 +730,16 @@ pub static OPTIONS: &[Opt] = &[
     Opt {
         name: "--models",
         short: None,
-        takes: Takes::Value("DIR"),
+        takes: Takes::Value("DIR|builtin"),
         group: Group::Window,
         about: "Draw the parked vehicles and the driven cars from GLB files: DIR/parked/KIND.glb\n\
                 or DIR/cars/CAR.glb, where there is one, stands in for that kind's or car's own\n\
                 model, in every paint (--export-models writes such a folder). A car's file also\n\
                 gives the same car parked, where DIR/parked has none (the van is the bus's). A\n\
                 file that breaks the rules stops the run and says why. The environment\n\
-                variable M7_MODELS=DIR does the same. Desktop only.",
+                variable M7_MODELS=DIR does the same. builtin: the files that are in the game,\n\
+                every kind and every car (a folder of that name is ./builtin). A folder is for\n\
+                the desktop only; builtin is in the web build too (?models=builtin).",
         values: || {
             let cars = crate::cars::CarKind::ALL.map(|k| k.key()).join(", ");
             format!("KIND: {}; CAR: {cars}", vehicle_names().join(", "))
@@ -745,7 +747,7 @@ pub static OPTIONS: &[Opt] = &[
         default: "",
         needs: None,
         check: not_empty,
-        example: "--models models --show-vehicle saloon,mustard --orbit 30,15,8",
+        example: "--models builtin --show-vehicle saloon,mustard --orbit 30,15,8",
     },
     // --- controllers, wheel, tuning
     Opt {

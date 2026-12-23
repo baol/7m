@@ -10,6 +10,10 @@
 use serde_json::{json, Map, Value};
 use std::collections::HashMap;
 
+/// Who wrote a file. (No version: the files in `assets/models` are the same bytes from one
+/// release to the next.)
+const GENERATOR: &str = "7m";
+
 /// Between the game's axes and glTF's.
 pub mod axes {
     use bevy::math::{Quat, Vec3};
@@ -59,6 +63,7 @@ pub struct Scene {
     pub cameras: Vec<Camera>,
 }
 
+#[derive(Clone)]
 pub struct Node {
     pub name: String,
     pub parent: Option<usize>,
@@ -87,13 +92,14 @@ impl Node {
     }
 }
 
+#[derive(Clone)]
 pub struct Mesh {
     pub name: String,
     pub primitives: Vec<Primitive>,
 }
 
 /// Triangles of one material, three corners each (the writer shares equal corners).
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Primitive {
     pub material: usize,
     pub pos: Vec<[f32; 3]>,
@@ -227,6 +233,26 @@ impl Buffer {
     }
 }
 
+/// The numbers of the JSON in as few digits as give the same f32 back (0.818 for
+/// 0.8180000185966492): they were all f32 before JSON made them f64, and are read as f32. An
+/// eighth off the JSON of a car.
+fn shorten(v: &mut Value) {
+    match v {
+        Value::Array(list) => list.iter_mut().for_each(shorten),
+        Value::Object(map) => map.values_mut().for_each(shorten),
+        Value::Number(n) if n.is_f64() => {
+            let x = n.as_f64().unwrap_or_default();
+            let short = (x as f32).to_string().parse::<f64>().ok();
+            // (An f64 of its own, and one that would not come back, stay as they are.)
+            let same = |y: &f64| (x as f32) as f64 == x && *y as f32 == x as f32;
+            if let Some(y) = short.filter(same) {
+                *v = json!(y);
+            }
+        }
+        _ => {}
+    }
+}
+
 /// The scene as a GLB file's bytes (the same scene, the same bytes).
 pub fn write(scene: &Scene) -> Vec<u8> {
     let mut buffer = Buffer::default();
@@ -257,7 +283,7 @@ pub fn write(scene: &Scene) -> Vec<u8> {
         .bytes
         .resize(buffer.bytes.len().next_multiple_of(4), 0);
     let mut doc = json!({
-        "asset": { "version": "2.0", "generator": concat!("7m ", env!("CARGO_PKG_VERSION")) },
+        "asset": { "version": "2.0", "generator": GENERATOR },
         "scene": 0,
         "scenes": [{ "nodes": roots }],
         "nodes": nodes,
@@ -277,6 +303,7 @@ pub fn write(scene: &Scene) -> Vec<u8> {
     if !buffer.bytes.is_empty() {
         doc["buffers"] = json!([{ "byteLength": buffer.bytes.len() }]);
     }
+    shorten(&mut doc);
     let mut text = doc.to_string().into_bytes();
     text.resize(text.len().next_multiple_of(4), b' ');
 
@@ -352,6 +379,27 @@ fn node(scene: &Scene, i: usize) -> Value {
 mod tests {
     use super::*;
     use bevy::math::{Mat3, Quat, Vec3};
+
+    /// Every f32 comes back to the bit from the shorter JSON; whole numbers, and an f64 that is
+    /// no f32, are left alone.
+    #[test]
+    fn short_numbers_are_the_same() {
+        let mut bits = 0x9E37_79B9u32;
+        for _ in 0..200_000 {
+            bits = bits.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            let x = f32::from_bits(bits);
+            if !x.is_finite() {
+                continue;
+            }
+            let mut v = json!([x]);
+            shorten(&mut v);
+            let back: Vec<f32> = serde_json::from_str(&v.to_string()).unwrap();
+            assert_eq!(back[0].to_bits(), x.to_bits(), "{x:e} as {v}");
+        }
+        let mut v = json!({ "a": [0.818f32, 3, 0.1f64] });
+        shorten(&mut v);
+        assert_eq!(v.to_string(), r#"{"a":[0.818,3,0.1]}"#);
+    }
 
     /// Forward is Z, up is Y and right is -X in glTF; the step is a turn, not a mirror.
     #[test]

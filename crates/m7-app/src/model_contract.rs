@@ -32,8 +32,36 @@ impl Contract {
     /// Whether a node (not the root) may have this name.
     pub fn knows(&self, name: &str) -> bool {
         let has = |n: &str| self.parts.contains(&n) || self.may.contains(&n);
-        has(name) || self.repeats.contains(&without_count(name))
+        has(name) || self.repeats.contains(&without_count(name)) || attachment(name)
     }
+}
+
+/// What is fixed on the body and bends or breaks off before the body touches anything: a node
+/// of its own for each, on every model, driven and parked. Drawn with the body; no part of its
+/// size. A name that ends in `_` takes a word after it that says which (`mirror_l`,
+/// `wiper_rear`); any of them may come again (`rack_bar_2`).
+pub const ATTACHMENTS: [(&str, &str); 6] = [
+    ("mirror_", "a door mirror and its stalk"),
+    ("wiper_", "a wiper, its arm and its blade"),
+    ("aerial", "the radio's aerial"),
+    (
+        "tailpipe",
+        "the exhaust's end outside the body, or a pipe along its side",
+    ),
+    ("rack_", "a roof rack and what it stands on"),
+    ("hoop", "an open car's roll-over hoop and its stays"),
+];
+
+/// Whether a node is an attachment (`ATTACHMENTS`), by its name.
+pub fn attachment(name: &str) -> bool {
+    let word = |w: &str| {
+        let plain = |c: u8| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'_';
+        w.starts_with(|c: char| c.is_ascii_lowercase()) && w.bytes().all(plain)
+    };
+    (ATTACHMENTS.iter()).any(|(n, _)| match n.ends_with('_') {
+        true => name.strip_prefix(n).is_some_and(word),
+        false => without_count(name) == *n,
+    })
 }
 
 /// A name without the `_2`, `_3`, ... of a repeat. (Up to `_99`: longer numbers are shares
@@ -60,6 +88,8 @@ pub enum ParkedPart {
     Body,
     Glass,
     Wheel(usize),
+    /// Beside the body (`ATTACHMENTS`).
+    Attachment,
 }
 
 /// The parked part that a node of a car's full file is (`body_2` too). The city car is parked
@@ -68,6 +98,7 @@ pub enum ParkedPart {
 pub fn parked_part(name: &str) -> Option<ParkedPart> {
     match name {
         "roof_fabric" => Some(ParkedPart::Body),
+        _ if attachment(name) => Some(ParkedPart::Attachment),
         _ => match without_count(name) {
             "body" => Some(ParkedPart::Body),
             "glass" => Some(ParkedPart::Glass),
@@ -113,7 +144,9 @@ pub fn full(kind: VehicleKind, names: &[String]) -> Option<Contract> {
     let has = |name: &str| names.iter().any(|n| n == name);
     let cars_root = kind.car().map(|c| c.key()).filter(|k| *k != own.root);
     let cars_root = cars_root.filter(|k| has(k) && !has(own.root));
-    let more = (names.iter()).any(|n| all.knows(n) && !parked_parts().contains(&without_count(n)));
+    // (An attachment is any model's.)
+    let own_part = |n: &str| parked_parts().contains(&without_count(n)) || attachment(n);
+    let more = (names.iter()).any(|n| all.knows(n) && !own_part(n));
     all.root = cars_root.unwrap_or(own.root);
     (more || cars_root.is_some()).then_some(all)
 }
@@ -385,6 +418,37 @@ mod tests {
         }
         let parked = parked(VehicleKind::Saloon);
         assert!(parked.knows("wheel_rr") && !parked.knows("body_2") && !parked.knows("cabin"));
+        // What stands on the body: on every model, needed on none.
+        for name in [
+            "mirror_l",
+            "mirror_r_2",
+            "wiper_rear",
+            "aerial",
+            "aerial_2",
+            "tailpipe",
+            "tailpipe_2",
+            "rack_front_bar",
+            "hoop",
+        ] {
+            assert!(attachment(name), "{name}");
+            assert!(saloon.knows(name) && parked.knows(name), "{name}");
+        }
+        for name in [
+            "mirror",
+            "mirror_",
+            "mirror_L",
+            "mirror_2",
+            "mirrors_l",
+            "wiper",
+            "rack",
+            "aerial_x",
+            "tailpipe_1",
+            "hoops",
+            "wiper_l.001",
+            "body",
+        ] {
+            assert!(!attachment(name), "{name}");
+        }
         // A cabin that only stands there: on every car, needed on none.
         for kind in CarKind::ALL {
             let c = driven(kind);
@@ -414,6 +478,8 @@ mod tests {
             ("glass", ParkedPart::Glass),
             ("glass_3", ParkedPart::Glass),
             ("wheel_rl", ParkedPart::Wheel(2)),
+            ("mirror_l", ParkedPart::Attachment),
+            ("tailpipe", ParkedPart::Attachment),
         ] {
             assert_eq!(parked_part(name), Some(part), "{name}");
         }
@@ -442,6 +508,7 @@ mod tests {
             of(van, &["van", "body_2"]).is_none(),
             "nothing of a driven car's"
         );
+        assert!(of(van, &["van", "mirror_l"]).is_none(), "on any model");
         let city = of(VehicleKind::CityCar, &["city_car", "roof_fabric"]);
         assert!(city.unwrap().knows("roof_fabric"), "a driven car's part");
         let c = of(van, &["bus", "cabin"]).unwrap();

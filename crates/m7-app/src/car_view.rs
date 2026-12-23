@@ -731,7 +731,6 @@ pub(crate) fn wheel_mesh(width: f32) -> Mesh {
 #[derive(Resource, Clone, Copy, Default)]
 pub(crate) struct DrawnAs {
     /// The cars that come from files (`--models`).
-    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) files: Option<&'static crate::models::Registry>,
     /// Another paint (`vehicles::PALETTE`) than its option's, the option left alone.
     pub(crate) paint: Option<usize>,
@@ -740,7 +739,6 @@ pub(crate) struct DrawnAs {
 impl DrawnAs {
     fn this_run() -> Self {
         DrawnAs {
-            #[cfg(not(target_arch = "wasm32"))]
             files: crate::models::in_use(),
             paint: None,
         }
@@ -808,7 +806,6 @@ fn spawn_kind(
 ) {
     let colour = drawn.paint.unwrap_or(sim.cars[0].kind.paint());
     // (The car's own file, when this run was given one: `--models`.)
-    #[cfg(not(target_arch = "wasm32"))]
     if let Some(car) = drawn.files.and_then(|f| f.car(sim.cars[0].kind)) {
         car.spawn(commands, sim, meshes, materials, colour);
         return;

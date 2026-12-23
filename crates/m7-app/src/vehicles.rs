@@ -62,7 +62,6 @@ impl VehicleKind {
     /// The car that this kind is when parked: with `--models`, one file serves both
     /// (`models`). A new car's kind gets its row here. (The van and the bus are one model:
     /// the driven bus is built from the van's figures and sections.)
-    #[cfg(not(target_arch = "wasm32"))]
     pub fn car(self) -> Option<crate::cars::CarKind> {
         use crate::cars::CarKind;
         match self {
@@ -542,14 +541,10 @@ pub(crate) fn new_mesh(wheels: bool) -> VehicleMesh {
 }
 
 fn assemble(kind: VehicleKind, colour: usize, wheels: bool) -> VehicleMesh {
-    #[cfg(not(target_arch = "wasm32"))]
-    return assemble_with(crate::models::in_use(), kind, colour, wheels);
-    #[cfg(target_arch = "wasm32")]
-    assemble_in_code(kind, colour, wheels)
+    assemble_with(crate::models::in_use(), kind, colour, wheels)
 }
 
 /// The kind from its file when `files` has one (`--models`), else built in code.
-#[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn assemble_with(
     files: Option<&crate::models::Registry>,
     kind: VehicleKind,
@@ -586,7 +581,6 @@ fn fill(vm: &mut VehicleMesh, kind: VehicleKind, colour: usize) {
 
 /// The most triangles a parked vehicle of the kind may have (the project's own limits, held
 /// by `vehicles_within_budget_and_size`).
-#[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn budget(kind: VehicleKind) -> usize {
     match kind {
         VehicleKind::CityCar => 3000,
@@ -601,11 +595,16 @@ pub(crate) fn budget(kind: VehicleKind) -> usize {
 /// Where a parked vehicle, wheels included, misses the kind's figures: its size (2 cm), the
 /// ground under it (1 cm) and its middle (2.5 cm along, 5 mm across). The limits are
 /// regression bands, set round the models built in code (`vehicles_within_budget_and_size`):
-/// what those keep to, not a tolerance taken from anywhere. (The door mirrors are left out of
-/// the width by a height for each kind; a car's full file, whose mirrors may be anywhere, by
-/// their size: `models::without_mirrors`.)
-#[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn size_faults(kind: VehicleKind, vm: &VehicleMesh) -> Vec<String> {
+/// what those keep to, not a tolerance taken from anywhere. `mirrors_in_body`: the door
+/// mirrors are part of `vm`'s body, as in the models built in code, and are left out of the
+/// width by a height for each kind. (A file's own mirror nodes are not in `vm`, and all of the
+/// body is its width; a car's full file without them, whose mirrors may be anywhere in its
+/// body, has them left out by their size: `models::without_mirrors`.)
+pub(crate) fn size_faults(
+    kind: VehicleKind,
+    vm: &VehicleMesh,
+    mirrors_in_body: bool,
+) -> Vec<String> {
     let points = || vm.body.pos.iter().chain(&vm.glass.pos).map(|p| Vec3::from(*p));
     let lo = points().fold(Vec3::INFINITY, Vec3::min);
     let hi = points().fold(Vec3::NEG_INFINITY, Vec3::max);
@@ -615,7 +614,7 @@ pub(crate) fn size_faults(kind: VehicleKind, vm: &VehicleMesh) -> Vec<String> {
         VehicleKind::CupHatchback => Some(0.84),
         _ => None,
     };
-    if let Some(below) = mirrors {
+    if let Some(below) = mirrors.filter(|_| mirrors_in_body) {
         // (its door mirrors stand out beyond the body: the width without them)
         let sides = vm.body.pos.iter().filter(|p| p[1] < below);
         size.z = 2.0 * sides.map(|p| p[2].abs()).fold(0.0f32, f32::max);
@@ -638,7 +637,6 @@ pub(crate) fn size_faults(kind: VehicleKind, vm: &VehicleMesh) -> Vec<String> {
 
 /// Where a parked vehicle with these bounds misses the ground (1 cm) and the middle of its
 /// footprint (`size_faults`).
-#[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn place_faults(lo: Vec3, hi: Vec3) -> Vec<String> {
     let mut faults = Vec::new();
     if !(lo.y.abs() < 0.01) {
@@ -842,7 +840,6 @@ const PLATE: [f32; 4] = [0.90, 0.90, 0.86, 1.0];
 const WHITE: [f32; 4] = [0.94, 0.93, 0.89, 1.0];
 
 /// The shared colours by role, as `model_export` names their materials.
-#[cfg(not(target_arch = "wasm32"))]
 pub(crate) const ROLE_COLOURS: [(&str, [f32; 4]); 8] = [
     ("tyre", TYRE),
     ("dark", DARK),
@@ -6623,7 +6620,7 @@ mod tests {
                 let vm = build(kind, colour);
                 let (n, tris, most) = (kind.name(), vm.triangles(), budget(kind));
                 assert!(tris <= most, "{n}: {tris} triangles");
-                let faults = size_faults(kind, &vm);
+                let faults = size_faults(kind, &vm, true);
                 assert!(faults.is_empty(), "{n}: {}", faults.join("; "));
             }
         }
