@@ -27,7 +27,7 @@ The game and the car take controls and give back what the car does.
 
 | Concept | Is | Example |
 |---|---|---|
-| function | one thing a player can ask for; one list for every device (`controls/function.rs`), each with its scope: a player's, or shared by all | `shift_up` (a player's), `pause` (shared) |
+| function | one thing a player can ask for; one list for every device (`controls/function.rs`), each with its scope: a player's, shared by all, or a card's | `shift_up` (a player's), `pause` (shared) |
 | device | a connected thing with controls. It exposes what can be set on it: its layouts and its feel figures, and says what it can receive | a gamepad: two sticks, two triggers, its buttons; receives rumble |
 | layout | a named set of bindings on one device, enough for one player to drive. Most devices have one; a keyboard has two | the keyboard's `arrows` and `letters` |
 | binding | one row of a layout: a function and the controls that give it | `shift_up`: B, right bumper, right stick up |
@@ -373,7 +373,7 @@ table shown in its tab, saved whole and set over the control channel.
 
 | Stage | Delivers | The player sees | Size, added |
 |---|---|---|---|
-| 1. Feel tables | The gamepad's, the wheel's and the aids' figures as tables in the keyboard's form: 53 figures (41, 4 and 8) with name, unit and range; each device's feel group; each saved whole | every shaping figure of every device is a slider, and can be set while driving | 800 to 1,100: the rows 370 to 450, the three files' saving and the group drawn per device 200 to 300, tests 150 to 200, the manual's tables 90. Estimated from the keyboard's 17 figures, 921 lines with the mechanism |
+| 1. Feel tables | The gamepad's, the wheel's and the aids' figures as tables in the keyboard's form: 47 figures (39, 2 and 6) with name, unit and range; each device's feel group; each saved whole | every shaping figure of every device is a slider, and can be set while driving | 800 to 1,100: the rows 370 to 450, the three files' saving and the group drawn per device 200 to 300, tests 150 to 200, the manual's tables 90. Estimated from the keyboard's 17 figures, 921 lines with the mechanism |
 | 2. The keyboard's bindings | The file form with layouts and its check; the keyboard's file with its two layouts and its fixed keys; the driver's file, with the policy that gives everything to player 1; layouts read one by one and merged into a seat; the bindings group drawn from the device; today's saved keys read once | the Keyboard tab as it is, drawn from the file; saved keys are a file. Two players on one keyboard is a change of the driver's file, proven by a test with two seats | 2,600 to 3,300: code 1,500 to 1,900, tests 900 to 1,200, data 120, docs 100. It carries what the later stages share: the form, the check, the library, the merge, the driver's file |
 | 3. The gamepad's bindings | The gamepad's file with its controls and its layout in place of the table in code; capture of a button, a trigger and a stick in the same rows; a gamepad stays a gamepad when rebound | a gamepad's buttons can be changed, by the same rows and click as the keys | 1,300 to 1,700 |
 | 4. A wheel's defaults | A file per known wheel and system, found by the device's ids, with its controls and layout; a wheel is one because its layout binds steering; the capture stays for a wheel without a file | a known wheel works its buttons when plugged in | 1,100 to 1,500; tried with a wheel in the hands |
@@ -387,7 +387,7 @@ all four devices at once, now cut by device. Each takes out the code it replaces
 | Stage | Leaves today's code |
 |---|---|
 | 2 | `keymap.rs`'s list of actions, defaults and saved form (347 lines counted), the fixed keys read directly (23), the keyboard's part of the reading in `input.rs` |
-| 3 | the gamepad's table and its reading in `input.rs`, the Controller tab's rows of its own (278), the name test that tells a wheel from a gamepad |
+| 3 | the gamepad's table and its reading in `input.rs`, the Controller tab's rows of its own (278), the gamepad's half of the name test that tells a wheel from a gamepad (a device with no file of its own is a gamepad from here on; the wheel names go with stage 4) |
 | 4 | `wheel.rs`'s list of functions and saved form (202), the built-in guess for one wheel on one system |
 | 5 | the touch layer's own lists of controls, buttons and menu rows |
 

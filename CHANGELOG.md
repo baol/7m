@@ -11,6 +11,8 @@
   controller, wheel and touch behave as before. One thing shows: the drawer's Controller
   tab gives the car's own full lock right after a reset or a change of car, where it said
   24.7 degrees until the car had moved on a step.
+- The Controller tab lists what a gamepad's sticks, triggers and buttons do, in place of
+  twelve rows that read "unbound"; a wheel keeps its rows to bind.
 - The keyboard's feel can be tuned while driving: the drawer's Keyboard tab has a
   slider for each of its 17 figures, from how fast the wheel turns to how far the throttle key
   presses, saved for the next run and reset one by one or all together; the tuning page and

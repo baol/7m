@@ -22,7 +22,7 @@ impl Plugin for InputPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Seat>()
             .init_resource::<KeysUnsaved>()
-            .add_systems(Last, save_keys_on_exit)
+            .add_systems(Last, save_keys_on_exit.in_set(bevy::app::OnAppExitSystems))
             .add_systems(
                 Update,
                 (
@@ -38,10 +38,13 @@ impl Plugin for InputPlugin {
     }
 }
 
-/// When the keyboard's figures last changed with the change not yet saved [s of the game's
-/// clock].
+/// The keyboard's figures as last looked at, and when they last changed with the change not
+/// yet saved [s of the game's clock].
 #[derive(Resource, Default)]
-struct KeysUnsaved(Option<f64>);
+struct KeysUnsaved {
+    seen: Option<KeySettings>,
+    since: Option<f64>,
+}
 
 /// How long the keyboard's figures rest after a change before they are saved [s].
 const SAVE_AFTER: f64 = 0.5;
@@ -52,29 +55,35 @@ fn save_keys_on_change(
     sim: Res<SimRes>,
     choice: Option<Res<crate::cars::CarChoice>>,
     time: Res<Time>,
-    mut seen: Local<Option<KeySettings>>,
     mut unsaved: ResMut<KeysUnsaved>,
 ) {
     let keys = sim.0.cars[0].controller.hands().settings().keys;
     let now = time.elapsed_secs_f64();
-    if seen.replace(keys).is_some_and(|before| before != keys) {
-        unsaved.0 = Some(now);
+    if unsaved.seen.replace(keys).is_some_and(|before| before != keys) {
+        unsaved.since = Some(now);
     }
-    if unsaved.0.is_some_and(|t| now - t >= SAVE_AFTER) {
-        unsaved.0 = None;
+    if unsaved.since.is_some_and(|t| now - t >= SAVE_AFTER) {
+        unsaved.since = None;
         save_keys_now(&sim, choice.as_deref());
     }
 }
 
-/// A change not yet at rest is saved when the game is left, so quitting right after a change
-/// keeps it. (After the frame's other systems: the last of them may ask to leave.)
+/// A change not yet at rest is saved when the game is left by Esc or by closing its window,
+/// so leaving right after a change keeps it: also one made in this very frame, after the
+/// look above. (In the set the engine runs after its own systems that ask to leave; a quit
+/// from the system's menu ends the game with no frame after it, and is not seen here.)
 fn save_keys_on_exit(
     sim: Res<SimRes>,
     choice: Option<Res<crate::cars::CarChoice>>,
     mut leaving: MessageReader<AppExit>,
     mut unsaved: ResMut<KeysUnsaved>,
 ) {
-    if leaving.read().next().is_some() && unsaved.0.take().is_some() {
+    if leaving.read().next().is_none() {
+        return;
+    }
+    let keys = sim.0.cars[0].controller.hands().settings().keys;
+    let unseen = unsaved.seen.replace(keys).is_some_and(|before| before != keys);
+    if unsaved.since.take().is_some() || unseen {
         save_keys_now(&sim, choice.as_deref());
     }
 }
