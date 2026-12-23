@@ -409,6 +409,8 @@ pub(crate) const ROADSTER_GLASS: crate::vehicles::GlassTint = crate::vehicles::G
 /// On a drawn car's root: what it was drawn from.
 #[derive(Component)]
 pub(crate) struct CarAssets {
+    /// The model's frame in the chassis frame (None: the roadster's, which has its own).
+    pub(crate) offset: Option<Vec3>,
     pub(crate) body_mat: Handle<StandardMaterial>,
     pub(crate) glass_mat: Handle<StandardMaterial>,
     /// A cabin with a material of its own (the city car's), see-through with the body.
@@ -853,15 +855,19 @@ fn draw_sim_car(
     materials: &mut Assets<StandardMaterial>,
 ) {
     let car = &sim.cars[i];
-    let root = spawn_kind(commands, car, drawn.look(car), drawn.files, meshes, materials);
+    let root = spawn_kind(commands, car, None, drawn.look(car), drawn.files, meshes, materials);
     commands.entity(root).insert(SimCarOf(i));
 }
 
 /// Draw a car like `car` with this look, from its own file if this run was given one
-/// (`--models`): its root.
+/// (`--models`): its root. The model's frame goes where `car`'s wheels are now, or at
+/// `place` (`CarAssets::offset` of a car drawn already: one drawn on the move sits as the
+/// driver's own does, and the driver's eye, which goes with it, stays).
+#[allow(clippy::too_many_arguments)]
 pub fn spawn_kind(
     commands: &mut Commands,
     car: &SimCar,
+    place: Option<Vec3>,
     look: Look,
     files: Option<&crate::models::Registry>,
     meshes: &mut Assets<Mesh>,
@@ -869,10 +875,10 @@ pub fn spawn_kind(
 ) -> Entity {
     let root = commands.spawn_empty().id();
     match (files.and_then(|f| f.car(car.kind)), &car.kind.def().body) {
-        (Some(file), _) => file.spawn(commands, root, car, look, meshes, materials),
+        (Some(file), _) => file.spawn(commands, root, car, place, look, meshes, materials),
         (None, Body::Own(spawn)) => spawn(commands, root, car, meshes, materials),
         (None, Body::Vehicle(kind, cabin)) => {
-            spawn_prop_car(commands, root, car, meshes, materials, *kind, cabin, look)
+            spawn_prop_car(commands, root, car, place, meshes, materials, *kind, cabin, look)
         }
     }
     let shown = Shown {
@@ -1135,6 +1141,7 @@ pub(crate) fn spawn_roadster_links(
     ));
 
     commands.entity(root).insert(CarAssets {
+        offset: None,
         body_mat,
         glass_mat,
         cabin_mat: other_mats,
@@ -1158,6 +1165,7 @@ fn spawn_prop_car(
     commands: &mut Commands,
     root: Entity,
     sim_car: &SimCar,
+    place: Option<Vec3>,
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
     kind: crate::vehicles::VehicleKind,
@@ -1178,7 +1186,7 @@ fn spawn_prop_car(
         .sum::<Vec3>()
         / 4.0;
     let model: Vec3 = sp.wheel_centres().iter().sum::<Vec3>() / 4.0;
-    let offset = Vec3::new(phys.x - model.x, phys.y - model.y, 0.0);
+    let offset = place.unwrap_or(Vec3::new(phys.x - model.x, phys.y - model.y, 0.0));
     // (The cabin's own parts come with the body: the city car's fabric roof, which opens;
     // the cup hatchback's bare cabin, drawn without the roof's shadow.)
     let (vm, extra) = (cabin.build)(kind, look.paint, offset);
@@ -1370,6 +1378,7 @@ pub(crate) fn spawn_links(
         ));
     }
     commands.entity(root).insert(CarAssets {
+        offset: Some(offset),
         body_mat,
         glass_mat,
         cabin_mat: cabin_mats,

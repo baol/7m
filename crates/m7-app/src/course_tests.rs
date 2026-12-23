@@ -1765,6 +1765,7 @@ fn a_lap_driven_is_a_ghost() {
             break;
         }
         assert!((tick as f64) * DT < 300.0, "stuck at {s:.0} m");
+        sim.aids.traction = (40.0..42.0).contains(&s);
         let raw = drive(&sim, lap.at((s + 8.0).rem_euclid(lap.len)).p, 9.0, &mut st);
         sim.tick(&raw);
         step(&mut r, &mut sim, false);
@@ -1779,8 +1780,12 @@ fn a_lap_driven_is_a_ghost() {
     assert_eq!(entry["challenge"], "circuit");
     assert_eq!(entry["version"], r.ghost_key(&sim).unwrap().course);
     assert_eq!(entry["class"]["car"], "hatchback-4x4");
-    let last = entry["splits_s"].as_array().unwrap().last().unwrap();
-    assert!((last.as_f64().unwrap() - best).abs() < 1e-6, "{last} {best}");
+    // (The aid was on for a moment of the lap only: it is a lap with the aid.)
+    assert_eq!(entry["class"]["aid"], true);
+    let splits = entry["splits_s"].as_array().unwrap();
+    let steps = r.courses.iter().find(|c| c.place == Place::Circuit).unwrap().steps.len();
+    assert_eq!(splits.len(), steps - 1, "the finish is the total");
+    assert!(splits.iter().all(|s| s.as_f64().is_some_and(|s| s < best)), "{splits:?} {best}");
     let o = [0.0; 2];
     assert!(ghost.view(best - 0.05, o).is_some() && ghost.view(best + 0.05, o).is_none());
     assert!(g.recording(), "the next lap");

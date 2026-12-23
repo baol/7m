@@ -189,6 +189,8 @@ pub struct Runs {
     pub hud: Vec<HudEvent>,
     /// A run that just finished and counts: whose, and its `result` (`ghost` takes it).
     pub finished: Option<(crate::ghost::Key, serde_json::Value)>,
+    /// What a lot run under way started with, and whether the aid was on at any time of it.
+    driven: Option<Class>,
     /// Which ghost drives along.
     pub ghost: crate::ghost::Choice,
     /// The visit to the loop under way: its laps, from the first start to the restart
@@ -297,6 +299,7 @@ impl Runs {
             cones: Vec::new(),
             hud: Vec::new(),
             finished: None,
+            driven: None,
             ghost: Default::default(),
             session: None,
             still_since: None,
@@ -369,6 +372,8 @@ impl Runs {
     /// A run's result as an entry of the leaderboard (`docs/superpowers/specs`, the
     /// challenge files; its fitted parts in today's records' words, the day for the time):
     /// what a ghost's file holds.
+    /// (`splits`: the clock at each split on the way, none for one missed; the finish is the
+    /// total.)
     fn result(
         key: &crate::ghost::Key,
         driver: Option<&str>,
@@ -1149,17 +1154,29 @@ fn advance(
         }
         return;
     }
+    if let Some(d) = &mut runs.driven {
+        d.aids |= sim.aids.traction;
+    }
     let finished = events.iter().find_map(|e| match e {
         Event::Finished { time, penalties, skipped: 0, .. } => Some([time + penalties, *penalties]),
         _ => None,
     });
     if let (Some(times), Some((_, run))) = (finished, &runs.run) {
         let driver = run.entrant.as_ref().and_then(|e| e.name.as_deref());
-        let splits = run.last_splits.clone();
-        runs.finished = runs.ghost_key(sim).map(|k| {
-            let entry = Runs::result(&k, driver, &class_of(sim), times, splits);
+        // (The last step is the finish: the total.)
+        let splits = run.last_splits.split_last().map_or(Vec::new(), |(_, s)| s.to_vec());
+        // (As on the coast road, a car changed on the way is no one car's run.)
+        let now = class_of(sim);
+        let driven = runs.driven.as_ref().filter(|d| {
+            (&d.car, &d.fit, &d.road) == (&now.car, &now.fit, &now.road)
+        });
+        runs.finished = driven.zip(runs.ghost_key(sim)).map(|(class, k)| {
+            let entry = Runs::result(&k, driver, class, times, splits);
             (k, entry)
         });
+    }
+    if events.contains(&Event::Started) {
+        runs.driven = Some(class_of(sim));
     }
     let save = take_events(runs, events, sim.cars[0].kind.key());
     note_still(runs, o.speed, o.t);

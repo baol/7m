@@ -251,7 +251,8 @@ the run the clock shows.
   the lot's files can name in `same_as` once a test shows their courses equal.
 - **One format with the leaderboard** (agreed with the challenge files' session, 23
   December): a ghost file is one leaderboard entry, whole, with the fields `results.json`
-  gives it (fields it does not know are left alone, so an entry can grow), plus one field, `recording` (format, paint, tyre, frames). The leaderboard owns the entry, the
+  gives it (fields it does not know are left alone, so an entry can grow), plus one field, `recording` (format, paint, tyre, frames). `splits_s` holds the splits on the way,
+  none for one missed, and the finish is `total_s`. The leaderboard owns the entry, the
   ghost the recording. It is a file of its own in `ghosts/`, because a recording is about
   60 KB a minute and the board is read whole. Poses, not physics, so a ghost from another
   machine is drawn the same. Until the

@@ -618,6 +618,7 @@ impl DrivenCar {
         commands: &mut Commands,
         root: Entity,
         sim_car: &SimCar,
+        place: Option<Vec3>,
         look: Look,
         meshes: &mut Assets<Mesh>,
         materials: &mut Assets<StandardMaterial>,
@@ -629,7 +630,7 @@ impl DrivenCar {
             let w = car.wheel_pose(i);
             p3(&pose.inverse_transform_point(&Point3::from(w.translation.vector)))
         });
-        let offset = frame(kind, centres).unwrap_or(self.own_frame);
+        let offset = place.or_else(|| frame(kind, centres)).unwrap_or(self.own_frame);
 
         // What the code's own model says besides its meshes: the glass' tint, the rods to the
         // axle, the links it has no rods for, and the city car's cloth. (Building it also

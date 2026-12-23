@@ -234,8 +234,8 @@ Points that hold the design together:
   builders' one mesh by the export. The readers join them to the body to draw it and leave
   them out of its size.
 - **So can a driven car.** `DIR/cars/CAR.glb` is read and checked at the same time, against
-  the car's own physics. `car_view::spawn_kind` is the one place that asks for it
-  (`DrawnAs`), and `model_car` then spawns the file's nodes with the marker components the
+  the car's own physics. `car_view::spawn_kind` is the one place that takes it
+  (given by `DrawnAs`, for the cars of the run and for a ghost), and `model_car` then spawns the file's nodes with the marker components the
   code path gives its parts, so the systems that move, show and hide them are the same. The
   node is the pivot and the axis; the law of the movement stays code (`model_car::works`).
   The links, the frame and the city car's cloth roof are built in code in both cases. The

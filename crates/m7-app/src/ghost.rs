@@ -273,6 +273,14 @@ impl Ghost {
         }
     }
 
+    /// Whether it is a run of this car, place and course, with a time that can be beaten.
+    fn is_of(&self, key: &Key) -> bool {
+        self.car() == key.car
+            && self.entry["challenge"] == key.place.as_str()
+            && self.entry["version"] == key.course.as_str()
+            && self.total() > 0.0
+    }
+
     fn from_json(text: &str) -> Option<Ghost> {
         let mut entry: serde_json::Value = serde_json::from_str(text).ok()?;
         let v = entry.as_object_mut()?.remove("recording")?;
@@ -433,7 +441,10 @@ impl Slot {
             let text = key
                 .as_ref()
                 .and_then(|k| crate::store::read_to_string(&k.file()).ok());
-            self.ghost = text.and_then(|t| Ghost::from_json(&t)).map(Arc::new);
+            let ghost = text.and_then(|t| Ghost::from_json(&t));
+            // (A file put under another run's name is not this one's.)
+            let of = |g: &Ghost| key.as_ref().is_some_and(|k| g.is_of(k));
+            self.ghost = ghost.filter(of).map(Arc::new);
             self.key = key;
         }
     }
@@ -572,6 +583,7 @@ fn draw(
     drawn_as: Res<car_view::DrawnAs>,
     mut drawn: Query<(Entity, &mut Drawn, &mut Shown)>,
     parts: Query<(Entity, &CarVisual)>,
+    own: Query<(&car_view::SimCarOf, &car_view::CarAssets)>,
     mut visible: Query<(&CarVisual, &mut Visibility)>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
@@ -643,9 +655,14 @@ fn draw(
         &other
     };
     let (look, files) = (ghost.look, drawn_as.files);
+    let place = own
+        .iter()
+        .find(|(of, a)| of.0 == 0 && a.car_gen == like.car_gen && like.kind == sim.0.cars[0].kind)
+        .and_then(|(_, a)| a.offset);
     let root = car_view::spawn_kind(
         &mut commands,
         like,
+        place,
         look,
         files,
         &mut meshes,
@@ -886,6 +903,26 @@ mod tests {
         assert_eq!(finish("a", 59.98), Some(60.0), "the same on the clock");
         assert_eq!(finish("a", 58.0), Some(58.0));
         assert_eq!(finish("b", 90.0), Some(90.0), "another car's");
+    }
+
+    /// A file is the ghost of the run it names, not of the name it was put under.
+    #[test]
+    fn a_ghost_is_of_its_own_run() {
+        let key = |car: &str, place: &str, course: &str| Key {
+            car: car.into(),
+            place: place.into(),
+            course: course.into(),
+            ..default()
+        };
+        let of = |total: f64| Ghost {
+            entry: json!({ "challenge": "yard", "version": "v", "class": { "car": "bus" }, "total_s": total }),
+            ..default()
+        };
+        assert!(of(60.0).is_of(&key("bus", "yard", "v")));
+        assert!(!of(60.0).is_of(&key("saloon", "yard", "v")));
+        assert!(!of(60.0).is_of(&key("bus", "circuit", "v")));
+        assert!(!of(60.0).is_of(&key("bus", "yard", "w")));
+        assert!(!of(0.0).is_of(&key("bus", "yard", "v")), "never beaten");
     }
 
     /// The ghost in the game's own systems: none before the clock runs; then there with its
