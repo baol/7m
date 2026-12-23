@@ -9,6 +9,7 @@
 
 use crate::car_view::{self, CarVisual, LinkRod, Look, Shown};
 use crate::cars::CarKind;
+use crate::controls::settings::Settings;
 use crate::course_run::Runs;
 use crate::courses::{tenths, Phase};
 use crate::rewind::{slerp, Pose, View, JUMP_M};
@@ -258,7 +259,7 @@ impl Ghost {
         // ghost there, the last one.)
         #[cfg(target_arch = "wasm32")]
         for old in crate::store::list(dir) {
-            crate::store::remove(&old);
+            let _ = crate::store::remove(&old);
         }
         // (Whole or not at all: the game may be closed while it is written.)
         #[cfg(not(target_arch = "wasm32"))]
@@ -646,12 +647,13 @@ fn draw(
         return;
     };
     // (The driver's own car is the pattern where it is the same one. Another kind's takes
-    // about 0.3 s to build, once, as a rule while the car stands in the start box.)
+    // about 0.3 s to build, once, as a rule while the car stands in the start box. It is
+    // only drawn: the frozen figures, as for the model exports.)
     let other;
     let like = if sim.0.cars[0].kind == kind {
         &sim.0.cars[0]
     } else {
-        other = SimCar::new(kind, sim.0.terrain.clone());
+        other = SimCar::new(kind, sim.0.terrain.clone(), Settings::fixture());
         &other
     };
     let (look, files) = (ghost.look, drawn_as.files);
@@ -898,7 +900,8 @@ mod tests {
     /// A finished run is kept when it beats the ghost there is, a slower one or a tie not.
     #[test]
     fn the_faster_run_is_the_ghost() {
-        let car = SimCar::new(CarKind::Roadster, crate::sim::Sim::new().terrain.clone());
+        let terrain = crate::sim::Sim::new().terrain.clone();
+        let car = SimCar::new(CarKind::Roadster, terrain, Settings::fixture());
         let mut g = Ghosts::default();
         let key = |car: &str| Key {
             car: car.into(),

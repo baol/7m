@@ -350,7 +350,8 @@ pub fn run(path: &str) -> bool {
     );
 
     // The scene as the game has it; scene bricks are read as the recording comes to them.
-    let mut sim = crate::sim::Sim::new();
+    // (Nothing is driven: its controller's figures do not matter.)
+    let mut sim = crate::sim::Sim::with_settings(crate::controls::settings::Settings::fixture());
     let there = match scene {
         SceneId::Lot => false,
         // (the pictures' folder: several areas, and the recording does not say which)

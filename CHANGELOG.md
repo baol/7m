@@ -20,6 +20,24 @@
   controller, wheel and touch behave as before. One thing shows: the drawer's Controller
   tab gives the car's own full lock right after a reset or a change of car, where it said
   24.7 degrees until the car had moved on a step.
+- The Controller tab lists what a gamepad's sticks, triggers and buttons do, in place of
+  twelve rows that read "unbound"; a wheel keeps its rows to bind.
+- The keyboard's feel can be tuned while driving: the drawer's Keyboard tab has a
+  slider for each of its 17 figures, from how fast the wheel turns to how far the throttle key
+  presses, saved for the next run and reset one by one or all together; the tuning page and
+  the MCP tools have them too. The game saves them in `controls/keyboard.json`; a file you
+  put there yourself is read at the next start.
+- How each device moves the controls is in files of figures. The keyboard's: how fast the
+  keys turn the wheel and let it centre, how much lock they give at speed, how fast the
+  throttle and brake follow, and how far the brake key presses. The controller's: the
+  stick's steering angle, its help in a slide, flick steering and how fast the triggers
+  follow. The traction aid has a file too, and each device its own handbrake rates, the
+  wheel included. The game drives as before; the keyboard's figures are changed in the
+  drawer (above), the others in your own copy, `controls/controller.json`,
+  `controls/aids.json` or `wheels/wheel.json` beside `controls.json`, read at the next start
+  (see the manual, "The keyboard's feel" and "The controller's feel"). For developers:
+  the self-test and the tests drive on a frozen copy of these files, so tuning the game's
+  figures leaves their results alone.
 - For developers: the car models can be written as GLB files, which Blender opens:
   `7m --export-models DIR` writes every parked vehicle and every driven car,
   `--export-vehicle KIND[,COLOUR] OUT.glb` and `--export-car NAME OUT.glb` one. Wheels,

@@ -1397,6 +1397,71 @@ action its default keys. A file saved before the car's own control was one actio
 its `"four_wheel_drive"` and `"sunroof"` entries over to `"car_control"` (one key from
 each, none twice; an entry `"car_control"` in the file wins).
 
+#### The keyboard's feel
+
+How the keys move the controls is a set of figures you can change while you drive: the
+drawer's Keyboard tab begins with **Keyboard feel**: a part to open for the steering, the
+throttle, the brake and the handbrake, and in it a slider for each figure, its unit and range
+under it. A change acts at once, for every car. A changed figure is yellow with the game's value
+beside it; **R** puts one back, **reset all to the game's** all of them. The [tuning
+page](#tuning-from-a-phone-or-tablet) has them too.
+
+Your figures are saved half a second after the last change, or when you leave the game
+with Esc or by closing its window, all of them, in `keyboard.json` in the folder
+`controls` beside `controls.json` (see [Where your files
+live](#where-your-files-live)). The reset of all moves that file aside, to
+`keyboard.json.before-reset-` and the date. You can edit it too: it is read when the game
+starts. A figure it lacks is taken from the game's and written into it. If a figure is out of
+range, or the file is of the first form (`"format": 1`, with other names), the terminal says
+so with the line and the game's figures drive; the next save keeps a copy of it first.
+
+| Figure | Game's | Unit | What it does |
+| --- | --- | --- | --- |
+| `steer.turn_in_speed` | 2.2 | full locks per second | how fast the wheel turns while a steering key is held, standing still |
+| `steer.turn_in_halves_at` | 36 | km/h | the speed at which the wheel turns in half as fast |
+| `steer.return_speed` | 3.5 | full locks per second | how fast the wheel comes back when the key is let go, standing still; it never comes back slower than it turns in |
+| `steer.return_halves_at` | 90 | km/h | the speed at which the wheel comes back half as fast |
+| `steer.reach_halves_at` | 50.4 | km/h | the speed at which the reach of a held steering key, how far it steers, is half of what it is when parking |
+| `steer.least_reach` | 0.18 | share of full lock | a held steering key always reaches at least this far, however fast |
+| `steer.reach_sharpness` | 2 | power | how sharply the reach of a held steering key shrinks around the speed at which it halves; meant as a whole number, a fraction works |
+| `steer.parking_lock_halves_at` | 14.4 | km/h | a car with more lock than the reference: the speed at which half of its extra lock is left |
+| `steer.parking_lock_sharpness` | 4 | power | how sharply the extra lock of a car with more than the reference goes away around the speed at which it halves; meant as a whole number, a fraction works |
+| `throttle.press_speed` | 5 | pedal travels per second | how fast the throttle goes down while its key is held; 5 is a fifth of a second for all of it |
+| `throttle.release_speed` | 8 | pedal travels per second | how fast the throttle comes up when its key is let go |
+| `throttle.full_press` | 1 | share of pedal | how far a held throttle key presses |
+| `brake.full_press` | 0.7 | share of pedal | how far a held brake key presses; 1 is all the way, which locks wheels |
+| `brake.press_speed` | 5 | pedal travels per second | how fast the brake goes down while its key is held |
+| `brake.release_speed` | 10 | pedal travels per second | how fast the brake comes up when its key is let go |
+| `handbrake.pull_speed` | 10 | lever travels per second | how fast the handbrake comes on |
+| `handbrake.release_speed` | 10 | lever travels per second | how fast the handbrake lets go |
+
+The file has no keys in it: those stay in `controls.json`. The runs that only take
+pictures or measure use the game's figures, and the self-test a fixed set of its own.
+
+The other devices have a file of the same form: the [controller's](#the-controllers-feel),
+the [wheel's](#the-wheels-handbrake) and one for the [traction aid](#the-traction-aids-figures).
+Each is read, and refused, on its own: a mistake in one leaves the others in use. The
+handbrake moves by the file of the device that gives the pedals at that moment: the
+controller's or the wheel's while it does, the keyboard's while a pedal key is held or
+nothing else gives the pedals.
+
+#### The traction aid's figures
+
+With aids on (T) the throttle key backs off when the driven wheels spin. How is in a file of
+its own, since the aid is yours and not a device's: copy the game's
+([assets/controls/aids.json](../assets/controls/aids.json)) to `controls/aids.json` beside
+`controls.json`, change it and start the game again; it must be whole. It works by a ceiling on the throttle, 1 being
+the whole pedal.
+
+| `traction` | Game's | What it does |
+| --- | --- | --- |
+| `slip` | 0.12 | how much faster than the road the driven wheels may turn before it steps in (0.12 is 12 %) |
+| `ease` | 2 | how fast the ceiling comes down just past that, in whole pedals per second |
+| `ease_per_slip` | 20 | how much faster it comes down the more they spin: 20 adds 2 per second for each further 10 % |
+| `ease_limit` | 8 | the fastest it comes down, in whole pedals per second |
+| `give_back` | 1.2 | how fast it goes back up once they grip, in whole pedals per second |
+| `floor` | 0.1 | the least throttle it leaves you (at most 1, which turns it into nothing) |
+
 ### Gamepad
 
 The stick and both triggers have a progressive response by default: half travel gives
@@ -1467,7 +1532,10 @@ small correction and a long one a big one, and a flick turns the wheels as far a
 tap of the same length would (about 2 deg for a tenth of a second at 60 km/h, 1.5 deg at
 100 km/h; the plain stick gives 8 and 6). Small and slow stick movements stay
 proportional exactly as before, and holding the stick at the edge still reaches the same
-lock, only at the keyboard's pace (full lock at 30 km/h in 0.75 s instead of 0.2). The
+lock, only at the keyboard's pace (full lock at 30 km/h in 0.75 s instead of 0.2). These
+are the keyboard's rates as the game has them: the flick keeps its own figures, in the
+controller's file (below), so a change in your own copy of the keyboard's file leaves the
+flick as it is. The
 key's centring is quicker than its turning in, so flicks far apart do not add up: each
 flick is its own small step and back, as with keys; to hold an angle, hold the stick
 (at the edge, or part way for the proportional angle). With the tail out (past 4 deg of rear slip angle) there are no
@@ -1475,6 +1543,61 @@ flicks: the stick law above is unchanged, so catching a slide works as before. T
 in the Controller tab (F2), **Gamepad stick**, **flick steering** (saved in
 `controls.json`, the web build in the browser's storage); off, the stick is always the
 plain angle described above.
+
+#### The controller's feel
+
+The figures behind all this are in a file, as the keyboard's are: copy the game's
+([assets/controls/controller.json](../assets/controls/controller.json)) to
+`controls/controller.json` beside `controls.json`, change a figure and start the game again.
+Yours must be whole: a mistake or a missing figure is named in the terminal and the game's
+figures drive; taking it away goes back. The
+response curves, the flick's switch and the bindings are not in it: those stay in
+`controls.json`. A thumb on the touch screen goes through the same steering and pedals, so
+the controller's figures are the touch screen's too; it has no file of its own. Its
+HANDBRAKE bar pressed with no pedal held moves at the keyboard file's handbrake rates.
+
+| `stick` | Game's | What it does |
+| --- | --- | --- |
+| `grip` | 1.2 | the corner full stick asks for, in g |
+| `margin` | 6 | the wheel added to that for the tyres' slip, in degrees at the road wheels |
+| `margin_speed` | 28 | the speed in m/s (100 km/h) up to which it is all added |
+| `margin_fast`, `margin_fast_speed` | 2.5, 47 | what is left of it at a fast speed, and that speed in m/s (170 km/h) |
+| `margin_top`, `margin_top_speed` | 2, 55.5 | what is left of it at the top, and the speed in m/s (200 km/h) from which that holds |
+| `slip` | 9 | in a slide: how far full stick points the front tyres away from where they are going, in degrees |
+| `follow` | 12 | how eagerly the wheels follow the stick: each second they would cover the distance left this many times |
+| `follow_speed`, `follow_fade` | 16.5, 2.5 | in a slide: the speed in m/s (59 km/h) above which they follow more slowly, and how steeply (a power of the speed) |
+| `follow_limit` | 10 | the fastest they follow, in full locks per second |
+| `aid_from`, `aid_over` | 2, 3 | with aids on: the speed in m/s at which the help in a slide starts, and over how many more m/s it comes in whole |
+| `slide_speed` | 2 | the speed in m/s above which a tail that is out ends a flick |
+| `hand_speed` | 800 | how fast the hands turn the steering wheel at most, in degrees of the steering wheel per second |
+
+| `slide` | Game's | What it does |
+| --- | --- | --- |
+| `from`, `full` | 4, 8 | how far out the tail is, in degrees, when the wheels start to steer into the slide by themselves, and when they do so fully |
+| `catch` | 4 | how much the hands steer against the car's rotation, in degrees for each rad/s of it |
+| `catch_from`, `catch_full` | 25, 50 | the speeds in m/s (90 and 180 km/h) between which that comes in with the tail in line |
+
+| `flick` | Game's | What it does |
+| --- | --- | --- |
+| `edge` | 0.85 | the share of the stick's travel that counts as its edge (at most 1) |
+| `speed` | 10 | how fast a push has to be to count as a flick, in full travels per second |
+| `settle` | 0.03 | how long in seconds the stick has to be slower than that for the flick to end |
+| `filter` | 0.02 | the time in seconds over which the stick's speed is measured |
+| `converged` | 0.002 | how near the wheels have to be to the stick's own angle for the flick to end, as a share of the lock |
+| `turn`, `turn_half_speed` | 2.2, 10 | how fast a flick turns the wheel at a standstill, in full locks per second, and the speed in m/s at which that is half as fast |
+| `centre`, `centre_half_speed` | 3.5, 25 | the same for the way back to the centre |
+| `reach_half_speed`, `reach_floor` | 14, 0.18 | both rates also shrink with speed, as the keys' limit does: the speed in m/s at which they are halved by it, and the least share left (at most 1) |
+| `extra_lock_speed` | 4 | the speed in m/s at which half is left of the extra lock of a setup with a longer steering rack |
+
+| Pedals and lever | Game's | What it does |
+| --- | --- | --- |
+| `triggers`: `throttle`: `rise`, `fall` | 30, 40 | how fast the throttle follows its trigger down and up, in full travels per second: 30 is a thirtieth of a second for all of it |
+| `triggers`: `brake`: `rise`, `fall` | 20, 20 | the same for the brake |
+| `handbrake`: `rise`, `fall` | 10, 10 | the same for the handbrake |
+
+In each pair of speeds or angles that a figure changes between (`margin_speed`,
+`margin_fast_speed` and `margin_top_speed`; `from` and `full`; `catch_from` and
+`catch_full`) the later one must be the larger.
 
 **Right stick.** Up shifts up, down shifts down, one gear per push: a push counts once the
 stick passes 60 % of its travel, and the next one only after it has come back under 30 %,
@@ -1492,8 +1615,14 @@ closes the menu. While the help shows, A or B closes it.
 
 ### Steering wheel and pedals
 
-Press F2 (or open the drawer's Controller tab). Each detected device shows its live raw
-axes and buttons and a **bind** button per function: steering, throttle, brake, clutch,
+Press F2 (or open the drawer's Controller tab). A gamepad needs no binding: under
+**Bindings** the tab lists what each of its sticks, triggers and buttons does, marked
+"built in", with ON beside the one you press. Those cannot be changed yet, and there is no
+**bind** button for a gamepad. The game tells a wheel from a gamepad by the device's name
+until it is bound; a wheel it takes for a gamepad gets its rows back with **this is a
+wheel** under the list, and a wheel with nothing bound yet drives as a gamepad while no
+gamepad is connected. Every device shows its live raw axes and buttons; a wheel has a
+**bind** button per function: steering, throttle, brake, clutch,
 shift up, shift down, handbrake, reset, camera, start run, restart run (the timed run) and
 the car's own control (the roof, the 4x4 lever); the last three are unbound until you
 bind them. After **bind**, move the control: for an
@@ -1511,6 +1640,15 @@ the clutch directly (the automatic clutch still works with the pedal up). The
 connected (it says which device it edits, and the gamepad stays selectable); for them it
 starts linear with max 1.00, and stays so unless you change it. The curve applies to the
 steering fraction of full lock and to each pedal after the brake gamma.
+
+#### The wheel's handbrake
+
+The handbrake is a button on a wheel, so the lever takes a moment to go up and down: a tenth
+of a second each way. That is the one figure pair in the wheel's file
+([assets/wheels/wheel.json](../assets/wheels/wheel.json)), `handbrake`: `rise` and `fall`,
+10 and 10 full travels per second. Your own copy goes in `wheels/wheel.json` beside
+`controls.json` and works as [the controller's file](#the-controllers-feel) does. It is used
+while the wheel's pedals are; everything else about a wheel stays in the Controller tab.
 
 Bindings, wheel settings, force feedback and response curves are saved in `controls.json`
 (see [Where your files live](#where-your-files-live)) half a second after a change. Response curves are under
@@ -2134,6 +2272,10 @@ passes: their cost on a real graphics card has not been measured yet.
 | | macOS | Linux |
 | --- | --- | --- |
 | controller and key bindings (`controls.json`) | `~/Library/Application Support/7m/` | `$XDG_CONFIG_HOME/7m/` (default `~/.config/7m/`) |
+| the keyboard's figures as you set them, read instead of the game's (`controls/keyboard.json`) | `~/Library/Application Support/7m/controls/` | `$XDG_CONFIG_HOME/7m/controls/` (default `~/.config/7m/controls/`) |
+| your copy of the controller's figures, read in the same way (`controls/controller.json`) | `~/Library/Application Support/7m/controls/` | `$XDG_CONFIG_HOME/7m/controls/` (default `~/.config/7m/controls/`) |
+| your copy of the traction aid's figures, read in the same way (`controls/aids.json`) | `~/Library/Application Support/7m/controls/` | `$XDG_CONFIG_HOME/7m/controls/` (default `~/.config/7m/controls/`) |
+| your copy of the wheel's figures, read in the same way (`wheels/wheel.json`) | `~/Library/Application Support/7m/wheels/` | `$XDG_CONFIG_HOME/7m/wheels/` (default `~/.config/7m/wheels/`) |
 | graphics quality, reverse view and the ghost's choice (`graphics.json`) | `~/Library/Application Support/7m/` | `$XDG_CONFIG_HOME/7m/` (default `~/.config/7m/`) |
 | time of day shift (`sky.json`) | `~/Library/Application Support/7m/` | `$XDG_CONFIG_HOME/7m/` (default `~/.config/7m/`) |
 | chosen car (`car.json`) | `~/Library/Application Support/7m/` | `$XDG_CONFIG_HOME/7m/` (default `~/.config/7m/`) |

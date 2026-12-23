@@ -5,6 +5,7 @@
 use crate::cars::CarKind;
 use crate::cones::Cone;
 use crate::contact::{resolve, CarKin, ContactState, Rails};
+use crate::controls::settings::Settings;
 use crate::controls::shaping::{Aids, RawInput};
 use crate::layout::Layout;
 use crate::scene::{RoadScene, SceneId};
@@ -129,7 +130,16 @@ pub fn start_names(id: SceneId) -> Result<Vec<String>, String> {
 }
 
 impl Sim {
+    /// A test's: one car on the lot, driven on the frozen figures (`Settings::fixture`).
+    #[cfg(test)]
     pub fn new() -> Sim {
+        Sim::with_settings(Settings::fixture())
+    }
+
+    /// The default car at the start of the lot. `settings`: the devices' and the aids' figures
+    /// its controller keeps; the caller says which (the game its own with the player's files,
+    /// the self-test the frozen ones).
+    pub fn with_settings(settings: Settings) -> Sim {
         let layout = Layout::parking_lot();
         let terrain: Arc<dyn Terrain> = Arc::new(layout.terrain());
         let cones: Vec<Cone> = layout
@@ -137,7 +147,7 @@ impl Sim {
             .iter()
             .map(|&c| Cone::on_spot(c, terrain.as_ref()))
             .collect();
-        let car = SimCar::new(CarKind::default(), terrain.clone());
+        let car = SimCar::new(CarKind::default(), terrain.clone(), settings);
         let cones_out = (0..cones.len()).map(|i| i < layout.lot_cones).collect();
         let mut sim = Sim {
             cars: vec![car],
@@ -165,6 +175,14 @@ impl Sim {
         };
         sim.reset_to_start(0);
         sim
+    }
+
+    /// Other figures for the devices and the aids, for every car from the next tick on; no
+    /// hand moves by it.
+    pub fn set_settings(&mut self, settings: Settings) {
+        for c in &mut self.cars {
+            c.controller.set_settings(settings);
+        }
     }
 
     /// Switch worlds. Every car goes to the new scene's start; cones exist on the lot only.
@@ -1051,7 +1069,7 @@ mod tests {
     #[test]
     fn every_car_has_its_own_hands() {
         let mut sim = Sim::new();
-        let second = SimCar::new(sim.cars[0].kind, sim.terrain.clone());
+        let second = SimCar::new(sim.cars[0].kind, sim.terrain.clone(), Settings::fixture());
         sim.cars.push(second);
         let (p, yaw) = sim.layout.spawn;
         // (Beside the first, clear of it: cars do not touch each other.)

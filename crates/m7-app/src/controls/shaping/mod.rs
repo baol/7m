@@ -1,13 +1,16 @@
 //! Driver input shaping (app side, not physics): rate-limited, speed-sensitive steering
-//! with self-centring for keyboards (`keyboard`), the stick law for gamepads (a steering
-//! angle, with caster countersteer when the tail slides, and flick steering: `stick`), a
-//! steering wheel used as it is (`wheel`), ramped pedals (`pedals`), the traction aid over the
-//! throttle (`traction`). Runs at the physics rate so it is frame-rate independent and
-//! identical in the self-test.
+//! with self-centring and ramped pedals for keyboards (`keyboard`), the stick law for
+//! gamepads (a steering angle, with caster countersteer when the tail slides, and flick
+//! steering: `stick`), a steering wheel used as it is (`wheel`), triggers and the handbrake
+//! (`pedals`), the traction aid over the throttle (`traction`). Runs at the physics rate so it
+//! is frame-rate independent and identical in the self-test.
 //!
 //! One file per kind of device, over shared pieces (`rate`, `curve`, `pedals`). A kind does
 //! not use another and has its own figures, also where two are equal today (the flick's
 //! rates and the keyboard's), so one is changed on its own. They meet here (`Hands::step`).
+//! The figures are data: each kind's are the `settings` of its device file, the traction aid's
+//! those of the aids' file, and everything here is given them (`Settings`; which are in use is
+//! decided by who builds the car, from the sets in `controls::settings`).
 
 pub mod curve;
 pub mod keyboard;
@@ -18,9 +21,9 @@ pub mod traction;
 pub mod wheel;
 
 pub use keyboard::*;
-pub use rate::*;
 pub use stick::*;
 
+use super::settings::Settings;
 use super::CarSide;
 use m7_physics::Controls;
 
@@ -29,6 +32,10 @@ use m7_physics::Controls;
 /// (`cars::keys_base_lock_deg`, whose test holds the two together).
 #[cfg(test)]
 pub const TEST_BASE_LOCK_DEG: f64 = 24.70004945873819;
+/// The roadster's steering wheel, lock to lock [deg], for the same tests (the car's own
+/// figure is its descriptor's, `cars::CarDef::wheel_turn`).
+#[cfg(test)]
+pub const TEST_WHEEL_TURN_DEG: f64 = 612.0;
 
 /// Raw driver intent for one frame, from keyboard / gamepad / script.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -88,6 +95,8 @@ pub struct Hands {
     /// Road-wheel angle at full lock the keys' limits and rates and the flick's rates are
     /// calibrated on [deg].
     base_lock_deg: f64,
+    /// How each kind of device moves the controls, and how the aids act.
+    settings: Settings,
     steer: f64,
     throttle: f64,
     brake: f64,
@@ -103,10 +112,12 @@ impl Hands {
     /// the keys' limits and rates and the flick's rates are calibrated on, the same for every
     /// car (not the driven car's, `CarSide::full_lock_deg`): a car or setup with more lock
     /// gets the same road-wheel angles at speed and its extra lock only where it is used
-    /// (parking, opposite lock).
-    pub fn new(base_lock_deg: f64) -> Self {
+    /// (parking, opposite lock). `settings`: the figures of every kind of device and of the
+    /// aids, kept until others are given (`set_settings`).
+    pub fn new(base_lock_deg: f64, settings: Settings) -> Self {
         Hands {
             base_lock_deg,
+            settings,
             steer: 0.0,
             throttle: 0.0,
             brake: 0.0,
@@ -117,33 +128,42 @@ impl Hands {
     }
 
     /// One physics tick of `dt` seconds: the controls moved as the driver asks. Steering and
-    /// pedals each follow their own device.
+    /// pedals each follow their own device; the handbrake moves at the rates of the device
+    /// that gives the pedals.
     pub fn step(&mut self, raw: &RawInput, aids: Aids, car: &CarSide, dt: f64) -> Controls {
+        let set = &self.settings;
         if raw.direct_steer {
             self.steer = wheel::wheel_steer(raw);
         } else if raw.analog_steer {
             let base = self.base_lock_deg;
-            self.steer = stick_steer(self.steer, &mut self.flick, raw, aids, car, base, dt);
+            let c = &set.controller;
+            self.steer = stick_steer(self.steer, &mut self.flick, raw, aids, car, base, c, dt);
         } else {
-            self.steer = key_steer(self.steer, raw, car, self.base_lock_deg, dt);
+            let base = self.base_lock_deg;
+            self.steer = key_steer(self.steer, raw, car, base, &set.keys, dt);
         }
         if !raw.analog_steer || raw.direct_steer {
             // Not the stick: a flick does not carry over to it.
             self.flick = Flick::default();
         }
 
-        if raw.direct_pedals {
+        let lever = if raw.direct_pedals {
             self.throttle_cap = 1.0;
             (self.throttle, self.brake) = wheel::wheel_pedals(raw);
+            &set.wheel.handbrake
         } else if raw.analog_pedals {
-            (self.throttle, self.brake) = pedals::triggers(self.throttle, self.brake, raw, dt);
+            let k = &set.controller.triggers;
+            (self.throttle, self.brake) = pedals::triggers(self.throttle, self.brake, raw, k, dt);
+            &set.controller.handbrake
         } else {
-            self.throttle_cap =
-                traction::throttle_cap(self.throttle_cap, aids.traction, car.rear_slip, dt);
+            let (on, k) = (aids.traction, &set.aids.traction);
+            self.throttle_cap = traction::throttle_cap(self.throttle_cap, on, car.rear_slip, k, dt);
+            let cap = self.throttle_cap;
             (self.throttle, self.brake) =
-                pedals::keys(self.throttle, self.brake, self.throttle_cap, raw, dt);
-        }
-        self.handbrake = pedals::handbrake(self.handbrake, raw, dt);
+                key_pedals(self.throttle, self.brake, cap, raw, &set.keys, dt);
+            &set.keys.handbrake
+        };
+        self.handbrake = pedals::handbrake(self.handbrake, raw, lever, dt);
 
         Controls {
             steer: self.steer,
@@ -158,7 +178,17 @@ impl Hands {
 
     /// Hands and feet off everything.
     pub fn reset(&mut self) {
-        *self = Hands::new(self.base_lock_deg);
+        *self = Hands::new(self.base_lock_deg, self.settings);
+    }
+
+    /// Other figures from the next step on, the hands and feet where they are.
+    pub fn set_settings(&mut self, settings: Settings) {
+        self.settings = settings;
+    }
+
+    /// The figures these hands were given.
+    pub fn settings(&self) -> &Settings {
+        &self.settings
     }
 
     /// The steering now, −1 (left) .. 1 (right) of the car's lock.
@@ -181,6 +211,7 @@ impl Hands {
 
 #[cfg(test)]
 mod tests {
+    use super::rate::{towards, RiseFall};
     use super::*;
 
     /// Hands, the aids and the car they feel, by default the roadster's figures. The tests
@@ -195,10 +226,10 @@ mod tests {
     impl Default for Rig {
         fn default() -> Self {
             Rig {
-                hands: Hands::new(TEST_BASE_LOCK_DEG),
+                hands: Hands::new(TEST_BASE_LOCK_DEG, Settings::fixture()),
                 aids: Aids::default(),
                 car: CarSide {
-                    wheel_turn_deg: WHEEL_TURN,
+                    wheel_turn_deg: TEST_WHEEL_TURN_DEG,
                     full_lock_deg: 24.7,
                     wheelbase_m: STICK_WHEELBASE,
                     speed: 0.0,
@@ -285,37 +316,41 @@ mod tests {
         // A long rack (the drift setup: 90 mm, 48 deg): full lock when parking, the same
         // road-wheel angles as the default from 50 km/h, keyboard and stick.
         let long = 48.2;
-        assert_eq!(key_steer_limit(0.0, long, lock), 1.0);
+        let set = Settings::fixture();
+        let (keys, k) = (&set.keys, &set.controller.stick);
+        assert_eq!(key_steer_limit(0.0, long, lock, keys), 1.0);
         for v in [14.0, 20.0, 30.0, 45.0] {
             let (a, b) = (
-                key_steer_limit(v, long, lock) * long,
-                key_steer_limit(v, lock, lock) * lock,
+                key_steer_limit(v, long, lock, keys) * long,
+                key_steer_limit(v, lock, lock, keys) * lock,
             );
             assert!(
                 (a - b).abs() < 0.01 * b + 0.05,
                 "key at {v}: {a:.2} vs {b:.2} deg"
             );
             let (a, b) = (
-                stick_steer_limit_wb(v, 0.0, long, STICK_WHEELBASE) * long,
-                stick_steer_limit_wb(v, 0.0, lock, STICK_WHEELBASE) * lock,
+                stick_steer_limit_wb(v, 0.0, long, STICK_WHEELBASE, k) * long,
+                stick_steer_limit_wb(v, 0.0, lock, STICK_WHEELBASE, k) * lock,
             );
             assert!((a - b).abs() < 1e-9, "stick at {v}: {a:.2} vs {b:.2} deg");
         }
         // Servo rate: 12 /s to 59 km/h, then (16.5 / v)^2.5.
-        assert_eq!(servo_rate(10.0), SERVO_RATE);
-        assert!((servo_rate(120.0 / 3.6) - 2.06).abs() < 0.02);
-        assert!((servo_rate(160.0 / 3.6) - 1.01).abs() < 0.02);
+        assert_eq!(servo_rate(10.0, k), k.follow);
+        assert!((servo_rate(120.0 / 3.6, k) - 2.06).abs() < 0.02);
+        assert!((servo_rate(160.0 / 3.6, k) - 1.01).abs() < 0.02);
     }
 
-    /// The flick's rates are the keys' to the bit: a record of where its figures came from.
-    /// To be deleted when either kind is retuned.
+    /// The flick's rates are the keys' to the bit, on the two frozen files: a record of where
+    /// its figures came from. (The game's own two may part.)
     #[test]
     fn the_flick_starts_from_the_keys_rates() {
         let base = TEST_BASE_LOCK_DEG;
+        let set = Settings::fixture();
+        let k = &set.controller.flick;
         for lock in [3.0, 20.0, 24.7, base, 33.0, 48.2] {
             for v in [0.0, 0.5, 3.0, 8.0, 14.0, 25.0, 40.0, 60.0] {
-                let (_, turn, centre) = key_rates(v, lock, base);
-                let flick = flick_rates(v, lock, base);
+                let (_, turn, centre) = key_rates(v, lock, base, &set.keys);
+                let flick = flick_rates(v, lock, base, k);
                 assert_eq!(
                     [flick.0, flick.1].map(f64::to_bits),
                     [turn, centre].map(f64::to_bits),
@@ -325,16 +360,97 @@ mod tests {
         }
     }
 
-    /// The keyboard law before `key_rates` was factored out, verbatim.
+    /// What gives the pedals: the keys, a controller's triggers (the touch layer too), or a
+    /// wheel's pedals, everything asked for.
+    fn asked_by_each() -> [RawInput; 3] {
+        let keys = RawInput {
+            throttle: 1.0,
+            brake: 1.0,
+            handbrake: 1.0,
+            ..Default::default()
+        };
+        [
+            keys,
+            RawInput {
+                analog_pedals: true,
+                ..keys
+            },
+            RawInput {
+                direct_pedals: true,
+                ..keys
+            },
+        ]
+    }
+
+    /// (throttle, brake, handbrake) after 20 ms of `raw` on `settings`.
+    fn after_20_ms(settings: Settings, raw: &RawInput) -> [f64; 3] {
+        let mut s = Rig {
+            hands: Hands::new(TEST_BASE_LOCK_DEG, settings),
+            ..Default::default()
+        };
+        let mut c = Controls::default();
+        for _ in 0..20 {
+            c = s.step(raw, 10.0, 0.0, 0.0);
+        }
+        [c.throttle, c.brake, c.handbrake]
+    }
+
+    /// The handbrake moves at the rates of the kind that gives the pedals: one kind's rise
+    /// changed alone changes that kind's lever, and no other position of any kind.
+    #[test]
+    fn each_kinds_handbrake_is_its_own() {
+        let game = Settings::fixture();
+        let slow = RiseFall {
+            rise: 2.0,
+            fall: 10.0,
+        };
+        for changed in 0..3 {
+            let mut mine = game;
+            match changed {
+                0 => mine.keys.handbrake = slow,
+                1 => mine.controller.handbrake = slow,
+                _ => mine.wheel.handbrake = slow,
+            }
+            for (kind, raw) in asked_by_each().iter().enumerate() {
+                let (a, b) = (after_20_ms(game, raw), after_20_ms(mine, raw));
+                assert_eq!(a[..2], b[..2], "pedals, kind {kind}, changed {changed}");
+                assert!((a[2] - 0.2).abs() < 1e-12, "{a:?}");
+                let expected = if kind == changed { 0.04 } else { a[2] };
+                assert!((b[2] - expected).abs() < 1e-12, "kind {kind}: {b:?}");
+            }
+        }
+    }
+
+    /// A trigger's rise changed alone changes how fast that pedal goes down on a controller:
+    /// not the other pedal, not how it comes up, and nothing of the keys or a wheel.
+    #[test]
+    fn a_triggers_rise_is_its_own() {
+        let game = Settings::fixture();
+        let mut mine = game;
+        mine.controller.triggers.throttle.rise = 15.0;
+        let [keys, pad, wheel] = asked_by_each();
+        let (a, b) = (after_20_ms(game, &pad), after_20_ms(mine, &pad));
+        assert!((a[0] - 0.6).abs() < 1e-12 && (b[0] - 0.3).abs() < 1e-12);
+        assert_eq!(a[1..], b[1..]);
+        for raw in [keys, wheel] {
+            assert_eq!(after_20_ms(game, &raw), after_20_ms(mine, &raw));
+        }
+        let off = RawInput::default();
+        let up = |s: &Settings| pedals::triggers(0.5, 0.5, &off, &s.controller.triggers, 0.001);
+        assert_eq!(up(&game), up(&mine));
+    }
+
+    /// The keyboard law as it was before `key_rates` was factored out, on the frozen settings.
     fn legacy_key(s: &mut Rig, raw: &RawInput, speed: f64, dt: f64) {
         let v = speed.abs();
         let lock = s.car.full_lock_deg.max(5.0);
         let base = TEST_BASE_LOCK_DEG;
-        let limit = key_steer_limit(v, lock, base);
-        let scale = limit / key_steer_limit(v, base, base);
+        let keys = &Settings::fixture().keys;
+        let limit = key_steer_limit(v, lock, base, keys);
+        let scale = limit / key_steer_limit(v, base, base, keys);
         let target = raw.steer.clamp(-1.0, 1.0) * limit;
-        let turn_rate = scale * 2.2 / (1.0 + v / 10.0);
-        let centre_rate = scale * 3.5 / (1.0 + v / 25.0);
+        let turn_rate = scale * keys.steer.turn_in_speed / (1.0 + v / keys.steer.turn_in_halves_at);
+        let centre_rate = scale * keys.steer.return_speed / (1.0 + v / keys.steer.return_halves_at);
         let towards_centre = target.abs() < s.hands.steer.abs() || target * s.hands.steer < 0.0;
         let rate = if towards_centre {
             centre_rate.max(turn_rate)

@@ -7,7 +7,8 @@
 
 use crate::cars::CarKind;
 use crate::circuit::Circuit;
-use crate::controls::shaping::{RawInput, KEY_BRAKE};
+use crate::controls::settings::Settings;
+use crate::controls::shaping::RawInput;
 use crate::course_run::{self, step, step_with, Frame, Runs};
 use crate::courses::{Course, Phase, Place};
 use crate::loop_tests as lt;
@@ -78,7 +79,7 @@ fn drive(sim: &Sim, aim: [f64; 2], target: f64, st: &mut (f64, f64)) -> RawInput
     st.1 = (st.1 + (1.25 * v + 0.1 - rim) * DT).clamp(0.0, 1.0);
     let th = (st.0 + 0.4 * (target - v)).clamp(0.0, 1.0).min(st.1);
     let brake = if v > target + 1.0 {
-        (0.3 * (v - target)).clamp(0.0, KEY_BRAKE)
+        (0.3 * (v - target)).clamp(0.0, Settings::fixture().keys.brake.full_press)
     } else {
         0.0
     };
@@ -125,7 +126,7 @@ fn follow(sim: &mut Sim, r: &mut Runs, pts: &[[f64; 2]], v: f64, secs: f64) -> b
 fn stop(sim: &mut Sim, r: &mut Runs, secs: f64) {
     for _ in 0..(secs / DT) as usize {
         sim.tick(&RawInput {
-            brake: KEY_BRAKE,
+            brake: Settings::fixture().keys.brake.full_press,
             direct_pedals: true,
             ..Default::default()
         });
@@ -575,7 +576,7 @@ fn r_press(sim: &mut Sim, q: [f64; 2], yaw: f64, tag: usize) -> RPress {
     sim.teleport(0, q, yaw);
     for _ in 0..(1.0 / DT) as usize {
         sim.tick(&RawInput {
-            brake: KEY_BRAKE,
+            brake: Settings::fixture().keys.brake.full_press,
             direct_pedals: true,
             ..Default::default()
         });

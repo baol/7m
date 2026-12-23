@@ -823,7 +823,8 @@ pub(crate) fn windowless_as(kind: crate::cars::CarKind, drawn: DrawnAs) -> App {
     for (k, v) in crate::cars::CarKind::ALL.into_iter().zip(&values) {
         crate::cars::options::put_stored(k, v);
     }
-    let mut sim = Sim::new();
+    // (It stands: only the tests drive it, on the frozen figures.)
+    let mut sim = Sim::with_settings(crate::controls::settings::Settings::fixture());
     crate::cars::options::start(&mut sim, kind, &values);
     app.insert_resource(SimRes(sim));
     app.update();

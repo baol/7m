@@ -6,6 +6,11 @@ use super::{Axle, CarCamera, CarDef, CarKind, EngineVoice, LookBack};
 use m7_physics::engine::EngineParams;
 use m7_physics::CarParams;
 
+/// Its steering wheel's rotation for the full lock, lock to lock [deg]: about 1.7 turns, the
+/// same as the wheel settings' default (`wheel::WheelSettings`). An assumed figure: no
+/// measured basis is recorded for it.
+const WHEEL_TURN_DEG: f64 = 612.0;
+
 pub static DEF: CarDef = CarDef {
     kind: CarKind::Roadster,
     key: "roadster",
@@ -38,8 +43,7 @@ pub static DEF: CarDef = CarDef {
         volume: 0.18,
         pulse: 0.0,
     },
-    // The input shaping's own figure (`shaping::WHEEL_TURN`).
-    wheel_turn: |_| crate::controls::shaping::WHEEL_TURN,
+    wheel_turn: |_| WHEEL_TURN_DEG,
     // Rack travel scales the 24.7 deg of the base car.
     autodrive_full_lock: Some(|p| (24.7 * p.steering.rack_travel / 0.050).to_radians()),
     setups_subdir: None,

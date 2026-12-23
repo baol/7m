@@ -1,0 +1,61 @@
+{
+  "format": 1,
+  "revision": 1,
+  "kind": "controller",
+  "name": "Controller",
+  "settings": {
+    "stick": {
+      "grip": 1.2,
+      "margin": 6,
+      "margin_speed": 28,
+      "margin_fast": 2.5,
+      "margin_fast_speed": 47,
+      "margin_top": 2,
+      "margin_top_speed": 55.5,
+      "slip": 9,
+      "follow": 12,
+      "follow_speed": 16.5,
+      "follow_fade": 2.5,
+      "follow_limit": 10,
+      "aid_from": 2,
+      "aid_over": 3,
+      "slide_speed": 2,
+      "hand_speed": 800
+    },
+    "slide": {
+      "from": 4,
+      "full": 8,
+      "catch": 4,
+      "catch_from": 25,
+      "catch_full": 50
+    },
+    "flick": {
+      "edge": 0.85,
+      "speed": 10,
+      "settle": 0.03,
+      "filter": 0.02,
+      "converged": 0.002,
+      "turn": 2.2,
+      "turn_half_speed": 10,
+      "centre": 3.5,
+      "centre_half_speed": 25,
+      "reach_half_speed": 14,
+      "reach_floor": 0.18,
+      "extra_lock_speed": 4
+    },
+    "triggers": {
+      "throttle": {
+        "rise": 30,
+        "fall": 40
+      },
+      "brake": {
+        "rise": 20,
+        "fall": 20
+      }
+    },
+    "handbrake": {
+      "rise": 10,
+      "fall": 10
+    }
+  }
+}
