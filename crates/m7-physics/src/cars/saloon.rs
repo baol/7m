@@ -102,7 +102,7 @@ pub const PRESSURE_REAR: f64 = 2.0;
 /// √(width × outside diameter), from the hatchback's derived 145/80 R13 rate), as the cup
 /// hatchback uses it.
 pub fn k_radial(pressure: f64) -> f64 {
-    crate::cars::cup_hatchback::k_radial(pressure, TYRE_WIDTH, TYRE_RADIUS)
+    crate::cars::peperina::k_radial(pressure, TYRE_WIDTH, TYRE_RADIUS)
 }
 
 /// Mean static corner loads with the driver [N] (from the masses below; the rest test
@@ -212,7 +212,7 @@ pub fn front_rate() -> f64 {
 /// bending (which softens a real bar by some tens of per cent) is left out.
 pub const FRONT_BAR: f64 = 0.018;
 pub fn front_arb_rate() -> f64 {
-    crate::cars::cup_hatchback::bar_rate(FRONT_BAR, 0.95) * (0.80f64 / 0.22).powi(2)
+    crate::cars::peperina::bar_rate(FRONT_BAR, 0.95) * (0.80f64 / 0.22).powi(2)
 }
 
 // ---- Rear axle -----------------------------------------------------------------------
@@ -707,7 +707,7 @@ pub fn body() -> Body {
 
 /// Steel mass of the beam model's members and panels [kg] (as `FrameModel` sums it).
 pub fn structure_mass(def: &FrameDef, p: &FrameParams) -> f64 {
-    crate::cars::cup_hatchback::structure_mass(def, p)
+    crate::cars::peperina::structure_mass(def, p)
 }
 
 /// The unibody as a coarse equivalent beam frame with its lumped masses.

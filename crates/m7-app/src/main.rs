@@ -24,7 +24,7 @@ mod circuit;
 mod circuit_view;
 mod piera_cabin;
 mod cli;
-mod cup_cabin;
+mod peperina_cabin;
 mod cones;
 mod contact;
 mod course_run;
@@ -640,7 +640,7 @@ fn run(args: Vec<String>) {
     );
     // Every car's options (`cars::CarDef::options`): saved with the car chosen, or for
     // this run (the city car's `--paint NAME`, `--no-shift-assist`, `--sunroof
-    // open|closed`; the cup hatchback's `--livery`, `--tyres`, `--engine`). Those of the
+    // open|closed`; the peperina hatchback's `--livery`, `--tyres`, `--engine`). Those of the
     // run's store (paint, roof) now; the sim's below.
     let car_options = cars::options::all_from_args(&args, tool_run, car_kind);
     for (kind, values) in cars::CarKind::ALL.into_iter().zip(&car_options) {
@@ -1050,7 +1050,7 @@ fn run(args: Vec<String>) {
         .and_then(|v| cli::views_from_text(&v))
         .unwrap_or(1);
     app.insert_resource(views::StartViews::of_one_car(n, cam));
-    // `--show-vehicle piera|van|saloon|hatchback|sport_saloon|camoscio|cup_hatchback`
+    // `--show-vehicle piera|van|saloon|hatchback|sport_saloon|camoscio|peperina`
     // `[,COLOUR[,body]]`: a parked vehicle beside the car (screenshots); `body`: without
     // its wheels.
     if let Some(v) = arg_value(&args, "--show-vehicle") {

@@ -231,8 +231,8 @@ impl CarParams {
         crate::cars::piera::params()
     }
 
-    pub fn cup_hatchback() -> CarParams {
-        crate::cars::cup_hatchback::params()
+    pub fn peperina() -> CarParams {
+        crate::cars::peperina::params()
     }
 
     /// The mid-size rear-drive family saloon of the mid 1970s, with a 75 kg driver.

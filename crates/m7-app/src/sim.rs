@@ -1702,7 +1702,7 @@ mod tests {
         let place = names.last().expect("the road has places").clone();
         sim.set_start(0, &place).unwrap();
         let chosen = pose(&sim);
-        sim.set_car(0, CarKind::CupHatchback);
+        sim.set_car(0, CarKind::Peperina);
         assert!(near(pose(&sim), chosen), "{:?} vs {chosen:?}", pose(&sim));
         sim.set_scene(SceneId::Lot).unwrap();
         assert!(near(pose(&sim), (-80.0, 0.0, 0.0)), "the lot's own start");

@@ -166,7 +166,7 @@ tests first and follow them.
    `parking.rs` parks every kind at the roadside or names it as one that is not parked
    (its fallbacks and its test).
 5. **Game side** (`crates/m7-app/src`): the car is described once, in its own files;
-   follow `cars/piera.rs` and `cars/cup_hatchback.rs`.
+   follow `cars/piera.rs` and `cars/peperina.rs`.
    - `cars/<name>.rs` builds its `CarDef`: names, parameters and engines, contact outline
      and underbody (the outline here, the underbody in its physics; la Scheggia's outline
      is `contact.rs`'s `SCHEGGIA_SHAPE`, the contact model's default), cameras, the

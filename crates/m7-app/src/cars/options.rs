@@ -700,7 +700,7 @@ pub fn write_palette_name(v: usize) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use m7_physics::cars::cup_hatchback::TyreSet as CupTyres;
+    use m7_physics::cars::peperina::TyreSet as PeperinaTyres;
 
     /// Every car's options are well formed: one option per role, defaults among the
     /// choices, each saved key used once and each flag once on a car, a saved value read
@@ -796,15 +796,15 @@ mod tests {
         // Each flag belongs to the car driven if it has it, else to the one car that has it.
         assert_eq!(
             flag_owner("--tyres", CarKind::Scheggia),
-            Some(CarKind::CupHatchback)
+            Some(CarKind::Peperina)
         );
         assert_eq!(
-            flag_owner("--paint", CarKind::CupHatchback),
+            flag_owner("--paint", CarKind::Peperina),
             Some(CarKind::Piera)
         );
         assert_eq!(
-            flag_owner("--livery", CarKind::CupHatchback),
-            Some(CarKind::CupHatchback)
+            flag_owner("--livery", CarKind::Peperina),
+            Some(CarKind::Peperina)
         );
         // (spelt in two parts: `cli`'s test reads the sources for whole flag names)
         assert_eq!(flag_owner(concat!("--", "wings"), CarKind::Scheggia), None);
@@ -827,7 +827,7 @@ mod tests {
         };
         let piera_tyres =
             "fit this set to all four wheels at the present pressures (kept in a saved setup)";
-        let cup_tyres = "fit this set to all four wheels at its usual pressures (saved for the next run, kept in a saved setup)";
+        let peperina_tyres = "fit this set to all four wheels at its usual pressures (saved for the next run, kept in a saved setup)";
         let cup_engine = "swap the engine (the engine key does the same; saved for the next run)";
         let want: Vec<(CarKind, Vec<(&str, bool, Vec<(String, Option<&'static str>)>)>)> = vec![
             (CarKind::Scheggia, vec![]),
@@ -856,9 +856,9 @@ mod tests {
                 ],
             ),
             (
-                CarKind::CupHatchback,
+                CarKind::Peperina,
                 vec![
-                    ("Tyres", false, fixed(&[("slick 20.0x8.0-13", cup_tyres), ("175/65 R14 road", cup_tyres)])),
+                    ("Tyres", false, fixed(&[("slick 20.0x8.0-13", peperina_tyres), ("175/65 R14 road", peperina_tyres)])),
                     ("Engine", false, fixed(&[("1.6 cup / 130 bhp", cup_engine), ("1.6 free intake / 168 bhp", cup_engine)])),
                     ("Livery", true, palette(crate::vehicles::PALETTE.len(), None)),
                 ],
@@ -927,30 +927,30 @@ mod tests {
         assert_eq!(choose(&mut s.cars[0], row(piera, Role::Tyres), 2), Ok(false));
         assert_eq!(tyres(&s), Some("cross-ply"));
 
-        let cup = CarKind::CupHatchback;
-        s.set_car(0, cup);
-        assert!(!s.cars[0].kept.changed(cup));
-        assert_eq!(choose(&mut s.cars[0], row(cup, Role::Tyres), 1), Ok(false));
+        let peperina = CarKind::Peperina;
+        s.set_car(0, peperina);
+        assert!(!s.cars[0].kept.changed(peperina));
+        assert_eq!(choose(&mut s.cars[0], row(peperina, Role::Tyres), 1), Ok(false));
         assert_eq!(tyres(&s), Some("road"));
-        assert!(s.cars[0].kept.changed(cup));
+        assert!(s.cars[0].kept.changed(peperina));
         clear_changed(&mut s.cars[0]);
-        assert_eq!(choose(&mut s.cars[0], row(cup, Role::Engine), 1), Ok(false));
+        assert_eq!(choose(&mut s.cars[0], row(peperina, Role::Engine), 1), Ok(false));
         assert_eq!(s.cars[0].car.params().engine.id, "1.6f");
-        assert_eq!(current(&s.cars[0], row(cup, Role::Engine)), Some(1));
-        assert!(s.cars[0].kept.changed(cup));
-        let v = now(cup, &s.cars[0]);
+        assert_eq!(current(&s.cars[0], row(peperina, Role::Engine)), Some(1));
+        assert!(s.cars[0].kept.changed(peperina));
+        let v = now(peperina, &s.cars[0]);
         assert_eq!(
-            (v[row(cup, Role::Tyres)], v[row(cup, Role::Engine)]),
+            (v[row(peperina, Role::Tyres)], v[row(peperina, Role::Engine)]),
             (1, 1)
         );
-        let was = paint(cup).unwrap();
+        let was = paint(peperina).unwrap();
         let other = (was + 1) % crate::vehicles::PALETTE.len();
         assert_eq!(
-            choose(&mut s.cars[0], row(cup, Role::Paint), other),
+            choose(&mut s.cars[0], row(peperina, Role::Paint), other),
             Ok(true)
         );
-        assert_eq!(cup.paint(), other);
-        set_stored(cup, row(cup, Role::Paint), was);
+        assert_eq!(peperina.paint(), other);
+        set_stored(peperina, row(peperina, Role::Paint), was);
     }
 
     /// A run started with `--car peperina --tyres road --engine 1.6f` (as `main` does
@@ -970,7 +970,7 @@ mod tests {
         .map(|s| s.to_string())
         .collect();
         let car = super::super::from_args(&args, true);
-        assert_eq!(car, CarKind::CupHatchback);
+        assert_eq!(car, CarKind::Peperina);
         let values = all_from_args(&args, true, car);
         let mut s = Sim::new();
         start(&mut s, car, &values);
@@ -999,10 +999,10 @@ mod tests {
     fn engine_key_cycles_the_cars_engines() {
         assert_eq!(next_engine(CarKind::Scheggia, "2.0"), "1.6");
         assert_eq!(next_engine(CarKind::Scheggia, "1.6"), "2.0");
-        assert_eq!(next_engine(CarKind::CupHatchback, "1.6c"), "1.6f");
-        assert_eq!(next_engine(CarKind::CupHatchback, "1.6f"), "1.6c");
+        assert_eq!(next_engine(CarKind::Peperina, "1.6c"), "1.6f");
+        assert_eq!(next_engine(CarKind::Peperina, "1.6f"), "1.6c");
         // (An engine not among them: the first.)
-        assert_eq!(next_engine(CarKind::CupHatchback, "1.6r"), "1.6c");
+        assert_eq!(next_engine(CarKind::Peperina, "1.6r"), "1.6c");
         assert_eq!(next_engine(CarKind::Piera, "0.5"), "0.5");
     }
 
@@ -1048,19 +1048,19 @@ mod tests {
         )
         .unwrap();
         let piera = load_from(&path, CarKind::Piera);
-        let cup = load_from(&path, CarKind::CupHatchback);
+        let peperina = load_from(&path, CarKind::Peperina);
         let at = |k: CarKind, r: Role, v: &Values| v[find(k, r).unwrap()];
         assert_eq!(at(CarKind::Piera, Role::ShiftAssist, &piera), 1, "by hand");
         assert_eq!(at(CarKind::Piera, Role::Paint, &piera), palette("ivory"));
         assert_eq!(at(CarKind::Piera, Role::Roof, &piera), 1, "open");
         assert_eq!(
-            at(CarKind::CupHatchback, Role::Paint, &cup),
+            at(CarKind::Peperina, Role::Paint, &peperina),
             palette("sea_blue")
         );
-        let tyres = CupTyres::ALL[at(CarKind::CupHatchback, Role::Tyres, &cup)];
-        assert_eq!(tyres, CupTyres::Road);
+        let tyres = PeperinaTyres::ALL[at(CarKind::Peperina, Role::Tyres, &peperina)];
+        assert_eq!(tyres, PeperinaTyres::Road);
         assert_eq!(
-            CarKind::CupHatchback.engines()[at(CarKind::CupHatchback, Role::Engine, &cup)].0,
+            CarKind::Peperina.engines()[at(CarKind::Peperina, Role::Engine, &peperina)].0,
             "1.6f"
         );
         // The typed views of the two option sets read the same file alike.
@@ -1069,14 +1069,14 @@ mod tests {
             (c.shift_assist, c.paint, c.sunroof_open),
             (false, palette("ivory"), true)
         );
-        let u = super::super::load_cup_options_from(&path);
+        let u = super::super::load_peperina_options_from(&path);
         assert_eq!(
             (u.tyres, u.engine, u.livery),
-            (CupTyres::Road, "1.6f", palette("sea_blue"))
+            (PeperinaTyres::Road, "1.6f", palette("sea_blue"))
         );
         // Written back, the file is the same document.
         save_to(&path, CarKind::Piera, &piera).unwrap();
-        save_to(&path, CarKind::CupHatchback, &cup).unwrap();
+        save_to(&path, CarKind::Peperina, &peperina).unwrap();
         let doc: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
         let want: Value = serde_json::from_str("{\"car\":\"piera\",\"piera_paint\":\"ivory\",\"peperina_engine\":\"1.6f\",\"peperina_livery\":\"sea_blue\",\"peperina_tyres\":\"road\",\"shift_assist\":false,\"sunroof\":\"open\"}").unwrap();
         assert_eq!(doc, want);

@@ -1239,7 +1239,7 @@ mod tests {
         tap(&mut w);
         assert!(!lever(&w), "the tap: out");
         assert_eq!(cars::piera_sunroof_open(), was);
-        let mut w = world(sim_with(CarKind::CupHatchback));
+        let mut w = world(sim_with(CarKind::Peperina));
         press_pad(&mut w, GamepadButton::DPadLeft);
         tap(&mut w);
         assert_eq!(cars::piera_sunroof_open(), was, "no roof to open");
@@ -1263,7 +1263,7 @@ mod tests {
         assert_eq!(id(&w), "1.6");
         press(&mut w, KeyCode::KeyL);
         assert_eq!(id(&w), "2.0");
-        let mut w = world(sim_with(CarKind::CupHatchback));
+        let mut w = world(sim_with(CarKind::Peperina));
         press(&mut w, KeyCode::KeyL);
         assert_eq!(id(&w), "1.6f");
         press(&mut w, KeyCode::KeyL);

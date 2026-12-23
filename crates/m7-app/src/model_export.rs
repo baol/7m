@@ -517,7 +517,7 @@ fn attachments(vehicle: Option<VehicleKind>, driven: bool) -> Vec<Cut> {
             one("wiper_rear", [-1.62, 1.07, 0.005], [-1.435, 1.255, 0.315]);
             one("tailpipe", [-1.69, 0.315, 0.39], [-1.30, 0.395, 0.49]);
         }
-        Some(VehicleKind::CupHatchback) => {
+        Some(VehicleKind::Peperina) => {
             pair(
                 &mut one,
                 MIRRORS,
@@ -1400,7 +1400,7 @@ mod tests {
                 "mirror_l 14, mirror_r 14, wiper_l 2, wiper_r 2, wiper_rear 2, tailpipe 8",
             ),
             (
-                VehicleKind::CupHatchback,
+                VehicleKind::Peperina,
                 "mirror_l 14, mirror_r 14, wiper_front 2, wiper_rear 2, tailpipe 12",
             ),
         ] {
@@ -1418,7 +1418,7 @@ mod tests {
             ),
             (CarKind::Piera, "mirror_l 12, wiper_l 2, wiper_r 2"),
             (
-                CarKind::CupHatchback,
+                CarKind::Peperina,
                 "mirror_l 14, mirror_r 14, wiper_front 2, wiper_rear 2, tailpipe 12",
             ),
             (
@@ -1583,7 +1583,7 @@ mod tests {
             (CarKind::Scheggia, None, "", None),
             (CarKind::Camoscio, None, "", None),
             (CarKind::Piera, Some("red"), "", None),
-            (CarKind::CupHatchback, Some("red"), "1.6c", Some("slick")),
+            (CarKind::Peperina, Some("red"), "1.6c", Some("slick")),
             (CarKind::Saloon, Some("mustard"), "", None),
             (CarKind::Bus, Some("sea_blue"), "", None),
         ] {

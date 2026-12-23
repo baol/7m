@@ -1,5 +1,5 @@
 //! The cup hatchback: the five-door front-drive supermini of about 2000 prepared for club
-//! circuit racing (`m7_physics::cars::cup_hatchback`), drawn from its vehicle model with
+//! circuit racing (`m7_physics::cars::peperina`), drawn from its vehicle model with
 //! its own cabin (a race seat, a cage, a rev counter with shift lights). Its options: its
 //! tyres and engine, which it keeps from one choice of it to the next (`Holder::Kept`),
 //! and its livery.
@@ -8,21 +8,21 @@ use super::options::{self, CarOption, Choices, Flag, FlagHelp, Holder, Role, Sav
 use super::{Axle, CarCamera, CarDef, CarKind, EngineVoice, TyreSets, LookBack};
 use crate::contact::CarShape;
 use crate::vehicles::VehicleKind;
-use m7_physics::cars::cup_hatchback::{self as ch, TyreSet};
+use m7_physics::cars::peperina::{self as ch, TyreSet};
 use m7_physics::tyre::TyreParams;
 use m7_physics::CarParams;
 
 mod selftest;
 
 pub static DEF: CarDef = CarDef {
-    kind: CarKind::CupHatchback,
+    kind: CarKind::Peperina,
     key: "peperina",
     label: "la Peperina",
-    params: CarParams::cup_hatchback,
+    params: CarParams::peperina,
     engines: &[("1.6c", "1.6 cup / 130 bhp"), ("1.6f", "1.6 free intake / 168 bhp")],
     engine: |code| match code {
-        "1.6c" => Some(m7_physics::cars::cup_hatchback::cup_engine()),
-        "1.6f" => Some(m7_physics::cars::cup_hatchback::cup_engine_free_intake()),
+        "1.6c" => Some(m7_physics::cars::peperina::cup_engine()),
+        "1.6f" => Some(m7_physics::cars::peperina::cup_engine_free_intake()),
         _ => None,
     },
     engine_hint: "\"1.6c\" (cup, 130 bhp) or \"1.6f\" (free intake, 168 bhp)",
@@ -37,13 +37,13 @@ pub static DEF: CarDef = CarDef {
     // A low car: the chase camera a little lower than the hatchback's. The driver sits on
     // the left in a race seat, low and back: the eyes about 1.05 m off the ground under
     // the 1.34 m roof (helmet clear of the cage's roof bars), about 0.5 m behind the
-    // steering wheel's centre (`cup_cabin`).
+    // steering wheel's centre (`peperina_cabin`).
     camera: || CarCamera {
         chase_back: 6.3,
         chase_up: 2.1,
         chase_look: 0.8,
         chase_ahead: 2.0,
-        eye: crate::cup_cabin::eye(),
+        eye: crate::peperina_cabin::eye(),
         // (The seated driver's figures, more than a harnessed driver in a bucket seat
         // could turn: a liberty, so that the view back is of use; an assumption.)
         look_back: LookBack::SEATED,
@@ -65,7 +65,7 @@ pub static DEF: CarDef = CarDef {
     autodrive_full_lock: None,
     setups_subdir: Some("peperina"),
     builtin_setups: &[],
-    body: crate::car_view::Body::Vehicle(VehicleKind::CupHatchback, &crate::cup_cabin::CABIN),
+    body: crate::car_view::Body::Vehicle(VehicleKind::Peperina, &crate::peperina_cabin::CABIN),
     // (Its livery option's.)
     paint: None,
     drawn_tyre: Some(drawn_tyre),
@@ -75,7 +75,7 @@ pub static DEF: CarDef = CarDef {
     // (Its radial rates are its pressures', `tuning::pressure_tunables`.)
     hidden_tunables: &[],
     // (The race car's rear-line valve puts over 90 % of the braking in front:
-    // `m7_physics::cars::cup_hatchback::CUP_REAR_VALVE`.)
+    // `m7_physics::cars::peperina::CUP_REAR_VALVE`.)
     tunable_ranges: &[("brakes.bias", 0.70, 0.98)],
     options: &[
         CarOption {
@@ -134,7 +134,7 @@ pub static DEF: CarDef = CarDef {
             choices: Choices::Palette(crate::vehicles::PALETTE.len()),
             hover: None,
             wrap: true,
-            default: CUP_LIVERY,
+            default: PEPERINA_LIVERY,
             holder: Holder::Store,
             saved: Some(Saved {
                 key: "peperina_livery",
@@ -162,11 +162,11 @@ pub static DEF: CarDef = CarDef {
 };
 
 /// The cup hatchback's livery unless another is chosen: red and white.
-const CUP_LIVERY: usize = 2;
+const PEPERINA_LIVERY: usize = 2;
 
 /// One of its tyre sets by key, by index.
 fn tyres_by_key(key: &str) -> Option<usize> {
-    crate::tuning::tyres_by_key(CarKind::CupHatchback, key).map(|s| s.index)
+    crate::tuning::tyres_by_key(CarKind::Peperina, key).map(|s| s.index)
 }
 
 /// One of its engines by code (`1.6c`, `1.6f`), by index.
@@ -191,7 +191,7 @@ fn drawn_tyre(p: &CarParams) -> (f32, f32) {
     (r as f32, w as f32)
 }
 
-// Its tyres: two sets (`m7_physics::cars::cup_hatchback::TyreSet`), each with its own
+// Its tyres: two sets (`m7_physics::cars::peperina::TyreSet`), each with its own
 // pressure law.
 
 /// The sets' keys, in `TyreSet::ALL`'s order.
@@ -244,7 +244,7 @@ impl crate::tuning::PressureLaw for Pressure {
 
     /// What the pressure sets in its model (radial rate, cornering stiffness and the
     /// carcass' side rate, rolling resistance) follows by the set's own laws
-    /// (`m7_physics::cars::cup_hatchback::slick_tyre`, `road_tyre`).
+    /// (`m7_physics::cars::peperina::slick_tyre`, `road_tyre`).
     fn inflate(t: &mut TyreParams, bar: f64) {
         let old = Self::pressure(t);
         if old <= 0.0 || bar <= 0.0 {
@@ -282,7 +282,7 @@ fn tunables() -> Vec<crate::tuning::Tunable> {
 }
 
 /// The diameter [mm] of the twist beam's welded-in anti-roll bar, read back from the
-/// beam's torsion rate (`m7_physics::cars::cup_hatchback::bar_rate`: a solid bar the
+/// beam's torsion rate (`m7_physics::cars::peperina::bar_rate`: a solid bar the
 /// beam's length; 0: none, the plain beam).
 fn bar_mm(p: &CarParams) -> f64 {
     use m7_physics::params::Suspension;
@@ -304,7 +304,7 @@ fn set_bar_mm(p: &mut CarParams, mm: f64) {
 }
 
 /// Its contact outline (`contact`) on tyre set `set` (chassis frame: origin
-/// mid-wheelbase), from its physics (`m7_physics::cars::cup_hatchback`: wheelbase, tracks, the fitted tyre's
+/// mid-wheelbase), from its physics (`m7_physics::cars::peperina`: wheelbase, tracks, the fitted tyre's
 /// radius and section width, the loaded wheel centres' height) and its drawn body: the
 /// body is the whole box from bumper to bumper (3.828 m, overhangs 0.77 / 0.612 m), the
 /// body's width (1.634 m), from the sills to the roof as drawn (0.17 and 1.31 m over the

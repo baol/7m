@@ -21,7 +21,7 @@ pub fn car(kind: CarKind) -> &'static [u8] {
         CarKind::Scheggia => file!("cars/scheggia.glb"),
         CarKind::Camoscio => file!("cars/camoscio.glb"),
         CarKind::Piera => file!("cars/piera.glb"),
-        CarKind::CupHatchback => file!("cars/peperina.glb"),
+        CarKind::Peperina => file!("cars/peperina.glb"),
         CarKind::Saloon => file!("cars/paciosa.glb"),
         CarKind::Bus => file!("cars/bus.glb"),
     }
@@ -36,7 +36,7 @@ pub fn parked(kind: VehicleKind) -> &'static [u8] {
         VehicleKind::Hatchback => file!("parked/codamozza.glb"),
         VehicleKind::SportSaloon => file!("parked/lepre.glb"),
         VehicleKind::Camoscio => file!("parked/camoscio.glb"),
-        VehicleKind::CupHatchback => file!("parked/peperina.glb"),
+        VehicleKind::Peperina => file!("parked/peperina.glb"),
     }
 }
 

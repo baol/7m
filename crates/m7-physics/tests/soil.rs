@@ -68,17 +68,17 @@ fn cars() -> Vec<Entry> {
         Entry { name: "il Camoscio, lever out", params: CarParams::camoscio(), lever: false, driven: [true, true, false, false] },
         Entry { name: "il Camoscio, lever in", params: CarParams::camoscio(), lever: true, driven: [true; 4] },
         Entry { name: "la Piera", params: CarParams::piera(), lever: false, driven: [false, false, true, true] },
-        Entry { name: "la Peperina, slicks", params: CarParams::cup_hatchback(), lever: false, driven: [true, true, false, false] },
-        Entry { name: "la Peperina, road tyres", params: cup_on_road_tyres(), lever: false, driven: [true, true, false, false] },
+        Entry { name: "la Peperina, slicks", params: CarParams::peperina(), lever: false, driven: [true, true, false, false] },
+        Entry { name: "la Peperina, road tyres", params: peperina_on_road_tyres(), lever: false, driven: [true, true, false, false] },
         Entry { name: "la Paciosa", params: CarParams::saloon(), lever: false, driven: [false, false, true, true] },
         Entry { name: "bus", params: CarParams::bus(), lever: false, driven: [false, false, true, true] },
     ]
 }
 
 /// The cup hatchback on the road car's tyres (the drawer's other set).
-fn cup_on_road_tyres() -> CarParams {
-    let mut p = CarParams::cup_hatchback();
-    (p.tyre_front, p.tyre_rear) = m7_physics::cars::cup_hatchback::TyreSet::Road.tyres();
+fn peperina_on_road_tyres() -> CarParams {
+    let mut p = CarParams::peperina();
+    (p.tyre_front, p.tyre_rear) = m7_physics::cars::peperina::TyreSet::Road.tyres();
     p
 }
 

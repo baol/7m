@@ -331,7 +331,7 @@ colour where they are in the cloud and in another where they are on this machine
 
 On the game side each car is one descriptor, a `CarDef` built in its own file in
 `crates/m7-app/src/cars/` (`scheggia.rs`, `camoscio.rs`, `piera.rs`,
-`cup_hatchback.rs`, `saloon.rs`, `bus.rs`), with its part of the self-test in its own folder
+`peperina.rs`, `saloon.rs`, `bus.rs`), with its part of the self-test in its own folder
 (`cars/<name>/selftest.rs`; a new car's cabin goes there too, `cars/<name>/cabin.rs`, as
 la Paciosa's and the bus's), and listed in the table in `cars/mod.rs`. It holds what the
 game needs to know about the car: its name, parameters and engines, contact outline,

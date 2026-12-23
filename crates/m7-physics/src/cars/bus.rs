@@ -164,7 +164,7 @@ pub const PRESSURE_REAR: f64 = 2.3 * 0.981;
 /// rating, whose stiffer carcass carries more of the load itself: likely a little soft
 /// (assumed).
 pub fn k_radial(pressure: f64) -> f64 {
-    crate::cars::cup_hatchback::k_radial(pressure, TYRE_WIDTH, TYRE_RADIUS)
+    crate::cars::peperina::k_radial(pressure, TYRE_WIDTH, TYRE_RADIUS)
 }
 
 /// Mean static corner loads with the driver [N] (from the masses below; the rest test
@@ -349,7 +349,7 @@ pub fn front_torsion_rate() -> f64 {
 /// length squared.
 pub const FRONT_BAR: f64 = 0.015;
 pub fn front_arb_rate() -> f64 {
-    crate::cars::cup_hatchback::bar_rate(FRONT_BAR, 1.0) / ARM_LENGTH.powi(2)
+    crate::cars::peperina::bar_rate(FRONT_BAR, 1.0) / ARM_LENGTH.powi(2)
 }
 
 /// Steering: the steering arms behind the kingpins, 0.14 m long (estimate), their ends
@@ -409,7 +409,7 @@ pub fn plate_end() -> Vector3<f64> {
 pub const REAR_BAR: f64 = 0.029;
 pub const REAR_BAR_ACTIVE: f64 = 0.590 - 2.0 * 0.025;
 pub fn rear_torsion_rate() -> f64 {
-    crate::cars::cup_hatchback::bar_rate(REAR_BAR, REAR_BAR_ACTIVE)
+    crate::cars::peperina::bar_rate(REAR_BAR, REAR_BAR_ACTIVE)
 }
 /// Spur reduction gears in the hubs (manual).
 pub const HUB_RATIO: f64 = 1.26;
@@ -897,7 +897,7 @@ pub fn body() -> Body {
 
 /// Steel mass of the beam model's members and panels [kg] (as `FrameModel` sums it).
 pub fn structure_mass(def: &FrameDef, p: &FrameParams) -> f64 {
-    crate::cars::cup_hatchback::structure_mass(def, p)
+    crate::cars::peperina::structure_mass(def, p)
 }
 
 /// The body as a coarse equivalent beam frame with its lumped masses.

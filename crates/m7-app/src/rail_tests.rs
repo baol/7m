@@ -332,7 +332,7 @@ fn rail_owner_stretch_s21300_to_21960() {
             (130.0, 15.0),
             (130.0, 20.0),
         ] {
-            car_of(&mut sim, CarKind::CupHatchback);
+            car_of(&mut sim, CarKind::Peperina);
             let a = f64::to_radians(angle);
             let h = [
                 -u[0] * a.cos() - n[0] * a.sin(),

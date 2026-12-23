@@ -39,8 +39,8 @@ pub const STAYS_CODE: &str = "driven cars from files: still built in code are th
 enum Needle {
     /// The city car's speedometer (`piera_cabin::speedo_angle`).
     Piera,
-    /// The cup hatchback's rev counter (`cup_cabin::rev_angle`), to the car's full scale.
-    Cup,
+    /// The cup hatchback's rev counter (`peperina_cabin::rev_angle`), to the car's full scale.
+    Peperina,
     /// `car_view::dial_angle`, to the car's full scale.
     Dial,
 }
@@ -84,11 +84,11 @@ fn works(kind: CarKind) -> Works {
             triangles: 8341,
             ..plain
         },
-        CarKind::CupHatchback => Works {
-            revs: Needle::Cup,
-            gate: Some(crate::cup_cabin::lever_lean),
+        CarKind::Peperina => Works {
+            revs: Needle::Peperina,
+            gate: Some(crate::peperina_cabin::lever_lean),
             triangles: 2566,
-            lamp_rpm: crate::cup_cabin::shift_lamp_rpm,
+            lamp_rpm: crate::peperina_cabin::shift_lamp_rpm,
             ..plain
         },
         CarKind::Saloon => Works {
@@ -777,7 +777,7 @@ impl DrivenCar {
                     };
                     match law {
                         Needle::Piera => e.insert(SpeedoNeedle { centre, axis, base }),
-                        Needle::Cup => e.insert(RevNeedle {
+                        Needle::Peperina => e.insert(RevNeedle {
                             centre,
                             axis,
                             base,
@@ -1302,7 +1302,7 @@ mod tests {
     #[test]
     fn wheels_are_drawn_at_the_tyres_size() {
         let _lock = lock();
-        let kind = CarKind::CupHatchback;
+        let kind = CarKind::Peperina;
         let mut file = from_file(kind, &driven_scene(kind), None);
         let mut code = windowless_as(kind, DrawnAs::default());
         let size = |app: &mut App| {

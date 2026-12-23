@@ -1005,7 +1005,7 @@ mod tests {
             |k: CarKind| -> Vec<&str> { (k.def().tunables)().iter().map(|t| t.name).collect() };
         assert_eq!(own(CarKind::Piera), extra);
         assert_eq!(
-            own(CarKind::CupHatchback),
+            own(CarKind::Peperina),
             [
                 "tyre.front.pressure",
                 "tyre.rear.pressure",
@@ -1019,13 +1019,13 @@ mod tests {
         // How many each car lists (the drawer's rows).
         let count = |k: CarKind| for_car(k, &k.params()).count();
         assert_eq!(
-            [CarKind::Scheggia, CarKind::Camoscio, CarKind::Piera, CarKind::CupHatchback]
+            [CarKind::Scheggia, CarKind::Camoscio, CarKind::Piera, CarKind::Peperina]
                 .map(|k| (k, count(k))),
             [
                 (CarKind::Scheggia, 109),
                 (CarKind::Camoscio, 104),
                 (CarKind::Piera, 101),
-                (CarKind::CupHatchback, 106)
+                (CarKind::Peperina, 106)
             ]
         );
         assert!(registry().iter().all(|t| !extra.contains(&t.name)));
@@ -1162,12 +1162,12 @@ mod tests {
     /// bias, final drive), not the radial rate the pressure sets. On the other cars: no
     /// beam bar, and the pressures only on the city car.
     #[test]
-    fn cup_hatchback_tunables() {
+    fn peperina_tunables() {
         use crate::cars::CarKind;
-        use m7_physics::cars::cup_hatchback as ch;
-        let mut p = CarKind::CupHatchback.params();
-        let cup = CarKind::CupHatchback;
-        let t = |p: &CarParams, n: &str| find_on(cup, p, n).unwrap();
+        use m7_physics::cars::peperina as ch;
+        let mut p = CarKind::Peperina.params();
+        let peperina = CarKind::Peperina;
+        let t = |p: &CarParams, n: &str| find_on(peperina, p, n).unwrap();
         let get = |p: &CarParams, n: &str| (t(p, n).get)(p);
         assert!((get(&p, "tyre.front.pressure") - ch::SLICK_PRESSURE).abs() < 1e-6);
         assert!((get(&p, "rear.beam_bar_mm") - 1000.0 * ch::REAR_BAR).abs() < 1e-6);
@@ -1179,12 +1179,12 @@ mod tests {
         assert!(get(&p, "rear.beam_bar_mm").abs() < 1e-6);
         validate(&p).unwrap();
         let r = p.tyre_front.radius;
-        fit_tyres(&mut p, tyres_by_key(cup, "road").unwrap());
-        assert_eq!(tyres_of(cup, &p).map(|s| s.key()), Some("road"));
+        fit_tyres(&mut p, tyres_by_key(peperina, "road").unwrap());
+        assert_eq!(tyres_of(peperina, &p).map(|s| s.key()), Some("road"));
         assert!((p.tyre_front.radius - ch::ROAD_RADIUS).abs() < 1e-9 && p.tyre_front.radius != r);
         assert!((get(&p, "tyre.front.pressure") - ch::ROAD_PRESSURE_FRONT).abs() < 1e-6);
-        let p = CarKind::CupHatchback.params();
-        let names: Vec<&str> = for_car(cup, &p).map(|(_, t)| t.name).collect();
+        let p = CarKind::Peperina.params();
+        let names: Vec<&str> = for_car(peperina, &p).map(|(_, t)| t.name).collect();
         for n in ["tyre.front.pressure", "rear.beam_bar_mm", "brakes.bias", "driveline.final_drive"] {
             assert!(names.contains(&n), "{n} missing: {names:?}");
         }

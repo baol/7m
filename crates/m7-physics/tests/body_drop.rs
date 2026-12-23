@@ -18,7 +18,7 @@ fn cars() -> [(&'static str, CarParams); 6] {
         ("la Scheggia", CarParams::scheggia()),
         ("il Camoscio", CarParams::camoscio()),
         ("la Piera", CarParams::piera()),
-        ("la Peperina", CarParams::cup_hatchback()),
+        ("la Peperina", CarParams::peperina()),
         ("la Paciosa", CarParams::saloon()),
         ("bus", CarParams::bus()),
     ]

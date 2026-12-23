@@ -4,7 +4,7 @@
 //! is drawn.
 //!
 //! Each car is one descriptor (`CarDef`), built in the car's own file (`scheggia`,
-//! `camoscio`, `piera`, `cup_hatchback`, `saloon`, `bus`, with its part of the self-test in
+//! `camoscio`, `piera`, `peperina`, `saloon`, `bus`, with its part of the self-test in
 //! its own folder) and listed in `CarKind::def`'s table; the rest of the game asks the descriptor,
 //! never which car it is. `AGENTS.md` ("Adding a car") lists what a new car takes.
 //!
@@ -15,7 +15,7 @@
 
 pub(crate) mod bus;
 mod piera;
-mod cup_hatchback;
+mod peperina;
 mod camoscio;
 pub mod options;
 mod scheggia;
@@ -33,16 +33,16 @@ pub use bus::cabin as bus_cabin;
 #[cfg(test)]
 pub use piera::{paint_by_name, sunroof_by_name};
 #[cfg(test)]
-pub use cup_hatchback::livery_by_name;
+pub use peperina::livery_by_name;
 // The full lock the input shaping is calibrated on, for every car.
 pub use scheggia::keys_base_lock_deg;
 #[cfg(test)]
 pub use saloon::cabin as saloon_cabin;
 #[cfg(test)]
 pub use test_views::{
-    piera_colour, piera_options_now, piera_sunroof_open, cup_options_from_args, cup_options_now,
-    load_cup_options_from, load_options_from, options_from_args, save_cup_options_to,
-    save_options_to, set_piera_paint, set_piera_sunroof, PieraOptions, CupOptions,
+    piera_colour, piera_options_now, piera_sunroof_open, peperina_options_from_args, peperina_options_now,
+    load_peperina_options_from, load_options_from, options_from_args, save_peperina_options_to,
+    save_options_to, set_piera_paint, set_piera_sunroof, PieraOptions, PeperinaOptions,
 };
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -60,7 +60,7 @@ pub enum CarKind {
     /// The five-door front-drive supermini of about 2000 prepared for club circuit racing
     /// (unibody with a roll cage, struts in front, a twist-beam rear axle, an open
     /// differential, slicks).
-    CupHatchback,
+    Peperina,
     /// The mid-size three-box family saloon of the mid 1970s (unibody, a V6 in front, four
     /// speeds, rear drive, double wishbones in front, a rigid rear axle on four links with
     /// an open differential).
@@ -82,7 +82,7 @@ static TABLE: [&CarDef; CarKind::ALL.len()] = [
     &scheggia::DEF,
     &camoscio::DEF,
     &piera::DEF,
-    &cup_hatchback::DEF,
+    &peperina::DEF,
     &saloon::DEF,
     &bus::DEF,
 ];
@@ -294,7 +294,7 @@ impl CarKind {
         CarKind::Scheggia,
         CarKind::Camoscio,
         CarKind::Piera,
-        CarKind::CupHatchback,
+        CarKind::Peperina,
         CarKind::Saloon,
         CarKind::Bus,
     ];
@@ -486,7 +486,7 @@ pub fn toggle_sunroof(kind: CarKind) -> bool {
 
 /// Tests that change the run's option store (open and close the roof, repaint) take this
 /// first (the state is the run's, not a test's); so do those that compare or move a cabin's
-/// frame (`cup_cabin::model_offset`), which every build of the car writes.
+/// frame (`peperina_cabin::model_offset`), which every build of the car writes.
 #[cfg(test)]
 pub static SUNROOF_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
@@ -559,7 +559,7 @@ mod tests {
         assert_eq!(CarKind::parse("tram"), None);
         assert_eq!(CarKind::Scheggia.next(), CarKind::Camoscio);
         assert_eq!(CarKind::Camoscio.next(), CarKind::Piera);
-        assert_eq!(CarKind::Piera.next(), CarKind::CupHatchback);
+        assert_eq!(CarKind::Piera.next(), CarKind::Peperina);
         // (Round the table, the last back to the first.)
         for w in CarKind::ALL.windows(2) {
             assert_eq!(w[0].next(), w[1]);
@@ -963,7 +963,7 @@ mod tests {
         }
         for k in [
             CarKind::Scheggia,
-            CarKind::CupHatchback,
+            CarKind::Peperina,
             CarKind::Saloon,
             CarKind::Bus,
         ] {
@@ -1006,56 +1006,56 @@ mod tests {
     /// `--engine` override them for one run (tool runs ignore the saved ones). Its dials
     /// come from its engine's limits; the options act only on it.
     #[test]
-    fn every_car_and_the_cup_hatchbacks_options_round_trip() {
+    fn every_car_and_peperinas_options_round_trip() {
         let mut k = CarKind::Scheggia;
         for _ in 0..CarKind::ALL.len() {
             k = k.next();
         }
         assert_eq!(k, CarKind::Scheggia);
-        assert_eq!(CarKind::parse("peperina"), Some(CarKind::CupHatchback));
-        let d = CarKind::CupHatchback.dials();
+        assert_eq!(CarKind::parse("peperina"), Some(CarKind::Peperina));
+        let d = CarKind::Peperina.dials();
         assert_eq!((d.tacho_max, d.redline, d.speedo_max, d.gears), (8000.0, 6900.0, 240.0, 5));
-        assert!(CarKind::CupHatchback.engine_swap());
+        assert!(CarKind::Peperina.engine_swap());
 
-        let dir = std::env::temp_dir().join(format!("m7-cup-options-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("m7-peperina-options-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let path = dir.join("car.json");
-        assert_eq!(load_cup_options_from(&path), CupOptions::default());
+        assert_eq!(load_peperina_options_from(&path), PeperinaOptions::default());
         let piera = PieraOptions { shift_assist: false, paint: 3, sunroof_open: true };
         save_options_to(&path, piera).unwrap();
-        let o = CupOptions {
-            tyres: m7_physics::cars::cup_hatchback::TyreSet::Road,
+        let o = PeperinaOptions {
+            tyres: m7_physics::cars::peperina::TyreSet::Road,
             engine: "1.6f",
             livery: livery_by_name("sea-blue").unwrap(),
         };
-        save_cup_options_to(&path, o).unwrap();
-        save_to(&path, CarKind::CupHatchback).unwrap();
-        assert_eq!(load_cup_options_from(&path), o);
+        save_peperina_options_to(&path, o).unwrap();
+        save_to(&path, CarKind::Peperina).unwrap();
+        assert_eq!(load_peperina_options_from(&path), o);
         assert_eq!(load_options_from(&path), piera, "la Piera's options are kept");
-        assert_eq!(load_saved_from(&path), Some(CarKind::CupHatchback));
+        assert_eq!(load_saved_from(&path), Some(CarKind::Peperina));
         std::fs::write(&path, "{\"car\": \"peperina\", \"peperina_tyres\": \"wet\", \"peperina_engine\": \"2.0\", \"peperina_livery\": \"tartan\"}").unwrap();
-        assert_eq!(load_cup_options_from(&path), CupOptions::default());
+        assert_eq!(load_peperina_options_from(&path), PeperinaOptions::default());
         let _ = std::fs::remove_dir_all(&dir);
 
         let args = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-        let o = cup_options_from_args(&args(&["7m", "--livery", "1", "--tyres", "road", "--engine", "1.6f"]), true, CarKind::CupHatchback);
-        assert_eq!((o.livery, o.tyres, o.engine), (1, m7_physics::cars::cup_hatchback::TyreSet::Road, "1.6f"));
-        assert_eq!(cup_options_from_args(&args(&["7m", "--tyres", "bald"]), true, CarKind::CupHatchback), CupOptions::default());
+        let o = peperina_options_from_args(&args(&["7m", "--livery", "1", "--tyres", "road", "--engine", "1.6f"]), true, CarKind::Peperina);
+        assert_eq!((o.livery, o.tyres, o.engine), (1, m7_physics::cars::peperina::TyreSet::Road, "1.6f"));
+        assert_eq!(peperina_options_from_args(&args(&["7m", "--tyres", "bald"]), true, CarKind::Peperina), PeperinaOptions::default());
 
         // The sim fits them when the car is chosen, and only to it.
         let tyres = |s: &crate::sim::Sim| {
-            crate::tuning::tyres_of(CarKind::CupHatchback, s.cars[0].car.params()).map(|t| t.key())
+            crate::tuning::tyres_of(CarKind::Peperina, s.cars[0].car.params()).map(|t| t.key())
         };
         let mut s = crate::sim::Sim::new();
-        let row = |r| options::find(CarKind::CupHatchback, r).unwrap();
-        let mut v = options::defaults(CarKind::CupHatchback);
+        let row = |r| options::find(CarKind::Peperina, r).unwrap();
+        let mut v = options::defaults(CarKind::Peperina);
         (v[row(options::Role::Tyres)], v[row(options::Role::Engine)]) = (1, 1);
-        options::put_held(CarKind::CupHatchback, &mut s.cars[0], &v);
+        options::put_held(CarKind::Peperina, &mut s.cars[0], &v);
         assert_eq!(
             s.cars[0].car.params().engine.id,
             CarKind::Scheggia.params().engine.id
         );
-        s.set_car(0, CarKind::CupHatchback);
+        s.set_car(0, CarKind::Peperina);
         assert_eq!(s.cars[0].car.params().engine.id, "1.6f");
         assert_eq!(tyres(&s), Some("road"));
         options::choose(&mut s.cars[0], row(options::Role::Tyres), 0).unwrap();

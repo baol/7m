@@ -909,7 +909,7 @@ fn lost(kind: VehicleKind) -> Option<&'static str> {
         VehicleKind::Hatchback | VehicleKind::Camoscio => {
             Some("the pinstripe, the indicators and the fog lamps")
         }
-        VehicleKind::CupHatchback => Some("the two tones of the livery"),
+        VehicleKind::Peperina => Some("the two tones of the livery"),
         VehicleKind::Van | VehicleKind::SportSaloon => None,
     }
 }
@@ -1492,8 +1492,8 @@ pub(crate) mod tests {
                 let (a, b, c) = vehicles::hatch_variant(colour);
                 vec![a, b, c]
             }
-            VehicleKind::CupHatchback => {
-                let (front, first, _) = vehicles::cup_livery(colour);
+            VehicleKind::Peperina => {
+                let (front, first, _) = vehicles::peperina_livery(colour);
                 vec![front, first == PALETTE[colour].1]
             }
             VehicleKind::Van | VehicleKind::SportSaloon => Vec::new(),
@@ -2258,7 +2258,7 @@ pub(crate) mod tests {
                     let (n, more) = (want[1].pos.len(), got.glass.pos.len());
                     let rim = match kind {
                         VehicleKind::Piera => 92,
-                        VehicleKind::CupHatchback => 12,
+                        VehicleKind::Peperina => 12,
                         _ => 0,
                     };
                     assert_eq!((more - n) / 3, rim, "{kind:?}: the rim");
@@ -2602,7 +2602,7 @@ pub(crate) mod tests {
     fn with_mirror_nodes_all_the_body_is_the_width() {
         for (kind, y) in [
             (VehicleKind::Camoscio, 1.0),
-            (VehicleKind::CupHatchback, 0.95),
+            (VehicleKind::Peperina, 0.95),
         ] {
             let mut s = parked_scene(kind, 0);
             let made = |s: &glb::Scene| {

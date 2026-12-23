@@ -14,7 +14,7 @@
 //! (`driveline::handbrake_hw`) and their own drums. The roadster keeps its set figure
 //! (900 Nm per wheel, no hardware behind it): it is not to change, and it locks as it is.
 
-use m7_physics::cars::cup_hatchback as cup;
+use m7_physics::cars::peperina as peperina;
 use m7_physics::driveline::handbrake_hw as hw;
 use m7_physics::{Car, CarParams, Controls};
 
@@ -405,8 +405,8 @@ fn piera_handbrake_locks_the_rears_only() {
 /// rest) the slick on the loaded outside wheel kept turning in the turn and the car
 /// turned about 70 degrees; the last test pins that.
 #[test]
-fn cup_hatchback_handbrake_locks_the_rears_only() {
-    let p = CarParams::cup_hatchback();
+fn peperina_handbrake_locks_the_rears_only() {
+    let p = CarParams::peperina();
     assert!(
         (p.brakes.handbrake_max - 1017.2).abs() < 0.5,
         "{}",
@@ -428,8 +428,8 @@ fn cup_hatchback_handbrake_locks_the_rears_only() {
 
 /// The cup hatchback's road trim on road tyres: the same drums with road linings.
 #[test]
-fn cup_hatchback_road_trim_handbrake_locks_the_rears_only() {
-    let p = cup::road_trim();
+fn peperina_road_trim_handbrake_locks_the_rears_only() {
+    let p = peperina::road_trim();
     assert!(
         (p.brakes.handbrake_max - 688.0).abs() < 0.5,
         "{}",
@@ -513,8 +513,8 @@ fn a_tenth_weaker_linkage_reported() {
     let cars = [
         ("il Camoscio", CarParams::camoscio(), 130.0),
         ("la Piera", CarParams::piera(), 80.0),
-        ("la Peperina (race)", CarParams::cup_hatchback(), 140.0),
-        ("la Peperina (road)", cup::road_trim(), 140.0),
+        ("la Peperina (race)", CarParams::peperina(), 140.0),
+        ("la Peperina (road)", peperina::road_trim(), 140.0),
         ("la Paciosa", CarParams::saloon(), 140.0),
         ("bus", CarParams::bus(), 100.0),
     ];
@@ -535,7 +535,7 @@ fn a_tenth_weaker_linkage_reported() {
             println!("{name} at 0.9 of its handbrake ({:.0} Nm), {kmh} km/h in gear: both rears locked and held: {both} ({:.2} / {:.2} s)", p.brakes.handbrake_max, r.t_lock[0].unwrap_or(f64::NAN), r.t_lock[1].unwrap_or(f64::NAN));
         }
     }
-    let mut p = CarParams::cup_hatchback();
+    let mut p = CarParams::peperina();
     p.brakes.handbrake_max *= 0.9;
     let r = pull(&mut Car::new(p.clone()), false, 60.0, 0.0, 0.3);
     println!("la Peperina (race) at 0.9 of its handbrake ({:.0} Nm), the turn at 60 km/h: rears stopped after {:?} s, held {:?}, heading {:.0} deg", p.brakes.handbrake_max, r.t_lock, r.held, r.yaw_deg);
@@ -545,10 +545,10 @@ fn a_tenth_weaker_linkage_reported() {
 /// the slick on its loaded outside rear wheel does not stop in the turn at 60 km/h with
 /// 30 % of the lock, and the car turns under 100 degrees where the others turn 135 or more.
 #[test]
-fn cup_hatchback_race_trim_with_the_production_lever_does_not_lock_the_outside_rear() {
-    let mut p = CarParams::cup_hatchback();
+fn peperina_race_trim_with_the_production_lever_does_not_lock_the_outside_rear() {
+    let mut p = CarParams::peperina();
     p.brakes.handbrake_max =
-        hw::drum_torque(cup::brake_hw::SHOE_FACTOR_RACE, cup::brake_hw::DRUM_RADIUS);
+        hw::drum_torque(peperina::brake_hw::SHOE_FACTOR_RACE, peperina::brake_hw::DRUM_RADIUS);
     assert!(
         (p.brakes.handbrake_max - 791.2).abs() < 0.5,
         "{}",

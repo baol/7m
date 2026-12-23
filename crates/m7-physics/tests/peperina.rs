@@ -1,5 +1,5 @@
-//! The cup hatchback (`CarParams::cup_hatchback()`, the race car) and its road trim
-//! (`cup_hatchback::road_trim()`, the car as sold): rest state, hardware, the engines,
+//! The cup hatchback (`CarParams::peperina()`, the race car) and its road trim
+//! (`peperina::road_trim()`, the car as sold): rest state, hardware, the engines,
 //! performance against published road-car figures, the race car's performance and
 //! handling, the twist-beam rear axle's kinematics and energy, and the step cost. Every
 //! test prints its numbers (`-- --nocapture`); the tolerances are stated at each check.
@@ -11,8 +11,8 @@
 //! from the physics, stated where they are made, and the report compares its figures
 //! with the club racing figures it was given as context (not targets).
 
-use m7_physics::cars::cup_hatchback as ch;
-use m7_physics::cars::cup_hatchback::{Trim, TyreSet};
+use m7_physics::cars::peperina as ch;
+use m7_physics::cars::peperina::{Trim, TyreSet};
 use m7_physics::driveline::ShiftPhase;
 use m7_physics::engine::RPM_TO_RADS;
 use m7_physics::nalgebra::{Isometry3, Vector3};
@@ -31,7 +31,7 @@ const WB: f64 = ch::WHEELBASE;
 
 /// The race car on slicks.
 fn cup() -> Car {
-    Car::new(CarParams::cup_hatchback())
+    Car::new(CarParams::peperina())
 }
 
 /// The road car as sold.
@@ -875,7 +875,7 @@ fn full_pedal_stops_lock_the_fronts_first() {
     // The rule: the step above the valve is clean, the next one is not.
     let rear = ch::brake_hw::rear_torque(ch::brake_hw::SHOE_FACTOR_RACE);
     let clean = |valve: f64| {
-        let mut p = CarParams::cup_hatchback();
+        let mut p = CarParams::peperina();
         p.brakes.rear_max = valve * rear;
         let stops = stab_set(&p, "", false);
         let n = stops.iter().filter(|(_, st)| st.locked_s[2] > 0.0 || st.locked_s[3] > 0.0).count();
@@ -1044,7 +1044,7 @@ fn cornering(p: &CarParams, name: &str) -> (f64, f64, f64) {
 #[test]
 fn steady_state_cornering_on_a_constant_radius() {
     let (k_r, roll_r, ay_r) = cornering(&ch::road_trim(), "road car");
-    let (k_c, roll_c, ay_c) = cornering(&CarParams::cup_hatchback(), "race car");
+    let (k_c, roll_c, ay_c) = cornering(&CarParams::peperina(), "race car");
     // No measured figures for this car. Road car (bands set before the first runs):
     // understeer 1-5 deg/g (front-drive cars of the time), roll 3.5-6.0 deg/g
     // (superminis of the time on their road springs, 4-6 usual, the model without bush
@@ -1139,7 +1139,7 @@ fn lift_run(mut car: Car, thr0: f64, steer: f64, brake: f64, follow: Option<&[(f
 /// lift-off's own effect from the understeering car's turning in as it slows.
 #[test]
 fn lift_off_near_the_limit() {
-    let (_, limit, _) = on_40m(&CarParams::cup_hatchback());
+    let (_, limit, _) = on_40m(&CarParams::peperina());
     println!("limit on the 40 m circle {limit:.3} g");
     // (Each lift-off with its reference in its own thread: the runs are independent.
     // `Car` is not `Clone`: the steady state is driven again for each run, deterministic,
@@ -1330,7 +1330,7 @@ fn steering_sign_and_turning_circle() {
 /// rigid body, spinning so every suspension coordinate moves (the twist beam both in heave
 /// and in roll).
 fn conservative(strut_mu: f64) -> Car {
-    let mut p = CarParams::cup_hatchback();
+    let mut p = CarParams::peperina();
     for co in [&mut p.front_coilover, &mut p.rear_coilover] {
         co.bump_damping = 0.0;
         co.rebound_damping = 0.0;

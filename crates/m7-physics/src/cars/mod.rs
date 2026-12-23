@@ -3,6 +3,6 @@
 pub mod scheggia;
 pub mod camoscio;
 pub mod piera;
-pub mod cup_hatchback;
+pub mod peperina;
 pub mod saloon;
 pub mod bus;

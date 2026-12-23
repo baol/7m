@@ -1053,23 +1053,23 @@ mod tests {
         println!("la Paciosa: the cabin alone {d_cabin:.2} m, over {q:?}");
         assert!(d_cabin < d - 1.5, "{d_cabin} against {d}, at {q:?}");
         // The cup hatchback, measured the same way.
-        use crate::cup_cabin as cup;
-        let off = cup::model_offset();
-        let (cvm, ccab) = (cup::CABIN.build)(
-            crate::vehicles::VehicleKind::CupHatchback,
+        use crate::peperina_cabin as peperina;
+        let off = peperina::model_offset();
+        let (cvm, ccab) = (peperina::CABIN.build)(
+            crate::vehicles::VehicleKind::Peperina,
             0,
             Vec3::new(off[0], off[1], 0.0),
         );
         let ccab = ccab.unwrap();
-        let (pod, cw) = (cup::pod(8000.0, 7000.0), cup::steering_wheel());
-        let (cc, _, cq) = cup::wheel_place();
+        let (pod, cw) = (peperina::pod(8000.0, 7000.0), peperina::steering_wheel());
+        let (cc, _, cq) = peperina::wheel_place();
         let call = [
             (&cvm.body, o.0, o.1),
             (&ccab, o.0, o.1),
             (&pod, o.0, o.1),
             (&cw, cc, cq),
         ];
-        let (dc, pc) = road_first_seen(cup::EYE_MODEL, &call);
+        let (dc, pc) = road_first_seen(peperina::EYE_MODEL, &call);
         println!("la Peperina: road first seen {dc:.2} m ahead of the eyes, over {pc:?}");
         assert!((3.0..9.0).contains(&dc), "{dc}");
     }

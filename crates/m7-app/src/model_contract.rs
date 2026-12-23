@@ -170,7 +170,7 @@ pub fn driven(kind: CarKind) -> Contract {
             "cabin_closed",
             "cabin_open",
         ],
-        CarKind::CupHatchback => &[
+        CarKind::Peperina => &[
             "steering_wheel",
             "needle_revs",
             "gear_lever",

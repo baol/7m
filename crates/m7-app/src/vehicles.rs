@@ -33,7 +33,7 @@ pub enum VehicleKind {
     Camoscio,
     /// Five-door front-drive supermini of about 2000 prepared for one-make club circuit
     /// racing: lowered on slicks, a bare cabin with a roll cage.
-    CupHatchback,
+    Peperina,
 }
 
 impl VehicleKind {
@@ -44,7 +44,7 @@ impl VehicleKind {
         VehicleKind::Hatchback,
         VehicleKind::SportSaloon,
         VehicleKind::Camoscio,
-        VehicleKind::CupHatchback,
+        VehicleKind::Peperina,
     ];
 
     pub fn name(self) -> &'static str {
@@ -55,7 +55,7 @@ impl VehicleKind {
             VehicleKind::Hatchback => "codamozza",
             VehicleKind::SportSaloon => "lepre",
             VehicleKind::Camoscio => "camoscio",
-            VehicleKind::CupHatchback => "peperina",
+            VehicleKind::Peperina => "peperina",
         }
     }
 
@@ -69,7 +69,7 @@ impl VehicleKind {
             VehicleKind::Van => Some(CarKind::Bus),
             VehicleKind::Saloon => Some(CarKind::Saloon),
             VehicleKind::Camoscio => Some(CarKind::Camoscio),
-            VehicleKind::CupHatchback => Some(CarKind::CupHatchback),
+            VehicleKind::Peperina => Some(CarKind::Peperina),
             VehicleKind::Hatchback | VehicleKind::SportSaloon => None,
         }
     }
@@ -225,7 +225,7 @@ pub fn spec(kind: VehicleKind) -> VehicleSpec {
         // (the database's are 3.823 m, 1.397 m and 1.434 / 1.378 m: the height is the
         // lowered race stance, 40 mm of lowering and about 30 mm of smaller wheel). 13-inch
         // racing slicks, close under the arches.
-        VehicleKind::CupHatchback => v(
+        VehicleKind::Peperina => v(
             3.828,
             1.634,
             1.320,
@@ -376,13 +376,13 @@ pub fn build_driven(kind: VehicleKind, colour: usize) -> VehicleMesh {
 }
 
 /// Where the cup hatchback prop's fixed steering wheel sits (its hub, model frame) and the
-/// radius it fills: the driven car takes it out (`build_driven_cup`) and turns a wheel of
-/// its own (`cup_cabin`). A copy of the prop's figures.
-pub const CUP_WHEEL_HUB: (Vec3, f32) = (Vec3::new(0.34, 0.88, -0.36), 0.18);
+/// radius it fills: the driven car takes it out (`build_driven_peperina`) and turns a wheel of
+/// its own (`peperina_cabin`). A copy of the prop's figures.
+pub const PEPERINA_WHEEL_HUB: (Vec3, f32) = (Vec3::new(0.34, 0.88, -0.36), 0.18);
 
 /// The cup hatchback's tailgate along the car (model frame x) [m]: the roof's end at its
 /// hinges and the foot of its window.
-const CUP_TAILGATE: (f32, f32) = (-1.63, -1.85);
+const PEPERINA_TAILGATE: (f32, f32) = (-1.63, -1.85);
 
 /// A rear wheel's house as the cabin sees it: the inner wall, the top and the two ends of
 /// a box about `centre` (`half` its half sizes, on the side `centre.z` is), facing the
@@ -411,20 +411,20 @@ pub(crate) fn wheel_house(b: &mut MeshBuilder, centre: Vec3, half: Vec3) {
 /// side from the window sill up to the glass's edge; a strip joins the tail's panel to
 /// the glass's foot, and the pillar's leaning front edge is set in with the panel behind
 /// it. The parked ones are untouched.
-pub fn build_driven_cup(colour: usize) -> (VehicleMesh, MeshBuilder) {
-    let mut vm = build_driven(VehicleKind::CupHatchback, colour);
-    let (_, main, _) = cup_livery(colour);
-    let floor = shade(CUP_CABIN, 0.7);
-    let (hub, r) = CUP_WHEEL_HUB;
+pub fn build_driven_peperina(colour: usize) -> (VehicleMesh, MeshBuilder) {
+    let mut vm = build_driven(VehicleKind::Peperina, colour);
+    let (_, main, _) = peperina_livery(colour);
+    let floor = shade(PEPERINA_CABIN, 0.7);
+    let (hub, r) = PEPERINA_WHEEL_HUB;
     let (mut body, mut cabin) = (MeshBuilder::new(), MeshBuilder::new());
     let b = &vm.body;
     // The tailgate's inside: the cabin's one panel wholly between the roof's end and the
     // window's foot (the sides' panels there reach down to the floor, the tail's stands at
     // the foot).
-    let (x_end, x_base) = CUP_TAILGATE;
+    let (x_end, x_base) = PEPERINA_TAILGATE;
     let tailgate = |t: usize| {
         let p = &b.pos[t..t + 3];
-        b.col[t] == CUP_CABIN
+        b.col[t] == PEPERINA_CABIN
             && p.iter().all(|p| p[0] < x_end + 1e-4 && p[0] > x_base - 1e-4 && p[1] > 0.5)
             && p.iter().any(|q| (q[0] - p[0][0]).abs() > 0.1)
     };
@@ -442,15 +442,15 @@ pub fn build_driven_cup(colour: usize) -> (VehicleMesh, MeshBuilder) {
     let frame = [x_end, x_base].map(|x| (widest(&panel, x), widest(&vm.glass.pos, x)));
     // The window sill each end (the top of the sides' panels there), and the rear door
     // window's end, where the pillar's leaning front edge stands on the skin itself.
-    let xe = spec(VehicleKind::CupHatchback).axle_x()[1];
+    let xe = spec(VehicleKind::Peperina).axle_x()[1];
     let sills = [x_end, x_base].map(|x| {
         let at = b.pos.iter().zip(&b.col).filter(|(p, c)| {
-            **c == CUP_CABIN && (p[0] - x).abs() < 1e-4 && p[2] > 0.5 && p[1] < 0.95
+            **c == PEPERINA_CABIN && (p[0] - x).abs() < 1e-4 && p[2] > 0.5 && p[1] < 0.95
         });
         at.max_by(|a, b| a.0[1].total_cmp(&b.0[1])).map(|(p, _)| Vec3::from(*p))
     });
     let leaning = |t: usize| {
-        b.col[t] == CUP_CABIN && b.pos[t..t + 3].iter().any(|p| (p[0] - xe - 0.22).abs() < 1e-4)
+        b.col[t] == PEPERINA_CABIN && b.pos[t..t + 3].iter().any(|p| (p[0] - xe - 0.22).abs() < 1e-4)
     };
     for t in (0..b.pos.len()).step_by(3) {
         if tailgate(t) {
@@ -467,10 +467,10 @@ pub fn build_driven_cup(colour: usize) -> (VehicleMesh, MeshBuilder) {
         let high = b.pos[t..t + 3].iter().all(|p| p[1] > 1.12);
         let repaint = match c {
             _ if !same => None,
-            x if x == CUP_CABIN && high => Some(CUP_LINING),
-            x if x == CUP_CABIN => Some(shade(main, 0.92)),
+            x if x == PEPERINA_CABIN && high => Some(PEPERINA_LINING),
+            x if x == PEPERINA_CABIN => Some(shade(main, 0.92)),
             x if x == floor => Some(shade(main, 0.7)),
-            x if x == CUP_CAGE => Some(x),
+            x if x == PEPERINA_CAGE => Some(x),
             _ => None,
         };
         let to = if repaint.is_some() { &mut cabin } else { &mut body };
@@ -575,7 +575,7 @@ fn fill(vm: &mut VehicleMesh, kind: VehicleKind, colour: usize) {
         VehicleKind::Hatchback => hatchback(vm, paint, colour),
         VehicleKind::SportSaloon => sport_saloon(vm, paint),
         VehicleKind::Camoscio => camoscio(vm, paint, colour),
-        VehicleKind::CupHatchback => cup_hatchback(vm, colour),
+        VehicleKind::Peperina => peperina(vm, colour),
     }
 }
 
@@ -585,7 +585,7 @@ pub(crate) fn budget(kind: VehicleKind) -> usize {
     match kind {
         VehicleKind::Piera => 3000,
         // (1500 for the body and its bare cabin, and the spoked wheels)
-        VehicleKind::CupHatchback => {
+        VehicleKind::Peperina => {
             1500 + 4 * wheel_part(kind, PALETTE[0].1, 1.0).pos.len() / 3
         }
         _ => 1500,
@@ -611,7 +611,7 @@ pub(crate) fn size_faults(
     let mut size = hi - lo;
     let mirrors = match kind {
         VehicleKind::Camoscio => Some(0.9),
-        VehicleKind::CupHatchback => Some(0.84),
+        VehicleKind::Peperina => Some(0.84),
         _ => None,
     };
     if let Some(below) = mirrors.filter(|_| mirrors_in_body) {
@@ -740,7 +740,7 @@ struct ShowSpec {
 }
 
 /// `KIND[,COLOUR]` with KIND `piera`, `van`, `saloon`, `hatchback`, `sport_saloon`,
-/// `camoscio` or `cup_hatchback` and COLOUR a palette index or name (a third field,
+/// `camoscio` or `peperina` and COLOUR a palette index or name (a third field,
 /// `body`, is `install_show`'s).
 pub fn parse_show(spec: &str) -> Result<(VehicleKind, usize), String> {
     let mut it = spec.split(',');
@@ -4052,7 +4052,7 @@ fn wheel_style(kind: VehicleKind, paint: [f32; 4]) -> (f32, [f32; 4]) {
         // Small plain steel wheels in tall off-road tyres.
         VehicleKind::Camoscio => (0.150, [0.66, 0.67, 0.68, 1.0]),
         // White 13-inch racing wheels (the rim's lip).
-        VehicleKind::CupHatchback => (0.195, CUP_WHITE),
+        VehicleKind::Peperina => (0.195, PEPERINA_WHITE),
     }
 }
 
@@ -4109,7 +4109,7 @@ fn wheel_part_faces(kind: VehicleKind, paint: [f32; 4], side: f32, inner: bool) 
         );
         return b;
     }
-    if kind == VehicleKind::CupHatchback {
+    if kind == VehicleKind::Peperina {
         // (closed on its inner face in both)
         slick_wheel(&mut b, side, sp.axle_height(), sp.tyre_section, r_rim, rim);
         return b;
@@ -5898,30 +5898,30 @@ fn sport_saloon(vm: &mut VehicleMesh, paint: [f32; 4]) {
 // pillars, the lamps and the bumpers.
 
 /// The cup hatchback's bare cabin (floor, inner panels) and its roll cage.
-const CUP_CABIN: [f32; 4] = [0.30, 0.31, 0.33, 1.0];
+const PEPERINA_CABIN: [f32; 4] = [0.30, 0.31, 0.33, 1.0];
 /// The driven cup hatchback's headlining: the roof's inside left in pale grey primer.
-const CUP_LINING: [f32; 4] = [0.78, 0.78, 0.76, 1.0];
-const CUP_CAGE: [f32; 4] = [0.86, 0.87, 0.86, 1.0];
+const PEPERINA_LINING: [f32; 4] = [0.78, 0.78, 0.76, 1.0];
+const PEPERINA_CAGE: [f32; 4] = [0.86, 0.87, 0.86, 1.0];
 /// The white of its liveries, number panels and wheels.
-const CUP_WHITE: [f32; 4] = [0.93, 0.93, 0.91, 1.0];
+const PEPERINA_WHITE: [f32; 4] = [0.93, 0.93, 0.91, 1.0];
 /// Its clear headlamp lenses' outer, amber-tinted ends.
-const CUP_AMBER_LENS: [f32; 4] = [0.90, 0.74, 0.40, 1.0];
+const PEPERINA_AMBER_LENS: [f32; 4] = [0.90, 0.74, 0.40, 1.0];
 /// Its clear headlamp lenses.
-const CUP_LENS: [f32; 4] = [0.58, 0.66, 0.75, 1.0];
+const PEPERINA_LENS: [f32; 4] = [0.58, 0.66, 0.75, 1.0];
 
 /// The cup hatchback's two-tone livery by palette colour index: (whether the front of the
 /// car wears the first tone and the rear the second, or the other way round; the first
 /// tone, which carries the white number panels; the second). White with the palette
 /// colour, split on a diagonal across the doors; the pale paints go with anthracite
 /// instead, which then carries the panels.
-pub fn cup_livery(colour: usize) -> (bool, [f32; 4], [f32; 4]) {
+pub fn peperina_livery(colour: usize) -> (bool, [f32; 4], [f32; 4]) {
     let c = colour % PALETTE.len();
     let paint = PALETTE[c].1;
     let pale = paint[0] + paint[1] + paint[2] > 2.2;
     let (first, second) = if pale {
         (PALETTE[13].1, paint)
     } else {
-        (paint, CUP_WHITE)
+        (paint, PEPERINA_WHITE)
     };
     (c % 2 == 0, first, second)
 }
@@ -6055,9 +6055,9 @@ fn rub_strip(b: &mut MeshBuilder, pts: &[Vec3], centre: Vec3, half: f32, lift: f
 /// index (`peperina_livery`): two tones split on a diagonal across the doors with a parallel
 /// stripe, plain white number panels on the doors and a plain white roundel on the bonnet
 /// or the roof.
-fn cup_hatchback(vm: &mut VehicleMesh, colour: usize) {
-    let (front, first, second) = cup_livery(colour);
-    let kind = VehicleKind::CupHatchback;
+fn peperina(vm: &mut VehicleMesh, colour: usize) {
+    let (front, first, second) = peperina_livery(colour);
+    let kind = VehicleKind::Peperina;
     let sp = spec(kind);
     let ([xf, xr], rw) = (sp.axle_x(), sp.axle_height());
     let ra = 0.265;
@@ -6086,7 +6086,7 @@ fn cup_hatchback(vm: &mut VehicleMesh, colour: usize) {
     let (x_bonnet, x_foot, x_header, x_peak, x_c) = (0.95, 0.72, 0.20, -0.21, -0.93);
     // The rear door window's end (over the axle), the roof's end at the tailgate's
     // hinges and that window's base.
-    let (xe, (x_end, x_base)) = (xr, CUP_TAILGATE);
+    let (xe, (x_end, x_base)) = (xr, PEPERINA_TAILGATE);
     // The lamps' clear and amber lengths of the nose.
     let (x_lens, x_amber, x_wing) = (xn - 0.030, xn - 0.150, xn - 0.200);
     let body = Body {
@@ -6136,10 +6136,10 @@ fn cup_hatchback(vm: &mut VehicleMesh, colour: usize) {
         Band::Top if in_any(x, &[rear_window]) => Fill::Glass,
         // (the lamps: the nose's flanks under the bonnet's edge, round into the wings)
         Band::Upper | Band::Green | Band::Edge if in_any(x, &[(x_lens, x_amber)]) => {
-            Fill::Paint(CUP_LENS)
+            Fill::Paint(PEPERINA_LENS)
         }
         Band::Upper | Band::Green | Band::Edge if in_any(x, &[(x_amber, x_wing)]) => {
-            Fill::Paint(CUP_AMBER_LENS)
+            Fill::Paint(PEPERINA_AMBER_LENS)
         }
         // (the screen pillars in the roof's tone)
         Band::Edge | Band::Rim if in_any(x, &[screen]) => Fill::Paint(tone(x_header - 0.01)),
@@ -6178,7 +6178,7 @@ fn cup_hatchback(vm: &mut VehicleMesh, colour: usize) {
     let floor = 0.21;
 
     // ---- The bare cabin: the panels' inner faces, seen through the open windows. ----
-    b.colour = CUP_CABIN;
+    b.colour = PEPERINA_CABIN;
     for s in [-1.0f32, 1.0] {
         let far = Vec3::new(0.0, 0.9, s * 5.0);
         // The screen pillar, the corner ahead of the door window and the B pillar.
@@ -6226,7 +6226,7 @@ fn cup_hatchback(vm: &mut VehicleMesh, colour: usize) {
         b.tri(g[0], g[1], g[2], Some(far));
         b.colour = tone(xe);
         b.tri(g[0], g[1], g[2], Some(Vec3::new(g[0].x, g[0].y, 0.0)));
-        b.colour = CUP_CABIN;
+        b.colour = PEPERINA_CABIN;
     }
     // The headlining (under the roof rails), the tailgate's inside, the floor, the
     // bulkhead under the dashboard.
@@ -6265,7 +6265,7 @@ fn cup_hatchback(vm: &mut VehicleMesh, colour: usize) {
         Vec3::new(x_wall, 0.78, -zw),
         Some(Vec3::X * 5.0),
     );
-    b.colour = shade(CUP_CABIN, 0.7);
+    b.colour = shade(PEPERINA_CABIN, 0.7);
     b.quad(
         Vec3::new(x_wall, floor, -zw),
         Vec3::new(x_wall, floor, zw),
@@ -6307,7 +6307,7 @@ fn cup_hatchback(vm: &mut VehicleMesh, colour: usize) {
     // The roll cage: the main hoop behind the seat with its diagonal, a bar along each
     // roof rail and down each screen pillar to the floor, a bar across the header, a door
     // bar each side and the stays back to the rear arches.
-    b.colour = CUP_CAGE;
+    b.colour = PEPERINA_CAGE;
     let tube = 0.019;
     let x_hoop = -0.33;
     let foot = |s: f32| Vec3::new(x_hoop, floor, s * 0.70);
@@ -6407,7 +6407,7 @@ fn cup_hatchback(vm: &mut VehicleMesh, colour: usize) {
         );
 
         // Door cuts, recessed black handles, the black strip along the side, the mirror.
-        b.colour = shade(CUP_CABIN, 0.6);
+        b.colour = shade(PEPERINA_CABIN, 0.6);
         for x in [0.74, -0.17] {
             let pts: Vec<Vec3> = [y_sill, y_crease, y_sill_line(x)]
                 .iter()
@@ -6682,7 +6682,7 @@ mod tests {
         );
         assert_eq!(
             parse_show("peperina,sea_blue").unwrap(),
-            (VehicleKind::CupHatchback, 5)
+            (VehicleKind::Peperina, 5)
         );
         assert!(parse_show("bus").is_err());
         assert!(parse_show("berta,plaid").is_err());
@@ -6722,7 +6722,7 @@ mod tests {
                 VehicleKind::Hatchback => 2.16,
                 VehicleKind::SportSaloon => 2.45,
                 VehicleKind::Camoscio => 2.17,
-                VehicleKind::CupHatchback => 2.446,
+                VehicleKind::Peperina => 2.446,
             };
             assert!(
                 (xf - xr - want).abs() < 1e-4,
@@ -6752,7 +6752,7 @@ mod tests {
             VehicleKind::Camoscio => {
                 (2.17, [1.254, 1.258], 0.56, 0.145, [0.64, 0.62], 0.18)
             }
-            VehicleKind::CupHatchback => {
+            VehicleKind::Peperina => {
                 (2.446, [1.429, 1.384], 0.50, 0.185, [0.77, 0.612], 0.17)
             }
         }
@@ -7208,7 +7208,7 @@ mod tests {
     /// straight behind) and lines the frame beside it, each side, facing in. Nothing else
     /// of the cabin is lost.
     #[test]
-    fn the_driven_cup_hatchback_sees_out_of_its_tailgate() {
+    fn the_driven_peperina_sees_out_of_its_tailgate() {
         // Where a ray from `o` along `d` first meets a triangle seen from its front.
         let first = |m: &MeshBuilder, o: Vec3, d: Vec3| -> Option<f32> {
             (0..m.pos.len())
@@ -7234,11 +7234,11 @@ mod tests {
         };
         // (the driver's eyes turned to look back, about; the window's middle; its frame)
         let eye = Vec3::new(-0.30, 1.08, -0.25);
-        let (x_end, x_base) = CUP_TAILGATE;
+        let (x_end, x_base) = PEPERINA_TAILGATE;
         let window = Vec3::new(0.5 * (x_end + x_base), 1.10, 0.0);
         for colour in 0..PALETTE.len().min(4) {
-            let prop = build_driven(VehicleKind::CupHatchback, colour);
-            let (vm, cabin) = build_driven_cup(colour);
+            let prop = build_driven(VehicleKind::Peperina, colour);
+            let (vm, cabin) = build_driven_peperina(colour);
             let d = (window - eye).normalize();
             let shut = first(&prop.body, eye, d).expect("the prop's panel");
             assert!(shut < (window - eye).length(), "colour {colour}: {shut}");
@@ -7272,7 +7272,7 @@ mod tests {
     /// body then glass) hashes as it did then, bit for bit (FNV-1a, as `vehicle_dump`
     /// writes them).
     #[test]
-    fn cup_hatchback_is_unchanged() {
+    fn peperina_is_unchanged() {
         let was: [(usize, u64); 16] = [
             (1858, 0x5ebcc04ea44e8efb),
             (1858, 0xd5932a767efb9deb),
@@ -7292,7 +7292,7 @@ mod tests {
             (1858, 0xe0fc8ccb6f433ea8),
         ];
         for (colour, (triangles, hash)) in was.into_iter().enumerate() {
-            let vm = build(VehicleKind::CupHatchback, colour);
+            let vm = build(VehicleKind::Peperina, colour);
             let mut h = 0xcbf29ce484222325u64;
             for m in [&vm.body, &vm.glass] {
                 for (p, (n, c)) in m.pos.iter().zip(m.nor.iter().zip(m.col.iter())) {

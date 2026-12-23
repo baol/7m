@@ -1215,7 +1215,7 @@ mod tests {
         ]);
         assert_eq!(items, want);
         // A car with two engines: the engine row after the traction aid.
-        let items = menu_items(CarKind::CupHatchback, |_| true, false);
+        let items = menu_items(CarKind::Peperina, |_| true, false);
         let aid = items
             .iter()
             .position(|i| *i == MenuItem::TractionAid)
@@ -1280,7 +1280,7 @@ mod tests {
     #[test]
     fn engine_row_swaps_and_stays() {
         let mut sim = Sim::new();
-        sim.set_car(0, CarKind::CupHatchback);
+        sim.set_car(0, CarKind::Peperina);
         assert_eq!(engine_label(&sim), "1.6 cup / 130 bhp");
         assert_eq!(
             activate(MenuItem::Engine, &mut sim, false, None),
@@ -1621,7 +1621,7 @@ mod tests {
             (t.x + 60.0).hypot(t.z - 12.0)
         };
         assert!(at(&sim) < 0.3, "{}", at(&sim));
-        for kind in [CarKind::Piera, CarKind::CupHatchback, CarKind::Scheggia] {
+        for kind in [CarKind::Piera, CarKind::Peperina, CarKind::Scheggia] {
             sim.teleport(0, [10.0, -20.0], 0.0);
             activate(MenuItem::Car(kind), &mut sim, false, None).unwrap();
             assert_eq!(sim.cars[0].kind, kind);

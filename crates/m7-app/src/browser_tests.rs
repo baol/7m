@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 const NEVER_REACHED: &[(&str, &str, &str)] = &[
     ("m7-app/cars/bus/selftest.rs", "cases", SELFTEST),
     ("m7-app/cars/piera/selftest.rs", "cases", SELFTEST),
-    ("m7-app/cars/cup_hatchback/selftest.rs", "cases", SELFTEST),
+    ("m7-app/cars/peperina/selftest.rs", "cases", SELFTEST),
     ("m7-app/cars/camoscio/selftest.rs", "cases", SELFTEST),
     ("m7-app/cars/saloon/selftest.rs", "cases", SELFTEST),
     ("m7-app/selftest.rs", "run", SELFTEST),

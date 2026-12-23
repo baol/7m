@@ -1405,7 +1405,7 @@ mod tests {
         ("il Camoscio, lever out", CarKind::Camoscio, false),
         ("il Camoscio, lever in", CarKind::Camoscio, true),
         ("la Piera", CarKind::Piera, false),
-        ("la Peperina", CarKind::CupHatchback, false),
+        ("la Peperina", CarKind::Peperina, false),
         ("paciosa", CarKind::Saloon, false),
         ("bus", CarKind::Bus, false),
     ];

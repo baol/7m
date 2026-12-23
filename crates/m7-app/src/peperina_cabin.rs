@@ -1,9 +1,9 @@
-//! The cup hatchback's cockpit, the parts the prop's bare cabin (`vehicles::cup_hatchback`)
+//! The cup hatchback's cockpit, the parts the prop's bare cabin (`vehicles::peperina`)
 //! does not have or cannot move: a small deep-dish race wheel that turns with the steering,
 //! an instrument pod on the dashboard in front of the driver with one large rev counter
 //! whose needle follows the engine and a row of shift lights over it, and a tall gear
 //! lever on the tunnel that goes where the gearbox is. The floor, the door inners, the
-//! seat, the dashboard and the cage are the prop's (`vehicles::build_driven_cup` takes them
+//! seat, the dashboard and the cage are the prop's (`vehicles::build_driven_peperina` takes them
 //! out of the body into a cabin part painted in the livery's main colour).
 //!
 //! All in the model's frame (ground, footprint centre; X forward, Y up, Z right). The
@@ -76,7 +76,7 @@ fn frame(axis: Vec3, up: Vec3) -> Quat {
 
 /// The steering wheel's place: the centre of its rim, the column's axis (towards the
 /// driver: back and up) and the wheel's frame at rest (X along the axis, +Y up the rim).
-/// Lower than the prop's fixed wheel (`vehicles::CUP_WHEEL_HUB`) and a little nearer the
+/// Lower than the prop's fixed wheel (`vehicles::PEPERINA_WHEEL_HUB`) and a little nearer the
 /// driver: a race seat's wheel sits low, the rim's top (0.96 m) under the sight line from
 /// the eyes over the scuttle to the road (12 deg down), so the road shows over it and the
 /// rev counter through its upper half.
@@ -326,7 +326,7 @@ use crate::car_view::{
 pub const CABIN: Cabin = Cabin {
     build: |_, colour, offset| {
         set_model_offset([offset.x, offset.y]);
-        let (vm, cabin) = crate::vehicles::build_driven_cup(colour);
+        let (vm, cabin) = crate::vehicles::build_driven_peperina(colour);
         (vm, Some(cabin))
     },
     wheel_place,

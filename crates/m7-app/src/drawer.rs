@@ -2525,7 +2525,7 @@ mod tests {
     fn an_outside_change_flashes_only_the_driven_cars_rows() {
         let pressure = |i: usize| tuning::is_pressure(&tuning::all()[i]);
         // On the cup hatchback: its own front pressure, never the city car's of that name.
-        let kind = CarKind::CupHatchback;
+        let kind = CarKind::Peperina;
         let flashed = flashed_after(kind, ("tyre.front.pressure", 1.2));
         let p = kind.params();
         let own: Vec<usize> = tuning::for_car(kind, &p).map(|(i, _)| i).collect();

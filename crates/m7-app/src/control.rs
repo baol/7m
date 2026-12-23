@@ -1386,21 +1386,21 @@ mod tests {
     /// control channel (a setup loaded or reset, `set_engine`, `set_tyres`) moves the
     /// options the next choice of the car and `car.json` take, and marks them for saving.
     #[test]
-    fn cup_options_follow_setups_and_the_control_channel() {
-        use m7_physics::cars::cup_hatchback::TyreSet as CupTyres;
-        let dir = tmpdir("cup-options");
+    fn peperina_options_follow_setups_and_the_control_channel() {
+        use m7_physics::cars::peperina::TyreSet as PeperinaTyres;
+        let dir = tmpdir("peperina-options");
         let mut s = sim();
         // (The options' tyres and engine as the sim holds them, and the change mark.)
-        let cup = CarKind::CupHatchback;
+        let peperina = CarKind::Peperina;
         let held = |s: &Sim| {
-            let v = crate::cars::options::now(cup, &s.cars[0]);
-            let at = |r| v[crate::cars::options::find(cup, r).unwrap()];
-            (CupTyres::ALL[at(crate::cars::options::Role::Tyres)], cup.engines()[at(crate::cars::options::Role::Engine)].0)
+            let v = crate::cars::options::now(peperina, &s.cars[0]);
+            let at = |r| v[crate::cars::options::find(peperina, r).unwrap()];
+            (PeperinaTyres::ALL[at(crate::cars::options::Role::Tyres)], peperina.engines()[at(crate::cars::options::Role::Engine)].0)
         };
-        s.set_car(0, CarKind::CupHatchback);
+        s.set_car(0, CarKind::Peperina);
         assert_eq!(
-            (held(&s).0, held(&s).1, s.cars[0].kept.changed(cup)),
-            (CupTyres::Slick, "1.6c", false)
+            (held(&s).0, held(&s).1, s.cars[0].kept.changed(peperina)),
+            (PeperinaTyres::Slick, "1.6c", false)
         );
         // A setup on road tyres with the free intake, saved; then the car reset to its
         // default setup with the cup engine (`reset_setup` keeps the tyres fitted) and
@@ -1414,42 +1414,42 @@ mod tests {
             assert_eq!(v["ok"], true, "{v}");
         }
         assert_eq!(
-            (held(&s).0, held(&s).1, s.cars[0].kept.changed(cup)),
-            (CupTyres::Road, "1.6f", true)
+            (held(&s).0, held(&s).1, s.cars[0].kept.changed(peperina)),
+            (PeperinaTyres::Road, "1.6f", true)
         );
         crate::cars::options::clear_changed(&mut s.cars[0]);
         let v = call(&mut s, &dir, json!({"cmd": "reset_setup", "engine": "1.6c"}));
         assert_eq!(v["ok"], true, "{v}");
         assert_eq!(
-            tuning::tyres_of(cup, s.cars[0].car.params()).map(|t| t.key()),
+            tuning::tyres_of(peperina, s.cars[0].car.params()).map(|t| t.key()),
             Some("road")
         );
         assert_eq!(
-            (held(&s).0, held(&s).1, s.cars[0].kept.changed(cup)),
-            (CupTyres::Road, "1.6c", true)
+            (held(&s).0, held(&s).1, s.cars[0].kept.changed(peperina)),
+            (PeperinaTyres::Road, "1.6c", true)
         );
         let v = call(&mut s, &dir, json!({"cmd": "set_tyres", "tyres": "slick"}));
         assert_eq!(v["ok"], true, "{v}");
-        assert_eq!(held(&s), (CupTyres::Slick, "1.6c"));
+        assert_eq!(held(&s), (PeperinaTyres::Slick, "1.6c"));
         crate::cars::options::clear_changed(&mut s.cars[0]);
         // Loading the setup fits its tyres and engine, and the options follow.
         let v = call(&mut s, &dir, json!({"cmd": "load_setup", "name": "wet_free"}));
         assert_eq!(v["ok"], true, "{v}");
         assert_eq!(
-            tuning::tyres_of(cup, s.cars[0].car.params()).map(|t| t.key()),
+            tuning::tyres_of(peperina, s.cars[0].car.params()).map(|t| t.key()),
             Some("road")
         );
         assert_eq!(s.cars[0].car.params().engine.id, "1.6f");
         assert_eq!(
-            (held(&s).0, held(&s).1, s.cars[0].kept.changed(cup)),
-            (CupTyres::Road, "1.6f", true)
+            (held(&s).0, held(&s).1, s.cars[0].kept.changed(peperina)),
+            (PeperinaTyres::Road, "1.6f", true)
         );
-        assert_eq!(crate::cars::cup_options_now(&s).engine, "1.6f");
+        assert_eq!(crate::cars::peperina_options_now(&s).engine, "1.6f");
         // Away and back: the car comes back as it was left.
         s.set_car(0, CarKind::Scheggia);
-        s.set_car(0, CarKind::CupHatchback);
+        s.set_car(0, CarKind::Peperina);
         assert_eq!(
-            tuning::tyres_of(cup, s.cars[0].car.params()).map(|t| t.key()),
+            tuning::tyres_of(peperina, s.cars[0].car.params()).map(|t| t.key()),
             Some("road")
         );
         assert_eq!(s.cars[0].car.params().engine.id, "1.6f");

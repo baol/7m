@@ -214,11 +214,11 @@ the car does not spin; trail braking into the same circle from 60 km/h does not 
 either (sideslip at most 2.6 degrees). No period handling figures were found; these are
 the model's, not validated.
 
-## Vehicle data (la Peperina: `crates/m7-physics/src/cars/cup_hatchback.rs`)
+## Vehicle data (la Peperina: `crates/m7-physics/src/cars/peperina.rs`)
 
 A five-door front-drive supermini of about 2000 (the South American market's version with
 the 1.6 litre eight-valve single-cam four), prepared for one-make club circuit racing:
-`CarParams::cup_hatchback()` is the race car, `cup_hatchback::road_trim()` the road car as
+`CarParams::peperina()` is the race car, `peperina::road_trim()` the road car as
 sold (used by the tests against published road-car figures). The module header lists the
 base car's figures with the kind of source (specification database, launch article,
 gearbox ratio guide, forum, derived, estimate, assumed) and states the race preparation as
@@ -1509,7 +1509,7 @@ change, cancelling by the lever, the time limit), both tyre sets' curves and loa
 sensitivity, the step cost against the other cars and abusive driving. The unit test
 `driveline_reaction_torques_close` includes it (transaxle on the body, crank along +X).
 
-`tests/cup_hatchback.rs` checks la Peperina in both trims: rest state (mass against
+`tests/peperina.rs` checks la Peperina in both trims: rest state (mass against
 the kerb mass, distribution, corner loads, ride height, clearance, ride frequencies,
 torsional stiffness), the mass items against independent bands with the race
 preparation printed item by item, both engines (the road one against its published power
@@ -5106,7 +5106,7 @@ does in the bakes for scene pack 6, which a test counts.)
   (`camoscio`) shares il Camoscio's loft (`hatch_loft`, `hatch_face_lamps`) and was
   fitted by measurement to a four-view drawing of the later series (wheelbase and tracks
   from the earlier series' dimension sheet): 2.17 m wheelbase, 1.254 / 1.258 m tracks,
-  145/80 R13 tyres, 0.18 m under the body. La Peperina (`cup_hatchback`) is a
+  145/80 R13 tyres, 0.18 m under the body. La Peperina (`peperina`) is a
   five-door supermini of about 2000 in club racing trim, on the road car's published
   width and wheelbase (1.634 m, 2.446 m) and, for the rest, measured from one
   three-quarter view whose camera was recovered from the two near wheels. Its length,

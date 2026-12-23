@@ -286,7 +286,7 @@ pub(crate) struct GearLeverVis {
     /// The lever's frame in neutral.
     pub(crate) base: Quat,
     pub(crate) lean: Vec2,
-    /// Where the gate puts it in a gear (`piera_cabin::lever_lean`, `cup_cabin::lever_lean`).
+    /// Where the gate puts it in a gear (`piera_cabin::lever_lean`, `peperina_cabin::lever_lean`).
     pub(crate) gate: fn(i32) -> (f32, f32),
 }
 
@@ -301,7 +301,7 @@ pub(crate) struct RevNeedle {
     pub(crate) max: f32,
 }
 
-/// One of the cup hatchback's shift lights, lit from `rpm` (`cup_cabin::shift_lamp_rpm`).
+/// One of the cup hatchback's shift lights, lit from `rpm` (`peperina_cabin::shift_lamp_rpm`).
 #[derive(Component)]
 pub(crate) struct ShiftLamp {
     pub(crate) rpm: f32,
@@ -1308,7 +1308,7 @@ pub struct CabinParts<'a> {
 
 /// The hatchback 4x4's cabin: its shell's inside and a period two-spoke steering wheel
 /// (`cars::CarDef::body`; the other cars' cabins are in their own modules, `piera_cabin`,
-/// `cup_cabin`).
+/// `peperina_cabin`).
 pub const CAMOSCIO_CABIN: Cabin = Cabin {
     build: |kind, colour, _| (crate::vehicles::build_driven(kind, colour), None),
     wheel_place: steering_wheel_place,
@@ -2067,7 +2067,7 @@ fn needle_transform(n: &SpeedoNeedle, kmh: f32) -> Transform {
 
 /// The rev counter's needle at `rpm`: clockwise as the driver sees it.
 fn rev_transform(n: &RevNeedle, rpm: f32) -> Transform {
-    let ang = crate::cup_cabin::rev_angle(rpm, n.max);
+    let ang = crate::peperina_cabin::rev_angle(rpm, n.max);
     Transform::from_translation(n.centre).with_rotation(Quat::from_axis_angle(n.axis, -ang) * n.base)
 }
 
@@ -2207,7 +2207,7 @@ mod tests {
         // (the car, its body and glass, its cabin, the eyes in the model's frame)
         let camoscio = vehicles::build_driven(VehicleKind::Camoscio, 0);
         let (piera, _) = vehicles::build_driven_piera(0);
-        let (cup, cup_cab) = vehicles::build_driven_cup(0);
+        let (peperina, peperina_cab) = vehicles::build_driven_peperina(0);
         let saloon = vehicles::build_driven_saloon(0);
         let cars = [
             (
@@ -2223,10 +2223,10 @@ mod tests {
                 crate::piera_cabin::EYE,
             ),
             (
-                CarKind::CupHatchback,
-                &cup,
-                cup_cab,
-                crate::cup_cabin::EYE_MODEL,
+                CarKind::Peperina,
+                &peperina,
+                peperina_cab,
+                crate::peperina_cabin::EYE_MODEL,
             ),
             (
                 CarKind::Saloon,
@@ -2314,11 +2314,11 @@ mod tests {
         // alone was 495, the city car's shelf 1240).
         let ceiling = |kind: CarKind, e: f32| match (kind, e == 1.0) {
             (CarKind::Camoscio, true) => 2,
-            (CarKind::CupHatchback, true) => 16,
+            (CarKind::Peperina, true) => 16,
             (CarKind::Saloon, true) => 28,
             (CarKind::Piera, true) => 138,
             (CarKind::Camoscio, false) => 70,
-            (CarKind::CupHatchback, false) => 36,
+            (CarKind::Peperina, false) => 36,
             (CarKind::Saloon, false) => 90,
             _ => 245,
         };
@@ -2740,14 +2740,14 @@ mod tests {
     /// physics' poses, the inside rear one too as it goes light in the turn (drawn where
     /// the physics has it: off the road if the physics lifts it, which at this car's roll
     /// stiffness is a few millimetres at most, not put back on the road); its body on the
-    /// chassis, the cabin's eye where `cup_cabin::eye` says (in the body, where the body
+    /// chassis, the cabin's eye where `peperina_cabin::eye` says (in the body, where the body
     /// is); the deep-dish wheel turns with the steering (lock to lock what the rack gives), the rev counter's needle shows the
     /// engine speed and the shift lights come on from the bottom near the limiter.
     #[test]
-    fn cup_camoscio_drawn_where_physics_says() {
-        use crate::cup_cabin as cc;
+    fn peperina_drawn_where_physics_says() {
+        use crate::peperina_cabin as cc;
         let _lock = crate::cars::SUNROOF_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        let mut app = app(CarKind::CupHatchback);
+        let mut app = app(CarKind::Peperina);
         let count = |app: &mut App| {
             let w = app.world_mut();
             let mut q = w.query_filtered::<(), With<WheelVis>>();
@@ -2771,7 +2771,7 @@ mod tests {
             let sim = &w.resource::<SimRes>().0;
             let pose = sim.cars[0].car.chassis_pose();
             let phys = (0..4).map(|i| p3(&pose.inverse_transform_point(&Point3::from(sim.cars[0].car.wheel_pose(i).translation.vector)))).sum::<Vec3>() / 4.0;
-            let model = crate::vehicles::spec(crate::vehicles::VehicleKind::CupHatchback).wheel_centres().iter().sum::<Vec3>() / 4.0;
+            let model = crate::vehicles::spec(crate::vehicles::VehicleKind::Peperina).wheel_centres().iter().sum::<Vec3>() / 4.0;
             let want = phys - model;
             let o = cc::model_offset();
             assert!((off.x - o[0]).abs() < 1e-5 && (off.y - o[1]).abs() < 1e-5 && off.z == 0.0, "{off:?} {o:?}");
@@ -2860,8 +2860,8 @@ mod tests {
         assert!(max_rpm > 6000.0 && lamps_lit > 0, "{max_rpm} rpm, lamps lit {lamps_lit} times");
         // The wheel turned as far as half the steering gives: a quarter of its turn lock
         // to lock (3 turns, the rack's travel over its ratio).
-        let p = CarKind::CupHatchback.params();
-        let half = 0.25 * CarKind::CupHatchback.wheel_turn_deg(&p).to_radians() as f32;
+        let p = CarKind::Peperina.params();
+        let half = 0.25 * CarKind::Peperina.wheel_turn_deg(&p).to_radians() as f32;
         assert!((turned - half).abs() < 0.05 * half, "wheel turned {turned} rad, want {half}");
         // (Not required: the physics may keep the inside rear on the road.)
         println!("inside rear drawn off the ground in {lifted} frames, up to {:.1} mm", lift_max * 1000.0);
@@ -3199,17 +3199,17 @@ mod tests {
 
     /// What the player sees of the cup hatchback's body roll and pitch, next to the
     /// physics': the car as `--car peperina` builds it (the same parameters as
-    /// `CarParams::cup_hatchback()`, on slicks), steady on the lot's 16 m circle at 0.9 to
+    /// `CarParams::peperina()`, on slicks), steady on the lot's 16 m circle at 0.9 to
     /// 1.2 g with the steering in directly, on the steering keys at speed, and in a stop
     /// from 100 km/h. The drawn body is the chassis (no roll added or doubled); the
     /// numbers are printed (`--nocapture`) for the report.
     #[test]
-    fn cup_hatchback_roll_as_drawn() {
-        let mut app = app(CarKind::CupHatchback);
+    fn peperina_roll_as_drawn() {
+        let mut app = app(CarKind::Peperina);
         {
             let sim = &app.world().resource::<SimRes>().0;
             let built = format!("{:?}", sim.cars[0].car.params());
-            let p = m7_physics::CarParams::cup_hatchback();
+            let p = m7_physics::CarParams::peperina();
             assert_eq!(built, format!("{p:?}"), "the app's Peperina is the physics crate's");
             assert_eq!(crate::tuning::tyres_of(sim.cars[0].kind, sim.cars[0].car.params()).map(|t| t.key()), Some("slick"));
         }

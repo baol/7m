@@ -6,7 +6,7 @@
 //! and dampers); ventilated front discs, rear drums, power-assisted rack.
 //!
 //! Two trims are built from the same data (`Trim`): the road car as sold (for checks
-//! against road tests) and the race car (the default, `CarParams::cup_hatchback()`).
+//! against road tests) and the race car (the default, `CarParams::peperina()`).
 //!
 //! # The base car: measurements and where they come from
 //!
