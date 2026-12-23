@@ -421,7 +421,7 @@ pub(crate) struct CarAssets {
     strain: Vec<f64>,
     applied_mode: Option<BodyMode>,
     /// The car drawn (`SimCar::car_gen`).
-    car_gen: u32,
+    pub(crate) car_gen: u32,
     /// The roadster's link rods have their own sizes by index; other cars' are all alike.
     roadster: bool,
     /// How the glass material is tinted in each body mode (the model's own,
