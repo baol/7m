@@ -55,3 +55,25 @@ pub static DEF: CarDef = CarDef {
     // (The self-test's own lines are the roadster's.)
     selftest: None,
 };
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The keys' and the stick's limits are calibrated on this car's full lock with its
+    /// default rack: the shaping's constant is the physics' own figure.
+    #[test]
+    fn the_shaping_is_calibrated_on_this_cars_full_lock() {
+        use crate::controls::shaping::keyboard::BASE_LOCK_DEG;
+        let lock = m7_physics::Car::new(CarParams::roadster())
+            .info()
+            .full_lock_deg
+            .abs();
+        assert!((lock - 24.7).abs() < 0.01, "default lock {lock:.2}");
+        assert_eq!(
+            lock.to_bits(),
+            BASE_LOCK_DEG.to_bits(),
+            "the physics gives {lock:?}, the shaping has {BASE_LOCK_DEG:?}"
+        );
+    }
+}

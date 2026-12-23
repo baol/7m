@@ -31,6 +31,9 @@ mod loop_tests;
 mod courses;
 mod control;
 mod control_web;
+mod controls;
+#[cfg(test)]
+mod controls_parity;
 #[cfg(test)]
 mod crash_tests;
 mod drawer;
@@ -126,7 +129,6 @@ mod results;
 mod results_demo;
 #[cfg(test)]
 mod rail_tests;
-mod response;
 mod rewind;
 mod road_board;
 mod road_course;
@@ -142,7 +144,6 @@ mod scene;
 mod scene_watch;
 mod scenery_view;
 mod selftest;
-mod shaping;
 mod solar;
 mod sim;
 mod sim_car;
@@ -181,6 +182,8 @@ mod world_view;
 use bevy::prelude::*;
 use bevy::render::view::screenshot::{save_to_disk, ScreenshotCaptured};
 use bevy::window::{MonitorSelection, PresentMode, WindowMode, WindowResolution};
+use controls::shaping;
+use controls::shaping::curve as response;
 use shaping::RawInput;
 use sim::Sim;
 
