@@ -6,7 +6,7 @@ use super::{CarSide, Controller};
 use m7_physics::Controls;
 
 /// Hands that do what they were last told (`set`).
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug)]
 pub struct Scripted {
     hands: Hands,
     raw: RawInput,
@@ -14,6 +14,16 @@ pub struct Scripted {
 }
 
 impl Scripted {
+    /// Hands off everything, asked for nothing. `base_lock_deg`: the full lock the shaping is
+    /// calibrated on (`Hands::new`).
+    pub fn new(base_lock_deg: f64) -> Scripted {
+        Scripted {
+            hands: Hands::new(base_lock_deg),
+            raw: RawInput::default(),
+            aids: Aids::default(),
+        }
+    }
+
     /// What the steps from here on ask for, until it is set again.
     pub fn set(&mut self, raw: &RawInput, aids: Aids) {
         self.raw = *raw;
@@ -45,6 +55,7 @@ impl Controller for Scripted {
 
 #[cfg(test)]
 mod tests {
+    use super::super::shaping::TEST_BASE_LOCK_DEG;
     use super::*;
 
     const CAR: CarSide = CarSide {
@@ -84,7 +95,7 @@ mod tests {
         for raw in [keys, stick] {
             for (traction, flick) in [(true, true), (true, false), (false, true), (false, false)] {
                 let aids = Aids { traction, flick };
-                let mut used = Scripted::default();
+                let mut used = Scripted::new(TEST_BASE_LOCK_DEG);
                 used.set(&raw, aids);
                 for _ in 0..80 {
                     used.step(&CAR, 0.001);
@@ -95,10 +106,10 @@ mod tests {
                 // (`Debug` shows every field: the flick's state and the aid's ceiling too.)
                 assert_eq!(
                     format!("{:?}", used.hands()),
-                    format!("{:?}", Hands::default())
+                    format!("{:?}", Hands::new(TEST_BASE_LOCK_DEG))
                 );
                 // Not set again: what was asked for is kept.
-                let mut new = Scripted::default();
+                let mut new = Scripted::new(TEST_BASE_LOCK_DEG);
                 new.set(&raw, aids);
                 for k in 0..500 {
                     let (a, b) = (used.step(&CAR, 0.001), new.step(&CAR, 0.001));

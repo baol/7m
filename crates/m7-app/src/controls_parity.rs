@@ -92,7 +92,7 @@ fn cars() -> Vec<(String, Figures)> {
 /// as `SimCar::shape_input` does.
 fn today(car: &Figures) -> Box<dyn FnMut(&RawInput, &Profile) -> Controls> {
     let car = *car;
-    let mut s = Scripted::default();
+    let mut s = Scripted::new(crate::cars::keys_base_lock_deg());
     Box::new(move |raw, p| {
         if p.reset {
             s.reset();

@@ -54,8 +54,8 @@ pub const CATCH_TO: f64 = 50.0;
 /// the stick to the edge and back, like tapping a key; with the plain stick law a flick
 /// is a near-full-limit jab however short it is (the servo is 70 % there in 0.1 s). While
 /// the stick flicks, the angle mode's wheel moves towards the same target (stick x the
-/// stick limit, so the stick's speed-dependent limit is kept) at the keyboard's rates
-/// (`key_rates`: turning in at its turn rate, back towards centre at its centring rate),
+/// stick limit, so the stick's speed-dependent limit is kept) at the flick's own rates
+/// (`flick_rates`: turning in at the turn rate, back towards centre at the centring rate),
 /// so a short flick is a small step and a long one a big step.
 ///
 /// A flick starts when the raw stick travel (before the response curve) reaches
@@ -80,10 +80,47 @@ pub const FLICK_SETTLE: f64 = 0.03;
 pub const STICK_SPEED_TAU: f64 = 0.02;
 pub const FLICK_CONVERGED: f64 = 0.002;
 
+/// The flick's wheel: its turn rate and its centring rate [lock fractions/s, on the lock the
+/// rates are calibrated on] at a standstill, and the speeds [m/s] at which each has halved.
+/// Equal to the keyboard's today, on purpose its own.
+const FLICK_TURN: f64 = 2.2;
+const FLICK_TURN_V: f64 = 10.0;
+const FLICK_CENTRE: f64 = 3.5;
+const FLICK_CENTRE_V: f64 = 25.0;
+/// The road-wheel angle the flick's rates are scaled with (`flick_reach`): the speed [m/s]
+/// at which it has halved. Equal to the keyboard's limit today, on purpose its own.
+const FLICK_REACH_V: f64 = 14.0;
+/// Its least fraction at speed. Equal to the keyboard's today, on purpose its own.
+const FLICK_REACH_MIN: f64 = 0.18;
+/// The speed [m/s] at which half of a longer rack's extra lock is left in it. Equal to the
+/// keyboard's today, on purpose its own.
+const FLICK_EXTRA_V: f64 = 4.0;
+
+/// The lock fraction the flick's rates are scaled with, at forward speed `v` [m/s] with
+/// `lock` [deg] at full lock, calibrated on the lock `base` [deg].
+fn flick_reach(v: f64, lock: f64, base: f64) -> f64 {
+    let lock = lock.max(5.0);
+    let v = v.abs();
+    let frac = (1.0 / (1.0 + (v / FLICK_REACH_V).powi(2))).max(FLICK_REACH_MIN);
+    let extra = (lock - base).max(0.0) / (1.0 + (v / FLICK_EXTRA_V).powi(4));
+    (frac * (base / lock) + extra / lock).min(1.0)
+}
+
+/// The rates the wheel moves at while the stick flicks, at forward speed `v` [m/s] with
+/// `lock` [deg] at full lock: (turn rate, centring rate) in lock fractions per second. As
+/// road-wheel angles they are those of the lock `base` [deg] they are calibrated on, so more
+/// lock changes nothing at speed.
+pub fn flick_rates(v: f64, lock: f64, base: f64) -> (f64, f64) {
+    let scale = flick_reach(v, lock, base) / flick_reach(v, base, base);
+    let turn_rate = scale * FLICK_TURN / (1.0 + v / FLICK_TURN_V);
+    let centre_rate = scale * FLICK_CENTRE / (1.0 + v / FLICK_CENTRE_V);
+    (turn_rate, centre_rate)
+}
+
 /// Flick detector of the stick path.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Flick {
-    /// Flicking: the angle mode moves at the keyboard's rates.
+    /// Flicking: the angle mode moves at the flick's rates (`flick_rates`).
     on: bool,
     /// This flick reached the edge (`FLICK_EDGE`): it stays on until the wheel is back on
     /// the proportional angle.
@@ -182,16 +219,15 @@ fn slide_weight(traction: bool, speed: f64, rear_alpha: f64) -> f64 {
     }
 }
 
-/// The steering after one tick on the stick, from `steer`. `key_rates`: (limit, turn rate,
-/// centring rate) of the keyboard at a speed [m/s] and full lock [deg], the rates the wheel
-/// moves at while the stick flicks.
+/// The steering after one tick on the stick, from `steer`. `base`: the lock the flick's rates
+/// are calibrated on [deg].
 pub fn stick_steer(
     steer: f64,
     flick: &mut Flick,
     raw: &RawInput,
     aids: Aids,
     car: &CarSide,
-    key_rates: fn(f64, f64) -> (f64, f64, f64),
+    base: f64,
     dt: f64,
 ) -> f64 {
     let (speed, rear_alpha) = (car.speed, car.rear_alpha);
@@ -247,7 +283,7 @@ pub fn stick_steer(
     let mut step = ((target - steer) * k).clamp(-10.0, 10.0) * dt;
     if aids.flick {
         // Flick steering (see FLICK_EDGE): with the tail in, the wheel moves towards
-        // the angle mode's target at the keyboard's rates instead of the servo's.
+        // the angle mode's target at the flick's rates instead of the servo's.
         // With the tail out (past SLIDE_FROM, where the slide mode starts; also with
         // the aid off) the law is as above, so catching a slide is exactly as
         // without flicks.
@@ -258,7 +294,7 @@ pub fn stick_steer(
         let converged = (target - steer).abs() < FLICK_CONVERGED;
         let sliding = rear_alpha.abs().to_degrees() > SLIDE_FROM && speed > 2.0;
         if flick.step(travel, converged, sliding, dt) {
-            let (_, turn_rate, centre_rate) = key_rates(v, lock);
+            let (turn_rate, centre_rate) = flick_rates(v, lock, base);
             let rate = key_rate(steer, by_angle, turn_rate, centre_rate);
             step = towards(steer, by_angle, rate, rate, dt) - steer;
         }
@@ -298,7 +334,7 @@ pub fn stick_for(target: f64, slip: f64, aids: Aids, car: &CarSide) -> f64 {
 mod tests {
     use super::super::curve::Curve;
     use super::super::tests::{busy, stick_raw, Rig};
-    use super::super::{key_rates, WHEEL_TURN};
+    use super::super::{TEST_BASE_LOCK_DEG, WHEEL_TURN};
     use super::*;
 
     #[test]
@@ -428,10 +464,10 @@ mod tests {
     }
 
     #[test]
-    fn flick_enters_at_the_edge_and_steers_at_the_key_rate() {
+    fn flick_enters_at_the_edge_and_steers_at_its_own_rates() {
         let v = 60.0 / 3.6;
         let lock = Rig::default().car.full_lock_deg;
-        let (_, turn, centre) = key_rates(v, lock);
+        let (turn, centre) = flick_rates(v, lock, TEST_BASE_LOCK_DEG);
         // A slow push (0.5 travel/s) is proportional until the edge.
         let mut s = Rig::default();
         let mut off = Rig::with(true, false);
@@ -445,7 +481,7 @@ mod tests {
                 assert_eq!(s.hands.steer, off.hands.steer);
             }
         }
-        // A 100 ms flick from the centre: the wheel turns at the keyboard's turn rate
+        // A 100 ms flick from the centre: the wheel turns at the flick's turn rate
         // (the stick's speed alone starts it), then returns at its centring rate.
         let mut s = Rig::default();
         let (a, on) = hold(&mut s, &travel(1.0), v, 100);
@@ -492,7 +528,7 @@ mod tests {
     fn flick_ends_when_the_wheel_is_back_on_the_stick() {
         let v = 100.0 / 3.6;
         let lock = Rig::default().car.full_lock_deg;
-        let (_, turn, centre) = key_rates(v, lock);
+        let (turn, centre) = flick_rates(v, lock, TEST_BASE_LOCK_DEG);
         let mut s = Rig::default();
         hold(&mut s, &travel(1.0), v, 300);
         let peak = s.hands.steer;

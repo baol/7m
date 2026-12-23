@@ -175,7 +175,11 @@ Points that hold the design together:
   car as the plain numbers of a `CarSide`; a car put elsewhere starts it from rest. The way
   back is `CarFeel`, once a frame, which the force feedback reads. The aids (`Sim::aids`)
   are the player's, for every car in the list. The shaping has one file per kind of device
-  over shared pieces: a kind uses no other kind, and nothing in `controls/` knows a car.
+  over shared pieces, and one for the traction aid, a layer over the throttle: a kind uses
+  no other kind and has its own figures, so one is changed on its own, and nothing in
+  `controls/` knows a car. The full lock the keys and the stick's flick are calibrated on
+  is the roadster's, computed once by the game (`cars::keys_base_lock_deg`) and handed to
+  each controller when it is built.
   `controls/rules.rs` holds these rules by searching the sources.
 - **A list of views.** A view is a 3D camera entity (`views::spawn_view`) with whose it is
   (`ViewId`, the player's) and the car it follows (`Follows`), drawn as its `Profile`

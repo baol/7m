@@ -161,8 +161,8 @@ fn offered(f: &Source) -> Vec<String> {
 
 /// A change to one kind of device leaves the others alone: outside its tests no kind
 /// imports another's file, nor a name of its by way of the parent module, which offers them
-/// all. (The stick's flick moves the wheel at the keyboard's rates: `Hands::step` hands it
-/// that function as an argument.)
+/// all. (Figures two kinds have in common today, as the flick's rates and the keyboard's, are
+/// written in each.)
 #[test]
 fn a_kind_imports_no_other_kind() {
     for name in KINDS {
@@ -202,6 +202,16 @@ fn a_kind_imports_no_other_kind() {
         }
         assert!(found.is_empty(), "{found:#?}");
     }
+}
+
+/// The traction aid is a layer over the throttle (`traction.rs`): the pedals take a limit,
+/// a number, and do not name whose it is.
+#[test]
+fn the_pedals_do_not_name_the_traction_aid() {
+    const AID: [&str; 5] = ["traction", "throttle_cap", "AID_SLIP", "Aids", "rear_slip"];
+    let pedals = [read("controls/shaping/pedals.rs")];
+    let found = places(&pedals, |l| words(l).any(|w| AID.contains(&w)));
+    assert!(found.is_empty(), "{found:#?}");
 }
 
 /// The simulation is told what is asked (`RawInput`, handed to each car's `Controller`) and
@@ -257,6 +267,7 @@ fn each_piece_is_defined_once() {
         ("fn shape(x: f64, curve: f64)", "controls/shaping/curve.rs"),
         ("fn unshape(", "controls/shaping/curve.rs"),
         ("fn slip_rate_of(", "controls/mod.rs"),
+        ("fn throttle_cap(", "controls/shaping/traction.rs"),
     ] {
         let found = places(&all, |l| l.contains(piece));
         assert!(

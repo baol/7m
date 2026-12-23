@@ -34,6 +34,8 @@ pub use bus::cabin as bus_cabin;
 pub use city_car::{paint_by_name, sunroof_by_name};
 #[cfg(test)]
 pub use cup_hatchback::livery_by_name;
+// The full lock the input shaping is calibrated on, for every car.
+pub use roadster::keys_base_lock_deg;
 #[cfg(test)]
 pub use saloon::cabin as saloon_cabin;
 #[cfg(test)]

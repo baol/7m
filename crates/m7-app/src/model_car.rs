@@ -920,10 +920,10 @@ mod tests {
     use crate::car_view::{
         windowless_as, AxleVis, BodyMode, DeDionTube, DrawnAs, LinkRod, TiedRod,
     };
+    use crate::controls::shaping::RawInput;
     use crate::glb;
     use crate::model_export::{driven_scene, driven_scene_in};
     use crate::models::{read, tests::a_box, tests::same, tests::variant, Registry};
-    use crate::controls::shaping::RawInput;
     use crate::SimRes;
     use bevy::mesh::VertexAttributeValues;
     use std::collections::BTreeMap;
