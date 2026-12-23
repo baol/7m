@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- The "Try this" card (`--try-card`, `--try`, the MCP's `show_try_card`) no longer covers
+  the road: it sits in the bottom right corner, just above the clock and inclinometer,
+  narrower and with its lines wrapped. It closes as before (a click, Enter or Esc).
+- The help card closes with a click anywhere on it, as the other cards do (H, F1 and
+  Start as before). The click is the card's: it does not turn the camera.
 - In the cockpit the driver now looks back when reversing: with R engaged the view
   turns over the shoulder on the passenger's side, through the rear window, and turns
   forwards again with a forward gear (the chase camera's rule; an unhurried 1.6 s, as a

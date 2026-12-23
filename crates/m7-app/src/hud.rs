@@ -320,6 +320,60 @@ const MAP_SHARE: f32 = 25.0;
 const MAP_MIN: f32 = 120.0;
 const MAP_MAX: f32 = 240.0;
 
+/// The minimap's side in a HUD of height `h` [px].
+pub(crate) fn map_side(h: f32) -> f32 {
+    (MAP_SHARE / 100.0 * h).clamp(MAP_MIN, MAP_MAX)
+}
+
+/// The corner panels' distance from the window's edges [px]: the dials, the pedals, the
+/// clock and inclinometer (and the cards drawn beside them, `qr`, `try_card`).
+pub(crate) const MARGIN: f32 = 16.0;
+/// The corner panels' padding round their dials [px].
+const PANEL_PAD: f32 = 10.0;
+/// The top bar: its distance from the top and from the sides, the gap between its rows,
+/// and its text (the status line, the fps block) [px].
+const BAR_TOP: f32 = 8.0;
+pub(crate) const BAR_SIDE: f32 = 12.0;
+const BAR_GAP: f32 = 4.0;
+const BAR_TEXT: f32 = 14.0;
+/// The minimap hangs this far under the fps block [px]; the MCP tag under it, its text
+/// and its padding above and below.
+const MAP_HANG: f32 = 6.0;
+const MCP_TEXT: f32 = 12.0;
+const MCP_PAD: f32 = 2.0;
+/// A text line's height as a share of its size. Assumed: Bevy's default, which the HUD's
+/// `text` leaves as it is.
+const LINE: f32 = 1.2;
+
+/// The height of the bottom corner panels that hold dials (speedometer and rev counter
+/// left, clock and inclinometer right) [px]. The pedals' panel between them is lower.
+pub(crate) const DIAL_PANEL_H: f32 = DIAL + 2.0 * PANEL_PAD;
+
+/// The lowest the top right column reaches in a HUD of height `h` [px from the top]: the
+/// status line, the fps block, the minimap and the MCP tag under it. For what is laid out
+/// beside the HUD without reading its nodes (`try_card`). The rows are the most there
+/// are: three in the fps block (rate, scene, route), and two of the status line, which
+/// wraps in a narrow window (assumed: two rows at 900 px wide, not measured).
+pub(crate) fn right_column_bottom(h: f32) -> f32 {
+    const STATUS_ROWS: f32 = 2.0;
+    const FPS_ROWS: f32 = 3.0;
+    BAR_TOP
+        + STATUS_ROWS * BAR_TEXT * LINE
+        + BAR_GAP
+        + FPS_ROWS * BAR_TEXT * LINE
+        + MAP_HANG
+        + map_side(h)
+        + BAR_GAP
+        + MCP_TEXT * LINE
+        + 2.0 * MCP_PAD
+}
+
+/// How far above the HUD's bottom edge the clock and inclinometer panel and the clock's
+/// hint over it end [px]: what sits above them starts here.
+pub(crate) fn instruments_clear() -> f32 {
+    MARGIN + DIAL_PANEL_H - PANEL_PAD + crate::instruments::hint_rise()
+}
+
 /// The car's arrow on it: its length and width, as shares of the side.
 const ARROW: Vec2 = Vec2::new(0.065, 0.09);
 /// The dark outline's arrow, this much larger round the car; the picture just holds it.
@@ -430,9 +484,9 @@ fn spawn_dial_panel(
         .spawn((
             Node {
                 position_type: PositionType::Absolute,
-                left: px(16),
-                bottom: px(16),
-                padding: UiRect::all(px(10)),
+                left: px(MARGIN),
+                bottom: px(MARGIN),
+                padding: UiRect::all(px(PANEL_PAD)),
                 column_gap: px(10),
                 align_items: AlignItems::Center,
                 border_radius: BorderRadius::all(px(12)),
@@ -525,11 +579,11 @@ fn spawn_rest(
         .spawn((
             Node {
                 position_type: PositionType::Absolute,
-                bottom: px(16),
+                bottom: px(MARGIN),
                 left: percent(50),
                 margin: UiRect::left(px(-120)),
                 width: px(240),
-                padding: UiRect::all(px(10)),
+                padding: UiRect::all(px(PANEL_PAD)),
                 flex_direction: FlexDirection::Column,
                 row_gap: px(6),
                 border_radius: BorderRadius::all(px(12)),
@@ -635,9 +689,9 @@ fn spawn_rest(
         .spawn((
             Node {
                 position_type: PositionType::Absolute,
-                right: px(16),
-                bottom: px(16),
-                padding: UiRect::all(px(10)),
+                right: px(MARGIN),
+                bottom: px(MARGIN),
+                padding: UiRect::all(px(PANEL_PAD)),
                 column_gap: px(10),
                 align_items: AlignItems::Center,
                 border_radius: BorderRadius::all(px(12)),
@@ -659,11 +713,11 @@ fn spawn_rest(
         .spawn((
             Node {
                 position_type: PositionType::Absolute,
-                top: px(8),
-                left: px(12),
-                right: px(12),
+                top: px(BAR_TOP),
+                left: px(BAR_SIDE),
+                right: px(BAR_SIDE),
                 flex_direction: FlexDirection::Column,
-                row_gap: px(4),
+                row_gap: px(BAR_GAP),
                 ..default()
             },
             HudRoot::TopBar,
@@ -676,7 +730,7 @@ fn spawn_rest(
                     align_self: AlignSelf::FlexStart,
                     ..default()
                 },
-                text("", 14.0, Color::srgb(0.1, 0.12, 0.2)),
+                text("", BAR_TEXT, Color::srgb(0.1, 0.12, 0.2)),
                 StatusText,
                 view,
             ));
@@ -686,7 +740,7 @@ fn spawn_rest(
             })
             .with_children(|r| {
                 r.spawn((
-                    text("fps", 14.0, Color::srgb(0.1, 0.12, 0.2)),
+                    text("fps", BAR_TEXT, Color::srgb(0.1, 0.12, 0.2)),
                     TextLayout::justify(Justify::Right),
                     FpsText,
                     view,
@@ -695,10 +749,10 @@ fn spawn_rest(
                     position_type: PositionType::Absolute,
                     top: percent(100),
                     right: px(0),
-                    margin: UiRect::top(px(6)),
+                    margin: UiRect::top(px(MAP_HANG)),
                     flex_direction: FlexDirection::Column,
                     align_items: AlignItems::FlexEnd,
-                    row_gap: px(4),
+                    row_gap: px(BAR_GAP),
                     ..default()
                 })
                 .with_children(|h| {
@@ -707,14 +761,14 @@ fn spawn_rest(
                     }
                     h.spawn((
                         Node {
-                            padding: UiRect::axes(px(6), px(2)),
+                            padding: UiRect::axes(px(6), px(MCP_PAD)),
                             border_radius: BorderRadius::all(px(4)),
                             display: Display::None,
                             ..default()
                         },
                         BackgroundColor(Color::srgb(0.15, 0.55, 0.25)),
                         McpText,
-                        children![text("MCP", 12.0, Color::WHITE)],
+                        children![text("MCP", MCP_TEXT, Color::WHITE)],
                     ));
                 });
             });

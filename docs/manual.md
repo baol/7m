@@ -1,6 +1,8 @@
 # 7m player's guide
 
-The in-game help (H, F1 or the gamepad's Start) lists every key as bound now. This guide covers
+The in-game help (H, F1 or the gamepad's Start) lists every key as bound now; the same
+keys close it, and so does a click anywhere on the card (that click does not turn the
+camera; a click beside the card, on the dimmed view, still does). This guide covers
 what the help has no room for. Building, testing and the developer tools are in
 [developing.md](developing.md); the real-road scenes and their data in
 [real-roads.md](real-roads.md).

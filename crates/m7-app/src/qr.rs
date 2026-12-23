@@ -226,17 +226,20 @@ pub struct CardShown {
 /// Draws the card for one pass on `ctx`.
 pub fn show_card(ctx: &egui::Context, code: &Qr, urls: &[String], lan: bool) -> CardShown {
     let mut keep = Vec::new();
-    let (rect, hide) = card_frame(ctx, "tuning_qr", egui::Align2::LEFT_TOP, [16.0, 84.0], |ui| {
+    let at = [crate::hud::MARGIN, CARD_TOP];
+    let (rect, hide) = card_frame(ctx, "tuning_qr", egui::Align2::LEFT_TOP, at, |ui| {
         card(ui, code, urls, lan, &mut keep)
     });
     CardShown { rect, hide, keep }
 }
 
+/// The cards' top under the HUD's first rows [px], and the frame's padding.
+pub const CARD_TOP: f32 = 84.0;
+pub const CARD_PAD: i8 = 14;
+
 /// The card's frame, shared with the "Try this" card (`try_card`): a dark rounded panel
-/// anchored on the screen, above the help card, whose click is sensed under its contents
-/// (`UiBuilder::sense`), so what inside takes its own clicks (the addresses' selection,
-/// the copy buttons) keeps them. Every other text on a card is not selectable, so a click
-/// there is the card's. Returns where the card is and whether it was clicked.
+/// anchored on the screen, above the help card, that a click closes (`click_area`).
+/// Returns where the card is and whether it was clicked.
 pub fn card_frame(
     ctx: &egui::Context,
     id: &str,
@@ -244,25 +247,44 @@ pub fn card_frame(
     offset: [f32; 2],
     contents: impl FnOnce(&mut egui::Ui),
 ) -> (egui::Rect, bool) {
+    let (layer, rect, clicked) = click_area(ctx, id, anchor, offset, |ui| {
+        egui::Frame::new()
+            // (The panel colour without its slight see-through: the help
+            // card, which a normal start shows under it, would show through.)
+            .fill(egui::Color32::from_rgb(12, 14, 23))
+            .stroke(egui::Stroke::new(1.0, crate::help::EDGE))
+            .corner_radius(12.0)
+            .inner_margin(egui::Margin::same(CARD_PAD))
+            .show(ui, contents);
+    });
+    // Above the help card, which a normal start shows too and which it overlaps.
+    ctx.move_to_top(layer);
+    (rect, clicked)
+}
+
+/// How the panels over the game take the click that closes them (the cards here, the
+/// "Try this" card, the help card): an area anchored on the screen whose click is sensed
+/// under its contents (`UiBuilder::sense`), so what inside takes its own clicks (the
+/// addresses' selection, the copy buttons) keeps them. Every other text on such a panel
+/// is not selectable, so a click there is the panel's. The click does not reach the game:
+/// the pointer is over an egui area, which the drawer's pass reports each frame
+/// (`UiCapture::pointer`), and the camera, the dash's knobs and the clock leave such a
+/// pointer alone. Returns the area's layer, where it is and whether it was clicked.
+pub fn click_area(
+    ctx: &egui::Context,
+    id: &str,
+    anchor: egui::Align2,
+    offset: [f32; 2],
+    contents: impl FnOnce(&mut egui::Ui),
+) -> (egui::LayerId, egui::Rect, bool) {
     let shown = egui::Area::new(egui::Id::new(id))
         .order(egui::Order::Foreground)
         .anchor(anchor, offset)
         .show(ctx, |ui| {
-            ui.scope_builder(egui::UiBuilder::new().sense(egui::Sense::click()), |ui| {
-                egui::Frame::new()
-                    // (The panel colour without its slight see-through: the help
-                    // card, which a normal start shows under it, would show through.)
-                    .fill(egui::Color32::from_rgb(12, 14, 23))
-                    .stroke(egui::Stroke::new(1.0, crate::help::EDGE))
-                    .corner_radius(12.0)
-                    .inner_margin(egui::Margin::same(14))
-                    .show(ui, contents);
-            })
-            .response
+            ui.scope_builder(egui::UiBuilder::new().sense(egui::Sense::click()), contents)
+                .response
         });
-    // Above the help card, which a normal start shows too and which it overlaps.
-    ctx.move_to_top(shown.response.layer_id);
-    (shown.response.rect, shown.inner.clicked())
+    (shown.response.layer_id, shown.response.rect, shown.inner.clicked())
 }
 
 /// A line of text that does not take clicks or selection (on the card: a click on it is
