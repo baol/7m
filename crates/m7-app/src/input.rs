@@ -7,10 +7,10 @@ use crate::audio::EngineAudio;
 use crate::camera::CamState;
 use crate::car_view::{ViewSettings, FLEX_STEPS};
 use crate::controls::function::Kind;
+use crate::controls::shaping::{RawInput, KEY_BRAKE};
 use crate::controls::{DeviceKind, Function, Seat, Source};
 use crate::keymap::Action;
-use crate::shaping::{RawInput, KEY_BRAKE};
-use crate::{RawInputRes, SimRes, UiFlags};
+use crate::{SimRes, UiFlags};
 use bevy::app::AppExit;
 use bevy::prelude::*;
 
@@ -69,7 +69,6 @@ pub(crate) fn gather_input(
     gamepads: Query<(Entity, &Gamepad)>,
     mut wheel: ResMut<crate::wheel::WheelState>,
     mut seat: ResMut<Seat>,
-    mut raw: ResMut<RawInputRes>,
     mut sim: ResMut<SimRes>,
     flags: Res<UiFlags>,
     capture: Res<crate::UiCapture>,
@@ -82,6 +81,8 @@ pub(crate) fn gather_input(
     let asked = seat.begin_frame();
     // Flick steering switch (Controller tab, `controls.json`).
     asked.flick = wheel.settings.flick_steer;
+    // Paused (replaying): `act` holds still what would move the live car.
+    asked.live = !flags.paused;
     // Note mode: no driving, no shifts or resets queued, no toggles (the keys type the
     // notes); the wheel is still read so no button press is left over for afterwards.
     if flags.frozen {
@@ -100,7 +101,6 @@ pub(crate) fn gather_input(
     if flags.autodrive {
         asked.raw = autodrive(&mut sim.0);
         asked.from = Source::default();
-        raw.0 = asked.raw;
         return;
     }
     // While a drawer text field has the keyboard (or the Keyboard tab is waiting for a key),
@@ -111,7 +111,7 @@ pub(crate) fn gather_input(
     // Paused (replaying): the replay's own keys (Space, arrows, brackets, Home, End) work
     // the replay only, so a one-shot action that shares one of them holds still; Pause is
     // the exception (and the replay then leaves its key alone, see `telemetry`).
-    let paused = flags.paused;
+    let paused = !asked.live;
     // (Pause always fires, so it can end the replay whatever its key.)
     let just = |a: Action| {
         kb && km.just_pressed(&keys, a, |k| crate::keymap::skip_while_paused(paused, a, k))
@@ -169,7 +169,7 @@ pub(crate) fn gather_input(
         ];
         // Response curves (Controller tab; progressive by default: half stick asks for a
         // quarter, full lock only at the end), before the stick law / pedal smoothing.
-        use crate::response::Control;
+        use crate::controls::shaping::curve::Control;
         let resp = wheel.response.gamepad;
         if !key_left && !key_right {
             r.steer = resp.get(Control::Steer).apply_signed(live_pad[0]);
@@ -276,7 +276,6 @@ pub(crate) fn gather_input(
         wheel.active = active;
     }
     asked.raw = r;
-    raw.0 = r;
 }
 
 /// What the functions pressed this frame do, whatever device gave them (`gather_input`,
@@ -316,7 +315,8 @@ pub(crate) fn act(
     let pressed = |f: Function| asked.pressed.contains(f);
     // Paused (replaying): the live car stays exactly as it stopped, so no shifts or
     // resets are queued; the arrow keys and Space drive the replay instead.
-    let live = !flags.paused;
+    // (As the frame's input was read: `Actions::live`.)
+    let live = asked.live;
     // (The car's own control keeps each car's way from before the two merged: a roof
     // opens and closes while paused, it is no part of the live car's motion; the 4x4
     // lever does not, as the shifts.)
@@ -899,7 +899,6 @@ mod tests {
         let mut w = World::new();
         w.insert_resource(ButtonInput::<KeyCode>::default());
         w.insert_resource(crate::wheel::WheelState::default());
-        w.insert_resource(crate::RawInputRes::default());
         w.init_resource::<crate::controls::Seat>();
         w.insert_resource(crate::SimRes(sim));
         w.insert_resource(crate::car_view::ViewSettings::default());
@@ -965,7 +964,10 @@ mod tests {
         w.resource_mut::<ButtonInput<KeyCode>>()
             .press(KeyCode::ArrowUp);
         run_input(&mut w);
-        assert_eq!(w.resource::<crate::RawInputRes>().0.throttle, 0.0);
+        assert_eq!(
+            w.resource::<crate::controls::Seat>().frame().raw.throttle,
+            0.0
+        );
         assert!(w.resource::<crate::name_prompt::NamePrompt>().is_open());
     }
 
@@ -1288,6 +1290,21 @@ mod tests {
         assert_eq!(id(&w), before, "one engine: nothing to swap");
     }
 
+    /// T switches the traction aid, the player's (`Sim::aids`), off and on again; also while
+    /// paused.
+    #[test]
+    fn t_key_switches_the_traction_aid() {
+        use bevy::prelude::KeyCode;
+        let aid = |w: &bevy::prelude::World| w.resource::<crate::SimRes>().0.aids.traction;
+        let mut w = world(crate::sim::Sim::new());
+        assert!(aid(&w), "on for a new player");
+        press(&mut w, KeyCode::KeyT);
+        assert!(!aid(&w));
+        w.resource_mut::<crate::UiFlags>().paused = true;
+        press(&mut w, KeyCode::KeyT);
+        assert!(aid(&w));
+    }
+
     #[test]
     fn v_key_turns_the_engine_sound_off_and_on() {
         use bevy::prelude::KeyCode;
@@ -1449,14 +1466,14 @@ mod tests {
         let mut runs = Runs::for_tests();
         runs.last_name = Some("Anna".into());
         w.insert_resource(runs);
-        let frame = |w: &mut World, raw: &crate::shaping::RawInput| {
+        let frame = |w: &mut World, raw: &crate::controls::shaping::RawInput| {
             if !w.resource::<crate::UiFlags>().paused {
                 w.resource_mut::<crate::SimRes>().0.tick(raw);
             }
             w.run_system_once(update_runs).unwrap();
         };
         let phase = |w: &World| w.resource::<Runs>().run.as_ref().map(|r| r.1.phase);
-        let still = crate::shaping::RawInput::default();
+        let still = crate::controls::shaping::RawInput::default();
         for _ in 0..2000 {
             frame(&mut w, &still);
             if phase(&w) == Some(Phase::Ready) {
@@ -1503,7 +1520,7 @@ mod tests {
             "the yard's cones out ({out} with the lot's {lot})"
         );
         // Driven off: the clock runs, under the name.
-        let go = crate::shaping::RawInput {
+        let go = crate::controls::shaping::RawInput {
             throttle: 0.6,
             ..Default::default()
         };
@@ -1598,10 +1615,6 @@ mod tests {
         assert_eq!(from(&w).steer, Some(DeviceKind::Keyboard));
         assert_eq!(from(&w).pedals, Some(DeviceKind::Touch));
         assert!(flick(&w), "a key steers: the player's setting again");
-        assert_eq!(
-            w.resource::<Seat>().frame().raw,
-            w.resource::<crate::RawInputRes>().0
-        );
     }
 
     /// A bound wheel steers directly, and the seat says so (the force feedback's gate asks
@@ -1642,7 +1655,7 @@ mod tests {
     #[test]
     fn pad_curve_is_progressive() {
         // The gamepad's default response on all three controls.
-        use crate::response::{Control, ResponseSet};
+        use crate::controls::shaping::curve::{Control, ResponseSet};
         let resp = ResponseSet::default().gamepad;
         for c in Control::ALL {
             let pad = resp.get(c);

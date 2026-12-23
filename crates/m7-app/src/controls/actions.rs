@@ -42,10 +42,13 @@ pub struct Actions {
     /// while a finger steers. (The traction aid, which a key, the dash and the touch menu
     /// switch, is the sim's, `Sim::aids`.)
     pub flick: bool,
+    /// The live car is driven: the game was not paused (replaying) when the frame's input
+    /// was read. Off, a function that would move the car does nothing (`input::act`).
+    pub live: bool,
 }
 
 impl Default for Actions {
-    /// Nothing asked for; flick steering on, as a new player has it.
+    /// Nothing asked for of a live car; flick steering on, as a new player has it.
     fn default() -> Self {
         Actions {
             pressed: FunctionSet::default(),
@@ -53,6 +56,7 @@ impl Default for Actions {
             raw: RawInput::default(),
             from: Source::default(),
             flick: true,
+            live: true,
         }
     }
 }

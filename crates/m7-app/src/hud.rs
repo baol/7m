@@ -1557,7 +1557,7 @@ mod tests {
     #[test]
     fn gearbox_without_synchromesh_shown() {
         use crate::cars::CarKind;
-        use crate::shaping::RawInput;
+        use crate::controls::shaping::RawInput;
         use m7_physics::driveline::ShiftPhase;
         let mut sim = crate::sim::Sim::new();
         let go = RawInput {

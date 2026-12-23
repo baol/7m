@@ -986,7 +986,10 @@ mod tests {
         assert!(CarKind::Hatchback4x4.engine("2.0").is_err());
         assert!(CarKind::Roadster.engine("0.97").is_err());
         let turns = |k: CarKind| k.wheel_turn_deg(&k.params()) / 360.0;
-        assert_eq!(turns(CarKind::Roadster), crate::shaping::WHEEL_TURN / 360.0);
+        assert_eq!(
+            turns(CarKind::Roadster),
+            crate::controls::shaping::WHEEL_TURN / 360.0
+        );
         assert!((turns(CarKind::Hatchback4x4) - 3.5).abs() < 1e-9);
         assert!(CarKind::Hatchback4x4.has_transfer() && !CarKind::Roadster.has_transfer());
     }

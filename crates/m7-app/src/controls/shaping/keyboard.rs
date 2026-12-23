@@ -12,8 +12,10 @@ pub const KEY_BRAKE: f64 = 0.7;
 /// Road-wheel angle at full lock with the roadster's default rack [deg]: the keyboard and
 /// stick limits are road-wheel angles calibrated on it, for every car, so a setup with more
 /// lock gets the same angles at speed and its extra lock only where it is used (parking,
-/// opposite lock). Computed from the roadster's front suspension at full rack travel;
-/// `cars/roadster.rs` holds it equal to the physics' own value, bit for bit.
+/// opposite lock). The roadster's lock as the physics computes it from the front suspension
+/// at full rack travel on macOS, Apple silicon; on another platform the physics' own figure
+/// may differ from it in the last digit. A test in `cars/roadster.rs` holds the two
+/// together.
 pub const BASE_LOCK_DEG: f64 = 24.70004945873819;
 
 /// Largest keyboard steering fraction at forward speed `v` [m/s] with `lock` [deg] at

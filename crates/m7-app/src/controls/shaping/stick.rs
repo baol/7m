@@ -294,12 +294,6 @@ pub fn stick_for(target: f64, slip: f64, aids: Aids, car: &CarSide) -> f64 {
         .clamp(-1.0, 1.0)
 }
 
-/// Body-slip rate [rad/s] from the yaw rate [rad/s, positive left], the lateral
-/// acceleration [g, positive to the right as in the telemetry] and the speed [m/s].
-pub fn slip_rate_of(yaw_rate: f64, lat_g: f64, speed: f64) -> f64 {
-    yaw_rate + lat_g * 9.81 / speed.abs().max(3.0)
-}
-
 #[cfg(test)]
 mod tests {
     use super::super::curve::Curve;

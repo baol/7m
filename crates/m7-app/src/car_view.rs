@@ -2231,7 +2231,7 @@ mod tests {
         }
     }
     use crate::cars::CarKind;
-    use crate::shaping::RawInput;
+    use crate::controls::shaping::RawInput;
 
     /// A headless app with the car view's systems (no window, no renderer).
     fn app(kind: CarKind) -> App {

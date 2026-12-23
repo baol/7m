@@ -182,19 +182,12 @@ mod world_view;
 use bevy::prelude::*;
 use bevy::render::view::screenshot::{save_to_disk, ScreenshotCaptured};
 use bevy::window::{MonitorSelection, PresentMode, WindowMode, WindowResolution};
-use controls::shaping;
-use controls::shaping::curve as response;
-use shaping::RawInput;
+use controls::shaping::RawInput;
 use sim::Sim;
 
 /// The simulation, shared by all systems.
 #[derive(Resource)]
 pub struct SimRes(pub Sim);
-
-/// Driver intent gathered this frame: a copy of the seat's (`controls::Seat`), for the
-/// recorder of the replay.
-#[derive(Resource, Default)]
-pub struct RawInputRes(pub RawInput);
 
 /// Whether the setup drawer (egui) is using the pointer / keyboard this frame, or the HUD's
 /// clock the pointer (`instruments`); the camera and the driving keys ignore that input.
@@ -719,7 +712,6 @@ fn run(args: Vec<String>) {
     .add_plugins(run_hud::RunHudPlugin)
     // The arrows at the screen's edge to the challenges' starts.
     .add_plugins(start_arrow::StartArrowPlugin)
-    .init_resource::<RawInputRes>()
     .init_resource::<PhysRate>()
     .init_resource::<control::ControlUi>()
     .insert_resource(try_card)

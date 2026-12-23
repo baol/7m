@@ -1065,7 +1065,7 @@ pub fn install(app: &mut App, open: &Opening) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::shaping::RawInput;
+    use crate::controls::shaping::RawInput;
 
     fn sim() -> Sim {
         let mut s = Sim::new();

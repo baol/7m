@@ -6,9 +6,9 @@
 
 use crate::cars::CarKind;
 use crate::contact::{ContactForce, ContactState};
-use crate::controls::{CarSide, Controller, Scripted};
+use crate::controls::shaping::{Aids, RawInput};
+use crate::controls::{slip_rate_of, CarSide, Controller, Scripted};
 use crate::scene::SceneId;
-use crate::shaping::{slip_rate_of, Aids, RawInput};
 use crate::sim::{ContactStats, DT, FFB_CUTOFF_HZ};
 use m7_physics::nalgebra::{Point3, Vector3};
 use m7_physics::{Car, CarParams, Controls, Terrain};

@@ -831,7 +831,7 @@ mod tests {
         let what = sim.set_start(0, &at).unwrap();
         assert!(what.contains("once the ground"), "{what}");
         assert!(!w.terrain.has(tiles[1]));
-        let raw = crate::shaping::RawInput::default();
+        let raw = crate::controls::shaping::RawInput::default();
         let t0 = std::time::Instant::now();
         let mut held = 0;
         while (sim.world_place.is_some() || sim.world_hold) && t0.elapsed().as_secs_f64() < 5.0 {
@@ -873,7 +873,7 @@ mod tests {
     /// Frames as the game gives them while a place asked for waits for its ground (at
     /// most 5 s); returns the notes shown meanwhile.
     fn wait_for_place(sim: &mut crate::sim::Sim) -> Vec<String> {
-        let raw = crate::shaping::RawInput::default();
+        let raw = crate::controls::shaping::RawInput::default();
         let (mut notes, t0) = (Vec::new(), std::time::Instant::now());
         while (sim.world_place.is_some() || sim.world_hold) && t0.elapsed().as_secs_f64() < 5.0 {
             sim.advance(1.0 / 60.0, &raw);
@@ -974,7 +974,7 @@ mod tests {
         assert!(what.contains("once the ground"), "{what}");
         assert_eq!(sim.place(0, "home").unwrap(), "home");
         assert!(sim.world_place.as_ref().is_none_or(|w| w.0.starts_with("0.000,0.000,")), "{:?}", sim.world_place);
-        let raw = crate::shaping::RawInput::default();
+        let raw = crate::controls::shaping::RawInput::default();
         // (long enough for the far end's ground to be read, were it still asked for)
         for _ in 0..120 {
             sim.advance(1.0 / 60.0, &raw);

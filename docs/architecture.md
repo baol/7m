@@ -157,8 +157,10 @@ Points that hold the design together:
   its controller, contacts, crush, filters and faults), player 1's first. A method acting on
   one car takes its index (`sim.teleport(0, ..)`); readers name it (`sim.cars[0]`). A tick
   shapes and resolves each car in turn, steps the cones among all of them, then steps each
-  car. Bevy holds it as the `SimRes` resource; nothing outside `Stage::Physics` and the
-  control system changes it. Views and the HUD only read it.
+  car. Bevy holds it as the `SimRes` resource. It moves in `Stage::Physics` alone; what the
+  player asks of it is done by `input::act` in `Stage::Input` (shifts, resets, another car
+  or scene) and by the screens with controls of their own (the dash, the drawer, the touch
+  menu, the globe), an MCP client's by the control system. The other views only read it.
 - **A seat per player, a controller per car.** The controls (`controls/`) lie between the
   devices and the cars, on two clocks. Once a drawn frame `input::gather_input` reads the
   devices into the player's `Seat`: its `Actions` hold the functions pressed and held (rows
@@ -380,10 +382,11 @@ the same flag. Builds without the real sky (web, iPad, hole checks) see `sky::su
    under `main.rs`. The Bevy-free core compiles with Bevy, so its tests build the whole
    engine, and test-only modules (`road_eval`, `stream_tests`, `village`, `crash_tests`,
    `rail_tests`, ...) live in `src/` behind `#[cfg(test)]`. `sim` is imported by 41
-   files. *Change:* a `m7-sim` crate holding the core (sim, controls, contact, cones, the
-   places, tuning, `control::handle`, the physics half of each `CarDef`); the game keeps
-   the plugins. Most of the work is splitting each car's descriptor into a simulation half
-   and a drawing half; its size is an estimate until it is tried.
+   files. *Change:* a `m7-sim` crate holding the core (sim, the controllers and the
+   shaping, contact, cones, the places, tuning, `control::handle`, the physics half of
+   each `CarDef`); the game keeps the plugins. Most of the work is splitting each
+   car's descriptor into a simulation half and a drawing half; its size is an estimate
+   until it is tried.
 4. **`m7-mcp` types the car list by hand.** Its tool descriptions name the cars, engines
    and tyre sets in prose, and each new car must update them. *Change:* a `describe`
    request on the control channel that answers from the `CarDef` table, used by `m7-mcp`

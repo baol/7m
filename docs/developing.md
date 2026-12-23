@@ -680,6 +680,24 @@ busy machine its figures move by a few nanoseconds from run to run: compare runs
 one after the other, or count instructions (`/usr/bin/time -l` on macOS prints the
 instructions retired).
 
+### The controls parity record
+
+`controls_parity` (`crates/m7-app/src/controls_parity.rs`) holds what the input shaping
+makes of scripted keys, stick, touch, wheel and pedals: per car and case, a hash of every
+tick's `Controls` (their bits), with a few values beside it to read when one differs. It has
+no physics in it, so it changes only with the shaping. The record,
+`controls_parity.json`, is compared only on a macOS build on Apple silicon, where it was
+made: other maths libraries differ in the last digits, and the test is ignored there.
+
+```sh
+cargo test --release -p m7-app -- controls_parity                                  # compare
+M7_RECORD_CONTROLS_PARITY=1 cargo test --release -p m7-app -- controls_parity      # record
+```
+
+Record only from code whose shaping is unchanged (a new car or case is added to the
+record before the code is rearranged); a change that is meant to alter the feel is recorded
+anew with that change, and said in it. A rearrangement of the code never is.
+
 ### The earth's hash
 
 `the_earths_triangles_are_mains` (`crates/m7-scene/tests/ground.rs`) holds the earth

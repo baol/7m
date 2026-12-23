@@ -1231,6 +1231,31 @@ fn a_run_finishes_by_either_way_in() {
     }
 }
 
+/// The traction aid on for a part of a run is in its record, though it was off at the start
+/// line and is off again at the finish; a run driven without it says so.
+#[test]
+fn a_run_records_the_aid_switched_on_along_the_way() {
+    let Some(r) = road() else { return };
+    let c = resolved(&r);
+    let (on, off) = (c.splits[0].m + 100.0, c.splits[0].m + 300.0);
+    let last = c.splits.last().unwrap().m + 100.0;
+    for switched in [false, true] {
+        let mut g = Road::armed(&r);
+        g.sim.aids.traction = false;
+        g.run_to(&c, on, 40.0);
+        assert_eq!(g.phase(), Some(Phase::Running));
+        g.sim.aids.traction = switched;
+        g.go(c.station(on), c.station(off), 40.0, -1.8);
+        g.sim.aids.traction = false;
+        g.go(c.station(off), c.station(last), 40.0, -1.8);
+        g.finish_by(&c, 0, c.station(last), 30.0);
+        assert_eq!(g.phase(), Some(Phase::Done), "{}", g.shown());
+        let runs = &g.runs.records.runs;
+        assert_eq!(runs.len(), 1, "one record: {}", g.shown());
+        assert_eq!(runs[0].class.aids, switched);
+    }
+}
+
 /// A cut through a town (`challenge_fix::TOWNS`): from the route into a side street of the
 /// town (both its ends in the town), to its far end, on to the point of the town's
 /// streets within 300 m that lies farthest from the course, then straight back to the

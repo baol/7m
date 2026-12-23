@@ -5,8 +5,8 @@
 //! Steering goes through the stick law and the pedals through the analogue pedal path
 //! (`shaping`), both linear: no response curve, and no flick steering while a finger steers.
 
+use crate::controls::shaping::RawInput;
 use crate::hud::HudRoot;
-use crate::shaping::RawInput;
 use bevy::math::{Rect, Vec2};
 
 /// Finger travel from the touch-down point for full lock [pt]. Basis: the owner's test on
@@ -607,7 +607,7 @@ pub fn hud_place_replay(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::shaping::RawInput;
+    use crate::controls::shaping::RawInput;
     use bevy::math::Vec2;
 
     const IPAD: Vec2 = Vec2::new(1180.0, 820.0);

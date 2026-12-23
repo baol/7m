@@ -19,11 +19,39 @@ fn root() -> PathBuf {
 
 fn read(path: &str) -> Source {
     let text = std::fs::read_to_string(root().join(path)).unwrap_or_else(|e| panic!("{path}: {e}"));
-    let code = |l: &str| l.split("//").next().unwrap_or("").trim_end().to_string();
     Source {
         path: path.to_string(),
-        lines: text.lines().map(code).collect(),
+        lines: text.lines().map(|l| code(l).to_string()).collect(),
     }
+}
+
+/// A line without its comment: from the first `//` outside a string.
+fn code(line: &str) -> &str {
+    let b = line.as_bytes();
+    let (mut i, mut quoted) = (0, false);
+    while i < b.len() {
+        match b[i] {
+            // (The next character is part of an escape.)
+            b'\\' => i += 1,
+            // (Not the character '"'.)
+            b'"' if quoted || i == 0 || b[i - 1] != b'\'' => quoted = !quoted,
+            b'/' if !quoted && b.get(i + 1) == Some(&b'/') => return line[..i].trim_end(),
+            _ => {}
+        }
+        i += 1;
+    }
+    line.trim_end()
+}
+
+#[test]
+fn a_comment_ends_the_code_but_not_in_a_string() {
+    assert_eq!(code("let a = 1; // crate::cars"), "let a = 1;");
+    assert_eq!(code("/// crate::cars"), "");
+    let url = r#"get("http://host/", b); // why"#;
+    assert_eq!(code(url), r#"get("http://host/", b);"#);
+    let quote = r#"say("a \" // b"); // why"#;
+    assert_eq!(code(quote), r#"say("a \" // b");"#);
+    assert_eq!(code(r#"c == '"' // why"#), r#"c == '"'"#);
 }
 
 /// Every Rust file under `src/<dir>` ("": all of them), this one apart.
@@ -72,12 +100,21 @@ fn places<'a>(
 }
 
 /// What the shaping needs of a car comes as numbers (`CarSide`): no file of the controls
-/// names the cars, the simulation or a car's parameters.
+/// names the cars, the simulation, the physics' car or its parameters. (The physics'
+/// `Controls`, what a controller gives, is theirs to name.)
 #[test]
 fn nothing_under_controls_knows_a_car() {
     let found = places(&sources("controls"), |l| {
-        l.contains("crate::cars")
-            || l.contains("crate::sim")
+        // (A list of imports: `crate::{cars, ..}`.)
+        let listed = |from: &str, names: &[&str]| {
+            l.contains(&format!("{from}::{{")) && words(l).any(|w| names.contains(&w))
+        };
+        ["crate", "super::super"].into_iter().any(|from| {
+            l.contains(&format!("{from}::cars"))
+                || l.contains(&format!("{from}::sim"))
+                || listed(from, &["cars", "sim"])
+        }) || l.contains("m7_physics::Car")
+            || listed("m7_physics", &["Car"])
             || words(l)
                 .any(|w| ["sim_car", "SimCar", "CarParams", "CarKind", "CarDef"].contains(&w))
     });
@@ -100,12 +137,24 @@ fn kind(name: &str) -> Source {
     f
 }
 
-/// The names a file offers at its top level (`pub fn`, `pub const`, `pub struct`).
+/// The names a file offers at its top level, to the crate or beyond.
 fn offered(f: &Source) -> Vec<String> {
-    let name = |l: &String| {
-        ["pub fn ", "pub const ", "pub struct "]
+    const ITEMS: [&str; 7] = [
+        "fn ",
+        "const fn ",
+        "const ",
+        "static ",
+        "struct ",
+        "enum ",
+        "type ",
+    ];
+    let name = |l: &String| -> Option<String> {
+        let item = l
+            .strip_prefix("pub(crate) ")
+            .or_else(|| l.strip_prefix("pub "))?;
+        ITEMS
             .iter()
-            .find_map(|p| words(l.strip_prefix(p)?).next().map(str::to_string))
+            .find_map(|p| words(item.strip_prefix(p)?).next().map(str::to_string))
     };
     f.lines.iter().filter_map(name).collect()
 }
@@ -187,12 +236,11 @@ fn the_sim_takes_input_only_as_controllers() {
 /// layers, the force feedback's.
 #[test]
 fn one_file_uses_hidapi() {
-    let mut files: Vec<String> = sources("")
+    let files: Vec<String> = sources("")
         .into_iter()
         .filter(|f| f.lines.iter().any(|l| words(l).any(|w| w == "hidapi")))
         .map(|f| f.path)
         .collect();
-    files.dedup();
     assert_eq!(files, ["ffb/classic_hid.rs"]);
 }
 
@@ -208,6 +256,7 @@ fn each_piece_is_defined_once() {
         ("fn curve_k(", "controls/shaping/curve.rs"),
         ("fn shape(x: f64, curve: f64)", "controls/shaping/curve.rs"),
         ("fn unshape(", "controls/shaping/curve.rs"),
+        ("fn slip_rate_of(", "controls/mod.rs"),
     ] {
         let found = places(&all, |l| l.contains(piece));
         assert!(

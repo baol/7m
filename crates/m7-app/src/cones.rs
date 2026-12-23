@@ -586,7 +586,7 @@ fn edge_in_flank(
 #[cfg(test)]
 mod tests {
     use crate::cars::CarKind;
-    use crate::shaping::RawInput;
+    use crate::controls::shaping::RawInput;
     use crate::sim::Sim;
     use bevy::prelude::Vec3;
     use m7_physics::nalgebra::Point3;

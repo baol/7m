@@ -5,9 +5,9 @@
 use crate::cars::CarKind;
 use crate::cones::Cone;
 use crate::contact::{resolve, CarKin, ContactState, Rails};
+use crate::controls::shaping::{Aids, RawInput};
 use crate::layout::Layout;
 use crate::scene::{RoadScene, SceneId};
-use crate::shaping::{Aids, RawInput};
 pub use crate::sim_car::SimCar;
 use m7_physics::nalgebra::Vector3;
 use m7_physics::Terrain;
@@ -96,10 +96,8 @@ pub struct Sim {
     /// The guard rails' permanent deflection (`contact::resolve`): the world's, so a rail
     /// bent by one car is bent for every car; straight again in a new scene.
     pub rails: Rails,
-    /// The driver's aids that are on: player 1's, told to every car's controller each tick,
-    /// as `raw` is (`tick`). One switch for all the cars: a second car in the list follows
-    /// it. (Before the controllers each car had its own pair and the keys and menus set
-    /// `cars[0]`'s only, so a second car kept both on.)
+    /// The driver's aids that are on: one pair, the player's, handed to every car's
+    /// controller each tick, as `raw` is (`tick`).
     pub aids: Aids,
     /// Ticks simulated since start.
     pub ticks: u64,

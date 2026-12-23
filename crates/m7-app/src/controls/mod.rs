@@ -3,9 +3,10 @@
 //! Nothing here knows a car: what the shaping needs of the one it drives comes as numbers
 //! in a [`CarSide`].
 //!
-//! Two clocks run through it. Once a drawn frame a player's [`Seat`] is filled with what they
-//! ask for ([`actions::Actions`]), which the game reads, and the game fills a [`CarFeel`]. Once a physics step the sim gives a
-//! car's [`Controller`] the [`CarSide`] and takes the positions of its controls.
+//! Two clocks run through it. Once a drawn frame a player's [`Seat`] is filled with what
+//! they ask for ([`actions::Actions`]), which the game reads, and the game fills a
+//! [`CarFeel`]. Once a physics step the sim gives a car's [`Controller`] the [`CarSide`]
+//! and takes the positions of its controls.
 
 pub mod actions;
 pub mod function;
@@ -54,6 +55,12 @@ pub struct CarSide {
     /// telemetry.
     pub rear_slip: f64,
     /// Body-slip rate [rad/s]: yaw rate (positive left) minus the turn rate of the path
-    /// (`shaping::stick::slip_rate_of` the telemetry).
+    /// ([`slip_rate_of`] the telemetry).
     pub slip_rate: f64,
+}
+
+/// Body-slip rate [rad/s] from the yaw rate [rad/s, positive left], the lateral
+/// acceleration [g, positive to the right as in the telemetry] and the speed [m/s].
+pub fn slip_rate_of(yaw_rate: f64, lat_g: f64, speed: f64) -> f64 {
+    yaw_rate + lat_g * 9.81 / speed.abs().max(3.0)
 }

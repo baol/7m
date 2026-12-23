@@ -33,8 +33,8 @@
 //!
 //! `PROBE="name=value ...; ..."` adds setups to the report.
 
-use crate::controls::CarSide;
-use crate::shaping::{self, slip_rate_of, stick_for, Aids, RawInput};
+use crate::controls::shaping::{self, stick_for, Aids, RawInput};
+use crate::controls::{slip_rate_of, CarSide};
 use m7_physics::nalgebra::Vector3;
 use m7_physics::{Car, CarParams, Controls};
 use std::collections::VecDeque;

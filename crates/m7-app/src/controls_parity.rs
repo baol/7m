@@ -14,7 +14,7 @@
 //! with `today`'s signature and give it to `traces`; the recorded file must still match.
 //! There is no physics in it: `Profile` is scripted, so a trace changes only with the
 //! shaping. What `SimCar::shape_input` adds around the controller is held by a test of its own
-//! (`the_sim_fills_the_shaper_as_the_cases_do`) and by the case `SHIFTS`, which runs through
+//! (`the_sim_fills_the_cars_side_as_the_cases_do`) and by the case `SHIFTS`, which runs through
 //! `shape_input` itself.
 //!
 //! **The record** is `controls_parity.json`: per car and case the 64-bit FNV-1a hash of
@@ -26,9 +26,9 @@
 //! elsewhere (as for the roadster's regression trace), so the comparison is ignored there.
 
 use crate::cars::CarKind;
-use crate::controls::{CarSide, Controller, Scripted};
-use crate::response::{Control, Curve, Response};
-use crate::shaping::{slip_rate_of, Aids, RawInput, KEY_BRAKE};
+use crate::controls::shaping::curve::{Control, Curve, Response};
+use crate::controls::shaping::{Aids, RawInput, KEY_BRAKE};
+use crate::controls::{slip_rate_of, CarSide, Controller, Scripted};
 use crate::sim::{Sim, DT};
 use crate::sim_car::SimCar;
 use crate::wheel::{wheel_to_steer, WheelSettings};
@@ -89,7 +89,7 @@ fn cars() -> Vec<(String, Figures)> {
 }
 
 /// Today's shaping behind the seam: the cars' controller, `Scripted`, told and shown the car
-/// as `SimCar::shape_input` does. (Recorded from the shaper before it, `InputShaper`.)
+/// as `SimCar::shape_input` does.
 fn today(car: &Figures) -> Box<dyn FnMut(&RawInput, &Profile) -> Controls> {
     let car = *car;
     let mut s = Scripted::default();
@@ -1077,7 +1077,7 @@ fn todays_shaping_is_reproduced() {
 /// `today` fills the controller's `CarSide` as `SimCar::shape_input` does: both shape the
 /// same drive (real physics here, 2 s on each car with every device) to the same bits.
 #[test]
-fn the_sim_fills_the_shaper_as_the_cases_do() {
+fn the_sim_fills_the_cars_side_as_the_cases_do() {
     let mut sim = Sim::new();
     for kind in CarKind::ALL {
         sim.set_car(0, kind);

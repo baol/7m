@@ -39,7 +39,7 @@ pub static DEF: CarDef = CarDef {
         pulse: 0.0,
     },
     // The input shaping's own figure (`shaping::WHEEL_TURN`).
-    wheel_turn: |_| crate::shaping::WHEEL_TURN,
+    wheel_turn: |_| crate::controls::shaping::WHEEL_TURN,
     // Rack travel scales the 24.7 deg of the base car.
     autodrive_full_lock: Some(|p| (24.7 * p.steering.rack_travel / 0.050).to_radians()),
     setups_subdir: None,
@@ -61,7 +61,9 @@ mod tests {
     use super::*;
 
     /// The keys' and the stick's limits are calibrated on this car's full lock with its
-    /// default rack: the shaping's constant is the physics' own figure.
+    /// default rack: the shaping's constant is the physics' own figure, to the bit where it
+    /// was computed (as the shaping's parity record, `controls_parity`), elsewhere within
+    /// what another maths library changes.
     #[test]
     fn the_shaping_is_calibrated_on_this_cars_full_lock() {
         use crate::controls::shaping::keyboard::BASE_LOCK_DEG;
@@ -70,10 +72,16 @@ mod tests {
             .full_lock_deg
             .abs();
         assert!((lock - 24.7).abs() < 0.01, "default lock {lock:.2}");
-        assert_eq!(
-            lock.to_bits(),
-            BASE_LOCK_DEG.to_bits(),
+        assert!(
+            (lock - BASE_LOCK_DEG).abs() < 1e-9,
             "the physics gives {lock:?}, the shaping has {BASE_LOCK_DEG:?}"
         );
+        if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
+            assert_eq!(
+                lock.to_bits(),
+                BASE_LOCK_DEG.to_bits(),
+                "the physics gives {lock:?}, the shaping has {BASE_LOCK_DEG:?}"
+            );
+        }
     }
 }

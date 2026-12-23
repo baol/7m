@@ -2290,7 +2290,7 @@ mod tests {
         let ((mut sim, i, spot), (mut twin, ..)) = (start(true), start(false));
         let (mut r, mut rt) = (runs(), runs());
         let before = sim.cones[i].clone();
-        let input = crate::shaping::RawInput {
+        let input = crate::controls::shaping::RawInput {
             clutch: 1.0,
             ..Default::default()
         };

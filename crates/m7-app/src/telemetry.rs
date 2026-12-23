@@ -15,7 +15,7 @@
 use crate::car_view::iso_to_transform;
 use crate::rewind::{self, ch, Frame, Playhead, Pose, Ring, View, NCH, NLINK};
 use crate::sim::Sim;
-use crate::{RawInputRes, SimRes, UiCapture, UiFlags};
+use crate::{SimRes, UiCapture, UiFlags};
 use bevy::prelude::*;
 use bevy_egui::{egui, EguiContexts, EguiPrimaryContextPass};
 use egui_plot::{Line, LineStyle, Plot, Span, VLine};
@@ -254,7 +254,7 @@ struct AutoRewind {
 /// One frame of the live car.
 fn capture(
     sim: &Sim,
-    raw: &crate::shaping::RawInput,
+    raw: &crate::controls::shaping::RawInput,
     links: &mut Vec<(
         m7_physics::nalgebra::Point3<f64>,
         m7_physics::nalgebra::Point3<f64>,
@@ -345,7 +345,7 @@ fn capture(
 fn record_and_replay(
     time: Res<Time>,
     sim: Res<SimRes>,
-    raw: Res<RawInputRes>,
+    seat: Res<crate::controls::Seat>,
     mut flags: ResMut<UiFlags>,
     mut rw: ResMut<Rewind>,
     mut auto: ResMut<AutoRewind>,
@@ -396,7 +396,7 @@ fn record_and_replay(
         }
         let t = sim.0.ticks as f64 * crate::sim::DT;
         if rw.ring.wants(t) {
-            let f = capture(&sim.0, &raw.0, &mut rw.links);
+            let f = capture(&sim.0, &seat.frame().raw, &mut rw.links);
             rw.ring.push(f);
         }
         return;

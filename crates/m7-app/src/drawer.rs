@@ -1867,7 +1867,7 @@ fn key_slot(ui: &mut egui::Ui, key: Option<keymap::Bind>, armed: bool) -> egui::
 /// Response curves of the device in use (plain gamepad or bound wheel / pedals): `max` and
 /// `curve` per control, a curve plot with the live input, and the half / three-quarter values.
 fn response_section(ui: &mut egui::Ui, w: &mut WheelState, now: f64) {
-    use crate::response::{Control, ResponseSet, Target};
+    use crate::controls::shaping::curve::{Control, ResponseSet, Target};
     let small = |t: String| egui::RichText::new(t).size(12.0);
     ui.add_space(6.0);
     ui.label(egui::RichText::new("Response").color(DIM));
@@ -1931,7 +1931,7 @@ fn response_section(ui: &mut egui::Ui, w: &mut WheelState, now: f64) {
                     _ => "Output at full travel: caps the pedal.",
                 };
                 changed |= ui
-                    .add(egui::Slider::new(&mut curve.max, crate::response::MAX_MIN..=1.0).step_by(0.01).fixed_decimals(2).text(small("max".into())))
+                    .add(egui::Slider::new(&mut curve.max, crate::controls::shaping::curve::MAX_MIN..=1.0).step_by(0.01).fixed_decimals(2).text(small("max".into())))
                     .on_hover_text(hint)
                     .changed();
                 changed |= ui
@@ -1970,7 +1970,7 @@ fn response_section(ui: &mut egui::Ui, w: &mut WheelState, now: f64) {
 
 /// About 120 x 120 px curves plot: axes 0..1, a faint linear diagonal, the curve, and a dot at
 /// the current travel and output.
-fn curve_plot(ui: &mut egui::Ui, c: crate::response::Curve, live: Option<f64>) {
+fn curve_plot(ui: &mut egui::Ui, c: crate::controls::shaping::curve::Curve, live: Option<f64>) {
     let (rect, _) = ui.allocate_exact_size(egui::vec2(120.0, 120.0), egui::Sense::hover());
     let p = ui.painter_at(rect);
     p.rect_filled(rect, 3.0, egui::Color32::from_gray(24));

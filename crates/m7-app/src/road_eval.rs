@@ -29,10 +29,10 @@
 //!     cargo test --release -p m7-app road_setup_search -- --ignored --nocapture
 //!     cargo test --release -p m7-app road_setup_knife_edge -- --ignored --nocapture
 
+use crate::controls::shaping::{key_rates, RawInput, KEY_BRAKE};
 use crate::controls::Controller;
 use crate::layout::Layout;
 use crate::scene::{self, RoadScene, SceneId};
-use crate::shaping::{key_rates, RawInput, KEY_BRAKE};
 use crate::sim::{Sim, DT};
 use m7_physics::nalgebra::Vector3;
 use m7_physics::{Car, CarParams, Terrain};
@@ -3468,7 +3468,7 @@ pub fn thumb_run(
                 ..Default::default()
             },
             _ => RawInput {
-                steer: crate::response::Curve::PAD.apply_signed(x),
+                steer: crate::controls::shaping::curve::Curve::PAD.apply_signed(x),
                 stick_travel: Some(x),
                 analog_steer: true,
                 throttle,
