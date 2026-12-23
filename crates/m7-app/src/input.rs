@@ -1164,8 +1164,7 @@ mod tests {
             let leave = w.register_system(super::save_keys_on_exit);
             w.run_system(leave).unwrap();
             assert!(!file.exists(), "nobody asked to leave");
-            w.init_resource::<Messages<AppExit>>();
-            w.write_message(AppExit::Success);
+            w.write_message(bevy::app::AppExit::Success);
             w.run_system(leave).unwrap();
             assert_eq!(file.exists(), persist);
         }
