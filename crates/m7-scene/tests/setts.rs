@@ -141,8 +141,10 @@ fn sett_place_same_on_the_piece_and_the_whole() {
     let bytes_sum = 0u64;
     let keys = world::road_keys(scene);
     let pts = stone_points(scene, t, 3000);
+    let _turn = ROUGHNESS.lock().unwrap_or_else(|e| e.into_inner());
     let mut seen = 0;
     let mut pieces = 0;
+    let (mut worst, mut cores) = (0.0f64, 0usize);
     for cell in world::tile_cells(scene) {
         let mut part = world::cut(scene, cell, "tusa-cefalu", bytes_sum);
         if !part.roads.iter().any(|r| r.samples.iter().any(|s| s.surf == surf::STONE)) {
@@ -153,20 +155,35 @@ fn sett_place_same_on_the_piece_and_the_whole() {
         let tt = SceneTerrain::new(&back);
         let frame = world::s2frame(&back).expect("a piece of the world");
         pieces += 1;
-        for &(p, _) in &pts {
+        for &(p, kind) in &pts {
             if frame.cell(p[0], p[1], cell.level) != cell {
                 continue;
             }
             let (a, b) = (t.sett_place(p[0], p[1], f64::INFINITY).unwrap(), tt.sett_place(p[0], p[1], f64::INFINITY).expect("stone in the piece too"));
             assert!((a[0] - b[0]).abs() < 1e-9 && (a[1] - b[1]).abs() < 1e-9, "at {p:?}: {a:?} in the whole, {b:?} in the piece");
             seen += 1;
+            // The relief a tyre's contact ray reads there (its height with the roughness
+            // less the height without): the same in the piece, to 0.1 mm.
+            let relief = |t: &SceneTerrain| {
+                let y = t.height_at_bare(p[0], p[1]) + 0.3;
+                t.set_roughness(1.0);
+                let rough = t.level_height_bare(p[0], p[1], y);
+                t.set_roughness(0.0);
+                let smooth = t.level_height_bare(p[0], p[1], y);
+                t.set_roughness(1.0);
+                rough - smooth
+            };
+            let (ra, rb) = (relief(t), relief(&tt));
+            assert!((ra - rb).abs() < 1e-4, "at {p:?} (kind {kind}): relief {:.3} mm in the whole, {:.3} mm in the piece", ra * 1e3, rb * 1e3);
+            worst = worst.max((ra - rb).abs());
+            cores += (kind == 1) as usize;
         }
         if seen >= 400 && pieces >= 3 {
             break;
         }
     }
-    println!("{seen} stone points compared in {pieces} pieces");
-    assert!(seen >= 200, "{seen}");
+    println!("{seen} stone points compared in {pieces} pieces ({cores} in junctions): the relief within {:.4} mm", worst * 1e3);
+    assert!(seen >= 200 && cores >= 50, "{seen} points, {cores} in junctions");
 }
 
 /// Review focus 1: past a street's end its fans go straight on, with stones of the stated

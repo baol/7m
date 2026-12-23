@@ -2953,8 +2953,9 @@ impl SceneTerrain {
     /// The patch raster's height at (x, z), by a retaining wall through the patch its own
     /// side's: read `WALL_CUT` m out from the wall's line (`wall_cut`), so the surface
     /// meets the wall's face level on both sides (the step is inside the wall).
+    /// `at` is the point on the raster (`Patch::locate`).
     #[inline]
-    fn patch_h(&self, pi: usize, x: f64, z: f64) -> f64 {
+    fn patch_h_at(&self, pi: usize, x: f64, z: f64, at: (usize, usize, f64, f64)) -> f64 {
         let p = &self.patches[pi].p;
         if !self.patches[pi].cuts.is_empty() {
             if let Some(c) = self.wall_cut(pi, x, z) {
@@ -2962,7 +2963,7 @@ impl SceneTerrain {
                 return p.sample(&p.h, x + k * c.out[0], z + k * c.out[1]);
             }
         }
-        p.sample(&p.h, x, z)
+        p.sample_at(&p.h, at)
     }
 
     /// Patch surface at (x, z): baked height, kerbs of raised islands, roughness on the
@@ -2970,10 +2971,12 @@ impl SceneTerrain {
     fn patch_height(&self, pi: usize, x: f64, z: f64, rk: f64, hits: Option<&[Option<Hit>; MAX_HITS]>) -> f64 {
         let pr = &self.patches[pi];
         let p = &pr.p;
-        let mut h = self.patch_h(pi, x, z);
-        let sdf = p.sample(&p.sdf, x, z);
+        // (the point's cell of the raster, worked out once for all that is read there)
+        let at = p.locate(x, z);
+        let mut h = self.patch_h_at(pi, x, z, at);
+        let sdf = p.sample_at(&p.sdf, at);
         if sdf > 0.0 && !p.kerb.is_empty() {
-            let kb = p.sample(&p.kerb, x, z);
+            let kb = p.sample_at(&p.kerb, at);
             if kb > 0.0 {
                 h += kb * smoothstep(sdf / KERB_CHAMFER);
             }
@@ -2983,7 +2986,7 @@ impl SceneTerrain {
             let mut r = self.rough.texture(x, z);
             if pr.stone {
                 // (setts on the patch: a street's own or a square's, as `sett_lay` says)
-                let lay = self.patch_felt(pi, x, z, hits);
+                let lay = self.patch_felt(pi, x, z, at, hits);
                 if let Some((w, felt)) = lay {
                     let stone = self.stone_k * r + felt;
                     r = if w >= 1.0 { stone } else { r + w * (stone - r) };
@@ -3724,14 +3727,7 @@ impl SceneTerrain {
     /// point its cell's street does not hold, is `patch_lay`. (That differs from `patch_lay`
     /// only where another street's formation, earlier in the index, cuts a cell without
     /// reaching its corners or its middle: less than half a cell.)
-    fn patch_felt(&self, pi: usize, x: f64, z: f64, hits: Option<&[Option<Hit>; MAX_HITS]>) -> Option<(f64, f64)> {
-        let p = &self.patches[pi].p;
-        let at = |v: f64, v0: f64, n: usize| {
-            let f = ((v - v0) / p.cell).clamp(0.0, (n - 1) as f64);
-            let i = (f as usize).min(n - 2);
-            (i, f - i as f64)
-        };
-        let ((ix, fx), (iz, fz)) = (at(x, p.x0, p.nx), at(z, p.z0, p.nz));
+    fn patch_felt(&self, pi: usize, x: f64, z: f64, (ix, iz, fx, fz): (usize, usize, f64, f64), hits: Option<&[Option<Hit>; MAX_HITS]>) -> Option<(f64, f64)> {
         let code = self.lay_cell(pi, ix, iz);
         let full = code & 15;
         if full == 0 {
@@ -3902,7 +3898,7 @@ impl SceneTerrain {
         if let Some(pi) = self.cell(x, z).and_then(|c| self.patch_at(c, x, z)) {
             let pr = &self.patches[pi];
             if pr.p.inset(x, z) >= pr.p.blend {
-                return if pr.stone { self.patch_felt(pi, x, z, Some(&hits)).map_or(0.0, |l| l.0) } else { 0.0 };
+                return if pr.stone { self.patch_felt(pi, x, z, pr.p.locate(x, z), Some(&hits)).map_or(0.0, |l| l.0) } else { 0.0 };
             }
         }
         hits.iter().flatten().find(|h| Self::in_formation(h)).map_or(0.0, |h| h.lat.stone)

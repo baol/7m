@@ -422,20 +422,30 @@ impl Patch {
     pub fn contains(&self, x: f64, z: f64) -> bool {
         x >= self.x0 && z >= self.z0 && x <= self.x0 + self.cell * (self.nx - 1) as f64 && z <= self.z0 + self.cell * (self.nz - 1) as f64
     }
-    /// Bilinear interpolation of a node field at (x, z) (clamped to the rectangle).
+    /// The raster cell holding (x, z) (clamped to the rectangle) and the point within it:
+    /// (column, row, across, along), the last two 0 to 1.
     #[inline]
-    pub fn sample(&self, v: &[f32], x: f64, z: f64) -> f64 {
+    pub fn locate(&self, x: f64, z: f64) -> (usize, usize, f64, f64) {
         let fx = ((x - self.x0) / self.cell).clamp(0.0, (self.nx - 1) as f64);
         let fz = ((z - self.z0) / self.cell).clamp(0.0, (self.nz - 1) as f64);
         let i = (fx as usize).min(self.nx - 2);
         let k = (fz as usize).min(self.nz - 2);
-        let (u, w) = (fx - i as f64, fz - k as f64);
+        (i, k, fx - i as f64, fz - k as f64)
+    }
+    /// Bilinear interpolation of a node field at a located point (`locate`).
+    #[inline]
+    pub fn sample_at(&self, v: &[f32], (i, k, u, w): (usize, usize, f64, f64)) -> f64 {
         let r0 = k * self.nx + i;
         let r1 = r0 + self.nx;
         let (a, b, c, d) = (v[r0] as f64, v[r0 + 1] as f64, v[r1] as f64, v[r1 + 1] as f64);
         let top = a + (b - a) * u;
         let bot = c + (d - c) * u;
         top + (bot - top) * w
+    }
+    /// Bilinear interpolation of a node field at (x, z) (clamped to the rectangle).
+    #[inline]
+    pub fn sample(&self, v: &[f32], x: f64, z: f64) -> f64 {
+        self.sample_at(v, self.locate(x, z))
     }
     /// Round heights and distances to what the file stores (the baker applies this so its
     /// checks see what the game loads).
