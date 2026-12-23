@@ -1708,7 +1708,7 @@ pub(crate) fn piece_rule(sh: &Shared, ax: f64, az: f64) -> (f64, f64) {
     let rule = piece_res_rule(sh, ax, az);
     let bound = if !low_geometry() {
         GROUND_BOUND
-    } else if rule <= 2.0 {
+    } else if rule <= 2.0 && far_step().is_none() {
         LOW_ROAD_BOUND
     } else {
         LOW_BOUND
@@ -2230,7 +2230,7 @@ fn piece_res_roads(sh: &Shared, ax: f64, az: f64) -> f64 {
     let dist = piece_dist(sh, ax, az);
     if low_geometry() {
         return if dist < 0.0 {
-            2.0
+            far_step().unwrap_or(2.0)
         } else if dist < 160.0 {
             8.0
         } else if dist < 420.0 {
@@ -2248,6 +2248,23 @@ fn piece_res_roads(sh: &Shared, ax: f64, az: f64) -> f64 {
     } else {
         16.0
     }
+}
+
+/// The step of a road's squares in the count of `low` with a precise ring
+/// (`stream_tests::low_ring_count`), `None`: as drawn.
+#[inline]
+fn far_step() -> Option<f64> {
+    #[cfg(test)]
+    return FAR_HERE.with(|c| c.get());
+    #[cfg(not(test))]
+    None
+}
+
+#[cfg(test)]
+thread_local! {
+    /// `far_step` for the current test thread. (A `Shared` made for one step is asked with
+    /// that step only: its memos do not know it.)
+    pub(crate) static FAR_HERE: std::cell::Cell<Option<f64>> = const { std::cell::Cell::new(None) };
 }
 
 #[inline]

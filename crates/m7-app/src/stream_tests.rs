@@ -4255,3 +4255,381 @@ fn stone_to_asphalt_at_the_same_place() {
     }
     assert!(seen >= 1, "no road turns from stone to asphalt between junctions");
 }
+
+/// Squares (`road_view::PIECE`) along a chunk's side, and along a block's: the ring's unit
+/// of mesh in `low_ring_count`.
+const RING_N: usize = (CHUNK / road_view::PIECE) as usize;
+const RING_B: usize = 4;
+
+/// A chunk's ground on `low` in one version (as drawn, or with a coarser step where a road
+/// runs), by 32 m square.
+struct RingSide {
+    /// Triangles of the terrain layer, skirts with the square they hang from.
+    tris: Vec<usize>,
+    /// Per square and edge (as `skirt_depth` numbers them), the drawn edge's heights every 2 m
+    /// and its step [m].
+    edges: Vec<[(Vec<f64>, f64); 4]>,
+    /// Group boxes of everything but the terrain layer: the paving first (group 7 when it has
+    /// a mesh of its own, `None` box: none), then the other groups.
+    paving: Option<(usize, [f64; 4])>,
+    rest: Vec<GroupBox>,
+}
+
+fn ring_side(road: &RoadScene, sh: &road_view::Shared, k: Key) -> RingSide {
+    let t = road.terrain.as_ref();
+    let (x0, z0) = (k.0 as f64 * CHUNK, k.1 as f64 * CHUNK);
+    let pc = road_view::PIECE;
+    let mut tris = vec![0usize; RING_N * RING_N];
+    let mut paving: Option<(usize, [f64; 4])> = None;
+    for (l, m, n) in road_view::build_chunk(road, sh, k) {
+        let Some(bevy::mesh::VertexAttributeValues::Float32x3(p)) =
+            m.attribute(Mesh::ATTRIBUTE_POSITION)
+        else {
+            panic!("no corners")
+        };
+        if l == 0 {
+            let Some(bevy::mesh::VertexAttributeValues::Float32x3(nor)) =
+                m.attribute(Mesh::ATTRIBUTE_NORMAL)
+            else {
+                panic!("no normals")
+            };
+            for (q, nr) in p.chunks_exact(3).zip(nor.chunks_exact(3)) {
+                // (a skirt lies on its square's edge and faces out: a little in from it)
+                let c = |a: usize| {
+                    let v = ((q[0][a] + q[1][a] + q[2][a]) / 3.0 - 0.05 * nr[0][a]) as f64;
+                    let i = (v / pc).floor();
+                    assert!(
+                        (0.0..RING_N as f64).contains(&i),
+                        "a ground triangle at {v} m of its chunk"
+                    );
+                    i as usize
+                };
+                tris[c(2) * RING_N + c(0)] += 1;
+            }
+        } else if l != 0 && layer_group(l) == 0 {
+            let mut r = paving.map_or(
+                [
+                    f64::INFINITY,
+                    f64::INFINITY,
+                    f64::NEG_INFINITY,
+                    f64::NEG_INFINITY,
+                ],
+                |v| v.1,
+            );
+            for v in p {
+                let (x, z) = (x0 + v[0] as f64, z0 + v[2] as f64);
+                r = [r[0].min(x), r[1].min(z), r[2].max(x), r[3].max(z)];
+            }
+            paving = Some((paving.map_or(0, |v| v.0) + n, r));
+        }
+    }
+    let edges = (0..RING_N * RING_N)
+        .map(|q| {
+            let (ax, az) = (x0 + (q % RING_N) as f64 * pc, z0 + (q / RING_N) as f64 * pc);
+            let res = road_view::piece_res(t, sh, ax, az);
+            std::array::from_fn(|e| {
+                let at = |u: f64| match e {
+                    0 => [ax + u, az],
+                    1 => [ax + u, az + pc],
+                    2 => [ax, az + u],
+                    _ => [ax + pc, az + u],
+                };
+                let node: Vec<f64> = (0..=(pc / res) as usize)
+                    .map(|i| {
+                        let p = at(i as f64 * res);
+                        road_view::drawn_y(t, sh, p[0], p[1])
+                    })
+                    .collect();
+                let ys = (0..=(pc / 2.0) as usize)
+                    .map(|j| {
+                        let f = j as f64 * 2.0 / res;
+                        let i = (f.floor() as usize).min(node.len() - 2);
+                        node[i] + (f - i as f64) * (node[i + 1] - node[i])
+                    })
+                    .collect();
+                (ys, res)
+            })
+        })
+        .collect();
+    let rest = group_boxes(road, sh, k)
+        .into_iter()
+        .filter(|b| b.0 != 0)
+        .collect();
+    RingSide {
+        tris,
+        edges,
+        paving,
+        rest,
+    }
+}
+
+/// Triangles of the strip between edge `a` and edge `b` where they lie apart (over 2 cm), at
+/// the finer one's step.
+fn ring_strip(a: &(Vec<f64>, f64), b: &(Vec<f64>, f64)) -> usize {
+    ring_under(a.1.min(b.1), |j| (a.0[j] - b.0[j]).abs())
+}
+
+/// Triangles of `a`'s skirt where it lies over `b`, at `a`'s step.
+fn ring_skirt(a: &(Vec<f64>, f64), b: &(Vec<f64>, f64)) -> usize {
+    ring_under(a.1, |j| a.0[j] - b.0[j])
+}
+
+fn ring_under(step: f64, d: impl Fn(usize) -> f64) -> usize {
+    let m = (step / 2.0) as usize;
+    2 * (0..(road_view::PIECE / step) as usize)
+        .filter(|s| (s * m..=(s + 1) * m).any(|j| d(j) > 0.02))
+        .count()
+}
+
+/// How many triangles and draws `low` has on a scene's main road with the ground as drawn
+/// today within a radius of the car and coarser (4 or 8 m where a road runs, within
+/// `LOW_BOUND`) beyond, switched by 32 m squares: the views, ranges and allowances of
+/// `low_drive`. A square turns near at the radius and far again 16 m past it. Counted:
+/// - ground in a chunk the ring touches as blocks of 4 x 4 squares, each culled by its own
+///   box, its paving a draw of its own; other chunks as today, one mesh with their paving
+///   ("blocks"); and with every chunk's ground one mesh ("chunks");
+/// - borders: a strip where a near and a far square meet inside a mesh; on a mesh's edges each
+///   square's skirt down to the neighbour's other version, where it lies lower.
+///
+/// `RING_SCENE=busa|coast M7_SCENES=... cargo test --release -p m7-app low_ring_count -- --ignored --nocapture`
+#[test]
+#[ignore = "a count for a decision; needs RING_SCENE"]
+fn low_ring_count() {
+    use std::sync::atomic::Ordering::Relaxed;
+    let id = match std::env::var("RING_SCENE").as_deref() {
+        Ok("busa") => crate::scene::SceneId::Busa,
+        Ok("coast") => crate::scene::SceneId::TusaCefalu,
+        v => panic!("RING_SCENE: busa or coast, not {v:?}"),
+    };
+    let road = crate::scene::road(id).unwrap();
+    let t = road.terrain.as_ref();
+    let preset = crate::quality::Preset::Low;
+    let (load, unload) = preset.radii();
+    let half = (31f64.to_radians().tan() * 16.0 / 9.0).atan();
+    let back = crate::cars::CarKind::ALL
+        .iter()
+        .map(|c| c.camera().chase_back as f64)
+        .fold(0.0, f64::max);
+    let limit = crate::bench::BUDGET_TRIS_LIMIT as usize;
+    let town = crate::scene::town_look(&road.scene);
+    let pc = road_view::PIECE;
+    // The views, as `low_drive`.
+    struct V {
+        s: f64,
+        forward: bool,
+        p: [f64; 2],
+        cam: [f64; 2],
+        dir: [f64; 2],
+        keys: Vec<Key>,
+    }
+    let mut views: Vec<V> = Vec::new();
+    for forward in [true, false] {
+        let mut loaded: BTreeSet<Key> = BTreeSet::new();
+        let len = t.road_length(0);
+        let mut s = if forward { 0.0 } else { len };
+        while (0.0..=len).contains(&s) {
+            let (p, yaw, _) = t.road_point(0, s, 0.0);
+            let y = if forward {
+                yaw
+            } else {
+                yaw + std::f64::consts::PI
+            };
+            let dir = [y.cos(), -y.sin()];
+            loaded.extend(wanted_from(grid_box(&road), p[0], p[1], load, p));
+            loaded.retain(|k| dist_to(*k, p[0], p[1]) <= unload);
+            views.push(V {
+                s,
+                forward,
+                p,
+                cam: [p[0] - dir[0] * back, p[1] - dir[1] * back],
+                dir,
+                keys: loaded.iter().copied().collect(),
+            });
+            s += if forward { 2.0 } else { -2.0 };
+        }
+    }
+    let keys: Vec<Key> = views
+        .iter()
+        .flat_map(|v| v.keys.iter().copied())
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    let build = |step: Option<f64>| -> HashMap<Key, RingSide> {
+        let here = move || {
+            road_view::LOW_HERE.with(|c| c.set(true));
+            road_view::FAR_HERE.with(|c| c.set(step));
+        };
+        here();
+        let sh = road_view::shared(t, &road.scene);
+        let next = std::sync::atomic::AtomicUsize::new(0);
+        let out = Mutex::new(HashMap::new());
+        std::thread::scope(|sc| {
+            for _ in 0..4 {
+                sc.spawn(|| {
+                    here();
+                    while let Some(&k) = keys.get(next.fetch_add(1, Relaxed)) {
+                        let r = ring_side(&road, &sh, k);
+                        out.lock().unwrap().insert(k, r);
+                    }
+                });
+            }
+        });
+        out.into_inner().unwrap()
+    };
+    let near = build(None);
+    println!("RING {id:?}: {} views, {} chunks", views.len(), keys.len());
+    let seen = |v: &V, g: u8, r: [f64; 4]| {
+        let c = [(r[0] + r[2]) / 2.0, (r[1] + r[3]) / 2.0];
+        preset
+            .range(g, town)
+            .is_none_or(|x| (c[0] - v.cam[0]).hypot(c[1] - v.cam[1]) <= (x + 240.0) as f64)
+            && wedge_meets(v.cam, v.dir, half, r)
+    };
+    let square = |k: Key, q: usize| {
+        [
+            k.0 as i64 * RING_N as i64 + (q % RING_N) as i64,
+            k.1 as i64 * RING_N as i64 + (q / RING_N) as i64,
+        ]
+    };
+    let count = |far: Option<(&HashMap<Key, RingSide>, f64)>, blocks: bool| -> String {
+        let (mut over, mut worst, mut draws, mut borders) =
+            (0usize, (0usize, 0.0, true), 0usize, 0usize);
+        let mut on: std::collections::HashSet<[i64; 2]> = Default::default();
+        let mut way = true;
+        for v in &views {
+            if v.forward != way {
+                way = v.forward;
+                on.clear();
+            }
+            if let Some((_, rad)) = far {
+                let d = |s: &[i64; 2]| {
+                    let (x, z) = (s[0] as f64 * pc, s[1] as f64 * pc);
+                    (v.p[0] - v.p[0].clamp(x, x + pc)).hypot(v.p[1] - v.p[1].clamp(z, z + pc))
+                };
+                on.retain(|s| d(s) <= rad + 16.0);
+                let (r, c) = (
+                    (rad / pc) as i64 + 2,
+                    [(v.p[0] / pc).floor() as i64, (v.p[1] / pc).floor() as i64],
+                );
+                for dz in -r..=r {
+                    for dx in -r..=r {
+                        let s = [c[0] + dx, c[1] + dz];
+                        if rad > 0.0 && d(&s) <= rad {
+                            on.insert(s);
+                        }
+                    }
+                }
+            }
+            let (mut n, mut nd, mut nb) = (OTHER_LOW_TRIS, 0usize, 0usize);
+            for k in &v.keys {
+                let a = &near[k];
+                for &(g, q, r) in &a.rest {
+                    if seen(v, g, r) {
+                        n += q;
+                        nd += 1;
+                    }
+                }
+                let (x0, z0) = (k.0 as f64 * CHUNK, k.1 as f64 * CHUNK);
+                let pave = a.paving;
+                let Some((far, _)) = far else {
+                    let all: usize = a.tris.iter().sum::<usize>() + pave.map_or(0, |p| p.0);
+                    if all > 0 && seen(v, 0, [x0, z0, x0 + CHUNK, z0 + CHUNK]) {
+                        n += all;
+                        nd += 1;
+                    }
+                    continue;
+                };
+                let b = &far[k];
+                let is = |q: usize| on.contains(&square(*k, q));
+                let split = blocks && (0..RING_N * RING_N).any(is);
+                let side = if split { RING_B } else { RING_N };
+                for bz in 0..RING_N / side {
+                    for bx in 0..RING_N / side {
+                        let w = side as f64 * pc;
+                        let (cx, cz) = (x0 + bx as f64 * w, z0 + bz as f64 * w);
+                        if !seen(v, 0, [cx, cz, cx + w, cz + w]) {
+                            continue;
+                        }
+                        let (mut m, mut e) = (0, 0);
+                        for j in 0..side * side {
+                            let (i, l) = (bx * side + j % side, bz * side + j / side);
+                            let q = l * RING_N + i;
+                            let (me, other) = if is(q) { (a, b) } else { (b, a) };
+                            m += me.tris[q];
+                            // (edges 0 / 1: the squares at z - 1, z + 1; 2 / 3: at x - 1, x + 1)
+                            for (edge, (dx, dz)) in [(0i64, -1i64), (0, 1), (-1, 0), (1, 0)]
+                                .into_iter()
+                                .enumerate()
+                            {
+                                let (ni, nl) = (i as i64 + dx, l as i64 + dz);
+                                let inside = ni >= (bx * side) as i64
+                                    && ni < ((bx + 1) * side) as i64
+                                    && nl >= (bz * side) as i64
+                                    && nl < ((bz + 1) * side) as i64;
+                                let back = edge ^ 1;
+                                if inside {
+                                    let nq = nl as usize * RING_N + ni as usize;
+                                    if is(q) && !is(nq) {
+                                        e += ring_strip(&a.edges[q][edge], &b.edges[nq][back]);
+                                    }
+                                    continue;
+                                }
+                                let nk = (
+                                    k.0 + ni.div_euclid(RING_N as i64) as i32,
+                                    k.1 + nl.div_euclid(RING_N as i64) as i32,
+                                );
+                                let nq = nl.rem_euclid(RING_N as i64) as usize * RING_N
+                                    + ni.rem_euclid(RING_N as i64) as usize;
+                                let theirs = if std::ptr::eq(other, a) {
+                                    near.get(&nk)
+                                } else {
+                                    far.get(&nk)
+                                };
+                                if let Some(o) = theirs {
+                                    e += ring_skirt(&me.edges[q][edge], &o.edges[nq][back]);
+                                }
+                            }
+                        }
+                        if !split {
+                            m += pave.map_or(0, |p| p.0);
+                        }
+                        if m > 0 {
+                            n += m + e;
+                            nb += e;
+                            nd += 1;
+                        }
+                    }
+                }
+                if let (true, Some((q, r))) = (split, pave) {
+                    if seen(v, 0, r) {
+                        n += q;
+                        nd += 1;
+                    }
+                }
+            }
+            over += (n > limit) as usize;
+            draws = draws.max(nd);
+            if n > worst.0 {
+                worst = (n, v.s, v.forward);
+                borders = nb;
+            }
+        }
+        format!("{over:4} views over, worst {} at s {:.0} {} (borders {borders}), at most {draws} draws", worst.0, worst.1, if worst.2 { "rising" } else { "falling" })
+    };
+    println!(
+        "RING today:                                {}",
+        count(None, false)
+    );
+    for step in [4.0, 8.0] {
+        let far = build(Some(step));
+        for (what, blocks) in [("blocks", true), ("chunks", false)] {
+            // (0: the far version everywhere, the least any ring can draw)
+            for rad in [0.0, 30.0, 60.0, 100.0, 150.0] {
+                println!(
+                    "RING beyond {rad:3} m {step} m steps, {what}: {}",
+                    count(Some((&far, rad)), blocks)
+                );
+            }
+        }
+    }
+}
