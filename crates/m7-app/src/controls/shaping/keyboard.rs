@@ -86,7 +86,6 @@ impl KeySettings {
     }
 
     /// These as a player's whole file, over the text of the one they have (else the game's).
-    #[cfg(test)]
     pub fn to_text(&self, own: Option<&str>) -> String {
         figures::to_text(figures::KEYBOARD, BUILT_IN, own.unwrap_or(BUILT_IN), self)
     }
@@ -338,8 +337,9 @@ mod tests {
             b = key_pedals(b.0, b.1, 1.0, &on, &slow, 0.001);
             assert_eq!(a.0, b.0, "the throttle");
         }
-        assert!((a.1 - 0.02 * game.brake.press_speed).abs() < 1e-12, "{}", a.1);
-        assert!((b.1 - 0.02 * slow.brake.press_speed).abs() < 1e-12, "{}", b.1);
+        let (fast, half) = (0.02 * game.brake.press_speed, 0.02 * slow.brake.press_speed);
+        assert!((a.1 - fast).abs() < 1e-12, "{}", a.1);
+        assert!((b.1 - half).abs() < 1e-12, "{}", b.1);
         // Let go from the same place: both fall alike.
         let off = RawInput::default();
         assert_eq!(

@@ -8,14 +8,15 @@
 //!   model exports, which build a car and drive nothing, take it too.
 //!
 //! Whoever builds a car says which (`Sim::with_settings`, `SimCar::new`), and the car's
-//! controller keeps it.
+//! controller keeps it until it is given another (`Sim::set_settings`: a figure tuned while
+//! driving). A normal run saves the keyboard's figures when they change (`save_keys`).
 
 use super::shaping::traction::AidSettings;
 use super::shaping::wheel::WheelFeel;
 use super::shaping::{ControllerSettings, KeySettings};
 use crate::data_file::FileError;
 use crate::paths;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 /// Every figure of the shaping: each kind of device's and the aids'. (The touch layer has none
@@ -51,7 +52,7 @@ pub fn settings() -> Settings {
 }
 
 /// Reads the player's own files (`paths::keyboard_file` and the ones after it). For the start
-/// of a normal run alone, before a car is built (a car keeps the settings it was built with):
+/// of a normal run alone, before a car is built (a car starts on the settings it is built with):
 /// the self-test, the tests and the tool runs never call it. A refused file is reported and
 /// the game's stay in use in its place; a keyboard's that lacks a figure is completed.
 pub fn load_player() {
@@ -142,6 +143,46 @@ fn complete_keys(file: &Path) -> Option<String> {
         Ok(()) => format!("{name}: added from the game's file: {}", added.join(", ")),
         Err(e) => format!("cannot write {name}: {e}"),
     })
+}
+
+/// Saves `keys` as the player's keyboard file under `config`, whole. A file that is refused is
+/// copied aside first; the game's own figures are not written where there is no file.
+pub fn save_keys(config: &Path, keys: &KeySettings) -> Result<(), String> {
+    let file = paths::keyboard_file(config);
+    let name = file.display().to_string();
+    let mut own = None;
+    if crate::store::exists(&file) {
+        let text =
+            crate::store::read_to_string(&file).map_err(|e| format!("cannot read {name}: {e}"))?;
+        if KeySettings::from_text(&name, &text).is_ok() {
+            own = Some(text);
+        } else {
+            copy_aside(&file, &text)?;
+        }
+    } else if keys == KeySettings::built_in() {
+        return Ok(());
+    }
+    if let Some(dir) = file.parent() {
+        crate::store::create_dir_all(dir)
+            .map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
+    }
+    crate::store::write(&file, &keys.to_text(own.as_deref()))
+        .map_err(|e| format!("cannot write {name}: {e}"))
+}
+
+/// A copy of the player's `file`, which holds `text`, beside it under a name that is free:
+/// `keyboard.json.before-reset-DATE`. Where it is.
+fn copy_aside(file: &Path, text: &str) -> Result<PathBuf, String> {
+    let name = file.file_name().unwrap_or_default().to_string_lossy();
+    let name = format!("{name}.before-reset-{}", crate::snapshot::now_stamp().0);
+    let mut to = file.with_file_name(&name);
+    let mut n = 1;
+    while crate::store::exists(&to) {
+        n += 1;
+        to = file.with_file_name(format!("{name}-{n}"));
+    }
+    crate::store::write(&to, text).map_err(|e| format!("cannot write {}: {e}", to.display()))?;
+    Ok(to)
 }
 
 /// `to` replaced by what the player's `file` holds, read by `from_text`; left as it is without
@@ -244,6 +285,32 @@ mod tests {
         assert_eq!((read, said.len()), (Settings::built_in(), 1));
         assert!(said[0].contains("format"), "{said:?}");
         assert_eq!(std::fs::read_to_string(&file).unwrap(), older);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Figures saved are the next run's. The game's own make no file, and a refused file is
+    /// kept beside the new one.
+    #[test]
+    fn keys_are_saved_whole() {
+        let dir = std::env::temp_dir().join(format!("m7-key-save-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut mine = Settings::built_in();
+        save_keys(&dir, &mine.keys).unwrap();
+        assert!(!dir.exists(), "the game's figures: nothing to save");
+        mine.keys.steer.reach_halves_at = 61.5 / 3.6;
+        save_keys(&dir, &mine.keys).unwrap();
+        assert_eq!(Settings::with_player(&dir), (mine, Vec::new()));
+
+        let file = paths::keyboard_file(&dir);
+        std::fs::write(&file, "broken").unwrap();
+        save_keys(&dir, &mine.keys).unwrap();
+        assert_eq!(Settings::with_player(&dir), (mine, Vec::new()));
+        let beside = crate::store::list(file.parent().unwrap());
+        let aside: Vec<_> = beside.iter().filter(|p| **p != file).collect();
+        assert_eq!(aside.len(), 1, "{beside:?}");
+        let name = aside[0].file_name().unwrap().to_string_lossy();
+        assert!(name.starts_with("keyboard.json.before-reset-"), "{name}");
+        assert_eq!(std::fs::read_to_string(aside[0]).unwrap(), "broken");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -8,7 +8,8 @@ use crate::audio::EngineAudio;
 use crate::camera::CamState;
 use crate::car_view::{ViewSettings, FLEX_STEPS};
 use crate::controls::function::Kind;
-use crate::controls::shaping::RawInput;
+use crate::controls::settings::save_keys;
+use crate::controls::shaping::{KeySettings, RawInput};
 use crate::controls::{DeviceKind, Function, Seat, Source};
 use crate::keymap::Action;
 use crate::{SimRes, UiFlags};
@@ -26,10 +27,39 @@ impl Plugin for InputPlugin {
                 gather_input,
                 act,
                 crate::cars::options::save_on_change,
+                save_keys_on_change,
             )
                 .chain()
                 .in_set(crate::Stage::Input),
         );
+    }
+}
+
+/// How long the keyboard's figures rest after a change before they are saved [s].
+const SAVE_AFTER: f64 = 0.5;
+
+/// Saves the keyboard's figures with the player's files when they have changed, however that
+/// was (the drawer, the control channel), and rested. Tool runs save nothing.
+fn save_keys_on_change(
+    sim: Res<SimRes>,
+    choice: Option<Res<crate::cars::CarChoice>>,
+    time: Res<Time>,
+    mut seen: Local<Option<KeySettings>>,
+    mut changed_at: Local<Option<f64>>,
+) {
+    let keys = sim.0.cars[0].controller.hands().settings().keys;
+    let now = time.elapsed_secs_f64();
+    if seen.replace(keys).is_some_and(|before| before != keys) {
+        *changed_at = Some(now);
+    }
+    if !changed_at.is_some_and(|t| now - t >= SAVE_AFTER) {
+        return;
+    }
+    *changed_at = None;
+    if choice.is_some_and(|c| c.persist) {
+        if let Err(e) = save_keys(&crate::paths::dirs().config, &keys) {
+            warn!("saving the keyboard's figures: {e}");
+        }
     }
 }
 
@@ -1077,6 +1107,32 @@ mod tests {
         run_input(&mut w);
         let raw = w.resource::<crate::controls::Seat>().frame().raw;
         assert_eq!((raw.throttle, raw.brake), (0.6, 0.4));
+    }
+
+    /// The keyboard's figures are saved once they have rested, in a game run only. (The tests'
+    /// user folder is a private one, `paths`.)
+    #[test]
+    fn changed_key_figures_are_saved_after_a_rest() {
+        use bevy::prelude::Time;
+        let file = crate::paths::keyboard_file(&crate::paths::dirs().config);
+        for persist in [false, true] {
+            let mut w = world(crate::sim::Sim::new());
+            w.insert_resource(crate::cars::CarChoice { persist });
+            let save = w.register_system(super::save_keys_on_change);
+            w.run_system(save).unwrap();
+            let mut mine = crate::controls::settings::Settings::fixture();
+            mine.keys.brake.full_press = 0.4;
+            w.resource_mut::<crate::SimRes>().0.set_settings(mine);
+            w.run_system(save).unwrap();
+            assert!(!file.exists(), "not yet at rest");
+            w.resource_mut::<Time>()
+                .advance_by(std::time::Duration::from_secs(1));
+            w.run_system(save).unwrap();
+            assert_eq!(file.exists(), persist);
+        }
+        let text = std::fs::read_to_string(&file).unwrap();
+        let _ = std::fs::remove_file(&file);
+        assert!(text.contains("\"full_press\": 0.4"), "{text}");
     }
 
     /// The pause key toggles the pause, but not while the touch menu is open (the game

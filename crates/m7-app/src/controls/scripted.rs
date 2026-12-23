@@ -104,11 +104,12 @@ mod tests {
         let mut same = hands;
         hands.set_settings(slow);
         assert_eq!(hands.hands().steer().to_bits(), before.steer.to_bits());
-        assert_eq!(hands.hands().throttle().to_bits(), before.throttle.to_bits());
+        assert_eq!(hands.hands().throttle(), before.throttle);
         let (a, b) = (same.step(&CAR, 0.001), hands.step(&CAR, 0.001));
         assert!((b.throttle - before.throttle - 0.001).abs() < 1e-12);
         let (fast, half) = (a.steer - before.steer, b.steer - before.steer);
-        assert!(half > 0.0 && (2.0 * half - fast).abs() < 1e-12, "{fast} {half}");
+        assert!(half > 0.0, "{half}");
+        assert!((2.0 * half - fast).abs() < 1e-12, "{fast} {half}");
         hands.reset();
         assert_eq!(hands.hands().settings(), &slow);
         assert_eq!(hands.hands().throttle(), 0.0);

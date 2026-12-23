@@ -109,7 +109,6 @@ impl<S> Figure<S> {
     }
 
     /// What it is set to, in its unit, without the noise of the conversion.
-    #[cfg(test)]
     pub fn value(&self, s: &S) -> f64 {
         crate::control::sig((self.get)(s) * self.per())
     }
@@ -171,7 +170,6 @@ pub fn completed<S>(
 
 /// A whole file for the player: `base` (theirs, or the game's) with every figure of `table`
 /// as in `s`, and `made_from`, the name and revision of the game's file, `game`.
-#[cfg(test)]
 pub fn to_text<S>(table: &[Figure<S>], game: &str, base: &str, s: &S) -> String {
     let read = |text| serde_json::from_str::<Value>(text).expect("a file read before");
     let (game, mut v) = (read(game), read(base));
@@ -195,7 +193,8 @@ mod tests {
     fn every_figure_is_its_own() {
         let frozen = Settings::fixture().keys;
         for f in KEYBOARD {
-            assert!(!f.unit.is_empty() && !f.description.is_empty(), "{}", f.path);
+            assert!(!f.unit.is_empty(), "{}", f.path);
+            assert!(!f.description.is_empty(), "{}", f.path);
             assert!(!f.label.is_empty() && f.label.len() <= 32, "{}", f.path);
             let mut s = frozen;
             let x = f.min + 0.4 * (f.max - f.min);
