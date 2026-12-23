@@ -16,10 +16,15 @@ pub struct HelpPlugin;
 
 impl Plugin for HelpPlugin {
     fn build(&self, app: &mut App) {
-        // After the drawer, which styles the context on its first frame.
+        // After the drawer, which styles the context on its first frame; before the two
+        // cards shown over the help, which move themselves to the top each frame: egui
+        // brings a pressed area to the front, and theirs is the last word.
         app.add_systems(
             EguiPrimaryContextPass,
-            help_ui.after(crate::drawer::drawer_ui),
+            help_ui
+                .after(crate::drawer::drawer_ui)
+                .before(crate::try_card::card_ui)
+                .before(crate::qr::card_ui),
         );
     }
 }

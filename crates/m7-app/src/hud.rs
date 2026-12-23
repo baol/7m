@@ -321,6 +321,8 @@ const MAP_MIN: f32 = 120.0;
 const MAP_MAX: f32 = 240.0;
 
 /// The minimap's side in a HUD of height `h` [px].
+// (Read by `try_card`'s layout test.)
+#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) fn map_side(h: f32) -> f32 {
     (MAP_SHARE / 100.0 * h).clamp(MAP_MIN, MAP_MAX)
 }
@@ -343,6 +345,8 @@ const MCP_TEXT: f32 = 12.0;
 const MCP_PAD: f32 = 2.0;
 /// A text line's height as a share of its size. Assumed: Bevy's default, which the HUD's
 /// `text` leaves as it is.
+// (Read by `try_card`'s layout test.)
+#[cfg_attr(not(test), allow(dead_code))]
 const LINE: f32 = 1.2;
 
 /// The height of the bottom corner panels that hold dials (speedometer and rev counter
@@ -354,6 +358,8 @@ pub(crate) const DIAL_PANEL_H: f32 = DIAL + 2.0 * PANEL_PAD;
 /// beside the HUD without reading its nodes (`try_card`). The rows are the most there
 /// are: three in the fps block (rate, scene, route), and two of the status line, which
 /// wraps in a narrow window (assumed: two rows at 900 px wide, not measured).
+// (Read by `try_card`'s layout test.)
+#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) fn right_column_bottom(h: f32) -> f32 {
     const STATUS_ROWS: f32 = 2.0;
     const FPS_ROWS: f32 = 3.0;

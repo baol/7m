@@ -111,6 +111,12 @@ impl Place {
     /// toasts and the timed run's readout (top centre). On the touch layer, whose pedal
     /// column has that corner and which hides the clock, it stays where it was: top
     /// centre, under the HUD's first rows.
+    ///
+    /// Its height is not limited. A subtitle and eight lines of one row each (about 36
+    /// characters) make it 234 px high, which fits between the clock and the minimap
+    /// from a window about 840 px high (900: 65 px to spare under the top right column
+    /// at its tallest). Lines that wrap, or a lower window, take it up over the minimap
+    /// and the fps block: keep the lines short.
     pub fn on(screen: egui::Vec2, panel_h: f32, touch: bool) -> Place {
         let width = WIDTH.min(screen.x - 2.0 * crate::hud::MARGIN);
         if touch {
