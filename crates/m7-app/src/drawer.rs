@@ -1673,7 +1673,14 @@ fn controller_tab(
         .color(DIM),
     );
     let capturing = w.capture.as_ref().map(|c| c.func);
-    for f in Func::ALL {
+    // A device with no bindings of its own is read as a plain gamepad: its rows are the
+    // built-in map the game drives by, and not to be bound one by one (a single binding
+    // would make it a bound device, and the rest of the map would be gone).
+    let plain = name.as_ref().is_some_and(|n| w.profile(n).is_none());
+    if let (true, Some(d)) = (plain, &dev) {
+        pad_map_rows(ui, d);
+    }
+    for f in Func::ALL.into_iter().filter(|_| !plain) {
         let b = name
             .as_ref()
             .and_then(|n| w.profile(n))
@@ -2458,6 +2465,38 @@ fn ffb_section(ui: &mut egui::Ui, w: &mut WheelState, ffb: &mut crate::ffb::FfbR
 
 /// A function's title in the Controller tab, padded to the longest title so the rows'
 /// live values and buttons line up (the labels are monospace).
+/// The built-in map of a plain gamepad (`input::PAD_MAP`), a row for each function with its
+/// inputs and whether one of them is on; then the wheel's functions it has no input for.
+fn pad_map_rows(ui: &mut egui::Ui, d: &crate::wheel::Device) {
+    use crate::controls::Function;
+    use crate::input::PAD_MAP;
+    let small = |t: String| egui::RichText::new(t).size(12.0);
+    let row = |ui: &mut egui::Ui, title: &str, inputs: String, live: &str| {
+        ui.horizontal(|ui| {
+            ui.add_sized([118.0, 18.0], egui::Label::new(small(title.into()).monospace()).truncate());
+            ui.add_sized([150.0, 18.0], egui::Label::new(small(inputs).monospace()).truncate());
+            ui.label(small(live.into()).monospace().color(YELLOW));
+        });
+    };
+    ui.label(small("built in: a gamepad's buttons can be changed once bindings are read from files".into()).color(DIM));
+    let mut seen: Vec<Function> = Vec::new();
+    for (_, f) in PAD_MAP {
+        if seen.contains(&f) {
+            continue;
+        }
+        seen.push(f);
+        let of_f = || PAD_MAP.iter().filter(move |(_, g)| *g == f).map(|(i, _)| *i);
+        let inputs = of_f().map(|i| i.label()).collect::<Vec<_>>().join(", ");
+        let on = of_f().any(|i| d.value(i.source()).is_some_and(|v| i.on(v)));
+        row(ui, f.def().title, inputs, if on { "ON" } else { "-" });
+    }
+    for f in Func::ALL {
+        if !seen.contains(&Function::from(f)) {
+            row(ui, f.title(), "not on a gamepad".into(), "");
+        }
+    }
+}
+
 fn func_title(f: Func) -> String {
     let w = Func::ALL
         .iter()
