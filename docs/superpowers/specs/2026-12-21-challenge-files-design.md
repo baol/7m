@@ -161,11 +161,16 @@ rate (the least angle and speed that count) are set and given their basis in sta
 
 ## Loaded on demand, built up in a festive way
 
-What is always there: the list, and at each challenge's start its start box, its column
-of light and its board (today's `world` start marks), so a challenge is found by driving
-up to it as well as from the globe.
+Before a challenge is accepted, only its start is marked: its start box painted on the
+road, its column of light and its board (today's `world` start marks). These three
+are what makes a challenge found by driving: the column is seen from far off, the board
+names the challenge, and the box is where the driver stops to accept it. They come from
+the list alone (`start`), so nothing of the course is read for them. Everything else
+of the course (its checkpoints, splits, finish, cones and banners) appears only once the
+challenge is accepted. A challenge picked on the globe or in the drawer puts the car in
+its box, accepted.
 
-What comes with the start: the file is read, its points found, its course built
+What comes with acceptance: the file is read, placed on the roads here, its course built
 (`Course::from_file`), and its marks appear along the track from the start box outward,
 in about two seconds:
 
@@ -179,6 +184,25 @@ in about two seconds:
 The clock is armed only once the build-up is done, so it never times a course still
 appearing. Leaving the challenge (driving away, or the restart key outside the box)
 fades the marks out the same way backwards.
+
+On bricks, the build-up goes as far as the bricks that are loaded. Accepting asks for
+the bricks under the course, nearest first; the course's file and its placing need no
+brick, so the course is known whole at once, and each mark waits only for the brick it
+stands on:
+
+- The marks up to the first stretch of the course whose brick is still loading build up
+  at once. The clock is armed when the bricks under the start, the start line and the
+  first checkpoint are in; until then the readout says "LOADING THE ROAD" with a filling
+  bar, and the start light stays red.
+- A mark farther along whose brick arrives later builds up when its brick does: the wave
+  starts again from the edge of the brick and runs on to the end of it, with its cones
+  and bands. The wave never waits for the whole route.
+- Checkpoints are judged on the course's own lines, whole from acceptance, so timing
+  never depends on which marks are drawn yet; the bricks ahead of the car load first,
+  so the driver meets every mark already standing.
+
+On a scene pack every brick is there from the start, and the build-up runs the whole
+course in one wave.
 
 The lot's two challenges keep their course drawn at all times, as now: their ground is
 built for them, and their cones are in the lot's physics from the start
@@ -245,10 +269,44 @@ where each result is a whole entry that stands on its own:
 - An online board later takes the same entries as they are; the file needs no change
   for it.
 
+## The same course on a scene pack and on bricks
+
+A course is measured on the file's own lines, the same in every scene: along the climb,
+the route and each way in, from the start line. The clock's lines, the splits, the
+finish, R's spots and the readout's distance all come from those lines and the points
+of the file. A scene is asked only local questions, which a brick holding a small piece
+of the place answers as well as a whole pack:
+
+- **The street at a point**: the nearest stretch of road to a point, with its
+  OpenStreetMap way, the point's offset across it, its heading, and the half widths of
+  its asphalt, kerbs and verge. This places a gate's posts beside the asphalt, tells
+  whether R's spot is on the course's own street, and checks that the file fits.
+- **The ground's height at a point**, to drape the bands and stand the posts, the board
+  and the cones.
+- **The georeference** of the place: latitude and longitude to the scene's metres.
+
+The pack and the bricks answer these through one interface ("the roads here"), so the
+course is placed by the same code in both. No station along a scene road and no road's
+number is kept: a course placed on bricks is the same course as on the pack wherever the
+two scenes' roads agree.
+
+The per-scene test checks that the file fits each scene: every line of the file reaches
+across its street, each point of the file's lines lies on a street carrying its way
+within a metre of its centre, the posts and the board stand off the asphalt. It runs on
+the pack and on the bricks of the place. When the coast file passes it on the bricks
+unedited, the tool that wrote it is deleted with its names.
+
+A time goes in the list of its challenge and course version, wherever it was set: a time
+set on the pack and one set on the bricks of the same file are in one list. The scene is
+noted beside each time.
+
 ## Stages
 
 Each stage merges and can ship alone. Each step ends with targeted checks; the full
-list runs once per stage, before its review.
+list runs once per stage, before its review. Stages 2 and 3 go in either order: stage 3
+builds on stage 1's coast file, and the lot's two challenges stay drawn at all times, so
+it needs nothing from stage 2; the list names their starts from the start marks they
+already have.
 
 1. **The coast run from its file.** `coast.json` in earth coordinates, written once by
    the tool from train 2's start, climb, splits, ways in, towns and finish;
