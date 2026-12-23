@@ -1395,7 +1395,7 @@ it. A change acts at once, for every car. A changed figure is yellow with the ga
 beside it; **R** puts one back, **reset all to the game's** all of them. The [tuning
 page](#tuning-from-a-phone-or-tablet) has them too.
 
-Your figures are saved half a second after the last change, all of them, in `keyboard.json` in
+Your figures are saved half a second after the last change, or when you leave the game, all of them, in `keyboard.json` in
 the folder `controls` beside `controls.json` (see [Where your files
 live](#where-your-files-live)). The reset of all moves that file aside, to
 `keyboard.json.before-reset-` and the date. You can edit it too: it is read when the game
