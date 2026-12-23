@@ -249,7 +249,7 @@ the run the clock shows.
   and a changed course starts without one. The challenges-as-data plan's local leaderboard
   can point at a run's ghost.
 - **Not recorded**: the suspension links, and the city car's roof, which stands as the
-  option does.
+  option did when the ghost was drawn.
 
 ## Stages
 

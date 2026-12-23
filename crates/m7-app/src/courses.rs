@@ -405,11 +405,11 @@ impl Course {
         }
     }
 
-    /// Which course this is: another one where a line or a check has moved (a ghost is
-    /// raced on the course it was driven on).
+    /// Which course this is: another one where the start box, a line, a check or a cone has
+    /// moved (a ghost is raced on the course it was driven on).
     pub fn version(&self) -> String {
         let mut h = crate::road_course::Fnv::default();
-        h.str(&format!("{:?}", self.steps));
+        h.str(&format!("{:?}", (&self.start_box, &self.steps, &self.cones)));
         h.hex()
     }
 

@@ -324,31 +324,33 @@ impl Runs {
 
     /// What a ghost of `sim`'s car in the place of the run is kept under (None: no run).
     pub fn ghost_key(&self, sim: &crate::sim::Sim) -> Option<crate::ghost::Key> {
-        let course = &self.courses[self.run.as_ref()?.0];
-        let (class, version) = match &self.coast {
-            Some(c) => (format!("{:?}", class_of(sim)), c.version.clone()),
-            None => (String::new(), course.version()),
-        };
-        Some(crate::ghost::Key {
-            place: course.place.key().into(),
-            car: sim.cars[0].kind.key().into(),
-            class,
-            course: version,
-        })
+        let class = self.coast.is_some().then(|| class_of(sim));
+        self.key_of(sim.cars[0].kind.key(), class.as_ref())
     }
 
     /// As `ghost_key`, of the place's best run by any car (None: no best).
     pub fn place_best_key(&self) -> Option<crate::ghost::Key> {
+        if self.coast.is_some() {
+            let class = &self.coast_record.as_ref()?.class;
+            return self.key_of(&class.car, Some(class));
+        }
+        let place = self.courses[self.run.as_ref()?.0].place;
+        self.key_of(&self.bests.record(place)?.0, None)
+    }
+
+    /// The key for a car, on the coast road in its record's class.
+    fn key_of(&self, car: &str, class: Option<&road_records::Class>) -> Option<crate::ghost::Key> {
         let course = &self.courses[self.run.as_ref()?.0];
-        let (car, class, version) = match &self.coast {
-            Some(c) => {
-                let class = &self.coast_record.as_ref()?.class;
-                (class.car.clone(), format!("{class:?}"), c.version.clone())
-            }
-            None => (self.bests.record(course.place)?.0, String::new(), course.version()),
-        };
-        let place = course.place.key().into();
-        Some(crate::ghost::Key { place, car, class, course: version })
+        let words = |c: &road_records::Class| format!("{} | aid {} | {}", c.fit, c.aids, c.road);
+        Some(crate::ghost::Key {
+            place: course.place.key().into(),
+            car: car.into(),
+            class: class.map(words).unwrap_or_default(),
+            course: match &self.coast {
+                Some(c) => c.version.clone(),
+                None => course.version(),
+            },
+        })
     }
 
     /// The driver's name from the drawer: used from now on for the coast road's records
@@ -1113,8 +1115,12 @@ fn coast_events(
                         )
                     }
                     None => {
+                        let class = road_records::Class {
+                            aids: live.class.aids || live.aids,
+                            ..live.class
+                        };
                         runs.finished = runs
-                            .ghost_key(sim)
+                            .key_of(&class.car, Some(&class))
                             .map(|k| (k, time, Some(runs.driver.clone())));
                         let date = road_records::today();
                         save |= runs.records.note_course(&c, &date);
@@ -1124,10 +1130,7 @@ fn coast_events(
                             version: c.version.clone(),
                             scene: c.scene.clone(),
                             driver: runs.driver.clone(),
-                            class: road_records::Class {
-                                aids: live.class.aids || live.aids,
-                                ..live.class
-                            },
+                            class,
                             time,
                             resets,
                             splits: live.splits,

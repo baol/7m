@@ -1957,10 +1957,15 @@ fn rev_transform(n: &RevNeedle, rpm: f32) -> Transform {
 fn update_sunroof(
     time: Res<Time>,
     mut meshes: ResMut<Assets<Mesh>>,
-    mut q_roof: Query<(&mut Sunroof, &Children)>,
+    cars: Query<(), With<SimCarOf>>,
+    mut q_roof: Query<(&mut Sunroof, &Children, &ChildOf)>,
     mut q_parts: Query<(&RoofPart, &mut Visibility, &mut Mesh3d)>,
 ) {
-    for (mut roof, children) in &mut q_roof {
+    // (A ghost's roof stays as it was drawn: the option is the driver's car's.)
+    for (mut roof, children, of) in &mut q_roof {
+        if !cars.contains(of.parent()) {
+            continue;
+        }
         let want = if crate::cars::options::roof_open(roof.car).unwrap_or(false) {
             1.0
         } else {

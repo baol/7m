@@ -35,6 +35,9 @@ const N: usize = 1 + 3 + 4 + 4 * WHEEL + 1;
 const WHEEL: usize = 6;
 /// The file's format; another one is not read.
 const FORMAT: u64 = 1;
+/// The longest run kept, an hour (a choice, three times the coast road's): a car left
+/// standing with the clock going does not fill the memory.
+const MAX_FRAMES: usize = 3600 * RATE_HZ as usize;
 
 /// One moment of a run, in the units above.
 type Frame = [i32; N];
@@ -133,6 +136,9 @@ impl Recording {
             f[8 + i * WHEEL..][..WHEEL].copy_from_slice(&part);
         }
         self.at = now;
+        if self.ghost.frames.len() >= MAX_FRAMES {
+            return;
+        }
         let t = now - self.t0;
         let last = self.ghost.frames.last();
         if !end && last.is_some_and(|l| t < l[0] as f64 * UNIT_T + 0.9 / RATE_HZ) {
@@ -163,7 +169,7 @@ impl Ghost {
         let b = self.frames.get(i + 1).unwrap_or(a);
         let dt = time(b) - time(a);
         let far = (1..4)
-            .map(|k| ((b[k] - a[k]) as f64 * UNIT_M).powi(2))
+            .map(|k| ((b[k] as f64 - a[k] as f64) * UNIT_M).powi(2))
             .sum::<f64>()
             .sqrt();
         // (Put down elsewhere by a reset, faster than any car of ours drives: not a path.)
@@ -173,7 +179,7 @@ impl Ghost {
         } else {
             ((t - time(a)) / dt).clamp(0.0, 1.0)
         };
-        let mix = |k: usize, u: f64| (a[k] as f64 + (b[k] - a[k]) as f64 * s) * u;
+        let mix = |k: usize, u: f64| (a[k] as f64 + (b[k] as f64 - a[k] as f64) * s) * u;
         let turn = |f: &Frame| {
             Quat::from_array(std::array::from_fn(|k| (f[4 + k] as f64 * UNIT_Q) as f32)).normalize()
         };
@@ -248,7 +254,15 @@ impl Ghost {
         for old in crate::store::list(dir) {
             crate::store::remove(&old);
         }
-        if let Err(e) = crate::store::write(path, &self.to_json()) {
+        // (Whole or not at all: the game may be closed while it is written.)
+        #[cfg(not(target_arch = "wasm32"))]
+        let done = {
+            let part = path.with_extension("part");
+            crate::store::write(&part, &self.to_json()).and_then(|_| std::fs::rename(&part, path))
+        };
+        #[cfg(target_arch = "wasm32")]
+        let done = crate::store::write(path, &self.to_json());
+        if let Err(e) = done {
             warn!("cannot save {}: {e}", path.display());
         }
     }
@@ -259,7 +273,9 @@ impl Ghost {
             return None;
         }
         let packed = from_base64(v["frames"].as_str()?)?;
-        let bytes = miniz_oxide::inflate::decompress_to_vec_zlib(&packed).ok()?;
+        // (No number takes more than five bytes.)
+        let most = MAX_FRAMES * N * 5;
+        let bytes = miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(&packed, most).ok()?;
         let mut bytes = bytes.into_iter();
         let mut frames = Vec::new();
         let mut last = [0i32; N];
@@ -275,6 +291,11 @@ impl Ghost {
                     }
                 }
                 *l = l.wrapping_add((z >> 1) as i32 ^ -((z & 1) as i32));
+            }
+            // (A turn of no length, or time standing still, is no frame of ours.)
+            let before = frames.last().is_some_and(|f: &Frame| f[0] >= last[0]);
+            if before || last[4..8] == [0; 4] {
+                return None;
             }
             frames.push(last);
         }
@@ -359,19 +380,38 @@ pub struct Ghosts {
     /// Saved to files (game runs; a tool run only reads them).
     persist: bool,
     recording: Option<Recording>,
-    /// The ghost of `key`, if there is one.
-    best: Option<Arc<Ghost>>,
+    /// The ghost of the driver's own car.
+    own: Slot,
+    /// The ghost of the place's best, where that is another car's and asked for.
+    rival: Slot,
+    /// The run's phase, the choice and the car when the ghosts were last looked for (None:
+    /// look again).
+    seen: Option<(Option<Phase>, Choice, u32)>,
+}
+
+/// The ghost kept under a key, read once.
+#[derive(Default)]
+struct Slot {
     key: Option<Key>,
-    /// The ghost of the place's best, where that is another car's.
-    rival: Option<Arc<Ghost>>,
-    /// The run's phase and the choice when the ghosts were last looked for.
-    seen: Option<(Option<Phase>, Choice)>,
+    ghost: Option<Arc<Ghost>>,
+}
+
+impl Slot {
+    fn fetch(&mut self, key: Option<Key>) {
+        if self.key != key {
+            let text = key
+                .as_ref()
+                .and_then(|k| crate::store::read_to_string(&k.file()).ok());
+            self.ghost = text.and_then(|t| Ghost::from_json(&t)).map(Arc::new);
+            self.key = key;
+        }
+    }
 }
 
 impl Ghosts {
     #[cfg(test)]
     pub fn best(&self) -> Option<&Arc<Ghost>> {
-        self.best.as_ref()
+        self.own.ghost.as_ref()
     }
 
     #[cfg(test)]
@@ -382,43 +422,56 @@ impl Ghosts {
     /// The ghost here written to its file, as `keep` does.
     #[cfg(test)]
     pub fn save(&self) {
-        let (k, b) = (self.key.as_ref().unwrap(), self.best.as_ref().unwrap());
+        let (k, b) = (
+            self.own.key.as_ref().unwrap(),
+            self.own.ghost.as_ref().unwrap(),
+        );
         b.save(&k.file());
         println!("the ghost: {}", k.file().display());
     }
 
-    /// The ghost kept for `key`.
-    fn load(&self, key: &Key) -> Option<Arc<Ghost>> {
-        let text = crate::store::read_to_string(&key.file());
-        Ghost::from_json(&text.ok()?).map(Arc::new)
-    }
-
-    /// The ghost for `key` brought in, if it is another than the one here.
-    fn fetch(&mut self, key: Option<Key>) {
-        if self.key != key {
-            self.best = key.as_ref().and_then(|k| self.load(k));
-            self.key = key;
+    /// The ghost to race: the rival's only where it is the faster one (the place's best
+    /// may be older than its car's ghost).
+    fn wanted(&self, choice: Choice) -> Option<&Arc<Ghost>> {
+        let (own, rival) = (self.own.ghost.as_ref(), self.rival.ghost.as_ref());
+        match choice {
+            Choice::None => None,
+            Choice::Own => own,
+            Choice::Place => rival
+                .filter(|r| own.is_none_or(|o| r.total < o.total))
+                .or(own),
         }
     }
 
-    /// The run recorded finished and counts: kept if no ghost of its key is as fast (as the
-    /// clock shows it).
+    /// The run recorded finished and counts: kept if no ghost of its key is as fast, as the
+    /// game's own bests are: by the clock's tenths, the coast road's records exactly.
     fn keep(&mut self, key: Key, total: f64, driver: Option<String>) {
-        let Some(r) = self.recording.take() else {
+        let recorded = self.recording.take().map(|r| r.ghost);
+        let Some(ghost) = recorded.filter(|g| g.frames.len() < MAX_FRAMES) else {
             return;
         };
-        self.fetch(Some(key));
-        let beaten = |g: &Arc<Ghost>| tenths(total) < tenths(g.total);
-        if !self.best.as_ref().is_none_or(beaten) {
+        let exact = !key.class.is_empty();
+        self.own.fetch(Some(key));
+        let beaten = |g: &Arc<Ghost>| match exact {
+            true => total < g.total,
+            false => tenths(total) < tenths(g.total),
+        };
+        if !self.own.ghost.as_ref().is_none_or(beaten) {
             return;
         }
         let ghost = Arc::new(Ghost {
             total,
             driver,
-            ..r.ghost
+            ..ghost
         });
-        self.best = Some(ghost.clone());
-        let Some(path) = self.key.as_ref().map(Key::file).filter(|_| self.persist) else {
+        self.own.ghost = Some(ghost.clone());
+        let Some(path) = self
+            .own
+            .key
+            .as_ref()
+            .map(Key::file)
+            .filter(|_| self.persist)
+        else {
             return;
         };
         // (Beside the frame: a coast run is some megabytes to pack.)
@@ -441,15 +494,16 @@ pub fn step(g: &mut Ghosts, runs: &mut Runs, sim: &crate::sim::Sim) {
             r.take(car, now, true);
         }
         g.keep(key, total, driver);
+        g.seen = None;
     }
     let run = runs.run.as_ref().map(|r| &r.1);
-    let seen = Some((run.map(|r| r.phase), runs.ghost));
+    let seen = Some((run.map(|r| r.phase), runs.ghost, car.car_gen));
     if seen != g.seen {
         g.seen = seen;
-        g.fetch(runs.ghost_key(sim));
-        let rival = Some(runs.place_best_key()).filter(|_| runs.ghost == Choice::Place);
-        let other = rival.flatten().filter(|k| Some(k) != g.key.as_ref());
-        g.rival = other.and_then(|k| g.load(&k));
+        g.own.fetch(runs.ghost_key(sim));
+        let best = Some(runs.place_best_key()).filter(|_| runs.ghost == Choice::Place);
+        g.rival
+            .fetch(best.flatten().filter(|k| Some(k) != g.own.key.as_ref()));
     }
     let Some(run) = run.filter(|r| r.phase == Phase::Running) else {
         g.recording = None;
@@ -490,24 +544,25 @@ fn draw(
     runs: Res<Runs>,
     sim: Res<SimRes>,
     rewind: Res<crate::telemetry::Rewind>,
-    mut drawn: Query<(Entity, &Drawn, &mut Shown)>,
+    mut drawn: Query<(Entity, &mut Drawn, &mut Shown)>,
     parts: Query<(Entity, &CarVisual)>,
     mut visible: Query<(&CarVisual, &mut Visibility)>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
     let run = runs.run.as_ref().map(|r| &r.1);
-    let want = match runs.ghost {
-        Choice::None => None,
-        Choice::Own => ghosts.best.as_ref(),
-        Choice::Place => ghosts.rival.as_ref().or(ghosts.best.as_ref()),
-    };
+    let want = ghosts.wanted(runs.ghost);
     let want = want.filter(|_| run.is_some_and(|r| r.phase != Phase::Idle));
     let mut there = false;
-    for (root, d, mut shown) in &mut drawn {
-        if !want.is_some_and(|w| Arc::ptr_eq(w, &d.ghost)) {
+    for (root, mut d, mut shown) in &mut drawn {
+        // (A new best of the same car drives in the car drawn already.)
+        let like = |w: &&Arc<Ghost>| w.car == d.ghost.car && w.look == d.ghost.look;
+        let Some(w) = want.filter(like) else {
             car_view::despawn(&mut commands, root, &parts);
             continue;
+        };
+        if !Arc::ptr_eq(w, &d.ghost) {
+            d.ghost = w.clone();
         }
         there = true;
         let now = match rewind.active {
@@ -552,7 +607,7 @@ fn draw(
         return;
     };
     // (The driver's own car is the pattern where it is the same one. Another kind's takes
-    // about 0.3 s to build, once: as a rule while the car stands in the start box.)
+    // about 0.3 s to build, once, as a rule while the car stands in the start box.)
     let other;
     let like = if sim.0.cars[0].kind == kind {
         &sim.0.cars[0]
@@ -781,7 +836,7 @@ mod tests {
         let mut finish = |k: &str, total: f64| {
             g.recording = Some(Recording::new(&car, 0.0));
             g.keep(key(k), total, None);
-            g.best.as_ref().map(|b| b.total)
+            g.best().map(|b| b.total)
         };
         assert_eq!(finish("a", 60.0), Some(60.0));
         assert_eq!(finish("a", 61.0), Some(60.0));
@@ -834,7 +889,7 @@ mod tests {
             f[1] = ((at.x + 10.0) / UNIT_M) as i32;
             f[3] = (at.z / UNIT_M) as i32;
         }
-        app.world_mut().resource_mut::<Ghosts>().best = Some(Arc::new(g));
+        app.world_mut().resource_mut::<Ghosts>().own.ghost = Some(Arc::new(g.clone()));
         app.update();
         app.update();
         assert_eq!(count(&mut app), (0, own, 0), "armed: not seen yet");
@@ -871,6 +926,13 @@ mod tests {
             }) += 1;
         }
         assert!(dressed > 6 && other > 6, "{dressed} {other}");
+        // A new best of the same car takes over the car drawn.
+        g.total = 1.0;
+        app.world_mut().resource_mut::<Ghosts>().own.ghost = Some(Arc::new(g));
+        app.update();
+        let w = app.world_mut();
+        let (again, d) = w.query::<(Entity, &Drawn)>().single(w).unwrap();
+        assert!(again == root && d.ghost.total == 1.0);
         start(&mut app, 3.0);
         assert_eq!(count(&mut app).0, 0, "past its finish");
         app.world_mut().resource_mut::<Runs>().ghost = Choice::None;
@@ -902,18 +964,36 @@ mod tests {
         runs.ghost = Choice::Place;
         let mut g = Ghosts::default();
         step(&mut g, &mut runs, &sim);
-        assert!(g.rival.is_none(), "the bus has no ghost yet");
+        assert!(g.rival.ghost.is_none(), "the bus has no ghost yet");
         let bus = Ghost {
             car: "bus".into(),
             total: 50.0,
             ..default()
         };
         bus.save(&runs.place_best_key().unwrap().file());
+        // (Looked for once: found when the place is entered again.)
+        let mut g = Ghosts::default();
+        step(&mut g, &mut runs, &sim);
+        let there = g.wanted(Choice::Place).unwrap().clone();
+        assert_eq!(*there, bus);
+        // The same one through the start and to the finish: not read or built again.
+        for phase in [Phase::Armed, Phase::Running, Phase::Done] {
+            runs.run.as_mut().unwrap().1.phase = phase;
+            step(&mut g, &mut runs, &sim);
+            assert!(Arc::ptr_eq(g.wanted(Choice::Place).unwrap(), &there));
+        }
+        // A quicker ghost of the driver's own is the one to race, also before the record
+        // is known to be theirs; then the bus is no rival.
+        let mine = Ghost {
+            total: 48.0,
+            ..bus.clone()
+        };
+        g.own.ghost = Some(Arc::new(mine));
+        assert_eq!(g.wanted(Choice::Place).unwrap().total, 48.0);
+        let row = ("yard".into(), "roadster".into());
+        runs.bests.rows.insert(row, best(48.0));
         g.seen = None;
         step(&mut g, &mut runs, &sim);
-        assert_eq!(g.rival.as_deref(), Some(&bus));
-        runs.ghost = Choice::Own;
-        step(&mut g, &mut runs, &sim);
-        assert!(g.rival.is_none());
+        assert!(g.rival.ghost.is_none());
     }
 }
