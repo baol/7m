@@ -11,17 +11,18 @@ middle knows players and functions and nothing of a device's wiring or a car's p
 The game and the car take controls and give back what the car does.
 
 ```
- CONTROLLER DEVICES              THE CONTROLLER DRIVER                    GAME AND CAR
- each exposes:                   its own file: who has what
-  its controls                   ┌──────────────────────────────────┐
-  its layouts (bindings)   Sample│ select ▶ bind ▶ merge  ▶ shape   │ Actions (a frame)
-  its feel figures       ───────▶│ devices  layout  a player's      │──────────────────▶ cards, views
-  what it can receive            │          to a    layouts  per    │ Controls (a step)
-                                 │          player  into one car    │──────────────────▶ the car
- keyboard  gamepad  wheel        │                  seat            │
- touch     remote       ◀────────│ feedback to the device that      │◀────────────────── CarSide (a step)
-                         Feedback│ steers                           │ CarFeel, Situation (a frame)
-                                 └──────────────────────────────────┘
+ CONTROLLER DEVICES          THE CONTROLLER DRIVER                GAME AND CAR
+ each exposes:               its own file: who has what
+  its controls              ┌────────────────────────────────┐
+  its layouts (bindings)    │ 1 select the devices in use    │ Actions (a frame)
+  its feel figures   Sample │ 2 give each layout to a player │─────────────────▶ cards, views
+  what it can receive ─────▶│ 3 merge a player's layouts     │ Controls (a step)
+                            │   into their seat              │─────────────────▶ the car
+ keyboard  gamepad          │ 4 shape, per car, each step    │
+ wheel  touch  remote       │                                │ CarSide (a step)
+                    ◀───────│ 5 feedback to the device that  │◀───────────────── CarFeel,
+                   Feedback │   steers                       │ Situation (a frame)
+                            └────────────────────────────────┘
 ```
 
 | Concept | Is | Example |
