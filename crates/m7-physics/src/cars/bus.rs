@@ -462,7 +462,7 @@ pub const MASS_ITEMS: &[MassItem] = &[
     item("headlining, floor covering, trims", 25.0, &[("F1", 0.20), ("F2", 0.20), ("F3", 0.20), ("B2", 0.20), ("D2", 0.20)]),
     item("loom, lamps, horn", 10.0, &[("FW", 0.40), ("RT", 0.30), ("F2", 0.30)]),
     item("pedals, master cylinder, brake pipes", 6.0, &[("CF", 1.0)]),
-    with_driver(item("driver (on the left of the cab's bench)", DRIVER, DRIVER_AT)),
+    with_driver(item("driver (on the cab's bench)", DRIVER, DRIVER_AT)),
 ];
 
 /// Body in white (the welded shell with its floor rails and crossmembers, sealer and

@@ -87,7 +87,9 @@ pub const DEFAULT_OCCUPANTS: Occupants = Occupants::driver_only(Seat::Left);
 /// The car's front seats.
 pub const FRONT_SEATS: [Seat; 2] = [Seat::Left, Seat::Right];
 /// The driver's frame nodes and shares (summing to 1) on the default seat. An occupant of
-/// the other seat sits on the mirrored nodes.
+/// the other seat sits on the mirrored nodes. The mass centre these shares give: x -0.037,
+/// y 0.582, z -0.533 m (+0.533 on the right seat), further outboard than a seat's middle
+/// (see `occupants`).
 const DRIVER_AT: &[(&str, f64)] = &[("SB_l", 0.13), ("TM", 0.24), ("TF", 0.03), ("BM_l", 0.47), ("AM_l", 0.13)];
 
 /// Published figures for the tests: the maker's top speed and 0-100 km/h, the turning

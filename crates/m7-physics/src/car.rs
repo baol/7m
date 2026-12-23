@@ -1703,11 +1703,30 @@ pub struct Car {
     transfer_engaged: bool,
 }
 
+/// How long a car with someone put aboard (`FrameDef::aboard`) settles with its brakes off,
+/// in periods of its slower axle's ride frequency. Its springs have to move by the whole sag,
+/// and with the brakes on the wheels of trailing arms hold part of it back until they are let
+/// go. Two motions have to die out:
+/// - the ride itself: n periods leave e^(-2π ζ n); at a damping ratio of 0.2 (the low end of
+///   the cars' figures) 0.05 % after 6;
+/// - the creep against the springs' and struts' dry friction, which is viscous below its
+///   regularisation speed v0: friction μ W against a spring k gives the time constant
+///   μ W / (v0 k) = μ g / (v0 ω²), ω the ride's. Slowest in the city car's front leaf (μ
+///   0.06, v0 0.01 m/s, about 1.4 Hz): 0.75 s, about one period, so 6 periods leave about
+///   0.3 % (of the few millimetres that are left when the brakes are let go).
+///
+/// Chosen from these two estimates; `tests/occupants.rs` measures what is left in every car.
+const ABOARD_SETTLE_PERIODS: f64 = 6.0;
+/// The longest such settling [s] (assumed: 6 periods at 0.6 Hz, about half the softest car's
+/// ride frequency): keeps the build finite for a set-up with next to no spring rate.
+const ABOARD_SETTLE_MAX: f64 = 10.0;
+
 impl Car {
     /// Build the FEM frame, its modes, the suspension and drivetrain, set the spring
     /// perches for design ride height, and settle the car at rest on the ground. The
     /// perches are set without what is put aboard afterwards (`FrameDef::aboard`, a
-    /// passenger), which then loads the springs.
+    /// passenger), which then loads the springs; the car then settles longer (see
+    /// `ABOARD_SETTLE_PERIODS`).
     pub fn new(params: CarParams) -> Car {
         assert!(params.drive.driven_axle <= 1, "driven_axle must be 0 (front) or 1 (rear), not {}", params.drive.driven_axle);
         assert!(params.brakes.handbrake_axle <= 1, "handbrake_axle must be 0 (front) or 1 (rear), not {}", params.brakes.handbrake_axle);
@@ -2212,6 +2231,15 @@ impl Car {
         let free = Controls::default();
         for _ in 0..200 {
             car.step(dt, &free);
+        }
+        // Only with someone put aboard: the springs move under them (see
+        // `ABOARD_SETTLE_PERIODS`).
+        if !car.model.frame.def.aboard.is_empty() {
+            let ride = car.info.ride_freq_hz[0].min(car.info.ride_freq_hz[1]);
+            let time = (ABOARD_SETTLE_PERIODS / ride).min(ABOARD_SETTLE_MAX);
+            for _ in 0..(time / dt).round() as usize {
+                car.step(dt, &free);
+            }
         }
         car.time = 0.0;
         car.rest = car.x;

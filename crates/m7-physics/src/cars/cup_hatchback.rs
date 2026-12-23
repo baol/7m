@@ -154,7 +154,9 @@ pub const RACE_DRIVER: f64 = 80.0;
 /// Who sits in the car by default, in both trims: the driver alone, on the left.
 pub const DEFAULT_OCCUPANTS: Occupants = Occupants::driver_only(Seat::Left);
 /// The driver's frame nodes and shares (summing to 1) on the default seat. An occupant of
-/// the other seat sits on the mirrored nodes.
+/// the other seat sits on the mirrored nodes. The mass centre these shares give in the road
+/// car: x -0.085, y 0.586, z -0.519 m (+0.519 on the right seat), further outboard than a
+/// seat's middle (see `occupants`).
 const DRIVER_AT: &[(&str, f64)] = &[("SB_l", 0.13), ("TM", 0.24), ("TF", 0.03), ("BM_l", 0.47), ("AM_l", 0.13)];
 /// Published figures for the tests: 0-100 km/h (maker, measured), top speed, turning
 /// circle.

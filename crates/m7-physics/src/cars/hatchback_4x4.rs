@@ -875,11 +875,11 @@ pub fn frame_for(occupants: Occupants) -> FrameDef {
     f.mass_sym("SR", 4.0, "rear bench");
     f.mass_sym("WU", 4.0, "rear bench");
     f.mass_sym("WA", 4.0, "rear bench");
-    // Driver (75 kg) on the left. The intent: mass centre about 0.57 m off the ground (seat H-point
-    // about 0.25 m above the floor, the body's mass centre 0.10 m above the H-point with
-    // the legs forward; estimate), about 0.35 m left of the centreline, 0.1 m behind
-    // mid-wheelbase. The shares put the centre further outboard than this; computed by the
-    // test `driver_centre_from_the_shares`.
+    // Driver (75 kg) on the left. Mass centre from the shares: x -0.098, y 0.565, z -0.491 m
+    // (the test `driver_centre_from_the_shares`). Intended (estimate): 0.1 m behind
+    // mid-wheelbase, about 0.57 m off the ground (seat H-point about 0.25 m above the floor,
+    // the body's mass centre 0.10 m above the H-point with the legs forward), about 0.35 m
+    // left of the centreline; the shares put it 0.14 m further outboard.
     let other_side = occupants.driver != DEFAULT_OCCUPANTS.driver;
     for (n, kg) in DRIVER_AT {
         f.mass_at(&node_on(n, other_side), kg, "driver");

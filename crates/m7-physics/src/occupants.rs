@@ -10,6 +10,16 @@
 //! A driver on the other seat replaces the default one at the same place in the frame's
 //! mass list. A passenger is kept apart in [`FrameDef::aboard`]: the springs are set for
 //! the car with its driver alone, and the passenger then loads them.
+//!
+//! Simplification: the passenger sits where the driver's shares put the driver, mirrored, and
+//! the shares put an occupant's mass centre further outboard than a seat's middle: 0.439 m
+//! from the centreline in the city car (0.27 m intended by its comment), 0.491 m in the
+//! hatchback 4x4 (0.35 m intended), 0.533 m in the saloon, 0.519 m in the cup hatchback,
+//! 0.40 m in the bus, 0.356 m in the roadster (no intended figure stated for these four). The
+//! lean with a passenger goes with this distance, so it is overstated, by the stated intents
+//! about 1.6 times in the city car and 1.4 times in the hatchback 4x4. The passenger's shares
+//! are to be set from the seat's own point when the seats get one: the next stage, before a
+//! player can choose a passenger.
 
 use crate::frame::FrameDef;
 

@@ -799,7 +799,22 @@ occupants (`CarParams::<car>_for`). The default is the car as it was, to the bit
   lengths for the car with its driver alone, at design height, and the passenger then
   loads them, so the car sits lower and leans to the passenger's side by what its springs
   and bars give. With a passenger, `CarInfo`'s design loads, preloads and ride frequencies
-  describe the driver-only setting.
+  describe the driver-only setting: a corner mass worked out from them is the driver-only
+  mass.
+- With a passenger `Car::new` settles longer with the brakes off (six periods of the slower
+  axle's ride frequency, about 3 to 6 s of simulated time), because the springs have to move by
+  the whole sag.
+- When someone gets in, the car is rebuilt with its mass centre over the same ground point,
+  so the body shifts sideways by as much as the centre moves in it (about 3 cm in the
+  saloon).
+- Simplification: the passenger sits where the driver's shares put the driver, mirrored, and
+  the shares put an occupant's mass centre further outboard than a seat's middle: 0.439 m
+  from the centreline in the city car (0.27 m intended), 0.491 m in the hatchback 4x4
+  (0.35 m intended), 0.533 m in the saloon, 0.519 m in the cup hatchback, 0.40 m in the bus,
+  0.356 m in the roadster. The lean with a passenger is overstated in proportion: by the
+  stated intents about 1.6 times in the city car and 1.4 times in the hatchback 4x4. The
+  passenger's shares are to be set from the seat's own point when the seats get one (the
+  next stage, before a player can choose a passenger).
 - Simplification: the occupant does not move in the seat, and the seat and belt have no
   compliance.
 

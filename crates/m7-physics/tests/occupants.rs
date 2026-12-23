@@ -8,6 +8,7 @@ use m7_physics::cars::{bus, city_car, cup_hatchback as cup, hatchback_4x4 as hat
 use m7_physics::frame::{FrameDef, FrameModel};
 use m7_physics::nalgebra::Vector3;
 use m7_physics::occupants::{NoPassengerSeat, OCCUPANT_KG};
+use m7_physics::params::Suspension;
 use m7_physics::{Car, CarParams, Controls, Occupants, Seat};
 
 struct Case {
@@ -78,6 +79,57 @@ fn roll(car: &Car) -> f64 {
     (-(car.chassis_pose().rotation * Vector3::z()).y).asin()
 }
 
+/// Roll stiffness of the car on its tyres [Nm/rad], by hand from its parameters: each axle's
+/// springs and bar in series with its two tyres, the two axles side by side. t the track:
+/// - a wheel sprung on its own: its wheel rate at the wheel, k t² / 2;
+/// - an anti-roll bar (force per metre of the wheels' travel difference): k t²;
+/// - the transverse leaf: its eyes' coupling is such a bar at the eyes, which move by the
+///   motion ratio times the wheel;
+/// - the twist beam: it twists by t / arm per radian of roll (arm: bush to wheel centre);
+/// - a rigid axle on vertical springs ±z from the centreline: 2 k z²;
+/// - the de Dion axle, whose coil-overs lean: 2 k r², r the distance of the coil-over's line
+///   from the axle's roll centre (the A-frame's apex) in the front view;
+/// - the tyres: radial rate at the wheel, k t² / 2.
+///
+/// Left out: what `a_passenger_sinks_and_leans_the_car_at_rest` lists for the sag, and the
+/// sprung mass leaning out over its roll axis (it adds to the lean).
+fn roll_stiffness(car: &Car) -> f64 {
+    let (p, i) = (car.params(), car.info());
+    let f = &p.body.frame;
+    let node = |base: &str| f.nodes[f.index(&format!("{base}_r"))];
+    let mut total = 0.0;
+    for (axle, t) in [(0usize, p.track_front), (1, p.track_rear)] {
+        let k = i.wheel_rate[axle];
+        let own = k * t * t / 2.0;
+        let suspension = match &p.axle(axle).suspension {
+            Suspension::DoubleWishbone(_) | Suspension::MacPherson(_) | Suspension::TwinTrailingArm(_) => own + p.arb(axle) * t * t,
+            Suspension::SemiTrailing(_) | Suspension::SwingAxle(_) => own,
+            Suspension::TransverseLeaf(tl) => own + tl.leaf_coupling * (i.motion_ratio[2 * axle] * t).powi(2),
+            Suspension::TwistBeam(tb) => {
+                let d = node(&tb.bush_node) - tb.wheel_centre;
+                own + tb.torsion_rate * (t / d.x.hypot(d.y)).powi(2)
+            }
+            Suspension::LeafAxle(la) => 2.0 * k * la.seat.z.powi(2),
+            Suspension::FourLink(fl) => 2.0 * k * fl.lower_axle.z.powi(2),
+            Suspension::DeDion(dd) => {
+                let line = (dd.coilover_body - node(&dd.coilover_node)).normalize();
+                let r = (dd.coilover_body - dd.a_frame_apex).cross(&line).x;
+                2.0 * p.coilover(axle).rate * r * r
+            }
+        };
+        let tyres = p.tyre(axle).k_radial * t * t / 2.0;
+        total += 1.0 / (1.0 / suspension + 1.0 / tyres);
+    }
+    total
+}
+
+/// What this proves: every builder that takes occupants, given the default ones, equals the
+/// plain builder, so the two cannot drift apart. It compares today's code with itself (the
+/// plain builders call the others with the default), so it cannot show that the default car
+/// is the car from before occupants were data. The evidence for that is the roadster's
+/// hashed trace (`tests/regression.rs`) and, for the other cars, the self-test's lines
+/// compared with those saved before the change; `default_drivers_are_the_written_ones` adds
+/// the drivers' rows, written out from the earlier code.
 #[test]
 fn default_occupants_give_the_existing_parameters() {
     for c in &CASES {
@@ -128,7 +180,9 @@ fn default_occupants_give_the_existing_parameters() {
 }
 
 /// The drivers' masses at their nodes as they were before occupants were data (written out
-/// here a second time): the default path keeps them, in order.
+/// here a second time): the default path keeps them, in order, and at the same places in a
+/// mass list of the same length (lengths and indices counted from the code before the
+/// change, commit 0a29957).
 #[test]
 fn default_drivers_are_the_written_ones() {
     let shares = [("SB_l", 0.13), ("TM", 0.24), ("TF", 0.03), ("BM_l", 0.47), ("AM_l", 0.13)];
@@ -150,21 +204,25 @@ fn default_drivers_are_the_written_ones() {
         (
             "roadster",
             roadster::frame(),
+            (78, 8..18),
             own(&[
                 ("CB_r", 6.0), ("MB_r", 6.0), ("BB_r", 6.0), ("AB_r", 6.0), ("BM_r", 12.0), ("AT_r", 12.0), ("BT_r", 10.0), ("CU_r", 9.0),
                 ("MT_r", 4.0), ("HT_r", 4.0),
             ]),
         ),
-        ("city car", city_car::frame(), own(&[("SB_l", 20.0), ("TM", 20.0), ("TF", 3.0), ("BM_l", 25.0), ("AM_l", 7.0)])),
-        ("hatchback 4x4", hatch::frame(), own(&[("SB_l", 10.0), ("TM", 18.0), ("TF", 2.0), ("BM_l", 35.0), ("AM_l", 10.0)])),
-        ("saloon", saloon::frame(), rows(75.0)),
-        ("cup hatchback (road)", cup::frame(cup::Trim::Road), rows(75.0)),
-        ("cup hatchback (race)", cup::frame(cup::Trim::Cup), rows(80.0)),
-        ("bus", bus::frame(), own(&[("SE_l", 75.0)])),
+        ("city car", city_car::frame(), (113, 54..59), own(&[("SB_l", 20.0), ("TM", 20.0), ("TF", 3.0), ("BM_l", 25.0), ("AM_l", 7.0)])),
+        ("hatchback 4x4", hatch::frame(), (130, 47..52), own(&[("SB_l", 10.0), ("TM", 18.0), ("TF", 2.0), ("BM_l", 35.0), ("AM_l", 10.0)])),
+        ("saloon", saloon::frame(), (230, 143..150), rows(75.0)),
+        ("cup hatchback (road)", cup::frame(cup::Trim::Road), (250, 167..174), rows(75.0)),
+        ("cup hatchback (race)", cup::frame(cup::Trim::Cup), (213, 130..137), rows(80.0)),
+        ("bus", bus::frame(), (201, 104..105), own(&[("SE_l", 75.0)])),
     ];
-    for (name, f, w) in want {
+    for (name, f, (len, at), w) in want {
         let got: Vec<(String, f64)> = f.masses.iter().filter(|m| is_driver(&m.2)).map(|m| (f.names[m.0].clone(), m.1)).collect();
         assert_same(&got, &w, name);
+        let places: Vec<usize> = f.masses.iter().enumerate().filter(|(_, m)| is_driver(&m.2)).map(|(i, _)| i).collect();
+        assert_eq!(f.masses.len(), len, "{name}: rows in the mass list");
+        assert_eq!(places, at.collect::<Vec<usize>>(), "{name}: the driver's rows");
     }
 }
 
@@ -215,7 +273,10 @@ fn a_passenger_sinks_and_leans_the_car_at_rest() {
     let g = 9.81;
     for c in &CASES {
         let base = Car::new((c.new)(c.default));
-        // Without a passenger the rest state is the existing car's, to the bit.
+        // Without a passenger both builders settle to the same state, to the bit. (Today's
+        // code against itself, as in `default_occupants_give_the_existing_parameters`: that
+        // the state is the one from before is shown by the roadster's hashed trace and the
+        // self-test's lines.)
         assert!(base.state() == Car::new((c.old)()).state(), "{}: rest state", c.name);
         let two = c.default.with_passenger();
         let car = Car::new((c.new)(two));
@@ -238,7 +299,7 @@ fn a_passenger_sinks_and_leans_the_car_at_rest() {
 
         // Sag at mid-wheelbase, by hand: the passenger's weight shared between the axles by
         // where they sit, each axle's share over its two wheels' rates in series with their
-        // tyres'. Left out: friction, the bars' and the leaf's coupling across the axle, the
+        // tyres'. Left out: the tyres' scrub at standstill (see the band below), friction, the
         // frame's own flexibility.
         let x = (b.cg.x * b.total_mass - a.cg.x * a.total_mass) / OCCUPANT_KG;
         let p = car.params();
@@ -247,57 +308,120 @@ fn a_passenger_sinks_and_leans_the_car_at_rest() {
         let hand = 0.5 * OCCUPANT_KG * g * (front / (2.0 * k(0)) + (1.0 - front) / (2.0 * k(1)));
         let sag = base.chassis_pose().translation.vector.y - car.chassis_pose().translation.vector.y;
         let lean = roll(&car) - roll(&base);
+        // Lean by hand: the passenger's moment about the centreline over the car's roll
+        // stiffness.
+        let z = centre(&p.body.frame, p.body.frame.aboard.iter()).1.z;
+        let hand_lean = OCCUPANT_KG * g * z / roll_stiffness(&car);
         println!(
-            "{}: passenger at x {x:+.3} m ({:.0} % front); sag {:.2} mm (by hand {:.2}), lean {:+.3} deg (right side down), alone {:+.3} deg",
+            "{}: passenger at x {x:+.3} m ({:.0} % front); sag {:.2} mm (by hand {:.2}, ratio {:.2}), lean {:+.3} deg (right side down; by hand {:+.3}, ratio {:.2}), alone {:+.3} deg",
             c.name,
             100.0 * front,
             1e3 * sag,
             1e3 * hand,
+            sag / hand,
             lean.to_degrees(),
+            hand_lean.to_degrees(),
+            lean / hand_lean,
             roll(&base).to_degrees()
         );
         assert!(sag > 0.001, "{}: sag {sag}", c.name);
         assert!(lean * right > 0.0005, "{}: lean {lean}", c.name);
-        // Wide: the hand figure leaves out what is listed above (set before the first run).
-        assert!((0.6..1.3).contains(&(sag / hand)), "{}: sag {sag} against {hand}", c.name);
+        // Band: the hand figure leaves out the tyres' fore-aft scrub at standstill: where a
+        // wheel moves fore and aft as the body sinks (trailing arms), the contact patch
+        // holds, so the carcass adds stiffness and the sag comes out below the hand figure.
+        // Measured spread 0.82 to 1.02 on 23 December 2026 (before the longer settling with
+        // the brakes off).
+        assert!((0.75..1.10).contains(&(sag / hand)), "{}: sag {sag} against {hand}", c.name);
+        // Band set before a run; to be narrowed to the measured spread, with its reason.
+        assert!((0.7..1.3).contains(&(lean / hand_lean)), "{}: lean {lean} against {hand_lean}", c.name);
     }
 }
 
-/// A set-up change that rebuilds the car does not level the passenger away.
+/// `Car::new` hands over a car that has finished sinking under its passenger: hardly any
+/// velocity left, and the same height and roll after two more seconds at rest.
+#[test]
+fn a_car_with_a_passenger_is_built_at_rest() {
+    // Ride height: 0.1 mm, about 1 % of the smallest sag. Roll: 0.1 mm of height between the
+    // two sides of the track. Speeds: 0.3 mm/s, the residual motion the cars without a
+    // passenger are built with (`tests/built`), and as roll the same at half the track.
+    const HEIGHT: f64 = 1e-4;
+    const SPEED: f64 = 3e-4;
+    let mut failed = Vec::new();
+    for c in &CASES {
+        let mut car = Car::new((c.new)(c.default.with_passenger()));
+        let track = car.params().track_front;
+        let (sinking, rolling) = (car.velocity().y, car.angular_velocity().x);
+        let (y, r) = (car.chassis_pose().translation.vector.y, roll(&car));
+        for _ in 0..2000 {
+            car.step(0.001, &Controls::default());
+        }
+        let (dy, dr) = (car.chassis_pose().translation.vector.y - y, roll(&car) - r);
+        println!(
+            "{}: as built {:+.4} mm/s up, roll {:+.5} deg/s; over 2 s more at rest {:+.4} mm, roll {:+.5} deg (limits {:.1} mm/s, {:.4} deg/s, {:.1} mm, {:.4} deg)",
+            c.name,
+            1e3 * sinking,
+            rolling.to_degrees(),
+            1e3 * dy,
+            dr.to_degrees(),
+            1e3 * SPEED,
+            (SPEED / (0.5 * track)).to_degrees(),
+            1e3 * HEIGHT,
+            (HEIGHT / track).to_degrees()
+        );
+        let still = sinking.abs() < SPEED && rolling.abs() < SPEED / (0.5 * track) && dy.abs() < HEIGHT && dr.abs() < HEIGHT / track;
+        if car.fault().is_some() || !still {
+            failed.push(c.name);
+        }
+    }
+    assert!(failed.is_empty(), "not at rest as built: {failed:?}");
+}
+
+/// A set-up change that rebuilds the car does not level the passenger away, in any car.
 #[test]
 fn a_rebuild_keeps_the_passengers_sag_and_lean() {
-    let d = saloon::DEFAULT_OCCUPANTS;
     let change = |p: &mut CarParams| p.front.static_camber_deg -= 0.5;
-    let base = {
-        let mut p = saloon::params_for(d);
+    for c in &CASES {
+        let name = c.name;
+        let two = c.default.with_passenger();
+        let right = side(two.passenger_seat().unwrap());
+        let base = {
+            let mut p = (c.new)(c.default);
+            change(&mut p);
+            Car::new(p)
+        };
+        let mut car = Car::new((c.new)(two));
+        let before = roll(&car);
+        let mut p = car.params().clone();
         change(&mut p);
-        Car::new(p)
-    };
-    let mut car = Car::new(saloon::params_for(d.with_passenger()));
-    let before = roll(&car);
-    let mut p = car.params().clone();
-    change(&mut p);
-    assert!(car.needs_rebuild(&p));
-    car.apply_params(p).unwrap();
-    let hold = Controls { brake: 1.0, handbrake: 1.0, ..Default::default() };
-    for _ in 0..2000 {
-        car.step(0.001, &hold);
-    }
-    assert_eq!(car.fault(), None);
-    assert!((car.info().total_mass - base.info().total_mass - OCCUPANT_KG).abs() < 1e-6);
-    for w in 0..4 {
-        assert!((car.info().design_loads[w] / base.info().design_loads[w] - 1.0).abs() < 1e-9, "wheel {w}");
-    }
-    let sag = base.chassis_pose().translation.vector.y - car.chassis_pose().translation.vector.y;
-    println!("after a camber change: sag {:.2} mm, lean {:+.3} deg (before the change {:+.3})", 1e3 * sag, roll(&car).to_degrees(), before.to_degrees());
-    assert!(sag > 0.001, "{sag}");
-    assert!(roll(&car) - roll(&base) > 0.0005, "{}", roll(&car));
-    // A passenger getting in is itself a rebuild.
-    assert!(base.needs_rebuild(&{
-        let mut p = saloon::params_for(d.with_passenger());
+        assert!(car.needs_rebuild(&p), "{name}");
+        if let Err(e) = car.apply_params(p) {
+            panic!("{name}: {e}");
+        }
+        let hold = Controls { brake: 1.0, handbrake: 1.0, ..Default::default() };
+        for _ in 0..2000 {
+            car.step(0.001, &hold);
+        }
+        assert_eq!(car.fault(), None, "{name}");
+        assert!((car.info().total_mass - base.info().total_mass - OCCUPANT_KG).abs() < 1e-6, "{name}");
+        for w in 0..4 {
+            assert!((car.info().design_loads[w] / base.info().design_loads[w] - 1.0).abs() < 1e-9, "{name}: wheel {w}");
+        }
+        let sag = base.chassis_pose().translation.vector.y - car.chassis_pose().translation.vector.y;
+        let lean = roll(&car) - roll(&base);
+        println!(
+            "{name}: after a camber change: sag {:.2} mm, lean {:+.3} deg, roll {:+.3} deg (before the change {:+.3})",
+            1e3 * sag,
+            lean.to_degrees(),
+            roll(&car).to_degrees(),
+            before.to_degrees()
+        );
+        assert!(sag > 0.001, "{name}: {sag}");
+        assert!(lean * right > 0.0005, "{name}: {lean}");
+        // A passenger getting in is itself a rebuild.
+        let mut p = (c.new)(two);
         change(&mut p);
-        p
-    }));
+        assert!(base.needs_rebuild(&p), "{name}");
+    }
 }
 
 #[test]
