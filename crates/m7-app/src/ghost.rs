@@ -382,11 +382,34 @@ impl Choice {
     }
 }
 
+/// What a ghost looks like. It is lit, never lights: a glow of its own would blind at
+/// night, when the exposure opens.
+pub struct Skin {
+    /// How solid one surface is. The road ahead is seen through several (tail, seats,
+    /// screen), so the whole car is more solid than this: 0.15 through four is 0.48.
+    pub opacity: f32,
+    pub tint: [f32; 3],
+    /// How much light passes through, as through frosted glass: its shaded side is pale too.
+    pub through: f32,
+}
+
+impl Default for Skin {
+    /// (Choices, by eye: seen against road and sky, and the road seen through it.)
+    fn default() -> Self {
+        Skin {
+            opacity: 0.15,
+            tint: [0.8, 0.92, 1.0],
+            through: 0.5,
+        }
+    }
+}
+
 /// The recorder and the ghosts there are for the run.
 #[derive(Resource, Default)]
 pub struct Ghosts {
     /// Saved to files (game runs; a tool run only reads them).
     persist: bool,
+    skin: Skin,
     recording: Option<Recording>,
     /// The ghost of the driver's own car.
     own: Slot,
@@ -526,13 +549,6 @@ pub fn step(g: &mut Ghosts, runs: &mut Runs, sim: &crate::sim::Sim) {
     }
 }
 
-/// How see-through the ghost is, its tint and how much light passes through its skin, as
-/// through frosted glass, so its shaded side is pale too (choices, by eye): seen against
-/// road and sky, and not taken for a car that can be hit. It is lit, never lights: a glow
-/// of its own would blind at night, when the exposure opens.
-const OPACITY: f32 = 0.45;
-const TINT: [f32; 3] = [0.8, 0.92, 1.0];
-const THROUGH: f32 = 0.5;
 /// It fades out as it comes this near the driver's car, middle to middle [m]: from a car's
 /// length and a half to where the two would be drawn into each other (choices).
 const FADE: [f32; 2] = [6.0, 3.0];
@@ -589,10 +605,11 @@ fn draw(
                 |v| v.chassis.p,
             );
             let far = (v.chassis.p.distance(own) - FADE[1]) / (FADE[0] - FADE[1]);
-            opacity = OPACITY * far.clamp(0.0, 1.0);
+            opacity = ghosts.skin.opacity * far.clamp(0.0, 1.0);
             shown.view = v;
         }
-        let colour = Color::srgba(TINT[0], TINT[1], TINT[2], opacity);
+        let [r, g, b] = ghosts.skin.tint;
+        let colour = Color::srgba(r, g, b, opacity);
         if materials
             .get(&d.material)
             .is_some_and(|m| m.base_color != colour)
@@ -639,7 +656,7 @@ fn draw(
         material: materials.add(StandardMaterial {
             base_color: Color::NONE,
             alpha_mode: AlphaMode::Blend,
-            diffuse_transmission: THROUGH,
+            diffuse_transmission: ghosts.skin.through,
             perceptual_roughness: 0.9,
             ..default()
         }),
