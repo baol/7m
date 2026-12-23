@@ -128,7 +128,10 @@ pub(crate) fn records_pane_ui(
     keys: Res<ButtonInput<KeyCode>>,
     mut cui: ResMut<crate::control::ControlUi>,
     time: Res<Time>,
-    (prompt, quit): (Res<crate::name_prompt::NamePrompt>, Res<crate::esc::QuitCard>),
+    (prompt, quit): (
+        Res<crate::name_prompt::NamePrompt>,
+        Res<crate::esc::QuitCard>,
+    ),
 ) -> Result {
     // (Not over another card that holds the pause, "Who's driving?" or the quit card: the
     // pause is one card's at a time, so closing one never lets the game run under another.)
@@ -155,7 +158,10 @@ pub(crate) fn records_pane_ui(
         return Ok(());
     }
     let car = sim.cars[0].kind;
-    let rows: Vec<road_board::Row> = list.iter().map(|e| road_board::row(e, runs, car.key())).collect();
+    let rows: Vec<road_board::Row> = list
+        .iter()
+        .map(|e| road_board::row(e, runs, car.key()))
+        .collect();
     let mut sel = pane
         .chosen
         .as_ref()
@@ -207,7 +213,8 @@ pub(crate) fn records_pane_ui(
         .fixed_pos(screen.min)
         .interactable(true)
         .show(&ctx, |ui| {
-            ui.painter().rect_filled(screen, 0.0, egui::Color32::from_black_alpha(150));
+            ui.painter()
+                .rect_filled(screen, 0.0, egui::Color32::from_black_alpha(150));
             ui.allocate_rect(screen, egui::Sense::click());
         });
     let size = screen.size() * COVER;
@@ -230,7 +237,12 @@ pub(crate) fn records_pane_ui(
                     ui.set_width(size.x - 32.0);
                     ui.set_height(size.y - 32.0);
                     ui.horizontal(|ui| {
-                        ui.label(egui::RichText::new("RECORDS").color(crate::drawer::YELLOW).strong().size(18.0));
+                        ui.label(
+                            egui::RichText::new("RECORDS")
+                                .color(crate::drawer::YELLOW)
+                                .strong()
+                                .size(18.0),
+                        );
                         ui.add_space(24.0);
                         road_board::driver(ui, runs, &mut toasts);
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -244,35 +256,43 @@ pub(crate) fn records_pane_ui(
                     ui.horizontal_top(|ui| {
                         ui.vertical(|ui| {
                             ui.set_width(left_w);
-                            ui.label(egui::RichText::new("CHALLENGES").color(crate::drawer::DIM).small());
-                            egui::ScrollArea::vertical().id_salt("records_left").show(ui, |ui| {
-                                let (p, g) = road_board::challenge_table(
-                                    ui,
-                                    &list,
-                                    &rows,
-                                    sel,
-                                    pane.side == Side::Challenges,
-                                    car,
-                                );
-                                pick_row = p;
-                                go = go.or(g);
-                            });
+                            ui.label(
+                                egui::RichText::new("CHALLENGES")
+                                    .color(crate::drawer::DIM)
+                                    .small(),
+                            );
+                            egui::ScrollArea::vertical()
+                                .id_salt("records_left")
+                                .show(ui, |ui| {
+                                    let (p, g) = road_board::challenge_table(
+                                        ui,
+                                        &list,
+                                        &rows,
+                                        sel,
+                                        pane.side == Side::Challenges,
+                                        car,
+                                    );
+                                    pick_row = p;
+                                    go = go.or(g);
+                                });
                         });
                         ui.separator();
                         ui.vertical(|ui| {
-                            egui::ScrollArea::vertical().id_salt("records_right").show(ui, |ui| {
-                                let (p, t) = road_board::hall_of_fame(
-                                    ui,
-                                    runs,
-                                    &list[sel],
-                                    pane.by_driver,
-                                    pane.line,
-                                    pane.side == Side::Fame,
-                                    car.key(),
-                                );
-                                pick_line = p;
-                                set_driver = t;
-                            });
+                            egui::ScrollArea::vertical()
+                                .id_salt("records_right")
+                                .show(ui, |ui| {
+                                    let (p, t) = road_board::hall_of_fame(
+                                        ui,
+                                        runs,
+                                        &list[sel],
+                                        pane.by_driver,
+                                        pane.line,
+                                        pane.side == Side::Fame,
+                                        car.key(),
+                                    );
+                                    pick_line = p;
+                                    set_driver = t;
+                                });
                         });
                     });
                 });
@@ -325,7 +345,12 @@ mod tests {
     /// The pane pauses the game it opened over and lets go only of its own pause.
     #[test]
     fn the_pane_pauses_only_what_it_paused() {
-        let mut flags = UiFlags { help: false, paused: false, autodrive: false, frozen: false };
+        let mut flags = UiFlags {
+            help: false,
+            paused: false,
+            autodrive: false,
+            frozen: false,
+        };
         let mut pane = RecordsPane::default();
         pane.open(&mut flags);
         assert!(pane.is_open() && flags.paused);

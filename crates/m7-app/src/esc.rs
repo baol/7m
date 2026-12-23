@@ -54,7 +54,10 @@ impl Layer {
 
     /// The layers for which Esc is a word of their own.
     pub fn owns_esc(self) -> bool {
-        matches!(self, Layer::Typing | Layer::Notes | Layer::Prompt | Layer::KeyCapture | Layer::TryCard)
+        matches!(
+            self,
+            Layer::Typing | Layer::Notes | Layer::Prompt | Layer::KeyCapture | Layer::TryCard
+        )
     }
 
     /// The layers B closes: those that pause the game and take the controller's buttons.
@@ -68,7 +71,11 @@ pub type Open = [bool; Layer::STACK.len()];
 
 /// The layer on top: the first open one in the stack.
 pub fn top(open: &Open) -> Option<Layer> {
-    Layer::STACK.into_iter().zip(open).find(|(_, o)| **o).map(|(l, _)| l)
+    Layer::STACK
+        .into_iter()
+        .zip(open)
+        .find(|(_, o)| **o)
+        .map(|(l, _)| l)
 }
 
 /// What Esc (`back`: false) or B (`back`: true) does.
@@ -139,7 +146,10 @@ impl CardPause<'_> {
         crate::touch_menu::ui_pause_only(self.touch_help.as_deref(), self.touch_menu.as_deref())
             || self.prompt.as_ref().is_some_and(|p| p.pause_is_ours())
             || self.pane.as_ref().is_some_and(|p| p.pause_is_ours())
-            || self.quit.as_ref().is_some_and(|q| q.open && q.paused_by_card)
+            || self
+                .quit
+                .as_ref()
+                .is_some_and(|q| q.open && q.paused_by_card)
     }
 }
 
@@ -156,7 +166,10 @@ impl Plugin for EscPlugin {
             // (After the input: a B that closes the pane is not also a shift, the controls
             // seeing the pane still open in that frame, `input::gather_input`.)
             .add_systems(Update, esc_rule.after(crate::Stage::Input))
-            .add_systems(EguiPrimaryContextPass, quit_card_ui.after(crate::records_pane::records_pane_ui));
+            .add_systems(
+                EguiPrimaryContextPass,
+                quit_card_ui.after(crate::records_pane::records_pane_ui),
+            );
     }
 }
 
@@ -243,7 +256,8 @@ fn quit_card_ui(
         .order(egui::Order::Foreground)
         .fixed_pos(screen.min)
         .show(&ctx, |ui| {
-            ui.painter().rect_filled(screen, 0.0, egui::Color32::from_black_alpha(120));
+            ui.painter()
+                .rect_filled(screen, 0.0, egui::Color32::from_black_alpha(120));
             ui.allocate_rect(screen, egui::Sense::click());
         });
     let mut leave = false;
@@ -256,9 +270,16 @@ fn quit_card_ui(
                 .corner_radius(12.0)
                 .inner_margin(egui::Margin::same(18))
                 .show(ui, |ui| {
-                    ui.label(egui::RichText::new("Quit 7m?").color(crate::drawer::YELLOW).strong().size(20.0));
+                    ui.label(
+                        egui::RichText::new("Quit 7m?")
+                            .color(crate::drawer::YELLOW)
+                            .strong()
+                            .size(20.0),
+                    );
                     ui.add_space(6.0);
-                    ui.label(egui::RichText::new("Enter quits, Esc stays").color(crate::drawer::DIM));
+                    ui.label(
+                        egui::RichText::new("Enter quits, Esc stays").color(crate::drawer::DIM),
+                    );
                     ui.add_space(8.0);
                     ui.horizontal(|ui| {
                         leave = ui.button("Quit").clicked();
@@ -296,16 +317,33 @@ mod tests {
             open.retain(|l| *l != want);
         }
         assert_eq!(on_press(&with(&open), false, true), Does::AskQuit);
-        assert_eq!(on_press(&with(&open), false, false), Does::Nothing, "web: no quit");
+        assert_eq!(
+            on_press(&with(&open), false, false),
+            Does::Nothing,
+            "web: no quit"
+        );
         // The card on top: Esc stays (closes the card).
-        assert_eq!(on_press(&with(&[Layer::QuitCard]), false, true), Does::Close(Layer::QuitCard));
+        assert_eq!(
+            on_press(&with(&[Layer::QuitCard]), false, true),
+            Does::Close(Layer::QuitCard)
+        );
     }
 
     /// A layer whose Esc is its own word is left to it, and hides what is under it.
     #[test]
     fn layers_with_their_own_esc_keep_it() {
-        for l in [Layer::Typing, Layer::Notes, Layer::Prompt, Layer::KeyCapture, Layer::TryCard] {
-            assert_eq!(on_press(&with(&[l, Layer::Drawer]), false, true), Does::Nothing, "{l:?}");
+        for l in [
+            Layer::Typing,
+            Layer::Notes,
+            Layer::Prompt,
+            Layer::KeyCapture,
+            Layer::TryCard,
+        ] {
+            assert_eq!(
+                on_press(&with(&[l, Layer::Drawer]), false, true),
+                Does::Nothing,
+                "{l:?}"
+            );
         }
     }
 
@@ -313,16 +351,30 @@ mod tests {
     /// shift in driving).
     #[test]
     fn b_closes_panes_and_never_quits() {
-        assert_eq!(on_press(&with(&[Layer::Records, Layer::Drawer]), true, true), Does::Close(Layer::Records));
-        assert_eq!(on_press(&with(&[Layer::QuitCard]), true, true), Does::Close(Layer::QuitCard));
+        assert_eq!(
+            on_press(&with(&[Layer::Records, Layer::Drawer]), true, true),
+            Does::Close(Layer::Records)
+        );
+        assert_eq!(
+            on_press(&with(&[Layer::QuitCard]), true, true),
+            Does::Close(Layer::QuitCard)
+        );
         assert_eq!(on_press(&with(&[]), true, true), Does::Nothing);
-        assert_eq!(on_press(&with(&[Layer::Drawer, Layer::Help]), true, true), Does::Nothing);
+        assert_eq!(
+            on_press(&with(&[Layer::Drawer, Layer::Help]), true, true),
+            Does::Nothing
+        );
     }
 
     /// The card's pause is its own: let go when it closes, kept when the game was paused.
     #[test]
     fn the_card_pauses_only_what_it_paused() {
-        let mut flags = UiFlags { help: false, paused: false, autodrive: false, frozen: false };
+        let mut flags = UiFlags {
+            help: false,
+            paused: false,
+            autodrive: false,
+            frozen: false,
+        };
         let mut c = QuitCard::default();
         c.open(&mut flags);
         assert!(flags.paused);

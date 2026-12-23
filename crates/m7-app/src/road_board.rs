@@ -7,12 +7,12 @@
 //! records (`road_records`), the lot's its bests per car (`courses::Bests`).
 
 use crate::challenge_list::Entry;
+use crate::challenges::Place;
 use crate::course_run::Runs;
 use crate::courses::clock_text;
 use crate::drawer::{DIM, YELLOW};
 use crate::road_records::{self, Record};
 use crate::sim::Sim;
-use crate::challenges::Place;
 use bevy_egui::egui;
 
 /// One row of the table, every entry's the same columns.
@@ -59,7 +59,9 @@ pub fn row(e: &Entry, runs: &Runs, car: &str) -> Row {
             Some(_) => e.kind.word().to_string(),
             None => "box only".to_string(),
         },
-        length: e.length_m.map_or(NONE.to_string(), |m| format!("{:.1} km", m / 1000.0)),
+        length: e
+            .length_m
+            .map_or(NONE.to_string(), |m| format!("{:.1} km", m / 1000.0)),
         place: crate::challenge_list::where_text(e),
         best: best.map_or(NONE.to_string(), clock_text),
     }
@@ -92,7 +94,14 @@ pub struct Line {
 /// What a record is kept by besides the car and the driver, in a few words: the options
 /// fitted (tyres among them), the input aid on or off, the road when not as baked.
 pub fn setup_words(c: &road_records::Class) -> String {
-    let mut v = vec![c.fit.clone(), if c.aids { "aids on".into() } else { "aids off".into() }];
+    let mut v = vec![
+        c.fit.clone(),
+        if c.aids {
+            "aids on".into()
+        } else {
+            "aids off".into()
+        },
+    ];
     if !c.road.is_empty() {
         v.push(c.road.clone());
     }
@@ -113,7 +122,10 @@ pub fn fame(e: &Entry, runs: &Runs, by_driver: bool) -> Vec<Line> {
                 .map(|r| Line {
                     setup: setup_words(&r.class),
                     penalties: if r.resets > 0 {
-                        let n = crate::courses::Counts { road_resets: r.resets, ..Default::default() };
+                        let n = crate::courses::Counts {
+                            road_resets: r.resets,
+                            ..Default::default()
+                        };
                         format!("{} +{:.0} s", crate::results::counts_text(n), n.seconds())
                     } else {
                         String::new()
@@ -128,7 +140,8 @@ pub fn fame(e: &Entry, runs: &Runs, by_driver: bool) -> Vec<Line> {
             .iter()
             .filter(|((place, _), b)| place == p.key() && b.total.is_some())
             .map(|((_, car), b)| {
-                let label = crate::cars::CarKind::parse(car).map_or(car.clone(), |k| k.label().to_string());
+                let label =
+                    crate::cars::CarKind::parse(car).map_or(car.clone(), |k| k.label().to_string());
                 Line {
                     rec: Record {
                         course: p.key().into(),
@@ -136,7 +149,11 @@ pub fn fame(e: &Entry, runs: &Runs, by_driver: bool) -> Vec<Line> {
                         version: String::new(),
                         scene: "lot".into(),
                         driver: b.name.clone().unwrap_or_else(|| NONE.to_string()),
-                        class: road_records::Class { car: car.clone(), car_label: label, ..Default::default() },
+                        class: road_records::Class {
+                            car: car.clone(),
+                            car_label: label,
+                            ..Default::default()
+                        },
                         time: b.total.unwrap_or_default(),
                         resets: 0,
                         splits: Vec::new(),
@@ -145,7 +162,10 @@ pub fn fame(e: &Entry, runs: &Runs, by_driver: bool) -> Vec<Line> {
                     },
                     // (`best_times.json` keeps no set-up.)
                     setup: NONE.to_string(),
-                    penalties: b.counts.map(crate::results::counts_text).unwrap_or_default(),
+                    penalties: b
+                        .counts
+                        .map(crate::results::counts_text)
+                        .unwrap_or_default(),
                 }
             })
             .collect(),
@@ -153,7 +173,13 @@ pub fn fame(e: &Entry, runs: &Runs, by_driver: bool) -> Vec<Line> {
     };
     let mut best: Vec<Line> = Vec::new();
     for l in lines {
-        let key = |l: &Line| if by_driver { l.rec.driver.clone() } else { l.rec.class.car.clone() };
+        let key = |l: &Line| {
+            if by_driver {
+                l.rec.driver.clone()
+            } else {
+                l.rec.class.car.clone()
+            }
+        };
         match best.iter_mut().find(|b| key(b) == key(&l)) {
             Some(b) if b.rec.time <= l.rec.time => {}
             Some(b) => *b = l,
@@ -183,14 +209,22 @@ pub fn challenge_table(
             for h in ["CHALLENGE", "TYPE", "LENGTH", "PLACE"] {
                 ui.label(egui::RichText::new(h).color(YELLOW).small());
             }
-            ui.label(egui::RichText::new(format!("BEST ({})", car.label())).color(YELLOW).small());
+            ui.label(
+                egui::RichText::new(format!("BEST ({})", car.label()))
+                    .color(YELLOW)
+                    .small(),
+            );
             ui.end_row();
             for (i, (e, r)) in list.iter().zip(rows).enumerate() {
                 let mut name = egui::RichText::new(r.name.as_str()).strong();
                 if i == cursor && focused {
                     name = name.color(YELLOW);
                 }
-                if ui.selectable_label(i == cursor, name).on_hover_text(e.description.as_str()).clicked() {
+                if ui
+                    .selectable_label(i == cursor, name)
+                    .on_hover_text(e.description.as_str())
+                    .clicked()
+                {
                     pick = Some(i);
                 }
                 for c in [&r.kind, &r.length, &r.place] {
@@ -225,7 +259,12 @@ pub fn hall_of_fame(
 ) -> (Option<usize>, Option<bool>) {
     let (mut pick, mut toggle) = (None, None);
     ui.horizontal(|ui| {
-        ui.label(egui::RichText::new(e.name.as_str()).color(YELLOW).strong().size(16.0));
+        ui.label(
+            egui::RichText::new(e.name.as_str())
+                .color(YELLOW)
+                .strong()
+                .size(16.0),
+        );
         ui.add_space(12.0);
         if ui.selectable_label(!by_driver, "By car").clicked() {
             toggle = Some(false);
@@ -259,39 +298,52 @@ pub fn hall_of_fame(
     }
     let line = line.min(lines.len() - 1);
     let lot = place != Some(Place::Coast);
-    egui::Grid::new(("fame", by_driver)).striped(true).num_columns(6).spacing([12.0, 6.0]).show(ui, |ui| {
-        let last = if lot { "PENALTIES" } else { "SET-UP" };
-        for h in ["TIME", "CAR", "DRIVER", "DATE", last] {
-            ui.label(egui::RichText::new(h).color(YELLOW).small());
-        }
-        ui.end_row();
-        for (i, l) in lines.iter().enumerate() {
-            let mut t = egui::RichText::new(clock_text(l.rec.time)).monospace();
-            if i == line && focused {
-                t = t.color(YELLOW);
+    egui::Grid::new(("fame", by_driver))
+        .striped(true)
+        .num_columns(6)
+        .spacing([12.0, 6.0])
+        .show(ui, |ui| {
+            let last = if lot { "PENALTIES" } else { "SET-UP" };
+            for h in ["TIME", "CAR", "DRIVER", "DATE", last] {
+                ui.label(egui::RichText::new(h).color(YELLOW).small());
             }
-            if ui.selectable_label(i == line, t).clicked() {
-                pick = Some(i);
-            }
-            let mut c = l.rec.class.car_label.clone();
-            if l.rec.class.car == car {
-                c += "  <";
-            }
-            ui.label(c);
-            ui.label(l.rec.driver.as_str());
-            ui.label(egui::RichText::new(l.rec.date.as_str()).color(DIM));
-            let what = if lot {
-                if l.penalties.is_empty() { "none".to_string() } else { l.penalties.clone() }
-            } else {
-                l.setup.clone()
-            };
-            ui.label(egui::RichText::new(what).color(DIM).small());
             ui.end_row();
-        }
-    });
+            for (i, l) in lines.iter().enumerate() {
+                let mut t = egui::RichText::new(clock_text(l.rec.time)).monospace();
+                if i == line && focused {
+                    t = t.color(YELLOW);
+                }
+                if ui.selectable_label(i == line, t).clicked() {
+                    pick = Some(i);
+                }
+                let mut c = l.rec.class.car_label.clone();
+                if l.rec.class.car == car {
+                    c += "  <";
+                }
+                ui.label(c);
+                ui.label(l.rec.driver.as_str());
+                ui.label(egui::RichText::new(l.rec.date.as_str()).color(DIM));
+                let what = if lot {
+                    if l.penalties.is_empty() {
+                        "none".to_string()
+                    } else {
+                        l.penalties.clone()
+                    }
+                } else {
+                    l.setup.clone()
+                };
+                ui.label(egui::RichText::new(what).color(DIM).small());
+                ui.end_row();
+            }
+        });
     ui.add_space(10.0);
     let l = &lines[line];
-    let head = format!("{}, {}, {}", l.rec.class.car_label, l.rec.driver, clock_text(l.rec.time));
+    let head = format!(
+        "{}, {}, {}",
+        l.rec.class.car_label,
+        l.rec.driver,
+        clock_text(l.rec.time)
+    );
     if l.rec.splits.is_empty() {
         ui.label(egui::RichText::new(format!("RUN: {head}")).color(YELLOW));
         ui.label(egui::RichText::new("No splits kept for this run.").color(DIM));
@@ -299,53 +351,73 @@ pub fn hall_of_fame(
         ui.label(egui::RichText::new(format!("SPLITS: {head}")).color(YELLOW));
         let overall = &lines[0].rec;
         // (By driver: the best of this line's car, from the by-car table.)
-        let car_best = by_driver.then(|| {
-            fame(e, runs, false).into_iter().find(|b| b.rec.class.car == l.rec.class.car).map(|b| b.rec)
-        }).flatten();
-        egui::Grid::new("splits").striped(true).num_columns(5).spacing([12.0, 4.0]).show(ui, |ui| {
-            for h in ["KM", "SPLIT", "TIME", "VS BEST"] {
-                ui.label(egui::RichText::new(h).color(YELLOW).small());
-            }
-            if car_best.is_some() {
-                ui.label(egui::RichText::new("VS CAR'S BEST").color(YELLOW).small());
-            }
-            ui.end_row();
-            let gap = |r: &Record, s: &road_records::Split| {
-                if std::ptr::eq(r, &l.rec) || (r.time == l.rec.time && r.driver == l.rec.driver && r.class == l.rec.class) {
-                    "best".to_string()
-                } else {
-                    road_records::split_gap(r, &l.rec.start, s).map_or(NONE.to_string(), road_records::gap_text)
+        let car_best = by_driver
+            .then(|| {
+                fame(e, runs, false)
+                    .into_iter()
+                    .find(|b| b.rec.class.car == l.rec.class.car)
+                    .map(|b| b.rec)
+            })
+            .flatten();
+        egui::Grid::new("splits")
+            .striped(true)
+            .num_columns(5)
+            .spacing([12.0, 4.0])
+            .show(ui, |ui| {
+                for h in ["KM", "SPLIT", "TIME", "VS BEST"] {
+                    ui.label(egui::RichText::new(h).color(YELLOW).small());
                 }
-            };
-            for s in &l.rec.splits {
-                ui.label(egui::RichText::new(format!("{:.2}", s.m / 1000.0)).monospace());
-                ui.label(s.name.as_str());
-                ui.label(egui::RichText::new(clock_text(s.t)).monospace());
-                ui.label(egui::RichText::new(gap(overall, s)).monospace());
-                if let Some(b) = &car_best {
-                    ui.label(egui::RichText::new(gap(b, s)).monospace());
+                if car_best.is_some() {
+                    ui.label(egui::RichText::new("VS CAR'S BEST").color(YELLOW).small());
                 }
                 ui.end_row();
-            }
-        });
+                let gap = |r: &Record, s: &road_records::Split| {
+                    if std::ptr::eq(r, &l.rec)
+                        || (r.time == l.rec.time
+                            && r.driver == l.rec.driver
+                            && r.class == l.rec.class)
+                    {
+                        "best".to_string()
+                    } else {
+                        road_records::split_gap(r, &l.rec.start, s)
+                            .map_or(NONE.to_string(), road_records::gap_text)
+                    }
+                };
+                for s in &l.rec.splits {
+                    ui.label(egui::RichText::new(format!("{:.2}", s.m / 1000.0)).monospace());
+                    ui.label(s.name.as_str());
+                    ui.label(egui::RichText::new(clock_text(s.t)).monospace());
+                    ui.label(egui::RichText::new(gap(overall, s)).monospace());
+                    if let Some(b) = &car_best {
+                        ui.label(egui::RichText::new(gap(b, s)).monospace());
+                    }
+                    ui.end_row();
+                }
+            });
         ui.label(
-            egui::RichText::new(format!("{}, game {}, course version {}", setup_words(&l.rec.class), l.rec.game, l.rec.version))
-                .color(DIM)
-                .small(),
+            egui::RichText::new(format!(
+                "{}, game {}, course version {}",
+                setup_words(&l.rec.class),
+                l.rec.game,
+                l.rec.version
+            ))
+            .color(DIM)
+            .small(),
         );
     }
     if place == Some(Place::Coast) {
         let older = runs.records.older(coast_version(runs).as_deref());
         if !older.is_empty() {
             ui.add_space(8.0);
-            egui::CollapsingHeader::new(egui::RichText::new("Older course versions (kept, not compared)").color(DIM))
-                .id_salt("older_versions")
-                .show(ui, |ui| {
-                    for (i, (note, rows)) in older.iter().enumerate() {
-                        ui.label(egui::RichText::new(note).small());
-                        for (k, r) in rows {
-                            row_of(ui, k, r, ("old", i));
-                        }
+            egui::CollapsingHeader::new(
+                egui::RichText::new("Older course versions (kept, not compared)").color(DIM),
+            )
+            .id_salt("older_versions")
+            .show(ui, |ui| {
+                for (i, (note, rows)) in older.iter().enumerate() {
+                    ui.label(egui::RichText::new(note).small());
+                    for (k, r) in rows {
+                        row_of(ui, k, r, ("old", i));
                     }
                 });
         }
@@ -389,7 +461,10 @@ fn kept_in(file: &std::path::Path) -> (String, Option<String>) {
     if cfg!(target_arch = "wasm32") {
         ("Kept in this browser's storage".to_string(), None)
     } else {
-        let name = file.file_name().map_or_else(|| file.display().to_string(), |n| n.to_string_lossy().into_owned());
+        let name = file.file_name().map_or_else(
+            || file.display().to_string(),
+            |n| n.to_string_lossy().into_owned(),
+        );
         (format!("Kept in {name}"), Some(file.display().to_string()))
     }
 }
@@ -445,7 +520,11 @@ mod tests {
     use super::*;
 
     fn the_list() -> Vec<Entry> {
-        crate::challenge_list::read("list.json", include_str!("../../../assets/challenges/list.json")).unwrap()
+        crate::challenge_list::read(
+            "list.json",
+            include_str!("../../../assets/challenges/list.json"),
+        )
+        .unwrap()
     }
 
     /// One rule for every row: each entry of the list gives the same five columns, from
@@ -482,7 +561,10 @@ mod tests {
         let mut runs = Runs::for_tests();
         runs.bests.rows.insert(
             ("yard".into(), "roadster".into()),
-            crate::courses::Best { total: Some(62.7), ..Default::default() },
+            crate::courses::Best {
+                total: Some(62.7),
+                ..Default::default()
+            },
         );
         let list = the_list();
         let yard = list.iter().find(|e| e.id == "yard").unwrap();
@@ -501,7 +583,11 @@ mod tests {
             version: version.into(),
             scene: "tusa-cefalu".into(),
             driver: driver.into(),
-            class: road_records::Class { car: car.into(), car_label: car.into(), ..Default::default() },
+            class: road_records::Class {
+                car: car.into(),
+                car_label: car.into(),
+                ..Default::default()
+            },
             time,
             resets: 0,
             splits: Vec::new(),
@@ -526,13 +612,26 @@ mod tests {
         let list = the_list();
         let coast = list.iter().find(|e| e.id == "coast").unwrap();
         let keys = |runs: &Runs, by_driver: bool| -> Vec<(String, String, f64)> {
-            fame(coast, runs, by_driver).into_iter().map(|l| (l.rec.class.car, l.rec.driver, l.rec.time)).collect()
+            fame(coast, runs, by_driver)
+                .into_iter()
+                .map(|l| (l.rec.class.car, l.rec.driver, l.rec.time))
+                .collect()
         };
         let s = |c: &str, d: &str, t: f64| (c.to_string(), d.to_string(), t);
-        assert_eq!(keys(&runs, false), vec![s("roadster", "Ann", 1200.0), s("city-car", "Bo", 1280.0)]);
-        assert_eq!(keys(&runs, true), vec![s("roadster", "Ann", 1200.0), s("city-car", "Bo", 1280.0)]);
+        assert_eq!(
+            keys(&runs, false),
+            vec![s("roadster", "Ann", 1200.0), s("city-car", "Bo", 1280.0)]
+        );
+        assert_eq!(
+            keys(&runs, true),
+            vec![s("roadster", "Ann", 1200.0), s("city-car", "Bo", 1280.0)]
+        );
         runs.records.runs.push(run("v", "Bo", "roadster", 1250.0));
-        assert_eq!(keys(&runs, true)[1], s("roadster", "Bo", 1250.0), "Bo's best is the roadster now");
+        assert_eq!(
+            keys(&runs, true)[1],
+            s("roadster", "Bo", 1250.0),
+            "Bo's best is the roadster now"
+        );
     }
 
     /// The row chosen by default: the box nearest the car on its ground; the first row

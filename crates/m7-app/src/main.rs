@@ -996,7 +996,9 @@ fn run(args: Vec<String>) {
         if let Some(tab) = drawer::Tab::from_key(&key) {
             if tab == drawer::Tab::Records {
                 m.open = false;
-                app.world_mut().resource_mut::<records_pane::RecordsPane>().asked = true;
+                app.world_mut()
+                    .resource_mut::<records_pane::RecordsPane>()
+                    .asked = true;
             } else {
                 m.tab = tab;
             }

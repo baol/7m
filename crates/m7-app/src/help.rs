@@ -677,7 +677,9 @@ mod tests {
     fn desktop_rows() {
         // The desktop build lists quitting and the screenshot key, not the web line.
         let shown: Vec<&Row> = rows().filter(|r| shown(r)).collect();
-        assert!(shown.iter().any(|r| r.on == On::Quit && r.keys == [Cap("Esc")]));
+        assert!(shown
+            .iter()
+            .any(|r| r.on == On::Quit && r.keys == [Cap("Esc")]));
         assert!(!shown.iter().any(|r| r.on == On::NoQuit));
         assert_eq!(
             shown

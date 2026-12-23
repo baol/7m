@@ -101,8 +101,12 @@ impl Plugin for CourseRunPlugin {
             runs.last_name = crate::name_prompt::load_last(&crate::name_prompt::file());
         } else if self.read {
             let read = |p: &std::path::Path| crate::store::read_to_string(p).ok();
-            runs.bests = read(&courses::Bests::file()).map(|t| courses::Bests::from_json(&t)).unwrap_or_default();
-            runs.records = read(&Records::file()).map(|t| Records::from_json(&t)).unwrap_or_default();
+            runs.bests = read(&courses::Bests::file())
+                .map(|t| courses::Bests::from_json(&t))
+                .unwrap_or_default();
+            runs.records = read(&Records::file())
+                .map(|t| Records::from_json(&t))
+                .unwrap_or_default();
         }
         if let Some(d) = &self.driver {
             runs.driver = road_records::clean_name(d);
@@ -747,18 +751,30 @@ pub fn step_with(runs: &mut Runs, sim: &mut crate::sim::Sim, restart: bool, fram
 /// A run under way ends (its visit summed up, the route hints taken in); the run where
 /// the car stands is a fresh one, as after any move. The cones are put back, as the
 /// restart key puts them.
-pub fn go(runs: &mut Runs, sim: &mut crate::sim::Sim, e: &crate::challenge_list::Entry) -> Result<(), String> {
+pub fn go(
+    runs: &mut Runs,
+    sim: &mut crate::sim::Sim,
+    e: &crate::challenge_list::Entry,
+) -> Result<(), String> {
     // (The marks of a road scene are found once it is open: a failure after the switch
     // says the scene was loaded, and the car stands at its start, as after G.)
     let mut switched = None;
     if ground_here(sim).as_deref() != Some(e.ground.as_str()) {
-        let id = crate::scene::SceneId::parse(&e.ground)
-            .ok_or_else(|| format!("{}: its ground \"{}\" is no scene of this game", e.name, e.ground))?;
+        let id = crate::scene::SceneId::parse(&e.ground).ok_or_else(|| {
+            format!(
+                "{}: its ground \"{}\" is no scene of this game",
+                e.name, e.ground
+            )
+        })?;
         crate::input::choose_scene(sim, id)?;
         switched = Some(id);
     }
     let m = marks_here(sim, e).ok_or_else(|| match switched {
-        Some(id) => format!("{}: {} loaded, but the box is not on its ground: the car is at its start", e.name, id.short()),
+        Some(id) => format!(
+            "{}: {} loaded, but the box is not on its ground: the car is at its start",
+            e.name,
+            id.short()
+        ),
         None => format!("{}: its box is not on this scene's ground", e.name),
     })?;
     if runs.live.is_some() {
@@ -777,7 +793,10 @@ pub fn go(runs: &mut Runs, sim: &mut crate::sim::Sim, e: &crate::challenge_list:
 
 /// A list entry's marks in the metres of the scene open now: the lot's as they are, a road
 /// scene's through its georeference; none elsewhere (the world scene, another ground).
-pub fn marks_here(sim: &crate::sim::Sim, e: &crate::challenge_list::Entry) -> Option<crate::challenge_list::Marks> {
+pub fn marks_here(
+    sim: &crate::sim::Sim,
+    e: &crate::challenge_list::Entry,
+) -> Option<crate::challenge_list::Marks> {
     if ground_here(sim).as_deref() != Some(e.ground.as_str()) {
         return None;
     }
@@ -2296,7 +2315,11 @@ mod tests {
 
     /// The game's list of challenges, as the binary carries it.
     fn the_list() -> Vec<crate::challenge_list::Entry> {
-        crate::challenge_list::read("list.json", include_str!("../../../assets/challenges/list.json")).unwrap()
+        crate::challenge_list::read(
+            "list.json",
+            include_str!("../../../assets/challenges/list.json"),
+        )
+        .unwrap()
     }
 
     /// The drawer's Go in the lot: the car in the yard's start box (where the list puts
@@ -2313,13 +2336,22 @@ mod tests {
         assert!(go(&mut r, &mut sim, yard).is_ok());
         let m = yard.marks(None).unwrap();
         let o = observe(&sim);
-        assert!((o.pos[0] - m.box_at[0]).hypot(o.pos[1] - m.box_at[1]) < 0.05, "{:?} against {:?}", o.pos, m.box_at);
+        assert!(
+            (o.pos[0] - m.box_at[0]).hypot(o.pos[1] - m.box_at[1]) < 0.05,
+            "{:?} against {:?}",
+            o.pos,
+            m.box_at
+        );
         let course = r.courses.iter().find(|c| c.place == Place::Yard).unwrap();
         assert!(course.in_start_box(o.pos));
         run_for(&mut r, &mut sim, 1.0 + courses::CONE_FADE_S);
         assert_eq!(accepted(&r, Place::Yard), 0.0, "nothing accepted by Go");
         let run = &r.run.as_ref().unwrap().1;
-        assert_eq!(run.phase, Phase::Ready, "standing in the box, waiting for the start key");
+        assert_eq!(
+            run.phase,
+            Phase::Ready,
+            "standing in the box, waiting for the start key"
+        );
         assert!(run.arming.is_none());
     }
 

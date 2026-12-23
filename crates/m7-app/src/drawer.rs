@@ -671,7 +671,11 @@ pub(crate) fn drawer_ui(
     if covered {
         model.open = false;
     }
-    let hotkeys = !ctx.egui_wants_keyboard_input() && !flags.frozen && !capturing && !touch.enabled && !covered;
+    let hotkeys = !ctx.egui_wants_keyboard_input()
+        && !flags.frozen
+        && !capturing
+        && !touch.enabled
+        && !covered;
     if keys.just_pressed(KeyCode::Tab) && hotkeys {
         model.open = !model.open;
     }
