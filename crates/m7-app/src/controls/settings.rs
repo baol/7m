@@ -176,6 +176,21 @@ pub fn save_keys(config: &Path, keys: &KeySettings) -> Result<(), String> {
         .map_err(|e| format!("cannot write {name}: {e}"))
 }
 
+/// The player's keyboard file under `config` moved aside, so the next run is on the game's
+/// figures: copied, then taken away. Where it is now; None without one.
+pub fn move_keys_aside(config: &Path) -> Result<Option<PathBuf>, String> {
+    let file = paths::keyboard_file(config);
+    if !crate::store::exists(&file) {
+        return Ok(None);
+    }
+    let name = file.display();
+    let text =
+        crate::store::read_to_string(&file).map_err(|e| format!("cannot read {name}: {e}"))?;
+    let to = copy_aside(&file, &text)?;
+    crate::store::remove(&file).map_err(|e| format!("cannot take {name} away: {e}"))?;
+    Ok(Some(to))
+}
+
 /// A copy of the player's `file`, which holds `text`, beside it under a name that is free:
 /// `keyboard.json.before-reset-DATE`. Where it is.
 fn copy_aside(file: &Path, text: &str) -> Result<PathBuf, String> {
@@ -317,6 +332,14 @@ mod tests {
         let name = aside[0].file_name().unwrap().to_string_lossy();
         assert!(name.starts_with("keyboard.json.before-reset-"), "{name}");
         assert_eq!(std::fs::read_to_string(aside[0]).unwrap(), "broken");
+
+        // Moved aside: the file as it was under another name, and none in use.
+        let text = std::fs::read_to_string(&file).unwrap();
+        let to = move_keys_aside(&dir).unwrap().expect("there was one");
+        assert_eq!(std::fs::read_to_string(to).unwrap(), text);
+        let game = Settings::built_in();
+        assert_eq!(Settings::with_player(&dir), (game, Vec::new()));
+        assert_eq!(move_keys_aside(&dir), Ok(None));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
