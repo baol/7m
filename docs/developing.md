@@ -452,9 +452,9 @@ The game can take setup commands from an AI assistant while you drive:
 | `drive_summary` | numeric analysis of the last N seconds (spins, wheelspin, lock-ups, balance, lift-off, g, speeds) |
 | `car_status` | live snapshot: gear, speed, inputs, g, per-wheel load / slip / camber, position (scene, road station and offset) |
 | `telemetry_trace` | raw 100 Hz rows for chosen channels |
-| `list_tunables` | setup parameters with value, default, unit, range, description; after them the keyboard's figures, `keyboard.steer.turn_in_speed` and so on (group `keyboard_feel`) |
-| `set_tunables` | change several values at once (validated, all or nothing), the car's and the keyboard's |
-| `reset_setup` | back to the default setup (keeps the engine unless told, and leaves the keyboard's figures alone) |
+| `list_tunables` | setup parameters with value, default, unit, range, description; after them the driver's figures: `keyboard.steer.turn_in_speed` and so on (group `keyboard_feel`), `controller.stick.full_stick_corner` (`controller_feel`), `wheel.handbrake.pull_speed` (`wheel_feel`), `aids.traction.ease_speed` (`aids`) |
+| `set_tunables` | change several values at once (validated, all or nothing), the car's and the driver's; two figures that stay in order can move together |
+| `reset_setup` | back to the default setup (keeps the engine unless told, and leaves the driver's figures alone) |
 | `set_engine` | the roadster's `"2.0"` or `"1.6"`; the cup hatchback's `"1.6c"` or `"1.6f"` (the other cars have one engine each: the saloon's is `"2.3v6"`, the bus's `"1.5"`) |
 | `set_tyres` | the city car's set of tyres: `"radial"` or `"cross-ply"`; the cup hatchback's `"slick"` or `"road"` |
 | `save_setup`, `load_setup`, `list_setups` | named setups in the setups folder above |
@@ -702,24 +702,29 @@ Four files built into the game hold every figure of the input shaping, one to a 
 | `assets/wheels/wheel.json` | the handbrake's rates | `WheelFeel`, `wheel.rs` |
 | `assets/controls/aids.json` | the traction aid | `AidSettings`, `traction.rs` |
 
-The keyboard's figures are one table, `figures::KEYBOARD` in `controls/figures.rs`: each
-one's place in the file, label, unit, range, description and field. The file's reader and
-writer, the drawer's **Keyboard feel**, the control channel's `keyboard.<place>` and a test of
-the manual's table go by it. A new one is a field of `KeySettings`, a row of the table and of
-the manual's, and a line in the game's file and the frozen one. Speeds are km/h in the file.
+Each kind has one description, a `Kind` in `controls/figures.rs` (`KEYBOARD`, `CONTROLLER`,
+`WHEEL`, `AIDS`): its table of figures (each one's place in the file, label, unit, range,
+description and field), the pairs that stay in order, its files, its group's key and title, and
+where the drawer shows it. The files' reader and writer, the drawer's groups, the control
+channel's `<kind>.<place>`, the saver and a test of the manual's tables walk the list of the four
+(`GROUPS`) and name none. A new figure is a field of the kind's struct, a row of its table and of
+the manual's, and a line in the game's file and the frozen one. Speeds are km/h in the files and
+m/s in the structs, rounded to six digits (`Figure::put`), so 169.2 km/h is 47 m/s to the bit. All
+four files are of the second form (`"format": 2`); one of the first is refused with a line that
+says so.
 
 The structs, in `crates/m7-app/src/controls/shaping/`, say each figure's unit; the manual says
-what each does ("The keyboard's feel", "The controller's feel", "The wheel's handbrake",
-"The traction aid's figures"). The touch layer has no file: it goes through the stick's law
+what each does ("The keyboard's feel", "The gamepad's feel", "The wheel's feel",
+"The driving aids' figures"). The touch layer has no file: it goes through the stick's law
 and the triggers' path, on the controller's figures (its handbrake with no pedal held: the
 keyboard's rates). The files are read through
-`controls/device_file.rs` (their common header, a figure, a share, a pair of rates) over
+`controls/device_file.rs` (their common header, a number by its place) over
 `data_file.rs`, so a mistake is named with the file, the line and the field. The response
 curves are the player's saved settings in `controls.json` and stay in `curve.rs`. Left in
 code are guards and shapes: the least speeds and lock that keep a division sound, gravity,
 the powers of the flick's fades and of the keys' rates.
 
-To try a figure without a build, copy the file to the same place in the folder of
+To try a figure without a build, change it in the drawer, or copy the file to the same place in the folder of
 `controls.json` (`$M7_HOME/controls/keyboard.json`, `controls/controller.json`,
 `controls/aids.json`, `$M7_HOME/wheels/wheel.json` when `M7_HOME` is set), change it and
 start the game again. What drives on what:

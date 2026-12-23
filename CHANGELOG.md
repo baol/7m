@@ -11,6 +11,14 @@
   controller, wheel and touch behave as before. One thing shows: the drawer's Controller
   tab gives the car's own full lock right after a reset or a change of car, where it said
   24.7 degrees until the car had moved on a step.
+- The gamepad's feel, the wheel's and the driving aids' can be tuned while driving, as the
+  keyboard's can: a slider for each of the gamepad's 39 figures, the wheel's 2 and the aids' 6,
+  with its unit, its range and what it does. They are in the drawer's Controller tab, the
+  driving aids at its top under **Player**, **Gamepad feel** and **Wheel feel** at its end, and
+  on the tuning page and in the MCP tools. Each group is saved for the next run in a file of its
+  own. The figures have new names, and speeds in km/h: for a `controls/controller.json`,
+  `controls/aids.json` or `wheels/wheel.json` you wrote for an earlier build the terminal says so
+  and the game's figures drive; the first change you make in the drawer keeps a copy of it.
 - The keyboard's feel can be tuned while driving: the drawer's Keyboard tab has a
   slider for each of its 17 figures, from how fast the wheel turns to how far the throttle key
   presses, saved for the next run and reset one by one or all together; the tuning page and
@@ -21,10 +29,10 @@
   throttle and brake follow, and how far the brake key presses. The controller's: the
   stick's steering angle, its help in a slide, flick steering and how fast the triggers
   follow. The traction aid has a file too, and each device its own handbrake rates, the
-  wheel included. The game drives as before; the keyboard's figures are changed in the
-  drawer (above), the others in your own copy, `controls/controller.json`,
-  `controls/aids.json` or `wheels/wheel.json` beside `controls.json`, read at the next start
-  (see the manual, "The keyboard's feel" and "The controller's feel"). For developers:
+  wheel included. The game drives as before; the figures are changed in the
+  drawer (above) and saved as your own files, `controls/keyboard.json`,
+  `controls/controller.json`, `controls/aids.json` and `wheels/wheel.json` beside
+  `controls.json` (see the manual, "The keyboard's feel" and "The gamepad's feel"). For developers:
   the self-test and the tests drive on a frozen copy of these files, so tuning the game's
   figures leaves their results alone.
 - For developers: the car models can be written as GLB files, which Blender opens:

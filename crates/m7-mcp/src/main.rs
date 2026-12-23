@@ -144,7 +144,7 @@ fn tools() -> Value {
         },
         {
             "name": "save_setup",
-            "description": "Save the current setup (the car's values that differ from default, plus the engine; not the keyboard's figures) as <name>.json in the simulator's setups folder for the car being driven (the hatchback 4x4's, the city car's, the cup hatchback's, the saloon's and the bus's in their own subfolders; the reply gives the full path). Name: lowercase letters, digits, '_' and '-'. Overwrites an existing setup of that name.",
+            "description": "Save the current setup (the car's values that differ from default, plus the engine; not the driver's figures) as <name>.json in the simulator's setups folder for the car being driven (the hatchback 4x4's, the city car's, the cup hatchback's, the saloon's and the bus's in their own subfolders; the reply gives the full path). Name: lowercase letters, digits, '_' and '-'. Overwrites an existing setup of that name.",
             "inputSchema": {"type": "object", "properties": {
                 "name": {"type": "string", "pattern": "^[a-z0-9_-]{1,64}$"}
             }, "required": ["name"], "additionalProperties": false},

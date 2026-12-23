@@ -184,10 +184,12 @@ Points that hold the design together:
   `controller.json`, `assets/wheels/wheel.json`) and one for the traction aid, which is the
   player's (`assets/controls/aids.json`). They are compiled in, and each is read by its kind
   into a struct of its own (`KeySettings`, `ControllerSettings`, `WheelFeel`,
-  `AidSettings`) through `controls/device_file.rs`, which checks the header they share. The
-  keyboard's are a table (`controls/figures.rs`), which its file, the drawer and the control
-  channel go by; these two change them while driving (`Sim::set_settings`, for every car), and
-  `input::save_keys_on_change` saves them to the player's file. At
+  `AidSettings`) through `controls/device_file.rs`, which checks the header they share. Each
+  kind is described once (`controls/figures.rs`: a `Kind` with its table of figures, their
+  order, its files and its group), and the files, the drawer, the control channel and the saver
+  walk the list of the four without naming one. The drawer and the channel change figures while
+  driving (`Sim::set_settings`, for every car), and `input::save_figures_on_change` saves a
+  changed kind to the player's file. At
   the start of a normal run `controls/settings.rs` reads the player's own files from the user
   folder, each in place of the game's. Whoever builds the simulation gives it the four to
   drive on (`Settings`, `Sim::with_settings`): `SimCar::new` hands them to the car's
