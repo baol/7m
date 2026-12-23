@@ -524,6 +524,7 @@ the left). At walking pace all of it is quiet:
 | Ground | Rolling | Sliding or spinning | What it leaves |
 | --- | --- | --- | --- |
 | asphalt, concrete | a smooth roar | scrub and squeal (the tyres) | black rubber marks |
+| stone setts (the old streets and squares of the villages) | a louder roar and a rumble that rises with the speed: the stones passing under the tyre | scrub and squeal, as on asphalt | black rubber marks |
 | gravel, verges, the training yard, the Scrub Loop's track, its ford's bed and its berms' faces | a louder, dense crunch of stones under the tread, the odd bigger stone standing out | stones thudding against the floor and the arches | lines of pushed-aside stones, spread wider in a slide |
 | grass, the loam strips, ramps and ruts, the Scrub Loop's damp loam, its ruts and the Trial's climb | a low, soft rumble, quieter than asphalt | soft thumps of torn turf | flattened darker grass; earth showing where the tyre sinks in |
 | earth (scrub, woods, orchards, the Scrub Loop's land, windrows and spectators' bank) | a dull rumble, a little grit, the odd clod | soil thrown, clods against the car | a brown print |
@@ -1177,6 +1178,26 @@ Home goes over an area's start (the next area at each press), and Esc closes it.
 it shows a map of the bricks; click a place on it and press Enter, and the view dives onto
 the place and comes down behind the car on the nearest road. The help card (H) lists
 these keys under GLOBE (BETA).
+
+## Stone streets
+
+The old streets of Castel di Tusa and Cefalù, and some of their squares, are paved in
+small granite setts laid in fans. The picture and the car share the same stones: every
+sett you see is where the tyres meet it. To drive they are harder and busier than
+asphalt:
+
+- **Less grip.** About 85 % of dry asphalt's: the car brakes later into its stops and
+  slides sooner in a bend. Rain on stone is not modelled.
+- **A rougher ride.** The street's own waves are about three times as high as the main
+  road's, and every stone and joint is there under the tyre (a few millimetres each).
+  The wheel loads and the steering wheel's force flutter with them, more the faster you
+  go; a car set low and stiff for the circuit is busier here than one on its road setup.
+- **The sound.** A louder roar than asphalt's and a rumble whose pitch follows the
+  speed, the stones passing under the tread: about 83 Hz at 30 km/h, 139 Hz at 50 km/h.
+
+On `low` the setts are drawn from a smaller pattern without the sharpening at shallow
+angles; the stones under the tyres are the same on every preset. In the world scene the
+stone streets are felt and heard as here but drawn in plain stone grey for now.
 
 ## Village lanes with no exit
 

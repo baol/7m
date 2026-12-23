@@ -20,6 +20,7 @@ pub struct CarViewPlugin;
 impl Plugin for CarViewPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<ViewSettings>()
+            .insert_resource(DrawnAs::this_run())
             .add_systems(Startup, (spawn_car, spawn_blob))
             .add_systems(
                 Update,
@@ -203,25 +204,25 @@ pub struct CarVisual;
 #[derive(Component)]
 pub(crate) struct BodyPart;
 #[derive(Component)]
-struct WheelVis(usize);
+pub(crate) struct WheelVis(pub(crate) usize);
 #[derive(Component)]
-struct CycleWing(usize);
+pub(crate) struct CycleWing(pub(crate) usize);
 #[derive(Component)]
-struct LinkRod(usize);
+pub(crate) struct LinkRod(pub(crate) usize);
 #[derive(Component)]
-struct DeDionTube;
+pub(crate) struct DeDionTube;
 #[derive(Component)]
-struct FrameVis;
+pub(crate) struct FrameVis;
 /// A rigid rear axle drawn between the rear wheel centres (the hatchback 4x4's).
 #[derive(Component)]
-struct AxleVis;
+pub(crate) struct AxleVis;
 /// A part tied between the body and the rigid axle (a leaf spring's half, the propeller
 /// shaft): a rod from `body` (chassis frame) to `axle` (the axle's frame), radius `r`.
 #[derive(Component)]
-struct TiedRod {
-    body: Vec3,
-    axle: Vec3,
-    r: f32,
+pub(crate) struct TiedRod {
+    pub(crate) body: Vec3,
+    pub(crate) axle: Vec3,
+    pub(crate) r: f32,
 }
 /// The steering wheel: turns about its column (`axis`, through `centre`, chassis frame)
 /// by the steering-wheel angle.
@@ -363,18 +364,18 @@ fn sunroof_eased(open: f32) -> f32 {
 }
 
 /// The roadster's screen: a light blue tint, fainter in the see-through body modes.
-const ROADSTER_GLASS: crate::vehicles::GlassTint = crate::vehicles::GlassTint {
+pub(crate) const ROADSTER_GLASS: crate::vehicles::GlassTint = crate::vehicles::GlassTint {
     solid: Color::srgba(0.6, 0.85, 1.0, 0.28),
     see_through: Color::srgba(0.6, 0.85, 1.0, 0.12),
 };
 
 #[derive(Resource)]
-struct CarAssets {
-    body_mat: Handle<StandardMaterial>,
-    glass_mat: Handle<StandardMaterial>,
+pub(crate) struct CarAssets {
+    pub(crate) body_mat: Handle<StandardMaterial>,
+    pub(crate) glass_mat: Handle<StandardMaterial>,
     /// A cabin with a material of its own (the city car's), see-through with the body.
     /// The city car's cabin materials (paint and bright parts; black trim).
-    cabin_mat: Vec<Handle<StandardMaterial>>,
+    pub(crate) cabin_mat: Vec<Handle<StandardMaterial>>,
     /// The paint the car was drawn in (`cars::CarKind::paint`: the city car's paint, the
     /// cup hatchback's livery).
     paint: usize,
@@ -426,7 +427,7 @@ pub fn wp3(p: &Point3<f64>) -> Vec3 {
 }
 
 // ---- Palette ------------------------------------------------------------------------
-const GREEN: [f32; 4] = [0.05, 0.55, 0.22, 1.0];
+pub(crate) const GREEN: [f32; 4] = [0.05, 0.55, 0.22, 1.0];
 const YELLOW: [f32; 4] = [1.0, 0.80, 0.05, 1.0];
 const BLACK: [f32; 4] = [0.04, 0.04, 0.05, 1.0];
 const DARK: [f32; 4] = [0.12, 0.12, 0.14, 1.0];
@@ -668,9 +669,12 @@ pub(crate) fn body_builder(rear_wheel_centre: [Vec3; 2]) -> MeshBuilder {
     b
 }
 
+/// The widths of the roadster's front and rear wheels as they are drawn [m].
+pub(crate) const ROADSTER_WHEELS: [f32; 2] = [0.19, 0.215];
+
 /// Wheel mesh in the wheel frame (X fwd, Y up, axle Z): faceted tyre, dark rim, four
 /// bright spokes so rotation is easy to read.
-fn wheel_mesh(width: f32) -> Mesh {
+pub(crate) fn wheel_mesh(width: f32) -> Mesh {
     let mut b = MeshBuilder::new();
     let (r_tyre, r_rim, segs) = (0.27f32, 0.17f32, 14);
     let ring = |r: f32, z: f32| -> Vec<Vec3> {
@@ -723,22 +727,92 @@ fn wheel_mesh(width: f32) -> Mesh {
     b.build()
 }
 
+/// How the driven car is drawn when it is not built in code in the paint of its option.
+#[derive(Resource, Clone, Copy, Default)]
+pub(crate) struct DrawnAs {
+    /// The cars that come from files (`--models`).
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) files: Option<&'static crate::models::Registry>,
+    /// Another paint (`vehicles::PALETTE`) than its option's, the option left alone.
+    pub(crate) paint: Option<usize>,
+}
+
+impl DrawnAs {
+    fn this_run() -> Self {
+        DrawnAs {
+            #[cfg(not(target_arch = "wasm32"))]
+            files: crate::models::in_use(),
+            paint: None,
+        }
+    }
+}
+
 fn spawn_car(
     mut commands: Commands,
     sim: Res<SimRes>,
+    drawn: Res<DrawnAs>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
-    spawn_kind(&mut commands, &sim.0, &mut meshes, &mut materials);
+    spawn_kind(&mut commands, &sim.0, &drawn, &mut meshes, &mut materials);
+}
+
+/// The car drawn as the game draws it, just put down, in an app with no window and no
+/// renderer, with the options of a tool run (as `main` starts one, no flag given): what
+/// `model_export` reads. `drawn`: from which files, and in which paint. (Two frames: on the
+/// first the body mode shows every part of the body, the shift lamps with them, and the next
+/// puts those out.)
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn windowless_as(kind: crate::cars::CarKind, drawn: DrawnAs) -> App {
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, bevy::asset::AssetPlugin::default()))
+        .init_asset::<Mesh>()
+        .init_asset::<StandardMaterial>()
+        .init_resource::<ViewSettings>()
+        .init_resource::<crate::telemetry::Rewind>()
+        // (Sixty frames a second whatever the machine does: what eases is the same each run.)
+        .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+            std::time::Duration::from_micros(16_667),
+        ))
+        .insert_resource(drawn)
+        .add_systems(Startup, spawn_car)
+        .add_systems(
+            Update,
+            (respawn_car, update_car, update_cabin, update_dials, update_sunroof, apply_body_mode).chain(),
+        );
+    let values = crate::cars::options::all_from_args(&[], true, kind);
+    for (k, v) in crate::cars::CarKind::ALL.into_iter().zip(&values) {
+        crate::cars::options::put_stored(k, v);
+    }
+    let mut sim = Sim::new();
+    crate::cars::options::start(&mut sim, kind, &values);
+    app.insert_resource(SimRes(sim));
+    app.update();
+    app.update();
+    app
+}
+
+/// `windowless_as`, built in code in its own paint.
+#[cfg(all(test, not(target_arch = "wasm32")))]
+pub(crate) fn windowless(kind: crate::cars::CarKind) -> App {
+    windowless_as(kind, DrawnAs::default())
 }
 
 /// The drawn car for the sim's car kind.
 fn spawn_kind(
     commands: &mut Commands,
     sim: &Sim,
+    drawn: &DrawnAs,
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
 ) {
+    let colour = drawn.paint.unwrap_or(sim.cars[0].kind.paint());
+    // (The car's own file, when this run was given one: `--models`.)
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Some(car) = drawn.files.and_then(|f| f.car(sim.cars[0].kind)) {
+        car.spawn(commands, sim, meshes, materials, colour);
+        return;
+    }
     match sim.cars[0].kind.def().body {
         Body::Own(spawn) => spawn(commands, sim, meshes, materials),
         Body::Vehicle(kind, cabin) => spawn_prop_car(
@@ -748,7 +822,7 @@ fn spawn_kind(
             materials,
             kind,
             cabin,
-            sim.cars[0].kind.paint(),
+            colour,
         ),
     }
 }
@@ -757,6 +831,7 @@ fn spawn_kind(
 fn respawn_car(
     mut commands: Commands,
     sim: Res<SimRes>,
+    drawn: Res<DrawnAs>,
     assets: Res<CarAssets>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
@@ -765,7 +840,7 @@ fn respawn_car(
     let repainted = sim.0.cars[0]
         .kind
         .prop()
-        .is_some_and(|(_, colour)| colour != assets.paint);
+        .is_some_and(|(_, colour)| drawn.paint.unwrap_or(colour) != assets.paint);
     let retyred = drawn_tyre(&sim.0).is_some_and(|(r, _)| r != assets.wheel_r);
     if assets.car_gen == sim.0.cars[0].car_gen && !repainted && !retyred {
         return;
@@ -773,7 +848,7 @@ fn respawn_car(
     for e in &q {
         commands.entity(e).despawn();
     }
-    spawn_kind(&mut commands, &sim.0, &mut meshes, &mut materials);
+    spawn_kind(&mut commands, &sim.0, &drawn, &mut meshes, &mut materials);
 }
 
 /// The roadster's own model (`Body::Own`).
@@ -848,8 +923,8 @@ pub fn spawn_roadster(
     let _ = root;
 
     // Wheels.
-    let front = meshes.add(wheel_mesh(0.19));
-    let rear_m = meshes.add(wheel_mesh(0.215));
+    let front = meshes.add(wheel_mesh(ROADSTER_WHEELS[0]));
+    let rear_m = meshes.add(wheel_mesh(ROADSTER_WHEELS[1]));
     for i in 0..4 {
         let m = if i < 2 { front.clone() } else { rear_m.clone() };
         commands.spawn((
@@ -879,6 +954,20 @@ pub fn spawn_roadster(
         ));
     }
 
+    spawn_roadster_links(commands, sim, meshes, materials, body_mat, glass_mat, Vec::new());
+}
+
+/// The roadster's suspension rods, and the drawn car's `CarAssets` with its body's and its
+/// glass' materials (`other_mats`: what else the body modes see through, from a file).
+pub(crate) fn spawn_roadster_links(
+    commands: &mut Commands,
+    sim: &Sim,
+    meshes: &mut Assets<Mesh>,
+    materials: &mut Assets<StandardMaterial>,
+    body_mat: Handle<StandardMaterial>,
+    glass_mat: Handle<StandardMaterial>,
+    other_mats: Vec<Handle<StandardMaterial>>,
+) {
     // Suspension rods.
     let rod = meshes.add(unit_rod(6));
     let wishbone = materials.add(StandardMaterial {
@@ -928,7 +1017,7 @@ pub fn spawn_roadster(
     commands.insert_resource(CarAssets {
         body_mat,
         glass_mat,
-        cabin_mat: Vec::new(),
+        cabin_mat: other_mats,
         paint: 0,
         wheel_r: 0.0,
         frame_mesh: Handle::default(),
@@ -1094,6 +1183,44 @@ fn spawn_prop_car(
             Transform::default(),
         ));
     }
+    let body = DrawnBody {
+        offset,
+        colour,
+        glass_tint,
+        tied: &vm.tied,
+        hidden_links: vm.hidden_links,
+        body_mat,
+        glass_mat,
+        cabin_mats,
+    };
+    spawn_links(commands, sim, meshes, materials, body);
+}
+
+/// What the drawn car's links and its `CarAssets` take from its body (`spawn_prop_car`).
+pub(crate) struct DrawnBody<'a> {
+    /// The model's frame in the chassis frame.
+    pub(crate) offset: Vec3,
+    pub(crate) colour: usize,
+    pub(crate) glass_tint: crate::vehicles::GlassTint,
+    /// `vehicles::VehicleMesh`'s.
+    pub(crate) tied: &'a [(Vec3, Vec3, f32)],
+    pub(crate) hidden_links: &'static [usize],
+    pub(crate) body_mat: Handle<StandardMaterial>,
+    pub(crate) glass_mat: Handle<StandardMaterial>,
+    pub(crate) cabin_mats: Vec<Handle<StandardMaterial>>,
+}
+
+/// The rods tied to a rigid axle and the suspension links, and the drawn car's `CarAssets`.
+pub(crate) fn spawn_links(
+    commands: &mut Commands,
+    sim: &Sim,
+    meshes: &mut Assets<Mesh>,
+    materials: &mut Assets<StandardMaterial>,
+    body: DrawnBody,
+) {
+    let DrawnBody { offset, colour, glass_tint, tied, hidden_links, body_mat, glass_mat, cabin_mats } = body;
+    let car = &sim.cars[0].car;
+    let tyre = drawn_tyre(sim);
     // Suspension links (struts, arms, tie rods, leaves), all alike.
     let rod = meshes.add(unit_rod(6));
     let link_mat = materials.add(StandardMaterial {
@@ -1101,7 +1228,7 @@ fn spawn_prop_car(
         perceptual_roughness: 0.5,
         ..default()
     });
-    for &(body, axle, r) in &vm.tied {
+    for &(body, axle, r) in tied {
         commands.spawn((
             CarVisual,
             TiedRod {
@@ -1116,7 +1243,7 @@ fn spawn_prop_car(
     }
     let mut links = Vec::new();
     car.links(&mut links);
-    for k in (0..links.len()).filter(|k| !vm.hidden_links.contains(k)) {
+    for k in (0..links.len()).filter(|k| !hidden_links.contains(k)) {
         commands.spawn((
             CarVisual,
             LinkRod(k),
@@ -1223,7 +1350,7 @@ fn spawn_hatchback_cabin(p: &mut ChildSpawnerCommands, parts: CabinParts) {
 /// The tyre the car's wheels are drawn as, (radius, section width) [m]
 /// (`cars::CarDef::drawn_tyre`: the cup hatchback's slick or road set); None for the
 /// other cars (their vehicle model's wheels are the physics' size).
-fn drawn_tyre(sim: &Sim) -> Option<(f32, f32)> {
+pub(crate) fn drawn_tyre(sim: &Sim) -> Option<(f32, f32)> {
     sim.cars[0]
         .kind
         .def()
@@ -2240,6 +2367,7 @@ mod tests {
             .init_asset::<Mesh>()
             .init_asset::<StandardMaterial>()
             .init_resource::<ViewSettings>()
+            .init_resource::<DrawnAs>()
             .init_resource::<crate::telemetry::Rewind>()
             .add_systems(Startup, spawn_car)
             .add_systems(Update, (respawn_car, update_car, update_cabin, update_dials, update_sunroof, apply_body_mode).chain());
@@ -2621,6 +2749,7 @@ mod tests {
     #[test]
     fn cup_hatchback_drawn_where_physics_says() {
         use crate::cup_cabin as cc;
+        let _lock = crate::cars::SUNROOF_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut app = app(CarKind::CupHatchback);
         let count = |app: &mut App| {
             let w = app.world_mut();

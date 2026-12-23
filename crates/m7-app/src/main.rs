@@ -42,6 +42,8 @@ mod egui_copy;
 mod effects;
 mod feel;
 mod field;
+#[cfg(not(target_arch = "wasm32"))]
+mod glb;
 
 /// Tests: the heap allocations made on the current thread (a counting allocator over the
 /// system's; `audio`'s `no_allocation_in_the_audio_callback`).
@@ -112,6 +114,14 @@ mod laps;
 mod layout;
 mod meshes;
 mod minimap;
+#[cfg(not(target_arch = "wasm32"))]
+mod model_car;
+#[cfg(not(target_arch = "wasm32"))]
+mod model_contract;
+#[cfg(not(target_arch = "wasm32"))]
+mod model_export;
+#[cfg(not(target_arch = "wasm32"))]
+mod models;
 mod name_prompt;
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))] // (no files in the web build)
 mod notes;
@@ -147,6 +157,9 @@ mod selftest;
 mod shaping;
 mod solar;
 mod sim;
+#[cfg(test)]
+mod setts_drive_tests;
+mod setts_view;
 mod sim_car;
 mod sky;
 mod sky_clock;
@@ -543,9 +556,28 @@ fn run(args: Vec<String>) {
         );
         std::process::exit(if ok { 0 } else { 1 });
     }
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Some(done) = model_export::from_args(&args) {
+        // Car models written as GLB files; no window.
+        if let Err(e) = done {
+            eprintln!("7m: {e}");
+            std::process::exit(1);
+        }
+        return;
+    }
     if args.iter().any(|a| a == "--selftest") {
         let ok = selftest::run();
         std::process::exit(if ok { 0 } else { 1 });
+    }
+
+    // This run's own car models, before anything draws one (`models`): a wrong file stops the
+    // run.
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Some(dir) = models::folder(&args) {
+        if let Err(e) = models::install(std::path::Path::new(&dir)) {
+            eprintln!("7m: {e}");
+            std::process::exit(1);
+        }
     }
 
     // (`--shots`, many screenshots in one run, counts as a screenshot run: no help overlay,

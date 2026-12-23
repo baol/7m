@@ -193,7 +193,7 @@ pub(crate) fn mark_style(w: &WheelMark) -> Option<MarkStyle> {
     // Rubber marks: the half widths and opacity they always had.
     let rubber_half = if w.front { 0.095 } else { 0.108 };
     match w.feel {
-        Feel::Rubber => (w.sliding > 0.3).then(|| MarkStyle {
+        Feel::Rubber | Feel::Setts => (w.sliding > 0.3).then(|| MarkStyle {
             half: rubber_half,
             colour: [0.02, 0.02, 0.02, (0.25 + 0.55 * w.sliding as f32).min(0.8)],
             lines: 1,

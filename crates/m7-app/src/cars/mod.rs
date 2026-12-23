@@ -13,7 +13,7 @@
 //! run only, as `--quality` does. Tool runs (`--screenshot`, `--bench`, `--selftest`)
 //! never read or write it. The cars' options (`options`) are kept in the same file.
 
-mod bus;
+pub(crate) mod bus;
 mod city_car;
 mod cup_hatchback;
 mod hatchback_4x4;
@@ -481,7 +481,8 @@ pub fn toggle_sunroof(kind: CarKind) -> bool {
 }
 
 /// Tests that change the run's option store (open and close the roof, repaint) take this
-/// first (the state is the run's, not a test's).
+/// first (the state is the run's, not a test's); so do those that compare or move a cabin's
+/// frame (`cup_cabin::model_offset`), which every build of the car writes.
 #[cfg(test)]
 pub static SUNROOF_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 

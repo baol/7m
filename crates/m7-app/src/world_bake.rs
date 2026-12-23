@@ -1176,7 +1176,7 @@ mod tests {
 
     /// A builder's copy.
     fn copy(b: &MeshBuilder) -> MeshBuilder {
-        MeshBuilder { pos: b.pos.clone(), nor: b.nor.clone(), col: b.col.clone(), colour: b.colour }
+        MeshBuilder { pos: b.pos.clone(), nor: b.nor.clone(), col: b.col.clone(), colour: b.colour, ..Default::default() }
     }
 
     /// Plan area of a builder's triangles.

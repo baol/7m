@@ -20,11 +20,11 @@ type Answer = (String, Vec<f64>);
 /// What the game asks of a scene, by what the player has of it.
 /// (The car stands at the point, on its road's level, facing the heading.)
 const ASKED: &[(&str, fn(&mut Sim, &At) -> Answer)] = &[
+    // (in units of 1 cm, so to 0.1 mm: a sett's joint is a few millimetres deep; at the
+    // point and at places a sett or less from it)
     ("the ground's height", |s, a| {
-        (
-            String::new(),
-            vec![s.terrain.height_near(a.p[0], a.p[1], a.y)],
-        )
+        let at = |k: f64| s.terrain.height_near(a.p[0] + 0.013 * k, a.p[1] + 0.017 * k, a.y);
+        (String::new(), (0..5).map(|k| 100.0 * at(k as f64)).collect())
     }),
     ("the surface under a tyre (sound, marks, dust)", |s, a| {
         (
