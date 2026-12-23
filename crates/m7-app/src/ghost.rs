@@ -744,8 +744,15 @@ mod tests {
     use crate::rewind::render;
     use serde_json::json;
 
-    fn result(car: &str, total: f64) -> serde_json::Value {
-        json!({ "class": { "car": car }, "total_s": total })
+    /// The entry of a run under `key`, as far as a ghost reads it: it names its place, its
+    /// course and its car, as a saved one does (`course_run::Runs::result`).
+    fn result(key: &Key, total: f64) -> serde_json::Value {
+        json!({
+            "challenge": key.place,
+            "version": key.course,
+            "class": { "car": key.car },
+            "total_s": total,
+        })
     }
 
     /// A car driven off the lot's start with some steering and stopped short of the wall:
@@ -790,7 +797,11 @@ mod tests {
             let wheels = std::array::from_fn(|i| pose(&car.wheel_pose(i)));
             seen.push((now - t0, [v.x, v.y, v.z], body, wheels));
         }
-        r.ghost.entry = result(kind.key(), seconds);
+        let key = Key {
+            car: kind.key().into(),
+            ..default()
+        };
+        r.ghost.entry = result(&key, seconds);
         (r.ghost, seen)
     }
 
@@ -895,7 +906,7 @@ mod tests {
         };
         let mut finish = |k: &str, total: f64| {
             g.recording = Some(Recording::new(&car, 0.0));
-            g.keep(key(k), result(k, total));
+            g.keep(key(k), result(&key(k), total));
             g.best().map(|b| b.total())
         };
         assert_eq!(finish("a", 60.0), Some(60.0));
@@ -915,7 +926,7 @@ mod tests {
             ..default()
         };
         let of = |total: f64| Ghost {
-            entry: json!({ "challenge": "yard", "version": "v", "class": { "car": "bus" }, "total_s": total }),
+            entry: result(&key("bus", "yard", "v"), total),
             ..default()
         };
         assert!(of(60.0).is_of(&key("bus", "yard", "v")));
@@ -1045,11 +1056,12 @@ mod tests {
         let mut g = Ghosts::default();
         step(&mut g, &mut runs, &sim);
         assert!(g.rival.ghost.is_none(), "the bus has no ghost yet");
+        let key = runs.place_best_key().unwrap();
         let bus = Ghost {
-            entry: result("bus", 50.0),
+            entry: result(&key, 50.0),
             ..default()
         };
-        bus.save(&runs.place_best_key().unwrap().file());
+        bus.save(&key.file());
         // (Looked for once: found when the place is entered again.)
         let mut g = Ghosts::default();
         step(&mut g, &mut runs, &sim);
@@ -1064,7 +1076,7 @@ mod tests {
         // A quicker ghost of the driver's own is the one to race, also before the record
         // is known to be theirs; then the bus is no rival.
         let mine = Ghost {
-            entry: result("roadster", 48.0),
+            entry: result(&runs.ghost_key(&sim).unwrap(), 48.0),
             ..bus.clone()
         };
         g.own.ghost = Some(Arc::new(mine));
