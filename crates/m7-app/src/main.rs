@@ -99,6 +99,7 @@ mod alloc_count {
 // (No HID on the web or iOS.)
 #[cfg_attr(any(target_arch = "wasm32", target_os = "ios"), allow(dead_code))]
 mod ffb;
+mod ghost;
 mod globe;
 mod globe_jump;
 mod globe_shot;
@@ -620,6 +621,11 @@ fn run(args: Vec<String>) {
     }
 
     paths::prepare();
+    // The player's own device files, before any car is built (tool runs: the game's; the
+    // self-test, on the frozen ones, has ended the run above).
+    if !tool_run {
+        controls::settings::load_player();
+    }
     // The sky's time: `--time` for this run, else the clock plus the saved time shift (tool
     // runs: the clock, nothing saved).
     let sky_fixed = arg_value(&args, "--time").map(|v| {
@@ -734,7 +740,7 @@ fn run(args: Vec<String>) {
         )
             .chain(),
     )
-    .insert_resource(SimRes(Sim::new()))
+    .insert_resource(SimRes(Sim::with_settings(controls::settings::settings())))
     .insert_resource(sky_clock)
     .insert_resource(cars::CarChoice {
         persist: !tool_run,
@@ -745,6 +751,10 @@ fn run(args: Vec<String>) {
         persist: !tool_run,
         read: screenshot.is_some(),
         driver: arg_value(&args, "--driver"),
+    })
+    // The best run of each place and car recorded: kept in game runs only.
+    .add_plugins(ghost::GhostPlugin {
+        persist: !tool_run,
     })
     // "Who's driving?" before a timed run: the last name saved in game runs only.
     .add_plugins(name_prompt::NamePromptPlugin {
@@ -1502,7 +1512,9 @@ fn replay_row(line: &str) -> Option<(f64, RawInput, i32)> {
 
 fn replay(path: &str, aids: bool) {
     let text = std::fs::read_to_string(path).expect("cannot read recording");
-    let mut sim = Sim::new();
+    // (On the game's own figures: the player's files are not read here, and a recording does
+    // not say which it was driven on.)
+    let mut sim = Sim::with_settings(controls::settings::Settings::built_in());
     sim.aids.traction = aids;
     // Same world as the recording (older recordings: the lot).
     if let Some(id) = incidents::scene_of(&text).filter(|id| *id != scene::SceneId::Lot) {

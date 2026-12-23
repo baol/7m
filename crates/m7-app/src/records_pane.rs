@@ -6,10 +6,12 @@
 //! While it is open the game is paused (only a pause it made is let go when it closes)
 //! and it has every key and button, as "Who's driving?" has them: nothing drives, Esc does
 //! not quit. Mouse and touch: click a row, a line, Go, the By car / By driver switch, or
-//! Close. Keyboard and controller: up and down move in the side that has the focus, left
-//! and right move the focus between the sides, Enter or A on a challenge is its Go, Space
-//! or Y switches by car / by driver; Esc or B closes it (`esc`, the one rule for Esc). Go
-//! closes the pane: the car stands in the box and the game runs.
+//! Close, or a ghost in the header. Keyboard and controller: up and down move in the side
+//! that has the focus, left and right move the focus between the sides, Enter or A on a
+//! challenge is its Go, Space or Y switches by car / by driver; up from the top of either
+//! side reaches the header's Ghost row, where left and right (or Enter, A) choose and down
+//! goes back; Esc or B closes it (`esc`, the one rule for Esc). Go closes the pane: the car
+//! stands in the box and the game runs.
 
 use crate::name_prompt::Pick;
 use crate::road_board;
@@ -23,6 +25,8 @@ pub enum Side {
     #[default]
     Challenges,
     Fame,
+    /// The header's Ghost row (`ghost::Choice`), reached from the top of either side.
+    Ghost,
 }
 
 #[derive(Resource, Default)]
@@ -35,6 +39,8 @@ pub struct RecordsPane {
     pub line: usize,
     pub by_driver: bool,
     pub side: Side,
+    /// The side the Ghost row was reached from: down goes back there.
+    below: Side,
     /// The frame it opened in has passed (the key or button that opened it is not taken
     /// for a pick).
     settled: bool,
@@ -53,6 +59,7 @@ impl RecordsPane {
         self.chosen = None;
         self.line = 0;
         self.side = Side::Challenges;
+        self.below = Side::Challenges;
         self.settled = false;
         self.paused_by_pane = !flags.paused;
         flags.paused = true;
@@ -78,26 +85,47 @@ impl RecordsPane {
         self.open && self.paused_by_pane
     }
 
-    /// One step of the keys or the controller over `rows` challenges and `lines` lines;
-    /// `Some(i)`: challenge `i`'s Go.
-    pub fn apply(&mut self, p: Pick, sel: &mut usize, rows: usize, lines: usize) -> Option<usize> {
+    /// One step of the keys or the controller over `rows` challenges and `lines` lines,
+    /// `ghost` the ghost chosen; `Some(i)`: challenge `i`'s Go.
+    pub fn apply(
+        &mut self,
+        p: Pick,
+        sel: &mut usize,
+        rows: usize,
+        lines: usize,
+        ghost: &mut crate::ghost::Choice,
+    ) -> Option<usize> {
+        use crate::ghost::Choice;
+        let at = Choice::ALL.iter().position(|c| c == ghost).unwrap_or(0);
         match (p, self.side) {
+            (Pick::Up, Side::Challenges) if *sel == 0 => self.to_ghost(),
             (Pick::Up, Side::Challenges) => {
-                *sel = sel.saturating_sub(1);
+                *sel -= 1;
                 self.line = 0;
             }
             (Pick::Down, Side::Challenges) => {
                 *sel = (*sel + 1).min(rows.saturating_sub(1));
                 self.line = 0;
             }
-            (Pick::Up, Side::Fame) => self.line = self.line.saturating_sub(1),
+            (Pick::Up, Side::Fame) if self.line == 0 => self.to_ghost(),
+            (Pick::Up, Side::Fame) => self.line -= 1,
             (Pick::Down, Side::Fame) => self.line = (self.line + 1).min(lines.saturating_sub(1)),
+            (Pick::Up, Side::Ghost) => {}
+            (Pick::Down, Side::Ghost) => self.side = self.below,
+            (Pick::Left, Side::Ghost) => *ghost = Choice::ALL[at.saturating_sub(1)],
+            (Pick::Right, Side::Ghost) => *ghost = Choice::ALL[(at + 1).min(Choice::ALL.len() - 1)],
+            (Pick::Confirm, Side::Ghost) => *ghost = Choice::ALL[(at + 1) % Choice::ALL.len()],
             (Pick::Left, _) => self.side = Side::Challenges,
             (Pick::Right, _) => self.side = Side::Fame,
             (Pick::Confirm, Side::Challenges) => return Some(*sel),
             (Pick::Confirm, Side::Fame) | (Pick::Keep, _) => {}
         }
         None
+    }
+
+    fn to_ghost(&mut self) {
+        self.below = self.side;
+        self.side = Side::Ghost;
     }
 }
 
@@ -203,8 +231,9 @@ pub(crate) fn records_pane_ui(
     }
     pane.settled = true;
     let mut go = None;
+    let mut ghost = runs.ghost;
     for p in picks {
-        if let Some(i) = pane.apply(p, &mut sel, list.len(), lines) {
+        if let Some(i) = pane.apply(p, &mut sel, list.len(), lines, &mut ghost) {
             go = Some(i);
         }
     }
@@ -253,6 +282,11 @@ pub(crate) fn records_pane_ui(
                         );
                         ui.add_space(24.0);
                         road_board::driver(ui, runs, &mut toasts);
+                        ui.add_space(24.0);
+                        if let Some(c) = road_board::ghost_row(ui, ghost, pane.side == Side::Ghost)
+                        {
+                            ghost = c;
+                        }
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             if ui.button("Close (Esc / B)").clicked() {
                                 close = true;
@@ -307,6 +341,12 @@ pub(crate) fn records_pane_ui(
         });
     if still {
         return Ok(());
+    }
+    if ghost != runs.ghost {
+        runs.ghost = ghost;
+        if runs.persist {
+            ghost.save();
+        }
     }
     if let Some(i) = pick_row {
         sel = i;
@@ -379,23 +419,60 @@ mod tests {
     fn picks_move_through_the_pane() {
         let mut pane = RecordsPane::default();
         let mut sel = 0;
-        assert_eq!(pane.apply(Pick::Up, &mut sel, 4, 3), None);
+        let mut g = crate::ghost::Choice::Own;
+        let mut apply =
+            |pane: &mut RecordsPane, p, sel: &mut usize| pane.apply(p, sel, 4, 3, &mut g);
+        assert_eq!(apply(&mut pane, Pick::Down, &mut sel), None);
+        assert_eq!(apply(&mut pane, Pick::Up, &mut sel), None);
         assert_eq!(sel, 0);
         for _ in 0..6 {
-            pane.apply(Pick::Down, &mut sel, 4, 3);
+            apply(&mut pane, Pick::Down, &mut sel);
         }
         assert_eq!(sel, 3);
-        assert_eq!(pane.apply(Pick::Confirm, &mut sel, 4, 3), Some(3));
-        pane.apply(Pick::Right, &mut sel, 4, 3);
+        assert_eq!(apply(&mut pane, Pick::Confirm, &mut sel), Some(3));
+        apply(&mut pane, Pick::Right, &mut sel);
         assert_eq!(pane.side, Side::Fame);
         for _ in 0..5 {
-            pane.apply(Pick::Down, &mut sel, 4, 3);
+            apply(&mut pane, Pick::Down, &mut sel);
         }
         assert_eq!(pane.line, 2);
         assert_eq!(sel, 3, "the challenge stays while the lines move");
-        assert_eq!(pane.apply(Pick::Confirm, &mut sel, 4, 3), None);
-        pane.apply(Pick::Left, &mut sel, 4, 3);
-        pane.apply(Pick::Up, &mut sel, 4, 3);
+        assert_eq!(apply(&mut pane, Pick::Confirm, &mut sel), None);
+        apply(&mut pane, Pick::Left, &mut sel);
+        apply(&mut pane, Pick::Up, &mut sel);
         assert_eq!((sel, pane.line), (2, 0), "a new challenge: its first line");
+    }
+
+    #[test]
+    fn the_ghost_row_is_reached_from_the_top_of_either_side() {
+        use crate::ghost::Choice;
+        let mut pane = RecordsPane::default();
+        let (mut sel, mut g) = (0, Choice::Own);
+        // Up from the first challenge: the header's Ghost row; left, right and Enter choose.
+        pane.apply(Pick::Up, &mut sel, 4, 3, &mut g);
+        assert_eq!(pane.side, Side::Ghost);
+        pane.apply(Pick::Left, &mut sel, 4, 3, &mut g);
+        assert_eq!(g, Choice::None);
+        pane.apply(Pick::Left, &mut sel, 4, 3, &mut g);
+        assert_eq!(g, Choice::None, "no further left");
+        for _ in 0..4 {
+            pane.apply(Pick::Right, &mut sel, 4, 3, &mut g);
+        }
+        assert_eq!(g, Choice::Place, "no further right");
+        assert_eq!(
+            pane.apply(Pick::Confirm, &mut sel, 4, 3, &mut g),
+            None,
+            "no Go"
+        );
+        assert_eq!(g, Choice::None, "Enter goes round");
+        // Down: back to the side it came from, the challenge as it was.
+        pane.apply(Pick::Down, &mut sel, 4, 3, &mut g);
+        assert_eq!((pane.side, sel), (Side::Challenges, 0));
+        // From the first line of the hall of fame, and back there.
+        pane.apply(Pick::Right, &mut sel, 4, 3, &mut g);
+        pane.apply(Pick::Up, &mut sel, 4, 3, &mut g);
+        assert_eq!(pane.side, Side::Ghost);
+        pane.apply(Pick::Down, &mut sel, 4, 3, &mut g);
+        assert_eq!(pane.side, Side::Fame);
     }
 }

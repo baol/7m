@@ -970,7 +970,7 @@ pub const CABIN: Cabin = Cabin {
 
 fn spawn(p: &mut ChildSpawnerCommands, parts: CabinParts) {
     let CabinParts {
-        sim,
+        car,
         meshes,
         cabin_mats,
         offset,
@@ -1001,7 +1001,7 @@ fn spawn(p: &mut ChildSpawnerCommands, parts: CabinParts) {
         dull(),
         at,
     ));
-    let dials = sim.cars[0].kind.dials();
+    let dials = car.kind.dials();
     let metal = [paint[0] * 0.92, paint[1] * 0.92, paint[2] * 0.92, 1.0];
     p.spawn((
         BodyPart,

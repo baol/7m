@@ -1,7 +1,8 @@
 //! Headless self-test (`--selftest`): drives the real `Sim` (physics, input shaping,
 //! contacts, cones) through a scripted run and checks it stays sane. No window, no Bevy.
 
-use crate::controls::shaping::{RawInput, KEY_BRAKE};
+use crate::controls::settings::Settings;
+use crate::controls::shaping::RawInput;
 use crate::sim::{Sim, DT};
 use m7_physics::nalgebra::Vector3;
 use std::time::Instant;
@@ -104,13 +105,19 @@ pub(crate) fn auto_shift(sim: &mut Sim, max_gear: i32) {
     }
 }
 
+/// How far the brake key presses the pedal for the scripted driver: by the frozen settings,
+/// those of the hands it drives with (`run`).
+pub(crate) fn key_brake() -> f64 {
+    Settings::fixture().keys.brake.full_press
+}
+
 pub(crate) fn speed_throttle(sim: &Sim, target: f64) -> (f64, f64) {
     let v = sim.cars[0].car.telemetry().speed;
     let e = target - v;
     if e > 0.0 {
         ((e * 0.4).clamp(0.0, 1.0), 0.0)
     } else if e < -2.0 {
-        (0.0, KEY_BRAKE)
+        (0.0, key_brake())
     } else {
         (0.0, 0.0)
     }
@@ -216,7 +223,7 @@ pub(crate) fn drive_path(
     }
     // Stop.
     run_for(sim, ck, phase, 2.5, |_| RawInput {
-        brake: KEY_BRAKE,
+        brake: key_brake(),
         ..Default::default()
     });
     st
@@ -389,7 +396,7 @@ pub(crate) fn terrain_cases(sim: &mut Sim, ck: &mut Checker) {
             }
             st.reached = i >= wps.len();
             run_for(sim, ck, "island", 2.5, |_| RawInput {
-                brake: KEY_BRAKE,
+                brake: key_brake(),
                 ..Default::default()
             });
             st
@@ -478,7 +485,7 @@ pub(crate) fn crash(
         }
         let raw = if hit_at.is_some() {
             RawInput {
-                brake: KEY_BRAKE,
+                brake: key_brake(),
                 ..Default::default()
             }
         } else {
@@ -638,7 +645,8 @@ pub fn scratch_home() -> std::path::PathBuf {
 pub fn run() -> bool {
     println!("7m self-test: physics + input shaping + contacts + cones, no rendering");
     let wall = Instant::now();
-    let mut sim = Sim::new();
+    // (The frozen figures: these lines stay the same when the game's are tuned.)
+    let mut sim = Sim::with_settings(Settings::fixture());
     let mut ck = Checker {
         failures: Vec::new(),
         max_speed: 0.0,
@@ -747,7 +755,7 @@ pub fn run() -> bool {
         }
     });
     run_for(&mut sim, &mut ck, "cone", 3.0, |_| RawInput {
-        brake: KEY_BRAKE,
+        brake: key_brake(),
         ..Default::default()
     });
     let moved = (sim.cones[ci].base_position() - cone_start).norm();

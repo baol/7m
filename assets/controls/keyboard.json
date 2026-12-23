@@ -1,0 +1,33 @@
+{
+  "format": 2,
+  "revision": 1,
+  "kind": "keyboard",
+  "name": "Keyboard",
+  "settings": {
+    "steer": {
+      "turn_in_speed": 2.2,
+      "turn_in_halves_at": 36,
+      "return_speed": 3.5,
+      "return_halves_at": 90,
+      "reach_halves_at": 50.4,
+      "least_reach": 0.18,
+      "reach_sharpness": 2,
+      "parking_lock_halves_at": 14.4,
+      "parking_lock_sharpness": 4
+    },
+    "throttle": {
+      "press_speed": 5,
+      "release_speed": 8,
+      "full_press": 1
+    },
+    "brake": {
+      "full_press": 0.7,
+      "press_speed": 5,
+      "release_speed": 10
+    },
+    "handbrake": {
+      "pull_speed": 10,
+      "release_speed": 10
+    }
+  }
+}

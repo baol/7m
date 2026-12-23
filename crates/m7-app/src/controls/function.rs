@@ -185,7 +185,8 @@ impl When {
 }
 
 /// One row of the table.
-// (What a row says beyond its kind is read when the bindings come from files, stage 2.)
+// (The Controller tab reads a row's title for a gamepad's built-in map; the rest of what
+// a row says beyond its kind is read when the bindings come from files, stage 2.)
 #[cfg_attr(not(test), allow(dead_code))]
 #[derive(Clone, Copy, Debug)]
 pub struct FunctionDef {

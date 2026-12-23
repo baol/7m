@@ -336,7 +336,7 @@ pub const CABIN: Cabin = Cabin {
 
 fn spawn(p: &mut ChildSpawnerCommands, parts: CabinParts) {
     let CabinParts {
-        sim,
+        car,
         meshes,
         materials,
         cabin_mats,
@@ -349,14 +349,13 @@ fn spawn(p: &mut ChildSpawnerCommands, parts: CabinParts) {
     let (Some(cabin), Some(cabin_mat)) = (extra, cabin_mats.first()) else {
         return;
     };
-    let car = &sim.cars[0].car;
     use bevy::light::NotShadowReceiver;
     let mat = || MeshMaterial3d(cabin_mat.clone());
     let dull = || MeshMaterial3d(cabin_mats[1].clone());
     let (painted, trim) = crate::city_cabin::split_trim(cabin);
     p.spawn((BodyPart, NotShadowReceiver, Mesh3d(meshes.add(painted.build())), mat(), at));
     p.spawn((BodyPart, NotShadowReceiver, Mesh3d(meshes.add(trim.build())), dull(), at));
-    let dials = sim.cars[0].kind.dials();
+    let dials = car.kind.dials();
     p.spawn((
         BodyPart,
         NotShadowReceiver,
@@ -396,7 +395,7 @@ fn spawn(p: &mut ChildSpawnerCommands, parts: CabinParts) {
         unlit: true,
         ..default()
     });
-    let limiter = car.params().engine.limiter_rpm as f32;
+    let limiter = car.car.params().engine.limiter_rpm as f32;
     for (k, (c, n)) in shift_lamps().into_iter().enumerate() {
         let [r, g, b] = shift_lamp_colour(k);
         p.spawn((

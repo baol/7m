@@ -429,7 +429,7 @@ macOS may add when Finder opens the app, is ignored.
 | `--version` / `-V`, `--help` / `-h` | |
 
 Environment: `M7_ARM_AT=S` (for pictures: from `S` seconds of sim time on, a run standing
-ready in its start box is started under no name, so its cones come out; without it a picture of the Test Yard shows no challenge cones, as in the game before a start), `M7_HOME` (user files), `M7_MODELS=DIR` (as `--models DIR`, which wins over it), `M7_TRACE` (verbose `--replay` / `--selftest`
+ready in its start box is started under no name, so its cones come out; without it a picture of the Test Yard shows no challenge cones, as in the game before a start), `M7_HOME` (user files), `M7_MODELS=DIR` (as `--models DIR`, which wins over it), `M7_KEEP_GHOST` (for pictures of a ghost: `cargo test -p m7-app a_lap_driven_is_a_ghost -- --nocapture` prints the path of the Scrub Loop lap it saves, to be put into `$M7_HOME/ghosts/`), `M7_TRACE` (verbose `--replay` / `--selftest`
 output), `M7_AUTO_PICK=low|medium|high` (what `auto` quality picks for this machine, to
 see another machine's first choice; the governor still steps from there).
 
@@ -452,9 +452,9 @@ The game can take setup commands from an AI assistant while you drive:
 | `drive_summary` | numeric analysis of the last N seconds (spins, wheelspin, lock-ups, balance, lift-off, g, speeds) |
 | `car_status` | live snapshot: gear, speed, inputs, g, per-wheel load / slip / camber, position (scene, road station and offset) |
 | `telemetry_trace` | raw 100 Hz rows for chosen channels |
-| `list_tunables` | setup parameters with value, default, unit, range, description |
-| `set_tunables` | change several values at once (validated, all or nothing) |
-| `reset_setup` | back to the default setup (keeps the engine unless told) |
+| `list_tunables` | setup parameters with value, default, unit, range, description; after them the keyboard's figures, `keyboard.steer.turn_in_speed` and so on (group `keyboard_feel`) |
+| `set_tunables` | change several values at once (validated, all or nothing), the car's and the keyboard's |
+| `reset_setup` | back to the default setup (keeps the engine unless told, and leaves the keyboard's figures alone) |
 | `set_engine` | the roadster's `"2.0"` or `"1.6"`; the cup hatchback's `"1.6c"` or `"1.6f"` (the other cars have one engine each: the saloon's is `"2.3v6"`, the bus's `"1.5"`) |
 | `set_tyres` | the city car's set of tyres: `"radial"` or `"cross-ply"`; the cup hatchback's `"slick"` or `"road"` |
 | `save_setup`, `load_setup`, `list_setups` | named setups in the setups folder above |
@@ -691,6 +691,61 @@ busy machine its figures move by a few nanoseconds from run to run: compare runs
 one after the other, or count instructions (`/usr/bin/time -l` on macOS prints the
 instructions retired).
 
+### The devices' figures
+
+Four files built into the game hold every figure of the input shaping, one to a line:
+
+| File | Holds | Read into |
+| --- | --- | --- |
+| `assets/controls/keyboard.json` | the steering keys' rates and limit, the pedals' rates, how far the brake key presses, the handbrake's rates | `KeySettings`, `keyboard.rs` |
+| `assets/controls/controller.json` | the stick's angle law, the slide and its catch, the flick, the triggers' rates, the handbrake's | `ControllerSettings`, `stick.rs` |
+| `assets/wheels/wheel.json` | the handbrake's rates | `WheelFeel`, `wheel.rs` |
+| `assets/controls/aids.json` | the traction aid | `AidSettings`, `traction.rs` |
+
+The keyboard's figures are one table, `figures::KEYBOARD` in `controls/figures.rs`: each
+one's place in the file, label, unit, range, description and field. The file's reader and
+writer, the drawer's **Keyboard feel**, the control channel's `keyboard.<place>` and a test of
+the manual's table go by it. A new one is a field of `KeySettings`, a row of the table and of
+the manual's, and a line in the game's file and the frozen one. Speeds are km/h in the file.
+
+The structs, in `crates/m7-app/src/controls/shaping/`, say each figure's unit; the manual says
+what each does ("The keyboard's feel", "The controller's feel", "The wheel's handbrake",
+"The traction aid's figures"). The touch layer has no file: it goes through the stick's law
+and the triggers' path, on the controller's figures (its handbrake with no pedal held: the
+keyboard's rates). The files are read through
+`controls/device_file.rs` (their common header, a figure, a share, a pair of rates) over
+`data_file.rs`, so a mistake is named with the file, the line and the field. The response
+curves are the player's saved settings in `controls.json` and stay in `curve.rs`. Left in
+code are guards and shapes: the least speeds and lock that keep a division sound, gravity,
+the powers of the flick's fades and of the keys' rates.
+
+To try a figure without a build, copy the file to the same place in the folder of
+`controls.json` (`$M7_HOME/controls/keyboard.json`, `controls/controller.json`,
+`controls/aids.json`, `$M7_HOME/wheels/wheel.json` when `M7_HOME` is set), change it and
+start the game again. What drives on what:
+
+| Run | Figures |
+| --- | --- |
+| a normal run | the game's files, each replaced by the player's copy if there is one (`controls::settings::load_player`, called from `main.rs`) |
+| `--replay`, `--screenshot`, `--shots`, `--bench` | the game's files |
+| `--selftest`, the tests and their scripted drivers, the parity record below; `--where` and the model exports, which build a car and drive nothing | the frozen files in `assets/controls/fixtures/` (`Settings::fixture`) |
+
+The four files in `assets/controls/fixtures/` are copies of the game's whose values never change (a new figure is added to them),
+so the self-test's lines, the tests' drives and the parity record stay the same when a figure
+is tuned. Whoever builds a `Sim` says which set its car is driven on
+(`Sim::with_settings`); `Sim::new`, for the tests alone, takes the frozen one, and the brake
+and throttle keys' full press is read from the car's own hands. `Sim::set_settings` changes the
+figures of a running sim, the hands where they are.
+
+To make a figure the game's, change the game's file and count its `revision` up: no test
+names its values. A new figure goes into the game's file and the frozen one, there with the
+value that changes nothing (a test compares their fields), and into the test that names the
+frozen figures (`the_fixtures_figures`, one beside each struct).
+
+`--replay` shapes the recorded inputs again on the game's figures of the build that runs it:
+a drive recorded on a player's own files, or before a figure was tuned, comes out differently.
+A recording holds the pedal keys as far as they pressed.
+
 ### The controls parity record
 
 `controls_parity` (`crates/m7-app/src/controls_parity.rs`) holds what the input shaping
@@ -706,8 +761,8 @@ M7_RECORD_CONTROLS_PARITY=1 cargo test --release -p m7-app -- controls_parity   
 ```
 
 Record only from code whose shaping is unchanged (a new car or case is added to the
-record before the code is rearranged); a change that is meant to alter the feel is recorded
-anew with that change, and said in it. A rearrangement of the code never is.
+record before the code is rearranged); a change of the shaping's laws is recorded anew with
+that change, and said in it; a figure tuned in the game's files does not touch it. A rearrangement of the code never is.
 
 ### The earth's hash
 

@@ -518,8 +518,9 @@ fn scene_file_info(path: &std::path::Path) -> (String, u64, String) {
     (path.display().to_string(), 0, "unknown".into())
 }
 
+/// The local time now, as `local_time` writes it: for a file's name, and to be read.
 #[cfg(not(target_arch = "wasm32"))]
-fn now_stamp() -> (String, String) {
+pub fn now_stamp() -> (String, String) {
     let secs = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs() as i64)
@@ -529,7 +530,7 @@ fn now_stamp() -> (String, String) {
 
 /// (No wall clock in the web build: `SystemTime` is not available there.)
 #[cfg(target_arch = "wasm32")]
-fn now_stamp() -> (String, String) {
+pub fn now_stamp() -> (String, String) {
     ("web".into(), "unknown".into())
 }
 

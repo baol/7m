@@ -96,6 +96,7 @@ impl Plugin for CourseRunPlugin {
             runs.bests = courses::Bests::load(&courses::Bests::file());
             runs.records = Records::load(&Records::file());
             runs.driver = road_records::load_driver();
+            runs.ghost = crate::ghost::Choice::saved();
             // (The prompt's last answer, from the game run before: the same name in its
             // prompt form, `prompt_name`.)
             runs.last_name = crate::name_prompt::load_last(&crate::name_prompt::file());
@@ -200,6 +201,12 @@ pub struct Runs {
     cones: Vec<(f64, f64)>,
     /// What happened that the run HUD shows, oldest first; `run_hud` empties it.
     pub hud: Vec<HudEvent>,
+    /// A run that just finished and counts: whose, and its `result` (`ghost` takes it).
+    pub finished: Option<(crate::ghost::Key, serde_json::Value)>,
+    /// What a lot run under way started with, and whether the aid was on at any time of it.
+    driven: Option<Class>,
+    /// Which ghost drives along.
+    pub ghost: crate::ghost::Choice,
     /// The visit to the loop under way: its laps, from the first start to the restart
     /// or to leaving.
     pub session: Option<Session>,
@@ -302,6 +309,9 @@ impl Runs {
             out_since: None,
             cones: Vec::new(),
             hud: Vec::new(),
+            finished: None,
+            driven: None,
+            ghost: Default::default(),
             session: None,
             still_since: None,
             last_name: None,
@@ -336,6 +346,63 @@ impl Runs {
     #[cfg(test)]
     pub fn forget_last_on(&mut self) {
         self.last_on = None;
+    }
+
+    /// What a ghost of `sim`'s car in the place of the run is kept under (None: no run).
+    pub fn ghost_key(&self, sim: &crate::sim::Sim) -> Option<crate::ghost::Key> {
+        let class = self.coast.is_some().then(|| class_of(sim));
+        self.key_of(sim.cars[0].kind.key(), class.as_ref())
+    }
+
+    /// As `ghost_key`, of the place's best run by any car (None: no best).
+    pub fn place_best_key(&self) -> Option<crate::ghost::Key> {
+        if self.coast.is_some() {
+            let class = &self.coast_record.as_ref()?.class;
+            return self.key_of(&class.car, Some(class));
+        }
+        let place = self.courses[self.run.as_ref()?.0].place;
+        self.key_of(&self.bests.record(place)?.0, None)
+    }
+
+    /// The key for a car, on the coast road in its record's class.
+    fn key_of(&self, car: &str, class: Option<&road_records::Class>) -> Option<crate::ghost::Key> {
+        let course = &self.courses[self.run.as_ref()?.0];
+        let words = |c: &road_records::Class| format!("{} | aid {} | {}", c.fit, c.aids, c.road);
+        Some(crate::ghost::Key {
+            place: course.place.key().into(),
+            car: car.into(),
+            class: class.map(words).unwrap_or_default(),
+            course: match &self.coast {
+                Some(c) => c.version.clone(),
+                None => course.version(),
+            },
+        })
+    }
+
+    /// A run's result as an entry of the leaderboard (`docs/superpowers/specs`, the
+    /// challenge files; its fitted parts in today's records' words, the day for the time):
+    /// what a ghost's file holds.
+    /// (`splits`: the clock at each split on the way, none for one missed; the finish is the
+    /// total.)
+    fn result(
+        key: &crate::ghost::Key,
+        driver: Option<&str>,
+        class: &road_records::Class,
+        [total, penalties]: [f64; 2],
+        splits: Vec<Option<f64>>,
+    ) -> serde_json::Value {
+        serde_json::json!({
+            "challenge": key.place,
+            "version": key.course,
+            "driver": driver,
+            "class": { "car": class.car, "fit": class.fit, "aid": class.aids, "road": class.road },
+            "total_s": total,
+            "splits_s": splits,
+            "score": null,
+            "penalties_s": penalties,
+            "date": road_records::today(),
+            "game": env!("CARGO_PKG_VERSION"),
+        })
     }
 
     /// The driver's name from the drawer: used from now on for the coast road's records
@@ -1106,6 +1173,30 @@ fn advance(
         }
         return;
     }
+    if let Some(d) = &mut runs.driven {
+        d.aids |= sim.aids.traction;
+    }
+    let finished = events.iter().find_map(|e| match e {
+        Event::Finished { time, penalties, skipped: 0, .. } => Some([time + penalties, *penalties]),
+        _ => None,
+    });
+    if let (Some(times), Some((_, run))) = (finished, &runs.run) {
+        let driver = run.entrant.as_ref().and_then(|e| e.name.as_deref());
+        // (The last step is the finish: the total.)
+        let splits = run.last_splits.split_last().map_or(Vec::new(), |(_, s)| s.to_vec());
+        // (As on the coast road, a car changed on the way is no one car's run.)
+        let now = class_of(sim);
+        let driven = runs.driven.as_ref().filter(|d| {
+            (&d.car, &d.fit, &d.road) == (&now.car, &now.fit, &now.road)
+        });
+        runs.finished = driven.zip(runs.ghost_key(sim)).map(|(class, k)| {
+            let entry = Runs::result(&k, driver, class, times, splits);
+            (k, entry)
+        });
+    }
+    if events.contains(&Event::Started) {
+        runs.driven = Some(class_of(sim));
+    }
     let save = take_events(runs, events, sim.cars[0].kind.key());
     note_still(runs, o.speed, o.t);
     if save && runs.persist {
@@ -1218,6 +1309,16 @@ fn coast_events(
                         )
                     }
                     None => {
+                        let class = road_records::Class {
+                            aids: live.class.aids || live.aids,
+                            ..live.class
+                        };
+                        let splits = live.splits.iter().map(|s| Some(s.t)).collect();
+                        runs.finished = runs.key_of(&class.car, Some(&class)).map(|k| {
+                            let driver = Some(runs.driver.as_str());
+                            let entry = Runs::result(&k, driver, &class, [time, *penalties], splits);
+                            (k, entry)
+                        });
                         let date = road_records::today();
                         save |= runs.records.note_course(&c, &date);
                         let n = runs.records.note_run(road_records::Record {
@@ -1226,10 +1327,7 @@ fn coast_events(
                             version: c.version.clone(),
                             scene: c.scene.clone(),
                             driver: runs.driver.clone(),
-                            class: road_records::Class {
-                                aids: live.class.aids || live.aids,
-                                ..live.class
-                            },
+                            class,
                             time,
                             resets,
                             splits: live.splits,

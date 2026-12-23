@@ -145,6 +145,8 @@ car with the record of the place (see [timed runs](docs/manual.md#timed-runs)).
 
 ![A Test Yard run's finish card: driving time, penalties, total and the verdict](docs/img/run-results.png)
 
+![Racing the ghost of the best lap: the pale, see-through hatchback 4x4 ahead on the Scrub Loop](docs/img/ghost.png)
+
 ![Laps on the Scrub Loop: the lap card beside the readout, this visit's laps on the right](docs/img/laps.png)
 
 ![The hatchback 4x4 on the way down to the Scrub Loop's ford, the water ahead between two flags, the rolling land and trees around](docs/img/scrub-loop.png)

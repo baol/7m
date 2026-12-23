@@ -82,7 +82,7 @@ flowchart TB
 | --- | --- | --- | --- |
 | `m7-physics` | library | `nalgebra` | about 16 000 lines |
 | `m7-scene` | library + `m7-bake` | `m7-physics`, `serde`, `ron`, `image` (JPEG), `miniz_oxide` | about 32 000, of which `bake/` about 20 000 and the ground set (`ground.rs`) about 3 600 |
-| `m7-app` (`7m`) | binary | `m7-physics`, `m7-scene`, Bevy, egui, `hidapi` (native), `libm` (force feedback's maths, pinned), `ctrlc` (native: stopping a trace replay's force), `wasm-bindgen` (web), `winresource` (build script: the icon in `7m.exe`), `gltf` (reads car models from GLB files) | about 117 000 |
+| `m7-app` (`7m`) | binary | `m7-physics`, `m7-scene`, Bevy, egui, `hidapi` (native), `libm` (force feedback's maths, pinned), `ctrlc` (native: stopping a trace replay's force), `wasm-bindgen` (web), `winresource` (build script: the icon in `7m.exe`), `miniz_oxide` (the ghosts' files), `gltf` (reads car models from GLB files) | about 117 000 |
 | `m7-mcp` | binary | `serde_json` | about 300 |
 
 `m7-mcp` shares no code with the game, only the control channel's protocol: it reads and
@@ -113,7 +113,7 @@ flowchart TB
     subgraph core["Simulation core: plain Rust, no Bevy"]
         direction LR
         simc["<b>Sim</b> (sim.rs): the world and its cars (SimCar)<br/>tick: controller → contact → Car::step, 1 ms, per car<br/>advance: accumulator, catch-up ≤ 50 ms"]
-        shaping["controls: a Controller per car<br/>(CarSide in, Controls out)<br/>shaping: keyboard · stick · wheel<br/>over rate · curve · pedals<br/>traction (the player's aid)"]
+        shaping["controls: a Controller per car<br/>(CarSide in, Controls out)<br/>shaping: keyboard · stick · wheel<br/>over rate · curve · pedals<br/>traction (the player's aid)<br/>settings (each device's and the aid's<br/>figures: the player's file, else the<br/>game's in assets/), read by device_file"]
         contact["contact · cones<br/>crush per car piece,<br/>guard-rail deflection"]
         places["layout · training · circuit<br/>test_yard · field (a place's ground<br/>as one height field)<br/>courses · road_course · laps · results<br/>(timed runs, best times, a visit's laps)<br/>challenge_file (a challenge read from<br/>assets/challenges, put on the scene's roads)<br/>challenge_list (every challenge's start box<br/>and flag, drawn before it is accepted;<br/>read by the globe and the records pane)"]
         cars["cars: CarDef table<br/>tuning registry · scene"]
@@ -125,7 +125,7 @@ flowchart TB
         v3["stream: 256 m chunks on<br/>worker threads, far field<br/>origin · meshes"]
         v4["car_view · vehicles<br/>cabins · parking"]
         v6["model_export · glb · models<br/>model_contract · model_car<br/>(car models as GLB files, written<br/>by --export-models, read by --models)<br/>model_files (those of assets/models,<br/>compiled in)"]
-        v5["hud · instruments · dash · minimap · help<br/>drawer · effects · camera · views<br/>course_run · run_hud · name_prompt<br/>start_arrow (the run HUD, its start<br/>and the way to it)<br/>try_card (the Try this card,<br/>on qr::card_frame)<br/>records_pane · road_board<br/>(the challenges and their halls of fame)<br/>esc (one Esc stack, the quit card,<br/>a card's own pause)"]
+        v5["hud · instruments · dash · minimap · help<br/>drawer · effects · camera · views<br/>course_run · run_hud · name_prompt<br/>ghost (the best run, recorded and raced)<br/>start_arrow (the run HUD, its start<br/>and the way to it)<br/>try_card (the Try this card,<br/>on qr::card_frame)<br/>records_pane · road_board<br/>(the challenges and their halls of fame)<br/>esc (one Esc stack, the quit card,<br/>a card's own pause)"]
     end
 
     subgraph edge["Platform edges"]
@@ -187,6 +187,24 @@ Points that hold the design together:
   `controls/` knows a car. The full lock the keys and the stick's flick are calibrated on
   is the roadster's, computed once by the game (`cars::keys_base_lock_deg`) and handed to
   each controller when it is built.
+  The figures are data: a file per kind of device (`assets/controls/keyboard.json`,
+  `controller.json`, `assets/wheels/wheel.json`) and one for the traction aid, which is the
+  player's (`assets/controls/aids.json`). They are compiled in, and each is read by its kind
+  into a struct of its own (`KeySettings`, `ControllerSettings`, `WheelFeel`,
+  `AidSettings`) through `controls/device_file.rs`, which checks the header they share. The
+  keyboard's are a table (`controls/figures.rs`), which its file, the drawer and the control
+  channel go by; these two change them while driving (`Sim::set_settings`, for every car), and
+  `input::save_keys_on_change` saves them to the player's file. At
+  the start of a normal run `controls/settings.rs` reads the player's own files from the user
+  folder, each in place of the game's. Whoever builds the simulation gives it the four to
+  drive on (`Settings`, `Sim::with_settings`): `SimCar::new` hands them to the car's
+  controller, which keeps them until it is given others, and the shaping functions take theirs as an argument;
+  `input::gather_input` reads from the car's controller how far the pedal keys press. The
+  touch layer drives on the controller's. The runs that take pictures or measure and `--replay` take the
+  game's files without the player's; the self-test, the tests' scripted drivers, `--where`
+  and the model exports take a frozen copy
+  (`assets/controls/fixtures/`, `Settings::fixture`), so their results do not move when the
+  game's figures are tuned.
   `controls/rules.rs` holds these rules by searching the sources.
 - **A list of views.** A view is a 3D camera entity (`views::spawn_view`) with whose it is
   (`ViewId`, the player's) and the car it follows (`Follows`), drawn as its `Profile`
@@ -241,8 +259,8 @@ Points that hold the design together:
   builders' one mesh by the export. The readers join them to the body to draw it and leave
   them out of its size.
 - **So can a driven car.** `DIR/cars/CAR.glb` is read and checked at the same time, against
-  the car's own physics. `car_view::spawn_kind` is the one place that asks for it
-  (`DrawnAs`), and `model_car` then spawns the file's nodes with the marker components the
+  the car's own physics. `car_view::spawn_kind` is the one place that takes it
+  (given by `DrawnAs`, for the cars of the run and for a ghost), and `model_car` then spawns the file's nodes with the marker components the
   code path gives its parts, so the systems that move, show and hide them are the same. The
   node is the pivot and the axis; the law of the movement stays code (`model_car::works`).
   The links, the frame and the city car's cloth roof are built in code in both cases. The
@@ -260,6 +278,12 @@ Points that hold the design together:
   and `name_prompt` asks who is driving. `start_arrow` points to the starts, and marks them
   on the minimaps, from the `world::StartSpot`s the start markers leave in the world. Times
   are saved in game runs only, never by a tool run.
+- **A drawn car is a root with what it shows.** `car_view::spawn_kind` draws a car of any
+  kind; its root carries `Shown`, one instant of a car (`rewind::View`: poses and the
+  driver's channels), and every part of it goes where that says. Three sources fill it: the
+  simulation's car, the replay (`show_cars`) and a recorded run (`ghost`, which records
+  after `course_run`, keeps the best and dresses its car see-through). The drawing itself
+  never asks which.
 - **One force-feedback path.** The wheel's force goes sim → `CarFeel` → feel → writer → device:
   `ffb/feel.rs` turns the sim's steering-column torque into a fraction of the wheel's
   motor (strength over the device's peak torque, soft limit under the force limit,

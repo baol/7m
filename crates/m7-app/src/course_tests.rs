@@ -7,7 +7,8 @@
 
 use crate::cars::CarKind;
 use crate::circuit::Circuit;
-use crate::controls::shaping::{RawInput, KEY_BRAKE};
+use crate::controls::settings::Settings;
+use crate::controls::shaping::RawInput;
 use crate::course_run::{self, step, step_with, Frame, Runs};
 use crate::courses::{Course, Phase, Place};
 use crate::loop_tests as lt;
@@ -78,7 +79,7 @@ fn drive(sim: &Sim, aim: [f64; 2], target: f64, st: &mut (f64, f64)) -> RawInput
     st.1 = (st.1 + (1.25 * v + 0.1 - rim) * DT).clamp(0.0, 1.0);
     let th = (st.0 + 0.4 * (target - v)).clamp(0.0, 1.0).min(st.1);
     let brake = if v > target + 1.0 {
-        (0.3 * (v - target)).clamp(0.0, KEY_BRAKE)
+        (0.3 * (v - target)).clamp(0.0, Settings::fixture().keys.brake.full_press)
     } else {
         0.0
     };
@@ -125,7 +126,7 @@ fn follow(sim: &mut Sim, r: &mut Runs, pts: &[[f64; 2]], v: f64, secs: f64) -> b
 fn stop(sim: &mut Sim, r: &mut Runs, secs: f64) {
     for _ in 0..(secs / DT) as usize {
         sim.tick(&RawInput {
-            brake: KEY_BRAKE,
+            brake: Settings::fixture().keys.brake.full_press,
             direct_pedals: true,
             ..Default::default()
         });
@@ -575,7 +576,7 @@ fn r_press(sim: &mut Sim, q: [f64; 2], yaw: f64, tag: usize) -> RPress {
     sim.teleport(0, q, yaw);
     for _ in 0..(1.0 / DT) as usize {
         sim.tick(&RawInput {
-            brake: KEY_BRAKE,
+            brake: Settings::fixture().keys.brake.full_press,
             direct_pedals: true,
             ..Default::default()
         });
@@ -1740,4 +1741,57 @@ fn r_off_the_track_with_a_run_going() {
     assert_eq!(phase, Phase::Running);
     assert_eq!(resets, 1);
     assert!((pen - pen0 - 5.0).abs() < 1e-9);
+}
+
+/// A lap of the loop through the run's own timing is its car's ghost, and the next lap is
+/// being recorded. With `M7_KEEP_GHOST` set the ghost is saved in the tests'
+/// scratch folder and its path printed, for pictures.
+#[test]
+fn a_lap_driven_is_a_ghost() {
+    let lap = &Circuit::shared().geo.ways[0];
+    let mut sim = sim_for(CarKind::Hatchback4x4, true);
+    let (p, yaw) = Circuit::shared().start("circuit").unwrap();
+    sim.teleport(0, p, yaw);
+    settle(&mut sim);
+    let mut r = runs();
+    crate::course_run::arm_here(&mut r, &mut sim);
+    let mut g = crate::ghost::Ghosts::default();
+    // (At 9 m/s towards the line 8 m ahead, looked at 60 times a second, as in the game.)
+    let mut s = lap.along(pos(&sim)) - lap.len;
+    let mut st = (0.0, 1.0);
+    for tick in 0.. {
+        let near = lap.along(pos(&sim));
+        s += (near - s + 0.5 * lap.len).rem_euclid(lap.len) - 0.5 * lap.len;
+        if s > lap.len + 6.0 {
+            break;
+        }
+        assert!((tick as f64) * DT < 300.0, "stuck at {s:.0} m");
+        sim.aids.traction = (40.0..42.0).contains(&s);
+        let raw = drive(&sim, lap.at((s + 8.0).rem_euclid(lap.len)).p, 9.0, &mut st);
+        sim.tick(&raw);
+        step(&mut r, &mut sim, false);
+        if tick % 16 == 0 {
+            crate::ghost::step(&mut g, &mut r, &sim);
+        }
+    }
+    let best = r.bests.get(Place::Circuit, "hatchback-4x4").total.expect("a best lap");
+    let ghost = g.best().expect("a ghost");
+    assert_eq!(ghost.total(), best);
+    let entry = &ghost.entry;
+    assert_eq!(entry["challenge"], "circuit");
+    assert_eq!(entry["version"], r.ghost_key(&sim).unwrap().course);
+    assert_eq!(entry["class"]["car"], "hatchback-4x4");
+    // (The aid was on for a moment of the lap only: it is a lap with the aid.)
+    assert_eq!(entry["class"]["aid"], true);
+    let splits = entry["splits_s"].as_array().unwrap();
+    let steps = r.courses.iter().find(|c| c.place == Place::Circuit).unwrap().steps.len();
+    assert_eq!(splits.len(), steps - 1, "the finish is the total");
+    assert!(splits.iter().all(|s| s.as_f64().is_some_and(|s| s < best)), "{splits:?} {best}");
+    let o = [0.0; 2];
+    assert!(ghost.view(best - 0.05, o).is_some() && ghost.view(best + 0.05, o).is_none());
+    assert!(g.recording(), "the next lap");
+    println!("a lap: {best:.1} s");
+    if std::env::var_os("M7_KEEP_GHOST").is_some() {
+        g.save();
+    }
 }

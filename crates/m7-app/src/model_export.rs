@@ -633,7 +633,7 @@ enum Is {
 fn what_is(w: &World, e: Entity, body_taken: bool) -> Is {
     use car_view::*;
     let rest = |at: Vec3, turn: Quat| Some(Transform::from_translation(at).with_rotation(turn));
-    let assets = w.resource::<CarAssets>();
+    let assets = assets_of(w);
     let mat = w.get::<MeshMaterial3d<StandardMaterial>>(e).map(|m| &m.0);
     let dull = mat.is_some() && mat == assets.cabin_mat.get(1);
     if w.get::<LinkRod>(e).is_some() {
@@ -1479,7 +1479,7 @@ mod tests {
         all.sort_by_key(|e| e.index_u32());
         let mut lamps: Vec<f32> = w.query::<&ShiftLamp>().iter(w).map(|l| l.rpm).collect();
         lamps.sort_by(f32::total_cmp);
-        let assets = w.resource::<CarAssets>();
+        let assets = assets_of(w);
         let mut used: Vec<String> = Vec::new();
         let mut out = Vec::new();
         for e in all {

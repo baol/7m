@@ -1,0 +1,16 @@
+{
+  "format": 1,
+  "revision": 1,
+  "kind": "aids",
+  "name": "Driving aids",
+  "settings": {
+    "traction": {
+      "slip": 0.12,
+      "ease": 2,
+      "ease_per_slip": 20,
+      "ease_limit": 8,
+      "give_back": 1.2,
+      "floor": 0.1
+    }
+  }
+}

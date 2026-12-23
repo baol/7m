@@ -455,6 +455,33 @@ pub fn driver(ui: &mut egui::Ui, runs: &mut Runs, toasts: &mut Vec<String>) {
     ui.data_mut(|d| d.insert_temp(id, text));
 }
 
+/// The Ghost row of the pane's header: the three choices (`ghost::Choice`), the chosen
+/// one selected, and its words yellow when the keys or the controller are on the row
+/// (`focused`), as a challenge's name is. `Some(c)`: `c` was clicked.
+pub fn ghost_row(
+    ui: &mut egui::Ui,
+    chosen: crate::ghost::Choice,
+    focused: bool,
+) -> Option<crate::ghost::Choice> {
+    let mut picked = None;
+    ui.horizontal(|ui| {
+        ui.label(egui::RichText::new("Ghost").color(YELLOW))
+            .on_hover_text(
+                "On a timed run, the run chosen here drives along: see-through, never touched.",
+            );
+        for c in crate::ghost::Choice::ALL {
+            let mut words = egui::RichText::new(c.label());
+            if chosen == c && focused {
+                words = words.color(YELLOW);
+            }
+            if ui.selectable_label(chosen == c, words).clicked() {
+                picked = Some(c);
+            }
+        }
+    });
+    picked
+}
+
 /// Where the times are kept: the file's name, its whole path in the hover (and in the
 /// manual's "Records").
 fn kept_in(file: &std::path::Path) -> (String, Option<String>) {

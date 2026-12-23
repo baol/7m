@@ -1055,7 +1055,7 @@ pub const CABIN: Cabin = Cabin {
 fn spawn(p: &mut ChildSpawnerCommands, parts: CabinParts) {
     use crate::vehicles;
     let CabinParts {
-        sim,
+        car,
         meshes,
         body_mat,
         cabin_mats,
@@ -1073,7 +1073,7 @@ fn spawn(p: &mut ChildSpawnerCommands, parts: CabinParts) {
     let mat = || MeshMaterial3d(cabin_mat.clone());
     // The roof as it stands (no folding when the car is put down), and what
     // follows it: the cloth, and the cabin under a closed roof or an open one.
-    let open = if crate::cars::options::roof_open(sim.cars[0].kind).unwrap_or(false) {
+    let open = if crate::cars::options::roof_open(car.kind).unwrap_or(false) {
         1.0
     } else {
         0.0
@@ -1088,7 +1088,7 @@ fn spawn(p: &mut ChildSpawnerCommands, parts: CabinParts) {
     sky_lit(&mut trim_open);
     let mut frame = roof_frame(paint);
     sky_lit(&mut frame);
-    p.spawn((BodyPart, Sunroof { car: sim.cars[0].kind, open, closed, moving, lining: lining.clone() }, at, Visibility::default()))
+    p.spawn((BodyPart, Sunroof { car: car.kind, open, closed, moving, lining: lining.clone() }, at, Visibility::default()))
         .with_children(|r| {
             let part = |part: RoofPart| (part, part.visibility(open), Transform::IDENTITY);
             r.spawn((part(RoofPart::Fabric), Mesh3d(cloth), MeshMaterial3d(body_mat.clone())));

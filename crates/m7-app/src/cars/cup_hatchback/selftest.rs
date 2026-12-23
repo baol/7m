@@ -1,6 +1,6 @@
 //! The cup hatchback's part of the self-test (`cars::CarDef::selftest`).
 
-use crate::controls::shaping::{RawInput, KEY_BRAKE};
+use crate::controls::shaping::RawInput;
 use crate::selftest::*;
 use crate::sim::{Sim, DT};
 use m7_physics::nalgebra::Vector3;
@@ -108,7 +108,7 @@ fn drive_path_low(
         }
     }
     run_for(sim, ck, phase, 2.5, |_| RawInput {
-        brake: KEY_BRAKE,
+        brake: key_brake(),
         ..Default::default()
     });
     (st, cl)
@@ -341,7 +341,7 @@ pub(super) fn cases(sim: &mut Sim, ck: &mut Checker, kind: crate::cars::CarKind)
         hk.fail(format!("cup circle: {steady:.2} g held"));
     }
     run_for(sim, &mut hk, "cup circle", 3.0, |_| RawInput {
-        brake: KEY_BRAKE,
+        brake: key_brake(),
         ..Default::default()
     });
 
