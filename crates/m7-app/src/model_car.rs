@@ -923,7 +923,7 @@ mod tests {
     use crate::glb;
     use crate::model_export::{driven_scene, driven_scene_in};
     use crate::models::{read, tests::a_box, tests::same, tests::variant, Registry};
-    use crate::shaping::RawInput;
+    use crate::controls::shaping::RawInput;
     use crate::SimRes;
     use bevy::mesh::VertexAttributeValues;
     use std::collections::BTreeMap;

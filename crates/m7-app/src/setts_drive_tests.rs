@@ -4,7 +4,7 @@
 
 use crate::cars::CarKind;
 use crate::scene::{self, SceneId};
-use crate::shaping::RawInput;
+use crate::controls::shaping::RawInput;
 use crate::sim::Sim;
 use m7_physics::nalgebra::Vector3;
 use m7_scene::SceneTerrain;
