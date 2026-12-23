@@ -21,7 +21,8 @@ shows, what is typed and saved, and what the code calls it.
 
 ## The names
 
-Each was searched on the web on 19 December 2026 and found to be nobody's car.
+Each was searched on the web on 19 December 2026 (la Scatoletta on 23 December) and found
+to be nobody's car.
 
 | Car (key today) | Name (new key) | Trade word | Where it comes from |
 |---|---|---|---|
@@ -34,6 +35,7 @@ Each was searched on the web on 19 December 2026 and found to be nobody's car.
 | sports saloon (not yet drivable) | **la Lepre** (`lepre`) | berlina sport | The hare. |
 | van (not yet drivable) | **la Berta** (`berta`) | furgone | A woman's name of the grandmothers' time, a seabird of these coasts, and the pile-driver's ram: a nickname for a patient carrier. |
 | cut-off-tail hatchback (planned) | **la Codamozza** (`codamozza`) | | Coda mozza, docked tail, written as one word: our own turn on the coachbuilders' coda tronca. Its own plan decides. |
+| sloping-hatch small hatchback (modelled, not yet in the game) | **la Scatoletta** (`scatoletta`) | | The little tin: a small box on wheels, said fondly. The two-wheel-drive sister of il Camoscio in shape; named on 23 December 2026. |
 
 ## Where a car's name lives
 
