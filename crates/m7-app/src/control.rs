@@ -14,8 +14,7 @@
 
 use crate::cars::CarKind;
 use crate::control_web::{self, Access, FirstLine};
-use crate::controls::figures;
-use crate::controls::settings::game_keys;
+use crate::controls::figures::{self, GROUPS};
 use crate::data_file::sig;
 use crate::drivelog::CHANNELS;
 use crate::sim::Sim;
@@ -292,12 +291,11 @@ fn describe(sim: &Sim) -> Value {
         .into_iter()
         .map(|s| json!({"key": s.key(), "name": s.name()}))
         .collect();
-    let (keys, keys_title) = figures::KEYBOARD_GROUP;
     let groups: Vec<Value> = tuning::Group::ALL
         .iter()
         .filter(|g| tuning::for_car(kind, p).any(|(_, t)| t.group == **g))
         .map(|g| json!({"key": g.key(), "title": g.title()}))
-        .chain([json!({"key": keys, "title": keys_title})])
+        .chain(GROUPS.iter().map(|g| json!({"key": g.key(), "title": g.title()})))
         .collect();
     json!({
         "car": kind.key(),
@@ -311,20 +309,24 @@ fn describe(sim: &Sim) -> Value {
     })
 }
 
-/// The keyboard's figures as `list_tunables` gives them, those whose name has `filter` in it.
-fn list_keyboard(sim: &Sim, filter: &str) -> Vec<Value> {
-    let now = &sim.cars[0].controller.hands().settings().keys;
-    let row = |f: &figures::Figure<_>| {
-        let name = format!("keyboard.{}", f.path);
-        name.contains(filter).then(|| {
-            json!({
-                "name": name, "label": f.label, "group": figures::KEYBOARD_GROUP.0,
-                "rebuild": false, "value": f.value(now), "default": f.value(game_keys()),
-                "unit": f.unit, "min": f.min, "max": f.max, "description": f.description,
-            })
-        })
-    };
-    figures::KEYBOARD.iter().filter_map(row).collect()
+/// The figures of each kind of device and the aids' as `list_tunables` gives them, those whose
+/// name has `filter` in it.
+fn list_figures(sim: &Sim, filter: &str) -> Vec<Value> {
+    let now = sim.cars[0].controller.hands().settings();
+    let mut list = Vec::new();
+    for g in GROUPS {
+        for (i, f) in g.rows().into_iter().enumerate() {
+            let name = g.name(i);
+            if name.contains(filter) {
+                list.push(json!({
+                    "name": name, "label": f.label, "group": g.key(),
+                    "rebuild": false, "value": g.value(now, i), "default": g.game_value(i),
+                    "unit": f.unit, "min": f.min, "max": f.max, "description": f.description,
+                }));
+            }
+        }
+    }
+    list
 }
 
 /// Where the car is: scene, CG position, and on a road scene the road, station along it and
@@ -575,7 +577,7 @@ fn handle_inner(ctx: &mut Ctx, req: &Value) -> Result<Value, String> {
                     })
                 })
                 .collect();
-            list.extend(list_keyboard(ctx.sim, filter));
+            list.extend(list_figures(ctx.sim, filter));
             let mut v = json!({"engine": p.engine.name, "count": list.len(), "tunables": list});
             if !kind.is_original() {
                 v["car"] = json!(kind.key());
@@ -589,27 +591,30 @@ fn handle_inner(ctx: &mut Ctx, req: &Value) -> Result<Value, String> {
                 return Err("no changes given".into());
             }
             let mut list = Vec::new();
-            // (The keyboard's figures are checked first and set last, once the car has taken
-            // its own: all or nothing.)
-            let mut settings = *ctx.sim.cars[0].controller.hands().settings();
-            let mut keys = Vec::new();
+            // (The driver's figures are checked first and set last, once the car has taken its
+            // own: all or nothing. Those of a kind go together, so two that stay in order can
+            // both move.)
+            let before = *ctx.sim.cars[0].controller.hands().settings();
+            let mut settings = before;
+            let mut asked = Vec::new();
             for (name, v) in changes {
                 let x = v.as_f64().ok_or_else(|| format!("{name}: value must be a number, got {v}"))?;
-                let Some(f) = figures::keyboard_figure(name) else {
-                    list.push((name.as_str(), x));
-                    continue;
-                };
-                let x = f.check(x).map_err(|e| format!("{name}: {e}"))?;
-                let old = f.value(&settings.keys);
-                f.put(&mut settings.keys, x);
-                keys.push((name, f, old));
+                match figures::find(name) {
+                    Some((g, i)) => asked.push((g, i, x)),
+                    None => list.push((name.as_str(), x)),
+                }
+            }
+            for g in GROUPS {
+                let own = asked.iter().filter(|f| f.0.word() == g.word());
+                let own: Vec<(usize, f64)> = own.map(|f| (f.1, f.2)).collect();
+                g.set(&mut settings, &own)?;
             }
             let (done, kept) = if list.is_empty() { (Vec::new(), true) } else { apply_changes(ctx.sim, &list)? };
             let mut report = Map::new();
-            for (name, f, old) in keys {
-                let new = f.value(&settings.keys);
-                report.insert(name.clone(), json!({"old": old, "new": new, "unit": f.unit}));
-                ctx.toasts.push(format!("keyboard: {} {} -> {} {}", f.label, short(old), short(new), f.unit));
+            for (g, i, _) in asked {
+                let (f, old, new) = (g.rows()[i], g.value(&before, i), g.value(&settings, i));
+                report.insert(g.name(i), json!({"old": old, "new": new, "unit": f.unit}));
+                ctx.toasts.push(format!("{}: {} {} -> {} {}", g.word(), f.label, short(old), short(new), f.unit));
             }
             ctx.sim.set_settings(settings);
             for (t, old, new) in done {
@@ -1177,33 +1182,46 @@ mod tests {
             .unwrap()
     }
 
-    /// The keyboard's figures beside the car's: listed with the game's values, set with them
-    /// all or nothing for every car, left alone by a setup's reset and not saved in one.
+    /// The driver's figures beside the car's: every kind's listed with the game's values, set
+    /// with them all or nothing for every car, left alone by a setup's reset and not saved in
+    /// one.
     #[test]
-    fn keyboard_figures_are_listed_and_set() {
-        let dir = tmpdir("keyboard");
+    fn the_drivers_figures_are_listed_and_set() {
+        let dir = tmpdir("figures");
         let mut s = sim();
         let (kind, terrain) = (s.cars[0].kind, s.terrain.clone());
         s.cars
             .push(crate::sim::SimCar::new(kind, terrain, Settings::fixture()));
-        let v = call(&mut s, &dir, json!({"cmd": "list_tunables", "filter": "keyboard."}));
-        let list = v["tunables"].as_array().unwrap();
-        assert_eq!(list.len(), figures::KEYBOARD.len());
-        for (t, f) in list.iter().zip(figures::KEYBOARD) {
-            assert_eq!(t["name"], format!("keyboard.{}", f.path));
-            assert_eq!(t["default"], f.value(game_keys()));
-            assert_eq!((&t["group"], &t["rebuild"]), (&json!("keyboard_feel"), &json!(false)));
+        for g in GROUPS {
+            let filter = format!("{}.", g.word());
+            let v = call(&mut s, &dir, json!({"cmd": "list_tunables", "filter": filter}));
+            let list = v["tunables"].as_array().unwrap();
+            let own = list.iter().filter(|t| t["group"] == g.key());
+            let own: Vec<_> = own.collect();
+            assert_eq!(own.len(), g.rows().len(), "{}", g.word());
+            for (i, (t, f)) in own.iter().zip(g.rows()).enumerate() {
+                assert_eq!(t["name"], format!("{}.{}", g.word(), f.path));
+                assert_eq!((&t["default"], &t["rebuild"]), (&json!(g.game_value(i)), &json!(false)));
+                // Each set to the value it has.
+                let (name, x) = (g.name(i), t["value"].clone());
+                let key = name.as_str();
+                let v = call(&mut s, &dir, json!({"cmd": "set", "changes": {key: x}}));
+                assert_eq!(v["changes"][key]["new"], x, "{v}");
+            }
         }
+        assert_eq!(s.cars[0].controller.hands().settings(), &Settings::fixture());
         let v = call(&mut s, &dir, json!({"cmd": "describe"}));
-        let last = v["groups"].as_array().unwrap().last().unwrap();
-        assert_eq!(last["key"], "keyboard_feel");
+        let groups = v["groups"].as_array().unwrap();
+        let last: Vec<_> = groups[groups.len() - GROUPS.len()..].iter().map(|g| &g["key"]).collect();
+        assert_eq!(last, ["keyboard_feel", "controller_feel", "wheel_feel", "aids"]);
 
         let (reach, arb) = ("keyboard.steer.reach_halves_at", "front.arb_rate");
         let v = call(&mut s, &dir, json!({"cmd": "set", "changes": {reach: 70, arb: 9000}}));
         assert_eq!(v["changes"][reach], json!({"old": 50.4, "new": 70.0, "unit": "km/h"}), "{v}");
         assert_eq!(value_of(&mut s, &dir, arb), 9000.0);
         for c in &s.cars {
-            assert_eq!(c.controller.hands().settings().keys.steer.reach_halves_at, 70.0 / 3.6);
+            let keys = c.controller.hands().settings().keys;
+            assert_eq!(keys.steer.reach_halves_at, sig(70.0 / 3.6));
         }
         // One of them refused: neither is set.
         for (keys, car) in [(0.0, 5000.0), (80.0, -5.0)] {
@@ -1212,6 +1230,15 @@ mod tests {
         }
         let v = call(&mut s, &dir, json!({"cmd": "set", "changes": {"keyboard.no.such": 1}}));
         assert!(v["error"].as_str().unwrap().contains("unknown"), "{v}");
+        // Two that stay in order: not one past the other, both together.
+        let (begins, whole) = ("controller.slide.begins_at", "controller.slide.whole_at");
+        let v = call(&mut s, &dir, json!({"cmd": "set", "changes": {begins: 9}}));
+        let e = v["error"].as_str().unwrap();
+        assert!(e.contains(begins) && e.contains(whole) && e.contains("above"), "{e}");
+        assert_eq!(value_of(&mut s, &dir, begins), 4.0);
+        let v = call(&mut s, &dir, json!({"cmd": "set", "changes": {begins: 9, whole: 12}}));
+        assert_eq!(v["ok"], true, "{v}");
+        assert_eq!(value_of(&mut s, &dir, begins), 9.0);
         assert_eq!(value_of(&mut s, &dir, arb), 9000.0);
         assert_eq!(call(&mut s, &dir, json!({"cmd": "reset_setup"}))["ok"], true);
         assert_eq!(value_of(&mut s, &dir, reach), 70.0);
