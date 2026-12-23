@@ -338,8 +338,9 @@ fn a_passenger_sinks_and_leans_the_car_at_rest() {
         // Measured on 23 December 2026 (settled with the brakes off): sag 0.93 to 1.02 of
         // the estimate, lean 1.00 to 1.13.
         assert!((0.90..1.05).contains(&(sag / hand)), "{}: sag {sag} against {hand}", c.name);
-        // Lean: the passenger's moment over the roll stiffness the car reports. Above 1 where
-        // the leaning car's mass centre moves outward with the body and adds its own moment.
+        // Lean: the passenger's moment over `roll_stiffness`, which leaves out the sprung mass
+        // leaning out over its roll axis (it adds to the lean; the city car, the softest in
+        // roll, is the highest).
         assert!((0.95..1.18).contains(&(lean / hand_lean)), "{}: lean {lean} against {hand_lean}", c.name);
     }
 }
