@@ -45,6 +45,20 @@ macro_rules! figures {
 /// channel a figure is `keyboard.<path>`.
 pub const KEYBOARD_GROUP: (&str, &str) = ("keyboard_feel", "Keyboard feel");
 
+/// The keyboard's parts, what a key does: the first word of its figures' paths and the name
+/// shown over them.
+pub const KEYBOARD_PARTS: [(&str, &str); 4] = [
+    ("steer", "Steering"),
+    ("throttle", "Throttle"),
+    ("brake", "Brake"),
+    ("handbrake", "Handbrake"),
+];
+
+/// The part a figure belongs to: the first word of its path.
+pub fn part<S>(f: &Figure<S>) -> &'static str {
+    f.path.split('.').next().unwrap_or(f.path)
+}
+
 /// The keyboard's figure the control channel calls `name`.
 pub fn keyboard_figure(name: &str) -> Option<&'static Figure<KeySettings>> {
     let path = name.strip_prefix("keyboard.")?;
@@ -197,6 +211,17 @@ mod tests {
     use super::*;
     use crate::controls::device_file::edited;
     use crate::controls::settings::{Settings, KEYBOARD_FIXTURE};
+
+    /// Every figure's part has its name, and every named part has a figure.
+    #[test]
+    fn every_part_is_named() {
+        for f in KEYBOARD {
+            assert!(KEYBOARD_PARTS.iter().any(|p| p.0 == part(f)), "{}", f.path);
+        }
+        for (p, _) in KEYBOARD_PARTS {
+            assert!(KEYBOARD.iter().any(|f| part(f) == p), "{p}");
+        }
+    }
 
     /// The manual's table of the keyboard has these figures, in this order, by the same unit
     /// and words. (Its values are the game's file's, written by hand.)

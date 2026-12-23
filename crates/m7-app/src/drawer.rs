@@ -10,7 +10,7 @@
 
 use crate::cars::CarKind;
 use crate::control::{self, ControlUi, Ctx};
-use crate::controls::figures::{Figure, KEYBOARD, KEYBOARD_GROUP};
+use crate::controls::figures::{part, Figure, KEYBOARD, KEYBOARD_GROUP, KEYBOARD_PARTS};
 use crate::controls::settings::{game_keys, move_keys_aside};
 use crate::keymap::{self, Action, KeyMap, Outcome};
 use crate::sim::Sim;
@@ -954,10 +954,9 @@ fn drawer_contents(
     } else if model.tab == Tab::Keyboard {
         match &model.kb.message {
             Some((m, err)) => egui::RichText::new(m).color(if *err { ERROR } else { YELLOW }),
-            None => egui::RichText::new(format!(
-                "Click a key slot, then press the key; x removes the last key of a row. Keys go by their place on the keyboard (US letters shown). Saved in {}.",
-                wheel.path.display()
-            ))
+            None => egui::RichText::new(
+                "Click a key slot, then press the key; x removes the last key of a row. Keys go by their place on the keyboard (US letters shown). Saved in controls.json and keyboard.json.",
+            )
             .color(DIM),
         }
     } else if model.tab == Tab::Controller {
@@ -983,7 +982,12 @@ fn drawer_contents(
         },
         }
     };
-    ui.add(egui::Label::new(desc.size(11.5)).wrap());
+    let foot = ui.add(egui::Label::new(desc.size(11.5)).wrap());
+    if model.tab == Tab::Keyboard {
+        // (Where the two files are: under the pointer, not in the line.)
+        let feel = crate::paths::keyboard_file(&crate::paths::dirs().config);
+        foot.on_hover_text(format!("{}\n{}", wheel.path.display(), feel.display()));
+    }
 }
 
 fn row(
@@ -1138,16 +1142,12 @@ fn keyboard_feel(
         }
     });
     model.figure = None;
-    // A foldable part for each thing a key does, named by the first word of its figures'
-    // paths (`brake.press_speed`: Brake), so the table alone says what parts there are. A
+    // A foldable part for each thing a key does, as the table has them (`KEYBOARD_PARTS`). A
     // part with a figure of the player's own starts open.
-    fn part<S>(f: &Figure<S>) -> &'static str {
-        f.path.split('.').next().unwrap_or(f.path)
-    }
     let mut first = 0;
     for figures in KEYBOARD.chunk_by(|a, b| part(a) == part(b)) {
         let name = part(&figures[0]);
-        let title = format!("{}{}", name[..1].to_uppercase(), &name[1..]);
+        let title = KEYBOARD_PARTS.iter().find(|p| p.0 == name).map_or(name, |p| p.1);
         let own = figures.iter().any(|f| f.value(&set.keys) != f.value(game_keys()));
         egui::CollapsingHeader::new(title)
             .id_salt(("keyboard feel", name))
