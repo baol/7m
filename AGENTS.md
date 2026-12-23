@@ -139,7 +139,7 @@ cargo build --release --target wasm32-unknown-unknown -p m7-app --bin 7m   # the
 
 ## Adding a car
 
-A car is data plus a view. Read `cars/camoscio.rs` and `cars/city_car.rs` and their
+A car is data plus a view. Read `cars/camoscio.rs` and `cars/piera.rs` and their
 tests first and follow them.
 
 1. **Physics** (`crates/m7-physics`): a new `cars/<name>.rs` with `CarParams::<name>()`,
@@ -166,7 +166,7 @@ tests first and follow them.
    `parking.rs` parks every kind at the roadside or names it as one that is not parked
    (its fallbacks and its test).
 5. **Game side** (`crates/m7-app/src`): the car is described once, in its own files;
-   follow `cars/city_car.rs` and `cars/cup_hatchback.rs`.
+   follow `cars/piera.rs` and `cars/cup_hatchback.rs`.
    - `cars/<name>.rs` builds its `CarDef`: names, parameters and engines, contact outline
      and underbody (the outline here, the underbody in its physics; la Scheggia's outline
      is `contact.rs`'s `SCHEGGIA_SHAPE`, the contact model's default), cameras, the
@@ -191,7 +191,7 @@ tests first and follow them.
      model's (`vehicles::GlassTint` on its `VehicleMesh`).
    - `cars/<name>/selftest.rs`: its part of the self-test (lines after the existing ones).
    - Its cabin for the cockpit camera, a `car_view::Cabin` in `cars/<name>/cabin.rs`
-     (the place for new cars, as la Paciosa's; the two older cabins, `city_cabin.rs`
+     (the place for new cars, as la Paciosa's; the two older cabins, `piera_cabin.rs`
      and `cup_cabin.rs`, stay beside each other at the top).
    - `vehicles.rs`: the driven body's builder (wheels as parts, glass apart) and its
      rows in the hash tests; a parked kind's mesh is not edited, the driven body is a

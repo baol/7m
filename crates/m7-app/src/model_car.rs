@@ -37,8 +37,8 @@ pub const STAYS_CODE: &str = "driven cars from files: still built in code are th
 /// A needle's law.
 #[derive(Clone, Copy)]
 enum Needle {
-    /// The city car's speedometer (`city_cabin::speedo_angle`).
-    City,
+    /// The city car's speedometer (`piera_cabin::speedo_angle`).
+    Piera,
     /// The cup hatchback's rev counter (`cup_cabin::rev_angle`), to the car's full scale.
     Cup,
     /// `car_view::dial_angle`, to the car's full scale.
@@ -78,9 +78,9 @@ fn works(kind: CarKind) -> Works {
             triangles: 2134,
             ..plain
         },
-        CarKind::CityCar => Works {
-            speed: Needle::City,
-            gate: Some(crate::city_cabin::lever_lean),
+        CarKind::Piera => Works {
+            speed: Needle::Piera,
+            gate: Some(crate::piera_cabin::lever_lean),
             triangles: 8341,
             ..plain
         },
@@ -598,11 +598,11 @@ fn extras_said(f: &ModelFile, offset: Vec3) -> Vec<String> {
 
 // ---- Drawing it ------------------------------------------------------------------------------
 
-/// The daylight of the open roof on a part of its cabin (`city_cabin::sky_lit`). A face
+/// The daylight of the open roof on a part of its cabin (`piera_cabin::sky_lit`). A face
 /// whose corners differ in colour keeps them: it has its light in it already.
 fn with_daylight(b: &mut MeshBuilder) {
     let plain = b.col.clone();
-    crate::city_cabin::sky_lit(b);
+    crate::piera_cabin::sky_lit(b);
     for (c, p) in b.col.chunks_mut(3).zip(plain.chunks(3)) {
         if p[0] != p[1] || p[0] != p[2] {
             c.copy_from_slice(p);
@@ -776,7 +776,7 @@ impl DrivenCar {
                         DialSource::Revs => (works.revs, dials.tacho_max),
                     };
                     match law {
-                        Needle::City => e.insert(SpeedoNeedle { centre, axis, base }),
+                        Needle::Piera => e.insert(SpeedoNeedle { centre, axis, base }),
                         Needle::Cup => e.insert(RevNeedle {
                             centre,
                             axis,
@@ -827,8 +827,8 @@ impl DrivenCar {
                 _ => 0.0,
             };
             let closed = meshes.add(extra.flatten().unwrap_or_default().build());
-            let moving = meshes.add(crate::vehicles::city_fabric(1.0).build());
-            let lining = meshes.add(crate::city_cabin::fabric_lining(0.5).build());
+            let moving = meshes.add(crate::vehicles::piera_fabric(1.0).build());
+            let lining = meshes.add(crate::piera_cabin::fabric_lining(0.5).build());
             let cloth = if open > 0.0 { &moving } else { &closed }.clone();
             let shown = |part: RoofPart| (part, part.visibility(open), Transform::IDENTITY);
             let glossy = other_mats.first().map_or(&body_mat, |(_, _, h)| h).clone();
@@ -1821,7 +1821,7 @@ mod tests {
         let saloon = made(CarKind::Saloon, &driven_scene(CarKind::Saloon));
         let files = Registry::of(saloon.unwrap_or_else(|e| panic!("{e}")).0);
         let files = Some(&*Box::leak(Box::new(files)));
-        let start = CarKind::CityCar;
+        let start = CarKind::Piera;
         let mut code = windowless_as(start, DrawnAs::default());
         let mut file = windowless_as(start, DrawnAs { files, paint: None });
         let count = |app: &mut App| drawn(app, false).values().map(Vec::len).sum::<usize>();
@@ -1915,7 +1915,7 @@ mod tests {
     #[test]
     fn extras_that_disagree_are_said() {
         let _lock = lock();
-        let kind = CarKind::CityCar;
+        let kind = CarKind::Piera;
         let mut s = driven_scene(kind);
         let said = made(kind, &s).unwrap().1;
         println!("{said}");

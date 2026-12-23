@@ -11,25 +11,25 @@ use m7_physics::cars::cup_hatchback::TyreSet as CupTyres;
 /// shifted for the driver (double declutching and matching the revs; on unless turned
 /// off), its paint (a `vehicles::PALETTE` name) and whether its fabric roof is open.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct CityOptions {
+pub struct PieraOptions {
     pub shift_assist: bool,
     pub paint: usize,
     pub sunroof_open: bool,
 }
 
-impl Default for CityOptions {
+impl Default for PieraOptions {
     fn default() -> Self {
-        CityOptions::from_values(&options::defaults(CarKind::CityCar))
+        PieraOptions::from_values(&options::defaults(CarKind::Piera))
     }
 }
 
-impl CityOptions {
+impl PieraOptions {
     fn at(v: &[usize], role: Role) -> usize {
-        v[options::find(CarKind::CityCar, role).unwrap()]
+        v[options::find(CarKind::Piera, role).unwrap()]
     }
 
-    fn from_values(v: &[usize]) -> CityOptions {
-        CityOptions {
+    fn from_values(v: &[usize]) -> PieraOptions {
+        PieraOptions {
             shift_assist: Self::at(v, Role::ShiftAssist) == 0,
             paint: Self::at(v, Role::Paint),
             sunroof_open: Self::at(v, Role::Roof) == 1,
@@ -37,13 +37,13 @@ impl CityOptions {
     }
 
     fn values(self) -> Vec<usize> {
-        let mut v = options::defaults(CarKind::CityCar);
+        let mut v = options::defaults(CarKind::Piera);
         for (role, x) in [
             (Role::ShiftAssist, usize::from(!self.shift_assist)),
             (Role::Paint, self.paint),
             (Role::Roof, usize::from(self.sunroof_open)),
         ] {
-            v[options::find(CarKind::CityCar, role).unwrap()] = x;
+            v[options::find(CarKind::Piera, role).unwrap()] = x;
         }
         v
     }
@@ -51,51 +51,51 @@ impl CityOptions {
 
 /// The saved options (the defaults for anything missing or unreadable). A paint outside
 /// the city car's period colours (`vehicles::CLASSIC_COLOURS`) is not taken.
-pub fn load_options_from(path: &std::path::Path) -> CityOptions {
-    CityOptions::from_values(&options::load_from(path, CarKind::CityCar))
+pub fn load_options_from(path: &std::path::Path) -> PieraOptions {
+    PieraOptions::from_values(&options::load_from(path, CarKind::Piera))
 }
 
-pub fn save_options_to(path: &std::path::Path, o: CityOptions) -> Result<(), String> {
-    options::save_to(path, CarKind::CityCar, &o.values())
+pub fn save_options_to(path: &std::path::Path, o: PieraOptions) -> Result<(), String> {
+    options::save_to(path, CarKind::Piera, &o.values())
 }
 
 /// The city car's options for this run: the saved ones (not in tool runs), then
 /// `--paint NAME`, `--no-shift-assist` and `--sunroof open|closed` for this run only.
-pub fn options_from_args(args: &[String], tool_run: bool) -> CityOptions {
-    CityOptions::from_values(&options::from_args(
+pub fn options_from_args(args: &[String], tool_run: bool) -> PieraOptions {
+    PieraOptions::from_values(&options::from_args(
         args,
         tool_run,
-        CarKind::CityCar,
-        CarKind::CityCar,
+        CarKind::Piera,
+        CarKind::Piera,
     ))
 }
 
 /// The city car's options as they stand in this run (`options::now`): who changes gear
 /// is the sim's, the paint and the roof are the drawn car's.
-pub fn city_options_now(sim: &Sim) -> CityOptions {
-    CityOptions::from_values(&options::now(CarKind::CityCar, &sim.cars[0]))
+pub fn piera_options_now(sim: &Sim) -> PieraOptions {
+    PieraOptions::from_values(&options::now(CarKind::Piera, &sim.cars[0]))
 }
 
-pub fn city_car_colour() -> usize {
-    options::paint(CarKind::CityCar).unwrap()
+pub fn piera_colour() -> usize {
+    options::paint(CarKind::Piera).unwrap()
 }
 
-pub fn set_city_paint(colour: usize) {
+pub fn set_piera_paint(colour: usize) {
     options::set_stored(
-        CarKind::CityCar,
-        options::find(CarKind::CityCar, Role::Paint).unwrap(),
+        CarKind::Piera,
+        options::find(CarKind::Piera, Role::Paint).unwrap(),
         colour,
     );
 }
 
-pub fn city_sunroof_open() -> bool {
-    options::roof_open(CarKind::CityCar).unwrap()
+pub fn piera_sunroof_open() -> bool {
+    options::roof_open(CarKind::Piera).unwrap()
 }
 
-pub fn set_city_sunroof(open: bool) {
+pub fn set_piera_sunroof(open: bool) {
     options::set_stored(
-        CarKind::CityCar,
-        options::find(CarKind::CityCar, Role::Roof).unwrap(),
+        CarKind::Piera,
+        options::find(CarKind::Piera, Role::Roof).unwrap(),
         usize::from(open),
     );
 }

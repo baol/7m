@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 /// branch the line is on: it takes the time from `bevy::platform::time::Instant`.
 const NEVER_REACHED: &[(&str, &str, &str)] = &[
     ("m7-app/cars/bus/selftest.rs", "cases", SELFTEST),
-    ("m7-app/cars/city_car/selftest.rs", "cases", SELFTEST),
+    ("m7-app/cars/piera/selftest.rs", "cases", SELFTEST),
     ("m7-app/cars/cup_hatchback/selftest.rs", "cases", SELFTEST),
     ("m7-app/cars/camoscio/selftest.rs", "cases", SELFTEST),
     ("m7-app/cars/saloon/selftest.rs", "cases", SELFTEST),

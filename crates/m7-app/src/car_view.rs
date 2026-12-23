@@ -286,7 +286,7 @@ pub(crate) struct GearLeverVis {
     /// The lever's frame in neutral.
     pub(crate) base: Quat,
     pub(crate) lean: Vec2,
-    /// Where the gate puts it in a gear (`city_cabin::lever_lean`, `cup_cabin::lever_lean`).
+    /// Where the gate puts it in a gear (`piera_cabin::lever_lean`, `cup_cabin::lever_lean`).
     pub(crate) gate: fn(i32) -> (f32, f32),
 }
 
@@ -1307,7 +1307,7 @@ pub struct CabinParts<'a> {
 }
 
 /// The hatchback 4x4's cabin: its shell's inside and a period two-spoke steering wheel
-/// (`cars::CarDef::body`; the other cars' cabins are in their own modules, `city_cabin`,
+/// (`cars::CarDef::body`; the other cars' cabins are in their own modules, `piera_cabin`,
 /// `cup_cabin`).
 pub const CAMOSCIO_CABIN: Cabin = Cabin {
     build: |kind, colour, _| (crate::vehicles::build_driven(kind, colour), None),
@@ -2061,7 +2061,7 @@ fn dial_transform(n: &DialNeedle, value: f32) -> Transform {
 /// The needle at `kmh`: clockwise as the driver sees it (negative about the dial's normal,
 /// which points at the driver).
 fn needle_transform(n: &SpeedoNeedle, kmh: f32) -> Transform {
-    let ang = crate::city_cabin::speedo_angle(kmh);
+    let ang = crate::piera_cabin::speedo_angle(kmh);
     Transform::from_translation(n.centre).with_rotation(Quat::from_axis_angle(n.axis, -ang) * n.base)
 }
 
@@ -2096,8 +2096,8 @@ fn update_sunroof(
         if open > 0.0 {
             let at = sunroof_eased(open);
             for (h, m) in [
-                (&roof.moving, crate::vehicles::city_fabric(at)),
-                (&roof.lining, crate::city_cabin::fabric_lining(at)),
+                (&roof.moving, crate::vehicles::piera_fabric(at)),
+                (&roof.lining, crate::piera_cabin::fabric_lining(at)),
             ] {
                 if let Some(mut existing) = meshes.get_mut(h) {
                     *existing = m.build();
@@ -2206,7 +2206,7 @@ mod tests {
         let paint = vehicles::PALETTE[0].1;
         // (the car, its body and glass, its cabin, the eyes in the model's frame)
         let camoscio = vehicles::build_driven(VehicleKind::Camoscio, 0);
-        let (city, _) = vehicles::build_driven_city(0);
+        let (piera, _) = vehicles::build_driven_piera(0);
         let (cup, cup_cab) = vehicles::build_driven_cup(0);
         let saloon = vehicles::build_driven_saloon(0);
         let cars = [
@@ -2217,10 +2217,10 @@ mod tests {
                 Vec3::from_array(CarKind::Camoscio.camera().eye),
             ),
             (
-                CarKind::CityCar,
-                &city,
-                crate::city_cabin::cabin(paint),
-                crate::city_cabin::EYE,
+                CarKind::Piera,
+                &piera,
+                crate::piera_cabin::cabin(paint),
+                crate::piera_cabin::EYE,
             ),
             (
                 CarKind::CupHatchback,
@@ -2316,7 +2316,7 @@ mod tests {
             (CarKind::Camoscio, true) => 2,
             (CarKind::CupHatchback, true) => 16,
             (CarKind::Saloon, true) => 28,
-            (CarKind::CityCar, true) => 138,
+            (CarKind::Piera, true) => 138,
             (CarKind::Camoscio, false) => 70,
             (CarKind::CupHatchback, false) => 36,
             (CarKind::Saloon, false) => 90,
@@ -2477,13 +2477,13 @@ mod tests {
     /// roof's, and it all comes back; a car put down with the roof open has it open at
     /// once.
     #[test]
-    fn city_sunroof_opens_and_closes() {
+    fn piera_sunroof_opens_and_closes() {
         use crate::cars;
         let _lock = cars::SUNROOF_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        cars::set_city_sunroof(false);
+        cars::set_piera_sunroof(false);
         let frame = std::time::Duration::from_millis(50);
         let new = || {
-            let mut app = app(CarKind::CityCar);
+            let mut app = app(CarKind::Piera);
             app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(frame));
             app.update();
             app
@@ -2509,18 +2509,18 @@ mod tests {
             let count = |p: RoofPart| shown.iter().filter(|&&s| s == p).count();
             (open, cloth.0, cloth.1, [RoofPart::Fabric, RoofPart::Lining, RoofPart::CabinClosed, RoofPart::CabinOpen].map(count))
         };
-        let closed_n = crate::vehicles::build_driven_city(cars::city_car_colour()).1.pos.len();
-        let open_n = crate::vehicles::city_fabric(1.0).pos.len();
+        let closed_n = crate::vehicles::build_driven_piera(cars::piera_colour()).1.pos.len();
+        let open_n = crate::vehicles::piera_fabric(1.0).pos.len();
         let mut app = new();
         assert_eq!(state(&mut app), (0.0, true, closed_n, [1, 0, 2, 0]));
         // The key on the other cars: nothing.
         assert!(!cars::toggle_sunroof(CarKind::Scheggia) && !cars::toggle_sunroof(CarKind::Camoscio));
-        assert!(!cars::city_sunroof_open());
+        assert!(!cars::piera_sunroof_open());
         app.update();
         assert_eq!(state(&mut app), (0.0, true, closed_n, [1, 0, 2, 0]));
         for (want, end) in [(1.0f32, (1.0, false, open_n, [1, 0, 0, 3])), (0.0, (0.0, true, closed_n, [1, 0, 2, 0]))] {
-            assert!(cars::toggle_sunroof(CarKind::CityCar));
-            assert_eq!(cars::city_sunroof_open(), want > 0.0);
+            assert!(cars::toggle_sunroof(CarKind::Piera));
+            assert_eq!(cars::piera_sunroof_open(), want > 0.0);
             let (mut was, mut frames) = (1.0 - want, 0);
             while was != want {
                 app.update();
@@ -2542,7 +2542,7 @@ mod tests {
             assert_eq!(state(&mut app), end);
         }
         // Put down with the roof open (a new run, another paint): open at once.
-        cars::set_city_sunroof(true);
+        cars::set_piera_sunroof(true);
         let mut app = new();
         assert_eq!(state(&mut app), (1.0, false, open_n, [1, 0, 0, 3]));
         // Another car has no roof to open; back in the city car it is still open.
@@ -2554,11 +2554,11 @@ mod tests {
         app.update();
         assert!(app.world_mut().query::<&Sunroof>().iter(app.world()).next().is_none());
         assert!(app.world_mut().query::<&RoofPart>().iter(app.world()).next().is_none());
-        app.world_mut().resource_mut::<SimRes>().0.set_car(0, CarKind::CityCar);
+        app.world_mut().resource_mut::<SimRes>().0.set_car(0, CarKind::Piera);
         app.update();
         app.update();
         assert_eq!(state(&mut app), (1.0, false, open_n, [1, 0, 0, 3]));
-        cars::set_city_sunroof(false);
+        cars::set_piera_sunroof(false);
         assert!(sunroof_eased(0.0) == 0.0 && sunroof_eased(1.0) == 1.0 && sunroof_eased(0.5) == 0.5);
     }
 
@@ -2567,12 +2567,12 @@ mod tests {
     /// poses, so the rear wheels lean as their swinging arms move (the camber the physics
     /// reports is the camber drawn, and it changes with the load in the turn) and the
     /// front ones steer; its body is on the chassis, the model's frame where
-    /// `city_cabin::MODEL_OFFSET` says; the steering wheel turns with the steering, the
+    /// `piera_cabin::MODEL_OFFSET` says; the steering wheel turns with the steering, the
     /// speedometer's needle shows the road speed, the gear lever goes where the gearbox is.
     #[test]
-    fn city_car_drawn_where_physics_says() {
-        use crate::city_cabin as cc;
-        let mut app = app(CarKind::CityCar);
+    fn piera_drawn_where_physics_says() {
+        use crate::piera_cabin as cc;
+        let mut app = app(CarKind::Piera);
         let count = |app: &mut App| {
             let w = app.world_mut();
             let mut q = w.query_filtered::<(), With<WheelVis>>();
@@ -2593,8 +2593,8 @@ mod tests {
             let mut q = w.query::<&SteeringWheelVis>();
             let sw = q.single(w).unwrap();
             let off = sw.centre - cc::wheel_place().0;
-            assert!((off.x - crate::city_cabin::MODEL_OFFSET[0]).abs() < 0.004 && (off.y - crate::city_cabin::MODEL_OFFSET[1]).abs() < 0.004 && off.z == 0.0, "{off:?}");
-            let eye = Vec3::from_array(crate::city_cabin::CHASSIS_EYE) - Vec3::new(crate::city_cabin::MODEL_OFFSET[0], crate::city_cabin::MODEL_OFFSET[1], 0.0);
+            assert!((off.x - crate::piera_cabin::MODEL_OFFSET[0]).abs() < 0.004 && (off.y - crate::piera_cabin::MODEL_OFFSET[1]).abs() < 0.004 && off.z == 0.0, "{off:?}");
+            let eye = Vec3::from_array(crate::piera_cabin::CHASSIS_EYE) - Vec3::new(crate::piera_cabin::MODEL_OFFSET[0], crate::piera_cabin::MODEL_OFFSET[1], 0.0);
             assert!((eye - cc::EYE).length() < 1e-6);
         }
         // Camber of a drawn wheel against the drawn body [rad]: its axle's lean out of
@@ -2718,12 +2718,12 @@ mod tests {
             let _lock = crate::cars::SUNROOF_TEST_LOCK
                 .lock()
                 .unwrap_or_else(|e| e.into_inner());
-            let was = crate::cars::city_car_colour();
-            crate::cars::set_city_paint((was + 1) % crate::vehicles::CLASSIC_COLOURS);
+            let was = crate::cars::piera_colour();
+            crate::cars::set_piera_paint((was + 1) % crate::vehicles::CLASSIC_COLOURS);
             app.update();
             app.update();
             assert_eq!(count(&mut app), (4, 0, 1, 1, 1));
-            crate::cars::set_city_paint(was);
+            crate::cars::set_piera_paint(was);
         }
         // Another car: no cabin parts left behind.
         app.world_mut()

@@ -1,4 +1,4 @@
-//! The city car's cabin, built in code against its shell (`vehicles::CityShell`): what the
+//! The city car's cabin, built in code against its shell (`vehicles::PieraShell`): what the
 //! driver sees from the left-hand seat and what shows through the glass from outside.
 //!
 //! The shell is one-sided, so everything seen from inside is drawn here, facing in: the
@@ -21,7 +21,7 @@
 //! their own frames, placed by `car_view`.
 
 use crate::meshes::{ball, cylinder, MeshBuilder};
-use crate::vehicles::CityShell;
+use crate::vehicles::PieraShell;
 use bevy::prelude::*;
 
 const IVORY: [f32; 4] = [0.93, 0.90, 0.78, 1.0];
@@ -264,13 +264,13 @@ pub fn cabin_open(paint: [f32; 4]) -> MeshBuilder {
 }
 
 /// Whether the roof strip between stations `x0` and `x1` (front, back), segment `i` of
-/// `CityShell::roof`'s points, lies in the roof's opening.
+/// `PieraShell::roof`'s points, lies in the roof's opening.
 fn in_opening(x0: f32, x1: f32, i: usize) -> bool {
-    let (front, rear) = crate::vehicles::CITY_ROOF_OPENING;
+    let (front, rear) = crate::vehicles::PIERA_ROOF_OPENING;
     x0 <= front + 1e-4 && x1 >= rear - 1e-4 && OPENING_SEGS.contains(&i)
 }
 
-/// The segments of `CityShell::roof`'s points that the opening spans (between the roof's
+/// The segments of `PieraShell::roof`'s points that the opening spans (between the roof's
 /// corners).
 const OPENING_SEGS: std::ops::Range<usize> = 2..6;
 
@@ -286,12 +286,12 @@ fn inset(p: Vec3, d: f32) -> Vec3 {
 /// The edge of the roof's opening, seen with the roof open: the painted metal turned down
 /// all round the hole, from the roof's surface to a lip below the lining, facing the hole.
 pub fn roof_frame(paint: [f32; 4]) -> MeshBuilder {
-    let shell = CityShell::new();
+    let shell = PieraShell::new();
     let mut b = MeshBuilder::new();
     b.colour = [paint[0] * 0.9, paint[1] * 0.9, paint[2] * 0.9, 1.0];
-    let (front, rear) = crate::vehicles::CITY_ROOF_OPENING;
+    let (front, rear) = crate::vehicles::PIERA_ROOF_OPENING;
     let centre = Vec3::new(0.5 * (front + rear), shell.top(0.5 * (front + rear), 0.0).y - 0.01, 0.0);
-    let xs = crate::vehicles::city_roof_stations(front);
+    let xs = crate::vehicles::piera_roof_stations(front);
     let (lo, hi) = (OPENING_SEGS.start, OPENING_SEGS.end);
     // Round the hole: along the right edge going back, across the back, forward along the
     // left edge, across the front.
@@ -310,11 +310,11 @@ pub fn roof_frame(paint: [f32; 4]) -> MeshBuilder {
 /// The underside of the fabric while it moves (`open` above 0, below 1): the lining in the
 /// opening from the cloth's front edge back, facing down into the cabin.
 pub fn fabric_lining(open: f32) -> MeshBuilder {
-    let shell = CityShell::new();
+    let shell = PieraShell::new();
     let mut b = MeshBuilder::new();
     b.colour = LINER;
     let roof = |x: f32| -> Vec<Vec3> { shell.roof(x).into_iter().map(|p| inset(p, LINING)).collect() };
-    let xs = crate::vehicles::city_roof_stations(crate::vehicles::city_fabric_front(open));
+    let xs = crate::vehicles::piera_roof_stations(crate::vehicles::piera_fabric_front(open));
     for w in xs.windows(2) {
         let (r0, r1) = (roof(w[0]), roof(w[1]));
         for i in OPENING_SEGS {
@@ -333,8 +333,8 @@ pub fn fabric_lining(open: f32) -> MeshBuilder {
 /// floor and the top of the dashboard gain most; what faces down or away gains nothing.
 /// Black stays black (the trim keeps its place in `split_trim`).
 pub fn sky_lit(b: &mut MeshBuilder) {
-    let shell = CityShell::new();
-    let (front, rear) = crate::vehicles::CITY_ROOF_OPENING;
+    let shell = PieraShell::new();
+    let (front, rear) = crate::vehicles::PIERA_ROOF_OPENING;
     // (The folded cloth stands over the opening's last tenth.)
     let rear = rear + 0.1 * (front - rear);
     let (nx, nz) = (6usize, 5usize);
@@ -375,7 +375,7 @@ pub fn sky_lit(b: &mut MeshBuilder) {
 const SKY_GAIN: f32 = 3.0;
 
 fn cabin_with(paint: [f32; 4], roof_open: bool) -> MeshBuilder {
-    let shell = CityShell::new();
+    let shell = PieraShell::new();
     let mut b = MeshBuilder::new();
     let shade = |c: [f32; 4], k: f32| [c[0] * k, c[1] * k, c[2] * k, 1.0];
     // (`inset`: the lining lies on the inside of the metal.)
@@ -444,7 +444,7 @@ fn cabin_with(paint: [f32; 4], roof_open: bool) -> MeshBuilder {
     // Where the roof edge (the screen's side, the top of the side glass) is at height y,
     // ahead of the door.
     let edge_x = |y: f32| -> f32 {
-        let (mut lo, mut hi) = (0.33f32, CityShell::SCREEN.0);
+        let (mut lo, mut hi) = (0.33f32, PieraShell::SCREEN.0);
         for _ in 0..24 {
             let mid = 0.5 * (lo + hi);
             if shell.roof_edge(mid).0 > y {
@@ -459,7 +459,7 @@ fn cabin_with(paint: [f32; 4], roof_open: bool) -> MeshBuilder {
         let y = y.min(shell.roof_edge(x).0 - 0.001).max(shell.sill(x).0);
         inset(shell.side(x, y, s), 0.008)
     };
-    let door_front = &CityShell::DOOR_GLASS[..4];
+    let door_front = &PieraShell::DOOR_GLASS[..4];
     for s in [-1.0f32, 1.0] {
         // Screen pillars: from the door glass' leading edge to the screen's side.
         let levels = [0.848f32, 0.864, 0.94, 1.015, 1.09, 1.165, 1.19];
@@ -473,7 +473,7 @@ fn cabin_with(paint: [f32; 4], roof_open: bool) -> MeshBuilder {
             lined(&mut b, [upper(x0, 0.848, s), upper(x1, 0.848, s), upper(x1, 1.195, s), upper(x0, 1.195, s)]);
         }
         // Behind the rear side glass, down to the sill at the back.
-        let top: Vec<(f32, f32)> = CityShell::REAR_GLASS[2..8].to_vec();
+        let top: Vec<(f32, f32)> = PieraShell::REAR_GLASS[2..8].to_vec();
         for w in top.windows(2) {
             lined(
                 &mut b,
@@ -490,7 +490,7 @@ fn cabin_with(paint: [f32; 4], roof_open: bool) -> MeshBuilder {
     // The roof rails beside the screen (painted), then the roof's lining back to the rear
     // window, and the metal round the rear window.
     let roof = |x: f32| -> Vec<Vec3> { shell.roof(x).into_iter().map(|p| inset(p, 0.008)).collect() };
-    for w in [CityShell::SCREEN.0, 0.695, 0.59, CityShell::SCREEN.1].windows(2) {
+    for w in [PieraShell::SCREEN.0, 0.695, 0.59, PieraShell::SCREEN.1].windows(2) {
         let (r0, r1) = (roof(w[0]), roof(w[1]));
         let n = r0.len();
         for i in [0, n - 2] {
@@ -499,7 +499,7 @@ fn cabin_with(paint: [f32; 4], roof_open: bool) -> MeshBuilder {
     }
     b.colour = LINER;
     let l0 = b.pos.len();
-    for w in [CityShell::SCREEN.1, 0.34, 0.2, 0.03, -0.14, -0.3, -0.42, -0.575, -0.70, -0.815].windows(2) {
+    for w in [PieraShell::SCREEN.1, 0.34, 0.2, 0.03, -0.14, -0.3, -0.42, -0.575, -0.70, -0.815].windows(2) {
         let (r0, r1) = (roof(w[0]), roof(w[1]));
         for i in 0..r0.len() - 1 {
             if !(roof_open && in_opening(w[0], w[1], i)) {
@@ -688,7 +688,7 @@ fn cabin_with(paint: [f32; 4], roof_open: bool) -> MeshBuilder {
     // ---- The dashboard: across the car under the screen, its face to the cabin in the
     // body's colour, gently rounded over into the shelf under the glass; a black padded
     // rail along its lower edge; an open shelf below.
-    let base_y = |z: f32| shell.top(CityShell::SCREEN.0, z).y;
+    let base_y = |z: f32| shell.top(PieraShell::SCREEN.0, z).y;
     // The section at lateral share t (-1 left wall .. 1 right wall): (x, y) points from
     // the rail's underside up the face and forward to the screen's base.
     let section = |t: f32| -> [Vec3; 9] {
@@ -703,7 +703,7 @@ fn cabin_with(paint: [f32; 4], roof_open: bool) -> MeshBuilder {
             (0.588, 0.872),
             (0.612, top - 0.012),
             (0.665, top - 0.002),
-            (CityShell::SCREEN.0 - 0.004, top + 0.002),
+            (PieraShell::SCREEN.0 - 0.004, top + 0.002),
         ];
         pts.map(|(x, y)| Vec3::new(x, y, zw(x, y)))
     };
@@ -856,7 +856,7 @@ fn cabin_with(paint: [f32; 4], roof_open: bool) -> MeshBuilder {
 
     // ---- At the screen: the mirror at its top, the two wipers parked at its base (seen
     // through the glass).
-    let head = shell.top(CityShell::SCREEN.1, 0.0);
+    let head = shell.top(PieraShell::SCREEN.1, 0.0);
     let mirror = head + Vec3::new(-0.03, -0.055, 0.0);
     b.colour = MARK;
     b.cuboid(mirror, Vec3::new(0.006, 0.024, 0.07), Quat::from_rotation_z(0.15));
@@ -913,8 +913,8 @@ mod tests {
         let elev = |p: Vec3| ((p.y - EYE.y) / (p.x - EYE.x)).atan().to_degrees();
         let rim_top = hub + (base * Vec3::Y) * WHEEL_R;
         let pod_top = by_column(-0.108, 0.126 + 0.053, 0.0);
-        let shell = CityShell::new();
-        let screen_base = shell.top(CityShell::SCREEN.0, -SEAT_Z);
+        let shell = PieraShell::new();
+        let screen_base = shell.top(PieraShell::SCREEN.0, -SEAT_Z);
         assert!(elev(pod_top) < elev(rim_top), "the dial is read through the wheel");
         assert!(pod_top.y > screen_base.y && pod_top.y < screen_base.y + 0.05);
         // Every part within the body's box.
@@ -947,8 +947,8 @@ mod tests {
         let paint = [0.7, 0.1, 0.1, 1.0];
         let (closed, open) = (cabin(paint), cabin_open(paint));
         assert_eq!(closed.pos.len() - open.pos.len(), 20 * 6);
-        let (front, rear) = crate::vehicles::CITY_ROOF_OPENING;
-        let shell = CityShell::new();
+        let (front, rear) = crate::vehicles::PIERA_ROOF_OPENING;
+        let shell = PieraShell::new();
         let half = shell.roof(0.0)[OPENING_SEGS.start].z;
         let centre = |m: &MeshBuilder, t: usize| (0..3).map(|k| Vec3::from(m.pos[t + k])).sum::<Vec3>() / 3.0;
         let overhead = |c: Vec3| c.x < front && c.x > rear && c.z.abs() < half && c.y > 1.2;
@@ -1030,7 +1030,7 @@ use crate::car_view::{
 
 /// The model's frame (ground, footprint centre) in its chassis frame: the
 /// driven car's wheel centres on the physics model's at rest (`spawn_prop_car` works the
-/// same out for any car; the test `city_car_drawn_where_physics_says` holds this to it).
+/// same out for any car; the test `piera_drawn_where_physics_says` holds this to it).
 pub const MODEL_OFFSET: [f32; 2] = [-0.065, -0.014];
 
 /// The driver's eyes in the chassis frame (`EYE` in the model's).
@@ -1044,7 +1044,7 @@ pub const CHASSIS_EYE: [f32; 3] = [
 /// opens (`cars::options::Role::Roof`).
 pub const CABIN: Cabin = Cabin {
     build: |_, colour, _| {
-        let (vm, fabric) = crate::vehicles::build_driven_city(colour);
+        let (vm, fabric) = crate::vehicles::build_driven_piera(colour);
         (vm, Some(fabric))
     },
     wheel_place,
@@ -1079,7 +1079,7 @@ fn spawn(p: &mut ChildSpawnerCommands, parts: CabinParts) {
         0.0
     };
     let closed = meshes.add(extra.unwrap_or_default().build());
-    let moving = meshes.add(vehicles::city_fabric(1.0).build());
+    let moving = meshes.add(vehicles::piera_fabric(1.0).build());
     let lining = meshes.add(fabric_lining(0.5).build());
     let cloth = if open > 0.0 { moving.clone() } else { closed.clone() };
     let (painted, trim) = split_trim(cabin(paint));

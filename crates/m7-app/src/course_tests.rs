@@ -20,7 +20,7 @@ const CARS: [(&str, CarKind, bool); 7] = [
     ("scheggia", CarKind::Scheggia, false),
     ("il Camoscio, lever out", CarKind::Camoscio, false),
     ("il Camoscio, lever in", CarKind::Camoscio, true),
-    ("la Piera", CarKind::CityCar, false),
+    ("la Piera", CarKind::Piera, false),
     ("la Peperina", CarKind::CupHatchback, false),
     ("paciosa", CarKind::Saloon, false),
     ("bus", CarKind::Bus, false),
@@ -287,7 +287,7 @@ fn wet_pad_grip_against_its_source() {
     );
     for (name, kind) in [
         ("scheggia", CarKind::Scheggia),
-        ("la Piera", CarKind::CityCar),
+        ("la Piera", CarKind::Piera),
     ] {
         let (dry, wet) = (braking(kind, false), braking(kind, true));
         let ratio = wet / dry;
@@ -422,7 +422,7 @@ fn reset_keeps_another_places_run_ending() {
     // A Test Yard run with its clock going while the car stands on the loop: R there puts
     // the car back on the loop but leaves the yard run's grace timer alone, so the yard
     // run still ends (and a loop run starts) however often R is pressed.
-    let mut sim = sim_for(CarKind::CityCar, false);
+    let mut sim = sim_for(CarKind::Piera, false);
     let mut r = runs();
     step(&mut r, &mut sim, false);
     let ky = r
@@ -495,7 +495,7 @@ fn reset_elsewhere() {
     // In the test yard, R puts the car on its way through the challenges.
     let y = TestYard::shared();
     let course = Course::yard(y, 0);
-    let mut sim = sim_for(CarKind::CityCar, false);
+    let mut sim = sim_for(CarKind::Piera, false);
     let mut r = runs();
     let q = course.spots[course.spots.len() / 2].p;
     sim.teleport(0, [q[0] + 2.0, q[1] + 1.0], 1.0);

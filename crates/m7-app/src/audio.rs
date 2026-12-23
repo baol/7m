@@ -1546,18 +1546,18 @@ mod tests {
         let order = |k: CarKind| firing_order(k.params().engine.firing_deg);
         assert_eq!(order(CarKind::Scheggia), 2.0);
         assert_eq!(order(CarKind::Camoscio), 2.0);
-        assert_eq!(order(CarKind::CityCar), 1.0);
-        assert_eq!(CarKind::CityCar.params().engine.cylinders, 2);
+        assert_eq!(order(CarKind::Piera), 1.0);
+        assert_eq!(CarKind::Piera.params().engine.cylinders, 2);
         assert_eq!(firing_order(&[0.0]), 0.5);
         assert_eq!(firing_order(&[0.0, 180.0]), 0.5);
         assert_eq!(firing_order(&[0.0, 240.0, 480.0]), 1.5);
         // The pulse is the twin's alone.
-        assert!(CarKind::CityCar.voice().pulse > 0.0);
+        assert!(CarKind::Piera.voice().pulse > 0.0);
         assert_eq!(CarKind::Scheggia.voice().pulse, 0.0);
         assert_eq!(CarKind::Camoscio.voice().pulse, 0.0);
         // The synthesised note repeats once per firing: at 3000 rpm the twin's period is
         // 1/50 s (882 samples), the four's 1/100 s.
-        for (kind, period) in [(CarKind::CityCar, 882usize), (CarKind::Scheggia, 441)] {
+        for (kind, period) in [(CarKind::Piera, 882usize), (CarKind::Scheggia, 441)] {
             let params = Arc::new(EngineParams::default());
             let v = kind.voice();
             let w = [v.orders[0], v.orders[1], v.orders[2], 0.0, v.edge, 0.0, v.pulse, order(kind)];

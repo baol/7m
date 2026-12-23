@@ -3012,7 +3012,7 @@ mod tests {
             ("il Camoscio, lever in", CarParams::camoscio(), true),
             ("la Scheggia", CarParams::scheggia(), false),
             // Transaxle on the body, engine behind the axle, crank along +X.
-            ("la Piera", CarParams::city_car(), false),
+            ("la Piera", CarParams::piera(), false),
         ];
         for (name, p, lever) in cases {
             let mut car = Car::new(p);

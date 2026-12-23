@@ -2580,10 +2580,10 @@ mod tests {
         m.choose_car(&mut sim, CarKind::Scheggia, false, 1.0);
         assert_eq!(sim.cars[0].car_gen, gen, "the same car is left alone");
         assert!(sim.cars[0].car.chassis_pose().translation.x - p[0] > 20.0);
-        m.choose_car(&mut sim, CarKind::CityCar, false, 2.0);
+        m.choose_car(&mut sim, CarKind::Piera, false, 2.0);
         assert_eq!(
             (sim.cars[0].kind, m.kind),
-            (CarKind::CityCar, CarKind::CityCar)
+            (CarKind::Piera, CarKind::Piera)
         );
         assert_eq!(m.car_gen, sim.cars[0].car_gen);
         assert!((sim.cars[0].car.chassis_pose().translation.x - (p[0] + 30.0)).abs() < 1e-6);

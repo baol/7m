@@ -2,7 +2,7 @@
 
 pub mod scheggia;
 pub mod camoscio;
-pub mod city_car;
+pub mod piera;
 pub mod cup_hatchback;
 pub mod saloon;
 pub mod bus;

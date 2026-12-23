@@ -1078,7 +1078,7 @@ mod tests {
     /// stiffnesses it sets. (The city car stands in for such a car.)
     #[test]
     fn defaults_follow_pressures_without_tyre_sets() {
-        let kind = CarKind::CityCar;
+        let kind = CarKind::Piera;
         let mut current = kind.params();
         let front = tuning::find_on(kind, &current, "tyre.front.pressure").unwrap();
         (front.set)(&mut current, 1.0);
@@ -1457,10 +1457,10 @@ mod tests {
     }
 
     #[test]
-    fn city_car_tunables_tyres_and_setups() {
-        let dir = tmpdir("city");
+    fn piera_tunables_tyres_and_setups() {
+        let dir = tmpdir("piera");
         let mut s = sim();
-        s.set_car(0, CarKind::CityCar);
+        s.set_car(0, CarKind::Piera);
         let v = call(&mut s, &dir, json!({"cmd": "list_tunables"}));
         assert_eq!((v["ok"].as_bool(), v["car"].as_str()), (Some(true), Some("piera")), "{v}");
         let names: Vec<&str> = v["tunables"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
@@ -1504,7 +1504,7 @@ mod tests {
         assert_eq!(call(&mut s, &dir, json!({"cmd": "load_setup", "name": "soft-rear"}))["ok"], true);
         assert_eq!(value_of(&mut s, &dir, "tyre.rear.pressure"), 1.3);
         assert_eq!(
-            tuning::tyres_of(CarKind::CityCar, s.cars[0].car.params()).map(|t| t.key()),
+            tuning::tyres_of(CarKind::Piera, s.cars[0].car.params()).map(|t| t.key()),
             Some("cross-ply")
         );
         assert_eq!(s.cars[0].car.params().tyre_rear.muy, grip);

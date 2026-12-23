@@ -995,15 +995,15 @@ mod tests {
     /// pressure or a set chosen here gives the very tyres the physics builds for it,
     /// whichever is chosen first.
     #[test]
-    fn city_car_tyre_pressures_and_set() {
+    fn piera_tyre_pressures_and_set() {
         use crate::cars::CarKind;
-        use m7_physics::cars::city_car as cc;
+        use m7_physics::cars::piera as cc;
         let extra = ["tyre.front.pressure", "tyre.rear.pressure"];
         // (Every car's own come after the common ones: the city car's are its pressures,
         // the cup hatchback's its pressures and its rear beam's bar.)
         let own =
             |k: CarKind| -> Vec<&str> { (k.def().tunables)().iter().map(|t| t.name).collect() };
-        assert_eq!(own(CarKind::CityCar), extra);
+        assert_eq!(own(CarKind::Piera), extra);
         assert_eq!(
             own(CarKind::CupHatchback),
             [
@@ -1019,21 +1019,21 @@ mod tests {
         // How many each car lists (the drawer's rows).
         let count = |k: CarKind| for_car(k, &k.params()).count();
         assert_eq!(
-            [CarKind::Scheggia, CarKind::Camoscio, CarKind::CityCar, CarKind::CupHatchback]
+            [CarKind::Scheggia, CarKind::Camoscio, CarKind::Piera, CarKind::CupHatchback]
                 .map(|k| (k, count(k))),
             [
                 (CarKind::Scheggia, 109),
                 (CarKind::Camoscio, 104),
-                (CarKind::CityCar, 101),
+                (CarKind::Piera, 101),
                 (CarKind::CupHatchback, 106)
             ]
         );
         assert!(registry().iter().all(|t| !extra.contains(&t.name)));
-        let city = CarKind::CityCar.params();
-        let listed: Vec<&str> = for_car(CarKind::CityCar, &city).map(|(_, t)| t.name).collect();
+        let piera = CarKind::Piera.params();
+        let listed: Vec<&str> = for_car(CarKind::Piera, &piera).map(|(_, t)| t.name).collect();
         for n in extra {
             assert!(listed.contains(&n), "{n} missing on la Piera");
-            let t = find_on(CarKind::CityCar, &city, n).unwrap();
+            let t = find_on(CarKind::Piera, &piera, n).unwrap();
             for other in [CarKind::Scheggia, CarKind::Camoscio] {
                 let p = other.params();
                 assert!(!for_car(other, &p).any(|(_, x)| std::ptr::eq(x, t)), "{n} listed on {other:?}");
@@ -1049,19 +1049,19 @@ mod tests {
         for n in ["driveline.ratio_4", "rear.spring_rate", "brakes.bias", "rear.bump_damping"] {
             assert!(listed.contains(&n), "{n} missing on la Piera");
         }
-        let get = |p: &CarParams, n: &str| (find_on(CarKind::CityCar, p, n).unwrap().get)(p);
-        let set = |p: &mut CarParams, n: &str, v: f64| (find_on(CarKind::CityCar, p, n).unwrap().set)(p, v);
-        assert!((get(&city, "tyre.front.pressure") - cc::PRESSURE_FRONT).abs() < 1e-12);
-        assert!((get(&city, "tyre.rear.pressure") - cc::PRESSURE_REAR).abs() < 1e-12);
-        let key = |p: &CarParams| tyres_of(CarKind::CityCar, p).map(|s| s.key());
-        assert_eq!(key(&city), Some("radial"));
+        let get = |p: &CarParams, n: &str| (find_on(CarKind::Piera, p, n).unwrap().get)(p);
+        let set = |p: &mut CarParams, n: &str, v: f64| (find_on(CarKind::Piera, p, n).unwrap().set)(p, v);
+        assert!((get(&piera, "tyre.front.pressure") - cc::PRESSURE_FRONT).abs() < 1e-12);
+        assert!((get(&piera, "tyre.rear.pressure") - cc::PRESSURE_REAR).abs() < 1e-12);
+        let key = |p: &CarParams| tyres_of(CarKind::Piera, p).map(|s| s.key());
+        assert_eq!(key(&piera), Some("radial"));
         assert_eq!(tyres_of(CarKind::Scheggia, &CarKind::Scheggia.params()), None);
-        assert_eq!(tyre_choices(CarKind::CityCar).len(), cc::TyreSet::ALL.len());
-        for set in tyre_choices(CarKind::CityCar) {
-            assert_eq!(tyres_by_key(CarKind::CityCar, set.key()), Some(set));
+        assert_eq!(tyre_choices(CarKind::Piera).len(), cc::TyreSet::ALL.len());
+        for set in tyre_choices(CarKind::Piera) {
+            assert_eq!(tyres_by_key(CarKind::Piera, set.key()), Some(set));
             assert_eq!(set.name(), cc::TyreSet::ALL[set.index].name());
         }
-        assert_eq!(tyres_by_key(CarKind::CityCar, "slicks"), None);
+        assert_eq!(tyres_by_key(CarKind::Piera, "slicks"), None);
         let same = |a: &m7_physics::tyre::TyreParams, b: &m7_physics::tyre::TyreParams, what: &str| {
             for (x, y) in [
                 (a.k_radial, b.k_radial),
@@ -1080,11 +1080,11 @@ mod tests {
             }
         };
         for (i, tyre_set) in cc::TyreSet::ALL.into_iter().enumerate() {
-            let choice = TyreChoice { kind: CarKind::CityCar, index: i };
+            let choice = TyreChoice { kind: CarKind::Piera, index: i };
             for (pf, pr) in [(1.2, 1.6), (0.9, 2.2), (2.0, 1.0)] {
                 // Pressures first, then the set; and the set first, then the pressures.
                 for set_first in [false, true] {
-                    let mut p = city.clone();
+                    let mut p = piera.clone();
                     if set_first {
                         fit_tyres(&mut p, choice);
                     }
@@ -1096,23 +1096,23 @@ mod tests {
                     let want = cc::params_with(tyre_set, pf, pr);
                     same(&p.tyre_front, &want.tyre_front, "front");
                     same(&p.tyre_rear, &want.tyre_rear, "rear");
-                    assert_eq!(tyres_of(CarKind::CityCar, &p), Some(choice));
+                    assert_eq!(tyres_of(CarKind::Piera, &p), Some(choice));
                     assert!((get(&p, "tyre.front.pressure") - pf).abs() < 1e-9);
                     assert!((get(&p, "tyre.rear.pressure") - pr).abs() < 1e-9);
                     validate(&p).unwrap();
                     // Applied to a running car without rebuilding it.
                     let mut sim = crate::sim::Sim::new();
-                    sim.set_car(0, CarKind::CityCar);
+                    sim.set_car(0, CarKind::Piera);
                     assert!(sim.cars[0].apply_params(p).unwrap(), "tyres swap in place");
                 }
             }
         }
         // A softer front tyre gives less cornering stiffness there (more understeer), a
         // softer rear less at the back.
-        let mut p = city.clone();
+        let mut p = piera.clone();
         set(&mut p, "tyre.front.pressure", 0.9);
-        assert!(p.tyre_front.ky1 < city.tyre_front.ky1 && p.tyre_front.rolling_resistance > city.tyre_front.rolling_resistance);
-        assert_eq!(p.tyre_rear.ky1, city.tyre_rear.ky1);
+        assert!(p.tyre_front.ky1 < piera.tyre_front.ky1 && p.tyre_front.rolling_resistance > piera.tyre_front.rolling_resistance);
+        assert_eq!(p.tyre_rear.ky1, piera.tyre_rear.ky1);
     }
 
     #[test]
@@ -1192,11 +1192,11 @@ mod tests {
             assert!(names.iter().any(|n| n.contains(part)), "nothing with {part}: {names:?}");
         }
         assert!(!names.contains(&"tyre.front.radial_stiffness"));
-        for k in [CarKind::Scheggia, CarKind::Camoscio, CarKind::CityCar] {
+        for k in [CarKind::Scheggia, CarKind::Camoscio, CarKind::Piera] {
             let p = k.params();
             let names: Vec<&str> = for_car(k, &p).map(|(_, t)| t.name).collect();
             assert!(!names.contains(&"rear.beam_bar_mm"), "{k:?}");
-            assert_eq!(names.contains(&"tyre.front.pressure"), k == CarKind::CityCar, "{k:?}");
+            assert_eq!(names.contains(&"tyre.front.pressure"), k == CarKind::Piera, "{k:?}");
         }
     }
     /// The saloon's tunables: its pressures read 1.8 / 2.0 bar and round-trip, moving the
@@ -1238,7 +1238,7 @@ mod tests {
         assert!((sa::FRONT_SPRING_LEVER - 0.61).abs() < 0.01 && (sa::rear_spring_lever() - 0.77).abs() < 0.01);
         assert!((sa::front_rate() / 1e3 - 18.0).abs() < 0.5 && (sa::rear_rate() / 1e3 - 14.7).abs() < 0.2);
         // Its own, in their order after the common ones, and how many it lists in all (the
-        // drawer's rows), as `city_car_tyre_pressures_and_set` pins the first four cars'.
+        // drawer's rows), as `piera_tyre_pressures_and_set` pins the first four cars'.
         let own: Vec<&str> = (k.def().tunables)().iter().map(|t| t.name).collect();
         assert_eq!(own, ["tyre.front.pressure", "tyre.rear.pressure", "front.coil_spring_rate", "rear.coil_spring_rate"]);
         let names: Vec<&str> = for_car(k, &p0).map(|(_, t)| t.name).collect();

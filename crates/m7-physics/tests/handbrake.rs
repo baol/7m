@@ -377,8 +377,8 @@ fn camoscio_in_four_wheel_drive_the_handbrake_slows_all_four() {
 /// The city car: 170 mm drums; rear engine and rear drive. Its top speed is about
 /// 95 km/h, so up to 80.
 #[test]
-fn city_car_handbrake_locks_the_rears_only() {
-    let p = CarParams::city_car();
+fn piera_handbrake_locks_the_rears_only() {
+    let p = CarParams::piera();
     assert!(
         (p.brakes.handbrake_max - 649.7).abs() < 0.5,
         "{}",
@@ -512,7 +512,7 @@ fn bus_handbrake_locks_the_rears_only() {
 fn a_tenth_weaker_linkage_reported() {
     let cars = [
         ("il Camoscio", CarParams::camoscio(), 130.0),
-        ("la Piera", CarParams::city_car(), 80.0),
+        ("la Piera", CarParams::piera(), 80.0),
         ("la Peperina (race)", CarParams::cup_hatchback(), 140.0),
         ("la Peperina (road)", cup::road_trim(), 140.0),
         ("la Paciosa", CarParams::saloon(), 140.0),

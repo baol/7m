@@ -161,7 +161,7 @@ pub fn driven(kind: CarKind) -> Contract {
     parts.extend(match kind {
         CarKind::Scheggia => &["wing_fl", "wing_fr"][..],
         CarKind::Camoscio => &["steering_wheel", "axle_rear"],
-        CarKind::CityCar => &[
+        CarKind::Piera => &[
             "steering_wheel",
             "needle_speed",
             "gear_lever",
@@ -202,7 +202,7 @@ pub fn driven(kind: CarKind) -> Contract {
         "camera_forward",
         "camera_back",
     ];
-    if kind == CarKind::CityCar {
+    if kind == CarKind::Piera {
         may.extend(["cabin_closed_trim", "cabin_open_trim"]);
     }
     let all = parts.iter().chain(&may).copied();
@@ -509,8 +509,8 @@ mod tests {
             "nothing of a driven car's"
         );
         assert!(of(van, &["berta", "mirror_l"]).is_none(), "on any model");
-        let city = of(VehicleKind::CityCar, &["piera", "roof_fabric"]);
-        assert!(city.unwrap().knows("roof_fabric"), "a driven car's part");
+        let piera = of(VehicleKind::Piera, &["piera", "roof_fabric"]);
+        assert!(piera.unwrap().knows("roof_fabric"), "a driven car's part");
         let c = of(van, &["bus", "cabin"]).unwrap();
         assert!(c.knows("camera_back") && c.knows("gear_lever") && !c.knows("wing_fl"));
         assert_eq!(c.parts, parked_parts());

@@ -1,4 +1,4 @@
-//! The city car: the small rear-engined city car of the 1960s (`m7_physics::cars::city_car`),
+//! The city car: the small rear-engined city car of the 1960s (`m7_physics::cars::piera`),
 //! drawn from its vehicle model with its own cabin and a fabric roof that opens. Its
 //! options: who changes gear on its gearbox without synchromesh, its tyres, its paint
 //! (one of the period colours) and its roof.
@@ -7,19 +7,19 @@ use super::options::{self, CarOption, Choices, Flag, FlagHelp, Holder, Role, Sav
 use super::{Axle, CarCamera, CarDef, CarKind, EngineVoice, TyreSets, LookBack};
 use crate::contact::CarShape;
 use crate::vehicles::VehicleKind;
-use m7_physics::cars::city_car::{self as cc, TyreSet};
+use m7_physics::cars::piera::{self as cc, TyreSet};
 use m7_physics::tyre::TyreParams;
 use m7_physics::CarParams;
 
 mod selftest;
 
 pub static DEF: CarDef = CarDef {
-    kind: CarKind::CityCar,
+    kind: CarKind::Piera,
     key: "piera",
     label: "la Piera",
-    params: CarParams::city_car,
+    params: CarParams::piera,
     engines: &[("0.5", "499.5 cc twin / 18 CV")],
-    engine: |code| (code == "0.5").then(m7_physics::cars::city_car::engine),
+    engine: |code| (code == "0.5").then(m7_physics::cars::piera::engine),
     engine_hint: "\"0.5\", 499.5 cc twin / 18 CV",
     tyre_sets: Some(TyreSets {
         keys: &["radial", "cross-ply"],
@@ -31,14 +31,14 @@ pub static DEF: CarDef = CarDef {
     // A very small car: the chase camera closer and lower. The driver sits on the left,
     // low and close to the screen: the eyes about 1.11 m off the ground under the 1.32 m
     // roof, 0.44 m behind the screen's top edge and 0.67 m behind its base
-    // (`city_cabin`; the model's frame is 0.065 m ahead of the chassis frame and
+    // (`piera_cabin`; the model's frame is 0.065 m ahead of the chassis frame and
     // 0.015 m above it).
     camera: || CarCamera {
         chase_back: 5.2,
         chase_up: 1.9,
         chase_look: 0.7,
         chase_ahead: 2.0,
-        eye: crate::city_cabin::CHASSIS_EYE,
+        eye: crate::piera_cabin::CHASSIS_EYE,
         look_back: LookBack::SEATED,
     },
     // Top speed about 95 km/h; the car's own speedometer reads to 120.
@@ -60,7 +60,7 @@ pub static DEF: CarDef = CarDef {
     autodrive_full_lock: None,
     setups_subdir: Some("piera"),
     builtin_setups: &[],
-    body: crate::car_view::Body::Vehicle(VehicleKind::CityCar, &crate::city_cabin::CABIN),
+    body: crate::car_view::Body::Vehicle(VehicleKind::Piera, &crate::piera_cabin::CABIN),
     // (Its paint option's.)
     paint: None,
     drawn_tyre: None,
@@ -134,7 +134,7 @@ pub static DEF: CarDef = CarDef {
             choices: Choices::Palette(crate::vehicles::CLASSIC_COLOURS),
             hover: None,
             wrap: true,
-            default: CITY_CAR_COLOUR,
+            default: PIERA_COLOUR,
             holder: Holder::Store,
             saved: Some(Saved {
                 key: "piera_paint",
@@ -193,7 +193,7 @@ pub static DEF: CarDef = CarDef {
 };
 
 /// The city car's paint unless another is chosen: red.
-const CITY_CAR_COLOUR: usize = 2;
+const PIERA_COLOUR: usize = 2;
 
 /// The fabric roof's state by name: `open` or `closed`.
 pub fn sunroof_by_name(name: &str) -> Option<bool> {
@@ -211,7 +211,7 @@ pub fn paint_by_name(name: &str) -> Option<usize> {
         .position(|(n, _)| *n == name.trim())
 }
 
-// Its tyres: two sets (`m7_physics::cars::city_car::TyreSet`) on one pressure law.
+// Its tyres: two sets (`m7_physics::cars::piera::TyreSet`) on one pressure law.
 
 /// The pressure of a tyre [bar], from its radial rate (proportional to it).
 fn pressure(t: &TyreParams) -> f64 {

@@ -897,7 +897,7 @@ fn spawn(p: &mut ChildSpawnerCommands, parts: CabinParts) {
     use bevy::light::NotShadowReceiver;
     let mat = || MeshMaterial3d(glossy.clone());
     let dull = || MeshMaterial3d(dull.clone());
-    let (painted, trim) = crate::city_cabin::split_trim(cabin);
+    let (painted, trim) = crate::piera_cabin::split_trim(cabin);
     p.spawn((
         BodyPart,
         NotShadowReceiver,

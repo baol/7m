@@ -20,7 +20,7 @@ pub fn car(kind: CarKind) -> &'static [u8] {
     match kind {
         CarKind::Scheggia => file!("cars/scheggia.glb"),
         CarKind::Camoscio => file!("cars/camoscio.glb"),
-        CarKind::CityCar => file!("cars/piera.glb"),
+        CarKind::Piera => file!("cars/piera.glb"),
         CarKind::CupHatchback => file!("cars/peperina.glb"),
         CarKind::Saloon => file!("cars/paciosa.glb"),
         CarKind::Bus => file!("cars/bus.glb"),
@@ -30,7 +30,7 @@ pub fn car(kind: CarKind) -> &'static [u8] {
 /// A parked kind's own file, `parked/<name>.glb`.
 pub fn parked(kind: VehicleKind) -> &'static [u8] {
     match kind {
-        VehicleKind::CityCar => file!("parked/piera.glb"),
+        VehicleKind::Piera => file!("parked/piera.glb"),
         VehicleKind::Van => file!("parked/berta.glb"),
         VehicleKind::Saloon => file!("parked/paciosa.glb"),
         VehicleKind::Hatchback => file!("parked/codamozza.glb"),

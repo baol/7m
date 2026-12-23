@@ -1,4 +1,4 @@
-//! The city car (`CarParams::city_car`): rest state, hardware, engine, performance against
+//! The city car (`CarParams::piera`): rest state, hardware, engine, performance against
 //! period figures, the gearbox without synchromesh, handling, suspension kinematics,
 //! energy and step cost. Every test prints its numbers (`-- --nocapture`); the
 //! tolerances are stated at each check.
@@ -7,8 +7,8 @@
 //! are): kerb mass 470-520 kg, top speed 95 km/h, 0-80 km/h 28.6 s, turning circle 8.6 m.
 //! Where no period figure was found, a check is a plausibility band and says so.
 
-use m7_physics::cars::city_car as cc;
-use m7_physics::cars::city_car::TyreSet;
+use m7_physics::cars::piera as cc;
+use m7_physics::cars::piera::TyreSet;
 use m7_physics::driveline::ShiftPhase;
 use m7_physics::engine::RPM_TO_RADS;
 use m7_physics::nalgebra::{Isometry3, Point3, Vector3};
@@ -25,7 +25,7 @@ const WB: f64 = cc::WHEELBASE;
 
 /// The car as built (radials, the gearbox's shift assist on).
 fn car() -> Car {
-    Car::new(CarParams::city_car())
+    Car::new(CarParams::piera())
 }
 
 fn car_on(set: TyreSet) -> Car {
@@ -34,7 +34,7 @@ fn car_on(set: TyreSet) -> Car {
 
 /// The car with the shift assist off: the lever does exactly what the driver does.
 fn car_unassisted() -> Car {
-    let mut p = CarParams::city_car();
+    let mut p = CarParams::piera();
     p.driveline.crash_box.as_mut().unwrap().assist = false;
     Car::new(p)
 }
@@ -128,7 +128,7 @@ fn rest_corner_weights_ride_height_and_clearance() {
 
 #[test]
 fn springs_dampers_and_brakes_from_hardware() {
-    let p = CarParams::city_car();
+    let p = CarParams::piera();
     let i = car().info().clone();
     let Suspension::TransverseLeaf(tl) = &p.front.suspension else { panic!() };
     let a = cc::LOWER_JOINT.z - cc::LEAF_MOUNT;
@@ -710,7 +710,7 @@ fn steer_right_turns_right() {
 /// Undamped natural frequency of the body motion excited by a short force pair (front,
 /// rear) [Hz], from the zero crossings of its free motion over 4 s.
 fn body_frequency(front: f64, rear: f64, pitch: bool) -> f64 {
-    let mut p = CarParams::city_car();
+    let mut p = CarParams::piera();
     for co in [&mut p.front_coilover, &mut p.rear_coilover] {
         co.bump_damping = 0.0;
         co.rebound_damping = 0.0;
@@ -864,7 +864,7 @@ fn suspension_kinematic_curves() {
 /// A car with no damping and no friction anywhere it can be switched off, in free fall,
 /// rigid body (see the hatchback's test for why the flexing body is not checked).
 fn conservative(friction: f64) -> Car {
-    let mut p = CarParams::city_car();
+    let mut p = CarParams::piera();
     for co in [&mut p.front_coilover, &mut p.rear_coilover] {
         co.bump_damping = 0.0;
         co.rebound_damping = 0.0;
@@ -1111,12 +1111,12 @@ fn step_cost_against_the_other_cars() {
     };
     let road = run(Car::new(CarParams::scheggia()));
     let camoscio = run(Car::new(CarParams::camoscio()));
-    let city = run(car());
-    let mut p = CarParams::city_car();
+    let piera = run(car());
+    let mut p = CarParams::piera();
     p.n_flex = 0;
     let rigid = run(Car::new(p));
-    println!("step cost: la Scheggia {road:.1} µs, il Camoscio {camoscio:.1} µs, la Piera {city:.1} µs (rigid body {rigid:.1} µs); 1 kHz real time needs < 1000 µs");
-    assert!(std::env::var_os("M7_PERF_ASSERT").is_none() || city < 200.0);
+    println!("step cost: la Scheggia {road:.1} µs, il Camoscio {camoscio:.1} µs, la Piera {piera:.1} µs (rigid body {rigid:.1} µs); 1 kHz real time needs < 1000 µs");
+    assert!(std::env::var_os("M7_PERF_ASSERT").is_none() || piera < 200.0);
 }
 
 #[test]
@@ -1276,7 +1276,7 @@ fn crash_box_assist_refuses_over_revving_downshifts() {
     assert_eq!(car.telemetry().shift_refusal, 1);
     // 3 -> 2 started at 40 km/h (2nd's input 4630 rpm); a push of 2500 N on the body
     // makes the target pass 5000 rpm during the change.
-    let mut car = Car::new(CarParams::city_car());
+    let mut car = Car::new(CarParams::piera());
     for _ in 0..2 {
         car.step(DT, &Controls { clutch: 1.0, shift_up: true, ..Default::default() });
         for _ in 0..3000 {
@@ -1346,7 +1346,7 @@ fn crash_box_lever_cancels_a_change() {
 /// neutral, clutch released, reported.
 #[test]
 fn crash_box_assist_gives_up_on_time() {
-    let mut p = CarParams::city_car();
+    let mut p = CarParams::piera();
     p.driveline.crash_box.as_mut().unwrap().change_timeout = 0.4;
     let mut car = Car::new(p);
     car.set_motion(Vector3::new(6.0, 0.0, 0.0), Vector3::zeros());

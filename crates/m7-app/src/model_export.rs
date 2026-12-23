@@ -488,7 +488,7 @@ fn attachments(vehicle: Option<VehicleKind>, driven: bool) -> Vec<Cut> {
     const WIPERS: [&str; 2] = ["wiper_l", "wiper_r"];
     match vehicle {
         None => one("hoop", [-1.18, 0.59, -0.50], [-0.73, 1.10, 0.50]),
-        Some(VehicleKind::CityCar) => {
+        Some(VehicleKind::Piera) => {
             one("mirror_l", [0.54, 0.90, -0.63], [0.58, 0.97, -0.55]);
             pair(&mut one, WIPERS, [0.65, 0.92, 0.07], [0.745, 1.03, 0.31]);
         }
@@ -709,10 +709,10 @@ fn number_repeats(parts: &mut [Part]) {
 }
 
 /// The city car's cabin under the open roof without the daylight it is drawn with
-/// (`city_cabin::sky_lit`, which `model_car` puts on again): each face in the one colour it
+/// (`piera_cabin::sky_lit`, which `model_car` puts on again): each face in the one colour it
 /// has, which a paint can be put on. `soup`: as drawn, for the paint `paint`.
 fn without_daylight(soup: &mut Soup, paint: [f32; 4]) -> Result<(), String> {
-    use crate::city_cabin::{cabin_open, roof_frame, split_trim};
+    use crate::piera_cabin::{cabin_open, roof_frame, split_trim};
     let (painted, trim) = split_trim(cabin_open(paint));
     let plain = [painted, trim, roof_frame(paint)]
         .into_iter()
@@ -1387,7 +1387,7 @@ mod tests {
             assert!(all(split) == all(before), "{n}: lost in the split");
         };
         for (kind, want) in [
-            (VehicleKind::CityCar, "mirror_l 12, wiper_l 2, wiper_r 2"),
+            (VehicleKind::Piera, "mirror_l 12, wiper_l 2, wiper_r 2"),
             (VehicleKind::Van, ""),
             (VehicleKind::Saloon, "mirror_l 12, mirror_r 12"),
             (
@@ -1416,7 +1416,7 @@ mod tests {
                 CarKind::Camoscio,
                 "mirror_l 14, mirror_r 14, wiper_l 2, wiper_r 2, wiper_rear 2, tailpipe 8",
             ),
-            (CarKind::CityCar, "mirror_l 12, wiper_l 2, wiper_r 2"),
+            (CarKind::Piera, "mirror_l 12, wiper_l 2, wiper_r 2"),
             (
                 CarKind::CupHatchback,
                 "mirror_l 14, mirror_r 14, wiper_front 2, wiper_rear 2, tailpipe 12",
@@ -1582,7 +1582,7 @@ mod tests {
         for (kind, paint, engine, tyres) in [
             (CarKind::Scheggia, None, "", None),
             (CarKind::Camoscio, None, "", None),
-            (CarKind::CityCar, Some("red"), "", None),
+            (CarKind::Piera, Some("red"), "", None),
             (CarKind::CupHatchback, Some("red"), "1.6c", Some("slick")),
             (CarKind::Saloon, Some("mustard"), "", None),
             (CarKind::Bus, Some("sea_blue"), "", None),
@@ -1640,7 +1640,7 @@ mod tests {
         let _lock = crate::cars::SUNROOF_TEST_LOCK
             .lock()
             .unwrap_or_else(|e| e.into_inner());
-        crate::cars::set_city_sunroof(false);
+        crate::cars::set_piera_sunroof(false);
         for kind in CarKind::ALL {
             let n = kind.key();
             let model = driven(kind, None).unwrap();

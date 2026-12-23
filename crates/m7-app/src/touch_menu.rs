@@ -1272,7 +1272,7 @@ mod tests {
             assert_eq!(has, k.engines().len() > 1, "{k:?}");
         }
         assert!(menu_items(CarKind::Scheggia, |_| true, false).contains(&MenuItem::Engine));
-        assert!(!menu_items(CarKind::CityCar, |_| true, false).contains(&MenuItem::Engine));
+        assert!(!menu_items(CarKind::Piera, |_| true, false).contains(&MenuItem::Engine));
     }
 
     /// The engine row swaps the engine as the engine key does, and stays; its text names
@@ -1438,7 +1438,7 @@ mod tests {
     fn every_control_has_a_label() {
         use crate::touch::{layout, IPAD_LANDSCAPE_INSETS};
         let l = layout(IPAD, IPAD_LANDSCAPE_INSETS, true);
-        let labels = help_labels(&l, CarKind::CityCar);
+        let labels = help_labels(&l, CarKind::Piera);
         assert_eq!(labels.len(), 12);
         assert!(labels.contains(&(l.roof.unwrap(), "roof open / close")));
         // The hatchback 4x4's ROOF button is its lever.
@@ -1547,9 +1547,9 @@ mod tests {
     #[test]
     fn car_from_menu_changes_car_and_resumes() {
         let mut sim = Sim::new();
-        let out = activate(MenuItem::Car(CarKind::CityCar), &mut sim, false, None);
+        let out = activate(MenuItem::Car(CarKind::Piera), &mut sim, false, None);
         assert_eq!(out, Ok(MenuOutcome::Resume));
-        assert_eq!(sim.cars[0].kind, CarKind::CityCar);
+        assert_eq!(sim.cars[0].kind, CarKind::Piera);
     }
 
     #[test]
@@ -1621,7 +1621,7 @@ mod tests {
             (t.x + 60.0).hypot(t.z - 12.0)
         };
         assert!(at(&sim) < 0.3, "{}", at(&sim));
-        for kind in [CarKind::CityCar, CarKind::CupHatchback, CarKind::Scheggia] {
+        for kind in [CarKind::Piera, CarKind::CupHatchback, CarKind::Scheggia] {
             sim.teleport(0, [10.0, -20.0], 0.0);
             activate(MenuItem::Car(kind), &mut sim, false, None).unwrap();
             assert_eq!(sim.cars[0].kind, kind);

@@ -1344,7 +1344,7 @@ mod tests {
     /// (`contact::CAR_PIECES`), so a cone under it has not flown over the bumper.
     #[test]
     fn a_square_hit_does_not_lift_the_cone() {
-        for kind in [CarKind::Scheggia, CarKind::CityCar] {
+        for kind in [CarKind::Scheggia, CarKind::Piera] {
             let h = cone_hit(kind, 40.0);
             assert!(
                 h.h_peak < 0.2,
@@ -1655,7 +1655,7 @@ mod tests {
         assert!(near(pose(&sim), chosen));
         // A start chosen in another scene does not apply here: the lot's own start.
         sim.cars[0].start_at = Some((SceneId::TusaCefalu, "-60,12,90".into()));
-        sim.set_car(0, CarKind::CityCar);
+        sim.set_car(0, CarKind::Piera);
         assert!(near(pose(&sim), spawn), "{:?}", pose(&sim));
     }
 

@@ -330,7 +330,7 @@ colour where they are in the cloud and in another where they are on this machine
   stand-in for the S3 API (`tools/s3-stand-in.py`), two areas published in turn included.
 
 On the game side each car is one descriptor, a `CarDef` built in its own file in
-`crates/m7-app/src/cars/` (`scheggia.rs`, `camoscio.rs`, `city_car.rs`,
+`crates/m7-app/src/cars/` (`scheggia.rs`, `camoscio.rs`, `piera.rs`,
 `cup_hatchback.rs`, `saloon.rs`, `bus.rs`), with its part of the self-test in its own folder
 (`cars/<name>/selftest.rs`; a new car's cabin goes there too, `cars/<name>/cabin.rs`, as
 la Paciosa's and the bus's), and listed in the table in `cars/mod.rs`. It holds what the
@@ -906,7 +906,7 @@ the paint. La Scheggia has one paint, and there it is told by the colour alone (
 of the green).
 
 La Piera's cabin under the open roof is written in the colours its faces have, without
-the daylight the game brightens them with (`city_cabin::sky_lit`): the game adds the
+the daylight the game brightens them with (`piera_cabin::sky_lit`): the game adds the
 daylight when it draws the file. (Files written before had it in their colours, with a
 `paint_1388889`: the red paint brightened until its red is full. Write them again.)
 

@@ -168,7 +168,7 @@ fn setts_load_and_rack_variation() {
         "stone: {} from s {:.0} (turning {:.2} rad in all); asphalt: {} from s {:.0} ({:.2} rad)",
         road.scene.roads[stone.0].name, stone.1, stone.2, road.scene.roads[asphalt.0].name, asphalt.1, asphalt.2
     );
-    for kind in [CarKind::Scheggia, CarKind::CityCar] {
+    for kind in [CarKind::Scheggia, CarKind::Piera] {
         let (on_stone, on_asphalt) = (drive(&t, kind, stone.0, stone.1), drive(&t, kind, asphalt.0, asphalt.1));
         println!(
             "{kind:?} at {KMH} km/h over {STRETCH} m: wheel load sd {:.0} N on setts, {:.0} N on asphalt; rack torque sd {:.2} N m on setts, {:.2} N m on asphalt (speeds {:.1} and {:.1} km/h, off the centre line by at most {:.2} and {:.2} m)",

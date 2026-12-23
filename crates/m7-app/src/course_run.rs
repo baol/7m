@@ -2176,7 +2176,7 @@ mod tests {
             run.phase = Phase::Running;
             run.cones_hit = 1;
             let before = sim.cars[0].car.chassis_pose().translation;
-            sim.change_car_in_place(0, CarKind::CityCar);
+            sim.change_car_in_place(0, CarKind::Piera);
             sim.tick(&Default::default());
             step(&mut r, &mut sim, false);
             let t = sim.cars[0].car.chassis_pose().translation;
@@ -3112,7 +3112,7 @@ mod tests {
         // A new car where it stands: the same.
         r.hud.clear();
         r.hud.push(HudEvent::Finish(Vec::new()));
-        sim.set_car(0, crate::cars::CarKind::CityCar);
+        sim.set_car(0, crate::cars::CarKind::Piera);
         sim.tick(&Default::default());
         step(&mut r, &mut sim, false);
         assert_eq!(r.hud.last(), Some(&HudEvent::Clear), "{:?}", r.hud);

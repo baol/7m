@@ -53,27 +53,27 @@ const KIND_TRY: [(VehicleKind, f64); 6] = [
     (VehicleKind::Saloon, 0.26),
     (VehicleKind::SportSaloon, 0.17),
     (VehicleKind::Hatchback, 0.16),
-    (VehicleKind::CityCar, 0.12),
+    (VehicleKind::Piera, 0.12),
 ];
 
 /// The kinds tried in turn where `kind` was drawn: itself, then shorter ones.
 fn fallbacks(kind: VehicleKind) -> &'static [VehicleKind] {
     match kind {
-        VehicleKind::Van => &[VehicleKind::Van, VehicleKind::CityCar],
+        VehicleKind::Van => &[VehicleKind::Van, VehicleKind::Piera],
         VehicleKind::Saloon => &[
             VehicleKind::Saloon,
             VehicleKind::Hatchback,
-            VehicleKind::CityCar,
+            VehicleKind::Piera,
         ],
         VehicleKind::SportSaloon => &[
             VehicleKind::SportSaloon,
             VehicleKind::Hatchback,
-            VehicleKind::CityCar,
+            VehicleKind::Piera,
         ],
-        VehicleKind::Hatchback => &[VehicleKind::Hatchback, VehicleKind::CityCar],
-        VehicleKind::Camoscio => &[VehicleKind::Camoscio, VehicleKind::CityCar],
+        VehicleKind::Hatchback => &[VehicleKind::Hatchback, VehicleKind::Piera],
+        VehicleKind::Camoscio => &[VehicleKind::Camoscio, VehicleKind::Piera],
         VehicleKind::CupHatchback => &[VehicleKind::CupHatchback],
-        VehicleKind::CityCar => &[VehicleKind::CityCar],
+        VehicleKind::Piera => &[VehicleKind::Piera],
     }
 }
 
@@ -631,9 +631,9 @@ impl<'a> Ctx<'a> {
                 acc += share;
                 u < acc
             })
-            .map_or(VehicleKind::CityCar, |k| k.0);
+            .map_or(VehicleKind::Piera, |k| k.0);
         let n = match kind {
-            VehicleKind::CityCar | VehicleKind::Van => vehicles::CLASSIC_COLOURS,
+            VehicleKind::Piera | VehicleKind::Van => vehicles::CLASSIC_COLOURS,
             _ => PALETTE.len(),
         };
         (kind, ((r() * n as f64) as usize).min(n - 1))
@@ -1499,7 +1499,7 @@ mod tests {
                     assert!(
                         n <= list
                             .iter()
-                            .filter(|p| p.kind == VehicleKind::CityCar)
+                            .filter(|p| p.kind == VehicleKind::Piera)
                             .count(),
                         "{}: more {} than city cars",
                         sc.name,

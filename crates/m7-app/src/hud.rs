@@ -1592,7 +1592,7 @@ mod tests {
             sim.tick(&go);
             assert_eq!(shift_note(&sim.cars[0].car), None);
         }
-        sim.set_car(0, CarKind::CityCar);
+        sim.set_car(0, CarKind::Piera);
         while sim.cars[0].car.telemetry().rpm < 4000.0 {
             sim.tick(&go);
             assert_eq!(

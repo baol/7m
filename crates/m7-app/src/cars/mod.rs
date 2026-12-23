@@ -4,7 +4,7 @@
 //! is drawn.
 //!
 //! Each car is one descriptor (`CarDef`), built in the car's own file (`scheggia`,
-//! `camoscio`, `city_car`, `cup_hatchback`, `saloon`, `bus`, with its part of the self-test in
+//! `camoscio`, `piera`, `cup_hatchback`, `saloon`, `bus`, with its part of the self-test in
 //! its own folder) and listed in `CarKind::def`'s table; the rest of the game asks the descriptor,
 //! never which car it is. `AGENTS.md` ("Adding a car") lists what a new car takes.
 //!
@@ -14,7 +14,7 @@
 //! never read or write it. The cars' options (`options`) are kept in the same file.
 
 pub(crate) mod bus;
-mod city_car;
+mod piera;
 mod cup_hatchback;
 mod camoscio;
 pub mod options;
@@ -31,7 +31,7 @@ use m7_physics::CarParams;
 #[cfg(test)]
 pub use bus::cabin as bus_cabin;
 #[cfg(test)]
-pub use city_car::{paint_by_name, sunroof_by_name};
+pub use piera::{paint_by_name, sunroof_by_name};
 #[cfg(test)]
 pub use cup_hatchback::livery_by_name;
 // The full lock the input shaping is calibrated on, for every car.
@@ -40,9 +40,9 @@ pub use scheggia::keys_base_lock_deg;
 pub use saloon::cabin as saloon_cabin;
 #[cfg(test)]
 pub use test_views::{
-    city_car_colour, city_options_now, city_sunroof_open, cup_options_from_args, cup_options_now,
+    piera_colour, piera_options_now, piera_sunroof_open, cup_options_from_args, cup_options_now,
     load_cup_options_from, load_options_from, options_from_args, save_cup_options_to,
-    save_options_to, set_city_paint, set_city_sunroof, CityOptions, CupOptions,
+    save_options_to, set_piera_paint, set_piera_sunroof, PieraOptions, CupOptions,
 };
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -56,7 +56,7 @@ pub enum CarKind {
     /// The small rear-engined city car of the 1960s (unibody, a transverse leaf in front,
     /// semi-trailing arms behind, an air-cooled twin and a four-speed gearbox without
     /// synchromesh).
-    CityCar,
+    Piera,
     /// The five-door front-drive supermini of about 2000 prepared for club circuit racing
     /// (unibody with a roll cage, struts in front, a twist-beam rear axle, an open
     /// differential, slicks).
@@ -81,7 +81,7 @@ pub const ORIGINAL: CarKind = CarKind::Scheggia;
 static TABLE: [&CarDef; CarKind::ALL.len()] = [
     &scheggia::DEF,
     &camoscio::DEF,
-    &city_car::DEF,
+    &piera::DEF,
     &cup_hatchback::DEF,
     &saloon::DEF,
     &bus::DEF,
@@ -293,7 +293,7 @@ impl CarKind {
     pub const ALL: [CarKind; 6] = [
         CarKind::Scheggia,
         CarKind::Camoscio,
-        CarKind::CityCar,
+        CarKind::Piera,
         CarKind::CupHatchback,
         CarKind::Saloon,
         CarKind::Bus,
@@ -558,16 +558,16 @@ mod tests {
         assert_eq!(CarKind::parse("Camoscio"), Some(CarKind::Camoscio));
         assert_eq!(CarKind::parse("tram"), None);
         assert_eq!(CarKind::Scheggia.next(), CarKind::Camoscio);
-        assert_eq!(CarKind::Camoscio.next(), CarKind::CityCar);
-        assert_eq!(CarKind::CityCar.next(), CarKind::CupHatchback);
+        assert_eq!(CarKind::Camoscio.next(), CarKind::Piera);
+        assert_eq!(CarKind::Piera.next(), CarKind::CupHatchback);
         // (Round the table, the last back to the first.)
         for w in CarKind::ALL.windows(2) {
             assert_eq!(w[0].next(), w[1]);
         }
         assert_eq!(CarKind::ALL[CarKind::ALL.len() - 1].next(), CarKind::Scheggia);
-        assert_eq!(CarKind::parse("piera"), Some(CarKind::CityCar));
-        assert_eq!(CarKind::parse(" La Piera "), Some(CarKind::CityCar));
-        assert_eq!(CarKind::parse("la_piera"), Some(CarKind::CityCar));
+        assert_eq!(CarKind::parse("piera"), Some(CarKind::Piera));
+        assert_eq!(CarKind::parse(" La Piera "), Some(CarKind::Piera));
+        assert_eq!(CarKind::parse("la_piera"), Some(CarKind::Piera));
         assert_eq!(CarKind::default(), CarKind::Scheggia);
     }
 
@@ -575,24 +575,24 @@ mod tests {
     /// car's options (who changes gear, its paint) live in the same file and neither
     /// overwrites the other.
     #[test]
-    fn every_car_and_the_city_cars_options_round_trip() {
+    fn every_car_and_pieras_options_round_trip() {
         let dir = std::env::temp_dir().join(format!("m7-car-options-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let path = dir.join("car.json");
-        assert_eq!(load_options_from(&path), CityOptions::default());
-        assert!(CityOptions::default().shift_assist);
-        let o = CityOptions {
+        assert_eq!(load_options_from(&path), PieraOptions::default());
+        assert!(PieraOptions::default().shift_assist);
+        let o = PieraOptions {
             shift_assist: false,
             paint: paint_by_name("pastel_blue").unwrap(),
             sunroof_open: true,
         };
-        assert!(!CityOptions::default().sunroof_open, "the roof is closed unless opened");
+        assert!(!PieraOptions::default().sunroof_open, "the roof is closed unless opened");
         save_options_to(&path, o).unwrap();
         assert_eq!(load_options_from(&path), o);
         assert!(std::fs::read_to_string(&path).unwrap().contains("\"sunroof\":\"open\""));
         // The roof alone: saved closed and open again, the other options kept.
         for open in [false, true] {
-            let o = CityOptions { sunroof_open: open, ..o };
+            let o = PieraOptions { sunroof_open: open, ..o };
             save_options_to(&path, o).unwrap();
             assert_eq!(load_options_from(&path), o);
         }
@@ -603,29 +603,29 @@ mod tests {
             assert_eq!(load_options_from(&path), o, "{k:?}: the options are kept");
             assert!(std::fs::read_to_string(&path).unwrap().ends_with('\n'));
         }
-        save_options_to(&path, CityOptions::default()).unwrap();
+        save_options_to(&path, PieraOptions::default()).unwrap();
         assert_eq!(load_saved_from(&path), Some(CarKind::ALL[CarKind::ALL.len() - 1]));
-        assert_eq!(load_options_from(&path), CityOptions::default());
+        assert_eq!(load_options_from(&path), PieraOptions::default());
         std::fs::write(&path, "{\"car\": \"piera\", \"piera_paint\": \"tartan\", \"shift_assist\": 3, \"sunroof\": \"ajar\"}").unwrap();
-        assert_eq!(load_options_from(&path), CityOptions::default());
+        assert_eq!(load_options_from(&path), PieraOptions::default());
         // A file from before the roof opened: closed.
         std::fs::write(&path, "{\"car\": \"piera\", \"piera_paint\": \"ivory\", \"shift_assist\": false}").unwrap();
         let old = load_options_from(&path);
         assert_eq!((old.shift_assist, crate::vehicles::PALETTE[old.paint].0, old.sunroof_open), (false, "ivory", false));
         let _ = std::fs::remove_dir_all(&dir);
         let args = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-        assert_eq!(from_args(&args(&["7m", "--car", "piera"]), true), CarKind::CityCar);
+        assert_eq!(from_args(&args(&["7m", "--car", "piera"]), true), CarKind::Piera);
         let o = options_from_args(&args(&["7m", "--paint", "ivory", "--no-shift-assist"]), true);
         assert_eq!((o.shift_assist, crate::vehicles::PALETTE[o.paint].0), (false, "ivory"));
-        assert_eq!(options_from_args(&args(&["7m", "--paint", "tartan"]), true), CityOptions::default());
+        assert_eq!(options_from_args(&args(&["7m", "--paint", "tartan"]), true), PieraOptions::default());
         assert!(!o.sunroof_open);
         assert!(options_from_args(&args(&["7m", "--sunroof", "open"]), true).sunroof_open);
         assert!(!options_from_args(&args(&["7m", "--sunroof", "closed"]), true).sunroof_open);
-        assert_eq!(options_from_args(&args(&["7m", "--sunroof", "ajar"]), true), CityOptions::default());
-        assert_eq!(options_from_args(&args(&["7m", "--sunroof"]), true), CityOptions::default());
+        assert_eq!(options_from_args(&args(&["7m", "--sunroof", "ajar"]), true), PieraOptions::default());
+        assert_eq!(options_from_args(&args(&["7m", "--sunroof"]), true), PieraOptions::default());
         assert_eq!(paint_by_name("metallic_grey"), None, "a later car's colour");
         // The city car: one engine, no 4x4 lever, a gearbox without synchromesh.
-        let c = CarKind::CityCar;
+        let c = CarKind::Piera;
         assert!(c.crash_box() && !c.engine_swap() && !c.has_transfer());
         assert!(!CarKind::Scheggia.crash_box() && !CarKind::Camoscio.crash_box());
         assert!(c.engine("2.0").is_err() && c.engine("0.5").is_ok());
@@ -683,25 +683,25 @@ mod tests {
     /// The sunroof key: the city car's roof opens and closes; on the other cars nothing
     /// happens, whatever the roof's state.
     #[test]
-    fn sunroof_key_only_on_the_city_car() {
+    fn sunroof_key_only_on_piera() {
         let _lock = SUNROOF_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         for start in [false, true] {
-            set_city_sunroof(start);
+            set_piera_sunroof(start);
             for k in CarKind::ALL {
-                if k != CarKind::CityCar {
+                if k != CarKind::Piera {
                     assert!(!toggle_sunroof(k), "{k:?}");
-                    assert_eq!(city_sunroof_open(), start, "{k:?}");
+                    assert_eq!(piera_sunroof_open(), start, "{k:?}");
                 }
             }
-            assert!(toggle_sunroof(CarKind::CityCar));
-            assert_eq!(city_sunroof_open(), !start);
-            assert_eq!(city_options_now(&crate::sim::Sim::new()).sunroof_open, !start);
-            assert!(toggle_sunroof(CarKind::CityCar));
-            assert_eq!(city_sunroof_open(), start);
+            assert!(toggle_sunroof(CarKind::Piera));
+            assert_eq!(piera_sunroof_open(), !start);
+            assert_eq!(piera_options_now(&crate::sim::Sim::new()).sunroof_open, !start);
+            assert!(toggle_sunroof(CarKind::Piera));
+            assert_eq!(piera_sunroof_open(), start);
         }
-        set_city_sunroof(false);
-        let o = city_options_now(&crate::sim::Sim::new());
-        assert_eq!((o.shift_assist, o.paint, o.sunroof_open), (true, city_car_colour(), false));
+        set_piera_sunroof(false);
+        let o = piera_options_now(&crate::sim::Sim::new());
+        assert_eq!((o.shift_assist, o.paint, o.sunroof_open), (true, piera_colour(), false));
         assert_eq!((sunroof_by_name("open"), sunroof_by_name(" closed "), sunroof_by_name("Open")), (Some(true), Some(false), None));
     }
 
@@ -738,9 +738,9 @@ mod tests {
         let h = CarKind::Camoscio.dials();
         assert_eq!((h.tacho_max, h.redline, h.speedo_max, h.gears), (7000.0, 5700.0, 160.0, 5));
         // The city car: four gears, a rev dial to 6000 for an engine out of breath at 5000.
-        let c = CarKind::CityCar.dials();
+        let c = CarKind::Piera.dials();
         assert_eq!((c.tacho_max, c.redline, c.speedo_max, c.gears), (6000.0, 4700.0, 120.0, 4));
-        assert_eq!(CarKind::CityCar.params().engine.limiter_rpm, 5000.0);
+        assert_eq!(CarKind::Piera.params().engine.limiter_rpm, 5000.0);
         for k in CarKind::ALL {
             let d = k.dials();
             let lim = k.params().engine.limiter_rpm as f32;
@@ -900,18 +900,18 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         let path = dir.join("car.json");
         assert_eq!(options::load_from(&path, k), options::defaults(k));
-        let city = CityOptions {
+        let piera = PieraOptions {
             shift_assist: false,
             paint: paint_by_name("ivory").unwrap(),
             sunroof_open: false,
         };
-        save_options_to(&path, city).unwrap();
+        save_options_to(&path, piera).unwrap();
         for (n, (name, _)) in PALETTE.iter().enumerate() {
             options::save_to(&path, k, &[n]).unwrap();
             assert_eq!(options::load_from(&path, k), vec![n], "{name}");
             assert!(std::fs::read_to_string(&path).unwrap().contains(&format!("\"paciosa_paint\":\"{name}\"")));
         }
-        assert_eq!(load_options_from(&path), city, "la Piera's options are kept");
+        assert_eq!(load_options_from(&path), piera, "la Piera's options are kept");
         std::fs::write(&path, "{\"car\": \"paciosa\", \"paciosa_paint\": \"tartan\"}").unwrap();
         assert_eq!(options::load_from(&path, k), options::defaults(k));
         assert_eq!(load_saved_from(&path), Some(k));
@@ -921,7 +921,7 @@ mod tests {
         let a = args(&["7m", "--car", "paciosa", "--paint", "dark-green"]);
         assert_eq!(from_args(&a, true), k);
         assert_eq!(PALETTE[options::from_args(&a, true, k, k)[i]].0, "dark_green");
-        assert_eq!(options_from_args(&a, true), CityOptions::default(), "not la Piera's this run");
+        assert_eq!(options_from_args(&a, true), PieraOptions::default(), "not la Piera's this run");
         // (Driving another car, `--paint` is the city car's, as it was.)
         let a = args(&["7m", "--paint", "ivory"]);
         assert_eq!(options::from_args(&a, true, k, CarKind::Scheggia), options::defaults(k));
@@ -958,7 +958,7 @@ mod tests {
     /// 4x4's lever; the other cars have none, and no button for it.
     #[test]
     fn own_control_by_car() {
-        for k in [CarKind::CityCar, CarKind::Camoscio] {
+        for k in [CarKind::Piera, CarKind::Camoscio] {
             assert!(has_own_control(k), "{k:?}");
         }
         for k in [
@@ -970,7 +970,7 @@ mod tests {
             assert!(!has_own_control(k), "{k:?}");
             assert_eq!(own_control_label(k), None, "{k:?}");
         }
-        assert_eq!(own_control_label(CarKind::CityCar), Some("ROOF"));
+        assert_eq!(own_control_label(CarKind::Piera), Some("ROOF"));
         assert_eq!(own_control_label(CarKind::Camoscio), Some("4x4"));
         // Every car of the table: the label exactly where there is a control.
         for k in CarKind::ALL {
@@ -1021,8 +1021,8 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         let path = dir.join("car.json");
         assert_eq!(load_cup_options_from(&path), CupOptions::default());
-        let city = CityOptions { shift_assist: false, paint: 3, sunroof_open: true };
-        save_options_to(&path, city).unwrap();
+        let piera = PieraOptions { shift_assist: false, paint: 3, sunroof_open: true };
+        save_options_to(&path, piera).unwrap();
         let o = CupOptions {
             tyres: m7_physics::cars::cup_hatchback::TyreSet::Road,
             engine: "1.6f",
@@ -1031,7 +1031,7 @@ mod tests {
         save_cup_options_to(&path, o).unwrap();
         save_to(&path, CarKind::CupHatchback).unwrap();
         assert_eq!(load_cup_options_from(&path), o);
-        assert_eq!(load_options_from(&path), city, "la Piera's options are kept");
+        assert_eq!(load_options_from(&path), piera, "la Piera's options are kept");
         assert_eq!(load_saved_from(&path), Some(CarKind::CupHatchback));
         std::fs::write(&path, "{\"car\": \"peperina\", \"peperina_tyres\": \"wet\", \"peperina_engine\": \"2.0\", \"peperina_livery\": \"tartan\"}").unwrap();
         assert_eq!(load_cup_options_from(&path), CupOptions::default());
@@ -1060,12 +1060,12 @@ mod tests {
         assert_eq!(tyres(&s), Some("road"));
         options::choose(&mut s.cars[0], row(options::Role::Tyres), 0).unwrap();
         assert_eq!(tyres(&s), Some("slick"));
-        s.set_car(0, CarKind::CityCar);
+        s.set_car(0, CarKind::Piera);
         // (The city car as it comes, on its own tyres, rims and engine, none of the cup
         // hatchback's.)
         assert_eq!(
             format!("{:?}", s.cars[0].car.params()),
-            format!("{:?}", CarKind::CityCar.params())
+            format!("{:?}", CarKind::Piera.params())
         );
         assert_eq!(s.cars[0].car.params().engine.id, "0.5");
     }

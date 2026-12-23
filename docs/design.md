@@ -125,10 +125,10 @@ and the lower spring seat from the coil's free length.
   Nm/deg between the axle planes (inside a secondary source's 4500-6000; no primary
   figure was found).
 
-## Vehicle data (la Piera: `crates/m7-physics/src/cars/city_car.rs`)
+## Vehicle data (la Piera: `crates/m7-physics/src/cars/piera.rs`)
 
 A small, rounded, rear-engined two-door la Piera of the 1960s (the 1965-72 version),
-`CarParams::city_car()`. The module header lists every figure with the kind of source it
+`CarParams::piera()`. The module header lists every figure with the kind of source it
 comes from (specification database or encyclopaedia, parts catalogue, sale listing,
 later magazine review, enthusiasts' forum quoting a period road test, workshop figures
 relayed by a reviewer, derived, estimate, assumed); the app cannot select it yet. Few
@@ -191,7 +191,7 @@ figure.
   original); both sets are kept. Pressures 1.2 / 1.6 bar (workshop, relayed). Pressure
   sets the radial rate (proportional), the cornering stiffness (∝ (p / 1.6)^0.4 radial,
   ^0.5 cross-ply; assumed relation of the published order) and rolling resistance
-  (0.016 radial / 0.019 cross-ply at 1.6 bar, ∝ p^-0.4); `city_car::params_with` takes
+  (0.016 radial / 0.019 cross-ply at 1.6 bar, ∝ p^-0.4); `piera::params_with` takes
   other pressures.
 - Aero: Cd 0.46 (estimate: no measurement found for this car; the published 0.38 has
   none behind it; period small cars measured 0.45-0.48) × 1.44 m² (the front view's
@@ -1488,7 +1488,7 @@ front-drive car with the lever out and in (rear final drive in the axle) and la
 Scheggia, and that the propeller shaft's power (its torque times its speed) is positive
 and covers the rear half shafts' power, which a shaft torque of the wrong sense fails.
 
-`tests/city_car.rs` checks la Piera the same way: rest state (mass, distribution,
+`tests/piera.rs` checks la Piera the same way: rest state (mass, distribution,
 corner loads, ride height, clearance, torsional stiffness, CG height, yaw index), the leaf
 stress and rates and the coil rate from their dimensions, ride frequencies, brake
 torques and line pressure, the engine against the published power and torque and its

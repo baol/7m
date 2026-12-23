@@ -800,7 +800,7 @@ mod tests {
         );
         assert_eq!(
             flag_owner("--paint", CarKind::CupHatchback),
-            Some(CarKind::CityCar)
+            Some(CarKind::Piera)
         );
         assert_eq!(
             flag_owner("--livery", CarKind::CupHatchback),
@@ -825,7 +825,7 @@ mod tests {
         let fixed = |c: &[(&str, &'static str)]| -> Vec<(String, Option<&'static str>)> {
             c.iter().map(|&(l, h)| (l.to_string(), Some(h))).collect()
         };
-        let city_tyres =
+        let piera_tyres =
             "fit this set to all four wheels at the present pressures (kept in a saved setup)";
         let cup_tyres = "fit this set to all four wheels at its usual pressures (saved for the next run, kept in a saved setup)";
         let cup_engine = "swap the engine (the engine key does the same; saved for the next run)";
@@ -833,7 +833,7 @@ mod tests {
             (CarKind::Scheggia, vec![]),
             (CarKind::Camoscio, vec![]),
             (
-                CarKind::CityCar,
+                CarKind::Piera,
                 vec![
                     (
                         "Gear changes",
@@ -843,7 +843,7 @@ mod tests {
                             ("by hand", "the lever does only what you do: shift once for neutral, bring the engine to the next gear's speed, shift again (see the manual)"),
                         ]),
                     ),
-                    ("Tyres", false, fixed(&[("125 R 12 radial", city_tyres), ("125-12 cross-ply", city_tyres)])),
+                    ("Tyres", false, fixed(&[("125 R 12 radial", piera_tyres), ("125-12 cross-ply", piera_tyres)])),
                     ("Paint", true, palette(crate::vehicles::CLASSIC_COLOURS, None)),
                     (
                         "Sunroof",
@@ -895,36 +895,36 @@ mod tests {
             crate::tuning::tyres_of(s.cars[0].kind, s.cars[0].car.params()).map(|t| t.key())
         };
 
-        let city = CarKind::CityCar;
+        let piera = CarKind::Piera;
         let mut s = Sim::new();
-        s.set_car(0, city);
+        s.set_car(0, piera);
         assert_eq!(
-            choose(&mut s.cars[0], row(city, Role::ShiftAssist), 1),
+            choose(&mut s.cars[0], row(piera, Role::ShiftAssist), 1),
             Ok(true)
         );
         assert!(!s.cars[0].shift_assist);
-        assert_eq!(current(&s.cars[0], row(city, Role::ShiftAssist)), Some(1));
-        assert_eq!(choose(&mut s.cars[0], row(city, Role::Tyres), 1), Ok(false));
+        assert_eq!(current(&s.cars[0], row(piera, Role::ShiftAssist)), Some(1));
+        assert_eq!(choose(&mut s.cars[0], row(piera, Role::Tyres), 1), Ok(false));
         assert_eq!(tyres(&s), Some("cross-ply"));
-        assert_eq!(current(&s.cars[0], row(city, Role::Tyres)), Some(1));
-        assert!(!s.cars[0].kept.changed(city), "la Piera keeps no parts");
-        let was = paint(city).unwrap();
+        assert_eq!(current(&s.cars[0], row(piera, Role::Tyres)), Some(1));
+        assert!(!s.cars[0].kept.changed(piera), "la Piera keeps no parts");
+        let was = paint(piera).unwrap();
         let other = (was + 1) % crate::vehicles::CLASSIC_COLOURS;
         assert_eq!(
-            choose(&mut s.cars[0], row(city, Role::Paint), other),
+            choose(&mut s.cars[0], row(piera, Role::Paint), other),
             Ok(true)
         );
-        assert_eq!((paint(city), city.paint()), (Some(other), other));
-        set_stored(city, row(city, Role::Paint), was);
-        let open = roof_open(city).unwrap();
+        assert_eq!((paint(piera), piera.paint()), (Some(other), other));
+        set_stored(piera, row(piera, Role::Paint), was);
+        let open = roof_open(piera).unwrap();
         assert_eq!(
-            choose(&mut s.cars[0], row(city, Role::Roof), usize::from(!open)),
+            choose(&mut s.cars[0], row(piera, Role::Roof), usize::from(!open)),
             Ok(true)
         );
-        assert_eq!(roof_open(city), Some(!open));
-        set_stored(city, row(city, Role::Roof), usize::from(open));
+        assert_eq!(roof_open(piera), Some(!open));
+        set_stored(piera, row(piera, Role::Roof), usize::from(open));
         // Past the choices: nothing.
-        assert_eq!(choose(&mut s.cars[0], row(city, Role::Tyres), 2), Ok(false));
+        assert_eq!(choose(&mut s.cars[0], row(piera, Role::Tyres), 2), Ok(false));
         assert_eq!(tyres(&s), Some("cross-ply"));
 
         let cup = CarKind::CupHatchback;
@@ -1003,29 +1003,29 @@ mod tests {
         assert_eq!(next_engine(CarKind::CupHatchback, "1.6f"), "1.6c");
         // (An engine not among them: the first.)
         assert_eq!(next_engine(CarKind::CupHatchback, "1.6r"), "1.6c");
-        assert_eq!(next_engine(CarKind::CityCar, "0.5"), "0.5");
+        assert_eq!(next_engine(CarKind::Piera, "0.5"), "0.5");
     }
 
     /// The city car's options as they stand: who changes gear read from the sim, the tyres
     /// fitted while it is driven (else their default).
     #[test]
-    fn city_options_now_read_the_sim() {
-        let city = CarKind::CityCar;
-        let row = |r: Role| find(city, r).unwrap();
+    fn piera_options_now_read_the_sim() {
+        let piera = CarKind::Piera;
+        let row = |r: Role| find(piera, r).unwrap();
         let mut s = Sim::new();
-        assert_eq!(now(city, &s.cars[0])[row(Role::ShiftAssist)], 0, "assisted");
+        assert_eq!(now(piera, &s.cars[0])[row(Role::ShiftAssist)], 0, "assisted");
         s.cars[0].set_shift_assist(false);
-        assert_eq!(now(city, &s.cars[0])[row(Role::ShiftAssist)], 1, "by hand");
-        s.set_car(0, city);
+        assert_eq!(now(piera, &s.cars[0])[row(Role::ShiftAssist)], 1, "by hand");
+        s.set_car(0, piera);
         assert_eq!(
-            now(city, &s.cars[0])[row(Role::ShiftAssist)],
+            now(piera, &s.cars[0])[row(Role::ShiftAssist)],
             1,
             "kept across cars"
         );
         choose(&mut s.cars[0], row(Role::Tyres), 1).unwrap();
-        assert_eq!(now(city, &s.cars[0])[row(Role::Tyres)], 1);
+        assert_eq!(now(piera, &s.cars[0])[row(Role::Tyres)], 1);
         s.set_car(0, CarKind::Scheggia);
-        assert_eq!(now(city, &s.cars[0])[row(Role::Tyres)], 0);
+        assert_eq!(now(piera, &s.cars[0])[row(Role::Tyres)], 0);
     }
 
     /// `car.json` files as the city car's and the cup hatchback's options wrote them
@@ -1047,12 +1047,12 @@ mod tests {
             "{\"car\":\"piera\",\"piera_paint\":\"ivory\",\"peperina_engine\":\"1.6f\",\"peperina_livery\":\"sea_blue\",\"peperina_tyres\":\"road\",\"shift_assist\":false,\"sunroof\":\"open\"}\n",
         )
         .unwrap();
-        let city = load_from(&path, CarKind::CityCar);
+        let piera = load_from(&path, CarKind::Piera);
         let cup = load_from(&path, CarKind::CupHatchback);
         let at = |k: CarKind, r: Role, v: &Values| v[find(k, r).unwrap()];
-        assert_eq!(at(CarKind::CityCar, Role::ShiftAssist, &city), 1, "by hand");
-        assert_eq!(at(CarKind::CityCar, Role::Paint, &city), palette("ivory"));
-        assert_eq!(at(CarKind::CityCar, Role::Roof, &city), 1, "open");
+        assert_eq!(at(CarKind::Piera, Role::ShiftAssist, &piera), 1, "by hand");
+        assert_eq!(at(CarKind::Piera, Role::Paint, &piera), palette("ivory"));
+        assert_eq!(at(CarKind::Piera, Role::Roof, &piera), 1, "open");
         assert_eq!(
             at(CarKind::CupHatchback, Role::Paint, &cup),
             palette("sea_blue")
@@ -1075,7 +1075,7 @@ mod tests {
             (CupTyres::Road, "1.6f", palette("sea_blue"))
         );
         // Written back, the file is the same document.
-        save_to(&path, CarKind::CityCar, &city).unwrap();
+        save_to(&path, CarKind::Piera, &piera).unwrap();
         save_to(&path, CarKind::CupHatchback, &cup).unwrap();
         let doc: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
         let want: Value = serde_json::from_str("{\"car\":\"piera\",\"piera_paint\":\"ivory\",\"peperina_engine\":\"1.6f\",\"peperina_livery\":\"sea_blue\",\"peperina_tyres\":\"road\",\"shift_assist\":false,\"sunroof\":\"open\"}").unwrap();

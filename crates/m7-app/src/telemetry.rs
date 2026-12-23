@@ -1949,7 +1949,7 @@ mod tests {
             drive::frame(&mut w, &raw);
             w.resource_mut::<SimRes>()
                 .0
-                .change_car_in_place(0, CarKind::CityCar);
+                .change_car_in_place(0, CarKind::Piera);
             drive::frame(&mut w, &raw);
             let rw = w.resource::<Rewind>();
             assert_eq!(rw.starts_after(), Some(Cut::Car), "paused {paused}");

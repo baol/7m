@@ -209,7 +209,7 @@ pub fn drive_on(
     let mut st = (0.0, 1.0);
     let (mut i, mut best, mut since) = (from, from, 0.0);
     let mut last_shift = 0u64;
-    let dog = sim.cars[0].kind == CarKind::CityCar;
+    let dog = sim.cars[0].kind == CarKind::Piera;
     let mut lap = Lap {
         slowest: f64::MAX,
         marks: vec![None; marks.len()],
@@ -378,7 +378,7 @@ pub(crate) const LAPS: [(&str, CarKind, bool, bool); 8] = [
         false,
     ),
     ("scheggia", CarKind::Scheggia, false, false),
-    ("la Piera", CarKind::CityCar, false, false),
+    ("la Piera", CarKind::Piera, false, false),
     ("la Peperina, slicks", CarKind::CupHatchback, false, false),
     (
         "la Peperina, road tyres",

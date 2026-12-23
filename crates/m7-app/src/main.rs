@@ -22,7 +22,7 @@ mod data_file;
 mod challenges;
 mod circuit;
 mod circuit_view;
-mod city_cabin;
+mod piera_cabin;
 mod cli;
 mod cup_cabin;
 mod cones;

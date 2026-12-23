@@ -2123,7 +2123,7 @@ mod tests {
         // in the table that has it).
         let bronze = args(&["--paint", "bronze"]);
         assert_eq!(options::check_args(&bronze, CarKind::Saloon), Ok(()));
-        for other in [CarKind::CityCar, CarKind::Scheggia] {
+        for other in [CarKind::Piera, CarKind::Scheggia] {
             let e = options::check_args(&bronze, other).unwrap_err();
             assert!(
                 e.starts_with("--paint bronze: 'bronze' is not one of la Piera's: pastel-blue")
@@ -2132,7 +2132,7 @@ mod tests {
             );
         }
         assert_eq!(
-            options::check_args(&args(&["--paint", "ivory"]), CarKind::CityCar),
+            options::check_args(&args(&["--paint", "ivory"]), CarKind::Piera),
             Ok(())
         );
     }

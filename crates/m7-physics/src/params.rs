@@ -227,8 +227,8 @@ impl CarParams {
     }
 
     /// The small rear-engined city car of the 1960s, with a 75 kg driver.
-    pub fn city_car() -> CarParams {
-        crate::cars::city_car::params()
+    pub fn piera() -> CarParams {
+        crate::cars::piera::params()
     }
 
     pub fn cup_hatchback() -> CarParams {

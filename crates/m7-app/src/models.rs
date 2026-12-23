@@ -904,7 +904,7 @@ fn upright(at: Transform) -> Transform {
 /// one variant it was made with.
 fn lost(kind: VehicleKind) -> Option<&'static str> {
     match kind {
-        VehicleKind::CityCar => Some("the fabric roof, the nose guard and the cooling slots"),
+        VehicleKind::Piera => Some("the fabric roof, the nose guard and the cooling slots"),
         VehicleKind::Saloon => Some("the vinyl roof"),
         VehicleKind::Hatchback | VehicleKind::Camoscio => {
             Some("the pinstripe, the indicators and the fog lamps")
@@ -1483,8 +1483,8 @@ pub(crate) mod tests {
     /// one it was written with.
     pub(crate) fn variant(kind: VehicleKind, colour: usize) -> Vec<bool> {
         match kind {
-            VehicleKind::CityCar => {
-                let (a, b, c) = vehicles::city_variant(colour);
+            VehicleKind::Piera => {
+                let (a, b, c) = vehicles::piera_variant(colour);
                 vec![a, b, c]
             }
             VehicleKind::Saloon => vec![vehicles::vinyl_roof(kind, colour)],
@@ -2229,7 +2229,7 @@ pub(crate) mod tests {
                     || contract::WHEELS.contains(&n.name.as_str())
                     || contract::attachment(&n.name)
             });
-            let roof = (kind == VehicleKind::CityCar) as usize;
+            let roof = (kind == VehicleKind::Piera) as usize;
             let on_body = (s.nodes.iter()).filter(|n| contract::attachment(&n.name));
             let own = 7 + roof + on_body.count();
             assert!(s.nodes.len() == own && parts > own, "{kind:?}: {parts}");
@@ -2257,7 +2257,7 @@ pub(crate) mod tests {
                     let mut got = got;
                     let (n, more) = (want[1].pos.len(), got.glass.pos.len());
                     let rim = match kind {
-                        VehicleKind::CityCar => 92,
+                        VehicleKind::Piera => 92,
                         VehicleKind::CupHatchback => 12,
                         _ => 0,
                     };
@@ -2540,7 +2540,7 @@ pub(crate) mod tests {
     #[test]
     fn an_open_roof_is_said() {
         let _lock = cars_lock();
-        let kind = VehicleKind::CityCar;
+        let kind = VehicleKind::Piera;
         let line = "no node \"roof_fabric\" in the file";
         assert!(!says(kind, &|_| ()).contains(line));
         let said = says(kind, &|s| s.nodes.retain(|n| n.name != "roof_fabric"));
