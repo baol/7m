@@ -3008,8 +3008,8 @@ mod tests {
     #[test]
     fn driveline_reaction_torques_close() {
         let cases: [(&str, CarParams, bool); 4] = [
-            ("il Camoscio, lever out", CarParams::hatchback_4x4(), false),
-            ("il Camoscio, lever in", CarParams::hatchback_4x4(), true),
+            ("il Camoscio, lever out", CarParams::camoscio(), false),
+            ("il Camoscio, lever in", CarParams::camoscio(), true),
             ("la Scheggia", CarParams::scheggia(), false),
             // Transaxle on the body, engine behind the axle, crank along +X.
             ("la Piera", CarParams::city_car(), false),

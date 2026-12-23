@@ -906,7 +906,7 @@ fn lost(kind: VehicleKind) -> Option<&'static str> {
     match kind {
         VehicleKind::CityCar => Some("the fabric roof, the nose guard and the cooling slots"),
         VehicleKind::Saloon => Some("the vinyl roof"),
-        VehicleKind::Hatchback | VehicleKind::Hatchback4x4 => {
+        VehicleKind::Hatchback | VehicleKind::Camoscio => {
             Some("the pinstripe, the indicators and the fog lamps")
         }
         VehicleKind::CupHatchback => Some("the two tones of the livery"),
@@ -1488,7 +1488,7 @@ pub(crate) mod tests {
                 vec![a, b, c]
             }
             VehicleKind::Saloon => vec![vehicles::vinyl_roof(kind, colour)],
-            VehicleKind::Hatchback | VehicleKind::Hatchback4x4 => {
+            VehicleKind::Hatchback | VehicleKind::Camoscio => {
                 let (a, b, c) = vehicles::hatch_variant(colour);
                 vec![a, b, c]
             }
@@ -2601,7 +2601,7 @@ pub(crate) mod tests {
     #[test]
     fn with_mirror_nodes_all_the_body_is_the_width() {
         for (kind, y) in [
-            (VehicleKind::Hatchback4x4, 1.0),
+            (VehicleKind::Camoscio, 1.0),
             (VehicleKind::CupHatchback, 0.95),
         ] {
             let mut s = parked_scene(kind, 0);

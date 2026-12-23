@@ -511,7 +511,7 @@ fn attachments(vehicle: Option<VehicleKind>, driven: bool) -> Vec<Cut> {
             one("wiper_rear", [-1.70, 0.98, -0.35], [-1.67, 1.24, 0.065]);
             one("tailpipe", [-1.705, 0.185, 0.385], [-1.565, 0.255, 0.455]);
         }
-        Some(VehicleKind::Hatchback4x4) => {
+        Some(VehicleKind::Camoscio) => {
             pair(&mut one, MIRRORS, [0.54, 0.94, 0.615], [0.62, 1.05, 0.815]);
             pair(&mut one, WIPERS, [0.66, 0.965, 0.04], [0.71, 1.02, 0.57]);
             one("wiper_rear", [-1.62, 1.07, 0.005], [-1.435, 1.255, 0.315]);
@@ -1396,7 +1396,7 @@ mod tests {
             ),
             (VehicleKind::SportSaloon, ""),
             (
-                VehicleKind::Hatchback4x4,
+                VehicleKind::Camoscio,
                 "mirror_l 14, mirror_r 14, wiper_l 2, wiper_r 2, wiper_rear 2, tailpipe 8",
             ),
             (
@@ -1413,7 +1413,7 @@ mod tests {
         for (kind, want) in [
             (CarKind::Scheggia, "hoop 40"),
             (
-                CarKind::Hatchback4x4,
+                CarKind::Camoscio,
                 "mirror_l 14, mirror_r 14, wiper_l 2, wiper_r 2, wiper_rear 2, tailpipe 8",
             ),
             (CarKind::CityCar, "mirror_l 12, wiper_l 2, wiper_r 2"),
@@ -1581,7 +1581,7 @@ mod tests {
             .unwrap_or_else(|e| e.into_inner());
         for (kind, paint, engine, tyres) in [
             (CarKind::Scheggia, None, "", None),
-            (CarKind::Hatchback4x4, None, "", None),
+            (CarKind::Camoscio, None, "", None),
             (CarKind::CityCar, Some("red"), "", None),
             (CarKind::CupHatchback, Some("red"), "1.6c", Some("slick")),
             (CarKind::Saloon, Some("mustard"), "", None),

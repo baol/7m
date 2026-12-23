@@ -522,7 +522,7 @@ fn sound_lab() {
          cornering): speed m/s, slide m/s, ground dBFS, tyres dBFS"
     );
     for (car, kind) in [
-        ("camoscio", CarKind::Hatchback4x4),
+        ("camoscio", CarKind::Camoscio),
         ("scheggia", CarKind::Scheggia),
     ] {
         for (name, ground, feel) in surfaces() {
@@ -798,7 +798,7 @@ fn tagged(
 /// lot ground and sounds (no override).
 fn yard_spot() -> (Lab, Vec<(f64, String)>, String) {
     let mut sim = crate::sim::Sim::new();
-    sim.set_car(0, CarKind::Hatchback4x4);
+    sim.set_car(0, CarKind::Camoscio);
     let mut lab = Lab::new();
     warm(&mut lab, &sim);
     let p = [-113.2, -117.1];
@@ -901,7 +901,7 @@ fn tagged_clips() {
         rows.push(row);
     };
     for (car, kind) in [
-        ("4x4", CarKind::Hatchback4x4),
+        ("4x4", CarKind::Camoscio),
         ("scheggia", CarKind::Scheggia),
     ] {
         for (name, g) in &grounds {
@@ -917,7 +917,7 @@ fn tagged_clips() {
             }
             // The hatchback 4x4 with its rear drive engaged on sand and mud (front drive
             // alone cannot hold 15 km/h in the dry sand: it digs in).
-            let four = kind == CarKind::Hatchback4x4 && matches!(*name, "dry-sand" | "mud");
+            let four = kind == CarKind::Camoscio && matches!(*name, "dry-sand" | "mud");
             let carname = if four { "4x4-lever-in" } else { car };
             for (tag, mv) in moves {
                 let file = format!("{carname}_{name}_{tag}.wav");
@@ -1010,13 +1010,13 @@ fn sound_diagnose() {
     let (lab, _, g) = yard_spot();
     show(&format!("yard spot ({g})"), &lab);
     for (n, kind, four, mv) in [
-        ("dry-sand", CarKind::Hatchback4x4, true, Move::Steady(5.0)),
-        ("dry-sand", CarKind::Hatchback4x4, true, Move::Steady(15.0)),
-        ("dry-sand", CarKind::Hatchback4x4, true, Move::Steady(30.0)),
-        ("grass", CarKind::Hatchback4x4, false, Move::Steady(30.0)),
-        ("gravel", CarKind::Hatchback4x4, false, Move::Steady(30.0)),
-        ("mud", CarKind::Hatchback4x4, true, Move::Steady(30.0)),
-        ("gravel", CarKind::Hatchback4x4, false, Move::Steady(5.0)),
+        ("dry-sand", CarKind::Camoscio, true, Move::Steady(5.0)),
+        ("dry-sand", CarKind::Camoscio, true, Move::Steady(15.0)),
+        ("dry-sand", CarKind::Camoscio, true, Move::Steady(30.0)),
+        ("grass", CarKind::Camoscio, false, Move::Steady(30.0)),
+        ("gravel", CarKind::Camoscio, false, Move::Steady(30.0)),
+        ("mud", CarKind::Camoscio, true, Move::Steady(30.0)),
+        ("gravel", CarKind::Camoscio, false, Move::Steady(5.0)),
     ] {
         let (lab, _) = tagged(kind, four, by(n), by(n), None, mv);
         let k = match mv {
@@ -1099,7 +1099,7 @@ fn ground_vs_engine() {
         let four = matches!(n, "dry-sand" | "mud");
         for kmh in [5.0, 30.0, 50.0, 60.0] {
             let (lab, _) = tagged(
-                CarKind::Hatchback4x4,
+                CarKind::Camoscio,
                 four,
                 by(n),
                 by(n),

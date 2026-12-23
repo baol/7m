@@ -70,7 +70,7 @@ pub(super) fn cases(sim: &mut Sim, ck: &mut Checker, kind: crate::cars::CarKind)
     // Slalom as a driver would take it: along a smooth weave through the gates at a speed
     // with margin under the grip of the M+S tyres, then straight on past the platform.
     let slalom: Vec<[f64; 2]> = sim.layout.cones[..sim.layout.slalom_cones].to_vec();
-    let path = HatchSlalom::new(&slalom);
+    let path = CamoscioSlalom::new(&slalom);
     sim.teleport(0, [path.x0 - 25.0, 0.0], 0.0);
     run_for(sim, &mut hk, "hatch slalom", 0.3, |_| RawInput::default());
     let (mut time, mut lat, mut off, mut z_after) = (0.0, 0.0f64, 0.0f64, 0.0f64);
@@ -106,7 +106,7 @@ pub(super) fn cases(sim: &mut Sim, ck: &mut Checker, kind: crate::cars::CarKind)
         "  il Camoscio slalom: {} cones 10 m apart at {:.0} km/h in {:.1} s, peak lateral {lat:.2} g, \
          off the line by up to {off:.2} m, {:.2} m off the centre line after the last cone, cones touched {hits}",
         slalom.len(),
-        HatchSlalom::SPEED * 3.6,
+        CamoscioSlalom::SPEED * 3.6,
         time,
         z_after
     );

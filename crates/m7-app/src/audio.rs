@@ -1545,7 +1545,7 @@ mod tests {
         use crate::cars::CarKind;
         let order = |k: CarKind| firing_order(k.params().engine.firing_deg);
         assert_eq!(order(CarKind::Scheggia), 2.0);
-        assert_eq!(order(CarKind::Hatchback4x4), 2.0);
+        assert_eq!(order(CarKind::Camoscio), 2.0);
         assert_eq!(order(CarKind::CityCar), 1.0);
         assert_eq!(CarKind::CityCar.params().engine.cylinders, 2);
         assert_eq!(firing_order(&[0.0]), 0.5);
@@ -1554,7 +1554,7 @@ mod tests {
         // The pulse is the twin's alone.
         assert!(CarKind::CityCar.voice().pulse > 0.0);
         assert_eq!(CarKind::Scheggia.voice().pulse, 0.0);
-        assert_eq!(CarKind::Hatchback4x4.voice().pulse, 0.0);
+        assert_eq!(CarKind::Camoscio.voice().pulse, 0.0);
         // The synthesised note repeats once per firing: at 3000 rpm the twin's period is
         // 1/50 s (882 samples), the four's 1/100 s.
         for (kind, period) in [(CarKind::CityCar, 882usize), (CarKind::Scheggia, 441)] {
@@ -1857,7 +1857,7 @@ mod tests {
             "asphalt", "gravel", "loam", "wet-sand", "dry-sand", "clay", "mud-pit", "deep-mud",
         ] {
             let mut sim = crate::sim::Sim::new();
-            sim.set_car(0, crate::cars::CarKind::Hatchback4x4);
+            sim.set_car(0, crate::cars::CarKind::Camoscio);
             let (p, yaw) = area.start(key).unwrap();
             sim.teleport(0, p, yaw);
             sim.ticks = 0;

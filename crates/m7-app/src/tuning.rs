@@ -959,7 +959,7 @@ mod tests {
             for_car(k, &k.params()).map(|(_, t)| t.name).collect()
         };
         assert_eq!(names(CarKind::Scheggia).len(), registry().len(), "la Scheggia has them all");
-        let h = names(CarKind::Hatchback4x4);
+        let h = names(CarKind::Camoscio);
         for n in ["lsd.preload", "lsd.ramp_drive", "lsd.ramp_coast", "front.caster_adjust_deg", "rear.spring_rate"] {
             assert!(!h.contains(&n), "{n} listed on il Camoscio");
         }
@@ -1012,18 +1012,18 @@ mod tests {
                 "rear.beam_bar_mm"
             ]
         );
-        assert!(own(CarKind::Scheggia).is_empty() && own(CarKind::Hatchback4x4).is_empty());
+        assert!(own(CarKind::Scheggia).is_empty() && own(CarKind::Camoscio).is_empty());
         // (The cars added since pin their own in their own tests.)
         let later: usize = CarKind::ALL.iter().skip(4).map(|&k| own(k).len()).sum();
         assert_eq!(all().len(), registry().len() + 2 + 3 + later);
         // How many each car lists (the drawer's rows).
         let count = |k: CarKind| for_car(k, &k.params()).count();
         assert_eq!(
-            [CarKind::Scheggia, CarKind::Hatchback4x4, CarKind::CityCar, CarKind::CupHatchback]
+            [CarKind::Scheggia, CarKind::Camoscio, CarKind::CityCar, CarKind::CupHatchback]
                 .map(|k| (k, count(k))),
             [
                 (CarKind::Scheggia, 109),
-                (CarKind::Hatchback4x4, 104),
+                (CarKind::Camoscio, 104),
                 (CarKind::CityCar, 101),
                 (CarKind::CupHatchback, 106)
             ]
@@ -1034,7 +1034,7 @@ mod tests {
         for n in extra {
             assert!(listed.contains(&n), "{n} missing on la Piera");
             let t = find_on(CarKind::CityCar, &city, n).unwrap();
-            for other in [CarKind::Scheggia, CarKind::Hatchback4x4] {
+            for other in [CarKind::Scheggia, CarKind::Camoscio] {
                 let p = other.params();
                 assert!(!for_car(other, &p).any(|(_, x)| std::ptr::eq(x, t)), "{n} listed on {other:?}");
                 // (And it cannot be reached there to be written.)
@@ -1192,7 +1192,7 @@ mod tests {
             assert!(names.iter().any(|n| n.contains(part)), "nothing with {part}: {names:?}");
         }
         assert!(!names.contains(&"tyre.front.radial_stiffness"));
-        for k in [CarKind::Scheggia, CarKind::Hatchback4x4, CarKind::CityCar] {
+        for k in [CarKind::Scheggia, CarKind::Camoscio, CarKind::CityCar] {
             let p = k.params();
             let names: Vec<&str> = for_car(k, &p).map(|(_, t)| t.name).collect();
             assert!(!names.contains(&"rear.beam_bar_mm"), "{k:?}");

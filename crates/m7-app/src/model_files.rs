@@ -19,7 +19,7 @@ macro_rules! file {
 pub fn car(kind: CarKind) -> &'static [u8] {
     match kind {
         CarKind::Scheggia => file!("cars/scheggia.glb"),
-        CarKind::Hatchback4x4 => file!("cars/camoscio.glb"),
+        CarKind::Camoscio => file!("cars/camoscio.glb"),
         CarKind::CityCar => file!("cars/piera.glb"),
         CarKind::CupHatchback => file!("cars/peperina.glb"),
         CarKind::Saloon => file!("cars/paciosa.glb"),
@@ -35,7 +35,7 @@ pub fn parked(kind: VehicleKind) -> &'static [u8] {
         VehicleKind::Saloon => file!("parked/paciosa.glb"),
         VehicleKind::Hatchback => file!("parked/codamozza.glb"),
         VehicleKind::SportSaloon => file!("parked/lepre.glb"),
-        VehicleKind::Hatchback4x4 => file!("parked/camoscio.glb"),
+        VehicleKind::Camoscio => file!("parked/camoscio.glb"),
         VehicleKind::CupHatchback => file!("parked/peperina.glb"),
     }
 }

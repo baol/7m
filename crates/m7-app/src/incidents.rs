@@ -475,18 +475,18 @@ mod tests {
                 SceneId::TusaCefalu,
                 Some((1, 1234.5, -2.25)),
                 0.0,
-                CarKind::Hatchback4x4
+                CarKind::Camoscio
             )
         );
         text += &format!(
             "{},{}\n",
             old_row(1.02, 79.0, -3.0),
-            fields([10.5, 2.5, -4.0], SceneId::TusaCefalu, None, 51234.0, CarKind::Hatchback4x4)
+            fields([10.5, 2.5, -4.0], SceneId::TusaCefalu, None, 51234.0, CarKind::Camoscio)
         );
         assert_eq!(scene_of(&text), Some(SceneId::TusaCefalu));
         let rec = parse(&text).unwrap();
         assert_eq!(rec.scene, Some(SceneId::TusaCefalu));
-        assert_eq!(rec.car, CarKind::Hatchback4x4);
+        assert_eq!(rec.car, CarKind::Camoscio);
         assert!(rec.contact);
         assert_eq!(rec.rows.len(), 2);
         let r = &rec.rows[0];
@@ -505,7 +505,7 @@ mod tests {
         assert_eq!(parse(&no_car).unwrap().car, CarKind::Scheggia);
         // The off-road check looks half the recorded car's track either side.
         assert!((half_track(CarKind::Scheggia) - 0.67).abs() < 0.03);
-        assert!((half_track(CarKind::Hatchback4x4) - 0.628).abs() < 0.01);
+        assert!((half_track(CarKind::Camoscio) - 0.628).abs() < 0.01);
 
         // An older recording: no position, no scene; a clear error, and replay still reads
         // its first columns.

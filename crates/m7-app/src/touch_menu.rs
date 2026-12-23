@@ -1194,13 +1194,13 @@ mod tests {
 
     #[test]
     fn four_by_four_only_on_the_4x4() {
-        assert!(menu_items(CarKind::Hatchback4x4, |_| true, false).contains(&MenuItem::FourByFour));
+        assert!(menu_items(CarKind::Camoscio, |_| true, false).contains(&MenuItem::FourByFour));
         assert!(!menu_items(CarKind::Scheggia, |_| true, false).contains(&MenuItem::FourByFour));
     }
 
     #[test]
     fn items_in_order() {
-        let items = menu_items(CarKind::Hatchback4x4, |_| true, false);
+        let items = menu_items(CarKind::Camoscio, |_| true, false);
         let mut want: Vec<MenuItem> = CarKind::ALL.into_iter().map(MenuItem::Car).collect();
         want.extend(SceneId::ALL.into_iter().map(MenuItem::Scene));
         want.extend([
@@ -1442,7 +1442,7 @@ mod tests {
         assert_eq!(labels.len(), 12);
         assert!(labels.contains(&(l.roof.unwrap(), "roof open / close")));
         // The hatchback 4x4's ROOF button is its lever.
-        let lever = help_labels(&l, CarKind::Hatchback4x4);
+        let lever = help_labels(&l, CarKind::Camoscio);
         assert!(lever.contains(&(l.roof.unwrap(), "4x4 lever in / out")));
         // Without its own control, no ROOF label.
         let no_roof = help_labels(
@@ -1587,7 +1587,7 @@ mod tests {
     #[test]
     fn four_by_four_moves_the_lever_and_stays() {
         let mut sim = Sim::new();
-        sim.set_car(0, CarKind::Hatchback4x4);
+        sim.set_car(0, CarKind::Camoscio);
         let was = sim.cars[0].car.transfer_engaged();
         assert_eq!(
             activate(MenuItem::FourByFour, &mut sim, false, None),

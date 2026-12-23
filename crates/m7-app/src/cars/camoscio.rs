@@ -1,5 +1,5 @@
 //! The hatchback 4x4: the small 1980s hatchback with part-time four-wheel drive
-//! (`m7_physics::cars::hatchback_4x4`), drawn from its vehicle model with a plain cabin.
+//! (`m7_physics::cars::camoscio`), drawn from its vehicle model with a plain cabin.
 //! Its 4x4 lever comes from its parameters (`CarKind::has_transfer`).
 
 use super::{Axle, CarCamera, CarDef, CarKind, EngineVoice, LookBack};
@@ -10,12 +10,12 @@ use m7_physics::CarParams;
 mod selftest;
 
 pub static DEF: CarDef = CarDef {
-    kind: CarKind::Hatchback4x4,
+    kind: CarKind::Camoscio,
     key: "camoscio",
     label: "il Camoscio",
-    params: CarParams::hatchback_4x4,
+    params: CarParams::camoscio,
     engines: &[("0.97", "965 cc / 48 CV")],
-    engine: |code| (code == "0.97").then(m7_physics::cars::hatchback_4x4::engine),
+    engine: |code| (code == "0.97").then(m7_physics::cars::camoscio::engine),
     engine_hint: "\"0.97\", 965 cc / 48 CV",
     tyre_sets: None,
     shape: |_| &SHAPE,
@@ -47,8 +47,8 @@ pub static DEF: CarDef = CarDef {
     setups_subdir: Some("camoscio"),
     builtin_setups: &[],
     body: crate::car_view::Body::Vehicle(
-        VehicleKind::Hatchback4x4,
-        &crate::car_view::HATCHBACK_CABIN,
+        VehicleKind::Camoscio,
+        &crate::car_view::CAMOSCIO_CABIN,
     ),
     // Red.
     paint: Some(2),

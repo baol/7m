@@ -1110,12 +1110,12 @@ fn step_cost_against_the_other_cars() {
         t0.elapsed().as_secs_f64() / n as f64 * 1e6
     };
     let road = run(Car::new(CarParams::scheggia()));
-    let hatch = run(Car::new(CarParams::hatchback_4x4()));
+    let camoscio = run(Car::new(CarParams::camoscio()));
     let city = run(car());
     let mut p = CarParams::city_car();
     p.n_flex = 0;
     let rigid = run(Car::new(p));
-    println!("step cost: la Scheggia {road:.1} µs, il Camoscio {hatch:.1} µs, la Piera {city:.1} µs (rigid body {rigid:.1} µs); 1 kHz real time needs < 1000 µs");
+    println!("step cost: la Scheggia {road:.1} µs, il Camoscio {camoscio:.1} µs, la Piera {city:.1} µs (rigid body {rigid:.1} µs); 1 kHz real time needs < 1000 µs");
     assert!(std::env::var_os("M7_PERF_ASSERT").is_none() || city < 200.0);
 }
 

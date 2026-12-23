@@ -1684,7 +1684,7 @@ mod tests {
         assert_eq!(sim.set_start(0, "north-corner").unwrap(), "North Corner");
         let chosen = pose(&sim);
         assert!(near(chosen, (40.0, 30.0, 1.0)), "{chosen:?}");
-        sim.set_car(0, CarKind::Hatchback4x4);
+        sim.set_car(0, CarKind::Camoscio);
         assert!(near(pose(&sim), chosen));
     }
 

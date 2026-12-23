@@ -1402,8 +1402,8 @@ mod tests {
 
     const CARS: [(&str, CarKind, bool); 7] = [
         ("scheggia", CarKind::Scheggia, false),
-        ("il Camoscio, lever out", CarKind::Hatchback4x4, false),
-        ("il Camoscio, lever in", CarKind::Hatchback4x4, true),
+        ("il Camoscio, lever out", CarKind::Camoscio, false),
+        ("il Camoscio, lever in", CarKind::Camoscio, true),
         ("la Piera", CarKind::CityCar, false),
         ("la Peperina", CarKind::CupHatchback, false),
         ("paciosa", CarKind::Saloon, false),
@@ -1672,7 +1672,7 @@ mod tests {
             ),
             ("twister", area.start("twister").unwrap().0, TWIST_Z),
         ] {
-            let mut sim = sim_for(CarKind::Hatchback4x4, true);
+            let mut sim = sim_for(CarKind::Camoscio, true);
             let yaw = if p[0] > WALL_X {
                 0.0
             } else {

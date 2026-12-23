@@ -30,7 +30,7 @@ pub enum VehicleKind {
     /// Small boxy two-door sports saloon.
     SportSaloon,
     /// The hatchback's four-wheel-drive sister, later series: raised, rigid rear axle.
-    Hatchback4x4,
+    Camoscio,
     /// Five-door front-drive supermini of about 2000 prepared for one-make club circuit
     /// racing: lowered on slicks, a bare cabin with a roll cage.
     CupHatchback,
@@ -43,7 +43,7 @@ impl VehicleKind {
         VehicleKind::Saloon,
         VehicleKind::Hatchback,
         VehicleKind::SportSaloon,
-        VehicleKind::Hatchback4x4,
+        VehicleKind::Camoscio,
         VehicleKind::CupHatchback,
     ];
 
@@ -54,7 +54,7 @@ impl VehicleKind {
             VehicleKind::Saloon => "paciosa",
             VehicleKind::Hatchback => "codamozza",
             VehicleKind::SportSaloon => "lepre",
-            VehicleKind::Hatchback4x4 => "camoscio",
+            VehicleKind::Camoscio => "camoscio",
             VehicleKind::CupHatchback => "peperina",
         }
     }
@@ -68,7 +68,7 @@ impl VehicleKind {
             VehicleKind::CityCar => Some(CarKind::CityCar),
             VehicleKind::Van => Some(CarKind::Bus),
             VehicleKind::Saloon => Some(CarKind::Saloon),
-            VehicleKind::Hatchback4x4 => Some(CarKind::Hatchback4x4),
+            VehicleKind::Camoscio => Some(CarKind::Camoscio),
             VehicleKind::CupHatchback => Some(CarKind::CupHatchback),
             VehicleKind::Hatchback | VehicleKind::SportSaloon => None,
         }
@@ -209,7 +209,7 @@ pub fn spec(kind: VehicleKind) -> VehicleSpec {
         ),
         // Wheelbase and tracks from the dimensioned sheet; the ends, the height and the
         // tyres as the later series' four-view drawing gives them at that wheelbase.
-        VehicleKind::Hatchback4x4 => v(
+        VehicleKind::Camoscio => v(
             3.43,
             1.50,
             1.47,
@@ -574,7 +574,7 @@ fn fill(vm: &mut VehicleMesh, kind: VehicleKind, colour: usize) {
         VehicleKind::Saloon => saloon(vm, paint, vinyl_roof(kind, colour)),
         VehicleKind::Hatchback => hatchback(vm, paint, colour),
         VehicleKind::SportSaloon => sport_saloon(vm, paint),
-        VehicleKind::Hatchback4x4 => hatchback_4x4(vm, paint, colour),
+        VehicleKind::Camoscio => camoscio(vm, paint, colour),
         VehicleKind::CupHatchback => cup_hatchback(vm, colour),
     }
 }
@@ -610,7 +610,7 @@ pub(crate) fn size_faults(
     let hi = points().fold(Vec3::NEG_INFINITY, Vec3::max);
     let mut size = hi - lo;
     let mirrors = match kind {
-        VehicleKind::Hatchback4x4 => Some(0.9),
+        VehicleKind::Camoscio => Some(0.9),
         VehicleKind::CupHatchback => Some(0.84),
         _ => None,
     };
@@ -740,7 +740,7 @@ struct ShowSpec {
 }
 
 /// `KIND[,COLOUR]` with KIND `city_car`, `van`, `saloon`, `hatchback`, `sport_saloon`,
-/// `hatchback_4x4` or `cup_hatchback` and COLOUR a palette index or name (a third field,
+/// `camoscio` or `cup_hatchback` and COLOUR a palette index or name (a third field,
 /// `body`, is `install_show`'s).
 pub fn parse_show(spec: &str) -> Result<(VehicleKind, usize), String> {
     let mut it = spec.split(',');
@@ -4050,7 +4050,7 @@ fn wheel_style(kind: VehicleKind, paint: [f32; 4]) -> (f32, [f32; 4]) {
         VehicleKind::Hatchback => (0.165, [0.80, 0.80, 0.78, 1.0]),
         VehicleKind::SportSaloon => (0.17, [0.82, 0.82, 0.80, 1.0]),
         // Small plain steel wheels in tall off-road tyres.
-        VehicleKind::Hatchback4x4 => (0.150, [0.66, 0.67, 0.68, 1.0]),
+        VehicleKind::Camoscio => (0.150, [0.66, 0.67, 0.68, 1.0]),
         // White 13-inch racing wheels (the rim's lip).
         VehicleKind::CupHatchback => (0.195, CUP_WHITE),
     }
@@ -4097,7 +4097,7 @@ fn wheel_part_faces(kind: VehicleKind, paint: [f32; 4], side: f32, inner: bool) 
     let sp = spec(kind);
     let (r_rim, rim) = wheel_style(kind, paint);
     let mut b = MeshBuilder::new();
-    if kind == VehicleKind::Hatchback4x4 {
+    if kind == VehicleKind::Camoscio {
         block_tyre(
             &mut b,
             side,
@@ -4116,7 +4116,7 @@ fn wheel_part_faces(kind: VehicleKind, paint: [f32; 4], side: f32, inner: bool) 
     }
     let hub = match kind {
         VehicleKind::CityCar => (0.40, 0.014),
-        VehicleKind::Hatchback4x4 => (0.36, 0.02),
+        VehicleKind::Camoscio => (0.36, 0.02),
         _ => (0.62, 0.025),
     };
     wheel(
@@ -5281,12 +5281,12 @@ fn side_moulding(
 }
 
 /// The hatchback 4x4's wheel-arch radius [m].
-const HATCH_4X4_ARCH: f32 = 0.36;
+const CAMOSCIO_ARCH: f32 = 0.36;
 
 /// The hatchback 4x4's key sections, front to back.
-fn hatch_4x4_keys() -> Vec<Sec> {
-    let [xf, xr] = spec(VehicleKind::Hatchback4x4).axle_x();
-    let ra = HATCH_4X4_ARCH;
+fn camoscio_keys() -> Vec<Sec> {
+    let [xf, xr] = spec(VehicleKind::Camoscio).axle_x();
+    let ra = CAMOSCIO_ARCH;
     // (x, underside, [crease, window sill, top], [half width at the crease, the sill and
     // the roof edge], how much wider the foot of the side is than the crease, roof edge
     // radius, crown)
@@ -5329,33 +5329,33 @@ fn hatch_4x4_keys() -> Vec<Sec> {
 
 /// The hatchback 4x4's extra section stations: the window edges in front of and behind
 /// the B pillar's panel (the door glass's front edge, the rear side window's front edge).
-const HATCH_4X4_WINDOW_EDGES: [f32; 2] = [0.60, -0.494];
+const CAMOSCIO_WINDOW_EDGES: [f32; 2] = [0.60, -0.494];
 
 /// The hatchback 4x4's body as lofted: its key sections and the arch cut-outs.
-fn hatch_4x4_body() -> Body {
-    let sp = spec(VehicleKind::Hatchback4x4);
+fn camoscio_body() -> Body {
+    let sp = spec(VehicleKind::Camoscio);
     let ([xf, xr], rw) = (sp.axle_x(), sp.axle_height());
     Body {
-        keys: hatch_4x4_keys(),
-        arches: vec![(xf, HATCH_4X4_ARCH, rw), (xr, HATCH_4X4_ARCH, rw)],
+        keys: camoscio_keys(),
+        arches: vec![(xf, CAMOSCIO_ARCH, rw), (xr, CAMOSCIO_ARCH, rw)],
     }
 }
 
 /// Where the hatchback 4x4's screen meets the bonnet (model frame x) [m]: a key section.
-pub fn hatch_4x4_screen_foot() -> f32 {
-    spec(VehicleKind::Hatchback4x4).axle_x()[0] - HATCH_4X4_ARCH
+pub fn camoscio_screen_foot() -> f32 {
+    spec(VehicleKind::Camoscio).axle_x()[0] - CAMOSCIO_ARCH
 }
 
 /// The hatchback 4x4's section stations (model frame x), front to back: where
-/// `hatch_4x4_ring` may be asked.
-pub fn hatch_4x4_stations() -> Vec<f32> {
-    let secs = hatch_4x4_body().sections(&HATCH_4X4_WINDOW_EDGES);
+/// `camoscio_ring` may be asked.
+pub fn camoscio_stations() -> Vec<f32> {
+    let secs = camoscio_body().sections(&CAMOSCIO_WINDOW_EDGES);
     secs.iter().map(|s| s.x).collect()
 }
 
 /// The hatchback 4x4's glass along the car (model frame x, front edge then rear edge): the
 /// rear side window and the tailgate's window.
-pub const HATCH_4X4_REAR_GLASS: [(f32, f32); 2] = [(-0.494, -1.235), (-1.235, -1.615)];
+pub const CAMOSCIO_REAR_GLASS: [(f32, f32); 2] = [(-0.494, -1.235), (-1.235, -1.615)];
 
 /// The hatchback 4x4's shell section at the station `x` (model frame): the ring of points
 /// from the right side's underside (+Z) up round the crown (index 8) and down the left,
@@ -5364,9 +5364,9 @@ pub const HATCH_4X4_REAR_GLASS: [(f32, f32); 2] = [(-0.494, -1.235), (-1.235, -1
 /// not lie on those (the heights' clamps kink across a span, as near x 0.66 between the
 /// screen's foot and the door glass's edge). So `x` must be one of the loft's stations
 /// (key sections, window edges, arch samples); anything else panics.
-pub fn hatch_4x4_ring(x: f32) -> Vec<Vec3> {
-    let body = hatch_4x4_body();
-    let secs = body.sections(&HATCH_4X4_WINDOW_EDGES);
+pub fn camoscio_ring(x: f32) -> Vec<Vec3> {
+    let body = camoscio_body();
+    let secs = body.sections(&CAMOSCIO_WINDOW_EDGES);
     let Some(s) = secs.iter().find(|s| (s.x - x).abs() < 1e-5) else {
         panic!("x {x} is not one of il Camoscio's section stations");
     };
@@ -5386,13 +5386,13 @@ pub fn hatch_4x4_ring(x: f32) -> Vec<Vec3> {
 /// corner indicators); mud flaps behind every wheel; under the tail the rigid axle with
 /// its offset differential, leaf springs, the propeller shaft and a cross silencer.
 /// Lamp variants by colour index as the hatchback's (`hatch_variant`).
-fn hatchback_4x4(vm: &mut VehicleMesh, paint: [f32; 4], colour: usize) {
+fn camoscio(vm: &mut VehicleMesh, paint: [f32; 4], colour: usize) {
     let (_, amber, fogs) = hatch_variant(colour);
-    let kind = VehicleKind::Hatchback4x4;
+    let kind = VehicleKind::Camoscio;
     let sp = spec(kind);
     let ([xf, xr], rw) = (sp.axle_x(), sp.axle_height());
-    let ra = HATCH_4X4_ARCH;
-    let body = hatch_4x4_body();
+    let ra = CAMOSCIO_ARCH;
+    let body = camoscio_body();
     // (the same shell without the arch cut-outs: the surface the mouldings lie on)
     let plain = Body {
         keys: body.keys.clone(),
@@ -5400,12 +5400,12 @@ fn hatchback_4x4(vm: &mut VehicleMesh, paint: [f32; 4], colour: usize) {
     };
     let panels = HatchPanels {
         screen: (xf - ra, 0.225),
-        rear_window: HATCH_4X4_REAR_GLASS[1],
+        rear_window: CAMOSCIO_REAR_GLASS[1],
         tail: None,
-        windows: [(0.60, -0.40), HATCH_4X4_REAR_GLASS[0]],
+        windows: [(0.60, -0.40), CAMOSCIO_REAR_GLASS[0]],
         b_pillar: (-0.40, -0.494),
     };
-    hatch_loft(vm, &body, &panels, &HATCH_4X4_WINDOW_EDGES, paint, MATT_BLACK);
+    hatch_loft(vm, &body, &panels, &CAMOSCIO_WINDOW_EDGES, paint, MATT_BLACK);
 
     let wheels = vm.wheels;
     let b = &mut vm.body;
@@ -5636,9 +5636,9 @@ fn hatchback_4x4(vm: &mut VehicleMesh, paint: [f32; 4], colour: usize) {
         // A driven car's axle moves with its wheels: its own part, centred between them.
         Some(a) => {
             a.colour = DARK;
-            hatch_4x4_axle(a, 0.0, 0.0);
+            camoscio_axle(a, 0.0, 0.0);
         }
-        None => hatch_4x4_axle(b, xr, rw),
+        None => camoscio_axle(b, xr, rw),
     }
     if vm.axle.is_some() {
         // Driven: each leaf in two halves from its eye and its shackle to its seat on the
@@ -5677,7 +5677,7 @@ fn hatchback_4x4(vm: &mut VehicleMesh, paint: [f32; 4], colour: usize) {
 
 /// The hatchback 4x4's rigid rear axle: the beam between the hubs and the differential
 /// (offset to the left), centred at (`x`, `y`) on the centreline.
-fn hatch_4x4_axle(b: &mut MeshBuilder, x: f32, y: f32) {
+fn camoscio_axle(b: &mut MeshBuilder, x: f32, y: f32) {
     b.prism(Vec3::new(x, y, -0.54), Vec3::new(x, y, 0.54), 0.032);
     b.cuboid(
         Vec3::new(x + 0.02, y - 0.01, -0.09),
@@ -6678,7 +6678,7 @@ mod tests {
         );
         assert_eq!(
             parse_show("camoscio,red,body").unwrap(),
-            (VehicleKind::Hatchback4x4, 2)
+            (VehicleKind::Camoscio, 2)
         );
         assert_eq!(
             parse_show("peperina,sea_blue").unwrap(),
@@ -6721,7 +6721,7 @@ mod tests {
                 VehicleKind::Saloon => 2.58,
                 VehicleKind::Hatchback => 2.16,
                 VehicleKind::SportSaloon => 2.45,
-                VehicleKind::Hatchback4x4 => 2.17,
+                VehicleKind::Camoscio => 2.17,
                 VehicleKind::CupHatchback => 2.446,
             };
             assert!(
@@ -6749,7 +6749,7 @@ mod tests {
             VehicleKind::Saloon => (2.58, [1.42, 1.42], 0.59, 0.165, [0.76, 0.93], 0.14),
             VehicleKind::Hatchback => (2.16, [1.28, 1.28], 0.55, 0.135, [0.66, 0.57], 0.14),
             VehicleKind::SportSaloon => (2.45, [1.31, 1.31], 0.56, 0.145, [0.62, 0.79], 0.14),
-            VehicleKind::Hatchback4x4 => {
+            VehicleKind::Camoscio => {
                 (2.17, [1.254, 1.258], 0.56, 0.145, [0.64, 0.62], 0.18)
             }
             VehicleKind::CupHatchback => {
@@ -6826,7 +6826,7 @@ mod tests {
                 zhi - zlo
             );
             // (the 4x4's mud flaps hang behind its wheels: not the body's clearance)
-            let flaps = if kind == VehicleKind::Hatchback4x4 { 0.06 } else { 0.0 };
+            let flaps = if kind == VehicleKind::Camoscio { 0.06 } else { 0.0 };
             let r = 0.5 * dia + 0.07 + flaps;
             let low = pts
                 .iter()
@@ -7081,7 +7081,7 @@ mod tests {
     }
 
     /// Measuring tool for any kind (no window): with `VEHICLE_DUMP=<dir>` set, writes the
-    /// triangles of `VEHICLE_KIND` (default `hatchback_4x4`) in palette colour
+    /// triangles of `VEHICLE_KIND` (default `camoscio`) in palette colour
     /// `VEHICLE_COLOUR` (default 2) as raw little-endian f32 (`tris.bin`: 9 position and 4
     /// colour values each, body then glass), the front axle's x (`front_axle_x.txt`) and a
     /// hash of every kind's mesh in every colour (`hashes.txt`: an edit that should leave
@@ -7148,12 +7148,12 @@ mod tests {
     }
 
     /// The hatchback 4x4 is the shape it was before its cockpit took points from its body
-    /// (`hatch_4x4_ring`): every paint's parked mesh and driven body (positions, normals,
+    /// (`camoscio_ring`): every paint's parked mesh and driven body (positions, normals,
     /// colours, body then glass) and the driven car's rear axle hash as they did then, bit
     /// for bit (FNV-1a, as `vehicle_dump` writes them). Recorded from the code at commit
-    /// 8f450b7, before the body's sections moved into `hatch_4x4_keys`.
+    /// 8f450b7, before the body's sections moved into `camoscio_keys`.
     #[test]
-    fn hatchback_4x4_is_unchanged() {
+    fn camoscio_is_unchanged() {
         fn fnv(ms: &[&MeshBuilder]) -> u64 {
             let mut h = 0xcbf29ce484222325u64;
             for m in ms {
@@ -7186,13 +7186,13 @@ mod tests {
             ((1484, 0x3a22e613d99d35ac), (1132, 0x1e3bf0491986b305)),
         ];
         for (colour, (parked, driven)) in was.into_iter().enumerate() {
-            let vm = build(VehicleKind::Hatchback4x4, colour);
+            let vm = build(VehicleKind::Camoscio, colour);
             assert_eq!(
                 (vm.triangles(), fnv(&[&vm.body, &vm.glass])),
                 parked,
                 "colour {colour}"
             );
-            let d = build_driven(VehicleKind::Hatchback4x4, colour);
+            let d = build_driven(VehicleKind::Camoscio, colour);
             assert_eq!(
                 (d.triangles(), fnv(&[&d.body, &d.glass])),
                 driven,

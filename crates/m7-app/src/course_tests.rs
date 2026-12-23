@@ -18,8 +18,8 @@ use m7_physics::nalgebra::{Point3, Vector3};
 
 const CARS: [(&str, CarKind, bool); 7] = [
     ("scheggia", CarKind::Scheggia, false),
-    ("il Camoscio, lever out", CarKind::Hatchback4x4, false),
-    ("il Camoscio, lever in", CarKind::Hatchback4x4, true),
+    ("il Camoscio, lever out", CarKind::Camoscio, false),
+    ("il Camoscio, lever in", CarKind::Camoscio, true),
     ("la Piera", CarKind::CityCar, false),
     ("la Peperina", CarKind::CupHatchback, false),
     ("paciosa", CarKind::Saloon, false),
@@ -333,7 +333,7 @@ fn step_cost_on_the_courses() {
         spots.push((k.into(), p, yaw, None));
     }
     for (name, p, yaw, way) in spots {
-        let mut sim = sim_for(CarKind::Hatchback4x4, true);
+        let mut sim = sim_for(CarKind::Camoscio, true);
         let mut r = runs();
         sim.teleport(0, p, yaw);
         settle(&mut sim);
@@ -375,7 +375,7 @@ fn step_cost_stuck_in_the_mud() {
     let c = Circuit::shared();
     let p = c.geo.ways[1].at(c.geo.bog.c);
     // (The 4x4 with the lever in: the one car that drives all four wheels.)
-    let kind = CarKind::Hatchback4x4;
+    let kind = CarKind::Camoscio;
     let mut sim = sim_for(kind, true);
     sim.teleport(0, p.p, yaw_of(p.t));
     settle(&mut sim);
@@ -654,7 +654,7 @@ fn r_along_the_lap_and_the_trial() {
                 let stops = &stops;
                 let (lap_step, key_step) = (&lap_step, &key_step);
                 sc.spawn(move || {
-                    let mut sim = sim_for(CarKind::Hatchback4x4, true);
+                    let mut sim = sim_for(CarKind::Camoscio, true);
                     stops
                         .iter()
                         .skip(t)
@@ -1663,7 +1663,7 @@ const BEYOND_A_WINDROW: f64 = 35.2;
 #[test]
 fn r_from_the_land_after_a_move_goes_to_the_nearest_line() {
     let c = Circuit::shared();
-    let mut sim = sim_for(CarKind::Hatchback4x4, true);
+    let mut sim = sim_for(CarKind::Camoscio, true);
     let mut r = runs();
     // On the Trial: a tick there records it.
     let trial = &c.routes.iter().find(|x| x.key == "trial").unwrap().pts;
@@ -1703,7 +1703,7 @@ fn r_off_the_track_with_a_run_going() {
     let target = (0..plan.len() / 2)
         .min_by(|&a, &b| d2(plan[a].0, m).total_cmp(&d2(plan[b].0, m)))
         .unwrap();
-    let mut sim = sim_for(CarKind::Hatchback4x4, true);
+    let mut sim = sim_for(CarKind::Camoscio, true);
     let s0 = &c.stations[0];
     sim.teleport(0, s0.start, s0.yaw);
     settle(&mut sim);

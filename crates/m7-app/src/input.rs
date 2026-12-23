@@ -1171,7 +1171,7 @@ mod tests {
             .lock()
             .unwrap_or_else(|e| e.into_inner());
         let was = cars::city_sunroof_open();
-        let mut w = world(sim_with(CarKind::Hatchback4x4));
+        let mut w = world(sim_with(CarKind::Camoscio));
         assert!(!lever(&w));
         press(&mut w, KeyCode::KeyX);
         assert!(lever(&w), "X: the lever in");
@@ -1233,7 +1233,7 @@ mod tests {
         assert_eq!(cars::city_sunroof_open(), !was);
         tap(&mut w);
         assert_eq!(cars::city_sunroof_open(), was);
-        let mut w = world(sim_with(CarKind::Hatchback4x4));
+        let mut w = world(sim_with(CarKind::Camoscio));
         press_pad(&mut w, GamepadButton::DPadLeft);
         assert!(lever(&w), "d-pad left: the lever in");
         tap(&mut w);
@@ -1382,7 +1382,7 @@ mod tests {
     fn d_pad_down_asks_for_the_start() {
         use crate::course_run::{RestartAsk, StartAsk};
         use bevy::prelude::GamepadButton;
-        let mut w = world(sim_with(crate::cars::CarKind::Hatchback4x4));
+        let mut w = world(sim_with(crate::cars::CarKind::Camoscio));
         press_pad(&mut w, GamepadButton::DPadDown);
         assert!(w.resource::<StartAsk>().0);
         assert!(!lever(&w), "the lever unchanged");
@@ -1403,7 +1403,7 @@ mod tests {
         use crate::course_run::StartAsk;
         use crate::wheel::{Binding, Func, Source, WheelState};
         use bevy::prelude::*;
-        let mut w = world(sim_with(crate::cars::CarKind::Hatchback4x4));
+        let mut w = world(sim_with(crate::cars::CarKind::Camoscio));
         let e = Entity::from_raw_u32(7).unwrap();
         let (start, own) = (GamepadButton::Other(65830), GamepadButton::Other(65831));
         {

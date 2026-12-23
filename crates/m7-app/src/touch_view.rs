@@ -797,7 +797,7 @@ mod tests {
         app.world_mut()
             .resource_mut::<crate::SimRes>()
             .0
-            .set_car(0, CarKind::Hatchback4x4);
+            .set_car(0, CarKind::Camoscio);
         app.update();
         assert_eq!(text(&mut app), ["4x4"]);
     }

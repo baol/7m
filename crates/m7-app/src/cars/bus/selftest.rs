@@ -132,7 +132,7 @@ pub(super) fn cases(sim: &mut Sim, ck: &mut Checker, kind: crate::cars::CarKind)
     // Slalom along the smooth weave (a 1.72 m body: 1.55 m off the line at the cones), at
     // a speed that asks about 0.3 g: under the 0.35 g where the tail begins to step out.
     let slalom: Vec<[f64; 2]> = sim.layout.cones[..sim.layout.slalom_cones].to_vec();
-    let path = HatchSlalom::with(&slalom, 1.55, 4.4);
+    let path = CamoscioSlalom::with(&slalom, 1.55, 4.4);
     sim.teleport(0, [path.x0 - 30.0, 0.0], 0.0);
     run_for(sim, &mut hk, "bus slalom", 0.3, |_| RawInput::default());
     let (mut time, mut lat, mut off, mut z_after) = (0.0, 0.0f64, 0.0f64, 0.0f64);

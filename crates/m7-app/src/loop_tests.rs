@@ -367,13 +367,13 @@ pub(crate) fn on_road_tyres(sim: &mut Sim) {
 pub(crate) const LAPS: [(&str, CarKind, bool, bool); 8] = [
     (
         "il Camoscio, lever in",
-        CarKind::Hatchback4x4,
+        CarKind::Camoscio,
         true,
         false,
     ),
     (
         "il Camoscio, lever out",
-        CarKind::Hatchback4x4,
+        CarKind::Camoscio,
         false,
         false,
     ),

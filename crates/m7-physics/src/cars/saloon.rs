@@ -135,7 +135,7 @@ pub fn wheel_centre_rear() -> f64 {
 /// - radial rate from `k_radial`; only that follows the pressure here (cornering stiffness,
 ///   friction and rolling resistance are taken at the placard pressures and do not vary).
 pub fn tyre(pressure: f64) -> TyreParams {
-    let base = crate::cars::hatchback_4x4::road_tyre(k_radial(pressure));
+    let base = crate::cars::camoscio::road_tyre(k_radial(pressure));
     let fz0 = 3000.0;
     let ky2 = 1.7;
     let coef: f64 = 0.20;

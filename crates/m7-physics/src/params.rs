@@ -222,8 +222,8 @@ impl CarParams {
 
     /// The small 1980s three-door hatchback with part-time four-wheel drive, with a 75 kg
     /// driver.
-    pub fn hatchback_4x4() -> CarParams {
-        crate::cars::hatchback_4x4::params()
+    pub fn camoscio() -> CarParams {
+        crate::cars::camoscio::params()
     }
 
     /// The small rear-engined city car of the 1960s, with a 75 kg driver.

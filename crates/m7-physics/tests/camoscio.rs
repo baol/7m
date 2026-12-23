@@ -1,4 +1,4 @@
-//! The hatchback 4x4 (`CarParams::hatchback_4x4`): rest state, engine against the factory
+//! The hatchback 4x4 (`CarParams::camoscio`): rest state, engine against the factory
 //! chart, performance against period figures, handling, suspension kinematics, energy,
 //! the part-time transfer (wind-up, low-grip climb) and step cost. Every test prints its
 //! numbers (`-- --nocapture`); the tolerances are stated at each check.
@@ -7,8 +7,8 @@
 //! km/h, 0-100 km/h 18.1 s. Where no period figure was found, a check is a plausibility
 //! band and says so.
 
-use m7_physics::cars::hatchback_4x4 as h;
-use m7_physics::cars::hatchback_4x4::TyreSet;
+use m7_physics::cars::camoscio as h;
+use m7_physics::cars::camoscio::TyreSet;
 use m7_physics::engine::RPM_TO_RADS;
 use m7_physics::nalgebra::{Point3, UnitQuaternion, Vector3};
 use m7_physics::{Car, CarParams, Controls, Terrain};
@@ -21,7 +21,7 @@ const DT: f64 = 0.001;
 
 /// The car as built (on its fitted M+S tyres).
 fn car() -> Car {
-    Car::new(CarParams::hatchback_4x4())
+    Car::new(CarParams::camoscio())
 }
 
 fn car_on(set: TyreSet) -> Car {
@@ -258,7 +258,7 @@ fn springs_dampers_and_brakes_from_hardware() {
 fn rear_stops_on_the_leaf_line_met_where_the_damper_stops_were() {
     const OLD_DAMPER_BUMP_GAP: f64 = 0.070;
     const OLD_DAMPER_DROOP_GAP: f64 = 0.090;
-    let p = CarParams::hatchback_4x4();
+    let p = CarParams::camoscio();
     let car = Car::new(p.clone());
     let m7_physics::params::Suspension::LeafAxle(la) = &p.rear.suspension else { panic!() };
     let nodes = car.frame_nodes();
@@ -502,7 +502,7 @@ fn slope(pts: &[(f64, f64)]) -> f64 {
 /// yaw rate (Y up) and a path curving to +Z, for both cars.
 #[test]
 fn steer_right_turns_right() {
-    for (name, p) in [("il Camoscio", CarParams::hatchback_4x4()), ("la Scheggia", CarParams::scheggia())] {
+    for (name, p) in [("il Camoscio", CarParams::camoscio()), ("la Scheggia", CarParams::scheggia())] {
         let mut car = Car::new(p);
         car.set_motion(Vector3::new(8.0, 0.0, 0.0), Vector3::zeros());
         let z0 = car.cg_position().z;
@@ -547,7 +547,7 @@ fn steady_state_cornering() {
 /// Undamped natural frequency of the body motion excited by a short force pair (front,
 /// rear) [Hz], from the zero crossings of its free motion over 4 s.
 fn body_frequency(front: f64, rear: f64, pitch: bool) -> f64 {
-    let mut p = CarParams::hatchback_4x4();
+    let mut p = CarParams::camoscio();
     for co in [&mut p.front_coilover, &mut p.rear_coilover] {
         co.bump_damping = 0.0;
         co.rebound_damping = 0.0;
@@ -703,7 +703,7 @@ fn conservative(leaf_friction: f64, strut_mu: f64) -> Car {
 }
 
 fn conservative_with(leaf_friction: f64, strut_mu: f64, n_flex: usize, spin: Vector3<f64>) -> Car {
-    let mut p = CarParams::hatchback_4x4();
+    let mut p = CarParams::camoscio();
     for co in [&mut p.front_coilover, &mut p.rear_coilover] {
         co.bump_damping = 0.0;
         co.rebound_damping = 0.0;
@@ -1023,7 +1023,7 @@ fn step_cost_against_scheggia() {
     let mut c = car();
     c.set_transfer(true);
     let lever_in = run(c);
-    let mut p = CarParams::hatchback_4x4();
+    let mut p = CarParams::camoscio();
     p.n_flex = 0;
     let rigid = run(Car::new(p));
     println!("step cost: la Scheggia {road:.1} µs, il Camoscio {out:.1} µs (lever in {lever_in:.1} µs, rigid body {rigid:.1} µs); 1 kHz real time needs < 1000 µs");

@@ -74,7 +74,7 @@ fn works(kind: CarKind) -> Works {
             triangles: 2116,
             ..plain
         },
-        CarKind::Hatchback4x4 => Works {
+        CarKind::Camoscio => Works {
             triangles: 2134,
             ..plain
         },
@@ -1418,7 +1418,7 @@ mod tests {
                 }],
             });
         };
-        for kind in [CarKind::Hatchback4x4, CarKind::Scheggia] {
+        for kind in [CarKind::Camoscio, CarKind::Scheggia] {
             let mut s = driven_scene(kind);
             let has = |s: &glb::Scene, name: &str| s.nodes.iter().any(|n| n.name == name);
             let needles = ["needle_speed", "needle_revs"];
@@ -1765,7 +1765,7 @@ mod tests {
         };
         for (kind, name, again) in [
             (CarKind::Saloon, "body", true),
-            (CarKind::Hatchback4x4, "cabin", true),
+            (CarKind::Camoscio, "cabin", true),
             (CarKind::Scheggia, "wing_fl", false),
         ] {
             let mut s = driven_scene(kind);

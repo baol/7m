@@ -1555,14 +1555,14 @@ mod tests {
     }
 
     #[test]
-    fn hatchback_tunables_and_setups_per_car() {
+    fn camoscio_tunables_and_setups_per_car() {
         let dir = tmpdir("hatch");
         let mut s = sim();
         // A roadster setup first, in the setups folder itself.
         call(&mut s, &dir, json!({"cmd": "set", "changes": {"lsd.preload": 80.0}}));
         assert_eq!(call(&mut s, &dir, json!({"cmd": "save_setup", "name": "mine"}))["ok"], true);
-        s.set_car(0, CarKind::Hatchback4x4);
-        assert_eq!(s.cars[0].kind, CarKind::Hatchback4x4);
+        s.set_car(0, CarKind::Camoscio);
+        assert_eq!(s.cars[0].kind, CarKind::Camoscio);
         let v = call(&mut s, &dir, json!({"cmd": "list_tunables"}));
         assert_eq!(v["ok"], true, "{v}");
         assert_eq!(v["car"], "camoscio");

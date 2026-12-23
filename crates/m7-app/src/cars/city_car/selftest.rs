@@ -128,7 +128,7 @@ pub(super) fn cases(sim: &mut Sim, ck: &mut Checker, kind: crate::cars::CarKind)
     // Slalom along the smooth weave: narrower than the hatchback's (a 1.32 m car), at a
     // speed that asks about 0.45 g of tyres that give 0.71.
     let slalom: Vec<[f64; 2]> = sim.layout.cones[..sim.layout.slalom_cones].to_vec();
-    let path = HatchSlalom::with(&slalom, 1.25, 6.0);
+    let path = CamoscioSlalom::with(&slalom, 1.25, 6.0);
     sim.teleport(0, [path.x0 - 30.0, 0.0], 0.0);
     run_for(sim, &mut hk, "piera slalom", 0.3, |_| RawInput::default());
     let (mut time, mut lat, mut off, mut z_after, mut camber) = (0.0, 0.0f64, 0.0f64, 0.0f64, [0.0f64; 2]);

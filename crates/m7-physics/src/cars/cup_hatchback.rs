@@ -210,7 +210,7 @@ pub fn slick_k_radial(pressure: f64) -> f64 {
 /// diameter), from the hatchback's derived 145/80 R13 rate). A low-profile slick's stiff
 /// sidewall makes it stiffer than this (not represented; estimate).
 pub fn k_radial(pressure: f64, width: f64, radius: f64) -> f64 {
-    use crate::cars::hatchback_4x4 as h;
+    use crate::cars::camoscio as h;
     let ref_size = 0.145 * 2.0 * h::TYRE_RADIUS;
     h::K_RADIAL_FRONT * pressure / h::PRESSURE_FRONT * (width * 2.0 * radius / ref_size).sqrt()
 }
@@ -269,7 +269,7 @@ impl TyreSet {
 /// - relaxation lengths about 0.55 m lateral and 0.22 m longitudinal; rolling resistance
 ///   0.011 at 2.1 bar (a 2000s economy radial), ∝ p^-0.4.
 pub fn road_tyre(pressure: f64) -> TyreParams {
-    let base = crate::cars::hatchback_4x4::road_tyre(k_radial(pressure, ROAD_WIDTH, ROAD_RADIUS));
+    let base = crate::cars::camoscio::road_tyre(k_radial(pressure, ROAD_WIDTH, ROAD_RADIUS));
     let fz0 = 3500.0;
     let ky2 = 1.7;
     let coef = 0.22 * pressure_factor(pressure, ROAD_PRESSURE_FRONT, 0.4);

@@ -552,7 +552,7 @@ pub(crate) fn crash(
 /// before the first cone and out over the one after the last, then straight
 /// on along the cones' line. Driven by pure pursuit of a point a speed-dependent distance
 /// ahead on it, with the line's own curvature fed forward (the slow steering lags).
-pub(crate) struct HatchSlalom {
+pub(crate) struct CamoscioSlalom {
     /// First and last cone [m along x], half the spacing, the end of the run.
     pub(crate) x0: f64,
     pub(crate) x1: f64,
@@ -565,21 +565,21 @@ pub(crate) struct HatchSlalom {
     pub(crate) speed: f64,
 }
 
-impl HatchSlalom {
+impl CamoscioSlalom {
     /// Offset of the line at the cones [m]: the car's half width and a cone's, and room.
     pub(crate) const AMP: f64 = 1.45;
     /// Speed held through it [m/s] (about 0.55 g on the weave; the tyres give about 0.74).
     pub(crate) const SPEED: f64 = 6.0;
 
-    pub(crate) fn new(cones: &[[f64; 2]]) -> HatchSlalom {
+    pub(crate) fn new(cones: &[[f64; 2]]) -> CamoscioSlalom {
         Self::with(cones, Self::AMP, Self::SPEED)
     }
 
     /// The same weave for another car: its own offset at the cones and speed.
-    pub(crate) fn with(cones: &[[f64; 2]], amp: f64, speed: f64) -> HatchSlalom {
+    pub(crate) fn with(cones: &[[f64; 2]], amp: f64, speed: f64) -> CamoscioSlalom {
         let (x0, x1) = (cones[0][0], cones[cones.len() - 1][0]);
         let half = (x1 - x0) / (cones.len() - 1).max(1) as f64;
-        HatchSlalom {
+        CamoscioSlalom {
             x0,
             x1,
             half,

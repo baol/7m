@@ -14,7 +14,7 @@ const NEVER_REACHED: &[(&str, &str, &str)] = &[
     ("m7-app/cars/bus/selftest.rs", "cases", SELFTEST),
     ("m7-app/cars/city_car/selftest.rs", "cases", SELFTEST),
     ("m7-app/cars/cup_hatchback/selftest.rs", "cases", SELFTEST),
-    ("m7-app/cars/hatchback_4x4/selftest.rs", "cases", SELFTEST),
+    ("m7-app/cars/camoscio/selftest.rs", "cases", SELFTEST),
     ("m7-app/cars/saloon/selftest.rs", "cases", SELFTEST),
     ("m7-app/selftest.rs", "run", SELFTEST),
     ("m7-app/selftest.rs", "scratch_home", SELFTEST),

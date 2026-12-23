@@ -300,8 +300,8 @@ fn scheggia_handbrake_locks_the_rears_only() {
 
 /// The hatchback 4x4 in front drive (the lever out, as it starts): 185 mm drums.
 #[test]
-fn hatchback_4x4_handbrake_locks_the_rears_only() {
-    let p = CarParams::hatchback_4x4();
+fn camoscio_handbrake_locks_the_rears_only() {
+    let p = CarParams::camoscio();
     assert!(
         (p.brakes.handbrake_max - 707.1).abs() < 0.5,
         "{}",
@@ -328,8 +328,8 @@ fn hatchback_4x4_handbrake_locks_the_rears_only() {
 /// four. That is the car's driveline, not a handbrake working on the front brakes
 /// (a part-time 4x4 does this on the road); the handbrake turn is for front drive.
 #[test]
-fn hatchback_4x4_in_four_wheel_drive_the_handbrake_slows_all_four() {
-    let p = CarParams::hatchback_4x4();
+fn camoscio_in_four_wheel_drive_the_handbrake_slows_all_four() {
+    let p = CarParams::camoscio();
     let mut car = Car::new(p.clone());
     car.set_transfer(true);
     run_up(&mut car, 60.0);
@@ -511,7 +511,7 @@ fn bus_handbrake_locks_the_rears_only() {
 #[test]
 fn a_tenth_weaker_linkage_reported() {
     let cars = [
-        ("il Camoscio", CarParams::hatchback_4x4(), 130.0),
+        ("il Camoscio", CarParams::camoscio(), 130.0),
         ("la Piera", CarParams::city_car(), 80.0),
         ("la Peperina (race)", CarParams::cup_hatchback(), 140.0),
         ("la Peperina (road)", cup::road_trim(), 140.0),

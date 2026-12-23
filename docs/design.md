@@ -63,10 +63,10 @@ and a loading platform.
 Every value that a driver would adjust is a tunable (setup drawer, control channel);
 `crates/m7-app/src/tuning.rs` lists them with ranges.
 
-## Vehicle data (il Camoscio: `crates/m7-physics/src/cars/hatchback_4x4.rs`)
+## Vehicle data (il Camoscio: `crates/m7-physics/src/cars/camoscio.rs`)
 
 A small 1980s three-door hatchback with part-time four-wheel drive, `CarParams::
-hatchback_4x4()`. The module header lists every figure with the kind of source it comes
+camoscio()`. The module header lists every figure with the kind of source it comes
 from (owner's data sheet, factory engine chart, catalogue data, a secondary-source summary
 marked unverified, values derived from hardware dimensions, estimate); the app cannot
 select it yet. Where hardware dimensions are known, the rates are computed from them, not
@@ -1462,7 +1462,7 @@ platforms), and whole-car behaviour: settling and weight distribution, 0–100 k
 drivability tests (scripted "pad" and "clumsy" drivers) that require power oversteer to
 be available but progressive and catchable.
 
-`tests/hatchback.rs` checks il Camoscio against its period figures and plausibility
+`tests/camoscio.rs` checks il Camoscio against its period figures and plausibility
 bands and prints the numbers (`-- --nocapture`): rest corner loads, CG, loaded tyre
 radius, ride height and ground clearance; the values derived from hardware (coil and leaf
 rates, the free length the spring seat implies, leaf stress, damping ratios, the strut
@@ -5103,7 +5103,7 @@ does in the bakes for scene pack 6, which a test counts.)
   `vehicles::build_body` gives a kind's body without its wheels (their centres from
   `VehicleSpec::wheel_centres`), for a model that turns its own; `--show-vehicle
   KIND[,COLOUR[,body]]` stands one beside the car in the lot. Il Camoscio
-  (`hatchback_4x4`) shares il Camoscio's loft (`hatch_loft`, `hatch_face_lamps`) and was
+  (`camoscio`) shares il Camoscio's loft (`hatch_loft`, `hatch_face_lamps`) and was
   fitted by measurement to a four-view drawing of the later series (wheelbase and tracks
   from the earlier series' dimension sheet): 2.17 m wheelbase, 1.254 / 1.258 m tracks,
   145/80 R13 tyres, 0.18 m under the body. La Peperina (`cup_hatchback`) is a

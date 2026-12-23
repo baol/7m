@@ -191,7 +191,7 @@ pub(super) fn cases(sim: &mut Sim, ck: &mut Checker, kind: crate::cars::CarKind)
     // Slalom along the smooth weave (a 1.63 m car: 1.5 m off the line at the cones), at
     // a speed that asks about 0.95 g of slicks that give about 1.3.
     let slalom: Vec<[f64; 2]> = sim.layout.cones[..sim.layout.slalom_cones].to_vec();
-    let path = HatchSlalom::with(&slalom, 1.5, 8.0);
+    let path = CamoscioSlalom::with(&slalom, 1.5, 8.0);
     sim.teleport(0, [path.x0 - 30.0, 0.0], 0.0);
     run_for(sim, &mut hk, "peperina slalom", 0.3, |_| RawInput::default());
     let (mut time, mut lat, mut off, mut z_after) = (0.0, 0.0f64, 0.0f64, 0.0f64);

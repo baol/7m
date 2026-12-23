@@ -139,7 +139,7 @@ cargo build --release --target wasm32-unknown-unknown -p m7-app --bin 7m   # the
 
 ## Adding a car
 
-A car is data plus a view. Read `cars/hatchback_4x4.rs` and `cars/city_car.rs` and their
+A car is data plus a view. Read `cars/camoscio.rs` and `cars/city_car.rs` and their
 tests first and follow them.
 
 1. **Physics** (`crates/m7-physics`): a new `cars/<name>.rs` with `CarParams::<name>()`,

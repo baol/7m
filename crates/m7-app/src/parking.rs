@@ -48,7 +48,7 @@ pub(crate) const LAYER_VEHICLE_GLASS: u8 = 16;
 /// city cars, 20 % saloons, 20 % hatchbacks, 10 % sports saloons and 15 % vans.
 const KIND_TRY: [(VehicleKind, f64); 6] = [
     // (a few: about the 6 of 236 the coast road had when they were placed apart)
-    (VehicleKind::Hatchback4x4, 0.05),
+    (VehicleKind::Camoscio, 0.05),
     (VehicleKind::Van, 0.24),
     (VehicleKind::Saloon, 0.26),
     (VehicleKind::SportSaloon, 0.17),
@@ -71,7 +71,7 @@ fn fallbacks(kind: VehicleKind) -> &'static [VehicleKind] {
             VehicleKind::CityCar,
         ],
         VehicleKind::Hatchback => &[VehicleKind::Hatchback, VehicleKind::CityCar],
-        VehicleKind::Hatchback4x4 => &[VehicleKind::Hatchback4x4, VehicleKind::CityCar],
+        VehicleKind::Camoscio => &[VehicleKind::Camoscio, VehicleKind::CityCar],
         VehicleKind::CupHatchback => &[VehicleKind::CupHatchback],
         VehicleKind::CityCar => &[VehicleKind::CityCar],
     }

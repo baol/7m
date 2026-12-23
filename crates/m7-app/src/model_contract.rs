@@ -160,7 +160,7 @@ pub fn driven(kind: CarKind) -> Contract {
     let mut parts = parked_parts();
     parts.extend(match kind {
         CarKind::Scheggia => &["wing_fl", "wing_fr"][..],
-        CarKind::Hatchback4x4 => &["steering_wheel", "axle_rear"],
+        CarKind::Camoscio => &["steering_wheel", "axle_rear"],
         CarKind::CityCar => &[
             "steering_wheel",
             "needle_speed",

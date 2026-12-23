@@ -96,10 +96,10 @@ pub const PRESSURE_REF: f64 = 1.6;
 /// width × outside diameter), the carcass-size dependence of a radial's vertical rate
 /// (estimate). Used for both constructions.
 pub fn k_radial(pressure: f64) -> f64 {
-    let ref_k = crate::cars::hatchback_4x4::K_RADIAL_FRONT;
-    let ref_size = 0.145 * 2.0 * crate::cars::hatchback_4x4::TYRE_RADIUS;
+    let ref_k = crate::cars::camoscio::K_RADIAL_FRONT;
+    let ref_size = 0.145 * 2.0 * crate::cars::camoscio::TYRE_RADIUS;
     let size = TYRE_WIDTH * 2.0 * TYRE_RADIUS;
-    ref_k * pressure / crate::cars::hatchback_4x4::PRESSURE_FRONT * (size / ref_size).sqrt()
+    ref_k * pressure / crate::cars::camoscio::PRESSURE_FRONT * (size / ref_size).sqrt()
 }
 
 /// Young's and shear modulus of spring steel [Pa].
@@ -613,7 +613,7 @@ pub fn rolling_resistance_at(f_ref: f64, pressure: f64) -> f64 {
 ///   0.015-0.018), varying with pressure (`rolling_resistance_at`);
 /// - radial rate `k_radial(pressure)`.
 pub fn radial_tyre(pressure: f64) -> TyreParams {
-    let base = crate::cars::hatchback_4x4::road_tyre(k_radial(pressure));
+    let base = crate::cars::camoscio::road_tyre(k_radial(pressure));
     let fz0 = 2650.0;
     let ky2 = 1.7;
     let coef = 0.17 * cornering_pressure_factor(pressure, 0.4);

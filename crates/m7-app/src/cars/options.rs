@@ -831,7 +831,7 @@ mod tests {
         let cup_engine = "swap the engine (the engine key does the same; saved for the next run)";
         let want: Vec<(CarKind, Vec<(&str, bool, Vec<(String, Option<&'static str>)>)>)> = vec![
             (CarKind::Scheggia, vec![]),
-            (CarKind::Hatchback4x4, vec![]),
+            (CarKind::Camoscio, vec![]),
             (
                 CarKind::CityCar,
                 vec![

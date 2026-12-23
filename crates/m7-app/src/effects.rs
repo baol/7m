@@ -814,7 +814,7 @@ mod tests {
             ("sand-20", Feel::Sand),
         ] {
             let mut sim = crate::sim::Sim::new();
-            sim.set_car(0, crate::cars::CarKind::Hatchback4x4);
+            sim.set_car(0, crate::cars::CarKind::Camoscio);
             let (p, yaw) = area.start(key).unwrap();
             sim.teleport(0, p, yaw);
             sim.ticks = 0;
@@ -948,7 +948,7 @@ mod costs {
         // queries, the styles, the joins).
         let area = crate::training::Area::new();
         let mut sim = crate::sim::Sim::new();
-        sim.set_car(0, crate::cars::CarKind::Hatchback4x4);
+        sim.set_car(0, crate::cars::CarKind::Camoscio);
         let (p, yaw) = area.start("gravel").unwrap();
         sim.teleport(0, p, yaw);
         sim.ticks = 0;

@@ -16,7 +16,7 @@ const DT: f64 = 0.001;
 fn cars() -> [(&'static str, CarParams); 6] {
     [
         ("la Scheggia", CarParams::scheggia()),
-        ("il Camoscio", CarParams::hatchback_4x4()),
+        ("il Camoscio", CarParams::camoscio()),
         ("la Piera", CarParams::city_car()),
         ("la Peperina", CarParams::cup_hatchback()),
         ("la Paciosa", CarParams::saloon()),

@@ -842,9 +842,9 @@ fn impact_tumble_into_walls_tusa_cefalu() {
 /// they are on the leaf's line over the seats (with the bump rubbers alone moved, the axle
 /// still reached the limit in droop at 18.1 s, a wheel pulled out by 53 kN).
 #[test]
-fn impact_busa_cliff_hatchback_4x4() {
+fn impact_busa_cliff_camoscio() {
     let mut sim = Sim::new();
-    sim.set_car(0, crate::cars::CarKind::Hatchback4x4);
+    sim.set_car(0, crate::cars::CarKind::Camoscio);
     if let Err(e) = sim.set_scene(SceneId::Busa) {
         eprintln!("busa not baked: skipped ({e})");
         return;
