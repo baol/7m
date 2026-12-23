@@ -1,0 +1,20 @@
+# The car models in the game, of assets/models/ (in the repository, compiled into the game).
+#
+# They are the models built in code, as `7m --export-models assets/models` writes them; the
+# tests hold the files to the export and this list to the files. After a new export:
+#   cd assets/models && shasum -a 256 cars/*.glb parked/*.glb
+# and its lines go here. docs/developing.md has the steps.
+
+c7d847f681b19243e581672a9c031a49c6fd47259037d9833114c55d89b0854d  cars/bus.glb
+53ede6fa1d7ba6e08bc42e740f1671a022e0d62866044ea8d54795ce3ea2627a  cars/city-car.glb
+962203d9731128634882af8f3ce79998872d431a6c8aeb4ea360390c5bcc8a01  cars/cup-hatchback.glb
+96a442f5b30896aaa89ef30d071264724c5106164d00f3d6902152f8a859a829  cars/hatchback-4x4.glb
+184f57536b094a39102bdaca18357f828e04931dd3acdf8671cb38b5231141af  cars/roadster.glb
+9f86c160270ebbfe1ee058b24192933d4ae5f6857d415bd669c94c05b5bad6be  cars/saloon.glb
+d2dfc36246136b1bf4e4867d696b5b222ec57ef2a48d76ec14207aeb03538dbc  parked/city_car.glb
+b2f353646cfd0e240945b84b8094ed732a985ed887fb018cdcc83724fb928f51  parked/cup_hatchback.glb
+8cb35c3cbcbcd71016f5607789bea7da3a73656bf9688bf4306eb89f9ee0782e  parked/hatchback.glb
+e41bb028d8ba6a7f42e4e285aa50ec95202b914088af2700d44533bf3356a76f  parked/hatchback_4x4.glb
+1bd91cab5ab7364138f3e9e5036525d30c06edbbc0343dd7b6ad719fd2dce606  parked/saloon.glb
+ad8b1e170b6f70d540dacea4f614532f229af25e8170c896aaac4c66071a9c89  parked/sport_saloon.glb
+781451cd77e525edd31f28f0a2ba06caf5951dad74a32553a2b56878b02a80d4  parked/van.glb

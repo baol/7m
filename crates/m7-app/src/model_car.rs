@@ -106,7 +106,8 @@ fn works(kind: CarKind) -> Works {
 
 // ---- The parts of a file ---------------------------------------------------------------------
 
-/// What a node is, by its name (`model_contract::driven`).
+/// What a node is, by its name (`model_contract::driven`). What stands on the body
+/// (`model_contract::ATTACHMENTS`) is of the body.
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Is {
     Body,
@@ -147,6 +148,7 @@ fn what_is(name: &str) -> Option<Is> {
     let wheel = || Some(Is::Wheel(WHEELS.iter().position(|w| *w == name)?));
     let still = || match contract::without_count(name) {
         "body" => Some(Is::Body),
+        _ if contract::attachment(name) => Some(Is::Body),
         "glass" => Some(Is::Glass),
         "cabin" | "cabin_trim" => Some(Is::Cabin),
         "cabin_closed" | "cabin_closed_trim" => Some(Is::Roof(RoofPart::CabinClosed)),
@@ -358,7 +360,8 @@ impl DrivenCar {
         let (wheels, offset) = places(kind, &rest);
         bad.extend(wheels_off(f, wheels));
 
-        let mut parts = Vec::new();
+        let mut parts: Vec<Part> = Vec::new();
+        let mut attached: Vec<(&crate::models::Node, f32)> = Vec::new();
         let mut said = Vec::new();
         let mut triangles = 0;
         let mut inner = 0;
@@ -417,6 +420,10 @@ impl DrivenCar {
                     list.join(", ")
                 ));
             }
+            if contract::attachment(name) {
+                attached.push((n, rough[0]));
+                continue;
+            }
             let mesh = match is {
                 Is::Cloth => continue,
                 // (Its centre is the physics': only how it is turned counts.)
@@ -449,6 +456,31 @@ impl DrivenCar {
                 mesh,
                 roughness: rough[0],
             });
+        }
+        // What stands on the body, in one mesh with it: one draw for the car, not six. (With
+        // another roughness it needs a material of its own, and is drawn after it.)
+        for (n, roughness) in attached {
+            let same =
+                |p: &&mut Part| p.is == Is::Body && (p.roughness - roughness).abs() <= ROUGHNESS;
+            if let Some(body) = parts.iter_mut().find(same) {
+                let back = body.at.rotation.inverse();
+                let own = match n.at == body.at {
+                    true => Transform::IDENTITY,
+                    false => Transform {
+                        translation: back * (n.at.translation - body.at.translation),
+                        rotation: (back * n.at.rotation).normalize(),
+                        scale: Vec3::ONE,
+                    },
+                };
+                body.mesh.join(Painted::new(&n.mesh, &f.materials, own));
+            } else {
+                parts.push(Part {
+                    is: Is::Body,
+                    at: n.at,
+                    mesh: Painted::new(&n.mesh, &f.materials, Transform::IDENTITY),
+                    roughness,
+                });
+            }
         }
         // (One material for all of the glass: the body modes change its tint.)
         let glass = |p: &&Part| p.is == Is::Glass;

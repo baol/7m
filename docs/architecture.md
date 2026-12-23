@@ -82,7 +82,7 @@ flowchart TB
 | --- | --- | --- | --- |
 | `m7-physics` | library | `nalgebra` | about 16 000 lines |
 | `m7-scene` | library + `m7-bake` | `m7-physics`, `serde`, `ron`, `image` (JPEG), `miniz_oxide` | about 32 000, of which `bake/` about 20 000 and the ground set (`ground.rs`) about 3 600 |
-| `m7-app` (`7m`) | binary | `m7-physics`, `m7-scene`, Bevy, egui, `hidapi` (native), `libm` (force feedback's maths, pinned), `ctrlc` (native: stopping a trace replay's force), `wasm-bindgen` (web), `winresource` (build script: the icon in `7m.exe`), `gltf` (native: reads car models from GLB files) | about 117 000 |
+| `m7-app` (`7m`) | binary | `m7-physics`, `m7-scene`, Bevy, egui, `hidapi` (native), `libm` (force feedback's maths, pinned), `ctrlc` (native: stopping a trace replay's force), `wasm-bindgen` (web), `winresource` (build script: the icon in `7m.exe`), `gltf` (reads car models from GLB files) | about 117 000 |
 | `m7-mcp` | binary | `serde_json` | about 300 |
 
 `m7-mcp` shares no code with the game, only the control channel's protocol: it reads and
@@ -122,7 +122,7 @@ flowchart TB
         v1["world · road_view · scenery_view<br/>structures_view · junction_view<br/>training/circuit/yard/course views · sky"]
         v3["stream: 256 m chunks on<br/>worker threads, far field<br/>origin · meshes"]
         v4["car_view · vehicles<br/>cabins · parking"]
-        v6["model_export · glb · models<br/>model_contract · model_car<br/>(car models as GLB files, written<br/>by --export-models, read by --models)"]
+        v6["model_export · glb · models<br/>model_contract · model_car<br/>(car models as GLB files, written<br/>by --export-models, read by --models)<br/>model_files (those of assets/models,<br/>compiled in)"]
         v5["hud · instruments · dash · minimap · help<br/>drawer · effects · camera · views<br/>course_run · run_hud · name_prompt<br/>start_arrow (the run HUD, its start<br/>and the way to it)<br/>try_card (the Try this card,<br/>on qr::card_frame)"]
     end
 
@@ -200,7 +200,16 @@ Points that hold the design together:
   is taken from that car's, `DIR/cars/CAR.glb`: one file, read once, gives the driven car and
   the parked one, whose wheels are then checked against the car's physics. Without the option
   every kind is built in code; the tests hold the two equal.
-  Native builds only.
+- **The model files are assets of the game.** `assets/models/` has one for every car and kind,
+  in git, listed in `packaging/models.txt` and compiled in by `model_files` on every platform.
+  `--models builtin` hands their bytes to the same reader as a folder's (`models::registry`),
+  in the browser too, where there are no folders and no threads and they are read one after
+  another. For now they are written from the builders, and a test holds each to a fresh
+  export: the code is the source, the file the copy.
+- **What stands on a body is apart from it.** Mirrors, wipers, aerials, tailpipes, racks and
+  the roadster's hoop are nodes of their own (`model_contract::ATTACHMENTS`), split from the
+  builders' one mesh by the export. The readers join them to the body to draw it and leave
+  them out of its size.
 - **So can a driven car.** `DIR/cars/CAR.glb` is read and checked at the same time, against
   the car's own physics. `car_view::spawn_kind` is the one place that asks for it
   (`DrawnAs`), and `model_car` then spawns the file's nodes with the marker components the

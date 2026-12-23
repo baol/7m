@@ -21,6 +21,14 @@
   drawn from its car's in `cars/` (the van from the bus's), without the cabin and with the
   solid dark glass of every parked vehicle; another size than the parked kind's figures, or
   more triangles than its budget, is a printed warning.
+- For developers: the car models' files are in the repository (`assets/models/`, checksums in
+  `packaging/models.txt`) and in the game: `7m --models builtin` draws every vehicle from
+  them, `?models=builtin` in the browser. Without the option the models are built in code as
+  before. In the files mirrors, wipers, tailpipes and the roadster's hoop are nodes of their
+  own (`mirror_l`, `wiper_rear`, `tailpipe`, `hoop`; `aerial` and `rack_...` are known
+  too): they are drawn with the body and are no part of the vehicle's size. In the shadow
+  of a parked car drawn from a driven car's file the lines of light along the windows are
+  closed; one faint speck of a few pixels is left in the city car's, its cause not found.
 - In the cockpit the driver now looks back when reversing: with R engaged the view
   turns over the shoulder on the passenger's side, through the rear window, and turns
   forwards again with a forward gear (the chase camera's rule; an unhurried 1.6 s, as a

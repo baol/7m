@@ -15,6 +15,7 @@ use crate::cars::{CarCamera, CarKind};
 use crate::glb::{self, axes};
 use crate::meshes::MeshBuilder;
 use crate::model_contract::{self as contract, WHEELS};
+use crate::models::Pieces;
 use crate::vehicles::{self, VehicleKind, PALETTE};
 use bevy::math::{DQuat, DVec3};
 use bevy::mesh::VertexAttributeValues;
@@ -397,6 +398,13 @@ fn wheel_as_drawn(whole: &MeshBuilder, wheel: MeshBuilder, centre: Vec3) -> Mesh
 
 /// A parked vehicle in palette colour `colour`.
 fn parked(kind: VehicleKind, colour: usize) -> Model {
+    let mut model = parked_whole(kind, colour);
+    split(&mut model, &attachments(Some(kind), false));
+    model
+}
+
+/// `parked`, what stands on the body still in it.
+fn parked_whole(kind: VehicleKind, colour: usize) -> Model {
     let colour = colour % PALETTE.len();
     let paint = PALETTE[colour].1;
     // (As `vehicles::spawn_vehicle` and the scenes' streaming draw them: the glass of a
@@ -445,6 +453,128 @@ fn parked(kind: VehicleKind, colour: usize) -> Model {
         chassis_origin: None,
         notes,
     }
+}
+
+// ---- What stands on the body -------------------------------------------------------------
+
+/// An attachment (`contract::ATTACHMENTS`) and the box it lies in, in the body's own frame [m].
+struct Cut {
+    name: &'static str,
+    lo: [f32; 3],
+    hi: [f32; 3],
+}
+
+/// Where a model built in code has its attachments (`vehicle` None: the roadster). The
+/// builders make them in one mesh with the body, so they are found by a rule: each piece of
+/// the body (triangles joined by their corners, `Pieces`) that lies wholly in the box is the
+/// attachment's. The boxes are measured on the models, about a centimetre round each part;
+/// how much each must find is in the tests. A model that has none of these parts, or has one
+/// in one piece with something else, has no row: the van parked and the sports saloon, and the
+/// roadster's exhaust along its side.
+fn attachments(vehicle: Option<VehicleKind>, driven: bool) -> Vec<Cut> {
+    let mut out = Vec::new();
+    let mut one = |name, lo: [f32; 3], hi: [f32; 3]| out.push(Cut { name, lo, hi });
+    // (Given for the right side, z > 0; the left one's is its mirror image.)
+    fn pair(
+        one: &mut impl FnMut(&'static str, [f32; 3], [f32; 3]),
+        [l, r]: [&'static str; 2],
+        lo: [f32; 3],
+        hi: [f32; 3],
+    ) {
+        one(l, [lo[0], lo[1], -hi[2]], [hi[0], hi[1], -lo[2]]);
+        one(r, lo, hi);
+    }
+    const MIRRORS: [&str; 2] = ["mirror_l", "mirror_r"];
+    const WIPERS: [&str; 2] = ["wiper_l", "wiper_r"];
+    match vehicle {
+        None => one("hoop", [-1.18, 0.59, -0.50], [-0.73, 1.10, 0.50]),
+        Some(VehicleKind::CityCar) => {
+            one("mirror_l", [0.54, 0.90, -0.63], [0.58, 0.97, -0.55]);
+            pair(&mut one, WIPERS, [0.65, 0.92, 0.07], [0.745, 1.03, 0.31]);
+        }
+        Some(VehicleKind::Van) if driven => {
+            pair(&mut one, MIRRORS, [1.82, 1.20, 0.82], [1.91, 1.45, 1.06]);
+            pair(&mut one, WIPERS, [1.99, 1.25, 0.09], [2.02, 1.27, 0.55]);
+            one("tailpipe", [-2.15, 0.27, 0.33], [-1.98, 0.34, 0.43]);
+        }
+        Some(VehicleKind::Saloon) => {
+            pair(&mut one, MIRRORS, [0.65, 0.88, 0.68], [0.75, 0.96, 0.78]);
+            if driven {
+                one("wiper_l", [0.74, 0.88, -0.59], [0.81, 0.98, -0.09]);
+                one("wiper_r", [0.74, 0.91, 0.01], [0.81, 0.955, 0.51]);
+                one("tailpipe", [-2.11, 0.21, -0.42], [-2.02, 0.29, -0.34]);
+            }
+        }
+        Some(VehicleKind::Hatchback) => {
+            pair(&mut one, MIRRORS, [0.715, 0.92, 0.55], [0.805, 1.02, 0.63]);
+            pair(&mut one, WIPERS, [0.76, 0.90, 0.05], [0.82, 0.965, 0.63]);
+            one("wiper_rear", [-1.70, 0.98, -0.35], [-1.67, 1.24, 0.065]);
+            one("tailpipe", [-1.705, 0.185, 0.385], [-1.565, 0.255, 0.455]);
+        }
+        Some(VehicleKind::Hatchback4x4) => {
+            pair(&mut one, MIRRORS, [0.54, 0.94, 0.615], [0.62, 1.05, 0.815]);
+            pair(&mut one, WIPERS, [0.66, 0.965, 0.04], [0.71, 1.02, 0.57]);
+            one("wiper_rear", [-1.62, 1.07, 0.005], [-1.435, 1.255, 0.315]);
+            one("tailpipe", [-1.69, 0.315, 0.39], [-1.30, 0.395, 0.49]);
+        }
+        Some(VehicleKind::CupHatchback) => {
+            pair(
+                &mut one,
+                MIRRORS,
+                [0.525, 0.835, 0.76],
+                [0.615, 0.935, 0.93],
+            );
+            one("wiper_front", [0.89, 0.855, -0.06], [0.94, 0.885, 0.53]);
+            one(
+                "wiper_rear",
+                [-1.855, 0.935, -0.035],
+                [-1.755, 1.085, 0.415],
+            );
+            one("tailpipe", [-1.935, 0.24, -0.395], [-1.815, 0.31, -0.325]);
+        }
+        Some(VehicleKind::Van | VehicleKind::SportSaloon) => {}
+    }
+    out
+}
+
+impl Part {
+    /// The part with those of its triangles that `keep` says.
+    fn only(&self, name: &str, keep: impl Fn(usize) -> bool) -> Part {
+        let kept: Vec<usize> = (0..self.soup.pos.len() / 3).filter(|&t| keep(t)).collect();
+        let corners = || kept.iter().flat_map(|t| 3 * t..3 * t + 3);
+        Part {
+            name: name.into(),
+            at: self.at,
+            soup: Soup {
+                pos: corners().map(|i| self.soup.pos[i]).collect(),
+                nor: corners().map(|i| self.soup.nor[i]).collect(),
+                col: corners().map(|i| self.soup.col[i]).collect(),
+            },
+            surface: self.surface,
+            hidden: self.hidden,
+            repainted: (self.repainted.as_ref()).map(|v| kept.iter().map(|&t| v[t]).collect()),
+        }
+    }
+}
+
+/// Take the attachments out of the body, each to a part of its own after the others.
+fn split(model: &mut Model, cuts: &[Cut]) {
+    let Some(b) = model.parts.iter().position(|p| p.name == "body") else {
+        return;
+    };
+    let pieces = Pieces::of(&model.parts[b].soup.pos);
+    let mut taken = vec![false; model.parts[b].soup.pos.len() / 3];
+    for cut in cuts {
+        let inside = pieces.inside(&model.parts[b].soup.pos, cut.lo.into(), cut.hi.into());
+        let part = model.parts[b].only(cut.name, |t| inside[t] && !taken[t]);
+        if part.soup.pos.is_empty() {
+            (model.notes).push(format!("{}: nothing where it should be", cut.name));
+            continue;
+        }
+        taken.iter_mut().zip(inside).for_each(|(t, i)| *t |= i);
+        model.parts.push(part);
+    }
+    model.parts[b] = model.parts[b].only("body", |t| !taken[t]);
 }
 
 // ---- Driven cars -------------------------------------------------------------------------
@@ -595,6 +725,17 @@ fn without_daylight(soup: &mut Soup, paint: [f32; 4]) -> Result<(), String> {
 /// The driven car in palette colour `paint` (None: its own option's), and which of its
 /// colours are paint.
 fn driven(kind: CarKind, paint: Option<usize>) -> Result<Model, String> {
+    let mut model = driven_whole(kind, paint)?;
+    let vehicle = match kind.def().body {
+        car_view::Body::Own(_) => None,
+        car_view::Body::Vehicle(vehicle, _) => Some(vehicle),
+    };
+    split(&mut model, &attachments(vehicle, true));
+    Ok(model)
+}
+
+/// `driven`, what stands on the body still in it.
+fn driven_whole(kind: CarKind, paint: Option<usize>) -> Result<Model, String> {
     let mut model = drawn(kind, paint)?;
     if matches!(kind.def().body, car_view::Body::Own(_)) {
         // (One paint only: told by its colour.)
@@ -876,6 +1017,12 @@ pub(crate) fn driven_scene(kind: CarKind) -> glb::Scene {
     scene(&driven(kind, None).unwrap()).0
 }
 
+/// A driven car's file as it was before the attachments had nodes: all of it in the body.
+#[cfg(test)]
+pub(crate) fn driven_scene_whole(kind: CarKind) -> glb::Scene {
+    scene(&driven_whole(kind, None).unwrap()).0
+}
+
 #[cfg(test)]
 pub(crate) fn driven_scene_in(kind: CarKind, paint: usize) -> glb::Scene {
     scene(&driven(kind, Some(paint)).unwrap()).0
@@ -1088,7 +1235,9 @@ mod tests {
             let want = [
                 "body", "glass", "wheel_fl", "wheel_fr", "wheel_rl", "wheel_rr",
             ];
-            assert_eq!(names[1..], want, "{}", kind.name());
+            assert_eq!(names[1..7], want, "{}", kind.name());
+            let more = &names[7..];
+            assert!(more.iter().all(|n| contract::attachment(n)), "{more:?}");
             for (n, c) in WHEELS.iter().zip(vehicles::spec(kind).wheel_centres()) {
                 assert_eq!(named(&nodes, n).at.translation, c, "{n}");
             }
@@ -1193,7 +1342,7 @@ mod tests {
                         "{n}: paint by two builds only: {diff_only:?}"
                     );
                 }
-                let model = parked(kind, colour);
+                let model = parked_whole(kind, colour);
                 let body = &model.parts[0];
                 for (t, &d) in diff.iter().enumerate() {
                     let c = triangle_colour(body, t).expect("one colour");
@@ -1205,6 +1354,86 @@ mod tests {
         }
         // (The city car's variants meet in these two paints only.)
         assert_eq!(alone, ["city_car mustard", "city_car dark_green"]);
+    }
+
+    /// What each model has on its body, in triangles, in every colour: a builder that moves a
+    /// mirror out of its box, or puts something else in it, is found here. And the split loses
+    /// nothing: the body and the parts taken out of it are the body that was, in their paint.
+    #[test]
+    fn attachments_of_the_models() {
+        let _lock = crate::cars::SUNROOF_TEST_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let found = |m: &Model| -> String {
+            let on = m.parts.iter().filter(|p| contract::attachment(&p.name));
+            on.map(|p| format!("{} {}", p.name, p.soup.pos.len() / 3))
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        let whole = |split: &Model, before: &Model, n: &str| {
+            let all = |m: &Model| {
+                let on = |p: &&Part| p.name == "body" || contract::attachment(&p.name);
+                let mut v: Vec<(Triangle, Option<bool>)> = Vec::new();
+                for p in m.parts.iter().filter(on) {
+                    for t in 0..p.soup.pos.len() / 3 {
+                        let s = p.only("one", |k| k == t).soup;
+                        let paint = p.repainted.as_ref().map(|r| r[t]);
+                        v.push((triangles(&s, p.surface.base)[0], paint));
+                    }
+                }
+                v.sort_unstable();
+                v
+            };
+            assert!(all(split) == all(before), "{n}: lost in the split");
+        };
+        for (kind, want) in [
+            (VehicleKind::CityCar, "mirror_l 12, wiper_l 2, wiper_r 2"),
+            (VehicleKind::Van, ""),
+            (VehicleKind::Saloon, "mirror_l 12, mirror_r 12"),
+            (
+                VehicleKind::Hatchback,
+                "mirror_l 12, mirror_r 12, wiper_l 2, wiper_r 2, wiper_rear 2, tailpipe 12",
+            ),
+            (VehicleKind::SportSaloon, ""),
+            (
+                VehicleKind::Hatchback4x4,
+                "mirror_l 14, mirror_r 14, wiper_l 2, wiper_r 2, wiper_rear 2, tailpipe 8",
+            ),
+            (
+                VehicleKind::CupHatchback,
+                "mirror_l 14, mirror_r 14, wiper_front 2, wiper_rear 2, tailpipe 12",
+            ),
+        ] {
+            for colour in 0..PALETTE.len() {
+                let m = parked(kind, colour);
+                assert_eq!(found(&m), want, "{} {}", kind.name(), PALETTE[colour].0);
+            }
+            whole(&parked(kind, 0), &parked_whole(kind, 0), kind.name());
+        }
+        for (kind, want) in [
+            (CarKind::Roadster, "hoop 40"),
+            (
+                CarKind::Hatchback4x4,
+                "mirror_l 14, mirror_r 14, wiper_l 2, wiper_r 2, wiper_rear 2, tailpipe 8",
+            ),
+            (CarKind::CityCar, "mirror_l 12, wiper_l 2, wiper_r 2"),
+            (
+                CarKind::CupHatchback,
+                "mirror_l 14, mirror_r 14, wiper_front 2, wiper_rear 2, tailpipe 12",
+            ),
+            (
+                CarKind::Saloon,
+                "mirror_l 12, mirror_r 12, wiper_l 8, wiper_r 8, tailpipe 8",
+            ),
+            (
+                CarKind::Bus,
+                "mirror_l 32, mirror_r 32, wiper_l 8, wiper_r 8, tailpipe 8",
+            ),
+        ] {
+            let m = driven(kind, None).unwrap();
+            assert_eq!(found(&m), want, "{}", kind.key());
+            whole(&m, &driven_whole(kind, None).unwrap(), kind.key());
+        }
     }
 
     /// The mesh of an entity of the drawn car.
@@ -1445,8 +1674,13 @@ mod tests {
             let w = app.world_mut();
             let frame = model_frame(w, kind);
             let drawn = drawn_parts(w);
+            // (What stands on the body is drawn in one mesh with it.)
+            let on_body: Vec<&Read> = (nodes.iter())
+                .filter(|n| contract::attachment(&n.name))
+                .collect();
+            assert!(!on_body.is_empty(), "{n}");
             assert_eq!(
-                nodes.iter().filter(|n| !n.triangles.is_empty()).count(),
+                nodes.iter().filter(|n| !n.triangles.is_empty()).count() - on_body.len(),
                 drawn.len(),
                 "{n}: a node for each drawn part"
             );
@@ -1466,7 +1700,15 @@ mod tests {
                     assert!(lit.col != soup.col, "{n} {name}: no daylight");
                 }
                 let game = triangles(&soup, mat.base_color.to_linear().to_f32_array());
-                assert!(node.triangles == game, "{n} {name}: the triangles differ");
+                let mut held = node.triangles.clone();
+                if name == "body" {
+                    for on in &on_body {
+                        assert_eq!(on.at, node.at, "{n} {}", on.name);
+                        held.extend(&on.triangles);
+                    }
+                    held.sort_unstable();
+                }
+                assert!(held == game, "{n} {name}: the triangles differ");
                 for (m, r) in node.materials.iter().zip(&node.roughness) {
                     assert_eq!(*r, mat.perceptual_roughness, "{n} {name}: {m}");
                 }

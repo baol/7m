@@ -3,7 +3,8 @@
 //! The page's address gives what the command line gives natively: `?scene=tusa-cefalu`
 //! (default the parking lot), `?quality=low|medium|high|auto` (default auto, with the
 //! governor), and `?car=hatchback-4x4`, `?car=city-car`, `?car=cup-hatchback`, `?car=saloon` or `?car=bus`, `?setup=NAME`, `?at=...` as `--car` / `--setup` /
-//! `--at` (without `?car=` the car last chosen in the game, kept in the browser). A road scene's file is
+//! `--at` (without `?car=` the car last chosen in the game, kept in the browser), and
+//! `?models=builtin` to draw the cars from the model files in the game (`models`). A road scene's file is
 //! downloaded from `assets/scenes/<name>.m7scene` next to the page first, with its progress
 //! on the page's loading line, and handed to `scene` as bytes; then the game starts as
 //! natively with those options. User files go to the browser's storage (`store`).
@@ -13,12 +14,13 @@ use wasm_bindgen::JsCast;
 use wasm_bindgen_futures::JsFuture;
 
 /// Options taken from the page's query string (name, then the command-line flag).
-const OPTIONS: [(&str, &str); 5] = [
+const OPTIONS: [(&str, &str); 6] = [
     ("scene", "--scene"),
     ("quality", "--quality"),
     ("car", "--car"),
     ("setup", "--setup"),
     ("at", "--at"),
+    ("models", "--models"),
 ];
 
 /// Set the page's loading line (element `#m7-status`).
@@ -73,7 +75,9 @@ pub fn args_from_query(query: &str) -> Vec<String> {
         let (k, v) = pair.split_once('=').unwrap_or((pair, ""));
         if let Some((_, flag)) = OPTIONS.iter().find(|(name, _)| *name == k) {
             let v = decode(v);
-            if !v.is_empty() {
+            // (A browser has no folder of models: only the ones in the game.)
+            let known = *flag != "--models" || v == crate::models::BUILT_IN;
+            if !v.is_empty() && known {
                 args.push(flag.to_string());
                 args.push(v);
             }
@@ -208,14 +212,19 @@ fn set_panic_hook() {
 }
 
 fn show_panic(info: &std::panic::PanicHookInfo) {
+    failed(&info.to_string());
+}
+
+/// Say on the page, and in the browser's console, why the game does not go on.
+pub fn failed(why: &str) {
     if let Some(el) = web_sys::window()
         .and_then(|w| w.document())
         .and_then(|d| d.get_element_by_id("m7-loading"))
     {
         let _ = el.remove_attribute("hidden");
     }
-    status(&format!("the game stopped with an error: {info}"));
-    web_sys::console::error_1(&format!("7m: {info}").into());
+    status(&format!("the game stopped with an error: {why}"));
+    web_sys::console::error_1(&format!("7m: {why}").into());
 }
 
 /// Web-only systems: the streaming builds on the main thread, the loading panel, and
@@ -248,5 +257,10 @@ mod tests {
         );
         assert_eq!(args_from_query(""), ["7m"]);
         assert_eq!(args_from_query("?at=100%2C20"), ["7m", "--at", "100,20"]);
+        assert_eq!(
+            args_from_query("?models=builtin"),
+            ["7m", "--models", "builtin"]
+        );
+        assert_eq!(args_from_query("?models=a/b"), ["7m"]);
     }
 }

@@ -148,7 +148,9 @@ tests first and follow them.
    triangles, wheels as separate parts so the physics can move them. Meshes of the
    existing kinds are asserted bit-identical by hash tests: add rows, do not edit them.
    `VehicleKind::car` says which car the kind is when driven: with `--models` one file then
-   serves both ("Car models as GLB files" in `docs/developing.md`).
+   serves both ("Car models as GLB files" in `docs/developing.md`). The models' files live in
+   `assets/models/`, a copy of what the builders make: after a new or changed model write them
+   again ("The model files in the game", same page).
    `parking.rs` parks every kind at the roadside or names it as one that is not parked
    (its fallbacks and its test).
 5. **Game side** (`crates/m7-app/src`): the car is described once, in its own files;
