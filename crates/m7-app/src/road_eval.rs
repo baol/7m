@@ -29,9 +29,10 @@
 //!     cargo test --release -p m7-app road_setup_search -- --ignored --nocapture
 //!     cargo test --release -p m7-app road_setup_knife_edge -- --ignored --nocapture
 
+use crate::controls::shaping::{key_rates, RawInput, KEY_BRAKE};
+use crate::controls::Controller;
 use crate::layout::Layout;
 use crate::scene::{self, RoadScene, SceneId};
-use crate::shaping::{RawInput, KEY_BRAKE};
 use crate::sim::{Sim, DT};
 use m7_physics::nalgebra::Vector3;
 use m7_physics::{Car, CarParams, Terrain};
@@ -1327,7 +1328,7 @@ fn yaw_test_from(env: &Env, sim: &mut Sim, p: &CarParams, kmh: f64, mode: Yaw, s
     let mut q = p.clone();
     q.start_gear = pick_gear(p, v);
     sim.cars[0].car = Car::new(q);
-    sim.cars[0].shaper.reset();
+    sim.cars[0].controller.reset();
     sim.terrain = if rough {
         Arc::new(Pad {
             t: env.road.terrain.clone(),
@@ -1598,7 +1599,7 @@ pub fn stick_table(names: &[&str], rs: &[StickResp]) -> String {
     o
 }
 
-/// The gamepad stick law (`InputShaper::update`, the owner's "pendulum" on the real road
+/// The gamepad stick law (`shaping::stick::stick_steer`, the owner's "pendulum" on the real road
 /// with the `road` setup): for `road` and `drift`, a full-stick pulse at 30/80/120/170 km/h
 /// on the straight at 14450 and on level asphalt, full throttle in 1st after a stick tap,
 /// a 15 deg slide at 35 and 80 km/h with the stick centred and the half-stick steps all
@@ -1687,7 +1688,7 @@ fn stick_probe() {
 fn stick_on_road(env: &Env, sim: &mut Sim, p: &CarParams) -> (Decay, bool) {
     let kmh = 130.0;
     let mut d = start(env, sim, p, 14560.0, -1.0, kmh, None, false);
-    sim.cars[0].shaper.reset();
+    sim.cars[0].controller.reset();
     let mut t_in = None;
     let mut after = Vec::new();
     let mut spun = false;
@@ -3045,7 +3046,7 @@ pub fn stick_pulse(env: &Env, sim: &mut Sim, p: &CarParams, g: Ground, kmh: f64,
 /// extrema and peak-to-peak from 0.5 s after the tap [deg/s].
 pub fn stick_launch(env: &Env, sim: &mut Sim, p: &CarParams, g: Ground) -> Pend {
     let _ = stick_start(env, sim, p, g, 20.0, Some(1), 0.0);
-    sim.cars[0].shaper.reset();
+    sim.cars[0].controller.reset();
     let t0 = sim.cars[0].car.time();
     let mut r = Vec::new();
     let mut spun = false;
@@ -3104,7 +3105,7 @@ pub fn stick_recover_catch(
         Vector3::new(v * b.cos(), 0.0, v * b.sin()),
         Vector3::new(0.0, 0.8 * 9.81 / v, 0.0),
     );
-    sim.cars[0].shaper.reset();
+    sim.cars[0].controller.reset();
     let (mut r, mut spun) = (Vec::new(), false);
     let mut opposite = 0.0;
     for i in 0..5000 {
@@ -3231,7 +3232,7 @@ pub fn pend_report_flick(
             .map(|&g| {
                 sc.spawn(move || {
                     let mut sim = env.sim();
-                    sim.cars[0].shaper.flick = flick;
+                    sim.aids.flick = flick;
                     kmh.iter()
                         .map(|&k| stick_pulse(env, &mut sim, p, g, k, amp))
                         .collect::<Vec<_>>()
@@ -3241,7 +3242,7 @@ pub fn pend_report_flick(
             .collect();
         let rest = sc.spawn(move || {
             let mut sim = env.sim();
-            sim.cars[0].shaper.flick = flick;
+            sim.aids.flick = flick;
             let launch = vec![
                 stick_launch(env, &mut sim, p, PEND_ROAD[0]),
                 stick_launch(env, &mut sim, p, Ground::Lot),
@@ -3447,8 +3448,8 @@ pub fn thumb_run(
 ) -> Vec<[f64; 3]> {
     let v = kmh * KMH;
     let mut d = stick_start(env, sim, p, Ground::Lot, kmh, None, 0.0);
-    sim.cars[0].shaper.reset();
-    sim.cars[0].shaper.flick = mode == Thumb::On;
+    sim.cars[0].controller.reset();
+    sim.aids.flick = mode == Thumb::On;
     let t0 = sim.cars[0].car.time() + 0.5;
     let mut rows = Vec::new();
     loop {
@@ -3467,7 +3468,7 @@ pub fn thumb_run(
                 ..Default::default()
             },
             _ => RawInput {
-                steer: crate::response::Curve::PAD.apply_signed(x),
+                steer: crate::controls::shaping::curve::Curve::PAD.apply_signed(x),
                 stick_travel: Some(x),
                 analog_steer: true,
                 throttle,
@@ -3480,7 +3481,7 @@ pub fn thumb_run(
         if t >= 0.0 {
             rows.push([
                 t,
-                sim.cars[0].shaper.steer * sim.cars[0].shaper.full_lock_deg,
+                sim.cars[0].controller.hands().steer() * sim.cars[0].car.info().full_lock_deg.abs(),
                 sim.cars[0].car.telemetry().lat_g,
             ]);
         }
@@ -3591,7 +3592,7 @@ pub fn flick_report(env: &Env, p: &CarParams) -> FlickReport {
     }
     for (i, k) in [35.0, 80.0].into_iter().enumerate() {
         for (j, f) in [false, true].into_iter().enumerate() {
-            sim.cars[0].shaper.flick = f;
+            sim.aids.flick = f;
             o.recover[i][j] = stick_recover(env, &mut sim, p, k, 15.0);
             o.catch[i][j] = stick_recover_catch(env, &mut sim, p, k, 15.0, 0.15);
         }
@@ -3602,7 +3603,7 @@ pub fn flick_report(env: &Env, p: &CarParams) -> FlickReport {
 /// Time for the keyboard's turn rate at `kmh` to turn the road wheels to 90 % of `deg` [s].
 fn key_t90(p: &CarParams, kmh: f64, deg: f64) -> f64 {
     let lock = Car::new(p.clone()).info().full_lock_deg.abs();
-    let (_, turn, _) = crate::shaping::InputShaper::key_rates(kmh * KMH, lock);
+    let (_, turn, _) = key_rates(kmh * KMH, lock, crate::cars::keys_base_lock_deg());
     0.9 * deg / lock / turn
 }
 
@@ -3787,8 +3788,11 @@ pub fn replay_drive21(p: &CarParams, t0: f64, t1: f64) -> Option<Vec<[f64; 7]>> 
         Vector3::new(r0[col("vx")], 0.0, r0[col("vz")]),
         Vector3::new(0.0, r0[col("yaw_rate")], 0.0),
     );
-    sim.cars[0].shaper.reset();
-    sim.cars[0].shaper.steer = r0[col("steer")];
+    sim.cars[0].controller.reset();
+    sim.cars[0]
+        .controller
+        .hands_mut()
+        .take_wheel_at(r0[col("steer")]);
     let mut gear = sim.cars[0].car.gear();
     let mut t_sim = t0;
     let mut out = Vec::new();
@@ -3828,7 +3832,7 @@ pub fn replay_drive21(p: &CarParams, t0: f64, t1: f64) -> Option<Vec<[f64; 7]>> 
             r[0],
             tl.yaw_rate,
             deg(tl.wheels[2].alpha, tl.wheels[3].alpha),
-            sim.cars[0].shaper.steer,
+            sim.cars[0].controller.hands().steer(),
             r[col("yaw_rate")],
             rec_ar.to_degrees(),
             r[col("steer")],

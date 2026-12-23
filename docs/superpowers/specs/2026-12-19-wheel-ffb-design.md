@@ -92,9 +92,9 @@ gives the owner one wheel to compare the three with.
   `FfbDevice`: capabilities, `set_force`, `set_range`, `set_autocentre`, `stop`),
   `ffb/writer.rs` (the thread, watchdog, slew), and backends `classic_hid.rs` (today's
   code), `evdev.rs` (Linux), `dinput.rs` (Windows), `fake.rs` (records what it is sent).
-- `m7-app/src/wheel_profiles.rs` and `assets/wheels/*.json`: the profile files and
-  their path to the Controller tab ("Wheel profiles" below).
-- `wheel.rs`: bindings are the detected profile with the player's changes over it
+- `assets/wheels/*.json`: the wheels' files, read by the controls plan's file form;
+  their settings and their path to the Controller tab ("Wheel profiles" below).
+- `wheel.rs`: bindings come from the wheel's file, the game's or the player's own
   (replacing the Linux built-in guess); new functions for H-pattern gears and neutral; rotation for full lock taken from the
   driven car's steering-wheel turns (each car's descriptor has them), with the setting
   kept as an override.
@@ -107,17 +107,20 @@ gives the owner one wheel to compare the three with.
 
 ## Wheel profiles: from a file to the Controller tab
 
-One path for every wheel: a file is found for the connected device, the tab shows what
-the file says, and the player's changes lie over it.
+One path for every wheel: a file is found for the connected device, and the tab shows
+what the file says. A wheel's file is a device file of the controls plan
+(`2026-12-21-controls-from-data-design.md`), which gives the form, the controls with
+their names, the bindings and the player's own files; this plan gives a wheel's file
+its settings.
 
 - **A file is one wheel in one setup**, named for both: `g29-win-g-hub.json`,
   `g29-linux.json`, `g29-mac.json`. It holds its display name, the system, the device
   ids it matches (a wheel has one per mode: the G29 is `046d:c24f`, and `046d:c294`
   where nothing has switched it), what it was tried with (game version, date, driving
   software), the wheel's rotation and peak torque with their basis, the force backend,
-  and one entry per function: steering, throttle, brake, clutch, paddles, H-pattern
-  gears, handbrake and the buttons, each with its axis or button, rest and full
-  position, direction and deadzone. Pedals are split or combined.
+  its controls (the rim, each pedal, the paddles, the H-pattern gears, the buttons,
+  each with its name, its axis or button, rest and full position, direction and
+  deadzone) and what each does. Pedals are split or combined.
 - **Where files come from.** The game's own set is built in from `assets/wheels/`. A
   player's files sit in `wheels/` beside `controls.json` and come first. A file
   is made at the wheel: the game is set up on a machine until the wheel drives as
@@ -126,21 +129,22 @@ the file says, and the player's changes lie over it.
   it wrong, a change of data alone.
 - **Detection.** On connect the game takes the file for this system whose ids hold the
   device's id (the device's name where the system gives no id; to be checked per
-  system). A wheel with no file is read as a controller, as today, and that reading is
-  what its tab starts from.
+  system). A wheel with no file of its own gets `wheel.json`: nothing of it drives
+  until it is bound in the tab, and until then it is read as a controller, as today.
 - **The tab shows the profile.** Its head names the profile in use and where it comes
   from. Every function shows its assignment from the file; an axis has its own
   direction switch, so a brake that reads inverted is one click.
 - **Controls are called by the wheel's own names.** A file names its axes and buttons
   as a driver would ("Brake pedal", "Right paddle", "Red button 3"), and the tab, the
   help card and the prompts on screen use those names for the wheel in use.
-- **A change is a layer.** Rebinding or inverting one function changes that function
-  and marks it; the others stay as the file has them. `controls.json` keeps, per
-  device, the profile's name and the changed functions. Bindings saved by earlier
-  versions load as they are.
+- **A change makes the file the player's own.** A player who changes nothing plays
+  the game's file. The first change (a function rebound, an axis inverted, a slider
+  moved) writes the wheel's file whole into the player's `wheels/`, noting the file
+  and revision it was made from; the tab marks what differs from the game's.
+  Bindings saved by earlier versions are read once into such a file.
 - **Three buttons.** **Load profile** picks another file for this device, **Reset to
-  profile** drops the player's changes, **Save as profile** writes the present state
-  as a file to share.
+  profile** puts the game's file back in use (the player's is moved aside), **Save as
+  profile** writes the present state as a file to share.
 - **Every setting of the wheel is in the file**, each one optional, the game's default
   where the file is silent:
   - steering: the wheel's rotation, the rotation for full lock where the car's own is
@@ -158,8 +162,9 @@ the file says, and the player's changes lie over it.
   line are shown for one that is refused. The code's own safeguards stay outside the
   file: the hard cap of 85 % and the watchdog. The file carries a format number, and
   keys a version does not know are kept and listed.
-- **The layer covers settings too.** A slider moved in the tab is a change over the
-  file, saved as a change, shown marked, undone by Reset to profile.
+- **A newer file of the game's.** When the game's file has changed since the
+  player's was made, the tab says so, lists what differs, and offers to take it or
+  keep one's own.
 - **Tuning with the MCP server**, as a setup is tuned today, while the wheel is driven:
   - `wheel_status`: the device and its id, the profile in use, every raw axis and
     button as it moves, each function's value, the force commanded and the clip share;
@@ -180,9 +185,10 @@ the file says, and the player's changes lie over it.
    and the clip meter, the fake device, the trace replay; today's raw HID as the first
    backend. Checked: tests against a recorded trace; the owner drives the same lap on
    Mac, Linux and Windows and compares.
-2. **Profiles, axes only.** The path from file to tab above with every setting and the
-   MCP server's wheel tools, the G29's three files,
-   H-pattern gears, combined pedals, lock from the car. Any wheel the system lists is
+2. **Profiles, axes only.** On the controls plan's files (its stage 1 brings the form,
+   the G29's Mac and Linux files, names and the player's own files): every setting in
+   the file, Load and Save as profile, the MCP server's wheel tools, the G29's Windows
+   files, H-pattern gears, combined pedals, lock from the car. Any wheel the system lists is
    driven without force. Checked: the G29 drives on each system with its file as
    shipped, and one changed function leaves the rest working.
 3. **Linux event interface.** Every wheel the kernel drives; the udev rule shrinks or

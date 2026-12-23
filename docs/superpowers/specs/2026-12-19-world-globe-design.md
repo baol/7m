@@ -248,19 +248,18 @@ camera.
   The globe stays open, so the game holds still, and says "reading the ground there...".
 - **Second half** (`globe_jump::land`, every frame): the world's store is asked for the
   tiles round the place; when every tile on disk within 1.5 km of it is in memory, the
-  nearest road in them is taken (`lane_point`) and the car goes onto it. The globe then
+  nearest road in them is taken (`Roads::street_at`) and the car goes onto it. The globe then
   comes down to the car and closes (section 12).
   The place and heading become this run's start in the scene, so the restart key comes
   back to it. With no road in reach the car stays at the place itself, on the ground.
   After 30 s without the ground the jump is given up and the car is back at the area's
   start.
 - **The lane** is the game's own rule for putting a car back on a road
-  (`Sim::road_reset_point`): the right-hand lane of the way the car faces, a narrow
+  (`Roads::lane`, shared with `Sim::road_reset_point`): the right-hand lane of the way the car faces, a narrow
   street's middle, 8 m clear of a road's own end (a barrier closes it). The car faces the
   longer part of the road. A tile's road is a piece of a whole one: the tile says which of
   its ends are cuts and where the whole road begins and ends, and the piece's sample is
-  found by its station. `road_reset_point` itself answers nothing in the world scene yet
-  (it reads the single-file scenes), so the rule is repeated in `globe_jump`, not shared.
+  found by its station.
 - **Why 1.5 km**: the Busa's bake has 34 km of road in 81 km2, so the nearest road can be
   far from a place in a town. The store reads 2 km round the car, so the tiles within
   1.5 km are all read. *Measured on the Busa from a folder, M5 Max: a place in Arco's

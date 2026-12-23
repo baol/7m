@@ -13,7 +13,7 @@
 //! run only, as `--quality` does. Tool runs (`--screenshot`, `--bench`, `--selftest`)
 //! never read or write it. The cars' options (`options`) are kept in the same file.
 
-mod bus;
+pub(crate) mod bus;
 mod city_car;
 mod cup_hatchback;
 mod hatchback_4x4;
@@ -34,6 +34,8 @@ pub use bus::cabin as bus_cabin;
 pub use city_car::{paint_by_name, sunroof_by_name};
 #[cfg(test)]
 pub use cup_hatchback::livery_by_name;
+// The full lock the input shaping is calibrated on, for every car.
+pub use roadster::keys_base_lock_deg;
 #[cfg(test)]
 pub use saloon::cabin as saloon_cabin;
 #[cfg(test)]
@@ -481,7 +483,8 @@ pub fn toggle_sunroof(kind: CarKind) -> bool {
 }
 
 /// Tests that change the run's option store (open and close the roof, repaint) take this
-/// first (the state is the run's, not a test's).
+/// first (the state is the run's, not a test's); so do those that compare or move a cabin's
+/// frame (`cup_cabin::model_offset`), which every build of the car writes.
 #[cfg(test)]
 pub static SUNROOF_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
@@ -986,7 +989,10 @@ mod tests {
         assert!(CarKind::Hatchback4x4.engine("2.0").is_err());
         assert!(CarKind::Roadster.engine("0.97").is_err());
         let turns = |k: CarKind| k.wheel_turn_deg(&k.params()) / 360.0;
-        assert_eq!(turns(CarKind::Roadster), crate::shaping::WHEEL_TURN / 360.0);
+        assert_eq!(
+            turns(CarKind::Roadster),
+            crate::controls::shaping::WHEEL_TURN / 360.0
+        );
         assert!((turns(CarKind::Hatchback4x4) - 3.5).abs() < 1e-9);
         assert!(CarKind::Hatchback4x4.has_transfer() && !CarKind::Roadster.has_transfer());
     }

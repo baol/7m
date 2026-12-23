@@ -82,7 +82,7 @@ flowchart TB
 | --- | --- | --- | --- |
 | `m7-physics` | library | `nalgebra` | about 16 000 lines |
 | `m7-scene` | library + `m7-bake` | `m7-physics`, `serde`, `ron`, `image` (JPEG), `miniz_oxide` | about 32 000, of which `bake/` about 20 000 and the ground set (`ground.rs`) about 3 600 |
-| `m7-app` (`7m`) | binary | `m7-physics`, `m7-scene`, Bevy, egui, `hidapi` (native), `libm` (force feedback's maths, pinned), `ctrlc` (native: stopping a trace replay's force), `wasm-bindgen` (web), `winresource` (build script: the icon in `7m.exe`) | about 117 000 |
+| `m7-app` (`7m`) | binary | `m7-physics`, `m7-scene`, Bevy, egui, `hidapi` (native), `libm` (force feedback's maths, pinned), `ctrlc` (native: stopping a trace replay's force), `wasm-bindgen` (web), `winresource` (build script: the icon in `7m.exe`), `gltf` (reads car models from GLB files) | about 117 000 |
 | `m7-mcp` | binary | `serde_json` | about 300 |
 
 `m7-mcp` shares no code with the game, only the control channel's protocol: it reads and
@@ -98,22 +98,24 @@ evaluation and the control channel's tests run.
 flowchart TB
     subgraph input["Input (Bevy)"]
         i1["input · keymap · wheel bindings<br/>touch · touch_menu · ios_pad"]
+        seat["controls::Seat: a player's Actions<br/>(functions pressed and held, positions,<br/>what gave them), once a frame"]
+        i1 --> seat
     end
 
     subgraph svc["Services"]
         direction LR
         control["control · control_web · qr<br/>MCP lines and the tuning page,<br/>handle() on Sim"]
         tele["telemetry · rewind<br/>drivelog · road_records<br/>(the coast road's records)"]
-        tools["selftest · replay · where<br/>snapshot · notes · bench<br/>results_demo · scene_watch<br/>(--watch-scene: the scene read again)<br/>world_bake · world_merge · world_bricks (bricks)"]
+        tools["selftest · replay · where<br/>snapshot · notes · bench<br/>results_demo · scene_watch<br/>(--watch-scene: the scene read again)<br/>challenge_watch (--watch-challenges:<br/>the list and the coast file read again)<br/>world_bake · world_merge · world_bricks (bricks)"]
         store["store · paths · cli<br/>data_file (data files read with<br/>file, line and field in their errors)"]
     end
 
     subgraph core["Simulation core: plain Rust, no Bevy"]
         direction LR
-        simc["<b>Sim</b> (sim.rs): the world and its cars (SimCar)<br/>tick: shaping → contact → Car::step, 1 ms, per car<br/>advance: accumulator, catch-up ≤ 50 ms"]
-        shaping["shaping<br/>steering rate, stick law,<br/>countersteer, pedal ramps"]
+        simc["<b>Sim</b> (sim.rs): the world and its cars (SimCar)<br/>tick: controller → contact → Car::step, 1 ms, per car<br/>advance: accumulator, catch-up ≤ 50 ms"]
+        shaping["controls: a Controller per car<br/>(CarSide in, Controls out)<br/>shaping: keyboard · stick · wheel<br/>over rate · curve · pedals<br/>traction (the player's aid)"]
         contact["contact · cones<br/>crush per car piece,<br/>guard-rail deflection"]
-        places["layout · training · circuit<br/>test_yard · field (a place's ground<br/>as one height field)<br/>courses · road_course · laps · results<br/>(timed runs, best times, a visit's laps)<br/>challenge_file (a challenge read from<br/>assets/challenges, put on the scene's roads)"]
+        places["layout · training · circuit<br/>test_yard · field (a place's ground<br/>as one height field)<br/>courses · road_course · laps · results<br/>(timed runs, best times, a visit's laps)<br/>challenge_file (a challenge read from<br/>assets/challenges, put on the scene's roads)<br/>challenge_list (every challenge's start box<br/>and flag, drawn before it is accepted;<br/>read by the globe and the drawer)"]
         cars["cars: CarDef table<br/>tuning registry · scene"]
     end
 
@@ -122,6 +124,7 @@ flowchart TB
         v1["world · road_view · scenery_view<br/>structures_view · junction_view<br/>training/circuit/yard/course views · sky"]
         v3["stream: 256 m chunks on<br/>worker threads, far field<br/>origin · meshes"]
         v4["car_view · vehicles<br/>cabins · parking"]
+        v6["model_export · glb · models<br/>model_contract · model_car<br/>(car models as GLB files, written<br/>by --export-models, read by --models)<br/>model_files (those of assets/models,<br/>compiled in)"]
         v5["hud · instruments · dash · minimap · help<br/>drawer · effects · camera · views<br/>course_run · run_hud · name_prompt<br/>start_arrow (the run HUD, its start<br/>and the way to it)<br/>try_card (the Try this card,<br/>on qr::card_frame)"]
     end
 
@@ -136,12 +139,15 @@ flowchart TB
     phys[["m7-physics"]]
     scn[["m7-scene"]]
 
-    input -- "RawInput, per frame" --> core
+    input -- "RawInput, per frame;<br/>input::act: what was pressed" --> core
+    core -- "CarFeel, per frame" --> ffb
     svc -- "commands, records, headless runs" --> core
     core -- "state, read after Stage::Physics" --> views
     core -- "state" --> edge
     core -- "Car::step" --> phys
     core -- "RoadScene, terrain" --> scn
+    v4 -- "a kind's triangles; the drawn car's<br/>entities, by their markers" --> v6
+    v6 -- "a parked kind or a driven car read from<br/>its file (--models), in place of the built one" --> v4
     v3 -- "chunk geometry; the ground set's<br/>triangles, drawn as they are felt" --> scn
 
     style core fill:#ffe600,stroke:#111,color:#111
@@ -151,11 +157,30 @@ Points that hold the design together:
 
 - **One `Sim`.** `sim.rs` owns the world (the scene, its obstacles, the cones, the guard
   rails' deflection) and a list of cars, `cars: Vec<SimCar>` (`sim_car.rs`: the car model,
-  its shaper, contacts, crush, filters and faults), player 1's first. A method acting on
+  its controller, contacts, crush, filters and faults), player 1's first. A method acting on
   one car takes its index (`sim.teleport(0, ..)`); readers name it (`sim.cars[0]`). A tick
   shapes and resolves each car in turn, steps the cones among all of them, then steps each
-  car. Bevy holds it as the `SimRes` resource; nothing outside `Stage::Physics` and the
-  control system changes it. Views and the HUD only read it.
+  car. Bevy holds it as the `SimRes` resource. It moves in `Stage::Physics` alone; what the
+  player asks of it is done by `input::act` in `Stage::Input` (shifts, resets, another car
+  or scene) and by the screens with controls of their own (the dash, the drawer, the touch
+  menu, the globe), an MCP client's by the control system. The other views only read it.
+- **A seat per player, a controller per car.** The controls (`controls/`) lie between the
+  devices and the cars, on two clocks. Once a drawn frame `input::gather_input` reads the
+  devices into the player's `Seat`: its `Actions` hold the functions pressed and held (rows
+  of the table in `controls/function.rs`), the positions before shaping (`RawInput`) and
+  which kind of device gave them. `input::act`, right after, does what was pressed and
+  reads no device, so a press counts once however many physics steps the frame has, none
+  included. Once a physics step each car's own `Controller` (`Scripted`, told the positions
+  and the player's aids by `Sim::tick`) turns them into the car's `Controls`, reading the
+  car as the plain numbers of a `CarSide`; a car put elsewhere starts it from rest. The way
+  back is `CarFeel`, once a frame, which the force feedback reads. The aids (`Sim::aids`)
+  are the player's, for every car in the list. The shaping has one file per kind of device
+  over shared pieces, and one for the traction aid, a layer over the throttle: a kind uses
+  no other kind and has its own figures, so one is changed on its own, and nothing in
+  `controls/` knows a car. The full lock the keys and the stick's flick are calibrated on
+  is the roadster's, computed once by the game (`cars::keys_base_lock_deg`) and handed to
+  each controller when it is built.
+  `controls/rules.rs` holds these rules by searching the sources.
 - **A list of views.** A view is a 3D camera entity (`views::spawn_view`) with whose it is
   (`ViewId`, the player's) and the car it follows (`Follows`), drawn as its `Profile`
   says: in the scene's light or a flat one without shadows, into the player's part of the
@@ -176,10 +201,45 @@ Points that hold the design together:
   views by area. The window's own parts stay single and take the first view where they need
   one: egui (drawer, telemetry panel, notes, help, run cards), the globe, the touch layer,
   the keys. One world is drawn for all: the render origin, the streaming, the sound and the
-  replay follow car 0.
+  replay follow car 0, as shown: in a replay the origin, the scene's chunks and the world's
+  bricks are kept round the replayed car (`telemetry::Rewind::place`).
 - **One descriptor per car.** The game asks a car's `CarDef` (`cars/mod.rs`), never which
   car it is; its command-line flags and `--help` come from the descriptor too. `AGENTS.md`
   ("Adding a car") lists the files a new car takes.
+- **Car models leave the game as files.** `7m --export-models` (and `--export-vehicle`,
+  `--export-car`) writes them as GLB for Blender. `model_export` takes a parked kind from
+  its builder in `vehicles`, and a driven car from the entities `car_view` spawns for it in
+  an app without a window (`car_view::windowless`), each named by its marker component: a
+  new part of a car is in the file by being drawn, and a new marker gets its name in
+  `model_export::what_is`. `glb` writes the file and holds the one step between the game's
+  axes and glTF's (`glb::axes`). The names are a contract with whoever edits the files,
+  listed in [developing.md](developing.md#car-models-as-glb-files); `model_contract` is the
+  one table of them.
+- **A parked vehicle can come back from its file.** With `--models DIR` (or `M7_MODELS`),
+  `models` reads `DIR/parked/KIND.glb` once at the start, checks it against the contract and
+  the kind's `VehicleSpec`, and keeps it for the run. `vehicles::assemble`, behind `build`
+  and `build_body`, asks it first, so those who draw parked vehicles do not know where one
+  came from. A kind that is a car when driven (`VehicleKind::car`) and has no file of its own
+  is taken from that car's, `DIR/cars/CAR.glb`: one file, read once, gives the driven car and
+  the parked one, whose wheels are then checked against the car's physics. Without the option
+  every kind is built in code; the tests hold the two equal.
+- **The model files are assets of the game.** `assets/models/` has one for every car and kind,
+  in git, listed in `packaging/models.txt` and compiled in by `model_files` on every platform.
+  `--models builtin` hands their bytes to the same reader as a folder's (`models::registry`),
+  in the browser too, where there are no folders and no threads and they are read one after
+  another. For now they are written from the builders, and a test holds each to a fresh
+  export: the code is the source, the file the copy.
+- **What stands on a body is apart from it.** Mirrors, wipers, aerials, tailpipes, racks and
+  the roadster's hoop are nodes of their own (`model_contract::ATTACHMENTS`), split from the
+  builders' one mesh by the export. The readers join them to the body to draw it and leave
+  them out of its size.
+- **So can a driven car.** `DIR/cars/CAR.glb` is read and checked at the same time, against
+  the car's own physics. `car_view::spawn_kind` is the one place that asks for it
+  (`DrawnAs`), and `model_car` then spawns the file's nodes with the marker components the
+  code path gives its parts, so the systems that move, show and hide them are the same. The
+  node is the pivot and the axis; the law of the movement stays code (`model_car::works`).
+  The links, the frame and the city car's cloth roof are built in code in both cases. The
+  tests spawn each car both ways, drive both, and compare every entity on every frame.
 - **World in f64, GPU in f32.** Physics runs in world coordinates; everything drawn is
   placed relative to a render origin kept near the car (`origin.rs`). Meshes are built
   in f32 numbers measured from the thread's build origin (`meshes::with_origin`): the
@@ -193,7 +253,7 @@ Points that hold the design together:
   and `name_prompt` asks who is driving. `start_arrow` points to the starts, and marks them
   on the minimaps, from the `world::StartSpot`s the start markers leave in the world. Times
   are saved in game runs only, never by a tool run.
-- **One force-feedback path.** The wheel's force goes sim → feel → writer → device:
+- **One force-feedback path.** The wheel's force goes sim → `CarFeel` → feel → writer → device:
   `ffb/feel.rs` turns the sim's steering-column torque into a fraction of the wheel's
   motor (strength over the device's peak torque, soft limit under the force limit,
   damping, the aids) and
@@ -202,6 +262,18 @@ Points that hold the design together:
   (`classic_hid.rs`) or a fake that records what it is sent (`fake.rs`). Feel and writer
   are pure code with `libm` maths, so a recorded torque trace (`ffb/trace.rs`,
   `--ffb-record`, `--ffb-trace`) gives the same forces, bit for bit, on every system.
+- **One paving, drawn, felt and heard.** Stone setts are described once, in
+  `m7-scene`'s `setts.rs`: which stone lies at a place on the paving and how high its top
+  is. `SceneTerrain` says where a point lies on it (`sett_place`: a street's centre line
+  and stations, a square's metres) and adds its height under the tyres; the game's
+  `setts_view.rs` paints one period of it into a pattern, the game's first texture, made
+  in code at scene load, and places every triangle laid in setts on the same paving by
+  the same call, so the stones drawn are the stones felt; `audio.rs` takes the rumble's
+  pitch from its row spacing. The setts' triangles are a draw group of their own
+  (`road_view::LAYER_SETTS`), collected from the road's and the junctions' builders by
+  their colour (`setts_view::LAID`) and placed when a chunk's meshes are finished
+  (`Tiles::lay_setts`). A picture stored without pattern coordinates (the world scene's
+  bricks) shows them in the paving's mean colour.
 - **One ground, drawn and felt.** In a real-road scene, the ground that is built on top of
   the terrain (the railway bed, kerbs, station platforms, rail bridge decks' tops and the
   fills behind their ends, the earth behind retaining walls) is one classified set of
@@ -216,6 +288,17 @@ Points that hold the design together:
   what is left of the older special cases. The Scrub Loop has the same property by another
   route: its land and track are one height field (`field.rs`) whose triangles are both
   driven on and drawn.
+- **A scene's roads are asked in one place** (`m7_scene::roads`): the road at a point, its
+  lanes, the ground there. The rules are the trait's own, over the parts of
+  ground in memory; a pack (one part) and the scene bricks (a part per felt tile) say only
+  which parts those are, and where the places and the routes' stations are listed (the
+  scene; the bricks' level-9 headers, which keep each route's cross-sections about every
+  250 m, `world::route_outline`). `Sim::roads` hands out whichever the run is on. On it:
+  the reset to the road, the surface under a tyre, the globe's landing, the street and
+  kilometre readout, `--at`, the drive log and `--where`, autodrive. The timed run is not
+  yet. The game looks for a road 2 km round (`roads::AROUND`, the ground the
+  bricks keep in memory), so a pack and its bricks answer the same; farther from the
+  route its kilometres come from the outline. A road is known by its own number and stations, never by its place in a list.
 - **Scenes differ by data, not by code.** The coast road and the lake valley are two
   baked files of one format (version 9, which added the drawing rules a scene was baked
   for; version 8 added lakes, each at its own level, and ground above 605 m; files of
@@ -259,7 +342,13 @@ Points that hold the design together:
   skipped by the scene key when their file is missing. With `--watch-scene`,
   `scene_watch.rs` notices a region bake written again by `m7-bake --region ... --watch`,
   reads it off the frame and hands it to `Sim::reload_scene`; the world is rebuilt round the
-  car. A place's own pieces the map lacks are code in the baker, one module per place
+  car. The list of challenges (`challenge_list`) is read by three parts: the scene's marks
+  (`course_view`), the globe's rings (`globe`, whose jump lands in a challenge's box,
+  `globe_jump`) and the drawer's Records tab (`road_board`, whose Go is `course_run::go`).
+  With `--watch-challenges`, `challenge_watch.rs` reads the user's copies of the list and
+  the coast run's file again when they change, moves `challenge_list`'s generation on (by
+  which `course_view::marks` and `road_course::for_scene` build again) and hands the same
+  scene to `Sim::reload_scene`, once no coast run is under way. A place's own pieces the map lacks are code in the baker, one module per place
   (`bake/cefalu.rs`: the cathedral terrace's stair, railing and palms, the Lungomare's
   trees); rules shared by every scene are modules of their own (`bake/dead_end.rs`: a
   street's dead end and the room to turn there, which decides its no-exit sign; `bake/room.rs`:
@@ -285,18 +374,19 @@ it (about 17 at 60 frames a second), then the views draw the state those ticks l
 ```mermaid
 sequenceDiagram
     participant C as control
-    participant I as Stage::Input
+    participant I as Stage::Input (seat)
     participant P as Stage::Physics
     participant O as origin
     participant V as View · Camera · Hud
     participant W as stream workers
 
     C->>P: up to 8 queued requests run on the Sim
-    I->>P: RawInput for this frame
+    I->>I: devices → seat (gather_input), then what was pressed (act)
+    I->>P: the seat's RawInput for this frame
     loop n ≈ dt / 1 ms (dt capped at 50 ms)
-        P->>P: shaping → contact forces → Car::step
+        P->>P: controllers (shaping) → contact forces → Car::step
     end
-    P->>O: rebase the render origin if the car is far from it
+    P->>O: rebase the render origin if the car shown is far from it
     O->>V: pose meshes, camera, HUD, drawer
     W-->>V: finished chunk meshes, a few per frame
     Note over W: on the web: built on the main thread, time-boxed
@@ -359,14 +449,15 @@ the same flag. Builds without the real sky (web, iPad, hole checks) see `sky::su
    *Change:* move the helpers the runtime needs, the scene crate's included, into
    `format` or `terrain`, and put `bake` behind a `bake` feature that `m7-bake` and the
    village tests turn on.
-3. **`m7-app` is one binary crate with no library inside.** About 88 modules sit flat
+3. **`m7-app` is one binary crate with no library inside.** About 92 modules sit flat
    under `main.rs`. The Bevy-free core compiles with Bevy, so its tests build the whole
    engine, and test-only modules (`road_eval`, `stream_tests`, `village`, `crash_tests`,
    `rail_tests`, ...) live in `src/` behind `#[cfg(test)]`. `sim` is imported by 41
-   files. *Change:* a `m7-sim` crate holding the core (sim, shaping, contact, cones, the
-   places, tuning, `control::handle`, the physics half of each `CarDef`); the game keeps
-   the plugins. Most of the work is splitting each car's descriptor into a simulation half
-   and a drawing half; its size is an estimate until it is tried.
+   files. *Change:* a `m7-sim` crate holding the core (sim, the controllers and the
+   shaping, contact, cones, the places, tuning, `control::handle`, the physics half of
+   each `CarDef`); the game keeps the plugins. Most of the work is splitting each
+   car's descriptor into a simulation half and a drawing half; its size is an estimate
+   until it is tried.
 4. **`m7-mcp` types the car list by hand.** Its tool descriptions name the cars, engines
    and tyre sets in prose, and each new car must update them. *Change:* a `describe`
    request on the control channel that answers from the `CarDef` table, used by `m7-mcp`

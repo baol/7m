@@ -1,7 +1,8 @@
-//! The drawer's Records tab: the driver's name, and the board of the coast road's timed
-//! run (`road_records::Records::board`): the best run per car and per driver on the
-//! course as it is now, with their splits, then the older course versions' bests under
-//! their notes.
+//! The drawer's Records tab: every challenge of the list (`challenge_list`) with Go for
+//! those on the car's ground (`course_run::go`), the driver's name, and the board of the
+//! coast road's timed run (`road_records::Records::board`): the best run per car and per
+//! driver on the course as it is now, with their splits, then the older course versions'
+//! bests under their notes.
 
 use crate::course_run::Runs;
 use crate::courses::clock_text;
@@ -10,7 +11,9 @@ use crate::road_records::{self, Record};
 use crate::sim::Sim;
 use bevy_egui::egui;
 
-pub fn records_tab(ui: &mut egui::Ui, runs: &mut Runs, sim: &Sim, toasts: &mut Vec<String>) {
+pub fn records_tab(ui: &mut egui::Ui, runs: &mut Runs, sim: &mut Sim, toasts: &mut Vec<String>) {
+    challenges(ui, runs, sim, toasts);
+    ui.add_space(8.0);
     // The driver's name: kept when the field is left (Enter or a click elsewhere).
     let id = egui::Id::new("records_driver_edit");
     let mut text: String = ui
@@ -118,6 +121,49 @@ pub fn records_tab(ui: &mut egui::Ui, runs: &mut Runs, sim: &Sim, toasts: &mut V
         .color(DIM)
         .small(),
     );
+}
+
+/// The list of challenges: name, type and length, Go on the car's ground (or where it is
+/// on other ground), the description on hover.
+fn challenges(ui: &mut egui::Ui, runs: &mut Runs, sim: &mut Sim, toasts: &mut Vec<String>) {
+    ui.label(egui::RichText::new("Challenges").color(YELLOW).strong());
+    let here = crate::course_run::ground_here(sim);
+    let list = crate::challenge_list::list();
+    for (i, e) in list.iter().enumerate() {
+        ui.horizontal(|ui| {
+            let r = ui.label(egui::RichText::new(e.name.as_str()).strong());
+            r.on_hover_text(e.description.as_str());
+            let what = match e.length_m {
+                Some(m) => format!("{}, {:.1} km", e.kind.word(), m / 1000.0),
+                None => e.kind.word().to_string(),
+            };
+            ui.label(egui::RichText::new(what).color(DIM).small())
+                .on_hover_text(e.description.as_str());
+            let place = crate::course_run::place_of(e)
+                .filter(|p| runs.courses.iter().any(|c| c.place == *p));
+            match (here.as_deref() == Some(e.ground.as_str()), place) {
+                (true, Some(p)) => {
+                    let go = ui
+                        .push_id(("challenge_go", i), |ui| ui.button("Go"))
+                        .inner
+                        .on_hover_text("Put the car in its start box and start it");
+                    if go.clicked() {
+                        match crate::course_run::go(runs, sim, p) {
+                            Ok(()) => toasts.push(format!("{}: in its start box", e.name)),
+                            Err(why) => toasts.push(why),
+                        }
+                    }
+                }
+                (true, None) => {
+                    ui.label(egui::RichText::new("box only, no course yet").color(DIM).small());
+                }
+                (false, _) => {
+                    let at = crate::challenge_list::where_text(e);
+                    ui.label(egui::RichText::new(at).color(DIM).small());
+                }
+            }
+        });
+    }
 }
 
 fn section(ui: &mut egui::Ui, title: &str, rows: &[(String, Record)], salt: &str) {

@@ -38,7 +38,7 @@
 use crate::format::{flags, surf, Cover, CoverGrid, Grid, Island, Patch, RoadKind, RoadSample, Scene, StructKind};
 use crate::rough::Roughness;
 use m7_physics::{Ground, Moisture, SoilKind, Terrain};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU16, AtomicU32, AtomicU64, AtomicU8, Ordering};
 
 /// Steepest cut / fill slope next to a road (rise / run; about 1 : 1.5).
 pub const EMBANK_SLOPE: f64 = 0.65;
@@ -107,15 +107,25 @@ pub const DECK: f64 = 1.2;
 pub const KERB_UP: f64 = 0.12;
 pub const KERB_CHAMFER: f64 = 0.03;
 /// Friction of stone setts / paving stones and of a pavement top, relative to dry asphalt.
+/// The setts' 0.85 is an **estimate**: a tyre's friction on dry granite setts has not been
+/// found published. Pendulum slip tests of textured granite paving (makers' data sheets:
+/// a rubber slider, not a tyre) read about 0.9 dry and 0.6 to 0.75 wet in their own units,
+/// polished granite far lower when wet.
 pub const STONE_MU: f64 = 0.85;
 pub const PAVEMENT_MU: f64 = 0.8;
 /// A square's paving (`paint::SQUARE`, `PAVEMENT`, `SETTS`) starts this far past a street's
 /// asphalt edge [m]: the junction surface is drawn so, and the tyres feel a square paved in
 /// setts as stone from there.
 pub const SQUARE_EDGE: f64 = 0.3;
-/// Sett joints: depth [m] and spacing along / across the street [m].
-pub const SETT_JOINT: f64 = 0.003;
-pub const SETT_PITCH: [f64; 2] = [0.14, 0.11];
+/// A stone street's long waves: ISO 8608 `Gd(n0)` [m^3], class C (its band's middle).
+/// Basis: a published survey of stone pavements' profiles, which fall in classes C to E
+/// (of 54 profiles 20 in C, 28 in D, 6 in E); **assumed**: a kept village street is at the
+/// smooth end. The scene's own waves (`RoughSpec::gd0`, the asphalt's) are scaled to it.
+pub const STONE_GD0: f64 = 256e-6;
+/// A point of a street's setts asked for near a station takes the terrain's own answer
+/// when that lies within this far of it along the street [m], else the section at the
+/// station carried straight on (`SceneTerrain::sett_place_on`).
+pub const SETT_NEAR: f64 = 8.0;
 /// A street's (`RoadKind::Street`) embankment fades out over this distance from its
 /// formation edge [m] (houses stand close).
 pub const STREET_BLEND: f64 = 6.0;
@@ -276,6 +286,10 @@ pub struct Lateral {
     /// Kerbed pavement widths left / right (0 = none) and the carriageway surface class.
     pub pave: [f64; 2],
     pub surf: u8,
+    /// How much of the surface's roughness is a stone street's (its waves and its setts):
+    /// 1 on stone, 0 off it, eased over the one segment between a stone sample and one
+    /// that is not, so the tyres meet no lip where the paving changes.
+    pub stone: f64,
     /// Distance from the centre line at which the embankment has faded out, per side
     /// (less than `BLEND1` past the formation on the inside of tight curves, where the
     /// cross-sections of neighbouring sections would otherwise cross).
@@ -864,6 +878,17 @@ mod island_grid_tests {
     }
 }
 
+/// A raster cell's setts (`PatchRt::lay`), 0 until it is looked at. The low four bits:
+/// which of its corners (x0 z0, x1 z0, x0 z1, x1 z1) are stone with no other paving at
+/// the nodes next to them (the setts are felt in full there and fade over the cell
+/// towards a corner that is not). Above them, whose setts lie on the cell: none; a
+/// square's; not the same at its corners and its middle; from `LAY_ROAD` on, that street's.
+const LAY_UNKNOWN: u16 = 0;
+const LAY_NONE: u16 = 1;
+const LAY_SQUARE: u16 = 2;
+const LAY_MIXED: u16 = 3;
+const LAY_ROAD: u16 = 4;
+
 struct PatchRt {
     p: Patch,
     /// The islands reaching into the patch's rectangle, by cell (`IslandIndex::all`: all
@@ -872,10 +897,62 @@ struct PatchRt {
     /// The squares paved in setts reaching into the patch (`paint::SETTS`): outline and
     /// bounding box.
     setts: Vec<(Vec<[f64; 2]>, [f64; 4])>,
+    /// Whether stone may lie on the patch: a square paved in setts reaches into it or a
+    /// stone street comes within its rectangle (the heights look for the setts only then).
+    stone: bool,
+    /// Whose setts lie on each cell of the patch's raster (`LAY_*`; `SceneTerrain::
+    /// lay_cell`), worked out when a cell is first asked for: the same value whoever
+    /// writes it. Empty when no stone may lie on the patch.
+    lay: Vec<AtomicU16>,
+    /// A street's setts under each cell of the raster, for the tyres (`SceneTerrain::
+    /// cell_felt`): made when the patch's core is first driven on.
+    place: std::sync::OnceLock<Box<[PlaceCell]>>,
     /// The retaining walls through the patch (`CutWall`).
     cuts: Vec<CutWall>,
     /// Broad phase over the cut walls' segments.
     cut_grid: CutGrid,
+}
+
+/// A point's place on a street's setts over one cell of a patch's raster, as the tyres
+/// read it in the patch's core (`SceneTerrain::cell_felt`).
+struct PlaceCell {
+    /// `PLACE_UNKNOWN`, `PLACE_EXACT`, `PLACE_FITTED` or `PLACE_WALKED`.
+    state: AtomicU8,
+    /// The place at the cell's corners, its edges' middles and its middle (3 by 3, x then
+    /// z), across then along, in the felt tile's samples (`setts::FELT_PER_M`) less whole
+    /// tiles: `f32` bits. The place inside is the second-degree surface through them (a
+    /// street bends within a cell: the plane through its corners is up to 3 mm off).
+    /// On a `PLACE_WALKED` cell the first entry is the number of the street's section
+    /// under the cell's middle instead, and the rest is unused.
+    at: [AtomicU32; 18],
+}
+const PLACE_UNKNOWN: u8 = 0;
+/// The street is located at every point (the street's edge or end in the cell, a kink).
+const PLACE_EXACT: u8 = 1;
+/// The whole cell lies in one of the street's sections (its corners do, and a section's
+/// lines are straight), where the place is smooth, and the surface through the nine
+/// places is within `PLACE_TOL` of the street's own at the eight points between.
+const PLACE_FITTED: u8 = 2;
+/// The street's own place, worked out from its section alone (`SceneTerrain::walk_place`,
+/// from the section in `PlaceCell::at[0]`): a cell one of the street's sections' lines
+/// crosses, where the place has a kink no such surface follows.
+const PLACE_WALKED: u8 = 3;
+/// A cell's place is taken from the surface through its nine places where that lies
+/// within this of the street's own, across and along, at eight points between them [m].
+/// A choice: 0.1 mm of place is 0.06 mm of height where the setts' felt surface is
+/// steepest (less than 0.3 each way and both at once, `setts::tests`, the steepest 5 mm
+/// step), a hundredth of the relief. Between the checked points the surface may be
+/// further off; `place_cell_tests` compares every such cell of the scene's junctions on
+/// a grid of 9 by 9, corners and edges included, and holds the height to 0.06 mm.
+const PLACE_TOL: f64 = 1e-4;
+/// Such a cell lies this far inside the street's formation at each of those points [m].
+/// Assumed: a margin of a centimetre, far over the rounding of a location, so that no
+/// point of the cell falls on the formation's edge, where the street's place ends.
+const PLACE_INSIDE: f64 = 0.01;
+/// The second-degree weights of the places at 0, 1/2 and 1 for a point at `u` between.
+#[inline]
+fn fit3(u: f64) -> [f64; 3] {
+    [(2.0 * u - 1.0) * (u - 1.0), 4.0 * u * (1.0 - u), u * (2.0 * u - 1.0)]
 }
 
 /// A patch's islands by `CELL` m cell of the patch's rectangle: each cell lists every
@@ -1127,6 +1204,8 @@ pub struct SceneTerrain {
     islands: Vec<IslandRt>,
     /// Each road's own number and its whole road's ends (`piece`).
     pieces: Vec<crate::format::RoadPiece>,
+    /// The routes' numbers and outlines (`world::outline`).
+    routes: Vec<(u32, Vec<crate::format::RoadSample>)>,
     /// Zebra crossings (painted bars on the asphalt).
     zebras: Vec<ZebraRt>,
     /// Per road, per sample: a junction section (`junction_sections`), made on first use.
@@ -1153,6 +1232,8 @@ pub struct SceneTerrain {
     /// index cell): looked at where the other does not reach.
     cell_patch2: Vec<u16>,
     rough: Roughness,
+    /// The scene's waves scaled to a stone street's (`STONE_GD0`): their amplitude's ratio.
+    stone_k: f64,
     rough_scale: AtomicU64,
     /// Wet ground (see `set_moisture`).
     wet: AtomicBool,
@@ -1389,6 +1470,8 @@ impl SceneTerrain {
             roads.push(RoadRt { lim, hold, wallw, samples: ss.clone(), segs, group_ends: vec![None; gaps.len()], grouped: Vec::new(), gaps, gap_end, reach, street, len });
         }
         let islands: Vec<IslandRt> = scene.islands.iter().filter(|i| i.pts.len() >= 3).map(island_rt).collect();
+        // (where stone streets run: a patch near one may hold setts)
+        let stone_at: Vec<[f64; 2]> = scene.roads.iter().flat_map(|r| r.samples.iter().filter(|s| s.surf == surf::STONE).map(|s| s.p)).collect();
         let patches: Vec<PatchRt> = scene
             .patches
             .iter()
@@ -1430,7 +1513,11 @@ impl SceneTerrain {
                     .filter(|(_, bb)| bb[0] <= x1 && bb[1] >= p.x0 && bb[2] <= z1 && bb[3] >= p.z0)
                     .collect();
                 let island_index = IslandIndex::build(p.x0, p.z0, x1, z1, &isl, &islands);
-                PatchRt { p: p.clone(), island_index, setts, cuts, cut_grid }
+                let setts: Vec<(Vec<[f64; 2]>, [f64; 4])> = setts;
+                let reach = STREET_BLEND + 12.0;
+                let stone = !setts.is_empty() || stone_at.iter().any(|q| q[0] >= p.x0 - reach && q[0] <= x1 + reach && q[1] >= p.z0 - reach && q[1] <= z1 + reach);
+                let lay = if stone { (0..(p.nx - 1) * (p.nz - 1)).map(|_| AtomicU16::new(LAY_UNKNOWN)).collect() } else { Vec::new() };
+                PatchRt { p: p.clone(), island_index, setts, stone, lay, place: std::sync::OnceLock::new(), cuts, cut_grid }
             })
             .collect();
         // Cell index: for each cell, the segment of each road nearest the cell centre among
@@ -1591,6 +1678,7 @@ impl SceneTerrain {
         // piece of it is rough as the whole)
         let spans: Vec<(u64, f64, f64, f64)> = pieces.iter().map(|p| (p.id as u64, p.s0, p.s1, p.half)).collect();
         let mut t = SceneTerrain {
+            routes: (scene.roads.iter().zip(&pieces).filter(|(r, _)| r.kind == crate::RoadKind::Main)).map(|(r, p)| (p.id, crate::world::outline(&r.samples).copied().collect())).collect(),
             pieces,
             xings: Vec::new(),
             grid: scene.grid.clone(),
@@ -1614,6 +1702,7 @@ impl SceneTerrain {
             cell_patch,
             cell_patch2,
             rough: Roughness::new(&scene.rough, &spans),
+            stone_k: if scene.rough.gd0 > 0.0 { (STONE_GD0 / scene.rough.gd0).sqrt() } else { 0.0 },
             rough_scale: AtomicU64::new(1.0f64.to_bits()),
             wet: AtomicBool::new(false),
             near: SampleIndex::new(&roads),
@@ -1835,6 +1924,10 @@ impl SceneTerrain {
     /// height query (physics and anything built afterwards).
     pub fn set_roughness(&self, k: f64) {
         self.rough_scale.store(k.max(0.0).to_bits(), Ordering::Relaxed);
+    }
+    /// The routes' numbers and outlines (`roads::Roads::routes`).
+    pub fn routes(&self) -> &[(u32, Vec<crate::format::RoadSample>)] {
+        &self.routes
     }
     pub fn roughness_scale(&self) -> f64 {
         f64::from_bits(self.rough_scale.load(Ordering::Relaxed))
@@ -2267,6 +2360,25 @@ impl SceneTerrain {
         }
     }
 
+    /// `hits_in` for one road alone: its hit in cell `c`, the nearer of its passes.
+    #[inline]
+    fn locate_in(&self, c: usize, road: usize, x: f64, z: f64) -> Option<Hit> {
+        let mut best: Option<Hit> = None;
+        for &(ri, seg) in &self.items[self.start[c] as usize..self.start[c + 1] as usize] {
+            if ri as usize != road {
+                continue;
+            }
+            if let Some(h) = self.walk(road, seg as usize, [x, z], true) {
+                let u = |q: &Hit| (q.d.abs() - q.lat.formation(q.d)).max(0.0).hypot(q.beyond);
+                best = match best {
+                    Some(o) if !(u(&h) < u(&o) || (u(&h) == u(&o) && h.d.abs() < o.d.abs())) => Some(o),
+                    _ => Some(h),
+                };
+            }
+        }
+        best
+    }
+
     /// Locate (x, z) on one road (any distance within its reach).
     pub fn locate(&self, road: usize, x: f64, z: f64) -> Option<Hit> {
         self.hits(x, z).into_iter().flatten().find(|h| h.road == road)
@@ -2287,6 +2399,12 @@ impl SceneTerrain {
             flags: if t < 0.5 { a.flags } else { b.flags },
             pave: [l(a.kerb[0], b.kerb[0]), l(a.kerb[1], b.kerb[1])],
             surf: if t < 0.5 { a.surf } else { b.surf },
+            stone: match (a.surf == surf::STONE, b.surf == surf::STONE) {
+                (true, true) => 1.0,
+                (false, false) => 0.0,
+                (true, false) => 1.0 - smoothstep(t),
+                (false, true) => smoothstep(t),
+            },
             lim: [l(r.lim[seg][0], r.lim[seg + 1][0]), l(r.lim[seg][1], r.lim[seg + 1][1])],
             hold: [l(r.hold[seg][0] as u8 as f64, r.hold[seg + 1][0] as u8 as f64), l(r.hold[seg][1] as u8 as f64, r.hold[seg + 1][1] as u8 as f64)],
             wallw: [l(r.wallw[seg][0] as f64, r.wallw[seg + 1][0] as f64), l(r.wallw[seg][1] as f64, r.wallw[seg + 1][1] as f64)],
@@ -2314,10 +2432,16 @@ impl SceneTerrain {
         if w == 0.0 {
             return 0.0;
         }
-        let mut r = self.rough.at(ri, s, d, x, z);
-        if lat.surf == surf::STONE {
-            r -= SETT_JOINT * (joint(s / SETT_PITCH[0]).max(joint(d / SETT_PITCH[1])));
-        }
+        // (a stone street: its own waves, and the setts laid along it, `sett_place`)
+        let stone = || self.stone_k * self.rough.waves(ri, s, d, x, z) + crate::setts::felt(d, s);
+        let r = if lat.stone >= 1.0 {
+            stone()
+        } else if lat.stone <= 0.0 {
+            self.rough.at(ri, s, d, x, z)
+        } else {
+            let a = self.rough.at(ri, s, d, x, z);
+            a + lat.stone * (stone() - a)
+        };
         k * w * r
     }
 
@@ -2838,8 +2962,9 @@ impl SceneTerrain {
     /// The patch raster's height at (x, z), by a retaining wall through the patch its own
     /// side's: read `WALL_CUT` m out from the wall's line (`wall_cut`), so the surface
     /// meets the wall's face level on both sides (the step is inside the wall).
+    /// `at` is the point on the raster (`Patch::locate`).
     #[inline]
-    fn patch_h(&self, pi: usize, x: f64, z: f64) -> f64 {
+    fn patch_h_at(&self, pi: usize, x: f64, z: f64, at: (usize, usize, f64, f64)) -> f64 {
         let p = &self.patches[pi].p;
         if !self.patches[pi].cuts.is_empty() {
             if let Some(c) = self.wall_cut(pi, x, z) {
@@ -2847,25 +2972,36 @@ impl SceneTerrain {
                 return p.sample(&p.h, x + k * c.out[0], z + k * c.out[1]);
             }
         }
-        p.sample(&p.h, x, z)
+        p.sample_at(&p.h, at)
     }
 
     /// Patch surface at (x, z): baked height, kerbs of raised islands, roughness on the
     /// paved area.
-    fn patch_height(&self, pi: usize, x: f64, z: f64, rk: f64) -> f64 {
+    fn patch_height(&self, pi: usize, x: f64, z: f64, rk: f64, hits: Option<&[Option<Hit>; MAX_HITS]>) -> f64 {
         let pr = &self.patches[pi];
         let p = &pr.p;
-        let mut h = self.patch_h(pi, x, z);
-        let sdf = p.sample(&p.sdf, x, z);
+        // (the point's cell of the raster, worked out once for all that is read there)
+        let at = p.locate(x, z);
+        let mut h = self.patch_h_at(pi, x, z, at);
+        let sdf = p.sample_at(&p.sdf, at);
         if sdf > 0.0 && !p.kerb.is_empty() {
-            let kb = p.sample(&p.kerb, x, z);
+            let kb = p.sample_at(&p.kerb, at);
             if kb > 0.0 {
                 h += kb * smoothstep(sdf / KERB_CHAMFER);
             }
         }
         let k = rk;
         if k > 0.0 && sdf < ROUGH_EDGE {
-            h += k * smoothstep((ROUGH_EDGE - sdf) / ROUGH_EDGE) * self.rough.texture(x, z);
+            let mut r = self.rough.texture(x, z);
+            if pr.stone {
+                // (setts on the patch: a street's own or a square's, as `sett_lay` says)
+                let lay = self.patch_felt(pi, x, z, at, hits);
+                if let Some((w, felt)) = lay {
+                    let stone = self.stone_k * r + felt;
+                    r = if w >= 1.0 { stone } else { r + w * (stone - r) };
+                }
+            }
+            h += k * smoothstep((ROUGH_EDGE - sdf) / ROUGH_EDGE) * r;
         }
         h + self.island_kerb(pi, x, z)
     }
@@ -2918,7 +3054,7 @@ impl SceneTerrain {
     fn base_in(&self, patch: Option<usize>, x: f64, z: f64, hits: &[Option<Hit>; MAX_HITS], rk: f64) -> f64 {
         let mut b = if let Some(pi) = patch {
             let p = &self.patches[pi].p;
-            let hp = self.patch_height(pi, x, z, rk);
+            let hp = self.patch_height(pi, x, z, rk, Some(hits));
             let ins = p.inset(x, z);
             if ins >= p.blend {
                 hp
@@ -3024,7 +3160,7 @@ impl SceneTerrain {
         if let Some(pi) = patch {
             let p = &self.patches[pi].p;
             if p.inset(x, z) >= p.blend {
-                return up(self.patch_height(pi, x, z, rk));
+                return up(self.patch_height(pi, x, z, rk, None));
             }
         }
         // Fast path: one ribbon in reach, no junction patch (most of a road).
@@ -3532,6 +3668,308 @@ impl SceneTerrain {
             && !hits.iter().flatten().any(|h| h.beyond == 0.0 && h.d.abs() <= h.lat.asphalt(h.d) + SQUARE_EDGE)
     }
 
+    /// The setts laid at (x, z) of patch `pi`, wherever the patch is paved: the street's
+    /// whose formation holds the point (the first, as the surface is told), else a square's
+    /// (`on_setts`). The street if any, and the point's place on the paving.
+    fn patch_lay(&self, pi: usize, x: f64, z: f64, hits: &[Option<Hit>; MAX_HITS]) -> Option<(Option<usize>, [f64; 2])> {
+        if let Some(h) = hits.iter().flatten().find(|h| Self::in_formation(h)) {
+            if h.lat.surf == surf::STONE {
+                return Some((Some(h.road), Self::place_of(h)));
+            }
+        }
+        self.on_setts(pi, x, z, hits).then_some((None, [x, -z]))
+    }
+
+    /// What patch `pi`'s raster cell (ix, iz) holds (`PatchRt::lay`), worked out the first
+    /// time it is asked for from the 16 nodes round it.
+    fn lay_cell(&self, pi: usize, ix: usize, iz: usize) -> u16 {
+        let pr = &self.patches[pi];
+        let p = &pr.p;
+        let slot = &pr.lay[iz * (p.nx - 1) + ix];
+        let known = slot.load(Ordering::Relaxed);
+        if known != LAY_UNKNOWN {
+            return known;
+        }
+        let kind = |lay: Option<(Option<usize>, [f64; 2])>| match lay {
+            None => LAY_NONE,
+            Some((None, _)) => LAY_SQUARE,
+            Some((Some(r), _)) => u16::try_from(r).ok().filter(|&r| r < (u16::MAX >> 4) - LAY_ROAD).map_or(LAY_MIXED, |r| r + LAY_ROAD),
+        };
+        let lay_at = |qx: f64, qz: f64| kind(self.patch_lay(pi, qx, qz, &self.hits(qx, qz)));
+        // The nodes from one before the cell to one past it: 1 stone, 2 other paving, 0 off
+        // the paving (clamped at the patch's rectangle).
+        let mut node = [[0u16; 4]; 4];
+        let mut what = [[LAY_NONE; 4]; 4];
+        for (j, row) in node.iter_mut().enumerate() {
+            for (i, v) in row.iter_mut().enumerate() {
+                let (nx, nz) = ((ix + i).saturating_sub(1).min(p.nx - 1), (iz + j).saturating_sub(1).min(p.nz - 1));
+                what[j][i] = lay_at(p.x0 + nx as f64 * p.cell, p.z0 + nz as f64 * p.cell);
+                *v = if what[j][i] != LAY_NONE {
+                    1
+                } else if p.sdf[nz * p.nx + nx] < 0.0 {
+                    2
+                } else {
+                    0
+                };
+            }
+        }
+        let mut code = lay_at(p.x0 + (ix as f64 + 0.5) * p.cell, p.z0 + (iz as f64 + 0.5) * p.cell);
+        let mut full = 0u16;
+        for (k, (i, j)) in [(1usize, 1usize), (2, 1), (1, 2), (2, 2)].into_iter().enumerate() {
+            if what[j][i] != code {
+                code = LAY_MIXED;
+            }
+            if node[j][i] == 1 && (j - 1..=j + 1).all(|b| (i - 1..=i + 1).all(|a| node[b][a] != 2)) {
+                full |= 1 << k;
+            }
+        }
+        let code = code << 4 | full;
+        slot.store(code, Ordering::Relaxed);
+        code
+    }
+
+    /// The setts a tyre meets at (x, z) of patch `pi`: how much of them (1 in full; less
+    /// within a raster cell of other paving, eased, so the tyres meet no lip where setts
+    /// and asphalt meet in a junction) and the height felt of them at the point's place
+    /// (`setts::felt`). With no hits in hand
+    /// (the patch's core, a tyre's contact rays) the cell's street is located alone where
+    /// the cell's corners and middle all lie on that street's setts; any other cell, and a
+    /// point its cell's street does not hold, is `patch_lay`. (That differs from `patch_lay`
+    /// only where another street's formation, earlier in the index, cuts a cell without
+    /// reaching its corners or its middle: less than half a cell.)
+    fn patch_felt(&self, pi: usize, x: f64, z: f64, (ix, iz, fx, fz): (usize, usize, f64, f64), hits: Option<&[Option<Hit>; MAX_HITS]>) -> Option<(f64, f64)> {
+        let code = self.lay_cell(pi, ix, iz);
+        let full = code & 15;
+        if full == 0 {
+            return None;
+        }
+        let w = if full == 15 {
+            1.0
+        } else {
+            let c = |k: u16| (full >> k & 1) as f64;
+            (c(0) * (1.0 - fx) + c(1) * fx) * (1.0 - fz) + (c(2) * (1.0 - fx) + c(3) * fx) * fz
+        };
+        let lay = match (hits, code >> 4) {
+            (Some(hits), _) => self.patch_lay(pi, x, z, hits),
+            (None, LAY_NONE) => None,
+            (None, LAY_SQUARE) => Some((None, [x, -z])),
+            (None, LAY_MIXED) => self.patch_lay(pi, x, z, &self.hits(x, z)),
+            (None, road) => {
+                let road = (road - LAY_ROAD) as usize;
+                if w > 0.0 {
+                    if let Some(f) = self.cell_felt(pi, ix, iz, fx, fz, road) {
+                        return Some((w, f));
+                    }
+                }
+                match self.cell(x, z).and_then(|c| self.locate_in(c, road, x, z)) {
+                    Some(h) if Self::in_formation(&h) && h.lat.surf == surf::STONE => Some((Some(road), Self::place_of(&h))),
+                    _ => self.patch_lay(pi, x, z, &self.hits(x, z)),
+                }
+            }
+        };
+        lay.filter(|_| w > 0.0).map(|(_, at)| (w, crate::setts::felt(at[0], at[1])))
+    }
+
+    /// The setts of street `road` felt at (fx, fz) of cell (ix, iz) of patch `pi`'s raster,
+    /// from the cell's own places (`PlaceCell`) where the cell lies in one of the street's
+    /// sections and the surface through them is the street's own place within `PLACE_TOL`
+    /// (`PLACE_FITTED`), from the section alone where a section's line crosses the cell
+    /// (`PLACE_WALKED`); None where the street is to be located at each point. The places are worked out the first time the cell is asked for, the
+    /// same values whoever writes them.
+    #[inline]
+    fn cell_felt(&self, pi: usize, ix: usize, iz: usize, fx: f64, fz: f64, road: usize) -> Option<f64> {
+        let pr = &self.patches[pi];
+        let n = pr.p.nx - 1;
+        let cells = pr.place.get_or_init(|| (0..n * (pr.p.nz - 1)).map(|_| PlaceCell { state: AtomicU8::new(PLACE_UNKNOWN), at: Default::default() }).collect());
+        let c = &cells[iz * n + ix];
+        let mut state = c.state.load(Ordering::Acquire);
+        if state == PLACE_UNKNOWN {
+            state = self.cell_place_make(pi, ix, iz, road, c);
+        }
+        match state {
+            PLACE_FITTED => {
+                let (a, b) = (fit3(fx), fit3(fz));
+                let l = |k: usize| {
+                    let v = |i: usize| f32::from_bits(c.at[k + i].load(Ordering::Relaxed)) as f64;
+                    let row = |r: usize| v(r) * a[0] + v(r + 1) * a[1] + v(r + 2) * a[2];
+                    row(0) * b[0] + row(3) * b[1] + row(6) * b[2]
+                };
+                Some(crate::setts::felt_samples(l(0), l(9)))
+            }
+            PLACE_WALKED => {
+                let p = &pr.p;
+                let at = self.walk_place(road, c.at[0].load(Ordering::Relaxed) as usize, [p.x0 + (ix as f64 + fx) * p.cell, p.z0 + (iz as f64 + fz) * p.cell])?;
+                Some(crate::setts::felt(at[0], at[1]))
+            }
+            _ => None,
+        }
+    }
+
+    /// Works out cell (ix, iz)'s places (`cell_felt`) and its state.
+    #[cold]
+    fn cell_place_make(&self, pi: usize, ix: usize, iz: usize, road: usize, c: &PlaceCell) -> u8 {
+        let p = &self.patches[pi].p;
+        // The street's own place at a point of the cell (u, v in cells from its corner),
+        // where the point lies well inside its setts.
+        let own = |u: f64, v: f64| {
+            let (x, z) = (p.x0 + (ix as f64 + u) * p.cell, p.z0 + (iz as f64 + v) * p.cell);
+            let h = self.cell(x, z).and_then(|ci| self.locate_in(ci, road, x, z))?;
+            (h.beyond == 0.0 && h.lat.surf == surf::STONE && h.lat.formation(h.d) - h.d.abs() >= PLACE_INSIDE).then(|| (Self::place_of(&h), h.seg))
+        };
+        let points = [(0.25, 0.25), (0.75, 0.25), (0.25, 0.75), (0.75, 0.75), (0.25, 0.5), (0.75, 0.5), (0.5, 0.25), (0.5, 0.75)];
+        let state = (|| {
+            let mut k = [[0.0f64; 2]; 9];
+            let mut segs = [0usize; 17];
+            for (i, at) in k.iter_mut().enumerate() {
+                (*at, segs[i]) = own((i % 3) as f64 * 0.5, (i / 3) as f64 * 0.5)?;
+            }
+            // (a cell a section's line crosses has a kink in its place, which the checked
+            // points may miss near a corner: only a cell in one section is fitted)
+            let mut within = true;
+            let mut between = [[0.0f64; 2]; 8];
+            for (n, (at, (u, v))) in between.iter_mut().zip(points).enumerate() {
+                (*at, segs[9 + n]) = own(u, v)?;
+                let (a, b) = (fit3(u), fit3(v));
+                for j in 0..2 {
+                    let row = |r: usize| k[r][j] * a[0] + k[r + 1][j] * a[1] + k[r + 2][j] * a[2];
+                    within &= (row(0) * b[0] + row(3) * b[1] + row(6) * b[2] - at[j]).abs() <= PLACE_TOL;
+                }
+            }
+            if within && segs.iter().all(|&g| g == segs[0]) {
+                // In the tile's samples, less the whole tiles under the first corner (`f32`
+                // keeps 0.5 um there).
+                for (i, a) in c.at.iter().enumerate() {
+                    let j = i / 9;
+                    let whole = (k[0][j] / crate::setts::TILE[j]).floor() * crate::setts::TILE[j];
+                    a.store((((k[i % 9][j] - whole) * crate::setts::FELT_PER_M) as f32).to_bits(), Ordering::Relaxed);
+                }
+                return Some(PLACE_FITTED);
+            }
+            // The section under the cell's middle, where the walk from it gives the very
+            // place the street's location does at all 17 points.
+            let xz = |u: f64, v: f64| [p.x0 + (ix as f64 + u) * p.cell, p.z0 + (iz as f64 + v) * p.cell];
+            let seg = segs[4];
+            let nine = (0..9).map(|i| ((i % 3) as f64 * 0.5, (i / 3) as f64 * 0.5));
+            let same = nine.chain(points).zip(k.iter().chain(&between)).all(|((u, v), at)| self.walk_place(road, seg, xz(u, v)) == Some(*at));
+            same.then(|| {
+                c.at[0].store(seg as u32, Ordering::Relaxed);
+                PLACE_WALKED
+            })
+        })()
+        .unwrap_or(PLACE_EXACT);
+        c.state.store(state, Ordering::Release);
+        state
+    }
+
+    /// The place of `p` on street `ri`'s setts (`place_of` of its hit) by the walk from
+    /// section `i` alone, without the cross-section: for a point known to lie inside the
+    /// street's formation, off its ends (`cell_place_make`). None where the walk does not
+    /// settle in a section, and on a street with a bridge or a tunnel.
+    #[inline]
+    fn walk_place(&self, ri: usize, mut i: usize, p: [f64; 2]) -> Option<[f64; 2]> {
+        let r = &self.roads[ri];
+        if !r.gaps.is_empty() {
+            return None;
+        }
+        let last = r.segs.len() - 1;
+        let mut dir = 0i32;
+        for _ in 0..8 {
+            let sg = &r.segs[i];
+            let t = sg.invert_t(p);
+            if t < 0.0 && i > 0 && dir <= 0 {
+                i -= 1;
+                dir = -1;
+            } else if t > 1.0 && i < last && dir >= 0 {
+                i += 1;
+                dir = 1;
+            } else {
+                return (0.0..=1.0).contains(&t).then(|| [sg.d_at(p, t), sg.s0 + t * sg.len]);
+            }
+        }
+        None
+    }
+
+    /// The raster cells of junction patches read on a street's setts so far: how many take
+    /// the place from the cell's own places or its section (`PLACE_FITTED`, `PLACE_WALKED`),
+    /// and how many locate the street at each point (`cell_felt`).
+    pub fn sett_cells(&self) -> [usize; 2] {
+        let mut n = [0; 2];
+        for c in self.patches.iter().filter_map(|pr| pr.place.get()).flat_map(|c| c.iter()) {
+            match c.state.load(Ordering::Acquire) {
+                PLACE_FITTED | PLACE_WALKED => n[0] += 1,
+                PLACE_EXACT => n[1] += 1,
+                _ => {}
+            }
+        }
+        n
+    }
+
+    /// How much of a stone street's roughness the tyres meet at (x, z), 0 to 1: 1 on setts,
+    /// less where they are eased into other paving (`Lateral::stone`, `patch_felt`).
+    pub fn sett_share(&self, x: f64, z: f64) -> f64 {
+        let hits = self.hits(x, z);
+        if let Some(pi) = self.cell(x, z).and_then(|c| self.patch_at(c, x, z)) {
+            let pr = &self.patches[pi];
+            if pr.p.inset(x, z) >= pr.p.blend {
+                return if pr.stone { self.patch_felt(pi, x, z, pr.p.locate(x, z), Some(&hits)).map_or(0.0, |l| l.0) } else { 0.0 };
+            }
+        }
+        hits.iter().flatten().find(|h| Self::in_formation(h)).map_or(0.0, |h| h.lat.stone)
+    }
+
+    /// A hit's place on its street's setts: across from the centre line, along by the
+    /// whole road's stations (the same in a scene pack and in every scene brick); past the
+    /// street's end straight on from its last section.
+    #[inline]
+    fn place_of(h: &Hit) -> [f64; 2] {
+        [h.d, if h.seg == 0 && h.t <= 0.0 { h.s - h.beyond } else { h.s + h.beyond }]
+    }
+
+    /// The setts laid under a point on the level a point at height `y` belongs to: the
+    /// street they belong to (None on a square paved in setts) and the point's place on the
+    /// paving, (across, along) [m], which `setts` reads. None where the surface is not
+    /// stone. On a street, and on a junction that is the street's, across is the offset
+    /// from its centre line and along its station; on a square the fans run north: east and
+    /// north in the scene's metres, which a scene pack and its bricks share.
+    pub fn sett_lay(&self, x: f64, z: f64, y: f64) -> Option<(Option<usize>, [f64; 2])> {
+        let (sf, hit) = self.surface_near_model(x, z, y);
+        if sf != Surface::Stone {
+            return None;
+        }
+        match hit {
+            Some(h) if h.lat.surf == surf::STONE => Some((Some(h.road), Self::place_of(&h))),
+            _ => Some((None, [x, -z])),
+        }
+    }
+
+    /// A point's place on the setts laid there (`sett_lay`), None off the stone.
+    pub fn sett_place(&self, x: f64, z: f64, y: f64) -> Option<[f64; 2]> {
+        self.sett_lay(x, z, y).map(|l| l.1)
+    }
+
+    /// The place of (x, z) on street `road`'s setts, for a point known to belong to it near
+    /// station `near` (a corner of a piece of its paving): the terrain's own answer where
+    /// that lies within `SETT_NEAR` of the station, else the section at the station carried
+    /// straight on (past the street's end, off its reach, or where the street passes by
+    /// again and the nearer pass is the other one).
+    pub fn sett_place_on(&self, road: usize, x: f64, z: f64, near: f64) -> [f64; 2] {
+        if let Some(h) = self.locate(road, x, z) {
+            let at = Self::place_of(&h);
+            if (at[1] - near).abs() <= SETT_NEAR {
+                return at;
+            }
+        }
+        let ss = &self.roads[road].samples;
+        let (seg, t) = self.seg_at(road, near.clamp(ss[0].s, ss[ss.len() - 1].s));
+        let sg = &self.roads[road].segs[seg];
+        let c = [sg.c0[0] + t * sg.dc[0], sg.c0[1] + t * sg.dc[1]];
+        let n = [sg.n0[0] + t * sg.dn[0], sg.n0[1] + t * sg.dn[1]];
+        let l = n[0].hypot(n[1]);
+        let n = [n[0] / l, n[1] / l];
+        let q = [x - c[0], z - c[1]];
+        [q[0] * n[0] + q[1] * n[1], sg.s0 + t * sg.len + q[0] * n[1] - q[1] * n[0]]
+    }
+
     /// The surface kind at (x, z) on the model's top level, seen from above (as `height_at`:
     /// without the ground set; a street under a rail bridge is its asphalt).
     pub fn surface(&self, x: f64, z: f64) -> (Surface, Option<Hit>) {
@@ -3569,7 +4007,8 @@ impl SceneTerrain {
         Some(Self::section_at(&r.samples[i], x, z))
     }
 
-    fn section_at(s: &RoadSample, x: f64, z: f64) -> (f64, f64, f64) {
+    /// A section as seen from (x, z): (its station, the lateral offset, the road's heading).
+    pub(crate) fn section_at(s: &RoadSample, x: f64, z: f64) -> (f64, f64, f64) {
         let d = (x - s.p[0]) * s.n[0] + (z - s.p[1]) * s.n[1];
         let tng = [s.n[1], -s.n[0]];
         (s.s, d, (-tng[1]).atan2(tng[0]))
@@ -3592,45 +4031,53 @@ impl SceneTerrain {
         Some(Self::section_at(&r.samples[i], x, z))
     }
 
-    /// Nearest road section to (x, z): (road, s, lateral offset d, road heading yaw). On a
-    /// formation that road wins, else, of the roads passing within 60 m of the nearest
-    /// open road point, the one with the smallest lateral offset at its nearest point.
+    /// Nearest road section to (x, z) ([`nearest`]): (road, s, lateral offset d, road
+    /// heading yaw).
     pub fn nearest_section(&self, x: f64, z: f64) -> Option<(usize, f64, f64, f64)> {
-        if let Some(ri) = self.owner_road(x, z) {
-            if let Some((s, d, yaw)) = self.nearest_on(ri, x, z) {
-                return Some((ri, s, d, yaw));
-            }
-        }
-        // The nearest open sample of any road (d0), then per road its nearest open sample
-        // if within d0 + 60 m (d², index).
-        let trees = &self.near.roads;
-        let mut d02 = f64::INFINITY;
-        for tr in trees {
-            if let Some((d2, _)) = tr.nearest(x, z, d02) {
-                d02 = d02.min(d2);
-            }
-        }
-        let d0 = d02.sqrt();
-        let reach = (d0 + 60.0) * (d0 + 60.0);
-        // (Squared and rounded, `reach` may sit below a d² whose root is d0 + 60: widen it
-        // a little and filter on the root as before.)
-        let per: Vec<Option<(f64, usize)>> = trees.iter().map(|tr| tr.nearest(x, z, reach * (1.0 + 1e-9) + 1e-9)).collect();
-        per.iter()
-            .enumerate()
-            .filter_map(|(ri, b)| b.filter(|b| b.0.sqrt() <= d0 + 60.0).map(|(_, i)| (ri, i)))
-            .map(|(ri, i)| {
-                let (s, d, yaw) = Self::section_at(&self.roads[ri].samples[i], x, z);
-                (ri, s, d, yaw)
-            })
-            .min_by(|a, b| a.2.abs().total_cmp(&b.2.abs()))
+        let owner = self.owner_road(x, z).map(|ri| (0, ri));
+        let (_, ri, i) = nearest(&[self], owner, x, z, f64::INFINITY, &|_, _| true)?;
+        let (s, d, yaw) = Self::section_at(&self.roads[ri].samples[i], x, z);
+        Some((ri, s, d, yaw))
     }
 }
 
-/// A sett joint profile over a pitch coordinate `u` (1 in the joint, 0 on the stone).
-#[inline]
-fn joint(u: f64) -> f64 {
-    let f = (u.rem_euclid(1.0) - 0.5).abs() * 2.0;
-    smoothstep((f - 0.82) / 0.18)
+/// The road at (x, z) over one or more parts of a scene's ground, of the roads `takes`
+/// lets through (by part and road): (part, road, section). The road whose formation holds
+/// the point (`owner`) wins; else, of the roads passing within 60 m of the nearest open
+/// road point (itself within `reach`), the one with the smallest lateral offset at its
+/// nearest point. A road in several parts counts once, by its own number.
+pub(crate) fn nearest(parts: &[&SceneTerrain], owner: Option<(usize, usize)>, x: f64, z: f64, reach: f64, takes: &dyn Fn(usize, usize) -> bool) -> Option<(usize, usize, usize)> {
+    if let Some((k, ri)) = owner.filter(|&(k, ri)| takes(k, ri)) {
+        if let Some((_, i)) = parts[k].near.roads[ri].nearest(x, z, f64::INFINITY) {
+            return Some((k, ri, i));
+        }
+    }
+    let trees = || parts.iter().enumerate().flat_map(|(k, t)| t.near.roads.iter().enumerate().map(move |(ri, tr)| (k, ri, tr))).filter(|&(k, ri, _)| takes(k, ri));
+    let mut d02 = reach * reach;
+    let mut any = false;
+    for (_, _, tr) in trees() {
+        if let Some((d2, _)) = tr.nearest(x, z, d02) {
+            d02 = d2;
+            any = true;
+        }
+    }
+    if !any {
+        return None;
+    }
+    let d0 = d02.sqrt();
+    // (Squared and rounded, the bound may sit below a d² whose root is d0 + 60: widen it a
+    // little and filter on the root.)
+    let bound = (d0 + 60.0) * (d0 + 60.0) * (1.0 + 1e-9) + 1e-9;
+    let mut per: Vec<(u32, f64, f64, (usize, usize, usize))> = trees()
+        .filter_map(|(k, ri, tr)| {
+            let (d2, i) = tr.nearest(x, z, bound).filter(|b| b.0.sqrt() <= d0 + 60.0)?;
+            let (_, d, _) = SceneTerrain::section_at(&parts[k].roads[ri].samples[i], x, z);
+            Some((parts[k].pieces[ri].id, d2, d.abs(), (k, ri, i)))
+        })
+        .collect();
+    per.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
+    per.dedup_by_key(|p| p.0);
+    per.into_iter().min_by(|a, b| a.2.total_cmp(&b.2)).map(|p| p.3)
 }
 
 /// Of two levels, the one a point at height `y` stands on: the highest not more than
@@ -3776,4 +4223,102 @@ impl Terrain for SceneTerrain {
 
     // `flat_region` stays `None`: nothing on a real road is exactly flat (gradient,
     // crossfall), so the tyre always uses the enveloping contact.
+}
+
+#[cfg(test)]
+mod place_cell_tests {
+    use super::*;
+
+    /// Every raster cell of the scene's junctions that takes a street's place from its
+    /// own nine places (`PLACE_FITTED`) gives the height of the setts the located street
+    /// does, within the stated 0.06 mm, on a grid of 9 by 9 over the cell with its
+    /// corners and edges; so does a cell read from its section (`PLACE_WALKED`, the very
+    /// place at the 17 points it was made from). Also what the cells' places take: the largest patch's memory and the time of
+    /// the first reading there, which allocates them (inside a physics step).
+    #[test]
+    fn cells_hold_the_streets_place() {
+        let dir = std::env::var_os("M7_SCENES")
+            .filter(|v| !v.is_empty())
+            .map_or_else(|| std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets/scenes"), std::path::PathBuf::from);
+        let path = dir.join("tusa-cefalu.m7scene");
+        let Ok(bytes) = std::fs::read(&path) else {
+            eprintln!("*** SKIPPED: {} not found, nothing checked ***", path.display());
+            return;
+        };
+        let t = SceneTerrain::new(&crate::format::Scene::from_bytes(&bytes).expect("read scene"));
+        let (mut n, mut worst, mut worst_place) = ([0usize; 3], 0.0f64, 0.0f64);
+        let (mut worst_walked, mut unsettled) = (0.0f64, 0usize);
+        let (mut largest, mut first) = (0usize, std::time::Duration::ZERO);
+        for (pi, pr) in t.patches.iter().enumerate() {
+            if !pr.stone {
+                continue;
+            }
+            let p = &pr.p;
+            for iz in 0..p.nz - 1 {
+                for ix in 0..p.nx - 1 {
+                    let code = t.lay_cell(pi, ix, iz);
+                    if code & 15 != 15 || code >> 4 < LAY_ROAD {
+                        continue;
+                    }
+                    let road = ((code >> 4) - LAY_ROAD) as usize;
+                    let cells = (p.nx - 1) * (p.nz - 1);
+                    let started = std::time::Instant::now();
+                    let made = pr.place.get().is_none();
+                    t.cell_felt(pi, ix, iz, 0.5, 0.5, road);
+                    if made && cells > largest {
+                        (largest, first) = (cells, started.elapsed());
+                    }
+                    let state = pr.place.get().unwrap()[iz * (p.nx - 1) + ix].state.load(Ordering::Acquire);
+                    n[(state - PLACE_EXACT) as usize] += 1;
+                    if state == PLACE_EXACT {
+                        continue;
+                    }
+                    for k in 0..81 {
+                        let (fx, fz) = ((k % 9) as f64 / 8.0, (k / 9) as f64 / 8.0);
+                        let (x, z) = (p.x0 + (ix as f64 + fx) * p.cell, p.z0 + (iz as f64 + fz) * p.cell);
+                        let h = t.cell(x, z).and_then(|c| t.locate_in(c, road, x, z)).expect("the street under its cell");
+                        let at = SceneTerrain::place_of(&h);
+                        let own = crate::setts::felt(at[0], at[1]);
+                        // (a walk that does not settle hands the point to the location)
+                        let Some(felt) = t.cell_felt(pi, ix, iz, fx, fz, road) else {
+                            assert!(state == PLACE_WALKED);
+                            unsettled += 1;
+                            continue;
+                        };
+                        assert!((felt - own).abs() <= 6e-5, "cell ({ix}, {iz}) of patch {pi}, state {state}, at ({fx}, {fz}): {:.4} mm off", (felt - own).abs() * 1e3);
+                        if state == PLACE_WALKED {
+                            worst_walked = worst_walked.max((felt - own).abs());
+                            continue;
+                        }
+                        worst = worst.max((felt - own).abs());
+                        // (the place itself, from the fitted surface as `cell_felt` reads it)
+                        let c = &pr.place.get().unwrap()[iz * (p.nx - 1) + ix];
+                        let (a, b) = (fit3(fx), fit3(fz));
+                        for j in 0..2 {
+                            let v = |i: usize| f32::from_bits(c.at[j * 9 + i].load(Ordering::Relaxed)) as f64;
+                            let row = |r: usize| v(r) * a[0] + v(r + 1) * a[1] + v(r + 2) * a[2];
+                            let fit = (row(0) * b[0] + row(3) * b[1] + row(6) * b[2]) / crate::setts::FELT_PER_M;
+                            let tile = crate::setts::TILE[j];
+                            let off = (fit - at[j]).rem_euclid(tile);
+                            worst_place = worst_place.max(off.min(tile - off));
+                        }
+                    }
+                }
+            }
+        }
+        println!(
+            "{} fitted, {} walked, {} located cells; fitted cells within {:.4} mm of height and {:.3} mm of place, walked within {:.4} mm ({} points handed on); the largest patch's places: {} cells, {} kB, first reading {:.2} ms",
+            n[1],
+            n[2],
+            n[0],
+            worst * 1e3,
+            worst_place * 1e3,
+            worst_walked * 1e3,
+            unsettled,
+            largest,
+            largest * std::mem::size_of::<PlaceCell>() / 1000,
+            first.as_secs_f64() * 1e3
+        );
+        assert!(n[1] + n[2] > 20 * n[0] && n[1] + n[2] > 500, "{n:?}");
+    }
 }

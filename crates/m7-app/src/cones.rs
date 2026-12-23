@@ -586,7 +586,7 @@ fn edge_in_flank(
 #[cfg(test)]
 mod tests {
     use crate::cars::CarKind;
-    use crate::shaping::RawInput;
+    use crate::controls::shaping::RawInput;
     use crate::sim::Sim;
     use bevy::prelude::Vec3;
     use m7_physics::nalgebra::Point3;
@@ -646,6 +646,7 @@ mod tests {
     /// outline is built from).
     #[test]
     fn front_lower_edges_are_the_drawn_bodies() {
+        let _lock = crate::cars::SUNROOF_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut off = Vec::new();
         for k in CarKind::ALL {
             let (y, model) = drawn_front_edge(k);

@@ -52,7 +52,9 @@ pub const BOX_SIDE: f64 = 6.0;
 /// far side, on the right-hand side for the run's way, else on the left [m] (a choice),
 /// moved out by up to `BOARD_SEARCH` until it is off every road and `BOARD_CLEAR` from
 /// every building and wall (`board_spot`).
+#[cfg(test)]
 pub const BOARD_OUT: f64 = 1.0;
+#[cfg(test)]
 pub const BOARD_SEARCH: f64 = 6.0;
 /// ... its foot's distance from a building's or a wall's line [m] (a choice: half the
 /// board's 2.5 m width and a little).
@@ -510,6 +512,7 @@ pub fn box_middle(_t: &SceneTerrain, r: &Resolved) -> ([f64; 2], f64) {
 
 /// Whether `q` lies within `clear` of the line through `pts` (`closed`: a footprint, `q`
 /// inside it too).
+#[cfg(test)]
 pub fn near_line(pts: &[[f64; 2]], closed: bool, q: [f64; 2], clear: f64) -> bool {
     let n = pts.len();
     // (Far off: not near. A footprint or a wall is a few hundred metres at most.)
@@ -558,14 +561,17 @@ pub fn start_names(scene_key: &str) -> Vec<String> {
 /// on the road (`course_view`), the scene's first spawn (`layout`) and `--at`. A file that
 /// does not fit is reported here, once, and then no part has the run: none can show a run
 /// another has not got. (Kept while the scene's terrain lives; a rebuilt scene, as
-/// `--watch-scene` makes, is put on its roads again.)
+/// `--watch-scene` makes, is put on its roads again, and so is the file read again by
+/// `--watch-challenges`.)
 pub fn for_scene(road: &crate::scene::RoadScene) -> Option<Arc<Resolved>> {
-    type Done = Vec<(Weak<SceneTerrain>, Option<Arc<Resolved>>)>;
+    type Done = Vec<(Weak<SceneTerrain>, u64, Option<Arc<Resolved>>)>;
     static DONE: Mutex<Done> = Mutex::new(Vec::new());
     let mut done = DONE.lock().unwrap_or_else(|e| e.into_inner());
-    done.retain(|(w, _)| w.strong_count() > 0);
+    // (Placed again after the file was read again, `challenge_list::file_generation`.)
+    let generation = crate::challenge_list::file_generation();
+    done.retain(|(w, g, _)| w.strong_count() > 0 && *g == generation);
     let this = Arc::as_ptr(&road.terrain);
-    if let Some((_, r)) = done.iter().find(|(w, _)| std::ptr::eq(w.as_ptr(), this)) {
+    if let Some((_, _, r)) = done.iter().find(|(w, _, _)| std::ptr::eq(w.as_ptr(), this)) {
         return r.clone();
     }
     let r = match from_file(&road.scene, &road.terrain) {
@@ -583,7 +589,7 @@ pub fn for_scene(road: &crate::scene::RoadScene) -> Option<Arc<Resolved>> {
             None
         }
     };
-    done.push((Arc::downgrade(&road.terrain), r.clone()));
+    done.push((Arc::downgrade(&road.terrain), generation, r.clone()));
     r
 }
 

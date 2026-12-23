@@ -2,8 +2,8 @@
 //! peak decelerations, contact forces, rebound and exit speed / angle. Run with
 //! `cargo test --release -p m7-app crash_ -- --nocapture` to see the numbers.
 
+use crate::controls::shaping::RawInput;
 use crate::layout::{Layout, Obstacle, ObstacleKind, Shape};
-use crate::shaping::RawInput;
 use crate::sim::{Sim, DT};
 use m7_physics::nalgebra::Vector3;
 use m7_physics::{Car, CarParams, Composite};

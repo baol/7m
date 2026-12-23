@@ -24,6 +24,12 @@
 # and a normal run costs the same ($0.15 for the game job). A run that hangs now costs at
 # most $0.20 for that job instead of $0.15.
 #
+# By 23 Dec 2026 the game job no longer fits 40 min: with the cars read from model files
+# its tests alone run past 27 min (the model tests about 6 of them), after 14 min of
+# set-up and build, and the run of that day was stopped at the limit with no test
+# failing. The limit is 60 min: a normal run is now about 45 min ($0.23 for the game
+# job, up from $0.19 the day before), and a run that hangs costs at most $0.30.
+#
 # The roadster's regression trace (crates/m7-physics/tests/regression.rs) is skipped here:
 # its hashes are of a macOS build, and Linux's maths library differs in the last digits
 # (seen on both x86-64 and ARM runners). It is run on a Mac before every change, as
@@ -54,7 +60,7 @@ jobs:
   game:
     name: game (build, tests, self-test)
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 40
+    timeout-minutes: 60
     defaults:
       run:
         shell: bash

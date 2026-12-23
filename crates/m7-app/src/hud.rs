@@ -1223,11 +1223,22 @@ fn update_hud(
     let pause_only = crate::touch_menu::ui_pause_only(touch_help.as_deref(), touch_menu.as_deref())
         || prompt.is_some_and(|p| p.pause_is_ours());
     let tag = replay_tag_shows(rewind.active, pause_only).then(|| {
-        replay_tag(
+        if rewind.leaving() {
+            return "loading the ground".to_string();
+        }
+        let mut t = replay_tag(
             rewind.cursor_rel(),
             rewind.head.speed(),
             rewind.head.playing,
-        )
+        );
+        // At the recording's start: why it goes no further back.
+        if let Some(c) = rewind.starts_after().filter(|_| rewind.at_start()) {
+            t = format!("{t}  recorded {}", c.since());
+        }
+        if rewind.ground_missing {
+            t += "  loading the ground";
+        }
+        t
     });
     for (id, i) in views.iter() {
         let car = &s.cars[i];
@@ -1260,7 +1271,14 @@ fn update_hud(
             if let Some(l) = scene_line.get(s) {
                 fps = format!("{fps}\n{l}");
             }
-            if let Some(r) = s.route_readout(i) {
+            let route = match rewind.shown_of(i) {
+                Some(v) => {
+                    let f = v.chassis.q * Vec3::X;
+                    s.route_readout_at([v.world[0], v.world[2]], (-f.z).atan2(f.x) as f64)
+                }
+                None => s.route_readout(i),
+            };
+            if let Some(r) = route {
                 // (Cut short with an ellipsis so it stays on one line in a narrow window.)
                 let mut line = ascii(&r);
                 if line.len() > 72 {
@@ -1279,7 +1297,7 @@ fn update_hud(
                 input_label(&wheel.active, on_touch, overlay),
                 wheel.ffb_label
             ),
-            aids: (!with_wheel).then_some(car.shaper.traction_aid),
+            aids: (!with_wheel).then_some(s.aids.traction),
             changed: changed_items(
                 setup_changed.of(id).count(car.kind, car.car.params()),
                 view.exaggeration(),
@@ -1557,7 +1575,7 @@ mod tests {
     #[test]
     fn gearbox_without_synchromesh_shown() {
         use crate::cars::CarKind;
-        use crate::shaping::RawInput;
+        use crate::controls::shaping::RawInput;
         use m7_physics::driveline::ShiftPhase;
         let mut sim = crate::sim::Sim::new();
         let go = RawInput {

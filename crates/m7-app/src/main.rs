@@ -7,10 +7,15 @@
 
 mod audio;
 mod bench;
+#[cfg(test)]
+mod browser_tests;
 mod camera;
 mod car_view;
 mod cars;
 mod challenge_file;
+mod challenge_list;
+#[cfg(not(target_arch = "wasm32"))]
+mod challenge_watch;
 #[cfg(test)]
 mod challenge_fix;
 mod data_file;
@@ -31,6 +36,9 @@ mod loop_tests;
 mod courses;
 mod control;
 mod control_web;
+mod controls;
+#[cfg(test)]
+mod controls_parity;
 #[cfg(test)]
 mod crash_tests;
 mod drawer;
@@ -42,6 +50,8 @@ mod egui_copy;
 mod effects;
 mod feel;
 mod field;
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))] // (the web build writes no models)
+mod glb;
 
 /// Tests: the heap allocations made on the current thread (a counting allocator over the
 /// system's; `audio`'s `no_allocation_in_the_audio_callback`).
@@ -112,6 +122,13 @@ mod laps;
 mod layout;
 mod meshes;
 mod minimap;
+mod model_car;
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))] // (the names the export writes)
+mod model_contract;
+#[cfg(not(target_arch = "wasm32"))]
+mod model_export;
+mod model_files;
+mod models;
 mod name_prompt;
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))] // (no files in the web build)
 mod notes;
@@ -126,10 +143,11 @@ mod results;
 mod results_demo;
 #[cfg(test)]
 mod rail_tests;
-mod response;
 mod rewind;
 mod road_board;
 mod road_course;
+#[cfg(test)]
+mod parity_tests;
 #[cfg(test)]
 mod road_course_tests;
 #[cfg(test)]
@@ -142,9 +160,11 @@ mod scene;
 mod scene_watch;
 mod scenery_view;
 mod selftest;
-mod shaping;
 mod solar;
 mod sim;
+#[cfg(test)]
+mod setts_drive_tests;
+mod setts_view;
 mod sim_car;
 mod sky;
 mod sky_clock;
@@ -181,16 +201,12 @@ mod world_view;
 use bevy::prelude::*;
 use bevy::render::view::screenshot::{save_to_disk, ScreenshotCaptured};
 use bevy::window::{MonitorSelection, PresentMode, WindowMode, WindowResolution};
-use shaping::RawInput;
+use controls::shaping::RawInput;
 use sim::Sim;
 
 /// The simulation, shared by all systems.
 #[derive(Resource)]
 pub struct SimRes(pub Sim);
-
-/// Driver intent gathered this frame.
-#[derive(Resource, Default)]
-pub struct RawInputRes(pub RawInput);
 
 /// Whether the setup drawer (egui) is using the pointer / keyboard this frame, or the HUD's
 /// clock the pointer (`instruments`); the camera and the driving keys ignore that input.
@@ -442,10 +458,7 @@ fn run(args: Vec<String>) {
     }
     if args.iter().any(|a| a == "--selftest") && std::env::var_os(paths::HOME_ENV).is_none() {
         // Never touch the player's folders from the self-test.
-        std::env::set_var(
-            paths::HOME_ENV,
-            std::env::temp_dir().join(format!("m7-selftest-{}", std::process::id())),
-        );
+        std::env::set_var(paths::HOME_ENV, selftest::scratch_home());
     }
     if let Some(i) = args.iter().position(|a| a == "--check-world") {
         match world_bake::check_folder(std::path::Path::new(&args[i + 1])) {
@@ -541,9 +554,32 @@ fn run(args: Vec<String>) {
         );
         std::process::exit(if ok { 0 } else { 1 });
     }
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Some(done) = model_export::from_args(&args) {
+        // Car models written as GLB files; no window.
+        if let Err(e) = done {
+            eprintln!("7m: {e}");
+            std::process::exit(1);
+        }
+        return;
+    }
     if args.iter().any(|a| a == "--selftest") {
         let ok = selftest::run();
         std::process::exit(if ok { 0 } else { 1 });
+    }
+
+    // This run's own car models, before anything draws one (`models`): a wrong file stops the
+    // run.
+    if let Some(source) = models::source(&args) {
+        if let Err(e) = models::install(&source) {
+            #[cfg(target_arch = "wasm32")]
+            return web::failed(&e);
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                eprintln!("7m: {e}");
+                std::process::exit(1);
+            }
+        }
     }
 
     // (`--shots`, many screenshots in one run, counts as a screenshot run: no help overlay,
@@ -715,7 +751,6 @@ fn run(args: Vec<String>) {
     .add_plugins(run_hud::RunHudPlugin)
     // The arrows at the screen's edge to the challenges' starts.
     .add_plugins(start_arrow::StartArrowPlugin)
-    .init_resource::<RawInputRes>()
     .init_resource::<PhysRate>()
     .init_resource::<control::ControlUi>()
     .insert_resource(try_card)
@@ -778,7 +813,11 @@ fn run(args: Vec<String>) {
     .add_plugins(world_view::WorldViewPlugin)
     .add_systems(
         Update,
-        origin::rebase.in_set(Stage::Physics).after(step_physics),
+        // (After the replay: the origin is kept near the car it shows.)
+        origin::rebase
+            .in_set(Stage::Physics)
+            .after(step_physics)
+            .after(telemetry::record_and_replay),
     )
     .add_systems(
         Update,
@@ -843,11 +882,12 @@ fn run(args: Vec<String>) {
     }
 
     // `--road-roughness K`: road surface roughness scale (0 = glass, 1 = as baked), set
-    // before anything samples the road scene's terrain (every baked road scene).
+    // before anything samples the road scene's terrain (every baked road scene, the bricks).
     if let Some(v) = arg_value(&args, "--road-roughness") {
         match v.parse::<f64>() {
             // (`cli::check` took only numbers of 0 or more)
             Ok(k) if k.is_finite() && k >= 0.0 => {
+                let _ = world_store::ROUGHNESS.set(k);
                 let want = arg_value(&args, "--scene").and_then(|n| scene::SceneId::parse(&n));
                 for id in scene::SceneId::ALL.into_iter().filter(|id| {
                     id.file().is_some()
@@ -889,6 +929,13 @@ fn run(args: Vec<String>) {
     #[cfg(not(target_arch = "wasm32"))]
     if args.iter().any(|a| a == "--watch-scene") {
         scene_watch::install(&mut app);
+    }
+
+    // `--watch-challenges`: read the list of challenges and the coast run's file again when
+    // the user's copies change.
+    #[cfg(not(target_arch = "wasm32"))]
+    if args.iter().any(|a| a == "--watch-challenges") {
+        challenge_watch::install(&mut app);
     }
 
     // `--at WHERE`: this run's start in this scene (`Sim::set_start`); the restart key brings
@@ -1139,8 +1186,9 @@ fn set_window_icon(mut done: Local<bool>, _main_thread: bevy::ecs::system::NonSe
 fn step_physics(
     time: Res<Time>,
     mut sim: ResMut<SimRes>,
-    raw: Res<RawInputRes>,
+    seat: Res<controls::Seat>,
     flags: Res<UiFlags>,
+    rewind: Res<telemetry::Rewind>,
     mut rate: ResMut<PhysRate>,
     mut log_timer: Local<f64>,
     mut recorder: Local<Recorder>,
@@ -1154,7 +1202,7 @@ fn step_physics(
     // The drive recorder only logs live driving (not while paused / replaying).
     if !flags.paused {
         let cost = [dt * 1e3, recorder.phys_ms, recorder.phys_ticks as f64];
-        record_row(&mut recorder, &sim.0, &raw.0, cost);
+        record_row(&mut recorder, &sim.0, &seat.frame().raw, cost);
     }
     *log_timer += dt;
     if *log_timer >= 5.0 {
@@ -1170,10 +1218,11 @@ fn step_physics(
         );
     }
     let t0 = bevy::platform::time::Instant::now();
-    let ticks = if flags.paused {
+    // (P while the live car waits for its ground after a replay: the replay is back)
+    let ticks = if flags.paused || rewind.leaving() {
         0
     } else {
-        sim.0.advance(dt, &raw.0)
+        sim.0.advance(dt, &seat.frame().raw)
     };
     recorder.phys_ms = t0.elapsed().as_secs_f64() * 1e3;
     recorder.phys_ticks = ticks as u32;
@@ -1440,7 +1489,7 @@ fn replay_row(line: &str) -> Option<(f64, RawInput, i32)> {
 fn replay(path: &str, aids: bool) {
     let text = std::fs::read_to_string(path).expect("cannot read recording");
     let mut sim = Sim::new();
-    sim.cars[0].shaper.traction_aid = aids;
+    sim.aids.traction = aids;
     // Same world as the recording (older recordings: the lot).
     if let Some(id) = incidents::scene_of(&text).filter(|id| *id != scene::SceneId::Lot) {
         if let Err(e) = sim.set_scene(id) {
@@ -1472,7 +1521,7 @@ fn replay(path: &str, aids: bool) {
                 let t = sim.cars[0].car.telemetry();
                 let deg = |a: f64, b: f64| (0.5 * (a + b)).to_degrees();
                 println!("{:6.1} stick {:+.2} steer {:+.2} thr {:.2} {:3.0} km/h beta {:+5.0} aF {:+4.0} aR {:+4.0} kR {:+.2}",
-                    t_sim, raw.steer, sim.cars[0].shaper.steer, sim.cars[0].shaper.throttle, speed * 3.6,
+                    t_sim, raw.steer, sim.cars[0].controller.hands().steer(), sim.cars[0].controller.hands().throttle(), speed * 3.6,
                     v.z.atan2(v.x).to_degrees(), deg(t.wheels[0].alpha, t.wheels[1].alpha),
                     deg(t.wheels[2].alpha, t.wheels[3].alpha), t.wheels[2].kappa.max(t.wheels[3].kappa));
                 println!("        steer torque {:+.1} Nm", sim.cars[0].steer_torque);
