@@ -1,4 +1,4 @@
-# The controller module and the game's controller interface
+# The controller driver and the game's controller interface
 
 A plan, 22 December 2026. Read from the code at main e443326, and its input code again at 6e4a144.
 Its first page, "Concepts and flow", is the whole of it in short; what is built is listed
@@ -119,22 +119,22 @@ interfaces they sit behind.
 
 Two clocks run through it, as they do today: devices are read once a drawn frame; the
 car is stepped every millisecond, none to fifty times a frame (`sim.rs`, `DT`), and the
-shaping runs in each step. In the sections below "the module" is the driver.
+shaping runs in each step.
 
-## 1. The controller module's interface
+## 1. The controller driver's interface
 
 ### What a device provides
 
 A device is an id and one system of the engine that reads the proven layer under it
-and hands the module a sample each drawn frame. It knows its own controls and nothing
+and hands the driver a sample each drawn frame. It knows its own controls and nothing
 else.
 
 | The device's system calls | With | Owner of the data |
 |---|---|---|
-| `module.connect(id: DeviceId, takes: Takes)` | kind, model (usb ids or name), instance for the session; what feedback it can take (force with its peak torque, rumble motors, a rotation range) | device |
-| `module.offer(id, sample: Sample)` | its controls as they are now | device |
-| `module.feedback(id) -> Feedback` | what to send to the device this frame | module |
-| `module.disconnect(id)` | | device |
+| `driver.connect(id: DeviceId, takes: Takes)` | kind, model (usb ids or name), instance for the session; what feedback it can take (force with its peak torque, rumble motors, a rotation range) | device |
+| `driver.offer(id, sample: Sample)` | its controls as they are now | device |
+| `driver.feedback(id) -> Feedback` | what to send to the device this frame | driver |
+| `driver.disconnect(id)` | | device |
 
 ```rust
 pub struct Sample {
@@ -155,7 +155,7 @@ pub struct Feedback { pub force: Option<f32>, pub rumble: [f32; 2], pub range_de
 | touch | the engine's touches and `touch::TouchLayout` | nothing |
 | remote | the control channel (`control.rs`), when a remote driver is wanted | nothing |
 
-### What the module offers
+### What the driver offers
 
 | Function | Does |
 |---|---|
@@ -219,7 +219,7 @@ every tick of the simulation (`set(raw, aids)`) and shapes them. A driven car is
 `--replay`'s rows hand it theirs, the script itself staying the game's, since it reads
 the road. While there is one player every car is handed player 1's, as today.
 
-### Down, owned by the controller module, read by the game
+### Down, owned by the controller driver, read by the game
 
 `Actions`, once a drawn frame:
 
@@ -245,7 +245,7 @@ controller is given both when it is built.
 the car takes today. A separate shifter's lever joins it with the wheel plan's stage
 2.
 
-### Up, owned by the game, read by the controller module
+### Up, owned by the game, read by the controller driver
 
 `CarSide`, once a physics step, what the shaping needs:
 
@@ -272,7 +272,7 @@ at the player's wheel, so the seat scales it by that wheel's lock setting.
 globe; the card that is up; paused; whether the window has the focus. It decides which
 functions act (the bindings plan's "When") and stops the force.
 
-Nothing else crosses. The game never asks which device; the module never asks which
+Nothing else crosses. The game never asks which device; the driver never asks which
 car.
 
 ### One example per device
@@ -391,6 +391,10 @@ all four devices at once, now cut by device. Each takes out the code it replaces
 | 4 | `wheel.rs`'s list of functions and saved form (202), the built-in guess for one wheel on one system |
 | 5 | the touch layer's own lists of controls, buttons and menu rows |
 
+Stage 4 is the wheel plan's stage 2 (`2026-12-19-wheel-ffb-design.md`, "Profiles, axes
+only", issue 128) and owns it: a wheel's file, its settings, loading and saving a profile.
+The wheel plan's stages 3 to 5, a force backend per system, build on stage 7's path.
+
 Every file of these stages is read through `data_file.rs`: a mistake is named with the
 file, the line and the field. The response curves and the wheel's rotation, which are one
 setting for every gamepad and every wheel in `controls.json` today, move into their
@@ -421,7 +425,7 @@ Read at e56cabe on `controls-keyboard-feel`.
   bus's four turns on a 900° wheel then reach five eighths of its lock. Recommended:
   follow the car where the wheel has the rotation, the setting otherwise, in stage 7.
 - **The steering limit: by speed and kind of ground, as data.** Each car has its own
-  table, `cars/<car>/steer_limit.json`, handed up on the car's side; the module
+  table, `cars/<car>/steer_limit.json`, handed up on the car's side; the driver
   applies it where the device's file asks for it. What is built keeps today's two laws and
   figures, so no feel and no self-test line changes. Stage 7 brings the table and the
   ground with today's behaviour: the limit on for keys and stick, the stick keeping
