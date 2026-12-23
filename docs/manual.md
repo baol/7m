@@ -1390,8 +1390,9 @@ each, none twice; an entry `"car_control"` in the file wins).
 #### The keyboard's feel
 
 How the keys move the controls is a set of figures you can change while you drive: the
-drawer's Keyboard tab begins with **Keyboard feel**, a slider for each, its unit and range under
-it. A change acts at once, for every car. A changed figure is yellow with the game's value
+drawer's Keyboard tab begins with **Keyboard feel**: a part to open for the steering, the
+throttle, the brake and the handbrake, and in it a slider for each figure, its unit and range
+under it. A change acts at once, for every car. A changed figure is yellow with the game's value
 beside it; **R** puts one back, **reset all to the game's** all of them. The [tuning
 page](#tuning-from-a-phone-or-tablet) has them too.
 

@@ -1138,24 +1138,42 @@ fn keyboard_feel(
         }
     });
     model.figure = None;
-    for (i, f) in KEYBOARD.iter().enumerate() {
-        let look = RowLook {
-            label: f.label,
-            hover: f.description,
-            unit: "",
-            value: f.value(&set.keys),
-            default: f.value(game_keys()),
-            range: (f.min, f.max),
-            note: Some(format!("{}, {} to {}", f.unit, f.min, f.max)),
-            ..Default::default()
-        };
-        let done = value_row(ui, figure_span(f), &look);
-        if let Some((v, _)) = done.set {
-            f.put(&mut set.keys, v);
-        }
-        if done.hovered {
-            model.figure = Some(i);
-        }
+    // A foldable part for each thing a key does, named by the first word of its figures'
+    // paths (`brake.press_speed`: Brake), so the table alone says what parts there are. A
+    // part with a figure of the player's own starts open.
+    fn part<S>(f: &Figure<S>) -> &'static str {
+        f.path.split('.').next().unwrap_or(f.path)
+    }
+    let mut first = 0;
+    for figures in KEYBOARD.chunk_by(|a, b| part(a) == part(b)) {
+        let name = part(&figures[0]);
+        let title = format!("{}{}", name[..1].to_uppercase(), &name[1..]);
+        let own = figures.iter().any(|f| f.value(&set.keys) != f.value(game_keys()));
+        egui::CollapsingHeader::new(title)
+            .id_salt(("keyboard feel", name))
+            .default_open(own)
+            .show(ui, |ui| {
+                for (i, f) in figures.iter().enumerate() {
+                    let look = RowLook {
+                        label: f.label,
+                        hover: f.description,
+                        unit: "",
+                        value: f.value(&set.keys),
+                        default: f.value(game_keys()),
+                        range: (f.min, f.max),
+                        note: Some(format!("{}, {} to {}", f.unit, f.min, f.max)),
+                        ..Default::default()
+                    };
+                    let done = value_row(ui, figure_span(f), &look);
+                    if let Some((v, _)) = done.set {
+                        f.put(&mut set.keys, v);
+                    }
+                    if done.hovered {
+                        model.figure = Some(first + i);
+                    }
+                }
+            });
+        first += figures.len();
     }
     if set.keys != before {
         sim.set_settings(set);
@@ -2832,7 +2850,8 @@ mod tests {
 mod keyboard_feel_tests {
     use super::*;
 
-    /// Every row is drawn, and drawing changes nothing.
+    /// The rows are drawn (the steering's, open for its changed figures), and drawing changes
+    /// nothing.
     #[test]
     fn drawing_does_not_change_the_figures() {
         let mut sim = Sim::new();
