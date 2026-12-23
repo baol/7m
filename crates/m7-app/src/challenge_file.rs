@@ -53,6 +53,16 @@ impl Kind {
             }
         })
     }
+
+    /// Its name in the drawer's list of challenges.
+    pub fn word(self) -> &'static str {
+        match self {
+            Kind::Lap => "laps",
+            Kind::Race => "race",
+            Kind::Drift => "drift",
+            Kind::TestDrive => "test drive",
+        }
+    }
 }
 
 /// Where a file's points are.

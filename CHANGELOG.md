@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Every challenge is listed in the drawer's Records tab, with its type, length and
+  description; **Go** puts the car in the start box of one on your ground and starts it.
+  On the globe each challenge on the earth has a gold ring at its start box, named close
+  in: click it and press Enter to land in the box, facing the way the run goes. The
+  course's gates and bands are drawn within 400 m and cast no shadow on `low`.
 - For developers: the car models can be written as GLB files, which Blender opens:
   `7m --export-models DIR` writes every parked vehicle and every driven car,
   `--export-vehicle KIND[,COLOUR] OUT.glb` and `--export-car NAME OUT.glb` one. Wheels,

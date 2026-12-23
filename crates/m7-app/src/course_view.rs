@@ -19,7 +19,12 @@
 //! the contact model's
 //! obstacles all come from the baked scene (a gate made solid here would be a thing the
 //! scene file does not know, and a post hit would end a run that the timing line
-//! already judges).
+//! already judges). They are drawn within `MARK_RANGE` of the camera, and cast the sun's
+//! shadow only on the presets that have one (`marks_cast`).
+//!
+//! What is drawn is found once per scene and per reading of the list and the files
+//! (`marks`, `challenge_list::generation`): `--watch-challenges` reads them again and the
+//! scene is rebuilt round the car (`challenge_watch`).
 
 use crate::meshes::MeshBuilder;
 use crate::road_course::{sample_on, POST_HALF};
@@ -99,13 +104,23 @@ pub struct Drawn {
 pub const BOX_LINE: f64 = 0.3;
 
 /// The course's lines and start box in this scene (none off the coast road's scene),
-/// found once per scene.
+/// found once per scene and per reading of the list and the files
+/// (`challenge_list::generation`: `--watch-challenges` read one again).
 pub fn marks(road: &RoadScene) -> Arc<Drawn> {
     let road_scene = road;
-    static CACHE: Mutex<Vec<(usize, Arc<Drawn>)>> = Mutex::new(Vec::new());
-    let key = Arc::as_ptr(&road.terrain) as usize;
-    if let Some((_, v)) = CACHE.lock().unwrap().iter().find(|(k, _)| *k == key) {
-        return v.clone();
+    type Cache = Vec<((usize, u64), Arc<Drawn>)>;
+    static CACHE: Mutex<Cache> = Mutex::new(Vec::new());
+    let key = (
+        Arc::as_ptr(&road.terrain) as usize,
+        crate::challenge_list::generation(),
+    );
+    {
+        let mut c = CACHE.lock().unwrap_or_else(|e| e.into_inner());
+        // (What an older reading built is not asked for again.)
+        c.retain(|(k, _)| k.1 == key.1);
+        if let Some((_, v)) = c.iter().find(|(k, _)| *k == key) {
+            return v.clone();
+        }
     }
     // (`for_scene` reports a file that does not fit; then there are no lines.)
     let course = crate::road_course::for_scene(road);
@@ -142,7 +157,7 @@ pub fn marks(road: &RoadScene) -> Arc<Drawn> {
             .map(|(_, m)| drawn_box(&road.terrain, m, None))
             .collect(),
     });
-    let mut c = CACHE.lock().unwrap();
+    let mut c = CACHE.lock().unwrap_or_else(|e| e.into_inner());
     if let Some((_, v)) = c.iter().find(|(k, _)| *k == key) {
         return v.clone();
     }
@@ -295,9 +310,23 @@ pub struct CourseMark {
 /// last mark is up as the run is armed).
 pub const WAVE: f32 = 0.6;
 
+/// The course's marks (bands, gates, banners) are drawn this far from the camera at most
+/// [m] (a choice: as far as a band can be made out; at 400 m a banner 1 m high is about 2
+/// pixels of a 1080-line view at the chase camera's 62 degrees, `camera.rs`, a band 1 m
+/// deep on the road less than one). Measured from the mark's foot, the middle of its line.
+pub const MARK_RANGE: f32 = 400.0;
+
+/// Whether the course's marks cast the sun's shadow on this preset: not on `low` (it has
+/// no sun shadows, `quality::Preset::shadow`), on the others within `MARK_RANGE` (past it
+/// they are not drawn).
+pub fn marks_cast(p: crate::quality::Preset) -> bool {
+    p.shadow().is_some()
+}
+
 /// One mesh per line of the course (its band, and its gate at the start and the
 /// finish), its vertices about its foot, so it can spring up out of the road
-/// (`update_marks`); spawned hidden with the scene.
+/// (`update_marks`); spawned hidden with the scene, drawn within `MARK_RANGE`, casting
+/// shadows as `marks_cast` says.
 pub(crate) fn spawn_marks(
     commands: &mut Commands,
     meshes: &mut Assets<Mesh>,
@@ -335,7 +364,7 @@ pub(crate) fn spawn_marks(
                 smp.p[1] + smp.n[1] * mid,
             ]
         });
-        commands.spawn((
+        let mut e = commands.spawn((
             crate::world::WorldEntity,
             CourseMark {
                 foot,
@@ -347,7 +376,11 @@ pub(crate) fn spawn_marks(
             Transform::from_translation(crate::origin::to_render(foot[0], foot[1], foot[2]))
                 .with_scale(Vec3::ZERO),
             Visibility::Hidden,
+            bevy::camera::visibility::VisibilityRange::abrupt(0.0, MARK_RANGE),
         ));
+        if !marks_cast(crate::quality::current()) {
+            e.insert(bevy::light::NotShadowCaster);
+        }
     }
 }
 
@@ -365,16 +398,32 @@ pub fn spring(level: f32, at: f32) -> f32 {
 /// The course's marks follow the run (`course_run::accepted`): hidden until it is
 /// accepted, then built up from the start outward, and taken down from the finish back
 /// when it is left. Placed in render space every frame (the origin moves with the car).
+/// A new preset casts their shadows or not (`marks_cast`).
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn update_marks(
     mut commands: Commands,
     time: Res<Time>,
     runs: Res<crate::course_run::Runs>,
-    mut q: Query<(&CourseMark, &mut Transform, &mut Visibility)>,
+    mut q: Query<(Entity, &CourseMark, &mut Transform, &mut Visibility)>,
+    mut cast: Local<Option<(bool, usize)>>,
     mut eased: Local<f32>,
     mut paper: Local<Option<(Handle<Mesh>, Vec<Handle<StandardMaterial>>)>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
+    // (The marks of a new scene are spawned as the preset says; a new preset, or new
+    // marks, set again.)
+    let now = (marks_cast(crate::quality::current()), q.iter().count());
+    if *cast != Some(now) {
+        *cast = Some(now);
+        for (e, _, _, _) in &q {
+            if now.0 {
+                commands.entity(e).remove::<bevy::light::NotShadowCaster>();
+            } else {
+                commands.entity(e).insert(bevy::light::NotShadowCaster);
+            }
+        }
+    }
     let want = crate::course_run::accepted(&runs, crate::challenges::Place::Coast) as f32;
     // (Rising, it follows the run's own clock; falling, it takes the same second back.)
     let rate = time.delta_secs() / crate::courses::CONE_FADE_S as f32;
@@ -386,7 +435,7 @@ pub(crate) fn update_marks(
     };
     // Armed: the paper falls from the start gate.
     if before < 1.0 && *eased >= 1.0 {
-        if let Some(at) = q.iter().find_map(|(m, _, _)| m.burst) {
+        if let Some(at) = q.iter().find_map(|(_, m, _, _)| m.burst) {
             let (mesh, mats) = paper.get_or_insert_with(|| {
                 (
                     meshes.add(Rectangle::new(PAPER[0], PAPER[1])),
@@ -407,7 +456,7 @@ pub(crate) fn update_marks(
             burst(&mut commands, at, mesh, mats, time.elapsed_secs_f64());
         }
     }
-    for (m, mut t, mut vis) in &mut q {
+    for (_, m, mut t, mut vis) in &mut q {
         let k = if *eased > 0.0 { spring(*eased, m.at) } else { 0.0 };
         let v = if k > 0.0 {
             Visibility::Inherited

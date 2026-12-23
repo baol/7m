@@ -396,6 +396,7 @@ macOS may add when Finder opens the app, is ignored.
 | `--bench [S]` | frame-rate measurement, then exit; with `--bench-speed KMH`, `--bench-road NAME` (autodrive follows the road of that name, or the one road whose name holds it, instead of the main road: a bench in a town, started on the street with `--at`), `--bench-off LIST`, `--bench-stress`, `--bench-load MS`, `--bench-load-for S`, `--bench-gov-up S`, `--bench-switch S:PRESET,...`, `--bench-label T`, `--bench-out FILE`, `--bench-trace FILE`, `--bench-vsync`, `--bench-winit-default` |
 | `--car roadster\|hatchback-4x4\|city-car\|cup-hatchback\|saloon\|bus` | drive this car this run (default: the car last chosen in the game; tool runs such as `--screenshot` and `--bench`: the roadster) |
 | `--scene lot\|tusa-cefalu\|busa\|tusa-village\|cefalu-town` | start in the parking lot (default) or on a real road, or a region bake of one (needs the baked scene, see [real-roads.md](real-roads.md); `busa` is still in the making) |
+| `--watch-challenges` | read your copies of the list of challenges and of the coast run's file (`challenges/list.json` and `challenges/coast.json` in the data folder) again whenever they change: the scene is rebuilt round the car with the boxes, flags and course where the files now put them. A coast run under way is left as it is until it is over. Not in the browser (see [The list of challenges](#the-list-of-challenges)) |
 | `--watch-scene` | with a road `--scene`: read the scene again whenever its file changes (`m7-bake --region ... --watch` replaces it after each map edit); the world is rebuilt round the car, which stays where it is. Not in the browser (see [real-roads.md](real-roads.md#the-edit-loop)) |
 | `--at STATION\|TOWN` | on a road scene: start at that station of the route (m) or at a town on it (name prefix, e.g. `--at Finale`), right-hand lane, facing west; `--at NAME` also takes a scene's named start points (`Layout::starts`) |
 | `--at offroad\|PIECE` | in the lot: start in the off-road training area outside the west gate, or 4 m before one of its pieces, facing in (`asphalt`, `gravel`, `loam`, `wet-sand`, `dry-sand`, `clay`, `mud-pit`, `deep-mud`, `ramp-10` ... `ramp-50`, `sand-10` ... `sand-30`, `loam-10` ... `loam-30`, `camber-15`, `camber-25`, `twister`, `ruts`, `step-15`, `step-25`, `ditch`, `crest-20`, `crest-40`) |
@@ -1164,7 +1165,18 @@ coast run is judged by its own file's box: the list's is drawn only within 0.5 m
 (a test checks the game's own list), and a box moved further in a copy is named in the
 log and the file's drawn instead. A copy in the user's folder, `challenges/list.json`, is
 read instead at the next launch; a copy that does not read is named in the log with its
-line and field, and the game's own list is used. The lot's two challenges still draw
+line and field, and the game's own list is used. With `7m --watch-challenges` the game
+reads the copies of the list and of `coast.json` again a second after they are saved
+(`challenge_watch.rs`): the list is taken in (`challenge_list::reload`), the coast file
+is checked against the coast road's scene when that is the one driven, and the scene is
+rebuilt round the car (`Sim::reload_scene`, as `--watch-scene` does), so the painted
+boxes, the flags and the course's marks move to where the files now put them. What is
+built from the list and the files is kept per reading of them
+(`challenge_list::generation`, `file_generation`). A copy that does not read keeps what
+is there, is named in the log with its line and field, and is tried again at its next
+save. A coast run under way is not changed: the change waits until it is over. The list
+is also read by the globe (a ring at every challenge on the earth) and the drawer's
+Records tab (every challenge, with Go on the car's ground: `course_run::go`). The lot's two challenges still draw
 their starts from their courses in code; a test checks their entries against them. The list was written once
 from the game as it stood (the coast run's flag where the game used to search for a clear
 spot beside its board):
@@ -1190,7 +1202,8 @@ by its path), the line and the field, and the scene has no timed run.
 
 A copy in the user's folder, `challenges/coast.json` in the data folder (`M7_HOME` when
 set), is read before the built-in one: edit a copy there and start the game again to try
-a change. A split moved, added or taken away shows in the split list and on the road;
+a change, or run `7m --scene tusa-cefalu --watch-challenges` and see it a second after
+each save. A split moved, added or taken away shows in the split list and on the road;
 the finish line moved changes the length (its gate's `posts` and the `board` are points
 of their own: move them with it). The file's rules are read too (`off_route_m`, the
 finish's `either_way`, each split's `visible`); the start box on the road is 6 m by 6 m,

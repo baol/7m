@@ -37,6 +37,10 @@
 //! time the run took while not paused and no more than `MAX_LOST` behind it (a frame
 //! slower than `sim::MAX_CATCH_UP` slows the sim, and the driver would get more time than
 //! the clock shows). Pausing, and rewind (which only replays), do not touch the run.
+//!
+//! The drawer's Records tab lists every challenge of the list (`challenge_list`); Go on
+//! one on the car's ground (`ground_here`, `place_of`) puts the car in its start box and
+//! presses its start there (`go`).
 
 use crate::courses::{self, Course, Entrant, Event, Obs, Penalty, Phase, Place, Run};
 use crate::laps::{Lap, Session};
@@ -228,6 +232,9 @@ pub struct Runs {
     /// The route hints' cones of the coast course (`road_course::mouths`): put out when a
     /// run's clock starts, taken in when it stops.
     hint_spots: Vec<[f64; 2]>,
+    /// The drawer's Go (`go`): the place whose start is pressed once the car stands in its
+    /// box, and since when (sim time) it waits for that.
+    go: Option<(Place, f64)>,
 }
 
 /// A place's challenge cones, as `sync_cones` last left them.
@@ -305,6 +312,7 @@ impl Runs {
             reset_key: keys.first(crate::keymap::Action::Reset),
             next_scene_key: keys.first(crate::keymap::Action::NextScene),
             hint_spots: Vec::new(),
+            go: None,
         }
     }
 
@@ -689,6 +697,7 @@ fn build_courses(runs: &mut Runs, sim: &crate::sim::Sim) {
     runs.along = None;
     runs.off_route = None;
     runs.hint_spots.clear();
+    runs.go = None;
     runs.courses.clear();
     runs.shown.clear();
     runs.session = None;
@@ -723,7 +732,71 @@ fn build_courses(runs: &mut Runs, sim: &crate::sim::Sim) {
 /// key (R) pressed on a place among it: `ResetAsk`).
 pub fn step_with(runs: &mut Runs, sim: &mut crate::sim::Sim, restart: bool, frame: Frame) {
     step_runs(runs, sim, restart, frame);
+    go_on(runs);
     sync_hints(runs, sim);
+}
+
+/// How long the drawer's Go waits for the car to stand still in the start box before it
+/// gives up [s of sim time] (a choice: a car put down in its box settles in well under a
+/// second; paused, the wait holds still with the clock).
+pub const GO_WAIT_S: f64 = 3.0;
+
+/// The drawer's Go: the car put in `place`'s start box facing its way, stopped (as the
+/// restart key puts it there: a fresh run, the cones back, no run ended by the move), and
+/// its start pressed as soon as the run sees the car standing in the box: armed under the
+/// last name (`arm`, as "Who's driving?" with its offer taken), so the run is accepted and
+/// its course comes out as after a start in the box. A run under way is left, as the
+/// restart key leaves it. `Err`: the place has no course on the ground the car is on.
+pub fn go(runs: &mut Runs, sim: &mut crate::sim::Sim, place: Place) -> Result<(), String> {
+    let Some(k) = runs.courses.iter().position(|c| c.place == place) else {
+        return Err(format!("{} is not on this ground", place.label()));
+    };
+    if runs.live.is_some() {
+        info!("timed run: ended, Go to {} from the drawer", place.key());
+    }
+    runs.live = None;
+    // (The restart's way into the box: the car there, a fresh run, nothing seen as a jump.)
+    runs.run = new_run(runs, k);
+    step_runs(runs, sim, true, Frame::default());
+    runs.go = Some((place, runs.now));
+    Ok(())
+}
+
+/// The timed place of a list entry (`challenge_list`: its id is the place's key), if the
+/// game runs it.
+pub fn place_of(e: &crate::challenge_list::Entry) -> Option<Place> {
+    Place::ALL.into_iter().find(|p| p.key() == e.id)
+}
+
+/// The ground the car is on as the list names grounds: `lot`, or the road scene's key
+/// (`scene.name`); none in the world scene, which has no runs.
+pub fn ground_here(sim: &crate::sim::Sim) -> Option<String> {
+    if sim.in_lot() {
+        return Some("lot".into());
+    }
+    sim.road.as_ref().map(|r| r.scene.name.clone())
+}
+
+/// The drawer's Go waiting (`go`): the start pressed once the run is `Ready` in the box;
+/// given up after `GO_WAIT_S`, or when the run is another's or under way.
+fn go_on(runs: &mut Runs) {
+    let Some((place, since)) = runs.go else {
+        return;
+    };
+    let now = runs
+        .run
+        .as_ref()
+        .filter(|(k, _)| runs.courses.get(*k).is_some_and(|c| c.place == place))
+        .map(|(_, r)| (r.phase, r.arming.is_some()));
+    match now {
+        Some((Phase::Ready, false)) => {
+            runs.go = None;
+            let name = runs.last_name.clone();
+            arm(runs, name);
+        }
+        Some((Phase::Idle, _)) if runs.now - since <= GO_WAIT_S => {}
+        _ => runs.go = None,
+    }
 }
 
 fn step_runs(runs: &mut Runs, sim: &mut crate::sim::Sim, restart: bool, frame: Frame) {
@@ -2212,6 +2285,43 @@ mod tests {
         assert!(!w.resource::<crate::name_prompt::NamePrompt>().is_open());
         assert!(!w.resource::<crate::UiFlags>().paused);
         assert!(!w.resource::<StartAsk>().0, "taken");
+    }
+
+    /// The drawer's Go in the lot: the car in the yard's start box facing out, and the
+    /// yard's run accepted and armed under the last name once the cones are out, as after
+    /// a start pressed in the box; Go to a challenge on other ground is refused.
+    #[test]
+    fn go_puts_the_car_in_the_box_and_accepts_the_run() {
+        let mut sim = crate::sim::Sim::new();
+        let mut r = runs();
+        r.last_name = Some("Anna".into());
+        step(&mut r, &mut sim, false);
+        let list = crate::challenge_list::read(
+            "list.json",
+            include_str!("../../../assets/challenges/list.json"),
+        )
+        .unwrap();
+        let entry = |id: &str| list.iter().find(|e| e.id == id).unwrap();
+        assert_eq!(ground_here(&sim).as_deref(), Some(entry("yard").ground.as_str()));
+        assert_ne!(ground_here(&sim).as_deref(), Some(entry("coast").ground.as_str()));
+        assert_eq!(place_of(entry("coast")), Some(Place::Coast));
+        assert!(go(&mut r, &mut sim, Place::Coast).is_err(), "no coast road on the lot");
+        assert!(go(&mut r, &mut sim, place_of(entry("yard")).unwrap()).is_ok());
+        let course = r.courses.iter().find(|c| c.place == Place::Yard).unwrap();
+        let (home, _) = course.home;
+        let o = observe(&sim);
+        assert!((o.pos[0] - home[0]).hypot(o.pos[1] - home[1]) < 0.5, "{:?} against {home:?}", o.pos);
+        assert!(course.in_start_box(o.pos));
+        run_for(&mut r, &mut sim, 1.0 + courses::CONE_FADE_S);
+        assert_eq!(accepted(&r, Place::Yard), 1.0, "the yard's run accepted");
+        let run = &r.run.as_ref().unwrap().1;
+        assert_eq!(run.phase, Phase::Armed);
+        assert_eq!(
+            run.entrant.as_ref().and_then(|e| e.name.as_deref()),
+            Some("Anna")
+        );
+        // (Nothing more waits: a run left later is not armed again by itself.)
+        assert!(r.go.is_none());
     }
 
     /// The prompt's answer arms the run through `arm`: the cones fade in after the name

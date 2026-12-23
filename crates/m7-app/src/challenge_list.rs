@@ -10,11 +10,18 @@
 //! On the earth a point is a latitude and longitude [deg] and a heading a compass bearing
 //! (`heading_deg`); on the lot (`"ground": "lot"`) a point is the lot's metres (x, z) and a
 //! heading a car's yaw (`yaw_deg`), as in a challenge's own file (`challenge_file`).
+//!
+//! The list is read once and kept; `--watch-challenges` reads it again when the user's
+//! copy changes (`reload`), and each reading of it or of a challenge's file moves the
+//! `generation` on, by which what is built from them is built again. Its readers: the
+//! courses' marks in a scene (`course_view`), the globe's rings (`globe`) and the drawer's
+//! Records tab (`road_board`).
 
 use crate::challenge_file::{bearing_yaw, Kind, ToLocal};
 use crate::data_file::{self, join, key, FileError, Seg};
 use serde_json::Value;
-use std::sync::OnceLock;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, RwLock};
 
 /// A point and a heading as the list gives them (unconverted: the scene puts them in its
 /// metres, `Entry::marks`).
@@ -154,35 +161,102 @@ fn entry(
     })
 }
 
+/// The list as it stands (`list`), and how many times it or a challenge's file has been
+/// read again (`generation`): what is built from them is built again when it moves.
+static LIST: RwLock<Option<Arc<Vec<Entry>>>> = RwLock::new(None);
+static GENERATION: AtomicU64 = AtomicU64::new(0);
+/// How many times a challenge's own file has been read again (`file_moved`).
+static FILE_GENERATION: AtomicU64 = AtomicU64::new(0);
+
+/// The game's own list, built in.
+fn own() -> Vec<Entry> {
+    let text = crate::challenge_file::built_in("list").unwrap_or_default();
+    read("list.json (built in)", text).unwrap_or_default()
+}
+
+/// The user's copy of the list if there is one, else the game's own; `Err` names the
+/// user's file, the line and the field of what does not read.
+fn read_current() -> Result<Vec<Entry>, String> {
+    match crate::challenge_file::load("list") {
+        Some((file, text)) => read(&file, &text).map_err(|e| e.to_string()),
+        None => Ok(own()),
+    }
+}
+
 /// The list the game draws from: the user's copy if there is one, else the game's own
-/// (`challenge_file::load`), read once. A user's copy that does not read is reported once,
-/// naming the file, the line and the field, and the game's own is used.
-pub fn list() -> &'static [Entry] {
-    static LIST: OnceLock<Vec<Entry>> = OnceLock::new();
-    LIST.get_or_init(|| {
-        let own = || {
-            let text = crate::challenge_file::built_in("list").unwrap_or_default();
-            read("list.json (built in)", text).unwrap_or_default()
-        };
-        let Some((file, text)) = crate::challenge_file::load("list") else {
-            return own();
-        };
-        read(&file, &text).unwrap_or_else(|e| {
-            bevy::log::warn!("{e}; the game's own list is used");
-            own()
-        })
-    })
+/// (`challenge_file::load`), read once and kept until `reload`. A user's copy that does not
+/// read is reported once, naming the file, the line and the field, and the game's own is
+/// used.
+pub fn list() -> Arc<Vec<Entry>> {
+    if let Some(l) = LIST.read().unwrap_or_else(|e| e.into_inner()).as_ref() {
+        return l.clone();
+    }
+    let l = Arc::new(read_current().unwrap_or_else(|e| {
+        bevy::log::warn!("{e}; the game's own list is used");
+        own()
+    }));
+    LIST.write()
+        .unwrap_or_else(|e| e.into_inner())
+        .get_or_insert(l)
+        .clone()
+}
+
+/// Reads the list again (`--watch-challenges`, its file changed): the new list from now
+/// on, and a new `generation`. A list that does not read keeps the one there is; `Err`
+/// says why (the file, the line and the field).
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))] // (`--watch-challenges` is native)
+pub fn reload() -> Result<usize, String> {
+    let l = read_current()?;
+    let n = l.len();
+    *LIST.write().unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(l));
+    moved();
+    Ok(n)
+}
+
+/// The list was read again: what is built from it (the courses' marks in a scene,
+/// `course_view::marks`) is built again at its next asking.
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))] // (`--watch-challenges` is native)
+fn moved() {
+    GENERATION.fetch_add(1, Ordering::Relaxed);
+}
+
+/// A challenge's own file changed (`--watch-challenges`): what is built from it (the coast
+/// run's course, `road_course::for_scene`) and from it with the list (the marks) is built
+/// again at its next asking.
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))] // (`--watch-challenges` is native)
+pub fn file_moved() {
+    FILE_GENERATION.fetch_add(1, Ordering::Relaxed);
+    moved();
+}
+
+/// How many times the list or a challenge's file has been read again.
+pub fn generation() -> u64 {
+    GENERATION.load(Ordering::Relaxed)
+}
+
+/// How many times a challenge's own file has been read again (`file_moved`).
+pub fn file_generation() -> u64 {
+    FILE_GENERATION.load(Ordering::Relaxed)
 }
 
 /// The entries on a baked scene's ground (`scene.name`), with their marks in its metres.
-pub fn on_scene(scene: &m7_scene::Scene) -> Vec<(&'static Entry, Marks)> {
+pub fn on_scene(scene: &m7_scene::Scene) -> Vec<(Entry, Marks)> {
     let g = m7_scene::world::georef(scene);
     let f = |lat: f64, lon: f64| g.latlon_to_local(lat, lon);
     list()
         .iter()
         .filter(|e| e.on_earth() && e.ground == scene.name)
-        .filter_map(|e| Some((e, e.marks(Some(&f))?)))
+        .filter_map(|e| Some((e.clone(), e.marks(Some(&f))?)))
         .collect()
+}
+
+/// Where an entry lies, in words: the lot, or its scene's name (`SceneId::label`; its key
+/// for a scene this build does not know).
+pub fn where_text(e: &Entry) -> String {
+    match crate::scene::SceneId::parse(&e.ground) {
+        Some(s) => s.label().to_string(),
+        None => e.ground.clone(),
+    }
 }
 
 #[cfg(test)]
@@ -259,6 +333,15 @@ mod tests {
                 None => assert!(len <= 0.0, "{}: a length for a course with a way", e.id),
             }
         }
+    }
+
+    /// Where each entry lies, in the drawer's words: the lot's, the coast road's scene.
+    #[test]
+    fn entries_say_where_they_are() {
+        let l = read("list.json", LIST).unwrap();
+        let at = |id: &str| where_text(l.iter().find(|e| e.id == id).unwrap());
+        assert_eq!(at("yard"), crate::scene::SceneId::Lot.label());
+        assert_eq!(at("coast"), crate::scene::SceneId::TusaCefalu.label());
     }
 
     /// A lot entry's marks are its numbers as they are; an earth entry's go through the

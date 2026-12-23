@@ -25,6 +25,12 @@
 //! Close in, the tiles on this disk show the map: pictures of the world from straight
 //! above, baked from its own objects (`globe_top`, `m7_scene::topview`).
 //!
+//! Every challenge on the earth (`challenge_list`) has a ring of its own at its start box,
+//! gold with a dark line round it where an area's is white, and its name beside it close
+//! in. A click within a challenge's ring chooses its box: Enter lands the car exactly in
+//! it, facing the run's way (`globe_jump`). Nothing is accepted on arrival: the world
+//! scene has no runs (the coast run is on the tusa-cefalu scene of the pack).
+//!
 //! A click chooses a place (a pin); Enter drives there, in one camera move from the globe
 //! down to the back of the car (`shot`, `globe_shot`): the world scene becomes the
 //! scene and the car goes onto the nearest road (`globe_jump`). A tile that is not on this
@@ -541,6 +547,9 @@ pub struct Globe {
     /// it (why Enter did nothing).
     pub pin: Option<[f64; 3]>,
     pub said: Option<String>,
+    /// The challenge whose ring was clicked (its id in the list): the pin is its start
+    /// box, and Enter lands the car exactly there.
+    pub challenge: Option<String>,
     /// `--globe ...,jump`: the place under the camera is to be driven to at once.
     jump_at_start: bool,
     /// The camera move of the jump under way.
@@ -581,6 +590,7 @@ impl Plugin for GlobePlugin {
                 was_frozen: false,
                 pin: None,
                 said: None,
+                challenge: None,
                 jump_at_start: self.jump,
                 shot: None,
                 loaded: false,
@@ -603,6 +613,7 @@ impl Plugin for GlobePlugin {
                     place_camera,
                     overlay,
                     labels,
+                    challenge_labels,
                     readout,
                 )
                     .chain()
@@ -647,6 +658,24 @@ struct PlaceName(usize);
 /// The ring at an area's start.
 #[derive(Component)]
 struct AreaMark(usize);
+/// The ring at a challenge's start box (one of a fixed number, given to the challenges in
+/// view in the list's order), and its name beside it: the node, and the text in it.
+#[derive(Component)]
+struct ChallengeMark(usize);
+#[derive(Component)]
+struct ChallengeLabel(usize);
+#[derive(Component)]
+struct ChallengeName(usize);
+/// The most challenges' rings shown at once (a choice: the list has one on the earth now).
+const CHALLENGES: usize = 8;
+/// A challenge's ring: its width [points], a little wider than an area's, and its gold (a
+/// choice: apart from the areas' white rings, the pin's red and the tiles' orange and
+/// green).
+const CHALLENGE_MARK: f32 = 20.0;
+const CHALLENGE_GOLD: [f32; 3] = [0.93, 0.70, 0.10];
+/// A challenge is named when a point of the screen covers less than this [km] (a choice:
+/// as the towns, `NAMED_UNDER`).
+const CHALLENGE_NAMED_UNDER: f64 = 0.35;
 /// The pin on the place chosen.
 #[derive(Component)]
 struct PinMark;
@@ -833,6 +862,49 @@ fn setup(
                         BorderColor::all(Color::WHITE),
                         Outline::new(Val::Px(1.0), Val::ZERO, ink),
                     ));
+                }
+                // The challenges' rings and names.
+                let gold = Color::srgb(CHALLENGE_GOLD[0], CHALLENGE_GOLD[1], CHALLENGE_GOLD[2]);
+                for i in 0..CHALLENGES {
+                    p.spawn((
+                        ChallengeMark(i),
+                        Node {
+                            position_type: PositionType::Absolute,
+                            display: Display::None,
+                            width: Val::Px(CHALLENGE_MARK),
+                            height: Val::Px(CHALLENGE_MARK),
+                            border: UiRect::all(Val::Px(4.0)),
+                            border_radius: BorderRadius::MAX,
+                            ..default()
+                        },
+                        BorderColor::all(gold),
+                        Outline::new(Val::Px(1.0), Val::ZERO, ink),
+                    ));
+                    p.spawn((
+                        ChallengeLabel(i),
+                        Node {
+                            position_type: PositionType::Absolute,
+                            display: Display::None,
+                            height: Val::Px(LABEL_HIGH as f32),
+                            align_items: AlignItems::Center,
+                            padding: UiRect::horizontal(Val::Px(LABEL_PAD)),
+                            border_radius: BorderRadius::all(Val::Px(4.0)),
+                            ..default()
+                        },
+                        // (a dark plate with gold letters: apart from the places' light ones)
+                        BackgroundColor(Color::srgba(SPACE[0], SPACE[1], SPACE[2], 0.82)),
+                    ))
+                    .with_children(|l| {
+                        l.spawn((
+                            ChallengeName(i),
+                            Text::new(""),
+                            TextFont {
+                                font_size: LABEL_SIZE.into(),
+                                ..default()
+                            },
+                            TextColor(gold),
+                        ));
+                    });
                 }
                 p.spawn((
                     PinMark,
@@ -1122,7 +1194,19 @@ fn control(
         let at = window.single().ok().and_then(|w| w.cursor_position());
         if let (true, Some(c), false) = (still, at, jump.pending()) {
             let (w, h) = (size.x as f64, size.y as f64);
-            globe.pin = globe.view.pick(c.x as f64, c.y as f64, w, h);
+            // (A click on a challenge's ring chooses its start box.)
+            let list = crate::challenge_list::list();
+            match challenge_at(globe.view, w, h, &list, (c.x as f64, c.y as f64)) {
+                Some(i) => {
+                    let e = &list[i];
+                    globe.pin = Some(s2cell::xyz_of_latlon(e.start.at[0], e.start.at[1]));
+                    globe.challenge = Some(e.id.clone());
+                }
+                None => {
+                    globe.pin = globe.view.pick(c.x as f64, c.y as f64, w, h);
+                    globe.challenge = None;
+                }
+            }
             globe.said = None;
         }
     }
@@ -1194,6 +1278,7 @@ fn drive_there(
     }
     if std::mem::take(&mut globe.jump_at_start) {
         globe.pin = Some(globe.view.middle());
+        globe.challenge = None;
     } else if !(keys.just_pressed(KeyCode::Enter) || keys.just_pressed(KeyCode::NumpadEnter)) {
         return;
     }
@@ -1201,11 +1286,21 @@ fn drive_there(
         globe.said = Some("click a place first".into());
         return;
     };
+    // (A challenge chosen: its start box, exactly, facing the run's way.)
+    let challenge = globe.challenge.as_ref().and_then(|id| {
+        crate::challenge_list::list()
+            .iter()
+            .find(|e| &e.id == id && e.on_earth())
+            .map(|e| (e.start.at, e.start.deg))
+    });
     let done = can_drive_to(&tiles, p)
         .map_err(String::from)
         .and_then(|()| {
-            let latlon = s2cell::latlon_of_xyz(p);
-            crate::globe_jump::ask(&mut sim.0, &mut jump, latlon, time.elapsed_secs_f64())
+            let (latlon, heading) = match challenge {
+                Some((at, deg)) => (at, Some(deg)),
+                None => (s2cell::latlon_of_xyz(p), None),
+            };
+            crate::globe_jump::ask(&mut sim.0, &mut jump, latlon, heading, time.elapsed_secs_f64())
         });
     match done {
         // (the globe stays open, and the game still, until the shot has come down to the
@@ -1298,6 +1393,7 @@ fn shot(
                 globe.shot = None;
                 globe.open = false;
                 globe.pin = None;
+                globe.challenge = None;
                 globe.said = None;
                 jump.landed = None;
                 return;
@@ -1665,7 +1761,7 @@ fn labels(
     mut texts: Query<(&PlaceName, &mut Text)>,
     mut marks: Query<(&AreaMark, &mut Node), Without<PlaceLabel>>,
     mut pin: Query<&mut Node, (With<PinMark>, Without<PlaceLabel>, Without<AreaMark>)>,
-    mut done: Local<Option<(View, [u32; 2])>>,
+    mut done: Local<Option<(View, [u32; 2], u64)>>,
 ) {
     if !globe.open {
         return;
@@ -1685,7 +1781,11 @@ fn labels(
             None => node.display = Display::None,
         }
     }
-    let key = (globe.view, [size.x as u32, size.y as u32]);
+    let key = (
+        globe.view,
+        [size.x as u32, size.y as u32],
+        crate::challenge_list::generation(),
+    );
     if *done == Some(key) && !world.is_changed() {
         return;
     }
@@ -1698,7 +1798,14 @@ fn labels(
             globe.view.project(at, w, h)
         })
         .collect();
-    let seen: Vec<(f64, f64)> = rings.iter().flatten().copied().collect();
+    // (The names keep clear of the challenges' rings as of the areas'.)
+    let list = crate::challenge_list::list();
+    let seen: Vec<(f64, f64)> = rings
+        .iter()
+        .flatten()
+        .copied()
+        .chain(challenge_rings(globe.view, w, h, &list).iter().map(|r| (r.1, r.2)))
+        .collect();
     let shown = labels_for(globe.view, w, h, &world.places, &seen, LABELS);
     for (label, mut node) in &mut names {
         match shown.get(label.0) {
@@ -1729,6 +1836,96 @@ fn labels(
                 node.top = Val::Px(y as f32 - MARK / 2.0);
             }
             None => node.display = Display::None,
+        }
+    }
+}
+
+/// The rings of the challenges on the earth (`challenge_list::Entry::on_earth`) in a view
+/// `w` by `h` points: (the entry's index in the list, x, y of the ring's middle, its start
+/// box), those on the near side of the earth and within the view, in the list's order.
+fn challenge_rings(
+    view: View,
+    w: f64,
+    h: f64,
+    list: &[crate::challenge_list::Entry],
+) -> Vec<(usize, f64, f64)> {
+    let r = CHALLENGE_MARK as f64 / 2.0;
+    list.iter()
+        .enumerate()
+        .filter(|(_, e)| e.on_earth())
+        .filter_map(|(i, e)| {
+            let at = s2cell::xyz_of_latlon(e.start.at[0], e.start.at[1]);
+            let (x, y) = view.project(at, w, h)?;
+            (x > -r && x < w + r && y > -r && y < h + r).then_some((i, x, y))
+        })
+        .collect()
+}
+
+/// The challenge whose ring a click at `c` (points) is within, the nearest if several:
+/// its index in the list.
+fn challenge_at(
+    view: View,
+    w: f64,
+    h: f64,
+    list: &[crate::challenge_list::Entry],
+    c: (f64, f64),
+) -> Option<usize> {
+    let r = CHALLENGE_MARK as f64 / 2.0;
+    challenge_rings(view, w, h, list)
+        .into_iter()
+        .map(|(i, x, y)| (i, (x - c.0).hypot(y - c.1)))
+        .filter(|&(_, d)| d <= r)
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+        .map(|(i, _)| i)
+}
+
+/// The challenges' rings at their start boxes, and their names beside them close in
+/// (`CHALLENGE_NAMED_UNDER`).
+#[allow(clippy::type_complexity)]
+fn challenge_labels(
+    globe: Res<Globe>,
+    hud: HudCams,
+    mut marks: Query<(&ChallengeMark, &mut Node), Without<ChallengeLabel>>,
+    mut plates: Query<(&ChallengeLabel, &mut Node), Without<ChallengeMark>>,
+    mut texts: Query<(&ChallengeName, &mut Text)>,
+) {
+    if !globe.open {
+        return;
+    }
+    let Some(size) = view_points(&hud) else {
+        return;
+    };
+    let (w, h) = (size.x as f64, size.y as f64);
+    let list = crate::challenge_list::list();
+    let rings = challenge_rings(globe.view, w, h, &list);
+    let named = globe.view.km_per_point(h) < CHALLENGE_NAMED_UNDER;
+    let half = CHALLENGE_MARK / 2.0;
+    for (mark, mut node) in &mut marks {
+        match rings.get(mark.0) {
+            Some(&(_, x, y)) => {
+                node.display = Display::Flex;
+                node.left = Val::Px(x as f32 - half);
+                node.top = Val::Px(y as f32 - half);
+            }
+            None => node.display = Display::None,
+        }
+    }
+    for (plate, mut node) in &mut plates {
+        match rings.get(plate.0).filter(|_| named) {
+            Some(&(_, x, y)) => {
+                node.display = Display::Flex;
+                node.left = Val::Px(x as f32 + half + 3.0);
+                node.top = Val::Px((y - LABEL_HIGH / 2.0) as f32);
+            }
+            None => node.display = Display::None,
+        }
+    }
+    for (name, mut text) in &mut texts {
+        if let Some(&(i, _, _)) = rings.get(name.0) {
+            let s = crate::hud::ascii(&list[i].name);
+            if text.0 != s {
+                text.0 = s;
+            }
         }
     }
 }
@@ -1793,7 +1990,18 @@ fn readout(
                 Ok(()) => "Enter: drive there",
                 Err(why) => why,
             };
-            line = format!("{line}\nchosen: {}    {what}", describe(&tiles, p));
+            // (A challenge's box: its name first.)
+            let name = globe.challenge.as_ref().and_then(|id| {
+                crate::challenge_list::list()
+                    .iter()
+                    .find(|e| &e.id == id)
+                    .map(|e| format!("{}, its start box    ", crate::hud::ascii(&e.name)))
+            });
+            line = format!(
+                "{line}\nchosen: {}{}    {what}",
+                name.unwrap_or_default(),
+                describe(&tiles, p)
+            );
         }
         (None, None) => {}
     }
@@ -1849,6 +2057,32 @@ mod tests {
         }
         .clamped();
         assert_eq!((v.lat, v.lon, v.height), (89.5, -170.0, HEIGHT[1]));
+    }
+
+    /// A challenge on the earth has its ring at its start box: a click on the ring picks
+    /// it, one beside it does not, and a challenge on the lot has none.
+    #[test]
+    fn a_click_on_a_challenge_s_ring_picks_it() {
+        let list = crate::challenge_list::read(
+            "list.json",
+            include_str!("../../../assets/challenges/list.json"),
+        )
+        .unwrap();
+        let coast = list.iter().position(|e| e.id == "coast").unwrap();
+        let at = list[coast].start.at;
+        let v = View {
+            lat: at[0],
+            lon: at[1],
+            height: 5.0,
+        };
+        let (w, h) = (1600.0, 900.0);
+        let rings = challenge_rings(v, w, h, &list);
+        assert_eq!(rings.len(), 1, "only the coast run lies on the earth: {rings:?}");
+        assert_eq!(rings[0].0, coast);
+        assert!((rings[0].1 - w / 2.0).abs() < 0.5 && (rings[0].2 - h / 2.0).abs() < 0.5);
+        assert_eq!(challenge_at(v, w, h, &list, (w / 2.0 + 4.0, h / 2.0 - 4.0)), Some(coast));
+        let off = CHALLENGE_MARK as f64;
+        assert_eq!(challenge_at(v, w, h, &list, (w / 2.0 + off, h / 2.0)), None);
     }
 
     #[test]

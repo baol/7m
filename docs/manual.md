@@ -1189,8 +1189,11 @@ The globe for choosing where to drive: `7m --globe` opens it over the game. Drag
 arrow keys) turns the earth, the mouse wheel (or PgUp and PgDn) goes closer or farther,
 Home goes over an area's start (the next area at each press), and Esc closes it. Close in
 it shows a map of the bricks; click a place on it and press Enter, and the view dives onto
-the place and comes down behind the car on the nearest road. The help card (H) lists
-these keys under GLOBE (BETA).
+the place and comes down behind the car on the nearest road. Every challenge on the earth
+has a gold ring at its start box, named beside it close in; click inside the ring and
+press Enter, and the car lands in the box itself, facing the way the run goes. (The world
+scene has no runs yet: the coast road's run is on its own scene, `tusa-cefalu`.) The help
+card (H) lists these keys under GLOBE (BETA).
 
 ## Stone streets
 
@@ -1672,7 +1675,7 @@ with the location line instead.
 
 Tab opens the setup drawer while you drive. Its header names the car. It has one tab per
 group (Tyres F, Tyres R, Springs & dampers, Roll & alignment, Differential, Brakes, Aero &
-steering, Driveline, Frame) plus **Engine & setups**, **Controller**, **Keyboard** (see [Keyboard](#keyboard)) and **Records** (the coast road's timed run, see [The coast road](#the-coast-road-lampare-to-cefalù)). Each row has a slider, fine - / +
+steering, Driveline, Frame) plus **Engine & setups**, **Controller**, **Keyboard** (see [Keyboard](#keyboard)) and **Records** (every challenge, and the coast road's timed run, see [The coast road](#the-coast-road-lampare-to-cefalù)). Each row has a slider, fine - / +
 buttons and a reset (R); values that differ from the default are yellow. Rows tagged
 `rebuild` rebuild the car model (a brief hitch), so a slider drag on them applies when you
 let go. **Engine & setups** chooses the car (see [Choosing a car](#choosing-a-car)),
@@ -1689,6 +1692,13 @@ rear perch; its rows for gear changes, tyres and paint are in the **Car** row. S
 are per car: the roadster's are the files in the setups folder, the hatchback's those in
 its `hatchback-4x4` folder inside it, the city car's in `city-car`; one car's setup does
 not load on another. The built-in **road** and **drift** setups are the roadster's.
+The **Records** tab starts with every challenge: its name, its type, its length, and
+its description when you hover over it. A challenge on the ground you are on (the parking
+lot, or the scene you are driving) has a **Go** button: it puts the car in the challenge's
+start box, facing the way out, stopped, and starts it as the start pressed in the box does,
+under the last name given, so its course comes out and the run is armed a second later.
+A challenge on other ground shows where it is instead.
+
 It also holds the **graphics quality** row (see [Graphics quality and frame rate](#graphics-quality-and-frame-rate)),
 the **Time of day** row (see [Time of day](#time-of-day)) and the **Reverse view** row
 (see [Reverse view](#reverse-view)).

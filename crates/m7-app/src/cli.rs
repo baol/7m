@@ -398,6 +398,22 @@ pub static OPTIONS: &[Opt] = &[
         example: "--scene tusa-village --watch-scene",
     },
     Opt {
+        name: "--watch-challenges",
+        short: None,
+        takes: Takes::Nothing,
+        group: Group::Start,
+        about: "Read the list of challenges and the coast run's file again whenever your copies\n\
+                of them change (list.json and coast.json in the challenges folder of your data\n\
+                folder): the scene is rebuilt round the car with the boxes, flags and course\n\
+                where the files now put them. A run under way is left as it is until it is\n\
+                over. Not in the browser.",
+        values: none,
+        default: "off",
+        needs: None,
+        check: any,
+        example: "--scene tusa-cefalu --watch-challenges",
+    },
+    Opt {
         name: "--at",
         short: None,
         takes: Takes::Value("WHERE"),
