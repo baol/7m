@@ -363,7 +363,7 @@ pub static OPTIONS: &[Opt] = &[
         group: Group::Start,
         about: "Drive this car this run (not saved).",
         values: || car_names().join(", "),
-        default: "the car last chosen in the game (car.json); the roadster in screenshot and bench runs",
+        default: "the car last chosen in the game (car.json); la Scheggia in screenshot and bench runs",
         needs: None,
         check: |v| one_of(v, &car_names(), CarKind::parse(v).is_some()),
         example: "--car city-car",
@@ -434,7 +434,7 @@ pub static OPTIONS: &[Opt] = &[
         short: None,
         takes: Takes::Value("NAME"),
         group: Group::Start,
-        about: "Start on a saved setup of this car, or a built-in one (the roadster's road: for\n\
+        about: "Start on a saved setup of this car, or a built-in one (la Scheggia's road: for\n\
                 the real roads and keyboard driving; drift: more lock and caster for slides).",
         values: setup_values,
         default: "the car's default setup",
@@ -903,7 +903,7 @@ pub static OPTIONS: &[Opt] = &[
         takes: Takes::Value("FILE.png"),
         group: Group::Shots,
         about: "Render offscreen, save a PNG and exit. Set M7_SNAPSHOT_AT_FRAME=999999 to keep\n\
-                the window hidden. The car is the roadster unless --car; nothing is saved.",
+                the window hidden. The car is la Scheggia unless --car; nothing is saved.",
         values: none,
         default: "",
         needs: None,
@@ -2085,7 +2085,7 @@ mod tests {
     #[test]
     fn a_flag_two_cars_share() {
         let paint = find("--paint").unwrap();
-        assert!(paint.about.contains("city car") && paint.about.contains("saloon"));
+        assert!(paint.about.contains("La Piera") && paint.about.contains("La Paciosa"));
         let values = paint.values();
         assert!(values.contains("city-car: pastel-blue") && values.contains("\nsaloon: "));
         assert!(help_text().contains("        saloon: pastel-blue, ivory"));
@@ -2093,7 +2093,7 @@ mod tests {
         assert_eq!(check(&args(&["--car", "bus", "--paint", "mint"])), Ok(()));
         let e = options::check_args(&args(&["--paint", "bronze"]), CarKind::Bus).unwrap_err();
         assert!(
-            e.starts_with("--paint bronze: 'bronze' is not one of the bus's: pastel-blue"),
+            e.starts_with("--paint bronze: 'bronze' is not one of il Bus's: pastel-blue"),
             "{e}"
         );
         for ok in [
@@ -2126,7 +2126,7 @@ mod tests {
         for other in [CarKind::CityCar, CarKind::Roadster] {
             let e = options::check_args(&bronze, other).unwrap_err();
             assert!(
-                e.starts_with("--paint bronze: 'bronze' is not one of the city car's: pastel-blue")
+                e.starts_with("--paint bronze: 'bronze' is not one of la Piera's: pastel-blue")
                     && !e.contains("bronze,"),
                 "{e}"
             );

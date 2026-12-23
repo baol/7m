@@ -248,7 +248,7 @@ pub fn check_args(args: &[String], driving: CarKind) -> Result<(), String> {
             if let (Flag::Value { parse, names, .. }, Some(a)) = (f, given) {
                 if f.name() == name && parse(a).is_none() {
                     return Err(format!(
-                        "{name} {a}: '{a}' is not one of the {}'s: {}",
+                        "{name} {a}: '{a}' is not one of {}'s: {}",
                         owner.label(),
                         names(owner).join(", ")
                     ));
@@ -907,7 +907,7 @@ mod tests {
         assert_eq!(choose(&mut s.cars[0], row(city, Role::Tyres), 1), Ok(false));
         assert_eq!(tyres(&s), Some("cross-ply"));
         assert_eq!(current(&s.cars[0], row(city, Role::Tyres)), Some(1));
-        assert!(!s.cars[0].kept.changed(city), "the city car keeps no parts");
+        assert!(!s.cars[0].kept.changed(city), "la Piera keeps no parts");
         let was = paint(city).unwrap();
         let other = (was + 1) % crate::vehicles::CLASSIC_COLOURS;
         assert_eq!(

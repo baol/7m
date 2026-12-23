@@ -30,7 +30,7 @@ use m7_physics::nalgebra::Point3;
 /// Printed when a driven car comes from a file.
 pub const STAYS_CODE: &str = "driven cars from files: still built in code are the suspension \
     links, the rods tied to a rigid axle, the strain-coloured frame, the contact shadow and the \
-    city car's cloth roof";
+    la Piera's cloth roof";
 
 // ---- What the parts do -----------------------------------------------------------------------
 

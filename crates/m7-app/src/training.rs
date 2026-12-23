@@ -1402,10 +1402,10 @@ mod tests {
 
     const CARS: [(&str, CarKind, bool); 7] = [
         ("roadster", CarKind::Roadster, false),
-        ("hatchback 4x4, lever out", CarKind::Hatchback4x4, false),
-        ("hatchback 4x4, lever in", CarKind::Hatchback4x4, true),
-        ("city car", CarKind::CityCar, false),
-        ("cup hatchback", CarKind::CupHatchback, false),
+        ("il Camoscio, lever out", CarKind::Hatchback4x4, false),
+        ("il Camoscio, lever in", CarKind::Hatchback4x4, true),
+        ("la Piera", CarKind::CityCar, false),
+        ("la Peperina", CarKind::CupHatchback, false),
         ("saloon", CarKind::Saloon, false),
         ("bus", CarKind::Bus, false),
     ];
@@ -1760,7 +1760,7 @@ mod tests {
         for (name, _, _) in CARS {
             head += &format!(
                 " | {:>22}",
-                name.replace("hatchback 4x4, ", "4x4 ")
+                name.replace("il Camoscio, ", "4x4 ")
                     .replace("lever ", "")
             );
         }

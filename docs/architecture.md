@@ -178,7 +178,7 @@ Points that hold the design together:
   over shared pieces, and one for the traction aid, a layer over the throttle: a kind uses
   no other kind and has its own figures, so one is changed on its own, and nothing in
   `controls/` knows a car. The full lock the keys and the stick's flick are calibrated on
-  is the roadster's, computed once by the game (`cars::keys_base_lock_deg`) and handed to
+  is la Scheggia's, computed once by the game (`cars::keys_base_lock_deg`) and handed to
   each controller when it is built.
   `controls/rules.rs` holds these rules by searching the sources.
 - **A list of views.** A view is a 3D camera entity (`views::spawn_view`) with whose it is
@@ -230,7 +230,7 @@ Points that hold the design together:
   another. For now they are written from the builders, and a test holds each to a fresh
   export: the code is the source, the file the copy.
 - **What stands on a body is apart from it.** Mirrors, wipers, aerials, tailpipes, racks and
-  the roadster's hoop are nodes of their own (`model_contract::ATTACHMENTS`), split from the
+  la Scheggia's hoop are nodes of their own (`model_contract::ATTACHMENTS`), split from the
   builders' one mesh by the export. The readers join them to the body to draw it and leave
   them out of its size.
 - **So can a driven car.** `DIR/cars/CAR.glb` is read and checked at the same time, against
@@ -238,7 +238,7 @@ Points that hold the design together:
   (`DrawnAs`), and `model_car` then spawns the file's nodes with the marker components the
   code path gives its parts, so the systems that move, show and hide them are the same. The
   node is the pivot and the axis; the law of the movement stays code (`model_car::works`).
-  The links, the frame and the city car's cloth roof are built in code in both cases. The
+  The links, the frame and la Piera's cloth roof are built in code in both cases. The
   tests spawn each car both ways, drive both, and compare every entity on every frame.
 - **World in f64, GPU in f32.** Physics runs in world coordinates; everything drawn is
   placed relative to a render origin kept near the car (`origin.rs`). Meshes are built
@@ -463,7 +463,7 @@ the same flag. Builds without the real sky (web, iPad, hole checks) see `sky::su
    request on the control channel that answers from the `CarDef` table, used by `m7-mcp`
    to fill its descriptions on connect, with today's text as the fallback when the game is
    not running.
-5. **"The roadster must not change" is checked by hand.** The regression trace's hashes
+5. **"La Scheggia must not change" is checked by hand.** The regression trace's hashes
    match a macOS build only, so `ci.yml` skips it and the check depends on a Mac run
    before each physics change. The same holds for one check of the ground set: the hash
    that ties the earth behind walls to the code before the set

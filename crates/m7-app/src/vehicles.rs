@@ -5368,7 +5368,7 @@ pub fn hatch_4x4_ring(x: f32) -> Vec<Vec3> {
     let body = hatch_4x4_body();
     let secs = body.sections(&HATCH_4X4_WINDOW_EDGES);
     let Some(s) = secs.iter().find(|s| (s.x - x).abs() < 1e-5) else {
-        panic!("x {x} is not one of the hatchback 4x4's section stations");
+        panic!("x {x} is not one of il Camoscio's section stations");
     };
     ring(s).to_vec()
 }
@@ -6902,7 +6902,7 @@ mod tests {
             println!("  {x:>6.2} | {want:.3} | {got:.3}");
             assert!(
                 (got - want).abs() <= 0.015,
-                "city car top profile at x {x}: {got:.3}, drawing {want:.3}"
+                "la Piera top profile at x {x}: {got:.3}, drawing {want:.3}"
             );
         }
         // (x, half width in plan), within 12 mm.
@@ -6925,7 +6925,7 @@ mod tests {
             println!("  {x:>6.2} | {want:.3} | {got:.3}");
             assert!(
                 (got - want).abs() <= 0.012,
-                "city car half width at x {x}: {got:.3}, drawing {want:.3}"
+                "la Piera half width at x {x}: {got:.3}, drawing {want:.3}"
             );
         }
         // The section seen from the ends (height, half width): the widest of the cabin's
@@ -6950,7 +6950,7 @@ mod tests {
             println!("  {y:.2} | {want:.3} | {got:.3}");
             assert!(
                 (got - want).abs() <= 0.012,
-                "city car section at y {y}: {got:.3}, drawing {want:.3}"
+                "la Piera section at y {y}: {got:.3}, drawing {want:.3}"
             );
         }
         // The body without its bumpers: 2.84 m of the 2.97 m, the nose 0.43 m ahead of the
@@ -7077,7 +7077,7 @@ mod tests {
                 std::fs::write(format!("{dir}/{name}_{kind}.pgm"), out).unwrap();
             }
         }
-        println!("city car: {} triangles written to {dir}", tris.len());
+        println!("la Piera: {} triangles written to {dir}", tris.len());
     }
 
     /// Measuring tool for any kind (no window): with `VEHICLE_DUMP=<dir>` set, writes the
@@ -7529,7 +7529,7 @@ mod tests {
             let prop = build(VehicleKind::Saloon, colour);
             assert!(!vm.wheels);
             let tris = vm.triangles();
-            println!("driven saloon colour {colour}: {tris} triangles (parked, with its wheels: {})", prop.triangles());
+            println!("la Paciosa, driven, colour {colour}: {tris} triangles (parked, with its wheels: {})", prop.triangles());
             assert!(tris <= 1500, "{tris}");
             let axle = vm.axle.as_ref().expect("the axle is a part of its own");
             assert!(!axle.pos.is_empty() && vm.tied.len() == 1);
@@ -7676,7 +7676,7 @@ mod tests {
             }
             assert_eq!((vm.triangles(), h), (triangles, hash), "colour {colour}");
             let driven = build_driven(VehicleKind::CityCar, colour);
-            assert!(driven.axle.is_none(), "no rigid axle on the city car");
+            assert!(driven.axle.is_none(), "no rigid axle on la Piera");
             // The driven car always has the fabric sunroof, so it is the prop's shell
             // only in the paints whose parked car has one too.
             if !city_variant(colour).0 {

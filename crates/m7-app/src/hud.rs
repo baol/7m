@@ -1811,7 +1811,7 @@ mod tests {
     #[test]
     fn status_line_items_per_state() {
         let base = Status {
-            car: "roadster",
+            car: "la Scheggia",
             engine: "1.6 sixteen-valve".into(),
             engine_key: String::new(),
             options: vec![],
@@ -1826,12 +1826,12 @@ mod tests {
             touch: false,
         };
         // On the PC the dash's lamp shows the aids; on the touch layer the line names them.
-        assert_eq!(status_line(&base), "roadster | 1.6 sixteen-valve | keyboard | H help");
+        assert_eq!(status_line(&base), "la Scheggia | 1.6 sixteen-valve | keyboard | H help");
         let off = Status { aids: Some(false), touch: true, ..base.clone() };
         assert!(status_line(&off).ends_with("| aids OFF"));
         // A wheel has no aids: the item is left out.
         let wheel = Status { input: "wheel (G29) FFB on".into(), aids: None, ..base.clone() };
-        assert_eq!(status_line(&wheel), "roadster | 1.6 sixteen-valve | wheel (G29) FFB on | H help");
+        assert_eq!(status_line(&wheel), "la Scheggia | 1.6 sixteen-valve | wheel (G29) FFB on | H help");
         let four = Status { transfer: Some(true), ..base.clone() };
         assert!(!status_line(&four).contains("4x4"), "the dash's lamp shows it");
         let four = Status { transfer: Some(false), touch: true, ..base.clone() };

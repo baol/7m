@@ -134,11 +134,11 @@ fn defaults_on(kind: CarKind, current: &CarParams, set: Option<tuning::TyreChoic
 fn tyres_by_key(kind: CarKind, key: &str) -> Result<tuning::TyreChoice, String> {
     let sets = tuning::tyre_choices(kind);
     if sets.is_empty() {
-        return Err(format!("the {} has one set of tyres", kind.label()));
+        return Err(format!("{} has one set of tyres", kind.label()));
     }
     tuning::tyres_by_key(kind, key).ok_or_else(|| {
         format!(
-            "unknown tyres '{key}'; the {} has: {}",
+            "unknown tyres '{key}'; {} has: {}",
             kind.label(),
             sets.iter().map(|s| s.key()).collect::<Vec<_>>().join(", ")
         )
@@ -173,7 +173,7 @@ fn check_change(
         return Err(format!("unknown tunable '{name}' (see list_tunables)"));
     }
     let t = tuning::find_on(kind, p, name)
-        .ok_or_else(|| format!("the {} has no '{name}' (see list_tunables)", kind.label()))?;
+        .ok_or_else(|| format!("{} has no '{name}' (see list_tunables)", kind.label()))?;
     let x = v
         .as_f64()
         .ok_or_else(|| format!("{name}: value must be a number, got {v}"))?;
@@ -420,7 +420,7 @@ pub fn setup_from_json_for(
     };
     if for_car != kind {
         return Err(format!(
-            "setup '{name}' is for the {}, not the {}",
+            "setup '{name}' is for {}, not {}",
             for_car.label(),
             kind.label()
         ));
@@ -607,7 +607,7 @@ fn handle_inner(ctx: &mut Ctx, req: &Value) -> Result<Value, String> {
         "set_engine" => {
             let code = str_arg(req, "engine")?;
             if !kind.engine_swap() {
-                return Err(format!("the {} has one engine: no engine swap", kind.label()));
+                return Err(format!("{} has one engine: no engine swap", kind.label()));
             }
             let old = ctx.sim.cars[0].car.params().engine.name;
             // (A car that keeps its engine keeps this one for the next time it is chosen.)
@@ -1578,7 +1578,7 @@ mod tests {
         let arb0 = value_of(&mut s, &dir, "front.arb_rate");
         let v = call(&mut s, &dir, json!({"cmd": "set", "changes": {"front.arb_rate": 7000.0, "lsd.preload": 80.0}}));
         assert_eq!(v["ok"], false);
-        assert!(v["error"].as_str().unwrap().contains("hatchback 4x4 has no 'lsd.preload'"), "{v}");
+        assert!(v["error"].as_str().unwrap().contains("il Camoscio has no 'lsd.preload'"), "{v}");
         assert_eq!(value_of(&mut s, &dir, "front.arb_rate"), arb0);
         let v = call(&mut s, &dir, json!({"cmd": "set_engine", "engine": "2.0"}));
         assert_eq!(v["ok"], false, "{v}");
@@ -1593,7 +1593,7 @@ mod tests {
         std::fs::create_dir_all(dir.join("hatchback-4x4")).unwrap();
         std::fs::copy(dir.join("mine.json"), dir.join("hatchback-4x4/stray.json")).unwrap();
         let v = call(&mut s, &dir, json!({"cmd": "load_setup", "name": "stray"}));
-        assert!(v["error"].as_str().unwrap().contains("is for the roadster"), "{v}");
+        assert!(v["error"].as_str().unwrap().contains("is for la Scheggia"), "{v}");
         // Save, reset, load.
         assert_eq!(call(&mut s, &dir, json!({"cmd": "set", "changes": {"front.arb_rate": 7000.0}}))["ok"], true);
         let v = call(&mut s, &dir, json!({"cmd": "save_setup", "name": "firm"}));

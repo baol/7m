@@ -1043,14 +1043,14 @@ mod tests {
             (&wheel, wc, wq),
         ];
         let (d, p) = road_first_seen(EYE_MODEL, &all);
-        println!("saloon: road first seen {d:.2} m ahead of the eyes, over {p:?}");
+        println!("la Paciosa: road first seen {d:.2} m ahead of the eyes, over {p:?}");
         assert!((7.0..9.0).contains(&d), "{d}");
         // The limit is the bonnet's front, 2 m ahead of the eyes, not something in the cabin.
         assert!(p.x > 1.9, "{p:?}");
         // Everything in the cabin stays under that line, with room: alone it would let
         // the road show at least 1.5 m nearer.
         let (d_cabin, q) = road_first_seen(EYE_MODEL, &all[1..]);
-        println!("saloon: the cabin alone {d_cabin:.2} m, over {q:?}");
+        println!("la Paciosa: the cabin alone {d_cabin:.2} m, over {q:?}");
         assert!(d_cabin < d - 1.5, "{d_cabin} against {d}, at {q:?}");
         // The cup hatchback, measured the same way.
         use crate::cup_cabin as cup;
@@ -1070,7 +1070,7 @@ mod tests {
             (&cw, cc, cq),
         ];
         let (dc, pc) = road_first_seen(cup::EYE_MODEL, &call);
-        println!("cup hatchback: road first seen {dc:.2} m ahead of the eyes, over {pc:?}");
+        println!("la Peperina: road first seen {dc:.2} m ahead of the eyes, over {pc:?}");
         assert!((3.0..9.0).contains(&dc), "{dc}");
     }
 
@@ -1091,7 +1091,7 @@ mod tests {
         ];
         let tris: Vec<usize> = parts.iter().map(|m| m.pos.len() / 3).collect();
         println!(
-            "saloon cabin: {} triangles (cabin, dials, wheel, two needles, lever: {tris:?})",
+            "la Paciosa, cabin: {} triangles (cabin, dials, wheel, two needles, lever: {tris:?})",
             tris.iter().sum::<usize>()
         );
         assert!(tris.iter().sum::<usize>() < 4500, "{tris:?}");

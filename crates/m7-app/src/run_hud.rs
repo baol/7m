@@ -1272,8 +1272,8 @@ mod tests {
             gap: Some(-0.6),
             counts: "cones 2 · gates 1 · over 1".into(),
             state: "next: SAND BERM".into(),
-            car_best: Some("car best  1:47.3 · Anna · city car · 17 Dec".into()),
-            record: Some("record    1:39.0 · WWWWWWWWWWWW · hatchback 4x4 · 12 Dec".into()),
+            car_best: Some("car best  1:47.3 · Anna · la Piera · 17 Dec".into()),
+            record: Some("record    1:39.0 · WWWWWWWWWWWW · il Camoscio · 12 Dec".into()),
             notes: Vec::new(),
         };
         let b = readout_block(&ctx, &r, false);
@@ -1439,8 +1439,8 @@ mod tests {
             gap: Some(-0.6),
             counts: "cones 1".into(),
             state: "next: HILL 30%".into(),
-            car_best: Some("car best  0:58.9 · Anna · hatchback 4x4 · 15 Dec".into()),
-            record: Some("record    0:55.2 · Bo · city car · 12 Dec".into()),
+            car_best: Some("car best  0:58.9 · Anna · il Camoscio · 15 Dec".into()),
+            record: Some("record    0:55.2 · Bo · la Piera · 12 Dec".into()),
             notes: Vec::new(),
         };
         let readout = readout_block(&ctx, &r, false);

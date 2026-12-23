@@ -317,8 +317,10 @@ impl CarKind {
     /// `roadster`, `hatchback-4x4`, `city-car`, `cup-hatchback`, `saloon`, `bus` (also with
     /// `_` or a space).
     pub fn parse(s: &str) -> Option<CarKind> {
-        let s = s.trim().to_lowercase().replace(['_', ' '], "-");
-        CarKind::ALL.into_iter().find(|k| k.key() == s)
+        let norm = |s: &str| s.trim().to_lowercase().replace(['_', ' '], "-");
+        let s = norm(s);
+        // (The key, or the name as it is shown, with its article: "la Piera".)
+        CarKind::ALL.into_iter().find(|k| k.key() == s || norm(k.label()) == s)
     }
 
     /// The next car (the car key cycles through them).
@@ -356,7 +358,7 @@ impl CarKind {
                 format!("unknown engine '{code}': use {}", d.engine_hint)
             } else {
                 format!(
-                    "the {} has one engine ({}), not '{code}'",
+                    "{} has one engine ({}), not '{code}'",
                     d.label, d.engine_hint
                 )
             }
@@ -754,7 +756,7 @@ mod tests {
     #[test]
     fn saloon_dials_and_fittings() {
         let k = CarKind::Saloon;
-        assert_eq!((k.key(), k.label()), ("saloon", "saloon"));
+        assert_eq!((k.key(), k.label()), ("saloon", "la Paciosa"));
         assert_eq!(CarKind::parse("saloon"), Some(k));
         let d = k.dials();
         assert_eq!((d.tacho_max, d.redline, d.speedo_max, d.speedo_major, d.gears), (7000.0, 5700.0, 200.0, 20.0, 4));
@@ -793,7 +795,7 @@ mod tests {
     fn bus_dials_and_fittings() {
         use crate::vehicles::{CLASSIC_COLOURS, PALETTE};
         let k = CarKind::Bus;
-        assert_eq!((k.key(), k.label()), ("bus", "bus"));
+        assert_eq!((k.key(), k.label()), ("bus", "il Bus"));
         assert_eq!(CarKind::parse("bus"), Some(k));
         assert_eq!(CarKind::ALL.last(), Some(&k));
         let d = k.dials();
@@ -908,7 +910,7 @@ mod tests {
             assert_eq!(options::load_from(&path, k), vec![n], "{name}");
             assert!(std::fs::read_to_string(&path).unwrap().contains(&format!("\"saloon_paint\":\"{name}\"")));
         }
-        assert_eq!(load_options_from(&path), city, "the city car's options are kept");
+        assert_eq!(load_options_from(&path), city, "la Piera's options are kept");
         std::fs::write(&path, "{\"car\": \"saloon\", \"saloon_paint\": \"tartan\"}").unwrap();
         assert_eq!(options::load_from(&path, k), options::defaults(k));
         assert_eq!(load_saved_from(&path), Some(k));
@@ -918,7 +920,7 @@ mod tests {
         let a = args(&["7m", "--car", "saloon", "--paint", "dark-green"]);
         assert_eq!(from_args(&a, true), k);
         assert_eq!(PALETTE[options::from_args(&a, true, k, k)[i]].0, "dark_green");
-        assert_eq!(options_from_args(&a, true), CityOptions::default(), "not the city car's this run");
+        assert_eq!(options_from_args(&a, true), CityOptions::default(), "not la Piera's this run");
         // (Driving another car, `--paint` is the city car's, as it was.)
         let a = args(&["7m", "--paint", "ivory"]);
         assert_eq!(options::from_args(&a, true, k, CarKind::Roadster), options::defaults(k));
@@ -1028,7 +1030,7 @@ mod tests {
         save_cup_options_to(&path, o).unwrap();
         save_to(&path, CarKind::CupHatchback).unwrap();
         assert_eq!(load_cup_options_from(&path), o);
-        assert_eq!(load_options_from(&path), city, "the city car's options are kept");
+        assert_eq!(load_options_from(&path), city, "la Piera's options are kept");
         assert_eq!(load_saved_from(&path), Some(CarKind::CupHatchback));
         std::fs::write(&path, "{\"car\": \"cup-hatchback\", \"cup_tyres\": \"wet\", \"cup_engine\": \"2.0\", \"cup_livery\": \"tartan\"}").unwrap();
         assert_eq!(load_cup_options_from(&path), CupOptions::default());

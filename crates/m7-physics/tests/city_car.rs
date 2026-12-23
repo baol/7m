@@ -703,7 +703,7 @@ fn steer_right_turns_right() {
     }
     let dz = car.cg_position().z - z0;
     let r = car.telemetry().yaw_rate;
-    println!("city car: steer +0.3 for 2 s at 8 m/s: yaw rate {r:+.3} rad/s, lateral displacement {dz:+.2} m (+Z is right)");
+    println!("la Piera: steer +0.3 for 2 s at 8 m/s: yaw rate {r:+.3} rad/s, lateral displacement {dz:+.2} m (+Z is right)");
     assert!(r < -0.05 && dz > 1.0);
 }
 
@@ -1115,7 +1115,7 @@ fn step_cost_against_the_other_cars() {
     let mut p = CarParams::city_car();
     p.n_flex = 0;
     let rigid = run(Car::new(p));
-    println!("step cost: roadster {road:.1} µs, hatchback 4x4 {hatch:.1} µs, city car {city:.1} µs (rigid body {rigid:.1} µs); 1 kHz real time needs < 1000 µs");
+    println!("step cost: la Scheggia {road:.1} µs, il Camoscio {hatch:.1} µs, la Piera {city:.1} µs (rigid body {rigid:.1} µs); 1 kHz real time needs < 1000 µs");
     assert!(std::env::var_os("M7_PERF_ASSERT").is_none() || city < 200.0);
 }
 

@@ -851,7 +851,7 @@ fn impact_busa_cliff_hatchback_4x4() {
     }
     sim.place(0, "96747.09,-8430.16,-0.42,free").unwrap();
     let r = tumble_run(&mut sim, 25.0, RawInput::default());
-    let name = "busa cliff, hatchback 4x4";
+    let name = "busa cliff, il Camoscio";
     eprintln!(
         "{name}: faults {} | travel max {:.3} m | past stop {:.3} m | frame twist {:.1} deg",
         r.faults, r.travel, r.past_stop, r.twist

@@ -4,7 +4,8 @@ A low-fi driving game with sim-level physics: four very different cars on 29 km 
 Sicilian coast road, from Castel di Tusa to Cefalù, or in a parking lot full of kerbs and
 cones. A lightweight open-wheel roadster, a small 1980s hatchback 4x4, a 1960s
 rear-engined city car and a front-drive club racing hatchback on slicks, each built from
-its own measurements. The cars are simulated, not
+its own measurements, and each with an Italian nickname of our own: la Scheggia, il
+Camoscio, la Piera, la Peperina. The cars are simulated, not
 scripted: RK4 at 1 kHz, a flexible chassis, link, strut, leaf-spring and swinging-arm
 suspension, Magic Formula tyres, and an engine, clutch, gearbox and differential. Every
 slide comes out of the physics.
@@ -83,39 +84,39 @@ up / down. Press **H** in the game for every key; the setup drawer's **Keyboard*
 Six cars, switched with O (or start with `7m --car hatchback-4x4`,
 `7m --car city-car`, `7m --car cup-hatchback`, `7m --car saloon` or `7m --car bus`):
 
-- **The roadster**: about 500 kg, rear drive, a limited-slip differential and two engines
+- **La Scheggia** (barchetta), the roadster: about 500 kg, rear drive, a limited-slip differential and two engines
   to choose from (L).
-- **The hatchback 4x4**: 48 CV, front drive with a lever that brings in the rear axle (X),
+- **Il Camoscio** (4x4), the hatchback 4x4: 48 CV, front drive with a lever that brings in the rear axle (X),
   on mud-and-snow tyres. Slow, tall and soft, and it climbs where the others spin.
-- **The city car**: an 18 CV air-cooled twin behind the rear axle and four gears without
+- **La Piera** (utilitaria), the city car: an 18 CV air-cooled twin behind the rear axle and four gears without
   synchromesh. The game double-declutches for you unless you ask to do it by hand, a
   change takes a second or two, and its balance follows its tyre pressures. The fabric
   sunroof opens and closes (X), and it comes in six paints.
-- **The cup hatchback**: a stripped and caged front-drive supermini for one-make club
+- **La Peperina** (coppa), the cup hatchback: a stripped and caged front-drive supermini for one-make club
   racing, on slicks or road tyres, with a 130 bhp cup engine or a 168 bhp free-intake one
   (L). Lift off mid-corner and the tail comes round; push hard and the inside rear wheel
   goes light.
-- **The saloon**: a mid-1970s four-door family saloon, a 2.3 litre V6 in front, four
+- **La Paciosa** (berlina), the saloon: a mid-1970s four-door family saloon, a 2.3 litre V6 in front, four
   gears, rear drive through an open differential on a rigid axle. Soft and roomy: it
   rolls, it understeers a little, and full throttle out of a tight corner spins the
   inside rear wheel. Sixteen paints, every second one with a black vinyl roof.
-- **The bus**: an early-1960s forward-control bus with a row of side windows, a 44 PS
+- **Il Bus**: an early-1960s forward-control bus with a row of side windows, a 44 PS
   air-cooled flat four behind the rear axle, swing axles and torsion bars. You sit over
   the front wheels with the road right under the split screen. Slow and tall: it leans
   a lot, the tail rises and steps out if you corner it hard, and 113 km/h is all it has.
   Two-tone, in six paints.
 
-![The hatchback 4x4 in Finale](docs/img/hatchback-4x4.png)
+![Il Camoscio in Finale](docs/img/hatchback-4x4.png)
 
-![The city car on the coast road, sunroof open](docs/img/city-car.png)
+![La Piera on the coast road, sunroof open](docs/img/city-car.png)
 
-![From the city car's seat](docs/img/city-car-cockpit.png)
+![From la Piera's seat](docs/img/city-car-cockpit.png)
 
-![The cup hatchback on the coast road](docs/img/cup-hatchback.png)
+![La Peperina on the coast road](docs/img/cup-hatchback.png)
 
-![The saloon on the coast road](docs/img/saloon.png)
+![La Paciosa on the coast road](docs/img/saloon.png)
 
-![From the saloon's seat](docs/img/saloon-cockpit.png)
+![From la Paciosa's seat](docs/img/saloon-cockpit.png)
 
 ![The bus in the parking lot](docs/img/bus.png)
 
@@ -128,7 +129,7 @@ axle twister, ruts, steps, a ditch and crests, to try each car on (`7m --at offr
 
 ![The off-road training area outside the parking lot](docs/img/training-area.png)
 
-![The hatchback 4x4 twisted on the axle twister](docs/img/training-twister.png)
+![Il Camoscio twisted on the axle twister](docs/img/training-twister.png)
 
 Through the east wall, the Scrub Loop: a 1.43 km dirt circuit over rolling land, with a
 ford, esses, a banked sandy bowl, whoops, a hairpin, a climb to a hilltop, ruts and a
@@ -147,7 +148,7 @@ car with the record of the place (see [timed runs](docs/manual.md#timed-runs)).
 
 ![Laps on the Scrub Loop: the lap card beside the readout, this visit's laps on the right](docs/img/laps.png)
 
-![The hatchback 4x4 on the way down to the Scrub Loop's ford, the water ahead between two flags, the rolling land and trees around](docs/img/scrub-loop.png)
+![Il Camoscio on the way down to the Scrub Loop's ford, the water ahead between two flags, the rolling land and trees around](docs/img/scrub-loop.png)
 
 ![The Test Yard's wet pad inside its ring of cones](docs/img/test-yard.png)
 
@@ -169,15 +170,15 @@ ground you are on, and the globe rings each one on the earth in gold
 
 ![The globe 10 km over the coast at Castel di Tusa: the gold ring of the Lampare - Cefalù run at its start box, with its name, and the scene's bricks in the cloud](docs/img/globe-challenges.png)
 
-See [choosing a car](docs/manual.md#choosing-a-car). The hatchback 4x4, the city car, the
-cup hatchback, the saloon and the bus are in the packages from version 0.3.0.
+See [choosing a car](docs/manual.md#choosing-a-car). Il Camoscio, la Piera, la
+Peperina, la Paciosa and il Bus are in the packages from version 0.3.0.
 
 ![The help screen](docs/img/help.png)
 
 On the iPad the car is driven by touch: a thumb on the left of the screen steers, the
 right thumb works the brake, throttle, gears and handbrake, and a menu picks the car,
 the scene and the replay, swaps the engine, turns the sound off, takes neutral and starts
-a timed run. The city car's sunroof and the hatchback 4x4's lever have a button of their
+a timed run. La Piera's sunroof and il Camoscio's lever have a button of their
 own. A controller paired with the iPad works too.
 
 ![Touch controls on the iPad](docs/img/ipad-touch.png)

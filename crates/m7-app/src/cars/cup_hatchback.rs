@@ -17,7 +17,7 @@ mod selftest;
 pub static DEF: CarDef = CarDef {
     kind: CarKind::CupHatchback,
     key: "cup-hatchback",
-    label: "cup hatchback",
+    label: "la Peperina",
     params: CarParams::cup_hatchback,
     engines: &[("1.6c", "1.6 cup / 130 bhp"), ("1.6f", "1.6 free intake / 168 bhp")],
     engine: |code| match code {
@@ -97,7 +97,7 @@ pub static DEF: CarDef = CarDef {
                 parse: tyres_by_key,
                 names: options::tyre_set_keys,
                 help: FlagHelp {
-                    about: "The cup hatchback's tyres this run.",
+                    about: "La Peperina's tyres this run.",
                     default: "as last fitted (slick)",
                     example: "--car cup-hatchback --tyres road",
                 },
@@ -122,7 +122,7 @@ pub static DEF: CarDef = CarDef {
                 parse: engine_index,
                 names: options::engine_codes,
                 help: FlagHelp {
-                    about: "The cup hatchback's engine this run: the cup engine or the free intake.",
+                    about: "La Peperina's engine this run: the cup engine or the free intake.",
                     default: "as last fitted (1.6c)",
                     example: "--car cup-hatchback --engine 1.6f",
                 },
@@ -150,7 +150,7 @@ pub static DEF: CarDef = CarDef {
                 parse: livery_by_name,
                 names: |_| options::palette_names(crate::vehicles::PALETTE.len()),
                 help: FlagHelp {
-                    about: "The cup hatchback's livery this run: a palette colour by name or number\n\
+                    about: "La Peperina's livery this run: a palette colour by name or number\n\
                             (0 to 15; a larger number goes round again), two-tone with white.",
                     default: "the livery last chosen in the drawer (red)",
                     example: "--car cup-hatchback --livery sea-blue",

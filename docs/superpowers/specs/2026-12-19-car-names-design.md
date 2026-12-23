@@ -34,6 +34,7 @@ Each was searched on the web on 19 December 2026 and found to be nobody's car.
 | sports saloon (not yet drivable) | **la Lepre** (`lepre`) | berlina sport | The hare. |
 | van (not yet drivable) | **la Berta** (`berta`) | furgone | A woman's name of the grandmothers' time, a seabird of these coasts, and the pile-driver's ram: a nickname for a patient carrier. |
 | cut-off-tail hatchback (planned) | **la Codamozza** (`codamozza`) | | Coda mozza, docked tail, written as one word: our own turn on the coachbuilders' coda tronca. Its own plan decides. |
+| sloping-hatch small hatchback (a model outside the repository, not yet in the game; so far "shoebox") | **la Scatoletta** (`scatoletta`) | | A scatoletta is a little box or tin. Its trade word is left for the owner. |
 
 ## Where a car's name lives
 

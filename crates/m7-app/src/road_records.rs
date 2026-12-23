@@ -525,7 +525,7 @@ mod tests {
     fn class(car: &str) -> Class {
         Class {
             car: car.into(),
-            car_label: car.replace('-', " "),
+            car_label: crate::results::car_label(car),
             fit: "engine 1.0 l, tyres road".into(),
             aids: false,
             road: String::new(),
@@ -764,7 +764,7 @@ mod tests {
         r.note_run(run("v", "Ann", "roadster", 1200.0, &[]));
         let b = r.board(Some("v"));
         let cars: Vec<(&str, f64)> = b.by_car.iter().map(|(k, r)| (k.as_str(), r.time)).collect();
-        assert_eq!(cars, vec![("roadster", 1200.0), ("city car", 1280.0)]);
+        assert_eq!(cars, vec![("la Scheggia", 1200.0), ("la Piera", 1280.0)]);
         let drivers: Vec<(&str, f64)> = b
             .by_driver
             .iter()

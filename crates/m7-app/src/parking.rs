@@ -1707,7 +1707,7 @@ mod tests {
         );
         assert!(
             !ok((0.0, 0.12 / 1.12), (0.0, 0.0)),
-            "two wheels up a kerb (city car track)"
+            "two wheels up a kerb (la Piera track)"
         );
         assert!(
             ok((0.10, 0.06), (0.09, 0.05)),

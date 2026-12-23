@@ -2094,7 +2094,7 @@ fn step_cost_against_the_other_cars() {
     let city = run(Car::new(CarParams::city_car()));
     let cup = run(Car::new(CarParams::cup_hatchback()));
     let this = run(car());
-    println!("step cost: roadster {roadster:.1} µs, hatchback 4x4 {hatch:.1} µs, city car {city:.1} µs, cup hatchback {cup:.1} µs, saloon {this:.1} µs; 1 kHz real time needs < 1000 µs");
+    println!("step cost: la Scheggia {roadster:.1} µs, il Camoscio {hatch:.1} µs, la Piera {city:.1} µs, la Peperina {cup:.1} µs, la Paciosa {this:.1} µs; 1 kHz real time needs < 1000 µs");
     assert!(std::env::var_os("M7_PERF_ASSERT").is_none() || this < 200.0);
 }
 

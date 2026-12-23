@@ -26,11 +26,11 @@ pub(super) fn cases(sim: &mut Sim, ck: &mut Checker, kind: crate::cars::CarKind)
     };
     sim.set_car(0, kind);
     sim.reset_cones();
-    run_for(sim, &mut hk, "saloon idle", 1.0, |_| RawInput::default());
+    run_for(sim, &mut hk, "paciosa idle", 1.0, |_| RawInput::default());
     let p0 = pos2(sim);
     if (p0[0] - sim.layout.spawn.0[0]).hypot(p0[1] - sim.layout.spawn.0[1]) > 0.05 {
         hk.fail(format!(
-            "saloon idle: car crept to ({:.2}, {:.2})",
+            "paciosa idle: car crept to ({:.2}, {:.2})",
             p0[0], p0[1]
         ));
     }
@@ -39,10 +39,10 @@ pub(super) fn cases(sim: &mut Sim, ck: &mut Checker, kind: crate::cars::CarKind)
     let first_cone = sim.layout.cones[0];
     let launch = |sim: &mut Sim, hk: &mut Checker, aid: bool| {
         sim.reset_to_start(0);
-        run_for(sim, hk, "saloon launch", 1.0, |_| RawInput::default());
+        run_for(sim, hk, "paciosa launch", 1.0, |_| RawInput::default());
         sim.aids.traction = aid;
         let (mut spin, mut spinning) = (0.0f64, 0.0);
-        run_for(sim, hk, "saloon launch", 3.0, |s| {
+        run_for(sim, hk, "paciosa launch", 3.0, |s| {
             auto_shift(s, 2);
             let t = s.cars[0].car.telemetry();
             let k = t.wheels[2].kappa.max(t.wheels[3].kappa);
@@ -63,13 +63,13 @@ pub(super) fn cases(sim: &mut Sim, ck: &mut Checker, kind: crate::cars::CarKind)
     let (v0, _, _, spin0, spinning0) = launch(sim, &mut hk, false);
     let (v1, g1, x1, spin, spinning) = launch(sim, &mut hk, true);
     println!(
-        "  saloon launch: 3 s full throttle -> {:.1} km/h in gear {g1}, at x = {x1:.1} m, rear wheel slip up to {spin:.2} (over 0.3 for {spinning:.2} s); traction aid off: {:.1} km/h, slip up to {spin0:.2} (over 0.3 for {spinning0:.2} s)",
+        "  la Paciosa launch: 3 s full throttle -> {:.1} km/h in gear {g1}, at x = {x1:.1} m, rear wheel slip up to {spin:.2} (over 0.3 for {spinning:.2} s); traction aid off: {:.1} km/h, slip up to {spin0:.2} (over 0.3 for {spinning0:.2} s)",
         v1 * 3.6,
         v0 * 3.6
     );
     if v1 < 6.0 || spinning > spinning0 {
         hk.fail(format!(
-            "saloon launch: only {v1:.1} m/s after 3 s, or the aid spun the wheels longer"
+            "paciosa launch: only {v1:.1} m/s after 3 s, or the aid spun the wheels longer"
         ));
     }
 
@@ -77,7 +77,7 @@ pub(super) fn cases(sim: &mut Sim, ck: &mut Checker, kind: crate::cars::CarKind)
     // light throttle (at full throttle fourth comes at about 130 km/h, beyond the lot),
     // until fourth pulls at 70 km/h; then a stop on the brake key.
     sim.teleport(0, [-90.0, 26.0], 0.0);
-    run_for(sim, &mut hk, "saloon gears", 0.3, |_| RawInput::default());
+    run_for(sim, &mut hk, "paciosa gears", 0.3, |_| RawInput::default());
     let mut gears: Vec<(i32, f64)> = Vec::new();
     let (mut t_run, x_from) = (0.0, pos2(sim)[0]);
     while t_run < 30.0 {
@@ -97,17 +97,17 @@ pub(super) fn cases(sim: &mut Sim, ck: &mut Checker, kind: crate::cars::CarKind)
             ..Default::default()
         };
         sim.tick(&raw);
-        hk.check(sim, "saloon gears");
+        hk.check(sim, "paciosa gears");
         t_run += DT;
     }
     let (v_top, x_top) = (sim.cars[0].car.telemetry().speed, pos2(sim)[0]);
-    run_for(sim, &mut hk, "saloon gears", 5.0, |s| RawInput {
+    run_for(sim, &mut hk, "paciosa gears", 5.0, |s| RawInput {
         steer: steer_to(s, [pos2(s)[0] + 30.0, 26.0]),
         brake: KEY_BRAKE,
         ..Default::default()
     });
     println!(
-        "  saloon gears: changing up at 3200 rpm on 0.7 throttle, into {}; {:.0} km/h in fourth after {t_run:.1} s and {:.0} m; stopped {:.0} m further on (brake key), {:.1} km/h at the end",
+        "  la Paciosa gears: changing up at 3200 rpm on 0.7 throttle, into {}; {:.0} km/h in fourth after {t_run:.1} s and {:.0} m; stopped {:.0} m further on (brake key), {:.1} km/h at the end",
         gears
             .iter()
             .map(|(g, v)| format!("{g} at {v:.0} km/h"))
@@ -123,7 +123,7 @@ pub(super) fn cases(sim: &mut Sim, ck: &mut Checker, kind: crate::cars::CarKind)
         || sim.cars[0].car.telemetry().speed > 0.5
     {
         hk.fail(format!(
-            "saloon gears: {gears:?} in {t_run:.1} s, {:.1} m/s after braking",
+            "paciosa gears: {gears:?} in {t_run:.1} s, {:.1} m/s after braking",
             sim.cars[0].car.telemetry().speed
         ));
     }
@@ -133,13 +133,13 @@ pub(super) fn cases(sim: &mut Sim, ck: &mut Checker, kind: crate::cars::CarKind)
     let slalom: Vec<[f64; 2]> = sim.layout.cones[..sim.layout.slalom_cones].to_vec();
     let path = HatchSlalom::with(&slalom, 1.55, 6.5);
     sim.teleport(0, [path.x0 - 30.0, 0.0], 0.0);
-    run_for(sim, &mut hk, "saloon slalom", 0.3, |_| RawInput::default());
+    run_for(sim, &mut hk, "paciosa slalom", 0.3, |_| RawInput::default());
     let (mut time, mut lat, mut off, mut z_after) = (0.0, 0.0f64, 0.0f64, 0.0f64);
     while pos2(sim)[0] < path.x_end && time < 60.0 {
         let p = pos2(sim);
         let raw = path.drive(sim);
         sim.tick(&raw);
-        hk.check(sim, "saloon slalom");
+        hk.check(sim, "paciosa slalom");
         time += DT;
         let t = sim.cars[0].car.telemetry();
         if p[0] >= path.x0 - 2.0 * path.half {
@@ -155,7 +155,7 @@ pub(super) fn cases(sim: &mut Sim, ck: &mut Checker, kind: crate::cars::CarKind)
         .filter(|c| c.hit)
         .count();
     println!(
-        "  saloon slalom: {} cones 10 m apart at {:.0} km/h in {:.1} s, peak lateral {lat:.2} g, \
+        "  la Paciosa slalom: {} cones 10 m apart at {:.0} km/h in {:.1} s, peak lateral {lat:.2} g, \
          off the line by up to {off:.2} m, {:.2} m off the centre line after the last cone, cones touched {hits}",
         slalom.len(),
         path.speed * 3.6,
@@ -163,17 +163,17 @@ pub(super) fn cases(sim: &mut Sim, ck: &mut Checker, kind: crate::cars::CarKind)
         z_after
     );
     if pos2(sim)[0] < path.x_end {
-        hk.fail("saloon slalom: did not finish within 60 s".into());
+        hk.fail("paciosa slalom: did not finish within 60 s".into());
     }
     if hits > 0 || off > 0.6 || z_after > 1.0 || lat > 0.95 {
         hk.fail(format!(
-            "saloon slalom: {hits} cones touched, {off:.2} m off the line, {z_after:.2} m off after, {lat:.2} g"
+            "paciosa slalom: {hits} cones touched, {off:.2} m off the line, {z_after:.2} m off after, {lat:.2} g"
         ));
     }
 
     // A straight stop from 80 km/h along the inner lane.
     sim.teleport(0, [-85.0, 26.0], 0.0);
-    run_for(sim, &mut hk, "saloon brake", 0.3, |_| RawInput::default());
+    run_for(sim, &mut hk, "paciosa brake", 0.3, |_| RawInput::default());
     let mut t_run = 0.0;
     while sim.cars[0].car.telemetry().speed < 80.0 / 3.6 && t_run < 25.0 {
         auto_shift(sim, 4);
@@ -183,7 +183,7 @@ pub(super) fn cases(sim: &mut Sim, ck: &mut Checker, kind: crate::cars::CarKind)
             ..Default::default()
         };
         sim.tick(&raw);
-        hk.check(sim, "saloon brake");
+        hk.check(sim, "paciosa brake");
         t_run += DT;
     }
     let (x0, v0) = (pos2(sim)[0], sim.cars[0].car.telemetry().speed);
@@ -198,7 +198,7 @@ pub(super) fn cases(sim: &mut Sim, ck: &mut Checker, kind: crate::cars::CarKind)
             ..Default::default()
         };
         sim.tick(&raw);
-        hk.check(sim, "saloon brake");
+        hk.check(sim, "paciosa brake");
         t_stop += DT;
         let t = sim.cars[0].car.telemetry();
         if t.speed > 3.0 {
@@ -225,7 +225,7 @@ pub(super) fn cases(sim: &mut Sim, ck: &mut Checker, kind: crate::cars::CarKind)
         }
     };
     println!(
-        "  saloon brake: 0-{:.0} km/h in {t_run:.1} s, stop in {dist:.1} m ({t_stop:.1} s), wheels locked (FL FR RL RR) {:?} in the order {order}, heading at rest {:.1} deg (straight ahead: 0)",
+        "  la Paciosa brake: 0-{:.0} km/h in {t_run:.1} s, stop in {dist:.1} m ({t_stop:.1} s), wheels locked (FL FR RL RR) {:?} in the order {order}, heading at rest {:.1} deg (straight ahead: 0)",
         v0 * 3.6,
         locked.map(|l| l as u8),
         {
@@ -235,7 +235,7 @@ pub(super) fn cases(sim: &mut Sim, ck: &mut Checker, kind: crate::cars::CarKind)
     );
     if t_run >= 25.0 || t_stop >= 10.0 || !(15.0..60.0).contains(&dist) {
         hk.fail(format!(
-            "saloon brake: 0-80 in {t_run:.1} s, stop {dist:.1} m in {t_stop:.1} s"
+            "paciosa brake: 0-80 in {t_run:.1} s, stop {dist:.1} m in {t_stop:.1} s"
         ));
     }
 
@@ -244,7 +244,7 @@ pub(super) fn cases(sim: &mut Sim, ck: &mut Checker, kind: crate::cars::CarKind)
     // (right) rear wheel's spin on the open differential watched all the way.
     let (c, radius) = (sim.layout.circle_centre, 16.0);
     sim.teleport(0, [c[0] - 8.0, c[1] - radius], 0.0);
-    run_for(sim, &mut hk, "saloon circle", 0.3, |_| RawInput::default());
+    run_for(sim, &mut hk, "paciosa circle", 0.3, |_| RawInput::default());
     let (mut time, mut steady, mut wide) = (0.0, 0.0f64, 0.0f64);
     let (mut spin, mut spin_g, mut spinning) = (0.0f64, 0.0f64, 0.0f64);
     while time < 45.0 {
@@ -272,7 +272,7 @@ pub(super) fn cases(sim: &mut Sim, ck: &mut Checker, kind: crate::cars::CarKind)
             ..Default::default()
         };
         sim.tick(&raw);
-        hk.check(sim, "saloon circle");
+        hk.check(sim, "paciosa circle");
         time += DT;
         let t = sim.cars[0].car.telemetry();
         let r_now = (p[0] - c[0]).hypot(p[1] - c[1]);
@@ -294,7 +294,7 @@ pub(super) fn cases(sim: &mut Sim, ck: &mut Checker, kind: crate::cars::CarKind)
         }
     }
     println!(
-        "  saloon constant radius 16 m: held up to {steady:.2} g within 1 m of the line, at most {wide:.1} m wide; {}; inside rear wheel slip up to {spin:.2} (at {spin_g:.2} g; over 0.3 for {spinning:.1} s)",
+        "  la Paciosa constant radius 16 m: held up to {steady:.2} g within 1 m of the line, at most {wide:.1} m wide; {}; inside rear wheel slip up to {spin:.2} (at {spin_g:.2} g; over 0.3 for {spinning:.1} s)",
         if time >= 45.0 {
             "the run ended on its 45 s limit, not by running 4 m wide".to_string()
         } else {
@@ -304,9 +304,9 @@ pub(super) fn cases(sim: &mut Sim, ck: &mut Checker, kind: crate::cars::CarKind)
     // (The inside rear's spin is measured, not required: an open differential lets it go
     // when the load comes off it.)
     if steady < 0.6 {
-        hk.fail(format!("saloon circle: {steady:.2} g held"));
+        hk.fail(format!("paciosa circle: {steady:.2} g held"));
     }
-    run_for(sim, &mut hk, "saloon circle", 3.0, |_| RawInput {
+    run_for(sim, &mut hk, "paciosa circle", 3.0, |_| RawInput {
         brake: KEY_BRAKE,
         ..Default::default()
     });
@@ -315,24 +315,24 @@ pub(super) fn cases(sim: &mut Sim, ck: &mut Checker, kind: crate::cars::CarKind)
     let st = drive_path(
         sim,
         &mut hk,
-        "saloon bump",
+        "paciosa bump",
         [-50.0, 48.2],
         0.0,
         &[[-12.0, 48.2], [-2.0, 48.2]],
         30.0 / 3.6,
         14.0,
     );
-    report("saloon speed bump 30 km/h", &st, sim);
+    report("la Paciosa speed bump 30 km/h", &st, sim);
     if !st.reached || st.wheel_ground.iter().any(|&h| h < 0.05) {
         hk.fail(format!(
-            "saloon bump: wheels did not all ride over ({:?})",
+            "paciosa bump: wheels did not all ride over ({:?})",
             st.wheel_ground
         ));
     }
     let st = drive_path(
         sim,
         &mut hk,
-        "saloon kerb",
+        "paciosa kerb",
         [88.0, 9.0],
         -std::f64::consts::FRAC_PI_2,
         &[[88.0, 18.0]],
@@ -340,21 +340,21 @@ pub(super) fn cases(sim: &mut Sim, ck: &mut Checker, kind: crate::cars::CarKind)
         8.0,
     );
     report(
-        "saloon square 120 mm kerb at walking pace, front wheels",
+        "la Paciosa square 120 mm kerb at walking pace, front wheels",
         &st,
         sim,
     );
 
     sim.reset_to_start(0);
-    run_for(sim, &mut hk, "saloon reset", 3.0, |_| RawInput::default());
+    run_for(sim, &mut hk, "paciosa reset", 3.0, |_| RawInput::default());
     let p = pos2(sim);
     let s0 = sim.layout.spawn.0;
     if (p[0] - s0[0]).hypot(p[1] - s0[1]) > 0.1 || sim.cars[0].car.velocity().norm() > 0.05 {
-        hk.fail("saloon reset: car not settled at the start".into());
+        hk.fail("paciosa reset: car not settled at the start".into());
     }
     let secs = (sim.ticks - t0) as f64 * DT;
     println!(
-        "  saloon totals: {:.1} s simulated in {:.2} s wall ({:.0}x real time), max speed {:.0} km/h, max lat {:.2} g, lowest frame node {:.3} m, max beam strain {:.1e}, NaN resets {}, physics faults {}",
+        "  la Paciosa totals: {:.1} s simulated in {:.2} s wall ({:.0}x real time), max speed {:.0} km/h, max lat {:.2} g, lowest frame node {:.3} m, max beam strain {:.1e}, NaN resets {}, physics faults {}",
         secs,
         wall.elapsed().as_secs_f64(),
         secs / wall.elapsed().as_secs_f64(),

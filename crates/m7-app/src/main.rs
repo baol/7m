@@ -971,7 +971,7 @@ fn run(args: Vec<String>) {
             let e = r["error"].as_str().unwrap_or("error").to_string();
             let names = control::setup_names_for(&dir, sim.0.cars[0].kind);
             cli::fail(&format!(
-                "--setup {name}: {e}; the {}'s setups: {}",
+                "--setup {name}: {e}; {}'s setups: {}",
                 sim.0.cars[0].kind.label(),
                 if names.is_empty() {
                     "none saved".to_string()

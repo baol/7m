@@ -357,11 +357,11 @@ mod tests {
         assert_eq!(ro.clock, "1:49.8");
         assert_eq!(
             ro.car_best.as_deref(),
-            Some("car best  1:47.3 · Anna · city car · 17 Dec")
+            Some("car best  1:47.3 · Anna · la Piera · 17 Dec")
         );
         assert_eq!(
             ro.record.as_deref(),
-            Some("record    1:39.0 · Anna · hatchback 4x4 · 12 Dec")
+            Some("record    1:39.0 · Anna · il Camoscio · 12 Dec")
         );
         let (_, card) = finish(Demo::YardClean);
         let total = card.iter().find(|l| l.left == "total").unwrap();

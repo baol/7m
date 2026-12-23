@@ -278,7 +278,7 @@ pub const TABLE: [FunctionDef; NFUNCTION] = {
         // (In the replay a roof only: that is the function's rule, `input`, not the row's.)
         row(F::CarControl, "car_control", Press, Player, ALWAYS,
             "car's own control (roof, 4x4 lever)",
-            "car's own control: roof (city car), 4x4 lever (hatchback 4x4)"),
+            "car's own control: roof (la Piera), 4x4 lever (il Camoscio)"),
         row(F::Engine, "engine", Press, Player, ALWAYS,
             "engine 2.0 l / 1.6 l", "engine  2.0 l / 1.6 l"),
         row(F::InputAids, "input_aids", Press, Player, ALWAYS,
@@ -295,7 +295,7 @@ pub const TABLE: [FunctionDef; NFUNCTION] = {
             "restart the timed run (back to the start, name kept)"),
         row(F::Car, "car", Press, Player, DRIVING,
             "next car",
-            "next car: roadster, hatchback 4x4, city car, cup hatchback, saloon, bus"),
+            "next car: la Scheggia, il Camoscio, la Piera, la Peperina, la Paciosa, il Bus"),
         row(F::ChooseCar, "choose_car", Choice, Player, CARD,
             "choose a car", "drive the chosen car"),
         row(F::Camera, "camera", Press, Player, ALWAYS,

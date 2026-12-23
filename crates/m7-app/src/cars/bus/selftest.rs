@@ -64,7 +64,7 @@ pub(super) fn cases(sim: &mut Sim, ck: &mut Checker, kind: crate::cars::CarKind)
     let (v0, _, _, spin0, spinning0) = launch(sim, &mut hk, false);
     let (v1, g1, x1, spin, spinning) = launch(sim, &mut hk, true);
     println!(
-        "  bus launch: 3 s full throttle -> {:.1} km/h in gear {g1}, at x = {x1:.1} m, rear wheel slip up to {spin:.2} (over 0.3 for {spinning:.2} s); traction aid off: {:.1} km/h, slip up to {spin0:.2} (over 0.3 for {spinning0:.2} s)",
+        "  il Bus launch: 3 s full throttle -> {:.1} km/h in gear {g1}, at x = {x1:.1} m, rear wheel slip up to {spin:.2} (over 0.3 for {spinning:.2} s); traction aid off: {:.1} km/h, slip up to {spin0:.2} (over 0.3 for {spinning0:.2} s)",
         v1 * 3.6,
         v0 * 3.6
     );
@@ -108,7 +108,7 @@ pub(super) fn cases(sim: &mut Sim, ck: &mut Checker, kind: crate::cars::CarKind)
         ..Default::default()
     });
     println!(
-        "  bus gears: changing up at 3000 rpm at full throttle, into {}; {:.0} km/h in fourth after {t_run:.1} s and {:.0} m; stopped {:.0} m further on (brake key), {:.1} km/h at the end",
+        "  il Bus gears: changing up at 3000 rpm at full throttle, into {}; {:.0} km/h in fourth after {t_run:.1} s and {:.0} m; stopped {:.0} m further on (brake key), {:.1} km/h at the end",
         gears
             .iter()
             .map(|(g, v)| format!("{g} at {v:.0} km/h"))
@@ -156,7 +156,7 @@ pub(super) fn cases(sim: &mut Sim, ck: &mut Checker, kind: crate::cars::CarKind)
         .filter(|c| c.hit)
         .count();
     println!(
-        "  bus slalom: {} cones 10 m apart at {:.0} km/h in {:.1} s, peak lateral {lat:.2} g, \
+        "  il Bus slalom: {} cones 10 m apart at {:.0} km/h in {:.1} s, peak lateral {lat:.2} g, \
          off the line by up to {off:.2} m, {:.2} m off the centre line after the last cone, cones touched {hits}",
         slalom.len(),
         path.speed * 3.6,
@@ -226,7 +226,7 @@ pub(super) fn cases(sim: &mut Sim, ck: &mut Checker, kind: crate::cars::CarKind)
         }
     };
     println!(
-        "  bus brake: 0-{:.0} km/h in {t_run:.1} s, stop in {dist:.1} m ({t_stop:.1} s), wheels locked (FL FR RL RR) {:?} in the order {order}, heading at rest {:.1} deg (straight ahead: 0)",
+        "  il Bus brake: 0-{:.0} km/h in {t_run:.1} s, stop in {dist:.1} m ({t_stop:.1} s), wheels locked (FL FR RL RR) {:?} in the order {order}, heading at rest {:.1} deg (straight ahead: 0)",
         v0 * 3.6,
         locked.map(|l| l as u8),
         {
@@ -326,7 +326,7 @@ pub(super) fn cases(sim: &mut Sim, ck: &mut Checker, kind: crate::cars::CarKind)
         }
     }
     println!(
-        "  bus constant radius 16 m: held up to {steady:.2} g within 1 m of the line with the body's slip under 6 deg, at most {wide:.1} m off it; {}; the tail up to {:.0} mm higher on its swing axles (at {jack_g:.2} g); inside rear wheel slip up to {spin:.2} (at {spin_g:.2} g; over 0.3 for {spinning:.1} s)",
+        "  il Bus constant radius 16 m: held up to {steady:.2} g within 1 m of the line with the body's slip under 6 deg, at most {wide:.1} m off it; {}; the tail up to {:.0} mm higher on its swing axles (at {jack_g:.2} g); inside rear wheel slip up to {spin:.2} (at {spin_g:.2} g; over 0.3 for {spinning:.1} s)",
         match out {
             Some((kmh, at)) => format!("the tail stepped out (slip past 10 deg) at {kmh:.0} km/h after {at:.1} s"),
             None if time >= 45.0 => format!("the run ended on its 45 s limit, the body's slip up to {slip_max:.1} deg"),
@@ -355,7 +355,7 @@ pub(super) fn cases(sim: &mut Sim, ck: &mut Checker, kind: crate::cars::CarKind)
         30.0 / 3.6,
         14.0,
     );
-    report("bus speed bump 30 km/h", &st, sim);
+    report("il Bus speed bump 30 km/h", &st, sim);
     if !st.reached || st.wheel_ground.iter().any(|&h| h < 0.05) {
         hk.fail(format!(
             "bus bump: wheels did not all ride over ({:?})",
@@ -373,7 +373,7 @@ pub(super) fn cases(sim: &mut Sim, ck: &mut Checker, kind: crate::cars::CarKind)
         8.0,
     );
     report(
-        "bus square 120 mm kerb at walking pace, front wheels",
+        "il Bus square 120 mm kerb at walking pace, front wheels",
         &st,
         sim,
     );
@@ -387,7 +387,7 @@ pub(super) fn cases(sim: &mut Sim, ck: &mut Checker, kind: crate::cars::CarKind)
     }
     let secs = (sim.ticks - t0) as f64 * DT;
     println!(
-        "  bus totals: {:.1} s simulated in {:.2} s wall ({:.0}x real time), max speed {:.0} km/h, max lat {:.2} g, lowest frame node {:.3} m, max beam strain {:.1e}, NaN resets {}, physics faults {}",
+        "  il Bus totals: {:.1} s simulated in {:.2} s wall ({:.0}x real time), max speed {:.0} km/h, max lat {:.2} g, lowest frame node {:.3} m, max beam strain {:.1e}, NaN resets {}, physics faults {}",
         secs,
         wall.elapsed().as_secs_f64(),
         secs / wall.elapsed().as_secs_f64(),

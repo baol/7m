@@ -1177,7 +1177,7 @@ mod tests {
         assert!(lever(&w), "X: the lever in");
         press(&mut w, KeyCode::KeyJ);
         assert!(!lever(&w), "J: out again");
-        assert_eq!(cars::city_sunroof_open(), was, "no roof on the hatchback");
+        assert_eq!(cars::city_sunroof_open(), was, "no roof on il Camoscio");
         w.resource_mut::<crate::UiFlags>().paused = true;
         press(&mut w, KeyCode::KeyX);
         assert!(!lever(&w), "paused: the lever stays");
@@ -1198,7 +1198,7 @@ mod tests {
         let mut w = world(sim_with(CarKind::Roadster));
         press(&mut w, KeyCode::KeyX);
         press(&mut w, KeyCode::KeyJ);
-        assert_eq!(cars::city_sunroof_open(), was, "the roadster has no roof");
+        assert_eq!(cars::city_sunroof_open(), was, "la Scheggia has no roof");
         assert!(!lever(&w), "nor a lever");
         assert!(w.resource::<crate::SimRes>().0.cars[0]
             .car

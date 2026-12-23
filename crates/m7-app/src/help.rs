@@ -158,10 +158,10 @@ pub const DRIVE: Section = Section {
         row(&[Act(Action::ShiftDown)], "shift down  (1, N, R)"),
         row(&[Act(Action::Neutral)], "neutral"),
         row(&[Act(Action::Engine)], "engine  2.0 l / 1.6 l"),
-        row(&[Act(Action::Engine)], "engine  cup / free intake (cup hatchback)"),
+        row(&[Act(Action::Engine)], "engine  cup / free intake (la Peperina)"),
         row(
             &[Act(Action::CarControl)],
-            "car's own control: roof (city car), 4x4 lever (hatchback 4x4)",
+            "car's own control: roof (la Piera), 4x4 lever (il Camoscio)",
         ),
         row(&[Act(Action::Aids)], "input aids on / off"),
     ],
@@ -172,7 +172,7 @@ pub const CAR: Section = Section {
     note: None,
     rows: &[
         // (Commas, not " / ": with six names the line is as wide as the card allows.)
-        row(&[Act(Action::Car)], "next car: roadster, hatchback 4x4, city car, cup hatchback, saloon, bus"),
+        row(&[Act(Action::Car)], "next car: la Scheggia, il Camoscio, la Piera, la Peperina, la Paciosa, il Bus"),
         row(
             &[Act(Action::StartRun)],
             "start a timed run (stopped in the start box)",
@@ -730,7 +730,7 @@ mod tests {
         let m = KeyMap::default();
         assert_eq!(
             expand(
-                find("car's own control: roof (city car), 4x4 lever (hatchback 4x4)"),
+                find("car's own control: roof (la Piera), 4x4 lever (il Camoscio)"),
                 &m
             ),
             [cap("X"), Item::Or, cap("J")]

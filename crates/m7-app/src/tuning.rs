@@ -958,13 +958,13 @@ mod tests {
         let names = |k: CarKind| -> Vec<&str> {
             for_car(k, &k.params()).map(|(_, t)| t.name).collect()
         };
-        assert_eq!(names(CarKind::Roadster).len(), registry().len(), "the roadster has them all");
+        assert_eq!(names(CarKind::Roadster).len(), registry().len(), "la Scheggia has them all");
         let h = names(CarKind::Hatchback4x4);
         for n in ["lsd.preload", "lsd.ramp_drive", "lsd.ramp_coast", "front.caster_adjust_deg", "rear.spring_rate"] {
-            assert!(!h.contains(&n), "{n} listed on the hatchback 4x4");
+            assert!(!h.contains(&n), "{n} listed on il Camoscio");
         }
         for n in ["front.spring_rate", "rear.bump_damping", "front.arb_rate", "driveline.ratio_5", "brakes.bias"] {
-            assert!(h.contains(&n), "{n} missing on the hatchback 4x4");
+            assert!(h.contains(&n), "{n} missing on il Camoscio");
         }
         // (Each car in its own thread: the cars are independent.)
         crate::par::par_map(&CarKind::ALL, |&k| {
@@ -1032,7 +1032,7 @@ mod tests {
         let city = CarKind::CityCar.params();
         let listed: Vec<&str> = for_car(CarKind::CityCar, &city).map(|(_, t)| t.name).collect();
         for n in extra {
-            assert!(listed.contains(&n), "{n} missing on the city car");
+            assert!(listed.contains(&n), "{n} missing on la Piera");
             let t = find_on(CarKind::CityCar, &city, n).unwrap();
             for other in [CarKind::Roadster, CarKind::Hatchback4x4] {
                 let p = other.params();
@@ -1044,10 +1044,10 @@ mod tests {
         // What the city car does not have: a fifth gear, a front coil rate (a transverse
         // leaf), limited-slip settings, a synchromesh change's fuel cut.
         for n in ["driveline.ratio_5", "front.spring_rate", "lsd.preload", "driveline.upshift_cut"] {
-            assert!(!listed.contains(&n), "{n} listed on the city car");
+            assert!(!listed.contains(&n), "{n} listed on la Piera");
         }
         for n in ["driveline.ratio_4", "rear.spring_rate", "brakes.bias", "rear.bump_damping"] {
-            assert!(listed.contains(&n), "{n} missing on the city car");
+            assert!(listed.contains(&n), "{n} missing on la Piera");
         }
         let get = |p: &CarParams, n: &str| (find_on(CarKind::CityCar, p, n).unwrap().get)(p);
         let set = |p: &mut CarParams, n: &str, v: f64| (find_on(CarKind::CityCar, p, n).unwrap().set)(p, v);
@@ -1245,7 +1245,7 @@ mod tests {
         assert_eq!(names[names.len() - 4..], own[..], "its own come last");
         assert_eq!(for_car(k, &p0).count(), 103);
         for n in ["front.spring_rate", "rear.spring_rate", "rear.camber_deg", "rear.toe_in_deg", "tyre.front.radial_stiffness"] {
-            assert!(!names.contains(&n), "{n} listed on the saloon");
+            assert!(!names.contains(&n), "{n} listed on la Paciosa");
         }
         for n in [
             "tyre.front.pressure",
@@ -1261,7 +1261,7 @@ mod tests {
             "driveline.ratio_4",
             "driveline.final_drive",
         ] {
-            assert!(names.contains(&n), "{n} missing on the saloon: {names:?}");
+            assert!(names.contains(&n), "{n} missing on la Paciosa: {names:?}");
         }
         assert!(!names.contains(&"driveline.ratio_5"));
         for other in CarKind::ALL {

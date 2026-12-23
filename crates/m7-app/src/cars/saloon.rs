@@ -22,7 +22,7 @@ mod selftest;
 pub static DEF: CarDef = CarDef {
     kind: CarKind::Saloon,
     key: "saloon",
-    label: "saloon",
+    label: "la Paciosa",
     params: CarParams::saloon,
     engines: &[("2.3v6", "2.3 V6 / 108 PS")],
     engine: |code| (code == "2.3v6").then(sa::engine),
@@ -104,7 +104,7 @@ pub static DEF: CarDef = CarDef {
             parse: paint_by_name,
             names: |_| options::palette_names(crate::vehicles::PALETTE.len()),
             help: FlagHelp {
-                about: "The saloon's paint this run, when the saloon is the car driven (--car saloon, or\n\
+                about: "La Paciosa's paint this run, when la Paciosa is the car driven (--car saloon, or\n\
                         the car last chosen): every second colour comes with a black vinyl roof.",
                 default: "the paint last chosen in the drawer",
                 example: "--car saloon --paint bronze",

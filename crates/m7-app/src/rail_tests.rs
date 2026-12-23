@@ -359,7 +359,7 @@ fn rail_owner_stretch_s21300_to_21960() {
                 |q| -((q[0] - p[0]) * n[0] + (q[1] - p[1]) * n[1]),
                 [-n[0], -n[1]],
             );
-            let name = format!("cup hatchback, s {s_hit} {kmh} km/h {angle} deg");
+            let name = format!("la Peperina, s {s_hit} {kmh} km/h {angle} deg");
             show(&name, &r);
             assert_eq!(r.faults, 0, "{name}: physics fault");
             assert!(r.floor_kn == 0.0, "{name}: the body rode on the beam");

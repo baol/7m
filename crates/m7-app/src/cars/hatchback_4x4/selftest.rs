@@ -25,7 +25,7 @@ pub(super) fn cases(sim: &mut Sim, ck: &mut Checker, kind: crate::cars::CarKind)
     sim.set_car(0, kind);
     sim.reset_cones();
     if sim.cars[0].car.transfer_engaged() {
-        hk.fail("hatchback 4x4: starts with the 4x4 lever in".into());
+        hk.fail("il Camoscio: starts with the 4x4 lever in".into());
     }
     run_for(sim, &mut hk, "hatch idle", 1.0, |_| RawInput::default());
     let p0 = pos2(sim);
@@ -52,7 +52,7 @@ pub(super) fn cases(sim: &mut Sim, ck: &mut Checker, kind: crate::cars::CarKind)
     let engaged = sim.cars[0].car.transfer_engaged();
     let (v4, g4, x4) = launch(sim, &mut hk, "hatch launch 4x4");
     println!(
-        "  hatchback 4x4 launch: 3 s full throttle -> {:.1} km/h in gear {g2} (front drive), {:.1} km/h in gear {g4} (4x4 in), at x = {x2:.1} / {x4:.1} m",
+        "  il Camoscio launch: 3 s full throttle -> {:.1} km/h in gear {g2} (front drive), {:.1} km/h in gear {g4} (4x4 in), at x = {x2:.1} / {x4:.1} m",
         v2 * 3.6,
         v4 * 3.6
     );
@@ -103,7 +103,7 @@ pub(super) fn cases(sim: &mut Sim, ck: &mut Checker, kind: crate::cars::CarKind)
     }
     let hits = sim.cones[..sim.layout.slalom_cones].iter().filter(|c| c.hit).count();
     println!(
-        "  hatchback 4x4 slalom: {} cones 10 m apart at {:.0} km/h in {:.1} s, peak lateral {lat:.2} g, \
+        "  il Camoscio slalom: {} cones 10 m apart at {:.0} km/h in {:.1} s, peak lateral {lat:.2} g, \
          off the line by up to {off:.2} m, {:.2} m off the centre line after the last cone, cones touched {hits}",
         slalom.len(),
         HatchSlalom::SPEED * 3.6,
@@ -148,7 +148,7 @@ pub(super) fn cases(sim: &mut Sim, ck: &mut Checker, kind: crate::cars::CarKind)
     }
     let dist = pos2(sim)[0] - x0;
     println!(
-        "  hatchback 4x4 brake: 0-{:.0} km/h in {t_run:.1} s, stop in {dist:.1} m ({t_stop:.1} s), heading at rest {:.1} deg (straight ahead: 0)",
+        "  il Camoscio brake: 0-{:.0} km/h in {t_run:.1} s, stop in {dist:.1} m ({t_stop:.1} s), heading at rest {:.1} deg (straight ahead: 0)",
         v0 * 3.6,
         {
             let f = sim.cars[0].car.chassis_pose().rotation * Vector3::x();
@@ -172,7 +172,7 @@ pub(super) fn cases(sim: &mut Sim, ck: &mut Checker, kind: crate::cars::CarKind)
         30.0 / 3.6,
         12.0,
     );
-    report("hatchback 4x4 speed bump 30 km/h", &st, sim);
+    report("il Camoscio speed bump 30 km/h", &st, sim);
     if !st.reached || st.wheel_ground.iter().any(|&h| h < 0.05) {
         hk.fail(format!("hatch bump: wheels did not all ride over ({:?})", st.wheel_ground));
     }
@@ -187,7 +187,7 @@ pub(super) fn cases(sim: &mut Sim, ck: &mut Checker, kind: crate::cars::CarKind)
         1.4,
         8.0,
     );
-    report("hatchback 4x4 square 120 mm kerb at walking pace", &st, sim);
+    report("il Camoscio square 120 mm kerb at walking pace", &st, sim);
 
     sim.reset_to_start(0);
     run_for(sim, &mut hk, "hatch reset", 3.0, |_| RawInput::default());
@@ -198,7 +198,7 @@ pub(super) fn cases(sim: &mut Sim, ck: &mut Checker, kind: crate::cars::CarKind)
     }
     let secs = (sim.ticks - t0) as f64 * DT;
     println!(
-        "  hatchback 4x4 totals: {:.1} s simulated in {:.2} s wall ({:.0}x real time), max speed {:.0} km/h, max lat {:.2} g, lowest frame node {:.3} m, max beam strain {:.1e}, NaN resets {}, physics faults {}",
+        "  il Camoscio totals: {:.1} s simulated in {:.2} s wall ({:.0}x real time), max speed {:.0} km/h, max lat {:.2} g, lowest frame node {:.3} m, max beam strain {:.1e}, NaN resets {}, physics faults {}",
         secs,
         wall.elapsed().as_secs_f64(),
         secs / wall.elapsed().as_secs_f64(),

@@ -12,7 +12,7 @@ mod selftest;
 pub static DEF: CarDef = CarDef {
     kind: CarKind::Hatchback4x4,
     key: "hatchback-4x4",
-    label: "hatchback 4x4",
+    label: "il Camoscio",
     params: CarParams::hatchback_4x4,
     engines: &[("0.97", "965 cc / 48 CV")],
     engine: |code| (code == "0.97").then(m7_physics::cars::hatchback_4x4::engine),

@@ -9,31 +9,31 @@ what the help has no room for. Building, testing and the developer tools are in
 
 Six cars can be driven:
 
-- the **roadster** (the default): a light open-wheeler with a spaceframe, a 2.0 l (or
+- **la Scheggia**, the roadster (barchetta; the default): a light open-wheeler with a spaceframe, a 2.0 l (or
   1.6 l) twin-cam, five gears, rear drive with a limited-slip differential;
-- the **hatchback 4x4**: a small 1980s three-door hatchback, steel unibody, a 965 cc
+- **il Camoscio**, the hatchback 4x4 (4x4): a small 1980s three-door hatchback, steel unibody, a 965 cc
   four of 48 CV, five gears, front drive with a lever for the rear axle (part-time
   four-wheel drive, no centre differential, open differentials), struts in front, a
   leaf-sprung rigid axle behind, an unassisted rack with about 3.5 turns lock to lock.
   Left-hand drive.
-- the **city car**: a small, rounded, rear-engined two-door of the 1960s, 520 kg,
+- **la Piera**, the city car (utilitaria): a small, rounded, rear-engined two-door of the 1960s, 520 kg,
   a 499.5 cc air-cooled twin of 18 CV behind the rear wheels, four gears without
-  synchromesh (see [The city car's gearbox](#the-city-cars-gearbox)), a transverse leaf
+  synchromesh (see [La Piera's gearbox](#la-pieras-gearbox)), a transverse leaf
   spring in front, swinging arms behind, about 2.5 turns lock to lock. Left-hand drive.
   It corners at about 0.7 g.
-- the **cup hatchback**: a five-door front-drive supermini of about 2000 prepared for
+- **la Peperina**, the cup hatchback (coppa): a five-door front-drive supermini of about 2000 prepared for
   one-make club racing, about 1010 kg with its driver, a 1.6 eight-valve four (130 bhp
   with the cup's sealed intake, or 168 bhp with a free one), five gears, an open
   differential, struts in front and a twist beam with a bar inside it behind, racing
   13-inch slicks, 106 mm off the ground. Stripped inside, with a roll cage and one seat on
   the left. It corners at about 1.3 g and rolls about 1.5 degrees per g.
-- the **saloon**: a mid-size three-box four-door family saloon of the mid 1970s, about
+- **la Paciosa**, the saloon (berlina): a mid-size three-box four-door family saloon of the mid 1970s, about
   1200 kg with its driver, a 2.3 litre pushrod V6 of 108 PS in front, four gears, rear
   drive through an open differential in a rigid axle on four links and coil springs,
   double wishbones in front, unassisted steering with 4 turns lock to lock, 185/70 R13
   tyres. Left-hand drive. It corners at about 0.8 g, rolls about 5.7 degrees per g and
   tops out at about 176 km/h.
-- the **bus**: a forward-control bus of the early 1960s with a row of side windows, 4.28 m
+- **il Bus**: a forward-control bus of the early 1960s with a row of side windows, 4.28 m
   long and 1.94 m high, about 1150 kg with its driver, an air-cooled 1.5 litre flat four
   of 44 PS behind the rear axle, four gears, swing half-axles with reduction gears in the
   hubs, torsion bars all round, drum brakes, 7.00-14 cross-ply tyres, 2.8 turns lock to
@@ -45,7 +45,7 @@ Change car with O (the next car; remappable, **next car** in the Keyboard tab), 
 `7m --car roadster`, `7m --car hatchback-4x4`, `7m --car city-car`,
 `7m --car cup-hatchback`, `7m --car saloon` or `7m --car bus` (the web build:
 `?car=hatchback-4x4`, `?car=city-car`, `?car=cup-hatchback`, `?car=saloon`, `?car=bus`).
-O goes roadster, hatchback 4x4, city car, cup hatchback, saloon, bus, and round.
+O goes la Scheggia, il Camoscio, la Piera, la Peperina, la Paciosa, il Bus, and round.
 The new car takes the old one's place: where it stood, facing the same way, stopped, on
 its default setup, set down on the ground there (on a road scene and in the places
 outside the lot from a little higher, so no wheel starts below a slope or a bump; on a
@@ -59,14 +59,14 @@ restart key, Cmd-Y, takes you there). The choice made in the game is remembered 
 (`car.json`, next to `graphics.json`; the web build keeps it in the browser); `--car`
 applies to that run only.
 
-What follows the car: the dials (the hatchback's speedometer reads to 160 km/h, its rev
+What follows the car: the dials (il Camoscio's speedometer reads to 160 km/h, its rev
 counter to 7000 rpm, red from 5700), the engine note, the cameras (a taller chase view;
 the cockpit view from the left-hand seat), the steering (the keyboard and stick ask for the
-same road-wheel angles; the hands' 800 deg/s of steering wheel is the same, so the
-hatchback's slower rack takes longer from lock to lock), the setup drawer's rows and its
+same road-wheel angles; the hands' 800 deg/s of steering wheel is the same, so il
+Camoscio's slower rack takes longer from lock to lock), the setup drawer's rows and its
 setups, and the contact outline.
 
-The city car's HUD speedometer reads to 120 km/h and its rev counter to 6000 rpm, red
+La Piera's HUD speedometer reads to 120 km/h and its rev counter to 6000 rpm, red
 from 4700: the engine has no limiter, its valves float at about 5000 rpm and it gives
 nothing more above that. Its note is the twin's: both pistons rise together and the
 cylinders fire a turn apart, one even pulse per revolution, a low thrum. In the cockpit
@@ -78,16 +78,16 @@ turns with the steering and the floor lever goes where the gearbox is. Its rear 
 are drawn where the physics puts them: they lean in at the top under load and out as the
 tail rises, which you can see from the chase view in a hard corner.
 
-Three things in the **Car** row of the drawer belong to the city car only, all remembered
+Three things in the **Car** row of the drawer belong to la Piera only, all remembered
 in `car.json`: **Gear changes** (assisted or by hand, below; `--no-shift-assist` for one
 run), **Paint**, six period colours (the dashboard and the cabin's metal follow it;
 `--paint ivory` and so on for one run) and **Sunroof** (below). The row's **Tyres** fit
 the other set of tyres (below). The engine key (L) does nothing on
 this car, and its X is the roof (below).
 
-### The city car's sunroof
+### La Piera's sunroof
 
-The city car you drive has a fabric roof, in every paint. X or J (the car's own control,
+La Piera you drive has a fabric roof, in every paint. X or J (the car's own control,
 remappable, **car's own control** in the Keyboard tab), d-pad left on a gamepad, the
 touch layer's ROOF button, or the **Car** row's **Sunroof: closed / open** unclips it
 at the screen and folds it back in a little over half a second, into a thick dark stack
@@ -95,7 +95,7 @@ of folds across the rear edge of the opening, over the rear seats; the same agai
 it forward. Open, there is a hole in the roof from just behind the screen's top to above
 the rear seats, edged in the body's colour: from the driver's seat the sky shows through
 it at the top of the view, and daylight falls on the seats, the floor and the top of the
-dashboard. On the hatchback 4x4 the same key moves the 4x4 lever instead, and it does nothing on the
+dashboard. On il Camoscio the same key moves the 4x4 lever instead, and it does nothing on the
 other cars; the roof works while paused and in the replay.
 
 The roof is as you left it at the next start (`car.json`, `"sunroof": "open"` or
@@ -104,9 +104,9 @@ for one run. It changes nothing about how the car drives or sounds. A replay doe
 record it: the replay, the rewind and a screenshot show the roof as it is now. The
 parked city cars keep their roofs shut.
 
-### The city car's gearbox
+### La Piera's gearbox
 
-The city car's four gears have no synchromesh: a gear goes in only when the two sides of
+La Piera's four gears have no synchromesh: a gear goes in only when the two sides of
 its dog clutch turn at nearly the same speed. A driver of the time double-declutched:
 clutch in, lever to neutral, clutch out, let the revs fall (changing up) or blip the
 throttle (changing down) until the engine turns the gearbox at the speed the next gear
@@ -143,7 +143,7 @@ speed to the number and press again:
 Pulling away, stopping and reverse use the clutch as on the other cars. N selects
 neutral at once.
 
-### The city car's tyres and handling
+### La Piera's tyres and handling
 
 The engine hangs behind the rear wheels and the rear suspension is a pair of swinging
 arms, so the car's manners depend on its tyre pressures more than the other cars' do.
@@ -163,9 +163,9 @@ its peak grip is taken as unchanged.
 The **Car** row's **Tyres** fits either set to all four wheels at the present pressures:
 the 125 R 12 radials (the default) or 125-12 cross-plies of the period, which grip less
 and reach their peak at a bigger slip angle. The set is kept in a saved setup with the
-pressures. The city car's setups live in a `city-car` folder inside the setups folder.
+pressures. La Piera's setups live in a `city-car` folder inside the setups folder.
 
-### The cup hatchback
+### La Peperina
 
 A club racer built from a small family hatchback: the interior is bare painted metal in
 the livery's colour, a welded cage runs round the cabin and the roof's inside is pale
@@ -211,7 +211,7 @@ speedometer to 240 km/h, rev counter to 8000, five gears.
   for one run; `set_tyres` on the control channel (saved like the drawer's choice).
 - **Engine**: the cup engine (130 bhp, the default, the production throttle and plenum
   as one-make rules keep them) or the free intake (168 bhp, individual throttles on tuned
-  runners, a 7500 rpm limit). L swaps them too, as on the roadster; `--engine 1.6f` for
+  runners, a 7500 rpm limit). L swaps them too, as on la Scheggia; `--engine 1.6f` for
   one run; `set_engine` on the control channel (saved like the drawer's choice).
 - **Livery**: any of the palette's colours, two-tone with white (the pale colours with
   anthracite) split across the doors, the cabin's bare metal in the same colour.
@@ -233,7 +233,7 @@ its kerb strip the lowest point of the body (the front subframe, left) stays abo
 60 mm clear; over its square 120 mm kerb at walking pace it clears by about 20 mm. It
 touches nothing there, but take high kerbs slowly and square on.
 
-### The saloon
+### La Paciosa
 
 A family car of the mid 1970s: long bonnet, three boxes, four doors, a soft ride. The
 glass is clear all round, so the cabin shows from outside and you look out through every
@@ -253,8 +253,8 @@ The cockpit view is from a seated driver's eyes, on the left, 1.11 m over the ro
 dashboard's top is no higher than the foot of the windscreen, and the binnacle's hood and
 the wheel's rim stay under your line of sight over the bonnet, so what hides the road
 close to the car is the bonnet alone: on a level road you see the surface from about 8 m
-ahead of your eyes (not quite 6 m ahead of the front bumper). For comparison, the cup
-hatchback, with its short nose, shows the road from about 6 m ahead of its driver's eyes.
+ahead of your eyes (not quite 6 m ahead of the front bumper). For comparison, la
+Peperina, with its short nose, shows the road from about 6 m ahead of its driver's eyes.
 
 **Driving it.** Rear drive through an open differential, soft springs, tall tyres:
 
@@ -278,8 +278,8 @@ hatchback, with its short nose, shows the road from about 6 m ahead of its drive
 colours (mustard unless you choose another). Every second colour in the row (ivory,
 mint, sea blue, bronze, ...) comes with a black vinyl roof, as on the parked saloons along
 the road. The choice is remembered in `car.json`; `--paint bronze` sets it for one run
-when the saloon is the car driven (with the bus driven it is the bus's, with any other
-car the city car's).
+when la Paciosa is the car driven (with the bus driven it is the bus's, with any other
+car la Piera's).
 
 **Setup.** Tyre pressures front and rear (the **Tyres F / R** tabs; 1.8 and 2.0 bar; on
 this car the pressure changes how stiff the tyre is as a spring, so the car sits lower and
@@ -300,7 +300,7 @@ bump at 30 km/h, and with the front wheels driven up its square 120 mm kerb at w
 pace (the self-test stops there: the rear wheels stay down), the self-test records no
 contact under the body. Walls, rails and other cars meet the body everywhere, under the
 tail too. The ground is different: the rear axle itself has no contact point (as on the
-hatchback 4x4), and the body touches down at a few points only, so a rock or a kerb's
+il Camoscio), and the body touches down at a few points only, so a rock or a kerb's
 edge that would catch the axle's housing between the wheels is not felt.
 
 ### The bus
@@ -326,7 +326,7 @@ side, third and fourth beside them.
 The cockpit view is from a seated driver's eyes, on the left, just behind the front axle
 and 1.61 m over the road, with nothing ahead but the dashboard and the screen. On a
 level road you see the surface from about 4.5 m ahead of your eyes, which is 3.4 m ahead
-of the front bumper: nearer than in any car here with a bonnet (the saloon: about 8 m).
+of the front bumper: nearer than in any car here with a bonnet (la Paciosa: about 8 m).
 The speedometer stands in a pod on the dashboard's top edge and is read through the
 upper half of the wheel, clear of the HUD's panels; with the wheel turned a quarter turn
 or more a spoke passes over it. The screen's pillars are close to your eyes and
@@ -339,7 +339,7 @@ behind:
 - It is slow: 0 to 50 km/h takes about 7 s, 0 to 80 about 16.5 s, and it tops out at
   about 113 km/h in fourth (the maker's figure is 105). Change up early; the engine pulls
   best around 2000 to 3400 rpm.
-- It leans a great deal: about 8 degrees per g, well over the saloon's 5.7. Turn in early
+- It leans a great deal: about 8 degrees per g, well over la Paciosa's 5.7. Turn in early
   and gently and let it take its set.
 - The rear wheels swing on half-axles pivoted at the gearbox. In a corner the outside
   wheel pushes the tail up (about 38 mm per g), the wheels lean out at the top and the
@@ -369,7 +369,7 @@ driven.
 
 **Setup.** Tyre pressures front and rear (the **Tyres F / R** tabs; 1.96 and 2.26 bar,
 the maker's 2.0 and 2.3 in the old gauge unit; on this car the pressure changes how stiff
-the tyre is as a spring and nothing else, as on the saloon). **Front torsion leaves** and
+the tyre is as a spring and nothing else, as on la Paciosa). **Front torsion leaves** and
 **Rear torsion bar** are the springs' own torsion rates (1539 Nm/rad and about 10.2
 kNm/rad; 19.6 and 30 kN/m at the wheels). The rows for coil spring rates and spring
 perches are not there: the bus has neither. Dampers, the front anti-roll bar, brake
@@ -384,14 +384,14 @@ under the body.
 
 ### The 4x4 lever
 
-The hatchback drives its front wheels. X or J (the car's own control, remappable,
+Il Camoscio drives its front wheels. X or J (the car's own control, remappable,
 **car's own control** in the Keyboard tab; on a gamepad, d-pad left; on the touch layer,
 the 4x4 button) moves the lever: in, the rear axle is coupled rigidly to the front
 one, so both turn together and the drive is shared by grip; out, front drive again. The
 HUD's amber **4X4** lamp is lit while it is in (a click on the lamp works it too; on the
 touch layer the top line says **4x4 in** or **4x4 out**), and the drawer's car row has the lever
-too. Every car change starts with the lever out. On the roadster the key does nothing, and
-the lever does not move while the game is paused (the city car's roof does).
+too. Every car change starts with the lever out. On la Scheggia the key does nothing, and
+the lever does not move while the game is paused (la Piera's roof does).
 
 On dry tarmac keep it out. There is no centre differential, so in a corner the front
 wheels, which run on a wider arc, must turn as fast as the rears: the tyres scrub
@@ -408,7 +408,7 @@ to let the wind-up go (see [Off the road](#off-the-road)).
 
 The handbrake (Space, X on a gamepad, HANDBRAKE on the touch screen) works on the rear
 wheels only, on every car. A full pull in a straight line on dry tarmac locks both of
-them (checked at 30, 60, 100 and 140 km/h; the 4x4 to 130, the city car to 80, the bus
+them (checked at 30, 60, 100 and 140 km/h; the 4x4 to 130, la Piera to 80, the bus
 to 100); the front wheels keep turning. Keys, buttons and the touch bar are all or
 nothing: the lever is fully up while held (it takes about a tenth of a second to get
 there) and down when released.
@@ -417,28 +417,28 @@ there) and down when released.
   turns round its front wheels, which is the handbrake turn. Pulled at 60 km/h with
   30 % of the lock on, the cars have turned about 135 to 200 degrees two seconds later
   (the bus about 80).
-  The cup hatchback in race trim has a longer handbrake lever than the road car: with
+  La Peperina in race trim has a longer handbrake lever than the road car: with
   the road car's lever its slicks grip too well, and the loaded outside rear would
   keep turning in a turn.
-- In a straight line the locked rears slow the car at 0.3 to 0.5 g (the roadster at
+- In a straight line the locked rears slow the car at 0.3 to 0.5 g (la Scheggia at
   0.55 to 0.75), and a long pull at speed lets the tail step out on its own: at
   100 km/h with the hands straight the cars have turned 45 to 130 degrees after two
-  seconds (the city car 45 to 70 at 80 km/h; the bus only a few degrees).
-- How soon they lock: 0.1 to 0.25 s after the pull on the city car and the hatchback
-  4x4 and the cup hatchback (0.1 to 0.55 s as the road car), later the faster
-  the car goes. The saloon, the roadster and the bus drive their rear wheels, and in
-  gear the engine holds them up until the clutch lets go: 0.25 to 0.8 s on the saloon,
-  about 0.55 s on the roadster and 0.35 to 0.5 s on the bus. With the clutch pedal down
-  it is 0.15 to 0.45 s on the saloon, 0.13 to 0.3 s on the roadster and 0.1 to 0.3 s on
+  seconds (la Piera 45 to 70 at 80 km/h; the bus only a few degrees).
+- How soon they lock: 0.1 to 0.25 s after the pull on la Piera and il Camoscio
+  4x4 and la Peperina (0.1 to 0.55 s as the road car), later the faster
+  the car goes. La Paciosa, la Scheggia and the bus drive their rear wheels, and in
+  gear the engine holds them up until the clutch lets go: 0.25 to 0.8 s on la Paciosa,
+  about 0.55 s on la Scheggia and 0.35 to 0.5 s on the bus. With the clutch pedal down
+  it is 0.15 to 0.45 s on la Paciosa, 0.13 to 0.3 s on la Scheggia and 0.1 to 0.3 s on
   the bus. The game lets the clutch go for you as the engine slows; with a clutch
   pedal, press it first.
-- The hatchback 4x4 with the lever **in** is another exception. Its rear axle is tied
+- Il Camoscio with the lever **in** is another exception. Its rear axle is tied
   rigidly to the front one, so the rears cannot stop without the fronts: the handbrake's
   force is shared by all four tyres, none locks, and the car just brakes, harder than
   in front drive (about 0.7 g from 60 km/h). For a handbrake turn, take the lever out.
 - The drawer's **Handbrake torque** row (Brakes) sets the torque per rear wheel at full
-  lever. The defaults are 900 Nm on the roadster, 707 on the hatchback 4x4, 650 on the
-  city car, 1017 on the cup hatchback (688 as the road car), 874 on the saloon and 956 on
+  lever. The defaults are 900 Nm on la Scheggia, 707 on il Camoscio, 650 on the
+  la Piera, 1017 on la Peperina (688 as the road car), 874 on la Paciosa and 956 on
   the bus. A
   saved setup holds only the values that were changed, so one that set this row keeps
   its own figure and every other setup gets the new default.
@@ -461,10 +461,10 @@ sits in its ruts, which nearly hold it on a gentle slope: it creeps down slowly,
 centimetre a second, so use the brakes.
 
 What a car manages follows from its own tyres, weight and drive: narrow tyres under a
-heavy corner sink deepest, wide light ones float; the hatchback 4x4 with the lever in
+heavy corner sink deepest, wide light ones float; il Camoscio with the lever in
 gets furthest. On soft dry sand only the 4x4 with the lever in gets along, with a light
-foot, up gentle slopes too; the city car crawls a few metres, the other cars (the saloon too) bog down.
-Keep to the firm wet sand near the water. The cup hatchback's slicks have no grooves to
+foot, up gentle slopes too; la Piera crawls a few metres, the other cars (la Paciosa too) bog down.
+Keep to the firm wet sand near the water. La Peperina's slicks have no grooves to
 bite with: off the road it is the worst of the cars, and on its road tyres (the drawer's
 **Tyres**) it does about as well as the 4x4 with the lever out. In deep mud every car bogs down and can settle on its floor. With the
 4x4 lever out, a wheel in the mud spins while the one on firm ground stands still: put
@@ -579,11 +579,11 @@ They are not tuned: a better line, more or less speed, or the lever change the o
 `mud-pit`, `deep-mud`): eight flat strips 75 m long and 15 m wide, to brake, corner and
 pull away on each ground. The grass is a sandy loam, the mud pit 15 cm of mud on a firm
 bottom, the deep mud has no bottom. Every car gets across the grass, the wet sand and the
-clay (the cup hatchback on slicks stops in the clay after about 35 m). Dry sand is the
+clay (la Peperina on slicks stops in the clay after about 35 m). Dry sand is the
 test: from rest only the 4x4 with the lever in gets going (the soil tables: 33 m in ten
-seconds, the city car 6 m, the others under 2 m); with the short run-up from the yard the
-roadster, the city car, the bus and the 4x4 with the lever in get across, the 4x4 with the lever
-out bogs down after about 25 m, the saloon after about 14 m, the cup hatchback at once. The mud pit lets only the 4x4
+seconds, la Piera 6 m, the others under 2 m); with the short run-up from the yard la
+Scheggia, la Piera, the bus and the 4x4 with the lever in get across, the 4x4 with the lever
+out bogs down after about 25 m, la Paciosa after about 14 m, la Peperina at once. The mud pit lets only the 4x4
 with the lever in through, its floor dragging (the bus gets furthest of the others, about 12 m); in the deep mud every car sinks onto its
 floor within a few metres.
 
@@ -593,21 +593,21 @@ easing, an 8 m flat top, and down the far side at the same grade or 20 %, whiche
 gentler; 1.2 m high at 10 % to 6 m at 50 %. The sides are walls: keep to the middle.
 Long enough to stop half way up and start again: on the 20 % ramp every car holds on the
 brake and restarts rolling back less than 10 cm. On concrete every car climbs 10 to 30 %;
-at 40 % the 4x4 with the lever out and the city car stop part way up (the roadster and
-the saloon get up touching their floors, the cup hatchback and the bus get up); at 50 % only the roadster, the bus
+at 40 % the 4x4 with the lever out and la Piera stop part way up (la Scheggia and
+la Paciosa get up touching their floors, la Peperina and the bus get up); at 50 % only la Scheggia, the bus
 (its engine's weight is on the driven wheels) and the 4x4 with the lever in get up. On dry sand only the 4x4 with the lever in
 climbs 10 % (the soil tables: 10 % from rest), nothing climbs 20 or 30 %. On the loam the
 4x4 with the lever in climbs all three with a run-up (25 % from rest in the soil tables),
-the other cars only 10 %, the roadster not even that.
+the other cars only 10 %, la Scheggia not even that.
 
 **Side slopes** (`camber-15`, `camber-25`): 8 m wide, leaning across at 15 and 25 %,
-twisting in and out over 10 m. Every car crosses both; at 25 % most lift a wheel and the
-roadster and the saloon touch their floors.
+twisting in and out over 10 m. Every car crosses both; at 25 % most lift a wheel and la
+Scheggia and la Paciosa touch their floors.
 
 **Axle twister** (`twister`): humps and holes 20 cm high and deep, 2.4 m apart along the
 lane and 1.4 m across it, so one wheel of each axle is on a hump while the other is in a
 hole and the car twists diagonally. It lifts a wheel on every car. At a crawl (5.4 km/h)
-the 4x4 with the lever out, the cup hatchback, the saloon and the bus stop with a driven wheel
+the 4x4 with the lever out, la Peperina, la Paciosa and the bus stop with a driven wheel
 spinning in the air (an open differential sends the drive to the wheel that is free): on
 the 4x4, put the lever in. A little faster they roll through.
 
@@ -624,8 +624,8 @@ the lane at 45° so the wheels drop in one at a time. Every car crosses; all but
 with the lever in touch their floor.
 
 **Crests** (`crest-20`, `crest-40`): straight up at 20 or 40 % over 3 m (0.6 or 1.2 m high) to a sharp top and
-straight down, for approach, departure and breakover angles. The 4x4, the city car and the bus
-clear the 20 % crest, the roadster, the cup hatchback and the saloon ride over it on their floor;
+straight down, for approach, departure and breakover angles. The 4x4, la Piera and the bus
+clear the 20 % crest, la Scheggia, la Peperina and la Paciosa ride over it on their floor;
 over the 40 % crest every car slides on its floor.
 
 ## The Scrub Loop
@@ -646,7 +646,7 @@ The track is packed gravel, 7 to 9 m wide (the widest on the home straight and i
 bowl), its edges wandering a little, every bend laid in towards its inside (at most 5 %).
 It runs in shallow cuts and on low fills through the land, which rises and falls round
 it. Off the track the land is loose gravel and soil, 5 cm over a firm bed. A wheel that
-spins there digs in: to pull away on the land, feed in a light throttle (the roadster
+spins there digs in: to pull away on the land, feed in a light throttle (la Scheggia
 moves off on 15 % of the pedal and not on a quarter); on more, the car stands still
 digging.
 
@@ -678,16 +678,16 @@ beside a dirt track. On the outside of the tighter bends (under 45 m radius) the
 grows into a berm, 60 cm high on a 6 m base at 24 m radius and tighter, its face packed
 hard. Running off over a windrow costs time and rarely traps a car: run off at 29 km/h,
 turned 20 or 45° off the way, every car gets across in 2.5 to 4.8 s, but for one case:
-the cup hatchback on slicks at 20° was turned back by the windrow, slid across the track
+la Peperina on slicks at 20° was turned back by the windrow, slid across the track
 and stopped astride the windrow on the other side. Coming back from the land, from rest
 with a run-up of about 25 m, every car gets back over, square on or at 45°; low cars
 scrape their floor on the crest. How it goes depends on the place: the windrows' height
 wanders (about 15 to 39 cm as the ground has them), and so does the land's loose layer,
 on which a spinning wheel digs in: on one stretch several cars only got back at an angle
 on a light throttle. Left astride a windrow, its floor on the crest, the 4x4 (either
-lever), the city car and the roadster drove off where it was tried (the roadster in
-27 s); the cup hatchback on either tyres, the saloon and the bus stayed beached. On a
-slightly lower stretch the cup hatchback on road tyres got off and the roadster did not.
+lever), la Piera and la Scheggia drove off where it was tried (la Scheggia in
+27 s); la Peperina on either tyres, la Paciosa and the bus stayed beached. On a
+slightly lower stretch la Peperina on road tyres got off and la Scheggia did not.
 The windrows have no gaps: R brings a car back onto the way it left (5 s with the clock
 running).
 
@@ -723,13 +723,13 @@ into the bog and up the climb:
 
 | Car | Careful lap | The Trial | Round the carousel |
 | --- | --- | --- | --- |
-| hatchback 4x4, lever in | 2:27.8 | 28.9 s | 19.9 s |
-| hatchback 4x4, lever out | 2:30.3 | 33.4 s | 19.9 s |
-| roadster | 2:27.4 | stuck in the bog | 19.8 s |
-| city car | 2:34.9 | stops on the climb | 20.6 s |
-| cup hatchback, slicks | 2:25.6 | stuck in the bog | 19.8 s |
-| cup hatchback, road tyres | 2:26.5 | 28.1 s, its floor scraping over the top | 19.9 s |
-| saloon | 2:27.7 | stops on the climb | 19.9 s |
+| il Camoscio, lever in | 2:27.8 | 28.9 s | 19.9 s |
+| il Camoscio, lever out | 2:30.3 | 33.4 s | 19.9 s |
+| la Scheggia | 2:27.4 | stuck in the bog | 19.8 s |
+| la Piera | 2:34.9 | stops on the climb | 20.6 s |
+| la Peperina, slicks | 2:25.6 | stuck in the bog | 19.8 s |
+| la Peperina, road tyres | 2:26.5 | 28.1 s, its floor scraping over the top | 19.9 s |
+| la Paciosa | 2:27.7 | stops on the climb | 19.9 s |
 | bus | 2:30.6 | 30.8 s | 20.2 s |
 
 (The Trial's and the carousel's times run from where the Trial leaves the lap to where it
@@ -749,8 +749,8 @@ challenges on one line, marked with paint, numbers and cones. `--at yard` starts
 3. **Wet pad lap**: a 36 m square of wet asphalt with a ring of cones 14 m in radius on
    it. In through the gap at the north, one lap inside the ring, out through the gap at
    the west. The wet asphalt has 0.71 of the dry grip (published adhesion figures for wet
-   and dry asphalt; on the game's own runs the roadster brakes at 1.23 g on the dry
-   asphalt and 0.87 g on the pad, the city car 0.83 and 0.58 g).
+   and dry asphalt; on the game's own runs la Scheggia brakes at 1.23 g on the dry
+   asphalt and 0.87 g on the pad, la Piera 0.83 and 0.58 g).
 4. **Drift exit**: out of the ring through a two-cone gate 4 m wide set at 45°.
 5. **Offset gates**: three cone gates 3 m wide, 15 m apart, set 2.5 m off the line to
    alternate sides.
@@ -957,8 +957,8 @@ to the lot's wall.
 - **Best times** are kept per place and per car (the total, with its driving time and
   penalties), with the driver's name and the date of the finish, and the furthest station
   on the loop, in `best_times.json` (see [Where your files live](#where-your-files-live)).
-  The readout and the cards show two lines: `car best  1:47.3 · Anna · city car · 17 Dec`
-  and `record    1:39.0 · Anna · hatchback 4x4 · 12 Dec`, the record being the best of
+  The readout and the cards show two lines: `car best  1:47.3 · Anna · la Piera · 17 Dec`
+  and `record    1:39.0 · Anna · il Camoscio · 12 Dec`, the record being the best of
   all cars' bests in that place. A file from an earlier version loads; its bests show a
   dash for the name and the date until they are beaten.
 
@@ -1106,7 +1106,7 @@ Emanuele by the shore: 24.1 km with ten splits on the way.
   set-up, the best run with its split times (each with the resets' seconds so far) and
   its resets (counted in its time), the day, the game's version, the course
   version and the scene file it was driven on. The set-up is what is fitted (engine, tyre
-  set, who changes gear on the city car), whether the input aid was on at any time of the
+  set, who changes gear on la Piera), whether the input aid was on at any time of the
   run, and the road when it is not as the scene has it (`--road-roughness` other than 1,
   or wet).
   Runs of different set-ups are listed apart, never compared. A total compares only with
@@ -1223,25 +1223,25 @@ Cefalù, none in Castel di Tusa, and 54 in Riva's and Arco's towns. They can sti
 them. A blue square
 sign with a white upright and a red bar across its top stands at the mouth of each one,
 on the right as you turn in. A lane whose end has room to turn has no sign. Some are
-narrower than the wider cars: one narrows to 1.6 m of carriageway at a corner, and the
-saloon is 1.70 m wide. (Via Pierre, entered only through a passage under a house, is not a
+narrower than the wider cars: one narrows to 1.6 m of carriageway at a corner, and la
+Paciosa is 1.70 m wide. (Via Pierre, entered only through a passage under a house, is not a
 driven street.)
 
 ## The HUD
 
-- Bottom left, as on the car's dash: the speedometer (0-240 km/h on the roadster, 0-160 on
-  the hatchback 4x4, 0-120 on the city car, 0-240 on the cup hatchback, 0-200 on the
-  saloon, 0-120 on the bus, with the speed in
-  figures at the bottom of the dial) and the rev counter (x1000 rpm, red from 7300 on the
-  roadster, 5700 on the hatchback and on the saloon, 4700 on the city car, 6900 on the
-  cup hatchback, 4300 on the bus) with
+- Bottom left, as on the car's dash: the speedometer (0-240 km/h on la Scheggia, 0-160 on
+  il Camoscio, 0-120 on la Piera, 0-240 on la Peperina, 0-200 on la
+  Paciosa, 0-120 on the bus, with the speed in
+  figures at the bottom of the dial) and the rev counter (x1000 rpm, red from 7300 on la
+  Scheggia, 5700 on il Camoscio and on la Paciosa, 4700 on la Piera, 6900 on the
+  la Peperina, 4300 on the bus) with
   the gear in its centre. Beside them, the dash's column (not on the iPad), each item with
   its name under it and each doing with a mouse click what its key does: the green
   **AIDS** lamp, lit while the input aids are on (left out with a wheel, which has none);
-  on the hatchback 4x4 the amber **4X4** lamp, lit while the lever is in (it does not
+  on il Camoscio the amber **4X4** lamp, lit while the lever is in (it does not
   move while the game is paused, as the key); then toggle switches, a round base with a
   short lever: **HELP** (the lever up while the help card shows), **CAMERA** (the next
-  camera; its lever flicks up and springs back) and, on the city car, **ROOF** (up while
+  camera; its lever flicks up and springs back) and, on la Piera, **ROOF** (up while
   the roof is open). The pointer over one lights its name orange.
 - Top centre on the Scrub Loop, in the Test Yard and on the coast road: the timed run
   (place, the clock as a total, the penalty counts, the next station, the car's best and
@@ -1256,8 +1256,8 @@ driven street.)
 - At the screen's edge, while no run is under way: the gold arrow to the nearest starts
   out of view, with their names and distances (see [Timed runs](#timed-runs), "Finding
   the start").
-- Top centre on the city car: its gear change in progress, a refused change, or the
-  lever resting in neutral (see [The city car's gearbox](#the-city-cars-gearbox)).
+- Top centre on la Piera: its gear change in progress, a refused change, or the
+  lever resting in neutral (see [La Piera's gearbox](#la-pieras-gearbox)).
 - Bottom centre: throttle, brake and handbrake as the car gets them (after input shaping),
   and the steering.
 - Bottom right (not on the iPad, see [Touch (iPad)](#touch-ipad)): two dials drawn as the
@@ -1337,8 +1337,8 @@ The default keys (by their place on the keyboard; the letters are those of a US 
 | camera / body view / frame flex | C / B / F |
 | pause and replay | P |
 | input aids on / off | T |
-| engine 2.0 l / 1.6 l (roadster) | L |
-| car's own control: the city car's roof, the hatchback 4x4's lever | X / J |
+| engine 2.0 l / 1.6 l (la Scheggia) | L |
+| car's own control: la Piera's roof, il Camoscio's lever | X / J |
 | next car | O |
 | engine sound on / off | V |
 | minimap near / wide / off | U |
@@ -1611,15 +1611,15 @@ same time. `7m --touch` shows the same layout on a computer, for pictures.
 - **UP** and **DOWN** above the pedals shift one gear per tap; **HANDBRAKE** above them
   holds the handbrake while touched.
 - **Corner buttons.** Top left MENU (the touch menu, below) and HELP; top right CAM (next
-  camera), RESET (reset the car) and PAUSE (pause and replay, as P). On the city car a
-  ROOF button left of the brake opens and closes the sunroof, as X; on the hatchback 4x4 the
+  camera), RESET (reset the car) and PAUSE (pause and replay, as P). On la Piera a
+  ROOF button left of the brake opens and closes the sunroof, as X; on il Camoscio the
 same button says 4x4 and moves the lever.
 - A touch that lands between two controls takes nothing, and sliding into a control later
   does not take it: lift and touch again. A held steering or pedal key wins over
   touch; touch wins over a controller only while a thumb is on the steering half or a
   pedal.
 - While paused only MENU, HELP, CAM, PAUSE and ROOF show and work (the roof opens and
-  closes while paused; the hatchback 4x4's lever, on the same button, does not); RESET comes back when
+  closes while paused; il Camoscio's lever, on the same button, does not); RESET comes back when
   the game runs again (a paused car is not reset). If the system takes a finger (a
   swipe from the edge, a call, the app going to the background) its control lets go at
   once.
@@ -1640,7 +1640,7 @@ It opens on the current car. Its rows:
   Scrub Loop or in the Test Yard); closes the menu and opens "Who's driving?", with its
   touch keyboard.
 - **Replay**: closes the menu with the game paused and the replay bar up (below).
-- **4x4 lever** (the hatchback 4x4 only), **Traction aid**, **Engine** (the cars with two
+- **4x4 lever** (il Camoscio only), **Traction aid**, **Engine** (the cars with two
   engines, as L), **Sound** on / off (as V): each changes at once and the menu stays open.
 - **Neutral** (as N) and **Back to the start** (as Cmd-R / Ctrl-R) close the menu and drive on.
 - **Help** shows the help picture; **Resume** closes the menu.
@@ -1679,19 +1679,19 @@ steering, Driveline, Frame) plus **Engine & setups**, **Controller**, **Keyboard
 buttons and a reset (R); values that differ from the default are yellow. Rows tagged
 `rebuild` rebuild the car model (a brief hitch), so a slider drag on them applies when you
 let go. **Engine & setups** chooses the car (see [Choosing a car](#choosing-a-car)),
-switches the engine (the roadster; the other cars have one), resets the whole setup, saves
+switches the engine (la Scheggia; the other cars have one), resets the whole setup, saves
 and loads named setups, and shows where your files are, with a button that opens the
 setups folder.
 
-Each car has only the rows it has. The hatchback 4x4 has no **Differential** tab (its
+Each car has only the rows it has. Il Camoscio has no **Differential** tab (its
 differentials are open), no caster shims (its struts have none) and no rear spring rate
 (the rear springs are the leaves); its clutch row goes down to 60 Nm, under its own
-120 Nm. The city car has tyre pressures in place of the tyres' radial stiffness, four
+120 Nm. La Piera has tyre pressures in place of the tyres' radial stiffness, four
 gear ratios, no **Differential** tab, no front spring rate (a transverse leaf) and no
 rear perch; its rows for gear changes, tyres and paint are in the **Car** row. Setups
-are per car: the roadster's are the files in the setups folder, the hatchback's those in
-its `hatchback-4x4` folder inside it, the city car's in `city-car`; one car's setup does
-not load on another. The built-in **road** and **drift** setups are the roadster's.
+are per car: la Scheggia's are the files in the setups folder, il Camoscio's those in
+its `hatchback-4x4` folder inside it, la Piera's in `city-car`; one car's setup does
+not load on another. The built-in **road** and **drift** setups are la Scheggia's.
 It also holds the **graphics quality** row (see [Graphics quality and frame rate](#graphics-quality-and-frame-rate)),
 the **Time of day** row (see [Time of day](#time-of-day)) and the **Reverse view** row
 (see [Reverse view](#reverse-view)).
@@ -1771,8 +1771,8 @@ saved with the graphics quality; `--reverse-view turn|overhead|off` sets it for 
 and changing it while reversing eases from one view to the other.
 
 In the cockpit the driver looks back over the shoulder towards the middle of the car,
-by the same rule, so you look out through the rear window (over the tail in the
-roadster, down the aisle in the bus), and turns forwards again with a forward gear.
+by the same rule, so you look out through the rear window (over the tail in la
+Scheggia, down the aisle in the bus), and turns forwards again with a forward gear.
 The turn takes 1.6 s and is a seated body's: the eyes turn first, the neck turns the
 head, then the trunk twists, bends towards the middle and comes off the backrest, the
 hips staying in the seat. The view ends about 150 degrees round, the eyes about 9 cm
@@ -2128,7 +2128,7 @@ passes: their cost on a real graphics card has not been measured yet.
 | time of day shift (`sky.json`) | `~/Library/Application Support/7m/` | `$XDG_CONFIG_HOME/7m/` (default `~/.config/7m/`) |
 | chosen car (`car.json`) | `~/Library/Application Support/7m/` | `$XDG_CONFIG_HOME/7m/` (default `~/.config/7m/`) |
 | touch help seen (`touch.json`, `{"help_seen": true}`; touch controls only) | `~/Library/Application Support/7m/` | `$XDG_CONFIG_HOME/7m/` (default `~/.config/7m/`) |
-| saved setups (`setups/*.json`; the hatchback 4x4's in `setups/hatchback-4x4/`) | `~/Library/Application Support/7m/setups/` | `$XDG_DATA_HOME/7m/setups/` (default `~/.local/share/7m/setups/`) |
+| saved setups (`setups/*.json`; il Camoscio's in `setups/hatchback-4x4/`) | `~/Library/Application Support/7m/setups/` | `$XDG_DATA_HOME/7m/setups/` (default `~/.local/share/7m/setups/`) |
 | best times on the Scrub Loop and in the Test Yard (`best_times.json`) | `~/Library/Application Support/7m/` | `$XDG_DATA_HOME/7m/` (default `~/.local/share/7m/`) |
 | the coast road's records (`road_records.json`) | `~/Library/Application Support/7m/` | `$XDG_DATA_HOME/7m/` (default `~/.local/share/7m/`) |
 | your copy of the coast road's course, read instead of the game's (`challenges/coast.json`) | `~/Library/Application Support/7m/challenges/` | `$XDG_DATA_HOME/7m/challenges/` (default `~/.local/share/7m/challenges/`) |

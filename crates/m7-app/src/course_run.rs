@@ -2752,11 +2752,11 @@ mod tests {
         let ro = readout(&r, "city-car", None, false).unwrap();
         assert_eq!(
             ro.car_best.as_deref(),
-            Some("car best  1:47.3 · Anna · city car · 17 Dec")
+            Some("car best  1:47.3 · Anna · la Piera · 17 Dec")
         );
         assert_eq!(
             ro.record.as_deref(),
-            Some("record    1:39.0 · Anna · hatchback 4x4 · 12 Dec")
+            Some("record    1:39.0 · Anna · il Camoscio · 12 Dec")
         );
         // The loop while armed: the line starts the clock.
         let k = run_in(&mut r, Place::Circuit);
@@ -2821,7 +2821,7 @@ mod tests {
         assert!(lefts.contains(&"NEW YARD RECORD!"), "{lefts:?}");
         let foot = lines.iter().find(|l| l.left == "car best").unwrap();
         assert!(
-            foot.right.starts_with("1:47.3 · Anna · city car"),
+            foot.right.starts_with("1:47.3 · Anna · la Piera"),
             "{foot:?}"
         );
         let row = r.bests.get(Place::Yard, "city-car");

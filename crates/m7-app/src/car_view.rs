@@ -3067,7 +3067,7 @@ mod tests {
             dials.sort_by(|a, b| a.1.total_cmp(&b.1));
             assert_eq!(dials, [(DialSource::Speed, 200.0), (DialSource::Revs, 7000.0)]);
             let mut q = w.query_filtered::<(), Or<(With<SpeedoNeedle>, With<RevNeedle>)>>();
-            assert_eq!(q.iter(w).count(), 0, "no needle on the city car's or the cup hatchback's scale");
+            assert_eq!(q.iter(w).count(), 0, "no needle on la Piera's or la Peperina's scale");
             let mut q = w.query_filtered::<(), With<GearLeverVis>>();
             assert_eq!(q.iter(w).count(), 1);
             let mut q = w.query::<&SteeringWheelVis>();
@@ -3084,7 +3084,7 @@ mod tests {
             // The body's height: the model's ground within 25 mm of the road under the
             // settled car (the physics' loaded wheel centres against the model's 0.295 m).
             let ground = pose.translation.vector.y as f32 + o[1];
-            println!("saloon: model offset {o:?}, the model's ground {:.1} mm over the lot", ground * 1000.0);
+            println!("la Paciosa: model offset {o:?}, the model's ground {:.1} mm over the lot", ground * 1000.0);
             assert!(ground.abs() < 0.025, "{ground}");
             let eye = Vec3::from_array(sc::eye()) - Vec3::new(o[0], o[1], 0.0);
             assert!((eye - sc::EYE_MODEL).length() < 1e-6);
@@ -3191,7 +3191,7 @@ mod tests {
         let half = 0.25 * lock.to_radians() as f32;
         assert!((turned - half).abs() < 0.05 * half, "wheel turned {turned} rad, want {half}");
         println!(
-            "saloon: gears {gears:?}, up to {max_kmh:.0} km/h and {max_rpm:.0} rpm, the axle's middle from {:.0} to {:.0} mm in the body's frame",
+            "la Paciosa: gears {gears:?}, up to {max_kmh:.0} km/h and {max_rpm:.0} rpm, the axle's middle from {:.0} to {:.0} mm in the body's frame",
             travel[0] * 1000.0,
             travel[1] * 1000.0
         );
@@ -3210,7 +3210,7 @@ mod tests {
             let sim = &app.world().resource::<SimRes>().0;
             let built = format!("{:?}", sim.cars[0].car.params());
             let p = m7_physics::CarParams::cup_hatchback();
-            assert_eq!(built, format!("{p:?}"), "the app's cup hatchback is the physics crate's");
+            assert_eq!(built, format!("{p:?}"), "the app's Peperina is the physics crate's");
             assert_eq!(crate::tuning::tyres_of(sim.cars[0].kind, sim.cars[0].car.params()).map(|t| t.key()), Some("slick"));
         }
         // Roll (+: right side down) and pitch (+: nose up) of a rotation [deg].
@@ -3284,7 +3284,7 @@ mod tests {
             sim.0.teleport(0, [c[0] - 8.0, c[1] - 16.0], 0.0);
             (c, 16.0)
         };
-        println!("cup hatchback body roll, as drawn and in the physics (deg; + right side down); 16 m circle, right-hand");
+        println!("la Peperina body roll, as drawn and in the physics (deg; + right side down); 16 m circle, right-hand");
         let mut worst = 0.0f64;
         for want in [11.5, 12.5, 13.3] {
             let mut acc = Vec::new();

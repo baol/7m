@@ -599,7 +599,7 @@ mod tests {
         let b = best(107.3, "Anna", "2026-12-17");
         assert_eq!(
             best_body("city-car", &b, true).unwrap(),
-            "1:47.3 · Anna · city car · 17 Dec"
+            "1:47.3 · Anna · la Piera · 17 Dec"
         );
         assert_eq!(
             best_body("city-car", &b, false).unwrap(),
@@ -608,11 +608,11 @@ mod tests {
         assert_eq!(best_body("city-car", &Best::default(), true), None);
         assert_eq!(
             best_line("car best", "city-car", &b).unwrap(),
-            "car best  1:47.3 · Anna · city car · 17 Dec"
+            "car best  1:47.3 · Anna · la Piera · 17 Dec"
         );
         assert_eq!(
             best_line("record", "hatchback-4x4", &best(99.0, "Anna", "2026-12-12")).unwrap(),
-            "record    1:39.0 · Anna · hatchback 4x4 · 12 Dec"
+            "record    1:39.0 · Anna · il Camoscio · 12 Dec"
         );
         let nameless = Best {
             total: Some(60.0),
@@ -620,7 +620,7 @@ mod tests {
         };
         assert_eq!(
             best_body("roadster", &nameless, true).unwrap(),
-            "1:00.0 · — · roadster · —"
+            "1:00.0 · — · la Scheggia · —"
         );
     }
 
@@ -669,10 +669,10 @@ mod tests {
         assert!(text.iter().any(|t| t.0 == "NEW YARD RECORD!"));
         assert!(text
             .iter()
-            .any(|t| t.0 == "car best" && t.1 == "1:47.3 · Anna · city car · 17 Dec"));
+            .any(|t| t.0 == "car best" && t.1 == "1:47.3 · Anna · la Piera · 17 Dec"));
         assert!(text
             .iter()
-            .any(|t| t.0 == "record" && t.1 == "1:47.3 · Anna · city car · 17 Dec"));
+            .any(|t| t.0 == "record" && t.1 == "1:47.3 · Anna · la Piera · 17 Dec"));
         // The loop says its own place and word.
         let c = finish_card(
             Place::Circuit,
@@ -741,7 +741,7 @@ mod tests {
         let text = texts(&card);
         let i = text.iter().position(|t| t.0 == "NEW YARD RECORD!").unwrap();
         assert_eq!(text[i].1, "−1.0 s");
-        assert_eq!(text[i + 1].0, "was 1:39.0 · Anna · hatchback 4x4 · 12 Dec");
+        assert_eq!(text[i + 1].0, "was 1:39.0 · Anna · il Camoscio · 12 Dec");
 
         // A new best of the car, not a record.
         let f = finish(105.0, clean, 0);
@@ -1035,14 +1035,14 @@ mod tests {
             t[4],
             (
                 "car best".to_string(),
-                "0:59.0 · Anna · city car · 17 Dec".to_string()
+                "0:59.0 · Anna · la Piera · 17 Dec".to_string()
             )
         );
         assert_eq!(
             t[5],
             (
                 "record".to_string(),
-                "0:58.0 · Ben · roadster · 10 Dec".to_string()
+                "0:58.0 · Ben · la Scheggia · 10 Dec".to_string()
             )
         );
         let one = crate::laps::Summary {
@@ -1127,8 +1127,8 @@ mod tests {
         assert_eq!(name_or_dash(None), "—");
         assert_eq!(name_or_dash(Some("Anna")), "Anna");
         assert_eq!(name_or_dash(Some("")), "—");
-        assert_eq!(car_label("hatchback-4x4"), "hatchback 4x4");
-        assert_eq!(car_label("city-car"), "city car");
+        assert_eq!(car_label("hatchback-4x4"), "il Camoscio");
+        assert_eq!(car_label("city-car"), "la Piera");
         assert_eq!(car_label("unknown-car"), "unknown-car");
     }
 

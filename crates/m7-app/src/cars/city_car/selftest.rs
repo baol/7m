@@ -26,14 +26,14 @@ pub(super) fn cases(sim: &mut Sim, ck: &mut Checker, kind: crate::cars::CarKind)
     };
     sim.set_car(0, kind);
     sim.reset_cones();
-    run_for(sim, &mut hk, "city idle", 1.0, |_| RawInput::default());
+    run_for(sim, &mut hk, "piera idle", 1.0, |_| RawInput::default());
     let p0 = pos2(sim);
     if (p0[0] - sim.layout.spawn.0[0]).hypot(p0[1] - sim.layout.spawn.0[1]) > 0.05 {
-        hk.fail(format!("city idle: car crept to ({:.2}, {:.2})", p0[0], p0[1]));
+        hk.fail(format!("piera idle: car crept to ({:.2}, {:.2})", p0[0], p0[1]));
     }
     // Launch in first, straight along the cones' line but stopping short of them.
     let first_cone = sim.layout.cones[0];
-    run_for(sim, &mut hk, "city launch", 3.0, |s| RawInput {
+    run_for(sim, &mut hk, "piera launch", 3.0, |s| RawInput {
         steer: steer_to(s, [first_cone[0] - 12.0, 0.0]),
         throttle: 1.0,
         ..Default::default()
@@ -43,18 +43,18 @@ pub(super) fn cases(sim: &mut Sim, ck: &mut Checker, kind: crate::cars::CarKind)
         (t.speed, t.gear, pos2(sim)[0])
     };
     println!(
-        "  city car launch: 3 s full throttle -> {:.1} km/h in gear {g1}, at x = {x1:.1} m",
+        "  la Piera launch: 3 s full throttle -> {:.1} km/h in gear {g1}, at x = {x1:.1} m",
         v1 * 3.6
     );
     if v1 < 3.0 {
-        hk.fail(format!("city launch: only {v1:.1} m/s after 3 s"));
+        hk.fail(format!("piera launch: only {v1:.1} m/s after 3 s"));
     }
 
     // The gearbox, along the inner lane: first to second with the assist (timed from the
     // lever to the dogs home, the HUD saying what it is doing), then at speed in second a
     // change down to first, which would over-rev the engine: refused, second stays in.
     sim.teleport(0, [-80.0, 26.0], 0.0);
-    run_for(sim, &mut hk, "city gearbox", 0.3, |_| RawInput::default());
+    run_for(sim, &mut hk, "piera gearbox", 0.3, |_| RawInput::default());
     let straight = |s: &Sim, throttle: f64| RawInput {
         steer: steer_to(s, [pos2(s)[0] + 30.0, 26.0]),
         throttle,
@@ -64,7 +64,7 @@ pub(super) fn cases(sim: &mut Sim, ck: &mut Checker, kind: crate::cars::CarKind)
     while sim.cars[0].car.telemetry().rpm < 4000.0 && t_run < 10.0 {
         let raw = straight(sim, 1.0);
         sim.tick(&raw);
-        hk.check(sim, "city gearbox");
+        hk.check(sim, "piera gearbox");
         t_run += DT;
     }
     let engaged0 = sim.cars[0].car.gearbox().engagements;
@@ -73,7 +73,7 @@ pub(super) fn cases(sim: &mut Sim, ck: &mut Checker, kind: crate::cars::CarKind)
     loop {
         let raw = straight(sim, 1.0);
         sim.tick(&raw);
-        hk.check(sim, "city gearbox");
+        hk.check(sim, "piera gearbox");
         t_shift += DT;
         let gb = sim.cars[0].car.gearbox();
         ground = ground.max(gb.grind_rate);
@@ -91,7 +91,7 @@ pub(super) fn cases(sim: &mut Sim, ck: &mut Checker, kind: crate::cars::CarKind)
     while sim.cars[0].car.telemetry().rpm < 3700.0 && t_run < 20.0 {
         let raw = straight(sim, 1.0);
         sim.tick(&raw);
-        hk.check(sim, "city gearbox");
+        hk.check(sim, "piera gearbox");
         t_run += DT;
     }
     let (v_down, refused0) = (
@@ -99,7 +99,7 @@ pub(super) fn cases(sim: &mut Sim, ck: &mut Checker, kind: crate::cars::CarKind)
         sim.cars[0].car.gearbox().refusals,
     );
     sim.cars[0].queue_shift(false);
-    run_for(sim, &mut hk, "city gearbox", 0.5, |s| straight(s, 0.5));
+    run_for(sim, &mut hk, "piera gearbox", 0.5, |s| straight(s, 0.5));
     let (gear, code, refused) = {
         let t = sim.cars[0].car.telemetry();
         (
@@ -109,20 +109,20 @@ pub(super) fn cases(sim: &mut Sim, ck: &mut Checker, kind: crate::cars::CarKind)
         )
     };
     println!(
-        "  city car gearbox: 1 > 2 with the assist in {t_shift:.2} s (shown on the HUD for {:.2} s, dogs clashing at up to {ground:.0} /s), 2 > 1 at {:.0} km/h refused {refused} time(s) ({}), gear {gear} kept",
+        "  la Piera gearbox: 1 > 2 with the assist in {t_shift:.2} s (shown on the HUD for {:.2} s, dogs clashing at up to {ground:.0} /s), 2 > 1 at {:.0} km/h refused {refused} time(s) ({}), gear {gear} kept",
         said as f64 * DT,
         v_down * 3.6,
         crate::hud::refusal_note(code).unwrap_or("no reason given")
     );
     if !up_ok || !(0.8..3.0).contains(&t_shift) || (said as f64 * DT) < 0.9 * t_shift - 0.1 {
         hk.fail(format!(
-            "city gearbox: the change up took {t_shift:.2} s, shown {:.2} s, gear {}",
+            "piera gearbox: the change up took {t_shift:.2} s, shown {:.2} s, gear {}",
             said as f64 * DT,
             sim.cars[0].car.telemetry().gear
         ));
     }
     if gear != 2 || code != 1 || refused != 1 {
-        hk.fail(format!("city gearbox: change down at {:.0} km/h not refused (gear {gear}, code {code})", v_down * 3.6));
+        hk.fail(format!("piera gearbox: change down at {:.0} km/h not refused (gear {gear}, code {code})", v_down * 3.6));
     }
 
     // Slalom along the smooth weave: narrower than the hatchback's (a 1.32 m car), at a
@@ -130,13 +130,13 @@ pub(super) fn cases(sim: &mut Sim, ck: &mut Checker, kind: crate::cars::CarKind)
     let slalom: Vec<[f64; 2]> = sim.layout.cones[..sim.layout.slalom_cones].to_vec();
     let path = HatchSlalom::with(&slalom, 1.25, 6.0);
     sim.teleport(0, [path.x0 - 30.0, 0.0], 0.0);
-    run_for(sim, &mut hk, "city slalom", 0.3, |_| RawInput::default());
+    run_for(sim, &mut hk, "piera slalom", 0.3, |_| RawInput::default());
     let (mut time, mut lat, mut off, mut z_after, mut camber) = (0.0, 0.0f64, 0.0f64, 0.0f64, [0.0f64; 2]);
     while pos2(sim)[0] < path.x_end && time < 60.0 {
         let p = pos2(sim);
         let raw = path.drive(sim);
         sim.tick(&raw);
-        hk.check(sim, "city slalom");
+        hk.check(sim, "piera slalom");
         time += DT;
         let t = sim.cars[0].car.telemetry();
         if p[0] >= path.x0 - 2.0 * path.half {
@@ -152,7 +152,7 @@ pub(super) fn cases(sim: &mut Sim, ck: &mut Checker, kind: crate::cars::CarKind)
     }
     let hits = sim.cones[..sim.layout.slalom_cones].iter().filter(|c| c.hit).count();
     println!(
-        "  city car slalom: {} cones 10 m apart at {:.0} km/h in {:.1} s, peak lateral {lat:.2} g, \
+        "  la Piera slalom: {} cones 10 m apart at {:.0} km/h in {:.1} s, peak lateral {lat:.2} g, \
          off the line by up to {off:.2} m, {:.2} m off the centre line after the last cone, rear camber up to {:.1} / {:.1} deg, cones touched {hits}",
         slalom.len(),
         path.speed * 3.6,
@@ -162,23 +162,23 @@ pub(super) fn cases(sim: &mut Sim, ck: &mut Checker, kind: crate::cars::CarKind)
         camber[1]
     );
     if pos2(sim)[0] < path.x_end {
-        hk.fail("city slalom: did not finish within 60 s".into());
+        hk.fail("piera slalom: did not finish within 60 s".into());
     }
     if hits > 0 || off > 0.6 || z_after > 1.0 || lat > 0.66 {
         hk.fail(format!(
-            "city slalom: {hits} cones touched, {off:.2} m off the line, {z_after:.2} m off after, {lat:.2} g"
+            "piera slalom: {hits} cones touched, {off:.2} m off the line, {z_after:.2} m off after, {lat:.2} g"
         ));
     }
 
     // A straight stop from 40 km/h along the inner lane.
     sim.teleport(0, [-80.0, 26.0], 0.0);
-    run_for(sim, &mut hk, "city brake", 0.3, |_| RawInput::default());
+    run_for(sim, &mut hk, "piera brake", 0.3, |_| RawInput::default());
     let mut t_run = 0.0;
     while sim.cars[0].car.telemetry().speed < 40.0 / 3.6 && t_run < 30.0 {
         auto_shift(sim, 4);
         let raw = straight(sim, 1.0);
         sim.tick(&raw);
-        hk.check(sim, "city brake");
+        hk.check(sim, "piera brake");
         t_run += DT;
     }
     let (x0, v0) = (pos2(sim)[0], sim.cars[0].car.telemetry().speed);
@@ -190,12 +190,12 @@ pub(super) fn cases(sim: &mut Sim, ck: &mut Checker, kind: crate::cars::CarKind)
             ..Default::default()
         };
         sim.tick(&raw);
-        hk.check(sim, "city brake");
+        hk.check(sim, "piera brake");
         t_stop += DT;
     }
     let dist = pos2(sim)[0] - x0;
     println!(
-        "  city car brake: 0-{:.0} km/h in {t_run:.1} s, stop in {dist:.1} m ({t_stop:.1} s), heading at rest {:.1} deg (straight ahead: 0)",
+        "  la Piera brake: 0-{:.0} km/h in {t_run:.1} s, stop in {dist:.1} m ({t_stop:.1} s), heading at rest {:.1} deg (straight ahead: 0)",
         v0 * 3.6,
         {
             let f = sim.cars[0].car.chassis_pose().rotation * Vector3::x();
@@ -204,7 +204,7 @@ pub(super) fn cases(sim: &mut Sim, ck: &mut Checker, kind: crate::cars::CarKind)
     );
     if t_run >= 30.0 || t_stop >= 10.0 || !(4.0..30.0).contains(&dist) {
         hk.fail(format!(
-            "city brake: 0-40 in {t_run:.1} s, stop {dist:.1} m in {t_stop:.1} s"
+            "piera brake: 0-40 in {t_run:.1} s, stop {dist:.1} m in {t_stop:.1} s"
         ));
     }
 
@@ -212,39 +212,39 @@ pub(super) fn cases(sim: &mut Sim, ck: &mut Checker, kind: crate::cars::CarKind)
     let st = drive_path(
         sim,
         &mut hk,
-        "city bump",
+        "piera bump",
         [-60.0, 48.2],
         0.0,
         &[[-12.0, 48.2], [-2.0, 48.2]],
         30.0 / 3.6,
         16.0,
     );
-    report("city car speed bump 30 km/h", &st, sim);
+    report("la Piera speed bump 30 km/h", &st, sim);
     if !st.reached || st.wheel_ground.iter().any(|&h| h < 0.05) {
-        hk.fail(format!("city bump: wheels did not all ride over ({:?})", st.wheel_ground));
+        hk.fail(format!("piera bump: wheels did not all ride over ({:?})", st.wheel_ground));
     }
     let st = drive_path(
         sim,
         &mut hk,
-        "city kerb",
+        "piera kerb",
         [88.0, 9.0],
         -std::f64::consts::FRAC_PI_2,
         &[[88.0, 18.0]],
         1.4,
         8.0,
     );
-    report("city car square 120 mm kerb at walking pace", &st, sim);
+    report("la Piera square 120 mm kerb at walking pace", &st, sim);
 
     sim.reset_to_start(0);
-    run_for(sim, &mut hk, "city reset", 3.0, |_| RawInput::default());
+    run_for(sim, &mut hk, "piera reset", 3.0, |_| RawInput::default());
     let p = pos2(sim);
     let s0 = sim.layout.spawn.0;
     if (p[0] - s0[0]).hypot(p[1] - s0[1]) > 0.1 || sim.cars[0].car.velocity().norm() > 0.05 {
-        hk.fail("city reset: car not settled at the start".into());
+        hk.fail("piera reset: car not settled at the start".into());
     }
     let secs = (sim.ticks - t0) as f64 * DT;
     println!(
-        "  city car totals: {:.1} s simulated in {:.2} s wall ({:.0}x real time), max speed {:.0} km/h, max lat {:.2} g, lowest frame node {:.3} m, max beam strain {:.1e}, NaN resets {}, physics faults {}",
+        "  la Piera totals: {:.1} s simulated in {:.2} s wall ({:.0}x real time), max speed {:.0} km/h, max lat {:.2} g, lowest frame node {:.3} m, max beam strain {:.1e}, NaN resets {}, physics faults {}",
         secs,
         wall.elapsed().as_secs_f64(),
         secs / wall.elapsed().as_secs_f64(),

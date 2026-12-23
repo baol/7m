@@ -65,11 +65,11 @@ struct Entry {
 fn cars() -> Vec<Entry> {
     vec![
         Entry { name: "roadster", params: CarParams::roadster(), lever: false, driven: [false, false, true, true] },
-        Entry { name: "hatchback 4x4, lever out", params: CarParams::hatchback_4x4(), lever: false, driven: [true, true, false, false] },
-        Entry { name: "hatchback 4x4, lever in", params: CarParams::hatchback_4x4(), lever: true, driven: [true; 4] },
-        Entry { name: "city car", params: CarParams::city_car(), lever: false, driven: [false, false, true, true] },
-        Entry { name: "cup hatchback, slicks", params: CarParams::cup_hatchback(), lever: false, driven: [true, true, false, false] },
-        Entry { name: "cup hatchback, road tyres", params: cup_on_road_tyres(), lever: false, driven: [true, true, false, false] },
+        Entry { name: "il Camoscio, lever out", params: CarParams::hatchback_4x4(), lever: false, driven: [true, true, false, false] },
+        Entry { name: "il Camoscio, lever in", params: CarParams::hatchback_4x4(), lever: true, driven: [true; 4] },
+        Entry { name: "la Piera", params: CarParams::city_car(), lever: false, driven: [false, false, true, true] },
+        Entry { name: "la Peperina, slicks", params: CarParams::cup_hatchback(), lever: false, driven: [true, true, false, false] },
+        Entry { name: "la Peperina, road tyres", params: cup_on_road_tyres(), lever: false, driven: [true, true, false, false] },
         Entry { name: "saloon", params: CarParams::saloon(), lever: false, driven: [false, false, true, true] },
         Entry { name: "bus", params: CarParams::bus(), lever: false, driven: [false, false, true, true] },
     ]
@@ -555,7 +555,7 @@ fn a_low_car_beaches_on_its_floor_in_deep_mud() {
     }
     let t = *car.telemetry();
     println!(
-        "city car in deep mud: at rest sinkage {:.0?} mm, floor carries {:.0} N ({:.0} % of the weight); after 5 s full throttle sinkage {:.0?} mm, floor {:.0} N, moved {:.2} m",
+        "la Piera in deep mud: at rest sinkage {:.0?} mm, floor carries {:.0} N ({:.0} % of the weight); after 5 s full throttle sinkage {:.0?} mm, floor {:.0} N, moved {:.2} m",
         rest.wheels.map(|w| w.sinkage * 1e3),
         rest.underbody_force,
         rest.underbody_force / weight * 100.0,

@@ -16,7 +16,7 @@ mod selftest;
 pub static DEF: CarDef = CarDef {
     kind: CarKind::CityCar,
     key: "city-car",
-    label: "city car",
+    label: "la Piera",
     params: CarParams::city_car,
     engines: &[("0.5", "499.5 cc twin / 18 CV")],
     engine: |code| (code == "0.5").then(m7_physics::cars::city_car::engine),
@@ -108,7 +108,7 @@ pub static DEF: CarDef = CarDef {
                 name: "--no-shift-assist",
                 choice: 1,
                 help: FlagHelp {
-                    about: "The city car's gearbox by hand this run: the lever does only what you do, you\n\
+                    about: "La Piera's gearbox by hand this run: the lever does only what you do, you\n\
                             match the revs (docs/manual.md).",
                     default: "the shift assist as last left in the drawer",
                     example: "--car city-car --no-shift-assist",
@@ -147,7 +147,7 @@ pub static DEF: CarDef = CarDef {
                 parse: |a| paint_by_name(&a.replace('-', "_")),
                 names: |_| options::palette_names(crate::vehicles::CLASSIC_COLOURS),
                 help: FlagHelp {
-                    about: "The city car's paint this run.",
+                    about: "La Piera's paint this run.",
                     default: "the paint last chosen in the drawer",
                     example: "--car city-car --paint ivory",
                 },
@@ -182,7 +182,7 @@ pub static DEF: CarDef = CarDef {
                 parse: |a| sunroof_by_name(a).map(usize::from),
                 names: |_| vec!["open".into(), "closed".into()],
                 help: FlagHelp {
-                    about: "The city car's fabric roof this run.",
+                    about: "La Piera's fabric roof this run.",
                     default: "as it was last left",
                     example: "--car city-car --sunroof open",
                 },

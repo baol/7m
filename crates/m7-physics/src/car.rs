@@ -3008,16 +3008,16 @@ mod tests {
     #[test]
     fn driveline_reaction_torques_close() {
         let cases: [(&str, CarParams, bool); 4] = [
-            ("hatchback lever out", CarParams::hatchback_4x4(), false),
-            ("hatchback lever in", CarParams::hatchback_4x4(), true),
-            ("roadster", CarParams::roadster(), false),
+            ("il Camoscio, lever out", CarParams::hatchback_4x4(), false),
+            ("il Camoscio, lever in", CarParams::hatchback_4x4(), true),
+            ("la Scheggia", CarParams::roadster(), false),
             // Transaxle on the body, engine behind the axle, crank along +X.
-            ("city car", CarParams::city_car(), false),
+            ("la Piera", CarParams::city_car(), false),
         ];
         for (name, p, lever) in cases {
             let mut car = Car::new(p);
             car.set_transfer(lever);
-            if name.starts_with("hatchback") {
+            if name.starts_with("il Camoscio") {
                 assert!(matches!(car.model.finals[1], Some(FinalInst { reaction: Reaction::Axle(_), .. })));
             }
             let c = Controls { throttle: 0.7, steer: 0.4, ..Default::default() };

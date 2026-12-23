@@ -24,7 +24,7 @@ mod selftest;
 pub static DEF: CarDef = CarDef {
     kind: CarKind::Bus,
     key: "bus",
-    label: "bus",
+    label: "il Bus",
     params: CarParams::bus,
     engines: &[("1.5", "1.5 flat four / 44 PS")],
     engine: |code| (code == "1.5").then(bu::engine),

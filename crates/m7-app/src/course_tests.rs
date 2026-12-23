@@ -18,10 +18,10 @@ use m7_physics::nalgebra::{Point3, Vector3};
 
 const CARS: [(&str, CarKind, bool); 7] = [
     ("roadster", CarKind::Roadster, false),
-    ("hatchback 4x4, lever out", CarKind::Hatchback4x4, false),
-    ("hatchback 4x4, lever in", CarKind::Hatchback4x4, true),
-    ("city car", CarKind::CityCar, false),
-    ("cup hatchback", CarKind::CupHatchback, false),
+    ("il Camoscio, lever out", CarKind::Hatchback4x4, false),
+    ("il Camoscio, lever in", CarKind::Hatchback4x4, true),
+    ("la Piera", CarKind::CityCar, false),
+    ("la Peperina", CarKind::CupHatchback, false),
     ("saloon", CarKind::Saloon, false),
     ("bus", CarKind::Bus, false),
 ];
@@ -287,7 +287,7 @@ fn wet_pad_grip_against_its_source() {
     );
     for (name, kind) in [
         ("roadster", CarKind::Roadster),
-        ("city car", CarKind::CityCar),
+        ("la Piera", CarKind::CityCar),
     ] {
         let (dry, wet) = (braking(kind, false), braking(kind, true));
         let ratio = wet / dry;
@@ -952,7 +952,7 @@ fn a_car_stuck_in_the_bog_gets_out_with_r() {
     }
     assert!(
         stuck_in_bog > 0,
-        "neither the roadster nor the saloon stuck in the bog"
+        "neither la Scheggia nor la Paciosa stuck in the bog"
     );
 }
 
@@ -1451,7 +1451,7 @@ fn windrows_are_crossed_and_climbed() {
     // the windrow, slides across the track and stops astride the one on the other side
     // (6.5 m beyond the way's line). R brings it back. Every other car gets out at both
     // angles and climbs back.
-    assert_eq!(fails, [("cup hatchback, slicks", "stuck going out")]);
+    assert_eq!(fails, [("la Peperina, slicks", "stuck going out")]);
 }
 
 /// A car left on a windrow lengthwise, astride its crest (the floor on it): the driver
@@ -1532,8 +1532,8 @@ fn off_a_windrow(kind: CarKind, lever: bool, road: bool) -> Option<f64> {
 /// slicks and the saloon. The 4x4 and the city car got off both. The owner's call on the
 /// lap before: it stands, R brings them back.
 const BEACHED_ASTRIDE: [&str; 4] = [
-    "cup hatchback, slicks",
-    "cup hatchback, road tyres",
+    "la Peperina, slicks",
+    "la Peperina, road tyres",
     "saloon",
     "bus",
 ];
