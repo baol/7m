@@ -1584,6 +1584,7 @@ mod tests {
     #[test]
     fn a_plain_gamepad_gives_what_its_map_says_and_nothing_else() {
         use super::{PadIn, PAD_MAP};
+        use crate::controls::{Function, Seat};
         use bevy::ecs::system::RunSystemOnce;
         use bevy::prelude::*;
         let asked = |set: &dyn Fn(&mut Gamepad)| {
@@ -1599,10 +1600,18 @@ mod tests {
         };
         for (i, f) in PAD_MAP {
             let a = match i {
-                PadIn::Stick(x) => asked(&|p| p.analog_mut().set(x, 1.0)),
-                PadIn::Trigger(b) => asked(&|p| p.analog_mut().set(b, 1.0)),
+                PadIn::Stick(x) => asked(&|p| {
+                    p.analog_mut().set(x, 1.0);
+                }),
+                PadIn::Trigger(b) => asked(&|p| {
+                    p.analog_mut().set(b, 1.0);
+                }),
                 PadIn::Button(b) => asked(&|p| p.digital_mut().press(b)),
-                PadIn::Push(x, up) => asked(&|p| p.analog_mut().set(x, if up { 1.0 } else { -1.0 })),
+                PadIn::Push(x, up) => {
+                    asked(&|p| {
+                        p.analog_mut().set(x, if up { 1.0 } else { -1.0 });
+                    })
+                }
             };
             let got = match f {
                 Function::Steer => a.raw.steer > 0.0,
@@ -1624,7 +1633,9 @@ mod tests {
         }
         for x in GamepadAxis::all() {
             if !mapped(crate::wheel::Source::Axis(x)) {
-                let a = asked(&|p| p.analog_mut().set(x, 1.0));
+                let a = asked(&|p| {
+                    p.analog_mut().set(x, 1.0);
+                });
                 assert!(a.held.is_empty() && a.pressed.is_empty() && !moved(&a), "{x:?}");
             }
         }
