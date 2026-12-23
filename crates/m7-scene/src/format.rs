@@ -1971,4 +1971,44 @@ mod tests {
         let e = Scene::from_bytes(&stamp(VERSION + 1)).unwrap_err();
         assert!(e.contains("bake it again"), "{e}");
     }
+
+    /// A node field read at a located point (`Patch::locate`, then `sample_at`) is what
+    /// reading it at (x, z) in one go was, to the bit: inside, on the border and outside
+    /// the rectangle, at negative coordinates.
+    #[test]
+    fn a_located_reading_is_the_reading() {
+        let (nx, nz) = (7usize, 5usize);
+        let mut x = 0x10CA7Eu64;
+        let mut next = || {
+            x = x.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            (x >> 11) as f64 / (1u64 << 53) as f64
+        };
+        let field: Vec<f32> = (0..nx * nz).map(|_| (next() * 40.0 - 20.0) as f32).collect();
+        let p = Patch { x0: -13.25, z0: 4.5, cell: 0.5, nx, nz, h: field.clone(), sdf: field.clone(), blend: 1.0, kerb: vec![] };
+        // (the reading as it was before the point was located apart)
+        let whole = |v: &[f32], x: f64, z: f64| {
+            let fx = ((x - p.x0) / p.cell).clamp(0.0, (p.nx - 1) as f64);
+            let fz = ((z - p.z0) / p.cell).clamp(0.0, (p.nz - 1) as f64);
+            let i = (fx as usize).min(p.nx - 2);
+            let k = (fz as usize).min(p.nz - 2);
+            let (u, w) = (fx - i as f64, fz - k as f64);
+            let r0 = k * p.nx + i;
+            let r1 = r0 + p.nx;
+            let (a, b, c, d) = (v[r0] as f64, v[r0 + 1] as f64, v[r1] as f64, v[r1 + 1] as f64);
+            let top = a + (b - a) * u;
+            let bot = c + (d - c) * u;
+            top + (bot - top) * w
+        };
+        for k in 0..20_000 {
+            let (mut px, mut pz) = (p.x0 - 1.0 + next() * 5.0, p.z0 - 1.0 + next() * 4.0);
+            if k % 5 == 0 {
+                // (on the nodes and the border)
+                (px, pz) = (p.x0 + (next() * 7.0).floor() * p.cell, p.z0 + (next() * 5.0).floor() * p.cell);
+            }
+            let at = p.locate(px, pz);
+            assert!(at.0 <= nx - 2 && at.1 <= nz - 2 && (0.0..=1.0).contains(&at.2) && (0.0..=1.0).contains(&at.3), "{at:?}");
+            assert_eq!(p.sample_at(&p.h, at).to_bits(), whole(&p.h, px, pz).to_bits(), "at ({px}, {pz})");
+            assert_eq!(p.sample(&p.h, px, pz).to_bits(), whole(&p.h, px, pz).to_bits(), "at ({px}, {pz})");
+        }
+    }
 }

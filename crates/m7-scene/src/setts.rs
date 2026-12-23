@@ -233,12 +233,20 @@ pub fn felt(d: f64, s: f64) -> f64 {
 }
 
 /// `felt` at a place given in the tile's samples (metres times `FELT_PER_M`). (The tyres
-/// read this some 1,600 times a physics step: no division and no call in it.)
+/// read this some 1,600 times a physics step: no division and no library call in it.
+/// The whole part is taken by conversion, one less below a negative: `floor` is a
+/// library call where the processor's own rounding is not assumed, as on an x86-64 build
+/// for any processor.)
 #[inline]
 pub fn felt_samples(a: f64, b: f64) -> f64 {
     let t = felt_tile();
-    let (af, bf) = (a.floor(), b.floor());
-    let (i, j) = ((af as i64).rem_euclid(FELT_N as i64) as usize, (bf as i64).rem_euclid(FELT_N as i64) as usize);
+    let whole = |v: f64| {
+        let w = v as i64;
+        w - (w as f64 > v) as i64
+    };
+    let (ai, bi) = (whole(a), whole(b));
+    let (af, bf) = (ai as f64, bi as f64);
+    let (i, j) = (ai.rem_euclid(FELT_N as i64) as usize, bi.rem_euclid(FELT_N as i64) as usize);
     let (fa, fb) = (a - af, b - bf);
     let (i1, j1) = (if i + 1 == FELT_N { 0 } else { i + 1 }, if j + 1 == FELT_N { 0 } else { j + 1 });
     let p = |i: usize, j: usize| t[j * FELT_N + i] as f64;
@@ -409,6 +417,36 @@ mod tests {
         }
         println!("felt against the plain average: within {:.3} mm", worst * 1e3);
         assert!(worst < 0.000_25, "{worst}");
+    }
+
+    /// The whole part by conversion gives `felt_samples` what `floor` gave, to the bit,
+    /// either side of zero and on whole numbers.
+    #[test]
+    fn felt_samples_whole_part_is_the_floor() {
+        let by_floor = |a: f64, b: f64| {
+            let t = felt_tile();
+            let (af, bf) = (a.floor(), b.floor());
+            let (i, j) = ((af as i64).rem_euclid(FELT_N as i64) as usize, (bf as i64).rem_euclid(FELT_N as i64) as usize);
+            let (fa, fb) = (a - af, b - bf);
+            let (i1, j1) = (if i + 1 == FELT_N { 0 } else { i + 1 }, if j + 1 == FELT_N { 0 } else { j + 1 });
+            let p = |i: usize, j: usize| t[j * FELT_N + i] as f64;
+            (p(i, j) * (1.0 - fa) + p(i1, j) * fa) * (1.0 - fb) + (p(i, j1) * (1.0 - fa) + p(i1, j1) * fa) * fb
+        };
+        let mut x = 0x5E77u64;
+        let mut next = || {
+            x = x.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            (x >> 11) as f64 / (1u64 << 53) as f64
+        };
+        for k in 0..200_000 {
+            let (mut a, mut b) = ((next() - 0.5) * 4.0e5, (next() - 0.5) * 4.0e5);
+            if k % 7 == 0 {
+                (a, b) = (a.round(), b.trunc());
+            }
+            assert_eq!(felt_samples(a, b).to_bits(), by_floor(a, b).to_bits(), "at ({a}, {b})");
+        }
+        for (a, b) in [(0.0, 0.0), (-0.0, 0.0), (-1.0, -768.0), (767.999, -0.001), (-1e-12, 1e-12)] {
+            assert_eq!(felt_samples(a, b), by_floor(a, b), "at ({a}, {b})");
+        }
     }
 
     #[test]

@@ -916,18 +916,22 @@ struct PatchRt {
 /// A point's place on a street's setts over one cell of a patch's raster, as the tyres
 /// read it in the patch's core (`SceneTerrain::cell_felt`).
 struct PlaceCell {
-    /// `PLACE_UNKNOWN`, `PLACE_EXACT` or `PLACE_FITTED`.
+    /// `PLACE_UNKNOWN`, `PLACE_EXACT`, `PLACE_FITTED` or `PLACE_WALKED`.
     state: AtomicU8,
     /// The place at the cell's corners, its edges' middles and its middle (3 by 3, x then
     /// z), across then along, in the felt tile's samples (`setts::FELT_PER_M`) less whole
     /// tiles: `f32` bits. The place inside is the second-degree surface through them (a
     /// street bends within a cell: the plane through its corners is up to 3 mm off).
+    /// On a `PLACE_WALKED` cell the first entry is the number of the street's section
+    /// under the cell's middle instead, and the rest is unused.
     at: [AtomicU32; 18],
 }
 const PLACE_UNKNOWN: u8 = 0;
 /// The street is located at every point (the street's edge or end in the cell, a kink).
 const PLACE_EXACT: u8 = 1;
-/// The surface through the nine places is within `PLACE_TOL` of the street's own.
+/// The whole cell lies in one of the street's sections (its corners do, and a section's
+/// lines are straight), where the place is smooth, and the surface through the nine
+/// places is within `PLACE_TOL` of the street's own at the eight points between.
 const PLACE_FITTED: u8 = 2;
 /// The street's own place, worked out from its section alone (`SceneTerrain::walk_place`,
 /// from the section in `PlaceCell::at[0]`): a cell one of the street's sections' lines
@@ -935,10 +939,15 @@ const PLACE_FITTED: u8 = 2;
 const PLACE_WALKED: u8 = 3;
 /// A cell's place is taken from the surface through its nine places where that lies
 /// within this of the street's own, across and along, at eight points between them [m].
-/// The setts' felt surface slopes less than 0.3 each way (`setts::tests`, the steepest
-/// 5 mm step), so the height stays within 0.06 mm of the located one.
+/// A choice: 0.1 mm of place is 0.06 mm of height where the setts' felt surface is
+/// steepest (less than 0.3 each way and both at once, `setts::tests`, the steepest 5 mm
+/// step), a hundredth of the relief. Between the checked points the surface may be
+/// further off; `place_cell_tests` compares every such cell of the scene's junctions on
+/// a grid of 9 by 9, corners and edges included, and holds the height to 0.06 mm.
 const PLACE_TOL: f64 = 1e-4;
 /// Such a cell lies this far inside the street's formation at each of those points [m].
+/// Assumed: a margin of a centimetre, far over the rounding of a location, so that no
+/// point of the cell falls on the formation's edge, where the street's place ends.
 const PLACE_INSIDE: f64 = 0.01;
 /// The second-degree weights of the places at 0, 1/2 and 1 for a point at `u` between.
 #[inline]
@@ -3721,7 +3730,8 @@ impl SceneTerrain {
 
     /// The setts a tyre meets at (x, z) of patch `pi`: how much of them (1 in full; less
     /// within a raster cell of other paving, eased, so the tyres meet no lip where setts
-    /// and asphalt meet in a junction) and the point's place on them. With no hits in hand
+    /// and asphalt meet in a junction) and the height felt of them at the point's place
+    /// (`setts::felt`). With no hits in hand
     /// (the patch's core, a tyre's contact rays) the cell's street is located alone where
     /// the cell's corners and middle all lie on that street's setts; any other cell, and a
     /// point its cell's street does not hold, is `patch_lay`. (That differs from `patch_lay`
@@ -3761,9 +3771,10 @@ impl SceneTerrain {
     }
 
     /// The setts of street `road` felt at (fx, fz) of cell (ix, iz) of patch `pi`'s raster,
-    /// from the cell's own places (`PlaceCell`) where the surface through them is the
-    /// street's own place within `PLACE_TOL`; None where the street is to be located at
-    /// each point. The places are worked out the first time the cell is asked for, the
+    /// from the cell's own places (`PlaceCell`) where the cell lies in one of the street's
+    /// sections and the surface through them is the street's own place within `PLACE_TOL`
+    /// (`PLACE_FITTED`), from the section alone where a section's line crosses the cell
+    /// (`PLACE_WALKED`); None where the street is to be located at each point. The places are worked out the first time the cell is asked for, the
     /// same values whoever writes them.
     #[inline]
     fn cell_felt(&self, pi: usize, ix: usize, iz: usize, fx: f64, fz: f64, road: usize) -> Option<f64> {
@@ -3803,25 +3814,28 @@ impl SceneTerrain {
         let own = |u: f64, v: f64| {
             let (x, z) = (p.x0 + (ix as f64 + u) * p.cell, p.z0 + (iz as f64 + v) * p.cell);
             let h = self.cell(x, z).and_then(|ci| self.locate_in(ci, road, x, z))?;
-            (h.beyond == 0.0 && h.lat.surf == surf::STONE && h.lat.formation(h.d) - h.d.abs() >= PLACE_INSIDE).then(|| Self::place_of(&h))
+            (h.beyond == 0.0 && h.lat.surf == surf::STONE && h.lat.formation(h.d) - h.d.abs() >= PLACE_INSIDE).then(|| (Self::place_of(&h), h.seg))
         };
         let points = [(0.25, 0.25), (0.75, 0.25), (0.25, 0.75), (0.75, 0.75), (0.25, 0.5), (0.75, 0.5), (0.5, 0.25), (0.5, 0.75)];
         let state = (|| {
             let mut k = [[0.0f64; 2]; 9];
+            let mut segs = [0usize; 17];
             for (i, at) in k.iter_mut().enumerate() {
-                *at = own((i % 3) as f64 * 0.5, (i / 3) as f64 * 0.5)?;
+                (*at, segs[i]) = own((i % 3) as f64 * 0.5, (i / 3) as f64 * 0.5)?;
             }
+            // (a cell a section's line crosses has a kink in its place, which the checked
+            // points may miss near a corner: only a cell in one section is fitted)
             let mut within = true;
             let mut between = [[0.0f64; 2]; 8];
-            for (at, (u, v)) in between.iter_mut().zip(points) {
-                *at = own(u, v)?;
+            for (n, (at, (u, v))) in between.iter_mut().zip(points).enumerate() {
+                (*at, segs[9 + n]) = own(u, v)?;
                 let (a, b) = (fit3(u), fit3(v));
                 for j in 0..2 {
                     let row = |r: usize| k[r][j] * a[0] + k[r + 1][j] * a[1] + k[r + 2][j] * a[2];
                     within &= (row(0) * b[0] + row(3) * b[1] + row(6) * b[2] - at[j]).abs() <= PLACE_TOL;
                 }
             }
-            if within {
+            if within && segs.iter().all(|&g| g == segs[0]) {
                 // In the tile's samples, less the whole tiles under the first corner (`f32`
                 // keeps 0.5 um there).
                 for (i, a) in c.at.iter().enumerate() {
@@ -3834,8 +3848,7 @@ impl SceneTerrain {
             // The section under the cell's middle, where the walk from it gives the very
             // place the street's location does at all 17 points.
             let xz = |u: f64, v: f64| [p.x0 + (ix as f64 + u) * p.cell, p.z0 + (iz as f64 + v) * p.cell];
-            let mid = xz(0.5, 0.5);
-            let seg = self.cell(mid[0], mid[1]).and_then(|ci| self.locate_in(ci, road, mid[0], mid[1]))?.seg;
+            let seg = segs[4];
             let nine = (0..9).map(|i| ((i % 3) as f64 * 0.5, (i / 3) as f64 * 0.5));
             let same = nine.chain(points).zip(k.iter().chain(&between)).all(|((u, v), at)| self.walk_place(road, seg, xz(u, v)) == Some(*at));
             same.then(|| {
@@ -4210,4 +4223,102 @@ impl Terrain for SceneTerrain {
 
     // `flat_region` stays `None`: nothing on a real road is exactly flat (gradient,
     // crossfall), so the tyre always uses the enveloping contact.
+}
+
+#[cfg(test)]
+mod place_cell_tests {
+    use super::*;
+
+    /// Every raster cell of the scene's junctions that takes a street's place from its
+    /// own nine places (`PLACE_FITTED`) gives the height of the setts the located street
+    /// does, within the stated 0.06 mm, on a grid of 9 by 9 over the cell with its
+    /// corners and edges; so does a cell read from its section (`PLACE_WALKED`, the very
+    /// place at the 17 points it was made from). Also what the cells' places take: the largest patch's memory and the time of
+    /// the first reading there, which allocates them (inside a physics step).
+    #[test]
+    fn cells_hold_the_streets_place() {
+        let dir = std::env::var_os("M7_SCENES")
+            .filter(|v| !v.is_empty())
+            .map_or_else(|| std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets/scenes"), std::path::PathBuf::from);
+        let path = dir.join("tusa-cefalu.m7scene");
+        let Ok(bytes) = std::fs::read(&path) else {
+            eprintln!("*** SKIPPED: {} not found, nothing checked ***", path.display());
+            return;
+        };
+        let t = SceneTerrain::new(&crate::format::Scene::from_bytes(&bytes).expect("read scene"));
+        let (mut n, mut worst, mut worst_place) = ([0usize; 3], 0.0f64, 0.0f64);
+        let (mut worst_walked, mut unsettled) = (0.0f64, 0usize);
+        let (mut largest, mut first) = (0usize, std::time::Duration::ZERO);
+        for (pi, pr) in t.patches.iter().enumerate() {
+            if !pr.stone {
+                continue;
+            }
+            let p = &pr.p;
+            for iz in 0..p.nz - 1 {
+                for ix in 0..p.nx - 1 {
+                    let code = t.lay_cell(pi, ix, iz);
+                    if code & 15 != 15 || code >> 4 < LAY_ROAD {
+                        continue;
+                    }
+                    let road = ((code >> 4) - LAY_ROAD) as usize;
+                    let cells = (p.nx - 1) * (p.nz - 1);
+                    let started = std::time::Instant::now();
+                    let made = pr.place.get().is_none();
+                    t.cell_felt(pi, ix, iz, 0.5, 0.5, road);
+                    if made && cells > largest {
+                        (largest, first) = (cells, started.elapsed());
+                    }
+                    let state = pr.place.get().unwrap()[iz * (p.nx - 1) + ix].state.load(Ordering::Acquire);
+                    n[(state - PLACE_EXACT) as usize] += 1;
+                    if state == PLACE_EXACT {
+                        continue;
+                    }
+                    for k in 0..81 {
+                        let (fx, fz) = ((k % 9) as f64 / 8.0, (k / 9) as f64 / 8.0);
+                        let (x, z) = (p.x0 + (ix as f64 + fx) * p.cell, p.z0 + (iz as f64 + fz) * p.cell);
+                        let h = t.cell(x, z).and_then(|c| t.locate_in(c, road, x, z)).expect("the street under its cell");
+                        let at = SceneTerrain::place_of(&h);
+                        let own = crate::setts::felt(at[0], at[1]);
+                        // (a walk that does not settle hands the point to the location)
+                        let Some(felt) = t.cell_felt(pi, ix, iz, fx, fz, road) else {
+                            assert!(state == PLACE_WALKED);
+                            unsettled += 1;
+                            continue;
+                        };
+                        assert!((felt - own).abs() <= 6e-5, "cell ({ix}, {iz}) of patch {pi}, state {state}, at ({fx}, {fz}): {:.4} mm off", (felt - own).abs() * 1e3);
+                        if state == PLACE_WALKED {
+                            worst_walked = worst_walked.max((felt - own).abs());
+                            continue;
+                        }
+                        worst = worst.max((felt - own).abs());
+                        // (the place itself, from the fitted surface as `cell_felt` reads it)
+                        let c = &pr.place.get().unwrap()[iz * (p.nx - 1) + ix];
+                        let (a, b) = (fit3(fx), fit3(fz));
+                        for j in 0..2 {
+                            let v = |i: usize| f32::from_bits(c.at[j * 9 + i].load(Ordering::Relaxed)) as f64;
+                            let row = |r: usize| v(r) * a[0] + v(r + 1) * a[1] + v(r + 2) * a[2];
+                            let fit = (row(0) * b[0] + row(3) * b[1] + row(6) * b[2]) / crate::setts::FELT_PER_M;
+                            let tile = crate::setts::TILE[j];
+                            let off = (fit - at[j]).rem_euclid(tile);
+                            worst_place = worst_place.max(off.min(tile - off));
+                        }
+                    }
+                }
+            }
+        }
+        println!(
+            "{} fitted, {} walked, {} located cells; fitted cells within {:.4} mm of height and {:.3} mm of place, walked within {:.4} mm ({} points handed on); the largest patch's places: {} cells, {} kB, first reading {:.2} ms",
+            n[1],
+            n[2],
+            n[0],
+            worst * 1e3,
+            worst_place * 1e3,
+            worst_walked * 1e3,
+            unsettled,
+            largest,
+            largest * std::mem::size_of::<PlaceCell>() / 1000,
+            first.as_secs_f64() * 1e3
+        );
+        assert!(n[1] + n[2] > 20 * n[0] && n[1] + n[2] > 500, "{n:?}");
+    }
 }

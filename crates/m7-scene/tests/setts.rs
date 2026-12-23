@@ -176,14 +176,22 @@ fn sett_place_same_on_the_piece_and_the_whole() {
             let (ra, rb) = (relief(t), relief(&tt));
             assert!((ra - rb).abs() < 1e-4, "at {p:?} (kind {kind}): relief {:.3} mm in the whole, {:.3} mm in the piece", ra * 1e3, rb * 1e3);
             worst = worst.max((ra - rb).abs());
-            cores += (kind == 1) as usize;
+            // (a junction's core, in the whole and in the piece: where the tyres read the
+            // raster cell's own place)
+            let core = |t: &SceneTerrain| {
+                t.patch_sdf(p[0], p[1]).is_some_and(|(pi, _)| {
+                    let q = t.patches().nth(pi).unwrap();
+                    q.inset(p[0], p[1]) >= q.blend
+                })
+            };
+            cores += (kind == 1 && core(t) && core(&tt)) as usize;
         }
         if seen >= 400 && pieces >= 3 {
             break;
         }
     }
-    println!("{seen} stone points compared in {pieces} pieces ({cores} in junctions): the relief within {:.4} mm", worst * 1e3);
-    assert!(seen >= 200 && cores >= 50, "{seen} points, {cores} in junctions");
+    println!("{seen} stone points compared in {pieces} pieces ({cores} in junctions' cores): the relief within {:.4} mm", worst * 1e3);
+    assert!(seen >= 200 && cores >= 50, "{seen} points, {cores} in junctions' cores");
 }
 
 /// Review focus 1: past a street's end its fans go straight on, with stones of the stated
@@ -303,11 +311,8 @@ fn stone_height_is_the_fans() {
     println!("{seen:?} points (street, junction, square): within {:.4} mm; setts from {:.2} to {:.2} mm", worst * 1e3, spread[0] * 1e3, spread[1] * 1e3);
     assert!(seen[0] > 50 && seen[1] > 500 && seen[2] > 500, "{seen:?}");
     assert!(spread[1] - spread[0] > 0.004);
-    // (in a junction's core the place is the raster cell's own, held to the street's by
-    // the bound above; nearly all cells have one, the rest locate the street at each point)
-    let [fitted, located] = t.sett_cells();
-    println!("{fitted} junction cells read from their own places or section, {located} by locating the street");
-    assert!(fitted > 20 * located && fitted > 500, "{fitted} fitted, {located} located");
+    // (in a junction's core the place is the raster cell's own; `terrain::place_cell_tests`
+    // holds every such cell of the scene to the street's place and counts them)
 }
 
 /// A stone street's long waves are ISO 8608 class C (`STONE_GD0`), and the rows of stones
