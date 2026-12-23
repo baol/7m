@@ -2403,13 +2403,15 @@ mod tests {
             let (mut wrong, mut seen, mut looked) = (Vec::new(), BTreeMap::new(), 0);
             // (along the street through the patch and beyond it both ways, on lines across its
             // whole width, 10 cm inside its edges, off the painted ones)
-            // (and, on the wider paving, two lines beside the street, well inside the patch)
-            let beside: &[f64] = if wide { &[-5.1, 4.6] } else { &[] };
+            // (and, on the wider paving, two lines beside the street, well inside the patch:
+            // past its formation, which ends 5 m from its centre line, the asphalt's 3.5 m
+            // and its kerbed pavement's 1.5 m)
+            let beside: &[f64] = if wide { &[-5.1, 5.5] } else { &[] };
             for k in 0..500 {
                 for &d in [-3.4, -2.3, -1.1, 0.6, 1.7, 3.4].iter().chain(beside) {
                     let u = -25.0 + 0.1 * k as f64 + 0.03;
                     let p = [qa[0] + u * dir[0] - d * dir[1], qa[1] + u * dir[1] + d * dir[0]];
-                    let off = d.abs() > 3.5;
+                    let off = d.abs() > 5.0;
                     if off && !(p[0] > x0 + 2.0 && p[0] < x0 + 22.0 && p[1] > z0 + 2.0 && p[1] < z0 + 22.0) {
                         continue;
                     }
