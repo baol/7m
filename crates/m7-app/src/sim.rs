@@ -519,16 +519,20 @@ impl Sim {
     /// it faces: "km 12.3 | 8.6 km to Cefalù | next Finale 1.2 km". The far end is the
     /// last town (else any place) along the route that way.
     pub fn route_readout(&self, i: usize) -> Option<String> {
-        let roads = self.roads()?;
         let car = &self.cars[i].car;
         let cg = car.cg_position();
-        let (route, s, route_yaw) = roads.along_route(cg.x, cg.z)?;
         let f = car.chassis_pose().rotation * m7_physics::nalgebra::Vector3::x();
-        let yaw = (-f.z).atan2(f.x);
+        self.route_readout_at([cg.x, cg.z], (-f.z).atan2(f.x))
+    }
+
+    /// `route_readout` for a car at `at` (x, z) facing `yaw` (a replayed one).
+    pub fn route_readout_at(&self, at: [f64; 2], yaw: f64) -> Option<String> {
+        let roads = self.roads()?;
+        let (route, s, route_yaw) = roads.along_route(at[0], at[1])?;
         let dir = if (yaw - route_yaw).cos() >= 0.0 { 1.0 } else { -1.0 };
         let mut out = format!("km {:.1}", s / 1000.0);
         // Off the route on a named street of a village: its name first.
-        if let Some(on) = roads.street_at(cg.x, cg.z, AROUND, Which::Any) {
+        if let Some(on) = roads.street_at(at[0], at[1], AROUND, Which::Any) {
             let r = on.road();
             if r.kind == m7_scene::format::RoadKind::Street
                 && on.d.abs() < 8.0
@@ -624,6 +628,18 @@ impl Sim {
             })
             .unwrap_or(f64::INFINITY);
         self.teleport_level(i, p, yaw, level);
+    }
+
+    /// Where the world scene's ground is needed for player 1's car: the place it waits to
+    /// be put at, else where it is.
+    pub fn ground_place(&self) -> [f64; 2] {
+        match &self.world_place {
+            Some((_, goal, _)) => goal.point(),
+            None => {
+                let p = self.cars[0].car.cg_position();
+                [p.x, p.z]
+            }
+        }
     }
 
     /// `teleport` onto the terrain level nearest `level` (world Y).
@@ -958,13 +974,7 @@ impl Sim {
                 Some((goal, waited)) if *waited <= self.world_give_up => goal.reach(),
                 _ => crate::world_store::HOLD_REACH,
             };
-            let mut p = match &target {
-                Some((goal, _)) => goal.point(),
-                None => {
-                    let p = self.cars[0].car.cg_position();
-                    [p.x, p.z]
-                }
-            };
+            let mut p = self.ground_place();
             w.pump(p, &mut self.layout);
             let mut ready = w.ready_within(p, reach);
             if let (true, Some((goal, waited))) = (ready, target) {

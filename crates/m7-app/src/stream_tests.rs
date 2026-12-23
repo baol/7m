@@ -4255,3 +4255,129 @@ fn stone_to_asphalt_at_the_same_place() {
     }
     assert!(seen >= 1, "no road turns from stone to asphalt between junctions");
 }
+
+/// A recording with a reset in it that took the car far away (back to the start of the
+/// coast road from Cefalù's end), replayed: the ground is there round the car shown, on
+/// either side of the reset, back and forth.
+#[test]
+fn a_replay_across_a_far_reset_has_its_ground() {
+    use crate::telemetry::{drive, Act, Rewind};
+    use bevy::ecs::system::RunSystemOnce;
+    let mut sim = crate::sim::Sim::new();
+    if let Err(e) = sim.set_scene(crate::scene::SceneId::TusaCefalu) {
+        eprintln!("*** SKIPPED a_replay_across_a_far_reset_has_its_ground: {e} ***");
+        return;
+    }
+    let (start, _) = sim.layout.spawn;
+    let far = {
+        let places = crate::scene::place_names(crate::scene::SceneId::TusaCefalu).unwrap();
+        // (the place farthest from the start)
+        let mut best = (0.0, String::new());
+        for p in places {
+            if sim.place(0, &p).is_ok() {
+                let q = sim.cars[0].car.cg_position();
+                let d = (q.x - start[0]).hypot(q.z - start[1]);
+                if d > best.0 {
+                    best = (d, p);
+                }
+            }
+        }
+        best
+    };
+    assert!(far.0 > 5000.0, "{far:?}");
+    sim.place(0, &far.1).unwrap();
+    let mut w = drive::world(sim);
+    w.init_resource::<Streamer>();
+    w.init_resource::<Assets<Mesh>>();
+    w.init_resource::<Assets<StandardMaterial>>();
+    w.init_resource::<Assets<Image>>();
+    let raw = crate::controls::shaping::RawInput::default();
+    // Frames until the scene round the car shown is loaded; whether the chunk under it is.
+    let settle = |w: &mut World| {
+        let t0 = std::time::Instant::now();
+        loop {
+            drive::frame(w, &raw);
+            w.run_system_once(stream).unwrap();
+            if w.resource::<Streamer>().plan.settled() || t0.elapsed().as_secs() > 60 {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        let p = {
+            let v = w.resource::<Rewind>().shown().expect("a car shown").world;
+            [v[0], v[2]]
+        };
+        (p, w.resource::<Streamer>().plan.shown().contains(&key_of(p[0], p[1])))
+    };
+    let was = drive::go(&mut w, &raw, 30);
+    crate::input::back_to_start(&mut w.resource_mut::<crate::SimRes>().0);
+    let now = drive::go(&mut w, &raw, 30);
+    w.resource_mut::<crate::UiFlags>().paused = true;
+    let mut failed = Vec::new();
+    for (name, s) in [
+        ("after the reset", now.last().unwrap()),
+        ("before it", was.last().unwrap()),
+        ("after it again", now.first().unwrap()),
+        ("before it again", was.first().unwrap()),
+    ] {
+        // (the pause first: entering a replay puts the cursor at its end)
+        drive::frame(&mut w, &raw);
+        w.resource_mut::<Rewind>().apply(Act::Seek(s.t));
+        let (p, there) = settle(&mut w);
+        if (p[0] - s.world[0]).hypot(p[1] - s.world[2]) > 1e-9 || !there {
+            failed.push(format!("{name}: the car shown at {p:?}, the ground under it there: {there}"));
+        }
+    }
+    assert!(failed.is_empty(), "{:.0} m apart ({}):\n{}", far.0, far.1, failed.join("\n"));
+
+    // One drawn frame, its streaming with it.
+    let step = |w: &mut World| {
+        drive::frame(w, &raw);
+        w.run_system_once(stream).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    };
+    // Played across the reset: the play waits at the far side for its ground, then goes on.
+    {
+        let mut rw = w.resource_mut::<Rewind>();
+        rw.apply(Act::Seek(was.last().unwrap().t - 0.1));
+        rw.apply(Act::Toggle);
+        // (the frames here are run faster than their time: the wait has no end of its own)
+        rw.give_up = f64::INFINITY;
+    }
+    let started = std::time::Instant::now();
+    let late = || started.elapsed().as_secs() > 60;
+    let end = now.last().unwrap().t;
+    let (mut waited, mut blind) = (0, 0);
+    while !late() {
+        let (t, playing, missing) = {
+            let rw = w.resource::<Rewind>();
+            (rw.head.t, rw.head.playing, rw.ground_missing)
+        };
+        if !playing {
+            break;
+        }
+        step(&mut w);
+        let rw = w.resource::<Rewind>();
+        waited += rw.ground_missing as usize;
+        blind += (missing && rw.head.t != t) as usize;
+    }
+    assert_eq!(w.resource::<Rewind>().head.t, end, "played to the end");
+    assert!(waited > 0 && blind == 0, "{waited} frames waited, {blind} moved over no ground");
+
+    // Back to the live car from the far side: paused until its ground is there, no longer.
+    w.resource_mut::<Rewind>().apply(Act::Seek(was[0].t));
+    settle(&mut w);
+    let ticks = w.resource::<crate::SimRes>().0.ticks;
+    w.resource_mut::<crate::UiFlags>().paused = false;
+    let mut held = 0;
+    while w.resource::<Rewind>().active && !late() {
+        step(&mut w);
+        held += 1;
+    }
+    let (sim, rw) = (&w.resource::<crate::SimRes>().0, w.resource::<Rewind>());
+    let (p, _) = rw.place(sim);
+    assert!(held > 1 && !rw.active && !w.resource::<crate::UiFlags>().paused, "{held} frames");
+    assert!(w.resource::<Streamer>().there(p[0], p[2]));
+    // (The frame the resume was asked in ran before the wait began.)
+    assert!(sim.ticks - ticks <= 17, "{} ticks driven over no ground", sim.ticks - ticks);
+}

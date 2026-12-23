@@ -221,7 +221,8 @@ Points that hold the design together:
   views by area. The window's own parts stay single and take the first view where they need
   one: egui (drawer, telemetry panel, notes, help, run cards), the globe, the touch layer,
   the keys. One world is drawn for all: the render origin, the streaming, the sound and the
-  replay follow car 0.
+  replay follow car 0, as shown: in a replay the origin, the scene's chunks and the world's
+  bricks are kept round the replayed car (`telemetry::Rewind::place`).
 - **One descriptor per car.** The game asks a car's `CarDef` (`cars/mod.rs`), never which
   car it is; its command-line flags and `--help` come from the descriptor too. `AGENTS.md`
   ("Adding a car") lists the files a new car takes.
@@ -405,7 +406,7 @@ sequenceDiagram
     loop n ≈ dt / 1 ms (dt capped at 50 ms)
         P->>P: controllers (shaping) → contact forces → Car::step
     end
-    P->>O: rebase the render origin if the car is far from it
+    P->>O: rebase the render origin if the car shown is far from it
     O->>V: pose meshes, camera, HUD, drawer
     W-->>V: finished chunk meshes, a few per frame
     Note over W: on the web: built on the main thread, time-boxed

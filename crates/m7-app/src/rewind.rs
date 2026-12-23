@@ -450,10 +450,11 @@ impl Playhead {
     }
     /// Move to `t`, clamped to [t0, t1].
     pub fn seek(&mut self, t: f64, t0: f64, t1: f64) {
-        self.t = if t.is_finite() {
-            t.clamp(t0, t1.max(t0))
-        } else {
+        // (Home and End ask for the infinities: the recording's two ends)
+        self.t = if t.is_nan() {
             t1
+        } else {
+            t.clamp(t0, t1.max(t0))
         };
     }
     /// Play / pause; playing from the very end restarts at the start.
@@ -489,7 +490,12 @@ mod tests {
             let mut links = Vec::new();
             car.links(&mut links);
             println!("{}: {} links", kind.label(), links.len());
-            assert!(links.len() <= NLINK, "{}: {} links", kind.label(), links.len());
+            assert!(
+                links.len() <= NLINK,
+                "{}: {} links",
+                kind.label(),
+                links.len()
+            );
         }
     }
 
