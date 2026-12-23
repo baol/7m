@@ -59,7 +59,8 @@ fn stone_runs(t: &SceneTerrain) -> Vec<(usize, usize, usize)> {
 }
 
 /// Points felt as stone: on streets, in junctions and on squares paved in setts, with what
-/// each is (0 a street's own formation, 1 a junction piece of a street, 2 a square).
+/// each is (0 a street's own formation, 1 a junction's paving laid along a street, 2 a
+/// square).
 fn stone_points(scene: &Scene, t: &SceneTerrain, n: usize) -> Vec<([f64; 2], u8)> {
     let mut rng = Lcg(0x5E77_5);
     let runs = stone_runs(t);
@@ -87,7 +88,7 @@ fn stone_points(scene: &Scene, t: &SceneTerrain, n: usize) -> Vec<([f64; 2], u8)
         }
         let kind = match hit {
             Some(h) if h.lat.surf == surf::STONE && h.d.abs() <= h.lat.asphalt(h.d) && t.owner_road(p[0], p[1]) == Some(h.road) && t.patch_sdf(p[0], p[1]).is_none() => 0,
-            Some(h) if h.lat.surf == surf::STONE => 1,
+            _ if t.sett_lay(p[0], p[1], f64::INFINITY).is_some_and(|l| l.0.is_some()) => 1,
             _ => 2,
         };
         out.push((p, kind));
@@ -110,11 +111,20 @@ fn sett_place_is_the_streets_own_or_the_squares() {
                 assert_eq!(street, None);
                 assert_eq!(place, [p[0], -p[1]], "a square's fans run north, in the scene's metres");
             }
-            _ => {
+            0 => {
                 let h = t.surface(p[0], p[1]).1.unwrap();
                 assert_eq!(street, Some(h.road));
                 assert_eq!(place, [h.d, h.s], "a street's setts lie by its centre line and its stations");
                 assert_eq!(t.sett_place_on(h.road, p[0], p[1], h.s), place);
+            }
+            _ => {
+                // (a junction's paving: the street that runs through there, or the nearest
+                // round ground no formation holds, by its centre line and its stations)
+                let road = street.expect("laid along a street");
+                assert_eq!(t.sett_place_on(road, p[0], p[1], place[1]), place);
+                if let Some(h) = t.surface(p[0], p[1]).1.filter(|h| h.road == road) {
+                    assert_eq!(place, [h.d, h.s]);
+                }
             }
         }
     }

@@ -107,7 +107,7 @@ fn shipped_scenes_write_back_byte_for_byte() {
             eprintln!("{file} not found: skipped");
             continue;
         };
-        assert_eq!(u32::from_le_bytes(b[8..12].try_into().unwrap()), m7_scene::format::VERSION, "{file}");
+        assert_eq!(u32::from_le_bytes(b[8..12].try_into().unwrap()), m7_scene::format::WORLD_VERSION, "{file}");
         assert!(s.world.frame.is_some(), "{file}");
         assert!(s.to_bytes() == b, "{file}: not written back byte for byte");
     }

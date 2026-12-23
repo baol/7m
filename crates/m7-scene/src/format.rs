@@ -4,14 +4,18 @@
 //! Layout: magic `M7SCENE\0`, `u32` format version, then the sections in a fixed order
 //! (see `Scene::write`), then an FNV-1a 64 checksum of everything before it. Version 10 is
 //! version 9 followed by tagged extensions (the world scene's records, [`WorldExt`]); a
-//! scene without any is written as version 9, byte for byte as before. Strings are
+//! scene without any is written as version 9, byte for byte as before. Version 11 is
+//! version 10 with an asphalt area among its paint (`paint::ASPHALT`): only a scene that
+//! holds one is written as 11, every other as 9 or 10 as before. Strings are
 //! `u32` length + UTF-8. Writing is deterministic: the same `Scene` gives the same bytes.
 
 use crate::lattice::{Dense, Lattice};
 
 pub const MAGIC: &[u8; 8] = b"M7SCENE\0";
-pub const VERSION: u32 = 10;
-/// The version a scene without world records is written as.
+pub const VERSION: u32 = 11;
+/// The version a scene with world records and no asphalt area is written as.
+pub const WORLD_VERSION: u32 = 10;
+/// The version a scene without world records or an asphalt area is written as.
 pub const PLAIN_VERSION: u32 = 9;
 
 /// `Scene::drawing` of a scene baked with the Cefalù town work's drawing rules (format v9
@@ -520,6 +524,13 @@ pub mod paint {
     /// `Surface::Stone`. Format v7 (an older game would take it for a paint line, so v7
     /// files are refused there).
     pub const SETTS: u8 = 7;
+    /// A square or car park of asphalt inside a junction patch: the closed polygon `pts`.
+    /// Nothing is drawn for it; the ground inside keeps the junction's asphalt whatever
+    /// streets stand round it (`terrain::SceneTerrain::fill_street`). Format v11: a scene
+    /// that holds one is written as v11, with or without world records (an older game
+    /// would take it for a paint line and lay the streets' paving over it, so v11 files
+    /// are refused there).
+    pub const ASPHALT: u8 = 8;
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -1152,7 +1163,13 @@ pub const SDF_STEP: f64 = 0.05;
 
 impl Scene {
     pub fn to_bytes(&self) -> Vec<u8> {
-        self.to_bytes_as(if self.world.is_empty() { PLAIN_VERSION } else { VERSION })
+        self.to_bytes_as(if self.paint.iter().any(|p| p.kind == paint::ASPHALT) {
+            VERSION
+        } else if self.world.is_empty() {
+            PLAIN_VERSION
+        } else {
+            WORLD_VERSION
+        })
     }
 
     /// Whether the scene has a sea (see [`NO_SEA`]).
@@ -1160,12 +1177,14 @@ impl Scene {
         self.sea_level > NO_SEA + 1.0
     }
 
-    /// The file in format `version`: this one (v10, with the world records), v9 (none), v8
+    /// The file in format `version`: this one (v11, an asphalt area among its paint; the
+    /// layout of v10), v10 (with the world records), v9 (none), v8
     /// (no drawing rules) or v7 (also heights to 605 m only, no waters), the older ones kept
     /// to check that such files are still read.
     fn to_bytes_as(&self, version: u32) -> Vec<u8> {
         assert!((7..=VERSION).contains(&version));
-        assert!(version == VERSION || self.world.is_empty(), "world records need format v{VERSION}");
+        assert!(version >= WORLD_VERSION || self.world.is_empty(), "world records need format v{WORLD_VERSION}");
+        assert!(version == VERSION || !self.paint.iter().any(|p| p.kind == paint::ASPHALT), "an asphalt area needs format v{VERSION}");
         let v8 = version >= 8;
         let mut w = W(Vec::with_capacity(4 << 20));
         w.0.extend_from_slice(MAGIC);
@@ -1943,7 +1962,15 @@ mod tests {
         let b = s.to_bytes();
         // (a scene without world records is written as v9, as before v10)
         assert_eq!(u32::from_le_bytes(b[8..12].try_into().unwrap()), PLAIN_VERSION);
-        assert_eq!((PLAIN_VERSION, VERSION), (9, 10));
+        assert_eq!((PLAIN_VERSION, WORLD_VERSION, VERSION), (9, 10, 11));
+        // (a scene with an asphalt area is written as v11, with no world records too, and
+        // read back as it was)
+        let mut area = s.clone();
+        area.paint.push(Paint { pts: vec![[1.0, 1.0], [5.0, 1.0], [5.0, 4.0]], width: 0.0, dash: [0.0, 0.0], kind: paint::ASPHALT });
+        let b11 = area.to_bytes();
+        assert_eq!(u32::from_le_bytes(b11[8..12].try_into().unwrap()), VERSION);
+        assert!(area.world.is_empty());
+        assert_eq!(Scene::from_bytes(&b11).unwrap(), area);
         // (the version re-stamped, the checksum made again)
         let stamp = |v: u32| {
             let mut c = b[..b.len() - 8].to_vec();

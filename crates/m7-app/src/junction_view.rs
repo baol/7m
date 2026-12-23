@@ -148,7 +148,8 @@ pub(crate) fn spawn_junctions(tiles: &mut Tiles, scene: &Scene, t: &SceneTerrain
     for p in scene
         .paint
         .iter()
-        .filter(|p| !matches!(p.kind, paint::SQUARE | paint::PAVEMENT | paint::SETTS))
+        // (nor an asphalt area: an outline for the terrain, nothing drawn)
+        .filter(|p| !matches!(p.kind, paint::SQUARE | paint::PAVEMENT | paint::SETTS | paint::ASPHALT))
     {
         if tiles.overlaps(crate::road_view::bbox2(p.pts.iter().copied()), 4.0) {
             paint_item(tiles, t, isl, p);

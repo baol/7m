@@ -2324,7 +2324,10 @@ mod tests {
     /// (the setts' own draw group, in a brick's picture the paving's mean colour); an
     /// asphalt street's patch is asphalt all over.
     /// Along the lattice and at an angle to it, in full and on `low`, in a brick whose piece
-    /// of the street starts at any sample of the whole road.
+    /// of the street starts at any sample of the whole road. Where the patch is paved wider
+    /// than the street (ground no formation holds), that paving is the street's stone too,
+    /// felt and drawn, and asphalt beside an asphalt street; an outlined asphalt area on that
+    /// paving (`paint::ASPHALT`) keeps its asphalt beside the stone street.
     #[test]
     fn a_stone_street_keeps_its_stone_through_a_junction_patch() {
         use m7_scene::format::surf;
@@ -2332,12 +2335,20 @@ mod tests {
         let (cell, n) = (0.5, 49);
         let (x0, z0) = ((qa[0] / cell).round() * cell - 12.0, (qa[1] / cell).round() * cell - 12.0);
         let mut failed = Vec::new();
-        for (dir, first, low, kind) in [
-            ([1.0, 0.0], 0, false, surf::STONE),
-            ([0.8, 0.6], 1, false, surf::STONE),
-            ([0.8, 0.6], 2, true, surf::STONE),
-            ([0.8, 0.6], 0, false, surf::ASPHALT),
-        ] {
+        for (dir, first, low, kind, wide, area) in [
+            ([1.0, 0.0], 0, false, surf::STONE, false),
+            ([0.8, 0.6], 1, false, surf::STONE, false),
+            ([0.8, 0.6], 2, true, surf::STONE, false),
+            ([0.8, 0.6], 0, false, surf::ASPHALT, false),
+            ([0.8, 0.6], 1, false, surf::STONE, true),
+            ([0.8, 0.6], 2, true, surf::STONE, true),
+            ([0.8, 0.6], 0, false, surf::ASPHALT, true),
+            ([0.8, 0.6], 1, false, surf::STONE, true),
+        ]
+        .into_iter()
+        .enumerate()
+        .map(|(row, r)| (r.0, r.1, r.2, r.3, r.4, row == 7))
+        {
             let (road0, _, f) = made_up_area(ta, qa, 1024.0, false, (qa, dir, 1e6));
             let mut scene = road0.scene;
             scene.roads[0].kind = m7_scene::format::RoadKind::Street;
@@ -2348,10 +2359,17 @@ mod tests {
             scene.world.roads = world::whole_pieces(&scene);
             scene.world.roads[0] = m7_scene::format::RoadPiece { id: 7, first, ..scene.world.roads[0] };
             let across = |x: f64, z: f64| (z - qa[1]) * dir[0] - (x - qa[0]) * dir[1];
+            if area {
+                // (an asphalt area beside the street on the side of positive offsets, the
+                // whole length of the patch)
+                let at = |u: f64, d: f64| [qa[0] + u * dir[0] - d * dir[1], qa[1] + u * dir[1] + d * dir[0]];
+                scene.paint.push(m7_scene::format::Paint { pts: vec![at(-30.0, 3.6), at(30.0, 3.6), at(30.0, 8.0), at(-30.0, 8.0)], width: 0.0, dash: [0.0, 0.0], kind: m7_scene::format::paint::ASPHALT });
+            }
             let nodes = || (0..n * n).map(|k| (x0 + (k % n) as f64 * cell, z0 + (k / n) as f64 * cell));
             let h = nodes().map(|(x, z)| made_up_height(x, z) as f32).collect();
-            // (paved over the street's own 7 m)
-            let sdf = nodes().map(|(x, z)| (across(x, z).abs() - 3.5) as f32).collect();
+            // (paved over the street's own 7 m, or 2.5 m wider each side)
+            let paved = if wide { 6.0 } else { 3.5 };
+            let sdf = nodes().map(|(x, z)| (across(x, z).abs() - paved) as f32).collect();
             scene.patches.push(m7_scene::format::Patch { x0, z0, cell, nx: n, nz: n, h, sdf, blend: 1.0, kerb: vec![0.0; n * n] });
             let terrain = Arc::new(SceneTerrain::new(&scene));
             let road = RoadScene { scene, terrain, path: PathBuf::new(), modified: None, file: Default::default() };
@@ -2385,15 +2403,27 @@ mod tests {
             let (mut wrong, mut seen, mut looked) = (Vec::new(), BTreeMap::new(), 0);
             // (along the street through the patch and beyond it both ways, on lines across its
             // whole width, 10 cm inside its edges, off the painted ones)
+            // (and, on the wider paving, two lines beside the street, well inside the patch)
+            let beside: &[f64] = if wide { &[-5.1, 4.6] } else { &[] };
             for k in 0..500 {
-                for d in [-3.4, -2.3, -1.1, 0.6, 1.7, 3.4] {
+                for &d in [-3.4, -2.3, -1.1, 0.6, 1.7, 3.4].iter().chain(beside) {
                     let u = -25.0 + 0.1 * k as f64 + 0.03;
                     let p = [qa[0] + u * dir[0] - d * dir[1], qa[1] + u * dir[1] + d * dir[0]];
+                    let off = d.abs() > 3.5;
+                    if off && !(p[0] > x0 + 2.0 && p[0] < x0 + 22.0 && p[1] > z0 + 2.0 && p[1] < z0 + 22.0) {
+                        continue;
+                    }
                     let (Some(c), more) = drawn(p) else { continue };
                     let (felt, hit) = road.terrain.surface(p[0], p[1]);
-                    let hit = hit.expect("on the street");
+                    // (the hit is the street whose formation holds the point: none beside it)
+                    assert_eq!(hit.is_some(), !off, "at {p:?}");
+                    if off {
+                        let lay = road.terrain.sett_lay(p[0], p[1], f64::INFINITY);
+                        assert_eq!(lay.map(|l| l.0), (kind == surf::STONE && !(area && d > 0.0)).then_some(Some(0)), "the street's setts carried on beside it, at {p:?}");
+                        assert!(lay.is_none_or(|l| (l.1[0] - d).abs() < 1e-6), "across the street's centre line, at {p:?}: {lay:?}");
+                    }
                     // (nor where the surface changes, at a segment's middle)
-                    if felt == m7_scene::terrain::Surface::Paint || (0.45..0.55).contains(&hit.t) {
+                    if felt == m7_scene::terrain::Surface::Paint || hit.is_some_and(|h| (0.45..0.55).contains(&h.t)) {
                         continue;
                     }
                     let patch = p[0] > x0 && p[0] < x0 + 24.0 && p[1] > z0 && p[1] < z0 + 24.0;
@@ -2411,11 +2441,12 @@ mod tests {
                     }
                 }
             }
-            let name = format!("street along {dir:?} from sample {first}, low {low}, surface {kind}");
+            let name = format!("street along {dir:?} from sample {first}, low {low}, surface {kind}, wide paving {wide}, asphalt area {area}");
             if !wrong.is_empty() {
                 failed.push(format!("{name}: {} of {looked} places drawn as another surface than is felt (along, across, in the patch, felt, drawn): {:?}", wrong.len(), &wrong[..wrong.len().min(12)]));
             }
             let want = match (kind, low) {
+                (surf::STONE, _) if area => vec![(false, "stone"), (true, "asphalt"), (true, "stone")],
                 (surf::STONE, _) => vec![(false, "stone"), (true, "stone")],
                 _ => vec![(false, "asphalt"), (true, "asphalt")],
             };

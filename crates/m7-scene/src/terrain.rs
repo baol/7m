@@ -398,6 +398,9 @@ struct RoadRt {
     reach: f64,
     /// A street of a drivable area (`RoadKind::Street`).
     street: bool,
+    /// Its kind's place in the order route, side road, link, street (`RoadKind`): where
+    /// stone streets meet, the lower runs through (`SceneTerrain::runs_through`).
+    rank: u8,
     /// Its length from its first station to its last [m] (a world tile's piece: its whole
     /// road's, `format::RoadPiece`).
     len: f64,
@@ -897,6 +900,10 @@ struct PatchRt {
     /// The squares paved in setts reaching into the patch (`paint::SETTS`): outline and
     /// bounding box.
     setts: Vec<(Vec<[f64; 2]>, [f64; 4])>,
+    /// The outlined areas of other paving reaching into the patch (`paint::SQUARE`,
+    /// `PAVEMENT`, `ASPHALT`), likewise: the ground inside keeps its own paving whatever streets
+    /// stand round it (`SceneTerrain::fill_street`).
+    plain: Vec<(Vec<[f64; 2]>, [f64; 4])>,
     /// Whether stone may lie on the patch: a square paved in setts reaches into it or a
     /// stone street comes within its rectangle (the heights look for the setts only then).
     stone: bool,
@@ -916,14 +923,17 @@ struct PatchRt {
 /// A point's place on a street's setts over one cell of a patch's raster, as the tyres
 /// read it in the patch's core (`SceneTerrain::cell_felt`).
 struct PlaceCell {
-    /// `PLACE_UNKNOWN`, `PLACE_EXACT`, `PLACE_FITTED` or `PLACE_WALKED`.
+    /// `PLACE_UNKNOWN`, `PLACE_EXACT`, `PLACE_FITTED`, `PLACE_WALKED` or `PLACE_SEAM`.
     state: AtomicU8,
     /// The place at the cell's corners, its edges' middles and its middle (3 by 3, x then
     /// z), across then along, in the felt tile's samples (`setts::FELT_PER_M`) less whole
     /// tiles: `f32` bits. The place inside is the second-degree surface through them (a
     /// street bends within a cell: the plane through its corners is up to 3 mm off).
     /// On a `PLACE_WALKED` cell the first entry is the number of the street's section
-    /// under the cell's middle instead, and the rest is unused.
+    /// under the cell's middle instead, and the rest is unused. On a `PLACE_SEAM` cell:
+    /// the street that runs through and its section, the other street and its section,
+    /// then the through street's formation half widths, left and right (`f64` bits, low
+    /// half first).
     at: [AtomicU32; 18],
 }
 const PLACE_UNKNOWN: u8 = 0;
@@ -937,6 +947,11 @@ const PLACE_FITTED: u8 = 2;
 /// from the section in `PlaceCell::at[0]`): a cell one of the street's sections' lines
 /// crosses, where the place has a kink no such surface follows.
 const PLACE_WALKED: u8 = 3;
+/// A cell where two stone streets' setts meet along the edge of the one that runs
+/// through, straight over the cell (`SceneTerrain::seam_felt`): a point within that
+/// street's formation is on its setts, any other on the other street's, each placed from
+/// its section alone.
+const PLACE_SEAM: u8 = 4;
 /// A cell's place is taken from the surface through its nine places where that lies
 /// within this of the street's own, across and along, at eight points between them [m].
 /// A choice: 0.1 mm of place is 0.06 mm of height where the setts' felt surface is
@@ -945,10 +960,6 @@ const PLACE_WALKED: u8 = 3;
 /// further off; `place_cell_tests` compares every such cell of the scene's junctions on
 /// a grid of 9 by 9, corners and edges included, and holds the height to 0.06 mm.
 const PLACE_TOL: f64 = 1e-4;
-/// Such a cell lies this far inside the street's formation at each of those points [m].
-/// Assumed: a margin of a centimetre, far over the rounding of a location, so that no
-/// point of the cell falls on the formation's edge, where the street's place ends.
-const PLACE_INSIDE: f64 = 0.01;
 /// The second-degree weights of the places at 0, 1/2 and 1 for a point at `u` between.
 #[inline]
 fn fit3(u: f64) -> [f64; 3] {
@@ -1467,7 +1478,7 @@ impl SceneTerrain {
                 wall_weights(ss, &|i| ss[i].flags & flags::CLOSED == 0 && !in_gap(&ss[i]))
             };
             let len = pieces[ri].s1 - pieces[ri].s0;
-            roads.push(RoadRt { lim, hold, wallw, samples: ss.clone(), segs, group_ends: vec![None; gaps.len()], grouped: Vec::new(), gaps, gap_end, reach, street, len });
+            roads.push(RoadRt { lim, hold, wallw, samples: ss.clone(), segs, group_ends: vec![None; gaps.len()], grouped: Vec::new(), gaps, gap_end, reach, street, rank: r.kind as u8, len });
         }
         let islands: Vec<IslandRt> = scene.islands.iter().filter(|i| i.pts.len() >= 3).map(island_rt).collect();
         // (where stone streets run: a patch near one may hold setts)
@@ -1505,19 +1516,22 @@ impl SceneTerrain {
                     })
                     .collect();
                 let cut_grid = CutGrid::build(p.x0, p.z0, x1, z1, &cuts);
-                let setts = scene
-                    .paint
-                    .iter()
-                    .filter(|q| q.kind == crate::format::paint::SETTS && q.pts.len() >= 3)
-                    .map(|q| (q.pts.clone(), q.pts.iter().fold([f64::INFINITY, f64::NEG_INFINITY, f64::INFINITY, f64::NEG_INFINITY], |b, v| [b[0].min(v[0]), b[1].max(v[0]), b[2].min(v[1]), b[3].max(v[1])])))
-                    .filter(|(_, bb)| bb[0] <= x1 && bb[1] >= p.x0 && bb[2] <= z1 && bb[3] >= p.z0)
-                    .collect();
+                let outlines = |kinds: &[u8]| -> Vec<(Vec<[f64; 2]>, [f64; 4])> {
+                    scene
+                        .paint
+                        .iter()
+                        .filter(|q| kinds.contains(&q.kind) && q.pts.len() >= 3)
+                        .map(|q| (q.pts.clone(), q.pts.iter().fold([f64::INFINITY, f64::NEG_INFINITY, f64::INFINITY, f64::NEG_INFINITY], |b, v| [b[0].min(v[0]), b[1].max(v[0]), b[2].min(v[1]), b[3].max(v[1])])))
+                        .filter(|(_, bb)| bb[0] <= x1 && bb[1] >= p.x0 && bb[2] <= z1 && bb[3] >= p.z0)
+                        .collect()
+                };
+                let setts = outlines(&[crate::format::paint::SETTS]);
+                let plain = outlines(&[crate::format::paint::SQUARE, crate::format::paint::PAVEMENT, crate::format::paint::ASPHALT]);
                 let island_index = IslandIndex::build(p.x0, p.z0, x1, z1, &isl, &islands);
-                let setts: Vec<(Vec<[f64; 2]>, [f64; 4])> = setts;
                 let reach = STREET_BLEND + 12.0;
                 let stone = !setts.is_empty() || stone_at.iter().any(|q| q[0] >= p.x0 - reach && q[0] <= x1 + reach && q[1] >= p.z0 - reach && q[1] <= z1 + reach);
                 let lay = if stone { (0..(p.nx - 1) * (p.nz - 1)).map(|_| AtomicU16::new(LAY_UNKNOWN)).collect() } else { Vec::new() };
-                PatchRt { p: p.clone(), island_index, setts, stone, lay, place: std::sync::OnceLock::new(), cuts, cut_grid }
+                PatchRt { p: p.clone(), island_index, setts, plain, stone, lay, place: std::sync::OnceLock::new(), cuts, cut_grid }
             })
             .collect();
         // Cell index: for each cell, the segment of each road nearest the cell centre among
@@ -3570,7 +3584,7 @@ impl SceneTerrain {
     /// `surface_near` of the model alone (without the ground set): what a road's mesh and
     /// the things on it are drawn and placed by.
     pub fn surface_near_model(&self, x: f64, z: f64, y: f64) -> (Surface, Option<Hit>) {
-        let (sf, h) = self.surface_near_unpainted(x, z, y);
+        let (sf, h) = self.surface_near_unpainted(x, z, y, &mut None);
         if sf == Surface::Asphalt && self.zebras.iter().any(|zb| zb.on_bar(x, z)) {
             return (Surface::Paint, h);
         }
@@ -3578,7 +3592,11 @@ impl SceneTerrain {
     }
 
     /// `surface_near` without the zebra crossings.
-    fn surface_near_unpainted(&self, x: f64, z: f64, y: f64) -> (Surface, Option<Hit>) {
+    /// `lay` takes the setts laid at the point where a junction's paving is stone
+    /// (`patch_lay`): the street they are laid along need not be the hit returned, which
+    /// stays the first street whose formation holds the point (none on ground no
+    /// formation holds, stone by the streets round it).
+    fn surface_near_unpainted(&self, x: f64, z: f64, y: f64, lay: &mut Option<(Option<usize>, [f64; 2])>) -> (Surface, Option<Hit>) {
         let rk = self.roughness_scale();
         let Some(c) = self.cell(x, z) else { return (Surface::Ground(self.cover.at(x, z)), None) };
         let mut hits = [None; MAX_HITS];
@@ -3626,10 +3644,14 @@ impl SceneTerrain {
             if p.inset(x, z) >= 0.5 * p.blend {
                 let on = hits.iter().flatten().find(|h| Self::in_formation(h)).copied();
                 return if sdf <= 0.0 {
-                    if self.on_setts(pi, x, z, &hits) {
+                    // (stone wherever setts are laid: a stone street's own, a square's, or
+                    // the streets' round ground no formation holds; one answer for the
+                    // surface, the height and the picture)
+                    *lay = if self.patches[pi].stone { self.patch_lay(pi, x, z, &hits) } else { None };
+                    if lay.is_some() {
                         return (Surface::Stone, on);
                     }
-                    (match on.map(|h| h.lat.surf) { Some(surf::STONE) => Surface::Stone, Some(surf::GRAVEL) => Surface::Ground(Cover::Gravel), _ => Surface::Asphalt }, on)
+                    (match on.map(|h| h.lat.surf) { Some(surf::GRAVEL) => Surface::Ground(Cover::Gravel), _ => Surface::Asphalt }, on)
                 } else if !p.kerb.is_empty() && p.sample(&p.kerb, x, z) > 0.5 * KERB_UP {
                     (Surface::Pavement, on)
                 } else if sdf < 1.0 {
@@ -3668,16 +3690,67 @@ impl SceneTerrain {
             && !hits.iter().flatten().any(|h| h.beyond == 0.0 && h.d.abs() <= h.lat.asphalt(h.d) + SQUARE_EDGE)
     }
 
-    /// The setts laid at (x, z) of patch `pi`, wherever the patch is paved: the street's
-    /// whose formation holds the point (the first, as the surface is told), else a square's
-    /// (`on_setts`). The street if any, and the point's place on the paving.
+    /// The setts laid at (x, z) of patch `pi`, wherever the patch is paved; the street they
+    /// are laid along if any, and the point's place on the paving. One rule, by the map's
+    /// types alone:
+    /// - where streets' formations hold the point and the first is stone (as the surface
+    ///   was always told), the stone street among them that runs through (`runs_through`):
+    ///   a joining street's fans end at its edge;
+    /// - else a square's (`on_setts`);
+    /// - else, on paving no formation holds, the nearest street's carried on, where every
+    ///   street round the point is stone (`fill_street`).
     fn patch_lay(&self, pi: usize, x: f64, z: f64, hits: &[Option<Hit>; MAX_HITS]) -> Option<(Option<usize>, [f64; 2])> {
-        if let Some(h) = hits.iter().flatten().find(|h| Self::in_formation(h)) {
-            if h.lat.surf == surf::STONE {
-                return Some((Some(h.road), Self::place_of(h)));
+        let mut held = hits.iter().flatten().filter(|h| Self::in_formation(h));
+        let first = held.next();
+        if let Some(h) = first.filter(|h| h.lat.surf == surf::STONE) {
+            let h = held.filter(|o| o.lat.surf == surf::STONE).fold(h, |a, b| if self.runs_through(b, a) { b } else { a });
+            return Some((Some(h.road), Self::place_of(h)));
+        }
+        if self.on_setts(pi, x, z, hits) {
+            return Some((None, [x, -z]));
+        }
+        if first.is_some() {
+            return None;
+        }
+        self.fill_street(pi, x, z, hits).map(|h| (Some(h.road), Self::place_of(h)))
+    }
+
+    /// Whether street `a` runs through where it meets `b`, both stone: by kind (route, side
+    /// road, link, street), then the one with the wider formation anywhere along it (a
+    /// road's own figure, so the answer is one for the whole junction and the same in a
+    /// piece of the scene), else the one already chosen (the earlier in the scene's order).
+    #[inline]
+    fn runs_through(&self, a: &Hit, b: &Hit) -> bool {
+        let (ra, rb) = (&self.roads[a.road], &self.roads[b.road]);
+        (ra.rank, rb.reach) < (rb.rank, ra.reach)
+    }
+
+    /// The street whose setts are carried on to (x, z), a point of patch `pi` that no
+    /// street's formation holds: paving (`sdf <= 0`) off the raised islands and outside the
+    /// outlined areas of other paving, where every street or road within `STREET_BLEND` of
+    /// the point (6 m past its formation's edge and past its end, the same for a street and
+    /// a road; of the hits in hand) is stone at its station there. The nearest of them;
+    /// the earlier in the scene's order on a tie. A deck or a tunnel passing
+    /// the point is not round it. None otherwise: the ground stays what it is.
+    fn fill_street<'a>(&self, pi: usize, x: f64, z: f64, hits: &'a [Option<Hit>; MAX_HITS]) -> Option<&'a Hit> {
+        let pr = &self.patches[pi];
+        let mut best: Option<(f64, &Hit)> = None;
+        for h in hits.iter().flatten().filter(|h| h.gap == NO_GAP) {
+            let off = (h.d.abs() - h.lat.formation(h.d)).max(0.0).hypot(h.beyond);
+            if off > STREET_BLEND {
+                continue;
+            }
+            if h.lat.surf != surf::STONE {
+                return None;
+            }
+            if best.is_none_or(|b| off < b.0) {
+                best = Some((off, h));
             }
         }
-        self.on_setts(pi, x, z, hits).then_some((None, [x, -z]))
+        let (_, h) = best?;
+        let p = &pr.p;
+        let within = |a: &[(Vec<[f64; 2]>, [f64; 4])]| a.iter().any(|(pts, bb)| x >= bb[0] && x <= bb[1] && z >= bb[2] && z <= bb[3] && point_in(pts, x, z));
+        (p.sample(&p.sdf, x, z) <= 0.0 && !within(&pr.plain) && !self.on_raised_island(pi, x, z)).then_some(h)
     }
 
     /// What patch `pi`'s raster cell (ix, iz) holds (`PatchRt::lay`), worked out the first
@@ -3753,7 +3826,14 @@ impl SceneTerrain {
             (Some(hits), _) => self.patch_lay(pi, x, z, hits),
             (None, LAY_NONE) => None,
             (None, LAY_SQUARE) => Some((None, [x, -z])),
-            (None, LAY_MIXED) => self.patch_lay(pi, x, z, &self.hits(x, z)),
+            (None, LAY_MIXED) => {
+                if w > 0.0 {
+                    if let Some(f) = self.seam_felt(pi, ix, iz, x, z) {
+                        return Some((w, f));
+                    }
+                }
+                self.patch_lay(pi, x, z, &self.hits(x, z))
+            }
             (None, road) => {
                 let road = (road - LAY_ROAD) as usize;
                 if w > 0.0 {
@@ -3779,9 +3859,7 @@ impl SceneTerrain {
     #[inline]
     fn cell_felt(&self, pi: usize, ix: usize, iz: usize, fx: f64, fz: f64, road: usize) -> Option<f64> {
         let pr = &self.patches[pi];
-        let n = pr.p.nx - 1;
-        let cells = pr.place.get_or_init(|| (0..n * (pr.p.nz - 1)).map(|_| PlaceCell { state: AtomicU8::new(PLACE_UNKNOWN), at: Default::default() }).collect());
-        let c = &cells[iz * n + ix];
+        let c = self.place_cell(pi, ix, iz);
         let mut state = c.state.load(Ordering::Acquire);
         if state == PLACE_UNKNOWN {
             state = self.cell_place_make(pi, ix, iz, road, c);
@@ -3805,16 +3883,109 @@ impl SceneTerrain {
         }
     }
 
+    /// Cell (ix, iz) of patch `pi`'s places, made empty for the whole patch the first time
+    /// one is asked for.
+    #[inline]
+    fn place_cell(&self, pi: usize, ix: usize, iz: usize) -> &PlaceCell {
+        let pr = &self.patches[pi];
+        let n = pr.p.nx - 1;
+        let cells = pr.place.get_or_init(|| (0..n * (pr.p.nz - 1)).map(|_| PlaceCell { state: AtomicU8::new(PLACE_UNKNOWN), at: Default::default() }).collect());
+        &cells[iz * n + ix]
+    }
+
+    /// The setts felt at (x, z) in cell (ix, iz) of patch `pi`, a cell where two stone
+    /// streets' setts meet (`PLACE_SEAM`): the through street's where the point lies within
+    /// its formation, else the other's, each from its section alone. None where the cell is
+    /// not such a one (`seam_make`), or a walk does not settle: `patch_lay` answers there.
+    #[inline]
+    fn seam_felt(&self, pi: usize, ix: usize, iz: usize, x: f64, z: f64) -> Option<f64> {
+        let c = self.place_cell(pi, ix, iz);
+        let mut state = c.state.load(Ordering::Acquire);
+        if state == PLACE_UNKNOWN {
+            state = self.seam_make(pi, ix, iz, c);
+        }
+        if state != PLACE_SEAM {
+            return None;
+        }
+        let v = |i: usize| c.at[i].load(Ordering::Relaxed);
+        let mut at = self.walk_place(v(0) as usize, v(1) as usize, [x, z])?;
+        let k = if at[0] < 0.0 { 4 } else { 6 };
+        if at[0].abs() > f64::from_bits(v(k) as u64 | (v(k + 1) as u64) << 32) {
+            at = self.walk_place(v(2) as usize, v(3) as usize, [x, z])?;
+        }
+        Some(crate::setts::felt(at[0], at[1]))
+    }
+
+    /// Works out whether cell (ix, iz) is a seam of two stone streets (`PLACE_SEAM`) and
+    /// what `seam_felt` reads there. It is one where, at the cell's 17 points, the setts
+    /// laid (`patch_lay`) are those of two streets and no other paving, off their ends; one
+    /// of the two has the same formation widths at all its points; and the rule "within
+    /// that street's formation its setts, else the other's", with the places from the
+    /// sections alone, gives at all 17 the very street and place `patch_lay` does.
+    #[cold]
+    fn seam_make(&self, pi: usize, ix: usize, iz: usize, c: &PlaceCell) -> u8 {
+        let p = &self.patches[pi].p;
+        let spots = (0..9).map(|i| ((i % 3) as f64 * 0.5, (i / 3) as f64 * 0.5)).chain([(0.25, 0.25), (0.75, 0.25), (0.25, 0.75), (0.75, 0.75), (0.25, 0.5), (0.75, 0.5), (0.5, 0.25), (0.5, 0.75)]);
+        let state = (|| {
+            // (per street: its number, a section under the cell, its formation's half widths
+            // or NaN where they change over the cell)
+            let mut streets: [Option<(usize, usize, [f64; 2])>; 2] = [None; 2];
+            let mut laid = [([0.0f64; 2], 0usize, [0.0f64; 2]); 17];
+            for (slot, (u, v)) in laid.iter_mut().zip(spots) {
+                let xz = [p.x0 + (ix as f64 + u) * p.cell, p.z0 + (iz as f64 + v) * p.cell];
+                let hits = self.hits(xz[0], xz[1]);
+                let (Some(road), at) = self.patch_lay(pi, xz[0], xz[1], &hits)? else { return None };
+                let h = hits.iter().flatten().find(|h| h.road == road).filter(|h| h.beyond == 0.0)?;
+                let half = [h.lat.formation(-1.0), h.lat.formation(1.0)];
+                match streets.iter_mut().find(|s| s.is_none_or(|s| s.0 == road))? {
+                    Some(s) if s.2 != half => s.2 = [f64::NAN; 2],
+                    Some(_) => {}
+                    s => *s = Some((road, h.seg, half)),
+                }
+                *slot = (xz, road, at);
+            }
+            let [Some(a), Some(b)] = streets else { return None };
+            for (t, j) in [(a, b), (b, a)] {
+                let same = !t.2[0].is_nan()
+                    && laid.iter().all(|&(xz, road, at)| {
+                        let Some(w) = self.walk_place(t.0, t.1, xz) else { return false };
+                        if w[0].abs() <= t.2[(w[0] >= 0.0) as usize] {
+                            (t.0, w) == (road, at)
+                        } else {
+                            self.walk_place(j.0, j.1, xz).is_some_and(|w| (j.0, w) == (road, at))
+                        }
+                    });
+                if same {
+                    for (i, v) in [t.0 as u32, t.1 as u32, j.0 as u32, j.1 as u32].into_iter().enumerate() {
+                        c.at[i].store(v, Ordering::Relaxed);
+                    }
+                    for (i, w) in t.2.into_iter().enumerate() {
+                        c.at[4 + 2 * i].store(w.to_bits() as u32, Ordering::Relaxed);
+                        c.at[5 + 2 * i].store((w.to_bits() >> 32) as u32, Ordering::Relaxed);
+                    }
+                    return Some(PLACE_SEAM);
+                }
+            }
+            None
+        })()
+        .unwrap_or(PLACE_EXACT);
+        c.state.store(state, Ordering::Release);
+        state
+    }
+
     /// Works out cell (ix, iz)'s places (`cell_felt`) and its state.
     #[cold]
     fn cell_place_make(&self, pi: usize, ix: usize, iz: usize, road: usize, c: &PlaceCell) -> u8 {
         let p = &self.patches[pi].p;
         // The street's own place at a point of the cell (u, v in cells from its corner),
-        // where the point lies well inside its setts.
+        // where the setts laid there are that street's (`patch_lay`: on its formation or on
+        // ground it fills) off its ends.
         let own = |u: f64, v: f64| {
             let (x, z) = (p.x0 + (ix as f64 + u) * p.cell, p.z0 + (iz as f64 + v) * p.cell);
-            let h = self.cell(x, z).and_then(|ci| self.locate_in(ci, road, x, z))?;
-            (h.beyond == 0.0 && h.lat.surf == surf::STONE && h.lat.formation(h.d) - h.d.abs() >= PLACE_INSIDE).then(|| (Self::place_of(&h), h.seg))
+            let hits = self.hits(x, z);
+            let h = hits.iter().flatten().find(|h| h.road == road)?;
+            let lay = self.patch_lay(pi, x, z, &hits)?;
+            (h.beyond == 0.0 && lay.0 == Some(road) && lay.1 == Self::place_of(h)).then_some((lay.1, h.seg))
         };
         let points = [(0.25, 0.25), (0.75, 0.25), (0.25, 0.75), (0.75, 0.75), (0.25, 0.5), (0.75, 0.5), (0.5, 0.25), (0.5, 0.75)];
         let state = (|| {
@@ -3896,7 +4067,7 @@ impl SceneTerrain {
         let mut n = [0; 2];
         for c in self.patches.iter().filter_map(|pr| pr.place.get()).flat_map(|c| c.iter()) {
             match c.state.load(Ordering::Acquire) {
-                PLACE_FITTED | PLACE_WALKED => n[0] += 1,
+                PLACE_FITTED | PLACE_WALKED | PLACE_SEAM => n[0] += 1,
                 PLACE_EXACT => n[1] += 1,
                 _ => {}
             }
@@ -3932,9 +4103,14 @@ impl SceneTerrain {
     /// from its centre line and along its station; on a square the fans run north: east and
     /// north in the scene's metres, which a scene pack and its bricks share.
     pub fn sett_lay(&self, x: f64, z: f64, y: f64) -> Option<(Option<usize>, [f64; 2])> {
-        let (sf, hit) = self.surface_near_model(x, z, y);
+        let mut lay = None;
+        let (sf, hit) = self.surface_near_unpainted(x, z, y, &mut lay);
         if sf != Surface::Stone {
             return None;
+        }
+        // (on a junction's paving: the setts laid there, `patch_lay`)
+        if lay.is_some() {
+            return lay;
         }
         match hit {
             Some(h) if h.lat.surf == surf::STONE => Some((Some(h.road), Self::place_of(&h))),
@@ -4249,6 +4425,9 @@ mod place_cell_tests {
         let (mut n, mut worst, mut worst_place) = ([0usize; 3], 0.0f64, 0.0f64);
         let (mut worst_walked, mut unsettled) = (0.0f64, 0usize);
         let (mut largest, mut first) = (0usize, std::time::Duration::ZERO);
+        // (cells where two streets' setts meet: read as a seam, located, and the points of
+        // the first whose height is not `patch_lay`'s)
+        let (mut seams, mut off_seam) = ([0usize; 2], 0usize);
         for (pi, pr) in t.patches.iter().enumerate() {
             if !pr.stone {
                 continue;
@@ -4257,6 +4436,23 @@ mod place_cell_tests {
             for iz in 0..p.nz - 1 {
                 for ix in 0..p.nx - 1 {
                     let code = t.lay_cell(pi, ix, iz);
+                    if code & 15 == 15 && code >> 4 == LAY_MIXED {
+                        let mid = (p.x0 + (ix as f64 + 0.5) * p.cell, p.z0 + (iz as f64 + 0.5) * p.cell);
+                        let seam = t.seam_felt(pi, ix, iz, mid.0, mid.1).is_some();
+                        seams[!seam as usize] += 1;
+                        for k in 0..81 * seam as usize {
+                            let (x, z) = (p.x0 + (ix as f64 + (k % 9) as f64 / 8.0) * p.cell, p.z0 + (iz as f64 + (k / 9) as f64 / 8.0) * p.cell);
+                            let Some(felt) = t.seam_felt(pi, ix, iz, x, z) else { continue };
+                            let own = t.patch_lay(pi, x, z, &t.hits(x, z)).map(|l| crate::setts::felt(l.1[0], l.1[1]));
+                            if own != Some(felt) {
+                                off_seam += 1;
+                                if off_seam <= 5 {
+                                    println!("seam cell ({ix}, {iz}) of patch {pi} at ({x:.4}, {z:.4}): {felt} against {own:?}");
+                                }
+                            }
+                        }
+                        continue;
+                    }
                     if code & 15 != 15 || code >> 4 < LAY_ROAD {
                         continue;
                     }
@@ -4319,6 +4515,8 @@ mod place_cell_tests {
             largest * std::mem::size_of::<PlaceCell>() / 1000,
             first.as_secs_f64() * 1e3
         );
+        println!("{} cells where two streets' setts meet read as a seam, {} located; {} seam points off the laid street's height", seams[0], seams[1], off_seam);
         assert!(n[1] + n[2] > 20 * n[0] && n[1] + n[2] > 500, "{n:?}");
+        assert!(off_seam == 0 && seams[0] > seams[1], "{seams:?} seam and located cells, {off_seam} points off");
     }
 }
