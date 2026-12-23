@@ -80,6 +80,17 @@ impl KeySettings {
         figures::read(figures::KEYBOARD, &DeviceFile::open(file, text, "keyboard")?)
     }
 
+    /// A player's file with the figures it lacks from the game's (`figures::completed`).
+    pub fn completed(text: &str) -> Option<(String, Vec<&'static str>)> {
+        figures::completed(figures::KEYBOARD, BUILT_IN, text)
+    }
+
+    /// These as a player's whole file, over the text of the one they have (else the game's).
+    #[cfg(test)]
+    pub fn to_text(&self, own: Option<&str>) -> String {
+        figures::to_text(figures::KEYBOARD, BUILT_IN, own.unwrap_or(BUILT_IN), self)
+    }
+
     /// The game's own settings.
     pub fn built_in() -> &'static KeySettings {
         static KEYS: OnceLock<KeySettings> = OnceLock::new();
@@ -291,6 +302,22 @@ mod tests {
         assert_eq!(k.brake.full_press, 1.0);
         let k = edited(|v| v["bindings"] = json!({ "brake": ["KeyS"] })).unwrap();
         assert_eq!(k, Settings::fixture().keys);
+    }
+
+    /// Written and read again, the game's figures and the frozen ones are the same to the bit;
+    /// what else the file holds stays, and it says what it was made from.
+    #[test]
+    fn a_file_written_reads_back_the_same() {
+        for text in [BUILT_IN, KEYBOARD_FIXTURE] {
+            let keys = KeySettings::from_text("keyboard.json", text).unwrap();
+            let own = device_file::edited(BUILT_IN, |v| v["name"] = json!("Mine"));
+            let out = keys.to_text(Some(&own));
+            assert_eq!(KeySettings::from_text("keyboard.json", &out), Ok(keys));
+            let v: Value = serde_json::from_str(&out).unwrap();
+            assert_eq!(v["name"], "Mine");
+            assert_eq!(v["made_from"]["file"], "keyboard");
+            assert!(v["made_from"]["revision"].is_number(), "{out}");
+        }
     }
 
     /// One figure changed changes that and nothing else: the brake's rise, pressed for 20 ms

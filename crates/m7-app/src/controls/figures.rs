@@ -6,6 +6,7 @@
 use super::device_file::DeviceFile;
 use super::shaping::KeySettings;
 use crate::data_file::FileError;
+use serde_json::{json, Value};
 
 /// One figure of the settings `S`.
 #[allow(dead_code)] // (The label, the description and `get` are for the drawer and the channel.)
@@ -93,6 +94,11 @@ pub static KEYBOARD: &[Figure<KeySettings>] = figures! { KeySettings:
 };
 
 impl<S> Figure<S> {
+    /// Its part of the settings and its name there.
+    fn place(&self) -> (&'static str, &'static str) {
+        self.path.split_once('.').expect("a part and a name")
+    }
+
     /// How many of its unit are one of the settings'.
     fn per(&self) -> f64 {
         if self.unit == "km/h" {
@@ -135,12 +141,53 @@ pub fn read<S: Default>(table: &[Figure<S>], file: &DeviceFile) -> Result<S, Fil
     Ok(s)
 }
 
+/// A file's JSON as it is written.
+fn written(v: &Value) -> String {
+    format!("{v:#}\n")
+}
+
+/// A player's `text` with the figures of `table` it lacks (an older game wrote it) taken from
+/// `game`, the text of the game's file; and which those are. None with nothing to add.
+pub fn completed<S>(
+    table: &[Figure<S>],
+    game: &str,
+    text: &str,
+) -> Option<(String, Vec<&'static str>)> {
+    let game: Value = serde_json::from_str(game).ok()?;
+    let mut mine: Value = serde_json::from_str(text).ok()?;
+    let settings = mine.get_mut("settings")?.as_object_mut()?;
+    let mut added = Vec::new();
+    for f in table {
+        let (part, name) = f.place();
+        let part_of = settings.entry(part).or_insert_with(|| json!({}));
+        let part_of = part_of.as_object_mut()?;
+        if !part_of.contains_key(name) {
+            part_of.insert(name.to_string(), game["settings"][part][name].clone());
+            added.push(f.path);
+        }
+    }
+    (!added.is_empty()).then(|| (written(&mine), added))
+}
+
+/// A whole file for the player: `base` (theirs, or the game's) with every figure of `table`
+/// as in `s`, and `made_from`, the name and revision of the game's file, `game`.
+#[cfg(test)]
+pub fn to_text<S>(table: &[Figure<S>], game: &str, base: &str, s: &S) -> String {
+    let read = |text| serde_json::from_str::<Value>(text).expect("a file read before");
+    let (game, mut v) = (read(game), read(base));
+    for f in table {
+        let (part, name) = f.place();
+        v["settings"][part][name] = json!(f.value(s));
+    }
+    v["made_from"] = json!({ "file": game["kind"], "revision": game["revision"] });
+    written(&v)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::controls::device_file::edited;
     use crate::controls::settings::{Settings, KEYBOARD_FIXTURE};
-    use serde_json::json;
 
     /// The table walked: each figure is named and described, set alone changes nothing else,
     /// takes the ends of its range from a file and is refused beyond them, by its field.
@@ -159,7 +206,7 @@ mod tests {
                 let got = g.value(&s);
                 assert!((got - expected).abs() < 1e-9, "{} by {}", g.path, f.path);
             }
-            let (part, name) = f.path.split_once('.').expect("part.name");
+            let (part, name) = f.place();
             let read = |x: f64| {
                 let text = edited(KEYBOARD_FIXTURE, |v| v["settings"][part][name] = json!(x));
                 KeySettings::from_text("keyboard.json", &text)

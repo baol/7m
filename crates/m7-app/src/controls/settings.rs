@@ -53,11 +53,11 @@ pub fn settings() -> Settings {
 /// Reads the player's own files (`paths::keyboard_file` and the ones after it). For the start
 /// of a normal run alone, before a car is built (a car keeps the settings it was built with):
 /// the self-test, the tests and the tool runs never call it. A refused file is reported and
-/// the game's stay in use in its place.
+/// the game's stay in use in its place; a keyboard's that lacks a figure is completed.
 pub fn load_player() {
-    let (settings, refused) = Settings::with_player(&paths::dirs().config);
-    for e in refused {
-        eprintln!("7m: {e} (the game's own figures are used in its place)");
+    let (settings, said) = Settings::with_player(&paths::dirs().config);
+    for line in said {
+        eprintln!("7m: {line}");
     }
     let _ = PLAYER.set(settings);
 }
@@ -94,9 +94,10 @@ impl Settings {
     }
 
     /// The game's, with each of the player's files under `config` that is there in place of
-    /// the game's of its kind; and what is wrong with the ones that are refused.
+    /// the game's of its kind; and a line for each that is refused or completed.
     fn with_player(config: &Path) -> (Settings, Vec<String>) {
         let mut s = Settings::built_in();
+        let completed = complete_keys(&paths::keyboard_file(config));
         let results = [
             put(
                 &mut s.keys,
@@ -119,9 +120,28 @@ impl Settings {
                 AidSettings::from_text,
             ),
         ];
-        let refused = results.into_iter().filter_map(Result::err).collect();
-        (s, refused)
+        let refused = results
+            .into_iter()
+            .filter_map(Result::err)
+            .map(|e| format!("{e} (the game's own figures are used in its place)"));
+        (s, completed.into_iter().chain(refused).collect())
     }
+}
+
+/// The player's keyboard `file` written back whole if all it lacks is figures newer than it;
+/// what was done.
+fn complete_keys(file: &Path) -> Option<String> {
+    let name = file.display().to_string();
+    let text = crate::store::read_to_string(file).ok()?;
+    if KeySettings::from_text(&name, &text).is_ok() {
+        return None;
+    }
+    let (whole, added) = KeySettings::completed(&text)?;
+    KeySettings::from_text(&name, &whole).ok()?;
+    Some(match crate::store::write(file, &whole) {
+        Ok(()) => format!("{name}: added from the game's file: {}", added.join(", ")),
+        Err(e) => format!("cannot write {name}: {e}"),
+    })
 }
 
 /// `to` replaced by what the player's `file` holds, read by `from_text`; left as it is without
@@ -194,6 +214,37 @@ mod tests {
             let apart: Vec<_> = game.symmetric_difference(&frozen).collect();
             assert!(apart.is_empty(), "{name}: in one file only: {apart:?}");
         }
+    }
+
+    /// A keyboard's file from before a figure: it takes that one from the game's, keeps the
+    /// rest, is written back whole and said once. Refused for another reason, it is left alone.
+    #[test]
+    fn a_players_file_missing_a_figure_is_completed() {
+        let dir = std::env::temp_dir().join(format!("m7-key-file-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("controls")).unwrap();
+        let file = paths::keyboard_file(&dir);
+        let old = edited(KEYS, |v| {
+            v["settings"]["steer"]["return_speed"] = json!(2);
+            let throttle = v["settings"]["throttle"].as_object_mut().unwrap();
+            throttle.remove("full_press").unwrap();
+        });
+        std::fs::write(&file, &old).unwrap();
+        let mut mine = Settings::built_in();
+        mine.keys.steer.return_speed = 2.0;
+        let (read, said) = Settings::with_player(&dir);
+        assert_eq!(read, mine);
+        assert_eq!(said.len(), 1, "{said:?}");
+        assert!(said[0].ends_with(": throttle.full_press"), "{said:?}");
+        assert_eq!(Settings::with_player(&dir), (mine, Vec::new()));
+
+        let older = edited(&old, |v| v["format"] = json!(1));
+        std::fs::write(&file, &older).unwrap();
+        let (read, said) = Settings::with_player(&dir);
+        assert_eq!((read, said.len()), (Settings::built_in(), 1));
+        assert!(said[0].contains("format"), "{said:?}");
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), older);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// The player's files: none, one, all four, and one refused with its name while the others
