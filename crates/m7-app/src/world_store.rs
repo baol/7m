@@ -37,7 +37,7 @@ use std::sync::{Arc, Mutex, RwLock};
 
 /// Felt tiles are read within this distance of the car [m] (a tile is about a kilometre:
 /// at 200 km/h that is 20 s of driving ahead) and let go beyond `TILE_DROP`.
-pub const TILE_WANT: f64 = 2000.0;
+pub const TILE_WANT: f64 = m7_scene::roads::AROUND;
 pub const TILE_DROP: f64 = 2600.0;
 /// Mid objects are read within this distance of the car [m] (the far field's fine ring
 /// today is 5,120 m) and let go beyond `MID_DROP`.
@@ -159,6 +159,28 @@ pub struct World {
     retry: fn(u32) -> f64,
 }
 
+/// Scene bricks: a part per felt tile in memory; the places and the routes' outlines are
+/// the folder's directory's.
+impl m7_scene::roads::Roads for World {
+    fn part_at(&self, x: f64, z: f64) -> Option<Arc<dyn m7_scene::roads::Part>> {
+        self.terrain.tile_at(x, z).map(|t| t as Arc<dyn m7_scene::roads::Part>)
+    }
+    fn parts_near(&self, x: f64, z: f64, reach: f64) -> Vec<Arc<dyn m7_scene::roads::Part>> {
+        let near = self.terrain.tiles_near(x, z, reach);
+        near.into_iter().map(|t| t as Arc<dyn m7_scene::roads::Part>).collect()
+    }
+    fn georef(&self) -> m7_scene::geo::Georef {
+        m7_scene::geo::Georef::World(self.frame)
+    }
+    fn places(&self) -> &[m7_scene::format::Place] {
+        &self.directory.places
+    }
+    fn routes(&self) -> Vec<(u32, &[m7_scene::RoadSample])> {
+        let d = &self.directory;
+        d.world.roads.iter().zip(&d.roads).map(|(p, r)| (p.id, &r.samples[..])).collect()
+    }
+}
+
 /// An object's bytes by its path under the version folder (`5/<token>.m7t`,
 /// `13/<token>.<sum>.m7t`, `15/<token>.<sum>.full.m7m`, ...). Every read of the world's
 /// objects goes through here. `root` is the version folder: the cache of this run's
@@ -186,20 +208,26 @@ fn read_mid(read: &Reader, root: &Path, c: Cell, sum: u64) -> Result<Arc<MeshObj
 }
 
 fn read_tile(read: &Reader, root: &Path, c: Cell, sum: u64) -> Result<Arc<Tile>, String> {
-    if let Some(b) = crate::world_bricks::of(root) {
-        return b?.tile(c).map(Arc::new);
-    }
-    let rel = format!("{}/{}.{sum:016x}.m7t", c.level, c.token());
-    let b = read(root, &rel)?;
-    let t = Tile::read(&b, sum).map_err(|e| format!("{rel}: {e}"))?;
-    if t.cell != c {
-        return Err(format!("{rel}: not the object listed"));
+    let t = match crate::world_bricks::of(root) {
+        Some(b) => b?.tile(c)?,
+        None => {
+            let rel = format!("{}/{}.{sum:016x}.m7t", c.level, c.token());
+            let b = read(root, &rel)?;
+            let t = Tile::read(&b, sum).map_err(|e| format!("{rel}: {e}"))?;
+            if t.cell != c {
+                return Err(format!("{rel}: not the object listed"));
+            }
+            t
+        }
+    };
+    if let Some(&k) = ROUGHNESS.get() {
+        t.terrain.set_roughness(k);
     }
     Ok(Arc::new(t))
 }
 
 /// An obstacle's bits (equal obstacles from two tiles are one).
-fn bits(o: &Obstacle) -> Vec<u64> {
+pub(crate) fn bits(o: &Obstacle) -> Vec<u64> {
     let mut v = vec![o.kind as u64];
     match o.shape {
         Shape::Circle { c, r } => v.extend([0, c[0].to_bits(), c[1].to_bits(), r.to_bits()]),
@@ -558,6 +586,20 @@ impl World {
         })
     }
 
+    /// Reads the ground within a road's reach of `p` and waits for it (a tool's or a test's:
+    /// the game goes on meanwhile). Whether it could be had.
+    pub fn read_round(&self, p: [f64; 2], layout: &mut Layout) -> bool {
+        let t0 = std::time::Instant::now();
+        while !self.ready_within(p, crate::globe_jump::ROAD_REACH) {
+            self.pump(p, layout);
+            if t0.elapsed().as_secs_f64() > crate::globe_jump::GIVE_UP {
+                return false;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        true
+    }
+
     /// The checksums of tile `t`'s chunks at `kind`, by chunk cell (the tile in memory).
     pub fn chunks_of(&self, t: &Tile, kind: Kind) -> Vec<(Cell, u64)> {
         let lvl = crate::world_bake::CHUNK_LEVEL;
@@ -650,6 +692,9 @@ pub fn areas() -> Result<Vec<AreaFrame>, String> {
     let f = folder().ok_or("no world: set M7_WORLD to a baked folder (7m --bake-world) or to an http(s) address, or put a baked world in assets/world")?;
     Ok(directories_of(&f)?.1)
 }
+
+/// `--road-roughness`: the scale of the roads' roughness, given to every tile as it is read.
+pub static ROUGHNESS: std::sync::OnceLock<f64> = std::sync::OnceLock::new();
 
 /// The world opened last.
 static OPEN: Mutex<Option<Arc<World>>> = Mutex::new(None);

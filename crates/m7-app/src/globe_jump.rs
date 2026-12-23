@@ -128,9 +128,9 @@ pub fn ask(
 /// nearest road within [`ROAD_REACH`], facing the longer part of the road, else None (the
 /// place itself).
 pub fn landing(w: &crate::world_store::World, p: [f64; 2]) -> Option<Landing> {
-    let on = w.terrain.street_at(p[0], p[1], ROAD_REACH, Which::Any)?;
+    let on = w.street_at(p[0], p[1], ROAD_REACH, Which::Any)?;
     let along = on.whole().s1 - on.s >= on.s - on.whole().s0;
-    let (q, yaw, level) = w.terrain.lane(&on, along);
+    let (q, yaw, level) = w.lane(&on, along);
     Some((q, yaw, level, (q[0] - p[0]).hypot(q[1] - p[1])))
 }
 
@@ -268,10 +268,11 @@ mod tests {
         assert!((yaw.to_radians() - 1.5).abs() < 1e-4);
     }
 
-    /// With a baked world (`M7_WORLD`): a jump to a place near the Busa's start puts the
-    /// car on a road, in a lane, on the road's level, and that is the run's start.
     use m7_scene::roads::END_CLEAR;
 
+    /// With a baked world (`M7_WORLD`, the Busa's bricks: any other is an error): a jump to a
+    /// place near its start puts the car on a road, in a lane, on the road's level, and that
+    /// is the run's start.
     #[test]
     fn a_jump_lands_on_the_nearest_road() {
         let Some(w) = world() else {
@@ -279,6 +280,8 @@ mod tests {
             return;
         };
         let mut sim = crate::sim::Sim::new();
+        let busa = w.directory.places.iter().any(|p| p.name.starts_with("Riva"));
+        assert!(busa, "$M7_WORLD holds no Riva: this test's place is in the Busa's bricks ({})", w.root.display());
         // A place 300 m north-east of the area's start, as latitude and longitude.
         let s = w.directory.start;
         let want = [s[0] + 200.0, s[1] - 220.0];

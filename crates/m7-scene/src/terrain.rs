@@ -1127,6 +1127,8 @@ pub struct SceneTerrain {
     islands: Vec<IslandRt>,
     /// Each road's own number and its whole road's ends (`piece`).
     pieces: Vec<crate::format::RoadPiece>,
+    /// The routes' numbers and outlines (`world::outline`).
+    routes: Vec<(u32, Vec<crate::format::RoadSample>)>,
     /// Zebra crossings (painted bars on the asphalt).
     zebras: Vec<ZebraRt>,
     /// Per road, per sample: a junction section (`junction_sections`), made on first use.
@@ -1591,6 +1593,7 @@ impl SceneTerrain {
         // piece of it is rough as the whole)
         let spans: Vec<(u64, f64, f64, f64)> = pieces.iter().map(|p| (p.id as u64, p.s0, p.s1, p.half)).collect();
         let mut t = SceneTerrain {
+            routes: (scene.roads.iter().zip(&pieces).filter(|(r, _)| r.kind == crate::RoadKind::Main)).map(|(r, p)| (p.id, crate::world::outline(&r.samples).copied().collect())).collect(),
             pieces,
             xings: Vec::new(),
             grid: scene.grid.clone(),
@@ -1835,6 +1838,10 @@ impl SceneTerrain {
     /// height query (physics and anything built afterwards).
     pub fn set_roughness(&self, k: f64) {
         self.rough_scale.store(k.max(0.0).to_bits(), Ordering::Relaxed);
+    }
+    /// The routes' numbers and outlines (`roads::Roads::routes`).
+    pub fn routes(&self) -> &[(u32, Vec<crate::format::RoadSample>)] {
+        &self.routes
     }
     pub fn roughness_scale(&self) -> f64 {
         f64::from_bits(self.rough_scale.load(Ordering::Relaxed))

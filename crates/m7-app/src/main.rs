@@ -845,11 +845,12 @@ fn run(args: Vec<String>) {
     }
 
     // `--road-roughness K`: road surface roughness scale (0 = glass, 1 = as baked), set
-    // before anything samples the road scene's terrain (every baked road scene).
+    // before anything samples the road scene's terrain (every baked road scene, the bricks).
     if let Some(v) = arg_value(&args, "--road-roughness") {
         match v.parse::<f64>() {
             // (`cli::check` took only numbers of 0 or more)
             Ok(k) if k.is_finite() && k >= 0.0 => {
+                let _ = world_store::ROUGHNESS.set(k);
                 let want = arg_value(&args, "--scene").and_then(|n| scene::SceneId::parse(&n));
                 for id in scene::SceneId::ALL.into_iter().filter(|id| {
                     id.file().is_some()

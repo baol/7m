@@ -219,9 +219,14 @@ Points that hold the design together:
 - **A scene's roads are asked in one place** (`m7_scene::roads`): the road at a point, its
   lanes, the ground there. The rules are the trait's own, over the parts of
   ground in memory; a pack (one part) and the scene bricks (a part per felt tile) say only
-  which parts those are. `Sim::roads` hands out whichever the run is on. On it so far: the
-  reset to the road, the surface under a tyre, the globe's landing. A road is known by its
-  own number and stations, never by its place in a list.
+  which parts those are, and where the places and the routes' stations are listed (the
+  scene; the bricks' level-9 headers, which keep each route's cross-sections about every
+  250 m, `world::route_outline`). `Sim::roads` hands out whichever the run is on. On it:
+  the reset to the road, the surface under a tyre, the globe's landing, the street and
+  kilometre readout, `--at`, the drive log and `--where`, autodrive. The timed run is not
+  yet. The game looks for a road 2 km round (`roads::AROUND`, the ground the
+  bricks keep in memory), so a pack and its bricks answer the same; farther from the
+  route its kilometres come from the outline. A road is known by its own number and stations, never by its place in a list.
 - **Scenes differ by data, not by code.** The coast road and the lake valley are two
   baked files of one format (version 9, which added the drawing rules a scene was baked
   for; version 8 added lakes, each at its own level, and ground above 605 m; files of

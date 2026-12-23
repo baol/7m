@@ -11,7 +11,7 @@ use crate::shaping::RawInput;
 pub use crate::sim_car::SimCar;
 use m7_physics::nalgebra::Vector3;
 use m7_physics::Terrain;
-use m7_scene::roads::{Roads, Spot, Stretch, Which};
+use m7_scene::roads::{Roads, Spot, Which, AROUND};
 use std::sync::Arc;
 
 /// Fixed physics tick [s].
@@ -69,7 +69,7 @@ pub struct Sim {
     /// is put there once the ground is there (as a jump lands, `globe_jump::land`), and
     /// since when it waits. Any other move of the car drops it (`place`,
     /// `teleport_level`).
-    pub world_place: Option<(String, std::time::Instant)>,
+    pub world_place: Option<(String, Goal, std::time::Instant)>,
     /// How long a place asked for waits for the bricks the nearest road is looked for in
     /// (`globe_jump::ROAD_REACH`) before it makes do with those round the place itself
     /// (`HOLD_REACH`) [s]: `globe_jump::GIVE_UP` (the tests shorten it).
@@ -344,61 +344,108 @@ impl Sim {
         if i == 0 {
             self.world_place = None;
         }
+        let (label, goal) = self.goal(at)?;
+        // The world scene: its ground there may not be read yet (it is read round the car):
+        // put the car there once it is (`advance`). (It reads its ground round player 1's
+        // car: the others are put down at once.)
+        // (A start point waits by itself: `teleport_level`.)
+        let waits = matches!(goal, Goal::At { .. } | Goal::Route { .. });
+        if let Some(w) = self.world.clone().filter(|_| waits) {
+            let p = goal.point();
+            let mut layout = std::mem::take(&mut self.layout);
+            w.pump(p, &mut layout);
+            self.layout = layout;
+            if i == 0 && !w.ready_within(p, goal.reach()) {
+                self.world_place = Some((at.to_string(), goal, std::time::Instant::now()));
+                return Ok(format!("{label}, once the ground there is read"));
+            }
+        }
+        self.put(i, &label, goal)
+    }
+
+    /// What `--at`'s words ask for in this scene, and what to call it.
+    fn goal(&self, at: &str) -> Result<(String, Goal), String> {
         if let Some(c) = crate::cli::at_coords(at) {
-            let (x, z, yaw_deg, free) = c?;
-            let yaw = yaw_deg.to_radians();
-            // The world scene: its ground there may not be read yet (it is read round the
-            // car): put the car there once it is (`advance`), as a jump lands, on the
-            // nearest road of the bricks round it (`globe_jump::landing`). (The world scene
-            // reads its ground round player 1's car: the others are put down at once.)
-            if let Some(w) = self.world.clone() {
-                let mut layout = std::mem::take(&mut self.layout);
-                w.pump([x, z], &mut layout);
-                self.layout = layout;
-                if i == 0 && !w.ready_within([x, z], world_place_reach(free)) {
-                    self.world_place = Some((at.to_string(), std::time::Instant::now()));
-                    return Ok(format!("at {x:.0}, {z:.0}, once the ground there is read"));
-                }
-                return self.put_in_world(i, &w, [x, z], yaw, free);
-            }
-            match (free, self.road_reset_point([x, z], yaw)) {
-                (false, Some((p, y, level))) => self.teleport_level(i, p, y, level),
-                _ => self.teleport(i, [x, z], yaw),
-            }
-            return Ok(format!("at {x:.0}, {z:.0}"));
+            let (x, z, yaw, free) = c?;
+            let goal = Goal::At { p: [x, z], yaw: yaw.to_radians(), free };
+            return Ok((format!("at {x:.0}, {z:.0}"), goal));
         }
         let norm = |n: &str| n.trim().to_lowercase().replace(['-', '_'], " ");
-        if let Some((name, p, yaw)) = self
-            .layout
-            .starts
-            .iter()
-            .find(|(n, _, _)| norm(n) == norm(at))
-            .cloned()
-        {
-            self.teleport(i, p, yaw);
-            return Ok(name);
+        let low = norm(at);
+        let starts = &self.layout.starts;
+        if let Some((name, p, yaw)) = starts.iter().find(|(n, _, _)| norm(n) == low) {
+            return Ok((name.clone(), Goal::Start { p: *p, yaw: *yaw }));
         }
-        if let Some(road) = self.road.clone() {
-            // The coast road's timed run: its start (`--at lampare`).
-            if let Some(r) = crate::road_course::for_scene(&road)
-                .filter(|r| norm(&r.start.name) == norm(at))
-            {
-                let (p, yaw, level) = crate::road_course::home(&road.terrain, &r);
+        let unknown = || {
+            let names = self.start_names();
+            let known = match names.is_empty() {
+                true => "it has no named ones: give X,Z[,YAW_DEG] in metres".to_string(),
+                false => format!("known: {}; or X,Z[,YAW_DEG] in metres", names.join(", ")),
+            };
+            format!("no start point '{at}' in the {}; {known}", self.scene.label())
+        };
+        let roads = self.roads().ok_or_else(unknown)?;
+        // The coast road's timed run: its start (`--at lampare`).
+        if let Some((road, r)) = self.road.as_ref().and_then(|road| {
+            let r = crate::road_course::for_scene(road)?;
+            (norm(&r.start.name) == low).then_some((road, r))
+        }) {
+            let spot = crate::road_course::home(&road.terrain, &r);
+            let label = format!("the timed run's start, {}", r.start.name);
+            return Ok((label, Goal::Spot(spot)));
+        }
+        // A station of the route (of several, the one it is nearest to the car on), or a
+        // place: its own start, else the route at its station.
+        let car = self.cars[0].car.cg_position();
+        let (label, s, on) = match low.parse::<f64>() {
+            Ok(s) if s.is_finite() => {
+                (format!("station {s:.0} m"), s, roads.route_point(None, s, [car.x, car.z]))
+            }
+            _ => {
+                let full = named_places(roads).find(|p| norm(&p.name) == low);
+                let p = full
+                    .or_else(|| named_places(roads).find(|p| norm(&p.name).starts_with(&low)))
+                    .ok_or_else(unknown)?;
+                // (a brick header gives a place near a road itself as its start: none of its own)
+                if let Some([x, z, yaw]) = p.start.filter(|q| *q != [p.p[0], p.p[1], 0.0]) {
+                    let goal = Goal::At { p: [x, z], yaw, free: true };
+                    return Ok((format!("{} (at {x:.0}, {z:.0})", p.name), goal));
+                }
+                let on = roads.route_of(p);
+                if on.is_none() {
+                    // (bricks cut before their headers held the routes' outline: the road
+                    // nearest the place)
+                    let goal = Goal::At { p: p.p, yaw: 0.0, free: false };
+                    return Ok((format!("{} (the nearest road)", p.name), goal));
+                }
+                (format!("{} (station {:.0} m)", p.name, p.s), p.s, on)
+            }
+        };
+        let (route, near) = on.ok_or("this scene lists no route to count stations along")?;
+        Ok((format!("{label}, facing west"), Goal::Route { route, s, near }))
+    }
+
+    /// Car `i` at a goal, whose ground (on scene bricks) has been waited for.
+    fn put(&mut self, i: usize, label: &str, goal: Goal) -> Result<String, String> {
+        match goal {
+            Goal::At { p, yaw, free } => match self.world.clone() {
+                // (as a jump lands: on the nearest road of the bricks round it)
+                Some(w) => self.put_in_world(i, &w, p, yaw, free)?,
+                None => match (free, self.road_reset_point(p, yaw)) {
+                    (false, Some((p, y, level))) => self.teleport_level(i, p, y, level),
+                    _ => self.teleport(i, p, yaw),
+                },
+            },
+            Goal::Start { p, yaw } => self.teleport(i, p, yaw),
+            Goal::Spot((p, yaw, level)) => self.teleport_level(i, p, yaw, level),
+            Goal::Route { route, s, near } => {
+                let roads = self.roads().ok_or("not on a road scene")?;
+                let on = roads.road_at(route, s, near).ok_or("no ground of the route there")?;
+                let (p, yaw, level) = roads.lane(&on, false);
                 self.teleport_level(i, p, yaw, level);
-                return Ok(format!("the timed run's start, {}", r.start.name));
             }
-            return self.place_at(i, at);
         }
-        let names = self.start_names();
-        Err(format!(
-            "no start point '{at}' in the {}; {}",
-            self.scene.label(),
-            if names.is_empty() {
-                "it has no named ones: give X,Z[,YAW_DEG] in metres".to_string()
-            } else {
-                format!("known: {}; or X,Z[,YAW_DEG] in metres", names.join(", "))
-            }
-        ))
+        Ok(label.to_string())
     }
 
     /// The names `--at` takes in this scene: its named start points and, on a road scene,
@@ -408,7 +455,9 @@ impl Sim {
         if let Some(r) = &self.road {
             // (The timed run's start, when its file fits this scene, `road_course::for_scene`.)
             v.extend(crate::road_course::for_scene(r).map(|c| c.start.name.clone()));
-            v.extend(r.scene.places.iter().map(|p| p.name.clone()));
+        }
+        if let Some(r) = self.roads() {
+            v.extend(named_places(r).map(|p| p.name.clone()));
         }
         v
     }
@@ -432,51 +481,52 @@ impl Sim {
     /// The roads of the scene, a pack's or the scene bricks' in memory (None on the lot).
     pub fn roads(&self) -> Option<&dyn Roads> {
         let pack = self.road.as_ref().map(|r| r as &dyn Roads);
-        pack.or_else(|| self.world.as_ref().map(|w| &w.terrain as &dyn Roads))
+        pack.or_else(|| self.world.as_deref().map(|w| w as &dyn Roads))
     }
 
     /// Nearest right-hand lane point, heading and the height of that road's own level there
     /// (None on the lot).
     pub fn road_reset_point(&self, p: [f64; 2], yaw: f64) -> Option<Spot> {
         let roads = self.roads()?;
-        let on = roads.street_at(p[0], p[1], f64::INFINITY, Which::Any)?;
+        let on = roads.street_at(p[0], p[1], AROUND, Which::Any)?;
         // Same way as the road or against it?
         Some(roads.lane(&on, (yaw - on.yaw).cos() >= 0.0))
     }
 
-    /// On a road scene: where car `i` is along road 0 and what lies ahead in the direction
+    /// On a road scene: where car `i` is along the route and what lies ahead in the direction
     /// it faces: "km 12.3 | 8.6 km to Cefalù | next Finale 1.2 km". The far end is the
     /// last town (else any place) along the route that way.
     pub fn route_readout(&self, i: usize) -> Option<String> {
-        let road = self.road.as_ref()?;
-        let t = &road.terrain;
+        let roads = self.roads()?;
         let car = &self.cars[i].car;
         let cg = car.cg_position();
-        let (s, _, ryaw) = t.nearest_on(0, cg.x, cg.z)?;
+        let (route, s, route_yaw) = roads.along_route(cg.x, cg.z)?;
         let f = car.chassis_pose().rotation * m7_physics::nalgebra::Vector3::x();
         let yaw = (-f.z).atan2(f.x);
-        let dir = if (yaw - ryaw).cos() >= 0.0 { 1.0 } else { -1.0 };
+        let dir = if (yaw - route_yaw).cos() >= 0.0 { 1.0 } else { -1.0 };
         let mut out = format!("km {:.1}", s / 1000.0);
         // Off the route on a named street of a village: its name first.
-        if let Some((ri, _, d, _)) = t.nearest_section(cg.x, cg.z) {
-            let r = &road.scene.roads[ri];
-            if ri != 0
-                && r.kind == m7_scene::format::RoadKind::Street
-                && d.abs() < 8.0
+        if let Some(on) = roads.street_at(cg.x, cg.z, AROUND, Which::Any) {
+            let r = on.road();
+            if r.kind == m7_scene::format::RoadKind::Street
+                && on.d.abs() < 8.0
                 && !r.name.is_empty()
                 && !r.name.ends_with(" street")
             {
                 out = format!("{} | {out}", r.name);
             }
         }
-        let places = &road.scene.places;
+        // (the places whose station is counted along this route)
+        let here = |p: &&m7_scene::format::Place| roads.route_of(p).is_some_and(|o| o.0 == route);
+        let places: Vec<_> = named_places(roads).filter(here).collect();
         let ahead = |p: &&m7_scene::format::Place| (p.s - s) * dir > 30.0;
-        let towns = places.iter().filter(|p| p.kind == "town").filter(ahead);
+        let towns = places.iter().copied().filter(|p| p.kind == "town").filter(ahead);
         let end = towns
             .max_by(|a, b| (a.s * dir).total_cmp(&(b.s * dir)))
             .or_else(|| {
                 places
                     .iter()
+                    .copied()
                     .filter(ahead)
                     .max_by(|a, b| (a.s * dir).total_cmp(&(b.s * dir)))
             });
@@ -485,6 +535,7 @@ impl Sim {
         }
         if let Some(n) = places
             .iter()
+            .copied()
             .filter(ahead)
             .min_by(|a, b| (a.s - s).abs().total_cmp(&(b.s - s).abs()))
         {
@@ -493,55 +544,6 @@ impl Sim {
             }
         }
         Some(out)
-    }
-
-    /// On a road scene: put car `i` on the route (road 0) at a station [m] or at the route
-    /// point nearest a named place (case-insensitive prefix; - and _ read as spaces), right-hand lane, facing west
-    /// (decreasing station). Returns what was done.
-    pub fn place_at(&mut self, i: usize, what: &str) -> Result<String, String> {
-        let road = self.road.clone().ok_or("not on a road scene")?;
-        let want = what.trim();
-        let (s, label) = match want.parse::<f64>() {
-            Ok(s) if s.is_finite() => (s, format!("station {s:.0} m")),
-            _ => {
-                // "castel-di-tusa" and "castel_di_tusa" name the same place as "Castel di Tusa"
-                let norm = |n: &str| n.to_lowercase().replace(['-', '_'], " ");
-                let low = norm(want);
-                let p = road
-                    .scene
-                    .places
-                    .iter()
-                    .find(|p| norm(&p.name) == low)
-                    .or_else(|| {
-                        road.scene
-                            .places
-                            .iter()
-                            .find(|p| norm(&p.name).starts_with(&low))
-                    })
-                    .ok_or_else(|| {
-                        format!(
-                            "no place '{want}' on this road (known: {})",
-                            road.scene
-                                .places
-                                .iter()
-                                .map(|p| p.name.as_str())
-                                .collect::<Vec<_>>()
-                                .join(", ")
-                        )
-                    })?;
-                // A place with its own start pose (off road 0: the camping's lane).
-                if let Some([x, z, yaw]) = p.start {
-                    let label = format!("{} (at {x:.0}, {z:.0})", p.name);
-                    self.teleport(i, [x, z], yaw);
-                    return Ok(label);
-                }
-                (p.s, format!("{} (station {:.0} m)", p.name, p.s))
-            }
-        };
-        let on = Stretch::on(road.clone(), 0, s).ok_or("the route is closed")?;
-        let (q, yaw, level) = road.lane(&on, false);
-        self.teleport_level(i, q, yaw, level);
-        Ok(format!("{label}, facing west"))
     }
 
     /// The world scene, its bricks round `p` read: car `i` on the nearest road within
@@ -556,11 +558,11 @@ impl Sim {
         p: [f64; 2],
         yaw: f64,
         free: bool,
-    ) -> Result<String, String> {
+    ) -> Result<(), String> {
         let landing = crate::globe_jump::landing(w, p);
         if let (false, Some((q, y, level, _))) = (free, landing) {
             self.teleport_level(i, q, y, level);
-            return Ok(format!("at {:.0}, {:.0}", p[0], p[1]));
+            return Ok(());
         }
         let road = if free { "" } else { ", and no road within 1500 m" };
         if w.terrain.tile_at(p[0], p[1]).is_none() {
@@ -583,7 +585,7 @@ impl Sim {
             .filter(|l| (l.0[0] - p[0]).hypot(l.0[1] - p[1]) < 0.5)
             .map_or(f64::INFINITY, |l| l.2);
         self.teleport_level(i, p, yaw, level);
-        Ok(format!("at {:.0}, {:.0}", p[0], p[1]))
+        Ok(())
     }
 
     /// Place car `i` at (x, z) facing `yaw`, stopped. On a road scene it goes onto the level
@@ -591,15 +593,12 @@ impl Sim {
     /// tunnel, not the hill above it), else onto the top level.
     pub fn teleport(&mut self, i: usize, p: [f64; 2], yaw: f64) {
         let level = self
-            .road
-            .as_ref()
+            .roads()
             .and_then(|r| {
-                let t = &r.terrain;
-                let (ri, s, d, _) = t.nearest_section(p[0], p[1])?;
-                let smp =
-                    &t.samples(ri)[(s.round().max(0.0) as usize).min(t.samples(ri).len() - 1)];
-                let edge = if d < 0.0 { smp.hw[0] } else { smp.hw[1] } + smp.verge;
-                (d.abs() <= edge + 2.0).then(|| t.design_y(ri, s, d.clamp(-edge, edge)))
+                let on = r.street_at(p[0], p[1], AROUND, Which::Any)?;
+                let edge = if on.d < 0.0 { on.at.hw[0] } else { on.at.hw[1] } + on.at.verge;
+                let (t, ri) = on.on_part();
+                (on.d.abs() <= edge + 2.0).then(|| t.design_y(ri, on.s, on.d.clamp(-edge, edge)))
             })
             .unwrap_or(f64::INFINITY);
         self.teleport_level(i, p, yaw, level);
@@ -619,7 +618,8 @@ impl Sim {
             w.pump(p, &mut layout);
             self.layout = layout;
             let at = format!("{:.3},{:.3},{:.3},free", p[0], p[1], yaw.to_degrees());
-            self.world_place = Some((at, std::time::Instant::now()));
+            let goal = Goal::At { p, yaw, free: true };
+            self.world_place = Some((at, goal, std::time::Instant::now()));
             return;
         }
         // Road scenes are not flat: drop the car from a little higher so no wheel starts
@@ -905,12 +905,13 @@ impl Sim {
         vals.map(|x| x as f32)
     }
 
-    /// Where car `i`'s CG is on the road scene: (road, station s [m], lateral offset d from
-    /// the centre line [m], positive to the right looking along s). None on the lot.
-    pub fn road_position(&self, i: usize) -> Option<(usize, f64, f64)> {
+    /// Where car `i`'s CG is on the road scene: (the road's number (`RoadPiece::number`), station s [m],
+    /// lateral offset d from the centre line [m], positive to the right looking along s).
+    /// None on the lot.
+    pub fn road_position(&self, i: usize) -> Option<(u32, f64, f64)> {
         let p = self.cars[i].car.cg_position();
-        let (ri, s, d, _) = self.road.as_ref()?.terrain.nearest_section(p.x, p.z)?;
-        Some((ri, s, d))
+        let on = self.roads()?.street_at(p.x, p.z, AROUND, Which::Any)?;
+        Some((on.whole().number(), on.s, on.d))
     }
 
     /// Physics time not yet stepped [s] (`advance`).
@@ -928,31 +929,28 @@ impl Sim {
         if let Some(w) = self.world.clone() {
             // (a place asked for whose ground is not read yet: the store reads round it, and
             // the car is put there once it is)
-            let target = self
-                .world_place
-                .as_ref()
-                .and_then(|(at, since)| Some((crate::cli::at_coords(at)?.ok()?, since.elapsed().as_secs_f64())));
+            let target = self.world_place.as_ref().map(|(_, goal, since)| (goal.clone(), since.elapsed().as_secs_f64()));
             // (the reach waited for: a road's, until the wait gives up on the bricks beyond
             // the place's own, one that could not be read)
-            let mut reach = target.map_or(crate::world_store::HOLD_REACH, |(c, waited)| match waited > self.world_give_up {
-                true => crate::world_store::HOLD_REACH,
-                false => world_place_reach(c.3),
-            });
-            let mut p = target.map_or_else(
-                || {
+            let mut reach = match &target {
+                Some((goal, waited)) if *waited <= self.world_give_up => goal.reach(),
+                _ => crate::world_store::HOLD_REACH,
+            };
+            let mut p = match &target {
+                Some((goal, _)) => goal.point(),
+                None => {
                     let p = self.cars[0].car.cg_position();
                     [p.x, p.z]
-                },
-                |(c, _)| [c.0, c.1],
-            );
+                }
+            };
             w.pump(p, &mut self.layout);
             let mut ready = w.ready_within(p, reach);
-            if let (true, Some(((x, z, yaw, free), waited))) = (ready, target) {
-                let (at, _) = self.world_place.take().unwrap();
-                if waited > self.world_give_up && !free {
-                    bevy::log::warn!("world: {at}: the bricks within {:.0} m could not all be read in {:.0} s: the nearest road among those that were", crate::globe_jump::ROAD_REACH, self.world_give_up);
+            if let (true, Some((goal, waited))) = (ready, target) {
+                let (at, _, _) = self.world_place.take().unwrap();
+                if waited > self.world_give_up && goal.reach() > crate::world_store::HOLD_REACH {
+                    bevy::log::warn!("world: {at}: the bricks within {:.0} m could not all be read in {:.0} s: the nearest road among those that were", goal.reach(), self.world_give_up);
                 }
-                match self.put_in_world(0, &w, [x, z], yaw.to_radians(), free) {
+                match self.put(0, &at, goal) {
                     Ok(_) => bevy::log::info!("world: the ground at {at} is read: the car is there"),
                     Err(e) => {
                         // (the car stays where it was; the restart key goes to the area's start)
@@ -989,15 +987,43 @@ impl Sim {
     }
 }
 
-/// How far round a place asked for in the world scene its bricks must be read before the
-/// car is put there: on the spot (`,free`), the car's own reach; else the reach a road is
-/// looked for in (`globe_jump::ROAD_REACH`), so the nearest road is the same whatever was
-/// read first.
-fn world_place_reach(free: bool) -> f64 {
-    match free {
-        true => crate::world_store::HOLD_REACH,
-        false => crate::globe_jump::ROAD_REACH,
+/// Where `--at`'s words put a car.
+#[derive(Clone, Debug)]
+pub enum Goal {
+    /// At a point: on the nearest road, or on the spot (`free`).
+    At { p: [f64; 2], yaw: f64, free: bool },
+    /// One of the scene's start points.
+    Start { p: [f64; 2], yaw: f64 },
+    /// A place on a road's own level.
+    Spot(Spot),
+    /// On a route at a station, facing west (decreasing station); `near`: about where.
+    Route { route: u32, s: f64, near: [f64; 2] },
+}
+
+impl Goal {
+    fn point(&self) -> [f64; 2] {
+        match self {
+            Goal::At { p, .. } | Goal::Start { p, .. } => *p,
+            Goal::Spot((p, _, _)) => *p,
+            Goal::Route { near, .. } => *near,
+        }
     }
+
+    /// How far round it the bricks of the world scene must be read before the car is put
+    /// there: on the spot, the car's own reach; else the reach a road is looked for in, so
+    /// the nearest road is the same whatever was read first.
+    fn reach(&self) -> f64 {
+        match self {
+            Goal::At { free: false, .. } | Goal::Route { .. } => crate::globe_jump::ROAD_REACH,
+            _ => crate::world_store::HOLD_REACH,
+        }
+    }
+}
+
+/// The scene's named places (the bricks' list also holds each start again as a jump point
+/// of the globe's).
+fn named_places(r: &dyn Roads) -> impl Iterator<Item = &m7_scene::format::Place> {
+    r.places().iter().filter(|p| p.kind != "start")
 }
 
 #[cfg(test)]

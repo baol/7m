@@ -1158,10 +1158,12 @@ the option wins). If the car reaches ground not read yet, the game stands still 
 is there, and after a second a line on the screen says it is reading the ground. A brick
 that cannot be had (no network, say) is asked for again after 2, 5, 10 and 30 seconds,
 then every 30 seconds, and the line says so and when the next try is; the game goes on by
-itself once it is read. Not there yet: the road and kilometre readout, timed runs, and
-place names for `--at`. `--at X,Z` works: the game waits for the ground there, then puts
-the car on the nearest road within 1.5 km, as a jump from the globe does (`,free`: on
-the spot). If a brick in those 1.5 km cannot be had for 90 seconds, the car goes onto the
+itself once it is read. Not there yet: timed runs. The road and kilometre readout and
+`--at` with a place's name or a station are there with bricks baked from now on (older
+ones do not list the roads' stations: there a name goes to the road nearest the place).
+With `--at` the game
+waits for the ground there, then puts the car on the road at that place, or for `X,Z` on
+the nearest road within 1.5 km, as a jump from the globe does (`,free`: on the spot). If a brick in those 1.5 km cannot be had for 90 seconds, the car goes onto the
 nearest road among those read, or onto the ground at the place. A place with no ground
 (out at sea, beyond the bricks) is refused: at the start the game says so and stops, and
 later the car stays where it is and the screen says why. A folder or an address
@@ -1896,7 +1898,7 @@ timeline: click or drag on a plot to scrub, and the car, cameras and HUD show th
 Every drive is also written to `telemetry.csv` (one row per frame, overwritten at each
 start; see [Where your files live](#where-your-files-live)). The last columns say where the car was: `x`, `y`,
 `z` (centre of gravity, m; X east, Y up, Z south), `scene` (`lot` or `tusa-cefalu`), and on
-the road `road` (index), `station` (distance along that road, m) and `offset` (from its
+the road `road` (the road's number, the same from bake to bake), `station` (distance along that road, m) and `offset` (from its
 centre line, m, positive to the right looking along the station; empty on the lot), then
 `contact_n` (largest guard-rail / barrier / wall contact force since the previous row,
 N) and `car` (`roadster` or `hatchback-4x4`). The very last three are the frame's cost: `frame_ms` (wall time of the rendered frame),
@@ -1909,11 +1911,11 @@ asphalt and what it hit:
 
 ```
 off-road excursions: 1 (a wheel or the car's centre off the asphalt)
-      time  road    station  side      offset      edge     speed  time off   furthest  worst
-     6.5 s     0     1601 m  left      -7.36 m     8.0 m   61 km/h    5.47 s   -60.70 m  car off
+      time  road                      station  side      offset      edge     speed  time off   furthest  worst
+     6.5 s  SS113                      1601 m  left      -7.36 m     8.0 m   61 km/h    5.47 s   -60.70 m  car off
 impacts: 1 (recorded contact force with rails, barriers, walls)
-      time  road    station  side      offset     speed   contact  peak force  peak g  speed lost
-     6.5 s     0     1601 m  left      -7.36 m   61 km/h    0.08 s    228.6 kN    35.7      6 km/h
+      time  road                      station  side      offset     speed   contact  peak force  peak g  speed lost
+     6.5 s  SS113                      1601 m  left      -7.36 m   61 km/h    0.08 s    228.6 kN    35.7      6 km/h
 ```
 
 An excursion is located where a wheel (a point half the recorded car's track width from

@@ -34,7 +34,12 @@
   world scene's bricks and the whole scene park the same cars.
 
 - In the world scene R puts the car back on the nearest road, in its lane, and the tyres
-  sound, mark and raise dust by the ground they are on, as in the other scenes.
+  sound, mark and raise dust by the ground they are on, as in the other scenes. The street
+  and kilometre readout, `--at` with a place's name or a station, `--where`, the notes'
+  ground points and `--road-roughness` work there too (the readout and stations with
+  bricks that hold the roads' outline).
+- The drive log's `road` column holds the road's number, which stays the same from bake
+  to bake, instead of its place in the scene's list; `--where` prints the road's name.
 - A square paved in stone setts is stone right up to where a street ends: Piazza Duomo in
   Cefalù had a block of asphalt 4 m by 3 m past the ends of Via Mandralisca and Corso
   Ruggero, and Castel di Tusa's station yard had some too, drawn and felt.

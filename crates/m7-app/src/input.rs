@@ -1,6 +1,7 @@
 //! Keyboard / gamepad → `RawInput` (the shaping itself lives in `shaping`, at the physics
 //! rate), plus the app toggles (camera, flex, body mode, help, reset, pause).
 
+use m7_scene::roads::{Roads, Stretch, Which, AROUND};
 use crate::audio::EngineAudio;
 use crate::camera::CamState;
 use crate::car_view::{ViewSettings, FLEX_STEPS};
@@ -479,55 +480,46 @@ pub fn set_autodrive_road(name: &str) {
     let _ = AUTODRIVE_ROAD.set(name.to_string());
 }
 
-/// The road the autodriver follows in this scene: road 0, or the one `--bench-road` names:
-/// the first road of that name, else of the one name that holds it ("Ruggero": Corso
-/// Ruggero). The index is looked up once and kept while the scene's road of that index
-/// still matches. A name the scene does not have, or a part of more than one name, stops
-/// the run: a bench on another road than the one asked for would measure the wrong place.
-fn autodrive_road_index(road: &crate::scene::RoadScene) -> usize {
-    use std::sync::atomic::{AtomicUsize, Ordering};
-    static KEPT: AtomicUsize = AtomicUsize::new(usize::MAX);
-    // (the scene's road count when it was kept: another scene looks it up again)
-    static KEPT_OF: AtomicUsize = AtomicUsize::new(usize::MAX);
+/// The road the autodriver follows, at `p`: the scene's route, or the road `--bench-road`
+/// names, the nearest of that name, else of the one name that holds it ("Ruggero": Corso
+/// Ruggero). It is looked up once and kept by its number. A name the scene does not have
+/// (on scene bricks: near the car), or a part of more than one name, stops the run: a
+/// bench on another road than the one asked for would measure the wrong place.
+fn autodrive_street(roads: &dyn Roads, p: [f64; 2]) -> Option<Stretch> {
+    static KEPT: std::sync::Mutex<Option<u32>> = std::sync::Mutex::new(None);
+    let on = |which| roads.street_at(p[0], p[1], f64::INFINITY, which);
     let Some(name) = AUTODRIVE_ROAD.get() else {
-        return 0;
+        // (as far as scene bricks have their ground round the car)
+        return roads.street_at(p[0], p[1], AROUND, Which::Route);
     };
-    let roads = &road.scene.roads;
-    let kept = KEPT.load(Ordering::Relaxed);
-    if KEPT_OF.load(Ordering::Relaxed) == roads.len()
-        && roads
-            .get(kept)
-            .is_some_and(|r| r.name.contains(name.as_str()))
-    {
-        return kept;
+    let mut kept = KEPT.lock().unwrap();
+    if let Some(o) = kept.and_then(|id| on(Which::Road(id))) {
+        return Some(o);
     }
-    let ri = roads.iter().position(|r| &r.name == name).or_else(|| {
-        let mut names: Vec<&str> = roads
-            .iter()
-            .filter(|r| r.name.contains(name.as_str()))
-            .map(|r| r.name.as_str())
-            .collect();
-        names.sort_unstable();
-        names.dedup();
-        match names.as_slice() {
-            [one] => roads.iter().position(|r| r.name == *one),
-            [] => {
-                eprintln!("--bench-road: this scene has no road named '{name}'");
-                std::process::exit(1);
-            }
-            many => {
-                eprintln!(
-                    "--bench-road: '{name}' is in more than one road's name: {}",
-                    many.join(", ")
-                );
-                std::process::exit(1);
-            }
+    if kept.is_some() && roads.parts_near(p[0], p[1], AROUND).iter().all(|t| t.scene().roads.iter().all(|r| !r.name.contains(name.as_str()))) {
+        // (driven on it before, and none of its ground is here)
+        return None;
+    }
+    let parts = roads.parts_near(p[0], p[1], f64::INFINITY);
+    let all = parts.iter().flat_map(|t| t.scene().roads.iter());
+    let mut names: Vec<&str> = all.map(|r| r.name.as_str()).filter(|n| n.contains(name.as_str())).collect();
+    names.sort_unstable();
+    names.dedup();
+    let full = match names.as_slice() {
+        v if v.contains(&name.as_str()) => name.as_str(),
+        [one] => one,
+        [] => {
+            eprintln!("--bench-road: this scene has no road named '{name}'");
+            std::process::exit(1);
         }
-    });
-    let ri = ri.expect("a road found above");
-    KEPT.store(ri, Ordering::Relaxed);
-    KEPT_OF.store(roads.len(), Ordering::Relaxed);
-    ri
+        many => {
+            eprintln!("--bench-road: '{name}' is in more than one road's name: {}", many.join(", "));
+            std::process::exit(1);
+        }
+    };
+    let o = on(Which::Named(full))?;
+    *kept = Some(o.whole().id);
+    Some(o)
 }
 
 pub fn set_autodrive_kmh(kmh: f64) {
@@ -540,8 +532,7 @@ pub fn set_autodrive_kmh(kmh: f64) {
 /// `--autodrive` on a road scene: follow the right-hand lane centre of the main road (or
 /// of the road `--bench-road` names) at about 50 km/h (pure pursuit on the road samples),
 /// slowing for tight bends.
-fn autodrive_road(sim: &mut crate::sim::Sim, road: &crate::scene::RoadScene) -> RawInput {
-    let t = &road.terrain;
+fn autodrive_road(sim: &mut crate::sim::Sim) -> RawInput {
     let tl = *sim.cars[0].car.telemetry();
     let pose = sim.cars[0].car.chassis_pose();
     let f = pose.rotation * m7_physics::nalgebra::Vector3::x();
@@ -552,17 +543,12 @@ fn autodrive_road(sim: &mut crate::sim::Sim, road: &crate::scene::RoadScene) -> 
         direct_pedals: true,
         ..Default::default()
     };
-    // Follow the main road (road 0), or the road `--bench-road` names.
-    let ri = autodrive_road_index(road);
-    let Some((s, _, ryaw)) = t.nearest_on(ri, cg.x, cg.z) else {
+    let Some(on) = sim.roads().and_then(|r| autodrive_street(r, [cg.x, cg.z])) else {
         return r;
     };
-    let dir = if (yaw - ryaw).cos() >= 0.0 { 1.0 } else { -1.0 };
-    let ss = t.samples(ri);
-    let lane = |s: f64| {
-        let i = (s.round().max(0.0) as usize).min(ss.len() - 1);
-        dir * crate::scene::lane_offset(&ss[i]).max(1.5)
-    };
+    let ((t, ri), s) = (on.on_part(), on.s);
+    let dir = if (yaw - on.yaw).cos() >= 0.0 { 1.0 } else { -1.0 };
+    let lane = |s: f64| dir * crate::scene::lane_offset(on.section(s)).max(1.5);
     let v = tl.speed;
     let look = (0.9 * v).max(7.0);
     let (tp, _, _) = t.road_point(ri, s + dir * look, lane(s + dir * look));
@@ -594,16 +580,7 @@ fn autodrive_road(sim: &mut crate::sim::Sim, road: &crate::scene::RoadScene) -> 
         kmax = kmax.max(dyaw.abs());
     }
     // Stop short of the end barriers.
-    let open: Vec<f64> = [
-        ss.iter()
-            .find(|q| q.flags & m7_scene::format::flags::CLOSED == 0),
-        ss.iter()
-            .rev()
-            .find(|q| q.flags & m7_scene::format::flags::CLOSED == 0),
-    ]
-    .iter()
-    .map(|q| q.map_or(s, |q| q.s))
-    .collect();
+    let open = on.open_ends();
     let to_end = if dir > 0.0 { open[1] - s } else { s - open[0] };
     let v_end = (2.0 * 4.0 * (to_end - 25.0).max(0.0)).sqrt();
     let kmh = f64::from_bits(AUTODRIVE_KMH.load(std::sync::atomic::Ordering::Relaxed));
@@ -783,8 +760,9 @@ pub(crate) fn autodrive(sim: &mut crate::sim::Sim) -> RawInput {
     if AUTODRIVE_REVERSE.load(std::sync::atomic::Ordering::Relaxed) {
         return autodrive_reverse(sim);
     }
-    if let Some(road) = sim.road.clone() {
-        return autodrive_road(sim, &road);
+    if sim.roads().is_some() {
+        // (scene bricks: the car is still to be put where it was asked for)
+        return if sim.world_place.is_some() { RawInput::default() } else { autodrive_road(sim) };
     }
     if let Some(lane) = area_lane(sim) {
         return autodrive_area(sim, lane);
@@ -1544,7 +1522,7 @@ mod tests {
             let (mut peak, mut off, mut lo, mut hi) =
                 (0.0f64, 0usize, f64::INFINITY, f64::NEG_INFINITY);
             for k in 0..max_ticks {
-                let raw = super::autodrive_road(&mut sim, &road);
+                let raw = super::autodrive_road(&mut sim);
                 sim.tick(&raw);
                 assert!(sim.cars[0].car_is_finite(), "{name}: NaN");
                 if k > 3000 {
@@ -1585,7 +1563,7 @@ mod tests {
                         )
                         .map_or(0.0, |o| o.0);
                     for _ in 0..5000 {
-                        let raw = super::autodrive_road(&mut sim, &road);
+                        let raw = super::autodrive_road(&mut sim);
                         sim.tick(&raw);
                     }
                     let s_hold = t
