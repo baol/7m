@@ -1293,8 +1293,7 @@ driven street.)
   on the touch layer the aids (**aids ON** / **aids OFF**, left out with a wheel, which has none; on the
   PC the dash's lamps show the lever and the aids); **changed:**
   with what is not at its default when anything is: the number of setup values changed
-  from the car's defaults (the drawer's "Changed from default"), and on the PC the frame
-  flex view (**flex x20**) and the body view; then tags while they apply: **PAUSED**,
+  from the car's defaults (the drawer's "Changed from default"), and on the PC the body view (**body translucent**); then tags while they apply: **PAUSED**,
   **CONTACT** (the car touches an obstacle), **SCRAPE** (the underbody touches the
   ground), **SLIDE** (the rear axle slides, above 15 km/h); and **H help** on the PC.
   The usual line of every car fits on one line in a window 1280 pixels wide.
@@ -1317,7 +1316,9 @@ driven street.)
 
 ### The help card
 
-H, F1 or a gamepad's Start opens the help card over the game, and closes it again. It
+H, F1 or a gamepad's Start opens the help card over the game, and closes it again; Esc
+closes it too, as it closes the other windows, and does not end the game while the card
+is up. It
 lists the keys as bound now, the gamepad's buttons and the globe's keys, in three columns,
 one short phrase a row: what the key does, then what it steps through, separated by " / ".
 
@@ -1370,7 +1371,7 @@ The default keys (by their place on the keyboard; the letters are those of a US 
 | start a timed run (stopped in the start box) | Y |
 | restart the timed run (Scrub Loop, Test Yard, coast road) | Cmd-Y (Ctrl-Y on Windows and Linux; Enter too in the browser) |
 | next scene | G |
-| camera / body view / frame flex | C / B / F |
+| camera / body view | C / B |
 | pause and replay | P |
 | input aids on / off | T |
 | engine 2.0 l / 1.6 l (roadster) | L |
@@ -1384,7 +1385,7 @@ Shifting down goes on past first: neutral, then reverse (the help card's "past 1
 R").
 
 Fixed, whatever the layout: H and F1 (help), Tab (setup drawer), F2 (Controller tab), F3
-(telemetry), F12 (screenshot), Esc (quit; not in the browser or on iOS). While replaying,
+(telemetry), F12 (screenshot), Esc (closes the help card when it is up, otherwise quit; not in the browser or on iOS). While replaying,
 Space, the arrows, [ ], Home and End work the replay (see
 [Telemetry and replay](#telemetry-and-replay)).
 
@@ -1418,7 +1419,7 @@ Apple systems and Ctrl elsewhere, so the file means the same everywhere):
 `{"throttle": ["ArrowUp", "KeyW"], "brake": [...], "steer_left": [...], "steer_right":
 [...], "handbrake": [...], "shift_up": [...], "shift_down": [...], "engine": [...],
 "input_aids": [...], "reset": [...], "back_to_start": [...], "next_scene": [...],
-"camera": [...], "frame_flex": [...], "body": [...], "engine_sound": [...], "pause":
+"camera": [...], "body": [...], "engine_sound": [...], "pause":
 [...], "screenshot": [...], "car_control": [...], "start_run": [...], "restart_run": [...],
 "car": [...], "minimap": [...]}`. A file without the section, a missing action or an entry
 that does not make sense (an unknown name, a fixed key, more than two keys) gives that
@@ -1665,7 +1666,7 @@ same button says 4x4 and moves the lever.
 
 The HUD is scaled to the screen's height and kept clear of the controls and of the strip
 the system keeps for itself (the home bar); the clock and the inclinometer and the minimap are
-left out on the iPad. Frame flex and body view have no button and are left out of the
+left out on the iPad. The body view has no button and is left out of the
 status line's **changed:** item, and the line shows no key letters and no **H help**
 there; the setup drawer is not there (no setup tuning, Controller or
 Keyboard tab on the iPad).

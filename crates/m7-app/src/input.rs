@@ -1,12 +1,12 @@
 //! The player's devices → their seat, once a drawn frame (`gather_input`; the shaping itself
 //! lives in `controls::shaping`, at the physics rate), and what the functions asked for do
-//! (`act`: the shifts, camera, flex, body mode, help, reset, pause). Also the scripted
+//! (`act`: the shifts, camera, body mode, help, reset, pause). Also the scripted
 //! driver (`autodrive`).
 
 use m7_scene::roads::{Roads, Stretch, Which, AROUND};
 use crate::audio::EngineAudio;
 use crate::camera::CamState;
-use crate::car_view::{ViewSettings, FLEX_STEPS};
+use crate::car_view::ViewSettings;
 use crate::controls::function::Kind;
 use crate::controls::shaping::{RawInput, KEY_BRAKE};
 use crate::controls::{DeviceKind, Function, Seat, Source};
@@ -358,9 +358,6 @@ pub(crate) fn act(
             cam.mode = cam.mode.next();
         }
     }
-    if pressed(Function::FrameFlex) {
-        view.flex_idx = (view.flex_idx + 1) % FLEX_STEPS.len();
-    }
     if pressed(Function::Body) {
         view.body_mode = view.body_mode.next();
     }
@@ -402,8 +399,14 @@ pub(crate) fn act(
     // (In a browser tab Esc does not end the game: the page would just go blank. iOS apps
     // do not quit themselves.)
     let try_card_up = try_card.is_some_and(|t| t.shown);
-    if pressed(Function::Quit) && crate::help::can_quit() && !try_card_up {
-        exit.write(AppExit::Success);
+    // Esc closes the help card when it is up, as it closes the other windows, and only
+    // otherwise ends the game.
+    if pressed(Function::Quit) && !try_card_up {
+        if flags.help {
+            flags.help = false;
+        } else if crate::help::can_quit() {
+            exit.write(AppExit::Success);
+        }
     }
 }
 
@@ -909,6 +912,26 @@ mod tests {
         w.init_resource::<crate::name_prompt::NamePrompt>();
         w.init_resource::<crate::course_run::ResetAsk>();
         w
+    }
+
+    /// Esc closes the help card and does not end the game; the next Esc ends it.
+    #[test]
+    fn esc_closes_the_help_before_it_quits() {
+        use bevy::prelude::*;
+        let mut w = world(crate::sim::Sim::new());
+        press(&mut w, KeyCode::KeyH);
+        assert!(w.resource::<crate::UiFlags>().help);
+        press(&mut w, KeyCode::Escape);
+        assert!(!w.resource::<crate::UiFlags>().help, "Esc closed the help");
+        assert!(
+            w.resource::<Messages<AppExit>>().is_empty(),
+            "Esc did not quit"
+        );
+        press(&mut w, KeyCode::Escape);
+        assert_eq!(
+            w.resource::<Messages<AppExit>>().is_empty(),
+            !crate::help::can_quit()
+        );
     }
 
     /// The name prompt holds every key: Esc does not quit, P does not pause or resume, X

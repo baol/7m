@@ -214,7 +214,6 @@ pub const VIEW: Section = Section {
         row(&[Word("mouse")], "orbit: drag turns, wheel zooms"),
         desktop(&[Word("clock")], "drag: time; H D M: wheel / drag; NOW"),
         desktop(&[Word("dash")], "click the lamps and switches by the dials"),
-        row(&[Act(Action::Flex)], "frame flex: x1 / x20 / x100"),
         row(&[Act(Action::Body)], "body: solid / translucent / frame"),
         row(&[Act(Action::Mute)], "engine sound: on / off"),
         row(&[Act(Action::Minimap)], "minimap: near / wide / off"),
@@ -701,7 +700,10 @@ fn layout_at(ctx: &egui::Context, window: egui::Rect, map: &KeyMap, step: f32) -
     ));
     draw.push(Draw::Text(egui::Pos2::ZERO, title));
     let close = pen.text("to close", 12.0, DIM, f32::INFINITY);
-    let (pieces, kw) = pen.keys(&expand(&[Cap("H"), Or, Cap("F1"), Or, Cap("Start")], map));
+    let (pieces, kw) = pen.keys(&expand(
+        &[Cap("H"), Or, Cap("F1"), Or, Cap("Esc"), Or, Cap("Start")],
+        map,
+    ));
     let close_x = w - close.size().x;
     pen.place(
         &mut draw,

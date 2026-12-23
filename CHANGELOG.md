@@ -7,7 +7,11 @@
   three columns share the width, a long description wraps under itself, and a low window
   (1280x720) gets the whole card in smaller type. Its rows are reworded to one short
   phrase each, options separated by " / "; what they leave out is in the manual's
-  "The help card".
+  "The help card". Esc now closes the card instead of ending the game while it is up.
+- The frame flex view is gone: the frame's tubes are drawn deformed at their true size
+  only (the x20 and x100 exaggeration, its F key and the `--flex` option are removed; the
+  frame's flex in the physics is as it was). F is free to bind, and a `controls.json`
+  that still has a `"frame_flex"` entry loads as before, the entry ignored.
 - A replay now runs through a reset both ways wherever the reset took the car. After a
   reset to a place far along the road, the drive before it played over empty country: the
   road was loaded round the parked live car only. It is now loaded round the car shown, so

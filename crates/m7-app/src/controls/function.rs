@@ -8,7 +8,7 @@ use crate::keymap::Action;
 use crate::wheel::Func;
 
 /// How many functions there are.
-pub const NFUNCTION: usize = 68;
+pub const NFUNCTION: usize = 67;
 
 // (`FunctionSet` has a bit per function.)
 const _: () = assert!(NFUNCTION <= u128::BITS as usize);
@@ -47,7 +47,6 @@ pub enum Function {
     ChooseCar,
     Camera,
     Minimap,
-    FrameFlex,
     Body,
     NextScene,
     /// A scene from the list.
@@ -302,8 +301,6 @@ pub const TABLE: [FunctionDef; NFUNCTION] = {
             "camera", "camera: chase / cockpit / orbit / top"),
         row(F::Minimap, "minimap", Press, Player, ALWAYS,
             "minimap near / wide / off", "minimap: near / wide / off"),
-        row(F::FrameFlex, "frame_flex", Press, Player, ALWAYS,
-            "frame flex", "frame flex: x1 / x20 / x100"),
         row(F::Body, "body", Press, Player, ALWAYS,
             "body view", "body: solid / translucent / frame"),
         // One for the game.
@@ -457,7 +454,6 @@ impl From<Action> for Function {
             Action::Restart => Function::BackToStart,
             Action::NextScene => Function::NextScene,
             Action::Camera => Function::Camera,
-            Action::Flex => Function::FrameFlex,
             Action::Body => Function::Body,
             Action::Mute => Function::EngineSound,
             Action::Pause => Function::Pause,
@@ -526,7 +522,6 @@ pub const KEYBOARD_GROUPS: [(&str, &[Function]); 4] = [
         "View",
         &[
             Function::Camera,
-            Function::FrameFlex,
             Function::Body,
             Function::EngineSound,
             Function::Minimap,
@@ -614,8 +609,8 @@ mod tests {
     }
 
     #[test]
-    fn sixty_eight_rows_each_its_variants() {
-        assert_eq!(TABLE.len(), 68);
+    fn sixty_seven_rows_each_its_variants() {
+        assert_eq!(TABLE.len(), 67);
         for (i, d) in TABLE.iter().enumerate() {
             assert_eq!(d.function.idx(), i, "{}", d.key);
             assert_eq!(Function::ALL[i], d.function);
@@ -625,7 +620,7 @@ mod tests {
 
     #[test]
     fn keys_are_unique_and_todays_stay() {
-        // The 24 keys of `keymap::Action::key` and the 12 of `wheel::Func::key`, 26 between
+        // The 23 keys of `keymap::Action::key` and the 12 of `wheel::Func::key`, 25 between
         // them, written out: they are in players' files.
         for k in [
             "steer_left",
@@ -646,7 +641,6 @@ mod tests {
             "car",
             "camera",
             "minimap",
-            "frame_flex",
             "body",
             "next_scene",
             "engine_sound",
@@ -670,7 +664,7 @@ mod tests {
     fn groups_counts() {
         let replay = |d: &FunctionDef| d.scope == Scope::Shared && d.key.starts_with("replay_");
         let globe = |d: &FunctionDef| d.scope == Scope::Shared && d.key.starts_with("globe_");
-        assert_eq!(count(|d| d.scope == Scope::Player), 30);
+        assert_eq!(count(|d| d.scope == Scope::Player), 29);
         assert_eq!(count(|d| d.scope == Scope::Card), 8);
         assert_eq!(count(replay), 11);
         assert_eq!(count(globe), 8);

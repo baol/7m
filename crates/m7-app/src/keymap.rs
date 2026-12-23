@@ -188,7 +188,6 @@ pub enum Action {
     Restart,
     NextScene,
     Camera,
-    Flex,
     Body,
     Mute,
     Pause,
@@ -208,7 +207,7 @@ pub enum Action {
     Minimap,
 }
 
-pub const NACT: usize = 24;
+pub const NACT: usize = 23;
 
 /// How the Keyboard tab groups the actions (as the help screen does).
 pub const GROUPS: [(&str, &[Action]); 4] = [
@@ -243,7 +242,6 @@ pub const GROUPS: [(&str, &[Action]); 4] = [
         "View",
         &[
             Action::Camera,
-            Action::Flex,
             Action::Body,
             Action::Mute,
             Action::Minimap,
@@ -268,7 +266,6 @@ impl Action {
         Action::Restart,
         Action::NextScene,
         Action::Camera,
-        Action::Flex,
         Action::Body,
         Action::Mute,
         Action::Pause,
@@ -301,7 +298,6 @@ impl Action {
             Action::Restart => "back_to_start",
             Action::NextScene => "next_scene",
             Action::Camera => "camera",
-            Action::Flex => "frame_flex",
             Action::Body => "body",
             Action::Mute => "engine_sound",
             Action::Pause => "pause",
@@ -330,7 +326,6 @@ impl Action {
             Action::Restart => "back to the start",
             Action::NextScene => "next scene",
             Action::Camera => "camera",
-            Action::Flex => "frame flex",
             Action::Body => "body view",
             Action::Mute => "engine sound on / off",
             Action::Pause => "pause / replay",
@@ -386,7 +381,6 @@ impl Action {
             Action::Restart | Action::RestartRun => unreachable!("above"),
             Action::NextScene => (K::KeyG, None),
             Action::Camera => (K::KeyC, None),
-            Action::Flex => (K::KeyF, None),
             Action::Body => (K::KeyB, None),
             Action::Mute => (K::KeyV, None),
             Action::Pause => (K::KeyP, None),
@@ -1183,7 +1177,6 @@ mod tests {
             (Action::NextScene, &[K::KeyG]),
             (Action::Camera, &[K::KeyC]),
             (Action::Body, &[K::KeyB]),
-            (Action::Flex, &[K::KeyF]),
             (Action::Pause, &[K::KeyP]),
             (Action::Aids, &[K::KeyT]),
             (Action::Engine, &[K::KeyL]),
@@ -1481,6 +1474,8 @@ mod tests {
             "throttle": [],
             "engine_sound": [],
             "flex": "KeyF",
+            // (An action there no longer is, in a file saved before 0.3.1: ignored.)
+            "frame_flex": ["KeyF"],
         }));
         assert_eq!(m.keys(Action::Camera).collect::<Vec<_>>(), [K::KeyX]);
         assert_eq!(m.binds[Action::Body.idx()], Action::Body.defaults());
@@ -1488,7 +1483,7 @@ mod tests {
         assert_eq!(m.binds[Action::Reset.idx()], Action::Reset.defaults());
         assert_eq!(m.binds[Action::Throttle.idx()], Action::Throttle.defaults());
         assert_eq!(m.count(Action::Mute), 0);
-        assert_eq!(m.binds[Action::Flex.idx()], Action::Flex.defaults());
+        assert!(Action::ALL.iter().all(|&a| m.keys(a).all(|k| k != K::KeyF)));
 
         // A key saved twice stays with the first action (in `Action::ALL` order).
         let m = KeyMap::from_json(&json!({

@@ -192,12 +192,6 @@ fn quality_names() -> Vec<String> {
 pub const CAMERAS: [&str; 5] = ["chase", "cockpit", "orbit", "top", "high"];
 /// `--body` names (`body_from_name`).
 pub const BODIES: [&str; 3] = ["solid", "translucent", "frame"];
-fn flex_names() -> Vec<String> {
-    crate::car_view::FLEX_STEPS
-        .iter()
-        .map(|v| v.to_string())
-        .collect()
-}
 fn window_names() -> Vec<String> {
     crate::telemetry::WINDOWS
         .iter()
@@ -657,18 +651,6 @@ pub static OPTIONS: &[Opt] = &[
         needs: None,
         check: |v| one_of(v, &BODIES.map(String::from), body_from_name(v).is_some()),
         example: "--body translucent",
-    },
-    Opt {
-        name: "--flex",
-        short: None,
-        takes: Takes::Value("X"),
-        group: Group::Window,
-        about: "Suspension motion drawn this many times larger (the flex key's steps).",
-        values: || flex_names().join(", "),
-        default: "1",
-        needs: None,
-        check: |v| one_of(v, &flex_names(), flex_names().iter().any(|f| f == v)),
-        example: "--flex 20",
     },
     Opt {
         name: "--orbit",
