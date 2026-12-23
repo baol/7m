@@ -102,7 +102,7 @@ pub fn dead_ends(scene: &Scene, t: &SceneTerrain) -> Vec<DeadEnd> {
                 for gz in -n..=n {
                     let q = [c[0] + STEP * gx as f64, c[1] + STEP * gz as f64];
                     if (q[0] - c[0]).hypot(q[1] - c[1]) <= REACH && free(q) {
-                        let s = t.surface(q[0], q[1]).0;
+                        let s = t.surface_at(q[0], q[1], f64::INFINITY);
                         if matches!(
                             s,
                             Surface::Asphalt

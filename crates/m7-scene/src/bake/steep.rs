@@ -98,10 +98,10 @@ pub fn walls(t: &SceneTerrain, walls: &[Wall], buildings: &[Building], in_villag
         let dir = [(pb[0] - pa[0]) / len, (pb[1] - pa[1]) / len];
         let nrm = [-dir[1], dir[0]];
         let m = pts[n / 2];
-        let g = |p: P2, s: f64, d: f64| t.ground_at(p[0] + s * d * nrm[0], p[1] + s * d * nrm[1]);
+        let g = |p: P2, s: f64, d: f64| t.top(p[0] + s * d * nrm[0], p[1] + s * d * nrm[1]);
         let s = if g(m, 1.0, 1.5) >= g(m, -1.0, 1.5) { 1.0 } else { -1.0 };
-        let top: Vec<f64> = pts.iter().map(|&p| g(p, s, 1.5).max(t.ground_at(p[0], p[1])) + 0.15).collect();
-        let foot: Vec<f64> = pts.iter().map(|&p| g(p, -s, 0.5).min(t.ground_at(p[0], p[1])) - 0.2).collect();
+        let top: Vec<f64> = pts.iter().map(|&p| g(p, s, 1.5).max(t.top(p[0], p[1])) + 0.15).collect();
+        let foot: Vec<f64> = pts.iter().map(|&p| g(p, -s, 0.5).min(t.top(p[0], p[1])) - 0.2).collect();
         // (Only where the ground in the gap stands steep and high: a face to hold.)
         let high = top.iter().zip(&foot).filter(|(a, b)| *a - *b > 1.5).count();
         if high * 2 < pts.len() {
@@ -184,15 +184,15 @@ pub fn walls(t: &SceneTerrain, walls: &[Wall], buildings: &[Building], in_villag
                     let mut prev: Option<(P2, f64, f64)> = None;
                     for j in 0..=BAND {
                         let u = e + 0.3 + 0.5 * j as f64;
-                        let (p, _, _) = t.road_point(ri, q.s, side * u);
+                        let p = t.road_xy(ri, q.s, side * u);
                         if t.patch_sdf(p[0], p[1]).is_some() || t.owner_road(p[0], p[1]).is_some() || near(p) || main_near(p) {
                             prev = None;
                             continue;
                         }
-                        let g = t.ground_at(p[0], p[1]);
+                        let g = t.top(p[0], p[1]);
                         if let Some((pp, gp, up)) = prev {
                             let run = (p[0] - pp[0]).hypot(p[1] - pp[1]).max(0.05);
-                            let natural = (g - t.natural(p[0], p[1])).abs() < 0.05 && (gp - t.natural(pp[0], pp[1])).abs() < 0.05;
+                            let natural = (g - t.grid().sample(p[0], p[1])).abs() < 0.05 && (gp - t.grid().sample(pp[0], pp[1])).abs() < 0.05;
                             if (g - gp).abs() / run > STEEP && !natural {
                                 hits.push((q.s, 0.5 * (u + up), g.min(gp), g.max(gp)));
                             }
@@ -237,7 +237,7 @@ pub fn walls(t: &SceneTerrain, walls: &[Wall], buildings: &[Building], in_villag
                     for k in 0..=n {
                         let s = s0 + (s1 - s0) * k as f64 / n as f64;
                         let h = at(s);
-                        let (p, _, _) = t.road_point(ri, s, side * h.1);
+                        let p = t.road_xy(ri, s, side * h.1);
                         pts.push(p);
                         foot.push(h.2 - 0.2);
                         top.push(h.3 + 0.15);
@@ -284,7 +284,7 @@ pub fn route_faces(t: &SceneTerrain, walls: &[Wall]) -> (Vec<Wall>, Vec<String>)
     let tunnels: Vec<[f64; 2]> = t.gaps(0).iter().filter(|g| g.kind == StructKind::Tunnel).map(|g| g.s).collect();
     // A point of plain shaped ground: off the formations, patches and decks.
     let plain = |p: P2| {
-        t.formation_gap(p[0], p[1]) > 0.2 && t.patch_sdf(p[0], p[1]).is_none() && (t.height_at(p[0], p[1]) - t.ground_at(p[0], p[1])).abs() < 0.05
+        t.formation_gap(p[0], p[1]) > 0.2 && t.patch_sdf(p[0], p[1]).is_none() && (t.top(p[0], p[1]) - t.top(p[0], p[1])).abs() < 0.05
     };
     // --- Seeds: the faces crossing lines at fixed offsets beside the route ---
     let mut seeds: Vec<P2> = Vec::new();
@@ -297,11 +297,11 @@ pub fn route_faces(t: &SceneTerrain, walls: &[Wall]) -> (Vec<Wall>, Vec<String>)
         for side in [-1.0f64, 1.0] {
             let mut d = 0.5;
             while d <= 30.0 {
-                let (p0, _, _) = t.road_point(0, s, side * d);
-                let (p1, _, _) = t.road_point(0, s + 1.0, side * d);
+                let p0 = t.road_xy(0, s, side * d);
+                let p1 = t.road_xy(0, s + 1.0, side * d);
                 let run = (p1[0] - p0[0]).hypot(p1[1] - p0[1]).max(0.3);
-                let g = (t.height_at(p1[0], p1[1]) - t.height_at(p0[0], p0[1])).abs() / run;
-                if g > FACE_STEEP && plain(p0) && plain(p1) && (t.natural(p1[0], p1[1]) - t.natural(p0[0], p0[1])).abs() / run < FACE_STEEP {
+                let g = (t.top(p1[0], p1[1]) - t.top(p0[0], p0[1])).abs() / run;
+                if g > FACE_STEEP && plain(p0) && plain(p1) && (t.grid().sample(p1[0], p1[1]) - t.grid().sample(p0[0], p0[1])).abs() / run < FACE_STEEP {
                     seeds.push([0.5 * (p0[0] + p1[0]), 0.5 * (p0[1] + p1[1])]);
                 }
                 d += 0.5;
@@ -344,8 +344,8 @@ pub fn route_faces(t: &SceneTerrain, walls: &[Wall]) -> (Vec<Wall>, Vec<String>)
         let a = [i as f64 * H, j as f64 * H];
         for dir in [[1.0, 0.0], [0.0, 1.0]] {
             let b = [a[0] + H * dir[0], a[1] + H * dir[1]];
-            let (ha, hb) = (t.ground_at(a[0], a[1]), t.ground_at(b[0], b[1]));
-            if (hb - ha).abs() / H <= FACE_STEEP || (t.natural(b[0], b[1]) - t.natural(a[0], a[1])).abs() / H >= FACE_STEEP {
+            let (ha, hb) = (t.top(a[0], a[1]), t.top(b[0], b[1]));
+            if (hb - ha).abs() / H <= FACE_STEEP || (t.grid().sample(b[0], b[1]) - t.grid().sample(a[0], a[1])).abs() / H >= FACE_STEEP {
                 continue;
             }
             let m = [0.5 * (a[0] + b[0]), 0.5 * (a[1] + b[1])];
@@ -444,8 +444,8 @@ pub fn route_faces(t: &SceneTerrain, walls: &[Wall]) -> (Vec<Wall>, Vec<String>)
             if !plain(p) || walled(p) {
                 return None;
             }
-            let hi = t.ground_at(at(u, v - 1.0)[0], at(u, v - 1.0)[1]).max(t.ground_at(p[0], p[1]));
-            let lo = t.ground_at(at(u, v + 1.0)[0], at(u, v + 1.0)[1]).min(t.ground_at(p[0], p[1]));
+            let hi = t.top(at(u, v - 1.0)[0], at(u, v - 1.0)[1]).max(t.top(p[0], p[1]));
+            let lo = t.top(at(u, v + 1.0)[0], at(u, v + 1.0)[1]).min(t.top(p[0], p[1]));
             (hi - lo >= 0.4).then_some((p, lo - 0.3, hi + 0.1))
         };
         let mut pts: Vec<(P2, f64, f64)> = (b0..=b1).zip(&vs).filter_map(|(b, &v)| point(b as f64, v)).collect();
@@ -506,10 +506,10 @@ pub fn route_faces(t: &SceneTerrain, walls: &[Wall]) -> (Vec<Wall>, Vec<String>)
     let lattice: Vec<(P2, P2)> = out.iter().flat_map(|w| w.pts.windows(2).map(|p| (p[0], p[1]))).collect();
     // (at station s on `side`: the wall's point, the ground above it and the low ground)
     let edge = |s: f64, side: f64| -> Option<(P2, f64, f64)> {
-        let at = |d: f64| t.road_point(0, s, side * d).0;
+        let at = |d: f64| t.road_xy(0, s, side * d);
         let gd = |d: f64| {
             let q = at(d);
-            t.ground_at(q[0], q[1])
+            t.top(q[0], q[1])
         };
         let mut d = 1.0;
         while d < 30.0 && t.formation_gap(at(d)[0], at(d)[1]) < 0.0 {
@@ -532,7 +532,7 @@ pub fn route_faces(t: &SceneTerrain, walls: &[Wall]) -> (Vec<Wall>, Vec<String>)
         let (k, hi, lo) = best?;
         let p = at(d + k + 0.3);
         let (e, q) = (at(d + k), at(d + k + 1.5));
-        let natural_drop = t.natural(e[0], e[1]) - t.natural(q[0], q[1]);
+        let natural_drop = t.grid().sample(e[0], e[1]) - t.grid().sample(q[0], q[1]);
         let near_lattice = lattice.iter().any(|(a, b)| seg_d(p, *a, *b) < 2.5);
         (plain(e) && plain(q) && !walled(p) && !near_lattice && natural_drop < 0.5 * (hi - lo)).then_some((p, hi, lo))
     };

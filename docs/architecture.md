@@ -10,8 +10,8 @@ types are still marked experimental and lay out poorly, so the C4 levels are dra
 flowcharts with the C4 conventions: boxes for people, systems and containers, a dashed
 edge for what lies outside, labelled arrows in the direction of use.
 
-Line counts and module lists are as of main `2511065` (18 December 2026, with the ground set's
-second stage); they are there to give a sense of scale and will drift.
+Line counts and module lists are as of main `2511065` (18 December 2026), the
+scene crate's as of this branch; they are there to give a sense of scale and will drift.
 
 ## 1. System context
 
@@ -54,7 +54,7 @@ flowchart TB
         direction TB
         game["<b>7m</b> (m7-app)<br/>Bevy + egui game: window, input, views,<br/>HUD, audio, force feedback, Sim core,<br/>control channel"]
         mcp["<b>m7-mcp</b><br/>stdio MCP server, serde_json only"]
-        scene["<b>m7-scene</b> (lib)<br/>scene format, SceneTerrain, the ground set, geo<br/>+ the bake module"]
+        scene["<b>m7-scene</b> (lib)<br/>scene format, SceneTerrain, the one world, geo<br/>+ the bake module"]
         bake["<b>m7-bake</b> (bin in m7-scene)<br/>raw data → .m7scene<br/>(roads, ground, villages, lakes)"]
         phys["<b>m7-physics</b> (lib)<br/>nalgebra only, f64, no I/O<br/>FEM frame, linkages, tyres, driveline, RK4"]
         files[("assets/scenes/*.m7scene<br/><i>from a scenes-N release,<br/>checksums in packaging/scenes.txt<br/>(compiled into the game: the HUD<br/>names the pack by them)</i>")]
@@ -65,7 +65,7 @@ flowchart TB
     ai -- "MCP, JSON-RPC over stdio" --> mcp
     mcp -- "JSON lines, TCP 127.0.0.1:47777<br/>(only with --control)" --> game
     browser(["Browser, phone or tablet"]) -- "HTTP: tuning page, live status<br/>(--control; --control-lan for the network)" --> game
-    game -- "loads Scene, SceneTerrain;<br/>draws the ground set's chunks" --> scene
+    game -- "loads Scene, SceneTerrain;<br/>draws the one world's pieces" --> scene
     game -- "Car::step at 1 kHz" --> phys
     scene -- "implements Terrain" --> phys
     game -- "reads" --> files
@@ -81,7 +81,7 @@ flowchart TB
 | Container | Kind | Depends on | Size |
 | --- | --- | --- | --- |
 | `m7-physics` | library | `nalgebra` | about 16 000 lines |
-| `m7-scene` | library + `m7-bake` | `m7-physics`, `serde`, `ron`, `image` (JPEG), `miniz_oxide` | about 32 000, of which `bake/` about 20 000 and the ground set (`ground.rs`) about 3 600 |
+| `m7-scene` | library + `m7-bake` | `m7-physics`, `serde`, `ron`, `image` (JPEG), `miniz_oxide` | about 38 000, of which `bake/` about 25 000 and the one world (`one_world.rs`, `one_world/moved.rs`) about 2 300 |
 | `m7-app` (`7m`) | binary | `m7-physics`, `m7-scene`, Bevy, egui, `hidapi` (native), `libm` (force feedback's maths, pinned), `ctrlc` (native: stopping a trace replay's force), `wasm-bindgen` (web), `winresource` (build script: the icon in `7m.exe`) | about 117 000 |
 | `m7-mcp` | binary | `serde_json` | about 300 |
 
@@ -104,7 +104,7 @@ flowchart TB
         direction LR
         control["control · control_web · qr<br/>MCP lines and the tuning page,<br/>handle() on Sim"]
         tele["telemetry · rewind<br/>drivelog · road_records<br/>(the coast road's records)"]
-        tools["selftest · replay · where<br/>snapshot · notes · bench<br/>results_demo · scene_watch<br/>(--watch-scene: the scene read again)<br/>world_bake · world_merge · world_bricks (bricks)"]
+        tools["selftest · replay · where<br/>snapshot · notes · bench<br/>scene_watch<br/>(--watch-scene: the scene read again)<br/>world_bake · world_merge · world_bricks (bricks)"]
         store["store · paths · cli<br/>data_file (data files read with<br/>file, line and field in their errors)"]
     end
 
@@ -113,13 +113,13 @@ flowchart TB
         simc["<b>Sim</b> (sim.rs): the world and its cars (SimCar)<br/>tick: shaping → contact → Car::step, 1 ms, per car<br/>advance: accumulator, catch-up ≤ 50 ms"]
         shaping["shaping<br/>steering rate, stick law,<br/>countersteer, pedal ramps"]
         contact["contact · cones<br/>crush per car piece,<br/>guard-rail deflection"]
-        places["layout · training · circuit<br/>test_yard · field (a place's ground<br/>as one height field)<br/>courses · road_course · laps · results<br/>(timed runs, best times, a visit's laps)<br/>challenge_file (a challenge read from<br/>assets/challenges, put on the scene's roads)"]
+        places["layout · circuit (the Scrub Loop's<br/>course; its ground is deleted)<br/>courses · road_course · laps · results<br/>(timed runs, best times, a visit's laps)<br/>challenge_file (a challenge read from<br/>assets/challenges, put on the scene's roads)"]
         cars["cars: CarDef table<br/>tuning registry · scene"]
     end
 
     subgraph views["Views (Bevy plugins, egui)"]
         direction LR
-        v1["world · road_view · scenery_view<br/>structures_view · junction_view<br/>training/circuit/yard/course views · sky"]
+        v1["world · road_view · scenery_view<br/>structures_view · junction_view<br/>course_view · bent_view (guard rails) · sky"]
         v3["stream: 256 m chunks on<br/>worker threads, far field<br/>origin · meshes"]
         v4["car_view · vehicles<br/>cabins · parking"]
         v5["hud · instruments · dash · minimap · help<br/>drawer · effects · camera · views<br/>course_run · run_hud · name_prompt<br/>start_arrow (the run HUD, its start<br/>and the way to it)<br/>try_card (the Try this card,<br/>on qr::card_frame)"]
@@ -142,20 +142,21 @@ flowchart TB
     core -- "state" --> edge
     core -- "Car::step" --> phys
     core -- "RoadScene, terrain" --> scn
-    v3 -- "chunk geometry; the ground set's<br/>triangles, drawn as they are felt" --> scn
+    v3 -- "chunk geometry; the one world's<br/>triangles, drawn as they are felt" --> scn
 
     style core fill:#ffe600,stroke:#111,color:#111
 ```
 
 Points that hold the design together:
 
-- **One `Sim`.** `sim.rs` owns the world (the scene, its obstacles, the cones, the guard
-  rails' deflection) and a list of cars, `cars: Vec<SimCar>` (`sim_car.rs`: the car model,
-  its shaper, contacts, crush, filters and faults), player 1's first. A method acting on
-  one car takes its index (`sim.teleport(0, ..)`); readers name it (`sim.cars[0]`). A tick
-  shapes and resolves each car in turn, steps the cones among all of them, then steps each
-  car. Bevy holds it as the `SimRes` resource; nothing outside `Stage::Physics` and the
-  control system changes it. Views and the HUD only read it.
+- **One `Sim`.** `sim.rs` owns the scene, its obstacles and the cones, and a list of cars,
+  `cars: Vec<SimCar>` (`sim_car.rs`: the car model, its shaper, contacts, crush, filters and
+  faults), player 1's first. A guard rail's bend is the world's own geometry
+  (`one_world::RailLine`), the same for every car. A method acting on one car takes its
+  index (`sim.teleport(0, ..)`); readers name it (`sim.cars[0]`). A tick shapes and
+  resolves each car in turn, steps the cones among all of them, then steps each car. Bevy
+  holds it as the `SimRes` resource; nothing outside `Stage::Physics` and the control system
+  changes it. Views and the HUD only read it.
 - **A list of views.** A view is a 3D camera entity (`views::spawn_view`) with whose it is
   (`ViewId`, the player's) and the car it follows (`Follows`), drawn as its `Profile`
   says: in the scene's light or a flat one without shadows, into the player's part of the
@@ -202,20 +203,26 @@ Points that hold the design together:
   (`classic_hid.rs`) or a fake that records what it is sent (`fake.rs`). Feel and writer
   are pure code with `libm` maths, so a recorded torque trace (`ffb/trace.rs`,
   `--ffb-record`, `--ffb-trace`) gives the same forces, bit for bit, on every system.
-- **One ground, drawn and felt.** In a real-road scene, the ground that is built on top of
-  the terrain (the railway bed, kerbs, station platforms, rail bridge decks' tops and the
-  fills behind their ends, the earth behind retaining walls) is one classified set of
-  triangles per 256 m chunk (`m7-scene`'s `ground.rs`), a function of the scene file alone. The views draw a chunk's
-  triangles, each filed where its wall, kerb or track segment starts (all but the walls' tops, which each wall's own mesh draws; the minor roads'
-  strip lies on the earth behind walls by the same rule that draws it, `drawn_earth`) and
-  `SceneTerrain` answers the wheels from the same triangles, so the picture
-  and the physics cannot drift apart there. A coarse map turns a lookup away at once
-  where no such part can lie. Still outside the set, each with its own drawing and its own
-  feel: the terrain, the roads and junctions, minor roads, and the solids (walls,
-  parapets, trees, posts); [design.md](design.md) lists the stages that move them in and
-  what is left of the older special cases. The Scrub Loop has the same property by another
-  route: its land and track are one height field (`field.rs`) whose triangles are both
-  driven on and drawn.
+- **One world, drawn and felt.** A real-road scene is one set of triangles per 256 m piece
+  (`m7-scene`'s `one_world.rs`), a function of the scene file alone, built when the piece is
+  first asked for: the 2 m ground, roads with their banks, junctions, the railway's bed,
+  bridge decks, tunnels, guard rails, barriers and the sea. Each triangle carries its
+  surface and whether it is solid. A piece never changes: a face that has been pushed (a
+  guard rail's, by the contact: `SceneTerrain::push`) is in a list of its own
+  (`one_world/moved.rs`), in the cells it covers now, however far it went, and is passed
+  over in its piece. Piece and push make such a face from its line alone
+  (`one_world::faces_of`), so a push builds no piece and a piece built later knows of none.
+  A push makes the next list and hands it over whole, once a tick and
+  car, before the tyres read the ground; a reading compares a number and takes no lock,
+  but for the first one a thread makes after another thread's push. `SceneTerrain` answers the
+  wheels and the contact the bodies from the two, and the picture draws the ground's
+  triangles (`road_view`) and the guard rails' faces where they are bent (`bent_view`) from
+  them, so the picture and the physics cannot drift apart there. Where two pieces meet, the line between them is worked
+  out once (`one_world::Edge`) and both take its points. Buildings, walls, trees, signs and
+  parked vehicles are out of the road scenes on this branch until they are put in the
+  world. The parking lot does not come from the one world: its ground and obstacles are
+  `layout`'s. On scene bricks each brick's tile still has a world of its own, its solids do
+  not reach the bodies, and no guard rails are drawn.
 - **Scenes differ by data, not by code.** The coast road and the lake valley are two
   baked files of one format (version 9, which added the drawing rules a scene was baked
   for; version 8 added lakes, each at its own level, and ground above 605 m; files of
@@ -233,11 +240,10 @@ Points that hold the design together:
   origin at the cell's centre), every bake's grids starting at whole multiples of 256 m of
   it (`world::GRID_ANCHOR`), and a folder holds one frame. Each building, tree and road
   keeps its own number (`world::building_key`, `world::tree_key`, `world::road_keys`),
-  which seeds a road's look (a building's, a wall's and a tree's come from their places on
-  the earth, `scenery_view::look_key`, `point_key`, as in a pack); a road's arrows, its `low` sections and the vehicles parked along it
-  follow its own stations (`SceneTerrain::piece`: which stretch of the whole road the file
-  holds), so a brick draws and parks by the same code as the whole scene, on the ground of
-  the same bake: `m7-bake --scene` writes one file in the bricks' metres, the scene pack's
+  which seeds a road's look; a road's arrows and its `low` sections follow its own stations
+  (`SceneTerrain::road_piece`: which stretch of the whole road the file holds), so a brick
+  draws by the same code as the whole scene, on the ground of the same bake (the one world
+  trial reads and writes no parked vehicles and no looks in a brick): `m7-bake --scene` writes one file in the bricks' metres, the scene pack's
   and what the bricks are cut from; each brick is baked on its own, and a bake measures and
   reports its borders with bricks already published (`world_bricks_border.rs`); a bake
   writes the coarse cells over the published ones, its
@@ -335,7 +341,7 @@ the same flag. Builds without the real sky (web, iPad, hole checks) see `sky::su
 | One `CarDef` per car | The rest of the game is car-agnostic; command-line flags cannot fall behind. |
 | Floating render origin | 15 km scenes in f64, small f32 numbers on the GPU. |
 | Chunk streaming with hysteresis and a lead point | Worker threads natively, a time-boxed main-thread stand-in on the web, one job queue. |
-| One ground set, drawn and felt | What a wheel stands on is the triangle the picture shows, for the parts moved into the set so far; a survey test counts where the two still differ. |
+| One world, drawn and felt | What a wheel stands on is the triangle the picture shows, for everything in the world. |
 | MCP over a protocol, not a link | The relay stays tiny and never touches files; the game owns all state. |
 
 ### Findings, most important first
@@ -350,12 +356,10 @@ the same flag. Builds without the real sky (web, iPad, hole checks) see `sky::su
    other guards.
 2. **The baker ships inside the game.** Nothing gates `m7-scene::bake`, so every game
    build, the web one included, compiles it and its three extra dependencies, and the
-   game calls into it at run time (among others `road_course` uses
-   `bake::lane_offset_left` and `road_view` uses `bake::structures::GroupDeck`; `sim`,
-   `scene`, `scenery_view`, `structures_view`, `parking` and `layout` call it too). The
-   scene crate's own runtime depends on it as well: the ground set uses
-   `bake::railway::DeckFrame`, and `terrain.rs` uses `bake::index::SegIndex` and
-   `bake::structures::group_deck`. The cost in download size has not been measured.
+   game calls into it at run time (`sim`, `globe_jump`, `scene` and `structures_view`, for
+   the lane offsets and the bridge decks). The scene crate's own runtime depends on it as
+   well: `terrain.rs` uses `bake::structures::group_deck`. The cost in download size has not
+   been measured.
    *Change:* move the helpers the runtime needs, the scene crate's included, into
    `format` or `terrain`, and put `bake` behind a `bake` feature that `m7-bake` and the
    village tests turn on.
@@ -374,10 +378,7 @@ the same flag. Builds without the real sky (web, iPad, hole checks) see `sky::su
    not running.
 5. **"The roadster must not change" is checked by hand.** The regression trace's hashes
    match a macOS build only, so `ci.yml` skips it and the check depends on a Mac run
-   before each physics change. The same holds for one check of the ground set: the hash
-   that ties the earth behind walls to the code before the set
-   (`the_earths_triangles_are_mains`) is compared on macOS arm64 only; on Linux that test
-   runs its two other checks, which cannot see a change inside the earth's builder.
+   before each physics change.
    *Change:* a macOS job that runs only that test, only when
    `crates/m7-physics/**` changes. Its cost has not been measured and must be stated
    before it is added (macOS minutes cost about ten times Linux ones).

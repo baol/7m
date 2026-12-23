@@ -271,7 +271,7 @@ pub fn land(
     let now = time.elapsed_secs_f64();
     // The store reads round the car as the simulation asks; the game holds still under
     // the globe and nobody asks, so ask here.
-    w.pump(p, &mut sim.layout);
+    w.pump(p);
     // (of a download every tile listed is to be had, fetched as the store asks for it)
     let there = if tiles.fetches {
         &tiles.cloud
@@ -394,7 +394,7 @@ mod tests {
         assert!(!ground_is_there(&w, &disk, p) || w.terrain.loaded().len() > 4);
         let t0 = std::time::Instant::now();
         while !ground_is_there(&w, &disk, p) {
-            w.pump(p, &mut sim.layout);
+            w.pump(p);
             assert!(
                 t0.elapsed().as_secs_f64() < GIVE_UP,
                 "the ground was not read"
@@ -408,7 +408,7 @@ mod tests {
         // The point is on asphalt, at the road's height, and the lane is to the right of
         // the road's middle for the way the car faces.
         let tile = w.terrain.tile_at(q[0], q[1]).unwrap();
-        let (srf, _) = tile.terrain.surface_near(q[0], q[1], level + 0.3);
+        let srf = tile.terrain.surface_at(q[0], q[1], level + 0.3);
         assert!(
             matches!(srf, m7_scene::Surface::Asphalt | m7_scene::Surface::Paint),
             "{srf:?}"

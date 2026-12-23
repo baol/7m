@@ -4,7 +4,7 @@
 
 use crate::cars::CarKind;
 use crate::cones::Cone;
-use crate::contact::{resolve, CarKin, ContactState, Rails};
+use crate::contact::{resolve, CarKin, ContactState};
 use crate::layout::Layout;
 use crate::scene::{RoadScene, SceneId};
 use crate::shaping::RawInput;
@@ -45,6 +45,9 @@ pub struct ContactStats {
 
 /// The simulation: the world and the cars in it.
 pub struct Sim {
+    /// (tests: the scene's rails are this sim's while it drives in a road scene)
+    #[cfg(test)]
+    rails_held: Option<tests_rails::Held>,
     /// The cars, player 1's first (`cars[0]`); always at least one.
     pub cars: Vec<SimCar>,
     pub layout: Layout,
@@ -93,9 +96,6 @@ pub struct Sim {
     hint_spots: Vec<[f64; 2]>,
     /// Bumped when the hint cones are put out or taken in (the view follows).
     pub hint_gen: u32,
-    /// The guard rails' permanent deflection (`contact::resolve`): the world's, so a rail
-    /// bent by one car is bent for every car; straight again in a new scene.
-    pub rails: Rails,
     /// Ticks simulated since start.
     pub ticks: u64,
     /// Physics-time accumulator for the windowed app.
@@ -153,11 +153,12 @@ impl Sim {
             scene_gen: 0,
             cones_out,
             scene_reloads: 0,
+            #[cfg(test)]
+            rails_held: None,
             cones,
             hint_cones: Vec::new(),
             hint_spots: Vec::new(),
             hint_gen: 0,
-            rails: Rails::default(),
             ticks: 0,
             accumulator: 0.0,
         };
@@ -187,6 +188,23 @@ impl Sim {
             }
             SceneId::TusaCefalu | SceneId::TusaVillage | SceneId::CefaluTown | SceneId::Busa => {
                 let road = crate::scene::road(id)?;
+                #[cfg(test)]
+                if self.rails_held.is_none() {
+                    self.rails_held = Some(tests_rails::hold());
+                }
+                // (a drive starts with the rails straight: the dents are the world's)
+                road.terrain.world().straighten();
+                // (trial only: dents read from a file, to show a crash's rail in a picture)
+                if let Ok(f) = std::env::var("OW_DENTS") {
+                    let mut dents = Vec::new();
+                    for l in std::fs::read_to_string(f).unwrap_or_default().lines() {
+                        let v: Vec<f64> = l.split_whitespace().filter_map(|x| x.parse().ok()).collect();
+                        if let [line, k, d] = v[..] {
+                            dents.push(m7_scene::one_world::Push { line: line as u32, node: k as usize, to: d });
+                        }
+                    }
+                    road.terrain.push(&dents);
+                }
                 self.layout = Layout::road_scene(&road);
                 self.terrain = road.terrain.clone();
                 self.road = Some(road);
@@ -204,8 +222,6 @@ impl Sim {
         self.world_place = None;
         self.world_said = None;
         self.take_in_hint_cones();
-        // New obstacles: no rail is bent yet.
-        self.rails = Rails::default();
         for c in &mut self.cars {
             c.contact_state = ContactState::default();
         }
@@ -243,10 +259,10 @@ impl Sim {
                 )
             })
             .collect();
+        road.terrain.world().straighten();
         self.layout = Layout::road_scene(&road);
         self.terrain = road.terrain.clone();
         self.road = Some(road);
-        self.rails = Rails::default();
         for c in &mut self.cars {
             c.contact_state = ContactState::default();
         }
@@ -308,8 +324,7 @@ impl Sim {
         true
     }
 
-    /// Whether the scene is the parking lot (with its places: the training area, the Scrub
-    /// Loop, the Test Yard). Not the same as having no road scene: the world scene has none
+    /// Whether the scene is the parking lot (with its place, the Scrub Loop). Not the same as having no road scene: the world scene has none
     /// either.
     pub fn in_lot(&self) -> bool {
         self.scene == SceneId::Lot
@@ -354,9 +369,7 @@ impl Sim {
             // nearest road of the bricks round it (`globe_jump::landing`). (The world scene
             // reads its ground round player 1's car: the others are put down at once.)
             if let Some(w) = self.world.clone() {
-                let mut layout = std::mem::take(&mut self.layout);
-                w.pump([x, z], &mut layout);
-                self.layout = layout;
+                w.pump([x, z]);
                 if i == 0 && !w.ready_within([x, z], world_place_reach(free)) {
                     self.world_place = Some((at.to_string(), std::time::Instant::now()));
                     return Ok(format!("at {x:.0}, {z:.0}, once the ground there is read"));
@@ -627,28 +640,15 @@ impl Sim {
         // say): player 1's car goes there once it is (`advance`, on the spot), not into the
         // void under it.
         if let Some(w) = self.world.clone().filter(|w| i == 0 && !w.ready_near(p)) {
-            let mut layout = std::mem::take(&mut self.layout);
-            w.pump(p, &mut layout);
-            self.layout = layout;
+            w.pump(p);
             let at = format!("{:.3},{:.3},{:.3},free", p[0], p[1], yaw.to_degrees());
             self.world_place = Some((at, std::time::Instant::now()));
             return;
         }
         // Road scenes are not flat: drop the car from a little higher so no wheel starts
         // below a sloping surface.
-        // In a place outside the lot (the training area, the Scrub Loop, the Test Yard):
-        // high enough that no wheel starts below a slope or a hump (the highest ground in
-        // a square of 2.6 m half side, past the cars' half wheelbase and half track).
         let lift = if self.road.is_some() || self.world.is_some() {
             0.12
-        } else if let Some(area) = crate::training::place_at(p[0], p[1]) {
-            let h0 = area.height(p[0], p[1]);
-            let top = area.highest_near(p[0], p[1], 2.6);
-            if top > h0 {
-                top - h0 + 0.05
-            } else {
-                0.0
-            }
         } else {
             0.0
         };
@@ -785,7 +785,6 @@ impl Sim {
             resolve(
                 &kin,
                 &self.layout,
-                &mut self.rails,
                 &mut sc.contact_state,
                 &mut sc.contacts,
             );
@@ -957,7 +956,7 @@ impl Sim {
                 },
                 |(c, _)| [c.0, c.1],
             );
-            w.pump(p, &mut self.layout);
+            w.pump(p);
             let mut ready = w.ready_within(p, reach);
             if let (true, Some(((x, z, yaw, free), waited))) = (ready, target) {
                 let (at, _) = self.world_place.take().unwrap();
@@ -977,7 +976,7 @@ impl Sim {
                 }
                 let q = self.cars[0].car.cg_position();
                 (p, reach) = ([q.x, q.z], crate::world_store::HOLD_REACH);
-                w.pump(p, &mut self.layout);
+                w.pump(p);
                 ready = w.ready_near(p);
             }
             if ready != !self.world_hold {
@@ -1071,7 +1070,7 @@ mod tests {
     fn knocked_cones_stay_in_their_place() {
         let sim = Sim::new();
         let kin = crate::contact::CarKin::of(&sim.cars[0].car); // the car in the lot, far from these cones
-        for (what, i) in [("lot", 0), ("yard", sim.layout.lot_cones)] {
+        for (what, i) in [("lot", 0)] {
             let spot = sim.layout.cones[i];
             let mut c = sim.cones[i].clone();
             c.asleep = false;
@@ -1086,7 +1085,7 @@ mod tests {
         }
     }
 
-    /// A yard or loop cone thrown hard at its own place's edge bounces off it and stays
+    /// A loop cone thrown hard at its own place's edge bounces off it and stays
     /// inside the place (`layout::place_bounds`), not in the neighbouring one.
     #[test]
     fn cones_thrown_at_their_place_edge_stay_inside() {
@@ -1094,8 +1093,6 @@ mod tests {
         // The car in the lot, far away; each cone just inside an edge, going towards it.
         let kin = crate::contact::CarKin::of(&sim.cars[0].car);
         for (what, at, v) in [
-            ("yard east", [100.3, 150.0], [6.0, 0.0]),
-            ("yard south", [0.0, 60.9], [0.0, -6.0]),
             ("loop west", [100.9, 0.0], [-6.0, 0.0]),
             ("loop north", [200.0, 149.7], [0.0, 6.0]),
         ] {
@@ -1115,215 +1112,6 @@ mod tests {
                 assert_eq!(crate::layout::place_bounds([c.x.x, c.x.z]), b, "{what}");
             }
             assert!(c.is_finite());
-        }
-    }
-
-    /// What one square hit does, for `cone_hit_square_figures`.
-    struct ConeHit {
-        /// The car's speed at the first contact [m/s].
-        v_car: f64,
-        /// The cone's peak horizontal speed after it [m/s].
-        v_peak: f64,
-        /// The peak height of the cone's lowest point above the ground [m].
-        h_peak: f64,
-        /// Its peak spin [rad/s].
-        w_peak: f64,
-        /// How far from its spot it came to rest [m].
-        rest: f64,
-        /// The most the car's vertical speed [m/s] and yaw rate [rad/s] differ from the same
-        /// run without the cone, and the largest force the cone put on it [N].
-        car_vy: f64,
-        car_yaw: f64,
-        car_force: f64,
-        /// The cone's peak speed across the car's way (in the car's frame) [m/s].
-        v_side: f64,
-        /// The furthest the cone's base centre came behind the car's nose while within
-        /// the car's width (in its frame) [m]: past its own base radius, it went into the
-        /// outline.
-        into: f64,
-        /// Where it came to rest against the car stopped: ahead of the nose (`> 0`),
-        /// beside or behind it (in its frame, x from the nose) [m]; and off its centre
-        /// line [m].
-        rest_ahead: f64,
-        rest_side: f64,
-        /// The most the cone sat inside the car's outline beyond what its wall can fold
-        /// there [m] (`Cone::overlap_past_fold`).
-        past_fold: f64,
-    }
-
-    /// The car (clutch in, coasting) hits the yard's first slalom cone square at
-    /// `kmh`, then brakes hard 0.3 s after the first contact.
-    fn cone_hit(kind: CarKind, kmh: f64) -> ConeHit {
-        // The same run twice, with the cones and without: what the car does differently is
-        // the cone's doing.
-        let start = |cones: bool| {
-            let mut sim = Sim::new();
-            sim.set_car(0, kind);
-            // (The yard's cones out, as with its run started: `course_run`.)
-            sim.set_cones_out(sim.layout.lot_cones..sim.cones.len(), true);
-            let spot = sim.layout.cones[sim.layout.lot_cones]; // the slalom's first
-            if !cones {
-                sim.cones.clear();
-            }
-            let south = crate::test_yard::yaw_of(0.0, 1.0);
-            sim.teleport(0, [spot[0], spot[1] - 8.0], south);
-            sim.cars[0]
-                .car
-                .set_motion(Vector3::new(kmh / 3.6, 0.0, 0.0), Vector3::zeros());
-            (sim, spot)
-        };
-        let ((mut sim, spot), (mut twin, _)) = (start(true), start(false));
-        let i = sim.layout.lot_cones;
-        let mut h = ConeHit {
-            v_car: 0.0,
-            v_peak: 0.0,
-            h_peak: 0.0,
-            w_peak: 0.0,
-            rest: 0.0,
-            car_vy: 0.0,
-            car_yaw: 0.0,
-            car_force: 0.0,
-            v_side: 0.0,
-            into: f64::NEG_INFINITY,
-            rest_ahead: 0.0,
-            rest_side: 0.0,
-            past_fold: 0.0,
-        };
-        // The car's frame: x forward from the nose (the outline's foremost face), z across.
-        let shape = (kind.def().shape)(sim.cars[0].car.params());
-        let nose = shape.pieces.iter().map(|p| p.1).fold(f64::MIN, f64::max);
-        let half_w = shape
-            .pieces
-            .iter()
-            .map(|p| p.2.abs().max(p.3.abs()))
-            .fold(0.0, f64::max);
-        let in_car = |sim: &Sim, c: &Cone| {
-            let inv = sim.cars[0].car.chassis_pose().inverse();
-            let b = inv.transform_point(&Point3::from(c.base_position())).coords;
-            let v = inv.rotation * c.v;
-            (b.x - nose, b.z, v.z)
-        };
-        let mut hit_at = None;
-        for k in 0..20_000 {
-            let brake = matches!(hit_at, Some(t) if k > t + 300);
-            let input = RawInput {
-                clutch: 1.0,
-                brake: if brake { 1.0 } else { 0.0 },
-                ..Default::default()
-            };
-            sim.tick(&input);
-            twin.tick(&input);
-            let c = &sim.cones[i];
-            if c.hit && hit_at.is_none() {
-                hit_at = Some(k);
-                h.v_car = sim.cars[0].car.velocity().norm();
-            }
-            let (v, vt) = (sim.cars[0].car.velocity(), twin.cars[0].car.velocity());
-            let (w, wt) = (
-                sim.cars[0].car.angular_velocity(),
-                twin.cars[0].car.angular_velocity(),
-            );
-            h.car_vy = h.car_vy.max((v.y - vt.y).abs());
-            h.car_yaw = h.car_yaw.max((w.y - wt.y).abs());
-            let f: Vector3<f64> = sim.cars[0].cone_forces.iter().map(|x| x.0).sum();
-            h.car_force = h.car_force.max(f.norm());
-            if let (Some(t), true) = (hit_at, std::env::var("CONE_TRACE").is_ok()) {
-                if k < t + 600 && (k - t) % 10 == 0 {
-                    eprintln!(
-                        "  t+{:3} ms touch {} v ({:5.2},{:5.2},{:5.2}) w {:5.1} y {:.2} low {:.2} car vy {:.2}",
-                        k - t,
-                        sim.cars[0].cone_forces.len(),
-                        c.v.x,
-                        c.v.y,
-                        c.v.z,
-                        c.w.norm(),
-                        c.x.y,
-                        c.min_height(),
-                        sim.cars[0].car.velocity().y
-                    );
-                }
-            }
-            if hit_at.is_some() {
-                let (ahead, side, v_side) = in_car(&sim, c);
-                let kin = CarKin::with_shape(&sim.cars[0].car, shape);
-                h.past_fold = h.past_fold.max(c.overlap_past_fold(&kin));
-                h.v_side = h.v_side.max(v_side.abs());
-                if side.abs() < half_w {
-                    h.into = h.into.max(-ahead);
-                }
-                h.v_peak = h.v_peak.max(c.v.x.hypot(c.v.z));
-                h.h_peak = h.h_peak.max(c.min_height());
-                h.w_peak = h.w_peak.max(c.w.norm());
-                if c.asleep {
-                    break;
-                }
-            }
-        }
-        assert!(
-            hit_at.is_some(),
-            "the car never touched the cone at {kmh} km/h"
-        );
-        let c = &sim.cones[i];
-        h.rest = (c.x.x - spot[0]).hypot(c.x.z - spot[1]);
-        (h.rest_ahead, h.rest_side, _) = in_car(&sim, c);
-        h
-    }
-
-    /// The roadster hits a cone square at 20, 40, 60, 90 and 120 km/h: prints how fast, how
-    /// high and how far the cone goes, whether it went into the car's outline, and what it
-    /// does to the car (`cargo test --release -p m7-app cone_hit_square_figures -- --ignored
-    /// --nocapture`; `CONE_TRACE=1` traces each hit, `CONE_CARS=1` runs every car).
-    #[test]
-    #[ignore]
-    fn cone_hit_square_figures() {
-        let kinds: Vec<CarKind> = match std::env::var("CONE_CARS") {
-            Ok(_) => CarKind::ALL.to_vec(),
-            Err(_) => vec![CarKind::default()],
-        };
-        for kind in kinds {
-            for kmh in [20.0, 40.0, 60.0, 90.0, 120.0] {
-                let h = cone_hit(kind, kmh);
-                eprintln!(
-                    "{kind:?} {kmh} km/h: car {:.1} km/h at contact, cone peak {:.2} x car speed, \
-                 sideways {:.2} x, peak height {:.2} m, spin {:.0} rad/s, base centre at most \
-                 {:.2} m behind the nose within the width, rest {:.1} m from its spot, \
-                 {:.1} m ahead of the stopped nose, {:.1} m off its line, at most {:.2} m inside \
-                 the car past its fold; the car's vertical speed \
-                 {:.3} m/s and yaw rate {:.3} rad/s off the run without it, cone force {:.0} N",
-                    h.v_car * 3.6,
-                    h.v_peak / h.v_car,
-                    h.v_side / h.v_car,
-                    h.h_peak,
-                    h.w_peak,
-                    h.into,
-                    h.rest,
-                    h.rest_ahead,
-                    h.rest_side,
-                    h.past_fold,
-                    h.car_vy,
-                    h.car_yaw,
-                    h.car_force,
-                );
-            }
-        }
-    }
-
-    /// A square hit does not throw the cone up (the owner's "cones fly away!"). At 40 km/h the cone's lowest point stays
-    /// under 0.2 m: to rise that far it would need sqrt(2 g h) = 2.0 m/s upwards, 18 % of
-    /// the car's speed, where the bumper's push on the flank has no upward part (the flank
-    /// normal presses the cone down by sin 18.8 deg = 0.32 of the push, friction up the
-    /// flank, 0.28, almost cancels it: `cones` module doc) and a cone tipping over about its
-    /// rim raises no point of it; 0.2 m is also about the front lower edges' height
-    /// (`contact::CAR_PIECES`), so a cone under it has not flown over the bumper.
-    #[test]
-    fn a_square_hit_does_not_lift_the_cone() {
-        for kind in [CarKind::Roadster, CarKind::CityCar] {
-            let h = cone_hit(kind, 40.0);
-            assert!(
-                h.h_peak < 0.2,
-                "{kind:?} at 40 km/h: the cone up {:.2} m",
-                h.h_peak
-            );
         }
     }
 
@@ -1375,7 +1163,6 @@ mod tests {
             Ok(()) => {
                 assert_eq!(sim.scene, SceneId::TusaCefalu);
                 assert!(sim.cones.is_empty(), "no cones on the road");
-                assert!(!sim.layout.obstacles.is_empty(), "guard rails and barriers");
                 // Drive off from the start: 3 s of throttle, the car stays finite and on
                 // the asphalt of the main road.
                 let raw = RawInput {
@@ -1390,12 +1177,12 @@ mod tests {
                 assert!(sim.cars[0].car_is_finite());
                 assert_eq!(sim.cars[0].nan_resets, 0);
                 let p = sim.cars[0].car.cg_position();
-                let (surface, _) = sim
+                let surface = sim
                     .road
                     .as_ref()
                     .unwrap()
                     .terrain
-                    .surface_near(p.x, p.z, p.y);
+                    .surface_at(p.x, p.z, p.y);
                 assert!(
                     matches!(
                         surface,
@@ -1423,8 +1210,7 @@ mod tests {
     /// The player's car change keeps the car where it stands, facing the same way, and
     /// puts it down clear of the ground: every wheel centre over the ground under it, no
     /// body contact point under it, and it settles without a jump. Checked in the lot, at
-    /// every named start point outside it (the training area, the Scrub Loop, the Test
-    /// Yard) and 6 m on into the piece there (on its slope, ramp, ruts or steps), with
+    /// every named start point outside it (the Scrub Loop) and 6 m on, with
     /// and without a chosen start (`--at`), for every car in turn; back to the start still goes to
     /// the start.
     #[test]
@@ -1643,10 +1429,8 @@ mod tests {
             "{e}"
         );
         assert!(e.contains("X,Z[,YAW_DEG]"), "{e}");
+        assert!(e.contains("circuit"), "{e}");
         assert!(sim.cars[0].start_at.is_none());
-        // The lot's own names are the training area's start points.
-        assert!(e.contains("offroad"), "{e}");
-        assert_eq!(sim.set_start(0, "twister").unwrap(), "twister");
         // A list of one, to check the error names exactly what the scene knows.
         sim.layout.starts.clear();
         sim.layout
@@ -1686,5 +1470,41 @@ mod tests {
         );
         let e = sim.place(0, "atlantis").unwrap_err();
         assert!(e.contains(&place), "{e}");
+    }
+}
+
+/// Tests: the road scenes' worlds are shared by the process, and their rails' dents with
+/// them; one sim at a time drives in a road scene (held again by the same thread: a test
+/// with two sims).
+#[cfg(test)]
+mod tests_rails {
+    use std::sync::{Condvar, Mutex};
+    use std::thread::ThreadId;
+
+    static HOLDER: Mutex<(Option<ThreadId>, usize)> = Mutex::new((None, 0));
+    static FREE: Condvar = Condvar::new();
+
+    #[derive(Debug)]
+    pub struct Held;
+
+    pub fn hold() -> Held {
+        let me = std::thread::current().id();
+        let mut h = HOLDER.lock().unwrap_or_else(|e| e.into_inner());
+        while h.0.is_some_and(|t| t != me) {
+            h = FREE.wait(h).unwrap_or_else(|e| e.into_inner());
+        }
+        *h = (Some(me), h.1 + 1);
+        Held
+    }
+
+    impl Drop for Held {
+        fn drop(&mut self) {
+            let mut h = HOLDER.lock().unwrap_or_else(|e| e.into_inner());
+            h.1 -= 1;
+            if h.1 == 0 {
+                h.0 = None;
+                FREE.notify_all();
+            }
+        }
     }
 }

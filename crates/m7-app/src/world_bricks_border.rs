@@ -6,8 +6,6 @@
 //! only: the bricks are baked independently and keep their bytes.
 
 use super::*;
-use crate::parking::Parked;
-use crate::scenery_view::{Core, Look};
 use m7_scene::format::RoadSample;
 
 /// A difference measured over many points: the largest and where it is, the typical (the
@@ -45,13 +43,9 @@ impl Spread {
 /// The kinds of things counted on a border: those standing in the overlap on one side and
 /// not the other, compared whole (each with its own numbers in place of the brick's
 /// indices).
-pub(super) const THINGS: [&str; 17] = [
-    "parked vehicles",
-    "parked vehicles against their brick's own",
+pub(super) const THINGS: [&str; 13] = [
     "trees",
     "buildings",
-    "church porches",
-    "village core",
     "walls",
     "props",
     "rails",
@@ -169,24 +163,19 @@ impl Border {
     }
 }
 
-/// A brick read for its border: its cut, its 2 m ground as built and as measured, its look
-/// and the parked vehicles it places.
+/// A brick read for its border: its cut, its 2 m ground as built and as measured.
 #[derive(Clone)]
 pub(super) struct Held {
     pub scene: Scene,
     pub ground: Lattice,
     pub measured: Lattice,
-    pub look: Look,
-    pub park: Vec<Parked>,
 }
 
 /// A brick's two objects read for its border.
 pub(super) fn held(osm: &Object, open: &Object) -> Result<Held, String> {
     let BrickParts { scene, ground } = brick_parts(osm, open)?;
     let measured = IntLattice::from_bytes(open.get(HGTS).ok_or(format!("brick {}: no heights", open.cell.token()))?)?.lattice(bricks::from_cm);
-    let look = Look::from_bytes(osm.get(LOOK).ok_or(format!("brick {}: no look", osm.cell.token()))?)?;
-    let park = park_of(osm.get(PARK).unwrap_or_default())?;
-    Ok(Held { scene, ground, measured, look, park })
+    Ok(Held { scene, ground, measured })
 }
 
 /// The value of lattice `l` at its node on (x, z), if it holds one there.
@@ -364,41 +353,16 @@ pub(super) fn border(f: &S2Frame, c: Cell, mine: &Held, n: Cell, theirs: &Held) 
         b.things[k] = v;
         k += 1;
     };
-    let rec = |p: &m7_scene::format::ParkedRec| format!("{:?}", (p.kind, p.c.map(f64::to_bits), p.yaw.to_bits()));
-    let recs = |s: &Held| s.scene.world.parked.iter().filter(|p| near(p.c[0], p.c[1], m)).map(rec).collect::<Vec<_>>();
-    count(apart(recs(x).into_iter(), recs(y).into_iter()));
-    // (a brick's own vehicles, as it places them, against the other side's record of them)
-    let own = |s: &Held| -> Vec<String> {
-        s.park
-            .iter()
-            .filter(|p| near(p.c[0], p.c[1], m))
-            .map(|p| rec(&m7_scene::format::ParkedRec { kind: crate::vehicles::VehicleKind::ALL.iter().position(|k| *k == p.kind).unwrap_or(0) as u8, c: p.c, yaw: p.yaw }))
-            .collect()
-    };
-    let of_cell = |s: &Held, cell: Cell| -> Vec<String> { s.scene.world.parked.iter().filter(|p| near(p.c[0], p.c[1], m) && f.cell(p.c[0], p.c[1], BRICK_LEVEL) == cell).map(rec).collect() };
-    count(apart(own(x).into_iter(), of_cell(y, c).into_iter()) + apart(own(y).into_iter(), of_cell(x, n).into_iter()));
     let trees = |s: &Held| s.scene.trees.iter().filter(|t| near(t.p[0] as f64, t.p[2] as f64, m)).map(|t| format!("{t:?}")).collect::<Vec<_>>();
     count(apart(trees(x).into_iter(), trees(y).into_iter()));
-    let in_band = |s: &Held| s.scene.buildings.iter().filter(|o| meets(&mut o.pts.iter().copied(), m)).map(|o| (world::building_key(o), format!("{o:?}"))).collect::<Vec<_>>();
-    count(apart(in_band(x).into_iter().map(|o| o.1), in_band(y).into_iter().map(|o| o.1)));
-    // (a building in the overlap a porch on one side and not on the other)
-    let porches = |s: &Held| in_band(s).into_iter().map(|o| o.0).filter(|k| s.look.porches.contains(k)).collect::<Vec<_>>();
-    count(apart(porches(x).into_iter(), porches(y).into_iter()));
-    // (the core both sides keep, not the same; or kept by one side only where the other
-    // holds a building within its reach, by which a brick keeps it, `Look::of`)
-    let keeps = |s: &Held, c: &Core| c.kept_by(&s.scene.buildings);
-    count(usize::from(match (&x.look.core, &y.look.core) {
-        (Some(a), Some(b)) => a != b,
-        (Some(a), None) => keeps(y, a),
-        (None, Some(b)) => keeps(x, b),
-        (None, None) => false,
-    }));
+    let houses = |s: &Held| s.scene.buildings.iter().filter(|o| meets(&mut o.pts.iter().copied(), m)).map(|o| format!("{o:?}")).collect::<Vec<_>>();
+    count(apart(houses(x).into_iter(), houses(y).into_iter()));
     let walls = |s: &Held| s.scene.walls.iter().filter(|w| meets(&mut w.pts.iter().copied(), m)).map(|w| format!("{w:?}")).collect::<Vec<_>>();
     count(apart(walls(x).into_iter(), walls(y).into_iter()));
-    // (a town or name sign by the name of the place it names, not by its number in the
-    // brick's list; a no-exit sign by its place and heading alone: its value is the whole
-    // scene's index of its street, which a published brick no longer maps to the street's
-    // own number; every other value as it is)
+    // (a town, name or no-exit sign by its place and heading alone: its value is an index of
+    // the whole scene's places or streets; every other value as it is. One world trial: a
+    // brick does not hold the names its signs' indices stand for, `world::cut_in` leaves the
+    // places out, so two bricks naming different towns on one sign count as the same here)
     let props = |s: &Held| {
         use m7_scene::format::{prop, Prop};
         s.scene
@@ -407,9 +371,8 @@ pub(super) fn border(f: &S2Frame, c: Cell, mine: &Held, n: Cell, theirs: &Held) 
             .filter(|p| near(p.p[0], p.p[2], m))
             .map(|p| {
                 let named = matches!(p.kind, prop::TOWN_IN | prop::TOWN_OUT | prop::NAME_SIGN) && p.value >= 0.0;
-                let name = named.then(|| s.look.places.iter().find(|(k, _)| *k as f32 == p.value).map(|(_, n)| n.clone())).flatten();
                 let value = if named || p.kind == prop::NO_EXIT { 0.0 } else { p.value };
-                format!("{:?} {name:?}", Prop { value, ..*p })
+                format!("{:?}", Prop { value, ..*p })
             })
             .collect::<Vec<_>>()
     };

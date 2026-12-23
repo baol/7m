@@ -402,7 +402,7 @@ fn drive_streets(
         legs.push((ri, entry, exit));
         let n = ((exit - entry).abs().ceil() as usize).max(1);
         for i in 0..=n {
-            let (p, _, _) = t.road_point(ri, entry + (exit - entry) * i as f64 / n as f64, 0.0);
+            let p = t.road_xy(ri, entry + (exit - entry) * i as f64 / n as f64, 0.0);
             path.push(p);
         }
         if let Some(&next) = roads.get(k + 1) {
@@ -436,7 +436,7 @@ pub fn lead(scene: &Scene, t: &SceneTerrain, ls: &LeadStart) -> Result<Lead, Str
         .ok_or("the line's street has no centre line")?;
     // (a scene file from before the scenes lay in their bricks' metres holds its streets some
     // 80 km from the points written here)
-    let (q, _, _) = t.road_point(roads[0], line_s, 0.0);
+    let q = t.road_xy(roads[0], line_s, 0.0);
     let off = (q[0] - ls.line_at[0]).hypot(q[1] - ls.line_at[1]);
     if off > LINE_NEAR {
         return Err(format!("its street is {off:.0} m from the line: this scene file is not the one this version of the game was made for (scripts/fetch-scenes.sh fetches the one listed in packaging/scenes.txt; a packaged game brings its own)"));
@@ -450,7 +450,7 @@ pub fn lead(scene: &Scene, t: &SceneTerrain, ls: &LeadStart) -> Result<Lead, Str
     let (join, _, _) = t
         .nearest_on(0, end[0], end[1])
         .ok_or("not near the route")?;
-    let (q, _, _) = t.road_point(0, join, 0.0);
+    let q = t.road_xy(0, join, 0.0);
     path.push(q);
     // (The path's second point is the line's.)
     let at_line = path_length(&path[..2]);
@@ -488,7 +488,7 @@ pub fn way_in(
         .ok_or("does not meet the route")?;
     let to_line = |p: [f64; 2]| Some((p[0] - line[0]).hypot(p[1] - line[1]));
     let (legs, streets) = drive_streets(scene, t, &roads, entry, &to_line)?;
-    let (q, _, _) = t.road_point(0, at, 0.0);
+    let q = t.road_xy(0, at, 0.0);
     let mut path = vec![q];
     path.extend(streets);
     // (The last street's points within a metre of the line's middle, or just past it,
@@ -577,7 +577,7 @@ pub fn find(scene: &Scene, t: &SceneTerrain, f: Find) -> Result<f64, String> {
             if st.road == 0 {
                 return Ok(mid);
             }
-            let (p, _, _) = t.road_point(st.road as usize, mid, 0.0);
+            let p = t.road_xy(st.road as usize, mid, 0.0);
             match on_route(p) {
                 Some((s, d)) if d <= MAP_NEAR => Ok(s),
                 _ => Err(format!("\"{name}\" lies too far from the route")),
@@ -632,7 +632,7 @@ pub fn resolve(scene: &Scene, t: &SceneTerrain) -> Result<(Resolved, Found), Str
     let (line_s, _, _) = t
         .nearest_on(finish_road, tf.line_at[0], tf.line_at[1])
         .ok_or_else(|| at_finish("the line's street has no centre line".into()))?;
-    let (line_mid, _, _) = t.road_point(finish_road, line_s, 0.0);
+    let line_mid = t.road_xy(finish_road, line_s, 0.0);
     let ins: Vec<InPath> = tf
         .ways
         .iter()
@@ -953,7 +953,7 @@ pub fn line(t: &SceneTerrain, road: usize, s: f64, dir: f64, past: f64) -> [[f64
     let a = [p[0] - n[0] * reach(0), p[1] - n[1] * reach(0)];
     let b = [p[0] + n[0] * reach(1), p[1] + n[1] * reach(1)];
     // A point just before the line (the way the run comes from).
-    let (q, _, _) = t.road_point(road, s - dir * 2.0, 0.0);
+    let q = t.road_xy(road, s - dir * 2.0, 0.0);
     let side = (b[0] - a[0]) * (q[1] - a[1]) - (b[1] - a[1]) * (q[0] - a[0]);
     if side > 0.0 {
         [a, b]
@@ -1142,8 +1142,8 @@ pub fn coast_file(scene: &Scene, t: &SceneTerrain, r: &Resolved) -> Value {
             .map(|(&(road, a, b), w)| {
                 json!({
                     "osm_way": w,
-                    "enter": ll(&g, t.road_point(road, a, 0.0).0),
-                    "leave": ll(&g, t.road_point(road, b, 0.0).0),
+                    "enter": ll(&g, t.road_xy(road, a, 0.0)),
+                    "leave": ll(&g, t.road_xy(road, b, 0.0)),
                     "length_m": ((b - a).abs() * 1000.0).round() / 1000.0,
                 })
             })

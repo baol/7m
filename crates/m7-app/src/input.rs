@@ -565,7 +565,7 @@ fn autodrive_road(sim: &mut crate::sim::Sim, road: &crate::scene::RoadScene) -> 
     };
     let v = tl.speed;
     let look = (0.9 * v).max(7.0);
-    let (tp, _, _) = t.road_point(ri, s + dir * look, lane(s + dir * look));
+    let tp = t.road_xy(ri, s + dir * look, lane(s + dir * look));
     let fh = [f.x, f.z];
     let fl = fh[0].hypot(fh[1]).max(1e-9);
     let fh = [fh[0] / fl, fh[1] / fl];
@@ -644,89 +644,6 @@ fn autodrive_road(sim: &mut crate::sim::Sim, road: &crate::scene::RoadScene) -> 
     r
 }
 
-/// The lane (its centre line's z) when the car started the run in the lot's training area
-/// (decided on the first ticks of a run: a car that drives into the area from the lot
-/// keeps the lot's script).
-fn area_lane(sim: &crate::sim::Sim) -> Option<f64> {
-    use std::sync::atomic::{AtomicU64, Ordering};
-    // NaN: not in the area. Process-wide, like the lot script's state (the game's systems
-    // run on any thread): tests that drive it in parallel can disturb each other.
-    static LANE: AtomicU64 = AtomicU64::new(0x7ff8_0000_0000_0000);
-    if sim.ticks < 100 {
-        let p = sim.cars[0].car.cg_position();
-        let lane = if crate::training::Area::covers(p.x, p.z) {
-            p.z
-        } else {
-            f64::NAN
-        };
-        LANE.store(lane.to_bits(), Ordering::Relaxed);
-    }
-    let lane = f64::from_bits(LANE.load(Ordering::Relaxed));
-    lane.is_finite().then_some(lane)
-}
-
-/// `--autodrive` from a start point of the training area (`--at gravel`, ...): west down
-/// the lane at up to 8 m/s (feathering the throttle against wheelspin, as a driver on
-/// soft ground would) for 5 s, then 4 s weaving 3 m either side of the centre line on
-/// the throttle (the tyres slide), then the brakes hard, then held still. For pictures
-/// of the marks and recordings of the ground's sound on every surface.
-fn autodrive_area(sim: &mut crate::sim::Sim, lane: f64) -> RawInput {
-    use std::sync::atomic::{AtomicU64, Ordering};
-    static FEATHER: AtomicU64 = AtomicU64::new(0);
-    let (gear, speed) = (
-        sim.cars[0].car.telemetry().gear,
-        sim.cars[0].car.telemetry().speed,
-    );
-    if gear == 1 && speed > 6.0 {
-        sim.cars[0].queue_shift(true);
-    }
-    let t = sim.cars[0].car.telemetry();
-    let time = sim.ticks as f64 * crate::sim::DT;
-    let p = sim.cars[0].car.params();
-    let rim = (0..4)
-        .map(|k| {
-            let r = if k < 2 {
-                p.tyre_front.radius
-            } else {
-                p.tyre_rear.radius
-            };
-            t.wheels[k].spin_speed * r
-        })
-        .fold(f64::MIN, f64::max);
-    let v = t.speed.max(0.0);
-    let mut feather = f64::from_bits(FEATHER.load(Ordering::Relaxed));
-    if sim.ticks < 100 {
-        feather = 1.0;
-    }
-    // The fastest rim at most 25 % (plus 0.3 m/s) ahead of the car.
-    feather = (feather + (1.25 * v + 0.3 - rim) * 2.0 * crate::sim::DT).clamp(0.2, 1.0);
-    FEATHER.store(feather.to_bits(), Ordering::Relaxed);
-    let cg = sim.cars[0].car.cg_position();
-    let aim_z = if (5.0..9.0).contains(&time) {
-        lane + 3.0 * (std::f64::consts::TAU * (time - 5.0) / 2.0).sin()
-    } else {
-        lane
-    };
-    let local = sim.cars[0]
-        .car
-        .chassis_pose()
-        .inverse_transform_point(&m7_physics::nalgebra::Point3::new(cg.x - 12.0, 0.0, aim_z));
-    let steer = (3.0 * local.z.atan2(local.x.max(0.1))).clamp(-1.0, 1.0);
-    let (throttle, brake) = if time < 9.0 {
-        let want = if time < 5.0 { 8.0 } else { 10.0 };
-        (((want - v) * 0.5 + 0.3).clamp(0.0, 1.0).min(feather), 0.0)
-    } else {
-        (0.0, 0.9)
-    };
-    RawInput {
-        steer,
-        throttle,
-        brake,
-        direct_pedals: true,
-        ..Default::default()
-    }
-}
-
 static AUTODRIVE_REVERSE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// `--autodrive-reverse`: the script backs the car straight up instead.
@@ -785,9 +702,6 @@ pub(crate) fn autodrive(sim: &mut crate::sim::Sim) -> RawInput {
     }
     if let Some(road) = sim.road.clone() {
         return autodrive_road(sim, &road);
-    }
-    if let Some(lane) = area_lane(sim) {
-        return autodrive_area(sim, lane);
     }
     let (gear, speed) = (
         sim.cars[0].car.telemetry().gear,
@@ -874,50 +788,6 @@ mod tests {
         w.init_resource::<crate::name_prompt::NamePrompt>();
         w.init_resource::<crate::course_run::ResetAsk>();
         w
-    }
-
-    /// The name prompt holds every key: Esc does not quit, P does not pause or resume, X
-    /// and O and H do nothing; the driving input is not read.
-    #[test]
-    fn nothing_acts_while_the_name_prompt_is_open() {
-        use bevy::prelude::*;
-        let mut w = world(crate::sim::Sim::new());
-        w.resource_mut::<crate::UiFlags>().paused = false;
-        w.resource_scope(|w, mut p: Mut<crate::name_prompt::NamePrompt>| {
-            let mut f = w.resource_mut::<crate::UiFlags>();
-            p.open(crate::courses::Place::Yard, None, &mut f);
-        });
-        let paused = w.resource::<crate::UiFlags>().paused;
-        assert!(paused, "the prompt paused the game");
-        for k in [
-            KeyCode::Escape,
-            KeyCode::KeyP,
-            KeyCode::KeyX,
-            KeyCode::KeyO,
-            KeyCode::KeyH,
-        ] {
-            press(&mut w, k);
-        }
-        assert!(
-            w.resource::<Messages<AppExit>>().is_empty(),
-            "Esc does not quit"
-        );
-        assert_eq!(w.resource::<crate::UiFlags>().paused, paused);
-        assert!(!w.resource::<crate::UiFlags>().help);
-        assert_eq!(
-            w.resource::<crate::SimRes>().0.cars[0].kind,
-            crate::sim::Sim::new().cars[0].kind,
-            "O did not change the car"
-        );
-        // Throttle held: no driving input.
-        w.resource_mut::<ButtonInput<KeyCode>>()
-            .press(KeyCode::ArrowUp);
-        {
-            use bevy::ecs::system::RunSystemOnce;
-            w.run_system_once(super::gather_input).unwrap();
-        }
-        assert_eq!(w.resource::<crate::RawInputRes>().0.throttle, 0.0);
-        assert!(w.resource::<crate::name_prompt::NamePrompt>().is_open());
     }
 
     /// One frame with key `k` just pressed (its default binding).
@@ -1387,102 +1257,6 @@ mod tests {
         assert!(lever(&w), "the lever in");
     }
 
-    /// End to end, as the player does it: stopped in the yard's start box, Y asks for the
-    /// start; "Who's driving?" opens and pauses; its answer arms the run under the name;
-    /// the cones come out over `CONE_FADE_S` while the game runs; driving off starts the
-    /// clock. (The prompt's own egui system is stood in for by its `tick` and `pick`, as
-    /// it calls them.)
-    #[test]
-    fn y_in_the_box_starts_a_timed_run() {
-        use crate::course_run::{update_runs, Runs};
-        use crate::courses::{Phase, Place, CONE_FADE_S};
-        use crate::name_prompt::{NamePrompt, Pick};
-        use bevy::ecs::system::RunSystemOnce;
-        use bevy::prelude::*;
-        let mut sim = crate::sim::Sim::new();
-        let (p, yaw) = crate::test_yard::TestYard::shared().start("yard").unwrap();
-        sim.teleport(0, p, yaw);
-        let mut w = world(sim);
-        let mut runs = Runs::for_tests();
-        runs.last_name = Some("Anna".into());
-        w.insert_resource(runs);
-        let frame = |w: &mut World, raw: &crate::shaping::RawInput| {
-            if !w.resource::<crate::UiFlags>().paused {
-                w.resource_mut::<crate::SimRes>().0.tick(raw);
-            }
-            w.run_system_once(update_runs).unwrap();
-        };
-        let phase = |w: &World| w.resource::<Runs>().run.as_ref().map(|r| r.1.phase);
-        let still = crate::shaping::RawInput::default();
-        for _ in 0..2000 {
-            frame(&mut w, &still);
-            if phase(&w) == Some(Phase::Ready) {
-                break;
-            }
-        }
-        assert_eq!(phase(&w), Some(Phase::Ready), "standing in the box");
-        // Y: the start asked for, the prompt open, the game paused.
-        press(&mut w, KeyCode::KeyY);
-        frame(&mut w, &still);
-        assert!(w.resource::<NamePrompt>().is_open());
-        assert_eq!(w.resource::<NamePrompt>().place(), Some(Place::Yard));
-        assert!(w.resource::<crate::UiFlags>().paused);
-        // The prompt's frames: the opening one takes nothing, then Confirm on the name
-        // offered.
-        let answer = w.resource_scope(|w, mut prompt: Mut<NamePrompt>| {
-            let mut flags = w.resource_mut::<crate::UiFlags>();
-            assert_eq!(prompt.pick(Pick::Confirm, &mut flags), None, "first frame");
-            prompt.tick();
-            prompt.pick(Pick::Confirm, &mut flags)
-        });
-        assert_eq!(answer, Some(Some("Anna".into())));
-        assert!(!w.resource::<crate::UiFlags>().paused, "the prompt let go");
-        assert!(crate::course_run::answer(
-            &mut w.resource_mut::<Runs>(),
-            answer.unwrap()
-        ));
-        // The cones come out, then the run is armed.
-        let n = (CONE_FADE_S / crate::sim::DT).ceil() as usize + 2;
-        for _ in 0..n {
-            frame(&mut w, &still);
-        }
-        assert_eq!(phase(&w), Some(Phase::Armed));
-        let out = w
-            .resource::<crate::SimRes>()
-            .0
-            .cones_out
-            .iter()
-            .filter(|o| **o)
-            .count();
-        let lot = w.resource::<crate::SimRes>().0.layout.lot_cones;
-        assert!(
-            out > lot,
-            "the yard's cones out ({out} with the lot's {lot})"
-        );
-        // Driven off: the clock runs, under the name.
-        let go = crate::shaping::RawInput {
-            throttle: 0.6,
-            ..Default::default()
-        };
-        for _ in 0..3000 {
-            frame(&mut w, &go);
-            if phase(&w) == Some(Phase::Running) {
-                break;
-            }
-        }
-        assert_eq!(phase(&w), Some(Phase::Running), "timed");
-        for _ in 0..1000 {
-            frame(&mut w, &go);
-        }
-        let runs = w.resource::<Runs>();
-        let run = &runs.run.as_ref().unwrap().1;
-        assert!(run.total() > 0.5, "the clock ran: {}", run.total());
-        assert_eq!(
-            run.entrant.as_ref().and_then(|e| e.name.as_deref()),
-            Some("Anna")
-        );
-    }
-
     #[test]
     fn pad_curve_is_progressive() {
         // The gamepad's default response on all three controls.
@@ -1514,6 +1288,81 @@ mod tests {
     #[ignore]
     fn autodrive_both_ways_on_tusa_cefalu() {
         autodrive_both_ways(SceneId::TusaCefalu, 3_500_000, 28_000.0);
+    }
+
+    /// The same road, each way, with every contact of the body listed by its place, and a car
+    /// that stands still for 10 s put down 40 m further on: what a change of the ground does
+    /// to a normal line. Asserts nothing.
+    /// `cargo test --release -p m7-app coast_route_contacts -- --ignored --nocapture`
+    #[test]
+    #[ignore = "a list, a few minutes; needs the baked scene (M7_SCENES)"]
+    fn coast_route_contacts() {
+        let mut sim = crate::sim::Sim::new();
+        sim.set_scene(SceneId::TusaCefalu)
+            .expect("tusa-cefalu baked (M7_SCENES)");
+        let road = sim.road.clone().unwrap();
+        let t = road.terrain.clone();
+        let ss = t.samples(0);
+        let shut = m7_scene::format::flags::CLOSED;
+        let open = || ss.iter().filter(move |q| q.flags & shut == 0).map(|q| q.s);
+        let (a, b) = (open().next().unwrap() + 20.0, open().last().unwrap() - 20.0);
+        for (name, s0, dir) in [("eastbound", a, 1.0), ("westbound", b, -1.0)] {
+            let put = |sim: &mut crate::sim::Sim, s: f64| {
+                let (p, yaw, _) = t.road_point(0, s, 0.0);
+                let yaw = if dir > 0.0 {
+                    yaw
+                } else {
+                    yaw + std::f64::consts::PI
+                };
+                let (p, y, level) = sim.road_reset_point(p, yaw).unwrap();
+                sim.teleport_level(0, p, y, level);
+            };
+            put(&mut sim, s0);
+            let (mut hits, mut stops, mut still, mut quiet) = (0, 0, 0, usize::MAX);
+            // (settled for 3 s after it is put down)
+            let mut settle = 3000;
+            for _ in 0..4_000_000 {
+                let raw = super::autodrive_road(&mut sim, &road);
+                sim.tick(&raw);
+                assert!(sim.cars[0].car_is_finite(), "{name}: NaN");
+                let cg = sim.cars[0].car.cg_position();
+                let Some((s, _, _)) = t.nearest_on(0, cg.x, cg.z) else {
+                    break;
+                };
+                if settle > 0 {
+                    settle -= 1;
+                    continue;
+                }
+                let v = sim.cars[0].car.telemetry().speed;
+                // (a contact begins after half a second without one)
+                if sim.cars[0].stats.force > 1.0 {
+                    if quiet > 500 {
+                        hits += 1;
+                        println!(
+                            "ROUTE {name}: contact at s {s:.1} ({:.1}, {:.1}, {:.1}), {:.0} km/h, {:.0} N",
+                            cg.x, cg.y, cg.z, 3.6 * v, sim.cars[0].stats.force
+                        );
+                    }
+                    quiet = 0;
+                } else {
+                    quiet = quiet.saturating_add(1);
+                }
+                still = if v < 0.05 { still + 1 } else { 0 };
+                if still > 10_000 {
+                    // (stopped for the barrier at the road's end, or stuck)
+                    if (if dir > 0.0 { b - s } else { s - a }) < 60.0 {
+                        break;
+                    }
+                    stops += 1;
+                    println!("ROUTE {name}: stuck at s {s:.1} ({:.1}, {:.1})", cg.x, cg.z);
+                    put(&mut sim, s + 40.0 * dir);
+                    (still, settle, quiet) = (0, 3000, usize::MAX);
+                }
+            }
+            let cg = sim.cars[0].car.cg_position();
+            let s = t.nearest_on(0, cg.x, cg.z).map_or(f64::NAN, |o| o.0);
+            println!("ROUTE {name}: {hits} contacts, stuck {stops} times, ended at s {s:.0} of {b:.0}");
+        }
     }
 
     fn autodrive_both_ways(id: SceneId, max_ticks: usize, min_len: f64) {
@@ -1557,8 +1406,8 @@ mod tests {
                     }
                     for w in &sim.cars[0].car.telemetry().wheels {
                         if w.fz > 10.0 {
-                            let (srf, _) =
-                                t.surface_near(w.contact.x, w.contact.z, w.contact.y + 0.3);
+                            let srf =
+                                t.surface_at(w.contact.x, w.contact.z, w.contact.y + 0.3);
                             if !matches!(srf, m7_scene::Surface::Asphalt | m7_scene::Surface::Paint)
                             {
                                 off += 1;

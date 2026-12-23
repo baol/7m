@@ -739,7 +739,7 @@ mod tests {
         // Confirmed at once through the prompt: the name as it was.
         let mut f = flags();
         let mut n = NamePrompt::default();
-        n.open(Place::Yard, Some("Anna".into()), &mut f);
+        n.open(Place::Coast, Some("Anna".into()), &mut f);
         n.tick();
         assert_eq!(n.pick(Pick::Confirm, &mut f), Some(Some("Anna".into())));
     }
@@ -803,13 +803,13 @@ mod tests {
     fn the_prompt_pauses_and_gives_the_pause_back() {
         let mut f = flags();
         let mut p = NamePrompt::default();
-        p.open(Place::Yard, Some("Anna".into()), &mut f);
+        p.open(Place::Coast, Some("Anna".into()), &mut f);
         assert!(f.paused && p.pause_is_ours());
         p.tick();
         assert_eq!(p.pick(Pick::Confirm, &mut f), Some(Some("Anna".into())));
         assert!(!f.paused && !p.is_open());
         f.paused = true; // a replay was on
-        p.open(Place::Yard, None, &mut f);
+        p.open(Place::Coast, None, &mut f);
         assert!(p.is_open() && !p.pause_is_ours());
         p.tick();
         assert_eq!(p.pick(Pick::Keep, &mut f), Some(None));
@@ -841,7 +841,7 @@ mod tests {
     fn a_held_start_key_types_nothing_until_let_go() {
         let mut f = flags();
         let mut p = NamePrompt::default();
-        p.open(Place::Yard, Some("Anna".into()), &mut f);
+        p.open(Place::Coast, Some("Anna".into()), &mut f);
         p.note_start_key(true);
         p.tick();
         for _ in 0..30 {
@@ -860,7 +860,7 @@ mod tests {
         assert_eq!(p.pick(Pick::Confirm, &mut f), Some(Some("Anna".into())));
         // Opened without the key held: from the second frame, as before.
         let mut p = NamePrompt::default();
-        p.open(Place::Yard, None, &mut f);
+        p.open(Place::Coast, None, &mut f);
         p.note_start_key(false);
         p.tick();
         p.note_start_key(true);
@@ -871,7 +871,7 @@ mod tests {
     fn keep_gives_the_last_name_unchanged() {
         let mut f = flags();
         let mut p = NamePrompt::default();
-        p.open(Place::Yard, Some("Anna".into()), &mut f);
+        p.open(Place::Coast, Some("Anna".into()), &mut f);
         p.tick();
         assert_eq!(p.pick(Pick::Up, &mut f), None, "a letter changed");
         assert_eq!(p.text(), Some("AnnB"));
@@ -886,11 +886,11 @@ mod tests {
     fn enter_submits_the_cleaned_text() {
         let mut f = flags();
         let mut p = NamePrompt::default();
-        p.open(Place::Yard, Some("Anna".into()), &mut f);
+        p.open(Place::Coast, Some("Anna".into()), &mut f);
         p.tick();
         assert_eq!(p.submit("  Ben\n", &mut f), Some(Some("Ben".into())));
         assert!(!p.is_open() && !f.paused);
-        p.open(Place::Yard, Some("Ben".into()), &mut f);
+        p.open(Place::Coast, Some("Ben".into()), &mut f);
         p.tick();
         assert_eq!(p.submit("   ", &mut f), Some(None));
         assert!(!p.is_open());
@@ -900,7 +900,7 @@ mod tests {
     fn pad_picks_edit_what_was_typed() {
         let mut f = flags();
         let mut p = NamePrompt::default();
-        p.open(Place::Yard, Some("Anna".into()), &mut f);
+        p.open(Place::Coast, Some("Anna".into()), &mut f);
         p.tick();
         p.set_text("Bo");
         p.pick(Pick::Right, &mut f);

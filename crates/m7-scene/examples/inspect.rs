@@ -8,7 +8,7 @@ fn main() {
         println!("road {ri} {} samples {}", r.name, r.samples.len());
         let step = if ri == 0 { 25 } else { 5 };
         for s in r.samples.iter().step_by(step) {
-            let nat = t.natural(s.p[0], s.p[1]);
+            let nat = t.grid().sample(s.p[0], s.p[1]);
             println!("  s{:6.0} ({:7.1},{:6.1}) y{:6.2} nat{:6.2} g{:+5.1}% hw{:4.1}/{:4.1} med{:3.1} cr{:.3} sl{:+.3} f{}", s.s, s.p[0], s.p[1], s.y, nat, 100.0 * s.dy, s.hw[0], s.hw[1], s.median, s.crown, s.slope, s.flags);
         }
     }

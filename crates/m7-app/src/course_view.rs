@@ -188,8 +188,8 @@ pub fn start_box(
     StartBox {
         mid: [m[0], y, m[1]],
         yaw,
-        board: board.map(|q| ([q[0], t.height_at_bare(q[0], q[1]), q[1]], board_turn)),
-        flag: ([q[0], t.height_at_bare(q[0], q[1]) - 0.1, q[1]], fly),
+        board: board.map(|q| ([q[0], t.top(q[0], q[1]), q[1]], board_turn)),
+        flag: ([q[0], t.top(q[0], q[1]) - 0.1, q[1]], fly),
     }
 }
 
@@ -217,10 +217,10 @@ fn ground_y(t: &SceneTerrain, p: [f64; 2]) -> f64 {
     match t.owner_road(p[0], p[1]) {
         Some(road) => t
             .nearest_on(road, p[0], p[1])
-            .map_or(t.height_at_bare(p[0], p[1]), |(s, d, _)| {
+            .map_or(t.top(p[0], p[1]), |(s, d, _)| {
                 surface_y(t, road, s, d, p)
             }),
-        None => t.height_at_bare(p[0], p[1]),
+        None => t.top(p[0], p[1]),
     }
 }
 
@@ -252,9 +252,9 @@ fn surface_y(t: &SceneTerrain, road: usize, s: f64, d: f64, p: [f64; 2]) -> f64 
     if d.abs() <= edge {
         // (The level nearest the road's design height, 0.3 m up as `road_view::road_y`
         // asks: the deck on a bridge, not the valley under it.)
-        t.level_height_bare(p[0], p[1], t.design_y(road, s, d) + 0.3)
+        t.height_near_y(p[0], p[1], t.design_y(road, s, d) + 0.3)
     } else {
-        t.height_at_bare(p[0], p[1])
+        t.top(p[0], p[1])
     }
 }
 
@@ -289,7 +289,7 @@ fn band(tiles: &mut Tiles, t: &SceneTerrain, m: &Mark) {
         let q = [p[0] + n[0] * d + tng[0] * a, p[1] + n[1] * d + tng[1] * a];
         // (As `surface_y`; lifted over the road's own paint, at `PAINT_LIFT`, so the
         // band is drawn over a centre line it crosses: a choice.)
-        let y = t.level_height_bare(q[0], q[1], t.design_y(m.road, m.s, d) + 0.3);
+        let y = t.height_near_y(q[0], q[1], t.design_y(m.road, m.s, d) + 0.3);
         crate::road_view::v3(q[0], y + 1.6 * PAINT_LIFT, q[1])
     };
     let b = tiles.at(p[0], p[1], 1);
@@ -380,7 +380,7 @@ fn gate(tiles: &mut Tiles, t: &SceneTerrain, m: &Mark) {
     b.colour = POST_GREY;
     for d in [l, r] {
         let q = pt(d);
-        let g = t.height_at_bare(q[0], q[1]) as f32 - 0.2;
+        let g = t.top(q[0], q[1]) as f32 - 0.2;
         let h = 0.5 * (top + 0.1 - g);
         let half = POST_HALF as f32;
         b.cuboid(

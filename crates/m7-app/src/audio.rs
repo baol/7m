@@ -1615,10 +1615,14 @@ mod tests {
         (x.iter().map(|v| v * v).sum::<f32>() / x.len() as f32).sqrt()
     }
 
-    /// Drive `sim` on `--autodrive` for `secs` at 60 frames a second, feeding the tyre and
+    /// Drive `sim` by `drive` for `secs` at 60 frames a second, feeding the tyre and
     /// ground voices as the game does (`live_inputs`), and render them: interleaved stereo
     /// at 44.1 kHz, tyre voices and ground voices separately.
-    fn render_drive(sim: &mut crate::sim::Sim, secs: usize) -> (Vec<f32>, Vec<f32>) {
+    fn render_drive(
+        sim: &mut crate::sim::Sim,
+        secs: usize,
+        mut drive: impl FnMut(&mut crate::sim::Sim) -> crate::shaping::RawInput,
+    ) -> (Vec<f32>, Vec<f32>) {
         let tp = Arc::new(TyreAudioParams::default());
         let gp = Arc::new(GroundAudioParams::default());
         store(&tp.volume, TYRE_VOLUME);
@@ -1630,7 +1634,7 @@ mod tests {
         let per_frame = 44_100 / 60;
         for _ in 0..(secs * 60) {
             for _ in 0..((1.0 / 60.0 / crate::sim::DT).round() as usize) {
-                let raw = crate::input::autodrive(sim);
+                let raw = drive(sim);
                 sim.tick(&raw);
             }
             let inp = live_inputs(sim, &mut st, 1.0 / 60.0);
@@ -1654,7 +1658,7 @@ mod tests {
     #[ignore]
     fn lot_drive_raw() {
         let mut sim = crate::sim::Sim::new();
-        let (tyre, ground) = render_drive(&mut sim, 12);
+        let (tyre, ground) = render_drive(&mut sim, 12, crate::input::autodrive);
         let out: Vec<u8> = tyre.iter().flat_map(|x| x.to_le_bytes()).collect();
         if let Some(path) = std::env::var_os("M7_FEEL_RAW") {
             std::fs::write(path, &out).unwrap();
@@ -1784,10 +1788,10 @@ mod tests {
         (rms, centroid, bands)
     }
 
-    /// Recordings of the training area's strips: the hatchback 4x4 on `--autodrive` from
-    /// each strip's start point (down the lane, weaving on the throttle, braking hard),
-    /// 14 s of the tyre and ground voices mixed, as `feel-STRIP.wav` in `$M7_FEEL_WAV`,
-    /// with their spectrum figures printed.
+    /// Recordings of each material: the hatchback 4x4 driven on to it from 4 m of gravel
+    /// (`test_ground::SoftDriver`: straight, weaving on the throttle, braking hard), 14 s
+    /// of the tyre and ground voices mixed, as `feel-MATERIAL.wav` in `$M7_FEEL_WAV`, with
+    /// their spectrum figures printed.
     /// `M7_FEEL_WAV=DIR cargo test --release -p m7-app ground_wavs -- --ignored --nocapture`
     #[test]
     #[ignore]
@@ -1796,17 +1800,15 @@ mod tests {
             return;
         };
         let dir = std::path::PathBuf::from(dir);
-        let area = crate::training::Area::new();
-        println!("strip: rms, centroid Hz, power <250 / 250-1k / 1-4k / >4k Hz (tyres+ground; ground alone)");
+        println!("material: rms, centroid Hz, power <250 / 250-1k / 1-4k / >4k Hz (tyres+ground; ground alone)");
         for key in [
-            "asphalt", "gravel", "loam", "wet-sand", "dry-sand", "clay", "mud-pit", "deep-mud",
+            "asphalt", "gravel", "loam", "wet-sand", "dry-sand", "clay", "mud", "deep-mud",
         ] {
             let mut sim = crate::sim::Sim::new();
             sim.set_car(0, crate::cars::CarKind::Hatchback4x4);
-            let (p, yaw) = area.start(key).unwrap();
-            sim.teleport(0, p, yaw);
-            sim.ticks = 0;
-            let (tyre, ground) = render_drive(&mut sim, 14);
+            let _sounding = crate::test_ground::stand(&mut sim, key, 4.0, 0.0);
+            let mut driver = crate::test_ground::SoftDriver::new();
+            let (tyre, ground) = render_drive(&mut sim, 14, |s| driver.input(s));
             let mix: Vec<f32> = tyre
                 .iter()
                 .zip(&ground)
@@ -1827,10 +1829,7 @@ mod tests {
     #[test]
     fn reversing_is_not_sliding() {
         let mut sim = crate::sim::Sim::new();
-        let area = crate::training::Area::new();
-        let p = area.piece("gravel").unwrap();
-        let x = crate::training::WALL_X - p.start_u - 12.0;
-        sim.teleport(0, [x, p.centre_z], std::f64::consts::PI);
+        let _sounding = crate::test_ground::stand(&mut sim, "gravel", 0.0, 0.0);
         let hold = crate::shaping::RawInput {
             brake: 1.0,
             direct_pedals: true,

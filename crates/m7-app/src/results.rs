@@ -74,9 +74,6 @@ pub fn counts_text(c: Counts) -> String {
     if c.missed > 0 {
         parts.push(format!("gates {}", c.missed));
     }
-    if c.over > 0 {
-        parts.push(format!("over {}", c.over));
-    }
     if c.resets + c.road_resets > 0 {
         parts.push(format!("resets {}", c.resets + c.road_resets));
     }
@@ -85,11 +82,10 @@ pub fn counts_text(c: Counts) -> String {
 
 /// One row per kind of penalty present: its words and its seconds.
 pub fn penalty_rows(c: Counts) -> Vec<(String, f64)> {
-    let only = |cones, missed, over, resets| {
+    let only = |cones, missed, resets| {
         Counts {
             cones,
             missed,
-            over,
             resets,
             road_resets: 0,
         }
@@ -97,19 +93,16 @@ pub fn penalty_rows(c: Counts) -> Vec<(String, f64)> {
     };
     let mut rows = Vec::new();
     if c.cones > 0 {
-        rows.push((plural(c.cones, "cone", "cones"), only(c.cones, 0, 0, 0)));
+        rows.push((plural(c.cones, "cone", "cones"), only(c.cones, 0, 0)));
     }
     if c.missed > 0 {
         rows.push((
             plural(c.missed, "gate missed", "gates missed"),
-            only(0, c.missed, 0, 0),
+            only(0, c.missed, 0),
         ));
     }
-    if c.over > 0 {
-        rows.push((format!("{} over the line", c.over), only(0, 0, c.over, 0)));
-    }
     if c.resets > 0 {
-        rows.push((plural(c.resets, "reset", "resets"), only(0, 0, 0, c.resets)));
+        rows.push((plural(c.resets, "reset", "resets"), only(0, 0, c.resets)));
     }
     if c.road_resets > 0 {
         let road = Counts {
@@ -128,7 +121,6 @@ pub fn popup_text(p: Penalty) -> String {
         Penalty::Cone => format!("CONE +{s:.0} s"),
         Penalty::Missed(1) => format!("GATE MISSED +{s:.0} s"),
         Penalty::Missed(n) => format!("{n} GATES MISSED +{s:.0} s"),
-        Penalty::Over => format!("OVER THE LINE +{s:.0} s"),
         Penalty::Reset | Penalty::RoadReset => format!("RESET +{s:.0} s"),
     }
 }
@@ -494,7 +486,7 @@ pub fn is_no_time(l: &CardLine) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::courses::{Best, Counts, Finish, Penalty, Place};
+    use crate::courses::{Best, Counts, Finish, Place};
 
     fn best(total: f64, name: &str, date: &str) -> Best {
         Best {
@@ -521,77 +513,6 @@ mod tests {
         card.iter()
             .map(|l| (l.left.clone(), l.right_at(1.0)))
             .collect()
-    }
-
-    #[test]
-    fn counts_and_popups() {
-        assert_eq!(
-            counts_text(Counts {
-                cones: 2,
-                missed: 1,
-                over: 0,
-                resets: 0,
-                road_resets: 0,
-            }),
-            "cones 2 · gates 1"
-        );
-        assert_eq!(
-            counts_text(Counts {
-                cones: 2,
-                missed: 1,
-                over: 1,
-                resets: 2,
-                road_resets: 0,
-            }),
-            "cones 2 · gates 1 · over 1 · resets 2"
-        );
-        assert_eq!(counts_text(Counts::default()), "");
-        assert_eq!(popup_text(Penalty::Cone), "CONE +2 s");
-        assert_eq!(popup_text(Penalty::Missed(1)), "GATE MISSED +10 s");
-        assert_eq!(popup_text(Penalty::Missed(2)), "2 GATES MISSED +20 s");
-        assert_eq!(popup_text(Penalty::Over), "OVER THE LINE +3 s");
-        assert_eq!(popup_text(Penalty::Reset), "RESET +5 s");
-        assert_eq!(signed_s(-0.64), "−0.6 s");
-        assert_eq!(signed_s(2.05), "+2.1 s");
-        assert_eq!(signed_s(0.0), "+0.0 s");
-        assert_eq!(
-            penalty_rows(Counts {
-                cones: 2,
-                missed: 3,
-                over: 1,
-                resets: 1,
-                road_resets: 0,
-            }),
-            vec![
-                ("2 cones".to_string(), 4.0),
-                ("3 gates missed".to_string(), 30.0),
-                ("1 over the line".to_string(), 3.0),
-                ("1 reset".to_string(), 5.0)
-            ]
-        );
-        assert_eq!(
-            penalty_rows(Counts {
-                cones: 1,
-                missed: 1,
-                over: 0,
-                resets: 0,
-                road_resets: 0,
-            })[0]
-                .0,
-            "1 cone"
-        );
-        assert_eq!(
-            penalty_rows(Counts {
-                cones: 1,
-                missed: 1,
-                over: 0,
-                resets: 0,
-                road_resets: 0,
-            })[1]
-                .0,
-            "1 gate missed"
-        );
-        assert!(penalty_rows(Counts::default()).is_empty());
     }
 
     #[test]
@@ -625,74 +546,11 @@ mod tests {
     }
 
     #[test]
-    fn the_finish_card_adds_up() {
-        let f = finish(
-            74.3,
-            Counts {
-                cones: 0,
-                missed: 3,
-                over: 1,
-                resets: 0,
-                road_resets: 0,
-            },
-            0,
-        );
-        let after = best(107.3, "Anna", "2026-12-17");
-        let card = finish_card(
-            Place::Yard,
-            "city-car",
-            &f,
-            &Verdict::FirstTime { new_record: true },
-            &after,
-            Some(&("city-car".into(), after.clone())),
-        );
-        let text = texts(&card);
-        assert_eq!(
-            &text[..6],
-            &[
-                ("TEST YARD — FINISHED".into(), "".into()),
-                ("driving time".into(), "1:14.3".into()),
-                ("3 gates missed".into(), "+30 s".into()),
-                ("1 over the line".into(), "+3 s".into()),
-                ("".into(), "".into()),
-                ("total".into(), "1:47.3".into()),
-            ]
-        );
-        assert_eq!(card[0].style, Style::Head);
-        assert_eq!(card[1].style, Style::Plain);
-        assert_eq!(card[2].style, Style::Penalty);
-        assert_eq!(card[3].style, Style::Penalty);
-        assert_eq!(card[4].style, Style::Rule);
-        assert_eq!(card[5].style, Style::Total);
-        assert_eq!(card[5].badge, None);
-        assert!(text.iter().any(|t| t.0 == "FIRST TIME SET"));
-        assert!(text.iter().any(|t| t.0 == "NEW YARD RECORD!"));
-        assert!(text
-            .iter()
-            .any(|t| t.0 == "car best" && t.1 == "1:47.3 · Anna · city car · 17 Dec"));
-        assert!(text
-            .iter()
-            .any(|t| t.0 == "record" && t.1 == "1:47.3 · Anna · city car · 17 Dec"));
-        // The loop says its own place and word.
-        let c = finish_card(
-            Place::Circuit,
-            "roadster",
-            &f,
-            &Verdict::FirstTime { new_record: true },
-            &after,
-            None,
-        );
-        assert_eq!(c[0].left, "SCRUB LOOP — FINISHED");
-        assert!(c.iter().any(|l| l.left == "NEW LOOP RECORD!"));
-        assert!(!c.iter().any(|l| l.left == "record"));
-    }
-
-    #[test]
     fn a_clean_run_gets_its_badge() {
         let f = finish(80.0, Counts::default(), 0);
         let after = best(80.0, "Anna", "2026-12-17");
         let card = finish_card(
-            Place::Yard,
+            Place::Coast,
             "roadster",
             &f,
             &Verdict::FirstTime { new_record: false },
@@ -731,7 +589,7 @@ mod tests {
         }
         let after = best(98.0, "Anna", "2026-12-17");
         let card = finish_card(
-            Place::Yard,
+            Place::Coast,
             "city-car",
             &f,
             &v,
@@ -739,7 +597,10 @@ mod tests {
             Some(&("city-car".into(), after.clone())),
         );
         let text = texts(&card);
-        let i = text.iter().position(|t| t.0 == "NEW YARD RECORD!").unwrap();
+        let i = text
+            .iter()
+            .position(|t| t.0 == "NEW COAST RECORD!")
+            .unwrap();
         assert_eq!(text[i].1, "−1.0 s");
         assert_eq!(text[i + 1].0, "was 1:39.0 · Anna · hatchback 4x4 · 12 Dec");
 
@@ -754,7 +615,7 @@ mod tests {
             other => panic!("{other:?}"),
         }
         let after = best(105.0, "Anna", "2026-12-17");
-        let card = finish_card(Place::Yard, "city-car", &f, &v, &after, Some(&rec));
+        let card = finish_card(Place::Coast, "city-car", &f, &v, &after, Some(&rec));
         let text = texts(&card);
         let i = text.iter().position(|t| t.0 == "NEW BEST!").unwrap();
         assert_eq!(text[i].1, "−2.3 s");
@@ -768,7 +629,7 @@ mod tests {
             ref other => panic!("{other:?}"),
         }
         let card = finish_card(
-            Place::Yard,
+            Place::Coast,
             "city-car",
             &finish(109.4, clean, 0),
             &v,
@@ -790,7 +651,6 @@ mod tests {
             Counts {
                 cones: 1,
                 missed: 0,
-                over: 0,
                 resets: 0,
                 road_resets: 0,
             },
@@ -798,25 +658,23 @@ mod tests {
         );
         let v = verdict(&car, Some(&rec), &f);
         assert_eq!(v, Verdict::NoTime { skipped: 1 });
-        let card = finish_card(Place::Yard, "city-car", &f, &v, &car, Some(&rec));
+        let card = finish_card(Place::Coast, "city-car", &f, &v, &car, Some(&rec));
         assert!(card
             .iter()
-            .any(|l| l.left == "NO TIME: 1 CHALLENGE MISSED" && l.style == Style::Verdict));
+            .any(|l| l.left == "NO TIME: 1 SPLIT MISSED" && l.style == Style::Verdict));
         assert!(card
             .iter()
             .all(|l| l.style != Style::Total && l.left != "total"));
         let f2 = finish(70.0, clean, 2);
         let card = finish_card(
-            Place::Yard,
+            Place::Coast,
             "city-car",
             &f2,
             &Verdict::NoTime { skipped: 2 },
             &car,
             None,
         );
-        assert!(card
-            .iter()
-            .any(|l| l.left == "NO TIME: 2 CHALLENGES MISSED"));
+        assert!(card.iter().any(|l| l.left == "NO TIME: 2 SPLITS MISSED"));
         let card = finish_card(
             Place::Circuit,
             "roadster",
@@ -853,7 +711,7 @@ mod tests {
         assert_eq!(v(107.26), Verdict::Off { by: 0.0 });
         assert_eq!(
             texts(&finish_card(
-                Place::Yard,
+                Place::Coast,
                 "city-car",
                 &finish(107.26, clean, 0),
                 &v(107.26),
@@ -890,80 +748,6 @@ mod tests {
             Verdict::Off { by } => assert!((by - 0.1).abs() < 1e-9 || (by - 0.2).abs() < 1e-9),
             o => panic!("{o:?}"),
         }
-    }
-
-    #[test]
-    fn the_lap_card() {
-        let lap = crate::laps::Lap {
-            n: 4,
-            driving: 59.2,
-            counts: Counts {
-                cones: 1,
-                missed: 0,
-                over: 0,
-                resets: 0,
-                road_resets: 0,
-            },
-            skipped: 0,
-            splits: vec![],
-        };
-        let card = lap_card(Place::Circuit, &lap, LapTag::VisitBest { gain: 0.4 });
-        assert_eq!(
-            texts(&card),
-            vec![
-                ("LAP 4".to_string(), "1:01.2".to_string()),
-                ("driving 0:59.2 · cones 1 +2 s".to_string(), "".to_string()),
-                ("BEST LAP".to_string(), "−0.4 s".to_string()),
-            ]
-        );
-        assert_eq!(card[0].style, Style::Head);
-        assert_eq!(card[1].style, Style::Note);
-        assert_eq!(card[2].style, Style::Verdict);
-        // Clean, a record without a known gain.
-        let clean = crate::laps::Lap {
-            counts: Counts::default(),
-            ..lap.clone()
-        };
-        let card = lap_card(Place::Circuit, &clean, LapTag::Record { gain: None });
-        assert_eq!(card[1].left, "driving 0:59.2");
-        assert_eq!(
-            texts(&card)[2],
-            ("NEW LOOP RECORD".to_string(), "".to_string())
-        );
-        let card = lap_card(Place::Circuit, &clean, LapTag::CarBest { gain: Some(1.5) });
-        assert_eq!(
-            texts(&card)[2],
-            ("NEW BEST".to_string(), "−1.5 s".to_string())
-        );
-        let card = lap_card(Place::Circuit, &clean, LapTag::None);
-        assert_eq!(card.len(), 2);
-        // Every kind: the clock line's words and the seconds together, short enough
-        // for the card to sit beside the readout (`run_hud::top_places`).
-        let all = crate::laps::Lap {
-            counts: Counts {
-                cones: 2,
-                missed: 1,
-                over: 1,
-                resets: 0,
-                road_resets: 0,
-            },
-            ..lap.clone()
-        };
-        let card = lap_card(Place::Circuit, &all, LapTag::None);
-        assert_eq!(
-            card[1].left,
-            "driving 0:59.2 · cones 2 · gates 1 · over 1 +17 s"
-        );
-        // A missed station: no time.
-        let skipped = crate::laps::Lap { skipped: 1, ..lap };
-        let card = lap_card(Place::Circuit, &skipped, LapTag::NoTime { skipped: 1 });
-        assert_eq!(card[0].left, "LAP 4");
-        assert_eq!(card[0].value, None);
-        assert_eq!(card.last().unwrap().left, "NO TIME: 1 STATION MISSED");
-        assert!(is_no_time(card.last().unwrap()));
-        assert!(!is_no_time(&card[0]));
-        let best = lap_card(Place::Circuit, &clean, LapTag::VisitBest { gain: 0.4 });
-        assert!(best.iter().all(|l| !is_no_time(l)));
     }
 
     #[test]
@@ -1018,7 +802,6 @@ mod tests {
             counts: Counts {
                 cones: 2,
                 missed: 0,
-                over: 0,
                 resets: 0,
                 road_resets: 0,
             },
@@ -1054,65 +837,6 @@ mod tests {
         let card = summary_card(Place::Circuit, &one, "city-car", &Best::default(), None);
         assert_eq!(card.len(), 1);
         assert_eq!(card[0].left, "SCRUB LOOP — 1 LAP");
-    }
-
-    #[test]
-    fn the_card_counts_up_line_by_line() {
-        let f = finish(
-            74.3,
-            Counts {
-                cones: 0,
-                missed: 3,
-                over: 1,
-                resets: 0,
-                road_resets: 0,
-            },
-            0,
-        );
-        let after = best(107.3, "Anna", "2026-12-17");
-        let card = finish_card(
-            Place::Yard,
-            "city-car",
-            &f,
-            &Verdict::FirstTime { new_record: false },
-            &after,
-            None,
-        );
-        assert!(card.len() >= 6);
-        assert_eq!(reveal(&card, 0.0).len(), 1);
-        assert_eq!(reveal(&card, LINE_S - 0.01).len(), 1);
-        assert_eq!(reveal(&card, LINE_S + 0.01).len(), 2);
-        assert_eq!(reveal(&card, 100.0).len(), card.len());
-        assert_eq!(reveal(&card, -1.0).len(), 0);
-        // The "driving time" line (second) counts up from its own start.
-        let half = reveal(&card, LINE_S + COUNT_S / 2.0);
-        let (line, frac) = &half[1];
-        assert_eq!(line.left, "driving time");
-        assert!((frac - 0.5).abs() < 1e-6);
-        assert_eq!(line.right_at(*frac), clock_text(74.3 * *frac));
-        assert_eq!(line.right_at(0.5), "0:37.1");
-        let done = reveal(&card, LINE_S + COUNT_S + 0.01);
-        assert_eq!(done[1].1, 1.0);
-        assert_eq!(done[1].0.right_at(done[1].1), "1:14.3");
-        // Shown whole once the last line has counted up.
-        assert!(reveal(&card, reveal_s(card.len()) - 0.01).last().unwrap().1 < 1.0);
-        let whole = reveal(&card, reveal_s(card.len()));
-        assert_eq!(whole.len(), card.len());
-        assert!((whole.last().unwrap().1 - 1.0).abs() < 1e-9);
-        assert_eq!(reveal_s(0), COUNT_S);
-        // A line starts counting at zero when it appears.
-        assert_eq!(reveal(&card, 0.0)[0].1, 0.0);
-        // Penalty and gain values count too.
-        let pen = &card[2];
-        assert_eq!(pen.right_at(0.5), "+15 s");
-        let g = CardLine {
-            left: "x".into(),
-            value: Some(Value::Gain(-2.0)),
-            right: String::new(),
-            style: Style::Verdict,
-            badge: None,
-        };
-        assert_eq!(g.right_at(0.5), "−1.0 s");
     }
 
     #[test]

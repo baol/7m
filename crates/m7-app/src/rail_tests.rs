@@ -6,10 +6,11 @@
 //! rail. A car coming down onto a rail, a concrete barrier or a low wall rests on it.
 
 use crate::cars::CarKind;
-use crate::layout::{Layout, Obstacle, ObstacleGrid, ObstacleKind, Shape, BARRIER_Y, RAIL_BEAM};
+use crate::layout::{Layout, Obstacle, ObstacleKind, Shape, BARRIER_Y, RAIL_BEAM};
 use crate::scene::SceneId;
 use crate::shaping::RawInput;
 use crate::sim::{Sim, DT};
+use crate::test_ground;
 use m7_physics::nalgebra::{UnitQuaternion, Vector3};
 use m7_physics::{Car, Composite};
 use std::sync::Arc;
@@ -96,7 +97,11 @@ fn run(sim: &mut Sim, secs: f64, past: impl Fn([f64; 2]) -> f64, out: [f64; 2]) 
     h.end_past = past([cg.x, cg.z]);
     h.end_out_kmh = (v.x * out[0] + v.z * out[1]) * 3.6;
     h.final_kmh = v.x.hypot(v.z) * 3.6;
-    h.rail_m = crate::contact::max_rail_deflection(&sim.rails);
+    h.rail_m = sim
+        .layout
+        .world
+        .as_ref()
+        .map_or(0.0, |t| test_ground::max_dent(t));
     h.faults = sim.cars[0].faults;
     assert!(first.is_some(), "never touched the rail");
     h
@@ -112,25 +117,9 @@ fn show(name: &str, h: &Hit) {
 /// A straight rail of 1 m pieces along X at z = 0 on flat ground, its base `base` m above
 /// the car's ground; the car from z < 0 at `kmh`, heading `angle` degrees into it.
 fn flat(kind: CarKind, kmh: f64, angle: f64, base: f64) -> Hit {
-    let obstacles: Vec<Obstacle> = (0..300)
-        .map(|k| Obstacle {
-            shape: Shape::Segment {
-                a: [-150.0 + k as f64, 0.0],
-                b: [-149.0 + k as f64, 0.0],
-                r: 0.12,
-                y: [RAIL_BEAM[0] + base, RAIL_BEAM[1] + base],
-            },
-            kind: ObstacleKind::Rail,
-        })
-        .collect();
     let mut sim = Sim::new();
-    sim.layout = Layout {
-        grid: Some(ObstacleGrid::build(&obstacles)),
-        obstacles,
-        ..Default::default()
-    };
-    sim.terrain = Arc::new(Composite::new(0.0, &[]));
-    sim.cones.clear();
+    let t = test_ground::rails(&[test_ground::line([-150.0, 0.0], [150.0, 0.0], 1.0, base)]);
+    test_ground::on_rails(&mut sim, &t, vec![]);
     car_of(&mut sim, kind);
     let a = angle.to_radians();
     let (x0, x1, z0, z1, _) = kind.shape().pieces[0];
@@ -154,25 +143,34 @@ fn flat(kind: CarKind, kmh: f64, angle: f64, base: f64) -> Hit {
 ///   (the body's side, half a width outside the CG, stays against the bent beam);
 /// - at the end on the road side, leaving along the rail: moving away from the road at
 ///   most 5 % of its speed (within 3 degrees of the rail; glancing hits leave along it).
-fn check(name: &str, h: &Hit) {
+///
+/// What it misses, in words (none: contained).
+fn check(name: &str, h: &Hit) -> Vec<String> {
     show(name, h);
-    assert_eq!(h.faults, 0, "{name}: physics fault");
-    assert!(h.floor_kn == 0.0, "{name}: the body rode on the beam");
-    assert!(
+    let mut bad = Vec::new();
+    let mut must = |ok: bool, what: String| {
+        if !ok {
+            bad.push(format!("{name}: {what}"));
+        }
+    };
+    must(h.faults == 0, "physics fault".into());
+    must(h.floor_kn == 0.0, "the body rode on the beam".into());
+    must(
         h.out_kn < 2.0,
-        "{name}: pushed across the rail ({:.1} kN)",
-        h.out_kn
+        format!("pushed across the rail ({:.1} kN)", h.out_kn),
     );
-    assert!(
+    must(
         h.cg_past < h.rail_m,
-        "{name}: CG {:.2} m past the rail line, rail pushed back {:.2} m",
-        h.cg_past,
-        h.rail_m
+        format!(
+            "CG {:.2} m past the rail line, rail pushed back {:.2} m",
+            h.cg_past, h.rail_m
+        ),
     );
-    assert!(
+    must(
         h.end_past < 0.0 && h.end_out_kmh < 0.05 * h.final_kmh,
-        "{name}: went through the rail"
+        "went through the rail".into(),
     );
+    bad
 }
 
 /// Every car sliding along a rail of 1 m pieces (a contact passed from piece to piece and
@@ -205,15 +203,77 @@ fn rail_side_hits_every_car_and_a_lower_rail() {
         flat(kind, kmh, angle, base)
     })
     .into_iter();
+    let mut bad = Vec::new();
     for kind in KINDS {
         for (kmh, angle, base) in hits {
             let h = runs.next().unwrap();
-            check(
+            bad.extend(check(
                 &format!("{kind:?} {kmh} km/h {angle} deg, rail base {base:+.2} m"),
                 &h,
-            );
+            ));
         }
     }
+    assert!(bad.is_empty(), "{} misses:\n{}", bad.len(), bad.join("\n"));
+}
+
+/// A guard rail bent by a hit from its road side, then hit where it is bent from behind:
+/// the second car pushes it back the way it came. Nowhere does the beam move towards the
+/// car pushing on it (1 mm allowed), and the contact gives the car no energy.
+#[test]
+fn a_bent_rail_hit_from_behind_goes_back() {
+    let t = test_ground::rails(&[test_ground::line([-150.0, 0.0], [150.0, 0.0], 1.0, 0.0)]);
+    let mut sim = Sim::new();
+    test_ground::on_rails(&mut sim, &t, vec![]);
+    let l = &t.world().rails[0];
+    let dents = || (0..l.len()).map(|k| l.dent(k)).collect::<Vec<f64>>();
+    // (heading, square to the rail, `side` -1: from z < 0, +1: from z > 0; its nose 0.3 m
+    // off the beam as it stands at x = 0)
+    let mut hit = |side: f64, kmh: f64| {
+        car_of(&mut sim, CarKind::default());
+        let bent = l.pts[l.len() / 2][2] + l.dent(l.len() / 2) * l.nl[l.len() / 2][1];
+        sim.teleport(
+            0,
+            [0.0, bent + side * (0.12 + 1.72 + 0.3)],
+            side * std::f64::consts::FRAC_PI_2,
+        );
+        sim.cars[0].contact_state = Default::default();
+        sim.cars[0].stats = Default::default();
+        sim.cars[0]
+            .car
+            .set_motion(Vector3::new(kmh / 3.6, 0.0, 0.0), Vector3::zeros());
+        let e0 = sim.cars[0].car.energy();
+        let mut gain = 0.0f64;
+        for _ in 0..1000 {
+            sim.tick(&none());
+            gain = gain.max(sim.cars[0].car.energy() - e0);
+        }
+        assert_eq!(sim.cars[0].faults, 0, "physics fault");
+        assert!(sim.cars[0].stats.peak_force > 0.0, "never touched");
+        (sim.cars[0].stats.peak_force / 1e3, gain)
+    };
+    let (f1, _) = hit(-1.0, 50.0);
+    let front = dents();
+    let k = (0..front.len())
+        .max_by(|&a, &b| front[a].abs().total_cmp(&front[b].abs()))
+        .unwrap();
+    assert!(front[k].abs() > 0.1, "the first hit bends it");
+    let (f2, gain) = hit(1.0, 50.0);
+    let rear = dents();
+    let s = front[k].signum();
+    let toward = (0..rear.len())
+        .map(|j| s * (rear[j] - front[j]))
+        .fold(0.0, f64::max);
+    eprintln!(
+        "front hit {f1:.0} kN: bent {:.3} m; rear hit {f2:.0} kN: {:.3} m there, at most {toward:.3} m towards the second car, energy gain {gain:.0} J",
+        s * front[k],
+        s * rear[k]
+    );
+    assert!(
+        toward < 1e-3,
+        "the rail moved {toward:.3} m towards the car"
+    );
+    assert!(s * rear[k] < s * front[k] - 0.05, "it was not pushed back");
+    assert!(gain < 1500.0, "energy rose by {gain:.0} J");
 }
 
 /// Every car dropped flat from 0.3 m above the top of a guard rail, a concrete barrier and
@@ -222,32 +282,40 @@ fn rail_side_hits_every_car_and_a_lower_rail() {
 /// contact): its ground speed stays below what the 0.3 m fall gives (2.4 m/s).
 #[test]
 fn cars_dropped_across_a_rail_a_barrier_and_a_low_wall_rest_on_them() {
-    for (what, kind, r, y) in [
-        ("rail", ObstacleKind::Rail, 0.12, RAIL_BEAM),
-        ("barrier", ObstacleKind::Barrier, 0.35, BARRIER_Y),
-        ("low wall", ObstacleKind::Wall, 0.15, [-0.5, 0.5]),
+    let mut bad = Vec::new();
+    for (what, solid, y) in [
+        ("rail", None, RAIL_BEAM),
+        ("barrier", Some((ObstacleKind::Barrier, 0.35)), BARRIER_Y),
+        ("low wall", Some((ObstacleKind::Wall, 0.15)), [-0.5, 0.5]),
     ] {
-        let obstacles: Vec<Obstacle> = (0..20)
-            .map(|k| Obstacle {
-                shape: Shape::Segment {
-                    a: [-10.0 + k as f64, 0.0],
-                    b: [-9.0 + k as f64, 0.0],
-                    r,
-                    y,
-                },
-                kind,
-            })
-            .collect();
+        let obstacles: Vec<Obstacle> = solid.map_or(vec![], |(kind, r)| {
+            (0..20)
+                .map(|k| Obstacle {
+                    shape: Shape::Segment {
+                        a: [-10.0 + k as f64, 0.0],
+                        b: [-9.0 + k as f64, 0.0],
+                        r,
+                        y,
+                    },
+                    kind,
+                })
+                .collect()
+        });
+        let rail = test_ground::line([-10.0, 0.0], [10.0, 0.0], 1.0, 0.0);
         // (Each car in its own thread: the runs are independent.)
         let runs = crate::par::par_map(&KINDS, |&car| {
             let mut sim = Sim::new();
-            sim.layout = Layout {
-                grid: Some(ObstacleGrid::build(&obstacles)),
-                obstacles: obstacles.clone(),
-                ..Default::default()
-            };
-            sim.terrain = Arc::new(Composite::new(0.0, &[]));
-            sim.cones.clear();
+            if solid.is_none() {
+                let t = test_ground::rails(std::slice::from_ref(&rail));
+                test_ground::on_rails(&mut sim, &t, vec![]);
+            } else {
+                sim.layout = Layout {
+                    obstacles: obstacles.clone(),
+                    ..Default::default()
+                };
+                sim.terrain = Arc::new(Composite::new(0.0, &[]));
+                sim.cones.clear();
+            }
             car_of(&mut sim, car);
             let floor = car.shape().piece_y[0].0;
             let rot =
@@ -280,11 +348,18 @@ fn cars_dropped_across_a_rail_a_barrier_and_a_low_wall_rest_on_them() {
             eprintln!(
                 "{name}: floor on the top {floor_kn:.1} kN, ground speed at most {ground:.2} m/s"
             );
-            assert_eq!(faults, 0, "{name}: physics fault");
-            assert!(floor_kn > 0.0, "{name}: the floor never rested on the top");
-            assert!(ground < 2.4, "{name}: thrown sideways at {ground:.2} m/s");
+            if faults != 0 {
+                bad.push(format!("{name}: physics fault"));
+            }
+            if floor_kn <= 0.0 {
+                bad.push(format!("{name}: the floor never rested on the top"));
+            }
+            if ground >= 2.4 {
+                bad.push(format!("{name}: thrown sideways at {ground:.2} m/s"));
+            }
         }
     }
+    assert!(bad.is_empty(), "{} misses:\n{}", bad.len(), bad.join("\n"));
 }
 
 /// The cup hatchback into the rails of s 21300-21960 (all on the left of the road, west
@@ -349,7 +424,7 @@ fn rail_owner_stretch_s21300_to_21960() {
                 sim.tick(&none());
             }
             sim.cars[0].contact_state = Default::default();
-            sim.rails = Default::default();
+            t.world().straighten();
             sim.cars[0]
                 .car
                 .set_motion(Vector3::new(kmh / 3.6, 0.0, 0.0), Vector3::zeros());
@@ -414,6 +489,7 @@ fn wall_at_the_cefalu_note() {
     for kind in KINDS {
         for (h, how) in [(n, "head-on"), (oblique, "at 45 deg")] {
             for v in [6.0, 10.0, 15.0, 22.0] {
+                sim.layout.world.as_ref().unwrap().world().straighten();
                 car_of(&mut sim, kind);
                 let ground = sim.terrain.height_near(at[0], at[1], 1e9);
                 sim.teleport_level(0, at, (-h[1]).atan2(h[0]), ground);
@@ -421,7 +497,6 @@ fn wall_at_the_cefalu_note() {
                     sim.tick(&none());
                 }
                 sim.cars[0].contact_state = Default::default();
-                sim.rails = Default::default();
                 sim.cars[0]
                     .car
                     .set_motion(Vector3::new(v, 0.0, 0.0), Vector3::zeros());
@@ -464,7 +539,7 @@ fn reset_beside_a_bridge_deck_stays_on_the_ground() {
         .expect("tusa-cefalu baked (M7_SCENES)");
     let t = sim.road.as_ref().expect("road scene").terrain.clone();
     // (the lowest ground: under a deck, the valley)
-    let under = |x: f64, z: f64| t.level_height(x, z, -1e9);
+    let under = |x: f64, z: f64| t.height_near_y(x, z, -1e9);
     let deck_over = |x: f64, z: f64| {
         t.level_at(x, z)
             .map(|l| l - under(x, z))
@@ -481,7 +556,7 @@ fn reset_beside_a_bridge_deck_stays_on_the_ground() {
             let (c, ry, _) = t.road_point(ri, s, 0.0);
             if deck_over(c[0], c[1]).is_some() {
                 for side in [1.0f64, -1.0] {
-                    let at = |e: f64| t.road_point(ri, s, side * e).0;
+                    let at = |e: f64| t.road_xy(ri, s, side * e);
                     let mut e = 0.0;
                     while e < 20.0 && t.level_at(at(e)[0], at(e)[1]).is_some() {
                         e += 0.25;

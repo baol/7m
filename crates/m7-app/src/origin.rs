@@ -125,8 +125,8 @@ mod tests {
     /// moves it to the car, snapped, past `REBASE_AT` or on a scene change.
     #[test]
     fn the_lot_keeps_its_origin() {
-        // A start at the Scrub Loop's sand berm, at the Test Yard's far end, in the
-        // training area; back from a road scene.
+        // A start on the Scrub Loop, to the south of the lot, to its west; back from a road
+        // scene.
         for (x, z) in [
             (440.0, 120.0),
             (60.0, 240.0),

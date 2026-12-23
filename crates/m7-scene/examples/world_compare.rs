@@ -95,7 +95,7 @@ fn main() {
                 if ha.is_finite() && hb.is_finite() {
                     over.push(hb - ha);
                     if ta.hits(x, z).iter().all(|h| h.is_none()) {
-                        off_road.push(tb.natural(q[0], q[1]) - ta.natural(x, z));
+                        off_road.push(tb.grid().sample(q[0], q[1]) - ta.grid().sample(x, z));
                     }
                 }
             }

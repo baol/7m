@@ -63,9 +63,9 @@ fn rock(c: P2, r: f64, seed: u64) -> Vec<P2> {
 }
 
 fn building(t: &Hand, pts: Vec<P2>, height: f64, rf: u8, roof_h: f64, ridge: f64, wall: [u8; 3], top: [u8; 3]) -> Building {
-    let gs: Vec<f64> = pts.iter().map(|p| t.ground_at(p[0], p[1])).chain(std::iter::once({
+    let gs: Vec<f64> = pts.iter().map(|p| t.top(p[0], p[1])).chain(std::iter::once({
         let c = centroid(&pts);
-        t.ground_at(c[0], c[1])
+        t.top(c[0], c[1])
     })).collect();
     let foot = gs.iter().copied().fold(f64::INFINITY, f64::min);
     let floor = gs.iter().copied().fold(f64::NEG_INFINITY, f64::max);
@@ -77,7 +77,7 @@ fn building(t: &Hand, pts: Vec<P2>, height: f64, rf: u8, roof_h: f64, ridge: f64
 fn rock_building(t: &Hand, pts: Vec<P2>, above: f64, shade: u8) -> Building {
     let c = centroid(&pts);
     let sl = t.sea_level();
-    let g = t.ground_at(c[0], c[1]).max(sl - 4.0);
+    let g = t.top(c[0], c[1]).max(sl - 4.0);
     let base = g.max(sl);
     let wall = [shade, shade.saturating_sub(6), shade.saturating_sub(16)];
     let top = [shade.saturating_add(8), shade, shade.saturating_sub(10)];
@@ -172,9 +172,9 @@ pub fn seafront_parapet(lm: &Landmarks, walls: &mut [Wall], t: &Hand) -> String 
                 nn = [-nn[0], -nn[1]];
             }
             let p = w.pts[i];
-            let land = t.ground_at(p[0] + 1.2 * nn[0], p[1] + 1.2 * nn[1]);
+            let land = t.top(p[0] + 1.2 * nn[0], p[1] + 1.2 * nn[1]);
             w.top[i] = land + 0.8;
-            w.foot[i] = w.foot[i].min(t.ground_at(p[0] - 1.2 * nn[0], p[1] - 1.2 * nn[1]) - 0.3);
+            w.foot[i] = w.foot[i].min(t.top(p[0] - 1.2 * nn[0], p[1] - 1.2 * nn[1]) - 0.3);
         }
         w.kind = wall::PARAPET;
         w.thick = 0.45;
@@ -279,7 +279,7 @@ pub fn seafront_lamps(lm: &Landmarks, t: &Hand) -> (Vec<Prop>, String) {
             let p = [a[0] + s * dx + 1.3 * nn[0], a[1] + s * dz + 1.3 * nn[1]];
             if dist_poly(&lm.europa, p) > 4.2 {
                 // (yaw: game convention, 0 = +X, positive towards -Z: the arm points along +nn)
-                out.push(Prop { kind: prop::LAMP, p: [p[0], t.ground_at(p[0], p[1]), p[1]], yaw: (-nn[1]).atan2(nn[0]), value: 0.0 });
+                out.push(Prop { kind: prop::LAMP, p: [p[0], t.top(p[0], p[1]), p[1]], yaw: (-nn[1]).atan2(nn[0]), value: 0.0 });
             }
             s += 30.0;
         }
@@ -289,7 +289,7 @@ pub fn seafront_lamps(lm: &Landmarks, t: &Hand) -> (Vec<Prop>, String) {
     // The corner cafe's parasols on its terrace in front of it.
     for dx in [-8.0, -3.0, 2.0] {
         let p = [lm.cafe[0] + dx, lm.cafe[1] - 6.6];
-        out.push(Prop { kind: prop::PARASOL, p: [p[0], t.ground_at(p[0], p[1]), p[1]], yaw: 0.0, value: 0.0 });
+        out.push(Prop { kind: prop::PARASOL, p: [p[0], t.top(p[0], p[1]), p[1]], yaw: 0.0, value: 0.0 });
     }
     let msg = format!("seafront (Viale Europa Unita): {lamps} street lamps on the footpath, 3 parasols at the corner cafe");
     (out, msg)
@@ -346,7 +346,7 @@ pub fn boardwalk(t: &Hand) -> (Vec<Wall>, String) {
     pts.push(line[line.len() - 1]);
     // (it ends where the seafront's street begins: kept 1.5 m clear of every formation)
     pts.retain(|p| t.formation_gap(p[0], p[1]) > 1.5);
-    let g: Vec<f64> = pts.iter().map(|p| t.ground_at(p[0], p[1])).collect();
+    let g: Vec<f64> = pts.iter().map(|p| t.top(p[0], p[1])).collect();
     let deck = Wall { pts: pts.clone(), foot: g.iter().map(|y| y - 0.3).collect(), top: g.iter().map(|y| y + 0.3).collect(), thick: 2.0, kind: wall::BOARDWALK };
     let mut out = vec![deck];
     for (k, p) in pts.iter().enumerate().step_by(2) {
@@ -385,7 +385,7 @@ fn boulder(t: &Hand, c: P2, r: f64, above: f64, seed: u64, rgb: [u8; 3]) -> Buil
         .collect();
     ccw(&mut pts);
     let sl = t.sea_level();
-    let g = t.ground_at(c[0], c[1]).max(sl - 4.0);
+    let g = t.top(c[0], c[1]).max(sl - 4.0);
     let top = [rgb[0].saturating_add(10), rgb[1].saturating_add(10), rgb[2].saturating_add(8)];
     Building { pts, foot: g - 1.0, floor: g.max(sl), height: 0.62 * above, roof: roof::ROCK, roof_h: 0.38 * above, ridge: 0.0, wall_rgb: rgb, roof_rgb: top }
 }
@@ -397,7 +397,7 @@ fn shore_z(t: &Hand, x: f64, z0: f64) -> Option<f64> {
     let mut z = z0;
     let mut land = false;
     while z > z0 - 400.0 {
-        let g = t.ground_at(x, z);
+        let g = t.top(x, z);
         if g > sl + 0.5 {
             land = true;
         } else if land && g < sl {
@@ -507,7 +507,7 @@ pub fn buildings(lm: &Landmarks, t: &Hand, out: &mut Vec<Building>) -> Vec<Strin
     let mut gazebos = 0;
     for (k, c) in lm.gazebos.iter().enumerate() {
         let fp = rect(*c, 3.6, 3.6, -0.2);
-        if seaward_of_seawall(lm, *c) && t.ground_at(c[0], c[1]) > t.sea_level() + 0.5 && !out.iter().chain(add.iter()).any(|b| line::dist(centroid(&b.pts), *c) < 5.0) {
+        if seaward_of_seawall(lm, *c) && t.top(c[0], c[1]) > t.sea_level() + 0.5 && !out.iter().chain(add.iter()).any(|b| line::dist(centroid(&b.pts), *c) < 5.0) {
             add.push(building(t, fp, 2.4, roof::SHELTER, 0.6, -0.2 + 0.1 * k as f64, [244, 244, 240], [246, 246, 242]));
             gazebos += 1;
         }
@@ -581,7 +581,7 @@ pub fn buildings(lm: &Landmarks, t: &Hand, out: &mut Vec<Building>) -> Vec<Strin
         let Some(zs) = shore_z(t, *x, 1200.0) else { continue };
         let out_m = 22.0 + 8.0 * (k % 4) as f64;
         let c = [*x + 3.0 * ((k * 7) % 3) as f64, zs - out_m];
-        let d = t.sea_level() - t.ground_at(c[0], c[1]);
+        let d = t.sea_level() - t.top(c[0], c[1]);
         if !(0.4..2.5).contains(&d) {
             continue;
         }
@@ -677,7 +677,7 @@ pub fn buildings(lm: &Landmarks, t: &Hand, out: &mut Vec<Building>) -> Vec<Strin
             // (up to 1.5 m off the row, turned up to 20 degrees either way)
             let c = [x + 3.0 * (hash(k, 2) - 0.5), z + 3.0 * (hash(k, 3) - 0.5)];
             x += 7.5 + 2.0 * hash(k, 4);
-            let g = t.ground_at(c[0], c[1]);
+            let g = t.top(c[0], c[1]);
             if !inside(&pitches, c) || !(3.5..12.0).contains(&g) || t.formation_gap(c[0], c[1]) < 4.0 || h < 0.2 {
                 continue;
             }
@@ -733,7 +733,7 @@ pub fn buildings(lm: &Landmarks, t: &Hand, out: &mut Vec<Building>) -> Vec<Strin
     for k in 0..8 {
         let f = (k as f64 + 0.5) / 8.0;
         let c = [q0[0] + f * (q1[0] - q0[0]) + 0.4 * (k % 2) as f64, q0[1] + f * (q1[1] - q0[1]) - 0.5 * (k % 2) as f64];
-        let g = t.ground_at(c[0], c[1]);
+        let g = t.top(c[0], c[1]);
         if g < t.sea_level() + 0.3 || t.formation_gap(c[0], c[1]) < 2.0 {
             continue;
         }
@@ -757,7 +757,7 @@ pub fn buildings(lm: &Landmarks, t: &Hand, out: &mut Vec<Building>) -> Vec<Strin
         for k in -15..=15 {
             for i in -15..=15 {
                 let p = [c[0] + 10.0 * i as f64, c[1] + 10.0 * k as f64];
-                let g = t.ground_at(p[0], p[1]);
+                let g = t.top(p[0], p[1]);
                 if g > top.0 {
                     top = (g, p);
                 }
@@ -899,10 +899,10 @@ fn station_buildings(t: &Hand, out: &mut [Building], rep: &mut Vec<String>) -> V
         let wing = clip_x(&fp, 10800.0, WING_END);
         let mut st = building(t, main.clone(), 0.0, roof::HIP, 2.2, 0.0, CREAM, TILE);
         let c = centroid(&main);
-        st.height = (t.ground_at(c[0], c[1]) + 8.6 - st.floor).max(7.0);
+        st.height = (t.top(c[0], c[1]) + 8.6 - st.floor).max(7.0);
         let mut wg = building(t, wing.clone(), 0.0, roof::FLAT, 0.0, 0.0, WHITE, [204, 200, 190]);
         let c = centroid(&wing);
-        wg.height = (t.ground_at(c[0], c[1]) + 4.6 - wg.floor).max(3.0);
+        wg.height = (t.top(c[0], c[1]) + 4.6 - wg.floor).max(3.0);
         let msg = format!(
             "station: the station building 40 x 11 m (its east end cut back {cut:.2} m): a two-storey main block {:.1} m long, cream under a hipped tile roof (eaves {:.1} m over its floor), and a white single-storey wing {:.1} m long with a flat roof",
             extent_x(&main),
@@ -945,7 +945,7 @@ pub fn station_wall(t: &Hand) -> (Vec<Wall>, String) {
     if pts.iter().any(|p| t.formation_gap(p[0], p[1]) < 0.2) {
         return (vec![], "station: the forecourt's boundary wall on a road formation: left out".to_string());
     }
-    let g: Vec<f64> = pts.iter().map(|p| t.ground_at(p[0], p[1])).collect();
+    let g: Vec<f64> = pts.iter().map(|p| t.top(p[0], p[1])).collect();
     let w = Wall { pts, foot: g.iter().map(|y| y - 0.3).collect(), top: g.iter().map(|y| y + 2.0).collect(), thick: 0.3, kind: wall::RENDERED };
     let msg = format!("station: the forecourt's white boundary wall, {:.1} m along its track side, 2.0 m high", line::dist(a, b));
     (vec![w], msg)
@@ -1041,7 +1041,7 @@ pub fn cover(lm: &Landmarks, cg: &mut CoverGrid, t: &Hand) -> Vec<String> {
         while x <= 10062.0 {
             let q = t.f.to_bake([x, z]);
             let (i, k) = (((q[0] - cg.x0) / cg.cell).round(), ((q[1] - cg.z0) / cg.cell).round());
-            if inside(&beach, [x, z]) && i >= 0.0 && k >= 0.0 && (i as usize) < cg.nx && (k as usize) < cg.nz && cg.class(i as usize, k as usize) == Some(Cover::Sand) && t.ground_at(x, z) < sl + 1.3 {
+            if inside(&beach, [x, z]) && i >= 0.0 && k >= 0.0 && (i as usize) < cg.nx && (k as usize) < cg.nz && cg.class(i as usize, k as usize) == Some(Cover::Sand) && t.top(x, z) < sl + 1.3 {
                 cg.set(i as usize, k as usize, Cover::Ballast);
                 dark += 1;
             }
@@ -1084,7 +1084,7 @@ pub fn ways(lm: &Landmarks, ways: &[Way], route_ref: &str, f: &HandFrame) -> Vec
 
 /// Torre Selichente's drive as built: where it leaves the SS113 and its ribbon's points.
 pub fn drive(lm: &Landmarks, t: &Hand) -> Vec<P2> {
-    lm.torre_lane.iter().map(|p| t.nearest_section(p[0], p[1]).map_or(*p, |(ri, s, _, _)| t.road_point(ri, s, 0.0).0)).collect()
+    lm.torre_lane.iter().map(|p| t.nearest_section(p[0], p[1]).map_or(*p, |(ri, s, _, _)| t.road_xy(ri, s, 0.0))).collect()
 }
 
 /// Dark conifers (umbrella pines and cypresses) on the headland's slope below the castle:
@@ -1110,7 +1110,7 @@ pub fn conifers(lm: &Landmarks, t: &Hand, trees: &mut Vec<Tree>, buildings: &[Bu
             if !inside(&slope, p) || t.formation_gap(p[0], p[1]) < 3.0 || buildings.iter().any(|b| inside(&b.pts, p) || b.pts.iter().any(|q| line::dist(*q, p) < 3.0)) || trees.iter().any(|q| (q.p[0] as f64 - p[0]).hypot(q.p[2] as f64 - p[1]) < 4.0) {
                 continue;
             }
-            let g = t.ground_at(p[0], p[1]);
+            let g = t.top(p[0], p[1]);
             if !(3.0..40.0).contains(&g) {
                 continue;
             }
@@ -1136,7 +1136,7 @@ pub fn conifers(lm: &Landmarks, t: &Hand, trees: &mut Vec<Tree>, buildings: &[Bu
         if t.formation_gap(p[0], p[1]) < 2.5 || line::dist(p, lane_end) < 9.0 || buildings.iter().any(|b| inside(&b.pts, p) || b.pts.iter().any(|q| line::dist(*q, p) < 3.0)) || trees.iter().any(|q| (q.p[0] as f64 - p[0]).hypot(q.p[2] as f64 - p[1]) < 3.5) {
             continue;
         }
-        let g = t.ground_at(p[0], p[1]);
+        let g = t.top(p[0], p[1]);
         let pine = a.cos() < -0.55;
         trees.push(Tree { p: [p[0] as f32, g as f32, p[1] as f32], height: if pine { 9.0 + 2.0 * (k as f32 * 0.9).sin().abs() } else { 2.6 + 0.6 * (k as f32 * 1.3).sin().abs() }, kind: if pine { 1 } else { 0 } });
         torre += 1;
@@ -1172,7 +1172,7 @@ pub fn conifers(lm: &Landmarks, t: &Hand, trees: &mut Vec<Tree>, buildings: &[Bu
         if !inside(&bank_poly, p) || !free(trees, p, 0.0, 1.6) {
             continue;
         }
-        let g = t.ground_at(p[0], p[1]);
+        let g = t.top(p[0], p[1]);
         if g < t.sea_level() + 1.5 {
             continue;
         }
@@ -1204,7 +1204,7 @@ pub fn conifers(lm: &Landmarks, t: &Hand, trees: &mut Vec<Tree>, buildings: &[Bu
         if buildings.iter().any(|b| inside(&b.pts, p) || b.pts.iter().any(|q| line::dist(*q, p) < 1.5)) || trees.iter().any(|q| (q.p[0] as f64 - p[0]).hypot(q.p[2] as f64 - p[1]) < 3.0) || i + 3 >= ss.len() {
             continue;
         }
-        let g = t.height_at(p[0], p[1]);
+        let g = t.top(p[0], p[1]);
         if (g - sm.y).abs() > 0.8 || t.formation_gap(p[0], p[1]) < 0.3 {
             continue;
         }
@@ -1227,7 +1227,7 @@ pub fn conifers(lm: &Landmarks, t: &Hand, trees: &mut Vec<Tree>, buildings: &[Bu
             if !free(trees, p, 1.0, 5.0) {
                 continue;
             }
-            let g = t.ground_at(p[0], p[1]);
+            let g = t.top(p[0], p[1]);
             trees.push(Tree { p: [p[0] as f32, g as f32, p[1] as f32], height: 7.0 + 0.8 * (k % 3) as f32, kind: 8 });
             here += 1;
         }
@@ -1250,7 +1250,7 @@ pub fn conifers(lm: &Landmarks, t: &Hand, trees: &mut Vec<Tree>, buildings: &[Bu
         if !free(trees, p, 1.0, 1.7) {
             continue;
         }
-        let g = t.ground_at(p[0], p[1]);
+        let g = t.top(p[0], p[1]);
         if g < t.sea_level() + 3.0 {
             continue;
         }
@@ -1270,7 +1270,7 @@ pub fn conifers(lm: &Landmarks, t: &Hand, trees: &mut Vec<Tree>, buildings: &[Bu
         while x < 10450.0 && upper < 6 {
             let p = [x, z];
             x += 23.0;
-            let g = t.ground_at(p[0], p[1]);
+            let g = t.top(p[0], p[1]);
             if g < 38.0 || !free(trees, p, 4.0, 6.0) {
                 continue;
             }
@@ -1288,7 +1288,7 @@ pub fn conifers(lm: &Landmarks, t: &Hand, trees: &mut Vec<Tree>, buildings: &[Bu
         while x < 10050.0 && tall < 5 {
             let p = [x + 9.0 * frac(z * 0.11), z];
             x += 29.0;
-            let g = t.ground_at(p[0], p[1]);
+            let g = t.top(p[0], p[1]);
             if g < 8.0 || t.formation_gap(p[0], p[1]) < 1.5 || !free(trees, p, 5.0, 5.0) || buildings.iter().any(|b| line::dist(centroid(&b.pts), p) < 6.0) {
                 continue;
             }
@@ -1309,7 +1309,7 @@ pub fn conifers(lm: &Landmarks, t: &Hand, trees: &mut Vec<Tree>, buildings: &[Bu
         while s < l {
             let p = [a[0] + s * dx + 2.6 * nn[0], a[1] + s * dz + 2.6 * nn[1]];
             s += 17.0;
-            let g = t.ground_at(p[0], p[1]);
+            let g = t.top(p[0], p[1]);
             if g < sl + 0.6 || !free(trees, p, 1.5, 3.0) || t.formation_gap(p[0], p[1]) < 1.0 {
                 continue;
             }
@@ -1339,13 +1339,13 @@ pub fn places(lm: &Landmarks, t: &Hand) -> Vec<Place> {
     let drive_start = drive(lm, t)[0];
     let lane_start = camping_lane(lm, t).and_then(|ri| {
         let (s, _, _) = t.nearest_on(ri, lm.camping_lane[0], lm.camping_lane[1])?;
-        let (a, _, _) = t.road_point(ri, s - 2.0, 0.0);
-        let (b, _, _) = t.road_point(ri, s + 2.0, 0.0);
+        let a = t.road_xy(ri, s - 2.0, 0.0);
+        let b = t.road_xy(ri, s + 2.0, 0.0);
         // (facing the end with the lower x: west, down to the pitches; in the right-hand lane)
         let (from, to) = if a[0] < b[0] { (b, a) } else { (a, b) };
         let l = line::dist(from, to).max(1e-9);
         let f = [(to[0] - from[0]) / l, (to[1] - from[1]) / l];
-        let (c, _, _) = t.road_point(ri, s, 0.0);
+        let c = t.road_xy(ri, s, 0.0);
         Some([c[0] - 1.2 * f[1], c[1] + 1.2 * f[0], yaw_of(f)])
     });
     [("Torre Selichente", "tower", lm.torre, drive_start, 70.0, None), ("Camping Lo Scoglio", "camping", lm.camping, lm.camping_mouth, 30.0, lane_start)]
@@ -1382,7 +1382,7 @@ fn pergola_stands(t: &Hand) -> bool {
 /// 1.3 m in from its edges (an estimate: the map marks no seating; the spacing of a
 /// terrace's tables for four), on the ground under each.
 fn pergola_tables(t: &Hand) -> Vec<Prop> {
-    pergola_table_spots().into_iter().map(|(p, yaw)| Prop { kind: prop::TABLE, p: [p[0], t.ground_at(p[0], p[1]), p[1]], yaw, value: 0.0 }).collect()
+    pergola_table_spots().into_iter().map(|(p, yaw)| Prop { kind: prop::TABLE, p: [p[0], t.top(p[0], p[1]), p[1]], yaw, value: 0.0 }).collect()
 }
 
 /// Where `pergola_tables` puts the tables, and their turn.
@@ -1422,15 +1422,15 @@ pub fn props(lm: &Landmarks, t: &Hand, camping: Option<usize>) -> (Vec<Prop>, Ve
             let s = s0 + 12.0;
             let ss = t.samples(0);
             let smp = &ss[(s.round().max(0.0) as usize).min(ss.len() - 1)];
-            let (c, _, _) = t.road_point(0, s, 0.0);
+            let c = t.road_xy(0, s, 0.0);
             // (the side the lane leaves on: its first metres off the carriageway)
             let right = t.nearest_on(0, lm.camping_mouth_out[0], lm.camping_mouth_out[1]).is_some_and(|x| x.1 > 0.0);
             let off = if right { smp.hw[1] } else { smp.hw[0] } + smp.verge + 1.2;
-            let (side, _, _) = t.road_point(0, s, if right { off } else { -off });
-            let (ahead, _, _) = t.road_point(0, s + 2.0, 0.0);
+            let side = t.road_xy(0, s, if right { off } else { -off });
+            let ahead = t.road_xy(0, s + 2.0, 0.0);
             let along = [ahead[0] - c[0], ahead[1] - c[1]];
             let l = along[0].hypot(along[1]).max(1e-9);
-            out.push(Prop { kind: prop::NAME_SIGN, p: [side[0], t.height_at(side[0], side[1]).max(t.height_at(c[0], c[1]) - 0.3), side[1]], yaw: yaw_of([along[0] / l, along[1] / l]), value: idx as f32 });
+            out.push(Prop { kind: prop::NAME_SIGN, p: [side[0], t.top(side[0], side[1]).max(t.top(c[0], c[1]) - 0.3), side[1]], yaw: yaw_of([along[0] / l, along[1] / l]), value: idx as f32 });
         }
     }
     // Beached: in rows on the sand, bows up the beach.
@@ -1440,7 +1440,7 @@ pub fn props(lm: &Landmarks, t: &Hand, camping: Option<usize>) -> (Vec<Prop>, Ve
         for k in 0..n {
             let f = (k as f64 + 0.5) / n as f64;
             let p = [a[0] + f * (b[0] - a[0]) + 0.8 * ((k * 5) % 3) as f64, a[1] + f * (b[1] - a[1]) + 1.2 * ((k * 7) % 3) as f64];
-            let g = t.ground_at(p[0], p[1]);
+            let g = t.top(p[0], p[1]);
             if g < t.sea_level() + 0.3 || g > 6.0 || t.formation_gap(p[0], p[1]) < 2.0 {
                 continue;
             }
@@ -1453,7 +1453,7 @@ pub fn props(lm: &Landmarks, t: &Hand, camping: Option<usize>) -> (Vec<Prop>, Ve
     let moored = &lm.moored_boats;
     let mut n_moored = 0;
     for (k, p) in moored.iter().enumerate() {
-        if t.ground_at(p[0], p[1]) > t.sea_level() - 0.8 {
+        if t.top(p[0], p[1]) > t.sea_level() - 0.8 {
             continue;
         }
         let yaw = 1.2 + 0.15 * k as f64;
@@ -1679,7 +1679,7 @@ pub fn station_palm(t: &Hand, trees: &mut Vec<Tree>) -> String {
     if trees.iter().any(|q| ((q.p[0] as f64) - p[0]).hypot((q.p[2] as f64) - p[1]) < 2.0) {
         return "station: no room for the palm".to_string();
     }
-    let g = t.ground_at(p[0], p[1]);
+    let g = t.top(p[0], p[1]);
     trees.push(Tree { p: [p[0] as f32, g as f32, p[1] as f32], height: 8.0, kind: 8 });
     "station: a palm at the station building's east end".to_string()
 }

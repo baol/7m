@@ -87,7 +87,7 @@ impl<'a> World<'a> {
                 let tng = [out * yaw.cos(), -out * yaw.sin()];
                 let n = [-tng[1], tng[0]];
                 let q = [p[0] - 1.5 * tng[0], p[1] - 1.5 * tng[1]];
-                let top = t.ground_at(q[0], q[1]).max(y0 + st.height + 0.7) + 0.3;
+                let top = t.top(q[0], q[1]).max(y0 + st.height + 0.7) + 0.3;
                 w.portals.push((p, tng, n, [-st.half[0].max(st.half[1]) - 5.5, st.half[0].max(st.half[1]) + 5.5], [-0.4, 0.6], [y0 - 0.6, top]));
             }
         }
@@ -105,9 +105,7 @@ impl<'a> World<'a> {
             }
             add_box(&mut w.bld, x0 - 2.0, z0 - 2.0, x1 + 2.0, z1 + 2.0, k as u32);
         }
-        let mut walls = scene.walls.clone();
-        walls.extend(t.portal_walls());
-        walls.extend(t.taper_walls());
+        let walls = scene.walls.clone();
         for (k, wl) in walls.iter().enumerate() {
             if wl.kind == wall::BORE || wl.kind == wall::KERB {
                 continue;
@@ -141,7 +139,7 @@ impl<'a> World<'a> {
     /// The surface a camera at height `y` stands on (ground, road, deck: the highest level
     /// at or under `y`).
     fn floor(&self, x: f64, z: f64, y: f64) -> f64 {
-        self.t.level_height(x, z, y)
+        self.t.height_near_y(x, z, y)
     }
 
     /// Whether point `p` is inside (or within `pad` of) the ground, a deck, a building, a
@@ -156,11 +154,11 @@ impl<'a> World<'a> {
         }
         // Inside the hill (the drawn ground over the point), unless in a tunnel's bore (a
         // level well under the ground, the point less than 4.5 m over it).
-        let g = t.ground_at(x, z);
+        let g = t.top(x, z);
         if y < g + pad && !(fl < g - 1.0 && y < fl + 4.5) {
             return true;
         }
-        let over = t.level_height(x, z, y + 2.5 + pad);
+        let over = t.height_near_y(x, z, y + 2.5 + pad);
         if over > y - 0.05 && over < y + 2.5 + pad {
             return true;
         }
@@ -213,7 +211,7 @@ impl<'a> World<'a> {
                 // (ballast, masts, the contact wire: 3 m either side, 6.6 m up; under a bed
                 // standing over the ground its skirts close the bank down to the ground, up to
                 // 15 m)
-                let drop = (ry - self.t.ground_at(x, z)).clamp(0.0, 15.0);
+                let drop = (ry - self.t.top(x, z)).clamp(0.0, 15.0);
                 if d < 3.0 + pad && y > ry - 1.0 - drop && y < ry + 6.6 + pad {
                     return true;
                 }
@@ -250,7 +248,7 @@ impl<'a> World<'a> {
         // (the drawn ground is a 2-16 m lattice: no lattice vertex 2 m away above the eye)
         let fl = self.floor(e[0], e[2], e[1]);
         for (dx, dz) in [(2.0, 0.0), (-2.0, 0.0), (0.0, 2.0), (0.0, -2.0)] {
-            let g = self.t.ground_at(e[0] + dx, e[2] + dz);
+            let g = self.t.top(e[0] + dx, e[2] + dz);
             if g > e[1] - 0.5 && !(fl < g - 1.0 && e[1] < fl + 4.5) {
                 return false;
             }
@@ -393,7 +391,7 @@ fn main() {
         for (sd, sgn) in [("l", 1.0), ("r", -1.0)] {
             let n = [f[1] * sgn, -f[0] * sgn];
             let (x, z) = (p[0] + 120.0 * n[0], p[2] + 120.0 * n[1]);
-            let tg = [x, t.ground_at(x, z), z];
+            let tg = [x, t.top(x, z), z];
             if tg[1] < t.sea_level() + 0.5 {
                 continue;
             }
@@ -482,7 +480,7 @@ fn main() {
             let tg = [c[0], c[1] - depth - 0.3, c[2]];
             for (sd, sgn) in [("a", 1.0), ("b", -1.0)] {
                 let (nx, nz) = (-d[1] * sgn, d[0] * sgn);
-                let g = t.ground_at(c[0] + nx * 15.0, c[2] + nz * 15.0);
+                let g = t.top(c[0] + nx * 15.0, c[2] + nz * 15.0);
                 out.shot(&format!("deck{k}_{tag}{sd}"), w.eye(tg, nz.atan2(nx), 15.0, 1.5, Some(g.min(tg[1]) + 0.5)), tg);
             }
         }

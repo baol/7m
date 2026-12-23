@@ -148,10 +148,13 @@ pub const SUMMARY_STILL_S: f64 = 3.0;
 #[derive(Resource, Default)]
 pub struct ResetAsk(pub bool);
 
-/// Whether the car at `p` is on a place with a timed run (where R asks `ResetAsk`): on
-/// the ground of one of the lot's challenges (`challenges::Challenge::area`).
+/// Whether the car at `p` is on a place with a timed run (where R asks `ResetAsk`): in
+/// the bounds of one of the lot's challenges (`challenges::Challenge::bounds`).
 pub fn in_a_place(p: [f64; 2]) -> bool {
-    Place::lot().any(|(_, c)| (c.area)().holds(p[0], p[1]))
+    Place::lot().any(|(_, c)| {
+        let b = c.bounds;
+        p[0] >= b[0] && p[0] <= b[1] && p[1] >= b[2] && p[1] <= b[3]
+    })
 }
 
 #[derive(Resource)]
@@ -362,10 +365,6 @@ pub fn class_of(sim: &crate::sim::Sim) -> Class {
         .collect();
     let mut road = Vec::new();
     if let Some(r) = &sim.road {
-        let k = r.terrain.roughness_scale();
-        if (k - 1.0).abs() > 1e-9 {
-            road.push(format!("roughness {k:.2}"));
-        }
         if r.terrain.moisture() == m7_physics::Moisture::Wet {
             road.push("wet".to_string());
         }
@@ -1232,7 +1231,13 @@ fn reset_on_course(runs: &mut Runs, sim: &mut crate::sim::Sim, at: [f64; 2]) {
         .filter_map(|i| sim.cones.get(i))
         .map(|c| [c.x.x, c.x.z])
         .collect();
-    let spot = course.safe_spot(at, step, &cones, runs.was_on.map(|w| w.0));
+    let spot = course.safe_spot(
+        sim.terrain.as_ref(),
+        at,
+        step,
+        &cones,
+        runs.was_on.map(|w| w.0),
+    );
     match spot {
         Some((p, yaw, _)) => sim.teleport(0, p, yaw),
         None => sim.reset_in_place(0),
@@ -1711,40 +1716,6 @@ mod tests {
         Runs::for_tests()
     }
 
-    /// One driver's name: the Records tab's placeholder ("Player") is no name to the
-    /// prompt; a Records-tab name longer than the prompt's 12 characters is offered cut
-    /// and kept whole when the prompt is confirmed unchanged; a changed answer is the
-    /// name from then on; no name is the placeholder again.
-    #[test]
-    fn the_prompt_and_the_records_share_one_name() {
-        let mut r = runs();
-        assert_eq!(r.driver, road_records::DEFAULT_DRIVER);
-        assert_eq!(r.last_name, None);
-        r.set_driver("  ").unwrap();
-        assert_eq!(r.driver, road_records::DEFAULT_DRIVER);
-        assert_eq!(r.last_name, None, "the placeholder is not offered");
-        assert_eq!(prompt_name(road_records::DEFAULT_DRIVER), None);
-        let long = "Maria Antonietta Rossi";
-        r.set_driver(long).unwrap();
-        assert_eq!(r.driver, long);
-        let offered = r.last_name.clone().expect("offered");
-        assert_eq!(offered, "Maria Antoni");
-        let mut sim = crate::sim::Sim::new();
-        let (p, yaw) = crate::test_yard::TestYard::shared().start("yard").unwrap();
-        sim.teleport(0, p, yaw);
-        run_for(&mut r, &mut sim, 1.0);
-        assert!(answer(&mut r, Some(offered.clone())));
-        assert_eq!(r.driver, long, "confirmed unchanged: kept whole");
-        assert!(answer(&mut r, Some("Bo".into())));
-        assert_eq!(
-            (r.driver.as_str(), r.last_name.as_deref()),
-            ("Bo", Some("Bo"))
-        );
-        assert!(answer(&mut r, None));
-        assert_eq!(r.driver, road_records::DEFAULT_DRIVER);
-        assert_eq!(r.last_name, None);
-    }
-
     #[test]
     fn a_run_outlives_a_short_trip_out_of_its_place() {
         let mut out = None;
@@ -1791,55 +1762,6 @@ mod tests {
     }
 
     #[test]
-    fn the_places_meet_only_on_a_line_clear_of_the_slalom() {
-        let (c, y) = (crate::circuit::BOUNDS, crate::test_yard::BOUNDS);
-        // Side by side: the yard's east edge the loop's west edge, no ground shared.
-        assert!(y[1] <= c[0], "circuit {c:?} yard {y:?}");
-        // The slalom's cones and the line past them well clear of the loop.
-        let yard = crate::test_yard::TestYard::new();
-        let sl = yard.challenges.iter().find(|c| c.key == "slalom").unwrap();
-        for ch in &sl.checks {
-            let crate::test_yard::Check::Gate { a, b } = ch else {
-                panic!()
-            };
-            assert!(c[0] - a[0].max(b[0]) >= 6.0, "slalom gate {a:?} {b:?}");
-        }
-    }
-
-    /// The reviewer's probe: a run under way in the yard, the car carried east to the
-    /// loop's edge and over it, stays the yard's run.
-    #[test]
-    fn a_wide_line_by_the_slalom_keeps_the_yard_run() {
-        let mut sim = crate::sim::Sim::new();
-        let mut r = runs();
-        let y = crate::test_yard::TestYard::new();
-        let (p, yaw) = y.start("yard-slalom").unwrap();
-        sim.teleport(0, p, yaw);
-        sim.tick(&Default::default());
-        step(&mut r, &mut sim, false);
-        assert_eq!(r.courses[r.run.as_ref().unwrap().0].place, Place::Yard);
-        r.run.as_mut().unwrap().1.phase = Phase::Running;
-        let carry = |sim: &mut crate::sim::Sim, x: f64, z: f64| {
-            let pose = sim.cars[0].car.chassis_pose();
-            let o = m7_physics::nalgebra::Vector3::new(x, pose.translation.y, z);
-            sim.cars[0].car.set_pose(o, pose.rotation);
-        };
-        for x in [100.0, 101.0] {
-            carry(&mut sim, x, 100.0);
-            sim.tick(&Default::default());
-            step(&mut r, &mut sim, false);
-            let (k, run) = r.run.as_ref().unwrap();
-            assert_eq!(r.courses[*k].place, Place::Yard, "at x {x}");
-            assert_eq!(run.phase, Phase::Running, "at x {x}");
-        }
-        // Back in the yard: still the same run.
-        carry(&mut sim, 97.0, 100.0);
-        sim.tick(&Default::default());
-        step(&mut r, &mut sim, false);
-        assert_eq!(r.run.as_ref().unwrap().1.phase, Phase::Running);
-    }
-
-    #[test]
     fn restart_clears_a_run_and_a_teleport_ends_it() {
         let mut sim = crate::sim::Sim::new();
         let mut r = runs();
@@ -1860,9 +1782,7 @@ mod tests {
         run.phase = Phase::Running;
         run.cones_hit = 1;
         run.missed = 1;
-        let n = sim.layout.lot_cones;
-        sim.cones[n].x.x += 3.0;
-        // The restart: the car at the line, the cones up, a fresh run.
+        // The restart: the car at the line, a fresh run.
         step(&mut r, &mut sim, true);
         let (k, run) = r.run.as_ref().unwrap();
         assert_eq!(run.phase, Phase::Idle);
@@ -1870,7 +1790,6 @@ mod tests {
         let home = r.courses[*k].home.0;
         let pose = sim.cars[0].car.chassis_pose();
         assert!((pose.translation.x - home[0]).hypot(pose.translation.z - home[1]) < 0.5);
-        assert!((sim.cones[n].x.x - sim.layout.cones[n][0]).abs() < 1e-9);
         // Driven a little, then teleported: the run starts again from nothing.
         for _ in 0..10 {
             sim.tick(&Default::default());
@@ -1890,146 +1809,13 @@ mod tests {
         assert!(readout(&r, "roadster", None, false).is_none());
     }
 
-    /// Ticks and steps until the run is `want` (at most 10 s); whether it got there.
-    fn tick_until(r: &mut Runs, sim: &mut crate::sim::Sim, want: Phase) -> bool {
-        for _ in 0..(10.0 / crate::sim::DT) as usize {
-            sim.tick(&Default::default());
-            step(r, sim, false);
-            if r.run.as_ref().is_some_and(|x| x.1.phase == want) {
-                return true;
-            }
-        }
-        false
-    }
-
-    #[test]
-    fn start_is_asked_only_standing_in_the_box() {
-        let mut sim = crate::sim::Sim::new();
-        let mut r = runs();
-        // In the lot (no run): nothing to start.
-        sim.tick(&Default::default());
-        step(&mut r, &mut sim, false);
-        assert!(r.run.is_none());
-        assert_eq!(start_pressed(&r), None, "in the lot");
-        // The yard: stopped at the box's centre, ready.
-        let y = crate::test_yard::TestYard::shared();
-        let b = y.start_box;
-        let centre = [0.5 * (b[0] + b[1]), 0.5 * (b[2] + b[3])];
-        let (p, yaw) = y.start("yard").unwrap();
-        assert!((p[0] - centre[0]).hypot(p[1] - centre[1]) < 1e-9, "{p:?}");
-        sim.teleport(0, p, yaw);
-        assert!(
-            tick_until(&mut r, &mut sim, Phase::Ready),
-            "ready in the box"
-        );
-        assert_eq!(start_pressed(&r), Some(Place::Yard));
-        // Started, the cones coming out: asked again (a new name); and armed.
-        assert!(arm(&mut r, None));
-        assert_eq!(r.run.as_ref().unwrap().1.phase, Phase::Ready);
-        assert_eq!(start_pressed(&r), Some(Place::Yard));
-        run_for(&mut r, &mut sim, courses::CONE_FADE_S + 0.01);
-        assert_eq!(r.run.as_ref().unwrap().1.phase, Phase::Armed);
-        assert_eq!(start_pressed(&r), Some(Place::Yard));
-        // Rolling in the box (3 m/s): not asked, and the run as it was.
-        sim.teleport(0, p, yaw);
-        assert!(tick_until(&mut r, &mut sim, Phase::Ready));
-        let v = m7_physics::nalgebra::Vector3::new(3.0, 0.0, 0.0);
-        sim.cars[0]
-            .car
-            .set_motion(v, m7_physics::nalgebra::Vector3::zeros());
-        sim.tick(&Default::default());
-        step(&mut r, &mut sim, false);
-        assert_eq!(r.run.as_ref().unwrap().1.phase, Phase::Ready);
-        assert_eq!(start_pressed(&r), None, "rolling");
-        // The yard finished, standing away from the box: not asked.
-        let (p2, yaw2) = y.start("yard-slalom").unwrap();
-        sim.teleport(0, p2, yaw2);
-        for _ in 0..200 {
-            sim.tick(&Default::default());
-            step(&mut r, &mut sim, false);
-        }
-        r.run.as_mut().unwrap().1.phase = Phase::Done;
-        sim.tick(&Default::default());
-        step(&mut r, &mut sim, false);
-        assert_eq!(r.run.as_ref().unwrap().1.phase, Phase::Done);
-        assert_eq!(start_pressed(&r), None, "finished, away from the box");
-        // The loop: ready in its box, then mid-lap.
-        let c = crate::circuit::Circuit::shared();
-        let (p, yaw) = c.start("circuit").unwrap();
-        let sb = crate::circuit::START_BOX;
-        assert!(p[0] > sb[0] && p[0] < sb[1] && p[1] > sb[2] && p[1] < sb[3]);
-        sim.teleport(0, p, yaw);
-        assert!(
-            tick_until(&mut r, &mut sim, Phase::Ready),
-            "ready on the loop"
-        );
-        assert_eq!(start_pressed(&r), Some(Place::Circuit));
-        r.run.as_mut().unwrap().1.phase = Phase::Running;
-        sim.tick(&Default::default());
-        step(&mut r, &mut sim, false);
-        assert_eq!(start_pressed(&r), None, "mid-lap");
-        // Arming does nothing then.
-        assert!(!arm(&mut r, Some("Anna".into())));
-        assert_eq!(r.run.as_ref().unwrap().1.phase, Phase::Running);
-        assert_eq!(r.last_name, None);
-    }
-
-    #[test]
-    fn the_restart_keeps_the_name_and_goes_back_to_the_box() {
-        let mut sim = crate::sim::Sim::new();
-        let mut r = runs();
-        let y = crate::test_yard::TestYard::shared();
-        let b = y.start_box;
-        let centre = [0.5 * (b[0] + b[1]), 0.5 * (b[2] + b[3])];
-        let (p, yaw) = y.start("yard").unwrap();
-        sim.teleport(0, p, yaw);
-        assert!(tick_until(&mut r, &mut sim, Phase::Ready));
-        assert!(answer(&mut r, Some("Anna".into())));
-        assert_eq!(r.last_name.as_deref(), Some("Anna"));
-        // Under way, somewhere else in the yard, a cone down.
-        let (p2, yaw2) = y.start("yard-slalom").unwrap();
-        {
-            let run = &mut r.run.as_mut().unwrap().1;
-            run.phase = Phase::Running;
-            run.cones_hit = 1;
-        }
-        sim.teleport(0, p2, yaw2);
-        // The restart: back in the box, armed again under the same name.
-        step(&mut r, &mut sim, true);
-        let (k, run) = r.run.as_ref().unwrap();
-        assert_eq!(r.courses[*k].place, Place::Yard);
-        assert_eq!(run.phase, Phase::Armed);
-        assert_eq!(
-            run.entrant.as_ref().and_then(|e| e.name.as_deref()),
-            Some("Anna")
-        );
-        assert_eq!(run.penalties(), 0.0);
-        let t = sim.cars[0].car.chassis_pose().translation;
-        assert!(
-            (t.x - centre[0]).hypot(t.z - centre[1]) < 0.5,
-            "at {:?}",
-            (t.x, t.z)
-        );
-        assert_eq!(r.last_name.as_deref(), Some("Anna"));
-        // Stays armed standing there; off out of the box, the clock starts.
-        for _ in 0..60 {
-            sim.tick(&Default::default());
-            step(&mut r, &mut sim, false);
-        }
-        assert_eq!(r.run.as_ref().unwrap().1.phase, Phase::Armed);
-        // A run with no entrant restarts unarmed.
-        r.run.as_mut().unwrap().1.entrant = None;
-        step(&mut r, &mut sim, true);
-        assert_eq!(r.run.as_ref().unwrap().1.phase, Phase::Idle);
-    }
-
-    /// A car change in place during a run under way (on the loop and in the yard) ends
+    /// A car change in place during a run under way (on the loop) ends
     /// it: the new car is still in the place, on a fresh run that has to start again, so
     /// no run is finished in another car than the one it began in.
     #[test]
     fn a_car_change_in_place_ends_the_run() {
         use crate::cars::CarKind;
-        for at in ["circuit-climb", "yard-slalom"] {
+        for at in ["circuit-climb"] {
             let mut sim = crate::sim::Sim::new();
             let mut r = runs();
             sim.place(0, at).unwrap();
@@ -2055,430 +1841,12 @@ mod tests {
         }
     }
 
-    /// The indices of `place`'s cones in the sim's list.
-    fn cone_range(r: &Runs, place: Place) -> std::ops::Range<usize> {
-        let c = r.courses.iter().find(|c| c.place == place).unwrap();
-        c.cone_offset..c.cone_offset + c.cones.len()
-    }
-
     /// Ticks and steps for `s` seconds of sim time.
     fn run_for(r: &mut Runs, sim: &mut crate::sim::Sim, s: f64) {
         for _ in 0..(s / crate::sim::DT).round() as usize {
             sim.tick(&Default::default());
             step(r, sim, false);
         }
-    }
-
-    /// Carries the car to (x, z) as it stands (no teleport: the run goes on).
-    fn carry(sim: &mut crate::sim::Sim, x: f64, z: f64) {
-        let pose = sim.cars[0].car.chassis_pose();
-        let o = m7_physics::nalgebra::Vector3::new(x, pose.translation.y, z);
-        sim.cars[0].car.set_pose(o, pose.rotation);
-    }
-
-    /// In the yard's start box, stopped, the start pressed under a name, the fade over:
-    /// armed.
-    fn armed_in_the_yard() -> (crate::sim::Sim, Runs) {
-        let mut sim = crate::sim::Sim::new();
-        let mut r = runs();
-        let (p, yaw) = crate::test_yard::TestYard::shared().start("yard").unwrap();
-        sim.teleport(0, p, yaw);
-        assert!(tick_until(&mut r, &mut sim, Phase::Ready));
-        assert!(arm(&mut r, Some("Anna".into())));
-        run_for(&mut r, &mut sim, courses::CONE_FADE_S + 0.01);
-        assert_eq!(r.run.as_ref().unwrap().1.phase, Phase::Armed);
-        (sim, r)
-    }
-
-    /// `update_runs` in a bare world on `r` and `sim`, `StartAsk` as given; the prompt and
-    /// the flags after it.
-    fn ask_start(r: Runs, sim: crate::sim::Sim, ask: bool) -> bevy::prelude::World {
-        use bevy::ecs::system::RunSystemOnce;
-        let mut w = bevy::prelude::World::new();
-        w.insert_resource(r);
-        w.insert_resource(crate::SimRes(sim));
-        w.init_resource::<RestartAsk>();
-        w.init_resource::<ResetAsk>();
-        w.insert_resource(StartAsk(ask));
-        w.init_resource::<crate::name_prompt::NamePrompt>();
-        w.insert_resource(crate::UiFlags {
-            help: false,
-            paused: false,
-            autodrive: false,
-            frozen: false,
-        });
-        w.run_system_once(update_runs).unwrap();
-        w
-    }
-
-    /// The start asked for standing in the yard's box opens "Who's driving?" and pauses
-    /// the game; rolling, or not asked, it does not; the ask is taken either way.
-    #[test]
-    fn a_start_ask_in_the_box_opens_the_prompt() {
-        let mut sim = crate::sim::Sim::new();
-        let mut r = runs();
-        let (p, yaw) = crate::test_yard::TestYard::shared().start("yard").unwrap();
-        sim.teleport(0, p, yaw);
-        assert!(tick_until(&mut r, &mut sim, Phase::Ready));
-        r.last_name = Some("Anna".into());
-        let w = ask_start(r, sim, true);
-        let prompt = w.resource::<crate::name_prompt::NamePrompt>();
-        assert!(prompt.is_open());
-        assert_eq!(prompt.place(), Some(Place::Yard));
-        assert_eq!(prompt.text(), Some("Anna"), "the last name offered");
-        assert!(w.resource::<crate::UiFlags>().paused);
-        assert!(!w.resource::<StartAsk>().0, "taken");
-        assert_eq!(
-            w.resource::<Runs>().run.as_ref().unwrap().1.phase,
-            Phase::Ready,
-            "nothing armed yet"
-        );
-        // Not asked: closed.
-        let mut sim = crate::sim::Sim::new();
-        let mut r = runs();
-        sim.teleport(0, p, yaw);
-        assert!(tick_until(&mut r, &mut sim, Phase::Ready));
-        let w = ask_start(r, sim, false);
-        assert!(!w.resource::<crate::name_prompt::NamePrompt>().is_open());
-        assert!(!w.resource::<crate::UiFlags>().paused);
-        // Rolling in the box: not opened, the ask taken.
-        let mut sim = crate::sim::Sim::new();
-        let mut r = runs();
-        sim.teleport(0, p, yaw);
-        assert!(tick_until(&mut r, &mut sim, Phase::Ready));
-        let v = m7_physics::nalgebra::Vector3::new(3.0, 0.0, 0.0);
-        sim.cars[0]
-            .car
-            .set_motion(v, m7_physics::nalgebra::Vector3::zeros());
-        sim.tick(&Default::default());
-        step(&mut r, &mut sim, false);
-        let w = ask_start(r, sim, true);
-        assert!(!w.resource::<crate::name_prompt::NamePrompt>().is_open());
-        assert!(!w.resource::<crate::UiFlags>().paused);
-        assert!(!w.resource::<StartAsk>().0, "taken");
-    }
-
-    /// The prompt's answer arms the run through `arm`: the cones fade in after the name
-    /// is chosen and the run is armed `CONE_FADE_S` later. A name confirmed becomes the
-    /// last name, a blanked one clears it (as the file then says), and Keep keeps it.
-    #[test]
-    fn the_prompt_answer_arms_after_the_fade() {
-        let mut sim = crate::sim::Sim::new();
-        let mut r = runs();
-        let (p, yaw) = crate::test_yard::TestYard::shared().start("yard").unwrap();
-        sim.teleport(0, p, yaw);
-        assert!(tick_until(&mut r, &mut sim, Phase::Ready));
-        r.last_name = Some("Anna".into());
-        assert!(answer(&mut r, Some("Ben".into())));
-        assert_eq!(r.last_name.as_deref(), Some("Ben"));
-        let run = &r.run.as_ref().unwrap().1;
-        assert_eq!(run.phase, Phase::Ready);
-        assert!(run.arming.is_some(), "the cones coming out");
-        run_for(&mut r, &mut sim, courses::CONE_FADE_S + 0.01);
-        let run = &r.run.as_ref().unwrap().1;
-        assert_eq!(run.phase, Phase::Armed);
-        assert_eq!(
-            run.entrant.as_ref().and_then(|e| e.name.as_deref()),
-            Some("Ben")
-        );
-        // Asked again, the name blanked: the run under no name, the last name gone.
-        assert!(answer(&mut r, None));
-        assert_eq!(r.last_name, None);
-        assert_eq!(
-            r.run.as_ref().unwrap().1.entrant.as_ref().unwrap().name,
-            None
-        );
-        // Mid-run: nothing changes.
-        r.last_name = Some("Cy".into());
-        r.run.as_mut().unwrap().1.phase = Phase::Running;
-        assert!(!answer(&mut r, Some("Di".into())));
-        assert_eq!(r.last_name.as_deref(), Some("Cy"));
-    }
-
-    /// Goal 13: a challenge's cones are not there until its run is armed; the start
-    /// brings them out over `CONE_FADE_S`, and only then is the run armed.
-    #[test]
-    fn challenge_cones_wait_for_the_run() {
-        use courses::CONE_FADE_S;
-        let mut sim = crate::sim::Sim::new();
-        let mut r = runs();
-        let y = crate::test_yard::TestYard::shared();
-        let (p, yaw) = y.start("yard").unwrap();
-        sim.teleport(0, p, yaw);
-        sim.tick(&Default::default());
-        step(&mut r, &mut sim, false);
-        let (yard, lp) = (cone_range(&r, Place::Yard), cone_range(&r, Place::Circuit));
-        // (The Scrub Loop has no cones: its range is empty, and stays so.)
-        assert!(!yard.is_empty() && lp.is_empty());
-        let none_out = |sim: &crate::sim::Sim, r: &Runs| {
-            cones_out(r, Place::Yard).is_none()
-                && cones_out(r, Place::Circuit).is_none()
-                && yard.clone().chain(lp.clone()).all(|i| !sim.cones_out[i])
-        };
-        // Idle, then ready in the box: no challenge cone is out.
-        assert_eq!(r.run.as_ref().unwrap().1.phase, Phase::Idle);
-        assert!(none_out(&sim, &r), "idle");
-        assert!(tick_until(&mut r, &mut sim, Phase::Ready));
-        assert!(none_out(&sim, &r), "ready");
-        // The start: the fade begins, the yard's cones are there to touch, the run is
-        // not armed yet.
-        assert!(arm(&mut r, Some("Anna".into())));
-        sim.tick(&Default::default());
-        step(&mut r, &mut sim, false);
-        assert_eq!(r.run.as_ref().unwrap().1.phase, Phase::Ready);
-        let f = cones_out(&r, Place::Yard).expect("fading in");
-        assert!(f < 0.05, "just begun: {f}");
-        assert!(yard.clone().all(|i| sim.cones_out[i]));
-        assert_eq!(cones_out(&r, Place::Circuit), None, "the loop's stay away");
-        assert!(lp.clone().all(|i| !sim.cones_out[i]));
-        // Half way: still not armed.
-        run_for(&mut r, &mut sim, 0.5 * CONE_FADE_S);
-        let f = cones_out(&r, Place::Yard).unwrap();
-        assert!((f - 0.5).abs() < 0.05, "half way: {f}");
-        assert_eq!(r.run.as_ref().unwrap().1.phase, Phase::Ready);
-        // The start pressed again meanwhile (a new name) does not begin the fade again.
-        assert!(arm(&mut r, Some("Ben".into())));
-        run_for(&mut r, &mut sim, 0.5 * CONE_FADE_S - 0.02);
-        assert_eq!(
-            r.run.as_ref().unwrap().1.phase,
-            Phase::Ready,
-            "armed only after the whole fade"
-        );
-        run_for(&mut r, &mut sim, 0.05);
-        let run = &r.run.as_ref().unwrap().1;
-        assert_eq!(run.phase, Phase::Armed);
-        assert_eq!(
-            run.entrant.as_ref().and_then(|e| e.name.as_deref()),
-            Some("Ben")
-        );
-        assert_eq!(cones_out(&r, Place::Yard), Some(1.0));
-        // No challenge cone stands in or by a start box (one rising under a car).
-        for c in &r.courses {
-            let b = c.start_box;
-            for k in &c.cones {
-                assert!(
-                    k[0] < b[0] - 2.0
-                        || k[0] > b[1] + 2.0
-                        || k[1] < b[2] - 2.0
-                        || k[1] > b[3] + 2.0,
-                    "{:?}: cone {k:?} by the box {b:?}",
-                    c.place
-                );
-            }
-        }
-    }
-
-    /// Goal 13: with no run armed a car driven over a yard cone's spot meets nothing:
-    /// it moves exactly as in a world without cones, and the cone is as it was.
-    #[test]
-    fn a_cone_not_out_is_not_touched() {
-        let start = |cones: bool| {
-            let mut sim = crate::sim::Sim::new();
-            let i = sim.layout.lot_cones; // the slalom's first (the loop has no cones)
-            let spot = sim.layout.cones[i];
-            if !cones {
-                sim.cones.clear();
-            }
-            let south = crate::test_yard::yaw_of(0.0, 1.0);
-            sim.teleport(0, [spot[0], spot[1] - 6.0], south);
-            let v = m7_physics::nalgebra::Vector3::new(8.0, 0.0, 0.0);
-            sim.cars[0]
-                .car
-                .set_motion(v, m7_physics::nalgebra::Vector3::zeros());
-            (sim, i, spot)
-        };
-        let ((mut sim, i, spot), (mut twin, ..)) = (start(true), start(false));
-        let (mut r, mut rt) = (runs(), runs());
-        let before = sim.cones[i].clone();
-        let input = crate::shaping::RawInput {
-            clutch: 1.0,
-            ..Default::default()
-        };
-        let mut nearest = f64::MAX;
-        for _ in 0..1500 {
-            sim.tick(&input);
-            twin.tick(&input);
-            step(&mut r, &mut sim, false);
-            step(&mut rt, &mut twin, false);
-            assert_eq!(sim.cars[0].car.state(), twin.cars[0].car.state());
-            let t = sim.cars[0].car.chassis_pose().translation;
-            nearest = nearest.min((t.x - spot[0]).hypot(t.z - spot[1]));
-        }
-        assert!(nearest < 0.2, "the car went over the spot: {nearest:.2} m");
-        assert_eq!(r.run.as_ref().unwrap().1.phase, Phase::Idle);
-        let c = &sim.cones[i];
-        assert!(!c.hit && c.x == before.x && c.q == before.q);
-        assert!(!sim.cones_out[i]);
-    }
-
-    /// Goal 13: after the finish the knocked cones lie where they fell while the driver
-    /// stays in the place; out of its bounds they fade out and are put back; a new start
-    /// brings them out again, standing.
-    #[test]
-    fn knocked_cones_stay_until_you_leave() {
-        use courses::CONE_FADE_S;
-        let (mut sim, mut r) = armed_in_the_yard();
-        let yard = cone_range(&r, Place::Yard);
-        let i = yard.start;
-        let spot = sim.layout.cones[i];
-        // Finished somewhere in the yard, a cone knocked 1 m off its spot.
-        let (p2, _) = crate::test_yard::TestYard::shared()
-            .start("yard-slalom")
-            .unwrap();
-        carry(&mut sim, p2[0], p2[1]);
-        r.run.as_mut().unwrap().1.phase = Phase::Done;
-        sim.cones[i].x.x += 1.0;
-        run_for(&mut r, &mut sim, 3.0);
-        assert_eq!(r.run.as_ref().unwrap().1.phase, Phase::Done);
-        assert_eq!(cones_out(&r, Place::Yard), Some(1.0), "still out");
-        assert!(yard.clone().all(|k| sim.cones_out[k]));
-        assert!(
-            (sim.cones[i].x.x - spot[0] - 1.0).abs() < 0.05,
-            "where it fell"
-        );
-        // Out of the yard's bounds (into the lot): they fade out, at once out of reach.
-        assert!(!r.courses.iter().any(|c| c.holds([95.0, 40.0])));
-        carry(&mut sim, 95.0, 40.0);
-        run_for(&mut r, &mut sim, 0.5 * CONE_FADE_S);
-        let f = cones_out(&r, Place::Yard).expect("fading out");
-        assert!((f - 0.5).abs() < 0.05, "half gone: {f}");
-        assert!(yard.clone().all(|k| !sim.cones_out[k]));
-        assert!(
-            (sim.cones[i].x.x - spot[0] - 1.0).abs() < 0.05,
-            "fading where it fell"
-        );
-        run_for(&mut r, &mut sim, 0.5 * CONE_FADE_S + 0.01);
-        assert_eq!(cones_out(&r, Place::Yard), None, "gone");
-        assert!(
-            (sim.cones[i].x.x - spot[0]).abs() < 1e-9 && (sim.cones[i].x.z - spot[1]).abs() < 1e-9,
-            "put back"
-        );
-        // Finished and staying in the yard, then a new start from the box: the cones
-        // that fell are put back and come out afresh.
-        let (mut sim, mut r) = armed_in_the_yard();
-        r.run.as_mut().unwrap().1.phase = Phase::Done;
-        sim.cones[i].x.x += 1.0;
-        run_for(&mut r, &mut sim, 0.5);
-        // (Standing in the box: ready for a new start; the cones still lie.)
-        assert_eq!(r.run.as_ref().unwrap().1.phase, Phase::Ready);
-        assert_eq!(cones_out(&r, Place::Yard), Some(1.0));
-        assert!((sim.cones[i].x.x - spot[0] - 1.0).abs() < 0.05);
-        assert!(arm(&mut r, None));
-        run_for(&mut r, &mut sim, 0.1);
-        let f = cones_out(&r, Place::Yard).unwrap();
-        assert!(f > 0.05 && f < 0.2, "rising again: {f}");
-        assert!((sim.cones[i].x.x - spot[0]).abs() < 1e-9, "standing");
-        assert!(sim.cones_out[i]);
-    }
-
-    /// Goal 13: the restart key puts the cones back at once: standing and out with the
-    /// run armed again (no fade), gone at once for a run nobody started.
-    #[test]
-    fn restart_puts_cones_back_at_once() {
-        let (mut sim, mut r) = armed_in_the_yard();
-        let yard = cone_range(&r, Place::Yard);
-        let i = yard.start + 2;
-        let spot = sim.layout.cones[i];
-        r.run.as_mut().unwrap().1.phase = Phase::Running;
-        sim.cones[i].x.x += 1.0;
-        sim.cones[i].x.y += 0.3;
-        step(&mut r, &mut sim, true);
-        assert_eq!(r.run.as_ref().unwrap().1.phase, Phase::Armed);
-        assert_eq!(cones_out(&r, Place::Yard), Some(1.0), "out at once");
-        assert!(yard.clone().all(|k| sim.cones_out[k]));
-        let fresh = crate::cones::Cone::on_spot(spot, sim.terrain.as_ref());
-        assert!(sim.cones[i].x == fresh.x && sim.cones[i].q == fresh.q);
-        // The same again a moment later: nothing fades.
-        run_for(&mut r, &mut sim, 0.2);
-        assert_eq!(cones_out(&r, Place::Yard), Some(1.0));
-        assert_eq!(r.run.as_ref().unwrap().1.phase, Phase::Armed);
-        // A run nobody started (no entrant): the restart leaves no cones out.
-        r.run.as_mut().unwrap().1.entrant = None;
-        sim.cones[i].x.x += 1.0;
-        step(&mut r, &mut sim, true);
-        assert_eq!(r.run.as_ref().unwrap().1.phase, Phase::Idle);
-        assert_eq!(cones_out(&r, Place::Yard), None, "gone at once");
-        assert!(yard.clone().all(|k| !sim.cones_out[k]));
-        assert!(sim.cones[i].x == fresh.x, "and back on its spot");
-    }
-
-    /// Goal 13: the lot's training cones are out whatever the runs do, and only cones
-    /// that are out are stepped.
-    #[test]
-    fn lot_cones_are_always_out() {
-        let lot_out = |sim: &crate::sim::Sim| {
-            let n = sim.layout.lot_cones;
-            n > 0 && sim.cones_out.len() == sim.cones.len() && sim.cones_out[..n].iter().all(|o| *o)
-        };
-        let mut sim = crate::sim::Sim::new();
-        let mut r = runs();
-        assert!(lot_out(&sim), "at the start");
-        run_for(&mut r, &mut sim, 0.1);
-        assert!(r.run.is_none() && lot_out(&sim), "driving in the lot");
-        // A lot cone lifted falls; a yard cone (not out) lifted stays where it is put.
-        let (a, b) = (0, sim.cones.len() - 1);
-        for i in [a, b] {
-            sim.cones[i].x.y += 0.5;
-            sim.cones[i].asleep = false;
-        }
-        let (ya, yb) = (sim.cones[a].x.y, sim.cones[b].x.y);
-        run_for(&mut r, &mut sim, 0.2);
-        assert!(sim.cones[a].x.y < ya - 0.1, "the lot's cone fell");
-        assert_eq!(sim.cones[b].x.y, yb, "the yard's is not stepped");
-        // Through a yard run armed, restarted, left and faded out: the lot's stay out.
-        let (mut sim, mut r) = armed_in_the_yard();
-        assert!(lot_out(&sim), "armed");
-        step(&mut r, &mut sim, true);
-        assert!(lot_out(&sim), "restarted");
-        run_for(&mut r, &mut sim, 0.01);
-        sim.reset_to_start(0);
-        run_for(&mut r, &mut sim, courses::CONE_FADE_S + 0.1);
-        assert!(r.run.is_none());
-        assert_eq!(cones_out(&r, Place::Yard), None);
-        assert!(lot_out(&sim), "back in the lot");
-        // On a road and back: as at the start.
-        if sim.set_scene(crate::scene::SceneId::TusaCefalu).is_ok() {
-            sim.set_scene(crate::scene::SceneId::Lot).unwrap();
-        }
-        assert!(lot_out(&sim), "after a scene change");
-        let n = sim.layout.lot_cones;
-        assert!(sim.cones_out[n..].iter().all(|o| !*o));
-    }
-
-    /// Goal 11: the start marker shows while no run is under way, pulses with the car
-    /// stopped in the box, goes as the cones come, and is back after the finish.
-    #[test]
-    fn the_start_marker_goes_when_the_run_is_armed() {
-        let mut sim = crate::sim::Sim::new();
-        let mut r = runs();
-        run_for(&mut r, &mut sim, 0.01);
-        for p in [Place::Yard, Place::Circuit] {
-            assert_eq!(start_marker(&r, p), (1.0, false), "from the lot: {p:?}");
-        }
-        let (p, yaw) = crate::test_yard::TestYard::shared().start("yard").unwrap();
-        let (p2, yaw2) = crate::test_yard::TestYard::shared()
-            .start("yard-slalom")
-            .unwrap();
-        sim.teleport(0, p2, yaw2);
-        run_for(&mut r, &mut sim, 0.01);
-        assert_eq!(r.run.as_ref().unwrap().1.phase, Phase::Idle);
-        assert_eq!(start_marker(&r, Place::Yard), (1.0, false), "idle");
-        sim.teleport(0, p, yaw);
-        assert!(tick_until(&mut r, &mut sim, Phase::Ready));
-        assert_eq!(start_marker(&r, Place::Yard), (1.0, true), "ready: pulsing");
-        assert_eq!(start_marker(&r, Place::Circuit), (1.0, false));
-        assert!(arm(&mut r, None));
-        run_for(&mut r, &mut sim, 0.5 * courses::CONE_FADE_S);
-        let (level, pulse) = start_marker(&r, Place::Yard);
-        assert!((level - 0.5).abs() < 0.05 && !pulse, "going: {level}");
-        run_for(&mut r, &mut sim, 0.5 * courses::CONE_FADE_S + 0.01);
-        assert_eq!(r.run.as_ref().unwrap().1.phase, Phase::Armed);
-        assert_eq!(start_marker(&r, Place::Yard), (0.0, false), "armed");
-        assert_eq!(start_marker(&r, Place::Circuit), (1.0, false));
-        r.run.as_mut().unwrap().1.phase = Phase::Running;
-        assert_eq!(start_marker(&r, Place::Yard), (0.0, false), "running");
-        r.run.as_mut().unwrap().1.phase = Phase::Done;
-        assert_eq!(start_marker(&r, Place::Yard), (1.0, false), "finished");
     }
 
     fn best_row(total: f64, name: &str, date: &str) -> courses::Best {
@@ -2504,179 +1872,6 @@ mod tests {
         let k = r.courses.iter().position(|c| c.place == place).unwrap();
         r.run = Some((k, Run::new(&r.courses[k])));
         k
-    }
-
-    #[test]
-    fn the_readout_shows_the_total_and_counts() {
-        let mut r = runs();
-        run_in(&mut r, Place::Yard);
-        {
-            let run = &mut r.run.as_mut().unwrap().1;
-            run.phase = Phase::Running;
-            run.t0 = 0.0;
-            run.now = 60.0;
-            run.cones_hit = 2;
-        }
-        let ro = readout(&r, "city-car", None, false).unwrap();
-        assert_eq!(ro.place, "TEST YARD");
-        assert_eq!(ro.clock, "1:04.0", "driving time plus the cones");
-        assert_eq!(ro.counts, "cones 2");
-        assert_eq!((ro.lap, ro.gap), (None, None), "the yard has no laps");
-        assert!(ro.state.starts_with("next: "), "{}", ro.state);
-        assert_eq!((&ro.car_best, &ro.record), (&None, &None));
-        // Finished: the result's total.
-        {
-            let run = &mut r.run.as_mut().unwrap().1;
-            run.phase = Phase::Done;
-            run.result = Some((74.3, 33.0));
-        }
-        let ro = readout(&r, "city-car", None, false).unwrap();
-        assert_eq!(
-            (ro.clock.as_str(), ro.state.as_str()),
-            ("1:47.3", "finished")
-        );
-        // Armed: who drives, and what starts the clock.
-        let k = r.run.as_ref().unwrap().0;
-        let named = Entrant {
-            name: Some("Anna".into()),
-        };
-        r.run = Some((k, Run::armed(&r.courses[k], named.clone())));
-        let ro = readout(&r, "city-car", None, false).unwrap();
-        assert_eq!(ro.state, "Anna: go when ready");
-        assert_eq!(ro.clock, "0:00.0");
-        r.run = Some((k, Run::armed(&r.courses[k], Entrant { name: None })));
-        let ro = readout(&r, "city-car", None, false).unwrap();
-        assert_eq!(ro.state, "—: go when ready");
-        // Before the start: how to start, by what the player holds.
-        r.run = Some((k, Run::new(&r.courses[k])));
-        let state = |r: &Runs, key, touch| readout(r, "city-car", key, touch).unwrap().state;
-        assert_eq!(state(&r, None, false), "stop in the box to start");
-        assert_eq!(
-            state(&r, Some("Y"), false),
-            "stop in the box, Y / D-pad down to start"
-        );
-        assert_eq!(
-            state(&r, Some("Y"), true),
-            "stop in the box, then Start the run in the menu"
-        );
-        r.run.as_mut().unwrap().1.phase = Phase::Ready;
-        assert_eq!(state(&r, None, false), "press start");
-        assert_eq!(state(&r, Some("Y"), false), "Y / D-pad down to start");
-        assert_eq!(state(&r, None, true), "Start the run in the menu");
-        // The bests: this car's and the place's record (another car's here).
-        set_best(
-            &mut r,
-            Place::Yard,
-            "city-car",
-            best_row(107.3, "Anna", "2026-12-17"),
-        );
-        set_best(
-            &mut r,
-            Place::Yard,
-            "hatchback-4x4",
-            best_row(99.0, "Anna", "2026-12-12"),
-        );
-        let ro = readout(&r, "city-car", None, false).unwrap();
-        assert_eq!(
-            ro.car_best.as_deref(),
-            Some("car best  1:47.3 · Anna · city car · 17 Dec")
-        );
-        assert_eq!(
-            ro.record.as_deref(),
-            Some("record    1:39.0 · Anna · hatchback 4x4 · 12 Dec")
-        );
-        // The loop while armed: the line starts the clock.
-        let k = run_in(&mut r, Place::Circuit);
-        r.run = Some((k, Run::armed(&r.courses[k], named)));
-        let ro = readout(&r, "city-car", None, false).unwrap();
-        assert_eq!(ro.state, "Anna: cross the line to start");
-        assert_eq!(ro.lap, None, "no lap number before the line");
-    }
-
-    #[test]
-    fn a_yard_finish_queues_its_card() {
-        let mut r = runs();
-        r.courses = courses::courses(0);
-        let k = r
-            .courses
-            .iter()
-            .position(|c| c.place == Place::Yard)
-            .unwrap();
-        let anna = Entrant {
-            name: Some("Anna".into()),
-        };
-        r.run = Some((k, Run::armed(&r.courses[k], anna)));
-        let counts = Counts {
-            cones: 0,
-            missed: 3,
-            over: 1,
-            resets: 0,
-            road_resets: 0,
-        };
-        let changed = take_events(
-            &mut r,
-            vec![
-                Event::Started,
-                Event::Penalty(Penalty::Missed(3)),
-                Event::Penalty(Penalty::Over),
-                Event::Finished {
-                    time: 74.3,
-                    penalties: 33.0,
-                    skipped: 0,
-                    counts,
-                },
-            ],
-            "city-car",
-        );
-        assert!(changed, "a best to save");
-        assert_eq!(
-            &r.hud[..2],
-            &[
-                HudEvent::Penalty(Penalty::Missed(3)),
-                HudEvent::Penalty(Penalty::Over)
-            ]
-        );
-        assert_eq!(r.hud.len(), 3, "{:?}", r.hud);
-        let HudEvent::Finish(lines) = &r.hud[2] else {
-            panic!("{:?}", r.hud)
-        };
-        assert_eq!(lines[0].left, "TEST YARD — FINISHED");
-        // The verdict was read against the bests before the run (none: a first time and
-        // the record), the foot shows them after it.
-        let lefts: Vec<&str> = lines.iter().map(|l| l.left.as_str()).collect();
-        assert!(lefts.contains(&"FIRST TIME SET"), "{lefts:?}");
-        assert!(lefts.contains(&"NEW YARD RECORD!"), "{lefts:?}");
-        let foot = lines.iter().find(|l| l.left == "car best").unwrap();
-        assert!(
-            foot.right.starts_with("1:47.3 · Anna · city car"),
-            "{foot:?}"
-        );
-        let row = r.bests.get(Place::Yard, "city-car");
-        assert_eq!(
-            (row.total, row.name.as_deref()),
-            (Some(107.3), Some("Anna"))
-        );
-        assert!(r.session.is_none(), "no laps in the yard");
-        // A slower run after it: the verdict says how far off, nothing to save.
-        r.hud.clear();
-        let changed = take_events(
-            &mut r,
-            vec![Event::Finished {
-                time: 110.0,
-                penalties: 0.0,
-                skipped: 0,
-                counts: Counts::default(),
-            }],
-            "city-car",
-        );
-        assert!(!changed);
-        let HudEvent::Finish(lines) = &r.hud[0] else {
-            panic!("{:?}", r.hud)
-        };
-        assert!(
-            lines.iter().any(|l| l.left == "+2.7 s off the car best"),
-            "{lines:?}"
-        );
     }
 
     /// The loop's run armed under "Anna", another car holding the loop's record (50 s).
@@ -2919,29 +2114,5 @@ mod tests {
             "{:?}",
             r.hud
         );
-    }
-
-    /// Back to the start, or a new car, after the yard's finish: its card goes at once,
-    /// not after its 20 s over the car standing somewhere else.
-    #[test]
-    fn a_jump_clears_the_finish_card() {
-        let mut sim = crate::sim::Sim::new();
-        let mut r = runs();
-        let (p, yaw) = crate::test_yard::TestYard::shared().start("yard").unwrap();
-        sim.teleport(0, p, yaw);
-        sim.tick(&Default::default());
-        step(&mut r, &mut sim, false);
-        r.hud.push(HudEvent::Finish(Vec::new()));
-        sim.reset_to_start(0);
-        sim.tick(&Default::default());
-        step(&mut r, &mut sim, false);
-        assert_eq!(r.hud.last(), Some(&HudEvent::Clear), "{:?}", r.hud);
-        // A new car where it stands: the same.
-        r.hud.clear();
-        r.hud.push(HudEvent::Finish(Vec::new()));
-        sim.set_car(0, crate::cars::CarKind::CityCar);
-        sim.tick(&Default::default());
-        step(&mut r, &mut sim, false);
-        assert_eq!(r.hud.last(), Some(&HudEvent::Clear), "{:?}", r.hud);
     }
 }

@@ -19,7 +19,6 @@
 //! Adding a challenge: AGENTS.md, "Adding a challenge".
 
 use crate::courses::Course;
-use crate::training::Area;
 
 /// A place with a timed run: the key of its row in `TABLE`. Its `key()` is what the saved
 /// best times use; a new place goes at the end, in the enum, `ALL` and `TABLE` alike.
@@ -27,18 +26,12 @@ use crate::training::Area;
 pub enum Place {
     /// The Scrub Loop (`circuit`).
     Circuit,
-    /// The Test Yard (`test_yard`).
-    Yard,
     /// The coast road's timed run (`road_course`).
     Coast,
 }
 
 /// The table, in `Place::ALL`'s order.
-static TABLE: [&PlaceDef; Place::ALL.len()] = [
-    &crate::circuit::PLACE,
-    &crate::test_yard::PLACE,
-    &crate::road_course::PLACE,
-];
+static TABLE: [&PlaceDef; Place::ALL.len()] = [&crate::circuit::PLACE, &crate::road_course::PLACE];
 
 /// Everything the game knows about one timed place beyond its course.
 pub struct PlaceDef {
@@ -65,9 +58,9 @@ pub struct PlaceDef {
 /// (`course_run`), so two challenges on the same ground would leave the second one never
 /// run (a test keeps the places' bounds apart).
 pub struct Challenge {
-    /// Its ground (`LotTerrain`'s areas, in the table's order after the training area's;
-    /// where R asks for a safe spot, `course_run::in_a_place`; the spots' firm ground).
-    pub area: fn() -> &'static Area,
+    /// Its place's bounds (x0, x1, z0, z1): where R asks for a safe spot,
+    /// `course_run::in_a_place`.
+    pub bounds: [f64; 4],
     /// Its course, its cones' places in the lot's cone list from `cone_offset` on
     /// (`courses::courses`). Its cones are the course's (`Course::cones`): the lot puts
     /// them in its list after its own, in the table's order (`Layout::parking_lot`).
@@ -81,7 +74,7 @@ pub struct Challenge {
 }
 
 impl Place {
-    pub const ALL: [Place; 3] = [Place::Circuit, Place::Yard, Place::Coast];
+    pub const ALL: [Place; 2] = [Place::Circuit, Place::Coast];
 
     /// The place's descriptor.
     pub fn def(self) -> &'static PlaceDef {
@@ -126,7 +119,6 @@ mod tests {
     fn todays_keys_are_unchanged() {
         for (p, key, label) in [
             (Place::Circuit, "circuit", "SCRUB LOOP"),
-            (Place::Yard, "yard", "TEST YARD"),
             (Place::Coast, "coast", "LAMPARE - CEFALÙ"),
         ] {
             assert_eq!(p.key(), key);
@@ -172,7 +164,7 @@ mod tests {
     /// ground would never be run.
     #[test]
     fn no_two_challenges_share_ground() {
-        let b: Vec<(Place, [f64; 4])> = Place::lot().map(|(p, c)| (p, (c.area)().bounds)).collect();
+        let b: Vec<(Place, [f64; 4])> = Place::lot().map(|(p, c)| (p, c.bounds)).collect();
         for (i, (p, x)) in b.iter().enumerate() {
             for (q, y) in &b[i + 1..] {
                 let apart = x[1] <= y[0] || y[1] <= x[0] || x[3] <= y[2] || y[3] <= x[2];
@@ -192,7 +184,7 @@ mod tests {
         let mut at = lot.lot_cones;
         for ((p, c), course) in Place::lot().zip(&courses) {
             assert_eq!(course.place, p);
-            assert_eq!(course.bounds, (c.area)().bounds, "{p:?}");
+            assert_eq!(course.bounds, c.bounds, "{p:?}");
             assert_eq!(course.cone_offset, at, "{p:?}");
             assert_eq!(
                 &lot.cones[at..at + course.cones.len()],
@@ -227,13 +219,7 @@ mod tests {
                 h[0] > b[0] && h[0] < b[1] && h[1] > b[2] && h[1] < b[3],
                 "{p:?}: the home {h:?} outside the box {b:?}"
             );
-            let line = match &course.start {
-                Start::Line(l) => *l,
-                Start::Box(_) => {
-                    let s = &course.steps[0];
-                    s.entry.expect("a box start's first step has an entry line")
-                }
-            };
+            let Start::Line(line) = course.start;
             let sides: Vec<f64> = corners.iter().map(|&q| side_of(line, q)).collect();
             assert!(
                 sides.iter().all(|s| *s > -1e-9) || sides.iter().all(|s| *s < 1e-9),
@@ -255,13 +241,16 @@ mod tests {
         for (p, c) in Place::lot() {
             let starts = (c.starts)();
             assert_eq!(starts[0].0, p.key(), "{p:?}");
-            let area = (c.area)();
+            let b = c.bounds;
             for (n, q, _) in &starts {
                 assert!(
                     lot.starts.iter().any(|s| &s.0 == n && s.1 == *q),
                     "{p:?}: {n} not a start point of the lot"
                 );
-                assert!(area.holds(q[0], q[1]), "{p:?}: {n} at {q:?} off its ground");
+                assert!(
+                    q[0] >= b[0] && q[0] <= b[1] && q[1] >= b[2] && q[1] <= b[3],
+                    "{p:?}: {n} at {q:?} off its place"
+                );
             }
             let mut sim = crate::sim::Sim::new();
             assert!(sim.place(0, p.key()).is_ok(), "--at {}", p.key());

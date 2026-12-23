@@ -215,9 +215,8 @@ The world scene (a beta, offered only when a run asks for it with `--scene world
   its bricks) names, for each level-15 picture built from a brick that differs from the
   reference's, the narrowest margin of the brick's cut that gives the reference's picture; with `M7_DIAG_PIECES` (cell
   tokens), `why_far_pictures_differ` (`M7_DIAG_VARIANTS`: `M/GM` margins, `roads`,
-  `roads<`, `roads>`) shows what differs layer by layer and where, `why_walls_differ`
-  compares the walls and the ground set there, and `where_pieces_are` prints each cell's
-  middle for `--at`. These four live in `world_bricks_diag.rs`. Two more ignored tests
+  `roads<`, `roads>`) shows what differs layer by layer and where, and
+  `where_pieces_are` prints each cell's middle for `--at`. These three live in `world_bricks_diag.rs`. Two more ignored tests
   need the coast road with its heights
   (`tusa-cefalu.m7scene` and `.heights` in `$M7_SCENES`) and take some minutes:
   `cargo test --release -p m7-app -- --ignored bricks_read_back_and_draw_as_the_area
@@ -398,12 +397,10 @@ macOS may add when Finder opens the app, is ignored.
 | `--scene lot\|tusa-cefalu\|busa\|tusa-village\|cefalu-town` | start in the parking lot (default) or on a real road, or a region bake of one (needs the baked scene, see [real-roads.md](real-roads.md); `busa` is still in the making) |
 | `--watch-scene` | with a road `--scene`: read the scene again whenever its file changes (`m7-bake --region ... --watch` replaces it after each map edit); the world is rebuilt round the car, which stays where it is. Not in the browser (see [real-roads.md](real-roads.md#the-edit-loop)) |
 | `--at STATION\|TOWN` | on a road scene: start at that station of the route (m) or at a town on it (name prefix, e.g. `--at Finale`), right-hand lane, facing west; `--at NAME` also takes a scene's named start points (`Layout::starts`) |
-| `--at offroad\|PIECE` | in the lot: start in the off-road training area outside the west gate, or 4 m before one of its pieces, facing in (`asphalt`, `gravel`, `loam`, `wet-sand`, `dry-sand`, `clay`, `mud-pit`, `deep-mud`, `ramp-10` ... `ramp-50`, `sand-10` ... `sand-30`, `loam-10` ... `loam-30`, `camber-15`, `camber-25`, `twister`, `ruts`, `step-15`, `step-25`, `ditch`, `crest-20`, `crest-40`) |
 | `--at circuit\|circuit-STATION` | in the lot: start 15 m before the Scrub Loop's start line (outside the east gate), or a little before one of its stations, facing the way round (`ford`, `esses`, `bowl`, `whoops`, `hairpin`, `climb`, `hilltop`, `ruts`, `knoll`, `last`) |
-| `--at yard\|yard-CHALLENGE` | in the lot: start in the Test Yard's start box (outside the south gate), or just before one of its challenges (`slalom`, `wet-pad`, `drift-gate`, `gates`, `stop-box`, `turn`, `eight`, `hill-start`, `park`) |
 | `--at lampare` | on `tusa-cefalu`: in the coast road's timed run's start box on the restaurant's forecourt, its middle, facing the start line (`road_course::home`; also the scene's own start) |
-| `--driver NAME` | the driver's name for this run: the coast road's records go under it, and "Who's driving?" offers it (cut to the prompt's 12 characters) in the yard and on the loop. Not saved by itself; confirming the prompt saves the answer in `driver.json`, as the drawer's Records tab does |
-| `--road-roughness K` | scale the road surface roughness on a road scene (0 = glass smooth, 1 = as baked, the default) |
+| `--driver NAME` | the driver's name for this run: the coast road's records go under it, and "Who's driving?" offers it (cut to the prompt's 12 characters) on the loop. Not saved by itself; confirming the prompt saves the answer in `driver.json`, as the drawer's Records tab does |
+| `--road-roughness K` | does nothing on this branch: the one world's ground has no road roughness to scale (the option is still read, so scripts that pass it run) |
 | `--setup NAME` | load a setup at start (a saved one, or the built-in `road` or `drift`) |
 | `--drawer <tab>` | open the setup drawer on a tab (`tyres_front`, ..., `setups`, `controller`, `keyboard`, `records`) |
 | `--selftest` | headless physics, input and contact checks; prints `SELFTEST PASSED` |
@@ -418,13 +415,12 @@ macOS may add when Finder opens the app, is ignored.
 | `--screenshot out.png` | render, save a PNG and exit; with `--frames N`, `--autodrive`, `--autodrive-reverse` (the car selects reverse and backs straight up at about 1.5 m/s: pictures of the reverse view), `--camera chase\|cockpit\|orbit\|top\|high`, `--top-height M`, `--body solid\|translucent\|frame`, `--flex 1\|20\|100`, `--rewind S`, `--help-overlay`, `--orbit YAW,PITCH,DIST`, `--show-vehicle KIND[,COLOUR[,body]]`, `--eye EX,EY,EZ,TX,TY,TZ[,FOV]` (a camera fixed to the car: eye and target in the chassis frame, metres, X forward, Y up, Z right; vertical field of view in degrees) |
 | `--livery NAME\|N`, `--tyres slick\|road`, `--engine 1.6c\|1.6f` | the cup hatchback's livery (a palette colour by name, `sea-blue`, or number), tyres and engine, this run (tool runs: livery red, slicks, cup engine unless given) |
 | `--paint NAME`, `--no-shift-assist`, `--sunroof open\|closed` | the city car's paint (`pastel-blue`, `ivory`, `red`, ...), its gearbox by hand and its fabric roof, this run (tool runs such as `--screenshot`: red, assisted, closed unless given). With `--car saloon`, `--paint` is the saloon's instead: any palette colour by name (`mustard`, `bronze`, `dark-green`, ...; tool runs: mustard), every second one with a black vinyl roof. With `--car bus` it is the bus's: one of the six period colours (`pastel-blue`, `ivory`, `red`, `mint`, `yellow`, `sea-blue`; tool runs: sea blue) for the lower body. A colour the run's car does not have stops the run with that car's list |
-| `--results-demo WHICH` | with `--screenshot`: the run's results staged for a picture, without driving a run. `yard`, `yard-clean`, `yard-record`, `yard-no-time`: the Test Yard's finish card (with penalties and off the best, a clean new best, a new record, a challenge missed whole); `yard-running`: a yard run under way with two pop-ups; `loop`: the Scrub Loop's sixth lap just begun, with the fifth's lap card beside the readout, the lap list and the pop-up of the fifth's reset; `summary`: a visit's summary; `prompt`: "Who's driving?". Invented times, made into cards by the run's own code; nothing is saved. Start in the place (`--at yard-park`, `--at circuit`) |
 | `--shots FILE` | many screenshots in one run: one line per picture, `OUT AT CAMERA [YAW,PITCH,DIST]` or `OUT AT look EX,EY,EZ,TX,TY,TZ` (see [real-roads.md](real-roads.md#editing-the-map)) |
 | `--no-control` | accepted for old scripts; the control channel is closed anyway unless asked for |
 | `--version` / `-V`, `--help` / `-h` | |
 
 Environment: `M7_ARM_AT=S` (for pictures: from `S` seconds of sim time on, a run standing
-ready in its start box is started under no name, so its cones come out; without it a picture of the Test Yard shows no challenge cones, as in the game before a start), `M7_HOME` (user files), `M7_TRACE` (verbose `--replay` / `--selftest`
+ready in its start box is started under no name, so its cones come out; without it a picture shows no challenge cones, as in the game before a start), `M7_HOME` (user files), `M7_TRACE` (verbose `--replay` / `--selftest`
 output), `M7_AUTO_PICK=low|medium|high` (what `auto` quality picks for this machine, to
 see another machine's first choice; the governor still steps from there).
 
@@ -567,13 +563,6 @@ the 40 m constant-radius ramp, is made once and shared (`once` in
 `crates/m7-physics/tests/once`). Runs that are independent go side by side over the cores
 (`par_map` in `crates/m7-physics/tests/par`).
 
-The training area's report of every car through every piece (slow, about half a minute
-on many cores; what the guide's [training area](manual.md#the-training-area) section quotes):
-
-```sh
-cargo test --release -p m7-app -- --ignored course_table --nocapture
-```
-
 Every stretch of road where `low` draws more than its triangle limit, in both road scenes,
 with the worst view of each (about 15 s; what `low_quality_budget` and
 `low_quality_budget_busa` hold on the main roads, and the side streets they do not):
@@ -582,38 +571,9 @@ with the worst view of each (about 15 s; what `low_quality_budget` and
 M7_LOW_REPORT=FILE cargo test --release -p m7-app -- --ignored low_over_limit_report
 ```
 
-The Scrub Loop's measurements (what the guide's [Scrub Loop](manual.md#the-scrub-loop)
-section quotes) are part of the normal run; with `--nocapture` they print their figures.
-The loop is built once per test process (`Circuit::shared()`).
-
-```sh
-cargo test --release -p m7-app -- circuit::tests::the_lap_measures --nocapture
-    # the lap's length, steepest grade, tightest bend, nearest legs and each station's
-    # distance; M7_LAP_PROFILE=1 adds the lap's profile every 10 m
-cargo test --release -p m7-app -- loop_tests --nocapture
-    # a_fair_lap_for_every_car (each car's careful lap time),
-    # the_bowls_berm_gives_a_car_back (into the bowl at 10 and 12 m/s),
-    # the_trial_beside_the_carousel (who gets through the Trial, and its time against
-    # the carousel's); about two minutes on many cores
-cargo test --release -p m7-app -- course_tests --nocapture
-    # R along the lap and the Trial (r_along_the_lap_and_the_trial), from beyond a
-    # windrow (r_from_beyond_a_windrow_is_back_on_the_way), off the track with a run
-    # going, out of the bog (a_car_stuck_in_the_bog_gets_out_with_r); the handbrake on
-    # R's steepest spots (the_handbrake_holds_every_car_where_r_puts_it); the cuts
-    # across the land (cutting_across_the_land); the windrows
-    # (windrows_are_crossed_and_climbed, a_car_left_on_a_windrow_gets_off); the step
-    # cost (step_cost_on_the_courses, step_cost_stuck_in_the_mud)
-```
-
-To follow one car round the lap, `one_car_traced` (ignored) drives the row `M7_LAP_CAR`
-of `loop_tests::LAPS` (0 the 4x4 with the lever in, 1 lever out, 2 the roadster, 3 the
-city car, the default, 4 and 5 the cup hatchback on slicks and on road tyres, 6 the
-saloon, 7 the bus) at the careful pace, and `M7_LAP_TRACE=FROM,TO` prints it every
-quarter second between those distances along the lap [m]:
-
-```sh
-M7_LAP_CAR=6 M7_LAP_TRACE=900,1000 cargo test --release -p m7-app -- --ignored one_car_traced --nocapture
-```
+The Scrub Loop's course is measured in the normal run
+(`circuit::tests::the_lap_measures`; its ground, and the drives round it, are deleted in the
+one world trial). The loop is built once per test process (`Circuit::shared()`).
 
 The tyre and ground sounds and the marks (see the design notes, "The ground's sound and
 marks") have slow or file-writing checks of their own, all ignored by default. The
@@ -622,7 +582,8 @@ marks") have slow or file-writing checks of their own, all ignored by default. T
 
 ```sh
 M7_FEEL_WAV=DIR cargo test --release -p m7-app ground_wavs -- --ignored --test-threads=1 --nocapture
-    # a WAV per training strip (hatchback 4x4 on --autodrive) and its spectrum figures
+    # a WAV per ground material (the hatchback 4x4 by script, `test_ground::SoftDriver`)
+    # and its spectrum figures
 cargo test --release -p m7-app lot_drive_raw -- --ignored --test-threads=1
     # the lot drive's tyre sound is the same, sample for sample, as before the ground
     # voices, and its ground voices (the asphalt's rolling noise) as when they came
@@ -632,7 +593,7 @@ cargo test --release -p m7-app -- --ignored voice_costs feel_costs --test-thread
 ```
 
 The sound lab (`crates/m7-app/src/sound_lab.rs`, tests only) drives a car by script on a
-flat plane of one ground (the training strips' and the Scrub Loop's physics grounds) and
+flat plane of one ground (`test_ground::material`) and
 renders the game's three sources (engine, tyres, ground) as `feed` feeds them:
 
 ```sh
@@ -647,121 +608,7 @@ cargo test --release -p m7-app sound_diagnose -- --ignored --nocapture
     # half-second rows through a few clips: speed, slide, layers, levels, spectrum
 ```
 
-`--autodrive` started in the training area (`--at gravel`, `--at mud-pit`, ...) drives
-down the strip it starts on: up to 8 m/s, a weave on the throttle from 5 to 9 s, then hard
-braking. Elsewhere on the lot it does the lot's usual pull-away and power slide.
-
-What is drawn against what the wheels feel, along the whole Tusa - Cefalù route (about
-half a minute; needs the baked scene):
-
-```sh
-cargo test --release -p m7-app -- --ignored drawn_against_felt_survey --nocapture
-M7_SURVEY_OUT=cells.csv cargo test --release -p m7-app -- --ignored drawn_against_felt_survey --nocapture
-    # also a CSV of every 32 m cell holding a disagreement over 5 cm, by kind
-```
-
-It samples every chunk along the road on a 0.5 m raster and compares the top drawn
-surface a car could stand on (faces at most 60 degrees off level) with the top level the
-physics feels there. One row per kind of drawn surface: how many points agree within
-2 cm, and how many stand under or over the felt ground in bins (-50 cm, -10, -2, +2,
-+10, +50), with the worst of each and its place. Over means the car would sink into what
-is drawn, under that it would float over it. Read the rows with the kind in mind: the
-railway's two rows include the overhead line and the platforms where they are the top
-drawn surface (over by 0.5 m and more), and the 1 cm ramps of the rails' and sleepers'
-sides are steeper than the survey's 60 degrees, so a point on one counts as drawn under
-the felt ramp (4 to 15 cm). Beside the track, the platforms (within 90 m of a station
-building) are a row apart from the caps and the rest; off the track, the road ends'
-barriers apart from the minor roads; and in the scenery layer the railway's bridge decks
-and the viaducts the track runs on apart from the road viaducts and the arches' masonry.
-`crates/m7-scene/examples/lookup_bench.rs` times the
-physics' height lookup along every road with and without the railway's bed
-(`SceneTerrain::without_ground_set`) and prints the points where the two differ. On a
-busy machine its figures move by a few nanoseconds from run to run: compare runs taken
-one after the other, or count instructions (`/usr/bin/time -l` on macOS prints the
-instructions retired).
-
-### The earth's hash
-
-`the_earths_triangles_are_mains` (`crates/m7-scene/tests/ground.rs`) holds the earth
-behind walls in the ground set to the triangles main felt before the earth joined the
-set: their count, how many are walls' tops, and a hash of every triangle's part and
-coordinates' bits (`FILL_ON_MAIN`, tusa-cefalu of scene pack 3). The counts are checked on
-every platform; the hash only on a macOS arm64 build, where it was recorded: Linux's maths
-library differs in the last digits (GitHub's Linux runners gave the same counts and another
-hash), as with the roadster's trace, and elsewhere the test prints that the hash check is
-skipped (seen with `--nocapture`). On every platform the test also walks the earth again in the same run, as main
-did (`backfill::backfill` at roughness 1 per wall, then `Backfill::surface` and `top`), and
-holds the set's earth to it triangle for triangle: that shares the earth's builder with
-the set, so it checks what the set does with the earth (which walls, the order, the parts,
-the on-edge rule), not the builder itself. The counts and hash are checked on scene pack
-3 only (the test reads the file's own checksum, its last 8 bytes); on another bake only
-the walk is, since main's code of then cannot read a newer file. The ground and
-minor-road tests' other recorded figures are kept by bake in the same way (`PACK6` in
-`ground.rs`, `MINOR_BAKES` in `stream_tests.rs`): a bake with no row
-fails and names its checksum, and its figures are measured, their causes found, and
-recorded beside the others. The figure comes from
-main's own code, which this tree no longer has (main's index of the earth, and its
-`Backfill` without the roughness argument), so it cannot be recomputed here: the test's
-copy of that index (`OldFill`) and its walk read this tree's `Backfill`, and would only
-check this code against itself. After a rebake, recompute it in a checkout of main at d330a8c
-(before the earth joined the set) with this file as
-`crates/m7-scene/tests/zz_fill_hash.rs` (not committed there):
-
-```rust
-// The hash of every earth triangle main felt (main's walk over `t.backfill().walls`).
-use m7_scene::{Scene, SceneTerrain};
-#[test]
-fn fill_hash_on_main() {
-    let dir = std::path::PathBuf::from(std::env::var_os("M7_SCENES").unwrap());
-    let scene = Scene::from_bytes(&std::fs::read(dir.join("tusa-cefalu.m7scene")).unwrap()).unwrap();
-    let t = SceneTerrain::new(&scene);
-    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
-    let mut feed = |b: &[u8]| {
-        for &x in b {
-            h ^= x as u64;
-            h = h.wrapping_mul(0x0000_0100_0000_01b3);
-        }
-    };
-    let (mut n, mut tops) = (0usize, 0usize);
-    let flat = |p: &[[f64; 3]; 3]| {
-        let e1 = [p[1][0] - p[0][0], p[1][2] - p[0][2]];
-        let e2 = [p[2][0] - p[0][0], p[2][2] - p[0][2]];
-        (e1[0] * e2[1] - e2[0] * e1[1]).abs() < 1e-9
-    };
-    for (w, bf) in scene.walls.iter().zip(&t.backfill().walls) {
-        let Some(bf) = bf else { continue };
-        for i in 0..w.pts.len() - 1 {
-            let s = bf.surface(i).map(|p| (p, 0u8));
-            let top = bf.top(w, i).into_iter().flatten().map(|p| (p, 1u8));
-            for (p, tag) in s.chain(top) {
-                if flat(&p) {
-                    continue;
-                }
-                n += 1;
-                tops += tag as usize;
-                feed(&[tag]);
-                for q in p.iter().flatten() {
-                    feed(&q.to_bits().to_le_bytes());
-                }
-            }
-        }
-    }
-    println!("{n} triangles, {tops} of walls' tops, hash {h:016x}");
-}
-```
-
-```sh
-M7_SCENES=DIR cargo test --release -p m7-scene --test zz_fill_hash -- --nocapture
-```
-
-For busa, read `busa.m7scene` instead of `tusa-cefalu.m7scene` (pack 3 gives 851 771
-triangles, 386 616 of them walls' tops; the test holds only tusa-cefalu's figure).
-
-This works while d330a8c's code can still load the scene. A later scene format it cannot
-read ends it, and once this branch is merged no main has the old index any more. From
-then on the figure can only be carried forward by showing that the earth's builder
-(`Backfill` and the walk over its walls) has not changed, or re-derived from this stage's
-parent commit, as long as that commit can load the scene.
+`--autodrive` on the lot does the lot's usual pull-away and power slide.
 
 More examples in `crates/m7-physics/examples/` (`handling`, `oversteer`, `clumsy`,
 `hsearch`, ...) print handling metrics and search setup spaces.
@@ -771,10 +618,10 @@ More examples in `crates/m7-physics/examples/` (`handling`, `oversteer`, `clumsy
 Every place with a timed run is one entry of the table in
 `crates/m7-app/src/challenges.rs`: its `Place` (the key the best times are saved under)
 and its `PlaceDef`, written in the place's own module (`circuit::PLACE`,
-`test_yard::PLACE`, `road_course::PLACE`): its name, the words of its cards and readout,
+`road_course::PLACE`): its name, the words of its cards and readout,
 and, for a challenge on the lot's ground (one challenge per ground), its ground, its
-course, its `--at` points and its START board. What a run does (laps or one finish, a
-line or a box to start, the checks, the cones, where R and the restart key put the car)
+course, its `--at` points and its START board. What a run does (laps or one finish, the
+line it starts at, the gates, the cones, where R and the restart key put the car)
 is in the `courses::Course` the entry builds. `Place::lot()` walks the lot's
 challenges; the run, the HUD, the cards, the lot's cones and start markers read from
 there. How to add one, and the rules (start
@@ -882,8 +729,8 @@ on the way (`courses::ROAD_RESET_S`), and `resets` how many there were; a split'
 `time_s` likewise counts the resets before it. `time` is `time_s` as the game shows it,
 for reading; `time_s` is what is read back. Rows that cannot be read are skipped; a file that cannot be read is
 taken as empty (and replaced by the next record). The driver's name is in
-`driver.json` (`{"driver": "Player"}`) next to `graphics.json`, the same name the yard's
-and the loop's "Who's driving?" offers and saves.
+`driver.json` (`{"driver": "Player"}`) next to `graphics.json`, the same name the
+loop's "Who's driving?" offers and saves.
 
 ## Force-feedback traces
 

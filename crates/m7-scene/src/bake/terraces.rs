@@ -243,11 +243,11 @@ pub fn build(t: &SceneTerrain, dem: &Dem, ortho: &Ortho, bbox: [f64; 4], buildin
             };
             let foot: Vec<f64> = line.iter().map(|p| {
                 let d = down_at(*p);
-                t.ground_at(p[0] + 0.4 * d[0], p[1] + 0.4 * d[1]) - 0.2
+                t.top(p[0] + 0.4 * d[0], p[1] + 0.4 * d[1]) - 0.2
             }).collect();
             let top: Vec<f64> = line.iter().map(|p| {
                 let d = down_at(*p);
-                t.ground_at(p[0] - 2.2 * d[0], p[1] - 2.2 * d[1]) + 0.15
+                t.top(p[0] - 2.2 * d[0], p[1] - 2.2 * d[1]) + 0.15
             }).collect();
             if foot.iter().zip(&top).any(|(f, t)| !(t - f).is_finite()) {
                 continue;
@@ -298,7 +298,7 @@ fn groves(out: &mut Terraces, t: &SceneTerrain, dem: &Dem, ortho: &Ortho, ik: [u
     let vegetation = |p: P2| ortho.vegetation(p);
     let walls_poly: Vec<Vec<P2>> = out.walls.iter().map(|w| w.pts.clone()).collect();
     let bench_ok = |p: P2| {
-        t.ground_at(p[0], p[1]) > 3.0
+        t.top(p[0], p[1]) > 3.0
             && !near_building(p)
             && !street_near(p, 3.0)
             && !avoid(p)
@@ -377,7 +377,7 @@ fn groves(out: &mut Terraces, t: &SceneTerrain, dem: &Dem, ortho: &Ortho, ik: [u
                 continue;
             }
             let citrus = near_house(p);
-            let y = t.ground_at(p[0], p[1]);
+            let y = t.top(p[0], p[1]);
             let height = if citrus { 2.6 + 0.8 * hash(gx, gz, 3) } else { 3.2 + 1.4 * hash(gx, gz, 3) };
             out.trees.push(Tree { p: [p[0] as f32, y as f32, p[1] as f32], height: height as f32, kind: if citrus { 7 } else { 6 } });
             planted.push(p);
@@ -422,7 +422,7 @@ fn groves(out: &mut Terraces, t: &SceneTerrain, dem: &Dem, ortho: &Ortho, ik: [u
                     let citrus = near_house(p);
                     let hh = hash((p[0] * 10.0) as i64, (p[1] * 10.0) as i64, 3);
                     let height = if citrus { 2.6 + 0.8 * hh } else { 3.2 + 1.4 * hh };
-                    out.trees.push(Tree { p: [p[0] as f32, t.ground_at(p[0], p[1]) as f32, p[1] as f32], height: height as f32, kind: if citrus { 7 } else { 6 } });
+                    out.trees.push(Tree { p: [p[0] as f32, t.top(p[0], p[1]) as f32, p[1] as f32], height: height as f32, kind: if citrus { 7 } else { 6 } });
                     planted.push(p);
                     if mask[j] {
                         let e = &mut per_comp[label[j] as usize];

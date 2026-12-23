@@ -578,17 +578,17 @@ mod tests {
     fn it_points_to_the_nearest_starts_within_reach() {
         let spots = [
             spot(Place::Circuit, 70.0, 0.0),
-            spot(Place::Yard, 0.0, 60.0),
+            spot(Place::Coast, 0.0, 60.0),
             spot(Place::Coast, 130.0, 0.0),
         ];
         let t = targets(&spots, [0.0, 0.0], false);
         assert_eq!(
             t.iter().map(|t| t.place).collect::<Vec<_>>(),
-            [Place::Yard, Place::Circuit]
+            [Place::Coast, Place::Circuit]
         );
         assert!((t[0].dist - 60.0).abs() < 1e-9);
         assert!(targets(&spots, [0.0, 0.0], true).is_empty(), "during a run");
-        // At the yard's box: only the loop is pointed to; the coast road too far.
+        // At the near box: only the loop is pointed to; the coast road too far.
         let t = targets(&spots, [0.0, 55.0], false);
         assert_eq!(
             t.iter().map(|t| t.place).collect::<Vec<_>>(),
@@ -618,8 +618,8 @@ mod tests {
     #[test]
     fn its_words_give_the_name_and_the_distance() {
         assert_eq!(words(Place::Circuit, 337.0), "SCRUB LOOP 340 m");
-        assert_eq!(words(Place::Yard, 994.0), "TEST YARD 990 m");
-        assert_eq!(words(Place::Yard, 996.0), "TEST YARD 1.0 km");
+        assert_eq!(words(Place::Circuit, 994.0), "SCRUB LOOP 990 m");
+        assert_eq!(words(Place::Circuit, 996.0), "SCRUB LOOP 1.0 km");
         assert_eq!(words(Place::Coast, 1240.0), "LAMPARE - CEFALÙ 1.2 km");
     }
 
@@ -822,7 +822,7 @@ mod tests {
         for (_, e) in &maps {
             w.spawn(PictureOf(*e));
         }
-        let start = w.spawn(spot(Place::Yard, 100.0, 40.0)).id();
+        let start = w.spawn(spot(Place::Circuit, 100.0, 40.0)).id();
         let dots: bevy::ecs::system::SystemId = w.register_system(map_dots);
         let at = |w: &mut World| {
             w.run_system(dots).unwrap();
@@ -855,7 +855,7 @@ mod tests {
         assert_eq!(at(&mut w), [(0, [3000, -3000]), (1, [1000, -1000])]);
         // Another in its place (the lot rebuilt) while the picture stays: no gap.
         w.despawn(start);
-        let start = w.spawn(spot(Place::Yard, 160.0, 40.0)).id();
+        let start = w.spawn(spot(Place::Circuit, 160.0, 40.0)).id();
         w.run_system(dots).unwrap();
         let mut q = w.query::<(&MapDot, &UiTransform)>();
         let off = Val::Percent(200.0);

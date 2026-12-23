@@ -457,12 +457,12 @@ pub fn trees(t: &SceneTerrain, cg: &CoverGrid, near: &[P2], reach: f64, avoid: &
                 continue;
             }
             // The ground (not a bridge deck or the hill's top level); nothing under a deck.
-            let y = t.ground_at(x, z);
+            let y = t.top(x, z);
             if t.level_at(x, z).is_some_and(|l| l > y) {
                 continue;
             }
             let e = 1.5;
-            let slope = ((t.ground_at(x + e, z) - t.ground_at(x - e, z)).hypot(t.ground_at(x, z + e) - t.ground_at(x, z - e))) / (2.0 * e);
+            let slope = ((t.top(x + e, z) - t.top(x - e, z)).hypot(t.top(x, z + e) - t.top(x, z - e))) / (2.0 * e);
             if y < 1.0 || slope > 1.0 {
                 continue;
             }
@@ -652,7 +652,7 @@ const SIDE_BAND: [f64; 2] = [6.0, 30.0];
 /// the deck's underside [m].
 const VALLEY_DROP: f64 = 2.0;
 /// Underside of a deck below its top for these checks [m] (`terrain::DECK`).
-const DECK_DEPTH: f64 = crate::terrain::DECK;
+const DECK_DEPTH: f64 = 1.2;
 /// River beds stay monotone this far up and down the waterway from a crossing [m].
 const BED_REACH: f64 = 80.0;
 

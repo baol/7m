@@ -894,33 +894,10 @@ fn ground_at(sim: &crate::sim::Sim, p: Vec3) -> f32 {
 }
 
 /// Whether a camera at render-space point `p` would be inside (or within `pad` of) the
-/// ground or a wall / building of the scene.
+/// ground of the scene.
 fn blocked(sim: &crate::sim::Sim, p: Vec3, pad: f64) -> bool {
     let w = crate::origin::to_world(p);
-    if sim.terrain.height_near(w[0], w[2], w[1]) > w[1] - pad {
-        return true;
-    }
-    let l = &sim.layout;
-    let ids: &[u32] = match &l.grid {
-        Some(g) => g.query(w[0], w[2]),
-        None => &[],
-    };
-    ids.iter().any(|&i| match l.obstacles[i as usize] {
-        crate::layout::Obstacle {
-            shape: crate::layout::Shape::Segment { a, b, r, y },
-            kind: crate::layout::ObstacleKind::Wall,
-            ..
-        } => {
-            if w[1] < y[0] - pad || w[1] > y[1] + 0.25 + pad {
-                return false;
-            }
-            let (dx, dz) = (b[0] - a[0], b[1] - a[1]);
-            let l2 = (dx * dx + dz * dz).max(1e-12);
-            let u = (((w[0] - a[0]) * dx + (w[2] - a[1]) * dz) / l2).clamp(0.0, 1.0);
-            (w[0] - a[0] - u * dx).hypot(w[2] - a[1] - u * dz) < r + pad
-        }
-        _ => false,
-    })
+    sim.terrain.height_near(w[0], w[2], w[1]) > w[1] - pad
 }
 
 /// How far from `from` towards `to` a camera can go before it meets the ground or a wall

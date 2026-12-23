@@ -207,21 +207,12 @@ pub fn place_names(id: SceneId) -> Result<Vec<String>, String> {
     Ok(scene.places.into_iter().map(|p| p.name).collect())
 }
 
-/// Whether `scene` is drawn with the Cefalù town work's look. Four changes of the drawing
+/// Whether `scene` is drawn with the Cefalù town work's look. Changes of the drawing that
 /// came with the town and are held back from the scenes players have (scene pack 3:
 /// `tusa-cefalu`, `busa`); there everything is drawn as before them:
 /// - `low`: buildings and walls drawn to 200 m, not 350 m (`quality::Preset::range`);
 /// - `low`: junction and square paving on a 3 m grid away from retaining walls, not 1.5 m
 ///   everywhere (`junction_view::patch_surface`);
-/// - a bare-stone building 10 m or taller drawn as a monument, not as a house or a row of
-///   houses (`scenery_view::is_monument`);
-/// - a wall's foot lowered by the deepest ground along both its faces, not along its line
-///   alone (`scenery_view::wall_mesh`);
-///
-/// and two fixes of drawing faults that showed only with the town (on pack 3 they would
-/// move cuts and ground vertices where nothing was wrong):
-/// - a long block's cuts kept 1.05 m clear of its footprint's corners
-///   (`scenery_view::long_block`);
 /// - the ground inside a formation held under a rising strip's line
 ///   (`road_view::edge_pull`).
 ///
@@ -272,7 +263,6 @@ pub fn read(id: SceneId) -> Result<Arc<RoadScene>, String> {
     drop(bytes);
     let t1 = t0.elapsed().as_secs_f64();
     let terrain = Arc::new(SceneTerrain::new(&scene));
-    terrain.warm();
     eprintln!("scene {}: read {} in {:.2} s, physics surface built in {:.2} s", id.key(), path.display(), t1, t0.elapsed().as_secs_f64() - t1);
     Ok(Arc::new(RoadScene { scene, terrain, path: path.clone(), modified, file }))
 }
@@ -318,8 +308,7 @@ pub mod web_bytes {
         drop(bytes);
         let t1 = t0.elapsed().as_secs_f64();
         let terrain = Arc::new(SceneTerrain::new(&scene));
-        terrain.warm();
-        bevy::log::info!("scene {}: read in {:.2} s, physics surface built in {:.2} s", id.key(), t1, t0.elapsed().as_secs_f64() - t1);
+            bevy::log::info!("scene {}: read in {:.2} s, physics surface built in {:.2} s", id.key(), t1, t0.elapsed().as_secs_f64() - t1);
         Ok(Arc::new(RoadScene { scene, terrain, path, modified: None, file }))
     }
 }

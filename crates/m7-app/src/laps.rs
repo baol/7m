@@ -252,7 +252,6 @@ mod tests {
         l1.counts = Counts {
             cones: 1,
             missed: 0,
-            over: 0,
             resets: 0,
             road_resets: 0,
         }; // total 63.2
@@ -262,7 +261,6 @@ mod tests {
         l3.counts = Counts {
             cones: 0,
             missed: 1,
-            over: 0,
             resets: 0,
             road_resets: 0,
         };
@@ -277,7 +275,6 @@ mod tests {
             Counts {
                 cones: 1,
                 missed: 1,
-                over: 0,
                 resets: 0,
                 road_resets: 0,
             }

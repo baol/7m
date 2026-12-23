@@ -11,7 +11,7 @@ fn main() {
     while s <= s1 {
         let (p, _, lvl) = t.road_point(r, s, d);
         let des = t.design_y(r, s, d);
-        println!("s {s:6.1} p ({:7.1},{:7.1}) design {des:7.2} near {:7.2} top {:7.2} ground {:7.2} nat {:7.2} road_point {lvl:7.2}", p[0], p[1], t.height_near(p[0], p[1], des + 0.3), t.height(p[0], p[1]), t.ground_at(p[0], p[1]), t.natural(p[0], p[1]));
+        println!("s {s:6.1} p ({:7.1},{:7.1}) design {des:7.2} near {:7.2} top {:7.2} ground {:7.2} nat {:7.2} road_point {lvl:7.2}", p[0], p[1], t.height_near(p[0], p[1], des + 0.3), t.height(p[0], p[1]), t.top(p[0], p[1]), t.grid().sample(p[0], p[1]));
         s += 2.0;
     }
 }

@@ -8,13 +8,13 @@
 //! `cargo test --release -p m7-app impact_ -- --nocapture` to see the numbers.
 
 use crate::crash_tests::{crash, show, Barrier};
-use crate::layout::{Layout, Obstacle, ObstacleGrid, ObstacleKind, Shape, BARRIER_Y, RAIL_BEAM};
+use crate::layout::{Obstacle, ObstacleKind, Shape, BARRIER_Y};
 use crate::scene::SceneId;
 use crate::shaping::RawInput;
 use crate::sim::{Sim, DT};
+use crate::test_ground;
 use m7_physics::nalgebra::{UnitQuaternion, Vector3};
-use m7_physics::{Car, CarParams, Composite};
-use std::sync::Arc;
+use m7_physics::{Car, CarParams};
 
 const G: f64 = 9.80665;
 /// Allowed rise of the car's mechanical energy over its start value [J]: `Car::energy`
@@ -144,20 +144,18 @@ fn check(name: &str, r: &Run) {
     );
 }
 
-/// A sim on flat ground at y = 0 with these obstacles; the car in neutral.
-fn flat_sim(obstacles: Vec<Obstacle>) -> Sim {
+/// Guard rails' lines and rigid obstacles.
+type Course = (Vec<Vec<[f64; 3]>>, Vec<Obstacle>);
+
+/// A sim on flat ground at y = 0 with these guard rails (the one world's) and obstacles;
+/// the car in neutral.
+fn flat_sim((rails, obstacles): Course) -> Sim {
     let mut sim = Sim::new();
     let mut p = CarParams::roadster();
     p.start_gear = 0;
     sim.cars[0].car = Car::new(p);
-    sim.layout = Layout {
-        grid: Some(ObstacleGrid::build(&obstacles)),
-        obstacles,
-        ..Default::default()
-    };
-    sim.terrain = Arc::new(Composite::new(0.0, &[]));
+    test_ground::on_rails(&mut sim, &test_ground::rails(&rails), obstacles);
     sim.cars[0].car.set_terrain(sim.terrain.clone());
-    sim.cones.clear();
     sim.teleport(0, [0.0, 0.0], 0.0);
     sim.cars[0].stats = Default::default();
     sim
@@ -200,16 +198,9 @@ fn clear(sim: &Sim) -> bool {
     out.is_empty()
 }
 
-fn rail(a: [f64; 2], b: [f64; 2]) -> Obstacle {
-    Obstacle {
-        shape: Shape::Segment {
-            a,
-            b,
-            r: 0.12,
-            y: RAIL_BEAM,
-        },
-        kind: ObstacleKind::Rail,
-    }
+/// A guard rail's line from `a` to `b`, on the ground.
+fn rail(a: [f64; 2], b: [f64; 2]) -> Vec<[f64; 3]> {
+    test_ground::line(a, b, 1.0, 0.0)
 }
 
 fn concrete(a: [f64; 2], b: [f64; 2]) -> Obstacle {
@@ -304,6 +295,27 @@ fn impact_owner_rail_crash_tusa_cefalu() {
     };
     let r = run(&mut sim, 2.0, 1.0, |i| owner_inputs(i, 1.0));
     check("owner's hit, s 24436, recorded inputs", &r);
+    eprintln!(
+        "  most rail deflection {:.3} m",
+        sim.road
+            .as_ref()
+            .map_or(0.0, |r| test_ground::max_dent(&r.terrain))
+    );
+    // (trial: the dents written out, for `OW_DENTS` to show them in a picture)
+    if let (Ok(f), Some(r)) = (std::env::var("OW_DENTS_OUT"), sim.road.as_ref()) {
+        let w = r.terrain.world();
+        let lines: String = w
+            .rails
+            .iter()
+            .enumerate()
+            .flat_map(|(i, l)| {
+                (0..l.len())
+                    .filter(move |&k| l.dent(k) != 0.0)
+                    .map(move |k| format!("{i} {k} {}\n", l.dent(k)))
+            })
+            .collect();
+        std::fs::write(f, lines).unwrap();
+    }
     let (_, s, d) = sim.road_position(0).unwrap();
     eprintln!(
         "  first contact {:.2} s after the start; end at s {s:.1} d {d:+.2}, {:.1} km/h",
@@ -358,45 +370,49 @@ fn impact_owner_rail_crash_variants() {
 /// deg at 127 km/h): redirected, not rolled over the rail.
 #[test]
 fn impact_rail_20_to_30deg_100_to_160kmh() {
+    let mut bad = Vec::new();
     for kmh in [100.0, 130.0, 160.0] {
         for angle in [20.0, 25.0, 30.0] {
             let r = crash(Barrier::GuardRail, kmh, angle);
             let name = format!("rail {angle} deg {kmh} km/h");
             show(&name, &r);
-            assert_eq!(r.faults, 0, "{name}");
-            assert!(
+            let mut must = |ok: bool, what: String| {
+                if !ok {
+                    bad.push(format!("{name}: {what}"));
+                }
+            };
+            must(r.faults == 0, "physics fault".into());
+            must(
                 r.force_ratio <= 1.0 + 1e-9,
-                "{name}: force {:.3} of bound",
-                r.force_ratio
+                format!("force {:.3} of bound", r.force_ratio),
             );
-            assert!(
+            must(
                 r.energy_gain <= E_TOL,
-                "{name}: energy +{:.0} J",
-                r.energy_gain
+                format!("energy +{:.0} J", r.energy_gain),
             );
             // Rolls (up to 26 deg at 160 km/h, 25 deg) but does not roll over.
-            assert!(
+            must(
                 r.max_tilt_deg < 40.0,
-                "{name}: tilted {:.0} deg",
-                r.max_tilt_deg
+                format!("tilted {:.0} deg", r.max_tilt_deg),
             );
-            assert!(r.max_force_kn < 300.0, "{name}: {:.0} kN", r.max_force_kn);
-            assert!(r.exit_angle_deg > -5.0, "{name}: went through the rail");
+            must(r.max_force_kn < 300.0, format!("{:.0} kN", r.max_force_kn));
+            must(r.exit_angle_deg > -5.0, "went through the rail".into());
         }
     }
+    assert!(bad.is_empty(), "{} misses:\n{}", bad.len(), bad.join("\n"));
 }
 
 // ---- Dropped onto, rolled onto, wedged, rail end ---------------------------------------
 
 /// A rail along X at z = 0 and a concrete wall parallel to it 1.4 m away (narrower than
 /// the car's 1.6 m), a corner of two concrete barriers at 60 deg, a rail ending at x = 60.
-fn yard() -> Vec<Obstacle> {
-    vec![
-        rail([-60.0, 0.0], [60.0, 0.0]),
+fn yard() -> Course {
+    let concrete = vec![
         concrete([-60.0, 1.4 + 0.12 + 0.35], [0.0, 1.4 + 0.12 + 0.35]),
         concrete([100.0, -20.0], [130.0, -20.0]),
         concrete([100.0, -20.0], [100.0 + 30.0 * 0.5, -20.0 + 30.0 * 0.866]),
-    ]
+    ];
+    (vec![rail([-60.0, 0.0], [60.0, 0.0])], concrete)
 }
 
 fn yaw_q(yaw: f64) -> UnitQuaternion<f64> {
@@ -515,15 +531,18 @@ fn impact_dropped_rolled_wedged_and_rail_end() {
 
 /// The fuzz course: a guard rail, a concrete barrier, a tall wall, a corner of two
 /// concrete barriers at 60 deg and a short rail (its end), far enough apart.
-fn fuzz_obstacles() -> Vec<Obstacle> {
-    vec![
+fn fuzz_obstacles() -> Course {
+    let rails = vec![
         rail([-300.0, 0.0], [-100.0, 0.0]),
+        rail([500.0, 0.0], [560.0, 0.0]),
+    ];
+    let rigid = vec![
         concrete([-60.0, 0.0], [60.0, 0.0]),
         wall([100.0, 0.0], [300.0, 0.0]),
         concrete([400.0, 0.0], [430.0, 0.0]),
         concrete([400.0, 0.0], [415.0, 26.0]),
-        rail([500.0, 0.0], [560.0, 0.0]),
-    ]
+    ];
+    (rails, rigid)
 }
 
 /// Number of fuzz cases, and their random numbers (fixed seed).
@@ -578,7 +597,7 @@ fn fuzz_setup(sim: &mut Sim, k: usize, u: &[f64; 12]) -> String {
     let w = Vector3::new(u[11] - 0.5, u[10] - 0.5, u[2] - 0.5) * 6.0;
     sim.teleport(0, [0.0, -50.0], 0.0);
     sim.cars[0].contact_state = Default::default();
-    sim.rails = Default::default();
+    sim.layout.world.as_ref().unwrap().world().straighten();
     sim.cars[0].faults = 0;
     // Back off along the path until clear of everything.
     let mut origin = start;
@@ -957,7 +976,7 @@ fn impact_tumble_sweep() {
             }
         }
     }
-    let mut sim = flat_sim(Vec::new());
+    let mut sim = flat_sim(Course::default());
     for k in 0..100 {
         let name = spin_drop(&mut sim, k);
         let r = tumble_run(&mut sim, 2.0, none(0));

@@ -289,7 +289,7 @@ fn off_road(t: &SceneTerrain, r: &Row, half_track: f64) -> Option<bool> {
     };
     let off = |k: f64| {
         !matches!(
-            t.surface_near(r.x + k * n[0], r.z + k * n[1], y).0,
+            t.surface_at(r.x + k * n[0], r.z + k * n[1], y),
             Surface::Asphalt | Surface::Paint
         )
     };

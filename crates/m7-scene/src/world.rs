@@ -378,7 +378,7 @@ pub fn road_keys(scene: &Scene) -> Vec<u32> {
 
 /// Every road of a whole scene as one piece numbered by its own number (`road_keys`), as a
 /// brick's road pieces are: a scene kept in one file is drawn and felt by the numbers its
-/// bricks have (`SceneTerrain::piece`).
+/// bricks have (`SceneTerrain::road_piece`).
 pub fn whole_pieces(whole: &Scene) -> Vec<RoadPiece> {
     let form = |q: &crate::format::RoadSample| (q.hw[0] + q.verge.max(q.kerb[0])).max(q.hw[1] + q.verge.max(q.kerb[1]));
     whole
@@ -863,7 +863,7 @@ pub fn compare(whole: &SceneTerrain, tile_scene: &Scene, tile: &SceneTerrain, ce
         if h0.to_bits() != h1.to_bits() {
             what.push(format!("height {h0} / {h1}"));
         }
-        for y in [h0 + 0.3, whole.natural(x, z) + 0.3, h0 - 3.0, -1.0e4] {
+        for y in [h0 + 0.3, whole.grid().sample(x, z) + 0.3, h0 - 3.0, -1.0e4] {
             let (a, b) = (whole.height_near(x, z, y), tile.height_near(x, z, y));
             if a.to_bits() != b.to_bits() {
                 what.push(format!("height near {y:.2}: {a} / {b}"));
@@ -881,7 +881,7 @@ pub fn compare(whole: &SceneTerrain, tile_scene: &Scene, tile: &SceneTerrain, ce
             let (r, s) = map(h.road, h.seg);
             (r, s, h.t.to_bits(), h.s.to_bits(), h.d.to_bits(), h.beyond.to_bits())
         };
-        let mut ha: Vec<_> = whole.hits(x, z).iter().flatten().map(|h| key(h, &|r, s| (whole.piece(r).id as usize, s))).collect();
+        let mut ha: Vec<_> = whole.hits(x, z).iter().flatten().map(|h| key(h, &|r, s| (whole.road_piece(r).id as usize, s))).collect();
         let mut hb: Vec<_> = tile.hits(x, z).iter().flatten().map(|h| key(h, &|r, s| (pieces[r].id as usize, s + pieces[r].first as usize))).collect();
         ha.sort();
         hb.sort();

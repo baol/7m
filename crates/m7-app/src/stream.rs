@@ -12,15 +12,16 @@
 //! The far field (everything past the loaded chunks, out to the panorama's 32 km reach)
 //! is one mesh rebuilt on a worker when the set of loaded chunks changes: 64 m cells
 //! within ±5 km of the car, 256 m cells beyond, with the loaded chunks cut out exactly
-//! (all cells are aligned to the chunk grid; only inside `road_view::near_extent`, where
-//! a chunk's terrain covers its whole square), heights from the scene's terrain where it
+//! (all cells are aligned to the chunk grid, and a chunk's ground covers its whole
+//! square), heights from the scene's terrain where it
 //! has some (the lidar) and the baked panorama elsewhere, lowered for the earth's
 //! curvature (radius 6371 km / (1 - 0.13) for refraction) seen from the build centre.
 //!
 //! The seam is watertight by construction: a far cell next to a cut-out chunk takes, along
-//! that edge, exactly the chunk terrain's edge vertices (same positions, same height
-//! function `road_view::terrain_y`, same f32 rounding), fanned from the cell's centre, so
-//! there is no T-junction and no height step; a 20 m skirt hangs under the edge besides.
+//! that side, the points of the line between them (`m7_scene::one_world::Edge`), fanned
+//! from the cell's centre; the chunk's own ground has the same points there, to the bit,
+//! so there is no T-junction and no height step. The line is worked out on its own: the
+//! far field builds no chunk's ground.
 //! Far vertex colours use the near terrain's palette (`road_view::ground_colour` of the
 //! blended land cover), averaged over each vertex's footprint and interpolated across the
 //! cells (not one flat colour per cell). A newly built chunk is shown, and an unloaded
@@ -33,6 +34,7 @@ use crate::road_view::{self, CHUNK};
 use crate::scene::RoadScene;
 use crate::world::WorldEntity;
 use bevy::prelude::*;
+use m7_scene::one_world::key_of;
 use std::collections::{BTreeSet, HashMap};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex};
@@ -55,8 +57,6 @@ const INNER_CELL: f64 = 64.0;
 const OUTER: f64 = 32768.0;
 const OUTER_CELL: f64 = 256.0;
 const EARTH_R: f64 = 6_371_000.0 / (1.0 - 0.13);
-/// Skirt under the far field's edges along a cut-out [m].
-const SEAM_SKIRT: f32 = 20.0;
 
 pub type Key = (i32, i32);
 
@@ -390,18 +390,9 @@ impl Streamer {
     }
 
     /// Height a mark laid on the ground at (x, z), height `y` under the tyre, is drawn at:
-    /// off the road (on the 2 m lattice, `SceneTerrain::natural`) the drawn terrain there
-    /// where it lies lower (`road_view::drawn_surface`: coarse pieces are drawn up to their
-    /// bound under the lattice); else `y`.
-    pub(crate) fn mark_ground(&self, x: f64, z: f64, y: f64) -> f64 {
-        let (Some(road), Some(sh)) = (self.road.as_ref(), self.shared.as_ref()) else {
-            return y;
-        };
-        let t = road.terrain.as_ref();
-        if (y - t.natural(x, z)).abs() > 1e-3 {
-            return y;
-        }
-        y.min(road_view::drawn_surface(t, sh, x, z))
+    /// `y` (one world: the drawn ground is the felt one).
+    pub(crate) fn mark_ground(&self, _x: f64, _z: f64, y: f64) -> f64 {
+        y
     }
 
     fn new() -> Streamer {
@@ -1085,65 +1076,27 @@ pub(crate) fn far_base(y: f32) -> [f32; 4] {
     })
 }
 
-/// Push one upward-facing triangle with per-vertex colours.
+/// Push one upward-facing triangle with per-vertex colours (an upright one, a step's: a
+/// face each way).
 fn tri_up(b: &mut MeshBuilder, p: [Vec3; 3], c: [[f32; 4]; 3]) {
-    let mut n = (p[1] - p[0]).cross(p[2] - p[0]);
+    let n = (p[1] - p[0]).cross(p[2] - p[0]);
     if n.length_squared() < 1e-12 {
         return;
     }
-    let (mut p, mut c) = (p, c);
-    if n.y < 0.0 {
-        p.swap(1, 2);
-        c.swap(1, 2);
-        n = -n;
-    }
     let n = n.normalize();
-    for k in 0..3 {
-        b.pos.push(p[k].into());
-        b.nor.push(n.into());
-        b.col.push(c[k]);
-    }
-}
-
-/// Vertices of the chunk terrain's edge from (x0, z0) over `len` m along +x (`along_x`)
-/// or +z, as the chunk meshes build them: each 32 m piece on `side` of the edge (-1:
-/// lower x / z, +1: higher) at its own resolution, with the mesh's own arithmetic
-/// (piece corner + i * res). Both ends included, in increasing order.
-pub(crate) fn seam_points(
-    t: &m7_scene::SceneTerrain,
-    sh: &road_view::Shared,
-    x0: f64,
-    z0: f64,
-    len: f64,
-    along_x: bool,
-    side: i32,
-) -> Vec<[f64; 2]> {
-    let pc = road_view::PIECE;
-    let n = (len / pc).round() as i64;
-    let mut out = vec![[x0, z0]];
-    for j in 0..n {
-        let (ax, az) = if along_x {
-            (x0 + j as f64 * pc, if side < 0 { z0 - pc } else { z0 })
-        } else {
-            (if side < 0 { x0 - pc } else { x0 }, z0 + j as f64 * pc)
-        };
-        let res = road_view::piece_res(t, sh, ax, az);
-        let m = (pc / res) as usize;
-        for i in 1..=m {
-            out.push(if along_x {
-                [
-                    ax + i as f64 * res,
-                    if side < 0 { az + m as f64 * res } else { az },
-                ]
-            } else {
-                [
-                    if side < 0 { ax + m as f64 * res } else { ax },
-                    az + i as f64 * res,
-                ]
-            });
+    let mut face = |order: [usize; 3], n: Vec3| {
+        for k in order {
+            b.pos.push(p[k].into());
+            b.nor.push(n.into());
+            b.col.push(c[k]);
         }
+    };
+    if n.y > -1e-6 {
+        face([0, 1, 2], n);
     }
-    out
+    if n.y < 1e-6 {
+        face([0, 2, 1], -n);
+    }
 }
 
 /// The far-field mesh around `centre` (vertices relative to it) without the `holes`
@@ -1160,16 +1113,6 @@ pub fn far_mesh(
     (b.build(), tris)
 }
 
-/// Whether the far field cuts out the cell [x0, x0 + c] x [z0, z0 + c]: its chunk is
-/// loaded and the chunk's terrain covers the cell whole.
-pub fn far_hole(holes: &BTreeSet<Key>, ext: [f64; 4], x0: f64, z0: f64, c: f64) -> bool {
-    let k = (
-        (((x0 + 0.5 * c) / CHUNK).floor()) as i32,
-        (((z0 + 0.5 * c) / CHUNK).floor()) as i32,
-    );
-    holes.contains(&k) && x0 >= ext[0] && x0 + c <= ext[1] && z0 >= ext[2] && z0 + c <= ext[3]
-}
-
 /// World points as the far field's vertices, relative to its centre (a multiple of 256 m):
 /// f32 numbers from the scene's middle (`road_view::scene_origin`) less the centre's,
 /// exactly what a chunk's mesh does with its corner, so shared vertices land on the same
@@ -1183,7 +1126,7 @@ fn from_centre(road: &RoadScene, centre: [f64; 2]) -> impl Fn(f64, f64, f64) -> 
 /// The far-field triangles (see `far_mesh`).
 pub(crate) fn far_builder(
     road: &RoadScene,
-    sh: &road_view::Shared,
+    _sh: &road_view::Shared,
     centre: [f64; 2],
     holes: &BTreeSet<Key>,
 ) -> MeshBuilder {
@@ -1191,7 +1134,6 @@ pub(crate) fn far_builder(
     let g = t.grid();
     let pano = &road.scene.panorama;
     let cover = &road.scene.cover;
-    let ext = road_view::near_extent(g);
     let in_grid = |x: f64, z: f64| x >= g.x0 && x <= g.x_max() && z >= g.z0 && z <= g.z_max();
     let sea = t.sea_level();
     // Land is lowered for the earth's curvature but never below the (flat) sea plane.
@@ -1261,7 +1203,7 @@ pub(crate) fn far_builder(
                 let (cx, cz) = (x0 + i as f64 * cell, z0 + k as f64 * cell);
                 st[(k * n + i) as usize] = if inner(cx + 0.5 * cell, cz + 0.5 * cell) {
                     1
-                } else if far_hole(holes, ext, cx, cz, cell) {
+                } else if holes.contains(&key_of(cx + 0.5 * cell, cz + 0.5 * cell)) {
                     2
                 } else {
                     0
@@ -1275,20 +1217,36 @@ pub(crate) fn far_builder(
                 st[(k * n + i) as usize]
             }
         };
-        // Lattice heights; a node on a cut-out's border takes the chunk terrain's height.
+        // The line on side `e` of cell (i, k) (0: z = its least, 1: x = its greatest, 2: z =
+        // its greatest, 3: x = its least), from its start to its end round the cell: the
+        // edge of the chunk cut out there.
+        let seam = |i: i64, k: i64, e: usize| -> Vec<[f64; 3]> {
+            let (x, z) = (x0 + i as f64 * cell, z0 + k as f64 * cell);
+            let (along_z, line) = match e {
+                0 => (false, z),
+                1 => (true, x + cell),
+                2 => (false, z + cell),
+                _ => (true, x),
+            };
+            let from = if along_z { z } else { x };
+            let (a, b) = if e < 2 { (from, from + cell) } else { (from + cell, from) };
+            let mid = from + 0.5 * cell;
+            let key = if along_z { key_of(line, mid) } else { key_of(mid, line) };
+            let edge = t.edge(key, along_z).map_or(Vec::new(), |l| l.between(a, b));
+            edge.into_iter().map(|q| if along_z { [line, q[1], q[0]] } else { [q[0], q[1], line] }).collect()
+        };
+        // Lattice heights; a node on a cut-out's border takes the line's height there.
         let w = (n + 1) as usize;
         let hs: Vec<f64> = (0..=n)
             .flat_map(|k| (0..=n).map(move |i| (i, k)))
             .map(|(i, k)| {
                 let (x, z) = (x0 + i as f64 * cell, z0 + k as f64 * cell);
-                if [(i - 1, k - 1), (i, k - 1), (i - 1, k), (i, k)]
-                    .iter()
-                    .any(|&(a, c)| cs(a, c) == 2)
-                {
-                    road_view::drawn_y(t, sh, x, z)
-                } else {
-                    height(x, z)
-                }
+                // (the sides starting here of the cells round it, the first on a cut-out)
+                [((i, k), 0, (i, k - 1)), ((i - 1, k), 1, (i, k)), ((i - 1, k - 1), 2, (i - 1, k)), ((i, k - 1), 3, (i - 1, k - 1))]
+                    .into_iter()
+                    .find(|&(c, _, over)| cs(c.0, c.1) != 2 && cs(over.0, over.1) == 2)
+                    .and_then(|(c, e, _)| seam(c.0, c.1, e).first().map(|p| p[1]))
+                    .unwrap_or_else(|| height(x, z))
             })
             .collect();
         let hn = |i: i64, k: i64| hs[(k.clamp(0, n) as usize) * w + i.clamp(0, n) as usize];
@@ -1345,8 +1303,9 @@ pub(crate) fn far_builder(
                     tri_up(b, [pa, pb, pc], [ca, cb, cc]);
                     tri_up(b, [pa, pc, pd], [ca, cc, cd]);
                 } else {
-                    // Fan from the centre; edges along a cut-out carry the chunk terrain's
-                    // vertices.
+                    // Fan from the centre; the sides along a cut-out carry the line's points
+                    // (between the two nodes, whose height may be another side's where the
+                    // ground steps).
                     let slope_mid = (node_slope(i, k)
                         + node_slope(i + 1, k)
                         + node_slope(i + 1, k + 1)
@@ -1364,51 +1323,14 @@ pub(crate) fn far_builder(
                             tri_up(b, [mid, *p0, *p1], [cm, *c0, *c1]);
                             continue;
                         }
-                        // Edge 0: z = cz, cut-out below (side -1); 1: x = cx + cell, cut-out
-                        // beyond (+1); 2: z = cz + cell (+1); 3: x = cx (-1). The points come
-                        // in increasing x / z; edges 2 and 3 run the other way.
-                        let (pts, rev) = match e {
-                            0 => (seam_points(t, sh, cx, cz, cell, true, -1), false),
-                            1 => (seam_points(t, sh, cx + cell, cz, cell, false, 1), false),
-                            2 => (seam_points(t, sh, cx, cz + cell, cell, true, 1), true),
-                            _ => (seam_points(t, sh, cx, cz, cell, false, -1), true),
-                        };
-                        let last = pts.len() - 1;
                         let slope = (node_slope(i, k) + node_slope(i + 1, k + 1)) * 0.5;
-                        let mut q: Vec<(Vec3, [f32; 4])> = pts
-                            .iter()
-                            .enumerate()
-                            .map(|(j, p)| {
-                                if j == 0 || j == last {
-                                    // The lattice nodes (already at the terrain height).
-                                    if (j == 0) != rev {
-                                        (*p0, *c0)
-                                    } else {
-                                        (*p1, *c1)
-                                    }
-                                } else {
-                                    let y = road_view::drawn_y(t, sh, p[0], p[1]);
-                                    (v(p[0], y, p[1]), colour(p[0], p[1], y as f32, slope, 0.0))
-                                }
-                            })
-                            .collect();
-                        if rev {
-                            q.reverse();
-                        }
+                        let mut q = vec![(*p0, *c0)];
+                        q.extend(seam(i, k, e).iter().map(|p| {
+                            (v(p[0], p[1], p[2]), colour(p[0], p[2], p[1] as f32, slope, 0.0))
+                        }));
+                        q.push((*p1, *c1));
                         for s in q.windows(2) {
                             tri_up(b, [mid, s[0].0, s[1].0], [cm, s[0].1, s[1].1]);
-                        }
-                        // Skirt under the seam, facing the cut-out.
-                        let down = Vec3::Y * SEAM_SKIRT;
-                        for s in q.windows(2) {
-                            b.colour = road_view::shade(s[0].1, 0.85);
-                            b.quad(
-                                s[0].0,
-                                s[1].0,
-                                s[1].0 - down,
-                                s[0].0 - down,
-                                Some(mid + Vec3::Y * 50.0),
-                            );
                         }
                     }
                 }
@@ -1464,17 +1386,16 @@ fn far_ground(road: &RoadScene, x: f64, z: f64) -> f64 {
 }
 
 /// The motorway viaducts (`scenery::VIADUCT`) in the far field, where no loaded chunk draws
-/// them (the chunks draw the ones over the terrain grid near the car; the ones beyond the
-/// grid only ever show here): a plain deck in spans of about 40 m on tall slender piers
+/// them (the chunks draw the ones over the terrain grid near the car; the ones wholly
+/// beyond the grid, `structures_view::beyond_grid`, only ever show here): a plain deck in spans of about 40 m on tall slender piers
 /// down to the ground, lowered for the earth's curvature.
 
 fn far_viaducts(road: &RoadScene, b: &mut MeshBuilder, centre: [f64; 2], holes: &BTreeSet<Key>, v: &dyn Fn(f64, f64, f64) -> Vec3) {
-    let g = road.terrain.as_ref().grid();
-    let ext = road_view::near_extent(g);
     let low = road_view::low_geometry();
     let drop = |x: f64, z: f64| ((x - centre[0]).powi(2) + (z - centre[1]).powi(2)) / (2.0 * EARTH_R);
     for sc in road.scene.scenery.iter().filter(|sc| sc.kind == m7_scene::format::scenery::VIADUCT && sc.pts.len() >= 2) {
         let n = sc.pts.len();
+        let here_only = crate::structures_view::beyond_grid(&road.terrain, &sc.pts);
         // Piers at even spans along the deck (`structures_view::pier_span`: about 90 m for
         // the tall valley viaducts; the twin decks, the same length and as many spans, get
         // theirs side by side in pairs).
@@ -1503,7 +1424,7 @@ fn far_viaducts(road: &RoadScene, b: &mut MeshBuilder, centre: [f64; 2], holes: 
         for w in idx.windows(2) {
             let (p, q) = (sc.pts[w[0]], sc.pts[w[1]]);
             let m = [0.5 * (p[0] + q[0]), 0.5 * (p[2] + q[2])];
-            if far_hole(holes, ext, m[0] - 0.5, m[1] - 0.5, 1.0) && far_hole(holes, ext, p[0] - 0.5, p[2] - 0.5, 1.0) && far_hole(holes, ext, q[0] - 0.5, q[2] - 0.5, 1.0) {
+            if !here_only && [m, [p[0], p[2]], [q[0], q[2]]].iter().all(|c| holes.contains(&key_of(c[0], c[1]))) {
                 continue;
             }
             let (dx, dz) = (q[0] - p[0], q[2] - p[2]);
@@ -1650,3 +1571,7 @@ fn pyramid(b: &mut MeshBuilder, bd: &m7_scene::format::Building, centre: [f64; 2
 #[cfg(test)]
 #[path = "stream_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "seam_tests.rs"]
+mod seam_tests;

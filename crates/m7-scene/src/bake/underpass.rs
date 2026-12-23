@@ -325,7 +325,7 @@ pub fn headroom(scene: &Scene, t: &SceneTerrain, ri: usize, s0: f64, s1: f64, so
         let z = [q.hw[0] + q.kerb[0].max(SHOULDER), q.hw[1] + q.kerb[1].max(SHOULDER)];
         let mut d = -z[0];
         while d <= z[1] + 1e-9 {
-            let (p, _, _) = t.road_point(ri, s, d);
+            let p = t.road_xy(ri, s, d);
             let y = t.design_y(ri, s, d);
             for so in solids {
                 if so.hi > y + 0.05 && so.contains(p, 0.0) && so.lo - y < worst.0 {
@@ -387,7 +387,7 @@ pub fn rail_over_roads(scene: &mut Scene, walls: &mut Vec<Wall>, lines: &[Vec<Sa
         let half = sc.half;
         let before = {
             let t = SceneTerrain::new(scene);
-            let g = |p: P2| t.ground_at(p[0], p[1]);
+            let g = |p: P2| t.top(p[0], p[1]);
             let solids = railway::bridge_solids(&sc, &g);
             xs.iter().map(|x| headroom(scene, &t, x.road, x.s - 25.0, x.s + 25.0, &solids).0).collect::<Vec<f64>>()
         };
@@ -403,10 +403,10 @@ pub fn rail_over_roads(scene: &mut Scene, walls: &mut Vec<Wall>, lines: &[Vec<Sa
             let mut m = f64::NEG_INFINITY;
             let mut s = x.s - 25.0;
             while s <= x.s + 25.0 {
-                let (p, _, _) = t.road_point(x.road, s, 0.0);
+                let p = t.road_xy(x.road, s, 0.0);
                 if deck_at(p).0 <= half + 0.5 {
                     for d in [-6.0, -3.0, 0.0, 3.0, 6.0] {
-                        let (q, _, _) = t.road_point(x.road, s, d);
+                        let q = t.road_xy(x.road, s, d);
                         let (dd, y, _) = deck_at(q);
                         if dd <= half {
                             m = m.max(t.design_y(x.road, s, d) - y);
@@ -444,14 +444,14 @@ pub fn rail_over_roads(scene: &mut Scene, walls: &mut Vec<Wall>, lines: &[Vec<Sa
         // deck a parallelogram, nothing overhanging the fill beside the road).
         nsc.ends = Some(end_faces(&nsc.pts, &|p| {
             let x = xs.iter().min_by(|a, b| {
-                let da = line::dist(t.road_point(a.road, a.s, 0.0).0, p);
-                let db = line::dist(t.road_point(b.road, b.s, 0.0).0, p);
+                let da = line::dist(t.road_xy(a.road, a.s, 0.0), p);
+                let db = line::dist(t.road_xy(b.road, b.s, 0.0), p);
                 da.total_cmp(&db)
             })?;
             let (_, yaw, _) = t.road_point(x.road, x.s, 0.0);
             Some([yaw.cos(), -yaw.sin()])
         }));
-        let g = |p: P2| t.ground_at(p[0], p[1]);
+        let g = |p: P2| t.top(p[0], p[1]);
         let mut arch_room = f64::NAN;
         if nsc.kind == scenery::RAIL_ARCH {
             let solids = railway::bridge_solids(&nsc, &g);
@@ -507,7 +507,7 @@ pub fn rail_over_roads(scene: &mut Scene, walls: &mut Vec<Wall>, lines: &[Vec<Sa
         let wall_len: f64 = ab.walls.iter().map(|w| line::length(&w.pts)).sum();
         walls.extend(ab.walls);
         let t = SceneTerrain::new(scene);
-        let solids = railway::bridge_solids(&nsc, &|p| t.ground_at(p[0], p[1]));
+        let solids = railway::bridge_solids(&nsc, &|p| t.top(p[0], p[1]));
         let mut all = solids.clone();
         all.extend(walls.iter().filter(|w| w.pts.iter().any(|p| deck_at(*p).0 < 40.0)).flat_map(railway::wall_solids));
         for (x, b) in xs.iter().zip(&before) {

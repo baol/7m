@@ -60,7 +60,7 @@ fn lerp_z(a: P2, b: P2, x: f64) -> f64 {
 /// bulging over a straight line), never higher than the one above it. Returns the blocks,
 /// the even riser and tread and how many were raised.
 fn flight(t: &Hand, head: P2, foot: P2, n: usize, width: f64, top: f64) -> (Vec<Wall>, f64, f64, usize) {
-    let ground = |p: P2| t.ground_at(p[0], p[1]);
+    let ground = |p: P2| t.top(p[0], p[1]);
     let run = (head[0] - foot[0]).hypot(head[1] - foot[1]);
     let ax = [(foot[0] - head[0]) / run, (foot[1] - head[1]) / run];
     let side = [-ax[1], ax[0]];
@@ -85,7 +85,7 @@ fn flight(t: &Hand, head: P2, foot: P2, n: usize, width: f64, top: f64) -> (Vec<
 /// ground beyond to the terrace's level `level` (photo: plastered retaining walls), and a
 /// railing along it at that level. `out`: outward, away from the terrace.
 fn edge(t: &Hand, pts: &[P2], out: [f64; 2], level: &dyn Fn(P2) -> f64) -> Vec<Wall> {
-    let ground = |p: P2| t.ground_at(p[0], p[1]);
+    let ground = |p: P2| t.top(p[0], p[1]);
     let mut line = Vec::new();
     for w in pts.windows(2) {
         let l = (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]);
@@ -122,7 +122,7 @@ pub fn duomo_terrace(t: &Hand) -> (Vec<Wall>, Vec<Tree>, String) {
         n = [-n[0], -n[1]];
     }
     let at = |u: f64, d: f64| [EDGE_N[0] + u * e[0] + d * n[0], EDGE_N[1] + u * e[1] + d * n[1]];
-    let ground = |p: P2| t.ground_at(p[0], p[1]);
+    let ground = |p: P2| t.top(p[0], p[1]);
     // (the stair's head along the edge)
     let u_head = (HEAD[0] - EDGE_N[0]) * e[0] + (HEAD[1] - EDGE_N[1]) * e[1];
     let (u0, u1) = (u_head - 0.5 * STAIR_W, u_head + 0.5 * STAIR_W);
@@ -184,7 +184,7 @@ pub fn lungomare_trees(t: &Hand) -> (Vec<Tree>, String) {
         .map(|k| {
             let f = k as f64 / n as f64;
             let p = [a[0] + f * (b[0] - a[0]), a[1] + f * (b[1] - a[1])];
-            Tree { p: [p[0] as f32, t.ground_at(p[0], p[1]) as f32, p[1] as f32], height: PROMENADE_TREE_H as f32, kind: 0 }
+            Tree { p: [p[0] as f32, t.top(p[0], p[1]) as f32, p[1] as f32], height: PROMENADE_TREE_H as f32, kind: 0 }
         })
         .collect();
     let msg = format!("Lungomare, Cefalù: {} trees in a line {len:.0} m long between the walkways at its west end", trees.len());

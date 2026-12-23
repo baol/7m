@@ -19,7 +19,11 @@ use super::input::{Node, Ortho};
 use super::line;
 use super::line::P2;
 use crate::format::{flags, paint, Island, Paint, Patch, Wall};
-use crate::terrain::{shoulder, Hit, SceneTerrain, BLEND0, BLEND1, EMBANK_SLOPE, KERB_UP, LINE_W, VERGE_DROP, VERGE_EDGE, WALL_CUT};
+use crate::terrain::{shoulder, Hit, SceneTerrain, BLEND1, KERB_UP, LINE_W, VERGE_DROP, VERGE_EDGE};
+// (the old embankment's figures, which the patches are baked to meet)
+const BLEND0: f64 = 14.0;
+const EMBANK_SLOPE: f64 = 0.65;
+const WALL_CUT: f64 = 1.0;
 
 pub const CELL: f64 = 0.5;
 /// Corner fillet radius [m].
@@ -156,10 +160,10 @@ pub fn square_walls(t: &SceneTerrain, roads: &mut [crate::format::Road], squares
                         return None;
                     }
                     let f5 = at(e + 5.0);
-                    let floor = squares[qi].level(f5).min(t.natural(f5[0], f5[1]) + 0.5);
+                    let floor = squares[qi].level(f5).min(t.grid().sample(f5[0], f5[1]) + 0.5);
                     let step = ye - floor;
                     let (n0, n3) = (at(e - 2.0), at(e + 3.0));
-                    let fall = t.natural(n0[0], n0[1]) - t.natural(n3[0], n3[1]);
+                    let fall = t.grid().sample(n0[0], n0[1]) - t.grid().sample(n3[0], n3[1]);
                     (step >= LOT_STEP && fall >= LOT_STEEP * step).then_some((wp, floor, ye, qi))
                 })
                 .collect();
@@ -275,7 +279,7 @@ pub fn lot_walls(lot_walls: &[super::digitised::LotWall], frame: &crate::geo::Lo
             let floor = dem(at(i, -sg * 4.0)) + 1.0;
             (3..=(TERRACE_REACH / 0.25) as usize).map(|j| 0.25 * j as f64).find_map(|u| {
                 let q = at(i, sg * u);
-                let y = t.height_at(q[0], q[1]);
+                let y = t.top(q[0], q[1]);
                 (t.formation_gap(q[0], q[1]) < 0.0 && y > floor).then_some((u, y))
             })
         };
@@ -1578,7 +1582,7 @@ pub fn build(t: &SceneTerrain, ortho: &Ortho, nodes: &[Node], oneway: &[bool], b
             } else {
                 let base = e - VERGE_DROP * smoothstep(u / VERGE_EDGE);
                 let uu = (u - 1.0).max(0.0);
-                let nat = t.natural(p[0], p[1]);
+                let nat = t.grid().sample(p[0], p[1]);
                 let m = EMBANK_SLOPE * uu;
                 let emb = if m > 1e-9 { base + m * ((nat - base) / m).tanh() } else { base };
                 let g = emb + (nat - emb) * smoothstep((uu - BLEND0) / (BLEND1 - BLEND0));
@@ -1812,7 +1816,7 @@ fn stop_lines(t: &SceneTerrain, nodes: &[Node], oneway: &[bool], out: &mut Junct
         let mut s = h.s;
         let mut found = None;
         while (0.0..=s_end).contains(&s) && (s - h.s).abs() < 80.0 {
-            let q = t.road_point(r, s, 0.0).0;
+            let q = t.road_xy(r, s, 0.0);
             if on_other(t, r, q[0], q[1], 0.0) {
                 found = Some(s - dir * 0.6);
                 break;

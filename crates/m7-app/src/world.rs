@@ -6,10 +6,11 @@ use crate::camera::MainCamera;
 use crate::cones::{CONE_BASE, CONE_HEIGHT};
 use crate::layout::{GroundKind, Layout, ObstacleKind, Shape, LOT_HALF_X, LOT_HALF_Z};
 use crate::meshes::{ball, cylinder, MeshBuilder};
+use crate::scenery_view::{glyph, text_cols};
 use crate::views::{SceneLit, ViewId};
 use crate::SimRes;
 use crate::{
-    circuit, circuit_view, ground_look, test_yard, test_yard_view, training, training_view,
+    ground_look,
 };
 use bevy::light::CascadeShadowConfigBuilder;
 use bevy::prelude::*;
@@ -833,7 +834,7 @@ fn start_board_mesh() -> Mesh {
     );
     b.colour = [0.07, 0.07, 0.08, 1.0];
     for fwd in [-Vec3::Z, Vec3::Z] {
-        circuit_view::board_text(
+        board_text(
             &mut b,
             Vec3::new(0.0, mid, 0.0) + fwd * 0.01,
             fwd,
@@ -842,6 +843,42 @@ fn start_board_mesh() -> Mesh {
         );
     }
     b.build()
+}
+
+/// Lettering on an upright board facing `fwd` (the reader looks along −fwd), centred at
+/// `c`, pixels `px` m: one quad for each run of lit pixels along a glyph's row.
+pub fn board_text(b: &mut MeshBuilder, c: Vec3, fwd: Vec3, s: &str, px: f32) {
+    let right = Vec3::Y.cross(fwd).normalize();
+    let cols = text_cols(s) as f32;
+    let origin = c - right * (0.5 * cols * px) - Vec3::Y * (3.5 * px) + fwd * 0.03;
+    for (ci, ch) in s.chars().enumerate() {
+        let Some(g) = glyph(ch) else { continue };
+        for (row, bits) in g.iter().enumerate() {
+            let lit = |col: usize| col < 5 && bits & (0x10 >> col) != 0;
+            let mut col = 0;
+            while col < 5 {
+                if !lit(col) {
+                    col += 1;
+                    continue;
+                }
+                let start = col;
+                while lit(col) {
+                    col += 1;
+                }
+                let p = origin
+                    + right * ((ci * 6 + start) as f32 * px)
+                    + Vec3::Y * ((6 - row) as f32 * px);
+                let w = right * ((col - start) as f32 * px);
+                b.quad(
+                    p,
+                    p + w,
+                    p + w + Vec3::Y * px,
+                    p + Vec3::Y * px,
+                    Some(p - fwd),
+                );
+            }
+        }
+    }
 }
 
 const PAINT: [f32; 4] = [0.97, 0.97, 0.93, 1.0];
@@ -1278,39 +1315,10 @@ fn spawn_lot(
     });
     let (hx, hz) = (LOT_HALF_X as f32, LOT_HALF_Z as f32);
 
-    // Ground: grass around (not under the places outside the walls, which draw their
-    // own ground: the training area's holes and the circuit's dips go below it),
-    // asphalt inside.
+    // Ground: grass around, asphalt inside.
     let mut g = MeshBuilder::new();
     g.colour = GRASS_OUT;
-    let outer = [
-        -hx - 220.0,
-        circuit::BOUNDS[1] as f32 + 120.0,
-        -hz - 220.0,
-        test_yard::BOUNDS[3] as f32 + 120.0,
-    ];
-    let holes = place_rects();
-    let mut xs = vec![outer[0], outer[1]];
-    let mut zs = vec![outer[2], outer[3]];
-    for r in &holes {
-        xs.extend([r[0], r[1]]);
-        zs.extend([r[2], r[3]]);
-    }
-    for v in [&mut xs, &mut zs] {
-        v.sort_by(f32::total_cmp);
-        v.dedup();
-    }
-    for k in 0..zs.len() - 1 {
-        for i in 0..xs.len() - 1 {
-            let (xm, zm) = (0.5 * (xs[i] + xs[i + 1]), 0.5 * (zs[k] + zs[k + 1]));
-            if !holes
-                .iter()
-                .any(|r| xm > r[0] && xm < r[1] && zm > r[2] && zm < r[3])
-            {
-                ground_quad(&mut g, xs[i], zs[k], xs[i + 1], zs[k + 1], -0.02);
-            }
-        }
-    }
+    ground_quad(&mut g, -hx - 220.0, -hz - 220.0, hx + 220.0, hz + 220.0, -0.02);
     commands.spawn((
         WorldEntity,
         Mesh3d(meshes.add(g.build())),
@@ -1508,48 +1516,7 @@ fn spawn_lot(
             _ => Vec3::new(hx + off, 0.0, t * (hz + 30.0)),
         };
         let h = 5.0 + rnd() * 6.0;
-        // (None in the training area.)
-        if !near_area(pos) {
-            tree(&mut s, pos, h, k);
-        }
-    }
-    // Trees round the training area, outside it.
-    for k in 0..60 {
-        let t = rnd();
-        let off = 8.0 + rnd() * 25.0;
-        let (x0, x1) = (training::AREA_X[0] as f32, training::AREA_X[1] as f32);
-        let az = training::AREA_HALF_Z as f32;
-        let pos = match k % 3 {
-            0 => Vec3::new(x0 - off, 0.0, (2.0 * t - 1.0) * (az + 20.0)),
-            1 => Vec3::new(x0 + t * (x1 - x0 - 12.0), 0.0, -az - off),
-            _ => Vec3::new(x0 + t * (x1 - x0 - 12.0), 0.0, az + off),
-        };
-        let h = 5.0 + rnd() * 6.0;
-        if !near_area(pos) {
-            tree(&mut s, pos, h, k);
-        }
-    }
-    // Trees round the circuit and the yard, outside them (their own sequence, so the
-    // lot's and the training area's trees stay where they were).
-    let mut seed2: u32 = 4242;
-    let mut rnd2 = move || {
-        seed2 = seed2.wrapping_mul(1664525).wrapping_add(1013904223);
-        (seed2 >> 8) as f32 / (1u32 << 24) as f32
-    };
-    let [_, c, y] = place_rects();
-    for k in 0..90 {
-        let (t, off) = (rnd2(), 8.0 + rnd2() * 25.0);
-        let pos = match k % 5 {
-            0 => Vec3::new(c[1] + off, 0.0, c[2] + t * (c[3] - c[2])),
-            1 => Vec3::new(c[0] + t * (c[1] - c[0]), 0.0, c[2] - off),
-            2 => Vec3::new(c[0] + t * (c[1] - c[0]), 0.0, c[3] + off),
-            3 => Vec3::new(y[0] + t * (y[1] - y[0]), 0.0, y[3] + off),
-            _ => Vec3::new(y[0] - off, 0.0, y[2] + t * (y[3] - y[2])),
-        };
-        let h = 5.0 + rnd2() * 6.0;
-        if !near_area(pos) {
-            tree(&mut s, pos, h, k);
-        }
+        tree(&mut s, pos, h, k);
     }
     commands.spawn((
         WorldEntity,
@@ -1596,108 +1563,6 @@ fn spawn_lot(
         commands.spawn((WorldEntity, Mesh3d(meshes.add(mesh)), MeshMaterial3d(mat)));
     }
     info!("lot: parked cars on {verts} vertices");
-
-    // The places outside the gates: the training area (west), the circuit (east), the
-    // yard (south); their flat ground as indexed meshes of its own (no shadow).
-    let mut a = MeshBuilder::new();
-    let flat = training_view::build(&mut a, training::Area::shared(), coarse);
-    let n_area = a.pos.len() / 3;
-    // The Scrub Loop: its ground and what stands on it flat-shaded (the land shows its
-    // facets), a mesh of its own; the gate's floor with the flat grounds.
-    let n_before = a.pos.len() / 3;
-    let mut loop_mesh = MeshBuilder::new();
-    circuit_view::ground(&mut loop_mesh, circuit::Circuit::shared(), coarse);
-    let n_loop_ground = loop_mesh.pos.len() / 3;
-    let flat_c = circuit_view::build(&mut loop_mesh, circuit::Circuit::shared(), terrain, coarse);
-    let n_circuit = loop_mesh.pos.len() / 3;
-    debug_assert_eq!(a.pos.len() / 3, n_before);
-    let flat_y = test_yard_view::build(&mut a, test_yard::TestYard::shared(), terrain, coarse);
-    info!(
-        "places: training area {} triangles of flat ground, {} of pieces, stones and paint; \
-         circuit {} flat, {} the rest; yard {} flat, {} the rest",
-        flat.triangles(),
-        n_area,
-        flat_c.triangles(),
-        n_circuit,
-        flat_y.triangles(),
-        a.pos.len() / 3 - n_area
-    );
-    // The loop's ground casts shadows only where it is steep (a bank, a windrow, a berm);
-    // what stands on it always.
-    let steep = |t: usize| t >= n_loop_ground || loop_mesh.nor[3 * t][1] < 0.97;
-    let (casting, v0) = crate::meshes::indexed(&loop_mesh, (0..n_circuit).filter(|&t| steep(t)), None);
-    let (lying, v1) = crate::meshes::indexed(&loop_mesh, (0..n_circuit).filter(|&t| !steep(t)), None);
-    info!(
-        "circuit: {} triangles of ground, {} standing on it, on {} vertices",
-        n_loop_ground,
-        n_circuit - n_loop_ground,
-        v0 + v1
-    );
-    commands.spawn((
-        WorldEntity,
-        Mesh3d(meshes.add(casting)),
-        MeshMaterial3d(vcol.clone()),
-    ));
-    commands.spawn((
-        WorldEntity,
-        Mesh3d(meshes.add(lying)),
-        MeshMaterial3d(vcol.clone()),
-        bevy::light::NotShadowCaster,
-    ));
-    // Indexed, the ground's normals smoothed over creases under 35° (the pieces are cut
-    // into many triangles sharing their corners; flat-shaded, a bumpy piece showed every
-    // physics facet). Triangles lying flat within 15 cm of the land's level cast no
-    // shadow: they have nothing to shade but the ground they are.
-    let low_flat = |t: usize| {
-        let p = &a.pos[3 * t..3 * t + 3];
-        p.iter().all(|v| v[1].abs() < 0.15) && a.nor[3 * t][1] > 0.95
-    };
-    let n = a.pos.len() / 3;
-    let crease = Some(35f32.to_radians().cos());
-    let (casting, v0) = crate::meshes::indexed(&a, (0..n).filter(|&t| !low_flat(t)), crease);
-    let (lying, v1) = crate::meshes::indexed(&a, (0..n).filter(|&t| low_flat(t)), crease);
-    info!(
-        "places: {} triangles of pieces, stones and paint on {} vertices (3 a triangle \
-         unindexed), {} of them casting shadows",
-        n,
-        v0 + v1,
-        (0..n).filter(|&t| !low_flat(t)).count()
-    );
-    commands.spawn((
-        WorldEntity,
-        Mesh3d(meshes.add(casting)),
-        MeshMaterial3d(vcol.clone()),
-    ));
-    commands.spawn((
-        WorldEntity,
-        Mesh3d(meshes.add(lying)),
-        MeshMaterial3d(vcol.clone()),
-        bevy::light::NotShadowCaster,
-    ));
-    // The Test Yard's guide marks: faint tyre lines of the way round, blended over the
-    // asphalt (drawing only; on every preset).
-    let guide = test_yard_view::guide_marks(test_yard::TestYard::shared(), terrain);
-    info!("yard: guide marks {} triangles", guide.triangles());
-    commands.spawn((
-        WorldEntity,
-        Mesh3d(meshes.add(guide.build())),
-        MeshMaterial3d(materials.add(StandardMaterial {
-            base_color: Color::WHITE,
-            perceptual_roughness: 0.85,
-            alpha_mode: AlphaMode::Blend,
-            ..default()
-        })),
-        bevy::light::NotShadowCaster,
-    ));
-    let mut flat = flat;
-    flat.append(flat_c);
-    flat.append(flat_y);
-    commands.spawn((
-        WorldEntity,
-        Mesh3d(meshes.add(flat.build())),
-        MeshMaterial3d(vcol.clone()),
-        bevy::light::NotShadowCaster,
-    ));
 
     // Cones. (The lot's courses, built once here: the cones' places in the list and the
     // start markers' boxes.)
@@ -1892,33 +1757,6 @@ pub(crate) fn spawn_start_mark(
             Visibility::Hidden,
         ));
     }
-}
-
-/// The places outside the walls (x0, x1, z0, z1): the training area, the circuit, the
-/// yard.
-fn place_rects() -> [[f32; 4]; 3] {
-    let (az, c, y) = (
-        training::AREA_HALF_Z as f32,
-        circuit::BOUNDS,
-        test_yard::BOUNDS,
-    );
-    [
-        [
-            training::AREA_X[0] as f32,
-            training::AREA_X[1] as f32,
-            -az,
-            az,
-        ],
-        [c[0] as f32, c[1] as f32, c[2] as f32, c[3] as f32],
-        [y[0] as f32, y[1] as f32, y[2] as f32, y[3] as f32],
-    ]
-}
-
-/// Whether a tree at `p` would stand in a place outside the walls (or within 6 m of it).
-fn near_area(p: Vec3) -> bool {
-    place_rects()
-        .iter()
-        .any(|r| p.x > r[0] - 6.0 && p.x < r[1] + 6.0 && p.z > r[2] - 6.0 && p.z < r[3] + 6.0)
 }
 
 /// Sun with shadows (shared by every scene).
@@ -2369,44 +2207,6 @@ mod tests {
     }
     use bevy::ecs::system::SystemState;
 
-    /// The drawing's split of the cone list is the courses': each place's range starts at
-    /// its course's offset, a place with cones has its first cone on that course's first
-    /// spot, and the yard's last is the sim's last. (The Scrub Loop has none: its range
-    /// is empty and every challenge cone is the yard's.)
-    #[test]
-    fn the_cone_look_splits_the_list_as_the_courses_do() {
-        let sim = crate::sim::Sim::new();
-        let cs = crate::courses::courses(sim.layout.lot_cones);
-        let first = ConeLook::first(&cs);
-        assert_eq!(first[0], sim.layout.lot_cones, "the loop's after the lot's");
-        for (k, p) in [crate::courses::Place::Circuit, crate::courses::Place::Yard]
-            .into_iter()
-            .enumerate()
-        {
-            let c = cs.iter().find(|c| c.place == p).unwrap();
-            assert_eq!(first[k], c.cone_offset, "{p:?}");
-            if c.cones.is_empty() {
-                continue;
-            }
-            let at = sim.cones[first[k]].base_position();
-            assert!(
-                (at.x - c.cones[0][0]).abs() < 1e-6 && (at.z - c.cones[0][1]).abs() < 1e-6,
-                "{p:?}: {at:?} against {:?}",
-                c.cones[0]
-            );
-        }
-        let yard = cs
-            .iter()
-            .find(|c| c.place == crate::courses::Place::Yard)
-            .unwrap();
-        assert_eq!(first[1] + yard.cones.len(), sim.cones.len());
-        let circuit = cs
-            .iter()
-            .find(|c| c.place == crate::courses::Place::Circuit)
-            .unwrap();
-        assert!(circuit.cones.is_empty() && first[0] == first[1]);
-    }
-
     /// A challenge cone comes up from its own height under the ground to its spot, the
     /// last of its place later than the first, with a hop of a few centimetres at most.
     #[test]
@@ -2460,7 +2260,7 @@ mod tests {
     }
 
     /// Every triangle the lot's world spawns (ground, markings, walls, lamps, trees, the
-    /// training area, the circuit, the yard), each entity counted with its mesh: an upper
+    /// circuit), each entity counted with its mesh: an upper
     /// bound on what one view draws in the main pass (the bench counts what is drawn, in
     /// view, plus the shadow pass). Printed by group.
     #[test]

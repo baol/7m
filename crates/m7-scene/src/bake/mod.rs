@@ -1232,7 +1232,7 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
         let (decks, clear) = {
             let t = SceneTerrain::new(&scene);
             let on_street = |p: P2| t.hits(p[0], p[1]).iter().flatten().any(|h| t.is_street(h.road) && h.beyond == 0.0 && h.gap == u16::MAX && h.d.abs() <= h.lat.formation(h.d));
-            let street_y = |p: P2| on_street(p).then(|| t.height_at(p[0], p[1]));
+            let street_y = |p: P2| on_street(p).then(|| t.top(p[0], p[1]));
             structures::rail_bridges(&ways, &scene.grid, dsm, &on_street, &street_y)
         };
         // The embankments beyond the decks' ends: clean banks (before the walls that
@@ -1399,7 +1399,7 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
         for g in &scene.bridge_groups {
             let g: Vec<usize> = g.iter().map(|&k| k as usize).collect();
             let gd = structures::group_deck(&scene.roads, &scene.structures, &g);
-            walls.extend(structures::group_walls(&gd, &|p, y| t.level_height(p[0], p[1], y + 0.3)));
+            walls.extend(structures::group_walls(&gd, &|p, y| t.height_near_y(p[0], p[1], y + 0.3)));
         }
     }
     // The digitised walls between a square and the higher ground beside it (they replace
@@ -1506,7 +1506,7 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
             if on {
                 crossed.borrow_mut().push(p);
             }
-            on.then(|| t0.height_at(p[0], p[1]) - railway::RAIL_TOP)
+            on.then(|| t0.top(p[0], p[1]) - railway::RAIL_TOP)
         };
         let ref_idx = (!ref_rail.is_empty()).then(|| index::SegIndex::new(ref_rail.iter().map(|l| l.iter().map(|p| [p[0], p[2]]).collect()).collect(), 16.0));
         let level = |p: P2| {
@@ -1634,16 +1634,8 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
     // Everything below samples the final surface (the model's: without the railway's bed
     // that the game feels on top of it, `ground`, so that what is placed from here on
     // lands as before the bed was felt).
-    let t = SceneTerrain::new(&scene).without_ground_set();
-    let portal_walls = t.portal_walls();
-    let taper_walls = t.taper_walls();
-    report.push(format!(
-        "retaining walls carried on through short gaps and stepping down past wall ends: {} ({:.0} m)",
-        taper_walls.len(),
-        taper_walls.iter().map(|w| line::length(&w.pts)).sum::<f64>()
-    ));
-    // (now: the trees and props keep off them)
-    walls.extend(taper_walls);
+    let t = SceneTerrain::new(&scene);
+    let portal_walls: Vec<crate::format::Wall> = Vec::new();
     let (face_walls, rep) = steep::route_faces(&t, &walls.iter().chain(&portal_walls).chain(&rail_wings).cloned().collect::<Vec<_>>());
     report.extend(rep);
     walls.extend(face_walls);
@@ -1663,7 +1655,7 @@ pub fn bake_with_options(dir: &Path, spec: &Spec, o: &Options) -> Result<Baked, 
         let len = t.road_length(ri);
         let attached = [scene.roads[ri].samples[0].flags & flags::ATTACHED != 0, scene.roads[ri].samples[scene.roads[ri].samples.len() - 1].flags & flags::ATTACHED != 0];
         let skip = |s: f64, side: i32| {
-            let (p, _, _) = t.road_point(ri, s, side as f64 * 6.0);
+            let p = t.road_xy(ri, s, side as f64 * 6.0);
             gaps.iter().any(|g| s > g[0] - 1.0 && s < g[1] + 1.0)
                 || bars.iter().any(|b| (s - b).abs() < 30.0)
                 || (ri > 0 && ((attached[0] && s < 20.0) || (attached[1] && s > len - 20.0)))
@@ -2257,15 +2249,15 @@ fn digitised_walls(feats: &feature_file::Features, frame: &crate::geo::LocalFram
                 [p[0] + 0.3 * dx / l, p[1] + 0.3 * dz / l]
             })
             .collect();
-        let top: Vec<f64> = pts.iter().map(|p| t.height_at(p[0], p[1]) + PARAPET_H).collect();
-        let foot: Vec<f64> = pts.iter().map(|p| t.height_at(p[0], p[1]) - 0.3).collect();
+        let top: Vec<f64> = pts.iter().map(|p| t.top(p[0], p[1]) + PARAPET_H).collect();
+        let foot: Vec<f64> = pts.iter().map(|p| t.top(p[0], p[1]) - 0.3).collect();
         let len: f64 = pts.windows(2).map(|w| line::dist(w[0], w[1])).sum();
         rep.push(format!("square: {}: parapet {:.0} m along the beach edge", sq.name, len));
         walls.push(Wall { pts, foot, top, thick: PARAPET_T, kind: wall::PARAPET });
     }
     for j in &feats.jetties {
         let pts: Vec<P2> = j.utm.iter().map(|&u| frame.to_local(u)).collect();
-        let foot: Vec<f64> = pts.iter().map(|p| t.height_at(p[0], p[1]).min(0.0) - 1.5).collect();
+        let foot: Vec<f64> = pts.iter().map(|p| t.top(p[0], p[1]).min(0.0) - 1.5).collect();
         let len: f64 = pts.windows(2).map(|w| line::dist(w[0], w[1])).sum();
         rep.push(format!("jetty: {} ({len:.0} m, {} m wide, top {:.1}-{:.1} m)", j.name, j.width, j.top.iter().cloned().fold(f64::INFINITY, f64::min), j.top.iter().cloned().fold(0.0, f64::max)));
         walls.push(Wall { pts, foot, top: j.top.to_vec(), thick: j.width, kind: wall::PARAPET });

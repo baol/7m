@@ -5,6 +5,7 @@
 use crate::layout::{Layout, Obstacle, ObstacleKind, Shape};
 use crate::shaping::RawInput;
 use crate::sim::{Sim, DT};
+use crate::test_ground;
 use m7_physics::nalgebra::Vector3;
 use m7_physics::{Car, CarParams, Composite};
 use std::sync::Arc;
@@ -41,14 +42,23 @@ pub fn cfc(x: &[f64], class: f64, dt: f64) -> Vec<f64> {
     b
 }
 
-/// What kind of barrier the straight test obstacle is (heights as `Layout::road` makes
-/// them, on ground at y = 0).
+/// What kind of barrier the car is driven into, standing on ground at y = 0.
 #[derive(Clone, Copy, Debug)]
 pub enum Barrier {
-    /// W-beam guard rail (as `Layout::road` makes it from a scene rail: r 0.12 m).
+    /// W-beam guard rail: the one world's, from its line (`test_ground::rails`).
     GuardRail,
-    /// Concrete barrier (as `Layout::road` makes it from a scene barrier: r 0.35 m).
+    /// Concrete barrier: a rigid obstacle of the layout.
     Concrete,
+}
+
+impl Barrier {
+    /// Half its thickness [m] (the world's beam is 0.24 m deep).
+    fn half(self) -> f64 {
+        match self {
+            Barrier::GuardRail => 0.12,
+            Barrier::Concrete => 0.35,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -95,39 +105,39 @@ pub fn crash(barrier: Barrier, kmh: f64, angle_deg: f64) -> CrashResult {
     crash_on(barrier, kmh, angle_deg, 600.0)
 }
 
-/// `crash` against a barrier made of collinear pieces `piece` m long (as a baked scene's
-/// polylines are).
+/// `crash`, a guard rail's line having a point every `piece` m (as a baked scene's
+/// polylines have).
 pub fn crash_on(barrier: Barrier, kmh: f64, angle_deg: f64, piece: f64) -> CrashResult {
-    let (r, kind, y) = match barrier {
-        Barrier::GuardRail => (0.12, ObstacleKind::Rail, crate::layout::RAIL_BEAM),
-        Barrier::Concrete => (0.35, ObstacleKind::Barrier, crate::layout::BARRIER_Y),
-    };
-    let n_pieces = (600.0 / piece).round() as usize;
-    let x = |k: usize| -300.0 + 600.0 * k as f64 / n_pieces as f64;
-    let obstacles: Vec<Obstacle> = (0..n_pieces)
-        .map(|k| Obstacle {
-            shape: Shape::Segment {
-                a: [x(k), 0.0],
-                b: [x(k + 1), 0.0],
-                r,
-                y,
-            },
-            kind,
-        })
-        .collect();
-    let layout = Layout {
-        grid: Some(crate::layout::ObstacleGrid::build(&obstacles)),
-        obstacles,
-        ..Default::default()
-    };
     let mut sim = Sim::new();
     let mut p = CarParams::roadster();
     p.start_gear = 0;
     sim.cars[0].car = Car::new(p);
-    sim.layout = layout;
-    sim.terrain = Arc::new(Composite::new(0.0, &[]));
+    let (ends, r) = ([[-300.0, 0.0], [300.0, 0.0]], barrier.half());
+    let world = match barrier {
+        Barrier::GuardRail => {
+            let t = test_ground::rails(&[test_ground::line(ends[0], ends[1], piece, 0.0)]);
+            test_ground::on_rails(&mut sim, &t, vec![]);
+            Some(t)
+        }
+        Barrier::Concrete => {
+            sim.layout = Layout {
+                obstacles: vec![Obstacle {
+                    shape: Shape::Segment {
+                        a: ends[0],
+                        b: ends[1],
+                        r,
+                        y: crate::layout::BARRIER_Y,
+                    },
+                    kind: ObstacleKind::Barrier,
+                }],
+                ..Default::default()
+            };
+            sim.terrain = Arc::new(Composite::new(0.0, &[]));
+            sim.cones.clear();
+            None
+        }
+    };
     sim.cars[0].car.set_terrain(sim.terrain.clone());
-    sim.cones.clear();
     // Heading: yaw a about +Y sends chassis +X to (cos a, 0, -sin a); toward +z at angle.
     let a = angle_deg.to_radians();
     let yaw = -a;
@@ -241,7 +251,7 @@ pub fn crash_on(barrier: Barrier, kmh: f64, angle_deg: f64, piece: f64) -> Crash
     let vf = sim.cars[0].car.velocity();
     res.final_kmh = vf.x.hypot(vf.z) * 3.6;
     res.crush = sim.cars[0].contact_state.max_crush();
-    res.rail_deflection = crate::contact::max_rail_deflection(&sim.rails);
+    res.rail_deflection = world.map_or(0.0, |t| test_ground::max_dent(&t));
     res.mass = sim.cars[0].car.info().total_mass;
     res.faults = sim.cars[0].faults;
     res
@@ -390,6 +400,7 @@ fn crash_is_deterministic() {
 /// the worst case stays a survivable-crash pulse (not hundreds of g).
 #[test]
 fn crash_sweep_angles() {
+    let mut bad = Vec::new();
     let mut worst = (0.0f64, String::new());
     let barriers = [(Barrier::GuardRail, 87.0), (Barrier::Concrete, 94.0)];
     let angles = [10.0, 20.0, 30.0, 45.0, 60.0, 75.0, 90.0];
@@ -408,20 +419,17 @@ fn crash_sweep_angles() {
             if r.g_cfc60 > worst.0 {
                 worst = (r.g_cfc60, name.clone());
             }
-            assert!(
-                r.rebound_kmh < 0.3 * lateral(kmh, angle) + 3.0,
-                "{name}: rebound {:.1} km/h",
-                r.rebound_kmh
-            );
-            if let Barrier::GuardRail = barrier {
-                assert!(
-                    r.rail_deflection < 1.1,
-                    "{name}: rail {:.3} m",
-                    r.rail_deflection
-                );
+            if r.rebound_kmh >= 0.3 * lateral(kmh, angle) + 3.0 {
+                bad.push(format!("{name}: rebound {:.1} km/h", r.rebound_kmh));
+            }
+            if matches!(barrier, Barrier::GuardRail) && r.rail_deflection >= 1.1 {
+                bad.push(format!("{name}: rail {:.3} m", r.rail_deflection));
             }
         }
     }
     eprintln!("worst CFC60 {:.1} g: {}", worst.0, worst.1);
-    assert!(worst.0 < 80.0, "worst {:.1} g: {}", worst.0, worst.1);
+    if worst.0 >= 80.0 {
+        bad.push(format!("worst {:.1} g: {}", worst.0, worst.1));
+    }
+    assert!(bad.is_empty(), "{} misses:\n{}", bad.len(), bad.join("\n"));
 }

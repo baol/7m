@@ -1236,7 +1236,7 @@ fn drive_there(
 fn shot(
     mut globe: ResMut<Globe>,
     mut jump: ResMut<crate::globe_jump::Jump>,
-    mut sim: ResMut<crate::SimRes>,
+    sim: ResMut<crate::SimRes>,
     time: Res<Time<Real>>,
     offscreen: Option<Res<crate::camera::OffscreenTarget>>,
     mut image: Query<&mut ImageNode, With<GlobeRoot>>,
@@ -1272,7 +1272,7 @@ fn shot(
             // The game holds still, so nobody else asks the store for the car's ground.
             if let (Some(_), Some(w)) = (jump.landed, sim.0.world.clone()) {
                 let p = sim.0.cars[0].car.cg_position();
-                w.pump([p.x, p.z], &mut sim.0.layout);
+                w.pump([p.x, p.z]);
             }
             let drawn =
                 jump.landed.is_some() && (crate::world_view::settled() || still > DRAW_WAIT);

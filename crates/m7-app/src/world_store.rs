@@ -18,13 +18,7 @@
 //! ends when the network comes back; while one near the car is missing, `hold_note` says
 //! so for the screen.
 //!
-//! Contact: each tile read adds its obstacles (walls, buildings, rails, barriers, parked
-//! vehicles) to the scene's layout, once (the same wall is whole in several tiles: equal
-//! obstacles are added once). The list only grows while the scene is driven, so the
-//! obstacles keep their indexes (a bent rail is known by its index). *Flagged: a long drive
-//! keeps every obstacle it passed.*
-
-use crate::layout::{Layout, Obstacle, ObstacleGrid, Shape};
+use crate::layout::Layout;
 use m7_scene::meshfile::{Kind, MeshObject};
 use m7_scene::s2cell::Cell;
 use m7_scene::s2frame::S2Frame;
@@ -73,12 +67,9 @@ enum Job {
     Tile(Cell, u64),
 }
 
-/// A tile read, with its obstacles and their bits (made on the loader thread).
-type TileRead = (Arc<Tile>, Vec<(Vec<u64>, Obstacle)>);
-
 enum Done {
     Mid(Cell, Result<Arc<MeshObject>, String>),
-    Tile(Cell, Result<TileRead, String>),
+    Tile(Cell, Result<Arc<Tile>, String>),
 }
 
 /// What is known and asked for.
@@ -89,8 +80,6 @@ struct Index {
     tile_pending: HashSet<(u32, u32)>,
     /// Objects that could not be read: why, how many times, and when to ask again.
     failed: HashMap<(u8, u32, u32), Failed>,
-    /// Obstacles added so far (their bits), so a wall whole in several tiles is added once.
-    obstacles: HashSet<Vec<u64>>,
     /// Where the car was at the last look round.
     last: Option<[f64; 2]>,
 }
@@ -198,29 +187,6 @@ fn read_tile(read: &Reader, root: &Path, c: Cell, sum: u64) -> Result<Arc<Tile>,
     Ok(Arc::new(t))
 }
 
-/// An obstacle's bits (equal obstacles from two tiles are one).
-fn bits(o: &Obstacle) -> Vec<u64> {
-    let mut v = vec![o.kind as u64];
-    match o.shape {
-        Shape::Circle { c, r } => v.extend([0, c[0].to_bits(), c[1].to_bits(), r.to_bits()]),
-        Shape::Aabb { c, half } => v.extend([1, c[0].to_bits(), c[1].to_bits(), half[0].to_bits(), half[1].to_bits()]),
-        Shape::Segment { a, b, r, y } => v.extend([2, a[0].to_bits(), a[1].to_bits(), b[0].to_bits(), b[1].to_bits(), r.to_bits(), y[0].to_bits(), y[1].to_bits()]),
-    }
-    v
-}
-
-/// A tile's obstacles: its walls, buildings, rails and barriers (`Layout::road`) and its
-/// parked vehicles.
-fn tile_obstacles(t: &Tile) -> Vec<Obstacle> {
-    let mut v = Layout::road(&t.scene).obstacles;
-    for p in &t.scene.world.parked {
-        if let Some(&k) = crate::vehicles::VehicleKind::ALL.get(p.kind as usize) {
-            v.push(crate::vehicles::obstacle(k, p.c, p.yaw));
-        }
-    }
-    v
-}
-
 impl World {
     /// Open area `area` of the world in `folder` (a version folder; None: the first area
     /// of `m7_scene::bake::spec::WORLD` there, else the first by name), with the ground
@@ -292,10 +258,7 @@ impl World {
                 };
                 let d = match job {
                     Job::Mid(c, s) => Done::Mid(c, read_mid(&read, &root, c, s)),
-                    Job::Tile(c, s) => Done::Tile(c, read_tile(&read, &root, c, s).map(|t| {
-                        let o = tile_obstacles(&t).into_iter().map(|o| (bits(&o), o)).collect();
-                        (t, o)
-                    })),
+                    Job::Tile(c, s) => Done::Tile(c, read_tile(&read, &root, c, s)),
                 };
                 if dtx.send(d).is_err() {
                     return;
@@ -373,39 +336,17 @@ impl World {
         out
     }
 
-    /// The obstacles (with their bits) not yet in `layout`, added; the grid rebuilt.
-    /// Returns how many were added.
-    fn add_obstacles(&self, layout: &mut Layout, obstacles: Vec<(Vec<u64>, Obstacle)>) -> usize {
-        let mut idx = self.index.lock().unwrap();
-        let mut n = 0;
-        for (b, o) in obstacles {
-            if idx.obstacles.insert(b) {
-                layout.obstacles.push(o);
-                n += 1;
-            }
-        }
-        if n > 0 || layout.grid.is_none() {
-            layout.grid = Some(ObstacleGrid::build(&layout.obstacles));
-        }
-        n
-    }
-
-    /// The layout of the world at the start: its obstacles so far and its start.
+    /// The layout of the world at the start: its start.
     pub fn layout(&self) -> Layout {
-        self.index.lock().unwrap().obstacles.clear();
         let mut l = Layout::default();
-        let obstacles = self.terrain.loaded().into_iter().filter_map(|c| self.tile(c)).flat_map(|t| tile_obstacles(&t)).map(|o| (bits(&o), o)).collect();
-        self.add_obstacles(&mut l, obstacles);
         let s = self.directory.start;
         l.spawn = ([s[0], s[1]], s[2]);
         l
     }
 
     /// Every frame: take what the loaders finished, ask for what came into reach, let go of
-    /// what is far behind. Adds new tiles' obstacles to `layout`. Returns whether the tiles
-    /// in memory changed.
-    pub fn pump(&self, p: [f64; 2], layout: &mut Layout) -> bool {
-        let mut new_obstacles = Vec::new();
+    /// what is far behind. Returns whether the tiles in memory changed.
+    pub fn pump(&self, p: [f64; 2]) -> bool {
         let mut changed = false;
         // (a mid object read lists tiles not known before: they are asked for at once, or a
         // car standing still where no mid was in memory would wait for them for ever)
@@ -431,10 +372,9 @@ impl World {
                     Done::Tile(c, r) => {
                         idx.tile_pending.remove(&(c.i, c.j));
                         match r {
-                            Ok((t, o)) => {
+                            Ok(t) => {
                                 self.terrain.insert(t);
                                 idx.failed.remove(&(c.level, c.i, c.j));
-                                new_obstacles.extend(o);
                                 changed = true;
                             }
                             Err(e) => self.failed(&mut idx, c, e, now),
@@ -447,9 +387,7 @@ impl World {
             retry_due = idx.failed.values().any(|f| f.next <= now);
         }
         if changed {
-            let t0 = std::time::Instant::now();
-            let n = self.add_obstacles(layout, new_obstacles);
-            bevy::log::info!("world: {} tiles in memory; {n} obstacles added ({} in all) in {:.1} ms", self.terrain.loaded().len(), layout.obstacles.len(), t0.elapsed().as_secs_f64() * 1e3);
+            bevy::log::info!("world: {} tiles in memory", self.terrain.loaded().len());
         }
         // A look round every 25 m.
         let moved = {
@@ -757,12 +695,11 @@ mod tests {
         let w = World::open(&dir, None).unwrap();
         assert_eq!((w.face, w.fars.len()), (0, 2));
         assert!(w.terrain.has(tiles[0]) && !w.terrain.has(tiles[1]));
-        let mut layout = w.layout();
         // (the car stands at the far end; frames as the game gives them, at most 2 s)
         let p = there;
         let t0 = std::time::Instant::now();
         while !w.ready_near(p) && t0.elapsed().as_secs_f64() < 2.0 {
-            w.pump(p, &mut layout);
+            w.pump(p);
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
         let (ready, has) = (w.ready_near(p), w.terrain.has(tiles[1]));
@@ -798,11 +735,10 @@ mod tests {
             read_object(root, rel)
         });
         let w = World::open_with(&dir, None, reader, |_| 0.02).unwrap();
-        let mut layout = w.layout();
         let p = there;
         let (mut noted, t0) = (None, std::time::Instant::now());
         while !w.ready_near(p) && t0.elapsed().as_secs_f64() < 5.0 {
-            w.pump(p, &mut layout);
+            w.pump(p);
             noted = noted.or(w.hold_note(p, HOLD_REACH));
             std::thread::sleep(std::time::Duration::from_millis(2));
         }
@@ -1074,15 +1010,13 @@ mod tests {
             eprintln!("M7_WORLD or world-busa.m7scene not at hand: skipped");
             return;
         };
-        let mut layout = w.layout();
         let start = w.directory.start;
         let (mut checked, mut waited) = (0, 0);
-        let mut obstacles = layout.obstacles.len();
         let mut worst: f64 = 0.0;
         for k in 0..300 {
             let p = [start[0] + 20.0 * k as f64, start[1] - 12.0 * k as f64];
             let t = std::time::Instant::now();
-            w.pump(p, &mut layout);
+            w.pump(p);
             worst = worst.max(t.elapsed().as_secs_f64());
             // (time for the threads, as frames give it; at most 2 s a step)
             let t0 = std::time::Instant::now();
@@ -1090,7 +1024,7 @@ mod tests {
                 waited += 1;
                 std::thread::sleep(std::time::Duration::from_millis(5));
                 let t = std::time::Instant::now();
-                w.pump(p, &mut layout);
+                w.pump(p);
                 worst = worst.max(t.elapsed().as_secs_f64());
             }
             assert!(w.ready_near(p), "the ground at {p:?} not read in 2 s");
@@ -1105,11 +1039,8 @@ mod tests {
                 }
                 checked += 1;
             }
-            // (the obstacles only grow)
-            assert!(layout.obstacles.len() >= obstacles);
-            obstacles = layout.obstacles.len();
         }
-        eprintln!("{checked} points the same; {waited} waits of 5 ms; {} tiles in memory at the end, {obstacles} obstacles; slowest pump {:.1} ms", w.terrain.loaded().len(), worst * 1e3);
+        eprintln!("{checked} points the same; {waited} waits of 5 ms; {} tiles in memory at the end; slowest pump {:.1} ms", w.terrain.loaded().len(), worst * 1e3);
         assert!(checked > 600, "{checked}");
         // Far from where it was, the first tiles are let go.
         assert!(!w.terrain.has(w.frame.cell(start[0], start[1], TILE_LEVEL)));

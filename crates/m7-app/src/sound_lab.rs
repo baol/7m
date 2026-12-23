@@ -1,6 +1,6 @@
 //! The sound lab (tests only): what a player hears, measured. A car is driven by a script
-//! on one ground everywhere (a flat plane with the training strip's or the Scrub Loop's
-//! own physics ground, every wheel on that ground's sound), and the game's three audio
+//! on one ground everywhere (flat ground of one material, `test_ground`,
+//! every wheel on that ground's sound), and the game's three audio
 //! sources (engine, tyres, ground) are fed as `feed` feeds them and rendered at 44.1 kHz,
 //! each alone and mixed as the audio output sums them (the engine's mono on both
 //! channels). Each clip: 3 s steady at the asked speed, 2 s braking, 3 s cornering hard at
@@ -11,26 +11,9 @@
 use super::*;
 use crate::cars::CarKind;
 use crate::feel::Feel;
+use crate::test_ground::{material, Sounding, Split};
 use m7_physics::nalgebra::Vector3;
-use m7_physics::terrain::{Ground, Terrain};
-
-/// One physics ground everywhere, flat at 0.
-struct Uniform(Ground);
-
-impl Terrain for Uniform {
-    fn height(&self, _x: f64, _z: f64) -> f64 {
-        0.0
-    }
-    fn mu_scale(&self, _x: f64, _z: f64) -> f64 {
-        self.0.mu_scale
-    }
-    fn flat_region(&self, _x0: f64, _x1: f64, _z0: f64, _z1: f64) -> Option<f64> {
-        Some(0.0)
-    }
-    fn ground_near(&self, _x: f64, _z: f64, _y: f64) -> Ground {
-        self.0
-    }
-}
+use m7_physics::terrain::Ground;
 
 /// The game's sources, fed and rendered frame by frame.
 struct Lab {
@@ -172,7 +155,7 @@ impl Cruise {
 }
 
 /// A driver's foot on soft ground: the throttle eased while the driven wheels spin
-/// (any wheel's slip ratio over 0.25), given back slowly (as `input::autodrive_area` does).
+/// (any wheel's slip ratio over 0.25), given back slowly (as `test_ground::SoftDriver` does).
 struct Feather(f64);
 
 impl Feather {
@@ -224,7 +207,6 @@ fn clip(kind: CarKind, ground: Ground, feel: Feel, v: f64) -> Lab {
             lab.gd.next();
         }
     }
-    let flat: Arc<dyn Terrain> = Arc::new(Uniform(ground));
     let pedal = |throttle: f64, brake: f64, steer: f64| crate::shaping::RawInput {
         throttle,
         brake,
@@ -234,7 +216,7 @@ fn clip(kind: CarKind, ground: Ground, feel: Feel, v: f64) -> Lab {
         ..Default::default()
     };
     sim.teleport(0, [5000.0, 5000.0], 0.0);
-    sim.cars[0].car.set_terrain(flat.clone());
+    sim.cars[0].car.set_terrain(Arc::new(Split::flat(ground)));
     launch(&mut sim, v);
     lab.st = GroundState::default();
     let mut cruise = Cruise { v, i: 0.3 };
@@ -478,33 +460,18 @@ fn fft(re: &mut [f64], im: &mut [f64]) {
 
 /// The surfaces: name, physics ground (the game's own), sound.
 fn surfaces() -> Vec<(&'static str, Ground, Feel)> {
-    let sim = crate::sim::Sim::new();
-    let area = crate::training::Area::shared();
-    let x =
-        crate::training::WALL_X - 0.5 * (crate::training::STRIP_U[0] + crate::training::STRIP_U[1]);
-    let strip = |key: &str| {
-        let z = area.piece(key).unwrap().centre_z;
-        sim.terrain.ground_near(x, z, 10.0)
-    };
-    vec![
-        ("asphalt", strip("asphalt"), Feel::Rubber),
-        ("gravel", strip("gravel"), Feel::Gravel),
-        ("dry-sand", strip("dry-sand"), Feel::Sand),
-        ("grass", strip("loam"), Feel::Grass),
-        ("mud", strip("mud-pit"), Feel::Mud),
-        // (The Scrub Loop's land.)
-        (
-            "scrub",
-            crate::circuit::Circuit::shared()
-                .area
-                .field
-                .as_ref()
-                .unwrap()
-                .surfaces[usize::from(crate::circuit::S_LAND)]
-            .ground,
-            Feel::Earth,
-        ),
+    [
+        ("asphalt", "asphalt"),
+        ("gravel", "gravel"),
+        ("dry-sand", "dry-sand"),
+        ("grass", "loam"),
+        ("mud", "mud"),
     ]
+    .map(|(name, key)| {
+        let (ground, feel) = material(key);
+        (name, ground, feel)
+    })
+    .into()
 }
 
 #[test]
@@ -575,32 +542,6 @@ fn sound_lab() {
 }
 
 // ---- Tagged clips for listening ---------------------------------------------------------
-
-/// Two physics grounds: `west` where x < `x0`, `east` beyond.
-struct Split {
-    west: Ground,
-    east: Ground,
-    x0: f64,
-}
-
-impl Terrain for Split {
-    fn height(&self, _x: f64, _z: f64) -> f64 {
-        0.0
-    }
-    fn mu_scale(&self, x: f64, _z: f64) -> f64 {
-        self.ground_near(x, 0.0, 0.0).mu_scale
-    }
-    fn flat_region(&self, _x0: f64, _x1: f64, _z0: f64, _z1: f64) -> Option<f64> {
-        Some(0.0)
-    }
-    fn ground_near(&self, x: f64, _z: f64, _y: f64) -> Ground {
-        if x < self.x0 {
-            self.west
-        } else {
-            self.east
-        }
-    }
-}
 
 /// Resample interleaved stereo from 44.1 to 48 kHz (windowed sinc, 32 taps a side, a
 /// Blackman window; the output device's resampling, near enough).
@@ -717,7 +658,7 @@ fn tagged(
         Move::Steady(k) | Move::Corner(k) | Move::Brake(k) => k,
     };
     let v = kmh / 3.6;
-    sim.cars[0].car.set_terrain(Arc::new(Uniform(a.0)));
+    sim.cars[0].car.set_terrain(Arc::new(Split::flat(a.0)));
     crate::feel::FORCE.with(|c| c.set(Some((a.1, a.1, 0.0))));
     launch(&mut sim, v);
     // Which way the car runs along x, and where the change lies on its path.
@@ -731,6 +672,7 @@ fn tagged(
             west: west.0,
             east: east.0,
             x0,
+            grade: 0.0,
         }));
         crate::feel::FORCE.with(|c| c.set(Some((west.1, east.1, x0))));
     }
@@ -792,26 +734,19 @@ fn tagged(
     (lab, events)
 }
 
-/// The owner's spot: the training area's yard at (−113.2, −117.1), beside the dry-sand
-/// strip; the hatchback 4x4 (lever out) in first, idle for 1 s, creeping at about 4 km/h
-/// to 6 s, then up to 10 km/h, along the yard (north-south, staying on it). The real
-/// lot ground and sounds (no override).
+/// Creeping on a gravel yard: the hatchback 4x4 (lever out) in first, idle for 1 s,
+/// creeping at about 4 km/h to 6 s, then up to 10 km/h, on flat gravel.
 fn yard_spot() -> (Lab, Vec<(f64, String)>, String) {
     let mut sim = crate::sim::Sim::new();
     sim.set_car(0, CarKind::Hatchback4x4);
     let mut lab = Lab::new();
     warm(&mut lab, &sim);
     let p = [-113.2, -117.1];
-    // The yaw that heads along z (the yard runs north-south between the wall and the
-    // strips' starts).
+    let (gravel, feel) = material("gravel");
+    sim.cars[0].car.set_terrain(Arc::new(Split::flat(gravel)));
+    let _sounding = Sounding::on(feel, feel, 0.0);
+    // Along z.
     sim.teleport(0, p, std::f64::consts::FRAC_PI_2);
-    let fwd = sim.cars[0].car.chassis_pose().rotation * Vector3::x();
-    let yaw = if fwd.z.abs() > 0.9 {
-        std::f64::consts::FRAC_PI_2
-    } else {
-        0.0
-    };
-    sim.teleport(0, p, yaw);
     let hold = pedal(0.0, 1.0, 0.0);
     for _ in 0..500 {
         sim.tick(&hold);

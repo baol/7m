@@ -15,7 +15,7 @@
 //! triangles split along the cells' edges at the same points from both sides.
 
 use crate::meshes::MeshBuilder;
-use crate::road_view::{self, Call, GridPiece, Split, Tiles, CHUNK};
+use crate::road_view::{self, GridPiece, Split, Tiles, CHUNK};
 use crate::scene::RoadScene;
 use m7_scene::meshfile::{self, Kind, MeshObject, Part};
 use m7_scene::s2cell::Cell;
@@ -26,8 +26,7 @@ use std::sync::Arc;
 
 /// The chunks' S2 level (267 x 230 m at the Busa).
 pub const CHUNK_LEVEL: u8 = 15;
-/// Depth of the skirt under a cell's ground edge [m] (as the far field's today,
-/// `stream::SEAM_SKIRT`).
+/// Depth of the skirt under a cell's ground edge [m] (chosen).
 pub const SKIRT_DEPTH: f64 = 20.0;
 
 /// A vertex while clipping: x, y, z and the sRGB colour.
@@ -107,24 +106,18 @@ fn push_tri(b: &mut MeshBuilder, t: [V; 3], nor: [f32; 3]) {
 }
 
 /// What one square chunk gives a cell: its triangles by layer, its terrain pieces' grid
-/// triangles wholly inside it (`GridPiece`, each with only those) and its drawing calls
-/// (`Call`, with their layer).
+/// triangles wholly inside it (`GridPiece`, each with only those).
 #[derive(Default)]
 pub(crate) struct CellOut {
     layers: BTreeMap<u8, MeshBuilder>,
     grids: Vec<GridPiece>,
-    calls: Vec<(u8, Call)>,
 }
 
 impl CellOut {
-    /// Its triangles by layer, its calls by layer, its grids' triangles (a measurement's).
+    /// Its triangles by layer, its grids' triangles (a measurement's).
     #[cfg(test)]
-    pub(crate) fn sizes(&self) -> (BTreeMap<u8, usize>, BTreeMap<u8, usize>, usize) {
-        let mut calls = BTreeMap::new();
-        for (l, _) in &self.calls {
-            *calls.entry(*l).or_default() += 1;
-        }
-        (self.layers.iter().map(|(l, b)| (*l, b.pos.len() / 3)).collect(), calls, self.grids.iter().map(|g| g.tris.len()).sum())
+    pub(crate) fn sizes(&self) -> (BTreeMap<u8, usize>, usize) {
+        (self.layers.iter().map(|(l, b)| (*l, b.pos.len() / 3)).collect(), self.grids.iter().map(|g| g.tris.len()).sum())
     }
 
     /// Layer `l`'s triangles' corners (a measurement's).
@@ -141,7 +134,6 @@ impl CellOut {
             dst.col.extend(b.col);
         }
         self.grids.extend(o.grids);
-        self.calls.extend(o.calls);
     }
 }
 
@@ -189,15 +181,11 @@ pub(crate) fn chunk_pieces(road: &RoadScene, sh: &road_view::Shared, key: (i32, 
     let mut tiles = road_view::chunk_tiles(road, sh, key, Tiles::split([x0, x0 + CHUNK, z0, z0 + CHUNK], Split { frame: *f, face, level: CHUNK_LEVEL }));
     let ground = tiles.take_ground();
     let grids = tiles.take_grids();
-    let calls = tiles.take_calls();
     let mut out: Pieces = BTreeMap::new();
     for ((i, j, layer), b) in tiles.into_layers() {
         if !b.pos.is_empty() {
             out.entry((i as u32, j as u32)).or_default().layers.insert(layer, b);
         }
-    }
-    for ((i, j, layer), cs) in calls {
-        out.entry((i as u32, j as u32)).or_default().calls.extend(cs.into_iter().map(|c| (layer, c)));
     }
     let mut outlines: BTreeMap<(u32, u32), Outline> = BTreeMap::new();
     for (layer, b) in ground {
@@ -225,7 +213,7 @@ pub(crate) fn chunk_pieces(road: &RoadScene, sh: &road_view::Shared, key: (i32, 
             }
         }
         // (the skirts go whole with the piece's middle, as the terrain mesh anchors them)
-        let mid = f.cell(g.ax + 0.5 * road_view::PIECE, g.az + 0.5 * road_view::PIECE, CHUNK_LEVEL);
+        let mid = f.cell(g.ax + 0.5 * road_view::PIECE_32, g.az + 0.5 * road_view::PIECE_32, CHUNK_LEVEL);
         let mid = (mid.i, mid.j);
         if !g.skirts.is_empty() {
             by_cell.entry(mid).or_default();
@@ -290,15 +278,7 @@ fn object(f: &S2Frame, cell: Cell, kind: Kind, c: CellOut) -> MeshObject {
         .iter()
         .map(|g| meshfile::GridRec { ax: g.ax, az: g.az, res: g.res, n: g.n as u8, hs: g.hs.clone(), tris: g.tris.iter().map(|&(i, col)| (i as u16, meshfile::quantise_colour(col))).collect(), skirts: g.skirts.iter().map(|&(e, d)| (e as u16, d)).collect() })
         .collect();
-    let calls = c
-        .calls
-        .iter()
-        .map(|(layer, call)| {
-            let (kind, words) = call.to_words();
-            meshfile::CallRec { group: crate::stream::layer_group(*layer), kind, words }
-        })
-        .collect();
-    MeshObject { cell, kind, reference, parts, grids, calls, kids: Vec::new() }
+    MeshObject { cell, kind, reference, parts, grids, calls: Vec::new(), kids: Vec::new() }
 }
 
 /// A builder's triangles (world) added to the part of draw group `group` (positions
@@ -329,9 +309,9 @@ fn add_part(parts: &mut Vec<Part>, group: u8, b: &MeshBuilder, reference: [f64; 
 /// (returned: how many).
 pub fn expand(o: &mut MeshObject, origin: [f64; 2]) -> usize {
     let low = o.kind == Kind::ChunkLow;
-    let mut unknown = 0;
     let grids = std::mem::take(&mut o.grids);
-    let calls = std::mem::take(&mut o.calls);
+    // (no drawing call kinds are left: a stored one is not drawn)
+    let unknown = std::mem::take(&mut o.calls).len();
     // (drawn from the origin its object was built from, `build_origin`: the same bits)
     crate::meshes::with_origin(origin, || road_view::with_low(low, || {
         if !grids.is_empty() {
@@ -344,16 +324,6 @@ pub fn expand(o: &mut MeshObject, origin: [f64; 2]) -> usize {
                 gp.draw_skirts(&mut b);
             }
             add_part(&mut o.parts, 0, &b, o.reference);
-        }
-        let mut by_group: BTreeMap<u8, MeshBuilder> = BTreeMap::new();
-        for c in &calls {
-            match Call::from_words(c.kind, &c.words) {
-                Some(call) => call.draw(by_group.entry(c.group).or_insert_with(MeshBuilder::new)),
-                None => unknown += 1,
-            }
-        }
-        for (g, b) in by_group {
-            add_part(&mut o.parts, g, &b, o.reference);
         }
     }));
     unknown
@@ -848,20 +818,10 @@ pub fn run(file: &str, out: &str) -> Result<(), String> {
     tiles.sort();
     tiles.dedup();
     let sum = m7_scene::world::file_checksum(&bytes);
-    // (the parked vehicles, placed as the game places them in a road scene, for the tiles'
-    // contact: their look is in the chunks, `parking::draw`)
-    let parked = crate::parking::for_road(&road);
     let mut trep = Report::default();
     for &c in &tiles {
         let mut tile = m7_scene::world::cut(whole, c, &area_name, sum);
         m7_scene::world::keyed_pieces(&mut tile, &keys);
-        let bb = f.bbox(c);
-        let m = m7_scene::world::MARGIN;
-        tile.world.parked = parked
-            .iter()
-            .filter(|p| p.c[0] >= bb[0] - m && p.c[0] <= bb[1] + m && p.c[1] >= bb[2] - m && p.c[1] <= bb[3] + m)
-            .map(|p| m7_scene::format::ParkedRec { kind: crate::vehicles::VehicleKind::ALL.iter().position(|k| *k == p.kind).unwrap_or(0) as u8, c: p.c, yaw: p.yaw })
-            .collect();
         tile.world.kids = c.children(CHUNK_LEVEL - c.level).flat_map(|k| [low.sums.get(&(k.i, k.j)).copied().unwrap_or(0), full.sums.get(&(k.i, k.j)).copied().unwrap_or(0)]).collect();
         let file = tile.to_bytes();
         let object = m7_scene::world::object_bytes(&file);
@@ -871,7 +831,7 @@ pub fn run(file: &str, out: &str) -> Result<(), String> {
     }
     trep.sizes.sort();
     trep.seconds = t1.elapsed().as_secs_f64();
-    println!("{} ({} parked vehicles)", trep.line("felt tiles"), parked.len());
+    println!("{}", trep.line("felt tiles"));
     // Mid objects: round the area's fine ground, and every parent of a tile.
     let g = road.terrain.grid();
     let gb = [g.x0 - MID_REACH, g.x_max() + MID_REACH, g.z0 - MID_REACH, g.z_max() + MID_REACH];
@@ -1208,9 +1168,7 @@ mod tests {
                 let mut split = road_view::chunk_tiles(road, &sh, k, Tiles::split([x0, x0 + CHUNK, z0, z0 + CHUNK], Split { frame: *f, face: *face, level: CHUNK_LEVEL }));
                 let mut ground = split.take_ground();
                 let grids = split.take_grids();
-                let calls = split.take_calls();
                 records.0 += grids.iter().map(|g| g.tris.len()).sum::<usize>();
-                records.1 += calls.values().map(|v| v.len()).sum::<usize>();
                 // (the records drawn: grid triangles into the ground, calls into their layer)
                 let mut gb = MeshBuilder::new();
                 for g in &grids {
@@ -1221,14 +1179,8 @@ mod tests {
                 g0.pos.extend(gb.pos);
                 g0.nor.extend(gb.nor);
                 g0.col.extend(gb.col);
-                let mut drawn: BTreeMap<u8, MeshBuilder> = BTreeMap::new();
-                for ((_, _, layer), cs) in &calls {
-                    for c in cs {
-                        c.draw(drawn.entry(*layer).or_insert_with(MeshBuilder::new));
-                    }
-                }
                 let mut got: Vec<_> = split.into_layers().flat_map(|((_, _, l), b)| (0..b.pos.len()).map(move |v| (l, key(b.pos[v], b.col[v]))).collect::<Vec<_>>()).collect();
-                got.extend(ground.iter().chain(drawn.iter()).flat_map(|(&l, b)| (0..b.pos.len()).map(move |v| (l, key(b.pos[v], b.col[v])))));
+                got.extend(ground.iter().flat_map(|(&l, b)| (0..b.pos.len()).map(move |v| (l, key(b.pos[v], b.col[v])))));
                 want.sort();
                 got.sort();
                 assert_eq!(want.len(), got.len(), "chunk {k:?}");
@@ -1310,9 +1262,6 @@ mod tests {
                     let mut raw = CellOut { layers: co.layers.iter().map(|(l, b)| (*l, copy(b))).collect(), ..Default::default() };
                     for g in &co.grids {
                         g.draw(raw.layers.entry(0).or_insert_with(MeshBuilder::new));
-                    }
-                    for (l, c) in &co.calls {
-                        c.draw(raw.layers.entry(*l).or_insert_with(MeshBuilder::new));
                     }
                     let want = object(f, cell, kind, raw);
                     let o = object(f, cell, kind, co);

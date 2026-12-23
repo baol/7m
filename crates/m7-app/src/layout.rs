@@ -36,117 +36,12 @@ pub enum Shape {
 /// Height range of an obstacle that stands at every height.
 pub const UNBOUNDED: [f64; 2] = [f64::NEG_INFINITY, f64::INFINITY];
 
-/// Height range of a W-beam guard rail's beam above the rail's base (its road-side
-/// ground) [m]: 0.31 m deep, top at about 0.8 m (as drawn). The posts below stand
-/// behind the beam on their blockouts and are not a contact of their own.
-pub const RAIL_BEAM: [f64; 2] = [0.45, 0.80];
+#[cfg(test)]
+pub use m7_scene::one_world::RAIL_BEAM;
 /// Height range of a concrete end barrier above its base [m] (some slack below the base
 /// for a base height a little off the car's ground).
+#[cfg(test)]
 pub const BARRIER_Y: [f64; 2] = [-0.5, 1.3];
-
-/// Broad phase for many obstacles: a uniform grid of `CELL` m cells listing every
-/// obstacle whose bounds, grown by `MARGIN`, overlap the cell (in obstacle order). Every
-/// obstacle the narrow phase could touch with the car origin in a cell is listed in it.
-#[derive(Clone, Debug)]
-pub struct ObstacleGrid {
-    pub x0: f64,
-    pub z0: f64,
-    pub nx: usize,
-    pub nz: usize,
-    start: Vec<u32>,
-    items: Vec<u32>,
-}
-
-impl ObstacleGrid {
-    pub const CELL: f64 = 16.0;
-    /// At least the largest narrow-phase reach beyond an obstacle's own extent (the car
-    /// footprint fits in 2.5 m around its origin; circles use 3 m).
-    pub const MARGIN: f64 = 3.5;
-
-    /// (x0, x1, z0, z1) of an obstacle grown by `MARGIN`.
-    fn bounds(ob: &Obstacle) -> [f64; 4] {
-        let m = Self::MARGIN;
-        match ob.shape {
-            Shape::Circle { c, r } => [c[0] - r - m, c[0] + r + m, c[1] - r - m, c[1] + r + m],
-            Shape::Aabb { c, half } => [
-                c[0] - half[0] - m,
-                c[0] + half[0] + m,
-                c[1] - half[1] - m,
-                c[1] + half[1] + m,
-            ],
-            Shape::Segment { a, b, r, .. } => [
-                a[0].min(b[0]) - r - m,
-                a[0].max(b[0]) + r + m,
-                a[1].min(b[1]) - r - m,
-                a[1].max(b[1]) + r + m,
-            ],
-        }
-    }
-
-    pub fn build(obstacles: &[Obstacle]) -> ObstacleGrid {
-        let bb: Vec<[f64; 4]> = obstacles.iter().map(Self::bounds).collect();
-        let (mut x0, mut x1, mut z0, mut z1) = (
-            f64::INFINITY,
-            f64::NEG_INFINITY,
-            f64::INFINITY,
-            f64::NEG_INFINITY,
-        );
-        for b in &bb {
-            x0 = x0.min(b[0]);
-            x1 = x1.max(b[1]);
-            z0 = z0.min(b[2]);
-            z1 = z1.max(b[3]);
-        }
-        if bb.is_empty() {
-            (x0, x1, z0, z1) = (0.0, 1.0, 0.0, 1.0);
-        }
-        let c = Self::CELL;
-        let nx = (((x1 - x0) / c).floor() as usize + 1).max(1);
-        let nz = (((z1 - z0) / c).floor() as usize + 1).max(1);
-        let mut cells: Vec<Vec<u32>> = vec![Vec::new(); nx * nz];
-        for (i, b) in bb.iter().enumerate() {
-            let (i0, i1) = (
-                ((b[0] - x0) / c).floor() as usize,
-                (((b[1] - x0) / c).floor() as usize).min(nx - 1),
-            );
-            let (k0, k1) = (
-                ((b[2] - z0) / c).floor() as usize,
-                (((b[3] - z0) / c).floor() as usize).min(nz - 1),
-            );
-            for k in k0..=k1 {
-                for ix in i0..=i1 {
-                    cells[k * nx + ix].push(i as u32);
-                }
-            }
-        }
-        let mut start = Vec::with_capacity(nx * nz + 1);
-        let mut items = Vec::new();
-        for cell in cells {
-            start.push(items.len() as u32);
-            items.extend(cell);
-        }
-        start.push(items.len() as u32);
-        ObstacleGrid {
-            x0,
-            z0,
-            nx,
-            nz,
-            start,
-            items,
-        }
-    }
-
-    /// Obstacles that may touch a car whose origin is at (x, z), in obstacle order.
-    pub fn query(&self, x: f64, z: f64) -> &[u32] {
-        let fx = (x - self.x0) / Self::CELL;
-        let fz = (z - self.z0) / Self::CELL;
-        if !(fx >= 0.0 && fz >= 0.0 && fx < self.nx as f64 && fz < self.nz as f64) {
-            return &[];
-        }
-        let c = fz as usize * self.nx + fx as usize;
-        &self.items[self.start[c] as usize..self.start[c + 1] as usize]
-    }
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ObstacleKind {
@@ -155,7 +50,8 @@ pub enum ObstacleKind {
     /// Shrub on an island (solid, like a pole).
     Shrub,
     ParkedCar,
-    /// Road scene: W-beam guard rail on posts (compliant, see `contact`).
+    /// A guard rail's face in the world (it bends, see `contact`); never an obstacle of a
+    /// layout.
     Rail,
     /// Road scene: concrete barrier (New-Jersey profile, end barriers; rigid).
     Barrier,
@@ -290,13 +186,13 @@ pub struct Layout {
     pub spawn: ([f64; 2], f64),
     /// Named start points for `--at NAME` (name, position (x, z) [m], yaw [rad] as `spawn`'s,
     /// not `--at X,Z,YAW`'s degrees): the scene's own list, which `--help` and `--at`'s
-    /// error message show. In the lot: the training area's (`training::Area::start`); a road
+    /// error message show. In the lot: the Scrub Loop's; a road
     /// scene's places are its own (`Sim::place_at`), and `sim::start_names` lists the lot's only.
     pub starts: Vec<(String, [f64; 2], f64)>,
     /// Wall thickness and height (for drawing).
     pub wall_thickness: f64,
-    /// Broad phase over `obstacles` (road scenes; the lot scans its few obstacles).
-    pub grid: Option<ObstacleGrid>,
+    /// The one world whose standing faces the body meets (a road scene's; `contact`).
+    pub world: Option<std::sync::Arc<m7_scene::SceneTerrain>>,
 }
 
 /// The lot's rows of bays: (z of the bay mouth, z of the bay back, x range).
@@ -321,28 +217,12 @@ impl Layout {
         };
         let (hx, hz, t) = (LOT_HALF_X, LOT_HALF_Z, l.wall_thickness);
 
-        // Perimeter walls (low concrete), with gates out to the places outside: the
-        // west one to the training area (`training`), the east one to the circuit
-        // (`circuit`), the south one's east end to the yard (`test_yard`). Each wall's
-        // first part here, in the wall's place in the list, its part past the gate at
-        // the end, so every other obstacle keeps its index.
-        let gate = crate::training::GATE_Z;
-        let west_north = (-hz - t + gate[0]) / 2.0;
-        let (east_gate, south_gate) = (crate::circuit::GATE_Z, crate::test_yard::GATE_X);
+        // Perimeter walls (low concrete).
         for (c, half) in [
-            (
-                [(-hx - t + south_gate[0]) / 2.0, hz + t / 2.0],
-                [(south_gate[0] + hx + t) / 2.0, t / 2.0],
-            ),
+            ([0.0, hz + t / 2.0], [hx + t, t / 2.0]),
             ([0.0, -hz - t / 2.0], [hx + t, t / 2.0]),
-            (
-                [hx + t / 2.0, (-hz - t + east_gate[0]) / 2.0],
-                [t / 2.0, (east_gate[0] + hz + t) / 2.0],
-            ),
-            (
-                [-hx - t / 2.0, west_north],
-                [t / 2.0, (gate[0] + hz + t) / 2.0],
-            ),
+            ([hx + t / 2.0, 0.0], [t / 2.0, hz + t]),
+            ([-hx - t / 2.0, 0.0], [t / 2.0, hz + t]),
         ] {
             l.obstacles.push(Obstacle {
                 shape: Shape::Aabb { c, half },
@@ -554,92 +434,14 @@ impl Layout {
         }
 
         l.spawn = ([-80.0, 0.0], 0.0);
-        // The west wall's south part, past the gate.
-        l.obstacles.push(Obstacle {
-            shape: Shape::Aabb {
-                c: [-hx - t / 2.0, (gate[1] + hz + t) / 2.0],
-                half: [t / 2.0, (hz + t - gate[1]) / 2.0],
-            },
-            kind: ObstacleKind::Wall,
-        });
-        // The east wall past the circuit's gate, the south wall past the yard's gate.
-        for (c, half) in [
-            (
-                [hx + t / 2.0, (east_gate[1] + hz + t) / 2.0],
-                [t / 2.0, (hz + t - east_gate[1]) / 2.0],
-            ),
-            (
-                [(south_gate[1] + hx + t) / 2.0, hz + t / 2.0],
-                [(hx + t - south_gate[1]) / 2.0, t / 2.0],
-            ),
-        ] {
-            l.obstacles.push(Obstacle {
-                shape: Shape::Aabb { c, half },
-                kind: ObstacleKind::Wall,
-            });
-        }
-        // The circuit's start/finish posts; the yard's cones and parked cars
-        // (after every cone and obstacle of the lot's own).
-        let circuit = crate::circuit::Circuit::shared();
-        for &c in &circuit.posts {
-            l.obstacles.push(Obstacle {
-                shape: Shape::Circle {
-                    c,
-                    r: crate::circuit::POST_R,
-                },
-                kind: ObstacleKind::Pole,
-            });
-        }
         // The challenges' cones after the lot's: their courses' own, in the table's order
         // (`challenges`; `courses::courses` gives each its offset in this list).
         l.lot_cones = l.cones.len();
         for course in crate::courses::courses(l.lot_cones) {
             l.cones.extend(course.cones.iter().copied());
         }
-        let yard = crate::test_yard::TestYard::shared();
-        for &(c, yaw) in &yard.parked {
-            // As the lot's: kind and colour from `lot_vehicle`, the tail on the box's
-            // end towards the aisle (the nose's other end), the box the stand-in's.
-            let (kind, colour) = lot_vehicle(l.parked.len());
-            let len = crate::vehicles::spec(kind).length as f64;
-            let fwd = [yaw.cos(), -yaw.sin()];
-            let off = 0.5 * len - PARKED_HALF[1];
-            l.parked.push(ParkedCar {
-                c,
-                yaw,
-                kind,
-                colour,
-                at: [c[0] + fwd[0] * off, c[1] + fwd[1] * off],
-            });
-            l.obstacles.push(Obstacle {
-                shape: Shape::Aabb {
-                    c,
-                    half: PARKED_HALF,
-                },
-                kind: ObstacleKind::ParkedCar,
-            });
-        }
-        // What stands solid on the Scrub Loop's land (trees, rocks, the rail, the hut):
-        // after every obstacle there was before them, so those keep their places.
-        for &shape in &circuit.solids {
-            l.obstacles.push(Obstacle {
-                shape,
-                kind: match shape {
-                    Shape::Circle { .. } => ObstacleKind::Pole,
-                    _ => ObstacleKind::Wall,
-                },
-            });
-        }
-        // The named start points (`--at`): the training area's (`offroad`, `ramp-20`,
-        // ...), then each challenge's in the table's order (`challenges`): the Scrub
-        // Loop's (`circuit`, `circuit-climb`, ...) and the Test Yard's (`yard`,
-        // `yard-park`, ...).
-        let area = crate::training::Area::shared();
-        l.starts = area
-            .start_names()
-            .into_iter()
-            .filter_map(|n| area.start(n).map(|(p, yaw)| (n.to_string(), p, yaw)))
-            .collect();
+        // The named start points (`--at`): each challenge's in the table's order
+        // (`challenges`): the Scrub Loop's (`circuit`, `circuit-climb`, ...).
         for (_, ch) in crate::challenges::Place::lot() {
             l.starts.extend((ch.starts)());
         }
@@ -670,120 +472,18 @@ impl Layout {
         });
     }
 
-    /// The road surface: flat asphalt at Y = 0 plus every raised feature, and the
-    /// places outside the walls: the training area (west), then the challenges' ground
-    /// in the table's order (`challenges`): the circuit (east), the yard (south).
-    pub fn terrain(&self) -> crate::training::LotTerrain {
+    /// The road surface: flat asphalt at Y = 0 plus every raised feature.
+    pub fn terrain(&self) -> Composite {
         let f: Vec<Feature> = self.ground.iter().map(|g| g.feature).collect();
-        crate::training::LotTerrain {
-            lot: Composite::new(0.0, &f),
-            areas: std::iter::once(crate::training::Area::shared().clone())
-                .chain(crate::challenges::Place::lot().map(|(_, ch)| (ch.area)().clone()))
-                .collect(),
-        }
+        Composite::new(0.0, &f)
     }
 
-    /// A real-road scene: its guard rails, end barriers, walls and buildings to hit (each
-    /// with the height range it stands in), and its start pose. The ground is the scene's
-    /// own terrain (not `terrain()`).
-    pub fn road(scene: &m7_scene::Scene) -> Layout {
-        use m7_scene::format::{roof, wall};
-        let mut l = Layout::default();
-        // Rails: the beam (`RAIL_BEAM` above their base); barriers `BARRIER_Y`.
-        for (lines, r, range, kind) in [
-            (&scene.rails, 0.12, RAIL_BEAM, ObstacleKind::Rail),
-            (&scene.barriers, 0.35, BARRIER_Y, ObstacleKind::Barrier),
-        ] {
-            for line in lines {
-                for w in line.pts.windows(2) {
-                    let (a, b) = ([w[0][0], w[0][2]], [w[1][0], w[1][2]]);
-                    if (a[0] - b[0]).hypot(a[1] - b[1]) > 1e-6 {
-                        let y = [
-                            w[0][1].min(w[1][1]) + range[0],
-                            w[0][1].max(w[1][1]) + range[1],
-                        ];
-                        l.obstacles.push(Obstacle {
-                            shape: Shape::Segment { a, b, r, y },
-                            kind,
-                        });
-                    }
-                }
-            }
-        }
-        // Walls: foot to top; a retaining wall's top is level with the ground above it, so
-        // its range ends 0.25 m below the top (a car up there drives past it).
-        for wl in &scene.walls {
-            if wl.kind == wall::KERB || wl.kind == wall::TERRACE {
-                // Pavements and hillside terrace walls are drawn only (see `wall::KERB`,
-                // `wall::TERRACE`).
-                continue;
-            }
-            for i in 0..wl.pts.len().saturating_sub(1) {
-                let (a, b) = (wl.pts[i], wl.pts[i + 1]);
-                if (a[0] - b[0]).hypot(a[1] - b[1]) < 1e-6 {
-                    continue;
-                }
-                let lo = wl.foot[i].min(wl.foot[i + 1]);
-                let mut hi = wl.top[i].max(wl.top[i + 1]);
-                if wall::holds_ground(wl.kind) {
-                    hi -= 0.25;
-                }
-                l.obstacles.push(Obstacle {
-                    shape: Shape::Segment {
-                        a,
-                        b,
-                        r: 0.5 * wl.thick,
-                        y: [lo, hi],
-                    },
-                    kind: ObstacleKind::Wall,
-                });
-            }
-        }
-        // Buildings: each side from the foot to the roof top; open shelters: their posts.
-        for bd in &scene.buildings {
-            let y = [bd.foot, bd.floor + bd.height + bd.roof_h];
-            if bd.roof == roof::SHELTER {
-                for p in m7_scene::bake::features::shelter_posts(bd) {
-                    l.obstacles.push(Obstacle {
-                        shape: Shape::Segment {
-                            a: p,
-                            b: p,
-                            r: 0.15,
-                            y,
-                        },
-                        kind: ObstacleKind::Wall,
-                    });
-                }
-                continue;
-            }
-            let n = bd.pts.len();
-            for i in 0..n {
-                let (a, b) = (bd.pts[i], bd.pts[(i + 1) % n]);
-                if (a[0] - b[0]).hypot(a[1] - b[1]) > 1e-6 {
-                    l.obstacles.push(Obstacle {
-                        shape: Shape::Segment { a, b, r: 0.1, y },
-                        kind: ObstacleKind::Wall,
-                    });
-                }
-            }
-        }
-        l.grid = Some(ObstacleGrid::build(&l.obstacles));
-        l.spawn = ([scene.start[0], scene.start[1]], scene.start[2]);
-        l
-    }
-
-    /// The game's layout of a loaded road scene: `road` plus the colliders of its parked
-    /// vehicles (`parking`, `vehicles::obstacle`), and on the coast road its start in the
-    /// timed run's start box.
+    /// The game's layout of a loaded road scene: the world (`m7_scene::one_world`), and on
+    /// the coast road its start in the timed run's start box.
     pub fn road_scene(road: &crate::scene::RoadScene) -> Layout {
-        let mut l = Layout::road(&road.scene);
-        for p in crate::parking::for_road(road).iter() {
-            l.obstacles
-                .push(crate::vehicles::obstacle(p.kind, p.c, p.yaw));
-        }
-        l.grid = Some(ObstacleGrid::build(&l.obstacles));
-        // The coast road's scene starts in its timed run's start box at Lampare, not at
-        // the baked scene's own start (`road_course::home`).
+        let mut l = Layout::default();
+        l.world = Some(road.terrain.clone());
+        l.spawn = ([road.scene.start[0], road.scene.start[1]], road.scene.start[2]);
         if let Some(r) = crate::road_course::for_scene(road) {
             let (p, yaw, _) = crate::road_course::home(&road.terrain, &r);
             l.spawn = (p, yaw);
@@ -797,75 +497,14 @@ impl Layout {
     }
 }
 
-/// The bounds (x0, x1, z0, z1) of the place a ground spot is in: the Test Yard's or the
-/// Scrub Loop's when inside theirs, else the lot's (between its walls' inner faces).
+/// The bounds (x0, x1, z0, z1) of the place a ground spot is in: the Scrub Loop's when
+/// inside it, else the lot's (between its walls' inner faces).
 pub fn place_bounds(at: [f64; 2]) -> [f64; 4] {
     let inside = |b: [f64; 4]| at[0] >= b[0] && at[0] <= b[1] && at[1] >= b[2] && at[1] <= b[3];
-    if inside(crate::test_yard::BOUNDS) {
-        crate::test_yard::BOUNDS
-    } else if inside(crate::circuit::BOUNDS) {
+    if inside(crate::circuit::BOUNDS) {
         crate::circuit::BOUNDS
     } else {
         [-LOT_HALF_X, LOT_HALF_X, -LOT_HALF_Z, LOT_HALF_Z]
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use m7_physics::Terrain;
-
-    #[test]
-    fn place_bounds_by_spot() {
-        assert_eq!(
-            place_bounds([0.0, 0.0]),
-            [-LOT_HALF_X, LOT_HALF_X, -LOT_HALF_Z, LOT_HALF_Z]
-        );
-        assert_eq!(place_bounds([50.0, 100.0]), crate::test_yard::BOUNDS);
-        assert_eq!(place_bounds([200.0, 0.0]), crate::circuit::BOUNDS);
-        // The yard and the loop meet on the line x = 100.6 (the lot's east wall's outer
-        // face): on it the yard's where the two overlap in z, the loop's just east of it
-        // and south of the yard.
-        assert_eq!(crate::test_yard::BOUNDS[1], 100.6);
-        assert_eq!(crate::circuit::BOUNDS[0], 100.6);
-        assert_eq!(place_bounds([100.6, 100.0]), crate::test_yard::BOUNDS);
-        assert_eq!(place_bounds([100.61, 100.0]), crate::circuit::BOUNDS);
-        assert_eq!(place_bounds([100.6, 0.0]), crate::circuit::BOUNDS);
-        // A spot in neither place (east of the yard, north of the loop) gets the lot's.
-        assert_eq!(
-            place_bounds([300.0, 200.0]),
-            [-LOT_HALF_X, LOT_HALF_X, -LOT_HALF_Z, LOT_HALF_Z]
-        );
-    }
-
-    #[test]
-    fn terrain_matches_features() {
-        let l = Layout::parking_lot();
-        let t = l.terrain();
-        assert_eq!(t.height(-80.0, 0.0), 0.0, "spawn on flat ground");
-        assert!((t.height(0.0, 35.0) - ISLAND_H).abs() < 1e-9);
-        assert!((t.height(88.0, 18.0) - SMALL_ISLAND_H).abs() < 1e-9);
-        assert!((t.height(-20.0, 48.0) - 0.06).abs() < 1e-6, "bump crest");
-        assert!((t.height(17.0, -6.0) - 0.15).abs() < 1e-9, "platform");
-        assert!(
-            t.height(9.5, -6.0) > 0.01 && t.height(9.5, -6.0) < 0.05,
-            "ramp foot"
-        );
-        // Dropped kerb: half-way up at its middle, island height where it meets the island.
-        let h = t.height(70.105, 35.0);
-        assert!(h > 0.03 && h < 0.07, "dropped kerb mid {h}");
-        assert!((t.height(69.97, 35.0) - ISLAND_H).abs() < 1e-6);
-        // No step bigger than a few mm along the dropped kerb.
-        let mut prev = 0.0;
-        for i in 0..400 {
-            let x = 70.4 - i as f64 * 0.001;
-            let h = t.height(x, 35.0);
-            assert!(h >= prev - 0.01, "dip at {x}: {prev} -> {h}");
-            prev = h;
-        }
-        // Cones and the selftest start points are on flat ground.
-        for c in l.cones.iter().filter(|c| l.inside(**c)) {
-            assert_eq!(t.height(c[0], c[1]), 0.0);
-        }
-    }
-}

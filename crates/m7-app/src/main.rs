@@ -16,7 +16,6 @@ mod challenge_fix;
 mod data_file;
 mod challenges;
 mod circuit;
-mod circuit_view;
 mod city_cabin;
 mod cli;
 mod cup_cabin;
@@ -24,10 +23,6 @@ mod cones;
 mod contact;
 mod course_run;
 mod course_view;
-#[cfg(test)]
-mod course_tests;
-#[cfg(test)]
-mod loop_tests;
 mod courses;
 mod control;
 mod control_web;
@@ -41,7 +36,6 @@ mod drivelog;
 mod egui_copy;
 mod effects;
 mod feel;
-mod field;
 
 /// Tests: the heap allocations made on the current thread (a counting allocator over the
 /// system's; `audio`'s `no_allocation_in_the_audio_callback`).
@@ -112,6 +106,8 @@ mod laps;
 mod layout;
 mod meshes;
 mod minimap;
+#[cfg(test)]
+mod moved_tests;
 mod name_prompt;
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))] // (no files in the web build)
 mod notes;
@@ -123,7 +119,6 @@ mod paths;
 mod qr;
 mod quality;
 mod results;
-mod results_demo;
 #[cfg(test)]
 mod rail_tests;
 mod response;
@@ -135,6 +130,7 @@ mod road_course_tests;
 #[cfg(test)]
 mod road_eval;
 mod road_records;
+mod bent_view;
 mod road_view;
 mod run_hud;
 mod scene;
@@ -154,10 +150,8 @@ mod store;
 mod stream;
 mod structures_view;
 mod telemetry;
-mod test_yard;
-mod test_yard_view;
-mod training;
-mod training_view;
+#[cfg(test)]
+mod test_ground;
 mod touch;
 mod touch_menu;
 mod touch_view;
@@ -775,6 +769,7 @@ fn run(args: Vec<String>) {
     .add_systems(Update, step_physics.in_set(Stage::Physics))
     .init_resource::<origin::Rebase>()
     .add_plugins(stream::StreamPlugin)
+    .add_plugins(bent_view::BentPlugin)
     .add_plugins(world_view::WorldViewPlugin)
     .add_systems(
         Update,
@@ -808,10 +803,6 @@ fn run(args: Vec<String>) {
             .after(touch_view::track_touches),
         );
     }
-    // `--results-demo`: the run's results staged for a picture.
-    if let Some(demo) = arg_value(&args, "--results-demo").and_then(|v| results_demo::parse(&v)) {
-        results_demo::install(&mut app, demo);
-    }
     // A browser on a Mac: keys pressed with Cmd are let go with it (`keymap`).
     #[cfg(target_arch = "wasm32")]
     app.add_systems(
@@ -842,27 +833,7 @@ fn run(args: Vec<String>) {
         control::install(&mut app, &open);
     }
 
-    // `--road-roughness K`: road surface roughness scale (0 = glass, 1 = as baked), set
-    // before anything samples the road scene's terrain (every baked road scene).
-    if let Some(v) = arg_value(&args, "--road-roughness") {
-        match v.parse::<f64>() {
-            // (`cli::check` took only numbers of 0 or more)
-            Ok(k) if k.is_finite() && k >= 0.0 => {
-                let want = arg_value(&args, "--scene").and_then(|n| scene::SceneId::parse(&n));
-                for id in scene::SceneId::ALL.into_iter().filter(|id| {
-                    id.file().is_some()
-                        && id.available()
-                        && want.is_none_or(|w| w == *id || w == scene::SceneId::Lot)
-                }) {
-                    match scene::road(id) {
-                        Ok(road) => road.terrain.set_roughness(k),
-                        Err(e) => warn!("--road-roughness: {e}"),
-                    }
-                }
-            }
-            _ => {}
-        }
-    }
+    // (`--road-roughness`: no road roughness in the one world trial; the option does nothing)
 
     {
         // (The options the sim holds: who changes gear, the parts a car keeps.)

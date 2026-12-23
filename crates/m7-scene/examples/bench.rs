@@ -61,8 +61,7 @@ fn dump(t: &SceneTerrain) -> String {
     let mut out = String::new();
     let patches: Vec<_> = t.patches().cloned().collect();
     let g = t.grid();
-    for k in [1.0, 0.0] {
-        t.set_roughness(k);
+    {
         let mut rng = Lcg(7);
         for n in 0..400_000 {
             let r = rng.f();
@@ -84,19 +83,20 @@ fn dump(t: &SceneTerrain) -> String {
             } else {
                 (g.x0 + rng.f() * (g.x_max() - g.x0), g.z0 + rng.f() * (g.z_max() - g.z0))
             };
-            let top = t.height_at(x, z);
+            let top = t.top(x, z);
             let y = match n % 4 {
                 0 => f64::INFINITY,
                 1 => top + 0.3,
-                2 => t.ground_at(x, z) + 0.3,
+                2 => t.top(x, z) + 0.3,
                 _ => top - 3.0 - 10.0 * rng.f(),
             };
-            let (sf, hit) = t.surface_near(x, z, y);
+            let sf = t.surface_at(x, z, y);
+            let hit = t.hits(x, z).into_iter().flatten().next();
             let _ = writeln!(
                 out,
                 "{x:?} {z:?} {y:?} h {:?} g {:?} mu {:?} sf {sf:?} hit {:?} lvl {:?} gap {:?} sdf {:?}",
                 t.height_near(x, z, y),
-                t.ground_at(x, z),
+                t.top(x, z),
                 t.mu_near(x, z, y),
                 hit.map(|h| (h.road, h.seg, h.t, h.s, h.d, h.beyond, h.gap)),
                 t.level_at(x, z),
@@ -109,7 +109,6 @@ fn dump(t: &SceneTerrain) -> String {
             }
         }
     }
-    t.set_roughness(1.0);
     out
 }
 
@@ -145,7 +144,7 @@ fn time(t: &Arc<SceneTerrain>) {
             })
             .collect();
         let on_patch = pts.iter().filter(|q| t.patch_sdf(q[0], q[1]).is_some()).count() as f64 / n as f64;
-        let y = t.height_at(p[0], p[1]) + 0.3;
+        let y = t.top(p[0], p[1]) + 0.3;
         let mut acc = 0.0;
         let t0 = Instant::now();
         for q in &pts {

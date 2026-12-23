@@ -160,7 +160,7 @@ impl Resolved {
         let turn = self.ins[0].leave;
         let route = t.nearest_on(0, p[0], p[1]).map(|(s, d, _)| {
             if self.along(s) > self.along(turn) {
-                let (q, _, _) = t.road_point(0, turn, 0.0);
+                let q = t.road_xy(0, turn, 0.0);
                 let m = self.along(turn);
                 (m, (p[0] - q[0]).hypot(p[1] - q[1]), m)
             } else {
@@ -431,8 +431,8 @@ pub fn scene_id(scene: &Scene) -> String {
 /// The run's course for the timer (`courses::Course`): the start line, a line per split
 /// and the finish line, one way (the finish either way).
 pub fn course(r: &Resolved, t: &SceneTerrain) -> crate::courses::Course {
+    use crate::courses::Check;
     use crate::courses::{Course, Lie, Place, Start, Step};
-    use crate::test_yard::Check;
     let mut steps = Vec::new();
     let mut stations = vec![r.start.name.clone()];
     for (p, &[a, b]) in r.splits.iter().zip(&r.split_lines) {
@@ -488,7 +488,7 @@ pub fn course(r: &Resolved, t: &SceneTerrain) -> crate::courses::Course {
 /// (`Sim::teleport_level`).
 pub fn home(t: &SceneTerrain, r: &Resolved) -> ([f64; 2], f64, f64) {
     let (p, yaw) = box_middle(t, r);
-    (p, yaw, t.height_at_bare(p[0], p[1]))
+    (p, yaw, t.top(p[0], p[1]))
 }
 
 /// The sample of road `road` nearest station `s`.
@@ -669,7 +669,7 @@ fn streets_of(
                 .into_iter()
                 .filter(|s| (-0.5..=end + 0.5).contains(s))
                 .map(|s| {
-                    let p = t.road_point(road, s.clamp(0.0, end), 0.0).0;
+                    let p = t.road_xy(road, s.clamp(0.0, end), 0.0);
                     (
                         s.clamp(0.0, end),
                         (p[0] - st.leave[0]).hypot(p[1] - st.leave[1]),
@@ -807,12 +807,7 @@ pub fn place(
     let mut split_lines = Vec::new();
     for (k, cp) in c.checkpoints.iter().enumerate() {
         let f = format!("checkpoints[{k}].line");
-        let crate::test_yard::Check::Gate { a, b } = cp.check else {
-            return Err(at.at(
-                &format!("checkpoints[{k}].kind"),
-                "a split on the road is a gate".into(),
-            ));
-        };
+        let crate::courses::Check::Gate { a, b } = cp.check;
         let s = crossing(t, 0, [a, b]).map_err(|d| off(&f, d, "the route"))?;
         let m = along(s);
         let before = splits.last().map_or(lead.len, |p: &Point| p.m);

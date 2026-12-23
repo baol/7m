@@ -36,28 +36,22 @@ fn why_pictures_differ() {
         })
         .collect();
     tiles.sort_by_key(|t| t.0);
-    let pass = crate::parking::for_road(&road);
     // (a brick of margin `m` made ready to draw, as `Bricks::drawn` does)
-    let made = |b: Cell, m: f64| -> (RoadScene, road_view::Shared, Arc<crate::scenery_view::Look>) {
+    let made = |b: Cell, m: f64| -> (RoadScene, road_view::Shared) {
         let mut cut = world::cut_in(whole, b, "", 0, m, m.max(BRICK_GROUND_MARGIN));
-        let look = crate::scenery_view::Look::of(whole, &mut cut);
         world::keyed_pieces(&mut cut, &keys);
         let (g, gw) = world::tile_boxes(&f, b);
         cut.grid.far = world::mask_dense(&whole.grid.far, g);
         cut.cover.far = world::mask_dense(&whole.cover.far, g);
         cut.water = world::mask_dense(&whole.water, gw);
-        let bb = f.bbox(b);
-        let parked: Vec<crate::parking::Parked> = pass.iter().filter(|p| p.c[0] >= bb[0] - m && p.c[0] <= bb[1] + m && p.c[1] >= bb[2] - m && p.c[1] <= bb[3] + m).cloned().collect();
         let terrain = Arc::new(SceneTerrain::new(&cut));
         let r = RoadScene { scene: cut, terrain, path: PathBuf::new(), modified: None, file: Default::default() };
-        crate::parking::preset(&r, parked);
-        let look = Arc::new(look);
-        let sh = crate::scenery_view::with_look(Some(look.clone()), || road_view::with_low(low, || road_view::shared(&r.terrain, &r.scene)));
-        (r, sh, look)
+        let sh = road_view::with_low(low, || road_view::shared(&r.terrain, &r.scene));
+        (r, sh)
     };
     let g = if low { 0 } else { 1 };
     let margins = [BRICK_MARGIN, 128.0, 512.0, 2048.0];
-    let sh_whole = crate::scenery_view::with_look(None, || road_view::with_low(low, || road_view::shared(&road.terrain, &road.scene)));
+    let sh_whole = road_view::with_low(low, || road_view::shared(&road.terrain, &road.scene));
     let mut by_brick: BTreeMap<Cell, Vec<&(Cell, Vec<u64>)>> = BTreeMap::new();
     for t in &tiles {
         by_brick.entry(t.0.parent(BRICK_LEVEL)).or_default().push(t);
@@ -66,7 +60,7 @@ fn why_pictures_differ() {
     let mut lines = Vec::new();
     for (b, ts) in by_brick {
         // [margin] -> the brick made, built only once something differs at the margin before
-        let mut ready: Vec<Option<(RoadScene, road_view::Shared, Arc<crate::scenery_view::Look>)>> = vec![None, None, None, None];
+        let mut ready: Vec<Option<(RoadScene, road_view::Shared)>> = vec![None, None, None, None];
         for &&(c, ref kids) in &ts {
             let want = |k: usize| kids.get(2 * k + g).copied().unwrap_or(0);
             let sums = |m: &BTreeMap<(u32, u32), MeshObject>, k: usize, kc: Cell| { let _ = k; m.get(&(kc.i, kc.j)).map_or(0, |o| MeshObject::checksum(&o.to_bytes())) };
@@ -81,8 +75,8 @@ fn why_pictures_differ() {
                 if ready[mi].is_none() {
                     ready[mi] = Some(made(b, m));
                 }
-                let (r, sh, look) = ready[mi].as_ref().unwrap();
-                let built = crate::scenery_view::with_look(Some(look.clone()), || brick_pictures(r, sh, &f, face, c, low));
+                let (r, sh) = ready[mi].as_ref().unwrap();
+                let built = brick_pictures(r, sh, &f, face, c, low);
                 open.retain(|&(k, kc)| {
                     let w = want(k);
                     let got = sums(&built, k, kc);
@@ -94,7 +88,7 @@ fn why_pictures_differ() {
                 });
             }
             if !open.is_empty() {
-                let built = crate::scenery_view::with_look(None, || brick_pictures(&road, &sh_whole, &f, face, c, low));
+                let built = brick_pictures(&road, &sh_whole, &f, face, c, low);
                 for &(k, kc) in &open {
                     let w = want(k);
                     found.insert(k, if sums(&built, k, kc) == w { "the whole area only".into() } else { "not even the whole area".into() });
@@ -136,12 +130,11 @@ fn why_far_pictures_differ() {
     let low = std::env::var("M7_DIAG_FULL").is_err();
     let keys = world::road_keys(&road.scene);
     let whole = &road.scene;
-    let pass = crate::parking::for_road(&road);
     let pieces: Vec<Cell> = list.split([',', ' ']).filter(|t| !t.is_empty()).map(|t| Cell::from_token(t).expect("a token")).collect();
     // (variants: `roads`, the brick with its roads whole; `M/GM`, cut with margin M and
     // ground margin GM)
     let variants: Vec<String> = std::env::var("M7_DIAG_VARIANTS").unwrap_or("32/128,roads".into()).split(',').map(str::to_string).collect();
-    let made = |b: Cell, v: &str| -> (RoadScene, road_view::Shared, Arc<crate::scenery_view::Look>) {
+    let made = |b: Cell, v: &str| -> (RoadScene, road_view::Shared) {
         // (`roads<`: from the first sample only; `roads>`: to the last only)
         let roads_whole = v.starts_with("roads");
         let (m, gm) = match v.split_once('/') {
@@ -163,20 +156,15 @@ fn why_far_pictures_differ() {
                 p.cut = if a > 0 { m7_scene::format::cut::FIRST } else { 0 } | if z + 1 < all.len() { m7_scene::format::cut::LAST } else { 0 };
             }
         }
-        let look = crate::scenery_view::Look::of(whole, &mut cut);
         world::keyed_pieces(&mut cut, &keys);
         let (g, gw) = world::tile_boxes(&f, b);
         cut.grid.far = world::mask_dense(&whole.grid.far, g);
         cut.cover.far = world::mask_dense(&whole.cover.far, g);
         cut.water = world::mask_dense(&whole.water, gw);
-        let bb = f.bbox(b);
-        let parked: Vec<crate::parking::Parked> = pass.iter().filter(|p| p.c[0] >= bb[0] - m && p.c[0] <= bb[1] + m && p.c[1] >= bb[2] - m && p.c[1] <= bb[3] + m).cloned().collect();
         let terrain = Arc::new(SceneTerrain::new(&cut));
         let r = RoadScene { scene: cut, terrain, path: PathBuf::new(), modified: None, file: Default::default() };
-        crate::parking::preset(&r, parked);
-        let look = Arc::new(look);
-        let sh = crate::scenery_view::with_look(Some(look.clone()), || road_view::with_low(low, || road_view::shared(&r.terrain, &r.scene)));
-        (r, sh, look)
+        let sh = road_view::with_low(low, || road_view::shared(&r.terrain, &r.scene));
+        (r, sh)
     };
     // (the pieces of level-15 cell `kc`, from every square meeting it)
     let out_of = |r: &RoadScene, sh: &road_view::Shared, kc: Cell| -> world_bake::CellOut {
@@ -195,21 +183,18 @@ fn why_far_pictures_differ() {
     };
     let kind = if low { Kind::ChunkLow } else { Kind::ChunkFull };
     let sum = |kc: Cell, o: world_bake::CellOut| world_bake::cell_object(&f, kc, kind, o).map_or(0, |(m, _)| MeshObject::checksum(&m.to_bytes()));
-    let sh_whole = crate::scenery_view::with_look(None, || road_view::with_low(low, || road_view::shared(&road.terrain, &road.scene)));
-    let mut ready: BTreeMap<(Cell, String), (RoadScene, road_view::Shared, Arc<crate::scenery_view::Look>)> = BTreeMap::new();
+    let sh_whole = road_view::with_low(low, || road_view::shared(&road.terrain, &road.scene));
+    let mut ready: BTreeMap<(Cell, String), (RoadScene, road_view::Shared)> = BTreeMap::new();
     for kc in pieces {
         let b = kc.parent(BRICK_LEVEL);
-        let a = crate::scenery_view::with_look(None, || out_of(&road, &sh_whole, kc));
+        let a = out_of(&road, &sh_whole, kc);
         let mut line = format!("{}:", kc.token());
         for v in &variants {
-            let (r, sh, look) = ready.entry((b, v.clone())).or_insert_with(|| made(b, v));
-            let o = crate::scenery_view::with_look(Some(look.clone()), || out_of(r, sh, kc));
-            let (la, ca, ga) = a.sizes();
-            let (lb, cb, gb) = o.sizes();
+            let (r, sh) = ready.entry((b, v.clone())).or_insert_with(|| made(b, v));
+            let o = out_of(r, sh, kc);
+            let (la, ga) = a.sizes();
+            let (lb, gb) = o.sizes();
             let mut d: Vec<String> = la.keys().chain(lb.keys()).collect::<BTreeSet<_>>().into_iter().filter(|l| la.get(l) != lb.get(l)).map(|l| format!("layer {l} {}/{}", la.get(l).unwrap_or(&0), lb.get(l).unwrap_or(&0))).collect();
-            if ca != cb {
-                d.push(format!("calls {ca:?}/{cb:?}"));
-            }
             if ga != gb {
                 d.push(format!("grid tris {ga}/{gb}"));
             }
@@ -226,93 +211,10 @@ fn why_far_pictures_differ() {
                     }
                 }
             }
-            let same = sum(kc, crate::scenery_view::with_look(Some(look.clone()), || out_of(r, sh, kc))) == sum(kc, crate::scenery_view::with_look(None, || out_of(&road, &sh_whole, kc)));
+            let same = sum(kc, out_of(r, sh, kc)) == sum(kc, out_of(&road, &sh_whole, kc));
             line.push_str(&format!(" | {v}: {} [{}]", if same { "equal" } else { "differs" }, d.join(", ")));
         }
         println!("WHYFAR {line}");
-    }
-}
-
-/// The walls of the level-15 cells `$M7_DIAG_PIECES` in the whole area and in their
-/// brick (cut with `BRICK_MARGIN`): which wall's backfill, foot or ground differs on
-/// the segments the cell draws (a measurement, run by hand).
-#[test]
-#[ignore]
-fn why_walls_differ() {
-    let (Some((road, _, f, _)), Ok(list)) = (area(), std::env::var("M7_DIAG_PIECES")) else {
-        eprintln!("needs $M7_SCENES/tusa-cefalu.m7scene and $M7_DIAG_PIECES");
-        return;
-    };
-    let whole = &road.scene;
-    for kc in list.split([',', ' ']).filter(|t| !t.is_empty()).map(|t| Cell::from_token(t).unwrap()) {
-        let b = kc.parent(BRICK_LEVEL);
-        let cut = world::cut_in(whole, b, "", 0, BRICK_MARGIN, BRICK_GROUND_MARGIN);
-        let tb = SceneTerrain::new(&cut);
-        let mine = |p: [f64; 2]| f.cell(p[0], p[1], CHUNK_LEVEL) == kc;
-        let mut out = Vec::new();
-        for (wi, w) in whole.walls.iter().enumerate() {
-            if w.pts.len() < 2 || !(0..w.pts.len() - 1).any(|i| mine(w.pts[i])) {
-                continue;
-            }
-            let Some(wj) = cut.walls.iter().position(|x| x.pts == w.pts && x.kind == w.kind) else {
-                out.push(format!("wall {wi} (kind {}, {} points) not in the brick", w.kind, w.pts.len()));
-                continue;
-            };
-            let (ba, bb) = (road.terrain.backfill(wi), tb.backfill(wj));
-            let mut d = Vec::new();
-            if ba.is_some() != bb.is_some() {
-                d.push(format!("backfill {}/{}", ba.is_some(), bb.is_some()));
-            }
-            for i in (0..w.pts.len() - 1).filter(|&i| mine(w.pts[i])) {
-                if let (Some(x), Some(y)) = (ba, bb) {
-                    if x.quads(i) != y.quads(i) {
-                        d.push(format!("seg {i}: strip {}/{} quads", x.quads(i).len(), y.quads(i).len()));
-                    }
-                    if x.segs[i] != y.segs[i] {
-                        d.push(format!("seg {i}: side, held {:?}/{:?}", x.segs[i], y.segs[i]));
-                    }
-                }
-                let (fa, fb) = (crate::scenery_view::wall_bottom(&road.terrain, w, i), crate::scenery_view::wall_bottom(&tb, w, i));
-                if fa != fb {
-                    d.push(format!("seg {i}: foot {fa:?}/{fb:?}"));
-                }
-                let m = [0.5 * (w.pts[i][0] + w.pts[i + 1][0]), 0.5 * (w.pts[i][1] + w.pts[i + 1][1])];
-                let (ga, gb) = (road.terrain.ground_at(m[0], m[1]), tb.ground_at(m[0], m[1]));
-                if ga != gb {
-                    d.push(format!("seg {i}: ground {ga:.3}/{gb:.3}"));
-                }
-            }
-            if !d.is_empty() {
-                d.truncate(6);
-                out.push(format!("wall {wi} (kind {}, {} points, {:.0} m long): {}", w.kind, w.pts.len(), w.pts.windows(2).map(|p| dist2(p[0], p[1])).sum::<f64>(), d.join("; ")));
-            }
-        }
-        // (the ground set's triangles each square of the cell keeps, by part: whole/brick)
-        let bb = f.bbox(kc);
-        for k in (bb[2] / CHUNK).floor() as i32..=(bb[3] / CHUNK).floor() as i32 {
-            for i in (bb[0] / CHUNK).floor() as i32..=(bb[1] / CHUNK).floor() as i32 {
-                let parts = |t: &SceneTerrain| {
-                    let mut m: BTreeMap<String, usize> = BTreeMap::new();
-                    if let Some(g) = t.ground_chunk((i, k)) {
-                        for tri in g.tris().iter().filter(|x| x.own && mine([(tri_mid(x.p))[0], tri_mid(x.p)[1]])) {
-                            *m.entry(format!("{:?}", tri.part).split(['(', ' ', '{']).next().unwrap().to_string()).or_default() += 1;
-                        }
-                    }
-                    m
-                };
-                let (pa, pb) = (parts(&road.terrain), parts(&tb));
-                if pa != pb {
-                    out.push(format!("ground set of square ({i}, {k}) in the cell: {pa:?} / {pb:?}"));
-                }
-            }
-        }
-        println!("WHYWALL {}: {}", kc.token(), if out.is_empty() { "no wall differs".into() } else { out.join(" | ") });
-    }
-    fn tri_mid(p: [[f64; 3]; 3]) -> [f64; 2] {
-        [(p[0][0] + p[1][0] + p[2][0]) / 3.0, (p[0][2] + p[1][2] + p[2][2]) / 3.0]
-    }
-    fn dist2(a: [f64; 2], b: [f64; 2]) -> f64 {
-        (a[0] - b[0]).hypot(a[1] - b[1])
     }
 }
 

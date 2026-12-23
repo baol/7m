@@ -319,14 +319,9 @@ impl<'a> Hand<'a> {
         self.f.to_bake([x, z])
     }
 
-    pub fn ground_at(&self, x: f64, z: f64) -> f64 {
+    pub fn top(&self, x: f64, z: f64) -> f64 {
         let q = self.at(x, z);
-        self.t.ground_at(q[0], q[1])
-    }
-
-    pub fn height_at(&self, x: f64, z: f64) -> f64 {
-        let q = self.at(x, z);
-        self.t.height_at(q[0], q[1])
+        self.t.top(q[0], q[1])
     }
 
     pub fn formation_gap(&self, x: f64, z: f64) -> f64 {
@@ -363,6 +358,11 @@ impl<'a> Hand<'a> {
         self.t
             .nearest_section(q[0], q[1])
             .map(|(ri, s, d, yaw)| (ri, s, d, self.f.yaw_to_hand(q, yaw)))
+    }
+
+    /// The plan point of road `road` at (s, d).
+    pub fn road_xy(&self, road: usize, s: f64, d: f64) -> P2 {
+        self.road_point(road, s, d).0
     }
 
     /// (point, heading, level) as `SceneTerrain::road_point`, point and heading in scene

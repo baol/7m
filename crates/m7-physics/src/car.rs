@@ -2766,10 +2766,11 @@ impl Car {
         self.model.eval(&self.x, &inp, &mut cache, &mut dx, None).is_ok()
     }
 
-    /// Replace the road surface (default: flat at Y = 0). Takes effect from the next step.
+    /// Replace the road surface (default: flat at Y = 0). Takes effect from the next step
+    /// or reset, the telemetry too: nothing is read here, since the car may still stand
+    /// where the ground before it was.
     pub fn set_terrain(&mut self, terrain: Arc<dyn Terrain>) {
         self.model.terrain = terrain;
-        self.step_inputs_telemetry();
     }
 
     /// The current road surface.

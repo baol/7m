@@ -7,7 +7,7 @@ fn main() {
     let t = m7_scene::SceneTerrain::new(&scene);
     let mut tally: std::collections::BTreeMap<(u8, String), usize> = Default::default();
     for p in &scene.props {
-        let (s, _) = t.surface(p.p[0] as f64, p.p[2] as f64);
+        let s = t.surface_at(p.p[0] as f64, p.p[2] as f64, f64::INFINITY);
         let name = match s {
             Surface::Ground(_) => "ground".to_string(),
             other => format!("{other:?}"),
@@ -24,7 +24,7 @@ fn main() {
     let mut tally: std::collections::BTreeMap<(u8, String), usize> = Default::default();
     for sc in &scene.scenery {
         for q in &sc.pts {
-            let (s, _) = t.surface(q[0], q[2]);
+            let s = t.surface_at(q[0], q[2], f64::INFINITY);
             let name = match s {
                 Surface::Ground(_) => "ground".to_string(),
                 other => format!("{other:?}"),

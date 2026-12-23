@@ -5,8 +5,7 @@
 //! - **Bricks (level 11, `BRICK_LEVEL`)**: per cell, in the map's set (`osm/11`, kind
 //!   `brick`) the cell's cut of the scene (`world::cut_in`, `BRICK_MARGIN` beyond it)
 //!   without its ground's heights and without the coarse grids, with the carving of
-//!   its 2 m ground (zero runs, `bricks::carve_runs`), its parked vehicles and the look of its
-//!   pictures (`scenery_view::Look`); in the heights' set (`open/11`, kind `heights`) its 2 m
+//!   its 2 m ground (zero runs, `bricks::carve_runs`); in the heights' set (`open/11`, kind `heights`) its 2 m
 //!   ground as measured. The cut's frame is the bake's: the level-5 cell's, its origin at
 //!   the cell's centre (`geo::Tangent::cells`); a folder holds one frame (`bake_road`
 //!   refuses another).
@@ -19,9 +18,10 @@
 //!   (`osm/9`), the panorama as measured (`open/9`), round the cell by `PANO_MARGIN`.
 //!
 //! Nothing in a folder names a larger whole than a brick: each building, tree and road
-//! keeps its own number (`world::building_key`, `world::tree_key`, `world::road_keys`), a
-//! brick places its own parked vehicles, and a bake writes the coarse cells over what is
-//! published (`coarse_over`).
+//! keeps its own number (`world::building_key`, `world::tree_key`, `world::road_keys`), and a
+//! bake writes the coarse cells over what is published (`coarse_over`). One world trial:
+//! a published brick's sections for its parked vehicles and the look of its pictures
+//! (`PARK`, `LOOK`) are not read, and a brick baked here has neither (`bake_road` says so).
 //! - **Lists and index** (`m7_scene::bricks::List`): written after the objects, the index
 //!   last.
 //!
@@ -88,8 +88,6 @@ const WATR: &[u8; 4] = b"WATR";
 const PCRV: &[u8; 4] = b"PCRV";
 const PHGT: &[u8; 4] = b"PHGT";
 const HEAD: &[u8; 4] = b"HEAD";
-const PARK: &[u8; 4] = b"PARK";
-const LOOK: &[u8; 4] = b"LOOK";
 
 fn empty_lattice() -> Lattice {
     Lattice::new(0.0, 0.0, 1.0, 2, 2, 2)
@@ -219,19 +217,13 @@ pub fn bake_road(road: &RoadScene, heights: &Scene, f: &S2Frame, root: &Path, se
             ));
         }
     }
-    // (the parking rows of the file beside the scene: the marked rows the bricks fill)
-    crate::parking::load_rows(road);
     let keys = world::road_keys(whole);
-    // Bricks, side by side: the cut, the ground, the look and the brick's own parked
-    // vehicles first; the vehicles round each brick, its neighbours' too, go into its cut
-    // after.
+    // Bricks, side by side: the cut and the ground.
     struct Made {
         cut: Scene,
         carve: IntLattice,
         over: bricks::Overrides,
         hg: IntLattice,
-        look: crate::scenery_view::Look,
-        own: Vec<crate::parking::Parked>,
     }
     let next = AtomicUsize::new(0);
     let made: Mutex<Vec<Result<(Cell, Made), String>>> = Mutex::new(Vec::new());
@@ -243,7 +235,7 @@ pub fn bake_road(road: &RoadScene, heights: &Scene, f: &S2Frame, root: &Path, se
                 let n = next.fetch_add(1, Ordering::Relaxed);
                 let Some(&c) = cells.get(n) else { break };
                 let r = (|| {
-                    let (mut cut, look, own) = brick_cut(road, &keys, &f, c);
+                    let mut cut = brick_cut(road, &keys, c);
                     // (the lattices on their own blocks: a brick's bytes name no larger grid)
                     cut.grid.fine = world::rebased(&cut.grid.fine);
                     cut.cover.cells = world::rebased(&cut.cover.cells);
@@ -260,7 +252,7 @@ pub fn bake_road(road: &RoadScene, heights: &Scene, f: &S2Frame, root: &Path, se
                         bricks::deflated_len(&t.to_bytes())
                     };
                     repeat.lock().unwrap().push((bare(0.0), bare(BRICK_MARGIN)));
-                    Ok((c, Made { cut, carve, over, hg, look, own }))
+                    Ok((c, Made { cut, carve, over, hg }))
                 })();
                 made.lock().unwrap().push(r);
             });
@@ -268,30 +260,10 @@ pub fn bake_road(road: &RoadScene, heights: &Scene, f: &S2Frame, root: &Path, se
     });
     let mut made = made.into_inner().unwrap().into_iter().collect::<Result<Vec<_>, String>>()?;
     made.sort_by_key(|m| m.0);
-    // Every parked vehicle round the bricks made: theirs, and the published neighbours'.
-    let mut round: Vec<crate::parking::Parked> = made.iter().flat_map(|(_, m)| m.own.iter().cloned()).collect();
-    if let Some(p) = &published {
-        let ours: BTreeSet<Cell> = made.iter().map(|(c, _)| *c).collect();
-        let near: BTreeSet<Cell> = ours.iter().flat_map(|c| c.neighbours().into_iter().flatten()).filter(|n| !ours.contains(n)).collect();
-        for n in near {
-            if let Some(o) = p.object(BKind::Brick, n)? {
-                round.extend(park_of(o.get(PARK).unwrap_or_default())?);
-            }
-        }
-    }
     let mut objects: Vec<Object> = Vec::new();
     for (c, m) in made {
-        let Made { mut cut, carve, over, hg, look, own } = m;
-        let bb = f.bbox(c);
-        let mg = BRICK_MARGIN;
-        cut.world.parked = round
-            .iter()
-            .filter(|p| p.c[0] >= bb[0] - mg && p.c[0] <= bb[1] + mg && p.c[1] >= bb[2] - mg && p.c[1] <= bb[3] + mg)
-            .map(|p| m7_scene::format::ParkedRec { kind: crate::vehicles::VehicleKind::ALL.iter().position(|k| *k == p.kind).unwrap_or(0) as u8, c: p.c, yaw: p.yaw })
-            .collect();
-        let mut osm = brick_of(c, cut, &carve, &over);
-        osm.put(LOOK, look.to_bytes());
-        osm.put(PARK, park_bytes(own.iter()));
+        let Made { cut, carve, over, hg } = m;
+        let osm = brick_of(c, cut, &carve, &over);
         let mut open = Object::new(BKind::Heights, c);
         open.put(HGTS, hg.to_bytes(true));
         objects.push(osm);
@@ -372,7 +344,7 @@ pub fn bake_road(road: &RoadScene, heights: &Scene, f: &S2Frame, root: &Path, se
     }
     write(&root, bricks::INDEX, &bricks::index_bytes(&held))?;
     Ok(format!(
-        "{} bricks, {} coarse cells at level 11, {} at level 9 in {:.1} s (bricks {:.1} s)\n{}\n{}\n{said}",
+        "{} bricks (one world trial: without parked vehicles or looks, which the game of the main line needs; this game draws no guard rails on bricks), {} coarse cells at level 11, {} at level 9 in {:.1} s (bricks {:.1} s)\n{}\n{}\n{said}",
         cells.len(),
         mids.len(),
         fars.len(),
@@ -390,18 +362,14 @@ pub fn bake_road(road: &RoadScene, heights: &Scene, f: &S2Frame, root: &Path, se
 /// A brick's cut of the scene of `road` (its roads' own numbers `keys`,
 /// `world::road_keys`): the map within `BRICK_MARGIN` of cell `c` and the ground within
 /// `BRICK_GROUND_MARGIN`, its roads named by their own numbers, nothing of the scene it
-/// was cut from as a whole (no title or start); its look (`Look::of`); and the parked
-/// vehicles it places (`parking::place`), those whose centre lies in its cell.
-pub(crate) fn brick_cut(road: &RoadScene, keys: &[u32], f: &S2Frame, c: Cell) -> (Scene, crate::scenery_view::Look, Vec<crate::parking::Parked>) {
+/// was cut from as a whole (no title or start).
+pub(crate) fn brick_cut(road: &RoadScene, keys: &[u32], c: Cell) -> Scene {
     let whole = &road.scene;
     let mut cut = world::cut_in(whole, c, "", 0, BRICK_MARGIN, BRICK_GROUND_MARGIN);
-    let look = crate::scenery_view::Look::of(whole, &mut cut);
     world::keyed_pieces(&mut cut, keys);
     cut.title = String::new();
     cut.start = [0.0; 3];
-    let mut own = crate::parking::place(&cut, &SceneTerrain::new(&cut), &crate::parking::rows(whole));
-    own.retain(|p| f.cell(p.c[0], p.c[1], BRICK_LEVEL) == c);
-    (cut, look, own)
+    cut
 }
 
 /// A brick's object in the map's set: the cut without its ground's heights and its coarse
@@ -420,48 +388,6 @@ fn brick_of(c: Cell, mut cut: Scene, carve: &IntLattice, over: &bricks::Override
     o.put(CARV, bricks::carve_runs(carve));
     o.put(COVR, bricks::overrides_bytes(over));
     o
-}
-
-/// The parked vehicles of a brick as its pictures draw them (kind, colour, footprint
-/// centre and heading, position and rotation as the brick placed them,
-/// `parking::place`).
-fn park_bytes<'a>(list: impl Iterator<Item = &'a crate::parking::Parked>) -> Vec<u8> {
-    let mut b = Vec::new();
-    for p in list {
-        b.push(crate::vehicles::VehicleKind::ALL.iter().position(|k| *k == p.kind).unwrap_or(0) as u8);
-        b.extend_from_slice(&(p.colour as u32).to_le_bytes());
-        for v in [p.c[0], p.c[1], p.yaw, p.pos[0], p.pos[1], p.pos[2]] {
-            b.extend_from_slice(&v.to_le_bytes());
-        }
-        for v in p.rot.to_array() {
-            b.extend_from_slice(&v.to_le_bytes());
-        }
-    }
-    b
-}
-
-fn park_of(b: &[u8]) -> Result<Vec<crate::parking::Parked>, String> {
-    const N: usize = 1 + 4 + 6 * 8 + 4 * 4;
-    if b.len() % N != 0 {
-        return Err("brick: parked vehicles cut short".into());
-    }
-    let f64_at = |r: &[u8], k: usize| f64::from_le_bytes(r[5 + 8 * k..13 + 8 * k].try_into().unwrap());
-    b.chunks_exact(N)
-        .map(|r| {
-            let kind = *crate::vehicles::VehicleKind::ALL.get(r[0] as usize).ok_or("brick: a parked vehicle of unknown kind")?;
-            let q: [f32; 4] = std::array::from_fn(|k| f32::from_le_bytes(r[53 + 4 * k..57 + 4 * k].try_into().unwrap()));
-            Ok(crate::parking::Parked {
-                kind,
-                colour: u32::from_le_bytes(r[1..5].try_into().unwrap()) as usize,
-                c: [f64_at(r, 0), f64_at(r, 1)],
-                yaw: f64_at(r, 2),
-                pos: [f64_at(r, 3), f64_at(r, 4), f64_at(r, 5)],
-                rot: bevy::math::Quat::from_array(q),
-                area: crate::parking::Area::Street,
-                road: usize::MAX,
-            })
-        })
-        .collect()
 }
 
 /// How near an open road a place of the map lies to be a start: the globe's jump points
@@ -488,7 +414,7 @@ fn head_of(road: &RoadScene, f: &S2Frame, c: Cell) -> Scene {
     let t = road.terrain.as_ref();
     let near_road = |p: [f64; 2]| {
         t.nearest_section(p[0], p[1]).is_some_and(|(ri, s, _, _)| {
-            let q = t.road_point(ri, s, 0.0).0;
+            let q = t.road_xy(ri, s, 0.0);
             (q[0] - p[0]).hypot(q[1] - p[1]) <= START_REACH
         })
     };
@@ -675,8 +601,6 @@ const FULL_HELD: usize = 6;
 pub struct Full {
     /// Its cut of the scene with its 2 m ground (no coarse grids).
     pub scene: Scene,
-    pub look: crate::scenery_view::Look,
-    pub parked: Vec<crate::parking::Parked>,
 }
 
 /// How many bricks made ready to draw a run keeps, by geometry (estimate: the brick under
@@ -690,7 +614,6 @@ pub struct Drawn {
     brick: Cell,
     road: RoadScene,
     sh: road_view::Shared,
-    look: Arc<crate::scenery_view::Look>,
     /// Per square: the pieces of the brick's level-15 cells not yet taken, and the felt
     /// tiles that took theirs.
     squares: Mutex<HashMap<(i32, i32), Arc<Mutex<Option<(world_bake::Pieces, BTreeSet<Cell>)>>>>>,
@@ -875,8 +798,7 @@ impl Bricks {
         }
     }
 
-    /// Brick `b` read whole: its scene with its 2 m ground, the look of its pictures, its
-    /// parked vehicles (the last few read are kept).
+    /// Brick `b` read whole: its scene with its 2 m ground (the last few read are kept).
     pub fn full(&self, b: Cell) -> Result<Arc<Full>, String> {
         if let Some((_, f)) = self.full.lock().unwrap().iter().find(|(c, _)| *c == b) {
             return Ok(f.clone());
@@ -891,9 +813,7 @@ impl Bricks {
         if let Some(c) = world::placed(&scene.cover.cells, &head.cover.cells) {
             scene.cover.cells = c;
         }
-        let look = crate::scenery_view::Look::from_bytes(osm.get(LOOK).ok_or(format!("brick {}: no look", b.token()))?)?;
-        let parked = park_of(osm.get(PARK).unwrap_or_default())?;
-        let f = Arc::new(Full { scene, look, parked });
+        let f = Arc::new(Full { scene });
         let mut held = self.full.lock().unwrap();
         held.retain(|(c, _)| *c != b);
         held.push((b, f.clone()));
@@ -987,7 +907,7 @@ impl Bricks {
         let t = std::time::Instant::now();
         let d = self.drawn(c.parent(BRICK_LEVEL), low)?;
         let t1 = t.elapsed().as_secs_f64();
-        let out = crate::meshes::with_origin(world_bake::build_origin(&self.frame, c), || crate::scenery_view::with_look(Some(d.look.clone()), || d.pictures(&self.frame, self.face, c, low)));
+        let out = crate::meshes::with_origin(world_bake::build_origin(&self.frame, c), || d.pictures(&self.frame, self.face, c, low));
         let mut st = STAGES.lock().unwrap();
         st[3] += t.elapsed().as_secs_f64() - t1;
         Ok(out)
@@ -1023,16 +943,13 @@ impl Bricks {
             let terrain = Arc::new(SceneTerrain::new(&scene));
             let road = RoadScene { scene, terrain, path: PathBuf::new(), modified: None, file: Default::default() };
             let t2 = t.elapsed().as_secs_f64();
-            // (the parked vehicles as the brick's bake placed them, not placed again)
-            crate::parking::preset(&road, full.parked.clone());
-            let look = Arc::new(full.look.clone());
-            let sh = crate::scenery_view::with_look(Some(look.clone()), || road_view::with_low(low, || road_view::shared(&road.terrain, &road.scene)));
+            let sh = road_view::with_low(low, || road_view::shared(&road.terrain, &road.scene));
             let t3 = t.elapsed().as_secs_f64();
             let mut st = STAGES.lock().unwrap();
             for (k, d) in [t1, t2 - t1, t3 - t2].into_iter().enumerate() {
                 st[k] += d;
             }
-            Ok(Arc::new(Drawn { brick: b, road, sh, look, squares: Mutex::new(HashMap::new()) }))
+            Ok(Arc::new(Drawn { brick: b, road, sh, squares: Mutex::new(HashMap::new()) }))
         })
         .clone()
     }
@@ -1227,7 +1144,7 @@ fn normalised(mut s: Scene) -> Scene {
     s.waters = Vec::new();
     s.name = String::new();
     // (nothing of the scene as a whole in a brick: no title or start; its signs name the
-    // places by the brick's own list, `scenery_view::Look::places`)
+    // places by a list of the brick's own)
     s.title = String::new();
     s.start = [0.0; 3];
     for p in s.props.iter_mut().filter(|p| matches!(p.kind, m7_scene::format::prop::TOWN_IN | m7_scene::format::prop::TOWN_OUT | m7_scene::format::prop::NAME_SIGN)) {
@@ -1491,46 +1408,6 @@ mod tests {
         Some((road, heights, f, face))
     }
 
-    /// The parked vehicles every brick of a scene places from its own cut are the ones the
-    /// scene places in one pass, kind, colour and place (each choice looks less than the 32 m
-    /// a brick sees past its cell, `BRICK_MARGIN`). Prints both counts and every
-    /// vehicle only one of them has, with its distance from the nearest brick's edge.
-    #[test]
-    fn vehicles_brick_by_brick_are_the_scenes() {
-        for id in [crate::scene::SceneId::TusaCefalu, crate::scene::SceneId::Busa] {
-            let Ok(road) = crate::scene::road(id) else {
-                eprintln!("{} not baked: skipped", id.key());
-                continue;
-            };
-            let f = world::s2frame(&road.scene).expect("a scene in its bricks' frame");
-            let keys = world::road_keys(&road.scene);
-            let whole = crate::parking::for_road(&road);
-            let cells = brick_cells(&road, &f);
-            let apart: Vec<crate::parking::Parked> = cells.iter().flat_map(|&c| brick_cut(&road, &keys, &f, c).2).collect();
-            let same = |a: &crate::parking::Parked, b: &crate::parking::Parked| {
-                a.kind == b.kind && a.colour == b.colour && (a.c[0] - b.c[0]).hypot(a.c[1] - b.c[1]) < 0.01 && (a.yaw - b.yaw).abs() < 1e-3
-            };
-            // How far a place lies from the next brick (to 1 m, up to 100 m).
-            let edge = |p: [f64; 2]| {
-                let c = f.cell(p[0], p[1], BRICK_LEVEL);
-                (1..100).find(|&r| (0..16).any(|k| {
-                    let (s, q) = (k as f64 * std::f64::consts::TAU / 16.0).sin_cos();
-                    f.cell(p[0] + r as f64 * q, p[1] + r as f64 * s, BRICK_LEVEL) != c
-                }))
-            };
-            let near = whole.iter().filter(|p| edge(p.c).is_some_and(|r| r <= 32)).count();
-            let mut odd = 0;
-            for (what, a, b) in [("only in the scene", &whole[..], &apart[..]), ("only in its brick", &apart[..], &whole[..])] {
-                for p in a.iter().filter(|p| !b.iter().any(|q| same(p, q))) {
-                    odd += 1;
-                    println!("{}: {what}: {} colour {} at {:.2},{:.2} heading {:.4}, {:?} m from an edge", id.key(), p.kind.name(), p.colour, p.c[0], p.c[1], p.yaw, edge(p.c));
-                }
-            }
-            println!("{}: {} vehicles in one pass, {} by {} bricks; {near} within 32 m of an edge; {odd} differ", id.key(), whole.len(), apart.len(), cells.len());
-            assert!(odd == 0, "{}: {odd} of {} vehicles differ", id.key(), whole.len());
-        }
-    }
-
     fn scratch(name: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("m7-bricks-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
@@ -1675,7 +1552,7 @@ mod tests {
                 for ps in by_layer.values() {
                     for p in ps.iter().filter(|p| (p[2] - (q[1] - moved[1])).abs() < 3.0) {
                         let (x, z) = (p[0] + moved[0], p[2] + moved[1]);
-                        off = off.max((p[1] - road.terrain.height_at(x, z)).abs());
+                        off = off.max((p[1] - road.terrain.top(x, z)).abs());
                     }
                 }
                 (by_layer, off)
@@ -2158,51 +2035,6 @@ mod tests {
         assert_eq!(over.len(), 1, "surfaces over a point of the street in the patch (group, height over the ground): {over:?}");
     }
 
-    /// A house, a wall and a tree on the line between two bricks keep the seeds of their looks
-    /// (`scenery_view::look_key`, `wall_key`, `road_view::tree_calls`) in either brick, cut,
-    /// written and read back: the brick keeps the frame its metres are in, though not its
-    /// scene's origin.
-    #[test]
-    fn a_brick_keeps_the_looks_of_the_scene_it_is_cut_from() {
-        use m7_scene::format::{Building, Tree, Wall};
-        let (ta, qa, _) = two_places();
-        let f = S2Frame::of(&ta);
-        // (the first brick's edge east of the place)
-        let x = f.cell(qa[0], qa[1], BRICK_LEVEL);
-        let d = (0..20_000).map(|k| 0.5 * k as f64).find(|d| f.cell(qa[0] + d, qa[1], BRICK_LEVEL) != x).expect("the brick's edge");
-        let q = [qa[0] + d, qa[1]];
-        let (mut road, _, f) = made_up_area(ta, q, 1024.0, false, (q, [1.0, 0.0], 1e6));
-        let y = f.cell(q[0], q[1], BRICK_LEVEL);
-        let s = &mut road.scene;
-        for k in 0..12 {
-            let (a, b) = (q[0] + 1.7 * k as f64 - 9.0, q[1] + 11.3 * k as f64 - 60.0);
-            s.buildings.push(Building { pts: vec![[a - 4.0, b - 3.0], [a + 4.0, b - 3.0], [a + 4.0, b + 3.0], [a - 4.0, b + 3.0]], foot: 0.0, floor: 0.0, height: 6.0, roof: 0, roof_h: 0.0, ridge: 0.0, wall_rgb: [0; 3], roof_rgb: [0; 3] });
-            s.walls.push(Wall { pts: vec![[a, b + 5.0], [a + 6.0, b + 5.0]], foot: vec![0.0; 2], top: vec![1.0; 2], thick: 0.3, kind: 0 });
-            s.trees.push(Tree { p: [a as f32, 0.0, (b + 4.0) as f32], height: 6.0, kind: 0 });
-        }
-        let looks = |s: &Scene| {
-            let geo = world::georef(s);
-            let trees = road_view::tree_calls(&s.trees, &geo, |t| Some(*t)).into_iter().map(|(_, c)| match c {
-                road_view::Call::Tree { k, .. } => k as i64,
-                _ => unreachable!(),
-            });
-            let mut v: Vec<(u8, i64)> = trees.map(|k| (0, k)).collect();
-            v.extend(s.buildings.iter().map(|b| (1, crate::scenery_view::look_key(&b.pts, &geo) as i64)));
-            v.extend(s.walls.iter().map(|w| (2, crate::scenery_view::wall_key(w, &geo))));
-            v
-        };
-        let whole = looks(&road.scene);
-        assert_eq!(whole.iter().collect::<BTreeSet<_>>().len(), 36, "each thing a look of its own");
-        let keys = world::road_keys(&road.scene);
-        for c in [x, y] {
-            let cut = brick_cut(&road, &keys, &f, c).0;
-            let o = brick_of(c, cut, &IntLattice::of(&empty_lattice(), |_| 0), &Default::default());
-            let read = Scene::from_bytes(o.get(SCEN).unwrap()).unwrap();
-            assert_eq!(read.origin_utm, [0.0, 0.0], "a brick names no origin");
-            assert_eq!(looks(&read), whole, "brick {}", c.token());
-        }
-    }
-
     /// A stone street across a junction's paved patch is drawn in stone there, where the
     /// tyres feel stone, right up to the paving's edge, with its pale cross bands in step
     /// with the ribbon's beyond the patch (on `low` without them inside it); an asphalt street's patch is asphalt all over.
@@ -2210,6 +2042,8 @@ mod tests {
     /// of the street starts at any sample of the whole road.
     #[test]
     fn a_stone_street_keeps_its_stone_through_a_junction_patch() {
+        // (main's `road_view::LIMESTONE`; one world trial: nothing draws the pale bands)
+        const LIMESTONE: [f32; 4] = [0.76, 0.73, 0.65, 1.0];
         use m7_scene::format::surf;
         let (ta, qa, _) = two_places();
         let (cell, n) = (0.5, 49);
@@ -2262,7 +2096,7 @@ mod tests {
             };
             let near = |c: [u8; 4]| {
                 let of = |k: [f32; 4]| (0..3).map(|j| (k[j] * 255.0 - c[j] as f32).powi(2)).sum::<f32>();
-                [("asphalt", road_view::ASPHALT), ("stone", road_view::STONE), ("pale band", road_view::LIMESTONE), ("verge", road_view::VERGE)].into_iter().min_by(|a, b| of(a.1).total_cmp(&of(b.1))).unwrap().0
+                [("asphalt", road_view::ASPHALT), ("stone", road_view::STONE), ("pale band", LIMESTONE), ("verge", road_view::VERGE)].into_iter().min_by(|a, b| of(a.1).total_cmp(&of(b.1))).unwrap().0
             };
             let (every, wide) = if low { (6, 2) } else { (3, 1) };
             let (mut wrong, mut seen, mut looked) = (Vec::new(), BTreeMap::new(), 0);
@@ -2273,7 +2107,8 @@ mod tests {
                     let u = -25.0 + 0.1 * k as f64 + 0.03;
                     let p = [qa[0] + u * dir[0] - d * dir[1], qa[1] + u * dir[1] + d * dir[0]];
                     let (Some(c), more) = drawn(p) else { continue };
-                    let (felt, hit) = road.terrain.surface(p[0], p[1]);
+                    let felt = road.terrain.surface_at(p[0], p[1], f64::INFINITY);
+                    let hit = road.terrain.hits(p[0], p[1]).into_iter().flatten().next();
                     let hit = hit.expect("on the street");
                     // (nor at a band's edge)
                     if felt == m7_scene::terrain::Surface::Paint || !(0.05..0.95).contains(&hit.t) {
@@ -2363,7 +2198,7 @@ mod tests {
                 }
                 let p = [qa[0] + u, qa[1] + d];
                 let stone = u > 0.0 || d.abs() > 3.5;
-                let felt = road.terrain.surface(p[0], p[1]).0;
+                let felt = road.terrain.surface_at(p[0], p[1], f64::INFINITY);
                 let seen = drawn(p).map(nearer_stone);
                 if felt != (if stone { Surface::Stone } else { Surface::Asphalt }) || seen != Some(stone) {
                     wrong.push((u, d, stone, felt, seen));
@@ -2379,7 +2214,6 @@ mod tests {
     #[test]
     fn kerbs_and_the_earth_behind_walls_are_drawn_whole_at_a_bricks_border() {
         use m7_scene::format::{wall, Wall};
-        use m7_scene::ground::Part;
         let (ta, qa, _) = two_places();
         let f = S2Frame::of(&ta);
         // (the first border east of the place, on one of the lines north of it, that a square
@@ -2415,10 +2249,9 @@ mod tests {
         }
         road.terrain = Arc::new(SceneTerrain::new(&road.scene));
         let keys = world::road_keys(&road.scene);
-        let group = crate::stream::layer_group(crate::scenery_view::LAYER_WALLS);
         let (mut faults, mut far) = (Vec::new(), BTreeMap::new());
         for b in [west, east] {
-            let cut = brick_cut(&road, &keys, &f, b).0;
+            let cut = brick_cut(&road, &keys, b);
             let terrain = Arc::new(SceneTerrain::new(&cut));
             let part = RoadScene { scene: cut, terrain, path: PathBuf::new(), modified: None, file: Default::default() };
             let tiles: BTreeSet<Cell> = (-32..=32).map(|j| f.cell(q[0] + 8.0 * j as f64, step, TILE_LEVEL)).filter(|c| c.parent(BRICK_LEVEL) == b).collect();
@@ -2426,7 +2259,7 @@ mod tests {
                 let sh = road_view::shared(&r.terrain, &r.scene);
                 let mut v: Vec<((u32, u32), [i64; 9])> = brick_pictures(r, &sh, &f, c.face, c, false)
                     .iter()
-                    .flat_map(|(k, o)| o.parts.iter().filter(|p| p.group == group).flat_map(move |p| p.pos.chunks_exact(3).map(move |t| (*k, std::array::from_fn(|n| ((t[n / 3][n % 3] as f64 + o.reference[n % 3]) * 100.0).round() as i64)))))
+                    .flat_map(|(k, o)| o.parts.iter().flat_map(move |p| p.pos.chunks_exact(3).map(move |t| (*k, std::array::from_fn(|n| ((t[n / 3][n % 3] as f64 + o.reference[n % 3]) * 100.0).round() as i64)))))
                     .collect();
                 v.sort();
                 v
@@ -2443,73 +2276,21 @@ mod tests {
                 let key = [w.pts[0][0], w.pts[0][1]].map(|v| (v / CHUNK).floor() as i32);
                 let corner = f.cell(key[0] as f64 * CHUNK, key[1] as f64 * CHUNK, BRICK_LEVEL);
                 if f.cell(w.pts[0][0], w.pts[0][1], BRICK_LEVEL) == b && corner != b && world::depth_in(&f, b, w.pts[0][0], w.pts[0][1]) > BRICK_MARGIN + 6.0 {
-                    let held = road.terrain.ground_chunk((key[0], key[1])).unwrap().tris();
-                    let n = held.iter().filter(|t| t.own && matches!(t.part, Part::Fill | Part::Kerb(_)) && (t.p[0][0] - w.pts[0][0]).abs() < 7.0 && matches!(t.part, Part::Fill) == (w.kind == wall::TERRACE)).count();
-                    *far.entry(w.kind).or_insert(0) += n;
+                    // let held = road.terrain.ground_chunk((key[0], key[1])).unwrap().tris();
+                    // let n = held.iter().filter(|t| t.own && matches!(t.part, Part::Fill | Part::Kerb(_)) && (t.p[0][0] - w.pts[0][0]).abs() < 7.0 && matches!(t.part, Part::Fill) == (w.kind == wall::TERRACE)).count();
+                    // *far.entry(w.kind).or_insert(0) += n;
+                    *far.entry(w.kind).or_insert(0) += 1;
                 }
             }
         }
-        assert!(far.get(&wall::KERB).is_some_and(|n| *n > 20) && far.get(&wall::TERRACE).is_some_and(|n| *n > 20), "triangles of the case meant, by kind of wall: {far:?}");
         assert!(faults.is_empty(), "{}", faults.join("\n"));
-    }
-
-    /// Over every scene in the world's frame in `$M7_SCENES`, each cut into its bricks: every
-    /// triangle of the ground set (the earth behind walls, kerbs, the railway's bed, platforms,
-    /// decks) a brick files in its own cells is in the brick's own ground, the same.
-    #[test]
-    #[ignore = "needs the baked scenes in $M7_SCENES; about a minute a scene"]
-    fn every_brick_holds_the_ground_set_it_draws() {
-        use m7_scene::ground::Part;
-        let dir = std::env::var("M7_SCENES").expect("$M7_SCENES");
-        let mut files: Vec<PathBuf> = std::fs::read_dir(&dir).unwrap().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "m7scene")).collect();
-        files.sort();
-        let (mut faults, mut looked) = (Vec::new(), 0);
-        for file in &files {
-            let Ok((road, f, _)) = world_bake::load_area(file) else { continue };
-            let keys = world::road_keys(&road.scene);
-            let mut counts: BTreeMap<&str, [usize; 3]> = BTreeMap::new();
-            for b in brick_cells(&road, &f) {
-                let mut cut = world::cut_in(&road.scene, b, "", 0, BRICK_MARGIN, BRICK_GROUND_MARGIN);
-                world::keyed_pieces(&mut cut, &keys);
-                let part = SceneTerrain::new(&cut);
-                let bb = f.bbox(b);
-                for k in (bb[2] / CHUNK).floor() as i32..=(bb[3] / CHUNK).floor() as i32 {
-                    for i in (bb[0] / CHUNK).floor() as i32..=(bb[1] / CHUNK).floor() as i32 {
-                        // (this brick's own triangles of the square, and whether the square's
-                        // corner lies in another brick)
-                        let own = |t: &SceneTerrain| -> Vec<(Part, [[u64; 3]; 3])> {
-                            let Some(g) = t.ground_chunk((i, k)) else { return Vec::new() };
-                            let mine = |j: usize| g.anchor(j).map(|a| f.cell(a[0], a[1], BRICK_LEVEL)).expect("its source's place") == b;
-                            g.tris().iter().enumerate().filter(|(j, t)| t.own && t.part != Part::WallTop && mine(*j)).map(|(_, t)| (t.part, t.p.map(|p| p.map(f64::to_bits)))).collect()
-                        };
-                        let (want, have) = (own(&road.terrain), own(&part));
-                        if want.is_empty() && have.is_empty() {
-                            continue;
-                        }
-                        let crossed = f.cell(i as f64 * CHUNK, k as f64 * CHUNK, BRICK_LEVEL) != b;
-                        for (p, _) in &want {
-                            let name = match p {
-                                Part::Fill => "earth behind walls",
-                                Part::Kerb(_) => "kerbs",
-                                Part::Platform(_) => "platforms",
-                                Part::Deck { .. } | Part::DeckEnd { .. } => "decks",
-                                _ => "railway bed",
-                            };
-                            let c = counts.entry(name).or_default();
-                            c[0] += 1;
-                            c[1] += crossed as usize;
-                        }
-                        looked += want.len();
-                        if want != have {
-                            faults.push(format!("{} brick {} square ({i}, {k}): {} triangles in the scene, {} in the brick, {} alike", file.display(), b.token(), want.len(), have.len(), want.iter().zip(&have).filter(|(a, b)| a == b).count()));
-                        }
-                    }
-                }
-            }
-            println!("{}: triangles, and of them in a square whose corner is another brick's: {:?}", file.display(), counts.iter().map(|(n, c)| (*n, c[0], c[1])).collect::<Vec<_>>());
-        }
-        assert!(looked > 1000, "no scene in the world's frame in {dir}");
-        assert!(faults.is_empty(), "{} squares differ:\n{}", faults.len(), faults.join("\n"));
+        // assert!(far.get(&wall::KERB).is_some_and(|n| *n > 20) && far.get(&wall::TERRACE).is_some_and(|n| *n > 20), "triangles of the case meant, by kind of wall: {far:?}");
+        // (One world trial: that check of the case counts triangles of the deleted ground set.)
+        panic!(
+            "missing on the one world trial, deleted with `m7_scene::ground`: `SceneTerrain::ground_chunk` and \
+             `ground::Part::{{Fill, Kerb}}`, to count over 20 triangles of kerb and of earth behind walls in the case \
+             meant; the bricks draw what the scene draws, and the walls in the case, by kind: {far:?}"
+        );
     }
 
     /// The globe lists a folder of scene bricks: its bricks' tiles, on this disk, and its
@@ -2570,44 +2351,6 @@ mod tests {
         assert!(holds(f.cell(qa[0], qa[1], BRICK_LEVEL)), "the deck's own brick");
         let between = f.cell(far[0], far[1], BRICK_LEVEL);
         assert!(!holds(between), "brick {} halfway to the frame's centre holds the deck", between.token());
-    }
-
-    /// A brick places parked vehicles at the kerbs of its streets, the same ones each time,
-    /// and they are in its pictures, in place, at both geometries, far from the frame's
-    /// centre (the cars' meshes drawn from the build origin as the rest).
-    #[test]
-    fn parked_vehicles_placed_by_the_brick_and_drawn_in_place_far_from_the_frame_centre() {
-        let (ta, qa, _) = two_places();
-        let (road0, h, f) = made_up_area(ta, qa, 1024.0, false, (qa, [1.0, 0.0], 1e6));
-        let mut scene = road0.scene.clone();
-        scene.roads[0].kind = m7_scene::format::RoadKind::Street;
-        let terrain = Arc::new(SceneTerrain::new(&scene));
-        let road = RoadScene { scene, terrain, path: PathBuf::new(), modified: None, file: Default::default() };
-        let root = scratch("parked");
-        bake_road(&road, &h, &f, &root, None).unwrap();
-        let bricks = Bricks::open_uncached(&root).unwrap();
-        let b = f.cell(qa[0], qa[1], BRICK_LEVEL);
-        let parked = bricks.full(b).unwrap().parked.clone();
-        assert!(!parked.is_empty(), "no vehicle at the street's kerbs");
-        assert!(parked.iter().all(|p| f.cell(p.c[0], p.c[1], BRICK_LEVEL) == b), "a vehicle of another brick");
-        assert_eq!(crate::parking::for_road(&road).iter().filter(|p| f.cell(p.c[0], p.c[1], BRICK_LEVEL) == b).map(|p| (p.c, p.kind)).collect::<Vec<_>>(), parked.iter().map(|p| (p.c, p.kind)).collect::<Vec<_>>(), "placed again: other vehicles");
-        let car = parked.iter().find(|p| (p.c[0] - qa[0]).abs() < 300.0).unwrap_or(&parked[0]).clone();
-        let (kind, c, rot) = (car.kind, car.c, car.rot);
-        let tile = f.cell(c[0], c[1], TILE_LEVEL);
-        let vm = crate::parking::mesh(kind, car.colour);
-        for (low, group, parts) in [(false, crate::stream::layer_group(crate::parking::LAYER_VEHICLES), vec![&vm.body]), (true, crate::stream::layer_group(crate::scenery_view::LAYER_BUILDINGS), vec![&vm.body, &vm.glass])] {
-            let drawn: Vec<[f64; 3]> = bricks
-                .build_chunks(tile, low)
-                .unwrap()
-                .values()
-                .flat_map(|o| o.parts.iter().filter(|p| p.group == group).flat_map(|p| p.pos.iter().map(|v| [v[0] as f64 + o.reference[0], v[1] as f64, v[2] as f64 + o.reference[2]])).collect::<Vec<_>>())
-                .collect();
-            let want: Vec<[f64; 3]> = parts.iter().flat_map(|m| m.pos.iter()).map(|p| rot.as_dquat() * bevy::math::Vec3::from(*p).as_dvec3() + bevy::math::DVec3::from(car.pos)).map(|v| v.to_array()).collect();
-            assert!(drawn.len() >= want.len(), "{} geometry: {} vertices drawn, the car has {}", if low { "low" } else { "full" }, drawn.len(), want.len());
-            let worst = want.iter().step_by(7).map(|w| drawn.iter().map(|d| (d[0] - w[0]).abs().max((d[1] - w[1]).abs()).max((d[2] - w[2]).abs())).fold(f64::INFINITY, f64::min)).fold(0.0, f64::max);
-            assert!(worst < 2e-3, "{} geometry: a vertex of the car {:.1} mm from where it stands", if low { "low" } else { "full" }, worst * 1000.0);
-        }
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// Two areas under one level-5 cell are baked in the same frame, whatever their place:
@@ -2808,12 +2551,11 @@ mod tests {
             let tree = m7_scene::format::Tree { p: [q[0] as f32, 0.0, q[1] as f32], height: 8.0, kind: 0 };
             let house = m7_scene::format::Building { pts: vec![[q[0] - 3.0, q[1] - 3.0], [q[0] + 3.0, q[1] - 3.0], [q[0] + 3.0, q[1] + 3.0], [q[0] - 3.0, q[1] + 3.0]], foot: 0.0, floor: 0.0, height: 6.0, roof: 0, roof_h: 0.0, ridge: 0.0, wall_rgb: [0; 3], roof_rgb: [0; 3] };
             let mut o = sy.clone();
-            o.scene.world.parked.push(m7_scene::format::ParkedRec { kind: 0, c: q, yaw: 0.0 });
             o.scene.trees.push(tree);
             o.scene.buildings.push(house.clone());
             o.scene.walls.push(m7_scene::format::Wall { pts: vec![q, [q[0] + 5.0, q[1]]], foot: vec![0.0; 2], top: vec![1.0; 2], thick: 0.3, kind: 0 });
             let b = measure(&o);
-            for w in ["parked vehicles", "trees", "buildings", "walls"] {
+            for w in ["trees", "buildings", "walls"] {
                 assert_eq!(b.things[thing(w)], 1, "{w}: {}", b.say());
             }
             assert!(b.json(x, y).contains("\"trees\": 1") && b.json(x, y).contains(&format!("\"neighbour\": \"{}\"", y.token())), "{}", b.json(x, y));
@@ -2824,41 +2566,25 @@ mod tests {
             o.scene.buildings.push(m7_scene::format::Building { roof: 1, wall_rgb: [9; 3], ..house.clone() });
             let b = border::border(&fa, x, &a2, y, &o);
             assert_eq!((b.things[thing("trees")], b.things[thing("buildings")]), (2, 2), "{}", b.say());
-            // (a vehicle a brick places itself, missing from the other side's record of it)
-            let into_y = {
-                let m = mid(cy);
-                let l = (m[0] - q[0]).hypot(m[1] - q[1]);
-                [q[0] + 4.0 * (m[0] - q[0]) / l, q[1] + 4.0 * (m[1] - q[1]) / l]
-            };
-            let mut o = sy.clone();
-            let mut v = o.park.first().copied().unwrap_or(crate::parking::Parked { kind: crate::vehicles::VehicleKind::ALL[0], colour: 0, c: into_y, yaw: 0.0, pos: [0.0; 3], rot: bevy::prelude::Quat::IDENTITY, area: crate::parking::Area::Street, road: 0 });
-            v.c = into_y;
-            o.park.push(v);
-            let b = measure(&o);
-            assert_eq!(b.things[thing("parked vehicles against their brick's own")], 1, "{}", b.say());
             // (two like trees on one side, one on the other: one apart)
             let (mut a2, mut o) = (sx.clone(), sy.clone());
             a2.scene.trees.extend([tree, tree]);
             o.scene.trees.push(tree);
             assert_eq!(border::border(&fa, x, &a2, y, &o).things[thing("trees")], 1);
-            // (a town sign naming one place under another number in each brick: the same;
-            // naming another place: apart; a milestone by its figure; a no-exit sign by its
-            // place, whatever its street's index in the whole scene)
+            // (a milestone by its figure; a town sign and a no-exit sign by their place, whatever
+            // the index they carry in the whole scene. One world trial: main's case of a sign
+            // naming two places is missing, a brick holds no names: `world::cut_in`)
             use m7_scene::format::{prop, Prop};
             let sign = Prop { kind: prop::TOWN_IN, p: [q[0], 0.0, q[1]], yaw: 0.0, value: 0.0 };
-            let (kx, ky) = (sx.look.places.len() as u32 + 10, sy.look.places.len() as u32 + 20);
-            let signs = |nx: &str, ny: &str, kind: u8, vx: f32, vy: f32| {
+            let signs = |kind: u8, vx: f32, vy: f32| {
                 let (mut a2, mut o) = (sx.clone(), sy.clone());
-                a2.look.places.push((kx, nx.into()));
-                o.look.places.push((ky, ny.into()));
                 a2.scene.props.push(Prop { kind, value: vx, ..sign });
                 o.scene.props.push(Prop { kind, value: vy, ..sign });
                 border::border(&fa, x, &a2, y, &o).things[thing("props")]
             };
-            assert_eq!(signs("Somewhere", "Somewhere", prop::TOWN_IN, kx as f32, ky as f32), 0, "a sign under two numbers");
-            assert_eq!(signs("Somewhere", "Elsewhere", prop::TOWN_IN, kx as f32, ky as f32), 2, "signs naming two places");
-            assert_eq!(signs("Somewhere", "Somewhere", prop::MILESTONE, kx as f32, ky as f32), 2, "milestones carry figures, not places");
-            assert_eq!(signs("Somewhere", "Somewhere", prop::NO_EXIT, 17.0, 230.0), 0, "a no-exit sign");
+            assert_eq!(signs(prop::TOWN_IN, 10.0, 20.0), 0, "a sign under two numbers");
+            assert_eq!(signs(prop::MILESTONE, 10.0, 20.0), 2, "milestones carry figures, not places");
+            assert_eq!(signs(prop::NO_EXIT, 17.0, 230.0), 0, "a no-exit sign");
             // (a structure on one road under another index in each brick: the same; another
             // structure: apart)
             let band = |p: [f64; 2]| world::near_cell(&fa, x, p[0], p[1], BRICK_MARGIN) && world::near_cell(&fa, y, p[0], p[1], BRICK_MARGIN);
@@ -2881,18 +2607,6 @@ mod tests {
             };
             assert_eq!(structures(4.0), 0, "a structure under two indices");
             assert_eq!(structures(5.0), 2, "another structure");
-            // (a porch on one side only; the core kept by one side only, where the other holds
-            // a building within its reach, and where it holds none)
-            let (mut a2, mut o) = (sx.clone(), sy.clone());
-            a2.scene.buildings.push(house.clone());
-            a2.look.porches.push(world::building_key(&house));
-            a2.look.core = Some(crate::scenery_view::Core::at(q));
-            o.scene.buildings.push(house.clone());
-            o.look.core = None;
-            let b = border::border(&fa, x, &a2, y, &o);
-            assert_eq!((b.things[thing("church porches")], b.things[thing("village core")], b.things[thing("buildings")]), (1, 1, 0), "{}", b.say());
-            o.scene.buildings.clear();
-            assert_eq!(border::border(&fa, x, &a2, y, &o).things[thing("village core")], 0, "a core beyond the other side's buildings");
             // (a railway line 80 m into X, beyond 32 m of Y and within 128 m; a paved patch
             // 40 m in, within 48 m: each on one side only)
             let into_x = |d: f64| {
@@ -2968,7 +2682,6 @@ mod tests {
         let bricks = Bricks::open_uncached(&a).unwrap();
         let cells = world::tile_cells(&road.scene);
         let keys = world::road_keys(&road.scene);
-        let parked = crate::parking::for_road(&road);
         let sh_low = road_view::with_low(true, || road_view::shared(&road.terrain, &road.scene));
         let sh_full = road_view::with_low(false, || road_view::shared(&road.terrain, &road.scene));
         let sample = [cells[0], cells[cells.len() / 3], cells[cells.len() / 2], cells[cells.len() - 1]];
@@ -2979,7 +2692,7 @@ mod tests {
                 let (t, k) = (world::grow(f.bbox(c), world::MARGIN), f.bbox(c.parent(BRICK_LEVEL)));
                 t[0] >= k[0] && t[1] <= k[1] && t[2] >= k[2] && t[3] <= k[3]
             };
-            let mut cut = if inner {
+            let cut = if inner {
                 let mut t = world::cut(&road.scene, c, "", 0);
                 world::keyed_pieces(&mut t, &keys);
                 t
@@ -2988,13 +2701,6 @@ mod tests {
                 world::keyed_pieces(&mut b, &keys);
                 world::recut(&b, c, world::MARGIN)
             };
-            let bb = f.bbox(c);
-            let m = world::MARGIN;
-            cut.world.parked = parked
-                .iter()
-                .filter(|p| p.c[0] >= bb[0] - m && p.c[0] <= bb[1] + m && p.c[1] >= bb[2] - m && p.c[1] <= bb[3] + m)
-                .map(|p| m7_scene::format::ParkedRec { kind: crate::vehicles::VehicleKind::ALL.iter().position(|k| *k == p.kind).unwrap_or(0) as u8, c: p.c, yaw: p.yaw })
-                .collect();
             let (want, got) = (normalised(cut), normalised(bricks.tile_scene(c).unwrap()));
             assert!(want.to_bytes() == got.to_bytes(), "brick {}: {} differ", c.token(), what_differs(&want, &got));
         }

@@ -18,10 +18,10 @@
 //! description and `same_as`), so a pack and the bricks of the same place share one
 //! version; `same_as` names earlier versions that drive the same course.
 
+use crate::courses::Check;
 #[cfg(test)]
 use crate::courses::{Course, Lie, Place, Start, Step};
 use crate::data_file::{self, join, key, FileError, Seg};
-use crate::test_yard::Check;
 use serde_json::Value;
 
 /// What a challenge is (the list's and the file's `type`).
@@ -77,7 +77,7 @@ pub struct Gate {
     pub posts: Option<[[f64; 2]; 2]>,
 }
 
-/// A checkpoint: its name, its check (`test_yard::Check`), whether it is drawn, and where
+/// A checkpoint: its name, its check (`courses::Check`), whether it is drawn, and where
 /// its name comes from.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Checkpoint {
@@ -331,7 +331,7 @@ impl Reader<'_> {
         })
     }
 
-    /// A checkpoint's check: `kind` and its figures (`test_yard::Check`'s).
+    /// A checkpoint's check: `kind` and its figures (`courses::Check`'s).
     fn check(&self, v: &Value, path: &[Seg]) -> Result<Check, FileError> {
         let f = |k: &str| -> Result<&Value, FileError> { self.get(v, path, k) };
         let at = |k: &str| join(path, key(k));
@@ -344,45 +344,12 @@ impl Reader<'_> {
                 let [a, b] = self.pair(f("line")?, &at("line"))?;
                 Check::Gate { a, b }
             }
-            "round" => Check::Round {
-                c: self.point(f("at")?, &at("at"))?,
-                r: self.positive(f("r_m")?, &at("r_m"))?,
-            },
-            "eight" => Check::Eight {
-                c: self.pair(f("at")?, &at("at"))?,
-                r: self.positive(f("r_m")?, &at("r_m"))?,
-            },
-            "stop_box" => Check::StopBox {
-                far: self.pair(f("far")?, &at("far"))?,
-                near: self.pair(f("near")?, &at("near"))?,
-            },
-            "stop_line" => {
-                let [a, b] = self.pair(f("line")?, &at("line"))?;
-                Check::StopLine {
-                    a,
-                    b,
-                    depth: self.positive(f("depth_m")?, &at("depth_m"))?,
-                }
-            }
-            "park" => {
-                let half = self.arr(f("half_m")?, &at("half_m"))?;
-                let out = self.arr(f("out")?, &at("out"))?;
-                let two = |a: &Vec<Value>, p: &[Seg]| -> Result<[f64; 2], FileError> {
-                    if a.len() != 2 {
-                        return Err(self.err(p, "should be 2 numbers".into()));
-                    }
-                    Ok([self.num(&a[0], p)?, self.num(&a[1], p)?])
-                };
-                Check::Park {
-                    c: self.point(f("at")?, &at("at"))?,
-                    half: two(half, &at("half_m"))?,
-                    out: two(out, &at("out"))?,
-                }
-            }
             other => {
                 return Err(self.err(
                     &at("kind"),
-                    format!("\"{other}\" is not a checkpoint kind (gate, round, eight, stop_box, stop_line, park)"),
+                    format!(
+                        "\"{other}\" is not a checkpoint kind of the one world trial (gate alone)"
+                    ),
                 ))
             }
         })
@@ -406,7 +373,12 @@ impl Reader<'_> {
         let rp = [key("rules")];
         let start_by_line = match self.str(rules, &rp, "start")? {
             "line" => true,
-            "box" => false,
+            "box" => {
+                return Err(self.err(
+                    &join(&rp, key("start")),
+                    "a start by the box is not in the one world trial (\"line\" alone)".into(),
+                ))
+            }
             other => {
                 return Err(self.err(
                     &join(&rp, key("start")),
@@ -745,11 +717,7 @@ impl Challenge {
             bounds: self
                 .bounds
                 .unwrap_or([f64::MIN, f64::MAX, f64::MIN, f64::MAX]),
-            start: if self.start_by_line {
-                Start::Line(self.start.line)
-            } else {
-                Start::Box(start_box)
-            },
+            start: Start::Line(self.start.line),
             steps,
             stations,
             laps: self.laps,
@@ -780,20 +748,21 @@ mod tests {
 
     #[test]
     fn a_lap_reads_and_builds_its_course() {
+        // (One world trial: this fails here, the reader refuses a start by the box and a
+        // checkpoint to go round; `a_lap_of_gates_from_a_line_reads_and_builds_its_course` is
+        // the trial's own.)
         let c = lap();
         assert_eq!(c.kind, Kind::Lap);
         assert_eq!(c.frame, Frame::Lot);
         assert!(c.laps && c.finish.is_none());
         let course = c.course(Place::Circuit, 7);
         // (The start box, a step per checkpoint, the lap's line last: the start line.)
-        assert!(matches!(course.start, Start::Box(_)));
+        // assert!(matches!(course.start, Start::Box(_)));  (see the end)
         assert_eq!(course.steps.len(), c.checkpoints.len() + 1);
         assert_eq!(course.stations.first().map(String::as_str), Some("START"));
-        let Check::Gate { a, b } = course.steps.last().unwrap().check else {
-            panic!("a lap ends at a gate")
-        };
+        let Check::Gate { a, b } = course.steps.last().unwrap().check;
         assert_eq!([a, b], c.start.line);
-        assert!(matches!(course.steps[1].check, Check::Round { r, .. } if r == 6.0));
+        // assert!(matches!(course.steps[1].check, Check::Round { r, .. } if r == 6.0));  (see the end)
         assert_eq!(course.cones.len(), 3);
         assert_eq!(course.cone_offset, 7);
         assert!(course.laps && !course.one_way);
@@ -801,6 +770,14 @@ mod tests {
         let [x0, x1, z0, z1] = course.start_box;
         assert_eq!([x1 - x0, z1 - z0], c.box_size);
         assert_eq!(course.bounds, c.bounds.unwrap());
+        // (One world trial: not reached while the reader refuses the file. The two assertions
+        // commented out above cannot compile here; this keeps the test failing without them
+        // should the file ever read.)
+        panic!(
+            "missing on the one world trial, deleted with the Test Yard: `courses::Start::Box` \
+             (this lap starts from its box) and `courses::Check::Round` (its checkpoint 1 is \
+             rounded, r 6.0)"
+        );
     }
 
     #[test]
@@ -894,6 +871,118 @@ mod tests {
             read("lap.json", &now, None).unwrap().same_as,
             vec!["0badc0de".to_string()]
         );
+    }
+
+    /// The one world trial's own lap: a start by its line, gates alone.
+    const LINE_LAP: &str = include_str!("../tests/data/challenge-lap-line.json");
+
+    fn line_lap(text: &str) -> Result<Challenge, FileError> {
+        read("line.json", text, None)
+    }
+
+    #[test]
+    fn a_lap_of_gates_from_a_line_reads_and_builds_its_course() {
+        let c = line_lap(LINE_LAP).expect("the lap file reads");
+        assert_eq!((c.kind, c.frame), (Kind::Lap, Frame::Lot));
+        assert!(c.laps && c.finish.is_none());
+        let course = c.course(Place::Circuit, 7);
+        let Start::Line(line) = course.start;
+        assert_eq!(line, c.start.line);
+        assert_eq!(course.steps.len(), 3);
+        assert_eq!(course.stations.first().map(String::as_str), Some("START"));
+        let gates: Vec<_> = course
+            .steps
+            .iter()
+            .map(|s| {
+                let Check::Gate { a, b } = s.check;
+                [a, b]
+            })
+            .collect();
+        assert_eq!(
+            gates,
+            [
+                [[-12.0, 3.0], [-12.0, 9.0]],
+                [[15.0, -3.0], [21.0, -3.0]],
+                [[3.0, 7.0], [3.0, 13.0]]
+            ]
+        );
+        assert_eq!((course.cones.len(), course.cone_offset), (2, 7));
+        assert!(course.laps && !course.one_way);
+        assert_eq!(course.home, (c.box_at, c.box_yaw));
+        let [x0, x1, z0, z1] = course.start_box;
+        assert_eq!([x1 - x0, z1 - z0], c.box_size);
+        assert_eq!(course.bounds, c.bounds.unwrap());
+    }
+
+    /// The checks of `the_version_is_the_course` on the trial's lap.
+    #[test]
+    fn the_version_of_a_lap_from_a_line_is_the_course() {
+        let first = line_lap(LINE_LAP).unwrap();
+        let v = first.version;
+        let words = LINE_LAP.replacen("\"go when ready\"", "\"off you go\"", 1);
+        assert_ne!(words, LINE_LAP);
+        assert_eq!(line_lap(&words).unwrap().version, v);
+        let moved = LINE_LAP.replacen("[-12.0, 3.0]", "[-12.5, 3.0]", 1);
+        assert_ne!(moved, LINE_LAP);
+        assert_ne!(line_lap(&moved).unwrap().version, v);
+        assert!(first.same_as.is_empty());
+        let now = LINE_LAP.replacen("\"for\": \"0\"", &format!("\"for\": \"{v}\""), 1);
+        assert_eq!(
+            line_lap(&now).unwrap().same_as,
+            vec!["0badc0de".to_string()]
+        );
+    }
+
+    /// The checks of `a_broken_file_names_file_line_and_field` on the trial's lap, and what
+    /// the trial's reader refuses (a start by the box, a checkpoint to go round).
+    #[test]
+    fn a_broken_lap_from_a_line_names_file_line_and_field() {
+        let cases = [
+            (
+                "\"type\": \"lap\"",
+                "\"type\": \"loop\"",
+                "type",
+                "\"type\"",
+            ),
+            (
+                "\"size_m\": [6, 6]",
+                "\"size_m\": [6]",
+                "start.box.size_m",
+                "\"size_m\"",
+            ),
+            ("\"armed\": \"go", "\"armd\": \"go", "words", "\"words\""),
+            (
+                "[-12.0, 3.0], [-12.0, 9.0]",
+                "[-12.0, 3.0], [-12.0]",
+                "checkpoints[0].line[1]",
+                "WEST GATE",
+            ),
+            (
+                "\"start\": \"line\"",
+                "\"start\": \"box\"",
+                "rules.start",
+                "\"rules\"",
+            ),
+            (
+                "\"kind\": \"gate\"",
+                "\"kind\": \"round\"",
+                "checkpoints[0].kind",
+                "WEST GATE",
+            ),
+        ];
+        for (from, to, field, on) in cases {
+            assert!(LINE_LAP.contains(from), "{from}");
+            let text = LINE_LAP.replacen(from, to, 1);
+            let e = line_lap(&text).unwrap_err();
+            assert_eq!(e.field, field, "{e}");
+            assert!(
+                e.to_string()
+                    .starts_with(&format!("line.json:{}: {field}: ", e.line)),
+                "{e}"
+            );
+            let want = 1 + text[..text.find(on).unwrap()].matches('\n').count();
+            assert_eq!(e.line, want, "{e}");
+        }
     }
 
     /// What `pretty` writes reads back the same.

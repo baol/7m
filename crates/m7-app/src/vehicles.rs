@@ -13,7 +13,7 @@
 //! parts of their own (`wheel_part`) merged in at the spec's wheel centres; `build_body`
 //! leaves them out.
 
-use crate::layout::{Obstacle, ObstacleGrid, ObstacleKind, Shape};
+use crate::layout::{Obstacle, ObstacleKind, Shape};
 use crate::meshes::{cylinder, MeshBuilder};
 use bevy::prelude::*;
 
@@ -696,11 +696,7 @@ fn show_vehicle(
         spawn_vehicle(c, m, mt, spec.kind, spec.colour, t)
     };
     commands.insert_resource(ShownVehicle(e));
-    let layout = &mut sim.0.layout;
-    layout.obstacles.push(obstacle(spec.kind, [x, z], yaw));
-    if layout.grid.is_some() {
-        layout.grid = Some(ObstacleGrid::build(&layout.obstacles));
-    }
+    sim.0.layout.obstacles.push(obstacle(spec.kind, [x, z], yaw));
 }
 
 /// Orbit cameras: keep the view the camera system chose round the car, moved so it looks at

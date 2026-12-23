@@ -80,7 +80,7 @@ fn the_course_is_found_by_name_in_the_scene() {
     assert!((400.0..700.0).contains(&c.lead.len), "{}", c.lead.len);
     let tf = &challenge_fix::CEFALU_FINISH;
     assert!(r.scene.roads[c.finish_road].osm.contains(&tf.line_way));
-    let (q, _, _) = r.terrain.road_point(c.finish_road, c.finish.s, 0.0);
+    let q = r.terrain.road_xy(c.finish_road, c.finish.s, 0.0);
     assert!(
         (q[0] - tf.line_at[0]).hypot(q[1] - tf.line_at[1]) < 2.0,
         "the line at the pin: {q:?}"
@@ -504,7 +504,7 @@ fn the_start_box_is_on_the_forecourt_before_the_line() {
             let p = [m[0] + u * cs + v * sn, m[1] - u * sn + v * cs];
             assert!(course.in_start_box(p), "{u} {v}");
             assert_eq!(
-                t.surface(p[0], p[1]).0,
+                t.surface_at(p[0], p[1], f64::INFINITY),
                 m7_scene::terrain::Surface::Asphalt,
                 "plain asphalt at {p:?}"
             );
@@ -535,7 +535,7 @@ fn the_start_box_is_on_the_forecourt_before_the_line() {
     // Its flag: the pole on the ground under it, off every road, clear of the houses and
     // walls as the board's foot is, its cloth's sweep clear of them too.
     let (fq, fly) = drawn.flag;
-    assert!((fq[1] - (t.height_at_bare(fq[0], fq[2]) - 0.1)).abs() < 1e-9);
+    assert!((fq[1] - (t.top(fq[0], fq[2]) - 0.1)).abs() < 1e-9);
     assert_eq!(t.owner_road(fq[0], fq[2]), None, "the flag off every road");
     use crate::course_view::{near_built, CLOTH_CLEAR};
     use crate::road_course::BOARD_CLEAR;
@@ -1318,7 +1318,7 @@ fn a_cut_through_a_town_finishes_the_run() {
         assert!(far > road_course::OFF_ROUTE, "{town}: a cut off the route");
         cut.push(far_p);
         let back = (m + 200.0).min(turn - 10.0);
-        cut.push(t.road_point(0, c.station(back), -1.8).0);
+        cut.push(t.road_xy(0, c.station(back), -1.8));
         let mut g = Road::armed(&r);
         g.run_to(&c, m, 30.0);
         assert_eq!(g.phase(), Some(Phase::Running));
@@ -1521,7 +1521,7 @@ fn a_reset_where_a_way_in_leaves_the_route_keeps_the_run() {
     // (The jump the readout's figure has there, and none in the steady one.)
     let w = &c.ins[1];
     // (From the route's point where the way leaves it.)
-    let (a, b) = (t.road_point(0, w.leave, 0.0).0, point_on(&w.path, 12.0));
+    let (a, b) = (t.road_xy(0, w.leave, 0.0), point_on(&w.path, 12.0));
     let ja = c.locate(t, a).unwrap().0 - c.locate(t, b).unwrap().0;
     let js = c.steady_along(t, a).unwrap() - c.steady_along(t, b).unwrap();
     println!("from the fork 12 points down the way: {ja:.0} m read, {js:.0} m steady");
@@ -1531,12 +1531,12 @@ fn a_reset_where_a_way_in_leaves_the_route_keeps_the_run() {
     // fork to 12 points down Via Giovanni Meli, and from the main road's way in, 10 points in,
     // to the route 20 m past the turn.
     let turn = c.ins[0].leave;
-    let past = t.road_point(0, turn + c.dir * 20.0, -1.8).0;
+    let past = t.road_xy(0, turn + c.dir * 20.0, -1.8);
     for (name, from_m, before, after) in [
         (
             "the fork",
             c.along(w.leave) - 5.0,
-            t.road_point(0, c.station(c.along(w.leave) - 5.0), -1.8).0,
+            t.road_xy(0, c.station(c.along(w.leave) - 5.0), -1.8),
             point_on(&w.path, 12.0),
         ),
         (
@@ -1549,7 +1549,7 @@ fn a_reset_where_a_way_in_leaves_the_route_keeps_the_run() {
         let mut g = Road::armed(&r);
         g.run_to(&c, from_m - 100.0, 30.0);
         g.go(c.station(from_m - 100.0), c.station(from_m), 20.0, -1.8);
-        g.go_path(&[t.road_point(0, c.station(from_m), -1.8).0, before], 5.0);
+        g.go_path(&[t.road_xy(0, c.station(from_m), -1.8), before], 5.0);
         let t0 = g.runs.run.as_ref().unwrap().1.t0;
         g.runs.forget_last_on();
         g.sim.cars[0].resets += 1;
@@ -1605,7 +1605,7 @@ fn a_reset_off_the_road_puts_the_car_back_on_the_route_at_10_s() {
     g.run_to(&c, m, 30.0);
     let t0 = g.runs.run.as_ref().unwrap().1.t0;
     // Off the road, straight out to that spot, and R.
-    let left = t.road_point(0, c.station(m), -1.8).0;
+    let left = t.road_xy(0, c.station(m), -1.8);
     g.go_path(&[left, far], 15.0);
     assert!(g.shown().contains("OFF THE ROUTE"), "{}", g.shown());
     g.runs.hud.clear();
@@ -1950,7 +1950,7 @@ fn a_hint_cone_on_the_road_is_hit() {
         .as_ref()
         .unwrap()
         .terrain
-        .height_at_bare(p[0], p[1]);
+        .top(p[0], p[1]);
     assert!(
         ground > 2.0 && (y0 - ground).abs() < 0.5,
         "a cone on the scene's ground ({ground:.2}), above the lot's: {y0}"
@@ -2016,7 +2016,7 @@ fn going_round_a_split_adds_no_seconds_to_the_coast_clock() {
 /// the same course, so times saved under it stay current.
 #[test]
 fn the_file_is_the_course_found_in_code() {
-    use crate::test_yard::Check;
+    use crate::courses::Check;
     let Some(r) = road() else { return };
     let (code, _) = found(&r);
     let file = resolved(&r);
@@ -2031,7 +2031,6 @@ fn the_file_is_the_course_found_in_code() {
     };
     let ends = |c: &Check| match c {
         Check::Gate { a, b } => [*a, *b],
-        other => panic!("a gate, not {other:?}"),
     };
     near(file.start_line[0], code.start_line[0], "start line");
     near(file.start_line[1], code.start_line[1], "start line");
