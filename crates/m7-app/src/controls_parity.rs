@@ -27,7 +27,7 @@
 
 use crate::cars::CarKind;
 use crate::controls::shaping::curve::{Control, Curve, Response};
-use crate::controls::shaping::{Aids, RawInput, KEY_BRAKE};
+use crate::controls::shaping::{Aids, KeySettings, RawInput};
 use crate::controls::{slip_rate_of, CarSide, Controller, Scripted};
 use crate::sim::{Sim, DT};
 use crate::sim_car::SimCar;
@@ -92,7 +92,8 @@ fn cars() -> Vec<(String, Figures)> {
 /// as `SimCar::shape_input` does.
 fn today(car: &Figures) -> Box<dyn FnMut(&RawInput, &Profile) -> Controls> {
     let car = *car;
-    let mut s = Scripted::new(crate::cars::keys_base_lock_deg());
+    let keys = *KeySettings::built_in();
+    let mut s = Scripted::new(crate::cars::keys_base_lock_deg(), keys);
     Box::new(move |raw, p| {
         if p.reset {
             s.reset();
@@ -261,6 +262,10 @@ const KEYS_STEER: &[Seg] = &[
     steer(500, 0.0, 0.0),
 ];
 
+/// How far the recorded cases press the brake: part of the record, whatever the brake key's
+/// setting is (`KeyBrake::limit`).
+const CASE_BRAKE: f64 = 0.7;
+
 /// Keys: throttle and brake taps and holds, wheels that spin up, spin hard and grip again
 /// (`Seg::spin`), both pedals at once, the handbrake, the clutch.
 const KEYS_PEDALS: &[Seg] = &[
@@ -297,21 +302,21 @@ const KEYS_PEDALS: &[Seg] = &[
     },
     throttle(1000, 1.0),
     IDLE,
-    brake(30, KEY_BRAKE),
+    brake(30, CASE_BRAKE),
     IDLE,
-    brake(60, KEY_BRAKE),
+    brake(60, CASE_BRAKE),
     IDLE,
-    brake(120, KEY_BRAKE),
+    brake(120, CASE_BRAKE),
     IDLE,
-    brake(250, KEY_BRAKE),
+    brake(250, CASE_BRAKE),
     IDLE,
     Seg {
         spin: at(-0.2),
-        ..brake(800, KEY_BRAKE)
+        ..brake(800, CASE_BRAKE)
     },
     Seg {
         throttle: at(1.0),
-        ..brake(300, KEY_BRAKE)
+        ..brake(300, CASE_BRAKE)
     },
     Seg {
         ms: 50,

@@ -4,7 +4,7 @@
 
 use crate::cars::CarKind;
 use crate::circuit::{Circuit, FORD_D};
-use crate::controls::shaping::{RawInput, KEY_BRAKE};
+use crate::controls::shaping::{KeySettings, RawInput};
 use crate::course_run::{step, Runs};
 use crate::courses::Phase;
 use crate::sim::{Sim, DT};
@@ -57,7 +57,7 @@ pub(crate) fn drive(sim: &Sim, aim: [f64; 2], target: f64, st: &mut (f64, f64)) 
     st.1 = (0.15 + 0.5 * (1.10 * v + 0.5 - rim)).clamp(0.0, 1.0);
     let th = (st.0 + 0.4 * (target - v)).clamp(0.0, 1.0).min(st.1);
     let brake = if v > target + 1.0 {
-        (0.3 * (v - target)).clamp(0.0, KEY_BRAKE)
+        (0.3 * (v - target)).clamp(0.0, KeySettings::built_in().brake.limit)
     } else {
         0.0
     };

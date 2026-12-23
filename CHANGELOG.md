@@ -11,6 +11,11 @@
   controller, wheel and touch behave as before. One thing shows: the drawer's Controller
   tab gives the car's own full lock right after a reset or a change of car, where it said
   24.7 degrees until the car had moved on a step.
+- The keyboard's feel is in a file of figures: how fast the keys turn the wheel and let it
+  centre, how much lock they give at speed, how fast the throttle and brake follow, and how
+  far the brake key presses. The game drives as before; put your own copy in
+  `controls/keyboard.json` beside `controls.json`, change a figure and start the game again
+  (see the manual, "The keyboard's feel").
 - For developers: the car models can be written as GLB files, which Blender opens:
   `7m --export-models DIR` writes every parked vehicle and every driven car,
   `--export-vehicle KIND[,COLOUR] OUT.glb` and `--export-car NAME OUT.glb` one. Wheels,

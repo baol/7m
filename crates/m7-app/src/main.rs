@@ -618,6 +618,11 @@ fn run(args: Vec<String>) {
     }
 
     paths::prepare();
+    // The player's own keyboard settings, before any car is built (tool runs: the game's, as
+    // the self-test, which has ended the run above).
+    if !tool_run {
+        controls::settings::load_player();
+    }
     // The sky's time: `--time` for this run, else the clock plus the saved time shift (tool
     // runs: the clock, nothing saved).
     let sky_fixed = arg_value(&args, "--time").map(|v| {

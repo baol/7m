@@ -1,7 +1,7 @@
 //! Headless self-test (`--selftest`): drives the real `Sim` (physics, input shaping,
 //! contacts, cones) through a scripted run and checks it stays sane. No window, no Bevy.
 
-use crate::controls::shaping::{RawInput, KEY_BRAKE};
+use crate::controls::shaping::{KeySettings, RawInput};
 use crate::sim::{Sim, DT};
 use m7_physics::nalgebra::Vector3;
 use std::time::Instant;
@@ -104,13 +104,18 @@ pub(crate) fn auto_shift(sim: &mut Sim, max_gear: i32) {
     }
 }
 
+/// How far the brake key presses the pedal, by the game's own settings.
+pub(crate) fn key_brake() -> f64 {
+    KeySettings::built_in().brake.limit
+}
+
 pub(crate) fn speed_throttle(sim: &Sim, target: f64) -> (f64, f64) {
     let v = sim.cars[0].car.telemetry().speed;
     let e = target - v;
     if e > 0.0 {
         ((e * 0.4).clamp(0.0, 1.0), 0.0)
     } else if e < -2.0 {
-        (0.0, KEY_BRAKE)
+        (0.0, key_brake())
     } else {
         (0.0, 0.0)
     }
@@ -216,7 +221,7 @@ pub(crate) fn drive_path(
     }
     // Stop.
     run_for(sim, ck, phase, 2.5, |_| RawInput {
-        brake: KEY_BRAKE,
+        brake: key_brake(),
         ..Default::default()
     });
     st
@@ -389,7 +394,7 @@ pub(crate) fn terrain_cases(sim: &mut Sim, ck: &mut Checker) {
             }
             st.reached = i >= wps.len();
             run_for(sim, ck, "island", 2.5, |_| RawInput {
-                brake: KEY_BRAKE,
+                brake: key_brake(),
                 ..Default::default()
             });
             st
@@ -478,7 +483,7 @@ pub(crate) fn crash(
         }
         let raw = if hit_at.is_some() {
             RawInput {
-                brake: KEY_BRAKE,
+                brake: key_brake(),
                 ..Default::default()
             }
         } else {
@@ -747,7 +752,7 @@ pub fn run() -> bool {
         }
     });
     run_for(&mut sim, &mut ck, "cone", 3.0, |_| RawInput {
-        brake: KEY_BRAKE,
+        brake: key_brake(),
         ..Default::default()
     });
     let moved = (sim.cones[ci].base_position() - cone_start).norm();

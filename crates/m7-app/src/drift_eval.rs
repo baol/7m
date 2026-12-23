@@ -111,7 +111,8 @@ impl Hands {
     fn new(steer: f64, throttle: f64, stick: bool) -> Hands {
         // (The pedals go straight through it, so only the wheel has a position to take over.)
         let law = stick.then(|| {
-            let mut law = shaping::Hands::new(crate::cars::keys_base_lock_deg());
+            let keys = *shaping::KeySettings::built_in();
+            let mut law = shaping::Hands::new(crate::cars::keys_base_lock_deg(), keys);
             law.take_wheel_at(steer);
             law
         });

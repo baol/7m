@@ -691,6 +691,27 @@ busy machine its figures move by a few nanoseconds from run to run: compare runs
 one after the other, or count instructions (`/usr/bin/time -l` on macOS prints the
 instructions retired).
 
+### The keyboard's figures
+
+`assets/controls/keyboard.json`, built into the game, holds every figure of the keyboard's
+shaping, one to a line: the steering keys' rates and limit, the pedals' rates, how far the
+brake key presses (`KeySettings` in `crates/m7-app/src/controls/shaping/keyboard.rs` says
+each one's unit; the manual, "The keyboard's feel", what each does). It is read through
+`data_file.rs`, so a mistake is named with the file, the line and the field.
+
+To try a figure without a build, copy the file to `controls/keyboard.json` in the folder of
+`controls.json` (`$M7_HOME/controls/keyboard.json` when `M7_HOME` is set), change it and
+start the game again. Only a normal run reads that copy
+(`controls::settings::load_player`, called from `main.rs`): the self-test, the tests,
+`--replay`, `--screenshot`, `--shots` and `--bench` drive on the built-in file.
+
+To make a figure the game's, change the built-in file, count its `revision` up, and change
+the test that names each figure (`keyboard::tests::the_games_figures`). The self-test's
+lines then change, the parity record below is made anew (not for `brake.limit`: the
+recorded cases press the brake by a figure of their own), and
+`the_flick_starts_from_the_keys_rates` goes when a steering figure has changed: the stick's
+flick keeps its own.
+
 ### The controls parity record
 
 `controls_parity` (`crates/m7-app/src/controls_parity.rs`) holds what the input shaping

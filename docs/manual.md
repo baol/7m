@@ -1387,6 +1387,32 @@ action its default keys. A file saved before the car's own control was one actio
 its `"four_wheel_drive"` and `"sunroof"` entries over to `"car_control"` (one key from
 each, none twice; an entry `"car_control"` in the file wins).
 
+#### The keyboard's feel
+
+How the keys move the controls is a file of figures, `keyboard.json`. To try your own, put a
+copy of the game's file
+([assets/controls/keyboard.json](../assets/controls/keyboard.json)) in the folder `controls`
+beside `controls.json` (see [Where your files live](#where-your-files-live)), change a figure
+and start the game again. Yours is then used instead of the game's, so it must be whole: with
+a figure missing or out of range the game says which one and on what line, in the terminal it
+was started from, and drives on its own figures. Take the file away to go back.
+
+| Figure | Game's | What it does |
+| --- | --- | --- |
+| `steer`: `turn` | 2.2 | how fast a key turns the wheel when the car stands still, in full locks per second |
+| `turn_half_speed` | 10 | the speed in m/s (36 km/h) at which that is half as fast |
+| `centre` | 3.5 | how fast the wheel comes back when you let go, in full locks per second |
+| `centre_half_speed` | 25 | the speed in m/s (90 km/h) at which that is half as fast |
+| `limit_half_speed` | 14 | the speed in m/s (50 km/h) at which a held key gives half the lock |
+| `limit_floor` | 0.18 | the least share of the lock a held key gives, however fast you go (at most 1) |
+| `extra_lock_speed` | 4 | the speed in m/s (14 km/h) at which half is left of the extra lock of a setup with a longer steering rack |
+| `throttle`: `rise`, `fall` | 5, 8 | how fast the pedal goes down and comes up, in full travels per second: 5 is a fifth of a second for all of it |
+| `brake`: `limit` | 0.7 | how far the brake key presses the pedal; 1 is all the way, which locks wheels |
+| `brake`: `rise`, `fall` | 5, 10 | as for the throttle |
+
+The file has no keys in it: those stay in `controls.json`. The self-test and the runs that
+only take pictures or measure use the game's figures.
+
 ### Gamepad
 
 The stick and both triggers have a progressive response by default: half travel gives
@@ -2116,6 +2142,7 @@ passes: their cost on a real graphics card has not been measured yet.
 | | macOS | Linux |
 | --- | --- | --- |
 | controller and key bindings (`controls.json`) | `~/Library/Application Support/7m/` | `$XDG_CONFIG_HOME/7m/` (default `~/.config/7m/`) |
+| your copy of the keyboard's figures, read instead of the game's at the next launch (`controls/keyboard.json`) | `~/Library/Application Support/7m/controls/` | `$XDG_CONFIG_HOME/7m/controls/` (default `~/.config/7m/controls/`) |
 | graphics quality and reverse view (`graphics.json`) | `~/Library/Application Support/7m/` | `$XDG_CONFIG_HOME/7m/` (default `~/.config/7m/`) |
 | time of day shift (`sky.json`) | `~/Library/Application Support/7m/` | `$XDG_CONFIG_HOME/7m/` (default `~/.config/7m/`) |
 | chosen car (`car.json`) | `~/Library/Application Support/7m/` | `$XDG_CONFIG_HOME/7m/` (default `~/.config/7m/`) |

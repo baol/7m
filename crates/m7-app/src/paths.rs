@@ -1,5 +1,6 @@
 //! Where the user's files live: `controls.json` (controller bindings), `setups/*.json`
-//! (saved setups) and `telemetry.csv` (the last drive).
+//! (saved setups) and `telemetry.csv` (the last drive); a player's own device files, if any
+//! (`controls/keyboard.json`), beside `controls.json`.
 //!
 //! - `M7_HOME` set: everything under that folder.
 //! - macOS: `~/Library/Application Support/7m/`.
@@ -23,7 +24,7 @@ pub const HOME_ENV: &str = "M7_HOME";
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Dirs {
-    /// Holds `controls.json`.
+    /// Holds `controls.json` and `controls/`.
     pub config: PathBuf,
     /// Holds `setups/` and `telemetry.csv`.
     pub data: PathBuf,
@@ -128,6 +129,11 @@ pub fn dirs() -> &'static Dirs {
 
 pub fn controls_file() -> PathBuf {
     dirs().config.join("controls.json")
+}
+
+/// The player's own keyboard file (`controls::settings`), read if it is there.
+pub fn keyboard_file() -> PathBuf {
+    dirs().config.join("controls").join("keyboard.json")
 }
 
 pub fn setups_dir() -> PathBuf {

@@ -205,11 +205,15 @@ fn a_kind_imports_no_other_kind() {
 }
 
 /// The traction aid is a layer over the throttle (`traction.rs`): the pedals take a limit,
-/// a number, and do not name whose it is.
+/// a number, and do not name whose it is. The keys' pedals are in the keyboard's file.
 #[test]
 fn the_pedals_do_not_name_the_traction_aid() {
     const AID: [&str; 5] = ["traction", "throttle_cap", "AID_SLIP", "Aids", "rear_slip"];
-    let pedals = [read("controls/shaping/pedals.rs")];
+    let pedals = [read("controls/shaping/pedals.rs"), kind("keyboard")];
+    assert!(
+        pedals[1].lines.iter().any(|l| l.contains("fn key_pedals(")),
+        "the keys' pedals are elsewhere"
+    );
     let found = places(&pedals, |l| words(l).any(|w| AID.contains(&w)));
     assert!(found.is_empty(), "{found:#?}");
 }

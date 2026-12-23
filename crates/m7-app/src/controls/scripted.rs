@@ -1,7 +1,7 @@
 //! The controller every car of the sim has: one pair of hands (`shaping::Hands`), told each
 //! tick what is asked of it, whoever asks (a player's devices, a script, a recording).
 
-use super::shaping::{Aids, Hands, RawInput};
+use super::shaping::{Aids, Hands, KeySettings, RawInput};
 use super::{CarSide, Controller};
 use m7_physics::Controls;
 
@@ -15,10 +15,10 @@ pub struct Scripted {
 
 impl Scripted {
     /// Hands off everything, asked for nothing. `base_lock_deg`: the full lock the shaping is
-    /// calibrated on (`Hands::new`).
-    pub fn new(base_lock_deg: f64) -> Scripted {
+    /// calibrated on; `keys`: the keyboard's settings (`Hands::new`).
+    pub fn new(base_lock_deg: f64, keys: KeySettings) -> Scripted {
         Scripted {
-            hands: Hands::new(base_lock_deg),
+            hands: Hands::new(base_lock_deg, keys),
             raw: RawInput::default(),
             aids: Aids::default(),
         }
@@ -79,6 +79,7 @@ mod tests {
     /// were set.
     #[test]
     fn a_reset_starts_from_rest() {
+        let settings = *KeySettings::built_in();
         let keys = RawInput {
             steer: 1.0,
             throttle: 1.0,
@@ -95,7 +96,7 @@ mod tests {
         for raw in [keys, stick] {
             for (traction, flick) in [(true, true), (true, false), (false, true), (false, false)] {
                 let aids = Aids { traction, flick };
-                let mut used = Scripted::new(TEST_BASE_LOCK_DEG);
+                let mut used = Scripted::new(TEST_BASE_LOCK_DEG, settings);
                 used.set(&raw, aids);
                 for _ in 0..80 {
                     used.step(&CAR, 0.001);
@@ -106,10 +107,10 @@ mod tests {
                 // (`Debug` shows every field: the flick's state and the aid's ceiling too.)
                 assert_eq!(
                     format!("{:?}", used.hands()),
-                    format!("{:?}", Hands::new(TEST_BASE_LOCK_DEG))
+                    format!("{:?}", Hands::new(TEST_BASE_LOCK_DEG, settings))
                 );
                 // Not set again: what was asked for is kept.
-                let mut new = Scripted::new(TEST_BASE_LOCK_DEG);
+                let mut new = Scripted::new(TEST_BASE_LOCK_DEG, settings);
                 new.set(&raw, aids);
                 for k in 0..500 {
                     let (a, b) = (used.step(&CAR, 0.001), new.step(&CAR, 0.001));

@@ -8,8 +8,8 @@ use crate::audio::EngineAudio;
 use crate::camera::CamState;
 use crate::car_view::{ViewSettings, FLEX_STEPS};
 use crate::controls::function::Kind;
-use crate::controls::shaping::{RawInput, KEY_BRAKE};
-use crate::controls::{DeviceKind, Function, Seat, Source};
+use crate::controls::shaping::RawInput;
+use crate::controls::{settings, DeviceKind, Function, Seat, Source};
 use crate::keymap::Action;
 use crate::{SimRes, UiFlags};
 use bevy::app::AppExit;
@@ -129,7 +129,11 @@ pub(crate) fn gather_input(
     let key_brk = held(Action::Brake);
     r.steer = (key_right as i32 - key_left as i32) as f64;
     r.throttle = if key_thr { 1.0 } else { 0.0 };
-    r.brake = if key_brk { KEY_BRAKE } else { 0.0 };
+    r.brake = if key_brk {
+        settings::keys().brake.limit
+    } else {
+        0.0
+    };
     asked.from = Source {
         steer: Some(DeviceKind::Keyboard),
         pedals: Some(DeviceKind::Keyboard),
