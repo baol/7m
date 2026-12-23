@@ -1,8 +1,8 @@
 //! The floating render origin. Physics runs in f64 world coordinates (a road scene spans
 //! up to ~15 km either side of its origin, a scene brick lies up to ~200 km from its
 //! level-5 cell's centre); everything drawn is placed relative to a
-//! render origin (x, z) kept near the car, so the GPU (f32) only ever sees coordinates
-//! within a couple of kilometres. When the car gets `REBASE_AT` from the origin it moves
+//! render origin (x, z) kept near the car shown (live or replayed), so the GPU (f32) only
+//! ever sees coordinates within a couple of kilometres. When the car gets `REBASE_AT` from the origin it moves
 //! to the car's position snapped to `SNAP` m, and every drawn thing in render space is
 //! shifted by the difference in the same frame (no visible jump). In the parking lot the
 //! origin stays at (0, 0) instead (`target`): the lot's own world is drawn unshifted.
@@ -83,7 +83,8 @@ pub fn target(road: bool, x: f64, z: f64, o: [f64; 2], new_scene: bool) -> Optio
     (n != o).then_some(n)
 }
 
-/// Move the origin when the car is far from it (or the scene changed) and shift the
+/// Move the origin when the car shown (the replayed one while replaying,
+/// `telemetry::Rewind::place`) is far from it (or the scene changed) and shift the
 /// render-space state (on a road scene; in the lot it stays at (0, 0), `target`): tagged
 /// entities and the views' cameras (the replay buffer and the skid marks keep world
 /// coordinates and are placed again for the new origin).
@@ -95,13 +96,13 @@ pub fn rebase(
     mut rewind: ResMut<crate::telemetry::Rewind>,
 ) {
     rb.delta = None;
-    // (One origin for every view, kept near car 0: a later step of the split screen keeps
+    // (One origin for every view, kept near the first car: a later step of the split screen keeps
     // it between the cars.)
-    let p = sim.0.cars[0].car.chassis_pose().translation.vector;
+    let ([x, _, z], _) = rewind.place(&sim.0);
     let o = get();
     let new_scene = rb.scene != Some(sim.0.scene_gen);
     rb.scene = Some(sim.0.scene_gen);
-    let Some(n) = target(!sim.0.in_lot(), p.x, p.z, o, new_scene) else {
+    let Some(n) = target(!sim.0.in_lot(), x, z, o, new_scene) else {
         return;
     };
     set(n);

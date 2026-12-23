@@ -813,7 +813,11 @@ fn run(args: Vec<String>) {
     .add_plugins(world_view::WorldViewPlugin)
     .add_systems(
         Update,
-        origin::rebase.in_set(Stage::Physics).after(step_physics),
+        // (After the replay: the origin is kept near the car it shows.)
+        origin::rebase
+            .in_set(Stage::Physics)
+            .after(step_physics)
+            .after(telemetry::record_and_replay),
     )
     .add_systems(
         Update,
@@ -1184,6 +1188,7 @@ fn step_physics(
     mut sim: ResMut<SimRes>,
     seat: Res<controls::Seat>,
     flags: Res<UiFlags>,
+    rewind: Res<telemetry::Rewind>,
     mut rate: ResMut<PhysRate>,
     mut log_timer: Local<f64>,
     mut recorder: Local<Recorder>,
@@ -1213,7 +1218,8 @@ fn step_physics(
         );
     }
     let t0 = bevy::platform::time::Instant::now();
-    let ticks = if flags.paused {
+    // (P while the live car waits for its ground after a replay: the replay is back)
+    let ticks = if flags.paused || rewind.leaving() {
         0
     } else {
         sim.0.advance(dt, &seat.frame().raw)
