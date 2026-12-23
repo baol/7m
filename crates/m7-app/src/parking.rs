@@ -1217,16 +1217,18 @@ fn squares_pass(cx: &mut Ctx, built_up: &dyn Fn([f64; 2]) -> bool) {
 
 /// The parked vehicles of each scene placed so far, keyed on the scene's physics surface:
 /// the `Weak` keeps its address from being reused while the entry is there; entries of
-/// dropped scenes go.
-type Entry = (std::sync::Weak<m7_scene::SceneTerrain>, Arc<Vec<Parked>>);
+/// dropped scenes go. A placed scene's entry also holds the generation of the list of
+/// challenges it kept clear of (`challenge_list::generation`), so a list read again
+/// (`--watch-challenges`) places it again; a brick's given entry holds none.
+type Entry = (std::sync::Weak<m7_scene::SceneTerrain>, Option<u64>, Arc<Vec<Parked>>);
 static CACHE: Mutex<Vec<Entry>> = Mutex::new(Vec::new());
 
 /// The parked vehicles of `road` given, not placed: a scene brick's, placed by its area's
 /// bake (`world_bricks`), which `for_road` then answers for it.
 pub(crate) fn preset(road: &RoadScene, list: Vec<Parked>) {
     let mut c = CACHE.lock().unwrap();
-    c.retain(|(k, _)| k.strong_count() > 0);
-    c.push((Arc::downgrade(&road.terrain), Arc::new(list)));
+    c.retain(|(k, _, _)| k.strong_count() > 0);
+    c.push((Arc::downgrade(&road.terrain), None, Arc::new(list)));
 }
 
 /// Reads the parking rows of the file beside `road`'s scene file, replacing an earlier
@@ -1240,13 +1242,17 @@ pub fn load_rows(road: &RoadScene) {
 }
 
 /// The parked vehicles of a road scene (computed once per loaded scene: a scene read
-/// again, `--watch-scene`, is placed again).
+/// again, `--watch-scene`, or a list of challenges read again, `--watch-challenges`, is
+/// placed again).
 pub fn for_road(road: &RoadScene) -> Arc<Vec<Parked>> {
-    let mine = |k: &std::sync::Weak<m7_scene::SceneTerrain>| std::ptr::eq(k.as_ptr(), Arc::as_ptr(&road.terrain));
+    let generation = crate::challenge_list::generation();
+    let mine = |k: &std::sync::Weak<m7_scene::SceneTerrain>, g: &Option<u64>| {
+        std::ptr::eq(k.as_ptr(), Arc::as_ptr(&road.terrain)) && g.is_none_or(|g| g == generation)
+    };
     {
         let mut c = CACHE.lock().unwrap();
-        c.retain(|(k, _)| k.strong_count() > 0);
-        if let Some((_, v)) = c.iter().find(|(k, _)| mine(k)) {
+        c.retain(|(k, g, _)| k.strong_count() > 0 && g.is_none_or(|g| g == generation));
+        if let Some((_, _, v)) = c.iter().find(|(k, g, _)| mine(k, g)) {
             return v.clone();
         }
     }
@@ -1265,10 +1271,10 @@ pub fn for_road(road: &RoadScene) -> Arc<Vec<Parked>> {
         counts.join(", ")
     );
     let mut c = CACHE.lock().unwrap();
-    if let Some((_, v)) = c.iter().find(|(k, _)| mine(k)) {
+    if let Some((_, _, v)) = c.iter().find(|(k, g, _)| mine(k, g)) {
         return v.clone();
     }
-    c.push((Arc::downgrade(&road.terrain), v.clone()));
+    c.push((Arc::downgrade(&road.terrain), Some(generation), v.clone()));
     v
 }
 

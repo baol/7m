@@ -1871,8 +1871,10 @@ fn challenge_at(
     c: (f64, f64),
 ) -> Option<usize> {
     let r = CHALLENGE_MARK as f64 / 2.0;
+    // (Only the rings drawn: the first `CHALLENGES`.)
     challenge_rings(view, w, h, list)
         .into_iter()
+        .take(CHALLENGES)
         .map(|(i, x, y)| (i, (x - c.0).hypot(y - c.1)))
         .filter(|&(_, d)| d <= r)
         .min_by(|a, b| a.1.total_cmp(&b.1))

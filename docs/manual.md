@@ -1692,16 +1692,17 @@ rear perch; its rows for gear changes, tyres and paint are in the **Car** row. S
 are per car: the roadster's are the files in the setups folder, the hatchback's those in
 its `hatchback-4x4` folder inside it, the city car's in `city-car`; one car's setup does
 not load on another. The built-in **road** and **drift** setups are the roadster's.
+It also holds the **graphics quality** row (see [Graphics quality and frame rate](#graphics-quality-and-frame-rate)),
+the **Time of day** row (see [Time of day](#time-of-day)) and the **Reverse view** row
+(see [Reverse view](#reverse-view)).
+
 The **Records** tab starts with every challenge: its name, its type, its length, and
 its description when you hover over it. A challenge on the ground you are on (the parking
 lot, or the scene you are driving) has a **Go** button: it puts the car in the challenge's
 start box, facing the way out, stopped, and starts it as the start pressed in the box does,
-under the last name given, so its course comes out and the run is armed a second later.
+under the last name given (with none given yet, under no name, as a run started
+without the name prompt), so its course comes out and the run is armed a second later.
 A challenge on other ground shows where it is instead.
-
-It also holds the **graphics quality** row (see [Graphics quality and frame rate](#graphics-quality-and-frame-rate)),
-the **Time of day** row (see [Time of day](#time-of-day)) and the **Reverse view** row
-(see [Reverse view](#reverse-view)).
 
 ### Time of day
 

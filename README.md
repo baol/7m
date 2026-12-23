@@ -161,6 +161,14 @@ ten splits at named places on the way, and keeps records by car and by driver
 
 ![The coast road's timed run: the car stopped in the start box on the forecourt of the restaurant on the Lampare beach, the run's card above it (Lampare - Cefalù, 24.13 km, 10 splits) and the chequered flag beside it; the START board and the start gate rise once the start is pressed](docs/img/coast-run.png)
 
+Every challenge is listed in the drawer's **Records** tab, with **Go** on those on the
+ground you are on, and the globe rings each one on the earth in gold
+(see [the coast road](docs/manual.md#the-coast-road-lampare-to-cefalù)).
+
+![The drawer's Records tab over the coast run's start: its list of challenges, Lampare - Cefalù (race, 24.1 km) with its Go button, the Scrub Loop and the Test Yard on the parking lot](docs/img/records-challenges.png)
+
+![The globe over the coast west of Cefalù: the gold ring of the Lampare - Cefalù run at its start box, with its name](docs/img/globe-challenges.png)
+
 See [choosing a car](docs/manual.md#choosing-a-car). The hatchback 4x4, the city car, the
 cup hatchback, the saloon and the bus are in the packages from version 0.3.0.
 
