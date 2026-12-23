@@ -130,7 +130,7 @@ pub(crate) fn gather_input(
     r.steer = (key_right as i32 - key_left as i32) as f64;
     r.throttle = if key_thr { 1.0 } else { 0.0 };
     r.brake = if key_brk {
-        settings::keys().brake.limit
+        settings::settings().keys.brake.limit
     } else {
         0.0
     };

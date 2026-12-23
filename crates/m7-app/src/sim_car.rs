@@ -79,7 +79,7 @@ impl SimCar {
             car,
             kind,
             car_gen: 0,
-            controller: Scripted::new(crate::cars::keys_base_lock_deg(), settings::keys()),
+            controller: Scripted::new(crate::cars::keys_base_lock_deg(), settings::settings()),
             controls: Controls::default(),
             pending_up: 0,
             pending_down: 0,

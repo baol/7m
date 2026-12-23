@@ -1,6 +1,8 @@
 # The controller module and the game's controller interface
 
-A plan, 22 December 2026. Read from the code at main e443326, and its input code again at 6e4a144; nothing of it is built.
+A plan, 22 December 2026. Read from the code at main e443326, and its input code again at 6e4a144.
+Built so far: stage 1's interfaces and `controls/shaping/` with today's figures (the tap model
+is to come), and of stage 2 each device's shaping settings and the traction aid's in files.
 
 ## Why
 
@@ -78,8 +80,8 @@ pub struct Feedback { pub force: Option<f32>, pub rumble: [f32; 2], pub range_de
 ### The shared pieces
 
 `controls/shaping/`. A piece is a pure function of its arguments, used by more than
-one kind, and written once. Every argument is a figure from the device's settings or
-from the car's side.
+one kind, and written once. Every argument is a figure from the device's settings, from
+the car's side or, for the traction aid, from the player's own aids file.
 
 | Piece | Signature | Used by |
 |---|---|---|
@@ -144,7 +146,10 @@ the road. While there is one player every car is handed player 1's, as today.
 
 The traction aid and the flick are one pair on the simulation, the player's
 (`Sim::aids`), handed to every car's controller with the positions; the head-up
-display shows the aid and a timed run saves it from there.
+display shows the aid and a timed run saves it from there. How the traction aid acts is
+the player's too, in a file of its own (`assets/controls/aids.json`, a player's own in
+`controls/aids.json`); the flick's figures are the controller's (`controller.json`). A car's
+controller is given both when it is built.
 
 `m7_physics::Controls`, once a physics step: `steer` −1..1 of the wheel's lock;
 `throttle`, `brake`, `clutch`, `handbrake` 0..1; `shift_up`, `shift_down`. The type
@@ -229,7 +234,7 @@ holds from the stage named.
 
 | Rule | Check | From stage |
 |---|---|---|
-| A kind's base law drives alone; every aid is a layer on top. | Each kind's shaping has one base law (keys or stick to the wheel) and its aids (the steering limit, the catch in a slide, flick steering, the traction aid) as separate steps, each switched by a setting in the device's file. A test per kind drives its recorded patterns with every aid off and with each one on alone. | 1 |
+| A kind's base law drives alone; every aid is a layer on top. | Each kind's shaping has one base law (keys or stick to the wheel) and its aids (the steering limit, the catch in a slide, flick steering, the traction aid) as separate steps, each switched by a setting: in the device's file, and the traction aid by the player's own, with its figures in `aids.json`. A test per kind drives its recorded patterns with every aid off and with each one on alone. | 1 |
 | One kind is changed on its own. | A change to how keys, a stick or a wheel behaves touches that kind's shaping file and its device file, nothing else: no kind's shaping file imports another's, and each kind's recorded patterns are a test of their own, so a change to the keys leaves the stick's and the wheel's tests untouched. One test stands between two kinds while their figures are equal: `the_flick_starts_from_the_keys_rates` records that the stick's flick starts from the keys' rates, and is deleted with the first retune of either. | 1 |
 | The game never reads a device. | `sim.rs`, `sim_car.rs`, `main.rs`'s `step_physics`, the recorder and the rewind take input only as `Controller`, `Actions`, `m7_physics::Controls`. | 1 |
 | | No key, button, axis or touch type is named outside `controls/`, `keymap.rs` (key names) and `ios_pad.rs`. | 2 |

@@ -3,25 +3,25 @@
 //! (`assets/controls/keyboard.json`), and every function here is given them: which settings a
 //! run uses is decided in `controls::settings`.
 
-use super::rate::{key_rate, towards};
+use super::rate::{key_rate, towards, RiseFall};
 use super::RawInput;
+use crate::controls::device_file::DeviceFile;
 use crate::controls::CarSide;
-use crate::data_file::{self, join, key, FileError, Reader};
-use serde_json::Value;
+use crate::data_file::FileError;
 use std::sync::OnceLock;
 
 /// The game's own file, built in.
 const BUILT_IN: &str = include_str!("../../../../../assets/controls/keyboard.json");
-/// The form of the file this code reads (its `format`).
-const FORMAT: f64 = 1.0;
 
 /// How the keys move the controls. The game's own figures are assumed: carried unchanged from
 /// the shaping before this module, no measured basis is recorded for them.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct KeySettings {
     pub steer: KeySteer,
-    pub throttle: KeyThrottle,
+    pub throttle: RiseFall,
     pub brake: KeyBrake,
+    /// The handbrake, while the keys give the pedals (`Hands::step`).
+    pub handbrake: RiseFall,
 }
 
 /// The steering keys. Rates and limits are road-wheel angles on the lock they are calibrated
@@ -45,15 +45,6 @@ pub struct KeySteer {
     pub extra_lock_speed: f64,
 }
 
-/// The throttle key.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct KeyThrottle {
-    /// Pedal travel per second while pressed [1/s].
-    pub rise: f64,
-    /// Pedal travel per second when released [1/s].
-    pub fall: f64,
-}
-
 /// The brake key.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct KeyBrake {
@@ -70,46 +61,24 @@ impl KeySettings {
     /// The settings of a keyboard's file, `file` its name for the errors. The file is whole:
     /// a field missing or out of range refuses it. Fields this does not know are let through.
     pub fn from_text(file: &str, text: &str) -> Result<KeySettings, FileError> {
-        let root = data_file::parse(file, text)?;
-        let r = Reader { file, text };
-        let format = r.num(r.get(&root, &[], "format")?, &[key("format")])?;
-        if format != FORMAT {
-            return Err(r.at("format", format!("should be {FORMAT}, is {format}")));
-        }
-        r.positive(r.get(&root, &[], "revision")?, &[key("revision")])?;
-        let kind = r.str(&root, &[], "kind")?;
-        if kind != "keyboard" {
-            return Err(r.at("kind", format!("should be \"keyboard\", is \"{kind}\"")));
-        }
-        r.str(&root, &[], "name")?;
-        let figure = |part: &str, k: &str| figure(&r, &root, part, k);
-        let share = |part: &str, k: &str| {
-            let x = figure(part, k)?;
-            if x > 1.0 {
-                let field = format!("settings.{part}.{k}");
-                return Err(r.at(&field, format!("should be at most 1, is {x}")));
-            }
-            Ok(x)
-        };
+        let f = DeviceFile::open(file, text, "keyboard")?;
         Ok(KeySettings {
             steer: KeySteer {
-                turn: figure("steer", "turn")?,
-                turn_half_speed: figure("steer", "turn_half_speed")?,
-                centre: figure("steer", "centre")?,
-                centre_half_speed: figure("steer", "centre_half_speed")?,
-                limit_half_speed: figure("steer", "limit_half_speed")?,
-                limit_floor: share("steer", "limit_floor")?,
-                extra_lock_speed: figure("steer", "extra_lock_speed")?,
+                turn: f.figure("steer", "turn")?,
+                turn_half_speed: f.figure("steer", "turn_half_speed")?,
+                centre: f.figure("steer", "centre")?,
+                centre_half_speed: f.figure("steer", "centre_half_speed")?,
+                limit_half_speed: f.figure("steer", "limit_half_speed")?,
+                limit_floor: f.share("steer", "limit_floor")?,
+                extra_lock_speed: f.figure("steer", "extra_lock_speed")?,
             },
-            throttle: KeyThrottle {
-                rise: figure("throttle", "rise")?,
-                fall: figure("throttle", "fall")?,
-            },
+            throttle: f.rise_fall("throttle")?,
             brake: KeyBrake {
-                limit: share("brake", "limit")?,
-                rise: figure("brake", "rise")?,
-                fall: figure("brake", "fall")?,
+                limit: f.share("brake", "limit")?,
+                rise: f.figure("brake", "rise")?,
+                fall: f.figure("brake", "fall")?,
             },
+            handbrake: f.rise_fall("handbrake")?,
         })
     }
 
@@ -121,16 +90,6 @@ impl KeySettings {
                 .unwrap_or_else(|e| panic!("{e}"))
         })
     }
-}
-
-/// The figure `settings.<part>.<k>`, above 0.
-fn figure(r: &Reader, root: &Value, part: &str, k: &str) -> Result<f64, FileError> {
-    let settings = [key("settings")];
-    let of = join(&settings, key(part));
-    let v = r.get(root, &[], "settings")?;
-    let v = r.get(v, &settings, part)?;
-    let v = r.get(v, &of, k)?;
-    r.positive(v, &join(&of, key(k)))
 }
 
 /// Largest keyboard steering fraction at forward speed `v` [m/s] with `lock` [deg] at
@@ -203,7 +162,8 @@ pub fn key_pedals(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
+    use crate::controls::device_file;
+    use serde_json::{json, Value};
 
     /// The game's own figures, each written down here and nowhere else in the code: a new
     /// default is changed in the file and here.
@@ -219,13 +179,17 @@ mod tests {
                 limit_floor: 0.18,
                 extra_lock_speed: 4.0,
             },
-            throttle: KeyThrottle {
+            throttle: RiseFall {
                 rise: 5.0,
                 fall: 8.0,
             },
             brake: KeyBrake {
                 limit: 0.7,
                 rise: 5.0,
+                fall: 10.0,
+            },
+            handbrake: RiseFall {
+                rise: 10.0,
                 fall: 10.0,
             },
         };
@@ -236,9 +200,7 @@ mod tests {
 
     /// The game's file with one edit, read.
     fn edited(edit: impl Fn(&mut Value)) -> Result<KeySettings, FileError> {
-        let mut v: Value = serde_json::from_str(BUILT_IN).unwrap();
-        edit(&mut v);
-        KeySettings::from_text("keyboard.json", &serde_json::to_string_pretty(&v).unwrap())
+        KeySettings::from_text("keyboard.json", &device_file::edited(BUILT_IN, edit))
     }
 
     #[test]
@@ -259,6 +221,8 @@ mod tests {
         assert!(e.line > 1, "{e}");
         let e = edited(|v| v["settings"]["throttle"]["fall"] = json!(0)).unwrap_err();
         assert_eq!(e.field, "settings.throttle.fall");
+        let e = edited(|v| v["settings"]["handbrake"]["rise"] = json!(0)).unwrap_err();
+        assert_eq!(e.field, "settings.handbrake.rise");
         let e = edited(|v| v["settings"]["brake"]["limit"] = json!(1.1)).unwrap_err();
         assert_eq!(e.field, "settings.brake.limit");
         let e = edited(|v| v["settings"]["steer"]["limit_floor"] = json!(1.1)).unwrap_err();

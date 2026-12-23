@@ -521,7 +521,7 @@ fn apply_params_mid_corner_is_continuous() {
     assert_eq!(*car.state(), before);
 }
 
-/// Measurement behind the gamepad's stick limit (`m7-app`, `shaping::STICK_MARGIN`):
+/// Measurement behind the gamepad's stick limit (`m7-app`, `shaping::StickLaw`):
 /// constant speed, steer ramped to 10 deg in 25 s; prints the road-wheel angle at which the
 /// 0.5 s-filtered lateral acceleration peaks and how far that is past the kinematic angle.
 /// Run with `cargo test --release -p m7-physics --test vehicle steer_angle -- --ignored --nocapture`.

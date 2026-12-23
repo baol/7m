@@ -33,7 +33,9 @@
 //!
 //! `PROBE="name=value ...; ..."` adds setups to the report.
 
-use crate::controls::shaping::{self, stick_for, Aids, RawInput};
+use crate::cars::CarKind;
+use crate::controls::settings::Settings;
+use crate::controls::shaping::{self, stick_for, Aids, ControllerSettings, RawInput};
 use crate::controls::{slip_rate_of, CarSide};
 use m7_physics::nalgebra::Vector3;
 use m7_physics::{Car, CarParams, Controls};
@@ -111,8 +113,8 @@ impl Hands {
     fn new(steer: f64, throttle: f64, stick: bool) -> Hands {
         // (The pedals go straight through it, so only the wheel has a position to take over.)
         let law = stick.then(|| {
-            let keys = *shaping::KeySettings::built_in();
-            let mut law = shaping::Hands::new(crate::cars::keys_base_lock_deg(), keys);
+            let base = crate::cars::keys_base_lock_deg();
+            let mut law = shaping::Hands::new(base, Settings::built_in());
             law.take_wheel_at(steer);
             law
         });
@@ -133,7 +135,8 @@ impl Hands {
         if let Some(law) = self.law.as_mut() {
             let side = Self::sense(car);
             law.take_wheel_at(steer);
-            self.stick = stick_for(steer, side.front_alpha.to_degrees(), AIDS, &side);
+            let c = ControllerSettings::built_in();
+            self.stick = stick_for(steer, side.front_alpha.to_degrees(), AIDS, &side, c);
         }
     }
     /// Drive the front wheels to front slip `slip` [rad] towards the turn `dir`: on a wheel,
@@ -143,7 +146,8 @@ impl Hands {
         if self.law.is_some() {
             let fl = car.info().full_lock_deg.abs().to_radians();
             let target = -dir * (cue(car, dir).front_dir + slip) / fl;
-            self.stick = stick_for(target, -dir * slip.to_degrees(), AIDS, &Self::sense(car));
+            let (side, c) = (Self::sense(car), ControllerSettings::built_in());
+            self.stick = stick_for(target, -dir * slip.to_degrees(), AIDS, &side, c);
         } else {
             self.steer_to(car, dir, cue(car, dir).front_dir + slip);
         }
@@ -153,7 +157,7 @@ impl Hands {
     fn sense(car: &Car) -> CarSide {
         let t = car.telemetry();
         CarSide {
-            wheel_turn_deg: shaping::WHEEL_TURN,
+            wheel_turn_deg: CarKind::Roadster.wheel_turn_deg(car.params()),
             full_lock_deg: car.info().full_lock_deg.abs(),
             wheelbase_m: shaping::STICK_WHEELBASE,
             speed: t.speed,

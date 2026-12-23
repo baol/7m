@@ -618,8 +618,8 @@ fn run(args: Vec<String>) {
     }
 
     paths::prepare();
-    // The player's own keyboard settings, before any car is built (tool runs: the game's, as
-    // the self-test, which has ended the run above).
+    // The player's own device files, before any car is built (tool runs: the game's, as the
+    // self-test, which has ended the run above).
     if !tool_run {
         controls::settings::load_player();
     }

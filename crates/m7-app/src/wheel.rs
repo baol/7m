@@ -375,7 +375,7 @@ pub struct WheelSettings {
     pub lock_deg: f32,
     /// Brake pedal curve exponent (1 = linear).
     pub brake_gamma: f32,
-    /// Gamepad: flick steering (`controls::shaping::FLICK_EDGE`), on by default.
+    /// Gamepad: flick steering (`controls::shaping::FlickLaw`), on by default.
     pub flick_steer: bool,
 }
 

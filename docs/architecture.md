@@ -113,7 +113,7 @@ flowchart TB
     subgraph core["Simulation core: plain Rust, no Bevy"]
         direction LR
         simc["<b>Sim</b> (sim.rs): the world and its cars (SimCar)<br/>tick: controller → contact → Car::step, 1 ms, per car<br/>advance: accumulator, catch-up ≤ 50 ms"]
-        shaping["controls: a Controller per car<br/>(CarSide in, Controls out)<br/>shaping: keyboard · stick · wheel<br/>over rate · curve · pedals<br/>traction (the player's aid)<br/>settings (the keyboard's figures: the<br/>player's file, else assets/controls)"]
+        shaping["controls: a Controller per car<br/>(CarSide in, Controls out)<br/>shaping: keyboard · stick · wheel<br/>over rate · curve · pedals<br/>traction (the player's aid)<br/>settings (each device's and the aid's<br/>figures: the player's file, else the<br/>game's in assets/), read by device_file"]
         contact["contact · cones<br/>crush per car piece,<br/>guard-rail deflection"]
         places["layout · training · circuit<br/>test_yard · field (a place's ground<br/>as one height field)<br/>courses · road_course · laps · results<br/>(timed runs, best times, a visit's laps)<br/>challenge_file (a challenge read from<br/>assets/challenges, put on the scene's roads)<br/>challenge_list (every challenge's start box<br/>and flag, drawn before it is accepted;<br/>read by the globe and the drawer)"]
         cars["cars: CarDef table<br/>tuning registry · scene"]
@@ -180,12 +180,17 @@ Points that hold the design together:
   `controls/` knows a car. The full lock the keys and the stick's flick are calibrated on
   is the roadster's, computed once by the game (`cars::keys_base_lock_deg`) and handed to
   each controller when it is built.
-  The keyboard's figures are data. `assets/controls/keyboard.json` is compiled in and read
-  into a `KeySettings`; at the start of a normal run `controls/settings.rs` reads the
-  player's own file from the user folder in its place. `SimCar::new` hands the settings in
-  use to the car's controller, which keeps them, and the shaping functions take them as an
-  argument; `input::gather_input` reads from them how far the brake key presses. The
-  self-test, the tests and the tool runs never read the player's file.
+  The figures are data: a file per kind of device (`assets/controls/keyboard.json`,
+  `controller.json`, `assets/wheels/wheel.json`) and one for the traction aid, which is the
+  player's (`assets/controls/aids.json`). They are compiled in, and each is read by its kind
+  into a struct of its own (`KeySettings`, `ControllerSettings`, `WheelFeel`,
+  `AidSettings`) through `controls/device_file.rs`, which checks the header they share. At
+  the start of a normal run `controls/settings.rs` reads the player's own files from the user
+  folder, each in place of the game's. `SimCar::new` hands the four in use (`Settings`) to
+  the car's controller, which keeps them, and the shaping functions take theirs as an
+  argument; `input::gather_input` reads from them how far the brake key presses. The touch
+  layer drives on the controller's. The self-test, the tests and the tool runs never read
+  the player's files.
   `controls/rules.rs` holds these rules by searching the sources.
 - **A list of views.** A view is a 3D camera entity (`views::spawn_view`) with whose it is
   (`ViewId`, the player's) and the car it follows (`Follows`), drawn as its `Profile`

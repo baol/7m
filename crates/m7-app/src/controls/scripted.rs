@@ -1,7 +1,8 @@
 //! The controller every car of the sim has: one pair of hands (`shaping::Hands`), told each
 //! tick what is asked of it, whoever asks (a player's devices, a script, a recording).
 
-use super::shaping::{Aids, Hands, KeySettings, RawInput};
+use super::settings::Settings;
+use super::shaping::{Aids, Hands, RawInput};
 use super::{CarSide, Controller};
 use m7_physics::Controls;
 
@@ -15,10 +16,10 @@ pub struct Scripted {
 
 impl Scripted {
     /// Hands off everything, asked for nothing. `base_lock_deg`: the full lock the shaping is
-    /// calibrated on; `keys`: the keyboard's settings (`Hands::new`).
-    pub fn new(base_lock_deg: f64, keys: KeySettings) -> Scripted {
+    /// calibrated on; `settings`: the devices' and the aids' figures (`Hands::new`).
+    pub fn new(base_lock_deg: f64, settings: Settings) -> Scripted {
         Scripted {
-            hands: Hands::new(base_lock_deg, keys),
+            hands: Hands::new(base_lock_deg, settings),
             raw: RawInput::default(),
             aids: Aids::default(),
         }
@@ -79,7 +80,7 @@ mod tests {
     /// were set.
     #[test]
     fn a_reset_starts_from_rest() {
-        let settings = *KeySettings::built_in();
+        let settings = Settings::built_in();
         let keys = RawInput {
             steer: 1.0,
             throttle: 1.0,

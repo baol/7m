@@ -127,6 +127,12 @@ const KINDS: [&str; 3] = ["keyboard", "stick", "wheel"];
 /// A kind's shaping without its tests.
 fn kind(name: &str) -> Source {
     let mut f = read(&format!("controls/shaping/{name}.rs"));
+    without_tests(&mut f);
+    f
+}
+
+/// Cuts a file where its tests begin.
+fn without_tests(f: &mut Source) {
     let tests = f
         .lines
         .windows(2)
@@ -134,7 +140,6 @@ fn kind(name: &str) -> Source {
     if let Some(n) = tests {
         f.lines.truncate(n);
     }
-    f
 }
 
 /// The names a file offers at its top level, to the crate or beyond.
@@ -161,8 +166,8 @@ fn offered(f: &Source) -> Vec<String> {
 
 /// A change to one kind of device leaves the others alone: outside its tests no kind
 /// imports another's file, nor a name of its by way of the parent module, which offers them
-/// all. (Figures two kinds have in common today, as the flick's rates and the keyboard's, are
-/// written in each.)
+/// all. (Figures two kinds have in common today, as the flick's rates and the keyboard's, or
+/// the handbrake's, are written in each one's file.)
 #[test]
 fn a_kind_imports_no_other_kind() {
     for name in KINDS {
@@ -208,7 +213,14 @@ fn a_kind_imports_no_other_kind() {
 /// a number, and do not name whose it is. The keys' pedals are in the keyboard's file.
 #[test]
 fn the_pedals_do_not_name_the_traction_aid() {
-    const AID: [&str; 5] = ["traction", "throttle_cap", "AID_SLIP", "Aids", "rear_slip"];
+    const AID: [&str; 6] = [
+        "traction",
+        "throttle_cap",
+        "AidSettings",
+        "TractionSettings",
+        "Aids",
+        "rear_slip",
+    ];
     let pedals = [read("controls/shaping/pedals.rs"), kind("keyboard")];
     assert!(
         pedals[1].lines.iter().any(|l| l.contains("fn key_pedals(")),
@@ -216,6 +228,72 @@ fn the_pedals_do_not_name_the_traction_aid() {
     );
     let found = places(&pedals, |l| words(l).any(|w| AID.contains(&w)));
     assert!(found.is_empty(), "{found:#?}");
+}
+
+/// The traction aid's figures are the player's (`assets/controls/aids.json`), not a device's:
+/// no kind reads them, in its code or in its settings. (The stick asks whether the player's
+/// aids are on, `Aids`, which its own aid follows.)
+#[test]
+fn no_kind_has_the_traction_aids_figures() {
+    const FIGURES: [&str; 4] = [
+        "AidSettings",
+        "TractionSettings",
+        "throttle_cap",
+        "rear_slip",
+    ];
+    let found = places(&KINDS.map(kind), |l| {
+        words(l).any(|w| FIGURES.contains(&w)) || l.contains("traction::")
+    });
+    assert!(found.is_empty(), "{found:#?}");
+}
+
+/// The shaping is given its figures as arguments: outside its tests nothing in it asks which
+/// settings are in use, nor takes the game's own by itself.
+#[test]
+fn the_shaping_is_given_its_figures() {
+    let mut files = sources("controls/shaping");
+    for f in &mut files {
+        without_tests(f);
+    }
+    let found = places(&files, |l| {
+        let asks = ["settings()", "load_player", "built_in()"];
+        !l.contains("fn built_in()") && asks.iter().any(|a| l.contains(a))
+    });
+    assert!(found.is_empty(), "{found:#?}");
+}
+
+/// A device's file is opened, its header checked and its figures read in one place
+/// (`device_file.rs`), which every kind and the aids go through.
+#[test]
+fn device_files_are_read_one_way() {
+    let mut files = sources("controls");
+    for f in &mut files {
+        without_tests(f);
+    }
+    let by_hand = places(&files, |l| {
+        l.contains("data_file::parse(") || l.contains("Reader {")
+    });
+    assert!(
+        by_hand
+            .iter()
+            .all(|p| p.starts_with("controls/device_file.rs:")),
+        "{by_hand:#?}"
+    );
+    let mut readers: Vec<&str> = files
+        .iter()
+        .filter(|f| f.lines.iter().any(|l| l.contains("DeviceFile::open(")))
+        .map(|f| f.path.as_str())
+        .collect();
+    readers.sort_unstable();
+    assert_eq!(
+        readers,
+        [
+            "controls/shaping/keyboard.rs",
+            "controls/shaping/stick.rs",
+            "controls/shaping/traction.rs",
+            "controls/shaping/wheel.rs",
+        ]
+    );
 }
 
 /// The simulation is told what is asked (`RawInput`, handed to each car's `Controller`) and

@@ -1,7 +1,8 @@
 # Controls from data: keyboard, controller, wheel and touch
 
 A plan, 21 December 2026. Read from the code at main fec0d50. Built so far: the `settings`
-of `keyboard.json`, in the game's file and in a player's own (stage 2).
+that shape each device (`keyboard.json`, `controller.json`, `wheel.json`) and the driving
+aids (`aids.json`), in the game's files and in a player's own (stage 2).
 
 Everything a player can do is listed once. Each device is described by a file: its
 controls with the names printed on them, and what each does. Every binding of every
@@ -264,7 +265,8 @@ name, `wheel.json` last. Where two still fit, the player's Load profile chooses.
       "extra_lock_speed": 4
     },
     "throttle": { "rise": 5, "fall": 8 },
-    "brake": { "limit": 0.7, "rise": 5, "fall": 10 }
+    "brake": { "limit": 0.7, "rise": 5, "fall": 10 },
+    "handbrake": { "rise": 10, "fall": 10 }
   },
   "variants": {
     "web": { "bindings": { "back_to_start": ["Mod+KeyR", "Backspace"],
@@ -275,9 +277,11 @@ name, `wheel.json` last. Where two still fit, the player's Load profile chooses.
 
 The `settings` are in the game's file and read already (`KeySettings`,
 `controls/shaping/keyboard.rs`): rates at a standstill in lock fractions or pedal travels
-per second, speeds in m/s at which a figure has halved, and `brake.limit`, how far the brake
-key presses the pedal. A player's own `controls/keyboard.json` is read for them at the
-start of a normal run. The bindings join the same file with stage 1.
+per second, speeds in m/s at which a figure has halved, and `brake.limit`, how far the
+brake key presses the pedal. The handbrake is one rule for all kinds: each file has its
+own `handbrake`, and the lever moves by the file of the device that gives the pedals. A
+player's own `controls/keyboard.json` is read for them at the start of a normal run. The
+bindings join the same file with stage 1.
 
 `Mod` is Cmd on Apple systems and Ctrl elsewhere, as today. Basis:
 `Action::defaults`, `keymap::is_fixed`, `REPLAY_KEYS`, `telemetry.rs:434-471`,
@@ -340,7 +344,45 @@ a function, one function to a key, a driving function never left without a key.
     "steer": { "deadzone": 0.08, "curve": 0.5, "max": 1.0, "flick": true },
     "throttle": { "curve": 0.5, "max": 1.0 },
     "brake": { "curve": 0.5, "max": 1.0 },
-    "pedal_wake": 0.02
+    "pedal_wake": 0.02,
+    "stick": {
+      "grip": 1.2,
+      "margin": 6,
+      "margin_speed": 28,
+      "margin_fast": 2.5,
+      "margin_fast_speed": 47,
+      "margin_top": 2,
+      "margin_top_speed": 55.5,
+      "slip": 9,
+      "follow": 12,
+      "follow_speed": 16.5,
+      "follow_fade": 2.5,
+      "follow_limit": 10,
+      "aid_from": 2,
+      "aid_over": 3,
+      "slide_speed": 2,
+      "hand_speed": 800
+    },
+    "slide": { "from": 4, "full": 8, "catch": 4, "catch_from": 25, "catch_full": 50 },
+    "flick": {
+      "edge": 0.85,
+      "speed": 10,
+      "settle": 0.03,
+      "filter": 0.02,
+      "converged": 0.002,
+      "turn": 2.2,
+      "turn_half_speed": 10,
+      "centre": 3.5,
+      "centre_half_speed": 25,
+      "reach_half_speed": 14,
+      "reach_floor": 0.18,
+      "extra_lock_speed": 4
+    },
+    "triggers": {
+      "throttle": { "rise": 30, "fall": 40 },
+      "brake": { "rise": 20, "fall": 20 }
+    },
+    "handbrake": { "rise": 10, "fall": 10 }
   },
   "variants": {
     "touch": { "controls": { "start": { "name": "Menu" } },
@@ -351,7 +393,11 @@ a function, one function to a key, a driving function never left without a key.
 
 Basis: `input.rs:146-191`, `name_prompt.rs:326-331`, `touch_menu.rs:286-290`,
 `response.rs` (`Response::PAD`). `pedal_wake`: a controller gives its pedals once a
-trigger passes it or its stick steers (`input.rs:163`). The phone's and tablet's
+trigger passes it or its stick steers (`input.rs:163`). `stick`, `slide`, `flick`,
+`triggers` and `handbrake` are in the game's file and read already (`ControllerSettings`,
+`controls/shaping/stick.rs`, which says each one's unit), and in a player's own
+`controls/controller.json`; the bindings, the deadzone, the curves and the wake join them
+with stage 1. The phone's and tablet's
 controller arrives as these same buttons. A controller with other letters or shapes on
 it is a file of its own, whole, with its names.
 
@@ -455,12 +501,16 @@ wheel is called:
     "down": ["=shift_down"],
     "left": ["rim_left"],
     "right": ["rim_right"]
-  }
+  },
+  "settings": { "handbrake": { "rise": 10, "fall": 10 } }
 }
 ```
 
-Nothing of it drives until the player binds it in the tab; until then the device is
-read as a controller, behind any other controller, as today. Basis:
+Its `settings` are in the game's file and read already (`WheelFeel`,
+`controls/shaping/wheel.rs`), and in a player's own `wheels/wheel.json`: the hands and feet
+are a wheel's shaping, so the handbrake's rates are all it has until the wheel plan's
+settings join. Nothing of the bindings drives until the player binds it in the tab; until
+then the device is read as a controller, behind any other controller, as today. Basis:
 `wheel::pick_pad`, `name_prompt.rs:343-369`.
 
 A wheel's file is the wheel plan's profile: this note gives it its controls, names and
@@ -541,6 +591,33 @@ today; the 4x4 lever's row only on a car with a transfer case. A row of a *choic
 function is one row per item of its list; `state` adds the function's present state
 in its own words (ON, OFF, the engine's name). Basis: `touch.rs:63-173`,
 `touch_view.rs:413-428`, `touch_menu.rs:50-149, 556-577, 626-740`.
+
+### The driving aids, whole: `aids.json`
+
+```json
+{
+  "format": 1,
+  "revision": 1,
+  "kind": "aids",
+  "name": "Driving aids",
+  "settings": {
+    "traction": {
+      "slip": 0.12,
+      "ease": 2,
+      "ease_per_slip": 20,
+      "ease_limit": 8,
+      "give_back": 1.2,
+      "floor": 0.1
+    }
+  }
+}
+```
+
+The traction aid is the player's, whatever device is in their hands, so its figures are in a
+file of their own, of the same form (`AidSettings`, `controls/shaping/traction.rs`): the slip
+of the driven wheels above which the throttle's ceiling comes down, how fast it does (a base,
+more per slip, a most), how fast it is given back, and the least it leaves. A player's own is
+`controls/aids.json`.
 
 ## The player's own files
 
@@ -842,8 +919,8 @@ device, and it merges as one.
    as before. *Tests:* the *rates* kind gives today's positions step for step; the
    *taps* kind gives the page's model's positions on its recorded key patterns; the
    self-test's lines unchanged; each car's side equals its descriptor.
-   *In already:* the keyboard's settings, read from `assets/controls/keyboard.json` or the
-   player's own file.
+   *In already:* the shaping settings of the keyboard, the controller and the wheel's
+   handbrake, and the traction aid's, each read from the game's file or the player's own.
 3. **Names in the player's hands.** `name(function, seat)`, and through it the hints,
    the whole help card and the tabs; Reset to profile and the note on a newer file.
    *The player sees:* "L3 to start" with the wheel, "d-pad down to start" with a
@@ -878,7 +955,7 @@ Counted on main: what each stage takes over.
 | 3 | `help.rs`: 70 rows in 9 sections, 45 of them literal | 70 rows |
 | 4 | the Controller tab's rows for a wheel, opened to controllers, `drawer.rs:1408-1685` | 278 |
 
-The files written out above are the data: 77, 60, 60, 18 and 62 lines between their fences.
+The files written out above are the data: 78, 98, 60, 19, 62 and 16 lines between their fences.
 
 New code is not counted, because it is not written. Two existing modules do a
 comparable job for one device each and give its order: `keymap.rs` 1162 lines of code

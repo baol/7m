@@ -691,26 +691,40 @@ busy machine its figures move by a few nanoseconds from run to run: compare runs
 one after the other, or count instructions (`/usr/bin/time -l` on macOS prints the
 instructions retired).
 
-### The keyboard's figures
+### The devices' figures
 
-`assets/controls/keyboard.json`, built into the game, holds every figure of the keyboard's
-shaping, one to a line: the steering keys' rates and limit, the pedals' rates, how far the
-brake key presses (`KeySettings` in `crates/m7-app/src/controls/shaping/keyboard.rs` says
-each one's unit; the manual, "The keyboard's feel", what each does). It is read through
-`data_file.rs`, so a mistake is named with the file, the line and the field.
+Four files built into the game hold every figure of the input shaping, one to a line:
 
-To try a figure without a build, copy the file to `controls/keyboard.json` in the folder of
-`controls.json` (`$M7_HOME/controls/keyboard.json` when `M7_HOME` is set), change it and
-start the game again. Only a normal run reads that copy
+| File | Holds | Read into |
+| --- | --- | --- |
+| `assets/controls/keyboard.json` | the steering keys' rates and limit, the pedals' rates, how far the brake key presses, the handbrake's rates | `KeySettings`, `keyboard.rs` |
+| `assets/controls/controller.json` | the stick's angle law, the slide and its catch, the flick, the triggers' rates, the handbrake's | `ControllerSettings`, `stick.rs` |
+| `assets/wheels/wheel.json` | the handbrake's rates | `WheelFeel`, `wheel.rs` |
+| `assets/controls/aids.json` | the traction aid | `AidSettings`, `traction.rs` |
+
+The structs, in `crates/m7-app/src/controls/shaping/`, say each figure's unit; the manual says
+what each does ("The keyboard's feel", "The controller's feel", "The wheel's handbrake",
+"The traction aid's figures"). The touch layer has no file: it goes through the stick's law
+and the triggers' path, on the controller's figures. The files are read through
+`controls/device_file.rs` (their common header, a figure, a share, a pair of rates) over
+`data_file.rs`, so a mistake is named with the file, the line and the field. The response
+curves are the player's saved settings in `controls.json` and stay in `curve.rs`. Left in
+code are guards and shapes: the least speeds and lock that keep a division sound, gravity,
+the powers of the keys' and the flick's fades.
+
+To try a figure without a build, copy the file to the same place in the folder of
+`controls.json` (`$M7_HOME/controls/keyboard.json`, `controls/controller.json`,
+`controls/aids.json`, `$M7_HOME/wheels/wheel.json` when `M7_HOME` is set), change it and
+start the game again. Only a normal run reads those copies
 (`controls::settings::load_player`, called from `main.rs`): the self-test, the tests,
-`--replay`, `--screenshot`, `--shots` and `--bench` drive on the built-in file.
+`--replay`, `--screenshot`, `--shots` and `--bench` drive on the built-in files.
 
 To make a figure the game's, change the built-in file, count its `revision` up, and change
-the test that names each figure (`keyboard::tests::the_games_figures`). The self-test's
-lines then change, the parity record below is made anew (not for `brake.limit`: the
-recorded cases press the brake by a figure of their own), and
-`the_flick_starts_from_the_keys_rates` goes when a steering figure has changed: the stick's
-flick keeps its own.
+the test that names each figure (`the_games_figures`, one beside each struct). The
+self-test's lines then change where they use that device, the parity record below is made
+anew (not for the keyboard's `brake.limit`: the recorded cases press the brake by a figure
+of their own), and `the_flick_starts_from_the_keys_rates` goes when a steering figure of the
+keys or a rate or reach of the flick has changed: each keeps its own.
 
 ### The controls parity record
 

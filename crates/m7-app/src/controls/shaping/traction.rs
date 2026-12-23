@@ -1,23 +1,144 @@
 //! The traction aid, the player's (`Aids::traction`): a layer over the throttle, whichever
 //! kind of device gave it. It gives a ceiling from the driven wheels' slip and knows no
-//! device; `Hands::step` decides whose throttle goes under it, today the keys' alone.
+//! device; `Hands::step` decides whose throttle goes under it, today the keys' alone. Its
+//! figures are data (`AidSettings`), the `settings` of the aids' own file
+//! (`assets/controls/aids.json`), which is the player's as the aid is, not a device's.
 
-/// Slip ratio of the driven wheels above which the aid backs the throttle off. An assumed
-/// figure, as the ramp's 2, 20 and 8 [1/s] below: carried unchanged from the shaping before
-/// this module, no measured basis is recorded for them.
-const AID_SLIP: f64 = 0.12;
+use crate::controls::device_file::DeviceFile;
+use crate::data_file::FileError;
+use std::sync::OnceLock;
+
+/// The game's own file, built in.
+const BUILT_IN: &str = include_str!("../../../../../assets/controls/aids.json");
+
+/// How the driver's aids act, when they are on (which are is `Aids`). The game's own figures
+/// are assumed: carried unchanged from the shaping before this module, no measured basis is
+/// recorded for them.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct AidSettings {
+    pub traction: TractionSettings,
+}
+
+/// The traction aid: how it moves the throttle's ceiling (1: the whole pedal).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TractionSettings {
+    /// Slip ratio of the driven wheels above which it backs the throttle off.
+    pub slip: f64,
+    /// How fast the ceiling comes down just above that slip [1/s].
+    pub ease: f64,
+    /// How much faster for each 1 of slip ratio beyond it [1/s].
+    pub ease_per_slip: f64,
+    /// The fastest it comes down [1/s].
+    pub ease_limit: f64,
+    /// How fast it goes up again while the wheels grip [1/s].
+    pub give_back: f64,
+    /// The lowest it goes (0..1].
+    pub floor: f64,
+}
+
+impl AidSettings {
+    /// The settings of an aids' file, `file` its name for the errors; whole, as every
+    /// device's (`DeviceFile`).
+    pub fn from_text(file: &str, text: &str) -> Result<AidSettings, FileError> {
+        let f = DeviceFile::open(file, text, "aids")?;
+        Ok(AidSettings {
+            traction: TractionSettings {
+                slip: f.figure("traction", "slip")?,
+                ease: f.figure("traction", "ease")?,
+                ease_per_slip: f.figure("traction", "ease_per_slip")?,
+                ease_limit: f.figure("traction", "ease_limit")?,
+                give_back: f.figure("traction", "give_back")?,
+                floor: f.share("traction", "floor")?,
+            },
+        })
+    }
+
+    /// The game's own settings.
+    pub fn built_in() -> &'static AidSettings {
+        static AIDS: OnceLock<AidSettings> = OnceLock::new();
+        AIDS.get_or_init(|| {
+            AidSettings::from_text("assets/controls/aids.json", BUILT_IN)
+                .unwrap_or_else(|e| panic!("{e}"))
+        })
+    }
+}
 
 /// The traction aid's throttle ceiling after one tick, from `cap`: eased back while the
 /// driven wheels spin (`rear_slip`), given back when they grip, 1 with the aid off.
-pub fn throttle_cap(cap: f64, traction: bool, rear_slip: f64, dt: f64) -> f64 {
+pub fn throttle_cap(
+    cap: f64,
+    traction: bool,
+    rear_slip: f64,
+    k: &TractionSettings,
+    dt: f64,
+) -> f64 {
     if traction {
-        let cap = if rear_slip > AID_SLIP {
-            cap - (2.0 + 20.0 * (rear_slip - AID_SLIP)).min(8.0) * dt
+        let cap = if rear_slip > k.slip {
+            cap - (k.ease + k.ease_per_slip * (rear_slip - k.slip)).min(k.ease_limit) * dt
         } else {
-            cap + 1.2 * dt
+            cap + k.give_back * dt
         };
-        cap.clamp(0.1, 1.0)
+        cap.clamp(k.floor, 1.0)
     } else {
         1.0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::controls::device_file;
+    use serde_json::{json, Value};
+
+    /// The game's own figures, each written down here and nowhere else in the code.
+    #[test]
+    fn the_games_figures() {
+        let expected = AidSettings {
+            traction: TractionSettings {
+                slip: 0.12,
+                ease: 2.0,
+                ease_per_slip: 20.0,
+                ease_limit: 8.0,
+                give_back: 1.2,
+                floor: 0.1,
+            },
+        };
+        assert_eq!(AidSettings::from_text("aids.json", BUILT_IN), Ok(expected));
+        assert_eq!(*AidSettings::built_in(), expected);
+    }
+
+    #[test]
+    fn a_wrong_file_is_refused_with_its_field() {
+        let refused = |edit: fn(&mut Value)| {
+            AidSettings::from_text("aids.json", &device_file::edited(BUILT_IN, edit)).unwrap_err()
+        };
+        let e = refused(|v| v["settings"]["traction"] = json!({ "slip": 0.12 }));
+        assert_eq!(e.field, "settings.traction");
+        assert!(e.what.contains("\"ease\" is missing"), "{e}");
+        let e = refused(|v| v["settings"]["traction"]["give_back"] = json!(0));
+        assert_eq!(e.field, "settings.traction.give_back");
+        // (A ceiling that cannot go under the whole pedal is fair; one above it is not.)
+        let e = refused(|v| v["settings"]["traction"]["floor"] = json!(1.5));
+        assert_eq!(e.field, "settings.traction.floor");
+        assert_eq!(refused(|v| v["kind"] = json!("keyboard")).field, "kind");
+    }
+
+    /// The slip alone changed moves where the aid begins, not how fast it gives back or how
+    /// low it goes, and nothing with the aid off.
+    #[test]
+    fn the_slip_is_where_it_begins() {
+        let game = AidSettings::built_in().traction;
+        let late = TractionSettings {
+            slip: 2.0 * game.slip,
+            ..game
+        };
+        let between = 1.5 * game.slip;
+        let after = |k: &TractionSettings, slip: f64| throttle_cap(0.5, true, slip, k, 0.001);
+        assert!(after(&game, between) < 0.5);
+        assert!(after(&late, between) > 0.5);
+        assert_eq!(after(&game, 0.0), after(&late, 0.0));
+        let low = |k: &TractionSettings| throttle_cap(k.floor, true, 1.0, k, 0.001);
+        assert_eq!(low(&game), low(&late));
+        assert_eq!(throttle_cap(0.5, false, 1.0, &late, 0.001), 1.0);
     }
 }

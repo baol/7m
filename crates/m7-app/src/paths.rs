@@ -1,6 +1,7 @@
 //! Where the user's files live: `controls.json` (controller bindings), `setups/*.json`
 //! (saved setups) and `telemetry.csv` (the last drive); a player's own device files, if any
-//! (`controls/keyboard.json`), beside `controls.json`.
+//! (`controls/keyboard.json`, `controls/controller.json`, `controls/aids.json`,
+//! `wheels/wheel.json`), beside `controls.json`.
 //!
 //! - `M7_HOME` set: everything under that folder.
 //! - macOS: `~/Library/Application Support/7m/`.
@@ -24,7 +25,7 @@ pub const HOME_ENV: &str = "M7_HOME";
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Dirs {
-    /// Holds `controls.json` and `controls/`.
+    /// Holds `controls.json`, `controls/` and `wheels/`.
     pub config: PathBuf,
     /// Holds `setups/` and `telemetry.csv`.
     pub data: PathBuf,
@@ -131,9 +132,25 @@ pub fn controls_file() -> PathBuf {
     dirs().config.join("controls.json")
 }
 
-/// The player's own keyboard file (`controls::settings`), read if it is there.
-pub fn keyboard_file() -> PathBuf {
-    dirs().config.join("controls").join("keyboard.json")
+/// The player's own keyboard file under the folder `config` (`Dirs::config`), read if it is
+/// there (`controls::settings`), as the three after it.
+pub fn keyboard_file(config: &Path) -> PathBuf {
+    config.join("controls").join("keyboard.json")
+}
+
+/// The player's own controller file.
+pub fn controller_file(config: &Path) -> PathBuf {
+    config.join("controls").join("controller.json")
+}
+
+/// The player's own file of the driving aids.
+pub fn aids_file(config: &Path) -> PathBuf {
+    config.join("controls").join("aids.json")
+}
+
+/// The player's own wheel file.
+pub fn wheel_file(config: &Path) -> PathBuf {
+    config.join("wheels").join("wheel.json")
 }
 
 pub fn setups_dir() -> PathBuf {

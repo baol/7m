@@ -21,6 +21,10 @@
       "limit": 0.7,
       "rise": 5,
       "fall": 10
+    },
+    "handbrake": {
+      "rise": 10,
+      "fall": 10
     }
   }
 }

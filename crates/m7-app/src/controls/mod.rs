@@ -9,6 +9,7 @@
 //! and takes the positions of its controls.
 
 pub mod actions;
+pub mod device_file;
 pub mod function;
 #[cfg(test)]
 mod rules;

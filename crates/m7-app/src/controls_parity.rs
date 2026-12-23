@@ -26,8 +26,9 @@
 //! elsewhere (as for the roadster's regression trace), so the comparison is ignored there.
 
 use crate::cars::CarKind;
+use crate::controls::settings::Settings;
 use crate::controls::shaping::curve::{Control, Curve, Response};
-use crate::controls::shaping::{Aids, KeySettings, RawInput};
+use crate::controls::shaping::{Aids, RawInput};
 use crate::controls::{slip_rate_of, CarSide, Controller, Scripted};
 use crate::sim::{Sim, DT};
 use crate::sim_car::SimCar;
@@ -92,8 +93,7 @@ fn cars() -> Vec<(String, Figures)> {
 /// as `SimCar::shape_input` does.
 fn today(car: &Figures) -> Box<dyn FnMut(&RawInput, &Profile) -> Controls> {
     let car = *car;
-    let keys = *KeySettings::built_in();
-    let mut s = Scripted::new(crate::cars::keys_base_lock_deg(), keys);
+    let mut s = Scripted::new(crate::cars::keys_base_lock_deg(), Settings::built_in());
     Box::new(move |raw, p| {
         if p.reset {
             s.reset();
