@@ -5278,7 +5278,7 @@ does in the bakes for scene pack 6, which a test counts.)
   mouse does not move the camera.
 - **Render origin (`m7-app/src/origin.rs`).** Physics stays in f64 world coordinates.
   Everything drawn is relative to a render origin (x, z) that moves, in 256 m steps,
-  when the car is 1024 m from it; in that frame all rebased root entities (chunks, far
+  when the car shown (live or replayed) is 1024 m from it; in that frame all rebased root entities (chunks, far
   field, sea, smoke) and the chase camera's state are shifted by the same exact amount.
   The replay buffer's chassis positions and the skid marks are kept in world coordinates
   (f64) and placed at (world - origin) when drawn (the skid mesh is rebuilt, the replayed

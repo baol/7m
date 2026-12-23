@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- A replay now runs through a reset both ways wherever the reset took the car. After a
+  reset to a place far along the road, the drive before it played over empty country: the
+  road was loaded round the parked live car only. It is now loaded round the car shown, so
+  this also mends replaying a stretch more than about a kilometre back. Play waits while
+  the ground loads and says so, and a recording that starts at a change of car or scene
+  says that too. Home goes to the start of the recording; it went to the end.
 - Every challenge is listed in the drawer's Records tab, with its type, length and
   description; **Go** puts the car in the start box of one on your ground and starts it.
   On the globe each challenge on the earth has a gold ring at its start box, named close
