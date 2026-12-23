@@ -2,8 +2,15 @@
 
 ## Unreleased
 
-- Every challenge is listed in the drawer's Records tab, with its type, length and
-  description; **Go** puts the car in the start box of one on your ground and starts it.
+- Records open in a pane of their own over the game (the drawer's Records entry, the touch
+  menu's Records row): every challenge in one table (name, type, length, place, your best
+  with the car you drive), each with **Go** to its start box, stopped and facing out, on
+  its own scene (the start key there starts the run); beside it the chosen challenge's
+  hall of fame by car or by driver, with set-up, and the chosen line's splits against
+  the best.
+- Esc closes what is open on top (records, touch menu, help card, drawer, globe); with
+  nothing open it asks "Quit 7m?" (Enter quits, Esc stays). B closes the records pane and
+  the card and never quits.
   On the globe each challenge on the earth has a gold ring at its start box, named close
   in: click it and press Enter to land in the box, facing the way the run goes. The
   course's gates and bands are drawn within 400 m and cast no shadow on `low`.
@@ -56,7 +63,7 @@
   the bricks use, so a house, a tree, a wall or a parked car stands in
   the same place and looks the same in both. What you notice:
   - **The coast road's best times start again.** The first run on the new scene has no best
-    to beat. Your earlier times are kept: the Records tab lists them under the older
+    to beat. Your earlier times are kept: the records pane lists them under the older
     course's notes, as after any change of the course.
   - The cars parked along the roads stand in other places, about as many as before.
   - A place noted as `--at X,Z` on a road scene before this version has new numbers

@@ -115,7 +115,7 @@ flowchart TB
         simc["<b>Sim</b> (sim.rs): the world and its cars (SimCar)<br/>tick: controller → contact → Car::step, 1 ms, per car<br/>advance: accumulator, catch-up ≤ 50 ms"]
         shaping["controls: a Controller per car<br/>(CarSide in, Controls out)<br/>shaping: keyboard · stick · wheel<br/>over rate · curve · pedals<br/>traction (the player's aid)"]
         contact["contact · cones<br/>crush per car piece,<br/>guard-rail deflection"]
-        places["layout · training · circuit<br/>test_yard · field (a place's ground<br/>as one height field)<br/>courses · road_course · laps · results<br/>(timed runs, best times, a visit's laps)<br/>challenge_file (a challenge read from<br/>assets/challenges, put on the scene's roads)<br/>challenge_list (every challenge's start box<br/>and flag, drawn before it is accepted;<br/>read by the globe and the drawer)"]
+        places["layout · training · circuit<br/>test_yard · field (a place's ground<br/>as one height field)<br/>courses · road_course · laps · results<br/>(timed runs, best times, a visit's laps)<br/>challenge_file (a challenge read from<br/>assets/challenges, put on the scene's roads)<br/>challenge_list (every challenge's start box<br/>and flag, drawn before it is accepted;<br/>read by the globe and the records pane)"]
         cars["cars: CarDef table<br/>tuning registry · scene"]
     end
 
@@ -125,7 +125,7 @@ flowchart TB
         v3["stream: 256 m chunks on<br/>worker threads, far field<br/>origin · meshes"]
         v4["car_view · vehicles<br/>cabins · parking"]
         v6["model_export · glb · models<br/>model_contract · model_car<br/>(car models as GLB files, written<br/>by --export-models, read by --models)<br/>model_files (those of assets/models,<br/>compiled in)"]
-        v5["hud · instruments · dash · minimap · help<br/>drawer · effects · camera · views<br/>course_run · run_hud · name_prompt<br/>start_arrow (the run HUD, its start<br/>and the way to it)<br/>try_card (the Try this card,<br/>on qr::card_frame)"]
+        v5["hud · instruments · dash · minimap · help<br/>drawer · effects · camera · views<br/>course_run · run_hud · name_prompt<br/>start_arrow (the run HUD, its start<br/>and the way to it)<br/>try_card (the Try this card,<br/>on qr::card_frame)<br/>records_pane · road_board<br/>(the challenges and their halls of fame)<br/>esc (one Esc stack, the quit card,<br/>a card's own pause)"]
     end
 
     subgraph edge["Platform edges"]
@@ -164,6 +164,13 @@ Points that hold the design together:
   player asks of it is done by `input::act` in `Stage::Input` (shifts, resets, another car
   or scene) and by the screens with controls of their own (the dash, the drawer, the touch
   menu, the globe), an MCP client's by the control system. The other views only read it.
+- **One rule for Esc, one notion of a card's pause.** What can be open over the game is
+  one stack in `esc.rs` (`Layer::STACK`, topmost first): Esc closes the topmost, and with
+  nothing open shows the quit card; a layer whose Esc is its own word (a text field, the
+  notes screen, the name prompt, the key capture, the try card) keeps it. No overlay reads
+  Esc for itself. `esc::CardPause` says when the pause is a card's own (the name prompt,
+  the records pane, the quit card, the touch help and menu): the replay's plots and tag
+  stay shut under it, and one card holds the pause at a time.
 - **A seat per player, a controller per car.** The controls (`controls/`) lie between the
   devices and the cars, on two clocks. Once a drawn frame `input::gather_input` reads the
   devices into the player's `Seat`: its `Actions` hold the functions pressed and held (rows
@@ -343,7 +350,7 @@ Points that hold the design together:
   reads it off the frame and hands it to `Sim::reload_scene`; the world is rebuilt round the
   car. The list of challenges (`challenge_list`) is read by three parts: the scene's marks
   (`course_view`), the globe's rings (`globe`, whose jump lands in a challenge's box,
-  `globe_jump`) and the drawer's Records tab (`road_board`, whose Go is `course_run::go`).
+  `globe_jump`) and the records pane (`road_board`, whose Go is `course_run::go`: the entry's scene loaded, then `Sim::put_in_box`, the globe's way into a box too).
   With `--watch-challenges`, `challenge_watch.rs` reads the user's copies of the list and
   the coast run's file again when they change, moves `challenge_list`'s generation on (by
   which `course_view::marks` and `road_course::for_scene` build again) and hands the same

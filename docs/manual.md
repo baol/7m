@@ -1081,9 +1081,9 @@ Emanuele by the shore: 24.1 km with ten splits on the way.
   read instead, so a split or the finish moved there shows at the next start. A file the
   game cannot use (a field missing, a line off its street) is named in the log with the
   line and the field, and the scene then has no timed run. Each course has a **version**,
-  and the drawer's Records tab shows which version each record belongs to. Scene pack 6
+  and the records pane shows which version each record belongs to. Scene pack 6
   opened a new list of best times (its course stands a little differently), with no best
-  to beat yet; every time set before stays in the Records tab under the older course's
+  to beat yet; every time set before stays in the records pane under the older course's
   notes. Times set on scene pack 6 stay current with the course read from its file: the
   file names pack 6's course as its own. A copy you have edited is a new course, with its
   own list. Nothing is deleted.
@@ -1113,13 +1113,13 @@ Emanuele by the shore: 24.1 km with ten splits on the way.
   totals on the same course version; a split compares with a record's split of the same
   name while its distance from the start is the same within 5 m, so after a rebake that
   moves only the finish the splits before it still compare.
-- **The Records tab** of the setup drawer (Tab) has the driver's name (Player until you
+- **The records pane** (the drawer's Records entry) has the driver's name at its top (Player until you
   type another; Enter or a click elsewhere keeps it; `--driver NAME` for one run). It is
   the one name of the game: the name last given to **Who's driving?** shows here, and a name typed here is the one the next prompt offers (Player,
   the name until you give one, is offered as no name; a name longer than the prompt's 12
-  characters is offered cut, and kept whole if you confirm it unchanged). Then the
-  best run per car and per driver on the course as it is now with their splits, and the
-  records of older course versions under their notes. They are kept in
+  characters is offered cut, and kept whole if you confirm it unchanged). With the coast
+  road chosen it shows its hall of fame per car and per driver on the course as it is now,
+  the chosen line's splits, and the records of older course versions under their notes. They are kept in
   `road_records.json` (see [Where your files live](#where-your-files-live); the web build
   keeps them in the browser's storage, as its settings). A file that cannot be read is
   kept beside it as `road_records.damaged-1.json` (then `-2`, ...) and the records start
@@ -1345,9 +1345,18 @@ The default keys (by their place on the keyboard; the letters are those of a US 
 | screenshot with notes | I (F12 too) |
 
 Fixed, whatever the layout: H and F1 (help), Tab (setup drawer), F2 (Controller tab), F3
-(telemetry), F12 (screenshot), Esc (quit; not in the browser or on iOS). While replaying,
+(telemetry), F12 (screenshot), Esc (see below). While replaying,
 Space, the arrows, [ ], Home and End work the replay (see
 [Telemetry and replay](#telemetry-and-replay)).
+
+**Esc** closes what is open on top, one thing a press: the records pane, the touch menu,
+the help card, the setup drawer, the globe, in that order. With nothing open it asks
+"Quit 7m?": Enter quits, Esc stays. Where Esc already means something on the card
+in front it keeps that meaning: a text field you are typing in (Esc leaves the field),
+"Who's driving?" (keeps the last name), the notes screen,
+the Keyboard tab waiting for a key (cancels), the "Try this" card (closes it). A
+controller's B closes the records pane and the quit card the same way and never quits
+(in driving B shifts up). In the browser and on iOS nothing quits: Esc only closes.
 
 Back to the start is Cmd-R on macOS and Ctrl-R on Windows and Linux (R with the
 command key held; R alone stays the reset where you are, and does not also fire while Cmd
@@ -1571,7 +1580,7 @@ earlier version saves only its own keys, so the new settings are mapped afresh f
 and both aid switches return to on.
 
 The force is zeroed while paused, during a reset, when the window loses focus and if the
-frames stop. Quit with Esc: if the game is killed, the wheel may keep its last force until
+frames stop. Quit with Esc, then Enter: if the game is killed, the wheel may keep its last force until
 it is replugged.
 
 Where it has been tried: the G29 is driven with force feedback on macOS. A G29 has been
@@ -1696,14 +1705,27 @@ It also holds the **graphics quality** row (see [Graphics quality and frame rate
 the **Time of day** row (see [Time of day](#time-of-day)) and the **Reverse view** row
 (see [Reverse view](#reverse-view)).
 
-The **Records** tab starts with every challenge: its name, its type, its length, and
-its description when you hover over it. A challenge on the ground you are on (the parking
-lot, or the scene you are driving) has a **Go** button: it puts the car in the challenge's
-start box, facing the way out, stopped, and starts it as the start pressed in the box does,
-under the last name given (with none given yet, under no name, as a run started
-without the name prompt), so its course comes out and the run is armed a second later.
-A challenge on other ground shows where it is instead; one here whose only marks are its box and flag (a list
-entry with no course file yet) says "box only, no course yet".
+The **Records** entry of the drawer, or the touch menu's **Records** row, opens the
+records pane over the game, which waits paused behind it. On its left, one table of every
+challenge: its name, its type, its length, its place and your best with the car you are
+driving (a dash if you have none); hover over a name for its description. A challenge
+whose only marks are its box and flag (a list entry with no course file yet) says "box
+only" as its type. Every row has **Go**: it closes the pane and takes you to the
+challenge's start box, stopped, facing the way out, loading its scene first if you are on
+another, and starts nothing; the start key in the box starts the run, as everywhere. The
+row chosen at first is the challenge whose box is nearest you on the ground you are on,
+else the first. On its right, the chosen challenge's hall of fame: one line per car (or,
+with **By driver**, per driver) with its best time, driver, date and set-up (the options
+fitted, the input aid on or off: each is a record of its own), the car you drive marked
+with "<". Choose a line for its splits below, each with its time and its gap to the best
+(by driver, to the best of that car too). The heading names the file that keeps the
+times (`road_records.json` for the coast, `best_times.json` for the lot, in the game's
+data folder); hover over it for its whole path.
+Mouse and touch: click or tap. Keys and controller: up and down within a side, left and
+right between the sides, Enter or A on a challenge is its Go, Space or Y switches by car
+and by driver, Esc or B closes the pane. The parking lot's challenges keep, for now, one
+best per car with who drove it and its penalties, without splits or set-up: their "by
+driver" list is each driver's best among those.
 
 ### Time of day
 
@@ -2125,7 +2147,7 @@ passes: their cost on a real graphics card has not been measured yet.
 | the coast road's records (`road_records.json`) | `~/Library/Application Support/7m/` | `$XDG_DATA_HOME/7m/` (default `~/.local/share/7m/`) |
 | your copy of the coast road's course, read instead of the game's (`challenges/coast.json`) | `~/Library/Application Support/7m/challenges/` | `$XDG_DATA_HOME/7m/challenges/` (default `~/.local/share/7m/challenges/`) |
 | your copy of the list of challenges (where each start box and flag stands), read instead of the game's at the next launch (`challenges/list.json`) | `~/Library/Application Support/7m/challenges/` | `$XDG_DATA_HOME/7m/challenges/` (default `~/.local/share/7m/challenges/`) |
-| driver's name for every timed run: the last one given to **Who's driving?** or the Records tab (`driver.json`, `{"driver": "Anna"}`) | `~/Library/Application Support/7m/` | `$XDG_CONFIG_HOME/7m/` (default `~/.config/7m/`) |
+| driver's name for every timed run: the last one given to **Who's driving?** or the records pane (`driver.json`, `{"driver": "Anna"}`) | `~/Library/Application Support/7m/` | `$XDG_CONFIG_HOME/7m/` (default `~/.config/7m/`) |
 | last drive (`telemetry.csv`) | `~/Library/Application Support/7m/` | `$XDG_DATA_HOME/7m/` (default `~/.local/share/7m/`) |
 | screenshots (I or F12, `screenshots/shot-*.png` and `.txt`) | `~/Library/Application Support/7m/screenshots/` | `$XDG_DATA_HOME/7m/screenshots/` (default `~/.local/share/7m/screenshots/`) |
 

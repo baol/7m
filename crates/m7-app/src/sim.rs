@@ -338,6 +338,14 @@ impl Sim {
         Ok(what)
     }
 
+    /// Car `i` put in a challenge's start box: exactly at `p`, facing `yaw`, stopped, and
+    /// kept as its start in this scene (`set_start`: the restart key brings it back here).
+    /// The drawer's Go (`course_run::go`) and the globe's landing in a box (`globe_jump`).
+    pub fn put_in_box(&mut self, i: usize, p: [f64; 2], yaw: f64) -> Result<String, String> {
+        let at = format!("{:.3},{:.3},{:.3},free", p[0], p[1], yaw.to_degrees());
+        self.set_start(i, &at)
+    }
+
     /// `--at`: put car `i` at `X,Z[,YAW_DEG][,free]` (on a road scene on the nearest
     /// right-hand lane facing the way of travel closest to YAW_DEG, unless `,free`), at a
     /// station of the route or a place on a road scene (`place_at`), or at one of the

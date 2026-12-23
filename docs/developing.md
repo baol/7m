@@ -396,17 +396,17 @@ macOS may add when Finder opens the app, is ignored.
 | `--bench [S]` | frame-rate measurement, then exit; with `--bench-speed KMH`, `--bench-road NAME` (autodrive follows the road of that name, or the one road whose name holds it, instead of the main road: a bench in a town, started on the street with `--at`), `--bench-off LIST`, `--bench-stress`, `--bench-load MS`, `--bench-load-for S`, `--bench-gov-up S`, `--bench-switch S:PRESET,...`, `--bench-label T`, `--bench-out FILE`, `--bench-trace FILE`, `--bench-vsync`, `--bench-winit-default` |
 | `--car roadster\|hatchback-4x4\|city-car\|cup-hatchback\|saloon\|bus` | drive this car this run (default: the car last chosen in the game; tool runs such as `--screenshot` and `--bench`: the roadster) |
 | `--scene lot\|tusa-cefalu\|busa\|tusa-village\|cefalu-town` | start in the parking lot (default) or on a real road, or a region bake of one (needs the baked scene, see [real-roads.md](real-roads.md); `busa` is still in the making) |
-| `--watch-challenges` | read your copies of the list of challenges and of the coast run's file (`challenges/list.json` and `challenges/coast.json` in the data folder) again whenever they change: the scene is rebuilt round the car with the boxes, flags and course where the files now put them. A coast run under way, or one the drawer's Go is about to start, is left as it is until it is over. Not in the browser (see [The list of challenges](#the-list-of-challenges)) |
+| `--watch-challenges` | read your copies of the list of challenges and of the coast run's file (`challenges/list.json` and `challenges/coast.json` in the data folder) again whenever they change: the scene is rebuilt round the car with the boxes, flags and course where the files now put them. A coast run under way is left as it is until it is over. Not in the browser (see [The list of challenges](#the-list-of-challenges)) |
 | `--watch-scene` | with a road `--scene`: read the scene again whenever its file changes (`m7-bake --region ... --watch` replaces it after each map edit); the world is rebuilt round the car, which stays where it is. Not in the browser (see [real-roads.md](real-roads.md#the-edit-loop)) |
 | `--at STATION\|TOWN` | on a road scene: start at that station of the route (m) or at a town on it (name prefix, e.g. `--at Finale`), right-hand lane, facing west; `--at NAME` also takes a scene's named start points (`Layout::starts`) |
 | `--at offroad\|PIECE` | in the lot: start in the off-road training area outside the west gate, or 4 m before one of its pieces, facing in (`asphalt`, `gravel`, `loam`, `wet-sand`, `dry-sand`, `clay`, `mud-pit`, `deep-mud`, `ramp-10` ... `ramp-50`, `sand-10` ... `sand-30`, `loam-10` ... `loam-30`, `camber-15`, `camber-25`, `twister`, `ruts`, `step-15`, `step-25`, `ditch`, `crest-20`, `crest-40`) |
 | `--at circuit\|circuit-STATION` | in the lot: start 15 m before the Scrub Loop's start line (outside the east gate), or a little before one of its stations, facing the way round (`ford`, `esses`, `bowl`, `whoops`, `hairpin`, `climb`, `hilltop`, `ruts`, `knoll`, `last`) |
 | `--at yard\|yard-CHALLENGE` | in the lot: start in the Test Yard's start box (outside the south gate), or just before one of its challenges (`slalom`, `wet-pad`, `drift-gate`, `gates`, `stop-box`, `turn`, `eight`, `hill-start`, `park`) |
 | `--at lampare` | on `tusa-cefalu`: in the coast road's timed run's start box on the restaurant's forecourt, its middle, facing the start line (`road_course::home`; also the scene's own start) |
-| `--driver NAME` | the driver's name for this run: the coast road's records go under it, and "Who's driving?" offers it (cut to the prompt's 12 characters) in the yard and on the loop. Not saved by itself; confirming the prompt saves the answer in `driver.json`, as the drawer's Records tab does |
+| `--driver NAME` | the driver's name for this run: the coast road's records go under it, and "Who's driving?" offers it (cut to the prompt's 12 characters) in the yard and on the loop. Not saved by itself; confirming the prompt saves the answer in `driver.json`, as the records pane does |
 | `--road-roughness K` | scale the road surface roughness on a road scene (0 = glass smooth, 1 = as baked, the default) |
 | `--setup NAME` | load a setup at start (a saved one, or the built-in `road` or `drift`) |
-| `--drawer <tab>` | open the setup drawer on a tab (`tyres_front`, ..., `setups`, `controller`, `keyboard`, `records`) |
+| `--drawer <tab>` | open the setup drawer on a tab (`tyres_front`, ..., `setups`, `controller`, `keyboard`); `records` opens the records pane (a picture run reads the saved records and best times, and never writes them) |
 | `--selftest` | headless physics, input and contact checks; prints `SELFTEST PASSED` |
 | `--replay [file.csv] [--raw]` | headless open-loop replay of a recorded drive (`--raw`: aids off), in the scene it was recorded in |
 | `--where [file.csv]` | where a recorded drive left the asphalt or hit something (see [the guide](manual.md#telemetry-and-replay)) |
@@ -1278,8 +1278,8 @@ built from the list and the files is kept per reading of them
 (`challenge_list::generation`, `file_generation`). A copy that does not read keeps what
 is there, is named in the log with its line and field, and is tried again at its next
 save. A coast run under way is not changed: the change waits until it is over. The list
-is also read by the globe (a ring at every challenge on the earth) and the drawer's
-Records tab (every challenge, with Go on the car's ground: `course_run::go`). The lot's two challenges still draw
+is also read by the globe (a ring at every challenge on the earth) and the records
+pane (one table of every challenge; Go to any one's box, on its scene: `course_run::go`, which puts the car down with `Sim::put_in_box`, as the globe's landing in a box does). The lot's two challenges still draw
 their starts from their courses in code; a test checks their entries against them. The list was written once
 from the game as it stood (the coast run's flag where the game used to search for a clear
 spot beside its board):
@@ -1360,7 +1360,11 @@ identity (a fingerprint of its roads, places and counts of what it holds) are wh
 record is tied to.
 
 The records, `road_records.json` in the data folder (`M7_HOME` when set; the browser's
-storage on the web), one pretty-printed JSON object:
+storage on the web), one pretty-printed JSON object. Game runs read and write it and the
+lot's `best_times.json` beside it; picture runs (`--screenshot`, `--shots`) only read
+them; `--bench`, `--selftest` and the tests never read them. A picture of the records pane
+with times in it is a picture run on a folder that holds the two files: `M7_HOME=<folder> 7m --screenshot out.png --drawer records` (with `--scene`,
+`--at` for where the car stands, `--driver` for the name on it).
 
 ```json
 {

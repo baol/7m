@@ -1,0 +1,365 @@
+//! The records pane: a large card over the game, opened from the drawer's Records entry
+//! or the touch menu's Records row. On the left the challenges (`road_board::row`: one
+//! rule for every row, a Go on each); on the right the chosen one's hall of fame by car or
+//! by driver and the chosen line's splits (`road_board::hall_of_fame`).
+//!
+//! While it is open the game is paused (only a pause it made is let go when it closes)
+//! and it has every key and button, as "Who's driving?" has them: nothing drives, Esc does
+//! not quit. Mouse and touch: click a row, a line, Go, the By car / By driver switch, or
+//! Close. Keyboard and controller: up and down move in the side that has the focus, left
+//! and right move the focus between the sides, Enter or A on a challenge is its Go, Space
+//! or Y switches by car / by driver; Esc or B closes it (`esc`, the one rule for Esc). Go
+//! closes the pane: the car stands in the box and the game runs.
+
+use crate::name_prompt::Pick;
+use crate::road_board;
+use crate::{UiCapture, UiFlags};
+use bevy::prelude::*;
+use bevy_egui::{egui, EguiContexts, EguiPrimaryContextPass};
+
+/// The side of the pane the keys and the controller act on.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Side {
+    #[default]
+    Challenges,
+    Fame,
+}
+
+#[derive(Resource, Default)]
+pub struct RecordsPane {
+    open: bool,
+    paused_by_pane: bool,
+    /// The challenge chosen, by its id (none: the default row, `road_board::default_row`).
+    pub chosen: Option<String>,
+    /// The hall of fame's line chosen.
+    pub line: usize,
+    pub by_driver: bool,
+    pub side: Side,
+    /// The frame it opened in has passed (the key or button that opened it is not taken
+    /// for a pick).
+    settled: bool,
+    /// Asked to open (the drawer's Records entry, the touch menu, `--drawer records`):
+    /// it opens in its own system, which has the pause.
+    pub asked: bool,
+}
+
+impl RecordsPane {
+    /// Opens on the challenge the car stands at, and pauses the game if it is not paused.
+    pub fn open(&mut self, flags: &mut UiFlags) {
+        if self.open {
+            return;
+        }
+        self.open = true;
+        self.chosen = None;
+        self.line = 0;
+        self.side = Side::Challenges;
+        self.settled = false;
+        self.paused_by_pane = !flags.paused;
+        flags.paused = true;
+    }
+
+    pub fn close(&mut self, flags: &mut UiFlags) {
+        if !self.open {
+            return;
+        }
+        self.open = false;
+        if self.paused_by_pane {
+            flags.paused = false;
+        }
+        self.paused_by_pane = false;
+    }
+
+    pub fn is_open(&self) -> bool {
+        self.open
+    }
+
+    /// The game's pause is the pane's own (no replay was on).
+    pub fn pause_is_ours(&self) -> bool {
+        self.open && self.paused_by_pane
+    }
+
+    /// One step of the keys or the controller over `rows` challenges and `lines` lines;
+    /// `Some(i)`: challenge `i`'s Go.
+    pub fn apply(&mut self, p: Pick, sel: &mut usize, rows: usize, lines: usize) -> Option<usize> {
+        match (p, self.side) {
+            (Pick::Up, Side::Challenges) => {
+                *sel = sel.saturating_sub(1);
+                self.line = 0;
+            }
+            (Pick::Down, Side::Challenges) => {
+                *sel = (*sel + 1).min(rows.saturating_sub(1));
+                self.line = 0;
+            }
+            (Pick::Up, Side::Fame) => self.line = self.line.saturating_sub(1),
+            (Pick::Down, Side::Fame) => self.line = (self.line + 1).min(lines.saturating_sub(1)),
+            (Pick::Left, _) => self.side = Side::Challenges,
+            (Pick::Right, _) => self.side = Side::Fame,
+            (Pick::Confirm, Side::Challenges) => return Some(*sel),
+            (Pick::Confirm, Side::Fame) | (Pick::Keep, _) => {}
+        }
+        None
+    }
+}
+
+pub struct RecordsPanePlugin;
+
+impl Plugin for RecordsPanePlugin {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<RecordsPane>().add_systems(
+            EguiPrimaryContextPass,
+            records_pane_ui.after(crate::drawer::drawer_ui),
+        );
+    }
+}
+
+/// The share of the window the pane covers. Design choice, assumed: most of it, a
+/// margin of the game left round it so it reads as over the game.
+const COVER: f32 = 0.9;
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn records_pane_ui(
+    mut contexts: EguiContexts,
+    mut pane: ResMut<RecordsPane>,
+    mut flags: ResMut<UiFlags>,
+    mut cap: ResMut<UiCapture>,
+    mut sim: ResMut<crate::SimRes>,
+    mut runs: Option<ResMut<crate::course_run::Runs>>,
+    pads: Query<&Gamepad>,
+    keys: Res<ButtonInput<KeyCode>>,
+    mut cui: ResMut<crate::control::ControlUi>,
+    time: Res<Time>,
+    (prompt, quit): (Res<crate::name_prompt::NamePrompt>, Res<crate::esc::QuitCard>),
+) -> Result {
+    // (Not over another card that holds the pause, "Who's driving?" or the quit card: the
+    // pause is one card's at a time, so closing one never lets the game run under another.)
+    if std::mem::take(&mut pane.asked) && !prompt.is_open() && !quit.open {
+        pane.open(&mut flags);
+    }
+    if !pane.open {
+        return Ok(());
+    }
+    cap.keyboard = true;
+    cap.pointer = true;
+    if flags.frozen {
+        return Ok(());
+    }
+    let Some(runs) = runs.as_deref_mut() else {
+        pane.close(&mut flags);
+        return Ok(());
+    };
+    let ctx = contexts.ctx_mut()?.clone();
+    let sim = &mut sim.0;
+    let list = crate::challenge_list::list();
+    if list.is_empty() {
+        pane.close(&mut flags);
+        return Ok(());
+    }
+    let car = sim.cars[0].kind;
+    let rows: Vec<road_board::Row> = list.iter().map(|e| road_board::row(e, runs, car.key())).collect();
+    let mut sel = pane
+        .chosen
+        .as_ref()
+        .and_then(|id| list.iter().position(|e| &e.id == id))
+        .unwrap_or_else(|| road_board::default_row(&list, sim));
+    let lines = road_board::fame(&list[sel], runs, pane.by_driver).len();
+
+    // The keys and the controller (from the frame after the one it opened in).
+    let mut picks: Vec<Pick> = Vec::new();
+    let mut close = false;
+    let mut toggle = false;
+    if pane.settled && !ctx.egui_wants_keyboard_input() {
+        for (k, p) in [
+            (KeyCode::ArrowUp, Pick::Up),
+            (KeyCode::ArrowDown, Pick::Down),
+            (KeyCode::ArrowLeft, Pick::Left),
+            (KeyCode::ArrowRight, Pick::Right),
+            (KeyCode::Enter, Pick::Confirm),
+        ] {
+            if keys.just_pressed(k) {
+                picks.push(p);
+            }
+        }
+        toggle |= keys.just_pressed(KeyCode::Space);
+    }
+    if pane.settled {
+        for pad in &pads {
+            // (B closes it: `esc`, as Esc does.)
+            picks.extend(crate::name_prompt::pad_picks(pad));
+            toggle |= pad.just_pressed(GamepadButton::North);
+        }
+    }
+    pane.settled = true;
+    let mut go = None;
+    for p in picks {
+        if let Some(i) = pane.apply(p, &mut sel, list.len(), lines) {
+            go = Some(i);
+        }
+    }
+    if toggle {
+        pane.by_driver = !pane.by_driver;
+        pane.line = 0;
+    }
+
+    // The game dimmed behind it.
+    let screen = ctx.content_rect();
+    egui::Area::new(egui::Id::new("records_backdrop"))
+        .order(egui::Order::Middle)
+        .fixed_pos(screen.min)
+        .interactable(true)
+        .show(&ctx, |ui| {
+            ui.painter().rect_filled(screen, 0.0, egui::Color32::from_black_alpha(150));
+            ui.allocate_rect(screen, egui::Sense::click());
+        });
+    let size = screen.size() * COVER;
+    let mut toasts = Vec::new();
+    let mut pick_row = None;
+    let mut pick_line = None;
+    let mut set_driver = None;
+    egui::Area::new(egui::Id::new("records_pane"))
+        .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+        .order(egui::Order::Foreground)
+        .show(&ctx, |ui| {
+            egui::Frame::new()
+                // (Opaque: the drawer's colour without its 5 % of the game showing
+                // through, which the dials' white figures, under the whole pane, made
+                // readable.)
+                .fill(egui::Color32::from_rgb(12, 14, 23))
+                .corner_radius(12.0)
+                .inner_margin(egui::Margin::same(16))
+                .show(ui, |ui| {
+                    ui.set_width(size.x - 32.0);
+                    ui.set_height(size.y - 32.0);
+                    ui.horizontal(|ui| {
+                        ui.label(egui::RichText::new("RECORDS").color(crate::drawer::YELLOW).strong().size(18.0));
+                        ui.add_space(24.0);
+                        road_board::driver(ui, runs, &mut toasts);
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if ui.button("Close (Esc / B)").clicked() {
+                                close = true;
+                            }
+                        });
+                    });
+                    ui.separator();
+                    let left_w = (size.x - 32.0) * 0.44;
+                    ui.horizontal_top(|ui| {
+                        ui.vertical(|ui| {
+                            ui.set_width(left_w);
+                            ui.label(egui::RichText::new("CHALLENGES").color(crate::drawer::DIM).small());
+                            egui::ScrollArea::vertical().id_salt("records_left").show(ui, |ui| {
+                                let (p, g) = road_board::challenge_table(
+                                    ui,
+                                    &list,
+                                    &rows,
+                                    sel,
+                                    pane.side == Side::Challenges,
+                                    car,
+                                );
+                                pick_row = p;
+                                go = go.or(g);
+                            });
+                        });
+                        ui.separator();
+                        ui.vertical(|ui| {
+                            egui::ScrollArea::vertical().id_salt("records_right").show(ui, |ui| {
+                                let (p, t) = road_board::hall_of_fame(
+                                    ui,
+                                    runs,
+                                    &list[sel],
+                                    pane.by_driver,
+                                    pane.line,
+                                    pane.side == Side::Fame,
+                                    car.key(),
+                                );
+                                pick_line = p;
+                                set_driver = t;
+                            });
+                        });
+                    });
+                });
+        });
+    if let Some(i) = pick_row {
+        sel = i;
+        pane.line = 0;
+        pane.side = Side::Challenges;
+    }
+    if let Some(i) = pick_line {
+        pane.line = i;
+        pane.side = Side::Fame;
+    }
+    if let Some(d) = set_driver {
+        pane.by_driver = d;
+        pane.line = 0;
+    }
+    pane.chosen = Some(list[sel].id.clone());
+    let mut go_runs = false;
+    if let Some(i) = go {
+        let e = &list[i];
+        match crate::course_run::go(runs, sim, e) {
+            Ok(()) => {
+                toasts.push(format!("{}: in its start box", e.name));
+                close = true;
+                // (The game runs from the box, also when a replay was on under the pane:
+                // its frames are of where the car was.)
+                go_runs = true;
+            }
+            Err(why) => toasts.push(why),
+        }
+    }
+    let now = time.elapsed_secs_f64();
+    for t in toasts {
+        cui.toasts.push((t, now + 4.0));
+    }
+    if close {
+        pane.close(&mut flags);
+    }
+    if go_runs {
+        flags.paused = false;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The pane pauses the game it opened over and lets go only of its own pause.
+    #[test]
+    fn the_pane_pauses_only_what_it_paused() {
+        let mut flags = UiFlags { help: false, paused: false, autodrive: false, frozen: false };
+        let mut pane = RecordsPane::default();
+        pane.open(&mut flags);
+        assert!(pane.is_open() && flags.paused);
+        pane.close(&mut flags);
+        assert!(!flags.paused);
+        flags.paused = true;
+        pane.open(&mut flags);
+        pane.close(&mut flags);
+        assert!(flags.paused, "paused before it opened: still paused");
+    }
+
+    /// Keys and controller: up and down on the focused side, left and right between the
+    /// sides, Confirm on a challenge is its Go, never past the ends.
+    #[test]
+    fn picks_move_through_the_pane() {
+        let mut pane = RecordsPane::default();
+        let mut sel = 0;
+        assert_eq!(pane.apply(Pick::Up, &mut sel, 4, 3), None);
+        assert_eq!(sel, 0);
+        for _ in 0..6 {
+            pane.apply(Pick::Down, &mut sel, 4, 3);
+        }
+        assert_eq!(sel, 3);
+        assert_eq!(pane.apply(Pick::Confirm, &mut sel, 4, 3), Some(3));
+        pane.apply(Pick::Right, &mut sel, 4, 3);
+        assert_eq!(pane.side, Side::Fame);
+        for _ in 0..5 {
+            pane.apply(Pick::Down, &mut sel, 4, 3);
+        }
+        assert_eq!(pane.line, 2);
+        assert_eq!(sel, 3, "the challenge stays while the lines move");
+        assert_eq!(pane.apply(Pick::Confirm, &mut sel, 4, 3), None);
+        pane.apply(Pick::Left, &mut sel, 4, 3);
+        pane.apply(Pick::Up, &mut sel, 4, 3);
+        assert_eq!((sel, pane.line), (2, 0), "a new challenge: its first line");
+    }
+}

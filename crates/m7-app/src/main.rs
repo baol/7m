@@ -143,6 +143,8 @@ mod results;
 mod results_demo;
 #[cfg(test)]
 mod rail_tests;
+mod esc;
+mod records_pane;
 mod rewind;
 mod road_board;
 mod road_course;
@@ -737,16 +739,21 @@ fn run(args: Vec<String>) {
     .insert_resource(cars::CarChoice {
         persist: !tool_run,
     })
-    // The timed runs (circuit, yard, coast road): best times and records saved in game
-    // runs only.
+    // The timed runs (circuit, yard, coast road): best times and records loaded and saved
+    // in game runs, only read in picture runs (`--screenshot`, `--shots`).
     .add_plugins(course_run::CourseRunPlugin {
         persist: !tool_run,
+        read: screenshot.is_some(),
         driver: arg_value(&args, "--driver"),
     })
     // "Who's driving?" before a timed run: the last name saved in game runs only.
     .add_plugins(name_prompt::NamePromptPlugin {
         persist: !tool_run,
     })
+    // The records pane: the challenges and their halls of fame, over the game.
+    .add_plugins(records_pane::RecordsPanePlugin)
+    // Esc: what is open on top closes; with nothing open, the quit card.
+    .add_plugins(esc::EscPlugin)
     // The run's readout, pop-ups and cards.
     .add_plugins(run_hud::RunHudPlugin)
     // The arrows at the screen's edge to the challenges' starts.
@@ -985,9 +992,14 @@ fn run(args: Vec<String>) {
     if let Some(key) = arg_value(&args, "--drawer") {
         let mut m = app.world_mut().resource_mut::<drawer::DrawerModel>();
         m.open = true;
-        // (a known tab: `cli::check`)
+        // (a known tab: `cli::check`; records: the records pane)
         if let Some(tab) = drawer::Tab::from_key(&key) {
-            m.tab = tab;
+            if tab == drawer::Tab::Records {
+                m.open = false;
+                app.world_mut().resource_mut::<records_pane::RecordsPane>().asked = true;
+            } else {
+                m.tab = tab;
+            }
         }
     }
 

@@ -1167,9 +1167,7 @@ fn put(t: &mut Mut<Text>, s: String) {
 }
 
 /// The REPLAY tag (and the replayed-input panel) shows while replaying, unless the pause
-/// is only the touch help picture's, the touch menu's (`ui_pause_only`,
-/// `touch_menu::ui_pause_only`) or the name prompt's (`NamePrompt::pause_is_ours`): no
-/// replay was asked for.
+/// is only a card's own (`ui_pause_only`, `esc::CardPause`): no replay was asked for.
 pub fn replay_tag_shows(replaying: bool, ui_pause_only: bool) -> bool {
     replaying && !ui_pause_only
 }
@@ -1185,10 +1183,8 @@ fn update_hud(
     // (The touch layer's switches and its help picture's pause: not there in a bare test
     // app.)
     touch: Option<Res<crate::touch_view::TouchMode>>,
-    touch_help: Option<Res<crate::touch_menu::TouchHelp>>,
-    touch_menu: Option<Res<crate::touch_menu::TouchMenu>>,
-    // ("Who's driving?" pauses too: no replay was asked for.)
-    prompt: Option<Res<crate::name_prompt::NamePrompt>>,
+    // (A card's own pause: no replay was asked for.)
+    cards: crate::esc::CardPause,
     views: Views,
     // (What changed from each view's car's defaults; the scene's line and the rates are the
     // same in every view.)
@@ -1220,8 +1216,7 @@ fn update_hud(
     let on_touch = touch.as_ref().is_some_and(|t| t.enabled);
     let overlay = touch.as_ref().is_some_and(|t| t.visible);
     let s = &sim.0;
-    let pause_only = crate::touch_menu::ui_pause_only(touch_help.as_deref(), touch_menu.as_deref())
-        || prompt.is_some_and(|p| p.pause_is_ours());
+    let pause_only = cards.ours();
     let tag = replay_tag_shows(rewind.active, pause_only).then(|| {
         replay_tag(
             rewind.cursor_rel(),

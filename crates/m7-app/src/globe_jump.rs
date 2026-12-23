@@ -210,7 +210,7 @@ pub fn land(
         let [lat, lon] = s2cell::latlon_of_xyz(w.frame.xyz(p[0], p[1]));
         let to_local = |la: f64, lo: f64| w.frame.local_of(s2cell::xyz_of_latlon(la, lo));
         let yaw = crate::challenge_file::bearing_yaw(&to_local, lat, lon, deg);
-        if let Err(e) = sim.set_start(0, &at_words(p, yaw)) {
+        if let Err(e) = sim.put_in_box(0, p, yaw) {
             let m = format!("{e}: the car is back at the area's start");
             warn!("globe: {m}");
             globe.said = Some(m);

@@ -98,6 +98,8 @@ pub enum On {
     Web,
     /// Where the game can end itself: not in a browser tab, not on iOS.
     Quit,
+    /// Where it cannot.
+    NoQuit,
     /// Where the minimap is drawn: not on iOS, whose touch layer leaves it out.
     Map,
 }
@@ -232,8 +234,13 @@ pub const PANELS: Section = Section {
         row(&[Cap("H"), Or, Cap("F1")], "this help"),
         Row {
             keys: &[Cap("Esc")],
-            what: "quit",
+            what: "close what is open; then quit (asks)",
             on: On::Quit,
+        },
+        Row {
+            keys: &[Cap("Esc")],
+            what: "close what is open",
+            on: On::NoQuit,
         },
     ],
 };
@@ -345,11 +352,12 @@ pub fn shown(r: &Row) -> bool {
         On::Desktop => !cfg!(target_arch = "wasm32"),
         On::Web => cfg!(target_arch = "wasm32"),
         On::Quit => can_quit(),
+        On::NoQuit => !can_quit(),
         On::Map => !cfg!(target_os = "ios"),
     }
 }
 
-/// Esc ends the game (see `On::Quit`).
+/// Esc, with nothing open, can end the game (see `On::Quit`, `esc`).
 pub const fn can_quit() -> bool {
     !cfg!(any(target_arch = "wasm32", target_os = "ios"))
 }
@@ -669,7 +677,8 @@ mod tests {
     fn desktop_rows() {
         // The desktop build lists quitting and the screenshot key, not the web line.
         let shown: Vec<&Row> = rows().filter(|r| shown(r)).collect();
-        assert!(shown.iter().any(|r| r.what == "quit"));
+        assert!(shown.iter().any(|r| r.on == On::Quit && r.keys == [Cap("Esc")]));
+        assert!(!shown.iter().any(|r| r.on == On::NoQuit));
         assert_eq!(
             shown
                 .iter()

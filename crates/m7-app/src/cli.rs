@@ -555,7 +555,7 @@ pub static OPTIONS: &[Opt] = &[
         short: None,
         takes: Takes::Value("TAB"),
         group: Group::Window,
-        about: "Open the setup drawer on this tab.",
+        about: "Open the setup drawer on this tab (records: the records pane).",
         values: || drawer_names().join(", "),
         default: "closed",
         needs: None,

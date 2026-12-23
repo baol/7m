@@ -143,7 +143,7 @@ pub enum Tab {
     Setups,
     Controller,
     Keyboard,
-    /// The timed runs' records and the driver's name (`road_board`).
+    /// Opens the records pane (`records_pane`): no body of its own.
     Records,
 }
 
@@ -213,6 +213,9 @@ pub struct DrawerModel {
     car_gen: u32,
     /// That car (whose setups are listed).
     kind: CarKind,
+    /// The Records entry was chosen: the records pane opens (`records_pane`) and the
+    /// drawer closes.
+    pub records_asked: bool,
 }
 
 /// The Keyboard tab: a slot waiting for a key, a takeover waiting for its click, the
@@ -378,6 +381,7 @@ impl Default for DrawerModel {
             kb: KeyEdit::default(),
             car_gen: 0,
             kind: CarKind::default(),
+            records_asked: false,
         }
     }
 }
@@ -633,11 +637,12 @@ pub(crate) fn drawer_ui(
         Res<crate::cars::CarChoice>,
         Res<crate::touch_view::TouchMode>,
     ),
-    (sky_clock, place): (
+    (sky_clock, place, mut pane, quit): (
         Option<Res<crate::sky_clock::SkyClock>>,
         Option<Res<crate::sky::Place>>,
+        ResMut<crate::records_pane::RecordsPane>,
+        Res<crate::esc::QuitCard>,
     ),
-    mut runs: Option<ResMut<crate::course_run::Runs>>,
     mut styled: Local<bool>,
 ) -> Result {
     let ctx = contexts.ctx_mut()?.clone();
@@ -661,7 +666,12 @@ pub(crate) fn drawer_ui(
         wheel.mark_dirty(now);
     }
     // (Note mode has the keys.)
-    let hotkeys = !ctx.egui_wants_keyboard_input() && !flags.frozen && !capturing && !touch.enabled;
+    // (The records pane and the quit card have every key while open: no drawer over them.)
+    let covered = pane.is_open() || quit.open;
+    if covered {
+        model.open = false;
+    }
+    let hotkeys = !ctx.egui_wants_keyboard_input() && !flags.frozen && !capturing && !touch.enabled && !covered;
     if keys.just_pressed(KeyCode::Tab) && hotkeys {
         model.open = !model.open;
     }
@@ -713,7 +723,6 @@ pub(crate) fn drawer_ui(
                             choice.persist,
                             now,
                             &mut toasts,
-                            runs.as_deref_mut(),
                             {
                                 let c = &mut *cui;
                                 (&c.urls[..], c.code.is_some(), &mut c.card)
@@ -754,6 +763,10 @@ pub(crate) fn drawer_ui(
     for t in toasts {
         cui.toasts.push((t, now + 4.0));
     }
+    if std::mem::take(&mut model.records_asked) {
+        model.open = false;
+        pane.asked = true;
+    }
     // Buttons and sliders keep keyboard focus after a click; drop it so Space (handbrake)
     // and Enter do not press them again. Text fields keep focus while typing.
     if !ctx.egui_wants_keyboard_input() {
@@ -778,7 +791,6 @@ fn drawer_contents(
     persist_car: bool,
     now: f64,
     toasts: &mut Vec<String>,
-    runs: Option<&mut crate::course_run::Runs>,
     tuning: (&[String], bool, &mut bool),
 ) {
     let def = control::defaults(sim.cars[0].kind, sim.cars[0].car.params());
@@ -837,6 +849,11 @@ fn drawer_contents(
                 text = text.color(YELLOW);
             }
             if ui.selectable_label(model.tab == tab, text).clicked() {
+                // (Records open in their own pane, over the game.)
+                if tab == Tab::Records {
+                    model.records_asked = true;
+                    continue;
+                }
                 model.tab = tab;
                 model.selected = None;
                 model.kb.cancel();
@@ -906,18 +923,8 @@ fn drawer_contents(
                     keyboard_tab(ui, &mut model.kb, wheel, now);
                 });
         }
-        Tab::Records => {
-            egui::ScrollArea::vertical()
-                .id_salt("records")
-                .max_height(body_h)
-                .auto_shrink([false, false])
-                .show(ui, |ui| match runs {
-                    Some(runs) => crate::road_board::records_tab(ui, runs, sim, toasts),
-                    None => {
-                        ui.label(egui::RichText::new("No timed runs in this mode.").color(DIM));
-                    }
-                });
-        }
+        // (Opened as the records pane: the drawer does not show it.)
+        Tab::Records => {}
     }
     ui.separator();
     // Description of the hovered / selected row, or the latest message.

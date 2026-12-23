@@ -183,7 +183,7 @@ impl Rewind {
 
     /// Enters replay at the pause point. The plots open with it on the PC (`touch` false);
     /// on the touch layer they stay closed (the replay bar is the transport there, and the
-    /// HUD keeps the whole screen), and so under the name prompt's own pause (no replay
+    /// HUD keeps the whole screen), and so under a card's own pause (`esc::CardPause`: no replay
     /// was asked for). The panel's state before is kept for the resume either way.
     pub(crate) fn enter(&mut self, touch: bool) {
         self.active = true;
@@ -350,8 +350,9 @@ fn record_and_replay(
     mut rw: ResMut<Rewind>,
     mut auto: ResMut<AutoRewind>,
     mode: Res<crate::touch_view::TouchMode>,
-    // ("Who's driving?" pauses with no replay asked for: the plots stay as they were.)
-    prompt: Option<Res<crate::name_prompt::NamePrompt>>,
+    // (A card's own pause, "Who's driving?", the records pane, the quit card: no replay
+    // asked for, the plots stay as they were.)
+    cards: crate::esc::CardPause,
 ) {
     // Note mode: no recording, the play head stays where it is.
     if flags.frozen {
@@ -367,7 +368,7 @@ fn record_and_replay(
         }
     }
     if flags.paused && !rw.active {
-        rw.enter(mode.enabled || prompt.is_some_and(|p| p.pause_is_ours()));
+        rw.enter(mode.enabled || cards.ours());
     } else if !flags.paused && rw.active {
         // Back to the live car (untouched while replaying).
         rw.active = false;
@@ -827,11 +828,8 @@ pub(crate) fn telemetry_ui(
     wheel: Res<crate::wheel::WheelState>,
     mut huds: Query<(&crate::views::ViewId, &mut Camera), With<crate::camera::HudCamera>>,
     mode: Res<crate::touch_view::TouchMode>,
-    // (The touch layer's own pauses: no replayed-input panel under them.)
-    touch_help: Option<Res<crate::touch_menu::TouchHelp>>,
-    touch_menu: Option<Res<crate::touch_menu::TouchMenu>>,
-    // ("Who's driving?" pauses too: no replayed-input panel under it.)
-    prompt: Option<Res<crate::name_prompt::NamePrompt>>,
+    // (A card's own pause: no replayed-input panel under it, `esc::CardPause`.)
+    cards: crate::esc::CardPause,
     ffb: Option<Res<crate::ffb::FfbRes>>,
 ) -> Result {
     // Force feedback on for an open wheel: its clipping share, for the header.
@@ -911,8 +909,7 @@ pub(crate) fn telemetry_ui(
     if resume {
         flags.paused = false;
     }
-    let pause_only = crate::touch_menu::ui_pause_only(touch_help.as_deref(), touch_menu.as_deref())
-        || prompt.is_some_and(|p| p.pause_is_ours());
+    let pause_only = cards.ours();
     if let Some(v) = rw
         .shown()
         .filter(|_| crate::hud::replay_tag_shows(true, pause_only))

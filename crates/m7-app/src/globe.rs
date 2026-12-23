@@ -1099,17 +1099,13 @@ fn setup(
 /// still drawn, unseen, while the globe is open.
 fn apply_open(
     mut globe: ResMut<Globe>,
-    keys: Res<ButtonInput<KeyCode>>,
     mut flags: ResMut<crate::UiFlags>,
     mut cams: Query<&mut Camera, With<GlobeCamera>>,
     mut panels: Query<&mut Camera, (With<bevy_egui::PrimaryEguiContext>, Without<GlobeCamera>)>,
     mut root: Query<(&mut Node, &mut ImageNode), With<GlobeRoot>>,
     mut chrome: Query<&mut Visibility, With<Chrome>>,
 ) {
-    if globe.open && keys.just_pressed(KeyCode::Escape) {
-        globe.open = false;
-        globe.shot = None;
-    }
+    // (Esc closes it: `esc`, the one rule for Esc.)
     if globe.applied == Some(globe.open) {
         return;
     }

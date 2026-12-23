@@ -29,6 +29,8 @@ pub enum MenuItem {
     StartRun,
     /// The replay of the last minutes (the game stays paused).
     Replay,
+    /// The records pane (`records_pane`): the challenges and their halls of fame.
+    Records,
     /// The hatchback 4x4's lever: the rear axle in or out (no low range in the model).
     FourByFour,
     TractionAid,
@@ -44,7 +46,7 @@ pub enum MenuItem {
 }
 
 /// The menu's rows for car `kind`: the cars (all of them), the scenes that can be loaded,
-/// the run's start (only when `can_start`), replay, the 4x4 lever (only on a car that has
+/// the run's start (only when `can_start`), replay, the records, the 4x4 lever (only on a car that has
 /// one), the traction aid, the engine (only on a car with two), the engine sound, neutral,
 /// back to the start, help, resume.
 pub fn menu_items(
@@ -63,6 +65,7 @@ pub fn menu_items(
         v.push(MenuItem::StartRun);
     }
     v.push(MenuItem::Replay);
+    v.push(MenuItem::Records);
     if kind.has_transfer() {
         v.push(MenuItem::FourByFour);
     }
@@ -91,6 +94,8 @@ pub enum MenuOutcome {
     Replay,
     /// The menu closes and the help shows.
     Help,
+    /// The menu closes and the records pane opens (with its own pause).
+    Records,
 }
 
 /// Does `item` to the sim (the choice of car saved unless `persist` is off; an engine a
@@ -118,6 +123,8 @@ pub fn activate(
         // (The start itself is asked for by `pick`.)
         MenuItem::StartRun => MenuOutcome::Resume,
         MenuItem::Replay => MenuOutcome::Replay,
+        // (The pane is opened by the menu's system and makes its own pause.)
+        MenuItem::Records => MenuOutcome::Records,
         MenuItem::FourByFour => {
             sim.cars[0].toggle_transfer();
             MenuOutcome::Stay
@@ -240,6 +247,7 @@ impl TouchMenu {
                 self.close(flags);
                 flags.help = true;
             }
+            MenuOutcome::Records => self.close(flags),
         }
     }
 
@@ -343,7 +351,10 @@ impl Plugin for TouchMenuPlugin {
                 EguiPrimaryContextPass,
                 (touch_menu_ui, touch_help_ui, replay_bar_ui)
                     .chain()
-                    .after(crate::drawer::drawer_ui),
+                    .after(crate::drawer::drawer_ui)
+                    // (The menu's Records row: the pane opens, and pauses, in the frame the
+                    // menu lets go of its pause.)
+                    .before(crate::records_pane::records_pane_ui),
             )
             .add_systems(
                 Update,
@@ -395,12 +406,13 @@ pub fn touch_menu_ui(
     // (Absent without an audio device.)
     mut audio: Option<ResMut<crate::audio::EngineAudio>>,
     prompt: Res<crate::name_prompt::NamePrompt>,
-    (runs, mut start): (
+    (runs, mut start, mut pane): (
         Res<crate::course_run::Runs>,
         ResMut<crate::course_run::StartAsk>,
+        ResMut<crate::records_pane::RecordsPane>,
     ),
 ) -> Result {
-    if flags.frozen {
+    if flags.frozen || pane.is_open() {
         return Ok(());
     }
     // (The start row only where a start would open the prompt.)
@@ -479,7 +491,12 @@ pub fn touch_menu_ui(
             audio.as_deref_mut(),
             &mut start,
         ) {
-            Ok(out) => menu.finish(out, &mut flags),
+            Ok(out) => {
+                if out == MenuOutcome::Records {
+                    pane.asked = true;
+                }
+                menu.finish(out, &mut flags)
+            }
             Err(e) => cui.toasts.push((e, time.elapsed_secs_f64() + TOAST_S)),
         }
     }
@@ -562,6 +579,7 @@ fn menu_rows(
             MenuItem::Car(_) | MenuItem::Scene(_) => continue,
             MenuItem::StartRun => "Start the run".to_string(),
             MenuItem::Replay => "Replay".to_string(),
+            MenuItem::Records => "Records".to_string(),
             MenuItem::FourByFour => format!(
                 "4x4 lever (rear drive): {}",
                 on_off(sim.cars[0].car.transfer_engaged())
@@ -1204,6 +1222,7 @@ mod tests {
         want.extend(SceneId::ALL.into_iter().map(MenuItem::Scene));
         want.extend([
             MenuItem::Replay,
+            MenuItem::Records,
             MenuItem::FourByFour,
             MenuItem::TractionAid,
             MenuItem::Sound,

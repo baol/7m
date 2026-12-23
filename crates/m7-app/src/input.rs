@@ -12,7 +12,6 @@ use crate::controls::shaping::{RawInput, KEY_BRAKE};
 use crate::controls::{DeviceKind, Function, Seat, Source};
 use crate::keymap::Action;
 use crate::{SimRes, UiFlags};
-use bevy::app::AppExit;
 use bevy::prelude::*;
 
 pub struct InputPlugin;
@@ -75,7 +74,11 @@ pub(crate) fn gather_input(
     capture: Res<crate::UiCapture>,
     mut rstick_held: Local<bool>,
     touch: Res<crate::touch_view::TouchFrameRes>,
-    mut prompt: ResMut<crate::name_prompt::NamePrompt>,
+    (mut prompt, pane, quit): (
+        ResMut<crate::name_prompt::NamePrompt>,
+        Res<crate::records_pane::RecordsPane>,
+        Res<crate::esc::QuitCard>,
+    ),
     // (Which way the wheel is turned for the prompt's picks: `wheel_picks`.)
     mut steer_held: Local<i8>,
 ) {
@@ -97,6 +100,12 @@ pub(crate) fn gather_input(
         let wi = wheel.poll();
         let picks = crate::name_prompt::wheel_picks(&wi, &mut steer_held);
         prompt.queue(picks);
+        return;
+    }
+    // The records pane and the quit card have them too (their own systems read the
+    // controller and the keys).
+    if pane.is_open() || quit.open {
+        let _ = wheel.poll();
         return;
     }
     if flags.autodrive {
@@ -294,7 +303,6 @@ pub(crate) fn act(
     mut audio: Option<ResMut<EngineAudio>>,
     mut scene_msg: ResMut<crate::control::ControlUi>,
     time: Res<Time>,
-    mut exit: MessageWriter<AppExit>,
     choice: Res<crate::cars::CarChoice>,
     menu: Res<crate::touch_menu::TouchMenu>,
     // (One parameter for these: a system takes at most 16.)
@@ -303,8 +311,6 @@ pub(crate) fn act(
         ResMut<crate::course_run::StartAsk>,
         ResMut<crate::course_run::ResetAsk>,
     ),
-    // (The "Try this" card: Esc ends it, and does not quit.)
-    try_card: Option<Res<crate::try_card::TryCard>>,
 ) {
     let asked = seat.frame();
     if sim.0.aids.flick != asked.flick {
@@ -399,12 +405,7 @@ pub(crate) fn act(
             minimap.step();
         }
     }
-    // (In a browser tab Esc does not end the game: the page would just go blank. iOS apps
-    // do not quit themselves.)
-    let try_card_up = try_card.is_some_and(|t| t.shown);
-    if pressed(Function::Quit) && crate::help::can_quit() && !try_card_up {
-        exit.write(AppExit::Success);
-    }
+    // (Quit, Esc: `esc`, the one rule for what Esc closes and when it asks to quit.)
 }
 
 fn scene_msg_now(time: &Time) -> f64 {
@@ -907,6 +908,8 @@ mod tests {
         w.init_resource::<crate::course_run::RestartAsk>();
         w.init_resource::<crate::course_run::StartAsk>();
         w.init_resource::<crate::name_prompt::NamePrompt>();
+        w.init_resource::<crate::records_pane::RecordsPane>();
+        w.init_resource::<crate::esc::QuitCard>();
         w.init_resource::<crate::course_run::ResetAsk>();
         w
     }

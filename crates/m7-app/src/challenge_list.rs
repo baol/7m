@@ -14,8 +14,8 @@
 //! The list is read once and kept; `--watch-challenges` reads it again when the user's
 //! copy changes (`reload`), and each reading of it or of a challenge's file moves the
 //! `generation` on, by which what is built from them is built again. Its readers: the
-//! courses' marks in a scene (`course_view`), the globe's rings (`globe`) and the drawer's
-//! Records tab (`road_board`).
+//! courses' marks in a scene (`course_view`), the globe's rings (`globe`) and the records
+//! pane (`road_board`).
 
 use crate::challenge_file::{bearing_yaw, Kind, ToLocal};
 use crate::data_file::{self, join, key, FileError, Seg};
@@ -250,11 +250,11 @@ pub fn on_scene(scene: &m7_scene::Scene) -> Vec<(Entry, Marks)> {
         .collect()
 }
 
-/// Where an entry lies, in words: the lot, or its scene's name (`SceneId::label`; its key
-/// for a scene this build does not know).
+/// Where an entry lies, in a few words: its scene's (`SceneId::short`; its key for a scene
+/// this build does not know).
 pub fn where_text(e: &Entry) -> String {
     match crate::scene::SceneId::parse(&e.ground) {
-        Some(s) => s.label().to_string(),
+        Some(s) => s.short().to_string(),
         None => e.ground.clone(),
     }
 }
@@ -340,8 +340,8 @@ mod tests {
     fn entries_say_where_they_are() {
         let l = read("list.json", LIST).unwrap();
         let at = |id: &str| where_text(l.iter().find(|e| e.id == id).unwrap());
-        assert_eq!(at("yard"), crate::scene::SceneId::Lot.label());
-        assert_eq!(at("coast"), crate::scene::SceneId::TusaCefalu.label());
+        assert_eq!(at("yard"), "parking lot");
+        assert_eq!(at("coast"), "SS113 coast road");
     }
 
     /// A lot entry's marks are its numbers as they are; an earth entry's go through the
