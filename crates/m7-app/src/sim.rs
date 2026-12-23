@@ -179,7 +179,6 @@ impl Sim {
 
     /// Other figures for the devices and the aids, for every car from the next tick on; no
     /// hand moves by it.
-    #[allow(dead_code)] // (For the control channel and the drawer.)
     pub fn set_settings(&mut self, settings: Settings) {
         for c in &mut self.cars {
             c.controller.set_settings(settings);

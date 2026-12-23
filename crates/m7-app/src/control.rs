@@ -14,6 +14,8 @@
 
 use crate::cars::CarKind;
 use crate::control_web::{self, Access, FirstLine};
+use crate::controls::figures;
+use crate::controls::settings::game_keys;
 use crate::drivelog::CHANNELS;
 use crate::sim::Sim;
 use crate::tuning::{self, Tunable};
@@ -298,10 +300,12 @@ fn describe(sim: &Sim) -> Value {
         .into_iter()
         .map(|s| json!({"key": s.key(), "name": s.name()}))
         .collect();
+    let (keys, keys_title) = figures::KEYBOARD_GROUP;
     let groups: Vec<Value> = tuning::Group::ALL
         .iter()
         .filter(|g| tuning::for_car(kind, p).any(|(_, t)| t.group == **g))
         .map(|g| json!({"key": g.key(), "title": g.title()}))
+        .chain([json!({"key": keys, "title": keys_title})])
         .collect();
     json!({
         "car": kind.key(),
@@ -313,6 +317,22 @@ fn describe(sim: &Sim) -> Value {
         "groups": groups,
         "scene": sim.scene.key(),
     })
+}
+
+/// The keyboard's figures as `list_tunables` gives them, those whose name has `filter` in it.
+fn list_keyboard(sim: &Sim, filter: &str) -> Vec<Value> {
+    let now = &sim.cars[0].controller.hands().settings().keys;
+    let row = |f: &figures::Figure<_>| {
+        let name = format!("keyboard.{}", f.path);
+        name.contains(filter).then(|| {
+            json!({
+                "name": name, "label": f.label, "group": figures::KEYBOARD_GROUP.0,
+                "rebuild": false, "value": f.value(now), "default": f.value(game_keys()),
+                "unit": f.unit, "min": f.min, "max": f.max, "description": f.description,
+            })
+        })
+    };
+    figures::KEYBOARD.iter().filter_map(row).collect()
 }
 
 /// Where the car is: scene, CG position, and on a road scene the road, station along it and
@@ -552,7 +572,7 @@ fn handle_inner(ctx: &mut Ctx, req: &Value) -> Result<Value, String> {
             let filter = req.get("filter").and_then(Value::as_str).unwrap_or("");
             let p = ctx.sim.cars[0].car.params();
             let def = defaults(kind, p);
-            let list: Vec<Value> = tuning::for_car(kind, p)
+            let mut list: Vec<Value> = tuning::for_car(kind, p)
                 .filter(|(_, t)| t.name.contains(filter))
                 .map(|(_, t)| {
                     let (min, max) = tuning::range(t, kind);
@@ -563,6 +583,7 @@ fn handle_inner(ctx: &mut Ctx, req: &Value) -> Result<Value, String> {
                     })
                 })
                 .collect();
+            list.extend(list_keyboard(ctx.sim, filter));
             let mut v = json!({"engine": p.engine.name, "count": list.len(), "tunables": list});
             if !kind.is_original() {
                 v["car"] = json!(kind.key());
@@ -576,12 +597,29 @@ fn handle_inner(ctx: &mut Ctx, req: &Value) -> Result<Value, String> {
                 return Err("no changes given".into());
             }
             let mut list = Vec::new();
+            // (The keyboard's figures are checked first and set last, once the car has taken
+            // its own: all or nothing.)
+            let mut settings = *ctx.sim.cars[0].controller.hands().settings();
+            let mut keys = Vec::new();
             for (name, v) in changes {
                 let x = v.as_f64().ok_or_else(|| format!("{name}: value must be a number, got {v}"))?;
-                list.push((name.as_str(), x));
+                let Some(f) = figures::keyboard_figure(name) else {
+                    list.push((name.as_str(), x));
+                    continue;
+                };
+                let x = f.check(x).map_err(|e| format!("{name}: {e}"))?;
+                let old = f.value(&settings.keys);
+                f.put(&mut settings.keys, x);
+                keys.push((name, f, old));
             }
-            let (done, kept) = apply_changes(ctx.sim, &list)?;
+            let (done, kept) = if list.is_empty() { (Vec::new(), true) } else { apply_changes(ctx.sim, &list)? };
             let mut report = Map::new();
+            for (name, f, old) in keys {
+                let new = f.value(&settings.keys);
+                report.insert(name.clone(), json!({"old": old, "new": new, "unit": f.unit}));
+                ctx.toasts.push(format!("keyboard: {} {} -> {} {}", f.label, short(old), short(new), f.unit));
+            }
+            ctx.sim.set_settings(settings);
             for (t, old, new) in done {
                 report.insert(t.name.into(), json!({"old": sig(old), "new": sig(new), "unit": t.unit}));
                 ctx.toasts.push(format!("setup: {} {} -> {} {}", t.name, short(old), short(new), t.unit));
@@ -1065,6 +1103,7 @@ pub fn install(app: &mut App, open: &Opening) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::controls::settings::Settings;
     use crate::controls::shaping::RawInput;
 
     fn sim() -> Sim {
@@ -1144,6 +1183,46 @@ mod tests {
             .unwrap()["value"]
             .as_f64()
             .unwrap()
+    }
+
+    /// The keyboard's figures beside the car's: listed with the game's values, set with them
+    /// all or nothing for every car, left alone by a setup's reset and not saved in one.
+    #[test]
+    fn keyboard_figures_are_listed_and_set() {
+        let dir = tmpdir("keyboard");
+        let mut s = sim();
+        let (kind, terrain) = (s.cars[0].kind, s.terrain.clone());
+        s.cars
+            .push(crate::sim::SimCar::new(kind, terrain, Settings::fixture()));
+        let v = call(&mut s, &dir, json!({"cmd": "list_tunables", "filter": "keyboard."}));
+        let list = v["tunables"].as_array().unwrap();
+        assert_eq!(list.len(), figures::KEYBOARD.len());
+        for (t, f) in list.iter().zip(figures::KEYBOARD) {
+            assert_eq!(t["name"], format!("keyboard.{}", f.path));
+            assert_eq!(t["default"], f.value(game_keys()));
+            assert_eq!((&t["group"], &t["rebuild"]), (&json!("keyboard_feel"), &json!(false)));
+        }
+        let v = call(&mut s, &dir, json!({"cmd": "describe"}));
+        let last = v["groups"].as_array().unwrap().last().unwrap();
+        assert_eq!(last["key"], "keyboard_feel");
+
+        let (reach, arb) = ("keyboard.steer.reach_halves_at", "front.arb_rate");
+        let v = call(&mut s, &dir, json!({"cmd": "set", "changes": {reach: 70, arb: 9000}}));
+        assert_eq!(v["changes"][reach], json!({"old": 50.4, "new": 70.0, "unit": "km/h"}), "{v}");
+        assert_eq!(value_of(&mut s, &dir, arb), 9000.0);
+        for c in &s.cars {
+            assert_eq!(c.controller.hands().settings().keys.steer.reach_halves_at, 70.0 / 3.6);
+        }
+        // One of them refused: neither is set.
+        for (keys, car) in [(0.0, 5000.0), (80.0, -5.0)] {
+            let v = call(&mut s, &dir, json!({"cmd": "set", "changes": {reach: keys, arb: car}}));
+            assert_eq!(v["ok"], false, "{v}");
+        }
+        let v = call(&mut s, &dir, json!({"cmd": "set", "changes": {"keyboard.no.such": 1}}));
+        assert!(v["error"].as_str().unwrap().contains("unknown"), "{v}");
+        assert_eq!(value_of(&mut s, &dir, arb), 9000.0);
+        assert_eq!(call(&mut s, &dir, json!({"cmd": "reset_setup"}))["ok"], true);
+        assert_eq!(value_of(&mut s, &dir, reach), 70.0);
     }
 
     #[test]
@@ -1570,7 +1649,8 @@ mod tests {
         assert!(!names.iter().any(|n| n.starts_with("lsd.")), "{names:?}");
         assert!(names.contains(&"front.spring_rate") && !names.contains(&"rear.spring_rate"));
         assert_eq!(v["count"].as_u64().unwrap() as usize, names.len());
-        assert!(names.len() < tuning::registry().len());
+        let of_the_car = names.iter().filter(|n| !n.starts_with("keyboard."));
+        assert!(of_the_car.count() < tuning::registry().len());
         let clutch = v["tunables"].as_array().unwrap().iter().find(|t| t["name"] == "driveline.clutch_capacity").unwrap();
         assert_eq!(clutch["value"], 120.0);
         assert!(clutch["min"].as_f64().unwrap() <= 120.0, "{clutch}");

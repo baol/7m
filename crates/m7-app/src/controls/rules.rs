@@ -289,8 +289,9 @@ fn the_scripted_drivers_are_on_the_frozen_figures() {
     files.push(read("controls/scripted.rs"));
     files.extend(sources("controls/shaping"));
     let found = places(&files, |l| {
-        const OTHERS: [&str; 4] = [
+        const OTHERS: [&str; 5] = [
             "built_in(",
+            "game_keys(",
             "settings::settings",
             "settings::{settings",
             "load_player",

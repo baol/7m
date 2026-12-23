@@ -51,6 +51,12 @@ pub fn settings() -> Settings {
     PLAYER.get().copied().unwrap_or_else(Settings::built_in)
 }
 
+/// The game's keyboard figures: what the drawer and the control channel show beside a changed
+/// one and go back to. (Nothing drives on them by this.)
+pub fn game_keys() -> &'static KeySettings {
+    KeySettings::built_in()
+}
+
 /// Reads the player's own files (`paths::keyboard_file` and the ones after it). For the start
 /// of a normal run alone, before a car is built (a car starts on the settings it is built with):
 /// the self-test, the tests and the tool runs never call it. A refused file is reported and

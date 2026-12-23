@@ -9,7 +9,6 @@ use crate::data_file::FileError;
 use serde_json::{json, Value};
 
 /// One figure of the settings `S`.
-#[allow(dead_code)] // (The label, the description and `get` are for the drawer and the channel.)
 pub struct Figure<S> {
     /// Its place under the file's `settings` (`brake.press_speed`).
     pub path: &'static str,
@@ -40,6 +39,16 @@ macro_rules! figures {
             set: |s: &mut $s, x: f64| s.$($field).+ = x,
         }),+]
     };
+}
+
+/// The keyboard's table as a group among the setup's: its key and its title. On the control
+/// channel a figure is `keyboard.<path>`.
+pub const KEYBOARD_GROUP: (&str, &str) = ("keyboard_feel", "Keyboard feel");
+
+/// The keyboard's figure the control channel calls `name`.
+pub fn keyboard_figure(name: &str) -> Option<&'static Figure<KeySettings>> {
+    let path = name.strip_prefix("keyboard.")?;
+    KEYBOARD.iter().find(|f| f.path == path)
 }
 
 /// The keyboard's.
