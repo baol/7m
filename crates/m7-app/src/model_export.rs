@@ -492,7 +492,7 @@ fn attachments(vehicle: Option<VehicleKind>, driven: bool) -> Vec<Cut> {
             one("mirror_l", [0.54, 0.90, -0.63], [0.58, 0.97, -0.55]);
             pair(&mut one, WIPERS, [0.65, 0.92, 0.07], [0.745, 1.03, 0.31]);
         }
-        Some(VehicleKind::Van) if driven => {
+        Some(VehicleKind::Berta) if driven => {
             pair(&mut one, MIRRORS, [1.82, 1.20, 0.82], [1.91, 1.45, 1.06]);
             pair(&mut one, WIPERS, [1.99, 1.25, 0.09], [2.02, 1.27, 0.55]);
             one("tailpipe", [-2.15, 0.27, 0.33], [-1.98, 0.34, 0.43]);
@@ -505,7 +505,7 @@ fn attachments(vehicle: Option<VehicleKind>, driven: bool) -> Vec<Cut> {
                 one("tailpipe", [-2.11, 0.21, -0.42], [-2.02, 0.29, -0.34]);
             }
         }
-        Some(VehicleKind::Hatchback) => {
+        Some(VehicleKind::Codamozza) => {
             pair(&mut one, MIRRORS, [0.715, 0.92, 0.55], [0.805, 1.02, 0.63]);
             pair(&mut one, WIPERS, [0.76, 0.90, 0.05], [0.82, 0.965, 0.63]);
             one("wiper_rear", [-1.70, 0.98, -0.35], [-1.67, 1.24, 0.065]);
@@ -532,7 +532,7 @@ fn attachments(vehicle: Option<VehicleKind>, driven: bool) -> Vec<Cut> {
             );
             one("tailpipe", [-1.935, 0.24, -0.395], [-1.815, 0.31, -0.325]);
         }
-        Some(VehicleKind::Van | VehicleKind::SportSaloon) => {}
+        Some(VehicleKind::Berta | VehicleKind::Lepre) => {}
     }
     out
 }
@@ -1388,13 +1388,13 @@ mod tests {
         };
         for (kind, want) in [
             (VehicleKind::Piera, "mirror_l 12, wiper_l 2, wiper_r 2"),
-            (VehicleKind::Van, ""),
+            (VehicleKind::Berta, ""),
             (VehicleKind::Paciosa, "mirror_l 12, mirror_r 12"),
             (
-                VehicleKind::Hatchback,
+                VehicleKind::Codamozza,
                 "mirror_l 12, mirror_r 12, wiper_l 2, wiper_r 2, wiper_rear 2, tailpipe 12",
             ),
-            (VehicleKind::SportSaloon, ""),
+            (VehicleKind::Lepre, ""),
             (
                 VehicleKind::Camoscio,
                 "mirror_l 14, mirror_r 14, wiper_l 2, wiper_r 2, wiper_rear 2, tailpipe 8",

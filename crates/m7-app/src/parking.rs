@@ -49,28 +49,28 @@ pub(crate) const LAYER_VEHICLE_GLASS: u8 = 16;
 const KIND_TRY: [(VehicleKind, f64); 6] = [
     // (a few: about the 6 of 236 the coast road had when they were placed apart)
     (VehicleKind::Camoscio, 0.05),
-    (VehicleKind::Van, 0.24),
+    (VehicleKind::Berta, 0.24),
     (VehicleKind::Paciosa, 0.26),
-    (VehicleKind::SportSaloon, 0.17),
-    (VehicleKind::Hatchback, 0.16),
+    (VehicleKind::Lepre, 0.17),
+    (VehicleKind::Codamozza, 0.16),
     (VehicleKind::Piera, 0.12),
 ];
 
 /// The kinds tried in turn where `kind` was drawn: itself, then shorter ones.
 fn fallbacks(kind: VehicleKind) -> &'static [VehicleKind] {
     match kind {
-        VehicleKind::Van => &[VehicleKind::Van, VehicleKind::Piera],
+        VehicleKind::Berta => &[VehicleKind::Berta, VehicleKind::Piera],
         VehicleKind::Paciosa => &[
             VehicleKind::Paciosa,
-            VehicleKind::Hatchback,
+            VehicleKind::Codamozza,
             VehicleKind::Piera,
         ],
-        VehicleKind::SportSaloon => &[
-            VehicleKind::SportSaloon,
-            VehicleKind::Hatchback,
+        VehicleKind::Lepre => &[
+            VehicleKind::Lepre,
+            VehicleKind::Codamozza,
             VehicleKind::Piera,
         ],
-        VehicleKind::Hatchback => &[VehicleKind::Hatchback, VehicleKind::Piera],
+        VehicleKind::Codamozza => &[VehicleKind::Codamozza, VehicleKind::Piera],
         VehicleKind::Camoscio => &[VehicleKind::Camoscio, VehicleKind::Piera],
         VehicleKind::Peperina => &[VehicleKind::Peperina],
         VehicleKind::Piera => &[VehicleKind::Piera],
@@ -633,7 +633,7 @@ impl<'a> Ctx<'a> {
             })
             .map_or(VehicleKind::Piera, |k| k.0);
         let n = match kind {
-            VehicleKind::Piera | VehicleKind::Van => vehicles::CLASSIC_COLOURS,
+            VehicleKind::Piera | VehicleKind::Berta => vehicles::CLASSIC_COLOURS,
             _ => PALETTE.len(),
         };
         (kind, ((r() * n as f64) as usize).min(n - 1))
@@ -1469,7 +1469,7 @@ mod tests {
             };
             let (sc, t) = (&road.scene, road.terrain.as_ref());
             let list = for_road(&road);
-            let vans = list.iter().filter(|p| p.kind == VehicleKind::Van).count();
+            let bertas = list.iter().filter(|p| p.kind == VehicleKind::Berta).count();
             let per_kind: Vec<String> = VehicleKind::ALL
                 .iter()
                 .map(|&k| {
@@ -1514,8 +1514,8 @@ mod tests {
                 list.len()
             );
             assert!(
-                vans * 3 <= list.len(),
-                "{}: {vans} vans of {}",
+                bertas * 3 <= list.len(),
+                "{}: {bertas} vans of {}",
                 sc.name,
                 list.len()
             );

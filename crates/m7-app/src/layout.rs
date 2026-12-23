@@ -231,8 +231,8 @@ pub const PARKED_HALF: [f64; 2] = [0.92, 2.12];
 /// vehicles 20 % saloons, 15 % vans, 10 % sports saloons), scaled to sum to one.
 pub const LOT_KINDS: [(crate::vehicles::VehicleKind, f64); 3] = [
     (crate::vehicles::VehicleKind::Paciosa, 0.45),
-    (crate::vehicles::VehicleKind::Van, 0.33),
-    (crate::vehicles::VehicleKind::SportSaloon, 0.22),
+    (crate::vehicles::VehicleKind::Berta, 0.33),
+    (crate::vehicles::VehicleKind::Lepre, 0.22),
 ];
 
 /// The kind and colour of the `n`-th parked car of the lot, from its own hash (the lot's
@@ -248,7 +248,7 @@ pub fn lot_vehicle(n: usize) -> (crate::vehicles::VehicleKind, usize) {
             u < acc
         })
         .map_or(VehicleKind::Paciosa, |k| k.0);
-    let colours = if kind == VehicleKind::Van {
+    let colours = if kind == VehicleKind::Berta {
         CLASSIC_COLOURS
     } else {
         PALETTE.len()

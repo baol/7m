@@ -426,7 +426,7 @@ pub fn cabin(paint: [f32; 4]) -> MeshBuilder {
     let (py0, py1) = BusShell::PANE;
     let up = Vec3::new(0.0, -5.0, 0.0);
     let (xf, xr) = {
-        let sp = crate::vehicles::spec(crate::vehicles::VehicleKind::Van);
+        let sp = crate::vehicles::spec(crate::vehicles::VehicleKind::Berta);
         (sp.axle_x()[0], sp.axle_x()[1])
     };
     // The cab's bench stands on a box over the front wheels, from the cab's back wall: the
@@ -1145,7 +1145,7 @@ mod tests {
         assert!(tris.iter().sum::<usize>() < 2500, "{tris:?}");
         assert!((EYE_MODEL.y - (SEAT_BASE_Y + EYE_OVER_SEAT)).abs() < 1e-6);
         assert!(EYE_MODEL.z < 0.0, "left-hand drive");
-        let sp = crate::vehicles::spec(crate::vehicles::VehicleKind::Van);
+        let sp = crate::vehicles::spec(crate::vehicles::VehicleKind::Berta);
         let axle = sp.axle_x()[0];
         assert!(
             EYE_MODEL.x < axle && EYE_MODEL.x > axle - 0.25,

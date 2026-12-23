@@ -31,10 +31,10 @@ pub fn car(kind: CarKind) -> &'static [u8] {
 pub fn parked(kind: VehicleKind) -> &'static [u8] {
     match kind {
         VehicleKind::Piera => file!("parked/piera.glb"),
-        VehicleKind::Van => file!("parked/berta.glb"),
+        VehicleKind::Berta => file!("parked/berta.glb"),
         VehicleKind::Paciosa => file!("parked/paciosa.glb"),
-        VehicleKind::Hatchback => file!("parked/codamozza.glb"),
-        VehicleKind::SportSaloon => file!("parked/lepre.glb"),
+        VehicleKind::Codamozza => file!("parked/codamozza.glb"),
+        VehicleKind::Lepre => file!("parked/lepre.glb"),
         VehicleKind::Camoscio => file!("parked/camoscio.glb"),
         VehicleKind::Peperina => file!("parked/peperina.glb"),
     }
@@ -188,13 +188,13 @@ mod tests {
             .lock()
             .unwrap_or_else(|e| e.into_inner());
         type Edit = fn(&mut glb::Scene);
-        let van = |edit: Edit| {
-            let mut s = parked_scene(VehicleKind::Van, 0);
+        let berta = |edit: Edit| {
+            let mut s = parked_scene(VehicleKind::Berta, 0);
             edit(&mut s);
             glb::write(&s)
         };
-        let here = van(|_| ());
-        let rounded = van(|s| s.meshes[0].primitives[0].pos[0][1] += 2e-6);
+        let here = berta(|_| ());
+        let rounded = berta(|s| s.meshes[0].primitives[0].pos[0][1] += 2e-6);
         assert!(alike("parked/berta.glb", &here, &rounded));
         /// The first material of the van's body that is a colour of its own.
         fn fixed(s: &glb::Scene) -> usize {
@@ -233,7 +233,7 @@ mod tests {
             }),
         ];
         for (what, edit) in edits {
-            assert!(!alike("parked/berta.glb", &here, &van(edit)), "{what}");
+            assert!(!alike("parked/berta.glb", &here, &berta(edit)), "{what}");
         }
 
         let paciosa = |edit: Edit| {

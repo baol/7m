@@ -22,13 +22,13 @@ pub enum VehicleKind {
     /// Small rear-engined city car.
     Piera,
     /// Forward-control van.
-    Van,
+    Berta,
     /// 1970s mid-size three-box four-door saloon, front engine, rear drive.
     Paciosa,
     /// Mid-1980s small three-door city hatchback with a cut-off tail.
-    Hatchback,
+    Codamozza,
     /// Small boxy two-door sports saloon.
-    SportSaloon,
+    Lepre,
     /// The hatchback's four-wheel-drive sister, later series: raised, rigid rear axle.
     Camoscio,
     /// Five-door front-drive supermini of about 2000 prepared for one-make club circuit
@@ -39,10 +39,10 @@ pub enum VehicleKind {
 impl VehicleKind {
     pub const ALL: [VehicleKind; 7] = [
         VehicleKind::Piera,
-        VehicleKind::Van,
+        VehicleKind::Berta,
         VehicleKind::Paciosa,
-        VehicleKind::Hatchback,
-        VehicleKind::SportSaloon,
+        VehicleKind::Codamozza,
+        VehicleKind::Lepre,
         VehicleKind::Camoscio,
         VehicleKind::Peperina,
     ];
@@ -50,10 +50,10 @@ impl VehicleKind {
     pub fn name(self) -> &'static str {
         match self {
             VehicleKind::Piera => "piera",
-            VehicleKind::Van => "berta",
+            VehicleKind::Berta => "berta",
             VehicleKind::Paciosa => "paciosa",
-            VehicleKind::Hatchback => "codamozza",
-            VehicleKind::SportSaloon => "lepre",
+            VehicleKind::Codamozza => "codamozza",
+            VehicleKind::Lepre => "lepre",
             VehicleKind::Camoscio => "camoscio",
             VehicleKind::Peperina => "peperina",
         }
@@ -66,11 +66,11 @@ impl VehicleKind {
         use crate::cars::CarKind;
         match self {
             VehicleKind::Piera => Some(CarKind::Piera),
-            VehicleKind::Van => Some(CarKind::Bus),
+            VehicleKind::Berta => Some(CarKind::Bus),
             VehicleKind::Paciosa => Some(CarKind::Paciosa),
             VehicleKind::Camoscio => Some(CarKind::Camoscio),
             VehicleKind::Peperina => Some(CarKind::Peperina),
-            VehicleKind::Hatchback | VehicleKind::SportSaloon => None,
+            VehicleKind::Codamozza | VehicleKind::Lepre => None,
         }
     }
 
@@ -173,7 +173,7 @@ pub fn spec(kind: VehicleKind) -> VehicleSpec {
             0.50,
             0.13,
         ),
-        VehicleKind::Van => v(4.28, 1.72, 1.94, 2.40, [1.37, 1.36], 0.67, 0.15, 1.00, 0.24),
+        VehicleKind::Berta => v(4.28, 1.72, 1.94, 2.40, [1.37, 1.36], 0.67, 0.15, 1.00, 0.24),
         VehicleKind::Paciosa => v(
             4.27,
             1.70,
@@ -185,7 +185,7 @@ pub fn spec(kind: VehicleKind) -> VehicleSpec {
             0.76,
             0.14,
         ),
-        VehicleKind::Hatchback => v(
+        VehicleKind::Codamozza => v(
             3.39,
             1.51,
             1.43,
@@ -196,7 +196,7 @@ pub fn spec(kind: VehicleKind) -> VehicleSpec {
             0.66,
             0.14,
         ),
-        VehicleKind::SportSaloon => v(
+        VehicleKind::Lepre => v(
             3.86,
             1.59,
             1.42,
@@ -570,10 +570,10 @@ fn fill(vm: &mut VehicleMesh, kind: VehicleKind, colour: usize) {
             let (fabric, guard, slots) = piera_variant(colour);
             piera(vm, paint, fabric, guard, slots)
         }
-        VehicleKind::Van => van(vm, paint),
+        VehicleKind::Berta => berta(vm, paint),
         VehicleKind::Paciosa => paciosa(vm, paint, vinyl_roof(kind, colour)),
-        VehicleKind::Hatchback => hatchback(vm, paint, colour),
-        VehicleKind::SportSaloon => sport_saloon(vm, paint),
+        VehicleKind::Codamozza => codamozza(vm, paint, colour),
+        VehicleKind::Lepre => lepre(vm, paint),
         VehicleKind::Camoscio => camoscio(vm, paint, colour),
         VehicleKind::Peperina => peperina(vm, colour),
     }
@@ -739,7 +739,7 @@ struct ShowSpec {
     bare: bool,
 }
 
-/// `KIND[,COLOUR]` with KIND `piera`, `van`, `paciosa`, `hatchback`, `sport_saloon`,
+/// `KIND[,COLOUR]` with KIND `piera`, `berta`, `paciosa`, `codamozza`, `lepre`,
 /// `camoscio` or `peperina` and COLOUR a palette index or name (a third field,
 /// `body`, is `install_show`'s).
 pub fn parse_show(spec: &str) -> Result<(VehicleKind, usize), String> {
@@ -3064,8 +3064,8 @@ fn piera(
 /// rounded front with the V sweep, split windscreen, round lamps, a row of side windows,
 /// white upper / coloured lower, louvred intakes on the rear quarters, engine lid at the
 /// back.
-fn van(vm: &mut VehicleMesh, paint: [f32; 4]) {
-    let sp = spec(VehicleKind::Van);
+fn berta(vm: &mut VehicleMesh, paint: [f32; 4]) {
+    let sp = spec(VehicleKind::Berta);
     let ([xf, xr], rw) = (sp.axle_x(), sp.axle_height());
     let ra = 0.39;
     let k = |x: f32, yb: f32, ytop: f32, hw: f32, hwt: f32, ct: f32| Sec {
@@ -3136,7 +3136,7 @@ fn van(vm: &mut VehicleMesh, paint: [f32; 4]) {
 
     let wheels = vm.wheels;
     let b = &mut vm.body;
-    wheels_and_wells(b, VehicleKind::Van, paint, ra, 0.22, wheels);
+    wheels_and_wells(b, VehicleKind::Berta, paint, ra, 0.22, wheels);
 
     // The V: white above a V from the front corners (at the two-tone line) down to the
     // middle of the front panel.
@@ -3296,7 +3296,7 @@ fn van(vm: &mut VehicleMesh, paint: [f32; 4]) {
 // doors' and the side doors' shut lines, mirrors, wipers, and what shows under it: the
 // floor, the engine and its silencer behind the rear axle. The wheels are parts of their
 // own on the physics' wheel poses (`car_view`), so the swing axles' camber shows as the
-// rear wheels rise and fall. The parked vans (`van`) are untouched.
+// rear wheels rise and fall. The parked vans (`berta`) are untouched.
 
 /// The driven bus's sills' underside over the model's ground [m]: 0.300 m over the road
 /// on the physics' wheels, which stand 14 mm lower than the model's (the tyres'
@@ -3346,7 +3346,7 @@ pub const BUS_GLASS_TINT: GlassTint = GlassTint {
 /// valances under the bumpers at the physics' panel feet (0.40 m), and a front that
 /// rounds in more gently to the front panel's outline.
 fn bus_shell() -> Body {
-    let sp = spec(VehicleKind::Van);
+    let sp = spec(VehicleKind::Berta);
     let ([xf, xr], rw) = (sp.axle_x(), sp.axle_height());
     let k = |x: f32, yb: f32, ytop: f32, hw: f32, hwt: f32, ct: f32| Sec {
         x,
@@ -3434,7 +3434,7 @@ fn bus_v(front: &[Vec3; RING], z: f32) -> f32 {
 
 /// The driven bus's body (`build_driven_bus`).
 fn bus_body(vm: &mut VehicleMesh, paint: [f32; 4]) {
-    let sp = spec(VehicleKind::Van);
+    let sp = spec(VehicleKind::Berta);
     let ([xf, xr], rw) = (sp.axle_x(), sp.axle_height());
     let ra = BUS_ARCH;
     let body = bus_shell();
@@ -3852,7 +3852,7 @@ const BUS_ENGINE_TOP: f32 = 0.60;
 /// and 0.25 m over the road: `m7_physics::cars::bus`), the silencer across under the
 /// rear panel and its tailpipe on the right.
 fn bus_underside(vm: &mut VehicleMesh, body: &Body, xf: f32, xr: f32, rw: f32, ra: f32) {
-    let sp = spec(VehicleKind::Van);
+    let sp = spec(VehicleKind::Berta);
     let hz = 0.5 * sp.track[0] - 0.5 * sp.tyre_section - 0.02;
     let b = &mut vm.body;
     // (The dark box between each pair of wheels without its top: the cabin's floor is
@@ -4045,10 +4045,10 @@ const TAILGATE: [f32; 4] = [0.15, 0.15, 0.16, 1.0];
 fn wheel_style(kind: VehicleKind, paint: [f32; 4]) -> (f32, [f32; 4]) {
     match kind {
         VehicleKind::Piera => (0.15, [0.90, 0.88, 0.80, 1.0]),
-        VehicleKind::Van => (0.19, shade(paint, 0.85)),
+        VehicleKind::Berta => (0.19, shade(paint, 0.85)),
         VehicleKind::Paciosa => (0.17, shade(paint, 0.85)),
-        VehicleKind::Hatchback => (0.165, [0.80, 0.80, 0.78, 1.0]),
-        VehicleKind::SportSaloon => (0.17, [0.82, 0.82, 0.80, 1.0]),
+        VehicleKind::Codamozza => (0.165, [0.80, 0.80, 0.78, 1.0]),
+        VehicleKind::Lepre => (0.17, [0.82, 0.82, 0.80, 1.0]),
         // Small plain steel wheels in tall off-road tyres.
         VehicleKind::Camoscio => (0.150, [0.66, 0.67, 0.68, 1.0]),
         // White 13-inch racing wheels (the rim's lip).
@@ -4131,7 +4131,7 @@ fn wheel_part_faces(kind: VehicleKind, paint: [f32; 4], side: f32, inner: bool) 
         // The city car's tyres are rounder (its shell is smooth shaded).
         if kind == VehicleKind::Piera { 14 } else { 10 },
     );
-    if kind == VehicleKind::SportSaloon {
+    if kind == VehicleKind::Lepre {
         // Four-spoke look: a darker cross on the pale disc.
         b.colour = shade(rim, 0.55);
         let c = Vec3::Z * side * (0.5 * sp.tyre_section - 0.006);
@@ -4919,9 +4919,9 @@ fn hatch_face_lamps(b: &mut MeshBuilder, body: &Body, y: (f32, f32), z: [f32; 6]
 /// a narrow indicator at each corner; below it a deep black bumper and valance (intake
 /// slots, a blank plate) joined by black sill strips to the rear one; two wipers; black
 /// mirrors both sides; pale disc wheels. Variants by colour index (`hatch_variant`).
-fn hatchback(vm: &mut VehicleMesh, paint: [f32; 4], colour: usize) {
+fn codamozza(vm: &mut VehicleMesh, paint: [f32; 4], colour: usize) {
     let (pinstripe, amber, fogs) = hatch_variant(colour);
-    let sp = spec(VehicleKind::Hatchback);
+    let sp = spec(VehicleKind::Codamozza);
     let ([xf, xr], rw) = (sp.axle_x(), sp.axle_height());
     let ra = 0.31;
     // The window line level, the waist crease just under it.
@@ -4979,7 +4979,7 @@ fn hatchback(vm: &mut VehicleMesh, paint: [f32; 4], colour: usize) {
 
     let wheels = vm.wheels;
     let b = &mut vm.body;
-    wheels_and_wells(b, VehicleKind::Hatchback, paint, ra, 0.12, wheels);
+    wheels_and_wells(b, VehicleKind::Codamozza, paint, ra, 0.12, wheels);
 
     // The face, one band under the bonnet edge: near-square lamps, corner indicators, the
     // grille (bright surround, a mesh of dark rectangles, a small plain plaque).
@@ -5695,8 +5695,8 @@ fn camoscio_axle(b: &mut MeshBuilder, x: f32, y: f32) {
 /// flat boot; a full-width bright mesh grille with a round lamp in a dark surround at
 /// each end, two round driving lamps on the split chrome bumper; a straight waist with one
 /// crease, a black band low on the flanks; pale cross-pattern wheels.
-fn sport_saloon(vm: &mut VehicleMesh, paint: [f32; 4]) {
-    let sp = spec(VehicleKind::SportSaloon);
+fn lepre(vm: &mut VehicleMesh, paint: [f32; 4]) {
+    let sp = spec(VehicleKind::Lepre);
     let ([xf, xr], rw) = (sp.axle_x(), sp.axle_height());
     let ra = 0.31;
     let k = |x: f32, yb: f32, ytop: f32, hw: f32, hwt: f32, crown: f32| Sec {
@@ -5751,7 +5751,7 @@ fn sport_saloon(vm: &mut VehicleMesh, paint: [f32; 4]) {
 
     let wheels = vm.wheels;
     let b = &mut vm.body;
-    wheels_and_wells(b, VehicleKind::SportSaloon, paint, ra, 0.12, wheels);
+    wheels_and_wells(b, VehicleKind::Lepre, paint, ra, 0.12, wheels);
 
     // Full-width bright mesh grille, a round lamp in a dark surround at each end.
     let xg = 1.900;
@@ -6658,7 +6658,7 @@ mod tests {
 
     #[test]
     fn show_spec_parses() {
-        assert_eq!(parse_show("berta").unwrap(), (VehicleKind::Van, 0));
+        assert_eq!(parse_show("berta").unwrap(), (VehicleKind::Berta, 0));
         assert_eq!(parse_show("piera,2").unwrap(), (VehicleKind::Piera, 2));
         assert_eq!(
             parse_show("piera,mint").unwrap(),
@@ -6670,11 +6670,11 @@ mod tests {
         );
         assert_eq!(
             parse_show("codamozza").unwrap(),
-            (VehicleKind::Hatchback, 0)
+            (VehicleKind::Codamozza, 0)
         );
         assert_eq!(
             parse_show("lepre,orange_red").unwrap(),
-            (VehicleKind::SportSaloon, 12)
+            (VehicleKind::Lepre, 12)
         );
         assert_eq!(
             parse_show("camoscio,red,body").unwrap(),
@@ -6717,10 +6717,10 @@ mod tests {
             }
             let want = match kind {
                 VehicleKind::Piera => 1.84,
-                VehicleKind::Van => 2.40,
+                VehicleKind::Berta => 2.40,
                 VehicleKind::Paciosa => 2.58,
-                VehicleKind::Hatchback => 2.16,
-                VehicleKind::SportSaloon => 2.45,
+                VehicleKind::Codamozza => 2.16,
+                VehicleKind::Lepre => 2.45,
                 VehicleKind::Camoscio => 2.17,
                 VehicleKind::Peperina => 2.446,
             };
@@ -6745,10 +6745,10 @@ mod tests {
     fn spec(kind: VehicleKind) -> (f32, [f32; 2], f32, f32, [f32; 2], f32) {
         match kind {
             VehicleKind::Piera => (1.84, [1.12, 1.13], 0.50, 0.125, [0.50, 0.63], 0.13),
-            VehicleKind::Van => (2.40, [1.37, 1.36], 0.67, 0.15, [1.00, 0.88], 0.24),
+            VehicleKind::Berta => (2.40, [1.37, 1.36], 0.67, 0.15, [1.00, 0.88], 0.24),
             VehicleKind::Paciosa => (2.58, [1.42, 1.42], 0.59, 0.165, [0.76, 0.93], 0.14),
-            VehicleKind::Hatchback => (2.16, [1.28, 1.28], 0.55, 0.135, [0.66, 0.57], 0.14),
-            VehicleKind::SportSaloon => (2.45, [1.31, 1.31], 0.56, 0.145, [0.62, 0.79], 0.14),
+            VehicleKind::Codamozza => (2.16, [1.28, 1.28], 0.55, 0.135, [0.66, 0.57], 0.14),
+            VehicleKind::Lepre => (2.45, [1.31, 1.31], 0.56, 0.145, [0.62, 0.79], 0.14),
             VehicleKind::Camoscio => {
                 (2.17, [1.254, 1.258], 0.56, 0.145, [0.64, 0.62], 0.18)
             }
@@ -7352,7 +7352,7 @@ mod tests {
     /// then, bit for bit (FNV-1a, recorded from the code before the driven body was
     /// added).
     #[test]
-    fn van_prop_is_unchanged() {
+    fn berta_prop_is_unchanged() {
         let was: [(usize, u64); 16] = [
             (1477, 0xc86bb91ff86ddb25),
             (1477, 0x80b98bdcbefb8c8d),
@@ -7372,7 +7372,7 @@ mod tests {
             (1477, 0xd6ad4495a67a66fd),
         ];
         for (colour, (triangles, hash)) in was.into_iter().enumerate() {
-            let vm = build(VehicleKind::Van, colour);
+            let vm = build(VehicleKind::Berta, colour);
             assert_eq!(
                 (vm.triangles(), fnv_of(&[&vm.body, &vm.glass])),
                 (triangles, hash),
@@ -7422,7 +7422,7 @@ mod tests {
         let mut mismatch = false;
         for (colour, recorded) in was.into_iter().enumerate() {
             let vm = build_driven_bus(colour);
-            let prop = build(VehicleKind::Van, colour);
+            let prop = build(VehicleKind::Berta, colour);
             assert!(
                 !vm.wheels && vm.axle.is_none() && vm.tied.is_empty() && vm.hidden_links.is_empty()
             );
@@ -7455,7 +7455,7 @@ mod tests {
                 |a, p| if p[1] < a.0 { (p[1], p[0]) } else { a },
             );
             assert!(
-                low.1 < super::spec(VehicleKind::Van).axle_x()[1] && (low.0 - 0.264).abs() < 1e-3,
+                low.1 < super::spec(VehicleKind::Berta).axle_x()[1] && (low.0 - 0.264).abs() < 1e-3,
                 "{low:?}"
             );
             // Glass in every pane.

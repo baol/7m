@@ -2905,7 +2905,7 @@ mod tests {
                 })
                 .sum::<Vec3>()
                 / 4.0;
-            let model = crate::vehicles::spec(crate::vehicles::VehicleKind::Van)
+            let model = crate::vehicles::spec(crate::vehicles::VehicleKind::Berta)
                 .wheel_centres()
                 .iter()
                 .sum::<Vec3>()
