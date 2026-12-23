@@ -217,7 +217,10 @@ Points that hold the design together:
   but for the first one a thread makes after another thread's push. `SceneTerrain` answers the
   wheels and the contact the bodies from the two, and the picture draws the ground's
   triangles (`road_view`) and the guard rails' faces where they are bent (`bent_view`) from
-  them, so the picture and the physics cannot drift apart there. Where two pieces meet, the line between them is worked
+  them, so the picture and the physics cannot drift apart there. Where one surface is laid over
+  another (a road over the ground), the lower one is cut and takes the height of the upper
+  one along the cut (`one_world/close.rs`), so the ground has no gap; only where a road runs
+  on into a bore or onto a deck does the ground beyond keep its own height. Where two pieces meet, the line between them is worked
   out once (`one_world::Edge`) and both take its points. Buildings, walls, trees, signs and
   parked vehicles are out of the road scenes on this branch until they are put in the
   world. The parking lot does not come from the one world: its ground and obstacles are

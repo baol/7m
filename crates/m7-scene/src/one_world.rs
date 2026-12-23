@@ -4,7 +4,8 @@
 //! Every triangle comes from the same build (`add`) and carries its data: its surface,
 //! whether it is solid or pass-through, and its rank. A triangle of a higher rank cuts the
 //! ground-like triangles of lower ranks out of the cells it covers (a road out of its banks,
-//! its banks out of the 2 m grid); rank `STANDS` (rails, barriers) cuts nothing
+//! its banks out of the 2 m grid) and gives them its height along the cut, so the ground has
+//! no gap there (`close`); rank `STANDS` (rails, barriers) cuts nothing
 //! and reaches below the ground it stands on. The index is per 2 m cell: the triangles
 //! meeting it. Every solid is closed: a face looks up (a top, the ground) or down (an
 //! underside, a ceiling), and its sides stand between. A reading finds the cell, then the
@@ -42,7 +43,6 @@ use std::ops::RangeInclusive;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::OnceLock;
 
-#[cfg(test)]
 mod close;
 #[cfg(test)]
 mod closed_tests;
@@ -77,11 +77,11 @@ const BANK_MAX: f64 = 24.0;
 const BED_HALF: f64 = 3.5;
 /// A minor road's half width [m] (the old strip's, `MINOR_REACH` less its 1 m of earth).
 const MINOR_HALF: f64 = 2.0;
-/// Pieces smaller than this are dropped [m^2].
+/// A face smaller than this that has left the plane it was made on is drawn but not solid
+/// [m^2]: a body would catch on it (chosen: 1 cm by 2 cm).
 const SLIVER: f64 = 1e-4;
-/// ... and in the cells along a piece's border, where a piece of any size has its side on
-/// the line between the two (`Edge`) [m^2] (rounding).
-const SLIVER_BORDER: f64 = 1e-9;
+/// Parts of a cut smaller than this are dropped [m^2] (rounding).
+const SPECK: f64 = 1e-9;
 
 /// One triangle of the world: corners relative to its piece's corner (x0, 0, z0), its
 /// plane `y = a x + b z + c` in the same frame (NaN for a vertical face), its surface,
@@ -226,12 +226,6 @@ const RAIL_DEPTH: f64 = 0.24;
 const BARRIER: (f64, f64) = (0.7, 1.3);
 
 impl Tri {
-    /// Whether a face of the ground is ground to a body though its corners stand steep: its
-    /// plane is gentle (an edge pulled it up, `index`).
-    pub fn lies(&self) -> bool {
-        !self.stands && !self.plane[0].is_nan() && !steep(&self.plane.map(|v| v as f64))
-    }
-
     /// Whether a reading can land on the face: a solid one with a height to give (an upright
     /// face has none).
     fn readable(&self) -> bool {
@@ -577,10 +571,42 @@ fn middle(p: &[[f64; 3]]) -> [f64; 2] {
         size += a;
         m = [m[0] + a * (u[0] + v[0]), m[1] + a * (u[1] + v[1])];
     }
-    if size.abs() < 2.0 * SLIVER_BORDER {
+    if size.abs() < 2.0 * SPECK {
         return c;
     }
     [c[0] + m[0] / (3.0 * size), c[1] + m[1] / (3.0 * size)]
+}
+
+/// The triangles of a convex outline, with no more corners than its own: the best shaped
+/// ear first, and none that leaves only corners on one line (a side can hold many).
+fn faces(p: &[[f64; 3]], mut f: impl FnMut([[f64; 3]; 3])) {
+    let double =
+        |[a, b, c]: [[f64; 3]; 3]| (b[0] - a[0]) * (c[2] - a[2]) - (b[2] - a[2]) * (c[0] - a[0]);
+    let mut ring = p.to_vec();
+    let mut left: f64 = (1..p.len() - 1)
+        .map(|e| double([p[0], p[e], p[e + 1]]))
+        .sum();
+    while ring.len() > 3 {
+        let n = ring.len();
+        let ear = |i: usize| [ring[(i + n - 1) % n], ring[i], ring[(i + 1) % n]];
+        let shape = |i: usize| {
+            let t = ear(i);
+            let size = double(t) * left.signum();
+            let side =
+                |a: usize, b: usize| (t[a][0] - t[b][0]).powi(2) + (t[a][2] - t[b][2]).powi(2);
+            let long = side(0, 1).max(side(1, 2)).max(side(2, 0));
+            (size > 0.0 && left.abs() - size > 2.0 * SPECK).then(|| (size / long, i))
+        };
+        let best = (0..n).filter_map(shape).max_by(|a, b| a.0.total_cmp(&b.0));
+        let Some((_, i)) = best else { break };
+        let t = ear(i);
+        left -= double(t);
+        f(t);
+        ring.remove(i);
+    }
+    for e in 1..ring.len() - 1 {
+        f([ring[0], ring[e], ring[e + 1]]);
+    }
 }
 
 /// The part of `p` on the left of the line a -> b (`keep` true) or on its right.
@@ -608,17 +634,17 @@ fn clip(p: &[[f64; 2]], a: [f64; 2], b: [f64; 2], keep: bool) -> Poly {
     out
 }
 
-/// `p` minus the convex polygon `c` (counter-clockwise): convex parts larger than `sliver`.
-fn subtract(p: Poly, c: &[[f64; 2]], sliver: f64, out: &mut Vec<Poly>) {
+/// `p` minus the convex polygon `c` (counter-clockwise): convex parts larger than `SPECK`.
+fn subtract(p: Poly, c: &[[f64; 2]], out: &mut Vec<Poly>) {
     let mut rest = p;
     for i in 0..c.len() {
         let (a, b) = (c[i], c[(i + 1) % c.len()]);
         let outside = clip(&rest, a, b, false);
-        if outside.len() >= 3 && area(&outside).abs() > sliver {
+        if outside.len() >= 3 && area(&outside).abs() > SPECK {
             out.push(outside);
         }
         rest = clip(&rest, a, b, true);
-        if rest.len() < 3 || area(&rest).abs() <= sliver {
+        if rest.len() < 3 || area(&rest).abs() <= SPECK {
             return;
         }
     }
@@ -724,18 +750,19 @@ impl Edge {
         // (along the line, across it)
         let (a, c) = if along_z { (2, 0) } else { (0, 2) };
         let (from, line) = if along_z { (z0, x0) } else { (x0, z0) };
+        // (a cell more at each end: a corner's height is that of the four cells around it)
         let cells = if along_z {
             Cells {
                 x0: x0 - CELL,
-                z0,
+                z0: z0 - CELL,
                 nx: 2,
-                nz: N,
+                nz: N + 2,
             }
         } else {
             Cells {
-                x0,
+                x0: x0 - CELL,
                 z0: z0 - CELL,
-                nx: N,
+                nx: N + 2,
                 nz: 2,
             }
         };
@@ -749,7 +776,10 @@ impl Edge {
                 let (u, v) = (p[i], p[(i + 1) % p.len()]);
                 if (u[c] - line).abs() < ON_EDGE && (v[c] - line).abs() < ON_EDGE {
                     let (u, v) = if u[a] <= v[a] { (u, v) } else { (v, u) };
-                    spans.push(([u[a], u[1]], [v[a], v[1]], src[of].rank));
+                    let mid = 0.5 * (u[a] + v[a]) - from;
+                    if (0.0..=PIECE).contains(&mid) {
+                        spans.push(([u[a], u[1]], [v[a], v[1]], src[of].rank));
+                    }
                 }
             }
         });
@@ -931,11 +961,6 @@ fn add(src: &mut Vec<Src>, p: [[f64; 3]; 3], surface: Surface, solid: bool, rank
 /// ground: 0.5, faces steeper than 60 degrees (a chosen split: a bank at the old
 /// embankment's 0.65 rise per metre, 33 degrees, stays ground).
 pub const FACE_STEEP: f64 = 0.5;
-
-/// Whether a plane (y = a x + b z + c) is a wall to a body (`FACE_STEEP`).
-fn steep(p: &[f64; 3]) -> bool {
-    1.0 / (1.0 + p[0] * p[0] + p[1] * p[1]).sqrt() < FACE_STEEP
-}
 
 /// The triangles of one closed convex solid (a prism over a convex ring): its id, a
 /// hash of its first corner (the same in every piece that builds it).
@@ -1616,7 +1641,8 @@ enum Cut {
     Cell,
     /// The made triangle meets the cell and stays whole: a thing standing, a vertical face.
     Whole { of: usize, plane: [f64; 3] },
-    /// A convex part of the ground in the cell, of the made triangle `of`.
+    /// A convex part of the ground in the cell, of the made triangle `of`, made on `plane`:
+    /// its corners along a cut are at the height of what cuts it.
     Part {
         of: usize,
         plane: [f64; 3],
@@ -1624,7 +1650,8 @@ enum Cut {
     },
 }
 
-/// Cut the made triangles cell by cell, a rank cut out of the lower ones' cells.
+/// Cut the made triangles cell by cell, a rank cut out of the lower ones' cells, and close
+/// the ground along the cuts (`close`).
 fn cut(cells: Cells, src: &[Src], mut out: impl FnMut(Cut)) {
     let Cells { x0, z0, nx, nz } = cells;
     let [_, x1, _, z1] = cells.bb();
@@ -1677,9 +1704,12 @@ fn cut(cells: Cells, src: &[Src], mut out: impl FnMut(Cut)) {
         }
     }
     let mut cover: Vec<(u8, [f64; 4], Poly)> = Vec::new();
+    let mut made: Vec<Cut> = Vec::with_capacity(per.len());
+    let mut start = Vec::with_capacity(nx * nz + 1);
+    let mut busy = Vec::with_capacity(nx * nz);
     for k in 0..nz {
         for i in 0..nx {
-            out(Cut::Cell);
+            start.push(made.len());
             let cell = [
                 x0 + i as f64 * CELL,
                 x0 + (i + 1) as f64 * CELL,
@@ -1692,8 +1722,6 @@ fn cut(cells: Cells, src: &[Src], mut out: impl FnMut(Cut)) {
                 [cell[1], cell[3]],
                 [cell[0], cell[3]],
             ];
-            let border = i == 0 || k == 0 || i + 1 == nx || k + 1 == nz;
-            let sliver = if border { SLIVER_BORDER } else { SLIVER };
             cover.clear();
             for &j in &per[count[k * nx + i] as usize..count[k * nx + i + 1] as usize] {
                 let s = &src[j as usize];
@@ -1706,7 +1734,7 @@ fn cut(cells: Cells, src: &[Src], mut out: impl FnMut(Cut)) {
                     .filter(|(r, cb, _)| *r > s.rank && overlaps(*cb, b))
                     .count();
                 if s.rank == STANDS || pl[0].is_nan() {
-                    out(Cut::Whole {
+                    made.push(Cut::Whole {
                         of: j as usize,
                         plane: pl,
                     });
@@ -1714,7 +1742,7 @@ fn cut(cells: Cells, src: &[Src], mut out: impl FnMut(Cut)) {
                 }
                 // (inside the cell with nothing over it here: as it was made)
                 if in_cell && cutters == 0 {
-                    out(Cut::Part {
+                    made.push(Cut::Part {
                         of: j as usize,
                         plane: pl,
                         p: s.p.to_vec(),
@@ -1733,7 +1761,7 @@ fn cut(cells: Cells, src: &[Src], mut out: impl FnMut(Cut)) {
                         }
                     }
                 }
-                if part.len() < 3 || area(&part) <= sliver {
+                if part.len() < 3 || area(&part) <= SPECK {
                     continue;
                 }
                 let mut parts = vec![part.clone()];
@@ -1744,7 +1772,7 @@ fn cut(cells: Cells, src: &[Src], mut out: impl FnMut(Cut)) {
                     let mut next = Vec::new();
                     for q in parts {
                         if overlaps(bbox(&q), *cb) {
-                            subtract(q, cp, sliver, &mut next);
+                            subtract(q, cp, &mut next);
                         } else {
                             next.push(q);
                         }
@@ -1757,7 +1785,7 @@ fn cut(cells: Cells, src: &[Src], mut out: impl FnMut(Cut)) {
                 let y = |v: [f64; 2]| pl[0] * v[0] + pl[1] * v[1] + pl[2];
                 for q in &parts {
                     let p = q.iter().map(|&v| [v[0], y(v), v[1]]).collect();
-                    out(Cut::Part {
+                    made.push(Cut::Part {
                         of: j as usize,
                         plane: pl,
                         p,
@@ -1767,6 +1795,18 @@ fn cut(cells: Cells, src: &[Src], mut out: impl FnMut(Cut)) {
                     let pb = bbox(&part);
                     cover.push((s.rank, pb, part));
                 }
+            }
+            busy.push(!cover.is_empty());
+        }
+    }
+    start.push(made.len());
+    close::close(cells, src, &mut made, &start, &busy);
+    let mut made = made.into_iter();
+    for c in start.windows(2) {
+        out(Cut::Cell);
+        for m in made.by_ref().take(c[1] - c[0]) {
+            if !matches!(&m, Cut::Part { p, .. } if p.len() < 3) {
+                out(m);
             }
         }
     }
@@ -1850,8 +1890,8 @@ fn index(x0: f64, z0: f64, src: &[Src], edges: [Option<&Edge>; 4]) -> Piece {
             }
             Cut::Part { of, plane, mut p } => {
                 let mut push = |q: [[f64; 3]; 3]| {
-                    // (a corner the edge holds off the triangle's own plane, where the other
-                    // side of the border is the higher rank: the plane of the corners)
+                    // (a corner a cut or an edge holds off the plane the part was made on: the
+                    // plane of the corners)
                     let off = q.iter().any(|v| {
                         (plane[0] * v[0] + plane[1] * v[2] + plane[2] - v[1]).abs() > EDGE_MERGE
                     });
@@ -1860,21 +1900,15 @@ fn index(x0: f64, z0: f64, src: &[Src], edges: [Option<&Edge>; 4]) -> Piece {
                     }
                     let size = area(&q.map(|v| [v[0], v[2]])).abs();
                     items.push(tris.len() as u32);
-                    // (a gentle face the edge pulls up steep keeps its own plane: a wheel reads
-                    // the face it is, and a body meets no wall there)
-                    let moved = if off { plane_of(&q) } else { plane };
-                    let upright = moved[0].is_nan() || steep(&moved);
-                    let pulled = off && size >= SLIVER && upright && !steep(&plane);
-                    let plane = if pulled { plane } else { moved };
+                    let plane = if off { plane_of(&q) } else { plane };
                     let mut tri = mk(q, &src[of], plane, true);
-                    // (a sliver, or the upright face of a step along the line, is there for the
-                    // picture to close: a body would catch on it, and nothing meets the slivers
-                    // left out inside the piece either)
-                    tri.solid &= size >= SLIVER;
+                    // (a sliver off its part's plane, or the upright face of a step along the
+                    // line, is there for the picture to close: a body would catch on it)
+                    tri.solid &= size >= SLIVER || !off;
                     tris.push(tri);
                 };
                 match fit(&mut p, [x0, z0], &edges) {
-                    None => (1..p.len() - 1).for_each(|e| push([p[0], p[e], p[e + 1]])),
+                    None => faces(&p, push),
                     // (from the middle of its outline: the points along a border lie on one
                     // line, and the corners as cut may hold one of them twice)
                     Some(ring) => {

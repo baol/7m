@@ -953,7 +953,7 @@ fn gather(layout: &Layout, car: [f64; 3]) -> Vec<Face> {
                 seen.push(h);
                 let q = m.corners();
                 let n = face_normal(&q);
-                if n[1].abs() >= FACE_STEEP || t.lies() {
+                if n[1].abs() >= FACE_STEEP {
                     return;
                 }
                 // (the footprint's longest side: a vertical face's footprint is that line)
@@ -1725,7 +1725,7 @@ mod tests {
             road.terrain
                 .solids(x - 1.0, x + 1.0, z - 1.0, z + 1.0, |m| {
                     let n = face_normal(&m.corners());
-                    pulled += (m.tri.lies() && n[1].abs() < FACE_STEEP) as usize;
+                    pulled += (!m.tri.stands && n[1].abs() < FACE_STEEP) as usize;
                 });
             assert!(pulled > 0, "no pulled face at {x}, {z}: a place to renew");
             let walls = gather(&l, [x, y, z])
