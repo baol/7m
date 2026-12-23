@@ -85,7 +85,7 @@ impl Checker {
     }
 }
 
-/// Simple pursuit driver producing *raw* keyboard-style input (the shaper still applies).
+/// Simple pursuit driver producing *raw* keyboard-style input (the shaping still applies).
 pub(crate) fn steer_to(sim: &Sim, target: [f64; 2]) -> f64 {
     let pose = sim.cars[0].car.chassis_pose();
     let l = pose.inverse_transform_point(&m7_physics::nalgebra::Point3::new(

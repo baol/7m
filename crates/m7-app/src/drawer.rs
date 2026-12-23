@@ -1656,7 +1656,7 @@ fn controller_tab(
         small(format!(
             "1:1 steering: {:.0} deg of wheel each way = {:.1} deg at the road wheels (full lock). No input aids with a wheel.",
             s.lock_deg / 2.0,
-            sim.cars[0].shaper.full_lock_deg
+            sim.cars[0].car.info().full_lock_deg.abs()
         ))
         .color(DIM),
     );

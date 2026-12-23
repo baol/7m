@@ -261,7 +261,7 @@ fn status(sim: &Sim) -> Value {
         "body_slip_deg": r(s[13] as f64, 1),
         "wheels": wheels,
         "frame_twist_deg": r(t.frame_twist_deg, 3),
-        "input_aids": sim.cars[0].shaper.traction_aid,
+        "input_aids": sim.aids.traction,
         "sim_time_s": r(sim.ticks as f64 * crate::sim::DT, 2),
         "setup_changed_from_default": changed,
         "position": position(sim),

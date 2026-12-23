@@ -1443,7 +1443,7 @@ fn replay_row(line: &str) -> Option<(f64, RawInput, i32)> {
 fn replay(path: &str, aids: bool) {
     let text = std::fs::read_to_string(path).expect("cannot read recording");
     let mut sim = Sim::new();
-    sim.cars[0].shaper.traction_aid = aids;
+    sim.aids.traction = aids;
     // Same world as the recording (older recordings: the lot).
     if let Some(id) = incidents::scene_of(&text).filter(|id| *id != scene::SceneId::Lot) {
         if let Err(e) = sim.set_scene(id) {
@@ -1475,7 +1475,7 @@ fn replay(path: &str, aids: bool) {
                 let t = sim.cars[0].car.telemetry();
                 let deg = |a: f64, b: f64| (0.5 * (a + b)).to_degrees();
                 println!("{:6.1} stick {:+.2} steer {:+.2} thr {:.2} {:3.0} km/h beta {:+5.0} aF {:+4.0} aR {:+4.0} kR {:+.2}",
-                    t_sim, raw.steer, sim.cars[0].shaper.steer, sim.cars[0].shaper.throttle, speed * 3.6,
+                    t_sim, raw.steer, sim.cars[0].controller.hands().steer(), sim.cars[0].controller.hands().throttle(), speed * 3.6,
                     v.z.atan2(v.x).to_degrees(), deg(t.wheels[0].alpha, t.wheels[1].alpha),
                     deg(t.wheels[2].alpha, t.wheels[3].alpha), t.wheels[2].kappa.max(t.wheels[3].kappa));
                 println!("        steer torque {:+.1} Nm", sim.cars[0].steer_torque);

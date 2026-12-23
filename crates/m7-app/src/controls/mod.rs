@@ -9,6 +9,7 @@
 
 pub mod actions;
 pub mod function;
+pub mod scripted;
 pub mod shaping;
 
 // until Task 4 of the controller interface plan reads it
@@ -16,12 +17,11 @@ pub mod shaping;
 pub use actions::{Actions, CarFeel, DeviceKind, Player, Source};
 #[allow(unused_imports)]
 pub use function::{Function, FunctionSet};
+pub use scripted::Scripted;
 
 /// What moves a car's controls. Each car of the sim owns one, with its own shaping state: a
 /// player who drives several cars has one in each. The player's side, once a drawn frame, is
 /// [`Actions`]; everything here runs on the physics clock, called by the sim.
-// until Task 4 of the controller interface plan reads it
-#[allow(dead_code)]
 pub trait Controller: Send {
     /// Once a physics step of `dt` seconds: the positions of this car's controls. `car` is
     /// the sim's, filled for this step.

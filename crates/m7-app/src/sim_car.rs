@@ -1,13 +1,14 @@
 //! One car of the simulation (`sim::Sim::cars`): the car model and what belongs to it
-//! alone (its input shaping, queued shifts, contact memory and figures, force-feedback
+//! alone (its controller, queued shifts, contact memory and figures, force-feedback
 //! filters, faults, chosen start, drive log and kept parts). What needs the world (the
 //! ground, the obstacles, the cones, putting the car somewhere) is `Sim`'s, by the car's
 //! index.
 
 use crate::cars::CarKind;
 use crate::contact::{ContactForce, ContactState};
+use crate::controls::{CarSide, Controller, Scripted};
 use crate::scene::SceneId;
-use crate::shaping::{InputShaper, RawInput};
+use crate::shaping::{slip_rate_of, Aids, RawInput};
 use crate::sim::{ContactStats, DT, FFB_CUTOFF_HZ};
 use m7_physics::nalgebra::{Point3, Vector3};
 use m7_physics::{Car, CarParams, Controls, Terrain};
@@ -20,7 +21,8 @@ pub struct SimCar {
     pub kind: CarKind,
     /// Bumped on every car change (the renderer, HUD, replay buffer and skid marks follow).
     pub car_gen: u32,
-    pub shaper: InputShaper,
+    /// What moves this car's controls, with its own shaping state.
+    pub controller: Scripted,
     /// Controls sent to the physics in the last tick.
     pub controls: Controls,
     pending_up: u32,
@@ -77,7 +79,7 @@ impl SimCar {
             car,
             kind,
             car_gen: 0,
-            shaper: InputShaper::default(),
+            controller: Scripted::default(),
             controls: Controls::default(),
             pending_up: 0,
             pending_down: 0,
@@ -194,7 +196,7 @@ impl SimCar {
     pub(crate) fn after_reset(&mut self) {
         self.contact_state.reset_car();
         self.fault = None;
-        self.shaper.reset();
+        self.controller.reset();
         self.pending_up = 0;
         self.pending_down = 0;
         self.pending_neutral = false;
@@ -204,9 +206,8 @@ impl SimCar {
         self.resets = self.resets.wrapping_add(1);
     }
 
-    /// A tick's first part: the driver's input shaped into this tick's controls, with the
-    /// shifts queued (`Sim::tick`).
-    pub(crate) fn shape_input(&mut self, raw: &RawInput) -> Controls {
+    /// The car as its driver feels it now: what the controller reads in a step.
+    fn car_side(&self) -> CarSide {
         let t = self.car.telemetry();
         // The traction aid watches the spin of the wheels of the car's own axle
         // (`cars::CarDef::traction_axle`).
@@ -215,12 +216,24 @@ impl SimCar {
             .map(|i| t.wheels[i].kappa)
             .fold(f64::NEG_INFINITY, f64::max);
         let rear_alpha = 0.5 * (t.wheels[2].alpha + t.wheels[3].alpha);
-        self.shaper.front_alpha = 0.5 * (t.wheels[0].alpha + t.wheels[1].alpha);
-        self.shaper.full_lock_deg = self.car.info().full_lock_deg.abs();
-        self.shaper.wheel_turn_deg = self.kind.wheel_turn_deg(self.car.params());
-        self.shaper.wheelbase = self.car.params().wheelbase;
-        self.shaper.slip_rate = InputShaper::slip_rate_of(t.yaw_rate, t.lat_g, t.speed);
-        let mut c = self.shaper.update(raw, t.speed, rear_slip, rear_alpha, DT);
+        CarSide {
+            wheel_turn_deg: self.kind.wheel_turn_deg(self.car.params()),
+            full_lock_deg: self.car.info().full_lock_deg.abs(),
+            wheelbase_m: self.car.params().wheelbase,
+            speed: t.speed,
+            front_alpha: 0.5 * (t.wheels[0].alpha + t.wheels[1].alpha),
+            rear_alpha,
+            rear_slip,
+            slip_rate: slip_rate_of(t.yaw_rate, t.lat_g, t.speed),
+        }
+    }
+
+    /// A tick's first part: the driver's input shaped by the car's controller into this
+    /// tick's controls, with the shifts queued (`Sim::tick`).
+    pub(crate) fn shape_input(&mut self, raw: &RawInput, aids: Aids) -> Controls {
+        self.controller.set(raw, aids);
+        let car = self.car_side();
+        let mut c = self.controller.step(&car, DT);
         if self.pending_neutral {
             self.pending_neutral = false;
             self.car.shift_neutral();

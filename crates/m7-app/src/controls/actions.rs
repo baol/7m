@@ -111,8 +111,10 @@ mod tests {
         assert_eq!(a.raw, RawInput::default());
         assert_eq!(a.from.steer, None);
         assert_eq!(a.from.pedals, None);
-        // Today's defaults (`InputShaper`'s).
+        // The sim's defaults.
+        let aids = crate::controls::shaping::Aids::default();
         assert!(a.aid && a.flick);
+        assert_eq!((a.aid, a.flick), (aids.traction, aids.flick));
         assert_eq!(Player::default(), Player::FIRST);
     }
 }

@@ -1279,7 +1279,7 @@ fn update_hud(
                 input_label(&wheel.active, on_touch, overlay),
                 wheel.ffb_label
             ),
-            aids: (!with_wheel).then_some(car.shaper.traction_aid),
+            aids: (!with_wheel).then_some(s.aids.traction),
             changed: changed_items(
                 setup_changed.of(id).count(car.kind, car.car.params()),
                 view.exaggeration(),

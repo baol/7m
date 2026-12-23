@@ -33,6 +33,8 @@
 //!
 //! `PROBE="name=value ...; ..."` adds setups to the report.
 
+use crate::controls::CarSide;
+use crate::shaping::{self, slip_rate_of, stick_for, Aids, RawInput};
 use m7_physics::nalgebra::Vector3;
 use m7_physics::{Car, CarParams, Controls};
 use std::collections::VecDeque;
@@ -84,7 +86,13 @@ fn cue(car: &Car, dir: f64) -> Cue {
     }
 }
 
-/// Hands and feet with the delayed view of the car. With `shaper` the steering goes
+/// The aids of the driver on the stick: both on, the game's defaults.
+const AIDS: Aids = Aids {
+    traction: true,
+    flick: true,
+};
+
+/// Hands and feet with the delayed view of the car. With `law` the steering goes
 /// through the game's gamepad-stick law (the stick sets the front slip angle; the thumb is
 /// quick, so no hand-speed limit) and `steer` is the shaped result.
 struct Hands {
@@ -92,7 +100,7 @@ struct Hands {
     throttle: f64,
     handbrake: f64,
     stick: f64,
-    shaper: Option<crate::shaping::InputShaper>,
+    law: Option<shaping::Hands>,
     /// Scripted entry phase: `steer` is used as is (the stick law takes over from it).
     direct: bool,
     /// Cues (frame of a left turn), newest last.
@@ -101,17 +109,18 @@ struct Hands {
 
 impl Hands {
     fn new(steer: f64, throttle: f64, stick: bool) -> Hands {
-        let shaper = stick.then(|| crate::shaping::InputShaper {
-            steer,
-            throttle,
-            ..Default::default()
+        // (The pedals go straight through it, so only the wheel has a position to take over.)
+        let law = stick.then(|| {
+            let mut law = shaping::Hands::default();
+            law.take_wheel_at(steer);
+            law
         });
         Hands {
             steer,
             throttle,
             handbrake: 0.0,
             stick: 0.0,
-            shaper,
+            law,
             direct: false,
             q: VecDeque::new(),
         }
@@ -120,43 +129,38 @@ impl Hands {
     /// stick position for a steady corner).
     fn settle(&mut self, car: &Car) {
         let steer = self.steer;
-        if let Some(sh) = self.shaper.as_mut() {
-            Self::sense(sh, car);
-            sh.steer = steer;
-            let t = car.telemetry();
-            self.stick = sh.stick_for(
-                steer,
-                sh.front_alpha.to_degrees(),
-                t.speed,
-                0.5 * (t.wheels[2].alpha + t.wheels[3].alpha),
-            );
+        if let Some(law) = self.law.as_mut() {
+            let side = Self::sense(car);
+            law.take_wheel_at(steer);
+            self.stick = stick_for(steer, side.front_alpha.to_degrees(), AIDS, &side);
         }
     }
     /// Drive the front wheels to front slip `slip` [rad] towards the turn `dir`: on a wheel,
     /// the road-wheel angle along the front axle's travel now plus `slip`; on the stick,
     /// the stick at that slip angle.
     fn aim(&mut self, car: &Car, dir: f64, slip: f64) {
-        if let Some(sh) = self.shaper.as_mut() {
-            Self::sense(sh, car);
+        if self.law.is_some() {
             let fl = car.info().full_lock_deg.abs().to_radians();
             let target = -dir * (cue(car, dir).front_dir + slip) / fl;
-            let t = car.telemetry();
-            self.stick = sh.stick_for(
-                target,
-                -dir * slip.to_degrees(),
-                t.speed,
-                0.5 * (t.wheels[2].alpha + t.wheels[3].alpha),
-            );
+            self.stick = stick_for(target, -dir * slip.to_degrees(), AIDS, &Self::sense(car));
         } else {
             self.steer_to(car, dir, cue(car, dir).front_dir + slip);
         }
     }
-    /// The car's state the stick law reads (as the sim sets it each tick).
-    fn sense(sh: &mut crate::shaping::InputShaper, car: &Car) {
+    /// The car as the stick law reads it (what `SimCar::car_side` gives in the game). The
+    /// setups evaluated are the roadster's: its steering wheel and its wheelbase.
+    fn sense(car: &Car) -> CarSide {
         let t = car.telemetry();
-        sh.front_alpha = 0.5 * (t.wheels[0].alpha + t.wheels[1].alpha);
-        sh.full_lock_deg = car.info().full_lock_deg.abs();
-        sh.slip_rate = crate::shaping::InputShaper::slip_rate_of(t.yaw_rate, t.lat_g, t.speed);
+        CarSide {
+            wheel_turn_deg: shaping::WHEEL_TURN,
+            full_lock_deg: car.info().full_lock_deg.abs(),
+            wheelbase_m: shaping::STICK_WHEELBASE,
+            speed: t.speed,
+            front_alpha: 0.5 * (t.wheels[0].alpha + t.wheels[1].alpha),
+            rear_alpha: 0.5 * (t.wheels[2].alpha + t.wheels[3].alpha),
+            rear_slip: t.wheels[2].kappa.max(t.wheels[3].kappa),
+            slip_rate: slip_rate_of(t.yaw_rate, t.lat_g, t.speed),
+        }
     }
     /// Record the car and return the cue `TRACK` ago in the frame of `dir`, its body-slip
     /// rate over the 50 ms before.
@@ -191,10 +195,8 @@ impl Hands {
         self.throttle += (target - self.throttle).clamp(-rate * DT, rate * DT);
     }
     fn controls(&mut self, car: &Car) -> Controls {
-        if let Some(sh) = self.shaper.as_mut().filter(|_| !self.direct) {
-            Self::sense(sh, car);
-            let t = car.telemetry();
-            let raw = crate::shaping::RawInput {
+        if let Some(law) = self.law.as_mut().filter(|_| !self.direct) {
+            let raw = RawInput {
                 steer: self.stick,
                 analog_steer: true,
                 throttle: self.throttle,
@@ -202,13 +204,7 @@ impl Hands {
                 direct_pedals: true,
                 ..Default::default()
             };
-            let c = sh.update(
-                &raw,
-                t.speed,
-                t.wheels[2].kappa.max(t.wheels[3].kappa),
-                0.5 * (t.wheels[2].alpha + t.wheels[3].alpha),
-                DT,
-            );
+            let c = law.step(&raw, AIDS, &Self::sense(car), DT);
             self.steer = c.steer;
             return Controls {
                 steer: c.steer,
@@ -217,8 +213,8 @@ impl Hands {
                 ..Default::default()
             };
         }
-        if let Some(sh) = self.shaper.as_mut() {
-            sh.steer = self.steer;
+        if let Some(law) = self.law.as_mut() {
+            law.take_wheel_at(self.steer);
         }
         Controls {
             steer: self.steer,

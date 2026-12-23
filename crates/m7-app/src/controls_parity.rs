@@ -9,11 +9,11 @@
 //! ```
 //!
 //! once per tick; it knows nothing of what shapes the input. Which code that is, is decided
-//! in one place, `today`: a fresh shaper for one car's figures (`Figures`), wrapped in such
-//! a closure. To put another implementation through the same cases, write a second function
+//! in one place, `today`: a fresh controller for one car's figures (`Figures`), wrapped in
+//! such a closure. To put another implementation through the same cases, write a second function
 //! with `today`'s signature and give it to `traces`; the recorded file must still match.
 //! There is no physics in it: `Profile` is scripted, so a trace changes only with the
-//! shaping. What `SimCar::shape_input` adds around the shaper is held by a test of its own
+//! shaping. What `SimCar::shape_input` adds around the controller is held by a test of its own
 //! (`the_sim_fills_the_shaper_as_the_cases_do`) and by the case `SHIFTS`, which runs through
 //! `shape_input` itself.
 //!
@@ -26,8 +26,9 @@
 //! elsewhere (as for the roadster's regression trace), so the comparison is ignored there.
 
 use crate::cars::CarKind;
+use crate::controls::{CarSide, Controller, Scripted};
 use crate::response::{Control, Curve, Response};
-use crate::shaping::{InputShaper, RawInput, KEY_BRAKE};
+use crate::shaping::{slip_rate_of, Aids, RawInput, KEY_BRAKE};
 use crate::sim::{Sim, DT};
 use crate::sim_car::SimCar;
 use crate::wheel::{wheel_to_steer, WheelSettings};
@@ -87,22 +88,31 @@ fn cars() -> Vec<(String, Figures)> {
     all
 }
 
-/// Today's shaping behind the seam: `InputShaper`, filled as `SimCar::shape_input` does.
+/// Today's shaping behind the seam: the cars' controller, `Scripted`, told and shown the car
+/// as `SimCar::shape_input` does. (Recorded from the shaper before it, `InputShaper`.)
 fn today(car: &Figures) -> Box<dyn FnMut(&RawInput, &Profile) -> Controls> {
     let car = *car;
-    let mut s = InputShaper::default();
+    let mut s = Scripted::default();
     Box::new(move |raw, p| {
         if p.reset {
             s.reset();
         }
-        s.traction_aid = p.aid;
-        s.flick = p.flick;
-        s.front_alpha = p.front_alpha;
-        s.full_lock_deg = car.full_lock_deg;
-        s.wheel_turn_deg = car.wheel_turn_deg;
-        s.wheelbase = car.wheelbase;
-        s.slip_rate = p.slip_rate;
-        s.update(raw, p.speed, p.rear_slip, p.rear_alpha, DT)
+        let aids = Aids {
+            traction: p.aid,
+            flick: p.flick,
+        };
+        s.set(raw, aids);
+        let side = CarSide {
+            wheel_turn_deg: car.wheel_turn_deg,
+            full_lock_deg: car.full_lock_deg,
+            wheelbase_m: car.wheelbase,
+            speed: p.speed,
+            front_alpha: p.front_alpha,
+            rear_alpha: p.rear_alpha,
+            rear_slip: p.rear_slip,
+            slip_rate: p.slip_rate,
+        };
+        s.step(&side, DT)
     })
 }
 
@@ -930,7 +940,7 @@ fn shifts(sc: &mut SimCar) -> Trace {
             clutch: (i % 300 < 50) as u32 as f64,
             ..Default::default()
         };
-        let c = sc.shape_input(&raw);
+        let c = sc.shape_input(&raw, Aids::default());
         ups += c.shift_up as u32;
         downs += c.shift_down as u32;
         trace.push(&c);
@@ -1064,8 +1074,8 @@ fn todays_shaping_is_reproduced() {
     );
 }
 
-/// `today` fills the shaper as `SimCar::shape_input` does: both shape the same drive (real
-/// physics here, 2 s on each car with every device) to the same bits.
+/// `today` fills the controller's `CarSide` as `SimCar::shape_input` does: both shape the
+/// same drive (real physics here, 2 s on each car with every device) to the same bits.
 #[test]
 fn the_sim_fills_the_shaper_as_the_cases_do() {
     let mut sim = Sim::new();
@@ -1096,12 +1106,12 @@ fn the_sim_fills_the_shaper_as_the_cases_do() {
                     .fold(f64::NEG_INFINITY, f64::max),
                 rear_alpha: 0.5 * (w[2].alpha + w[3].alpha),
                 front_alpha: 0.5 * (w[0].alpha + w[1].alpha),
-                slip_rate: InputShaper::slip_rate_of(t.yaw_rate, t.lat_g, t.speed),
+                slip_rate: slip_rate_of(t.yaw_rate, t.lat_g, t.speed),
                 aid: true,
                 flick: true,
                 reset: false,
             };
-            let game = sc.shape_input(&raw);
+            let game = sc.shape_input(&raw, Aids::default());
             let here = step(&raw, &profile);
             let bits = |c: &Controls| {
                 [c.steer, c.throttle, c.brake, c.clutch, c.handbrake].map(f64::to_bits)

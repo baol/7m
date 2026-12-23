@@ -78,8 +78,8 @@ pub(crate) fn gather_input(
     // Note mode: no driving, no shifts or resets queued, no toggles (the keys type the
     // notes); the wheel is still read so no button press is left over for afterwards.
     // Flick steering switch (Controller tab, `controls.json`).
-    if sim.0.cars[0].shaper.flick != wheel.settings.flick_steer {
-        sim.0.cars[0].shaper.flick = wheel.settings.flick_steer;
+    if sim.0.aids.flick != wheel.settings.flick_steer {
+        sim.0.aids.flick = wheel.settings.flick_steer;
     }
     if flags.frozen {
         let _ = wheel.poll();
@@ -209,7 +209,7 @@ pub(crate) fn gather_input(
     let touch_steer =
         crate::touch::apply_to_raw(&touch.0, &mut r, key_left || key_right, key_thr || key_brk);
     if touch_steer {
-        sim.0.cars[0].shaper.flick = false;
+        sim.0.aids.flick = false;
     }
     if touch_steer || touch.0.throttle.is_some() || touch.0.brake.is_some() {
         active = "touch".to_string();
@@ -337,7 +337,7 @@ pub(crate) fn gather_input(
         }
     }
     if just(Action::Aids) {
-        sim.0.cars[0].shaper.traction_aid = !sim.0.cars[0].shaper.traction_aid;
+        sim.0.aids.traction = !sim.0.aids.traction;
     }
     if help {
         flags.help = !flags.help;

@@ -41,7 +41,7 @@ pub(super) fn cases(sim: &mut Sim, ck: &mut Checker, kind: crate::cars::CarKind)
     let launch = |sim: &mut Sim, hk: &mut Checker, aid: bool| {
         sim.reset_to_start(0);
         run_for(sim, hk, "bus launch", 1.0, |_| RawInput::default());
-        sim.cars[0].shaper.traction_aid = aid;
+        sim.aids.traction = aid;
         let (mut spin, mut spinning) = (0.0f64, 0.0);
         run_for(sim, hk, "bus launch", 3.0, |s| {
             auto_shift(s, 2);
@@ -57,7 +57,7 @@ pub(super) fn cases(sim: &mut Sim, ck: &mut Checker, kind: crate::cars::CarKind)
                 ..Default::default()
             }
         });
-        sim.cars[0].shaper.traction_aid = true;
+        sim.aids.traction = true;
         let t = sim.cars[0].car.telemetry();
         (t.speed, t.gear, pos2(sim)[0], spin, spinning)
     };
