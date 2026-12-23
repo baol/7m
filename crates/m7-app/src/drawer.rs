@@ -916,7 +916,6 @@ fn drawer_contents(
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
                     controller_tab(ui, wheel, ffb, sim, now);
-                    keyboard_feel(ui, model, sim, persist_car, toasts);
                 });
         }
         Tab::Keyboard => {
@@ -925,6 +924,9 @@ fn drawer_contents(
                 .max_height(body_h)
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
+                    // The feel first: it is what is tuned while driving; the keys follow.
+                    keyboard_feel(ui, model, sim, persist_car, toasts);
+                    ui.add_space(6.0);
                     keyboard_tab(ui, &mut model.kb, wheel, now);
                 });
         }
@@ -943,7 +945,13 @@ fn drawer_contents(
     }
     ui.separator();
     // Description of the hovered / selected row, or the latest message.
-    let desc = if model.tab == Tab::Keyboard {
+    let desc = if let (Tab::Keyboard, None, None, Some(i)) =
+        (model.tab, &model.kb.capture, &model.kb.message, model.figure)
+    {
+        // (A keyboard figure under the pointer, while no key slot waits for its key.)
+        let f = &KEYBOARD[i];
+        egui::RichText::new(format!("{}: {}", f.path, f.description)).color(DIM)
+    } else if model.tab == Tab::Keyboard {
         match &model.kb.message {
             Some((m, err)) => egui::RichText::new(m).color(if *err { ERROR } else { YELLOW }),
             None => egui::RichText::new(format!(
@@ -952,10 +960,6 @@ fn drawer_contents(
             ))
             .color(DIM),
         }
-    } else if let (Tab::Controller, None, Some(i)) = (model.tab, &wheel.capture, model.figure) {
-        // (A keyboard figure under the pointer, while no binding waits for its input.)
-        let f = &KEYBOARD[i];
-        egui::RichText::new(format!("{}: {}", f.path, f.description)).color(DIM)
     } else if model.tab == Tab::Controller {
         match (&wheel.capture, &wheel.message) {
             (Some(c), _) => egui::RichText::new(format!("{}: {}", c.func.title(), c.func.prompt())).color(YELLOW),
