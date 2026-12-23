@@ -196,6 +196,22 @@ mod tests {
     use crate::controls::device_file::edited;
     use crate::controls::settings::{Settings, KEYBOARD_FIXTURE};
 
+    /// The manual's table of the keyboard has these figures, in this order, by the same unit
+    /// and words. (Its values are the game's file's, written by hand.)
+    #[test]
+    fn the_manuals_table_is_this_one() {
+        let manual = include_str!("../../../../docs/manual.md");
+        let cells = |l: &str| l.split('|').map(|c| c.trim().to_string()).collect::<Vec<_>>();
+        let (_, table) = manual.split_once("| Figure | Game's | Unit |").expect("the table");
+        let rows = table.lines().skip(2).take_while(|l| l.starts_with('|'));
+        let rows: Vec<_> = rows.map(cells).collect();
+        assert_eq!(rows.len(), KEYBOARD.len());
+        for (row, f) in rows.iter().zip(KEYBOARD) {
+            assert_eq!(row[1], format!("`{}`", f.path));
+            assert_eq!((row[3].as_str(), row[4].as_str()), (f.unit, f.description));
+        }
+    }
+
     /// The table walked: each figure is named and described, set alone changes nothing else,
     /// takes the ends of its range from a file and is refused beyond them, by its field.
     #[test]

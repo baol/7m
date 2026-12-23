@@ -196,7 +196,7 @@ name, `wheel.json` last. Where two still fit, the player's Load profile chooses.
 
 ```json
 {
-  "format": 1,
+  "format": 2,
   "revision": 1,
   "kind": "keyboard",
   "name": "Keyboard",
@@ -256,17 +256,19 @@ name, `wheel.json` last. Where two still fit, the player's Load profile chooses.
   "reserved": ["F4-F35"],
   "settings": {
     "steer": {
-      "turn": 2.2,
-      "turn_half_speed": 10,
-      "centre": 3.5,
-      "centre_half_speed": 25,
-      "limit_half_speed": 14,
-      "limit_floor": 0.18,
-      "extra_lock_speed": 4
+      "turn_in_speed": 2.2,
+      "turn_in_halves_at": 36,
+      "return_speed": 3.5,
+      "return_halves_at": 90,
+      "reach_halves_at": 50.4,
+      "least_reach": 0.18,
+      "reach_sharpness": 2,
+      "parking_lock_halves_at": 14.4,
+      "parking_lock_sharpness": 4
     },
-    "throttle": { "rise": 5, "fall": 8 },
-    "brake": { "limit": 0.7, "rise": 5, "fall": 10 },
-    "handbrake": { "rise": 10, "fall": 10 }
+    "throttle": { "press_speed": 5, "release_speed": 8, "full_press": 1 },
+    "brake": { "full_press": 0.7, "press_speed": 5, "release_speed": 10 },
+    "handbrake": { "pull_speed": 10, "release_speed": 10 }
   },
   "variants": {
     "web": { "bindings": { "back_to_start": ["Mod+KeyR", "Backspace"],
@@ -277,10 +279,11 @@ name, `wheel.json` last. Where two still fit, the player's Load profile chooses.
 
 The `settings` are in the game's file and read already (`KeySettings`,
 `controls/shaping/keyboard.rs`): rates at a standstill in lock fractions or pedal travels
-per second, speeds in m/s at which a figure has halved, and `brake.limit`, how far the
-brake key presses the pedal. The handbrake is one rule for all kinds: each file has its
+per second, speeds in km/h at which a figure has halved, and how far a key presses its pedal;
+their table is `controls/figures.rs`. The handbrake is one rule for all kinds: each file has its
 own `handbrake`, and the lever moves by the file of the device that gives the pedals. A
-player's own `controls/keyboard.json` is read for them at the start of a normal run. The
+player's own `controls/keyboard.json` is read for them at the start of a normal run, and
+written when they are tuned in the drawer. The
 bindings join the same file with stage 1.
 
 `Mod` is Cmd on Apple systems and Ctrl elsewhere, as today. Basis:
@@ -955,7 +958,7 @@ Counted on main: what each stage takes over.
 | 3 | `help.rs`: 70 rows in 9 sections, 45 of them literal | 70 rows |
 | 4 | the Controller tab's rows for a wheel, opened to controllers, `drawer.rs:1408-1685` | 278 |
 
-The files written out above are the data: 78, 98, 60, 19, 62 and 16 lines between their fences.
+The files written out above are the data: 80, 98, 60, 19, 62 and 16 lines between their fences.
 
 New code is not counted, because it is not written. Two existing modules do a
 comparable job for one device each and give its order: `keymap.rs` 1162 lines of code

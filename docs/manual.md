@@ -1389,27 +1389,40 @@ each, none twice; an entry `"car_control"` in the file wins).
 
 #### The keyboard's feel
 
-How the keys move the controls is a file of figures, `keyboard.json`. To try your own, put a
-copy of the game's file
-([assets/controls/keyboard.json](../assets/controls/keyboard.json)) in the folder `controls`
-beside `controls.json` (see [Where your files live](#where-your-files-live)), change a figure
-and start the game again. Yours is then used instead of the game's, so it must be whole: with
-a figure missing or out of range (a rate or a speed must be above 0) the game says which one and on what line, in the terminal it
-was started from, and drives on its own figures. Take the file away to go back.
+How the keys move the controls is a set of figures you can change while you drive: the
+Controller tab (F2) ends with **Keyboard feel**, a slider for each, its unit and range under
+it. A change is in the keys at once, for every car. A changed figure is yellow with the game's
+value beside it; **R** puts one back, **reset all to the game's** all of them. The pointer on a
+row shows what it does. The [tuning page](#tuning-from-a-phone-or-tablet) has them too.
 
-| Figure | Game's | What it does |
-| --- | --- | --- |
-| `steer`: `turn` | 2.2 | how fast a key turns the wheel when the car stands still, in full locks per second |
-| `turn_half_speed` | 10 | the speed in m/s (36 km/h) at which that is half as fast |
-| `centre` | 3.5 | how fast the wheel comes back when you let go, in full locks per second; it never comes back slower than it turns, so a figure below `turn` changes nothing at a standstill |
-| `centre_half_speed` | 25 | the speed in m/s (90 km/h) at which that is half as fast |
-| `limit_half_speed` | 14 | the speed in m/s (50 km/h) at which a held key gives half the lock |
-| `limit_floor` | 0.18 | the least share of the lock a held key gives, however fast you go (at most 1) |
-| `extra_lock_speed` | 4 | the speed in m/s (14 km/h) at which half is left of the extra lock of a setup with a longer steering rack |
-| `throttle`: `rise`, `fall` | 5, 8 | how fast the pedal goes down and comes up, in full travels per second: 5 is a fifth of a second for all of it |
-| `brake`: `limit` | 0.7 | how far the brake key presses the pedal; 1 is all the way, which locks wheels |
-| `brake`: `rise`, `fall` | 5, 10 | as for the throttle |
-| `handbrake`: `rise`, `fall` | 10, 10 | how fast the handbrake lever goes up and down, in full travels per second: 10 is a tenth of a second for all of it |
+Your figures are saved half a second after the last change, all of them, in `keyboard.json` in
+the folder `controls` beside `controls.json` (see [Where your files
+live](#where-your-files-live)). The reset of all moves that file aside, to
+`keyboard.json.before-reset-` and the date. You can edit it too: it is read when the game
+starts. If it lacks a figure, as one from an older game may, that figure is taken from the
+game's and written into it. If a figure is out of range, or the file is of the first form
+(`"format": 1`, with other names), the game says so with the line in the terminal it was
+started from and drives on its own figures; the next save keeps a copy of it first.
+
+| Figure | Game's | Unit | What it does |
+| --- | --- | --- | --- |
+| `steer.turn_in_speed` | 2.2 | full locks per second | how fast the wheel turns while a steering key is held, standing still |
+| `steer.turn_in_halves_at` | 36 | km/h | the speed at which it turns in half as fast |
+| `steer.return_speed` | 3.5 | full locks per second | how fast the wheel comes back when the key is let go, standing still; it never comes back slower than it turns in |
+| `steer.return_halves_at` | 90 | km/h | the speed at which it comes back half as fast |
+| `steer.reach_halves_at` | 50.4 | km/h | the speed at which the reach of a held key, how far it steers, is half of what it is when parking |
+| `steer.least_reach` | 0.18 | share of full lock | a held key always reaches at least this far, however fast |
+| `steer.parking_lock_halves_at` | 14.4 | km/h | a car with more lock than the reference: the speed at which half of its extra lock is left |
+| `steer.reach_sharpness` | 2 | power | how sharply the reach of a held key shrinks around the speed at which it halves |
+| `steer.parking_lock_sharpness` | 4 | power | how sharply that extra lock goes away around the speed at which it halves |
+| `throttle.press_speed` | 5 | pedal travels per second | how fast the throttle goes down while its key is held; 5 is a fifth of a second for all of it |
+| `throttle.release_speed` | 8 | pedal travels per second | how fast it comes up when the key is let go |
+| `throttle.full_press` | 1 | share of pedal | how far a held throttle key presses |
+| `brake.full_press` | 0.7 | share of pedal | how far a held brake key presses; 1 is all the way, which locks wheels |
+| `brake.press_speed` | 5 | pedal travels per second | how fast the brake goes down while its key is held |
+| `brake.release_speed` | 10 | pedal travels per second | how fast it comes up when the key is let go |
+| `handbrake.pull_speed` | 10 | lever travels per second | how fast the handbrake comes on |
+| `handbrake.release_speed` | 10 | lever travels per second | how fast it lets go |
 
 The file has no keys in it: those stay in `controls.json`. The runs that only take
 pictures or measure use the game's figures, and the self-test a fixed set of its own.
@@ -1426,7 +1439,7 @@ nothing else gives the pedals.
 With aids on (T) the throttle key backs off when the driven wheels spin. How is in a file of
 its own, since the aid is yours and not a device's: copy the game's
 ([assets/controls/aids.json](../assets/controls/aids.json)) to `controls/aids.json` beside
-`controls.json`, as for the keyboard's file. It works by a ceiling on the throttle, 1 being
+`controls.json`, change it and start the game again; it must be whole. It works by a ceiling on the throttle, 1 being
 the whole pedal.
 
 | `traction` | Game's | What it does |
@@ -1525,8 +1538,8 @@ plain angle described above.
 The figures behind all this are in a file, as the keyboard's are: copy the game's
 ([assets/controls/controller.json](../assets/controls/controller.json)) to
 `controls/controller.json` beside `controls.json`, change a figure and start the game again.
-It works as [the keyboard's file](#the-keyboards-feel) does: yours is whole, a mistake is
-named in the terminal and the game's figures drive, and taking it away goes back. The
+Yours must be whole: a mistake or a missing figure is named in the terminal and the game's
+figures drive; taking it away goes back. The
 response curves, the flick's switch and the bindings are not in it: those stay in
 `controls.json`. A thumb on the touch screen goes through the same steering and pedals, so
 the controller's figures are the touch screen's too; it has no file of its own. Its
@@ -1617,7 +1630,7 @@ The handbrake is a button on a wheel, so the lever takes a moment to go up and d
 of a second each way. That is the one figure pair in the wheel's file
 ([assets/wheels/wheel.json](../assets/wheels/wheel.json)), `handbrake`: `rise` and `fall`,
 10 and 10 full travels per second. Your own copy goes in `wheels/wheel.json` beside
-`controls.json` and works as [the keyboard's file](#the-keyboards-feel) does. It is used
+`controls.json` and works as [the controller's file](#the-controllers-feel) does. It is used
 while the wheel's pedals are; everything else about a wheel stays in the Controller tab.
 
 Bindings, wheel settings, force feedback and response curves are saved in `controls.json`
@@ -2234,7 +2247,7 @@ passes: their cost on a real graphics card has not been measured yet.
 | | macOS | Linux |
 | --- | --- | --- |
 | controller and key bindings (`controls.json`) | `~/Library/Application Support/7m/` | `$XDG_CONFIG_HOME/7m/` (default `~/.config/7m/`) |
-| your copy of the keyboard's figures, read instead of the game's at the next launch (`controls/keyboard.json`) | `~/Library/Application Support/7m/controls/` | `$XDG_CONFIG_HOME/7m/controls/` (default `~/.config/7m/controls/`) |
+| the keyboard's figures as you set them, read instead of the game's (`controls/keyboard.json`) | `~/Library/Application Support/7m/controls/` | `$XDG_CONFIG_HOME/7m/controls/` (default `~/.config/7m/controls/`) |
 | your copy of the controller's figures, read in the same way (`controls/controller.json`) | `~/Library/Application Support/7m/controls/` | `$XDG_CONFIG_HOME/7m/controls/` (default `~/.config/7m/controls/`) |
 | your copy of the traction aid's figures, read in the same way (`controls/aids.json`) | `~/Library/Application Support/7m/controls/` | `$XDG_CONFIG_HOME/7m/controls/` (default `~/.config/7m/controls/`) |
 | your copy of the wheel's figures, read in the same way (`wheels/wheel.json`) | `~/Library/Application Support/7m/wheels/` | `$XDG_CONFIG_HOME/7m/wheels/` (default `~/.config/7m/wheels/`) |

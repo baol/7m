@@ -184,12 +184,15 @@ Points that hold the design together:
   `controller.json`, `assets/wheels/wheel.json`) and one for the traction aid, which is the
   player's (`assets/controls/aids.json`). They are compiled in, and each is read by its kind
   into a struct of its own (`KeySettings`, `ControllerSettings`, `WheelFeel`,
-  `AidSettings`) through `controls/device_file.rs`, which checks the header they share. At
+  `AidSettings`) through `controls/device_file.rs`, which checks the header they share. The
+  keyboard's are a table (`controls/figures.rs`), which its file, the drawer and the control
+  channel go by; these two change them while driving (`Sim::set_settings`, for every car), and
+  `input::save_keys_on_change` saves them to the player's file. At
   the start of a normal run `controls/settings.rs` reads the player's own files from the user
   folder, each in place of the game's. Whoever builds the simulation gives it the four to
   drive on (`Settings`, `Sim::with_settings`): `SimCar::new` hands them to the car's
-  controller, which keeps them, and the shaping functions take theirs as an argument;
-  `input::gather_input` reads from the car's controller how far the brake key presses. The
+  controller, which keeps them until it is given others, and the shaping functions take theirs as an argument;
+  `input::gather_input` reads from the car's controller how far the pedal keys press. The
   touch layer drives on the controller's. The runs that take pictures or measure and `--replay` take the
   game's files without the player's; the self-test, the tests' scripted drivers, `--where`
   and the model exports take a frozen copy
