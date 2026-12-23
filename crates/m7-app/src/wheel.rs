@@ -330,6 +330,24 @@ impl Profile {
     }
 }
 
+/// Whether a device's name is a wheel's: such a device is bound function by function, and
+/// is not taken for the gamepad while a real one is there.
+pub fn named_like_a_wheel(name: &str) -> bool {
+    let n = name.to_lowercase();
+    [
+        "wheel",
+        "racing",
+        "driving force",
+        "g29",
+        "g92",
+        "t300",
+        "t150",
+        "fanatec",
+    ]
+    .iter()
+    .any(|k| n.contains(k))
+}
+
 /// Built-in best guess for a Logitech G29 / Driving Force on Linux (hid-lg4ff, no SDL
 /// mapping in gilrs): ABS_X wheel, ABS_Y clutch, ABS_Z throttle, ABS_RZ brake (pedal rest
 /// ends learnt from the first value), joystick buttons 0x120.. by their usual order:
@@ -714,23 +732,7 @@ impl WheelState {
     /// device named like a wheel while a real pad is there (an unbound wheel would
     /// otherwise steal the role from the pad).
     pub fn pick_pad(&self, candidates: impl Iterator<Item = Entity>) -> Option<Entity> {
-        let wheel_like = |e: Entity| {
-            self.device(e).is_some_and(|d| {
-                let n = d.name.to_lowercase();
-                [
-                    "wheel",
-                    "racing",
-                    "driving force",
-                    "g29",
-                    "g92",
-                    "t300",
-                    "t150",
-                    "fanatec",
-                ]
-                .iter()
-                .any(|k| n.contains(k))
-            })
-        };
+        let wheel_like = |e: Entity| self.device(e).is_some_and(|d| named_like_a_wheel(&d.name));
         let last = |e: Entity| self.device(e).map(|d| d.last_input).unwrap_or(-1.0);
         candidates.filter(|e| !self.is_bound(*e)).max_by(|a, b| {
             (!wheel_like(*a), last(*a))
