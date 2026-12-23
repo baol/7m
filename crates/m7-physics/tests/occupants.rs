@@ -299,10 +299,12 @@ fn a_passenger_sinks_and_leans_the_car_at_rest() {
 
         // Sag at mid-wheelbase, by hand: the passenger's weight shared between the axles by
         // where they sit, each axle's share over its two wheels' rates in series with their
-        // tyres'. Left out, each of which makes the car stiffer than the estimate (see the band
+        // tyres'. Left out, both of which make the car stiffer than the estimate (see the band
         // below): what a strut's geometry adds under preload beyond spring rate times motion
-        // ratio squared, the standing tyres' hold on the contact patches as track and
-        // wheelbase change, friction. Also left out: the frame's own flexibility.
+        // ratio squared, and the standing tyres' hold on the contact patches as the track
+        // changes (the brakes are off, so the wheels roll with a change of wheelbase). Also
+        // left out, the other way: the frame's own flexibility. Friction in leaves and struts
+        // goes with sliding speed and is nil at rest.
         let x = (b.cg.x * b.total_mass - a.cg.x * a.total_mass) / OCCUPANT_KG;
         let p = car.params();
         let front = 0.5 + x / p.wheelbase;
@@ -328,19 +330,22 @@ fn a_passenger_sinks_and_leans_the_car_at_rest() {
         );
         assert!(sag > 0.001, "{}: sag {sag}", c.name);
         assert!(lean * right > 0.0005, "{}: lean {lean}", c.name);
-        // Band: the estimate is softer than the car by the two terms it leaves out, so the
-        // sag comes out at or below it. The cup hatchback is the lowest: its front struts
-        // show about 2.0 kN/m beyond spring rate times motion ratio squared (the geometry
-        // under preload; the hatchback 4x4's strut shows 1.8), and about 2.8 kN/m more at
-        // standstill, where the track changes against tyres that do not roll. Its rear
-        // agrees with the estimate. No figure of a car is set by this: the terms are named,
-        // not added to the estimate.
+        // Band: the two stiffness terms put the sag below the estimate, the frame's
+        // flexibility above it (possibly the saloon's 1.02; not measured apart). The cup
+        // hatchback is the lowest. Figures of a separate measurement on 23 December 2026, not printed
+        // by a test and to be printed by one before they are relied on: its front
+        // struts about 2.0 kN/m beyond spring rate times motion ratio squared (the hatchback
+        // 4x4's strut 1.8), about 2.8 kN/m more at standstill from the track changing
+        // against tyres that do not roll, its rear as the estimate. The terms are named, not
+        // added to the estimate, and no figure of a car is set by them.
         // Measured on 23 December 2026 (settled with the brakes off): sag 0.93 to 1.02 of
         // the estimate, lean 1.00 to 1.13.
         assert!((0.90..1.05).contains(&(sag / hand)), "{}: sag {sag} against {hand}", c.name);
-        // Lean: the passenger's moment over `roll_stiffness`, which leaves out the sprung mass
-        // leaning out over its roll axis (it adds to the lean; the city car, the softest in
-        // roll, is the highest).
+        // Lean: the passenger's moment over `roll_stiffness`. Two things it leaves out pull
+        // opposite ways: the sprung mass leaning out over its roll axis adds to the lean, the
+        // stiffness terms above take from it. Which weighs how much in each car is an
+        // estimate, not measured: by hand the leaning mass alone is of the size of the city
+        // car's 1.13.
         assert!((0.95..1.18).contains(&(lean / hand_lean)), "{}: lean {lean} against {hand_lean}", c.name);
     }
 }

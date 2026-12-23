@@ -811,8 +811,10 @@ occupants (`CarParams::<car>_for`). The default is the car as it was, to the bit
   the shares put an occupant's mass centre further outboard than a seat's middle: 0.439 m
   from the centreline in the city car (0.27 m intended), 0.491 m in the hatchback 4x4
   (0.35 m intended), 0.533 m in the saloon, 0.519 m in the cup hatchback, 0.40 m in the bus,
-  0.356 m in the roadster. The lean with a passenger is overstated in proportion: by the
-  stated intents about 1.6 times in the city car and 1.4 times in the hatchback 4x4. The
+  0.356 m in the roadster. The lean with a passenger goes with this distance: by the two
+  stated intents it is overstated about 1.6 times in the city car and 1.4 times in the
+  hatchback 4x4, likely overstated in the saloon and the cup hatchback, and the bus's and
+  the roadster's distances are those of a seat (no intended figure stated for these four). The
   passenger's shares are to be set from the seat's own point when the seats get one (the
   next stage, before a player can choose a passenger).
 - Simplification: the occupant does not move in the seat, and the seat and belt have no

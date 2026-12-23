@@ -442,6 +442,8 @@ pub fn ride_model(p: &CarParams) -> RideModel {
             (&p.rear_coilover, i.motion_ratio[2], p.tyre_rear.k_radial)
         };
         let kw = i.wheel_rate[a];
+        // The ride frequency is the car's with its driver alone, so this is the corner's
+        // mass without a passenger.
         let mass = kw / (2.0 * PI * i.ride_freq_hz[a]).powi(2);
         let kr = kw * kt / (kw + kt);
         m.f[a] = i.ride_freq_hz[a];
