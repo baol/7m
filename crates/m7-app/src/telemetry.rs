@@ -45,7 +45,7 @@ impl Plugin for TelemetryPlugin {
             Update,
             replay_keys
                 .in_set(crate::Stage::Input)
-                .after(crate::input::gather_input),
+                .after(crate::input::act),
         )
         .add_systems(
             Update,

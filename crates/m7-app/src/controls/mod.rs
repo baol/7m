@@ -3,25 +3,26 @@
 //! Nothing here knows a car: what the shaping needs of the one it drives comes as numbers
 //! in a [`CarSide`].
 //!
-//! Two clocks run through it. Once a drawn frame a player's seat fills an [`Actions`], which
-//! the game reads, and the game fills a [`CarFeel`]. Once a physics step the sim gives a
+//! Two clocks run through it. Once a drawn frame a player's [`Seat`] is filled with what they
+//! ask for ([`actions::Actions`]), which the game reads, and the game fills a [`CarFeel`]. Once a physics step the sim gives a
 //! car's [`Controller`] the [`CarSide`] and takes the positions of its controls.
 
 pub mod actions;
 pub mod function;
+#[cfg(test)]
+mod rules;
 pub mod scripted;
+pub mod seat;
 pub mod shaping;
 
-// until Task 4 of the controller interface plan reads it
-#[allow(unused_imports)]
-pub use actions::{Actions, CarFeel, DeviceKind, Player, Source};
-#[allow(unused_imports)]
-pub use function::{Function, FunctionSet};
+pub use actions::{CarFeel, DeviceKind, Source};
+pub use function::Function;
 pub use scripted::Scripted;
+pub use seat::Seat;
 
 /// What moves a car's controls. Each car of the sim owns one, with its own shaping state: a
 /// player who drives several cars has one in each. The player's side, once a drawn frame, is
-/// [`Actions`]; everything here runs on the physics clock, called by the sim.
+/// [`actions::Actions`]; everything here runs on the physics clock, called by the sim.
 pub trait Controller: Send {
     /// Once a physics step of `dt` seconds: the positions of this car's controls. `car` is
     /// the sim's, filled for this step.

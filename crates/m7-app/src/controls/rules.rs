@@ -1,0 +1,222 @@
+//! The rules that keep the controls apart from the cars and the devices apart from each
+//! other, each held by a search of the game's sources. A failure names every offending
+//! file and line.
+
+use std::path::{Path, PathBuf};
+
+/// This file: it names what it looks for.
+const SELF: &str = "controls/rules.rs";
+
+/// A source file: its path under `src/`, and its lines without their comments.
+struct Source {
+    path: String,
+    lines: Vec<String>,
+}
+
+fn root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("src")
+}
+
+fn read(path: &str) -> Source {
+    let text = std::fs::read_to_string(root().join(path)).unwrap_or_else(|e| panic!("{path}: {e}"));
+    let code = |l: &str| l.split("//").next().unwrap_or("").trim_end().to_string();
+    Source {
+        path: path.to_string(),
+        lines: text.lines().map(code).collect(),
+    }
+}
+
+/// Every Rust file under `src/<dir>` ("": all of them), this one apart.
+fn sources(dir: &str) -> Vec<Source> {
+    let mut found = Vec::new();
+    let mut dirs = vec![root().join(dir)];
+    while let Some(d) = dirs.pop() {
+        for e in std::fs::read_dir(&d).unwrap_or_else(|e| panic!("{}: {e}", d.display())) {
+            let p = e.expect("a folder entry").path();
+            if p.is_dir() {
+                dirs.push(p);
+            } else if p.extension().is_some_and(|x| x == "rs") {
+                let rel = p.strip_prefix(root()).expect("under src");
+                let rel = rel.to_string_lossy().replace('\\', "/");
+                if rel != SELF {
+                    found.push(read(&rel));
+                }
+            }
+        }
+    }
+    assert!(!found.is_empty(), "no sources in {dir}");
+    found.sort_by(|a, b| a.path.cmp(&b.path));
+    found
+}
+
+/// The words (names) of a line of code.
+fn words(line: &str) -> impl Iterator<Item = &str> {
+    line.split(|c: char| !c.is_alphanumeric() && c != '_')
+        .filter(|w| !w.is_empty())
+}
+
+/// "file:line: text" of every line `bad` holds for.
+fn places<'a>(
+    files: impl IntoIterator<Item = &'a Source>,
+    bad: impl Fn(&str) -> bool,
+) -> Vec<String> {
+    let mut out = Vec::new();
+    for f in files {
+        for (i, l) in f.lines.iter().enumerate() {
+            if bad(l) {
+                out.push(format!("{}:{}: {}", f.path, i + 1, l.trim()));
+            }
+        }
+    }
+    out
+}
+
+/// What the shaping needs of a car comes as numbers (`CarSide`): no file of the controls
+/// names the cars, the simulation or a car's parameters.
+#[test]
+fn nothing_under_controls_knows_a_car() {
+    let found = places(&sources("controls"), |l| {
+        l.contains("crate::cars")
+            || l.contains("crate::sim")
+            || words(l)
+                .any(|w| ["sim_car", "SimCar", "CarParams", "CarKind", "CarDef"].contains(&w))
+    });
+    assert!(found.is_empty(), "{found:#?}");
+}
+
+/// The kinds of device, a shaping file each.
+const KINDS: [&str; 3] = ["keyboard", "stick", "wheel"];
+
+/// A kind's shaping without its tests.
+fn kind(name: &str) -> Source {
+    let mut f = read(&format!("controls/shaping/{name}.rs"));
+    let tests = f
+        .lines
+        .windows(2)
+        .position(|w| w[0] == "#[cfg(test)]" && w[1].starts_with("mod "));
+    if let Some(n) = tests {
+        f.lines.truncate(n);
+    }
+    f
+}
+
+/// The names a file offers at its top level (`pub fn`, `pub const`, `pub struct`).
+fn offered(f: &Source) -> Vec<String> {
+    let name = |l: &String| {
+        ["pub fn ", "pub const ", "pub struct "]
+            .iter()
+            .find_map(|p| words(l.strip_prefix(p)?).next().map(str::to_string))
+    };
+    f.lines.iter().filter_map(name).collect()
+}
+
+/// A change to one kind of device leaves the others alone: outside its tests no kind
+/// imports another's file, nor a name of its by way of the parent module, which offers them
+/// all. (The stick's flick moves the wheel at the keyboard's rates: `Hands::step` hands it
+/// that function as an argument.)
+#[test]
+fn a_kind_imports_no_other_kind() {
+    for name in KINDS {
+        let file = kind(name);
+        let others = KINDS.into_iter().filter(|k| *k != name);
+        let theirs: Vec<String> = others
+            .flat_map(|k| {
+                let mut names = offered(&kind(k));
+                assert!(!names.is_empty(), "{k}.rs offers nothing");
+                names.push(k.to_string());
+                names
+            })
+            .collect();
+        // The names after a `use` or a path through a module (`super::x`, `keyboard::x`); a
+        // `use` may run over several lines.
+        let mut in_use = false;
+        let mut found = Vec::new();
+        for (i, l) in file.lines.iter().enumerate() {
+            in_use |= l.trim_start().starts_with("use ");
+            let foreign = |w: &str| theirs.iter().any(|t| t == w);
+            let by_path = l
+                .split("::")
+                .skip(1)
+                .filter_map(|s| words(s).next())
+                .any(foreign);
+            let through = KINDS
+                .iter()
+                .any(|k| *k != name && l.contains(&format!("{k}::")));
+            // (`super::*` would bring in every kind's names.)
+            let all = in_use && l.contains("super::*");
+            if by_path || through || all || (in_use && words(l).any(foreign)) {
+                found.push(format!("{}:{}: {}", file.path, i + 1, l.trim()));
+            }
+            if l.contains(';') {
+                in_use = false;
+            }
+        }
+        assert!(found.is_empty(), "{found:#?}");
+    }
+}
+
+/// The simulation is told what is asked (`RawInput`, handed to each car's `Controller`) and
+/// never looks at a device.
+#[test]
+fn the_sim_takes_input_only_as_controllers() {
+    const DEVICES: [&str; 11] = [
+        "gilrs",
+        "hidapi",
+        "KeyCode",
+        "ButtonInput",
+        "MouseButton",
+        "Gamepad",
+        "GamepadAxis",
+        "GamepadButton",
+        "Touches",
+        "TouchFrame",
+        "WheelState",
+    ];
+    let files = [read("sim.rs"), read("sim_car.rs")];
+    let found = places(&files, |l| words(l).any(|w| DEVICES.contains(&w)));
+    assert!(found.is_empty(), "{found:#?}");
+    let car = places(&files[1..], |l| l.contains("self.controller.step("));
+    assert_eq!(
+        car.len(),
+        1,
+        "a car's controls come from its controller: {car:#?}"
+    );
+}
+
+/// A device's own protocol is the last resort: one file talks to a device past the engine's
+/// layers, the force feedback's.
+#[test]
+fn one_file_uses_hidapi() {
+    let mut files: Vec<String> = sources("")
+        .into_iter()
+        .filter(|f| f.lines.iter().any(|l| words(l).any(|w| w == "hidapi")))
+        .map(|f| f.path)
+        .collect();
+    files.dedup();
+    assert_eq!(files, ["ffb/classic_hid.rs"]);
+}
+
+/// The shared pieces of the shaping are written once. (`shape` is a common word: the
+/// curve's is known by its arguments.)
+#[test]
+fn each_piece_is_defined_once() {
+    let all = sources("");
+    for (piece, home) in [
+        ("fn towards(", "controls/shaping/rate.rs"),
+        ("fn key_rate(", "controls/shaping/rate.rs"),
+        ("fn hand_rate_for(", "controls/shaping/rate.rs"),
+        ("fn curve_k(", "controls/shaping/curve.rs"),
+        ("fn shape(x: f64, curve: f64)", "controls/shaping/curve.rs"),
+        ("fn unshape(", "controls/shaping/curve.rs"),
+    ] {
+        let found = places(&all, |l| l.contains(piece));
+        assert!(
+            found.len() == 1 && found[0].starts_with(home),
+            "`{piece}` belongs in {home} alone: {found:#?}"
+        );
+    }
+    // (The files they were in before.)
+    for old in ["shaping.rs", "response.rs"] {
+        assert!(!root().join(old).exists(), "src/{old} is back");
+    }
+}

@@ -349,7 +349,7 @@ impl Plugin for TouchMenuPlugin {
                 Update,
                 help_state
                     .in_set(crate::Stage::Input)
-                    .after(crate::input::gather_input),
+                    .after(crate::input::act),
             );
         }
     }

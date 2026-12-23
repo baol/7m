@@ -2,20 +2,8 @@
 //! (what the player asks for), `CarFeel` up (what the car does to the hands). What passes
 //! once a physics step is `Controller` and `CarSide`, in the parent module.
 
-// until Task 4 of the controller interface plan reads it
-#![cfg_attr(not(test), allow(dead_code))]
-
 use super::function::FunctionSet;
 use super::shaping::RawInput;
-
-/// Whose devices: 0 is player 1's (as `views::ViewId` for the views).
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
-pub struct Player(pub usize);
-
-impl Player {
-    /// Player 1.
-    pub const FIRST: Player = Player(0);
-}
 
 /// A kind of device.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -50,30 +38,29 @@ pub struct Actions {
     pub raw: RawInput,
     /// What gave those positions.
     pub from: Source,
-    /// The traction aid, the player's setting (`shaping::Aids::traction`).
-    pub aid: bool,
-    /// Flick steering on the stick, the player's setting (`shaping::Aids::flick`).
+    /// Flick steering on the stick (`shaping::Aids::flick`): the player's setting, off
+    /// while a finger steers. (The traction aid, which a key, the dash and the touch menu
+    /// switch, is the sim's, `Sim::aids`.)
     pub flick: bool,
 }
 
 impl Default for Actions {
-    /// Nothing asked for; both aids on, as a new player has them.
+    /// Nothing asked for; flick steering on, as a new player has it.
     fn default() -> Self {
         Actions {
             pressed: FunctionSet::default(),
             held: FunctionSet::default(),
             raw: RawInput::default(),
             from: Source::default(),
-            aid: true,
             flick: true,
         }
     }
 }
 
 /// What the car does to its driver's hands, once a drawn frame, from the state after the
-/// frame's last physics step. The game's force-feedback system (`ffb`) fills it from the
-/// player's car; the feel stage reads it, as `ffb::FfbInput` (in f32) and as the slide
-/// rumble's input.
+/// frame's last physics step. The game's force-feedback system (`ffb::car_feel`) fills it
+/// from the player's car; the feel stage reads it, as `ffb::FfbInput` (in f32) and as the
+/// slide rumble's input.
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub struct CarFeel {
     /// Steering-wheel torque from the tie rods [Nm], positive pushes the wheel to the
@@ -87,9 +74,11 @@ pub struct CarFeel {
     /// the last step). Read as `FfbInput::steer` (centring).
     pub steer: f64,
     /// Forward speed [m/s], negative in reverse, from the telemetry. Read as
-    /// `FfbInput::speed`. (The rumble's gate takes the horizontal speed instead, from the
-    /// car's velocity: in a slide the two differ.)
+    /// `FfbInput::speed`.
     pub speed: f64,
+    /// Speed over the ground in any direction [m/s], from the car's velocity: in a slide it
+    /// is more than the forward speed. Read by the rumble.
+    pub ground_speed: f64,
     /// Mean slip angle of the rear axle [rad] (`ffb::rear_slip`). Read by the rumble.
     pub rear_alpha: f64,
     /// Mean slip ratio of the rear axle, positive = wheelspin (`ffb::rear_slip`). Read by
@@ -105,16 +94,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_new_seat_asks_for_nothing_with_the_aids_on() {
+    fn a_new_seat_asks_for_nothing_with_flick_steering_on() {
         let a = Actions::default();
         assert!(a.pressed.is_empty() && a.held.is_empty());
         assert_eq!(a.raw, RawInput::default());
         assert_eq!(a.from.steer, None);
         assert_eq!(a.from.pedals, None);
-        // The sim's defaults.
-        let aids = crate::controls::shaping::Aids::default();
-        assert!(a.aid && a.flick);
-        assert_eq!((a.aid, a.flick), (aids.traction, aids.flick));
-        assert_eq!(Player::default(), Player::FIRST);
+        // The sim's default.
+        assert!(a.flick);
+        assert_eq!(a.flick, crate::controls::shaping::Aids::default().flick);
     }
 }

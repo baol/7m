@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- The driver's controls are rebuilt inside, with nothing to notice in the driving: keys,
+  controller, wheel and touch behave as before. When the game runs more than one car, the
+  others follow the player's input aids and flick steering too.
 - In the cockpit the driver now looks back when reversing: with R engaged the view
   turns over the shoulder on the passenger's side, through the rear window, and turns
   forwards again with a forward gear (the chase camera's rule; an unhurried 1.6 s, as a

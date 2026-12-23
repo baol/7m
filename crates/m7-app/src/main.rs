@@ -191,7 +191,8 @@ use sim::Sim;
 #[derive(Resource)]
 pub struct SimRes(pub Sim);
 
-/// Driver intent gathered this frame.
+/// Driver intent gathered this frame: a copy of the seat's (`controls::Seat`), for the
+/// recorder of the replay.
 #[derive(Resource, Default)]
 pub struct RawInputRes(pub RawInput);
 
@@ -1142,7 +1143,7 @@ fn set_window_icon(mut done: Local<bool>, _main_thread: bevy::ecs::system::NonSe
 fn step_physics(
     time: Res<Time>,
     mut sim: ResMut<SimRes>,
-    raw: Res<RawInputRes>,
+    seat: Res<controls::Seat>,
     flags: Res<UiFlags>,
     mut rate: ResMut<PhysRate>,
     mut log_timer: Local<f64>,
@@ -1157,7 +1158,7 @@ fn step_physics(
     // The drive recorder only logs live driving (not while paused / replaying).
     if !flags.paused {
         let cost = [dt * 1e3, recorder.phys_ms, recorder.phys_ticks as f64];
-        record_row(&mut recorder, &sim.0, &raw.0, cost);
+        record_row(&mut recorder, &sim.0, &seat.frame().raw, cost);
     }
     *log_timer += dt;
     if *log_timer >= 5.0 {
@@ -1176,7 +1177,7 @@ fn step_physics(
     let ticks = if flags.paused {
         0
     } else {
-        sim.0.advance(dt, &raw.0)
+        sim.0.advance(dt, &seat.frame().raw)
     };
     recorder.phys_ms = t0.elapsed().as_secs_f64() * 1e3;
     recorder.phys_ticks = ticks as u32;

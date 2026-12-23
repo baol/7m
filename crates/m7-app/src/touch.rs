@@ -246,7 +246,7 @@ pub fn gate(menu_open: bool, help: bool, paused: bool) -> Gate {
 
 /// Whether a touch may take `c` under the gate. While paused, the corner buttons and ROOF,
 /// but not RESET: the live car stays as it stopped, so a reset is not queued then
-/// (`input::gather_input`) and the button would do nothing.
+/// (`input::act`) and the button would do nothing.
 pub fn allowed(c: Control, g: Gate) -> bool {
     match g {
         Gate::Drive => true,
@@ -1064,7 +1064,7 @@ mod tests {
         t.event(7, Phase::Start, reset.center(), &l, Gate::ButtonsOnly);
         assert!(!t.held(Control::Button(Button::Reset)));
         // (The ROOF button is let through while paused, as its key is: the roof works then,
-        // the 4x4 lever does not, `input::gather_input`.)
+        // the 4x4 lever does not, `input::act`.)
         t.event(
             6,
             Phase::Start,

@@ -4,9 +4,6 @@
 //! for the tabs and the help card. Which key, button or axis gives it is not here: that is
 //! a binding.
 
-// until Task 4 of the controller interface plan reads it
-#![cfg_attr(not(test), allow(dead_code))]
-
 use crate::keymap::Action;
 use crate::wheel::Func;
 
@@ -188,6 +185,8 @@ impl When {
 }
 
 /// One row of the table.
+// (What a row says beyond its kind is read when the bindings come from files, stage 2.)
+#[cfg_attr(not(test), allow(dead_code))]
 #[derive(Clone, Copy, Debug)]
 pub struct FunctionDef {
     pub function: Function,
@@ -415,6 +414,8 @@ impl Function {
     }
 
     /// The function a file names `k`.
+    // (For the bindings in files, stage 2.)
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn from_key(k: &str) -> Option<Function> {
         Function::ALL.into_iter().find(|f| f.def().key == k)
     }
@@ -422,6 +423,8 @@ impl Function {
     /// Whether one control of a device may carry both: no mode has both, or one of the two
     /// is a card's (the card, when up, takes it first), or one is the replay's and the
     /// other acts always (in the replay the replay's comes first).
+    // (For the check of the bindings in files, stage 2.)
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn shares_a_control_with(self, other: Function) -> bool {
         let (a, b) = (self.def(), other.def());
         // Two that a card takes would both answer it.
@@ -489,6 +492,8 @@ impl From<Func> for Function {
 }
 
 /// How the Keyboard tab groups the functions (`keymap::GROUPS`, by function).
+// (The tab reads it when the bindings come from files, stage 2.)
+#[cfg_attr(not(test), allow(dead_code))]
 pub const KEYBOARD_GROUPS: [(&str, &[Function]); 4] = [
     (
         "Drive",
@@ -543,6 +548,15 @@ impl FunctionSet {
         self.0 |= Self::bit(f);
     }
 
+    /// `f` added when `on`; one that is in it already stays.
+    pub fn insert_if(&mut self, f: Function, on: bool) {
+        if on {
+            self.insert(f);
+        }
+    }
+
+    // (This, `union` and `minus` are for merging the devices' own sets, stage 2.)
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn remove(&mut self, f: Function) {
         self.0 &= !Self::bit(f);
     }
@@ -560,11 +574,13 @@ impl FunctionSet {
     }
 
     /// The functions in either.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn union(self, other: FunctionSet) -> FunctionSet {
         FunctionSet(self.0 | other.0)
     }
 
     /// The functions in this one and not in `other`.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn minus(self, other: FunctionSet) -> FunctionSet {
         FunctionSet(self.0 & !other.0)
     }
@@ -671,6 +687,18 @@ mod tests {
         }
     }
 
+    /// Held down, only the replay's steps come again.
+    #[test]
+    fn the_replays_steps_repeat() {
+        let repeats: Vec<Function> = TABLE
+            .iter()
+            .filter(|d| d.repeats)
+            .map(|d| d.function)
+            .collect();
+        assert_eq!(repeats, [Function::ReplayBack, Function::ReplayForward]);
+        assert!(TABLE.iter().all(|d| !d.repeats || d.kind == Kind::Press));
+    }
+
     #[test]
     fn a_and_accept_share_shift_up_and_camera_do_not() {
         assert!(Function::ShiftDown.shares_a_control_with(Function::Accept));
@@ -747,8 +775,10 @@ mod tests {
         let mut s = FunctionSet::default();
         assert!(s.is_empty());
         for f in Function::ALL {
+            s.insert_if(f, false);
             assert!(!s.contains(f), "{f:?}");
-            s.insert(f);
+            s.insert_if(f, true);
+            s.insert_if(f, false);
             assert!(s.contains(f), "{f:?}");
         }
         assert_eq!(s.iter().count(), NFUNCTION);

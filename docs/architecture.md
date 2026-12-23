@@ -98,6 +98,8 @@ evaluation and the control channel's tests run.
 flowchart TB
     subgraph input["Input (Bevy)"]
         i1["input · keymap · wheel bindings<br/>touch · touch_menu · ios_pad"]
+        seat["controls::Seat: a player's Actions<br/>(functions pressed and held, positions,<br/>what gave them), once a frame"]
+        i1 --> seat
     end
 
     subgraph svc["Services"]
@@ -110,8 +112,8 @@ flowchart TB
 
     subgraph core["Simulation core: plain Rust, no Bevy"]
         direction LR
-        simc["<b>Sim</b> (sim.rs): the world and its cars (SimCar)<br/>tick: shaping → contact → Car::step, 1 ms, per car<br/>advance: accumulator, catch-up ≤ 50 ms"]
-        shaping["shaping<br/>steering rate, stick law,<br/>countersteer, pedal ramps"]
+        simc["<b>Sim</b> (sim.rs): the world and its cars (SimCar)<br/>tick: controller → contact → Car::step, 1 ms, per car<br/>advance: accumulator, catch-up ≤ 50 ms"]
+        shaping["controls: a Controller per car<br/>(CarSide in, Controls out)<br/>shaping: keyboard · stick · wheel<br/>over rate · curve · pedals"]
         contact["contact · cones<br/>crush per car piece,<br/>guard-rail deflection"]
         places["layout · training · circuit<br/>test_yard · field (a place's ground<br/>as one height field)<br/>courses · road_course · laps · results<br/>(timed runs, best times, a visit's laps)<br/>challenge_file (a challenge read from<br/>assets/challenges, put on the scene's roads)"]
         cars["cars: CarDef table<br/>tuning registry · scene"]
@@ -136,7 +138,8 @@ flowchart TB
     phys[["m7-physics"]]
     scn[["m7-scene"]]
 
-    input -- "RawInput, per frame" --> core
+    input -- "RawInput, per frame;<br/>input::act: what was pressed" --> core
+    core -- "CarFeel, per frame" --> ffb
     svc -- "commands, records, headless runs" --> core
     core -- "state, read after Stage::Physics" --> views
     core -- "state" --> edge
@@ -151,11 +154,24 @@ Points that hold the design together:
 
 - **One `Sim`.** `sim.rs` owns the world (the scene, its obstacles, the cones, the guard
   rails' deflection) and a list of cars, `cars: Vec<SimCar>` (`sim_car.rs`: the car model,
-  its shaper, contacts, crush, filters and faults), player 1's first. A method acting on
+  its controller, contacts, crush, filters and faults), player 1's first. A method acting on
   one car takes its index (`sim.teleport(0, ..)`); readers name it (`sim.cars[0]`). A tick
   shapes and resolves each car in turn, steps the cones among all of them, then steps each
   car. Bevy holds it as the `SimRes` resource; nothing outside `Stage::Physics` and the
   control system changes it. Views and the HUD only read it.
+- **A seat per player, a controller per car.** The controls (`controls/`) lie between the
+  devices and the cars, on two clocks. Once a drawn frame `input::gather_input` reads the
+  devices into the player's `Seat`: its `Actions` hold the functions pressed and held (rows
+  of the table in `controls/function.rs`), the positions before shaping (`RawInput`) and
+  which kind of device gave them. `input::act`, right after, does what was pressed and
+  reads no device, so a press counts once however many physics steps the frame has, none
+  included. Once a physics step each car's own `Controller` (`Scripted`, told the positions
+  and the player's aids by `Sim::tick`) turns them into the car's `Controls`, reading the
+  car as the plain numbers of a `CarSide`; a car put elsewhere starts it from rest. The way
+  back is `CarFeel`, once a frame, which the force feedback reads. The aids (`Sim::aids`)
+  are the player's, for every car in the list. The shaping has one file per kind of device
+  over shared pieces: a kind uses no other kind, and nothing in `controls/` knows a car.
+  `controls/rules.rs` holds these rules by searching the sources.
 - **A list of views.** A view is a 3D camera entity (`views::spawn_view`) with whose it is
   (`ViewId`, the player's) and the car it follows (`Follows`), drawn as its `Profile`
   says: in the scene's light or a flat one without shadows, into the player's part of the
@@ -193,7 +209,7 @@ Points that hold the design together:
   and `name_prompt` asks who is driving. `start_arrow` points to the starts, and marks them
   on the minimaps, from the `world::StartSpot`s the start markers leave in the world. Times
   are saved in game runs only, never by a tool run.
-- **One force-feedback path.** The wheel's force goes sim → feel → writer → device:
+- **One force-feedback path.** The wheel's force goes sim → `CarFeel` → feel → writer → device:
   `ffb/feel.rs` turns the sim's steering-column torque into a fraction of the wheel's
   motor (strength over the device's peak torque, soft limit under the force limit,
   damping, the aids) and
@@ -285,16 +301,17 @@ it (about 17 at 60 frames a second), then the views draw the state those ticks l
 ```mermaid
 sequenceDiagram
     participant C as control
-    participant I as Stage::Input
+    participant I as Stage::Input (seat)
     participant P as Stage::Physics
     participant O as origin
     participant V as View · Camera · Hud
     participant W as stream workers
 
     C->>P: up to 8 queued requests run on the Sim
-    I->>P: RawInput for this frame
+    I->>I: devices → seat (gather_input), then what was pressed (act)
+    I->>P: the seat's RawInput for this frame
     loop n ≈ dt / 1 ms (dt capped at 50 ms)
-        P->>P: shaping → contact forces → Car::step
+        P->>P: controllers (shaping) → contact forces → Car::step
     end
     P->>O: rebase the render origin if the car is far from it
     O->>V: pose meshes, camera, HUD, drawer
@@ -363,7 +380,7 @@ the same flag. Builds without the real sky (web, iPad, hole checks) see `sky::su
    under `main.rs`. The Bevy-free core compiles with Bevy, so its tests build the whole
    engine, and test-only modules (`road_eval`, `stream_tests`, `village`, `crash_tests`,
    `rail_tests`, ...) live in `src/` behind `#[cfg(test)]`. `sim` is imported by 41
-   files. *Change:* a `m7-sim` crate holding the core (sim, shaping, contact, cones, the
+   files. *Change:* a `m7-sim` crate holding the core (sim, controls, contact, cones, the
    places, tuning, `control::handle`, the physics half of each `CarDef`); the game keeps
    the plugins. Most of the work is splitting each car's descriptor into a simulation half
    and a drawing half; its size is an estimate until it is tried.
