@@ -732,7 +732,7 @@ mod tests {
         let mut r = Recording::new(&sim.cars[0], t0);
         let mut seen = Vec::new();
         for look in 0..(seconds * 60.0) as u32 {
-            let raw = crate::shaping::RawInput {
+            let raw = crate::controls::shaping::RawInput {
                 throttle: if look < 420 { 1.0 } else { 0.0 },
                 brake: if look < 420 { 0.0 } else { 0.5 },
                 steer: (look as f64 * 0.02).sin() * 0.4,
