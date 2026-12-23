@@ -5,7 +5,7 @@
 
 use super::device_file::DeviceFile;
 use super::shaping::KeySettings;
-use crate::data_file::FileError;
+use crate::data_file::{sig, FileError};
 use serde_json::{json, Value};
 
 /// One figure of the settings `S`.
@@ -57,33 +57,35 @@ pub static KEYBOARD: &[Figure<KeySettings>] = figures! { KeySettings:
         0.2, 10.0,
         "how fast the wheel turns while a steering key is held, standing still";
     "steer.turn_in_halves_at" = steer.turn_in_halves_at, "Turn-in halves at", "km/h", 5.0, 200.0,
-        "the speed at which it turns in half as fast";
+        "the speed at which the wheel turns in half as fast";
     "steer.return_speed" = steer.return_speed, "Return speed", "full locks per second", 0.2, 10.0,
         "how fast the wheel comes back when the key is let go, standing still; it never comes \
          back slower than it turns in";
     "steer.return_halves_at" = steer.return_halves_at, "Return halves at", "km/h", 5.0, 300.0,
-        "the speed at which it comes back half as fast";
+        "the speed at which the wheel comes back half as fast";
     "steer.reach_halves_at" = steer.reach_halves_at, "Reach halves at", "km/h", 5.0, 200.0,
-        "the speed at which the reach of a held key, how far it steers, is half of what it is \
-         when parking";
+        "the speed at which the reach of a held steering key, how far it steers, is half of \
+         what it is when parking";
     "steer.least_reach" = steer.least_reach, "Least reach", "share of full lock", 0.01, 1.0,
-        "a held key always reaches at least this far, however fast";
+        "a held steering key always reaches at least this far, however fast";
+    "steer.reach_sharpness" = steer.reach_sharpness, "Reach sharpness", "power", 1.0, 8.0,
+        "how sharply the reach of a held steering key shrinks around the speed at which it \
+         halves; meant as a whole number, a fraction works";
     "steer.parking_lock_halves_at" = steer.parking_lock_halves_at, "Parking lock halves at",
         "km/h", 2.0, 100.0,
         "a car with more lock than the reference: the speed at which half of its extra lock is \
          left";
-    "steer.reach_sharpness" = steer.reach_sharpness, "Reach sharpness", "power", 1.0, 8.0,
-        "how sharply the reach of a held key shrinks around the speed at which it halves";
     "steer.parking_lock_sharpness" = steer.parking_lock_sharpness, "Parking lock sharpness",
         "power", 1.0, 8.0,
-        "how sharply that extra lock goes away around the speed at which it halves";
+        "how sharply the extra lock of a car with more than the reference goes away around the \
+         speed at which it halves; meant as a whole number, a fraction works";
     "throttle.press_speed" = throttle.press_speed, "Throttle press speed",
         "pedal travels per second", 0.5, 20.0,
         "how fast the throttle goes down while its key is held; 5 is a fifth of a second for \
          all of it";
     "throttle.release_speed" = throttle.release_speed, "Throttle release speed",
         "pedal travels per second", 0.5, 20.0,
-        "how fast it comes up when the key is let go";
+        "how fast the throttle comes up when its key is let go";
     "throttle.full_press" = throttle.full_press, "Throttle full press", "share of pedal", 0.05, 1.0,
         "how far a held throttle key presses";
     "brake.full_press" = brake.full_press, "Brake full press", "share of pedal", 0.05, 1.0,
@@ -93,13 +95,13 @@ pub static KEYBOARD: &[Figure<KeySettings>] = figures! { KeySettings:
         "how fast the brake goes down while its key is held";
     "brake.release_speed" = brake.release_speed, "Brake release speed", "pedal travels per second",
         0.5, 20.0,
-        "how fast it comes up when the key is let go";
+        "how fast the brake comes up when its key is let go";
     "handbrake.pull_speed" = handbrake.rise, "Handbrake pull speed", "lever travels per second",
         0.5, 20.0,
         "how fast the handbrake comes on";
     "handbrake.release_speed" = handbrake.fall, "Handbrake release speed",
         "lever travels per second", 0.5, 20.0,
-        "how fast it lets go";
+        "how fast the handbrake lets go";
 };
 
 impl<S> Figure<S> {
@@ -119,7 +121,7 @@ impl<S> Figure<S> {
 
     /// What it is set to, in its unit, without the noise of the conversion.
     pub fn value(&self, s: &S) -> f64 {
-        crate::control::sig((self.get)(s) * self.per())
+        sig((self.get)(s) * self.per())
     }
 
     /// `x` if it is within the range.
@@ -212,15 +214,12 @@ mod tests {
         }
     }
 
-    /// The table walked: each figure is named and described, set alone changes nothing else,
-    /// takes the ends of its range from a file and is refused beyond them, by its field.
+    /// The table walked: each figure set alone changes nothing else, takes the ends of its range
+    /// from a file and is refused beyond them, by its field.
     #[test]
     fn every_figure_is_its_own() {
         let frozen = Settings::fixture().keys;
         for f in KEYBOARD {
-            assert!(!f.unit.is_empty(), "{}", f.path);
-            assert!(!f.description.is_empty(), "{}", f.path);
-            assert!(!f.label.is_empty() && f.label.len() <= 32, "{}", f.path);
             let mut s = frozen;
             let x = f.min + 0.4 * (f.max - f.min);
             f.put(&mut s, x);

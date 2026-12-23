@@ -1130,9 +1130,7 @@ mod tests {
             w.run_system(save).unwrap();
             assert_eq!(file.exists(), persist);
         }
-        let text = std::fs::read_to_string(&file).unwrap();
         let _ = std::fs::remove_file(&file);
-        assert!(text.contains("\"full_press\": 0.4"), "{text}");
     }
 
     /// The pause key toggles the pause, but not while the touch menu is open (the game

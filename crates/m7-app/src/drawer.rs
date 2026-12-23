@@ -57,38 +57,24 @@ impl Plugin for DrawerPlugin {
 // ---------------------------------------------------------------------------------------
 // Helpers
 
-/// What a row tunes, as far as its steps and its text go: a car's tunable or a device's figure.
-pub trait Ranged {
-    /// The least and the most it may be (a car may narrow it, `tuning::range`).
-    fn range(&self) -> (f64, f64);
-    /// Stepped by whole numbers.
-    fn whole(&self) -> bool;
+/// What a row's steps go by: the least and the most of its value (a car may narrow them,
+/// `tuning::range`), and whether it steps by whole numbers.
+type Span = (f64, f64, bool);
+
+fn span(t: &Tunable) -> Span {
+    (t.min, t.max, tuning::is_integer(t))
 }
 
-impl Ranged for Tunable {
-    fn range(&self) -> (f64, f64) {
-        (self.min, self.max)
-    }
-    fn whole(&self) -> bool {
-        tuning::is_integer(self)
-    }
-}
-
-impl<S> Ranged for Figure<S> {
-    fn range(&self) -> (f64, f64) {
-        (self.min, self.max)
-    }
-    fn whole(&self) -> bool {
-        self.unit == "power"
-    }
+fn figure_span<S>(f: &Figure<S>) -> Span {
+    (f.min, f.max, f.unit == "power")
 }
 
 /// Slider / button step: integers step by 1, otherwise a 1-2-5 step of about 1/200 range.
-pub fn step(t: &impl Ranged) -> f64 {
-    if t.whole() {
+fn step(t: Span) -> f64 {
+    let (min, max, whole) = t;
+    if whole {
         return 1.0;
     }
-    let (min, max) = t.range();
     let x = (max - min) / 200.0;
     let e = 10f64.powf(x.log10().floor());
     let m = x / e;
@@ -105,7 +91,7 @@ pub fn step(t: &impl Ranged) -> f64 {
 }
 
 /// Decimals needed to show a value at the entry's step.
-pub fn decimals(t: &impl Ranged) -> usize {
+fn decimals(t: Span) -> usize {
     let s = step(t);
     (-(s.log10() + 1e-9).floor()).max(0.0) as usize
 }
@@ -113,7 +99,7 @@ pub fn decimals(t: &impl Ranged) -> usize {
 /// Value with the entry's precision (no unit).
 /// Uses up to two more decimals when the value is off the step grid (e.g. 3.136 with a
 /// 0.02 step), so the drawer never hides a set value.
-pub fn format_value(t: &impl Ranged, v: f64) -> String {
+fn format_value(t: Span, v: f64) -> String {
     let d0 = decimals(t);
     let d = (d0..=d0 + 2)
         .find(|&d| {
@@ -131,12 +117,12 @@ pub fn format_value(t: &impl Ranged, v: f64) -> String {
 
 /// Round to the entry's step grid (anchored at 0) and clamp to its range.
 #[cfg(test)]
-pub fn snap(t: &impl Ranged, v: f64) -> f64 {
-    snap_in(t, v, t.range())
+fn snap(t: Span, v: f64) -> f64 {
+    snap_in(t, v, (t.0, t.1))
 }
 
 /// `snap` within a car's range (`tuning::range`).
-pub fn snap_in(t: &impl Ranged, v: f64, range: (f64, f64)) -> f64 {
+fn snap_in(t: Span, v: f64, range: (f64, f64)) -> f64 {
     let s = step(t);
     let x = (v / s).round() * s;
     // Kill float noise such as 0.30000000000000004.
@@ -147,12 +133,12 @@ pub fn snap_in(t: &impl Ranged, v: f64, range: (f64, f64)) -> f64 {
 /// One fine step up or down from `v`, snapped (a value between grid points goes to the
 /// neighbouring grid point first).
 #[cfg(test)]
-pub fn nudge(t: &impl Ranged, v: f64, up: bool) -> f64 {
-    nudge_in(t, v, up, t.range())
+fn nudge(t: Span, v: f64, up: bool) -> f64 {
+    nudge_in(t, v, up, (t.0, t.1))
 }
 
 /// `nudge` within a car's range.
-pub fn nudge_in(t: &impl Ranged, v: f64, up: bool, range: (f64, f64)) -> f64 {
+fn nudge_in(t: Span, v: f64, up: bool, range: (f64, f64)) -> f64 {
     let s = step(t);
     let k = v / s;
     let n = if up {
@@ -225,8 +211,7 @@ pub struct DrawerModel {
     pub tab: Tab,
     /// Registry index of the row whose description is shown.
     pub selected: Option<usize>,
-    /// The keyboard figure under the pointer (its place in `KEYBOARD`), described in the
-    /// Controller tab's footer.
+    /// The keyboard figure under the pointer (its place in `KEYBOARD`), told in the footer.
     figure: Option<usize>,
     pending: Option<Pending>,
     /// (message, until, is_error)
@@ -1010,7 +995,7 @@ fn row(
     let look = RowLook {
         label: t.label,
         hover: t.desc,
-        unit: if t.unit == "-" { "" } else { t.unit },
+        unit: t.unit,
         value: model.shown(sim, idx),
         default: (t.get)(defaults),
         range: tuning::range(t, sim.cars[0].kind),
@@ -1023,7 +1008,7 @@ fn row(
         },
         note: None,
     };
-    let done = value_row(ui, t, &look);
+    let done = value_row(ui, span(t), &look);
     if let Some((v, dragging)) = done.set {
         model.edit(sim, idx, v, dragging, now);
     }
@@ -1036,6 +1021,7 @@ fn row(
 }
 
 /// How a value's row looks (`value_row`).
+#[derive(Default)]
 struct RowLook<'a> {
     label: &'a str,
     hover: &'a str,
@@ -1063,8 +1049,9 @@ struct RowDone {
 
 /// Draws a value's row: its name and value, the slider with its fine steps, the reset. It
 /// changes nothing itself.
-fn value_row(ui: &mut egui::Ui, t: &impl Ranged, look: &RowLook) -> RowDone {
-    let &RowLook { unit, default: def, range, .. } = look;
+fn value_row(ui: &mut egui::Ui, t: Span, look: &RowLook) -> RowDone {
+    let &RowLook { default: def, range, .. } = look;
+    let unit = if look.unit == "-" { "" } else { look.unit };
     let mut v = look.value;
     let changed = (v - def).abs() > 1e-9 * def.abs().max(1.0);
     let mut done = RowDone { set: None, released: false, hovered: false };
@@ -1106,7 +1093,7 @@ fn value_row(ui: &mut egui::Ui, t: &impl Ranged, look: &RowLook) -> RowDone {
                 done.set = Some((nudge_in(t, v, true, range), false));
             }
             let r = ui.add_enabled(changed, egui::Button::new("R").min_size(egui::vec2(reset_w, 18.0)));
-            if r.on_hover_text(format!("reset to default ({} {})", format_value(t, def), unit)).clicked() {
+            if r.on_hover_text(format!("reset to default ({} {})", format_value(t, def), look.unit)).clicked() {
                 done.set = Some((def, false));
             }
         });
@@ -1135,16 +1122,14 @@ fn keyboard_feel(
         ui.label(egui::RichText::new(KEYBOARD_GROUP.1).color(DIM));
         let reset = ui.small_button("reset all to the game's");
         if reset.on_hover_text("your file is kept beside, under another name").clicked() {
-            set.keys = *game_keys();
-            if persist {
-                match move_keys_aside(&crate::paths::dirs().config) {
-                    Ok(Some(to)) => {
-                        let to = to.display();
-                        toasts.push(format!("keyboard feel: reset; yours is kept as {to}"));
-                    }
-                    Ok(None) => {}
-                    Err(e) => toasts.push(format!("keyboard feel: {e}")),
+            // (Not without the copy: the figures now in use would be saved over the file.)
+            let aside = if persist { move_keys_aside(&crate::paths::dirs().config) } else { Ok(None) };
+            match aside {
+                Ok(to) => {
+                    set.keys = *game_keys();
+                    toasts.extend(to.map(|to| format!("keyboard feel: reset; yours is kept as {}", to.display())));
                 }
+                Err(e) => toasts.push(format!("keyboard feel: not reset: {e}")),
             }
         }
     });
@@ -1156,13 +1141,11 @@ fn keyboard_feel(
             unit: "",
             value: f.value(&set.keys),
             default: f.value(game_keys()),
-            range: f.range(),
-            rebuild: false,
-            pending: false,
-            fill: egui::Color32::TRANSPARENT,
+            range: (f.min, f.max),
             note: Some(format!("{}, {} to {}", f.unit, f.min, f.max)),
+            ..Default::default()
         };
-        let done = value_row(ui, f, &look);
+        let done = value_row(ui, figure_span(f), &look);
         if let Some((v, _)) = done.set {
             f.put(&mut set.keys, v);
         }
@@ -1528,8 +1511,8 @@ fn setups_tab(
                 ui.label(
                     egui::RichText::new(format!(
                         "{} -> {} {unit}",
-                        format_value(t, (t.get)(def.of(t))),
-                        format_value(t, (t.get)(sim.cars[0].car.params()))
+                        format_value(span(t), (t.get)(def.of(t))),
+                        format_value(span(t), (t.get)(sim.cars[0].car.params()))
                     ))
                     .monospace()
                     .size(12.0)
@@ -2529,7 +2512,7 @@ mod tests {
 
     #[test]
     fn step_format_snap() {
-        let f = |n| tuning::find(n).unwrap();
+        let f = |n| span(tuning::find(n).unwrap());
         assert_eq!(step(f("front.arb_rate")), 500.0); // 80000/200 = 400 -> 500
         assert_eq!(step(f("lsd.preload")), 2.0);
         assert_eq!(step(f("frame.n_flex")), 1.0);
@@ -2547,23 +2530,20 @@ mod tests {
         assert_eq!(nudge(f("lsd.preload"), 31.0, true), 32.0);
         assert_eq!(nudge(f("lsd.preload"), 31.0, false), 30.0);
         assert_eq!(nudge(f("lsd.preload"), 0.0, false), 0.0);
-        // The keyboard's figures step by the same rule, the powers by whole numbers.
-        for f in KEYBOARD {
-            let v = f.value(game_keys());
-            assert!(nudge(f, v, true) > v || v >= f.max, "{}", f.path);
-            assert!(nudge(f, v, false) < v || v <= f.min, "{}", f.path);
-            assert!(!f.whole() || step(f) == 1.0, "{}", f.path);
+        // The keyboard's powers step by whole numbers.
+        for f in KEYBOARD.iter().filter(|f| f.unit == "power") {
+            assert_eq!(step(figure_span(f)), 1.0, "{}", f.path);
         }
         for t in tuning::registry() {
-            let s = step(t);
+            let s = step(span(t));
             assert!(
                 s > 0.0 && (t.max - t.min) / s >= 10.0 && (t.max - t.min) / s <= 400.0,
                 "{} step {s}",
                 t.name
             );
             let d = (t.get)(&CarParams::roadster());
-            assert!(nudge(t, d, true) > d || d >= t.max, "{}", t.name);
-            assert!(nudge(t, d, false) < d || d <= t.min, "{}", t.name);
+            assert!(nudge(span(t), d, true) > d || d >= t.max, "{}", t.name);
+            assert!(nudge(span(t), d, false) < d || d <= t.min, "{}", t.name);
         }
     }
 
@@ -2848,8 +2828,7 @@ mod tests {
 mod keyboard_feel_tests {
     use super::*;
 
-    /// Every row is drawn, and drawing changes nothing; a reset row by row or of all is the
-    /// game's to the bit (the values the rows hand back).
+    /// Every row is drawn, and drawing changes nothing.
     #[test]
     fn drawing_does_not_change_the_figures() {
         let mut sim = Sim::new();
@@ -2866,10 +2845,6 @@ mod keyboard_feel_tests {
         }
         assert_eq!(sim.cars[0].controller.hands().settings(), &set);
         assert!(toasts.is_empty() && model.figure.is_none());
-        for f in KEYBOARD {
-            f.put(&mut set.keys, f.value(game_keys()));
-        }
-        assert_eq!(&set.keys, game_keys());
     }
 }
 

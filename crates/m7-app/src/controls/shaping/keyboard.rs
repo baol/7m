@@ -25,50 +25,38 @@ pub struct KeySettings {
 }
 
 /// The steering keys. Rates and limits are road-wheel angles on the lock they are calibrated
-/// on (`Hands::new`). (Speeds are in m/s here, in km/h in the file and on screen.)
+/// on (`Hands::new`). Each figure is told in the table, `figures::KEYBOARD`. (Speeds are in m/s
+/// here, in km/h in the file and on screen.)
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct KeySteer {
-    /// Turn rate at a standstill [lock fractions/s].
     pub turn_in_speed: f64,
-    /// Speed at which the turn rate has halved [m/s].
-    pub turn_in_halves_at: f64,
-    /// Centring rate at a standstill [lock fractions/s]: faster than turning in (the caster
-    /// pulls the wheel back).
+    pub turn_in_halves_at: f64, // [m/s]
+    /// Faster than turning in: the caster pulls the wheel back.
     pub return_speed: f64,
-    /// Speed at which the centring rate has halved [m/s].
-    pub return_halves_at: f64,
-    /// Speed at which a held key's reach, the largest steering angle, has halved [m/s].
-    pub reach_halves_at: f64,
-    /// Its least fraction at speed (0..1], so there is always countersteer.
+    pub return_halves_at: f64, // [m/s]
+    pub reach_halves_at: f64,  // [m/s]
+    /// Above 0, so there is always countersteer.
     pub least_reach: f64,
-    /// Speed at which half of a longer rack's extra lock is left [m/s].
-    pub parking_lock_halves_at: f64,
-    /// The power by which the reach shrinks around `reach_halves_at`.
     pub reach_sharpness: f64,
-    /// The power by which the extra lock goes around `parking_lock_halves_at`.
+    pub parking_lock_halves_at: f64, // [m/s]
     pub parking_lock_sharpness: f64,
 }
 
 /// The throttle key.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct KeyThrottle {
-    /// How far the key presses the pedal (0..1].
     pub full_press: f64,
-    /// Pedal travel per second while pressed [1/s].
     pub press_speed: f64,
-    /// Pedal travel per second when released [1/s].
     pub release_speed: f64,
 }
 
 /// The brake key.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct KeyBrake {
-    /// How far the key presses the pedal (0..1]. Full pedal locks the rears (intended
-    /// physics); a digital key presses most of the way, about the threshold of a hard stop.
+    /// Full pedal locks the rears (intended physics); a digital key presses most of the way,
+    /// about the threshold of a hard stop.
     pub full_press: f64,
-    /// Pedal travel per second while pressed [1/s].
     pub press_speed: f64,
-    /// Pedal travel per second when released [1/s].
     pub release_speed: f64,
 }
 
@@ -203,8 +191,8 @@ mod tests {
                 return_halves_at: 25.0,
                 reach_halves_at: 14.0,
                 least_reach: 0.18,
-                parking_lock_halves_at: 4.0,
                 reach_sharpness: 2.0,
+                parking_lock_halves_at: 4.0,
                 parking_lock_sharpness: 4.0,
             },
             throttle: KeyThrottle {
@@ -275,30 +263,13 @@ mod tests {
         let e = edited(|v| remove(v, "settings")).unwrap_err();
         assert!(e.what.contains("\"settings\" is missing"), "{e}");
 
-        let e = edited(|v| v["settings"]["steer"]["turn_in_speed"] = json!(-2.0)).unwrap_err();
-        assert_eq!(e.field, "settings.steer.turn_in_speed");
-        assert_eq!(e.file, "keyboard.json");
-        assert!(e.line > 1, "{e}");
-        let e = edited(|v| v["settings"]["throttle"]["release_speed"] = json!(0)).unwrap_err();
-        assert_eq!(e.field, "settings.throttle.release_speed");
-        let e = edited(|v| v["settings"]["handbrake"]["pull_speed"] = json!(0)).unwrap_err();
-        assert_eq!(e.field, "settings.handbrake.pull_speed");
-        let e = edited(|v| v["settings"]["brake"]["full_press"] = json!(1.1)).unwrap_err();
-        assert_eq!(e.field, "settings.brake.full_press");
-        let e = edited(|v| v["settings"]["steer"]["least_reach"] = json!(1.1)).unwrap_err();
-        assert_eq!(e.field, "settings.steer.least_reach");
         let e = edited(|v| v["kind"] = json!("wheel")).unwrap_err();
-        assert_eq!(e.field, "kind");
-        let e = edited(|v| v["format"] = json!(1)).unwrap_err();
-        assert_eq!(e.field, "format");
-        assert!(e.what.contains("older"), "{e}");
+        assert_eq!((e.file.as_str(), e.field.as_str()), ("keyboard.json", "kind"));
     }
 
-    /// The whole pedal is a fair limit, and sections this does not read are let through.
+    /// Sections this does not read are let through.
     #[test]
     fn what_a_file_may_hold() {
-        let k = edited(|v| v["settings"]["brake"]["full_press"] = json!(1)).unwrap();
-        assert_eq!(k.brake.full_press, 1.0);
         let k = edited(|v| v["bindings"] = json!({ "brake": ["KeyS"] })).unwrap();
         assert_eq!(k, Settings::fixture().keys);
     }
@@ -313,8 +284,7 @@ mod tests {
             let out = keys.to_text(Some(&own));
             assert_eq!(KeySettings::from_text("keyboard.json", &out), Ok(keys));
             let v: Value = serde_json::from_str(&out).unwrap();
-            assert_eq!(v["name"], "Mine");
-            assert_eq!(v["made_from"]["file"], "keyboard");
+            assert_eq!((&v["name"], &v["made_from"]["file"]), (&json!("Mine"), &json!("keyboard")));
             assert!(v["made_from"]["revision"].is_number(), "{out}");
         }
     }

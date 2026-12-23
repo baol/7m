@@ -16,6 +16,7 @@ use crate::cars::CarKind;
 use crate::control_web::{self, Access, FirstLine};
 use crate::controls::figures;
 use crate::controls::settings::game_keys;
+use crate::data_file::sig;
 use crate::drivelog::CHANNELS;
 use crate::sim::Sim;
 use crate::tuning::{self, Tunable};
@@ -63,15 +64,6 @@ pub struct Ctx<'a> {
 fn r(x: f64, digits: i32) -> f64 {
     let k = 10f64.powi(digits);
     (x * k).round() / k
-}
-
-/// Round to 6 significant digits (hides float noise in reported values).
-pub fn sig(x: f64) -> f64 {
-    if x == 0.0 || !x.is_finite() {
-        return x;
-    }
-    let d = 5 - x.abs().log10().floor() as i32;
-    r(x, d)
 }
 
 /// Short human form for toasts.

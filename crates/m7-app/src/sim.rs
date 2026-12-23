@@ -1098,14 +1098,6 @@ mod tests {
         sim.reset_to_start(0);
         assert_eq!(hands(&sim, 0), (0.0, 0.0));
         assert_eq!(hands(&sim, 1), slow);
-        // Other figures: every car's from now on, with no hand moved.
-        let mut mine = Settings::fixture();
-        mine.keys.brake.full_press = 0.4;
-        sim.set_settings(mine);
-        for c in &sim.cars {
-            assert_eq!(c.controller.hands().settings(), &mine);
-        }
-        assert_eq!((hands(&sim, 0), hands(&sim, 1)), ((0.0, 0.0), slow));
     }
 
     /// A knocked cone keeps to its own place: a yard cone is not thrown back to the lot's

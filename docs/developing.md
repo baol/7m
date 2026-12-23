@@ -705,9 +705,8 @@ Four files built into the game hold every figure of the input shaping, one to a 
 The keyboard's figures are one table, `figures::KEYBOARD` in `controls/figures.rs`: each
 one's place in the file, label, unit, range, description and field. The file's reader and
 writer, the drawer's **Keyboard feel**, the control channel's `keyboard.<place>` and a test of
-the manual's table go by it. A new one is a field of `KeySettings`, a row of the table, a line
-in the game's file and the frozen one, and a row in the manual. Speeds are in km/h in the file
-and m/s in the struct. The other kinds are read by hand, figure by figure.
+the manual's table go by it. A new one is a field of `KeySettings`, a row of the table and of
+the manual's, and a line in the game's file and the frozen one. Speeds are km/h in the file.
 
 The structs, in `crates/m7-app/src/controls/shaping/`, say each figure's unit; the manual says
 what each does ("The keyboard's feel", "The controller's feel", "The wheel's handbrake",

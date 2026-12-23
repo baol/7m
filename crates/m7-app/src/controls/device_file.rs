@@ -32,15 +32,11 @@ impl<'a> DeviceFile<'a> {
         };
         let r = &d.reader;
         let (format, now) = (r.num(d.value("format")?, &path("format"))?, format_of(kind));
-        if format < now {
-            let what = format!(
-                "is {format}, an older game's form; {now} has other names and units: start again \
-                 from a copy of the game's {kind}.json"
-            );
-            return Err(r.at("format", what));
-        }
         if format != now {
-            return Err(r.at("format", format!("should be {now}, is {format}")));
+            let older = (format < now)
+                .then_some(", an older game's form: names and units differ, start from the game's")
+                .unwrap_or_default();
+            return Err(r.at("format", format!("should be {now}, is {format}{older}")));
         }
         r.positive(d.value("revision")?, &path("revision"))?;
         let is = r.str(&d.root, &[], "kind")?;

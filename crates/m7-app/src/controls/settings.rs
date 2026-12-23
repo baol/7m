@@ -51,8 +51,7 @@ pub fn settings() -> Settings {
     PLAYER.get().copied().unwrap_or_else(Settings::built_in)
 }
 
-/// The game's keyboard figures: what the drawer and the control channel show beside a changed
-/// one and go back to. (Nothing drives on them by this.)
+/// The game's keyboard figures, for the drawer and the control channel to show and go back to.
 pub fn game_keys() -> &'static KeySettings {
     KeySettings::built_in()
 }
@@ -104,13 +103,16 @@ impl Settings {
     /// the game's of its kind; and a line for each that is refused or completed.
     fn with_player(config: &Path) -> (Settings, Vec<String>) {
         let mut s = Settings::built_in();
-        let completed = complete_keys(&paths::keyboard_file(config));
+        let file = paths::keyboard_file(config);
+        let completed = complete_keys(&file);
         let results = [
-            put(
-                &mut s.keys,
-                &paths::keyboard_file(config),
-                KeySettings::from_text,
-            ),
+            match &completed {
+                Some((keys, _)) => {
+                    s.keys = *keys;
+                    Ok(())
+                }
+                None => put(&mut s.keys, &file, KeySettings::from_text),
+            },
             put(
                 &mut s.controller,
                 &paths::controller_file(config),
@@ -131,24 +133,25 @@ impl Settings {
             .into_iter()
             .filter_map(Result::err)
             .map(|e| format!("{e} (the game's own figures are used in its place)"));
-        (s, completed.into_iter().chain(refused).collect())
+        (s, completed.map(|c| c.1).into_iter().chain(refused).collect())
     }
 }
 
-/// The player's keyboard `file` written back whole if all it lacks is figures newer than it;
-/// what was done.
-fn complete_keys(file: &Path) -> Option<String> {
+/// The player's keyboard `file` completed and written back, if all it lacks is figures newer
+/// than it: its settings, which hold even where it cannot be written, and what was done.
+fn complete_keys(file: &Path) -> Option<(KeySettings, String)> {
     let name = file.display().to_string();
     let text = crate::store::read_to_string(file).ok()?;
     if KeySettings::from_text(&name, &text).is_ok() {
         return None;
     }
     let (whole, added) = KeySettings::completed(&text)?;
-    KeySettings::from_text(&name, &whole).ok()?;
-    Some(match crate::store::write(file, &whole) {
-        Ok(()) => format!("{name}: added from the game's file: {}", added.join(", ")),
-        Err(e) => format!("cannot write {name}: {e}"),
-    })
+    let keys = KeySettings::from_text(&name, &whole).ok()?;
+    let mut said = format!("{name}: added from the game's file: {}", added.join(", "));
+    if let Err(e) = crate::store::write(file, &whole) {
+        said = format!("{said} (for this run: the file cannot be written: {e})");
+    }
+    Some((keys, said))
 }
 
 /// Saves `keys` as the player's keyboard file under `config`, whole. A file that is refused is
@@ -168,10 +171,9 @@ pub fn save_keys(config: &Path, keys: &KeySettings) -> Result<(), String> {
     } else if keys == KeySettings::built_in() {
         return Ok(());
     }
-    if let Some(dir) = file.parent() {
-        crate::store::create_dir_all(dir)
-            .map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
-    }
+    let dir = file.parent().unwrap_or(config);
+    crate::store::create_dir_all(dir)
+        .map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
     crate::store::write(&file, &keys.to_text(own.as_deref()))
         .map_err(|e| format!("cannot write {name}: {e}"))
 }
@@ -294,8 +296,16 @@ mod tests {
         std::fs::write(&file, &old).unwrap();
         let mut mine = Settings::built_in();
         mine.keys.steer.return_speed = 2.0;
+        // Where it cannot be written, the run has the figures all the same.
+        let free = std::fs::metadata(&file).unwrap().permissions();
+        let mut locked = free.clone();
+        locked.set_readonly(true);
+        std::fs::set_permissions(&file, locked).unwrap();
         let (read, said) = Settings::with_player(&dir);
-        assert_eq!(read, mine);
+        assert_eq!((read, said.len()), (mine, 1), "{said:?}");
+        std::fs::set_permissions(&file, free).unwrap();
+        std::fs::write(&file, &old).unwrap();
+        let (_, said) = Settings::with_player(&dir);
         assert_eq!(said.len(), 1, "{said:?}");
         assert!(said[0].ends_with(": throttle.full_press"), "{said:?}");
         assert_eq!(Settings::with_player(&dir), (mine, Vec::new()));
@@ -304,7 +314,7 @@ mod tests {
         std::fs::write(&file, &older).unwrap();
         let (read, said) = Settings::with_player(&dir);
         assert_eq!((read, said.len()), (Settings::built_in(), 1));
-        assert!(said[0].contains("format"), "{said:?}");
+        assert!(said[0].contains("format: ") && said[0].contains("older"), "{said:?}");
         assert_eq!(std::fs::read_to_string(&file).unwrap(), older);
         let _ = std::fs::remove_dir_all(&dir);
     }

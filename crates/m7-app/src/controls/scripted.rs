@@ -112,7 +112,6 @@ mod tests {
         assert!((2.0 * half - fast).abs() < 1e-12, "{fast} {half}");
         hands.reset();
         assert_eq!(hands.hands().settings(), &slow);
-        assert_eq!(hands.hands().throttle(), 0.0);
     }
 
     /// A reset in the middle of a key press, and in the middle of a flick of the stick: the

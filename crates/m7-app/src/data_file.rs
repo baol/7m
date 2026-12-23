@@ -46,6 +46,16 @@ pub fn parse(file: &str, text: &str) -> Result<Value, FileError> {
     })
 }
 
+/// Round to 6 significant digits (hides float noise in values written or reported).
+pub fn sig(x: f64) -> f64 {
+    if x == 0.0 || !x.is_finite() {
+        return x;
+    }
+    let d = 5 - x.abs().log10().floor() as i32;
+    let k = 10f64.powi(d);
+    (x * k).round() / k
+}
+
 /// A field's path from how it is written (`legs[0].osm_ways`).
 pub fn path(s: &str) -> Vec<Seg> {
     let mut out = Vec::new();

@@ -45,7 +45,7 @@ title for the tabs and its words for the help card.
 - **Kind.** *axis* −1..1, *value* 0..1, *held*, *press*, *choice* (one of a list:
   a car, a scene, a replay speed). A value bound to a button
   reads the device's setting for it while held: full, or what the file gives (the
-  keyboard's `brake.limit`, 0.7 as today).
+  keyboard's `brake.full_press`, 0.7 as today).
 - **Scope.** *player*: acts on that player's car and view. *shared*: one for the game,
   taken from any player's device. *card*: answers what is open, from the devices of the
   player it is for.

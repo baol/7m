@@ -2513,7 +2513,7 @@ fn road_setup_knife_edge() {
         };
         for y in steps {
             ps.push(with(&road, &[(k.as_str(), y)]));
-            names.push(format!("{k}={}", crate::control::sig(y)));
+            names.push(format!("{k}={}", crate::data_file::sig(y)));
         }
     }
     let ms = evaluate_all(&env, &ps, false);
@@ -2676,7 +2676,7 @@ fn describe(p: &CarParams) -> String {
     KNOBS
         .iter()
         .filter(|(n, ..)| (get(p, n) - get(&def, n)).abs() > 1e-9)
-        .map(|(n, ..)| format!("{n}={}", crate::control::sig(get(p, n))))
+        .map(|(n, ..)| format!("{n}={}", crate::data_file::sig(get(p, n))))
         .collect::<Vec<_>>()
         .join(" ")
 }

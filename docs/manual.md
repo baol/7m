@@ -1391,38 +1391,37 @@ each, none twice; an entry `"car_control"` in the file wins).
 
 How the keys move the controls is a set of figures you can change while you drive: the
 Controller tab (F2) ends with **Keyboard feel**, a slider for each, its unit and range under
-it. A change is in the keys at once, for every car. A changed figure is yellow with the game's
-value beside it; **R** puts one back, **reset all to the game's** all of them. The pointer on a
-row shows what it does. The [tuning page](#tuning-from-a-phone-or-tablet) has them too.
+it. A change acts at once, for every car. A changed figure is yellow with the game's value
+beside it; **R** puts one back, **reset all to the game's** all of them. The [tuning
+page](#tuning-from-a-phone-or-tablet) has them too.
 
 Your figures are saved half a second after the last change, all of them, in `keyboard.json` in
 the folder `controls` beside `controls.json` (see [Where your files
 live](#where-your-files-live)). The reset of all moves that file aside, to
 `keyboard.json.before-reset-` and the date. You can edit it too: it is read when the game
-starts. If it lacks a figure, as one from an older game may, that figure is taken from the
-game's and written into it. If a figure is out of range, or the file is of the first form
-(`"format": 1`, with other names), the game says so with the line in the terminal it was
-started from and drives on its own figures; the next save keeps a copy of it first.
+starts. A figure it lacks is taken from the game's and written into it. If a figure is out of
+range, or the file is of the first form (`"format": 1`, with other names), the terminal says
+so with the line and the game's figures drive; the next save keeps a copy of it first.
 
 | Figure | Game's | Unit | What it does |
 | --- | --- | --- | --- |
 | `steer.turn_in_speed` | 2.2 | full locks per second | how fast the wheel turns while a steering key is held, standing still |
-| `steer.turn_in_halves_at` | 36 | km/h | the speed at which it turns in half as fast |
+| `steer.turn_in_halves_at` | 36 | km/h | the speed at which the wheel turns in half as fast |
 | `steer.return_speed` | 3.5 | full locks per second | how fast the wheel comes back when the key is let go, standing still; it never comes back slower than it turns in |
-| `steer.return_halves_at` | 90 | km/h | the speed at which it comes back half as fast |
-| `steer.reach_halves_at` | 50.4 | km/h | the speed at which the reach of a held key, how far it steers, is half of what it is when parking |
-| `steer.least_reach` | 0.18 | share of full lock | a held key always reaches at least this far, however fast |
+| `steer.return_halves_at` | 90 | km/h | the speed at which the wheel comes back half as fast |
+| `steer.reach_halves_at` | 50.4 | km/h | the speed at which the reach of a held steering key, how far it steers, is half of what it is when parking |
+| `steer.least_reach` | 0.18 | share of full lock | a held steering key always reaches at least this far, however fast |
+| `steer.reach_sharpness` | 2 | power | how sharply the reach of a held steering key shrinks around the speed at which it halves; meant as a whole number, a fraction works |
 | `steer.parking_lock_halves_at` | 14.4 | km/h | a car with more lock than the reference: the speed at which half of its extra lock is left |
-| `steer.reach_sharpness` | 2 | power | how sharply the reach of a held key shrinks around the speed at which it halves |
-| `steer.parking_lock_sharpness` | 4 | power | how sharply that extra lock goes away around the speed at which it halves |
+| `steer.parking_lock_sharpness` | 4 | power | how sharply the extra lock of a car with more than the reference goes away around the speed at which it halves; meant as a whole number, a fraction works |
 | `throttle.press_speed` | 5 | pedal travels per second | how fast the throttle goes down while its key is held; 5 is a fifth of a second for all of it |
-| `throttle.release_speed` | 8 | pedal travels per second | how fast it comes up when the key is let go |
+| `throttle.release_speed` | 8 | pedal travels per second | how fast the throttle comes up when its key is let go |
 | `throttle.full_press` | 1 | share of pedal | how far a held throttle key presses |
 | `brake.full_press` | 0.7 | share of pedal | how far a held brake key presses; 1 is all the way, which locks wheels |
 | `brake.press_speed` | 5 | pedal travels per second | how fast the brake goes down while its key is held |
-| `brake.release_speed` | 10 | pedal travels per second | how fast it comes up when the key is let go |
+| `brake.release_speed` | 10 | pedal travels per second | how fast the brake comes up when its key is let go |
 | `handbrake.pull_speed` | 10 | lever travels per second | how fast the handbrake comes on |
-| `handbrake.release_speed` | 10 | lever travels per second | how fast it lets go |
+| `handbrake.release_speed` | 10 | lever travels per second | how fast the handbrake lets go |
 
 The file has no keys in it: those stay in `controls.json`. The runs that only take
 pictures or measure use the game's figures, and the self-test a fixed set of its own.
