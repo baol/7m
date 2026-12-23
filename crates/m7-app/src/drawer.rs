@@ -2402,7 +2402,7 @@ mod tests {
                 "{} step {s}",
                 t.name
             );
-            let d = (t.get)(&CarParams::roadster());
+            let d = (t.get)(&CarParams::scheggia());
             assert!(nudge(t, d, true) > d || d >= t.max, "{}", t.name);
             assert!(nudge(t, d, false) < d || d <= t.min, "{}", t.name);
         }
@@ -2551,7 +2551,7 @@ mod tests {
         );
         // On the roadster (no pressures of its own): a radial rate flashes no pressure row.
         let flashed = flashed_after(
-            CarKind::Roadster,
+            CarKind::Scheggia,
             ("tyre.front.radial_stiffness", 150_000.0),
         );
         assert!(
@@ -2577,7 +2577,7 @@ mod tests {
         m.update(&mut sim, 0.0, false);
         let (gen, (p, _)) = (sim.cars[0].car_gen, sim.layout.spawn);
         sim.teleport(0, [p[0] + 30.0, p[1]], 0.0);
-        m.choose_car(&mut sim, CarKind::Roadster, false, 1.0);
+        m.choose_car(&mut sim, CarKind::Scheggia, false, 1.0);
         assert_eq!(sim.cars[0].car_gen, gen, "the same car is left alone");
         assert!(sim.cars[0].car.chassis_pose().translation.x - p[0] > 20.0);
         m.choose_car(&mut sim, CarKind::CityCar, false, 2.0);

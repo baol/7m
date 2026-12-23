@@ -689,7 +689,7 @@ mod tests {
         let without = layout(
             IPAD,
             IPAD_LANDSCAPE_INSETS,
-            has_own_control(CarKind::Roadster),
+            has_own_control(CarKind::Scheggia),
         );
         let r = with.roof.unwrap();
         assert_eq!(with.hit(r.center()), Some(Control::Button(Button::Roof)));

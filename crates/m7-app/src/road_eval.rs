@@ -1663,7 +1663,7 @@ fn stick_law_damped() {
 #[ignore]
 fn stick_probe() {
     let Some(env) = Env::load() else { return };
-    let def = CarParams::roadster();
+    let def = CarParams::scheggia();
     let drift =
         crate::control::setup_from_json("drift", crate::control::builtin_setup("drift").unwrap())
             .unwrap()
@@ -1856,7 +1856,7 @@ pub fn wobble_all(env: &Env, ps: &[CarParams]) -> Vec<Wobble> {
 #[ignore]
 fn wobble_probe() {
     let Some(env) = Env::load() else { return };
-    let def = CarParams::roadster();
+    let def = CarParams::scheggia();
     let spec = std::env::var("PROBE").unwrap_or_default();
     let mut ps = vec![def.clone(), road_setup()];
     let mut names = vec!["default".to_string(), "road".to_string()];
@@ -2304,7 +2304,7 @@ pub fn table(names: &[&str], ms: &[Metrics]) -> String {
 fn road_eval_report() {
     let Some(env) = Env::load() else { return };
     let t0 = std::time::Instant::now();
-    let ps = [CarParams::roadster(), road_setup()];
+    let ps = [CarParams::scheggia(), road_setup()];
     let full = std::env::var("FULL").is_ok();
     let ms = evaluate_all(&env, &ps, full);
     println!("{}", table(&["default", "road"], &ms));
@@ -2483,7 +2483,7 @@ pub fn road_checks(d: &Metrics, r: &Metrics, wd: &Wobble, wr: &Wobble) -> Vec<St
 #[test]
 fn road_setup_beats_default_on_the_road() {
     let Some(env) = Env::load() else { return };
-    let ps = [CarParams::roadster(), road_setup()];
+    let ps = [CarParams::scheggia(), road_setup()];
     let ms = evaluate_all(&env, &ps, false);
     let ws = wobble_all(&env, &ps);
     println!("{}", table(&["default", "road"], &ms));
@@ -2501,7 +2501,7 @@ fn road_setup_knife_edge() {
     let road = road_setup();
     let doc: serde_json::Value =
         serde_json::from_str(crate::control::builtin_setup("road").unwrap()).unwrap();
-    let mut ps = vec![CarParams::roadster(), road.clone()];
+    let mut ps = vec![CarParams::scheggia(), road.clone()];
     let mut names = vec!["default".to_string(), "road".to_string()];
     for (k, v) in doc["values"].as_object().unwrap() {
         let x = v.as_f64().unwrap();
@@ -2658,7 +2658,7 @@ pub fn cost(m: &Metrics, b: &Metrics, p: &CarParams) -> (f64, String) {
     add(lb(m) / lb(b), "abuse");
     add(0.5 * m.verge.r / b.verge.r, "verge");
     // Few, small changes.
-    let def = CarParams::roadster();
+    let def = CarParams::scheggia();
     let mut reg = 0.0;
     for (n, ..) in KNOBS {
         let t = crate::tuning::find(n).unwrap();
@@ -2671,7 +2671,7 @@ pub fn cost(m: &Metrics, b: &Metrics, p: &CarParams) -> (f64, String) {
 }
 
 fn describe(p: &CarParams) -> String {
-    let def = CarParams::roadster();
+    let def = CarParams::scheggia();
     KNOBS
         .iter()
         .filter(|(n, ..)| (get(p, n) - get(&def, n)).abs() > 1e-9)
@@ -2687,7 +2687,7 @@ fn describe(p: &CarParams) -> String {
 #[ignore]
 fn road_setup_search() {
     let Some(env) = Env::load() else { return };
-    let def = CarParams::roadster();
+    let def = CarParams::scheggia();
     let base = evaluate_all(&env, std::slice::from_ref(&def), false).remove(0);
     let log = |line: &str| {
         println!("{line}");
@@ -2820,7 +2820,7 @@ fn road_setup_search() {
 #[ignore]
 fn road_setup_probe() {
     let Some(env) = Env::load() else { return };
-    let def = CarParams::roadster();
+    let def = CarParams::scheggia();
     let spec = std::env::var("PROBE").unwrap_or_default();
     let mut ps = vec![def.clone()];
     let mut names = vec!["default".to_string()];
@@ -2855,7 +2855,7 @@ fn road_setup_probe() {
 fn road_eval_debug() {
     let Some(env) = Env::load() else { return };
     let mut sim = env.sim();
-    let p = CarParams::roadster();
+    let p = CarParams::scheggia();
     for i in 0..=10 {
         let pedal = 0.5 + 0.05 * i as f64;
         let r = brake_run(&env, &mut sim, &p, pedal, false);
@@ -3393,7 +3393,7 @@ fn stick_pendulum_report() {
     let mut fail = Vec::new();
     for (n, p) in [
         ("road", road_setup()),
-        ("default", CarParams::roadster()),
+        ("default", CarParams::scheggia()),
         ("drift", drift),
     ] {
         if !only.is_empty() && only != n {

@@ -17,7 +17,7 @@ use m7_scene::Surface;
 /// `tusa-cefalu`), on a road scene the road's number
 /// (`m7_scene::format::RoadPiece::number`; its place in the scene's list in recordings of 0.7 and before), station along it [m] and offset from its
 /// centre line [m, positive right] (empty on the lot), the largest static contact
-/// force since the previous row [N] and the car (`roadster`, `camoscio`, `piera`, `peperina`, `saloon`, `bus`).
+/// force since the previous row [N] and the car (`scheggia`, `camoscio`, `piera`, `peperina`, `saloon`, `bus`).
 pub const HEADER: &str = "x,y,z,scene,road,station,offset,contact_n,car";
 
 /// The appended fields for one row (same order as [`HEADER`]).
@@ -498,13 +498,13 @@ mod tests {
         let r = &rec.rows[1];
         assert!(r.road.is_none() && r.s.is_nan() && r.d.is_nan());
         assert_eq!((r.long_g, r.contact_n), (-3.0, Some(51234.0)));
-        let lot = fields([1.0, 0.0, 2.0], SceneId::Lot, None, 0.0, CarKind::Roadster);
+        let lot = fields([1.0, 0.0, 2.0], SceneId::Lot, None, 0.0, CarKind::Scheggia);
         assert_eq!(lot, "1.000,0.000,2.000,lot,,,,0,scheggia");
         // Without a car column (recorded before there was a choice): the roadster.
         let no_car = text.replace(",contact_n,car", ",contact_n");
-        assert_eq!(parse(&no_car).unwrap().car, CarKind::Roadster);
+        assert_eq!(parse(&no_car).unwrap().car, CarKind::Scheggia);
         // The off-road check looks half the recorded car's track either side.
-        assert!((half_track(CarKind::Roadster) - 0.67).abs() < 0.03);
+        assert!((half_track(CarKind::Scheggia) - 0.67).abs() < 0.03);
         assert!((half_track(CarKind::Hatchback4x4) - 0.628).abs() < 0.01);
 
         // An older recording: no position, no scene; a clear error, and replay still reads
@@ -576,7 +576,7 @@ mod tests {
         );
         assert!(impacts(&Recording {
             scene: Some(SceneId::TusaCefalu),
-            car: CarKind::Roadster,
+            car: CarKind::Scheggia,
             rows,
             contact: true
         })
@@ -609,7 +609,7 @@ mod tests {
         rows[244].lat_g = 3.5;
         let rec = Recording {
             scene: Some(SceneId::TusaCefalu),
-            car: CarKind::Roadster,
+            car: CarKind::Scheggia,
             rows: rows.clone(),
             contact: true,
         };

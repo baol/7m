@@ -1109,7 +1109,7 @@ fn step_cost_against_the_other_cars() {
         assert_eq!(car.fault(), None);
         t0.elapsed().as_secs_f64() / n as f64 * 1e6
     };
-    let road = run(Car::new(CarParams::roadster()));
+    let road = run(Car::new(CarParams::scheggia()));
     let hatch = run(Car::new(CarParams::hatchback_4x4()));
     let city = run(car());
     let mut p = CarParams::city_car();

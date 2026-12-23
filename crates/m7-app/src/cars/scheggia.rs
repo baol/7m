@@ -1,4 +1,4 @@
-//! The roadster: the open-wheel roadster (`m7_physics::cars`, `CarParams::roadster`), the
+//! The roadster: the open-wheel roadster (`m7_physics::cars`, `CarParams::scheggia`), the
 //! first car, drawn by its own model (`car_view`). Its setups are the setups folder
 //! itself and its files are written as before there was a second car.
 
@@ -7,10 +7,10 @@ use m7_physics::engine::EngineParams;
 use m7_physics::CarParams;
 
 pub static DEF: CarDef = CarDef {
-    kind: CarKind::Roadster,
+    kind: CarKind::Scheggia,
     key: "scheggia",
     label: "la Scheggia",
-    params: CarParams::roadster,
+    params: CarParams::scheggia,
     engines: &[("2.0", "2.0 l / 180 bhp"), ("1.6", "1.6 l / 135 bhp")],
     engine: |code| match code {
         "2.0" => Some(EngineParams::i4_2000()),
@@ -19,7 +19,7 @@ pub static DEF: CarDef = CarDef {
     },
     engine_hint: "\"2.0\" (2.0 l / 180 bhp) or \"1.6\" (1.6 l / 135 bhp)",
     tyre_sets: None,
-    shape: |_| &crate::contact::ROADSTER_SHAPE,
+    shape: |_| &crate::contact::SCHEGGIA_SHAPE,
     // Driver's eyes in the right-hand seat, inside the helmet.
     camera: || CarCamera {
         chase_back: 6.0,
@@ -44,7 +44,7 @@ pub static DEF: CarDef = CarDef {
     autodrive_full_lock: Some(|p| (24.7 * p.steering.rack_travel / 0.050).to_radians()),
     setups_subdir: None,
     builtin_setups: crate::control::BUILTIN_SETUPS,
-    body: crate::car_view::Body::Own(crate::car_view::spawn_roadster),
+    body: crate::car_view::Body::Own(crate::car_view::spawn_scheggia),
     paint: None,
     drawn_tyre: None,
     traction_axle: Axle::Rear,
@@ -63,7 +63,7 @@ pub static DEF: CarDef = CarDef {
 pub fn keys_base_lock_deg() -> f64 {
     static LOCK: std::sync::OnceLock<f64> = std::sync::OnceLock::new();
     *LOCK.get_or_init(|| {
-        m7_physics::Car::new(CarParams::roadster())
+        m7_physics::Car::new(CarParams::scheggia())
             .info()
             .full_lock_deg
             .abs()

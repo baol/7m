@@ -523,7 +523,7 @@ fn sound_lab() {
     );
     for (car, kind) in [
         ("camoscio", CarKind::Hatchback4x4),
-        ("scheggia", CarKind::Roadster),
+        ("scheggia", CarKind::Scheggia),
     ] {
         for (name, ground, feel) in surfaces() {
             for kmh in [10.0, 30.0, 60.0] {
@@ -902,7 +902,7 @@ fn tagged_clips() {
     };
     for (car, kind) in [
         ("4x4", CarKind::Hatchback4x4),
-        ("scheggia", CarKind::Roadster),
+        ("scheggia", CarKind::Scheggia),
     ] {
         for (name, g) in &grounds {
             let mut moves = vec![

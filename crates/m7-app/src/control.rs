@@ -355,7 +355,7 @@ pub const BUILTIN_SETUPS: &[(&str, &str)] = &[
 
 #[cfg(test)]
 pub fn builtin_setup(name: &str) -> Option<&'static str> {
-    builtin_setup_for(CarKind::Roadster, name)
+    builtin_setup_for(CarKind::Scheggia, name)
 }
 
 /// The built-in setups of a car (`cars::CarDef::builtin_setups`: the roadster's
@@ -400,7 +400,7 @@ fn setup_text(dir: &Path, kind: CarKind, name: &str) -> Result<(String, &'static
 /// A roadster setup document as full parameters (default setup plus its changes), checked.
 #[cfg(test)]
 pub fn setup_from_json(name: &str, text: &str) -> Result<(CarParams, Value), String> {
-    setup_from_json_for(CarKind::Roadster, name, text)
+    setup_from_json_for(CarKind::Scheggia, name, text)
 }
 
 /// A setup document of car `kind` as full parameters (that car's default setup plus the
@@ -1261,13 +1261,13 @@ mod tests {
                 t.max
             );
             assert!(
-                differs(t, &p, &CarParams::roadster()),
+                differs(t, &p, &CarParams::scheggia()),
                 "{k} equals the default"
             );
         }
         // The default keeps its own values for everything `road` changes (the lot's
         // handling and selftest numbers are pinned by their own tests).
-        let def = CarParams::roadster();
+        let def = CarParams::scheggia();
         for (k, x) in [
             ("front.spring_rate", 21000.0),
             ("front.rebound_damping", 3800.0),
@@ -1353,7 +1353,7 @@ mod tests {
                     t.max
                 );
                 assert!(
-                    differs(t, &p, &CarParams::roadster()),
+                    differs(t, &p, &CarParams::scheggia()),
                     "{name}: {k} equals the default"
                 );
             }
@@ -1362,7 +1362,7 @@ mod tests {
             assert_eq!(v["ok"], true, "{name}: {v}");
             assert_eq!(v["source"], "built-in");
         }
-        let def = CarParams::roadster();
+        let def = CarParams::scheggia();
         for (k, x) in [
             ("steering.rack_travel", 50.0),
             ("front.caster_adjust_deg", 0.0),
@@ -1446,7 +1446,7 @@ mod tests {
         );
         assert_eq!(crate::cars::cup_options_now(&s).engine, "1.6f");
         // Away and back: the car comes back as it was left.
-        s.set_car(0, CarKind::Roadster);
+        s.set_car(0, CarKind::Scheggia);
         s.set_car(0, CarKind::CupHatchback);
         assert_eq!(
             tuning::tyres_of(cup, s.cars[0].car.params()).map(|t| t.key()),
@@ -1509,7 +1509,7 @@ mod tests {
         );
         assert_eq!(s.cars[0].car.params().tyre_rear.muy, grip);
         // Not on another car; its setup is not the roadster's.
-        s.set_car(0, CarKind::Roadster);
+        s.set_car(0, CarKind::Scheggia);
         assert_eq!(call(&mut s, &dir, json!({"cmd": "set_tyres", "tyres": "cross-ply"}))["ok"], false);
         let v = call(&mut s, &dir, json!({"cmd": "set", "changes": {"tyre.front.pressure": 1.5}}));
         assert_eq!(v["ok"], false, "{v}");
@@ -1549,7 +1549,7 @@ mod tests {
         assert_eq!(value_of(&mut s, &dir, "front.coil_spring_rate"), 60e3);
         assert_eq!(value_of(&mut s, &dir, "rear.coil_spring_rate"), 30e3);
         // Not another car's.
-        s.set_car(0, CarKind::Roadster);
+        s.set_car(0, CarKind::Scheggia);
         assert_eq!(call(&mut s, &dir, json!({"cmd": "load_setup", "name": "stiff"}))["ok"], false);
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -1611,7 +1611,7 @@ mod tests {
         assert_eq!(v["setup_changed_from_default"], json!(["front.arb_rate"]));
         assert!(road_setup_hint(&s).is_none());
         // Back on the roadster: its setups as they were.
-        s.set_car(0, CarKind::Roadster);
+        s.set_car(0, CarKind::Scheggia);
         let v = call(&mut s, &dir, json!({"cmd": "list_setups"}));
         assert_eq!(v["setups"], json!(["drift", "mine", "road"]));
         assert_eq!(call(&mut s, &dir, json!({"cmd": "load_setup", "name": "firm"}))["ok"], false);

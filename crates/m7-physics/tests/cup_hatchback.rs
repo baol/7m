@@ -1422,11 +1422,11 @@ fn step_cost_against_the_other_cars() {
         assert_eq!(car.fault(), None);
         t0.elapsed().as_secs_f64() / n as f64 * 1e6
     };
-    let roadster = run(Car::new(CarParams::roadster()));
+    let scheggia = run(Car::new(CarParams::scheggia()));
     let hatch = run(Car::new(CarParams::hatchback_4x4()));
     let city = run(Car::new(CarParams::city_car()));
     let this = run(cup());
-    println!("step cost: la Scheggia {roadster:.1} µs, il Camoscio {hatch:.1} µs, la Piera {city:.1} µs, la Peperina {this:.1} µs; 1 kHz real time needs < 1000 µs");
+    println!("step cost: la Scheggia {scheggia:.1} µs, il Camoscio {hatch:.1} µs, la Piera {city:.1} µs, la Peperina {this:.1} µs; 1 kHz real time needs < 1000 µs");
     assert!(std::env::var_os("M7_PERF_ASSERT").is_none() || this < 200.0);
 }
 

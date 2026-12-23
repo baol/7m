@@ -169,7 +169,7 @@ tests first and follow them.
    follow `cars/city_car.rs` and `cars/cup_hatchback.rs`.
    - `cars/<name>.rs` builds its `CarDef`: names, parameters and engines, contact outline
      and underbody (the outline here, the underbody in its physics; la Scheggia's outline
-     is `contact.rs`'s `ROADSTER_SHAPE`, the contact model's default), cameras, the
+     is `contact.rs`'s `SCHEGGIA_SHAPE`, the contact model's default), cameras, the
      speedometer (the rev counter comes from the engine's own limits), the engine voice
      (pitched from the engine's cylinders and firing intervals), the steering-wheel turn,
      its setups folder `setups/<car>/`, its body (`VehicleKind`) and cabin, its tyre sets

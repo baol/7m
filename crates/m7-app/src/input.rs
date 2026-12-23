@@ -1012,7 +1012,7 @@ mod tests {
         let before = w.resource::<crate::SimRes>().0.cars[0].car.chassis_pose();
         press(&mut w, bevy::prelude::KeyCode::KeyO);
         let sim = &w.resource::<crate::SimRes>().0;
-        assert_eq!(sim.cars[0].kind, crate::cars::CarKind::Roadster.next());
+        assert_eq!(sim.cars[0].kind, crate::cars::CarKind::Scheggia.next());
         let after = sim.cars[0].car.chassis_pose();
         let d = after.translation.vector - before.translation.vector;
         assert!(
@@ -1032,7 +1032,7 @@ mod tests {
         let sim = &w.resource::<crate::SimRes>().0;
         assert_eq!(
             sim.cars[0].kind,
-            crate::cars::CarKind::Roadster.next().next()
+            crate::cars::CarKind::Scheggia.next().next()
         );
         assert!(!at_start(sim));
         press_cmd(&mut w, bevy::prelude::KeyCode::KeyR);
@@ -1050,7 +1050,7 @@ mod tests {
         }
         press_cmd(&mut w, bevy::prelude::KeyCode::KeyR);
         let sim = &w.resource::<crate::SimRes>().0;
-        assert_eq!(sim.cars[0].kind, crate::cars::CarKind::Roadster);
+        assert_eq!(sim.cars[0].kind, crate::cars::CarKind::Scheggia);
         assert_eq!(sim.scene, SceneId::Lot);
         assert!(!at_start(sim));
         assert!(!cones_back(sim));
@@ -1123,7 +1123,7 @@ mod tests {
         assert!(!at_start(sim));
         press_cmd(&mut w, bevy::prelude::KeyCode::KeyR);
         let sim = &w.resource::<crate::SimRes>().0;
-        assert_eq!(sim.cars[0].kind, crate::cars::CarKind::Roadster);
+        assert_eq!(sim.cars[0].kind, crate::cars::CarKind::Scheggia);
         assert!(at_start(sim));
         assert!(cones_back(sim));
         // One teleport: the start's, not also R's reset (which would count two).
@@ -1195,7 +1195,7 @@ mod tests {
         );
         press(&mut w, KeyCode::KeyX);
         assert_eq!(cars::city_sunroof_open(), was);
-        let mut w = world(sim_with(CarKind::Roadster));
+        let mut w = world(sim_with(CarKind::Scheggia));
         press(&mut w, KeyCode::KeyX);
         press(&mut w, KeyCode::KeyJ);
         assert_eq!(cars::city_sunroof_open(), was, "la Scheggia has no roof");
@@ -1257,7 +1257,7 @@ mod tests {
                 .engine
                 .id
         };
-        let mut w = world(sim_with(CarKind::Roadster));
+        let mut w = world(sim_with(CarKind::Scheggia));
         assert_eq!(id(&w), "2.0");
         press(&mut w, KeyCode::KeyL);
         assert_eq!(id(&w), "1.6");

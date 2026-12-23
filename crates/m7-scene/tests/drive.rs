@@ -46,7 +46,7 @@ fn heading(car: &Car) -> [f64; 2] {
 
 /// Road-wheel angle per unit `steer` (from a standstill calibration).
 fn steer_gain(t: Arc<dyn Terrain>, x: f64, z: f64, yaw: f64) -> f64 {
-    let mut car = Car::new(CarParams::roadster());
+    let mut car = Car::new(CarParams::scheggia());
     car.set_terrain(t);
     car.reset(Vector3::new(x, 0.05, z), yaw);
     for _ in 0..800 {
@@ -103,7 +103,7 @@ fn drive_from(t: &Arc<SceneTerrain>, ri: usize, s0: f64, s1: f64, kmh: f64, flyi
     let dyn_t: Arc<dyn Terrain> = t.clone();
     let gain = steer_gain(dyn_t.clone(), p0[0], p0[1], yaw0);
     assert!(gain.abs() > 0.01, "steering does not move the wheels: {gain}");
-    let mut car = Car::new(CarParams::roadster());
+    let mut car = Car::new(CarParams::scheggia());
     car.set_terrain(dyn_t);
     car.reset(Vector3::new(p0[0], 0.05, p0[1]), yaw0);
     if flying {
@@ -244,7 +244,7 @@ fn straight_at_130() {
 fn physics_throughput_road_vs_flat() {
     let Some(t) = terrain() else { return };
     let run = |terrain: Option<Arc<dyn Terrain>>, x: f64, z: f64, yaw: f64| {
-        let mut car = Car::new(CarParams::roadster());
+        let mut car = Car::new(CarParams::scheggia());
         if let Some(tt) = terrain {
             car.set_terrain(tt);
         }

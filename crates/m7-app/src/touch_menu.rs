@@ -1195,7 +1195,7 @@ mod tests {
     #[test]
     fn four_by_four_only_on_the_4x4() {
         assert!(menu_items(CarKind::Hatchback4x4, |_| true, false).contains(&MenuItem::FourByFour));
-        assert!(!menu_items(CarKind::Roadster, |_| true, false).contains(&MenuItem::FourByFour));
+        assert!(!menu_items(CarKind::Scheggia, |_| true, false).contains(&MenuItem::FourByFour));
     }
 
     #[test]
@@ -1271,7 +1271,7 @@ mod tests {
             let has = menu_items(k, |_| true, false).contains(&MenuItem::Engine);
             assert_eq!(has, k.engines().len() > 1, "{k:?}");
         }
-        assert!(menu_items(CarKind::Roadster, |_| true, false).contains(&MenuItem::Engine));
+        assert!(menu_items(CarKind::Scheggia, |_| true, false).contains(&MenuItem::Engine));
         assert!(!menu_items(CarKind::CityCar, |_| true, false).contains(&MenuItem::Engine));
     }
 
@@ -1334,7 +1334,7 @@ mod tests {
 
     #[test]
     fn unavailable_scenes_are_not_listed() {
-        let items = menu_items(CarKind::Roadster, |s| s == SceneId::Lot, false);
+        let items = menu_items(CarKind::Scheggia, |s| s == SceneId::Lot, false);
         let scenes: Vec<_> = items
             .iter()
             .filter(|i| matches!(i, MenuItem::Scene(_)))
@@ -1447,7 +1447,7 @@ mod tests {
         // Without its own control, no ROOF label.
         let no_roof = help_labels(
             &layout(IPAD, IPAD_LANDSCAPE_INSETS, false),
-            CarKind::Roadster,
+            CarKind::Scheggia,
         );
         assert_eq!(no_roof.len(), 11);
         let screen = Rect::new(0.0, 0.0, IPAD.x, IPAD.y);
@@ -1621,7 +1621,7 @@ mod tests {
             (t.x + 60.0).hypot(t.z - 12.0)
         };
         assert!(at(&sim) < 0.3, "{}", at(&sim));
-        for kind in [CarKind::CityCar, CarKind::CupHatchback, CarKind::Roadster] {
+        for kind in [CarKind::CityCar, CarKind::CupHatchback, CarKind::Scheggia] {
             sim.teleport(0, [10.0, -20.0], 0.0);
             activate(MenuItem::Car(kind), &mut sim, false, None).unwrap();
             assert_eq!(sim.cars[0].kind, kind);

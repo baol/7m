@@ -666,7 +666,7 @@ units' reaction reaches the flexing frame as a force at the pivot node without i
 ## Car description (`params`, `axle`, `driveline`, `cars`)
 
 A car is data: `CarParams`, built per car in `crates/m7-physics/src/cars/` (one module
-each; `CarParams::roadster()` is `cars::roadster::params()`). `Car::new` reads only the
+each; `CarParams::scheggia()` is `cars::scheggia::params()`). `Car::new` reads only the
 description, so a new car needs no change to the stepping code. The parts:
 
 - **Body** (`Body`): a `FrameDef` (nodes, members, panels, lumped masses: the engine's
@@ -3971,7 +3971,7 @@ reach of the side roads).
     (`no_platform_on_a_road_or_a_crossing`; the nearest crossing is 4.2 km away), so a
     platform needs neither the kerbs' cut at the asphalt nor the bed's at a crossing.
   - *Measured.* `a_platforms_top_is_felt`: 7 891 points within 0.01 mm of the top, 146
-    left out by the cut. `a_roadster_settles_on_a_platform`: on each platform, four wheels
+    left out by the cut. `a_scheggia_settles_on_a_platform`: on each platform, four wheels
     on its top within 1 cm. `no_platform_stands_on_a_structure`: under 7 104 points the
     model's level is its ground; the tallest face is 4.20 m (4.25 m) (at (10854.0, 1392.3), where
     the ground falls away within 3.5 m). In `drawn_against_felt_survey` the platforms'

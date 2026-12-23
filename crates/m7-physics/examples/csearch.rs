@@ -87,7 +87,7 @@ impl Rng {
 }
 
 fn eval(base: &str, x: &[f64]) -> (f64, String) {
-    let p = knobs::apply(&knobs::apply(&CarParams::roadster(), base), &spec(x));
+    let p = knobs::apply(&knobs::apply(&CarParams::scheggia(), base), &spec(x));
     let (g, b) = std::thread::scope(|s| {
         let hb = s.spawn(|| balance(&p, 2, 15.0));
         let g = grid(&p);

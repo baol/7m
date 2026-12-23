@@ -18,7 +18,7 @@ macro_rules! file {
 /// A driven car's file, `cars/<key>.glb`.
 pub fn car(kind: CarKind) -> &'static [u8] {
     match kind {
-        CarKind::Roadster => file!("cars/scheggia.glb"),
+        CarKind::Scheggia => file!("cars/scheggia.glb"),
         CarKind::Hatchback4x4 => file!("cars/camoscio.glb"),
         CarKind::CityCar => file!("cars/piera.glb"),
         CarKind::CupHatchback => file!("cars/peperina.glb"),

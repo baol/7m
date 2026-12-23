@@ -147,7 +147,7 @@ fn check(name: &str, r: &Run) {
 /// A sim on flat ground at y = 0 with these obstacles; the car in neutral.
 fn flat_sim(obstacles: Vec<Obstacle>) -> Sim {
     let mut sim = Sim::new();
-    let mut p = CarParams::roadster();
+    let mut p = CarParams::scheggia();
     p.start_gear = 0;
     sim.cars[0].car = Car::new(p);
     sim.layout = Layout {
@@ -280,7 +280,7 @@ fn owner_sim(kmh: f64) -> Option<Sim> {
         eprintln!("tusa-cefalu not baked: skipped ({e})");
         return None;
     }
-    let mut p = CarParams::roadster();
+    let mut p = CarParams::scheggia();
     p.start_gear = 4;
     sim.cars[0].car = Car::new(p);
     sim.cars[0].car.set_terrain(sim.terrain.clone());

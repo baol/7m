@@ -1,5 +1,5 @@
 //! The car description: [`CarParams`] collects every physical parameter of one car. The
-//! cars themselves are in [`crate::cars`] (`CarParams::roadster()`).
+//! cars themselves are in [`crate::cars`] (`CarParams::scheggia()`).
 //!
 //! Coordinates: chassis frame, X forward, Y up, Z right, origin on the ground plane at
 //! mid-wheelbase on the centreline at design ride height. Corner geometry is given for
@@ -216,8 +216,8 @@ pub struct CarParams {
 
 impl CarParams {
     /// The lightweight open-wheel roadster (2.0 l engine) with a 75 kg driver.
-    pub fn roadster() -> CarParams {
-        crate::cars::roadster::params()
+    pub fn scheggia() -> CarParams {
+        crate::cars::scheggia::params()
     }
 
     /// The small 1980s three-door hatchback with part-time four-wheel drive, with a 75 kg

@@ -1982,7 +1982,7 @@ mod tests {
 
             let (eye, look) = cockpit_seat(&cc, 1.0);
             let dir = look * Vec3::NEG_Z;
-            let side = if kind == crate::cars::CarKind::Roadster { -1.0 } else { 1.0 };
+            let side = if kind == crate::cars::CarKind::Scheggia { -1.0 } else { 1.0 };
             assert_eq!(cc.look_back_side(), side, "{kind:?}");
             assert_eq!(seat.z.signum(), -side, "{kind:?}: turns away from its door");
             let yaw = (side * dir.z).atan2(dir.x).to_degrees();

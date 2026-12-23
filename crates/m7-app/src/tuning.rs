@@ -899,7 +899,7 @@ mod tests {
     /// (tens of ms), a per-step change is a field swap (well under a millisecond).
     #[test]
     fn rebuild_flag_matches_physics() {
-        let mut car = m7_physics::Car::new(CarParams::roadster());
+        let mut car = m7_physics::Car::new(CarParams::scheggia());
         for t in registry() {
             let mut p = car.params().clone();
             let d = (t.get)(&p);
@@ -933,7 +933,7 @@ mod tests {
 
     #[test]
     fn defaults_within_range() {
-        let p = CarParams::roadster();
+        let p = CarParams::scheggia();
         for t in registry() {
             let v = (t.get)(&p);
             assert!(
@@ -958,7 +958,7 @@ mod tests {
         let names = |k: CarKind| -> Vec<&str> {
             for_car(k, &k.params()).map(|(_, t)| t.name).collect()
         };
-        assert_eq!(names(CarKind::Roadster).len(), registry().len(), "la Scheggia has them all");
+        assert_eq!(names(CarKind::Scheggia).len(), registry().len(), "la Scheggia has them all");
         let h = names(CarKind::Hatchback4x4);
         for n in ["lsd.preload", "lsd.ramp_drive", "lsd.ramp_coast", "front.caster_adjust_deg", "rear.spring_rate"] {
             assert!(!h.contains(&n), "{n} listed on il Camoscio");
@@ -1012,17 +1012,17 @@ mod tests {
                 "rear.beam_bar_mm"
             ]
         );
-        assert!(own(CarKind::Roadster).is_empty() && own(CarKind::Hatchback4x4).is_empty());
+        assert!(own(CarKind::Scheggia).is_empty() && own(CarKind::Hatchback4x4).is_empty());
         // (The cars added since pin their own in their own tests.)
         let later: usize = CarKind::ALL.iter().skip(4).map(|&k| own(k).len()).sum();
         assert_eq!(all().len(), registry().len() + 2 + 3 + later);
         // How many each car lists (the drawer's rows).
         let count = |k: CarKind| for_car(k, &k.params()).count();
         assert_eq!(
-            [CarKind::Roadster, CarKind::Hatchback4x4, CarKind::CityCar, CarKind::CupHatchback]
+            [CarKind::Scheggia, CarKind::Hatchback4x4, CarKind::CityCar, CarKind::CupHatchback]
                 .map(|k| (k, count(k))),
             [
-                (CarKind::Roadster, 109),
+                (CarKind::Scheggia, 109),
                 (CarKind::Hatchback4x4, 104),
                 (CarKind::CityCar, 101),
                 (CarKind::CupHatchback, 106)
@@ -1034,7 +1034,7 @@ mod tests {
         for n in extra {
             assert!(listed.contains(&n), "{n} missing on la Piera");
             let t = find_on(CarKind::CityCar, &city, n).unwrap();
-            for other in [CarKind::Roadster, CarKind::Hatchback4x4] {
+            for other in [CarKind::Scheggia, CarKind::Hatchback4x4] {
                 let p = other.params();
                 assert!(!for_car(other, &p).any(|(_, x)| std::ptr::eq(x, t)), "{n} listed on {other:?}");
                 // (And it cannot be reached there to be written.)
@@ -1055,7 +1055,7 @@ mod tests {
         assert!((get(&city, "tyre.rear.pressure") - cc::PRESSURE_REAR).abs() < 1e-12);
         let key = |p: &CarParams| tyres_of(CarKind::CityCar, p).map(|s| s.key());
         assert_eq!(key(&city), Some("radial"));
-        assert_eq!(tyres_of(CarKind::Roadster, &CarKind::Roadster.params()), None);
+        assert_eq!(tyres_of(CarKind::Scheggia, &CarKind::Scheggia.params()), None);
         assert_eq!(tyre_choices(CarKind::CityCar).len(), cc::TyreSet::ALL.len());
         for set in tyre_choices(CarKind::CityCar) {
             assert_eq!(tyres_by_key(CarKind::CityCar, set.key()), Some(set));
@@ -1119,7 +1119,7 @@ mod tests {
     fn set_get_round_trip() {
         for t in registry() {
             for frac in [0.0, 0.37, 1.0] {
-                let mut p = CarParams::roadster();
+                let mut p = CarParams::scheggia();
                 let mut x = t.min + frac * (t.max - t.min);
                 if is_integer(t) {
                     x = x.round();
@@ -1134,7 +1134,7 @@ mod tests {
                     got
                 );
                 // Other entries are untouched, except the coupled brake pair.
-                let d = CarParams::roadster();
+                let d = CarParams::scheggia();
                 for o in registry() {
                     if o.name == t.name
                         || (o.name.starts_with("brakes.")
@@ -1192,7 +1192,7 @@ mod tests {
             assert!(names.iter().any(|n| n.contains(part)), "nothing with {part}: {names:?}");
         }
         assert!(!names.contains(&"tyre.front.radial_stiffness"));
-        for k in [CarKind::Roadster, CarKind::Hatchback4x4, CarKind::CityCar] {
+        for k in [CarKind::Scheggia, CarKind::Hatchback4x4, CarKind::CityCar] {
             let p = k.params();
             let names: Vec<&str> = for_car(k, &p).map(|(_, t)| t.name).collect();
             assert!(!names.contains(&"rear.beam_bar_mm"), "{k:?}");

@@ -1411,7 +1411,7 @@ mod tests {
             whole(&parked(kind, 0), &parked_whole(kind, 0), kind.name());
         }
         for (kind, want) in [
-            (CarKind::Roadster, "hoop 40"),
+            (CarKind::Scheggia, "hoop 40"),
             (
                 CarKind::Hatchback4x4,
                 "mirror_l 14, mirror_r 14, wiper_l 2, wiper_r 2, wiper_rear 2, tailpipe 8",
@@ -1580,7 +1580,7 @@ mod tests {
             .lock()
             .unwrap_or_else(|e| e.into_inner());
         for (kind, paint, engine, tyres) in [
-            (CarKind::Roadster, None, "", None),
+            (CarKind::Scheggia, None, "", None),
             (CarKind::Hatchback4x4, None, "", None),
             (CarKind::CityCar, Some("red"), "", None),
             (CarKind::CupHatchback, Some("red"), "1.6c", Some("slick")),

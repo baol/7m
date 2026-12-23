@@ -3,7 +3,7 @@
 //! note, steering-wheel turns, the engines it can take, its setups, its options and how it
 //! is drawn.
 //!
-//! Each car is one descriptor (`CarDef`), built in the car's own file (`roadster`,
+//! Each car is one descriptor (`CarDef`), built in the car's own file (`scheggia`,
 //! `hatchback_4x4`, `city_car`, `cup_hatchback`, `saloon`, `bus`, with its part of the self-test in
 //! its own folder) and listed in `CarKind::def`'s table; the rest of the game asks the descriptor,
 //! never which car it is. `AGENTS.md` ("Adding a car") lists what a new car takes.
@@ -18,7 +18,7 @@ mod city_car;
 mod cup_hatchback;
 mod hatchback_4x4;
 pub mod options;
-mod roadster;
+mod scheggia;
 pub(crate) mod saloon;
 #[cfg(test)]
 mod test_views;
@@ -35,7 +35,7 @@ pub use city_car::{paint_by_name, sunroof_by_name};
 #[cfg(test)]
 pub use cup_hatchback::livery_by_name;
 // The full lock the input shaping is calibrated on, for every car.
-pub use roadster::keys_base_lock_deg;
+pub use scheggia::keys_base_lock_deg;
 #[cfg(test)]
 pub use saloon::cabin as saloon_cabin;
 #[cfg(test)]
@@ -49,7 +49,7 @@ pub use test_views::{
 pub enum CarKind {
     /// The open-wheel roadster (spaceframe, de Dion rear, rear drive).
     #[default]
-    Roadster,
+    Scheggia,
     /// The small 1980s hatchback with part-time four-wheel drive (unibody, struts in
     /// front, a leaf-sprung rigid axle behind, front drive with a lever for the rear).
     Hatchback4x4,
@@ -74,12 +74,12 @@ pub enum CarKind {
 
 /// The car of files written before there was a choice of car (a setup or a recording
 /// without a `car`; the setups folder itself): the first, the roadster.
-pub const ORIGINAL: CarKind = CarKind::Roadster;
+pub const ORIGINAL: CarKind = CarKind::Scheggia;
 
 /// The descriptors, in `CarKind::ALL`'s order (the car key and the drawer's Car row go
 /// round them in this order; the self-test runs them in it).
 static TABLE: [&CarDef; CarKind::ALL.len()] = [
-    &roadster::DEF,
+    &scheggia::DEF,
     &hatchback_4x4::DEF,
     &city_car::DEF,
     &cup_hatchback::DEF,
@@ -291,7 +291,7 @@ pub fn wheel_turn_from_rack(p: &CarParams) -> f64 {
 
 impl CarKind {
     pub const ALL: [CarKind; 6] = [
-        CarKind::Roadster,
+        CarKind::Scheggia,
         CarKind::Hatchback4x4,
         CarKind::CityCar,
         CarKind::CupHatchback,
@@ -557,18 +557,18 @@ mod tests {
         }
         assert_eq!(CarKind::parse("Camoscio"), Some(CarKind::Hatchback4x4));
         assert_eq!(CarKind::parse("tram"), None);
-        assert_eq!(CarKind::Roadster.next(), CarKind::Hatchback4x4);
+        assert_eq!(CarKind::Scheggia.next(), CarKind::Hatchback4x4);
         assert_eq!(CarKind::Hatchback4x4.next(), CarKind::CityCar);
         assert_eq!(CarKind::CityCar.next(), CarKind::CupHatchback);
         // (Round the table, the last back to the first.)
         for w in CarKind::ALL.windows(2) {
             assert_eq!(w[0].next(), w[1]);
         }
-        assert_eq!(CarKind::ALL[CarKind::ALL.len() - 1].next(), CarKind::Roadster);
+        assert_eq!(CarKind::ALL[CarKind::ALL.len() - 1].next(), CarKind::Scheggia);
         assert_eq!(CarKind::parse("piera"), Some(CarKind::CityCar));
         assert_eq!(CarKind::parse(" La Piera "), Some(CarKind::CityCar));
         assert_eq!(CarKind::parse("la_piera"), Some(CarKind::CityCar));
-        assert_eq!(CarKind::default(), CarKind::Roadster);
+        assert_eq!(CarKind::default(), CarKind::Scheggia);
     }
 
     /// Every car: each chosen, saved and read back, from the command line too; the city
@@ -627,7 +627,7 @@ mod tests {
         // The city car: one engine, no 4x4 lever, a gearbox without synchromesh.
         let c = CarKind::CityCar;
         assert!(c.crash_box() && !c.engine_swap() && !c.has_transfer());
-        assert!(!CarKind::Roadster.crash_box() && !CarKind::Hatchback4x4.crash_box());
+        assert!(!CarKind::Scheggia.crash_box() && !CarKind::Hatchback4x4.crash_box());
         assert!(c.engine("2.0").is_err() && c.engine("0.5").is_ok());
         assert!((c.wheel_turn_deg(&c.params()) / 360.0 - 2.5).abs() < 0.05);
         let mut s = crate::sim::Sim::new();
@@ -666,7 +666,7 @@ mod tests {
                 .unwrap()
                 .assist
         );
-        s.set_car(0, CarKind::Roadster);
+        s.set_car(0, CarKind::Scheggia);
         s.set_car(0, c);
         assert!(
             !s.cars[0]
@@ -726,14 +726,14 @@ mod tests {
         // `--car` wins for the run; a tool run never reads the saved file.
         let args = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
         assert_eq!(from_args(&args(&["7m", "--car", "camoscio"]), true), CarKind::Hatchback4x4);
-        assert_eq!(from_args(&args(&["7m", "--car", "scheggia"]), false), CarKind::Roadster);
-        assert_eq!(from_args(&args(&["7m"]), true), CarKind::Roadster);
+        assert_eq!(from_args(&args(&["7m", "--car", "scheggia"]), false), CarKind::Scheggia);
+        assert_eq!(from_args(&args(&["7m"]), true), CarKind::Scheggia);
     }
 
     /// The dials and gears come from each car's own engine and gearbox.
     #[test]
     fn hud_dials_per_car() {
-        let r = CarKind::Roadster.dials();
+        let r = CarKind::Scheggia.dials();
         assert_eq!((r.tacho_max, r.redline, r.speedo_max, r.gears), (8000.0, 7300.0, 240.0, 5));
         let h = CarKind::Hatchback4x4.dials();
         assert_eq!((h.tacho_max, h.redline, h.speedo_max, h.gears), (7000.0, 5700.0, 160.0, 5));
@@ -878,7 +878,7 @@ mod tests {
         // (Driving another car, `--paint` is not the bus's.)
         let a = args(&["7m", "--paint", "mint"]);
         assert_eq!(
-            options::from_args(&a, true, k, CarKind::Roadster),
+            options::from_args(&a, true, k, CarKind::Scheggia),
             options::defaults(k)
         );
         assert_eq!(k.paint(), options::stored(k, i));
@@ -924,7 +924,7 @@ mod tests {
         assert_eq!(options_from_args(&a, true), CityOptions::default(), "not la Piera's this run");
         // (Driving another car, `--paint` is the city car's, as it was.)
         let a = args(&["7m", "--paint", "ivory"]);
-        assert_eq!(options::from_args(&a, true, k, CarKind::Roadster), options::defaults(k));
+        assert_eq!(options::from_args(&a, true, k, CarKind::Scheggia), options::defaults(k));
         assert_eq!(PALETTE[options_from_args(&a, true).paint].0, "ivory");
         // An unknown colour: the default.
         let a = args(&["7m", "--car", "paciosa", "--paint", "tartan"]);
@@ -935,7 +935,7 @@ mod tests {
 
     /// The 4x4 lever: nothing on the roadster (no transfer), in and out on the hatchback.
     #[test]
-    fn lever_ignored_on_roadster() {
+    fn lever_ignored_on_scheggia() {
         let mut s = crate::sim::Sim::new();
         let before = format!("{:?}", s.cars[0].car.params());
         assert!(!s.cars[0].toggle_transfer());
@@ -949,7 +949,7 @@ mod tests {
         assert!(!s.cars[0].toggle_transfer());
         // A new car comes with its lever out.
         s.cars[0].toggle_transfer();
-        s.set_car(0, CarKind::Roadster);
+        s.set_car(0, CarKind::Scheggia);
         s.set_car(0, CarKind::Hatchback4x4);
         assert!(!s.cars[0].car.transfer_engaged());
     }
@@ -962,7 +962,7 @@ mod tests {
             assert!(has_own_control(k), "{k:?}");
         }
         for k in [
-            CarKind::Roadster,
+            CarKind::Scheggia,
             CarKind::CupHatchback,
             CarKind::Saloon,
             CarKind::Bus,
@@ -980,7 +980,7 @@ mod tests {
 
     #[test]
     fn engines_and_steering_per_car() {
-        assert!(CarKind::Roadster.engine_swap());
+        assert!(CarKind::Scheggia.engine_swap());
         assert!(!CarKind::Hatchback4x4.engine_swap());
         for k in CarKind::ALL {
             // The default engine is the first listed.
@@ -990,14 +990,14 @@ mod tests {
             }
         }
         assert!(CarKind::Hatchback4x4.engine("2.0").is_err());
-        assert!(CarKind::Roadster.engine("0.97").is_err());
+        assert!(CarKind::Scheggia.engine("0.97").is_err());
         let turns = |k: CarKind| k.wheel_turn_deg(&k.params()) / 360.0;
         assert_eq!(
-            turns(CarKind::Roadster),
+            turns(CarKind::Scheggia),
             crate::controls::shaping::WHEEL_TURN / 360.0
         );
         assert!((turns(CarKind::Hatchback4x4) - 3.5).abs() < 1e-9);
-        assert!(CarKind::Hatchback4x4.has_transfer() && !CarKind::Roadster.has_transfer());
+        assert!(CarKind::Hatchback4x4.has_transfer() && !CarKind::Scheggia.has_transfer());
     }
 
     /// The fourth car: the O key goes round all four and back; the cup hatchback's options
@@ -1007,11 +1007,11 @@ mod tests {
     /// come from its engine's limits; the options act only on it.
     #[test]
     fn every_car_and_the_cup_hatchbacks_options_round_trip() {
-        let mut k = CarKind::Roadster;
+        let mut k = CarKind::Scheggia;
         for _ in 0..CarKind::ALL.len() {
             k = k.next();
         }
-        assert_eq!(k, CarKind::Roadster);
+        assert_eq!(k, CarKind::Scheggia);
         assert_eq!(CarKind::parse("peperina"), Some(CarKind::CupHatchback));
         let d = CarKind::CupHatchback.dials();
         assert_eq!((d.tacho_max, d.redline, d.speedo_max, d.gears), (8000.0, 6900.0, 240.0, 5));
@@ -1053,7 +1053,7 @@ mod tests {
         options::put_held(CarKind::CupHatchback, &mut s.cars[0], &v);
         assert_eq!(
             s.cars[0].car.params().engine.id,
-            CarKind::Roadster.params().engine.id
+            CarKind::Scheggia.params().engine.id
         );
         s.set_car(0, CarKind::CupHatchback);
         assert_eq!(s.cars[0].car.params().engine.id, "1.6f");

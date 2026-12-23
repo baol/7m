@@ -1013,7 +1013,7 @@ pub fn drift_setup() -> CarParams {
 
 /// `name=value ...` changes on the default (the 2.0 engine kept).
 fn with(spec: &str) -> CarParams {
-    let mut p = CarParams::roadster();
+    let mut p = CarParams::scheggia();
     for kv in spec.split_whitespace() {
         let (k, v) = kv.split_once('=').expect("name=value");
         let t = crate::tuning::find(k).unwrap_or_else(|| panic!("unknown tunable {k}"));
@@ -1026,7 +1026,7 @@ fn with(spec: &str) -> CarParams {
 #[test]
 #[ignore]
 fn drift_eval_report() {
-    let mut ps = vec![CarParams::roadster()];
+    let mut ps = vec![CarParams::scheggia()];
     let mut names = vec!["default".to_string()];
     if crate::control::builtin_setup("drift").is_some() {
         ps.push(drift_setup());
@@ -1063,7 +1063,7 @@ fn drift_eval_report() {
 #[test]
 fn drift_setup_drifts() {
     let p = drift_setup();
-    let def = CarParams::roadster();
+    let def = CarParams::scheggia();
     let (g, v, r) = HOLD_CASES[0];
     let (pg, pv, pr) = POWER_CASES[1];
     let (fixed, driver, hb60, hb80, held, held_def, (pedals, width), rec) =

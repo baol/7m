@@ -502,7 +502,7 @@ fn slope(pts: &[(f64, f64)]) -> f64 {
 /// yaw rate (Y up) and a path curving to +Z, for both cars.
 #[test]
 fn steer_right_turns_right() {
-    for (name, p) in [("il Camoscio", CarParams::hatchback_4x4()), ("la Scheggia", CarParams::roadster())] {
+    for (name, p) in [("il Camoscio", CarParams::hatchback_4x4()), ("la Scheggia", CarParams::scheggia())] {
         let mut car = Car::new(p);
         car.set_motion(Vector3::new(8.0, 0.0, 0.0), Vector3::zeros());
         let z0 = car.cg_position().z;
@@ -1006,7 +1006,7 @@ fn mud_and_snow_tyres_differ_from_road_tyres_as_stated() {
 }
 
 #[test]
-fn step_cost_against_the_roadster() {
+fn step_cost_against_scheggia() {
     let run = |mut car: Car| {
         let c = Controls { throttle: 0.6, steer: 0.2, ..Default::default() };
         // (20 s timed, and checked for faults, when the cost is asserted; 2 s otherwise.)
@@ -1018,7 +1018,7 @@ fn step_cost_against_the_roadster() {
         assert_eq!(car.fault(), None);
         t0.elapsed().as_secs_f64() / n as f64 * 1e6
     };
-    let road = run(Car::new(CarParams::roadster()));
+    let road = run(Car::new(CarParams::scheggia()));
     let out = run(car());
     let mut c = car();
     c.set_transfer(true);

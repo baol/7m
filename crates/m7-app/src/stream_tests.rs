@@ -3190,7 +3190,7 @@ fn step_cost_on_drawn_triangles() {
         let run = |terrain: Arc<dyn Terrain>| {
             let mut best = (f64::INFINITY, 0.0, 0.0);
             for _ in 0..3 {
-                let mut car = Car::new(CarParams::roadster());
+                let mut car = Car::new(CarParams::scheggia());
                 car.set_terrain(terrain.clone());
                 car.reset(Vector3::new(p[0], 0.05, p[1]), yaw);
                 let (mut vy, mut sum, mut n) = (0.0, 0.0, 0usize);

@@ -1622,7 +1622,7 @@ mod recorder_tests {
                 scene::SceneId::TusaCefalu,
                 None,
                 0.0,
-                cars::CarKind::Roadster
+                cars::CarKind::Scheggia
             )
         );
         for line in [old, new.as_str()] {

@@ -3010,7 +3010,7 @@ mod tests {
         let cases: [(&str, CarParams, bool); 4] = [
             ("il Camoscio, lever out", CarParams::hatchback_4x4(), false),
             ("il Camoscio, lever in", CarParams::hatchback_4x4(), true),
-            ("la Scheggia", CarParams::roadster(), false),
+            ("la Scheggia", CarParams::scheggia(), false),
             // Transaxle on the body, engine behind the axle, crank along +X.
             ("la Piera", CarParams::city_car(), false),
         ];
@@ -3071,7 +3071,7 @@ mod tests {
     /// stop it was ~10 kJ per wheel.
     #[test]
     fn droop_stop_absorbs_a_hard_landing_before_the_linkage_limit() {
-        let car = Car::new(CarParams::roadster());
+        let car = Car::new(CarParams::scheggia());
         let m = &car.model;
         let x = [0.0; N_X];
         let mut cache = car.cache;

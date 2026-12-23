@@ -364,7 +364,7 @@ fn sunroof_eased(open: f32) -> f32 {
 }
 
 /// The roadster's screen: a light blue tint, fainter in the see-through body modes.
-pub(crate) const ROADSTER_GLASS: crate::vehicles::GlassTint = crate::vehicles::GlassTint {
+pub(crate) const SCHEGGIA_GLASS: crate::vehicles::GlassTint = crate::vehicles::GlassTint {
     solid: Color::srgba(0.6, 0.85, 1.0, 0.28),
     see_through: Color::srgba(0.6, 0.85, 1.0, 0.12),
 };
@@ -390,7 +390,7 @@ pub(crate) struct CarAssets {
     /// The car drawn (`SimCar::car_gen`).
     car_gen: u32,
     /// The roadster's link rods have their own sizes by index; other cars' are all alike.
-    roadster: bool,
+    scheggia: bool,
     /// How the glass material is tinted in each body mode (the model's own,
     /// `vehicles::GlassTint`; the roadster's screen has its own).
     glass: crate::vehicles::GlassTint,
@@ -670,7 +670,7 @@ pub(crate) fn body_builder(rear_wheel_centre: [Vec3; 2]) -> MeshBuilder {
 }
 
 /// The widths of the roadster's front and rear wheels as they are drawn [m].
-pub(crate) const ROADSTER_WHEELS: [f32; 2] = [0.19, 0.215];
+pub(crate) const SCHEGGIA_WHEELS: [f32; 2] = [0.19, 0.215];
 
 /// Wheel mesh in the wheel frame (X fwd, Y up, axle Z): faceted tyre, dark rim, four
 /// bright spokes so rotation is easy to read.
@@ -849,7 +849,7 @@ fn respawn_car(
 }
 
 /// The roadster's own model (`Body::Own`).
-pub fn spawn_roadster(
+pub fn spawn_scheggia(
     commands: &mut Commands,
     sim: &Sim,
     meshes: &mut Assets<Mesh>,
@@ -869,7 +869,7 @@ pub fn spawn_roadster(
         ..default()
     });
     let glass_mat = materials.add(StandardMaterial {
-        base_color: ROADSTER_GLASS.colour(BodyMode::Solid),
+        base_color: SCHEGGIA_GLASS.colour(BodyMode::Solid),
         alpha_mode: AlphaMode::Blend,
         perceptual_roughness: 0.1,
         double_sided: true,
@@ -920,8 +920,8 @@ pub fn spawn_roadster(
     let _ = root;
 
     // Wheels.
-    let front = meshes.add(wheel_mesh(ROADSTER_WHEELS[0]));
-    let rear_m = meshes.add(wheel_mesh(ROADSTER_WHEELS[1]));
+    let front = meshes.add(wheel_mesh(SCHEGGIA_WHEELS[0]));
+    let rear_m = meshes.add(wheel_mesh(SCHEGGIA_WHEELS[1]));
     for i in 0..4 {
         let m = if i < 2 { front.clone() } else { rear_m.clone() };
         commands.spawn((
@@ -951,12 +951,12 @@ pub fn spawn_roadster(
         ));
     }
 
-    spawn_roadster_links(commands, sim, meshes, materials, body_mat, glass_mat, Vec::new());
+    spawn_scheggia_links(commands, sim, meshes, materials, body_mat, glass_mat, Vec::new());
 }
 
 /// The roadster's suspension rods, and the drawn car's `CarAssets` with its body's and its
 /// glass' materials (`other_mats`: what else the body modes see through, from a file).
-pub(crate) fn spawn_roadster_links(
+pub(crate) fn spawn_scheggia_links(
     commands: &mut Commands,
     sim: &Sim,
     meshes: &mut Assets<Mesh>,
@@ -1023,8 +1023,8 @@ pub(crate) fn spawn_roadster_links(
         links: Vec::new(),
         applied_mode: None,
         car_gen: sim.cars[0].car_gen,
-        roadster: true,
-        glass: ROADSTER_GLASS,
+        scheggia: true,
+        glass: SCHEGGIA_GLASS,
         frame_built: None,
     });
 }
@@ -1261,7 +1261,7 @@ pub(crate) fn spawn_links(
         links,
         applied_mode: None,
         car_gen: sim.cars[0].car_gen,
-        roadster: false,
+        scheggia: false,
         glass: glass_tint,
         frame_built: None,
     });
@@ -1941,7 +1941,7 @@ fn update_car(
         };
         if let Some((a, b)) = ends {
             let r = match l.0 {
-                _ if !assets.roadster => 0.014,
+                _ if !assets.scheggia => 0.014,
                 14..=17 => 0.032,
                 4 | 9 => 0.010,
                 _ => 0.012,
@@ -2465,7 +2465,7 @@ mod tests {
         app.world_mut()
             .resource_mut::<SimRes>()
             .0
-            .set_car(0, CarKind::Roadster);
+            .set_car(0, CarKind::Scheggia);
         app.update();
         app.update();
         assert_eq!(count(&mut app), (4, 0, 2, 0, 0));
@@ -2514,7 +2514,7 @@ mod tests {
         let mut app = new();
         assert_eq!(state(&mut app), (0.0, true, closed_n, [1, 0, 2, 0]));
         // The key on the other cars: nothing.
-        assert!(!cars::toggle_sunroof(CarKind::Roadster) && !cars::toggle_sunroof(CarKind::Hatchback4x4));
+        assert!(!cars::toggle_sunroof(CarKind::Scheggia) && !cars::toggle_sunroof(CarKind::Hatchback4x4));
         assert!(!cars::city_sunroof_open());
         app.update();
         assert_eq!(state(&mut app), (0.0, true, closed_n, [1, 0, 2, 0]));

@@ -1344,7 +1344,7 @@ mod tests {
     /// (`contact::CAR_PIECES`), so a cone under it has not flown over the bumper.
     #[test]
     fn a_square_hit_does_not_lift_the_cone() {
-        for kind in [CarKind::Roadster, CarKind::CityCar] {
+        for kind in [CarKind::Scheggia, CarKind::CityCar] {
             let h = cone_hit(kind, 40.0);
             assert!(
                 h.h_peak < 0.2,
@@ -1643,7 +1643,7 @@ mod tests {
         );
         assert!(!near(chosen, spawn));
         // Driven away, then every car in turn: each starts at the chosen start.
-        for kind in CarKind::ALL.into_iter().skip(1).chain([CarKind::Roadster]) {
+        for kind in CarKind::ALL.into_iter().skip(1).chain([CarKind::Scheggia]) {
             sim.teleport(0, [10.0, -20.0], 0.0);
             sim.set_car(0, kind);
             assert_eq!(sim.cars[0].kind, kind);

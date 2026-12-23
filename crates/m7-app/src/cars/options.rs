@@ -795,7 +795,7 @@ mod tests {
         }
         // Each flag belongs to the car driven if it has it, else to the one car that has it.
         assert_eq!(
-            flag_owner("--tyres", CarKind::Roadster),
+            flag_owner("--tyres", CarKind::Scheggia),
             Some(CarKind::CupHatchback)
         );
         assert_eq!(
@@ -807,7 +807,7 @@ mod tests {
             Some(CarKind::CupHatchback)
         );
         // (spelt in two parts: `cli`'s test reads the sources for whole flag names)
-        assert_eq!(flag_owner(concat!("--", "wings"), CarKind::Roadster), None);
+        assert_eq!(flag_owner(concat!("--", "wings"), CarKind::Scheggia), None);
     }
 
     /// Each car's drawer rows as the drawer showed them before the options were described
@@ -830,7 +830,7 @@ mod tests {
         let cup_tyres = "fit this set to all four wheels at its usual pressures (saved for the next run, kept in a saved setup)";
         let cup_engine = "swap the engine (the engine key does the same; saved for the next run)";
         let want: Vec<(CarKind, Vec<(&str, bool, Vec<(String, Option<&'static str>)>)>)> = vec![
-            (CarKind::Roadster, vec![]),
+            (CarKind::Scheggia, vec![]),
             (CarKind::Hatchback4x4, vec![]),
             (
                 CarKind::CityCar,
@@ -984,7 +984,7 @@ mod tests {
         // in the game.)
         assert!(!s.cars[0].kept.changed(car));
         // The next choice of it comes with them too.
-        s.set_car(0, CarKind::Roadster);
+        s.set_car(0, CarKind::Scheggia);
         s.set_car(0, car);
         assert_eq!(
             crate::tuning::tyres_of(car, s.cars[0].car.params()).map(|t| t.key()),
@@ -997,8 +997,8 @@ mod tests {
     /// The engine key goes round the car's engines.
     #[test]
     fn engine_key_cycles_the_cars_engines() {
-        assert_eq!(next_engine(CarKind::Roadster, "2.0"), "1.6");
-        assert_eq!(next_engine(CarKind::Roadster, "1.6"), "2.0");
+        assert_eq!(next_engine(CarKind::Scheggia, "2.0"), "1.6");
+        assert_eq!(next_engine(CarKind::Scheggia, "1.6"), "2.0");
         assert_eq!(next_engine(CarKind::CupHatchback, "1.6c"), "1.6f");
         assert_eq!(next_engine(CarKind::CupHatchback, "1.6f"), "1.6c");
         // (An engine not among them: the first.)
@@ -1024,7 +1024,7 @@ mod tests {
         );
         choose(&mut s.cars[0], row(Role::Tyres), 1).unwrap();
         assert_eq!(now(city, &s.cars[0])[row(Role::Tyres)], 1);
-        s.set_car(0, CarKind::Roadster);
+        s.set_car(0, CarKind::Scheggia);
         assert_eq!(now(city, &s.cars[0])[row(Role::Tyres)], 0);
     }
 

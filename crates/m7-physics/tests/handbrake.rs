@@ -281,8 +281,8 @@ fn linkage_force_at_the_shoes() {
 /// The roadster: its set 900 Nm, not from hardware and not changed. Rear drive: in gear
 /// the engine holds the wheels up until the clutch lets go.
 #[test]
-fn roadster_handbrake_locks_the_rears_only() {
-    let p = CarParams::roadster();
+fn scheggia_handbrake_locks_the_rears_only() {
+    let p = CarParams::scheggia();
     assert_eq!(p.brakes.handbrake_max, 900.0);
     check(
         "la Scheggia",

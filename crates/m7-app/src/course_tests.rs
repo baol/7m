@@ -17,7 +17,7 @@ use crate::training::Look;
 use m7_physics::nalgebra::{Point3, Vector3};
 
 const CARS: [(&str, CarKind, bool); 7] = [
-    ("scheggia", CarKind::Roadster, false),
+    ("scheggia", CarKind::Scheggia, false),
     ("il Camoscio, lever out", CarKind::Hatchback4x4, false),
     ("il Camoscio, lever in", CarKind::Hatchback4x4, true),
     ("la Piera", CarKind::CityCar, false),
@@ -286,7 +286,7 @@ fn wet_pad_grip_against_its_source() {
         WET_BAND[0], WET_BAND[1]
     );
     for (name, kind) in [
-        ("scheggia", CarKind::Roadster),
+        ("scheggia", CarKind::Scheggia),
         ("la Piera", CarKind::CityCar),
     ] {
         let (dry, wet) = (braking(kind, false), braking(kind, true));
