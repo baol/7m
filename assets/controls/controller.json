@@ -1,61 +1,59 @@
 {
-  "format": 1,
+  "format": 2,
   "revision": 1,
   "kind": "controller",
   "name": "Controller",
   "settings": {
     "stick": {
-      "grip": 1.2,
-      "margin": 6,
-      "margin_speed": 28,
-      "margin_fast": 2.5,
-      "margin_fast_speed": 47,
-      "margin_top": 2,
-      "margin_top_speed": 55.5,
-      "slip": 9,
-      "follow": 12,
-      "follow_speed": 16.5,
-      "follow_fade": 2.5,
-      "follow_limit": 10,
-      "aid_from": 2,
-      "aid_over": 3,
-      "slide_speed": 2,
+      "full_stick_corner": 1.2,
+      "slip_allowance": 6,
+      "allowance_whole_to": 100.8,
+      "fast_allowance": 2.5,
+      "fast_allowance_at": 169.2,
+      "top_allowance": 2,
+      "top_allowance_from": 199.8,
+      "slide_front_slip": 9,
+      "follow_rate": 12,
+      "follow_slows_from": 59.4,
+      "follow_slows_sharpness": 2.5,
+      "fastest_turn": 10,
+      "aids_from": 7.2,
+      "aids_whole_over": 10.8,
+      "sliding_counts_from": 7.2,
       "hand_speed": 800
     },
     "slide": {
-      "from": 4,
-      "full": 8,
+      "begins_at": 4,
+      "whole_at": 8,
       "catch": 4,
-      "catch_from": 25,
-      "catch_full": 50
+      "catch_from": 90,
+      "catch_whole_at": 180
     },
     "flick": {
       "edge": 0.85,
-      "speed": 10,
-      "settle": 0.03,
-      "filter": 0.02,
-      "converged": 0.002,
-      "turn": 2.2,
-      "turn_half_speed": 10,
-      "centre": 3.5,
-      "centre_half_speed": 25,
-      "reach_half_speed": 14,
-      "reach_floor": 0.18,
-      "extra_lock_speed": 4
+      "starts_at": 10,
+      "ends_after": 0.03,
+      "smoothing": 0.02,
+      "ends_within": 0.002,
+      "turn_in_speed": 2.2,
+      "turn_in_halves_at": 36,
+      "return_speed": 3.5,
+      "return_halves_at": 90,
+      "reach_halves_at": 50.4,
+      "least_reach": 0.18,
+      "parking_lock_halves_at": 14.4
     },
-    "triggers": {
-      "throttle": {
-        "rise": 30,
-        "fall": 40
-      },
-      "brake": {
-        "rise": 20,
-        "fall": 20
-      }
+    "throttle": {
+      "press_speed": 30,
+      "release_speed": 40
+    },
+    "brake": {
+      "press_speed": 20,
+      "release_speed": 20
     },
     "handbrake": {
-      "rise": 10,
-      "fall": 10
+      "pull_speed": 10,
+      "release_speed": 10
     }
   }
 }

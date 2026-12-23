@@ -6,7 +6,7 @@ use super::rate::{towards, RiseFall};
 use super::RawInput;
 
 /// How the throttle and the brake follow the triggers.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Triggers {
     pub throttle: RiseFall,
     pub brake: RiseFall,

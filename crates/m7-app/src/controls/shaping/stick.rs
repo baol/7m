@@ -9,13 +9,9 @@ use super::curve::{unshape, PAD_CURVE};
 use super::pedals::Triggers;
 use super::rate::{hand_rate_for, key_rate, towards, RiseFall};
 use super::{Aids, RawInput};
-use crate::controls::device_file::DeviceFile;
-use crate::controls::CarSide;
+use crate::controls::{figures, CarSide};
 use crate::data_file::FileError;
 use std::sync::OnceLock;
-
-/// The game's own file, built in.
-const BUILT_IN: &str = include_str!("../../../../../assets/controls/controller.json");
 
 /// The roadster's wheelbase [m], for the tests and evaluations that drive the stick law
 /// without a sim (it gives the car's own, `CarSide::wheelbase_m`).
@@ -23,8 +19,10 @@ const BUILT_IN: &str = include_str!("../../../../../assets/controls/controller.j
 pub const STICK_WHEELBASE: f64 = 2.225;
 
 /// How a controller moves the controls. Where a figure's basis is not said with it, the
-/// game's own is assumed: carried unchanged from the shaping before this module.
-#[derive(Clone, Copy, Debug, PartialEq)]
+/// game's own is assumed: carried unchanged from the shaping before this module. (Speeds are in
+/// m/s here, in km/h in the file and on screen; the names there are the table's,
+/// `figures::CONTROLLER`.)
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct ControllerSettings {
     pub stick: StickLaw,
     pub slide: SlideLaw,
@@ -50,7 +48,7 @@ pub struct ControllerSettings {
 /// stick is just past the grip peak up to about 110 km/h and short of it above (still over
 /// 95 % of the grip to about 170 km/h). (Until 2026-12 the margin fell from 5 deg towards 1.5
 /// with speed, which kept full stick below the peak from 60 km/h up.)
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct StickLaw {
     /// The corner whose kinematic angle full stick asks for [g].
     pub grip: f64,
@@ -95,7 +93,7 @@ pub struct StickLaw {
 }
 
 /// The slide mode (caster countersteer) and the catch.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct SlideLaw {
     /// Rear slip angle at which the slide mode starts to fade in [deg].
     pub from: f64,
@@ -139,7 +137,7 @@ pub struct SlideLaw {
 ///
 /// The rates and the reach equal the keyboard's in the game's files today, on purpose
 /// figures of their own.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct FlickLaw {
     /// Stick travel that is the edge (0..1].
     pub edge: f64,
@@ -171,78 +169,16 @@ pub struct FlickLaw {
 }
 
 impl ControllerSettings {
-    /// The settings of a controller's file, `file` its name for the errors; whole, as every
-    /// device's (`DeviceFile`). The ends of a range are in order.
+    /// The settings of a controller's file, `file` its name for the errors, by the gamepad's
+    /// table (`figures::CONTROLLER`).
     pub fn from_text(file: &str, text: &str) -> Result<ControllerSettings, FileError> {
-        let f = DeviceFile::open(file, text, "controller")?;
-        let stick = |k: &str| f.figure("stick", k);
-        let flick = |k: &str| f.figure("flick", k);
-        let margin_speed = stick("margin_speed")?;
-        let margin_fast_speed =
-            f.above("stick", "margin_fast_speed", "margin_speed", margin_speed)?;
-        let margin_top_speed = f.above(
-            "stick",
-            "margin_top_speed",
-            "margin_fast_speed",
-            margin_fast_speed,
-        )?;
-        let from = f.figure("slide", "from")?;
-        let catch_from = f.figure("slide", "catch_from")?;
-        Ok(ControllerSettings {
-            stick: StickLaw {
-                grip: stick("grip")?,
-                margin: stick("margin")?,
-                margin_speed,
-                margin_fast: f.from_zero("stick", "margin_fast")?,
-                margin_fast_speed,
-                margin_top: f.from_zero("stick", "margin_top")?,
-                margin_top_speed,
-                slip: stick("slip")?,
-                follow: stick("follow")?,
-                follow_speed: stick("follow_speed")?,
-                follow_fade: f.from_zero("stick", "follow_fade")?,
-                follow_limit: stick("follow_limit")?,
-                aid_from: f.from_zero("stick", "aid_from")?,
-                aid_over: stick("aid_over")?,
-                slide_speed: f.from_zero("stick", "slide_speed")?,
-                hand_speed: stick("hand_speed")?,
-            },
-            slide: SlideLaw {
-                from,
-                full: f.above("slide", "full", "from", from)?,
-                catch: f.from_zero("slide", "catch")?,
-                catch_from,
-                catch_full: f.above("slide", "catch_full", "catch_from", catch_from)?,
-            },
-            flick: FlickLaw {
-                edge: f.share("flick", "edge")?,
-                speed: flick("speed")?,
-                settle: f.from_zero("flick", "settle")?,
-                filter: flick("filter")?,
-                converged: flick("converged")?,
-                turn: flick("turn")?,
-                turn_half_speed: flick("turn_half_speed")?,
-                centre: flick("centre")?,
-                centre_half_speed: flick("centre_half_speed")?,
-                reach_half_speed: flick("reach_half_speed")?,
-                reach_floor: f.share("flick", "reach_floor")?,
-                extra_lock_speed: flick("extra_lock_speed")?,
-            },
-            triggers: Triggers {
-                throttle: f.rise_fall("triggers.throttle")?,
-                brake: f.rise_fall("triggers.brake")?,
-            },
-            handbrake: f.rise_fall("handbrake")?,
-        })
+        figures::CONTROLLER.from_text(file, text)
     }
 
     /// The game's own settings.
     pub fn built_in() -> &'static ControllerSettings {
         static CONTROLLER: OnceLock<ControllerSettings> = OnceLock::new();
-        CONTROLLER.get_or_init(|| {
-            ControllerSettings::from_text("assets/controls/controller.json", BUILT_IN)
-                .unwrap_or_else(|e| panic!("{e}"))
-        })
+        CONTROLLER.get_or_init(|| figures::CONTROLLER.read_game())
     }
 }
 
@@ -568,20 +504,21 @@ mod tests {
             let text = device_file::edited(CONTROLLER_FIXTURE, edit);
             ControllerSettings::from_text("controller.json", &text).unwrap_err()
         };
-        let e = refused(|v| v["settings"]["triggers"]["brake"] = json!({ "rise": 20 }));
-        assert_eq!(e.field, "settings.triggers.brake");
-        assert!(e.what.contains("\"fall\" is missing"), "{e}");
-        let e = refused(|v| v["settings"]["stick"]["grip"] = json!(0));
-        assert_eq!(e.field, "settings.stick.grip");
+        let e = refused(|v| v["settings"]["brake"] = json!({ "press_speed": 20 }));
+        assert_eq!(e.field, "settings.brake");
+        assert!(e.what.contains("\"release_speed\" is missing"), "{e}");
+        let e = refused(|v| v["settings"]["stick"]["full_stick_corner"] = json!(0));
+        assert_eq!(e.field, "settings.stick.full_stick_corner");
         let e = refused(|v| v["settings"]["flick"]["edge"] = json!(1.1));
         assert_eq!(e.field, "settings.flick.edge");
         // The ends of a range in order: from one to the same would divide by nothing.
-        let e = refused(|v| v["settings"]["slide"]["full"] = json!(4));
-        assert_eq!(e.field, "settings.slide.full");
-        let e = refused(|v| v["settings"]["slide"]["catch_full"] = json!(20));
-        assert_eq!(e.field, "settings.slide.catch_full");
-        let e = refused(|v| v["settings"]["stick"]["margin_top_speed"] = json!(30));
-        assert_eq!(e.field, "settings.stick.margin_top_speed");
+        let e = refused(|v| v["settings"]["slide"]["whole_at"] = json!(4));
+        assert_eq!(e.field, "settings.slide.whole_at");
+        assert!(e.what.contains("should be above \"begins_at\", 4, is 4"), "{e}");
+        let e = refused(|v| v["settings"]["slide"]["catch_whole_at"] = json!(72));
+        assert_eq!(e.field, "settings.slide.catch_whole_at");
+        let e = refused(|v| v["settings"]["stick"]["top_allowance_from"] = json!(108));
+        assert_eq!(e.field, "settings.stick.top_allowance_from");
         assert_eq!(refused(|v| v["kind"] = json!("keyboard")).field, "kind");
     }
 

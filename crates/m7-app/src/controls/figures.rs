@@ -7,7 +7,7 @@
 
 use super::device_file::DeviceFile;
 use super::settings::Settings;
-use super::shaping::KeySettings;
+use super::shaping::{ControllerSettings, KeySettings};
 use crate::data_file::{digits, sig, FileError};
 use crate::paths;
 use serde_json::{json, Value};
@@ -58,6 +58,8 @@ macro_rules! figures {
 pub enum Shown {
     /// At the top of the Keyboard tab, unfolded.
     KeyboardTab,
+    /// At the end of the Controller tab, folded.
+    ControllerTab,
 }
 
 /// All there is to say of a kind whose settings are `S`.
@@ -87,7 +89,7 @@ pub struct Kind<S: 'static> {
 }
 
 /// Every kind, in the order the control channel lists them.
-pub static GROUPS: &[&dyn FigureGroup] = &[&KEYBOARD];
+pub static GROUPS: &[&dyn FigureGroup] = &[&KEYBOARD, &CONTROLLER];
 
 pub static KEYBOARD: Kind<KeySettings> = Kind {
     word: "keyboard",
@@ -108,6 +110,34 @@ pub static KEYBOARD: Kind<KeySettings> = Kind {
     of: |s| &s.keys,
     of_mut: |s| &mut s.keys,
     file: paths::keyboard_file,
+};
+
+pub static CONTROLLER: Kind<ControllerSettings> = Kind {
+    word: "controller",
+    key: "controller_feel",
+    title: "Gamepad feel",
+    shown: Shown::ControllerTab,
+    parts: &[
+        ("stick", "Stick steering"),
+        ("slide", "Slide"),
+        ("flick", "Flick steering"),
+        ("throttle", "Throttle"),
+        ("brake", "Brake"),
+        ("handbrake", "Handbrake"),
+    ],
+    table: CONTROLLER_TABLE,
+    order: &[
+        ("stick.allowance_whole_to", "stick.fast_allowance_at"),
+        ("stick.fast_allowance_at", "stick.top_allowance_from"),
+        ("slide.begins_at", "slide.whole_at"),
+        ("slide.catch_from", "slide.catch_whole_at"),
+    ],
+    game_file: "assets/controls/controller.json",
+    text: include_str!("../../../../assets/controls/controller.json"),
+    game: ControllerSettings::built_in,
+    of: |s| &s.controller,
+    of_mut: |s| &mut s.controller,
+    file: paths::controller_file,
 };
 
 /// The keyboard's figures.
@@ -155,6 +185,108 @@ const KEYBOARD_TABLE: &[Figure<KeySettings>] = figures! { KeySettings:
     "brake.release_speed" = brake.release_speed, "Brake release speed", "pedal travels per second",
         0.5, 20.0,
         "how fast the brake comes up when its key is let go";
+    "handbrake.pull_speed" = handbrake.rise, "Handbrake pull speed", "lever travels per second",
+        0.5, 20.0,
+        "how fast the handbrake comes on";
+    "handbrake.release_speed" = handbrake.fall, "Handbrake release speed",
+        "lever travels per second", 0.5, 20.0,
+        "how fast the handbrake lets go";
+};
+
+/// The gamepad's figures. (The flick's rates and reach carry the keyboard's names: the same
+/// law, on figures of their own.)
+const CONTROLLER_TABLE: &[Figure<ControllerSettings>] = figures! { ControllerSettings:
+    "stick.full_stick_corner" = stick.grip, "Full stick corner", "g", 0.3, 3.0,
+        "with aids on, full stick turns the wheels as far as a corner of this many g needs at the \
+         speed driven, and by the slip allowance more";
+    "stick.slip_allowance" = stick.margin, "Slip allowance", "degrees", 0.1, 20.0,
+        "how much further full stick turns the wheels than the corner needs, for the tyres' slip, \
+         before speed takes some of it away";
+    "stick.allowance_whole_to" = stick.margin_speed, "Allowance whole up to", "km/h", 10.0, 300.0,
+        "the speed up to which the slip allowance is whole; above it the allowance shrinks";
+    "stick.fast_allowance" = stick.margin_fast, "Allowance when fast", "degrees", 0.0, 20.0,
+        "what is left of the slip allowance when driving fast; less of it keeps the car steadier";
+    "stick.fast_allowance_at" = stick.margin_fast_speed, "Fast from", "km/h", 20.0, 400.0,
+        "the speed at which the slip allowance has come down to the one when fast";
+    "stick.top_allowance" = stick.margin_top, "Allowance at the top", "degrees", 0.0, 20.0,
+        "what is left of the slip allowance at the highest speeds";
+    "stick.top_allowance_from" = stick.margin_top_speed, "Top from", "km/h", 30.0, 500.0,
+        "the speed from which the slip allowance is the one at the top";
+    "stick.slide_front_slip" = stick.slip, "Front slip in a slide", "degrees", 1.0, 30.0,
+        "in a slide: how far full stick points the front tyres away from where they are going";
+    "stick.follow_rate" = stick.follow, "Wheels follow rate", "per second", 1.0, 60.0,
+        "how eagerly the wheels follow the stick: each second they would cover the distance left \
+         this many times";
+    "stick.follow_slows_from" = stick.follow_speed, "Follow slows from", "km/h", 5.0, 300.0,
+        "in a slide: the speed above which the wheels follow the stick more slowly";
+    "stick.follow_slows_sharpness" = stick.follow_fade, "Follow slows sharpness", "power", 0.0, 8.0,
+        "in a slide: how sharply the wheels follow the stick more slowly as the speed grows; 0 is \
+         not at all";
+    "stick.fastest_turn" = stick.follow_limit, "Fastest turn", "full locks per second", 1.0, 40.0,
+        "the fastest the wheels turn to follow the stick";
+    "stick.aids_from" = stick.aid_from, "Slide help from", "km/h", 0.0, 50.0,
+        "with aids on: the speed at which the help in a slide starts to come in";
+    "stick.aids_whole_over" = stick.aid_over, "Slide help whole over", "km/h", 1.0, 50.0,
+        "with aids on: how much more speed it takes until the help in a slide is whole";
+    "stick.sliding_counts_from" = stick.slide_speed, "Sliding counts from", "km/h", 0.0, 50.0,
+        "the speed above which a tail that is out counts as a slide, in which there are no flicks";
+    "stick.hand_speed" = stick.hand_speed, "Hand speed", "degrees of steering wheel per second",
+        100.0, 3000.0,
+        "how fast the hands turn the steering wheel at most while the tail is in line";
+    "slide.begins_at" = slide.from, "Slide begins at", "degrees of rear slip", 0.5, 20.0,
+        "how far out the tail is when the wheels start to steer into the slide by themselves; \
+         from there on there are no flicks";
+    "slide.whole_at" = slide.full, "Slide whole at", "degrees of rear slip", 1.0, 40.0,
+        "how far out the tail is when the wheels steer into the slide fully";
+    "slide.catch" = slide.catch, "Catch", "degrees per rad/s", 0.0, 20.0,
+        "how much the hands steer against the car's rotation, for each rad/s of it";
+    "slide.catch_from" = slide.catch_from, "Catch from", "km/h", 5.0, 300.0,
+        "with the tail in line: the speed at which steering against the car's rotation starts to \
+         come in";
+    "slide.catch_whole_at" = slide.catch_full, "Catch whole at", "km/h", 10.0, 400.0,
+        "with the tail in line: the speed at which steering against the car's rotation is whole";
+    "flick.edge" = flick.edge, "Edge", "share of stick travel", 0.3, 1.0,
+        "how far out the stick is at its edge; reaching it starts a flick";
+    "flick.starts_at" = flick.speed, "Flick starts at", "stick travels per second", 1.0, 50.0,
+        "how fast an outward push of the stick has to be to start a flick";
+    "flick.ends_after" = flick.settle, "Flick ends after", "seconds", 0.0, 0.5,
+        "how long the stick has to be slower than what starts a flick for the flick to end";
+    "flick.smoothing" = flick.filter, "Smoothing", "seconds", 0.001, 0.2,
+        "the time over which the stick's speed is measured";
+    "flick.ends_within" = flick.converged, "Flick ends within", "share of full lock", 0.0001, 0.1,
+        "how near the wheels have to be to the stick's own angle for a flick that reached the \
+         edge to end";
+    "flick.turn_in_speed" = flick.turn, "Turn-in speed", "full locks per second", 0.2, 10.0,
+        "how fast a flick turns the wheel, standing still";
+    "flick.turn_in_halves_at" = flick.turn_half_speed, "Turn-in halves at", "km/h", 5.0, 200.0,
+        "the speed at which a flick turns the wheel half as fast";
+    "flick.return_speed" = flick.centre, "Return speed", "full locks per second", 0.2, 10.0,
+        "how fast a flick brings the wheel back, standing still; it never comes back slower than \
+         it turns in";
+    "flick.return_halves_at" = flick.centre_half_speed, "Return halves at", "km/h", 5.0, 300.0,
+        "the speed at which a flick brings the wheel back half as fast";
+    "flick.reach_halves_at" = flick.reach_half_speed, "Reach halves at", "km/h", 5.0, 200.0,
+        "a flick's turning and return slow with its reach too: the speed at which that is half of \
+         what it is when parking";
+    "flick.least_reach" = flick.reach_floor, "Least reach", "share of full lock", 0.01, 1.0,
+        "the reach a flick's turning and return slow with is always at least this, however fast";
+    "flick.parking_lock_halves_at" = flick.extra_lock_speed, "Parking lock halves at", "km/h",
+        2.0, 100.0,
+        "a car with more lock than the reference: the speed at which half of its extra lock is \
+         left in a flick's reach";
+    "throttle.press_speed" = triggers.throttle.rise, "Throttle press speed",
+        "pedal travels per second", 1.0, 100.0,
+        "how fast the throttle follows its trigger down; 30 is a thirtieth of a second for all of \
+         it";
+    "throttle.release_speed" = triggers.throttle.fall, "Throttle release speed",
+        "pedal travels per second", 1.0, 100.0,
+        "how fast the throttle comes up when its trigger is let go";
+    "brake.press_speed" = triggers.brake.rise, "Brake press speed", "pedal travels per second",
+        1.0, 100.0,
+        "how fast the brake follows its trigger down";
+    "brake.release_speed" = triggers.brake.fall, "Brake release speed", "pedal travels per second",
+        1.0, 100.0,
+        "how fast the brake comes up when its trigger is let go";
     "handbrake.pull_speed" = handbrake.rise, "Handbrake pull speed", "lever travels per second",
         0.5, 20.0,
         "how fast the handbrake comes on";
