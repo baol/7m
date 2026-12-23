@@ -20,20 +20,28 @@ pub struct InputPlugin;
 
 impl Plugin for InputPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Seat>().add_systems(
-            Update,
-            (
-                crate::wheel::track_raw,
-                gather_input,
-                act,
-                crate::cars::options::save_on_change,
-                save_keys_on_change,
-            )
-                .chain()
-                .in_set(crate::Stage::Input),
-        );
+        app.init_resource::<Seat>()
+            .init_resource::<KeysUnsaved>()
+            .add_systems(Last, save_keys_on_exit)
+            .add_systems(
+                Update,
+                (
+                    crate::wheel::track_raw,
+                    gather_input,
+                    act,
+                    crate::cars::options::save_on_change,
+                    save_keys_on_change,
+                )
+                    .chain()
+                    .in_set(crate::Stage::Input),
+            );
     }
 }
+
+/// When the keyboard's figures last changed with the change not yet saved [s of the game's
+/// clock].
+#[derive(Resource, Default)]
+struct KeysUnsaved(Option<f64>);
 
 /// How long the keyboard's figures rest after a change before they are saved [s].
 const SAVE_AFTER: f64 = 0.5;
@@ -45,18 +53,36 @@ fn save_keys_on_change(
     choice: Option<Res<crate::cars::CarChoice>>,
     time: Res<Time>,
     mut seen: Local<Option<KeySettings>>,
-    mut changed_at: Local<Option<f64>>,
+    mut unsaved: ResMut<KeysUnsaved>,
 ) {
     let keys = sim.0.cars[0].controller.hands().settings().keys;
     let now = time.elapsed_secs_f64();
     if seen.replace(keys).is_some_and(|before| before != keys) {
-        *changed_at = Some(now);
+        unsaved.0 = Some(now);
     }
-    if !changed_at.is_some_and(|t| now - t >= SAVE_AFTER) {
-        return;
+    if unsaved.0.is_some_and(|t| now - t >= SAVE_AFTER) {
+        unsaved.0 = None;
+        save_keys_now(&sim, choice.as_deref());
     }
-    *changed_at = None;
+}
+
+/// A change not yet at rest is saved when the game is left, so quitting right after a change
+/// keeps it. (After the frame's other systems: the last of them may ask to leave.)
+fn save_keys_on_exit(
+    sim: Res<SimRes>,
+    choice: Option<Res<crate::cars::CarChoice>>,
+    mut leaving: MessageReader<AppExit>,
+    mut unsaved: ResMut<KeysUnsaved>,
+) {
+    if leaving.read().next().is_some() && unsaved.0.take().is_some() {
+        save_keys_now(&sim, choice.as_deref());
+    }
+}
+
+/// The driven car's keyboard figures written to the player's file, in a game run only.
+fn save_keys_now(sim: &SimRes, choice: Option<&crate::cars::CarChoice>) {
     if choice.is_some_and(|c| c.persist) {
+        let keys = sim.0.cars[0].controller.hands().settings().keys;
         if let Err(e) = save_keys(&crate::paths::dirs().config, &keys) {
             warn!("saving the keyboard's figures: {e}");
         }
@@ -1118,6 +1144,7 @@ mod tests {
         for persist in [false, true] {
             let mut w = world(crate::sim::Sim::new());
             w.insert_resource(crate::cars::CarChoice { persist });
+            w.init_resource::<super::KeysUnsaved>();
             let save = w.register_system(super::save_keys_on_change);
             w.run_system(save).unwrap();
             let mut mine = crate::controls::settings::Settings::fixture();
@@ -1128,6 +1155,18 @@ mod tests {
             w.resource_mut::<Time>()
                 .advance_by(std::time::Duration::from_secs(1));
             w.run_system(save).unwrap();
+            assert_eq!(file.exists(), persist);
+            // A change still fresh when the game is left is saved at once.
+            let _ = std::fs::remove_file(&file);
+            mine.keys.brake.full_press = 0.5;
+            w.resource_mut::<crate::SimRes>().0.set_settings(mine);
+            w.run_system(save).unwrap();
+            let leave = w.register_system(super::save_keys_on_exit);
+            w.run_system(leave).unwrap();
+            assert!(!file.exists(), "nobody asked to leave");
+            w.init_resource::<Messages<AppExit>>();
+            w.write_message(AppExit::Success);
+            w.run_system(leave).unwrap();
             assert_eq!(file.exists(), persist);
         }
         let _ = std::fs::remove_file(&file);
