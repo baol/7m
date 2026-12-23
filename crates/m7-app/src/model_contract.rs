@@ -45,25 +45,89 @@ pub fn without_count(name: &str) -> &str {
     }
 }
 
+/// What every model has, and all that a parked vehicle's own file has.
+///
+/// `glass` holds the windows only. Of a closed piece in it a driven car leaves out the faces
+/// that look at the driver (`model_car::panes`), which is right for a pane and would open a
+/// lamp's lens or a mirror's glass: those belong to `body`, with a material of their own.
+fn parked_parts() -> Vec<&'static str> {
+    ["body", "glass"].into_iter().chain(WHEELS).collect()
+}
+
+/// What a node of a car's full file is of the parked vehicle drawn from it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum ParkedPart {
+    Body,
+    Glass,
+    Wheel(usize),
+}
+
+/// The parked part that a node of a car's full file is (`body_2` too). The city car is parked
+/// with its cloth roof closed: that is of the body. None: a cabin, what moves in it, the
+/// roof's underside, an axle, a view are the driven car's.
+pub fn parked_part(name: &str) -> Option<ParkedPart> {
+    match name {
+        "roof_fabric" => Some(ParkedPart::Body),
+        _ => match without_count(name) {
+            "body" => Some(ParkedPart::Body),
+            "glass" => Some(ParkedPart::Glass),
+            _ => (WHEELS.iter().position(|w| *w == name)).map(ParkedPart::Wheel),
+        },
+    }
+}
+
+/// Whether a part may come in pieces (`Contract::repeats`): one that no code moves.
+fn stands_still(name: &str) -> bool {
+    matches!(name, "body" | "glass") || name.starts_with("cabin")
+}
+
 /// A parked vehicle's file.
 pub fn parked(kind: VehicleKind) -> Contract {
-    let mut parts = vec!["body", "glass"];
-    parts.extend(WHEELS);
     Contract {
         root: kind.name(),
-        parts,
+        parts: parked_parts(),
         may: Vec::new(),
         repeats: Vec::new(),
     }
 }
 
+/// A car's full file given for a parked kind, whose nodes are `names`: the parts of the car
+/// the kind is tied to (`VehicleKind::car`), or of any car for a kind without one, of which
+/// it needs only the parked ones. None: a parked vehicle's own file. A full one has a part
+/// that only a driven car has, or the car's name on its root.
+pub fn full(kind: VehicleKind, names: &[String]) -> Option<Contract> {
+    let own = parked(kind);
+    let cars: Vec<CarKind> = match kind.car() {
+        Some(car) => vec![car],
+        None => CarKind::ALL.to_vec(),
+    };
+    let mut all = Contract {
+        may: Vec::new(),
+        ..parked(kind)
+    };
+    for car in cars {
+        let c = driven(car);
+        all.may.extend(c.parts.into_iter().chain(c.may));
+        all.repeats.extend(c.repeats);
+    }
+    let has = |name: &str| names.iter().any(|n| n == name);
+    let cars_root = kind.car().map(|c| c.key()).filter(|k| *k != own.root);
+    let cars_root = cars_root.filter(|k| has(k) && !has(own.root));
+    let more = (names.iter()).any(|n| all.knows(n) && !parked_parts().contains(&without_count(n)));
+    all.root = cars_root.unwrap_or(own.root);
+    (more || cars_root.is_some()).then_some(all)
+}
+
 /// A driven car's file: the parts every car has, and each car's own.
+///
+/// It needs what every car has and what code moves or shows and hides in this one. A cabin
+/// that only stands there (`cabin`, and the dull `cabin_trim` of any cabin) may be there or
+/// not, on every car.
 pub fn driven(kind: CarKind) -> Contract {
-    let mut parts = vec!["body", "glass"];
-    parts.extend(WHEELS);
+    let mut parts = parked_parts();
     parts.extend(match kind {
         CarKind::Roadster => &["wing_fl", "wing_fr"][..],
-        CarKind::Hatchback4x4 => &["cabin", "steering_wheel", "axle_rear"],
+        CarKind::Hatchback4x4 => &["steering_wheel", "axle_rear"],
         CarKind::CityCar => &[
             "steering_wheel",
             "needle_speed",
@@ -71,13 +135,9 @@ pub fn driven(kind: CarKind) -> Contract {
             "roof_fabric",
             "roof_lining",
             "cabin_closed",
-            "cabin_closed_trim",
             "cabin_open",
-            "cabin_open_trim",
         ],
         CarKind::CupHatchback => &[
-            "cabin",
-            "cabin_trim",
             "steering_wheel",
             "needle_revs",
             "gear_lever",
@@ -88,38 +148,36 @@ pub fn driven(kind: CarKind) -> Contract {
             "shift_lamp_5",
         ],
         CarKind::Saloon => &[
-            "cabin",
-            "cabin_trim",
             "steering_wheel",
             "needle_speed",
             "needle_revs",
             "gear_lever",
             "axle_rear",
         ],
-        CarKind::Bus => &[
-            "cabin",
-            "cabin_trim",
-            "steering_wheel",
-            "needle_speed",
-            "gear_lever",
-        ],
+        CarKind::Bus => &["steering_wheel", "needle_speed", "gear_lever"],
     });
-    let still = |n: &&str| matches!(*n, "body" | "glass") || n.starts_with("cabin");
+    // The cabins; moving parts that a car's cabin built in code may lack (`model_car` turns
+    // them by the car's own figures, or says why it cannot); and the views: the game keeps
+    // its own.
+    let mut may = vec![
+        "cabin",
+        "cabin_trim",
+        "steering_wheel",
+        "needle_speed",
+        "needle_revs",
+        "gear_lever",
+        "camera_forward",
+        "camera_back",
+    ];
+    if kind == CarKind::CityCar {
+        may.extend(["cabin_closed_trim", "cabin_open_trim"]);
+    }
+    let all = parts.iter().chain(&may).copied();
     Contract {
         root: kind.key(),
-        repeats: parts.iter().copied().filter(still).collect(),
+        repeats: all.filter(|n| stands_still(n)).collect(),
         parts,
-        // Moving parts that a car's cabin built in code may lack (`model_car` turns them by
-        // the car's own figures, or says why it cannot); and the views: the game keeps its
-        // own.
-        may: vec![
-            "steering_wheel",
-            "needle_speed",
-            "needle_revs",
-            "gear_lever",
-            "camera_forward",
-            "camera_back",
-        ],
+        may,
     }
 }
 
@@ -137,7 +195,8 @@ pub fn driven(kind: CarKind) -> Contract {
 pub enum MaterialIs {
     /// The body colour times this share, in sRGB.
     Paint(f32),
-    /// The windows' (drawn in the colour the file gives it).
+    /// The windows': driven, drawn see-through in the tint the file gives it; parked, solid
+    /// in the game's one colour (`vehicles::GLASS`).
     Glass,
     /// Any other: drawn in the colour the file gives it.
     Fixed,
@@ -326,5 +385,70 @@ mod tests {
         }
         let parked = parked(VehicleKind::Saloon);
         assert!(parked.knows("wheel_rr") && !parked.knows("body_2") && !parked.knows("cabin"));
+        // A cabin that only stands there: on every car, needed on none.
+        for kind in CarKind::ALL {
+            let c = driven(kind);
+            for name in ["cabin", "cabin_trim", "cabin_2", "cabin_trim_3"] {
+                assert!(c.knows(name) && !c.parts.contains(&name), "{kind:?} {name}");
+            }
+            assert!(!c.parts.iter().any(|p| p.ends_with("_trim")), "{kind:?}");
+        }
+    }
+
+    /// The table of kinds and cars is the one the driven cars' bodies say.
+    #[test]
+    fn a_kind_is_the_car_drawn_from_it() {
+        for kind in VehicleKind::ALL {
+            let drawn = |c: &CarKind| c.prop().is_some_and(|(k, _)| k == kind);
+            assert_eq!(kind.car(), CarKind::ALL.into_iter().find(drawn), "{kind:?}");
+        }
+    }
+
+    /// Which of a car's parts a parked one takes, and when a parked file is a full one.
+    #[test]
+    fn a_full_file_for_a_parked_kind() {
+        for (name, part) in [
+            ("body", ParkedPart::Body),
+            ("body_2", ParkedPart::Body),
+            ("roof_fabric", ParkedPart::Body),
+            ("glass", ParkedPart::Glass),
+            ("glass_3", ParkedPart::Glass),
+            ("wheel_rl", ParkedPart::Wheel(2)),
+        ] {
+            assert_eq!(parked_part(name), Some(part), "{name}");
+        }
+        for kind in CarKind::ALL {
+            let c = driven(kind);
+            for name in c.parts.iter().chain(&c.may) {
+                let is = parked_parts().contains(name) || *name == "roof_fabric";
+                assert_eq!(parked_part(name).is_some(), is, "{name}");
+            }
+        }
+        for name in ["wheel_rl_2", "cabin_2", "roof_fabric_2", "roof_lining"] {
+            assert_eq!(parked_part(name), None, "{name}");
+        }
+
+        let of = |kind, more: &[&str]| {
+            let mut names: Vec<String> = parked_parts().iter().map(|n| n.to_string()).collect();
+            names.extend(more.iter().map(|n| n.to_string()));
+            full(kind, &names)
+        };
+        let van = VehicleKind::Van;
+        assert!(of(van, &["van"]).is_none());
+        assert!(of(van, &["van", "Cube.001"]).is_none(), "read as before");
+        assert_eq!(of(van, &["bus"]).unwrap().root, "bus");
+        assert_eq!(of(van, &["van", "cabin_2"]).unwrap().root, "van");
+        assert!(
+            of(van, &["van", "body_2"]).is_none(),
+            "nothing of a driven car's"
+        );
+        let city = of(VehicleKind::CityCar, &["city_car", "roof_fabric"]);
+        assert!(city.unwrap().knows("roof_fabric"), "a driven car's part");
+        let c = of(van, &["bus", "cabin"]).unwrap();
+        assert!(c.knows("camera_back") && c.knows("gear_lever") && !c.knows("wing_fl"));
+        assert_eq!(c.parts, parked_parts());
+        // (A kind without a car: what any car has.)
+        let c = of(VehicleKind::Hatchback, &["hatchback", "needle_speed"]).unwrap();
+        assert!(c.root == "hatchback" && c.knows("needle_revs") && !c.knows("Cube"));
     }
 }

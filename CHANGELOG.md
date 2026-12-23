@@ -7,8 +7,8 @@
   `--export-vehicle KIND[,COLOUR] OUT.glb` and `--export-car NAME OUT.glb` one. Wheels,
   steering wheel, needles, lever and axle are nodes with their pivots, colours are named
   materials (`paint` and its shades, `glass`, `tyre`, ...), and a driven car carries the
-  driver's view as a camera. `tools/blender-roundtrip.py` takes a file through Blender and
-  back and says what changed (see docs/developing.md).
+  driver's views ahead and over the shoulder as cameras. `tools/blender-roundtrip.py` takes a
+  file through Blender and back and says what changed (see docs/developing.md).
 - For developers: parked vehicles can be drawn from GLB files, so a model edited in Blender
   is seen in the game: `7m --models DIR` (or `M7_MODELS=DIR`) reads `DIR/parked/KIND.glb`
   for each kind that has one and paints it in every colour. A file that breaks the rules
@@ -16,7 +16,11 @@
   drawn from `DIR/cars/CAR.glb` in the same way: body, glass, wheels, cabin, steering wheel,
   needles and lever come from the file and move as before; suspension links and the city
   car's cloth roof are still built in code. Their names, wheel places and materials are
-  checked, and not their size; many more triangles than before are said and let through.
+  checked; many more triangles than before are said and let through. A `cabin` is read on
+  every car. One file serves a car driven and parked: a kind without a file in `parked/` is
+  drawn from its car's in `cars/` (the van from the bus's), without the cabin and with the
+  solid dark glass of every parked vehicle; another size than the parked kind's figures, or
+  more triangles than its budget, is a printed warning.
 - The coast road's run shows only its start box and its chequered flag until you start
   it: press the start in the box and the START board rises, then the gates, the bands
   across the road and the route hints' cones build up from the box outward in the second

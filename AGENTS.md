@@ -147,6 +147,8 @@ tests first and follow them.
    its driven body, fitted to drawings or published dimensions by measurement, about 1500
    triangles, wheels as separate parts so the physics can move them. Meshes of the
    existing kinds are asserted bit-identical by hash tests: add rows, do not edit them.
+   `VehicleKind::car` says which car the kind is when driven: with `--models` one file then
+   serves both ("Car models as GLB files" in `docs/developing.md`).
    `parking.rs` parks every kind at the roadside or names it as one that is not parked
    (its fallbacks and its test).
 5. **Game side** (`crates/m7-app/src`): the car is described once, in its own files;

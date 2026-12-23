@@ -417,7 +417,7 @@ macOS may add when Finder opens the app, is ignored.
 | `--bake-top DIR` | the globe's map: pictures from above of a baked world folder's tiles, added to it (`--bake-world` makes them itself) |
 | `--export-vehicle KIND[,COLOUR] OUT.glb` | write a parked vehicle's model as a GLB file, for Blender (see [Car models as GLB files](#car-models-as-glb-files)); no window |
 | `--export-car NAME OUT.glb` | write a car as it is drawn when driven, cabin and driver's view included, in the paint and options of a tool run (a car's option flag, such as `--paint`, is refused); no window |
-| `--models DIR` | draw the parked vehicles and the driven cars from GLB files, `DIR/parked/KIND.glb` and `DIR/cars/CAR.glb`, where there are some (see [Car models as GLB files](#car-models-as-glb-files)); desktop only |
+| `--models DIR` | draw the parked vehicles and the driven cars from GLB files, `DIR/parked/KIND.glb` and `DIR/cars/CAR.glb` (which also gives the same car parked), where there are some (see [Car models as GLB files](#car-models-as-glb-files)); desktop only |
 | `--export-models DIR` | write them all: `DIR/parked/KIND.glb` (palette colour 0) and `DIR/cars/NAME.glb`; no window |
 | `--screenshot out.png` | render, save a PNG and exit; with `--frames N`, `--autodrive`, `--autodrive-reverse` (the car selects reverse and backs straight up at about 1.5 m/s: pictures of the reverse view), `--camera chase\|cockpit\|orbit\|top\|high`, `--top-height M`, `--body solid\|translucent\|frame`, `--flex 1\|20\|100`, `--rewind S`, `--help-overlay`, `--orbit YAW,PITCH,DIST`, `--show-vehicle KIND[,COLOUR[,body]]`, `--eye EX,EY,EZ,TX,TY,TZ[,FOV]` (a camera fixed to the car: eye and target in the chassis frame, metres, X forward, Y up, Z right; vertical field of view in degrees) |
 | `--livery NAME\|N`, `--tyres slick\|road`, `--engine 1.6c\|1.6f` | the cup hatchback's livery (a palette colour by name, `sea-blue`, or number), tyres and engine, this run (tool runs: livery red, slicks, cup engine unless given) |
@@ -813,29 +813,28 @@ Conventions:
 | Node | In | What it is |
 |---|---|---|
 | `body` | all | everything opaque fixed to the shell; parked kinds: the rigid axle too |
-| `glass` | all | the windows |
+| `glass` | all | the windows, and only they. A lamp's lens or a mirror's glass belongs to `body`, with its own material: of a closed pane in `glass` the game leaves out the inner face (below, "One file for the driven car and the parked one"), and would do so with a lens too |
 | `wheel_fl`, `wheel_fr`, `wheel_rl`, `wheel_rr` | all | the wheels, origin at the wheel's centre, axle along the node's X |
 | `axle_rear` | driven, rigid rear axle | origin midway between the rear wheels' centres |
 | `wing_fl`, `wing_fr` | roadster | the front wings that turn with the wheels, origin at the wheel's centre |
-| `cabin`, `cabin_trim` | hatchback 4x4 (`cabin` alone), cup hatchback, saloon, bus | the cabin's glossy and dull parts; the bus's second glossy part is `cabin_2` |
+| `cabin`, `cabin_trim` | hatchback 4x4 (`cabin` alone), cup hatchback, saloon, bus; read on every car, needed on none | the cabin's glossy and dull parts; the bus's second glossy part is `cabin_2` |
 | `steering_wheel` | driven, not the roadster; read on every car | origin at the hub, the column along the node's Z |
 | `needle_speed`, `needle_revs` | driven, where the car has the dial; read on every car | origin on the dial's axis at its face, the needle straight up along the node's Y, the node's Z at the driver |
 | `gear_lever` | driven, where it moves (not the hatchback 4x4 and the roadster, which refuse it) | origin at its pivot |
 | `shift_lamp_1` ... `shift_lamp_5` | cup hatchback | the lit shift lamps |
 | `roof_fabric`, `roof_lining` | city car | the closed cloth roof, and its underside as seen half way |
-| `cabin_closed`, `cabin_open`, each with `_trim` | city car | the cabin under a closed roof and under an open one |
+| `cabin_closed`, `cabin_open`, each with `_trim` | city car | the cabin under a closed roof and under an open one (the two are needed, their `_trim` is not) |
 | `camera_forward` | driven | the driver's view ahead: the cockpit camera's eye, direction and field of view (75 degrees vertical, at 16:9) |
+| `camera_back` | driven | the driver's view over the shoulder, where the cockpit camera ends its turn when reversing (`camera::cockpit_seat`, from the car's `CarCamera::look_back`) |
 | `part_1`, ... | none now | a drawn part the exporter has no name for |
 
 A name that comes again takes `_2`, `_3` (`cabin_trim_2`: the saloon's instruments).
-`camera_back` is a reserved name: the look over the shoulder is written under it once the
-car's descriptor carries the look-back figures.
 
 | Material | What it is |
 |---|---|
 | `paint` | the body colour (the roadster's green) |
 | `paint_070`, ... | a shade of it: the paint times a share, in sRGB. The digits are the share's, with the point after the first: `070` is 0.70, `110` is 1.10, `0925` is 0.925; as many as the share needs, three at least. A share over 1 can pass the range of glTF's colours: the colour written ends at 1 in each channel, and the name keeps the share |
-| `glass` | the glass, with the opacity of the game's own material: blended on driven cars, opaque on parked ones |
+| `glass` | the glass, with the tint and the opacity of the game's own material: see-through on driven cars, solid on parked ones |
 | `tyre`, `dark`, `chrome`, `lamp`, `amber`, `red`, `plate`, `white` | the shared colours of `vehicles.rs` (`ROLE_COLOURS`) |
 | `c_RRGGBB` | any other colour, in sRGB (`c_RRGGBBAA` when not opaque: no model has one; a parked vehicle is drawn opaque with it, a driven car refuses it) |
 | `vertex_colours` | triangles whose corners differ in colour, kept as a colour attribute (no model has any now) |
@@ -909,9 +908,11 @@ have no direction of their own: their normals are left out, and their number is 
 ### Drawing the parked vehicles from files
 
 `7m --models DIR` (or `M7_MODELS=DIR` in the environment; the option wins) draws a parked
-kind from `DIR/parked/KIND.glb` when that file is there, everywhere the kind is parked: the
-lot and the roadsides, the merged mesh of `low`, `--show-vehicle`. A kind without a file is
-built in code, and so is every kind without the option. `--export-models DIR` writes such a
+kind from `DIR/parked/KIND.glb` when that file is there, else from the full file of the car
+it is, `DIR/cars/CAR.glb` ([below](#one-file-for-the-driven-car-and-the-parked-one)),
+everywhere the kind is parked: the lot and the roadsides, the merged mesh of `low`,
+`--show-vehicle`. A kind with neither is built in code, and so is every kind without the
+option. `--export-models DIR` writes such a
 folder to start from:
 
 ```sh
@@ -936,6 +937,8 @@ that no file is left out unnoticed. A file with something wrong stops the run (e
 models/parked/saloon.glb: no node "wheel_rl"; unknown node "Cube.001"; material "Material" is not in the contract
 ```
 
+These are the checks of a parked kind's own file, one with the six parts and no more:
+
 | What is checked | Message |
 |---|---|
 | one root named as the kind, nothing beside it or outside the scene, and under it the six parts `body`, `glass`, `wheel_fl`, `wheel_fr`, `wheel_rl`, `wheel_rr`; nothing else, no name twice | `no node "wheel_rl"`, `unknown node "Cube.001"`, `node "body" is there twice`, `node "body" stands beside the root (its parent must be "saloon")` |
@@ -955,7 +958,8 @@ and place on the ground are the regression bands of the models built in code
 assumption (`models::WHEEL_OFF`).
 
 One file serves every paint: the materials `paint` and `paint_NNN` are given the colour the
-vehicle is parked in, all others keep the file's. How dark or light a shade is comes from
+vehicle is parked in, all others but `glass` (below) keep the file's. How dark or light a
+shade is comes from
 its name alone: the digits are the share of the paint with the point after the first one, so
 `paint_070` is the paint times 0.70, `paint_110` times 1.10 and `paint_0925` times 0.925, in
 sRGB. The colours of the paint materials in the file are a preview for whoever edits it:
@@ -967,8 +971,86 @@ What a kind built in code varies with the number of its colour does **not** vary
 file, which has the variant it was written with: the city car's fabric roof, nose guard and
 cooling slots, the saloon's vinyl roof, the hatchbacks' pinstripe, indicators and fog lamps,
 and the two tones of the cup hatchback's livery (which end wears the palette colour, and
-whether the other is white or anthracite). `--export-vehicle KIND,COLOUR` writes another
-variant.
+whether the other is white or anthracite). The file's line at the start names what is lost
+so. `--export-vehicle KIND,COLOUR` writes another variant.
+
+### One file for the driven car and the parked one
+
+A car's full file is all a car needs: `DIR/cars/CAR.glb` is drawn when the car is driven and
+when it is parked. Which kind is which car is one table, `VehicleKind::car` in `vehicles.rs`:
+
+| Parked kind | Car | File |
+|---|---|---|
+| `city_car` | `city-car` | `cars/city-car.glb` |
+| `cup_hatchback` | `cup-hatchback` | `cars/cup-hatchback.glb` |
+| `hatchback_4x4` | `hatchback-4x4` | `cars/hatchback-4x4.glb` |
+| `saloon` | `saloon` | `cars/saloon.glb` |
+| `van` | `bus` | `cars/bus.glb` (one model: the driven bus is built from the van's figures) |
+| `sport_saloon`, `hatchback` | none yet | only `parked/KIND.glb` |
+
+`DIR/parked/KIND.glb` wins over the car's file. It may itself be a full file: it is read as
+one when it has a node that only a driven car has (a cabin, a needle, a camera), or the
+car's name on its root (`bus` in `parked/van.glb`). A kind without a car may have any car's
+parts in it.
+
+The parked car takes `body`, `glass` (and their `_2`, `_3`, ...), the four wheels and the
+city car's closed cloth roof, `roof_fabric` (`model_contract::parked_part`). It has **no
+cabin**: that, the steering wheel, needles, lever, lamps, wings, rear axle, cameras and the
+underside of the city car's roof are the driven car's. That is for the triangles: the lot
+parks some 56 cars, and `low` draws each with its real body.
+
+The wheels keep their places and are stood upright and straight, as those of the kinds
+built in code are, though the file's nodes carry the driven car's camber and toe: a choice,
+as is its limit of 5 degrees (`models::UPRIGHT`; the cars have 3 at most), past which a node
+counts as turned on purpose and stays as it is.
+
+The colour of `glass` in a file is the tint of the driven car's see-through glass. Driven,
+the glass is drawn see-through with it, as clear as `GlassTint` says; parked, glass is drawn
+solid in the game's one parked glass colour (`vehicles::GLASS`; `LOW_GLASS` on `low`), the
+same for a kind from code or from a file.
+
+Driven, glass is drawn from the front of its faces only (the roadster's from both), so the
+game's own panes, single sheets facing out, are clear from inside. A pane in a file may be such a sheet or a closed solid of any thickness, and looks the same: of a closed
+pane (no edge with a face on one side only) a driven car draws the faces that the driver's
+eye is behind, and leaves out those that face it, which would tint the driver's view and
+the far side of the car a second time (`model_car::panes`; the file's line says how many).
+Two separate sheets back to back are not a closed pane: both are drawn. The rule takes every
+closed piece in `glass` for a window, which is why nothing else may be in it. Parked, all the
+faces are drawn: solid glass hides its own inner ones.
+
+Refused, and the run stops: what is said above of names, structure, figures that are no
+numbers, scales and turns; a part without triangles; faces of glass or see-through faces in
+`body`, and other faces in `glass`; and a wheel more than 5 mm from where
+**the car's physics** has it at rest, the driven car's own check (not the tracks of
+`VehicleSpec`; a kind without a car is held to those).
+
+Said in the file's line as `WARNING`, and the run goes on:
+
+| What | Message |
+|---|---|
+| length, height, width or a track more than 2 cm from the kind's `VehicleSpec` (`models::SIZE_OFF`): all five are listed | `WARNING: not the size of the kind's figures (in brackets): length 4.280 (4.280), height 1.928 (1.940), width without door mirrors 1.750 (1.720), front track 1.375 (1.370), rear track 1.360 (1.360)` |
+| off the ground or the middle of its footprint, by the limits of the table above | `its middle is -0.034 m along and 0.000 m across from the origin` |
+| more triangles than the kind's budget | `WARNING: 2040 triangles parked, the kind's budget is 1500` |
+
+So that the lot keeps its budget on `low`, a file is to park with no more than 1,500 triangles
+as `saloon`, `van`, `hatchback`, `sport_saloon` or `hatchback_4x4`, 3,000 as `city_car` and
+1,880 as `cup_hatchback` (1,500 and its spoked wheels): `vehicles::budget`.
+
+With a car over its budget one more line gives the bill of the lot: the triangles of its
+parked cars with these models and as built in code, beside the room the lot had on `low`
+(23,175 of 400,000 on 19 December 2026, `models::LOT_ROOM`; `WARNING` when they pass it).
+
+They are warnings because `--models` is for trying models: the kind's figures may be the
+older ones, and what parked cars may cost is not decided yet. (The colliders and the parking
+places keep to `VehicleSpec` whatever the file holds.) The 2 cm is the band of the table
+above.
+
+The width leaves door mirrors out. A mirror is a piece of the body, triangles joined by
+their corners, that is less than 0.30 m in each direction and stands wholly in the upper
+half of the car (`models::MIRROR`). An assumption, from the seven cars modelled in December
+2026: six have mirrors, 10 to 24 cm long, from 64 % of the height up, and the pieces that
+make a car wide (sides, arches, bumpers) are longer or lower. A mirror welded to its door
+counts in the width. Height and length are the whole car's, mirrors and all.
 
 ### Drawing the driven cars from files
 
@@ -984,8 +1066,11 @@ To try an edit made in Blender:
    names of the nodes and the materials, and a part's origin where it should turn.
 3. File, Export, glTF 2.0: format glTF Binary, **Include: Cameras** and **Custom
    Properties** on (neither is needed by the game), +Y Up on and, if you used modifiers,
-   Apply Modifiers on, to the same file. Files not edited can be deleted from the folder:
-   those cars and kinds come from code.
+   Apply Modifiers on, to the same file. Files not edited can be deleted from the folder.
+   What is then drawn: a car without its file in `cars/` comes from code; a parked kind
+   without its file in `parked/` comes from its car's file in `cars/`, and from code only when
+   that is not there either. `--export-models` writes `parked/` too, and those files win: an
+   edited `cars/saloon.glb` is seen parked only once `parked/saloon.glb` is removed.
 4. `7m --models models --car saloon`. The file is read at the start: start again to see the
    next edit.
 
@@ -999,7 +1084,7 @@ How the game knows what is what:
 | a part the car built in code does not have | needles and a steering wheel may be added to any car. A lever only where the car's gate is known: else it is refused, and belongs in the `cabin`. A node of any other name needs code first |
 | where the car sits on the chassis | as the car built in code does, whatever the file holds: the file is in that model's frame (`model_car::frame`) |
 | whether the wheels are in the right place | each wheel node must be within 5 mm of the physics' wheel in that frame, or the file is refused: that is also how a model moved as a whole, or four wheels moved alike, is found. (The body moved alone is an edit like any other, and is drawn where it is.) The drawn wheel then stands at the physics' centre on every frame; the file's is not used further |
-| where the cameras are | code (`CarDef`'s cameras); nothing in a file moves them. `camera_forward` is where the driver's eye is, for the work in Blender; the line printed at the start says how far it is from the game's |
+| where the cameras are | code (`CarDef`'s cameras); nothing in a file moves them. `camera_forward` and `camera_back` are where the driver's eye is, ahead and looking back, for the work in Blender; the line printed at the start says how far each is from the game's |
 
 From the file: every mesh with its colours and roughness, the glass' colour, and the places
 and turns of the steering wheel, needles, lever and shift lamps. Still from code: the
@@ -1008,14 +1093,17 @@ shadow, the city car's cloth roof (built as it moves; the file's `roof_fabric` a
 `roof_lining` are read and checked, not drawn), what is shown when (the roof's cabins, the
 lamps), and how clear the glass is in each body mode (`GlassTint`: the opacity in the file
 is for the look in Blender and changes nothing in the game). The start prints that in one
-line, and one line for each file: nodes, triangles, the eye's distance and the time taken,
-nearly all of it building the car's physics to check the wheels against: 0.1 to 0.2 s a car,
+line, and one line for each file: nodes, triangles, the eyes' distances, what it is parked as,
+and the time taken, nearly all of it building the car's physics to check the wheels against:
+0.1 to 0.2 s a car,
 and 0.2 s for all six, which are read side by side (on an Apple laptop).
 
 The common checks of the table above hold (names, faces, scales, turns, textures,
-materials), with the car's own parts in place of the kind's six; parts that stand still
+materials), with the car's own parts in place of the kind's six; a `cabin` and a
+`cabin_trim` may be there or not, on every car. Parts that stand still
 (`body`, `glass`, the cabins) may come in pieces, `body_2`, `body_3`, each with a roughness
-of its own (but for the glass). The size is not checked. A file of more than 1,000,000
+of its own (but for the glass). The driven car may be of any size; as a parked kind the same
+file's size is compared with the kind's figures and said (above). A file of more than 1,000,000
 corners is refused (`models::CORNERS`, parked kinds too), and one with more than twice the
 triangles of the car built in code gets a `WARNING` in its line and is drawn: twice is an
 assumption (`model_car::MANY`), not a measured cost. Besides:

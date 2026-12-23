@@ -196,7 +196,10 @@ Points that hold the design together:
   `models` reads `DIR/parked/KIND.glb` once at the start, checks it against the contract and
   the kind's `VehicleSpec`, and keeps it for the run. `vehicles::assemble`, behind `build`
   and `build_body`, asks it first, so those who draw parked vehicles do not know where one
-  came from. Without the option every kind is built in code; the tests hold the two equal.
+  came from. A kind that is a car when driven (`VehicleKind::car`) and has no file of its own
+  is taken from that car's, `DIR/cars/CAR.glb`: one file, read once, gives the driven car and
+  the parked one, whose wheels are then checked against the car's physics. Without the option
+  every kind is built in code; the tests hold the two equal.
   Native builds only.
 - **So can a driven car.** `DIR/cars/CAR.glb` is read and checked at the same time, against
   the car's own physics. `car_view::spawn_kind` is the one place that asks for it
