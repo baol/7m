@@ -1,13 +1,17 @@
-//! Keyboard / gamepad → `RawInput` (the shaping itself lives in `shaping`, at the physics
-//! rate), plus the app toggles (camera, flex, body mode, help, reset, pause).
+//! The player's devices → their seat, once a drawn frame (`gather_input`; the shaping itself
+//! lives in `controls::shaping`, at the physics rate), and what the functions asked for do
+//! (`act`: the shifts, camera, flex, body mode, help, reset, pause). Also the scripted
+//! driver (`autodrive`).
 
 use m7_scene::roads::{Roads, Stretch, Which, AROUND};
 use crate::audio::EngineAudio;
 use crate::camera::CamState;
 use crate::car_view::{ViewSettings, FLEX_STEPS};
+use crate::controls::function::Kind;
+use crate::controls::shaping::{RawInput, KEY_BRAKE};
+use crate::controls::{DeviceKind, Function, Seat, Source};
 use crate::keymap::Action;
-use crate::shaping::{RawInput, KEY_BRAKE};
-use crate::{RawInputRes, SimRes, UiFlags};
+use crate::{SimRes, UiFlags};
 use bevy::app::AppExit;
 use bevy::prelude::*;
 
@@ -15,9 +19,14 @@ pub struct InputPlugin;
 
 impl Plugin for InputPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.init_resource::<Seat>().add_systems(
             Update,
-            (crate::wheel::track_raw, gather_input, crate::cars::options::save_on_change)
+            (
+                crate::wheel::track_raw,
+                gather_input,
+                act,
+                crate::cars::options::save_on_change,
+            )
                 .chain()
                 .in_set(crate::Stage::Input),
         );
@@ -32,56 +41,51 @@ fn deadzone(v: f32, dz: f32) -> f32 {
     }
 }
 
+/// What a plain gamepad's buttons give (Xbox layout: A is South, B East, X West, Y North).
+const PAD_BUTTONS: [(GamepadButton, Function); 13] = [
+    (GamepadButton::East, Function::ShiftUp),
+    (GamepadButton::RightTrigger, Function::ShiftUp),
+    (GamepadButton::South, Function::ShiftDown),
+    (GamepadButton::LeftTrigger, Function::ShiftDown),
+    (GamepadButton::West, Function::Handbrake),
+    (GamepadButton::North, Function::Camera),
+    (GamepadButton::Select, Function::Reset),
+    (GamepadButton::Start, Function::Help),
+    (GamepadButton::RightThumb, Function::Neutral),
+    // Start the timed run (stopped in a start box).
+    (GamepadButton::DPadDown, Function::StartRun),
+    // Restart the timed run (circuit, yard, coast road).
+    (GamepadButton::DPadUp, Function::RestartRun),
+    // The car's own control (the roof, the 4x4 lever), as X.
+    (GamepadButton::DPadLeft, Function::CarControl),
+    // The minimap near / wide / off.
+    (GamepadButton::DPadRight, Function::Minimap),
+];
+
+/// Reads the player's devices into their seat: the positions asked for, what gave them, and
+/// the functions pressed and held. What a function does is `act`'s, right after.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn gather_input(
     keys: Res<ButtonInput<KeyCode>>,
     gamepads: Query<(Entity, &Gamepad)>,
     mut wheel: ResMut<crate::wheel::WheelState>,
-    mut raw: ResMut<RawInputRes>,
+    mut seat: ResMut<Seat>,
     mut sim: ResMut<SimRes>,
-    mut view: ResMut<ViewSettings>,
-    // (Player 1's view and map: the keys act on the first, `views::ViewId::FIRST`.)
-    (mut views, mut maps): (
-        Query<(&crate::views::ViewId, &mut CamState)>,
-        Query<(&crate::views::ViewId, &mut crate::minimap::MinimapMode)>,
-    ),
-    mut flags: ResMut<UiFlags>,
-    mut audio: Option<ResMut<EngineAudio>>,
+    flags: Res<UiFlags>,
     capture: Res<crate::UiCapture>,
-    mut scene_msg: ResMut<crate::control::ControlUi>,
-    time: Res<Time>,
-    mut exit: MessageWriter<AppExit>,
     mut rstick_held: Local<bool>,
-    choice: Res<crate::cars::CarChoice>,
-    // (One parameter for these: a system takes at most 16.)
-    (
-        touch,
-        menu,
-        (mut run_ask, mut start_ask, mut reset_ask),
-        mut prompt,
-        mut steer_held,
-        try_card,
-    ): (
-        Res<crate::touch_view::TouchFrameRes>,
-        Res<crate::touch_menu::TouchMenu>,
-        (
-            ResMut<crate::course_run::RestartAsk>,
-            ResMut<crate::course_run::StartAsk>,
-            ResMut<crate::course_run::ResetAsk>,
-        ),
-        ResMut<crate::name_prompt::NamePrompt>,
-        // (Which way the wheel is turned for the prompt's picks: `wheel_picks`.)
-        Local<i8>,
-        // (The "Try this" card: Esc ends it, and does not quit.)
-        Option<Res<crate::try_card::TryCard>>,
-    ),
+    touch: Res<crate::touch_view::TouchFrameRes>,
+    mut prompt: ResMut<crate::name_prompt::NamePrompt>,
+    // (Which way the wheel is turned for the prompt's picks: `wheel_picks`.)
+    mut steer_held: Local<i8>,
 ) {
+    let asked = seat.begin_frame();
+    // Flick steering switch (Controller tab, `controls.json`).
+    asked.flick = wheel.settings.flick_steer;
+    // Paused (replaying): `act` holds still what would move the live car.
+    asked.live = !flags.paused;
     // Note mode: no driving, no shifts or resets queued, no toggles (the keys type the
     // notes); the wheel is still read so no button press is left over for afterwards.
-    // Flick steering switch (Controller tab, `controls.json`).
-    if sim.0.cars[0].shaper.flick != wheel.settings.flick_steer {
-        sim.0.cars[0].shaper.flick = wheel.settings.flick_steer;
-    }
     if flags.frozen {
         let _ = wheel.poll();
         return;
@@ -96,7 +100,8 @@ pub(crate) fn gather_input(
         return;
     }
     if flags.autodrive {
-        raw.0 = autodrive(&mut sim.0);
+        asked.raw = autodrive(&mut sim.0);
+        asked.from = Source::default();
         return;
     }
     // While a drawer text field has the keyboard (or the Keyboard tab is waiting for a key),
@@ -107,12 +112,14 @@ pub(crate) fn gather_input(
     // Paused (replaying): the replay's own keys (Space, arrows, brackets, Home, End) work
     // the replay only, so a one-shot action that shares one of them holds still; Pause is
     // the exception (and the replay then leaves its key alone, see `telemetry`).
-    let paused = flags.paused;
+    let paused = !asked.live;
     // (Pause always fires, so it can end the replay whatever its key.)
     let just = |a: Action| {
         kb && km.just_pressed(&keys, a, |k| crate::keymap::skip_while_paused(paused, a, k))
     };
     let fixed = |ks: &[KeyCode]| kb && ks.iter().any(|k| keys.just_pressed(*k));
+    // (The driving keys are positions, not presses.)
+    let one_shot = |f: Function| f.def().kind == Kind::Press;
 
     let mut r = RawInput::default();
     // The bound keys (Keyboard tab; by default the arrows and W A S D) drive.
@@ -123,19 +130,23 @@ pub(crate) fn gather_input(
     r.steer = (key_right as i32 - key_left as i32) as f64;
     r.throttle = if key_thr { 1.0 } else { 0.0 };
     r.brake = if key_brk { KEY_BRAKE } else { 0.0 };
-    r.handbrake = if held(Action::Handbrake) { 1.0 } else { 0.0 };
+    asked.from = Source {
+        steer: Some(DeviceKind::Keyboard),
+        pedals: Some(DeviceKind::Keyboard),
+    };
 
-    let mut up = just(Action::ShiftUp);
-    let mut down = just(Action::ShiftDown);
-    let mut reset = just(Action::Reset);
-    let mut cam_next = just(Action::Camera);
+    for a in Action::ALL {
+        let f = Function::from(a);
+        asked.held.insert_if(f, held(a));
+        asked.pressed.insert_if(f, one_shot(f) && just(a));
+    }
     // (Fixed keys.)
-    let mut help = fixed(&[KeyCode::KeyH, KeyCode::F1]);
-    let mut neutral = just(Action::Neutral);
-    let mut own_control = just(Action::CarControl);
-    let mut start_run = just(Action::StartRun);
-    let mut restart_run = just(Action::RestartRun);
-    let mut map_toggle = just(Action::Minimap);
+    asked
+        .pressed
+        .insert_if(Function::Help, fixed(&[KeyCode::KeyH, KeyCode::F1]));
+    asked
+        .pressed
+        .insert_if(Function::Quit, fixed(&[KeyCode::Escape]));
 
     // Plain gamepad: the most recently used one that is not a bound wheel (none while binding).
     let pad_e = wheel
@@ -159,46 +170,37 @@ pub(crate) fn gather_input(
         ];
         // Response curves (Controller tab; progressive by default: half stick asks for a
         // quarter, full lock only at the end), before the stick law / pedal smoothing.
-        use crate::response::Control;
+        use crate::controls::shaping::curve::Control;
         let resp = wheel.response.gamepad;
         if !key_left && !key_right {
             r.steer = resp.get(Control::Steer).apply_signed(live_pad[0]);
             r.stick_travel = Some(live_pad[0]);
             r.analog_steer = true;
+            asked.from.steer = Some(DeviceKind::Controller);
         }
         if !key_thr && !key_brk && (thr > 0.02 || brk > 0.02 || r.analog_steer) {
             r.throttle = resp.get(Control::Throttle).apply(live_pad[1]);
             r.brake = resp.get(Control::Brake).apply(live_pad[2]);
             r.analog_pedals = true;
+            asked.from.pedals = Some(DeviceKind::Controller);
         }
-        // Xbox layout: B (East) shifts up, A (South) shifts down, X (West) is the handbrake.
-        if pad.pressed(GamepadButton::West) {
-            r.handbrake = 1.0;
+        for (b, f) in PAD_BUTTONS {
+            // (On the touch layer Start is the controller's Menu button: it opens the touch
+            // menu, `touch_menu`, whose Help row is the help.)
+            if b == GamepadButton::Start && touch.0.enabled {
+                continue;
+            }
+            asked.held.insert_if(f, pad.pressed(b));
+            asked
+                .pressed
+                .insert_if(f, one_shot(f) && pad.just_pressed(b));
         }
-        up |=
-            pad.just_pressed(GamepadButton::East) || pad.just_pressed(GamepadButton::RightTrigger);
-        down |=
-            pad.just_pressed(GamepadButton::South) || pad.just_pressed(GamepadButton::LeftTrigger);
-        cam_next |= pad.just_pressed(GamepadButton::North);
-        reset |= pad.just_pressed(GamepadButton::Select);
-        // (On the touch layer Start is the controller's Menu button: it opens the touch
-        // menu, `touch_menu`, whose Help row is the help.)
-        help |= pad.just_pressed(GamepadButton::Start) && !touch.0.enabled;
-        neutral |= pad.just_pressed(GamepadButton::RightThumb);
-        // D-pad down: start the timed run (stopped in a start box).
-        start_run |= pad.just_pressed(GamepadButton::DPadDown);
-        // D-pad up: restart the timed run (circuit, yard, coast road).
-        restart_run |= pad.just_pressed(GamepadButton::DPadUp);
-        // D-pad left: the car's own control (the roof, the 4x4 lever), as X.
-        own_control |= pad.just_pressed(GamepadButton::DPadLeft);
-        // D-pad right: the minimap near / wide / off.
-        map_toggle |= pad.just_pressed(GamepadButton::DPadRight);
         // Right stick up / down: one shift per push (past 60 %, re-armed under 30 %).
         let ry = pad.get(GamepadAxis::RightStickY).unwrap_or(0.0);
         if !*rstick_held && ry.abs() > 0.6 {
             *rstick_held = true;
-            up |= ry > 0.0;
-            down |= ry < 0.0;
+            asked.pressed.insert_if(Function::ShiftUp, ry > 0.0);
+            asked.pressed.insert_if(Function::ShiftDown, ry < 0.0);
         } else if ry.abs() < 0.3 {
             *rstick_held = false;
         }
@@ -209,18 +211,29 @@ pub(crate) fn gather_input(
     // flick steering while a finger steers.
     let touch_steer =
         crate::touch::apply_to_raw(&touch.0, &mut r, key_left || key_right, key_thr || key_brk);
+    let touch_pedals = touch.0.throttle.is_some() || touch.0.brake.is_some();
     if touch_steer {
-        sim.0.cars[0].shaper.flick = false;
+        asked.flick = false;
+        asked.from.steer = Some(DeviceKind::Touch);
     }
-    if touch_steer || touch.0.throttle.is_some() || touch.0.brake.is_some() {
+    if touch_pedals && !key_thr && !key_brk {
+        asked.from.pedals = Some(DeviceKind::Touch);
+    }
+    if touch_steer || touch_pedals {
         active = "touch".to_string();
     }
-    own_control |= touch.0.own_control;
-    up |= touch.0.shift_up;
-    down |= touch.0.shift_down;
-    reset |= touch.0.reset;
-    cam_next |= touch.0.camera;
-    help |= touch.0.help;
+    asked.held.insert_if(Function::Handbrake, touch.0.handbrake);
+    for (f, on) in [
+        (Function::CarControl, touch.0.own_control),
+        (Function::ShiftUp, touch.0.shift_up),
+        (Function::ShiftDown, touch.0.shift_down),
+        (Function::Reset, touch.0.reset),
+        (Function::Camera, touch.0.camera),
+        (Function::Help, touch.0.help),
+        (Function::Pause, touch.0.pause),
+    ] {
+        asked.pressed.insert_if(f, on);
+    }
 
     if wheel.live_pad != live_pad {
         wheel.live_pad = live_pad;
@@ -234,6 +247,7 @@ pub(crate) fn gather_input(
             r.steer = s;
             r.direct_steer = true;
             r.analog_steer = false;
+            asked.from.steer = Some(DeviceKind::Wheel);
         }
     }
     if (wi.throttle.is_some() || wi.brake.is_some()) && !key_thr && !key_brk {
@@ -241,20 +255,19 @@ pub(crate) fn gather_input(
         r.brake = wi.brake.unwrap_or(0.0);
         r.direct_pedals = true;
         r.analog_pedals = false;
+        asked.from.pedals = Some(DeviceKind::Wheel);
     }
     r.clutch = wi.clutch.unwrap_or(0.0);
-    {
-        use crate::wheel::Func;
-        if wi.held[Func::Handbrake.idx()] {
-            r.handbrake = 1.0;
-        }
-        up |= wi.pressed[Func::ShiftUp.idx()];
-        down |= wi.pressed[Func::ShiftDown.idx()];
-        reset |= wi.pressed[Func::Reset.idx()];
-        cam_next |= wi.pressed[Func::Camera.idx()];
-        restart_run |= wi.pressed[Func::RestartRun.idx()];
-        start_run |= wi.pressed[Func::StartRun.idx()];
-        own_control |= wi.pressed[Func::CarControl.idx()];
+    for w in crate::wheel::Func::ALL {
+        let f = Function::from(w);
+        asked.held.insert_if(f, wi.held[w.idx()]);
+        asked
+            .pressed
+            .insert_if(f, one_shot(f) && wi.pressed[w.idx()]);
+    }
+    // (On or off, whichever device holds it.)
+    if asked.held.contains(Function::Handbrake) {
+        r.handbrake = 1.0;
     }
     if let Some(name) = &wi.device {
         let short: String = name.chars().take(28).collect();
@@ -263,33 +276,64 @@ pub(crate) fn gather_input(
     if wheel.active != active {
         wheel.active = active;
     }
-    raw.0 = r;
+    asked.raw = r;
+}
 
+/// What the functions pressed this frame do, whatever device gave them (`gather_input`,
+/// just before, filled the seat). Those of the drawer, the replay, the cards and the
+/// screenshot are their own modules'.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn act(
+    seat: Res<Seat>,
+    mut sim: ResMut<SimRes>,
+    mut view: ResMut<ViewSettings>,
+    // (Player 1's view and map: the keys act on the first, `views::ViewId::FIRST`.)
+    mut views: Query<(&crate::views::ViewId, &mut CamState)>,
+    mut maps: Query<(&crate::views::ViewId, &mut crate::minimap::MinimapMode)>,
+    mut flags: ResMut<UiFlags>,
+    mut audio: Option<ResMut<EngineAudio>>,
+    mut scene_msg: ResMut<crate::control::ControlUi>,
+    time: Res<Time>,
+    mut exit: MessageWriter<AppExit>,
+    choice: Res<crate::cars::CarChoice>,
+    menu: Res<crate::touch_menu::TouchMenu>,
+    // (One parameter for these: a system takes at most 16.)
+    (mut run_ask, mut start_ask, mut reset_ask): (
+        ResMut<crate::course_run::RestartAsk>,
+        ResMut<crate::course_run::StartAsk>,
+        ResMut<crate::course_run::ResetAsk>,
+    ),
+    // (The "Try this" card: Esc ends it, and does not quit.)
+    try_card: Option<Res<crate::try_card::TryCard>>,
+) {
+    let asked = seat.frame();
+    if sim.0.aids.flick != asked.flick {
+        sim.0.aids.flick = asked.flick;
+    }
+    if asked.pressed.is_empty() {
+        return;
+    }
+    let pressed = |f: Function| asked.pressed.contains(f);
     // Paused (replaying): the live car stays exactly as it stopped, so no shifts or
     // resets are queued; the arrow keys and Space drive the replay instead.
-    if flags.paused {
-        up = false;
-        down = false;
-        neutral = false;
-        reset = false;
-        // (The car's own control keeps each car's way from before the two merged: a roof
-        // opens and closes while paused, it is no part of the live car's motion; the 4x4
-        // lever does not, as the shifts.)
-        own_control &= crate::cars::has_sunroof(sim.0.cars[0].kind);
-    }
-    if own_control {
+    // (As the frame's input was read: `Actions::live`.)
+    let live = asked.live;
+    // (The car's own control keeps each car's way from before the two merged: a roof
+    // opens and closes while paused, it is no part of the live car's motion; the 4x4
+    // lever does not, as the shifts.)
+    if pressed(Function::CarControl) && (live || crate::cars::has_sunroof(sim.0.cars[0].kind)) {
         car_control(&mut sim.0, choice.persist);
     }
-    if neutral {
+    if pressed(Function::Neutral) && live {
         sim.0.cars[0].queue_neutral();
     }
-    if up {
+    if pressed(Function::ShiftUp) && live {
         sim.0.cars[0].queue_shift(true);
     }
-    if down {
+    if pressed(Function::ShiftDown) && live {
         sim.0.cars[0].queue_shift(false);
     }
-    if reset {
+    if pressed(Function::Reset) && live {
         // On the Scrub Loop or the Test Yard: to a safe spot nearby (`course_run`).
         let c = sim.0.cars[0].car.cg_position();
         if sim.0.in_lot() && crate::course_run::in_a_place([c.x, c.z]) {
@@ -298,59 +342,59 @@ pub(crate) fn gather_input(
             sim.0.reset_in_place(0);
         }
     }
-    if restart_run && !flags.paused {
+    if pressed(Function::RestartRun) && live {
         run_ask.0 = true;
     }
     // (Taken by `course_run`, which opens "Who's driving?" only standing in a start box.)
-    if start_run && !flags.paused {
+    if pressed(Function::StartRun) && live {
         start_ask.0 = true;
     }
-    if just(Action::Restart) && !flags.paused {
+    if pressed(Function::BackToStart) && live {
         back_to_start(&mut sim.0);
     }
     let first = crate::views::ViewId::FIRST;
-    if cam_next {
+    if pressed(Function::Camera) {
         if let Some((_, mut cam)) = views.iter_mut().find(|v| *v.0 == first) {
             cam.mode = cam.mode.next();
         }
     }
-    if just(Action::Flex) {
+    if pressed(Function::FrameFlex) {
         view.flex_idx = (view.flex_idx + 1) % FLEX_STEPS.len();
     }
-    if just(Action::Body) {
+    if pressed(Function::Body) {
         view.body_mode = view.body_mode.next();
     }
-    if just(Action::Engine) {
+    if pressed(Function::Engine) {
         next_engine(&mut sim.0);
     }
-    if just(Action::Car) && !flags.paused {
+    if pressed(Function::Car) && live {
         // Next car, where this one stands; the choice is saved for the next run.
         let next = sim.0.cars[0].kind.next();
         if let Err(e) = choose_car(&mut sim.0, next, choice.persist) {
             warn!("{e}");
         }
     }
-    if just(Action::NextScene) && !flags.paused {
+    if pressed(Function::NextScene) && live {
         // Next scene: parking lot -> Tusa-Cefalù (those that are baked).
         let next = sim.0.scene.next();
         if let Err(e) = choose_scene(&mut sim.0, next) {
             scene_msg.toasts.push((e, scene_msg_now(&time) + 6.0));
         }
     }
-    if just(Action::Aids) {
-        sim.0.cars[0].shaper.traction_aid = !sim.0.cars[0].shaper.traction_aid;
+    if pressed(Function::InputAids) {
+        sim.0.aids.traction = !sim.0.aids.traction;
     }
-    if help {
+    if pressed(Function::Help) {
         flags.help = !flags.help;
     }
     // (Not while the touch menu is open: it holds the pause until it closes.)
-    if (just(Action::Pause) || touch.0.pause) && !menu.open {
+    if pressed(Function::Pause) && !menu.open {
         flags.paused = !flags.paused;
     }
-    if just(Action::Mute) {
+    if pressed(Function::EngineSound) {
         engine_sound(audio.as_deref_mut());
     }
-    if map_toggle {
+    if pressed(Function::Minimap) {
         if let Some((_, mut minimap)) = maps.iter_mut().find(|v| *v.0 == first) {
             minimap.step();
         }
@@ -358,7 +402,7 @@ pub(crate) fn gather_input(
     // (In a browser tab Esc does not end the game: the page would just go blank. iOS apps
     // do not quit themselves.)
     let try_card_up = try_card.is_some_and(|t| t.shown);
-    if crate::help::can_quit() && !try_card_up && fixed(&[KeyCode::Escape]) {
+    if pressed(Function::Quit) && crate::help::can_quit() && !try_card_up {
         exit.write(AppExit::Success);
     }
 }
@@ -825,14 +869,21 @@ pub(crate) fn autodrive(sim: &mut crate::sim::Sim) -> RawInput {
 mod tests {
     use crate::scene::SceneId;
 
-    /// `gather_input` in a bare world: the resources it reads, at their defaults, the
-    /// choice not saved (`CarChoice.persist` off, as in tool runs).
+    /// One frame's input: the devices read, then what was asked for done.
+    fn run_input(w: &mut bevy::prelude::World) {
+        use bevy::ecs::system::RunSystemOnce;
+        w.run_system_once(super::gather_input).unwrap();
+        w.run_system_once(super::act).unwrap();
+    }
+
+    /// `gather_input` and `act` in a bare world: the resources they read, at their defaults,
+    /// the choice not saved (`CarChoice.persist` off, as in tool runs).
     fn world(sim: crate::sim::Sim) -> bevy::prelude::World {
         use bevy::prelude::*;
         let mut w = World::new();
         w.insert_resource(ButtonInput::<KeyCode>::default());
         w.insert_resource(crate::wheel::WheelState::default());
-        w.insert_resource(crate::RawInputRes::default());
+        w.init_resource::<crate::controls::Seat>();
         w.insert_resource(crate::SimRes(sim));
         w.insert_resource(crate::car_view::ViewSettings::default());
         w.spawn(crate::camera::MainCamera);
@@ -896,33 +947,31 @@ mod tests {
         // Throttle held: no driving input.
         w.resource_mut::<ButtonInput<KeyCode>>()
             .press(KeyCode::ArrowUp);
-        {
-            use bevy::ecs::system::RunSystemOnce;
-            w.run_system_once(super::gather_input).unwrap();
-        }
-        assert_eq!(w.resource::<crate::RawInputRes>().0.throttle, 0.0);
+        run_input(&mut w);
+        assert_eq!(
+            w.resource::<crate::controls::Seat>().frame().raw.throttle,
+            0.0
+        );
         assert!(w.resource::<crate::name_prompt::NamePrompt>().is_open());
     }
 
     /// One frame with key `k` just pressed (its default binding).
     fn press(w: &mut bevy::prelude::World, k: bevy::prelude::KeyCode) {
-        use bevy::ecs::system::RunSystemOnce;
         use bevy::prelude::*;
         w.resource_mut::<ButtonInput<KeyCode>>().press(k);
-        w.run_system_once(super::gather_input).unwrap();
+        run_input(w);
         w.resource_mut::<ButtonInput<KeyCode>>().reset_all();
     }
 
     /// One frame with key `k` just pressed while the command modifier is held (Cmd-R on
     /// macOS, Ctrl-R elsewhere: back to the start).
     fn press_cmd(w: &mut bevy::prelude::World, k: bevy::prelude::KeyCode) {
-        use bevy::ecs::system::RunSystemOnce;
         use bevy::prelude::*;
         let cmd = crate::keymap::cmd_keys()[0];
         w.resource_mut::<ButtonInput<KeyCode>>().press(cmd);
         w.resource_mut::<ButtonInput<KeyCode>>().clear();
         w.resource_mut::<ButtonInput<KeyCode>>().press(k);
-        w.run_system_once(super::gather_input).unwrap();
+        run_input(w);
         w.resource_mut::<ButtonInput<KeyCode>>().reset_all();
     }
 
@@ -1032,12 +1081,11 @@ mod tests {
 
     /// One frame with a controller button just pressed on a pad entity.
     fn press_pad(w: &mut bevy::prelude::World, b: bevy::prelude::GamepadButton) {
-        use bevy::ecs::system::RunSystemOnce;
         use bevy::prelude::*;
         let mut pad = Gamepad::default();
         pad.digital_mut().press(b);
         let e = w.spawn(pad).id();
-        w.run_system_once(super::gather_input).unwrap();
+        run_input(w);
         w.despawn(e);
     }
 
@@ -1166,7 +1214,6 @@ mod tests {
     #[test]
     fn d_pad_left_and_the_roof_tap_are_the_cars_own_control() {
         use crate::cars::{self, CarKind};
-        use bevy::ecs::system::RunSystemOnce;
         use bevy::prelude::GamepadButton;
         let _lock = cars::SUNROOF_TEST_LOCK
             .lock()
@@ -1176,7 +1223,7 @@ mod tests {
             w.resource_mut::<crate::touch_view::TouchFrameRes>()
                 .0
                 .own_control = true;
-            w.run_system_once(super::gather_input).unwrap();
+            run_input(w);
             w.resource_mut::<crate::touch_view::TouchFrameRes>()
                 .0
                 .own_control = false;
@@ -1227,6 +1274,21 @@ mod tests {
         assert_eq!(id(&w), before, "one engine: nothing to swap");
     }
 
+    /// T switches the traction aid, the player's (`Sim::aids`), off and on again; also while
+    /// paused.
+    #[test]
+    fn t_key_switches_the_traction_aid() {
+        use bevy::prelude::KeyCode;
+        let aid = |w: &bevy::prelude::World| w.resource::<crate::SimRes>().0.aids.traction;
+        let mut w = world(crate::sim::Sim::new());
+        assert!(aid(&w), "on for a new player");
+        press(&mut w, KeyCode::KeyT);
+        assert!(!aid(&w));
+        w.resource_mut::<crate::UiFlags>().paused = true;
+        press(&mut w, KeyCode::KeyT);
+        assert!(aid(&w));
+    }
+
     #[test]
     fn v_key_turns_the_engine_sound_off_and_on() {
         use bevy::prelude::KeyCode;
@@ -1248,7 +1310,6 @@ mod tests {
     #[test]
     fn u_key_and_d_pad_right_step_the_minimap() {
         use crate::minimap::MinimapMode as M;
-        use bevy::ecs::system::RunSystemOnce;
         use bevy::prelude::*;
         let mut w = world(crate::sim::Sim::new());
         let mode = |w: &mut World| *w.query::<&M>().single(w).unwrap();
@@ -1266,7 +1327,7 @@ mod tests {
         let mut pad = Gamepad::default();
         pad.digital_mut().press(GamepadButton::DPadRight);
         let e = w.spawn(pad).id();
-        w.run_system_once(super::gather_input).unwrap();
+        run_input(&mut w);
         w.despawn(e);
         assert_eq!(mode(&mut w), near);
     }
@@ -1341,7 +1402,6 @@ mod tests {
     fn the_wheels_start_and_own_control_buttons() {
         use crate::course_run::StartAsk;
         use crate::wheel::{Binding, Func, Source, WheelState};
-        use bevy::ecs::system::RunSystemOnce;
         use bevy::prelude::*;
         let mut w = world(sim_with(crate::cars::CarKind::Hatchback4x4));
         let e = Entity::from_raw_u32(7).unwrap();
@@ -1361,7 +1421,7 @@ mod tests {
         let frame = |w: &mut World, b: GamepadButton, v: f32| {
             w.resource_mut::<WheelState>()
                 .raw(e, Source::Button(b), v, 0.0);
-            w.run_system_once(super::gather_input).unwrap();
+            run_input(w);
         };
         frame(&mut w, start, 1.0);
         assert!(w.resource::<StartAsk>().0);
@@ -1390,14 +1450,14 @@ mod tests {
         let mut runs = Runs::for_tests();
         runs.last_name = Some("Anna".into());
         w.insert_resource(runs);
-        let frame = |w: &mut World, raw: &crate::shaping::RawInput| {
+        let frame = |w: &mut World, raw: &crate::controls::shaping::RawInput| {
             if !w.resource::<crate::UiFlags>().paused {
                 w.resource_mut::<crate::SimRes>().0.tick(raw);
             }
             w.run_system_once(update_runs).unwrap();
         };
         let phase = |w: &World| w.resource::<Runs>().run.as_ref().map(|r| r.1.phase);
-        let still = crate::shaping::RawInput::default();
+        let still = crate::controls::shaping::RawInput::default();
         for _ in 0..2000 {
             frame(&mut w, &still);
             if phase(&w) == Some(Phase::Ready) {
@@ -1444,7 +1504,7 @@ mod tests {
             "the yard's cones out ({out} with the lot's {lot})"
         );
         // Driven off: the clock runs, under the name.
-        let go = crate::shaping::RawInput {
+        let go = crate::controls::shaping::RawInput {
             throttle: 0.6,
             ..Default::default()
         };
@@ -1467,10 +1527,119 @@ mod tests {
         );
     }
 
+    /// A press is the game's for one drawn frame, also when no physics step runs in it: seen
+    /// once, done once, and over in the next frame while the key is still down.
+    #[test]
+    fn a_press_is_seen_once_with_no_steps() {
+        use crate::controls::{Function, Seat};
+        use bevy::prelude::*;
+        let mut w = world(crate::sim::Sim::new());
+        // (No time has passed: no step.)
+        let steps = |w: &mut World| {
+            let raw = w.resource::<Seat>().frame().raw;
+            w.resource_mut::<crate::SimRes>().0.advance(0.0, &raw)
+        };
+        w.resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::KeyU);
+        run_input(&mut w);
+        assert_eq!(steps(&mut w), 0);
+        let a = *w.resource::<Seat>().frame();
+        assert!(a.pressed.contains(Function::Minimap));
+        assert!(a.held.contains(Function::Minimap));
+        let after = *w
+            .query::<&crate::minimap::MinimapMode>()
+            .single(&w)
+            .unwrap();
+        assert_ne!(after, crate::minimap::MinimapMode::default(), "done");
+        // The next frame, the key still down (the engine clears its edges between two).
+        w.resource_mut::<ButtonInput<KeyCode>>().clear();
+        run_input(&mut w);
+        assert_eq!(steps(&mut w), 0);
+        let a = *w.resource::<Seat>().frame();
+        assert!(a.pressed.is_empty(), "{:?}", a.pressed);
+        assert!(a.held.contains(Function::Minimap));
+        let still = *w
+            .query::<&crate::minimap::MinimapMode>()
+            .single(&w)
+            .unwrap();
+        assert_eq!(still, after, "not done again");
+    }
+
+    /// The seat names the kind of device that steers and works the pedals: a finger over a
+    /// controller, a held key over both. While a finger steers there is no flick steering.
+    #[test]
+    fn the_seat_names_what_steers() {
+        use crate::controls::{DeviceKind, Seat, Source};
+        use bevy::prelude::*;
+        let from = |w: &World| w.resource::<Seat>().frame().from;
+        let both = |k: DeviceKind| Source {
+            steer: Some(k),
+            pedals: Some(k),
+        };
+        let flick = |w: &World| w.resource::<crate::SimRes>().0.aids.flick;
+        let mut w = world(crate::sim::Sim::new());
+        assert_eq!(from(&w), Source::default());
+        run_input(&mut w);
+        assert_eq!(from(&w), both(DeviceKind::Keyboard));
+        w.spawn(Gamepad::default());
+        run_input(&mut w);
+        assert_eq!(from(&w), both(DeviceKind::Controller));
+        assert!(flick(&w));
+        {
+            let mut t = w.resource_mut::<crate::touch_view::TouchFrameRes>();
+            t.0.steer = Some(0.5);
+            t.0.throttle = Some(0.3);
+        }
+        run_input(&mut w);
+        assert_eq!(from(&w), both(DeviceKind::Touch));
+        assert!(!flick(&w), "a finger steers");
+        w.resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::ArrowLeft);
+        run_input(&mut w);
+        assert_eq!(from(&w).steer, Some(DeviceKind::Keyboard));
+        assert_eq!(from(&w).pedals, Some(DeviceKind::Touch));
+        assert!(flick(&w), "a key steers: the player's setting again");
+    }
+
+    /// A bound wheel steers directly, and the seat says so (the force feedback's gate asks
+    /// it); a held steering key takes over.
+    #[test]
+    fn the_seat_names_a_bound_wheel() {
+        use crate::controls::{DeviceKind, Seat};
+        use crate::wheel::{Binding, Func, Source, WheelState};
+        use bevy::prelude::*;
+        let mut w = world(crate::sim::Sim::new());
+        let e = Entity::from_raw_u32(7).unwrap();
+        let rim = Source::Axis(GamepadAxis::Other(65536));
+        {
+            let mut ws = w.resource_mut::<WheelState>();
+            ws.path = std::env::temp_dir().join("m7-unused.json");
+            ws.connect(e, "W", None, None);
+            ws.bind(
+                e,
+                Func::Steer,
+                Binding::new(rim, 0.0, 1.0, Func::Steer),
+                0.0,
+            );
+            ws.raw(e, rim, 0.3, 0.0);
+        }
+        run_input(&mut w);
+        let a = *w.resource::<Seat>().frame();
+        assert_eq!(a.from.steer, Some(DeviceKind::Wheel));
+        assert_eq!(a.from.pedals, Some(DeviceKind::Keyboard));
+        assert!(a.raw.direct_steer && a.raw.steer > 0.0);
+        w.resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::ArrowLeft);
+        run_input(&mut w);
+        let a = *w.resource::<Seat>().frame();
+        assert_eq!(a.from.steer, Some(DeviceKind::Keyboard));
+        assert!(!a.raw.direct_steer);
+    }
+
     #[test]
     fn pad_curve_is_progressive() {
         // The gamepad's default response on all three controls.
-        use crate::response::{Control, ResponseSet};
+        use crate::controls::shaping::curve::{Control, ResponseSet};
         let resp = ResponseSet::default().gamepad;
         for c in Control::ALL {
             let pad = resp.get(c);

@@ -7,6 +7,10 @@
   On the globe each challenge on the earth has a gold ring at its start box, named close
   in: click it and press Enter to land in the box, facing the way the run goes. The
   course's gates and bands are drawn within 400 m and cast no shadow on `low`.
+- The driver's controls are rebuilt inside, with nothing to notice in the driving: keys,
+  controller, wheel and touch behave as before. One thing shows: the drawer's Controller
+  tab gives the car's own full lock right after a reset or a change of car, where it said
+  24.7 degrees until the car had moved on a step.
 - For developers: the car models can be written as GLB files, which Blender opens:
   `7m --export-models DIR` writes every parked vehicle and every driven car,
   `--export-vehicle KIND[,COLOUR] OUT.glb` and `--export-car NAME OUT.glb` one. Wheels,

@@ -4,9 +4,9 @@
 
 use crate::cars::CarKind;
 use crate::circuit::{Circuit, FORD_D};
+use crate::controls::shaping::{RawInput, KEY_BRAKE};
 use crate::course_run::{step, Runs};
 use crate::courses::Phase;
-use crate::shaping::{RawInput, KEY_BRAKE};
 use crate::sim::{Sim, DT};
 use m7_physics::nalgebra::Point3;
 

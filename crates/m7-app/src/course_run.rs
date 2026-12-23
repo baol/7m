@@ -388,7 +388,7 @@ pub fn class_of(sim: &crate::sim::Sim) -> Class {
         car: kind.key().to_string(),
         car_label: kind.label().to_string(),
         fit: fit.join(", "),
-        aids: sim.cars[0].shaper.traction_aid,
+        aids: sim.aids.traction,
         road: road.join(", "),
     }
 }
@@ -1053,7 +1053,7 @@ fn advance(
     if let Some(live) = runs.live.as_mut() {
         live.wall += frame.wall_dt;
         live.autodrive |= frame.autodrive;
-        live.aids |= sim.cars[0].shaper.traction_aid;
+        live.aids |= sim.aids.traction;
         if !live.changed {
             let now = class_of(sim);
             live.changed = live.params != params_print(sim)
@@ -1132,7 +1132,7 @@ fn coast_events(
                     splits: Vec::new(),
                     wall: 0.0,
                     autodrive: frame.autodrive,
-                    aids: sim.cars[0].shaper.traction_aid,
+                    aids: sim.aids.traction,
                     changed: false,
                 });
             }
@@ -2461,7 +2461,7 @@ mod tests {
         let ((mut sim, i, spot), (mut twin, ..)) = (start(true), start(false));
         let (mut r, mut rt) = (runs(), runs());
         let before = sim.cones[i].clone();
-        let input = crate::shaping::RawInput {
+        let input = crate::controls::shaping::RawInput {
             clutch: 1.0,
             ..Default::default()
         };

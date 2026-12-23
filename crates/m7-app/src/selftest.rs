@@ -1,7 +1,7 @@
 //! Headless self-test (`--selftest`): drives the real `Sim` (physics, input shaping,
 //! contacts, cones) through a scripted run and checks it stays sane. No window, no Bevy.
 
-use crate::shaping::{RawInput, KEY_BRAKE};
+use crate::controls::shaping::{RawInput, KEY_BRAKE};
 use crate::sim::{Sim, DT};
 use m7_physics::nalgebra::Vector3;
 use std::time::Instant;
@@ -85,7 +85,7 @@ impl Checker {
     }
 }
 
-/// Simple pursuit driver producing *raw* keyboard-style input (the shaper still applies).
+/// Simple pursuit driver producing *raw* keyboard-style input (the shaping still applies).
 pub(crate) fn steer_to(sim: &Sim, target: [f64; 2]) -> f64 {
     let pose = sim.cars[0].car.chassis_pose();
     let l = pose.inverse_transform_point(&m7_physics::nalgebra::Point3::new(

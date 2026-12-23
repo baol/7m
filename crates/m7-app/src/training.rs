@@ -1396,7 +1396,7 @@ mod tests {
     // -----------------------------------------------------------------------------------
 
     use crate::cars::CarKind;
-    use crate::shaping::{RawInput, KEY_BRAKE};
+    use crate::controls::shaping::{RawInput, KEY_BRAKE};
     use crate::sim::{Sim, DT};
     use m7_physics::nalgebra::Point3;
 

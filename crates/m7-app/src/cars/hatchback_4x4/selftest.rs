@@ -1,8 +1,8 @@
 //! The hatchback 4x4's part of the self-test (`cars::CarDef::selftest`), after the
 //! roadster's (the run's own lines).
 
+use crate::controls::shaping::RawInput;
 use crate::selftest::*;
-use crate::shaping::RawInput;
 use crate::sim::{Sim, DT};
 use m7_physics::nalgebra::Vector3;
 use std::time::Instant;

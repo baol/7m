@@ -1779,7 +1779,7 @@ Tuning to meet a test changes physical parameters, never adds fudge factors.
   when the rear slip angle passes 4-8 deg it blends to caster countersteer (the stick then
   sets the front slip angle, 9 deg at full stick), and the hands catch the body-slip rate
   (4 deg per rad/s, in a slide always, otherwise fading in from 90 to 180 km/h); see
-  `InputShaper::update` and docs/manual.md, "Gamepad".
+  `controls/shaping/stick.rs` and docs/manual.md, "Gamepad".
 - Setup drawer (egui), telemetry plots with a 5-minute replay, the drive recorder
   (`telemetry.csv`; position, scene, road station / offset and contact force appended
   after the physics columns, read by `7m --where`), and the optional control channel for

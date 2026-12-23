@@ -1886,7 +1886,7 @@ mod tests {
         let p = area.piece("gravel").unwrap();
         let x = crate::training::WALL_X - p.start_u - 12.0;
         sim.teleport(0, [x, p.centre_z], std::f64::consts::PI);
-        let hold = crate::shaping::RawInput {
+        let hold = crate::controls::shaping::RawInput {
             brake: 1.0,
             direct_pedals: true,
             ..Default::default()
@@ -1901,7 +1901,7 @@ mod tests {
             }
         }
         assert_eq!(sim.cars[0].car.telemetry().gear, -1);
-        let go = crate::shaping::RawInput {
+        let go = crate::controls::shaping::RawInput {
             throttle: 0.15,
             direct_pedals: true,
             ..Default::default()

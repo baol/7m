@@ -7,10 +7,10 @@
 
 use crate::cars::CarKind;
 use crate::circuit::Circuit;
+use crate::controls::shaping::{RawInput, KEY_BRAKE};
 use crate::course_run::{self, step, step_with, Frame, Runs};
 use crate::courses::{Course, Phase, Place};
 use crate::loop_tests as lt;
-use crate::shaping::{RawInput, KEY_BRAKE};
 use crate::sim::{Sim, DT};
 use crate::test_yard::{TestYard, WET_BAND, WET_MU};
 use crate::training::Look;

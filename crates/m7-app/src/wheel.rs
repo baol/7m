@@ -375,7 +375,7 @@ pub struct WheelSettings {
     pub lock_deg: f32,
     /// Brake pedal curve exponent (1 = linear).
     pub brake_gamma: f32,
-    /// Gamepad: flick steering (`shaping::FLICK_EDGE`), on by default.
+    /// Gamepad: flick steering (`controls::shaping::FLICK_EDGE`), on by default.
     pub flick_steer: bool,
 }
 
@@ -556,9 +556,9 @@ pub struct WheelState {
     /// HUD suffix (" FFB on" / " FFB off", empty without an FFB wheel).
     pub ffb_label: String,
     /// Response curves (gamepad and per bound device), saved with the bindings.
-    pub response: crate::response::ResponseSet,
+    pub response: crate::controls::shaping::curve::ResponseSet,
     /// What the Response section edits (`None`: the device in use).
-    pub response_pick: Option<crate::response::Target>,
+    pub response_pick: Option<crate::controls::shaping::curve::Target>,
     /// Gamepad travel before the response curve this frame: stick (−1..1), RT, LT.
     pub live_pad: [f64; 3],
     /// Bound-device travel before the response curve per control (steering as a fraction of
@@ -645,7 +645,7 @@ impl WheelState {
             }
         }
         if let Some(r) = v.get("response") {
-            self.response = crate::response::ResponseSet::from_json(r);
+            self.response = crate::controls::shaping::curve::ResponseSet::from_json(r);
         }
         // (A missing section or entry: the default keys.)
         self.keys = crate::keymap::KeyMap::from_json(v.get("keyboard").unwrap_or(&Value::Null));
@@ -898,8 +898,8 @@ impl WheelState {
     /// The device whose response the Controller tab edits: the user's pick while it is
     /// still there, else the bound wheel providing steering (or the first bound driving
     /// device), else the plain gamepad.
-    pub fn response_target(&self) -> crate::response::Target {
-        use crate::response::Target;
+    pub fn response_target(&self) -> crate::controls::shaping::curve::Target {
+        use crate::controls::shaping::curve::Target;
         let devs = self.driving_devices();
         match &self.response_pick {
             Some(Target::Gamepad) => return Target::Gamepad,
@@ -948,7 +948,7 @@ impl WheelState {
     /// Read every bound function from the connected devices (first device binding a
     /// function wins). Nothing is reported while a bind capture is armed.
     pub fn poll(&mut self) -> WheelInput {
-        use crate::response::Control;
+        use crate::controls::shaping::curve::Control;
         let mut out = WheelInput::default();
         self.live_wheel = Default::default();
         if self.capture.is_some() {
@@ -1345,7 +1345,7 @@ mod tests {
 
     #[test]
     fn response_in_controls_file() {
-        use crate::response::{Control, Curve, Response, ResponseSet, Target};
+        use crate::controls::shaping::curve::{Control, Curve, Response, ResponseSet, Target};
         let path =
             std::env::temp_dir().join(format!("m7-controls-response-{}.json", std::process::id()));
         // An old file (no "response" key) loads with the defaults and keeps its other keys.
@@ -1375,7 +1375,7 @@ mod tests {
 
     #[test]
     fn bound_wheel_response_defaults_linear_and_applies() {
-        use crate::response::{Control, Curve, Target};
+        use crate::controls::shaping::curve::{Control, Curve, Target};
         let mut w = WheelState {
             path: std::env::temp_dir().join("m7-unused.json"),
             ..Default::default()

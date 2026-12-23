@@ -274,7 +274,7 @@ mod tests {
             let x = crate::training::WALL_X - p.start_u - 12.0;
             sim.teleport(0, [x, p.centre_z], std::f64::consts::PI);
             // (On the brakes: the ramps.)
-            let hold = crate::shaping::RawInput {
+            let hold = crate::controls::shaping::RawInput {
                 brake: 1.0,
                 direct_pedals: true,
                 ..Default::default()

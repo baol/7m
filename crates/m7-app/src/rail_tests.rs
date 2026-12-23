@@ -6,9 +6,9 @@
 //! rail. A car coming down onto a rail, a concrete barrier or a low wall rests on it.
 
 use crate::cars::CarKind;
+use crate::controls::shaping::RawInput;
 use crate::layout::{Layout, Obstacle, ObstacleGrid, ObstacleKind, Shape, BARRIER_Y, RAIL_BEAM};
 use crate::scene::SceneId;
-use crate::shaping::RawInput;
 use crate::sim::{Sim, DT};
 use m7_physics::nalgebra::{UnitQuaternion, Vector3};
 use m7_physics::{Car, Composite};

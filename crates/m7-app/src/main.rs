@@ -36,6 +36,9 @@ mod loop_tests;
 mod courses;
 mod control;
 mod control_web;
+mod controls;
+#[cfg(test)]
+mod controls_parity;
 #[cfg(test)]
 mod crash_tests;
 mod drawer;
@@ -140,7 +143,6 @@ mod results;
 mod results_demo;
 #[cfg(test)]
 mod rail_tests;
-mod response;
 mod rewind;
 mod road_board;
 mod road_course;
@@ -158,7 +160,6 @@ mod scene;
 mod scene_watch;
 mod scenery_view;
 mod selftest;
-mod shaping;
 mod solar;
 mod sim;
 #[cfg(test)]
@@ -200,16 +201,12 @@ mod world_view;
 use bevy::prelude::*;
 use bevy::render::view::screenshot::{save_to_disk, ScreenshotCaptured};
 use bevy::window::{MonitorSelection, PresentMode, WindowMode, WindowResolution};
-use shaping::RawInput;
+use controls::shaping::RawInput;
 use sim::Sim;
 
 /// The simulation, shared by all systems.
 #[derive(Resource)]
 pub struct SimRes(pub Sim);
-
-/// Driver intent gathered this frame.
-#[derive(Resource, Default)]
-pub struct RawInputRes(pub RawInput);
 
 /// Whether the setup drawer (egui) is using the pointer / keyboard this frame, or the HUD's
 /// clock the pointer (`instruments`); the camera and the driving keys ignore that input.
@@ -754,7 +751,6 @@ fn run(args: Vec<String>) {
     .add_plugins(run_hud::RunHudPlugin)
     // The arrows at the screen's edge to the challenges' starts.
     .add_plugins(start_arrow::StartArrowPlugin)
-    .init_resource::<RawInputRes>()
     .init_resource::<PhysRate>()
     .init_resource::<control::ControlUi>()
     .insert_resource(try_card)
@@ -1186,7 +1182,7 @@ fn set_window_icon(mut done: Local<bool>, _main_thread: bevy::ecs::system::NonSe
 fn step_physics(
     time: Res<Time>,
     mut sim: ResMut<SimRes>,
-    raw: Res<RawInputRes>,
+    seat: Res<controls::Seat>,
     flags: Res<UiFlags>,
     mut rate: ResMut<PhysRate>,
     mut log_timer: Local<f64>,
@@ -1201,7 +1197,7 @@ fn step_physics(
     // The drive recorder only logs live driving (not while paused / replaying).
     if !flags.paused {
         let cost = [dt * 1e3, recorder.phys_ms, recorder.phys_ticks as f64];
-        record_row(&mut recorder, &sim.0, &raw.0, cost);
+        record_row(&mut recorder, &sim.0, &seat.frame().raw, cost);
     }
     *log_timer += dt;
     if *log_timer >= 5.0 {
@@ -1220,7 +1216,7 @@ fn step_physics(
     let ticks = if flags.paused {
         0
     } else {
-        sim.0.advance(dt, &raw.0)
+        sim.0.advance(dt, &seat.frame().raw)
     };
     recorder.phys_ms = t0.elapsed().as_secs_f64() * 1e3;
     recorder.phys_ticks = ticks as u32;
@@ -1487,7 +1483,7 @@ fn replay_row(line: &str) -> Option<(f64, RawInput, i32)> {
 fn replay(path: &str, aids: bool) {
     let text = std::fs::read_to_string(path).expect("cannot read recording");
     let mut sim = Sim::new();
-    sim.cars[0].shaper.traction_aid = aids;
+    sim.aids.traction = aids;
     // Same world as the recording (older recordings: the lot).
     if let Some(id) = incidents::scene_of(&text).filter(|id| *id != scene::SceneId::Lot) {
         if let Err(e) = sim.set_scene(id) {
@@ -1519,7 +1515,7 @@ fn replay(path: &str, aids: bool) {
                 let t = sim.cars[0].car.telemetry();
                 let deg = |a: f64, b: f64| (0.5 * (a + b)).to_degrees();
                 println!("{:6.1} stick {:+.2} steer {:+.2} thr {:.2} {:3.0} km/h beta {:+5.0} aF {:+4.0} aR {:+4.0} kR {:+.2}",
-                    t_sim, raw.steer, sim.cars[0].shaper.steer, sim.cars[0].shaper.throttle, speed * 3.6,
+                    t_sim, raw.steer, sim.cars[0].controller.hands().steer(), sim.cars[0].controller.hands().throttle(), speed * 3.6,
                     v.z.atan2(v.x).to_degrees(), deg(t.wheels[0].alpha, t.wheels[1].alpha),
                     deg(t.wheels[2].alpha, t.wheels[3].alpha), t.wheels[2].kappa.max(t.wheels[3].kappa));
                 println!("        steer torque {:+.1} Nm", sim.cars[0].steer_torque);

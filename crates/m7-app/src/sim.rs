@@ -1,13 +1,13 @@
 //! The simulation: the world (ground, obstacles, cones) and a list of cars
-//! (`sim_car::SimCar`: physics, input shaping, contacts), advanced in fixed 1 ms ticks.
+//! (`sim_car::SimCar`: physics, controller, contacts), advanced in fixed 1 ms ticks.
 //! Plain Rust (no Bevy), shared by the windowed app and the self-test.
 
 use crate::cars::CarKind;
 use crate::cones::Cone;
 use crate::contact::{resolve, CarKin, ContactState, Rails};
+use crate::controls::shaping::{Aids, RawInput};
 use crate::layout::Layout;
 use crate::scene::{RoadScene, SceneId};
-use crate::shaping::RawInput;
 pub use crate::sim_car::SimCar;
 use m7_physics::nalgebra::Vector3;
 use m7_physics::Terrain;
@@ -97,6 +97,9 @@ pub struct Sim {
     /// The guard rails' permanent deflection (`contact::resolve`): the world's, so a rail
     /// bent by one car is bent for every car; straight again in a new scene.
     pub rails: Rails,
+    /// The driver's aids that are on: one pair, the player's, handed to every car's
+    /// controller each tick, as `raw` is (`tick`).
+    pub aids: Aids,
     /// Ticks simulated since start.
     pub ticks: u64,
     /// Physics-time accumulator for the windowed app.
@@ -156,6 +159,7 @@ impl Sim {
             hint_spots: Vec::new(),
             hint_gen: 0,
             rails: Rails::default(),
+            aids: Aids::default(),
             ticks: 0,
             accumulator: 0.0,
         };
@@ -744,8 +748,8 @@ impl Sim {
     }
 
     /// Advance one fixed tick. A car stands frozen while a physics fault stands; with every
-    /// car frozen, nothing moves. Every car is driven by the one `raw` input, player 1's
-    /// (input per player is a later step).
+    /// car frozen, nothing moves. Every car is driven by the one `raw` input and the one set
+    /// of aids, player 1's (input per player is a later step), through its own controller.
     pub fn tick(&mut self, raw: &RawInput) {
         // (The cars not frozen, in order.)
         let mut live = Vec::with_capacity(self.cars.len());
@@ -766,7 +770,7 @@ impl Sim {
         let mut kins = Vec::with_capacity(live.len());
         for &i in &live {
             let sc = &mut self.cars[i];
-            controls.push(sc.shape_input(raw));
+            controls.push(sc.shape_input(raw, self.aids));
             // (The outline for the parameters fitted: the cup hatchback's follows its tyres.)
             let shape = (sc.kind.def().shape)(sc.car.params());
             let kin = CarKin::with_shape(&sc.car, shape);
@@ -1030,6 +1034,53 @@ fn named_places(r: &dyn Roads) -> impl Iterator<Item = &m7_scene::format::Place>
 mod tests {
     use super::*;
     use m7_physics::nalgebra::Point3;
+
+    /// Two cars on the one input, one rolling at 12 m/s and one standing: each controller
+    /// has its own state. The keys turn the wheel less in the fast car, and a car that is
+    /// frozen, or put somewhere else, leaves the other's hands alone.
+    #[test]
+    fn every_car_has_its_own_hands() {
+        let mut sim = Sim::new();
+        let second = SimCar::new(sim.cars[0].kind, sim.terrain.clone());
+        sim.cars.push(second);
+        let (p, yaw) = sim.layout.spawn;
+        // (Beside the first, clear of it: cars do not touch each other.)
+        sim.teleport(1, [p[0], p[1] + 6.0], yaw);
+        // (In the car's axes: straight ahead.)
+        sim.cars[0]
+            .car
+            .set_motion(Vector3::new(12.0, 0.0, 0.0), Vector3::zeros());
+        let raw = RawInput {
+            steer: 1.0,
+            throttle: 1.0,
+            ..Default::default()
+        };
+        let hands = |sim: &Sim, i: usize| {
+            let h = sim.cars[i].controller.hands();
+            (h.steer(), h.throttle())
+        };
+        for _ in 0..200 {
+            sim.tick(&raw);
+        }
+        let (fast, slow) = (hands(&sim, 0), hands(&sim, 1));
+        assert!(
+            fast.0 > 0.0 && slow.0 > 1.5 * fast.0,
+            "steering at 12 m/s {}, standing {}",
+            fast.0,
+            slow.0
+        );
+        // The second car frozen: its hands stay, the first's go on.
+        sim.cars[1].fault = Some("test".to_string());
+        for _ in 0..50 {
+            sim.tick(&raw);
+        }
+        assert_eq!(hands(&sim, 1), slow);
+        assert_ne!(hands(&sim, 0), fast);
+        // The first put somewhere else: its hands start from rest, the second's stay.
+        sim.reset_to_start(0);
+        assert_eq!(hands(&sim, 0), (0.0, 0.0));
+        assert_eq!(hands(&sim, 1), slow);
+    }
 
     /// A knocked cone keeps to its own place: a yard cone is not thrown back to the lot's
     /// walls (the owner's "cones fly away!"). (The Scrub Loop has no cones.)

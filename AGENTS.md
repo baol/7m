@@ -203,7 +203,8 @@ tests first and follow them.
    - `rewind.rs`: `NLINK` if it draws more suspension links than the cars before it.
    - Words written by hand: `cli.rs` only where a fixed option's text names cars (the
      `--car` and `--setup` entries' examples and defaults), `web.rs` (its notes on
-     `?car=`), `help.rs` (the help card), `crates/m7-mcp/src/main.rs` (the
+     `?car=`), `help.rs` (the help card), `controls/function.rs` (the function table's
+     help words, the help card's own: a test compares them), `crates/m7-mcp/src/main.rs` (the
      tool descriptions and the lists of cars, engines and tyre sets: a separate program
      that does not read the table) and `web/index.html` (the car links).
 6. **Docs**: manual ("Choosing a car"), help card, README, CHANGELOG "Unreleased",
