@@ -205,13 +205,9 @@ fn copy_aside(file: &Path, text: &str) -> Result<PathBuf, String> {
 mod tests {
     use super::*;
     use crate::controls::device_file::edited;
+    use crate::controls::figures::{self, AIDS, CONTROLLER, KEYBOARD, WHEEL};
     use serde_json::{json, Value};
     use std::collections::BTreeSet;
-
-    const KEYS: &str = include_str!("../../../../assets/controls/keyboard.json");
-    const CONTROLLER: &str = include_str!("../../../../assets/controls/controller.json");
-    const WHEEL: &str = include_str!("../../../../assets/wheels/wheel.json");
-    const AIDS: &str = include_str!("../../../../assets/controls/aids.json");
 
     /// The game's files are whole and in range (their figures are free to change), and are
     /// what a run without the player's files drives on.
@@ -220,7 +216,7 @@ mod tests {
         assert_eq!(settings(), Settings::built_in());
     }
 
-    /// The path of every value in `v` (`settings.brake.rise`), to `out`.
+    /// The path of every value in `v` (`settings.brake.press_speed`), to `out`.
     fn fields(v: &Value, at: &str, out: &mut BTreeSet<String>) {
         match v.as_object() {
             Some(o) => {
@@ -239,10 +235,10 @@ mod tests {
     #[test]
     fn a_fixture_has_its_games_fields() {
         for (name, game, frozen) in [
-            ("keyboard.json", KEYS, KEYBOARD_FIXTURE),
-            ("controller.json", CONTROLLER, CONTROLLER_FIXTURE),
-            ("wheel.json", WHEEL, WHEEL_FIXTURE),
-            ("aids.json", AIDS, AIDS_FIXTURE),
+            ("keyboard.json", KEYBOARD.text, KEYBOARD_FIXTURE),
+            ("controller.json", CONTROLLER.text, CONTROLLER_FIXTURE),
+            ("wheel.json", WHEEL.text, WHEEL_FIXTURE),
+            ("aids.json", AIDS.text, AIDS_FIXTURE),
         ] {
             let [game, frozen] = [game, frozen].map(|text| {
                 let v: Value = serde_json::from_str(text).unwrap();
@@ -264,7 +260,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("controls")).unwrap();
         let file = paths::keyboard_file(&dir);
-        let old = edited(KEYS, |v| {
+        let old = edited(KEYBOARD.text, |v| {
             v["settings"]["steer"]["return_speed"] = json!(2);
             let throttle = v["settings"]["throttle"].as_object_mut().unwrap();
             throttle.remove("full_press").unwrap();
@@ -292,41 +288,65 @@ mod tests {
         assert_eq!((read, said.len()), (Settings::built_in(), 1));
         assert!(said[0].contains("format: ") && said[0].contains("older"), "{said:?}");
         assert_eq!(std::fs::read_to_string(&file).unwrap(), older);
+
+        // Another kind's goes the same way, each told of on its own.
+        let old = edited(CONTROLLER.text, |v| {
+            v["settings"]["slide"]["catch"] = json!(3);
+            let flick = v["settings"]["flick"].as_object_mut().unwrap();
+            flick.remove("edge").unwrap();
+        });
+        std::fs::write(paths::controller_file(&dir), &old).unwrap();
+        let mut mine = Settings::built_in();
+        mine.controller.slide.catch = 3.0;
+        let (read, said) = Settings::with_player(&dir);
+        assert_eq!((read, said.len()), (mine, 2), "{said:?}");
+        assert!(said[1].ends_with(": flick.edge"), "{said:?}");
+        assert_eq!(Settings::with_player(&dir), (mine, said[..1].to_vec()));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// Figures saved are the next run's. The game's own make no file, and a refused file is
-    /// kept beside the new one.
+    /// Figures saved are the next run's, and no other kind's file is written. The game's own
+    /// make no file, and a refused file is kept beside the new one.
     #[test]
-    fn keys_are_saved_whole() {
-        let dir = std::env::temp_dir().join(format!("m7-key-save-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        let mut mine = Settings::built_in();
-        save_keys(&dir, &mine.keys).unwrap();
-        assert!(!dir.exists(), "the game's figures: nothing to save");
-        mine.keys.steer.reach_halves_at = 61.5 / 3.6;
-        save_keys(&dir, &mine.keys).unwrap();
-        assert_eq!(Settings::with_player(&dir), (mine, Vec::new()));
+    fn figures_are_saved_whole() {
+        for (word, name, x) in [
+            ("keyboard", "steer.reach_halves_at", 61.5),
+            ("controller", "stick.fast_allowance_at", 171.3),
+        ] {
+            let (g, i) = figures::find(&format!("{word}.{name}")).unwrap();
+            let dir = std::env::temp_dir().join(format!("m7-{word}-save-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            let game = Settings::built_in();
+            let mut mine = game;
+            g.save(&dir, &mine).unwrap();
+            assert!(!dir.exists(), "the game's figures: nothing to save");
+            g.set(&mut mine, &[(i, x)]).unwrap();
+            assert_ne!(mine, game);
+            g.save(&dir, &mine).unwrap();
+            assert_eq!(Settings::with_player(&dir), (mine, Vec::new()));
+            for other in GROUPS.iter().filter(|o| o.word() != word) {
+                assert!(!other.file(&dir).exists(), "{}", other.word());
+            }
 
-        let file = paths::keyboard_file(&dir);
-        std::fs::write(&file, "broken").unwrap();
-        save_keys(&dir, &mine.keys).unwrap();
-        assert_eq!(Settings::with_player(&dir), (mine, Vec::new()));
-        let beside = crate::store::list(file.parent().unwrap());
-        let aside: Vec<_> = beside.iter().filter(|p| **p != file).collect();
-        assert_eq!(aside.len(), 1, "{beside:?}");
-        let name = aside[0].file_name().unwrap().to_string_lossy();
-        assert!(name.starts_with("keyboard.json.before-reset-"), "{name}");
-        assert_eq!(std::fs::read_to_string(aside[0]).unwrap(), "broken");
+            let file = g.file(&dir);
+            std::fs::write(&file, "broken").unwrap();
+            g.save(&dir, &mine).unwrap();
+            assert_eq!(Settings::with_player(&dir), (mine, Vec::new()));
+            let beside = crate::store::list(file.parent().unwrap());
+            let aside: Vec<_> = beside.iter().filter(|p| **p != file).collect();
+            assert_eq!(aside.len(), 1, "{beside:?}");
+            let name = aside[0].file_name().unwrap().to_string_lossy();
+            assert!(name.starts_with(&format!("{word}.json.before-reset-")), "{name}");
+            assert_eq!(std::fs::read_to_string(aside[0]).unwrap(), "broken");
 
-        // Moved aside: the file as it was under another name, and none in use.
-        let text = std::fs::read_to_string(&file).unwrap();
-        let to = move_keys_aside(&dir).unwrap().expect("there was one");
-        assert_eq!(std::fs::read_to_string(to).unwrap(), text);
-        let game = Settings::built_in();
-        assert_eq!(Settings::with_player(&dir), (game, Vec::new()));
-        assert_eq!(move_keys_aside(&dir), Ok(None));
-        let _ = std::fs::remove_dir_all(&dir);
+            // Moved aside: the file as it was under another name, and none in use.
+            let text = std::fs::read_to_string(&file).unwrap();
+            let to = g.move_aside(&dir).unwrap().expect("there was one");
+            assert_eq!(std::fs::read_to_string(to).unwrap(), text);
+            assert_eq!(Settings::with_player(&dir), (game, Vec::new()));
+            assert_eq!(g.move_aside(&dir), Ok(None));
+            let _ = std::fs::remove_dir_all(&dir);
+        }
     }
 
     /// The player's files: none, one, all four, and one refused with its name while the others
@@ -342,7 +362,7 @@ mod tests {
 
         let write = |file: &str, text: String| std::fs::write(dir.join(file), text).unwrap();
         let keys = |press: f64| {
-            edited(KEYS, |v| v["settings"]["brake"]["full_press"] = json!(press))
+            edited(KEYBOARD.text, |v| v["settings"]["brake"]["full_press"] = json!(press))
         };
         write("controls/keyboard.json", keys(0.5));
         let mut mine = game;
@@ -351,15 +371,15 @@ mod tests {
 
         write(
             "controls/controller.json",
-            edited(CONTROLLER, |v| v["settings"]["flick"]["edge"] = json!(0.7)),
+            edited(CONTROLLER.text, |v| v["settings"]["flick"]["edge"] = json!(0.7)),
         );
         write(
             "wheels/wheel.json",
-            edited(WHEEL, |v| v["settings"]["handbrake"]["rise"] = json!(5)),
+            edited(WHEEL.text, |v| v["settings"]["handbrake"]["pull_speed"] = json!(5)),
         );
         write(
             "controls/aids.json",
-            edited(AIDS, |v| v["settings"]["traction"]["slip"] = json!(0.2)),
+            edited(AIDS.text, |v| v["settings"]["traction"]["acts_above_slip"] = json!(0.2)),
         );
         mine.controller.flick.edge = 0.7;
         mine.wheel.handbrake.rise = 5.0;

@@ -291,12 +291,14 @@ fn the_scripted_drivers_are_on_the_frozen_figures() {
     let found = places(&files, |l| {
         const OTHERS: [&str; 5] = [
             "built_in(",
-            "game_keys(",
+            "read_game(",
             "settings::settings",
             "settings::{settings",
             "load_player",
         ];
-        !l.contains("fn built_in(") && OTHERS.iter().any(|o| l.contains(o))
+        // (Where a kind's `built_in` is defined: its name, and the line that reads it once.)
+        let defined = l.contains("fn built_in(") || l.contains(".get_or_init(");
+        !defined && OTHERS.iter().any(|o| l.contains(o))
     });
     assert!(found.is_empty(), "{found:#?}");
     let runs = places(&files[..1], |l| {
@@ -324,7 +326,7 @@ fn the_scripted_drivers_are_on_the_frozen_figures() {
 }
 
 /// A device's file is opened, its header checked and its figures read in one place
-/// (`device_file.rs`), which every kind and the aids go through.
+/// (`device_file.rs`), which every kind and the aids go through by their tables (`figures.rs`).
 #[test]
 fn device_files_are_read_one_way() {
     let mut files = sources("controls");
@@ -340,20 +342,10 @@ fn device_files_are_read_one_way() {
             .all(|p| p.starts_with("controls/device_file.rs:")),
         "{by_hand:#?}"
     );
-    let mut readers: Vec<&str> = files
-        .iter()
-        .filter(|f| f.lines.iter().any(|l| l.contains("DeviceFile::open(")))
-        .map(|f| f.path.as_str())
-        .collect();
-    readers.sort_unstable();
-    assert_eq!(
-        readers,
-        [
-            "controls/shaping/keyboard.rs",
-            "controls/shaping/stick.rs",
-            "controls/shaping/traction.rs",
-            "controls/shaping/wheel.rs",
-        ]
+    let opened = places(&files, |l| l.contains("DeviceFile::open("));
+    assert!(
+        opened.len() == 1 && opened[0].starts_with("controls/figures.rs:"),
+        "{opened:#?}"
     );
 }
 
