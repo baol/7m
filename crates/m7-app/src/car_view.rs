@@ -1064,7 +1064,16 @@ pub fn spawn_roadster(
         ));
     }
 
-    spawn_roadster_links(commands, sim, meshes, materials, body_mat, glass_mat, Vec::new());
+    spawn_roadster_links(
+        commands,
+        root,
+        sim_car,
+        meshes,
+        materials,
+        body_mat,
+        glass_mat,
+        Vec::new(),
+    );
 }
 
 /// The roadster's suspension rods, and the drawn car's `CarAssets` with its body's and its
