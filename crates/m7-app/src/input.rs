@@ -9,7 +9,7 @@ use crate::camera::CamState;
 use crate::car_view::{ViewSettings, FLEX_STEPS};
 use crate::controls::function::Kind;
 use crate::controls::shaping::RawInput;
-use crate::controls::{settings, DeviceKind, Function, Seat, Source};
+use crate::controls::{DeviceKind, Function, Seat, Source};
 use crate::keymap::Action;
 use crate::{SimRes, UiFlags};
 use bevy::app::AppExit;
@@ -129,8 +129,10 @@ pub(crate) fn gather_input(
     let key_brk = held(Action::Brake);
     r.steer = (key_right as i32 - key_left as i32) as f64;
     r.throttle = if key_thr { 1.0 } else { 0.0 };
+    // (The brake key presses as far as the settings of the hands it goes to say.)
+    let hands = sim.0.cars[0].controller.hands();
     r.brake = if key_brk {
-        settings::settings().keys.brake.limit
+        hands.settings().keys.brake.limit
     } else {
         0.0
     };
@@ -1058,6 +1060,20 @@ mod tests {
         assert_eq!(sim.scene, SceneId::Lot);
         assert!(!at_start(sim));
         assert!(!cones_back(sim));
+    }
+
+    /// The brake key's limit is the one the car's own hands were given, whichever set that is.
+    #[test]
+    fn the_brake_key_presses_as_far_as_the_hands_settings_say() {
+        use bevy::prelude::{ButtonInput, KeyCode};
+        let mut mine = crate::controls::settings::Settings::fixture();
+        mine.keys.brake.limit = 0.4;
+        let mut w = world(crate::sim::Sim::with_settings(mine));
+        w.resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::ArrowDown);
+        run_input(&mut w);
+        let raw = w.resource::<crate::controls::Seat>().frame().raw;
+        assert_eq!(raw.brake, 0.4);
     }
 
     /// The pause key toggles the pause, but not while the touch menu is open (the game

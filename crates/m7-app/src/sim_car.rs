@@ -6,8 +6,9 @@
 
 use crate::cars::CarKind;
 use crate::contact::{ContactForce, ContactState};
+use crate::controls::settings::Settings;
 use crate::controls::shaping::{Aids, RawInput};
-use crate::controls::{settings, slip_rate_of, CarSide, Controller, Scripted};
+use crate::controls::{slip_rate_of, CarSide, Controller, Scripted};
 use crate::scene::SceneId;
 use crate::sim::{ContactStats, DT, FFB_CUTOFF_HZ};
 use m7_physics::nalgebra::{Point3, Vector3};
@@ -71,15 +72,15 @@ pub struct SimCar {
 
 impl SimCar {
     /// A car of `kind` on its default setup on `terrain`, at its rest pose (not yet put
-    /// anywhere: `Sim::reset_to_start`).
-    pub fn new(kind: CarKind, terrain: Arc<dyn Terrain>) -> SimCar {
+    /// anywhere: `Sim::reset_to_start`). `settings`: the figures its controller keeps.
+    pub fn new(kind: CarKind, terrain: Arc<dyn Terrain>, settings: Settings) -> SimCar {
         let mut car = Car::new(kind.params());
         car.set_terrain(terrain);
         SimCar {
             car,
             kind,
             car_gen: 0,
-            controller: Scripted::new(crate::cars::keys_base_lock_deg(), settings::settings()),
+            controller: Scripted::new(crate::cars::keys_base_lock_deg(), settings),
             controls: Controls::default(),
             pending_up: 0,
             pending_down: 0,

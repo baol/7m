@@ -1,5 +1,13 @@
-//! Which figures this run drives on: for each kind of device and for the aids the player's own
-//! file, if a normal run found one at its start, else the game's.
+//! The sets of figures there are to drive on, and who drives on which:
+//!
+//! - a normal run on `settings()`: for each kind of device and for the aids the player's own
+//!   file, if it found one at its start, else the game's;
+//! - `--replay` and the runs that take pictures or measure on the game's (`built_in`);
+//! - the self-test and every test's scripted driver on a frozen copy (`fixture`), so what they
+//!   print and assert stays the same when the game's figures are tuned.
+//!
+//! Whoever builds a car says which (`Sim::with_settings`, `SimCar::new`), and the car's
+//! controller keeps it.
 
 use super::shaping::traction::AidSettings;
 use super::shaping::wheel::WheelFeel;
@@ -20,18 +28,31 @@ pub struct Settings {
     pub aids: AidSettings,
 }
 
+/// The frozen files, one of each kind: the game's as they were on 23 December 2026, on which
+/// the scripted drivers' results were recorded. They are never edited: a figure is tuned in
+/// the game's file. (A field new in the game's file is added here too, with the value that changes
+/// nothing.)
+pub(super) const KEYBOARD_FIXTURE: &str =
+    include_str!("../../../../assets/controls/fixtures/keyboard.json");
+pub(super) const CONTROLLER_FIXTURE: &str =
+    include_str!("../../../../assets/controls/fixtures/controller.json");
+pub(super) const WHEEL_FIXTURE: &str =
+    include_str!("../../../../assets/controls/fixtures/wheel.json");
+pub(super) const AIDS_FIXTURE: &str =
+    include_str!("../../../../assets/controls/fixtures/aids.json");
+
 /// The settings with the player's own files, put here once by `load_player`.
 static PLAYER: OnceLock<Settings> = OnceLock::new();
 
-/// The settings in use.
+/// A normal run's settings (without `load_player`: the game's).
 pub fn settings() -> Settings {
     PLAYER.get().copied().unwrap_or_else(Settings::built_in)
 }
 
 /// Reads the player's own files (`paths::keyboard_file` and the ones after it). For the start
 /// of a normal run alone, before a car is built (a car keeps the settings it was built with):
-/// the self-test, the tests and the tool runs never call it, so they drive on the game's
-/// settings. A refused file is reported and the game's stay in use in its place.
+/// the self-test, the tests and the tool runs never call it. A refused file is reported and
+/// the game's stay in use in its place.
 pub fn load_player() {
     let (settings, refused) = Settings::with_player(&paths::dirs().config);
     for e in refused {
@@ -49,6 +70,26 @@ impl Settings {
             wheel: *WheelFeel::built_in(),
             aids: *AidSettings::built_in(),
         }
+    }
+
+    /// The frozen ones, which the self-test and the tests' scripted drivers drive on.
+    pub fn fixture() -> Settings {
+        static FIXTURE: OnceLock<Settings> = OnceLock::new();
+        let read = || Settings::read_fixture().unwrap_or_else(|e| panic!("{e}"));
+        *FIXTURE.get_or_init(read)
+    }
+
+    fn read_fixture() -> Result<Settings, FileError> {
+        const DIR: &str = "assets/controls/fixtures";
+        Ok(Settings {
+            keys: KeySettings::from_text(&format!("{DIR}/keyboard.json"), KEYBOARD_FIXTURE)?,
+            controller: ControllerSettings::from_text(
+                &format!("{DIR}/controller.json"),
+                CONTROLLER_FIXTURE,
+            )?,
+            wheel: WheelFeel::from_text(&format!("{DIR}/wheel.json"), WHEEL_FIXTURE)?,
+            aids: AidSettings::from_text(&format!("{DIR}/aids.json"), AIDS_FIXTURE)?,
+        })
     }
 
     /// The game's, with each of the player's files under `config` that is there in place of
@@ -103,21 +144,61 @@ fn put<T>(
 mod tests {
     use super::*;
     use crate::controls::device_file::edited;
-    use serde_json::json;
+    use serde_json::{json, Value};
+    use std::collections::BTreeSet;
 
+    const KEYS: &str = include_str!("../../../../assets/controls/keyboard.json");
+    const CONTROLLER: &str = include_str!("../../../../assets/controls/controller.json");
+    const WHEEL: &str = include_str!("../../../../assets/wheels/wheel.json");
+    const AIDS: &str = include_str!("../../../../assets/controls/aids.json");
+
+    /// The game's files are whole and in range (their figures are free to change), and are
+    /// what a run without the player's files drives on.
     #[test]
-    fn the_tests_use_the_games_settings() {
+    fn the_games_files_are_read() {
         assert_eq!(settings(), Settings::built_in());
+    }
+
+    /// The path of every value in `v` (`settings.brake.rise`), to `out`.
+    fn fields(v: &Value, at: &str, out: &mut BTreeSet<String>) {
+        match v.as_object() {
+            Some(o) => {
+                for (k, v) in o {
+                    fields(v, &format!("{at}.{k}"), out);
+                }
+            }
+            None => {
+                out.insert(at.to_string());
+            }
+        }
+    }
+
+    /// A figure added to one of the game's files is added to the frozen one, and the other way
+    /// round: the same fields in both, whatever their values.
+    #[test]
+    fn a_fixture_has_its_games_fields() {
+        for (name, game, frozen) in [
+            ("keyboard.json", KEYS, KEYBOARD_FIXTURE),
+            ("controller.json", CONTROLLER, CONTROLLER_FIXTURE),
+            ("wheel.json", WHEEL, WHEEL_FIXTURE),
+            ("aids.json", AIDS, AIDS_FIXTURE),
+        ] {
+            let [game, frozen] = [game, frozen].map(|text| {
+                let v: Value = serde_json::from_str(text).unwrap();
+                let mut out = BTreeSet::new();
+                fields(&v, "", &mut out);
+                out
+            });
+            assert!(game.len() > 4, "{name}: more than its header: {game:?}");
+            let apart: Vec<_> = game.symmetric_difference(&frozen).collect();
+            assert!(apart.is_empty(), "{name}: in one file only: {apart:?}");
+        }
     }
 
     /// The player's files: none, one, all four, and one refused with its name while the others
     /// are read. (`with_player` alone: nothing is put in use here.)
     #[test]
     fn a_players_files() {
-        const KEYS: &str = include_str!("../../../../assets/controls/keyboard.json");
-        const CONTROLLER: &str = include_str!("../../../../assets/controls/controller.json");
-        const WHEEL: &str = include_str!("../../../../assets/wheels/wheel.json");
-        const AIDS: &str = include_str!("../../../../assets/controls/aids.json");
         let dir = std::env::temp_dir().join(format!("m7-device-files-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("controls")).unwrap();

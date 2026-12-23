@@ -256,10 +256,52 @@ fn the_shaping_is_given_its_figures() {
         without_tests(f);
     }
     let found = places(&files, |l| {
-        let asks = ["settings()", "load_player", "built_in()"];
+        let asks = ["settings()", "load_player", "built_in()", "fixture()"];
         !l.contains("fn built_in()") && asks.iter().any(|a| l.contains(a))
     });
     assert!(found.is_empty(), "{found:#?}");
+}
+
+/// The self-test and the tests' scripted drivers drive on the frozen figures
+/// (`Settings::fixture`), never on the game's or the player's: what they print and assert does
+/// not move when a figure is tuned. (`Sim::new`, the tests' own, is on the frozen ones too.)
+#[test]
+fn the_scripted_drivers_are_on_the_frozen_figures() {
+    // (`read` fails on a file that is not there.)
+    const DRIVERS: [&str; 10] = [
+        "selftest.rs",
+        "course_tests.rs",
+        "loop_tests.rs",
+        "training.rs",
+        "road_eval.rs",
+        "drift_eval.rs",
+        "road_course_tests.rs",
+        "setts_drive_tests.rs",
+        "model_car.rs",
+        "controls_parity.rs",
+    ];
+    let mut files: Vec<Source> = DRIVERS.map(read).into();
+    let cars = sources("cars").into_iter();
+    let cars: Vec<Source> = cars.filter(|f| f.path.ends_with("/selftest.rs")).collect();
+    assert!(!cars.is_empty(), "no car has a part of the self-test");
+    files.extend(cars);
+    // The controls' own tests: what only defines the game's set apart.
+    files.push(read("controls/scripted.rs"));
+    files.extend(sources("controls/shaping"));
+    let found = places(&files, |l| {
+        const OTHERS: [&str; 4] = [
+            "built_in(",
+            "settings::settings",
+            "settings::{settings",
+            "load_player",
+        ];
+        !l.contains("fn built_in(") && OTHERS.iter().any(|o| l.contains(o))
+    });
+    assert!(found.is_empty(), "{found:#?}");
+    let runs = places(&files[..1], |l| {
+        l.contains("Sim::with_settings(Settings::fixture())")
+    });
+    assert_eq!(runs.len(), 1, "the self-test's sim: {runs:#?}");
 }
 
 /// A device's file is opened, its header checked and its figures read in one place

@@ -1,0 +1,30 @@
+{
+  "format": 1,
+  "revision": 1,
+  "kind": "keyboard",
+  "name": "Keyboard",
+  "settings": {
+    "steer": {
+      "turn": 2.2,
+      "turn_half_speed": 10,
+      "centre": 3.5,
+      "centre_half_speed": 25,
+      "limit_half_speed": 14,
+      "limit_floor": 0.18,
+      "extra_lock_speed": 4
+    },
+    "throttle": {
+      "rise": 5,
+      "fall": 8
+    },
+    "brake": {
+      "limit": 0.7,
+      "rise": 5,
+      "fall": 10
+    },
+    "handbrake": {
+      "rise": 10,
+      "fall": 10
+    }
+  }
+}

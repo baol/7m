@@ -163,12 +163,13 @@ pub fn key_pedals(
 mod tests {
     use super::*;
     use crate::controls::device_file;
+    use crate::controls::settings::{Settings, KEYBOARD_FIXTURE};
     use serde_json::{json, Value};
 
-    /// The game's own figures, each written down here and nowhere else in the code: a new
-    /// default is changed in the file and here.
+    /// The frozen figures, each written down here and nowhere else in the code. They never
+    /// change: a new default is a change of the game's file alone.
     #[test]
-    fn the_games_figures() {
+    fn the_fixtures_figures() {
         let expected = KeySettings {
             steer: KeySteer {
                 turn: 2.2,
@@ -193,14 +194,15 @@ mod tests {
                 fall: 10.0,
             },
         };
-        let read = KeySettings::from_text("keyboard.json", BUILT_IN);
+        let read = KeySettings::from_text("keyboard.json", KEYBOARD_FIXTURE);
         assert_eq!(read, Ok(expected));
-        assert_eq!(*KeySettings::built_in(), expected);
+        assert_eq!(Settings::fixture().keys, expected);
     }
 
-    /// The game's file with one edit, read.
+    /// The frozen file with one edit, read.
     fn edited(edit: impl Fn(&mut Value)) -> Result<KeySettings, FileError> {
-        KeySettings::from_text("keyboard.json", &device_file::edited(BUILT_IN, edit))
+        let text = device_file::edited(KEYBOARD_FIXTURE, edit);
+        KeySettings::from_text("keyboard.json", &text)
     }
 
     #[test]
@@ -239,14 +241,14 @@ mod tests {
         let k = edited(|v| v["settings"]["brake"]["limit"] = json!(1)).unwrap();
         assert_eq!(k.brake.limit, 1.0);
         let k = edited(|v| v["bindings"] = json!({ "brake": ["KeyS"] })).unwrap();
-        assert_eq!(k, *KeySettings::built_in());
+        assert_eq!(k, Settings::fixture().keys);
     }
 
     /// One figure changed changes that and nothing else: the brake's rise, pressed for 20 ms
     /// and let go.
     #[test]
     fn the_brakes_rise_is_its_own() {
-        let game = *KeySettings::built_in();
+        let game = Settings::fixture().keys;
         let mut slow = game;
         slow.brake.rise = game.brake.rise / 2.0;
         let on = RawInput {

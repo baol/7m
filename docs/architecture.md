@@ -186,11 +186,14 @@ Points that hold the design together:
   into a struct of its own (`KeySettings`, `ControllerSettings`, `WheelFeel`,
   `AidSettings`) through `controls/device_file.rs`, which checks the header they share. At
   the start of a normal run `controls/settings.rs` reads the player's own files from the user
-  folder, each in place of the game's. `SimCar::new` hands the four in use (`Settings`) to
-  the car's controller, which keeps them, and the shaping functions take theirs as an
-  argument; `input::gather_input` reads from them how far the brake key presses. The touch
-  layer drives on the controller's. The self-test, the tests and the tool runs never read
-  the player's files.
+  folder, each in place of the game's. Whoever builds the simulation gives it the four to
+  drive on (`Settings`, `Sim::with_settings`): `SimCar::new` hands them to the car's
+  controller, which keeps them, and the shaping functions take theirs as an argument;
+  `input::gather_input` reads from the car's controller how far the brake key presses. The
+  touch layer drives on the controller's. The tool runs and `--replay` take the game's files
+  without the player's; the self-test and the tests' scripted drivers take a frozen copy
+  (`assets/controls/fixtures/`, `Settings::fixture`), so their results do not move when the
+  game's figures are tuned.
   `controls/rules.rs` holds these rules by searching the sources.
 - **A list of views.** A view is a 3D camera entity (`views::spawn_view`) with whose it is
   (`ViewId`, the player's) and the car it follows (`Follows`), drawn as its `Profile`

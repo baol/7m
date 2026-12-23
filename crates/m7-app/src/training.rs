@@ -1396,7 +1396,8 @@ mod tests {
     // -----------------------------------------------------------------------------------
 
     use crate::cars::CarKind;
-    use crate::controls::shaping::{KeySettings, RawInput};
+    use crate::controls::settings::Settings;
+    use crate::controls::shaping::RawInput;
     use crate::sim::{Sim, DT};
     use m7_physics::nalgebra::Point3;
 
@@ -1494,14 +1495,14 @@ mod tests {
         // Stop and hold on the brake.
         for _ in 0..(3.0 / DT) as usize {
             sim.tick(&RawInput {
-                brake: KeySettings::built_in().brake.limit,
+                brake: Settings::fixture().keys.brake.limit,
                 ..Default::default()
             });
         }
         let u0 = u_of(&sim);
         for _ in 0..(3.0 / DT) as usize {
             sim.tick(&RawInput {
-                brake: KeySettings::built_in().brake.limit,
+                brake: Settings::fixture().keys.brake.limit,
                 ..Default::default()
             });
         }

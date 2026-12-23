@@ -495,12 +495,13 @@ mod tests {
     use super::super::{TEST_BASE_LOCK_DEG, TEST_WHEEL_TURN_DEG};
     use super::*;
     use crate::controls::device_file;
+    use crate::controls::settings::{Settings, CONTROLLER_FIXTURE};
     use serde_json::{json, Value};
 
-    /// The game's own figures, each written down here and nowhere else in the code: a new
-    /// default is changed in the file and here.
+    /// The frozen figures, each written down here and nowhere else in the code. They never
+    /// change: a new default is a change of the game's file alone.
     #[test]
-    fn the_games_figures() {
+    fn the_fixtures_figures() {
         let expected = ControllerSettings {
             stick: StickLaw {
                 grip: 1.2,
@@ -556,15 +557,15 @@ mod tests {
                 fall: 10.0,
             },
         };
-        let read = ControllerSettings::from_text("controller.json", BUILT_IN);
+        let read = ControllerSettings::from_text("controller.json", CONTROLLER_FIXTURE);
         assert_eq!(read, Ok(expected));
-        assert_eq!(*ControllerSettings::built_in(), expected);
+        assert_eq!(Settings::fixture().controller, expected);
     }
 
     #[test]
     fn a_wrong_file_is_refused_with_its_field() {
         let refused = |edit: fn(&mut Value)| {
-            let text = device_file::edited(BUILT_IN, edit);
+            let text = device_file::edited(CONTROLLER_FIXTURE, edit);
             ControllerSettings::from_text("controller.json", &text).unwrap_err()
         };
         let e = refused(|v| v["settings"]["triggers"]["brake"] = json!({ "rise": 20 }));
@@ -584,15 +585,15 @@ mod tests {
         assert_eq!(refused(|v| v["kind"] = json!("keyboard")).field, "kind");
     }
 
-    /// The limit on the game's figures, for the roadster's wheelbase, the tail in line.
+    /// The limit on the frozen figures, for the roadster's wheelbase, the tail in line.
     fn limit(v: f64, lock: f64) -> f64 {
-        let k = &ControllerSettings::built_in().stick;
+        let k = &Settings::fixture().controller.stick;
         stick_steer_limit_wb(v, 0.0, lock, STICK_WHEELBASE, k)
     }
 
-    /// The hands' limit on the game's figures, on the roadster's steering wheel.
+    /// The hands' limit on the frozen figures, on the roadster's steering wheel.
     fn hand_rate() -> f64 {
-        let k = &ControllerSettings::built_in().stick;
+        let k = &Settings::fixture().controller.stick;
         hand_rate_for(k.hand_speed, TEST_WHEEL_TURN_DEG)
     }
 
@@ -645,14 +646,14 @@ mod tests {
         s.car.front_alpha = 0.02;
         s.car.speed = 25.0;
         s.car.rear_alpha = 0.02;
-        let k = stick_for(0.08, 0.0, s.aids, &s.car, ControllerSettings::built_in());
+        let k = stick_for(0.08, 0.0, s.aids, &s.car, &Settings::fixture().controller);
         assert!((run(&mut s, &stick(k), 25.0, 0.02) - 0.08).abs() < 1e-3);
     }
 
     /// The stick law before flick steering, its form kept as it was (the figures are the
-    /// settings', held by `the_games_figures`): the reference for "flick off".
+    /// settings', held by `the_fixtures_figures`): the reference for "flick off".
     fn legacy_stick(s: &mut Rig, raw: &RawInput, speed: f64, rear_alpha: f64, dt: f64) {
-        let c = ControllerSettings::built_in();
+        let c = &Settings::fixture().controller;
         let (k, slide) = (&c.stick, &c.slide);
         let v = speed.abs();
         let opposite = raw.steer * rear_alpha < 0.0;
@@ -729,7 +730,7 @@ mod tests {
 
     #[test]
     fn flick_enters_at_the_edge_and_steers_at_its_own_rates() {
-        let game = ControllerSettings::built_in().flick;
+        let game = Settings::fixture().controller.flick;
         let v = 60.0 / 3.6;
         let lock = Rig::default().car.full_lock_deg;
         let (turn, centre) = flick_rates(v, lock, TEST_BASE_LOCK_DEG, &game);
@@ -767,7 +768,7 @@ mod tests {
     /// with flick steering off nothing changes.
     #[test]
     fn the_flicks_edge_is_where_it_begins() {
-        let game = ControllerSettings::built_in().flick;
+        let game = Settings::fixture().controller.flick;
         let v = 60.0 / 3.6;
         for flick in [true, false] {
             let mut a = Rig::with(true, flick);
@@ -801,7 +802,7 @@ mod tests {
             n += 1;
         }
         // Fast for about filter ln(0.6 / (speed filter)), then settle.
-        let k = ControllerSettings::built_in().flick;
+        let k = Settings::fixture().controller.flick;
         let expect = k.filter * (0.6f64 / (k.speed * k.filter)).ln() + k.settle;
         assert!(
             ((n as f64) * 0.001 - expect).abs() < 0.003,
@@ -815,7 +816,7 @@ mod tests {
 
     #[test]
     fn flick_ends_when_the_wheel_is_back_on_the_stick() {
-        let game = ControllerSettings::built_in().flick;
+        let game = Settings::fixture().controller.flick;
         let v = 100.0 / 3.6;
         let lock = Rig::default().car.full_lock_deg;
         let (turn, centre) = flick_rates(v, lock, TEST_BASE_LOCK_DEG, &game);

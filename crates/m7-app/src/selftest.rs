@@ -1,7 +1,8 @@
 //! Headless self-test (`--selftest`): drives the real `Sim` (physics, input shaping,
 //! contacts, cones) through a scripted run and checks it stays sane. No window, no Bevy.
 
-use crate::controls::shaping::{KeySettings, RawInput};
+use crate::controls::settings::Settings;
+use crate::controls::shaping::RawInput;
 use crate::sim::{Sim, DT};
 use m7_physics::nalgebra::Vector3;
 use std::time::Instant;
@@ -104,9 +105,10 @@ pub(crate) fn auto_shift(sim: &mut Sim, max_gear: i32) {
     }
 }
 
-/// How far the brake key presses the pedal, by the game's own settings.
+/// How far the brake key presses the pedal for the scripted driver: by the frozen settings,
+/// those of the hands it drives with (`run`).
 pub(crate) fn key_brake() -> f64 {
-    KeySettings::built_in().brake.limit
+    Settings::fixture().keys.brake.limit
 }
 
 pub(crate) fn speed_throttle(sim: &Sim, target: f64) -> (f64, f64) {
@@ -643,7 +645,8 @@ pub fn scratch_home() -> std::path::PathBuf {
 pub fn run() -> bool {
     println!("7m self-test: physics + input shaping + contacts + cones, no rendering");
     let wall = Instant::now();
-    let mut sim = Sim::new();
+    // (The frozen figures: these lines stay the same when the game's are tuned.)
+    let mut sim = Sim::with_settings(Settings::fixture());
     let mut ck = Checker {
         failures: Vec::new(),
         max_speed: 0.0,

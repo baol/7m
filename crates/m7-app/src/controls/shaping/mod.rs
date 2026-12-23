@@ -10,7 +10,7 @@
 //! rates and the keyboard's), so one is changed on its own. They meet here (`Hands::step`).
 //! The figures are data: each kind's are the `settings` of its device file, the traction aid's
 //! those of the aids' file, and everything here is given them (`Settings`; which are in use is
-//! decided in `controls::settings`).
+//! decided by who builds the car, from the sets in `controls::settings`).
 
 pub mod curve;
 pub mod keyboard;
@@ -181,6 +181,11 @@ impl Hands {
         *self = Hands::new(self.base_lock_deg, self.settings);
     }
 
+    /// The figures these hands were given.
+    pub fn settings(&self) -> &Settings {
+        &self.settings
+    }
+
     /// The steering now, −1 (left) .. 1 (right) of the car's lock.
     pub fn steer(&self) -> f64 {
         self.steer
@@ -216,7 +221,7 @@ mod tests {
     impl Default for Rig {
         fn default() -> Self {
             Rig {
-                hands: Hands::new(TEST_BASE_LOCK_DEG, Settings::built_in()),
+                hands: Hands::new(TEST_BASE_LOCK_DEG, Settings::fixture()),
                 aids: Aids::default(),
                 car: CarSide {
                     wheel_turn_deg: TEST_WHEEL_TURN_DEG,
@@ -306,8 +311,8 @@ mod tests {
         // A long rack (the drift setup: 90 mm, 48 deg): full lock when parking, the same
         // road-wheel angles as the default from 50 km/h, keyboard and stick.
         let long = 48.2;
-        let keys = KeySettings::built_in();
-        let k = &ControllerSettings::built_in().stick;
+        let set = Settings::fixture();
+        let (keys, k) = (&set.keys, &set.controller.stick);
         assert_eq!(key_steer_limit(0.0, long, lock, keys), 1.0);
         for v in [14.0, 20.0, 30.0, 45.0] {
             let (a, b) = (
@@ -330,15 +335,16 @@ mod tests {
         assert!((servo_rate(160.0 / 3.6, k) - 1.01).abs() < 0.02);
     }
 
-    /// The flick's rates are the keys' to the bit, on the game's two files: a record of where
-    /// its figures came from. To be deleted when either kind is retuned.
+    /// The flick's rates are the keys' to the bit, on the two frozen files: a record of where
+    /// its figures came from. (The game's own two may part.)
     #[test]
     fn the_flick_starts_from_the_keys_rates() {
         let base = TEST_BASE_LOCK_DEG;
-        let k = &ControllerSettings::built_in().flick;
+        let set = Settings::fixture();
+        let k = &set.controller.flick;
         for lock in [3.0, 20.0, 24.7, base, 33.0, 48.2] {
             for v in [0.0, 0.5, 3.0, 8.0, 14.0, 25.0, 40.0, 60.0] {
-                let (_, turn, centre) = key_rates(v, lock, base, KeySettings::built_in());
+                let (_, turn, centre) = key_rates(v, lock, base, &set.keys);
                 let flick = flick_rates(v, lock, base, k);
                 assert_eq!(
                     [flick.0, flick.1].map(f64::to_bits),
@@ -388,7 +394,7 @@ mod tests {
     /// changed alone changes that kind's lever, and no other position of any kind.
     #[test]
     fn each_kinds_handbrake_is_its_own() {
-        let game = Settings::built_in();
+        let game = Settings::fixture();
         let slow = RiseFall {
             rise: 2.0,
             fall: 10.0,
@@ -414,7 +420,7 @@ mod tests {
     /// not the other pedal, not how it comes up, and nothing of the keys or a wheel.
     #[test]
     fn a_triggers_rise_is_its_own() {
-        let game = Settings::built_in();
+        let game = Settings::fixture();
         let mut mine = game;
         mine.controller.triggers.throttle.rise = 15.0;
         let [keys, pad, wheel] = asked_by_each();
@@ -429,12 +435,12 @@ mod tests {
         assert_eq!(up(&game), up(&mine));
     }
 
-    /// The keyboard law as it was before `key_rates` was factored out, on the game's settings.
+    /// The keyboard law as it was before `key_rates` was factored out, on the frozen settings.
     fn legacy_key(s: &mut Rig, raw: &RawInput, speed: f64, dt: f64) {
         let v = speed.abs();
         let lock = s.car.full_lock_deg.max(5.0);
         let base = TEST_BASE_LOCK_DEG;
-        let keys = KeySettings::built_in();
+        let keys = &Settings::fixture().keys;
         let limit = key_steer_limit(v, lock, base, keys);
         let scale = limit / key_steer_limit(v, base, base, keys);
         let target = raw.steer.clamp(-1.0, 1.0) * limit;

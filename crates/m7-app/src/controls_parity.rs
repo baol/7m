@@ -13,9 +13,10 @@
 //! such a closure. To put another implementation through the same cases, write a second function
 //! with `today`'s signature and give it to `traces`; the recorded file must still match.
 //! There is no physics in it: `Profile` is scripted, so a trace changes only with the
-//! shaping. What `SimCar::shape_input` adds around the controller is held by a test of its own
-//! (`the_sim_fills_the_cars_side_as_the_cases_do`) and by the case `SHIFTS`, which runs through
-//! `shape_input` itself.
+//! shaping; its figures are the frozen ones (`Settings::fixture`), so tuning the game's leaves
+//! the record as it is. What `SimCar::shape_input` adds around the controller is held by a
+//! test of its own (`the_sim_fills_the_cars_side_as_the_cases_do`) and by the
+//! case `SHIFTS`, which runs through `shape_input` itself.
 //!
 //! **The record** is `controls_parity.json`: per car and case the 64-bit FNV-1a hash of
 //! every tick's `Controls` (the f64 bits), and for diagnosis the values at `SAMPLES` and at
@@ -93,7 +94,7 @@ fn cars() -> Vec<(String, Figures)> {
 /// as `SimCar::shape_input` does.
 fn today(car: &Figures) -> Box<dyn FnMut(&RawInput, &Profile) -> Controls> {
     let car = *car;
-    let mut s = Scripted::new(crate::cars::keys_base_lock_deg(), Settings::built_in());
+    let mut s = Scripted::new(crate::cars::keys_base_lock_deg(), Settings::fixture());
     Box::new(move |raw, p| {
         if p.reset {
             s.reset();

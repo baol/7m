@@ -19,7 +19,8 @@
   wheel included. The game drives as before; put your own copy in `controls/keyboard.json`,
   `controls/controller.json`, `controls/aids.json` or `wheels/wheel.json` beside
   `controls.json`, change a figure and start the game again (see the manual, "The keyboard's
-  feel" and "The controller's feel").
+  feel" and "The controller's feel"). For developers: the self-test and the tests drive on
+  a frozen copy of these files, so tuning the game's figures leaves their results alone.
 - For developers: the car models can be written as GLB files, which Blender opens:
   `7m --export-models DIR` writes every parked vehicle and every driven car,
   `--export-vehicle KIND[,COLOUR] OUT.glb` and `--export-car NAME OUT.glb` one. Wheels,

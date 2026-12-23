@@ -618,8 +618,8 @@ fn run(args: Vec<String>) {
     }
 
     paths::prepare();
-    // The player's own device files, before any car is built (tool runs: the game's, as the
-    // self-test, which has ended the run above).
+    // The player's own device files, before any car is built (tool runs: the game's; the
+    // self-test, on the frozen ones, has ended the run above).
     if !tool_run {
         controls::settings::load_player();
     }
@@ -737,7 +737,7 @@ fn run(args: Vec<String>) {
         )
             .chain(),
     )
-    .insert_resource(SimRes(Sim::new()))
+    .insert_resource(SimRes(Sim::with_settings(controls::settings::settings())))
     .insert_resource(sky_clock)
     .insert_resource(cars::CarChoice {
         persist: !tool_run,
@@ -1487,7 +1487,9 @@ fn replay_row(line: &str) -> Option<(f64, RawInput, i32)> {
 
 fn replay(path: &str, aids: bool) {
     let text = std::fs::read_to_string(path).expect("cannot read recording");
-    let mut sim = Sim::new();
+    // (On the game's own figures: the player's files are not read here, and a recording does
+    // not say which it was driven on.)
+    let mut sim = Sim::with_settings(controls::settings::Settings::built_in());
     sim.aids.traction = aids;
     // Same world as the recording (older recordings: the lot).
     if let Some(id) = incidents::scene_of(&text).filter(|id| *id != scene::SceneId::Lot) {

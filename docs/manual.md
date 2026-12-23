@@ -1411,8 +1411,8 @@ was started from, and drives on its own figures. Take the file away to go back.
 | `brake`: `rise`, `fall` | 5, 10 | as for the throttle |
 | `handbrake`: `rise`, `fall` | 10, 10 | how fast the handbrake lever goes up and down, in full travels per second: 10 is a tenth of a second for all of it |
 
-The file has no keys in it: those stay in `controls.json`. The self-test and the runs that
-only take pictures or measure use the game's figures.
+The file has no keys in it: those stay in `controls.json`. The runs that only take
+pictures or measure use the game's figures, and the self-test a fixed set of its own.
 
 The other devices have a file of the same form: the [controller's](#the-controllers-feel),
 the [wheel's](#the-wheels-handbrake) and one for the [traction aid](#the-traction-aids-figures).

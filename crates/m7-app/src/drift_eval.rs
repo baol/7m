@@ -35,7 +35,7 @@
 
 use crate::cars::CarKind;
 use crate::controls::settings::Settings;
-use crate::controls::shaping::{self, stick_for, Aids, ControllerSettings, RawInput};
+use crate::controls::shaping::{self, stick_for, Aids, RawInput};
 use crate::controls::{slip_rate_of, CarSide};
 use m7_physics::nalgebra::Vector3;
 use m7_physics::{Car, CarParams, Controls};
@@ -114,7 +114,7 @@ impl Hands {
         // (The pedals go straight through it, so only the wheel has a position to take over.)
         let law = stick.then(|| {
             let base = crate::cars::keys_base_lock_deg();
-            let mut law = shaping::Hands::new(base, Settings::built_in());
+            let mut law = shaping::Hands::new(base, Settings::fixture());
             law.take_wheel_at(steer);
             law
         });
@@ -135,8 +135,8 @@ impl Hands {
         if let Some(law) = self.law.as_mut() {
             let side = Self::sense(car);
             law.take_wheel_at(steer);
-            let c = ControllerSettings::built_in();
-            self.stick = stick_for(steer, side.front_alpha.to_degrees(), AIDS, &side, c);
+            let c = Settings::fixture().controller;
+            self.stick = stick_for(steer, side.front_alpha.to_degrees(), AIDS, &side, &c);
         }
     }
     /// Drive the front wheels to front slip `slip` [rad] towards the turn `dir`: on a wheel,
@@ -146,8 +146,8 @@ impl Hands {
         if self.law.is_some() {
             let fl = car.info().full_lock_deg.abs().to_radians();
             let target = -dir * (cue(car, dir).front_dir + slip) / fl;
-            let (side, c) = (Self::sense(car), ControllerSettings::built_in());
-            self.stick = stick_for(target, -dir * slip.to_degrees(), AIDS, &side, c);
+            let (side, c) = (Self::sense(car), Settings::fixture().controller);
+            self.stick = stick_for(target, -dir * slip.to_degrees(), AIDS, &side, &c);
         } else {
             self.steer_to(car, dir, cue(car, dir).front_dir + slip);
         }

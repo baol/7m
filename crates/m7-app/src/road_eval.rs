@@ -29,7 +29,8 @@
 //!     cargo test --release -p m7-app road_setup_search -- --ignored --nocapture
 //!     cargo test --release -p m7-app road_setup_knife_edge -- --ignored --nocapture
 
-use crate::controls::shaping::{key_rates, KeySettings, RawInput};
+use crate::controls::settings::Settings;
+use crate::controls::shaping::{key_rates, RawInput};
 use crate::controls::Controller;
 use crate::layout::Layout;
 use crate::scene::{self, RoadScene, SceneId};
@@ -582,7 +583,7 @@ fn braking(env: &Env, sim: &mut Sim, p: &CarParams) -> Braking {
             b.full = r;
         }
     }
-    b.key = brake_run(env, sim, p, KeySettings::built_in().brake.limit, true);
+    b.key = brake_run(env, sim, p, Settings::fixture().keys.brake.limit, true);
     b
 }
 
@@ -1002,7 +1003,7 @@ fn brake_and_turn(env: &Env, sim: &mut Sim, p: &CarParams, kmh: f64) -> Abuse {
             raw.direct_pedals = false;
             raw.throttle = 0.0;
             raw.brake = if sim.cars[0].car.time() - ti < 1.2 {
-                KeySettings::built_in().brake.limit
+                Settings::fixture().keys.brake.limit
             } else {
                 0.0
             };
@@ -2861,7 +2862,7 @@ fn road_eval_debug() {
         let r = brake_run(&env, &mut sim, &p, pedal, false);
         println!("pedal {pedal:.2}: {r:?}");
     }
-    let key = KeySettings::built_in().brake.limit;
+    let key = Settings::fixture().keys.brake.limit;
     println!("key: {:?}", brake_run(&env, &mut sim, &p, key, true));
 }
 
@@ -3605,7 +3606,7 @@ pub fn flick_report(env: &Env, p: &CarParams) -> FlickReport {
 fn key_t90(p: &CarParams, kmh: f64, deg: f64) -> f64 {
     let lock = Car::new(p.clone()).info().full_lock_deg.abs();
     let base = crate::cars::keys_base_lock_deg();
-    let (_, turn, _) = key_rates(kmh * KMH, lock, base, KeySettings::built_in());
+    let (_, turn, _) = key_rates(kmh * KMH, lock, base, &Settings::fixture().keys);
     0.9 * deg / lock / turn
 }
 

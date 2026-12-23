@@ -88,11 +88,13 @@ pub fn throttle_cap(
 mod tests {
     use super::*;
     use crate::controls::device_file;
+    use crate::controls::settings::{Settings, AIDS_FIXTURE};
     use serde_json::{json, Value};
 
-    /// The game's own figures, each written down here and nowhere else in the code.
+    /// The frozen figures, each written down here and nowhere else in the code. They never
+    /// change: a new default is a change of the game's file alone.
     #[test]
-    fn the_games_figures() {
+    fn the_fixtures_figures() {
         let expected = AidSettings {
             traction: TractionSettings {
                 slip: 0.12,
@@ -103,14 +105,16 @@ mod tests {
                 floor: 0.1,
             },
         };
-        assert_eq!(AidSettings::from_text("aids.json", BUILT_IN), Ok(expected));
-        assert_eq!(*AidSettings::built_in(), expected);
+        let read = AidSettings::from_text("aids.json", AIDS_FIXTURE);
+        assert_eq!(read, Ok(expected));
+        assert_eq!(Settings::fixture().aids, expected);
     }
 
     #[test]
     fn a_wrong_file_is_refused_with_its_field() {
         let refused = |edit: fn(&mut Value)| {
-            AidSettings::from_text("aids.json", &device_file::edited(BUILT_IN, edit)).unwrap_err()
+            let text = device_file::edited(AIDS_FIXTURE, edit);
+            AidSettings::from_text("aids.json", &text).unwrap_err()
         };
         let e = refused(|v| v["settings"]["traction"] = json!({ "slip": 0.12 }));
         assert_eq!(e.field, "settings.traction");
@@ -127,7 +131,7 @@ mod tests {
     /// low it goes, and nothing with the aid off.
     #[test]
     fn the_slip_is_where_it_begins() {
-        let game = AidSettings::built_in().traction;
+        let game = Settings::fixture().aids.traction;
         let late = TractionSettings {
             slip: 2.0 * game.slip,
             ..game

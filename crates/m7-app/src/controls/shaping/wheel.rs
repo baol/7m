@@ -55,25 +55,29 @@ pub fn wheel_pedals(raw: &RawInput) -> (f64, f64) {
 mod tests {
     use super::*;
     use crate::controls::device_file;
+    use crate::controls::settings::{Settings, WHEEL_FIXTURE};
     use serde_json::{json, Value};
 
-    /// The game's own figures, each written down here and nowhere else in the code.
+    /// The frozen figures, each written down here and nowhere else in the code. They never
+    /// change: a new default is a change of the game's file alone.
     #[test]
-    fn the_games_figures() {
+    fn the_fixtures_figures() {
         let expected = WheelFeel {
             handbrake: RiseFall {
                 rise: 10.0,
                 fall: 10.0,
             },
         };
-        assert_eq!(WheelFeel::from_text("wheel.json", BUILT_IN), Ok(expected));
-        assert_eq!(*WheelFeel::built_in(), expected);
+        let read = WheelFeel::from_text("wheel.json", WHEEL_FIXTURE);
+        assert_eq!(read, Ok(expected));
+        assert_eq!(Settings::fixture().wheel, expected);
     }
 
     #[test]
     fn a_wrong_file_is_refused_with_its_field() {
         let refused = |edit: fn(&mut Value)| {
-            WheelFeel::from_text("wheel.json", &device_file::edited(BUILT_IN, edit)).unwrap_err()
+            let text = device_file::edited(WHEEL_FIXTURE, edit);
+            WheelFeel::from_text("wheel.json", &text).unwrap_err()
         };
         let e = refused(|v| v["settings"]["handbrake"] = json!({ "fall": 10 }));
         assert_eq!(e.field, "settings.handbrake");

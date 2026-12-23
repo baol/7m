@@ -80,7 +80,7 @@ mod tests {
     /// were set.
     #[test]
     fn a_reset_starts_from_rest() {
-        let settings = Settings::built_in();
+        let settings = Settings::fixture();
         let keys = RawInput {
             steer: 1.0,
             throttle: 1.0,

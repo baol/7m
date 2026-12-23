@@ -716,16 +716,28 @@ the powers of the keys' and the flick's fades.
 To try a figure without a build, copy the file to the same place in the folder of
 `controls.json` (`$M7_HOME/controls/keyboard.json`, `controls/controller.json`,
 `controls/aids.json`, `$M7_HOME/wheels/wheel.json` when `M7_HOME` is set), change it and
-start the game again. Only a normal run reads those copies
-(`controls::settings::load_player`, called from `main.rs`): the self-test, the tests,
-`--replay`, `--screenshot`, `--shots` and `--bench` drive on the built-in files.
+start the game again. What drives on what:
 
-To make a figure the game's, change the built-in file, count its `revision` up, and change
-the test that names each figure (`the_games_figures`, one beside each struct). The
-self-test's lines then change where they use that device, the parity record below is made
-anew (not for the keyboard's `brake.limit`: the recorded cases press the brake by a figure
-of their own), and `the_flick_starts_from_the_keys_rates` goes when a steering figure of the
-keys or a rate or reach of the flick has changed: each keeps its own.
+| Run | Figures |
+| --- | --- |
+| a normal run | the game's files, each replaced by the player's copy if there is one (`controls::settings::load_player`, called from `main.rs`) |
+| `--replay`, `--screenshot`, `--shots`, `--bench` | the game's files |
+| `--selftest`, the tests and their scripted drivers, the parity record below | the frozen files in `assets/controls/fixtures/` (`Settings::fixture`) |
+
+The four files in `assets/controls/fixtures/` are copies of the game's and are never edited,
+so the self-test's lines, the tests' drives and the parity record stay the same when a figure
+is tuned. Whoever builds a `Sim` says which set its car is driven on
+(`Sim::with_settings`); `Sim::new`, for the tests alone, takes the frozen one, and the brake
+key's limit is read from the car's own hands.
+
+To make a figure the game's, change the game's file and count its `revision` up: no test
+names its values. A new figure goes into the game's file and the frozen one, there with the
+value that changes nothing (a test compares their fields), and into the test that names the
+frozen figures (`the_fixtures_figures`, one beside each struct).
+
+`--replay` shapes the recorded inputs again on the game's figures of the build that runs it:
+a drive recorded on a player's own files, or before a figure was tuned, comes out differently.
+A recording holds the brake key as far as it pressed.
 
 ### The controls parity record
 
@@ -742,8 +754,8 @@ M7_RECORD_CONTROLS_PARITY=1 cargo test --release -p m7-app -- controls_parity   
 ```
 
 Record only from code whose shaping is unchanged (a new car or case is added to the
-record before the code is rearranged); a change that is meant to alter the feel is recorded
-anew with that change, and said in it. A rearrangement of the code never is.
+record before the code is rearranged); a change of the shaping's laws is recorded anew with
+that change, and said in it; a figure tuned in the game's files does not touch it. A rearrangement of the code never is.
 
 ### The earth's hash
 
