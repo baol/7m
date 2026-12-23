@@ -30,7 +30,7 @@ const NEVER_REACHED: &[(&str, &str, &str)] = &[
     ("m7-app/globe_top.rs", "*", GLOBE),
     ("m7-app/globe_world.rs", "side_by_side", GLOBE),
     ("m7-app/world_store.rs", "open_with", WORLD),
-    ("m7-app/world_store.rs", "pump", WORLD),
+    ("m7-app/world_store.rs", "pump_round", WORLD),
     ("m7-app/world_store.rs", "read_round", WORLD),
     ("m7-app/world_view.rs", "start", WORLD),
     ("m7-app/world_bricks.rs", "build_chunks", WORLD),

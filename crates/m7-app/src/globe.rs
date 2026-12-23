@@ -1286,6 +1286,7 @@ fn drive_there(
     mut sim: ResMut<crate::SimRes>,
     mut jump: ResMut<crate::globe_jump::Jump>,
     time: Res<Time<Real>>,
+    rewind: Option<ResMut<crate::telemetry::Rewind>>,
 ) {
     // (a jump asked for at the start waits until the world has been read)
     if !globe.open || jump.pending() || (globe.jump_at_start && !globe.loaded) {
@@ -1321,6 +1322,10 @@ fn drive_there(
         // (the globe stays open, and the game still, until the shot has come down to the
         // car: `shot`)
         Ok(()) => {
+            // (a jump ends a replay: the shot comes down to the live car)
+            if let Some(mut r) = rewind {
+                r.to_live();
+            }
             let on_disk = tiles.disk.contains(&Cell::of_xyz(p, TILE));
             globe.said = Some(
                 match on_disk {

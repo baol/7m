@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- A replay now runs through a reset both ways wherever the reset took the car. After a
+  reset to a place far along the road, the drive before it played over empty country: the
+  road was loaded round the parked live car only. It is now loaded round the car shown, so
+  this also mends replaying a stretch more than about a kilometre back. Play waits while
+  the ground loads and says so, and a recording that starts at a change of car or scene
+  says that too. Home goes to the start of the recording; it went to the end.
 - Records open in a pane of their own over the game (the drawer's Records entry, the touch
   menu's Records row): every challenge in one table (name, type, length, place, your best
   with the car you drive), each with **Go** to its start box, stopped and facing out, on
@@ -11,7 +17,7 @@
 - Esc closes what is open on top (records, touch menu, help card, drawer, globe); with
   nothing open it asks "Quit 7m?" (Enter quits, Esc stays). B closes the records pane and
   the card and never quits.
-  On the globe each challenge on the earth has a gold ring at its start box, named close
+- On the globe each challenge on the earth has a gold ring at its start box, named close
   in: click it and press Enter to land in the box, facing the way the run goes. The
   course's gates and bands are drawn within 400 m and cast no shadow on `low`.
 - The driver's controls are rebuilt inside, with nothing to notice in the driving: keys,

@@ -244,6 +244,25 @@ impl Readers {
     }
 }
 
+impl WorldView {
+    /// Whether the ground at `p` (world x, z) is drawn: its brick's chunk is shown, or the
+    /// brick lists none there.
+    pub fn there(&self, w: &crate::world_store::World, p: [f64; 2]) -> bool {
+        let kind = match self.gen {
+            Some((_, true)) => Kind::ChunkLow,
+            Some(_) => Kind::ChunkFull,
+            None => return false,
+        };
+        let Some(t) = w.terrain.tile_at(p[0], p[1]) else {
+            return true;
+        };
+        w.chunks_of(&t, kind)
+            .into_iter()
+            .filter(|(c, _)| crate::world_store::dist_to(&w.frame, *c, p) <= 0.0)
+            .all(|(c, _)| self.chunks.contains_key(&(c.i, c.j)))
+    }
+}
+
 pub struct WorldViewPlugin;
 
 impl Plugin for WorldViewPlugin {
@@ -258,7 +277,7 @@ fn at(reference: [f64; 3]) -> Transform {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn show(mut commands: Commands, sim: Res<crate::SimRes>, time: Res<Time>, mut wv: ResMut<WorldView>, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>, ours: Query<Entity, With<ViewEntity>>) {
+fn show(mut commands: Commands, sim: Res<crate::SimRes>, time: Res<Time>, mut wv: ResMut<WorldView>, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>, ours: Query<Entity, With<ViewEntity>>, rewind: Res<crate::telemetry::Rewind>) {
     let wv = &mut *wv;
     let Some(w) = sim.0.world.clone().filter(|_| wv.gen.is_none_or(|g| g.0 == sim.0.scene_gen)) else {
         // Another scene (or the world again, anew): everything of ours goes.
@@ -300,9 +319,9 @@ fn show(mut commands: Commands, sim: Res<crate::SimRes>, time: Res<Time>, mut wv
         }
     }
     let mats = wv.mats.as_ref().unwrap();
-    // (Loaded round one place, car 0's, as in `stream`.)
-    let car = sim.0.cars[0].car.chassis_pose().translation.vector;
-    let p = [car.x, car.z];
+    // (Loaded round one place, the first car's as shown, as in `stream`.)
+    let ([x, _, z], _) = rewind.place(&sim.0);
+    let p = [x, z];
     let (load, unload) = preset.radii();
     let root = Arc::new(w.root.clone());
     let lvl = crate::world_bake::CHUNK_LEVEL;
@@ -500,7 +519,7 @@ fn show(mut commands: Commands, sim: Res<crate::SimRes>, time: Res<Time>, mut wv
     // (a chunk that could not be read is waited for while it is still being tried again at
     // the growing pauses, then no longer: it is asked for every `RETRY_EVERY` meanwhile)
     let given_up = |k: &ChunkKey| wv.failed.get(k).is_some_and(|f| f.0 as usize > crate::world_store::RETRY_WAITS.len());
-    let waiting = wanted.iter().any(|(c, _)| !wv.chunks.contains_key(&(c.i, c.j)) && !given_up(&(c.i, c.j))) || sim.0.world_hold;
+    let waiting = wanted.iter().any(|(c, _)| !wv.chunks.contains_key(&(c.i, c.j)) && !given_up(&(c.i, c.j))) || sim.0.world_hold || !w.ready_near(p);
     SETTLED.store(!waiting, Ordering::Relaxed);
     let now = time.elapsed_secs_f64();
     if now - wv.last_log > 10.0 {
