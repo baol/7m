@@ -46,7 +46,10 @@ setups, options, the drawer) updates the docs in the same change, not afterwards
   and a nickname, past and present, in Italy and abroad, and is used when the search
   finds it free; the search and its date go in the car's design note. Docs introduce a
   car once as "la Piera, the city car" and then use the name; the game shows the
-  name alone. The names so far are the table of
+  name alone. The name without its article is also the car's key (`--car piera`, its
+  setups folder, its model file) and its word in the code (`cars/piera.rs`,
+  `CarKind::Piera`, `CarParams::piera()`, `tests/piera.rs`); comments go on saying in
+  English what the car is. The names so far are the table of
   `docs/superpowers/specs/2026-12-19-car-names-design.md`.
 - **Say where every figure comes from.** In the code and the design notes, give each
   figure's basis by kind (factory dimension sheet, period road test, parts catalogue,

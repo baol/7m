@@ -84,8 +84,11 @@ Each merges alone and could be released alone.
    and `?car=`, the MCP server's values, docs and `--help`.
 3. **Code identifiers.** One car per commit, a rename with no change of behaviour: the
    mesh hash tests and the self-test print the same after each.
-4. **Later cars.** The sports saloon, the van and the cut-off-tail hatchback take their
-   names from this table when they become drivable.
+4. **Later cars.** The sports saloon, the van and the cut-off-tail hatchback are parked
+   kinds so far, and carry their names already: stages 2 and 3 gave them their keys
+   (`--show-vehicle lepre`, `assets/models/parked/berta.glb`) and their `VehicleKind`
+   variants (`Lepre`, `Berta`, `Codamozza`). A car made of one takes the same word for
+   its `CarKind` and its files.
 
 ## What stays as it is
 
