@@ -7,6 +7,7 @@
 
 use super::device_file::DeviceFile;
 use super::settings::Settings;
+use super::shaping::traction::AidSettings;
 use super::shaping::wheel::WheelFeel;
 use super::shaping::{ControllerSettings, KeySettings};
 use crate::data_file::{digits, sig, FileError};
@@ -61,6 +62,8 @@ pub enum Shown {
     KeyboardTab,
     /// At the end of the Controller tab, folded.
     ControllerTab,
+    /// Above the devices in the Controller tab, folded: the player's, not a device's.
+    Player,
 }
 
 /// All there is to say of a kind whose settings are `S`.
@@ -90,7 +93,7 @@ pub struct Kind<S: 'static> {
 }
 
 /// Every kind, in the order the control channel lists them.
-pub static GROUPS: &[&dyn FigureGroup] = &[&KEYBOARD, &CONTROLLER, &WHEEL];
+pub static GROUPS: &[&dyn FigureGroup] = &[&KEYBOARD, &CONTROLLER, &WHEEL, &AIDS];
 
 pub static KEYBOARD: Kind<KeySettings> = Kind {
     word: "keyboard",
@@ -155,6 +158,22 @@ pub static WHEEL: Kind<WheelFeel> = Kind {
     of: |s| &s.wheel,
     of_mut: |s| &mut s.wheel,
     file: paths::wheel_file,
+};
+
+pub static AIDS: Kind<AidSettings> = Kind {
+    word: "aids",
+    key: "aids",
+    title: "Driving aids",
+    shown: Shown::Player,
+    parts: &[("traction", "Traction aid")],
+    table: AIDS_TABLE,
+    order: &[],
+    game_file: "assets/controls/aids.json",
+    text: include_str!("../../../../assets/controls/aids.json"),
+    game: AidSettings::built_in,
+    of: |s| &s.aids,
+    of_mut: |s| &mut s.aids,
+    file: paths::aids_file,
 };
 
 /// The keyboard's figures.
@@ -320,6 +339,27 @@ const WHEEL_TABLE: &[Figure<WheelFeel>] = figures! { WheelFeel:
     "handbrake.release_speed" = handbrake.fall, "Handbrake release speed",
         "lever travels per second", 0.5, 20.0,
         "how fast the handbrake lets go";
+};
+
+/// The driving aids' figures.
+const AIDS_TABLE: &[Figure<AidSettings>] = figures! { AidSettings:
+    "traction.acts_above_slip" = traction.slip, "Acts above slip", "slip ratio", 0.02, 0.5,
+        "how much faster than the road the driven wheels may turn before the throttle is eased; \
+         0.12 is 12 %";
+    "traction.ease_speed" = traction.ease, "Ease speed", "pedal travels per second", 0.0, 20.0,
+        "how fast the most throttle you get comes down just above that slip";
+    "traction.ease_more_per_slip" = traction.ease_per_slip, "Ease more per slip",
+        "per second for each 1 of slip", 0.0, 100.0,
+        "how much faster the throttle is eased the more the wheels spin; 20 adds 2 pedal travels \
+         per second for each further 10 %";
+    "traction.fastest_ease" = traction.ease_limit, "Fastest ease", "pedal travels per second",
+        0.5, 40.0,
+        "the fastest the throttle is eased, however much the wheels spin";
+    "traction.give_back_speed" = traction.give_back, "Give-back speed", "pedal travels per second",
+        0.1, 20.0,
+        "how fast the throttle is given back once the wheels grip";
+    "traction.least_throttle" = traction.floor, "Least throttle", "share of pedal", 0.01, 1.0,
+        "the throttle that is always left to you; 1 turns the easing off";
 };
 
 impl Row {

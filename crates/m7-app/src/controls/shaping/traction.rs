@@ -4,23 +4,20 @@
 //! figures are data (`AidSettings`), the `settings` of the aids' own file
 //! (`assets/controls/aids.json`), which is the player's as the aid is, not a device's.
 
-use crate::controls::device_file::DeviceFile;
+use crate::controls::figures;
 use crate::data_file::FileError;
 use std::sync::OnceLock;
-
-/// The game's own file, built in.
-const BUILT_IN: &str = include_str!("../../../../../assets/controls/aids.json");
 
 /// How the driver's aids act, when they are on (which are is `Aids`). The game's own figures
 /// are assumed: carried unchanged from the shaping before this module, no measured basis is
 /// recorded for them.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct AidSettings {
     pub traction: TractionSettings,
 }
 
 /// The traction aid: how it moves the throttle's ceiling (1: the whole pedal).
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct TractionSettings {
     /// Slip ratio of the driven wheels above which it backs the throttle off.
     pub slip: f64,
@@ -37,29 +34,16 @@ pub struct TractionSettings {
 }
 
 impl AidSettings {
-    /// The settings of an aids' file, `file` its name for the errors; whole, as every
-    /// device's (`DeviceFile`).
+    /// The settings of an aids' file, `file` its name for the errors, by the aids'
+    /// table (`figures::AIDS`).
     pub fn from_text(file: &str, text: &str) -> Result<AidSettings, FileError> {
-        let f = DeviceFile::open(file, text, "aids")?;
-        Ok(AidSettings {
-            traction: TractionSettings {
-                slip: f.figure("traction", "slip")?,
-                ease: f.from_zero("traction", "ease")?,
-                ease_per_slip: f.from_zero("traction", "ease_per_slip")?,
-                ease_limit: f.figure("traction", "ease_limit")?,
-                give_back: f.figure("traction", "give_back")?,
-                floor: f.share("traction", "floor")?,
-            },
-        })
+        figures::AIDS.from_text(file, text)
     }
 
     /// The game's own settings.
     pub fn built_in() -> &'static AidSettings {
         static AIDS: OnceLock<AidSettings> = OnceLock::new();
-        AIDS.get_or_init(|| {
-            AidSettings::from_text("assets/controls/aids.json", BUILT_IN)
-                .unwrap_or_else(|e| panic!("{e}"))
-        })
+        AIDS.get_or_init(|| figures::AIDS.read_game())
     }
 }
 
@@ -116,14 +100,14 @@ mod tests {
             let text = device_file::edited(AIDS_FIXTURE, edit);
             AidSettings::from_text("aids.json", &text).unwrap_err()
         };
-        let e = refused(|v| v["settings"]["traction"] = json!({ "slip": 0.12 }));
+        let e = refused(|v| v["settings"]["traction"] = json!({ "acts_above_slip": 0.12 }));
         assert_eq!(e.field, "settings.traction");
-        assert!(e.what.contains("\"ease\" is missing"), "{e}");
-        let e = refused(|v| v["settings"]["traction"]["give_back"] = json!(0));
-        assert_eq!(e.field, "settings.traction.give_back");
+        assert!(e.what.contains("\"ease_speed\" is missing"), "{e}");
+        let e = refused(|v| v["settings"]["traction"]["give_back_speed"] = json!(0));
+        assert_eq!(e.field, "settings.traction.give_back_speed");
         // (A ceiling that cannot go under the whole pedal is fair; one above it is not.)
-        let e = refused(|v| v["settings"]["traction"]["floor"] = json!(1.5));
-        assert_eq!(e.field, "settings.traction.floor");
+        let e = refused(|v| v["settings"]["traction"]["least_throttle"] = json!(1.5));
+        assert_eq!(e.field, "settings.traction.least_throttle");
         assert_eq!(refused(|v| v["kind"] = json!("keyboard")).field, "kind");
     }
 
