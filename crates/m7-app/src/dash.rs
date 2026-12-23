@@ -450,7 +450,7 @@ fn knob_input(
             cam.mode = cam.mode.next();
             flick.0 = Some((view, real.elapsed_secs_f64()));
         }
-        Knob::Aids => sim.0.cars[i].shaper.traction_aid = !sim.0.cars[i].shaper.traction_aid,
+        Knob::Aids => sim.0.aids.traction = !sim.0.aids.traction,
         // (Paused, the 4x4 lever stays, as with its key; a roof still opens and closes.)
         Knob::FourWd if !flags.paused => {
             sim.0.cars[i].toggle_transfer();
@@ -539,7 +539,7 @@ fn update_dash(
         }
         for (_, g, mut bg, mut sh) in glass.iter_mut().filter(|g| *g.0 == view) {
             let on = match g.0 {
-                Knob::Aids => car.shaper.traction_aid && !with_wheel,
+                Knob::Aids => sim.0.aids.traction && !with_wheel,
                 _ => kind.has_transfer() && car.car.transfer_engaged(),
             };
             let Some((lit, dark)) = g.0.lamp() else {

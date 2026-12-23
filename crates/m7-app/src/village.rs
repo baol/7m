@@ -10,9 +10,9 @@
 //!
 //! (`M7_SCENES=DIR` reads the scene from DIR instead of `assets/scenes`.)
 
+use crate::controls::shaping::RawInput;
 use crate::layout::Layout;
 use crate::scene::{self, RoadScene, SceneId};
-use crate::shaping::RawInput;
 use crate::sim::{Sim, DT};
 use m7_physics::nalgebra::Vector3;
 use m7_physics::{Car, Terrain};

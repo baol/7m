@@ -5,8 +5,8 @@
 //! Steering goes through the stick law and the pedals through the analogue pedal path
 //! (`shaping`), both linear: no response curve, and no flick steering while a finger steers.
 
+use crate::controls::shaping::RawInput;
 use crate::hud::HudRoot;
-use crate::shaping::RawInput;
 use bevy::math::{Rect, Vec2};
 
 /// Finger travel from the touch-down point for full lock [pt]. Basis: the owner's test on
@@ -246,7 +246,7 @@ pub fn gate(menu_open: bool, help: bool, paused: bool) -> Gate {
 
 /// Whether a touch may take `c` under the gate. While paused, the corner buttons and ROOF,
 /// but not RESET: the live car stays as it stopped, so a reset is not queued then
-/// (`input::gather_input`) and the button would do nothing.
+/// (`input::act`) and the button would do nothing.
 pub fn allowed(c: Control, g: Gate) -> bool {
     match g {
         Gate::Drive => true,
@@ -607,7 +607,7 @@ pub fn hud_place_replay(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::shaping::RawInput;
+    use crate::controls::shaping::RawInput;
     use bevy::math::Vec2;
 
     const IPAD: Vec2 = Vec2::new(1180.0, 820.0);
@@ -1064,7 +1064,7 @@ mod tests {
         t.event(7, Phase::Start, reset.center(), &l, Gate::ButtonsOnly);
         assert!(!t.held(Control::Button(Button::Reset)));
         // (The ROOF button is let through while paused, as its key is: the roof works then,
-        // the 4x4 lever does not, `input::gather_input`.)
+        // the 4x4 lever does not, `input::act`.)
         t.event(
             6,
             Phase::Start,

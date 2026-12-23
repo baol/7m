@@ -66,11 +66,10 @@ impl Key {
 /// A recorded run.
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct Ghost {
-    pub car: String,
+    /// Its result, whole, as the leaderboard keeps one (`course_run::Runs::result`): the
+    /// ghost adds the recording and reads two things of it.
+    pub entry: serde_json::Value,
     pub look: Look,
-    pub driver: Option<String>,
-    /// The run's time with its penalties [s].
-    pub total: f64,
     frames: Vec<Frame>,
 }
 
@@ -97,7 +96,6 @@ impl Recording {
         Recording {
             t0,
             ghost: Ghost {
-                car: car.kind.key().into(),
                 look: Look::of(car),
                 ..default()
             },
@@ -158,6 +156,15 @@ impl Recording {
 }
 
 impl Ghost {
+    pub fn car(&self) -> &str {
+        self.entry["class"]["car"].as_str().unwrap_or_default()
+    }
+
+    /// The run's time with its penalties [s].
+    pub fn total(&self) -> f64 {
+        self.entry["total_s"].as_f64().unwrap_or(f64::INFINITY)
+    }
+
     /// The car `t` seconds after its start, for the render origin `o`; None past its finish.
     pub fn view(&self, t: f64, o: [f64; 2]) -> Option<View> {
         let time = |f: &Frame| f[0] as f64 * UNIT_T;
@@ -214,8 +221,9 @@ impl Ghost {
         })
     }
 
-    /// The file: what it is in words, the frames as differences from one to the next,
-    /// compressed, as text (the browser's storage holds text alone).
+    /// The file: the result with one field more, `recording`: the car's look, the frames as
+    /// differences from one to the next, compressed, as text (the browser's storage holds
+    /// text alone).
     fn to_json(&self) -> String {
         let mut bytes = Vec::new();
         let mut last = [0i32; N];
@@ -233,16 +241,14 @@ impl Ghost {
             }
         }
         let packed = miniz_oxide::deflate::compress_to_vec_zlib(&bytes, 6);
-        serde_json::json!({
+        let mut file = self.entry.clone();
+        file["recording"] = serde_json::json!({
             "format": FORMAT,
-            "car": self.car,
             "paint": self.look.paint,
             "tyre": self.look.tyre.map(|(r, w)| [r, w]),
-            "driver": self.driver,
-            "total_s": self.total,
             "frames": to_base64(&packed),
-        })
-        .to_string()
+        });
+        file.to_string()
     }
 
     pub fn save(&self, path: &std::path::Path) {
@@ -268,7 +274,11 @@ impl Ghost {
     }
 
     fn from_json(text: &str) -> Option<Ghost> {
-        let v: serde_json::Value = serde_json::from_str(text).ok()?;
+        let mut entry: serde_json::Value = serde_json::from_str(text).ok()?;
+        let v = entry.as_object_mut()?.remove("recording")?;
+        entry["class"]["car"]
+            .as_str()
+            .and(entry["total_s"].as_f64())?;
         if v["format"].as_u64() != Some(FORMAT) {
             return None;
         }
@@ -301,13 +311,11 @@ impl Ghost {
         }
         let size = |k: usize| v["tyre"][k].as_f64().map(|x| x as f32);
         Some(Ghost {
-            car: v["car"].as_str()?.into(),
+            entry,
             look: Look {
                 paint: v["paint"].as_u64()? as usize,
                 tyre: size(0).zip(size(1)),
             },
-            driver: v["driver"].as_str().map(String::from),
-            total: v["total_s"].as_f64()?,
             frames,
         })
     }
@@ -438,32 +446,29 @@ impl Ghosts {
             Choice::None => None,
             Choice::Own => own,
             Choice::Place => rival
-                .filter(|r| own.is_none_or(|o| r.total < o.total))
+                .filter(|r| own.is_none_or(|o| r.total() < o.total()))
                 .or(own),
         }
     }
 
     /// The run recorded finished and counts: kept if no ghost of its key is as fast, as the
     /// game's own bests are: by the clock's tenths, the coast road's records exactly.
-    fn keep(&mut self, key: Key, total: f64, driver: Option<String>) {
+    fn keep(&mut self, key: Key, entry: serde_json::Value) {
         let recorded = self.recording.take().map(|r| r.ghost);
         let Some(ghost) = recorded.filter(|g| g.frames.len() < MAX_FRAMES) else {
             return;
         };
+        let ghost = Ghost { entry, ..ghost };
         let exact = !key.class.is_empty();
         self.own.fetch(Some(key));
         let beaten = |g: &Arc<Ghost>| match exact {
-            true => total < g.total,
-            false => tenths(total) < tenths(g.total),
+            true => ghost.total() < g.total(),
+            false => tenths(ghost.total()) < tenths(g.total()),
         };
         if !self.own.ghost.as_ref().is_none_or(beaten) {
             return;
         }
-        let ghost = Arc::new(Ghost {
-            total,
-            driver,
-            ..ghost
-        });
+        let ghost = Arc::new(ghost);
         self.own.ghost = Some(ghost.clone());
         // (The class can have become the record's on the way: the aid switched.)
         if self.rival.key == self.own.key {
@@ -493,11 +498,11 @@ fn follow(mut ghosts: ResMut<Ghosts>, mut runs: ResMut<Runs>, sim: Res<SimRes>) 
 pub fn step(g: &mut Ghosts, runs: &mut Runs, sim: &crate::sim::Sim) {
     let car = &sim.cars[0];
     let now = sim.ticks as f64 * crate::sim::DT;
-    if let Some((key, total, driver)) = runs.finished.take() {
+    if let Some((key, entry)) = runs.finished.take() {
         if let Some(r) = g.recording.as_mut() {
             r.take(car, now, true);
         }
-        g.keep(key, total, driver);
+        g.keep(key, entry);
         g.seen = None;
     }
     let run = runs.run.as_ref().map(|r| &r.1);
@@ -548,6 +553,7 @@ fn draw(
     runs: Res<Runs>,
     sim: Res<SimRes>,
     rewind: Res<crate::telemetry::Rewind>,
+    drawn_as: Res<car_view::DrawnAs>,
     mut drawn: Query<(Entity, &mut Drawn, &mut Shown)>,
     parts: Query<(Entity, &CarVisual)>,
     mut visible: Query<(&CarVisual, &mut Visibility)>,
@@ -560,7 +566,7 @@ fn draw(
     let mut there = false;
     for (root, mut d, mut shown) in &mut drawn {
         // (A new best of the same car drives in the car drawn already.)
-        let like = |w: &&Arc<Ghost>| w.car == d.ghost.car && w.look == d.ghost.look;
+        let like = |w: &&Arc<Ghost>| w.car() == d.ghost.car() && w.look == d.ghost.look;
         let Some(w) = want.filter(like) else {
             car_view::despawn(&mut commands, root, &parts);
             continue;
@@ -607,7 +613,7 @@ fn draw(
     let Some(ghost) = want.filter(|_| !there) else {
         return;
     };
-    let Some(kind) = CarKind::ALL.into_iter().find(|k| k.key() == ghost.car) else {
+    let Some(kind) = CarKind::ALL.into_iter().find(|k| k.key() == ghost.car()) else {
         return;
     };
     // (The driver's own car is the pattern where it is the same one. Another kind's takes
@@ -619,7 +625,15 @@ fn draw(
         other = SimCar::new(kind, sim.0.terrain.clone());
         &other
     };
-    let root = car_view::spawn_kind(&mut commands, like, ghost.look, &mut meshes, &mut materials);
+    let (look, files) = (ghost.look, drawn_as.files);
+    let root = car_view::spawn_kind(
+        &mut commands,
+        like,
+        look,
+        files,
+        &mut meshes,
+        &mut materials,
+    );
     commands.entity(root).insert(Drawn {
         ghost: ghost.clone(),
         material: materials.add(StandardMaterial {
@@ -694,6 +708,11 @@ impl Plugin for GhostPlugin {
 mod tests {
     use super::*;
     use crate::rewind::render;
+    use serde_json::json;
+
+    fn result(car: &str, total: f64) -> serde_json::Value {
+        json!({ "class": { "car": car }, "total_s": total })
+    }
 
     /// A car driven off the lot's start with some steering and stopped short of the wall:
     /// recorded at every `nth` of 60 looks a second, and its poses [s, world place, body,
@@ -737,6 +756,7 @@ mod tests {
             let wheels = std::array::from_fn(|i| pose(&car.wheel_pose(i)));
             seen.push((now - t0, [v.x, v.y, v.z], body, wheels));
         }
+        r.ghost.entry = result(kind.key(), seconds);
         (r.ghost, seen)
     }
 
@@ -791,8 +811,9 @@ mod tests {
     #[test]
     fn a_ghost_survives_its_file() {
         let (mut g, _) = drive(CarKind::CupHatchback, 20.0, 1);
-        g.driver = Some("Ann \"é\"".into());
-        g.total = 20.0;
+        // (A field of the leaderboard's that this game does not know comes back too.)
+        g.entry["driver"] = json!("Ann \"é\"");
+        g.entry["later"] = json!([1, null]);
         let text = g.to_json();
         assert_eq!(Ghost::from_json(&text), Some(g));
         println!("a ghost's file: {} bytes a second", text.len() / 20);
@@ -806,6 +827,7 @@ mod tests {
             Ghost::from_json(&text.replace("\"format\":1", "\"format\":2")),
             None
         );
+        assert_eq!(Ghost::from_json(&text.replace("total_s", "score")), None);
         for n in 0..20u8 {
             let bytes: Vec<u8> = (0..n).map(|k| k.wrapping_mul(83)).collect();
             assert_eq!(from_base64(&to_base64(&bytes)).unwrap(), bytes);
@@ -839,8 +861,8 @@ mod tests {
         };
         let mut finish = |k: &str, total: f64| {
             g.recording = Some(Recording::new(&car, 0.0));
-            g.keep(key(k), total, None);
-            g.best().map(|b| b.total)
+            g.keep(key(k), result(k, total));
+            g.best().map(|b| b.total())
         };
         assert_eq!(finish("a", 60.0), Some(60.0));
         assert_eq!(finish("a", 61.0), Some(60.0));
@@ -931,12 +953,12 @@ mod tests {
         }
         assert!(dressed > 6 && other > 6, "{dressed} {other}");
         // A new best of the same car takes over the car drawn.
-        g.total = 1.0;
+        g.entry["total_s"] = json!(1.0);
         app.world_mut().resource_mut::<Ghosts>().own.ghost = Some(Arc::new(g));
         app.update();
         let w = app.world_mut();
         let (again, d) = w.query::<(Entity, &Drawn)>().single(w).unwrap();
-        assert!(again == root && d.ghost.total == 1.0);
+        assert!(again == root && d.ghost.total() == 1.0);
         start(&mut app, 3.0);
         assert_eq!(count(&mut app).0, 0, "past its finish");
         app.world_mut().resource_mut::<Runs>().ghost = Choice::None;
@@ -970,8 +992,7 @@ mod tests {
         step(&mut g, &mut runs, &sim);
         assert!(g.rival.ghost.is_none(), "the bus has no ghost yet");
         let bus = Ghost {
-            car: "bus".into(),
-            total: 50.0,
+            entry: result("bus", 50.0),
             ..default()
         };
         bus.save(&runs.place_best_key().unwrap().file());
@@ -989,11 +1010,11 @@ mod tests {
         // A quicker ghost of the driver's own is the one to race, also before the record
         // is known to be theirs; then the bus is no rival.
         let mine = Ghost {
-            total: 48.0,
+            entry: result("roadster", 48.0),
             ..bus.clone()
         };
         g.own.ghost = Some(Arc::new(mine));
-        assert_eq!(g.wanted(Choice::Place).unwrap().total, 48.0);
+        assert_eq!(g.wanted(Choice::Place).unwrap().total(), 48.0);
         let row = ("yard".into(), "roadster".into());
         runs.bests.rows.insert(row, best(48.0));
         g.seen = None;

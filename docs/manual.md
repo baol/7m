@@ -524,6 +524,7 @@ the left). At walking pace all of it is quiet:
 | Ground | Rolling | Sliding or spinning | What it leaves |
 | --- | --- | --- | --- |
 | asphalt, concrete | a smooth roar | scrub and squeal (the tyres) | black rubber marks |
+| stone setts (the old streets and squares of the villages) | a louder roar and a rumble that rises with the speed: the stones passing under the tyre | scrub and squeal, as on asphalt | black rubber marks |
 | gravel, verges, the training yard, the Scrub Loop's track, its ford's bed and its berms' faces | a louder, dense crunch of stones under the tread, the odd bigger stone standing out | stones thudding against the floor and the arches | lines of pushed-aside stones, spread wider in a slide |
 | grass, the loam strips, ramps and ruts, the Scrub Loop's damp loam, its ruts and the Trial's climb | a low, soft rumble, quieter than asphalt | soft thumps of torn turf | flattened darker grass; earth showing where the tyre sinks in |
 | earth (scrub, woods, orchards, the Scrub Loop's land, windrows and spectators' bank) | a dull rumble, a little grit, the odd clod | soil thrown, clods against the car | a brown print |
@@ -896,7 +897,9 @@ again only after new laps.
 **Finding the start.** Beside each place's start box stands a gold START board, and by
 it a chequered flag on a 9 m pole that shows over the lot's walls and the parked cars;
 the minimap shows a gold dot at the box. Stop in the box and the flag flaps harder. Board
-and flag go away once the run is armed and come back after it.
+and flag go away once the run is armed and come back after it. On the coast road the
+board is part of the course: it rises when the run is started and goes when the run is
+left.
 
 While no run is under way, a small **gold arrow** at the edge of the screen points to a
 start you cannot see (behind you, off to a side, beyond the screen), with its name and
@@ -979,14 +982,21 @@ Emanuele by the shore: 24.1 km with ten splits on the way.
 - **Start**: as on the Scrub Loop. The start box is a square of white lines, 6 m by 6 m,
   on the asphalt forecourt in front of the restaurant by the sea, its far side about 12 m
   before the start line, which crosses Via Cesare Battisti's one-way loop where it leaves
-  the forecourt between two houses, with a START board and the chequered flag beside it
+  the forecourt between two houses, with the chequered flag beside it
   and a gold dot on the minimap (within 100 m, the gold arrow at the screen's edge points
   to it). The scene starts there, and `--at lampare` or the restart key anywhere on the
   road (Cmd-Y, Ctrl-Y on Windows and Linux, a gamepad's d-pad up) puts the car in the
   box's middle, facing the line.
   Stop in the box and press the start (**Y**, **d-pad down**, a wheel's **Start run**,
   or **Start the run** in the touch menu): **Who's driving?** asks for the name, and the
-  run is armed. The clock starts as you cross the start line, and stops at the finish
+  run is armed.
+- **The course appears when you start**: before the start only the box and the flag
+  stand on the road. When you press the start, the START board rises beside the box and
+  the rest of the course builds up from the box outward over the next second (the gates,
+  the bands across the road and the route hints' cones, each springing up out of the
+  road); the run is armed once it is all up. When the run is left (back to the start
+  box with no run, a teleport, a new car, a new scene), the course goes again from the
+  finish back. The clock starts as you cross the start line, and stops at the finish
   line in Cefalù. Driving over the line without a start times nothing, and an armed run
   driven more than 200 m from the box without crossing the line is no longer armed
   (start again in the box). Before a start the readout shows only within 40 m of the
@@ -1024,14 +1034,14 @@ Emanuele by the shore: 24.1 km with ten splits on the way.
   start, chequered at the finish); each split is a
   yellow band across the carriageway. The gates are drawn only: a car does not hit them.
   Under 1.5 km from the finish the readout calls it with its distance (`FINISH 900 m`).
-- **Route hints**: while the clock is going, every side road that meets the route on the
+- **Route hints**: during a run, every side road that meets the route on the
   way out of the towns (17 of them on this scene; in the towns every side road that meets
   the route stays in its town, so none there) has a row of cones across it, about 4 m
   in from the edge of the main road, across its verges and pavements too, no more than
   1.6 m apart, so the way on is the
   one left open. They are real cones, knocked over like the lot's, and with no penalty:
-  a hint, not a rule. They stand up at the start line and are taken in at the finish or
-  when the run ends. The side roads are found from the scene's own roads, so a new scene
+  a hint, not a rule. They come out when the run is started in the box, stand up
+  afresh at the start line, and are taken in at the finish and when the run is left. The side roads are found from the scene's own roads, so a new scene
   file moves them; one that runs beside the main road for its first 80 m (a lay-by, a
   frontage lane) gets none.
 - **Splits**: at each one the readout shows its time and, when this car has a record on
@@ -1072,7 +1082,11 @@ Emanuele by the shore: 24.1 km with ten splits on the way.
   map lies west of Cefalù, past the finish, so it is not a split.
 - **The course is a file**: the start, the splits, the finish, the gates and the cones
   are read from `coast.json`, every point a place on the earth, and put on the scene's
-  roads when the scene loads. The game brings its own copy; a copy in `challenges/`, beside
+  roads when the scene loads. The start box and the flag are placed from the list of
+  challenges, `list.json`, so nothing of the run is in the scene itself, and the parked
+  cars keep clear of every start in the list. A challenge added to your copy of the list
+  stands its box and flag where you put it; the coast run's own box stays where its file
+  has it. The game brings its own copy; a copy in `challenges/`, beside
   the folder of your saved setups (see [Where your files live](#where-your-files-live)), is
   read instead, so a split or the finish moved there shows at the next start. A file the
   game cannot use (a field missing, a line off its street) is named in the log with the
@@ -1168,11 +1182,14 @@ the option wins). If the car reaches ground not read yet, the game stands still 
 is there, and after a second a line on the screen says it is reading the ground. A brick
 that cannot be had (no network, say) is asked for again after 2, 5, 10 and 30 seconds,
 then every 30 seconds, and the line says so and when the next try is; the game goes on by
-itself once it is read. Not there yet: the road and kilometre readout, timed runs, and
-place names for `--at`. `--at X,Z` works: the game waits for the ground there, then puts
-the car on the nearest road within 1.5 km, as a jump from the globe does (`,free`: on
-the spot). If a brick in those 1.5 km cannot be had for 90 seconds, the car goes onto the
-nearest road among those read, or onto the ground at the place. A place with no ground
+itself once it is read. Not there yet: timed runs. The road and kilometre readout and
+`--at` with a place's name or a station are there with bricks baked from now on (older
+ones do not list the roads' stations: there a name goes to the road nearest the place).
+With `--at` the game
+waits for the ground there, then puts the car on the road at that place, or for `X,Z` on
+the nearest road within 1.5 km, as a jump from the globe does (`,free`: on the spot). If a brick in those 1.5 km cannot be had for 90 seconds, the car goes onto the
+nearest road among those read, or onto the ground at the place; a station, or a place on
+a route, whose road is not read by then is refused. A place with no ground
 (out at sea, beyond the bricks) is refused: at the start the game says so and stops, and
 later the car stays where it is and the screen says why. A folder or an address
 of another version of the bricks (`.../v9`) is refused at the start with the version this
@@ -1182,8 +1199,31 @@ The globe for choosing where to drive: `7m --globe` opens it over the game. Drag
 arrow keys) turns the earth, the mouse wheel (or PgUp and PgDn) goes closer or farther,
 Home goes over an area's start (the next area at each press), and Esc closes it. Close in
 it shows a map of the bricks; click a place on it and press Enter, and the view dives onto
-the place and comes down behind the car on the nearest road. The help card (H) lists
-these keys under GLOBE (BETA).
+the place and comes down behind the car on the nearest road. Every challenge on the earth
+has a gold ring at its start box, named beside it close in; click inside the ring and
+press Enter, and the car lands in the box itself, facing the way the run goes. (The world
+scene has no runs yet: the coast road's run is on its own scene, `tusa-cefalu`.) The help
+card (H) lists these keys under GLOBE (BETA).
+
+## Stone streets
+
+The old streets of Castel di Tusa and Cefalù, and some of their squares, are paved in
+small granite setts laid in fans. The picture and the car share the same stones: every
+sett you see is where the tyres meet it. To drive they are harder and busier than
+asphalt:
+
+- **Less grip.** About 85 % of dry asphalt's: the car brakes later into its stops and
+  slides sooner in a bend. Rain on stone is not modelled.
+- **A rougher ride.** The street's own waves are about three times as high as the main
+  road's, and every stone and joint is there under the tyre (a few millimetres each).
+  The wheel loads and the steering wheel's force flutter with them, more the faster you
+  go; a car set low and stiff for the circuit is busier here than one on its road setup.
+- **The sound.** A louder roar than asphalt's and a rumble whose pitch follows the
+  speed, the stones passing under the tread: about 83 Hz at 30 km/h, 139 Hz at 50 km/h.
+
+On `low` the setts are drawn from a smaller pattern without the sharpening at shallow
+angles; the stones under the tyres are the same on every preset. In the world scene the
+stone streets are felt and heard as here but drawn in plain stone grey for now.
 
 ## Village lanes with no exit
 
@@ -1645,7 +1685,7 @@ with the location line instead.
 
 Tab opens the setup drawer while you drive. Its header names the car. It has one tab per
 group (Tyres F, Tyres R, Springs & dampers, Roll & alignment, Differential, Brakes, Aero &
-steering, Driveline, Frame) plus **Engine & setups**, **Controller**, **Keyboard** (see [Keyboard](#keyboard)) and **Records** (the coast road's timed run, see [The coast road](#the-coast-road-lampare-to-cefalù)). Each row has a slider, fine - / +
+steering, Driveline, Frame) plus **Engine & setups**, **Controller**, **Keyboard** (see [Keyboard](#keyboard)) and **Records** (every challenge, and the coast road's timed run, see [The coast road](#the-coast-road-lampare-to-cefalù)). Each row has a slider, fine - / +
 buttons and a reset (R); values that differ from the default are yellow. Rows tagged
 `rebuild` rebuild the car model (a brief hitch), so a slider drag on them applies when you
 let go. **Engine & setups** chooses the car (see [Choosing a car](#choosing-a-car)),
@@ -1665,6 +1705,15 @@ not load on another. The built-in **road** and **drift** setups are the roadster
 It also holds the **graphics quality** row (see [Graphics quality and frame rate](#graphics-quality-and-frame-rate)),
 the **Time of day** row (see [Time of day](#time-of-day)) and the **Reverse view** row
 (see [Reverse view](#reverse-view)).
+
+The **Records** tab starts with every challenge: its name, its type, its length, and
+its description when you hover over it. A challenge on the ground you are on (the parking
+lot, or the scene you are driving) has a **Go** button: it puts the car in the challenge's
+start box, facing the way out, stopped, and starts it as the start pressed in the box does,
+under the last name given (with none given yet, under no name, as a run started
+without the name prompt), so its course comes out and the run is armed a second later.
+A challenge on other ground shows where it is instead; one here whose only marks are its box and flag (a list
+entry with no course file yet) says "box only, no course yet".
 
 ### Time of day
 
@@ -1906,7 +1955,7 @@ timeline: click or drag on a plot to scrub, and the car, cameras and HUD show th
 Every drive is also written to `telemetry.csv` (one row per frame, overwritten at each
 start; see [Where your files live](#where-your-files-live)). The last columns say where the car was: `x`, `y`,
 `z` (centre of gravity, m; X east, Y up, Z south), `scene` (`lot` or `tusa-cefalu`), and on
-the road `road` (index), `station` (distance along that road, m) and `offset` (from its
+the road `road` (the road's number, the same from bake to bake), `station` (distance along that road, m) and `offset` (from its
 centre line, m, positive to the right looking along the station; empty on the lot), then
 `contact_n` (largest guard-rail / barrier / wall contact force since the previous row,
 N) and `car` (`roadster` or `hatchback-4x4`). The very last three are the frame's cost: `frame_ms` (wall time of the rendered frame),
@@ -1919,11 +1968,11 @@ asphalt and what it hit:
 
 ```
 off-road excursions: 1 (a wheel or the car's centre off the asphalt)
-      time  road    station  side      offset      edge     speed  time off   furthest  worst
-     6.5 s     0     1601 m  left      -7.36 m     8.0 m   61 km/h    5.47 s   -60.70 m  car off
+      time  road                      station  side      offset      edge     speed  time off   furthest  worst
+     6.5 s  SS113                      1601 m  left      -7.36 m     8.0 m   61 km/h    5.47 s   -60.70 m  car off
 impacts: 1 (recorded contact force with rails, barriers, walls)
-      time  road    station  side      offset     speed   contact  peak force  peak g  speed lost
-     6.5 s     0     1601 m  left      -7.36 m   61 km/h    0.08 s    228.6 kN    35.7      6 km/h
+      time  road                      station  side      offset     speed   contact  peak force  peak g  speed lost
+     6.5 s  SS113                      1601 m  left      -7.36 m   61 km/h    0.08 s    228.6 kN    35.7      6 km/h
 ```
 
 An excursion is located where a wheel (a point half the recorded car's track width from
@@ -2086,6 +2135,7 @@ passes: their cost on a real graphics card has not been measured yet.
 | the coast road's records (`road_records.json`) | `~/Library/Application Support/7m/` | `$XDG_DATA_HOME/7m/` (default `~/.local/share/7m/`) |
 | the ghosts, one per place and car, on the coast road also per set-up (`ghosts/*.json`, about 60 KB a minute; the web build keeps the last one) | `~/Library/Application Support/7m/ghosts/` | `$XDG_DATA_HOME/7m/ghosts/` (default `~/.local/share/7m/ghosts/`) |
 | your copy of the coast road's course, read instead of the game's (`challenges/coast.json`) | `~/Library/Application Support/7m/challenges/` | `$XDG_DATA_HOME/7m/challenges/` (default `~/.local/share/7m/challenges/`) |
+| your copy of the list of challenges (where each start box and flag stands), read instead of the game's at the next launch (`challenges/list.json`) | `~/Library/Application Support/7m/challenges/` | `$XDG_DATA_HOME/7m/challenges/` (default `~/.local/share/7m/challenges/`) |
 | driver's name for every timed run: the last one given to **Who's driving?** or the Records tab (`driver.json`, `{"driver": "Anna"}`) | `~/Library/Application Support/7m/` | `$XDG_CONFIG_HOME/7m/` (default `~/.config/7m/`) |
 | last drive (`telemetry.csv`) | `~/Library/Application Support/7m/` | `$XDG_DATA_HOME/7m/` (default `~/.local/share/7m/`) |
 | screenshots (I or F12, `screenshots/shot-*.png` and `.txt`) | `~/Library/Application Support/7m/screenshots/` | `$XDG_DATA_HOME/7m/screenshots/` (default `~/.local/share/7m/screenshots/`) |

@@ -7,10 +7,10 @@
 
 use crate::cars::CarKind;
 use crate::circuit::Circuit;
+use crate::controls::shaping::{RawInput, KEY_BRAKE};
 use crate::course_run::{self, step, step_with, Frame, Runs};
 use crate::courses::{Course, Phase, Place};
 use crate::loop_tests as lt;
-use crate::shaping::{RawInput, KEY_BRAKE};
 use crate::sim::{Sim, DT};
 use crate::test_yard::{TestYard, WET_BAND, WET_MU};
 use crate::training::Look;
@@ -1774,7 +1774,13 @@ fn a_lap_driven_is_a_ghost() {
     }
     let best = r.bests.get(Place::Circuit, "hatchback-4x4").total.expect("a best lap");
     let ghost = g.best().expect("a ghost");
-    assert_eq!(ghost.total, best);
+    assert_eq!(ghost.total(), best);
+    let entry = &ghost.entry;
+    assert_eq!(entry["challenge"], "circuit");
+    assert_eq!(entry["version"], r.ghost_key(&sim).unwrap().course);
+    assert_eq!(entry["class"]["car"], "hatchback-4x4");
+    let last = entry["splits_s"].as_array().unwrap().last().unwrap();
+    assert!((last.as_f64().unwrap() - best).abs() < 1e-6, "{last} {best}");
     let o = [0.0; 2];
     assert!(ghost.view(best - 0.05, o).is_some() && ghost.view(best + 0.05, o).is_none());
     assert!(g.recording(), "the next lap");

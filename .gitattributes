@@ -3,3 +3,4 @@
 * text=auto eol=lf
 *.m7scene binary
 *.m7globe binary
+*.glb binary

@@ -3887,6 +3887,7 @@ dependencies = [
  "bevy_egui",
  "ctrlc",
  "egui_plot",
+ "gltf",
  "hidapi",
  "js-sys",
  "libm",

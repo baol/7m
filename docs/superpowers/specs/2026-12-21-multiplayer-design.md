@@ -254,8 +254,8 @@ the run the clock shows.
   gives it (fields it does not know are left alone, so an entry can grow), plus one field, `recording` (format, paint, tyre, frames). The leaderboard owns the entry, the
   ghost the recording. It is a file of its own in `ghosts/`, because a recording is about
   60 KB a minute and the board is read whole. Poses, not physics, so a ghost from another
-  machine is drawn the same. The branch's header has the car, driver and total so far; the
-  other fields come before it merges.
+  machine is drawn the same. Until the
+  leaderboard's own stage the class is in today's records' words and the date is the day.
 - **Not recorded**: the suspension links, and the city car's roof, which stands as the
   option did when the ghost was drawn.
 

@@ -20,6 +20,7 @@ mod feel;
 mod trace;
 mod writer;
 
+use crate::controls::{CarFeel, DeviceKind, Seat};
 use bevy::platform::time::Instant;
 pub use classic_hid::{cli_test, G29_PEAK_NM};
 pub use feel::{
@@ -174,12 +175,40 @@ impl bevy::prelude::Plugin for FfbPlugin {
     }
 }
 
+/// What the car does to its driver's hands now; `half_lock`: the rotation of the player's
+/// wheel from the centre to the car's full lock [rad], a setting of the wheel.
+fn car_feel(car: &crate::sim_car::SimCar, half_lock: f64) -> CarFeel {
+    let t = car.car.telemetry();
+    let vel = car.car.velocity();
+    let (rear_alpha, rear_kappa) = rear_slip(t);
+    CarFeel {
+        steer_torque_nm: car.steer_torque,
+        wheel_rate: car.steer_rate * half_lock,
+        steer: car.controls.steer,
+        speed: t.speed,
+        ground_speed: (vel.x * vel.x + vel.z * vel.z).sqrt(),
+        rear_alpha: rear_alpha as f64,
+        rear_kappa: rear_kappa as f64,
+        resets: car.resets,
+    }
+}
+
+/// The feel stage's input of a frame.
+fn ffb_input(f: &CarFeel) -> FfbInput {
+    FfbInput {
+        torque_nm: f.steer_torque_nm as f32,
+        speed: f.speed as f32,
+        steer: f.steer as f32,
+        wheel_rate: f.wheel_rate as f32,
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn ffb_system(
     mut res: bevy::prelude::ResMut<FfbRes>,
     mut wheel: bevy::prelude::ResMut<crate::wheel::WheelState>,
     sim: bevy::prelude::Res<crate::SimRes>,
-    raw: bevy::prelude::Res<crate::RawInputRes>,
+    seat: bevy::prelude::Res<Seat>,
     flags: bevy::prelude::Res<crate::UiFlags>,
     windows: bevy::prelude::Query<&bevy::window::Window>,
     time: bevy::prelude::Res<bevy::prelude::Time>,
@@ -197,15 +226,10 @@ fn ffb_system(
     let running = !flags.paused && !flags.frozen;
     // (The default lock when no wheel is bound: the settings always have one.)
     let half_lock = (wheel.settings.lock_deg as f64 / 2.0).to_radians();
-    let input = FfbInput {
-        torque_nm: sim.cars[0].steer_torque as f32,
-        speed: sim.cars[0].car.telemetry().speed as f32,
-        steer: sim.cars[0].controls.steer as f32,
-        wheel_rate: (sim.cars[0].steer_rate * half_lock) as f32,
-    };
-    let vel = sim.cars[0].car.velocity();
-    let speed_h = (vel.x * vel.x + vel.z * vel.z).sqrt() as f32;
-    let (rear_alpha, rear_kappa) = rear_slip(sim.cars[0].car.telemetry());
+    let hands = car_feel(&sim.cars[0], half_lock);
+    let input = ffb_input(&hands);
+    let speed_h = hands.ground_speed as f32;
+    let (rear_alpha, rear_kappa) = (hands.rear_alpha as f32, hands.rear_kappa as f32);
     // The trace is taken before anything below can return: it works without a wheel.
     if running {
         if let Some(r) = res.recorder.as_mut() {
@@ -254,8 +278,8 @@ fn ffb_system(
                 .map(|b| b.invert)
         })
         .unwrap_or(false);
-    if sim.cars[0].resets != res.last_resets {
-        res.last_resets = sim.cars[0].resets;
+    if hands.resets != res.last_resets {
+        res.last_resets = hands.resets;
         res.hold_until = now + 0.5;
     }
     let focused = windows.iter().any(|w| w.focused);
@@ -281,7 +305,7 @@ fn ffb_system(
         && !flags.paused
         && !flags.frozen
         && !flags.autodrive
-        && raw.0.direct_steer
+        && seat.frame().from.steer == Some(DeviceKind::Wheel)
         && wheel.capture.is_none()
         && now >= res.hold_until;
     let range = wheel.settings.range_deg.round().clamp(40.0, 900.0) as u16;
@@ -532,6 +556,31 @@ mod tests {
         let s = trace::replay(&rows, &cfg, &mut dev, &mut || true, &mut |_| {}).unwrap();
         let forces = log.lock().unwrap().forces();
         (s, forces)
+    }
+
+    /// The feel stage's input is the car's own figures, the wheel's speed by its lock
+    /// setting; the rumble takes the speed over the ground, not the forward speed.
+    #[test]
+    fn the_feel_is_the_cars_own_figures() {
+        let mut sim = crate::sim::Sim::new();
+        let car = &mut sim.cars[0];
+        car.steer_torque = 3.1;
+        car.steer_rate = -0.7;
+        car.controls.steer = 0.25;
+        let half_lock = 306f64.to_radians();
+        let f = car_feel(car, half_lock);
+        let i = ffb_input(&f);
+        assert_eq!(i.torque_nm, 3.1f32);
+        assert_eq!(i.steer, 0.25);
+        assert_eq!(i.wheel_rate, (-0.7 * half_lock) as f32);
+        assert_eq!(i.speed, car.car.telemetry().speed as f32);
+        let v = car.car.velocity();
+        assert_eq!(f.ground_speed, (v.x * v.x + v.z * v.z).sqrt());
+        assert_eq!(
+            (f.rear_alpha as f32, f.rear_kappa as f32),
+            rear_slip(car.car.telemetry())
+        );
+        assert_eq!(f.resets, car.resets);
     }
 
     #[test]

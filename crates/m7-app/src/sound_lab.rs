@@ -125,7 +125,7 @@ impl Lab {
 /// under 70 % of its limiter), then set moving at `v` straight ahead.
 fn launch(sim: &mut crate::sim::Sim, v: f64) {
     sim.teleport(0, [5000.0, 5000.0], 0.0);
-    let hold = crate::shaping::RawInput {
+    let hold = crate::controls::shaping::RawInput {
         brake: 1.0,
         clutch: 1.0,
         direct_pedals: true,
@@ -193,7 +193,7 @@ fn run(
     sim: &mut crate::sim::Sim,
     lab: &mut Lab,
     secs: f64,
-    mut script: impl FnMut(&crate::sim::Sim, f64) -> crate::shaping::RawInput,
+    mut script: impl FnMut(&crate::sim::Sim, f64) -> crate::controls::shaping::RawInput,
 ) {
     let per = (1.0 / 60.0 / crate::sim::DT).round() as usize;
     let mut t = 0.0;
@@ -225,7 +225,7 @@ fn clip(kind: CarKind, ground: Ground, feel: Feel, v: f64) -> Lab {
         }
     }
     let flat: Arc<dyn Terrain> = Arc::new(Uniform(ground));
-    let pedal = |throttle: f64, brake: f64, steer: f64| crate::shaping::RawInput {
+    let pedal = |throttle: f64, brake: f64, steer: f64| crate::controls::shaping::RawInput {
         throttle,
         brake,
         steer,
@@ -685,8 +685,8 @@ fn warm(lab: &mut Lab, sim: &crate::sim::Sim) {
     }
 }
 
-fn pedal(throttle: f64, brake: f64, steer: f64) -> crate::shaping::RawInput {
-    crate::shaping::RawInput {
+fn pedal(throttle: f64, brake: f64, steer: f64) -> crate::controls::shaping::RawInput {
+    crate::controls::shaping::RawInput {
         throttle,
         brake,
         steer,
