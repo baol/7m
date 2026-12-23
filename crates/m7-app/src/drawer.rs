@@ -1680,10 +1680,17 @@ fn controller_tab(
     let plain = name
         .as_ref()
         .is_some_and(|n| w.profile(n).is_none() && !crate::wheel::named_like_a_wheel(n));
+    // (A wheel under a name the game does not know as one: its rows on request.)
+    let id = ui.id().with("bind as a wheel");
+    let mut as_wheel = ui.data(|d| d.get_temp::<bool>(id).unwrap_or(false));
     if let (true, Some(d)) = (plain, &dev) {
         pad_map_rows(ui, d);
+        let text = small("this is a wheel: bind its controls".into());
+        ui.checkbox(&mut as_wheel, text)
+            .on_hover_text("With a control bound the device is no gamepad any more: only what you bind works.");
+        ui.data_mut(|d| d.insert_temp(id, as_wheel));
     }
-    for f in Func::ALL.into_iter().filter(|_| !plain) {
+    for f in Func::ALL.into_iter().filter(|_| !plain || as_wheel) {
         let b = name
             .as_ref()
             .and_then(|n| w.profile(n))

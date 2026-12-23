@@ -1607,7 +1607,8 @@ closes the menu. While the help shows, A or B closes it.
 Press F2 (or open the drawer's Controller tab). A gamepad needs no binding: under
 **Bindings** the tab lists what each of its sticks, triggers and buttons does, marked
 "built in", with ON beside the one you press. Those cannot be changed yet, and there is no
-**bind** button for a gamepad. A wheel shows its live raw
+**bind** button for a gamepad. (A wheel the game takes for a gamepad: tick **this is a
+wheel** under the list.) A wheel shows its live raw
 axes and buttons and a **bind** button per function: steering, throttle, brake, clutch,
 shift up, shift down, handbrake, reset, camera, start run, restart run (the timed run) and
 the car's own control (the roof, the 4x4 lever); the last three are unbound until you
