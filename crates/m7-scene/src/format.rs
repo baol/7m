@@ -865,6 +865,14 @@ pub struct RoadPiece {
     pub ds0: f64,
 }
 
+impl RoadPiece {
+    /// The road's number as the drive log, the telemetry and the control port give it: the
+    /// low 24 bits of `id`, which the log's 32-bit floats hold exactly.
+    pub fn number(&self) -> u32 {
+        self.id & 0xff_ffff
+    }
+}
+
 pub mod cut {
     pub const FIRST: u8 = 1;
     pub const LAST: u8 = 2;

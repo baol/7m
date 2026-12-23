@@ -797,9 +797,8 @@ fn place(scene: crate::scene::SceneId, v: &View) -> String {
     let c = &v.ch;
     if c[ch::STATION].is_finite() {
         format!(
-            "{} road {} {:.0} m {:+.1} m",
+            "{} {:.0} m along its road, {:+.1} m",
             scene.key(),
-            c[ch::ROAD] as i32,
             c[ch::STATION],
             c[ch::OFFSET]
         )

@@ -147,6 +147,17 @@ impl Roughness {
         }
     }
 
+    /// The waves alone, long and short, without the asphalt's repair patches: a stone
+    /// street's (the caller scales them to its own class, `terrain::STONE_GD0`).
+    #[inline]
+    pub fn waves(&self, road: usize, s: f64, d: f64, x: f64, z: f64) -> f64 {
+        let t = self.texture(x, z);
+        match self.roads.get(road) {
+            Some(r) => long(r, s, d) + t,
+            None => t,
+        }
+    }
+
     /// The short-wave part alone (world-space, used on junction surfaces that have no single road).
     #[inline]
     pub fn texture(&self, x: f64, z: f64) -> f64 {

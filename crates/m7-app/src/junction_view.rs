@@ -211,9 +211,6 @@ fn fan(bld: &mut MeshBuilder, poly: &[Cv]) {
 /// ribbon (`road_view::road_mesh`).
 struct Laid {
     colour: [f32; 4],
-    /// A stone street's pale cross bands: their colour, the street, and the sample number
-    /// the piece's middle lies at.
-    bands: Option<([f32; 4], usize, f64)>,
 }
 
 /// The surface kind (`surf::*`) a junction patch's paving is laid in at `q`, and the street
@@ -273,8 +270,8 @@ fn pave(bld: &mut MeshBuilder, t: &SceneTerrain, poly: &[Vec3], asphalt: [f32; 4
     }
     for part in &parts {
         match Laid::at(t, part, jit) {
-            Some(l) => l.draw(bld, t, part),
-            None => Laid { colour: asphalt, bands: None }.draw(bld, t, part),
+            Some(l) => l.draw(bld, part),
+            None => Laid { colour: asphalt }.draw(bld, part),
         }
     }
 }
@@ -283,80 +280,22 @@ impl Laid {
     /// What the piece `poly` is laid in, asked at its middle; None for asphalt.
     fn at(t: &SceneTerrain, poly: &[Vec3], jit: f32) -> Option<Laid> {
         use m7_scene::format::surf;
-        let (kind, hit) = laid_kind(t, poly.iter().copied().sum::<Vec3>() / poly.len().max(1) as f32);
+        let (kind, _) = laid_kind(t, poly.iter().copied().sum::<Vec3>() / poly.len().max(1) as f32);
         match kind {
-            surf::STONE => Some(Laid {
-                colour: shade(crate::road_view::STONE, 0.94 + 0.12 * jit),
-                // (a square's setts have none; nor, on `low`, a street's inside a junction: their
-                // edges cut its cells, 2,000 triangles in the busiest view, Cefalù's station)
-                bands: hit.filter(|_| !crate::road_view::low_geometry()).map(|h| {
-                    (shade(crate::road_view::LIMESTONE, 0.95 + 0.08 * jit), h.road, sample_at(t, &h))
-                }),
-            }),
-            surf::GRAVEL => Some(Laid { colour: shade(crate::road_view::GRAVEL, 0.93 + 0.14 * jit), bands: None }),
+            surf::STONE => Some(Laid { colour: crate::setts_view::LAID }),
+            surf::GRAVEL => Some(Laid { colour: shade(crate::road_view::GRAVEL, 0.93 + 0.14 * jit) }),
             _ => None,
         }
     }
 
-    /// Draws the piece, cut along its bands' edges.
-    fn draw(&self, bld: &mut MeshBuilder, t: &SceneTerrain, poly: &[Vec3]) {
-        let mut fan = |poly: &[(Vec3, f64)], colour: [f32; 4]| {
-            bld.colour = colour;
-            let c = poly.iter().map(|q| q.0).sum::<Vec3>() / poly.len() as f32;
-            for e in 1..poly.len() - 1 {
-                bld.tri(poly[0].0, poly[e].0, poly[e + 1].0, Some(c - Vec3::Y));
-            }
-        };
-        let Some((pale, road, mid)) = self.bands else {
-            return fan(&poly.iter().map(|&q| (q, 0.0)).collect::<Vec<_>>(), self.colour);
-        };
-        // (each corner's place along the street, the same for the pieces that share it; the
-        // middle's where the corner is off the street's reach or on another pass of it)
-        let poly: Vec<(Vec3, f64)> = poly
-            .iter()
-            .map(|&q| {
-                let n = t.locate(road, crate::meshes::wx(q.x), crate::meshes::wz(q.z)).map(|h| sample_at(t, &h));
-                (q, n.filter(|n| (n - mid).abs() < 8.0).unwrap_or(mid))
-            })
-            .collect();
-        let (lo, hi) = poly.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), q| (lo.min(q.1), hi.max(q.1)));
-        let (every, wide) = crate::road_view::stone_bands();
-        let (every, wide) = (every as f64, wide as f64);
-        for k in (lo / every).floor() as i64..=(hi / every).floor() as i64 {
-            let a = k as f64 * every;
-            for (from, to, colour) in [(a, a + wide, pale), (a + wide, a + every, self.colour)] {
-                let part = clip_n(&clip_n(&poly, |n| n - from), |n| to - n);
-                // (past a street's end every corner has its last number: such a part lies
-                // in the one beside it, and a whole piece there is in one band)
-                let flat = part.iter().all(|q| q.1 == part[0].1) && !(lo == hi && from <= lo && lo < to);
-                if part.len() >= 3 && !flat {
-                    fan(&part, colour);
-                }
-            }
+    /// Draws the piece in its colour (setts: `setts_view::LAID`).
+    fn draw(&self, bld: &mut MeshBuilder, poly: &[Vec3]) {
+        let c = poly.iter().copied().sum::<Vec3>() / poly.len() as f32;
+        bld.colour = self.colour;
+        for e in 1..poly.len() - 1 {
+            bld.tri(poly[0], poly[e], poly[e + 1], Some(c - Vec3::Y));
         }
     }
-}
-
-/// A hit's place along its street in the whole road's samples (`SceneTerrain::sample_no`).
-fn sample_at(t: &SceneTerrain, h: &m7_scene::terrain::Hit) -> f64 {
-    t.sample_no(h.road, h.seg) as f64 + h.t
-}
-
-/// The part of a convex polygon where `f` of its corners' numbers is not negative.
-fn clip_n(poly: &[(Vec3, f64)], f: impl Fn(f64) -> f64) -> Vec<(Vec3, f64)> {
-    let mut out = Vec::with_capacity(poly.len() + 1);
-    for (j, &a) in poly.iter().enumerate() {
-        let b = poly[(j + 1) % poly.len()];
-        let (fa, fb) = (f(a.1), f(b.1));
-        if fa >= 0.0 {
-            out.push(a);
-        }
-        if (fa > 0.0 && fb < 0.0) || (fa < 0.0 && fb > 0.0) {
-            let u = fa / (fa - fb);
-            out.push((a.0.lerp(b.0, u as f32), a.1 + (b.1 - a.1) * u));
-        }
-    }
-    out
 }
 
 /// The patch's paved area (sdf <= 0: asphalt, or what the street there is laid in, `Laid`)
@@ -528,7 +467,7 @@ fn patch_surface(
             let sq_paving = if paved_as(paint::PAVEMENT) {
                 shade(crate::road_view::PAVEMENT, 0.95 + 0.08 * jit)
             } else if paved_as(paint::SETTS) {
-                shade(crate::road_view::STONE, 0.94 + 0.12 * jit)
+                crate::setts_view::LAID
             } else {
                 shade(SQUARE_PAVING, 0.95 + 0.1 * jit)
             };

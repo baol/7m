@@ -351,6 +351,33 @@ pub fn tree_key(t: &crate::format::Tree) -> u32 {
     key_of([cm(t.p[0] as f64), cm(t.p[2] as f64), 1])
 }
 
+/// The step of a route's outline in the headers of scene bricks (`route_outline`) [m] (a
+/// choice: the ground is read a felt tile, about 1 km, at a time, so a place found to within
+/// this is found).
+pub const OUTLINE_STEP: f64 = 250.0;
+
+/// Of a route's cross-sections those its outline keeps: the first of every `OUTLINE_STEP`
+/// of its stations and its two ends (all of them, of an outline).
+pub fn outline(ss: &[crate::format::RoadSample]) -> impl Iterator<Item = &crate::format::RoadSample> {
+    let step = |q: &crate::format::RoadSample| (q.s / OUTLINE_STEP).floor();
+    (0..ss.len()).filter(move |&i| i == 0 || i + 1 == ss.len() || step(&ss[i]) > step(&ss[i - 1])).map(|i| &ss[i])
+}
+
+/// The routes (`RoadKind::Main`) of a whole scene as the header of a brick cell keeps
+/// them: of each, the cross-sections of its `outline` whose centre `here` holds, with the
+/// whole road's figures.
+pub fn route_outline(whole: &Scene, here: impl Fn([f64; 2]) -> bool) -> (Vec<crate::format::Road>, Vec<RoadPiece>) {
+    let mut out = (Vec::new(), Vec::new());
+    for (r, piece) in whole.roads.iter().zip(whole_pieces(whole)).filter(|(r, _)| r.kind == crate::RoadKind::Main) {
+        let samples: Vec<_> = outline(&r.samples).filter(|q| here(q.p)).copied().collect();
+        if !samples.is_empty() {
+            out.0.push(crate::format::Road { samples, ..r.clone() });
+            out.1.push(piece);
+        }
+    }
+    out
+}
+
 /// Each road's own number (scene bricks), in the scene's order: from the map's ways it was
 /// built from, its kind and name; where two roads would share one, their first samples'
 /// places are taken in too (and, should those meet, the road's index). Rough ground and
@@ -962,12 +989,19 @@ impl WorldTerrain {
 
     /// The tile cells within `r` of (x, z) (their bounding boxes).
     pub fn cells_near(&self, x: f64, z: f64, r: f64) -> Vec<Cell> {
-        self.frame.cells_in([x - r, x + r, z - r, z + r], TILE_LEVEL, 200.0).into_iter().filter(|&c| {
-            let b = self.frame.bbox(c);
-            let dx = (b[0] - x).max(x - b[1]).max(0.0);
-            let dz = (b[2] - z).max(z - b[3]).max(0.0);
-            dx.hypot(dz) <= r
-        }).collect()
+        self.frame.cells_in([x - r, x + r, z - r, z + r], TILE_LEVEL, 200.0).into_iter().filter(|&c| self.within(c, x, z, r)).collect()
+    }
+
+    fn within(&self, c: Cell, x: f64, z: f64, r: f64) -> bool {
+        let b = self.frame.bbox(c);
+        let dx = (b[0] - x).max(x - b[1]).max(0.0);
+        let dz = (b[2] - z).max(z - b[3]).max(0.0);
+        dx.hypot(dz) <= r
+    }
+
+    /// The loaded tiles within `r` of (x, z).
+    pub fn tiles_near(&self, x: f64, z: f64, r: f64) -> Vec<std::sync::Arc<Tile>> {
+        self.tiles.read().unwrap().values().filter(|t| self.within(t.cell, x, z, r)).cloned().collect()
     }
 }
 
