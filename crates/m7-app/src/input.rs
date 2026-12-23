@@ -399,8 +399,8 @@ pub(crate) fn act(
     // (In a browser tab Esc does not end the game: the page would just go blank. iOS apps
     // do not quit themselves.)
     let try_card_up = try_card.is_some_and(|t| t.shown);
-    // Esc closes the help card when it is up, as it closes the other windows, and only
-    // otherwise ends the game.
+    // Esc closes the help card when it is up (as it closes the globe, the name prompt
+    // and the notes), and only otherwise ends the game.
     if pressed(Function::Quit) && !try_card_up {
         if flags.help {
             flags.help = false;

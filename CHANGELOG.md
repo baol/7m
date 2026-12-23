@@ -183,8 +183,8 @@
   through: lanes under a house, hairpins between houses, some bends.
 - The status line is rearranged: it names the car, then its engine, what the car
   carries that matters while driving it (gearbox assist, tyres, roof, the 4x4 lever, from
-  the car's own list), the input, **aids ON / OFF**, and **changed:** when setup values,
-  the flex view or the body view are not at their defaults. Camera, flex and body are no
+  the car's own list), the input, **aids ON / OFF**, and **changed:** when setup values
+  or the body view are not at their defaults. Camera and body are no
   longer listed every time, and the frame-rate line drops the real-time factor. The line
   is written only when it changes.
 - Top right: the scene's line says which scene pack its file is (or **own bake**) and its

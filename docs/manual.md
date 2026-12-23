@@ -1293,7 +1293,8 @@ driven street.)
   on the touch layer the aids (**aids ON** / **aids OFF**, left out with a wheel, which has none; on the
   PC the dash's lamps show the lever and the aids); **changed:**
   with what is not at its default when anything is: the number of setup values changed
-  from the car's defaults (the drawer's "Changed from default"), and on the PC the body view (**body translucent**); then tags while they apply: **PAUSED**,
+  from the car's defaults (the drawer's "Changed from default"), and on the PC the body
+  view (**body translucent**); then tags while they apply: **PAUSED**,
   **CONTACT** (the car touches an obstacle), **SCRAPE** (the underbody touches the
   ground), **SLIDE** (the rear axle slides, above 15 km/h); and **H help** on the PC.
   The usual line of every car fits on one line in a window 1280 pixels wide.
@@ -1317,9 +1318,9 @@ driven street.)
 ### The help card
 
 H, F1 or a gamepad's Start opens the help card over the game, and closes it again; Esc
-closes it too, as it closes the other windows, and does not end the game while the card
-is up. It
-lists the keys as bound now, the gamepad's buttons and the globe's keys, in three columns,
+closes it too, as it closes the globe, the name prompt and the notes, and does not end
+the game while the card is up (in the browser and on the iPad as well, where Esc never
+ends the game). It lists the keys as bound now, the gamepad's buttons and the globe's keys, in three columns,
 one short phrase a row: what the key does, then what it steps through, separated by " / ".
 
 The card always fits the window, with at least 24 points between it and the window's
@@ -1385,7 +1386,8 @@ Shifting down goes on past first: neutral, then reverse (the help card's "past 1
 R").
 
 Fixed, whatever the layout: H and F1 (help), Tab (setup drawer), F2 (Controller tab), F3
-(telemetry), F12 (screenshot), Esc (closes the help card when it is up, otherwise quit; not in the browser or on iOS). While replaying,
+(telemetry), F12 (screenshot), Esc (closes the help card when it is up, otherwise quit;
+the quit is not there in the browser or on iOS). While replaying,
 Space, the arrows, [ ], Home and End work the replay (see
 [Telemetry and replay](#telemetry-and-replay)).
 

@@ -1474,7 +1474,7 @@ mod tests {
             "throttle": [],
             "engine_sound": [],
             "flex": "KeyF",
-            // (An action there no longer is, in a file saved before 0.3.1: ignored.)
+            // (An action there no longer is, in a file saved by 0.3.0 or earlier: ignored.)
             "frame_flex": ["KeyF"],
         }));
         assert_eq!(m.keys(Action::Camera).collect::<Vec<_>>(), [K::KeyX]);

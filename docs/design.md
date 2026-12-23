@@ -1738,7 +1738,8 @@ Tuning to meet a test changes physical parameters, never adds fudge factors.
   browser.
 - Car: flat-shaded low-poly roadster body (nose, cycle wings, rear wings, roll bar,
   driver's helmet), wheels, visible suspension links. Body solid / translucent / frame
-  only; frame tubes drawn deformed and coloured by strain, at their true size (the ×20 / ×100 exaggeration of the first versions is gone).
+  only; frame tubes drawn deformed and coloured by strain, at their true size (the
+  ×20 / ×100 exaggeration of the first versions is gone).
 - Skid marks, tyre smoke, synthesised engine and tyre sounds.
 - Cameras: chase, cockpit, orbit, top-down. Reversing, the chase camera turns round
   the car and the cockpit's driver looks back (`camera.rs`: `ReverseWatch` decides from
