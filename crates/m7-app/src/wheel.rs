@@ -330,9 +330,10 @@ impl Profile {
     }
 }
 
-/// Whether a device's name is a wheel's: such a device is bound function by function, and
-/// is not taken for the gamepad while a real one is there.
-pub fn named_like_a_wheel(name: &str) -> bool {
+/// Whether a device's name is a wheel's. The reader has nothing but the name to tell a
+/// wheel from a gamepad before it is bound, and this is the one place that decides it:
+/// `pick_pad` and `shows_the_pad_map` go by it.
+fn named_like_a_wheel(name: &str) -> bool {
     let n = name.to_lowercase();
     [
         "wheel",
@@ -726,6 +727,14 @@ impl WheelState {
     pub fn is_bound(&self, e: Entity) -> bool {
         self.device(e)
             .is_some_and(|d| d.connected && self.profile(&d.name).is_some())
+    }
+
+    /// Whether a device is a gamepad to the reader, driven by its built-in map
+    /// (`input::PAD_MAP`) and shown with it: no bindings of its own, and not named like a
+    /// wheel. (A wheel without bindings is read by that map only while no gamepad is
+    /// there, `pick_pad`; it is shown with its rows to bind, the way to make it a wheel.)
+    pub fn shows_the_pad_map(&self, name: &str) -> bool {
+        self.profile(name).is_none() && !named_like_a_wheel(name)
     }
 
     /// Which unbound gamepad plays the "pad" role: the one used most recently, and never a
@@ -1439,6 +1448,10 @@ mod tests {
             Some(g),
             "but works as a pad when alone"
         );
+        // What the Controller tab lists: the built-in map for the gamepads, the rows to
+        // bind (and so the wizard) for a new wheel, also while it is alone.
+        assert!(w.shows_the_pad_map("Xbox Series Controller") && w.shows_the_pad_map("Other Pad"));
+        assert!(!w.shows_the_pad_map("Some Racing Wheel"), "a new wheel keeps its bind rows");
         w.raw(y, Source::Button(GamepadButton::South), 1.0, 5.0);
         assert_eq!(
             w.pick_pad([g, x, y].into_iter()),
@@ -1456,6 +1469,7 @@ mod tests {
             Some(x),
             "bound devices are not pads"
         );
+        assert!(!w.shows_the_pad_map("Other Pad"), "nor shown as one");
     }
 
     #[test]

@@ -1673,13 +1673,10 @@ fn controller_tab(
         .color(DIM),
     );
     let capturing = w.capture.as_ref().map(|c| c.func);
-    // A device with no bindings of its own, and not named like a wheel, is read as a plain
-    // gamepad: its rows are the built-in map the game drives by, and not to be bound one by
-    // one (a single binding would make it a bound device, and the rest of the map would be
-    // gone). A wheel keeps its rows to bind.
-    let plain = name
-        .as_ref()
-        .is_some_and(|n| w.profile(n).is_none() && !crate::wheel::named_like_a_wheel(n));
+    // A gamepad to the reader (`WheelState::shows_the_pad_map`): its rows are the built-in
+    // map the game drives by, and not to be bound one by one (a single binding would make
+    // it a bound device, and the rest of the map would be gone). A wheel keeps its rows.
+    let plain = name.as_ref().is_some_and(|n| w.shows_the_pad_map(n));
     // (A wheel under a name the game does not know as one: its rows on request.)
     let id = ui.id().with("bind as a wheel");
     let mut as_wheel = ui.data(|d| d.get_temp::<bool>(id).unwrap_or(false));
