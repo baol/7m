@@ -524,6 +524,7 @@ the left). At walking pace all of it is quiet:
 | Ground | Rolling | Sliding or spinning | What it leaves |
 | --- | --- | --- | --- |
 | asphalt, concrete | a smooth roar | scrub and squeal (the tyres) | black rubber marks |
+| stone setts (the old streets and squares of the villages) | a louder roar and a rumble that rises with the speed: the stones passing under the tyre | scrub and squeal, as on asphalt | black rubber marks |
 | gravel, verges, the training yard, the Scrub Loop's track, its ford's bed and its berms' faces | a louder, dense crunch of stones under the tread, the odd bigger stone standing out | stones thudding against the floor and the arches | lines of pushed-aside stones, spread wider in a slide |
 | grass, the loam strips, ramps and ruts, the Scrub Loop's damp loam, its ruts and the Trial's climb | a low, soft rumble, quieter than asphalt | soft thumps of torn turf | flattened darker grass; earth showing where the tyre sinks in |
 | earth (scrub, woods, orchards, the Scrub Loop's land, windrows and spectators' bank) | a dull rumble, a little grit, the odd clod | soil thrown, clods against the car | a brown print |
@@ -1158,11 +1159,14 @@ the option wins). If the car reaches ground not read yet, the game stands still 
 is there, and after a second a line on the screen says it is reading the ground. A brick
 that cannot be had (no network, say) is asked for again after 2, 5, 10 and 30 seconds,
 then every 30 seconds, and the line says so and when the next try is; the game goes on by
-itself once it is read. Not there yet: the road and kilometre readout, timed runs, and
-place names for `--at`. `--at X,Z` works: the game waits for the ground there, then puts
-the car on the nearest road within 1.5 km, as a jump from the globe does (`,free`: on
-the spot). If a brick in those 1.5 km cannot be had for 90 seconds, the car goes onto the
-nearest road among those read, or onto the ground at the place. A place with no ground
+itself once it is read. Not there yet: timed runs. The road and kilometre readout and
+`--at` with a place's name or a station are there with bricks baked from now on (older
+ones do not list the roads' stations: there a name goes to the road nearest the place).
+With `--at` the game
+waits for the ground there, then puts the car on the road at that place, or for `X,Z` on
+the nearest road within 1.5 km, as a jump from the globe does (`,free`: on the spot). If a brick in those 1.5 km cannot be had for 90 seconds, the car goes onto the
+nearest road among those read, or onto the ground at the place; a station, or a place on
+a route, whose road is not read by then is refused. A place with no ground
 (out at sea, beyond the bricks) is refused: at the start the game says so and stops, and
 later the car stays where it is and the screen says why. A folder or an address
 of another version of the bricks (`.../v9`) is refused at the start with the version this
@@ -1174,6 +1178,26 @@ Home goes over an area's start (the next area at each press), and Esc closes it.
 it shows a map of the bricks; click a place on it and press Enter, and the view dives onto
 the place and comes down behind the car on the nearest road. The help card (H) lists
 these keys under GLOBE (BETA).
+
+## Stone streets
+
+The old streets of Castel di Tusa and Cefalù, and some of their squares, are paved in
+small granite setts laid in fans. The picture and the car share the same stones: every
+sett you see is where the tyres meet it. To drive they are harder and busier than
+asphalt:
+
+- **Less grip.** About 85 % of dry asphalt's: the car brakes later into its stops and
+  slides sooner in a bend. Rain on stone is not modelled.
+- **A rougher ride.** The street's own waves are about three times as high as the main
+  road's, and every stone and joint is there under the tyre (a few millimetres each).
+  The wheel loads and the steering wheel's force flutter with them, more the faster you
+  go; a car set low and stiff for the circuit is busier here than one on its road setup.
+- **The sound.** A louder roar than asphalt's and a rumble whose pitch follows the
+  speed, the stones passing under the tread: about 83 Hz at 30 km/h, 139 Hz at 50 km/h.
+
+On `low` the setts are drawn from a smaller pattern without the sharpening at shallow
+angles; the stones under the tyres are the same on every preset. In the world scene the
+stone streets are felt and heard as here but drawn in plain stone grey for now.
 
 ## Village lanes with no exit
 
@@ -1896,7 +1920,7 @@ timeline: click or drag on a plot to scrub, and the car, cameras and HUD show th
 Every drive is also written to `telemetry.csv` (one row per frame, overwritten at each
 start; see [Where your files live](#where-your-files-live)). The last columns say where the car was: `x`, `y`,
 `z` (centre of gravity, m; X east, Y up, Z south), `scene` (`lot` or `tusa-cefalu`), and on
-the road `road` (index), `station` (distance along that road, m) and `offset` (from its
+the road `road` (the road's number, the same from bake to bake), `station` (distance along that road, m) and `offset` (from its
 centre line, m, positive to the right looking along the station; empty on the lot), then
 `contact_n` (largest guard-rail / barrier / wall contact force since the previous row,
 N) and `car` (`roadster` or `hatchback-4x4`). The very last three are the frame's cost: `frame_ms` (wall time of the rendered frame),
@@ -1909,11 +1933,11 @@ asphalt and what it hit:
 
 ```
 off-road excursions: 1 (a wheel or the car's centre off the asphalt)
-      time  road    station  side      offset      edge     speed  time off   furthest  worst
-     6.5 s     0     1601 m  left      -7.36 m     8.0 m   61 km/h    5.47 s   -60.70 m  car off
+      time  road                      station  side      offset      edge     speed  time off   furthest  worst
+     6.5 s  SS113                      1601 m  left      -7.36 m     8.0 m   61 km/h    5.47 s   -60.70 m  car off
 impacts: 1 (recorded contact force with rails, barriers, walls)
-      time  road    station  side      offset     speed   contact  peak force  peak g  speed lost
-     6.5 s     0     1601 m  left      -7.36 m   61 km/h    0.08 s    228.6 kN    35.7      6 km/h
+      time  road                      station  side      offset     speed   contact  peak force  peak g  speed lost
+     6.5 s  SS113                      1601 m  left      -7.36 m   61 km/h    0.08 s    228.6 kN    35.7      6 km/h
 ```
 
 An excursion is located where a wheel (a point half the recorded car's track width from

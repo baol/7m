@@ -1,0 +1,2353 @@
+//! Car models read from GLB files (`model_export` writes them, Blender edits them): the
+//! file's nodes in the game's axes, checked against the names of `model_contract`, and a
+//! parked kind made of it (`Parked`) that takes any paint. A parked kind comes from a file of
+//! its own or from the full file of the car it is (`VehicleKind::car`).
+//!
+//! In this stage the models are built in code (`vehicles`) and a folder of files can stand
+//! in for them, kind by kind: `--models DIR` or `M7_MODELS` (`install`, once at the start).
+//! The driven cars' files are read here too and drawn by `model_car`.
+//! `vehicles::build` and `build_body` ask here first, so whoever uses them draws the file.
+//! A file with something wrong stops the run and says everything that is wrong with it.
+//!
+//! Read on the CPU, at once: the parked cars on `low` are merged into the buildings' mesh,
+//! and the checks need the triangles.
+
+use crate::cars::CarKind;
+use crate::glb::axes;
+use crate::meshes::MeshBuilder;
+use crate::model_car::DrivenCar;
+use crate::model_contract::{self as contract, Contract, MaterialIs, ParkedPart};
+use crate::vehicles::{self, VehicleKind, VehicleMesh, PALETTE};
+use bevy::prelude::*;
+use gltf::accessor::{DataType, Dimensions};
+use gltf::Semantic;
+use std::collections::HashMap;
+use std::fmt;
+use std::path::Path;
+use std::sync::OnceLock;
+
+/// Everything wrong with a file.
+#[derive(Debug, PartialEq)]
+pub struct ModelError {
+    pub file: String,
+    pub problems: Vec<String>,
+}
+
+impl fmt::Display for ModelError {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        write!(f, "{}: {}", self.file, self.problems.join("; "))
+    }
+}
+
+/// A model as its file has it.
+pub struct ModelFile {
+    /// The file's name, for messages.
+    pub file: String,
+    /// Below the root.
+    pub nodes: Vec<Node>,
+    pub materials: Vec<Material>,
+    /// The root's custom properties (glTF's `extras`), if it has any that can be read.
+    pub extras: Option<serde_json::Value>,
+}
+
+/// A node below the root.
+pub struct Node {
+    pub name: String,
+    /// In the model frame, the game's axes (its parents' places included).
+    pub at: Transform,
+    pub mesh: Triangles,
+    /// As `ModelFile::extras`.
+    pub extras: Option<serde_json::Value>,
+}
+
+/// A node's triangles, three corners each, in its own frame and the game's axes.
+#[derive(Default)]
+pub struct Triangles {
+    pub pos: Vec<[f32; 3]>,
+    pub nor: Vec<[f32; 3]>,
+    /// Linear: the material's colour times the corner's own.
+    pub col: Vec<[f32; 4]>,
+    /// The corner's own colour alone (`COLOR_0`; white where the file has none).
+    pub own: Vec<[f32; 4]>,
+    /// For each triangle, its material (`ModelFile::materials`).
+    pub material: Vec<usize>,
+}
+
+pub struct Material {
+    pub is: MaterialIs,
+    /// Linear.
+    pub colour: [f32; 4],
+    pub roughness: f32,
+}
+
+impl ModelFile {
+    pub fn node(&self, name: &str) -> Option<&Node> {
+        self.nodes.iter().find(|n| n.name == name)
+    }
+}
+
+/// How far from 1 a scale may be: 0.4 mm over the longest car.
+const UNIT: f32 = 1e-4;
+
+/// The file `bytes` (named `file` in messages), which must keep to `contract`.
+pub fn read(file: &str, bytes: &[u8], contract: &Contract) -> Result<ModelFile, ModelError> {
+    let fail = |problems| ModelError {
+        file: file.into(),
+        problems,
+    };
+    let (doc, bin) =
+        parsed(bytes).map_err(|e| fail(vec![format!("not a GLB file that can be read: {e}")]))?;
+    let bin = bin.as_slice();
+    let mut bad: Vec<String> = Vec::new();
+    let faults = data_faults(&doc, bin);
+    if !faults.is_empty() {
+        return Err(fail(faults));
+    }
+    let (images, textures) = (doc.images().count(), doc.textures().count());
+    if images + textures > 0 {
+        bad.push(format!(
+            "{images} images and {textures} textures: a model has colours only"
+        ));
+    }
+
+    let materials: Vec<Material> = doc
+        .materials()
+        .map(|m| {
+            let name = m.name().unwrap_or_default().to_string();
+            let is = contract::material(&name).unwrap_or_else(|e| {
+                bad.push(e);
+                MaterialIs::Fixed
+            });
+            Material {
+                is,
+                colour: m.pbr_metallic_roughness().base_color_factor(),
+                roughness: m.pbr_metallic_roughness().roughness_factor(),
+            }
+        })
+        .collect();
+
+    // Each node's parent, own place and scale.
+    let count = doc.nodes().count();
+    let mut parent = vec![None; count];
+    let mut shared = Vec::new();
+    for n in doc.nodes() {
+        for c in n.children() {
+            if parent[c.index()].replace(n.index()).is_some() {
+                shared.push(c.index());
+            }
+        }
+    }
+    let scene = doc.default_scene().or_else(|| doc.scenes().next());
+    let top: Vec<usize> = scene
+        .iter()
+        .flat_map(|s| s.nodes())
+        .map(|n| n.index())
+        .collect();
+    let names: Vec<String> = doc
+        .nodes()
+        .map(|n| n.name().unwrap_or_default().to_string())
+        .collect();
+    for i in shared {
+        bad.push(format!("node \"{}\" has more than one parent", names[i]));
+    }
+    let own: Vec<(Transform, Vec3)> = doc
+        .nodes()
+        .map(|n| {
+            place(&n).unwrap_or_else(|e| {
+                bad.push(format!("node \"{}\" {e}", names[n.index()]));
+                (Transform::IDENTITY, Vec3::ONE)
+            })
+        })
+        .collect();
+    let scaled = |i: usize| (own[i].1 - Vec3::ONE).abs().max_element() > UNIT;
+    let extras = |n: &gltf::Node| {
+        let text = n.extras().as_ref()?;
+        serde_json::from_str(text.get()).ok()
+    };
+    let mut root_extras = None;
+    let mut nodes = Vec::new();
+    let mut corners = 0;
+    for n in doc.nodes() {
+        let (i, name) = (n.index(), &names[n.index()]);
+        if scaled(i) {
+            let s = own[i].1;
+            bad.push(format!(
+                "node \"{name}\" is scaled {:.3} x {:.3} x {:.3} (apply the scale to its mesh)",
+                s.x, s.y, s.z
+            ));
+        }
+        if names[..i].contains(name) {
+            bad.push(format!("node \"{name}\" is there twice"));
+        }
+        // Its place in the model frame, up to the root.
+        let mut at = own[i].0;
+        let mut up = parent[i];
+        let mut highest = i;
+        let mut steps = 0;
+        while let Some(p) = up {
+            steps += 1;
+            if steps > count {
+                bad.push(format!("node \"{name}\" is its own parent"));
+                break;
+            }
+            if n.mesh().is_some() && scaled(p) {
+                bad.push(format!(
+                    "node \"{name}\" is under the scaled node \"{}\"",
+                    names[p]
+                ));
+            }
+            at = own[p].0 * at;
+            highest = p;
+            up = parent[p];
+        }
+        let root = parent[i].is_none() && *name == contract.root;
+        if up.is_none() && !top.contains(&highest) {
+            bad.push(format!("node \"{name}\" is outside the file's scene"));
+        }
+        if root {
+            root_extras = extras(&n);
+            if n.mesh().is_some() {
+                bad.push(format!("the root \"{name}\" has a mesh of its own"));
+            }
+            continue;
+        }
+        if !contract.knows(name) {
+            bad.push(format!("unknown node \"{name}\""));
+            continue;
+        }
+        if parent[i].is_none() {
+            bad.push(format!(
+                "node \"{name}\" stands beside the root (its parent must be \"{}\")",
+                contract.root
+            ));
+        }
+        nodes.push(Node {
+            name: name.clone(),
+            at,
+            mesh: triangles(&n, bin, &materials, &mut corners, &mut bad),
+            extras: extras(&n),
+        });
+    }
+    for want in std::iter::once(&contract.root).chain(&contract.parts) {
+        if !names.iter().any(|n| n == want) {
+            bad.push(format!("no node \"{want}\""));
+        }
+    }
+    if bad.is_empty() {
+        Ok(ModelFile {
+            file: file.into(),
+            nodes,
+            materials,
+            extras: root_extras,
+        })
+    } else {
+        Err(fail(bad))
+    }
+}
+
+/// The file's JSON, checked (required members, and that every index points at something), and
+/// its data.
+fn parsed(bytes: &[u8]) -> Result<(gltf::Document, Vec<u8>), String> {
+    let glb = gltf::Glb::from_slice(bytes).map_err(|e| e.to_string())?;
+    let root = gltf::json::Root::from_slice(&glb.json).map_err(|e| e.to_string())?;
+    // (The parser's own check looks the positions up before it has checked their index, and
+    // panics when it is wrong: `primitive_validate_hook` in `gltf-json` 1.4.1.)
+    let known = |i: usize| i < root.accessors.len();
+    let mut used = root
+        .meshes
+        .iter()
+        .flat_map(|m| &m.primitives)
+        .flat_map(|p| p.attributes.values());
+    if !used.all(|i| known(i.value())) {
+        return Err("a mesh names data that is not in the file".into());
+    }
+    let doc = gltf::Document::from_json(root).map_err(|e| e.to_string())?;
+    Ok((doc, glb.bin.unwrap_or_default().into_owned()))
+}
+
+/// A node's own place in the game's axes, and its scale in the file's; the error is what is
+/// wrong with it.
+fn place(n: &gltf::Node) -> Result<(Transform, Vec3), String> {
+    let transform = n.transform();
+    if let gltf::scene::Transform::Matrix { matrix } = &transform {
+        let [x, y, z] = [0, 1, 2].map(|k| Vec4::from(matrix[k]).truncate());
+        let (a, b, c) = (
+            x.normalize_or_zero(),
+            y.normalize_or_zero(),
+            z.normalize_or_zero(),
+        );
+        // (Written so that a figure that is no number fails too.)
+        let square = a.dot(b).abs().max(b.dot(c).abs()).max(c.dot(a).abs()) <= UNIT;
+        let one = [a, b, c].iter().all(|v| v.length() > 0.5);
+        let end = [0, 1, 2, 3].map(|k| matrix[k][3]) == [0.0, 0.0, 0.0, 1.0];
+        if !(square && one && end) {
+            return Err("has a matrix that is not a turn, a scale and a move (sheared)".into());
+        }
+    }
+    let (t, r, s) = transform.decomposed();
+    let (t, r, s) = (Vec3::from(t), Quat::from_array(r), Vec3::from(s));
+    if !(t.is_finite() && r.is_finite() && s.is_finite()) {
+        return Err("has a place that is not a number".into());
+    }
+    if (r.length() - 1.0).abs() > 1e-3 {
+        return Err(format!(
+            "has a turn that is no turn (a quaternion {:.3} long)",
+            r.length()
+        ));
+    }
+    let at = Transform::from_translation(axes::vector_back(t.into()).into())
+        .with_rotation(axes::rotation_back(r.normalize()));
+    Ok((at, s))
+}
+
+/// What is wrong with where the file's data is: the parser checks only the JSON.
+fn data_faults(doc: &gltf::Document, bin: &[u8]) -> Vec<String> {
+    let mut bad = Vec::new();
+    for b in doc.buffers() {
+        if let gltf::buffer::Source::Uri(uri) = b.source() {
+            bad.push(if uri.starts_with("data:") {
+                "its data is text in the JSON (a data: address): export it as one GLB".into()
+            } else {
+                format!("its data is in another file, \"{uri}\": export it as one GLB")
+            });
+        }
+    }
+    let short = |v: gltf::buffer::View| {
+        v.offset()
+            .checked_add(v.length())
+            .is_none_or(|end| end > bin.len())
+    };
+    if bad.is_empty() && doc.views().any(short) {
+        bad.push("its data is cut short".into());
+    }
+    bad
+}
+
+/// The most corners a file may ask to be read, in all its meshes: a hundred times the largest
+/// kind's. (Many meshes may name the same data: the file's size does not bound them.)
+const CORNERS: usize = 1_000_000;
+
+/// Whether an accessor can be read as one of `kinds` (the parser reads it unchecked).
+fn readable(
+    a: &gltf::Accessor,
+    kinds: &[(DataType, Dimensions)],
+    wanted: &str,
+) -> Result<(), String> {
+    if a.sparse().is_some() {
+        return Err("are sparse, which is not read".into());
+    }
+    let is = (a.data_type(), a.dimensions());
+    if !kinds.contains(&is) {
+        return Err(format!("are {:?} {:?}, not {wanted}", is.1, is.0));
+    }
+    if a.count() == 0 {
+        return Err("are none".into());
+    }
+    let Some(v) = a.view() else {
+        return Err("have no data".into());
+    };
+    let step = v.stride().unwrap_or(a.size());
+    if step < a.size() {
+        return Err(format!("overlap ({step} bytes apart, {} long)", a.size()));
+    }
+    let end = (a.count() - 1)
+        .checked_mul(step)
+        .and_then(|x| x.checked_add(a.size()))
+        .and_then(|x| x.checked_add(a.offset()));
+    if end.is_none_or(|end| end > v.length()) {
+        return Err(format!("are cut short ({} said to be there)", a.count()));
+    }
+    Ok(())
+}
+
+/// A primitive's triangles, corner by corner; the error is what is wrong with it. `corners`
+/// counts what the file has had read.
+fn primitive(
+    p: &gltf::Primitive,
+    bin: &[u8],
+    materials: &[Material],
+    corners: &mut usize,
+) -> Result<Triangles, String> {
+    use DataType::{F32, U16, U32, U8};
+    use Dimensions::{Scalar, Vec3 as V3, Vec4 as V4};
+    if p.mode() != gltf::mesh::Mode::Triangles {
+        return Err("a mesh that is not triangles".into());
+    }
+    let material = p.material().index().ok_or("faces without a material")?;
+    let (Some(pos), Some(nor)) = (p.get(&Semantic::Positions), p.get(&Semantic::Normals)) else {
+        return Err("a mesh without positions or normals".into());
+    };
+    let (col, idx) = (p.get(&Semantic::Colors(0)), p.indices());
+    let said = |what: &str, r: Result<(), String>| r.map_err(|e| format!("its {what} {e}"));
+    let floats = [(F32, V3)];
+    said("positions", readable(&pos, &floats, "Vec3 F32"))?;
+    said("normals", readable(&nor, &floats, "Vec3 F32"))?;
+    if let Some(c) = &col {
+        let kinds = [
+            (U8, V3),
+            (U16, V3),
+            (F32, V3),
+            (U8, V4),
+            (U16, V4),
+            (F32, V4),
+        ];
+        said(
+            "corner colours",
+            readable(c, &kinds, "Vec3 or Vec4 of U8, U16 or F32"),
+        )?;
+    }
+    if let Some(i) = &idx {
+        let kinds = [(U8, Scalar), (U16, Scalar), (U32, Scalar)];
+        said("indices", readable(i, &kinds, "Scalar U8, U16 or U32"))?;
+    }
+    let count = pos.count();
+    if nor.count() != count || col.as_ref().is_some_and(|c| c.count() != count) {
+        return Err("a mesh whose positions, normals and colours are not as many".into());
+    }
+    let order = idx.as_ref().map_or(count, |i| i.count());
+    *corners = corners.saturating_add(count.max(order));
+    if *corners > CORNERS {
+        return Err(format!("the file has more than {CORNERS} corners"));
+    }
+
+    let r = p.reader(|_| Some(bin));
+    let unread = |what: &str| format!("its {what} cannot be read");
+    let pos: Vec<_> = r
+        .read_positions()
+        .ok_or_else(|| unread("positions"))?
+        .collect();
+    let nor: Vec<_> = r.read_normals().ok_or_else(|| unread("normals"))?.collect();
+    // (White and in a row only where the file has none, not where they cannot be read.)
+    let own: Vec<[f32; 4]> = match col {
+        Some(_) => r
+            .read_colors(0)
+            .ok_or_else(|| unread("corner colours"))?
+            .into_rgba_f32()
+            .collect(),
+        None => vec![[1.0; 4]; count],
+    };
+    let order: Vec<usize> = match idx {
+        Some(_) => r
+            .read_indices()
+            .ok_or_else(|| unread("indices"))?
+            .into_u32()
+            .map(|i| i as usize)
+            .collect(),
+        None => (0..count).collect(),
+    };
+    for (what, finite) in [
+        ("positions", pos.iter().flatten().all(|x| x.is_finite())),
+        ("normals", nor.iter().flatten().all(|x| x.is_finite())),
+        (
+            "corner colours",
+            own.iter().flatten().all(|x| x.is_finite()),
+        ),
+    ] {
+        if !finite {
+            return Err(format!("some of its {what} are not numbers"));
+        }
+    }
+    if !order.len().is_multiple_of(3) {
+        return Err("a mesh whose last triangle is cut short".into());
+    }
+    if order.iter().any(|&i| i >= count) {
+        return Err("a triangle on a corner that is not there".into());
+    }
+    let base = materials[material].colour;
+    Ok(Triangles {
+        pos: order.iter().map(|&i| axes::vector_back(pos[i])).collect(),
+        nor: order.iter().map(|&i| axes::vector_back(nor[i])).collect(),
+        col: order.iter().map(|&i| times(own[i], base)).collect(),
+        own: order.iter().map(|&i| own[i]).collect(),
+        material: vec![material; order.len() / 3],
+    })
+}
+
+/// A node's triangles; what is wrong with them goes to `bad`.
+fn triangles(
+    n: &gltf::Node,
+    bin: &[u8],
+    materials: &[Material],
+    corners: &mut usize,
+    bad: &mut Vec<String>,
+) -> Triangles {
+    let mut out = Triangles::default();
+    for p in n.mesh().iter().flat_map(|m| m.primitives()) {
+        match primitive(&p, bin, materials, corners) {
+            Ok(t) => {
+                out.pos.extend(t.pos);
+                out.nor.extend(t.nor);
+                out.col.extend(t.col);
+                out.own.extend(t.own);
+                out.material.extend(t.material);
+            }
+            Err(e) => bad.push(format!("node \"{}\": {e}", n.name().unwrap_or_default())),
+        }
+    }
+    out
+}
+
+impl Triangles {
+    /// Those of the triangles that `keep` says.
+    pub fn only(&self, keep: impl Fn(usize) -> bool) -> Triangles {
+        let kept: Vec<usize> = (0..self.material.len()).filter(|&t| keep(t)).collect();
+        let corners = || kept.iter().flat_map(|t| 3 * t..3 * t + 3);
+        Triangles {
+            pos: corners().map(|i| self.pos[i]).collect(),
+            nor: corners().map(|i| self.nor[i]).collect(),
+            col: corners().map(|i| self.col[i]).collect(),
+            own: corners().map(|i| self.own[i]).collect(),
+            material: kept.iter().map(|&t| self.material[t]).collect(),
+        }
+    }
+}
+
+/// What of a mesh hangs together: triangles that share a corner's place, to a tenth of a
+/// millimetre (a file has a corner once for each normal).
+pub(crate) struct Pieces {
+    /// For each corner, its place's number, and its piece's (some place in it).
+    place: Vec<usize>,
+    piece: Vec<usize>,
+}
+
+impl Pieces {
+    pub fn of(pos: &[[f32; 3]]) -> Pieces {
+        let mut places = HashMap::new();
+        // (For each place, another of the same piece, up to one that stands for the piece.)
+        let mut up: Vec<usize> = Vec::new();
+        let place: Vec<usize> = (pos.iter())
+            .map(|p| {
+                let key = p.map(|x| (x * 1e4).round() as i32);
+                *places.entry(key).or_insert_with(|| {
+                    up.push(up.len());
+                    up.len() - 1
+                })
+            })
+            .collect();
+        fn top(up: &mut [usize], mut i: usize) -> usize {
+            while up[i] != i {
+                up[i] = up[up[i]];
+                i = up[i];
+            }
+            i
+        }
+        for t in place.chunks(3) {
+            for w in t.windows(2) {
+                let (a, b) = (top(&mut up, w[0]), top(&mut up, w[1]));
+                up[a] = b;
+            }
+        }
+        let piece = place.iter().map(|&i| top(&mut up, i)).collect();
+        Pieces { place, piece }
+    }
+
+    /// For each triangle, whether its piece is a closed solid: no edge of it has a triangle on
+    /// one side only.
+    pub fn closed(&self) -> Vec<bool> {
+        let edges = |t: &[usize]| [[t[0], t[1]], [t[1], t[2]], [t[2], t[0]]];
+        let mut sides: HashMap<[usize; 2], usize> = HashMap::new();
+        for mut e in self.place.chunks(3).flat_map(edges) {
+            e.sort_unstable();
+            *sides.entry(e).or_default() += 1;
+        }
+        let mut closed = vec![true; self.place.len()];
+        for (t, p) in self.place.chunks(3).zip(self.piece.chunks(3)) {
+            for mut e in edges(t) {
+                e.sort_unstable();
+                closed[p[0]] &= sides[&e] > 1;
+            }
+        }
+        self.piece.chunks(3).map(|p| closed[p[0]]).collect()
+    }
+}
+
+fn times(a: [f32; 4], b: [f32; 4]) -> [f32; 4] {
+    std::array::from_fn(|k| a[k] * b[k])
+}
+
+pub(crate) fn linear(c: [f32; 4]) -> [f32; 4] {
+    Color::srgba(c[0], c[1], c[2], c[3])
+        .to_linear()
+        .to_f32_array()
+}
+
+pub(crate) fn srgb(c: [f32; 4]) -> [f32; 4] {
+    Color::linear_rgba(c[0], c[1], c[2], c[3])
+        .to_srgba()
+        .to_f32_array()
+}
+
+// ---- Painting ----------------------------------------------------------------------------
+
+/// Triangles ready to be painted.
+#[derive(Default)]
+pub struct Painted {
+    pos: Vec<[f32; 3]>,
+    nor: Vec<[f32; 3]>,
+    /// sRGB, as `MeshBuilder` has them; the painted corners' are set by `append_to`.
+    col: Vec<[f32; 4]>,
+    /// The painted corners: which, the share of the paint (sRGB) and the corner's own
+    /// colour (linear).
+    paint: Vec<(usize, f32, [f32; 4])>,
+}
+
+impl Painted {
+    /// A node's triangles, put where `at` says.
+    pub fn new(mesh: &Triangles, materials: &[Material], at: Transform) -> Painted {
+        let share = |t: usize| match materials[t].is {
+            MaterialIs::Paint(share) => Some(share),
+            MaterialIs::Glass | MaterialIs::Fixed => None,
+        };
+        let turned = at.rotation != Quat::IDENTITY;
+        let turn = |v: &[f32; 3]| match turned {
+            true => at.rotation * Vec3::from(*v),
+            false => Vec3::from(*v),
+        };
+        Painted {
+            pos: (mesh.pos.iter())
+                .map(|p| (turn(p) + at.translation).to_array())
+                .collect(),
+            nor: mesh.nor.iter().map(|v| turn(v).to_array()).collect(),
+            col: mesh.col.iter().map(|c| srgb(*c)).collect(),
+            paint: (0..mesh.pos.len())
+                .filter_map(|i| Some((i, share(mesh.material[i / 3])?, mesh.own[i])))
+                .collect(),
+        }
+    }
+
+    /// More triangles after these.
+    fn join(&mut self, more: Painted) {
+        let first = self.pos.len();
+        self.pos.extend(more.pos);
+        self.nor.extend(more.nor);
+        self.col.extend(more.col);
+        let painted = more.paint.into_iter();
+        self.paint
+            .extend(painted.map(|(i, k, own)| (first + i, k, own)));
+    }
+
+    pub fn append_to(&self, b: &mut MeshBuilder, paint: [f32; 4]) {
+        let first = b.col.len();
+        b.pos.extend_from_slice(&self.pos);
+        b.nor.extend_from_slice(&self.nor);
+        b.col.extend_from_slice(&self.col);
+        for &(i, k, own) in &self.paint {
+            let c = [paint[0] * k, paint[1] * k, paint[2] * k, paint[3]];
+            b.col[first + i] = if own == [1.0; 4] {
+                c
+            } else {
+                srgb(times(linear(c), own))
+            };
+        }
+    }
+}
+
+// ---- Parked kinds --------------------------------------------------------------------------
+
+/// A parked kind from its file, checked, for any paint.
+pub struct Parked {
+    body: Painted,
+    wheels: [Painted; 4],
+    glass: Painted,
+}
+
+/// How far a wheel's node may stand from the kind's wheel centre [m]. An assumption, from no
+/// measurement: five hundred times what a file loses on its way through Blender (1e-5 m), and
+/// small beside the gap round a tyre in its arch, so a wheel moved on purpose is caught (the
+/// physics and the colliders keep to the kind's centres).
+pub(crate) const WHEEL_OFF: f32 = 0.005;
+
+/// Where a file's wheels are not at the kind's wheel centres.
+fn kinds_wheels_off(kind: VehicleKind, f: &ModelFile) -> Vec<String> {
+    let mut bad = Vec::new();
+    for (name, want) in contract::WHEELS
+        .iter()
+        .zip(vehicles::spec(kind).wheel_centres())
+    {
+        let Some(n) = f.node(name) else { continue };
+        let off = (n.at.translation - want).abs();
+        for (k, axis) in ["x", "y", "z"].iter().enumerate() {
+            if off[k] > WHEEL_OFF {
+                bad.push(format!(
+                    "{name} at {axis} {:.3}, the kind's is {:.3}",
+                    n.at.translation[k], want[k]
+                ));
+            }
+        }
+    }
+    bad
+}
+
+impl Parked {
+    /// The model in a file of the kind's own, against the kind's figures: its size, its
+    /// wheels' places and its triangles.
+    pub fn new(kind: VehicleKind, f: &ModelFile) -> Result<Parked, ModelError> {
+        let mut bad = kinds_wheels_off(kind, f);
+        for n in f.nodes.iter().filter(|n| n.mesh.pos.is_empty()) {
+            bad.push(format!("node \"{}\" has no triangles", n.name));
+        }
+        let part = |name: &str| match f.node(name) {
+            Some(n) => Painted::new(&n.mesh, &f.materials, n.at),
+            None => Painted::default(),
+        };
+        let made = Parked {
+            body: part("body"),
+            wheels: contract::WHEELS.map(part),
+            glass: part("glass"),
+        };
+        let whole = made.vehicle(0, true);
+        let (tris, budget) = (whole.triangles(), vehicles::budget(kind));
+        if tris > budget {
+            bad.push(format!("{tris} triangles, the kind's budget is {budget}"));
+        }
+        bad.extend(vehicles::size_faults(kind, &whole));
+        if bad.is_empty() {
+            Ok(made)
+        } else {
+            Err(ModelError {
+                file: f.file.clone(),
+                problems: bad,
+            })
+        }
+    }
+
+    /// The vehicle in palette colour `colour`, with its wheels or without
+    /// (`vehicles::build`, `build_body`).
+    pub fn vehicle(&self, colour: usize, wheels: bool) -> VehicleMesh {
+        let paint = PALETTE[colour % PALETTE.len()].1;
+        let mut vm = vehicles::new_mesh(wheels);
+        self.body.append_to(&mut vm.body, paint);
+        if wheels {
+            for w in &self.wheels {
+                w.append_to(&mut vm.body, paint);
+            }
+        }
+        // (The colour in the file is the tint of the driven car's see-through glass. Parked,
+        // glass is solid, in one colour for every kind.)
+        self.glass.append_to(&mut vm.glass, paint);
+        vm.glass.col.fill(vehicles::GLASS);
+        vm
+    }
+}
+
+// ---- A parked kind from a car's full file ----------------------------------------------------
+
+/// How far a car's size may be from its parked kind's figures before it is said [m]: the band
+/// of a kind's own file (`vehicles::size_faults`), taken for the tracks too. Said and not
+/// refused, for the kind's figures may be the older ones.
+const SIZE_OFF: f32 = 0.02;
+
+/// A door mirror, for the car's width: a piece of the body (triangles joined by their corners)
+/// that is shorter than this every way [m] and stands wholly in the upper half of the car. An
+/// assumption, from the mirrors of the cars modelled in December 2026 (10 to 24 cm long, from
+/// 64 % of the height up); a bumper, an arch, a sill or a side is longer or lower. A
+/// mirror welded to its door is not found, and then counts in the width.
+const MIRROR: f32 = 0.30;
+
+/// How far a wheel's node may be turned and still be stood upright on a parked car [rad]
+/// (5 degrees). An assumption: the most camber or toe of the cars is 3 degrees, and a node
+/// turned further was turned with its mesh the other way.
+const UPRIGHT: f32 = 0.0873;
+
+/// The triangles that the lot could still take on `low` when it was last written down
+/// (`AGENTS.md`, "Adding a challenge": 376,825 of `bench::BUDGET_TRIS_TARGET` on 19 December
+/// 2026). For the line printed at the start only.
+const LOT_ROOM: usize = 23_175;
+
+/// The body's corners without its door mirrors' (`MIRROR`), for a car `height` high. (A kind's
+/// own file has them left out by a height known for the kind: `vehicles::size_faults`.)
+fn without_mirrors(body: &[[f32; 3]], height: f32) -> Vec<Vec3> {
+    let piece = Pieces::of(body).piece;
+    let mut size = vec![(Vec3::INFINITY, Vec3::NEG_INFINITY); piece.len()];
+    for (&i, p) in piece.iter().zip(body) {
+        let p = Vec3::from(*p);
+        size[i] = (size[i].0.min(p), size[i].1.max(p));
+    }
+    let mirror = |i: usize| {
+        let (lo, hi) = size[i];
+        (hi - lo).max_element() < MIRROR && lo.y > 0.5 * height
+    };
+    let kept = piece.iter().zip(body).filter(|(i, _)| !mirror(**i));
+    kept.map(|(_, p)| Vec3::from(*p)).collect()
+}
+
+/// A wheel's node stood upright and straight, as the parked kinds built in code have theirs:
+/// the file's carry the camber and the toe of the driven car.
+fn upright(at: Transform) -> Transform {
+    match at.rotation.angle_between(Quat::IDENTITY) {
+        a if a <= UPRIGHT => Transform::from_translation(at.translation),
+        _ => at,
+    }
+}
+
+/// What of a kind built in code follows its colour's number and one file cannot: it has the
+/// one variant it was made with.
+fn lost(kind: VehicleKind) -> Option<&'static str> {
+    match kind {
+        VehicleKind::CityCar => Some("the fabric roof, the nose guard and the cooling slots"),
+        VehicleKind::Saloon => Some("the vinyl roof"),
+        VehicleKind::Hatchback | VehicleKind::Hatchback4x4 => {
+            Some("the pinstripe, the indicators and the fog lamps")
+        }
+        VehicleKind::CupHatchback => Some("the two tones of the livery"),
+        VehicleKind::Van | VehicleKind::SportSaloon => None,
+    }
+}
+
+impl Parked {
+    /// The parked kind in a car's full file: its body, its glass and its wheels, and none of
+    /// the driven car's other parts (`contract::parked_part`); and what to print of it.
+    /// `wheels`: where that car's stand (`model_car::wheel_places`; None: a kind without a
+    /// car, held to its own figures). A wheel elsewhere and a part without triangles are
+    /// refused. Another size and more triangles than the kind's are said, and the run goes on:
+    /// the option is for trying models, and which of the figures are right, and what the parked
+    /// cars may cost, is not decided by it.
+    pub fn from_car(
+        kind: VehicleKind,
+        f: &ModelFile,
+        wheels: Option<[Vec3; 4]>,
+    ) -> Result<(Parked, String), ModelError> {
+        let mut bad = match wheels {
+            Some(want) => crate::model_car::wheels_off(f, want),
+            None => kinds_wheels_off(kind, f),
+        };
+        let parts = || {
+            let part = |n: &Node| contract::parked_part(&n.name);
+            f.nodes.iter().filter_map(move |n| Some((part(n)?, n)))
+        };
+        for (_, n) in parts() {
+            if n.mesh.pos.is_empty() {
+                bad.push(format!("node \"{}\" has no triangles", n.name));
+            }
+            bad.extend(crate::model_car::faces_off(n, &f.materials));
+        }
+        if !bad.is_empty() {
+            return Err(ModelError {
+                file: f.file.clone(),
+                problems: bad,
+            });
+        }
+        let all = |part: ParkedPart| {
+            let mut out = Painted::default();
+            for (_, n) in parts().filter(|(is, _)| *is == part) {
+                out.join(Painted::new(&n.mesh, &f.materials, n.at));
+            }
+            out
+        };
+        let wheel = |name: &str| match f.node(name) {
+            Some(n) => Painted::new(&n.mesh, &f.materials, upright(n.at)),
+            None => Painted::default(),
+        };
+        let made = Parked {
+            body: all(ParkedPart::Body),
+            wheels: contract::WHEELS.map(wheel),
+            glass: all(ParkedPart::Glass),
+        };
+
+        let mut said = vec![format!(
+            "parked as the {}: {} triangles, without a cabin",
+            kind.name(),
+            made.triangles()
+        )];
+        said.extend(made.unlike(kind, f).map(|s| format!("WARNING: {s}")));
+        let (tris, budget) = (made.triangles(), vehicles::budget(kind));
+        if tris > budget {
+            said.push(format!(
+                "WARNING: {tris} triangles parked, the kind's budget is {budget}"
+            ));
+        }
+        said.extend(lost(kind).map(|what| format!("in every paint as in the file: {what}")));
+        Ok((made, said.join("; ")))
+    }
+
+    fn triangles(&self) -> usize {
+        let parts = self.wheels.iter().chain([&self.body, &self.glass]);
+        parts.map(|p| p.pos.len()).sum::<usize>() / 3
+    }
+
+    /// Where the car is not the size of the kind's figures, or does not stand as they do: all
+    /// of the figures, the kind's beside them.
+    fn unlike(&self, kind: VehicleKind, f: &ModelFile) -> Option<String> {
+        let sp = vehicles::spec(kind);
+        let bounds = |points: &mut dyn Iterator<Item = Vec3>| {
+            points.fold((Vec3::INFINITY, Vec3::NEG_INFINITY), |(lo, hi), p| {
+                (lo.min(p), hi.max(p))
+            })
+        };
+        let every = self.wheels.iter().chain([&self.body, &self.glass]);
+        let (low, high) = bounds(&mut every.flat_map(|p| &p.pos).map(|p| Vec3::from(*p)));
+        let rest = self.wheels.iter().chain([&self.glass]);
+        let rest = rest.flat_map(|p| &p.pos).map(|p| Vec3::from(*p));
+        let body = without_mirrors(&self.body.pos, high.y - low.y);
+        // (The mirrors are left out of the width alone.)
+        let (narrow, wide) = bounds(&mut body.into_iter().chain(rest));
+        let lo = Vec3::new(low.x, low.y, narrow.z);
+        let hi = Vec3::new(high.x, high.y, wide.z);
+        let size = hi - lo;
+        let z = |i: usize| {
+            f.node(contract::WHEELS[i])
+                .map_or(0.0, |n| n.at.translation.z)
+        };
+        let figures = [
+            ("length", size.x, sp.length),
+            ("height", size.y, sp.height),
+            ("width without door mirrors", size.z, sp.width),
+            ("front track", z(1) - z(0), sp.track[0]),
+            ("rear track", z(3) - z(2), sp.track[1]),
+        ];
+        let mut said = Vec::new();
+        if figures.iter().any(|(_, a, b)| (a - b).abs() > SIZE_OFF) {
+            let list = figures.map(|(what, a, b)| format!("{what} {a:.3} ({b:.3})"));
+            said.push(format!(
+                "not the size of the kind's figures (in brackets): {}",
+                list.join(", ")
+            ));
+        }
+        said.extend(vehicles::place_faults(lo, hi));
+        (!said.is_empty()).then(|| said.join("; "))
+    }
+}
+
+/// The parked cars of the lot with these models: how many, their triangles, and those they
+/// have when all are built in code.
+fn lot_triangles(files: &Registry) -> (usize, usize, usize) {
+    let parked = crate::layout::Layout::parking_lot().parked;
+    let count = |files: Option<&Registry>| {
+        let mut known = HashMap::new();
+        let each = parked.iter().map(|p| {
+            *known.entry((p.kind.name(), p.colour)).or_insert_with(|| {
+                vehicles::assemble_with(files, p.kind, p.colour, true).triangles()
+            })
+        });
+        each.sum::<usize>()
+    };
+    (parked.len(), count(Some(files)), count(None))
+}
+
+/// What the parked cars of the lot cost with models over their kind's budget. (`low` draws
+/// them all with their real bodies.)
+fn lot_said(files: &Registry) -> Option<String> {
+    let over = |(k, p): &(VehicleKind, Parked)| p.triangles() > vehicles::budget(*k);
+    if !files.parked.iter().any(over) {
+        return None;
+    }
+    let (cars, now, code) = lot_triangles(files);
+    let more = now as i64 - code as i64;
+    Some(format!(
+        "{}the lot's {cars} parked cars have {now} triangles with these models, {code} built in \
+         code: {more:+}, and the lot had room for {LOT_ROOM} more on `low` (of {}, on 19 December \
+         2026)",
+        if more > LOT_ROOM as i64 {
+            "WARNING: "
+        } else {
+            ""
+        },
+        crate::bench::BUDGET_TRIS_TARGET
+    ))
+}
+
+// ---- The folder of files -------------------------------------------------------------------
+
+/// The models read from files.
+#[derive(Default)]
+pub struct Registry {
+    parked: Vec<(VehicleKind, Parked)>,
+    cars: Vec<DrivenCar>,
+}
+
+impl Registry {
+    #[cfg(test)]
+    pub(crate) fn of(car: DrivenCar) -> Registry {
+        Registry {
+            cars: vec![car],
+            ..Default::default()
+        }
+    }
+
+    /// The vehicle from its file, if there is one for the kind.
+    pub fn vehicle(&self, kind: VehicleKind, colour: usize, wheels: bool) -> Option<VehicleMesh> {
+        let (_, p) = self.parked.iter().find(|(k, _)| *k == kind)?;
+        Some(p.vehicle(colour, wheels))
+    }
+
+    /// The driven car from its file, if there is one for it (`car_view`).
+    pub fn car(&self, kind: CarKind) -> Option<&DrivenCar> {
+        self.cars.iter().find(|c| c.kind == kind)
+    }
+}
+
+/// This run's. Set once, before anything is drawn; a run (or a test) that does not set it
+/// builds every kind in code.
+static FROM_FILES: OnceLock<Registry> = OnceLock::new();
+
+/// This run's models from files, if it has any (`vehicles::assemble`, `car_view::DrawnAs`).
+pub fn in_use() -> Option<&'static Registry> {
+    FROM_FILES.get()
+}
+
+/// The folder of models for this run: `--models DIR`, else `M7_MODELS`.
+pub fn folder(args: &[String]) -> Option<String> {
+    crate::cli::value(args, "--models")
+        .or_else(|| std::env::var("M7_MODELS").ok())
+        .filter(|d| !d.is_empty())
+}
+
+/// The names in a folder that end in `.glb`, sorted (a broken link's too; none if there is no
+/// such folder).
+fn glb_names(dir: &Path) -> Result<Vec<String>, String> {
+    let entries = match std::fs::read_dir(dir) {
+        Ok(e) => e,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(format!("{}: {e}", dir.display())),
+    };
+    let mut names = Vec::new();
+    for e in entries {
+        let e = e.map_err(|e| format!("{}: {e}", dir.display()))?;
+        let name = e.file_name().to_string_lossy().into_owned();
+        // (macOS leaves `._NAME` files beside others on some disks.)
+        if name.to_lowercase().ends_with(".glb") && !name.starts_with('.') {
+            names.push(name);
+        }
+    }
+    names.sort();
+    Ok(names)
+}
+
+/// The models of a folder, each named in `names`, read and checked by `make`: it is given the
+/// index in `names`, the file's name and its bytes, and says what to print of it. (Each on a
+/// thread of its own: a car's file is checked against the car's physics, built for it.)
+fn load_each<T: Send>(
+    dir: &Path,
+    names: &[&str],
+    wrong: &mut Vec<String>,
+    make: impl Fn(usize, &str, &[u8]) -> Result<(T, String), ModelError> + Sync,
+) -> Vec<T> {
+    let (mut out, mut found) = (Vec::new(), Vec::new());
+    let files = glb_names(dir).unwrap_or_else(|e| {
+        wrong.push(e);
+        Vec::new()
+    });
+    for file in files {
+        let path = dir.join(&file);
+        let name = path.display().to_string();
+        // (Compared as listed: a disk that takes `Saloon.glb` for `saloon.glb` is not asked.)
+        let Some(i) = names.iter().position(|n| file == format!("{n}.glb")) else {
+            wrong.push(format!(
+                "{name}: not a name of a model here (NAME.glb, NAME one of {})",
+                names.join(", ")
+            ));
+            continue;
+        };
+        found.push((i, path, name));
+    }
+    let one = |i: usize, path: &Path, name: &str| {
+        let start = std::time::Instant::now();
+        let bytes = std::fs::read(path).map_err(|e| format!("{name}: cannot be read: {e}"))?;
+        let (made, said) = make(i, name, &bytes).map_err(|e| e.to_string())?;
+        let ms = start.elapsed().as_secs_f64() * 1e3;
+        Ok((
+            made,
+            format!("{name}: {said}, read and checked in {ms:.2} ms"),
+        ))
+    };
+    let all: Vec<Result<(T, String), String>> = std::thread::scope(|s| {
+        let each: Vec<_> = (found.iter())
+            .map(|(i, path, name)| s.spawn(|| one(*i, path, name)))
+            .collect();
+        each.into_iter()
+            .map(|t| t.join().unwrap_or_else(|e| std::panic::resume_unwind(e)))
+            .collect()
+    });
+    for made in all {
+        match made {
+            Ok((made, line)) => {
+                println!("{line}");
+                out.push(made);
+            }
+            Err(e) => wrong.push(e),
+        }
+    }
+    out
+}
+
+/// A file of `DIR/parked`: the kind's own, held to all its figures (`Parked::new`), or a
+/// car's full file (`contract::full`, `Parked::from_car`).
+fn parked_from(
+    kind: VehicleKind,
+    name: &str,
+    bytes: &[u8],
+) -> Result<(Parked, String), ModelError> {
+    // (A file that cannot be parsed has no names: `read` says what is wrong with it.)
+    let nodes = parsed(bytes).map(|(doc, _)| {
+        let names = doc.nodes().map(|n| n.name().unwrap_or_default().into());
+        names.collect::<Vec<String>>()
+    });
+    if let Some(full) = contract::full(kind, &nodes.unwrap_or_default()) {
+        let f = read(name, bytes, &full)?;
+        let wheels = kind.car().map(crate::model_car::wheel_places);
+        return Parked::from_car(kind, &f, wheels);
+    }
+    let p = Parked::new(kind, &read(name, bytes, &contract::parked(kind))?)?;
+    let mut said = format!("{} triangles", p.triangles());
+    if let Some(what) = lost(kind) {
+        said += &format!("; in every paint as in the file: {what}");
+    }
+    Ok((p, said))
+}
+
+/// Read `DIR/parked/KIND.glb` and `DIR/cars/CAR.glb` for every kind and every car that has
+/// one, a line printed for each. A kind without a file is drawn from its car's, if that is
+/// there (`VehicleKind::car`). Any other `.glb` there, or in `DIR` itself, is an error: it
+/// would be left out unnoticed.
+pub fn load(dir: &Path) -> Result<Registry, String> {
+    let (parked, cars) = (dir.join("parked"), dir.join("cars"));
+    let folders = format!("{} and {}", parked.display(), cars.display());
+    let mut wrong: Vec<String> = glb_names(dir)?
+        .iter()
+        .map(|n| format!("{}: models are read from {folders}", dir.join(n).display()))
+        .collect();
+    let kinds = VehicleKind::ALL.map(|k| k.name());
+    let keys = CarKind::ALL.map(|k| k.key());
+    let mut out = Registry {
+        parked: load_each(&parked, &kinds, &mut wrong, |i, name, bytes| {
+            let kind = VehicleKind::ALL[i];
+            let (p, said) = parked_from(kind, name, bytes)?;
+            Ok(((kind, p), said))
+        }),
+        cars: Vec::new(),
+    };
+    let own: Vec<VehicleKind> = out.parked.iter().map(|(k, _)| *k).collect();
+    let both = load_each(&cars, &keys, &mut wrong, |i, name, bytes| {
+        let car = CarKind::ALL[i];
+        let f = read(name, bytes, &contract::driven(car))?;
+        let (driven, mut said) = DrivenCar::new(car, &f)?;
+        let mut as_parked = Vec::new();
+        let is_it = |k: &VehicleKind| k.car() == Some(car) && !own.contains(k);
+        for kind in VehicleKind::ALL.into_iter().filter(is_it) {
+            let (p, more) = Parked::from_car(kind, &f, Some(driven.wheels))?;
+            said += &format!("; {more}");
+            as_parked.push((kind, p));
+        }
+        Ok(((driven, as_parked), said))
+    });
+    for (driven, as_parked) in both {
+        out.cars.push(driven);
+        out.parked.extend(as_parked);
+    }
+    if !wrong.is_empty() {
+        return Err(wrong.join("\n"));
+    }
+    if out.parked.is_empty() && out.cars.is_empty() {
+        return Err(format!(
+            "no model in {folders} (parked: {}; cars: {})",
+            kinds.join(", "),
+            keys.join(", ")
+        ));
+    }
+    if !out.cars.is_empty() {
+        println!("{}", crate::model_car::STAYS_CODE);
+    }
+    if let Some(line) = lot_said(&out) {
+        println!("{line}");
+    }
+    Ok(out)
+}
+
+/// Take the models of `dir` for the rest of the run.
+pub fn install(dir: &Path) -> Result<(), String> {
+    let models = load(dir)?;
+    FROM_FILES
+        .set(models)
+        .map_err(|_| "the models are already read".to_string())
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+    use crate::glb;
+    use crate::model_export::{driven_scene, parked_scene};
+    use serde_json::{json, Value};
+
+    /// How far a colour may be from the code's [sRGB]: the file keeps the linear colour in
+    /// f32, and going there and back (and a shade found as a share of the paint) loses some
+    /// of the last bits. A 2000th of a step of an 8-bit picture.
+    const COLOUR: f32 = 2e-6;
+
+    fn parked_file(kind: VehicleKind, colour: usize) -> Parked {
+        let bytes = glb::write(&parked_scene(kind, colour));
+        let f = read("test.glb", &bytes, &contract::parked(kind)).unwrap_or_else(|e| panic!("{e}"));
+        Parked::new(kind, &f).unwrap_or_else(|e| panic!("{e}"))
+    }
+
+    /// The same triangles in any order: places and normals to the bit, colours within
+    /// `COLOUR`. The largest difference in colour.
+    pub(crate) fn same(a: &MeshBuilder, b: &MeshBuilder, what: &str) -> f32 {
+        type Key = Vec<(u32, u32, u32)>;
+        let sorted = |m: &MeshBuilder| {
+            let mut v: Vec<(Key, Vec<i32>, usize)> = (0..m.pos.len() / 3)
+                .map(|t| {
+                    let r = 3 * t..3 * t + 3;
+                    // (+ 0: a -0 is a 0.)
+                    let bits = |v: &[f32; 3]| {
+                        let [x, y, z] = v.map(|x| (x + 0.0).to_bits());
+                        (x, y, z)
+                    };
+                    let key = m.pos[r.clone()].iter().chain(&m.nor[r.clone()]).map(bits);
+                    // (Two triangles in one place: told apart by their colours.)
+                    let col = m.col[r].iter().flatten().map(|c| (c * 1e3).round() as i32);
+                    (key.collect(), col.collect(), t)
+                })
+                .collect();
+            v.sort_unstable();
+            v
+        };
+        let (x, y) = (sorted(a), sorted(b));
+        assert_eq!(x.len(), y.len(), "{what}: triangles");
+        let mut most = 0.0f32;
+        for ((k, _, s), (l, _, t)) in x.iter().zip(&y) {
+            assert!(k == l, "{what}: a triangle at {:?}", &a.pos[3 * s]);
+            for i in 0..3 {
+                let d = Vec4::from(a.col[3 * s + i]) - Vec4::from(b.col[3 * t + i]);
+                most = most.max(d.abs().max_element());
+            }
+        }
+        assert!(most <= COLOUR, "{what}: a colour {most} off");
+        most
+    }
+
+    fn same_vehicle(a: &VehicleMesh, b: &VehicleMesh, what: &str) -> f32 {
+        assert_eq!(a.wheels, b.wheels);
+        same(&a.body, &b.body, &format!("{what} body")).max(same(
+            &a.glass,
+            &b.glass,
+            &format!("{what} glass"),
+        ))
+    }
+
+    /// Written and read, every kind in every paint is the one built in code, with its
+    /// wheels and without.
+    #[test]
+    fn files_are_the_vehicles_built_in_code() {
+        let mut most = 0.0f32;
+        for kind in VehicleKind::ALL {
+            for colour in 0..PALETTE.len() {
+                let p = parked_file(kind, colour);
+                let n = format!("{} {}", kind.name(), PALETTE[colour].0);
+                most = most
+                    .max(same_vehicle(
+                        &p.vehicle(colour, true),
+                        &vehicles::build(kind, colour),
+                        &n,
+                    ))
+                    .max(same_vehicle(
+                        &p.vehicle(colour, false),
+                        &vehicles::build_body(kind, colour),
+                        &n,
+                    ));
+            }
+        }
+        println!("largest difference in colour {most:e} (sRGB)");
+    }
+
+    /// What of a kind follows the colour's number in code, beside the paint: a file has the
+    /// one it was written with.
+    pub(crate) fn variant(kind: VehicleKind, colour: usize) -> Vec<bool> {
+        match kind {
+            VehicleKind::CityCar => {
+                let (a, b, c) = vehicles::city_variant(colour);
+                vec![a, b, c]
+            }
+            VehicleKind::Saloon => vec![vehicles::vinyl_roof(kind, colour)],
+            VehicleKind::Hatchback | VehicleKind::Hatchback4x4 => {
+                let (a, b, c) = vehicles::hatch_variant(colour);
+                vec![a, b, c]
+            }
+            VehicleKind::CupHatchback => {
+                let (front, first, _) = vehicles::cup_livery(colour);
+                vec![front, first == PALETTE[colour].1]
+            }
+            VehicleKind::Van | VehicleKind::SportSaloon => Vec::new(),
+        }
+    }
+
+    /// One file in every paint: written in one colour and painted in another of the same
+    /// variant, it is the vehicle built in that one.
+    #[test]
+    fn one_file_takes_every_paint() {
+        let mut most = 0.0f32;
+        for kind in VehicleKind::ALL {
+            let mut pairs = 0;
+            for a in 0..PALETTE.len() {
+                let p = parked_file(kind, a);
+                for b in (0..PALETTE.len()).filter(|&b| b != a) {
+                    if variant(kind, a) != variant(kind, b) {
+                        continue;
+                    }
+                    let n = format!("{} {} as {}", kind.name(), PALETTE[a].0, PALETTE[b].0);
+                    most = most.max(same_vehicle(
+                        &p.vehicle(b, true),
+                        &vehicles::build(kind, b),
+                        &n,
+                    ));
+                    pairs += 1;
+                }
+            }
+            println!("{}: {pairs} pairs of paints", kind.name());
+            assert!(pairs > 0, "{}", kind.name());
+        }
+        println!("largest difference in colour {most:e} (sRGB)");
+    }
+
+    /// The colours of the paint materials in the file are a preview: another colour on any
+    /// of them, or on all, changes nothing in the game.
+    #[test]
+    fn paint_colours_in_the_file_change_nothing() {
+        let kind = VehicleKind::Saloon;
+        let mut s = parked_scene(kind, 0);
+        let painted = |m: &glb::Material| m.name.starts_with("paint");
+        assert!(s.materials.iter().filter(|m| painted(m)).count() > 1);
+        for only in ["paint", ""] {
+            for m in s.materials.iter_mut().filter(|m| painted(m)) {
+                if only.is_empty() || m.name == only {
+                    m.colour = [0.9, 0.01, 0.4, 1.0];
+                }
+            }
+            let f = read("t.glb", &glb::write(&s), &contract::parked(kind)).unwrap();
+            let p = Parked::new(kind, &f).unwrap();
+            same_vehicle(&p.vehicle(6, true), &vehicles::build(kind, 6), "recoloured");
+        }
+    }
+
+    /// The shares the models built in code use, and that every colour of every file is
+    /// within glTF's range.
+    #[test]
+    fn shares_of_the_paint() {
+        let mut names = std::collections::BTreeSet::new();
+        for kind in VehicleKind::ALL {
+            for colour in 0..PALETTE.len() {
+                for m in parked_scene(kind, colour).materials {
+                    let n = format!("{} {}: {}", kind.name(), PALETTE[colour].0, m.name);
+                    assert!(m.colour.iter().all(|x| (0.0..=1.0).contains(x)), "{n}");
+                    if m.name.starts_with("paint") {
+                        names.insert(m.name);
+                    }
+                }
+            }
+        }
+        println!("parked: {names:?}");
+        let longest = names.iter().map(|n| n.len()).max();
+        assert_eq!(longest, Some("paint_000".len()), "{names:?}");
+    }
+
+    /// The driven cars' files keep to the contract too.
+    #[test]
+    fn driven_files_keep_to_the_contract() {
+        let _lock = crate::cars::SUNROOF_TEST_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        for kind in CarKind::ALL {
+            let bytes = glb::write(&driven_scene(kind));
+            if let Err(e) = read(kind.key(), &bytes, &contract::driven(kind)) {
+                panic!("{e}");
+            }
+        }
+    }
+
+    /// What reading and checking `s` as `kind` says.
+    fn refused(kind: VehicleKind, bytes: &[u8]) -> String {
+        read("saloon.glb", bytes, &contract::parked(kind))
+            .and_then(|f| Parked::new(kind, &f))
+            .err()
+            .expect("refused")
+            .to_string()
+    }
+
+    /// The file with its JSON changed.
+    fn with_json(bytes: &[u8], edit: impl FnOnce(&mut Value)) -> Vec<u8> {
+        let size = u32::from_le_bytes(bytes[12..16].try_into().unwrap()) as usize;
+        let mut v: Value = serde_json::from_slice(&bytes[20..20 + size]).unwrap();
+        edit(&mut v);
+        let mut text = serde_json::to_vec(&v).unwrap();
+        text.resize(text.len().next_multiple_of(4), b' ');
+        let rest = &bytes[20 + size..];
+        let mut out = b"glTF\x02\0\0\0".to_vec();
+        out.extend(((20 + text.len() + rest.len()) as u32).to_le_bytes());
+        out.extend((text.len() as u32).to_le_bytes());
+        out.extend(b"JSON");
+        out.extend(&text);
+        out.extend(rest);
+        out
+    }
+
+    /// Each refusal and its message.
+    #[test]
+    fn wrong_files_say_what_is_wrong() {
+        let kind = VehicleKind::Saloon;
+        type Edit = fn(&mut glb::Scene);
+        fn node(s: &mut glb::Scene, n: &str) -> usize {
+            s.nodes.iter().position(|x| x.name == n).unwrap()
+        }
+        let cases: [(&str, Edit, &[&str]); 12] = [
+            (
+                "a wheel renamed",
+                |s| {
+                    let i = node(s, "wheel_rl");
+                    s.nodes[i].name = "Cube.001".into();
+                },
+                &[
+                    "saloon.glb: ",
+                    "no node \"wheel_rl\"",
+                    "unknown node \"Cube.001\"",
+                ],
+            ),
+            (
+                "a wheel moved 15 mm back and 6 mm up",
+                |s| {
+                    // (glTF's axes: up is Y and forward is Z)
+                    let i = node(s, "wheel_fl");
+                    s.nodes[i].translation[2] -= 0.015;
+                    s.nodes[i].translation[1] += 0.006;
+                },
+                &[
+                    "wheel_fl at x 1.360, the kind's is 1.375",
+                    "wheel_fl at y 0.301, the kind's is 0.295",
+                ],
+            ),
+            (
+                "too long",
+                |s| {
+                    for p in &mut s.meshes[0].primitives {
+                        p.pos.iter_mut().for_each(|v| v[2] *= 1.02);
+                    }
+                },
+                &["length 4.358, the kind's is 4.270"],
+            ),
+            (
+                "too many triangles",
+                |s| {
+                    let p = &mut s.meshes[0].primitives[0];
+                    for _ in 0..20 {
+                        p.pos.extend_from_within(..30);
+                        p.nor.extend_from_within(..30);
+                    }
+                },
+                &["1602 triangles, the kind's budget is 1500"],
+            ),
+            (
+                "a material of Blender's",
+                |s| s.materials[1].name = "Material".into(),
+                &["material \"Material\" is not in the contract"],
+            ),
+            (
+                "a scaled part",
+                |s| {
+                    let i = node(s, "body");
+                    s.nodes[i].scale = [1.0, 1.1, 1.0];
+                },
+                &["node \"body\" is scaled 1.000 x 1.100 x 1.000"],
+            ),
+            (
+                "a scaled root",
+                |s| s.nodes[0].scale = [2.0; 3],
+                &[
+                    "node \"saloon\" is scaled 2.000",
+                    "node \"glass\" is under the scaled node \"saloon\"",
+                ],
+            ),
+            (
+                "another root",
+                |s| s.nodes[0].name = "Scene".into(),
+                &["unknown node \"Scene\"", "no node \"saloon\""],
+            ),
+            (
+                "a part twice",
+                |s| {
+                    let i = node(s, "wheel_rr");
+                    s.nodes[i].name = "wheel_rl".into();
+                },
+                &["node \"wheel_rl\" is there twice", "no node \"wheel_rr\""],
+            ),
+            (
+                "a part without a mesh",
+                |s| {
+                    let i = node(s, "glass");
+                    s.nodes[i].mesh = None;
+                },
+                &["node \"glass\" has no triangles"],
+            ),
+            (
+                "raised",
+                |s| s.nodes[0].translation[1] = 0.004,
+                // (Under the limits of the ground and the wheels.)
+                &[],
+            ),
+            (
+                "raised more",
+                |s| s.nodes[0].translation[1] = 0.03,
+                &["wheel_rr at y 0.325", "stands 0.030 m from the ground"],
+            ),
+        ];
+        for (what, edit, want) in cases {
+            let mut s = parked_scene(kind, 0);
+            edit(&mut s);
+            let bytes = glb::write(&s);
+            if want.is_empty() {
+                let f = read("saloon.glb", &bytes, &contract::parked(kind)).unwrap();
+                assert!(Parked::new(kind, &f).is_ok(), "{what}");
+                continue;
+            }
+            let said = refused(kind, &bytes);
+            println!("{what}: {said}");
+            for w in want {
+                assert!(said.contains(w), "{what}: no '{w}' in: {said}");
+            }
+        }
+        let good = glb::write(&parked_scene(kind, 0));
+        let picture = with_json(&good, |v| {
+            v["images"] = json!([{ "mimeType": "image/png", "bufferView": 0 }]);
+            v["textures"] = json!([{ "source": 0 }]);
+        });
+        let said = refused(kind, &picture);
+        assert!(said.contains("1 images and 1 textures"), "{said}");
+    }
+
+    /// Every number of a file's JSON replaced by awkward ones in turn, and the file cut at
+    /// many places: read or refused, never a panic.
+    #[test]
+    fn spoilt_files_are_refused_not_a_panic() {
+        let kind = VehicleKind::Van;
+        let good = glb::write(&parked_scene(kind, 0));
+        fn numbers(v: &Value, at: String, out: &mut Vec<String>) {
+            match v {
+                Value::Number(_) => out.push(at),
+                Value::Array(a) => {
+                    // (The first few of a long list are like the rest.)
+                    for (i, x) in a.iter().enumerate().take(8) {
+                        numbers(x, format!("{at}/{i}"), out);
+                    }
+                }
+                Value::Object(o) => o
+                    .iter()
+                    .for_each(|(k, x)| numbers(x, format!("{at}/{k}"), out)),
+                _ => {}
+            }
+        }
+        let mut places = Vec::new();
+        with_json(&good, |v| numbers(v, String::new(), &mut places));
+        let mut tried = 0;
+        for at in &places {
+            for x in [
+                json!(0),
+                json!(1),
+                json!(3),
+                json!(5120),
+                json!(5123),
+                json!(5125),
+                json!(5126),
+                json!(1_000_000_000u64),
+                json!(u64::MAX),
+                json!(-1),
+                json!(1e38),
+            ] {
+                let bytes = with_json(&good, |v| *v.pointer_mut(at).unwrap() = x.clone());
+                let _ =
+                    read("t.glb", &bytes, &contract::parked(kind)).map(|f| Parked::new(kind, &f));
+                tried += 1;
+            }
+        }
+        for n in (0..good.len()).step_by(997) {
+            assert!(
+                read("t.glb", &good[..n], &contract::parked(kind)).is_err(),
+                "{n}"
+            );
+        }
+        println!("{} numbers, {tried} files", places.len());
+        assert!(places.len() > 100);
+    }
+
+    /// Data that cannot be read as what it stands for: each its message.
+    #[test]
+    fn wrong_data_says_what_is_wrong() {
+        let kind = VehicleKind::Saloon;
+        let mut s = parked_scene(kind, 0);
+        // (Colours on the first mesh, for the cases about them.)
+        for p in &mut s.meshes[0].primitives {
+            p.col = Some(vec![[1.0; 4]; p.pos.len()]);
+        }
+        let good = glb::write(&s);
+        assert!(read("t.glb", &good, &contract::parked(kind)).is_ok());
+        // The accessor of the first mesh's first primitive.
+        fn acc<'a>(v: &'a mut Value, what: &str) -> &'a mut Value {
+            let p = &v["meshes"][0]["primitives"][0];
+            let i = match what {
+                "indices" => &p["indices"],
+                _ => &p["attributes"][what],
+            };
+            let i = i.as_u64().unwrap() as usize;
+            &mut v["accessors"][i]
+        }
+        fn view<'a>(v: &'a mut Value, what: &str) -> &'a mut Value {
+            let i = acc(v, what)["bufferView"].as_u64().unwrap() as usize;
+            &mut v["bufferViews"][i]
+        }
+        type Edit = fn(&mut Value);
+        let cases: [(&str, Edit); 21] = [
+            ("its positions overlap (4 bytes apart, 12 long)", |v| {
+                view(v, "POSITION")["byteStride"] = json!(4)
+            }),
+            (
+                "its corner colours are Vec2 F32, not Vec3 or Vec4 of U8, U16 or F32",
+                |v| acc(v, "COLOR_0")["type"] = json!("VEC2"),
+            ),
+            (
+                "its indices are Scalar F32, not Scalar U8, U16 or U32",
+                |v| acc(v, "indices")["componentType"] = json!(5126),
+            ),
+            ("its positions are Vec3 I16, not Vec3 F32", |v| {
+                acc(v, "POSITION")["componentType"] = json!(5122)
+            }),
+            ("its normals are Vec4 F32, not Vec3 F32", |v| {
+                acc(v, "NORMAL")["type"] = json!("VEC4")
+            }),
+            ("its positions are none", |v| {
+                acc(v, "POSITION")["count"] = json!(0)
+            }),
+            ("its indices are none", |v| {
+                acc(v, "indices")["count"] = json!(0)
+            }),
+            ("its positions are sparse, which is not read", |v| {
+                let a = acc(v, "POSITION").as_object_mut().unwrap();
+                a.remove("bufferView");
+                a.insert("count".into(), json!(4_000_000_000u64));
+                a.insert(
+                    "sparse".into(),
+                    json!({
+                        "count": 1,
+                        "indices": { "bufferView": 0, "componentType": 5125 },
+                        "values": { "bufferView": 0 },
+                    }),
+                );
+            }),
+            ("bufferView: Missing data", |v| {
+                acc(v, "NORMAL")
+                    .as_object_mut()
+                    .unwrap()
+                    .remove("bufferView");
+            }),
+            ("bufferView: Missing data", |v| {
+                acc(v, "COLOR_0")
+                    .as_object_mut()
+                    .unwrap()
+                    .remove("bufferView");
+            }),
+            ("bufferView: Missing data", |v| {
+                acc(v, "indices")
+                    .as_object_mut()
+                    .unwrap()
+                    .remove("bufferView");
+            }),
+            (
+                "its positions are cut short (4000000000 said to be there)",
+                |v| acc(v, "POSITION")["count"] = json!(4_000_000_000u64),
+            ),
+            (
+                "a mesh whose positions, normals and colours are not as many",
+                |v| acc(v, "NORMAL")["count"] = json!(3),
+            ),
+            ("a mesh names data that is not in the file", |v| {
+                v["meshes"][0]["primitives"][0]["attributes"]["POSITION"] = json!(5120)
+            }),
+            ("a mesh whose last triangle is cut short", |v| {
+                acc(v, "indices")["count"] = json!(4)
+            }),
+            ("a triangle on a corner that is not there", |v| {
+                for what in ["POSITION", "NORMAL", "COLOR_0"] {
+                    acc(v, what)["count"] = json!(3);
+                }
+            }),
+            ("a mesh that is not triangles", |v| {
+                v["meshes"][0]["primitives"][0]["mode"] = json!(1)
+            }),
+            ("a mesh without positions or normals", |v| {
+                let a = v["meshes"][0]["primitives"][0]["attributes"].as_object_mut();
+                a.unwrap().remove("NORMAL");
+            }),
+            ("faces without a material", |v| {
+                let p = v["meshes"][0]["primitives"][0].as_object_mut();
+                p.unwrap().remove("material");
+            }),
+            ("its data is in another file, \"saloon.bin\"", |v| {
+                v["buffers"][0]["uri"] = json!("saloon.bin")
+            }),
+            ("its data is text in the JSON (a data: address)", |v| {
+                v["buffers"][0]["uri"] = json!("data:application/octet-stream;base64,AAAA")
+            }),
+        ];
+        for (want, edit) in cases {
+            let said = refused(kind, &with_json(&good, edit));
+            assert!(said.contains(want), "no '{want}' in: {said}");
+        }
+        let short = with_json(&good, |v| {
+            v["bufferViews"][0]["byteLength"] = json!(99_999_999)
+        });
+        let said = refused(kind, &short);
+        assert!(said.contains("its data is cut short"), "{said}");
+        let said = refused(kind, b"solid saloon");
+        assert!(said.contains("not a GLB file that can be read"), "{said}");
+
+        // Many primitives on the same data: the count is bounded, whatever the file's size.
+        let many = with_json(&good, |v| {
+            let p = v["meshes"][0]["primitives"][0].clone();
+            v["meshes"][0]["primitives"] = json!(vec![p; 20_000]);
+        });
+        let said = refused(kind, &many);
+        assert!(
+            said.contains("the file has more than 1000000 corners"),
+            "{:.300}",
+            said
+        );
+
+        // Figures that are no numbers.
+        type Spoil = fn(&mut glb::Primitive);
+        let cases: [(&str, Spoil); 3] = [
+            ("some of its positions are not numbers", |p| {
+                p.pos[1][2] = f32::NAN
+            }),
+            ("some of its normals are not numbers", |p| {
+                p.nor[0][0] = f32::INFINITY
+            }),
+            ("some of its corner colours are not numbers", |p| {
+                p.col.as_mut().unwrap()[2][1] = f32::NAN
+            }),
+        ];
+        for (want, spoil) in cases {
+            let mut s = parked_scene(kind, 0);
+            let p = &mut s.meshes[0].primitives[0];
+            p.col = Some(vec![[1.0; 4]; p.pos.len()]);
+            spoil(p);
+            let said = refused(kind, &glb::write(&s));
+            assert!(said.contains(want), "no '{want}' in: {said}");
+        }
+    }
+
+    /// Nodes that do not stand as they must: each its message.
+    #[test]
+    fn wrong_nodes_say_what_is_wrong() {
+        let kind = VehicleKind::Saloon;
+        let good = glb::write(&parked_scene(kind, 0));
+        type Edit = fn(&mut Value);
+        // (Node 0 is the root, 1 the body, 2 the glass.)
+        let cases: [(&str, Edit); 9] = [
+            ("node \"body\" is its own parent", |v| {
+                v["nodes"][1]["children"] = json!([1])
+            }),
+            ("node \"glass\" has more than one parent", |v| {
+                v["nodes"][1]["children"] = json!([2])
+            }),
+            ("the root \"saloon\" has a mesh of its own", |v| {
+                v["nodes"][0]["mesh"] = json!(0)
+            }),
+            (
+                "node \"body\" stands beside the root (its parent must be \"saloon\")",
+                |v| {
+                    v["nodes"][0]["children"]
+                        .as_array_mut()
+                        .unwrap()
+                        .retain(|c| *c != 1);
+                    v["scenes"][0]["nodes"] = json!([0, 1]);
+                },
+            ),
+            ("node \"wheel_rr\" is outside the file's scene", |v| {
+                v["nodes"][0]["children"].as_array_mut().unwrap().pop();
+            }),
+            ("node \"saloon\" is outside the file's scene", |v| {
+                v.as_object_mut().unwrap().remove("scenes");
+                v.as_object_mut().unwrap().remove("scene");
+            }),
+            (
+                "node \"body\" has a turn that is no turn (a quaternion 2.000 long)",
+                |v| v["nodes"][1]["rotation"] = json!([0.0, 0.0, 0.0, 2.0]),
+            ),
+            (
+                "node \"body\" has a matrix that is not a turn, a scale and a move",
+                |v| {
+                    let n = v["nodes"][1].as_object_mut().unwrap();
+                    n.retain(|k, _| !["translation", "rotation", "scale"].contains(&k.as_str()));
+                    n.insert(
+                        "matrix".into(),
+                        json!([1, 0, 0, 0, 0.2, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]),
+                    );
+                },
+            ),
+            ("node \"body\" is scaled", |v| {
+                let n = v["nodes"][1].as_object_mut().unwrap();
+                n.retain(|k, _| !["translation", "rotation", "scale"].contains(&k.as_str()));
+                n.insert(
+                    "matrix".into(),
+                    json!([-1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]),
+                );
+            }),
+        ];
+        for (want, edit) in cases {
+            let said = refused(kind, &with_json(&good, edit));
+            assert!(said.contains(want), "no '{want}' in: {said}");
+        }
+    }
+
+    /// Nodes that stand turned and moved, their meshes the other way: the same vehicle.
+    #[test]
+    fn turned_nodes_with_turned_meshes_are_the_same_vehicle() {
+        let kind = VehicleKind::Saloon;
+        let made = |s: &glb::Scene| {
+            let f = read("t.glb", &glb::write(s), &contract::parked(kind));
+            let f = f.unwrap_or_else(|e| panic!("{e}"));
+            Parked::new(kind, &f).unwrap_or_else(|e| panic!("{e}"))
+        };
+        let index = |s: &glb::Scene, n: &str| s.nodes.iter().position(|x| x.name == n).unwrap();
+        // Turns a node's mesh and moves it, in the file's axes.
+        let carry = |s: &mut glb::Scene, node: usize, q: Quat, t: Vec3| {
+            let m = s.nodes[node].mesh.unwrap();
+            for p in &mut s.meshes[m].primitives {
+                for v in &mut p.pos {
+                    *v = (q * Vec3::from(*v) + t).to_array();
+                }
+                for v in &mut p.nor {
+                    *v = (q * Vec3::from(*v)).to_array();
+                }
+            }
+        };
+        // (The plain file is the code's vehicle to the bit, `files_are_the_vehicles_...`; the
+        // triangles keep their order in the file, so corner is held against corner.)
+        let plain = made(&parked_scene(kind, 0)).vehicle(3, true);
+        let near = |s: &glb::Scene, what: &str| {
+            let vm = made(s).vehicle(3, true);
+            for (a, b) in [(&vm.body, &plain.body), (&vm.glass, &plain.glass)] {
+                assert_eq!(a.pos.len(), b.pos.len(), "{what}");
+                assert_eq!(a.col, b.col, "{what}");
+                for i in 0..a.pos.len() {
+                    let p = Vec3::from(a.pos[i]).distance(b.pos[i].into());
+                    let n = Vec3::from(a.nor[i]).distance(b.nor[i].into());
+                    assert!(p < 2e-6 && n < 2e-6, "{what}: {p} {n}");
+                }
+            }
+        };
+        // A wheel about its axle (the file's X).
+        let mut s = parked_scene(kind, 0);
+        let i = index(&s, "wheel_fr");
+        let q = Quat::from_rotation_x(0.7);
+        carry(&mut s, i, q.inverse(), Vec3::ZERO);
+        s.nodes[i].rotation = q.to_array();
+        near(&s, "a turned wheel");
+        // The glass under the body, the body turned and moved, both meshes brought back.
+        let mut s = parked_scene(kind, 0);
+        let (body, glass) = (index(&s, "body"), index(&s, "glass"));
+        let (q, t) = (
+            Quat::from_euler(EulerRot::YXZ, 0.4, -0.2, 0.9),
+            Vec3::new(0.3, -0.5, 0.8),
+        );
+        s.nodes[body].rotation = q.to_array();
+        s.nodes[body].translation = t.to_array();
+        s.nodes[glass].parent = Some(body);
+        for i in [body, glass] {
+            carry(&mut s, i, q.inverse(), q.inverse() * -t);
+        }
+        near(&s, "a part under a turned and moved one");
+    }
+
+    /// The folder: the kinds that have a file, how `vehicles` takes them, and what is said of
+    /// a wrong file, a wrong name or none.
+    #[test]
+    fn a_folder_of_models() {
+        let dir = std::env::temp_dir().join(format!("7m-models-{}", std::process::id()));
+        let parked = dir.join("parked");
+        let none = load(&dir).err().unwrap();
+        assert!(none.contains("no model in"), "{none}");
+        std::fs::create_dir_all(&parked).unwrap();
+        // (A van a little higher than the code's, to be told from it.)
+        let mut van = parked_scene(VehicleKind::Van, 1);
+        van.nodes[0].translation[1] = 0.004;
+        let van = glb::write(&van);
+        std::fs::write(parked.join("van.glb"), &van).unwrap();
+        std::fs::write(parked.join("notes.txt"), "not a model").unwrap();
+        let got = load(&dir).unwrap();
+        for wheels in [true, false] {
+            let with = |kind| vehicles::assemble_with(Some(&got), kind, 4, wheels);
+            let code = |kind| vehicles::assemble_with(None, kind, 4, wheels);
+            let (a, b) = (with(VehicleKind::Van), code(VehicleKind::Van));
+            assert_eq!(a.wheels, wheels);
+            assert_eq!(a.body.pos.len(), b.body.pos.len());
+            let low = |vm: &VehicleMesh| vm.body.pos.iter().fold(9.0f32, |l, p| l.min(p[1]));
+            assert!((low(&a) - low(&b) - 0.004).abs() < 1e-6, "the file's");
+            let kind = VehicleKind::Saloon;
+            assert!(
+                with(kind).body.pos == code(kind).body.pos,
+                "no file: built in code"
+            );
+        }
+        let says = |file: &Path, want: &[&str]| {
+            let wrong = load(&dir).err().unwrap();
+            for w in want {
+                assert!(wrong.contains(w), "no '{w}' in: {wrong}");
+            }
+            assert!(wrong.contains(&file.display().to_string()), "{wrong}");
+            if file.is_dir() {
+                std::fs::remove_dir(file).unwrap();
+            } else {
+                std::fs::remove_file(file).unwrap();
+            }
+        };
+        let put = |file: &Path| std::fs::write(file, &van).unwrap();
+        let file = parked.join("saloon.glb");
+        put(&file);
+        says(&file, &["no node \"saloon\""]);
+        for name in ["salon.glb", "Hatchback.glb", "city_car.GLB"] {
+            let file = parked.join(name);
+            put(&file);
+            says(&file, &["not a name of a model here"]);
+        }
+        let file = dir.join("saloon.glb");
+        put(&file);
+        says(&file, &["models are read from"]);
+        // (A folder of that name, and on Unix a link to nothing: files that cannot be read.)
+        let file = parked.join("saloon.glb");
+        std::fs::create_dir(&file).unwrap();
+        says(&file, &["cannot be read"]);
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(dir.join("gone.glb"), &file).unwrap();
+            says(&file, &["cannot be read"]);
+        }
+        assert!(load(&dir).is_ok());
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(in_use().is_none(), "tests build in code");
+    }
+
+    fn cars_lock() -> std::sync::MutexGuard<'static, ()> {
+        crate::cars::SUNROOF_TEST_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// The kinds that are a car, with it.
+    fn tied() -> impl Iterator<Item = (VehicleKind, CarKind)> {
+        VehicleKind::ALL
+            .into_iter()
+            .filter_map(|k| Some((k, k.car()?)))
+    }
+
+    fn node<'a>(s: &'a mut glb::Scene, name: &str) -> &'a mut glb::Node {
+        s.nodes.iter_mut().find(|n| n.name == name).unwrap()
+    }
+
+    /// A closed box, its faces outwards: corners and normals.
+    pub(crate) fn a_box(lo: [f32; 3], hi: [f32; 3]) -> (Vec<[f32; 3]>, Vec<[f32; 3]>) {
+        let (mut pos, mut nor) = (Vec::new(), Vec::new());
+        for k in 0..3 {
+            let (i, j) = ((k + 1) % 3, (k + 2) % 3);
+            for (end, out) in [(lo, -1.0), (hi, 1.0)] {
+                let corner = |a: &[f32; 3], b: &[f32; 3]| {
+                    let mut p = [0.0; 3];
+                    (p[i], p[j], p[k]) = (a[i], b[j], end[k]);
+                    p
+                };
+                let c = [(lo, lo), (hi, lo), (hi, hi), (lo, hi)].map(|(a, b)| corner(&a, &b));
+                let order = if out > 0.0 {
+                    [0, 1, 2, 0, 2, 3]
+                } else {
+                    [0, 2, 1, 0, 3, 2]
+                };
+                let mut n = [0.0; 3];
+                n[k] = out;
+                pos.extend(order.map(|x| c[x]));
+                nor.extend([n; 6]);
+            }
+        }
+        (pos, nor)
+    }
+
+    /// A box in a node's mesh, in the file's axes (left, up, ahead).
+    fn add_box(s: &mut glb::Scene, name: &str, lo: [f32; 3], hi: [f32; 3]) {
+        let (pos, nor) = a_box(lo, hi);
+        let mesh = node(s, name).mesh.unwrap();
+        let p = &mut s.meshes[mesh].primitives[0];
+        p.pos.extend(pos);
+        p.nor.extend(nor);
+    }
+
+    fn as_parked(kind: VehicleKind, s: &glb::Scene) -> Result<(Parked, String), ModelError> {
+        parked_from(kind, "full.glb", &glb::write(s))
+    }
+
+    /// A car's full file is the kind it is when parked, in every paint: its body, glass and
+    /// wheels, the wheels upright, and nothing else of it.
+    #[test]
+    fn a_cars_full_file_gives_the_parked_kind() {
+        let _lock = cars_lock();
+        for (kind, car) in tied() {
+            let mut s = driven_scene(car);
+            let (p, said) = as_parked(kind, &s).unwrap_or_else(|e| panic!("{e}"));
+            println!("{said}");
+            assert!(said.contains("without a cabin"), "{said}");
+            assert_eq!(said.contains("in every paint"), kind != VehicleKind::Van);
+            // The same file cut down to the parked parts, by hand.
+            let parts = s.nodes.len();
+            s.nodes.retain(|n| {
+                n.parent.is_none()
+                    || ["body", "glass", "roof_fabric"].contains(&n.name.as_str())
+                    || contract::WHEELS.contains(&n.name.as_str())
+            });
+            let roof = (kind == VehicleKind::CityCar) as usize;
+            assert!(s.nodes.len() == 7 + roof && parts > 8, "{kind:?}: {parts}");
+            s.nodes[0].name = kind.name().into();
+            for w in contract::WHEELS {
+                node(&mut s, w).rotation = [0.0, 0.0, 0.0, 1.0];
+            }
+            let mut six = contract::parked(kind);
+            six.may.push("roof_fabric");
+            let f = read("cut.glb", &glb::write(&s), &six).unwrap();
+            for colour in [0, 7] {
+                let paint = PALETTE[colour].1;
+                for wheels in [true, false] {
+                    let got = p.vehicle(colour, wheels);
+                    let mut want = [MeshBuilder::new(), MeshBuilder::new()];
+                    for n in &f.nodes {
+                        if !wheels && n.name.starts_with("wheel_") {
+                            continue;
+                        }
+                        let glass = (n.name == "glass") as usize;
+                        Painted::new(&n.mesh, &f.materials, n.at)
+                            .append_to(&mut want[glass], paint);
+                    }
+                    // Solid glass, in the colour of the kind built in code.
+                    let code = vehicles::build(kind, colour).glass.col[0];
+                    assert!(want[1].col.iter().any(|c| *c != code), "{kind:?}: a tint");
+                    want[1].col.fill(code);
+                    for (a, b) in [(&got.body, &want[0]), (&got.glass, &want[1])] {
+                        assert_eq!(a.pos.len(), b.pos.len(), "{kind:?}");
+                        assert_eq!(a.col, b.col, "{kind:?}");
+                        for i in 0..a.pos.len() {
+                            let d = Vec3::from(a.pos[i]).distance(b.pos[i].into());
+                            let n = Vec3::from(a.nor[i]).distance(b.nor[i].into());
+                            assert!(d < 2e-6 && n < 2e-6, "{kind:?}: {d} {n}");
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// A body and glass in pieces are drawn whole, and a wheel turned with its mesh the other
+    /// way is not stood upright.
+    #[test]
+    fn pieces_and_turned_wheels_of_a_full_file() {
+        let _lock = cars_lock();
+        let kind = VehicleKind::Saloon;
+        let mut s = driven_scene(CarKind::Saloon);
+        let whole = as_parked(kind, &s).unwrap().0;
+        for (name, piece) in [("body", "body_2"), ("glass", "glass_2")] {
+            let mut n = glb::Node::new(piece, Some(0));
+            n.mesh = node(&mut s, name).mesh;
+            s.nodes.push(n);
+        }
+        let twice = as_parked(kind, &s).unwrap().0;
+        assert_eq!(twice.body.pos.len(), 2 * whole.body.pos.len());
+        assert_eq!(twice.glass.pos.len(), 2 * whole.glass.pos.len());
+        assert_eq!(twice.body.paint.len(), 2 * whole.body.paint.len());
+
+        for (lean, toe, stood) in [(3.0f32, 0.2f32, true), (-3.0, 0.1, true), (8.0, 0.0, false)] {
+            let turn =
+                Quat::from_rotation_y(toe.to_radians()) * Quat::from_rotation_x(lean.to_radians());
+            let at = Transform::from_xyz(1.0, 0.3, 0.7).with_rotation(turn);
+            let got = upright(at);
+            assert_eq!(got.translation, at.translation);
+            let want = if stood { Quat::IDENTITY } else { turn };
+            assert_eq!(got.rotation, want, "{lean}");
+        }
+    }
+
+    /// The wheels of a full file stand where the car's physics has them, not at the parked
+    /// kind's old tracks; those of a kind without a car, at the kind's.
+    #[test]
+    fn wheels_of_a_full_file_are_held_to_the_car() {
+        let _lock = cars_lock();
+        for (kind, car) in tied() {
+            let good = driven_scene(car);
+            assert!(as_parked(kind, &good).is_ok());
+            let mut s = good;
+            node(&mut s, "wheel_rl").translation[0] += 0.02;
+            let said = as_parked(kind, &s).err().expect("taken").to_string();
+            println!("{said}");
+            assert!(said.contains("wheel_rl at z"), "{said}");
+            assert!(said.contains("the physics' is"), "{said}");
+        }
+        // A driven car's part makes this one a full file.
+        let kind = VehicleKind::Hatchback;
+        let mut s = parked_scene(kind, 0);
+        let mut n = glb::Node::new("cabin", Some(0));
+        n.mesh = Some(
+            s.nodes
+                .iter()
+                .find(|n| n.name == "body")
+                .unwrap()
+                .mesh
+                .unwrap(),
+        );
+        s.nodes.push(n);
+        let (p, _) = as_parked(kind, &s).unwrap_or_else(|e| panic!("{e}"));
+        same_vehicle(
+            &p.vehicle(3, true),
+            &parked_file(kind, 0).vehicle(3, true),
+            "hatchback",
+        );
+        node(&mut s, "wheel_rl").translation[0] += 0.02;
+        let said = as_parked(kind, &s).err().expect("taken").to_string();
+        assert!(
+            said.contains("wheel_rl at z") && said.contains("the kind's is"),
+            "{said}"
+        );
+        // An unknown part is refused by its name, and the file's.
+        let mut s = driven_scene(CarKind::Bus);
+        node(&mut s, "cabin").name = "slot_band".into();
+        let said = as_parked(VehicleKind::Van, &s)
+            .err()
+            .expect("taken")
+            .to_string();
+        assert!(
+            said.contains("full.glb: unknown node \"slot_band\""),
+            "{said}"
+        );
+    }
+
+    /// Another size and more triangles than the kind's are said with their figures, and the
+    /// car is drawn; the same in a parked kind's own file is refused as ever.
+    #[test]
+    fn size_and_triangles_of_a_full_file_are_warnings() {
+        let _lock = cars_lock();
+        let kind = VehicleKind::Saloon;
+        let longer = |s: &mut glb::Scene| {
+            let mesh = node(s, "body").mesh.unwrap();
+            for p in &mut s.meshes[mesh].primitives {
+                p.pos.iter_mut().for_each(|v| v[2] *= 1.02);
+            }
+        };
+        let more = |s: &mut glb::Scene| {
+            let mesh = node(s, "body").mesh.unwrap();
+            let p = &mut s.meshes[mesh].primitives[0];
+            (p.pos, p.nor) = (p.pos.repeat(20), p.nor.repeat(20));
+        };
+        let mut s = driven_scene(CarKind::Saloon);
+        longer(&mut s);
+        more(&mut s);
+        let (p, said) = as_parked(kind, &s).unwrap_or_else(|e| panic!("{e}"));
+        println!("{said}");
+        for want in [
+            "WARNING: not the size of the kind's figures",
+            "length 4.3",
+            "(4.270)",
+            "the kind's budget is 1500",
+        ] {
+            assert!(said.contains(want), "no '{want}' in: {said}");
+        }
+        // The lot's bill, for a model over its budget only.
+        let files = Registry {
+            parked: vec![(kind, p)],
+            ..Default::default()
+        };
+        let line = lot_said(&files).unwrap();
+        println!("{line}");
+        assert!(
+            line.starts_with("WARNING: the lot's ") && line.contains("23175 more"),
+            "{line}"
+        );
+        let (cars, now, code) = lot_triangles(&files);
+        assert!(cars > 40 && now > code + LOT_ROOM);
+        let plain = Registry {
+            parked: vec![(kind, parked_file(kind, 0))],
+            ..Default::default()
+        };
+        assert_eq!(lot_said(&plain), None);
+        let (_, now, code) = lot_triangles(&plain);
+        assert_eq!(now, code);
+
+        let mut s = parked_scene(kind, 0);
+        longer(&mut s);
+        more(&mut s);
+        let said = as_parked(kind, &s).err().expect("taken").to_string();
+        assert_eq!(
+            said.replace("full.glb", "saloon.glb"),
+            refused(kind, &glb::write(&s))
+        );
+        assert!(
+            said.contains("length 4.3") && said.contains("budget is 1500"),
+            "{said}"
+        );
+    }
+
+    /// Door mirrors, on both sides or one, are not the car's width; a side, an arch or a body
+    /// 5 cm too wide is.
+    #[test]
+    fn mirrors_are_not_the_width() {
+        let _lock = cars_lock();
+        let kind = VehicleKind::Saloon;
+        let says = |edit: &dyn Fn(&mut glb::Scene)| {
+            let mut s = driven_scene(CarKind::Saloon);
+            edit(&mut s);
+            as_parked(kind, &s).unwrap_or_else(|e| panic!("{e}")).1
+        };
+        let plain = says(&|_| ());
+        assert!(!plain.contains("figures"), "{plain}");
+        let mirror = |s: &mut glb::Scene, side: f32| {
+            let (a, b) = (0.75 * side, 0.95 * side);
+            add_box(s, "body", [a.min(b), 0.93, 0.5], [a.max(b), 1.05, 0.6]);
+        };
+        for sides in [&[1.0][..], &[1.0, -1.0]] {
+            let said = says(&|s| sides.iter().for_each(|k| mirror(s, *k)));
+            assert!(
+                !said.contains("figures") && !said.contains("middle"),
+                "{said}"
+            );
+        }
+        // (A strip along the doors, a low box, the whole body.)
+        for (what, lo, hi, width) in [
+            ("a side", [-0.875, 0.93, -0.5], [0.875, 1.0, 0.5], "1.750"),
+            ("a low piece", [-0.875, 0.4, 0.5], [-0.8, 0.5, 0.6], "1.7"),
+        ] {
+            let said = says(&|s| add_box(s, "body", lo, hi));
+            println!("{what}: {said}");
+            let want = format!("width without door mirrors {width}");
+            assert!(said.contains(&want) && said.contains("(1.700)"), "{said}");
+        }
+        let said = says(&|s| {
+            mirror(s, 1.0);
+            let mesh = node(s, "body").mesh.unwrap();
+            for p in &mut s.meshes[mesh].primitives {
+                p.pos.iter_mut().for_each(|v| v[0] *= 1.75 / 1.70);
+            }
+        });
+        println!("5 cm wider: {said}");
+        assert!(said.contains("width without door mirrors 1.76"), "{said}");
+    }
+
+    /// Only the width leaves the mirrors out: a small piece on the roof is the car's height,
+    /// one on the nose its length.
+    #[test]
+    fn a_small_piece_counts_in_height_and_length() {
+        let _lock = cars_lock();
+        for (what, lo, hi, want) in [
+            (
+                "on the roof",
+                [-0.1, 1.3, 0.0],
+                [0.1, 1.5, 0.1],
+                "height 1.50",
+            ),
+            ("ahead", [-0.1, 0.9, 2.2], [0.1, 1.0, 2.4], "length 4.5"),
+        ] {
+            let mut s = driven_scene(CarKind::Saloon);
+            add_box(&mut s, "body", lo, hi);
+            let (_, said) = as_parked(VehicleKind::Saloon, &s).unwrap_or_else(|e| panic!("{e}"));
+            assert!(said.contains(want), "{what}: {said}");
+        }
+    }
+
+    /// A full file in `parked/` has its faces checked as the driven car's.
+    #[test]
+    fn glass_in_the_body_of_a_full_file_is_refused() {
+        let _lock = cars_lock();
+        let refused = |edit: &dyn Fn(&mut glb::Scene)| {
+            let mut s = driven_scene(CarKind::Bus);
+            edit(&mut s);
+            let e = as_parked(VehicleKind::Van, &s).err().expect("taken");
+            e.to_string()
+        };
+        let said = refused(&|s| {
+            let (body, glass) = (
+                node(s, "body").mesh.unwrap(),
+                node(s, "glass").mesh.unwrap(),
+            );
+            let pane = s.meshes[glass].primitives[0].material;
+            s.meshes[body].primitives[0].material = pane;
+        });
+        assert!(
+            said.contains("full.glb") && said.contains("node \"body\" has faces of glass"),
+            "{said}"
+        );
+        let said = refused(&|s| {
+            let body = node(s, "body").mesh.unwrap();
+            let m = s.meshes[body].primitives[0].material;
+            s.materials[m].colour[3] = 0.5;
+        });
+        assert!(
+            said.contains("node \"body\" has see-through faces"),
+            "{said}"
+        );
+    }
+
+    /// A kind's own file is drawn before its car's.
+    #[test]
+    fn a_kinds_own_file_wins_over_its_cars() {
+        let _lock = cars_lock();
+        let dir = std::env::temp_dir().join(format!("7m-one-file-{}", std::process::id()));
+        for d in ["parked", "cars"] {
+            std::fs::create_dir_all(dir.join(d)).unwrap();
+        }
+        let bus = glb::write(&driven_scene(CarKind::Bus));
+        std::fs::write(dir.join("cars/bus.glb"), &bus).unwrap();
+        let van = |dir: &Path| {
+            let got = load(dir).unwrap_or_else(|e| panic!("{e}"));
+            assert_eq!(got.parked.len(), 1);
+            assert!(got.car(CarKind::Bus).is_some());
+            vehicles::assemble_with(Some(&got), VehicleKind::Van, 2, true)
+        };
+        let code = vehicles::build(VehicleKind::Van, 2);
+        let from_car = van(&dir);
+        assert!(from_car.triangles() != code.triangles());
+        // The full file, as the parked one: the same vehicle.
+        let own = dir.join("parked/van.glb");
+        std::fs::write(&own, &bus).unwrap();
+        same_vehicle(&van(&dir), &from_car, "the bus in parked/");
+        std::fs::write(&own, glb::write(&parked_scene(VehicleKind::Van, 0))).unwrap();
+        same_vehicle(&van(&dir), &code, "its own");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// The driven cars' side of the folder: a car's file is found by its name, any other name
+    /// is refused, and a file with something wrong stops the run beside the good ones.
+    #[test]
+    fn a_folder_of_cars() {
+        let _lock = crate::cars::SUNROOF_TEST_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let dir = std::env::temp_dir().join(format!("7m-cars-{}", std::process::id()));
+        let cars = dir.join("cars");
+        std::fs::create_dir_all(&cars).unwrap();
+        let good = glb::write(&driven_scene(CarKind::Saloon));
+        std::fs::write(cars.join("saloon.glb"), &good).unwrap();
+        let got = load(&dir).unwrap();
+        for kind in CarKind::ALL {
+            assert_eq!(got.car(kind).is_some(), kind == CarKind::Saloon, "{kind:?}");
+        }
+        let parked: Vec<_> = got.parked.iter().map(|(k, _)| *k).collect();
+        assert_eq!(parked, [VehicleKind::Saloon], "the same car parked");
+        for (name, want) in [
+            ("salon.glb", "not a name of a model here"),
+            ("Saloon.glb", "not a name of a model here"),
+            // (A good file of another car.)
+            ("bus.glb", "no node \"bus\""),
+        ] {
+            let file = cars.join(name);
+            if file.exists() {
+                // (A disk that takes both spellings for one file.)
+                continue;
+            }
+            std::fs::write(&file, &good).unwrap();
+            let wrong = load(&dir).err().unwrap();
+            assert!(wrong.contains(want), "{wrong}");
+            assert!(wrong.contains(&file.display().to_string()), "{wrong}");
+            assert!(!wrong.contains("cars/saloon.glb"), "{wrong}");
+            std::fs::remove_file(&file).unwrap();
+        }
+        assert!(load(&dir).is_ok());
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(in_use().is_none(), "tests build in code");
+    }
+}

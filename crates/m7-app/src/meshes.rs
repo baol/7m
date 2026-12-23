@@ -75,6 +75,13 @@ pub struct MeshBuilder {
     pub nor: Vec<[f32; 3]>,
     pub col: Vec<[f32; 4]>,
     pub colour: [f32; 4],
+    /// Texture coordinates, one per vertex, or none at all: only the setts' triangles
+    /// carry them (`setts_view::place`).
+    pub uv: Vec<[f32; 2]>,
+    /// The triangles laid in setts met while building this mesh (`tri` in the colour
+    /// `setts_view::LAID`): a mesh of their own, drawn with the setts' pattern
+    /// (`road_view::LAYER_SETTS`, where `road_view::Tiles::into_layers` files them).
+    pub setts: Option<Box<MeshBuilder>>,
 }
 
 impl MeshBuilder {
@@ -101,10 +108,18 @@ impl MeshBuilder {
             }
         }
         let n = n.normalize();
+        // (laid in setts, by its colour: into the setts' own mesh, placed on the paving
+        // when the mesh is finished, `setts_view::place`)
+        let (to, colour) = if self.colour == crate::setts_view::LAID {
+            (&mut **self.setts.get_or_insert_with(|| Box::new(MeshBuilder::new())), crate::setts_view::PLAIN)
+        } else {
+            let colour = self.colour;
+            (self, colour)
+        };
         for p in [a, b, c] {
-            self.pos.push(p.into());
-            self.nor.push(n.into());
-            self.col.push(self.colour);
+            to.pos.push(p.into());
+            to.nor.push(n.into());
+            to.col.push(colour);
         }
     }
 
@@ -215,13 +230,18 @@ impl MeshBuilder {
                 [l.red, l.green, l.blue, l.alpha]
             })
             .collect();
-        Mesh::new(
+        let uv = (!self.uv.is_empty() && self.uv.len() == self.pos.len()).then_some(self.uv);
+        let mesh = Mesh::new(
             PrimitiveTopology::TriangleList,
             RenderAssetUsages::default(),
         )
         .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, self.pos)
         .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, self.nor)
-        .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, col)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, col);
+        match uv {
+            Some(uv) => mesh.with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uv),
+            None => mesh,
+        }
     }
 }
 

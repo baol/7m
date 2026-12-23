@@ -45,6 +45,7 @@ use crate::road_course::{self, Resolved};
 use crate::road_records::{self, Class, Records, Split};
 use crate::SimRes;
 use bevy::prelude::*;
+use m7_scene::roads::{Roads, Stretch};
 
 /// A run's sim time below this share of the real time it took (not paused) is a slowed
 /// clock (a choice: 2 % for the frame-time jitter between the two clocks).
@@ -1137,7 +1138,7 @@ fn road_resets(hud: &mut Vec<HudEvent>, run: &mut Run, presses: u32) -> bool {
 
 /// The reset key during a coast run under way: the car back on the course's street
 /// where it last was on it (`Runs::last_on`), in the right-hand lane heading along the
-/// run (`sim::lane_spot`), stopped; `courses::ROAD_RESET_S` on the clock for each of the
+/// run (`Roads::lane`), stopped; `courses::ROAD_RESET_S` on the clock for each of the
 /// key's `presses` (several while paused), which goes on. The move crosses no line.
 fn back_on_course(
     runs: &mut Runs,
@@ -1148,7 +1149,10 @@ fn back_on_course(
     let Some(road) = sim.road.clone() else {
         return;
     };
-    let (p, yaw, level) = crate::sim::lane_spot(&road.terrain, spot.road, spot.s, spot.dir > 0.0);
+    let Some(on) = Stretch::on(road.clone(), spot.road, spot.s) else {
+        return;
+    };
+    let (p, yaw, level) = road.lane(&on, spot.dir > 0.0);
     sim.teleport_level(0, p, yaw, level);
     let o = observe(sim);
     runs.along = runs

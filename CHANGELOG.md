@@ -6,6 +6,25 @@
   controller, wheel and touch behave as before. One thing shows: the drawer's Controller
   tab gives the car's own full lock right after a reset or a change of car, where it said
   24.7 degrees until the car had moved on a step.
+- For developers: the car models can be written as GLB files, which Blender opens:
+  `7m --export-models DIR` writes every parked vehicle and every driven car,
+  `--export-vehicle KIND[,COLOUR] OUT.glb` and `--export-car NAME OUT.glb` one. Wheels,
+  steering wheel, needles, lever and axle are nodes with their pivots, colours are named
+  materials (`paint` and its shades, `glass`, `tyre`, ...), and a driven car carries the
+  driver's views ahead and over the shoulder as cameras. `tools/blender-roundtrip.py` takes a
+  file through Blender and back and says what changed (see docs/developing.md).
+- For developers: parked vehicles can be drawn from GLB files, so a model edited in Blender
+  is seen in the game: `7m --models DIR` (or `M7_MODELS=DIR`) reads `DIR/parked/KIND.glb`
+  for each kind that has one and paints it in every colour. A file that breaks the rules
+  (names, size, wheel places, triangles) stops the run and says why. The driven cars are
+  drawn from `DIR/cars/CAR.glb` in the same way: body, glass, wheels, cabin, steering wheel,
+  needles and lever come from the file and move as before; suspension links and the city
+  car's cloth roof are still built in code. Their names, wheel places and materials are
+  checked; many more triangles than before are said and let through. A `cabin` is read on
+  every car. One file serves a car driven and parked: a kind without a file in `parked/` is
+  drawn from its car's in `cars/` (the van from the bus's), without the cabin and with the
+  solid dark glass of every parked vehicle; another size than the parked kind's figures, or
+  more triangles than its budget, is a printed warning.
 - In the cockpit the driver now looks back when reversing: with R engaged the view
   turns over the shoulder on the passenger's side, through the rear window, and turns
   forwards again with a forward gear (the chase camera's rule; an unhurried 1.6 s, as a
@@ -36,7 +55,22 @@
   as its own); an edited copy is a new course with a new list; nothing is deleted.
 - Parked cars are placed by rules that look only at what stands round each one, so the
   world scene's bricks and the whole scene park the same cars.
-
+- In the world scene R puts the car back on the nearest road, in its lane, and the tyres
+  sound, mark and raise dust by the ground they are on, as in the other scenes. The street
+  and kilometre readout, `--at` with a place's name or a station, `--where`, the notes'
+  ground points and `--road-roughness` work there too (the readout and stations with
+  bricks that hold the roads' outline).
+- The drive log's `road` column holds the road's number, which stays the same from bake
+  to bake, instead of its place in the scene's list; `--where` prints the road's name.
+- **Stone streets are paved in setts laid in fans.** The old streets and squares of Castel
+  di Tusa and Cefalù show small granite setts in fans in place of the grey panels and pale
+  cross bands, and the tyres meet the same stones the picture shows: each sett and joint
+  is in the ground the car drives on. The street's waves are those of a stone pavement
+  (ISO 8608 class C; the asphalt's are class A/B), so the ride, the wheel loads and the
+  steering are busier there. Setts sound their own way: a louder roar and a rumble at the
+  rate the stones pass under the tyre (83 Hz at 30 km/h, 139 Hz at 50 km/h). `low` draws
+  them from a smaller pattern. In the world scene the stone streets are felt and heard
+  the same but still drawn in plain grey. See "Stone streets" in the manual.
 - A square paved in stone setts is stone right up to where a street ends: Piazza Duomo in
   Cefalù had a block of asphalt 4 m by 3 m past the ends of Via Mandralisca and Corso
   Ruggero, and Castel di Tusa's station yard had some too, drawn and felt.
@@ -44,8 +78,7 @@
   near the lines where two scene bricks meet (the car stood on air there).
 - A stone street keeps its paving where it meets other streets: the surface of a junction
   is drawn as the tyres feel it, so the old streets of Castel di Tusa and Cefalù show their
-  setts and pale cross bands from end to end, where they turned to asphalt at each junction.
-  (On `low` the bands stop at the junction.)
+  setts from end to end, where they turned to asphalt at each junction.
 - Towns appear sooner: the paving of a large junction is worked out once for each piece of
   ground it lies on, not whole for every piece. The old town of Cefalù is one such junction.
 - The scattered trees and bushes of every real-road scene moved a little with scene pack 6,

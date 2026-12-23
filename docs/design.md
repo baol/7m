@@ -1807,7 +1807,13 @@ the windrows earth, the track and the berms' faces gravel, the damp loam, the ru
 the Trial's climb grass, the bowl sand, the bog mud); elsewhere on the lot it is rubber.
 The Scrub Loop's ford bed is gravel, the Test Yard's wet pad rubber. The kind is a
 look-and-sound class only: the physics keeps its own surface and soil model, and
-nothing here feeds back to it. Per wheel a `Mix` of weights over the ten kinds follows
+nothing here feeds back to it. Stone setts are a kind of their own, the eleventh: the
+rubber's voices and marks, a bed 5.5 dB(A) over asphalt's at 50 km/h (the target is the
++6 dB(A) a road traffic noise guideline gives uneven sett paving at 50 km/h and above,
+as remembered and not checked against its text; an estimate), and a rumble at the rate
+the tyre meets the stones, its speed over their 0.10 m pitch: 83 Hz at 30 km/h, 139 Hz
+at 50 km/h (derived), noise in a band a quarter of that wide, as strong as the bed before
+the ear's weighting (an estimate nobody has judged by ear yet). Per wheel a `Mix` of weights over the eleven kinds follows
 the kind with a first-order lag of 60 ms (sum 1, each in 0..1): a wheel crossing a border crossfades, two thirds of the way in 60 ms and 95 % in about 0.2 s. A
 contact point that jumps more than 3 m in a frame (a reset, a teleport) starts afresh on
 its new ground, and after a silent stretch (paused, muted) the wheel travel is forgotten,
@@ -2461,7 +2467,7 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   line, `resets` in `best_times.json`). On the coast road R puts the car back on the
   course where a run under way last had it on the course's own streets
   (`road_course::Resolved::on_course`), in the right-hand lane heading along the run
-  (`sim::lane_spot`, the reset's own lane rule): a `Penalty::RoadReset` of
+  (`Roads::lane`, the reset's own lane rule): a `Penalty::RoadReset` of
   `ROAD_RESET_S`, 10 s (the owner's choice), the clock going on; split times and the
   record's time include it, and the record keeps the count (`resets`). Out of its place, in
   the lot or on the other place's ground, a run under way lasts 10 s (a choice: off the
@@ -3426,6 +3432,78 @@ reach of the side roads).
   ramps). It fades out 0.3 m past the asphalt edge; junction patches
   get the texture only. A global scale (`set_roughness`, `--road-roughness`) applies to
   physics and rendering alike.
+- **Stone setts (`setts.rs`).** A stone street, the junction pieces that are its own and
+  a square paved in setts are one paving of small granite setts laid in fans, described
+  once: which stone lies at a place (across, along) and how high its top is there. The
+  terrain reads it for the height the tyres meet, the picture for the pattern it draws
+  (`setts_view.rs`), the sound for the pitch of its rumble.
+  - *The laying.* Bays 1.2 m wide across the paving; in a bay every row is the same arc
+    (chord 1.2 m, rise 0.25 m), one row 0.10 m further along than the last, so the rows
+    of neighbouring bays meet in cusps; along a row the stones are cut at places of
+    their own (13 to a bay, each row its own stagger), every other row starting on a
+    longer stone, so no joint runs through. Joints 10 mm wide, their bed 6 mm under the
+    tops; a top falls 3 mm from its middle to its edge, which is rounded over 6 mm;
+    neighbouring tops stand up to 2 mm apart. Pitch, joint width and the fans' chord and
+    rise are published sizes of small setts and of segmental fans; joint depth, crown,
+    arris and lipping are estimates from the owner's look reference, flagged in the
+    module's header. The pattern repeats every 4.8 m by 4.8 m (2,456 stones).
+  - *Where a point lies on it* (`SceneTerrain::sett_place`). On a street: across is the
+    offset from the centre line, along the whole road's station, so the fans run with
+    the street through its bends and its junctions, the same in the pack's scene and in
+    a brick; past a street's end the last section is carried straight on. On a square:
+    the scene's metres, the fans running north.
+  - *What the tyre meets* (`setts::felt`). The stones' height averaged over 33 mm, the
+    spacing of the tyre model's contact rays, so no ray falls into a joint the tyre
+    would bridge: from 5.4 mm under the tops' level to 0.8 mm over it (6.2 mm peak to
+    peak, 1.4 mm rms, at most 1.0 mm of step in 5 mm; measured over one period). It is
+    added to the street's waves, which on stone are the scene's own scaled to ISO 8608
+    class C (`STONE_GD0` 256e-6 m³: a published survey of stone pavements puts them in
+    classes C to E, and a kept village street is assumed at the smooth end), without
+    the asphalt's repair patches. Measured on the 776 m of stone streets between
+    junctions of the coast road scene: Gd(n0) 281e-6 m³, and the stones' line at
+    10 cycles/m stands 159 times over its neighbours in the spectrum. Inside a junction
+    the surface is the junction's own with the short waves and the setts.
+  - *The picture* (`setts_view.rs`). One period of the paving as a pattern made in
+    code, each stone in a flat tone of its own and earth in the joints: 1024 texels
+    (4.7 mm each, a joint two texels) read with 16 samples along the steepest direction
+    on `medium` and `high`, 256 texels and one sample on `low`. Every triangle laid in
+    setts is placed by `sett_place` at its corners, on the paving the terrain has under
+    its middle. Between the corners the pattern runs straight where the street bends:
+    in the two old towns 99.9 % of the triangles' middles lie within 30 mm of the
+    terrain's place, on `low`, whose triangles are up to 3 m long, 99 % within 0.25 m.
+    Where a road turns from stone to asphalt the picture changes within 0.5 m of where
+    the tyres do.
+  - *Speed.* In a junction's core a tyre's contact rays ask for the setts without the
+    streets located; each cell of the junction's raster remembers whose setts lie on it
+    the first time it is asked (`lay_cell`), and that street is located alone.
+    With every obstacle of the village the roadster's physics runs 7,650 steps a second
+    on Via Castello's setts and 6,790 on Via Messina's (one core; the floor is 5,000;
+    18,800 on asphalt).
+  - *What the car does on them* (`setts_drive_tests.rs`). At 30 km/h over 100 m of a
+    stone street (Via Carlo Ortolani di Bordonaro in Cefalù) against 100 m of the main
+    road's asphalt, the standard deviation of the front left wheel's load is 222 N
+    against 64 N on the roadster (road setup) and 126 N against 53 N on the city car;
+    of the rack torque at the column 0.44 against 0.14 N m and 0.10 against 0.04 N m.
+    Measured on scene pack 6; the test holds them within a third.
+  - *Frame rate.* Offscreen at 1600x900 on the development machine (Apple M-series
+    laptop), from Via Castello and from Via Vittorio Emanuele, with the pattern read
+    with 16, 4 and 1 samples: 160/151, 160/152 and 160/152 frames a second on
+    `medium`, 136/125, 141/126 and 140/125 on `high`; a build of the day before
+    without setts 159/154 and 139/127. The filtering costs nothing that this
+    measures, so 16 stays. Not measured on other graphics hardware.
+  - *Where setts meet asphalt.* The tyres meet no lip: along a road the stone's waves
+    and setts are eased in over the one segment between a stone section and the next
+    (`Lateral::stone`), in a junction over one cell of its raster (0.5 m) towards
+    asphalt (`patch_felt`). Measured: the largest change of the roughness in 1 cm is
+    1.7 mm along the roads and 0.8 mm across 58 junction seams; it was 9 mm. Towards
+    kerbs and verges the setts are not eased, and a pocket of asphalt smaller than a
+    raster cell between setts keeps its edge.
+  - *Grip.* `STONE_MU` 0.85 of asphalt's, an estimate: a tyre's friction on dry granite
+    setts has not been found published (pendulum slip tests of textured granite paving
+    read about 0.9 dry and 0.6 to 0.75 wet in their own units, with a rubber slider).
+  - *Not modelled.* Rain on stone (polished granite loses most of its grip when wet),
+    other pavings (slabs, river cobbles, concrete blocks), a stone's tilt and cleft
+    texture, wear in the wheel tracks, the kerb stones and gutters of a real street.
 - **Grip.** `mu_scale` / `mu_near`: asphalt 1.0, paint 0.9, verge 0.6, kerb and island
   0.5, grass 0.55, scrub 0.45, orchard 0.5, sand 0.35, wetland 0.3, sea 0.3 (off the
   road most of these grounds are soil, `Surface::soil_of`, where the soil's strength sets

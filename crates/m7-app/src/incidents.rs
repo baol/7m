@@ -4,16 +4,18 @@
 //! recorder's row, see [`HEADER`]) are required.
 //!
 //! Off-road: the car's centre, or a point half a track width either side of it across
-//! the road, on verge or open ground (`SceneTerrain::surface`). Impacts: the recorded
+//! the road, on verge or open ground (`SceneTerrain::surface_near`). Impacts: the recorded
 //! static contact force (guard rails, barriers, walls); recordings without it fall back to
 //! a spike in the horizontal acceleration.
 
 use crate::cars::CarKind;
 use crate::scene::SceneId;
-use m7_scene::{SceneTerrain, Surface};
+use m7_scene::roads::{Roads, Which, AROUND};
+use m7_scene::Surface;
 
 /// Columns appended to the drive recorder's row: CG position [m], scene id (`lot`,
-/// `tusa-cefalu`), on a road scene the road index, station along it [m] and offset from its
+/// `tusa-cefalu`), on a road scene the road's number
+/// (`m7_scene::format::RoadPiece::number`; its place in the scene's list in recordings of 0.7 and before), station along it [m] and offset from its
 /// centre line [m, positive right] (empty on the lot), the largest static contact
 /// force since the previous row [N] and the car (`roadster`, `hatchback-4x4`, `city-car`, `cup-hatchback`, `saloon`, `bus`).
 pub const HEADER: &str = "x,y,z,scene,road,station,offset,contact_n,car";
@@ -22,7 +24,7 @@ pub const HEADER: &str = "x,y,z,scene,road,station,offset,contact_n,car";
 pub fn fields(
     p: [f64; 3],
     scene: SceneId,
-    road: Option<(usize, f64, f64)>,
+    road: Option<(u32, f64, f64)>,
     contact_n: f64,
     car: CarKind,
 ) -> String {
@@ -64,7 +66,7 @@ pub struct Row {
     pub lat_g: f64,
     pub x: f64,
     pub z: f64,
-    pub road: Option<usize>,
+    pub road: Option<u32>,
     /// Station and offset (NaN off a road).
     pub s: f64,
     pub d: f64,
@@ -145,7 +147,7 @@ pub fn parse(text: &str) -> Result<Recording, String> {
             lat_g: f(Some(ilat)).unwrap_or(0.0),
             x,
             z,
-            road: f(iroad).map(|r| r as usize),
+            road: f(iroad).map(|r| r as u32),
             s: f(is).unwrap_or(f64::NAN),
             d: f(id).unwrap_or(f64::NAN),
             contact_n: f(ic),
@@ -187,7 +189,7 @@ pub fn runs(rows: &[Row], sev: &[Option<f64>]) -> Vec<(usize, usize, usize)> {
 pub struct Event {
     pub t: f64,
     pub duration: f64,
-    pub road: Option<usize>,
+    pub road: Option<u32>,
     pub s: f64,
     pub d: f64,
     pub x: f64,
@@ -236,7 +238,7 @@ fn event(rows: &[Row], a: usize, b: usize, at: usize) -> Event {
 
 /// Off-road excursions; `off` says whether a row is off the asphalt (`Some(true)`: the
 /// car's centre, `Some(false)`: a wheel only). Located where the car left the road.
-pub fn excursions(rows: &[Row], off: impl Fn(&Row) -> Option<bool>) -> Vec<Event> {
+pub fn excursions(rows: &[Row], off: impl FnMut(&Row) -> Option<bool>) -> Vec<Event> {
     let flags: Vec<Option<bool>> = rows.iter().map(off).collect();
     let sev: Vec<Option<f64>> = flags.iter().map(|f| f.map(|_| 1.0)).collect();
     runs(rows, &sev)
@@ -277,21 +279,17 @@ pub fn impacts(rec: &Recording) -> Vec<Event> {
 }
 
 /// Off the asphalt at this row? Checks the centre and a wheel either side across the road.
-fn off_road(t: &SceneTerrain, r: &Row, half_track: f64) -> Option<bool> {
-    let ri = r.road.filter(|&ri| ri < t.road_count())?;
-    let ss = t.samples(ri);
-    let n = ss[ss.partition_point(|q| q.s < r.s).min(ss.len() - 1)].n;
+pub(crate) fn off_road(roads: &dyn Roads, r: &Row, half_track: f64) -> Option<bool> {
+    let on = r.road.and(roads.street_at(r.x, r.z, AROUND, Which::Any))?;
+    let n = on.at.n;
     // On the car's own level (a tunnel floor, not the hill above it): the road's level there.
-    let y = if r.s.is_finite() && r.d.is_finite() {
-        t.road_point(ri, r.s, r.d).2 + 0.3
-    } else {
-        f64::INFINITY
-    };
+    let (t, ri) = on.on_part();
+    let y = t.road_point(ri, on.s, on.d).2 + 0.3;
     let off = |k: f64| {
-        !matches!(
-            t.surface_near(r.x + k * n[0], r.z + k * n[1], y).0,
-            Surface::Asphalt | Surface::Paint
-        )
+        let (x, z) = (r.x + k * n[0], r.z + k * n[1]);
+        roads.part_at(x, z).is_none_or(|p| {
+            !matches!(p.terrain().surface_near(x, z, y).0, Surface::Asphalt | Surface::Paint)
+        })
     };
     let centre = off(0.0);
     (centre || off(-half_track) || off(half_track)).then_some(centre)
@@ -307,19 +305,24 @@ fn side(d: f64) -> &'static str {
     }
 }
 
-const PLACE_HEAD: &str = "      time  road    station  side      offset";
+const PLACE_HEAD: &str = "      time  road                      station  side      offset";
 
 /// Time and place of an event (columns of [`PLACE_HEAD`]).
-fn place(e: &Event) -> String {
+fn place(e: &Event, roads: Option<&dyn Roads>) -> String {
     match e.road {
         Some(r) if e.s.is_finite() => format!(
-            "{:8.1} s  {r:>4}  {:7.0} m  {:<5}  {:+8.2} m",
+            "{:8.1} s  {:<22.22}  {:7.0} m  {:<5}  {:+8.2} m",
             e.t,
+            roads
+                .and_then(|w| w.street_at(e.x, e.z, AROUND, Which::Any))
+                .map(|on| on.road().name.clone())
+                .filter(|n| !n.is_empty())
+                .unwrap_or_else(|| r.to_string()),
             e.s,
             side(e.d),
             e.d
         ),
-        _ => format!("{:8.1} s  x {:7.1} m  z {:7.1} m{:>9}", e.t, e.x, e.z, ""),
+        _ => format!("{:8.1} s  x {:7.1} m  z {:7.1} m{:>27}", e.t, e.x, e.z, ""),
     }
 }
 
@@ -346,20 +349,39 @@ pub fn run(path: &str) -> bool {
         rows.len()
     );
 
-    let terrain = match scene {
-        // (the world scene's roads are in tiles: not checked yet)
-        SceneId::Lot | SceneId::World => None,
-        SceneId::TusaCefalu | SceneId::TusaVillage | SceneId::CefaluTown | SceneId::Busa => match crate::scene::road(scene) {
-            Ok(s) => Some(s.terrain.clone()),
-            Err(e) => {
-                println!("(off-road check skipped: {e})");
-                None
-            }
-        },
+    // The scene as the game has it; scene bricks are read as the recording comes to them.
+    let mut sim = crate::sim::Sim::new();
+    let there = match scene {
+        SceneId::Lot => false,
+        // (the pictures' folder: several areas, and the recording does not say which)
+        SceneId::World if crate::world_store::world(None).is_ok_and(|w| w.areas.len() > 1) => {
+            println!("(off-road check skipped: these bricks hold several areas)");
+            false
+        }
+        _ => sim.set_scene(scene).map_err(|e| println!("(off-road check skipped: {e})")).is_ok(),
     };
-    if let Some(t) = &terrain {
+    let layout = std::cell::RefCell::new(std::mem::take(&mut sim.layout));
+    let roads = sim.roads().filter(|_| there);
+    // (ground that cannot be had is waited for once: the check ends there)
+    let lost = std::cell::Cell::new(false);
+    let read = |x: f64, z: f64| {
+        if let Some(w) = sim.world.as_ref().filter(|_| !lost.get()) {
+            if !w.read_round([x, z], &mut layout.borrow_mut()) {
+                println!("(the ground round {x:.0}, {z:.0} could not be read: not checked from there on)");
+                lost.set(true);
+            }
+        }
+        !lost.get()
+    };
+    let see = |e: &Event| {
+        read(e.x, e.z);
+        place(e, roads)
+    };
+    if let Some(roads) = roads {
         let ht = half_track(rec.car);
-        let ex = excursions(rows, |r| off_road(t, r, ht));
+        let ex = excursions(rows, |r| {
+            read(r.x, r.z).then(|| off_road(roads, r, ht))?
+        });
         println!(
             "\noff-road excursions: {} (a wheel or the car's centre off the asphalt)",
             ex.len()
@@ -371,17 +393,13 @@ pub fn run(path: &str) -> bool {
             );
         }
         for e in &ex {
-            let edge = e
-                .road
-                .filter(|&r| r < t.road_count() && e.s.is_finite())
-                .map_or(f64::NAN, |r| {
-                    let ss = t.samples(r);
-                    ss[ss.partition_point(|q| q.s < e.s).min(ss.len() - 1)].hw
-                        [usize::from(e.d >= 0.0)]
-                });
+            let place = see(e);
+            let edge = roads
+                .street_at(e.x, e.z, AROUND, Which::Any)
+                .map_or(f64::NAN, |on| on.at.hw[usize::from(on.d >= 0.0)]);
             println!(
                 "{}  {:6.1} m  {:3.0} km/h  {:6.2} s  {:+7.2} m  {}",
-                place(e),
+                place,
                 edge,
                 e.speed_kmh,
                 e.duration,
@@ -417,7 +435,7 @@ pub fn run(path: &str) -> bool {
         };
         println!(
             "{}  {:3.0} km/h  {:6.2} s  {:>10}  {:6.1}  {:5.0} km/h",
-            place(e),
+            see(e),
             e.speed_kmh,
             e.duration,
             force,

@@ -297,9 +297,10 @@ pub(crate) fn snapshot_system(
         _ => 0.0,
     };
     let road = s.road.as_ref();
-    let station = road
-        .and_then(|r| r.terrain.nearest_on(0, pos[0], pos[2]))
-        .map(|(st, _, _)| st);
+    let station = s
+        .roads()
+        .and_then(|r| r.along_route(pos[0], pos[2]))
+        .map(|on| on.1);
     let size = window
         .single()
         .map(|w| [w.width().round() as u32, w.height().round() as u32])
@@ -393,7 +394,7 @@ pub(crate) fn snapshot_system(
         crate::notes::Shot {
             rec,
             view,
-            road: s.road.clone(),
+            terrain: s.terrain.clone(),
             clean,
             toast: msg,
         },

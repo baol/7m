@@ -82,7 +82,7 @@ flowchart TB
 | --- | --- | --- | --- |
 | `m7-physics` | library | `nalgebra` | about 16 000 lines |
 | `m7-scene` | library + `m7-bake` | `m7-physics`, `serde`, `ron`, `image` (JPEG), `miniz_oxide` | about 32 000, of which `bake/` about 20 000 and the ground set (`ground.rs`) about 3 600 |
-| `m7-app` (`7m`) | binary | `m7-physics`, `m7-scene`, Bevy, egui, `hidapi` (native), `libm` (force feedback's maths, pinned), `ctrlc` (native: stopping a trace replay's force), `wasm-bindgen` (web), `winresource` (build script: the icon in `7m.exe`) | about 117 000 |
+| `m7-app` (`7m`) | binary | `m7-physics`, `m7-scene`, Bevy, egui, `hidapi` (native), `libm` (force feedback's maths, pinned), `ctrlc` (native: stopping a trace replay's force), `wasm-bindgen` (web), `winresource` (build script: the icon in `7m.exe`), `gltf` (native: reads car models from GLB files) | about 117 000 |
 | `m7-mcp` | binary | `serde_json` | about 300 |
 
 `m7-mcp` shares no code with the game, only the control channel's protocol: it reads and
@@ -124,6 +124,7 @@ flowchart TB
         v1["world · road_view · scenery_view<br/>structures_view · junction_view<br/>training/circuit/yard/course views · sky"]
         v3["stream: 256 m chunks on<br/>worker threads, far field<br/>origin · meshes"]
         v4["car_view · vehicles<br/>cabins · parking"]
+        v6["model_export · glb · models<br/>model_contract · model_car<br/>(car models as GLB files, written<br/>by --export-models, read by --models)"]
         v5["hud · instruments · dash · minimap · help<br/>drawer · effects · camera · views<br/>course_run · run_hud · name_prompt<br/>start_arrow (the run HUD, its start<br/>and the way to it)<br/>try_card (the Try this card,<br/>on qr::card_frame)"]
     end
 
@@ -145,6 +146,8 @@ flowchart TB
     core -- "state" --> edge
     core -- "Car::step" --> phys
     core -- "RoadScene, terrain" --> scn
+    v4 -- "a kind's triangles; the drawn car's<br/>entities, by their markers" --> v6
+    v6 -- "a parked kind or a driven car read from<br/>its file (--models), in place of the built one" --> v4
     v3 -- "chunk geometry; the ground set's<br/>triangles, drawn as they are felt" --> scn
 
     style core fill:#ffe600,stroke:#111,color:#111
@@ -198,6 +201,31 @@ Points that hold the design together:
 - **One descriptor per car.** The game asks a car's `CarDef` (`cars/mod.rs`), never which
   car it is; its command-line flags and `--help` come from the descriptor too. `AGENTS.md`
   ("Adding a car") lists the files a new car takes.
+- **Car models leave the game as files.** `7m --export-models` (and `--export-vehicle`,
+  `--export-car`) writes them as GLB for Blender. `model_export` takes a parked kind from
+  its builder in `vehicles`, and a driven car from the entities `car_view` spawns for it in
+  an app without a window (`car_view::windowless`), each named by its marker component: a
+  new part of a car is in the file by being drawn, and a new marker gets its name in
+  `model_export::what_is`. `glb` writes the file and holds the one step between the game's
+  axes and glTF's (`glb::axes`). The names are a contract with whoever edits the files,
+  listed in [developing.md](developing.md#car-models-as-glb-files); `model_contract` is the
+  one table of them.
+- **A parked vehicle can come back from its file.** With `--models DIR` (or `M7_MODELS`),
+  `models` reads `DIR/parked/KIND.glb` once at the start, checks it against the contract and
+  the kind's `VehicleSpec`, and keeps it for the run. `vehicles::assemble`, behind `build`
+  and `build_body`, asks it first, so those who draw parked vehicles do not know where one
+  came from. A kind that is a car when driven (`VehicleKind::car`) and has no file of its own
+  is taken from that car's, `DIR/cars/CAR.glb`: one file, read once, gives the driven car and
+  the parked one, whose wheels are then checked against the car's physics. Without the option
+  every kind is built in code; the tests hold the two equal.
+  Native builds only.
+- **So can a driven car.** `DIR/cars/CAR.glb` is read and checked at the same time, against
+  the car's own physics. `car_view::spawn_kind` is the one place that asks for it
+  (`DrawnAs`), and `model_car` then spawns the file's nodes with the marker components the
+  code path gives its parts, so the systems that move, show and hide them are the same. The
+  node is the pivot and the axis; the law of the movement stays code (`model_car::works`).
+  The links, the frame and the city car's cloth roof are built in code in both cases. The
+  tests spawn each car both ways, drive both, and compare every entity on every frame.
 - **World in f64, GPU in f32.** Physics runs in world coordinates; everything drawn is
   placed relative to a render origin kept near the car (`origin.rs`). Meshes are built
   in f32 numbers measured from the thread's build origin (`meshes::with_origin`): the
@@ -220,6 +248,18 @@ Points that hold the design together:
   (`classic_hid.rs`) or a fake that records what it is sent (`fake.rs`). Feel and writer
   are pure code with `libm` maths, so a recorded torque trace (`ffb/trace.rs`,
   `--ffb-record`, `--ffb-trace`) gives the same forces, bit for bit, on every system.
+- **One paving, drawn, felt and heard.** Stone setts are described once, in
+  `m7-scene`'s `setts.rs`: which stone lies at a place on the paving and how high its top
+  is. `SceneTerrain` says where a point lies on it (`sett_place`: a street's centre line
+  and stations, a square's metres) and adds its height under the tyres; the game's
+  `setts_view.rs` paints one period of it into a pattern, the game's first texture, made
+  in code at scene load, and places every triangle laid in setts on the same paving by
+  the same call, so the stones drawn are the stones felt; `audio.rs` takes the rumble's
+  pitch from its row spacing. The setts' triangles are a draw group of their own
+  (`road_view::LAYER_SETTS`), collected from the road's and the junctions' builders by
+  their colour (`setts_view::LAID`) and placed when a chunk's meshes are finished
+  (`Tiles::lay_setts`). A picture stored without pattern coordinates (the world scene's
+  bricks) shows them in the paving's mean colour.
 - **One ground, drawn and felt.** In a real-road scene, the ground that is built on top of
   the terrain (the railway bed, kerbs, station platforms, rail bridge decks' tops and the
   fills behind their ends, the earth behind retaining walls) is one classified set of
@@ -234,6 +274,17 @@ Points that hold the design together:
   what is left of the older special cases. The Scrub Loop has the same property by another
   route: its land and track are one height field (`field.rs`) whose triangles are both
   driven on and drawn.
+- **A scene's roads are asked in one place** (`m7_scene::roads`): the road at a point, its
+  lanes, the ground there. The rules are the trait's own, over the parts of
+  ground in memory; a pack (one part) and the scene bricks (a part per felt tile) say only
+  which parts those are, and where the places and the routes' stations are listed (the
+  scene; the bricks' level-9 headers, which keep each route's cross-sections about every
+  250 m, `world::route_outline`). `Sim::roads` hands out whichever the run is on. On it:
+  the reset to the road, the surface under a tyre, the globe's landing, the street and
+  kilometre readout, `--at`, the drive log and `--where`, autodrive. The timed run is not
+  yet. The game looks for a road 2 km round (`roads::AROUND`, the ground the
+  bricks keep in memory), so a pack and its bricks answer the same; farther from the
+  route its kilometres come from the outline. A road is known by its own number and stations, never by its place in a list.
 - **Scenes differ by data, not by code.** The coast road and the lake valley are two
   baked files of one format (version 9, which added the drawing rules a scene was baked
   for; version 8 added lakes, each at its own level, and ground above 605 m; files of
@@ -378,7 +429,7 @@ the same flag. Builds without the real sky (web, iPad, hole checks) see `sky::su
    *Change:* move the helpers the runtime needs, the scene crate's included, into
    `format` or `terrain`, and put `bake` behind a `bake` feature that `m7-bake` and the
    village tests turn on.
-3. **`m7-app` is one binary crate with no library inside.** About 88 modules sit flat
+3. **`m7-app` is one binary crate with no library inside.** About 92 modules sit flat
    under `main.rs`. The Bevy-free core compiles with Bevy, so its tests build the whole
    engine, and test-only modules (`road_eval`, `stream_tests`, `village`, `crash_tests`,
    `rail_tests`, ...) live in `src/` behind `#[cfg(test)]`. `sim` is imported by 41

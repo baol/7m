@@ -113,6 +113,16 @@ pub struct RoadScene {
     pub file: FileId,
 }
 
+/// (A scene pack: one part, the whole scene.)
+impl m7_scene::roads::Part for RoadScene {
+    fn scene(&self) -> &Scene {
+        &self.scene
+    }
+    fn terrain(&self) -> &SceneTerrain {
+        &self.terrain
+    }
+}
+
 /// A scene file's format version (its header's) and checksum (its last 8 bytes, the
 /// FNV-1a 64 of the rest, `m7_scene::format`): what the HUD's scene readout names it by.
 /// Zero for a scene not read from a file.

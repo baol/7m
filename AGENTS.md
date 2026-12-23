@@ -147,6 +147,8 @@ tests first and follow them.
    its driven body, fitted to drawings or published dimensions by measurement, about 1500
    triangles, wheels as separate parts so the physics can move them. Meshes of the
    existing kinds are asserted bit-identical by hash tests: add rows, do not edit them.
+   `VehicleKind::car` says which car the kind is when driven: with `--models` one file then
+   serves both ("Car models as GLB files" in `docs/developing.md`).
    `parking.rs` parks every kind at the roadside or names it as one that is not parked
    (its fallbacks and its test).
 5. **Game side** (`crates/m7-app/src`): the car is described once, in its own files;
@@ -191,6 +193,11 @@ tests first and follow them.
      and the touch menu's car row come with it. The touch menu's 4x4 and engine rows and
      the touch layer's ROOF button are shown by what the descriptor says (a transfer
      case, more than one engine, an option with `Role::Roof`).
+   - `model_contract.rs`: the car's parts in `driven`; `model_export.rs`: a new marker
+     component's name in `what_is`; and a part of a new name in the node table of `docs/developing.md`
+     ("Car models as GLB files"). `model_car.rs`: a row in `works` for its triangles, its
+     lever's gate, its shift lamps and a dial whose law is not `DialNeedle`'s, and a part of
+     a new name in `what_is` there (its tests take the car from the table).
    - `rewind.rs`: `NLINK` if it draws more suspension links than the cars before it.
    - Words written by hand: `cli.rs` only where a fixed option's text names cars (the
      `--car` and `--setup` entries' examples and defaults), `web.rs` (its notes on
