@@ -777,13 +777,14 @@ screen survey of 21 December 2026:
   - the pedals come as a pair from the first of: a pedal key held, a wheel's pedals, a
     touched pedal, the controller's triggers once awake;
   - the clutch comes from a wheel.
-- **Assignment is a policy over seats.** The one policy of this plan gives every
-  device to seat one, which is today's game. Split screen adds policies, not readers.
+- **Assignment is a policy over seats**, by layout. The one policy of this plan gives
+  every layout of every device to seat one, which is today's game. Split screen adds
+  policies, not readers.
 - **Scope** decides whose device counts: a player's functions from that seat, shared
   ones from any seat, a card's from the seat it is for.
 - **Names take the seat**, so each player reads the control in their own hands.
-- **A keyboard** is one device with one file; a second layout for a second player is a
-  second keyboard file.
+- **A keyboard** is one device with one file and two layouts in it, each a player's or
+  both one player's (the interface note, "Concepts and flow").
 - **The touch layer** is one device, owned by one seat.
 - **Settings are the device's**, in its file, by model. Today
   the stick's curves and flick steering are one setting for every controller, and the
