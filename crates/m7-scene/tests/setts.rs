@@ -286,11 +286,11 @@ fn stone_height_is_the_fans() {
     println!("{seen:?} points (street, junction, square): within {:.4} mm; setts from {:.2} to {:.2} mm", worst * 1e3, spread[0] * 1e3, spread[1] * 1e3);
     assert!(seen[0] > 50 && seen[1] > 500 && seen[2] > 500, "{seen:?}");
     assert!(spread[1] - spread[0] > 0.004);
-    // (in a junction's core the place is the raster cell's fit, held to the street's own
-    // by the bound above; most cells take it, the rest locate the street at each point)
+    // (in a junction's core the place is the raster cell's own, held to the street's by
+    // the bound above; nearly all cells have one, the rest locate the street at each point)
     let [fitted, located] = t.sett_cells();
-    println!("{fitted} junction cells read from their fit, {located} by locating the street");
-    assert!(fitted > 3 * located && fitted > 500, "{fitted} fitted, {located} located");
+    println!("{fitted} junction cells read from their own places or section, {located} by locating the street");
+    assert!(fitted > 20 * located && fitted > 500, "{fitted} fitted, {located} located");
 }
 
 /// A stone street's long waves are ISO 8608 class C (`STONE_GD0`), and the rows of stones
@@ -459,4 +459,60 @@ fn stone_meets_asphalt_without_a_lip() {
     assert!(crossed >= 50, "{crossed}");
     assert!(lip.0 < 0.0025, "a lip of {:.1} mm at {:?}", lip.0 * 1e3, lip.1);
     assert!(worst.0 < 0.0025, "a lip of {:.1} mm on road {} at s {:.2}", worst.0 * 1e3, worst.1, worst.2);
+}
+
+/// What a tyre's contact ray costs in a junction's core, on setts and on asphalt, with and
+/// without the roughness (a measurement, printed; run alone on a quiet machine).
+#[test]
+#[ignore]
+fn a_tyre_reading_on_setts_costs() {
+    let Some((scene, t)) = scene() else { return };
+    let _turn = ROUGHNESS.lock().unwrap_or_else(|e| e.into_inner());
+    let core = |p: [f64; 2]| {
+        t.patch_sdf(p[0], p[1]).is_some_and(|(pi, sdf)| {
+            let q = t.patches().nth(pi).unwrap();
+            sdf < -0.5 && q.inset(p[0], p[1]) >= q.blend
+        })
+    };
+    let stone: Vec<[f64; 2]> = stone_points(scene, t, 6000).into_iter().filter(|&(p, kind)| kind == 1 && core(p) && t.sett_share(p[0], p[1]) >= 1.0).map(|(p, _)| p).collect();
+    let mut rng = Lcg(0xA5F);
+    let mut asphalt = Vec::new();
+    for q in t.patches() {
+        for _ in 0..40 {
+            let p = [q.x0 + rng.f() * q.cell * (q.nx - 1) as f64, q.z0 + rng.f() * q.cell * (q.nz - 1) as f64];
+            if asphalt.len() < stone.len() && core(p) && t.surface(p[0], p[1]).0 == Surface::Asphalt && t.sett_share(p[0], p[1]) == 0.0 {
+                asphalt.push(p);
+            }
+        }
+    }
+    assert!(stone.len() > 500 && asphalt.len() > 300, "{} stone, {} asphalt", stone.len(), asphalt.len());
+    // (a wheel rolling 1 m east from each of 150 points in steps of 1 cm: 16 rays on its
+    // contact patch, 0.2 m by 0.15 m, at each step)
+    let rays = |pts: &[[f64; 2]]| -> Vec<[f64; 2]> {
+        let roll = pts.iter().take(150).flat_map(|p| (0..100).map(move |k| [p[0] + k as f64 * 0.01, p[1]]));
+        roll.flat_map(|p| (0..16).map(move |i| [p[0] + (i % 4) as f64 * 0.066 - 0.1, p[1] + (i / 4) as f64 * 0.05 - 0.075])).filter(|&q| core(q)).collect()
+    };
+    let (stone, asphalt) = (rays(&stone), rays(&asphalt));
+    // (the least of nine rounds: the machine's other work only ever adds)
+    let cost = |pts: &[[f64; 2]], rough: f64| {
+        t.set_roughness(rough);
+        let ys: Vec<f64> = pts.iter().map(|p| t.height_at_bare(p[0], p[1]) + 0.3).collect();
+        let mut best = f64::MAX;
+        let mut sum = 0.0;
+        for _ in 0..9 {
+            let t0 = std::time::Instant::now();
+            for _ in 0..2 {
+                for (p, y) in pts.iter().zip(&ys) {
+                    sum += t.level_height_bare(p[0], p[1], *y);
+                }
+            }
+            best = best.min(t0.elapsed().as_secs_f64() / (2 * pts.len()) as f64);
+        }
+        std::hint::black_box(sum);
+        best * 1e9
+    };
+    let (s1, s0, a1, a0) = (cost(&stone, 1.0), cost(&stone, 0.0), cost(&asphalt, 1.0), cost(&asphalt, 0.0));
+    t.set_roughness(1.0);
+    println!("a reading in a junction's core [ns]: setts {s1:.1} (smooth {s0:.1}), asphalt {a1:.1} (smooth {a0:.1}); the fans cost {:.1}", (s1 - s0) - (a1 - a0));
+    println!("cells (placed by their own places or section, located): {:?}", t.sett_cells());
 }

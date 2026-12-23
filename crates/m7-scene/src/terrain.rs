@@ -905,7 +905,7 @@ struct PatchRt {
     /// writes it. Empty when no stone may lie on the patch.
     lay: Vec<AtomicU16>,
     /// A street's setts under each cell of the raster, for the tyres (`SceneTerrain::
-    /// cell_place`): made when the patch's core is first driven on.
+    /// cell_felt`): made when the patch's core is first driven on.
     place: std::sync::OnceLock<Box<[PlaceCell]>>,
     /// The retaining walls through the patch (`CutWall`).
     cuts: Vec<CutWall>,
@@ -914,7 +914,7 @@ struct PatchRt {
 }
 
 /// A point's place on a street's setts over one cell of a patch's raster, as the tyres
-/// read it in the patch's core (`SceneTerrain::cell_place`).
+/// read it in the patch's core (`SceneTerrain::cell_felt`).
 struct PlaceCell {
     /// `PLACE_UNKNOWN`, `PLACE_EXACT` or `PLACE_FITTED`.
     state: AtomicU8,
@@ -929,6 +929,10 @@ const PLACE_UNKNOWN: u8 = 0;
 const PLACE_EXACT: u8 = 1;
 /// The surface through the nine places is within `PLACE_TOL` of the street's own.
 const PLACE_FITTED: u8 = 2;
+/// The street's own place, worked out from its section alone (`SceneTerrain::walk_place`,
+/// from the section in `PlaceCell::at[0]`): a cell one of the street's sections' lines
+/// crosses, where the place has a kink no such surface follows.
+const PLACE_WALKED: u8 = 3;
 /// A cell's place is taken from the surface through its nine places where that lies
 /// within this of the street's own, across and along, at eight points between them [m].
 /// The setts' felt surface slopes less than 0.3 each way (`setts::tests`, the steepest
@@ -3747,14 +3751,8 @@ impl SceneTerrain {
             (None, road) => {
                 let road = (road - LAY_ROAD) as usize;
                 if w > 0.0 {
-                    if let Some(c) = self.cell_place(pi, ix, iz, road) {
-                        let (a, b) = (fit3(fx), fit3(fz));
-                        let l = |k: usize| {
-                            let v = |i: usize| f32::from_bits(c[k + i].load(Ordering::Relaxed)) as f64;
-                            let row = |r: usize| v(r) * a[0] + v(r + 1) * a[1] + v(r + 2) * a[2];
-                            row(0) * b[0] + row(3) * b[1] + row(6) * b[2]
-                        };
-                        return Some((w, crate::setts::felt_samples(l(0), l(9))));
+                    if let Some(f) = self.cell_felt(pi, ix, iz, fx, fz, road) {
+                        return Some((w, f));
                     }
                 }
                 match self.cell(x, z).and_then(|c| self.locate_in(c, road, x, z)) {
@@ -3766,25 +3764,43 @@ impl SceneTerrain {
         lay.filter(|_| w > 0.0).map(|(_, at)| (w, crate::setts::felt(at[0], at[1])))
     }
 
-    /// The places of street `road`'s setts over cell (ix, iz) of patch `pi`'s raster
-    /// (`PlaceCell::at`), where the surface through them is the street's own place within
-    /// `PLACE_TOL`; None where the street is to be located at each point. Worked out the
-    /// first time the cell is asked for, the same value whoever writes it.
+    /// The setts of street `road` felt at (fx, fz) of cell (ix, iz) of patch `pi`'s raster,
+    /// from the cell's own places (`PlaceCell`) where the surface through them is the
+    /// street's own place within `PLACE_TOL`; None where the street is to be located at
+    /// each point. The places are worked out the first time the cell is asked for, the
+    /// same values whoever writes them.
     #[inline]
-    fn cell_place(&self, pi: usize, ix: usize, iz: usize, road: usize) -> Option<&[AtomicU32; 18]> {
+    fn cell_felt(&self, pi: usize, ix: usize, iz: usize, fx: f64, fz: f64, road: usize) -> Option<f64> {
         let pr = &self.patches[pi];
         let n = pr.p.nx - 1;
         let cells = pr.place.get_or_init(|| (0..n * (pr.p.nz - 1)).map(|_| PlaceCell { state: AtomicU8::new(PLACE_UNKNOWN), at: Default::default() }).collect());
         let c = &cells[iz * n + ix];
-        match c.state.load(Ordering::Acquire) {
-            PLACE_FITTED => Some(&c.at),
-            PLACE_EXACT => None,
-            _ => self.cell_place_make(pi, ix, iz, road, c),
+        let mut state = c.state.load(Ordering::Acquire);
+        if state == PLACE_UNKNOWN {
+            state = self.cell_place_make(pi, ix, iz, road, c);
+        }
+        match state {
+            PLACE_FITTED => {
+                let (a, b) = (fit3(fx), fit3(fz));
+                let l = |k: usize| {
+                    let v = |i: usize| f32::from_bits(c.at[k + i].load(Ordering::Relaxed)) as f64;
+                    let row = |r: usize| v(r) * a[0] + v(r + 1) * a[1] + v(r + 2) * a[2];
+                    row(0) * b[0] + row(3) * b[1] + row(6) * b[2]
+                };
+                Some(crate::setts::felt_samples(l(0), l(9)))
+            }
+            PLACE_WALKED => {
+                let p = &pr.p;
+                let at = self.walk_place(road, c.at[0].load(Ordering::Relaxed) as usize, [p.x0 + (ix as f64 + fx) * p.cell, p.z0 + (iz as f64 + fz) * p.cell])?;
+                Some(crate::setts::felt(at[0], at[1]))
+            }
+            _ => None,
         }
     }
 
+    /// Works out cell (ix, iz)'s places (`cell_felt`) and its state.
     #[cold]
-    fn cell_place_make<'a>(&self, pi: usize, ix: usize, iz: usize, road: usize, c: &'a PlaceCell) -> Option<&'a [AtomicU32; 18]> {
+    fn cell_place_make(&self, pi: usize, ix: usize, iz: usize, road: usize, c: &PlaceCell) -> u8 {
         let p = &self.patches[pi].p;
         // The street's own place at a point of the cell (u, v in cells from its corner),
         // where the point lies well inside its setts.
@@ -3793,56 +3809,85 @@ impl SceneTerrain {
             let h = self.cell(x, z).and_then(|ci| self.locate_in(ci, road, x, z))?;
             (h.beyond == 0.0 && h.lat.surf == surf::STONE && h.lat.formation(h.d) - h.d.abs() >= PLACE_INSIDE).then(|| Self::place_of(&h))
         };
-        let made = (|| {
+        let points = [(0.25, 0.25), (0.75, 0.25), (0.25, 0.75), (0.75, 0.75), (0.25, 0.5), (0.75, 0.5), (0.5, 0.25), (0.5, 0.75)];
+        let state = (|| {
             let mut k = [[0.0f64; 2]; 9];
             for (i, at) in k.iter_mut().enumerate() {
                 *at = own((i % 3) as f64 * 0.5, (i / 3) as f64 * 0.5)?;
             }
-            for (u, v) in [(0.25, 0.25), (0.75, 0.25), (0.25, 0.75), (0.75, 0.75), (0.25, 0.5), (0.75, 0.5), (0.5, 0.25), (0.5, 0.75)] {
-                let at = own(u, v)?;
+            let mut within = true;
+            let mut between = [[0.0f64; 2]; 8];
+            for (at, (u, v)) in between.iter_mut().zip(points) {
+                *at = own(u, v)?;
                 let (a, b) = (fit3(u), fit3(v));
                 for j in 0..2 {
                     let row = |r: usize| k[r][j] * a[0] + k[r + 1][j] * a[1] + k[r + 2][j] * a[2];
-                    if (row(0) * b[0] + row(3) * b[1] + row(6) * b[2] - at[j]).abs() > PLACE_TOL {
-                        return None;
-                    }
+                    within &= (row(0) * b[0] + row(3) * b[1] + row(6) * b[2] - at[j]).abs() <= PLACE_TOL;
                 }
             }
-            // In the tile's samples, less the whole tiles under the first corner (`f32`
-            // keeps 0.5 um there).
-            let per = crate::setts::FELT_PER_M;
-            let mut out = [0f32; 18];
-            for j in 0..2 {
-                let whole = (k[0][j] / crate::setts::TILE[j]).floor() * crate::setts::TILE[j];
-                for i in 0..9 {
-                    out[9 * j + i] = ((k[i][j] - whole) * per) as f32;
+            if within {
+                // In the tile's samples, less the whole tiles under the first corner (`f32`
+                // keeps 0.5 um there).
+                for (i, a) in c.at.iter().enumerate() {
+                    let j = i / 9;
+                    let whole = (k[0][j] / crate::setts::TILE[j]).floor() * crate::setts::TILE[j];
+                    a.store((((k[i % 9][j] - whole) * crate::setts::FELT_PER_M) as f32).to_bits(), Ordering::Relaxed);
                 }
+                return Some(PLACE_FITTED);
             }
-            Some(out)
-        })();
-        match made {
-            Some(out) => {
-                for (a, v) in c.at.iter().zip(out) {
-                    a.store(v.to_bits(), Ordering::Relaxed);
-                }
-                c.state.store(PLACE_FITTED, Ordering::Release);
-                Some(&c.at)
-            }
-            None => {
-                c.state.store(PLACE_EXACT, Ordering::Release);
-                None
+            // The section under the cell's middle, where the walk from it gives the very
+            // place the street's location does at all 17 points.
+            let xz = |u: f64, v: f64| [p.x0 + (ix as f64 + u) * p.cell, p.z0 + (iz as f64 + v) * p.cell];
+            let mid = xz(0.5, 0.5);
+            let seg = self.cell(mid[0], mid[1]).and_then(|ci| self.locate_in(ci, road, mid[0], mid[1]))?.seg;
+            let nine = (0..9).map(|i| ((i % 3) as f64 * 0.5, (i / 3) as f64 * 0.5));
+            let same = nine.chain(points).zip(k.iter().chain(&between)).all(|((u, v), at)| self.walk_place(road, seg, xz(u, v)) == Some(*at));
+            same.then(|| {
+                c.at[0].store(seg as u32, Ordering::Relaxed);
+                PLACE_WALKED
+            })
+        })()
+        .unwrap_or(PLACE_EXACT);
+        c.state.store(state, Ordering::Release);
+        state
+    }
+
+    /// The place of `p` on street `ri`'s setts (`place_of` of its hit) by the walk from
+    /// section `i` alone, without the cross-section: for a point known to lie inside the
+    /// street's formation, off its ends (`cell_place_make`). None where the walk does not
+    /// settle in a section, and on a street with a bridge or a tunnel.
+    #[inline]
+    fn walk_place(&self, ri: usize, mut i: usize, p: [f64; 2]) -> Option<[f64; 2]> {
+        let r = &self.roads[ri];
+        if !r.gaps.is_empty() {
+            return None;
+        }
+        let last = r.segs.len() - 1;
+        let mut dir = 0i32;
+        for _ in 0..8 {
+            let sg = &r.segs[i];
+            let t = sg.invert_t(p);
+            if t < 0.0 && i > 0 && dir <= 0 {
+                i -= 1;
+                dir = -1;
+            } else if t > 1.0 && i < last && dir >= 0 {
+                i += 1;
+                dir = 1;
+            } else {
+                return (0.0..=1.0).contains(&t).then(|| [sg.d_at(p, t), sg.s0 + t * sg.len]);
             }
         }
+        None
     }
 
     /// The raster cells of junction patches read on a street's setts so far: how many take
-    /// their place from the cell's fit, and how many locate the street at each point
-    /// (`cell_place`).
+    /// the place from the cell's own places or its section (`PLACE_FITTED`, `PLACE_WALKED`),
+    /// and how many locate the street at each point (`cell_felt`).
     pub fn sett_cells(&self) -> [usize; 2] {
         let mut n = [0; 2];
         for c in self.patches.iter().filter_map(|pr| pr.place.get()).flat_map(|c| c.iter()) {
             match c.state.load(Ordering::Acquire) {
-                PLACE_FITTED => n[0] += 1,
+                PLACE_FITTED | PLACE_WALKED => n[0] += 1,
                 PLACE_EXACT => n[1] += 1,
                 _ => {}
             }
