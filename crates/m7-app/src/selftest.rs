@@ -630,6 +630,11 @@ impl HatchSlalom {
     }
 }
 
+/// A user folder of this run's own, among the temporary files.
+pub fn scratch_home() -> std::path::PathBuf {
+    std::env::temp_dir().join(format!("m7-selftest-{}", std::process::id()))
+}
+
 pub fn run() -> bool {
     println!("7m self-test: physics + input shaping + contacts + cones, no rendering");
     let wall = Instant::now();
