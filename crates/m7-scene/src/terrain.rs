@@ -3721,7 +3721,13 @@ impl SceneTerrain {
     /// piece of the scene), else the one already chosen (the earlier in the scene's order).
     #[inline]
     fn runs_through(&self, a: &Hit, b: &Hit) -> bool {
-        let (ra, rb) = (&self.roads[a.road], &self.roads[b.road]);
+        self.road_runs_through(a.road, b.road)
+    }
+
+    /// `runs_through` by the streets' numbers.
+    #[inline]
+    fn road_runs_through(&self, a: usize, b: usize) -> bool {
+        let (ra, rb) = (&self.roads[a], &self.roads[b]);
         (ra.rank, rb.reach) < (rb.rank, ra.reach)
     }
 
@@ -3919,54 +3925,67 @@ impl SceneTerrain {
     /// Works out whether cell (ix, iz) is a seam of two stone streets (`PLACE_SEAM`) and
     /// what `seam_felt` reads there. It is one where, at the cell's 17 points, the setts
     /// laid (`patch_lay`) are those of two streets and no other paving, off their ends; one
-    /// of the two has the same formation widths at all its points; and the rule "within
-    /// that street's formation its setts, else the other's", with the places from the
-    /// sections alone, gives at all 17 the very street and place `patch_lay` does.
+    /// of the two runs through the other by the map's types (`runs_through`: not by the
+    /// order of a tie) and has the same formation widths at all 17 points; the other's
+    /// formation holds all 17 (so no ground of the cell is outside both, where the nearer
+    /// street's setts are carried on, `fill_street`); and the rule "within the through
+    /// street's formation its setts, else the other's", with the places from the sections
+    /// alone, gives at all 17 the very street and place `patch_lay` does.
     #[cold]
     fn seam_make(&self, pi: usize, ix: usize, iz: usize, c: &PlaceCell) -> u8 {
         let p = &self.patches[pi].p;
         let spots = (0..9).map(|i| ((i % 3) as f64 * 0.5, (i / 3) as f64 * 0.5)).chain([(0.25, 0.25), (0.75, 0.25), (0.25, 0.75), (0.75, 0.75), (0.25, 0.5), (0.75, 0.5), (0.5, 0.25), (0.5, 0.75)]);
         let state = (|| {
-            // (per street: its number, a section under the cell, its formation's half widths
-            // or NaN where they change over the cell)
-            let mut streets: [Option<(usize, usize, [f64; 2])>; 2] = [None; 2];
+            // (per street: its number and a section under the cell)
+            let mut streets: [Option<(usize, usize)>; 2] = [None; 2];
             let mut laid = [([0.0f64; 2], 0usize, [0.0f64; 2]); 17];
-            for (slot, (u, v)) in laid.iter_mut().zip(spots) {
+            let mut all = [[None; MAX_HITS]; 17];
+            for ((slot, hits), (u, v)) in laid.iter_mut().zip(all.iter_mut()).zip(spots) {
                 let xz = [p.x0 + (ix as f64 + u) * p.cell, p.z0 + (iz as f64 + v) * p.cell];
-                let hits = self.hits(xz[0], xz[1]);
-                let (Some(road), at) = self.patch_lay(pi, xz[0], xz[1], &hits)? else { return None };
+                *hits = self.hits(xz[0], xz[1]);
+                let (Some(road), at) = self.patch_lay(pi, xz[0], xz[1], hits)? else { return None };
                 let h = hits.iter().flatten().find(|h| h.road == road).filter(|h| h.beyond == 0.0)?;
-                let half = [h.lat.formation(-1.0), h.lat.formation(1.0)];
-                match streets.iter_mut().find(|s| s.is_none_or(|s| s.0 == road))? {
-                    Some(s) if s.2 != half => s.2 = [f64::NAN; 2],
-                    Some(_) => {}
-                    s => *s = Some((road, h.seg, half)),
+                let s = streets.iter_mut().find(|s| s.is_none_or(|s| s.0 == road))?;
+                if s.is_none() {
+                    *s = Some((road, h.seg));
                 }
                 *slot = (xz, road, at);
             }
             let [Some(a), Some(b)] = streets else { return None };
-            for (t, j) in [(a, b), (b, a)] {
-                let same = !t.2[0].is_nan()
-                    && laid.iter().all(|&(xz, road, at)| {
-                        let Some(w) = self.walk_place(t.0, t.1, xz) else { return false };
-                        if w[0].abs() <= t.2[(w[0] >= 0.0) as usize] {
-                            (t.0, w) == (road, at)
-                        } else {
-                            self.walk_place(j.0, j.1, xz).is_some_and(|w| (j.0, w) == (road, at))
-                        }
-                    });
-                if same {
-                    for (i, v) in [t.0 as u32, t.1 as u32, j.0 as u32, j.1 as u32].into_iter().enumerate() {
-                        c.at[i].store(v, Ordering::Relaxed);
-                    }
-                    for (i, w) in t.2.into_iter().enumerate() {
-                        c.at[4 + 2 * i].store(w.to_bits() as u32, Ordering::Relaxed);
-                        c.at[5 + 2 * i].store((w.to_bits() >> 32) as u32, Ordering::Relaxed);
-                    }
-                    return Some(PLACE_SEAM);
-                }
+            let (t, j) = if self.road_runs_through(a.0, b.0) {
+                (a, b)
+            } else if self.road_runs_through(b.0, a.0) {
+                (b, a)
+            } else {
+                return None;
+            };
+            // (the through street's formation half widths, the same at every point; the
+            // other's formation over the whole cell)
+            let on = |hits: &[Option<Hit>; MAX_HITS], road: usize| hits.iter().flatten().find(|h| h.road == road).copied();
+            let half_at = |hits: &[Option<Hit>; MAX_HITS]| on(hits, t.0).filter(|h| h.beyond == 0.0 && h.gap == NO_GAP).map(|h| [h.lat.formation(-1.0), h.lat.formation(1.0)]);
+            let half = half_at(&all[0])?;
+            if !all.iter().all(|hits| half_at(hits) == Some(half) && on(hits, j.0).is_some_and(|h| h.gap == NO_GAP && Self::in_formation(&h))) {
+                return None;
             }
-            None
+            let same = laid.iter().all(|&(xz, road, at)| {
+                let Some(w) = self.walk_place(t.0, t.1, xz) else { return false };
+                if w[0].abs() <= half[(w[0] >= 0.0) as usize] {
+                    (t.0, w) == (road, at)
+                } else {
+                    self.walk_place(j.0, j.1, xz).is_some_and(|w| (j.0, w) == (road, at))
+                }
+            });
+            if !same {
+                return None;
+            }
+            for (i, v) in [t.0 as u32, t.1 as u32, j.0 as u32, j.1 as u32].into_iter().enumerate() {
+                c.at[i].store(v, Ordering::Relaxed);
+            }
+            for (i, w) in half.into_iter().enumerate() {
+                c.at[4 + 2 * i].store(w.to_bits() as u32, Ordering::Relaxed);
+                c.at[5 + 2 * i].store((w.to_bits() >> 32) as u32, Ordering::Relaxed);
+            }
+            Some(PLACE_SEAM)
         })()
         .unwrap_or(PLACE_EXACT);
         c.state.store(state, Ordering::Release);
@@ -4517,6 +4536,11 @@ mod place_cell_tests {
         );
         println!("{} cells where two streets' setts meet read as a seam, {} located; {} seam points off the laid street's height", seams[0], seams[1], off_seam);
         assert!(n[1] + n[2] > 20 * n[0] && n[1] + n[2] > 500, "{n:?}");
-        assert!(off_seam == 0 && seams[0] > seams[1], "{seams:?} seam and located cells, {off_seam} points off");
+        // (measured on scene pack 6: 117 seam cells of 1,258 where the setts laid differ over
+        // the cell. Of the others 287 hold a square's setts, 90 some ground with none, 45 a
+        // street's end, 14 a third street, and in 376 both streets' formations change
+        // width over the cell: a seam needs the through street's the same all over it,
+        // and the other's formation over the whole cell.)
+        assert!(off_seam == 0 && seams[0] > 0, "{seams:?} seam and located cells, {off_seam} points off");
     }
 }
