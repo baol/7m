@@ -423,6 +423,15 @@ macOS may add when Finder opens the app, is ignored.
 | `--no-control` | accepted for old scripts; the control channel is closed anyway unless asked for |
 | `--version` / `-V`, `--help` / `-h` | |
 
+The help card's picture (`docs/img/help.png`) is `7m --size 1600x900 --help-overlay
+--screenshot help.png`. The card's layout is a function, `help::layout` (the context's
+fonts, the window's size, the key map), so its fit is tested without a window at
+1280x720, 1600x900 and 1920x1080: `cargo test --release -p m7-app -- help::` (with
+`--nocapture` it prints the card's size, type step and wrapped rows at each). On a Linux
+machine with no display the pictures render under `xvfb-run` with the software Vulkan
+driver (`mesa-vulkan-drivers`, and `libxkbcommon-x11-0` for the X11 window), at about
+4 frames a second: two minutes a picture.
+
 Environment: `M7_ARM_AT=S` (for pictures: from `S` seconds of sim time on, a run standing
 ready in its start box is started under no name, so its cones come out; without it a picture of the Test Yard shows no challenge cones, as in the game before a start), `M7_HOME` (user files), `M7_TRACE` (verbose `--replay` / `--selftest`
 output), `M7_AUTO_PICK=low|medium|high` (what `auto` quality picks for this machine, to

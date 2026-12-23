@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- The help card (H) fits the window: at 1600x900 it was wider than the window and cut on
+  both sides. It is now as wide as the window allows with a margin on every side, its
+  three columns share the width, a long description wraps under itself, and a low window
+  (1280x720) gets the whole card in smaller type. Its rows are reworded to one short
+  phrase each, options separated by " / "; what they leave out is in the manual's
+  "The help card".
 - In the cockpit the driver now looks back when reversing: with R engaged the view
   turns over the shoulder on the passenger's side, through the rear window, and turns
   forwards again with a forward gear (the chase camera's rule; an unhurried 1.6 s, as a

@@ -1275,6 +1275,42 @@ driven street.)
 
 ## Controls
 
+### The help card
+
+H, F1 or a gamepad's Start opens the help card over the game, and closes it again. It
+lists the keys as bound now, the gamepad's buttons and the globe's keys, in three columns,
+one short phrase a row: what the key does, then what it steps through, separated by " / ".
+
+The card always fits the window, with at least 24 points between it and the window's
+edge on every side, from 1280x720 up:
+
+- It is as wide as the window allows, up to 1480 points, and its three columns share that
+  width equally. In each column the key caps stand under each other and the descriptions
+  start on one line beside them.
+- A description too long for its column wraps under itself, after a slash where it has
+  one, so that a list breaks between two of its names. The list of cars does at every
+  size; nothing is cut and the card does not scroll.
+- In a low window the whole card is set in smaller type, in steps: descriptions of 13.5,
+  12.5, 11.5, 10.5 or 9.5 points, the largest at which the card fits, and every key cap
+  and gap with them. 1600x900 and larger get the full 13.5 points, 1280x720 gets
+  11.5 points. A window smaller than 1280x720 may still cut the card at the
+  smallest step.
+- The scene credits at the bottom are whole, wrapped to the card's width.
+
+What its rows leave out, for room:
+
+- **car's own control: roof / 4x4 lever** is the city car's sunroof and the hatchback
+  4x4's transfer lever; the other cars have none.
+- **engine** has two rows because two cars have a second engine: the roadster's 2.0 l and
+  1.6 l, the cup hatchback's cup engine and its free intake.
+- **reset here; loop, yard: safe spot nearby**: R puts the car back on its wheels where
+  it is; on the Scrub Loop and in the Test Yard it moves it to the nearest safe spot
+  (see [Timed runs](#timed-runs)).
+- **restart the timed run (name kept)** also puts the car back in the start box, and
+  does not ask who is driving again.
+- **clock**: the H, D and M of its row are the round buttons at the corners of the HUD's
+  clock (see [The HUD](#the-hud)).
+
 ### Keyboard
 
 The keyboard goes through input shaping: steering speed depends on road speed and the
@@ -1303,6 +1339,9 @@ The default keys (by their place on the keyboard; the letters are those of a US 
 | engine sound on / off | V |
 | minimap near / wide / off | U |
 | screenshot with notes | I (F12 too) |
+
+Shifting down goes on past first: neutral, then reverse (the help card's "past 1st: N,
+R").
 
 Fixed, whatever the layout: H and F1 (help), Tab (setup drawer), F2 (Controller tab), F3
 (telemetry), F12 (screenshot), Esc (quit; not in the browser or on iOS). While replaying,
