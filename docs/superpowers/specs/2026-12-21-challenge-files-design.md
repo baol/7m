@@ -50,8 +50,9 @@ nothing of the course itself.
 - `type`: `lap`, `race`, `drift` or `test-drive` (below).
 - `start`: where its start box is. Latitude and longitude on a real place (a baked scene
   or the world scene), so the globe can ring it; metres on the lot, which is not on the
-  globe. The challenge's own file is the authority for the box; a test checks the list
-  agrees within 0.5 m.
+  globe. The challenge's own file is the authority for the box: the game draws and
+  judges the file's box, a test checks the list agrees within 0.5 m, and a copy whose box
+  lies further off is named in the log.
 - `start`'s heading, `flag`: the run's way out of the box, and where the flag's pole
   stands with the way its cloth flies; on the earth a compass bearing (`heading_deg`),
   on the lot a car's yaw (`yaw_deg`), as in a challenge's file. They are all the game

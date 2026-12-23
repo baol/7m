@@ -1285,16 +1285,16 @@ pub fn clear_of_starts(road: &RoadScene, list: Vec<Parked>) -> Vec<Parked> {
     use crate::road_course::{BOARD_CLEAR, BOX_SIDE};
     let mut boxes = Vec::new();
     let mut posts = Vec::new();
-    for (_, m) in crate::challenge_list::on_scene(&road.scene) {
-        let (sn, cs) = m.box_yaw.sin_cos();
+    // (The boxes, flags and board as drawn: `course_view::marks`.)
+    let drawn = crate::course_view::marks(road);
+    for b in drawn.start_box.iter().chain(drawn.others.iter()) {
+        let (sn, cs) = b.yaw.sin_cos();
         let (f, n) = ([cs, -sn], [sn, cs]);
         let h = 0.5 * BOX_SIDE;
-        let p = |u: f64, v: f64| [m.box_at[0] + u * f[0] + v * n[0], m.box_at[1] + u * f[1] + v * n[1]];
+        let p = |u: f64, v: f64| [b.mid[0] + u * f[0] + v * n[0], b.mid[2] + u * f[1] + v * n[1]];
         boxes.push([p(h, -h), p(h, h), p(-h, h), p(-h, -h)]);
-        posts.push(m.flag_at);
-    }
-    if let Some(q) = crate::road_course::for_scene(road).and_then(|r| r.board) {
-        posts.push(q);
+        posts.push([b.flag.0[0], b.flag.0[2]]);
+        posts.extend(b.board.map(|q| [q.0[0], q.0[2]]));
     }
     let n = list.len();
     let kept: Vec<Parked> = list

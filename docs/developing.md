@@ -566,7 +566,8 @@ instead of 2 s), and the chunk-streaming tests use modelled build times.
 The game's tests read the baked scenes from `M7_SCENES` alone when it is set, and a file
 of the scene pack (`packaging/scenes.txt`) missing there fails the test that asked for it,
 naming the folder: a test that skipped would pass having tested nothing. Unset, the
-scenes are looked for as the game looks for them.
+scenes are looked for as the game looks for them, and a pack file found nowhere fails the
+same way.
 
 Building a car costs 0.2-0.35 s of CPU (its frame's modes and its own 3.2 s settle), as
 much as a few seconds of driving. The physics tests that run a car many times build it
@@ -1069,12 +1070,14 @@ marks that stand at its start before it is accepted: the start box (`start`: its
 and the run's way) and the flag (`flag`: its pole and the way its cloth flies). On the
 earth a point is a latitude and longitude and a way a compass bearing (`heading_deg`); on
 the lot a point is the lot's metres and a way a car's yaw (`yaw_deg`). Nothing of a
-challenge is baked into a scene: the coast run's box and flag are drawn from its entry,
-and the parked cars keep clear of every start in the list when a scene loads
-(`parking::clear_of_starts`). A copy in the user's folder, `challenges/list.json`, is read
-instead at the next launch; a list that does not read is named in the log with its line
-and field, and no challenge stands. The lot's two challenges still draw their starts from
-their courses in code; their entries are checked against them. The list was written once
+challenge is baked into a scene: every entry on a scene stands its box and flag, and the
+parked cars keep clear of them when the scene loads (`parking::clear_of_starts`). The
+coast run is judged by its own file's box: the list's is drawn only within 0.5 m of it
+(a test checks the game's own list), and a box moved further in a copy is named in the
+log and the file's drawn instead. A copy in the user's folder, `challenges/list.json`, is
+read instead at the next launch; a copy that does not read is named in the log with its
+line and field, and the game's own list is used. The lot's two challenges still draw
+their starts from their courses in code; a test checks their entries against them. The list was written once
 from the game as it stood (the coast run's flag where the game used to search for a clear
 spot beside its board):
 

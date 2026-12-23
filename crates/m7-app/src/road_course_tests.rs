@@ -526,8 +526,20 @@ fn the_start_box_is_on_the_forecourt_before_the_line() {
     );
     // A point 3.2 m from the middle along the box is out.
     assert!(!course.in_start_box([m[0] + 3.2 * cs, m[1] - 3.2 * sn]));
-    // The drawn box, the list's (`challenge_list`), is the course's, and its START board
-    // stands off every road, clear of the houses.
+    // The list's entry (`challenge_list`) has the course's box, within `LIST_BOX_OFF`,
+    // turned as it, and the course's length within 2 %.
+    let (e, lm) = crate::challenge_list::on_scene(&r.scene)
+        .into_iter()
+        .find(|(e, _)| e.id == road_course::PLACE.key)
+        .expect("the list's coast entry");
+    let off = (lm.box_at[0] - m[0]).hypot(lm.box_at[1] - m[1]);
+    assert!(off < crate::course_view::LIST_BOX_OFF, "the list's box {off:.2} m off the file's");
+    let dy = (lm.box_yaw - c.box_at.1 + std::f64::consts::PI).rem_euclid(std::f64::consts::TAU) - std::f64::consts::PI;
+    assert!(dy.abs() < 1e-3, "the list's box turned {dy:.4} rad off the file's");
+    let len = e.length_m.expect("the coast run's length");
+    assert!((len / c.length() - 1.0).abs() < 0.02, "the list's {len} m against the course's {:.0} m", c.length());
+    // The drawn box is the course's, and its START board stands off every road, clear of
+    // the houses.
     let drawn = crate::course_view::start_box(&r.scene, t, Some(&c)).expect("the list's coast entry");
     assert!((drawn.mid[0] - m[0]).hypot(drawn.mid[2] - m[1]) < 1e-6);
     assert!((drawn.yaw - c.box_at.1).abs() < 1e-6, "the box turned as the file's");

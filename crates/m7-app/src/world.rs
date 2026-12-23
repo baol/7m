@@ -498,10 +498,10 @@ fn sync_world(
         None if !sim.0.in_lot() => FogBase::Exponential(ROAD_FOG_DENSITY),
         Some(road) => {
             crate::road_view::spawn_road(&mut commands, road, &mut meshes, &mut materials);
-            // The coast road's start: its flag and dot, and its board, which comes with
-            // the course when the run is accepted (`course_view`).
             // The rest of its course, shown once its run is accepted (`course_view`).
             crate::course_view::spawn_marks(&mut commands, &mut meshes, &mut materials, road);
+            // The coast road's start: its flag and dot, and its board, which comes with
+            // the course when the run is accepted (`course_view`).
             if let Some(b) = crate::course_view::marks(road).start_box {
                 spawn_start_mark(
                     &mut commands,

@@ -152,7 +152,9 @@ pub fn marks(road: &RoadScene) -> Arc<Drawn> {
 
 /// Where the coast run's start box and flag are drawn, from its entry in the list
 /// (`challenge_list::on_scene`; none on a scene with no entry), with its START board from
-/// the run's file `r` when it fits the scene (`StartBox`).
+/// the run's file `r` when it fits the scene (`StartBox`). The box itself is the run's
+/// file's when it has one, the box the run is judged by: a list whose box lies more than
+/// `LIST_BOX_OFF` from it is reported, and the file's is drawn.
 pub fn start_box(
     scene: &m7_scene::Scene,
     t: &SceneTerrain,
@@ -161,8 +163,27 @@ pub fn start_box(
     let (_, m) = crate::challenge_list::on_scene(scene)
         .into_iter()
         .find(|(e, _)| e.id == crate::road_course::PLACE.key)?;
+    let m = match r {
+        Some(r) => {
+            let ((a, yaw), b) = (r.box_at, m.box_at);
+            let off = (a[0] - b[0]).hypot(a[1] - b[1]);
+            if off > LIST_BOX_OFF {
+                bevy::log::warn!(
+                    "the list's start box for {} is {off:.1} m off its file's; the file's is drawn and judged",
+                    crate::road_course::PLACE.key
+                );
+            }
+            crate::challenge_list::Marks { box_at: a, box_yaw: yaw, ..m }
+        }
+        None => m,
+    };
     Some(drawn_box(t, m, r.and_then(|r| r.board)))
 }
+
+/// How far the list's start box may lie from its file's before it is reported [m] (a
+/// choice: the list's figures are rounded to 1e-8 degrees, about a millimetre, so this
+/// is a box moved by hand).
+pub const LIST_BOX_OFF: f64 = 0.5;
 
 /// A list entry's box and flag as drawn, with a START board at `board` if it has one.
 fn drawn_box(t: &SceneTerrain, m: crate::challenge_list::Marks, board: Option<[f64; 2]>) -> StartBox {
@@ -697,6 +718,8 @@ pub(crate) fn show_hint_cones(
         // (How far along the course each cone's side road meets it, as a share of the
         // course.)
         let course = sim.road.as_ref().and_then(|r| Some((r, crate::road_course::for_scene(r)?)));
+        // (Spawned at the size they spring to now, so none shows whole for a frame.)
+        let level = crate::course_run::accepted(&runs, crate::challenges::Place::Coast) as f32;
         for (i, c) in sim.hint_cones.iter().enumerate() {
             let p = c.base_position();
             let at = course
@@ -710,7 +733,8 @@ pub(crate) fn show_hint_cones(
                 HintCone(i, at),
                 Mesh3d(mesh.clone()),
                 MeshMaterial3d(mat.clone()),
-                Transform::from_translation(crate::origin::to_render(p.x, p.y, p.z)),
+                Transform::from_translation(crate::origin::to_render(p.x, p.y, p.z))
+                    .with_scale(Vec3::splat(if level > 0.0 { spring(level, at) } else { 1.0 })),
                 bevy::camera::visibility::VisibilityRange::abrupt(0.0, HINT_RANGE),
             ));
         }

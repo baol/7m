@@ -1074,7 +1074,9 @@ Emanuele by the shore: 24.1 km with ten splits on the way.
   are read from `coast.json`, every point a place on the earth, and put on the scene's
   roads when the scene loads. The start box and the flag are placed from the list of
   challenges, `list.json`, so nothing of the run is in the scene itself, and the parked
-  cars keep clear of every start in the list. The game brings its own copy; a copy in `challenges/`, beside
+  cars keep clear of every start in the list. A challenge added to your copy of the list
+  stands its box and flag where you put it; the coast run's own box stays where its file
+  has it. The game brings its own copy; a copy in `challenges/`, beside
   the folder of your saved setups (see [Where your files live](#where-your-files-live)), is
   read instead, so a split or the finish moved there shows at the next start. A file the
   game cannot use (a field missing, a line off its street) is named in the log with the

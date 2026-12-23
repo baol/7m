@@ -155,17 +155,21 @@ fn entry(
 }
 
 /// The list the game draws from: the user's copy if there is one, else the game's own
-/// (`challenge_file::load`), read once. A list that does not read is reported once, naming
-/// the file, the line and the field, and no challenge stands anywhere.
+/// (`challenge_file::load`), read once. A user's copy that does not read is reported once,
+/// naming the file, the line and the field, and the game's own is used.
 pub fn list() -> &'static [Entry] {
     static LIST: OnceLock<Vec<Entry>> = OnceLock::new();
     LIST.get_or_init(|| {
+        let own = || {
+            let text = crate::challenge_file::built_in("list").unwrap_or_default();
+            read("list.json (built in)", text).unwrap_or_default()
+        };
         let Some((file, text)) = crate::challenge_file::load("list") else {
-            return Vec::new();
+            return own();
         };
         read(&file, &text).unwrap_or_else(|e| {
-            bevy::log::warn!("no challenges: {e}");
-            Vec::new()
+            bevy::log::warn!("{e}; the game's own list is used");
+            own()
         })
     })
 }
@@ -228,6 +232,32 @@ mod tests {
             let e = read("list.json", &LIST.replacen(from, to, 1)).unwrap_err();
             assert_eq!(e.field, field, "{e}");
             assert!(e.line > 1, "{e}");
+        }
+    }
+
+    /// The lot's entries are the lot's courses as code builds them: the start box's middle
+    /// and the way out of it, the flag the lot stands (`world::flag_choices`' first), and
+    /// the loop's length.
+    #[test]
+    fn the_lot_entries_are_the_lot_s_courses() {
+        let l = read("list.json", LIST).unwrap();
+        for ((place, ch), course) in crate::challenges::Place::lot().zip(crate::courses::courses(0)) {
+            let e = l.iter().find(|e| e.id == place.key()).expect("each lot challenge listed");
+            assert!(!e.on_earth(), "{} on the lot", e.id);
+            let sb = course.start_box;
+            let mid = [0.5 * (sb[0] + sb[1]), 0.5 * (sb[2] + sb[3])];
+            let (side, turn) = (ch.board)(sb);
+            let (p, fly) = crate::world::flag_choices(mid, [side, sb[3]], turn)[0];
+            let m = e.marks(None).expect("lot marks");
+            let near = |a: [f64; 2], b: [f64; 2]| (a[0] - b[0]).hypot(a[1] - b[1]) < 1e-3;
+            assert!(near(m.box_at, mid), "{}: box {:?} against {mid:?}", e.id, m.box_at);
+            assert!((m.box_yaw - course.home.1).abs() < 1e-5, "{}: way out", e.id);
+            assert!(near(m.flag_at, p) && (m.flag_yaw - fly as f64).abs() < 1e-5, "{}: flag", e.id);
+            let len = course.ways[0].1;
+            match e.length_m {
+                Some(x) => assert!((x / len - 1.0).abs() < 0.02, "{}: {x} m against {len:.0} m", e.id),
+                None => assert!(len <= 0.0, "{}: a length for a course with a way", e.id),
+            }
         }
     }
 
