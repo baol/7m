@@ -7,6 +7,7 @@
 
 use super::device_file::DeviceFile;
 use super::settings::Settings;
+use super::shaping::wheel::WheelFeel;
 use super::shaping::{ControllerSettings, KeySettings};
 use crate::data_file::{digits, sig, FileError};
 use crate::paths;
@@ -89,7 +90,7 @@ pub struct Kind<S: 'static> {
 }
 
 /// Every kind, in the order the control channel lists them.
-pub static GROUPS: &[&dyn FigureGroup] = &[&KEYBOARD, &CONTROLLER];
+pub static GROUPS: &[&dyn FigureGroup] = &[&KEYBOARD, &CONTROLLER, &WHEEL];
 
 pub static KEYBOARD: Kind<KeySettings> = Kind {
     word: "keyboard",
@@ -138,6 +139,22 @@ pub static CONTROLLER: Kind<ControllerSettings> = Kind {
     of: |s| &s.controller,
     of_mut: |s| &mut s.controller,
     file: paths::controller_file,
+};
+
+pub static WHEEL: Kind<WheelFeel> = Kind {
+    word: "wheel",
+    key: "wheel_feel",
+    title: "Wheel feel",
+    shown: Shown::ControllerTab,
+    parts: &[("handbrake", "Handbrake")],
+    table: WHEEL_TABLE,
+    order: &[],
+    game_file: "assets/wheels/wheel.json",
+    text: include_str!("../../../../assets/wheels/wheel.json"),
+    game: WheelFeel::built_in,
+    of: |s| &s.wheel,
+    of_mut: |s| &mut s.wheel,
+    file: paths::wheel_file,
 };
 
 /// The keyboard's figures.
@@ -287,6 +304,16 @@ const CONTROLLER_TABLE: &[Figure<ControllerSettings>] = figures! { ControllerSet
     "brake.release_speed" = triggers.brake.fall, "Brake release speed", "pedal travels per second",
         1.0, 100.0,
         "how fast the brake comes up when its trigger is let go";
+    "handbrake.pull_speed" = handbrake.rise, "Handbrake pull speed", "lever travels per second",
+        0.5, 20.0,
+        "how fast the handbrake comes on";
+    "handbrake.release_speed" = handbrake.fall, "Handbrake release speed",
+        "lever travels per second", 0.5, 20.0,
+        "how fast the handbrake lets go";
+};
+
+/// The wheel's figures.
+const WHEEL_TABLE: &[Figure<WheelFeel>] = figures! { WheelFeel:
     "handbrake.pull_speed" = handbrake.rise, "Handbrake pull speed", "lever travels per second",
         0.5, 20.0,
         "how fast the handbrake comes on";

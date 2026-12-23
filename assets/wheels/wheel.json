@@ -1,12 +1,12 @@
 {
-  "format": 1,
+  "format": 2,
   "revision": 1,
   "kind": "wheel",
   "name": "Wheel",
   "settings": {
     "handbrake": {
-      "rise": 10,
-      "fall": 10
+      "pull_speed": 10,
+      "release_speed": 10
     }
   }
 }

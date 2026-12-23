@@ -4,40 +4,31 @@
 
 use super::rate::RiseFall;
 use super::RawInput;
-use crate::controls::device_file::DeviceFile;
+use crate::controls::figures;
 use crate::data_file::FileError;
 use std::sync::OnceLock;
-
-/// The game's own file, built in.
-const BUILT_IN: &str = include_str!("../../../../../assets/wheels/wheel.json");
 
 /// How a wheel moves the controls, where it is not the hands that do. (What the player sets
 /// for theirs in the Controller tab is `crate::wheel::WheelSettings`.) The game's own figures
 /// are assumed: carried unchanged from the shaping before this module, no measured basis is
 /// recorded for them.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct WheelFeel {
     /// The handbrake, while a wheel's pedals are in use (`Hands::step`).
     pub handbrake: RiseFall,
 }
 
 impl WheelFeel {
-    /// The settings of a wheel's file, `file` its name for the errors; whole, as every
-    /// device's (`DeviceFile`).
+    /// The settings of a wheel's file, `file` its name for the errors, by the wheel's
+    /// table (`figures::WHEEL`).
     pub fn from_text(file: &str, text: &str) -> Result<WheelFeel, FileError> {
-        let f = DeviceFile::open(file, text, "wheel")?;
-        Ok(WheelFeel {
-            handbrake: f.rise_fall("handbrake")?,
-        })
+        figures::WHEEL.from_text(file, text)
     }
 
     /// The game's own settings.
     pub fn built_in() -> &'static WheelFeel {
         static WHEEL: OnceLock<WheelFeel> = OnceLock::new();
-        WHEEL.get_or_init(|| {
-            WheelFeel::from_text("assets/wheels/wheel.json", BUILT_IN)
-                .unwrap_or_else(|e| panic!("{e}"))
-        })
+        WHEEL.get_or_init(|| figures::WHEEL.read_game())
     }
 }
 
@@ -79,11 +70,11 @@ mod tests {
             let text = device_file::edited(WHEEL_FIXTURE, edit);
             WheelFeel::from_text("wheel.json", &text).unwrap_err()
         };
-        let e = refused(|v| v["settings"]["handbrake"] = json!({ "fall": 10 }));
+        let e = refused(|v| v["settings"]["handbrake"] = json!({ "release_speed": 10 }));
         assert_eq!(e.field, "settings.handbrake");
-        assert!(e.what.contains("\"rise\" is missing"), "{e}");
-        let e = refused(|v| v["settings"]["handbrake"]["fall"] = json!(-1));
-        assert_eq!(e.field, "settings.handbrake.fall");
+        assert!(e.what.contains("\"pull_speed\" is missing"), "{e}");
+        let e = refused(|v| v["settings"]["handbrake"]["release_speed"] = json!(-1));
+        assert_eq!(e.field, "settings.handbrake.release_speed");
         assert_eq!(refused(|v| v["kind"] = json!("controller")).field, "kind");
     }
 }
