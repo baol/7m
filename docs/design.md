@@ -3437,6 +3437,22 @@ reach of the side roads).
   once: which stone lies at a place (across, along) and how high its top is there. The
   terrain reads it for the height the tyres meet, the picture for the pattern it draws
   (`setts_view.rs`), the sound for the pitch of its rumble.
+  - *Whose setts lie where in a junction* (`patch_lay`, one rule for every town, by
+    the map's types). Where streets' formations hold the point and the first is stone:
+    the stone street that runs through, by kind (route, side road, link, street), then
+    by the wider formation anywhere along it, then by the scene's order; the choice is
+    one for the whole junction. Else a square's setts, where the point is on one. Else,
+    on paving no formation holds: the nearest street's setts carried on, where every
+    street or road within 6 m of the point (`STREET_BLEND`, past a formation's edge or
+    end; streets and roads alike) is stone, the point is off a raised island and
+    outside every outlined area (a square, a pavement, an asphalt area). One asphalt
+    road within 6 m keeps the ground asphalt. An asphalt area (`paint::ASPHALT`) is
+    an outline the baker writes for paved ground that is asphalt between stone
+    streets, a car park on a stone seafront; nothing is drawn for it. The surface's
+    hit stays the street whose formation holds the point (none on carried-on setts);
+    the street whose setts lie there is `sett_lay`'s answer. On scene pack 6 the rule
+    leaves 9 of the 63 junctions of stone streets that had asphalt with some: six
+    with a street the map gives no surface, one beside the main road, two with 1 m².
   - *The laying.* Bays 1.2 m wide across the paving; in a bay every row is the same arc
     (chord 1.2 m, rise 0.25 m), one row 0.10 m further along than the last, so the rows
     of neighbouring bays meet in cusps; along a row the stones are cut at places of
@@ -3483,7 +3499,9 @@ reach of the side roads).
     height at the setts' steepest, and checked over every such cell of the scene on a
     9 by 9 grid); where a section's line crosses the cell, from the section alone
     (`walk_place`), which gives the very place the location does. A cell at the
-    street's edge or end, and a seam between two streets, locates as before. The
+    street's edge or end, and one where the setts laid change over it (two streets'
+    meeting, a square's edge, carried-on setts beside a formation: 1,258 cells on
+    scene pack 6), locates as before. The
     height is then one lookup in the felt tile. A reading on setts in a junction's
     core takes about 50 ns against 15 ns on asphalt (development machine, one core).
     With every obstacle of the village the roadster's physics runs 11,100 steps

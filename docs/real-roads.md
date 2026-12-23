@@ -278,7 +278,11 @@ refuses a v7 file), v8 the lakes and ground above 605 m (see [The Busa](#the-bus
 v9 the drawing rules the scene was baked for (`Scene::drawing`: the baker writes the scene's
 `Spec::drawing`, `DRAWING_TOWN` for every scene since scene pack 6; the game draws a
 scene of `DRAWING_TOWN` with the Cefalù town work's look, `scene::town_look`, and reads a v8 file or older as drawn before it, so scene pack 3
-keeps its look); the game still reads v3 files, and `m7-bake --info` prints the rules.
+keeps its look), v11 an asphalt area (`paint::ASPHALT`: the outline of paved ground that
+stays asphalt between stone streets, an `asphalt: true` square of the spec; only a scene
+that holds one is written as v11, with or without the world records, every other scene
+as v9 or v10 byte for byte as before, and a game that reads only up to v10 refuses a v11
+file); the game still reads v3 files, and `m7-bake --info` prints the rules.
 
 Status for `tusa-cefalu` (Castel di Tusa, 39 streets, 5.5 km): the bake is
 deterministic and leaves the SS113 outside the village unchanged (to the bit). Streets

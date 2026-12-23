@@ -104,6 +104,14 @@
 - A stone street keeps its paving where it meets other streets: the surface of a junction
   is drawn as the tyres feel it, so the old streets of Castel di Tusa and Cefalù show their
   setts from end to end, where they turned to asphalt at each junction.
+- The ground between stone streets is stone too: where two old streets meet, the paving
+  beside and between them carries the nearest street's setts on, drawn and felt, up to
+  6 m from it, as long as no asphalt street or road is that near. 54 junctions of
+  Castel di Tusa, Cefalù and Arco that had grey patches are stone all over. Paved ground
+  that is asphalt between stone streets (a car park on a stone seafront) keeps it where
+  the scene outlines it: a new record in the scene file, which makes such a scene
+  format 11; scenes without one are written as before (9 or 10) and older games read
+  them. Scene bricks show the stone as soon as the game has the rule.
 - Towns appear sooner: the paving of a large junction is worked out once for each piece of
   ground it lies on, not whole for every piece. The old town of Cefalù is one such junction.
 - The scattered trees and bushes of every real-road scene moved a little with scene pack 6,
