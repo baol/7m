@@ -1723,7 +1723,8 @@ times (`road_records.json` for the coast, `best_times.json` for the lot, in the 
 data folder); hover over it for its whole path.
 Mouse and touch: click or tap. Keys and controller: up and down within a side, left and
 right between the sides, Enter or A on a challenge is its Go, Space or Y switches by car
-and by driver, Esc or B closes the pane. The parking lot's challenges keep, for now, one
+and by driver, Esc or B closes the pane. A wheel's buttons do not work the pane yet: use
+the keys, the mouse or a controller. The parking lot's challenges keep, for now, one
 best per car with who drove it and its penalties, without splits or set-up: their "by
 driver" list is each driver's best among those.
 

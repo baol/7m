@@ -228,10 +228,13 @@ pub(crate) fn snapshot_system(
     q_cam: Query<(&ViewId, &Transform, &Projection, &CamState), With<MainCamera>>,
     views: ViewCams,
     window: Query<&Window, With<bevy::window::PrimaryWindow>>,
-    (offscreen, streamer, sky_clock): (
+    (offscreen, streamer, sky_clock, quit): (
         Option<Res<crate::camera::OffscreenTarget>>,
         Option<Res<crate::stream::Streamer>>,
         Option<Res<crate::sky_clock::SkyClock>>,
+        // (No notes under "Quit 7m?": the card is answered first, also in the frame it
+        // opens, before it has the keyboard, `esc`.)
+        Option<Res<crate::esc::QuitCard>>,
     ),
     clipboard: Option<ResMut<bevy::clipboard::Clipboard>>,
     mut notes: ResMut<crate::notes::NoteMode>,
@@ -243,6 +246,7 @@ pub(crate) fn snapshot_system(
     // keyboard. While replaying, a replay key bound to it works the replay only.)
     let pressed = !capture.keyboard
         && notes.idle()
+        && !quit.is_some_and(|q| q.open)
         && (keys.just_pressed(KeyCode::F12)
             || wheel
                 .keys
