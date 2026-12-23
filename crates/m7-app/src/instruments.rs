@@ -40,6 +40,15 @@ impl Plugin for InstrumentsPlugin {
 const R: f32 = (DIAL - 6.0) * 0.5;
 /// The hint's width over the clock [px].
 const HINT_W: f32 = 280.0;
+/// The hint's gap above the clock's face, its text and the padding above and below [px].
+const HINT_GAP: f32 = 16.0;
+const HINT_TEXT: f32 = 12.0;
+const HINT_PAD: f32 = 4.0;
+/// How far above the clock's face a one-line hint ends [px] (a text line is 1.2 of its
+/// size: Bevy's default, assumed as in `hud`).
+pub(crate) fn hint_rise() -> f32 {
+    HINT_GAP + HINT_TEXT * 1.2 + 2.0 * HINT_PAD
+}
 /// The rim's colour under the pointer.
 const RIM_LIT: Color = Color::srgb(1.0, 0.72, 0.35);
 /// The inclinometer ball's radius [px].
@@ -194,7 +203,7 @@ fn spawn_clock(p: &mut ChildSpawnerCommands, view: ViewId) {
                 bottom: percent(100),
                 left: px(R - HINT_W * 0.5),
                 width: px(HINT_W),
-                margin: UiRect::bottom(px(16)),
+                margin: UiRect::bottom(px(HINT_GAP)),
                 justify_content: JustifyContent::Center,
                 display: Display::None,
                 ..default()
@@ -205,14 +214,14 @@ fn spawn_clock(p: &mut ChildSpawnerCommands, view: ViewId) {
         .with_children(|h| {
             h.spawn((
                 Node {
-                    padding: UiRect::axes(px(8), px(4)),
+                    padding: UiRect::axes(px(8), px(HINT_PAD)),
                     border_radius: BorderRadius::all(px(6)),
                     ..default()
                 },
                 BackgroundColor(crate::hud::PANEL),
             ))
             .with_children(|b| {
-                b.spawn((text("", 12.0, WHITE), TextLayout::justify(Justify::Center)));
+                b.spawn((text("", HINT_TEXT, WHITE), TextLayout::justify(Justify::Center)));
             });
         });
         // The minute track: 60 marks, the hours longer.

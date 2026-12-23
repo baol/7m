@@ -1,7 +1,8 @@
 //! A developer option: a "Try this" card over the game at a normal start, with a few short
 //! lines from whoever opened the game (what to look at, which keys). `--try-card FILE`
 //! reads them from a text file (first line the subtitle, then the lines); `--try "line;
-//! line"` gives them on the command line. The card is the QR card's frame
+//! line"` gives them on the command line. The card sits in the bottom right corner, above
+//! the clock and inclinometer (`Place`), clear of the road. It is the QR card's frame
 //! (`qr::card_frame`) and goes the same way: a click on it. Enter and Esc also end it
 //! (Esc does not quit the game while the card shows). It is never drawn in `--screenshot`,
 //! `--shots` or `--bench` runs unless `--try-card-shot` asks, and `--selftest` never opens
@@ -60,12 +61,20 @@ pub fn card_ui(
     mut contexts: EguiContexts,
     mut card: ResMut<TryCard>,
     capture: Res<crate::UiCapture>,
+    // (Absent where only this card is built.)
+    rewind: Option<Res<crate::telemetry::Rewind>>,
+    touch: Option<Res<crate::touch_view::TouchMode>>,
 ) -> Result {
     if !card.shown {
         return Ok(());
     }
     let ctx = contexts.ctx_mut()?.clone();
-    let (_, clicked) = show(&ctx, &card);
+    let place = Place::on(
+        ctx.content_rect().size(),
+        rewind.map_or(0.0, |r| r.panel_h),
+        touch.is_some_and(|t| t.enabled),
+    );
+    let (_, clicked) = show(&ctx, &card, &place);
     // (Not while a text field or the Keyboard tab has the keyboard: those keys are theirs.
     // Touches on the card also reach the touch controls under it: not handled.)
     let key = !capture.keyboard
@@ -76,15 +85,68 @@ pub fn card_ui(
     Ok(())
 }
 
-/// One pass of the card; where it is and whether it was clicked.
-pub fn show(ctx: &egui::Context, card: &TryCard) -> (egui::Rect, bool) {
-    crate::qr::card_frame(ctx, "try_this", egui::Align2::CENTER_TOP, [0.0, 84.0], |ui| {
-        ui.set_width(420.0);
-        ui.spacing_mut().item_spacing.y = 6.0;
+/// The card's width, frame included [px]: about 36 characters of its lines to a row. A
+/// choice: narrower than the clock and inclinometer panel it sits above.
+const WIDTH: f32 = 300.0;
+/// Its gap to the HUD part it sits beside [px].
+const GAP: f32 = 8.0;
+
+/// Where the card sits and how wide it is: the one place its position and size come from.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Place {
+    /// The screen's corner or edge it is anchored to, and its offset from there [px].
+    pub anchor: egui::Align2,
+    pub offset: [f32; 2],
+    /// Its width, frame included [px]; its text wraps inside. Its height is its text's.
+    pub width: f32,
+}
+
+impl Place {
+    /// On a `screen` [px] whose telemetry panel is `panel_h` high (0 when closed; the
+    /// HUD is laid out above it): in the bottom right corner, its right edge on the
+    /// clock and inclinometer panel's (`hud::MARGIN`) and its bottom edge just above
+    /// that panel and the clock's hint (`hud::instruments_clear`), growing upwards
+    /// towards the minimap. Clear of the road ahead, of the tuning page's card (top
+    /// left), the dials (bottom left), the pedals (bottom centre), the top bar, the
+    /// toasts and the timed run's readout (top centre). On the touch layer, whose pedal
+    /// column has that corner and which hides the clock, it stays where it was: top
+    /// centre, under the HUD's first rows.
+    ///
+    /// Its height is not limited. A subtitle and eight lines of one row each (about 36
+    /// characters) make it 234 px high, which fits between the clock and the minimap
+    /// from a window about 840 px high (900: 65 px to spare under the top right column
+    /// at its tallest). Lines that wrap, or a lower window, take it up over the minimap
+    /// and the fps block: keep the lines short.
+    pub fn on(screen: egui::Vec2, panel_h: f32, touch: bool) -> Place {
+        let width = WIDTH.min(screen.x - 2.0 * crate::hud::MARGIN);
+        if touch {
+            return Place {
+                anchor: egui::Align2::CENTER_TOP,
+                offset: [0.0, crate::qr::CARD_TOP],
+                width,
+            };
+        }
+        Place {
+            anchor: egui::Align2::RIGHT_BOTTOM,
+            offset: [
+                -crate::hud::MARGIN,
+                -(panel_h + crate::hud::instruments_clear() + GAP),
+            ],
+            width,
+        }
+    }
+}
+
+/// One pass of the card at `place`; where it is and whether it was clicked.
+pub fn show(ctx: &egui::Context, card: &TryCard, place: &Place) -> (egui::Rect, bool) {
+    crate::qr::card_frame(ctx, "try_this", place.anchor, place.offset, |ui| {
+        // (The frame's padding and its 1 px edge on both sides.)
+        ui.set_width(place.width - 2.0 * (f32::from(crate::qr::CARD_PAD) + 1.0));
+        ui.spacing_mut().item_spacing.y = 4.0;
         crate::qr::plain(
             ui,
             egui::RichText::new("TRY THIS")
-                .size(13.0)
+                .size(12.0)
                 .color(egui::Color32::from_rgb(255, 140, 13))
                 .strong(),
         );
@@ -92,7 +154,7 @@ pub fn show(ctx: &egui::Context, card: &TryCard) -> (egui::Rect, bool) {
             crate::qr::plain(
                 ui,
                 egui::RichText::new(&card.subtitle)
-                    .size(17.0)
+                    .size(15.0)
                     .color(egui::Color32::from_rgb(242, 242, 247))
                     .strong(),
             );
@@ -101,14 +163,14 @@ pub fn show(ctx: &egui::Context, card: &TryCard) -> (egui::Rect, bool) {
             crate::qr::plain(
                 ui,
                 egui::RichText::new(format!("•  {l}"))
-                    .size(15.0)
+                    .size(13.0)
                     .color(egui::Color32::from_rgb(220, 222, 232)),
             );
         }
         crate::qr::plain(
             ui,
             egui::RichText::new("Click, Enter or Esc to close.")
-                .size(12.0)
+                .size(11.0)
                 .color(crate::qr::DIM_TEXT),
         );
     })
@@ -152,19 +214,24 @@ mod tests {
         assert!(TryCard::build(None, Some("a"), true).shown);
     }
 
+    fn screen(w: f32, h: f32) -> egui::Rect {
+        egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(w, h))
+    }
+
     /// A click on the card is sensed (Enter and Esc are read in `card_ui`).
     #[test]
     fn click_on_the_card_is_sensed() {
         let ctx = egui::Context::default();
         let card = TryCard::build(Some("S\nline"), None, true);
-        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1600.0, 900.0));
+        let screen = screen(1600.0, 900.0);
+        let place = Place::on(screen.size(), 0.0, false);
         let pass = |events: Vec<egui::Event>| {
             ctx.begin_pass(egui::RawInput {
                 screen_rect: Some(screen),
                 events,
                 ..Default::default()
             });
-            let r = show(&ctx, &card);
+            let r = show(&ctx, &card, &place);
             let _ = ctx.end_pass();
             r
         };
@@ -180,5 +247,84 @@ mod tests {
         };
         pass(vec![egui::Event::PointerMoved(at), button(true)]);
         assert!(pass(vec![button(false)]).1);
+    }
+
+    /// The full card (a subtitle and `MAX_LINES` lines of a short sentence each) and the
+    /// tuning page's card, laid out together on a screen; the telemetry panel `panel_h`
+    /// high.
+    fn laid_out(w: f32, h: f32, panel_h: f32) -> (egui::Rect, egui::Rect) {
+        let ctx = egui::Context::default();
+        let lines: String = (0..MAX_LINES)
+            .map(|i| format!("Press B and watch the brake lights, {i}\n"))
+            .collect();
+        let card = TryCard::build(Some(&format!("Brakes at the yard\n{lines}")), None, true);
+        assert_eq!(card.lines.len(), MAX_LINES);
+        let urls = vec![
+            "http://127.0.0.1:47777/?key=testkey12345".to_string(),
+            "http://192.168.1.20:47777/?key=testkey12345".to_string(),
+        ];
+        let code = crate::qr::Qr::new(&urls[1]).unwrap();
+        let place = Place::on(egui::vec2(w, h), panel_h, false);
+        let mut out = None;
+        // (Two passes: egui sizes a new area in its first.)
+        for _ in 0..2 {
+            ctx.begin_pass(egui::RawInput {
+                screen_rect: Some(screen(w, h)),
+                ..Default::default()
+            });
+            let qr = crate::qr::show_card(&ctx, &code, &urls, true).rect;
+            out = Some((show(&ctx, &card, &place).0, qr));
+            let _ = ctx.end_pass();
+        }
+        out.unwrap()
+    }
+
+    /// The card sits in the bottom right corner, above the clock and inclinometer panel,
+    /// and overlaps nothing else on the screen, in the default window and a narrow one:
+    /// not the tuning page's card (top left), not the bottom panels (dials, pedals, clock
+    /// and its hint), not the top right column (status line, fps block, minimap, MCP
+    /// tag), not the middle of the screen where the road, the toasts and the timed run's
+    /// readout are. (Measured with egui's own fonts, not the game's: the game's card may
+    /// be a few pixels taller or lower.)
+    #[test]
+    fn card_is_in_its_corner_clear_of_the_hud() {
+        use crate::hud;
+        for (w, h) in [(1600.0, 900.0), (900.0, 900.0)] {
+            let (card, qr) = laid_out(w, h, 0.0);
+            let at = format!("{w}x{h}: card {card:?}, tuning page {qr:?}");
+            assert!((card.width() - Place::on(egui::vec2(w, h), 0.0, false).width).abs() < 0.5, "{at}");
+            assert!(card.width() <= WIDTH + 0.5, "{at}");
+            // The corner: its right edge on the clock panel's, its bottom above the
+            // panel and the clock's hint.
+            assert!((card.right() - (w - hud::MARGIN)).abs() < 0.5, "{at}");
+            assert!(card.bottom() <= h - hud::instruments_clear(), "{at}");
+            assert!(card.bottom() <= h - hud::MARGIN - hud::DIAL_PANEL_H, "{at}");
+            // The top right column, at its tallest.
+            assert!(card.top() >= hud::right_column_bottom(h), "{at}");
+            // The tuning page's card.
+            assert!(!card.intersects(qr), "{at}");
+            assert!(card.left() > qr.right(), "{at}");
+            // The middle: right of the pedals' panel (240 px wide, centred), which is
+            // also right of the toasts' and the readout's middle.
+            assert!(card.left() > 0.5 * w + 120.0, "{at}");
+        }
+    }
+
+    /// With the telemetry panel open the HUD is laid out above it, and the card with it.
+    #[test]
+    fn card_rises_with_the_telemetry_panel() {
+        let (shut, _) = laid_out(1600.0, 900.0, 0.0);
+        let (open, _) = laid_out(1600.0, 900.0, 120.0);
+        assert!((shut.bottom() - open.bottom() - 120.0).abs() < 0.5);
+    }
+
+    /// On the touch layer the card keeps its place at the top, centred; in a window
+    /// narrower than the card it is as wide as the window allows.
+    #[test]
+    fn touch_layer_and_narrow_window() {
+        let p = Place::on(egui::vec2(1194.0, 834.0), 0.0, true);
+        assert_eq!((p.anchor, p.offset), (egui::Align2::CENTER_TOP, [0.0, crate::qr::CARD_TOP]));
+        let p = Place::on(egui::vec2(260.0, 600.0), 0.0, false);
+        assert_eq!(p.width, 260.0 - 2.0 * crate::hud::MARGIN);
     }
 }

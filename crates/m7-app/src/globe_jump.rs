@@ -210,7 +210,7 @@ pub fn land(
         let [lat, lon] = s2cell::latlon_of_xyz(w.frame.xyz(p[0], p[1]));
         let to_local = |la: f64, lo: f64| w.frame.local_of(s2cell::xyz_of_latlon(la, lo));
         let yaw = crate::challenge_file::bearing_yaw(&to_local, lat, lon, deg);
-        if let Err(e) = sim.set_start(0, &at_words(p, yaw)) {
+        if let Err(e) = sim.put_in_box(0, p, yaw) {
             let m = format!("{e}: the car is back at the area's start");
             warn!("globe: {m}");
             globe.said = Some(m);
@@ -270,8 +270,11 @@ pub fn land(
 mod tests {
     use super::*;
 
-    /// The baked world of the tests (`M7_WORLD`), if there.
+    /// The baked world of the tests (`M7_WORLD`), if set. Without it the world's source
+    /// would fall back to the bucket of `packaging/world.txt`: a test never reads the
+    /// network.
     fn world() -> Option<std::sync::Arc<crate::world_store::World>> {
+        std::env::var_os("M7_WORLD")?;
         crate::world_store::world(None).ok()
     }
 
@@ -313,7 +316,7 @@ mod tests {
     #[test]
     fn a_jump_lands_on_the_nearest_road() {
         let Some(w) = world() else {
-            eprintln!("no baked world (M7_WORLD): the jump's test is skipped");
+            eprintln!("no baked world: M7_WORLD is not set or not readable (the test never reads the network): the jump's test is skipped");
             return;
         };
         let mut sim = crate::sim::Sim::new();

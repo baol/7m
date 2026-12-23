@@ -782,6 +782,44 @@ torque.
 
 A plain trailing arm is a `SemiTrailing` with its axis square to the car.
 
+### Who is aboard (`occupants`)
+
+Each car's module says which front seats it has (`FRONT_SEATS`; the cup hatchback by
+trim: its race trim has one) and who sits in it by default (`DEFAULT_OCCUPANTS`: the
+driver alone, on the side the car was modelled for), and builds its parameters for any
+occupants (`CarParams::<car>_for`). The default is the car as it was, to the bit.
+
+- An occupant is 75 kg (`OCCUPANT_KG`; basis: the type-approval rating of the driver and
+  of each passenger at the seat's reference point). The cup hatchback's race driver, with
+  suit and helmet, keeps its own 80 kg.
+- The mass is shared over the frame nodes round the seat, as each car's driver always
+  was; the other seat's nodes are the same ones mirrored, which the mirrored frames allow.
+- A driver on the other seat takes the default driver's place in the frame's mass list.
+- A passenger is kept apart (`FrameDef::aboard`): `Car::new` sets the springs' free
+  lengths for the car with its driver alone, at design height, and the passenger then
+  loads them, so the car sits lower and leans to the passenger's side by what its springs
+  and bars give. With a passenger, `CarInfo`'s design loads, preloads and ride frequencies
+  describe the driver-only setting: a corner mass worked out from them is the driver-only
+  mass.
+- With a passenger `Car::new` settles longer with the brakes off (six periods of the slower
+  axle's ride frequency, about 3 to 6 s of simulated time), because the springs have to move by
+  the whole sag.
+- When someone gets in, the car is rebuilt with its mass centre over the same ground point,
+  so the body shifts sideways by as much as the centre moves in it (about 3 cm in the
+  saloon).
+- Simplification: the passenger sits where the driver's shares put the driver, mirrored, and
+  the shares put an occupant's mass centre further outboard than a seat's middle: 0.439 m
+  from the centreline in the city car (0.27 m intended), 0.491 m in the hatchback 4x4
+  (0.35 m intended), 0.533 m in the saloon, 0.519 m in the cup hatchback, 0.40 m in the bus,
+  0.356 m in the roadster. The lean with a passenger goes with this distance: by the two
+  stated intents it is overstated about 1.6 times in the city car and 1.4 times in the
+  hatchback 4x4, likely overstated in the saloon and the cup hatchback, and the bus's and
+  the roadster's distances are those of a seat (no intended figure stated for these four). The
+  passenger's shares are to be set from the seat's own point when the seats get one (the
+  next stage, before a player can choose a passenger).
+- Simplification: the occupant does not move in the seat, and the seat and belt have no
+  compliance.
+
 ## Physics model
 
 ### 1. Frame FEM (`frame`, `fem`)
@@ -2481,7 +2519,16 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   folder), the one driver's name the coast road's records use too (`{"driver": name}`;
   a file this prompt wrote before as `{"name": name}` still loads). What is shown is built by pure modules (`results.rs`, `laps.rs`) and drawn
   in egui (`run_hud.rs`, `name_prompt.rs`) so the text can use dashes and dots the
-  Bevy HUD's ASCII font has not. The places are built
+  Bevy HUD's ASCII font has not.
+  The ghost (`ghost.rs`) is the best run's poses, not its inputs, so it is the same on every
+  machine and after a change of the physics. 30 frames a second (a choice: at 1 g the
+  straight line between two is 1.4 mm off, a t^2 / 8), each the body's place (0.1 mm) and
+  turn, each wheel's centre, axle and rolled angle in the body's frame, and the steering.
+  The rolled angle is kept whole, not as a turn: at 100 km/h a 0.3 m wheel turns half round
+  between two frames, and the shorter way from one to the next would roll it backwards; the
+  wheel's own speed says how many turns it made. The file is the frames' differences in
+  variable-length numbers, deflated: about 1 KB a second. It is not drawn with suspension
+  links. An impact is drawn over one frame (33 ms). The places are built
   once (`Circuit::shared`, `TestYard::shared`, `Area::shared`): a reset in the lot no
   longer builds them to find where the car is (0.15 ms to 0.005 ms a teleport).
 - **Cost.** The Test Yard's pieces are one mesh with the training area's, its flat
@@ -3045,9 +3092,9 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   median is under 60 fps. Chunk spawns are also capped at 100 k triangles a frame
   (`stream::SPAWN_TRIS`, at least one chunk). Its steps were never saved
   (`graphics.json` is written only by the drawer row).
-- **The reference low end.** The owner's target for `low` (2026-12-19): a Windows office
-  computer about ten years old, an Intel processor with its integrated graphics, two
-  cores at about 3.5 GHz. Taken as the weaker of that class (assumed, nothing measured on
+- **The reference low end.** The target for `low` (2026-12-19) is the low-end
+  reference machine: a Windows office computer about ten years old, an Intel processor
+  with its integrated graphics, two cores at about 3.5 GHz. Taken as the weaker of that class (assumed, nothing measured on
   one): a two-core desktop part of 2016-17 with 12 to 24 execution units of integrated
   graphics (roughly 200-400 GFLOPS, a tenth or less of this Mac's), sharing one or two
   channels of DDR4 (about 17-34 GB/s) with the processor, on Direct3D 12 or Vulkan.
@@ -3068,17 +3115,17 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   leave Bevy's task pools little to spread over: the 6 ms main-thread budget below is
   this Mac's figure, and `--bench-stress` (a processor three times slower) is the only
   stand-in for it.
-- **Measured on the owner's low-end machine** (2026-12-19, the owner's runs, release
-  0.3.0's AppImage before the painted sky on `low`; Ubuntu 24.04 headless under `cage`,
-  Intel Core i3-7100: two cores, four threads, 3.9 GHz, 2017; `--bench 30 --quality low
+- **Measured on the low-end reference machine** (an office PC of about 2017 with
+  two cores and integrated graphics; 2026-12-19, release 0.3.0's AppImage
+  before the painted sky on `low`; Linux, headless; `--bench 30 --quality low
   --scene tusa-cefalu` at 1280x685, no MSAA, 307 k triangles, 75-76 draws, no shadow
   draws):
-  - Its integrated Intel HD Graphics 630 (Mesa 24.2.8, ANV): 16.9 fps mean, slowest 1 %
+  - Its integrated graphics: 16.9 fps mean, slowest 1 %
     8.8 fps, frame p50 56 ms, p95 104 ms; main thread 28.8 ms (physics 23.6, HUD 0.75,
     other 4.5). The simulation kept 0.645 of real time: past 50 ms of frame
     (`sim::MAX_CATCH_UP`) the game runs slower instead of catching up. Bound by the
     graphics: the same processor with a discrete card draws a frame in 7-11 ms.
-  - The same processor with an AMD Radeon RX 590 (radv), three runs: 70.8, 109.5 and
+  - The same processor with a discrete card, three runs: 70.8, 109.5 and
     124.3 fps mean, p50 11.4 / 8.0 / 7.1 ms, main thread 13.3 / 8.5 / 7.5 ms. Bound by
     the processor: physics costs about half a core (0.55 ms per 1 ms step, against
     about 0.1 ms on this Mac: a factor of about 5, not the 3 that `--bench-stress`
@@ -3086,7 +3133,7 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
     frame, with no chunk mesh built in them.
   The 6 ms main-thread budget is missed there by the physics alone; the triangle and
   draw counts are not the limit.
-- **What each part costs on the HD 630** (the owner's runs, 2026-12-19, same machine,
+- **What each part costs on integrated graphics** (2026-12-19, same machine,
   a Linux build of the experiment branch `bench-light-switches` 60cafab, `low`, the
   coast road, 20 s, `--bench-off` as listed; mean fps, slowest 1 % fps, frame p50 / p95
   / p99 ms, main thread ms with physics in brackets, real-time factor):
@@ -3115,8 +3162,8 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   off in the experiment build: 95.3 fps, p50 9.5 ms, p95 16.8 ms, 1 % low 27.0 fps. A later idea, not measured: a
   lit look at near the flat cost by baking the painted sun's term into the vertex colours
   of the static geometry (it is fixed under the painted sky), with only the car lit live.
-- **A step up it cannot hold (December 2026).** The owner's Intel HD Graphics 630
-  (i3-7100, Linux build of the new `low`, scene pack 4, coast road, 20 s, headless):
+- **A step up it cannot hold (December 2026).** The low-end reference machine's
+  integrated graphics (Linux build of the new `low`, scene pack 4, coast road, 20 s, headless):
   `low` 95.7 fps mean, 1 % low 29.2 fps, frame p50 9.52 / p95 16.46 / p99 24.23 ms, main
   thread 9.69 ms (physics 5.02), 288,620 triangles, 77 draws, 0.999 of real time;
   `medium` 9.6 fps, p50 96 ms, 1.08 M triangles and 2.06 M in shadows, 110 + 144 draws,
@@ -3137,8 +3184,8 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   1280x720 shaded pixels, 6 ms of main thread. The bench reports a run over the triangle
   target as "over target" and still passes it; only the limit, and the other budgets,
   fail it (exit code 2). Target 400 k and limit 450 k since 2026-12-19, for the parked
-  cars' real bodies on `low` (below), measured on the owner's Intel HD Graphics 630
-  (i3-7100, Linux, the lot at `low`, 20 s): as boxes 302,555 triangles, 135.7 fps, p50
+  cars' real bodies on `low` (below), measured on the low-end reference machine's
+  integrated graphics (Linux, the lot at `low`, 20 s): as boxes 302,555 triangles, 135.7 fps, p50
   7.10 / p95 9.09 / p99 14.09 ms, main thread 6.37 ms; as bodies 379,574 triangles,
   131.7 fps, p50 7.32 / p95 9.35 / p99 13.00 ms, main thread 6.57 ms; 76 draws both. 77 k
   triangles cost about 0.2 ms a frame there, so the triangle count is not what limits
@@ -3147,7 +3194,7 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   cars: 1.9 k under the limit; the target is passed at km 26-27 (by up to 48 k) and km 3-4
   (by up to 13 k). Views inside Cefalù's old town reached about 497 k at `low` in scene pack 4 (bench at
   -10237.58,-2160.62 of that pack), which that drive along the route does not pass: such a view is over the limit, and a
-  `--bench` run there would fail; accepted for now (the HD 630's cost per triangle above
+  `--bench` run there would fail; accepted for now (that machine's cost per triangle above
   puts those 47 k at about 0.1 ms), to be settled with the old town's own work.
   Scene pack 6 (2026-12-22): four stretches of the main roads are over the limit and accepted
   by name, each with its figure (`stream_tests::LOW_OVER`): by Cefalù s 3 468-3 498 (460.3 k),
@@ -3159,8 +3206,8 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   Busa's, 1 001 of them in Arco's centre, which pack 5 has not (941 of 24 126). The worst are
   629.9 k in Cefalù (667.7 k on pack 5) and 580.1 k in Arco's centre.
   Before, the target was 300 k and the limit 380 k (set earlier on 2026-12-19), an
-  assumption: on an Intel
-  i3-7100 (two cores) release 0.3.0's `low` view of 307 k triangles ran at 124 fps with a
+  assumption: on the low-end
+  reference machine (two cores) release 0.3.0's `low` view of 307 k triangles ran at 124 fps with a
   discrete card and 16.9 fps on the processor's integrated graphics, so on such a chip the
   frame is bound by per-pixel work and a few per cent of triangles decide nothing; it is
   revisited when `low` holds 60 fps there. Cefalù's old town draws up to 373.6 k (the town

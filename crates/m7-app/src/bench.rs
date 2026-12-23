@@ -587,8 +587,8 @@ fn frame_end(
 /// 1280x720; draws, pixels and CPU estimates for that machine, not measured on
 /// one).
 /// Triangles (main + shadow, max), the target: 400 k since 2026-12-19 (300 k before, the
-/// original `low` budget), for the parked cars' real bodies on `low`. Basis, the owner's
-/// Intel HD Graphics 630 (i3-7100, Linux, `low` after the painted sky and flat lighting,
+/// original `low` budget), for the parked cars' real bodies on `low`. Basis, the
+/// low-end reference machine (an office PC of about 2017, Linux, `low` after the painted sky and flat lighting,
 /// the lot, 20 s): with the cars as boxes 302,555 triangles, 135.7 fps, p50 7.10 ms; with
 /// their bodies 379,574 triangles, 131.7 fps, p50 7.32 ms, 76 draws both: 77 k triangles
 /// for about 0.2 ms a frame. A run over the target is reported "over target" and still
@@ -599,8 +599,8 @@ pub const BUDGET_TRIS_TARGET: u64 = 400_000;
 /// than the boxed lot). Before, 380 k, an assumption,
 /// not a measurement on the reference machine (a low-end Windows office PC, an Intel
 /// processor about ten years old with integrated graphics, two cores): on 2026-12-19 the
-/// same 307 k-triangle `low` view of release 0.3.0 ran at 124 fps on a two-core Intel
-/// i3-7100 with a discrete card and at 16.9 fps on the same processor's integrated
+/// same 307 k-triangle `low` view of release 0.3.0 ran at 124 fps on a two-core
+/// processor of about 2017 with a discrete card and at 16.9 fps on the same processor's integrated
 /// graphics, so on such a chip the frame is bound by per-pixel work, not the triangle
 /// count, and a few per cent of triangles decide nothing. The worst view with Cefalù's
 /// town (the bake of 2026-12-19) is 373.6 k, in the old town; 380 k leaves about 1.7 %.

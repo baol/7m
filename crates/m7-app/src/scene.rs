@@ -62,6 +62,17 @@ impl SceneId {
             SceneId::World => "World: baked bricks (beta)",
         }
     }
+    /// Its name in a table's column (the drawer's list of challenges): a few words.
+    pub fn short(self) -> &'static str {
+        match self {
+            SceneId::Lot => "parking lot",
+            SceneId::TusaCefalu => "SS113 coast road",
+            SceneId::TusaVillage => "Castel di Tusa",
+            SceneId::CefaluTown => "Cefal\u{f9} town",
+            SceneId::Busa => "Busa",
+            SceneId::World => "world",
+        }
+    }
     /// The baked file of a road scene.
     pub fn file(self) -> Option<String> {
         (self != SceneId::Lot && self != SceneId::World).then(|| format!("{}.m7scene", self.key()))

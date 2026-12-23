@@ -1,7 +1,7 @@
 //! `--results-demo WHICH` (tool runs, for pictures): fills the run state so a screenshot
 //! shows the run HUD in one of its states without driving a run: the yard's finish card
 //! in its four verdicts, a run under way with its pop-ups, the loop with its lap card and
-//! lap list, the visit's summary, and the name prompt. The cards and the session
+//! lap list, the visit's summary, the name prompt, and the quit card ("Quit 7m?"). The cards and the session
 //! are made by the same code a real run goes through (`course_run::take_events`,
 //! `end_visit`), from invented times; nothing is saved (tool runs never persist). The
 //! ages are pinned (`RunHud::pinned`) so every card is shown whole.
@@ -31,10 +31,12 @@ pub enum Demo {
     Summary,
     /// "Who's driving?" open on "ANNA".
     Prompt,
+    /// "Quit 7m?", the card Esc opens with nothing else open (`esc`): nothing of a run.
+    Quit,
 }
 
 /// The values `--results-demo` takes.
-pub const NAMES: [&str; 8] = [
+pub const NAMES: [&str; 9] = [
     "yard",
     "yard-clean",
     "yard-record",
@@ -43,10 +45,11 @@ pub const NAMES: [&str; 8] = [
     "loop",
     "summary",
     "prompt",
+    "quit",
 ];
 
 pub fn parse(s: &str) -> Option<Demo> {
-    const ALL: [Demo; 8] = [
+    const ALL: [Demo; 9] = [
         Demo::Yard,
         Demo::YardClean,
         Demo::YardRecord,
@@ -55,6 +58,7 @@ pub fn parse(s: &str) -> Option<Demo> {
         Demo::Loop,
         Demo::Summary,
         Demo::Prompt,
+        Demo::Quit,
     ];
     NAMES.iter().position(|n| *n == s).map(|i| ALL[i])
 }
@@ -122,7 +126,7 @@ pub fn stage(runs: &mut Runs, demo: Demo, car: &str) -> Staged {
     runs.run = Some((k, Run::armed(&runs.courses[k], anna())));
     match demo {
         // (The prompt opens over the run as it stands in the box: nothing staged.)
-        Demo::Prompt => {}
+        Demo::Prompt | Demo::Quit => {}
         Demo::Yard | Demo::YardClean | Demo::YardRecord | Demo::YardNoTime => {
             seed(car, best(107.3, "Anna", "2026-12-17"));
             seed(other, best(99.0, "Anna", "2026-12-12"));
@@ -246,7 +250,7 @@ pub fn stage(runs: &mut Runs, demo: Demo, car: &str) -> Staged {
             }
         }
     }
-    let held = !matches!(demo, Demo::Prompt | Demo::Summary);
+    let held = !matches!(demo, Demo::Prompt | Demo::Quit | Demo::Summary);
     if !held {
         runs.run = standing;
     }
@@ -266,7 +270,20 @@ pub fn install(app: &mut App, demo: Demo) {
                mut hud: ResMut<RunHud>,
                sim: Res<crate::SimRes>,
                mut prompt: ResMut<crate::name_prompt::NamePrompt>,
+               mut quit: ResMut<crate::esc::QuitCard>,
                mut flags: ResMut<crate::UiFlags>| {
+            if demo == Demo::Quit {
+                // (once: Esc or Stay would close it in a game; a picture run has neither)
+                if staged.is_none() {
+                    staged = Some(Staged {
+                        run: None,
+                        elapsed: 0.0,
+                        events: Vec::new(),
+                    });
+                    quit.open(&mut flags);
+                }
+                return;
+            }
             if runs.courses.is_empty() {
                 return;
             }
@@ -310,6 +327,7 @@ mod tests {
         assert_eq!(parse("yard"), Some(Demo::Yard));
         assert_eq!(parse("loop"), Some(Demo::Loop));
         assert_eq!(parse("prompt"), Some(Demo::Prompt));
+        assert_eq!(parse("quit"), Some(Demo::Quit));
         assert_eq!(parse("nope"), None);
         let all: Vec<Demo> = NAMES.iter().map(|n| parse(n).unwrap()).collect();
         for (i, d) in all.iter().enumerate() {
@@ -413,6 +431,9 @@ mod tests {
         assert!(s.run.is_none(), "the run is the place's own");
         // The prompt: nothing of a run.
         let (r, s) = staged(Demo::Prompt);
+        assert!(s.events.is_empty() && s.run.is_none() && r.session.is_none());
+        // The quit card: nothing of a run either.
+        let (r, s) = staged(Demo::Quit);
         assert!(s.events.is_empty() && s.run.is_none() && r.session.is_none());
     }
 }

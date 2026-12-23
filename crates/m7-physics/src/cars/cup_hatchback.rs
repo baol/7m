@@ -120,6 +120,15 @@
 //! * **Body**: the cage raises the torsional stiffness by half, to about 13500 Nm/deg
 //!   (assumed: published measurements of welded cages in production bodies show 30-100 %).
 //!
+//! # Occupants
+//!
+//! The driver sits on the left by default. The road car's other front seat takes a
+//! passenger (`road_trim_for`), who is not a mass item and not in `remainder`; the race car
+//! has one seat, which goes where the driver sits, and refuses a passenger. Written by hand
+//! for the default occupants, and kept for any others: the design wheel-centre heights and
+//! the static corner loads they come from (`wheel_centre_y`), the tyres' reference loads
+//! and the race car's rear brake valve (`CUP_REAR_VALVE`, set by stops).
+//!
 //! Every coordinate below is in the chassis frame (X forward, Y up, Z right; origin on
 //! the ground, mid-wheelbase, centreline); right-hand points are mirrored.
 
@@ -128,6 +137,7 @@ use crate::driveline::{BrakeParams, DiffKind, DiffMount, DriveLayout, DrivelineP
 use crate::engine::EngineParams;
 use crate::fem::Material;
 use crate::frame::{FrameDef, FrameParams, TubeKind};
+use crate::occupants::{node_on, seat_passenger, NoPassengerSeat, Occupants, Seat, OCCUPANT_KG};
 use crate::params::{Aero, Body, BodyContact, CarParams, CoilOver, Rim, Steering};
 use crate::tyre::TyreParams;
 use nalgebra::Vector3;
@@ -141,6 +151,13 @@ pub const TRACK_REAR: f64 = 1.378;
 pub const KERB_MASS: f64 = 1025.0;
 pub const ROAD_DRIVER: f64 = 75.0;
 pub const RACE_DRIVER: f64 = 80.0;
+/// Who sits in the car by default, in both trims: the driver alone, on the left.
+pub const DEFAULT_OCCUPANTS: Occupants = Occupants::driver_only(Seat::Left);
+/// The driver's frame nodes and shares (summing to 1) on the default seat. An occupant of
+/// the other seat sits on the mirrored nodes. The mass centre these shares give in the road
+/// car: x -0.085, y 0.586, z -0.519 m (+0.519 on the right seat), further outboard than a
+/// seat's middle (see `occupants`).
+const DRIVER_AT: &[(&str, f64)] = &[("SB_l", 0.13), ("TM", 0.24), ("TF", 0.03), ("BM_l", 0.47), ("AM_l", 0.13)];
 /// Published figures for the tests: 0-100 km/h (maker, measured), top speed, turning
 /// circle.
 pub const ROAD_0_100_MAKER: f64 = 10.9;
@@ -163,6 +180,20 @@ pub enum Trim {
     Road,
     /// The race car of our specification, with an 80 kg driver.
     Cup,
+}
+
+/// The front seats of a trim: the race car has one, listed where it is with the default
+/// driver (it goes along to the other side with a driver who sits there).
+pub fn front_seats(trim: Trim) -> &'static [Seat] {
+    match trim {
+        Trim::Road => &[Seat::Left, Seat::Right],
+        Trim::Cup => &[Seat::Left],
+    }
+}
+
+/// Whether a trim has a seat for a passenger.
+pub fn takes_passenger(trim: Trim) -> bool {
+    front_seats(trim).len() > 1
 }
 
 /// Body lowering of the race car against the road car [m] (spec).
@@ -575,10 +606,18 @@ pub struct MassItem {
     pub at: &'static [(&'static str, f64)],
     pub road: bool,
     pub cup: bool,
+    /// Moves with the driver: on the mirrored nodes when the driver takes the other seat
+    /// than the default one.
+    pub with_driver: bool,
 }
 
 const fn item(label: &'static str, kg: f64, at: &'static [(&'static str, f64)], road: bool, cup: bool) -> MassItem {
-    MassItem { label, kg, at, road, cup }
+    MassItem { label, kg, at, road, cup, with_driver: false }
+}
+
+/// The item, moving with the driver from seat to seat.
+const fn with_driver(it: MassItem) -> MassItem {
+    MassItem { with_driver: true, ..it }
 }
 
 /// The sprung masses, item by item (estimates from typical component masses of the class;
@@ -634,16 +673,16 @@ pub const MASS_ITEMS: &[MassItem] = &[
     item("heater, blower and ducts", 7.0, &[("SC", 1.0)], true, false),
     item("airbag steering wheel", 3.0, &[("SC", 1.0)], true, false),
     item("fuel, full 42 l", 31.0, &[("SR", 0.35), ("WU", 0.65)], true, false),
-    item("road driver", ROAD_DRIVER, &[("SB_l", 0.13), ("TM", 0.24), ("TF", 0.03), ("BM_l", 0.47), ("AM_l", 0.13)], true, false),
+    with_driver(item("road driver", ROAD_DRIVER, DRIVER_AT, true, false)),
     // Race car only (added).
     item("tubular 4-2-1 exhaust", 10.0, &[("TM", 0.5), ("RN", 0.5)], false, true),
     item("light battery", 7.0, &[("FT_l", 1.0)], false, true),
     item("roll cage (welded, multi-point)", 48.0, &[("BB", 0.15), ("AP", 0.15), ("BP", 0.20), ("SB", 0.15), ("SR", 0.15), ("WA", 0.10), ("BM", 0.10)], false, true),
-    item("race seat and mounts, harness", 12.0, &[("SB_l", 0.4), ("TM", 0.3), ("BM_l", 0.3)], false, true),
+    with_driver(item("race seat and mounts, harness", 12.0, &[("SB_l", 0.4), ("TM", 0.3), ("BM_l", 0.3)], false, true)),
     item("race steering wheel, quick release", 1.5, &[("SC", 1.0)], false, true),
     item("extinguisher, cut-off, tow eyes, window net", 7.0, &[("TM", 0.5), ("BT", 0.2), ("FB", 0.15), ("RB", 0.15)], false, true),
     item("fuel, 20 l", 15.0, &[("SR", 0.35), ("WU", 0.65)], false, true),
-    item("race driver with suit and helmet", RACE_DRIVER, &[("SB_l", 0.13), ("TM", 0.24), ("TF", 0.03), ("BM_l", 0.47), ("AM_l", 0.13)], false, true),
+    with_driver(item("race driver with suit and helmet", RACE_DRIVER, DRIVER_AT, false, true)),
 ];
 
 /// Body in white (the welded steel shell with its closures' hinges, sealer and paint, not
@@ -693,14 +732,37 @@ pub fn params() -> CarParams {
     params_with(Trim::Cup, TyreSet::Slick, SLICK_PRESSURE, SLICK_PRESSURE)
 }
 
+/// The race car on slicks with the given occupants (an error with a passenger: it has one
+/// seat).
+pub fn params_for(occupants: Occupants) -> Result<CarParams, NoPassengerSeat> {
+    params_with_for(Trim::Cup, TyreSet::Slick, SLICK_PRESSURE, SLICK_PRESSURE, occupants)
+}
+
 /// The road car as sold on its road tyres, with a 75 kg driver (for checks against road
 /// tests).
 pub fn road_trim() -> CarParams {
     params_with(Trim::Road, TyreSet::Road, ROAD_PRESSURE_FRONT, ROAD_PRESSURE_REAR)
 }
 
+/// The road car as sold on its road tyres, with the given occupants.
+pub fn road_trim_for(occupants: Occupants) -> CarParams {
+    params_with_for(Trim::Road, TyreSet::Road, ROAD_PRESSURE_FRONT, ROAD_PRESSURE_REAR, occupants)
+        .expect("the road trim has both front seats")
+}
+
 /// A trim on a tyre set at the given pressures [bar].
 pub fn params_with(trim: Trim, tyres: TyreSet, p_front: f64, p_rear: f64) -> CarParams {
+    build(trim, tyres, p_front, p_rear, body(trim))
+}
+
+/// A trim on a tyre set at the given pressures [bar], with the given occupants (an error
+/// with a passenger in the race trim: it has one seat).
+pub fn params_with_for(trim: Trim, tyres: TyreSet, p_front: f64, p_rear: f64, occupants: Occupants) -> Result<CarParams, NoPassengerSeat> {
+    Ok(build(trim, tyres, p_front, p_rear, body_for(trim, occupants)?))
+}
+
+/// A trim on a tyre set at the given pressures [bar], round its body.
+fn build(trim: Trim, tyres: TyreSet, p_front: f64, p_rear: f64, body: Body) -> CarParams {
     let (tyre_front, tyre_rear) = tyres.tyres_at(p_front, p_rear);
     let v = Vector3::new;
     let cup = trim == Trim::Cup;
@@ -721,7 +783,7 @@ pub fn params_with(trim: Trim, tyres: TyreSet, p_front: f64, p_rear: f64) -> Car
         flex_cap_hz: 150.0,
         modal_damping: 0.03,
         gravity: 9.81,
-        body: body(trim),
+        body,
         frame_params: frame_params(trim),
         wheelbase: WHEELBASE,
         track_front: TRACK_FRONT,
@@ -1202,8 +1264,18 @@ pub fn frame_params(trim: Trim) -> FrameParams {
 }
 
 pub fn body(trim: Trim) -> Body {
+    body_on(frame(trim))
+}
+
+/// The body of a trim with the given occupants (an error with a passenger in the race
+/// trim).
+pub fn body_for(trim: Trim, occupants: Occupants) -> Result<Body, NoPassengerSeat> {
+    Ok(body_on(frame_for(trim, occupants)?))
+}
+
+fn body_on(frame: FrameDef) -> Body {
     Body {
-        frame: frame(trim),
+        frame,
         twist_nodes: ["ST".into(), "SP".into()],
         contact: BodyContact {
             // Underbody: front crossmember, sump (10 mm below the subframe's front
@@ -1245,6 +1317,15 @@ pub fn body(trim: Trim) -> Body {
 /// stiffness) weigh more than the road car's; that extra steel is taken off the shell's
 /// share, so the cage weighs what its own item says.
 pub fn frame(trim: Trim) -> FrameDef {
+    frame_for(trim, DEFAULT_OCCUPANTS).expect("a driver alone has a seat in every trim")
+}
+
+/// The frame of a trim with the given occupants (an error with a passenger in the race
+/// trim).
+pub fn frame_for(trim: Trim, occupants: Occupants) -> Result<FrameDef, NoPassengerSeat> {
+    if occupants.passenger && !takes_passenger(trim) {
+        return Err(NoPassengerSeat);
+    }
     let mut f = structure(trim);
     // The shell's non-structural share: the body in white less the road car's beam steel;
     // the race car's thicker equivalent sections (the cage's stiffness) are taken off it,
@@ -1253,6 +1334,7 @@ pub fn frame(trim: Trim) -> FrameDef {
     let extra = structure_mass(&f, &frame_params(trim)) - road_steel;
     let shell = BODY_IN_WHITE - road_steel - extra;
     let rest = remainder();
+    let other_side = occupants.driver != DEFAULT_OCCUPANTS.driver;
     for it in MASS_ITEMS {
         let on = match trim {
             Trim::Road => it.road,
@@ -1262,10 +1344,11 @@ pub fn frame(trim: Trim) -> FrameDef {
             continue;
         }
         for &(node, share) in it.at {
+            let node = node_on(node, other_side && it.with_driver);
             if node.ends_with("_l") || node.ends_with("_r") {
-                f.mass_at(node, it.kg * share, it.label);
+                f.mass_at(&node, it.kg * share, it.label);
             } else {
-                f.mass_sym(node, it.kg * share, it.label);
+                f.mass_sym(&node, it.kg * share, it.label);
             }
         }
     }
@@ -1277,7 +1360,8 @@ pub fn frame(trim: Trim) -> FrameDef {
         f.mass_sym(node, shell * share, "body shell (non-structural share)");
         f.mass_sym(node, rest * share, "remainder to the published kerb mass");
     }
-    f
+    seat_passenger(&mut f, occupants, DEFAULT_OCCUPANTS.driver, DRIVER_AT.iter().map(|&(n, share)| (n, OCCUPANT_KG * share)));
+    Ok(f)
 }
 
 /// The frame's nodes, members and panels (no masses).

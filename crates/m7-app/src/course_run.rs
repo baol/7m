@@ -20,7 +20,7 @@
 //! start asks "Who's driving?", and the clock of the run so armed starts as the car
 //! crosses the start line (one way, `Course::one_way`). Its records are kept under the
 //! game's one driver's name (`Runs::driver`, `--driver`): the name "Who's driving?"
-//! asks for, also set in the drawer's Records tab (`prompt_name`). Its fair-run
+//! asks for, also set in the records pane (`prompt_name`). Its fair-run
 //! rules (`coast_verdict`): a teleport (the back-to-start key among them), a new car or a
 //! new scene ends the run. For the first three the readout says so and why for
 //! `ENDED_NOTE_S`; a new scene has no coast readout, and the log says why (on the lot a
@@ -38,9 +38,9 @@
 //! slower than `sim::MAX_CATCH_UP` slows the sim, and the driver would get more time than
 //! the clock shows). Pausing, and rewind (which only replays), do not touch the run.
 //!
-//! The drawer's Records tab lists every challenge of the list (`challenge_list`); Go on
-//! one on the car's ground (`ground_here`, `place_of`) puts the car in its start box and
-//! presses its start there (`go`).
+//! The records pane (`records_pane`) lists every challenge of the list (`challenge_list`); Go
+//! on any one (`go`) loads its scene if the car is on another (`ground_here`) and puts the
+//! car in its start box, stopped and facing out, starting nothing.
 
 use crate::courses::{self, Course, Entrant, Event, Obs, Penalty, Phase, Place, Run};
 use crate::laps::{Lap, Session};
@@ -78,6 +78,13 @@ pub const ENDED: &str = "RUN ENDED";
 pub struct CourseRunPlugin {
     /// Load and save the best times and records (game runs; not tool runs).
     pub persist: bool,
+    /// Read them without saving (picture runs, `--screenshot` and `--shots`: the records
+    /// pane in a picture shows what the game would, with the saved driver's name and ghost
+    /// choice too). Nothing is written, not even a
+    /// damaged file's copy (`Records::load`). Other tool runs (`--bench`) and the
+    /// self-test, which never builds this plugin, read nothing: their results do not
+    /// depend on the player's folder.
+    pub read: bool,
     /// `--driver` for this run (None: the saved name): the coast road's records.
     pub driver: Option<String>,
 }
@@ -90,9 +97,21 @@ impl Plugin for CourseRunPlugin {
             runs.bests = courses::Bests::load(&courses::Bests::file());
             runs.records = Records::load(&Records::file());
             runs.driver = road_records::load_driver();
+            runs.ghost = crate::ghost::Choice::saved();
             // (The prompt's last answer, from the game run before: the same name in its
             // prompt form, `prompt_name`.)
             runs.last_name = crate::name_prompt::load_last(&crate::name_prompt::file());
+        } else if self.read {
+            let read = |p: &std::path::Path| crate::store::read_to_string(p).ok();
+            runs.bests = read(&courses::Bests::file())
+                .map(|t| courses::Bests::from_json(&t))
+                .unwrap_or_default();
+            runs.records = read(&Records::file())
+                .map(|t| Records::from_json(&t))
+                .unwrap_or_default();
+            // (both read only: `load_driver` and `Choice::saved` write nothing)
+            runs.driver = road_records::load_driver();
+            runs.ghost = crate::ghost::Choice::saved();
         }
         if let Some(d) = &self.driver {
             runs.driver = road_records::clean_name(d);
@@ -186,6 +205,12 @@ pub struct Runs {
     cones: Vec<(f64, f64)>,
     /// What happened that the run HUD shows, oldest first; `run_hud` empties it.
     pub hud: Vec<HudEvent>,
+    /// A run that just finished and counts: whose, and its `result` (`ghost` takes it).
+    pub finished: Option<(crate::ghost::Key, serde_json::Value)>,
+    /// What a lot run under way started with, and whether the aid was on at any time of it.
+    driven: Option<Class>,
+    /// Which ghost drives along.
+    pub ghost: crate::ghost::Choice,
     /// The visit to the loop under way: its laps, from the first start to the restart
     /// or to leaving.
     pub session: Option<Session>,
@@ -227,14 +252,11 @@ pub struct Runs {
     pub restart_key: Option<String>,
     /// The reset key's name, for the readout's off-the-route hint (as `restart_key`).
     pub reset_key: Option<String>,
-    /// The next-scene key's name, for the Records tab (the key map's, set by `note_keys`).
+    /// The next-scene key's name, for the records pane (the key map's, set by `note_keys`).
     pub next_scene_key: Option<String>,
     /// The route hints' cones of the coast course (`road_course::mouths`): put out when a
     /// run's clock starts, taken in when it stops.
     hint_spots: Vec<[f64; 2]>,
-    /// The drawer's Go (`go`): the place whose start is pressed once the car stands in its
-    /// box, and since when (sim time) it waits for that.
-    go: Option<(Place, f64)>,
 }
 
 /// A place's challenge cones, as `sync_cones` last left them.
@@ -291,6 +313,9 @@ impl Runs {
             out_since: None,
             cones: Vec::new(),
             hud: Vec::new(),
+            finished: None,
+            driven: None,
+            ghost: Default::default(),
             session: None,
             still_since: None,
             last_name: None,
@@ -312,7 +337,6 @@ impl Runs {
             reset_key: keys.first(crate::keymap::Action::Reset),
             next_scene_key: keys.first(crate::keymap::Action::NextScene),
             hint_spots: Vec::new(),
-            go: None,
         }
     }
 
@@ -326,6 +350,63 @@ impl Runs {
     #[cfg(test)]
     pub fn forget_last_on(&mut self) {
         self.last_on = None;
+    }
+
+    /// What a ghost of `sim`'s car in the place of the run is kept under (None: no run).
+    pub fn ghost_key(&self, sim: &crate::sim::Sim) -> Option<crate::ghost::Key> {
+        let class = self.coast.is_some().then(|| class_of(sim));
+        self.key_of(sim.cars[0].kind.key(), class.as_ref())
+    }
+
+    /// As `ghost_key`, of the place's best run by any car (None: no best).
+    pub fn place_best_key(&self) -> Option<crate::ghost::Key> {
+        if self.coast.is_some() {
+            let class = &self.coast_record.as_ref()?.class;
+            return self.key_of(&class.car, Some(class));
+        }
+        let place = self.courses[self.run.as_ref()?.0].place;
+        self.key_of(&self.bests.record(place)?.0, None)
+    }
+
+    /// The key for a car, on the coast road in its record's class.
+    fn key_of(&self, car: &str, class: Option<&road_records::Class>) -> Option<crate::ghost::Key> {
+        let course = &self.courses[self.run.as_ref()?.0];
+        let words = |c: &road_records::Class| format!("{} | aid {} | {}", c.fit, c.aids, c.road);
+        Some(crate::ghost::Key {
+            place: course.place.key().into(),
+            car: car.into(),
+            class: class.map(words).unwrap_or_default(),
+            course: match &self.coast {
+                Some(c) => c.version.clone(),
+                None => course.version(),
+            },
+        })
+    }
+
+    /// A run's result as an entry of the leaderboard (`docs/superpowers/specs`, the
+    /// challenge files; its fitted parts in today's records' words, the day for the time):
+    /// what a ghost's file holds.
+    /// (`splits`: the clock at each split on the way, none for one missed; the finish is the
+    /// total.)
+    fn result(
+        key: &crate::ghost::Key,
+        driver: Option<&str>,
+        class: &road_records::Class,
+        [total, penalties]: [f64; 2],
+        splits: Vec<Option<f64>>,
+    ) -> serde_json::Value {
+        serde_json::json!({
+            "challenge": key.place,
+            "version": key.course,
+            "driver": driver,
+            "class": { "car": class.car, "fit": class.fit, "aid": class.aids, "road": class.road },
+            "total_s": total,
+            "splits_s": splits,
+            "score": null,
+            "penalties_s": penalties,
+            "date": road_records::today(),
+            "game": env!("CARGO_PKG_VERSION"),
+        })
     }
 
     /// The driver's name from the drawer: used from now on for the coast road's records
@@ -347,7 +428,7 @@ impl Runs {
 ///
 /// One name, two rules: the name kept (`Runs::driver`, `driver.json`) follows the
 /// records' rule (one line, up to 24 characters); the prompt shows and gives back at
-/// most 12. A longer name from the Records tab is offered cut, and kept whole when the
+/// most 12. A longer name from the records pane is offered cut, and kept whole when the
 /// prompt is confirmed unchanged (`answer`); a changed answer is the name from then on.
 pub fn prompt_name(driver: &str) -> Option<String> {
     if driver == road_records::DEFAULT_DRIVER {
@@ -662,7 +743,7 @@ pub fn answer(runs: &mut Runs, name: Option<String>) -> bool {
         return false;
     }
     // (One driver's name: the coast road's records go under it too. Confirmed as offered,
-    // a longer name from the Records tab stays whole: `prompt_name`.)
+    // a longer name from the records pane stays whole: `prompt_name`.)
     if name.is_none() || name != prompt_name(&runs.driver) {
         runs.driver = road_records::clean_name(name.as_deref().unwrap_or(""));
     }
@@ -697,7 +778,6 @@ fn build_courses(runs: &mut Runs, sim: &crate::sim::Sim) {
     runs.along = None;
     runs.off_route = None;
     runs.hint_spots.clear();
-    runs.go = None;
     runs.courses.clear();
     runs.shown.clear();
     runs.session = None;
@@ -732,45 +812,77 @@ fn build_courses(runs: &mut Runs, sim: &crate::sim::Sim) {
 /// key (R) pressed on a place among it: `ResetAsk`).
 pub fn step_with(runs: &mut Runs, sim: &mut crate::sim::Sim, restart: bool, frame: Frame) {
     step_runs(runs, sim, restart, frame);
-    go_on(runs);
     sync_hints(runs, sim);
 }
 
-/// How long the drawer's Go waits for the car to stand still in the start box before it
-/// gives up [s of sim time] (a choice: a car put down in its box settles in well under a
-/// second; paused, the wait holds still with the clock).
-pub const GO_WAIT_S: f64 = 3.0;
-
-/// Whether a Go from the drawer waits for its run to be ready to start (`go_on`); read
-/// by `challenge_watch`, which the web build has not.
-#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
-pub fn go_pending(runs: &Runs) -> bool {
-    runs.go.is_some()
-}
-
-/// The drawer's Go: the car put in `place`'s start box facing its way, stopped (as the
-/// restart key puts it there: a fresh run, the cones back, no run ended by the move), and
-/// its start pressed as soon as the run sees the car standing in the box: armed under the
-/// last name (`arm`, as "Who's driving?" with its offer taken), so the run is accepted and
-/// its course comes out as after a start in the box. A run under way is left, as the
-/// restart key leaves it. `Err`: the place has no course on the ground the car is on.
-pub fn go(runs: &mut Runs, sim: &mut crate::sim::Sim, place: Place) -> Result<(), String> {
-    let Some(k) = runs.courses.iter().position(|c| c.place == place) else {
-        return Err(format!("{} is not on this ground", place.label()));
-    };
-    if runs.live.is_some() {
-        info!("timed run: ended, Go to {} from the drawer", place.key());
+/// The drawer's Go: the car put in a challenge's start box, stopped, facing its way out
+/// (`Sim::put_in_box`, as the globe puts it in a box), its ground made the scene first
+/// when it is another (as the next-scene key makes it: nothing changes if that scene
+/// cannot be had). Nothing is started: the start key in the box does that, as everywhere.
+/// A run under way ends (its visit summed up, the route hints taken in); the run where
+/// the car stands is a fresh one, as after any move. The cones are put back, as the
+/// restart key puts them.
+pub fn go(
+    runs: &mut Runs,
+    sim: &mut crate::sim::Sim,
+    e: &crate::challenge_list::Entry,
+) -> Result<(), String> {
+    // (The marks of a road scene are found once it is open: a failure after the switch
+    // says the scene was loaded, and the car stands at its start, as after G.)
+    let mut switched = None;
+    if ground_here(sim).as_deref() != Some(e.ground.as_str()) {
+        let id = crate::scene::SceneId::parse(&e.ground).ok_or_else(|| {
+            format!(
+                "{}: its ground \"{}\" is no scene of this game",
+                e.name, e.ground
+            )
+        })?;
+        crate::input::choose_scene(sim, id)?;
+        switched = Some(id);
     }
+    let m = marks_here(sim, e).ok_or_else(|| match switched {
+        Some(id) => format!(
+            "{}: {} loaded, but the box is not on its ground: the car is at its start",
+            e.name,
+            id.short()
+        ),
+        None => format!("{}: its box is not on this scene's ground", e.name),
+    })?;
+    if runs.live.is_some() {
+        info!("timed run: ended, Go to {} from the drawer", e.id);
+    }
+    end_visit(runs);
+    runs.run = None;
     runs.live = None;
-    // (The restart's way into the box: the car there, a fresh run, nothing seen as a jump.)
-    runs.run = new_run(runs, k);
-    step_runs(runs, sim, true, Frame::default());
-    runs.go = Some((place, runs.now));
+    runs.note = None;
+    runs.split_gap = None;
+    sim.take_in_hint_cones();
+    sim.put_in_box(0, m.box_at, m.box_yaw)?;
+    sim.reset_cones();
     Ok(())
 }
 
+/// A list entry's marks in the metres of the scene open now: the lot's as they are, a road
+/// scene's through its georeference; none elsewhere (the world scene, another ground).
+pub fn marks_here(
+    sim: &crate::sim::Sim,
+    e: &crate::challenge_list::Entry,
+) -> Option<crate::challenge_list::Marks> {
+    if ground_here(sim).as_deref() != Some(e.ground.as_str()) {
+        return None;
+    }
+    match &sim.road {
+        Some(r) => {
+            let g = m7_scene::world::georef(&r.scene);
+            let f = |lat: f64, lon: f64| g.latlon_to_local(lat, lon);
+            e.marks(Some(&f))
+        }
+        None => e.marks(None),
+    }
+}
+
 /// The timed place of a list entry (`challenge_list`: its id is the place's key), if the
-/// game runs it.
+/// game runs it: none for an entry with a box and no course yet.
 pub fn place_of(e: &crate::challenge_list::Entry) -> Option<Place> {
     Place::ALL.into_iter().find(|p| p.key() == e.id)
 }
@@ -782,28 +894,6 @@ pub fn ground_here(sim: &crate::sim::Sim) -> Option<String> {
         return Some("lot".into());
     }
     sim.road.as_ref().map(|r| r.scene.name.clone())
-}
-
-/// The drawer's Go waiting (`go`): the start pressed once the run is `Ready` in the box;
-/// given up after `GO_WAIT_S`, or when the run is another's or under way.
-fn go_on(runs: &mut Runs) {
-    let Some((place, since)) = runs.go else {
-        return;
-    };
-    let now = runs
-        .run
-        .as_ref()
-        .filter(|(k, _)| runs.courses.get(*k).is_some_and(|c| c.place == place))
-        .map(|(_, r)| (r.phase, r.arming.is_some()));
-    match now {
-        Some((Phase::Ready, false)) => {
-            runs.go = None;
-            let name = runs.last_name.clone();
-            arm(runs, name);
-        }
-        Some((Phase::Idle, _)) if runs.now - since <= GO_WAIT_S => {}
-        _ => runs.go = None,
-    }
 }
 
 fn step_runs(runs: &mut Runs, sim: &mut crate::sim::Sim, restart: bool, frame: Frame) {
@@ -1087,6 +1177,30 @@ fn advance(
         }
         return;
     }
+    if let Some(d) = &mut runs.driven {
+        d.aids |= sim.aids.traction;
+    }
+    let finished = events.iter().find_map(|e| match e {
+        Event::Finished { time, penalties, skipped: 0, .. } => Some([time + penalties, *penalties]),
+        _ => None,
+    });
+    if let (Some(times), Some((_, run))) = (finished, &runs.run) {
+        let driver = run.entrant.as_ref().and_then(|e| e.name.as_deref());
+        // (The last step is the finish: the total.)
+        let splits = run.last_splits.split_last().map_or(Vec::new(), |(_, s)| s.to_vec());
+        // (As on the coast road, a car changed on the way is no one car's run.)
+        let now = class_of(sim);
+        let driven = runs.driven.as_ref().filter(|d| {
+            (&d.car, &d.fit, &d.road) == (&now.car, &now.fit, &now.road)
+        });
+        runs.finished = driven.zip(runs.ghost_key(sim)).map(|(class, k)| {
+            let entry = Runs::result(&k, driver, class, times, splits);
+            (k, entry)
+        });
+    }
+    if events.contains(&Event::Started) {
+        runs.driven = Some(class_of(sim));
+    }
     let save = take_events(runs, events, sim.cars[0].kind.key());
     note_still(runs, o.speed, o.t);
     if save && runs.persist {
@@ -1199,6 +1313,16 @@ fn coast_events(
                         )
                     }
                     None => {
+                        let class = road_records::Class {
+                            aids: live.class.aids || live.aids,
+                            ..live.class
+                        };
+                        let splits = live.splits.iter().map(|s| Some(s.t)).collect();
+                        runs.finished = runs.key_of(&class.car, Some(&class)).map(|k| {
+                            let driver = Some(runs.driver.as_str());
+                            let entry = Runs::result(&k, driver, &class, [time, *penalties], splits);
+                            (k, entry)
+                        });
                         let date = road_records::today();
                         save |= runs.records.note_course(&c, &date);
                         let n = runs.records.note_run(road_records::Record {
@@ -1207,10 +1331,7 @@ fn coast_events(
                             version: c.version.clone(),
                             scene: c.scene.clone(),
                             driver: runs.driver.clone(),
-                            class: road_records::Class {
-                                aids: live.class.aids || live.aids,
-                                ..live.class
-                            },
+                            class,
                             time,
                             resets,
                             splits: live.splits,
@@ -1562,7 +1683,7 @@ pub(crate) fn update_runs(
 }
 
 /// The restart's and the next scene's first keys as the Keyboard tab has them, for the
-/// coast road's readout and the Records tab.
+/// coast road's readout and the records pane.
 fn note_keys(mut runs: ResMut<Runs>, wheel: Option<Res<crate::wheel::WheelState>>) {
     let Some(w) = wheel else {
         return;
@@ -1847,8 +1968,8 @@ mod tests {
         Runs::for_tests()
     }
 
-    /// One driver's name: the Records tab's placeholder ("Player") is no name to the
-    /// prompt; a Records-tab name longer than the prompt's 12 characters is offered cut
+    /// One driver's name: the records pane's placeholder ("Player") is no name to the
+    /// prompt; a name set in the records pane longer than the prompt's 12 characters is offered cut
     /// and kept whole when the prompt is confirmed unchanged; a changed answer is the
     /// name from then on; no name is the placeholder again.
     #[test]
@@ -2242,6 +2363,7 @@ mod tests {
             paused: false,
             autodrive: false,
             frozen: false,
+            waiting: false,
         });
         w.run_system_once(update_runs).unwrap();
         w
@@ -2294,41 +2416,97 @@ mod tests {
         assert!(!w.resource::<StartAsk>().0, "taken");
     }
 
-    /// The drawer's Go in the lot: the car in the yard's start box facing out, and the
-    /// yard's run accepted and armed under the last name once the cones are out, as after
-    /// a start pressed in the box; Go to a challenge on other ground is refused.
+    /// The game's list of challenges, as the binary carries it.
+    fn the_list() -> Vec<crate::challenge_list::Entry> {
+        crate::challenge_list::read(
+            "list.json",
+            include_str!("../../../assets/challenges/list.json"),
+        )
+        .unwrap()
+    }
+
+    /// The drawer's Go in the lot: the car in the yard's start box (where the list puts
+    /// it, within the course's own box), stopped, facing out, and nothing started: the run
+    /// there is a fresh one, not accepted, until the start key is pressed in the box.
     #[test]
-    fn go_puts_the_car_in_the_box_and_accepts_the_run() {
+    fn go_puts_the_car_in_the_box_and_starts_nothing() {
         let mut sim = crate::sim::Sim::new();
         let mut r = runs();
         r.last_name = Some("Anna".into());
         step(&mut r, &mut sim, false);
-        let list = crate::challenge_list::read(
-            "list.json",
-            include_str!("../../../assets/challenges/list.json"),
-        )
-        .unwrap();
-        let entry = |id: &str| list.iter().find(|e| e.id == id).unwrap();
-        assert_eq!(ground_here(&sim).as_deref(), Some(entry("yard").ground.as_str()));
-        assert_ne!(ground_here(&sim).as_deref(), Some(entry("coast").ground.as_str()));
-        assert_eq!(place_of(entry("coast")), Some(Place::Coast));
-        assert!(go(&mut r, &mut sim, Place::Coast).is_err(), "no coast road on the lot");
-        assert!(go(&mut r, &mut sim, place_of(entry("yard")).unwrap()).is_ok());
-        let course = r.courses.iter().find(|c| c.place == Place::Yard).unwrap();
-        let (home, _) = course.home;
+        let list = the_list();
+        let yard = list.iter().find(|e| e.id == "yard").unwrap();
+        assert!(go(&mut r, &mut sim, yard).is_ok());
+        let m = yard.marks(None).unwrap();
         let o = observe(&sim);
-        assert!((o.pos[0] - home[0]).hypot(o.pos[1] - home[1]) < 0.5, "{:?} against {home:?}", o.pos);
+        assert!(
+            (o.pos[0] - m.box_at[0]).hypot(o.pos[1] - m.box_at[1]) < 0.05,
+            "{:?} against {:?}",
+            o.pos,
+            m.box_at
+        );
+        let course = r.courses.iter().find(|c| c.place == Place::Yard).unwrap();
         assert!(course.in_start_box(o.pos));
         run_for(&mut r, &mut sim, 1.0 + courses::CONE_FADE_S);
-        assert_eq!(accepted(&r, Place::Yard), 1.0, "the yard's run accepted");
+        assert_eq!(accepted(&r, Place::Yard), 0.0, "nothing accepted by Go");
         let run = &r.run.as_ref().unwrap().1;
-        assert_eq!(run.phase, Phase::Armed);
         assert_eq!(
-            run.entrant.as_ref().and_then(|e| e.name.as_deref()),
-            Some("Anna")
+            run.phase,
+            Phase::Ready,
+            "standing in the box, waiting for the start key"
         );
-        // (Nothing more waits: a run left later is not armed again by itself.)
-        assert!(r.go.is_none());
+        assert!(run.arming.is_none());
+    }
+
+    /// Go across scenes, one rule for every row: from the lot to the coast road's box
+    /// (the scene loaded), back to the yard's box on the lot, and into the box of an entry
+    /// with a box and no course (it lands there as the others do). A ground that is no
+    /// scene of the game is refused and nothing moves.
+    #[test]
+    fn go_takes_the_car_to_any_challenge_s_box() {
+        let mut sim = crate::sim::Sim::new();
+        let mut r = runs();
+        step(&mut r, &mut sim, false);
+        let list = the_list();
+        let entry = |id: &str| list.iter().find(|e| e.id == id).unwrap().clone();
+        let near = |sim: &crate::sim::Sim, e: &crate::challenge_list::Entry| {
+            let m = marks_here(sim, e).expect("the box on this ground");
+            let o = observe(sim);
+            (o.pos[0] - m.box_at[0]).hypot(o.pos[1] - m.box_at[1])
+        };
+        // In the lot, to the yard.
+        go(&mut r, &mut sim, &entry("yard")).unwrap();
+        assert!(sim.in_lot());
+        assert!(near(&sim, &entry("yard")) < 0.05);
+        // A ground the game has not: refused, nothing changes.
+        let before = observe(&sim).pos;
+        let mut lost = entry("coast");
+        lost.ground = "atlantis".into();
+        assert!(go(&mut r, &mut sim, &lost).is_err());
+        assert!(sim.in_lot());
+        assert_eq!(observe(&sim).pos, before);
+        // (the coast's box is on the baked road: `M7_SCENES`)
+        if !crate::scene::SceneId::TusaCefalu.available() {
+            eprintln!("no baked coast road (M7_SCENES): Go's test to the coast is skipped");
+            return;
+        }
+        // To the coast road.
+        go(&mut r, &mut sim, &entry("coast")).unwrap();
+        assert_eq!(sim.scene, crate::scene::SceneId::TusaCefalu);
+        assert!(near(&sim, &entry("coast")) < 0.05);
+        run_for(&mut r, &mut sim, 1.0 + courses::CONE_FADE_S);
+        assert_eq!(accepted(&r, Place::Coast), 0.0, "nothing started");
+        // A box and no course yet: the same Go, to its box.
+        let mut only = entry("coast");
+        only.id = "box-only".into();
+        only.start.at[0] += 0.0005;
+        assert_eq!(place_of(&only), None);
+        go(&mut r, &mut sim, &only).unwrap();
+        assert!(near(&sim, &only) < 0.05);
+        // Back to the lot, to the yard.
+        go(&mut r, &mut sim, &entry("yard")).unwrap();
+        assert!(sim.in_lot());
+        assert!(near(&sim, &entry("yard")) < 0.05);
     }
 
     /// The prompt's answer arms the run through `arm`: the cones fade in after the name

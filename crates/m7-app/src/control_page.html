@@ -51,6 +51,7 @@ canvas{width:100%;display:block;touch-action:pan-y}
 .legend i{display:inline-block;width:10px;height:3px;vertical-align:middle;margin-right:5px}
 .foot{color:var(--dim);font-size:12px;margin-top:12px}
 .tun{border-bottom:1px solid var(--line);padding:12px 0}
+.part{font-size:13px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;opacity:.7;margin:18px 0 0}
 .tun:last-child{border-bottom:0}
 .tun .head{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
 .tun .name{font-weight:600;flex:1 1 11em;cursor:pointer}
@@ -257,16 +258,23 @@ function niceStep(span) {
   const raw = span / 400, p = Math.pow(10, Math.floor(Math.log10(raw)));
   return [1, 2, 5, 10].map(m => m * p).find(s => s >= raw);
 }
-const fmt = (x, step) => { const d = Math.max(0, -Math.floor(Math.log10(step))); return Number(x).toFixed(Math.min(d, 6)); };
+// (The step's decimals, and up to two more for a value that lies off the step: 169.2 on a step of 2.)
+const fmt = (x, step) => {
+  let d = Math.max(0, -Math.floor(Math.log10(step)));
+  for (const most = d + 2; d < most && Math.abs(x - Number(x).toFixed(d)) > 1e-9 * Math.max(1, Math.abs(x)); d++);
+  return Number(x).toFixed(Math.min(d, 6));
+};
 
 function drawGroup() {
   if (!tab.startsWith('g:')) return;
   const open = new Set([...document.querySelectorAll('.tun.open')].map(r => r.dataset.n));
   const g = tab.slice(2);
   const rows = tunables.filter(t => t.group === g);
-  $('tunables').innerHTML = rows.map(t => {
+  $('tunables').innerHTML = rows.map((t, i) => {
     const step = niceStep(t.max - t.min);
-    return `<div class="tun${isChanged(t) ? ' changed' : ''}" data-n="${esc(t.name)}">
+    // (A driver's figures come in parts: each part's name over its first row.)
+    const part = t.part && (i === 0 || rows[i - 1].part !== t.part) ? `<h3 class="part">${esc(t.part)}</h3>` : '';
+    return `${part}<div class="tun${isChanged(t) ? ' changed' : ''}" data-n="${esc(t.name)}">
       <div class="head"><span class="name" title="show the description">${esc(t.label)}</span>
         ${t.rebuild ? '<span class="tag" title="rebuilds the car model: a brief hitch">rebuild</span>' : ''}
         <span class="val"><input type="number" inputmode="decimal" step="${step}" min="${t.min}" max="${t.max}" value="${fmt(t.value, step)}" aria-label="${esc(t.label)}"><span class="unit">${esc(t.unit)}</span></span>

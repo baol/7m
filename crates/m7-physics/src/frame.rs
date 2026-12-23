@@ -71,6 +71,10 @@ pub struct FrameDef {
     pub panels: Vec<[usize; 4]>,
     /// Lumped masses (node, kg, label).
     pub masses: Vec<(usize, f64, String)>,
+    /// Masses put aboard after the springs are set (node, kg, label): a passenger. Part of
+    /// the car's mass, centre and inertia, but not of the load `Car::new` sets the springs
+    /// for, so the car sags and leans under them.
+    pub aboard: Vec<(usize, f64, String)>,
     /// Nodes of the torsional stiffness check (base names of symmetric pairs): the front
     /// pair loaded, the two rear pairs held. None: the roadster's (CT; QT, QB).
     pub torsion_nodes: Option<(String, [String; 2])>,
@@ -140,6 +144,12 @@ impl FrameDef {
         self.masses.push((i, kg, label.to_string()));
     }
 
+    /// Lumped mass put aboard after the springs are set (see `aboard`).
+    pub(crate) fn put_aboard(&mut self, name: &str, kg: f64, label: &str) {
+        let i = self.index(name);
+        self.aboard.push((i, kg, label.to_string()));
+    }
+
     /// The roadster's spaceframe (see [`crate::cars::roadster::frame`]).
     pub fn roadster() -> FrameDef {
         crate::cars::roadster::frame()
@@ -202,7 +212,7 @@ impl FrameModel {
             tubes.push(Tube { a, b, kind, size, wall, round });
         }
         // Panels: X pair of equivalent braces, massless; panel mass lumped at corners.
-        let mut lumped: Vec<(usize, f64)> = def.masses.iter().map(|&(n, kg, _)| (n, kg)).collect();
+        let mut lumped: Vec<(usize, f64)> = def.masses.iter().chain(&def.aboard).map(|&(n, kg, _)| (n, kg)).collect();
         let mut panel_mass = 0.0;
         let pm = p.panel_material;
         let massless = Material { rho: 0.0, ..pm };

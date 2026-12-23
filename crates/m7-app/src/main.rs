@@ -99,6 +99,7 @@ mod alloc_count {
 // (No HID on the web or iOS.)
 #[cfg_attr(any(target_arch = "wasm32", target_os = "ios"), allow(dead_code))]
 mod ffb;
+mod ghost;
 mod globe;
 mod globe_jump;
 mod globe_shot;
@@ -143,6 +144,8 @@ mod results;
 mod results_demo;
 #[cfg(test)]
 mod rail_tests;
+mod esc;
+mod records_pane;
 mod rewind;
 mod road_board;
 mod road_course;
@@ -224,6 +227,30 @@ pub struct UiFlags {
     /// Note mode (`notes`): everything holds still (physics, recorders, input, effects,
     /// sound, force feedback) until the notes are done.
     pub frozen: bool,
+    /// The pause is the live car's wait for its ground after a replay (`telemetry`), not
+    /// the player's: the game runs once the ground is there unless a card holds it.
+    pub waiting: bool,
+}
+
+/// One rule for the pause: it is held by the player (P, a replay), by the live car's wait
+/// for its ground (`waiting`) or by a card ("Who's driving?", the records pane, the quit
+/// card), and it ends only when no holder is left.
+impl UiFlags {
+    /// A card opens: the pause is the card's own when the game ran, or only waited for its
+    /// ground (it would run on under the card); the player's pause stays the player's.
+    pub fn card_takes(&mut self) -> bool {
+        let own = !self.paused || self.waiting;
+        self.paused = true;
+        own
+    }
+
+    /// A card closes with its pause (`own`): the game runs, unless the wait still holds
+    /// it (then it runs once the ground is there).
+    pub fn card_lets_go(&mut self, own: bool) {
+        if own && !self.waiting {
+            self.paused = false;
+        }
+    }
 }
 
 /// Measured frame rate and physics tick rate (smoothed).
@@ -618,6 +645,11 @@ fn run(args: Vec<String>) {
     }
 
     paths::prepare();
+    // The player's own device files, before any car is built (tool runs: the game's; the
+    // self-test, on the frozen ones, has ended the run above).
+    if !tool_run {
+        controls::settings::load_player();
+    }
     // The sky's time: `--time` for this run, else the clock plus the saved time shift (tool
     // runs: the clock, nothing saved).
     let sky_fixed = arg_value(&args, "--time").map(|v| {
@@ -732,21 +764,30 @@ fn run(args: Vec<String>) {
         )
             .chain(),
     )
-    .insert_resource(SimRes(Sim::new()))
+    .insert_resource(SimRes(Sim::with_settings(controls::settings::settings())))
     .insert_resource(sky_clock)
     .insert_resource(cars::CarChoice {
         persist: !tool_run,
     })
-    // The timed runs (circuit, yard, coast road): best times and records saved in game
-    // runs only.
+    // The timed runs (circuit, yard, coast road): best times and records loaded and saved
+    // in game runs, only read in picture runs (`--screenshot`, `--shots`).
     .add_plugins(course_run::CourseRunPlugin {
         persist: !tool_run,
+        read: screenshot.is_some(),
         driver: arg_value(&args, "--driver"),
+    })
+    // The best run of each place and car recorded: kept in game runs only.
+    .add_plugins(ghost::GhostPlugin {
+        persist: !tool_run,
     })
     // "Who's driving?" before a timed run: the last name saved in game runs only.
     .add_plugins(name_prompt::NamePromptPlugin {
         persist: !tool_run,
     })
+    // The records pane: the challenges and their halls of fame, over the game.
+    .add_plugins(records_pane::RecordsPanePlugin)
+    // Esc: what is open on top closes; with nothing open, the quit card.
+    .add_plugins(esc::EscPlugin)
     // The run's readout, pop-ups and cards.
     .add_plugins(run_hud::RunHudPlugin)
     // The arrows at the screen's edge to the challenges' starts.
@@ -765,6 +806,7 @@ fn run(args: Vec<String>) {
         paused: false,
         autodrive,
         frozen: false,
+        waiting: false,
     })
     .add_plugins((
         world::WorldPlugin,
@@ -985,13 +1027,23 @@ fn run(args: Vec<String>) {
     cars::options::clear_changed(&mut app.world_mut().resource_mut::<SimRes>().0.cars[0]);
 
     // `--drawer <tab>`: open the setup drawer on a tab (tyres_front, tyres_rear, ..., setups,
-    // controller, keyboard).
+    // controller, keyboard), or on a group of figures in one (controller_feel, aids).
     if let Some(key) = arg_value(&args, "--drawer") {
         let mut m = app.world_mut().resource_mut::<drawer::DrawerModel>();
         m.open = true;
-        // (a known tab: `cli::check`)
+        // (a known tab: `cli::check`; records: the records pane)
         if let Some(tab) = drawer::Tab::from_key(&key) {
-            m.tab = tab;
+            if tab == drawer::Tab::Records {
+                m.open = false;
+                app.world_mut()
+                    .resource_mut::<records_pane::RecordsPane>()
+                    .asked = true;
+            } else {
+                m.tab = tab;
+            }
+        } else {
+            // (a group of figures in a tab: controller_feel, aids)
+            m.show_group(&key);
         }
     }
 
@@ -1488,7 +1540,9 @@ fn replay_row(line: &str) -> Option<(f64, RawInput, i32)> {
 
 fn replay(path: &str, aids: bool) {
     let text = std::fs::read_to_string(path).expect("cannot read recording");
-    let mut sim = Sim::new();
+    // (On the game's own figures: the player's files are not read here, and a recording does
+    // not say which it was driven on.)
+    let mut sim = Sim::with_settings(controls::settings::Settings::built_in());
     sim.aids.traction = aids;
     // Same world as the recording (older recordings: the lot).
     if let Some(id) = incidents::scene_of(&text).filter(|id| *id != scene::SceneId::Lot) {

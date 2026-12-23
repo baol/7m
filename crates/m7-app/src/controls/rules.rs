@@ -127,6 +127,12 @@ const KINDS: [&str; 3] = ["keyboard", "stick", "wheel"];
 /// A kind's shaping without its tests.
 fn kind(name: &str) -> Source {
     let mut f = read(&format!("controls/shaping/{name}.rs"));
+    without_tests(&mut f);
+    f
+}
+
+/// Cuts a file where its tests begin.
+fn without_tests(f: &mut Source) {
     let tests = f
         .lines
         .windows(2)
@@ -134,7 +140,6 @@ fn kind(name: &str) -> Source {
     if let Some(n) = tests {
         f.lines.truncate(n);
     }
-    f
 }
 
 /// The names a file offers at its top level, to the crate or beyond.
@@ -161,8 +166,8 @@ fn offered(f: &Source) -> Vec<String> {
 
 /// A change to one kind of device leaves the others alone: outside its tests no kind
 /// imports another's file, nor a name of its by way of the parent module, which offers them
-/// all. (Figures two kinds have in common today, as the flick's rates and the keyboard's, are
-/// written in each.)
+/// all. (Figures two kinds have in common today, as the flick's rates and the keyboard's, or
+/// the handbrake's, are written in each one's file.)
 #[test]
 fn a_kind_imports_no_other_kind() {
     for name in KINDS {
@@ -205,13 +210,143 @@ fn a_kind_imports_no_other_kind() {
 }
 
 /// The traction aid is a layer over the throttle (`traction.rs`): the pedals take a limit,
-/// a number, and do not name whose it is.
+/// a number, and do not name whose it is. The keys' pedals are in the keyboard's file.
 #[test]
 fn the_pedals_do_not_name_the_traction_aid() {
-    const AID: [&str; 5] = ["traction", "throttle_cap", "AID_SLIP", "Aids", "rear_slip"];
-    let pedals = [read("controls/shaping/pedals.rs")];
+    const AID: [&str; 6] = [
+        "traction",
+        "throttle_cap",
+        "AidSettings",
+        "TractionSettings",
+        "Aids",
+        "rear_slip",
+    ];
+    let pedals = [read("controls/shaping/pedals.rs"), kind("keyboard")];
+    assert!(
+        pedals[1].lines.iter().any(|l| l.contains("fn key_pedals(")),
+        "the keys' pedals are elsewhere"
+    );
     let found = places(&pedals, |l| words(l).any(|w| AID.contains(&w)));
     assert!(found.is_empty(), "{found:#?}");
+}
+
+/// The traction aid's figures are the player's (`assets/controls/aids.json`), not a device's:
+/// no kind reads them, in its code or in its settings. (The stick asks whether the player's
+/// aids are on, `Aids`, which its own aid follows.)
+#[test]
+fn no_kind_has_the_traction_aids_figures() {
+    const FIGURES: [&str; 4] = [
+        "AidSettings",
+        "TractionSettings",
+        "throttle_cap",
+        "rear_slip",
+    ];
+    let found = places(&KINDS.map(kind), |l| {
+        words(l).any(|w| FIGURES.contains(&w)) || l.contains("traction::")
+    });
+    assert!(found.is_empty(), "{found:#?}");
+}
+
+/// The shaping is given its figures as arguments: outside its tests nothing in it asks which
+/// settings are in use, nor takes the game's own by itself.
+#[test]
+fn the_shaping_is_given_its_figures() {
+    let mut files = sources("controls/shaping");
+    for f in &mut files {
+        without_tests(f);
+    }
+    let found = places(&files, |l| {
+        let asks = ["settings()", "load_player", "built_in()", "fixture()"];
+        !l.contains("fn built_in()") && asks.iter().any(|a| l.contains(a))
+    });
+    assert!(found.is_empty(), "{found:#?}");
+}
+
+/// The self-test and the tests' scripted drivers drive on the frozen figures
+/// (`Settings::fixture`), never on the game's or the player's: what they print and assert does
+/// not move when a figure is tuned. (`Sim::new`, the tests' own, is on the frozen ones too.)
+#[test]
+fn the_scripted_drivers_are_on_the_frozen_figures() {
+    // (`read` fails on a file that is not there.)
+    const DRIVERS: [&str; 10] = [
+        "selftest.rs",
+        "course_tests.rs",
+        "loop_tests.rs",
+        "training.rs",
+        "road_eval.rs",
+        "drift_eval.rs",
+        "road_course_tests.rs",
+        "setts_drive_tests.rs",
+        "model_car.rs",
+        "controls_parity.rs",
+    ];
+    let mut files: Vec<Source> = DRIVERS.map(read).into();
+    let cars = sources("cars").into_iter();
+    let cars: Vec<Source> = cars.filter(|f| f.path.ends_with("/selftest.rs")).collect();
+    assert!(!cars.is_empty(), "no car has a part of the self-test");
+    files.extend(cars);
+    // The controls' own tests: what only defines the game's set apart.
+    files.push(read("controls/scripted.rs"));
+    files.extend(sources("controls/shaping"));
+    let found = places(&files, |l| {
+        const OTHERS: [&str; 5] = [
+            "built_in(",
+            "read_game(",
+            "settings::settings",
+            "settings::{settings",
+            "load_player",
+        ];
+        // (Where a kind's `built_in` is defined: its name, and the line that reads it once.)
+        let defined = l.contains("fn built_in(") || l.contains(".get_or_init(");
+        !defined && OTHERS.iter().any(|o| l.contains(o))
+    });
+    assert!(found.is_empty(), "{found:#?}");
+    let runs = places(&files[..1], |l| {
+        l.contains("Sim::with_settings(Settings::fixture())")
+    });
+    assert_eq!(runs.len(), 1, "the self-test's sim: {runs:#?}");
+    // Everywhere else: the game's set and the player's are asked for by the game's start
+    // alone (`main.rs`) and defined in `settings.rs`, so no other test or tool comes to
+    // drive on them.
+    let all = sources(".");
+    let askers = ["main.rs", "controls/settings.rs", "controls/rules.rs"];
+    let elsewhere = all
+        .iter()
+        .filter(|f| !askers.iter().any(|a| f.path.ends_with(a)));
+    let found = places(elsewhere, |l| {
+        const GAMES: [&str; 4] = [
+            "settings::settings(",
+            "settings::{settings",
+            "Settings::built_in(",
+            "load_player",
+        ];
+        GAMES.iter().any(|g| l.contains(g))
+    });
+    assert!(found.is_empty(), "{found:#?}");
+}
+
+/// A device's file is opened, its header checked and its figures read in one place
+/// (`device_file.rs`), which every kind and the aids go through by their tables (`figures.rs`).
+#[test]
+fn device_files_are_read_one_way() {
+    let mut files = sources("controls");
+    for f in &mut files {
+        without_tests(f);
+    }
+    let by_hand = places(&files, |l| {
+        l.contains("data_file::parse(") || l.contains("Reader {")
+    });
+    assert!(
+        by_hand
+            .iter()
+            .all(|p| p.starts_with("controls/device_file.rs:")),
+        "{by_hand:#?}"
+    );
+    let opened = places(&files, |l| l.contains("DeviceFile::open("));
+    assert!(
+        opened.len() == 1 && opened[0].starts_with("controls/figures.rs:"),
+        "{opened:#?}"
+    );
 }
 
 /// The simulation is told what is asked (`RawInput`, handed to each car's `Controller`) and
