@@ -27,7 +27,7 @@ The game and the car take controls and give back what the car does.
 
 | Concept | Is | Example |
 |---|---|---|
-| function | one thing a player can ask for; one list for every device (`controls/function.rs`), each with its scope: a player's, or shared by all | `shift_up` (a player's), `pause` (shared) |
+| function | one thing a player can ask for; one list for every device (`controls/function.rs`), each with its scope: a player's, shared by all, or a card's | `shift_up` (a player's), `pause` (shared) |
 | device | a connected thing with controls. It exposes what can be set on it: its layouts and its feel figures, and says what it can receive | a gamepad: two sticks, two triggers, its buttons; receives rumble |
 | layout | a named set of bindings on one device, enough for one player to drive. Most devices have one; a keyboard has two | the keyboard's `arrows` and `letters` |
 | binding | one row of a layout: a function and the controls that give it | `shift_up`: B, right bumper, right stick up |
@@ -387,7 +387,7 @@ all four devices at once, now cut by device. Each takes out the code it replaces
 | Stage | Leaves today's code |
 |---|---|
 | 2 | `keymap.rs`'s list of actions, defaults and saved form (347 lines counted), the fixed keys read directly (23), the keyboard's part of the reading in `input.rs` |
-| 3 | the gamepad's table and its reading in `input.rs`, the Controller tab's rows of its own (278), the name test that tells a wheel from a gamepad |
+| 3 | the gamepad's table and its reading in `input.rs`, the Controller tab's rows of its own (278), the gamepad's half of the name test that tells a wheel from a gamepad (a device with no file of its own is a gamepad from here on; the wheel names go with stage 4) |
 | 4 | `wheel.rs`'s list of functions and saved form (202), the built-in guess for one wheel on one system |
 | 5 | the touch layer's own lists of controls, buttons and menu rows |
 

@@ -19,6 +19,8 @@
   own. The figures have new names, and speeds in km/h: for a `controls/controller.json`,
   `controls/aids.json` or `wheels/wheel.json` you wrote for an earlier build the terminal says so
   and the game's figures drive; the first change you make in the drawer keeps a copy of it.
+- The Controller tab lists what a gamepad's sticks, triggers and buttons do, in place of
+  twelve rows that read "unbound"; a wheel keeps its rows to bind.
 - The keyboard's feel can be tuned while driving: the drawer's Keyboard tab has a
   slider for each of its 17 figures, from how fast the wheel turns to how far the throttle key
   presses, saved for the next run and reset one by one or all together; the tuning page and

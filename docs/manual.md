@@ -1396,8 +1396,9 @@ under it. A change acts at once, for every car. A changed figure is yellow with 
 beside it; **R** puts one back, **reset all to the game's** all of them. The [tuning
 page](#tuning-from-a-phone-or-tablet) has them too.
 
-Your figures are saved half a second after the last change, or when you leave the game, all of them, in `keyboard.json` in
-the folder `controls` beside `controls.json` (see [Where your files
+Your figures are saved half a second after the last change, or when you leave the game
+with Esc or by closing its window, all of them, in `keyboard.json` in the folder
+`controls` beside `controls.json` (see [Where your files
 live](#where-your-files-live)). The reset of all moves that file aside, to
 `keyboard.json.before-reset-` and the date. You can edit it too: it is read when the game
 starts. A figure it lacks is taken from the game's and written into it. If a figure is out of
@@ -1610,9 +1611,11 @@ closes the menu. While the help shows, A or B closes it.
 Press F2 (or open the drawer's Controller tab). A gamepad needs no binding: under
 **Bindings** the tab lists what each of its sticks, triggers and buttons does, marked
 "built in", with ON beside the one you press. Those cannot be changed yet, and there is no
-**bind** button for a gamepad. The game tells a wheel from a gamepad by the device's name until it is bound; a wheel it
-takes for a gamepad gets its rows back with **this is a wheel** under the list. A wheel shows its live raw
-axes and buttons and a **bind** button per function: steering, throttle, brake, clutch,
+**bind** button for a gamepad. The game tells a wheel from a gamepad by the device's name
+until it is bound; a wheel it takes for a gamepad gets its rows back with **this is a
+wheel** under the list, and a wheel with nothing bound yet drives as a gamepad while no
+gamepad is connected. Every device shows its live raw axes and buttons; a wheel has a
+**bind** button per function: steering, throttle, brake, clutch,
 shift up, shift down, handbrake, reset, camera, start run, restart run (the timed run) and
 the car's own control (the roof, the 4x4 lever); the last three are unbound until you
 bind them. After **bind**, move the control: for an

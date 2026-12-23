@@ -969,16 +969,16 @@ fn drawer_contents(
     }
     ui.separator();
     // Description of the hovered / selected row, or the latest message.
-    // (A figure's comes while no key slot or binding waits. In the Keyboard tab a message goes
-    // before it; the Controller tab's stay until the next binding, so there it goes before them.)
-    let (waits, stands) = match model.tab {
-        Tab::Keyboard => (model.kb.capture.is_some(), model.kb.message.is_some()),
-        Tab::Controller => (wheel.capture.is_some(), false),
-        _ => (true, true),
+    // (A figure's comes while no key slot waits for its key or for a yes, and no control for
+    // its binding; it goes before the last binding's message, which stays until the next.)
+    let waits = match model.tab {
+        Tab::Keyboard => model.kb.capture.is_some() || model.kb.confirm.is_some(),
+        Tab::Controller => wheel.capture.is_some(),
+        _ => true,
     };
     let desc = if let (false, Some(why)) = (waits, &model.refused) {
         egui::RichText::new(why).color(ERROR)
-    } else if let (false, false, Some((g, i))) = (waits, stands, model.figure) {
+    } else if let (false, Some((g, i))) = (waits, model.figure) {
         let f = g.rows()[i];
         egui::RichText::new(format!("{}: {}", f.path, f.description)).color(DIM)
     } else if model.tab == Tab::Keyboard {
@@ -993,6 +993,10 @@ fn drawer_contents(
         match (&wheel.capture, &wheel.message) {
             (Some(c), _) => egui::RichText::new(format!("{}: {}", c.func.title(), c.func.prompt())).color(YELLOW),
             (None, Some((m, err))) => egui::RichText::new(m).color(if *err { ERROR } else { YELLOW }),
+            (None, None) if pad_shown(wheel) => egui::RichText::new(
+                "A gamepad drives by its built-in map, listed under Bindings; its buttons cannot be changed yet.",
+            )
+            .color(DIM),
             (None, None) => egui::RichText::new(format!(
                 "\"bind\" then move the control: the input that moves most is taken, with its rest and full positions. Saved per device in {}.",
                 wheel.path.display()
@@ -1738,9 +1742,16 @@ fn controller_tab(
     // map the game drives by, and not to be bound one by one (a single binding would make
     // it a bound device, and the rest of the map would be gone). A wheel keeps its rows.
     let plain = name.as_ref().is_some_and(|n| w.shows_the_pad_map(n));
-    // (A wheel under a name the game does not know as one: its rows on request.)
-    let id = ui.id().with("bind as a wheel");
+    // (A wheel under a name the game does not know as one: its rows on request, device by
+    // device.)
+    let id = ui.id().with(("bind as a wheel", &name));
     let mut as_wheel = ui.data(|d| d.get_temp::<bool>(id).unwrap_or(false));
+    if name.as_ref().is_some_and(|n| w.profile(n).is_none()) && !plain {
+        // (Named like a wheel and not bound yet: `wheel::pick_pad` lets it drive by the
+        // gamepad's map while no gamepad is there.)
+        let note = "not bound yet: read as a gamepad while no gamepad is connected";
+        ui.label(small(note.into()).color(DIM));
+    }
     if let (true, Some(d)) = (plain, &dev) {
         pad_map_rows(ui, d);
         let text = small("this is a wheel: bind its controls".into());
@@ -1748,7 +1759,9 @@ fn controller_tab(
             .on_hover_text("With a control bound the device is no gamepad any more: only what you bind works.");
         ui.data_mut(|d| d.insert_temp(id, as_wheel));
     }
-    for f in Func::ALL.into_iter().filter(|_| !plain || as_wheel) {
+    // (While a control waits to be bound its rows stay, for their cancel.)
+    let rows = !plain || as_wheel || capturing.is_some();
+    for f in Func::ALL.into_iter().filter(|_| rows) {
         let b = name
             .as_ref()
             .and_then(|n| w.profile(n))
@@ -2531,8 +2544,12 @@ fn ffb_section(ui: &mut egui::Ui, w: &mut WheelState, ffb: &mut crate::ffb::FfbR
     }
 }
 
-/// A function's title in the Controller tab, padded to the longest title so the rows'
-/// live values and buttons line up (the labels are monospace).
+/// Whether the device shown in the Controller tab is listed by the gamepad's built-in map.
+fn pad_shown(w: &WheelState) -> bool {
+    let shown = w.ui_device.and_then(|e| w.device(e));
+    shown.is_some_and(|d| w.shows_the_pad_map(&d.name))
+}
+
 /// The built-in map of a plain gamepad (`input::PAD_MAP`), a row for each function with its
 /// inputs and whether one of them is on; then the wheel's functions it has no input for.
 fn pad_map_rows(ui: &mut egui::Ui, d: &crate::wheel::Device) {
@@ -2565,6 +2582,8 @@ fn pad_map_rows(ui: &mut egui::Ui, d: &crate::wheel::Device) {
     }
 }
 
+/// A function's title in the Controller tab, padded to the longest title so the rows'
+/// live values and buttons line up (the labels are monospace).
 fn func_title(f: Func) -> String {
     let w = Func::ALL
         .iter()

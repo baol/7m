@@ -24,7 +24,7 @@ impl Plugin for InputPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Seat>()
             .init_resource::<FiguresUnsaved>()
-            .add_systems(Last, save_figures_on_exit)
+            .add_systems(Last, save_figures_on_exit.in_set(bevy::app::OnAppExitSystems))
             .add_systems(
                 Update,
                 (
@@ -40,10 +40,25 @@ impl Plugin for InputPlugin {
     }
 }
 
-/// The kinds whose figures have changed with the change not yet saved, by their word
-/// (`FigureGroup::word`), and when each last did [s of the game's clock].
+/// The figures as last looked at, and the kinds whose figures have changed with the change not
+/// yet saved, by their word (`FigureGroup::word`), with when each last did [s of the game's
+/// clock].
 #[derive(Resource, Default)]
-struct FiguresUnsaved(BTreeMap<&'static str, f64>);
+struct FiguresUnsaved {
+    seen: Option<Settings>,
+    since: BTreeMap<&'static str, f64>,
+}
+
+impl FiguresUnsaved {
+    /// Looks at the figures: the kinds changed since the last look are unsaved from `now`.
+    fn look(&mut self, set: Settings, now: f64) {
+        if let Some(before) = self.seen.replace(set) {
+            for g in GROUPS.iter().filter(|g| g.differs(&before, &set)) {
+                self.since.insert(g.word(), now);
+            }
+        }
+    }
+}
 
 /// How long a kind's figures rest after a change before they are saved [s].
 const SAVE_AFTER: f64 = 0.5;
@@ -55,26 +70,22 @@ fn save_figures_on_change(
     sim: Res<SimRes>,
     choice: Option<Res<crate::cars::CarChoice>>,
     time: Res<Time>,
-    mut seen: Local<Option<Settings>>,
     mut unsaved: ResMut<FiguresUnsaved>,
 ) {
-    let set = *sim.0.cars[0].controller.hands().settings();
     let now = time.elapsed_secs_f64();
-    if let Some(before) = seen.replace(set) {
-        for g in GROUPS.iter().filter(|g| g.differs(&before, &set)) {
-            unsaved.0.insert(g.word(), now);
-        }
-    }
+    unsaved.look(*sim.0.cars[0].controller.hands().settings(), now);
     for g in GROUPS {
-        if unsaved.0.get(g.word()).is_some_and(|t| now - t >= SAVE_AFTER) {
-            unsaved.0.remove(g.word());
+        if unsaved.since.get(g.word()).is_some_and(|t| now - t >= SAVE_AFTER) {
+            unsaved.since.remove(g.word());
             save_figures_now(*g, &sim, choice.as_deref());
         }
     }
 }
 
-/// A change not yet at rest is saved when the game is left, so quitting right after a change
-/// keeps it. (After the frame's other systems: the last of them may ask to leave.)
+/// A change not yet at rest is saved when the game is left by Esc or by closing its window,
+/// so leaving right after a change keeps it: also one made in this very frame, after the
+/// look above. (In the set the engine runs after its own systems that ask to leave; a quit
+/// from the system's menu ends the game with no frame after it, and is not seen here.)
 fn save_figures_on_exit(
     sim: Res<SimRes>,
     choice: Option<Res<crate::cars::CarChoice>>,
@@ -82,7 +93,8 @@ fn save_figures_on_exit(
     mut unsaved: ResMut<FiguresUnsaved>,
 ) {
     if leaving.read().next().is_some() {
-        let left = std::mem::take(&mut unsaved.0);
+        unsaved.look(*sim.0.cars[0].controller.hands().settings(), 0.0);
+        let left = std::mem::take(&mut unsaved.since);
         for g in GROUPS.iter().filter(|g| left.contains_key(g.word())) {
             save_figures_now(*g, &sim, choice.as_deref());
         }
@@ -1255,6 +1267,13 @@ mod tests {
                 w.write_message(bevy::app::AppExit::Success);
                 w.run_system(leave).unwrap();
                 assert_eq!(file.exists(), persist, "{name}");
+                // So is one made in the frame the game is left in, after the frame's look.
+                let _ = std::fs::remove_file(&file);
+                g.set(&mut mine, &[(i, first)]).unwrap();
+                w.resource_mut::<crate::SimRes>().0.set_settings(mine);
+                w.write_message(bevy::app::AppExit::Success);
+                w.run_system(leave).unwrap();
+                assert_eq!(file.exists(), persist, "{name}: changed while leaving");
                 for other in GROUPS.iter().filter(|o| o.word() != g.word()) {
                     assert!(!other.file(config).exists(), "{name}: {}", other.word());
                 }
