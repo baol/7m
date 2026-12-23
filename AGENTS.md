@@ -114,7 +114,7 @@ cargo build --release --target wasm32-unknown-unknown -p m7-app --bin 7m   # the
   targeted checks; the full list runs once before review", not "each step ends with the
   project's checks".
 - The self-test and the tests' scripted drivers drive on the frozen figures in
-  `assets/controls/fixtures/`, which are never edited: a feel is tuned in the game's own
+  `assets/controls/fixtures/`, whose values never change: a feel is tuned in the game's own
   files (`docs/developing.md`, "The devices' figures").
 - Pictures come from offscreen runs: `7m --screenshot out.png` (with `--car`, `--scene`,
   `--at`, `--camera`, `--frames`, `--eye`, `--autodrive`), `--shots FILE` for many, and

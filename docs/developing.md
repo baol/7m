@@ -722,9 +722,9 @@ start the game again. What drives on what:
 | --- | --- |
 | a normal run | the game's files, each replaced by the player's copy if there is one (`controls::settings::load_player`, called from `main.rs`) |
 | `--replay`, `--screenshot`, `--shots`, `--bench` | the game's files |
-| `--selftest`, the tests and their scripted drivers, the parity record below | the frozen files in `assets/controls/fixtures/` (`Settings::fixture`) |
+| `--selftest`, the tests and their scripted drivers, the parity record below; `--where` and the model exports, which build a car and drive nothing | the frozen files in `assets/controls/fixtures/` (`Settings::fixture`) |
 
-The four files in `assets/controls/fixtures/` are copies of the game's and are never edited,
+The four files in `assets/controls/fixtures/` are copies of the game's whose values never change (a new figure is added to them),
 so the self-test's lines, the tests' drives and the parity record stay the same when a figure
 is tuned. Whoever builds a `Sim` says which set its car is driven on
 (`Sim::with_settings`); `Sim::new`, for the tests alone, takes the frozen one, and the brake

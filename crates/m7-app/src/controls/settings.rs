@@ -4,7 +4,8 @@
 //!   file, if it found one at its start, else the game's;
 //! - `--replay` and the runs that take pictures or measure on the game's (`built_in`);
 //! - the self-test and every test's scripted driver on a frozen copy (`fixture`), so what they
-//!   print and assert stays the same when the game's figures are tuned.
+//!   print and assert stays the same when the game's figures are tuned; `--where` and the
+//!   model exports, which build a car and drive nothing, take it too.
 //!
 //! Whoever builds a car says which (`Sim::with_settings`, `SimCar::new`), and the car's
 //! controller keeps it.

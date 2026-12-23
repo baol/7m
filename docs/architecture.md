@@ -190,8 +190,9 @@ Points that hold the design together:
   drive on (`Settings`, `Sim::with_settings`): `SimCar::new` hands them to the car's
   controller, which keeps them, and the shaping functions take theirs as an argument;
   `input::gather_input` reads from the car's controller how far the brake key presses. The
-  touch layer drives on the controller's. The tool runs and `--replay` take the game's files
-  without the player's; the self-test and the tests' scripted drivers take a frozen copy
+  touch layer drives on the controller's. The runs that take pictures or measure and `--replay` take the
+  game's files without the player's; the self-test, the tests' scripted drivers, `--where`
+  and the model exports take a frozen copy
   (`assets/controls/fixtures/`, `Settings::fixture`), so their results do not move when the
   game's figures are tuned.
   `controls/rules.rs` holds these rules by searching the sources.

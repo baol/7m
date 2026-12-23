@@ -302,6 +302,24 @@ fn the_scripted_drivers_are_on_the_frozen_figures() {
         l.contains("Sim::with_settings(Settings::fixture())")
     });
     assert_eq!(runs.len(), 1, "the self-test's sim: {runs:#?}");
+    // Everywhere else: the game's set and the player's are asked for by the game's start
+    // alone (`main.rs`) and defined in `settings.rs`, so no other test or tool comes to
+    // drive on them.
+    let all = sources(".");
+    let askers = ["main.rs", "controls/settings.rs", "controls/rules.rs"];
+    let elsewhere = all
+        .iter()
+        .filter(|f| !askers.iter().any(|a| f.path.ends_with(a)));
+    let found = places(elsewhere, |l| {
+        const GAMES: [&str; 4] = [
+            "settings::settings(",
+            "settings::{settings",
+            "Settings::built_in(",
+            "load_player",
+        ];
+        GAMES.iter().any(|g| l.contains(g))
+    });
+    assert!(found.is_empty(), "{found:#?}");
 }
 
 /// A device's file is opened, its header checked and its figures read in one place
