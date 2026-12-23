@@ -49,6 +49,16 @@
 //! | tyre characteristics | period narrow radial | assumed (no measured data found) |
 //! | suspension geometry | from the cutaway's layout and the sheet's dimensions | estimate |
 //!
+//! # Occupants
+//!
+//! The driver sits on the left by default; the seat on the right takes a passenger
+//! (`params_for`). Written by hand for the default occupants, and kept for any others: the
+//! design wheel-centre heights (in `params_with_tyres_for`), the static corner load
+//! `FRONT_CORNER_LOAD` and the tyres' radial rates set from it (`K_RADIAL_FRONT`,
+//! `K_RADIAL_REAR`; the other cars' tyre rates are scaled from the front one), the rear
+//! leaf's static stress its thickness was chosen by (`LEAF_*`), and the tyres' reference
+//! loads.
+//!
 //! Every coordinate below is in the chassis frame (X forward, Y up, Z right; origin on
 //! the ground, mid-wheelbase, centreline); right-hand points are mirrored.
 
@@ -57,6 +67,7 @@ use crate::driveline::{BrakeParams, DiffKind, DiffMount, DriveLayout, DrivelineP
 use crate::engine::EngineParams;
 use crate::fem::Material;
 use crate::frame::{FrameDef, FrameParams, TubeKind};
+use crate::occupants::{node_on, seat_passenger, Occupants, Seat};
 use crate::params::{Aero, Body, BodyContact, CarParams, CoilOver, Rim, Steering};
 use crate::tyre::TyreParams;
 use nalgebra::Vector3;
@@ -65,6 +76,14 @@ use nalgebra::Vector3;
 pub const WHEELBASE: f64 = 2.170;
 pub const TRACK_FRONT: f64 = 1.254;
 pub const TRACK_REAR: f64 = 1.258;
+/// Who sits in the car by default: the driver alone, on the left.
+pub const DEFAULT_OCCUPANTS: Occupants = Occupants::driver_only(Seat::Left);
+/// The car's front seats.
+pub const FRONT_SEATS: [Seat; 2] = [Seat::Left, Seat::Right];
+/// The driver's frame nodes and masses [kg] on the default seat (75 kg; the intended mass
+/// centre and what the shares give: at the driver in `frame_for`). An occupant of the
+/// other seat sits on the mirrored nodes.
+const DRIVER_AT: [(&str, f64); 5] = [("SB_l", 10.0), ("TM", 18.0), ("TF", 2.0), ("BM_l", 35.0), ("AM_l", 10.0)];
 /// Unloaded tyre radius, 145/80 R13: (13 × 25.4 + 2 × 0.80 × 145) / 2 mm.
 pub const TYRE_RADIUS: f64 = 0.2811;
 
@@ -181,8 +200,18 @@ pub fn params() -> CarParams {
     params_with_tyres(FITTED_TYRES)
 }
 
+/// The hatchback 4x4 with the given occupants, lever out, on its fitted tyres.
+pub fn params_for(occupants: Occupants) -> CarParams {
+    params_with_tyres_for(FITTED_TYRES, occupants)
+}
+
 /// The hatchback 4x4 on the given tyre set.
 pub fn params_with_tyres(tyres: TyreSet) -> CarParams {
+    params_with_tyres_for(tyres, DEFAULT_OCCUPANTS)
+}
+
+/// The hatchback 4x4 on the given tyre set, with the given occupants.
+pub fn params_with_tyres_for(tyres: TyreSet, occupants: Occupants) -> CarParams {
     let (tyre_front, tyre_rear) = tyres.tyres();
     let v = Vector3::new;
     let xf = WHEELBASE / 2.0;
@@ -197,7 +226,7 @@ pub fn params_with_tyres(tyres: TyreSet) -> CarParams {
         flex_cap_hz: 150.0,
         modal_damping: 0.03,
         gravity: 9.81,
-        body: body(),
+        body: body_for(occupants),
         frame_params: frame_params(),
         wheelbase: WHEELBASE,
         track_front: TRACK_FRONT,
@@ -636,8 +665,13 @@ pub fn frame_params() -> FrameParams {
 
 /// Unibody, twist reference nodes and body contact points.
 pub fn body() -> Body {
+    body_for(DEFAULT_OCCUPANTS)
+}
+
+/// The body with the given occupants.
+pub fn body_for(occupants: Occupants) -> Body {
     Body {
-        frame: frame(),
+        frame: frame_for(occupants),
         twist_nodes: ["ST".into(), "DT".into()],
         contact: BodyContact {
             // Underbody: sills, front crossmember and rails, floor, rear rails and the
@@ -676,6 +710,11 @@ pub fn body() -> Body {
 
 /// The unibody as a coarse equivalent beam frame with its lumped masses.
 pub fn frame() -> FrameDef {
+    frame_for(DEFAULT_OCCUPANTS)
+}
+
+/// The unibody's frame with the given occupants.
+pub fn frame_for(occupants: Occupants) -> FrameDef {
     use TubeKind::{Main as M, Secondary as S};
     let mut f = FrameDef::default();
     f.torsion_nodes = Some(("ST".into(), ["DT".into(), "LS".into()]));
@@ -836,12 +875,14 @@ pub fn frame() -> FrameDef {
     f.mass_sym("SR", 4.0, "rear bench");
     f.mass_sym("WU", 4.0, "rear bench");
     f.mass_sym("WA", 4.0, "rear bench");
-    // Driver (75 kg) on the left: mass centre about 0.57 m off the ground (seat H-point
+    // Driver (75 kg) on the left. The intent: mass centre about 0.57 m off the ground (seat H-point
     // about 0.25 m above the floor, the body's mass centre 0.10 m above the H-point with
     // the legs forward; estimate), about 0.35 m left of the centreline, 0.1 m behind
-    // mid-wheelbase.
-    for (n, kg) in [("SB_l", 10.0), ("TM", 18.0), ("TF", 2.0), ("BM_l", 35.0), ("AM_l", 10.0)] {
-        f.mass_at(n, kg, "driver");
+    // mid-wheelbase. The shares put the centre further outboard than this; computed by the
+    // test `driver_centre_from_the_shares`.
+    let other_side = occupants.driver != DEFAULT_OCCUPANTS.driver;
+    for (n, kg) in DRIVER_AT {
+        f.mass_at(&node_on(n, other_side), kg, "driver");
     }
     // Fuel: 35 l (26 kg) in the tank ahead of the rear axle, plus the empty tank.
     f.mass_sym("SR", 9.0, "fuel tank");
@@ -868,5 +909,6 @@ pub fn frame() -> FrameDef {
     for (n, kg) in [("BB", 4.0), ("SB", 4.0), ("SR", 4.0), ("TM", 4.0), ("WU", 4.0), ("BT", 4.0), ("AP", 3.0), ("BP", 3.0), ("CP", 3.0), ("WA", 4.0), ("LE", 4.0), ("RB", 3.0)] {
         f.mass_sym(n, kg, "trim, carpets, sealer, wiring");
     }
+    seat_passenger(&mut f, occupants, DEFAULT_OCCUPANTS.driver, DRIVER_AT.iter().copied());
     f
 }

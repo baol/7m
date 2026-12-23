@@ -9,6 +9,7 @@ pub use crate::axle::{Axle, DeDion, DoubleWishbone, FourLink, LeafAxle, MacPhers
 use crate::driveline::{BrakeParams, DriveLayout, DrivelineParams};
 use crate::engine::EngineParams;
 use crate::frame::{FrameDef, FrameParams};
+use crate::occupants::{NoPassengerSeat, Occupants};
 use crate::tyre::TyreParams;
 use nalgebra::Vector3;
 
@@ -220,10 +221,20 @@ impl CarParams {
         crate::cars::roadster::params()
     }
 
+    /// The roadster with the given occupants.
+    pub fn roadster_for(occupants: Occupants) -> CarParams {
+        crate::cars::roadster::params_for(occupants)
+    }
+
     /// The small 1980s three-door hatchback with part-time four-wheel drive, with a 75 kg
     /// driver.
     pub fn hatchback_4x4() -> CarParams {
         crate::cars::hatchback_4x4::params()
+    }
+
+    /// The hatchback 4x4 with the given occupants.
+    pub fn hatchback_4x4_for(occupants: Occupants) -> CarParams {
+        crate::cars::hatchback_4x4::params_for(occupants)
     }
 
     /// The small rear-engined city car of the 1960s, with a 75 kg driver.
@@ -231,8 +242,19 @@ impl CarParams {
         crate::cars::city_car::params()
     }
 
+    /// The city car with the given occupants.
+    pub fn city_car_for(occupants: Occupants) -> CarParams {
+        crate::cars::city_car::params_for(occupants)
+    }
+
     pub fn cup_hatchback() -> CarParams {
         crate::cars::cup_hatchback::params()
+    }
+
+    /// The cup hatchback in its race trim with the given occupants: it has one seat, so a
+    /// passenger is an error.
+    pub fn cup_hatchback_for(occupants: Occupants) -> Result<CarParams, NoPassengerSeat> {
+        crate::cars::cup_hatchback::params_for(occupants)
     }
 
     /// The mid-size rear-drive family saloon of the mid 1970s, with a 75 kg driver.
@@ -240,9 +262,19 @@ impl CarParams {
         crate::cars::saloon::params()
     }
 
+    /// The saloon with the given occupants.
+    pub fn saloon_for(occupants: Occupants) -> CarParams {
+        crate::cars::saloon::params_for(occupants)
+    }
+
     /// The forward-control rear-engined bus of the 1960s, unladen with its driver.
     pub fn bus() -> CarParams {
         crate::cars::bus::params()
+    }
+
+    /// The bus with the given occupants.
+    pub fn bus_for(occupants: Occupants) -> CarParams {
+        crate::cars::bus::params_for(occupants)
     }
 
     pub fn axle(&self, axle: usize) -> &Axle {

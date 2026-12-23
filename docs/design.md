@@ -782,6 +782,27 @@ torque.
 
 A plain trailing arm is a `SemiTrailing` with its axis square to the car.
 
+### Who is aboard (`occupants`)
+
+Each car's module says which front seats it has (`FRONT_SEATS`; the cup hatchback by
+trim: its race trim has one) and who sits in it by default (`DEFAULT_OCCUPANTS`: the
+driver alone, on the side the car was modelled for), and builds its parameters for any
+occupants (`CarParams::<car>_for`). The default is the car as it was, to the bit.
+
+- An occupant is 75 kg (`OCCUPANT_KG`; basis: the type-approval rating of the driver and
+  of each passenger at the seat's reference point). The cup hatchback's race driver, with
+  suit and helmet, keeps its own 80 kg.
+- The mass is shared over the frame nodes round the seat, as each car's driver always
+  was; the other seat's nodes are the same ones mirrored, which the mirrored frames allow.
+- A driver on the other seat takes the default driver's place in the frame's mass list.
+- A passenger is kept apart (`FrameDef::aboard`): `Car::new` sets the springs' free
+  lengths for the car with its driver alone, at design height, and the passenger then
+  loads them, so the car sits lower and leans to the passenger's side by what its springs
+  and bars give. With a passenger, `CarInfo`'s design loads, preloads and ride frequencies
+  describe the driver-only setting.
+- Simplification: the occupant does not move in the seat, and the seat and belt have no
+  compliance.
+
 ## Physics model
 
 ### 1. Frame FEM (`frame`, `fem`)

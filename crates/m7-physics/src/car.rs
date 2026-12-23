@@ -163,9 +163,10 @@ pub struct CarInfo {
     /// Sprung CG and inertia about it (chassis frame/axes).
     pub sprung_cg: Vector3<f64>,
     pub sprung_inertia: Matrix3<f64>,
-    /// Whole-car CG (design).
+    /// Whole-car CG (design pose, everyone aboard).
     pub cg: Vector3<f64>,
-    /// Corner loads used to set the perches [N] (FL, FR, RL, RR).
+    /// Corner loads used to set the perches [N] (FL, FR, RL, RR): without what is put aboard
+    /// after the springs are set (`FrameDef::aboard`, a passenger).
     pub design_loads: [f64; 4],
     pub frame_tube_mass: f64,
     pub frame_panel_mass: f64,
@@ -179,7 +180,8 @@ pub struct CarInfo {
     /// Coil-over motion ratios dL/ds (FL, FR, RL, RR; on a beam axle for that wheel's
     /// heave, both coordinates together).
     pub motion_ratio: [f64; 4],
-    /// Ride wheel rates [N/m] and ride frequencies [Hz] per axle (front, rear).
+    /// Ride wheel rates [N/m] and ride frequencies [Hz] per axle (front, rear); the
+    /// frequencies under `design_loads`.
     pub wheel_rate: [f64; 2],
     pub ride_freq_hz: [f64; 2],
     /// Static spring forces at design [N] (FL, FR, RL, RR).
@@ -1703,7 +1705,9 @@ pub struct Car {
 
 impl Car {
     /// Build the FEM frame, its modes, the suspension and drivetrain, set the spring
-    /// perches for design ride height, and settle the car at rest on the ground.
+    /// perches for design ride height, and settle the car at rest on the ground. The
+    /// perches are set without what is put aboard afterwards (`FrameDef::aboard`, a
+    /// passenger), which then loads the springs.
     pub fn new(params: CarParams) -> Car {
         assert!(params.drive.driven_axle <= 1, "driven_axle must be 0 (front) or 1 (rear), not {}", params.drive.driven_axle);
         assert!(params.brakes.handbrake_axle <= 1, "handbrake_axle must be 0 (front) or 1 (rear), not {}", params.brakes.handbrake_axle);
@@ -1916,7 +1920,16 @@ impl Car {
             let (a, c) = wheel_at[w];
             asm[a].cg0 + asm[a].wheel[c]
         });
-        let wt = total * g;
+        // The load the springs are set for: the car without what is put aboard afterwards (a
+        // passenger). With nobody aboard it is the car's own mass and centre, untouched.
+        let (set_mass, set_cg) = if frame.def.aboard.is_empty() {
+            (total, cg)
+        } else {
+            let kg: f64 = frame.def.aboard.iter().map(|a| a.1).sum();
+            let moment = frame.def.aboard.iter().map(|a| frame.def.nodes[a.0] * a.1).sum::<Vector3<f64>>();
+            (total - kg, (cg * total - moment) / (total - kg))
+        };
+        let wt = set_mass * g;
         let mm = Matrix4::new(
             1.0, 1.0, 0.0, 0.0, //
             0.0, 0.0, 1.0, 1.0, //
@@ -1925,8 +1938,8 @@ impl Car {
         );
         let xf = 0.5 * (wcs[0].x + wcs[1].x);
         let xr = 0.5 * (wcs[2].x + wcs[3].x);
-        let front_load = wt * (cg.x - xr) / (xf - xr);
-        let rhs = Vector4::new(front_load, wt - front_load, wt * cg.z, params.cross_weight * wt);
+        let front_load = wt * (set_cg.x - xr) / (xf - xr);
+        let rhs = Vector4::new(front_load, wt - front_load, wt * set_cg.z, params.cross_weight * wt);
         let loads = mm.lu().solve(&rhs).expect("corner loads");
         let design_loads = [loads[0], loads[1], loads[2], loads[3]];
 

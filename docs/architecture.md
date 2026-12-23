@@ -205,6 +205,11 @@ Points that hold the design together:
 - **One descriptor per car.** The game asks a car's `CarDef` (`cars/mod.rs`), never which
   car it is; its command-line flags and `--help` come from the descriptor too. `AGENTS.md`
   ("Adding a car") lists the files a new car takes.
+- **Who is aboard is part of the car's parameters.** `m7-physics`'s `occupants` names the
+  front seats and who sits in them; each car's module builds its `CarParams` for any
+  occupants (`CarParams::<car>_for`), the default being the car as it always was. A
+  passenger is a mass kept apart in the frame (`FrameDef::aboard`), added after the springs
+  are set for the driver alone.
 - **Car models leave the game as files.** `7m --export-models` (and `--export-vehicle`,
   `--export-car`) writes them as GLB for Blender. `model_export` takes a parked kind from
   its builder in `vehicles`, and a driven car from the entities `car_view` spawns for it in
