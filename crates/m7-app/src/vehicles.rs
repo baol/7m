@@ -59,6 +59,21 @@ impl VehicleKind {
         }
     }
 
+    /// The car that this kind is when parked: with `--models`, one file serves both
+    /// (`models`). A new car's kind gets its row here. (The van and the bus are one model:
+    /// the driven bus is built from the van's figures and sections.)
+    pub fn car(self) -> Option<crate::cars::CarKind> {
+        use crate::cars::CarKind;
+        match self {
+            VehicleKind::CityCar => Some(CarKind::CityCar),
+            VehicleKind::Van => Some(CarKind::Bus),
+            VehicleKind::Saloon => Some(CarKind::Saloon),
+            VehicleKind::Hatchback4x4 => Some(CarKind::Hatchback4x4),
+            VehicleKind::CupHatchback => Some(CarKind::CupHatchback),
+            VehicleKind::Hatchback | VehicleKind::SportSaloon => None,
+        }
+    }
+
     pub fn parse(s: &str) -> Option<VehicleKind> {
         VehicleKind::ALL.into_iter().find(|k| k.name() == s.trim())
     }
@@ -513,7 +528,7 @@ pub fn build_driven_cup(colour: usize) -> (VehicleMesh, MeshBuilder) {
     (vm, cabin)
 }
 
-fn new_mesh(wheels: bool) -> VehicleMesh {
+pub(crate) fn new_mesh(wheels: bool) -> VehicleMesh {
     VehicleMesh {
         body: MeshBuilder::new(),
         glass: MeshBuilder::new(),
@@ -526,6 +541,22 @@ fn new_mesh(wheels: bool) -> VehicleMesh {
 }
 
 fn assemble(kind: VehicleKind, colour: usize, wheels: bool) -> VehicleMesh {
+    assemble_with(crate::models::in_use(), kind, colour, wheels)
+}
+
+/// The kind from its file when `files` has one (`--models`), else built in code.
+pub(crate) fn assemble_with(
+    files: Option<&crate::models::Registry>,
+    kind: VehicleKind,
+    colour: usize,
+    wheels: bool,
+) -> VehicleMesh {
+    files
+        .and_then(|f| f.vehicle(kind, colour, wheels))
+        .unwrap_or_else(|| assemble_in_code(kind, colour, wheels))
+}
+
+fn assemble_in_code(kind: VehicleKind, colour: usize, wheels: bool) -> VehicleMesh {
     let mut vm = new_mesh(wheels);
     fill(&mut vm, kind, colour);
     vm
@@ -546,6 +577,79 @@ fn fill(vm: &mut VehicleMesh, kind: VehicleKind, colour: usize) {
         VehicleKind::Hatchback4x4 => hatchback_4x4(vm, paint, colour),
         VehicleKind::CupHatchback => cup_hatchback(vm, colour),
     }
+}
+
+/// The most triangles a parked vehicle of the kind may have (the project's own limits, held
+/// by `vehicles_within_budget_and_size`).
+pub(crate) fn budget(kind: VehicleKind) -> usize {
+    match kind {
+        VehicleKind::CityCar => 3000,
+        // (1500 for the body and its bare cabin, and the spoked wheels)
+        VehicleKind::CupHatchback => {
+            1500 + 4 * wheel_part(kind, PALETTE[0].1, 1.0).pos.len() / 3
+        }
+        _ => 1500,
+    }
+}
+
+/// Where a parked vehicle, wheels included, misses the kind's figures: its size (2 cm), the
+/// ground under it (1 cm) and its middle (2.5 cm along, 5 mm across). The limits are
+/// regression bands, set round the models built in code (`vehicles_within_budget_and_size`):
+/// what those keep to, not a tolerance taken from anywhere. `mirrors_in_body`: the door
+/// mirrors are part of `vm`'s body, as in the models built in code, and are left out of the
+/// width by a height for each kind. (A file's own mirror nodes are not in `vm`, and all of the
+/// body is its width; a car's full file without them, whose mirrors may be anywhere in its
+/// body, has them left out by their size: `models::without_mirrors`.)
+pub(crate) fn size_faults(
+    kind: VehicleKind,
+    vm: &VehicleMesh,
+    mirrors_in_body: bool,
+) -> Vec<String> {
+    let points = || vm.body.pos.iter().chain(&vm.glass.pos).map(|p| Vec3::from(*p));
+    let lo = points().fold(Vec3::INFINITY, Vec3::min);
+    let hi = points().fold(Vec3::NEG_INFINITY, Vec3::max);
+    let mut size = hi - lo;
+    let mirrors = match kind {
+        VehicleKind::Hatchback4x4 => Some(0.9),
+        VehicleKind::CupHatchback => Some(0.84),
+        _ => None,
+    };
+    if let Some(below) = mirrors.filter(|_| mirrors_in_body) {
+        // (its door mirrors stand out beyond the body: the width without them)
+        let sides = vm.body.pos.iter().filter(|p| p[1] < below);
+        size.z = 2.0 * sides.map(|p| p[2].abs()).fold(0.0f32, f32::max);
+    }
+    let want = kind.dims();
+    let mut faults = Vec::new();
+    for (got, want, axis) in [
+        (size.x, want.x, "length"),
+        (size.y, want.y, "height"),
+        (size.z, want.z, "width"),
+    ] {
+        // (Written so that a figure that is no number fails too.)
+        if !((got - want).abs() <= 0.02) {
+            faults.push(format!("{axis} {got:.3}, the kind's is {want:.3}"));
+        }
+    }
+    faults.extend(place_faults(lo, hi));
+    faults
+}
+
+/// Where a parked vehicle with these bounds misses the ground (1 cm) and the middle of its
+/// footprint (`size_faults`).
+pub(crate) fn place_faults(lo: Vec3, hi: Vec3) -> Vec<String> {
+    let mut faults = Vec::new();
+    if !(lo.y.abs() < 0.01) {
+        faults.push(format!("stands {:.3} m from the ground", lo.y));
+    }
+    let middle = 0.5 * (lo + hi);
+    if !(middle.x.abs() < 0.025 && middle.z.abs() < 0.005) {
+        faults.push(format!(
+            "its middle is {:.3} m along and {:.3} m across from the origin",
+            middle.x, middle.z
+        ));
+    }
+    faults
 }
 
 /// The parked vehicles' glass on `low`, drawn opaque in the body's mesh (`parking::append_low`):
@@ -724,7 +828,8 @@ fn focus_on_shown(
 }
 
 // ---- Shared colours ------------------------------------------------------------------
-const GLASS: [f32; 4] = [0.10, 0.13, 0.17, 1.0];
+/// Every parked vehicle's glass, drawn solid, from code or from a file (`models`).
+pub(crate) const GLASS: [f32; 4] = [0.10, 0.13, 0.17, 1.0];
 const TYRE: [f32; 4] = [0.07, 0.07, 0.08, 1.0];
 const DARK: [f32; 4] = [0.10, 0.10, 0.11, 1.0];
 pub(crate) const CHROME: [f32; 4] = [0.88, 0.89, 0.92, 1.0];
@@ -733,6 +838,18 @@ const AMBER: [f32; 4] = [1.0, 0.62, 0.12, 1.0];
 const RED: [f32; 4] = [0.80, 0.08, 0.06, 1.0];
 const PLATE: [f32; 4] = [0.90, 0.90, 0.86, 1.0];
 const WHITE: [f32; 4] = [0.94, 0.93, 0.89, 1.0];
+
+/// The shared colours by role, as `model_export` names their materials.
+pub(crate) const ROLE_COLOURS: [(&str, [f32; 4]); 8] = [
+    ("tyre", TYRE),
+    ("dark", DARK),
+    ("chrome", CHROME),
+    ("lamp", LAMP),
+    ("amber", AMBER),
+    ("red", RED),
+    ("plate", PLATE),
+    ("white", WHITE),
+];
 
 fn shade(c: [f32; 4], k: f32) -> [f32; 4] {
     [c[0] * k, c[1] * k, c[2] * k, c[3]]
@@ -4697,7 +4814,7 @@ pub fn build_driven_saloon(colour: usize) -> VehicleMesh {
 
 /// The hatchback's variants by palette colour index: (a thin red pinstripe along the front
 /// bumper, amber rather than clear corner indicators, fog lamps low in the front valance).
-fn hatch_variant(colour: usize) -> (bool, bool, bool) {
+pub(crate) fn hatch_variant(colour: usize) -> (bool, bool, bool) {
     let c = colour % PALETTE.len();
     (c % 3 == 0, c % 2 == 0, matches!(c % 4, 1 | 2))
 }
@@ -6496,72 +6613,15 @@ fn cup_hatchback(vm: &mut VehicleMesh, colour: usize) {
 mod tests {
     use super::*;
 
-    fn bbox(vm: &VehicleMesh) -> (Vec3, Vec3) {
-        let mut lo = Vec3::splat(f32::INFINITY);
-        let mut hi = Vec3::splat(f32::NEG_INFINITY);
-        for p in vm.body.pos.iter().chain(vm.glass.pos.iter()) {
-            let v = Vec3::from(*p);
-            lo = lo.min(v);
-            hi = hi.max(v);
-        }
-        (lo, hi)
-    }
-
     #[test]
     fn vehicles_within_budget_and_size() {
         for kind in VehicleKind::ALL {
             for colour in 0..PALETTE.len() {
                 let vm = build(kind, colour);
-                let tris = vm.triangles();
-                let budget = if kind == VehicleKind::CityCar {
-                    3000
-                } else if kind == VehicleKind::CupHatchback {
-                    // (1500 for the body and its bare cabin, and the spoked wheels)
-                    1500 + 4 * wheel_part(kind, PALETTE[0].1, 1.0).pos.len() / 3
-                } else {
-                    1500
-                };
-                assert!(tris <= budget, "{}: {tris} triangles", kind.name());
-                let (lo, hi) = bbox(&vm);
-                let mut size = hi - lo;
-                let mirrors = match kind {
-                    VehicleKind::Hatchback4x4 => Some(0.9),
-                    VehicleKind::CupHatchback => Some(0.84),
-                    _ => None,
-                };
-                if let Some(below) = mirrors {
-                    // (its door mirrors stand out beyond the body: the width without them)
-                    size.z = 2.0
-                        * vm.body
-                            .pos
-                            .iter()
-                            .filter(|p| p[1] < below)
-                            .map(|p| p[2].abs())
-                            .fold(0.0f32, f32::max);
-                }
-                let want = kind.dims();
-                for (got, want, axis) in [
-                    (size.x, want.x, "length"),
-                    (size.y, want.y, "height"),
-                    (size.z, want.z, "width"),
-                ] {
-                    assert!(
-                        (got - want).abs() <= 0.02,
-                        "{} {axis}: {got:.3} m, want {want:.3} m ({lo} .. {hi})",
-                        kind.name()
-                    );
-                }
-                assert!(
-                    lo.y.abs() < 0.01,
-                    "{}: stands on the ground ({:.3})",
-                    kind.name(),
-                    lo.y
-                );
-                assert!(
-                    (lo.x + hi.x).abs() < 0.05 && (lo.z + hi.z).abs() < 0.01,
-                    "{}: centred",
-                    kind.name()
-                );
+                let (n, tris, most) = (kind.name(), vm.triangles(), budget(kind));
+                assert!(tris <= most, "{n}: {tris} triangles");
+                let faults = size_faults(kind, &vm, true);
+                assert!(faults.is_empty(), "{n}: {}", faults.join("; "));
             }
         }
     }

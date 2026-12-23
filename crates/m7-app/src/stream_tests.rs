@@ -4057,3 +4057,327 @@ fn minor_roads_on_the_terrain_as_built() {
         }
     }
 }
+
+/// The triangles laid in setts of the chunks round (x, z), built about `origin`: each
+/// corner's position (world) and pattern coordinates; and the other layers' triangles
+/// (layer, corners).
+type SettTri = [([f64; 3], [f32; 2]); 3];
+fn setts_round(road: &RoadScene, sh: &road_view::Shared, x: f64, z: f64, origin: [f64; 2]) -> (Vec<SettTri>, Vec<(u8, [[f64; 3]; 3])>) {
+    let (mut setts, mut rest) = (Vec::new(), Vec::new());
+    let k0 = key_of(x, z);
+    crate::meshes::with_origin(origin, || {
+        for dk in -1..=1 {
+            for di in -1..=1 {
+                let key = (k0.0 + di, k0.1 + dk);
+                let (kx, kz) = (key.0 as f64 * CHUNK, key.1 as f64 * CHUNK);
+                let tiles = road_view::chunk_tiles(road, sh, key, Tiles::chunk([kx, kx + CHUNK, kz, kz + CHUNK]));
+                for ((_, _, layer), b) in tiles.into_layers() {
+                    let w = |p: [f32; 3]| [crate::meshes::wx(p[0]), p[1] as f64, crate::meshes::wz(p[2])];
+                    for tri in 0..b.pos.len() / 3 {
+                        if layer == road_view::LAYER_SETTS {
+                            assert_eq!(b.uv.len(), b.pos.len(), "every sett triangle has its coordinates");
+                            setts.push(std::array::from_fn(|c| (w(b.pos[3 * tri + c]), b.uv[3 * tri + c])));
+                        } else {
+                            assert!(b.uv.is_empty());
+                            rest.push((layer, std::array::from_fn(|c| w(b.pos[3 * tri + c]))));
+                        }
+                    }
+                }
+            }
+        }
+    });
+    (setts, rest)
+}
+
+/// Castel di Tusa's three-way of stone streets and Cefalù's Via Vittorio Emanuele (scene
+/// pack 6's metres).
+const SETT_VIEWS: [[f64; 2]; 2] = [[-68725.5, -36485.4], [-88863.7, -39873.3]];
+
+/// The setts are a draw group of their own on every preset, drawn as far as the road is,
+/// and cast no shadow (they lie on the ground they would shade).
+#[test]
+fn setts_draw_group() {
+    use crate::quality::Preset;
+    for low in [false, true] {
+        road_view::LOW_HERE.with(|c| c.set(low));
+        assert_eq!(crate::stream::layer_group(road_view::LAYER_SETTS), road_view::LAYER_SETTS, "low {low}");
+    }
+    road_view::LOW_HERE.with(|c| c.set(false));
+    for p in Preset::ALL {
+        for sky in [false, true] {
+            assert!(!chunk_casts(road_view::LAYER_SETTS, p, sky), "{p:?}");
+        }
+        for town in [false, true] {
+            assert_eq!(p.range(road_view::LAYER_SETTS, town), p.range(1, town), "{p:?}");
+        }
+    }
+}
+
+/// The stones drawn are the stones felt: every sett triangle's middle lies, by its pattern
+/// coordinates, at the place the terrain gives the point on its paving
+/// (`SceneTerrain::sett_place`), and hardly a triangle of the road's or the junctions' own
+/// layers is left on ground the terrain has as stone.
+#[test]
+fn setts_triangles_carry_their_place() {
+    let Some((road, sh)) = scene() else { return };
+    let t = road.terrain.as_ref();
+    let tile = m7_scene::setts::TILE;
+    for low in [false, true] {
+        road_view::LOW_HERE.with(|c| c.set(low));
+        for [x, z] in SETT_VIEWS {
+            let (setts, rest) = setts_round(road, sh, x, z, road_view::scene_origin(road));
+            // (a corner's place is exact; between the corners the pattern runs straight
+            // where a street bends: within 30 mm on the 0.5 m and 1 m triangles, 0.25 m
+            // on `low`'s, up to 3 m long)
+            let tol = if low { 0.25 } else { 0.03 };
+            let (mut on, mut off, mut under, mut worst, mut far) = (0usize, 0usize, 0usize, 0.0f64, 0usize);
+            for tri in &setts {
+                let m: [f64; 3] = std::array::from_fn(|i| (tri[0].0[i] + tri[1].0[i] + tri[2].0[i]) / 3.0);
+                let uv: [f64; 2] = std::array::from_fn(|i| (tri[0].1[i] + tri[1].1[i] + tri[2].1[i]) as f64 / 3.0);
+                let Some(at) = t.sett_place(m[0], m[2], m[1] + 0.3) else {
+                    // (a junction's paving runs on under its raised islands, whose tops
+                    // are drawn over it)
+                    if t.surface(m[0], m[2]).0 == m7_scene::Surface::Island && m[1] < t.height_at(m[0], m[2]) - 0.03 {
+                        under += 1;
+                    } else {
+                        off += 1;
+                    }
+                    continue;
+                };
+                on += 1;
+                // (the same stone: apart by whole tiles)
+                let e = (0..2).map(|i| ((uv[i] * tile[i] - at[i] + 0.5 * tile[i]).rem_euclid(tile[i]) - 0.5 * tile[i]).abs()).fold(0.0, f64::max);
+                worst = worst.max(e);
+                if e > tol {
+                    far += 1;
+                }
+            }
+            let stone_left = rest
+                .iter()
+                .filter(|(l, _)| matches!(*l, 1 | crate::junction_view::LAYER_JUNCTION))
+                .filter(|(_, c)| {
+                    let m: [f64; 3] = std::array::from_fn(|i| (c[0][i] + c[1][i] + c[2][i]) / 3.0);
+                    let up = (c[1][0] - c[0][0]) * (c[2][2] - c[0][2]) - (c[1][2] - c[0][2]) * (c[2][0] - c[0][0]);
+                    up.abs() > 0.02 && t.sett_place(m[0], m[2], m[1] + 0.3).is_some() && t.surface_near_model(m[0], m[2], m[1] + 0.3).0 == m7_scene::Surface::Stone
+                })
+                .count();
+            println!("setts round ({x}, {z}), low {low}: {} triangles, {on} on stone the terrain has (worst {:.1} mm off its place, {far} over {:.0} mm), {off} where it has none and {under} under raised islands; {stone_left} plain triangles left on stone", setts.len(), worst * 1e3, tol * 1e3);
+            assert!(on > if low { 100 } else { 500 }, "{on}");
+            assert!(far * 100 <= on * if low { 3 } else { 1 }, "{far} of {on} sett triangles off their place");
+            // (drawn in stone where the terrain has a verge or a pavement inside a junction:
+            // the junction's paving as it was drawn before the setts)
+            // (`low`'s triangles, up to 3 m long, lie across the paving's edge more often)
+            assert!(off * if low { 5 } else { 10 } <= on, "{off} sett triangles where the terrain has no stone, of {}", setts.len());
+            // (asphalt drawn in a junction the terrain has as stone: 7 % of Cefalù's on `low`
+            // in scene pack 6, whose junction cells are 2 m)
+            assert!(stone_left * if low { 10 } else { 50 } <= on, "{stone_left} plain triangles on stone");
+        }
+    }
+    road_view::LOW_HERE.with(|c| c.set(false));
+}
+
+/// Review focus 3: built about another origin (the world's own zero, 90 km away, where an
+/// f32 position holds 8 mm) the sett triangles still lie at their places: the pattern's
+/// coordinates are worked out in f64 and keep what the positions keep.
+#[test]
+fn setts_far_from_the_origin() {
+    let Some((road, sh)) = scene() else { return };
+    let t = road.terrain.as_ref();
+    let [x, z] = SETT_VIEWS[1];
+    let tile = m7_scene::setts::TILE;
+    let mut counts = Vec::new();
+    for origin in [road_view::scene_origin(road), [0.0, 0.0]] {
+        let (setts, _) = setts_round(road, sh, x, z, origin);
+        let (mut on, mut far) = (0usize, 0usize);
+        for tri in &setts {
+            let m: [f64; 3] = std::array::from_fn(|i| (tri[0].0[i] + tri[1].0[i] + tri[2].0[i]) / 3.0);
+            let uv: [f64; 2] = std::array::from_fn(|i| (tri[0].1[i] + tri[1].1[i] + tri[2].1[i]) as f64 / 3.0);
+            let Some(at) = t.sett_place(m[0], m[2], m[1] + 0.3) else { continue };
+            on += 1;
+            let e = (0..2).map(|i| ((uv[i] * tile[i] - at[i] + 0.5 * tile[i]).rem_euclid(tile[i]) - 0.5 * tile[i]).abs()).fold(0.0, f64::max);
+            // (30 mm as near the origin, and the position's own 8 mm)
+            far += (e > 0.04) as usize;
+        }
+        println!("{} sett triangles about {origin:?}: {on} on stone, {far} over 40 mm off their place", setts.len());
+        assert!(on > 500 && far * 100 <= on, "{far} of {on}");
+        counts.push(on);
+    }
+    assert!(counts[0].abs_diff(counts[1]) * 50 <= counts[0], "{counts:?}");
+}
+
+/// Review focus 4: where a road turns from stone to asphalt the picture and the tyres
+/// change at the same place, within a sample (two on `low`, whose quads join two).
+#[test]
+fn stone_to_asphalt_at_the_same_place() {
+    let Some((road, sh)) = scene() else { return };
+    let t = road.terrain.as_ref();
+    use m7_scene::format::surf;
+    let mut seen = 0;
+    'roads: for ri in 0..t.road_count() {
+        let ss = t.samples(ri);
+        for i in 3..ss.len().saturating_sub(4) {
+            let turn = (ss[i].surf == surf::STONE) != (ss[i + 1].surf == surf::STONE);
+            let clear = (i - 3..=i + 4).all(|k| t.patch_sdf(ss[k].p[0], ss[k].p[1]).is_none() && t.owner_road(ss[k].p[0], ss[k].p[1]) == Some(ri));
+            if !turn || !clear {
+                continue;
+            }
+            // The stations where the terrain has stone under the centre line, round the turn.
+            let felt = |s: f64| {
+                let (p, _, _) = t.road_point(ri, s, 0.0);
+                t.surface(p[0], p[1]).0 == m7_scene::Surface::Stone
+            };
+            let stone_first = felt(ss[i - 2].s);
+            assert_ne!(stone_first, felt(ss[i + 3].s), "road {ri} at sample {i}");
+            let edge = (0..=500).map(|k| ss[i - 2].s + (ss[i + 3].s - ss[i - 2].s) * k as f64 / 500.0).find(|&s| felt(s) != stone_first).unwrap();
+            for low in [false, true] {
+                road_view::LOW_HERE.with(|c| c.set(low));
+                let (setts, _) = setts_round(road, sh, ss[i].p[0], ss[i].p[1], road_view::scene_origin(road));
+                // The sett triangles of this road near the turn: how far along they reach.
+                let mut reach = if stone_first { f64::NEG_INFINITY } else { f64::INFINITY };
+                for tri in &setts {
+                    for c in tri {
+                        let Some(h) = t.locate(ri, c.0[0], c.0[2]) else { continue };
+                        if h.d.abs() > 1.0 || (h.s - edge).abs() > 6.0 || h.beyond > 0.0 {
+                            continue;
+                        }
+                        reach = if stone_first { reach.max(h.s) } else { reach.min(h.s) };
+                    }
+                }
+                println!("road {ri} sample {i}, low {low}: the tyres' stone ends at s {edge:.2}, the picture's at {reach:.2}");
+                assert!((reach - edge).abs() <= if low { 2.0 } else { 1.0 }, "road {ri}: picture {reach}, felt {edge}");
+            }
+            road_view::LOW_HERE.with(|c| c.set(false));
+            seen += 1;
+            if seen >= 4 {
+                break 'roads;
+            }
+        }
+    }
+    assert!(seen >= 1, "no road turns from stone to asphalt between junctions");
+}
+
+/// A recording with a reset in it that took the car far away (back to the start of the
+/// coast road from Cefalù's end), replayed: the ground is there round the car shown, on
+/// either side of the reset, back and forth.
+#[test]
+fn a_replay_across_a_far_reset_has_its_ground() {
+    use crate::telemetry::{drive, Act, Rewind};
+    use bevy::ecs::system::RunSystemOnce;
+    let mut sim = crate::sim::Sim::new();
+    if let Err(e) = sim.set_scene(crate::scene::SceneId::TusaCefalu) {
+        eprintln!("*** SKIPPED a_replay_across_a_far_reset_has_its_ground: {e} ***");
+        return;
+    }
+    let (start, _) = sim.layout.spawn;
+    let far = {
+        let places = crate::scene::place_names(crate::scene::SceneId::TusaCefalu).unwrap();
+        // (the place farthest from the start)
+        let mut best = (0.0, String::new());
+        for p in places {
+            if sim.place(0, &p).is_ok() {
+                let q = sim.cars[0].car.cg_position();
+                let d = (q.x - start[0]).hypot(q.z - start[1]);
+                if d > best.0 {
+                    best = (d, p);
+                }
+            }
+        }
+        best
+    };
+    assert!(far.0 > 5000.0, "{far:?}");
+    sim.place(0, &far.1).unwrap();
+    let mut w = drive::world(sim);
+    w.init_resource::<Streamer>();
+    w.init_resource::<Assets<Mesh>>();
+    w.init_resource::<Assets<StandardMaterial>>();
+    w.init_resource::<Assets<Image>>();
+    let raw = crate::controls::shaping::RawInput::default();
+    // Frames until the scene round the car shown is loaded; whether the chunk under it is.
+    let settle = |w: &mut World| {
+        let t0 = std::time::Instant::now();
+        loop {
+            drive::frame(w, &raw);
+            w.run_system_once(stream).unwrap();
+            if w.resource::<Streamer>().plan.settled() || t0.elapsed().as_secs() > 60 {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        let p = {
+            let v = w.resource::<Rewind>().shown().expect("a car shown").world;
+            [v[0], v[2]]
+        };
+        (p, w.resource::<Streamer>().plan.shown().contains(&key_of(p[0], p[1])))
+    };
+    let was = drive::go(&mut w, &raw, 30);
+    crate::input::back_to_start(&mut w.resource_mut::<crate::SimRes>().0);
+    let now = drive::go(&mut w, &raw, 30);
+    w.resource_mut::<crate::UiFlags>().paused = true;
+    let mut failed = Vec::new();
+    for (name, s) in [
+        ("after the reset", now.last().unwrap()),
+        ("before it", was.last().unwrap()),
+        ("after it again", now.first().unwrap()),
+        ("before it again", was.first().unwrap()),
+    ] {
+        // (the pause first: entering a replay puts the cursor at its end)
+        drive::frame(&mut w, &raw);
+        w.resource_mut::<Rewind>().apply(Act::Seek(s.t));
+        let (p, there) = settle(&mut w);
+        if (p[0] - s.world[0]).hypot(p[1] - s.world[2]) > 1e-9 || !there {
+            failed.push(format!("{name}: the car shown at {p:?}, the ground under it there: {there}"));
+        }
+    }
+    assert!(failed.is_empty(), "{:.0} m apart ({}):\n{}", far.0, far.1, failed.join("\n"));
+
+    // One drawn frame, its streaming with it.
+    let step = |w: &mut World| {
+        drive::frame(w, &raw);
+        w.run_system_once(stream).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    };
+    // Played across the reset: the play waits at the far side for its ground, then goes on.
+    {
+        let mut rw = w.resource_mut::<Rewind>();
+        rw.apply(Act::Seek(was.last().unwrap().t - 0.1));
+        rw.apply(Act::Toggle);
+        // (the frames here are run faster than their time: the wait has no end of its own)
+        rw.give_up = f64::INFINITY;
+    }
+    let started = std::time::Instant::now();
+    let late = || started.elapsed().as_secs() > 60;
+    let end = now.last().unwrap().t;
+    let (mut waited, mut blind) = (0, 0);
+    while !late() {
+        let (t, playing, missing) = {
+            let rw = w.resource::<Rewind>();
+            (rw.head.t, rw.head.playing, rw.ground_missing)
+        };
+        if !playing {
+            break;
+        }
+        step(&mut w);
+        let rw = w.resource::<Rewind>();
+        waited += rw.ground_missing as usize;
+        blind += (missing && rw.head.t != t) as usize;
+    }
+    assert_eq!(w.resource::<Rewind>().head.t, end, "played to the end");
+    assert!(waited > 0 && blind == 0, "{waited} frames waited, {blind} moved over no ground");
+
+    // Back to the live car from the far side: paused until its ground is there, no longer.
+    w.resource_mut::<Rewind>().apply(Act::Seek(was[0].t));
+    settle(&mut w);
+    let ticks = w.resource::<crate::SimRes>().0.ticks;
+    w.resource_mut::<crate::UiFlags>().paused = false;
+    let mut held = 0;
+    while w.resource::<Rewind>().active && !late() {
+        step(&mut w);
+        held += 1;
+    }
+    let (sim, rw) = (&w.resource::<crate::SimRes>().0, w.resource::<Rewind>());
+    let (p, _) = rw.place(sim);
+    assert!(held > 1 && !rw.active && !w.resource::<crate::UiFlags>().paused, "{held} frames");
+    assert!(w.resource::<Streamer>().there(p[0], p[2]));
+    // (The frame the resume was asked in ran before the wait began.)
+    assert!(sim.ticks - ticks <= 17, "{} ticks driven over no ground", sim.ticks - ticks);
+}

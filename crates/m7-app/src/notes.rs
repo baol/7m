@@ -332,7 +332,7 @@ pub enum Phase {
 pub struct Shot {
     pub rec: Record,
     pub view: View,
-    pub road: Option<Arc<crate::scene::RoadScene>>,
+    pub terrain: Arc<dyn m7_physics::Terrain>,
     /// The clean picture's file (native).
     pub clean: Option<PathBuf>,
     /// The toast of a screenshot without notes (as before note mode existed).
@@ -477,15 +477,9 @@ fn notes_update(
                 BUSY.store(false, Ordering::SeqCst);
                 return;
             }
-            // Where each pixel meets the ground (the road scene's terrain; the lot: y = 0).
-            let road = shot.road.clone();
-            let h = |x: f64, z: f64, y: f64| match &road {
-                Some(r) => {
-                    use m7_physics::Terrain;
-                    r.terrain.height_near(x, z, y)
-                }
-                None => 0.0,
-            };
+            // Where each pixel meets the ground, as the car feels it.
+            let terrain = shot.terrain.clone();
+            let h = |x: f64, z: f64, y: f64| terrain.height_near(x, z, y);
             let lines: Vec<String> = nm
                 .pins
                 .0

@@ -37,7 +37,7 @@ use std::sync::{Arc, Mutex, RwLock};
 
 /// Felt tiles are read within this distance of the car [m] (a tile is about a kilometre:
 /// at 200 km/h that is 20 s of driving ahead) and let go beyond `TILE_DROP`.
-pub const TILE_WANT: f64 = 2000.0;
+pub const TILE_WANT: f64 = m7_scene::roads::AROUND;
 pub const TILE_DROP: f64 = 2600.0;
 /// Mid objects are read within this distance of the car [m] (the far field's fine ring
 /// today is 5,120 m) and let go beyond `MID_DROP`.
@@ -91,8 +91,8 @@ struct Index {
     failed: HashMap<(u8, u32, u32), Failed>,
     /// Obstacles added so far (their bits), so a wall whole in several tiles is added once.
     obstacles: HashSet<Vec<u64>>,
-    /// Where the car was at the last look round.
-    last: Option<[f64; 2]>,
+    /// The places kept at the last look round (the car's).
+    last: Vec<[f64; 2]>,
 }
 
 /// An object that could not be read.
@@ -159,6 +159,28 @@ pub struct World {
     retry: fn(u32) -> f64,
 }
 
+/// Scene bricks: a part per felt tile in memory; the places and the routes' outlines are
+/// the folder's directory's.
+impl m7_scene::roads::Roads for World {
+    fn part_at(&self, x: f64, z: f64) -> Option<Arc<dyn m7_scene::roads::Part>> {
+        self.terrain.tile_at(x, z).map(|t| t as Arc<dyn m7_scene::roads::Part>)
+    }
+    fn parts_near(&self, x: f64, z: f64, reach: f64) -> Vec<Arc<dyn m7_scene::roads::Part>> {
+        let near = self.terrain.tiles_near(x, z, reach);
+        near.into_iter().map(|t| t as Arc<dyn m7_scene::roads::Part>).collect()
+    }
+    fn georef(&self) -> m7_scene::geo::Georef {
+        m7_scene::geo::Georef::World(self.frame)
+    }
+    fn places(&self) -> &[m7_scene::format::Place] {
+        &self.directory.places
+    }
+    fn routes(&self) -> Vec<(u32, &[m7_scene::RoadSample])> {
+        let d = &self.directory;
+        d.world.roads.iter().zip(&d.roads).map(|(p, r)| (p.id, &r.samples[..])).collect()
+    }
+}
+
 /// An object's bytes by its path under the version folder (`5/<token>.m7t`,
 /// `13/<token>.<sum>.m7t`, `15/<token>.<sum>.full.m7m`, ...). Every read of the world's
 /// objects goes through here. `root` is the version folder: the cache of this run's
@@ -186,20 +208,26 @@ fn read_mid(read: &Reader, root: &Path, c: Cell, sum: u64) -> Result<Arc<MeshObj
 }
 
 fn read_tile(read: &Reader, root: &Path, c: Cell, sum: u64) -> Result<Arc<Tile>, String> {
-    if let Some(b) = crate::world_bricks::of(root) {
-        return b?.tile(c).map(Arc::new);
-    }
-    let rel = format!("{}/{}.{sum:016x}.m7t", c.level, c.token());
-    let b = read(root, &rel)?;
-    let t = Tile::read(&b, sum).map_err(|e| format!("{rel}: {e}"))?;
-    if t.cell != c {
-        return Err(format!("{rel}: not the object listed"));
+    let t = match crate::world_bricks::of(root) {
+        Some(b) => b?.tile(c)?,
+        None => {
+            let rel = format!("{}/{}.{sum:016x}.m7t", c.level, c.token());
+            let b = read(root, &rel)?;
+            let t = Tile::read(&b, sum).map_err(|e| format!("{rel}: {e}"))?;
+            if t.cell != c {
+                return Err(format!("{rel}: not the object listed"));
+            }
+            t
+        }
+    };
+    if let Some(&k) = ROUGHNESS.get() {
+        t.terrain.set_roughness(k);
     }
     Ok(Arc::new(t))
 }
 
 /// An obstacle's bits (equal obstacles from two tiles are one).
-fn bits(o: &Obstacle) -> Vec<u64> {
+pub(crate) fn bits(o: &Obstacle) -> Vec<u64> {
     let mut v = vec![o.kind as u64];
     match o.shape {
         Shape::Circle { c, r } => v.extend([0, c[0].to_bits(), c[1].to_bits(), r.to_bits()]),
@@ -405,6 +433,11 @@ impl World {
     /// what is far behind. Adds new tiles' obstacles to `layout`. Returns whether the tiles
     /// in memory changed.
     pub fn pump(&self, p: [f64; 2], layout: &mut Layout) -> bool {
+        self.pump_round(&[p], layout)
+    }
+
+    /// `pump` with the ground kept round several places (a replayed car and the live one).
+    pub fn pump_round(&self, ps: &[[f64; 2]], layout: &mut Layout) -> bool {
         let mut new_obstacles = Vec::new();
         let mut changed = false;
         // (a mid object read lists tiles not known before: they are asked for at once, or a
@@ -454,10 +487,10 @@ impl World {
         // A look round every 25 m.
         let moved = {
             let idx = self.index.lock().unwrap();
-            idx.last.is_none_or(|q| (q[0] - p[0]).hypot(q[1] - p[1]) > 25.0)
+            idx.last.len() != ps.len() || idx.last.iter().zip(ps).any(|(q, p)| (q[0] - p[0]).hypot(q[1] - p[1]) > 25.0)
         };
         if moved || changed || mid_read || retry_due {
-            self.look_round(p);
+            self.look_round(ps);
         }
         changed
     }
@@ -489,19 +522,25 @@ impl World {
         })
     }
 
-    fn look_round(&self, p: [f64; 2]) {
+    fn look_round(&self, ps: &[[f64; 2]]) {
         let jobs = self.jobs.lock().unwrap();
-        let mids = self.wanted_mids(p);
-        let tiles = self.wanted_tiles(p);
+        // (each place's own, an object two of them want once)
+        let all = |of: &dyn Fn([f64; 2]) -> Vec<(Cell, u64)>| {
+            let mut seen = HashSet::new();
+            ps.iter().flat_map(|&p| of(p)).filter(|(c, _)| seen.insert((c.i, c.j))).collect::<Vec<_>>()
+        };
+        let mids = all(&|p| self.wanted_mids(p));
+        let tiles = all(&|p| self.wanted_tiles(p));
+        let dist = |c: Cell| ps.iter().map(|&p| dist_to(&self.frame, c, p)).fold(f64::INFINITY, f64::min);
         let now = self.now();
         let mut idx = self.index.lock().unwrap();
-        idx.last = Some(p);
+        idx.last = ps.to_vec();
         // (an object due again and no longer wanted: forgotten, asked for anew when it is)
         idx.failed.retain(|&(level, i, j), f| f.next > now || mids.iter().chain(&tiles).any(|(c, _)| (c.level, c.i, c.j) == (level, i, j)));
         {
             let have = self.mids.read().unwrap();
             let mut near: Vec<&(Cell, u64)> = mids.iter().filter(|(c, _)| !have.contains_key(&(c.i, c.j))).collect();
-            near.sort_by(|a, b| dist_to(&self.frame, a.0, p).total_cmp(&dist_to(&self.frame, b.0, p)));
+            near.sort_by(|a, b| dist(a.0).total_cmp(&dist(b.0)));
             for &&(c, s) in &near {
                 if !idx.mid_pending.contains(&(c.i, c.j)) && idx.failed.get(&(c.level, c.i, c.j)).is_none_or(|f| f.next <= now) {
                     idx.mid_pending.insert((c.i, c.j));
@@ -514,7 +553,7 @@ impl World {
             }
         }
         let mut near: Vec<&(Cell, u64)> = tiles.iter().filter(|(c, _)| !self.terrain.has(*c)).collect();
-        near.sort_by(|a, b| dist_to(&self.frame, a.0, p).total_cmp(&dist_to(&self.frame, b.0, p)));
+        near.sort_by(|a, b| dist(a.0).total_cmp(&dist(b.0)));
         for &&(c, s) in &near {
             if !idx.tile_pending.contains(&(c.i, c.j)) && idx.failed.get(&(c.level, c.i, c.j)).is_none_or(|f| f.next <= now) {
                 idx.tile_pending.insert((c.i, c.j));
@@ -527,11 +566,11 @@ impl World {
         }
         // Let go of what is far behind.
         for c in self.terrain.loaded() {
-            if dist_to(&self.frame, c, p) > TILE_DROP {
+            if dist(c) > TILE_DROP {
                 self.terrain.remove(c);
             }
         }
-        self.mids.write().unwrap().retain(|&(i, j), _| dist_to(&self.frame, Cell { face: self.face, level: crate::world_bake::MID_LEVEL, i, j }, p) <= MID_DROP);
+        self.mids.write().unwrap().retain(|&(i, j), _| dist(Cell { face: self.face, level: crate::world_bake::MID_LEVEL, i, j }) <= MID_DROP);
     }
 
     /// Whether the ground round `p` is there: every tile within `HOLD_REACH` is in memory,
@@ -556,6 +595,20 @@ impl World {
                 None => !self.fars.iter().any(|f| f.cell.contains(m) && f.kids.get(child_index(f.cell, m)).is_some_and(|&s| s != 0)),
             }
         })
+    }
+
+    /// Reads the ground within a road's reach of `p` and waits for it (a tool's or a test's:
+    /// the game goes on meanwhile). Whether it could be had.
+    pub fn read_round(&self, p: [f64; 2], layout: &mut Layout) -> bool {
+        let t0 = std::time::Instant::now();
+        while !self.ready_within(p, crate::globe_jump::ROAD_REACH) {
+            self.pump(p, layout);
+            if t0.elapsed().as_secs_f64() > crate::globe_jump::GIVE_UP {
+                return false;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        true
     }
 
     /// The checksums of tile `t`'s chunks at `kind`, by chunk cell (the tile in memory).
@@ -650,6 +703,9 @@ pub fn areas() -> Result<Vec<AreaFrame>, String> {
     let f = folder().ok_or("no world: set M7_WORLD to a baked folder (7m --bake-world) or to an http(s) address, or put a baked world in assets/world")?;
     Ok(directories_of(&f)?.1)
 }
+
+/// `--road-roughness`: the scale of the roads' roughness, given to every tile as it is read.
+pub static ROUGHNESS: std::sync::OnceLock<f64> = std::sync::OnceLock::new();
 
 /// The world opened last.
 static OPEN: Mutex<Option<Arc<World>>> = Mutex::new(None);
@@ -831,7 +887,7 @@ mod tests {
         let what = sim.set_start(0, &at).unwrap();
         assert!(what.contains("once the ground"), "{what}");
         assert!(!w.terrain.has(tiles[1]));
-        let raw = crate::shaping::RawInput::default();
+        let raw = crate::controls::shaping::RawInput::default();
         let t0 = std::time::Instant::now();
         let mut held = 0;
         while (sim.world_place.is_some() || sim.world_hold) && t0.elapsed().as_secs_f64() < 5.0 {
@@ -873,7 +929,7 @@ mod tests {
     /// Frames as the game gives them while a place asked for waits for its ground (at
     /// most 5 s); returns the notes shown meanwhile.
     fn wait_for_place(sim: &mut crate::sim::Sim) -> Vec<String> {
-        let raw = crate::shaping::RawInput::default();
+        let raw = crate::controls::shaping::RawInput::default();
         let (mut notes, t0) = (Vec::new(), std::time::Instant::now());
         while (sim.world_place.is_some() || sim.world_hold) && t0.elapsed().as_secs_f64() < 5.0 {
             sim.advance(1.0 / 60.0, &raw);
@@ -881,6 +937,67 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
         notes
+    }
+
+    /// A recording in the world scene with a far reset in it, replayed: the bricks round
+    /// the car shown are read on either side, and round the live car again on resume.
+    #[test]
+    fn a_replay_across_a_far_reset_reads_its_bricks() {
+        use crate::telemetry::{drive, Act, Rewind};
+        let dir = std::env::temp_dir().join(format!("m7-world-replay-{}", std::process::id()));
+        let (_, there) = far_world(&dir, Some(37.0), false);
+        let w = Arc::new(World::open(&dir, None).unwrap());
+        let mut sim = world_sim(&w);
+        sim.set_start(0, &format!("{},{},90,free", there[0], there[1])).unwrap();
+        wait_for_place(&mut sim);
+        let mut g = drive::world(sim);
+        let raw = crate::controls::shaping::RawInput::default();
+        let was = drive::go(&mut g, &raw, 30);
+        {
+            let sim = &mut g.resource_mut::<crate::SimRes>().0;
+            sim.cars[0].start_at = None;
+            sim.reset_to_start(0);
+            wait_for_place(sim);
+        }
+        let now = drive::go(&mut g, &raw, 30);
+        g.resource_mut::<crate::UiFlags>().paused = true;
+        drive::frame(&mut g, &raw);
+        let mut failed = Vec::new();
+        for (name, s) in [("before the reset", &was[5]), ("after it", &now[5]), ("before it again", &was[9])] {
+            g.resource_mut::<Rewind>().apply(Act::Seek(s.t));
+            let p = [s.world[0], s.world[2]];
+            let t0 = std::time::Instant::now();
+            loop {
+                drive::frame(&mut g, &raw);
+                if w.ready_near(p) || t0.elapsed().as_secs_f64() > 3.0 {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            if !w.ready_near(p) {
+                failed.push(name);
+            }
+        }
+        // The live car's own stay read all the while: another car takes its place now.
+        let live = [now.last().unwrap().world[0], now.last().unwrap().world[2]];
+        assert!(w.ready_near(live), "the live car's ground was let go of");
+        g.resource_mut::<crate::SimRes>().0.change_car_in_place(0, crate::cars::CarKind::CityCar);
+        drive::frame(&mut g, &raw);
+        let (p, _) = g.resource::<Rewind>().place(&g.resource::<crate::SimRes>().0);
+        assert!((p[0] - live[0]).hypot(p[2] - live[1]) < 3.0, "the new car at {p:?}, not {live:?}");
+        // (from the far side)
+        g.resource_mut::<crate::UiFlags>().paused = false;
+        let t0 = std::time::Instant::now();
+        while g.resource::<Rewind>().active && t0.elapsed().as_secs_f64() < 5.0 {
+            drive::frame(&mut g, &raw);
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        let on = drive::go(&mut g, &raw, 10);
+        std::fs::remove_dir_all(&dir).ok();
+        assert!(was.len() > 20 && now.len() > 20, "{} and {} frames", was.len(), now.len());
+        assert!(failed.is_empty(), "no ground {failed:?}");
+        let (a, b) = (now.last().unwrap().world, on.last().expect("driving again").world);
+        assert!((a[0] - b[0]).hypot(a[2] - b[2]) < 1.0, "resumed at {b:?}, stopped at {a:?}");
     }
 
     /// `--at` a place with no bricks round it (beyond the area), or on the seabed under the
@@ -974,7 +1091,7 @@ mod tests {
         assert!(what.contains("once the ground"), "{what}");
         assert_eq!(sim.place(0, "home").unwrap(), "home");
         assert!(sim.world_place.as_ref().is_none_or(|w| w.0.starts_with("0.000,0.000,")), "{:?}", sim.world_place);
-        let raw = crate::shaping::RawInput::default();
+        let raw = crate::controls::shaping::RawInput::default();
         // (long enough for the far end's ground to be read, were it still asked for)
         for _ in 0..120 {
             sim.advance(1.0 / 60.0, &raw);

@@ -362,6 +362,8 @@ pub struct Streamer {
     spawned: HashMap<Key, Spawned>,
     far: Option<Entity>,
     mat: Option<Handle<StandardMaterial>>,
+    /// The setts' material (`road_view::LAYER_SETTS`), which follows the quality.
+    setts: crate::setts_view::Look,
     lamp: Option<Handle<StandardMaterial>>,
     /// Parked vehicles' paint and glass (`parking::LAYER_VEHICLES`, `LAYER_VEHICLE_GLASS`).
     paint: Option<Handle<StandardMaterial>>,
@@ -465,6 +467,7 @@ impl Streamer {
             spawned: HashMap::new(),
             far: None,
             mat: None,
+            setts: Default::default(),
             lamp: None,
             paint: None,
             glass: None,
@@ -482,6 +485,22 @@ impl Streamer {
             self.spawned.values().map(|c| c.tris).sum(),
             self.stats.far_tris,
         )
+    }
+
+    /// A streamer of `road` with no chunk shown yet.
+    #[cfg(test)]
+    pub(crate) fn blind(road: Arc<RoadScene>) -> Self {
+        Streamer { road: Some(road), ..Streamer::new() }
+    }
+
+    /// Whether the ground at (x, z) is on screen: its chunk is shown, or the scene has none
+    /// there (off its grid, or no road scene).
+    pub fn there(&self, x: f64, z: f64) -> bool {
+        self.road.as_ref().is_none_or(|r| {
+            wanted_from(grid_box(r), x, z, 0.0, [x, z])
+                .iter()
+                .all(|k| self.plan.chunks.get(k).is_some_and(|c| c.shown))
+        })
     }
 
     /// Nothing waiting: every chunk in range is built and shown with its far mesh.
@@ -551,14 +570,16 @@ pub fn grid_box(road: &RoadScene) -> [f64; 4] {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn stream(
+pub(crate) fn stream(
     mut commands: Commands,
     sim: Res<crate::SimRes>,
     time: Res<Time>,
     mut st: ResMut<Streamer>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
+    mut images: ResMut<Assets<Image>>,
     mut vis: Query<&mut Visibility>,
+    rewind: Res<crate::telemetry::Rewind>,
 ) {
     let _t = crate::bench::timer(crate::bench::Slot::Stream);
     let st = &mut *st;
@@ -596,6 +617,11 @@ fn stream(
         st.spawned.clear();
         st.far = None;
         st.stats = Stats::default();
+        if road.is_some() {
+            // (the setts' pattern for this quality, made now rather than in front of the
+            // first stone street)
+            st.setts.handle(crate::quality::current(), &mut materials, &mut images);
+        }
         if st.mat.is_none() {
             // One material for the chunks' terrain and the far field (the same shading
             // either side of the seam).
@@ -637,11 +663,9 @@ fn stream(
         st.stats.frame_ms_max = st.stats.frame_ms_max.max(dt);
     }
     st.stats.frames += 1;
-    // (One place streamed round, car 0's: a view of a car far from it would see the far
-    // field only.)
-    let p = sim.0.cars[0].car.chassis_pose().translation.vector;
-    let v = sim.0.cars[0].car.velocity();
-    let (x, z) = (p.x, p.z);
+    // (One place streamed round, the first car's as shown, live or replayed: a view of a car
+    // far from it would see the far field only.)
+    let ([x, _, z], v) = rewind.place(&sim.0);
     let gb = grid_box(&road);
 
     // Results from the workers.
@@ -762,6 +786,7 @@ fn stream(
                 crate::parking::LAYER_VEHICLES => st.paint.clone().unwrap(),
                 crate::parking::LAYER_VEHICLE_GLASS => st.glass.clone().unwrap(),
                 road_view::LAYER_WATER => st.water.clone().unwrap(),
+                road_view::LAYER_SETTS => st.setts.handle(crate::quality::current(), &mut materials, &mut images),
                 _ => st.mat.clone().unwrap(),
             };
             let shared = match (
@@ -846,7 +871,7 @@ fn stream(
     }
 
     (st.plan.load, st.plan.unload) = crate::quality::current().radii();
-    let (jobs, far) = st.plan.update(gb, x, z, [v.x, v.z]);
+    let (jobs, far) = st.plan.update(gb, x, z, [v[0], v[2]]);
     for key in jobs {
         let _ = st.jobs.send(Job::Chunk {
             gen: st.gen,
@@ -1049,6 +1074,7 @@ pub(crate) fn chunk_casts(group: u8, preset: crate::quality::Preset, real_sky: b
         0 => real_sky,
         1 => real_sky || preset.road_casts(),
         crate::road_view::LAYER_WATER
+        | crate::road_view::LAYER_SETTS
         | crate::structures_view::LAYER_LIGHTS
         | crate::road_view::LAYER_VERGE
         | crate::road_view::LAYER_MINOR

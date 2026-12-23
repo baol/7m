@@ -7,10 +7,10 @@
 //! mechanical energy no higher than at the start (plus `E_TOL`). Run with
 //! `cargo test --release -p m7-app impact_ -- --nocapture` to see the numbers.
 
+use crate::controls::shaping::RawInput;
 use crate::crash_tests::{crash, show, Barrier};
 use crate::layout::{Layout, Obstacle, ObstacleGrid, ObstacleKind, Shape, BARRIER_Y, RAIL_BEAM};
 use crate::scene::SceneId;
-use crate::shaping::RawInput;
 use crate::sim::{Sim, DT};
 use m7_physics::nalgebra::{UnitQuaternion, Vector3};
 use m7_physics::{Car, CarParams, Composite};

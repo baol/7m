@@ -580,6 +580,12 @@ impl Decodable for TyreSound {
 //   through a low-pass at 55 Hz (Q 1.7: a gentle peak there), from the wheel's
 //   vertical travel off the asphalt and the rolling of rough rigid ground (rock,
 //   ballast).
+// - setts: the rumble of a paving in stone setts. The tyre meets a joint every pitch of
+//   the stones (`m7_scene::setts::PITCH`, 0.10 m), so the rumble sits at the rolling speed
+//   over the pitch: 83 Hz at 30 km/h, 139 Hz at 50 km/h (derived). Noise through a
+//   band-pass there, as wide as a quarter of its centre (an estimate: the stones are cut
+//   to different lengths and the fans' rows cross the wheel's path at every angle, so it
+//   is a band, not a tone). Its level is an estimate set without a reference recording.
 //
 // Levels: each layer's synthesis is normalised so it alone at intensity 1 has the same
 // loudness (`ground_layers_bounded_and_balanced`); the ground's recipe and the speed laws
@@ -601,7 +607,8 @@ pub const KNOCK: usize = 2;
 pub const SPRAY: usize = 3;
 pub const SUCK: usize = 4;
 pub const DRUM: usize = 5;
-pub const LAYERS: usize = 6;
+pub const SETT: usize = 6;
+pub const LAYERS: usize = 7;
 /// Per-wheel parameters sent to the audio thread: the layers, then the rolling speed
 /// [m/s], the sliding speed [m/s], the coarseness of the stones (0 fine gravel, 1 ballast
 /// and rock) and the bed's centre [Hz].
@@ -621,6 +628,7 @@ struct Recipe {
     spray: f32,
     suck: f32,
     drum: f32,
+    sett: f32,
 }
 
 /// Per kind of ground (`Feel` order). The bed levels are amplitudes set so that, with
@@ -643,6 +651,7 @@ const RECIPE: [Recipe; FEELS] = [
         spray: 0.0,
         suck: 0.0,
         drum: 0.0,
+        sett: 0.0,
     },
     // Rock: rough and hard, +4 dB(A) (estimate: like a coarse chip seal), a little grit,
     // a drumming roll.
@@ -654,6 +663,7 @@ const RECIPE: [Recipe; FEELS] = [
         spray: 0.0,
         suck: 0.0,
         drum: 0.8,
+        sett: 0.0,
     },
     // Ballast: loose coarse stone, +5 dB(A) (estimate), coarse ticks, thrown stones.
     Recipe {
@@ -664,6 +674,7 @@ const RECIPE: [Recipe; FEELS] = [
         spray: 0.0,
         suck: 0.0,
         drum: 0.3,
+        sett: 0.0,
     },
     // Gravel: +6 dB(A) (estimate: unbound gravel roads against dense asphalt, in-car and
     // coast-by comparisons give +5-10 dB(A)), the stones' crunch above all, over a bed
@@ -677,6 +688,7 @@ const RECIPE: [Recipe; FEELS] = [
         spray: 0.0,
         suck: 0.0,
         drum: 0.0,
+        sett: 0.0,
     },
     // Grass: -6 dB(A) (estimate: a soft, damping surface; the noise a low rumble near
     // 250 Hz), soft clods, torn turf when spinning.
@@ -688,6 +700,7 @@ const RECIPE: [Recipe; FEELS] = [
         spray: 0.25,
         suck: 0.0,
         drum: 0.0,
+        sett: 0.0,
     },
     // Earth: -2 dB(A) (estimate), a duller bed near 400 Hz, a little grit, clods.
     Recipe {
@@ -698,6 +711,7 @@ const RECIPE: [Recipe; FEELS] = [
         spray: 0.4,
         suck: 0.0,
         drum: 0.0,
+        sett: 0.0,
     },
     // Clay: -3 dB(A) (estimate), dull, clods, a little suck.
     Recipe {
@@ -708,6 +722,7 @@ const RECIPE: [Recipe; FEELS] = [
         spray: 0.4,
         suck: 0.35,
         drum: 0.0,
+        sett: 0.0,
     },
     // Dry sand: -6 dB(A) (estimate: loose sand deadens rolling noise; it is heard when it
     // is thrown), a low bed near 300 Hz.
@@ -719,6 +734,7 @@ const RECIPE: [Recipe; FEELS] = [
         spray: 1.0,
         suck: 0.0,
         drum: 0.0,
+        sett: 0.0,
     },
     // Wet sand: -6 dB(A) (estimate), lower, a softer spray, a little suck.
     Recipe {
@@ -729,6 +745,7 @@ const RECIPE: [Recipe; FEELS] = [
         spray: 0.6,
         suck: 0.2,
         drum: 0.0,
+        sett: 0.0,
     },
     // Mud: -3 dB(A) (estimate), low and thick, the suck above all.
     Recipe {
@@ -739,6 +756,24 @@ const RECIPE: [Recipe; FEELS] = [
         spray: 0.8,
         suck: 1.0,
         drum: 0.0,
+        sett: 0.0,
+    },
+    // Setts: the tyre's rolling noise on uneven stone paving, +6 dB(A) (estimate: the
+    // surface correction of a road traffic noise guideline for uneven sett paving at
+    // 50 km/h and above, +3 at 30 km/h, as remembered and not checked against its text;
+    // this bed grows with speed as asphalt's does, so it is 3 dB over that at 30 km/h;
+    // measured +5.5 in `ground_levels`), a little duller than asphalt's
+    // (estimate), and the stones' rumble, as strong as the bed before the ear's weighting
+    // (15 dB(A) under asphalt's bed alone at 50 km/h; an estimate, not yet judged by ear).
+    Recipe {
+        bed: 2.0,
+        bed_hz: 800.0,
+        tick: 0.0,
+        knock: 0.0,
+        spray: 0.0,
+        suck: 0.0,
+        drum: 0.0,
+        sett: 1.0,
     },
 ];
 
@@ -803,12 +838,14 @@ pub fn ground_voice(w: &WheelGround) -> [f32; LAYERS] {
         out[SPRAY] += wt * r.spray * spray;
         out[SUCK] += wt * r.suck * suck;
         out[DRUM] += wt * r.drum * roll;
+        out[SETT] += wt * r.sett * roll;
     }
     for x in &mut out[..DRUM] {
         *x *= l;
     }
     // Drumming of the wheel's travel (ruts, rough ground) wherever it is not asphalt.
     out[DRUM] = out[DRUM] * l + (1.0 - w.mix.rubber()) * 0.6 * load * (bump / 0.25).min(1.0);
+    out[SETT] *= l;
     for x in &mut out {
         *x = x.clamp(0.0, 1.0);
     }
@@ -898,6 +935,10 @@ struct GroundVoice {
     suck_d: f32,
     suck_burst: f32,
     drum: Svf,
+    /// Setts: the band-pass, and its coefficient for the centre `sett_hz`.
+    sett: Svf,
+    sett_hz: f32,
+    sett_k: f32,
     /// Fixed coefficients: tick low-pass, drum low-pass; per-sample decays: the suck's
     /// clustering. The sample rate's inverse (grain decays).
     tick_lp_k: f32,
@@ -922,7 +963,7 @@ struct Grain {
 /// Output gains of the layers: each alone at full intensity comes out about as loud as
 /// the others, the bursts a little quieter so their peaks stay under the soft limit
 /// (`ground_layers_bounded_and_balanced`).
-const LAYER_GAIN: [f32; LAYERS] = [3.1, 2.2, 7.0, 1.5, 8.0, 5.0];
+const LAYER_GAIN: [f32; LAYERS] = [3.1, 2.2, 7.0, 1.5, 8.0, 5.0, 5.0];
 
 impl GroundVoice {
     fn new(seed: u32, pan: [f32; 2], fs: f32) -> GroundVoice {
@@ -952,6 +993,9 @@ impl GroundVoice {
             suck_d: 0.0,
             suck_burst: 0.0,
             drum: Svf::default(),
+            sett: Svf::default(),
+            sett_hz: 0.0,
+            sett_k: 0.0,
             tick_lp_k: svf_k(3500.0, fs),
             drum_k: svf_k(55.0, fs),
             inv_fs: 1.0 / fs,
@@ -988,6 +1032,7 @@ impl GroundVoice {
             self.spray = Svf::default();
             self.suck = Svf::default();
             self.drum = Svf::default();
+            self.sett = Svf::default();
             self.knock_env = 0.0;
             self.suck_env = 0.0;
             self.suck_burst = 0.0;
@@ -999,7 +1044,7 @@ impl GroundVoice {
             lv[LAYERS + 2].clamp(0.0, 1.0),
             lv[LAYERS + 3].clamp(100.0, 1500.0),
         );
-        let l = [lv[0], lv[1], lv[2], lv[3], lv[4], lv[5]];
+        let l = [lv[0], lv[1], lv[2], lv[3], lv[4], lv[5], lv[6]];
         let n = self.noise.next();
         let (mut s, mut tick) = (0.0, 0.0);
         // (the bed's and the spray's coefficients again only when the centre has moved by
@@ -1101,6 +1146,16 @@ impl GroundVoice {
         }
         if l[DRUM] > 1e-5 {
             s += l[DRUM] * LAYER_GAIN[DRUM] * self.drum.lp(n, self.drum_k, 0.6);
+        }
+        if l[SETT] > 1e-5 {
+            // (the rate the tyre meets the stones; the coefficient again only when it has
+            // moved by more than 1 %)
+            let f0 = (v / m7_scene::setts::PITCH as f32).clamp(20.0, 400.0);
+            if (f0 - self.sett_hz).abs() > 0.01 * self.sett_hz {
+                self.sett_hz = f0;
+                self.sett_k = svf_k(f0, fs);
+            }
+            s += l[SETT] * LAYER_GAIN[SETT] * self.sett.bp(n, self.sett_k, 0.25);
         }
         // A soft limit at 1.5 (the bursts' peaks round off instead of clipping); the
         // crunch's own at 4, added only where it sounds (asphalt's output unchanged).
@@ -1831,7 +1886,7 @@ mod tests {
         let p = area.piece("gravel").unwrap();
         let x = crate::training::WALL_X - p.start_u - 12.0;
         sim.teleport(0, [x, p.centre_z], std::f64::consts::PI);
-        let hold = crate::shaping::RawInput {
+        let hold = crate::controls::shaping::RawInput {
             brake: 1.0,
             direct_pedals: true,
             ..Default::default()
@@ -1846,7 +1901,7 @@ mod tests {
             }
         }
         assert_eq!(sim.cars[0].car.telemetry().gear, -1);
-        let go = crate::shaping::RawInput {
+        let go = crate::controls::shaping::RawInput {
             throttle: 0.15,
             direct_pedals: true,
             ..Default::default()
@@ -1907,7 +1962,8 @@ mod tests {
             assert!(r.iter().chain(&s).all(|x| (0.0..=1.0).contains(x)));
             // Sliding is louder off the asphalt (on it the squeal is the tyre voices').
             let (ss, rs) = (s.iter().sum::<f32>(), r.iter().sum::<f32>());
-            if f == Feel::Rubber {
+            if f.rubber() == 1.0 {
+                // (asphalt and setts)
                 assert_eq!(ss, rs);
             } else {
                 assert!(ss > rs, "{f:?}: sliding is not louder");
@@ -2041,6 +2097,61 @@ mod tests {
         (l, r)
     }
 
+    /// The power of `x` (44.1 kHz) at each whole frequency from 40 to 300 Hz, each the mean
+    /// over the five round it.
+    fn low_spectrum(x: &[f32]) -> Vec<(f32, f32)> {
+        let raw: Vec<f32> = (38..=302)
+            .map(|f| {
+                let w = std::f32::consts::TAU * f as f32 / 44_100.0;
+                let (mut re, mut im) = (0.0f64, 0.0f64);
+                for (i, v) in x.iter().enumerate() {
+                    let (s, c) = (w * i as f32).sin_cos();
+                    re += (*v * c) as f64;
+                    im += (*v * s) as f64;
+                }
+                ((re * re + im * im) / (x.len() as f64).powi(2)) as f32
+            })
+            .collect();
+        (2..raw.len() - 2).map(|i| ((38 + i) as f32, raw[i - 2..=i + 2].iter().sum::<f32>() / 5.0)).collect()
+    }
+
+    /// Setts: a rumble at the rate the tyre meets the stones, its speed over their pitch
+    /// (83 Hz at 30 km/h, 139 Hz at 50 km/h); none on asphalt; silent at rest.
+    #[test]
+    fn setts_rumble_at_the_stones_rate() {
+        use crate::feel::Feel;
+        let voice = |f: Feel, kmh: f32| {
+            let g = WheelGround { mix: Mix::pure(f), v: kmh / 3.6, slide: 0.0, load: 1.0, sink: 0.0, bump: 0.0 };
+            let mut t = [0.0; GROUND_PARAMS];
+            t[..LAYERS].copy_from_slice(&ground_voice(&g));
+            t[LAYERS] = g.v;
+            t[LAYERS + 2] = coarseness(&g.mix);
+            t[LAYERS + 3] = bed_centre(&g.mix, 0.0);
+            let (l, _) = render_ground([t, [0.0; GROUND_PARAMS], [0.0; GROUND_PARAMS], [0.0; GROUND_PARAMS]], 3 * 44_100);
+            l[44_100..].to_vec()
+        };
+        // (the band within 5 Hz of the rate against the mean of 40 to 300 Hz)
+        let stands_out = |sp: &[(f32, f32)], f0: f32| {
+            let mean = sp.iter().map(|p| p.1).sum::<f32>() / sp.len() as f32;
+            let band: Vec<f32> = sp.iter().filter(|p| (p.0 - f0).abs() <= 5.0).map(|p| p.1).collect();
+            band.iter().sum::<f32>() / band.len() as f32 / mean
+        };
+        for kmh in [30.0f32, 50.0] {
+            let f0 = kmh / 3.6 / m7_scene::setts::PITCH as f32;
+            let sp = low_spectrum(&voice(Feel::Setts, kmh));
+            let peak = sp.iter().max_by(|a, b| a.1.total_cmp(&b.1)).unwrap().0;
+            println!("setts at {kmh} km/h: the rate {f0:.1} Hz, the voice's peak {peak} Hz, {:.1} times the mean of 40-300 Hz; asphalt {:.1} times", stands_out(&sp, f0), stands_out(&low_spectrum(&voice(Feel::Rubber, kmh)), f0));
+            assert!((peak - f0).abs() <= 5.0, "{kmh} km/h: peak at {peak} Hz, the stones' rate {f0}");
+            assert!(stands_out(&sp, f0) > 3.0);
+            assert!(stands_out(&low_spectrum(&voice(Feel::Rubber, kmh)), f0) < 2.0);
+        }
+        assert!((30.0f32 / 3.6 / m7_scene::setts::PITCH as f32 - 83.3).abs() < 0.1);
+        assert!((50.0f32 / 3.6 / m7_scene::setts::PITCH as f32 - 138.9).abs() < 0.1);
+        assert!(voice(Feel::Setts, 0.0).iter().all(|&x| x == 0.0));
+        let g = ground_voice(&WheelGround { mix: Mix::pure(Feel::Setts), v: 10.0, slide: 0.0, load: 1.0, sink: 0.0, bump: 0.0 });
+        assert!(g[SETT] > 0.05 && g[TICK] == 0.0 && g[DRUM] == 0.0, "{g:?}");
+    }
+
     #[test]
     fn ground_layers_bounded_and_balanced() {
         let n = 44_100;
@@ -2073,7 +2184,7 @@ mod tests {
         }
         // All four wheels, every layer full: still bounded.
         let (l, r) = render_ground(
-            [[1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 30.0, 20.0, 1.0, 1500.0]; 4],
+            [[1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 30.0, 20.0, 1.0, 1500.0]; 4],
             n,
         );
         assert!(l.iter().chain(&r).all(|x| x.is_finite() && x.abs() <= 1.0));

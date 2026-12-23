@@ -22,7 +22,7 @@ use m7_scene::{Cover, Surface};
 /// The kinds of ground a tyre can tell apart by ear and by the mark it leaves.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Feel {
-    /// Asphalt, concrete, paint, setts, pavements, paved yards: the tyre's own rubber on a
+    /// Asphalt, concrete, paint, pavements, paved yards: the tyre's own rubber on a
     /// hard, fine surface (a smooth rolling roar, the squeal, black rubber marks).
     Rubber,
     /// Bare rock: hard and rough (a rough roar and a drumming, half the squeal, faint
@@ -46,9 +46,12 @@ pub enum Feel {
     WetSand,
     /// Mud (sucks and slaps, a dark wet rut).
     Mud,
+    /// Stone setts: the tyre's rubber on hard stone still (the squeal, black rubber
+    /// marks), a louder roar and a rumble at the rate the tyre meets the stones.
+    Setts,
 }
 
-pub const FEELS: usize = 10;
+pub const FEELS: usize = 11;
 
 impl Feel {
     pub const ALL: [Feel; FEELS] = [
@@ -62,6 +65,7 @@ impl Feel {
         Feel::Sand,
         Feel::WetSand,
         Feel::Mud,
+        Feel::Setts,
     ];
 
     pub fn index(self) -> usize {
@@ -74,7 +78,7 @@ impl Feel {
     /// gives way before the rubber can stick and slip.
     pub fn rubber(self) -> f32 {
         match self {
-            Feel::Rubber => 1.0,
+            Feel::Rubber | Feel::Setts => 1.0,
             Feel::Rock => 0.5,
             _ => 0.0,
         }
@@ -87,9 +91,9 @@ pub fn of_surface(s: Surface, wet: bool) -> Feel {
         Surface::Asphalt
         | Surface::Paint
         | Surface::Island
-        | Surface::Stone
         | Surface::Pavement
         | Surface::Ground(Cover::Paved) => Feel::Rubber,
+        Surface::Stone => Feel::Setts,
         // The verge: the road's packed gravel and earth shoulder.
         Surface::Verge => Feel::Gravel,
         Surface::Ground(c) => match c {
@@ -152,10 +156,14 @@ pub fn at(sim: &crate::sim::Sim, x: f64, z: f64, y: f64) -> Feel {
     if let Some((a, b, x0)) = FORCE.with(|c| c.get()) {
         return if x < x0 { a } else { b };
     }
-    match &sim.road {
-        Some(road) => {
-            let t = &road.terrain;
+    match sim.roads() {
+        Some(roads) => {
             let y = if y.is_finite() { y } else { f64::INFINITY };
+            // (no ground in memory: the simulation holds until it is)
+            let Some(part) = roads.part_at(x, z) else {
+                return Feel::Rubber;
+            };
+            let t = part.terrain();
             of_surface(
                 t.surface_near(x, z, y).0,
                 t.moisture() == m7_physics::Moisture::Wet,
@@ -266,7 +274,7 @@ mod tests {
             let x = crate::training::WALL_X - p.start_u - 12.0;
             sim.teleport(0, [x, p.centre_z], std::f64::consts::PI);
             // (On the brakes: the ramps.)
-            let hold = crate::shaping::RawInput {
+            let hold = crate::controls::shaping::RawInput {
                 brake: 1.0,
                 direct_pedals: true,
                 ..Default::default()
@@ -374,6 +382,21 @@ mod tests {
         // The wet pad and the ford's bed.
         assert_eq!(of_look(Some(Look::WetAsphalt)), Feel::Rubber);
         assert_eq!(of_look(Some(Look::WetGravel)), Feel::Gravel);
+    }
+
+    /// Stone setts have a feel of their own, the eleventh: the tyre's rubber on a hard
+    /// surface still (all of the squeal), every table one row longer.
+    #[test]
+    fn stone_is_setts() {
+        assert_eq!(of_surface(Surface::Stone, false), Feel::Setts);
+        assert_eq!(of_surface(Surface::Stone, true), Feel::Setts);
+        assert_eq!(of_surface(Surface::Pavement, false), Feel::Rubber);
+        assert_eq!(Feel::ALL.len(), 11);
+        assert_eq!(Feel::Setts.rubber(), 1.0);
+        for (i, f) in Feel::ALL.iter().enumerate() {
+            assert_eq!(f.index(), i);
+        }
+        assert_eq!(Mix::pure(Feel::Setts).rubber(), 1.0);
     }
 
     #[test]

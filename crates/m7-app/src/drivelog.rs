@@ -50,7 +50,7 @@ pub const CHANNELS: [&str; NCH] = [
     "x",
     "z",
     "y",
-    // Road scene: road index, station along it [m], offset from its centre line [m,
+    // Road scene: the road's number (`RoadPiece::number`), station along it [m], offset from its centre line [m,
     // positive right]; NaN (null in JSON) on the lot. Static contact force [N].
     "road",
     "station",

@@ -1,20 +1,32 @@
-//! The coast road's timed run in the world (`road_course`): a band painted across the
-//! carriageway at the start line, at each split and at the finish line, a gate over the
-//! road at the start and at the finish: two posts on the pavements and a plain banner
-//! between them, green at the start, chequered at the finish, and the start box's four
-//! sides painted on the road before the start line (its START board and flag
-//! and its minimap dot are the lot's challenges', `world`, placed by `start_box`). Built
-//! in code into the streamed chunks, as the parked vehicles are
-//! (`road_view::build_chunk`), from the course as it is found in the scene: a rebake that
-//! moves a point moves its marks with it.
+//! The coast road's timed run in the world (`road_course`). Its start box, painted on the
+//! ground, and its flag stand at all times, placed from the list of challenges
+//! (`challenge_list`): nothing of the run is baked into the scene or read from it to place
+//! them, so the run is a file and an entry, with no rebake. The box is drawn into the
+//! streamed chunks (`road_view::build_chunk`), the flag by `world` with the lot's starts'.
+//!
+//! The rest of the course appears once the run is accepted (the start pressed in the box,
+//! `course_run::accepted`) and goes when the run is left: a band painted across the
+//! carriageway at the start line, at each split and at the finish line, and a gate over the
+//! road at the start and at the finish (two posts on the pavements and a plain banner
+//! between them, green at the start, chequered at the finish); the START board beside the
+//! box comes with them (`world`). They build up from the start box outward along the
+//! course in the second the run takes to be armed (`courses::CONE_FADE_S`), each springing
+//! up out of the road with a small overshoot, and go the same way backwards
+//! (`update_marks`).
 //!
 //! Drawn only, not solid: the posts stand on the pavement behind the kerb, or beside the
 //! verge, where a car that runs wide is already on the scene's own kerbs and ground, and
 //! the contact model's
 //! obstacles all come from the baked scene (a gate made solid here would be a thing the
 //! scene file does not know, and a post hit would end a run that the timing line
-//! already judges).
+//! already judges). They are drawn within `MARK_RANGE` of the camera, and cast the sun's
+//! shadow only on the presets that have one (`marks_cast`).
+//!
+//! What is drawn is found once per scene and per reading of the list and the files
+//! (`marks`, `challenge_list::generation`): `--watch-challenges` reads them again and the
+//! scene is rebuilt round the car (`challenge_watch`).
 
+use crate::meshes::MeshBuilder;
 use crate::road_course::{sample_on, POST_HALF};
 use crate::road_view::{Tiles, PAINT_LIFT};
 use crate::scene::RoadScene;
@@ -31,11 +43,13 @@ pub enum Kind {
 }
 
 /// A line of the course as drawn: its road (the route, or the start's street), its
-/// station on it and what it is.
+/// station on it, how far along the course it is and what it is.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Mark {
     pub road: usize,
     pub s: f64,
+    /// From the start along the course [m].
+    pub m: f64,
     pub kind: Kind,
     /// Its gate's posts' offsets from the centre line (the file's posts; none drawn at a
     /// split).
@@ -62,72 +76,88 @@ const SPLIT_YELLOW: [f32; 4] = [0.93, 0.78, 0.18, 1.0];
 const POST_GREY: [f32; 4] = [0.55, 0.56, 0.58, 1.0];
 
 /// The start box as drawn: its middle on the road (world x, y, z: the minimap's dot and
-/// the HUD's arrow) and its turn (`courses::Course::box_yaw`), and the START
-/// board's foot and turn (`world`'s board, read by a driver heading +Z at turn 0), if a
-/// clear spot was found for it.
+/// the HUD's arrow) and its turn, both from the list (`challenge_list::Entry::start`); the
+/// START board's foot and turn (`world`'s board, read by a driver heading +Z at turn 0),
+/// from the run's file, if it fits the scene; and the flag, from the list.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct StartBox {
     pub mid: [f64; 3],
     pub yaw: f64,
     pub board: Option<([f64; 3], f32)>,
     /// The start flag's pole: its foot (world x, y, z, sunk 10 cm into the ground under
-    /// it) and its turn (`world::flag_choices`).
+    /// it) and its turn (its cloth along the turned +X, `world::flag_sweep`).
     pub flag: ([f64; 3], f32),
 }
 
-/// The course as drawn in a scene: its lines, and its start box.
+/// The course as drawn in a scene: its lines (none when its file does not fit the
+/// scene), and its start box.
 #[derive(Debug, Default)]
 pub struct Drawn {
     pub marks: Vec<Mark>,
     pub start_box: Option<StartBox>,
+    /// The start boxes and flags of the list's other challenges on this scene, which
+    /// have no run in the game yet (no board).
+    pub others: Vec<StartBox>,
 }
 
 /// The start box's painted sides' width [m] (as the Scrub Loop's box).
 pub const BOX_LINE: f64 = 0.3;
 
 /// The course's lines and start box in this scene (none off the coast road's scene),
-/// found once per scene.
+/// found once per scene and per reading of the list and the files
+/// (`challenge_list::generation`: `--watch-challenges` read one again).
 pub fn marks(road: &RoadScene) -> Arc<Drawn> {
     let road_scene = road;
-    static CACHE: Mutex<Vec<(usize, Arc<Drawn>)>> = Mutex::new(Vec::new());
-    let key = Arc::as_ptr(&road.terrain) as usize;
-    if let Some((_, v)) = CACHE.lock().unwrap().iter().find(|(k, _)| *k == key) {
-        return v.clone();
-    }
-    let v = Arc::new(
-        // (`for_scene` reports a file that does not fit; then there are no marks.)
-        match crate::road_course::for_scene(road) {
-            Some(r) => Drawn {
-                marks: {
-                    // (The posts as offsets from the street's centre line, left first.)
-                    let mark = |road: usize, s: f64, kind: Kind, posts: [[f64; 2]; 2]| {
-                        let smp = sample_on(&road_scene.terrain, road, s);
-                        let off = posts
-                            .map(|p| (p[0] - smp.p[0]) * smp.n[0] + (p[1] - smp.p[1]) * smp.n[1]);
-                        Mark {
-                            road,
-                            s,
-                            kind,
-                            posts: [off[0].min(off[1]), off[0].max(off[1])],
-                        }
-                    };
-                    std::iter::once(mark(r.lead.roads[0], r.start.s, Kind::Start, r.posts[0]))
-                        .chain(
-                            r.splits
-                                .iter()
-                                .zip(&r.split_shown)
-                                .filter(|(_, &shown)| shown)
-                                .map(|(p, _)| mark(0, p.s, Kind::Split, [[0.0; 2]; 2])),
-                        )
-                        .chain([mark(r.finish_road, r.finish.s, Kind::Finish, r.posts[1])])
-                        .collect()
-                },
-                start_box: Some(start_box(&road.scene, &road.terrain, &r)),
-            },
-            None => Drawn::default(),
-        },
+    type Cache = Vec<((usize, u64), Arc<Drawn>)>;
+    static CACHE: Mutex<Cache> = Mutex::new(Vec::new());
+    let key = (
+        Arc::as_ptr(&road.terrain) as usize,
+        crate::challenge_list::generation(),
     );
-    let mut c = CACHE.lock().unwrap();
+    {
+        let mut c = CACHE.lock().unwrap_or_else(|e| e.into_inner());
+        // (What an older reading built is not asked for again.)
+        c.retain(|(k, _)| k.1 == key.1);
+        if let Some((_, v)) = c.iter().find(|(k, _)| *k == key) {
+            return v.clone();
+        }
+    }
+    // (`for_scene` reports a file that does not fit; then there are no lines.)
+    let course = crate::road_course::for_scene(road);
+    let v = Arc::new(Drawn {
+        marks: course.as_ref().map_or(Vec::new(), |r| {
+            // (The posts as offsets from the street's centre line, left first.)
+            let mark = |road: usize, s: f64, m: f64, kind: Kind, posts: [[f64; 2]; 2]| {
+                let smp = sample_on(&road_scene.terrain, road, s);
+                let off =
+                    posts.map(|p| (p[0] - smp.p[0]) * smp.n[0] + (p[1] - smp.p[1]) * smp.n[1]);
+                Mark {
+                    road,
+                    s,
+                    m,
+                    kind,
+                    posts: [off[0].min(off[1]), off[0].max(off[1])],
+                }
+            };
+            std::iter::once(mark(r.lead.roads[0], r.start.s, r.start.m, Kind::Start, r.posts[0]))
+                .chain(
+                    r.splits
+                        .iter()
+                        .zip(&r.split_shown)
+                        .filter(|(_, &shown)| shown)
+                        .map(|(p, _)| mark(0, p.s, p.m, Kind::Split, [[0.0; 2]; 2])),
+                )
+                .chain([mark(r.finish_road, r.finish.s, r.finish.m, Kind::Finish, r.posts[1])])
+                .collect()
+        }),
+        start_box: start_box(&road.scene, &road.terrain, course.as_deref()),
+        others: crate::challenge_list::on_scene(&road.scene)
+            .into_iter()
+            .filter(|(e, _)| e.id != crate::road_course::PLACE.key)
+            .map(|(_, m)| drawn_box(&road.terrain, m, None))
+            .collect(),
+    });
+    let mut c = CACHE.lock().unwrap_or_else(|e| e.into_inner());
     if let Some((_, v)) = c.iter().find(|(k, _)| *k == key) {
         return v.clone();
     }
@@ -135,69 +165,62 @@ pub fn marks(road: &RoadScene) -> Arc<Drawn> {
     v
 }
 
-/// Where the start box and its board are drawn (`StartBox`).
+/// Where the coast run's start box and flag are drawn, from its entry in the list
+/// (`challenge_list::on_scene`; none on a scene with no entry), with its START board from
+/// the run's file `r` when it fits the scene (`StartBox`). The box itself is the run's
+/// file's when it has one, the box the run is judged by: a list whose box lies more than
+/// `LIST_BOX_OFF` from it is reported, and the file's is drawn.
 pub fn start_box(
     scene: &m7_scene::Scene,
     t: &SceneTerrain,
-    r: &crate::road_course::Resolved,
-) -> StartBox {
-    use crate::road_course::{box_middle, BOARD_CLEAR, BOARD_OUT, BOARD_SEARCH, BOX_SIDE};
-    let (m, yaw) = box_middle(t, r);
-    let y = ground_y(t, m);
-    let board = r.board;
+    r: Option<&crate::road_course::Resolved>,
+) -> Option<StartBox> {
+    let (_, m) = crate::challenge_list::on_scene(scene)
+        .into_iter()
+        .find(|(e, _)| e.id == crate::road_course::PLACE.key)?;
+    let m = match r {
+        Some(r) => {
+            let ((a, yaw), b) = (r.box_at, m.box_at);
+            let off = (a[0] - b[0]).hypot(a[1] - b[1]);
+            if off > LIST_BOX_OFF {
+                bevy::log::warn!(
+                    "the list's start box for {} is {off:.1} m off its file's; the file's is drawn and judged",
+                    crate::road_course::PLACE.key
+                );
+            }
+            crate::challenge_list::Marks { box_at: a, box_yaw: yaw, ..m }
+        }
+        None => m,
+    };
+    Some(drawn_box(t, m, r.and_then(|r| r.board)))
+}
+
+/// How far the list's start box may lie from its file's before it is reported [m] (a
+/// choice: the list's figures are rounded to 1e-8 degrees, about a millimetre, so this
+/// is a box moved by hand).
+pub const LIST_BOX_OFF: f64 = 0.5;
+
+/// A list entry's box and flag as drawn, with a START board at `board` if it has one.
+fn drawn_box(t: &SceneTerrain, m: crate::challenge_list::Marks, board: Option<[f64; 2]>) -> StartBox {
+    let (mid, yaw) = (m.box_at, m.box_yaw);
     // (The board's face looks along +Z at turn 0: turned to look along the run's way.)
     let board_turn = yaw.cos().atan2(-yaw.sin()) as f32;
-    // The flag: beside the board (`world::flag_choices`), else beside the box in the
-    // board's own search (level with its far side, either hand, its cloth along the run's
-    // way or back), the first spot whose pole stands off every road and `BOARD_CLEAR`
-    // from every building and wall and whose cloth's sweep is `CLOTH_CLEAR` from them;
-    // failing that, the first whose pole is clear; failing that, the first of all: every
-    // start has a flag.
-    let mut spots: Vec<([f64; 2], f32)> = board.map_or(Vec::new(), |q| {
-        crate::world::flag_choices([m[0], m[1]], q, board_turn)
-    });
-    let (sn, cs) = yaw.sin_cos();
-    let (f, right) = ([cs, -sn], [sn, cs]);
-    let h = 0.5 * BOX_SIDE;
-    for side in [1.0, -1.0] {
-        let mut d = h + BOARD_OUT;
-        while d <= h + BOARD_OUT + BOARD_SEARCH {
-            let q = [
-                m[0] + f[0] * h + right[0] * side * d,
-                m[1] + f[1] * h + right[1] * side * d,
-            ];
-            let way = yaw as f32;
-            spots.push((q, way));
-            spots.push((q, way + std::f32::consts::PI));
-            d += 0.5;
-        }
-    }
-    let clear =
-        |q: [f64; 2]| t.owner_road(q[0], q[1]).is_none() && !near_built(scene, q, BOARD_CLEAR);
-    let swept = |(q, fly): &([f64; 2], f32)| {
-        crate::world::flag_sweep(*q, *fly)
-            .iter()
-            .all(|p| !near_built(scene, *p, CLOTH_CLEAR))
-    };
-    let (q, fly) = spots
-        .iter()
-        .find(|s| clear(s.0) && swept(s))
-        .or_else(|| spots.iter().find(|s| clear(s.0)))
-        .copied()
-        .unwrap_or(spots[0]);
+    let q = m.flag_at;
     StartBox {
-        mid: [m[0], y, m[1]],
+        mid: [mid[0], ground_y(t, mid), mid[1]],
         yaw,
         board: board.map(|q| ([q[0], t.height_at_bare(q[0], q[1]), q[1]], board_turn)),
-        flag: ([q[0], t.height_at_bare(q[0], q[1]) - 0.1, q[1]], fly),
+        flag: ([q[0], t.height_at_bare(q[0], q[1]) - 0.1, q[1]], m.flag_yaw as f32),
     }
 }
 
 /// The start flag's cloth keeps this far from every building and wall seen from above
 /// [m] (a choice: its swing, 0.22 m either way at most, and a little air).
+#[cfg(test)]
 pub const CLOTH_CLEAR: f64 = 0.5;
 
 /// Whether `q` lies within `clear` of a building or a wall (a kerb is not one).
+#[cfg(test)]
 pub(crate) fn near_built(scene: &m7_scene::Scene, q: [f64; 2], clear: f64) -> bool {
     use crate::road_course::near_line;
     scene
@@ -258,30 +281,302 @@ fn surface_y(t: &SceneTerrain, road: usize, s: f64, d: f64, p: [f64; 2]) -> f64 
     }
 }
 
-/// The marks whose middle lies in the chunk being built.
+/// The start boxes, when their middles lie in the chunk being built: the coast run's, the
+/// one part of its course drawn into the scene's chunks (the rest is `spawn_marks`'),
+/// and those of the list's other challenges on the scene.
 pub(crate) fn draw(tiles: &mut Tiles, road: &RoadScene) {
     let drawn = marks(road);
-    let t = road.terrain.as_ref();
-    if let Some(b) = &drawn.start_box {
+    for b in drawn.start_box.iter().chain(drawn.others.iter()) {
         if tiles.near(b.mid[0], b.mid[2], crate::road_course::BOX_SIDE) {
-            box_sides(tiles, t, b);
+            let bld = tiles.at(b.mid[0], b.mid[2], 1);
+            box_sides(bld, road.terrain.as_ref(), b);
         }
     }
+}
+
+/// A mark of the course on screen: its foot (world x, y, z: the middle of its line on
+/// the road) and how far along the build-up it comes (0 at the start, 1 at the finish).
+#[derive(Component)]
+pub struct CourseMark {
+    pub foot: [f64; 3],
+    pub at: f32,
+    /// The start gate's banner's middle (world x, y, z), where the paper falls from as the
+    /// run is armed (`burst`); none on the other marks.
+    pub burst: Option<[f64; 3]>,
+}
+
+/// The build-up's wave: the share of `courses::CONE_FADE_S` it takes to run from the
+/// start to the finish; each mark then springs up in the rest (a drawing choice: the
+/// last mark is up as the run is armed).
+pub const WAVE: f32 = 0.6;
+
+/// The course's marks (bands, gates, banners) are drawn this far from the camera at most
+/// [m] (a choice: as far as a band can be made out; at 400 m a banner 1 m high is about 2
+/// pixels of a 1080-line view at the chase camera's 62 degrees, `camera.rs`, a band 1 m
+/// deep on the road less than one). Measured from the mark's foot, the middle of its line.
+pub const MARK_RANGE: f32 = 400.0;
+
+/// Whether the course's marks cast the sun's shadow on this preset: not on `low` (it has
+/// no sun shadows, `quality::Preset::shadow`), on the others within `MARK_RANGE` (past it
+/// they are not drawn).
+pub fn marks_cast(p: crate::quality::Preset) -> bool {
+    p.shadow().is_some()
+}
+
+/// One mesh per line of the course (its band, and its gate at the start and the
+/// finish), its vertices about its foot, so it can spring up out of the road
+/// (`update_marks`); spawned hidden with the scene, drawn within `MARK_RANGE`, casting
+/// shadows as `marks_cast` says.
+pub(crate) fn spawn_marks(
+    commands: &mut Commands,
+    meshes: &mut Assets<Mesh>,
+    materials: &mut Assets<StandardMaterial>,
+    road: &RoadScene,
+) {
+    let drawn = marks(road);
+    let t = road.terrain.as_ref();
+    let length = drawn.marks.iter().map(|m| m.m).fold(0.0, f64::max).max(1.0);
+    let mat = materials.add(StandardMaterial {
+        base_color: Color::WHITE,
+        perceptual_roughness: 0.8,
+        ..default()
+    });
     for m in drawn.marks.iter() {
         let smp = sample_on(t, m.road, m.s);
-        if !tiles.near(smp.p[0], smp.p[1], 0.0) {
+        let y = t.level_height_bare(smp.p[0], smp.p[1], t.design_y(m.road, m.s, 0.0) + 0.3);
+        let foot = [smp.p[0], y, smp.p[1]];
+        let mut b = crate::meshes::with_origin([foot[0], foot[2]], || {
+            let mut b = MeshBuilder::new();
+            band(&mut b, t, m);
+            if m.kind != Kind::Split {
+                gate(&mut b, t, m);
+            }
+            b
+        });
+        for v in b.pos.iter_mut() {
+            v[1] -= y as f32;
+        }
+        let burst = (m.kind == Kind::Start).then(|| {
+            let mid = 0.5 * (m.posts[0] + m.posts[1]);
+            [
+                smp.p[0] + smp.n[0] * mid,
+                banner_bottom(t, m.road, m.s, m.posts) + 0.5 * BANNER_H,
+                smp.p[1] + smp.n[1] * mid,
+            ]
+        });
+        let mut e = commands.spawn((
+            crate::world::WorldEntity,
+            CourseMark {
+                foot,
+                at: (m.m / length).clamp(0.0, 1.0) as f32,
+                burst,
+            },
+            Mesh3d(meshes.add(b.build())),
+            MeshMaterial3d(mat.clone()),
+            Transform::from_translation(crate::origin::to_render(foot[0], foot[1], foot[2]))
+                .with_scale(Vec3::ZERO),
+            Visibility::Hidden,
+            bevy::camera::visibility::VisibilityRange::abrupt(0.0, MARK_RANGE),
+        ));
+        if !marks_cast(crate::quality::current()) {
+            e.insert(bevy::light::NotShadowCaster);
+        }
+    }
+}
+
+/// How much of a mark shows at `level` (0..1, `course_run::accepted` eased) when it comes
+/// at `at` along the build-up: 0 until the wave reaches it, then up to 1 over the rest of
+/// the build-up with an overshoot of about a tenth that settles (a drawing choice).
+pub fn spring(level: f32, at: f32) -> f32 {
+    let k = ((level - at * WAVE) / (1.0 - WAVE)).clamp(0.0, 1.0);
+    // (Back-out easing: 1 + c3 (k - 1)^3 + c1 (k - 1)^2, the overshoot 10 % at c1 = 1.70158.)
+    let (c1, c3) = (1.70158f32, 2.70158f32);
+    let u = k - 1.0;
+    1.0 + c3 * u * u * u + c1 * u * u
+}
+
+/// The course's marks follow the run (`course_run::accepted`): hidden until it is
+/// accepted, then built up from the start outward, and taken down from the finish back
+/// when it is left. Placed in render space every frame (the origin moves with the car).
+/// A new preset casts their shadows or not (`marks_cast`).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn update_marks(
+    mut commands: Commands,
+    time: Res<Time>,
+    runs: Res<crate::course_run::Runs>,
+    mut q: Query<(Entity, &CourseMark, &mut Transform, &mut Visibility)>,
+    mut cast: Local<Option<(bool, usize)>>,
+    mut eased: Local<f32>,
+    mut paper: Local<Option<(Handle<Mesh>, Vec<Handle<StandardMaterial>>)>>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+) {
+    // (The marks of a new scene are spawned as the preset says; a new preset, or new
+    // marks, set again.)
+    let now = (marks_cast(crate::quality::current()), q.iter().count());
+    if *cast != Some(now) {
+        *cast = Some(now);
+        for (e, _, _, _) in &q {
+            if now.0 {
+                commands.entity(e).remove::<bevy::light::NotShadowCaster>();
+            } else {
+                commands.entity(e).insert(bevy::light::NotShadowCaster);
+            }
+        }
+    }
+    let want = crate::course_run::accepted(&runs, crate::challenges::Place::Coast) as f32;
+    // (Rising, it follows the run's own clock; falling, it takes the same second back.)
+    let rate = time.delta_secs() / crate::courses::CONE_FADE_S as f32;
+    let before = *eased;
+    *eased = if want >= *eased {
+        want
+    } else {
+        (*eased - rate).max(want)
+    };
+    // Armed: the paper falls from the start gate.
+    if before < 1.0 && *eased >= 1.0 {
+        if let Some(at) = q.iter().find_map(|(_, m, _, _)| m.burst) {
+            let (mesh, mats) = paper.get_or_insert_with(|| {
+                (
+                    meshes.add(Rectangle::new(PAPER[0], PAPER[1])),
+                    PAPER_COLOURS
+                        .iter()
+                        .map(|c| {
+                            materials.add(StandardMaterial {
+                                base_color: Color::srgb(c[0], c[1], c[2]),
+                                perceptual_roughness: 0.7,
+                                double_sided: true,
+                                cull_mode: None,
+                                ..default()
+                            })
+                        })
+                        .collect(),
+                )
+            });
+            burst(&mut commands, at, mesh, mats, time.elapsed_secs_f64());
+        }
+    }
+    for (_, m, mut t, mut vis) in &mut q {
+        let k = if *eased > 0.0 { spring(*eased, m.at) } else { 0.0 };
+        let v = if k > 0.0 {
+            Visibility::Inherited
+        } else {
+            Visibility::Hidden
+        };
+        if *vis != v {
+            *vis = v;
+        }
+        let at = crate::origin::to_render(m.foot[0], m.foot[1], m.foot[2]);
+        let s = Vec3::splat(k);
+        if t.translation != at || t.scale != s {
+            t.translation = at;
+            t.scale = s;
+        }
+    }
+}
+
+/// A piece of the paper that falls from the start gate as the coast run is armed: where
+/// it is (world x, y, z), how it moves [m/s] and turns [rad/s], and how long it has been
+/// falling [s].
+#[derive(Component)]
+pub struct Paper {
+    pub at: [f64; 3],
+    pub v: Vec3,
+    pub spin: Vec3,
+    pub age: f32,
+    /// The road's height under the banner: a piece lies there once down.
+    pub floor: f64,
+}
+
+/// A piece of paper's size [m] (a choice: a scrap that reads at a few car lengths).
+const PAPER: [f32; 2] = [0.07, 0.05];
+/// How many pieces fall (a choice), and their colours.
+const PAPER_N: usize = 120;
+const PAPER_COLOURS: [[f32; 3]; 6] = [
+    [0.93, 0.78, 0.18],
+    [0.16, 0.52, 0.27],
+    [0.85, 0.22, 0.20],
+    [0.20, 0.42, 0.80],
+    [0.93, 0.93, 0.91],
+    [0.90, 0.45, 0.15],
+];
+/// How long a piece lasts [s] (a choice: down from the banner's 5 m and a few seconds on
+/// the road), and how fast paper this light falls in still air at most [m/s] (an estimate:
+/// light paper flutters down at about 1 to 2 m/s).
+const PAPER_LIFE: f32 = 7.0;
+const PAPER_FALL: f32 = 1.5;
+
+/// The paper's pieces, spread along the banner and thrown out a little either way
+/// (`seed`: a different fall each time).
+fn burst(
+    commands: &mut Commands,
+    at: [f64; 3],
+    mesh: &Handle<Mesh>,
+    mats: &[Handle<StandardMaterial>],
+    seed: f64,
+) {
+    // (A small generator of its own: the fall needs no more, and no dependency.)
+    let mut x = (seed.to_bits() ^ 0x9E37_79B9_7F4A_7C15) | 1;
+    let mut rnd = || {
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        (x >> 11) as f32 / (1u64 << 53) as f32
+    };
+    for i in 0..PAPER_N {
+        let (a, b, c) = (rnd() - 0.5, rnd() - 0.5, rnd());
+        commands.spawn((
+            crate::world::WorldEntity,
+            Paper {
+                at: [at[0] + 4.0 * a as f64, at[1], at[2] + 4.0 * b as f64],
+                v: Vec3::new(3.0 * a, 1.0 + 2.0 * c, 3.0 * b),
+                spin: Vec3::new(8.0 * (rnd() - 0.5), 8.0 * (rnd() - 0.5), 8.0 * (rnd() - 0.5)),
+                age: 0.0,
+                floor: at[1] - HEADROOM - 0.5 * BANNER_H + 0.02,
+            },
+            Mesh3d(mesh.clone()),
+            MeshMaterial3d(mats[i % mats.len()].clone()),
+            Transform::from_translation(crate::origin::to_render(at[0], at[1], at[2])),
+        ));
+    }
+}
+
+/// The paper falls: thrown out, slowed by the air to its fluttering pace, turning as it
+/// goes, lying on the road once down, and gone after `PAPER_LIFE`.
+pub(crate) fn update_paper(
+    mut commands: Commands,
+    time: Res<Time>,
+    mut q: Query<(Entity, &mut Paper, &mut Transform)>,
+) {
+    let dt = time.delta_secs();
+    for (e, mut p, mut t) in &mut q {
+        p.age += dt;
+        if p.age > PAPER_LIFE {
+            commands.entity(e).despawn();
             continue;
         }
-        band(tiles, t, m);
-        if m.kind != Kind::Split {
-            gate(tiles, t, m);
+        // (Drag towards the falling pace: a time constant of a quarter second, a choice.)
+        let target = Vec3::new(0.0, -PAPER_FALL, 0.0);
+        let k = (dt / 0.25).min(1.0);
+        p.v = p.v + (target - p.v) * k;
+        if p.at[1] <= p.floor {
+            continue;
         }
+        let v = p.v;
+        p.at = [
+            p.at[0] + (v.x * dt) as f64,
+            p.at[1] + (v.y * dt) as f64,
+            p.at[2] + (v.z * dt) as f64,
+        ];
+        let spin = p.spin * dt;
+        t.rotation = (t.rotation * Quat::from_euler(EulerRot::XYZ, spin.x, spin.y, spin.z)).normalize();
+        t.translation = crate::origin::to_render(p.at[0], p.at[1], p.at[2]);
     }
 }
 
 /// The band across the asphalt, draped on the surface: squares of `SQUARE`, chequered at
 /// the start and finish, yellow at a split.
-fn band(tiles: &mut Tiles, t: &SceneTerrain, m: &Mark) {
+fn band(b: &mut MeshBuilder, t: &SceneTerrain, m: &Mark) {
     let smp = sample_on(t, m.road, m.s);
     let (p, n) = (smp.p, smp.n);
     let tng = [n[1], -n[0]];
@@ -292,7 +587,6 @@ fn band(tiles: &mut Tiles, t: &SceneTerrain, m: &Mark) {
         let y = t.level_height_bare(q[0], q[1], t.design_y(m.road, m.s, d) + 0.3);
         crate::road_view::v3(q[0], y + 1.6 * PAINT_LIFT, q[1])
     };
-    let b = tiles.at(p[0], p[1], 1);
     let (l, r) = (-smp.hw[0], smp.hw[1]);
     let cols = ((r - l) / SQUARE).round().max(1.0) as usize;
     let rows = (BAND / SQUARE).round().max(1.0) as usize;
@@ -324,7 +618,7 @@ fn band(tiles: &mut Tiles, t: &SceneTerrain, m: &Mark) {
 }
 
 /// The start box's four sides, painted on the ground (draped: a piece every metre or so).
-fn box_sides(tiles: &mut Tiles, t: &SceneTerrain, b: &StartBox) {
+fn box_sides(bld: &mut MeshBuilder, t: &SceneTerrain, b: &StartBox) {
     let h = 0.5 * crate::road_course::BOX_SIDE;
     let (sn, cs) = b.yaw.sin_cos();
     // Along the box (the run's way) and across it, world x, z.
@@ -339,7 +633,6 @@ fn box_sides(tiles: &mut Tiles, t: &SceneTerrain, b: &StartBox) {
         let y = ground_y(t, q);
         crate::road_view::v3(q[0], y + 1.6 * PAINT_LIFT, q[1])
     };
-    let bld = tiles.at(b.mid[0], b.mid[2], 1);
     bld.colour = WHITE;
     let w = 0.5 * BOX_LINE;
     // Each side from corner to corner, its width inside and outside the box's edge by
@@ -365,7 +658,7 @@ fn box_sides(tiles: &mut Tiles, t: &SceneTerrain, b: &StartBox) {
 }
 
 /// Two slim posts on the pavements (the file's) and the banner between them.
-fn gate(tiles: &mut Tiles, t: &SceneTerrain, m: &Mark) {
+fn gate(b: &mut MeshBuilder, t: &SceneTerrain, m: &Mark) {
     let smp = sample_on(t, m.road, m.s);
     let (p, n) = (smp.p, smp.n);
     let [l, r] = m.posts;
@@ -373,7 +666,6 @@ fn gate(tiles: &mut Tiles, t: &SceneTerrain, m: &Mark) {
     let top = bottom + BANNER_H as f32;
     let across = Vec3::new(n[0] as f32, 0.0, n[1] as f32);
     let rot = Quat::from_rotation_arc(Vec3::X, across);
-    let b = tiles.at(p[0], p[1], crate::structures_view::LAYER_STRUCTURES);
     let pt = |d: f64| [p[0] + n[0] * d, p[1] + n[1] * d];
     // The posts, from 0.2 m into the ground (no gap on a slope) to 0.1 m over the
     // banner's top (choices).
@@ -432,19 +724,22 @@ fn gate(tiles: &mut Tiles, t: &SceneTerrain, m: &Mark) {
     }
 }
 
-/// One of the route hints' cones on screen (its index in `Sim::hint_cones`).
+/// One of the route hints' cones on screen: its index in `Sim::hint_cones`, and how far
+/// along the course's build-up it comes (`spring`; 0 at the start, 1 at the finish).
 #[derive(Component)]
-pub struct HintCone(pub usize);
+pub struct HintCone(pub usize, pub f32);
 
 /// The route hints' cones are drawn this far from the camera at most [m] (a choice: they
 /// matter at a junction ahead; past it a cone is a few pixels).
 pub const HINT_RANGE: f32 = 350.0;
 
 /// The route hints' cones (`Sim::hint_cones`) on screen: spawned when they are put out,
-/// gone when they are taken in, moved with the physics every frame (render space).
+/// gone when they are taken in, moved with the physics every frame (render space). While
+/// the run is being armed each springs up as the build-up's wave reaches it (`spring`).
 pub(crate) fn show_hint_cones(
     mut commands: Commands,
     sim: Res<crate::SimRes>,
+    runs: Res<crate::course_run::Runs>,
     mut seen: Local<Option<u32>>,
     mut assets: Local<Option<(Handle<Mesh>, Handle<StandardMaterial>)>>,
     mut meshes: ResMut<Assets<Mesh>>,
@@ -469,27 +764,44 @@ pub(crate) fn show_hint_cones(
                 )
             })
             .clone();
+        // (How far along the course each cone's side road meets it, as a share of the
+        // course.)
+        let course = sim.road.as_ref().and_then(|r| Some((r, crate::road_course::for_scene(r)?)));
+        // (Spawned at the size they spring to now, so none shows whole for a frame.)
+        let level = crate::course_run::accepted(&runs, crate::challenges::Place::Coast) as f32;
         for (i, c) in sim.hint_cones.iter().enumerate() {
             let p = c.base_position();
+            let at = course
+                .as_ref()
+                .and_then(|(road, r)| {
+                    let (m, _) = r.locate(&road.terrain, [p.x, p.z])?;
+                    Some((m / r.length().max(1.0)).clamp(0.0, 1.0) as f32)
+                })
+                .unwrap_or(0.0);
             commands.spawn((
-                HintCone(i),
+                HintCone(i, at),
                 Mesh3d(mesh.clone()),
                 MeshMaterial3d(mat.clone()),
-                Transform::from_translation(crate::origin::to_render(p.x, p.y, p.z)),
+                Transform::from_translation(crate::origin::to_render(p.x, p.y, p.z))
+                    .with_scale(Vec3::splat(if level > 0.0 { spring(level, at) } else { 1.0 })),
                 bevy::camera::visibility::VisibilityRange::abrupt(0.0, HINT_RANGE),
             ));
         }
         return;
     }
+    // (No run accepted: the cones are out for a picture, `M7_HINT_CONES`, and stand.)
+    let level = crate::course_run::accepted(&runs, crate::challenges::Place::Coast) as f32;
     for (_, h, mut t) in &mut q {
         if let Some(c) = sim.hint_cones.get(h.0) {
             let p = c.base_position();
             let r = c.q.quaternion();
             let at = crate::origin::to_render(p.x, p.y, p.z);
             let rot = Quat::from_xyzw(r.i as f32, r.j as f32, r.k as f32, r.w as f32);
-            if t.translation != at || t.rotation != rot {
+            let scale = Vec3::splat(if level > 0.0 { spring(level, h.1) } else { 1.0 });
+            if t.translation != at || t.rotation != rot || t.scale != scale {
                 t.translation = at;
                 t.rotation = rot;
+                t.scale = scale;
             }
         }
     }

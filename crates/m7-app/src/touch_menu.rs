@@ -123,7 +123,7 @@ pub fn activate(
             MenuOutcome::Stay
         }
         MenuItem::TractionAid => {
-            sim.cars[0].shaper.traction_aid = !sim.cars[0].shaper.traction_aid;
+            sim.aids.traction = !sim.aids.traction;
             MenuOutcome::Stay
         }
         MenuItem::Engine => {
@@ -349,7 +349,7 @@ impl Plugin for TouchMenuPlugin {
                 Update,
                 help_state
                     .in_set(crate::Stage::Input)
-                    .after(crate::input::gather_input),
+                    .after(crate::input::act),
             );
         }
     }
@@ -567,7 +567,7 @@ fn menu_rows(
                 on_off(sim.cars[0].car.transfer_engaged())
             ),
             MenuItem::TractionAid => {
-                format!("Traction aid: {}", on_off(sim.cars[0].shaper.traction_aid))
+                format!("Traction aid: {}", on_off(sim.aids.traction))
             }
             MenuItem::Engine => format!("Engine: {}", engine_label(sim)),
             MenuItem::Sound => format!("Sound: {}", on_off(sound)),
@@ -734,7 +734,8 @@ pub fn replay_bar_ui(
                         let b = egui::Button::new(text("Exit".into(), YELLOW))
                             .min_size(egui::vec2(BAR_EXIT_W, BAR_ITEM_H))
                             .fill(WIDGET);
-                        if ui.add(b).clicked() {
+                        // (pressed once: the live car waits for its ground)
+                        if ui.add_enabled(!rw.leaving(), b).clicked() {
                             exit = true;
                         }
                     });
@@ -1575,12 +1576,12 @@ mod tests {
     #[test]
     fn traction_aid_toggles_and_stays() {
         let mut sim = Sim::new();
-        let was = sim.cars[0].shaper.traction_aid;
+        let was = sim.aids.traction;
         assert_eq!(
             activate(MenuItem::TractionAid, &mut sim, false, None),
             Ok(MenuOutcome::Stay)
         );
-        assert_eq!(sim.cars[0].shaper.traction_aid, !was);
+        assert_eq!(sim.aids.traction, !was);
     }
 
     #[test]

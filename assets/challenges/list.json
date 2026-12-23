@@ -1,0 +1,54 @@
+{
+  "challenges": [
+    {
+      "id": "coast",
+      "type": "race",
+      "name": "LAMPARE - CEFALÙ",
+      "description": "From the restaurant on the Lampare beach at Castel di Tusa up to the SS113, west along the coast to Cefalù and through the town to its finish line.",
+      "ground": "tusa-cefalu",
+      "file": "coast.json",
+      "start": {
+        "at": [38.01065959, 14.25093666],
+        "heading_deg": 176.557704
+      },
+      "flag": {
+        "at": [38.0106271, 14.25087997],
+        "heading_deg": 86.52887
+      },
+      "length_m": 24129.0
+    },
+    {
+      "id": "circuit",
+      "type": "lap",
+      "name": "SCRUB LOOP",
+      "description": "Laps of the loop of dirt and gravel beside the lot, with its climb and its trial.",
+      "ground": "lot",
+      "file": "circuit.json",
+      "start": {
+        "at": [128.0, -5.0],
+        "yaw_deg": -90.0
+      },
+      "flag": {
+        "at": [138.051821, -2.627557],
+        "yaw_deg": 45.000001
+      },
+      "length_m": 1432.0
+    },
+    {
+      "id": "yard",
+      "type": "test-drive",
+      "name": "TEST YARD",
+      "description": "Set tasks on the flat yard against the clock: slalom, gates, ring, eight, stops and parking.",
+      "ground": "lot",
+      "file": "yard.json",
+      "start": {
+        "at": [95.25, 69.0],
+        "yaw_deg": -90.0
+      },
+      "flag": {
+        "at": [100.6375, 72.3],
+        "yaw_deg": 0.0
+      }
+    }
+  ]
+}

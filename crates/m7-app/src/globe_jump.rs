@@ -9,11 +9,17 @@
 //!    globe stays open, so the game holds still.
 //! 2. [`land`], every frame until it is done: the world's store is asked for the tiles
 //!    round the place, and once every tile within [`ROAD_REACH`] is in memory the car goes
-//!    onto the nearest road in them, in its right-hand lane, facing the road's own way
-//!    ([`lane_point`]); that becomes this run's start in the scene (the restart key comes
+//!    onto the nearest road in them, in its right-hand lane, facing the longer part of the
+//!    road ([`landing`]); that becomes this run's start in the scene (the restart key comes
 //!    back to it). With no road in reach the car stays at the place itself, on the
 //!    ground. The globe then comes down to the car in one camera move and closes
 //!    (`globe_shot`).
+//!
+//! A jump to a challenge on the earth (its ring on the globe clicked) lands the car
+//! exactly in its start box instead, facing the run's way (the list's compass bearing,
+//! `challenge_list::Entry::start`, turned into the world frame's yaw), stopped. Nothing is
+//! accepted on arrival: the world scene has no runs (the coast run is on the tusa-cefalu
+//! scene of the pack), so the box is where a run will start once it has one there.
 //!
 //! The lane is found in the tiles in memory: each tile's surface knows the road pieces in
 //! its cell and 128 m round it (`m7_scene::world::MARGIN`).
@@ -21,7 +27,7 @@
 use crate::scene::SceneId;
 use bevy::prelude::*;
 use m7_scene::s2cell;
-use m7_scene::SceneTerrain;
+use m7_scene::roads::{Roads, Which};
 
 /// A place farther than this from an area's frame's point is not jumped to in a world of
 /// format v10 (each area in a frame of its own) [m]: the frame's metres and the drawn
@@ -42,6 +48,9 @@ pub const GIVE_UP: f64 = 90.0;
 #[derive(Resource, Default)]
 pub struct Jump {
     pending: Option<([f64; 2], f64)>,
+    /// The jump goes to a challenge's start box: the compass bearing [deg] the car faces
+    /// there, put down on the place itself, not on the nearest road.
+    heading: Option<f64>,
     /// Where the car of the last jump was put (latitude, longitude [deg]), until the
     /// jump's shot has come down to it (`globe::shot`).
     pub landed: Option<[f64; 2]>,
@@ -53,96 +62,8 @@ impl Jump {
     }
 }
 
-/// Distance kept from a road's end when the car is put on it [m]: a barrier closes it
-/// there (`Sim::road_reset_point` keeps the same).
-pub const END_CLEAR: f64 = 8.0;
-
-/// What a tile says of the whole road one of its roads is a piece of
-/// (`m7_scene::format::RoadPiece`).
-#[derive(Clone, Copy, Debug)]
-pub struct Whole {
-    /// The scene's route (a road of kind `Main`).
-    pub route: bool,
-    /// Which of the piece's ends are cuts, not the road's ends (`format::cut`).
-    pub cut: u8,
-    /// The whole road's first and last station [m].
-    pub s0: f64,
-    pub s1: f64,
-}
-
-/// A place for the car: the point, the heading, the height of the road's own level, and
-/// how far the point is from the place asked for.
+/// A place for the car, and how far it is from the place asked for.
 pub type Landing = ([f64; 2], f64, f64, f64);
-
-/// The nearest road to `p` on a surface, as a place for the car: the point in the
-/// right-hand lane of the way it faces (a narrow street: its middle), 8 m clear of the
-/// road's ends, facing the longer part of the road. The lane's rule is
-/// `Sim::road_reset_point`'s. A road here may be a piece of one (a tile's): `whole` says
-/// what the tile knows of the whole road (None: the road is whole), and its sample is
-/// found by its station, not by counting.
-pub fn lane_point(
-    t: &SceneTerrain,
-    whole: impl Fn(usize) -> Option<Whole>,
-    p: [f64; 2],
-) -> Option<Landing> {
-    use m7_scene::format::{cut, flags::CLOSED};
-    let (ri, s, _, _) = t.nearest_section(p[0], p[1])?;
-    let ss = t.samples(ri);
-    let (first, last) = (ss.first()?, ss.last()?);
-    let w = whole(ri).unwrap_or(Whole {
-        route: ri == 0,
-        cut: 0,
-        s0: first.s,
-        s1: last.s,
-    });
-    // Clear of the road's own ends (the first and last open samples); a cut is no end.
-    let open = |q: &&m7_scene::RoadSample| q.flags & CLOSED == 0;
-    let lo = match w.cut & cut::FIRST {
-        0 => ss.iter().find(open).map_or(first.s, |q| q.s) + END_CLEAR,
-        _ => f64::NEG_INFINITY,
-    };
-    let hi = match w.cut & cut::LAST {
-        0 => ss.iter().rev().find(open).map_or(last.s, |q| q.s) - END_CLEAR,
-        _ => f64::INFINITY,
-    };
-    let s = if lo <= hi { s.clamp(lo, hi) } else { s };
-    let i = ss.partition_point(|q| q.s < s);
-    let smp = match (i.checked_sub(1).and_then(|k| ss.get(k)), ss.get(i)) {
-        (Some(a), Some(b)) => {
-            if s - a.s <= b.s - s {
-                a
-            } else {
-                b
-            }
-        }
-        (Some(a), None) => a,
-        (None, Some(b)) => b,
-        (None, None) => return None,
-    };
-    // Facing the longer part of the whole road.
-    let along = w.s1 - s >= s - w.s0;
-    // (offset to the right of the road's direction)
-    let total = smp.hw[0] + smp.hw[1];
-    let d = if w.route || smp.kerb == [0.0; 2] && smp.hw[0] == smp.hw[1] {
-        if along {
-            crate::scene::lane_offset(smp)
-        } else {
-            -m7_scene::bake::lane_offset_left(smp)
-        }
-    } else {
-        // A street: the middle of its asphalt if it has room for one car only, else to
-        // the right of the middle for the way the car faces.
-        let side = if total < 5.2 {
-            0.0
-        } else {
-            (0.25 * total).min(1.3)
-        };
-        0.5 * (smp.hw[1] - smp.hw[0]) + if along { side } else { -side }
-    };
-    let (q, ry, level) = t.road_point(ri, s, d);
-    let yaw = if along { ry } else { ry + std::f64::consts::PI };
-    Some((q, yaw, level, (q[0] - p[0]).hypot(q[1] - p[1])))
-}
 
 /// `--at`'s words for a position and heading, exactly there.
 fn at_words(p: [f64; 2], yaw: f64) -> String {
@@ -196,14 +117,18 @@ pub fn area_for(
 }
 
 /// Ask for a jump: [`start`], and the second half left for [`land`].
+/// `heading`: a challenge's start box at the place, the car to face this compass bearing
+/// [deg] exactly there (else the nearest road).
 pub fn ask(
     sim: &mut crate::sim::Sim,
     jump: &mut Jump,
     latlon: [f64; 2],
+    heading: Option<f64>,
     now: f64,
 ) -> Result<(), String> {
     let p = start(sim, latlon)?;
     jump.pending = Some((p, now));
+    jump.heading = heading;
     jump.landed = None;
     info!(
         "globe: jump to N {:.5} E {:.5}, the world frame's ({:.0}, {:.0})",
@@ -212,27 +137,14 @@ pub fn ask(
     Ok(())
 }
 
-/// Where the car lands for a place, once the ground round it is in memory: the nearest
-/// lane point of the tiles in memory within [`ROAD_REACH`], else None (the place itself).
+/// Where the car lands for a place, once the ground round it is in memory: the lane of the
+/// nearest road within [`ROAD_REACH`], facing the longer part of the road, else None (the
+/// place itself).
 pub fn landing(w: &crate::world_store::World, p: [f64; 2]) -> Option<Landing> {
-    let mut best: Option<Landing> = None;
-    for c in w.terrain.loaded() {
-        let Some(t) = w.tile(c) else { continue };
-        let whole = |ri: usize| {
-            t.scene.world.roads.get(ri).map(|r| Whole {
-                route: t.scene.roads[ri].kind == m7_scene::format::RoadKind::Main,
-                cut: r.cut,
-                s0: r.s0,
-                s1: r.s1,
-            })
-        };
-        if let Some(l) = lane_point(&t.terrain, whole, p) {
-            if l.3 <= ROAD_REACH && best.is_none_or(|b| l.3 < b.3) {
-                best = Some(l);
-            }
-        }
-    }
-    best
+    let on = w.street_at(p[0], p[1], ROAD_REACH, Which::Any)?;
+    let along = on.whole().s1 - on.s >= on.s - on.whole().s0;
+    let (q, yaw, level) = w.lane(&on, along);
+    Some((q, yaw, level, (q[0] - p[0]).hypot(q[1] - p[1])))
 }
 
 /// Whether every tile round `p` that the road is looked for in is in memory: the tiles
@@ -292,6 +204,30 @@ pub fn land(
         return;
     }
     jump.pending = None;
+    // A challenge's start box: the car exactly there, facing the run's way (the bearing
+    // turned through the world's own frame, as the scene's georeference turns it).
+    if let Some(deg) = jump.heading.take() {
+        let [lat, lon] = s2cell::latlon_of_xyz(w.frame.xyz(p[0], p[1]));
+        let to_local = |la: f64, lo: f64| w.frame.local_of(s2cell::xyz_of_latlon(la, lo));
+        let yaw = crate::challenge_file::bearing_yaw(&to_local, lat, lon, deg);
+        if let Err(e) = sim.set_start(0, &at_words(p, yaw)) {
+            let m = format!("{e}: the car is back at the area's start");
+            warn!("globe: {m}");
+            globe.said = Some(m);
+            globe.shot = None;
+            sim.cars[0].start_at = None;
+            sim.reset_to_start(0);
+            return;
+        }
+        info!(
+            "globe: landed in the challenge's start box at ({:.1}, {:.1}), facing {deg:.1} deg, {:.1} s after the jump",
+            p[0],
+            p[1],
+            now - since
+        );
+        jump.landed = Some([lat, lon]);
+        return;
+    }
     let at = match landing(&w, p) {
         Some((q, yaw, level, far)) => {
             // The start for this run (the restart key), then the car on the road's own
@@ -369,8 +305,11 @@ mod tests {
         assert!((yaw.to_radians() - 1.5).abs() < 1e-4);
     }
 
-    /// With a baked world (`M7_WORLD`): a jump to a place near the Busa's start puts the
-    /// car on a road, in a lane, on the road's level, and that is the run's start.
+    use m7_scene::roads::END_CLEAR;
+
+    /// With a baked world (`M7_WORLD`, the Busa's bricks: any other is an error): a jump to a
+    /// place near its start puts the car on a road, in a lane, on the road's level, and that
+    /// is the run's start.
     #[test]
     fn a_jump_lands_on_the_nearest_road() {
         let Some(w) = world() else {
@@ -378,6 +317,8 @@ mod tests {
             return;
         };
         let mut sim = crate::sim::Sim::new();
+        let busa = w.directory.places.iter().any(|p| p.name.starts_with("Riva"));
+        assert!(busa, "$M7_WORLD holds no Riva: this test's place is in the Busa's bricks ({})", w.root.display());
         // A place 300 m north-east of the area's start, as latitude and longitude.
         let s = w.directory.start;
         let want = [s[0] + 200.0, s[1] - 220.0];
