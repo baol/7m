@@ -448,9 +448,9 @@ pub static OPTIONS: &[Opt] = &[
         takes: Takes::Value("NAME"),
         group: Group::Start,
         about: "Drive under this name this run (not saved): the timed run on the coast road keeps\n\
-                its records by driver and by car. The Records tab of the drawer sets the saved name.",
+                its records by driver and by car. The records pane sets the saved name.",
         values: none,
-        default: "the name last set in the Records tab, else Player",
+        default: "the name last set in the records pane, else Player",
         needs: None,
         check: not_empty,
         example: "--scene tusa-cefalu --at lampare --driver Mia",

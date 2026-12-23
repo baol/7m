@@ -373,7 +373,7 @@ pub fn wheel_picks(wi: &WheelInput, steer_held: &mut i8) -> Vec<Pick> {
 }
 
 /// The last name, kept between game runs: the one driver's name of the game, the coast
-/// road's records' too (`road_records::load_driver`; the drawer's Records tab sets it).
+/// road's records' too (`road_records::load_driver`; the records pane sets it).
 pub fn file() -> PathBuf {
     crate::paths::dirs().config.join("driver.json")
 }
