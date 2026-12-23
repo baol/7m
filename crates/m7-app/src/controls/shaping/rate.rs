@@ -3,7 +3,7 @@
 
 /// How fast a pedal or the handbrake follows what is asked of it, a figure of each kind of
 /// device: the whole travel is 1, so 5 is a fifth of a second for all of it.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct RiseFall {
     /// Travel per second while more is asked [1/s].
     pub rise: f64,

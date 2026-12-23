@@ -10,6 +10,7 @@
 
 pub mod actions;
 pub mod device_file;
+pub mod figures;
 pub mod function;
 #[cfg(test)]
 mod rules;

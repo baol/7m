@@ -1,7 +1,7 @@
 //! What every device file has in common (`assets/controls/`, `assets/wheels/`, a player's
 //! own): its header, and its `settings`, read figure by figure. Which figures a kind has is
-//! the kind's own (`KeySettings` and its like). A file is whole: a figure missing or out of
-//! range refuses it, named with its line. Fields nobody asks for are let through.
+//! the kind's own (the keyboard's by its table, `figures`). A file is whole: a figure missing
+//! or out of range refuses it, named with its line. Fields nobody asks for are let through.
 
 use super::shaping::rate::RiseFall;
 use crate::data_file::{self, path, FileError, Reader, Seg};
@@ -47,6 +47,17 @@ impl<'a> DeviceFile<'a> {
             }
         }
         Ok(v)
+    }
+
+    /// The number at `settings.<place>` (`brake.rise`), any.
+    pub fn number(&self, place: &str) -> Result<f64, FileError> {
+        let field = format!("settings.{place}");
+        self.reader.num(self.value(&field)?, &path(&field))
+    }
+
+    /// The refusal of the figure at `settings.<place>`.
+    pub fn refused(&self, place: &str, what: String) -> FileError {
+        self.reader.at(&format!("settings.{place}"), what)
     }
 
     /// The figure `settings.<part>.<name>`, above 0.
@@ -95,7 +106,7 @@ impl<'a> DeviceFile<'a> {
     }
 
     fn refuse(&self, part: &str, name: &str, what: String) -> FileError {
-        self.reader.at(&format!("settings.{part}.{name}"), what)
+        self.refused(&format!("{part}.{name}"), what)
     }
 }
 

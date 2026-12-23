@@ -6,7 +6,7 @@
 use super::rate::{key_rate, towards, RiseFall};
 use super::RawInput;
 use crate::controls::device_file::DeviceFile;
-use crate::controls::CarSide;
+use crate::controls::{figures, CarSide};
 use crate::data_file::FileError;
 use std::sync::OnceLock;
 
@@ -15,7 +15,7 @@ const BUILT_IN: &str = include_str!("../../../../../assets/controls/keyboard.jso
 
 /// How the keys move the controls. The game's own figures are assumed: carried unchanged from
 /// the shaping before this module, no measured basis is recorded for them.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct KeySettings {
     pub steer: KeySteer,
     pub throttle: RiseFall,
@@ -26,7 +26,7 @@ pub struct KeySettings {
 
 /// The steering keys. Rates and limits are road-wheel angles on the lock they are calibrated
 /// on (`Hands::new`).
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct KeySteer {
     /// Turn rate at a standstill [lock fractions/s].
     pub turn: f64,
@@ -46,7 +46,7 @@ pub struct KeySteer {
 }
 
 /// The brake key.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct KeyBrake {
     /// How far the key presses the pedal (0..1]. Full pedal locks the rears (intended
     /// physics); a digital key presses most of the way, about the threshold of a hard stop.
@@ -58,28 +58,11 @@ pub struct KeyBrake {
 }
 
 impl KeySettings {
-    /// The settings of a keyboard's file, `file` its name for the errors. The file is whole:
-    /// a field missing or out of range refuses it. Fields this does not know are let through.
+    /// The settings of a keyboard's file, `file` its name for the errors, by the keyboard's
+    /// table (`figures::KEYBOARD`). The file is whole: a figure missing or out of range refuses
+    /// it. Fields this does not know are let through.
     pub fn from_text(file: &str, text: &str) -> Result<KeySettings, FileError> {
-        let f = DeviceFile::open(file, text, "keyboard")?;
-        Ok(KeySettings {
-            steer: KeySteer {
-                turn: f.figure("steer", "turn")?,
-                turn_half_speed: f.figure("steer", "turn_half_speed")?,
-                centre: f.figure("steer", "centre")?,
-                centre_half_speed: f.figure("steer", "centre_half_speed")?,
-                limit_half_speed: f.figure("steer", "limit_half_speed")?,
-                limit_floor: f.share("steer", "limit_floor")?,
-                extra_lock_speed: f.figure("steer", "extra_lock_speed")?,
-            },
-            throttle: f.rise_fall("throttle")?,
-            brake: KeyBrake {
-                limit: f.share("brake", "limit")?,
-                rise: f.figure("brake", "rise")?,
-                fall: f.figure("brake", "fall")?,
-            },
-            handbrake: f.rise_fall("handbrake")?,
-        })
+        figures::read(figures::KEYBOARD, &DeviceFile::open(file, text, "keyboard")?)
     }
 
     /// The game's own settings.
