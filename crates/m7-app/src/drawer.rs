@@ -67,7 +67,7 @@ fn span(t: &Tunable) -> Span {
 /// Figure `i` of a group. A power the game has as a whole number steps by whole ones.
 fn figure_span(g: &dyn FigureGroup, i: usize) -> Span {
     let f = g.rows()[i];
-    (f.min, f.max, f.unit == "power" && g.game_value(i).fract() == 0.0)
+    (f.min, f.max, f.unit == "exponent" && g.game_value(i).fract() == 0.0)
 }
 
 /// Slider / button step: integers step by 1, otherwise a 1-2-5 step of about 1/200 range.
@@ -2662,7 +2662,7 @@ mod tests {
         // The keyboard's powers step by whole numbers; the gamepad's, 2.5, does not.
         for g in GROUPS {
             for (i, f) in g.rows().into_iter().enumerate() {
-                let whole = f.unit == "power" && g.shown() == Shown::KeyboardTab;
+                let whole = f.unit == "exponent" && g.shown() == Shown::KeyboardTab;
                 assert_eq!(figure_span(*g, i).2, whole, "{}", g.name(i));
                 let v = g.game_value(i);
                 let shown: f64 = format_value(figure_span(*g, i), v).parse().unwrap();

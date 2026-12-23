@@ -1412,9 +1412,9 @@ so with the line and the game's figures drive; the next save keeps a copy of it 
 | `steer.return_halves_at` | 90 | km/h | the speed at which the wheel comes back half as fast |
 | `steer.reach_halves_at` | 50.4 | km/h | the speed at which the reach of a held steering key, how far it steers, is half of what it is when parking |
 | `steer.least_reach` | 0.18 | share of full lock | a held steering key always reaches at least this far, however fast |
-| `steer.reach_sharpness` | 2 | power | how sharply the reach of a held steering key shrinks around the speed at which it halves; meant as a whole number, a fraction works |
+| `steer.reach_sharpness` | 2 | exponent | how sharply the reach of a held steering key shrinks around the speed at which it halves; meant as a whole number, a fraction works |
 | `steer.parking_lock_halves_at` | 14.4 | km/h | a car with more lock than the reference: the speed at which half of its extra lock is left |
-| `steer.parking_lock_sharpness` | 4 | power | how sharply the extra lock of a car with more than the reference goes away around the speed at which it halves; meant as a whole number, a fraction works |
+| `steer.parking_lock_sharpness` | 4 | exponent | how sharply the extra lock of a car with more than the reference goes away around the speed at which it halves; meant as a whole number, a fraction works |
 | `throttle.press_speed` | 5 | pedal travels per second | how fast the throttle goes down while its key is held; 5 is a fifth of a second for all of it |
 | `throttle.release_speed` | 8 | pedal travels per second | how fast the throttle comes up when its key is let go |
 | `throttle.full_press` | 1 | share of pedal | how far a held throttle key presses |
@@ -1446,9 +1446,9 @@ get, brings that down while the wheels spin and gives it back when they grip.
 | Figure | Game's | Unit | What it does |
 | --- | --- | --- | --- |
 | `traction.acts_above_slip` | 0.12 | slip ratio | how much faster than the road the driven wheels may turn before the throttle is eased; 0.12 is 12 % |
-| `traction.ease_speed` | 2 | pedal travels per second | how fast the most throttle you get comes down just above that slip |
-| `traction.ease_more_per_slip` | 20 | per second for each 1 of slip | how much faster the throttle is eased the more the wheels spin; 20 adds 2 pedal travels per second for each further 10 % |
-| `traction.fastest_ease` | 8 | pedal travels per second | the fastest the throttle is eased, however much the wheels spin |
+| `traction.throttle_cut_speed` | 2 | pedal travels per second | how fast the most throttle you get comes down just above that slip |
+| `traction.cut_more_per_slip` | 20 | per second for each 1 of slip | how much faster the throttle is eased the more the wheels spin; 20 adds 2 pedal travels per second for each further 10 % |
+| `traction.fastest_cut` | 8 | pedal travels per second | the fastest the throttle is eased, however much the wheels spin |
 | `traction.give_back_speed` | 1.2 | pedal travels per second | how fast the throttle is given back once the wheels grip |
 | `traction.least_throttle` | 0.1 | share of pedal | the throttle that is always left to you; 1 turns the easing off |
 
@@ -1553,25 +1553,25 @@ at the bottom of the drawer says which; move that one first.
 | --- | --- | --- | --- |
 | `stick.full_stick_corner` | 1.2 | g | with aids on, full stick turns the wheels as far as a corner of this many g needs at the speed driven, and by the slip allowance more |
 | `stick.slip_allowance` | 6 | degrees | how much further full stick turns the wheels than the corner needs, for the tyres' slip, before speed takes some of it away |
-| `stick.allowance_whole_to` | 100.8 | km/h | the speed up to which the slip allowance is whole; above it the allowance shrinks |
+| `stick.allowance_whole_to` | 100.8 | km/h | the slip allowance over speed, first point: up to this speed it is whole |
 | `stick.fast_allowance` | 2.5 | degrees | what is left of the slip allowance when driving fast; less of it keeps the car steadier |
-| `stick.fast_allowance_at` | 169.2 | km/h | the speed at which the slip allowance has come down to the one when fast |
+| `stick.fast_allowance_at` | 169.2 | km/h | the slip allowance over speed, second point: at this speed it has come down to the one when fast |
 | `stick.top_allowance` | 2 | degrees | what is left of the slip allowance at the highest speeds |
-| `stick.top_allowance_from` | 199.8 | km/h | the speed from which the slip allowance is the one at the top |
+| `stick.top_allowance_from` | 199.8 | km/h | the slip allowance over speed, third point: from this speed on it is the one at the top |
 | `stick.slide_front_slip` | 9 | degrees | in a slide: how far full stick points the front tyres away from where they are going |
 | `stick.follow_rate` | 12 | per second | how eagerly the wheels follow the stick: each second they would cover the distance left this many times |
 | `stick.follow_slows_from` | 59.4 | km/h | in a slide: the speed above which the wheels follow the stick more slowly |
-| `stick.follow_slows_sharpness` | 2.5 | power | in a slide: how sharply the wheels follow the stick more slowly as the speed grows; 0 is not at all |
+| `stick.follow_slows_sharpness` | 2.5 | exponent | in a slide: how sharply the wheels follow the stick more slowly as the speed grows; 0 is not at all |
 | `stick.fastest_turn` | 10 | full locks per second | the fastest the wheels turn to follow the stick |
-| `stick.aids_from` | 7.2 | km/h | with aids on: the speed at which the help in a slide starts to come in |
-| `stick.aids_whole_over` | 10.8 | km/h | with aids on: how much more speed it takes until the help in a slide is whole |
-| `stick.sliding_counts_from` | 7.2 | km/h | the speed above which a tail that is out counts as a slide, in which there are no flicks |
 | `stick.hand_speed` | 800 | degrees of steering wheel per second | how fast the hands turn the steering wheel at most while the tail is in line |
 | `slide.begins_at` | 4 | degrees of rear slip | how far out the tail is when the wheels start to steer into the slide by themselves; from there on there are no flicks |
 | `slide.whole_at` | 8 | degrees of rear slip | how far out the tail is when the wheels steer into the slide fully |
 | `slide.catch` | 4 | degrees per rad/s | how much the hands steer against the car's rotation, for each rad/s of it |
 | `slide.catch_from` | 90 | km/h | with the tail in line: the speed at which steering against the car's rotation starts to come in |
 | `slide.catch_whole_at` | 180 | km/h | with the tail in line: the speed at which steering against the car's rotation is whole |
+| `slide.help_from` | 7.2 | km/h | with aids on: the speed from which steering into a slide and the catch come in |
+| `slide.help_whole_over` | 10.8 | km/h | with aids on: how much more speed it takes until they are whole |
+| `slide.counts_from` | 7.2 | km/h | the speed above which a tail that is out counts as a slide, in which there are no flicks |
 | `flick.edge` | 0.85 | share of stick travel | how far out the stick is at its edge; reaching it starts a flick |
 | `flick.starts_at` | 10 | stick travels per second | how fast an outward push of the stick has to be to start a flick |
 | `flick.ends_after` | 0.03 | seconds | how long the stick has to be slower than what starts a flick for the flick to end |

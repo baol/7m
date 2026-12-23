@@ -17,9 +17,6 @@
       "follow_slows_from": 59.4,
       "follow_slows_sharpness": 2.5,
       "fastest_turn": 10,
-      "aids_from": 7.2,
-      "aids_whole_over": 10.8,
-      "sliding_counts_from": 7.2,
       "hand_speed": 800
     },
     "slide": {
@@ -27,7 +24,10 @@
       "whole_at": 8,
       "catch": 4,
       "catch_from": 90,
-      "catch_whole_at": 180
+      "catch_whole_at": 180,
+      "help_from": 7.2,
+      "help_whole_over": 10.8,
+      "counts_from": 7.2
     },
     "flick": {
       "edge": 0.85,

@@ -193,7 +193,7 @@ const KEYBOARD_TABLE: &[Figure<KeySettings>] = figures! { KeySettings:
          what it is when parking";
     "steer.least_reach" = steer.least_reach, "Least reach", "share of full lock", 0.01, 1.0,
         "a held steering key always reaches at least this far, however fast";
-    "steer.reach_sharpness" = steer.reach_sharpness, "Reach sharpness", "power", 1.0, 8.0,
+    "steer.reach_sharpness" = steer.reach_sharpness, "Reach sharpness", "exponent", 1.0, 8.0,
         "how sharply the reach of a held steering key shrinks around the speed at which it \
          halves; meant as a whole number, a fraction works";
     "steer.parking_lock_halves_at" = steer.parking_lock_halves_at, "Parking lock halves at",
@@ -201,7 +201,7 @@ const KEYBOARD_TABLE: &[Figure<KeySettings>] = figures! { KeySettings:
         "a car with more lock than the reference: the speed at which half of its extra lock is \
          left";
     "steer.parking_lock_sharpness" = steer.parking_lock_sharpness, "Parking lock sharpness",
-        "power", 1.0, 8.0,
+        "exponent", 1.0, 8.0,
         "how sharply the extra lock of a car with more than the reference goes away around the \
          speed at which it halves; meant as a whole number, a fraction works";
     "throttle.press_speed" = throttle.press_speed, "Throttle press speed",
@@ -239,15 +239,16 @@ const CONTROLLER_TABLE: &[Figure<ControllerSettings>] = figures! { ControllerSet
         "how much further full stick turns the wheels than the corner needs, for the tyres' slip, \
          before speed takes some of it away";
     "stick.allowance_whole_to" = stick.margin_speed, "Allowance whole up to", "km/h", 10.0, 300.0,
-        "the speed up to which the slip allowance is whole; above it the allowance shrinks";
+        "the slip allowance over speed, first point: up to this speed it is whole";
     "stick.fast_allowance" = stick.margin_fast, "Allowance when fast", "degrees", 0.0, 20.0,
         "what is left of the slip allowance when driving fast; less of it keeps the car steadier";
     "stick.fast_allowance_at" = stick.margin_fast_speed, "Fast from", "km/h", 20.0, 400.0,
-        "the speed at which the slip allowance has come down to the one when fast";
+        "the slip allowance over speed, second point: at this speed it has come down to the one \
+         when fast";
     "stick.top_allowance" = stick.margin_top, "Allowance at the top", "degrees", 0.0, 20.0,
         "what is left of the slip allowance at the highest speeds";
     "stick.top_allowance_from" = stick.margin_top_speed, "Top from", "km/h", 30.0, 500.0,
-        "the speed from which the slip allowance is the one at the top";
+        "the slip allowance over speed, third point: from this speed on it is the one at the top";
     "stick.slide_front_slip" = stick.slip, "Front slip in a slide", "degrees", 1.0, 30.0,
         "in a slide: how far full stick points the front tyres away from where they are going";
     "stick.follow_rate" = stick.follow, "Wheels follow rate", "per second", 1.0, 60.0,
@@ -255,17 +256,11 @@ const CONTROLLER_TABLE: &[Figure<ControllerSettings>] = figures! { ControllerSet
          this many times";
     "stick.follow_slows_from" = stick.follow_speed, "Follow slows from", "km/h", 5.0, 300.0,
         "in a slide: the speed above which the wheels follow the stick more slowly";
-    "stick.follow_slows_sharpness" = stick.follow_fade, "Follow slows sharpness", "power", 0.0, 8.0,
+    "stick.follow_slows_sharpness" = stick.follow_fade, "Follow slows sharpness", "exponent", 0.0, 8.0,
         "in a slide: how sharply the wheels follow the stick more slowly as the speed grows; 0 is \
          not at all";
     "stick.fastest_turn" = stick.follow_limit, "Fastest turn", "full locks per second", 1.0, 40.0,
         "the fastest the wheels turn to follow the stick";
-    "stick.aids_from" = stick.aid_from, "Slide help from", "km/h", 0.0, 50.0,
-        "with aids on: the speed at which the help in a slide starts to come in";
-    "stick.aids_whole_over" = stick.aid_over, "Slide help whole over", "km/h", 1.0, 50.0,
-        "with aids on: how much more speed it takes until the help in a slide is whole";
-    "stick.sliding_counts_from" = stick.slide_speed, "Sliding counts from", "km/h", 0.0, 50.0,
-        "the speed above which a tail that is out counts as a slide, in which there are no flicks";
     "stick.hand_speed" = stick.hand_speed, "Hand speed", "degrees of steering wheel per second",
         100.0, 3000.0,
         "how fast the hands turn the steering wheel at most while the tail is in line";
@@ -281,6 +276,12 @@ const CONTROLLER_TABLE: &[Figure<ControllerSettings>] = figures! { ControllerSet
          come in";
     "slide.catch_whole_at" = slide.catch_full, "Catch whole at", "km/h", 10.0, 400.0,
         "with the tail in line: the speed at which steering against the car's rotation is whole";
+    "slide.help_from" = stick.aid_from, "Slide help from", "km/h", 0.0, 50.0,
+        "with aids on: the speed from which steering into a slide and the catch come in";
+    "slide.help_whole_over" = stick.aid_over, "Slide help whole over", "km/h", 1.0, 50.0,
+        "with aids on: how much more speed it takes until they are whole";
+    "slide.counts_from" = stick.slide_speed, "Slide counts from", "km/h", 0.0, 50.0,
+        "the speed above which a tail that is out counts as a slide, in which there are no flicks";
     "flick.edge" = flick.edge, "Edge", "share of stick travel", 0.3, 1.0,
         "how far out the stick is at its edge; reaching it starts a flick";
     "flick.starts_at" = flick.speed, "Flick starts at", "stick travels per second", 1.0, 50.0,
@@ -346,13 +347,13 @@ const AIDS_TABLE: &[Figure<AidSettings>] = figures! { AidSettings:
     "traction.acts_above_slip" = traction.slip, "Acts above slip", "slip ratio", 0.02, 0.5,
         "how much faster than the road the driven wheels may turn before the throttle is eased; \
          0.12 is 12 %";
-    "traction.ease_speed" = traction.ease, "Ease speed", "pedal travels per second", 0.0, 20.0,
+    "traction.throttle_cut_speed" = traction.ease, "Throttle cut speed", "pedal travels per second", 0.0, 20.0,
         "how fast the most throttle you get comes down just above that slip";
-    "traction.ease_more_per_slip" = traction.ease_per_slip, "Ease more per slip",
+    "traction.cut_more_per_slip" = traction.ease_per_slip, "Cut more per slip",
         "per second for each 1 of slip", 0.0, 100.0,
         "how much faster the throttle is eased the more the wheels spin; 20 adds 2 pedal travels \
          per second for each further 10 %";
-    "traction.fastest_ease" = traction.ease_limit, "Fastest ease", "pedal travels per second",
+    "traction.fastest_cut" = traction.ease_limit, "Fastest cut", "pedal travels per second",
         0.5, 40.0,
         "the fastest the throttle is eased, however much the wheels spin";
     "traction.give_back_speed" = traction.give_back, "Give-back speed", "pedal travels per second",

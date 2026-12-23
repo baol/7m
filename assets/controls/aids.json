@@ -6,9 +6,9 @@
   "settings": {
     "traction": {
       "acts_above_slip": 0.12,
-      "ease_speed": 2,
-      "ease_more_per_slip": 20,
-      "fastest_ease": 8,
+      "throttle_cut_speed": 2,
+      "cut_more_per_slip": 20,
+      "fastest_cut": 8,
       "give_back_speed": 1.2,
       "least_throttle": 0.1
     }

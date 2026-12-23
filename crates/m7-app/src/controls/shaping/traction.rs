@@ -102,7 +102,7 @@ mod tests {
         };
         let e = refused(|v| v["settings"]["traction"] = json!({ "acts_above_slip": 0.12 }));
         assert_eq!(e.field, "settings.traction");
-        assert!(e.what.contains("\"ease_speed\" is missing"), "{e}");
+        assert!(e.what.contains("\"throttle_cut_speed\" is missing"), "{e}");
         let e = refused(|v| v["settings"]["traction"]["give_back_speed"] = json!(0));
         assert_eq!(e.field, "settings.traction.give_back_speed");
         // (A ceiling that cannot go under the whole pedal is fair; one above it is not.)
