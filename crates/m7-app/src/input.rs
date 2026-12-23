@@ -128,14 +128,11 @@ pub(crate) fn gather_input(
     let key_thr = held(Action::Throttle);
     let key_brk = held(Action::Brake);
     r.steer = (key_right as i32 - key_left as i32) as f64;
-    r.throttle = if key_thr { 1.0 } else { 0.0 };
-    // (The brake key presses as far as the settings of the hands it goes to say.)
-    let hands = sim.0.cars[0].controller.hands();
-    r.brake = if key_brk {
-        hands.settings().keys.brake.limit
-    } else {
-        0.0
-    };
+    // (The pedal keys press as far as the settings of the hands they go to say.)
+    let feel = &sim.0.cars[0].controller.hands().settings().keys;
+    let pressed = |key: bool, full: f64| if key { full } else { 0.0 };
+    r.throttle = pressed(key_thr, feel.throttle.full_press);
+    r.brake = pressed(key_brk, feel.brake.full_press);
     asked.from = Source {
         steer: Some(DeviceKind::Keyboard),
         pedals: Some(DeviceKind::Keyboard),
@@ -1062,18 +1059,24 @@ mod tests {
         assert!(!cones_back(sim));
     }
 
-    /// The brake key's limit is the one the car's own hands were given, whichever set that is.
+    /// How far a pedal key presses is what the car's own hands were given, whichever set that is.
     #[test]
-    fn the_brake_key_presses_as_far_as_the_hands_settings_say() {
+    fn the_pedal_keys_press_as_far_as_the_hands_settings_say() {
         use bevy::prelude::{ButtonInput, KeyCode};
         let mut mine = crate::controls::settings::Settings::fixture();
-        mine.keys.brake.limit = 0.4;
+        mine.keys.throttle.full_press = 0.6;
+        mine.keys.brake.full_press = 0.4;
         let mut w = world(crate::sim::Sim::with_settings(mine));
         w.resource_mut::<ButtonInput<KeyCode>>()
             .press(KeyCode::ArrowDown);
         run_input(&mut w);
         let raw = w.resource::<crate::controls::Seat>().frame().raw;
-        assert_eq!(raw.brake, 0.4);
+        assert_eq!((raw.throttle, raw.brake), (0.0, 0.4));
+        w.resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::ArrowUp);
+        run_input(&mut w);
+        let raw = w.resource::<crate::controls::Seat>().frame().raw;
+        assert_eq!((raw.throttle, raw.brake), (0.6, 0.4));
     }
 
     /// The pause key toggles the pause, but not while the touch menu is open (the game

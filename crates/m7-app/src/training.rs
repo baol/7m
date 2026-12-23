@@ -1495,14 +1495,14 @@ mod tests {
         // Stop and hold on the brake.
         for _ in 0..(3.0 / DT) as usize {
             sim.tick(&RawInput {
-                brake: Settings::fixture().keys.brake.limit,
+                brake: Settings::fixture().keys.brake.full_press,
                 ..Default::default()
             });
         }
         let u0 = u_of(&sim);
         for _ in 0..(3.0 / DT) as usize {
             sim.tick(&RawInput {
-                brake: Settings::fixture().keys.brake.limit,
+                brake: Settings::fixture().keys.brake.full_press,
                 ..Default::default()
             });
         }

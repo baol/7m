@@ -108,7 +108,7 @@ pub(crate) fn auto_shift(sim: &mut Sim, max_gear: i32) {
 /// How far the brake key presses the pedal for the scripted driver: by the frozen settings,
 /// those of the hands it drives with (`run`).
 pub(crate) fn key_brake() -> f64 {
-    Settings::fixture().keys.brake.limit
+    Settings::fixture().keys.brake.full_press
 }
 
 pub(crate) fn speed_throttle(sim: &Sim, target: f64) -> (f64, f64) {

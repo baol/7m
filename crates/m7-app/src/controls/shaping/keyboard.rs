@@ -18,31 +18,46 @@ const BUILT_IN: &str = include_str!("../../../../../assets/controls/keyboard.jso
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct KeySettings {
     pub steer: KeySteer,
-    pub throttle: RiseFall,
+    pub throttle: KeyThrottle,
     pub brake: KeyBrake,
     /// The handbrake, while the keys give the pedals (`Hands::step`).
     pub handbrake: RiseFall,
 }
 
 /// The steering keys. Rates and limits are road-wheel angles on the lock they are calibrated
-/// on (`Hands::new`).
+/// on (`Hands::new`). (Speeds are in m/s here, in km/h in the file and on screen.)
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct KeySteer {
     /// Turn rate at a standstill [lock fractions/s].
-    pub turn: f64,
+    pub turn_in_speed: f64,
     /// Speed at which the turn rate has halved [m/s].
-    pub turn_half_speed: f64,
+    pub turn_in_halves_at: f64,
     /// Centring rate at a standstill [lock fractions/s]: faster than turning in (the caster
     /// pulls the wheel back).
-    pub centre: f64,
+    pub return_speed: f64,
     /// Speed at which the centring rate has halved [m/s].
-    pub centre_half_speed: f64,
-    /// Speed at which the largest steering angle has halved [m/s].
-    pub limit_half_speed: f64,
+    pub return_halves_at: f64,
+    /// Speed at which a held key's reach, the largest steering angle, has halved [m/s].
+    pub reach_halves_at: f64,
     /// Its least fraction at speed (0..1], so there is always countersteer.
-    pub limit_floor: f64,
+    pub least_reach: f64,
     /// Speed at which half of a longer rack's extra lock is left [m/s].
-    pub extra_lock_speed: f64,
+    pub parking_lock_halves_at: f64,
+    /// The power by which the reach shrinks around `reach_halves_at`.
+    pub reach_sharpness: f64,
+    /// The power by which the extra lock goes around `parking_lock_halves_at`.
+    pub parking_lock_sharpness: f64,
+}
+
+/// The throttle key.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct KeyThrottle {
+    /// How far the key presses the pedal (0..1].
+    pub full_press: f64,
+    /// Pedal travel per second while pressed [1/s].
+    pub press_speed: f64,
+    /// Pedal travel per second when released [1/s].
+    pub release_speed: f64,
 }
 
 /// The brake key.
@@ -50,11 +65,11 @@ pub struct KeySteer {
 pub struct KeyBrake {
     /// How far the key presses the pedal (0..1]. Full pedal locks the rears (intended
     /// physics); a digital key presses most of the way, about the threshold of a hard stop.
-    pub limit: f64,
+    pub full_press: f64,
     /// Pedal travel per second while pressed [1/s].
-    pub rise: f64,
+    pub press_speed: f64,
     /// Pedal travel per second when released [1/s].
-    pub fall: f64,
+    pub release_speed: f64,
 }
 
 impl KeySettings {
@@ -78,17 +93,28 @@ impl KeySettings {
 /// Largest keyboard steering fraction at forward speed `v` [m/s] with `lock` [deg] at
 /// full lock. The limits are road-wheel angles calibrated on the full lock `base` [deg]
 /// (`Hands::new`), for every car. As a road-wheel angle: `base` when parking, falling as
-/// 1/(1 + (v / `limit_half_speed`)^2), never below `limit_floor` of `base`; a rack with more
-/// lock adds its extra only at walking pace (fading as 1/(1 + (v / `extra_lock_speed`)^4)).
+/// 1/(1 + (v / `reach_halves_at`)^`reach_sharpness`), never below `least_reach` of `base`; a
+/// rack with more lock adds its extra only at walking pace (fading as
+/// 1/(1 + (v / `parking_lock_halves_at`)^`parking_lock_sharpness`)).
 /// With the game's figures and 24.7 deg: 8.4 deg at 70 km/h, never below 4.4 deg; 0.3 of the
 /// extra at 18 km/h, under 1 % from 50 km/h.
 pub fn key_steer_limit(v: f64, lock: f64, base: f64, keys: &KeySettings) -> f64 {
     let k = &keys.steer;
     let lock = lock.max(5.0);
     let v = v.abs();
-    let frac = (1.0 / (1.0 + (v / k.limit_half_speed).powi(2))).max(k.limit_floor);
-    let extra = (lock - base).max(0.0) / (1.0 + (v / k.extra_lock_speed).powi(4));
+    let frac = (1.0 / (1.0 + raised(v / k.reach_halves_at, k.reach_sharpness))).max(k.least_reach);
+    let fade = raised(v / k.parking_lock_halves_at, k.parking_lock_sharpness);
+    let extra = (lock - base).max(0.0) / (1.0 + fade);
     (frac * (base / lock) + extra / lock).min(1.0)
+}
+
+/// `x` to the power `p`, a whole one by multiplying.
+fn raised(x: f64, p: f64) -> f64 {
+    if p.fract() == 0.0 {
+        x.powi(p as i32)
+    } else {
+        x.powf(p)
+    }
 }
 
 /// Keyboard steering at forward speed `v` [m/s] with `lock` [deg] at full lock: (limit,
@@ -100,8 +126,8 @@ pub fn key_rates(v: f64, lock: f64, base: f64, keys: &KeySettings) -> (f64, f64,
     let k = &keys.steer;
     let limit = key_steer_limit(v, lock, base, keys);
     let scale = limit / key_steer_limit(v, base, base, keys);
-    let turn_rate = scale * k.turn / (1.0 + v / k.turn_half_speed);
-    let centre_rate = scale * k.centre / (1.0 + v / k.centre_half_speed);
+    let turn_rate = scale * k.turn_in_speed / (1.0 + v / k.turn_in_halves_at);
+    let centre_rate = scale * k.return_speed / (1.0 + v / k.return_halves_at);
     (limit, turn_rate, centre_rate)
 }
 
@@ -124,7 +150,7 @@ pub fn key_steer(
 }
 
 /// (throttle, brake) after one tick on keys, the throttle at most `limit` (0..1) of what the key
-/// asks. How far the brake key asks is in `raw` already (`KeyBrake::limit`, where the keys are
+/// asks. How far a pedal key asks is in `raw` already (its `full_press`, where the keys are
 /// read).
 pub fn key_pedals(
     throttle: f64,
@@ -137,8 +163,14 @@ pub fn key_pedals(
     let (t, b) = (&keys.throttle, &keys.brake);
     let target = raw.throttle.clamp(0.0, 1.0) * limit;
     (
-        towards(throttle, target, t.rise, t.fall, dt),
-        towards(brake, raw.brake.clamp(0.0, 1.0), b.rise, b.fall, dt),
+        towards(throttle, target, t.press_speed, t.release_speed, dt),
+        towards(
+            brake,
+            raw.brake.clamp(0.0, 1.0),
+            b.press_speed,
+            b.release_speed,
+            dt,
+        ),
     )
 }
 
@@ -155,22 +187,25 @@ mod tests {
     fn the_fixtures_figures() {
         let expected = KeySettings {
             steer: KeySteer {
-                turn: 2.2,
-                turn_half_speed: 10.0,
-                centre: 3.5,
-                centre_half_speed: 25.0,
-                limit_half_speed: 14.0,
-                limit_floor: 0.18,
-                extra_lock_speed: 4.0,
+                turn_in_speed: 2.2,
+                turn_in_halves_at: 10.0,
+                return_speed: 3.5,
+                return_halves_at: 25.0,
+                reach_halves_at: 14.0,
+                least_reach: 0.18,
+                parking_lock_halves_at: 4.0,
+                reach_sharpness: 2.0,
+                parking_lock_sharpness: 4.0,
             },
-            throttle: RiseFall {
-                rise: 5.0,
-                fall: 8.0,
+            throttle: KeyThrottle {
+                full_press: 1.0,
+                press_speed: 5.0,
+                release_speed: 8.0,
             },
             brake: KeyBrake {
-                limit: 0.7,
-                rise: 5.0,
-                fall: 10.0,
+                full_press: 0.7,
+                press_speed: 5.0,
+                release_speed: 10.0,
             },
             handbrake: RiseFall {
                 rise: 10.0,
@@ -180,6 +215,36 @@ mod tests {
         let read = KeySettings::from_text("keyboard.json", KEYBOARD_FIXTURE);
         assert_eq!(read, Ok(expected));
         assert_eq!(Settings::fixture().keys, expected);
+    }
+
+    /// The keys' law on the frozen figures is the one they were written down for, its figures
+    /// and powers in the code, bit for bit: over speeds to 250 km/h and locks from a short
+    /// rack's to the drift setup's.
+    #[test]
+    fn the_law_with_its_figures_written_out() {
+        let base = crate::controls::shaping::TEST_BASE_LOCK_DEG;
+        let keys = Settings::fixture().keys;
+        for lock in [3.0, 20.0, base, 33.0, 48.2] {
+            for v in (0..=280).map(|i| 0.25 * i as f64) {
+                let reach = |lock: f64| {
+                    let lock = lock.max(5.0);
+                    let frac = (1.0 / (1.0 + (v / 14.0).powi(2))).max(0.18);
+                    let extra = (lock - base).max(0.0) / (1.0 + (v / 4.0).powi(4));
+                    (frac * (base / lock) + extra / lock).min(1.0)
+                };
+                let (limit, scale) = (reach(lock), reach(lock) / reach(base));
+                let turn = scale * 2.2 / (1.0 + v / 10.0);
+                let centre = scale * 3.5 / (1.0 + v / 25.0);
+                let r = key_rates(v, lock, base, &keys);
+                assert_eq!(
+                    [r.0, r.1, r.2].map(f64::to_bits),
+                    [limit, turn, centre].map(f64::to_bits),
+                    "lock {lock}, {v} m/s"
+                );
+            }
+        }
+        // (A power between two whole ones.)
+        assert!((raised(2.0, 2.5) - 32f64.sqrt()).abs() < 1e-12);
     }
 
     /// The frozen file with one edit, read.
@@ -194,35 +259,36 @@ mod tests {
             v.as_object_mut().unwrap().remove(k).expect("in the file");
         };
         // (A missing field is named with the object it is missing from.)
-        let e = edited(|v| remove(&mut v["settings"]["brake"], "rise")).unwrap_err();
+        let e = edited(|v| remove(&mut v["settings"]["brake"], "press_speed")).unwrap_err();
         assert_eq!(e.field, "settings.brake");
-        assert!(e.what.contains("\"rise\" is missing"), "{e}");
+        assert!(e.what.contains("\"press_speed\" is missing"), "{e}");
         let e = edited(|v| remove(v, "settings")).unwrap_err();
         assert!(e.what.contains("\"settings\" is missing"), "{e}");
 
-        let e = edited(|v| v["settings"]["steer"]["turn"] = json!(-2.0)).unwrap_err();
-        assert_eq!(e.field, "settings.steer.turn");
+        let e = edited(|v| v["settings"]["steer"]["turn_in_speed"] = json!(-2.0)).unwrap_err();
+        assert_eq!(e.field, "settings.steer.turn_in_speed");
         assert_eq!(e.file, "keyboard.json");
         assert!(e.line > 1, "{e}");
-        let e = edited(|v| v["settings"]["throttle"]["fall"] = json!(0)).unwrap_err();
-        assert_eq!(e.field, "settings.throttle.fall");
-        let e = edited(|v| v["settings"]["handbrake"]["rise"] = json!(0)).unwrap_err();
-        assert_eq!(e.field, "settings.handbrake.rise");
-        let e = edited(|v| v["settings"]["brake"]["limit"] = json!(1.1)).unwrap_err();
-        assert_eq!(e.field, "settings.brake.limit");
-        let e = edited(|v| v["settings"]["steer"]["limit_floor"] = json!(1.1)).unwrap_err();
-        assert_eq!(e.field, "settings.steer.limit_floor");
+        let e = edited(|v| v["settings"]["throttle"]["release_speed"] = json!(0)).unwrap_err();
+        assert_eq!(e.field, "settings.throttle.release_speed");
+        let e = edited(|v| v["settings"]["handbrake"]["pull_speed"] = json!(0)).unwrap_err();
+        assert_eq!(e.field, "settings.handbrake.pull_speed");
+        let e = edited(|v| v["settings"]["brake"]["full_press"] = json!(1.1)).unwrap_err();
+        assert_eq!(e.field, "settings.brake.full_press");
+        let e = edited(|v| v["settings"]["steer"]["least_reach"] = json!(1.1)).unwrap_err();
+        assert_eq!(e.field, "settings.steer.least_reach");
         let e = edited(|v| v["kind"] = json!("wheel")).unwrap_err();
         assert_eq!(e.field, "kind");
-        let e = edited(|v| v["format"] = json!(2)).unwrap_err();
+        let e = edited(|v| v["format"] = json!(1)).unwrap_err();
         assert_eq!(e.field, "format");
+        assert!(e.what.contains("older"), "{e}");
     }
 
     /// The whole pedal is a fair limit, and sections this does not read are let through.
     #[test]
     fn what_a_file_may_hold() {
-        let k = edited(|v| v["settings"]["brake"]["limit"] = json!(1)).unwrap();
-        assert_eq!(k.brake.limit, 1.0);
+        let k = edited(|v| v["settings"]["brake"]["full_press"] = json!(1)).unwrap();
+        assert_eq!(k.brake.full_press, 1.0);
         let k = edited(|v| v["bindings"] = json!({ "brake": ["KeyS"] })).unwrap();
         assert_eq!(k, Settings::fixture().keys);
     }
@@ -233,7 +299,7 @@ mod tests {
     fn the_brakes_rise_is_its_own() {
         let game = Settings::fixture().keys;
         let mut slow = game;
-        slow.brake.rise = game.brake.rise / 2.0;
+        slow.brake.press_speed = game.brake.press_speed / 2.0;
         let on = RawInput {
             throttle: 1.0,
             brake: 1.0,
@@ -245,8 +311,8 @@ mod tests {
             b = key_pedals(b.0, b.1, 1.0, &on, &slow, 0.001);
             assert_eq!(a.0, b.0, "the throttle");
         }
-        assert!((a.1 - 0.02 * game.brake.rise).abs() < 1e-12, "{}", a.1);
-        assert!((b.1 - 0.02 * slow.brake.rise).abs() < 1e-12, "{}", b.1);
+        assert!((a.1 - 0.02 * game.brake.press_speed).abs() < 1e-12, "{}", a.1);
+        assert!((b.1 - 0.02 * slow.brake.press_speed).abs() < 1e-12, "{}", b.1);
         // Let go from the same place: both fall alike.
         let off = RawInput::default();
         assert_eq!(

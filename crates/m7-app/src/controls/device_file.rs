@@ -7,8 +7,15 @@ use super::shaping::rate::RiseFall;
 use crate::data_file::{self, path, FileError, Reader, Seg};
 use serde_json::Value;
 
-/// The form of the files this code reads (their `format`).
-const FORMAT: f64 = 1.0;
+/// The form of a kind's files this code reads (their `format`): the keyboard's second has its
+/// figures under other names, its speeds in km/h.
+fn format_of(kind: &str) -> f64 {
+    if kind == "keyboard" {
+        2.0
+    } else {
+        1.0
+    }
+}
 
 /// A device's file, its header checked.
 pub struct DeviceFile<'a> {
@@ -24,9 +31,16 @@ impl<'a> DeviceFile<'a> {
             root: data_file::parse(file, text)?,
         };
         let r = &d.reader;
-        let format = r.num(d.value("format")?, &path("format"))?;
-        if format != FORMAT {
-            return Err(r.at("format", format!("should be {FORMAT}, is {format}")));
+        let (format, now) = (r.num(d.value("format")?, &path("format"))?, format_of(kind));
+        if format < now {
+            let what = format!(
+                "is {format}, an older game's form; {now} has other names and units: start again \
+                 from a copy of the game's {kind}.json"
+            );
+            return Err(r.at("format", what));
+        }
+        if format != now {
+            return Err(r.at("format", format!("should be {now}, is {format}")));
         }
         r.positive(d.value("revision")?, &path("revision"))?;
         let is = r.str(&d.root, &[], "kind")?;

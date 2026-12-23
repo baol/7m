@@ -208,10 +208,12 @@ mod tests {
         assert_eq!(Settings::with_player(&dir), (game, Vec::new()));
 
         let write = |file: &str, text: String| std::fs::write(dir.join(file), text).unwrap();
-        let keys = |limit: f64| edited(KEYS, |v| v["settings"]["brake"]["limit"] = json!(limit));
+        let keys = |press: f64| {
+            edited(KEYS, |v| v["settings"]["brake"]["full_press"] = json!(press))
+        };
         write("controls/keyboard.json", keys(0.5));
         let mut mine = game;
-        mine.keys.brake.limit = 0.5;
+        mine.keys.brake.full_press = 0.5;
         assert_eq!(Settings::with_player(&dir), (mine, Vec::new()));
 
         write(
@@ -237,7 +239,8 @@ mod tests {
         assert_eq!(read, mine, "the others are read");
         assert_eq!(refused.len(), 1, "{refused:?}");
         assert!(
-            refused[0].contains("keyboard.json:") && refused[0].contains("settings.brake.limit"),
+            refused[0].contains("keyboard.json:")
+                && refused[0].contains("settings.brake.full_press"),
             "the file, line and field: {}",
             refused[0]
         );

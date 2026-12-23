@@ -10,9 +10,10 @@ use crate::data_file::FileError;
 /// One figure of the settings `S`.
 #[allow(dead_code)] // (The label, the description and `get` are for the drawer and the channel.)
 pub struct Figure<S> {
-    /// Its place under the file's `settings` (`brake.rise`).
+    /// Its place under the file's `settings` (`brake.press_speed`).
     pub path: &'static str,
     pub label: &'static str,
+    /// The unit of the file and the screen. (The settings hold a km/h figure in m/s.)
     pub unit: &'static str,
     /// The least and the most it may be. The ranges are assumed: wide enough to feel what the
     /// figure does, on neither side a measured limit.
@@ -42,42 +43,71 @@ macro_rules! figures {
 
 /// The keyboard's.
 pub static KEYBOARD: &[Figure<KeySettings>] = figures! { KeySettings:
-    "steer.turn" = steer.turn, "Turn-in speed", "full locks per second", 0.2, 10.0,
+    "steer.turn_in_speed" = steer.turn_in_speed, "Turn-in speed", "full locks per second",
+        0.2, 10.0,
         "how fast the wheel turns while a steering key is held, standing still";
-    "steer.turn_half_speed" = steer.turn_half_speed, "Turn-in halves at", "m/s", 1.0, 60.0,
+    "steer.turn_in_halves_at" = steer.turn_in_halves_at, "Turn-in halves at", "km/h", 5.0, 200.0,
         "the speed at which it turns in half as fast";
-    "steer.centre" = steer.centre, "Return speed", "full locks per second", 0.2, 10.0,
+    "steer.return_speed" = steer.return_speed, "Return speed", "full locks per second", 0.2, 10.0,
         "how fast the wheel comes back when the key is let go, standing still; it never comes \
          back slower than it turns in";
-    "steer.centre_half_speed" = steer.centre_half_speed, "Return halves at", "m/s", 1.0, 90.0,
+    "steer.return_halves_at" = steer.return_halves_at, "Return halves at", "km/h", 5.0, 300.0,
         "the speed at which it comes back half as fast";
-    "steer.limit_half_speed" = steer.limit_half_speed, "Reach halves at", "m/s", 1.0, 60.0,
-        "the speed at which a held key steers half as far as when parking";
-    "steer.limit_floor" = steer.limit_floor, "Least reach", "share of full lock", 0.01, 1.0,
-        "a held key always steers at least this far, however fast";
-    "steer.extra_lock_speed" = steer.extra_lock_speed, "Parking lock halves at", "m/s", 0.5, 30.0,
+    "steer.reach_halves_at" = steer.reach_halves_at, "Reach halves at", "km/h", 5.0, 200.0,
+        "the speed at which the reach of a held key, how far it steers, is half of what it is \
+         when parking";
+    "steer.least_reach" = steer.least_reach, "Least reach", "share of full lock", 0.01, 1.0,
+        "a held key always reaches at least this far, however fast";
+    "steer.parking_lock_halves_at" = steer.parking_lock_halves_at, "Parking lock halves at",
+        "km/h", 2.0, 100.0,
         "a car with more lock than the reference: the speed at which half of its extra lock is \
          left";
-    "throttle.rise" = throttle.rise, "Throttle press speed", "pedal travels per second", 0.5, 20.0,
-        "how fast the throttle goes down while its key is held";
-    "throttle.fall" = throttle.fall, "Throttle release speed", "pedal travels per second",
-        0.5, 20.0,
-        "how fast the throttle comes up when its key is let go";
-    "brake.limit" = brake.limit, "Brake full press", "share of pedal", 0.05, 1.0,
+    "steer.reach_sharpness" = steer.reach_sharpness, "Reach sharpness", "power", 1.0, 8.0,
+        "how sharply the reach of a held key shrinks around the speed at which it halves";
+    "steer.parking_lock_sharpness" = steer.parking_lock_sharpness, "Parking lock sharpness",
+        "power", 1.0, 8.0,
+        "how sharply that extra lock goes away around the speed at which it halves";
+    "throttle.press_speed" = throttle.press_speed, "Throttle press speed",
+        "pedal travels per second", 0.5, 20.0,
+        "how fast the throttle goes down while its key is held; 5 is a fifth of a second for \
+         all of it";
+    "throttle.release_speed" = throttle.release_speed, "Throttle release speed",
+        "pedal travels per second", 0.5, 20.0,
+        "how fast it comes up when the key is let go";
+    "throttle.full_press" = throttle.full_press, "Throttle full press", "share of pedal", 0.05, 1.0,
+        "how far a held throttle key presses";
+    "brake.full_press" = brake.full_press, "Brake full press", "share of pedal", 0.05, 1.0,
         "how far a held brake key presses; 1 is all the way, which locks wheels";
-    "brake.rise" = brake.rise, "Brake press speed", "pedal travels per second", 0.5, 20.0,
+    "brake.press_speed" = brake.press_speed, "Brake press speed", "pedal travels per second",
+        0.5, 20.0,
         "how fast the brake goes down while its key is held";
-    "brake.fall" = brake.fall, "Brake release speed", "pedal travels per second", 0.5, 20.0,
-        "how fast the brake comes up when its key is let go";
-    "handbrake.rise" = handbrake.rise, "Handbrake pull speed", "lever travels per second",
+    "brake.release_speed" = brake.release_speed, "Brake release speed", "pedal travels per second",
+        0.5, 20.0,
+        "how fast it comes up when the key is let go";
+    "handbrake.pull_speed" = handbrake.rise, "Handbrake pull speed", "lever travels per second",
         0.5, 20.0,
         "how fast the handbrake comes on";
-    "handbrake.fall" = handbrake.fall, "Handbrake release speed", "lever travels per second",
-        0.5, 20.0,
-        "how fast the handbrake lets go";
+    "handbrake.release_speed" = handbrake.fall, "Handbrake release speed",
+        "lever travels per second", 0.5, 20.0,
+        "how fast it lets go";
 };
 
 impl<S> Figure<S> {
+    /// How many of its unit are one of the settings'.
+    fn per(&self) -> f64 {
+        if self.unit == "km/h" {
+            3.6
+        } else {
+            1.0
+        }
+    }
+
+    /// What it is set to, in its unit, without the noise of the conversion.
+    #[cfg(test)]
+    pub fn value(&self, s: &S) -> f64 {
+        crate::control::sig((self.get)(s) * self.per())
+    }
+
     /// `x` if it is within the range.
     pub fn check(&self, x: f64) -> Result<f64, String> {
         let (min, max, unit) = (self.min, self.max, self.unit);
@@ -90,7 +120,7 @@ impl<S> Figure<S> {
 
     /// Sets it to `x`, in its unit.
     pub fn put(&self, s: &mut S, x: f64) {
-        (self.set)(s, x);
+        (self.set)(s, x / self.per());
     }
 }
 
@@ -125,8 +155,9 @@ mod tests {
             f.put(&mut s, x);
             for g in KEYBOARD {
                 let same = f.path == g.path;
-                let expected = if same { x } else { (g.get)(&frozen) };
-                assert!(((g.get)(&s) - expected).abs() < 1e-9, "{} by {}", g.path, f.path);
+                let expected = if same { x } else { g.value(&frozen) };
+                let got = g.value(&s);
+                assert!((got - expected).abs() < 1e-9, "{} by {}", g.path, f.path);
             }
             let (part, name) = f.path.split_once('.').expect("part.name");
             let read = |x: f64| {

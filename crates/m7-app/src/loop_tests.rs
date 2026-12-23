@@ -58,7 +58,7 @@ pub(crate) fn drive(sim: &Sim, aim: [f64; 2], target: f64, st: &mut (f64, f64)) 
     st.1 = (0.15 + 0.5 * (1.10 * v + 0.5 - rim)).clamp(0.0, 1.0);
     let th = (st.0 + 0.4 * (target - v)).clamp(0.0, 1.0).min(st.1);
     let brake = if v > target + 1.0 {
-        (0.3 * (v - target)).clamp(0.0, Settings::fixture().keys.brake.limit)
+        (0.3 * (v - target)).clamp(0.0, Settings::fixture().keys.brake.full_press)
     } else {
         0.0
     };

@@ -583,7 +583,7 @@ fn braking(env: &Env, sim: &mut Sim, p: &CarParams) -> Braking {
             b.full = r;
         }
     }
-    b.key = brake_run(env, sim, p, Settings::fixture().keys.brake.limit, true);
+    b.key = brake_run(env, sim, p, Settings::fixture().keys.brake.full_press, true);
     b
 }
 
@@ -1003,7 +1003,7 @@ fn brake_and_turn(env: &Env, sim: &mut Sim, p: &CarParams, kmh: f64) -> Abuse {
             raw.direct_pedals = false;
             raw.throttle = 0.0;
             raw.brake = if sim.cars[0].car.time() - ti < 1.2 {
-                Settings::fixture().keys.brake.limit
+                Settings::fixture().keys.brake.full_press
             } else {
                 0.0
             };
@@ -2862,7 +2862,7 @@ fn road_eval_debug() {
         let r = brake_run(&env, &mut sim, &p, pedal, false);
         println!("pedal {pedal:.2}: {r:?}");
     }
-    let key = Settings::fixture().keys.brake.limit;
+    let key = Settings::fixture().keys.brake.full_press;
     println!("key: {:?}", brake_run(&env, &mut sim, &p, key, true));
 }
 

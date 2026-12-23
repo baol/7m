@@ -264,7 +264,7 @@ const KEYS_STEER: &[Seg] = &[
 ];
 
 /// How far the recorded cases press the brake: part of the record, whatever the brake key's
-/// setting is (`KeyBrake::limit`).
+/// setting is (`KeyBrake::full_press`).
 const CASE_BRAKE: f64 = 0.7;
 
 /// Keys: throttle and brake taps and holds, wheels that spin up, spin hard and grip again

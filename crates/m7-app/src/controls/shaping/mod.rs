@@ -444,8 +444,8 @@ mod tests {
         let limit = key_steer_limit(v, lock, base, keys);
         let scale = limit / key_steer_limit(v, base, base, keys);
         let target = raw.steer.clamp(-1.0, 1.0) * limit;
-        let turn_rate = scale * keys.steer.turn / (1.0 + v / keys.steer.turn_half_speed);
-        let centre_rate = scale * keys.steer.centre / (1.0 + v / keys.steer.centre_half_speed);
+        let turn_rate = scale * keys.steer.turn_in_speed / (1.0 + v / keys.steer.turn_in_halves_at);
+        let centre_rate = scale * keys.steer.return_speed / (1.0 + v / keys.steer.return_halves_at);
         let towards_centre = target.abs() < s.hands.steer.abs() || target * s.hands.steer < 0.0;
         let rate = if towards_centre {
             centre_rate.max(turn_rate)
