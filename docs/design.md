@@ -3482,12 +3482,22 @@ reach of the side roads).
     terrain's place, on `low`, whose triangles are up to 3 m long, 99 % within 0.25 m.
     Where a road turns from stone to asphalt the picture changes within 0.5 m of where
     the tyres do.
-  - *Speed.* In a junction's core a tyre's contact rays ask for the setts without the
-    streets located; each cell of the junction's raster remembers whose setts lie on it
-    the first time it is asked (`lay_cell`), and that street is located alone.
-    With every obstacle of the village the roadster's physics runs 7,650 steps a second
-    on Via Castello's setts and 6,790 on Via Messina's (one core; the floor is 5,000;
-    18,800 on asphalt).
+  - *Speed.* A physics step reads the ground some 1,600 times, in the old towns nearly
+    always in a junction's core, so what the setts add to one reading decides the step
+    rate. Each cell of a junction's raster (0.5 m) remembers whose setts lie on it the
+    first time it is asked (`lay_cell`), and then the point's place on that street,
+    without locating the street again (`cell_felt`): where the cell lies in one of the
+    street's sections, as the second-degree surface through the place at nine points of
+    the cell, held to the street's own within 0.1 mm at eight points between (0.06 mm of
+    height at the setts' steepest, and checked over every such cell of the scene on a
+    9 by 9 grid); where a section's line crosses the cell, from the section alone
+    (`walk_place`), which gives the very place the location does. A cell at the
+    street's edge or end, and a seam between two streets, locates as before. The
+    height is then one lookup in the felt tile. A reading on setts in a junction's
+    core takes about 50 ns against 15 ns on asphalt (development machine, one core).
+    With every obstacle of the village the roadster's physics runs 11,100 steps
+    a second on Via Castello's setts and 9,100 on Via Messina's (the floor is
+    5,000; 18,200 on Via Nazario Sauro's asphalt; one run varies by a fifth).
   - *What the car does on them* (`setts_drive_tests.rs`). At 30 km/h over 100 m of a
     stone street (Via Carlo Ortolani di Bordonaro in Cefalù) against 100 m of the main
     road's asphalt, the standard deviation of the front left wheel's load is 222 N
@@ -5287,7 +5297,7 @@ does in the bakes for scene pack 6, which a test counts.)
   mouse does not move the camera.
 - **Render origin (`m7-app/src/origin.rs`).** Physics stays in f64 world coordinates.
   Everything drawn is relative to a render origin (x, z) that moves, in 256 m steps,
-  when the car is 1024 m from it; in that frame all rebased root entities (chunks, far
+  when the car shown (live or replayed) is 1024 m from it; in that frame all rebased root entities (chunks, far
   field, sea, smoke) and the chase camera's state are shifted by the same exact amount.
   The replay buffer's chassis positions and the skid marks are kept in world coordinates
   (f64) and placed at (world - origin) when drawn (the skid mesh is rebuilt, the replayed

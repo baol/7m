@@ -734,7 +734,8 @@ pub fn replay_bar_ui(
                         let b = egui::Button::new(text("Exit".into(), YELLOW))
                             .min_size(egui::vec2(BAR_EXIT_W, BAR_ITEM_H))
                             .fill(WIDGET);
-                        if ui.add(b).clicked() {
+                        // (pressed once: the live car waits for its ground)
+                        if ui.add_enabled(!rw.leaving(), b).clicked() {
                             exit = true;
                         }
                     });

@@ -8,6 +8,12 @@
 //! (at 1x) the sounds then show the snapshot at the cursor; the live car state is never
 //! touched, so resuming continues exactly where the physics stopped.
 //!
+//! A reset (any move of the car: `SimCar::resets`) is a gap in the recording, passed in both
+//! directions. The two sides can be kilometres apart, so what is kept round the car (the
+//! render origin, the scene's chunks, the world's bricks) is kept round the car shown
+//! ([`Rewind::place`]), and play waits at a place whose ground is still being read. Another
+//! car or another scene starts the recording again, and the replay says so ([`Cut`]).
+//!
 //! The HUD camera's viewport ends at the top of the panel, so the 3D view's image and the
 //! Bevy UI HUD (laid out in that viewport) sit above it; egui draws on its own overlay
 //! camera over the whole window.
@@ -72,6 +78,31 @@ const REPEAT_HZ: f32 = 30.0;
 /// split screen gives each car its own.)
 pub const RECORDED_CAR: usize = 0;
 
+/// How long play waits at a place for its ground to be read, and the return to the live car
+/// for that car's [s], before they go on over the far field. Assumed, not measured: long
+/// enough for a slow machine's chunks; a brick that cannot be fetched must not stop the
+/// replay for good.
+const GROUND_WAIT: f64 = 10.0;
+
+/// Why the recording starts where it does: what it cannot be replayed across.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Cut {
+    /// Another car: the frames before are another model's.
+    Car,
+    /// Another scene, or the scene read again: the frames before are another ground's.
+    Scene,
+}
+
+impl Cut {
+    /// "since the car changed".
+    pub fn since(self) -> &'static str {
+        match self {
+            Cut::Car => "since the car changed",
+            Cut::Scene => "since the scene changed",
+        }
+    }
+}
+
 /// Recorder, replay cursor and panel state.
 #[derive(Resource)]
 pub struct Rewind {
@@ -95,6 +126,17 @@ pub struct Rewind {
     pub panel_h: f32,
     /// Height chosen by dragging the panel's top edge.
     pref_h: Option<f32>,
+    /// What the recording was started again for, while its start is still kept.
+    cut: Option<Cut>,
+    /// Replaying: the ground at the car shown is still being read, and how long play has
+    /// waited for it [s].
+    pub ground_missing: bool,
+    waited: f64,
+    /// `GROUND_WAIT` (a test's own).
+    pub(crate) give_up: f64,
+    /// Asked back to the live car: it is shown, and the game stays paused until the ground
+    /// round it is there again (at once, unless the replay was shown far from it).
+    leaving: bool,
     /// The cursor was moved by the user (scrub / step) this frame.
     user_moved: bool,
     last_cursor: f64,
@@ -130,6 +172,11 @@ impl Default for Rewind {
             hover_t: None,
             panel_h: 0.0,
             pref_h: None,
+            cut: None,
+            ground_missing: false,
+            waited: 0.0,
+            give_up: GROUND_WAIT,
+            leaving: false,
             user_moved: false,
             last_cursor: 0.0,
             last_resets: 0,
@@ -168,9 +215,89 @@ impl Rewind {
         self.shown().filter(|_| i == RECORDED_CAR)
     }
 
-    /// Replayed sound follows the sample only when playing at 1x.
+    /// Where the car shown is (world) and its velocity [m/s]: the replayed one's while
+    /// replaying, else the live one's. What is drawn is kept round this place.
+    pub fn place(&self, sim: &Sim) -> ([f64; 3], [f64; 3]) {
+        if let Some(v) = self.shown() {
+            return (v.world, v.vel.as_dvec3().to_array());
+        }
+        let car = &sim.cars[RECORDED_CAR].car;
+        let (p, v) = (car.chassis_pose().translation.vector, car.velocity());
+        ([p.x, p.y, p.z], [v.x, v.y, v.z])
+    }
+
+    /// Replayed sound follows the sample only when playing at 1x (and not while play waits
+    /// for the ground).
     pub fn audible(&self) -> bool {
-        self.active && self.head.playing && self.head.speed() == 1.0 && self.view.is_some()
+        self.active
+            && self.head.playing
+            && self.head.speed() == 1.0
+            && self.view.is_some()
+            && !self.waiting()
+    }
+
+    /// Play, or the live car, is held for the ground at the car shown.
+    fn waiting(&self) -> bool {
+        self.ground_missing && self.waited < self.give_up
+    }
+
+    /// Back to the live car (untouched while replaying): it is shown from now on, and
+    /// driven once the ground round it is there.
+    pub fn to_live(&mut self) {
+        if !self.active || self.leaving {
+            return;
+        }
+        self.leaving = true;
+        self.waited = 0.0;
+        self.view = None;
+        self.head.playing = false;
+        self.snap_camera = true;
+    }
+
+    /// The live car is shown and waits for its ground.
+    pub fn leaving(&self) -> bool {
+        self.leaving
+    }
+
+    /// What the recording starts after, while its start is kept: the car or the scene
+    /// changed there, and the replay goes no further back.
+    pub fn starts_after(&self) -> Option<Cut> {
+        self.cut
+    }
+
+    /// The cursor is at the recording's start (or nothing is recorded).
+    pub fn at_start(&self) -> bool {
+        self.ring.span().is_none_or(|(t0, _)| self.head.t <= t0)
+    }
+
+    /// The recording starts again: the frames so far cannot be shown any more.
+    fn start_again(&mut self, why: Cut) {
+        // (Nothing recorded: the run's own car and scene, chosen before the first frame.)
+        if self.ring.span().is_some() || self.cut.is_some() {
+            self.cut = Some(why);
+        }
+        self.ring.clear();
+        self.view = None;
+        self.ground_missing = false;
+        self.waited = 0.0;
+        self.head.playing = false;
+        self.snap_camera = true;
+    }
+
+    /// Another car or another scene since the last frame, driving or paused (the drawer and
+    /// the control channel change them in a pause too).
+    fn follow_changes(&mut self, sim: &Sim) {
+        let car = &sim.cars[RECORDED_CAR];
+        if car.car_gen != self.last_car {
+            self.last_car = car.car_gen;
+            self.front_drive = car.car.params().drive.driven_axle == 0;
+            self.start_again(Cut::Car);
+        }
+        if sim.scene_gen != self.last_scene {
+            self.last_scene = sim.scene_gen;
+            self.scene = sim.scene;
+            self.start_again(Cut::Scene);
+        }
     }
 
     /// Cursor position relative to the end of the buffer (the pause point) [s].
@@ -187,6 +314,8 @@ impl Rewind {
     /// was asked for). The panel's state before is kept for the resume either way.
     pub(crate) fn enter(&mut self, touch: bool) {
         self.active = true;
+        self.leaving = false;
+        self.waited = 0.0;
         self.panel_before = self.panel_open;
         self.panel_open = !touch;
         self.window_end = None;
@@ -202,7 +331,7 @@ impl Rewind {
     }
 
     pub(crate) fn apply(&mut self, act: Act) {
-        let Some((t0, t1)) = self.ring.span() else {
+        let Some((t0, t1)) = self.ring.span().filter(|_| !self.leaving) else {
             return;
         };
         match act {
@@ -243,7 +372,7 @@ pub(crate) enum Act {
 }
 
 #[derive(Resource)]
-struct AutoRewind {
+pub(crate) struct AutoRewind {
     at: Option<(u32, f64)>,
     frame: u32,
 }
@@ -263,30 +392,31 @@ fn capture(
     let car = &sim.cars[0].car;
     let t = car.telemetry();
     let pose = car.chassis_pose();
-    let tf = iso_to_transform(&pose);
+    let at = pose.translation.vector;
+    let world = [at.x, at.y, at.z];
+    // Measured from the chassis, not from the render origin: in the frame of a far reset the
+    // origin is still kilometres away, where f32 has steps of millimetres.
+    let near =
+        |x: f64, y: f64, z: f64| Vec3::new((x - at.x) as f32, (y - at.y) as f32, (z - at.z) as f32);
     let chassis = Pose {
-        p: tf.translation,
-        q: tf.rotation,
+        p: Vec3::ZERO,
+        q: iso_to_transform(&pose).rotation,
     };
-    let world = [
-        pose.translation.vector.x,
-        pose.translation.vector.y,
-        pose.translation.vector.z,
-    ];
     let v = car.velocity();
     let vel = Vec3::new(v.x as f32, v.y as f32, v.z as f32);
     let wheels: [Pose; 4] = std::array::from_fn(|i| {
-        let w = iso_to_transform(&car.wheel_pose(i));
+        let w = car.wheel_pose(i);
+        let p = w.translation.vector;
         Pose {
-            p: w.translation,
-            q: w.rotation,
+            p: near(p.x, p.y, p.z),
+            q: iso_to_transform(&w).rotation,
         }
     });
     car.links(links);
     let l: Vec<(Vec3, Vec3)> = links
         .iter()
         .take(NLINK)
-        .map(|(a, b)| (crate::car_view::wp3(a), crate::car_view::wp3(b)))
+        .map(|(a, b)| (near(a.x, a.y, a.z), near(b.x, b.y, b.z)))
         .collect();
     let vb = pose.rotation.inverse() * v;
     let speed_h = (v.x * v.x + v.z * v.z).sqrt();
@@ -342,9 +472,10 @@ fn capture(
 }
 
 /// Record while live; while paused advance the play head and interpolate the car.
-fn record_and_replay(
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn record_and_replay(
     time: Res<Time>,
-    sim: Res<SimRes>,
+    mut sim: ResMut<SimRes>,
     seat: Res<crate::controls::Seat>,
     mut flags: ResMut<UiFlags>,
     mut rw: ResMut<Rewind>,
@@ -352,6 +483,9 @@ fn record_and_replay(
     mode: Res<crate::touch_view::TouchMode>,
     // ("Who's driving?" pauses with no replay asked for: the plots stay as they were.)
     prompt: Option<Res<crate::name_prompt::NamePrompt>>,
+    streamer: Option<Res<crate::stream::Streamer>>,
+    bricks: Option<Res<crate::world_view::WorldView>>,
+    menu: Option<Res<crate::touch_menu::TouchMenu>>,
 ) {
     // Note mode: no recording, the play head stays where it is.
     if flags.frozen {
@@ -366,30 +500,38 @@ fn record_and_replay(
             rw.pending_back = Some(back);
         }
     }
+    let there = |sim: &Sim, p| ground_there(sim, streamer.as_deref(), bricks.as_deref(), p);
+    let dt = time.delta_secs_f64();
+    rw.follow_changes(&sim.0);
     if flags.paused && !rw.active {
         rw.enter(mode.enabled || prompt.is_some_and(|p| p.pause_is_ours()));
-    } else if !flags.paused && rw.active {
-        // Back to the live car (untouched while replaying).
+    } else if rw.leaving && (!flags.paused || menu.is_some_and(|m| m.open)) {
+        // P again, or the menu, while the live car waits: the replay is back, paused.
+        rw.leaving = false;
+        rw.waited = 0.0;
+        rw.user_moved = true;
+        flags.paused = true;
+    } else if !flags.paused {
+        rw.to_live();
+    }
+    if rw.leaving {
+        let (p, _) = rw.place(&sim.0);
+        rw.ground_missing = !there(&sim.0, p);
+        // (the wait is a pause: the run's clock, the recorder and the sound hold with it)
+        flags.paused = rw.waiting();
+        if flags.paused {
+            rw.waited += dt;
+            read_round(&mut sim.0, p);
+            return;
+        }
+        rw.leaving = false;
         rw.active = false;
-        rw.view = None;
-        rw.head.playing = false;
         rw.panel_open = rw.panel_before;
         rw.snap_camera = true;
     }
 
     if !rw.active {
-        if sim.0.scene_gen != rw.last_scene {
-            // A new world: the old replay would show the car in the wrong place.
-            rw.last_scene = sim.0.scene_gen;
-            rw.scene = sim.0.scene;
-            rw.ring.clear();
-        }
-        if sim.0.cars[0].car_gen != rw.last_car {
-            // Another car: the old replay would show the wrong one.
-            rw.last_car = sim.0.cars[0].car_gen;
-            rw.front_drive = sim.0.cars[0].car.params().drive.driven_axle == 0;
-            rw.ring.clear();
-        }
+        rw.ground_missing = false;
         if sim.0.cars[0].resets != rw.last_resets {
             rw.last_resets = sim.0.cars[0].resets;
             rw.ring.mark_gap();
@@ -398,15 +540,31 @@ fn record_and_replay(
         if rw.ring.wants(t) {
             let f = capture(&sim.0, &seat.frame().raw, &mut rw.links);
             rw.ring.push(f);
+            // (Full length: its start is where the oldest frames were let go.)
+            if rw
+                .ring
+                .span()
+                .is_some_and(|(t0, t1)| t1 - t0 > rewind::SECONDS - 1.0)
+            {
+                rw.cut = None;
+            }
         }
         return;
     }
 
     let Some((t0, t1)) = rw.ring.span() else {
         rw.view = None;
+        let (p, _) = rw.place(&sim.0);
+        read_round(&mut sim.0, p);
         return;
     };
-    rw.head.advance(time.delta_secs_f64(), t0, t1);
+    // Play waits for the ground at the car shown (after a reset or a scrub to another place).
+    // (Another place scrubbed to: its ground has the whole wait.)
+    if rw.user_moved {
+        rw.waited = 0.0;
+    }
+    let hold = rw.waiting();
+    rw.head.advance(if hold { 0.0 } else { dt }, t0, t1);
     let (a, b) = (rw.last_cursor.min(rw.head.t), rw.last_cursor.max(rw.head.t));
     let crossed_gap = match (rw.ring.index_at(a), rw.ring.index_at(b)) {
         (Some(i), Some(j)) if j > i => rw.ring.frames().range(i + 1..=j).any(|f| f.gap),
@@ -414,10 +572,43 @@ fn record_and_replay(
     };
     if rw.user_moved || crossed_gap || (rw.head.t - rw.last_cursor).abs() > SNAP_S {
         rw.snap_camera = true;
+        rw.waited = 0.0;
     }
     rw.user_moved = false;
     rw.last_cursor = rw.head.t;
     rw.view = rw.ring.view_at(rw.head.t, crate::origin::get());
+    let (p, _) = rw.place(&sim.0);
+    read_round(&mut sim.0, p);
+    rw.ground_missing = !there(&sim.0, p);
+    if !rw.ground_missing {
+        rw.waited = 0.0;
+    } else if rw.head.playing {
+        rw.waited += dt;
+    }
+}
+
+/// The world's bricks read round the car shown, at `p` (world), and round the live one,
+/// which can be reset or changed meanwhile: paused, the simulation asks for none.
+fn read_round(sim: &mut Sim, p: [f64; 3]) {
+    if let Some(w) = sim.world.clone() {
+        let live = sim.ground_place();
+        w.pump_round(&[[p[0], p[2]], live], &mut sim.layout);
+    }
+}
+
+/// Whether the ground at `p` (world) is there to be seen: a road scene's chunk on screen,
+/// the world's bricks in memory and drawn; the lot's always is.
+fn ground_there(
+    sim: &Sim,
+    streamer: Option<&crate::stream::Streamer>,
+    bricks: Option<&crate::world_view::WorldView>,
+    p: [f64; 3],
+) -> bool {
+    let at = [p[0], p[2]];
+    match &sim.world {
+        Some(w) => w.ready_near(at) && bricks.is_none_or(|b| b.there(w, at)),
+        None => streamer.is_none_or(|s| s.there(p[0], p[2])),
+    }
 }
 
 /// F3 toggles the panel; while replaying: Space play / pause, Left / Right one frame
@@ -971,6 +1162,7 @@ fn panel(
     }
 
     let span = rw.ring.span();
+    let cut = rw.starts_after();
     // Header.
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 5.0;
@@ -1039,9 +1231,13 @@ fn panel(
                     .monospace()
                     .color(egui::Color32::WHITE),
             );
-            if ui
-                .button(egui::RichText::new(format!("resume live{pause_hint}")).color(C_GREEN))
-                .clicked()
+            if rw.ground_missing {
+                ui.label(egui::RichText::new("loading the ground").color(C_YEL).small());
+            }
+            // (pressed once: the live car waits for its ground)
+            let resume_live =
+                egui::Button::new(egui::RichText::new(format!("resume live{pause_hint}")).color(C_GREEN));
+            if ui.add_enabled(!rw.leaving(), resume_live).clicked()
             {
                 *resume = true;
             }
@@ -1089,9 +1285,10 @@ fn panel(
                 let secs = (t1 - t0).max(0.0);
                 ui.label(
                     egui::RichText::new(format!(
-                        "{}:{:02} recorded, {:.1} MB",
+                        "{}:{:02} recorded{}, {:.1} MB",
                         (secs / 60.0) as u32,
                         (secs % 60.0) as u32,
+                        cut.map_or(String::new(), |c| format!(" {}", c.since())),
                         rw.ring.bytes() as f64 / 1.0e6
                     ))
                     .color(DIM)
@@ -1102,7 +1299,8 @@ fn panel(
     });
 
     let Some((t0, t1)) = span else {
-        ui.label(egui::RichText::new("nothing recorded yet: drive!").color(DIM));
+        let since = cut.map_or("yet", Cut::since);
+        ui.label(egui::RichText::new(format!("nothing recorded {since}: drive!")).color(DIM));
         return;
     };
 
@@ -1468,9 +1666,425 @@ fn bar(ui: &mut egui::Ui, label: &str, v: f32, colour: egui::Color32) {
     });
 }
 
+/// The game's frames for the tests: the simulation's time, then the recorder and the
+/// replay, as `main` runs them.
+#[cfg(test)]
+pub(crate) mod drive {
+    use super::*;
+    use bevy::ecs::system::RunSystemOnce;
+
+    /// A drawn frame's time [s].
+    pub const FRAME: f64 = 1.0 / 60.0;
+
+    /// The car as drawn live at a recorded moment: chassis (world), wheels and links from
+    /// the chassis, gear, engine speed and road speed.
+    #[derive(Clone, Debug)]
+    pub struct Seen {
+        pub t: f64,
+        pub world: [f64; 3],
+        pub q: Quat,
+        pub wheels: [Pose; 4],
+        pub links: Vec<(Vec3, Vec3)>,
+        pub gear: f32,
+        pub rpm: f32,
+        pub speed: f32,
+        /// `SimCar::resets` then.
+        pub resets: u32,
+    }
+
+    pub fn world(sim: Sim) -> World {
+        let mut w = World::new();
+        w.insert_resource(SimRes(sim));
+        w.init_resource::<crate::controls::Seat>();
+        w.insert_resource(Time::<()>::default());
+        w.insert_resource(Rewind::default());
+        w.insert_resource(AutoRewind { at: None, frame: 0 });
+        let screen = Vec2::new(1600.0, 900.0);
+        let insets = crate::touch::Insets::default();
+        w.insert_resource(crate::touch_view::TouchMode {
+            enabled: false,
+            visible: false,
+            insets,
+            layout: crate::touch::layout(screen, insets, false),
+            scale: 1.0,
+        });
+        w.insert_resource(UiFlags {
+            help: false,
+            paused: false,
+            autodrive: false,
+            frozen: false,
+        });
+        w
+    }
+
+    /// One drawn frame with `raw` held.
+    pub fn frame(w: &mut World, raw: &crate::controls::shaping::RawInput) {
+        w.resource_mut::<Time>()
+            .advance_by(std::time::Duration::from_secs_f64(FRAME));
+        if !w.resource::<UiFlags>().paused {
+            w.resource_mut::<SimRes>().0.advance(FRAME, raw);
+        }
+        w.run_system_once(record_and_replay).unwrap();
+    }
+
+    /// The live car now, if this frame was recorded.
+    pub fn seen(w: &World) -> Option<Seen> {
+        let sim = &w.resource::<SimRes>().0;
+        let t = sim.ticks as f64 * crate::sim::DT;
+        if w.resource::<Rewind>().ring.span()?.1 != t {
+            return None;
+        }
+        let sc = &sim.cars[0];
+        let car = &sc.car;
+        let pose = car.chassis_pose();
+        let inv = pose.inverse();
+        let v3 =
+            |p: m7_physics::nalgebra::Vector3<f64>| Vec3::new(p.x as f32, p.y as f32, p.z as f32);
+        let mut links = Vec::new();
+        car.links(&mut links);
+        let p = pose.translation.vector;
+        let tel = car.telemetry();
+        Some(Seen {
+            t,
+            world: [p.x, p.y, p.z],
+            q: iso_to_transform(&pose).rotation,
+            wheels: std::array::from_fn(|i| {
+                let r = inv * car.wheel_pose(i);
+                let q = r.rotation.quaternion();
+                Pose {
+                    p: v3(r.translation.vector),
+                    q: Quat::from_xyzw(q.i as f32, q.j as f32, q.k as f32, q.w as f32),
+                }
+            }),
+            links: links
+                .iter()
+                .map(|(a, b)| (v3((inv * a).coords), v3((inv * b).coords)))
+                .collect(),
+            gear: tel.gear as f32,
+            rpm: tel.rpm as f32,
+            speed: (tel.speed * 3.6) as f32,
+            resets: sc.resets,
+        })
+    }
+
+    /// `n` frames driven, and the car as seen in each recorded one.
+    pub fn go(w: &mut World, raw: &crate::controls::shaping::RawInput, n: usize) -> Vec<Seen> {
+        (0..n)
+            .filter_map(|_| {
+                frame(w, raw);
+                seen(w)
+            })
+            .collect()
+    }
+
+    /// The replayed car is the car seen then, all of it: within the record's own steps
+    /// (0.1 mm a coordinate; a wheel's angle 1e-3 rad).
+    pub fn same(v: &View, s: &Seen) -> Result<(), String> {
+        let inv = v.chassis.q.inverse();
+        let rel = |p: Vec3| inv * (p - v.chassis.p);
+        if v.world != s.world {
+            return Err(format!("at {:?}, was at {:?}", v.world, s.world));
+        }
+        if v.chassis.q.angle_between(s.q) > 1e-3 {
+            return Err("turned".into());
+        }
+        for i in 0..4 {
+            let d = (rel(v.wheels[i].p) - s.wheels[i].p).length();
+            let a = (inv * v.wheels[i].q).angle_between(s.wheels[i].q);
+            if d > 5e-4 || a > 2e-3 {
+                return Err(format!("wheel {i}: {d} m, {a} rad off"));
+            }
+        }
+        for (k, (a, b)) in s.links.iter().enumerate() {
+            let d = (rel(v.links[k].0) - *a)
+                .length()
+                .max((rel(v.links[k].1) - *b).length());
+            if d > 5e-4 {
+                return Err(format!("link {k}: {d} m off"));
+            }
+        }
+        let c = [v.ch[ch::GEAR], v.ch[ch::RPM], v.ch[ch::SPEED]];
+        if c != [s.gear, s.rpm, s.speed] {
+            return Err(format!(
+                "gear, rpm, km/h {c:?}, were {:?}",
+                [s.gear, s.rpm, s.speed]
+            ));
+        }
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Every way the car can be put somewhere in the middle of a recording, and the
+    /// rebuilds that leave it where it is: the replay passes it in both directions, every
+    /// recorded frame on either side the car as it was, whole, with nothing between the
+    /// two places, and the camera jumps with the car.
+    #[test]
+    fn a_replay_passes_every_reset_both_ways() {
+        use crate::controls::shaping::RawInput;
+        type Put = fn(&mut Sim);
+        let kinds: [(&str, Put); 9] = [
+            ("the reset key, reset_car", |s| s.reset_in_place(0)),
+            ("back to the start", crate::input::back_to_start),
+            ("a run's restart, R's safe spot", |s| {
+                s.teleport(0, [60.0, 240.0], 1.0);
+                s.reset_cones();
+            }),
+            ("a place", |s| {
+                s.place(0, "offroad").unwrap();
+            }),
+            ("two resets at once", |s| {
+                s.reset_in_place(0);
+                s.reset_to_start(0);
+            }),
+            ("a geometry rebuild", |s| {
+                let mut p = s.cars[0].car.params().clone();
+                p.track_front += 0.002;
+                s.cars[0].apply_params(p).unwrap();
+            }),
+            ("a rebuild, then a reset", |s| {
+                let mut p = s.cars[0].car.params().clone();
+                p.track_front += 0.002;
+                s.cars[0].apply_params(p).unwrap();
+                s.reset_in_place(0);
+            }),
+            ("another engine", crate::input::next_engine),
+            ("a fault, then a reset", |s| {
+                s.cars[0].fault = Some("scripted".into());
+                s.reset_in_place(0);
+            }),
+        ];
+        let raw = RawInput {
+            throttle: 0.7,
+            steer: 0.2,
+            ..Default::default()
+        };
+        let mut failed = Vec::new();
+        for (name, put) in kinds {
+            let mut w = drive::world(Sim::new());
+            let mut was = drive::go(&mut w, &raw, 90);
+            let before = was.len();
+            put(&mut w.resource_mut::<SimRes>().0);
+            was.extend(drive::go(&mut w, &raw, 90));
+            assert!(
+                before > 80 && was.len() > before + 80,
+                "{name}: {} frames",
+                was.len()
+            );
+            let jumps = was[before].resets != was[before - 1].resets;
+            w.resource_mut::<UiFlags>().paused = true;
+            drive::frame(&mut w, &raw);
+            let mut bad = |what: String| failed.push(format!("{name}: {what}"));
+            // Back, frame by frame, then forward the same way.
+            for (dir, list) in [
+                ("back", was.iter().rev().collect::<Vec<_>>()),
+                ("forward", was.iter().collect()),
+            ] {
+                for (k, s) in list.iter().enumerate() {
+                    if k > 0 {
+                        w.resource_mut::<Rewind>()
+                            .apply(Act::Step(if dir == "back" { -1 } else { 1 }));
+                        drive::frame(&mut w, &raw);
+                    }
+                    let rw = w.resource::<Rewind>();
+                    match rw.shown() {
+                        Some(v) => {
+                            if let Err(e) = drive::same(v, s) {
+                                bad(format!("{dir}, t {:.3}: {e}", s.t));
+                                break;
+                            }
+                        }
+                        None => {
+                            bad(format!("{dir}, t {:.3}: nothing shown", s.t));
+                            break;
+                        }
+                    }
+                }
+            }
+            // Played across: the car is at every moment on one side or the other.
+            let (a, b) = (&was[before - 1], &was[before]);
+            {
+                let mut rw = w.resource_mut::<Rewind>();
+                rw.apply(Act::Seek(a.t - 0.2));
+                rw.apply(Act::Toggle);
+            }
+            let mut snapped = false;
+            for _ in 0..30 {
+                drive::frame(&mut w, &raw);
+                let rw = w.resource::<Rewind>();
+                let v = rw.shown().unwrap();
+                if jumps && rw.head.t > a.t && rw.head.t < b.t && v.world != a.world {
+                    bad(format!("between the two places at {:?}", v.world));
+                }
+                snapped |= rw.snap_camera && rw.head.t >= b.t;
+            }
+            let rw = w.resource::<Rewind>();
+            if rw.head.t <= b.t || !rw.head.playing {
+                bad(format!(
+                    "stopped at {:.3}, the reset at {:.3}",
+                    rw.head.t, b.t
+                ));
+            }
+            if jumps && !snapped {
+                bad("the camera did not jump with the car".into());
+            }
+        }
+        assert!(failed.is_empty(), "{}", failed.join("\n"));
+    }
+
+    /// The recording ends cleanly where it cannot be replayed across, driving or paused:
+    /// it starts again and says after what, until that start is let go of.
+    #[test]
+    fn another_car_or_scene_starts_the_recording_again_and_says_so() {
+        use crate::cars::CarKind;
+        let raw = crate::controls::shaping::RawInput::default();
+        for paused in [false, true] {
+            let mut w = drive::world(Sim::new());
+            drive::go(&mut w, &raw, 60);
+            assert_eq!(w.resource::<Rewind>().starts_after(), None);
+            w.resource_mut::<UiFlags>().paused = paused;
+            drive::frame(&mut w, &raw);
+            w.resource_mut::<SimRes>()
+                .0
+                .change_car_in_place(0, CarKind::CityCar);
+            drive::frame(&mut w, &raw);
+            let rw = w.resource::<Rewind>();
+            assert_eq!(rw.starts_after(), Some(Cut::Car), "paused {paused}");
+            assert!(rw.shown().is_none(), "the old car's frame on the new car");
+            assert_eq!(rw.active, paused);
+            // Driven on and replayed: from the change, and the start says why.
+            w.resource_mut::<UiFlags>().paused = false;
+            let was = drive::go(&mut w, &raw, 60);
+            w.resource_mut::<UiFlags>().paused = true;
+            drive::frame(&mut w, &raw);
+            assert!(!w.resource::<Rewind>().at_start());
+            w.resource_mut::<Rewind>()
+                .apply(Act::Seek(f64::NEG_INFINITY));
+            drive::frame(&mut w, &raw);
+            let rw = w.resource::<Rewind>();
+            assert!(rw.at_start() && rw.shown().is_some());
+            w.resource_mut::<Rewind>().apply(Act::Seek(was[0].t));
+            drive::frame(&mut w, &raw);
+            drive::same(w.resource::<Rewind>().shown().unwrap(), &was[0]).unwrap();
+            w.resource_mut::<SimRes>().0.scene_gen += 1;
+            drive::frame(&mut w, &raw);
+            assert_eq!(w.resource::<Rewind>().starts_after(), Some(Cut::Scene));
+        }
+    }
+
+    /// While the live car waits for its ground after a replay: P or the menu brings the
+    /// replay back, paused where it was; the ground there, the drive goes on. And a place
+    /// scrubbed to has the whole wait, whatever was waited for elsewhere.
+    #[test]
+    fn the_wait_for_the_ground_is_a_pause_the_player_can_take_back() {
+        let raw = crate::controls::shaping::RawInput::default();
+        let mut sim = Sim::new();
+        if let Err(e) = sim.set_scene(crate::scene::SceneId::TusaCefalu) {
+            eprintln!(
+                "*** SKIPPED the_wait_for_the_ground_is_a_pause_the_player_can_take_back: {e} ***"
+            );
+            return;
+        }
+        let mut w = drive::world(sim);
+        w.init_resource::<crate::touch_menu::TouchMenu>();
+        let was = drive::go(&mut w, &raw, 60);
+        // (a streamer of the scene that never shows a chunk)
+        let road = w.resource::<SimRes>().0.road.clone().unwrap();
+        w.insert_resource(crate::stream::Streamer::blind(road));
+        w.resource_mut::<UiFlags>().paused = true;
+        drive::frame(&mut w, &raw);
+        w.resource_mut::<Rewind>().apply(Act::Seek(was[20].t));
+        drive::frame(&mut w, &raw);
+        let waits = |w: &mut World| {
+            w.resource_mut::<UiFlags>().paused = false;
+            for _ in 0..5 {
+                drive::frame(w, &raw);
+                let rw = w.resource::<Rewind>();
+                assert!(rw.active && rw.leaving() && rw.ground_missing && rw.shown().is_none());
+                assert!(w.resource::<UiFlags>().paused, "held");
+            }
+        };
+        let back = |w: &World| {
+            let rw = w.resource::<Rewind>();
+            assert!(rw.active && !rw.leaving() && w.resource::<UiFlags>().paused);
+            assert_eq!(rw.shown().unwrap().world, was[20].world);
+        };
+        // P in the wait.
+        waits(&mut w);
+        w.resource_mut::<UiFlags>().paused = false;
+        drive::frame(&mut w, &raw);
+        back(&w);
+        // The menu in the wait: closed again, the replay stays.
+        waits(&mut w);
+        w.resource_mut::<crate::touch_menu::TouchMenu>().open = true;
+        drive::frame(&mut w, &raw);
+        w.resource_mut::<crate::touch_menu::TouchMenu>().open = false;
+        drive::frame(&mut w, &raw);
+        back(&w);
+        // Played: it waits its time, goes on; a scrub starts the wait anew.
+        w.resource_mut::<Rewind>().give_up = 0.2;
+        w.resource_mut::<Rewind>().apply(Act::Toggle);
+        for _ in 0..8 {
+            drive::frame(&mut w, &raw);
+        }
+        assert_eq!(w.resource::<Rewind>().head.t, was[20].t, "waiting");
+        for _ in 0..10 {
+            drive::frame(&mut w, &raw);
+        }
+        assert!(w.resource::<Rewind>().head.t > was[20].t, "given up");
+        w.resource_mut::<Rewind>().apply(Act::Seek(was[5].t));
+        for _ in 0..5 {
+            drive::frame(&mut w, &raw);
+        }
+        assert_eq!(w.resource::<Rewind>().head.t, was[5].t, "waiting again");
+        // Resumed and never there: the drive goes on after the wait.
+        w.resource_mut::<UiFlags>().paused = false;
+        for _ in 0..20 {
+            drive::frame(&mut w, &raw);
+        }
+        assert!(!w.resource::<Rewind>().active && !w.resource::<UiFlags>().paused);
+    }
+
+    /// The place everything drawn is kept round is the shown car's: the replayed one's
+    /// either side of a reset, the live one's again on resume; the render origin follows.
+    #[test]
+    fn the_place_is_the_shown_car_s() {
+        let raw = crate::controls::shaping::RawInput::default();
+        let mut w = drive::world(Sim::new());
+        w.resource_mut::<SimRes>()
+            .0
+            .teleport(0, [3000.0, 40.0], 0.0);
+        let was = drive::go(&mut w, &raw, 30);
+        crate::input::back_to_start(&mut w.resource_mut::<SimRes>().0);
+        let now = drive::go(&mut w, &raw, 30);
+        let place = |w: &World| {
+            let p = w.resource::<Rewind>().place(&w.resource::<SimRes>().0).0;
+            (
+                p,
+                crate::origin::target(true, p[0], p[2], [0.0, 0.0], false),
+            )
+        };
+        assert_eq!(place(&w).0, now.last().unwrap().world);
+        w.resource_mut::<UiFlags>().paused = true;
+        drive::frame(&mut w, &raw);
+        w.resource_mut::<Rewind>().apply(Act::Seek(was[3].t));
+        drive::frame(&mut w, &raw);
+        assert_eq!(place(&w), (was[3].world, Some([3072.0, 0.0])));
+        // A jump from the globe, which holds the game still: the live car's place at once.
+        w.resource_mut::<UiFlags>().frozen = true;
+        w.resource_mut::<Rewind>().to_live();
+        drive::frame(&mut w, &raw);
+        assert_eq!(place(&w).0, now.last().unwrap().world);
+        // (the globe closed: driven on by itself)
+        w.resource_mut::<UiFlags>().frozen = false;
+        drive::frame(&mut w, &raw);
+        assert!(!w.resource::<UiFlags>().paused);
+        let (p, o) = place(&w);
+        assert!((p[0] - now[0].world[0]).abs() < 1.0 && o.is_none(), "{p:?}");
+    }
 
     fn ring(n: usize, gap_at: Option<usize>) -> Ring {
         let mut r = Ring::default();

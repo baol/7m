@@ -1951,6 +1951,14 @@ four wheel loads; rpm and gear. Rear slides are shaded orange.
 
 The last 5 minutes are kept in memory. P pauses the physics and turns the panel into a
 timeline: click or drag on a plot to scrub, and the car, cameras and HUD show that instant.
+The timeline runs through every reset (R, the restart key, back to the start, an agent's
+reset), backwards and forwards: the car is at the old place before it and at the new one
+after it, with the road and the ground of each round it. When the two are far apart the
+ground is loaded as you cross: play waits for it (`loading the ground`, 10 s at most), and
+so does the car when you resume (P again in that wait goes back to the replay). A jump
+from the globe ends the replay, and the car drives on from there. Another car or another scene starts the recording again:
+the panel says `recorded since the car changed` (or `the scene`), and so does the replay's
+line on the HUD at the start of the timeline.
 
 Every drive is also written to `telemetry.csv` (one row per frame, overwritten at each
 start; see [Where your files live](#where-your-files-live)). The last columns say where the car was: `x`, `y`,
