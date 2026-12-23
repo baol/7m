@@ -1438,9 +1438,10 @@ gives the pedals.
 
 #### The driving aids' figures
 
-With aids on (T) the throttle key backs off when the driven wheels spin. How it does is yours, not
-a device's, whichever device you drive with: the group **Driving aids** is at the top of the
-drawer's Controller tab, under **Player**; open it, then **Traction aid**. The figures are saved
+With aids on (T) the throttle key backs off when the driven wheels spin: the key only, a
+gamepad's trigger and a wheel's pedal give the throttle you ask for. How it does is yours, not a
+device's: the group **Driving aids** is at the top of the drawer's Controller tab, under
+**Player**; open it, then **Traction aid (throttle key)**. The figures are saved
 in `aids.json` in the folder `controls` beside `controls.json`. The aid sets the most throttle you
 get, brings that down while the wheels spin and gives it back when they grip.
 
@@ -1547,8 +1548,9 @@ the keyboard's handbrake speeds.
 
 Some figures stay in order, the later one above the earlier: the speeds of the slip allowance
 (`allowance_whole_to`, `fast_allowance_at`, `top_allowance_from`), where a slide begins and is
-whole, and where the catch starts and is whole. A slider stops short of the other one, and the line
-at the bottom of the drawer says which; move that one first.
+whole, and where the catch starts and is whole. A change that would pass the other one is not
+taken, a reset of one figure included, and the line at the bottom of the drawer says which; move
+that one first, or reset all.
 
 | Figure | Game's | Unit | What it does |
 | --- | --- | --- | --- |

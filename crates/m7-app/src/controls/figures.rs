@@ -165,7 +165,7 @@ pub static AIDS: Kind<AidSettings> = Kind {
     key: "aids",
     title: "Driving aids",
     shown: Shown::Player,
-    parts: &[("traction", "Traction aid")],
+    parts: &[("traction", "Traction aid (throttle key)")],
     table: AIDS_TABLE,
     order: &[],
     game_file: "assets/controls/aids.json",

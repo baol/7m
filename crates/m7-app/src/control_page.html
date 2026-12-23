@@ -257,7 +257,12 @@ function niceStep(span) {
   const raw = span / 400, p = Math.pow(10, Math.floor(Math.log10(raw)));
   return [1, 2, 5, 10].map(m => m * p).find(s => s >= raw);
 }
-const fmt = (x, step) => { const d = Math.max(0, -Math.floor(Math.log10(step))); return Number(x).toFixed(Math.min(d, 6)); };
+// (The step's decimals, and up to two more for a value that lies off the step: 169.2 on a step of 2.)
+const fmt = (x, step) => {
+  let d = Math.max(0, -Math.floor(Math.log10(step)));
+  for (const most = d + 2; d < most && Math.abs(x - Number(x).toFixed(d)) > 1e-9 * Math.max(1, Math.abs(x)); d++);
+  return Number(x).toFixed(Math.min(d, 6));
+};
 
 function drawGroup() {
   if (!tab.startsWith('g:')) return;

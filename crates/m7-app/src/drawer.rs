@@ -1170,7 +1170,13 @@ fn figure_groups(
             ui.add_space(6.0);
             figure_group(ui, g, true, model, sim, persist, toasts);
         } else {
-            egui::CollapsingHeader::new(g.title())
+            // (Its title yellow, as its tab's, while a figure in it is the player's own.)
+            let set = sim.cars[0].controller.hands().settings();
+            let mut title = egui::RichText::new(g.title());
+            if (0..g.rows().len()).any(|i| own(g, set, i)) {
+                title = title.color(YELLOW);
+            }
+            egui::CollapsingHeader::new(title)
                 .id_salt(g.key())
                 .show(ui, |ui| figure_group(ui, g, false, model, sim, persist, toasts));
         }

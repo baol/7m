@@ -33,7 +33,7 @@ pub struct Settings {
 }
 
 /// The frozen files, one of each kind: the game's as they were on 23 December 2026, on which
-/// the scripted drivers' results were recorded. They are never edited: a figure is tuned in
+/// the scripted drivers' results were recorded. Their values are never edited: a figure is tuned in
 /// the game's file. (A field new in the game's file is added here too, with the value that changes
 /// nothing.)
 pub(super) const KEYBOARD_FIXTURE: &str =

@@ -368,8 +368,9 @@ Agreed on 22 December 2026 with the session that wrote it (`tools/keyfeel/`, its
 
 Each stage ends with its own targeted checks; the full list runs once before review.
 Built: the two interfaces with today's reading behind them, `controls/shaping/` with
-today's figures, every shaping figure in its device's file, and the keyboard's feel as a
-table shown in its tab, saved whole and set over the control channel.
+today's figures, every shaping figure in its device's file, and stage 1: the feel of every
+kind as a table (the keyboard's, the gamepad's, the wheel's, the driving aids') shown in
+the drawer, saved whole and set over the control channel.
 
 | Stage | Delivers | The player sees | Size, added |
 |---|---|---|---|
@@ -406,14 +407,14 @@ reconnecting device over as the same instance.
 
 ## What today's code already fits, and what it does not
 
-Read at e56cabe on `controls-keyboard-feel`.
+Read at e56cabe on `controls-keyboard-feel`; the feel figures' row at stage 1 on `controls-feel-tables`.
 
 | Concept | Fits | To come |
 |---|---|---|
 | function | one table with key, scope, when, title and help words (`controls/function.rs`) | two more lists live beside it and are mapped onto it: the keyboard's `keymap::Action`, the wheel's `wheel::Func` (stages 2 and 4) |
 | device | each kind's shaping in a file of its own; a device file's header, reader and check of figures (`device_file.rs`); the gamepad's built-in map as one table (`input::PAD_MAP`) | a device is not yet a thing of its own: keyboard, gamepad, wheel and touch are read in one function (`input::gather_input`), with no id and no word on what each can receive |
 | layout and binding | the keyboard's rows, slots, capture and conflict check (`keymap.rs`, the Keyboard tab): the model for every device | three stores and three forms: the keys in `controls.json`, the gamepad's in code, a wheel's profile in `controls.json`. The keyboard's two slots per function are not yet two layouts. A gamepad given a binding is read as a wheel |
-| feel figure | every shaping figure in its device's file, a player's copy whole; the keyboard's as a table with name, unit and range, read by the file, the tab and the control channel (`controls/figures.rs`) | the gamepad's, the wheel's and the aids' are in files but not in tables (stage 1); the response curves and the wheel's rotation are one setting for every device of a kind |
+| feel figure | every shaping figure in its device's file, a player's copy whole; every kind's as a table with name, unit and range, read by the file, the drawer and the control channel (`controls/figures.rs`, stage 1) | the response curves and the wheel's rotation are one setting for every device of a kind |
 | player | the aids are the player's, on the simulation (`Sim::aids`) | one seat, a single resource (`controls/seat.rs`); the aids' figures are handed to every car as one set |
 | driver | the seat and its record of a frame (`Actions`), a controller per car, the shaping apart from the devices, rules kept by tests (`controls/rules.rs`) | selecting devices and giving layouts to players is not built: the pad in use is the most recently used (`wheel::pick_pad`), a wheel is told from a gamepad by its name until bound, and there is no driver's file |
 | game and car | the game takes `Actions` and `Controls` only; the car's side goes up each step (`CarSide`) | the force feedback finds its own device and builds the car's feel itself (`ffb/mod.rs`); hints and the help card carry control names in their own text |
