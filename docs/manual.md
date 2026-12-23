@@ -1394,7 +1394,7 @@ copy of the game's file
 ([assets/controls/keyboard.json](../assets/controls/keyboard.json)) in the folder `controls`
 beside `controls.json` (see [Where your files live](#where-your-files-live)), change a figure
 and start the game again. Yours is then used instead of the game's, so it must be whole: with
-a figure missing or out of range the game says which one and on what line, in the terminal it
+a figure missing or out of range (a rate or a speed must be above 0) the game says which one and on what line, in the terminal it
 was started from, and drives on its own figures. Take the file away to go back.
 
 | Figure | Game's | What it does |
@@ -1529,7 +1529,8 @@ It works as [the keyboard's file](#the-keyboards-feel) does: yours is whole, a m
 named in the terminal and the game's figures drive, and taking it away goes back. The
 response curves, the flick's switch and the bindings are not in it: those stay in
 `controls.json`. A thumb on the touch screen goes through the same steering and pedals, so
-the controller's figures are the touch screen's too; it has no file of its own.
+the controller's figures are the touch screen's too; it has no file of its own. Its
+HANDBRAKE bar pressed with no pedal held moves at the keyboard file's handbrake rates.
 
 | `stick` | Game's | What it does |
 | --- | --- | --- |

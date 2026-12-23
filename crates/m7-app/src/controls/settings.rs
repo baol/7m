@@ -10,7 +10,8 @@ use std::path::Path;
 use std::sync::OnceLock;
 
 /// Every figure of the shaping: each kind of device's and the aids'. (The touch layer has none
-/// of its own: it drives on the controller's.)
+/// of its own: its steering and pedals drive on the controller's; its handbrake pressed with
+/// no pedal held follows the keyboard's rates, as any handbrake with no analogue pedals.)
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Settings {
     pub keys: KeySettings,

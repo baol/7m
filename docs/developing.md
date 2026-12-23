@@ -705,7 +705,8 @@ Four files built into the game hold every figure of the input shaping, one to a 
 The structs, in `crates/m7-app/src/controls/shaping/`, say each figure's unit; the manual says
 what each does ("The keyboard's feel", "The controller's feel", "The wheel's handbrake",
 "The traction aid's figures"). The touch layer has no file: it goes through the stick's law
-and the triggers' path, on the controller's figures. The files are read through
+and the triggers' path, on the controller's figures (its handbrake with no pedal held: the
+keyboard's rates). The files are read through
 `controls/device_file.rs` (their common header, a figure, a share, a pair of rates) over
 `data_file.rs`, so a mistake is named with the file, the line and the field. The response
 curves are the player's saved settings in `controls.json` and stay in `curve.rs`. Left in

@@ -44,8 +44,8 @@ impl AidSettings {
         Ok(AidSettings {
             traction: TractionSettings {
                 slip: f.figure("traction", "slip")?,
-                ease: f.figure("traction", "ease")?,
-                ease_per_slip: f.figure("traction", "ease_per_slip")?,
+                ease: f.from_zero("traction", "ease")?,
+                ease_per_slip: f.from_zero("traction", "ease_per_slip")?,
                 ease_limit: f.figure("traction", "ease_limit")?,
                 give_back: f.figure("traction", "give_back")?,
                 floor: f.share("traction", "floor")?,

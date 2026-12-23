@@ -193,31 +193,31 @@ impl ControllerSettings {
                 grip: stick("grip")?,
                 margin: stick("margin")?,
                 margin_speed,
-                margin_fast: stick("margin_fast")?,
+                margin_fast: f.from_zero("stick", "margin_fast")?,
                 margin_fast_speed,
-                margin_top: stick("margin_top")?,
+                margin_top: f.from_zero("stick", "margin_top")?,
                 margin_top_speed,
                 slip: stick("slip")?,
                 follow: stick("follow")?,
                 follow_speed: stick("follow_speed")?,
-                follow_fade: stick("follow_fade")?,
+                follow_fade: f.from_zero("stick", "follow_fade")?,
                 follow_limit: stick("follow_limit")?,
-                aid_from: stick("aid_from")?,
+                aid_from: f.from_zero("stick", "aid_from")?,
                 aid_over: stick("aid_over")?,
-                slide_speed: stick("slide_speed")?,
+                slide_speed: f.from_zero("stick", "slide_speed")?,
                 hand_speed: stick("hand_speed")?,
             },
             slide: SlideLaw {
                 from,
                 full: f.above("slide", "full", "from", from)?,
-                catch: f.figure("slide", "catch")?,
+                catch: f.from_zero("slide", "catch")?,
                 catch_from,
                 catch_full: f.above("slide", "catch_full", "catch_from", catch_from)?,
             },
             flick: FlickLaw {
                 edge: f.share("flick", "edge")?,
                 speed: flick("speed")?,
-                settle: flick("settle")?,
+                settle: f.from_zero("flick", "settle")?,
                 filter: flick("filter")?,
                 converged: flick("converged")?,
                 turn: flick("turn")?,
@@ -649,7 +649,8 @@ mod tests {
         assert!((run(&mut s, &stick(k), 25.0, 0.02) - 0.08).abs() < 1e-3);
     }
 
-    /// The stick law before flick steering, verbatim: the reference for "flick off".
+    /// The stick law before flick steering, its form kept as it was (the figures are the
+    /// settings', held by `the_games_figures`): the reference for "flick off".
     fn legacy_stick(s: &mut Rig, raw: &RawInput, speed: f64, rear_alpha: f64, dt: f64) {
         let c = ControllerSettings::built_in();
         let (k, slide) = (&c.stick, &c.slide);

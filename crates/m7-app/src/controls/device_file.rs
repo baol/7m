@@ -55,6 +55,17 @@ impl<'a> DeviceFile<'a> {
         self.reader.positive(self.value(&field)?, &path(&field))
     }
 
+    /// The figure `settings.<part>.<name>` where 0 has a meaning (a step switched off, a
+    /// margin of none): at least 0.
+    pub fn from_zero(&self, part: &str, name: &str) -> Result<f64, FileError> {
+        let field = format!("settings.{part}.{name}");
+        let x = self.reader.num(self.value(&field)?, &path(&field))?;
+        if x < 0.0 {
+            return Err(self.refuse(part, name, format!("should be at least 0, is {x}")));
+        }
+        Ok(x)
+    }
+
     /// The same for a share: above 0 and at most 1.
     pub fn share(&self, part: &str, name: &str) -> Result<f64, FileError> {
         let x = self.figure(part, name)?;
