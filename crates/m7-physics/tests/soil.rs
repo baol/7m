@@ -70,7 +70,7 @@ fn cars() -> Vec<Entry> {
         Entry { name: "la Piera", params: CarParams::piera(), lever: false, driven: [false, false, true, true] },
         Entry { name: "la Peperina, slicks", params: CarParams::peperina(), lever: false, driven: [true, true, false, false] },
         Entry { name: "la Peperina, road tyres", params: peperina_on_road_tyres(), lever: false, driven: [true, true, false, false] },
-        Entry { name: "la Paciosa", params: CarParams::saloon(), lever: false, driven: [false, false, true, true] },
+        Entry { name: "la Paciosa", params: CarParams::paciosa(), lever: false, driven: [false, false, true, true] },
         Entry { name: "bus", params: CarParams::bus(), lever: false, driven: [false, false, true, true] },
     ]
 }

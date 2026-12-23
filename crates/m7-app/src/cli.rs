@@ -2122,7 +2122,7 @@ mod tests {
         // its own six, and with another car driven the flag is the city car's (the first
         // in the table that has it).
         let bronze = args(&["--paint", "bronze"]);
-        assert_eq!(options::check_args(&bronze, CarKind::Saloon), Ok(()));
+        assert_eq!(options::check_args(&bronze, CarKind::Paciosa), Ok(()));
         for other in [CarKind::Piera, CarKind::Scheggia] {
             let e = options::check_args(&bronze, other).unwrap_err();
             assert!(

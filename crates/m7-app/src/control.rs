@@ -1522,11 +1522,11 @@ mod tests {
     /// springs, which set the physics' rates through the lever ratios) is saved in the
     /// saloon's folder, and loaded back after a reset it gives the same springs.
     #[test]
-    fn saloon_setup_with_its_spring_rows() {
-        use m7_physics::cars::saloon as sa;
+    fn paciosa_setup_with_its_spring_rows() {
+        use m7_physics::cars::paciosa as sa;
         let dir = tmpdir("paciosa");
         let mut s = sim();
-        s.set_car(0, CarKind::Saloon);
+        s.set_car(0, CarKind::Paciosa);
         let stock = (s.cars[0].car.params().front_coilover.rate, s.cars[0].car.params().rear_coilover.rate);
         let v = call(&mut s, &dir, json!({"cmd": "set", "changes": {"front.coil_spring_rate": 60e3, "rear.coil_spring_rate": 30e3}}));
         assert_eq!(v["ok"], true, "{v}");

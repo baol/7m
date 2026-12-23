@@ -22,7 +22,7 @@ const CARS: [(&str, CarKind, bool); 7] = [
     ("il Camoscio, lever in", CarKind::Camoscio, true),
     ("la Piera", CarKind::Piera, false),
     ("la Peperina", CarKind::Peperina, false),
-    ("paciosa", CarKind::Saloon, false),
+    ("paciosa", CarKind::Paciosa, false),
     ("bus", CarKind::Bus, false),
 ];
 

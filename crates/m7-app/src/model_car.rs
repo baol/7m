@@ -91,8 +91,8 @@ fn works(kind: CarKind) -> Works {
             lamp_rpm: crate::peperina_cabin::shift_lamp_rpm,
             ..plain
         },
-        CarKind::Saloon => Works {
-            gate: Some(crate::cars::saloon::cabin::lever_lean),
+        CarKind::Paciosa => Works {
+            gate: Some(crate::cars::paciosa::cabin::lever_lean),
             triangles: 4492,
             ..plain
         },
@@ -632,7 +632,7 @@ impl DrivenCar {
 
         // What the code's own model says besides its meshes: the glass' tint, the rods to the
         // axle, the links it has no rods for, and the city car's cloth. (Building it also
-        // tells a cabin where its frame is, `saloon::cabin::set_model_offset`.)
+        // tells a cabin where its frame is, `paciosa::cabin::set_model_offset`.)
         let (own, own_cabin) = match &kind.def().body {
             Body::Own(_) => (None, false),
             Body::Vehicle(vehicle, cabin) => (
@@ -1344,7 +1344,7 @@ mod tests {
     #[test]
     fn edits_and_missing_extras() {
         let _lock = lock();
-        let kind = CarKind::Saloon;
+        let kind = CarKind::Paciosa;
         let steering = |app: &mut App| {
             let w = app.world_mut();
             let mut q = w.query::<&SteeringWheelVis>();
@@ -1561,7 +1561,7 @@ mod tests {
             let said = made(kind, &driven_scene(kind)).unwrap().1;
             assert!(!said.contains("closed panes"), "{said}");
         }
-        for kind in [CarKind::Saloon, CarKind::Scheggia] {
+        for kind in [CarKind::Paciosa, CarKind::Scheggia] {
             // Panes in the file's axes (left, up, ahead), 6 mm thick; which side is out.
             let eye = axes::vector(kind.camera().eye);
             let (x, y, z) = (eye[0], eye[1], eye[2]);
@@ -1675,7 +1675,7 @@ mod tests {
             assert!(n.abs_diff(said) * 10 <= n, "{kind:?}: {n}, {said} said");
         }
         // Said of a file with many more, which is drawn all the same.
-        let kind = CarKind::Saloon;
+        let kind = CarKind::Paciosa;
         let mut s = driven_scene(kind);
         assert!(!made(kind, &s).unwrap().1.contains("WARNING"));
         let i = node(&mut s, "body").mesh.unwrap();
@@ -1764,7 +1764,7 @@ mod tests {
             }
         };
         for (kind, name, again) in [
-            (CarKind::Saloon, "body", true),
+            (CarKind::Paciosa, "body", true),
             (CarKind::Camoscio, "cabin", true),
             (CarKind::Scheggia, "wing_fl", false),
         ] {
@@ -1782,7 +1782,7 @@ mod tests {
             see_through(&mut app, BodyMode::Translucent);
             assert!(found(&mut app).contains("Blend"), "{name}");
         }
-        let kind = CarKind::Saloon;
+        let kind = CarKind::Paciosa;
         let mut s = driven_scene(kind);
         rough(&mut s, "glass", true);
         let said = made(kind, &s).err().expect("taken").to_string();
@@ -1795,7 +1795,7 @@ mod tests {
     #[test]
     fn opacity_is_the_games() {
         let _lock = lock();
-        for kind in [CarKind::Saloon, CarKind::Scheggia] {
+        for kind in [CarKind::Paciosa, CarKind::Scheggia] {
             let mut s = driven_scene(kind);
             for m in s.materials.iter_mut().filter(|m| m.name == "glass") {
                 m.colour[3] = 0.9;
@@ -1803,7 +1803,7 @@ mod tests {
             let mut code = windowless_as(kind, DrawnAs::default());
             same_car(&mut code, &mut from_file(kind, &s, None), true, "glass");
         }
-        let kind = CarKind::Saloon;
+        let kind = CarKind::Paciosa;
         let mut s = driven_scene(kind);
         let i = node(&mut s, "body").mesh.unwrap();
         let m = s.meshes[i].primitives[0].material;
@@ -1818,15 +1818,15 @@ mod tests {
     #[test]
     fn changing_cars_between_code_and_file() {
         let _lock = lock();
-        let saloon = made(CarKind::Saloon, &driven_scene(CarKind::Saloon));
-        let files = Registry::of(saloon.unwrap_or_else(|e| panic!("{e}")).0);
+        let paciosa = made(CarKind::Paciosa, &driven_scene(CarKind::Paciosa));
+        let files = Registry::of(paciosa.unwrap_or_else(|e| panic!("{e}")).0);
         let files = Some(&*Box::leak(Box::new(files)));
         let start = CarKind::Piera;
         let mut code = windowless_as(start, DrawnAs::default());
         let mut file = windowless_as(start, DrawnAs { files, paint: None });
         let count = |app: &mut App| drawn(app, false).values().map(Vec::len).sum::<usize>();
         let first = count(&mut file);
-        for kind in [CarKind::Saloon, CarKind::Scheggia, CarKind::Saloon, start] {
+        for kind in [CarKind::Paciosa, CarKind::Scheggia, CarKind::Paciosa, start] {
             for app in [&mut code, &mut file] {
                 let sim = &mut app.world_mut().resource_mut::<SimRes>().0;
                 sim.change_car_in_place(0, kind);
@@ -1845,7 +1845,7 @@ mod tests {
     #[test]
     fn refused_with_a_reason() {
         let _lock = lock();
-        let kind = CarKind::Saloon;
+        let kind = CarKind::Paciosa;
         let refused = |edit: &dyn Fn(&mut glb::Scene)| {
             let mut s = driven_scene(kind);
             edit(&mut s);

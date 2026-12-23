@@ -325,15 +325,15 @@ under 2.3 deg. Trail braking from 100 km/h does not spin; out of a hairpin at fu
 in 2nd the inside front wheel spins up (slip 2.2) while the outside one holds about 2 %
 slip.
 
-## Vehicle data (la Paciosa: `crates/m7-physics/src/cars/saloon.rs`)
+## Vehicle data (la Paciosa: `crates/m7-physics/src/cars/paciosa.rs`)
 
 A mid-size three-box family saloon of the mid 1970s, an original design inspired by the
 four-door saloons of its period: steel unibody, a 2.3 litre 60-degree pushrod V6 in front,
 a four-speed box, a two-piece propeller shaft (sprung) to a live rear axle on four links
-with the open differential in it (unsprung). `CarParams::saloon()` is the car with a 75 kg
+with the open differential in it (unsprung). `CarParams::paciosa()` is the car with a 75 kg
 driver. The module header lists every figure with the kind of source (specification
 database, brochure as quoted, reference table, parts catalogue, forum, derived, estimate,
-assumed). The game side (`crates/m7-app/src/cars/saloon.rs`) draws it in the parked
+assumed). The game side (`crates/m7-app/src/cars/paciosa.rs`) draws it in the parked
 saloon's shell as a four-door: see [La Paciosa as drawn](#la-paciosa-as-drawn).
 
 - Published (database or reference unless said): length 4.340 m, width 1.700 m, height
@@ -1536,7 +1536,7 @@ printed), energy over the free-falling, spinning car's closed suspension cycles 
 beam twisting (no damping; strut friction only dissipates), the tyres' curves and the
 slick's pressure dependence, the step cost against the other cars and abusive driving.
 
-`tests/saloon.rs` checks la Paciosa: rest state (mass against the kerb mass, distribution,
+`tests/paciosa.rs` checks la Paciosa: rest state (mass against the kerb mass, distribution,
 corner loads, ride height, clearance, ride frequencies, torsional stiffness), the mass
 items against independent bands, the engine against the published power and torque and its
 firing intervals, the front wishbones' steering axis and curves (inclination, caster,
@@ -2544,13 +2544,13 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
 
 ### La Paciosa as drawn
 
-`cars/saloon.rs` is la Paciosa's game side; its limits:
+`cars/paciosa.rs` is la Paciosa's game side; its limits:
 
 - The body has the parked saloon's size (4.27 m long, 1.70 m wide, 1.36 m high) and is
   built as a four-door, where the physics uses the published 4.34 m. The 70 mm are in
   the overhangs: the model's wheelbase and tracks (2.58 m, 1.42 m) are within 2 mm of the
   physics' (2.579 m, 1.422 m). The contact outline follows what is drawn, so it is 70 mm
-  shorter than the published car. The driven shell (`vehicles::saloon_shell_driven`) is
+  shorter than the published car. The driven shell (`vehicles::paciosa_shell_driven`) is
   the parked one's with the sills 25 mm higher, the valances turned under the bumpers
   and one section less in the rear pillar; the parked two-door saloons are unchanged (a
   hash test holds every colour's mesh).
@@ -2599,7 +2599,7 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   as il Camoscio's), and the physics' underbody points are a few on the body, so
   a rock or a kerb's edge between the wheels that would catch the differential housing
   (about 0.17 m off the road) is not felt.
-- The cabin (`cars/saloon/cabin.rs`) is an original interior. Estimates, none from a
+- The cabin (`cars/paciosa/cabin.rs`) is an original interior. Estimates, none from a
   drawing: seat base 0.16 m over a floor 0.20 m over the model's ground, the eyes 0.75 m
   over the seat base (as la Peperina's cabin derives them), the wheel's diameter
   (400 mm), the dials' sizes and places. The speedometer's and the rev counter's needles
@@ -2608,7 +2608,7 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   eyes, straight ahead: 7.9 m ahead for la Paciosa, limited by the bonnet's front edge
   (the cabin's parts alone would allow 5.7 m), and 5.8 m for la Peperina, limited
   by its scuttle.
-- Tyre pressures: `saloon::k_radial` is the only thing in this car's tyre data that
+- Tyre pressures: `paciosa::k_radial` is the only thing in this car's tyre data that
   follows the pressure, and the tunable says so. The spring tunables hold the rates at
   the springs; `front_coilover.rate` and `rear_coilover.rate` are those times the lever
   ratios squared (the rates at the arms' outer ends).

@@ -236,8 +236,8 @@ impl CarParams {
     }
 
     /// The mid-size rear-drive family saloon of the mid 1970s, with a 75 kg driver.
-    pub fn saloon() -> CarParams {
-        crate::cars::saloon::params()
+    pub fn paciosa() -> CarParams {
+        crate::cars::paciosa::params()
     }
 
     /// The forward-control rear-engined bus of the 1960s, unladen with its driver.

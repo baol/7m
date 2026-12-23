@@ -103,7 +103,7 @@ cargo build --release --target wasm32-unknown-unknown -p m7-app --bin 7m   # the
   the same checks on GitHub are paid, so neither is a way to find out whether a change
   works. The order is:
   1. While working, build and run only what the change touches: the test files or
-     modules it affects (`cargo test --release -p m7-physics --test saloon`,
+     modules it affects (`cargo test --release -p m7-physics --test paciosa`,
      `cargo test --release -p m7-app -- course_tests::`), and the self-test or a render
      when the change shows there.
   2. Run first the tests you think may fail: the ones the change touches, the checks with
@@ -192,7 +192,7 @@ tests first and follow them.
    - `cars/<name>/selftest.rs`: its part of the self-test (lines after the existing ones).
    - Its cabin for the cockpit camera, a `car_view::Cabin` in `cars/<name>/cabin.rs`
      (the place for new cars, as la Paciosa's; the two older cabins, `piera_cabin.rs`
-     and `cup_cabin.rs`, stay beside each other at the top).
+     and `peperina_cabin.rs`, stay beside each other at the top).
    - `vehicles.rs`: the driven body's builder (wheels as parts, glass apart) and its
      rows in the hash tests; a parked kind's mesh is not edited, the driven body is a
      code path of its own. `--show-vehicle` shows the parked kinds only (with

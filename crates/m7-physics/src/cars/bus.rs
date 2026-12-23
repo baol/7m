@@ -98,7 +98,7 @@
 //! the ground, mid-wheelbase, centreline); right-hand points are mirrored.
 
 use crate::axle::{Axle, Suspension, SwingAxle, TwinTrailingArm};
-use crate::cars::saloon::MassItem;
+use crate::cars::paciosa::MassItem;
 use crate::driveline::{
     BrakeParams, DiffKind, DiffMount, DriveLayout, DrivelineParams, FinalDrive,
 };

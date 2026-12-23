@@ -22,7 +22,7 @@ pub fn car(kind: CarKind) -> &'static [u8] {
         CarKind::Camoscio => file!("cars/camoscio.glb"),
         CarKind::Piera => file!("cars/piera.glb"),
         CarKind::Peperina => file!("cars/peperina.glb"),
-        CarKind::Saloon => file!("cars/paciosa.glb"),
+        CarKind::Paciosa => file!("cars/paciosa.glb"),
         CarKind::Bus => file!("cars/bus.glb"),
     }
 }
@@ -32,7 +32,7 @@ pub fn parked(kind: VehicleKind) -> &'static [u8] {
     match kind {
         VehicleKind::Piera => file!("parked/piera.glb"),
         VehicleKind::Van => file!("parked/berta.glb"),
-        VehicleKind::Saloon => file!("parked/paciosa.glb"),
+        VehicleKind::Paciosa => file!("parked/paciosa.glb"),
         VehicleKind::Hatchback => file!("parked/codamozza.glb"),
         VehicleKind::SportSaloon => file!("parked/lepre.glb"),
         VehicleKind::Camoscio => file!("parked/camoscio.glb"),
@@ -236,16 +236,16 @@ mod tests {
             assert!(!alike("parked/berta.glb", &here, &van(edit)), "{what}");
         }
 
-        let saloon = |edit: Edit| {
-            let mut s = driven_scene(CarKind::Saloon);
+        let paciosa = |edit: Edit| {
+            let mut s = driven_scene(CarKind::Paciosa);
             edit(&mut s);
             glb::write(&s)
         };
-        let (name, here) = ("cars/paciosa.glb", saloon(|_| ()));
+        let (name, here) = ("cars/paciosa.glb", paciosa(|_| ()));
         assert!(alike(name, &here, &here));
-        let wider = saloon(|s| s.cameras[0].yfov += 0.01);
+        let wider = paciosa(|s| s.cameras[0].yfov += 0.01);
         assert!(!alike(name, &here, &wider), "another field of view");
-        let data = saloon(|s| {
+        let data = paciosa(|s| {
             let root = s.nodes.iter_mut().find(|n| n.parent.is_none()).unwrap();
             let map = root.extras.as_mut().unwrap().as_object_mut().unwrap();
             map.insert("more".into(), true.into());

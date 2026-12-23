@@ -386,7 +386,7 @@ pub(crate) const LAPS: [(&str, CarKind, bool, bool); 8] = [
         false,
         true,
     ),
-    ("paciosa", CarKind::Saloon, false, false),
+    ("paciosa", CarKind::Paciosa, false, false),
     ("bus", CarKind::Bus, false, false),
 ];
 

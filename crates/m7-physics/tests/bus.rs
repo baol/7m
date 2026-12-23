@@ -1630,9 +1630,9 @@ fn step_cost_against_the_other_cars() {
     let camoscio = run(Car::new(CarParams::camoscio()));
     let piera = run(Car::new(CarParams::piera()));
     let peperina = run(Car::new(CarParams::peperina()));
-    let saloon = run(Car::new(CarParams::saloon()));
+    let paciosa = run(Car::new(CarParams::paciosa()));
     let this = run(car());
-    println!("step cost: la Scheggia {scheggia:.1} µs, il Camoscio {camoscio:.1} µs, la Piera {piera:.1} µs, la Peperina {peperina:.1} µs, la Paciosa {saloon:.1} µs, bus {this:.1} µs; 1 kHz real time needs < 1000 µs");
+    println!("step cost: la Scheggia {scheggia:.1} µs, il Camoscio {camoscio:.1} µs, la Piera {piera:.1} µs, la Peperina {peperina:.1} µs, la Paciosa {paciosa:.1} µs, bus {this:.1} µs; 1 kHz real time needs < 1000 µs");
     assert!(std::env::var_os("M7_PERF_ASSERT").is_none() || this < 200.0);
 }
 

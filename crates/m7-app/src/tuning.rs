@@ -1206,10 +1206,10 @@ mod tests {
     /// or toe (a rigid axle) are not listed; dampers, the front bar, the brake balance
     /// and the front alignment are. Its own are on no other car.
     #[test]
-    fn saloon_tunables() {
+    fn paciosa_tunables() {
         use crate::cars::CarKind;
-        use m7_physics::cars::saloon as sa;
-        let k = CarKind::Saloon;
+        use m7_physics::cars::paciosa as sa;
+        let k = CarKind::Paciosa;
         let p0 = k.params();
         let mut p = p0.clone();
         let t = |p: &CarParams, n: &str| find_on(k, p, n).unwrap();

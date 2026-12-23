@@ -452,8 +452,8 @@ fn peperina_road_trim_handbrake_locks_the_rears_only() {
 /// The saloon: 9 in drums; front engine and rear drive, so in gear the engine holds the
 /// wheels up until the clutch lets go and the lock comes later than with the pedal down.
 #[test]
-fn saloon_handbrake_locks_the_rears_only() {
-    let p = CarParams::saloon();
+fn paciosa_handbrake_locks_the_rears_only() {
+    let p = CarParams::paciosa();
     assert!(
         (p.brakes.handbrake_max - 873.7).abs() < 0.5,
         "{}",
@@ -515,7 +515,7 @@ fn a_tenth_weaker_linkage_reported() {
         ("la Piera", CarParams::piera(), 80.0),
         ("la Peperina (race)", CarParams::peperina(), 140.0),
         ("la Peperina (road)", peperina::road_trim(), 140.0),
-        ("la Paciosa", CarParams::saloon(), 140.0),
+        ("la Paciosa", CarParams::paciosa(), 140.0),
         ("bus", CarParams::bus(), 100.0),
     ];
     let cars = cars.map(|(name, mut p, top)| {

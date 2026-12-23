@@ -331,7 +331,7 @@ colour where they are in the cloud and in another where they are on this machine
 
 On the game side each car is one descriptor, a `CarDef` built in its own file in
 `crates/m7-app/src/cars/` (`scheggia.rs`, `camoscio.rs`, `piera.rs`,
-`peperina.rs`, `saloon.rs`, `bus.rs`), with its part of the self-test in its own folder
+`peperina.rs`, `paciosa.rs`, `bus.rs`), with its part of the self-test in its own folder
 (`cars/<name>/selftest.rs`; a new car's cabin goes there too, `cars/<name>/cabin.rs`, as
 la Paciosa's and the bus's), and listed in the table in `cars/mod.rs`. It holds what the
 game needs to know about the car: its name, parameters and engines, contact outline,
@@ -982,7 +982,7 @@ figures (`vehicles::spec`), not from the file. The code is `crates/m7-app/src/mo
 the names are `model_contract.rs`'s, which the export uses too.
 
 The files are read once at the start, a line each with the triangles and the time taken. A
-`.glb` in `DIR/parked` that is not a kind's name (`salon.glb`, `Saloon.glb`) or in
+`.glb` in `DIR/parked` that is not a kind's name (`salon.glb`, `Paciosa.glb`) or in
 `DIR/cars` that is not a car's, one in `DIR` itself, or a link to nothing stops the run, so
 that no file is left out unnoticed. A file with something wrong stops the run (exit status
 1) with everything that is wrong with it, one line for each file, for example
@@ -995,7 +995,7 @@ These are the checks of a parked kind's own file, one with the six parts and its
 
 | What is checked | Message |
 |---|---|
-| one root named as the kind, nothing beside it or outside the scene, and under it the six parts `body`, `glass`, `wheel_fl`, `wheel_fr`, `wheel_rl`, `wheel_rr`; beside them attachments and nothing else, no name twice | `no node "wheel_rl"`, `unknown node "Cube.001"`, `node "body" is there twice`, `node "body" stands beside the root (its parent must be "saloon")` |
+| one root named as the kind, nothing beside it or outside the scene, and under it the six parts `body`, `glass`, `wheel_fl`, `wheel_fr`, `wheel_rl`, `wheel_rr`; beside them attachments and nothing else, no name twice | `no node "wheel_rl"`, `unknown node "Cube.001"`, `node "body" is there twice`, `node "body" stands beside the root (its parent must be "paciosa")` |
 | every part has triangles, with normals and a material; positions and normals are floats, all figures are numbers, and the data is all there, in the file itself | `node "glass" has no triangles`, `node "body": faces without a material`, `node "body": its positions are cut short (999 said to be there)` |
 | material names are those of the table above | `material "Material" is not in the contract` |
 | scales are 1 (within 0.0001): apply them to the mesh in Blender | `node "body" is scaled 1.000 x 1.100 x 1.000 (apply the scale to its mesh)`, `node "glass" is under the scaled node "paciosa"` |

@@ -1,4 +1,4 @@
-//! The saloon (`CarParams::saloon()`): rest state, masses, the engine, the front geometry,
+//! The saloon (`CarParams::paciosa()`): rest state, masses, the engine, the front geometry,
 //! the four-link rear axle's kinematics, springs, dampers and brakes at the wheel,
 //! performance against the published figures, braking, handling, power out of a slow
 //! corner, squat and axle wind-up, energy and the step cost. Every test prints its
@@ -11,7 +11,7 @@
 //! distribution, cornering, roll or ride figures were found: those checks are plausibility
 //! bands from the physics, set before the first run, and say so.
 
-use m7_physics::cars::saloon as sa;
+use m7_physics::cars::paciosa as sa;
 use m7_physics::driveline::ShiftPhase;
 use m7_physics::engine::RPM_TO_RADS;
 use m7_physics::nalgebra::{Isometry3, Point3, Vector3};
@@ -29,7 +29,7 @@ const DT: f64 = 0.001;
 const WB: f64 = sa::WHEELBASE;
 
 fn car() -> Car {
-    Car::new(CarParams::saloon())
+    Car::new(CarParams::paciosa())
 }
 
 /// Roll (positive right side down) and pitch (positive nose up) of the body [rad].
@@ -860,7 +860,7 @@ fn springs_dampers_bars_and_brakes_at_the_wheel() {
 fn quasi_static_roll_under_a_lateral_force() {
     let h = hand_roll_for(&car(), Load::Probe, None);
     for (rigid, brake) in [(false, 1.0), (true, 1.0), (true, 0.0)] {
-        let mut p = CarParams::saloon();
+        let mut p = CarParams::paciosa();
         if rigid {
             p.n_flex = 0;
         }
@@ -1432,7 +1432,7 @@ fn on_40m(p: &CarParams) -> (Vec<Sample>, f64) {
 
 #[test]
 fn steady_state_cornering_on_a_constant_radius() {
-    let (pts, ay_max) = on_40m(&CarParams::saloon());
+    let (pts, ay_max) = on_40m(&CarParams::paciosa());
     println!(
         "40 m radius: lat g, road-wheel steer less Ackermann deg, roll deg, loads FL FR RL RR N"
     );
@@ -1591,7 +1591,7 @@ fn lift_run(
 /// dab of brake: yaw rate against the speed-matched reference.
 #[test]
 fn lift_off_near_the_limit() {
-    let (_, limit) = on_40m(&CarParams::saloon());
+    let (_, limit) = on_40m(&CarParams::paciosa());
     println!("limit on the 40 m circle {limit:.3} g");
     // (Each lift-off with its reference in its own thread: the runs are independent.
     // `Car` is not `Clone`: the steady state is driven again for each run, deterministic,
@@ -1970,7 +1970,7 @@ fn steering_sign_and_turning_circle() {
     let r = car.telemetry().yaw_rate;
     println!("steer +0.3 for 2 s at 8 m/s: yaw rate {r:+.3} rad/s, lateral displacement {dz:+.2} m (+Z is right)");
     assert!(r < -0.05 && dz > 1.0);
-    let car = Car::new(CarParams::saloon());
+    let car = Car::new(CarParams::paciosa());
     let p = car.params();
     let rack = p.steering.rack_travel * p.steering.rack_per_rad.signum();
     let lock = car.wheel_poses_at([0.0; 4], rack).expect("full lock pose");
@@ -1991,7 +1991,7 @@ fn steering_sign_and_turning_circle() {
 /// No damping or friction anywhere it can be switched off, in free fall, spinning so the
 /// axle moves in heave and roll; the body rigid or flexing (its modes undamped).
 fn conservative(flex: bool) -> Car {
-    let mut p = CarParams::saloon();
+    let mut p = CarParams::paciosa();
     for co in [&mut p.front_coilover, &mut p.rear_coilover] {
         co.bump_damping = 0.0;
         co.rebound_damping = 0.0;

@@ -180,7 +180,7 @@ pub fn driven(kind: CarKind) -> Contract {
             "shift_lamp_4",
             "shift_lamp_5",
         ],
-        CarKind::Saloon => &[
+        CarKind::Paciosa => &[
             "steering_wheel",
             "needle_speed",
             "needle_revs",
@@ -401,9 +401,9 @@ mod tests {
 
     #[test]
     fn node_names() {
-        let saloon = driven(CarKind::Saloon);
+        let paciosa = driven(CarKind::Paciosa);
         for name in ["body", "cabin_trim_2", "camera_back", "needle_revs"] {
-            assert!(saloon.knows(name), "{name}");
+            assert!(paciosa.knows(name), "{name}");
         }
         for name in [
             "wheel_fl_2",
@@ -414,9 +414,9 @@ mod tests {
             "part_1",
             "cabin_1",
         ] {
-            assert!(!saloon.knows(name), "{name}");
+            assert!(!paciosa.knows(name), "{name}");
         }
-        let parked = parked(VehicleKind::Saloon);
+        let parked = parked(VehicleKind::Paciosa);
         assert!(parked.knows("wheel_rr") && !parked.knows("body_2") && !parked.knows("cabin"));
         // What stands on the body: on every model, needed on none.
         for name in [
@@ -431,7 +431,7 @@ mod tests {
             "hoop",
         ] {
             assert!(attachment(name), "{name}");
-            assert!(saloon.knows(name) && parked.knows(name), "{name}");
+            assert!(paciosa.knows(name) && parked.knows(name), "{name}");
         }
         for name in [
             "mirror",

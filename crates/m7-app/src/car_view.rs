@@ -2208,7 +2208,7 @@ mod tests {
         let camoscio = vehicles::build_driven(VehicleKind::Camoscio, 0);
         let (piera, _) = vehicles::build_driven_piera(0);
         let (peperina, peperina_cab) = vehicles::build_driven_peperina(0);
-        let saloon = vehicles::build_driven_saloon(0);
+        let paciosa = vehicles::build_driven_paciosa(0);
         let cars = [
             (
                 CarKind::Camoscio,
@@ -2229,10 +2229,10 @@ mod tests {
                 crate::peperina_cabin::EYE_MODEL,
             ),
             (
-                CarKind::Saloon,
-                &saloon,
-                crate::cars::saloon::cabin::cabin(),
-                crate::cars::saloon::cabin::EYE_MODEL,
+                CarKind::Paciosa,
+                &paciosa,
+                crate::cars::paciosa::cabin::cabin(),
+                crate::cars::paciosa::cabin::EYE_MODEL,
             ),
         ];
         // A lining may lie a little beyond the skin it lines (the 4x4's trims lean out
@@ -2315,11 +2315,11 @@ mod tests {
         let ceiling = |kind: CarKind, e: f32| match (kind, e == 1.0) {
             (CarKind::Camoscio, true) => 2,
             (CarKind::Peperina, true) => 16,
-            (CarKind::Saloon, true) => 28,
+            (CarKind::Paciosa, true) => 28,
             (CarKind::Piera, true) => 138,
             (CarKind::Camoscio, false) => 70,
             (CarKind::Peperina, false) => 36,
-            (CarKind::Saloon, false) => 90,
+            (CarKind::Paciosa, false) => 90,
             _ => 245,
         };
         for (kind, e, n) in worst {
@@ -3046,14 +3046,14 @@ mod tests {
     /// (pulling away, up through its gears, a turn, a stop), the rigid axle with its
     /// differential housing between the rear wheel centres, its body on the chassis at
     /// the physics' ride height (the model's frame on the physics' wheel centres), the
-    /// cabin's eye where `saloon_cabin::eye` says; the thin-rimmed wheel turns with the
+    /// cabin's eye where `paciosa_cabin::eye` says; the thin-rimmed wheel turns with the
     /// steering (lock to lock what the steering gear gives: 4 turns), its two dials'
     /// needles (`DialNeedle`) show the engine speed to 7000 rpm and the road speed to
     /// 200 km/h.
     #[test]
-    fn saloon_drawn_where_physics_says() {
-        use crate::cars::saloon_cabin as sc;
-        let mut app = app(CarKind::Saloon);
+    fn paciosa_drawn_where_physics_says() {
+        use crate::cars::paciosa_cabin as sc;
+        let mut app = app(CarKind::Paciosa);
         {
             let w = app.world_mut();
             let mut q = w.query_filtered::<(), With<WheelVis>>();
@@ -3076,7 +3076,7 @@ mod tests {
             let sim = &w.resource::<SimRes>().0;
             let pose = sim.cars[0].car.chassis_pose();
             let phys = (0..4).map(|i| p3(&pose.inverse_transform_point(&Point3::from(sim.cars[0].car.wheel_pose(i).translation.vector)))).sum::<Vec3>() / 4.0;
-            let model = crate::vehicles::spec(crate::vehicles::VehicleKind::Saloon).wheel_centres().iter().sum::<Vec3>() / 4.0;
+            let model = crate::vehicles::spec(crate::vehicles::VehicleKind::Paciosa).wheel_centres().iter().sum::<Vec3>() / 4.0;
             let want = phys - model;
             let o = sc::model_offset();
             assert!((off.x - o[0]).abs() < 1e-5 && (off.y - o[1]).abs() < 1e-5 && off.z == 0.0, "{off:?} {o:?}");
@@ -3089,7 +3089,7 @@ mod tests {
             let eye = Vec3::from_array(sc::eye()) - Vec3::new(o[0], o[1], 0.0);
             assert!((eye - sc::EYE_MODEL).length() < 1e-6);
             // The camera's eye is the cabin's.
-            assert_eq!(CarKind::Saloon.camera().eye, sc::eye());
+            assert_eq!(CarKind::Paciosa.camera().eye, sc::eye());
             // The links not drawn are the front springs, found by what they are: the
             // only links from pickups high in the wings (over 0.8 m, ahead of the
             // cabin), one a side.
@@ -3102,7 +3102,7 @@ mod tests {
             let springs: Vec<usize> = (0..links.len())
                 .filter(|&k| ends(k).iter().any(|p| p.y > 0.8 && p.x > 1.0))
                 .collect();
-            assert_eq!(springs, crate::vehicles::build_driven_saloon(0).hidden_links);
+            assert_eq!(springs, crate::vehicles::build_driven_paciosa(0).hidden_links);
             assert!(ends(springs[0])[0].z * ends(springs[1])[0].z < 0.0, "one a side");
         }
         let (mut turned, mut max_rpm, mut max_kmh) = (0.0f32, 0.0f32, 0.0f32);
@@ -3185,8 +3185,8 @@ mod tests {
         assert!(gears.len() >= 3, "gears {gears:?}");
         assert!(max_rpm > 5000.0 && max_kmh > 70.0, "{max_rpm} rpm, {max_kmh} km/h");
         // A quarter of the wheel's turn lock to lock for half the steering.
-        let p = CarKind::Saloon.params();
-        let lock = CarKind::Saloon.wheel_turn_deg(&p);
+        let p = CarKind::Paciosa.params();
+        let lock = CarKind::Paciosa.wheel_turn_deg(&p);
         assert!((lock - 4.0 * 360.0).abs() < 30.0, "{lock} deg lock to lock");
         let half = 0.25 * lock.to_radians() as f32;
         assert!((turned - half).abs() < 0.05 * half, "wheel turned {turned} rad, want {half}");

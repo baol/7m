@@ -4,7 +4,7 @@
 //! is drawn.
 //!
 //! Each car is one descriptor (`CarDef`), built in the car's own file (`scheggia`,
-//! `camoscio`, `piera`, `peperina`, `saloon`, `bus`, with its part of the self-test in
+//! `camoscio`, `piera`, `peperina`, `paciosa`, `bus`, with its part of the self-test in
 //! its own folder) and listed in `CarKind::def`'s table; the rest of the game asks the descriptor,
 //! never which car it is. `AGENTS.md` ("Adding a car") lists what a new car takes.
 //!
@@ -19,7 +19,7 @@ mod peperina;
 mod camoscio;
 pub mod options;
 mod scheggia;
-pub(crate) mod saloon;
+pub(crate) mod paciosa;
 #[cfg(test)]
 mod test_views;
 
@@ -37,7 +37,7 @@ pub use peperina::livery_by_name;
 // The full lock the input shaping is calibrated on, for every car.
 pub use scheggia::keys_base_lock_deg;
 #[cfg(test)]
-pub use saloon::cabin as saloon_cabin;
+pub use paciosa::cabin as paciosa_cabin;
 #[cfg(test)]
 pub use test_views::{
     piera_colour, piera_options_now, piera_sunroof_open, peperina_options_from_args, peperina_options_now,
@@ -64,7 +64,7 @@ pub enum CarKind {
     /// The mid-size three-box family saloon of the mid 1970s (unibody, a V6 in front, four
     /// speeds, rear drive, double wishbones in front, a rigid rear axle on four links with
     /// an open differential).
-    Saloon,
+    Paciosa,
     /// The forward-control bus of the early 1960s with a row of side windows (unibody, an
     /// air-cooled flat four behind the rear axle, four speeds, twin trailing arms on
     /// torsion leaves in front, swing half-axles with reduction gears in the hubs on
@@ -83,7 +83,7 @@ static TABLE: [&CarDef; CarKind::ALL.len()] = [
     &camoscio::DEF,
     &piera::DEF,
     &peperina::DEF,
-    &saloon::DEF,
+    &paciosa::DEF,
     &bus::DEF,
 ];
 
@@ -295,7 +295,7 @@ impl CarKind {
         CarKind::Camoscio,
         CarKind::Piera,
         CarKind::Peperina,
-        CarKind::Saloon,
+        CarKind::Paciosa,
         CarKind::Bus,
     ];
 
@@ -755,8 +755,8 @@ mod tests {
     /// its engine's voice from six cylinders firing evenly; the traction aid on the rear
     /// wheels; the camera's eye in its cabin, on the left.
     #[test]
-    fn saloon_dials_and_fittings() {
-        let k = CarKind::Saloon;
+    fn paciosa_dials_and_fittings() {
+        let k = CarKind::Paciosa;
         assert_eq!((k.key(), k.label()), ("paciosa", "la Paciosa"));
         assert_eq!(CarKind::parse("paciosa"), Some(k));
         let d = k.dials();
@@ -775,8 +775,8 @@ mod tests {
         let sh = (k.def().shape)(&p);
         let body = sh.pieces[0];
         assert!((body.1 - body.0 - 4.27).abs() < 0.005, "{body:?}");
-        assert!(((body.3 - body.2) as f64 - m7_physics::cars::saloon::WIDTH).abs() < 1e-6);
-        assert!((m7_physics::cars::saloon::LENGTH - (body.1 - body.0) as f64 - 0.07).abs() < 0.005);
+        assert!(((body.3 - body.2) as f64 - m7_physics::cars::paciosa::WIDTH).abs() < 1e-6);
+        assert!((m7_physics::cars::paciosa::LENGTH - (body.1 - body.0) as f64 - 0.07).abs() < 0.005);
         for w in &sh.pieces[1..] {
             assert!(w.0 > body.0 && w.1 < body.1 && w.2 > body.2 && w.3 < body.3, "{w:?}");
         }
@@ -888,14 +888,14 @@ mod tests {
     /// car's and read back; `--paint` is the saloon's when the saloon is driven and the
     /// city car's otherwise; the odd colours come with the vinyl roof, as parked.
     #[test]
-    fn saloon_paint_round_trip_and_flag() {
+    fn paciosa_paint_round_trip_and_flag() {
         use crate::vehicles::{vinyl_roof, VehicleKind, PALETTE};
-        let k = CarKind::Saloon;
+        let k = CarKind::Paciosa;
         let i = options::find(k, options::Role::Paint).unwrap();
         assert_eq!(k.def().options.len(), 1);
         let def = options::defaults(k)[i];
         assert_eq!(PALETTE[def].0, "mustard");
-        assert!(!vinyl_roof(VehicleKind::Saloon, def) && vinyl_roof(VehicleKind::Saloon, def + 1));
+        assert!(!vinyl_roof(VehicleKind::Paciosa, def) && vinyl_roof(VehicleKind::Paciosa, def + 1));
         let dir = std::env::temp_dir().join(format!("m7-paciosa-options-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let path = dir.join("car.json");
@@ -964,7 +964,7 @@ mod tests {
         for k in [
             CarKind::Scheggia,
             CarKind::Peperina,
-            CarKind::Saloon,
+            CarKind::Paciosa,
             CarKind::Bus,
         ] {
             assert!(!has_own_control(k), "{k:?}");

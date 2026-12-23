@@ -24,7 +24,7 @@ pub enum VehicleKind {
     /// Forward-control van.
     Van,
     /// 1970s mid-size three-box four-door saloon, front engine, rear drive.
-    Saloon,
+    Paciosa,
     /// Mid-1980s small three-door city hatchback with a cut-off tail.
     Hatchback,
     /// Small boxy two-door sports saloon.
@@ -40,7 +40,7 @@ impl VehicleKind {
     pub const ALL: [VehicleKind; 7] = [
         VehicleKind::Piera,
         VehicleKind::Van,
-        VehicleKind::Saloon,
+        VehicleKind::Paciosa,
         VehicleKind::Hatchback,
         VehicleKind::SportSaloon,
         VehicleKind::Camoscio,
@@ -51,7 +51,7 @@ impl VehicleKind {
         match self {
             VehicleKind::Piera => "piera",
             VehicleKind::Van => "berta",
-            VehicleKind::Saloon => "paciosa",
+            VehicleKind::Paciosa => "paciosa",
             VehicleKind::Hatchback => "codamozza",
             VehicleKind::SportSaloon => "lepre",
             VehicleKind::Camoscio => "camoscio",
@@ -67,7 +67,7 @@ impl VehicleKind {
         match self {
             VehicleKind::Piera => Some(CarKind::Piera),
             VehicleKind::Van => Some(CarKind::Bus),
-            VehicleKind::Saloon => Some(CarKind::Saloon),
+            VehicleKind::Paciosa => Some(CarKind::Paciosa),
             VehicleKind::Camoscio => Some(CarKind::Camoscio),
             VehicleKind::Peperina => Some(CarKind::Peperina),
             VehicleKind::Hatchback | VehicleKind::SportSaloon => None,
@@ -174,7 +174,7 @@ pub fn spec(kind: VehicleKind) -> VehicleSpec {
             0.13,
         ),
         VehicleKind::Van => v(4.28, 1.72, 1.94, 2.40, [1.37, 1.36], 0.67, 0.15, 1.00, 0.24),
-        VehicleKind::Saloon => v(
+        VehicleKind::Paciosa => v(
             4.27,
             1.70,
             1.36,
@@ -276,7 +276,7 @@ pub fn palette_index(s: &str) -> Option<usize> {
 /// Whether a vehicle of `kind` in palette colour `colour` has a black textured roof
 /// covering (about half the saloons: the odd colour indices).
 pub fn vinyl_roof(kind: VehicleKind, colour: usize) -> bool {
-    kind == VehicleKind::Saloon && (colour % PALETTE.len()) % 2 == 1
+    kind == VehicleKind::Paciosa && (colour % PALETTE.len()) % 2 == 1
 }
 
 /// The city car's variants by palette colour index: (a dark fabric sunroof, a tubular
@@ -571,7 +571,7 @@ fn fill(vm: &mut VehicleMesh, kind: VehicleKind, colour: usize) {
             piera(vm, paint, fabric, guard, slots)
         }
         VehicleKind::Van => van(vm, paint),
-        VehicleKind::Saloon => saloon(vm, paint, vinyl_roof(kind, colour)),
+        VehicleKind::Paciosa => paciosa(vm, paint, vinyl_roof(kind, colour)),
         VehicleKind::Hatchback => hatchback(vm, paint, colour),
         VehicleKind::SportSaloon => sport_saloon(vm, paint),
         VehicleKind::Camoscio => camoscio(vm, paint, colour),
@@ -739,7 +739,7 @@ struct ShowSpec {
     bare: bool,
 }
 
-/// `KIND[,COLOUR]` with KIND `piera`, `van`, `saloon`, `hatchback`, `sport_saloon`,
+/// `KIND[,COLOUR]` with KIND `piera`, `van`, `paciosa`, `hatchback`, `sport_saloon`,
 /// `camoscio` or `peperina` and COLOUR a palette index or name (a third field,
 /// `body`, is `install_show`'s).
 pub fn parse_show(spec: &str) -> Result<(VehicleKind, usize), String> {
@@ -2461,7 +2461,7 @@ fn cut_piera_windows(b: &mut MeshBuilder, paint: [f32; 4]) {
 
 /// The driven city car's glass vertex colour (and the driven saloon's): plain white, so
 /// the material alone sets its tint and how much shows (`PIERA_GLASS_TINT`,
-/// `SALOON_GLASS_TINT`).
+/// `PACIOSA_GLASS_TINT`).
 pub const PIERA_CLEAR_GLASS: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
 
 /// The driven city car's glass: clear in the model, a faint cool tint in the material,
@@ -4046,7 +4046,7 @@ fn wheel_style(kind: VehicleKind, paint: [f32; 4]) -> (f32, [f32; 4]) {
     match kind {
         VehicleKind::Piera => (0.15, [0.90, 0.88, 0.80, 1.0]),
         VehicleKind::Van => (0.19, shade(paint, 0.85)),
-        VehicleKind::Saloon => (0.17, shade(paint, 0.85)),
+        VehicleKind::Paciosa => (0.17, shade(paint, 0.85)),
         VehicleKind::Hatchback => (0.165, [0.80, 0.80, 0.78, 1.0]),
         VehicleKind::SportSaloon => (0.17, [0.82, 0.82, 0.80, 1.0]),
         // Small plain steel wheels in tall off-road tyres.
@@ -4069,7 +4069,7 @@ pub fn wheel_part(kind: VehicleKind, paint: [f32; 4], side: f32) -> MeshBuilder 
 /// leaves it to the dark well (the hatchback 4x4's block tyre: the steered wheel shows it).
 pub fn wheel_part_driven(kind: VehicleKind, paint: [f32; 4], side: f32) -> MeshBuilder {
     let mut b = wheel_part_faces(kind, paint, side, true);
-    if kind == VehicleKind::Saloon {
+    if kind == VehicleKind::Paciosa {
         // A pressed steel wheel's ventilation slots round the hub cap: the driven
         // wheel's turning shows.
         let sp = spec(kind);
@@ -4269,19 +4269,19 @@ fn end_patch(
 /// forward-leaning rear pillar; a crisp shoulder line, the hip kicking up over the rear
 /// wheels; a flat boot deck shorter than the bonnet; wide horizontal tail lamps. About
 /// half wear a black textured roof covering (`vinyl_roof`).
-fn saloon(vm: &mut VehicleMesh, paint: [f32; 4], vinyl: bool) {
-    saloon_with(vm, paint, vinyl, false)
+fn paciosa(vm: &mut VehicleMesh, paint: [f32; 4], vinyl: bool) {
+    paciosa_with(vm, paint, vinyl, false)
 }
 
 /// The saloon's wheel arch radius [m].
-const SALOON_ARCH: f32 = 0.335;
+const PACIOSA_ARCH: f32 = 0.335;
 
 /// The saloon's shell: its key sections and wheel arches (the parked two-door and the
 /// driven four-door share it).
-fn saloon_shell() -> Body {
-    let sp = spec(VehicleKind::Saloon);
+fn paciosa_shell() -> Body {
+    let sp = spec(VehicleKind::Paciosa);
     let ([xf, xr], rw) = (sp.axle_x(), sp.axle_height());
-    let ra = SALOON_ARCH;
+    let ra = PACIOSA_ARCH;
     // A crisp shoulder (hard crease at the widest point) from the wing to the tail.
     let k = |x: f32, yb: f32, ysplit: f32, ytop: f32, hw: f32, hwt: f32, crown: f32| Sec {
         x,
@@ -4326,17 +4326,17 @@ fn saloon_shell() -> Body {
 /// road. Basis: assumed level with the lowest point under the front crossmember, 144 mm
 /// (no published ground clearance or sill height was found); the physics' sill contact
 /// points are at the same height by the same assumption
-/// (`m7_physics::cars::saloon::body`; `cars::saloon`'s test holds the two together).
-pub const SALOON_SILL: f32 = 0.165;
+/// (`m7_physics::cars::paciosa::body`; `cars::paciosa`'s test holds the two together).
+pub const PACIOSA_SILL: f32 = 0.165;
 
-/// The driven saloon's shell: the parked one's (`saloon_shell`) with the sills at
-/// `SALOON_SILL`, the valances under the bumpers turned under (the lower edge rises from
+/// The driven saloon's shell: the parked one's (`paciosa_shell`) with the sills at
+/// `PACIOSA_SILL`, the valances under the bumpers turned under (the lower edge rises from
 /// the sill ahead of the front arch and behind the rear one to a short lip under each
 /// bumper, where the parked shell drops a deep flat panel to the sill's height), and the
 /// rear pillar one clean surface from the roof's end to the boot (without the parked
 /// shell's section half-way down the rear window, which kinks it).
-fn saloon_shell_driven() -> Body {
-    let mut body = saloon_shell();
+fn paciosa_shell_driven() -> Body {
+    let mut body = paciosa_shell();
     let at = |keys: &[Sec], x: f32| keys.iter().position(|k| (k.x - x).abs() < 1e-4).unwrap();
     let k = &mut body.keys;
     let i = at(k, -1.040);
@@ -4367,7 +4367,7 @@ fn saloon_shell_driven() -> Body {
     k[last].yb = 0.33;
     k.insert(b, tuck);
     for s in k.iter_mut() {
-        s.yb = s.yb.max(SALOON_SILL);
+        s.yb = s.yb.max(PACIOSA_SILL);
         // Slimmer pillars and rails round the cabin: the roof's corner radius, of which
         // the pillar is the outer half, at six tenths of the parked shell's.
         if s.x < 0.80 + 1e-3 && s.x > -1.33 - 1e-3 {
@@ -4381,24 +4381,24 @@ fn saloon_shell_driven() -> Body {
 /// car's) with a light green tint in the material, about a quarter opaque (0.42 of the
 /// dark glass' 0.62 and 0.15, an estimate by eye), clearer than the parked cars' dark
 /// panes, so the cabin and the far windows show through.
-pub const SALOON_GLASS_TINT: GlassTint = GlassTint {
+pub const PACIOSA_GLASS_TINT: GlassTint = GlassTint {
     solid: Color::srgba(0.50, 0.64, 0.62, 0.42 * 0.62),
     see_through: Color::srgba(0.50, 0.64, 0.62, 0.42 * 0.15),
 };
 
-/// [`saloon`], or with `driven` the driven car's body (`build_driven_saloon`): four doors
+/// [`paciosa`], or with `driven` the driven car's body (`build_driven_paciosa`): four doors
 /// (a slim centre pillar between two door windows, two door cuts and handles a side), the
 /// rear well left open under the boot floor for the rigid axle, which is a part of its
 /// own with its differential housing (`VehicleMesh::axle`), the propeller shaft tied to
 /// it, a floor under the cabin and the exhaust under the tail.
-fn saloon_with(vm: &mut VehicleMesh, paint: [f32; 4], vinyl: bool, driven: bool) {
-    let sp = spec(VehicleKind::Saloon);
+fn paciosa_with(vm: &mut VehicleMesh, paint: [f32; 4], vinyl: bool, driven: bool) {
+    let sp = spec(VehicleKind::Paciosa);
     let ([xf, xr], rw) = (sp.axle_x(), sp.axle_height());
-    let ra = SALOON_ARCH;
+    let ra = PACIOSA_ARCH;
     let body = if driven {
-        saloon_shell_driven()
+        paciosa_shell_driven()
     } else {
-        saloon_shell()
+        paciosa_shell()
     };
     // Two doors: one long door window, then a fixed quarter window; behind it the thick
     // rear pillar leaning forward along the rear screen. (Driven: four doors, the centre
@@ -4407,12 +4407,12 @@ fn saloon_with(vm: &mut VehicleMesh, paint: [f32; 4], vinyl: bool, driven: bool)
     let rear_window = [(-0.76, -1.33)];
     // (Driven: the rear door's glass ends where the roof does, at the pillar's root.)
     let windows = if driven {
-        [(0.80, SALOON_B_PILLAR.0), (SALOON_B_PILLAR.1, -0.76)]
+        [(0.80, PACIOSA_B_PILLAR.0), (PACIOSA_B_PILLAR.1, -0.76)]
     } else {
         [(0.80, -0.27), (-0.32, -0.80)]
     };
     let stations: Vec<f32> = if driven {
-        vec![SALOON_B_PILLAR.0, SALOON_B_PILLAR.1]
+        vec![PACIOSA_B_PILLAR.0, PACIOSA_B_PILLAR.1]
     } else {
         vec![-0.27, -0.32, -0.80]
     };
@@ -4443,12 +4443,12 @@ fn saloon_with(vm: &mut VehicleMesh, paint: [f32; 4], vinyl: bool, driven: bool)
         // (The panels shaded as curved sheet, the shoulder and the edges kept crisp.)
         let n1 = vm.body.pos.len();
         smooth_panels(&mut vm.body, &body, n0..n1, 38.0, [xf, xr], ra);
-        saloon_underside(vm, &body, xf, xr, rw, ra);
-        saloon_trim(&mut vm.body, &body);
+        paciosa_underside(vm, &body, xf, xr, rw, ra);
+        paciosa_trim(&mut vm.body, &body);
     }
     let b = &mut vm.body;
     if !driven {
-        wheels_and_wells(b, VehicleKind::Saloon, paint, ra, 0.12, wheels);
+        wheels_and_wells(b, VehicleKind::Paciosa, paint, ra, 0.12, wheels);
     }
 
     // Full-width matt black grille of thin bars in a thin bright surround, a big
@@ -4497,7 +4497,7 @@ fn saloon_with(vm: &mut VehicleMesh, paint: [f32; 4], vinyl: bool, driven: bool)
         door_lines(
             b,
             &body,
-            &[0.78, 0.5 * (SALOON_B_PILLAR.0 + SALOON_B_PILLAR.1)],
+            &[0.78, 0.5 * (PACIOSA_B_PILLAR.0 + PACIOSA_B_PILLAR.1)],
             &[0.22, 0.55, 0.72, 0.875],
             shade(paint, 0.55),
         );
@@ -4581,7 +4581,7 @@ fn saloon_with(vm: &mut VehicleMesh, paint: [f32; 4], vinyl: bool, driven: bool)
 }
 
 /// The driven saloon's centre pillar between its door windows (front, back) [m].
-const SALOON_B_PILLAR: (f32, f32) = (-0.13, -0.20);
+const PACIOSA_B_PILLAR: (f32, f32) = (-0.13, -0.20);
 
 /// The driven saloon's rigid axle as drawn [m]: the tube's radius, the differential
 /// housing's radius (a crown wheel of about 0.19 m in its casing: estimate) and the
@@ -4591,26 +4591,26 @@ const SALOON_B_PILLAR: (f32, f32) = (-0.13, -0.20);
 /// physics' own force laws (the springs' 14.7 kN/m at the lower arms' axle ends; the
 /// rubbers in the damper units, which shorten 1.016 mm for each millimetre of wheel
 /// travel, met after 80 mm of the unit's travel, starting at 100 kN/m and stiffening
-/// as they are pressed; `tests::driven_saloon_body` solves it): 0.295 + 0.092 + 0.105
+/// as they are pressed; `tests::driven_paciosa_body` solves it): 0.295 + 0.092 + 0.105
 /// = 0.492, and 38 mm to spare. Three times the load at rest is assumed: a round
 /// figure for a hard bump, not one of this car's. The housing would reach the drawn
 /// floor 130 mm up, at about sixteen times the springs' load at rest (the same test
 /// prints it): the drawing does not limit the axle, the physics does.
-const SALOON_AXLE_TUBE: f32 = 0.034;
-const SALOON_DIFF: f32 = 0.105;
-const SALOON_BOOT_FLOOR: f32 = 0.53;
+const PACIOSA_AXLE_TUBE: f32 = 0.034;
+const PACIOSA_DIFF: f32 = 0.105;
+const PACIOSA_BOOT_FLOOR: f32 = 0.53;
 
 /// Under the driven saloon: the dark wells (the rear one only above the axle's travel),
 /// a floor under the cabin and the boot so that nothing shows through the open shell,
 /// the rigid axle with its differential housing and the propeller shaft as parts that
 /// move with the wheels, and the exhaust (a silencer across under the boot, a tailpipe
 /// out under the bumper on the left).
-fn saloon_underside(vm: &mut VehicleMesh, body: &Body, xf: f32, xr: f32, rw: f32, ra: f32) {
-    let sp = spec(VehicleKind::Saloon);
+fn paciosa_underside(vm: &mut VehicleMesh, body: &Body, xf: f32, xr: f32, rw: f32, ra: f32) {
+    let sp = spec(VehicleKind::Paciosa);
     let hz = 0.5 * sp.track[0] - 0.5 * sp.tyre_section - 0.01;
     let b = &mut vm.body;
-    wheel_well(b, xf, ra, SALOON_SILL + 0.01, rw + ra - 0.01, hz);
-    wheel_well(b, xr, ra, SALOON_BOOT_FLOOR, rw + ra - 0.01, hz);
+    wheel_well(b, xf, ra, PACIOSA_SILL + 0.01, rw + ra - 0.01, hz);
+    wheel_well(b, xr, ra, PACIOSA_BOOT_FLOOR, rw + ra - 0.01, hz);
     // The floor between the arches (facing down), the boot floor behind the axle, the
     // panel under the nose.
     b.colour = DARK;
@@ -4667,8 +4667,8 @@ fn saloon_underside(vm: &mut VehicleMesh, body: &Body, xf: f32, xr: f32, rw: f32
             b.quad(
                 Vec3::new(x, 0.19, s * 0.30),
                 Vec3::new(x, 0.19, s * hz),
-                Vec3::new(x, SALOON_BOOT_FLOOR, s * hz),
-                Vec3::new(x, SALOON_BOOT_FLOOR, s * 0.30),
+                Vec3::new(x, PACIOSA_BOOT_FLOOR, s * hz),
+                Vec3::new(x, PACIOSA_BOOT_FLOOR, s * 0.30),
                 Some(Vec3::new(xr, 0.3, 0.0)),
             );
         }
@@ -4684,8 +4684,8 @@ fn saloon_underside(vm: &mut VehicleMesh, body: &Body, xf: f32, xr: f32, rw: f32
         // right): the tube, the housing in the middle, its nose towards the gearbox.
         a.colour = DARK;
         let half = 0.5 * sp.track[1] - 0.5 * sp.tyre_section;
-        crate::meshes::cylinder(a, Vec3::Z * -half, Vec3::Z, 2.0 * half, SALOON_AXLE_TUBE, 8);
-        crate::meshes::ball(a, Vec3::ZERO, SALOON_DIFF, Vec3::new(1.0, 1.0, 0.9));
+        crate::meshes::cylinder(a, Vec3::Z * -half, Vec3::Z, 2.0 * half, PACIOSA_AXLE_TUBE, 8);
+        crate::meshes::ball(a, Vec3::ZERO, PACIOSA_DIFF, Vec3::new(1.0, 1.0, 0.9));
         crate::meshes::cylinder(a, Vec3::ZERO, Vec3::X, 0.22, 0.045, 8);
         // The propeller shaft's rear half, from the centre bearing to the pinion's nose.
         vm.tied.push((Vec3::new(xr + 0.85, 0.27, 0.0), Vec3::new(0.22, 0.0, 0.0), 0.028));
@@ -4693,36 +4693,36 @@ fn saloon_underside(vm: &mut VehicleMesh, body: &Body, xf: f32, xr: f32, rw: f32
 }
 
 /// The panes' surrounds and the bumpers' caps on the driven saloon: black rubber.
-const SALOON_RUBBER: [f32; 4] = [0.035, 0.035, 0.04, 1.0];
+const PACIOSA_RUBBER: [f32; 4] = [0.035, 0.035, 0.04, 1.0];
 
 /// The driven saloon's trim, over what the parked one wears: a thin dark rubber surround
 /// to each pane, rubber caps on the bumpers' ends, the two
 /// wipers parked along the screen's foot.
 /// The width of the rubber surrounds round the driven saloon's panes [m].
-const SALOON_RUBBER_WIDTH: f32 = 0.016;
+const PACIOSA_RUBBER_WIDTH: f32 = 0.016;
 
-fn saloon_trim(b: &mut MeshBuilder, body: &Body) {
-    let rubber = SALOON_RUBBER;
+fn paciosa_trim(b: &mut MeshBuilder, body: &Body) {
+    let rubber = PACIOSA_RUBBER;
     let edge = |x: f32, i: usize, s: f32| {
         let r = ring(&body.at(x));
         Vec3::new(r[i].x, r[i].y, r[i].z * s)
     };
-    let (b0, b1) = SALOON_B_PILLAR;
+    let (b0, b1) = PACIOSA_B_PILLAR;
     b.colour = rubber;
     for s in [-1.0f32, 1.0] {
         let out = Vec3::new(0.0, 0.4, s);
         // The side glass: along its top, down the centre pillar's two edges and the
         // rear one.
         let top: Vec<Vec3> = [0.80, 0.58, 0.33, b0, b1, -0.76].iter().map(|&x| edge(x, BELT + 1, s)).collect();
-        line(b, &top, out, SALOON_RUBBER_WIDTH);
+        line(b, &top, out, PACIOSA_RUBBER_WIDTH);
         for x in [b0, b1, -0.76] {
-            line(b, &[body.side_pt(x, 0.875, s), edge(x, BELT + 1, s)], out, SALOON_RUBBER_WIDTH);
+            line(b, &[body.side_pt(x, 0.875, s), edge(x, BELT + 1, s)], out, PACIOSA_RUBBER_WIDTH);
         }
         // The screen's and the rear window's sides.
         let up = Vec3::new(0.0, 1.0, 0.6 * s);
         let side: Vec<Vec3> = [0.80, 0.58, 0.33].iter().map(|&x| edge(x, BELT + 2, s)).collect();
-        line(b, &side, up, SALOON_RUBBER_WIDTH);
-        line(b, &[edge(-0.76, BELT + 2, s), edge(-1.33, BELT + 2, s)], up, SALOON_RUBBER_WIDTH);
+        line(b, &side, up, PACIOSA_RUBBER_WIDTH);
+        line(b, &[edge(-0.76, BELT + 2, s), edge(-1.33, BELT + 2, s)], up, PACIOSA_RUBBER_WIDTH);
     }
     // Their top and bottom edges, across the car.
     for (x, out) in [
@@ -4733,7 +4733,7 @@ fn saloon_trim(b: &mut MeshBuilder, body: &Body) {
     ] {
         let e = edge(x, BELT + 2, 1.0).z;
         let pts: Vec<Vec3> = [-1.0f32, -0.5, 0.0, 0.5, 1.0].iter().map(|&t| body.top_pt(x, t * e)).collect();
-        line(b, &pts, out, SALOON_RUBBER_WIDTH);
+        line(b, &pts, out, PACIOSA_RUBBER_WIDTH);
     }
     // The wipers, parked along the screen's foot.
     b.colour = DARK;
@@ -4750,22 +4750,22 @@ fn saloon_trim(b: &mut MeshBuilder, body: &Body) {
     }
 }
 
-/// The saloon's shell for its cabin (`cars::saloon::cabin`): points of the body as built,
+/// The saloon's shell for its cabin (`cars::paciosa::cabin`): points of the body as built,
 /// in the model's frame.
-pub struct SaloonShell(Body);
+pub struct PaciosaShell(Body);
 
-impl SaloonShell {
+impl PaciosaShell {
     /// The screen's foot and its top edge, the rear window's top and foot, the centre
     /// pillar (front, back) along the length [m].
     pub const SCREEN: (f32, f32) = (0.80, 0.33);
     pub const REAR_WINDOW: (f32, f32) = (-0.76, -1.33);
-    pub const B_PILLAR: (f32, f32) = SALOON_B_PILLAR;
+    pub const B_PILLAR: (f32, f32) = PACIOSA_B_PILLAR;
     /// The window sills' height [m].
     pub const SILL: f32 = 0.875;
 
     #[allow(clippy::new_without_default)]
-    pub fn new() -> SaloonShell {
-        SaloonShell(saloon_shell_driven())
+    pub fn new() -> PaciosaShell {
+        PaciosaShell(paciosa_shell_driven())
     }
 
     /// A point on the body's side at (x, y), side +1 right / -1 left.
@@ -4787,26 +4787,26 @@ impl SaloonShell {
     }
 }
 
-/// The driven saloon (`cars::saloon`): the parked saloon's shell as a four-door on the
+/// The driven saloon (`cars::paciosa`): the parked saloon's shell as a four-door on the
 /// physics' wheels, with its rigid rear axle and differential housing as a part of its
 /// own (`VehicleMesh::axle`), the propeller shaft tied to it, a floor and the exhaust
 /// under it. The roof covering follows the colour as on the parked ones (`vinyl_roof`).
 /// The parked saloons are untouched.
-pub fn build_driven_saloon(colour: usize) -> VehicleMesh {
+pub fn build_driven_paciosa(colour: usize) -> VehicleMesh {
     let mut vm = new_mesh(false);
     vm.axle = Some(MeshBuilder::new());
     // (The physics' front springs act at the ball joints, as rates at the arms' ends,
     // from pickups 0.9 m up: rods along them would stand through the wings. The real
     // springs sit on the arms inside the towers, out of sight. They are links 14 and 15
     // of the saloon's physics, the first two spring units after the two axles' links:
-    // `car_view`'s test `saloon_drawn_where_physics_says` finds them by what they are
+    // `car_view`'s test `paciosa_drawn_where_physics_says` finds them by what they are
     // and holds these indices to it. They are not drawn in any body mode, the frame-only
     // view included.)
     vm.hidden_links = &[14, 15];
     vm.glass.colour = PIERA_CLEAR_GLASS;
-    vm.tint = SALOON_GLASS_TINT;
-    let kind = VehicleKind::Saloon;
-    saloon_with(&mut vm, PALETTE[colour % PALETTE.len()].1, vinyl_roof(kind, colour), true);
+    vm.tint = PACIOSA_GLASS_TINT;
+    let kind = VehicleKind::Paciosa;
+    paciosa_with(&mut vm, PALETTE[colour % PALETTE.len()].1, vinyl_roof(kind, colour), true);
     vm
 }
 
@@ -6666,7 +6666,7 @@ mod tests {
         );
         assert_eq!(
             parse_show("paciosa,bronze").unwrap(),
-            (VehicleKind::Saloon, 7)
+            (VehicleKind::Paciosa, 7)
         );
         assert_eq!(
             parse_show("codamozza").unwrap(),
@@ -6718,7 +6718,7 @@ mod tests {
             let want = match kind {
                 VehicleKind::Piera => 1.84,
                 VehicleKind::Van => 2.40,
-                VehicleKind::Saloon => 2.58,
+                VehicleKind::Paciosa => 2.58,
                 VehicleKind::Hatchback => 2.16,
                 VehicleKind::SportSaloon => 2.45,
                 VehicleKind::Camoscio => 2.17,
@@ -6746,7 +6746,7 @@ mod tests {
         match kind {
             VehicleKind::Piera => (1.84, [1.12, 1.13], 0.50, 0.125, [0.50, 0.63], 0.13),
             VehicleKind::Van => (2.40, [1.37, 1.36], 0.67, 0.15, [1.00, 0.88], 0.24),
-            VehicleKind::Saloon => (2.58, [1.42, 1.42], 0.59, 0.165, [0.76, 0.93], 0.14),
+            VehicleKind::Paciosa => (2.58, [1.42, 1.42], 0.59, 0.165, [0.76, 0.93], 0.14),
             VehicleKind::Hatchback => (2.16, [1.28, 1.28], 0.55, 0.135, [0.66, 0.57], 0.14),
             VehicleKind::SportSaloon => (2.45, [1.31, 1.31], 0.56, 0.145, [0.62, 0.79], 0.14),
             VehicleKind::Camoscio => {
@@ -7312,7 +7312,7 @@ mod tests {
     /// then, bit for bit (FNV-1a, recorded from the code before the driven body was
     /// added).
     #[test]
-    fn saloon_prop_is_unchanged() {
+    fn paciosa_prop_is_unchanged() {
         let was: [(usize, u64); 16] = [
             (1402, 0xfd207353874769b2),
             (1402, 0xa02e0555d0735176),
@@ -7332,7 +7332,7 @@ mod tests {
             (1402, 0xc88d6404b72b5a76),
         ];
         for (colour, (triangles, hash)) in was.into_iter().enumerate() {
-            let vm = build(VehicleKind::Saloon, colour);
+            let vm = build(VehicleKind::Paciosa, colour);
             let mut h = 0xcbf29ce484222325u64;
             for m in [&vm.body, &vm.glass] {
                 for (p, (n, c)) in m.pos.iter().zip(m.nor.iter().zip(m.col.iter())) {
@@ -7522,11 +7522,11 @@ mod tests {
     /// law) and the housing clears the road at rest; the roof covering follows the colour
     /// as on the parked ones.
     #[test]
-    fn driven_saloon_body() {
-        let sp = super::spec(VehicleKind::Saloon);
+    fn driven_paciosa_body() {
+        let sp = super::spec(VehicleKind::Paciosa);
         for colour in [0usize, 7] {
-            let vm = build_driven_saloon(colour);
-            let prop = build(VehicleKind::Saloon, colour);
+            let vm = build_driven_paciosa(colour);
+            let prop = build(VehicleKind::Paciosa, colour);
             assert!(!vm.wheels);
             let tris = vm.triangles();
             println!("la Paciosa, driven, colour {colour}: {tris} triangles (parked, with its wheels: {})", prop.triangles());
@@ -7547,13 +7547,13 @@ mod tests {
                 m.pos
                     .iter()
                     .zip(&m.col)
-                    .filter(|(_, c)| (**c == SALOON_RUBBER) == rubber)
+                    .filter(|(_, c)| (**c == PACIOSA_RUBBER) == rubber)
                     .fold(f32::MIN, |a, (p, _)| a.max(p[1]))
             };
             let (roof_y, rubber_y) = (top(&vm.body, false), top(&vm.body, true));
             assert!((roof_y - ext(&prop.body, 1).1).abs() < 1e-4, "{roof_y}");
             let lean = Vec2::new(0.5, 1.0).normalize();
-            let proud = 0.004 * lean.y + 0.5 * SALOON_RUBBER_WIDTH * lean.x;
+            let proud = 0.004 * lean.y + 0.5 * PACIOSA_RUBBER_WIDTH * lean.x;
             assert!(rubber_y < roof_y + proud + 1e-4, "{rubber_y} {roof_y} {proud}");
             // Glass: a pillar's width of the side glass is body now.
             let glazed = |m: &MeshBuilder, x: f32| {
@@ -7562,11 +7562,11 @@ mod tests {
                     t.iter().all(|p| p[2] > 0.5 && p[1] > 0.85) && lo < x && x < hi
                 })
             };
-            let mid = 0.5 * (SALOON_B_PILLAR.0 + SALOON_B_PILLAR.1);
+            let mid = 0.5 * (PACIOSA_B_PILLAR.0 + PACIOSA_B_PILLAR.1);
             assert!(glazed(&prop.glass, mid) && !glazed(&vm.glass, mid));
             assert!(glazed(&vm.glass, 0.3) && glazed(&vm.glass, -0.5));
             // The vinyl roof with the odd colours, as parked.
-            assert_eq!(vinyl_roof(VehicleKind::Saloon, colour), colour % 2 == 1);
+            assert_eq!(vinyl_roof(VehicleKind::Paciosa, colour), colour % 2 == 1);
             // (The roof's colours are the parked one's, and the panes' rubber.)
             let roof = |m: &MeshBuilder| {
                 let mut v: Vec<[u32; 4]> = m.pos.iter().zip(&m.col).filter(|(p, _)| p[1] > 1.30).map(|(_, c)| c.map(f32::to_bits)).collect();
@@ -7576,10 +7576,10 @@ mod tests {
             };
             let (mine, parked) = (roof(&vm.body), roof(&prop.body));
             assert!(parked.iter().all(|c| mine.contains(c)));
-            assert!(mine.iter().all(|c| parked.contains(c) || *c == SALOON_RUBBER.map(f32::to_bits)), "{mine:?}");
+            assert!(mine.iter().all(|c| parked.contains(c) || *c == PACIOSA_RUBBER.map(f32::to_bits)), "{mine:?}");
             // The axle's housing: in the axle's frame at the wheel centres' height.
             let low = ext(axle, 1).0;
-            assert!((low + SALOON_DIFF).abs() < 0.01, "{low}");
+            assert!((low + PACIOSA_DIFF).abs() < 0.01, "{low}");
             let rw = sp.axle_height();
             assert!(rw + low > 0.15, "the housing {:.3} m off the road", rw + low);
             // Nothing of the body within the housing's reach at full bump, between the
@@ -7594,10 +7594,10 @@ mod tests {
             // Three times is assumed: a round figure for a hard bump. The spring's load
             // at rest is the wheel's less half the axle's weight.)
             const DAMPER_RATIO: f64 = 1.016;
-            let p = m7_physics::CarParams::saloon();
+            let p = m7_physics::CarParams::paciosa();
             let car = m7_physics::Car::new(p.clone());
             let rest =
-                car.info().design_loads[2] - 0.5 * m7_physics::cars::saloon::REAR_AXLE_MASS * 9.81;
+                car.info().design_loads[2] - 0.5 * m7_physics::cars::paciosa::REAR_AXLE_MASS * 9.81;
             let c = &p.rear_coilover;
             let ms = car.info().motion_ratio[2];
             let free = 1.0 + rest / (ms * c.rate);
@@ -7618,21 +7618,21 @@ mod tests {
             }
             println!("rear spring unit's motion ratio {ms:.3}; the rubbers are met {:.1} mm up", 1e3 * c.bump_gap / DAMPER_RATIO);
             let bump = hi as f32;
-            let reach = (SALOON_BOOT_FLOOR - rw - SALOON_DIFF) as f64;
+            let reach = (PACIOSA_BOOT_FLOOR - rw - PACIOSA_DIFF) as f64;
             println!(
                 "the housing reaches the drawn floor {:.0} mm up, at {:.1} times the springs' load at rest",
                 reach * 1e3,
                 carried(reach) / rest
             );
-            println!("rear spring at rest {rest:.0} N; the axle {:.0} mm up at three times that; the floor {:.0} mm over the housing there", bump * 1e3, (SALOON_BOOT_FLOOR - rw - bump - SALOON_DIFF) * 1e3);
+            println!("rear spring at rest {rest:.0} N; the axle {:.0} mm up at three times that; the floor {:.0} mm over the housing there", bump * 1e3, (PACIOSA_BOOT_FLOOR - rw - bump - PACIOSA_DIFF) * 1e3);
             assert!(bump > (c.bump_gap / DAMPER_RATIO) as f32 && bump < 0.11, "{bump}");
-            assert!(SALOON_BOOT_FLOOR >= rw + bump + SALOON_DIFF + 0.01);
+            assert!(PACIOSA_BOOT_FLOOR >= rw + bump + PACIOSA_DIFF + 0.01);
             let xr = sp.axle_x()[1];
             for t in vm.body.pos.chunks(3) {
                 let c = t.iter().fold(Vec3::ZERO, |a, p| a + Vec3::from(*p)) / 3.0;
                 let inboard = t.iter().all(|p| p[2].abs() < 0.45);
-                if inboard && (c.x - xr).abs() < SALOON_DIFF {
-                    assert!(c.y > rw + bump + SALOON_DIFF || c.y < 0.2, "body at {c:?} in the axle's travel");
+                if inboard && (c.x - xr).abs() < PACIOSA_DIFF {
+                    assert!(c.y > rw + bump + PACIOSA_DIFF || c.y < 0.2, "body at {c:?} in the axle's travel");
                 }
             }
         }

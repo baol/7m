@@ -497,7 +497,7 @@ fn attachments(vehicle: Option<VehicleKind>, driven: bool) -> Vec<Cut> {
             pair(&mut one, WIPERS, [1.99, 1.25, 0.09], [2.02, 1.27, 0.55]);
             one("tailpipe", [-2.15, 0.27, 0.33], [-1.98, 0.34, 0.43]);
         }
-        Some(VehicleKind::Saloon) => {
+        Some(VehicleKind::Paciosa) => {
             pair(&mut one, MIRRORS, [0.65, 0.88, 0.68], [0.75, 0.96, 0.78]);
             if driven {
                 one("wiper_l", [0.74, 0.88, -0.59], [0.81, 0.98, -0.09]);
@@ -1389,7 +1389,7 @@ mod tests {
         for (kind, want) in [
             (VehicleKind::Piera, "mirror_l 12, wiper_l 2, wiper_r 2"),
             (VehicleKind::Van, ""),
-            (VehicleKind::Saloon, "mirror_l 12, mirror_r 12"),
+            (VehicleKind::Paciosa, "mirror_l 12, mirror_r 12"),
             (
                 VehicleKind::Hatchback,
                 "mirror_l 12, mirror_r 12, wiper_l 2, wiper_r 2, wiper_rear 2, tailpipe 12",
@@ -1422,7 +1422,7 @@ mod tests {
                 "mirror_l 14, mirror_r 14, wiper_front 2, wiper_rear 2, tailpipe 12",
             ),
             (
-                CarKind::Saloon,
+                CarKind::Paciosa,
                 "mirror_l 12, mirror_r 12, wiper_l 8, wiper_r 8, tailpipe 8",
             ),
             (
@@ -1584,7 +1584,7 @@ mod tests {
             (CarKind::Camoscio, None, "", None),
             (CarKind::Piera, Some("red"), "", None),
             (CarKind::Peperina, Some("red"), "1.6c", Some("slick")),
-            (CarKind::Saloon, Some("mustard"), "", None),
+            (CarKind::Paciosa, Some("mustard"), "", None),
             (CarKind::Bus, Some("sea_blue"), "", None),
         ] {
             let n = kind.key();

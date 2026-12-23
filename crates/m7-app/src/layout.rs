@@ -230,7 +230,7 @@ pub const PARKED_HALF: [f64; 2] = [0.92, 2.12];
 /// mix of these three kinds: the outcome stated at `parking::KIND_TRY` (of all parked
 /// vehicles 20 % saloons, 15 % vans, 10 % sports saloons), scaled to sum to one.
 pub const LOT_KINDS: [(crate::vehicles::VehicleKind, f64); 3] = [
-    (crate::vehicles::VehicleKind::Saloon, 0.45),
+    (crate::vehicles::VehicleKind::Paciosa, 0.45),
     (crate::vehicles::VehicleKind::Van, 0.33),
     (crate::vehicles::VehicleKind::SportSaloon, 0.22),
 ];
@@ -247,7 +247,7 @@ pub fn lot_vehicle(n: usize) -> (crate::vehicles::VehicleKind, usize) {
             acc += share;
             u < acc
         })
-        .map_or(VehicleKind::Saloon, |k| k.0);
+        .map_or(VehicleKind::Paciosa, |k| k.0);
     let colours = if kind == VehicleKind::Van {
         CLASSIC_COLOURS
     } else {

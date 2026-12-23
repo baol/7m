@@ -1050,7 +1050,7 @@ fn run(args: Vec<String>) {
         .and_then(|v| cli::views_from_text(&v))
         .unwrap_or(1);
     app.insert_resource(views::StartViews::of_one_car(n, cam));
-    // `--show-vehicle piera|van|saloon|hatchback|sport_saloon|camoscio|peperina`
+    // `--show-vehicle piera|van|paciosa|hatchback|sport_saloon|camoscio|peperina`
     // `[,COLOUR[,body]]`: a parked vehicle beside the car (screenshots); `body`: without
     // its wheels.
     if let Some(v) = arg_value(&args, "--show-vehicle") {

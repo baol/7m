@@ -4,5 +4,5 @@ pub mod scheggia;
 pub mod camoscio;
 pub mod piera;
 pub mod peperina;
-pub mod saloon;
+pub mod paciosa;
 pub mod bus;

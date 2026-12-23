@@ -1,4 +1,4 @@
-//! The saloon's cabin, built in code against its shell (`vehicles::SaloonShell`): what the
+//! The saloon's cabin, built in code against its shell (`vehicles::PaciosaShell`): what the
 //! driver sees from the left-hand seat and what shows through the glass from outside. An
 //! original design in the manner of family saloons of the mid 1970s; no lettering, no
 //! badges, no figures on the dials.
@@ -25,7 +25,7 @@
 //! their own frames, placed by `car_view`.
 
 use crate::meshes::{ball, cylinder, MeshBuilder};
-use crate::vehicles::SaloonShell;
+use crate::vehicles::PaciosaShell;
 use bevy::prelude::*;
 
 const BLACK: [f32; 4] = [0.04, 0.04, 0.045, 1.0];
@@ -457,7 +457,7 @@ fn seat(b: &mut MeshBuilder, z: f32) {
 
 /// The cabin (see the module's notes).
 pub fn cabin() -> MeshBuilder {
-    let shell = SaloonShell::new();
+    let shell = PaciosaShell::new();
     let mut b = MeshBuilder::new();
     // A facing-in quad.
     let lined = |b: &mut MeshBuilder, q: [Vec3; 4]| {
@@ -465,10 +465,10 @@ pub fn cabin() -> MeshBuilder {
         let out = mid + (mid - Vec3::new(mid.x, 0.80, 0.0)) * 3.0;
         b.quad(q[0], q[1], q[2], q[3], Some(out));
     };
-    let sill = SaloonShell::SILL;
-    let (bp0, bp1) = SaloonShell::B_PILLAR;
-    let (sc0, sc1) = SaloonShell::SCREEN;
-    let (rw0, rw1) = SaloonShell::REAR_WINDOW;
+    let sill = PaciosaShell::SILL;
+    let (bp0, bp1) = PaciosaShell::B_PILLAR;
+    let (sc0, sc1) = PaciosaShell::SCREEN;
+    let (rw0, rw1) = PaciosaShell::REAR_WINDOW;
 
     // ---- Floor, the propeller shaft's tunnel, the toe board. -------------------------
     b.colour = CARPET;
@@ -873,7 +873,7 @@ use crate::car_view::{
 pub const CABIN: Cabin = Cabin {
     build: |_, colour, offset| {
         set_model_offset([offset.x, offset.y]);
-        (crate::vehicles::build_driven_saloon(colour), Some(cabin()))
+        (crate::vehicles::build_driven_paciosa(colour), Some(cabin()))
     },
     wheel_place,
     own_materials: true,
@@ -1031,7 +1031,7 @@ mod tests {
     #[test]
     fn the_road_shows_over_the_dashboard() {
         let _lock = crate::cars::SUNROOF_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        let vm = crate::vehicles::build_driven_saloon(0);
+        let vm = crate::vehicles::build_driven_paciosa(0);
         let (cab, dials) = (cabin(), instruments(200.0, 20.0, 7000.0, 5700.0));
         let wheel = steering_wheel();
         let (wc, _, wq) = wheel_place();
@@ -1079,7 +1079,7 @@ mod tests {
     /// within reach in front of the chest and its rim's top under the eyes.
     #[test]
     fn the_driver_fits() {
-        let shell = SaloonShell::new();
+        let shell = PaciosaShell::new();
         // (What the cabin costs to draw, beside the body's 1412 triangles.)
         let parts = [
             cabin(),

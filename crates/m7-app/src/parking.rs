@@ -50,7 +50,7 @@ const KIND_TRY: [(VehicleKind, f64); 6] = [
     // (a few: about the 6 of 236 the coast road had when they were placed apart)
     (VehicleKind::Camoscio, 0.05),
     (VehicleKind::Van, 0.24),
-    (VehicleKind::Saloon, 0.26),
+    (VehicleKind::Paciosa, 0.26),
     (VehicleKind::SportSaloon, 0.17),
     (VehicleKind::Hatchback, 0.16),
     (VehicleKind::Piera, 0.12),
@@ -60,8 +60,8 @@ const KIND_TRY: [(VehicleKind, f64); 6] = [
 fn fallbacks(kind: VehicleKind) -> &'static [VehicleKind] {
     match kind {
         VehicleKind::Van => &[VehicleKind::Van, VehicleKind::Piera],
-        VehicleKind::Saloon => &[
-            VehicleKind::Saloon,
+        VehicleKind::Paciosa => &[
+            VehicleKind::Paciosa,
             VehicleKind::Hatchback,
             VehicleKind::Piera,
         ],

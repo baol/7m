@@ -1999,7 +1999,7 @@ mod tests {
             assert!(side * moved.z > 0.08 && side * moved.z < 0.30, "{kind:?}: {moved:?}");
             assert!(moved.y.abs() < 0.06, "{kind:?}: {moved:?}");
             assert_eq!(eye.z.signum(), seat.z.signum(), "{kind:?}: {eye:?}");
-            if kind == crate::cars::CarKind::Saloon {
+            if kind == crate::cars::CarKind::Paciosa {
                 println!("the seated driver looking back: view {yaw:.1} deg, tilt {tilt:.1} deg, eyes moved {moved:?}");
             }
 

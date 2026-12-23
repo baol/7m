@@ -1,7 +1,7 @@
 //! The saloon: the mid-size three-box family saloon of the mid 1970s
-//! (`m7_physics::cars::saloon`), a 2.3 litre V6 in front, four speeds, rear drive, a rigid
+//! (`m7_physics::cars::paciosa`), a 2.3 litre V6 in front, four speeds, rear drive, a rigid
 //! rear axle on four links. Drawn from its vehicle model as a four-door on the physics'
-//! wheels (`vehicles::build_driven_saloon`), with its own cabin (`cabin`). One engine,
+//! wheels (`vehicles::build_driven_paciosa`), with its own cabin (`cabin`). One engine,
 //! one set of tyres; its one option is its paint.
 //!
 //! The drawn body has the parked saloon's length: 4.27 m, where the physics uses the
@@ -13,17 +13,17 @@ use super::options::{self, CarOption, Choices, Flag, FlagHelp, Holder, Role, Sav
 use super::{Axle, CarCamera, CarDef, CarKind, EngineVoice, LookBack};
 use crate::contact::CarShape;
 use crate::vehicles::VehicleKind;
-use m7_physics::cars::saloon as sa;
+use m7_physics::cars::paciosa as sa;
 use m7_physics::CarParams;
 
 pub mod cabin;
 mod selftest;
 
 pub static DEF: CarDef = CarDef {
-    kind: CarKind::Saloon,
+    kind: CarKind::Paciosa,
     key: "paciosa",
     label: "la Paciosa",
-    params: CarParams::saloon,
+    params: CarParams::paciosa,
     engines: &[("2.3v6", "2.3 V6 / 108 PS")],
     engine: |code| (code == "2.3v6").then(sa::engine),
     engine_hint: "\"2.3v6\", 2.3 V6 / 108 PS",
@@ -63,7 +63,7 @@ pub static DEF: CarDef = CarDef {
     // (Only its default: the car has nothing fitted to change that would make a second
     // setup more than a few numbers moved.)
     builtin_setups: &[],
-    body: crate::car_view::Body::Vehicle(VehicleKind::Saloon, &cabin::CABIN),
+    body: crate::car_view::Body::Vehicle(VehicleKind::Paciosa, &cabin::CABIN),
     // (Its paint option's.)
     paint: None,
     // (The body's wheels are drawn at the physics' 185/70 R13.)
@@ -91,7 +91,7 @@ pub static DEF: CarDef = CarDef {
             "the body's colour; every second one comes with a black vinyl roof, as on the parked saloons",
         ),
         wrap: true,
-        default: SALOON_COLOUR,
+        default: PACIOSA_COLOUR,
         holder: Holder::Store,
         saved: Some(Saved {
             key: "paciosa_paint",
@@ -115,7 +115,7 @@ pub static DEF: CarDef = CarDef {
 };
 
 /// The saloon's paint unless another is chosen: mustard, the roof in the body's colour.
-const SALOON_COLOUR: usize = 6;
+const PACIOSA_COLOUR: usize = 6;
 
 /// One of the saloon's paints by name (`-` reads as `_`).
 pub fn paint_by_name(name: &str) -> Option<usize> {
@@ -126,7 +126,7 @@ pub fn paint_by_name(name: &str) -> Option<usize> {
 }
 
 /// The pressure of one of its tyres [bar], from its radial rate (proportional to it:
-/// `m7_physics::cars::saloon::k_radial`).
+/// `m7_physics::cars::paciosa::k_radial`).
 fn pressure(t: &m7_physics::tyre::TyreParams) -> f64 {
     t.k_radial / sa::k_radial(1.0)
 }
@@ -202,19 +202,19 @@ fn tunables() -> Vec<crate::tuning::Tunable> {
 
 /// The drawn body in the chassis frame [m]: its overhangs from the axles (0.76 m in front,
 /// 0.93 m behind, the parked saloon's shell: `vehicles::spec`), its sills (the driven
-/// shell's own figure, `vehicles::SALOON_SILL`, which gives its basis: 0.144 m off the
+/// shell's own figure, `vehicles::PACIOSA_SILL`, which gives its basis: 0.144 m off the
 /// road on the physics' wheels, where the physics has its sill contact points), the
 /// front lower edge (the front valance's lowest point across the middle of the width,
 /// measured on the driven mesh: `cones::tests`) and roof over the model's ground, and
 /// the model's wheel-centre height.
 const OVERHANG: (f64, f64) = (0.76, 0.93);
-const SILL: f64 = crate::vehicles::SALOON_SILL as f64;
+const SILL: f64 = crate::vehicles::PACIOSA_SILL as f64;
 const FRONT: f64 = 0.42;
 const ROOF: f64 = 1.36;
 const MODEL_AXLE: f64 = 0.295;
 
 /// Its contact outline (`contact`; chassis frame: origin mid-wheelbase), from its physics
-/// (`m7_physics::cars::saloon`: wheelbase, tracks, width, the tyre's radius and section,
+/// (`m7_physics::cars::paciosa`: wheelbase, tracks, width, the tyre's radius and section,
 /// the loaded wheel centres' heights) and its drawn body: the body is the whole box from
 /// bumper to bumper as drawn (4.27 m, 70 mm shorter than the published 4.34 m), the
 /// published width, from the sills to the roof, moved by how much the physics' wheel
@@ -269,8 +269,8 @@ mod tests {
     /// on the settled car.
     #[test]
     fn one_sill_height() {
-        assert_eq!(SILL as f32, crate::vehicles::SALOON_SILL);
-        let car = m7_physics::Car::new(CarParams::saloon());
+        assert_eq!(SILL as f32, crate::vehicles::PACIOSA_SILL);
+        let car = m7_physics::Car::new(CarParams::paciosa());
         let pose = car.chassis_pose();
         // (The model's ground in the world: the chassis origin and the model's offset
         // from it, as `car_view` places the body.)
