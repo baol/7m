@@ -4295,14 +4295,16 @@ fn ring_side(road: &RoadScene, sh: &road_view::Shared, k: Key) -> RingSide {
             };
             for (q, nr) in p.chunks_exact(3).zip(nor.chunks_exact(3)) {
                 // (a skirt lies on its square's edge and faces out: a little in from it)
+                // (a wall by the chunk's edge may face in: the nudge is kept to the chunk the
+                // triangle lies in)
                 let c = |a: usize| {
-                    let v = ((q[0][a] + q[1][a] + q[2][a]) / 3.0 - 0.05 * nr[0][a]) as f64;
-                    let i = (v / pc).floor();
+                    let mid = ((q[0][a] + q[1][a] + q[2][a]) / 3.0) as f64;
                     assert!(
-                        (0.0..RING_N as f64).contains(&i),
-                        "a ground triangle at {v} m of its chunk"
+                        (0.0..=CHUNK).contains(&mid),
+                        "a ground triangle at {mid} m of its chunk"
                     );
-                    i as usize
+                    let v = mid - 0.05 * nr[0][a] as f64;
+                    ((v / pc).floor().max(0.0) as usize).min(RING_N - 1)
                 };
                 tris[c(2) * RING_N + c(0)] += 1;
             }
