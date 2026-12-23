@@ -113,7 +113,7 @@ flowchart TB
     subgraph core["Simulation core: plain Rust, no Bevy"]
         direction LR
         simc["<b>Sim</b> (sim.rs): the world and its cars (SimCar)<br/>tick: controller → contact → Car::step, 1 ms, per car<br/>advance: accumulator, catch-up ≤ 50 ms"]
-        shaping["controls: a Controller per car<br/>(CarSide in, Controls out)<br/>shaping: keyboard · stick · wheel<br/>over rate · curve · pedals"]
+        shaping["controls: a Controller per car<br/>(CarSide in, Controls out)<br/>shaping: keyboard · stick · wheel<br/>over rate · curve · pedals<br/>traction (the player's aid)"]
         contact["contact · cones<br/>crush per car piece,<br/>guard-rail deflection"]
         places["layout · training · circuit<br/>test_yard · field (a place's ground<br/>as one height field)<br/>courses · road_course · laps · results<br/>(timed runs, best times, a visit's laps)<br/>challenge_file (a challenge read from<br/>assets/challenges, put on the scene's roads)"]
         cars["cars: CarDef table<br/>tuning registry · scene"]

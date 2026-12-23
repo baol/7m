@@ -82,7 +82,8 @@ pub const FLICK_CONVERGED: f64 = 0.002;
 
 /// The flick's wheel: its turn rate and its centring rate [lock fractions/s, on the lock the
 /// rates are calibrated on] at a standstill, and the speeds [m/s] at which each has halved.
-/// Equal to the keyboard's today, on purpose its own.
+/// Equal to the keyboard's today, on purpose its own. Assumed figures: carried unchanged
+/// from the shaping before this module, no measured basis is recorded for them.
 const FLICK_TURN: f64 = 2.2;
 const FLICK_TURN_V: f64 = 10.0;
 const FLICK_CENTRE: f64 = 3.5;

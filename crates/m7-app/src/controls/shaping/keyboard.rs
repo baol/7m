@@ -32,6 +32,8 @@ pub fn key_rates(v: f64, lock: f64, base: f64) -> (f64, f64, f64) {
     let limit = key_steer_limit(v, lock, base);
     let scale = limit / key_steer_limit(v, base, base);
     // Steering-wheel rate in lock fractions per second (default lock), slower at speed.
+    // The figures here and in the limit are assumed: carried unchanged from the shaping
+    // before this module, no measured basis is recorded for them.
     let turn_rate = scale * 2.2 / (1.0 + v / 10.0);
     // Self-centring is faster than turning in (the caster pulls the wheel back).
     let centre_rate = scale * 3.5 / (1.0 + v / 25.0);
