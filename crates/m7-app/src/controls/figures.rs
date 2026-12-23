@@ -456,7 +456,10 @@ impl<S: Copy + Default + PartialEq + 'static> Kind<S> {
             .iter()
             .map(|&(low, high)| {
                 let (low, high) = (at(low), at(high));
-                (low.expect("a figure's path"), high.expect("a figure's path"))
+                (
+                    low.expect("a figure's path"),
+                    high.expect("a figure's path"),
+                )
             })
             .find(|(low, high)| low.value(s) >= high.value(s))
     }
@@ -636,61 +639,205 @@ impl<S: Copy + Default + PartialEq + 'static> FigureGroup for Kind<S> {
 mod tests {
     use super::*;
     use crate::controls::device_file::edited;
-    use crate::controls::settings::{Settings, KEYBOARD_FIXTURE};
+    use crate::controls::settings::{
+        AIDS_FIXTURE, CONTROLLER_FIXTURE, KEYBOARD_FIXTURE, WHEEL_FIXTURE,
+    };
+    use std::fmt::Debug;
 
-    /// Every figure's part has its name, and every named part has a figure.
+    /// Every figure's part has its name, every named part has a figure, and the figures of a
+    /// part are together. No two kinds share a key.
     #[test]
     fn every_part_is_named() {
-        for f in KEYBOARD {
-            assert!(KEYBOARD_PARTS.iter().any(|p| p.0 == part(f)), "{}", f.path);
-        }
-        for (p, _) in KEYBOARD_PARTS {
-            assert!(KEYBOARD.iter().any(|f| part(f) == p), "{p}");
+        for g in GROUPS {
+            let rows = g.rows();
+            let parts: Vec<_> = rows.chunk_by(|a, b| a.part() == b.part()).collect();
+            let parts: Vec<_> = parts.iter().map(|p| p[0].part()).collect();
+            let named: Vec<_> = g.parts().iter().map(|p| p.0).collect();
+            assert_eq!(parts, named, "{}", g.word());
+            let mut others = GROUPS.iter().filter(|o| o.word() != g.word());
+            assert!(others.all(|o| o.key() != g.key()), "{}", g.word());
         }
     }
 
-    /// The manual's table of the keyboard has these figures, in this order, by the same unit
-    /// and words. (Its values are the game's file's, written by hand.)
+    /// The manual's table of each kind, the first under the kind's heading, has these figures,
+    /// in this order, by the same unit and words. (Its values are the game's file's, written by
+    /// hand.)
     #[test]
-    fn the_manuals_table_is_this_one() {
+    fn the_manuals_tables_are_these() {
+        const HEADINGS: [(&str, &str); 4] = [
+            ("keyboard", "#### The keyboard's feel"),
+            ("controller", "#### The gamepad's feel"),
+            ("wheel", "#### The wheel's feel"),
+            ("aids", "#### The driving aids' figures"),
+        ];
         let manual = include_str!("../../../../docs/manual.md");
-        let cells = |l: &str| l.split('|').map(|c| c.trim().to_string()).collect::<Vec<_>>();
-        let (_, table) = manual.split_once("| Figure | Game's | Unit |").expect("the table");
-        let rows = table.lines().skip(2).take_while(|l| l.starts_with('|'));
-        let rows: Vec<_> = rows.map(cells).collect();
-        assert_eq!(rows.len(), KEYBOARD.len());
-        for (row, f) in rows.iter().zip(KEYBOARD) {
-            assert_eq!(row[1], format!("`{}`", f.path));
-            assert_eq!((row[3].as_str(), row[4].as_str()), (f.unit, f.description));
+        let cells = |l: &str| {
+            l.split('|')
+                .map(|c| c.trim().to_string())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(HEADINGS.len(), GROUPS.len());
+        for g in GROUPS {
+            let heading = HEADINGS
+                .iter()
+                .find(|h| h.0 == g.word())
+                .expect("a heading")
+                .1;
+            let (_, section) = manual.split_once(&format!("\n{heading}\n")).expect(heading);
+            let section = section.split("\n#").next().unwrap();
+            let (_, table) = section
+                .split_once("| Figure | Game's | Unit |")
+                .expect(heading);
+            let rows = table.lines().skip(2).take_while(|l| l.starts_with('|'));
+            let rows: Vec<_> = rows.map(cells).collect();
+            assert_eq!(rows.len(), g.rows().len(), "{heading}");
+            for (row, f) in rows.iter().zip(g.rows()) {
+                assert_eq!(row[1], format!("`{}`", f.path), "{heading}");
+                assert_eq!((row[3].as_str(), row[4].as_str()), (f.unit, f.description));
+            }
         }
     }
 
-    /// The table walked: each figure set alone changes nothing else, takes the ends of its range
-    /// from a file and is refused beyond them, by its field.
+    /// The game's file of each kind holds the figures of its table and no others.
+    #[test]
+    fn a_games_file_has_its_tables_figures() {
+        fn check<S: 'static>(kind: &Kind<S>) {
+            let v: Value = serde_json::from_str(kind.text).unwrap();
+            let mut there = Vec::new();
+            for (part, figures) in v["settings"].as_object().unwrap() {
+                let names = figures.as_object().unwrap().keys();
+                there.extend(names.map(|n| format!("{part}.{n}")));
+            }
+            let mut told: Vec<_> = kind.table.iter().map(|f| f.row.path.to_string()).collect();
+            there.sort();
+            told.sort();
+            assert_eq!(there, told, "{}", kind.game_file);
+        }
+        check(&KEYBOARD);
+        check(&CONTROLLER);
+        check(&WHEEL);
+        check(&AIDS);
+    }
+
+    /// The tables walked: each figure set alone changes nothing else, takes the ends of its
+    /// range from a file and is refused beyond them, by its field.
     #[test]
     fn every_figure_is_its_own() {
-        let frozen = Settings::fixture().keys;
-        for f in KEYBOARD {
-            let mut s = frozen;
-            let x = f.min + 0.4 * (f.max - f.min);
-            f.put(&mut s, x);
-            for g in KEYBOARD {
-                let same = f.path == g.path;
-                let expected = if same { x } else { g.value(&frozen) };
-                let got = g.value(&s);
-                assert!((got - expected).abs() < 1e-9, "{} by {}", g.path, f.path);
+        fn check<S: Copy + Default + PartialEq + Debug + 'static>(kind: &Kind<S>, frozen: &str) {
+            let file = format!("{}.json", kind.word);
+            let set = kind.from_text(&file, frozen).unwrap();
+            let paired = |p: &str| kind.order.iter().any(|o| o.0 == p || o.1 == p);
+            for (n, f) in kind.table.iter().enumerate() {
+                let r = &f.row;
+                let mut s = set;
+                let x = r.min + 0.4 * (r.max - r.min);
+                f.put(&mut s, x);
+                for g in kind.table {
+                    let same = r.path == g.row.path;
+                    let expected = if same { x } else { g.value(&set) };
+                    let got = g.value(&s);
+                    assert!(
+                        (got - expected).abs() < 1e-9,
+                        "{} by {}",
+                        g.row.path,
+                        r.path
+                    );
+                }
+                // (From a file, with the figures that stay in order out of the way: those before
+                // it at their least, those after it at their most.)
+                let read = |x: f64| {
+                    let text = edited(frozen, |v| {
+                        for (m, g) in kind.table.iter().enumerate() {
+                            let (part, name) = g.row.place();
+                            if m == n {
+                                v["settings"][part][name] = json!(x);
+                            } else if paired(g.row.path) {
+                                let end = if m < n { g.row.min } else { g.row.max };
+                                v["settings"][part][name] = json!(end);
+                            }
+                        }
+                    });
+                    kind.from_text(&file, &text)
+                };
+                for x in [r.min, r.max] {
+                    assert_eq!(read(x).err(), None, "{}", r.path);
+                }
+                let beyond = 0.1 * (r.max - r.min);
+                for x in [r.min - beyond, r.max + beyond] {
+                    let e = read(x).unwrap_err();
+                    assert_eq!(e.field, format!("settings.{}", r.path));
+                    assert!(e.line > 1 && e.what.contains(r.unit), "{e}");
+                }
             }
-            let (part, name) = f.place();
-            let read = |x: f64| {
-                let text = edited(KEYBOARD_FIXTURE, |v| v["settings"][part][name] = json!(x));
-                KeySettings::from_text("keyboard.json", &text)
-            };
-            assert!(read(f.min).is_ok() && read(f.max).is_ok(), "{}", f.path);
-            for x in [0.9 * f.min, 1.1 * f.max] {
-                let e = read(x).unwrap_err();
-                assert_eq!(e.field, format!("settings.{}", f.path));
-                assert!(e.line > 1 && e.what.contains(f.unit), "{e}");
+        }
+        check(&KEYBOARD, KEYBOARD_FIXTURE);
+        check(&CONTROLLER, CONTROLLER_FIXTURE);
+        check(&WHEEL, WHEEL_FIXTURE);
+        check(&AIDS, AIDS_FIXTURE);
+    }
+
+    /// Two figures that stay in order: the same or the other way round is refused from a file,
+    /// by the higher one's field, and as a change, by both names; moved together they pass.
+    #[test]
+    fn figures_stay_in_order() {
+        for &(low, high) in CONTROLLER.order {
+            let at = |path: &str| CONTROLLER.table.iter().position(|f| f.row.path == path);
+            let (l, h) = (at(low).unwrap(), at(high).unwrap());
+            let mut set = Settings::fixture();
+            let x = CONTROLLER.value(&set, l);
+            let text = edited(CONTROLLER_FIXTURE, |v| {
+                let (part, name) = CONTROLLER.table[h].row.place();
+                v["settings"][part][name] = json!(x);
+            });
+            let e = CONTROLLER.from_text("controller.json", &text).unwrap_err();
+            assert_eq!(e.field, format!("settings.{high}"));
+            let (_, from) = low.split_once('.').unwrap();
+            assert!(
+                e.what.contains(&format!("should be above \"{from}\", {x}")),
+                "{e}"
+            );
+
+            let e = CONTROLLER.set(&mut set, &[(h, x)]).unwrap_err();
+            assert!(e.contains(low) && e.contains(high), "{e}");
+            assert_eq!(set, Settings::fixture(), "nothing is taken");
+        }
+        let mut set = Settings::fixture();
+        let at = |name: &str| find(name).unwrap().1;
+        let both = [
+            (at("controller.slide.begins_at"), 9.0),
+            (at("controller.slide.whole_at"), 12.0),
+        ];
+        assert!(CONTROLLER.set(&mut set, &both[..1]).is_err());
+        assert_eq!(CONTROLLER.set(&mut set, &both), Ok(()));
+        assert_eq!(
+            (set.controller.slide.from, set.controller.slide.full),
+            (9.0, 12.0)
+        );
+    }
+
+    /// 169.2 km/h is read as 47 m/s to the bit, and the keyboard's speeds as the metres a second
+    /// they have always been.
+    #[test]
+    fn a_speed_is_read_as_whole_as_it_was_written() {
+        let set = CONTROLLER
+            .from_text("controller.json", CONTROLLER_FIXTURE)
+            .unwrap();
+        assert_eq!(set.stick.margin_fast_speed.to_bits(), 47f64.to_bits());
+        for (kmh, ms) in [(36.0, 10.0), (90.0, 25.0), (50.4, 14.0), (14.4, 4.0)] {
+            let mut keys = KeySettings::default();
+            let speeds = KEYBOARD.table.iter().filter(|f| f.row.is_speed());
+            for f in speeds {
+                f.put(&mut keys, kmh);
+                assert_eq!((f.get)(&keys).to_bits(), f64::to_bits(ms), "{}", f.row.path);
+                assert_eq!(f.value(&keys), kmh);
             }
+        }
+        // (A speed that is not whole in m/s is shown as it was set.)
+        let f = KEYBOARD.table.iter().find(|f| f.row.is_speed()).unwrap();
+        let mut keys = KeySettings::default();
+        for kmh in [61.5, 70.0, 79.9, 171.3] {
+            f.put(&mut keys, kmh);
+            assert_eq!(f.value(&keys), kmh);
         }
     }
 }
