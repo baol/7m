@@ -125,7 +125,8 @@ pub fn parked(kind: VehicleKind) -> Contract {
 /// A car's full file given for a parked kind, whose nodes are `names`: the parts of the car
 /// the kind is tied to (`VehicleKind::car`), or of any car for a kind without one, of which
 /// it needs only the parked ones. None: a parked vehicle's own file. A full one has a part
-/// that only a driven car has, or the car's name on its root.
+/// that only a driven car has, or the car's name on its root where that is not the kind's
+/// own word (the bus, whose parked kind is la Berta).
 pub fn full(kind: VehicleKind, names: &[String]) -> Option<Contract> {
     let own = parked(kind);
     let cars: Vec<CarKind> = match kind.car() {

@@ -299,7 +299,7 @@ differential housing in the middle of the rear axle about 0.17 m. Over the lot's
 bump at 30 km/h, and with the front wheels driven up its square 120 mm kerb at walking
 pace (the self-test stops there: the rear wheels stay down), the self-test records no
 contact under the body. Walls, rails and other cars meet the body everywhere, under the
-tail too. The ground is different: the rear axle itself has no contact point (as on the
+tail too. The ground is different: the rear axle itself has no contact point (as on
 il Camoscio), and the body touches down at a few points only, so a rock or a kerb's
 edge that would catch the axle's housing between the wheels is not felt.
 
@@ -437,7 +437,7 @@ there) and down when released.
   force is shared by all four tyres, none locks, and the car just brakes, harder than
   in front drive (about 0.7 g from 60 km/h). For a handbrake turn, take the lever out.
 - The drawer's **Handbrake torque** row (Brakes) sets the torque per rear wheel at full
-  lever. The defaults are 900 Nm on la Scheggia, 707 on il Camoscio, 650 on the
+  lever. The defaults are 900 Nm on la Scheggia, 707 on il Camoscio, 650 on
   la Piera, 1017 on la Peperina (688 as the road car), 874 on la Paciosa and 956 on
   the bus. A
   saved setup holds only the values that were changed, so one that set this row keeps
@@ -1233,7 +1233,7 @@ driven street.)
   il Camoscio, 0-120 on la Piera, 0-240 on la Peperina, 0-200 on la
   Paciosa, 0-120 on the bus, with the speed in
   figures at the bottom of the dial) and the rev counter (x1000 rpm, red from 7300 on la
-  Scheggia, 5700 on il Camoscio and on la Paciosa, 4700 on la Piera, 6900 on the
+  Scheggia, 5700 on il Camoscio and on la Paciosa, 4700 on la Piera, 6900 on
   la Peperina, 4300 on the bus) with
   the gear in its centre. Beside them, the dash's column (not on the iPad), each item with
   its name under it and each doing with a mouse click what its key does: the green

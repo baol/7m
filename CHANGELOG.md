@@ -13,7 +13,8 @@
   `hatchback-4x4`, `city-car`, `cup-hatchback`, `saloon`) are no longer read. A car's
   setups live in the folder of its key inside the setups folder (`setups/camoscio/`,
   `setups/piera/`, `setups/peperina/`, `setups/paciosa/`; la Scheggia's in the folder
-  itself, as before): rename an old folder by hand to keep its setups. In `car.json` the
+  itself, as before): to keep an old folder's setups, rename it by hand and change the
+  `"car"` line of each file in it to the new key. In `car.json` the
   options are `piera_paint`, `paciosa_paint`, `peperina_tyres`, `peperina_engine` and
   `peperina_livery`; an older file's choices are forgotten once. Best times and records
   saved under the old keys are not shown and start again. `--show-vehicle` and the model

@@ -27,10 +27,10 @@ pub(super) fn cases(sim: &mut Sim, ck: &mut Checker, kind: crate::cars::CarKind)
     if sim.cars[0].car.transfer_engaged() {
         hk.fail("il Camoscio: starts with the 4x4 lever in".into());
     }
-    run_for(sim, &mut hk, "hatch idle", 1.0, |_| RawInput::default());
+    run_for(sim, &mut hk, "camoscio idle", 1.0, |_| RawInput::default());
     let p0 = pos2(sim);
     if (p0[0] - sim.layout.spawn.0[0]).hypot(p0[1] - sim.layout.spawn.0[1]) > 0.05 {
-        hk.fail(format!("hatch idle: car crept to ({:.2}, {:.2})", p0[0], p0[1]));
+        hk.fail(format!("camoscio idle: car crept to ({:.2}, {:.2})", p0[0], p0[1]));
     }
     let first_cone = sim.layout.cones[0];
     let launch = |sim: &mut Sim, hk: &mut Checker, phase: &str| {
@@ -45,26 +45,26 @@ pub(super) fn cases(sim: &mut Sim, ck: &mut Checker, kind: crate::cars::CarKind)
         let t = sim.cars[0].car.telemetry();
         (t.speed, t.gear, pos2(sim)[0])
     };
-    let (v2, g2, x2) = launch(sim, &mut hk, "hatch launch");
+    let (v2, g2, x2) = launch(sim, &mut hk, "camoscio launch");
     sim.reset_to_start(0);
-    run_for(sim, &mut hk, "hatch idle", 1.0, |_| RawInput::default());
+    run_for(sim, &mut hk, "camoscio idle", 1.0, |_| RawInput::default());
     sim.cars[0].toggle_transfer();
     let engaged = sim.cars[0].car.transfer_engaged();
-    let (v4, g4, x4) = launch(sim, &mut hk, "hatch launch 4x4");
+    let (v4, g4, x4) = launch(sim, &mut hk, "camoscio launch 4x4");
     println!(
         "  il Camoscio launch: 3 s full throttle -> {:.1} km/h in gear {g2} (front drive), {:.1} km/h in gear {g4} (4x4 in), at x = {x2:.1} / {x4:.1} m",
         v2 * 3.6,
         v4 * 3.6
     );
     if !engaged {
-        hk.fail("hatch: the 4x4 lever did not engage".into());
+        hk.fail("camoscio: the 4x4 lever did not engage".into());
     }
     if v2 < 6.0 || v4 < 6.0 {
-        hk.fail(format!("hatch launch: only {v2:.1} / {v4:.1} m/s after 3 s"));
+        hk.fail(format!("camoscio launch: only {v2:.1} / {v4:.1} m/s after 3 s"));
     }
     sim.cars[0].toggle_transfer();
     if sim.cars[0].car.transfer_engaged() {
-        hk.fail("hatch: the 4x4 lever did not come out".into());
+        hk.fail("camoscio: the 4x4 lever did not come out".into());
     }
 
     // Slalom as a driver would take it: along a smooth weave through the gates at a speed
@@ -72,14 +72,14 @@ pub(super) fn cases(sim: &mut Sim, ck: &mut Checker, kind: crate::cars::CarKind)
     let slalom: Vec<[f64; 2]> = sim.layout.cones[..sim.layout.slalom_cones].to_vec();
     let path = CamoscioSlalom::new(&slalom);
     sim.teleport(0, [path.x0 - 25.0, 0.0], 0.0);
-    run_for(sim, &mut hk, "hatch slalom", 0.3, |_| RawInput::default());
+    run_for(sim, &mut hk, "camoscio slalom", 0.3, |_| RawInput::default());
     let (mut time, mut lat, mut off, mut z_after) = (0.0, 0.0f64, 0.0f64, 0.0f64);
     let trace = std::env::var_os("M7_TRACE").is_some();
     while pos2(sim)[0] < path.x_end && time < 40.0 {
         let p = pos2(sim);
         let raw = path.drive(sim);
         sim.tick(&raw);
-        hk.check(sim, "hatch slalom");
+        hk.check(sim, "camoscio slalom");
         time += DT;
         let t = sim.cars[0].car.telemetry();
         if p[0] >= path.x0 - 2.0 * path.half {
@@ -91,7 +91,7 @@ pub(super) fn cases(sim: &mut Sim, ck: &mut Checker, kind: crate::cars::CarKind)
         }
         if trace && sim.ticks % 400 == 0 {
             println!(
-                "    hatch slalom t {time:5.1} s  x {:7.2}  z {:6.2}  path {:6.2}  lat {:+.2} g  {:.1} km/h  steer {:+.2}",
+                "    camoscio slalom t {time:5.1} s  x {:7.2}  z {:6.2}  path {:6.2}  lat {:+.2} g  {:.1} km/h  steer {:+.2}",
                 p[0],
                 p[1],
                 path.z(p[0]),
@@ -111,17 +111,17 @@ pub(super) fn cases(sim: &mut Sim, ck: &mut Checker, kind: crate::cars::CarKind)
         z_after
     );
     if pos2(sim)[0] < path.x_end {
-        hk.fail("hatch slalom: did not finish within 40 s".into());
+        hk.fail("camoscio slalom: did not finish within 40 s".into());
     }
     if hits > 0 || off > 0.6 || z_after > 1.0 {
         hk.fail(format!(
-            "hatch slalom: {hits} cones touched, {off:.2} m off the line, {z_after:.2} m off after"
+            "camoscio slalom: {hits} cones touched, {off:.2} m off the line, {z_after:.2} m off after"
         ));
     }
 
     // A straight stop from 60 km/h along the inner lane (z = 26 m, eastbound).
     sim.teleport(0, [-80.0, 26.0], 0.0);
-    run_for(sim, &mut hk, "hatch brake", 0.3, |_| RawInput::default());
+    run_for(sim, &mut hk, "camoscio brake", 0.3, |_| RawInput::default());
     let mut t_run = 0.0;
     while sim.cars[0].car.telemetry().speed < 60.0 / 3.6 && t_run < 25.0 {
         auto_shift(sim, 4);
@@ -131,7 +131,7 @@ pub(super) fn cases(sim: &mut Sim, ck: &mut Checker, kind: crate::cars::CarKind)
             ..Default::default()
         };
         sim.tick(&raw);
-        hk.check(sim, "hatch brake");
+        hk.check(sim, "camoscio brake");
         t_run += DT;
     }
     let (x0, v0) = (pos2(sim)[0], sim.cars[0].car.telemetry().speed);
@@ -143,7 +143,7 @@ pub(super) fn cases(sim: &mut Sim, ck: &mut Checker, kind: crate::cars::CarKind)
             ..Default::default()
         };
         sim.tick(&raw);
-        hk.check(sim, "hatch brake");
+        hk.check(sim, "camoscio brake");
         t_stop += DT;
     }
     let dist = pos2(sim)[0] - x0;
@@ -157,7 +157,7 @@ pub(super) fn cases(sim: &mut Sim, ck: &mut Checker, kind: crate::cars::CarKind)
     );
     if t_run >= 25.0 || t_stop >= 10.0 || !(10.0..60.0).contains(&dist) {
         hk.fail(format!(
-            "hatch brake: 0-60 in {t_run:.1} s, stop {dist:.1} m in {t_stop:.1} s"
+            "camoscio brake: 0-60 in {t_run:.1} s, stop {dist:.1} m in {t_stop:.1} s"
         ));
     }
 
@@ -165,7 +165,7 @@ pub(super) fn cases(sim: &mut Sim, ck: &mut Checker, kind: crate::cars::CarKind)
     let st = drive_path(
         sim,
         &mut hk,
-        "hatch bump",
+        "camoscio bump",
         [-45.0, 48.2],
         0.0,
         &[[-12.0, 48.2], [-2.0, 48.2]],
@@ -174,13 +174,13 @@ pub(super) fn cases(sim: &mut Sim, ck: &mut Checker, kind: crate::cars::CarKind)
     );
     report("il Camoscio speed bump 30 km/h", &st, sim);
     if !st.reached || st.wheel_ground.iter().any(|&h| h < 0.05) {
-        hk.fail(format!("hatch bump: wheels did not all ride over ({:?})", st.wheel_ground));
+        hk.fail(format!("camoscio bump: wheels did not all ride over ({:?})", st.wheel_ground));
     }
     // (The same island kerb as the roadster's last terrain case.)
     let st = drive_path(
         sim,
         &mut hk,
-        "hatch kerb",
+        "camoscio kerb",
         [88.0, 9.0],
         -std::f64::consts::FRAC_PI_2,
         &[[88.0, 18.0]],
@@ -190,11 +190,11 @@ pub(super) fn cases(sim: &mut Sim, ck: &mut Checker, kind: crate::cars::CarKind)
     report("il Camoscio square 120 mm kerb at walking pace", &st, sim);
 
     sim.reset_to_start(0);
-    run_for(sim, &mut hk, "hatch reset", 3.0, |_| RawInput::default());
+    run_for(sim, &mut hk, "camoscio reset", 3.0, |_| RawInput::default());
     let p = pos2(sim);
     let s0 = sim.layout.spawn.0;
     if (p[0] - s0[0]).hypot(p[1] - s0[1]) > 0.1 || sim.cars[0].car.velocity().norm() > 0.05 {
-        hk.fail("hatch reset: car not settled at the start".into());
+        hk.fail("camoscio reset: car not settled at the start".into());
     }
     let secs = (sim.ticks - t0) as f64 * DT;
     println!(

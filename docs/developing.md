@@ -617,7 +617,7 @@ cargo test --release -p m7-app -- course_tests --nocapture
 ```
 
 To follow one car round the lap, `one_car_traced` (ignored) drives the row `M7_LAP_CAR`
-of `loop_tests::LAPS` (0 the 4x4 with the lever in, 1 lever out, 2 la Scheggia, 3 the
+of `loop_tests::LAPS` (0 the 4x4 with the lever in, 1 lever out, 2 la Scheggia, 3
 la Piera, the default, 4 and 5 la Peperina on slicks and on road tyres, 6 la
 Paciosa, 7 the bus) at the careful pace, and `M7_LAP_TRACE=FROM,TO` prints it every
 quarter second between those distances along the lap [m]:

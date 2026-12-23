@@ -1216,7 +1216,7 @@ pub fn body(trim: Trim) -> Body {
             .map(|(n, dy)| (n.to_string(), dy))
             .to_vec(),
             // Outer skin where it stands out past the frame (measured from our mesh,
-            // `vehicles::build_driven_cup` on the physics' wheel centres at rest: over
+            // `vehicles::build_driven_peperina` on the physics' wheel centres at rest: over
             // 3000 directions the skin vertex furthest past these points and the tyres,
             // taken in turn, the door mirrors' heads left out as they fold): the front
             // wing's top front corner (17.7 cm past before), the bumper's front top

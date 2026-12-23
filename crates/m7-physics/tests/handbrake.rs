@@ -14,7 +14,7 @@
 //! (`driveline::handbrake_hw`) and their own drums. The roadster keeps its set figure
 //! (900 Nm per wheel, no hardware behind it): it is not to change, and it locks as it is.
 
-use m7_physics::cars::peperina as peperina;
+use m7_physics::cars::peperina;
 use m7_physics::driveline::handbrake_hw as hw;
 use m7_physics::{Car, CarParams, Controls};
 

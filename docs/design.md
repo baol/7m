@@ -1762,7 +1762,7 @@ Tuning to meet a test changes physical parameters, never adds fudge factors.
   driver is given the same turn, more than the belts would allow: a liberty taken so
   the view is of use. The cabins were built for the view ahead; for the view back the
   4x4 got its rear (pillars, roof rails, load floor, wheel arch boxes, tail panel,
-  following the body's own sections 4 mm inside the skin), the driven la Peperina's
+  following the body's own sections 4 mm inside the skin), la Peperina's driven
   tailgate lost the prop's inner panel behind the glass and got its frame lined, the
   la Piera's shelf and la Paciosa's were moved to the glass's foot. A test casts the
   picture's rays from the turned eye (half-way and all the way) and counts those that
@@ -2168,7 +2168,7 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   - the berm, 0.6 m on 6 m: la Scheggia beached on a berm of 0.9 m on 4 m;
   - the windrows' height, 0.30 m: at 0.40 m la Scheggia stuck running off over one at
     8 m/s, turned 20 and 45° off the way; la Peperina on slicks could not climb
-    back over one from the land in any way tried; and the 4x4 with the lever out and the
+    back over one from the land in any way tried; and the 4x4 with the lever out and
     la Peperina on road tyres stayed beached astride the crest
     (`windrows_are_crossed_and_climbed`, `a_car_left_on_a_windrow_gets_off`);
   - the carousel's way in eased and widened (half width 4.2 m at its narrowest point,
@@ -2564,7 +2564,7 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   the road and touched down at 0.14 m in front and 0.22 m along the sills.
 - The glass of the driven car is the driven cars' one-sided blended glass (`car_view`):
   clear from inside, each pane seen only from outside, so no pane is sorted against
-  another. It is tinted the way the driven la Piera's clear glass is: the panes are
+  another. It is tinted the way la Piera's clear glass is when driven: the panes are
   plain white in the model and the model carries the tint of its glass material
   (`vehicles::GlassTint`: a light green, a quarter opaque, fainter in the see-through
   body modes), so the cabin and the far side show through; each pane has a thin dark
@@ -4746,7 +4746,7 @@ reach of the side roads).
     the end. `rail_tests`: every car sliding along a rail of 1 m pieces at 100-130 km/h
     and 15-25 deg, also with the rail 0.15 m below the car's ground (contained, no
     floor on the beam, no contact on the far side), every car dropped across a rail, a
-    barrier and a low wall (rests on it); and, ignored as it needs the baked scene, the
+    barrier and a low wall (rests on it); and, ignored as it needs the baked scene,
     la Peperina into the rails of tusa-cefalu s 21300-21960 at 100-130 km/h, 15-25 deg
     (`cargo test --release -p m7-app rail_owner -- --ignored`). Tumbling (`impact_tumble_*`): the owner's tumble over the roadside walls near
     tusa-cefalu s 25046 (road setup, 3rd gear, 35 deg at 100-140 km/h; it faulted
@@ -5096,7 +5096,7 @@ does in the bakes for scene pack 6, which a test counts.)
   the other way, ±3 degrees of yaw jitter; the first kind tried is drawn from `KIND_TRY` (van 0.24, saloon 0.26, sports saloon
   0.17, hatchback 0.16, il Camoscio 0.05,
   la Piera 0.12) and gives way to shorter kinds where it does not
-  fit (`fallbacks`); a longer vehicle keeps a la Piera's rear end and reaches forward; all
+  fit (`fallbacks`); a longer vehicle keeps la Piera's rear end and reaches forward; all
   four wheel contacts lie within 2.5 cm of the vehicle's plane. Each kind's figures are one
   `VehicleSpec` (`vehicles::spec`), from which the mesh, wheels (`wheel_part`, separate
   parts merged for the props), collider, `axles`, and slot length are derived.
