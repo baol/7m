@@ -444,7 +444,9 @@ fn stone_meets_asphalt_without_a_lip() {
     // west, north and south, every centimetre where one side at least is asphalt.
     let Some((scene, _)) = scene() else { return };
     let (mut crossed, mut lip) = (0, (0.0f64, [0.0f64; 2]));
-    for &(p, _) in stone_points(scene, t, 3000).iter().filter(|q| q.1 == 1).step_by(5) {
+    // (from every such point: with the ground between stone streets stone too, a junction
+    // has about half the edges it had, 27 crossings from every fifth point against 58)
+    for &(p, _) in stone_points(scene, t, 3000).iter().filter(|q| q.1 == 1) {
         for dir in [[1.0, 0.0], [-1.0, 0.0], [0.0, 1.0], [0.0, -1.0]] {
             let at = |k: usize| [p[0] + 0.01 * k as f64 * dir[0], p[1] + 0.01 * k as f64 * dir[1]];
             let line: Vec<(f64, u8)> = (0..=300)
