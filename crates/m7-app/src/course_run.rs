@@ -741,6 +741,11 @@ pub fn step_with(runs: &mut Runs, sim: &mut crate::sim::Sim, restart: bool, fram
 /// second; paused, the wait holds still with the clock).
 pub const GO_WAIT_S: f64 = 3.0;
 
+/// Whether a Go from the drawer waits for its run to be ready to start (`go_on`).
+pub fn go_pending(runs: &Runs) -> bool {
+    runs.go.is_some()
+}
+
 /// The drawer's Go: the car put in `place`'s start box facing its way, stopped (as the
 /// restart key puts it there: a fresh run, the cones back, no run ended by the move), and
 /// its start pressed as soon as the run sees the car standing in the box: armed under the

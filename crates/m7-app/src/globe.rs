@@ -784,12 +784,28 @@ fn linear(c: [f32; 4]) -> [f32; 4] {
     [l.red, l.green, l.blue, l.alpha]
 }
 
+/// The font of the globe's words (the names of places and challenges, the line at the
+/// bottom): the HUD's Fira Mono, and for the accented letters
+/// it lacks egui's monospace (Hack, built in with the drawer's fonts), as the drawer falls
+/// back for them, so a name reads as the drawer and the run's card write it ("LAMPARE -
+/// CEFALÙ"). Hack's letters are 0.602 of the size wide, Fira Mono's 0.6 (`LABEL_LETTER`).
+fn accented_font(fonts: &mut Assets<Font>) -> bevy::text::FontSource {
+    let defs = bevy_egui::egui::FontDefinitions::default();
+    let mut list = vec![bevy::text::FontSource::Handle(Handle::default())];
+    if let Some(d) = defs.font_data.get("Hack") {
+        list.push(bevy::text::FontSource::Handle(fonts.add(Font::from_bytes(d.font.to_vec()))));
+    }
+    bevy::text::FontSource::List(list)
+}
+
 fn setup(
     mut commands: Commands,
     mut images: ResMut<Assets<Image>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
+    mut fonts: ResMut<Assets<Font>>,
 ) {
+    let accented = accented_font(&mut fonts);
     let image = images.add(Image::new_target_texture(
         64,
         64,
@@ -899,6 +915,7 @@ fn setup(
                             ChallengeName(i),
                             Text::new(""),
                             TextFont {
+                                font: accented.clone(),
                                 font_size: LABEL_SIZE.into(),
                                 ..default()
                             },
@@ -950,6 +967,7 @@ fn setup(
                             PlaceName(i),
                             Text::new(""),
                             TextFont {
+                                font: accented.clone(),
                                 font_size: LABEL_SIZE.into(),
                                 ..default()
                             },
@@ -975,6 +993,7 @@ fn setup(
                     (
                         Text::new(s),
                         TextFont {
+                            font: accented.clone(),
                             font_size: 14.0.into(),
                             ..default()
                         },
@@ -1821,7 +1840,7 @@ fn labels(
     }
     for (name, mut text) in &mut texts {
         if let Some(&(i, _, _, _)) = shown.get(name.0) {
-            let s = crate::hud::ascii(&world.places[i].name);
+            let s = world.places[i].name.clone();
             if text.0 != s {
                 text.0 = s;
             }
@@ -1924,7 +1943,8 @@ fn challenge_labels(
     }
     for (name, mut text) in &mut texts {
         if let Some(&(i, _, _)) = rings.get(name.0) {
-            let s = crate::hud::ascii(&list[i].name);
+            // (As the drawer and the run's card write it, in `accented_font`.)
+            let s = list[i].name.clone();
             if text.0 != s {
                 text.0 = s;
             }
@@ -1942,11 +1962,11 @@ pub fn describe(tiles: &GlobeTiles, p: [f64; 3]) -> String {
     } else if tiles.cloud.contains(&tile) {
         "in the cloud"
     } else {
-        "no tile here"
+        "no brick here"
     };
     // (no degree sign: the HUD's font has none)
     format!(
-        "{} {:.4}  {} {:.4}    tile {}    {state}",
+        "{} {:.4}  {} {:.4}    brick {}    {state}",
         if lat >= 0.0 { "N" } else { "S" },
         lat.abs(),
         if lon >= 0.0 { "E" } else { "W" },
@@ -1997,7 +2017,7 @@ fn readout(
                 crate::challenge_list::list()
                     .iter()
                     .find(|e| &e.id == id)
-                    .map(|e| format!("{}, its start box    ", crate::hud::ascii(&e.name)))
+                    .map(|e| format!("{}, its start box    ", e.name))
             });
             line = format!(
                 "{line}\nchosen: {}{}    {what}",

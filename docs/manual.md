@@ -1702,7 +1702,8 @@ lot, or the scene you are driving) has a **Go** button: it puts the car in the c
 start box, facing the way out, stopped, and starts it as the start pressed in the box does,
 under the last name given (with none given yet, under no name, as a run started
 without the name prompt), so its course comes out and the run is armed a second later.
-A challenge on other ground shows where it is instead.
+A challenge on other ground shows where it is instead; one here whose only marks are its box and flag (a list
+entry with no course file yet) says "box only, no course yet".
 
 ### Time of day
 

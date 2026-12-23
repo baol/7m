@@ -51,9 +51,10 @@ fn modified(id: &str) -> Option<SystemTime> {
 }
 
 /// Whether a coast run is under way: its start pressed (the course coming out), armed or
-/// running. A finished one, or one not started, is not.
+/// running, or a Go from the drawer waiting to start one. A finished one, or one not
+/// started, is not.
 fn coast_under_way(runs: &Runs) -> bool {
-    runs.run.as_ref().is_some_and(|(k, r)| {
+    crate::course_run::go_pending(runs) || runs.run.as_ref().is_some_and(|(k, r)| {
         runs.courses.get(*k).is_some_and(|c| c.place == Place::Coast)
             && (r.arming.is_some() || matches!(r.phase, Phase::Armed | Phase::Running))
     })

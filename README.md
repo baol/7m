@@ -167,7 +167,7 @@ ground you are on, and the globe rings each one on the earth in gold
 
 ![The drawer's Records tab over the coast run's start: its list of challenges, Lampare - Cefalù (race, 24.1 km) with its Go button, the Scrub Loop and the Test Yard on the parking lot](docs/img/records-challenges.png)
 
-![The globe over the coast west of Cefalù: the gold ring of the Lampare - Cefalù run at its start box, with its name](docs/img/globe-challenges.png)
+![The globe 10 km over the coast at Castel di Tusa: the gold ring of the Lampare - Cefalù run at its start box, with its name, and the scene's bricks in the cloud](docs/img/globe-challenges.png)
 
 See [choosing a car](docs/manual.md#choosing-a-car). The hatchback 4x4, the city car, the
 cup hatchback, the saloon and the bus are in the packages from version 0.3.0.

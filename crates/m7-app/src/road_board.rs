@@ -155,7 +155,7 @@ fn challenges(ui: &mut egui::Ui, runs: &mut Runs, sim: &mut Sim, toasts: &mut Ve
                     }
                 }
                 (true, None) => {
-                    ui.label(egui::RichText::new("here, no run yet").color(DIM).small());
+                    ui.label(egui::RichText::new("box only, no course yet").color(DIM).small());
                 }
                 (false, _) => {
                     let at = crate::challenge_list::where_text(e);
