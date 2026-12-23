@@ -71,7 +71,7 @@ pub struct Feedback { pub force: Option<f32>, pub rumble: [f32; 2], pub range_de
 |---|---|
 | `assign(DeviceId, Player)` | which player a device drives. The policy in use gives every device to player 1; split screen adds policies |
 | `read(now, situation: &Situation)` | once a drawn frame: each sample becomes function values through the device's file; each player's devices are merged by the seat's rules (the bindings plan's) |
-| `controller(Player) -> &mut dyn Controller` | the game's side, section 2 |
+| `seat(Player) -> &mut Seat` | the game's side, section 2 |
 | `name(Function, Player) -> Name` | the control's printed name for the device in that player's hands |
 | `files()` | the library: the game's files, the player's own, saving one whole |
 
@@ -98,27 +98,34 @@ curve), `touch.rs`.
 
 ## 2. The game's abstract controller interface
 
-The only thing the game sees: one trait, two records down, three up.
+The only thing the game sees: a seat per player, a controller per car, two records
+down, three up. The two are apart because their owners are: a player has one set of
+devices, and may drive several cars, each with shaping state of its own.
 
 ```rust
+/// A player's devices, read once a drawn frame.
+impl Seat {
+    /// What was asked for, and the merged record of the positions.
+    pub fn frame(&self) -> &Actions;
+    /// What the car does to the hands.
+    pub fn feel(&mut self, feel: &CarFeel);
+}
+
+/// One car's controls, shaped once a physics step.
 pub trait Controller: Send {
-    /// Once a drawn frame: what was asked for, and the merged record of the positions.
-    fn frame(&self) -> &Actions;
-    /// Once a physics step: the positions of this car's controls.
+    /// The positions of this car's controls.
     fn step(&mut self, car: &CarSide, dt: f64) -> m7_physics::Controls;
     /// The car was put somewhere else: the shaping starts from rest.
     fn reset(&mut self);
-    /// Once a drawn frame: what the car does to the hands.
-    fn feel(&mut self, feel: &CarFeel);
 }
 ```
 
-A `Seat` (a player's devices) is one. A `Scripted` controller is the other: it is
-handed a `RawInput` per drawn frame (`set(raw)`) and shapes it the same way; autodrive,
-the self-tests, the tests that build a `RawInput` and `--replay`'s rows use it, the
-script itself staying the game's, since it reads the road. The simulation's list of
-cars (pull request 140) gets a controller per car; while there is one player every
-car takes player 1's, as today.
+Each car of the simulation's list (pull request 140) holds a `Controller`. `Scripted`
+is the one every car has today: it is handed a `RawInput` and the player's aids per
+drawn frame (`set(raw, aids)`) and shapes them. A driven car is handed its seat's
+`frame().raw`; autodrive, the self-tests, the tests that build a `RawInput` and
+`--replay`'s rows hand it theirs, the script itself staying the game's, since it reads
+the road. While there is one player every car is handed player 1's, as today.
 
 ### Down, owned by the controller module, read by the game
 
@@ -156,8 +163,10 @@ the car takes today. A separate shifter's lever joins it with the wheel plan's s
 
 `CarFeel`, once a drawn frame, what the feedback needs (`ffb::FfbInput` and the
 rumble's inputs of today): `steer_torque_nm`, `wheel_rate`, `steer`, `speed`,
-`rear_alpha`, `rear_kappa`, `hit`, and `resets`, the count of times the car was put
-somewhere else (the force fades in after one).
+`ground_speed` (over the ground in any direction: the slide's rumble reads it, where
+`speed` is forward), `rear_alpha`, `rear_kappa`, `hit`, and `resets`, the count of
+times the car was put somewhere else (the force fades in after one). `wheel_rate` is
+at the player's wheel, so the seat scales it by that wheel's lock setting.
 
 `Situation`, once a drawn frame, an argument of `read`: driving, the replay or the
 globe; the card that is up; paused; whether the window has the focus. It decides which
@@ -263,7 +272,7 @@ Agreed on 22 December 2026 with the session that wrote it (`tools/keyfeel/`, its
 | `input::gather_input`, what a function does (`input.rs:277-359`) | 83 | stays the game's, reading `Actions::pressed`; a player's camera and map functions act on that player's view (`views::ViewId`, the first for player 1) |
 | `input::autodrive` (`input.rs:478-830`) | 350 | stays the game's script; its `RawInput` goes to a `Scripted` controller |
 | `shaping.rs`: `RawInput`, `InputShaper` | 1,062 with tests | `RawInput` stays, the merged record; the shaper's paths become `shaping/keyboard.rs` (*rates*) and `stick.rs` on the shared pieces |
-| `InputShaper::traction_aid`, read in ten files outside the shaper (head-up display, timed runs, the dash, the control channel, the touch menu, three self-tests) | | `Actions::aid`; set through the function `input_aids` and `Controller` |
+| `InputShaper::traction_aid`, read in ten files outside the shaper (head-up display, timed runs, the dash, the control channel, the touch menu, three self-tests) | | `Actions::aid`; set through the function `input_aids`, and handed to each car's `Controller` with the positions |
 | `response.rs` | 406 with tests | `curve::power`; the curves' figures stay in `controls.json` until stage 2 puts them in each device's `settings` |
 | `sim_car::shape_input` and `SimCar::shaper` (`sim_car.rs:23, 194-230`) | | fills `CarSide` and calls the car's controller; a reset calls `Controller::reset` |
 | `Sim::tick`, `advance`: every car takes the one `raw` | | take the controllers; one player: every car takes player 1's |
@@ -282,7 +291,7 @@ Each stage ends with its own targeted checks; the full list runs once before rev
 
 | Stage | Delivers | The player sees | Size |
 |---|---|---|---|
-| 1 | The two interfaces with today's reading behind them: `Controller`, `Actions`, `CarSide`, `CarFeel`, `Situation`; `Seat` and `Scripted`; the sim takes controllers; the aid as the player's; `controls/shaping/` with today's figures; the tap model as the keyboard's second kind, read from the page's saved file in the player's folder (`keyfeel.json`) and chosen by a setting. The function table comes with it (the bindings plan's Task 1) | the keyboard's feel can be switched to *taps* and tuned with the page; everything else as it is, the wheel included | moved, about 1,900 lines (`shaping.rs`, `response.rs`, the trial). New, 2,800 to 3,900: the function table 580 (that plan's estimate); the interfaces, the two controllers, the car's side, the reset path, the aid's 12 readers and the raw record's readers 1,500 to 2,200 with tests, estimated from the places counted in the table above; the pieces' seams and the rules' tests 700 to 1,100 |
+| 1 | The two interfaces with today's reading behind them: `Controller`, `Actions`, `CarSide`, `CarFeel`, `Situation`; `Seat` and `Scripted`; the sim takes controllers; the aid as the player's; `controls/shaping/` with today's figures; the tap model as the keyboard's second kind, read from the page's saved file in the player's folder (`keyfeel.json`) and chosen by a setting. The function table comes with it (the bindings plan's Task 1) | the keyboard's feel can be switched to *taps* and tuned with the page; everything else as it is, the wheel included | moved, about 1,900 lines (`shaping.rs`, `response.rs`, the trial). New, 2,800 to 3,900: the function table 580 (that plan's estimate); the interfaces, the seat and the controller, the car's side, the reset path, the aid's 12 readers and the raw record's readers 1,500 to 2,200 with tests, estimated from the places counted in the table above; the pieces' seams and the rules' tests 700 to 1,100 |
 | 2 | Every binding and every setting in a file: the bindings plan's stage 1, each device written once as a system that offers samples; `keyfeel.json` becomes the keyboard file's `settings.feel` | a G29 works its buttons when plugged in; saved bindings and settings are files | 6,400 to 7,800 added, from that plan's count less its Task 1; its Tasks 6, 7 and the devices' tasks are rewritten for this interface before it starts |
 | 3 | The way up: a wheel's force through its own device, a gamepad's rumble, the steering wheel's diameter in each car's descriptor and the hands' pace from it, a wheel that follows the car's own turns | force on the wheel that is steered; rumble on a controller; a big wheel turns slower | not estimated; counted by its plan (`ffb/mod.rs` is 511 lines of code today) |
 | 4 | Names in the player's hands (the bindings plan's stage) | "L3 to start" | that plan's |
