@@ -13,6 +13,9 @@ mod camera;
 mod car_view;
 mod cars;
 mod challenge_file;
+mod challenge_list;
+#[cfg(not(target_arch = "wasm32"))]
+mod challenge_watch;
 #[cfg(test)]
 mod challenge_fix;
 mod data_file;
@@ -923,6 +926,13 @@ fn run(args: Vec<String>) {
     #[cfg(not(target_arch = "wasm32"))]
     if args.iter().any(|a| a == "--watch-scene") {
         scene_watch::install(&mut app);
+    }
+
+    // `--watch-challenges`: read the list of challenges and the coast run's file again when
+    // the user's copies change.
+    #[cfg(not(target_arch = "wasm32"))]
+    if args.iter().any(|a| a == "--watch-challenges") {
+        challenge_watch::install(&mut app);
     }
 
     // `--at WHERE`: this run's start in this scene (`Sim::set_start`); the restart key brings

@@ -104,7 +104,7 @@ flowchart TB
         direction LR
         control["control · control_web · qr<br/>MCP lines and the tuning page,<br/>handle() on Sim"]
         tele["telemetry · rewind<br/>drivelog · road_records<br/>(the coast road's records)"]
-        tools["selftest · replay · where<br/>snapshot · notes · bench<br/>results_demo · scene_watch<br/>(--watch-scene: the scene read again)<br/>world_bake · world_merge · world_bricks (bricks)"]
+        tools["selftest · replay · where<br/>snapshot · notes · bench<br/>results_demo · scene_watch<br/>(--watch-scene: the scene read again)<br/>challenge_watch (--watch-challenges:<br/>the list and the coast file read again)<br/>world_bake · world_merge · world_bricks (bricks)"]
         store["store · paths · cli<br/>data_file (data files read with<br/>file, line and field in their errors)"]
     end
 
@@ -113,7 +113,7 @@ flowchart TB
         simc["<b>Sim</b> (sim.rs): the world and its cars (SimCar)<br/>tick: shaping → contact → Car::step, 1 ms, per car<br/>advance: accumulator, catch-up ≤ 50 ms"]
         shaping["shaping<br/>steering rate, stick law,<br/>countersteer, pedal ramps"]
         contact["contact · cones<br/>crush per car piece,<br/>guard-rail deflection"]
-        places["layout · training · circuit<br/>test_yard · field (a place's ground<br/>as one height field)<br/>courses · road_course · laps · results<br/>(timed runs, best times, a visit's laps)<br/>challenge_file (a challenge read from<br/>assets/challenges, put on the scene's roads)"]
+        places["layout · training · circuit<br/>test_yard · field (a place's ground<br/>as one height field)<br/>courses · road_course · laps · results<br/>(timed runs, best times, a visit's laps)<br/>challenge_file (a challenge read from<br/>assets/challenges, put on the scene's roads)<br/>challenge_list (every challenge's start box<br/>and flag, drawn before it is accepted;<br/>read by the globe and the drawer)"]
         cars["cars: CarDef table<br/>tuning registry · scene"]
     end
 
@@ -310,7 +310,13 @@ Points that hold the design together:
   skipped by the scene key when their file is missing. With `--watch-scene`,
   `scene_watch.rs` notices a region bake written again by `m7-bake --region ... --watch`,
   reads it off the frame and hands it to `Sim::reload_scene`; the world is rebuilt round the
-  car. A place's own pieces the map lacks are code in the baker, one module per place
+  car. The list of challenges (`challenge_list`) is read by three parts: the scene's marks
+  (`course_view`), the globe's rings (`globe`, whose jump lands in a challenge's box,
+  `globe_jump`) and the drawer's Records tab (`road_board`, whose Go is `course_run::go`).
+  With `--watch-challenges`, `challenge_watch.rs` reads the user's copies of the list and
+  the coast run's file again when they change, moves `challenge_list`'s generation on (by
+  which `course_view::marks` and `road_course::for_scene` build again) and hands the same
+  scene to `Sim::reload_scene`, once no coast run is under way. A place's own pieces the map lacks are code in the baker, one module per place
   (`bake/cefalu.rs`: the cathedral terrace's stair, railing and palms, the Lungomare's
   trees); rules shared by every scene are modules of their own (`bake/dead_end.rs`: a
   street's dead end and the room to turn there, which decides its no-exit sign; `bake/room.rs`:

@@ -185,6 +185,11 @@ pub fn candidates(file: &str) -> Vec<PathBuf> {
     let mut out = Vec::new();
     if let Some(d) = std::env::var_os("M7_SCENES").filter(|v| !v.is_empty()) {
         out.push(PathBuf::from(d).join(file));
+        // (The tests read the scenes from `M7_SCENES` alone when it is set: an older copy
+        // elsewhere is never taken for the pack being tested.)
+        if cfg!(test) {
+            return out;
+        }
     }
     out.push(PathBuf::from("assets/scenes").join(file));
     if let Ok(exe) = std::env::current_exe() {
@@ -198,6 +203,15 @@ pub fn candidates(file: &str) -> Vec<PathBuf> {
     }
     out.push(crate::paths::dirs().data.join("scenes").join(file));
     out
+}
+
+/// Whether `file` is one of the scene pack's (`packaging/scenes.txt`).
+#[cfg(test)]
+fn in_pack(file: &str) -> bool {
+    include_str!("../../../packaging/scenes.txt")
+        .lines()
+        .filter(|l| !l.trim_start().starts_with('#'))
+        .any(|l| l.split_whitespace().nth(1) == Some(file))
 }
 
 /// The names of a road scene's places (`--at NAME`, `--help`), read from its baked file
@@ -267,6 +281,15 @@ pub fn read(id: SceneId) -> Result<Arc<RoadScene>, String> {
     #[allow(unreachable_code)]
     let cands = candidates(&file);
     let Some(path) = cands.iter().find(|p| p.is_file()) else {
+        // A file of the scene pack missing in a test fails it, naming where it was
+        // looked for: a test that skipped would pass having tested nothing.
+        #[cfg(test)]
+        if in_pack(&file) {
+            panic!(
+                "{file} not found in {}: the tests need the scene pack (`M7_SCENES`, scripts/fetch-scenes.sh)",
+                cands.iter().map(|p| p.display().to_string()).collect::<Vec<_>>().join(", ")
+            );
+        }
         return Err(format!(
             "{} scene not baked ({file} not found). Bake it from the map data with `cargo run --release -p m7-scene --bin m7-bake -- --scene {}` (see docs/real-roads.md)",
             id.key(),

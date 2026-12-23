@@ -15,6 +15,12 @@
 //!    ground. The globe then comes down to the car in one camera move and closes
 //!    (`globe_shot`).
 //!
+//! A jump to a challenge on the earth (its ring on the globe clicked) lands the car
+//! exactly in its start box instead, facing the run's way (the list's compass bearing,
+//! `challenge_list::Entry::start`, turned into the world frame's yaw), stopped. Nothing is
+//! accepted on arrival: the world scene has no runs (the coast run is on the tusa-cefalu
+//! scene of the pack), so the box is where a run will start once it has one there.
+//!
 //! The lane is found in the tiles in memory: each tile's surface knows the road pieces in
 //! its cell and 128 m round it (`m7_scene::world::MARGIN`).
 
@@ -42,6 +48,9 @@ pub const GIVE_UP: f64 = 90.0;
 #[derive(Resource, Default)]
 pub struct Jump {
     pending: Option<([f64; 2], f64)>,
+    /// The jump goes to a challenge's start box: the compass bearing [deg] the car faces
+    /// there, put down on the place itself, not on the nearest road.
+    heading: Option<f64>,
     /// Where the car of the last jump was put (latitude, longitude [deg]), until the
     /// jump's shot has come down to it (`globe::shot`).
     pub landed: Option<[f64; 2]>,
@@ -108,14 +117,18 @@ pub fn area_for(
 }
 
 /// Ask for a jump: [`start`], and the second half left for [`land`].
+/// `heading`: a challenge's start box at the place, the car to face this compass bearing
+/// [deg] exactly there (else the nearest road).
 pub fn ask(
     sim: &mut crate::sim::Sim,
     jump: &mut Jump,
     latlon: [f64; 2],
+    heading: Option<f64>,
     now: f64,
 ) -> Result<(), String> {
     let p = start(sim, latlon)?;
     jump.pending = Some((p, now));
+    jump.heading = heading;
     jump.landed = None;
     info!(
         "globe: jump to N {:.5} E {:.5}, the world frame's ({:.0}, {:.0})",
@@ -191,6 +204,30 @@ pub fn land(
         return;
     }
     jump.pending = None;
+    // A challenge's start box: the car exactly there, facing the run's way (the bearing
+    // turned through the world's own frame, as the scene's georeference turns it).
+    if let Some(deg) = jump.heading.take() {
+        let [lat, lon] = s2cell::latlon_of_xyz(w.frame.xyz(p[0], p[1]));
+        let to_local = |la: f64, lo: f64| w.frame.local_of(s2cell::xyz_of_latlon(la, lo));
+        let yaw = crate::challenge_file::bearing_yaw(&to_local, lat, lon, deg);
+        if let Err(e) = sim.set_start(0, &at_words(p, yaw)) {
+            let m = format!("{e}: the car is back at the area's start");
+            warn!("globe: {m}");
+            globe.said = Some(m);
+            globe.shot = None;
+            sim.cars[0].start_at = None;
+            sim.reset_to_start(0);
+            return;
+        }
+        info!(
+            "globe: landed in the challenge's start box at ({:.1}, {:.1}), facing {deg:.1} deg, {:.1} s after the jump",
+            p[0],
+            p[1],
+            now - since
+        );
+        jump.landed = Some([lat, lon]);
+        return;
+    }
     let at = match landing(&w, p) {
         Some((q, yaw, level, far)) => {
             // The start for this run (the restart key), then the car on the road's own

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Every challenge is listed in the drawer's Records tab, with its type, length and
+  description; **Go** puts the car in the start box of one on your ground and starts it.
+  On the globe each challenge on the earth has a gold ring at its start box, named close
+  in: click it and press Enter to land in the box, facing the way the run goes. The
+  course's gates and bands are drawn within 400 m and cast no shadow on `low`.
 - For developers: the car models can be written as GLB files, which Blender opens:
   `7m --export-models DIR` writes every parked vehicle and every driven car,
   `--export-vehicle KIND[,COLOUR] OUT.glb` and `--export-car NAME OUT.glb` one. Wheels,
@@ -21,6 +26,12 @@
   drawn from its car's in `cars/` (the van from the bus's), without the cabin and with the
   solid dark glass of every parked vehicle; another size than the parked kind's figures, or
   more triangles than its budget, is a printed warning.
+- The coast road's run shows only its start box and its chequered flag until you start
+  it: press the start in the box and the START board rises, then the gates, the bands
+  across the road and the route hints' cones build up from the box outward in the second
+  before the run is armed; they go again when the run is left. The box and the flag are
+  placed from a list of challenges, not from the scene, so a challenge can be added
+  without a new scene pack, and the parked cars keep clear of every start in the list.
 - In the cockpit the driver now looks back when reversing: with R engaged the view
   turns over the shoulder on the passenger's side, through the rear window, and turns
   forwards again with a forward gear (the chase camera's rule; an unhurried 1.6 s, as a

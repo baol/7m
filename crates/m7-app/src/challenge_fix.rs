@@ -1239,3 +1239,104 @@ fn write_coast_file() {
         r.version
     );
 }
+
+/// The coast start's flag where the game searched for it before the list placed it
+/// (`challenge_list`): beside the START board (`world::flag_choices`), else beside the box
+/// level with its far side, either hand, its cloth along the run's way or back; the first
+/// spot whose pole stands off every road and `BOARD_CLEAR` from every building and wall
+/// and whose cloth's sweep is `CLOTH_CLEAR` from them; failing that, the first whose pole
+/// is clear; failing that, the first of all. Written into the list once (`write_list`).
+pub fn flag_search(scene: &Scene, t: &SceneTerrain, r: &Resolved) -> ([f64; 2], f32) {
+    use crate::course_view::{near_built, CLOTH_CLEAR};
+    let (m, yaw) = box_middle(t, r);
+    let board_turn = yaw.cos().atan2(-yaw.sin()) as f32;
+    let mut spots: Vec<([f64; 2], f32)> = r.board.map_or(Vec::new(), |q| {
+        crate::world::flag_choices([m[0], m[1]], q, board_turn)
+    });
+    let (sn, cs) = yaw.sin_cos();
+    let (f, right) = ([cs, -sn], [sn, cs]);
+    let h = 0.5 * BOX_SIDE;
+    for side in [1.0, -1.0] {
+        let mut d = h + BOARD_OUT;
+        while d <= h + BOARD_OUT + BOARD_SEARCH {
+            let q = [
+                m[0] + f[0] * h + right[0] * side * d,
+                m[1] + f[1] * h + right[1] * side * d,
+            ];
+            spots.push((q, yaw as f32));
+            spots.push((q, yaw as f32 + std::f32::consts::PI));
+            d += 0.5;
+        }
+    }
+    let clear =
+        |q: [f64; 2]| t.owner_road(q[0], q[1]).is_none() && !near_built(scene, q, BOARD_CLEAR);
+    let swept = |(q, fly): &([f64; 2], f32)| {
+        crate::world::flag_sweep(*q, *fly)
+            .iter()
+            .all(|p| !near_built(scene, *p, CLOTH_CLEAR))
+    };
+    spots
+        .iter()
+        .find(|s| clear(s.0) && swept(s))
+        .or_else(|| spots.iter().find(|s| clear(s.0)))
+        .copied()
+        .unwrap_or(spots[0])
+}
+
+/// Rewrites `assets/challenges/list.json`: the coast run's entry from its file (its box as
+/// the file has it) and its flag where the game searched for it on the scene pack in
+/// `M7_SCENES` (`flag_search`); the lot's two from their courses in code, each flag where
+/// the lot puts it (`world::spawn_lot`).
+#[test]
+#[ignore = "rewrites assets/challenges/list.json: run on purpose"]
+fn write_list() {
+    let road = crate::scene::road(crate::scene::SceneId::TusaCefalu).expect("the coast scene");
+    let (scene, t) = (&road.scene, road.terrain.as_ref());
+    let r = from_file(scene, t).expect("the coast course");
+    let g = m7_scene::world::georef(scene);
+    let coast: Value =
+        serde_json::from_str(crate::challenge_file::built_in("coast").unwrap()).unwrap();
+    let bx = &coast["start"]["box"];
+    let (q, fly) = flag_search(scene, t, &r);
+    let mut entries = vec![json!({
+        "id": "coast",
+        "name": coast["name"],
+        "type": coast["type"],
+        "ground": scene.name,
+        "file": "coast.json",
+        "length_m": r.length().round(),
+        "description": coast["description"],
+        "start": { "at": bx["at"], "heading_deg": bx["heading_deg"] },
+        "flag": { "at": ll(&g, q), "heading_deg": bearing(&g, q, fly as f64) },
+    })];
+    let r6 = |x: f64| (x * 1e6).round() / 1e6;
+    for ((place, ch), course) in crate::challenges::Place::lot().zip(crate::courses::courses(0)) {
+        let sb = course.start_box;
+        let mid = [0.5 * (sb[0] + sb[1]), 0.5 * (sb[2] + sb[3])];
+        let (side, turn) = (ch.board)(sb);
+        let (p, fly) = crate::world::flag_choices(mid, [side, sb[3]], turn)[0];
+        let (kind, description) = match place {
+            crate::challenges::Place::Circuit => ("lap", "Laps of the loop of dirt and gravel beside the lot, with its climb and its trial."),
+            _ => ("test-drive", "Set tasks on the flat yard against the clock: slalom, gates, ring, eight, stops and parking."),
+        };
+        let mut entry = json!({
+            "id": place.key(),
+            "name": place.label(),
+            "type": kind,
+            "ground": "lot",
+            "file": format!("{}.json", place.key()),
+            "description": description,
+            "start": { "at": [r6(mid[0]), r6(mid[1])], "yaw_deg": r6(course.home.1.to_degrees()) },
+            "flag": { "at": [r6(p[0]), r6(p[1])], "yaw_deg": r6((fly as f64).to_degrees()) },
+        });
+        // The yard's tasks have no route: no length.
+        if course.ways[0].1 > 0.0 {
+            entry["length_m"] = json!(course.ways[0].1.round());
+        }
+        entries.push(entry);
+    }
+    let list = json!({ "challenges": entries });
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/challenges/list.json");
+    std::fs::write(path, crate::challenge_file::pretty(&list)).expect("written");
+    println!("{path}: coast flag at {q:?} turned {fly}");
+}
