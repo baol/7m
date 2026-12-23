@@ -1164,7 +1164,8 @@ ones do not list the roads' stations: there a name goes to the road nearest the 
 With `--at` the game
 waits for the ground there, then puts the car on the road at that place, or for `X,Z` on
 the nearest road within 1.5 km, as a jump from the globe does (`,free`: on the spot). If a brick in those 1.5 km cannot be had for 90 seconds, the car goes onto the
-nearest road among those read, or onto the ground at the place. A place with no ground
+nearest road among those read, or onto the ground at the place; a station, or a place on
+a route, whose road is not read by then is refused. A place with no ground
 (out at sea, beyond the bricks) is refused: at the start the game says so and stops, and
 later the car stays where it is and the screen says why. A folder or an address
 of another version of the bricks (`.../v9`) is refused at the start with the version this

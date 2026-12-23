@@ -484,8 +484,9 @@ pub fn set_autodrive_road(name: &str) {
 /// names, the nearest of that name, else of the one name that holds it ("Ruggero": Corso
 /// Ruggero). It is looked up once and kept by its number. A name the scene does not have
 /// (on scene bricks: near the car), or a part of more than one name, stops the run: a
-/// bench on another road than the one asked for would measure the wrong place.
-fn autodrive_street(roads: &dyn Roads, p: [f64; 2]) -> Option<Stretch> {
+/// bench on another road than the one asked for would measure the wrong place. (`read`:
+/// whether the ground round the car is read as far as a name is looked for.)
+fn autodrive_street(roads: &dyn Roads, p: [f64; 2], read: bool) -> Option<Stretch> {
     static KEPT: std::sync::Mutex<Option<u32>> = std::sync::Mutex::new(None);
     let on = |which| roads.street_at(p[0], p[1], f64::INFINITY, which);
     let Some(name) = AUTODRIVE_ROAD.get() else {
@@ -498,6 +499,9 @@ fn autodrive_street(roads: &dyn Roads, p: [f64; 2]) -> Option<Stretch> {
     }
     if kept.is_some() && roads.parts_near(p[0], p[1], AROUND).iter().all(|t| t.scene().roads.iter().all(|r| !r.name.contains(name.as_str()))) {
         // (driven on it before, and none of its ground is here)
+        return None;
+    }
+    if !read {
         return None;
     }
     let parts = roads.parts_near(p[0], p[1], f64::INFINITY);
@@ -543,7 +547,9 @@ fn autodrive_road(sim: &mut crate::sim::Sim) -> RawInput {
         direct_pedals: true,
         ..Default::default()
     };
-    let Some(on) = sim.roads().and_then(|r| autodrive_street(r, [cg.x, cg.z])) else {
+    let p = [cg.x, cg.z];
+    let read = sim.world.as_ref().is_none_or(|w| w.ready_within(p, crate::globe_jump::ROAD_REACH));
+    let Some(on) = sim.roads().and_then(|r| autodrive_street(r, p, read)) else {
         return r;
     };
     let ((t, ri), s) = (on.on_part(), on.s);

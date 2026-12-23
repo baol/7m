@@ -2025,6 +2025,16 @@ mod tests {
         assert_eq!(rows(&r1), rows(&r2), "baked in the other order: other objects");
         let shared = f.cell(qa[0], qa[1], FAR_LEVEL);
         let bricks = Bricks::open_uncached(&r1).unwrap();
+        // (one road through both: its outline in the folder is that of both scenes)
+        let route = |br: &Bricks| -> Vec<(f64, [f64; 2])> {
+            let d = br.directory();
+            assert_eq!(d.roads.len(), 1, "one route");
+            d.roads[0].samples.iter().map(|q| (q.s, q.p)).collect()
+        };
+        let mut both: Vec<(f64, [f64; 2])> = [&a, &b].into_iter().flat_map(|r| world::route_outline(&r.scene, |_| true).0).flat_map(|r| r.samples).map(|q| (q.s, q.p)).collect();
+        both.sort_by(|a, b| a.0.total_cmp(&b.0));
+        both.dedup();
+        assert_eq!(route(&bricks), both, "the route's outline out of the folder");
         let centre = |s: [f64; 4]| [0.5 * (s[0] + s[1]), 0.5 * (s[2] + s[3])];
         let (xa, xb) = ([a0.terrain.grid().x_max(), qa[1]], [b0.terrain.grid().x_max(), qb[1]]);
         let level_at = |br: &Bricks, q: [f64; 2]| {
@@ -2072,6 +2082,7 @@ mod tests {
         let (pa, pb) = (pano_at(&bricks, qa), pano_at(&bricks, qb));
         bake_road(&a2, &hm, &f, &r1, None).unwrap();
         let after = Bricks::open_uncached(&r1).unwrap();
+        assert_eq!(route(&after), both, "the route's outline after one scene is baked again");
         assert_eq!(level_at(&after, ca), (Some(155.0), Some(155.0)), "the first area's lake baked again");
         assert_eq!(level_at(&after, cb), (Some(200.0), Some(200.0)), "the second area's lake");
         assert!((pano_at(&after, qa) - pa - 5.0).abs() < 0.11, "the first area's panorama {} m, before {pa} m", pano_at(&after, qa));
@@ -2175,6 +2186,27 @@ mod tests {
         assert_eq!(names, ["New Town", "Other"], "the new bake's places and the old ones beyond its ground, by name");
         assert_eq!(h.attribution, ["old data", "new data"]);
         assert_eq!(h.sea_level, 0.0, "the higher sea");
+    }
+
+    /// A station is looked for on the routes that have it: beside the end of a shorter
+    /// route, it is the longer one's.
+    #[test]
+    fn a_station_is_on_the_route_that_has_it() {
+        use m7_scene::roads::Roads;
+        let (ta, qa, _) = two_places();
+        let (mut road, _, _) = made_up_area(ta, qa, 1024.0, false, (qa, [1.0, 0.0], 40_000.0));
+        let first = road.scene.roads[0].samples[0];
+        let line = |z: f64, n: usize| (0..n).map(|k| 2.0 * k as f64).map(|s| m7_scene::format::RoadSample { s, p: [qa[0] + s, qa[1] + z], ..first }).collect();
+        let short = m7_scene::Road { name: "short".into(), samples: line(300.0, 101), ..road.scene.roads[0].clone() };
+        road.scene.roads[0].samples = line(0.0, 201);
+        road.scene.roads.push(short);
+        road.terrain = Arc::new(SceneTerrain::new(&road.scene));
+        let road = Arc::new(road);
+        let ids: Vec<u32> = road.routes().iter().map(|r| r.0).collect();
+        let by = [qa[0] + 200.0, qa[1] + 300.0];
+        assert_eq!(road.route_point(None, 390.0, by), Some((ids[0], [qa[0] + 390.0, qa[1]])));
+        assert_eq!(road.route_point(None, 150.0, by).unwrap().0, ids[1], "on both: the nearer");
+        assert_eq!(road.route_point(None, 5000.0, by).unwrap().0, ids[1], "on none: the nearest end");
     }
 
     /// The routes' outline in the headers: written, read back and put together over the

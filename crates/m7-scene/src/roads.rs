@@ -138,7 +138,8 @@ pub trait Roads: Send + Sync {
     fn routes(&self) -> Vec<(u32, &[RoadSample])>;
 
     /// About where station `s` of a route lies (exactly at its cross-sections, straight
-    /// between them): the route `id`, or the one whose station `s` is nearest `by`.
+    /// between them): the route `id`, or of those that have such a station the one where it
+    /// is nearest `by` (none has: the nearest end).
     fn route_point(&self, id: Option<u32>, s: f64, by: [f64; 2]) -> Option<(u32, [f64; 2])> {
         let far = |p: [f64; 2]| (p[0] - by[0]).hypot(p[1] - by[1]);
         let routes = self.routes().into_iter().filter(|r| id.is_none_or(|i| i == r.0) && !r.1.is_empty());
@@ -147,9 +148,11 @@ pub trait Roads: Send + Sync {
                 let i = ss.partition_point(|q| q.s < s);
                 let (a, b) = (&ss[i.saturating_sub(1)], &ss[i.min(ss.len() - 1)]);
                 let t = if b.s > a.s { ((s - a.s) / (b.s - a.s)).clamp(0.0, 1.0) } else { 0.0 };
-                (id, [a.p[0] + t * (b.p[0] - a.p[0]), a.p[1] + t * (b.p[1] - a.p[1])])
+                let beyond = s < ss[0].s - 1.0 || s > ss[ss.len() - 1].s + 1.0;
+                (beyond, id, [a.p[0] + t * (b.p[0] - a.p[0]), a.p[1] + t * (b.p[1] - a.p[1])])
             })
-            .min_by(|a, b| far(a.1).total_cmp(&far(b.1)))
+            .min_by(|a, b| a.0.cmp(&b.0).then(far(a.2).total_cmp(&far(b.2))))
+            .map(|(_, id, p)| (id, p))
     }
 
     /// The route a place's station is counted along, and where that is: the route whose
