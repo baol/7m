@@ -1,8 +1,8 @@
 # Multiplayer: ghosts, then local split screen
 
-A plan, 21 December 2026, brought up to date on 23 December. Built: stage 1 (the ghost),
-stage 2 (the simulation's list of cars) and most of stage 4 (camera, HUD, minimap and the
-drawn car per view or per car).
+A plan, 21 December 2026, brought up to date on 23 December (main 6e4a144). On main: stage
+2 (the simulation's list of cars) and the first part of stage 4 (camera, HUD and minimap per
+view). Built on its branch, to merge after the challenge files' stage 3: stage 1 (the ghost).
 
 Several drivers in one world. First, the driver races the ghost of their own best run.
 Then two to four players share one screen, each with their own device, car, view, HUD
@@ -28,25 +28,25 @@ and sound, and their cars touch. Online play comes after this plan and is prepar
 - **Online, when it comes, is public competition**: a leaderboard that can be trusted.
   Nothing in this plan builds it; the section at the end says what it will need.
 
-## What the plan started from (main 549328b)
+## What exists (read from the code, main 6e4a144)
 
-Everything followed "the car". By part, with the counts that sized the work; the simulation,
-camera, HUD, minimap and car-drawing rows are since done (see "Stages"):
+By part, what is there for several players and what still follows "the car" (player 1's,
+`cars[0]`: named about 1 075 times in 54 files, tests included):
 
 | Part | Where | Today |
 |---|---|---|
-| Simulation | `sim.rs` `Sim` | one `car` plus 17 fields of that car (shaper, controls, pending shifts, contact state, force-feedback filters, resets, kept parts, fault, log, start) mixed with the world's (layout, terrain, scene, cones, ticks). `.car` is read about 300 times in 31 game files and 340 times in tests and tools. |
+| Simulation | `sim.rs` `Sim`, `sim_car.rs` `SimCar` | a list of cars, each with its own shaper, controls, contact state, resets and options, beside the shared world (layout, terrain, scene, cones, ticks). One car is in it. The world scene's hold waits for the ground round player 1's car. |
 | Contact | `contact.rs` `resolve` | a car's five pieces (body, four wheel corners) against static obstacles, with crush per face and guard-rail deflection. No car against car. |
-| Input | `input.rs` `gather_input` | keyboard, pad, touch and wheel merged into one `RawInput` for the one car; the pad is "the most recently used one not bound as a wheel"; wheel bindings are keyed by device name and combined over every connected device; the app's toggles live in the same system. |
+| Input | `input.rs` `gather_input` | keyboard, pad, touch and wheel merged into one `RawInput` for player 1's car (78 mentions of it), with the app's toggles in the same system. The controls plan's stage 1 is under way. |
 | Force feedback | `ffb/` `FfbRes` | one writer to the first supported wheel found over HID, not linked to that wheel's controller entry. |
-| Camera, view | `camera.rs` `CamState`, `MainCamera`, `SceneView` | one camera state, one 3D camera drawing into one image under one HUD camera; the main camera is looked up in about 25 places in 8 files. |
-| Shadows | `world.rs`, `quality.rs` | cascades for the one road-view camera. |
-| HUD, minimap | `hud.rs`, `instruments.rs`, `run_hud.rs`, `start_arrow.rs`, `minimap.rs` | one HUD tree, one minimap image and camera. |
-| Car drawing, effects, sound | `car_view.rs`, `effects.rs`, `audio.rs` | one car's entities, skids and smoke, three synthesised sound sources. |
-| Streaming, origin | `stream.rs` `Streamer`, `origin.rs` | chunks loaded round one point and its lead; the far field built from one centre; the render origin follows the one car. |
-| Rewind | `rewind.rs`, `telemetry.rs` `Rewind` | one buffer of one car's poses (about 620 bytes a frame at 60 Hz, five minutes). |
-| Timed runs | `course_run.rs` `Runs`, `name_prompt.rs`, `run_hud.rs`, `courses::Bests`, `road_records.rs` | one run, one "Who's driving?", one card queue; best times per place and car, and the coast road's records, with the driver's name. |
-| Drawer, notes, control channel | `drawer.rs`, `notes.rs`, `snapshot.rs`, `control.rs`, `m7-mcp` | edit and report "the car" (14 control requests, 12 MCP tools). |
+| Camera, view, shadows | `views.rs`, `camera.rs`, `world.rs` | any number of views, each with its player (`ViewId`), the car it follows, its camera state, its light and its image or part of the window. |
+| HUD, minimap | `hud.rs`, `instruments.rs`, `start_arrow.rs`, `minimap.rs` | per view: a HUD tree of its own, the minimap a view in a picture. The run cards, the touch layer and the notes take the first view. |
+| Car drawing | `car_view.rs` | on main, the entities of player 1's car. On the ghost's branch, any number of cars, each drawn from the poses it is given. |
+| Effects, sound | `effects.rs`, `audio.rs` | the skids, smoke and three synthesised sound sources of player 1's car. |
+| Streaming, origin | `stream.rs` `Streamer`, `origin.rs` | chunks loaded round one point and its lead; the far field built from one centre; the render origin follows player 1's car. |
+| Rewind | `rewind.rs`, `telemetry.rs` `Rewind` | one buffer of player 1's car's poses (about 620 bytes a frame at 60 Hz, five minutes). |
+| Timed runs | `course_run.rs` `Runs`, `challenge_file.rs`, `courses::Bests`, `road_records.rs` | one run, one "Who's driving?", one card queue. The coast road's course comes from its challenge file, with its version; best times per place and car, the coast road's records per class and course version. |
+| Drawer, notes, control channel | `drawer.rs`, `notes.rs`, `control.rs`, `m7-mcp` | edit and report player 1's car (43 and 66 mentions in the drawer and the control channel). |
 
 Cost of a car (`design.md`): a physics tick of the hatchback 4x4 costs 91-108 µs on the
 development machine (the lot and the loop's stations), about 1.7 ms of every 60 Hz frame. On the owner's
@@ -243,11 +243,18 @@ the run the clock shows.
 - **Shown** while the clock runs, from each lap's start: by default the car's own best; the
   drawer's Records tab chooses none, own best, or the place's best across the cars. It
   goes by driving time, and fades out where it comes within 6 m of the driver's car.
-- **Format**: versioned, with the car's kind, paint and tyre, and kept under the course's
-  version (the lot's: a fingerprint of its steps; the coast road's: its challenge
-  file's), so a ghost recorded on another machine is drawn the same (poses, not physics)
-  and a changed course starts without one. The challenges-as-data plan's local leaderboard
-  can point at a run's ghost.
+- **Whose, and of which course**: as best times are kept. The key is the challenge's id, the
+  course's version and the class (on the lot, the car). The version is the challenge
+  file's, `same_as` included, so a pack and bricks share a ghost and an edited course
+  starts without one. The lot has no challenge file yet: until it has, its version is a
+  fingerprint of the start box, the steps and the cones.
+- **One format with the leaderboard** (proposed to the challenge files' session, not yet
+  agreed): a ghost file is a leaderboard entry, with the fields `results.json` gives it, plus
+  one field, `recording` (format, paint, tyre, frames). The leaderboard owns the entry, the
+  ghost the recording. It is a file of its own in `ghosts/`, because a recording is about
+  60 KB a minute and the board is read whole. Poses, not physics, so a ghost from another
+  machine is drawn the same. The branch's header has the car, driver and total so far; the
+  other fields come before it merges.
 - **Not recorded**: the suspension links, and the city car's roof, which stands as the
   option did when the ghost was drawn.
 
@@ -259,15 +266,25 @@ the upper ends as likely.
 
 | # | Stage | Delivers | Rests on | Size |
 |---|---|---|---|---|
-| 1 (built) | Ghost of your best run | the ghost recorded, kept and drawn on the lot's challenges and the coast road; the drawer's choice; the drawn car decoupled from the simulation's car (`car_view` draws any car from poses) | — | 1 000-1 800 |
-| 2 (built) | The simulation holds a list of cars | `Sim`'s car part split from the world; every reader takes the car by index; one car behaves as today | — | 1 200-2 200 |
+| 1 (built on its branch) | Ghost of your best run | the ghost recorded, kept and drawn on the lot's challenges and the coast road; the drawer's choice; any car drawn from poses | the challenge files' stage 3 | 1 500 added, 330 removed |
+| 2 (on main) | The simulation holds a list of cars | `Sim`'s car part split from the world; every reader takes the car by index; one car behaves as today | — | done |
 | 3 | Input per player | reading per device, merge per player, the app's toggles in a system of their own, force feedback per wheel | 2; the controls plan's stage 1 with the eight points above | 400-800 |
-| 4 (open: sound, skids and rewind per car; the drawer, notes, control channel and MCP taking a player) | Views per player | camera state per view, an image and viewport per view, a HUD root and a minimap per view, sound, skids and rewind per car, the drawer, notes, control channel and MCP taking a player; one view is today's | 2 | 1 800-3 400 |
+| 4 (camera, HUD, minimap on main) | Views per player | still to do: sound, skids and rewind per car; the drawer, notes, control channel and MCP taking a player | 2 | 600-1 200 left |
 | 5 | Split screen on the lot | joining and leaving, the screen split for 2-4, car-to-car contact, physics on several cores natively, pacing at 30 where 60 is not held, the bench's split-screen run, the frame rate measured on the reference low end (30 with two players) | 3, 4 | 1 500-2 800 |
 | 6 | Split screen in the scenes | streaming round several cars, the shrunk reach on `low`, the origin between the cars (jitter measured) | 5 | 300-700 |
 | 7 | Timed runs together | a run per player, their prompts and cards in their own views, the race start and the gap boards | 5 | 900-1 600 |
 
-All seven: 7 100-13 300. Stages 2 to 4 change nothing a player sees; 1, 5, 6 and 7 each
+Left after the ghost (3 to 7): 3 700-7 100. The ghost's lines, by what they serve:
+
+| Part | Lines added |
+|---|---|
+| Only the ghost: recording, file, choosing, showing | about 790 |
+| Only the ghost: its tests | about 350 |
+| Only the ghost: docs (this note apart) | about 35 |
+| Shared with split screen: any car drawn from poses (`car_view`, the cabins) | about 340, with 330 removed |
+
+So split screen (stage 4 on) finds its second car already drawn; the rest of the ghost is
+the ghost's own, and an online player's car would be drawn as one. Stages 2 to 4 change nothing a player sees; 1, 5, 6 and 7 each
 bring something to drive. Every stage ends with its own targeted checks; the full list
 runs once per stage, since each stage is its own pull request.
 

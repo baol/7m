@@ -465,6 +465,10 @@ impl Ghosts {
             ..ghost
         });
         self.own.ghost = Some(ghost.clone());
+        // (The class can have become the record's on the way: the aid switched.)
+        if self.rival.key == self.own.key {
+            self.rival.ghost = Some(ghost.clone());
+        }
         let Some(path) = self
             .own
             .key
