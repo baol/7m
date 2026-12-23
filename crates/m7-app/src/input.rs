@@ -8,21 +8,23 @@ use crate::audio::EngineAudio;
 use crate::camera::CamState;
 use crate::car_view::{ViewSettings, FLEX_STEPS};
 use crate::controls::function::Kind;
-use crate::controls::settings::save_keys;
-use crate::controls::shaping::{KeySettings, RawInput};
+use crate::controls::figures::{FigureGroup, GROUPS};
+use crate::controls::settings::Settings;
+use crate::controls::shaping::RawInput;
 use crate::controls::{DeviceKind, Function, Seat, Source};
 use crate::keymap::Action;
 use crate::{SimRes, UiFlags};
 use bevy::app::AppExit;
 use bevy::prelude::*;
+use std::collections::BTreeMap;
 
 pub struct InputPlugin;
 
 impl Plugin for InputPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Seat>()
-            .init_resource::<KeysUnsaved>()
-            .add_systems(Last, save_keys_on_exit)
+            .init_resource::<FiguresUnsaved>()
+            .add_systems(Last, save_figures_on_exit)
             .add_systems(
                 Update,
                 (
@@ -30,7 +32,7 @@ impl Plugin for InputPlugin {
                     gather_input,
                     act,
                     crate::cars::options::save_on_change,
-                    save_keys_on_change,
+                    save_figures_on_change,
                 )
                     .chain()
                     .in_set(crate::Stage::Input),
@@ -38,53 +40,65 @@ impl Plugin for InputPlugin {
     }
 }
 
-/// When the keyboard's figures last changed with the change not yet saved [s of the game's
-/// clock].
+/// The kinds whose figures have changed with the change not yet saved, by their word
+/// (`FigureGroup::word`), and when each last did [s of the game's clock].
 #[derive(Resource, Default)]
-struct KeysUnsaved(Option<f64>);
+struct FiguresUnsaved(BTreeMap<&'static str, f64>);
 
-/// How long the keyboard's figures rest after a change before they are saved [s].
+/// How long a kind's figures rest after a change before they are saved [s].
 const SAVE_AFTER: f64 = 0.5;
 
-/// Saves the keyboard's figures with the player's files when they have changed, however that
-/// was (the drawer, the control channel), and rested. Tool runs save nothing.
-fn save_keys_on_change(
+/// Saves the figures of each kind of device, and the aids', with the player's files when they
+/// have changed, however that was (the drawer, the control channel), and rested: that kind's
+/// file alone. Tool runs save nothing.
+fn save_figures_on_change(
     sim: Res<SimRes>,
     choice: Option<Res<crate::cars::CarChoice>>,
     time: Res<Time>,
-    mut seen: Local<Option<KeySettings>>,
-    mut unsaved: ResMut<KeysUnsaved>,
+    mut seen: Local<Option<Settings>>,
+    mut unsaved: ResMut<FiguresUnsaved>,
 ) {
-    let keys = sim.0.cars[0].controller.hands().settings().keys;
+    let set = *sim.0.cars[0].controller.hands().settings();
     let now = time.elapsed_secs_f64();
-    if seen.replace(keys).is_some_and(|before| before != keys) {
-        unsaved.0 = Some(now);
+    if let Some(before) = seen.replace(set) {
+        for g in GROUPS.iter().filter(|g| g.differs(&before, &set)) {
+            unsaved.0.insert(g.word(), now);
+        }
     }
-    if unsaved.0.is_some_and(|t| now - t >= SAVE_AFTER) {
-        unsaved.0 = None;
-        save_keys_now(&sim, choice.as_deref());
+    for g in GROUPS {
+        if unsaved.0.get(g.word()).is_some_and(|t| now - t >= SAVE_AFTER) {
+            unsaved.0.remove(g.word());
+            save_figures_now(*g, &sim, choice.as_deref());
+        }
     }
 }
 
 /// A change not yet at rest is saved when the game is left, so quitting right after a change
 /// keeps it. (After the frame's other systems: the last of them may ask to leave.)
-fn save_keys_on_exit(
+fn save_figures_on_exit(
     sim: Res<SimRes>,
     choice: Option<Res<crate::cars::CarChoice>>,
     mut leaving: MessageReader<AppExit>,
-    mut unsaved: ResMut<KeysUnsaved>,
+    mut unsaved: ResMut<FiguresUnsaved>,
 ) {
-    if leaving.read().next().is_some() && unsaved.0.take().is_some() {
-        save_keys_now(&sim, choice.as_deref());
+    if leaving.read().next().is_some() {
+        let left = std::mem::take(&mut unsaved.0);
+        for g in GROUPS.iter().filter(|g| left.contains_key(g.word())) {
+            save_figures_now(*g, &sim, choice.as_deref());
+        }
     }
 }
 
-/// The driven car's keyboard figures written to the player's file, in a game run only.
-fn save_keys_now(sim: &SimRes, choice: Option<&crate::cars::CarChoice>) {
+/// The driven car's figures of a kind written to the player's file, in a game run only.
+fn save_figures_now(
+    g: &dyn FigureGroup,
+    sim: &SimRes,
+    choice: Option<&crate::cars::CarChoice>,
+) {
     if choice.is_some_and(|c| c.persist) {
-        let keys = sim.0.cars[0].controller.hands().settings().keys;
-        if let Err(e) = save_keys(&crate::paths::dirs().config, &keys) {
-            warn!("saving the keyboard's figures: {e}");
+        let set = sim.0.cars[0].controller.hands().settings();
+        if let Err(e) = g.save(&crate::paths::dirs().config, set) {
+            warn!("saving the figures of {}: {e}", g.title());
         }
     }
 }
@@ -1202,40 +1216,51 @@ mod tests {
         assert_eq!((raw.throttle, raw.brake), (0.6, 0.4));
     }
 
-    /// The keyboard's figures are saved once they have rested, in a game run only. (The tests'
-    /// user folder is a private one, `paths`.)
+    /// A kind's figures are saved once they have rested, in a game run only, and no other
+    /// kind's with them. (The tests' user folder is a private one, `paths`.)
     #[test]
-    fn changed_key_figures_are_saved_after_a_rest() {
+    fn changed_figures_are_saved_after_a_rest() {
+        use crate::controls::figures::{find, GROUPS};
         use bevy::prelude::Time;
-        let file = crate::paths::keyboard_file(&crate::paths::dirs().config);
-        for persist in [false, true] {
-            let mut w = world(crate::sim::Sim::new());
-            w.insert_resource(crate::cars::CarChoice { persist });
-            w.init_resource::<super::KeysUnsaved>();
-            let save = w.register_system(super::save_keys_on_change);
-            w.run_system(save).unwrap();
-            let mut mine = crate::controls::settings::Settings::fixture();
-            mine.keys.brake.full_press = 0.4;
-            w.resource_mut::<crate::SimRes>().0.set_settings(mine);
-            w.run_system(save).unwrap();
-            assert!(!file.exists(), "not yet at rest");
-            w.resource_mut::<Time>()
-                .advance_by(std::time::Duration::from_secs(1));
-            w.run_system(save).unwrap();
-            assert_eq!(file.exists(), persist);
-            // A change still fresh when the game is left is saved at once.
+        let config = &crate::paths::dirs().config;
+        for (name, first, then) in [
+            ("keyboard.brake.full_press", 0.4, 0.5),
+            ("controller.stick.full_stick_corner", 1.4, 1.5),
+        ] {
+            let (g, i) = find(name).unwrap();
+            let file = g.file(config);
+            for persist in [false, true] {
+                let mut w = world(crate::sim::Sim::new());
+                w.insert_resource(crate::cars::CarChoice { persist });
+                w.init_resource::<super::FiguresUnsaved>();
+                let save = w.register_system(super::save_figures_on_change);
+                w.run_system(save).unwrap();
+                let mut mine = crate::controls::settings::Settings::fixture();
+                g.set(&mut mine, &[(i, first)]).unwrap();
+                w.resource_mut::<crate::SimRes>().0.set_settings(mine);
+                w.run_system(save).unwrap();
+                assert!(!file.exists(), "{name}: not yet at rest");
+                w.resource_mut::<Time>()
+                    .advance_by(std::time::Duration::from_secs(1));
+                w.run_system(save).unwrap();
+                assert_eq!(file.exists(), persist, "{name}");
+                // A change still fresh when the game is left is saved at once.
+                let _ = std::fs::remove_file(&file);
+                g.set(&mut mine, &[(i, then)]).unwrap();
+                w.resource_mut::<crate::SimRes>().0.set_settings(mine);
+                w.run_system(save).unwrap();
+                let leave = w.register_system(super::save_figures_on_exit);
+                w.run_system(leave).unwrap();
+                assert!(!file.exists(), "{name}: nobody asked to leave");
+                w.write_message(bevy::app::AppExit::Success);
+                w.run_system(leave).unwrap();
+                assert_eq!(file.exists(), persist, "{name}");
+                for other in GROUPS.iter().filter(|o| o.word() != g.word()) {
+                    assert!(!other.file(config).exists(), "{name}: {}", other.word());
+                }
+            }
             let _ = std::fs::remove_file(&file);
-            mine.keys.brake.full_press = 0.5;
-            w.resource_mut::<crate::SimRes>().0.set_settings(mine);
-            w.run_system(save).unwrap();
-            let leave = w.register_system(super::save_keys_on_exit);
-            w.run_system(leave).unwrap();
-            assert!(!file.exists(), "nobody asked to leave");
-            w.write_message(bevy::app::AppExit::Success);
-            w.run_system(leave).unwrap();
-            assert_eq!(file.exists(), persist);
         }
-        let _ = std::fs::remove_file(&file);
     }
 
     /// The pause key toggles the pause, but not while the touch menu is open (the game
