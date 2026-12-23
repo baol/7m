@@ -247,10 +247,11 @@ the run the clock shows.
   course's version and the class (on the lot, the car). The version is the challenge
   file's, `same_as` included, so a pack and bricks share a ghost and an edited course
   starts without one. The lot has no challenge file yet: until it has, its version is a
-  fingerprint of the start box, the steps and the cones.
-- **One format with the leaderboard** (proposed to the challenge files' session, not yet
-  agreed): a ghost file is a leaderboard entry, with the fields `results.json` gives it, plus
-  one field, `recording` (format, paint, tyre, frames). The leaderboard owns the entry, the
+  fingerprint of the start box, the steps and the cones (`courses::Course::version`), which
+  the lot's files can name in `same_as` once a test shows their courses equal.
+- **One format with the leaderboard** (agreed with the challenge files' session, 23
+  December): a ghost file is one leaderboard entry, whole, with the fields `results.json`
+  gives it (fields it does not know are left alone, so an entry can grow), plus one field, `recording` (format, paint, tyre, frames). The leaderboard owns the entry, the
   ghost the recording. It is a file of its own in `ghosts/`, because a recording is about
   60 KB a minute and the board is read whole. Poses, not physics, so a ghost from another
   machine is drawn the same. The branch's header has the car, driver and total so far; the
