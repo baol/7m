@@ -563,6 +563,11 @@ steps per second, nearest-section lookups) only print their figures unless
 `M7_PERF_ASSERT=1` is set (the physics tests' step costs then time 20 s of driving
 instead of 2 s), and the chunk-streaming tests use modelled build times.
 
+The game's tests read the baked scenes from `M7_SCENES` alone when it is set, and a file
+of the scene pack (`packaging/scenes.txt`) missing there fails the test that asked for it,
+naming the folder: a test that skipped would pass having tested nothing. Unset, the
+scenes are looked for as the game looks for them.
+
 Building a car costs 0.2-0.35 s of CPU (its frame's modes and its own 3.2 s settle), as
 much as a few seconds of driving. The physics tests that run a car many times build it
 once and put it back as built before each run (`as_built` in
@@ -1054,6 +1059,28 @@ challenges; the run, the HUD, the cards, the lot's cones and start markers read 
 there. How to add one, and the rules (start
 box, cones, the triangle budget): `AGENTS.md`, "Adding a challenge". The design and its
 inventory: `docs/superpowers/specs/2026-12-18-challenge-table-design.md`.
+
+## The list of challenges
+
+`assets/challenges/list.json`, built into the game (`crates/m7-app/src/challenge_list.rs`),
+lists every challenge: its id (the key of its saved times and its file, `<id>.json`), its
+name, type, ground (`lot` or a baked scene's key), length and description, and the two
+marks that stand at its start before it is accepted: the start box (`start`: its middle
+and the run's way) and the flag (`flag`: its pole and the way its cloth flies). On the
+earth a point is a latitude and longitude and a way a compass bearing (`heading_deg`); on
+the lot a point is the lot's metres and a way a car's yaw (`yaw_deg`). Nothing of a
+challenge is baked into a scene: the coast run's box and flag are drawn from its entry,
+and the parked cars keep clear of every start in the list when a scene loads
+(`parking::clear_of_starts`). A copy in the user's folder, `challenges/list.json`, is read
+instead at the next launch; a list that does not read is named in the log with its line
+and field, and no challenge stands. The lot's two challenges still draw their starts from
+their courses in code; their entries are checked against them. The list was written once
+from the game as it stood (the coast run's flag where the game used to search for a clear
+spot beside its board):
+
+```sh
+M7_SCENES=$PWD/assets/scenes cargo test --release -p m7-app write_list -- --ignored --nocapture
+```
 
 ## The coast road's timed run
 

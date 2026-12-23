@@ -1,0 +1,266 @@
+//! The list of every challenge (`assets/challenges/list.json`, the design note
+//! `docs/superpowers/specs/2026-12-21-challenge-files-design.md`): what stands of a
+//! challenge before it is accepted. Each entry names its challenge, its type and its
+//! ground, and places the two marks that stand at its start at all times: the start box
+//! painted on the ground (`start`: its middle and the run's way) and the start flag
+//! (`flag`: its pole and the way its cloth flies). Nothing of a challenge is baked into a
+//! scene or read from one, so a challenge is added by adding its file and its entry, with
+//! no rebake.
+//!
+//! On the earth a point is a latitude and longitude [deg] and a heading a compass bearing
+//! (`heading_deg`); on the lot (`"ground": "lot"`) a point is the lot's metres (x, z) and a
+//! heading a car's yaw (`yaw_deg`), as in a challenge's own file (`challenge_file`).
+
+use crate::challenge_file::{bearing_yaw, Kind, ToLocal};
+use crate::data_file::{self, join, key, FileError, Seg};
+use serde_json::Value;
+use std::sync::OnceLock;
+
+/// A point and a heading as the list gives them (unconverted: the scene puts them in its
+/// metres, `Entry::marks`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Spot {
+    pub at: [f64; 2],
+    pub deg: f64,
+}
+
+/// One challenge of the list.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Entry {
+    /// The key of its results and its file (`<id>.json`); never renamed.
+    pub id: String,
+    pub name: String,
+    pub kind: Kind,
+    /// `lot`, or the key of the baked scene it lies in.
+    pub ground: String,
+    /// The route's length; none for a challenge of set tasks with no route (the yard).
+    pub length_m: Option<f64>,
+    pub description: String,
+    /// The start box's middle and the run's way.
+    pub start: Spot,
+    /// The flag's pole and the way its cloth flies.
+    pub flag: Spot,
+}
+
+/// An entry's two marks in a scene's metres: the box's middle and the run's way, the
+/// flag's pole and the way its cloth flies, each way a car's yaw [rad] (`[cos, -sin]`
+/// forward in x, z; the flag's cloth lies along it, `world::flag_sweep`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Marks {
+    pub box_at: [f64; 2],
+    pub box_yaw: f64,
+    pub flag_at: [f64; 2],
+    pub flag_yaw: f64,
+}
+
+impl Entry {
+    /// Whether its points are on the earth (else the lot's metres).
+    pub fn on_earth(&self) -> bool {
+        self.ground != "lot"
+    }
+
+    /// Its marks in a scene's metres: on the earth through the scene's georeference
+    /// (`to_local`; none: not drawn), on the lot as they are.
+    pub fn marks(&self, to_local: Option<ToLocal>) -> Option<Marks> {
+        let put = |s: &Spot| -> Option<([f64; 2], f64)> {
+            if !self.on_earth() {
+                return Some((s.at, s.deg.to_radians()));
+            }
+            let f = to_local?;
+            Some((f(s.at[0], s.at[1]), bearing_yaw(f, s.at[0], s.at[1], s.deg)))
+        };
+        let (box_at, box_yaw) = put(&self.start)?;
+        let (flag_at, flag_yaw) = put(&self.flag)?;
+        Some(Marks {
+            box_at,
+            box_yaw,
+            flag_at,
+            flag_yaw,
+        })
+    }
+}
+
+/// Reads the list. A field missing, of the wrong kind or out of range, or an id given
+/// twice, is refused with the file's name, the line and the field.
+pub fn read(file: &str, text: &str) -> Result<Vec<Entry>, FileError> {
+    let root = data_file::parse(file, text)?;
+    let r = data_file::Reader { file, text };
+    let top: &[Seg] = &[];
+    let all = r.arr(r.get(&root, top, "challenges")?, &[key("challenges")])?;
+    let mut out: Vec<Entry> = Vec::new();
+    for (i, v) in all.iter().enumerate() {
+        let p = join(&[key("challenges")], Seg::Idx(i));
+        out.push(entry(&r, v, &p, &out)?);
+    }
+    Ok(out)
+}
+
+/// One entry, `before` the ones read before it (an id given twice is refused at its
+/// second place).
+fn entry(
+    r: &data_file::Reader,
+    v: &Value,
+    p: &[Seg],
+    before: &[Entry],
+) -> Result<Entry, FileError> {
+    let id = r.str(v, p, "id")?.to_string();
+    if before.iter().any(|o| o.id == id) {
+        return Err(r.err(&join(p, key("id")), format!("\"{id}\" is listed twice")));
+    }
+    let ground = r.str(v, p, "ground")?.to_string();
+    if id.is_empty() || ground.is_empty() {
+        let k = if id.is_empty() { "id" } else { "ground" };
+        return Err(r.err(&join(p, key(k)), "should not be empty".into()));
+    }
+    let file = r.str(v, p, "file")?;
+    if file != format!("{id}.json") {
+        return Err(r.err(&join(p, key("file")), format!("should be \"{id}.json\"")));
+    }
+    let earth = ground != "lot";
+    let spot = |k: &str, head: &str| -> Result<Spot, FileError> {
+        let sp = join(p, key(k));
+        let s = r.get(v, p, k)?;
+        let ap = join(&sp, key("at"));
+        let a = r.arr(r.get(s, &sp, "at")?, &ap)?;
+        if a.len() != 2 {
+            return Err(r.err(
+                &ap,
+                format!("should be a point of 2 numbers, has {}", a.len()),
+            ));
+        }
+        let at = [
+            r.num(&a[0], &join(&ap, Seg::Idx(0)))?,
+            r.num(&a[1], &join(&ap, Seg::Idx(1)))?,
+        ];
+        if earth && (!(-90.0..=90.0).contains(&at[0]) || !(-180.0..=180.0).contains(&at[1])) {
+            return Err(r.err(&ap, format!("{at:?} is not a latitude and longitude")));
+        }
+        let deg = r.num(r.get(s, &sp, head)?, &join(&sp, key(head)))?;
+        Ok(Spot { at, deg })
+    };
+    let head = if earth { "heading_deg" } else { "yaw_deg" };
+    Ok(Entry {
+        kind: Kind::read(r, v, p)?,
+        name: r.str(v, p, "name")?.to_string(),
+        length_m: match r.opt(v, "length_m") {
+            Some(x) => Some(r.positive(x, &join(p, key("length_m")))?),
+            None => None,
+        },
+        description: r.str(v, p, "description")?.to_string(),
+        start: spot("start", head)?,
+        flag: spot("flag", head)?,
+        id,
+        ground,
+    })
+}
+
+/// The list the game draws from: the user's copy if there is one, else the game's own
+/// (`challenge_file::load`), read once. A list that does not read is reported once, naming
+/// the file, the line and the field, and no challenge stands anywhere.
+pub fn list() -> &'static [Entry] {
+    static LIST: OnceLock<Vec<Entry>> = OnceLock::new();
+    LIST.get_or_init(|| {
+        let Some((file, text)) = crate::challenge_file::load("list") else {
+            return Vec::new();
+        };
+        read(&file, &text).unwrap_or_else(|e| {
+            bevy::log::warn!("no challenges: {e}");
+            Vec::new()
+        })
+    })
+}
+
+/// The entries on a baked scene's ground (`scene.name`), with their marks in its metres.
+pub fn on_scene(scene: &m7_scene::Scene) -> Vec<(&'static Entry, Marks)> {
+    let g = m7_scene::world::georef(scene);
+    let f = |lat: f64, lon: f64| g.latlon_to_local(lat, lon);
+    list()
+        .iter()
+        .filter(|e| e.on_earth() && e.ground == scene.name)
+        .filter_map(|e| Some((e, e.marks(Some(&f))?)))
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const LIST: &str = include_str!("../../../assets/challenges/list.json");
+
+    #[test]
+    fn the_list_reads_and_keeps_the_saved_keys() {
+        let l = read("list.json", LIST).unwrap();
+        let ids: Vec<&str> = l.iter().map(|e| e.id.as_str()).collect();
+        // (The keys their saved times have: never renamed.)
+        for k in ["coast", "yard", "circuit"] {
+            assert!(ids.contains(&k), "{k} in {ids:?}");
+        }
+        for e in &l {
+            assert!(
+                crate::challenge_file::built_in(&e.id).is_some() || !e.on_earth(),
+                "{} has its file built in",
+                e.id
+            );
+        }
+    }
+
+    #[test]
+    fn a_broken_list_is_refused_at_its_field() {
+        let cases = [
+            (
+                "\"file\": \"coast.json\"",
+                "\"file\": \"other.json\"",
+                "challenges[0].file",
+            ),
+            (
+                "\"heading_deg\": 176.557704",
+                "\"heading_deg\": \"south\"",
+                "challenges[0].start.heading_deg",
+            ),
+            (
+                "\"id\": \"circuit\"",
+                "\"id\": \"coast\"",
+                "challenges[1].id",
+            ),
+        ];
+        for (from, to, field) in cases {
+            assert!(LIST.contains(from), "{from} in the list");
+            let e = read("list.json", &LIST.replacen(from, to, 1)).unwrap_err();
+            assert_eq!(e.field, field, "{e}");
+            assert!(e.line > 1, "{e}");
+        }
+    }
+
+    /// A lot entry's marks are its numbers as they are; an earth entry's go through the
+    /// georeference, and a bearing due east is a yaw of 0 on a frame with north up.
+    #[test]
+    fn marks_in_a_scenes_metres() {
+        let l = read("list.json", LIST).unwrap();
+        let yard = l.iter().find(|e| e.id == "yard").unwrap();
+        let m = yard.marks(None).unwrap();
+        assert_eq!(
+            (m.box_at, m.box_yaw),
+            (yard.start.at, yard.start.deg.to_radians())
+        );
+        let coast = l.iter().find(|e| e.id == "coast").unwrap();
+        assert!(
+            coast.marks(None).is_none(),
+            "an earth entry needs a georeference"
+        );
+        // (x east, z south: a plain local frame about the box)
+        let o = coast.start.at;
+        let f = |lat: f64, lon: f64| {
+            [
+                (lon - o[1]) * 111_320.0 * o[0].to_radians().cos(),
+                -(lat - o[0]) * 110_574.0,
+            ]
+        };
+        let east = Entry {
+            start: Spot { at: o, deg: 90.0 },
+            ..coast.clone()
+        };
+        let m = east.marks(Some(&f)).unwrap();
+        assert!(m.box_at[0].abs() < 1e-9 && m.box_at[1].abs() < 1e-9);
+        assert!(m.box_yaw.abs() < 1e-3, "{}", m.box_yaw);
+    }
+}

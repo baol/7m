@@ -52,7 +52,9 @@ pub const BOX_SIDE: f64 = 6.0;
 /// far side, on the right-hand side for the run's way, else on the left [m] (a choice),
 /// moved out by up to `BOARD_SEARCH` until it is off every road and `BOARD_CLEAR` from
 /// every building and wall (`board_spot`).
+#[cfg(test)]
 pub const BOARD_OUT: f64 = 1.0;
+#[cfg(test)]
 pub const BOARD_SEARCH: f64 = 6.0;
 /// ... its foot's distance from a building's or a wall's line [m] (a choice: half the
 /// board's 2.5 m width and a little).
@@ -510,6 +512,7 @@ pub fn box_middle(_t: &SceneTerrain, r: &Resolved) -> ([f64; 2], f64) {
 
 /// Whether `q` lies within `clear` of the line through `pts` (`closed`: a footprint, `q`
 /// inside it too).
+#[cfg(test)]
 pub fn near_line(pts: &[[f64; 2]], closed: bool, q: [f64; 2], clear: f64) -> bool {
     let n = pts.len();
     // (Far off: not near. A footprint or a wall is a few hundred metres at most.)

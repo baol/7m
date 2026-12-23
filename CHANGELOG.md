@@ -17,6 +17,12 @@
   needles and lever come from the file and move as before; suspension links and the city
   car's cloth roof are still built in code. Their names, wheel places and materials are
   checked, and not their size; many more triangles than before are said and let through.
+- The coast road's run shows only its start box and its chequered flag until you start
+  it: press the start in the box and the START board rises, then the gates, the bands
+  across the road and the route hints' cones build up from the box outward in the second
+  before the run is armed; they go again when the run is left. The box and the flag are
+  placed from a list of challenges, not from the scene, so a challenge can be added
+  without a new scene pack, and the parked cars keep clear of every start in the list.
 - In the cockpit the driver now looks back when reversing: with R engaged the view
   turns over the shoulder on the passenger's side, through the rear window, and turns
   forwards again with a forward gear (the chase camera's rule; an unhurried 1.6 s, as a

@@ -37,6 +37,24 @@ pub enum Kind {
     TestDrive,
 }
 
+impl Kind {
+    /// The `type` field of `v` (a challenge's file or the list's entry at `path`).
+    pub fn read(r: &data_file::Reader, v: &Value, path: &[Seg]) -> Result<Kind, FileError> {
+        Ok(match r.str(v, path, "type")? {
+            "lap" => Kind::Lap,
+            "race" => Kind::Race,
+            "drift" => Kind::Drift,
+            "test-drive" => Kind::TestDrive,
+            other => {
+                return Err(r.err(
+                    &join(path, key("type")),
+                    format!("\"{other}\" is not a type (lap, race, drift, test-drive)"),
+                ))
+            }
+        })
+    }
+}
+
 /// Where a file's points are.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Frame {
@@ -144,6 +162,20 @@ pub struct Challenge {
 /// The georeference a file on the earth is read with: latitude, longitude [deg] to (x, z).
 pub type ToLocal<'a> = &'a dyn Fn(f64, f64) -> [f64; 2];
 
+/// A compass bearing `deg` at (lat, lon) as a car's yaw in the scene's metres [rad]
+/// (`[cos, -sin]` forward in x, z). Forward is found through the georeference itself, a
+/// metre or so ahead: the scene's own turn of north is taken with it.
+pub fn bearing_yaw(f: ToLocal, lat: f64, lon: f64, deg: f64) -> f64 {
+    let b = deg.to_radians();
+    let step = 1e-5;
+    let p0 = f(lat, lon);
+    let p1 = f(
+        lat + step * b.cos(),
+        lon + step * b.sin() / lat.to_radians().cos(),
+    );
+    (-(p1[1] - p0[1])).atan2(p1[0] - p0[0])
+}
+
 /// Reads a challenge's file. `to_local` puts a file on the earth into the scene's metres
 /// (`None`: no scene with a georeference, which refuses a file on the earth).
 pub fn read(file: &str, text: &str, to_local: Option<ToLocal>) -> Result<Challenge, FileError> {
@@ -244,18 +276,9 @@ impl Reader<'_> {
         let deg = self.num(v, path)?;
         match (self.frame, self.to_local) {
             (Frame::Earth, Some(f)) => {
-                // (Forward is found through the georeference itself, a metre or so ahead:
-                // the scene's own turn of north is taken with it.)
                 let a = self.arr(at, &[])?;
                 let (lat, lon) = (a[0].as_f64().unwrap_or(0.0), a[1].as_f64().unwrap_or(0.0));
-                let b = deg.to_radians();
-                let step = 1e-5;
-                let p0 = f(lat, lon);
-                let p1 = f(
-                    lat + step * b.cos(),
-                    lon + step * b.sin() / lat.to_radians().cos(),
-                );
-                Ok((-(p1[1] - p0[1])).atan2(p1[0] - p0[0]))
+                Ok(bearing_yaw(f, lat, lon, deg))
             }
             _ => Ok(deg.to_radians()),
         }
@@ -390,18 +413,7 @@ impl Reader<'_> {
 
     fn challenge(&self, root: &Value) -> Result<Challenge, FileError> {
         let top: &[Seg] = &[];
-        let kind = match self.str(root, top, "type")? {
-            "lap" => Kind::Lap,
-            "race" => Kind::Race,
-            "drift" => Kind::Drift,
-            "test-drive" => Kind::TestDrive,
-            other => {
-                return Err(self.err(
-                    &[key("type")],
-                    format!("\"{other}\" is not a type (lap, race, drift, test-drive)"),
-                ))
-            }
-        };
+        let kind = Kind::read(&self.d, root, top)?;
         let rules = self.get(root, top, "rules")?;
         let rp = [key("rules")];
         let start_by_line = match self.str(rules, &rp, "start")? {
@@ -604,6 +616,7 @@ pub fn user_file(id: &str) -> std::path::PathBuf {
 pub fn built_in(id: &str) -> Option<&'static str> {
     match id {
         "coast" => Some(include_str!("../../../assets/challenges/coast.json")),
+        "list" => Some(include_str!("../../../assets/challenges/list.json")),
         _ => None,
     }
 }
@@ -621,11 +634,14 @@ pub fn load(id: &str) -> Option<(String, String)> {
 /// The fields in the order a file is written in.
 #[cfg(test)]
 const ORDER: &[&str] = &[
+    "challenges",
     "id",
     "type",
     "frame",
     "name",
     "description",
+    "ground",
+    "file",
     "rules",
     "words",
     "bounds",
@@ -648,6 +664,7 @@ const ORDER: &[&str] = &[
     "line",
     "posts",
     "board",
+    "flag",
     "osm_ways",
     "streets",
     "osm_way",

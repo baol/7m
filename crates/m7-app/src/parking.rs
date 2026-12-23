@@ -1252,7 +1252,7 @@ pub fn for_road(road: &RoadScene) -> Arc<Vec<Parked>> {
     }
     let t0 = bevy::platform::time::Instant::now();
     load_rows(road);
-    let v = Arc::new(place(&road.scene, &road.terrain, &rows(&road.scene)));
+    let v = Arc::new(clear_of_starts(road, place(&road.scene, &road.terrain, &rows(&road.scene))));
     let counts: Vec<String> = summary(&road.scene, &road.terrain, &v)
         .iter()
         .map(|(p, a, n)| format!("{p} {a:?} {n}"))
@@ -1270,6 +1270,44 @@ pub fn for_road(road: &RoadScene) -> Arc<Vec<Parked>> {
     }
     c.push((Arc::downgrade(&road.terrain), v.clone()));
     v
+}
+
+/// How far a parked vehicle keeps from a challenge's start box [m]: its footprint grown
+/// by a car door's swing (a choice) stays off the box.
+pub const START_CLEAR: f64 = 0.5;
+
+/// `list` without the vehicles standing on a challenge's start: in its start box (the
+/// footprint grown by `START_CLEAR`), or within `road_course::BOARD_CLEAR` of its flag's
+/// pole or of the coast run's START board. The starts come from the list of challenges
+/// (`challenge_list`) when the scene is loaded, so a challenge added later finds its start
+/// clear with no rebake.
+pub fn clear_of_starts(road: &RoadScene, list: Vec<Parked>) -> Vec<Parked> {
+    use crate::road_course::{BOARD_CLEAR, BOX_SIDE};
+    let mut boxes = Vec::new();
+    let mut posts = Vec::new();
+    for (_, m) in crate::challenge_list::on_scene(&road.scene) {
+        let (sn, cs) = m.box_yaw.sin_cos();
+        let (f, n) = ([cs, -sn], [sn, cs]);
+        let h = 0.5 * BOX_SIDE;
+        let p = |u: f64, v: f64| [m.box_at[0] + u * f[0] + v * n[0], m.box_at[1] + u * f[1] + v * n[1]];
+        boxes.push([p(h, -h), p(h, h), p(-h, h), p(-h, -h)]);
+        posts.push(m.flag_at);
+    }
+    if let Some(q) = crate::road_course::for_scene(road).and_then(|r| r.board) {
+        posts.push(q);
+    }
+    let n = list.len();
+    let kept: Vec<Parked> = list
+        .into_iter()
+        .filter(|v| {
+            !boxes.iter().any(|b| rects_overlap(&v.corners(START_CLEAR), b))
+                && !posts.iter().any(|&q| in_rect(&v.corners(BOARD_CLEAR), q))
+        })
+        .collect();
+    if kept.len() < n {
+        info!("parked vehicles in {}: {} left off the challenges' starts", road.scene.name, n - kept.len());
+    }
+    kept
 }
 
 /// The vehicles' meshes in their local frames, per kind and colour (built once).
@@ -1594,7 +1632,8 @@ mod tests {
         }
     }
 
-    /// No parked vehicle stands in the coast road's start box or at its START board: its
+    /// No parked vehicle stands in the coast road's start box, at its flag or at its START
+    /// board (`clear_of_starts`): its
     /// footprint, grown by 0.5 m (a car door's swing, a choice), off the 6 m box (turned
     /// with the road) and `BOARD_CLEAR` (1.5 m) or more from the board.
     #[test]
@@ -1605,7 +1644,7 @@ mod tests {
         };
         let (sc, t) = (&road.scene, road.terrain.as_ref());
         let r = crate::road_course::from_file(sc, t).expect("the coast course");
-        let b = crate::course_view::start_box(sc, t, &r);
+        let b = crate::course_view::start_box(sc, t, Some(&r)).expect("the coast run's entry in the list");
         let half = 0.5 * crate::road_course::BOX_SIDE;
         let (f, rr) = ([b.yaw.cos(), -b.yaw.sin()], [b.yaw.sin(), b.yaw.cos()]);
         let p = |u: f64, v: f64| {
@@ -1631,13 +1670,14 @@ mod tests {
                 v.kind,
                 v.c
             );
-            let q = [board.0[0], board.0[2]];
-            assert!(
-                !in_rect(&v.corners(crate::road_course::BOARD_CLEAR), q),
-                "{:?} at {:?} at the START board {q:?}",
-                v.kind,
-                v.c
-            );
+            for (q, what) in [([board.0[0], board.0[2]], "START board"), ([b.flag.0[0], b.flag.0[2]], "flag")] {
+                assert!(
+                    !in_rect(&v.corners(crate::road_course::BOARD_CLEAR), q),
+                    "{:?} at {:?} at the {what} {q:?}",
+                    v.kind,
+                    v.c
+                );
+            }
             near += ((v.c[0] - b.mid[0]).hypot(v.c[1] - b.mid[2]) < 100.0) as usize;
         }
         println!(

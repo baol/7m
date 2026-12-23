@@ -498,7 +498,10 @@ fn sync_world(
         None if !sim.0.in_lot() => FogBase::Exponential(ROAD_FOG_DENSITY),
         Some(road) => {
             crate::road_view::spawn_road(&mut commands, road, &mut meshes, &mut materials);
-            // The coast road's start box: its board, flag and dot (`course_view`).
+            // The coast road's start: its flag and dot, and its board, which comes with
+            // the course when the run is accepted (`course_view`).
+            // The rest of its course, shown once its run is accepted (`course_view`).
+            crate::course_view::spawn_marks(&mut commands, &mut meshes, &mut materials, road);
             if let Some(b) = crate::course_view::marks(road).start_box {
                 spawn_start_mark(
                     &mut commands,
@@ -508,6 +511,17 @@ fn sync_world(
                     b.mid,
                     b.board,
                     Some(b.flag),
+                    crate::quality::current().coarse_terrain(),
+                );
+            }
+            // The flags of the list's other challenges on this scene (`challenge_list`):
+            // standing at all times, beside their painted boxes.
+            for b in crate::course_view::marks(road).others.iter() {
+                spawn_flag(
+                    &mut commands,
+                    &mut meshes,
+                    &mut materials,
+                    b.flag,
                     crate::quality::current().coarse_terrain(),
                 );
             }
@@ -688,6 +702,9 @@ enum Part {
 #[derive(Component)]
 struct StartMark {
     place: crate::courses::Place,
+    /// A challenge of the list with no run in the game yet (`challenge_list`): its flag
+    /// stands at all times, whatever `place`'s run does.
+    always: bool,
     part: Part,
     /// Where it stands, world x, y, z (drawn in render space, `origin::to_render`: on a
     /// road scene the origin follows the car).
@@ -1799,6 +1816,7 @@ pub(crate) fn flag_choices(mid: [f64; 2], board: [f64; 2], turn: f32) -> Vec<([f
 /// `fly`: the pole's foot and points every 0.4 m along the cloth's line out to its free
 /// end (x, z). The cloth's swing either way (`WAVE_AMP`, 0.22 m at most) is left to the
 /// clearance the caller asks for.
+#[cfg(test)]
 pub(crate) fn flag_sweep(pole: [f64; 2], fly: f32) -> Vec<[f64; 2]> {
     let d = Quat::from_rotation_y(fly) * Vec3::X;
     let n = (CLOTH_LEN / 0.4).ceil() as usize;
@@ -1854,6 +1872,7 @@ pub(crate) fn spawn_start_mark(
             WorldEntity,
             StartMark {
                 place,
+                always: false,
                 part: Part::Flag {
                     cloth,
                     coarse,
@@ -1878,6 +1897,7 @@ pub(crate) fn spawn_start_mark(
             WorldEntity,
             StartMark {
                 place,
+                always: false,
                 part: Part::Board,
                 at,
             },
@@ -1892,6 +1912,43 @@ pub(crate) fn spawn_start_mark(
             Visibility::Hidden,
         ));
     }
+}
+
+/// A flag that stands at all times (`StartMark::always`): a challenge of the list with no
+/// run in the game yet. Its pole's foot and turn as `spawn_start_mark`'s.
+fn spawn_flag(
+    commands: &mut Commands,
+    meshes: &mut Assets<Mesh>,
+    materials: &mut Assets<StandardMaterial>,
+    (pole, fly): ([f64; 3], f32),
+    coarse: bool,
+) {
+    let (mesh, cloth) = flag_mesh(coarse);
+    commands.spawn((
+        WorldEntity,
+        StartMark {
+            // (Not read for a flag that always stands.)
+            place: crate::courses::Place::Coast,
+            always: true,
+            part: Part::Flag {
+                cloth,
+                coarse,
+                wave: 0.0,
+            },
+            at: pole,
+        },
+        Mesh3d(meshes.add(mesh)),
+        MeshMaterial3d(materials.add(StandardMaterial {
+            base_color: Color::WHITE,
+            perceptual_roughness: 0.9,
+            double_sided: true,
+            cull_mode: None,
+            ..default()
+        })),
+        Transform::from_translation(crate::origin::to_render(pole[0], pole[1], pole[2]))
+            .with_rotation(Quat::from_rotation_y(fly)),
+        Visibility::Hidden,
+    ));
 }
 
 /// The places outside the walls (x0, x1, z0, z1): the training area, the circuit, the
@@ -2059,7 +2116,8 @@ fn update_cones(
 /// The start markers follow the runs (`course_run::start_marker`): shown while no run
 /// is under way in their place, growing out of their feet; with the car stopped in the
 /// box the flag flaps livelier; after the start they go as the cones come out. The flag's
-/// cloth waves while it shows.
+/// cloth waves while it shows. The coast road's START board is the course's: it shows
+/// only while its run is accepted (`course_run::accepted`), the first of its marks.
 fn update_start_marks(
     time: Res<Time>,
     runs: Res<crate::course_run::Runs>,
@@ -2072,16 +2130,17 @@ fn update_start_marks(
         &Mesh3d,
     )>,
     cams: Query<&GlobalTransform, With<MainCamera>>,
-    // Per place (`challenges::Place::ALL`'s order): how much shows and how lively the
-    // flag is, both eased (0..1).
-    mut eased: Local<Vec<[f32; 2]>>,
+    // Per place (`challenges::Place::ALL`'s order): how much shows, how lively the flag
+    // is and how far its run is accepted, all eased (0..1).
+    mut eased: Local<Vec<[f32; 3]>>,
 ) {
     use crate::challenges::Place;
     let dt = time.delta_secs();
-    eased.resize(Place::ALL.len(), [0.0; 2]);
+    eased.resize(Place::ALL.len(), [0.0; 3]);
     for (k, place) in Place::ALL.into_iter().enumerate() {
         let (level, ready) = crate::course_run::start_marker(&runs, place);
-        let want = [level as f32, if ready { 1.0 } else { 0.0 }];
+        let accepted = crate::course_run::accepted(&runs, place) as f32;
+        let want = [level as f32, if ready { 1.0 } else { 0.0 }, accepted];
         for (e, w) in eased[k].iter_mut().zip(want) {
             // (0.4 s from one end to the other: a drawing choice.)
             *e += (w - *e).clamp(-dt / 0.4, dt / 0.4);
@@ -2089,8 +2148,13 @@ fn update_start_marks(
     }
     for (mut mark, mut t, mut vis, seen, mesh) in &mut q {
         // (`ALL` is in the enum's order: a place's index there is its own.)
-        let Some(&[level, ready]) = eased.get(mark.place as usize) else {
+        let Some(&[level, ready, accepted]) = eased.get(mark.place as usize) else {
             continue;
+        };
+        let (level, ready) = match mark.part {
+            _ if mark.always => (1.0, 0.0),
+            Part::Board if mark.place == Place::Coast => (accepted, ready),
+            _ => (level, ready),
         };
         let v = if level > 0.003 {
             Visibility::Inherited

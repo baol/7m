@@ -526,10 +526,11 @@ fn the_start_box_is_on_the_forecourt_before_the_line() {
     );
     // A point 3.2 m from the middle along the box is out.
     assert!(!course.in_start_box([m[0] + 3.2 * cs, m[1] - 3.2 * sn]));
-    // The drawn box is the course's, and its START board found a spot off every road,
-    // clear of the houses.
-    let drawn = crate::course_view::start_box(&r.scene, t, &c);
-    assert!((drawn.mid[0] - m[0]).hypot(drawn.mid[2] - m[1]) < 1e-9);
+    // The drawn box, the list's (`challenge_list`), is the course's, and its START board
+    // stands off every road, clear of the houses.
+    let drawn = crate::course_view::start_box(&r.scene, t, Some(&c)).expect("the list's coast entry");
+    assert!((drawn.mid[0] - m[0]).hypot(drawn.mid[2] - m[1]) < 1e-6);
+    assert!((drawn.yaw - c.box_at.1).abs() < 1e-6, "the box turned as the file's");
     let (q, _) = drawn.board.expect("a clear spot for the START board");
     assert_eq!(t.owner_road(q[0], q[2]), None, "the board off every road");
     // Its flag: the pole on the ground under it, off every road, clear of the houses and
@@ -1893,8 +1894,8 @@ fn route_hints_close_the_side_roads() {
     );
 }
 
-/// The hint cones are out only while a run's clock is going: put out at the start line,
-/// taken in at the finish, and taken in when a run ends on the way.
+/// The hint cones are out from the run's acceptance until its finish: out once the run is
+/// armed, before the line, taken in at the finish, and taken in when a run ends on the way.
 #[test]
 fn hint_cones_only_while_the_clock_goes() {
     let Some(r) = road() else { return };

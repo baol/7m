@@ -109,7 +109,12 @@ impl Plugin for CourseRunPlugin {
             .add_systems(Update, note_keys.in_set(crate::Stage::Hud))
             .add_systems(
                 Update,
-                crate::course_view::show_hint_cones.in_set(crate::Stage::View),
+                (
+                    crate::course_view::show_hint_cones,
+                    crate::course_view::update_marks,
+                    crate::course_view::update_paper,
+                )
+                    .in_set(crate::Stage::View),
             );
     }
 }
@@ -537,6 +542,48 @@ pub fn start_marker(runs: &Runs, place: Place) -> (f64, bool) {
     }
 }
 
+/// How far a place's challenge is accepted (0..1): 0 before the start is pressed in its
+/// box; from then rising over `CONE_FADE_S`, while the run is being armed (the coast
+/// road's course builds up, `course_view::update_marks`); 1 while it is armed, under way
+/// and finished; 0 again once the run is left.
+pub fn accepted(runs: &Runs, place: Place) -> f64 {
+    let run = runs
+        .run
+        .as_ref()
+        .filter(|(k, _)| runs.courses[*k].place == place)
+        .map(|r| &r.1);
+    match run.map(|r| (r.phase, r.arming)) {
+        None | Some((Phase::Idle, _)) | Some((Phase::Ready, None)) => 0.0,
+        Some((Phase::Ready, Some(t))) => ((runs.now - t) / courses::CONE_FADE_S).clamp(0.0, 1.0),
+        Some((Phase::Armed | Phase::Running | Phase::Done, _)) => 1.0,
+    }
+}
+
+/// The coast road's route hints' cones are out while its run is accepted (`accepted`)
+/// and not yet over: put out fresh when the start is pressed, taken in at the finish
+/// (they are real cones on a road the car drives on) and when the run is left.
+/// (`M7_HINT_CONES=1` keeps them out with no run, for pictures.)
+fn sync_hints(runs: &Runs, sim: &mut crate::sim::Sim) {
+    if runs.coast.is_none() || runs.hint_spots.is_empty() {
+        return;
+    }
+    let done = runs
+        .run
+        .as_ref()
+        .is_some_and(|(k, r)| runs.courses[*k].place == Place::Coast && r.phase == Phase::Done);
+    let want = accepted(runs, Place::Coast) > 0.0 && !done;
+    if want && sim.hint_cones.is_empty() {
+        sim.put_out_hint_cones(&runs.hint_spots);
+    } else if !want && !sim.hint_cones.is_empty() && !hint_cones_env() {
+        sim.take_in_hint_cones();
+    }
+}
+
+/// `M7_HINT_CONES=1`: the route hints out with no run going (debug and pictures).
+fn hint_cones_env() -> bool {
+    std::env::var("M7_HINT_CONES").is_ok_and(|v| v.trim() == "1")
+}
+
 /// Brings each place's cones out or takes them away, after a step. They come out, fresh
 /// on their spots, when the start is pressed (`Run::arming`), and stay while the run
 /// that was started goes on, and after its finish for as long as the car is in the
@@ -675,11 +722,16 @@ fn build_courses(runs: &mut Runs, sim: &crate::sim::Sim) {
 /// One update after the physics (or a restart), with what the frame brings (the reset
 /// key (R) pressed on a place among it: `ResetAsk`).
 pub fn step_with(runs: &mut Runs, sim: &mut crate::sim::Sim, restart: bool, frame: Frame) {
+    step_runs(runs, sim, restart, frame);
+    sync_hints(runs, sim);
+}
+
+fn step_runs(runs: &mut Runs, sim: &mut crate::sim::Sim, restart: bool, frame: Frame) {
     if runs.built != Some(sim.scene_gen) {
         build_courses(runs, sim);
         // (debug and pictures: `M7_HINT_CONES=1` puts the route hints out with no run
-        // going, until a run starts and ends)
-        if std::env::var("M7_HINT_CONES").is_ok_and(|v| v.trim() == "1") {
+        // going)
+        if hint_cones_env() {
             sim.put_out_hint_cones(&runs.hint_spots);
         }
     }

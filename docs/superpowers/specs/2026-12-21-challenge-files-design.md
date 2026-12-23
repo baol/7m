@@ -25,10 +25,10 @@ nothing of the course itself.
       "type": "race",
       "length_m": 21400,
       "description": "West along the coast road from the Lampare at Castel di Tusa to Cefalù.",
-      "start": { "lat": 38.01087, "lon": 14.25113, "heading_deg": 262.0 },
-      "flag": { "lat": 38.01090, "lon": 14.25105, "cloth_deg": 82.0 },
       "ground": "tusa-cefalu",
-      "file": "coast.json"
+      "file": "coast.json",
+      "start": { "at": [38.01087, 14.25113], "heading_deg": 262.0 },
+      "flag": { "at": [38.01090, 14.25105], "heading_deg": 82.0 }
     },
     {
       "id": "yard",
@@ -36,10 +36,10 @@ nothing of the course itself.
       "type": "test-drive",
       "length_m": 420,
       "description": "Nine challenges on the flat yard: slalom, gates, ring, eight, stops, park.",
-      "start": { "x": 61.0, "z": 69.0, "heading_deg": 90.0 },
-      "flag": { "x": 66.0, "z": 72.5, "cloth_deg": 270.0 },
       "ground": "lot",
-      "file": "yard.json"
+      "file": "yard.json",
+      "start": { "at": [61.0, 69.0], "yaw_deg": 90.0 },
+      "flag": { "at": [66.0, 72.5], "yaw_deg": 270.0 }
     }
   ]
 }
@@ -52,14 +52,15 @@ nothing of the course itself.
   or the world scene), so the globe can ring it; metres on the lot, which is not on the
   globe. The challenge's own file is the authority for the box; a test checks the list
   agrees within 0.5 m.
-- `start.heading_deg`, `flag`: the box's heading (degrees from north, the run's way),
-  and where its flag's pole stands with the way its cloth flies. They are all the game
+- `start`'s heading, `flag`: the run's way out of the box, and where the flag's pole
+  stands with the way its cloth flies; on the earth a compass bearing (`heading_deg`),
+  on the lot a car's yaw (`yaw_deg`), as in a challenge's file. They are all the game
   needs to draw a challenge before it is accepted, so the scene holds nothing of it.
 - `ground`: `lot`, a baked scene's key, or `world`. A `world` challenge is reached from
   the globe like any place there (`globe_jump`); a baked scene's is reached in that scene
   and, once the area is in the world scene, from the globe as well.
 - `length_m`, `description`: shown, not judged; a test checks the length against the
-  course within 2%.
+  course within 2%. A challenge of set tasks with no route (the yard) has no length.
 
 (The figures in these examples are placeholders; stage 1 writes the real ones.)
 
@@ -181,14 +182,14 @@ The parked cars keep clear of every box and flag in the list when a scene is loa
 
 What comes with acceptance: the file is read, placed on the roads here, its course built
 (`Course::from_file`), and its marks appear along the track from the start box outward,
-in about two seconds:
+in the second the run takes to be armed (`CONE_FADE_S`, the lot's cones' second):
 
-- a wave of light runs along the track from the box, and each checkpoint's band is
-  painted across the road as the wave passes it;
-- each cone springs up out of the ground at the wave with a small overshoot and settles;
-  it is drawn only until it is still, then becomes the physics cone it is today;
-- the gantry's banners unroll from the top of their posts, and a short burst of coloured
-  paper falls from the start gantry as the clock is ready.
+- a wave runs along the course from the box: each mark comes up as it passes, the START
+  board first, then the start gate and its band, each split's band, the finish gate and
+  its band, each springing up out of the road with a small overshoot that settles;
+- each route hint's cone springs up the same way as the wave reaches its side road, and
+  stands as the physics cone it is;
+- a short burst of coloured paper falls from the start gate as the run is armed.
 
 The clock is armed only once the build-up is done, so it never times a course still
 appearing. Leaving the challenge (driving away, or the restart key outside the box)

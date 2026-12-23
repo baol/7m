@@ -11,6 +11,7 @@ mod camera;
 mod car_view;
 mod cars;
 mod challenge_file;
+mod challenge_list;
 #[cfg(test)]
 mod challenge_fix;
 mod data_file;
