@@ -286,6 +286,11 @@ fn stone_height_is_the_fans() {
     println!("{seen:?} points (street, junction, square): within {:.4} mm; setts from {:.2} to {:.2} mm", worst * 1e3, spread[0] * 1e3, spread[1] * 1e3);
     assert!(seen[0] > 50 && seen[1] > 500 && seen[2] > 500, "{seen:?}");
     assert!(spread[1] - spread[0] > 0.004);
+    // (in a junction's core the place is the raster cell's fit, held to the street's own
+    // by the bound above; most cells take it, the rest locate the street at each point)
+    let [fitted, located] = t.sett_cells();
+    println!("{fitted} junction cells read from their fit, {located} by locating the street");
+    assert!(fitted > 3 * located && fitted > 500, "{fitted} fitted, {located} located");
 }
 
 /// A stone street's long waves are ISO 8608 class C (`STONE_GD0`), and the rows of stones

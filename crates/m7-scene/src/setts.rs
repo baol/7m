@@ -221,16 +221,26 @@ fn felt_tile() -> &'static [f32] {
     })
 }
 
+/// Samples of the felt tile per metre, each way.
+pub const FELT_PER_M: f64 = FELT_N as f64 / TILE[0];
+
 /// `height` averaged over `FELT_OVER` each way: what a tyre's contact rays, that far
 /// apart, resolve of the stones (their joints would otherwise fall between the rays or on
 /// them by chance). From a tile of one period made once, on a 6.25 mm grid.
+#[inline]
 pub fn felt(d: f64, s: f64) -> f64 {
+    felt_samples(d * FELT_PER_M, s * FELT_PER_M)
+}
+
+/// `felt` at a place given in the tile's samples (metres times `FELT_PER_M`). (The tyres
+/// read this some 1,600 times a physics step: no division and no call in it.)
+#[inline]
+pub fn felt_samples(a: f64, b: f64) -> f64 {
     let t = felt_tile();
-    let step = TILE[0] / FELT_N as f64;
-    let (a, b) = (d.rem_euclid(TILE[0]) / step, s.rem_euclid(TILE[1]) / step);
-    let (i, j) = (a.floor() as usize % FELT_N, b.floor() as usize % FELT_N);
-    let (fa, fb) = (a - a.floor(), b - b.floor());
-    let (i1, j1) = ((i + 1) % FELT_N, (j + 1) % FELT_N);
+    let (af, bf) = (a.floor(), b.floor());
+    let (i, j) = ((af as i64).rem_euclid(FELT_N as i64) as usize, (bf as i64).rem_euclid(FELT_N as i64) as usize);
+    let (fa, fb) = (a - af, b - bf);
+    let (i1, j1) = (if i + 1 == FELT_N { 0 } else { i + 1 }, if j + 1 == FELT_N { 0 } else { j + 1 });
     let p = |i: usize, j: usize| t[j * FELT_N + i] as f64;
     (p(i, j) * (1.0 - fa) + p(i1, j) * fa) * (1.0 - fb) + (p(i, j1) * (1.0 - fa) + p(i1, j1) * fa) * fb
 }
