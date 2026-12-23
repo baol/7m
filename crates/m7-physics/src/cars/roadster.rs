@@ -2,17 +2,38 @@
 //! panels, double-wishbone front suspension, de Dion rear axle with the final drive on the
 //! body, longitudinal 2.0 l four-cylinder in the front, five-speed gearbox, clutch-type
 //! limited-slip differential.
+//!
+//! # Occupants
+//!
+//! The driver sits on the right by default; the seat on the left takes a passenger
+//! (`params_for`). Written by hand for the default occupants, and kept for any others: the
+//! design wheel-centre height (`wc_y` in `params_for`) and the tyres' reference load.
 
 use crate::axle::{Axle, DeDion, DoubleWishbone, Suspension};
 use crate::driveline::{BrakeParams, DiffKind, DiffMount, DriveLayout, DrivelineParams, FinalDrive};
 use crate::engine::EngineParams;
 use crate::frame::{FrameDef, FrameParams, TubeKind};
+use crate::occupants::{node_on, seat_passenger, Occupants, Seat};
 use crate::params::{Aero, Body, BodyContact, CarParams, CoilOver, Rim, Steering};
 use crate::tyre::TyreParams;
 use nalgebra::Vector3;
 
+/// Who sits in the car by default: the driver alone, on the right.
+pub const DEFAULT_OCCUPANTS: Occupants = Occupants::driver_only(Seat::Right);
+/// The car's front seats.
+pub const FRONT_SEATS: [Seat; 2] = [Seat::Left, Seat::Right];
+/// The driver's frame nodes and masses [kg] on the default seat (75 kg): between the right
+/// side and the tunnel. An occupant of the other seat sits on the mirrored nodes.
+const DRIVER_AT: [(&str, f64); 10] = [("CB_r", 6.0), ("MB_r", 6.0), ("BB_r", 6.0), ("AB_r", 6.0), ("BM_r", 12.0),
+    ("AT_r", 12.0), ("BT_r", 10.0), ("CU_r", 9.0), ("MT_r", 4.0), ("HT_r", 4.0)];
+
 /// The roadster (2.0 l engine) with a 75 kg driver.
 pub fn params() -> CarParams {
+    params_for(DEFAULT_OCCUPANTS)
+}
+
+/// The roadster with the given occupants.
+pub fn params_for(occupants: Occupants) -> CarParams {
     let v = Vector3::new;
     let wheelbase = 2.225;
     let track_front = 1.336;
@@ -27,7 +48,7 @@ pub fn params() -> CarParams {
         flex_cap_hz: 150.0,
         modal_damping: 0.03,
         gravity: 9.81,
-        body: body(),
+        body: body_for(occupants),
         frame_params: FrameParams::default(),
         wheelbase,
         track_front,
@@ -123,8 +144,13 @@ pub fn params() -> CarParams {
 
 /// Spaceframe, twist reference nodes and body contact points.
 pub fn body() -> Body {
+    body_for(DEFAULT_OCCUPANTS)
+}
+
+/// The body with the given occupants.
+pub fn body_for(occupants: Occupants) -> Body {
     Body {
-        frame: frame(),
+        frame: frame_for(occupants),
         twist_nodes: ["CT".into(), "QT".into()],
         contact: BodyContact {
             // Lowest frame nodes (bottom rails, nose, diff mounts) and the sump/bellhousing,
@@ -200,6 +226,11 @@ pub fn brakes() -> BrakeParams {
 
 /// The hand-authored spaceframe with its lumped masses (engine, driver, fuel, body).
 pub fn frame() -> FrameDef {
+    frame_for(DEFAULT_OCCUPANTS)
+}
+
+/// The spaceframe with the given occupants.
+pub fn frame_for(occupants: Occupants) -> FrameDef {
     use TubeKind::{Main as M, Secondary as S};
     let mut f = FrameDef::default();
     // ---- Nodes (right side; mirrored) -------------------------------------------
@@ -365,10 +396,9 @@ pub fn frame() -> FrameDef {
     f.mass_sym("TT", 36.0, "gearbox");
     f.mass_sym("LR", 8.0, "engine front");
     // Driver (75 kg), right-hand drive: seat between the right side and the tunnel.
-    for (n, kg) in [("CB_r", 6.0), ("MB_r", 6.0), ("BB_r", 6.0), ("AB_r", 6.0), ("BM_r", 12.0),
-        ("AT_r", 12.0), ("BT_r", 10.0), ("CU_r", 9.0), ("MT_r", 4.0), ("HT_r", 4.0)]
-    {
-        f.mass_at(n, kg, "driver");
+    let other_side = occupants.driver != DEFAULT_OCCUPANTS.driver;
+    for (n, kg) in DRIVER_AT {
+        f.mass_at(&node_on(n, other_side), kg, "driver");
     }
     f.mass_sym("D1", 12.0, "differential");
     f.mass_sym("D2", 13.0, "differential");
@@ -401,5 +431,6 @@ pub fn frame() -> FrameDef {
     f.mass_sym("NT", 2.0, "number plate, grille");
     f.mass_sym("ET", 6.0, "air box, wiring loom");
     f.mass_sym("LR", 2.0, "oil and coolant pipework");
+    seat_passenger(&mut f, occupants, DEFAULT_OCCUPANTS.driver, DRIVER_AT.iter().copied());
     f
 }

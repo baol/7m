@@ -245,8 +245,21 @@ impl Readers {
 }
 
 impl WorldView {
-    /// Whether the ground at `p` (world x, z) is drawn: its brick's chunk is shown, or the
-    /// brick lists none there.
+    /// A chunk that could not be read and has had all its tries again (`RETRY_WAITS`): it
+    /// is still asked for now and then, but nothing waits for it any more.
+    fn given_up(&self, k: &ChunkKey) -> bool {
+        self.failed
+            .get(k)
+            .is_some_and(|f| f.0 as usize > crate::world_store::RETRY_WAITS.len())
+    }
+
+    /// A chunk shown, or given up (`given_up`): settled, nothing to wait for.
+    fn settled_chunk(&self, k: &ChunkKey) -> bool {
+        self.chunks.contains_key(k) || self.given_up(k)
+    }
+
+    /// Whether the ground at `p` (world x, z) is settled: its brick's chunk is shown or
+    /// given up (as the world's settled check has it), or the brick lists none there.
     pub fn there(&self, w: &crate::world_store::World, p: [f64; 2]) -> bool {
         let kind = match self.gen {
             Some((_, true)) => Kind::ChunkLow,
@@ -259,7 +272,7 @@ impl WorldView {
         w.chunks_of(&t, kind)
             .into_iter()
             .filter(|(c, _)| crate::world_store::dist_to(&w.frame, *c, p) <= 0.0)
-            .all(|(c, _)| self.chunks.contains_key(&(c.i, c.j)))
+            .all(|(c, _)| self.settled_chunk(&(c.i, c.j)))
     }
 }
 
@@ -518,8 +531,7 @@ fn show(mut commands: Commands, sim: Res<crate::SimRes>, time: Res<Time>, mut wv
 
     // (a chunk that could not be read is waited for while it is still being tried again at
     // the growing pauses, then no longer: it is asked for every `RETRY_EVERY` meanwhile)
-    let given_up = |k: &ChunkKey| wv.failed.get(k).is_some_and(|f| f.0 as usize > crate::world_store::RETRY_WAITS.len());
-    let waiting = wanted.iter().any(|(c, _)| !wv.chunks.contains_key(&(c.i, c.j)) && !given_up(&(c.i, c.j))) || sim.0.world_hold || !w.ready_near(p);
+    let waiting = wanted.iter().any(|(c, _)| !wv.settled_chunk(&(c.i, c.j))) || sim.0.world_hold || !w.ready_near(p);
     SETTLED.store(!waiting, Ordering::Relaxed);
     let now = time.elapsed_secs_f64();
     if now - wv.last_log > 10.0 {
@@ -533,5 +545,26 @@ fn show(mut commands: Commands, sim: Res<crate::SimRes>, time: Res<Time>, mut wv
             wv.fars.len(),
             w.terrain.loaded().len()
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A chunk that failed every try again is settled, as for the world's settled check
+    /// so for the ground a paused game waits for (`there`): one being tried still is not.
+    #[test]
+    fn a_chunk_given_up_is_waited_for_no_longer() {
+        let mut wv = WorldView::default();
+        let (shown, trying, lost) = ((1, 1), (2, 2), (3, 3));
+        wv.chunks.insert(shown, (Vec::new(), 0));
+        let tries = crate::world_store::RETRY_WAITS.len() as u32;
+        wv.failed.insert(trying, (tries, 0.0));
+        wv.failed.insert(lost, (tries + 1, 0.0));
+        assert!(wv.settled_chunk(&shown));
+        assert!(!wv.settled_chunk(&trying), "still tried again");
+        assert!(wv.settled_chunk(&lost), "given up");
+        assert!(!wv.settled_chunk(&(4, 4)), "never asked");
     }
 }

@@ -1,6 +1,106 @@
-# The controller module and the game's controller interface
+# The controller driver and the game's controller interface
 
-A plan, 22 December 2026. Read from the code at main e443326, and its input code again at 6e4a144; nothing of it is built.
+A plan, 22 December 2026. Read from the code at main e443326, and its input code again at 6e4a144.
+Its first page, "Concepts and flow", is the whole of it in short; what is built is listed
+with the stages.
+
+## Concepts and flow
+
+Three layers. The devices know their own controls and nothing else. The driver in the
+middle knows players and functions and nothing of a device's wiring or a car's physics.
+The game and the car take controls and give back what the car does.
+
+```
+ CONTROLLER DEVICES          THE CONTROLLER DRIVER                GAME AND CAR
+ each exposes:               its own file: who has what
+  its controls              ┌────────────────────────────────┐
+  its layouts (bindings)    │ 1 select the devices in use    │ Actions (a frame)
+  its feel figures   Sample │ 2 give each layout to a player │─────────────────▶ cards, views
+  what it can receive ─────▶│ 3 merge a player's layouts     │ Controls (a step)
+                            │   into their seat              │─────────────────▶ the car
+ keyboard  gamepad          │ 4 shape, per car, each step    │
+ wheel  touch  remote       │                                │ CarSide (a step)
+                    ◀───────│ 5 feedback to the device that  │◀───────────────── CarFeel,
+                   Feedback │   steers                       │ Situation (a frame)
+                            └────────────────────────────────┘
+```
+
+| Concept | Is | Example |
+|---|---|---|
+| function | one thing a player can ask for; one list for every device (`controls/function.rs`), each with its scope: a player's, shared by all, or a card's | `shift_up` (a player's), `pause` (shared) |
+| device | a connected thing with controls. It exposes what can be set on it: its layouts and its feel figures, and says what it can receive | a gamepad: two sticks, two triggers, its buttons; receives rumble |
+| layout | a named set of bindings on one device, enough for one player to drive. Most devices have one; a keyboard has two | the keyboard's `arrows` and `letters` |
+| binding | one row of a layout: a function and the controls that give it | `shift_up`: B, right bumper, right stick up |
+| feel figure | a named number that shapes how a device's controls become the car's, with unit, range and the game's value; the device's | the keyboard's `brake.full_press` 0.7 |
+| player | someone driving: a seat, a view, aids of their own | player 1 |
+| driver | selects the devices in use, gives each layout to a player, merges a player's layouts into their seat, shapes, and hands the game actions per frame and controls per step. Its own file says who has what | "both keyboard layouts and any gamepad are player 1's" |
+| game and car | take actions and controls; give back the car's side for the shaping and the feel for the hands | speed and slip up; steering torque up |
+
+### Changing a control is the same on every device
+
+Pick the device, and its layout where it has more than one. Two groups follow, the same
+for a keyboard, a gamepad, a wheel and the touch layer:
+
+- **Bindings**, a row per function with its controls in slots: click a slot, then press
+  the key or button or move the axis; **x** empties the last slot. An axis is taken with
+  its rest and full positions. This is the Keyboard tab's row of today, for every device.
+- **Feel**, a row per figure, in parts to open: a slider with unit and range, the game's
+  value beside a changed one, **R** for one and a reset for all. This is the keyboard's
+  feel group of today, for every device.
+
+A change acts at once and is saved whole in the player's copy of that device's file. The
+rows are drawn from what the device exposes; the tab holds no list of its own.
+
+### Flow down, a drawn frame and then each step
+
+1. Each device offers a sample: its controls as they are now, and the presses since the
+   last one.
+2. The driver reads each layout of each selected device into function values, through
+   that layout's bindings. Nothing in this reading knows of another device or a player.
+3. The driver's file says which player a layout belongs to. A player's layouts are merged
+   into their seat by the seat's rules (keys held before a wheel, a wheel before a stick;
+   the bindings plan lists them). Shared functions count from any layout.
+4. The game reads the seat once a frame: `Actions`, what was pressed and held, and the
+   merged positions.
+5. Each physics step, the car's controller shapes the positions with the feel figures of
+   the device that gave them, the player's aids and the car's side, into `Controls`.
+
+### Flow up
+
+1. Each step the car hands its side to the shaping: its lock, speed, slip.
+2. Each frame the car hands the seat its feel: steering torque, speeds, a hit.
+3. The driver sends feedback to the device that steers for that player, within what the
+   device said it can receive: force to a wheel, rumble to a gamepad.
+
+### Where each thing lives
+
+| Thing | Owner | File |
+|---|---|---|
+| a device's controls, layouts and feel figures | the device | the game's file for it (`assets/controls/`, `assets/wheels/`), the player's whole copy when changed |
+| the code that shapes with those figures | the driver, one file per kind in `controls/shaping/` | |
+| which devices are in use, which player has which layout | the driver | the game's policy, the player's copy when changed (`controls/players.json`) |
+| a player's aids (the traction aid, flick steering) and their figures | the driver, per player | today's `aids.json`, which joins the driver's file |
+| a car's lock, steering limit, pedal feel | the car | its descriptor and data |
+
+### Worked example: two players on one keyboard, and a wheel
+
+```
+ devices         layouts                    the driver's file            seats
+ keyboard ─┬─ arrows  (↑ ↓ ← → K M Space) ──▶ player 1 ─┐
+           └─ letters (W S A D E Q)       ──▶ player 2  ├─▶ seat 1: steer, pedals from the wheel;
+ wheel    ─── its one layout              ──▶ player 1 ─┘           the arrows still shift and reset
+ shared, from any layout: Esc pause, H help            └──▶ seat 2: all from the letters
+```
+
+- Player 2 holds A: the keyboard's sample has A down; `letters` reads it as `steer_left`;
+  seat 2 steers by the keyboard's feel figures; car 2 turns. Seat 1 sees nothing of it.
+- Player 1 turns the wheel a quarter right and taps K: the wheel's layout gives `steer`
+  0.29, `arrows` gives `shift_up`; both are player 1's and merge into seat 1, the wheel
+  steering while no steering key is held.
+- Car 1's steering torque goes up to seat 1, and from there as force to the wheel, the
+  device that steers for player 1. The keyboard receives nothing.
+- With one player the same file gives both keyboard layouts to player 1: up arrow and W
+  are both the throttle, which is the game as it is today.
 
 ## Why
 
@@ -17,34 +117,24 @@ The files a device is described by, its bindings and the function table are the 
 `2026-12-21-controls-from-data-design.md` ("the bindings plan"); this note is the two
 interfaces they sit behind.
 
-```
- devices                 the controller module                        the game
- keyboard ─┐  Sample    ┌───────────────────────────────┐  Actions (a frame)
- gamepad  ─┤ ─────────▶ │ bindings ▶ merge ▶ shaping    │ ─────────────────▶ cards, view,
- wheel    ─┤            │ (files)   (seat)   (pieces)   │  Controls (a step)   the car
- touch    ─┤ ◀───────── │                               │ ◀─────────────────
- remote   ─┘  Feedback  └───────────────────────────────┘  CarSide, CarFeel, Situation
-```
+Two clocks run through it, as they do today: devices are read once a drawn frame; the
+car is stepped every millisecond, none to fifty times a frame (`sim.rs`, `DT`), and the
+shaping runs in each step.
 
-Three layers: the device drivers, the controller abstraction (the module), and the
-game's physics and rendering. Two clocks run through it, as they do today: devices are read once a drawn frame; the
-car is stepped every millisecond, none to fifty times a frame (`sim.rs`, `DT`), and
-the shaping runs in each step.
-
-## 1. The controller module's interface
+## 1. The controller driver's interface
 
 ### What a device provides
 
 A device is an id and one system of the engine that reads the proven layer under it
-and hands the module a sample each drawn frame. It knows its own controls and nothing
+and hands the driver a sample each drawn frame. It knows its own controls and nothing
 else.
 
 | The device's system calls | With | Owner of the data |
 |---|---|---|
-| `module.connect(id: DeviceId, takes: Takes)` | kind, model (usb ids or name), instance for the session; what feedback it can take (force with its peak torque, rumble motors, a rotation range) | device |
-| `module.offer(id, sample: Sample)` | its controls as they are now | device |
-| `module.feedback(id) -> Feedback` | what to send to the device this frame | module |
-| `module.disconnect(id)` | | device |
+| `driver.connect(id: DeviceId, takes: Takes)` | kind, model (usb ids or name), instance for the session; what feedback it can take (force with its peak torque, rumble motors, a rotation range) | device |
+| `driver.offer(id, sample: Sample)` | its controls as they are now | device |
+| `driver.feedback(id) -> Feedback` | what to send to the device this frame | driver |
+| `driver.disconnect(id)` | | device |
 
 ```rust
 pub struct Sample {
@@ -65,12 +155,13 @@ pub struct Feedback { pub force: Option<f32>, pub rumble: [f32; 2], pub range_de
 | touch | the engine's touches and `touch::TouchLayout` | nothing |
 | remote | the control channel (`control.rs`), when a remote driver is wanted | nothing |
 
-### What the module offers
+### What the driver offers
 
 | Function | Does |
 |---|---|
-| `assign(DeviceId, Player)` (stage 2; until then one seat, player 1's) | which player a device drives. The policy in use gives every device to player 1; split screen adds policies |
-| `read(now, situation: &Situation)` | once a drawn frame: each sample becomes function values through the device's file; each player's devices are merged by the seat's rules (the bindings plan's) |
+| `select(DeviceId, bool)` (stage 2) | whether a device is in use |
+| `assign(DeviceId, layout, Player)` (stage 2; until then one seat, player 1's) | which player a layout of a device drives, so one keyboard serves two. The game's policy gives every layout to player 1; split screen adds policies. Both are kept in the driver's file |
+| `read(now, situation: &Situation)` | once a drawn frame: each sample becomes function values through each layout of the device's file; each player's layouts are merged by the seat's rules (the bindings plan's) |
 | `seat(Player) -> &mut Seat` | the game's side, section 2 |
 | `name(Function, Player) -> Name` | the control's printed name for the device in that player's hands |
 | `files()` | the library: the game's files, the player's own, saving one whole |
@@ -78,8 +169,8 @@ pub struct Feedback { pub force: Option<f32>, pub rumble: [f32; 2], pub range_de
 ### The shared pieces
 
 `controls/shaping/`. A piece is a pure function of its arguments, used by more than
-one kind, and written once. Every argument is a figure from the device's settings or
-from the car's side.
+one kind, and written once. Every argument is a figure from the device's settings, from
+the car's side or, for the traction aid, from the player's own aids file.
 
 | Piece | Signature | Used by |
 |---|---|---|
@@ -88,7 +179,7 @@ from the car's side.
 | span and dead zone | `span::scale(raw, rest, full, deadzone, invert) -> f64` | every axis |
 | towards a target by rates | `rate::towards(x, target, up, down, dt) -> f64` | today's key rates, pedals |
 | towards a target by a time constant, capped | `rate::follow(x, target, tau, cap, dt) -> f64` | a tap train's level, damping |
-| the steering limit | `limit::steer(x, table: &SteerLimit, ground, speed) -> f64` | every kind whose file says `"steer_limit": true`: the game's keyboard and gamepad files do, its wheel files do not (stage 3) |
+| the steering limit | `limit::steer(x, table: &SteerLimit, ground, speed) -> f64` | every kind whose file says `"steer_limit": true`: the game's keyboard and gamepad files do, its wheel files do not (stage 7) |
 
 A kind's shaping is one file beside them that calls the pieces and holds the laws only
 that kind has: `keyboard.rs` (today's speed-scaled key rates with their limit, as *rates*; the tap
@@ -107,7 +198,7 @@ devices, and may drive several cars, each with shaping state of its own.
 impl Seat {
     /// What was asked for, and the merged record of the positions.
     pub fn frame(&self) -> &Actions;
-    /// What the car does to the hands (stage 3; until then the force feedback
+    /// What the car does to the hands (stage 7; until then the force feedback
     /// builds and reads its `CarFeel` itself).
     pub fn feel(&mut self, feel: &CarFeel);
 }
@@ -128,7 +219,7 @@ every tick of the simulation (`set(raw, aids)`) and shapes them. A driven car is
 `--replay`'s rows hand it theirs, the script itself staying the game's, since it reads
 the road. While there is one player every car is handed player 1's, as today.
 
-### Down, owned by the controller module, read by the game
+### Down, owned by the controller driver, read by the game
 
 `Actions`, once a drawn frame:
 
@@ -144,23 +235,26 @@ the road. While there is one player every car is handed player 1's, as today.
 
 The traction aid and the flick are one pair on the simulation, the player's
 (`Sim::aids`), handed to every car's controller with the positions; the head-up
-display shows the aid and a timed run saves it from there.
+display shows the aid and a timed run saves it from there. How the traction aid acts is
+the player's too, in a file of its own (`assets/controls/aids.json`, a player's own in
+`controls/aids.json`); the flick's figures are the controller's (`controller.json`). A car's
+controller is given both when it is built.
 
 `m7_physics::Controls`, once a physics step: `steer` −1..1 of the wheel's lock;
 `throttle`, `brake`, `clutch`, `handbrake` 0..1; `shift_up`, `shift_down`. The type
 the car takes today. A separate shifter's lever joins it with the wheel plan's stage
 2.
 
-### Up, owned by the game, read by the controller module
+### Up, owned by the game, read by the controller driver
 
 `CarSide`, once a physics step, what the shaping needs:
 
 | Field | Type | From | Changes |
 |---|---|---|---|
 | `wheel_turn_deg` | `f64` | the car's descriptor (`CarDef::wheel_turn`) | per car |
-| `wheel_diameter_m` | `f64` | the car's descriptor, a new figure measured on the cabin's drawn wheel (stage 3) | per car |
-| `steer_limit` | `&SteerLimit`: for each kind of ground, points of speed against the share of lock | the car's own data: `cars/<car>/steer_limit.json`, named by its descriptor (stage 3) | per car |
-| `ground` | `GroundClass`: paved, loose or soft, from the surface the sim finds under the wheels (`m7_scene::terrain::Surface`) | the sim (stage 3) | per step |
+| `wheel_diameter_m` | `f64` | the car's descriptor, a new figure measured on the cabin's drawn wheel (stage 7) | per car |
+| `steer_limit` | `&SteerLimit`: for each kind of ground, points of speed against the share of lock | the car's own data: `cars/<car>/steer_limit.json`, named by its descriptor (stage 7) | per car |
+| `ground` | `GroundClass`: paved, loose or soft, from the surface the sim finds under the wheels (`m7_scene::terrain::Surface`) | the sim (stage 7) | per step |
 | `full_lock_deg` `wheelbase_m` | `f64` | the car's parameters | per car, per setup |
 | `clutch_pedal` `own_control` | `bool`, `Option<&'static str>` | the car's descriptor | per car |
 | `pedals` | `Option<PedalFeel>`: travel and force at full | the car's parameters where a car has them; none has today | per car |
@@ -178,7 +272,7 @@ at the player's wheel, so the seat scales it by that wheel's lock setting.
 globe; the card that is up; paused; whether the window has the focus. It decides which
 functions act (the bindings plan's "When") and stops the force.
 
-Nothing else crosses. The game never asks which device; the module never asks which
+Nothing else crosses. The game never asks which device; the driver never asks which
 car.
 
 ### One example per device
@@ -229,16 +323,16 @@ holds from the stage named.
 
 | Rule | Check | From stage |
 |---|---|---|
-| A kind's base law drives alone; every aid is a layer on top. | Each kind's shaping has one base law (keys or stick to the wheel) and its aids (the steering limit, the catch in a slide, flick steering, the traction aid) as separate steps, each switched by a setting in the device's file. A test per kind drives its recorded patterns with every aid off and with each one on alone. | 1 |
-| One kind is changed on its own. | A change to how keys, a stick or a wheel behaves touches that kind's shaping file and its device file, nothing else: no kind's shaping file imports another's, and each kind's recorded patterns are a test of their own, so a change to the keys leaves the stick's and the wheel's tests untouched. One test stands between two kinds while their figures are equal: `the_flick_starts_from_the_keys_rates` records that the stick's flick starts from the keys' rates, and is deleted with the first retune of either. | 1 |
-| The game never reads a device. | `sim.rs`, `sim_car.rs`, `main.rs`'s `step_physics`, the recorder and the rewind take input only as `Controller`, `Actions`, `m7_physics::Controls`. | 1 |
+| A kind's base law drives alone; every aid is a layer on top. | Each kind's shaping has one base law (keys or stick to the wheel) and its aids (the steering limit, the catch in a slide, flick steering, the traction aid) as separate steps, each switched by a setting: in the device's file, and the traction aid by the player's own, with its figures in `aids.json`. A test per kind drives its recorded patterns with every aid off and with each one on alone. | built |
+| One kind is changed on its own. | A change to how keys, a stick or a wheel behaves touches that kind's shaping file and its device file, nothing else: no kind's shaping file imports another's, and each kind's recorded patterns are a test of their own, so a change to the keys leaves the stick's and the wheel's tests untouched. One test stands between two kinds while their figures are equal: `the_flick_starts_from_the_keys_rates` records that the stick's flick starts from the keys' rates, and is deleted with the first retune of either. | built |
+| The game never reads a device. | `sim.rs`, `sim_car.rs`, `main.rs`'s `step_physics`, the recorder and the rewind take input only as `Controller`, `Actions`, `m7_physics::Controls`. | built |
 | | No key, button, axis or touch type is named outside `controls/`, `keymap.rs` (key names) and `ios_pad.rs`. | 2 |
-| No device knows a car. | Nothing under `controls/` imports `cars`, `sim`, `sim_car`, or a car's parameters; the roadster's lock, on which the keys' and the stick's rates are calibrated, is computed by the game from the car's geometry at load (`cars::keys_base_lock_deg`) and handed to each car's controller. | 1 |
-| Shaping is written once. | `shaping.rs`, `response.rs` and the key-feel trial module are gone; each piece's name is defined once in the sources. That a kind's file holds only its own laws is the reviewer's read. | 1 |
+| No device knows a car. | Nothing under `controls/` imports `cars`, `sim`, `sim_car`, or a car's parameters; the roadster's lock, on which the keys' and the stick's rates are calibrated, is computed by the game from the car's geometry at load (`cars::keys_base_lock_deg`) and handed to each car's controller. | built |
+| Shaping is written once. | `shaping.rs`, `response.rs` and the key-feel trial module are gone; each piece's name is defined once in the sources. That a kind's file holds only its own laws is the reviewer's read. | built |
 | Every parameter is in a file, with a default. | For each kind, the settings its shaping reads equal the keys of `settings` in the game's file for it, both ways. | 2 |
 | A saved file is complete. | A player's file written by the game parses and passes its check with the game's files taken away. | 2 |
-| Proven layers underneath, a device's own protocol last. | The table of kinds is the list; `hidapi` is used by one file, `ffb/classic_hid.rs`. | 1 |
-| Same input, same drive. | The self-test prints the same lines (it goes through `Scripted` and the same shaping: the keyboard's *rates* and the stick). The *taps* kind gives the key-feel page's figures on its recorded patterns (`tools/keyfeel/port-vectors.json`). | 1 |
+| Proven layers underneath, a device's own protocol last. | The table of kinds is the list; `hidapi` is used by one file, `ffb/classic_hid.rs`. | built |
+| Same input, same drive. | The self-test prints the same lines (it goes through `Scripted` and the same shaping: the keyboard's *rates* and the stick). The *taps* kind gives the key-feel page's figures on its recorded patterns (`tools/keyfeel/port-vectors.json`). | built |
 
 ## The keyboard's shaping: the key-feel model
 
@@ -263,78 +357,78 @@ Agreed on 22 December 2026 with the session that wrote it (`tools/keyfeel/`, its
 - From the car's side the model takes three separate inputs: the steering limit at
   this speed and ground, where the keyboard's file asks for it; a pace that scales how
   fast the control moves without touching tap timing (2 × `wheel_full_deg` / the car's `wheel_turn_deg`, and from
-  stage 3 the wheel's diameter); and the traction aid's ceiling on the throttle.
+  stage 7 the wheel's diameter); and the traction aid's ceiling on the throttle.
 - A key's edge reaches the model at the first step of the frame it was read in. The
   engine's keyboard input carries no time, so a tap's length is known to the drawn
   frame (17 ms at 60 frames a second; the measured light taps are 55 ms ± 20). A tap
   that starts and ends between two reads counts as down for half that frame's steps:
   an assumption, to be tried at the keyboard.
 
-## What exists today and where it goes
-
-| Today | Lines | Becomes |
-|---|---|---|
-| `input::gather_input`, device reading (`input.rs:98-265`) | 168 | the device kinds' systems and the seat's merge (stage 1: as it is, behind `Seat`; stage 2: from files) |
-| `input::gather_input`, what a function does (`input.rs:277-359`) | 83 | stays the game's, reading `Actions::pressed`; a player's camera and map functions act on that player's view (`views::ViewId`, the first for player 1) |
-| `input::autodrive` (`input.rs:478-830`) | 350 | stays the game's script; its `RawInput` goes to a `Scripted` controller |
-| `shaping.rs`: `RawInput`, `InputShaper` | 1,062 with tests | `RawInput` stays, the merged record; the shaper's paths become `shaping/keyboard.rs` (*rates*) and `stick.rs` on the shared pieces |
-| `InputShaper::traction_aid`, read in ten files outside the shaper (head-up display, timed runs, the dash, the control channel, the touch menu, three self-tests) | | `Sim::aids`, the player's pair; set through the function `input_aids`, and handed to each car's `Controller` with the positions |
-| `response.rs` | 406 with tests | `curve::power`; the curves' figures stay in `controls.json` until stage 2 puts them in each device's `settings` |
-| `sim_car::shape_input` and `SimCar::shaper` (`sim_car.rs:23, 194-230`) | | fills `CarSide` and calls the car's controller; a reset calls `Controller::reset` |
-| `Sim::tick`, `advance`: every car takes the one `raw` | | take the controllers; one player: every car takes player 1's |
-| the recorder's rows, the rewind's raw channels, the drive log, the force's gate on `direct_steer` | | read `Actions::raw` and `Actions::from` |
-| `wheel.rs`: devices, raw values, capture; `wheel_to_steer` | 1,072, and 483 of tests | the gamepad's and the wheel's systems; `shaping/wheel.rs` |
-| `ffb/`: `FfbDevice`, `feel`, the writer, the first supported wheel on USB | | reads `CarFeel`; from stage 3 the force device is the seat's wheel's, through `feedback` |
-| `touch.rs`, `touch_view.rs` | 606 and 664, without tests | the touch kind's system; the layout and drawing stay |
-| the in-game replay: recorded poses, shown | | unchanged: it shows, it does not drive |
-| `control.rs`, the MCP server's channel: reads the car, sets tunables | | gains a remote device when a remote driver is wanted |
-| the key-feel trial (`keyfeel.rs`, branch `keyfeel`) | 432 | `shaping/keyboard.rs`, `curve.rs`, `rate.rs` |
-| code that builds a `RawInput` by hand (self-tests, course, rail and loop tests) | 30 files | unchanged, through `Scripted` |
-
-## Size and stages (each merges and can ship alone)
+## Stages, by device (each merges and is tried alone)
 
 Each stage ends with its own targeted checks; the full list runs once before review.
+Built: the two interfaces with today's reading behind them, `controls/shaping/` with
+today's figures, every shaping figure in its device's file, and stage 1: the feel of every
+kind as a table (the keyboard's, the gamepad's, the wheel's, the driving aids') shown in
+the drawer, saved whole and set over the control channel.
 
-| Stage | Delivers | The player sees | Size |
+| Stage | Delivers | The player sees | Size, added |
 |---|---|---|---|
-| 1 | The two interfaces with today's reading behind them: `Controller`, `Actions`, `CarSide`, `CarFeel`; `Seat` and `Scripted`; the sim takes controllers; the aid as the player's; `controls/shaping/` with today's figures; the tap model as the keyboard's second kind, read from the page's saved file in the player's folder (`keyfeel.json`) and chosen by a setting. The function table comes with it (the bindings plan's Task 1) | the keyboard's feel can be switched to *taps* and tuned with the page; everything else as it is, the wheel included | moved, about 1,900 lines (`shaping.rs`, `response.rs`, the trial). New, 2,800 to 3,900: the function table 580 (that plan's estimate); the interfaces, the seat and the controller, the car's side, the reset path, the aid's 12 readers and the raw record's readers 1,500 to 2,200 with tests, estimated from the places counted in the table above; the pieces' seams and the rules' tests 700 to 1,100 |
-| 2 | Every binding and every setting in a file: the bindings plan's stage 1, each device written once as a system that offers samples; `keyfeel.json` becomes the keyboard file's `settings.feel` | a G29 works its buttons when plugged in; saved bindings and settings are files | 6,400 to 7,800 added, from that plan's count less its Task 1; its Tasks 6, 7 and the devices' tasks are rewritten for this interface before it starts |
-| 3 | The way up: a wheel's force through its own device, a gamepad's rumble, the steering wheel's diameter in each car's descriptor and the hands' pace from it, a wheel that follows the car's own turns | force on the wheel that is steered; rumble on a controller; a big wheel turns slower | not estimated; counted by its plan (`ffb/mod.rs` is 511 lines of code today) |
-| 4 | Names in the player's hands (the bindings plan's stage) | "L3 to start" | that plan's |
-| 5 | The controller, rebindable (the bindings plan's stage) | a controller can be rebound | that plan's |
+| 1. Feel tables | The gamepad's, the wheel's and the aids' figures as tables in the keyboard's form: 47 figures (39, 2 and 6) with name, unit and range; each device's feel group; each saved whole | every shaping figure of every device is a slider, and can be set while driving | 800 to 1,100: the rows 370 to 450, the three files' saving and the group drawn per device 200 to 300, tests 150 to 200, the manual's tables 90. Estimated from the keyboard's 17 figures, 921 lines with the mechanism |
+| 2. The keyboard's bindings | The file form with layouts and its check; the keyboard's file with its two layouts and its fixed keys; the driver's file, with the policy that gives everything to player 1; layouts read one by one and merged into a seat; the bindings group drawn from the device; today's saved keys read once | the Keyboard tab as it is, drawn from the file; saved keys are a file. Two players on one keyboard is a change of the driver's file, proven by a test with two seats | 2,600 to 3,300: code 1,500 to 1,900, tests 900 to 1,200, data 120, docs 100. It carries what the later stages share: the form, the check, the library, the merge, the driver's file |
+| 3. The gamepad's bindings | The gamepad's file with its controls and its layout in place of the table in code; capture of a button, a trigger and a stick in the same rows; a gamepad stays a gamepad when rebound | a gamepad's buttons can be changed, by the same rows and click as the keys | 1,300 to 1,700 |
+| 4. A wheel's defaults | A file per known wheel and system, found by the device's ids, with its controls and layout; a wheel is one because its layout binds steering; the capture stays for a wheel without a file | a known wheel works its buttons when plugged in | 1,100 to 1,500; tried with a wheel in the hands |
+| 5. Touch | The touch layer's controls and its menu's rows through the function list and a file | the touch layer as it is | 900 to 1,300 |
+| 6. Names | `name(function, player)`: the hints, the help card and the tabs print the control in that player's hands | "L3 to start" with the wheel, "d-pad down to start" with a gamepad | 900 to 1,300, from the 20 places and 70 help rows counted in the bindings plan |
+| 7. Feedback | The way up through the driver: force to the wheel that steers, rumble to a gamepad, the steering wheel's diameter in each car and the hands' pace from it, the steering limit as each car's data | force on the wheel that is steered; rumble; a big wheel turns slower | counted by its plan (`ffb/mod.rs` is 635 lines today) |
 
-What each stage takes out of today's input code, and the net:
+Stages 2 to 5 together are 5,900 to 7,800 lines, the bindings plan's 6,400 to 7,800 for
+all four devices at once, now cut by device. Each takes out the code it replaces:
 
-| Stage | Added | Leaves today's code | Net |
-|---|---|---|---|
-| 1 | 2,800 to 3,900 new | 1,468 lines move as they are (`shaping.rs` 1,062, `response.rs` 406, both files gone; the trial's 432 arrive from its branch); 100 to 200 are removed (the shaper's wiring in `sim_car.rs` and `sim.rs`, the aid's readers) | 3,000 to 4,200 more |
-| 2 | 6,400 to 7,800: code 3,700 to 4,400, tests 2,200 to 2,800, data 350, docs 250 | 1,500 to 2,000 removed: 811 counted (the reading in `input.rs`, `keymap.rs`'s `Action` and saved forms, `wheel.rs`'s `Func` and reading, the fixed keys, the cards' own reading), the rest test setup and call sites, estimated | 4,400 to 6,300 more |
-| 3 | counted by its plan | the force's own search for its device in `ffb/mod.rs` | counted by its plan |
+| Stage | Leaves today's code |
+|---|---|
+| 2 | `keymap.rs`'s list of actions, defaults and saved form (347 lines counted), the fixed keys read directly (23), the keyboard's part of the reading in `input.rs` |
+| 3 | the gamepad's table and its reading in `input.rs`, the Controller tab's rows of its own (278), the gamepad's half of the name test that tells a wheel from a gamepad (a device with no file of its own is a gamepad from here on; the wheel names go with stage 4) |
+| 4 | `wheel.rs`'s list of functions and saved form (202), the built-in guess for one wheel on one system |
+| 5 | the touch layer's own lists of controls, buttons and menu rows |
 
-The game grows because today's code reads one keyboard, one controller and one wheel in
-code; after stage 2 it reads any number of each from files, checks every file, keeps the
-player's own whole, and tests each of those. A third of stage 2 is tests.
+Stage 4 is the wheel plan's stage 2 (`2026-12-19-wheel-ffb-design.md`, "Profiles, axes
+only", issue 128) and owns it: a wheel's file, its settings, loading and saving a profile.
+The wheel plan's stages 3 to 5, a force backend per system, build on stage 7's path.
 
-Every file of these stages (a device's, a car's steering limit) is read through
-`data_file.rs`, the game's one reader of data files since main 6e4a144: a mistake is
-named with the file, the line and the field.
+Every file of these stages is read through `data_file.rs`: a mistake is named with the
+file, the line and the field. The response curves and the wheel's rotation, which are one
+setting for every gamepad and every wheel in `controls.json` today, move into their
+device's file with that device's bindings stage.
 
-Stage 1 comes before the bindings because each device is then written once, against
-this interface, and the keyboard's feel gets its place first.
+Not known: whether the gamepad layer's rumble reaches every controller; how short a tap
+the engine's keyboard input delivers on each system; whether the input layer hands a
+reconnecting device over as the same instance.
 
-Not known: whether the gamepad layer's rumble reaches every controller; how short a
-tap the engine's keyboard input delivers at all on each system.
+## What today's code already fits, and what it does not
+
+Read at e56cabe on `controls-keyboard-feel`; the feel figures' row at stage 1 on `controls-feel-tables`.
+
+| Concept | Fits | To come |
+|---|---|---|
+| function | one table with key, scope, when, title and help words (`controls/function.rs`) | two more lists live beside it and are mapped onto it: the keyboard's `keymap::Action`, the wheel's `wheel::Func` (stages 2 and 4) |
+| device | each kind's shaping in a file of its own; a device file's header, reader and check of figures (`device_file.rs`); the gamepad's built-in map as one table (`input::PAD_MAP`) | a device is not yet a thing of its own: keyboard, gamepad, wheel and touch are read in one function (`input::gather_input`), with no id and no word on what each can receive |
+| layout and binding | the keyboard's rows, slots, capture and conflict check (`keymap.rs`, the Keyboard tab): the model for every device | three stores and three forms: the keys in `controls.json`, the gamepad's in code, a wheel's profile in `controls.json`. The keyboard's two slots per function are not yet two layouts. A gamepad given a binding is read as a wheel |
+| feel figure | every shaping figure in its device's file, a player's copy whole; every kind's as a table with name, unit and range, read by the file, the drawer and the control channel (`controls/figures.rs`, stage 1) | the response curves and the wheel's rotation are one setting for every device of a kind |
+| player | the aids are the player's, on the simulation (`Sim::aids`) | one seat, a single resource (`controls/seat.rs`); the aids' figures are handed to every car as one set |
+| driver | the seat and its record of a frame (`Actions`), a controller per car, the shaping apart from the devices, rules kept by tests (`controls/rules.rs`) | selecting devices and giving layouts to players is not built: the pad in use is the most recently used (`wheel::pick_pad`), a wheel is told from a gamepad by its name until bound, and there is no driver's file |
+| game and car | the game takes `Actions` and `Controls` only; the car's side goes up each step (`CarSide`) | the force feedback finds its own device and builds the car's feel itself (`ffb/mod.rs`); hints and the help card carry control names in their own text |
 
 ## Open
 
 - **A wheel and the car's own turns.** Today every car reaches full lock at the same
   rotation (612°, a setting). With the car's side a wheel can follow each car: the
   bus's four turns on a 900° wheel then reach five eighths of its lock. Recommended:
-  follow the car where the wheel has the rotation, the setting otherwise, in stage 3.
+  follow the car where the wheel has the rotation, the setting otherwise, in stage 7.
 - **The steering limit: by speed and kind of ground, as data.** Each car has its own
-  table, `cars/<car>/steer_limit.json`, handed up on the car's side; the module
-  applies it where the device's file asks for it. Stage 1 keeps today's two laws and
-  figures, so no feel and no self-test line changes. Stage 3 brings the table and the
+  table, `cars/<car>/steer_limit.json`, handed up on the car's side; the driver
+  applies it where the device's file asks for it. What is built keeps today's two laws and
+  figures, so no feel and no self-test line changes. Stage 7 brings the table and the
   ground with today's behaviour: the limit on for keys and stick, the stick keeping
   the tail's angle as its allowance, loose and soft ground given the paved figures
   until they are driven. Every car's first table is sampled from today's keys' law at
@@ -351,6 +445,6 @@ tap the engine's keyboard input delivers at all on each system.
 
 ## Non-goals
 
-Split screen itself and how players join; a second keyboard layout; network play;
+Split screen itself and how players join; network play;
 pedal feel for a car, until a car has the figures; a recording of input fine enough to
 replay a drive step for step.

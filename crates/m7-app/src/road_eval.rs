@@ -29,7 +29,8 @@
 //!     cargo test --release -p m7-app road_setup_search -- --ignored --nocapture
 //!     cargo test --release -p m7-app road_setup_knife_edge -- --ignored --nocapture
 
-use crate::controls::shaping::{key_rates, RawInput, KEY_BRAKE};
+use crate::controls::settings::Settings;
+use crate::controls::shaping::{key_rates, RawInput};
 use crate::controls::Controller;
 use crate::layout::Layout;
 use crate::scene::{self, RoadScene, SceneId};
@@ -442,6 +443,8 @@ pub fn ride_model(p: &CarParams) -> RideModel {
             (&p.rear_coilover, i.motion_ratio[2], p.tyre_rear.k_radial)
         };
         let kw = i.wheel_rate[a];
+        // The ride frequency is the car's with its driver alone, so this is the corner's
+        // mass without a passenger.
         let mass = kw / (2.0 * PI * i.ride_freq_hz[a]).powi(2);
         let kr = kw * kt / (kw + kt);
         m.f[a] = i.ride_freq_hz[a];
@@ -545,7 +548,7 @@ pub struct Braking {
     /// Shortest distance over the pedal sweep and its pedal.
     pub best: Brake,
     pub best_pedal: f64,
-    /// Keyboard key (0.7 with the game's ramp) and a full pedal.
+    /// Keyboard key (the keyboard's brake limit with its ramp) and a full pedal.
     pub key: Brake,
     pub full: Brake,
     /// Lowest pedal that locks a front / a rear wheel (2 = none up to full pedal).
@@ -582,7 +585,7 @@ fn braking(env: &Env, sim: &mut Sim, p: &CarParams) -> Braking {
             b.full = r;
         }
     }
-    b.key = brake_run(env, sim, p, KEY_BRAKE, true);
+    b.key = brake_run(env, sim, p, Settings::fixture().keys.brake.full_press, true);
     b
 }
 
@@ -1002,7 +1005,7 @@ fn brake_and_turn(env: &Env, sim: &mut Sim, p: &CarParams, kmh: f64) -> Abuse {
             raw.direct_pedals = false;
             raw.throttle = 0.0;
             raw.brake = if sim.cars[0].car.time() - ti < 1.2 {
-                KEY_BRAKE
+                Settings::fixture().keys.brake.full_press
             } else {
                 0.0
             };
@@ -2512,7 +2515,7 @@ fn road_setup_knife_edge() {
         };
         for y in steps {
             ps.push(with(&road, &[(k.as_str(), y)]));
-            names.push(format!("{k}={}", crate::control::sig(y)));
+            names.push(format!("{k}={}", crate::data_file::sig(y)));
         }
     }
     let ms = evaluate_all(&env, &ps, false);
@@ -2675,7 +2678,7 @@ fn describe(p: &CarParams) -> String {
     KNOBS
         .iter()
         .filter(|(n, ..)| (get(p, n) - get(&def, n)).abs() > 1e-9)
-        .map(|(n, ..)| format!("{n}={}", crate::control::sig(get(p, n))))
+        .map(|(n, ..)| format!("{n}={}", crate::data_file::sig(get(p, n))))
         .collect::<Vec<_>>()
         .join(" ")
 }
@@ -2861,7 +2864,8 @@ fn road_eval_debug() {
         let r = brake_run(&env, &mut sim, &p, pedal, false);
         println!("pedal {pedal:.2}: {r:?}");
     }
-    println!("key: {:?}", brake_run(&env, &mut sim, &p, KEY_BRAKE, true));
+    let key = Settings::fixture().keys.brake.full_press;
+    println!("key: {:?}", brake_run(&env, &mut sim, &p, key, true));
 }
 
 // ---------------------------------------------------------------------------------------
@@ -3603,7 +3607,8 @@ pub fn flick_report(env: &Env, p: &CarParams) -> FlickReport {
 /// Time for the keyboard's turn rate at `kmh` to turn the road wheels to 90 % of `deg` [s].
 fn key_t90(p: &CarParams, kmh: f64, deg: f64) -> f64 {
     let lock = Car::new(p.clone()).info().full_lock_deg.abs();
-    let (_, turn, _) = key_rates(kmh * KMH, lock, crate::cars::keys_base_lock_deg());
+    let base = crate::cars::keys_base_lock_deg();
+    let (_, turn, _) = key_rates(kmh * KMH, lock, base, &Settings::fixture().keys);
     0.9 * deg / lock / turn
 }
 

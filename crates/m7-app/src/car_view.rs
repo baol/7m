@@ -8,7 +8,9 @@
 //! equivalent beam frame, strain coloured like the roadster's spaceframe.
 
 use crate::meshes::{arc_into, ball, cylinder, section, unit_rod, MeshBuilder};
+use crate::rewind::{ch, Pose, View};
 use crate::sim::Sim;
+use crate::sim_car::SimCar;
 use crate::SimRes;
 use bevy::prelude::*;
 use bevy::transform::TransformSystems;
@@ -24,7 +26,7 @@ impl Plugin for CarViewPlugin {
             .add_systems(Startup, (spawn_car, spawn_blob))
             .add_systems(
                 Update,
-                (respawn_car, update_car, update_cabin, update_dials, update_sunroof, apply_body_mode)
+                (respawn_car, show_cars, update_car, update_frame, update_cabin, update_dials, update_sunroof, apply_body_mode)
                     .chain()
                     .in_set(crate::Stage::View),
             )
@@ -118,7 +120,8 @@ fn place_blob(
     >,
     // (the wheels have no parent: their `Transform` is this frame's place, the global one
     // is last frame's until propagation)
-    wheels: Query<(&WheelVis, &Transform), Without<ContactBlob>>,
+    wheels: Query<(&WheelVis, &CarVisual, &Transform), Without<ContactBlob>>,
+    cars: Query<&SimCarOf>,
     mut blob: Query<(&mut Transform, &mut Visibility), With<ContactBlob>>,
 ) {
     let Ok((mut t, mut vis)) = blob.single_mut() else {
@@ -126,8 +129,8 @@ fn place_blob(
     };
     let shadows = suns.iter().any(|s| s.shadow_maps_enabled);
     let mut p = [None; 4];
-    for (w, g) in &wheels {
-        if w.0 < 4 {
+    for (w, of, g) in &wheels {
+        if w.0 < 4 && cars.contains(of.0) {
             let r = sim.0.cars[0].car.params().tyre(w.0 / 2).radius as f32;
             p[w.0] = Some(g.translation - Vec3::Y * r);
         }
@@ -186,12 +189,46 @@ pub struct ViewSettings {
     pub body_mode: BodyMode,
 }
 
+/// The body of a drawn car, on its chassis; what is fixed to the body is its child.
 #[derive(Component)]
 pub struct CarRoot;
-/// Every top-level entity of the drawn car (body root, wheels, wings, links): hidden
-/// together for the fixed cameras of `--shots`.
+/// Every top-level entity of a drawn car (body root, wheels, wings, links), with the car's
+/// root: hidden together for the fixed cameras of `--shots`.
 #[derive(Component)]
-pub struct CarVisual;
+pub struct CarVisual(pub Entity);
+
+/// On a drawn car's root: where the car is and what its driver does, set by whoever has it
+/// drawn before `update_car` puts every part there. The simulation's cars are set by
+/// `show_cars`, a ghost by `ghost`.
+#[derive(Component)]
+pub struct Shown {
+    pub view: crate::rewind::View,
+    /// The steering wheel's turn from the middle to the lock [deg].
+    pub lock_deg: f32,
+    /// As it happens: the lever moves over (a replay's stands where it stood).
+    pub live: bool,
+}
+
+/// How a car is fitted as far as it shows: its paint (`cars::CarKind::paint`) and its tyres'
+/// radius and width [m], where they are drawn as fitted (`cars::CarDef::drawn_tyre`).
+#[derive(Component, Clone, Copy, PartialEq, Debug, Default)]
+pub struct Look {
+    pub paint: usize,
+    pub tyre: Option<(f32, f32)>,
+}
+
+impl Look {
+    pub fn of(car: &SimCar) -> Look {
+        Look {
+            paint: car.kind.paint(),
+            tyre: car.kind.def().drawn_tyre.map(|f| f(car.car.params())),
+        }
+    }
+}
+
+/// On a drawn car's root: the simulation's car it is.
+#[derive(Component)]
+pub struct SimCarOf(pub usize);
 #[derive(Component)]
 pub(crate) struct BodyPart;
 #[derive(Component)]
@@ -360,26 +397,22 @@ pub(crate) const ROADSTER_GLASS: crate::vehicles::GlassTint = crate::vehicles::G
     see_through: Color::srgba(0.6, 0.85, 1.0, 0.12),
 };
 
-#[derive(Resource)]
+/// On a drawn car's root: what it was drawn from.
+#[derive(Component)]
 pub(crate) struct CarAssets {
+    /// The model's frame in the chassis frame (None: the roadster's, which has its own).
+    pub(crate) offset: Option<Vec3>,
     pub(crate) body_mat: Handle<StandardMaterial>,
     pub(crate) glass_mat: Handle<StandardMaterial>,
     /// A cabin with a material of its own (the city car's), see-through with the body.
     /// The city car's cabin materials (paint and bright parts; black trim).
     pub(crate) cabin_mat: Vec<Handle<StandardMaterial>>,
-    /// The paint the car was drawn in (`cars::CarKind::paint`: the city car's paint, the
-    /// cup hatchback's livery).
-    paint: usize,
-    /// The tyres' radius its wheels were drawn at [m] (the cup hatchback's two tyre sets
-    /// differ; the other cars draw their prop's).
-    wheel_r: f32,
     frame_mesh: Handle<Mesh>,
     nodes: Vec<Point3<f64>>,
     strain: Vec<f64>,
-    links: Vec<(Point3<f64>, Point3<f64>)>,
     applied_mode: Option<BodyMode>,
     /// The car drawn (`SimCar::car_gen`).
-    car_gen: u32,
+    pub(crate) car_gen: u32,
     /// The roadster's link rods have their own sizes by index; other cars' are all alike.
     roadster: bool,
     /// How the glass material is tinted in each body mode (the model's own,
@@ -734,6 +767,14 @@ impl DrawnAs {
             paint: None,
         }
     }
+
+    fn look(&self, car: &SimCar) -> Look {
+        let look = Look::of(car);
+        Look {
+            paint: self.paint.unwrap_or(look.paint),
+            ..look
+        }
+    }
 }
 
 fn spawn_car(
@@ -743,7 +784,7 @@ fn spawn_car(
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
-    spawn_kind(&mut commands, &sim.0, &drawn, &mut meshes, &mut materials);
+    draw_sim_car(&mut commands, &sim.0, 0, &drawn, &mut meshes, &mut materials);
 }
 
 /// The car drawn as the game draws it, just put down, in an app with no window and no
@@ -767,18 +808,27 @@ pub(crate) fn windowless_as(kind: crate::cars::CarKind, drawn: DrawnAs) -> App {
         .add_systems(Startup, spawn_car)
         .add_systems(
             Update,
-            (respawn_car, update_car, update_cabin, update_dials, update_sunroof, apply_body_mode).chain(),
+            (respawn_car, show_cars, update_car, update_frame, update_cabin, update_dials, update_sunroof, apply_body_mode).chain(),
         );
     let values = crate::cars::options::all_from_args(&[], true, kind);
     for (k, v) in crate::cars::CarKind::ALL.into_iter().zip(&values) {
         crate::cars::options::put_stored(k, v);
     }
-    let mut sim = Sim::new();
+    // (It stands: only the tests drive it, on the frozen figures.)
+    let mut sim = Sim::with_settings(crate::controls::settings::Settings::fixture());
     crate::cars::options::start(&mut sim, kind, &values);
     app.insert_resource(SimRes(sim));
     app.update();
     app.update();
     app
+}
+
+/// What the one car drawn in `w` was drawn from.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn assets_of(w: &World) -> &CarAssets {
+    w.try_query::<&CarAssets>()
+        .and_then(|mut q| q.single(w).ok())
+        .expect("one drawn car")
 }
 
 /// `windowless_as`, built in code in its own paint.
@@ -787,31 +837,98 @@ pub(crate) fn windowless(kind: crate::cars::CarKind) -> App {
     windowless_as(kind, DrawnAs::default())
 }
 
-/// The drawn car for the sim's car kind.
-fn spawn_kind(
+/// Draw car `i` of the simulation.
+fn draw_sim_car(
     commands: &mut Commands,
     sim: &Sim,
+    i: usize,
     drawn: &DrawnAs,
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
 ) {
-    let colour = drawn.paint.unwrap_or(sim.cars[0].kind.paint());
-    // (The car's own file, when this run was given one: `--models`.)
-    if let Some(car) = drawn.files.and_then(|f| f.car(sim.cars[0].kind)) {
-        car.spawn(commands, sim, meshes, materials, colour);
-        return;
+    let car = &sim.cars[i];
+    let root = spawn_kind(commands, car, None, drawn.look(car), drawn.files, meshes, materials);
+    commands.entity(root).insert(SimCarOf(i));
+}
+
+/// Draw a car like `car` with this look, from its own file if this run was given one
+/// (`--models`): its root. The model's frame goes where `car`'s wheels are now, or at
+/// `place` (`CarAssets::offset` of a car drawn already: one drawn on the move sits as the
+/// driver's own does, and the driver's eye, which goes with it, stays).
+#[allow(clippy::too_many_arguments)]
+pub fn spawn_kind(
+    commands: &mut Commands,
+    car: &SimCar,
+    place: Option<Vec3>,
+    look: Look,
+    files: Option<&crate::models::Registry>,
+    meshes: &mut Assets<Mesh>,
+    materials: &mut Assets<StandardMaterial>,
+) -> Entity {
+    let root = commands.spawn_empty().id();
+    match (files.and_then(|f| f.car(car.kind)), &car.kind.def().body) {
+        (Some(file), _) => file.spawn(commands, root, car, place, look, meshes, materials),
+        (None, Body::Own(spawn)) => spawn(commands, root, car, meshes, materials),
+        (None, Body::Vehicle(kind, cabin)) => {
+            spawn_prop_car(commands, root, car, place, meshes, materials, *kind, cabin, look)
+        }
     }
-    match sim.cars[0].kind.def().body {
-        Body::Own(spawn) => spawn(commands, sim, meshes, materials),
-        Body::Vehicle(kind, cabin) => spawn_prop_car(
-            commands,
-            sim,
-            meshes,
-            materials,
-            kind,
-            cabin,
-            colour,
-        ),
+    let shown = Shown {
+        view: live_view(car),
+        lock_deg: lock_deg(car),
+        live: true,
+    };
+    commands.entity(root).insert((look, shown));
+    root
+}
+
+/// The steering wheel's turn from the middle to the lock [deg]: half its turns lock to lock.
+fn lock_deg(car: &SimCar) -> f32 {
+    (car.kind.wheel_turn_deg(car.car.params()) * 0.5) as f32
+}
+
+/// A car of the simulation as it is now.
+fn live_view(car: &SimCar) -> View {
+    let pose = |iso: &Isometry3<f64>| {
+        let t = iso_to_transform(iso);
+        Pose { p: t.translation, q: t.rotation }
+    };
+    let c = &car.car;
+    let (at, v, t) = (c.chassis_pose(), c.velocity(), c.telemetry());
+    let mut ch = [0.0; crate::rewind::NCH];
+    ch[ch::SPEED] = (t.speed * 3.6) as f32;
+    ch[ch::GEAR] = c.gearbox().gear as f32;
+    ch[ch::RPM] = t.rpm as f32;
+    ch[ch::STEER] = car.controls.steer as f32;
+    let mut ends = Vec::new();
+    c.links(&mut ends);
+    View {
+        chassis: pose(&at),
+        world: at.translation.vector.into(),
+        vel: Vec3::new(v.x as f32, v.y as f32, v.z as f32),
+        wheels: std::array::from_fn(|i| pose(&c.wheel_pose(i))),
+        links: std::array::from_fn(|k| {
+            ends.get(k).map_or((Vec3::ZERO, Vec3::ZERO), |(a, b)| (wp3(a), wp3(b)))
+        }),
+        ch,
+        sliding: false,
+    }
+}
+
+/// The simulation's drawn cars: as recorded at the cursor while replaying, else as they are.
+fn show_cars(
+    sim: Res<SimRes>,
+    rewind: Res<crate::telemetry::Rewind>,
+    mut q: Query<(&SimCarOf, &mut Shown)>,
+) {
+    for (of, mut shown) in &mut q {
+        let car = &sim.0.cars[of.0];
+        let replay = rewind.shown_of(of.0);
+        *shown = Shown {
+            view: replay.cloned().unwrap_or_else(|| live_view(car)),
+            lock_deg: lock_deg(car),
+            live: replay.is_none(),
+        };
     }
 }
 
@@ -819,34 +936,38 @@ fn spawn_kind(
 fn respawn_car(
     mut commands: Commands,
     sim: Res<SimRes>,
-    drawn: Res<DrawnAs>,
-    assets: Res<CarAssets>,
+    drawn_as: Res<DrawnAs>,
+    drawn: Query<(Entity, &SimCarOf, &Look, &CarAssets)>,
+    parts: Query<(Entity, &CarVisual)>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
-    q: Query<Entity, With<CarVisual>>,
 ) {
-    let repainted = sim.0.cars[0]
-        .kind
-        .prop()
-        .is_some_and(|(_, colour)| drawn.paint.unwrap_or(colour) != assets.paint);
-    let retyred = drawn_tyre(&sim.0).is_some_and(|(r, _)| r != assets.wheel_r);
-    if assets.car_gen == sim.0.cars[0].car_gen && !repainted && !retyred {
-        return;
+    for (root, of, look, assets) in &drawn {
+        let car = &sim.0.cars[of.0];
+        if assets.car_gen == car.car_gen && *look == drawn_as.look(car) {
+            continue;
+        }
+        despawn(&mut commands, root, &parts);
+        draw_sim_car(&mut commands, &sim.0, of.0, &drawn_as, &mut meshes, &mut materials);
     }
-    for e in &q {
+}
+
+/// Take away the drawn car of `root`, every part of it.
+pub fn despawn(commands: &mut Commands, root: Entity, parts: &Query<(Entity, &CarVisual)>) {
+    for (e, _) in parts.iter().filter(|(_, of)| of.0 == root) {
         commands.entity(e).despawn();
     }
-    spawn_kind(&mut commands, &sim.0, &drawn, &mut meshes, &mut materials);
 }
 
 /// The roadster's own model (`Body::Own`).
 pub fn spawn_roadster(
     commands: &mut Commands,
-    sim: &Sim,
+    root: Entity,
+    sim_car: &SimCar,
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
 ) {
-    let car = &sim.cars[0].car;
+    let car = &sim_car.car;
     let pose = car.chassis_pose();
     // Rear wheel centres in the chassis frame at design.
     let rear: [Vec3; 2] = [2, 3].map(|i| {
@@ -873,10 +994,11 @@ pub fn spawn_roadster(
         ..default()
     });
 
-    let root = commands
-        .spawn((
+    commands
+        .entity(root)
+        .insert((
             CarRoot,
-            CarVisual,
+            CarVisual(root),
             iso_to_transform(&pose),
             Visibility::default(),
         ))
@@ -906,9 +1028,7 @@ pub fn spawn_roadster(
                 MeshMaterial3d(vcol_mat.clone()),
                 Visibility::Hidden,
             ));
-        })
-        .id();
-    let _ = root;
+        });
 
     // Wheels.
     let front = meshes.add(wheel_mesh(ROADSTER_WHEELS[0]));
@@ -916,7 +1036,7 @@ pub fn spawn_roadster(
     for i in 0..4 {
         let m = if i < 2 { front.clone() } else { rear_m.clone() };
         commands.spawn((
-            CarVisual,
+            CarVisual(root),
             WheelVis(i),
             Mesh3d(m),
             MeshMaterial3d(vcol_mat.clone()),
@@ -933,7 +1053,7 @@ pub fn spawn_roadster(
     let wing = meshes.add(w.build());
     for i in 0..2 {
         commands.spawn((
-            CarVisual,
+            CarVisual(root),
             BodyPart,
             CycleWing(i),
             Mesh3d(wing.clone()),
@@ -942,14 +1062,24 @@ pub fn spawn_roadster(
         ));
     }
 
-    spawn_roadster_links(commands, sim, meshes, materials, body_mat, glass_mat, Vec::new());
+    spawn_roadster_links(
+        commands,
+        root,
+        sim_car,
+        meshes,
+        materials,
+        body_mat,
+        glass_mat,
+        Vec::new(),
+    );
 }
 
 /// The roadster's suspension rods, and the drawn car's `CarAssets` with its body's and its
 /// glass' materials (`other_mats`: what else the body modes see through, from a file).
 pub(crate) fn spawn_roadster_links(
     commands: &mut Commands,
-    sim: &Sim,
+    root: Entity,
+    sim_car: &SimCar,
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
     body_mat: Handle<StandardMaterial>,
@@ -987,7 +1117,7 @@ pub(crate) fn spawn_roadster_links(
             _ => coil.clone(),
         };
         commands.spawn((
-            CarVisual,
+            CarVisual(root),
             LinkRod(k),
             Mesh3d(rod.clone()),
             MeshMaterial3d(mat),
@@ -995,25 +1125,23 @@ pub(crate) fn spawn_roadster_links(
         ));
     }
     commands.spawn((
-        CarVisual,
+        CarVisual(root),
         DeDionTube,
         Mesh3d(rod),
         MeshMaterial3d(dedion),
         Transform::default(),
     ));
 
-    commands.insert_resource(CarAssets {
+    commands.entity(root).insert(CarAssets {
+        offset: None,
         body_mat,
         glass_mat,
         cabin_mat: other_mats,
-        paint: 0,
-        wheel_r: 0.0,
         frame_mesh: Handle::default(),
         nodes: Vec::new(),
         strain: Vec::new(),
-        links: Vec::new(),
         applied_mode: None,
-        car_gen: sim.cars[0].car_gen,
+        car_gen: sim_car.car_gen,
         roadster: true,
         glass: ROADSTER_GLASS,
         frame_built: None,
@@ -1024,17 +1152,20 @@ pub(crate) fn spawn_roadster_links(
 /// frame moved so its wheel centres sit on the physics model's), a plain cabin inside, a
 /// steering wheel, four wheels and the rigid rear axle on the wheel poses, the suspension
 /// links, the strain-coloured equivalent frame.
+#[allow(clippy::too_many_arguments)]
 fn spawn_prop_car(
     commands: &mut Commands,
-    sim: &Sim,
+    root: Entity,
+    sim_car: &SimCar,
+    place: Option<Vec3>,
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
     kind: crate::vehicles::VehicleKind,
     cabin: &Cabin,
-    colour: usize,
+    look: Look,
 ) {
     use crate::vehicles;
-    let car = &sim.cars[0].car;
+    let car = &sim_car.car;
     let pose = car.chassis_pose();
     let sp = vehicles::spec(kind);
     // The model's frame (ground, footprint centre) in the chassis frame: its wheel centres
@@ -1047,12 +1178,12 @@ fn spawn_prop_car(
         .sum::<Vec3>()
         / 4.0;
     let model: Vec3 = sp.wheel_centres().iter().sum::<Vec3>() / 4.0;
-    let offset = Vec3::new(phys.x - model.x, phys.y - model.y, 0.0);
+    let offset = place.unwrap_or(Vec3::new(phys.x - model.x, phys.y - model.y, 0.0));
     // (The cabin's own parts come with the body: the city car's fabric roof, which opens;
     // the cup hatchback's bare cabin, drawn without the roof's shadow.)
-    let (vm, extra) = (cabin.build)(kind, colour, offset);
+    let (vm, extra) = (cabin.build)(kind, look.paint, offset);
     let glass_tint = vm.tint;
-    let paint = vehicles::PALETTE[colour % vehicles::PALETTE.len()].1;
+    let paint = vehicles::PALETTE[look.paint % vehicles::PALETTE.len()].1;
     let body_mat = materials.add(StandardMaterial {
         base_color: Color::WHITE,
         perceptual_roughness: 0.5,
@@ -1096,9 +1227,10 @@ fn spawn_prop_car(
         Vec::new()
     };
     commands
-        .spawn((
+        .entity(root)
+        .insert((
             CarRoot,
-            CarVisual,
+            CarVisual(root),
             iso_to_transform(&pose),
             Visibility::default(),
         ))
@@ -1119,7 +1251,7 @@ fn spawn_prop_car(
             (cabin.spawn)(
                 p,
                 CabinParts {
-                    sim,
+                    car: sim_car,
                     meshes: &mut *meshes,
                     materials: &mut *materials,
                     body_mat: &body_mat,
@@ -1139,11 +1271,10 @@ fn spawn_prop_car(
             ));
         });
     // Wheels: left ones with their outer face to -Z (the wheel pose's Z points right).
-    let tyre = drawn_tyre(sim);
     for i in 0..4 {
         let side = if i % 2 == 0 { -1.0 } else { 1.0 };
         let mut part = vehicles::wheel_part_driven(kind, paint, side);
-        if let Some((r, w)) = tyre {
+        if let Some((r, w)) = look.tyre {
             // (The prop's wheels are smaller than the physics' tyres: drawn at their size.)
             let k = Vec3::new(r / sp.axle_height(), r / sp.axle_height(), w / sp.tyre_section);
             for p in &mut part.pos {
@@ -1155,7 +1286,7 @@ fn spawn_prop_car(
         }
         let m = meshes.add(part.build());
         commands.spawn((
-            CarVisual,
+            CarVisual(root),
             WheelVis(i),
             Mesh3d(m),
             MeshMaterial3d(wheel_mat.clone()),
@@ -1164,7 +1295,7 @@ fn spawn_prop_car(
     }
     if let Some(axle) = vm.axle {
         commands.spawn((
-            CarVisual,
+            CarVisual(root),
             AxleVis,
             Mesh3d(meshes.add(axle.build())),
             MeshMaterial3d(vcol_mat.clone()),
@@ -1173,7 +1304,6 @@ fn spawn_prop_car(
     }
     let body = DrawnBody {
         offset,
-        colour,
         glass_tint,
         tied: &vm.tied,
         hidden_links: vm.hidden_links,
@@ -1181,14 +1311,13 @@ fn spawn_prop_car(
         glass_mat,
         cabin_mats,
     };
-    spawn_links(commands, sim, meshes, materials, body);
+    spawn_links(commands, root, sim_car, meshes, materials, body);
 }
 
 /// What the drawn car's links and its `CarAssets` take from its body (`spawn_prop_car`).
 pub(crate) struct DrawnBody<'a> {
     /// The model's frame in the chassis frame.
     pub(crate) offset: Vec3,
-    pub(crate) colour: usize,
     pub(crate) glass_tint: crate::vehicles::GlassTint,
     /// `vehicles::VehicleMesh`'s.
     pub(crate) tied: &'a [(Vec3, Vec3, f32)],
@@ -1201,14 +1330,14 @@ pub(crate) struct DrawnBody<'a> {
 /// The rods tied to a rigid axle and the suspension links, and the drawn car's `CarAssets`.
 pub(crate) fn spawn_links(
     commands: &mut Commands,
-    sim: &Sim,
+    root: Entity,
+    sim_car: &SimCar,
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
     body: DrawnBody,
 ) {
-    let DrawnBody { offset, colour, glass_tint, tied, hidden_links, body_mat, glass_mat, cabin_mats } = body;
-    let car = &sim.cars[0].car;
-    let tyre = drawn_tyre(sim);
+    let DrawnBody { offset, glass_tint, tied, hidden_links, body_mat, glass_mat, cabin_mats } = body;
+    let car = &sim_car.car;
     // Suspension links (struts, arms, tie rods, leaves), all alike.
     let rod = meshes.add(unit_rod(6));
     let link_mat = materials.add(StandardMaterial {
@@ -1218,7 +1347,7 @@ pub(crate) fn spawn_links(
     });
     for &(body, axle, r) in tied {
         commands.spawn((
-            CarVisual,
+            CarVisual(root),
             TiedRod {
                 body: body + offset,
                 axle,
@@ -1233,25 +1362,23 @@ pub(crate) fn spawn_links(
     car.links(&mut links);
     for k in (0..links.len()).filter(|k| !hidden_links.contains(k)) {
         commands.spawn((
-            CarVisual,
+            CarVisual(root),
             LinkRod(k),
             Mesh3d(rod.clone()),
             MeshMaterial3d(link_mat.clone()),
             Transform::default(),
         ));
     }
-    commands.insert_resource(CarAssets {
+    commands.entity(root).insert(CarAssets {
+        offset: Some(offset),
         body_mat,
         glass_mat,
         cabin_mat: cabin_mats,
-        paint: colour,
-        wheel_r: tyre.map_or(0.0, |(r, _)| r),
         frame_mesh: Handle::default(),
         nodes: Vec::new(),
         strain: Vec::new(),
-        links,
         applied_mode: None,
-        car_gen: sim.cars[0].car_gen,
+        car_gen: sim_car.car_gen,
         roadster: false,
         glass: glass_tint,
         frame_built: None,
@@ -1261,7 +1388,7 @@ pub(crate) fn spawn_links(
 /// How a car is drawn (`cars::CarDef::body`).
 pub enum Body {
     /// Its own model, spawned by this (the roadster's).
-    Own(fn(&mut Commands, &Sim, &mut Assets<Mesh>, &mut Assets<StandardMaterial>)),
+    Own(fn(&mut Commands, Entity, &SimCar, &mut Assets<Mesh>, &mut Assets<StandardMaterial>)),
     /// From a vehicle model (`vehicles`) on the physics' wheel centres, with this cabin.
     Vehicle(crate::vehicles::VehicleKind, &'static Cabin),
 }
@@ -1285,7 +1412,7 @@ pub struct Cabin {
 /// model's frame in the chassis frame (`offset`, `at`), the steering wheel's place, the
 /// paint, and the cabin's part built with the body.
 pub struct CabinParts<'a> {
-    pub sim: &'a Sim,
+    pub car: &'a SimCar,
     pub meshes: &'a mut Assets<Mesh>,
     pub materials: &'a mut Assets<StandardMaterial>,
     pub body_mat: &'a Handle<StandardMaterial>,
@@ -1333,17 +1460,6 @@ fn spawn_hatchback_cabin(p: &mut ChildSpawnerCommands, parts: CabinParts) {
         MeshMaterial3d(body_mat.clone()),
         Transform::from_translation(wheel_c + offset).with_rotation(base),
     ));
-}
-
-/// The tyre the car's wheels are drawn as, (radius, section width) [m]
-/// (`cars::CarDef::drawn_tyre`: the cup hatchback's slick or road set); None for the
-/// other cars (their vehicle model's wheels are the physics' size).
-pub(crate) fn drawn_tyre(sim: &Sim) -> Option<(f32, f32)> {
-    sim.cars[0]
-        .kind
-        .def()
-        .drawn_tyre
-        .map(|f| f(sim.cars[0].car.params()))
 }
 
 /// Where the hatchback's steering wheel sits in its model's frame (ground, footprint
@@ -1749,11 +1865,10 @@ fn strain_colour(s: f64) -> [f32; 4] {
 
 /// Frame tubes as square prisms in the chassis frame, coloured by axial strain.
 pub fn frame_mesh(
-    sim: &Sim,
+    car: &m7_physics::Car,
     nodes: &mut Vec<Point3<f64>>,
     strain: &mut Vec<f64>,
 ) -> Mesh {
-    let car = &sim.cars[0].car;
     // (The frame's deflection as it is: drawn at its true size.)
     car.deformed_nodes(1.0, nodes);
     car.tube_strain(strain);
@@ -1784,153 +1899,58 @@ pub fn frame_mesh(
     b.build()
 }
 
-#[allow(clippy::too_many_arguments)]
+/// The rear axle's place between the rear wheels: the beam on the two wheel centres, its
+/// forward axis square to it in the plane of the chassis' forward and the beam.
+fn axle_place(v: &View) -> Transform {
+    let (a, b) = (v.wheels[2].p, v.wheels[3].p);
+    let across = (b - a).normalize_or(v.chassis.q * Vec3::Z);
+    let fwd0 = v.chassis.q * Vec3::X;
+    let fwd = (fwd0 - across * fwd0.dot(across)).normalize_or(fwd0);
+    let up = across.cross(fwd);
+    Transform {
+        translation: 0.5 * (a + b),
+        rotation: Quat::from_mat3(&Mat3::from_cols(fwd, up, across)),
+        scale: Vec3::ONE,
+    }
+}
+
+/// Every part of every drawn car where its car is shown (`Shown`).
+#[allow(clippy::type_complexity)]
 fn update_car(
-    sim: Res<SimRes>,
-    settings: Res<ViewSettings>,
-    mut assets: ResMut<CarAssets>,
-    mut meshes: ResMut<Assets<Mesh>>,
-    mut q_root: Query<
-        &mut Transform,
+    cars: Query<(&Shown, &CarAssets)>,
+    mut parts: Query<
         (
-            With<CarRoot>,
-            Without<WheelVis>,
-            Without<CycleWing>,
-            Without<LinkRod>,
-            Without<DeDionTube>,
+            &CarVisual,
+            &mut Transform,
+            Has<CarRoot>,
+            Option<&WheelVis>,
+            Option<&CycleWing>,
+            Option<&LinkRod>,
+            Has<DeDionTube>,
+            Has<AxleVis>,
+            Option<&TiedRod>,
         ),
+        Without<SteeringWheelVis>,
     >,
-    mut q_wheels: Query<
-        (&WheelVis, &mut Transform),
-        (Without<CycleWing>, Without<LinkRod>, Without<DeDionTube>),
-    >,
-    mut q_wings: Query<(&CycleWing, &mut Transform), (Without<LinkRod>, Without<DeDionTube>)>,
-    mut q_links: Query<(&LinkRod, &mut Transform), Without<DeDionTube>>,
-    mut q_tube: Query<&mut Transform, With<DeDionTube>>,
-    mut q_frame: Query<(&mut Mesh3d, &mut Visibility), With<FrameVis>>,
-    mut q_axle: Query<
-        &mut Transform,
-        (
-            With<AxleVis>,
-            Without<CarRoot>,
-            Without<WheelVis>,
-            Without<CycleWing>,
-            Without<LinkRod>,
-            Without<DeDionTube>,
-        ),
-    >,
-    mut q_steer: Query<
-        (&SteeringWheelVis, &mut Transform),
-        (
-            Without<AxleVis>,
-            Without<CarRoot>,
-            Without<WheelVis>,
-            Without<CycleWing>,
-            Without<LinkRod>,
-            Without<DeDionTube>,
-        ),
-    >,
-    mut q_tied: Query<
-        (&TiedRod, &mut Transform),
-        (
-            Without<SteeringWheelVis>,
-            Without<AxleVis>,
-            Without<CarRoot>,
-            Without<WheelVis>,
-            Without<CycleWing>,
-            Without<LinkRod>,
-            Without<DeDionTube>,
-        ),
-    >,
-    rewind: Res<crate::telemetry::Rewind>,
+    mut steering: Query<(&SteeringWheelVis, &ChildOf, &mut Transform)>,
 ) {
-    let car = &sim.0.cars[0].car;
-    // While replaying, the recorded snapshot at the cursor; else the live car.
-    let replay = rewind.shown();
-    let (root_t, wheel_t): (Transform, [Transform; 4]) = match replay {
-        Some(v) => (
-            Transform {
-                translation: v.chassis.p,
-                rotation: v.chassis.q,
-                scale: Vec3::ONE,
-            },
-            v.wheels.map(|w| Transform {
-                translation: w.p,
-                rotation: w.q,
-                scale: Vec3::ONE,
-            }),
-        ),
-        None => (
-            iso_to_transform(&car.chassis_pose()),
-            std::array::from_fn(|i| iso_to_transform(&car.wheel_pose(i))),
-        ),
-    };
-    for mut t in &mut q_root {
-        *t = root_t;
-    }
-    let chassis_up = root_t.rotation * Vec3::Y;
-    for (w, mut t) in &mut q_wheels {
-        *t = wheel_t[w.0];
-    }
-    // A rigid rear axle: the beam on the two rear wheel centres, its forward axis square to
-    // it in the plane of the chassis' forward and the beam.
-    let axle_t = {
-        let (a, b) = (wheel_t[2].translation, wheel_t[3].translation);
-        let across = (b - a).normalize_or(root_t.rotation * Vec3::Z);
-        let fwd0 = root_t.rotation * Vec3::X;
-        let fwd = (fwd0 - across * fwd0.dot(across)).normalize_or(fwd0);
-        let up = across.cross(fwd);
-        Transform {
-            translation: 0.5 * (a + b),
-            rotation: Quat::from_mat3(&Mat3::from_cols(fwd, up, across)),
-            scale: Vec3::ONE,
-        }
-    };
-    for mut t in &mut q_axle {
-        *t = axle_t;
-    }
-    for (tr, mut t) in &mut q_tied {
-        *t = rod_transform(
-            root_t.transform_point(tr.body),
-            axle_t.transform_point(tr.axle),
-            tr.r,
-        );
-    }
-    for (sw, mut t) in &mut q_steer {
-        // The steering-wheel angle: the rack's share of its travel times half the turns
-        // lock to lock (the replay: the recorded steering input).
-        let frac = match replay {
-            Some(v) => v.ch[crate::rewind::ch::STEER] as f64,
-            None => sim.0.cars[0].controls.steer,
+    let at = |p: &Pose| Transform::from_translation(p.p).with_rotation(p.q);
+    for (of, mut t, root, wheel, wing, link, tube, axle, tied) in &mut parts {
+        let Ok((Shown { view: v, .. }, assets)) = cars.get(of.0) else {
+            continue;
         };
-        let turn = sim.0.cars[0].kind.wheel_turn_deg(car.params()) * 0.5;
-        // (Steering right turns the rim clockwise as the driver sees it: negative about the
-        // column's axis, which points at the driver.)
-        let ang = -(frac.clamp(-1.0, 1.0) * turn).to_radians() as f32;
-        *t = Transform::from_translation(sw.centre).with_rotation(
-            Quat::from_axis_angle(sw.axis, ang) * sw.base,
-        );
-    }
-    for (w, mut t) in &mut q_wings {
-        let wt = wheel_t[w.0];
-        let axle = (wt.rotation * Vec3::Z).normalize();
-        let fwd = chassis_up.cross(axle).normalize();
-        let up = axle.cross(fwd).normalize();
-        *t = Transform {
-            translation: wt.translation,
-            rotation: Quat::from_mat3(&Mat3::from_cols(fwd, up, axle)),
-            scale: Vec3::ONE,
-        };
-    }
-    if replay.is_none() {
-        car.links(&mut assets.links);
-    }
-    for (l, mut t) in &mut q_links {
-        let ends = match replay {
-            Some(v) => v.links.get(l.0).copied(),
-            None => assets.links.get(l.0).map(|(a, b)| (wp3(a), wp3(b))),
-        };
-        if let Some((a, b)) = ends {
+        if root {
+            *t = at(&v.chassis);
+        } else if let Some(w) = wheel {
+            *t = at(&v.wheels[w.0]);
+        } else if let Some(w) = wing {
+            let wt = &v.wheels[w.0];
+            let axle = (wt.q * Vec3::Z).normalize();
+            let fwd = (v.chassis.q * Vec3::Y).cross(axle).normalize();
+            let up = axle.cross(fwd).normalize();
+            *t = Transform::from_translation(wt.p)
+                .with_rotation(Quat::from_mat3(&Mat3::from_cols(fwd, up, axle)));
+        } else if let Some((l, (a, b))) = link.and_then(|l| Some((l, *v.links.get(l.0)?))) {
             let r = match l.0 {
                 _ if !assets.roadster => 0.014,
                 14..=17 => 0.032,
@@ -1938,16 +1958,44 @@ fn update_car(
                 _ => 0.012,
             };
             *t = rod_transform(a, b, r);
+        } else if tube {
+            *t = rod_transform(v.wheels[2].p, v.wheels[3].p, 0.035);
+        } else if axle {
+            *t = axle_place(v);
+        } else if let Some(r) = tied {
+            *t = rod_transform(
+                at(&v.chassis).transform_point(r.body),
+                axle_place(v).transform_point(r.axle),
+                r.r,
+            );
         }
     }
-    for mut t in &mut q_tube {
-        *t = rod_transform(wheel_t[2].translation, wheel_t[3].translation, 0.035);
+    for (sw, of, mut t) in &mut steering {
+        let Ok((shown, _)) = cars.get(of.parent()) else {
+            continue;
+        };
+        // (Steering right turns the rim clockwise as the driver sees it: negative about the
+        // column's axis, which points at the driver.)
+        let turned = shown.view.ch[ch::STEER].clamp(-1.0, 1.0) * shown.lock_deg;
+        *t = Transform::from_translation(sw.centre)
+            .with_rotation(Quat::from_axis_angle(sw.axis, -turned.to_radians()) * sw.base);
     }
+}
 
-    // Frame: rebuild only when shown.
-    // While replaying the strain mesh is not recorded: it keeps the paused live shape.
+/// The strain-coloured frame of the simulation's cars, rebuilt only when shown. (While
+/// replaying it keeps the paused live shape: the strain is not recorded.)
+fn update_frame(
+    sim: Res<SimRes>,
+    settings: Res<ViewSettings>,
+    mut cars: Query<(&SimCarOf, &Shown, &mut CarAssets)>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut frames: Query<(&ChildOf, &mut Mesh3d, &mut Visibility), With<FrameVis>>,
+) {
     let show_frame = settings.body_mode != BodyMode::Solid;
-    for (mut mesh3d, mut vis) in &mut q_frame {
+    for (of, mut mesh3d, mut vis) in &mut frames {
+        let Ok((car, shown, mut assets)) = cars.get_mut(of.parent()) else {
+            continue;
+        };
         *vis = if show_frame {
             Visibility::Inherited
         } else {
@@ -1958,12 +2006,10 @@ fn update_car(
             None => true,
             Some(t) => ticks < t || ticks - t >= FRAME_REBUILD_TICKS,
         };
-        if show_frame
-            && ((replay.is_none() && stale) || assets.frame_mesh == Handle::default())
-        {
+        if show_frame && ((shown.live && stale) || assets.frame_mesh == Handle::default()) {
             assets.frame_built = Some(ticks);
             let CarAssets { nodes, strain, .. } = &mut *assets;
-            let m = frame_mesh(&sim.0, nodes, strain);
+            let m = frame_mesh(&sim.0.cars[car.0].car, nodes, strain);
             if assets.frame_mesh == Handle::default() {
                 assets.frame_mesh = meshes.add(m);
                 mesh3d.0 = assets.frame_mesh.clone();
@@ -1976,45 +2022,38 @@ fn update_car(
 
 /// The city car's instruments and lever: the speedometer's needle on the road speed (the
 /// replay: the recorded one), the gear lever where the gearbox is.
+#[allow(clippy::type_complexity)]
 fn update_cabin(
     time: Res<Time>,
-    sim: Res<SimRes>,
-    rewind: Res<crate::telemetry::Rewind>,
-    mut q_needle: Query<(&SpeedoNeedle, &mut Transform), (Without<GearLeverVis>, Without<RevNeedle>)>,
-    mut q_lever: Query<(&mut GearLeverVis, &mut Transform), (Without<SpeedoNeedle>, Without<RevNeedle>)>,
-    mut q_rev: Query<(&RevNeedle, &mut Transform), (Without<SpeedoNeedle>, Without<GearLeverVis>)>,
-    mut q_lamps: Query<(&ShiftLamp, &mut Visibility)>,
+    cars: Query<&Shown>,
+    mut q_needle: Query<(&SpeedoNeedle, &ChildOf, &mut Transform), (Without<GearLeverVis>, Without<RevNeedle>)>,
+    mut q_lever: Query<(&mut GearLeverVis, &ChildOf, &mut Transform), (Without<SpeedoNeedle>, Without<RevNeedle>)>,
+    mut q_rev: Query<(&RevNeedle, &ChildOf, &mut Transform), (Without<SpeedoNeedle>, Without<GearLeverVis>)>,
+    mut q_lamps: Query<(&ShiftLamp, &ChildOf, &mut Visibility)>,
 ) {
-    let replay = rewind.shown();
-    let (kmh, gear, rpm) = match replay {
-        Some(v) => (
-            v.ch[crate::rewind::ch::SPEED],
-            v.ch[crate::rewind::ch::GEAR].round() as i32,
-            v.ch[crate::rewind::ch::RPM],
-        ),
-        None => (
-            (sim.0.cars[0].car.telemetry().speed * 3.6) as f32,
-            sim.0.cars[0].car.gearbox().gear,
-            sim.0.cars[0].car.telemetry().rpm as f32,
-        ),
-    };
-    for (n, mut t) in &mut q_needle {
-        *t = needle_transform(n, kmh);
-    }
-    for (n, mut t) in &mut q_rev {
-        *t = rev_transform(n, rpm);
-    }
-    for (l, mut v) in &mut q_lamps {
-        let want = if rpm >= l.rpm { Visibility::Inherited } else { Visibility::Hidden };
-        if *v != want {
-            *v = want;
+    let of = |c: &ChildOf| cars.get(c.parent()).ok();
+    for (n, c, mut t) in &mut q_needle {
+        if let Some(car) = of(c) {
+            *t = needle_transform(n, car.view.ch[ch::SPEED]);
         }
     }
+    for (n, c, mut t) in &mut q_rev {
+        if let Some(car) = of(c) {
+            *t = rev_transform(n, car.view.ch[ch::RPM]);
+        }
+    }
+    for (l, c, mut v) in &mut q_lamps {
+        let lit = of(c).is_some_and(|car| car.view.ch[ch::RPM] >= l.rpm);
+        v.set_if_neq(if lit { Visibility::Inherited } else { Visibility::Hidden });
+    }
     let k = 1.0 - (-time.delta_secs().min(0.1) * 14.0).exp();
-    for (mut l, mut t) in &mut q_lever {
-        let (fore, side) = (l.gate)(gear);
+    for (mut l, c, mut t) in &mut q_lever {
+        let Some(car) = of(c) else {
+            continue;
+        };
+        let (fore, side) = (l.gate)(car.view.ch[ch::GEAR].round() as i32);
         let want = Vec2::new(fore, side);
-        l.lean = if replay.is_some() { want } else { l.lean + (want - l.lean) * k };
+        l.lean = if car.live { l.lean + (want - l.lean) * k } else { want };
         // (Forwards: about Z the other way from leaning back; to the right: about X.)
         let lean = Quat::from_rotation_x(l.lean.y) * Quat::from_rotation_z(-l.lean.x);
         *t = Transform::from_translation(l.pivot).with_rotation(lean * l.base);
@@ -2024,22 +2063,15 @@ fn update_cabin(
 /// The dials' needles (`DialNeedle`) on the road speed and the engine speed (the replay:
 /// the recorded ones).
 fn update_dials(
-    sim: Res<SimRes>,
-    rewind: Res<crate::telemetry::Rewind>,
-    mut q_needle: Query<(&DialNeedle, &mut Transform)>,
+    cars: Query<&Shown>,
+    mut q_needle: Query<(&DialNeedle, &ChildOf, &mut Transform)>,
 ) {
-    if q_needle.is_empty() {
-        return;
-    }
-    let (kmh, rpm) = match rewind.shown() {
-        Some(v) => (v.ch[crate::rewind::ch::SPEED], v.ch[crate::rewind::ch::RPM]),
-        None => {
-            let t = sim.0.cars[0].car.telemetry();
-            ((t.speed * 3.6) as f32, t.rpm as f32)
+    for (n, c, mut t) in &mut q_needle {
+        if let Ok(car) = cars.get(c.parent()) {
+            let ch = &car.view.ch;
+            let v = if n.source == DialSource::Speed { ch[ch::SPEED].abs() } else { ch[ch::RPM] };
+            *t = dial_transform(n, v);
         }
-    };
-    for (n, mut t) in &mut q_needle {
-        *t = dial_transform(n, if n.source == DialSource::Speed { kmh.abs() } else { rpm });
     }
 }
 
@@ -2069,10 +2101,15 @@ fn rev_transform(n: &RevNeedle, rpm: f32) -> Transform {
 fn update_sunroof(
     time: Res<Time>,
     mut meshes: ResMut<Assets<Mesh>>,
-    mut q_roof: Query<(&mut Sunroof, &Children)>,
+    cars: Query<(), With<SimCarOf>>,
+    mut q_roof: Query<(&mut Sunroof, &Children, &ChildOf)>,
     mut q_parts: Query<(&RoofPart, &mut Visibility, &mut Mesh3d)>,
 ) {
-    for (mut roof, children) in &mut q_roof {
+    // (A ghost's roof stays as it was drawn: the option is the driver's car's.)
+    for (mut roof, children, of) in &mut q_roof {
+        if !cars.contains(of.parent()) {
+            continue;
+        }
         let want = if crate::cars::options::roof_open(roof.car).unwrap_or(false) {
             1.0
         } else {
@@ -2115,39 +2152,43 @@ fn update_sunroof(
 
 fn apply_body_mode(
     settings: Res<ViewSettings>,
-    mut assets: ResMut<CarAssets>,
+    mut cars: Query<(Entity, &mut CarAssets), With<SimCarOf>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
-    mut q_body: Query<&mut Visibility, With<BodyPart>>,
+    mut q_body: Query<(Option<&ChildOf>, Option<&CarVisual>, &mut Visibility), With<BodyPart>>,
 ) {
-    if assets.applied_mode == Some(settings.body_mode) {
-        return;
-    }
-    assets.applied_mode = Some(settings.body_mode);
-    let mode = settings.body_mode;
-    for h in std::iter::once(&assets.body_mat).chain(assets.cabin_mat.iter()) {
-        let Some(mut m) = materials.get_mut(h) else {
+    for (root, mut assets) in &mut cars {
+        if assets.applied_mode == Some(settings.body_mode) {
             continue;
-        };
-        match mode {
-            BodyMode::Translucent => {
-                m.base_color = Color::srgba(1.0, 1.0, 1.0, 0.22);
-                m.alpha_mode = AlphaMode::Blend;
-            }
-            _ => {
-                m.base_color = Color::WHITE;
-                m.alpha_mode = AlphaMode::Opaque;
+        }
+        assets.applied_mode = Some(settings.body_mode);
+        let mode = settings.body_mode;
+        for h in std::iter::once(&assets.body_mat).chain(assets.cabin_mat.iter()) {
+            let Some(mut m) = materials.get_mut(h) else {
+                continue;
+            };
+            match mode {
+                BodyMode::Translucent => {
+                    m.base_color = Color::srgba(1.0, 1.0, 1.0, 0.22);
+                    m.alpha_mode = AlphaMode::Blend;
+                }
+                _ => {
+                    m.base_color = Color::WHITE;
+                    m.alpha_mode = AlphaMode::Opaque;
+                }
             }
         }
-    }
-    if let Some(mut g) = materials.get_mut(&assets.glass_mat) {
-        g.base_color = assets.glass.colour(mode);
-    }
-    for mut v in &mut q_body {
-        *v = if mode == BodyMode::FrameOnly {
-            Visibility::Hidden
-        } else {
-            Visibility::Inherited
-        };
+        if let Some(mut g) = materials.get_mut(&assets.glass_mat) {
+            g.base_color = assets.glass.colour(mode);
+        }
+        for (child, top, mut v) in &mut q_body {
+            if child.map(|c| c.parent()).or(top.map(|t| t.0)) == Some(root) {
+                *v = if mode == BodyMode::FrameOnly {
+                    Visibility::Hidden
+                } else {
+                    Visibility::Inherited
+                };
+            }
+        }
     }
 }
 
@@ -2358,7 +2399,7 @@ mod tests {
             .init_resource::<DrawnAs>()
             .init_resource::<crate::telemetry::Rewind>()
             .add_systems(Startup, spawn_car)
-            .add_systems(Update, (respawn_car, update_car, update_cabin, update_dials, update_sunroof, apply_body_mode).chain());
+            .add_systems(Update, (respawn_car, show_cars, update_car, update_frame, update_cabin, update_dials, update_sunroof, apply_body_mode).chain());
         let mut sim = Sim::new();
         sim.set_car(0, kind);
         app.insert_resource(SimRes(sim));

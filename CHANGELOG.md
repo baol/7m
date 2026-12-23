@@ -2,31 +2,76 @@
 
 ## Unreleased
 
-- The help card (H) fits the window: at 1600x900 it was wider than the window and cut on
-  both sides. It is now as wide as the window allows with a margin on every side, its
-  three columns share the width, a long description wraps under itself, and a low window
-  (1280x720) gets the whole card in smaller type. Its rows are reworded to one short
-  phrase each, options separated by " / "; what they leave out is in the manual's
-  "The help card". Esc now closes the card instead of ending the game while it is up.
+- The help card (H) is laid out for the window: it fits with a margin on every side from
+  1280x720 up, its three columns share the width, key caps stand in one column and
+  descriptions in the next, a long description wraps under itself, and a low window
+  (1280x720) gets the whole card in smaller type. What its short rows leave out is in the
+  manual's "The help card".
 - The frame flex view is gone: the frame's tubes are drawn deformed at their true size
   only (the x20 and x100 exaggeration, its F key and the `--flex` option are removed; the
   frame's flex in the physics is as it was). F is free to bind, and a `controls.json`
   that still has a `"frame_flex"` entry loads as before, the entry ignored.
+- A ghost to race: the best timed run of each car in each place is recorded and drives
+  along on the next one, see-through and never in the way. The records pane's Ghost
+  row chooses this car's best, the best of any car, or none.
 - A replay now runs through a reset both ways wherever the reset took the car. After a
   reset to a place far along the road, the drive before it played over empty country: the
   road was loaded round the parked live car only. It is now loaded round the car shown, so
   this also mends replaying a stretch more than about a kilometre back. Play waits while
   the ground loads and says so, and a recording that starts at a change of car or scene
   says that too. Home goes to the start of the recording; it went to the end.
-- Every challenge is listed in the drawer's Records tab, with its type, length and
-  description; **Go** puts the car in the start box of one on your ground and starts it.
-  On the globe each challenge on the earth has a gold ring at its start box, named close
+- Records open in a pane of their own over the game (the drawer's Records entry, the touch
+  menu's Records row): every challenge in one table (name, type, length, place, your best
+  with the car you drive), each with **Go** to its start box, stopped and facing out, on
+  its own scene (the start key there starts the run); beside it the chosen challenge's
+  hall of fame by car or by driver, with set-up, and the chosen line's splits against
+  the best.
+- Esc closes what is open on top (records, touch menu, help card, drawer, globe); with
+  nothing open it asks "Quit 7m?" (Enter quits, Esc stays). B closes the records pane and
+  the card and never quits.
+- Notes can be taken over the records pane (I or F12, not while typing in its driver
+  field) and over "Who's driving?" (F12 only, as I is a letter of the name); the card
+  stays in the picture and takes no click until the notes are done.
+- A card opened while the car waits for its ground after a replay (the records pane, the
+  quit card) holds the game paused until it closes; the car no longer drives on under it,
+  and Go there no longer brings the replay back. Once the wait is over, closing the card
+  lets the car drive at once, with no second wait. A place whose ground cannot be read
+  holds the game no longer than its tries to read it; a car moved in the wait (Go, a
+  jump) waits for its new place in full. On the touch layer the menu stays shut under the
+  quit card, as under the records pane.
+- On the globe each challenge on the earth has a gold ring at its start box, named close
   in: click it and press Enter to land in the box, facing the way the run goes. The
   course's gates and bands are drawn within 400 m and cast no shadow on `low`.
 - The driver's controls are rebuilt inside, with nothing to notice in the driving: keys,
   controller, wheel and touch behave as before. One thing shows: the drawer's Controller
   tab gives the car's own full lock right after a reset or a change of car, where it said
   24.7 degrees until the car had moved on a step.
+- The gamepad's feel, the wheel's and the driving aids' can be tuned while driving, as the
+  keyboard's can: a slider for each of the gamepad's 39 figures, the wheel's 2 and the aids' 6,
+  with its unit, its range and what it does. They are in the drawer's Controller tab, the
+  driving aids at its top under **Player**, **Gamepad feel** and **Wheel feel** at its end, and
+  on the tuning page and in the MCP tools. Each group is saved for the next run in a file of its
+  own. The figures have new names, and speeds in km/h: for a `controls/controller.json`,
+  `controls/aids.json` or `wheels/wheel.json` you wrote for an earlier build the terminal says so
+  and the game's figures drive; the first change you make in the drawer keeps a copy of it.
+- The Controller tab lists what a gamepad's sticks, triggers and buttons do, in place of
+  twelve rows that read "unbound"; a wheel keeps its rows to bind.
+- The keyboard's feel can be tuned while driving: the drawer's Keyboard tab has a
+  slider for each of its 17 figures, from how fast the wheel turns to how far the throttle key
+  presses, saved for the next run and reset one by one or all together; the tuning page and
+  the MCP tools have them too. The game saves them in `controls/keyboard.json`; a file you
+  put there yourself is read at the next start.
+- How each device moves the controls is in files of figures. The keyboard's: how fast the
+  keys turn the wheel and let it centre, how much lock they give at speed, how fast the
+  throttle and brake follow, and how far the brake key presses. The controller's: the
+  stick's steering angle, its help in a slide, flick steering and how fast the triggers
+  follow. The traction aid has a file too, and each device its own handbrake rates, the
+  wheel included. The game drives as before; the figures are changed in the
+  drawer (above) and saved as your own files, `controls/keyboard.json`,
+  `controls/controller.json`, `controls/aids.json` and `wheels/wheel.json` beside
+  `controls.json` (see the manual, "The keyboard's feel" and "The gamepad's feel"). For developers:
+  the self-test and the tests drive on a frozen copy of these files, so tuning the game's
+  figures leaves their results alone.
 - For developers: the car models can be written as GLB files, which Blender opens:
   `7m --export-models DIR` writes every parked vehicle and every driven car,
   `--export-vehicle KIND[,COLOUR] OUT.glb` and `--export-car NAME OUT.glb` one. Wheels,
@@ -57,9 +102,18 @@
   them, `?models=builtin` in the browser. Without the option the models are built in code as
   before. In the files mirrors, wipers, tailpipes and the roadster's hoop are nodes of their
   own (`mirror_l`, `wiper_rear`, `tailpipe`, `hoop`; `aerial` and `rack_...` are known
-  too): they are drawn with the body and are no part of the vehicle's size. In the shadow
+  too): they are drawn with the body and are no part of the vehicle's size. What a trim
+  adds (`trim_...`: added lamps, a stripe) is a node of its own as well, measured with the
+  body. In the shadow
   of a parked car drawn from a driven car's file the lines of light along the windows are
   closed; one faint speck of a few pixels is left in the city car's, its cause not found.
+- The "Try this" card (`--try-card`, `--try`, the MCP's `show_try_card`) no longer covers
+  the road: it sits in the bottom right corner, just above the clock and inclinometer,
+  narrower and with its lines wrapped. It closes as before (a click, Enter or Esc).
+- The help card closes with a click anywhere on it, as the other cards do (H, F1 and
+  Start as before). The click is the card's: it does not turn the camera, and the mouse
+  wheel over the card does not zoom. (With the globe open, a click on a card still
+  chooses the place under it, as it did on the other cards.)
 - In the cockpit the driver now looks back when reversing: with R engaged the view
   turns over the shoulder on the passenger's side, through the rear window, and turns
   forwards again with a forward gear (the chase camera's rule; an unhurried 1.6 s, as a
@@ -72,7 +126,7 @@
   the bricks use, so a house, a tree, a wall or a parked car stands in
   the same place and looks the same in both. What you notice:
   - **The coast road's best times start again.** The first run on the new scene has no best
-    to beat. Your earlier times are kept: the Records tab lists them under the older
+    to beat. Your earlier times are kept: the records pane lists them under the older
     course's notes, as after any change of the course.
   - The cars parked along the roads stand in other places, about as many as before.
   - A place noted as `--at X,Z` on a road scene before this version has new numbers
@@ -308,7 +362,7 @@
   kerbed pavement of the old town at each look at the ground under the tyres, and now
   looks only at the ones near. Measured on the development machine, a step standing in
   the old town costs about a quarter of what it did and driving its streets about a
-  third; the coast road is as before. On a two-core office computer (Intel i3-7100) the
+  third; the coast road is as before. On the low-end reference machine (a two-core office PC) the
   old town's physics could not keep real time before; that machine has not been measured
   since. The ground is the same to the last bit (compared at 10 million points of both
   scenes), so every car drives as before. For developers:
@@ -318,7 +372,7 @@
 - `low` is now for old office computers with integrated graphics: it draws the painted
   sky of the web and iPad versions instead of the real day's sky (no atmosphere, adaptive
   exposure, glow or tone mapping), and every solid surface in its own colour without light
-  and shade. On an Intel HD Graphics 630 a test build with these savings took `low`
+  and shade. On the low-end reference machine a test build with these savings took `low`
   from about 18 to 95 frames a second. There is no time of day on `low`. A soft shade under the car keeps it on the
   road. `medium` and `high` are unchanged, and changing preset switches at once. The web
   and iPad versions are unchanged.

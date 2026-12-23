@@ -198,11 +198,11 @@ fn window_names() -> Vec<String> {
         .map(|v| v.to_string())
         .collect()
 }
+/// The drawer's tabs, then the groups of figures in them (`controls::figures::GROUPS`).
 fn drawer_names() -> Vec<String> {
-    crate::drawer::Tab::all()
-        .iter()
-        .map(|t| t.key().to_string())
-        .collect()
+    let groups = crate::controls::figures::GROUPS.iter().map(|g| g.key());
+    let tabs = crate::drawer::Tab::all().into_iter().map(|t| t.key());
+    tabs.chain(groups).map(str::to_string).collect()
 }
 fn view_counts() -> Vec<String> {
     (1..=crate::views::MAX).map(|n| n.to_string()).collect()
@@ -442,9 +442,9 @@ pub static OPTIONS: &[Opt] = &[
         takes: Takes::Value("NAME"),
         group: Group::Start,
         about: "Drive under this name this run (not saved): the timed run on the coast road keeps\n\
-                its records by driver and by car. The Records tab of the drawer sets the saved name.",
+                its records by driver and by car. The records pane sets the saved name.",
         values: none,
-        default: "the name last set in the Records tab, else Player",
+        default: "the name last set in the records pane, else Player",
         needs: None,
         check: not_empty,
         example: "--scene tusa-cefalu --at lampare --driver Mia",
@@ -549,11 +549,11 @@ pub static OPTIONS: &[Opt] = &[
         short: None,
         takes: Takes::Value("TAB"),
         group: Group::Window,
-        about: "Open the setup drawer on this tab.",
+        about: "Open the setup drawer on this tab (records: the records pane), or on a group of figures in one, unfolded.",
         values: || drawer_names().join(", "),
         default: "closed",
         needs: None,
-        check: |v| one_of(v, &drawer_names(), crate::drawer::Tab::from_key(v).is_some()),
+        check: |v| one_of(v, &drawer_names(), drawer_names().iter().any(|n| n == v)),
         example: "--drawer setups",
     },
     Opt {
@@ -802,8 +802,8 @@ pub static OPTIONS: &[Opt] = &[
         about: "A picture of the run's results without driving a run: the test yard's finish\n\
                 card (yard: with penalties; yard-clean; yard-record; yard-no-time), a yard run\n\
                 under way with its pop-ups (yard-running), the scrub loop's lap card, lap list\n\
-                and gap (loop), a visit's summary (summary), or the name prompt (prompt).\n\
-                Invented times; nothing is saved. Start in the place: --at yard-park or\n\
+                and gap (loop), a visit's summary (summary), the name prompt (prompt), or the\n\
+                quit card (quit). Invented times; nothing is saved. Start in the place: --at yard-park or\n\
                 --at circuit.",
         values: || crate::results_demo::NAMES.join(", "),
         default: "",

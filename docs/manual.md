@@ -1,6 +1,8 @@
 # 7m player's guide
 
-The in-game help (H, F1 or the gamepad's Start) lists every key as bound now. This guide covers
+The in-game help (H, F1 or the gamepad's Start) lists every key as bound now; the same
+keys close it, and so does a click anywhere on the card (that click does not turn the
+camera; a click beside the card, on the dimmed view, still does). This guide covers
 what the help has no room for. Building, testing and the developer tools are in
 [developing.md](developing.md); the real-road scenes and their data in
 [real-roads.md](real-roads.md).
@@ -947,7 +949,8 @@ to the lot's wall.
   the car is put down and the 5 s counted, the clock still held. After the car was moved some other
   way (back to the start, a new car or scene) the way it drove before is forgotten: R
   from the land then goes to the nearest way. Replay and rewind are unchanged. Elsewhere
-  (the lot, the training area, the roads) R puts the car back on its wheels where it is.
+  R puts the car back on its wheels: where it is on the lot and in the training area, on a
+  road scene at the nearest point of a road, in the right-hand lane the way it was facing.
 - **Cones** stand up again when a run or a lap starts (those within 5 m of the car's centre
   stay as they lie, so none is stood up under or against the car); a cone already down then is not counted.
 - Off the edge of the place, into the lot or onto the other place's ground, a run under
@@ -961,6 +964,16 @@ to the lot's wall.
   and `record    1:39.0 · Anna · hatchback 4x4 · 12 Dec`, the record being the best of
   all cars' bests in that place. A file from an earlier version loads; its bests show a
   dash for the name and the date until they are beaten.
+- **The ghost.** The best run is recorded, and drives along on your next one: the same car,
+  see-through, from the moment your clock starts, on every lap again. It is a picture only:
+  no contact, no sound, no shadow, and it fades out where it comes within 6 m of your car.
+  It runs by driving time, so penalties do not hold it up; a reset shows as a jump. The
+  **Ghost** row in the records pane's header, beside the driver, chooses **this car's best** (as it comes),
+  **the best of any car** in that place, or **none**; the choice is kept. A run is kept as
+  the ghost when it is the first or faster than the one before (on the coast road: for the
+  same set-up, as its records are); times set before this version have none until the next
+  run. A course that has changed starts without a ghost. Rewinding shows it for the lap or
+  run under way, not for one already finished.
 
 ### The coast road: Lampare to Cefalù
 
@@ -1081,9 +1094,9 @@ Emanuele by the shore: 24.1 km with ten splits on the way.
   read instead, so a split or the finish moved there shows at the next start. A file the
   game cannot use (a field missing, a line off its street) is named in the log with the
   line and the field, and the scene then has no timed run. Each course has a **version**,
-  and the drawer's Records tab shows which version each record belongs to. Scene pack 6
+  and the records pane shows which version each record belongs to. Scene pack 6
   opened a new list of best times (its course stands a little differently), with no best
-  to beat yet; every time set before stays in the Records tab under the older course's
+  to beat yet; every time set before stays in the records pane under the older course's
   notes. Times set on scene pack 6 stay current with the course read from its file: the
   file names pack 6's course as its own. A copy you have edited is a new course, with its
   own list. Nothing is deleted.
@@ -1113,13 +1126,13 @@ Emanuele by the shore: 24.1 km with ten splits on the way.
   totals on the same course version; a split compares with a record's split of the same
   name while its distance from the start is the same within 5 m, so after a rebake that
   moves only the finish the splits before it still compare.
-- **The Records tab** of the setup drawer (Tab) has the driver's name (Player until you
+- **The records pane** (the drawer's Records entry) has the driver's name at its top (Player until you
   type another; Enter or a click elsewhere keeps it; `--driver NAME` for one run). It is
   the one name of the game: the name last given to **Who's driving?** shows here, and a name typed here is the one the next prompt offers (Player,
   the name until you give one, is offered as no name; a name longer than the prompt's 12
-  characters is offered cut, and kept whole if you confirm it unchanged). Then the
-  best run per car and per driver on the course as it is now with their splits, and the
-  records of older course versions under their notes. They are kept in
+  characters is offered cut, and kept whole if you confirm it unchanged). With the coast
+  road chosen it shows its hall of fame per car and per driver on the course as it is now,
+  the chosen line's splits, and the records of older course versions under their notes. They are kept in
   `road_records.json` (see [Where your files live](#where-your-files-live); the web build
   keeps them in the browser's storage, as its settings). A file that cannot be read is
   kept beside it as `road_records.damaged-1.json` (then `-2`, ...) and the records start
@@ -1318,20 +1331,21 @@ driven street.)
 ### The help card
 
 H, F1 or a gamepad's Start opens the help card over the game, and closes it again; Esc
-closes it too, as it closes the globe, the name prompt and the notes, and does not end
-the game while the card is up (in the browser and on the iPad as well, where Esc never
-ends the game). It lists the keys as bound now, the gamepad's buttons and the globe's keys, in three columns,
-one short phrase a row: what the key does, then what it steps through, separated by " / ".
+or a click anywhere on it closes it too. It lists the keys as bound now, the gamepad's
+buttons and the globe's keys, in three columns, one short phrase a row: what the key
+does, then what it steps through, separated by " / ".
 
 The card always fits the window, with at least 24 points between it and the window's
 edge on every side, from 1280x720 up:
 
-- It is as wide as the window allows, up to 1480 points, and its three columns share that
+- It is as wide as the window allows, up to 1480 points at the full type, and its three columns share that
   width equally. In each column the key caps stand under each other and the descriptions
   start on one line beside them.
 - A description too long for its column wraps under itself, after a slash where it has
-  one, so that a list breaks between two of its names. The list of cars does at every
-  size; nothing is cut and the card does not scroll.
+  one, so that a list breaks between two of its options. With the default keys no row
+  needs it at 1280x720, 1600x900 or 1920x1080; a narrow, tall window (1280x1024) wraps
+  the longest, and keys bound to long names can. Nothing is cut and the card does not
+  scroll.
 - In a low window the whole card is set in smaller type, in steps: descriptions of 13.5,
   12.5, 11.5, 10.5 or 9.5 points, the largest at which the card fits, and every key cap
   and gap with them. 1600x900 and larger get the full 13.5 points, 1280x720 gets
@@ -1341,15 +1355,16 @@ edge on every side, from 1280x720 up:
 
 What its rows leave out, for room:
 
-- **car's own control: roof / 4x4 lever** is the city car's sunroof and the hatchback
-  4x4's transfer lever; the other cars have none.
-- **engine** has two rows because two cars have a second engine: the roadster's 2.0 l and
+- **car's own control** is the city car's sunroof and the hatchback 4x4's transfer lever;
+  the other cars have none.
+- **switch engine** is for the two cars with a second engine: the roadster's 2.0 l and
   1.6 l, the cup hatchback's cup engine and its free intake.
-- **reset here; loop, yard: safe spot nearby**: R puts the car back on its wheels where
-  it is; on the Scrub Loop and in the Test Yard it moves it to the nearest safe spot
-  (see [Timed runs](#timed-runs)).
-- **restart the timed run (name kept)** also puts the car back in the start box, and
-  does not ask who is driving again.
+- **reset** puts the car back on its wheels: where it is on the lot, at the nearest point
+  of a road on a road scene, at the nearest safe spot on the Scrub Loop and in the Test
+  Yard (see [Timed runs](#timed-runs)).
+- **back to the start** stands the cones up again too.
+- **start a timed run** works with the car stopped in a start box; **restart the timed
+  run** puts the car back in the box and does not ask who is driving again.
 - **clock**: the H, D and M of its row are the round buttons at the corners of the HUD's
   clock (see [The HUD](#the-hud)).
 
@@ -1375,21 +1390,28 @@ The default keys (by their place on the keyboard; the letters are those of a US 
 | camera / body view | C / B |
 | pause and replay | P |
 | input aids on / off | T |
-| engine 2.0 l / 1.6 l (roadster) | L |
+| engine: 2.0 l / 1.6 l (roadster), cup / free intake (cup hatchback) | L |
 | car's own control: the city car's roof, the hatchback 4x4's lever | X / J |
 | next car | O |
 | engine sound on / off | V |
 | minimap near / wide / off | U |
 | screenshot with notes | I (F12 too) |
 
-Shifting down goes on past first: neutral, then reverse (the help card's "past 1st: N,
-R").
+Shifting down goes on past first: neutral, then reverse.
 
 Fixed, whatever the layout: H and F1 (help), Tab (setup drawer), F2 (Controller tab), F3
-(telemetry), F12 (screenshot), Esc (closes the help card when it is up, otherwise quit;
-the quit is not there in the browser or on iOS). While replaying,
+(telemetry), F12 (screenshot), Esc (see below). While replaying,
 Space, the arrows, [ ], Home and End work the replay (see
 [Telemetry and replay](#telemetry-and-replay)).
+
+**Esc** closes what is open on top, one thing a press: the records pane, the touch menu,
+the help card, the setup drawer, the globe, in that order. With nothing open it asks
+"Quit 7m?": Enter quits, Esc stays. Where Esc already means something on the card
+in front it keeps that meaning: a text field you are typing in (Esc leaves the field),
+"Who's driving?" (keeps the last name), the notes screen,
+the Keyboard tab waiting for a key (cancels), the "Try this" card (closes it). A
+controller's B closes the records pane and the quit card the same way and never quits
+(in driving B shifts up). In the browser and on iOS nothing quits: Esc only closes.
 
 Back to the start is Cmd-R on macOS and Ctrl-R on Windows and Linux (R with the
 command key held; R alone stays the reset where you are, and does not also fire while Cmd
@@ -1428,6 +1450,73 @@ that does not make sense (an unknown name, a fixed key, more than two keys) give
 action its default keys. A file saved before the car's own control was one action carries
 its `"four_wheel_drive"` and `"sunroof"` entries over to `"car_control"` (one key from
 each, none twice; an entry `"car_control"` in the file wins).
+
+#### The keyboard's feel
+
+How the keys move the controls is a set of figures you can change while you drive: the
+drawer's Keyboard tab begins with **Keyboard feel**: a part to open for the steering, the
+throttle, the brake and the handbrake, and in it a slider for each figure, its unit and range
+under it. A change acts at once, for every car. A changed figure is yellow with the game's value
+beside it; **R** puts one back, **reset all to the game's** all of them. The [tuning
+page](#tuning-from-a-phone-or-tablet) has them too.
+
+Your figures are saved half a second after the last change, or when you leave the game
+with Esc or by closing its window, all of them, in `keyboard.json` in the folder
+`controls` beside `controls.json` (see [Where your files
+live](#where-your-files-live)). The reset of all moves that file aside, to
+`keyboard.json.before-reset-` and the date. You can edit it too: it is read when the game
+starts. A figure it lacks is taken from the game's and written into it. If a figure is out of
+range, or the file is of the first form (`"format": 1`, with other names), the terminal says
+so with the line and the game's figures drive; the next save keeps a copy of it first.
+
+| Figure | Game's | Unit | What it does |
+| --- | --- | --- | --- |
+| `steer.turn_in_speed` | 2.2 | full locks per second | how fast the wheel turns while a steering key is held, standing still |
+| `steer.turn_in_halves_at` | 36 | km/h | the speed at which the wheel turns in half as fast |
+| `steer.return_speed` | 3.5 | full locks per second | how fast the wheel comes back when the key is let go, standing still; it never comes back slower than it turns in |
+| `steer.return_halves_at` | 90 | km/h | the speed at which the wheel comes back half as fast |
+| `steer.reach_halves_at` | 50.4 | km/h | the speed at which the reach of a held steering key, how far it steers, is half of what it is when parking |
+| `steer.least_reach` | 0.18 | share of full lock | a held steering key always reaches at least this far, however fast |
+| `steer.reach_sharpness` | 2 | exponent | how sharply the reach of a held steering key shrinks around the speed at which it halves; meant as a whole number, a fraction works |
+| `steer.parking_lock_halves_at` | 14.4 | km/h | a car with more lock than the reference: the speed at which half of its extra lock is left |
+| `steer.parking_lock_sharpness` | 4 | exponent | how sharply the extra lock of a car with more than the reference goes away around the speed at which it halves; meant as a whole number, a fraction works |
+| `throttle.press_speed` | 5 | pedal travels per second | how fast the throttle goes down while its key is held; 5 is a fifth of a second for all of it |
+| `throttle.release_speed` | 8 | pedal travels per second | how fast the throttle comes up when its key is let go |
+| `throttle.full_press` | 1 | share of pedal | how far a held throttle key presses |
+| `brake.full_press` | 0.7 | share of pedal | how far a held brake key presses; 1 is all the way, which locks wheels |
+| `brake.press_speed` | 5 | pedal travels per second | how fast the brake goes down while its key is held |
+| `brake.release_speed` | 10 | pedal travels per second | how fast the brake comes up when its key is let go |
+| `handbrake.pull_speed` | 10 | lever travels per second | how fast the handbrake comes on |
+| `handbrake.release_speed` | 10 | lever travels per second | how fast the handbrake lets go |
+
+The file has no keys in it: those stay in `controls.json`. The runs that only take
+pictures or measure use the game's figures, and the self-test a fixed set of its own.
+
+The gamepad, the wheel and the driving aids have figures of the same kind, each in a file and a
+group of its own: [the gamepad's feel](#the-gamepads-feel), [the wheel's](#the-wheels-feel) and
+[the driving aids'](#the-driving-aids-figures). They are changed, saved, reset and read as the
+keyboard's are. Each file is read, and refused, on its own: a mistake in one leaves the others in
+use. The handbrake moves by the file of the device that gives the pedals at that moment: the
+gamepad's or the wheel's while it does, the keyboard's while a pedal key is held or nothing else
+gives the pedals.
+
+#### The driving aids' figures
+
+With aids on (T) the throttle key backs off when the driven wheels spin: the key only, a
+gamepad's trigger and a wheel's pedal give the throttle you ask for. How it does is yours, not a
+device's: the group **Driving aids** is at the top of the drawer's Controller tab, under
+**Player**; open it, then **Traction aid (throttle key)**. The figures are saved
+in `aids.json` in the folder `controls` beside `controls.json`. The aid sets the most throttle you
+get, brings that down while the wheels spin and gives it back when they grip.
+
+| Figure | Game's | Unit | What it does |
+| --- | --- | --- | --- |
+| `traction.acts_above_slip` | 0.12 | slip ratio | how much faster than the road the driven wheels may turn before the throttle is eased; 0.12 is 12 % |
+| `traction.throttle_cut_speed` | 2 | pedal travels per second | how fast the most throttle you get comes down just above that slip |
+| `traction.cut_more_per_slip` | 20 | per second for each 1 of slip | how much faster the throttle is eased the more the wheels spin; 20 adds 2 pedal travels per second for each further 10 % |
+| `traction.fastest_cut` | 8 | pedal travels per second | the fastest the throttle is eased, however much the wheels spin |
+| `traction.give_back_speed` | 1.2 | pedal travels per second | how fast the throttle is given back once the wheels grip |
+| `traction.least_throttle` | 0.1 | share of pedal | the throttle that is always left to you; 1 turns the easing off |
 
 ### Gamepad
 
@@ -1499,7 +1588,10 @@ small correction and a long one a big one, and a flick turns the wheels as far a
 tap of the same length would (about 2 deg for a tenth of a second at 60 km/h, 1.5 deg at
 100 km/h; the plain stick gives 8 and 6). Small and slow stick movements stay
 proportional exactly as before, and holding the stick at the edge still reaches the same
-lock, only at the keyboard's pace (full lock at 30 km/h in 0.75 s instead of 0.2). The
+lock, only at the keyboard's pace (full lock at 30 km/h in 0.75 s instead of 0.2). These
+are the keyboard's rates as the game has them: the flick keeps its own figures, in the
+controller's file (below), so a change in your own copy of the keyboard's file leaves the
+flick as it is. The
 key's centring is quicker than its turning in, so flicks far apart do not add up: each
 flick is its own small step and back, as with keys; to hold an angle, hold the stick
 (at the edge, or part way for the proportional angle). With the tail out (past 4 deg of rear slip angle) there are no
@@ -1507,6 +1599,64 @@ flicks: the stick law above is unchanged, so catching a slide works as before. T
 in the Controller tab (F2), **Gamepad stick**, **flick steering** (saved in
 `controls.json`, the web build in the browser's storage); off, the stick is always the
 plain angle described above.
+
+#### The gamepad's feel
+
+The figures behind all this are at the end of the drawer's Controller tab: open **Gamepad feel**,
+then a part of it (the stick, a slide, flicks, the throttle, the brake, the handbrake). They work as
+[the keyboard's](#the-keyboards-feel) do and are saved in `controller.json` in the folder
+`controls` beside `controls.json`. The response curves, the flick's switch and the bindings stay in
+`controls.json`. A thumb on the touch screen goes through the same steering and pedals, so the
+gamepad's figures are the touch screen's too. Its HANDBRAKE bar pressed with no pedal held moves at
+the keyboard's handbrake speeds.
+
+Some figures stay in order, the later one above the earlier: the speeds of the slip allowance
+(`allowance_whole_to`, `fast_allowance_at`, `top_allowance_from`), where a slide begins and is
+whole, and where the catch starts and is whole. A change that would pass the other one is not
+taken, a reset of one figure included, and the line at the bottom of the drawer says which; move
+that one first, or reset all.
+
+| Figure | Game's | Unit | What it does |
+| --- | --- | --- | --- |
+| `stick.full_stick_corner` | 1.2 | g | with aids on, full stick turns the wheels as far as a corner of this many g needs at the speed driven, and by the slip allowance more |
+| `stick.slip_allowance` | 6 | degrees | how much further full stick turns the wheels than the corner needs, for the tyres' slip, before speed takes some of it away |
+| `stick.allowance_whole_to` | 100.8 | km/h | the slip allowance over speed, first point: up to this speed it is whole |
+| `stick.fast_allowance` | 2.5 | degrees | what is left of the slip allowance when driving fast; less of it keeps the car steadier |
+| `stick.fast_allowance_at` | 169.2 | km/h | the slip allowance over speed, second point: at this speed it has come down to the one when fast |
+| `stick.top_allowance` | 2 | degrees | what is left of the slip allowance at the highest speeds |
+| `stick.top_allowance_from` | 199.8 | km/h | the slip allowance over speed, third point: from this speed on it is the one at the top |
+| `stick.slide_front_slip` | 9 | degrees | in a slide: how far full stick points the front tyres away from where they are going |
+| `stick.follow_rate` | 12 | per second | how eagerly the wheels follow the stick: each second they would cover the distance left this many times |
+| `stick.follow_slows_from` | 59.4 | km/h | in a slide: the speed above which the wheels follow the stick more slowly |
+| `stick.follow_slows_sharpness` | 2.5 | exponent | in a slide: how sharply the wheels follow the stick more slowly as the speed grows; 0 is not at all |
+| `stick.fastest_turn` | 10 | full locks per second | the fastest the wheels turn to follow the stick |
+| `stick.hand_speed` | 800 | degrees of steering wheel per second | how fast the hands turn the steering wheel at most while the tail is in line |
+| `slide.begins_at` | 4 | degrees of rear slip | how far out the tail is when the wheels start to steer into the slide by themselves; from there on there are no flicks |
+| `slide.whole_at` | 8 | degrees of rear slip | how far out the tail is when the wheels steer into the slide fully |
+| `slide.catch` | 4 | degrees per rad/s | how much the hands steer against the car's rotation, for each rad/s of it |
+| `slide.catch_from` | 90 | km/h | with the tail in line: the speed at which steering against the car's rotation starts to come in |
+| `slide.catch_whole_at` | 180 | km/h | with the tail in line: the speed at which steering against the car's rotation is whole |
+| `slide.help_from` | 7.2 | km/h | with aids on: the speed from which steering into a slide and the catch come in |
+| `slide.help_whole_over` | 10.8 | km/h | with aids on: how much more speed it takes until they are whole |
+| `slide.counts_from` | 7.2 | km/h | the speed above which a tail that is out counts as a slide, in which there are no flicks |
+| `flick.edge` | 0.85 | share of stick travel | how far out the stick is at its edge; reaching it starts a flick |
+| `flick.starts_at` | 10 | stick travels per second | how fast an outward push of the stick has to be to start a flick |
+| `flick.ends_after` | 0.03 | seconds | how long the stick has to be slower than what starts a flick for the flick to end |
+| `flick.smoothing` | 0.02 | seconds | the time over which the stick's speed is measured |
+| `flick.ends_within` | 0.002 | share of full lock | how near the wheels have to be to the stick's own angle for a flick that reached the edge to end |
+| `flick.turn_in_speed` | 2.2 | full locks per second | how fast a flick turns the wheel, standing still |
+| `flick.turn_in_halves_at` | 36 | km/h | the speed at which a flick turns the wheel half as fast |
+| `flick.return_speed` | 3.5 | full locks per second | how fast a flick brings the wheel back, standing still; it never comes back slower than it turns in |
+| `flick.return_halves_at` | 90 | km/h | the speed at which a flick brings the wheel back half as fast |
+| `flick.reach_halves_at` | 50.4 | km/h | a flick's turning and return slow with its reach too: the speed at which that is half of what it is when parking |
+| `flick.least_reach` | 0.18 | share of full lock | the reach a flick's turning and return slow with is always at least this, however fast |
+| `flick.parking_lock_halves_at` | 14.4 | km/h | a car with more lock than the reference: the speed at which half of its extra lock is left in a flick's reach |
+| `throttle.press_speed` | 30 | pedal travels per second | how fast the throttle follows its trigger down; 30 is a thirtieth of a second for all of it |
+| `throttle.release_speed` | 40 | pedal travels per second | how fast the throttle comes up when its trigger is let go |
+| `brake.press_speed` | 20 | pedal travels per second | how fast the brake follows its trigger down |
+| `brake.release_speed` | 20 | pedal travels per second | how fast the brake comes up when its trigger is let go |
+| `handbrake.pull_speed` | 10 | lever travels per second | how fast the handbrake comes on |
+| `handbrake.release_speed` | 10 | lever travels per second | how fast the handbrake lets go |
 
 **Right stick.** Up shifts up, down shifts down, one gear per push: a push counts once the
 stick passes 60 % of its travel, and the next one only after it has come back under 30 %,
@@ -1524,8 +1674,14 @@ closes the menu. While the help shows, A or B closes it.
 
 ### Steering wheel and pedals
 
-Press F2 (or open the drawer's Controller tab). Each detected device shows its live raw
-axes and buttons and a **bind** button per function: steering, throttle, brake, clutch,
+Press F2 (or open the drawer's Controller tab). A gamepad needs no binding: under
+**Bindings** the tab lists what each of its sticks, triggers and buttons does, marked
+"built in", with ON beside the one you press. Those cannot be changed yet, and there is no
+**bind** button for a gamepad. The game tells a wheel from a gamepad by the device's name
+until it is bound; a wheel it takes for a gamepad gets its rows back with **this is a
+wheel** under the list, and a wheel with nothing bound yet drives as a gamepad while no
+gamepad is connected. Every device shows its live raw axes and buttons; a wheel has a
+**bind** button per function: steering, throttle, brake, clutch,
 shift up, shift down, handbrake, reset, camera, start run, restart run (the timed run) and
 the car's own control (the roof, the 4x4 lever); the last three are unbound until you
 bind them. After **bind**, move the control: for an
@@ -1543,6 +1699,18 @@ the clutch directly (the automatic clutch still works with the pedal up). The
 connected (it says which device it edits, and the gamepad stays selectable); for them it
 starts linear with max 1.00, and stays so unless you change it. The curve applies to the
 steering fraction of full lock and to each pedal after the brake gamma.
+
+#### The wheel's feel
+
+The handbrake is a button on a wheel, so the lever takes a moment to go up and down: a tenth of a
+second each way. How fast is in the group **Wheel feel**, at the end of the drawer's Controller
+tab. It works as [the keyboard's](#the-keyboards-feel) does, is saved in `wheel.json` in the folder
+`wheels` beside `controls.json`, and is used while the wheel's pedals are.
+
+| Figure | Game's | Unit | What it does |
+| --- | --- | --- | --- |
+| `handbrake.pull_speed` | 10 | lever travels per second | how fast the handbrake comes on |
+| `handbrake.release_speed` | 10 | lever travels per second | how fast the handbrake lets go |
 
 Bindings, wheel settings, force feedback and response curves are saved in `controls.json`
 (see [Where your files live](#where-your-files-live)) half a second after a change. Response curves are under
@@ -1613,7 +1781,7 @@ earlier version saves only its own keys, so the new settings are mapped afresh f
 and both aid switches return to on.
 
 The force is zeroed while paused, during a reset, when the window loses focus and if the
-frames stop. Quit with Esc: if the game is killed, the wheel may keep its last force until
+frames stop. Quit with Esc, then Enter: if the game is killed, the wheel may keep its last force until
 it is replugged.
 
 Where it has been tried: the G29 is driven with force feedback on macOS. A G29 has been
@@ -1711,7 +1879,9 @@ pins and their texts, and a `.txt` (the screenshot's, plus each note with its pi
 ground point under it: where the camera ray meets the terrain, buildings and walls not
 counted) go to `7m-notes` on the Desktop (`$M7_HOME/7m-notes` when `M7_HOME` is set; the
 data folder when there is no Desktop); a toast says where. The web build copies the notes
-with the location line instead.
+with the location line instead. Notes can be taken over the records pane too (I or F12,
+not while typing in its driver field) and over "Who's driving?" (F12 only: there I is a
+letter of the name); the card stays in the picture and takes no click until note mode ends.
 
 ## Setup drawer
 
@@ -1738,14 +1908,30 @@ It also holds the **graphics quality** row (see [Graphics quality and frame rate
 the **Time of day** row (see [Time of day](#time-of-day)) and the **Reverse view** row
 (see [Reverse view](#reverse-view)).
 
-The **Records** tab starts with every challenge: its name, its type, its length, and
-its description when you hover over it. A challenge on the ground you are on (the parking
-lot, or the scene you are driving) has a **Go** button: it puts the car in the challenge's
-start box, facing the way out, stopped, and starts it as the start pressed in the box does,
-under the last name given (with none given yet, under no name, as a run started
-without the name prompt), so its course comes out and the run is armed a second later.
-A challenge on other ground shows where it is instead; one here whose only marks are its box and flag (a list
-entry with no course file yet) says "box only, no course yet".
+The **Records** entry of the drawer, or the touch menu's **Records** row, opens the
+records pane over the game, which waits paused behind it. On its left, one table of every
+challenge: its name, its type, its length, its place and your best with the car you are
+driving (a dash if you have none); hover over a name for its description. A challenge
+whose only marks are its box and flag (a list entry with no course file yet) says "box
+only" as its type. Every row has **Go**: it closes the pane and takes you to the
+challenge's start box, stopped, facing the way out, loading its scene first if you are on
+another, and starts nothing; the start key in the box starts the run, as everywhere. The
+row chosen at first is the challenge whose box is nearest you on the ground you are on,
+else the first. On its right, the chosen challenge's hall of fame: one line per car (or,
+with **By driver**, per driver) with its best time, driver, date and set-up (the options
+fitted, the input aid on or off: each is a record of its own), the car you drive marked
+with "<". Choose a line for its splits below, each with its time and its gap to the best
+(by driver, to the best of that car too). The heading names the file that keeps the
+times (`road_records.json` for the coast, `best_times.json` for the lot, in the game's
+data folder); hover over it for its whole path. The header, beside the driver's name, has
+the **Ghost** row: which run drives along on a timed run (see "The ghost").
+Mouse and touch: click or tap. Keys and controller: up and down within a side, left and
+right between the sides, Enter or A on a challenge is its Go, Space or Y switches by car
+and by driver; up from the top of either side reaches the Ghost row, where left and right
+(or Enter, A) choose and down goes back. Esc or B closes the pane. A wheel's buttons do not work the pane yet: use
+the keys, the mouse or a controller. The parking lot's challenges keep, for now, one
+best per car with who drove it and its penalties, without splits or set-up: their "by
+driver" list is each driver's best among those.
 
 ### Time of day
 
@@ -2059,7 +2245,7 @@ When the window is within the cap (and always on `high`) the view is drawn strai
 the window as before.
 
 `low` is meant for old office computers with integrated graphics, whose frame is limited
-by the work done for every pixel (on an Intel HD Graphics 630 the game as released drew 18
+by the work done for every pixel (on such a computer of about 2017 the game as released drew 18
 frames a second on `low`, and about 95 in a test build with these savings). It draws the painted sky of the web and
 iPad versions and a distant haze in place of the real day's sky, with its atmosphere,
 light that adapts to the brightness, glow and tone mapping, and it draws every solid
@@ -2166,16 +2352,21 @@ passes: their cost on a real graphics card has not been measured yet.
 | | macOS | Linux |
 | --- | --- | --- |
 | controller and key bindings (`controls.json`) | `~/Library/Application Support/7m/` | `$XDG_CONFIG_HOME/7m/` (default `~/.config/7m/`) |
-| graphics quality and reverse view (`graphics.json`) | `~/Library/Application Support/7m/` | `$XDG_CONFIG_HOME/7m/` (default `~/.config/7m/`) |
+| the keyboard's figures as you set them, read instead of the game's (`controls/keyboard.json`) | `~/Library/Application Support/7m/controls/` | `$XDG_CONFIG_HOME/7m/controls/` (default `~/.config/7m/controls/`) |
+| the gamepad's figures as you set them (`controls/controller.json`) | `~/Library/Application Support/7m/controls/` | `$XDG_CONFIG_HOME/7m/controls/` (default `~/.config/7m/controls/`) |
+| the driving aids' figures as you set them (`controls/aids.json`) | `~/Library/Application Support/7m/controls/` | `$XDG_CONFIG_HOME/7m/controls/` (default `~/.config/7m/controls/`) |
+| the wheel's figures as you set them (`wheels/wheel.json`) | `~/Library/Application Support/7m/wheels/` | `$XDG_CONFIG_HOME/7m/wheels/` (default `~/.config/7m/wheels/`) |
+| graphics quality, reverse view and the ghost's choice (`graphics.json`) | `~/Library/Application Support/7m/` | `$XDG_CONFIG_HOME/7m/` (default `~/.config/7m/`) |
 | time of day shift (`sky.json`) | `~/Library/Application Support/7m/` | `$XDG_CONFIG_HOME/7m/` (default `~/.config/7m/`) |
 | chosen car (`car.json`) | `~/Library/Application Support/7m/` | `$XDG_CONFIG_HOME/7m/` (default `~/.config/7m/`) |
 | touch help seen (`touch.json`, `{"help_seen": true}`; touch controls only) | `~/Library/Application Support/7m/` | `$XDG_CONFIG_HOME/7m/` (default `~/.config/7m/`) |
 | saved setups (`setups/*.json`; the hatchback 4x4's in `setups/hatchback-4x4/`) | `~/Library/Application Support/7m/setups/` | `$XDG_DATA_HOME/7m/setups/` (default `~/.local/share/7m/setups/`) |
 | best times on the Scrub Loop and in the Test Yard (`best_times.json`) | `~/Library/Application Support/7m/` | `$XDG_DATA_HOME/7m/` (default `~/.local/share/7m/`) |
 | the coast road's records (`road_records.json`) | `~/Library/Application Support/7m/` | `$XDG_DATA_HOME/7m/` (default `~/.local/share/7m/`) |
+| the ghosts, one per place and car, on the coast road also per set-up (`ghosts/*.json`, about 60 KB a minute; the web build keeps the last one) | `~/Library/Application Support/7m/ghosts/` | `$XDG_DATA_HOME/7m/ghosts/` (default `~/.local/share/7m/ghosts/`) |
 | your copy of the coast road's course, read instead of the game's (`challenges/coast.json`) | `~/Library/Application Support/7m/challenges/` | `$XDG_DATA_HOME/7m/challenges/` (default `~/.local/share/7m/challenges/`) |
 | your copy of the list of challenges (where each start box and flag stands), read instead of the game's at the next launch (`challenges/list.json`) | `~/Library/Application Support/7m/challenges/` | `$XDG_DATA_HOME/7m/challenges/` (default `~/.local/share/7m/challenges/`) |
-| driver's name for every timed run: the last one given to **Who's driving?** or the Records tab (`driver.json`, `{"driver": "Anna"}`) | `~/Library/Application Support/7m/` | `$XDG_CONFIG_HOME/7m/` (default `~/.config/7m/`) |
+| driver's name for every timed run: the last one given to **Who's driving?** or the records pane (`driver.json`, `{"driver": "Anna"}`) | `~/Library/Application Support/7m/` | `$XDG_CONFIG_HOME/7m/` (default `~/.config/7m/`) |
 | last drive (`telemetry.csv`) | `~/Library/Application Support/7m/` | `$XDG_DATA_HOME/7m/` (default `~/.local/share/7m/`) |
 | screenshots (I or F12, `screenshots/shot-*.png` and `.txt`) | `~/Library/Application Support/7m/screenshots/` | `$XDG_DATA_HOME/7m/screenshots/` (default `~/.local/share/7m/screenshots/`) |
 

@@ -13,7 +13,7 @@
 
 use crate::car_view::{
     self, iso_to_transform, p3, Body, BodyPart, CarRoot, CarVisual, CycleWing, DialNeedle,
-    DialSource, DrawnBody, FrameVis, GearLeverVis, RevNeedle, RoofPart, ShiftLamp, SpeedoNeedle,
+    DialSource, DrawnBody, FrameVis, GearLeverVis, Look, RevNeedle, RoofPart, ShiftLamp, SpeedoNeedle,
     SteeringWheelVis, Sunroof, WheelVis,
 };
 use crate::cars::CarKind;
@@ -21,7 +21,7 @@ use crate::glb::axes;
 use crate::meshes::MeshBuilder;
 use crate::model_contract::{self as contract, MaterialIs, WHEELS};
 use crate::models::{linear, srgb, ModelError, ModelFile, Painted, Pieces, Triangles, WHEEL_OFF};
-use crate::sim::Sim;
+use crate::sim_car::SimCar;
 use crate::vehicles::PALETTE;
 use bevy::light::NotShadowReceiver;
 use bevy::prelude::*;
@@ -175,7 +175,7 @@ pub struct DrivenCar {
     own_frame: Vec3,
     /// Where its wheels stand in the file's frame, from the physics.
     pub wheels: [Vec3; 4],
-    /// The tyre the file's wheels are drawn as (`car_view::drawn_tyre`): the one the car has
+    /// The tyre the file's wheels are drawn as (`cars::CarDef::drawn_tyre`): the one the car has
     /// in a tool run, which is what the export writes.
     tyre: Option<(f32, f32)>,
 }
@@ -611,24 +611,26 @@ fn with_daylight(b: &mut MeshBuilder) {
 }
 
 impl DrivenCar {
-    /// Spawn the car in palette colour `colour`, as `car_view::spawn_prop_car` and
+    /// Spawn the car on `root` with this look, as `car_view::spawn_prop_car` and
     /// `spawn_roadster` do.
     pub fn spawn(
         &self,
         commands: &mut Commands,
-        sim: &Sim,
+        root: Entity,
+        sim_car: &SimCar,
+        place: Option<Vec3>,
+        look: Look,
         meshes: &mut Assets<Mesh>,
         materials: &mut Assets<StandardMaterial>,
-        colour: usize,
     ) {
         let kind = self.kind;
-        let car = &sim.cars[0].car;
+        let (car, colour) = (&sim_car.car, look.paint);
         let pose = car.chassis_pose();
         let centres = [0, 1, 2, 3].map(|i| {
             let w = car.wheel_pose(i);
             p3(&pose.inverse_transform_point(&Point3::from(w.translation.vector)))
         });
-        let offset = frame(kind, centres).unwrap_or(self.own_frame);
+        let offset = place.or_else(|| frame(kind, centres)).unwrap_or(self.own_frame);
 
         // What the code's own model says besides its meshes: the glass' tint, the rods to the
         // axle, the links it has no rods for, and the city car's cloth. (Building it also
@@ -715,14 +717,12 @@ impl DrivenCar {
         let works = works(kind);
         let dials = kind.dials();
         let limiter = car.params().engine.limiter_rpm as f32;
-        let root = commands
-            .spawn((
-                CarRoot,
-                CarVisual,
-                iso_to_transform(&pose),
-                Visibility::default(),
-            ))
-            .id();
+        commands.entity(root).insert((
+            CarRoot,
+            CarVisual(root),
+            iso_to_transform(&pose),
+            Visibility::default(),
+        ));
         for p in &self.parts {
             let at = Transform {
                 translation: p.at.translation + offset,
@@ -874,12 +874,11 @@ impl DrivenCar {
         }
 
         // What stands on its own, placed by the physics each frame.
-        let tyre = car_view::drawn_tyre(sim);
         for p in &self.parts {
             match p.is {
                 Is::Wheel(i) => {
                     let mut b = build(p);
-                    if let (Some((r, w)), Some((r0, w0))) = (tyre, self.tyre) {
+                    if let (Some((r, w)), Some((r0, w0))) = (look.tyre, self.tyre) {
                         // (Drawn at the size of the tyre the car has, from the file's.)
                         let k = Vec3::new(r / r0, r / r0, w / w0);
                         if k != Vec3::ONE {
@@ -892,7 +891,7 @@ impl DrivenCar {
                         }
                     }
                     commands.spawn((
-                        CarVisual,
+                        CarVisual(root),
                         WheelVis(i),
                         Mesh3d(meshes.add(b.build())),
                         MeshMaterial3d(materials.add(plain(p.roughness))),
@@ -901,7 +900,7 @@ impl DrivenCar {
                 }
                 Is::Axle => {
                     commands.spawn((
-                        CarVisual,
+                        CarVisual(root),
                         car_view::AxleVis,
                         Mesh3d(meshes.add(build(p).build())),
                         MeshMaterial3d(materials.add(plain(p.roughness))),
@@ -911,7 +910,7 @@ impl DrivenCar {
                 Is::Wing(i) => {
                     // (The body modes see through them as through the body.)
                     commands.spawn((
-                        CarVisual,
+                        CarVisual(root),
                         BodyPart,
                         CycleWing(i),
                         Mesh3d(meshes.add(build(p).build())),
@@ -926,13 +925,12 @@ impl DrivenCar {
         match vm {
             None => {
                 car_view::spawn_roadster_links(
-                    commands, sim, meshes, materials, body_mat, glass_mat, cabin_mats,
+                    commands, root, sim_car, meshes, materials, body_mat, glass_mat, cabin_mats,
                 );
             }
             Some(vm) => {
                 let body = DrawnBody {
                     offset,
-                    colour,
                     glass_tint,
                     tied: &vm.tied,
                     hidden_links: vm.hidden_links,
@@ -940,7 +938,7 @@ impl DrivenCar {
                     glass_mat,
                     cabin_mats,
                 };
-                car_view::spawn_links(commands, sim, meshes, materials, body);
+                car_view::spawn_links(commands, root, sim_car, meshes, materials, body);
             }
         }
     }
@@ -956,6 +954,7 @@ mod tests {
     use crate::glb;
     use crate::model_export::{driven_scene, driven_scene_in};
     use crate::models::{read, tests::a_box, tests::same, tests::variant, Registry};
+    use crate::sim::Sim;
     use crate::SimRes;
     use bevy::mesh::VertexAttributeValues;
     use std::collections::BTreeMap;
@@ -1612,7 +1611,7 @@ mod tests {
             // The glass' faces, but for the rims of 6 mm, and its material.
             let glass = |app: &mut App| {
                 let w = app.world();
-                let assets = w.resource::<car_view::CarAssets>();
+                let assets = car_view::assets_of(w);
                 let look = w.resource::<Assets<StandardMaterial>>();
                 let look = look.get(&assets.glass_mat).unwrap();
                 let look = format!("{:?} {:?}", look.base_color, look.alpha_mode);
@@ -1651,7 +1650,7 @@ mod tests {
             let mut sim = Sim::new();
             crate::cars::options::start(&mut sim, kind, &values);
             let r = rest(kind);
-            assert_eq!(r.tyre, car_view::drawn_tyre(&sim), "{kind:?}");
+            assert_eq!(r.tyre, Look::of(&sim.cars[0]).tyre, "{kind:?}");
             for i in 0..4 {
                 let (a, b) = (r.wheels[i], wheel_at_rest(&sim.cars[0].car, i));
                 let off = (a.translation - b.translation).length();

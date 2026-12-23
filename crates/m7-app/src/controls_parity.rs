@@ -13,9 +13,10 @@
 //! such a closure. To put another implementation through the same cases, write a second function
 //! with `today`'s signature and give it to `traces`; the recorded file must still match.
 //! There is no physics in it: `Profile` is scripted, so a trace changes only with the
-//! shaping. What `SimCar::shape_input` adds around the controller is held by a test of its own
-//! (`the_sim_fills_the_cars_side_as_the_cases_do`) and by the case `SHIFTS`, which runs through
-//! `shape_input` itself.
+//! shaping; its figures are the frozen ones (`Settings::fixture`), so tuning the game's leaves
+//! the record as it is. What `SimCar::shape_input` adds around the controller is held by a
+//! test of its own (`the_sim_fills_the_cars_side_as_the_cases_do`) and by the
+//! case `SHIFTS`, which runs through `shape_input` itself.
 //!
 //! **The record** is `controls_parity.json`: per car and case the 64-bit FNV-1a hash of
 //! every tick's `Controls` (the f64 bits), and for diagnosis the values at `SAMPLES` and at
@@ -26,8 +27,9 @@
 //! elsewhere (as for the roadster's regression trace), so the comparison is ignored there.
 
 use crate::cars::CarKind;
+use crate::controls::settings::Settings;
 use crate::controls::shaping::curve::{Control, Curve, Response};
-use crate::controls::shaping::{Aids, RawInput, KEY_BRAKE};
+use crate::controls::shaping::{Aids, RawInput};
 use crate::controls::{slip_rate_of, CarSide, Controller, Scripted};
 use crate::sim::{Sim, DT};
 use crate::sim_car::SimCar;
@@ -92,7 +94,7 @@ fn cars() -> Vec<(String, Figures)> {
 /// as `SimCar::shape_input` does.
 fn today(car: &Figures) -> Box<dyn FnMut(&RawInput, &Profile) -> Controls> {
     let car = *car;
-    let mut s = Scripted::new(crate::cars::keys_base_lock_deg());
+    let mut s = Scripted::new(crate::cars::keys_base_lock_deg(), Settings::fixture());
     Box::new(move |raw, p| {
         if p.reset {
             s.reset();
@@ -261,6 +263,10 @@ const KEYS_STEER: &[Seg] = &[
     steer(500, 0.0, 0.0),
 ];
 
+/// How far the recorded cases press the brake: part of the record, whatever the brake key's
+/// setting is (`KeyBrake::full_press`).
+const CASE_BRAKE: f64 = 0.7;
+
 /// Keys: throttle and brake taps and holds, wheels that spin up, spin hard and grip again
 /// (`Seg::spin`), both pedals at once, the handbrake, the clutch.
 const KEYS_PEDALS: &[Seg] = &[
@@ -297,21 +303,21 @@ const KEYS_PEDALS: &[Seg] = &[
     },
     throttle(1000, 1.0),
     IDLE,
-    brake(30, KEY_BRAKE),
+    brake(30, CASE_BRAKE),
     IDLE,
-    brake(60, KEY_BRAKE),
+    brake(60, CASE_BRAKE),
     IDLE,
-    brake(120, KEY_BRAKE),
+    brake(120, CASE_BRAKE),
     IDLE,
-    brake(250, KEY_BRAKE),
+    brake(250, CASE_BRAKE),
     IDLE,
     Seg {
         spin: at(-0.2),
-        ..brake(800, KEY_BRAKE)
+        ..brake(800, CASE_BRAKE)
     },
     Seg {
         throttle: at(1.0),
-        ..brake(300, KEY_BRAKE)
+        ..brake(300, CASE_BRAKE)
     },
     Seg {
         ms: 50,

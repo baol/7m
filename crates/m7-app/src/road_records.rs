@@ -379,9 +379,9 @@ impl Records {
             .map_err(|e| format!("cannot save {}: {e}", path.display()))
     }
 
-    /// The board for a course version: the best run per car and per driver on it, then
-    /// the older versions' bests per car (each under its version's notes).
-    pub fn board(&self, version: Option<&str>) -> Board {
+    /// The older course versions than `version`: each one's note and its best run per
+    /// car. (The version's own hall of fame is the records pane's, `road_board::fame`.)
+    pub fn older(&self, version: Option<&str>) -> Vec<(String, Vec<(String, Record)>)> {
         let best_by = |runs: &mut dyn Iterator<Item = &Record>, key: &dyn Fn(&Record) -> String| {
             let mut m: std::collections::BTreeMap<String, &Record> = Default::default();
             for r in runs {
@@ -395,10 +395,6 @@ impl Records {
             v
         };
         let car = |r: &Record| r.class.car_label.clone();
-        let driver = |r: &Record| r.driver.clone();
-        let here = |r: &&Record| Some(r.version.as_str()) == version;
-        let by_car = best_by(&mut self.runs.iter().filter(here), &car);
-        let by_driver = best_by(&mut self.runs.iter().filter(here), &driver);
         let mut older = Vec::new();
         let mut versions: Vec<&str> = Vec::new();
         for r in &self.runs {
@@ -414,21 +410,8 @@ impl Records {
             let rows = best_by(&mut self.runs.iter().filter(|r| r.version == v), &car);
             older.push((note, rows));
         }
-        Board {
-            by_car,
-            by_driver,
-            older,
-        }
+        older
     }
-}
-
-/// The records as the board shows them: (car or driver, their best run).
-#[derive(Clone, Debug, Default)]
-pub struct Board {
-    pub by_car: Vec<(String, Record)>,
-    pub by_driver: Vec<(String, Record)>,
-    /// Older course versions: their note and the best per car.
-    pub older: Vec<(String, Vec<(String, Record)>)>,
 }
 
 /// The split of `reference` comparable with this one (same start, same name, distance
@@ -740,38 +723,13 @@ mod tests {
             }
         );
         assert_eq!(r.runs.len(), 2);
-        let b = r.board(Some("new"));
-        assert_eq!(b.by_car.len(), 1);
-        assert_eq!(b.by_car[0].1.time, 1320.0);
-        assert_eq!(b.by_driver[0].0, "Ann");
-        assert_eq!(b.older.len(), 1);
-        assert!(
-            b.older[0].0.contains("course version old"),
-            "{}",
-            b.older[0].0
-        );
-        assert!(b.older[0].0.contains("22.62 km"), "{}", b.older[0].0);
-        assert_eq!(b.older[0].1[0].1.time, 1300.0);
+        let older = r.older(Some("new"));
+        assert_eq!(older.len(), 1);
+        assert!(older[0].0.contains("course version old"), "{}", older[0].0);
+        assert!(older[0].0.contains("22.62 km"), "{}", older[0].0);
+        assert_eq!(older[0].1[0].1.time, 1300.0);
         // Now the new version's best is the reference.
         assert_eq!(r.reference(&c, "new", "Lampare").unwrap().version, "new");
-    }
-
-    #[test]
-    fn the_board_has_the_best_per_car_and_per_driver() {
-        let mut r = Records::default();
-        r.note_run(run("v", "Ann", "city-car", 1300.0, &[]));
-        r.note_run(run("v", "Bo", "city-car", 1280.0, &[]));
-        r.note_run(run("v", "Ann", "roadster", 1200.0, &[]));
-        let b = r.board(Some("v"));
-        let cars: Vec<(&str, f64)> = b.by_car.iter().map(|(k, r)| (k.as_str(), r.time)).collect();
-        assert_eq!(cars, vec![("roadster", 1200.0), ("city car", 1280.0)]);
-        let drivers: Vec<(&str, f64)> = b
-            .by_driver
-            .iter()
-            .map(|(k, r)| (k.as_str(), r.time))
-            .collect();
-        assert_eq!(drivers, vec![("Ann", 1200.0), ("Bo", 1280.0)]);
-        assert!(b.older.is_empty());
     }
 
     #[test]

@@ -47,6 +47,14 @@
 //! | drag | Cd 0.45 × 1.88 m² (area 0.81 × width × height) | estimate (no published Cd found; three-box saloons of the time measured 0.42-0.48) |
 //! | suspension geometry | from the dimensions above and the layout of the kinds | estimate |
 //!
+//! # Occupants
+//!
+//! The driver sits on the left by default; the seat on the right takes a passenger
+//! (`params_for`), who is not a mass item and not in `remainder`. Written by hand for the
+//! default occupants, and kept for any others: the static corner loads
+//! (`FRONT_CORNER_LOAD`, `REAR_CORNER_LOAD`), the design wheel-centre heights from them,
+//! and the tyres' reference load.
+//!
 //! Every coordinate below is in the chassis frame (X forward, Y up, Z right; origin on
 //! the ground, mid-wheelbase, centreline); right-hand points are mirrored.
 
@@ -57,6 +65,7 @@ use crate::driveline::{
 use crate::engine::EngineParams;
 use crate::fem::Material;
 use crate::frame::{FrameDef, FrameParams, TubeKind};
+use crate::occupants::{node_on, seat_passenger, Occupants, Seat, OCCUPANT_KG};
 use crate::params::{Aero, Body, BodyContact, CarParams, CoilOver, Rim, Steering};
 use crate::tyre::TyreParams;
 use nalgebra::Vector3;
@@ -73,6 +82,15 @@ pub const HEIGHT: f64 = 1.362;
 /// the driver [kg], counted once (as a mass item, not in the kerb mass).
 pub const KERB_MASS: f64 = 1130.0;
 pub const DRIVER: f64 = 75.0;
+/// Who sits in the car by default: the driver alone, on the left.
+pub const DEFAULT_OCCUPANTS: Occupants = Occupants::driver_only(Seat::Left);
+/// The car's front seats.
+pub const FRONT_SEATS: [Seat; 2] = [Seat::Left, Seat::Right];
+/// The driver's frame nodes and shares (summing to 1) on the default seat. An occupant of
+/// the other seat sits on the mirrored nodes. The mass centre these shares give: x -0.037,
+/// y 0.582, z -0.533 m (+0.533 on the right seat), further outboard than a seat's middle
+/// (see `occupants`).
+const DRIVER_AT: &[(&str, f64)] = &[("SB_l", 0.13), ("TM", 0.24), ("TF", 0.03), ("BM_l", 0.47), ("AM_l", 0.13)];
 
 /// Published figures for the tests: the maker's top speed and 0-100 km/h, the turning
 /// circle (database).
@@ -252,10 +270,18 @@ pub struct MassItem {
     pub label: &'static str,
     pub kg: f64,
     pub at: &'static [(&'static str, f64)],
+    /// Moves with the driver: on the mirrored nodes when the driver takes the other seat
+    /// than the default one.
+    pub with_driver: bool,
 }
 
 const fn item(label: &'static str, kg: f64, at: &'static [(&'static str, f64)]) -> MassItem {
-    MassItem { label, kg, at }
+    MassItem { label, kg, at, with_driver: false }
+}
+
+/// The item, moving with the driver from seat to seat.
+pub(crate) const fn with_driver(it: MassItem) -> MassItem {
+    MassItem { with_driver: true, ..it }
 }
 
 /// The sprung masses, item by item (estimates from typical component masses of the class;
@@ -290,7 +316,7 @@ pub const MASS_ITEMS: &[MassItem] = &[
     item("bumpers (steel) and their mounts", 18.0, &[("FB", 0.5), ("RB", 0.5)]),
     item("rear lamps", 3.0, &[("RB", 1.0)]),
     item("brake and fuel pipes, cables, gear linkage, clips", 8.0, &[("TM", 0.4), ("SB", 0.3), ("BT", 0.3)]),
-    item("driver", DRIVER, &[("SB_l", 0.13), ("TM", 0.24), ("TF", 0.03), ("BM_l", 0.47), ("AM_l", 0.13)]),
+    with_driver(item("driver", DRIVER, DRIVER_AT)),
 ];
 
 /// Body in white (the welded steel shell with sealer and paint, the front wings welded on;
@@ -319,6 +345,11 @@ pub fn remainder() -> f64 {
 
 /// The saloon with a 75 kg driver, on its fitted tyres.
 pub fn params() -> CarParams {
+    params_for(DEFAULT_OCCUPANTS)
+}
+
+/// The saloon with the given occupants, on its fitted tyres.
+pub fn params_for(occupants: Occupants) -> CarParams {
     let v = Vector3::new;
     let xf = WHEELBASE / 2.0;
     let xr = -WHEELBASE / 2.0;
@@ -329,7 +360,7 @@ pub fn params() -> CarParams {
         flex_cap_hz: 150.0,
         modal_damping: 0.03,
         gravity: 9.81,
-        body: body(),
+        body: body_for(occupants),
         frame_params: frame_params(),
         wheelbase: WHEELBASE,
         track_front: TRACK_FRONT,
@@ -639,8 +670,13 @@ pub fn frame_params() -> FrameParams {
 }
 
 pub fn body() -> Body {
+    body_for(DEFAULT_OCCUPANTS)
+}
+
+/// The body with the given occupants.
+pub fn body_for(occupants: Occupants) -> Body {
     Body {
-        frame: frame(),
+        frame: frame_for(occupants),
         twist_nodes: ["CT".into(), "SP".into()],
         contact: BodyContact {
             // Underbody: front panel, crossmember and sump (20 mm below the lower arms'
@@ -712,15 +748,22 @@ pub fn structure_mass(def: &FrameDef, p: &FrameParams) -> f64 {
 
 /// The unibody as a coarse equivalent beam frame with its lumped masses.
 pub fn frame() -> FrameDef {
+    frame_for(DEFAULT_OCCUPANTS)
+}
+
+/// The unibody's frame with the given occupants.
+pub fn frame_for(occupants: Occupants) -> FrameDef {
     let mut f = structure();
     let shell = BODY_IN_WHITE - structure_mass(&f, &frame_params());
     let rest = remainder();
+    let other_side = occupants.driver != DEFAULT_OCCUPANTS.driver;
     for it in MASS_ITEMS {
         for &(node, share) in it.at {
+            let node = node_on(node, other_side && it.with_driver);
             if node.ends_with("_l") || node.ends_with("_r") {
-                f.mass_at(node, it.kg * share, it.label);
+                f.mass_at(&node, it.kg * share, it.label);
             } else {
-                f.mass_sym(node, it.kg * share, it.label);
+                f.mass_sym(&node, it.kg * share, it.label);
             }
         }
     }
@@ -749,6 +792,7 @@ pub fn frame() -> FrameDef {
         f.mass_sym(node, shell * share, "body shell (non-structural share)");
         f.mass_sym(node, rest * share, "remainder to the published kerb mass");
     }
+    seat_passenger(&mut f, occupants, DEFAULT_OCCUPANTS.driver, DRIVER_AT.iter().map(|&(n, share)| (n, OCCUPANT_KG * share)));
     f
 }
 

@@ -36,11 +36,12 @@ impl Contract {
     }
 }
 
-/// What is fixed on the body and bends or breaks off before the body touches anything: a node
-/// of its own for each, on every model, driven and parked. Drawn with the body; no part of its
-/// size. A name that ends in `_` takes a word after it that says which (`mirror_l`,
+/// What is fixed on the body and bends or breaks off before the body touches anything, and
+/// what a trim adds on its surface (`trim_`): a node of its own for each, on every model,
+/// driven and parked. Drawn with the body. What gives way is no part of the body's size; a
+/// trim's parts do not give way and are measured with it (`trim`). A name that ends in `_` takes a word after it that says which (`mirror_l`,
 /// `wiper_rear`); any of them may come again (`rack_bar_2`).
-pub const ATTACHMENTS: [(&str, &str); 6] = [
+pub const ATTACHMENTS: [(&str, &str); 7] = [
     ("mirror_", "a door mirror and its stalk"),
     ("wiper_", "a wiper, its arm and its blade"),
     ("aerial", "the radio's aerial"),
@@ -50,6 +51,10 @@ pub const ATTACHMENTS: [(&str, &str); 6] = [
     ),
     ("rack_", "a roof rack and what it stands on"),
     ("hoop", "an open car's roll-over hoop and its stays"),
+    (
+        "trim_",
+        "what a trim adds on the body: added lamps, a stripe, a strip along the side",
+    ),
 ];
 
 /// Whether a node is an attachment (`ATTACHMENTS`), by its name.
@@ -62,6 +67,11 @@ pub fn attachment(name: &str) -> bool {
         true => name.strip_prefix(n).is_some_and(word),
         false => without_count(name) == *n,
     })
+}
+
+/// Whether an attachment is a trim's part, by its name: measured with the body.
+pub fn trim(name: &str) -> bool {
+    name.starts_with("trim_") && attachment(name)
 }
 
 /// A name without the `_2`, `_3`, ... of a repeat. (Up to `_99`: longer numbers are shares
@@ -429,11 +439,19 @@ mod tests {
             "tailpipe_2",
             "rack_front_bar",
             "hoop",
+            "trim_fogs",
+            "trim_pinstripe",
+            "trim_side_strip_2",
         ] {
             assert!(attachment(name), "{name}");
+            assert_eq!(trim(name), name.starts_with("trim_"), "{name}");
             assert!(saloon.knows(name) && parked.knows(name), "{name}");
         }
         for name in [
+            "trim",
+            "trim_",
+            "trim_2",
+            "body_fogs",
             "mirror",
             "mirror_",
             "mirror_L",

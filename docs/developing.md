@@ -378,7 +378,7 @@ macOS may add when Finder opens the app, is ignored.
 | `--control-key KEY` | the same, with this key for the tuning page instead of a new random one each run (10 to 64 of `a-z`, `0-9`, `-`) |
 | `--control-port N` | the same on port N |
 | `--qr-card` | show the tuning page's QR code card in a `--screenshot`, `--shots` or bench run too (with one of the options above; it is on at a normal start and off in tool runs, as the help card is) |
-| `--try-card FILE`, `--try "line; line"` | show a "Try this" card over the game at a normal start, for whoever opens the game for someone else. The file's first line is the card's subtitle, then up to 8 lines (what to look at, which keys); `--try` gives lines after a semicolon each, added after the file's. A click on the card, Enter or Esc closes it (Esc does not quit the game while it shows). It is the QR card's frame (`qr::card_frame`), drawn by `try_card`; not in `--screenshot`, `--shots` or bench runs unless `--try-card-shot` is given, not in the browser |
+| `--try-card FILE`, `--try "line; line"` | show a "Try this" card over the game at a normal start, for whoever opens the game for someone else. The file's first line is the card's subtitle, then up to 8 lines (what to look at, which keys); `--try` gives lines after a semicolon each, added after the file's. The card sits in the bottom right corner, just above the clock and inclinometer, 300 px wide with its text wrapped, clear of the road and of the tuning page's card at the top left (`try_card::Place`, from the HUD's own measures; on the touch layer it stays at the top centre). Keep the lines short: a subtitle and eight one-row lines (about 36 characters each) make it 234 px high, which fits under the minimap from a window about 840 px high; longer lines wrap, and a taller card or a lower window reaches up over the minimap. A click on the card, Enter or Esc closes it (Esc does not quit the game while it shows). It is the QR card's frame (`qr::card_frame`), drawn by `try_card`; not in `--screenshot`, `--shots` or bench runs unless `--try-card-shot` is given, not in the browser |
 | `--no-ffb` | no force feedback (no access to the wheel's HID device) |
 | `--ffb-test [--invert]` | pull the wheel left, then right (1 s each at 20 %; a free rim turns some 40 degrees each way), print every report and whether it was written, and exit |
 | `--ffb-record FILE` | while driving, write the force feedback's input per frame to a torque trace, overwriting the file if it exists (works without a wheel and with `--no-ffb`; see [Force-feedback traces](#force-feedback-traces)) |
@@ -396,17 +396,17 @@ macOS may add when Finder opens the app, is ignored.
 | `--bench [S]` | frame-rate measurement, then exit; with `--bench-speed KMH`, `--bench-road NAME` (autodrive follows the road of that name, or the one road whose name holds it, instead of the main road: a bench in a town, started on the street with `--at`), `--bench-off LIST`, `--bench-stress`, `--bench-load MS`, `--bench-load-for S`, `--bench-gov-up S`, `--bench-switch S:PRESET,...`, `--bench-label T`, `--bench-out FILE`, `--bench-trace FILE`, `--bench-vsync`, `--bench-winit-default` |
 | `--car roadster\|hatchback-4x4\|city-car\|cup-hatchback\|saloon\|bus` | drive this car this run (default: the car last chosen in the game; tool runs such as `--screenshot` and `--bench`: the roadster) |
 | `--scene lot\|tusa-cefalu\|busa\|tusa-village\|cefalu-town` | start in the parking lot (default) or on a real road, or a region bake of one (needs the baked scene, see [real-roads.md](real-roads.md); `busa` is still in the making) |
-| `--watch-challenges` | read your copies of the list of challenges and of the coast run's file (`challenges/list.json` and `challenges/coast.json` in the data folder) again whenever they change: the scene is rebuilt round the car with the boxes, flags and course where the files now put them. A coast run under way, or one the drawer's Go is about to start, is left as it is until it is over. Not in the browser (see [The list of challenges](#the-list-of-challenges)) |
+| `--watch-challenges` | read your copies of the list of challenges and of the coast run's file (`challenges/list.json` and `challenges/coast.json` in the data folder) again whenever they change: the scene is rebuilt round the car with the boxes, flags and course where the files now put them. A coast run under way is left as it is until it is over. Not in the browser (see [The list of challenges](#the-list-of-challenges)) |
 | `--watch-scene` | with a road `--scene`: read the scene again whenever its file changes (`m7-bake --region ... --watch` replaces it after each map edit); the world is rebuilt round the car, which stays where it is. Not in the browser (see [real-roads.md](real-roads.md#the-edit-loop)) |
 | `--at STATION\|TOWN` | on a road scene: start at that station of the route (m) or at a town on it (name prefix, e.g. `--at Finale`), right-hand lane, facing west; `--at NAME` also takes a scene's named start points (`Layout::starts`) |
 | `--at offroad\|PIECE` | in the lot: start in the off-road training area outside the west gate, or 4 m before one of its pieces, facing in (`asphalt`, `gravel`, `loam`, `wet-sand`, `dry-sand`, `clay`, `mud-pit`, `deep-mud`, `ramp-10` ... `ramp-50`, `sand-10` ... `sand-30`, `loam-10` ... `loam-30`, `camber-15`, `camber-25`, `twister`, `ruts`, `step-15`, `step-25`, `ditch`, `crest-20`, `crest-40`) |
 | `--at circuit\|circuit-STATION` | in the lot: start 15 m before the Scrub Loop's start line (outside the east gate), or a little before one of its stations, facing the way round (`ford`, `esses`, `bowl`, `whoops`, `hairpin`, `climb`, `hilltop`, `ruts`, `knoll`, `last`) |
 | `--at yard\|yard-CHALLENGE` | in the lot: start in the Test Yard's start box (outside the south gate), or just before one of its challenges (`slalom`, `wet-pad`, `drift-gate`, `gates`, `stop-box`, `turn`, `eight`, `hill-start`, `park`) |
 | `--at lampare` | on `tusa-cefalu`: in the coast road's timed run's start box on the restaurant's forecourt, its middle, facing the start line (`road_course::home`; also the scene's own start) |
-| `--driver NAME` | the driver's name for this run: the coast road's records go under it, and "Who's driving?" offers it (cut to the prompt's 12 characters) in the yard and on the loop. Not saved by itself; confirming the prompt saves the answer in `driver.json`, as the drawer's Records tab does |
+| `--driver NAME` | the driver's name for this run: the coast road's records go under it, and "Who's driving?" offers it (cut to the prompt's 12 characters) in the yard and on the loop. Not saved by itself; confirming the prompt saves the answer in `driver.json`, as the records pane does |
 | `--road-roughness K` | scale the road surface roughness on a road scene (0 = glass smooth, 1 = as baked, the default) |
 | `--setup NAME` | load a setup at start (a saved one, or the built-in `road` or `drift`) |
-| `--drawer <tab>` | open the setup drawer on a tab (`tyres_front`, ..., `setups`, `controller`, `keyboard`, `records`) |
+| `--drawer <tab>` | open the setup drawer on a tab (`tyres_front`, ..., `setups`, `controller`, `keyboard`), or on a group of figures in one, unfolded and in view (`keyboard_feel`, `controller_feel`, `wheel_feel`, `aids`); `records` opens the records pane (a picture run reads the saved records, best times, driver's name and ghost choice, and never writes them) |
 | `--selftest` | headless physics, input and contact checks; prints `SELFTEST PASSED` |
 | `--replay [file.csv] [--raw]` | headless open-loop replay of a recorded drive (`--raw`: aids off), in the scene it was recorded in |
 | `--where [file.csv]` | where a recorded drive left the asphalt or hit something (see [the guide](manual.md#telemetry-and-replay)) |
@@ -423,7 +423,7 @@ macOS may add when Finder opens the app, is ignored.
 | `--screenshot out.png` | render, save a PNG and exit; with `--frames N`, `--autodrive`, `--autodrive-reverse` (the car selects reverse and backs straight up at about 1.5 m/s: pictures of the reverse view), `--camera chase\|cockpit\|orbit\|top\|high`, `--top-height M`, `--body solid\|translucent\|frame`, `--rewind S`, `--help-overlay`, `--orbit YAW,PITCH,DIST`, `--show-vehicle KIND[,COLOUR[,body]]`, `--eye EX,EY,EZ,TX,TY,TZ[,FOV]` (a camera fixed to the car: eye and target in the chassis frame, metres, X forward, Y up, Z right; vertical field of view in degrees) |
 | `--livery NAME\|N`, `--tyres slick\|road`, `--engine 1.6c\|1.6f` | the cup hatchback's livery (a palette colour by name, `sea-blue`, or number), tyres and engine, this run (tool runs: livery red, slicks, cup engine unless given) |
 | `--paint NAME`, `--no-shift-assist`, `--sunroof open\|closed` | the city car's paint (`pastel-blue`, `ivory`, `red`, ...), its gearbox by hand and its fabric roof, this run (tool runs such as `--screenshot`: red, assisted, closed unless given). With `--car saloon`, `--paint` is the saloon's instead: any palette colour by name (`mustard`, `bronze`, `dark-green`, ...; tool runs: mustard), every second one with a black vinyl roof. With `--car bus` it is the bus's: one of the six period colours (`pastel-blue`, `ivory`, `red`, `mint`, `yellow`, `sea-blue`; tool runs: sea blue) for the lower body. A colour the run's car does not have stops the run with that car's list |
-| `--results-demo WHICH` | with `--screenshot`: the run's results staged for a picture, without driving a run. `yard`, `yard-clean`, `yard-record`, `yard-no-time`: the Test Yard's finish card (with penalties and off the best, a clean new best, a new record, a challenge missed whole); `yard-running`: a yard run under way with two pop-ups; `loop`: the Scrub Loop's sixth lap just begun, with the fifth's lap card beside the readout, the lap list and the pop-up of the fifth's reset; `summary`: a visit's summary; `prompt`: "Who's driving?". Invented times, made into cards by the run's own code; nothing is saved. Start in the place (`--at yard-park`, `--at circuit`) |
+| `--results-demo WHICH` | with `--screenshot`: the run's results staged for a picture, without driving a run. `yard`, `yard-clean`, `yard-record`, `yard-no-time`: the Test Yard's finish card (with penalties and off the best, a clean new best, a new record, a challenge missed whole); `yard-running`: a yard run under way with two pop-ups; `loop`: the Scrub Loop's sixth lap just begun, with the fifth's lap card beside the readout, the lap list and the pop-up of the fifth's reset; `summary`: a visit's summary; `prompt`: "Who's driving?"; `quit`: the quit card ("Quit 7m?") that Esc opens with nothing else open. Invented times, made into cards by the run's own code; nothing is saved. Start in the place (`--at yard-park`, `--at circuit`) |
 | `--shots FILE` | many screenshots in one run: one line per picture, `OUT AT CAMERA [YAW,PITCH,DIST]` or `OUT AT look EX,EY,EZ,TX,TY,TZ` (see [real-roads.md](real-roads.md#editing-the-map)) |
 | `--no-control` | accepted for old scripts; the control channel is closed anyway unless asked for |
 | `--version` / `-V`, `--help` / `-h` | |
@@ -438,7 +438,7 @@ driver (`mesa-vulkan-drivers`, and `libxkbcommon-x11-0` for the X11 window), at 
 4 frames a second: two minutes a picture.
 
 Environment: `M7_ARM_AT=S` (for pictures: from `S` seconds of sim time on, a run standing
-ready in its start box is started under no name, so its cones come out; without it a picture of the Test Yard shows no challenge cones, as in the game before a start), `M7_HOME` (user files), `M7_MODELS=DIR` (as `--models DIR`, which wins over it), `M7_TRACE` (verbose `--replay` / `--selftest`
+ready in its start box is started under no name, so its cones come out; without it a picture of the Test Yard shows no challenge cones, as in the game before a start), `M7_HOME` (user files), `M7_MODELS=DIR` (as `--models DIR`, which wins over it), `M7_KEEP_GHOST` (for pictures of a ghost: `cargo test -p m7-app a_lap_driven_is_a_ghost -- --nocapture` prints the path of the Scrub Loop lap it saves, to be put into `$M7_HOME/ghosts/`), `M7_TRACE` (verbose `--replay` / `--selftest`
 output), `M7_AUTO_PICK=low|medium|high` (what `auto` quality picks for this machine, to
 see another machine's first choice; the governor still steps from there).
 
@@ -461,9 +461,9 @@ The game can take setup commands from an AI assistant while you drive:
 | `drive_summary` | numeric analysis of the last N seconds (spins, wheelspin, lock-ups, balance, lift-off, g, speeds) |
 | `car_status` | live snapshot: gear, speed, inputs, g, per-wheel load / slip / camber, position (scene, road station and offset) |
 | `telemetry_trace` | raw 100 Hz rows for chosen channels |
-| `list_tunables` | setup parameters with value, default, unit, range, description |
-| `set_tunables` | change several values at once (validated, all or nothing) |
-| `reset_setup` | back to the default setup (keeps the engine unless told) |
+| `list_tunables` | setup parameters with value, default, unit, range, description; after them the driver's figures: `keyboard.steer.turn_in_speed` and so on (group `keyboard_feel`), `controller.stick.full_stick_corner` (`controller_feel`), `wheel.handbrake.pull_speed` (`wheel_feel`), `aids.traction.throttle_cut_speed` (`aids`), each with the name of its part of the group (`part`: "Stick steering", "Traction aid (throttle key)") |
+| `set_tunables` | change several values at once (validated, all or nothing), the car's and the driver's; two figures that stay in order can move together |
+| `reset_setup` | back to the default setup (keeps the engine unless told, and leaves the driver's figures alone) |
 | `set_engine` | the roadster's `"2.0"` or `"1.6"`; the cup hatchback's `"1.6c"` or `"1.6f"` (the other cars have one engine each: the saloon's is `"2.3v6"`, the bus's `"1.5"`) |
 | `set_tyres` | the city car's set of tyres: `"radial"` or `"cross-ply"`; the cup hatchback's `"slick"` or `"road"` |
 | `save_setup`, `load_setup`, `list_setups` | named setups in the setups folder above |
@@ -700,6 +700,66 @@ busy machine its figures move by a few nanoseconds from run to run: compare runs
 one after the other, or count instructions (`/usr/bin/time -l` on macOS prints the
 instructions retired).
 
+### The devices' figures
+
+Four files built into the game hold every figure of the input shaping, one to a line:
+
+| File | Holds | Read into |
+| --- | --- | --- |
+| `assets/controls/keyboard.json` | the steering keys' rates and limit, the pedals' rates, how far the brake key presses, the handbrake's rates | `KeySettings`, `keyboard.rs` |
+| `assets/controls/controller.json` | the stick's angle law, the slide and its catch, the flick, the triggers' rates, the handbrake's | `ControllerSettings`, `stick.rs` |
+| `assets/wheels/wheel.json` | the handbrake's rates | `WheelFeel`, `wheel.rs` |
+| `assets/controls/aids.json` | the traction aid | `AidSettings`, `traction.rs` |
+
+Each kind has one description, a `Kind` in `controls/figures.rs` (`KEYBOARD`, `CONTROLLER`,
+`WHEEL`, `AIDS`): its table of figures (each one's place in the file, label, unit, range,
+description and field), the pairs that stay in order, its files, its group's key and title, and
+where the drawer shows it. The files' reader and writer, the drawer's groups, the control
+channel's `<kind>.<place>`, the saver and a test of the manual's tables walk the list of the four
+(`GROUPS`) and name none. A new figure is a field of the kind's struct, a row of its table and of
+the manual's, and a line in the game's file and the frozen one. Speeds are km/h in the files and
+m/s in the structs, rounded to six digits (`Figure::put`), so 169.2 km/h is 47 m/s to the bit. All
+four files are of the second form (`"format": 2`); one of the first is refused with a line that
+says so.
+
+The structs, in `crates/m7-app/src/controls/shaping/`, say each figure's unit; the manual says
+what each does ("The keyboard's feel", "The gamepad's feel", "The wheel's feel",
+"The driving aids' figures"). The touch layer has no file: it goes through the stick's law
+and the triggers' path, on the controller's figures (its handbrake with no pedal held: the
+keyboard's rates). The files are read through
+`controls/device_file.rs` (their common header, a number by its place) over
+`data_file.rs`, so a mistake is named with the file, the line and the field. The response
+curves are the player's saved settings in `controls.json` and stay in `curve.rs`. Left in
+code are guards and shapes: the least speeds and lock that keep a division sound, gravity,
+the powers of the flick's fades and of the keys' rates.
+
+To try a figure without a build, change it in the drawer, or copy the file to the same place in the folder of
+`controls.json` (`$M7_HOME/controls/keyboard.json`, `controls/controller.json`,
+`controls/aids.json`, `$M7_HOME/wheels/wheel.json` when `M7_HOME` is set), change it and
+start the game again. What drives on what:
+
+| Run | Figures |
+| --- | --- |
+| a normal run | the game's files, each replaced by the player's copy if there is one (`controls::settings::load_player`, called from `main.rs`) |
+| `--replay`, `--screenshot`, `--shots`, `--bench` | the game's files |
+| `--selftest`, the tests and their scripted drivers, the parity record below; `--where` and the model exports, which build a car and drive nothing | the frozen files in `assets/controls/fixtures/` (`Settings::fixture`) |
+
+The four files in `assets/controls/fixtures/` are copies of the game's whose values never change (a new figure is added to them),
+so the self-test's lines, the tests' drives and the parity record stay the same when a figure
+is tuned. Whoever builds a `Sim` says which set its car is driven on
+(`Sim::with_settings`); `Sim::new`, for the tests alone, takes the frozen one, and the brake
+and throttle keys' full press is read from the car's own hands. `Sim::set_settings` changes the
+figures of a running sim, the hands where they are.
+
+To make a figure the game's, change the game's file and count its `revision` up: no test
+names its values. A new figure goes into the game's file and the frozen one, there with the
+value that changes nothing (a test compares their fields), and into the test that names the
+frozen figures (`the_fixtures_figures`, one beside each struct).
+
+`--replay` shapes the recorded inputs again on the game's figures of the build that runs it:
+a drive recorded on a player's own files, or before a figure was tuned, comes out differently.
+A recording holds the pedal keys as far as they pressed.
+
 ### The controls parity record
 
 `controls_parity` (`crates/m7-app/src/controls_parity.rs`) holds what the input shaping
@@ -715,8 +775,8 @@ M7_RECORD_CONTROLS_PARITY=1 cargo test --release -p m7-app -- controls_parity   
 ```
 
 Record only from code whose shaping is unchanged (a new car or case is added to the
-record before the code is rearranged); a change that is meant to alter the feel is recorded
-anew with that change, and said in it. A rearrangement of the code never is.
+record before the code is rearranged); a change of the shaping's laws is recorded anew with
+that change, and said in it; a figure tuned in the game's files does not touch it. A rearrangement of the code never is.
 
 ### The earth's hash
 
@@ -858,24 +918,27 @@ Conventions:
 | `tailpipe` | the same | an attachment: the exhaust's end outside the body, or a pipe along its side |
 | `rack_bar`, ... (`rack_` and a word) | the same (no model has one now) | an attachment: a roof rack and what it stands on |
 | `hoop` | roadster | an attachment: the roll-over hoop and its stays |
+| `trim_fogs`, ... (`trim_` and a word) | all, where the model has it (no built-in model has one now) | an attachment: what a trim adds on the body (added lamps, a stripe, a strip along the side) |
 | `camera_forward` | driven | the driver's view ahead: the cockpit camera's eye, direction and field of view (75 degrees vertical, at 16:9) |
 | `camera_back` | driven | the driver's view over the shoulder, where the cockpit camera ends its turn when reversing (`camera::cockpit_seat`, from the car's `CarCamera::look_back`) |
 | `part_1`, ... | none now | a drawn part the exporter has no name for |
 
 A name that comes again takes `_2`, `_3` (`cabin_trim_2`: the saloon's instruments).
 
-**Attachments** are what is fixed on the body and gives way before the body touches anything.
+**Attachments** are what is fixed on the body and gives way before the body touches anything,
+and what a trim adds on its surface (`trim_`: added lamps, a stripe).
 Each is a node of its own, on driven cars and parked kinds alike
 (`model_contract::ATTACHMENTS`), so that code that needs the body alone, its size first, has
 it without them:
 
 - Any of them may be on any model, none is needed, and each may come in pieces
-  (`tailpipe_2`). After `mirror_`, `wiper_` and `rack_` comes a word of small letters, digits
-  and `_` that says which one.
+  (`tailpipe_2`). After `mirror_`, `wiper_`, `rack_` and `trim_` comes a word of small
+  letters, digits and `_` that says which one.
 - They are drawn with the body, driven and parked, in its paint where the material says so.
   With the body's roughness they are joined to its mesh when the file is read and cost no
   draw of their own; with another they are drawn apart.
-- They are no part of the vehicle's length, height and width. Their triangles count.
+- They are no part of the vehicle's length, height and width, except what a trim adds, which
+  does not give way and is measured with the body. Their triangles count.
 - A file that has them inside `body` is read as before.
 
 The builders make them in one mesh with the body, so the export takes them out by a rule:
@@ -1011,7 +1074,7 @@ These are the checks of a parked kind's own file, one with the six parts and its
 | turns are turns, and a matrix has no shear | `node "body" has a matrix that is not a turn, a scale and a move (sheared)` |
 | no images or textures | `1 images and 1 textures: a model has colours only` |
 | wheel origins within 5 mm of the kind's wheel centres | `wheel_fl at x 1.360, the kind's is 1.375` |
-| length, height and width within 2 cm of the kind's (without the attachments; for a file of the hatchback 4x4 or the cup hatchback with its mirrors in the `body`, the width below them) | `length 4.358, the kind's is 4.270` |
+| length, height and width within 2 cm of the kind's (without the attachments that give way, with what a trim adds; for a file of the hatchback 4x4 or the cup hatchback with its mirrors in the `body`, the width below them) | `length 4.358, the kind's is 4.270` |
 | on the ground within 1 cm; its middle within 2.5 cm along and 5 mm across of the origin | `stands 0.030 m from the ground` |
 | triangles within the kind's budget: 3000 for the city car, 1500 for the others, and the cup hatchback's wheels on top of its 1500 | `1602 triangles, the kind's budget is 1500` |
 
@@ -1105,9 +1168,10 @@ Said in the file's line as `WARNING`, and the run goes on:
 | off the ground or the middle of its footprint, by the limits of the table above | `its middle is -0.034 m along and 0.000 m across from the origin` |
 | more triangles than the kind's budget | `WARNING: 2040 triangles parked, the kind's budget is 1500` |
 
-So that the lot keeps its budget on `low`, a file is to park with no more than 1,500 triangles
-as `saloon`, `van`, `hatchback`, `sport_saloon` or `hatchback_4x4`, 3,000 as `city_car` and
-1,880 as `cup_hatchback` (1,500 and its spoked wheels): `vehicles::budget`.
+So that the lot and the roadsides keep their budget on `low`, a file is to park with no more
+than 1,500 triangles as `saloon`, `van`, `sport_saloon`, `hatchback` or `hatchback_4x4`,
+3,000 as `city_car` and 1,880 as `cup_hatchback` (1,500 and its spoked wheels):
+`vehicles::budget`.
 
 With a car over its budget one more line gives the bill of the lot: the triangles of its
 parked cars with these models and as built in code, beside the room the lot had on `low`
@@ -1121,7 +1185,8 @@ older ones, and what parked cars may cost is not decided yet. (The colliders and
 places keep to `VehicleSpec` whatever the file holds.) The 2 cm is the band of the table
 above.
 
-The attachments are left out of every figure. In a file with a mirror node (`mirror_l`) all of
+The attachments that give way (mirrors, wipers, an aerial, a rack, a hoop, a tailpipe) are left
+out of every figure; what a trim adds (`trim_...`) is measured with the body. In a file with a mirror node (`mirror_l`) all of
 the `body` counts. In one without, the width leaves out what looks like a door mirror: a piece
 of the body, triangles joined by their corners, that is less than 0.30 m in each direction and stands wholly in the upper
 half of the car (`models::MIRROR`). An assumption, from the seven cars modelled in December
@@ -1287,8 +1352,8 @@ built from the list and the files is kept per reading of them
 (`challenge_list::generation`, `file_generation`). A copy that does not read keeps what
 is there, is named in the log with its line and field, and is tried again at its next
 save. A coast run under way is not changed: the change waits until it is over. The list
-is also read by the globe (a ring at every challenge on the earth) and the drawer's
-Records tab (every challenge, with Go on the car's ground: `course_run::go`). The lot's two challenges still draw
+is also read by the globe (a ring at every challenge on the earth) and the records
+pane (one table of every challenge; Go to any one's box, on its scene: `course_run::go`, which puts the car down with `Sim::put_in_box`, as the globe's landing in a box does). The lot's two challenges still draw
 their starts from their courses in code; a test checks their entries against them. The list was written once
 from the game as it stood (the coast run's flag where the game used to search for a clear
 spot beside its board):
@@ -1369,7 +1434,12 @@ identity (a fingerprint of its roads, places and counts of what it holds) are wh
 record is tied to.
 
 The records, `road_records.json` in the data folder (`M7_HOME` when set; the browser's
-storage on the web), one pretty-printed JSON object:
+storage on the web), one pretty-printed JSON object. Game runs read and write it and the
+lot's `best_times.json` beside it; picture runs (`--screenshot`, `--shots`) only read
+them, and the saved driver's name and ghost choice with them; `--bench`, `--selftest` and
+the tests never read them. A picture of the records pane with times in it is a picture
+run on a folder that holds the two files: `M7_HOME=<folder> 7m --screenshot out.png --drawer records` (with `--scene`,
+`--at` for where the car stands, `--driver` for another name on it).
 
 ```json
 {

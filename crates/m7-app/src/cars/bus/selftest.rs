@@ -1,6 +1,6 @@
 //! The bus's part of the self-test (`cars::CarDef::selftest`).
 
-use crate::controls::shaping::{RawInput, KEY_BRAKE};
+use crate::controls::shaping::RawInput;
 use crate::selftest::*;
 use crate::sim::{Sim, DT};
 use m7_physics::nalgebra::Vector3;
@@ -104,7 +104,7 @@ pub(super) fn cases(sim: &mut Sim, ck: &mut Checker, kind: crate::cars::CarKind)
     let (v_top, x_top) = (sim.cars[0].car.telemetry().speed, pos2(sim)[0]);
     run_for(sim, &mut hk, "bus gears", 5.0, |s| RawInput {
         steer: steer_to(s, [pos2(s)[0] + 30.0, 26.0]),
-        brake: KEY_BRAKE,
+        brake: key_brake(),
         ..Default::default()
     });
     println!(
@@ -340,7 +340,7 @@ pub(super) fn cases(sim: &mut Sim, ck: &mut Checker, kind: crate::cars::CarKind)
         hk.fail(format!("bus circle: {steady:.2} g held"));
     }
     run_for(sim, &mut hk, "bus circle", 3.0, |_| RawInput {
-        brake: KEY_BRAKE,
+        brake: key_brake(),
         ..Default::default()
     });
 
