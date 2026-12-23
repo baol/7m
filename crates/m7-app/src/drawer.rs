@@ -10,8 +10,7 @@
 
 use crate::cars::CarKind;
 use crate::control::{self, ControlUi, Ctx};
-use crate::controls::figures::{part, Figure, KEYBOARD, KEYBOARD_GROUP, KEYBOARD_PARTS};
-use crate::controls::settings::{game_keys, move_keys_aside};
+use crate::controls::figures::{FigureGroup, Shown, GROUPS};
 use crate::keymap::{self, Action, KeyMap, Outcome};
 use crate::sim::Sim;
 use crate::tuning::{self, Group, Tunable};
@@ -65,8 +64,10 @@ fn span(t: &Tunable) -> Span {
     (t.min, t.max, tuning::is_integer(t))
 }
 
-fn figure_span<S>(f: &Figure<S>) -> Span {
-    (f.min, f.max, f.unit == "power")
+/// Figure `i` of a group. A power the game has as a whole number steps by whole ones.
+fn figure_span(g: &dyn FigureGroup, i: usize) -> Span {
+    let f = g.rows()[i];
+    (f.min, f.max, f.unit == "power" && g.game_value(i).fract() == 0.0)
 }
 
 /// Slider / button step: integers step by 1, otherwise a 1-2-5 step of about 1/200 range.
@@ -195,6 +196,14 @@ impl Tab {
     pub fn from_key(key: &str) -> Option<Tab> {
         Tab::all().into_iter().find(|t| t.key() == key)
     }
+
+    /// The groups of figures it shows, wherever in it.
+    fn figure_groups(self) -> impl Iterator<Item = &'static dyn FigureGroup> {
+        GROUPS.iter().copied().filter(move |g| match g.shown() {
+            Shown::KeyboardTab => self == Tab::Keyboard,
+            Shown::ControllerTab | Shown::Player => self == Tab::Controller,
+        })
+    }
 }
 
 /// A rebuild-type change held back while the slider is dragged.
@@ -211,8 +220,10 @@ pub struct DrawerModel {
     pub tab: Tab,
     /// Registry index of the row whose description is shown.
     pub selected: Option<usize>,
-    /// The keyboard figure under the pointer (its place in `KEYBOARD`), told in the footer.
-    figure: Option<usize>,
+    /// The figure under the pointer, its group and its place there, told in the footer.
+    figure: Option<(&'static dyn FigureGroup, usize)>,
+    /// Why the last change of a figure was not taken, told there until the next press.
+    refused: Option<String>,
     pending: Option<Pending>,
     /// (message, until, is_error)
     pub message: Option<(String, f64, bool)>,
@@ -385,6 +396,7 @@ impl Default for DrawerModel {
             tab: Tab::Group(Group::TyresRear),
             selected: None,
             figure: None,
+            refused: None,
             pending: None,
             message: None,
             seen: Vec::new(),
@@ -848,10 +860,11 @@ fn drawer_contents(
                     })
                 }
                 Tab::Setups | Tab::Records => false,
-                Tab::Controller => {
-                    sim.cars[0].controller.hands().settings().keys != *game_keys()
+                Tab::Controller | Tab::Keyboard => {
+                    let set = sim.cars[0].controller.hands().settings();
+                    let keys = tab == Tab::Keyboard && !wheel.keys.is_default();
+                    keys || tab.figure_groups().any(|g| (0..g.rows().len()).any(|i| own(g, set, i)))
                 }
-                Tab::Keyboard => !wheel.keys.is_default(),
             };
             let mut text = egui::RichText::new(tab.title()).size(12.0);
             if changed {
@@ -872,6 +885,10 @@ fn drawer_contents(
     // Footer first (bottom-up) so the scroll area gets the rest.
     let footer_h = 52.0;
     let body_h = (ui.available_height() - footer_h).max(80.0);
+    model.figure = None;
+    if ui.input(|i| i.pointer.any_pressed()) {
+        model.refused = None;
+    }
     match model.tab {
         Tab::Group(g) => {
             egui::ScrollArea::vertical()
@@ -915,7 +932,14 @@ fn drawer_contents(
                 .max_height(body_h)
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
+                    // What is the player's and not a device's (the players and their layouts will
+                    // join it).
+                    ui.label(egui::RichText::new("Player").color(DIM));
+                    figure_groups(ui, Shown::Player, model, sim, persist_car, toasts);
+                    ui.add_space(6.0);
                     controller_tab(ui, wheel, ffb, sim, now);
+                    ui.add_space(6.0);
+                    figure_groups(ui, Shown::ControllerTab, model, sim, persist_car, toasts);
                 });
         }
         Tab::Keyboard => {
@@ -925,7 +949,7 @@ fn drawer_contents(
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
                     // The feel first: it is what is tuned while driving; the keys follow.
-                    keyboard_feel(ui, model, sim, persist_car, toasts);
+                    figure_groups(ui, Shown::KeyboardTab, model, sim, persist_car, toasts);
                     ui.add_space(6.0);
                     keyboard_tab(ui, &mut model.kb, wheel, now);
                 });
@@ -945,11 +969,17 @@ fn drawer_contents(
     }
     ui.separator();
     // Description of the hovered / selected row, or the latest message.
-    let desc = if let (Tab::Keyboard, None, None, Some(i)) =
-        (model.tab, &model.kb.capture, &model.kb.message, model.figure)
-    {
-        // (A keyboard figure under the pointer, while no key slot waits for its key.)
-        let f = &KEYBOARD[i];
+    // (A figure's comes while no key slot or binding waits. In the Keyboard tab a message goes
+    // before it; the Controller tab's stay until the next binding, so there it goes before them.)
+    let (waits, stands) = match model.tab {
+        Tab::Keyboard => (model.kb.capture.is_some(), model.kb.message.is_some()),
+        Tab::Controller => (wheel.capture.is_some(), false),
+        _ => (true, true),
+    };
+    let desc = if let (false, Some(why)) = (waits, &model.refused) {
+        egui::RichText::new(why).color(ERROR)
+    } else if let (false, false, Some((g, i))) = (waits, stands, model.figure) {
+        let f = g.rows()[i];
         egui::RichText::new(format!("{}: {}", f.path, f.description)).color(DIM)
     } else if model.tab == Tab::Keyboard {
         match &model.kb.message {
@@ -983,10 +1013,13 @@ fn drawer_contents(
         }
     };
     let foot = ui.add(egui::Label::new(desc.size(11.5)).wrap());
-    if model.tab == Tab::Keyboard {
-        // (Where the two files are: under the pointer, not in the line.)
-        let feel = crate::paths::keyboard_file(&crate::paths::dirs().config);
-        foot.on_hover_text(format!("{}\n{}", wheel.path.display(), feel.display()));
+    if matches!(model.tab, Tab::Keyboard | Tab::Controller) {
+        // (Where the files are: under the pointer, not in the line.)
+        let mut files = wheel.path.display().to_string();
+        for g in model.tab.figure_groups() {
+            files += &format!("\n{}", g.file(&crate::paths::dirs().config).display());
+        }
+        foot.on_hover_text(files);
     }
 }
 
@@ -1113,69 +1146,97 @@ fn value_row(ui: &mut egui::Ui, t: Span, look: &RowLook) -> RowDone {
     done
 }
 
-/// The keyboard's figures (`figures::KEYBOARD`), a row each: a change is in the hands of every
-/// car at once, and saved with the player's files a moment later (`input::save_keys_on_change`).
-/// The reset of all moves the player's file aside, unless `persist` is off (tool runs).
-fn keyboard_feel(
+/// Whether figure `i` of a group is the player's own in `set`, not the game's.
+fn own(g: &dyn FigureGroup, set: &crate::controls::settings::Settings, i: usize) -> bool {
+    g.value(set, i) != g.game_value(i)
+}
+
+/// The groups of figures that belong at `at`: at the top of the Keyboard tab open, elsewhere
+/// each under a header, shut until it is opened.
+fn figure_groups(
     ui: &mut egui::Ui,
+    at: Shown,
+    model: &mut DrawerModel,
+    sim: &mut Sim,
+    persist: bool,
+    toasts: &mut Vec<String>,
+) {
+    for &g in GROUPS.iter().filter(|g| g.shown() == at) {
+        if at == Shown::KeyboardTab {
+            ui.add_space(6.0);
+            figure_group(ui, g, true, model, sim, persist, toasts);
+        } else {
+            egui::CollapsingHeader::new(g.title())
+                .id_salt(g.key())
+                .show(ui, |ui| figure_group(ui, g, false, model, sim, persist, toasts));
+        }
+    }
+}
+
+/// The figures of a kind of device or of the aids, a row each: a change is in the hands of
+/// every car at once, and saved with the player's files a moment later
+/// (`input::save_figures_on_change`). The reset of all moves the player's file aside, unless
+/// `persist` is off (tool runs). `titled`: under its own title (a header has it already).
+fn figure_group(
+    ui: &mut egui::Ui,
+    g: &'static dyn FigureGroup,
+    titled: bool,
     model: &mut DrawerModel,
     sim: &mut Sim,
     persist: bool,
     toasts: &mut Vec<String>,
 ) {
     let mut set = *sim.cars[0].controller.hands().settings();
-    let before = set.keys;
-    ui.add_space(6.0);
+    let before = set;
     ui.horizontal(|ui| {
-        ui.label(egui::RichText::new(KEYBOARD_GROUP.1).color(DIM));
+        if titled {
+            ui.label(egui::RichText::new(g.title()).color(DIM));
+        }
         let reset = ui.small_button("reset all to the game's");
         if reset.on_hover_text("your file is kept beside, under another name").clicked() {
             // (Not without the copy: the figures now in use would be saved over the file.)
-            let aside = if persist { move_keys_aside(&crate::paths::dirs().config) } else { Ok(None) };
+            let aside = if persist { g.move_aside(&crate::paths::dirs().config) } else { Ok(None) };
             match aside {
                 Ok(to) => {
-                    set.keys = *game_keys();
-                    toasts.extend(to.map(|to| format!("keyboard feel: reset; yours is kept as {}", to.display())));
+                    g.reset(&mut set);
+                    toasts.extend(to.map(|to| format!("{}: reset; yours is kept as {}", g.title(), to.display())));
                 }
-                Err(e) => toasts.push(format!("keyboard feel: not reset: {e}")),
+                Err(e) => toasts.push(format!("{}: not reset: {e}", g.title())),
             }
         }
     });
-    model.figure = None;
-    // A foldable part for each thing a key does, as the table has them (`KEYBOARD_PARTS`). A
-    // part with a figure of the player's own starts open.
-    let mut first = 0;
-    for figures in KEYBOARD.chunk_by(|a, b| part(a) == part(b)) {
-        let name = part(&figures[0]);
-        let title = KEYBOARD_PARTS.iter().find(|p| p.0 == name).map_or(name, |p| p.1);
-        let own = figures.iter().any(|f| f.value(&set.keys) != f.value(game_keys()));
+    // A foldable part for each of the group's (`FigureGroup::parts`). A part with a figure of
+    // the player's own starts open.
+    let rows: Vec<_> = g.rows().into_iter().enumerate().collect();
+    for figures in rows.chunk_by(|a, b| a.1.part() == b.1.part()) {
+        let name = figures[0].1.part();
+        let title = g.parts().iter().find(|p| p.0 == name).map_or(name, |p| p.1);
         egui::CollapsingHeader::new(title)
-            .id_salt(("keyboard feel", name))
-            .default_open(own)
+            .id_salt((g.key(), name))
+            .default_open(figures.iter().any(|&(i, _)| own(g, &set, i)))
             .show(ui, |ui| {
-                for (i, f) in figures.iter().enumerate() {
+                for &(i, f) in figures {
                     let look = RowLook {
                         label: f.label,
                         hover: f.description,
                         unit: "",
-                        value: f.value(&set.keys),
-                        default: f.value(game_keys()),
+                        value: g.value(&set, i),
+                        default: g.game_value(i),
                         range: (f.min, f.max),
                         note: Some(format!("{}, {} to {}", f.unit, f.min, f.max)),
                         ..Default::default()
                     };
-                    let done = value_row(ui, figure_span(f), &look);
+                    let done = value_row(ui, figure_span(g, i), &look);
                     if let Some((v, _)) = done.set {
-                        f.put(&mut set.keys, v);
+                        model.refused = g.set(&mut set, &[(i, v)]).err();
                     }
                     if done.hovered {
-                        model.figure = Some(first + i);
+                        model.figure = Some((g, i));
                     }
                 }
             });
-        first += figures.len();
     }
-    if set.keys != before {
+    if set != before {
         sim.set_settings(set);
     }
 }
@@ -2598,9 +2659,15 @@ mod tests {
         assert_eq!(nudge(f("lsd.preload"), 31.0, true), 32.0);
         assert_eq!(nudge(f("lsd.preload"), 31.0, false), 30.0);
         assert_eq!(nudge(f("lsd.preload"), 0.0, false), 0.0);
-        // The keyboard's powers step by whole numbers.
-        for f in KEYBOARD.iter().filter(|f| f.unit == "power") {
-            assert_eq!(step(figure_span(f)), 1.0, "{}", f.path);
+        // The keyboard's powers step by whole numbers; the gamepad's, 2.5, does not.
+        for g in GROUPS {
+            for (i, f) in g.rows().into_iter().enumerate() {
+                let whole = f.unit == "power" && g.shown() == Shown::KeyboardTab;
+                assert_eq!(figure_span(*g, i).2, whole, "{}", g.name(i));
+                let v = g.game_value(i);
+                let shown: f64 = format_value(figure_span(*g, i), v).parse().unwrap();
+                assert!((shown - v).abs() < 1e-9, "{}: {v} shown as {shown}", g.name(i));
+            }
         }
         for t in tuning::registry() {
             let s = step(span(t));
@@ -2895,25 +2962,51 @@ mod tests {
 #[cfg(test)]
 mod keyboard_feel_tests {
     use super::*;
+    use crate::controls::figures::find;
+
+    /// The groups at each of `at` drawn three times on a sim with the figures `to`: it changes
+    /// nothing and says nothing.
+    fn drawn(at: &[Shown], to: &[(&str, f64)]) {
+        let mut sim = Sim::new();
+        let mut set = *sim.cars[0].controller.hands().settings();
+        for &(name, x) in to {
+            let (g, i) = find(name).unwrap();
+            g.set(&mut set, &[(i, x)]).unwrap();
+        }
+        sim.set_settings(set);
+        let (mut model, mut toasts) = (DrawerModel::default(), Vec::new());
+        let ctx = egui::Context::default();
+        // (Every header open, so what is folded is drawn too.)
+        ctx.memory_mut(|m| m.set_everything_is_visible(true));
+        for _ in 0..3 {
+            let _ = ctx.run_ui(egui::RawInput::default(), |ui| {
+                for &at in at {
+                    figure_groups(ui, at, &mut model, &mut sim, false, &mut toasts);
+                }
+            });
+        }
+        assert_eq!(sim.cars[0].controller.hands().settings(), &set);
+        assert!(toasts.is_empty() && model.figure.is_none() && model.refused.is_none());
+    }
 
     /// The rows are drawn (the steering's, open for its changed figures), and drawing changes
     /// nothing.
     #[test]
     fn drawing_does_not_change_the_figures() {
-        let mut sim = Sim::new();
-        let mut set = *sim.cars[0].controller.hands().settings();
-        set.keys.steer.reach_halves_at = 61.234567 / 3.6;
-        set.keys.steer.reach_sharpness = 2.5;
-        sim.set_settings(set);
-        let (mut model, mut toasts) = (DrawerModel::default(), Vec::new());
-        let ctx = egui::Context::default();
-        for _ in 0..3 {
-            let _ = ctx.run_ui(egui::RawInput::default(), |ui| {
-                keyboard_feel(ui, &mut model, &mut sim, false, &mut toasts);
-            });
-        }
-        assert_eq!(sim.cars[0].controller.hands().settings(), &set);
-        assert!(toasts.is_empty() && model.figure.is_none());
+        let to = [("keyboard.steer.reach_halves_at", 61.234567), ("keyboard.steer.reach_sharpness", 2.5)];
+        drawn(&[Shown::KeyboardTab], &to);
+    }
+
+    /// The same for the Controller tab's groups: the aids', the gamepad's and the wheel's.
+    #[test]
+    fn drawing_does_not_change_the_controller_tabs_figures() {
+        let to = [
+            ("controller.stick.fast_allowance_at", 171.23456),
+            ("controller.flick.ends_within", 0.00123),
+            ("wheel.handbrake.pull_speed", 7.654321),
+            ("aids.traction.acts_above_slip", 0.1234567),
+        ];
+        drawn(&[Shown::Player, Shown::ControllerTab], &to);
     }
 }
 
