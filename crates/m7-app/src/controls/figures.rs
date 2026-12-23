@@ -242,12 +242,12 @@ const CONTROLLER_TABLE: &[Figure<ControllerSettings>] = figures! { ControllerSet
         "the slip allowance over speed, first point: up to this speed it is whole";
     "stick.fast_allowance" = stick.margin_fast, "Allowance when fast", "degrees", 0.0, 20.0,
         "what is left of the slip allowance when driving fast; less of it keeps the car steadier";
-    "stick.fast_allowance_at" = stick.margin_fast_speed, "Fast from", "km/h", 20.0, 400.0,
+    "stick.fast_allowance_at" = stick.margin_fast_speed, "Fast allowance at", "km/h", 20.0, 400.0,
         "the slip allowance over speed, second point: at this speed it has come down to the one \
          when fast";
     "stick.top_allowance" = stick.margin_top, "Allowance at the top", "degrees", 0.0, 20.0,
         "what is left of the slip allowance at the highest speeds";
-    "stick.top_allowance_from" = stick.margin_top_speed, "Top from", "km/h", 30.0, 500.0,
+    "stick.top_allowance_from" = stick.margin_top_speed, "Top allowance from", "km/h", 30.0, 500.0,
         "the slip allowance over speed, third point: from this speed on it is the one at the top";
     "stick.slide_front_slip" = stick.slip, "Front slip in a slide", "degrees", 1.0, 30.0,
         "in a slide: how far full stick points the front tyres away from where they are going";

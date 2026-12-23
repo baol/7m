@@ -1668,7 +1668,8 @@ mod tests {
         assert!(!names.iter().any(|n| n.starts_with("lsd.")), "{names:?}");
         assert!(names.contains(&"front.spring_rate") && !names.contains(&"rear.spring_rate"));
         assert_eq!(v["count"].as_u64().unwrap() as usize, names.len());
-        let of_the_car = names.iter().filter(|n| !n.starts_with("keyboard."));
+        // (Without the driver's figures, which every car lists.)
+        let of_the_car = names.iter().filter(|n| crate::controls::figures::find(n).is_none());
         assert!(of_the_car.count() < tuning::registry().len());
         let clutch = v["tunables"].as_array().unwrap().iter().find(|t| t["name"] == "driveline.clutch_capacity").unwrap();
         assert_eq!(clutch["value"], 120.0);

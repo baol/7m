@@ -204,11 +204,11 @@ fn window_names() -> Vec<String> {
         .map(|v| v.to_string())
         .collect()
 }
+/// The drawer's tabs, then the groups of figures in them (`controls::figures::GROUPS`).
 fn drawer_names() -> Vec<String> {
-    crate::drawer::Tab::all()
-        .iter()
-        .map(|t| t.key().to_string())
-        .collect()
+    let groups = crate::controls::figures::GROUPS.iter().map(|g| g.key());
+    let tabs = crate::drawer::Tab::all().into_iter().map(|t| t.key());
+    tabs.chain(groups).map(str::to_string).collect()
 }
 fn view_counts() -> Vec<String> {
     (1..=crate::views::MAX).map(|n| n.to_string()).collect()
@@ -555,11 +555,11 @@ pub static OPTIONS: &[Opt] = &[
         short: None,
         takes: Takes::Value("TAB"),
         group: Group::Window,
-        about: "Open the setup drawer on this tab.",
+        about: "Open the setup drawer on this tab, or on a group of figures in one, unfolded.",
         values: || drawer_names().join(", "),
         default: "closed",
         needs: None,
-        check: |v| one_of(v, &drawer_names(), crate::drawer::Tab::from_key(v).is_some()),
+        check: |v| one_of(v, &drawer_names(), drawer_names().iter().any(|n| n == v)),
         example: "--drawer setups",
     },
     Opt {

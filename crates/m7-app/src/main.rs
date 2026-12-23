@@ -990,13 +990,15 @@ fn run(args: Vec<String>) {
     cars::options::clear_changed(&mut app.world_mut().resource_mut::<SimRes>().0.cars[0]);
 
     // `--drawer <tab>`: open the setup drawer on a tab (tyres_front, tyres_rear, ..., setups,
-    // controller, keyboard).
+    // controller, keyboard), or on a group of figures in one (controller_feel, aids).
     if let Some(key) = arg_value(&args, "--drawer") {
         let mut m = app.world_mut().resource_mut::<drawer::DrawerModel>();
         m.open = true;
         // (a known tab: `cli::check`)
         if let Some(tab) = drawer::Tab::from_key(&key) {
             m.tab = tab;
+        } else {
+            m.show_group(&key);
         }
     }
 

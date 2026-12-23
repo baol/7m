@@ -206,6 +206,23 @@ impl Tab {
     }
 }
 
+impl DrawerModel {
+    /// Opens the drawer on a group of figures by its key (`controller_feel`): its tab, with
+    /// the group and its parts open and in view. `false`: no group has that key.
+    pub fn show_group(&mut self, key: &str) -> bool {
+        let Some(g) = GROUPS.iter().find(|g| g.key() == key) else {
+            return false;
+        };
+        let tabs = [Tab::Keyboard, Tab::Controller];
+        if let Some(tab) = tabs.into_iter().find(|t| t.figure_groups().any(|o| o.key() == key)) {
+            self.tab = tab;
+        }
+        self.open = true;
+        self.shown_group = Some((g.key(), true));
+        true
+    }
+}
+
 /// A rebuild-type change held back while the slider is dragged.
 #[derive(Clone, Copy, Debug)]
 struct Pending {
@@ -224,6 +241,9 @@ pub struct DrawerModel {
     figure: Option<(&'static dyn FigureGroup, usize)>,
     /// Why the last change of a figure was not taken, told there until the next press.
     refused: Option<String>,
+    /// A group of figures asked for at the start (`--drawer <group>`, `show_group`): it and
+    /// its parts start open, and it is scrolled to once (`true` until then).
+    shown_group: Option<(&'static str, bool)>,
     pending: Option<Pending>,
     /// (message, until, is_error)
     pub message: Option<(String, f64, bool)>,
@@ -397,6 +417,7 @@ impl Default for DrawerModel {
             selected: None,
             figure: None,
             refused: None,
+            shown_group: None,
             pending: None,
             message: None,
             seen: Vec::new(),
@@ -1170,15 +1191,23 @@ fn figure_groups(
             ui.add_space(6.0);
             figure_group(ui, g, true, model, sim, persist, toasts);
         } else {
-            // (Its title yellow, as its tab's, while a figure in it is the player's own.)
+            // (Its title yellow, as its tab's, while a figure in it is the player's own; it
+            // then starts open, as its parts do.)
             let set = sim.cars[0].controller.hands().settings();
+            let changed = (0..g.rows().len()).any(|i| own(g, set, i));
             let mut title = egui::RichText::new(g.title());
-            if (0..g.rows().len()).any(|i| own(g, set, i)) {
+            if changed {
                 title = title.color(YELLOW);
             }
-            egui::CollapsingHeader::new(title)
+            let asked = model.shown_group.is_some_and(|s| s.0 == g.key());
+            let header = egui::CollapsingHeader::new(title)
                 .id_salt(g.key())
+                .default_open(changed || asked)
                 .show(ui, |ui| figure_group(ui, g, false, model, sim, persist, toasts));
+            if asked && model.shown_group.is_some_and(|s| s.1) {
+                header.header_response.scroll_to_me(Some(egui::Align::TOP));
+                model.shown_group = Some((g.key(), false));
+            }
         }
     }
 }
@@ -1216,14 +1245,15 @@ fn figure_group(
         }
     });
     // A foldable part for each of the group's (`FigureGroup::parts`). A part with a figure of
-    // the player's own starts open.
+    // the player's own starts open, and every part of a group asked for at the start.
     let rows: Vec<_> = g.rows().into_iter().enumerate().collect();
+    let asked = model.shown_group.is_some_and(|s| s.0 == g.key());
     for figures in rows.chunk_by(|a, b| a.1.part() == b.1.part()) {
         let name = figures[0].1.part();
         let title = g.parts().iter().find(|p| p.0 == name).map_or(name, |p| p.1);
         egui::CollapsingHeader::new(title)
             .id_salt((g.key(), name))
-            .default_open(figures.iter().any(|&(i, _)| own(g, &set, i)))
+            .default_open(asked || figures.iter().any(|&(i, _)| own(g, &set, i)))
             .show(ui, |ui| {
                 for &(i, f) in figures {
                     let look = RowLook {
