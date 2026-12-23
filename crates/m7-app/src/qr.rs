@@ -338,8 +338,9 @@ fn card(ui: &mut egui::Ui, code: &Qr, urls: &[String], lan: bool, keep: &mut Vec
     plain(
         ui,
         egui::RichText::new(format!(
-            "{} Click elsewhere on the card to hide it: the addresses stay in the setup drawer (Tab).",
-            advice(url, lan, true)
+            "{} Click elsewhere on the card to hide it: the addresses stay in the setup drawer ({}).",
+            advice(url, lan, true),
+            crate::keymap::fixed_label(crate::controls::Function::Drawer)
         ))
         .size(12.0)
         .color(DIM_TEXT),

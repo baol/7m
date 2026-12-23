@@ -12,8 +12,12 @@
 //! after the name is chosen), and in game runs the name is kept in `driver.json` for the
 //! next prompt.
 
+use crate::controls::driver::read_keyboard;
+use crate::controls::players::players;
+use crate::controls::Function;
 use crate::courses::Place;
 use crate::drawer::{ACCENT, DIM, PANEL, TEXT, WIDGET};
+use crate::keymap::{fixed_first, fixed_typed};
 use crate::wheel::{Func, WheelInput};
 use crate::{UiCapture, UiFlags};
 use bevy::prelude::*;
@@ -451,7 +455,9 @@ fn name_prompt_ui(
         return Ok(());
     }
     // (A start key held on: its repeats are not letters, `note_start_key`.)
-    prompt.note_start_key(wheel.keys.pressed(&keys, crate::keymap::Action::StartRun));
+    // (Player 1's: the prompt is for the driver of the one car.)
+    let given = read_keyboard(&wheel.keys, players(), &keys, false);
+    prompt.note_start_key(given.seat(1).held.contains(Function::StartRun));
     // Every key and the pointer are the prompt's: no drawer, telemetry, camera or
     // screenshot key acts while it is open.
     cap.keyboard = true;
@@ -582,8 +588,8 @@ fn card(
     }
     let (enter, esc) = ctx.input(|i| {
         (
-            i.key_pressed(egui::Key::Enter),
-            i.key_pressed(egui::Key::Escape),
+            fixed_typed(i, Function::Accept),
+            fixed_typed(i, Function::Back),
         )
     });
     if keep || (esc && !on_touch) {
@@ -666,7 +672,8 @@ fn hint(on_touch: bool, last: &str) -> String {
     if on_touch {
         format!("Tap the letters · OK: this name · KEEP: {last}")
     } else {
-        format!("Enter or A: OK · Esc or B: keep {last} · d-pad: letters")
+        let (ok, keep) = (fixed_first(Function::Accept), fixed_first(Function::Back));
+        format!("{ok} or A: OK · {keep} or B: keep {last} · d-pad: letters")
     }
 }
 

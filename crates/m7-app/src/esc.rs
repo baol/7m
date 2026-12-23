@@ -16,6 +16,8 @@
 //! Hidden runs, `--selftest`, `--screenshot` and the control channel's quit never press
 //! Esc, so they never meet the card.
 
+use crate::controls::{bindings, Function};
+use crate::keymap::fixed_first;
 use crate::UiFlags;
 use bevy::prelude::*;
 use bevy_egui::{egui, EguiContexts, EguiPrimaryContextPass};
@@ -192,7 +194,9 @@ fn esc_rule(
     try_card: Option<Res<crate::try_card::TryCard>>,
     mut globe: Option<ResMut<crate::globe::Globe>>,
 ) {
-    let esc = keys.just_pressed(KeyCode::Escape);
+    let esc = [Function::Back, Function::Quit]
+        .into_iter()
+        .any(|f| bindings::keyboard().fixed_pressed(&keys, f));
     let b = pads.iter().any(|p| p.just_pressed(GamepadButton::East));
     if !esc && !b {
         return;
@@ -252,7 +256,7 @@ fn quit_card_ui(
     }
     cap.keyboard = true;
     cap.pointer = true;
-    if keys.just_pressed(KeyCode::Enter) || keys.just_pressed(KeyCode::NumpadEnter) {
+    if bindings::keyboard().fixed_pressed(&keys, Function::Accept) {
         exit.write(AppExit::Success);
         return Ok(());
     }
@@ -285,7 +289,12 @@ fn quit_card_ui(
                     );
                     ui.add_space(6.0);
                     ui.label(
-                        egui::RichText::new("Enter quits, Esc stays").color(crate::drawer::DIM),
+                        egui::RichText::new(format!(
+                            "{} quits, {} stays",
+                            fixed_first(Function::Accept),
+                            fixed_first(Function::Back)
+                        ))
+                        .color(crate::drawer::DIM),
                     );
                     ui.add_space(8.0);
                     ui.horizontal(|ui| {

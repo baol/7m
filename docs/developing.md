@@ -697,7 +697,7 @@ Four files built into the game hold every figure of the input shaping, one to a 
 
 | File | Holds | Read into |
 | --- | --- | --- |
-| `assets/controls/keyboard.json` | the steering keys' rates and limit, the pedals' rates, how far the brake key presses, the handbrake's rates | `KeySettings`, `keyboard.rs` |
+| `assets/controls/keyboard.json` | the steering keys' rates and limit, the pedals' rates, how far the brake key presses, the handbrake's rates; and the game's keys (below) | `KeySettings`, `keyboard.rs`; `Bindings`, `bindings.rs` |
 | `assets/controls/controller.json` | the stick's angle law, the slide and its catch, the flick, the triggers' rates, the handbrake's | `ControllerSettings`, `stick.rs` |
 | `assets/wheels/wheel.json` | the handbrake's rates | `WheelFeel`, `wheel.rs` |
 | `assets/controls/aids.json` | the traction aid | `AidSettings`, `traction.rs` |
@@ -750,6 +750,97 @@ frozen figures (`the_fixtures_figures`, one beside each struct).
 `--replay` shapes the recorded inputs again on the game's figures of the build that runs it:
 a drive recorded on a player's own files, or before a figure was tuned, comes out differently.
 A recording holds the pedal keys as far as they pressed.
+
+### The keyboard's keys
+
+`assets/controls/keyboard.json` holds the keys too, in four sections beside `settings`, read
+and checked by `controls/bindings.rs`:
+
+| Section | Holds |
+| --- | --- |
+| `layouts` | named sets of bindings, `arrows` and `letters`: a function (its `key` in the table of `controls/function.rs`) to a list of none or one key. They are the two columns of the Keyboard tab. The functions are those of the tab's rows (`KEYBOARD_GROUPS`); one that is not named has no key there |
+| `fixed` | the keys not offered for change: a function to its keys (help, the drawer, the replay, the globe, the cards) |
+| `reserved` | keys kept free besides, one by one or a run of function keys (`"F4-F11"`) |
+| `variants` | what differs in one build: `web` for the browser. An entry of `variants.web.layouts.letters` stands in place of the one of `layouts.letters` for the same function |
+
+A key goes by its `KeyCode` name, `Mod+` before it for the command modifier (`Mod+KeyR`: Cmd-R
+or Ctrl-R), and is another key than the one without. A file is refused, with its line and field,
+when it names a function or a key the game does not know; when one key gives two functions
+that can act at the same time (`Function::shares_a_control_with`: Space is the handbrake and
+the replay's play); when a layout has a key that is reserved, or fixed for a function that
+acts always (F1, Tab, Esc), with `Mod+` or without; when a function has two keys in one layout,
+or is there twice (the line is the second one's); when a function that acts only while driving, or
+one that takes a position, is under `fixed`; when a variant, of this build or another, holds
+anything but `layouts` of the file's names; or when the throttle, the brake or a steering direction
+has no key in any layout. A fixed key counts with `Mod+` too, as the game acts on it then as well,
+so the screenshot has neither the globe's Home nor `Mod+Home`. A player's file is judged by the
+game's own fixed and reserved keys, whatever its own lists say, since the game acts on those, and its layouts are called `arrows` and `letters`
+(`Bindings::read_own`).
+
+The game's default keys (`Function::defaults`), the keys it keeps (`keymap::is_fixed`) and the
+replay's (`keymap::is_replay_key`) come from this file. So do the keys of the places that act on a
+fixed key: `input.rs` (help, quit), `esc.rs`, `drawer.rs`, `telemetry.rs`, `globe.rs`,
+`snapshot.rs` and `records_pane.rs` ask by function (`Bindings::fixed_pressed`, `fixed_held`), and
+the cards that read the panels' own key events, `notes.rs`, `name_prompt.rs` and `try_card.rs`, with
+`keymap::fixed_typed`. A fixed key is changed in the file alone: the cards, the hints and the
+help card name it by its function too (`keymap::fixed_label`, `fixed_first`, `fixed_caps`; a
+player's by `KeyMap::label`, `first`, `hint`, `caps`), and `no_game_code_names_a_key` in
+`controls/rules.rs` holds the code to it. Left in code are the keys that edit text: a text
+field's Enter, and the command modifier's own keys with A, C, X and V (`keymap::EDIT_KEYS`,
+`Platform::copy_pressed`). A change to the game's keys goes into the frozen file too (a test
+holds the approved keys of both, `the_games_keys_are_the_approved_ones` in
+`controls/bindings.rs`). A key that becomes the game's, fixed or reserved, counts the file's
+`revision` up: `the_games_fixed_keys_are_the_approved_ones`, beside it, holds the fixed and the
+reserved keys together with the revision and says so when one of them changes.
+
+A player's `controls/keyboard.json` is whole: the figures, both layouts, `fixed`, `reserved` and
+`variants`. The layouts in it are played (`controls::settings::keys`) from revision 2 on; a file
+of revision 1 had the game's copied in, so its figures are read and its layouts are not. One
+function writes the file, `Kind::save_player`: the Keyboard tab gives it the keys, the saver the
+figures, and what is not given stays the player's. It reads back what it is about to write and
+writes nothing the reader would refuse. In a browser a key goes into the layout and into the
+entry of `variants.web` that would stand in its place, so it is there at the next start
+(`controls/own_keys.rs`).
+
+When it is read, a player's file is first brought to the game's day (`GameFile::bring_up`): a
+function no layout names gets the game's key if that key is free, else none; missing sections
+are the game's; and in a file of an earlier revision a key the game has since fixed or
+reserved is left out, that one alone, its function getting the game's key if it is free. What was
+done is one line on the terminal, and the file is written back. Any other mistake refuses the
+file, figures and keys. That is what the revision is counted up for.
+
+Keys that an older game saved in `controls.json` under `"keyboard"` are moved once, at the start
+of a normal run (`controls/saved_keys.rs`): `controls.json` is copied to `controls-v1.json`
+(`controls-v1-2.json` and so on where that name has another text), the keys go into the player's
+keyboard file, and the section is taken out, once the copy has been read back the same.
+`controls.json` and the device files are written whole or not at all (`store::write_whole`: beside
+the file first, then put in its place).
+A keyboard file with keys of the player's own goes before the section; beside a refused one the
+section stays and its keys are played until the file is mended.
+
+### Who has which layout
+
+`assets/controls/players.json` names the devices in use and gives each of their layouts to a
+player, by number from 1 (`controls/players.rs`):
+
+```json
+"devices": { "keyboard": { "arrows": 1, "letters": 1 } }
+```
+
+`"arrows": 1, "letters": 2` is two players on one keyboard. `controls/driver.rs` reads each layout
+by itself (`read_keyboard`) and merges a player's into their seat's reading; a function for the
+whole game (`Scope::Shared` in the function table: pause, the screenshot, the next scene, the
+engine sound) counts from any player's layout. The game drives one car, from seat 1, so what
+another seat holds is read and not driven on yet. A device that is named has a player for
+each of its layouts; one that is not named is not in use (its fixed keys, help and Esc, still act). A layout
+that is given to nobody gives no key anywhere. One of a player the game does not drive gives the
+functions for the whole game (pause, the screenshot, the next scene, the engine sound) and no
+other. One line at the start of a normal run says so of either.
+The keyboard is the one device with layouts now: gamepads, the wheel and the touch layer are
+player 1's. A normal run reads the player's copy, `controls/players.json` beside `controls.json`,
+in place of the game's; a refused one is named on the terminal with its line and field and the
+game's is used. The tool runs, the tests and the self-test take the game's (the scripted drivers
+press no key, so it has no frozen copy).
 
 ### The controls parity record
 

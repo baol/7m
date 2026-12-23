@@ -1,7 +1,9 @@
 //! Where the user's files live: `controls.json` (controller bindings), `setups/*.json`
 //! (saved setups) and `telemetry.csv` (the last drive); a player's own device files, if any
 //! (`controls/keyboard.json`, `controls/controller.json`, `controls/aids.json`,
-//! `wheels/wheel.json`), beside `controls.json`.
+//! `wheels/wheel.json`), and the file of who has which layout (`controls/players.json`), beside
+//! `controls.json`; and `controls-v1.json`, a copy of it from before the keys saved there moved to
+//! `controls/keyboard.json`.
 //!
 //! - `M7_HOME` set: everything under that folder.
 //! - macOS: `~/Library/Application Support/7m/`.
@@ -129,7 +131,18 @@ pub fn dirs() -> &'static Dirs {
 }
 
 pub fn controls_file() -> PathBuf {
-    dirs().config.join("controls.json")
+    controls_file_in(&dirs().config)
+}
+
+/// The controller's file under the folder `config`.
+pub fn controls_file_in(config: &Path) -> PathBuf {
+    config.join("controls.json")
+}
+
+/// `controls.json` as it was when the keys saved in it were moved to the player's keyboard file
+/// (`controls::saved_keys`).
+pub fn controls_before_file(config: &Path) -> PathBuf {
+    config.join("controls-v1.json")
 }
 
 /// The player's own keyboard file under the folder `config` (`Dirs::config`), read if it is
@@ -151,6 +164,11 @@ pub fn aids_file(config: &Path) -> PathBuf {
 /// The player's own wheel file.
 pub fn wheel_file(config: &Path) -> PathBuf {
     config.join("wheels").join("wheel.json")
+}
+
+/// The player's own file of who has which layout (`controls::players`).
+pub fn players_file(config: &Path) -> PathBuf {
+    config.join("controls").join("players.json")
 }
 
 pub fn setups_dir() -> PathBuf {

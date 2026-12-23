@@ -8,6 +8,8 @@
 //! `--shots` or `--bench` runs unless `--try-card-shot` asks, and `--selftest` never opens
 //! the game.
 
+use crate::controls::Function;
+use crate::keymap::{fixed_first, fixed_typed};
 use bevy::prelude::*;
 use bevy_egui::{egui, EguiContexts};
 
@@ -78,7 +80,7 @@ pub fn card_ui(
     // (Not while a text field or the Keyboard tab has the keyboard: those keys are theirs.
     // Touches on the card also reach the touch controls under it: not handled.)
     let key = !capture.keyboard
-        && ctx.input(|i| i.key_pressed(egui::Key::Enter) || i.key_pressed(egui::Key::Escape));
+        && ctx.input(|i| fixed_typed(i, Function::Accept) || fixed_typed(i, Function::Back));
     if clicked || key {
         card.shown = false;
     }
@@ -169,9 +171,13 @@ pub fn show(ctx: &egui::Context, card: &TryCard, place: &Place) -> (egui::Rect, 
         }
         crate::qr::plain(
             ui,
-            egui::RichText::new("Click, Enter or Esc to close.")
-                .size(11.0)
-                .color(crate::qr::DIM_TEXT),
+            egui::RichText::new(format!(
+                "Click, {} or {} to close.",
+                fixed_first(Function::Accept),
+                fixed_first(Function::Back)
+            ))
+            .size(11.0)
+            .color(crate::qr::DIM_TEXT),
         );
     })
 }

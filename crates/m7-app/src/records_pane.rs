@@ -13,6 +13,8 @@
 //! goes back; Esc or B closes it (`esc`, the one rule for Esc). Go closes the pane: the car
 //! stands in the box and the game runs.
 
+use crate::controls::{bindings, Function};
+use crate::keymap::fixed_first;
 use crate::name_prompt::Pick;
 use crate::road_board;
 use crate::{UiCapture, UiFlags};
@@ -206,18 +208,19 @@ pub(crate) fn records_pane_ui(
         }
     }
     if !still && pane.settled && !ctx.text_edit_focused() {
-        for (k, p) in [
-            (KeyCode::ArrowUp, Pick::Up),
-            (KeyCode::ArrowDown, Pick::Down),
-            (KeyCode::ArrowLeft, Pick::Left),
-            (KeyCode::ArrowRight, Pick::Right),
-            (KeyCode::Enter, Pick::Confirm),
+        let fixed = |f: Function| bindings::keyboard().fixed_pressed(&keys, f);
+        for (f, p) in [
+            (Function::Up, Pick::Up),
+            (Function::Down, Pick::Down),
+            (Function::Left, Pick::Left),
+            (Function::Right, Pick::Right),
+            (Function::Accept, Pick::Confirm),
         ] {
-            if keys.just_pressed(k) {
+            if fixed(f) {
                 picks.push(p);
             }
         }
-        toggle |= keys.just_pressed(KeyCode::Space);
+        toggle |= fixed(Function::SwitchTable);
     }
     if !still && pane.settled {
         for pad in &pads {
@@ -285,7 +288,10 @@ pub(crate) fn records_pane_ui(
                             ghost = c;
                         }
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if ui.button("Close (Esc / B)").clicked() {
+                            if ui
+                                .button(format!("Close ({} / B)", fixed_first(Function::Back)))
+                                .clicked()
+                            {
                                 close = true;
                             }
                         });

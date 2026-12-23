@@ -4,11 +4,10 @@
 //! for the tabs and the help card. Which key, button or axis gives it is not here: that is
 //! a binding.
 
-use crate::keymap::Action;
 use crate::wheel::Func;
 
 /// How many functions there are.
-pub const NFUNCTION: usize = 68;
+pub const NFUNCTION: usize = 69;
 
 // (`FunctionSet` has a bit per function.)
 const _: () = assert!(NFUNCTION <= u128::BITS as usize);
@@ -69,6 +68,8 @@ pub enum Function {
     Down,
     Left,
     Right,
+    /// The records pane's best times: by car, or by driver.
+    SwitchTable,
     ReplayPlay,
     ReplayBack,
     ReplayForward,
@@ -178,6 +179,11 @@ impl When {
         self.replay && !self.driving && !self.globe
     }
 
+    /// Acts while driving and in no other mode.
+    pub fn driving_only(self) -> bool {
+        self.driving && !self.replay && !self.globe
+    }
+
     /// Acts both driving and in the replay.
     fn always(self) -> bool {
         self.driving && self.replay
@@ -185,8 +191,7 @@ impl When {
 }
 
 /// One row of the table.
-// (The Controller tab reads a row's title for a gamepad's built-in map; the rest of what
-// a row says beyond its kind is read when the bindings come from files, stage 2.)
+// (Nothing reads yet which functions repeat, nor the help card's words.)
 #[cfg_attr(not(test), allow(dead_code))]
 #[derive(Clone, Copy, Debug)]
 pub struct FunctionDef {
@@ -348,6 +353,8 @@ pub const TABLE: [FunctionDef; NFUNCTION] = {
             "left", "one to the left"),
         row(F::Right, "right", Press, Card, CARD,
             "right", "one to the right"),
+        row(F::SwitchTable, "switch_table", Press, Card, CARD,
+            "by car / by driver", "the records pane: best times by car / by driver"),
         // The replay's.
         row(F::ReplayPlay, "replay_play", Press, Shared, REPLAY,
             "play / pause the replay", "play / pause the replay"),
@@ -414,9 +421,25 @@ impl Function {
         &ROWS[self.idx()]
     }
 
+    /// Acts both driving and in the replay.
+    pub fn acts_always(self) -> bool {
+        self.def().when.always()
+    }
+
+    /// Acts in the replay and in no other mode.
+    pub fn is_the_replays(self) -> bool {
+        self.def().when.replay_only()
+    }
+
+    /// The driving functions a key gives: they always keep at least one.
+    pub fn driving(self) -> bool {
+        matches!(
+            self,
+            Function::Throttle | Function::Brake | Function::SteerLeft | Function::SteerRight
+        )
+    }
+
     /// The function a file names `k`.
-    // (For the bindings in files, stage 2.)
-    #[cfg_attr(not(test), allow(dead_code))]
     pub fn from_key(k: &str) -> Option<Function> {
         Function::ALL.into_iter().find(|f| f.def().key == k)
     }
@@ -424,8 +447,6 @@ impl Function {
     /// Whether one control of a device may carry both: no mode has both, or one of the two
     /// is a card's (the card, when up, takes it first), or one is the replay's and the
     /// other acts always (in the replay the replay's comes first).
-    // (For the check of the bindings in files, stage 2.)
-    #[cfg_attr(not(test), allow(dead_code))]
     pub fn shares_a_control_with(self, other: Function) -> bool {
         let (a, b) = (self.def(), other.def());
         // Two that a card takes would both answer it.
@@ -437,38 +458,6 @@ impl Function {
             || b.scope == Scope::Card
             || (a.when.replay_only() && b.when.always())
             || (b.when.replay_only() && a.when.always())
-    }
-}
-
-/// The keyboard's actions are functions too (until the keyboard is read from a file).
-impl From<Action> for Function {
-    fn from(a: Action) -> Function {
-        match a {
-            Action::Throttle => Function::Throttle,
-            Action::Brake => Function::Brake,
-            Action::SteerLeft => Function::SteerLeft,
-            Action::SteerRight => Function::SteerRight,
-            Action::Handbrake => Function::Handbrake,
-            Action::ShiftUp => Function::ShiftUp,
-            Action::ShiftDown => Function::ShiftDown,
-            Action::Neutral => Function::Neutral,
-            Action::Engine => Function::Engine,
-            Action::Aids => Function::InputAids,
-            Action::Reset => Function::Reset,
-            Action::Restart => Function::BackToStart,
-            Action::NextScene => Function::NextScene,
-            Action::Camera => Function::Camera,
-            Action::Flex => Function::FrameFlex,
-            Action::Body => Function::Body,
-            Action::Mute => Function::EngineSound,
-            Action::Pause => Function::Pause,
-            Action::Screenshot => Function::Screenshot,
-            Action::CarControl => Function::CarControl,
-            Action::Car => Function::Car,
-            Action::StartRun => Function::StartRun,
-            Action::RestartRun => Function::RestartRun,
-            Action::Minimap => Function::Minimap,
-        }
     }
 }
 
@@ -492,9 +481,9 @@ impl From<Func> for Function {
     }
 }
 
-/// How the Keyboard tab groups the functions (`keymap::GROUPS`, by function).
-// (The tab reads it when the bindings come from files, stage 2.)
-#[cfg_attr(not(test), allow(dead_code))]
+/// The functions the keyboard offers for change, as the Keyboard tab groups them (and the help
+/// card does).
+// (The check of a keyboard's file reads which functions they are, `bindings`.)
 pub const KEYBOARD_GROUPS: [(&str, &[Function]); 4] = [
     (
         "Drive",
@@ -556,12 +545,6 @@ impl FunctionSet {
         }
     }
 
-    // (This, `union` and `minus` are for merging the devices' own sets, stage 2.)
-    #[cfg_attr(not(test), allow(dead_code))]
-    pub fn remove(&mut self, f: Function) {
-        self.0 &= !Self::bit(f);
-    }
-
     pub fn contains(self, f: Function) -> bool {
         self.0 & Self::bit(f) != 0
     }
@@ -575,13 +558,11 @@ impl FunctionSet {
     }
 
     /// The functions in either.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub fn union(self, other: FunctionSet) -> FunctionSet {
         FunctionSet(self.0 | other.0)
     }
 
     /// The functions in this one and not in `other`.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub fn minus(self, other: FunctionSet) -> FunctionSet {
         FunctionSet(self.0 & !other.0)
     }
@@ -601,6 +582,7 @@ impl std::fmt::Debug for FunctionSet {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::keymap::OFFERED;
 
     fn count(p: impl Fn(&FunctionDef) -> bool) -> usize {
         TABLE.iter().filter(|d| p(d)).count()
@@ -615,8 +597,8 @@ mod tests {
     }
 
     #[test]
-    fn sixty_eight_rows_each_its_variants() {
-        assert_eq!(TABLE.len(), 68);
+    fn sixty_nine_rows_each_its_variants() {
+        assert_eq!(TABLE.len(), 69);
         for (i, d) in TABLE.iter().enumerate() {
             assert_eq!(d.function.idx(), i, "{}", d.key);
             assert_eq!(Function::ALL[i], d.function);
@@ -626,8 +608,8 @@ mod tests {
 
     #[test]
     fn keys_are_unique_and_todays_stay() {
-        // The 24 keys of `keymap::Action::key` and the 12 of `wheel::Func::key`, 26 between
-        // them, written out: they are in players' files.
+        // The keyboard's 24 and the 12 of `wheel::Func::key`, 26 between them, written out:
+        // they are in players' files.
         for k in [
             "steer_left",
             "steer_right",
@@ -672,7 +654,7 @@ mod tests {
         let replay = |d: &FunctionDef| d.scope == Scope::Shared && d.key.starts_with("replay_");
         let globe = |d: &FunctionDef| d.scope == Scope::Shared && d.key.starts_with("globe_");
         assert_eq!(count(|d| d.scope == Scope::Player), 30);
-        assert_eq!(count(|d| d.scope == Scope::Card), 8);
+        assert_eq!(count(|d| d.scope == Scope::Card), 9);
         assert_eq!(count(replay), 11);
         assert_eq!(count(globe), 8);
         assert_eq!(count(|d| d.scope == Scope::Shared), 30);
@@ -711,6 +693,25 @@ mod tests {
         assert!(!Function::Accept.shares_a_control_with(Function::Back));
         assert!(!Function::ReplayFirst.shares_a_control_with(Function::ReplayLast));
         assert!(!Function::GlobeIn.shares_a_control_with(Function::Telemetry));
+        // The keyboard's keys: the arrows and Home (the replay's, the globe's, a card's), Enter
+        // (the browser's restart too), Esc.
+        for keys in [
+            &[
+                Function::Throttle,
+                Function::ReplayFaster,
+                Function::GlobePanNorth,
+                Function::Up,
+            ][..],
+            &[Function::ReplayFirst, Function::GlobeNextArea],
+            &[Function::RestartRun, Function::Accept, Function::GlobeDrive],
+            &[Function::Quit, Function::Back],
+        ] {
+            for (i, a) in keys.iter().enumerate() {
+                for b in &keys[i + 1..] {
+                    assert!(a.shares_a_control_with(*b), "{a:?} {b:?}");
+                }
+            }
+        }
         // Whichever is asked.
         for a in Function::ALL {
             for b in Function::ALL {
@@ -724,12 +725,7 @@ mod tests {
     }
 
     #[test]
-    fn todays_actions_and_wheel_functions_are_the_rows_of_their_keys() {
-        for a in Action::ALL {
-            let d = Function::from(a).def();
-            assert_eq!(d.key, a.key());
-            assert_eq!(d.title, a.title());
-        }
+    fn the_wheels_functions_are_the_rows_of_their_keys() {
         for f in Func::ALL {
             assert_eq!(Function::from(f).def().key, f.key());
         }
@@ -739,12 +735,12 @@ mod tests {
         }
     }
 
-    /// The table's words for today's actions are the help card's.
+    /// The table's words for the keyboard's functions are the help card's.
     #[test]
     fn help_words_are_the_help_cards() {
         use crate::help::{COLUMNS, K};
-        for a in Action::ALL {
-            let words = Function::from(a).def().help;
+        for a in OFFERED {
+            let words = a.def().help;
             let found = COLUMNS
                 .iter()
                 .flat_map(|c| c.iter())
@@ -762,17 +758,16 @@ mod tests {
     }
 
     #[test]
-    fn keyboard_groups_are_todays() {
-        assert_eq!(KEYBOARD_GROUPS.len(), crate::keymap::GROUPS.len());
-        for ((name, fs), (old_name, acts)) in KEYBOARD_GROUPS.iter().zip(&crate::keymap::GROUPS) {
-            assert_eq!(name, old_name);
-            let old: Vec<Function> = acts.iter().map(|a| Function::from(*a)).collect();
-            assert_eq!(fs.to_vec(), old, "{name}");
+    fn the_keyboards_groups_have_each_of_its_functions_once() {
+        let grouped = KEYBOARD_GROUPS.iter().flat_map(|g| g.1);
+        assert_eq!(grouped.clone().count(), OFFERED.len());
+        for f in OFFERED {
+            assert_eq!(grouped.clone().filter(|g| **g == f).count(), 1, "{f:?}");
         }
     }
 
     #[test]
-    fn a_set_takes_and_gives_back_each_function() {
+    fn a_set_takes_each_function() {
         let mut s = FunctionSet::default();
         assert!(s.is_empty());
         for f in Function::ALL {
@@ -783,15 +778,6 @@ mod tests {
             assert!(s.contains(f), "{f:?}");
         }
         assert_eq!(s.iter().count(), NFUNCTION);
-        for f in Function::ALL {
-            s.remove(f);
-            assert!(!s.contains(f), "{f:?}");
-            // Again: nothing changes.
-            let before = s;
-            s.remove(f);
-            assert_eq!(s, before);
-        }
-        assert!(s.is_empty());
     }
 
     #[test]

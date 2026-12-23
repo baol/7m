@@ -5,15 +5,21 @@
 //!
 //! Two clocks run through it. Once a drawn frame a player's [`Seat`] is filled with what
 //! they ask for ([`actions::Actions`]), which the game reads, and the game fills a
-//! [`CarFeel`]. Once a physics step the sim gives a car's [`Controller`] the [`CarSide`]
-//! and takes the positions of its controls.
+//! [`CarFeel`]. (The keyboard's layouts are given to their players and merged by [`driver`];
+//! the other devices are read straight into player 1's seat.) Once a physics step the sim gives a
+//! car's [`Controller`] the [`CarSide`] and takes the positions of its controls.
 
 pub mod actions;
+pub mod bindings;
 pub mod device_file;
+pub mod driver;
 pub mod figures;
 pub mod function;
+pub mod own_keys;
+pub mod players;
 #[cfg(test)]
 mod rules;
+pub mod saved_keys;
 pub mod scripted;
 pub mod seat;
 pub mod settings;

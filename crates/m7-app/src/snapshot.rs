@@ -14,6 +14,8 @@
 //! `M7_SNAPSHOT_NOTES` adds notes to it (see `notes`).
 
 use crate::camera::{CamState, MainCamera};
+use crate::controls::driver::read_keyboard;
+use crate::controls::players::players;
 use crate::views::ViewId;
 use crate::{SimRes, UiCapture};
 use bevy::prelude::*;
@@ -274,13 +276,14 @@ pub(crate) fn snapshot_system(
     *frame += 1;
     // (In note mode the screenshot key and F12 belong to the notes: `UiCapture` has the
     // keyboard. While replaying, a replay key bound to it works the replay only.)
-    let f12 = keys.just_pressed(KeyCode::F12);
+    let f12 = crate::controls::bindings::keyboard()
+        .fixed_pressed(&keys, crate::controls::Function::Screenshot);
+    let given = read_keyboard(&wheel.keys, players(), &keys, rewind.active);
     let key = f12
-        || wheel
-            .keys
-            .just_pressed(&keys, crate::keymap::Action::Screenshot, |k| {
-                rewind.active && crate::keymap::is_replay_key(k)
-            });
+        || given
+            .shared
+            .pressed
+            .contains(crate::controls::Function::Screenshot);
     let held = Held {
         keyboard: capture.keyboard,
         pane: pane.is_some_and(|p| p.is_open()),

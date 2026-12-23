@@ -333,9 +333,9 @@ impl Runs {
             split_gap: None,
             off_route: None,
             last_on: None,
-            restart_key: keys.first(crate::keymap::Action::RestartRun),
-            reset_key: keys.first(crate::keymap::Action::Reset),
-            next_scene_key: keys.first(crate::keymap::Action::NextScene),
+            restart_key: keys.first(crate::controls::Function::RestartRun),
+            reset_key: keys.first(crate::controls::Function::Reset),
+            next_scene_key: keys.first(crate::controls::Function::NextScene),
             hint_spots: Vec::new(),
         }
     }
@@ -1688,15 +1688,15 @@ fn note_keys(mut runs: ResMut<Runs>, wheel: Option<Res<crate::wheel::WheelState>
     let Some(w) = wheel else {
         return;
     };
-    let k = w.keys.first(crate::keymap::Action::RestartRun);
+    let k = w.keys.first(crate::controls::Function::RestartRun);
     if runs.restart_key != k {
         runs.restart_key = k;
     }
-    let k = w.keys.first(crate::keymap::Action::Reset);
+    let k = w.keys.first(crate::controls::Function::Reset);
     if runs.reset_key != k {
         runs.reset_key = k;
     }
-    let k = w.keys.first(crate::keymap::Action::NextScene);
+    let k = w.keys.first(crate::controls::Function::NextScene);
     if runs.next_scene_key != k {
         runs.next_scene_key = k;
     }

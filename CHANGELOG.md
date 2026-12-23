@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- The drawer's Keyboard tab shows the keyboard's two layouts, **Arrows** and **Letters**, a
+  column each. A key stays in the column you give it to, and either may be empty. Your keys
+  are in `controls/keyboard.json` now, with the keyboard's feel, in one file that is complete on
+  its own and can be edited by hand; a mistake in it is named on the terminal with its line.
+  Keys you had changed are moved there at the first start, and `controls.json` as it was is
+  kept as `controls-v1.json`.
+- The screenshot cannot be given a key the globe uses (Home, Page Up, Page Down, Enter, the
+  arrows), as it works there too. The number pad's Enter confirms in the records pane.
+- For developers: every key the game acts on, and every key named on a card, a hint or the help
+  card, comes from the keyboard's file. `controls/players.json` gives each layout to a player;
+  the game drives the first one.
 - A ghost to race: the best timed run of each car in each place is recorded and drives
   along on the next one, see-through and never in the way. The records pane's Ghost
   row chooses this car's best, the best of any car, or none.
