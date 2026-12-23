@@ -18,11 +18,11 @@ macro_rules! file {
 /// A driven car's file, `cars/<key>.glb`.
 pub fn car(kind: CarKind) -> &'static [u8] {
     match kind {
-        CarKind::Roadster => file!("cars/roadster.glb"),
-        CarKind::Hatchback4x4 => file!("cars/hatchback-4x4.glb"),
-        CarKind::CityCar => file!("cars/city-car.glb"),
-        CarKind::CupHatchback => file!("cars/cup-hatchback.glb"),
-        CarKind::Saloon => file!("cars/saloon.glb"),
+        CarKind::Roadster => file!("cars/scheggia.glb"),
+        CarKind::Hatchback4x4 => file!("cars/camoscio.glb"),
+        CarKind::CityCar => file!("cars/piera.glb"),
+        CarKind::CupHatchback => file!("cars/peperina.glb"),
+        CarKind::Saloon => file!("cars/paciosa.glb"),
         CarKind::Bus => file!("cars/bus.glb"),
     }
 }
@@ -30,13 +30,13 @@ pub fn car(kind: CarKind) -> &'static [u8] {
 /// A parked kind's own file, `parked/<name>.glb`.
 pub fn parked(kind: VehicleKind) -> &'static [u8] {
     match kind {
-        VehicleKind::CityCar => file!("parked/city_car.glb"),
-        VehicleKind::Van => file!("parked/van.glb"),
-        VehicleKind::Saloon => file!("parked/saloon.glb"),
-        VehicleKind::Hatchback => file!("parked/hatchback.glb"),
-        VehicleKind::SportSaloon => file!("parked/sport_saloon.glb"),
-        VehicleKind::Hatchback4x4 => file!("parked/hatchback_4x4.glb"),
-        VehicleKind::CupHatchback => file!("parked/cup_hatchback.glb"),
+        VehicleKind::CityCar => file!("parked/piera.glb"),
+        VehicleKind::Van => file!("parked/berta.glb"),
+        VehicleKind::Saloon => file!("parked/paciosa.glb"),
+        VehicleKind::Hatchback => file!("parked/codamozza.glb"),
+        VehicleKind::SportSaloon => file!("parked/lepre.glb"),
+        VehicleKind::Hatchback4x4 => file!("parked/camoscio.glb"),
+        VehicleKind::CupHatchback => file!("parked/peperina.glb"),
     }
 }
 
@@ -195,7 +195,7 @@ mod tests {
         };
         let here = van(|_| ());
         let rounded = van(|s| s.meshes[0].primitives[0].pos[0][1] += 2e-6);
-        assert!(alike("parked/van.glb", &here, &rounded));
+        assert!(alike("parked/berta.glb", &here, &rounded));
         /// The first material of the van's body that is a colour of its own.
         fn fixed(s: &glb::Scene) -> usize {
             let is = |p: &glb::Primitive| contract::material(&s.materials[p.material].name);
@@ -233,7 +233,7 @@ mod tests {
             }),
         ];
         for (what, edit) in edits {
-            assert!(!alike("parked/van.glb", &here, &van(edit)), "{what}");
+            assert!(!alike("parked/berta.glb", &here, &van(edit)), "{what}");
         }
 
         let saloon = |edit: Edit| {
@@ -241,7 +241,7 @@ mod tests {
             edit(&mut s);
             glb::write(&s)
         };
-        let (name, here) = ("cars/saloon.glb", saloon(|_| ()));
+        let (name, here) = ("cars/paciosa.glb", saloon(|_| ()));
         assert!(alike(name, &here, &here));
         let wider = saloon(|s| s.cameras[0].yfov += 0.01);
         assert!(!alike(name, &here, &wider), "another field of view");

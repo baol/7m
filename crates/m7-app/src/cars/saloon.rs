@@ -21,7 +21,7 @@ mod selftest;
 
 pub static DEF: CarDef = CarDef {
     kind: CarKind::Saloon,
-    key: "saloon",
+    key: "paciosa",
     label: "la Paciosa",
     params: CarParams::saloon,
     engines: &[("2.3v6", "2.3 V6 / 108 PS")],
@@ -59,7 +59,7 @@ pub static DEF: CarDef = CarDef {
     // From its steering gear: 4.0 turns lock to lock (the physics' assumption).
     wheel_turn: super::wheel_turn_from_rack,
     autodrive_full_lock: None,
-    setups_subdir: Some("saloon"),
+    setups_subdir: Some("paciosa"),
     // (Only its default: the car has nothing fitted to change that would make a second
     // setup more than a few numbers moved.)
     builtin_setups: &[],
@@ -94,7 +94,7 @@ pub static DEF: CarDef = CarDef {
         default: SALOON_COLOUR,
         holder: Holder::Store,
         saved: Some(Saved {
-            key: "saloon_paint",
+            key: "paciosa_paint",
             write: options::write_palette_name,
             read: |v| v.as_str().and_then(paint_by_name),
         }),
@@ -104,10 +104,10 @@ pub static DEF: CarDef = CarDef {
             parse: paint_by_name,
             names: |_| options::palette_names(crate::vehicles::PALETTE.len()),
             help: FlagHelp {
-                about: "La Paciosa's paint this run, when la Paciosa is the car driven (--car saloon, or\n\
+                about: "La Paciosa's paint this run, when la Paciosa is the car driven (--car paciosa, or\n\
                         the car last chosen): every second colour comes with a black vinyl roof.",
                 default: "the paint last chosen in the drawer",
-                example: "--car saloon --paint bronze",
+                example: "--car paciosa --paint bronze",
             },
         }),
     }],

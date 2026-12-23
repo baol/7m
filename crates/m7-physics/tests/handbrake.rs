@@ -285,7 +285,7 @@ fn roadster_handbrake_locks_the_rears_only() {
     let p = CarParams::roadster();
     assert_eq!(p.brakes.handbrake_max, 900.0);
     check(
-        "roadster",
+        "la Scheggia",
         &p,
         &[30.0, 60.0, 100.0, 140.0],
         &Bands {
@@ -460,7 +460,7 @@ fn saloon_handbrake_locks_the_rears_only() {
         p.brakes.handbrake_max
     );
     check(
-        "saloon",
+        "la Paciosa",
         &p,
         &[30.0, 60.0, 100.0, 140.0],
         &Bands {
@@ -515,7 +515,7 @@ fn a_tenth_weaker_linkage_reported() {
         ("la Piera", CarParams::city_car(), 80.0),
         ("la Peperina (race)", CarParams::cup_hatchback(), 140.0),
         ("la Peperina (road)", cup::road_trim(), 140.0),
-        ("saloon", CarParams::saloon(), 140.0),
+        ("la Paciosa", CarParams::saloon(), 140.0),
         ("bus", CarParams::bus(), 100.0),
     ];
     let cars = cars.map(|(name, mut p, top)| {

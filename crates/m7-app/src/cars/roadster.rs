@@ -8,7 +8,7 @@ use m7_physics::CarParams;
 
 pub static DEF: CarDef = CarDef {
     kind: CarKind::Roadster,
-    key: "roadster",
+    key: "scheggia",
     label: "la Scheggia",
     params: CarParams::roadster,
     engines: &[("2.0", "2.0 l / 180 bhp"), ("1.6", "1.6 l / 135 bhp")],

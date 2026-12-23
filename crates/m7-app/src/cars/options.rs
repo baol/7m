@@ -953,14 +953,14 @@ mod tests {
         set_stored(cup, row(cup, Role::Paint), was);
     }
 
-    /// A run started with `--car cup-hatchback --tyres road --engine 1.6f` (as `main` does
+    /// A run started with `--car peperina --tyres road --engine 1.6f` (as `main` does
     /// it): the car comes with those parts fitted, and nothing is marked for saving.
     #[test]
     fn start_with_kept_parts_from_the_command_line() {
         let args: Vec<String> = [
             "7m",
             "--car",
-            "cup-hatchback",
+            "peperina",
             "--tyres",
             "road",
             "--engine",
@@ -1044,7 +1044,7 @@ mod tests {
         };
         std::fs::write(
             &path,
-            "{\"car\":\"city-car\",\"city_car_paint\":\"ivory\",\"cup_engine\":\"1.6f\",\"cup_livery\":\"sea_blue\",\"cup_tyres\":\"road\",\"shift_assist\":false,\"sunroof\":\"open\"}\n",
+            "{\"car\":\"piera\",\"piera_paint\":\"ivory\",\"peperina_engine\":\"1.6f\",\"peperina_livery\":\"sea_blue\",\"peperina_tyres\":\"road\",\"shift_assist\":false,\"sunroof\":\"open\"}\n",
         )
         .unwrap();
         let city = load_from(&path, CarKind::CityCar);
@@ -1078,10 +1078,10 @@ mod tests {
         save_to(&path, CarKind::CityCar, &city).unwrap();
         save_to(&path, CarKind::CupHatchback, &cup).unwrap();
         let doc: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
-        let want: Value = serde_json::from_str("{\"car\":\"city-car\",\"city_car_paint\":\"ivory\",\"cup_engine\":\"1.6f\",\"cup_livery\":\"sea_blue\",\"cup_tyres\":\"road\",\"shift_assist\":false,\"sunroof\":\"open\"}").unwrap();
+        let want: Value = serde_json::from_str("{\"car\":\"piera\",\"piera_paint\":\"ivory\",\"peperina_engine\":\"1.6f\",\"peperina_livery\":\"sea_blue\",\"peperina_tyres\":\"road\",\"shift_assist\":false,\"sunroof\":\"open\"}").unwrap();
         assert_eq!(doc, want);
         // A file from before any option: every car on its defaults.
-        std::fs::write(&path, "{\"car\": \"roadster\"}\n").unwrap();
+        std::fs::write(&path, "{\"car\": \"scheggia\"}\n").unwrap();
         for k in CarKind::ALL {
             assert_eq!(load_from(&path, k), defaults(k), "{k:?}");
         }

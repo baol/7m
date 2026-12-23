@@ -1401,12 +1401,12 @@ mod tests {
     use m7_physics::nalgebra::Point3;
 
     const CARS: [(&str, CarKind, bool); 7] = [
-        ("roadster", CarKind::Roadster, false),
+        ("scheggia", CarKind::Roadster, false),
         ("il Camoscio, lever out", CarKind::Hatchback4x4, false),
         ("il Camoscio, lever in", CarKind::Hatchback4x4, true),
         ("la Piera", CarKind::CityCar, false),
         ("la Peperina", CarKind::CupHatchback, false),
-        ("saloon", CarKind::Saloon, false),
+        ("paciosa", CarKind::Saloon, false),
         ("bus", CarKind::Bus, false),
     ];
 

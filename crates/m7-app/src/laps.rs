@@ -169,7 +169,7 @@ mod tests {
 
     #[test]
     fn the_gap_uses_the_last_common_split() {
-        let mut s = Session::new(Place::Circuit, "roadster");
+        let mut s = Session::new(Place::Circuit, "scheggia");
         s.push(Lap {
             n: 1,
             driving: 40.0,
@@ -184,7 +184,7 @@ mod tests {
         // A split the best lap lacks is skipped over.
         assert!((s.gap(&[Some(9.0), Some(21.0), Some(30.0)]).unwrap() - 1.0).abs() < 1e-9);
         assert_eq!(
-            Session::new(Place::Circuit, "roadster").gap(&[Some(1.0)]),
+            Session::new(Place::Circuit, "scheggia").gap(&[Some(1.0)]),
             None
         );
         // The splits are totals (`Run::splits`: the penalties so far are in them), so
@@ -196,7 +196,7 @@ mod tests {
 
     #[test]
     fn the_lap_list_keeps_eight_and_stars_the_best() {
-        let mut s = Session::new(Place::Circuit, "roadster");
+        let mut s = Session::new(Place::Circuit, "scheggia");
         for n in 1..=10u32 {
             // Lap 5 is the fastest; lap 9 misses a station (no time, even if fast).
             let (d, skip) = match n {
@@ -218,7 +218,7 @@ mod tests {
         assert_eq!(list.iter().find(|l| l.0 == 5).unwrap().1, Some(50.0));
         // The visit's best is older than the window: it heads the list, starred, in
         // place of the oldest row.
-        let mut s = Session::new(Place::Circuit, "roadster");
+        let mut s = Session::new(Place::Circuit, "scheggia");
         s.push(lap(1, 30.0, 0, vec![]));
         for n in 2..=10u32 {
             s.push(lap(n, 60.0, 0, vec![]));
@@ -232,7 +232,7 @@ mod tests {
         );
         assert_eq!(list.iter().filter(|l| l.2).count(), 1);
         // A tie: the first is the best.
-        let mut s = Session::new(Place::Circuit, "roadster");
+        let mut s = Session::new(Place::Circuit, "scheggia");
         s.push(lap(1, 60.0, 0, vec![]));
         s.push(lap(2, 60.0, 0, vec![]));
         assert_eq!(s.best().unwrap().n, 1);
@@ -245,7 +245,7 @@ mod tests {
 
     #[test]
     fn the_summary_adds_the_visit_up() {
-        let mut s = Session::new(Place::Circuit, "roadster");
+        let mut s = Session::new(Place::Circuit, "scheggia");
         assert_eq!(s.summary(), None);
         assert_eq!(s.take_summary(), None);
         let mut l1 = lap(1, 61.2, 0, vec![]);
@@ -290,7 +290,7 @@ mod tests {
         assert_eq!(again.best, Some((5, 58.0)));
         assert_eq!(s.take_summary(), None);
         // Only no-time laps: a summary without best or average.
-        let mut s = Session::new(Place::Circuit, "roadster");
+        let mut s = Session::new(Place::Circuit, "scheggia");
         s.push(lap(1, 30.0, 2, vec![]));
         let sum = s.summary().unwrap();
         assert_eq!((sum.laps, sum.best, sum.average), (1, None, None));

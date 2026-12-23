@@ -1353,7 +1353,7 @@ mod tests {
             }
         }
         // (The city car's variants meet in these two paints only.)
-        assert_eq!(alone, ["city_car mustard", "city_car dark_green"]);
+        assert_eq!(alone, ["piera mustard", "piera dark_green"]);
     }
 
     /// What each model has on its body, in triangles, in every colour: a builder that moves a

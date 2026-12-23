@@ -15,7 +15,7 @@ mod selftest;
 
 pub static DEF: CarDef = CarDef {
     kind: CarKind::CityCar,
-    key: "city-car",
+    key: "piera",
     label: "la Piera",
     params: CarParams::city_car,
     engines: &[("0.5", "499.5 cc twin / 18 CV")],
@@ -58,7 +58,7 @@ pub static DEF: CarDef = CarDef {
     // From its steering gear: about 2.5 turns lock to lock.
     wheel_turn: super::wheel_turn_from_rack,
     autodrive_full_lock: None,
-    setups_subdir: Some("city-car"),
+    setups_subdir: Some("piera"),
     builtin_setups: &[],
     body: crate::car_view::Body::Vehicle(VehicleKind::CityCar, &crate::city_cabin::CABIN),
     // (Its paint option's.)
@@ -111,7 +111,7 @@ pub static DEF: CarDef = CarDef {
                     about: "La Piera's gearbox by hand this run: the lever does only what you do, you\n\
                             match the revs (docs/manual.md).",
                     default: "the shift assist as last left in the drawer",
-                    example: "--car city-car --no-shift-assist",
+                    example: "--car piera --no-shift-assist",
                 },
             }),
         },
@@ -137,7 +137,7 @@ pub static DEF: CarDef = CarDef {
             default: CITY_CAR_COLOUR,
             holder: Holder::Store,
             saved: Some(Saved {
-                key: "city_car_paint",
+                key: "piera_paint",
                 write: options::write_palette_name,
                 read: |v| v.as_str().and_then(paint_by_name),
             }),
@@ -149,7 +149,7 @@ pub static DEF: CarDef = CarDef {
                 help: FlagHelp {
                     about: "La Piera's paint this run.",
                     default: "the paint last chosen in the drawer",
-                    example: "--car city-car --paint ivory",
+                    example: "--car piera --paint ivory",
                 },
             }),
         },
@@ -184,7 +184,7 @@ pub static DEF: CarDef = CarDef {
                 help: FlagHelp {
                     about: "La Piera's fabric roof this run.",
                     default: "as it was last left",
-                    example: "--car city-car --sunroof open",
+                    example: "--car piera --sunroof open",
                 },
             }),
         },

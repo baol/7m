@@ -582,14 +582,14 @@ mod tests {
         let mut a = run(
             "aaaa0001",
             "Ann",
-            "city-car",
+            "piera",
             1300.25,
             &[("Milianni", 4750.0, 290.5)],
         );
         a.class.aids = true;
         a.class.road = "roughness 0.50".into();
         r.note_run(a);
-        r.note_run(run("aaaa0001", "Bo", "roadster", 1200.0, &[]));
+        r.note_run(run("aaaa0001", "Bo", "scheggia", 1200.0, &[]));
         r.save(&path).unwrap();
         let back = Records::load(&path);
         assert_eq!(back, r);
@@ -629,7 +629,7 @@ mod tests {
     #[test]
     fn a_run_is_kept_when_it_beats_its_driver_and_class() {
         let mut r = Records::default();
-        let n = r.note_run(run("v1", "Ann", "city-car", 1300.0, &[]));
+        let n = r.note_run(run("v1", "Ann", "piera", 1300.0, &[]));
         assert_eq!(
             n,
             Noted {
@@ -638,7 +638,7 @@ mod tests {
             }
         );
         // Slower: not kept.
-        let n = r.note_run(run("v1", "Ann", "city-car", 1310.0, &[]));
+        let n = r.note_run(run("v1", "Ann", "piera", 1310.0, &[]));
         assert_eq!(
             n,
             Noted {
@@ -647,12 +647,12 @@ mod tests {
             }
         );
         // Another driver, same car: kept beside.
-        assert!(r.note_run(run("v1", "Bo", "city-car", 1320.0, &[])).kept);
+        assert!(r.note_run(run("v1", "Bo", "piera", 1320.0, &[])).kept);
         // Faster: replaces Ann's.
-        assert!(r.note_run(run("v1", "Ann", "city-car", 1290.0, &[])).kept);
+        assert!(r.note_run(run("v1", "Ann", "piera", 1290.0, &[])).kept);
         assert_eq!(r.runs.len(), 2);
         // Another set-up of the same car: a class of its own.
-        let mut other = run("v1", "Ann", "city-car", 1250.0, &[]);
+        let mut other = run("v1", "Ann", "piera", 1250.0, &[]);
         other.class.fit = "engine 1.2 l, tyres road".into();
         let n = r.note_run(other);
         assert_eq!(
@@ -662,7 +662,7 @@ mod tests {
                 class_best: None
             }
         );
-        assert_eq!(r.best(&class("city-car"), "v1").unwrap().time, 1290.0);
+        assert_eq!(r.best(&class("piera"), "v1").unwrap().time, 1290.0);
     }
 
     /// The finish moved (a new course version): the old records stay, under their
@@ -675,7 +675,7 @@ mod tests {
         r.note_run(run(
             "old",
             "Ann",
-            "city-car",
+            "piera",
             1300.0,
             &[
                 ("Milianni", 4750.0, 290.0),
@@ -684,7 +684,7 @@ mod tests {
         ));
         // The new version: the finish 300 m farther, Fiume Carbone's point moved 12 m.
         r.courses.push(note("new", 22920.0));
-        let c = class("city-car");
+        let c = class("piera");
         assert!(r.best(&c, "new").is_none(), "no total from another version");
         let reference = r
             .reference(&c, "new", "Lampare")
@@ -728,7 +728,7 @@ mod tests {
         let n = r.note_run(run(
             "new",
             "Ann",
-            "city-car",
+            "piera",
             1320.0,
             &[("Milianni", 4751.0, 288.0)],
         ));
@@ -759,9 +759,9 @@ mod tests {
     #[test]
     fn the_board_has_the_best_per_car_and_per_driver() {
         let mut r = Records::default();
-        r.note_run(run("v", "Ann", "city-car", 1300.0, &[]));
-        r.note_run(run("v", "Bo", "city-car", 1280.0, &[]));
-        r.note_run(run("v", "Ann", "roadster", 1200.0, &[]));
+        r.note_run(run("v", "Ann", "piera", 1300.0, &[]));
+        r.note_run(run("v", "Bo", "piera", 1280.0, &[]));
+        r.note_run(run("v", "Ann", "scheggia", 1200.0, &[]));
         let b = r.board(Some("v"));
         let cars: Vec<(&str, f64)> = b.by_car.iter().map(|(k, r)| (k.as_str(), r.time)).collect();
         assert_eq!(cars, vec![("la Scheggia", 1200.0), ("la Piera", 1280.0)]);

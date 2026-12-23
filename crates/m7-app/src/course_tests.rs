@@ -17,12 +17,12 @@ use crate::training::Look;
 use m7_physics::nalgebra::{Point3, Vector3};
 
 const CARS: [(&str, CarKind, bool); 7] = [
-    ("roadster", CarKind::Roadster, false),
+    ("scheggia", CarKind::Roadster, false),
     ("il Camoscio, lever out", CarKind::Hatchback4x4, false),
     ("il Camoscio, lever in", CarKind::Hatchback4x4, true),
     ("la Piera", CarKind::CityCar, false),
     ("la Peperina", CarKind::CupHatchback, false),
-    ("saloon", CarKind::Saloon, false),
+    ("paciosa", CarKind::Saloon, false),
     ("bus", CarKind::Bus, false),
 ];
 
@@ -286,7 +286,7 @@ fn wet_pad_grip_against_its_source() {
         WET_BAND[0], WET_BAND[1]
     );
     for (name, kind) in [
-        ("roadster", CarKind::Roadster),
+        ("scheggia", CarKind::Roadster),
         ("la Piera", CarKind::CityCar),
     ] {
         let (dry, wet) = (braking(kind, false), braking(kind, true));
@@ -1534,7 +1534,7 @@ fn off_a_windrow(kind: CarKind, lever: bool, road: bool) -> Option<f64> {
 const BEACHED_ASTRIDE: [&str; 4] = [
     "la Peperina, slicks",
     "la Peperina, road tyres",
-    "saloon",
+    "paciosa",
     "bus",
 ];
 

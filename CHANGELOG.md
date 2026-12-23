@@ -8,6 +8,17 @@
   Bus**; among the parked ones the van is la Berta, the sports saloon la Lepre and the
   hatchback with the cut-off tail la Codamozza. The drawer, the HUD, the touch menu, the
   help card, the records and the messages show the names.
+- The names are what is typed and saved too: `--car scheggia`, `camoscio`, `piera`,
+  `peperina`, `paciosa` or `bus` (and `?car=` in the browser); the old words (`roadster`,
+  `hatchback-4x4`, `city-car`, `cup-hatchback`, `saloon`) are no longer read. A car's
+  setups live in the folder of its key inside the setups folder (`setups/camoscio/`,
+  `setups/piera/`, `setups/peperina/`, `setups/paciosa/`; la Scheggia's in the folder
+  itself, as before): rename an old folder by hand to keep its setups. In `car.json` the
+  options are `piera_paint`, `paciosa_paint`, `peperina_tyres`, `peperina_engine` and
+  `peperina_livery`; an older file's choices are forgotten once. Best times and records
+  saved under the old keys are not shown and start again. `--show-vehicle` and the model
+  files take the same words: `piera`, `berta`, `paciosa`, `codamozza`, `lepre`,
+  `camoscio`, `peperina` (`assets/models/parked/berta.glb`, `cars/scheggia.glb`).
 - A replay now runs through a reset both ways wherever the reset took the car. After a
   reset to a place far along the road, the drive before it played over empty country: the
   road was loaded round the parked live car only. It is now loaded round the car shown, so

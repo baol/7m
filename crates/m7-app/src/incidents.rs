@@ -17,7 +17,7 @@ use m7_scene::Surface;
 /// `tusa-cefalu`), on a road scene the road's number
 /// (`m7_scene::format::RoadPiece::number`; its place in the scene's list in recordings of 0.7 and before), station along it [m] and offset from its
 /// centre line [m, positive right] (empty on the lot), the largest static contact
-/// force since the previous row [N] and the car (`roadster`, `hatchback-4x4`, `city-car`, `cup-hatchback`, `saloon`, `bus`).
+/// force since the previous row [N] and the car (`roadster`, `camoscio`, `piera`, `peperina`, `saloon`, `bus`).
 pub const HEADER: &str = "x,y,z,scene,road,station,offset,contact_n,car";
 
 /// The appended fields for one row (same order as [`HEADER`]).
@@ -499,7 +499,7 @@ mod tests {
         assert!(r.road.is_none() && r.s.is_nan() && r.d.is_nan());
         assert_eq!((r.long_g, r.contact_n), (-3.0, Some(51234.0)));
         let lot = fields([1.0, 0.0, 2.0], SceneId::Lot, None, 0.0, CarKind::Roadster);
-        assert_eq!(lot, "1.000,0.000,2.000,lot,,,,0,roadster");
+        assert_eq!(lot, "1.000,0.000,2.000,lot,,,,0,scheggia");
         // Without a car column (recorded before there was a choice): the roadster.
         let no_car = text.replace(",contact_n,car", ",contact_n");
         assert_eq!(parse(&no_car).unwrap().car, CarKind::Roadster);

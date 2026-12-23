@@ -314,8 +314,8 @@ impl CarKind {
         self.def().label
     }
 
-    /// `roadster`, `hatchback-4x4`, `city-car`, `cup-hatchback`, `saloon`, `bus` (also with
-    /// `_` or a space).
+    /// `scheggia`, `camoscio`, `piera`, `peperina`, `paciosa`, `bus`, in any case; also
+    /// the name as it is shown, with its article ("la Piera", "la-piera").
     pub fn parse(s: &str) -> Option<CarKind> {
         let norm = |s: &str| s.trim().to_lowercase().replace(['_', ' '], "-");
         let s = norm(s);
@@ -555,7 +555,7 @@ mod tests {
             assert_eq!(CarKind::parse(k.label()), Some(k));
             assert!(!k.label().is_empty());
         }
-        assert_eq!(CarKind::parse("Hatchback_4x4"), Some(CarKind::Hatchback4x4));
+        assert_eq!(CarKind::parse("Camoscio"), Some(CarKind::Hatchback4x4));
         assert_eq!(CarKind::parse("tram"), None);
         assert_eq!(CarKind::Roadster.next(), CarKind::Hatchback4x4);
         assert_eq!(CarKind::Hatchback4x4.next(), CarKind::CityCar);
@@ -565,8 +565,9 @@ mod tests {
             assert_eq!(w[0].next(), w[1]);
         }
         assert_eq!(CarKind::ALL[CarKind::ALL.len() - 1].next(), CarKind::Roadster);
-        assert_eq!(CarKind::parse("city-car"), Some(CarKind::CityCar));
-        assert_eq!(CarKind::parse("City Car"), Some(CarKind::CityCar));
+        assert_eq!(CarKind::parse("piera"), Some(CarKind::CityCar));
+        assert_eq!(CarKind::parse(" La Piera "), Some(CarKind::CityCar));
+        assert_eq!(CarKind::parse("la_piera"), Some(CarKind::CityCar));
         assert_eq!(CarKind::default(), CarKind::Roadster);
     }
 
@@ -605,15 +606,15 @@ mod tests {
         save_options_to(&path, CityOptions::default()).unwrap();
         assert_eq!(load_saved_from(&path), Some(CarKind::ALL[CarKind::ALL.len() - 1]));
         assert_eq!(load_options_from(&path), CityOptions::default());
-        std::fs::write(&path, "{\"car\": \"city-car\", \"city_car_paint\": \"tartan\", \"shift_assist\": 3, \"sunroof\": \"ajar\"}").unwrap();
+        std::fs::write(&path, "{\"car\": \"piera\", \"piera_paint\": \"tartan\", \"shift_assist\": 3, \"sunroof\": \"ajar\"}").unwrap();
         assert_eq!(load_options_from(&path), CityOptions::default());
         // A file from before the roof opened: closed.
-        std::fs::write(&path, "{\"car\": \"city-car\", \"city_car_paint\": \"ivory\", \"shift_assist\": false}").unwrap();
+        std::fs::write(&path, "{\"car\": \"piera\", \"piera_paint\": \"ivory\", \"shift_assist\": false}").unwrap();
         let old = load_options_from(&path);
         assert_eq!((old.shift_assist, crate::vehicles::PALETTE[old.paint].0, old.sunroof_open), (false, "ivory", false));
         let _ = std::fs::remove_dir_all(&dir);
         let args = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-        assert_eq!(from_args(&args(&["7m", "--car", "city-car"]), true), CarKind::CityCar);
+        assert_eq!(from_args(&args(&["7m", "--car", "piera"]), true), CarKind::CityCar);
         let o = options_from_args(&args(&["7m", "--paint", "ivory", "--no-shift-assist"]), true);
         assert_eq!((o.shift_assist, crate::vehicles::PALETTE[o.paint].0), (false, "ivory"));
         assert_eq!(options_from_args(&args(&["7m", "--paint", "tartan"]), true), CityOptions::default());
@@ -724,8 +725,8 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         // `--car` wins for the run; a tool run never reads the saved file.
         let args = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-        assert_eq!(from_args(&args(&["7m", "--car", "hatchback-4x4"]), true), CarKind::Hatchback4x4);
-        assert_eq!(from_args(&args(&["7m", "--car", "roadster"]), false), CarKind::Roadster);
+        assert_eq!(from_args(&args(&["7m", "--car", "camoscio"]), true), CarKind::Hatchback4x4);
+        assert_eq!(from_args(&args(&["7m", "--car", "scheggia"]), false), CarKind::Roadster);
         assert_eq!(from_args(&args(&["7m"]), true), CarKind::Roadster);
     }
 
@@ -756,8 +757,8 @@ mod tests {
     #[test]
     fn saloon_dials_and_fittings() {
         let k = CarKind::Saloon;
-        assert_eq!((k.key(), k.label()), ("saloon", "la Paciosa"));
-        assert_eq!(CarKind::parse("saloon"), Some(k));
+        assert_eq!((k.key(), k.label()), ("paciosa", "la Paciosa"));
+        assert_eq!(CarKind::parse("paciosa"), Some(k));
         let d = k.dials();
         assert_eq!((d.tacho_max, d.redline, d.speedo_max, d.speedo_major, d.gears), (7000.0, 5700.0, 200.0, 20.0, 4));
         let p = k.params();
@@ -780,7 +781,7 @@ mod tests {
             assert!(w.0 > body.0 && w.1 < body.1 && w.2 > body.2 && w.3 < body.3, "{w:?}");
         }
         assert!(k.def().builtin_setups.is_empty());
-        assert_eq!(k.setups_subdir(), Some("saloon"));
+        assert_eq!(k.setups_subdir(), Some("paciosa"));
     }
 
     /// The bus: the HUD's dials from its engine's limiter (4600 rpm: a dial to 5000, red
@@ -895,7 +896,7 @@ mod tests {
         let def = options::defaults(k)[i];
         assert_eq!(PALETTE[def].0, "mustard");
         assert!(!vinyl_roof(VehicleKind::Saloon, def) && vinyl_roof(VehicleKind::Saloon, def + 1));
-        let dir = std::env::temp_dir().join(format!("m7-saloon-options-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("m7-paciosa-options-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let path = dir.join("car.json");
         assert_eq!(options::load_from(&path, k), options::defaults(k));
@@ -908,16 +909,16 @@ mod tests {
         for (n, (name, _)) in PALETTE.iter().enumerate() {
             options::save_to(&path, k, &[n]).unwrap();
             assert_eq!(options::load_from(&path, k), vec![n], "{name}");
-            assert!(std::fs::read_to_string(&path).unwrap().contains(&format!("\"saloon_paint\":\"{name}\"")));
+            assert!(std::fs::read_to_string(&path).unwrap().contains(&format!("\"paciosa_paint\":\"{name}\"")));
         }
         assert_eq!(load_options_from(&path), city, "la Piera's options are kept");
-        std::fs::write(&path, "{\"car\": \"saloon\", \"saloon_paint\": \"tartan\"}").unwrap();
+        std::fs::write(&path, "{\"car\": \"paciosa\", \"paciosa_paint\": \"tartan\"}").unwrap();
         assert_eq!(options::load_from(&path, k), options::defaults(k));
         assert_eq!(load_saved_from(&path), Some(k));
         let _ = std::fs::remove_dir_all(&dir);
         // The flag.
         let args = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-        let a = args(&["7m", "--car", "saloon", "--paint", "dark-green"]);
+        let a = args(&["7m", "--car", "paciosa", "--paint", "dark-green"]);
         assert_eq!(from_args(&a, true), k);
         assert_eq!(PALETTE[options::from_args(&a, true, k, k)[i]].0, "dark_green");
         assert_eq!(options_from_args(&a, true), CityOptions::default(), "not la Piera's this run");
@@ -926,7 +927,7 @@ mod tests {
         assert_eq!(options::from_args(&a, true, k, CarKind::Roadster), options::defaults(k));
         assert_eq!(PALETTE[options_from_args(&a, true).paint].0, "ivory");
         // An unknown colour: the default.
-        let a = args(&["7m", "--car", "saloon", "--paint", "tartan"]);
+        let a = args(&["7m", "--car", "paciosa", "--paint", "tartan"]);
         assert_eq!(options::from_args(&a, true, k, k), options::defaults(k));
         // The drawn car wears the stored choice.
         assert_eq!(k.paint(), options::stored(k, i));
@@ -1011,7 +1012,7 @@ mod tests {
             k = k.next();
         }
         assert_eq!(k, CarKind::Roadster);
-        assert_eq!(CarKind::parse("cup-hatchback"), Some(CarKind::CupHatchback));
+        assert_eq!(CarKind::parse("peperina"), Some(CarKind::CupHatchback));
         let d = CarKind::CupHatchback.dials();
         assert_eq!((d.tacho_max, d.redline, d.speedo_max, d.gears), (8000.0, 6900.0, 240.0, 5));
         assert!(CarKind::CupHatchback.engine_swap());
@@ -1032,7 +1033,7 @@ mod tests {
         assert_eq!(load_cup_options_from(&path), o);
         assert_eq!(load_options_from(&path), city, "la Piera's options are kept");
         assert_eq!(load_saved_from(&path), Some(CarKind::CupHatchback));
-        std::fs::write(&path, "{\"car\": \"cup-hatchback\", \"cup_tyres\": \"wet\", \"cup_engine\": \"2.0\", \"cup_livery\": \"tartan\"}").unwrap();
+        std::fs::write(&path, "{\"car\": \"peperina\", \"peperina_tyres\": \"wet\", \"peperina_engine\": \"2.0\", \"peperina_livery\": \"tartan\"}").unwrap();
         assert_eq!(load_cup_options_from(&path), CupOptions::default());
         let _ = std::fs::remove_dir_all(&dir);
 

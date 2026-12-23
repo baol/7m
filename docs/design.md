@@ -43,7 +43,7 @@ origin: on the ground plane, mid-wheelbase, on the centreline, at design ride he
 ground is a height field (`Terrain`): flat asphalt with raised islands, kerbs, speed bumps
 and a loading platform.
 
-## Vehicle data (la Scheggia: `crates/m7-physics/src/cars/roadster.rs`)
+## Vehicle data (la Scheggia: `crates/m7-physics/src/cars/scheggia.rs`)
 
 - Wheelbase 2.225 m, track 1.336 m front / 1.316 m rear, tyre radius 0.270 m
   (185/55R13-class front, 215/55R13-class rear).
@@ -223,7 +223,7 @@ sold (used by the tests against published road-car figures). The module header l
 base car's figures with the kind of source (specification database, launch article,
 gearbox ratio guide, forum, derived, estimate, assumed) and states the race preparation as
 our own specification, item by item, each with the club practice it follows. The game
-drives the race car (`--car cup-hatchback`, the O cycle, the drawer's Car row); the road
+drives the race car (`--car peperina`, the O cycle, the drawer's Car row); the road
 trim is only for the tests.
 
 - Base car (database unless said): length 3.823 m, width 1.634 m, wheelbase 2.446 m,
@@ -334,7 +334,7 @@ with the open differential in it (unsprung). `CarParams::saloon()` is the car wi
 driver. The module header lists every figure with the kind of source (specification
 database, brochure as quoted, reference table, parts catalogue, forum, derived, estimate,
 assumed). The game side (`crates/m7-app/src/cars/saloon.rs`) draws it in the parked
-saloon's shell as a four-door: see [La Paciosa as drawn](#the-saloon-as-drawn).
+saloon's shell as a four-door: see [La Paciosa as drawn](#la-paciosa-as-drawn).
 
 - Published (database or reference unless said): length 4.340 m, width 1.700 m, height
   1.362 m (the game's parked body is 4.27 m long and 1.36 m high; the physics uses the
@@ -2500,7 +2500,7 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   draws, 379.6 k at its worst; `low`, the budget's preset, is held under its 400 000
   target).
   One frame-rate bench on the loop
-  (`7m --bench 30 --car hatchback-4x4 --at circuit-hilltop`, quality `high`, 3200x1800
+  (`7m --bench 30 --car camoscio --at circuit-hilltop`, quality `high`, 3200x1800
   with 4x MSAA, on an M5 Pro, the autodrive wandering near the hilltop):
   296 frames a second on average, the 1 % low 106, the 99th percentile frame 6.4 ms;
   the main pass drew 653 000 triangles on average, 957 000 at most. The lot is rebuilt
@@ -5116,7 +5116,7 @@ does in the bakes for scene pack 6, which a test counts.)
   wheels about 30 mm smaller. The view gives white 13-inch wheels in slicks (0.50 m) close
   under the arches, the lamps round the nose's corners as bands of the loft. Its
   windscreen and door windows are left open on a bare cabin with a roll cage and one
-  seat, and each paint is a two-tone livery (`cup_livery`) with plain white panels. It is
+  seat, and each paint is a two-tone livery (`peperina_livery`) with plain white panels. It is
   a racing car: `--show-vehicle` shows it, but it is not among the parked kinds
   (`KIND_TRY`).
 - *Never.* Within 12 m of a junction node (a road's end on another road's formation);

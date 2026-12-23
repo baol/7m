@@ -42,9 +42,9 @@ Six cars can be driven:
 
 Change car with O (the next car; remappable, **next car** in the Keyboard tab), with the
 **Car** row at the top of the drawer's **Engine & setups** tab, or for one run with
-`7m --car roadster`, `7m --car hatchback-4x4`, `7m --car city-car`,
-`7m --car cup-hatchback`, `7m --car saloon` or `7m --car bus` (the web build:
-`?car=hatchback-4x4`, `?car=city-car`, `?car=cup-hatchback`, `?car=saloon`, `?car=bus`).
+`7m --car scheggia`, `7m --car camoscio`, `7m --car piera`,
+`7m --car peperina`, `7m --car paciosa` or `7m --car bus` (the web build:
+`?car=camoscio`, `?car=piera`, `?car=peperina`, `?car=paciosa`, `?car=bus`).
 O goes la Scheggia, il Camoscio, la Piera, la Peperina, la Paciosa, il Bus, and round.
 The new car takes the old one's place: where it stood, facing the same way, stopped, on
 its default setup, set down on the ground there (on a road scene and in the places
@@ -163,7 +163,7 @@ its peak grip is taken as unchanged.
 The **Car** row's **Tyres** fits either set to all four wheels at the present pressures:
 the 125 R 12 radials (the default) or 125-12 cross-plies of the period, which grip less
 and reach their peak at a bigger slip angle. The set is kept in a saved setup with the
-pressures. La Piera's setups live in a `city-car` folder inside the setups folder.
+pressures. La Piera's setups live in a `piera` folder inside the setups folder.
 
 ### La Peperina
 
@@ -225,7 +225,7 @@ already a rear anti-roll bar), brake bias (default the valve's 0.93; 0.70 to 0.9
 final drive (3.82) and the gears. On the cup engine the car tops out at about 213 km/h,
 limited by its power (fifth would be good for about 226 km/h at the 7200 rpm limiter).
 There is no rear anti-roll bar row (the beam is that) and no
-tyre radial rate row (the pressure sets it). The setups live in a `cup-hatchback` folder
+tyre radial rate row (the pressure sets it). The setups live in a `peperina` folder
 inside the setups folder.
 
 The underbody: the car stands 106 mm off the ground. Over the lot's speed bump and along
@@ -291,7 +291,7 @@ softer (about 18 and 15 kN/m). Dampers, the front anti-roll bar (the car has no 
 and there is no row for one on any car), brake balance (73 % front), front camber, toe and
 caster, the gears and the final drive (3.44) are as on the other cars. There is no rear
 camber or toe row: the rear wheels are on a rigid axle. The car has only its default
-setup; the ones you save live in a `saloon` folder inside the setups folder.
+setup; the ones you save live in a `paciosa` folder inside the setups folder.
 
 The underbody: the sills and the crossmember under the engine, the lowest parts of the
 body, are 0.14 m off the road (144 mm, as drawn and as the car touches down), and the
@@ -1690,7 +1690,7 @@ differentials are open), no caster shims (its struts have none) and no rear spri
 gear ratios, no **Differential** tab, no front spring rate (a transverse leaf) and no
 rear perch; its rows for gear changes, tyres and paint are in the **Car** row. Setups
 are per car: la Scheggia's are the files in the setups folder, il Camoscio's those in
-its `hatchback-4x4` folder inside it, la Piera's in `city-car`; one car's setup does
+its `camoscio` folder inside it, la Piera's in `piera`; one car's setup does
 not load on another. The built-in **road** and **drift** setups are la Scheggia's.
 It also holds the **graphics quality** row (see [Graphics quality and frame rate](#graphics-quality-and-frame-rate)),
 the **Time of day** row (see [Time of day](#time-of-day)) and the **Reverse view** row
@@ -1956,7 +1956,7 @@ start; see [Where your files live](#where-your-files-live)). The last columns sa
 the road `road` (the road's number, the same from bake to bake), `station` (distance along that road, m) and `offset` (from its
 centre line, m, positive to the right looking along the station; empty on the lot), then
 `contact_n` (largest guard-rail / barrier / wall contact force since the previous row,
-N) and `car` (`roadster` or `hatchback-4x4`). The very last three are the frame's cost: `frame_ms` (wall time of the rendered frame),
+N) and `car` (`scheggia` or `camoscio`). The very last three are the frame's cost: `frame_ms` (wall time of the rendered frame),
 `phys_ms` and `phys_ticks` (wall time and number of physics ticks of the advance in it), so
 a slow spot can be found by position afterwards. Older recordings without these columns
 still replay.
@@ -2128,7 +2128,7 @@ passes: their cost on a real graphics card has not been measured yet.
 | time of day shift (`sky.json`) | `~/Library/Application Support/7m/` | `$XDG_CONFIG_HOME/7m/` (default `~/.config/7m/`) |
 | chosen car (`car.json`) | `~/Library/Application Support/7m/` | `$XDG_CONFIG_HOME/7m/` (default `~/.config/7m/`) |
 | touch help seen (`touch.json`, `{"help_seen": true}`; touch controls only) | `~/Library/Application Support/7m/` | `$XDG_CONFIG_HOME/7m/` (default `~/.config/7m/`) |
-| saved setups (`setups/*.json`; il Camoscio's in `setups/hatchback-4x4/`) | `~/Library/Application Support/7m/setups/` | `$XDG_DATA_HOME/7m/setups/` (default `~/.local/share/7m/setups/`) |
+| saved setups (`setups/*.json`; each car's in the folder of its key, `setups/camoscio/`, `piera`, `peperina`, `paciosa`, `bus`; la Scheggia's in the folder itself) | `~/Library/Application Support/7m/setups/` | `$XDG_DATA_HOME/7m/setups/` (default `~/.local/share/7m/setups/`) |
 | best times on the Scrub Loop and in the Test Yard (`best_times.json`) | `~/Library/Application Support/7m/` | `$XDG_DATA_HOME/7m/` (default `~/.local/share/7m/`) |
 | the coast road's records (`road_records.json`) | `~/Library/Application Support/7m/` | `$XDG_DATA_HOME/7m/` (default `~/.local/share/7m/`) |
 | your copy of the coast road's course, read instead of the game's (`challenges/coast.json`) | `~/Library/Application Support/7m/challenges/` | `$XDG_DATA_HOME/7m/challenges/` (default `~/.local/share/7m/challenges/`) |

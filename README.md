@@ -81,8 +81,8 @@ Drive with the arrow keys or W A S D, Space for the handbrake, K / M (or E / Q) 
 up / down. Press **H** in the game for every key; the setup drawer's **Keyboard** tab
 (Tab) changes them. Keyboard, gamepad and steering wheel with pedals all work.
 
-Six cars, switched with O (or start with `7m --car hatchback-4x4`,
-`7m --car city-car`, `7m --car cup-hatchback`, `7m --car saloon` or `7m --car bus`):
+Six cars, switched with O (or start with `7m --car camoscio`,
+`7m --car piera`, `7m --car peperina`, `7m --car paciosa` or `7m --car bus`):
 
 - **La Scheggia** (barchetta), the roadster: about 500 kg, rear drive, a limited-slip differential and two engines
   to choose from (L).
@@ -106,17 +106,17 @@ Six cars, switched with O (or start with `7m --car hatchback-4x4`,
   a lot, the tail rises and steps out if you corner it hard, and 113 km/h is all it has.
   Two-tone, in six paints.
 
-![Il Camoscio in Finale](docs/img/hatchback-4x4.png)
+![Il Camoscio in Finale](docs/img/camoscio.png)
 
-![La Piera on the coast road, sunroof open](docs/img/city-car.png)
+![La Piera on the coast road, sunroof open](docs/img/piera.png)
 
-![From la Piera's seat](docs/img/city-car-cockpit.png)
+![From la Piera's seat](docs/img/piera-cockpit.png)
 
-![La Peperina on the coast road](docs/img/cup-hatchback.png)
+![La Peperina on the coast road](docs/img/peperina.png)
 
-![La Paciosa on the coast road](docs/img/saloon.png)
+![La Paciosa on the coast road](docs/img/paciosa.png)
 
-![From la Paciosa's seat](docs/img/saloon-cockpit.png)
+![From la Paciosa's seat](docs/img/paciosa-cockpit.png)
 
 ![The bus in the parking lot](docs/img/bus.png)
 

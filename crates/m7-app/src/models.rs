@@ -1182,7 +1182,7 @@ fn found_in(dir: &Path, names: &[&str], wrong: &mut Vec<String>) -> Vec<Found> {
     for file in files {
         let path = dir.join(&file);
         let name = path.display().to_string();
-        // (Compared as listed: a disk that takes `Saloon.glb` for `saloon.glb` is not asked.)
+        // (Compared as listed: a disk that takes `Saloon.glb` for `paciosa.glb` is not asked.)
         let Some(index) = names.iter().position(|n| file == format!("{n}.glb")) else {
             wrong.push(format!(
                 "{name}: not a name of a model here (NAME.glb, NAME one of {})",
@@ -1585,7 +1585,7 @@ pub(crate) mod tests {
 
     /// What reading and checking `s` as `kind` says.
     fn refused(kind: VehicleKind, bytes: &[u8]) -> String {
-        read("saloon.glb", bytes, &contract::parked(kind))
+        read("paciosa.glb", bytes, &contract::parked(kind))
             .and_then(|f| Parked::new(kind, &f))
             .err()
             .expect("refused")
@@ -1625,7 +1625,7 @@ pub(crate) mod tests {
                     s.nodes[i].name = "Cube.001".into();
                 },
                 &[
-                    "saloon.glb: ",
+                    "paciosa.glb: ",
                     "no node \"wheel_rl\"",
                     "unknown node \"Cube.001\"",
                 ],
@@ -1680,14 +1680,14 @@ pub(crate) mod tests {
                 "a scaled root",
                 |s| s.nodes[0].scale = [2.0; 3],
                 &[
-                    "node \"saloon\" is scaled 2.000",
-                    "node \"glass\" is under the scaled node \"saloon\"",
+                    "node \"paciosa\" is scaled 2.000",
+                    "node \"glass\" is under the scaled node \"paciosa\"",
                 ],
             ),
             (
                 "another root",
                 |s| s.nodes[0].name = "Scene".into(),
-                &["unknown node \"Scene\"", "no node \"saloon\""],
+                &["unknown node \"Scene\"", "no node \"paciosa\""],
             ),
             (
                 "a part twice",
@@ -1722,7 +1722,7 @@ pub(crate) mod tests {
             edit(&mut s);
             let bytes = glb::write(&s);
             if want.is_empty() {
-                let f = read("saloon.glb", &bytes, &contract::parked(kind)).unwrap();
+                let f = read("paciosa.glb", &bytes, &contract::parked(kind)).unwrap();
                 assert!(Parked::new(kind, &f).is_ok(), "{what}");
                 continue;
             }
@@ -1906,8 +1906,8 @@ pub(crate) mod tests {
                 let p = v["meshes"][0]["primitives"][0].as_object_mut();
                 p.unwrap().remove("material");
             }),
-            ("its data is in another file, \"saloon.bin\"", |v| {
-                v["buffers"][0]["uri"] = json!("saloon.bin")
+            ("its data is in another file, \"paciosa.bin\"", |v| {
+                v["buffers"][0]["uri"] = json!("paciosa.bin")
             }),
             ("its data is text in the JSON (a data: address)", |v| {
                 v["buffers"][0]["uri"] = json!("data:application/octet-stream;base64,AAAA")
@@ -1922,7 +1922,7 @@ pub(crate) mod tests {
         });
         let said = refused(kind, &short);
         assert!(said.contains("its data is cut short"), "{said}");
-        let said = refused(kind, b"solid saloon");
+        let said = refused(kind, b"solid paciosa");
         assert!(said.contains("not a GLB file that can be read"), "{said}");
 
         // Many primitives on the same data: the count is bounded, whatever the file's size.
@@ -1974,11 +1974,11 @@ pub(crate) mod tests {
             ("node \"glass\" has more than one parent", |v| {
                 v["nodes"][1]["children"] = json!([2])
             }),
-            ("the root \"saloon\" has a mesh of its own", |v| {
+            ("the root \"paciosa\" has a mesh of its own", |v| {
                 v["nodes"][0]["mesh"] = json!(0)
             }),
             (
-                "node \"body\" stands beside the root (its parent must be \"saloon\")",
+                "node \"body\" stands beside the root (its parent must be \"paciosa\")",
                 |v| {
                     v["nodes"][0]["children"]
                         .as_array_mut()
@@ -1992,7 +1992,7 @@ pub(crate) mod tests {
                 let below = v["nodes"][0]["children"].as_array_mut().unwrap();
                 below.retain(|c| *c != 6);
             }),
-            ("node \"saloon\" is outside the file's scene", |v| {
+            ("node \"paciosa\" is outside the file's scene", |v| {
                 v.as_object_mut().unwrap().remove("scenes");
                 v.as_object_mut().unwrap().remove("scene");
             }),
@@ -2099,7 +2099,7 @@ pub(crate) mod tests {
         let mut van = parked_scene(VehicleKind::Van, 1);
         van.nodes[0].translation[1] = 0.004;
         let van = glb::write(&van);
-        std::fs::write(parked.join("van.glb"), &van).unwrap();
+        std::fs::write(parked.join("berta.glb"), &van).unwrap();
         std::fs::write(parked.join("notes.txt"), "not a model").unwrap();
         let got = load(&dir).unwrap();
         for wheels in [true, false] {
@@ -2129,19 +2129,19 @@ pub(crate) mod tests {
             }
         };
         let put = |file: &Path| std::fs::write(file, &van).unwrap();
-        let file = parked.join("saloon.glb");
+        let file = parked.join("paciosa.glb");
         put(&file);
-        says(&file, &["no node \"saloon\""]);
-        for name in ["salon.glb", "Hatchback.glb", "city_car.GLB"] {
+        says(&file, &["no node \"paciosa\""]);
+        for name in ["salon.glb", "Codamozza.glb", "piera.GLB"] {
             let file = parked.join(name);
             put(&file);
             says(&file, &["not a name of a model here"]);
         }
-        let file = dir.join("saloon.glb");
+        let file = dir.join("paciosa.glb");
         put(&file);
         says(&file, &["models are read from"]);
         // (A folder of that name, and on Unix a link to nothing: files that cannot be read.)
-        let file = parked.join("saloon.glb");
+        let file = parked.join("paciosa.glb");
         std::fs::create_dir(&file).unwrap();
         says(&file, &["cannot be read"]);
         #[cfg(unix)]
@@ -2344,7 +2344,7 @@ pub(crate) mod tests {
         same_vehicle(
             &p.vehicle(3, true),
             &parked_file(kind, 0).vehicle(3, true),
-            "hatchback",
+            "codamozza",
         );
         node(&mut s, "wheel_rl").translation[0] += 0.02;
         let said = as_parked(kind, &s).err().expect("taken").to_string();
@@ -2421,7 +2421,7 @@ pub(crate) mod tests {
         more(&mut s);
         let said = as_parked(kind, &s).err().expect("taken").to_string();
         assert_eq!(
-            said.replace("full.glb", "saloon.glb"),
+            said.replace("full.glb", "paciosa.glb"),
             refused(kind, &glb::write(&s))
         );
         assert!(
@@ -2693,7 +2693,7 @@ pub(crate) mod tests {
         let from_car = van(&dir);
         assert!(from_car.triangles() != code.triangles());
         // The full file, as the parked one: the same vehicle.
-        let own = dir.join("parked/van.glb");
+        let own = dir.join("parked/berta.glb");
         std::fs::write(&own, &bus).unwrap();
         same_vehicle(&van(&dir), &from_car, "the bus in parked/");
         std::fs::write(&own, glb::write(&parked_scene(VehicleKind::Van, 0))).unwrap();
@@ -2712,7 +2712,7 @@ pub(crate) mod tests {
         let cars = dir.join("cars");
         std::fs::create_dir_all(&cars).unwrap();
         let good = glb::write(&driven_scene(CarKind::Saloon));
-        std::fs::write(cars.join("saloon.glb"), &good).unwrap();
+        std::fs::write(cars.join("paciosa.glb"), &good).unwrap();
         let got = load(&dir).unwrap();
         for kind in CarKind::ALL {
             assert_eq!(got.car(kind).is_some(), kind == CarKind::Saloon, "{kind:?}");
@@ -2721,7 +2721,7 @@ pub(crate) mod tests {
         assert_eq!(parked, [VehicleKind::Saloon], "the same car parked");
         for (name, want) in [
             ("salon.glb", "not a name of a model here"),
-            ("Saloon.glb", "not a name of a model here"),
+            ("Paciosa.glb", "not a name of a model here"),
             // (A good file of another car.)
             ("bus.glb", "no node \"bus\""),
         ] {
@@ -2734,7 +2734,7 @@ pub(crate) mod tests {
             let wrong = load(&dir).err().unwrap();
             assert!(wrong.contains(want), "{wrong}");
             assert!(wrong.contains(&file.display().to_string()), "{wrong}");
-            assert!(!wrong.contains("cars/saloon.glb"), "{wrong}");
+            assert!(!wrong.contains("cars/paciosa.glb"), "{wrong}");
             std::fs::remove_file(&file).unwrap();
         }
         assert!(load(&dir).is_ok());

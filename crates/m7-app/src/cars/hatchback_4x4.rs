@@ -11,7 +11,7 @@ mod selftest;
 
 pub static DEF: CarDef = CarDef {
     kind: CarKind::Hatchback4x4,
-    key: "hatchback-4x4",
+    key: "camoscio",
     label: "il Camoscio",
     params: CarParams::hatchback_4x4,
     engines: &[("0.97", "965 cc / 48 CV")],
@@ -44,7 +44,7 @@ pub static DEF: CarDef = CarDef {
     // From its steering gear: about 3.5 turns lock to lock.
     wheel_turn: super::wheel_turn_from_rack,
     autodrive_full_lock: None,
-    setups_subdir: Some("hatchback-4x4"),
+    setups_subdir: Some("camoscio"),
     builtin_setups: &[],
     body: crate::car_view::Body::Vehicle(
         VehicleKind::Hatchback4x4,

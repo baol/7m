@@ -113,10 +113,10 @@ pub fn stage(runs: &mut Runs, demo: Demo, car: &str) -> Staged {
             .insert((place.key().to_string(), car.to_string()), b);
     };
     // Another car holds the record, so both lines show.
-    let other = if car == "hatchback-4x4" {
-        "city-car"
+    let other = if car == "camoscio" {
+        "piera"
     } else {
-        "hatchback-4x4"
+        "camoscio"
     };
     let mut elapsed = 0.0;
     runs.run = Some((k, Run::armed(&runs.courses[k], anna())));
@@ -320,7 +320,7 @@ mod tests {
     fn staged(demo: Demo) -> (Runs, Staged) {
         let mut r = Runs::for_tests();
         r.courses = crate::courses::courses(0);
-        let s = stage(&mut r, demo, "city-car");
+        let s = stage(&mut r, demo, "piera");
         (r, s)
     }
 
@@ -353,7 +353,7 @@ mod tests {
             ("1:49.8", None)
         );
         // The readout's lines are the spec's.
-        let ro = course_run::readout(&r, "city-car", None, false).unwrap();
+        let ro = course_run::readout(&r, "piera", None, false).unwrap();
         assert_eq!(ro.clock, "1:49.8");
         assert_eq!(
             ro.car_best.as_deref(),
@@ -369,18 +369,18 @@ mod tests {
         assert!(lefts(&card).contains(&"NEW BEST!"));
         let (r, card) = finish(Demo::YardRecord);
         assert!(lefts(&card).contains(&"NEW YARD RECORD!"));
-        assert_eq!(r.bests.record(Place::Yard).unwrap().0, "city-car");
+        assert_eq!(r.bests.record(Place::Yard).unwrap().0, "piera");
         let (r, card) = finish(Demo::YardNoTime);
         assert!(lefts(&card).contains(&"NO TIME: 1 CHALLENGE MISSED"));
         assert!(!lefts(&card).contains(&"total"));
-        assert_eq!(r.bests.get(Place::Yard, "city-car").total, Some(107.3));
+        assert_eq!(r.bests.get(Place::Yard, "piera").total, Some(107.3));
         // Under way in the yard: the total with its counts, two pop-ups.
         let (mut r, s) = staged(Demo::YardRunning);
         assert_eq!(s.events.len(), 2);
         assert!(s.events.iter().all(|e| matches!(e, HudEvent::Penalty(_))));
         let run = &mut r.run.as_mut().unwrap().1;
         (run.t0, run.now) = (0.0, s.elapsed);
-        let ro = course_run::readout(&r, "city-car", None, false).unwrap();
+        let ro = course_run::readout(&r, "piera", None, false).unwrap();
         assert_eq!(
             (ro.clock.as_str(), ro.counts.as_str()),
             ("1:06.4", "cones 2 · gates 1")
@@ -399,7 +399,7 @@ mod tests {
             vec!["LAP 5", "driving 0:56.2 · resets 1 +5 s", "BEST LAP"]
         );
         assert_eq!(card[2].right_at(1.0), "−0.6 s");
-        let ro = course_run::readout(&r, "city-car", None, false).unwrap();
+        let ro = course_run::readout(&r, "piera", None, false).unwrap();
         assert_eq!(ro.lap, Some(6));
         assert!(s.elapsed < crate::run_hud::LAP_CARD_S, "the card still up");
         assert_eq!((ro.gap, ro.counts.as_str()), (None, ""));

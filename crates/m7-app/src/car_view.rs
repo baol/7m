@@ -3198,7 +3198,7 @@ mod tests {
     }
 
     /// What the player sees of the cup hatchback's body roll and pitch, next to the
-    /// physics': the car as `--car cup-hatchback` builds it (the same parameters as
+    /// physics': the car as `--car peperina` builds it (the same parameters as
     /// `CarParams::cup_hatchback()`, on slicks), steady on the lot's 16 m circle at 0.9 to
     /// 1.2 g with the steering in directly, on the steering keys at speed, and in a stop
     /// from 100 km/h. The drawn body is the chassis (no roll added or doubled); the

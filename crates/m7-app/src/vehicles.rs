@@ -49,13 +49,13 @@ impl VehicleKind {
 
     pub fn name(self) -> &'static str {
         match self {
-            VehicleKind::CityCar => "city_car",
-            VehicleKind::Van => "van",
-            VehicleKind::Saloon => "saloon",
-            VehicleKind::Hatchback => "hatchback",
-            VehicleKind::SportSaloon => "sport_saloon",
-            VehicleKind::Hatchback4x4 => "hatchback_4x4",
-            VehicleKind::CupHatchback => "cup_hatchback",
+            VehicleKind::CityCar => "piera",
+            VehicleKind::Van => "berta",
+            VehicleKind::Saloon => "paciosa",
+            VehicleKind::Hatchback => "codamozza",
+            VehicleKind::SportSaloon => "lepre",
+            VehicleKind::Hatchback4x4 => "camoscio",
+            VehicleKind::CupHatchback => "peperina",
         }
     }
 
@@ -747,8 +747,8 @@ pub fn parse_show(spec: &str) -> Result<(VehicleKind, usize), String> {
     let name = it.next().unwrap_or("");
     let kind = VehicleKind::parse(name).ok_or_else(|| {
         format!(
-            "unknown vehicle '{name}' (city_car, van, saloon, hatchback, sport_saloon, \
-             hatchback_4x4 or cup_hatchback)"
+            "unknown vehicle '{name}' (piera, berta, paciosa, codamozza, lepre, \
+             camoscio or peperina)"
         )
     })?;
     let colour = match it.next() {
@@ -6052,7 +6052,7 @@ fn rub_strip(b: &mut MeshBuilder, pts: &[Vec3], centre: Vec3, half: f32, lift: f
 /// bare cabin with a roll cage (main hoop with a diagonal, roof and screen-pillar bars, a
 /// header bar, door bars, rear stays), one bucket seat and a wheel on the left, a plain
 /// dashboard, no rear seats; a dark band across the top of the screen. Liveries by colour
-/// index (`cup_livery`): two tones split on a diagonal across the doors with a parallel
+/// index (`peperina_livery`): two tones split on a diagonal across the doors with a parallel
 /// stripe, plain white number panels on the doors and a plain white roundel on the bonnet
 /// or the roof.
 fn cup_hatchback(vm: &mut VehicleMesh, colour: usize) {
@@ -6658,34 +6658,34 @@ mod tests {
 
     #[test]
     fn show_spec_parses() {
-        assert_eq!(parse_show("van").unwrap(), (VehicleKind::Van, 0));
-        assert_eq!(parse_show("city_car,2").unwrap(), (VehicleKind::CityCar, 2));
+        assert_eq!(parse_show("berta").unwrap(), (VehicleKind::Van, 0));
+        assert_eq!(parse_show("piera,2").unwrap(), (VehicleKind::CityCar, 2));
         assert_eq!(
-            parse_show("city_car,mint").unwrap(),
+            parse_show("piera,mint").unwrap(),
             (VehicleKind::CityCar, 3)
         );
         assert_eq!(
-            parse_show("saloon,bronze").unwrap(),
+            parse_show("paciosa,bronze").unwrap(),
             (VehicleKind::Saloon, 7)
         );
         assert_eq!(
-            parse_show("hatchback").unwrap(),
+            parse_show("codamozza").unwrap(),
             (VehicleKind::Hatchback, 0)
         );
         assert_eq!(
-            parse_show("sport_saloon,orange_red").unwrap(),
+            parse_show("lepre,orange_red").unwrap(),
             (VehicleKind::SportSaloon, 12)
         );
         assert_eq!(
-            parse_show("hatchback_4x4,red,body").unwrap(),
+            parse_show("camoscio,red,body").unwrap(),
             (VehicleKind::Hatchback4x4, 2)
         );
         assert_eq!(
-            parse_show("cup_hatchback,sea_blue").unwrap(),
+            parse_show("peperina,sea_blue").unwrap(),
             (VehicleKind::CupHatchback, 5)
         );
         assert!(parse_show("bus").is_err());
-        assert!(parse_show("van,plaid").is_err());
+        assert!(parse_show("berta,plaid").is_err());
     }
 
     /// Every kind's four tyres touch the ground under the contacts `axles` gives, and the
@@ -6859,7 +6859,7 @@ mod tests {
         // The city car's variants (fabric roof, guard loop, slot band) by colour index.
         for c in [0usize, 1, 2, 3] {
             println!(
-                "city_car colour {c} {:?}: {} triangles",
+                "piera colour {c} {:?}: {} triangles",
                 city_variant(c),
                 build(VehicleKind::CityCar, c).triangles()
             );
@@ -6896,7 +6896,7 @@ mod tests {
             (-1.25, 0.707),
             (-1.385, 0.545),
         ];
-        println!("city_car profile: x | drawing | model [m]");
+        println!("piera profile: x | drawing | model [m]");
         for (x, want) in profile {
             let got = top(x);
             println!("  {x:>6.2} | {want:.3} | {got:.3}");
@@ -6919,7 +6919,7 @@ mod tests {
             (-1.35, 0.475),
             (-1.375, 0.430),
         ];
-        println!("city_car plan: x | drawing | model [m]");
+        println!("piera plan: x | drawing | model [m]");
         for (x, want) in plan {
             let got = half(x);
             println!("  {x:>6.2} | {want:.3} | {got:.3}");
@@ -6941,7 +6941,7 @@ mod tests {
             (1.18, 0.515),
         ];
         let [xf, xr] = super::spec(VehicleKind::CityCar).axle_x();
-        println!("city_car section: y | drawing | model [m]");
+        println!("piera section: y | drawing | model [m]");
         for (y, want) in section {
             let got = [0.0, xf, xr]
                 .map(|x| body.side_pt(x, y, 1.0).z)
@@ -6955,7 +6955,7 @@ mod tests {
         }
         // The body without its bumpers: 2.84 m of the 2.97 m, the nose 0.43 m ahead of the
         // front axle and the tail 0.57 m behind the rear one.
-        println!("city_car body: nose {:.3}, tail {:.3}", body.nose(), body.tail());
+        println!("piera body: nose {:.3}, tail {:.3}", body.nose(), body.tail());
         assert!((body.nose() - xf - 0.427).abs() <= 0.015, "nose {}", body.nose());
         assert!((xr - body.tail() - 0.570).abs() <= 0.015, "tail {}", body.tail());
         // Straight lines at the back. Seen from behind, the flank is upright from the sill
@@ -6970,7 +6970,7 @@ mod tests {
             })
             .collect();
         let (lo, hi) = flank.iter().fold((f32::MAX, 0.0f32), |(lo, hi), &z| (lo.min(z), hi.max(z)));
-        println!("city_car rear-view flank, 0.30..0.60 m up: {lo:.4}..{hi:.4}");
+        println!("piera rear-view flank, 0.30..0.60 m up: {lo:.4}..{hi:.4}");
         assert!(hi - lo <= 0.003, "flank not upright: {flank:?}");
         // Seen from the side, the engine lid is one straight slope and the tail panel
         // under it one straight steep line, a tight radius between: each within 3 mm of
@@ -6984,7 +6984,7 @@ mod tests {
                     (Vec2::new(x, top(x)) - a).perp_dot(d).abs()
                 })
                 .fold(0.0f32, f32::max);
-            println!("city_car {name}: {:.1} mm off straight, slope {:.2}", sag * 1e3, d.y / d.x);
+            println!("piera {name}: {:.1} mm off straight, slope {:.2}", sag * 1e3, d.y / d.x);
             assert!(sag <= 0.003, "{name} not straight: {sag}");
         }
         // The wheels fill round arches: front 0.29 m, rear 0.28 m radius on the axles.

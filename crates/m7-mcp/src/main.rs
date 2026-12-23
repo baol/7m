@@ -88,7 +88,7 @@ fn tools() -> Value {
     json!([
         {
             "name": "car_status",
-            "description": format!("Live snapshot of the car: which car (roadster, hatchback-4x4, city-car, cup-hatchback, saloon or bus; il Camoscio's 4x4 lever as four_wheel_drive; la Piera's gearbox without synchromesh as shift_assist, and shift_in_progress while it changes gear), engine, gear, speed, rpm, pedal/steer inputs (after input shaping), lateral/longitudinal g, yaw rate, body slip angle, per-wheel load [N] / slip ratio / slip angle [deg] / sliding fraction / camber [deg], frame twist, whether input aids are on, sim time, which tunables differ from default, position (scene, x/y/z [m], on a road scene road / station / offset from the centre line [m]) and the static contact force [N]. {GUIDE}"),
+            "description": format!("Live snapshot of the car: which car (scheggia, camoscio, piera, peperina, paciosa or bus; il Camoscio's 4x4 lever as four_wheel_drive; la Piera's gearbox without synchromesh as shift_assist, and shift_in_progress while it changes gear), engine, gear, speed, rpm, pedal/steer inputs (after input shaping), lateral/longitudinal g, yaw rate, body slip angle, per-wheel load [N] / slip ratio / slip angle [deg] / sliding fraction / camber [deg], frame twist, whether input aids are on, sim time, which tunables differ from default, position (scene, x/y/z [m], on a road scene road / station / offset from the centre line [m]) and the static contact force [N]. {GUIDE}"),
             "inputSchema": empty,
         },
         {

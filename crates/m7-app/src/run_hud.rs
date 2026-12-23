@@ -1324,7 +1324,7 @@ mod tests {
             date: Some("2026-12-17".into()),
             furthest: 9,
         };
-        let rec = ("hatchback-4x4".to_string(), best(99.0, "WWWWWWWWWWWW"));
+        let rec = ("camoscio".to_string(), best(99.0, "WWWWWWWWWWWW"));
         let cases = [
             (Counts::default(), 0),
             (
@@ -1358,7 +1358,7 @@ mod tests {
             };
             let before = best(120.0, "Anna");
             let v = results::verdict(&before, Some(&rec), &f);
-            let lines = results::finish_card(Place::Yard, "city-car", &f, &v, &before, Some(&rec));
+            let lines = results::finish_card(Place::Yard, "piera", &f, &v, &before, Some(&rec));
             let whole = card_block(&ctx, &lines, 100.0, FULL_CARD_W, 1.0);
             tidy(&whole, "finish card");
             // It only grows downwards as its lines appear: the width is there at once.

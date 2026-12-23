@@ -500,22 +500,22 @@ mod tests {
             full(kind, &names)
         };
         let van = VehicleKind::Van;
-        assert!(of(van, &["van"]).is_none());
-        assert!(of(van, &["van", "Cube.001"]).is_none(), "read as before");
+        assert!(of(van, &["berta"]).is_none());
+        assert!(of(van, &["berta", "Cube.001"]).is_none(), "read as before");
         assert_eq!(of(van, &["bus"]).unwrap().root, "bus");
-        assert_eq!(of(van, &["van", "cabin_2"]).unwrap().root, "van");
+        assert_eq!(of(van, &["berta", "cabin_2"]).unwrap().root, "berta");
         assert!(
-            of(van, &["van", "body_2"]).is_none(),
+            of(van, &["berta", "body_2"]).is_none(),
             "nothing of a driven car's"
         );
-        assert!(of(van, &["van", "mirror_l"]).is_none(), "on any model");
-        let city = of(VehicleKind::CityCar, &["city_car", "roof_fabric"]);
+        assert!(of(van, &["berta", "mirror_l"]).is_none(), "on any model");
+        let city = of(VehicleKind::CityCar, &["piera", "roof_fabric"]);
         assert!(city.unwrap().knows("roof_fabric"), "a driven car's part");
         let c = of(van, &["bus", "cabin"]).unwrap();
         assert!(c.knows("camera_back") && c.knows("gear_lever") && !c.knows("wing_fl"));
         assert_eq!(c.parts, parked_parts());
         // (A kind without a car: what any car has.)
-        let c = of(VehicleKind::Hatchback, &["hatchback", "needle_speed"]).unwrap();
-        assert!(c.root == "hatchback" && c.knows("needle_revs") && !c.knows("Cube"));
+        let c = of(VehicleKind::Hatchback, &["codamozza", "needle_speed"]).unwrap();
+        assert!(c.root == "codamozza" && c.knows("needle_revs") && !c.knows("Cube"));
     }
 }

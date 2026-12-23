@@ -1462,7 +1462,7 @@ mod tests {
         let mut s = sim();
         s.set_car(0, CarKind::CityCar);
         let v = call(&mut s, &dir, json!({"cmd": "list_tunables"}));
-        assert_eq!((v["ok"].as_bool(), v["car"].as_str()), (Some(true), Some("city-car")), "{v}");
+        assert_eq!((v["ok"].as_bool(), v["car"].as_str()), (Some(true), Some("piera")), "{v}");
         let names: Vec<&str> = v["tunables"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
         for n in ["tyre.front.pressure", "tyre.rear.pressure", "driveline.ratio_4", "rear.camber_deg"] {
             assert!(names.contains(&n), "{n} missing: {names:?}");
@@ -1473,7 +1473,7 @@ mod tests {
         assert_eq!(value_of(&mut s, &dir, "tyre.front.pressure"), 1.2);
         assert_eq!(value_of(&mut s, &dir, "tyre.rear.pressure"), 1.6);
         let v = call(&mut s, &dir, json!({"cmd": "status"}));
-        assert_eq!((v["car"].as_str(), v["tyres"].as_str(), v["shift_assist"].as_bool()), (Some("city-car"), Some("radial"), Some(true)), "{v}");
+        assert_eq!((v["car"].as_str(), v["tyres"].as_str(), v["shift_assist"].as_bool()), (Some("piera"), Some("radial"), Some(true)), "{v}");
         assert_eq!(v["shift_in_progress"], false);
         assert!(v.get("four_wheel_drive").is_none());
         // Pressures: applied without a rebuild; out of range refused; not on another car.
@@ -1493,8 +1493,8 @@ mod tests {
         // Saved in its own folder with the tyres, loaded back after a reset.
         let v = call(&mut s, &dir, json!({"cmd": "save_setup", "name": "soft-rear"}));
         assert_eq!(v["ok"], true, "{v}");
-        assert!(v["path"].as_str().unwrap().contains("city-car"), "{v}");
-        assert_eq!((v["setup"]["car"].as_str(), v["setup"]["tyres"].as_str(), v["setup"]["engine"].as_str()), (Some("city-car"), Some("cross-ply"), Some("0.5")));
+        assert!(v["path"].as_str().unwrap().contains("piera"), "{v}");
+        assert_eq!((v["setup"]["car"].as_str(), v["setup"]["tyres"].as_str(), v["setup"]["engine"].as_str()), (Some("piera"), Some("cross-ply"), Some("0.5")));
         assert_eq!(v["setup"]["values"], json!({"tyre.front.pressure": 1.6, "tyre.rear.pressure": 1.3}));
         let grip = s.cars[0].car.params().tyre_rear.muy;
         assert_eq!(call(&mut s, &dir, json!({"cmd": "set_tyres", "tyres": "radial"}))["ok"], true);
@@ -1524,7 +1524,7 @@ mod tests {
     #[test]
     fn saloon_setup_with_its_spring_rows() {
         use m7_physics::cars::saloon as sa;
-        let dir = tmpdir("saloon");
+        let dir = tmpdir("paciosa");
         let mut s = sim();
         s.set_car(0, CarKind::Saloon);
         let stock = (s.cars[0].car.params().front_coilover.rate, s.cars[0].car.params().rear_coilover.rate);
@@ -1536,8 +1536,8 @@ mod tests {
         assert!(close(rates(&s), want), "{:?} {want:?}", rates(&s));
         let v = call(&mut s, &dir, json!({"cmd": "save_setup", "name": "stiff"}));
         assert_eq!(v["ok"], true, "{v}");
-        assert!(v["path"].as_str().unwrap().contains("saloon"), "{v}");
-        assert_eq!((v["setup"]["car"].as_str(), v["setup"]["engine"].as_str()), (Some("saloon"), Some("2.3v6")), "{v}");
+        assert!(v["path"].as_str().unwrap().contains("paciosa"), "{v}");
+        assert_eq!((v["setup"]["car"].as_str(), v["setup"]["engine"].as_str()), (Some("paciosa"), Some("2.3v6")), "{v}");
         assert!(v["setup"].get("tyres").is_none(), "one set of tyres: none named ({v})");
         let values = v["setup"]["values"].as_object().unwrap();
         assert_eq!(values.keys().map(|k| k.as_str()).collect::<Vec<_>>(), ["front.coil_spring_rate", "rear.coil_spring_rate"], "{v}");
@@ -1565,7 +1565,7 @@ mod tests {
         assert_eq!(s.cars[0].kind, CarKind::Hatchback4x4);
         let v = call(&mut s, &dir, json!({"cmd": "list_tunables"}));
         assert_eq!(v["ok"], true, "{v}");
-        assert_eq!(v["car"], "hatchback-4x4");
+        assert_eq!(v["car"], "camoscio");
         let names: Vec<&str> = v["tunables"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
         assert!(!names.iter().any(|n| n.starts_with("lsd.")), "{names:?}");
         assert!(names.contains(&"front.spring_rate") && !names.contains(&"rear.spring_rate"));
@@ -1586,28 +1586,28 @@ mod tests {
         // Its own setups: none built in; the roadster's are not listed nor loadable.
         let v = call(&mut s, &dir, json!({"cmd": "list_setups"}));
         assert_eq!(v["setups"], json!([]), "{v}");
-        assert!(v["dir"].as_str().unwrap().ends_with("hatchback-4x4"), "{v}");
+        assert!(v["dir"].as_str().unwrap().ends_with("camoscio"), "{v}");
         assert_eq!(call(&mut s, &dir, json!({"cmd": "load_setup", "name": "road"}))["ok"], false);
         assert_eq!(call(&mut s, &dir, json!({"cmd": "load_setup", "name": "mine"}))["ok"], false);
         // A copied roadster file in its folder is refused by its contents.
-        std::fs::create_dir_all(dir.join("hatchback-4x4")).unwrap();
-        std::fs::copy(dir.join("mine.json"), dir.join("hatchback-4x4/stray.json")).unwrap();
+        std::fs::create_dir_all(dir.join("camoscio")).unwrap();
+        std::fs::copy(dir.join("mine.json"), dir.join("camoscio/stray.json")).unwrap();
         let v = call(&mut s, &dir, json!({"cmd": "load_setup", "name": "stray"}));
         assert!(v["error"].as_str().unwrap().contains("is for la Scheggia"), "{v}");
         // Save, reset, load.
         assert_eq!(call(&mut s, &dir, json!({"cmd": "set", "changes": {"front.arb_rate": 7000.0}}))["ok"], true);
         let v = call(&mut s, &dir, json!({"cmd": "save_setup", "name": "firm"}));
         assert_eq!(v["ok"], true, "{v}");
-        assert_eq!(v["setup"]["car"], "hatchback-4x4");
+        assert_eq!(v["setup"]["car"], "camoscio");
         assert_eq!(v["setup"]["values"], json!({"front.arb_rate": 7000.0}));
-        assert!(dir.join("hatchback-4x4/firm.json").exists());
+        assert!(dir.join("camoscio/firm.json").exists());
         assert_eq!(call(&mut s, &dir, json!({"cmd": "reset_setup"}))["ok"], true);
         assert_eq!(value_of(&mut s, &dir, "front.arb_rate"), arb0);
         let v = call(&mut s, &dir, json!({"cmd": "load_setup", "name": "firm"}));
         assert_eq!(v["ok"], true, "{v}");
         assert_eq!(value_of(&mut s, &dir, "front.arb_rate"), 7000.0);
         let v = call(&mut s, &dir, json!({"cmd": "status"}));
-        assert_eq!((v["car"].as_str(), v["four_wheel_drive"].as_bool()), (Some("hatchback-4x4"), Some(false)));
+        assert_eq!((v["car"].as_str(), v["four_wheel_drive"].as_bool()), (Some("camoscio"), Some(false)));
         assert_eq!(v["setup_changed_from_default"], json!(["front.arb_rate"]));
         assert!(road_setup_hint(&s).is_none());
         // Back on the roadster: its setups as they were.
@@ -1771,7 +1771,7 @@ mod tests {
         assert!(r.starts_with("HTTP/1.1 200") && r.contains("\"ok\":true"), "{r}");
         assert_eq!(resets(), 2);
         let r = api("test-key-77", "{\"cmd\":\"describe\"}");
-        assert!(r.contains("\"car\":\"roadster\"") && r.contains("\"groups\""), "{r}");
+        assert!(r.contains("\"car\":\"scheggia\"") && r.contains("\"groups\""), "{r}");
 
         // The live stream: server-sent events of the status, with the key only.
         let r = talk(&format!("GET /events HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n"));

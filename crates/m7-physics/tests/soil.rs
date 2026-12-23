@@ -64,13 +64,13 @@ struct Entry {
 
 fn cars() -> Vec<Entry> {
     vec![
-        Entry { name: "roadster", params: CarParams::roadster(), lever: false, driven: [false, false, true, true] },
+        Entry { name: "la Scheggia", params: CarParams::roadster(), lever: false, driven: [false, false, true, true] },
         Entry { name: "il Camoscio, lever out", params: CarParams::hatchback_4x4(), lever: false, driven: [true, true, false, false] },
         Entry { name: "il Camoscio, lever in", params: CarParams::hatchback_4x4(), lever: true, driven: [true; 4] },
         Entry { name: "la Piera", params: CarParams::city_car(), lever: false, driven: [false, false, true, true] },
         Entry { name: "la Peperina, slicks", params: CarParams::cup_hatchback(), lever: false, driven: [true, true, false, false] },
         Entry { name: "la Peperina, road tyres", params: cup_on_road_tyres(), lever: false, driven: [true, true, false, false] },
-        Entry { name: "saloon", params: CarParams::saloon(), lever: false, driven: [false, false, true, true] },
+        Entry { name: "la Paciosa", params: CarParams::saloon(), lever: false, driven: [false, false, true, true] },
         Entry { name: "bus", params: CarParams::bus(), lever: false, driven: [false, false, true, true] },
     ]
 }

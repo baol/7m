@@ -502,7 +502,7 @@ fn slope(pts: &[(f64, f64)]) -> f64 {
 /// yaw rate (Y up) and a path curving to +Z, for both cars.
 #[test]
 fn steer_right_turns_right() {
-    for (name, p) in [("il Camoscio", CarParams::hatchback_4x4()), ("roadster", CarParams::roadster())] {
+    for (name, p) in [("il Camoscio", CarParams::hatchback_4x4()), ("la Scheggia", CarParams::roadster())] {
         let mut car = Car::new(p);
         car.set_motion(Vector3::new(8.0, 0.0, 0.0), Vector3::zeros());
         let z0 = car.cg_position().z;

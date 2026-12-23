@@ -16,7 +16,7 @@ mod selftest;
 
 pub static DEF: CarDef = CarDef {
     kind: CarKind::CupHatchback,
-    key: "cup-hatchback",
+    key: "peperina",
     label: "la Peperina",
     params: CarParams::cup_hatchback,
     engines: &[("1.6c", "1.6 cup / 130 bhp"), ("1.6f", "1.6 free intake / 168 bhp")],
@@ -63,7 +63,7 @@ pub static DEF: CarDef = CarDef {
     },
     wheel_turn: super::wheel_turn_from_rack,
     autodrive_full_lock: None,
-    setups_subdir: Some("cup-hatchback"),
+    setups_subdir: Some("peperina"),
     builtin_setups: &[],
     body: crate::car_view::Body::Vehicle(VehicleKind::CupHatchback, &crate::cup_cabin::CABIN),
     // (Its livery option's.)
@@ -87,7 +87,7 @@ pub static DEF: CarDef = CarDef {
             default: 0,
             holder: Holder::Kept,
             saved: Some(Saved {
-                key: "cup_tyres",
+                key: "peperina_tyres",
                 write: |v| serde_json::json!(TYRE_KEYS[v % TYRE_KEYS.len()]),
                 read: |v| v.as_str().and_then(tyres_by_key),
             }),
@@ -99,7 +99,7 @@ pub static DEF: CarDef = CarDef {
                 help: FlagHelp {
                     about: "La Peperina's tyres this run.",
                     default: "as last fitted (slick)",
-                    example: "--car cup-hatchback --tyres road",
+                    example: "--car peperina --tyres road",
                 },
             }),
         },
@@ -112,7 +112,7 @@ pub static DEF: CarDef = CarDef {
             default: 0,
             holder: Holder::Kept,
             saved: Some(Saved {
-                key: "cup_engine",
+                key: "peperina_engine",
                 write: |v| serde_json::json!(DEF.engines[v % DEF.engines.len()].0),
                 read: |v| v.as_str().and_then(engine_index),
             }),
@@ -124,7 +124,7 @@ pub static DEF: CarDef = CarDef {
                 help: FlagHelp {
                     about: "La Peperina's engine this run: the cup engine or the free intake.",
                     default: "as last fitted (1.6c)",
-                    example: "--car cup-hatchback --engine 1.6f",
+                    example: "--car peperina --engine 1.6f",
                 },
             }),
         },
@@ -137,7 +137,7 @@ pub static DEF: CarDef = CarDef {
             default: CUP_LIVERY,
             holder: Holder::Store,
             saved: Some(Saved {
-                key: "cup_livery",
+                key: "peperina_livery",
                 write: options::write_palette_name,
                 read: |v| {
                     v.as_str()
@@ -153,7 +153,7 @@ pub static DEF: CarDef = CarDef {
                     about: "La Peperina's livery this run: a palette colour by name or number\n\
                             (0 to 15; a larger number goes round again), two-tone with white.",
                     default: "the livery last chosen in the drawer (red)",
-                    example: "--car cup-hatchback --livery sea-blue",
+                    example: "--car peperina --livery sea-blue",
                 },
             }),
         },

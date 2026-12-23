@@ -522,8 +522,8 @@ fn sound_lab() {
          cornering): speed m/s, slide m/s, ground dBFS, tyres dBFS"
     );
     for (car, kind) in [
-        ("hatchback", CarKind::Hatchback4x4),
-        ("roadster", CarKind::Roadster),
+        ("camoscio", CarKind::Hatchback4x4),
+        ("scheggia", CarKind::Roadster),
     ] {
         for (name, ground, feel) in surfaces() {
             for kmh in [10.0, 30.0, 60.0] {
@@ -902,7 +902,7 @@ fn tagged_clips() {
     };
     for (car, kind) in [
         ("4x4", CarKind::Hatchback4x4),
-        ("roadster", CarKind::Roadster),
+        ("scheggia", CarKind::Roadster),
     ] {
         for (name, g) in &grounds {
             let mut moves = vec![
