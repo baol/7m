@@ -878,7 +878,7 @@ Counted on main: what each stage takes over.
 | 3 | `help.rs`: 70 rows in 9 sections, 45 of them literal | 70 rows |
 | 4 | the Controller tab's rows for a wheel, opened to controllers, `drawer.rs:1408-1685` | 278 |
 
-The files written out above are the data: 76, 60, 60, 18 and 62 lines between their fences.
+The files written out above are the data: 77, 60, 60, 18 and 62 lines between their fences.
 
 New code is not counted, because it is not written. Two existing modules do a
 comparable job for one device each and give its order: `keymap.rs` 1162 lines of code

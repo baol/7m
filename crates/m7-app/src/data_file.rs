@@ -1,7 +1,8 @@
 //! Data files read with their mistakes named: a field missing, of the wrong kind or out
 //! of range is refused with the file's name, the line [1-based] and the field's path
 //! (`checkpoints[2].line`), so a file edited by hand says where it is wrong. The one way
-//! the game reads its data files (`challenge_file` now; setups and bindings to follow).
+//! the game reads its data files (`challenge_file` and the keyboard's figures now; setups
+//! and bindings to follow).
 
 use serde_json::{Map, Value};
 

@@ -545,7 +545,7 @@ pub struct Braking {
     /// Shortest distance over the pedal sweep and its pedal.
     pub best: Brake,
     pub best_pedal: f64,
-    /// Keyboard key (0.7 with the game's ramp) and a full pedal.
+    /// Keyboard key (the keyboard's brake limit with its ramp) and a full pedal.
     pub key: Brake,
     pub full: Brake,
     /// Lowest pedal that locks a front / a rear wheel (2 = none up to full pedal).

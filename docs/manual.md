@@ -1401,7 +1401,7 @@ was started from, and drives on its own figures. Take the file away to go back.
 | --- | --- | --- |
 | `steer`: `turn` | 2.2 | how fast a key turns the wheel when the car stands still, in full locks per second |
 | `turn_half_speed` | 10 | the speed in m/s (36 km/h) at which that is half as fast |
-| `centre` | 3.5 | how fast the wheel comes back when you let go, in full locks per second |
+| `centre` | 3.5 | how fast the wheel comes back when you let go, in full locks per second; it never comes back slower than it turns, so a figure below `turn` changes nothing at a standstill |
 | `centre_half_speed` | 25 | the speed in m/s (90 km/h) at which that is half as fast |
 | `limit_half_speed` | 14 | the speed in m/s (50 km/h) at which a held key gives half the lock |
 | `limit_floor` | 0.18 | the least share of the lock a held key gives, however fast you go (at most 1) |
@@ -1483,7 +1483,9 @@ small correction and a long one a big one, and a flick turns the wheels as far a
 tap of the same length would (about 2 deg for a tenth of a second at 60 km/h, 1.5 deg at
 100 km/h; the plain stick gives 8 and 6). Small and slow stick movements stay
 proportional exactly as before, and holding the stick at the edge still reaches the same
-lock, only at the keyboard's pace (full lock at 30 km/h in 0.75 s instead of 0.2). The
+lock, only at the keyboard's pace (full lock at 30 km/h in 0.75 s instead of 0.2). These
+are the keyboard's rates as the game has them: the flick keeps its own figures, so a
+change in your own copy of the keyboard's file leaves the flick as it is. The
 key's centring is quicker than its turning in, so flicks far apart do not add up: each
 flick is its own small step and back, as with keys; to hold an angle, hold the stick
 (at the edge, or part way for the proportional angle). With the tail out (past 4 deg of rear slip angle) there are no
