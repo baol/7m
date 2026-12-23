@@ -4541,6 +4541,6 @@ mod place_cell_tests {
         // street's end, 14 a third street, and in 376 both streets' formations change
         // width over the cell: a seam needs the through street's the same all over it,
         // and the other's formation over the whole cell.)
-        assert!(off_seam == 0 && seams[0] > 0, "{seams:?} seam and located cells, {off_seam} points off");
+        assert!(off_seam == 0 && seams[0] >= 100, "{seams:?} seam and located cells, {off_seam} points off");
     }
 }

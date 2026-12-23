@@ -2367,8 +2367,9 @@ mod tests {
             }
             let nodes = || (0..n * n).map(|k| (x0 + (k % n) as f64 * cell, z0 + (k / n) as f64 * cell));
             let h = nodes().map(|(x, z)| made_up_height(x, z) as f32).collect();
-            // (paved over the street's own 7 m, or 2.5 m wider each side)
-            let paved = if wide { 6.0 } else { 3.5 };
+            // (paved over the street's own carriageway, 3.5 m each side, or out to 9 m: 4 m
+            // past its formation, which ends at 5 m)
+            let paved = if wide { 9.0 } else { 3.5 };
             let sdf = nodes().map(|(x, z)| (across(x, z).abs() - paved) as f32).collect();
             scene.patches.push(m7_scene::format::Patch { x0, z0, cell, nx: n, nz: n, h, sdf, blend: 1.0, kerb: vec![0.0; n * n] });
             let terrain = Arc::new(SceneTerrain::new(&scene));
@@ -2403,10 +2404,11 @@ mod tests {
             let (mut wrong, mut seen, mut looked) = (Vec::new(), BTreeMap::new(), 0);
             // (along the street through the patch and beyond it both ways, on lines across its
             // whole width, 10 cm inside its edges, off the painted ones)
-            // (and, on the wider paving, two lines beside the street, well inside the patch:
+            // (and, on the wider paving, lines beside the street, well inside the patch:
             // past its formation, which ends 5 m from its centre line, the asphalt's 3.5 m
-            // and its kerbed pavement's 1.5 m)
-            let beside: &[f64] = if wide { &[-5.1, 5.5] } else { &[] };
+            // and its kerbed pavement's 1.5 m; two just past it and two about 3 m on, within
+            // the 6 m the setts are carried, the one at 7.6 m inside the asphalt area)
+            let beside: &[f64] = if wide { &[-8.0, -5.1, 5.5, 7.6] } else { &[] };
             for k in 0..500 {
                 for &d in [-3.4, -2.3, -1.1, 0.6, 1.7, 3.4].iter().chain(beside) {
                     let u = -25.0 + 0.1 * k as f64 + 0.03;
