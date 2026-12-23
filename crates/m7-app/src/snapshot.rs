@@ -219,6 +219,30 @@ type ViewCams<'w, 's> = Query<
 >;
 
 #[allow(clippy::too_many_arguments)]
+/// Who holds the keyboard when the screenshot key or F12 is pressed.
+struct Held {
+    /// An egui card or field has it (`UiCapture`).
+    keyboard: bool,
+    /// The records pane is open.
+    pane: bool,
+    /// "Who's driving?" is open.
+    prompt: bool,
+    /// A text field has egui's focus (`esc::Typing`).
+    typing: bool,
+}
+
+impl Held {
+    /// Whether the key starts a screenshot with notes. The cards that hold the keyboard
+    /// are commented on all the same: the records pane (either key, unless its driver
+    /// field is being typed in) and "Who's driving?" (F12 alone: its letters are the
+    /// name's).
+    fn takes_notes(&self, key: bool, f12: bool) -> bool {
+        (!self.keyboard && key)
+            || (self.pane && !self.prompt && !self.typing && key)
+            || (self.prompt && f12)
+    }
+}
+
 pub(crate) fn snapshot_system(
     mut commands: Commands,
     (keys, capture): (Res<ButtonInput<KeyCode>>, Res<UiCapture>),
@@ -237,6 +261,12 @@ pub(crate) fn snapshot_system(
         Option<Res<crate::esc::QuitCard>>,
     ),
     clipboard: Option<ResMut<bevy::clipboard::Clipboard>>,
+    // (The cards the owner takes notes on: the records pane and "Who's driving?".)
+    (pane, prompt, typing): (
+        Option<Res<crate::records_pane::RecordsPane>>,
+        Option<Res<crate::name_prompt::NamePrompt>>,
+        Option<Res<crate::esc::Typing>>,
+    ),
     mut notes: ResMut<crate::notes::NoteMode>,
     mut frame: Local<u32>,
     mut test_done: Local<bool>,
@@ -244,15 +274,20 @@ pub(crate) fn snapshot_system(
     *frame += 1;
     // (In note mode the screenshot key and F12 belong to the notes: `UiCapture` has the
     // keyboard. While replaying, a replay key bound to it works the replay only.)
-    let pressed = !capture.keyboard
-        && notes.idle()
-        && !quit.is_some_and(|q| q.open)
-        && (keys.just_pressed(KeyCode::F12)
-            || wheel
-                .keys
-                .just_pressed(&keys, crate::keymap::Action::Screenshot, |k| {
-                    rewind.active && crate::keymap::is_replay_key(k)
-                }));
+    let f12 = keys.just_pressed(KeyCode::F12);
+    let key = f12
+        || wheel
+            .keys
+            .just_pressed(&keys, crate::keymap::Action::Screenshot, |k| {
+                rewind.active && crate::keymap::is_replay_key(k)
+            });
+    let held = Held {
+        keyboard: capture.keyboard,
+        pane: pane.is_some_and(|p| p.is_open()),
+        prompt: prompt.is_some_and(|p| p.is_open()),
+        typing: typing.is_some_and(|t| t.0),
+    };
+    let pressed = notes.idle() && !quit.is_some_and(|q| q.open) && held.takes_notes(key, f12);
     // The test hook: at frame N, or as soon after it as the streamed scene has settled.
     let test = offscreen.is_some()
         && !*test_done
@@ -608,6 +643,28 @@ mod tests {
 
     /// The sky's time is in the sidecar and in the command that redraws the view, so the
     /// same sun comes back on another day.
+    #[test]
+    fn notes_are_taken_over_the_pane_and_the_prompt() {
+        let held = |keyboard, pane, prompt, typing| Held {
+            keyboard,
+            pane,
+            prompt,
+            typing,
+        };
+        // Nothing holds the keyboard: either key.
+        assert!(held(false, false, false, false).takes_notes(true, false));
+        // A card or field of another kind holds it: neither.
+        assert!(!held(true, false, false, false).takes_notes(true, true));
+        // The records pane: either key, not while its driver field is typed in.
+        assert!(held(true, true, false, false).takes_notes(true, false));
+        assert!(!held(true, true, false, true).takes_notes(true, true));
+        // "Who's driving?": F12 only (I is a letter of the name).
+        assert!(!held(true, false, true, true).takes_notes(true, false));
+        assert!(held(true, false, true, true).takes_notes(true, true));
+        // No key, no notes.
+        assert!(!held(false, true, true, false).takes_notes(false, false));
+    }
+
     #[test]
     fn sky_time_travels() {
         let r = rec();

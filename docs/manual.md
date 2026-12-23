@@ -1678,7 +1678,9 @@ pins and their texts, and a `.txt` (the screenshot's, plus each note with its pi
 ground point under it: where the camera ray meets the terrain, buildings and walls not
 counted) go to `7m-notes` on the Desktop (`$M7_HOME/7m-notes` when `M7_HOME` is set; the
 data folder when there is no Desktop); a toast says where. The web build copies the notes
-with the location line instead.
+with the location line instead. Notes can be taken over the records pane too (I or F12,
+not while typing in its driver field) and over "Who's driving?" (F12 only: there I is a
+letter of the name); the card stays in the picture and takes no click until note mode ends.
 
 ## Setup drawer
 

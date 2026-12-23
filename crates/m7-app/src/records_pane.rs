@@ -143,9 +143,9 @@ pub(crate) fn records_pane_ui(
     }
     cap.keyboard = true;
     cap.pointer = true;
-    if flags.frozen {
-        return Ok(());
-    }
+    // Note mode (the owner's notes, `notes`): drawn as it stands, for the picture and its
+    // pins, taking no key, controller or click.
+    let still = flags.frozen;
     let Some(runs) = runs.as_deref_mut() else {
         pane.close(&mut flags);
         return Ok(());
@@ -175,12 +175,12 @@ pub(crate) fn records_pane_ui(
     let mut toggle = false;
     // A button focused by Tab (the drawer's key) or a click keeps no focus: the arrows,
     // Enter, Space and Esc stay the pane's. The driver's field keeps it while typing.
-    if !ctx.text_edit_focused() {
+    if !still && !ctx.text_edit_focused() {
         if let Some(id) = ctx.memory(|m| m.focused()) {
             ctx.memory_mut(|m| m.surrender_focus(id));
         }
     }
-    if pane.settled && !ctx.text_edit_focused() {
+    if !still && pane.settled && !ctx.text_edit_focused() {
         for (k, p) in [
             (KeyCode::ArrowUp, Pick::Up),
             (KeyCode::ArrowDown, Pick::Down),
@@ -194,7 +194,7 @@ pub(crate) fn records_pane_ui(
         }
         toggle |= keys.just_pressed(KeyCode::Space);
     }
-    if pane.settled {
+    if !still && pane.settled {
         for pad in &pads {
             // (B closes it: `esc`, as Esc does.)
             picks.extend(crate::name_prompt::pad_picks(pad));
@@ -218,7 +218,7 @@ pub(crate) fn records_pane_ui(
     egui::Area::new(egui::Id::new("records_backdrop"))
         .order(egui::Order::Middle)
         .fixed_pos(screen.min)
-        .interactable(true)
+        .interactable(!still)
         .show(&ctx, |ui| {
             ui.painter()
                 .rect_filled(screen, 0.0, egui::Color32::from_black_alpha(150));
@@ -232,6 +232,7 @@ pub(crate) fn records_pane_ui(
     egui::Area::new(egui::Id::new("records_pane"))
         .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
         .order(egui::Order::Foreground)
+        .interactable(!still)
         .show(&ctx, |ui| {
             egui::Frame::new()
                 // (Opaque: the drawer's colour without its 5 % of the game showing
@@ -304,6 +305,9 @@ pub(crate) fn records_pane_ui(
                     });
                 });
         });
+    if still {
+        return Ok(());
+    }
     if let Some(i) = pick_row {
         sel = i;
         pane.line = 0;
