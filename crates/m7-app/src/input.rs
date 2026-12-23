@@ -1243,6 +1243,13 @@ mod tests {
             w.write_message(bevy::app::AppExit::Success);
             w.run_system(leave).unwrap();
             assert_eq!(file.exists(), persist);
+            // So is one made in the frame the game is left in, after the frame's look.
+            let _ = std::fs::remove_file(&file);
+            mine.keys.brake.full_press = 0.4;
+            w.resource_mut::<crate::SimRes>().0.set_settings(mine);
+            w.write_message(bevy::app::AppExit::Success);
+            w.run_system(leave).unwrap();
+            assert_eq!(file.exists(), persist, "changed while leaving");
         }
         let _ = std::fs::remove_file(&file);
     }
