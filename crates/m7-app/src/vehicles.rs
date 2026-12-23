@@ -59,6 +59,22 @@ impl VehicleKind {
         }
     }
 
+    /// The car that this kind is when parked: with `--models`, one file serves both
+    /// (`models`). A new car's kind gets its row here. (The van and the bus are one model:
+    /// the driven bus is built from the van's figures and sections.)
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn car(self) -> Option<crate::cars::CarKind> {
+        use crate::cars::CarKind;
+        match self {
+            VehicleKind::CityCar => Some(CarKind::CityCar),
+            VehicleKind::Van => Some(CarKind::Bus),
+            VehicleKind::Saloon => Some(CarKind::Saloon),
+            VehicleKind::Hatchback4x4 => Some(CarKind::Hatchback4x4),
+            VehicleKind::CupHatchback => Some(CarKind::CupHatchback),
+            VehicleKind::Hatchback | VehicleKind::SportSaloon => None,
+        }
+    }
+
     pub fn parse(s: &str) -> Option<VehicleKind> {
         VehicleKind::ALL.into_iter().find(|k| k.name() == s.trim())
     }
@@ -585,7 +601,9 @@ pub(crate) fn budget(kind: VehicleKind) -> usize {
 /// Where a parked vehicle, wheels included, misses the kind's figures: its size (2 cm), the
 /// ground under it (1 cm) and its middle (2.5 cm along, 5 mm across). The limits are
 /// regression bands, set round the models built in code (`vehicles_within_budget_and_size`):
-/// what those keep to, not a tolerance taken from anywhere.
+/// what those keep to, not a tolerance taken from anywhere. (The door mirrors are left out of
+/// the width by a height for each kind; a car's full file, whose mirrors may be anywhere, by
+/// their size: `models::without_mirrors`.)
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn size_faults(kind: VehicleKind, vm: &VehicleMesh) -> Vec<String> {
     let points = || vm.body.pos.iter().chain(&vm.glass.pos).map(|p| Vec3::from(*p));
@@ -614,6 +632,15 @@ pub(crate) fn size_faults(kind: VehicleKind, vm: &VehicleMesh) -> Vec<String> {
             faults.push(format!("{axis} {got:.3}, the kind's is {want:.3}"));
         }
     }
+    faults.extend(place_faults(lo, hi));
+    faults
+}
+
+/// Where a parked vehicle with these bounds misses the ground (1 cm) and the middle of its
+/// footprint (`size_faults`).
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn place_faults(lo: Vec3, hi: Vec3) -> Vec<String> {
+    let mut faults = Vec::new();
     if !(lo.y.abs() < 0.01) {
         faults.push(format!("stands {:.3} m from the ground", lo.y));
     }
@@ -803,7 +830,8 @@ fn focus_on_shown(
 }
 
 // ---- Shared colours ------------------------------------------------------------------
-const GLASS: [f32; 4] = [0.10, 0.13, 0.17, 1.0];
+/// Every parked vehicle's glass, drawn solid, from code or from a file (`models`).
+pub(crate) const GLASS: [f32; 4] = [0.10, 0.13, 0.17, 1.0];
 const TYRE: [f32; 4] = [0.07, 0.07, 0.08, 1.0];
 const DARK: [f32; 4] = [0.10, 0.10, 0.11, 1.0];
 pub(crate) const CHROME: [f32; 4] = [0.88, 0.89, 0.92, 1.0];

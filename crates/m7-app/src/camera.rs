@@ -1073,7 +1073,7 @@ fn chase_view(
 
 /// How far down the driver looks in the cockpit view [rad]: a little under level, the
 /// same looking back.
-const COCKPIT_DOWN: f32 = 0.08;
+pub(crate) const COCKPIT_DOWN: f32 = 0.08;
 
 /// The cockpit camera in the chassis frame (X forward, Y up, Z right): the eye and the
 /// camera's rotation with the driver `t` of the way through the turn to look back (0

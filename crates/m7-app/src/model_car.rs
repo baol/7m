@@ -20,7 +20,7 @@ use crate::cars::CarKind;
 use crate::glb::axes;
 use crate::meshes::MeshBuilder;
 use crate::model_contract::{self as contract, MaterialIs, WHEELS};
-use crate::models::{linear, srgb, ModelError, ModelFile, Painted, WHEEL_OFF};
+use crate::models::{linear, srgb, ModelError, ModelFile, Painted, Pieces, Triangles, WHEEL_OFF};
 use crate::sim::Sim;
 use crate::vehicles::PALETTE;
 use bevy::light::NotShadowReceiver;
@@ -171,6 +171,8 @@ pub struct DrivenCar {
     parts: Vec<Part>,
     /// The file's frame in the chassis' for a car whose model has no other (`frame`).
     own_frame: Vec3,
+    /// Where its wheels stand in the file's frame, from the physics.
+    pub wheels: [Vec3; 4],
     /// The tyre the file's wheels are drawn as (`car_view::drawn_tyre`): the one the car has
     /// in a tool run, which is what the export writes.
     tyre: Option<(f32, f32)>,
@@ -253,11 +255,43 @@ fn roadster_frame(wheels: &[Transform; 4]) -> Vec3 {
     Vec3::new(0.0, low, 0.0)
 }
 
+/// Where a car's wheels stand at rest in the frame of its file, and that frame in the
+/// chassis'.
+fn places(kind: CarKind, rest: &Rest) -> ([Vec3; 4], Vec3) {
+    let centres = rest.wheels.map(|w| w.translation);
+    let offset = frame(kind, centres).unwrap_or_else(|| roadster_frame(&rest.wheels));
+    (centres.map(|c| c - offset), offset)
+}
+
+/// Where a car's wheels stand at rest in the frame of its file. (Builds the car: 0.1 s or
+/// more.)
+pub fn wheel_places(kind: CarKind) -> [Vec3; 4] {
+    places(kind, &rest(kind)).0
+}
+
 /// Below these a node that the physics moves stands where the export put it, and its mesh is
 /// taken as it is; a node turned or moved further takes its mesh with it. Assumptions: ten
 /// times what the way through the file and Blender loses (`tools/blender-roundtrip.py` allows
 /// 1e-5), and nothing an eye can see on a car.
 const MOVED: f32 = 1e-4;
+
+/// A node of glass as the game draws it: once for each pane. The game's own panes are single
+/// sheets facing out, clear from inside; a file's may be a closed solid, whose inner face would
+/// be a second tint, before the driver's eyes and on the far side of the car. Of a closed piece
+/// only the faces that the driver's eye (`eye`, in the model's frame) is behind are kept: the
+/// eye is inside of every window. (So `glass` holds windows only: `model_contract`.) A sheet is
+/// taken as it is. And how many were left out.
+fn panes(n: &crate::models::Node, eye: Vec3) -> (Triangles, usize) {
+    let place = |i: usize| n.at.transform_point(n.mesh.pos[i].into());
+    let closed = Pieces::of(&n.mesh.pos).closed();
+    let inner = |t: usize| {
+        let [a, b, c] = [0, 1, 2].map(|k| place(3 * t + k));
+        closed[t] && (b - a).cross(c - a).dot(a - eye) < 0.0
+    };
+    let kept = n.mesh.only(|t| !inner(t));
+    let out = closed.len() - kept.material.len();
+    (kept, out)
+}
 
 /// A node's mesh in the frame `rest` that the physics moves.
 fn carried(f: &ModelFile, n: &crate::models::Node, rest: Transform, offset: Vec3) -> Painted {
@@ -272,6 +306,35 @@ fn carried(f: &ModelFile, n: &crate::models::Node, rest: Transform, offset: Vec3
         own = Transform::IDENTITY;
     }
     Painted::new(&n.mesh, &f.materials, own)
+}
+
+/// What is wrong with a node's faces: only the glass is glass, and only it is see-through
+/// (an opacity of the glass is the game's; anything else is drawn opaque).
+pub(crate) fn faces_off(
+    n: &crate::models::Node,
+    materials: &[crate::models::Material],
+) -> Vec<String> {
+    let name = &n.name;
+    let glass = what_is(name) == Some(Is::Glass);
+    let mut used = n
+        .mesh
+        .material
+        .iter()
+        .map(|&m| materials[m].is == MaterialIs::Glass);
+    let mut bad = Vec::new();
+    if !glass && n.mesh.col.iter().any(|c| c[3] < 0.999) {
+        bad.push(format!(
+            "node \"{name}\" has see-through faces: only the glass is drawn see-through"
+        ));
+    }
+    if glass && !used.all(|is| is) {
+        bad.push(format!("node \"{name}\" has faces that are not glass"));
+    } else if !glass && used.any(|is| is) {
+        bad.push(format!(
+            "node \"{name}\" has faces of glass: they belong in the node \"glass\""
+        ));
+    }
+    bad
 }
 
 /// How far two roughnesses of one node may be apart: a hundredth of the smallest step between
@@ -292,17 +355,14 @@ impl DrivenCar {
     pub fn new(kind: CarKind, f: &ModelFile) -> Result<(DrivenCar, String), ModelError> {
         let mut bad = Vec::new();
         let rest = rest(kind);
-        let centres = rest.wheels.map(|w| w.translation);
-        let offset = frame(kind, centres).unwrap_or_else(|| roadster_frame(&rest.wheels));
-        let at = |i: usize| f.node(WHEELS[i]).map_or(Vec3::ZERO, |n| n.at.translation);
-        bad.extend(wheels_off(
-            [0, 1, 2, 3].map(at),
-            centres.map(|c| c - offset),
-        ));
+        let (wheels, offset) = places(kind, &rest);
+        bad.extend(wheels_off(f, wheels));
 
         let mut parts = Vec::new();
         let mut said = Vec::new();
         let mut triangles = 0;
+        let mut inner = 0;
+        let eye = Vec3::from_array(kind.camera().eye) - offset;
         for n in &f.nodes {
             let name = &n.name;
             let Some(is) = what_is(name) else {
@@ -310,14 +370,16 @@ impl DrivenCar {
                 continue;
             };
             if is == Is::View {
-                if name == "camera_forward" {
-                    let eye = Vec3::from_array(kind.camera().eye);
-                    let off = (n.at.translation + offset).distance(eye);
-                    said.push(format!(
-                        "camera_forward {:.1} mm from the driver's eye, which stays the game's",
-                        off * 1e3
-                    ));
-                }
+                let (turned, eyes) = match name.as_str() {
+                    "camera_back" => (1.0, "eye looking back"),
+                    _ => (0.0, "eye"),
+                };
+                let (eye, _) = crate::camera::cockpit_seat(&kind.camera(), turned);
+                let off = (n.at.translation + offset).distance(eye);
+                said.push(format!(
+                    "{name} {:.1} mm from the driver's {eyes}, which stays the game's",
+                    off * 1e3
+                ));
                 if !n.mesh.pos.is_empty() {
                     bad.push(format!(
                         "node \"{name}\" has faces: a camera is a place only, and nothing on it \
@@ -330,12 +392,7 @@ impl DrivenCar {
                 bad.push(format!("node \"{name}\" has no triangles"));
                 continue;
             }
-            // (An opacity of the glass is the game's; anything else is drawn opaque.)
-            if is != Is::Glass && n.mesh.col.iter().any(|c| c[3] < 0.999) {
-                bad.push(format!(
-                    "node \"{name}\" has see-through faces: only the glass is drawn see-through"
-                ));
-            }
+            bad.extend(faces_off(n, &f.materials));
             if is == Is::Lever && works(kind).gate.is_none() {
                 bad.push(format!(
                     "node \"{name}\": the game does not know where this car's lever stands in \
@@ -360,14 +417,6 @@ impl DrivenCar {
                     list.join(", ")
                 ));
             }
-            let glass = |m: &crate::models::Material| m.is == MaterialIs::Glass;
-            if is == Is::Glass && !used().all(glass) {
-                bad.push(format!("node \"{name}\" has faces that are not glass"));
-            } else if is != Is::Glass && used().any(glass) {
-                bad.push(format!(
-                    "node \"{name}\" has faces of glass: they belong in the node \"glass\""
-                ));
-            }
             let mesh = match is {
                 Is::Cloth => continue,
                 // (Its centre is the physics': only how it is turned counts.)
@@ -382,6 +431,11 @@ impl DrivenCar {
                 ),
                 Is::Wing(i) => carried(f, n, rest.wings[i], offset),
                 Is::Axle => carried(f, n, rest.axle, offset),
+                Is::Glass => {
+                    let (mesh, out) = panes(n, eye);
+                    inner += out;
+                    Painted::new(&mesh, &f.materials, Transform::IDENTITY)
+                }
                 // (In the model's frame, where the daylight falls on it.)
                 Is::Roof(_) => Painted::new(&n.mesh, &f.materials, n.at),
                 _ => Painted::new(&n.mesh, &f.materials, Transform::IDENTITY),
@@ -406,6 +460,11 @@ impl DrivenCar {
                  glass with one"
             ));
         }
+        if inner > 0 {
+            said.push(format!(
+                "{inner} triangles of closed panes that face the driver are not drawn"
+            ));
+        }
         let code = works(kind).triangles;
         if triangles > MANY * code {
             said.push(format!(
@@ -426,6 +485,7 @@ impl DrivenCar {
             kind,
             parts,
             own_frame: offset,
+            wheels,
             tyre: rest.tyre,
         };
         Ok((made, said.join("; ")))
@@ -433,8 +493,9 @@ impl DrivenCar {
 }
 
 /// What is wrong with where a file's wheels stand, against where the physics has them in the
-/// model's frame.
-fn wheels_off(at: [Vec3; 4], want: [Vec3; 4]) -> Vec<String> {
+/// model's frame (`wheel_places`).
+pub fn wheels_off(f: &ModelFile, want: [Vec3; 4]) -> Vec<String> {
+    let at = WHEELS.map(|w| f.node(w).map_or(Vec3::ZERO, |n| n.at.translation));
     let mean = |v: [Vec3; 4]| v.into_iter().sum::<Vec3>() / 4.0;
     // (Written so that a figure that is no number is off too.)
     let near = |d: Vec3| d.abs().to_array().iter().all(|x| *x <= WHEEL_OFF);
@@ -861,7 +922,7 @@ mod tests {
     };
     use crate::glb;
     use crate::model_export::{driven_scene, driven_scene_in};
-    use crate::models::{read, tests::same, tests::variant, Registry};
+    use crate::models::{read, tests::a_box, tests::same, tests::variant, Registry};
     use crate::shaping::RawInput;
     use crate::SimRes;
     use bevy::mesh::VertexAttributeValues;
@@ -1390,6 +1451,166 @@ mod tests {
         }
     }
 
+    /// A cabin that only stands there is taken on every car, whole or in pieces, seen through
+    /// with the body; and no car needs one, nor its dull part.
+    #[test]
+    fn a_cabin_on_every_car() {
+        let _lock = lock();
+        for kind in CarKind::ALL {
+            let mut s = driven_scene(kind);
+            let trim =
+                |n: &glb::Node| n.name.ends_with("_trim") || n.name.starts_with("cabin_trim");
+            s.nodes
+                .retain(|n| !trim(n) && !["cabin", "cabin_2"].contains(&n.name.as_str()));
+            let count = |app: &mut App| drawn(app, false).values().map(Vec::len).sum::<usize>();
+            let bare = count(&mut from_file(kind, &s, None));
+            // (The body's mesh again, in roughnesses of their own.)
+            let mesh = node(&mut s, "body").mesh.unwrap();
+            for (name, roughness) in [
+                ("cabin", 0.61),
+                ("cabin_trim", 0.93),
+                ("cabin_trim_2", 0.61),
+            ] {
+                let first = &s.meshes[mesh].primitives[0];
+                let (pos, nor) = (first.pos.clone(), first.nor.clone());
+                let m = &s.materials[first.material];
+                let digits = (roughness * 100.0) as u32;
+                let own = glb::Material {
+                    name: format!("{}_r{digits}_{}", m.name, s.nodes.len()),
+                    roughness,
+                    ..*m
+                };
+                let mut n = glb::Node::new(name, Some(0));
+                n.mesh = Some(s.meshes.len());
+                s.nodes.push(n);
+                s.meshes.push(glb::Mesh {
+                    name: name.into(),
+                    primitives: vec![glb::Primitive {
+                        material: s.materials.len(),
+                        pos,
+                        nor,
+                        col: None,
+                    }],
+                });
+                s.materials.push(own);
+            }
+            let mut app = from_file(kind, &s, None);
+            assert_eq!(count(&mut app), bare + 3, "{kind:?}");
+            for (mode, look) in [
+                (BodyMode::Solid, "Opaque"),
+                (BodyMode::Translucent, "Blend"),
+                (BodyMode::Solid, "Opaque"),
+            ] {
+                see_through(&mut app, mode);
+                let all = drawn(&mut app, false);
+                let of = |rough: &str| {
+                    let is = |k: &&String| k.contains(rough) && k.contains(look);
+                    all.iter()
+                        .filter(|(k, _)| is(k))
+                        .map(|(_, v)| v.len())
+                        .sum::<usize>()
+                };
+                assert_eq!(
+                    (of("rough 0.61"), of("rough 0.93")),
+                    (2, 1),
+                    "{kind:?} {mode:?}"
+                );
+            }
+        }
+    }
+
+    /// A pane that is a closed solid is drawn as the sheet that its outer face is, in every
+    /// body mode: nothing of it faces the driver. The panes of the cars built in code are
+    /// sheets, and none is touched.
+    #[test]
+    fn a_closed_pane_is_drawn_as_a_sheet() {
+        let _lock = lock();
+        for kind in CarKind::ALL {
+            let said = made(kind, &driven_scene(kind)).unwrap().1;
+            assert!(!said.contains("closed panes"), "{said}");
+        }
+        for kind in [CarKind::Saloon, CarKind::Roadster] {
+            // Panes in the file's axes (left, up, ahead), 6 mm thick; which side is out.
+            let eye = axes::vector(kind.camera().eye);
+            let (x, y, z) = (eye[0], eye[1], eye[2]);
+            let boxes = [
+                (
+                    [x - 0.4, y - 0.2, z + 0.7],
+                    [x + 0.4, y + 0.2, z + 0.706],
+                    2,
+                    1.0,
+                ),
+                (
+                    [x - 0.4, y - 0.2, z - 1.2],
+                    [x + 0.4, y + 0.2, z - 1.194],
+                    2,
+                    -1.0,
+                ),
+                (
+                    [x + 0.4, y - 0.2, z - 0.9],
+                    [x + 0.406, y + 0.2, z + 0.5],
+                    0,
+                    1.0,
+                ),
+            ];
+            let with = |solid: bool| {
+                let mut s = driven_scene(kind);
+                let mesh = node(&mut s, "glass").mesh.unwrap();
+                let p = &mut s.meshes[mesh].primitives[0];
+                (p.pos, p.nor) = Default::default();
+                for (lo, hi, axis, out) in boxes {
+                    let (pos, nor) = a_box(lo, hi);
+                    for (a, n) in pos.iter().zip(&nor) {
+                        if solid || n[axis] == out {
+                            p.pos.push(*a);
+                            p.nor.push(*n);
+                        }
+                    }
+                }
+                s
+            };
+            let (_, said) = made(kind, &with(true)).unwrap();
+            println!("{said}");
+            assert!(said.contains("closed panes"), "{said}");
+            let (mut sheet, mut solid) = (
+                from_file(kind, &with(false), None),
+                from_file(kind, &with(true), None),
+            );
+            let eye = Vec3::from_array(kind.camera().eye);
+            // The glass' faces, but for the rims of 6 mm, and its material.
+            let glass = |app: &mut App| {
+                let w = app.world();
+                let assets = w.resource::<car_view::CarAssets>();
+                let look = w.resource::<Assets<StandardMaterial>>();
+                let look = look.get(&assets.glass_mat).unwrap();
+                let look = format!("{:?} {:?}", look.base_color, look.alpha_mode);
+                let mat = assets.glass_mat.clone();
+                let w = app.world_mut();
+                let mut q = w.query::<(&Mesh3d, &MeshMaterial3d<StandardMaterial>, &Transform)>();
+                let (mesh, _, at) = q.iter(w).find(|(_, m, _)| m.0 == mat).unwrap();
+                let (mesh, at) = (mesh.0.clone(), *at);
+                let m = mesh_of(w.resource::<Assets<Mesh>>().get(&mesh).unwrap());
+                let mut big = Vec::new();
+                for t in m.pos.chunks(3) {
+                    let [a, b, c] = [0, 1, 2].map(|k| at.transform_point(t[k].into()));
+                    let n = (b - a).cross(c - a);
+                    assert!(n.dot(a - eye) >= 0.0, "{kind:?}: a face towards the driver");
+                    if n.length() > 0.02 {
+                        big.push(t.to_vec());
+                    }
+                }
+                (look, big)
+            };
+            for mode in [BodyMode::Solid, BodyMode::Translucent, BodyMode::FrameOnly] {
+                see_through(&mut sheet, mode);
+                see_through(&mut solid, mode);
+                let (a, b) = (glass(&mut sheet), glass(&mut solid));
+                assert_eq!(a.1.len(), 6);
+                assert!(a == b, "{kind:?} {mode:?}: {a:?} {b:?}");
+            }
+        }
+    }
+
     /// `rest`, without a sim, is the car of a tool run, which the export writes.
     #[test]
     fn the_car_at_rest_is_a_tool_runs() {
@@ -1653,8 +1874,7 @@ mod tests {
         assert!(said.contains("\"camera_forward\" has faces"), "{said}");
         let said = refused(&|s| {
             let mesh = node(s, "body").mesh;
-            let camera = node(s, "camera_forward");
-            (camera.name, camera.mesh) = ("camera_back".into(), mesh);
+            node(s, "camera_back").mesh = mesh;
         });
         assert!(said.contains("\"camera_back\" has faces"), "{said}");
     }
@@ -1669,6 +1889,15 @@ mod tests {
         println!("{said}");
         assert!(!said.contains("m7_"), "{said}");
         assert!(said.contains("camera_forward 0.0 mm"), "{said}");
+        assert!(said.contains("camera_back 0.0 mm"), "{said}");
+        // (A view moved is said, and nothing else: the game's own counts.)
+        let mut moved = driven_scene(kind);
+        node(&mut moved, "camera_back").translation[1] += 0.05;
+        let far = made(kind, &moved).unwrap().1;
+        assert!(
+            far.contains("camera_back 50.0 mm from the driver's eye looking back"),
+            "{far}"
+        );
         // (Extras of somebody else's, without the origin: nothing to say.)
         s.nodes[0].extras = Some(serde_json::json!({ "other": 1 }));
         let said = made(kind, &s).unwrap().1;

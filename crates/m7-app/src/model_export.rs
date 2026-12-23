@@ -449,25 +449,23 @@ fn parked(kind: VehicleKind, colour: usize) -> Model {
 
 // ---- Driven cars -------------------------------------------------------------------------
 
-/// The cockpit camera (`camera::view_from`, its cockpit arm): the vertical field of view
-/// [deg] and how far the driver looks down from level [rad]; and its near distance [m]
-/// (`camera::spawn_views`). Copies: the camera keeps them inside its functions.
+/// The cockpit camera's vertical field of view [deg] (`camera::view_from`, its cockpit arm)
+/// and near distance [m] (`camera::spawn_views`). Copies: the camera has them as plain
+/// numbers inside those functions. (Where it stands and looks is `camera::cockpit_seat`'s.)
 const COCKPIT_FOV_DEG: f32 = 75.0;
-const COCKPIT_DOWN: f32 = 0.08;
 const VIEW_NEAR: f32 = 0.05;
 /// The game window's own shape, 1600 by 900.
 const VIEW_ASPECT: f32 = 16.0 / 9.0;
 
-/// The views from the driver's eye, in the chassis frame. (A look over the shoulder is one
-/// more entry here, from the descriptor's figures for it.)
+/// The views from the driver's eye, in the chassis frame: ahead, and over the shoulder at
+/// the end of the turn to look back.
 fn views(cc: &CarCamera) -> Vec<View> {
-    // (A camera looks along its own -Z: this turn points it along the car's X.)
-    let ahead = Quat::from_rotation_y(-std::f32::consts::FRAC_PI_2);
-    vec![View {
-        name: "camera_forward",
-        eye: Vec3::from_array(cc.eye),
-        turn: Quat::from_rotation_z(-COCKPIT_DOWN) * ahead,
-    }]
+    [("camera_forward", 0.0), ("camera_back", 1.0)]
+        .map(|(name, turned)| {
+            let (eye, turn) = crate::camera::cockpit_seat(cc, turned);
+            View { name, eye, turn }
+        })
+        .into()
 }
 
 /// An entity's mesh as the game has it.
@@ -1421,7 +1419,7 @@ mod tests {
             for want in contract::driven(kind)
                 .parts
                 .into_iter()
-                .chain(["camera_forward"])
+                .chain(["camera_forward", "camera_back"])
             {
                 named(&nodes, want);
             }
@@ -1499,7 +1497,7 @@ mod tests {
             assert!((origin + frame).length() < 1e-4, "{n}: {origin}, {frame}");
 
             // The camera is at the driver's eyes and looks along the car, a little down.
-            // (The figures are this module's copies of `camera.rs`'s: this does not tie them
+            // (The field of view is this module's copy of `camera.rs`'s: this does not tie it
             // to it.)
             let eye = Vec3::from_array(kind.camera().eye) - frame;
             let g = named(&nodes, "camera_forward");
@@ -1509,11 +1507,31 @@ mod tests {
             let (s, _) = scene(&model);
             let c = s.nodes.iter().find(|n| n.name == "camera_forward").unwrap();
             let q = Quat::from_array(c.rotation);
-            let (sin, cos) = COCKPIT_DOWN.sin_cos();
+            let (sin, cos) = crate::camera::COCKPIT_DOWN.sin_cos();
             let ahead = Vec3::from(axes::vector([cos, -sin, 0.0]));
             assert!((q * Vec3::NEG_Z - ahead).length() < 1e-6, "{n}: ahead");
             let right = Vec3::from(axes::vector([0.0, 0.0, 1.0]));
             assert!((q * Vec3::X - right).length() < 1e-6, "{n}: level");
+
+            // Looking back it is where the cockpit camera ends its turn: behind the forward
+            // one and nearer the middle, looking backwards as far under level.
+            let cc = kind.camera();
+            let (eye, look) = crate::camera::cockpit_seat(&cc, 1.0);
+            let g = named(&nodes, "camera_back");
+            let at = g.at.translation;
+            assert!((at - (eye - frame)).length() < 1e-4, "{n}: {at}, {eye}");
+            assert_eq!(g.camera, Some(COCKPIT_FOV_DEG.to_radians()));
+            let c = s.nodes.iter().find(|n| n.name == "camera_back").unwrap();
+            let q = Quat::from_array(c.rotation);
+            for (own, what) in [(Vec3::NEG_Z, "back"), (Vec3::Y, "upright")] {
+                let want = Vec3::from(axes::vector((look * own).to_array()));
+                assert!((q * own - want).length() < 1e-6, "{n}: {what}");
+            }
+            // (The file's axes: the nose towards +Z, up +Y.)
+            let gaze = q * Vec3::NEG_Z;
+            assert!(gaze.z < -0.7 && (gaze.y + sin).abs() < 1e-5, "{n}: {gaze}");
+            let ahead = named(&nodes, "camera_forward").at.translation;
+            assert!(at.x < ahead.x && at.z.abs() < ahead.z.abs(), "{n}: {at}");
 
             for node in &nodes {
                 let hide = node.name.starts_with("shift_lamp")
