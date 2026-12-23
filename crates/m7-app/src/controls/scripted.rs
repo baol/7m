@@ -31,6 +31,11 @@ impl Scripted {
         self.aids = aids;
     }
 
+    /// Other figures from the next step on, the hands where they are (`Hands::set_settings`).
+    pub fn set_settings(&mut self, settings: Settings) {
+        self.hands.set_settings(settings);
+    }
+
     /// Where the hands and feet are now.
     pub fn hands(&self) -> &Hands {
         &self.hands
@@ -73,6 +78,40 @@ mod tests {
 
     fn bits(c: &Controls) -> [u64; 5] {
         [c.steer, c.throttle, c.brake, c.clutch, c.handbrake].map(f64::to_bits)
+    }
+
+    /// Figures changed in the middle of a key press: the hands stay where they are and go on
+    /// from there at the new rates, and a reset keeps the new figures.
+    #[test]
+    fn new_figures_mid_press_carry_on() {
+        let settings = Settings::fixture();
+        let mut hands = Scripted::new(TEST_BASE_LOCK_DEG, settings);
+        let raw = RawInput {
+            steer: 1.0,
+            throttle: 1.0,
+            ..Default::default()
+        };
+        // (Without the traction aid, whose ceiling moves the throttle too.)
+        let aids = Aids {
+            traction: false,
+            flick: true,
+        };
+        hands.set(&raw, aids);
+        let before = (0..50).map(|_| hands.step(&CAR, 0.001)).last().unwrap();
+        let mut slow = settings;
+        slow.keys.steer.turn_in_speed /= 2.0;
+        slow.keys.throttle.press_speed = 1.0;
+        let mut same = hands;
+        hands.set_settings(slow);
+        assert_eq!(hands.hands().steer().to_bits(), before.steer.to_bits());
+        assert_eq!(hands.hands().throttle().to_bits(), before.throttle.to_bits());
+        let (a, b) = (same.step(&CAR, 0.001), hands.step(&CAR, 0.001));
+        assert!((b.throttle - before.throttle - 0.001).abs() < 1e-12);
+        let (fast, half) = (a.steer - before.steer, b.steer - before.steer);
+        assert!(half > 0.0 && (2.0 * half - fast).abs() < 1e-12, "{fast} {half}");
+        hands.reset();
+        assert_eq!(hands.hands().settings(), &slow);
+        assert_eq!(hands.hands().throttle(), 0.0);
     }
 
     /// A reset in the middle of a key press, and in the middle of a flick of the stick: the

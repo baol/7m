@@ -113,7 +113,7 @@ impl Hands {
     /// car (not the driven car's, `CarSide::full_lock_deg`): a car or setup with more lock
     /// gets the same road-wheel angles at speed and its extra lock only where it is used
     /// (parking, opposite lock). `settings`: the figures of every kind of device and of the
-    /// aids, kept for good.
+    /// aids, kept until others are given (`set_settings`).
     pub fn new(base_lock_deg: f64, settings: Settings) -> Self {
         Hands {
             base_lock_deg,
@@ -179,6 +179,11 @@ impl Hands {
     /// Hands and feet off everything.
     pub fn reset(&mut self) {
         *self = Hands::new(self.base_lock_deg, self.settings);
+    }
+
+    /// Other figures from the next step on, the hands and feet where they are.
+    pub fn set_settings(&mut self, settings: Settings) {
+        self.settings = settings;
     }
 
     /// The figures these hands were given.

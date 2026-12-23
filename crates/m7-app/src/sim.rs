@@ -177,6 +177,15 @@ impl Sim {
         sim
     }
 
+    /// Other figures for the devices and the aids, for every car from the next tick on; no
+    /// hand moves by it.
+    #[allow(dead_code)] // (For the control channel and the drawer.)
+    pub fn set_settings(&mut self, settings: Settings) {
+        for c in &mut self.cars {
+            c.controller.set_settings(settings);
+        }
+    }
+
     /// Switch worlds. Every car goes to the new scene's start; cones exist on the lot only.
     /// On error (road scene not baked) nothing changes.
     pub fn set_scene(&mut self, id: SceneId) -> Result<(), String> {
@@ -1090,6 +1099,14 @@ mod tests {
         sim.reset_to_start(0);
         assert_eq!(hands(&sim, 0), (0.0, 0.0));
         assert_eq!(hands(&sim, 1), slow);
+        // Other figures: every car's from now on, with no hand moved.
+        let mut mine = Settings::fixture();
+        mine.keys.brake.full_press = 0.4;
+        sim.set_settings(mine);
+        for c in &sim.cars {
+            assert_eq!(c.controller.hands().settings(), &mine);
+        }
+        assert_eq!((hands(&sim, 0), hands(&sim, 1)), ((0.0, 0.0), slow));
     }
 
     /// A knocked cone keeps to its own place: a yard cone is not thrown back to the lot's
