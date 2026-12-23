@@ -405,6 +405,14 @@ impl Course {
         }
     }
 
+    /// Which course this is: another one where the start box, a line, a check or a cone has
+    /// moved (a ghost is raced on the course it was driven on).
+    pub fn version(&self) -> String {
+        let mut h = crate::road_course::Fnv::default();
+        h.str(&format!("{:?}", (&self.start_box, &self.steps, &self.cones)));
+        h.hex()
+    }
+
     /// Whether `p` is in the start box (turned by `box_yaw` about its middle).
     pub fn in_start_box(&self, p: [f64; 2]) -> bool {
         let b = &self.start_box;

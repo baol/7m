@@ -83,6 +83,10 @@ pub const RECORDED_CAR: usize = 0;
 /// enough for a slow machine's chunks; a brick that cannot be fetched must not stop the
 /// replay for good.
 const GROUND_WAIT: f64 = 10.0;
+/// How far the live car may be moved while it waits for its ground before its new place
+/// has the whole wait [m]. Design choice, assumed: a waiting car stands still, so any move
+/// beyond a few centimetres of float is a Go, a jump or a reset.
+const WAIT_MOVED_M: f64 = 1.0;
 
 /// Why the recording starts where it does: what it cannot be replayed across.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -137,6 +141,8 @@ pub struct Rewind {
     /// Asked back to the live car: it is shown, and the game stays paused until the ground
     /// round it is there again (at once, unless the replay was shown far from it).
     leaving: bool,
+    /// Where the live car's wait is for: moved from there (Go, a jump), the wait starts again.
+    wait_at: Option<[f64; 3]>,
     /// The cursor was moved by the user (scrub / step) this frame.
     user_moved: bool,
     last_cursor: f64,
@@ -175,6 +181,7 @@ impl Default for Rewind {
             cut: None,
             ground_missing: false,
             waited: 0.0,
+            wait_at: None,
             give_up: GROUND_WAIT,
             leaving: false,
             user_moved: false,
@@ -249,6 +256,7 @@ impl Rewind {
         }
         self.leaving = true;
         self.waited = 0.0;
+        self.wait_at = None;
         self.view = None;
         self.head.playing = false;
         self.snap_camera = true;
@@ -310,7 +318,7 @@ impl Rewind {
 
     /// Enters replay at the pause point. The plots open with it on the PC (`touch` false);
     /// on the touch layer they stay closed (the replay bar is the transport there, and the
-    /// HUD keeps the whole screen), and so under the name prompt's own pause (no replay
+    /// HUD keeps the whole screen), and so under a card's own pause (`esc::CardPause`: no replay
     /// was asked for). The panel's state before is kept for the resume either way.
     pub(crate) fn enter(&mut self, touch: bool) {
         self.active = true;
@@ -481,8 +489,9 @@ pub(crate) fn record_and_replay(
     mut rw: ResMut<Rewind>,
     mut auto: ResMut<AutoRewind>,
     mode: Res<crate::touch_view::TouchMode>,
-    // ("Who's driving?" pauses with no replay asked for: the plots stay as they were.)
-    prompt: Option<Res<crate::name_prompt::NamePrompt>>,
+    // (A card's own pause, "Who's driving?", the records pane, the quit card: no replay
+    // asked for, the plots stay as they were.)
+    cards: crate::esc::CardPause,
     streamer: Option<Res<crate::stream::Streamer>>,
     bricks: Option<Res<crate::world_view::WorldView>>,
     menu: Option<Res<crate::touch_menu::TouchMenu>>,
@@ -493,6 +502,8 @@ pub(crate) fn record_and_replay(
     }
     let rw = &mut *rw;
     rw.snap_camera = false;
+    // (set again below while the live car waits for its ground)
+    flags.waiting = false;
     auto.frame += 1;
     if let Some((at, back)) = auto.at {
         if auto.frame == at {
@@ -504,9 +515,10 @@ pub(crate) fn record_and_replay(
     let dt = time.delta_secs_f64();
     rw.follow_changes(&sim.0);
     if flags.paused && !rw.active {
-        rw.enter(mode.enabled || prompt.is_some_and(|p| p.pause_is_ours()));
-    } else if rw.leaving && (!flags.paused || menu.is_some_and(|m| m.open)) {
-        // P again, or the menu, while the live car waits: the replay is back, paused.
+        rw.enter(mode.enabled || cards.ours());
+    } else if rw.leaving && rw.waiting() && (!flags.paused || menu.is_some_and(|m| m.open)) {
+        // P again, or the menu, while the live car waits: the replay is back, paused. (Only
+        // while the wait holds the pause: a card held on after it lets go to the drive.)
         rw.leaving = false;
         rw.waited = 0.0;
         rw.user_moved = true;
@@ -516,15 +528,29 @@ pub(crate) fn record_and_replay(
     }
     if rw.leaving {
         let (p, _) = rw.place(&sim.0);
+        // (the live car moved while it waits, Go or a jump: its new place has the whole wait)
+        if rw
+            .wait_at
+            .is_none_or(|q| (q[0] - p[0]).hypot(q[2] - p[2]) > WAIT_MOVED_M)
+        {
+            rw.waited = 0.0;
+            rw.wait_at = Some(p);
+        }
         rw.ground_missing = !there(&sim.0, p);
-        // (the wait is a pause: the run's clock, the recorder and the sound hold with it)
-        flags.paused = rw.waiting();
+        // (the wait is a pause: the run's clock, the recorder and the sound hold with it;
+        // a card open in it holds the pause on when the wait ends, `UiFlags::card_takes`,
+        // the live car shown: the card closed, it drives at once, with no wait again)
+        flags.waiting = rw.waiting();
+        flags.paused = flags.waiting || cards.open();
         if flags.paused {
-            rw.waited += dt;
+            if flags.waiting {
+                rw.waited += dt;
+            }
             read_round(&mut sim.0, p);
             return;
         }
         rw.leaving = false;
+        rw.wait_at = None;
         rw.active = false;
         rw.panel_open = rw.panel_before;
         rw.snap_camera = true;
@@ -1018,11 +1044,8 @@ pub(crate) fn telemetry_ui(
     wheel: Res<crate::wheel::WheelState>,
     mut huds: Query<(&crate::views::ViewId, &mut Camera), With<crate::camera::HudCamera>>,
     mode: Res<crate::touch_view::TouchMode>,
-    // (The touch layer's own pauses: no replayed-input panel under them.)
-    touch_help: Option<Res<crate::touch_menu::TouchHelp>>,
-    touch_menu: Option<Res<crate::touch_menu::TouchMenu>>,
-    // ("Who's driving?" pauses too: no replayed-input panel under it.)
-    prompt: Option<Res<crate::name_prompt::NamePrompt>>,
+    // (A card's own pause: no replayed-input panel under it, `esc::CardPause`.)
+    cards: crate::esc::CardPause,
     ffb: Option<Res<crate::ffb::FfbRes>>,
 ) -> Result {
     // Force feedback on for an open wheel: its clipping share, for the header.
@@ -1102,8 +1125,7 @@ pub(crate) fn telemetry_ui(
     if resume {
         flags.paused = false;
     }
-    let pause_only = crate::touch_menu::ui_pause_only(touch_help.as_deref(), touch_menu.as_deref())
-        || prompt.is_some_and(|p| p.pause_is_ours());
+    let pause_only = cards.ours();
     if let Some(v) = rw
         .shown()
         .filter(|_| crate::hud::replay_tag_shows(true, pause_only))
@@ -1713,6 +1735,7 @@ pub(crate) mod drive {
             paused: false,
             autodrive: false,
             frozen: false,
+            waiting: false,
         });
         w
     }
@@ -1975,6 +1998,54 @@ mod tests {
         }
     }
 
+    /// One recording with both: it goes back no further than the change of car, and from
+    /// there plays on through the reset after it.
+    #[test]
+    fn a_replay_stops_at_the_change_of_car_and_crosses_the_reset_after_it() {
+        use crate::cars::CarKind;
+        let raw = crate::controls::shaping::RawInput {
+            throttle: 0.7,
+            ..Default::default()
+        };
+        let mut w = drive::world(Sim::new());
+        let old = drive::go(&mut w, &raw, 90);
+        w.resource_mut::<SimRes>()
+            .0
+            .change_car_in_place(0, CarKind::CityCar);
+        let mut was = drive::go(&mut w, &raw, 90);
+        let before = was.len();
+        w.resource_mut::<SimRes>().0.reset_in_place(0);
+        was.extend(drive::go(&mut w, &raw, 90));
+        assert_ne!(was[before].resets, was[before - 1].resets);
+        w.resource_mut::<UiFlags>().paused = true;
+        drive::frame(&mut w, &raw);
+        // Asked for the old car's drive, then for the very start: the change, both times.
+        for t in [old[0].t, f64::NEG_INFINITY] {
+            w.resource_mut::<Rewind>().apply(Act::Seek(t));
+            drive::frame(&mut w, &raw);
+            let rw = w.resource::<Rewind>();
+            assert!(rw.at_start(), "asked for {t}");
+            assert_eq!(rw.starts_after(), Some(Cut::Car));
+            // (the moment shown is the play head's)
+            assert!(rw.shown().is_some() && rw.head.t > old.last().unwrap().t);
+        }
+        drive::same(w.resource::<Rewind>().shown().unwrap(), &was[0]).unwrap();
+        // Played from there: both sides of the reset are shown, up to the last of the drive.
+        w.resource_mut::<Rewind>().apply(Act::Toggle);
+        let (mut near, mut far) = (0, 0);
+        for _ in 0..was.len() + 60 {
+            drive::frame(&mut w, &raw);
+            let rw = w.resource::<Rewind>();
+            assert!(rw.shown().is_some());
+            let t = rw.head.t;
+            near += (t < was[before].t) as u32;
+            far += (t >= was[before].t) as u32;
+        }
+        assert!(near > 60 && far > 60, "{near} frames before, {far} after");
+        let end = was.last().unwrap();
+        drive::same(w.resource::<Rewind>().shown().unwrap(), end).unwrap();
+    }
+
     /// While the live car waits for its ground after a replay: P or the menu brings the
     /// replay back, paused where it was; the ground there, the drive goes on. And a place
     /// scrubbed to has the whole wait, whatever was waited for elsewhere.
@@ -2046,6 +2117,115 @@ mod tests {
             drive::frame(&mut w, &raw);
         }
         assert!(!w.resource::<Rewind>().active && !w.resource::<UiFlags>().paused);
+    }
+
+    /// A card opened while the live car waits for its ground after a replay holds the
+    /// pause: the car does not run on under it when the ground comes, only once it closes;
+    /// and a card closed in the wait (Go in the records pane closes it so) leaves the wait
+    /// as it was, not taken for P and the replay back.
+    #[test]
+    fn a_card_opened_in_the_wait_for_the_ground_holds_the_pause() {
+        use crate::records_pane::RecordsPane;
+        let raw = crate::controls::shaping::RawInput::default();
+        let mut sim = Sim::new();
+        if let Err(e) = sim.set_scene(crate::scene::SceneId::TusaCefalu) {
+            eprintln!(
+                "*** SKIPPED a_card_opened_in_the_wait_for_the_ground_holds_the_pause: {e} ***"
+            );
+            return;
+        }
+        let mut w = drive::world(sim);
+        w.init_resource::<RecordsPane>();
+        let was = drive::go(&mut w, &raw, 60);
+        let road = w.resource::<SimRes>().0.road.clone().unwrap();
+        w.insert_resource(crate::stream::Streamer::blind(road));
+        let open = |w: &mut World| {
+            w.resource_scope(|w, mut pane: Mut<RecordsPane>| {
+                pane.open(&mut w.resource_mut::<UiFlags>())
+            })
+        };
+        let close = |w: &mut World| {
+            w.resource_scope(|w, mut pane: Mut<RecordsPane>| {
+                pane.close(&mut w.resource_mut::<UiFlags>())
+            })
+        };
+        // A replay far back, resumed: the live car waits.
+        let wait = |w: &mut World| {
+            w.resource_mut::<UiFlags>().paused = true;
+            drive::frame(w, &raw);
+            w.resource_mut::<Rewind>().apply(Act::Seek(was[20].t));
+            drive::frame(w, &raw);
+            w.resource_mut::<UiFlags>().paused = false;
+            for _ in 0..3 {
+                drive::frame(w, &raw);
+            }
+            assert!(w.resource::<Rewind>().leaving() && w.resource::<UiFlags>().waiting);
+        };
+        // The pane opened in the wait, the wait given up: still paused, until it closes.
+        wait(&mut w);
+        open(&mut w);
+        assert!(
+            w.resource::<RecordsPane>().pause_is_ours(),
+            "the card's pause"
+        );
+        w.resource_mut::<Rewind>().give_up = 0.1;
+        for _ in 0..20 {
+            drive::frame(&mut w, &raw);
+            assert!(w.resource::<UiFlags>().paused, "held by the card");
+        }
+        // (the live car still shown, its wait over: no replay entered under the card)
+        let rw = w.resource::<Rewind>();
+        assert!(rw.leaving() && !rw.waiting() && rw.shown().is_none());
+        // Closed: the car drives on the next frame, with no new wait (a wait begun again
+        // would hold it `give_up`, 6 frames here).
+        close(&mut w);
+        drive::frame(&mut w, &raw);
+        let rw = w.resource::<Rewind>();
+        assert!(
+            !rw.active && !w.resource::<UiFlags>().paused,
+            "live, driving at once"
+        );
+        // Moved in the wait (Go, a jump): the new place has the whole wait.
+        w.resource_mut::<Rewind>().give_up = 10.0;
+        wait(&mut w);
+        for _ in 0..30 {
+            drive::frame(&mut w, &raw);
+        }
+        assert!(w.resource::<Rewind>().waited > 0.3);
+        let (p, _) = w.resource::<Rewind>().place(&w.resource::<SimRes>().0);
+        w.resource_mut::<SimRes>()
+            .0
+            .teleport(0, [p[0] + 50.0, p[2]], 0.0);
+        drive::frame(&mut w, &raw);
+        let rw = w.resource::<Rewind>();
+        assert!(rw.leaving() && rw.waited < 0.1, "waited {}", rw.waited);
+        w.resource_mut::<Rewind>().give_up = 0.1;
+        for _ in 0..20 {
+            drive::frame(&mut w, &raw);
+        }
+        assert!(!w.resource::<UiFlags>().paused);
+        // Closed in the wait: the wait goes on, then the drive (no replay back).
+        w.resource_mut::<Rewind>().give_up = 10.0;
+        wait(&mut w);
+        open(&mut w);
+        drive::frame(&mut w, &raw);
+        close(&mut w);
+        drive::frame(&mut w, &raw);
+        let rw = w.resource::<Rewind>();
+        assert!(
+            rw.leaving() && rw.shown().is_none(),
+            "still the live car's wait"
+        );
+        assert!(w.resource::<UiFlags>().paused);
+        w.resource_mut::<Rewind>().give_up = 0.1;
+        for _ in 0..20 {
+            drive::frame(&mut w, &raw);
+        }
+        let rw = w.resource::<Rewind>();
+        assert!(
+            !rw.active && !w.resource::<UiFlags>().paused,
+            "live, driving"
+        );
     }
 
     /// The place everything drawn is kept round is the shown car's: the replayed one's

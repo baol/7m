@@ -1,5 +1,6 @@
 //! The help overlay (H / F1 / gamepad Start): a centred card over a dimmed view, with the
-//! controls in sections, keys drawn as keycaps. Drawn with egui, in the setup drawer's
+//! controls in sections, keys drawn as keycaps. A click on the card closes it too
+//! (`show`). Drawn with egui, in the setup drawer's
 //! look (`drawer::setup_style` sets the fonts and colours on the shared context). Rows for
 //! remappable actions show the keys bound now (`keymap`, the drawer's Keyboard tab).
 //! On the touch layer (iOS, `--touch`) `touch_menu::touch_help_ui` draws instead: labels
@@ -15,10 +16,15 @@ pub struct HelpPlugin;
 
 impl Plugin for HelpPlugin {
     fn build(&self, app: &mut App) {
-        // After the drawer, which styles the context on its first frame.
+        // After the drawer, which styles the context on its first frame; before the two
+        // cards shown over the help, which move themselves to the top each frame: egui
+        // brings a pressed area to the front, and theirs is the last word.
         app.add_systems(
             EguiPrimaryContextPass,
-            help_ui.after(crate::drawer::drawer_ui),
+            help_ui
+                .after(crate::drawer::drawer_ui)
+                .before(crate::try_card::card_ui)
+                .before(crate::qr::card_ui),
         );
     }
 }
@@ -98,6 +104,8 @@ pub enum On {
     Web,
     /// Where the game can end itself: not in a browser tab, not on iOS.
     Quit,
+    /// Where it cannot.
+    NoQuit,
     /// Where the minimap is drawn: not on iOS, whose touch layer leaves it out.
     Map,
 }
@@ -155,13 +163,12 @@ pub const DRIVE: Section = Section {
         row(&[Pair(Action::SteerLeft, Action::SteerRight)], "steer"),
         row(&[Act(Action::Handbrake)], "handbrake"),
         row(&[Act(Action::ShiftUp)], "shift up"),
-        row(&[Act(Action::ShiftDown)], "shift down  (1, N, R)"),
+        row(&[Act(Action::ShiftDown)], "shift down"),
         row(&[Act(Action::Neutral)], "neutral"),
-        row(&[Act(Action::Engine)], "engine  2.0 l / 1.6 l"),
-        row(&[Act(Action::Engine)], "engine  cup / free intake (cup hatchback)"),
+        row(&[Act(Action::Engine)], "switch engine"),
         row(
             &[Act(Action::CarControl)],
-            "car's own control: roof (city car), 4x4 lever (hatchback 4x4)",
+            "car's own control",
         ),
         row(&[Act(Action::Aids)], "input aids on / off"),
     ],
@@ -172,26 +179,26 @@ pub const CAR: Section = Section {
     note: None,
     rows: &[
         // (Commas, not " / ": with six names the line is as wide as the card allows.)
-        row(&[Act(Action::Car)], "next car: roadster, hatchback 4x4, city car, cup hatchback, saloon, bus"),
+        row(&[Act(Action::Car)], "next car"),
         row(
             &[Act(Action::StartRun)],
-            "start a timed run (stopped in the start box)",
+            "start a timed run",
         ),
         row(
             &[Act(Action::Reset)],
-            "reset: where it is; loop and yard: a safe spot nearby",
+            "reset",
         ),
         row(
             &[Act(Action::Restart)],
-            "back to the start, reset the cones",
+            "back to the start",
         ),
         row(
             &[Act(Action::RestartRun)],
-            "restart the timed run (back to the start, name kept)",
+            "restart the timed run",
         ),
         row(
             &[Act(Action::NextScene)],
-            "next scene: parking lot / real road",
+            "next scene",
         ),
     ],
 };
@@ -206,7 +213,7 @@ pub const VIEW: Section = Section {
         ),
         row(&[Word("mouse")], "orbit: drag turns, wheel zooms"),
         desktop(&[Word("clock")], "drag: time; corners H D M: wheel / drag; NOW"),
-        desktop(&[Word("dash")], "click the lamps and switches by the dials"),
+        desktop(&[Word("dash")], "click the lamps and switches"),
         row(&[Act(Action::Flex)], "frame flex  x1 / x20 / x100"),
         row(&[Act(Action::Body)], "body  solid / translucent / frame"),
         row(&[Act(Action::Mute)], "engine sound on / off"),
@@ -232,8 +239,13 @@ pub const PANELS: Section = Section {
         row(&[Cap("H"), Or, Cap("F1")], "this help"),
         Row {
             keys: &[Cap("Esc")],
-            what: "quit",
+            what: "close what is open; then quit",
             on: On::Quit,
+        },
+        Row {
+            keys: &[Cap("Esc")],
+            what: "close what is open",
+            on: On::NoQuit,
         },
     ],
 };
@@ -282,7 +294,7 @@ pub const GAMEPAD: Section = Section {
         row(&[Cap("Back")], "reset the car"),
         row(&[Word("d-pad down")], "start a timed run"),
         row(&[Word("d-pad up")], "restart the timed run"),
-        row(&[Word("d-pad left")], "car's own control (roof, 4x4 lever)"),
+        row(&[Word("d-pad left")], "car's own control"),
         map(&[Word("d-pad right")], "minimap  near / wide / off"),
         row(&[Word("right stick")], "up / down: shift; click: neutral"),
         row(&[Cap("Start")], "this help"),
@@ -305,7 +317,7 @@ pub const IOS_PAD: Section = Section {
         row(&[Cap("Back")], "reset the car"),
         row(&[Word("d-pad down")], "start a timed run"),
         row(&[Word("d-pad up")], "restart the timed run"),
-        row(&[Word("d-pad left")], "car's own control (roof, 4x4 lever)"),
+        row(&[Word("d-pad left")], "car's own control"),
         map(&[Word("d-pad right")], "minimap  near / wide / off"),
         row(&[Word("right stick")], "up / down: shift; click: neutral"),
         row(
@@ -345,11 +357,12 @@ pub fn shown(r: &Row) -> bool {
         On::Desktop => !cfg!(target_arch = "wasm32"),
         On::Web => cfg!(target_arch = "wasm32"),
         On::Quit => can_quit(),
+        On::NoQuit => !can_quit(),
         On::Map => !cfg!(target_os = "ios"),
     }
 }
 
-/// Esc ends the game (see `On::Quit`).
+/// Esc, with nothing open, can end the game (see `On::Quit`, `esc`).
 pub const fn can_quit() -> bool {
     !cfg!(any(target_arch = "wasm32", target_os = "ios"))
 }
@@ -371,7 +384,7 @@ const ROW_H: f32 = 22.0;
 
 fn help_ui(
     mut contexts: EguiContexts,
-    flags: Res<UiFlags>,
+    mut flags: ResMut<UiFlags>,
     wheel: Res<crate::wheel::WheelState>,
     mode: Res<crate::touch_view::TouchMode>,
 ) -> Result {
@@ -380,6 +393,18 @@ fn help_ui(
         return Ok(());
     }
     let ctx = contexts.ctx_mut()?.clone();
+    if show(&ctx, &wheel.keys).1 {
+        flags.help = false;
+    }
+    Ok(())
+}
+
+/// One pass of the help: the dimmed view and the card; where the card is and whether it
+/// was clicked. A click anywhere on the card closes it, as it hides the tuning page's
+/// card and the "Try this" card, by the same means (`qr::click_area`): the click is the
+/// card's and does not reach the game. A click beside the card, on the dimmed view, is
+/// the game's as before (the camera's drag).
+pub fn show(ctx: &egui::Context, map: &KeyMap) -> (egui::Rect, bool) {
     let screen = ctx.content_rect();
     // Dim the view behind the card (drawn only: the scene keeps running underneath).
     ctx.layer_painter(egui::LayerId::new(
@@ -388,11 +413,12 @@ fn help_ui(
     ))
     .rect_filled(screen, 0.0, egui::Color32::from_black_alpha(120));
 
-    egui::Area::new(egui::Id::new("help_card"))
-        .order(egui::Order::Foreground)
-        .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
-        .interactable(false)
-        .show(&ctx, |ui| {
+    let (_, rect, clicked) = crate::qr::click_area(
+        ctx,
+        "help_card",
+        egui::Align2::CENTER_CENTER,
+        [0.0, 0.0],
+        |ui| {
             egui::Frame::new()
                 .fill(PANEL)
                 .stroke(egui::Stroke::new(1.0, EDGE))
@@ -404,9 +430,14 @@ fn help_ui(
                     spread: 0,
                     color: egui::Color32::from_black_alpha(140),
                 })
-                .show(ui, |ui| card(ui, screen, &wheel.keys));
-        });
-    Ok(())
+                .show(ui, |ui| {
+                    // (Its texts take no selection: a click on one is the card's.)
+                    ui.style_mut().interaction.selectable_labels = false;
+                    card(ui, screen, map)
+                });
+        },
+    );
+    (rect, clicked)
 }
 
 fn card(ui: &mut egui::Ui, screen: egui::Rect, map: &KeyMap) {
@@ -428,7 +459,10 @@ fn card(ui: &mut egui::Ui, screen: egui::Rect, map: &KeyMap) {
             ui.label(egui::RichText::new("to close").size(12.0).color(DIM));
             keys(
                 ui,
-                &expand(&[Cap("Start"), Or, Cap("F1"), Or, Cap("H")], map),
+                &expand(
+                    &[Word("click"), Or, Cap("Start"), Or, Cap("F1"), Or, Cap("H")],
+                    map,
+                ),
             );
         });
     });
@@ -595,6 +629,84 @@ mod tests {
             .flat_map(|s| s.rows.iter())
     }
 
+    /// One click at `at` on the help of a 1600x900 screen (none: laid out only): where the
+    /// card is, whether the click closed it, and whether the game was kept from the
+    /// pointer while it was pressed and released (an egui area under it, which
+    /// `drawer_ui` reads into `UiCapture::pointer` each frame).
+    fn click_help(at: Option<egui::Pos2>) -> (egui::Rect, bool, bool) {
+        let ctx = egui::Context::default();
+        let map = KeyMap::default();
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1600.0, 900.0));
+        let pass = |events: Vec<egui::Event>| {
+            ctx.begin_pass(egui::RawInput {
+                screen_rect: Some(screen),
+                events,
+                ..Default::default()
+            });
+            // What `is_pointer_over_egui` goes by: an area above the background under the
+            // pointer. (Not the call itself: in a bare context like this one, with no
+            // root panel, it takes the empty background for egui's too.)
+            let taken = ctx
+                .input(|i| i.pointer.interact_pos())
+                .and_then(|p| ctx.layer_id_at(p))
+                .is_some_and(|l| l.order != egui::Order::Background);
+            let (rect, clicked) = show(&ctx, &map);
+            let _ = ctx.end_pass();
+            (rect, clicked, taken)
+        };
+        // (Two passes: egui sizes a new area in its first, unseen and not clickable.)
+        pass(vec![]);
+        let laid = pass(vec![]);
+        let Some(at) = at else { return laid };
+        let button = |pressed| egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        };
+        pass(vec![egui::Event::PointerMoved(at)]);
+        let down = pass(vec![button(true)]);
+        let up = pass(vec![button(false)]);
+        assert!(!down.1, "closed by the press, not the click");
+        (up.0, up.1, down.2 && up.2)
+    }
+
+    /// A click anywhere on the help card closes it (titles, keycaps, texts, credits, the
+    /// space between), and the game does not get it: the pointer is egui's for the press
+    /// and the release.
+    #[test]
+    fn click_on_the_card_closes_it_and_is_not_the_games() {
+        let (rect, clicked, _) = click_help(None);
+        assert!(!clicked);
+        assert!(rect.width() > 900.0 && rect.height() > 300.0, "{rect:?}");
+        let r = rect.shrink(3.0);
+        let mut tried = 0;
+        let mut y = r.top();
+        while y < r.bottom() {
+            let mut x = r.left();
+            while x < r.right() {
+                let p = egui::pos2(x, y);
+                let (_, closed, taken) = click_help(Some(p));
+                assert!(closed, "a click at {p:?} kept the help");
+                assert!(taken, "the click at {p:?} was left to the game");
+                tried += 1;
+                x += 41.0;
+            }
+            y += 29.0;
+        }
+        assert!(tried > 300, "{tried}");
+    }
+
+    /// Beside the card, on the dimmed view, a click is the game's and the help stays.
+    #[test]
+    fn click_beside_the_card_is_the_games() {
+        let (rect, ..) = click_help(None);
+        let p = egui::pos2(rect.left() * 0.5, rect.center().y);
+        assert!(rect.left() > 40.0, "{rect:?}");
+        let (_, closed, taken) = click_help(Some(p));
+        assert!(!closed && !taken, "{rect:?} {p:?} closed {closed} taken {taken}");
+    }
+
     #[test]
     fn sections_are_complete() {
         for col in COLUMNS {
@@ -633,7 +745,7 @@ mod tests {
             let what = |w: &'static str| s.rows.iter().find(|r| r.keys == [Word(w)]).unwrap().what;
             assert_eq!(what("d-pad down"), "start a timed run");
             assert_eq!(what("d-pad up"), "restart the timed run");
-            assert_eq!(what("d-pad left"), "car's own control (roof, 4x4 lever)");
+            assert_eq!(what("d-pad left"), "car's own control");
         }
     }
 
@@ -669,7 +781,10 @@ mod tests {
     fn desktop_rows() {
         // The desktop build lists quitting and the screenshot key, not the web line.
         let shown: Vec<&Row> = rows().filter(|r| shown(r)).collect();
-        assert!(shown.iter().any(|r| r.what == "quit"));
+        assert!(shown
+            .iter()
+            .any(|r| r.on == On::Quit && r.keys == [Cap("Esc")]));
+        assert!(!shown.iter().any(|r| r.on == On::NoQuit));
         assert_eq!(
             shown
                 .iter()
@@ -692,7 +807,7 @@ mod tests {
             [cap(LEFT), cap(RIGHT), Item::Or, cap("A"), cap("D")]
         );
         assert_eq!(expand(find("shift up"), &m), [cap("K"), Item::Or, cap("E")]);
-        assert_eq!(expand(find("engine  2.0 l / 1.6 l"), &m), [cap("L")]);
+        assert_eq!(expand(find("switch engine"), &m), [cap("L")]);
         assert_eq!(expand(find("engine sound on / off"), &m), [cap("V")]);
         assert_eq!(
             expand(find("screenshot, then pin notes on it"), &m),
@@ -730,19 +845,19 @@ mod tests {
         let m = KeyMap::default();
         assert_eq!(
             expand(
-                find("car's own control: roof (city car), 4x4 lever (hatchback 4x4)"),
+                find("car's own control"),
                 &m
             ),
             [cap("X"), Item::Or, cap("J")]
         );
         assert_eq!(
-            expand(find("start a timed run (stopped in the start box)"), &m),
+            expand(find("start a timed run"), &m),
             [cap("Y")]
         );
         let c = crate::keymap::cmd_name();
         assert_eq!(
             expand(
-                find("restart the timed run (back to the start, name kept)"),
+                find("restart the timed run"),
                 &m
             ),
             [cap(&format!("{c}+Y"))]

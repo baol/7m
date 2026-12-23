@@ -12,6 +12,7 @@ pub mod engine;
 pub mod fem;
 pub mod frame;
 pub mod integrate;
+pub mod occupants;
 pub mod params;
 pub mod soil;
 pub mod suspension;
@@ -21,6 +22,7 @@ pub mod tyre;
 
 pub use car::{Car, CarInfo, Controls, Fault, Telemetry, WheelTelemetry, STATE_LEN};
 pub use frame::{Tube, TubeKind};
+pub use occupants::{Occupants, Seat};
 pub use params::CarParams;
 pub use terrain::{BumpProfile, Composite, Edge, Feature, Flat, Ground, Moisture, Soil, SoilKind, Terrain};
 pub use nalgebra;

@@ -9,11 +9,14 @@
 //! and takes the positions of its controls.
 
 pub mod actions;
+pub mod device_file;
+pub mod figures;
 pub mod function;
 #[cfg(test)]
 mod rules;
 pub mod scripted;
 pub mod seat;
+pub mod settings;
 pub mod shaping;
 
 pub use actions::{CarFeel, DeviceKind, Source};

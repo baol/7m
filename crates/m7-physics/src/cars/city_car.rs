@@ -60,6 +60,14 @@
 //! | suspension geometry | from the dimensions above and the layout | estimate |
 //! | semi-trailing arm sweep | 25 deg to the transverse axis, axis level | assumed (no drawing found; inside the 15-30 deg of production semi-trailing arms) |
 //!
+//! # Occupants
+//!
+//! The driver sits on the left by default; the seat on the right takes a passenger
+//! (`params_for`). Written by hand for the default occupants, and kept for any others: the
+//! design wheel-centre heights and the static corner loads they come from (in
+//! `params_with_for`), and the leaf's static stress its section was chosen by (`LEAF_*`).
+//! (The tyres' reference load is their load rating.)
+//!
 //! Every coordinate below is in the chassis frame (X forward, Y up, Z right; origin on
 //! the ground, mid-wheelbase, centreline); right-hand points are mirrored.
 
@@ -68,6 +76,7 @@ use crate::driveline::{BrakeParams, CrashBox, DiffKind, DiffMount, DriveLayout, 
 use crate::engine::EngineParams;
 use crate::fem::Material;
 use crate::frame::{FrameDef, FrameParams, TubeKind};
+use crate::occupants::{node_on, seat_passenger, Occupants, Seat};
 use crate::params::{Aero, Body, BodyContact, CarParams, CoilOver, Rim, Steering};
 use crate::tyre::TyreParams;
 use nalgebra::Vector3;
@@ -79,6 +88,14 @@ pub const TRACK_REAR: f64 = 1.135;
 /// Kerb mass [kg] (database, DIN) and the driver.
 pub const KERB_MASS: f64 = 520.0;
 pub const DRIVER_MASS: f64 = 75.0;
+/// Who sits in the car by default: the driver alone, on the left.
+pub const DEFAULT_OCCUPANTS: Occupants = Occupants::driver_only(Seat::Left);
+/// The car's front seats.
+pub const FRONT_SEATS: [Seat; 2] = [Seat::Left, Seat::Right];
+/// The driver's frame nodes and masses [kg] on the default seat (75 kg; the intended mass
+/// centre and what the shares give: at the driver in `frame_for`). An occupant of the
+/// other seat sits on the mirrored nodes.
+const DRIVER_AT: [(&str, f64); 5] = [("SB_l", 20.0), ("TM", 20.0), ("TF", 3.0), ("BM_l", 25.0), ("AM_l", 7.0)];
 
 /// Unloaded tyre radius, 125 R 12 (82 series): (12 × 25.4 + 2 × 0.82 × 125) / 2 mm.
 pub const TYRE_RADIUS: f64 = 0.2549;
@@ -230,13 +247,29 @@ pub fn params() -> CarParams {
     params_with_tyres(FITTED_TYRES)
 }
 
+/// The city car with the given occupants on its fitted tyres.
+pub fn params_for(occupants: Occupants) -> CarParams {
+    params_with_tyres_for(FITTED_TYRES, occupants)
+}
+
 /// The city car on the given tyre set at the factory pressures.
 pub fn params_with_tyres(tyres: TyreSet) -> CarParams {
     params_with(tyres, PRESSURE_FRONT, PRESSURE_REAR)
 }
 
+/// The city car on the given tyre set at the factory pressures, with the given occupants.
+pub fn params_with_tyres_for(tyres: TyreSet, occupants: Occupants) -> CarParams {
+    params_with_for(tyres, PRESSURE_FRONT, PRESSURE_REAR, occupants)
+}
+
 /// The city car on the given tyre set at the given pressures [bar].
 pub fn params_with(tyres: TyreSet, p_front: f64, p_rear: f64) -> CarParams {
+    params_with_for(tyres, p_front, p_rear, DEFAULT_OCCUPANTS)
+}
+
+/// The city car on the given tyre set at the given pressures [bar], with the given
+/// occupants.
+pub fn params_with_for(tyres: TyreSet, p_front: f64, p_rear: f64, occupants: Occupants) -> CarParams {
     let (tyre_front, tyre_rear) = tyres.tyres_at(p_front, p_rear);
     let v = Vector3::new;
     let xf = WHEELBASE / 2.0;
@@ -254,7 +287,7 @@ pub fn params_with(tyres: TyreSet, p_front: f64, p_rear: f64) -> CarParams {
         flex_cap_hz: 150.0,
         modal_damping: 0.03,
         gravity: 9.81,
-        body: body(),
+        body: body_for(occupants),
         frame_params: frame_params(),
         wheelbase: WHEELBASE,
         track_front: TRACK_FRONT,
@@ -699,8 +732,13 @@ pub fn frame_params() -> FrameParams {
 
 /// Unibody, twist reference nodes and body contact points.
 pub fn body() -> Body {
+    body_for(DEFAULT_OCCUPANTS)
+}
+
+/// The body with the given occupants.
+pub fn body_for(occupants: Occupants) -> Body {
     Body {
-        frame: frame(),
+        frame: frame_for(occupants),
         twist_nodes: ["LC".into(), "SP".into()],
         contact: BodyContact {
             // Underbody: front panel, the leaf's mounts (the lowest point, 130 mm), sills,
@@ -736,6 +774,11 @@ pub fn body() -> Body {
 
 /// The unibody as a coarse equivalent beam frame with its lumped masses.
 pub fn frame() -> FrameDef {
+    frame_for(DEFAULT_OCCUPANTS)
+}
+
+/// The unibody's frame with the given occupants.
+pub fn frame_for(occupants: Occupants) -> FrameDef {
     use TubeKind::{Main as M, Secondary as S};
     let mut f = FrameDef::default();
     f.torsion_nodes = Some(("LC".into(), ["SP".into(), "PI".into()]));
@@ -907,10 +950,13 @@ pub fn frame() -> FrameDef {
     f.mass_sym("BM", 4.0, "front seats");
     f.mass_sym("SR", 3.0, "rear bench");
     f.mass_sym("XR", 3.0, "rear bench");
-    // Driver (75 kg) on the left: mass centre about 0.50 m off the ground (a low seat on
-    // a low floor), 0.27 m left of the centreline, 0.20 m behind mid-wheelbase (estimate).
-    for (n, kg) in [("SB_l", 20.0), ("TM", 20.0), ("TF", 3.0), ("BM_l", 25.0), ("AM_l", 7.0)] {
-        f.mass_at(n, kg, "driver");
+    // Driver (75 kg) on the left. Mass centre from the shares: x -0.187, y 0.427, z -0.439 m
+    // (the test `driver_centre_from_the_shares`). Intended (estimate): 0.20 m behind
+    // mid-wheelbase, about 0.50 m off the ground (a low seat on a low floor), 0.27 m left of
+    // the centreline; the shares put it 0.17 m further outboard and 0.07 m lower.
+    let other_side = occupants.driver != DEFAULT_OCCUPANTS.driver;
+    for (n, kg) in DRIVER_AT {
+        f.mass_at(&node_on(n, other_side), kg, "driver");
     }
     // Rest of the body shell (outer skins, wings, flanges and reinforcements, sealer and
     // paint, the fabric roof) whose stiffness is in the equivalent sections but whose mass
@@ -927,5 +973,6 @@ pub fn frame() -> FrameDef {
     for (n, kg) in [("BB", 2.0), ("SB", 4.0), ("SR", 2.0), ("TM", 4.0), ("BT", 2.0), ("WA", 2.0), ("EL", 1.0)] {
         f.mass_sym(n, kg, "trim, carpets, wiring");
     }
+    seat_passenger(&mut f, occupants, DEFAULT_OCCUPANTS.driver, DRIVER_AT.iter().copied());
     f
 }

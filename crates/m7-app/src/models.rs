@@ -664,8 +664,9 @@ pub struct Parked {
     body: Painted,
     wheels: [Painted; 4],
     glass: Painted,
-    /// What stands on the body (`contract::ATTACHMENTS`): drawn with it, and no part of the
-    /// vehicle's size.
+    /// What stands on the body (`contract::ATTACHMENTS`): drawn with it. What gives way (a
+    /// mirror, an aerial) is no part of the vehicle's size; what a trim adds is measured
+    /// with the body.
     attached: Painted,
 }
 
@@ -703,8 +704,13 @@ fn has_mirrors(f: &ModelFile) -> bool {
 
 /// What stands on the body of a file's model.
 fn attached(f: &ModelFile) -> Painted {
+    joined(f, contract::attachment)
+}
+
+/// The nodes of a file that `which` takes by name, as one mesh.
+fn joined(f: &ModelFile, which: fn(&str) -> bool) -> Painted {
     let mut out = Painted::default();
-    for n in f.nodes.iter().filter(|n| contract::attachment(&n.name)) {
+    for n in f.nodes.iter().filter(|n| which(&n.name)) {
         out.join(Painted::new(&n.mesh, &f.materials, n.at));
     }
     out
@@ -732,8 +738,10 @@ impl Parked {
         if tris > budget {
             bad.push(format!("{tris} triangles, the kind's budget is {budget}"));
         }
-        let bare = made.bare(0, true);
-        bad.extend(vehicles::size_faults(kind, &bare, !has_mirrors(f)));
+        // (What a trim adds does not give way: it is measured with the body, as in `unlike`.)
+        let mut measured = made.bare(0, true);
+        joined(f, contract::trim).append_to(&mut measured.body, PALETTE[0].1);
+        bad.extend(vehicles::size_faults(kind, &measured, !has_mirrors(f)));
         if bad.is_empty() {
             Ok(made)
         } else {
@@ -998,9 +1006,10 @@ impl Parked {
     }
 
     /// Where the car is not the size of the kind's figures, or does not stand as they do: all
-    /// of the figures, the kind's beside them. What has a node of its own on the body (a
-    /// mirror, an aerial) is no part of its size; a mirror inside the body is looked for by its
-    /// size (`MIRROR`) only in a file without mirror nodes.
+    /// of the figures, the kind's beside them. What gives way on the body and has a node of its
+    /// own (a mirror, an aerial) is no part of its size, and what a trim adds is; a mirror
+    /// inside the body is looked for by its size (`MIRROR`) only in a file without mirror
+    /// nodes.
     fn unlike(&self, kind: VehicleKind, f: &ModelFile) -> Option<String> {
         let sp = vehicles::spec(kind);
         let bounds = |points: &mut dyn Iterator<Item = Vec3>| {
@@ -1008,10 +1017,19 @@ impl Parked {
                 (lo.min(p), hi.max(p))
             })
         };
+        // (What a trim adds does not give way: it is measured with the body.)
+        let trim = f.nodes.iter().filter(|n| contract::trim(&n.name));
+        let trim: Vec<Vec3> = (trim
+            .flat_map(|n| n.mesh.pos.iter().map(|p| n.at.transform_point((*p).into()))))
+        .collect();
         let every = self.wheels.iter().chain([&self.body, &self.glass]);
-        let (low, high) = bounds(&mut every.flat_map(|p| &p.pos).map(|p| Vec3::from(*p)));
+        let every = every.flat_map(|p| &p.pos).map(|p| Vec3::from(*p));
+        let (low, high) = bounds(&mut every.chain(trim.iter().copied()));
         let rest = self.wheels.iter().chain([&self.glass]);
-        let rest = rest.flat_map(|p| &p.pos).map(|p| Vec3::from(*p));
+        let rest = rest
+            .flat_map(|p| &p.pos)
+            .map(|p| Vec3::from(*p))
+            .chain(trim.iter().copied());
         let body = match has_mirrors(f) {
             true => self.body.pos.iter().map(|p| Vec3::from(*p)).collect(),
             false => without_mirrors(&self.body.pos, high.y - low.y),
@@ -2533,6 +2551,48 @@ pub(crate) mod tests {
                 kind.name(),
             );
         }
+    }
+
+    /// What a trim adds is drawn with the body and counted, and it is measured with it, in a
+    /// kind's own file and in a car's: a strip within the body's outline is the kind's size,
+    /// one that stands 20 cm out of each side is not (refused in the kind's own file, said in
+    /// a car's).
+    #[test]
+    fn trim_is_drawn_and_measured() {
+        let _lock = cars_lock();
+        let kind = VehicleKind::Saloon;
+        let strip = |s: &mut glb::Scene, half: f32| {
+            let mut n = node(s, "mirror_l").clone();
+            let mesh = s.meshes[n.mesh.unwrap()].clone();
+            n.name = "trim_strip".into();
+            n.mesh = Some(s.meshes.len());
+            s.meshes.push(mesh);
+            s.nodes.push(n);
+            // (The file's X is across the car.)
+            add_box(s, "trim_strip", [-half, 0.5, -0.5], [half, 0.55, 0.5]);
+        };
+        let mut s = parked_scene(kind, 0);
+        let plain = parked_file(kind, 0).triangles();
+        strip(&mut s, 0.3);
+        let f = read("t.glb", &glb::write(&s), &contract::parked(kind)).unwrap();
+        let p = Parked::new(kind, &f).unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(p.triangles(), plain + 12 + 12);
+        // Drawn with the body: its mesh has the strip's corners.
+        let corners = |p: &Parked| p.vehicle(6, true).body.pos.len();
+        assert_eq!(corners(&p), corners(&parked_file(kind, 0)) + 3 * (12 + 12));
+        let said = says(kind, &|s| strip(s, 0.3));
+        assert!(!said.contains("figures"), "{said}");
+        let half = vehicles::spec(kind).width / 2.0 + 0.2;
+        let mut s = parked_scene(kind, 0);
+        strip(&mut s, half);
+        let f = read("t.glb", &glb::write(&s), &contract::parked(kind)).unwrap();
+        let said = Parked::new(kind, &f).err().expect("taken").to_string();
+        assert!(said.contains("width"), "{said}");
+        let said = says(kind, &|s| strip(s, half));
+        assert!(
+            said.contains("not the size of the kind's figures"),
+            "{said}"
+        );
     }
 
     /// A full file in `parked/` is not asked for the cloth roof, and says that the car then

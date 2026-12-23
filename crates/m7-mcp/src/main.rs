@@ -109,21 +109,21 @@ fn tools() -> Value {
         },
         {
             "name": "list_tunables",
-            "description": "List the setup parameters you can change on the car being driven: name, current value, default, unit, allowed [min, max], and what it does (a car lists only what it has: the hatchback 4x4 has no limited-slip settings, caster shims or rear coil springs; the city car and the cup hatchback have tyre pressures, tyre.front.pressure and tyre.rear.pressure in bar, their tyre sets changed with set_tyres; the cup hatchback has rear.beam_bar_mm, the bar welded in its twist beam; the saloon has tyre pressures too, its springs as front.coil_spring_rate and rear.coil_spring_rate, the rates at the springs themselves, and no rear camber or toe: a rigid axle; the bus has tyre pressures too, its torsion springs as front.torsion_rate and rear.torsion_rate, the rates at the bars in Nm/rad, and no coil spring rates or perch offsets). Filter by substring, e.g. 'tyre.rear', 'lsd', 'front.', 'damping'.",
+            "description": "List the setup parameters you can change on the car being driven: name, current value, default, unit, allowed [min, max], and what it does (a car lists only what it has: the hatchback 4x4 has no limited-slip settings, caster shims or rear coil springs; the city car and the cup hatchback have tyre pressures, tyre.front.pressure and tyre.rear.pressure in bar, their tyre sets changed with set_tyres; the cup hatchback has rear.beam_bar_mm, the bar welded in its twist beam; the saloon has tyre pressures too, its springs as front.coil_spring_rate and rear.coil_spring_rate, the rates at the springs themselves, and no rear camber or toe: a rigid axle; the bus has tyre pressures too, its torsion springs as front.torsion_rate and rear.torsion_rate, the rates at the bars in Nm/rad, and no coil spring rates or perch offsets). After the car's come the driver's figures, the same for every car: how the keys (keyboard.*, as keyboard.steer.reach_halves_at), the gamepad (controller.*), the wheel's handbrake (wheel.*) and the driving aids (aids.*) move the controls; they are the driver's, not the setup's. Filter by substring, e.g. 'tyre.rear', 'lsd', 'front.', 'damping', 'keyboard.', 'controller.'.",
             "inputSchema": {"type": "object", "properties": {
                 "filter": {"type": "string", "description": "Substring of the tunable name."}
             }, "additionalProperties": false},
         },
         {
             "name": "set_tunables",
-            "description": format!("Change setup values, e.g. {{\"changes\": {{\"lsd.preload\": 60, \"front.arb_rate\": 12000}}}}. All changes are validated (names and [min, max] ranges from list_tunables; out-of-range values are rejected, not clamped) and applied together or not at all. Replies with old -> new per name; the driver sees a toast on screen. Change one or two things at a time so their effect can be felt. {GUIDE}"),
+            "description": format!("Change setup values, e.g. {{\"changes\": {{\"lsd.preload\": 60, \"front.arb_rate\": 12000}}}}. All changes are validated (names and [min, max] ranges from list_tunables; out-of-range values are rejected, not clamped) and applied together or not at all. Replies with old -> new per name; the driver sees a toast on screen. Change one or two things at a time so their effect can be felt. The driver's figures (keyboard.*, controller.*, wheel.*, aids.*) are set in the same way and at once, and two that have to stay in order are refused when they do not; the game saves them with the driver's own files, not in the setup. {GUIDE}"),
             "inputSchema": {"type": "object", "properties": {
                 "changes": {"type": "object", "additionalProperties": {"type": "number"}, "description": "Map of tunable name to new value (interface units)."}
             }, "required": ["changes"], "additionalProperties": false},
         },
         {
             "name": "reset_setup",
-            "description": "Return every tunable to the car's default setup. Keeps the current engine unless 'engine' is given (the roadster: \"2.0\" or \"1.6\"; the hatchback 4x4: \"0.97\" only; the city car: \"0.5\" only; the cup hatchback: \"1.6c\" or \"1.6f\"; the saloon: \"2.3v6\" only; the bus: \"1.5\" only).",
+            "description": "Return every tunable of the car to its default setup (the driver's figures, keyboard.*, controller.*, wheel.* and aids.*, stay as they are: set each to its default). Keeps the current engine unless 'engine' is given (the roadster: \"2.0\" or \"1.6\"; the hatchback 4x4: \"0.97\" only; the city car: \"0.5\" only; the cup hatchback: \"1.6c\" or \"1.6f\"; the saloon: \"2.3v6\" only; the bus: \"1.5\" only).",
             "inputSchema": {"type": "object", "properties": {
                 "engine": {"type": "string", "enum": ["2.0", "1.6", "0.97", "0.5", "1.6c", "1.6f", "2.3v6", "1.5"]}
             }, "additionalProperties": false},
@@ -144,7 +144,7 @@ fn tools() -> Value {
         },
         {
             "name": "save_setup",
-            "description": "Save the current setup (values that differ from default, plus the engine) as <name>.json in the simulator's setups folder for the car being driven (the hatchback 4x4's, the city car's, the cup hatchback's, the saloon's and the bus's in their own subfolders; the reply gives the full path). Name: lowercase letters, digits, '_' and '-'. Overwrites an existing setup of that name.",
+            "description": "Save the current setup (the car's values that differ from default, plus the engine; not the driver's figures) as <name>.json in the simulator's setups folder for the car being driven (the hatchback 4x4's, the city car's, the cup hatchback's, the saloon's and the bus's in their own subfolders; the reply gives the full path). Name: lowercase letters, digits, '_' and '-'. Overwrites an existing setup of that name.",
             "inputSchema": {"type": "object", "properties": {
                 "name": {"type": "string", "pattern": "^[a-z0-9_-]{1,64}$"}
             }, "required": ["name"], "additionalProperties": false},

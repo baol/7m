@@ -16,6 +16,9 @@ mod imp {
     pub fn write(path: &Path, text: &str) -> io::Result<()> {
         std::fs::write(path, text)
     }
+    pub fn remove(path: &Path) -> io::Result<()> {
+        std::fs::remove_file(path)
+    }
     pub fn create_dir_all(dir: &Path) -> io::Result<()> {
         std::fs::create_dir_all(dir)
     }
@@ -54,6 +57,11 @@ mod imp {
             .set_item(&key(path), text)
             .map_err(|_| io::Error::other("browser storage refused the write (full?)"))
     }
+    pub fn remove(path: &Path) -> io::Result<()> {
+        storage()?
+            .remove_item(&key(path))
+            .map_err(|_| io::Error::other("browser storage refused the removal"))
+    }
     pub fn create_dir_all(_dir: &Path) -> io::Result<()> {
         Ok(())
     }
@@ -80,6 +88,11 @@ pub fn read_to_string(path: &Path) -> io::Result<String> {
 /// Replace the file's contents.
 pub fn write(path: &Path, text: &str) -> io::Result<()> {
     imp::write(path, text)
+}
+
+/// Take the file away (in the browser: its entry out of the storage).
+pub fn remove(path: &Path) -> io::Result<()> {
+    imp::remove(path)
 }
 
 /// Make sure the folder exists (nothing to do in the browser).

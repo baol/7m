@@ -268,9 +268,9 @@ pub(crate) struct FlatLight {
 
 /// Flat lighting on `low` where the build also draws the real sky (`sky::supported`; the
 /// web and iPad builds keep their lit painted sky): every lit opaque standard material is
-/// drawn unlit, in its own colour (`set_flat`), and lit again when another preset is chosen. On the owner's HD 630 the lit path cost
-/// about 3.5 ms a frame and half the slow tail (design.md, "What each part costs on the
-/// HD 630").
+/// drawn unlit, in its own colour (`set_flat`), and lit again when another preset is chosen. On the low-end reference machine the lit path cost
+/// about 3.5 ms a frame and half the slow tail (design.md, "What each part costs on
+/// integrated graphics").
 fn flat_light(mut st: ResMut<FlatLight>, mut materials: ResMut<Assets<StandardMaterial>>) {
     let flat = crate::sky::supported() && !crate::sky::enabled();
     set_flat(flat, &mut st, &mut materials);
@@ -423,8 +423,8 @@ pub(crate) fn set_sky(real: bool, cams: &[(Entity, ViewId)], p: &mut SkyParts) {
                 bare.into_iter(),
             );
         }
-        // No tone mapping or debanding either: on the owner's HD 630 they cost about
-        // 1.5 ms a frame (design.md, "What each part costs on the HD 630"); the painted
+        // No tone mapping or debanding either: on the low-end reference machine they cost
+        // about 1.5 ms a frame (design.md, "What each part costs on integrated graphics"); the painted
         // sky's colours are within the 8-bit range without them.
         for (cam, _) in cams {
             p.commands.entity(*cam).insert((

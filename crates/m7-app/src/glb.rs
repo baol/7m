@@ -55,7 +55,7 @@ pub mod axes {
 }
 
 /// A model in glTF's axes. Meshes, materials, cameras and parents are named by index.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Scene {
     pub nodes: Vec<Node>,
     pub meshes: Vec<Mesh>,
@@ -108,6 +108,7 @@ pub struct Primitive {
     pub col: Option<Vec<[f32; 4]>>,
 }
 
+#[derive(Clone)]
 pub struct Material {
     pub name: String,
     /// Linear, opacity last.
@@ -118,6 +119,7 @@ pub struct Material {
 }
 
 /// A perspective camera, looking along its node's -Z with +Y up.
+#[derive(Clone)]
 pub struct Camera {
     pub name: String,
     /// Vertical field of view [rad].

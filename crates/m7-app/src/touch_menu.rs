@@ -29,6 +29,8 @@ pub enum MenuItem {
     StartRun,
     /// The replay of the last minutes (the game stays paused).
     Replay,
+    /// The records pane (`records_pane`): the challenges and their halls of fame.
+    Records,
     /// The hatchback 4x4's lever: the rear axle in or out (no low range in the model).
     FourByFour,
     TractionAid,
@@ -44,7 +46,7 @@ pub enum MenuItem {
 }
 
 /// The menu's rows for car `kind`: the cars (all of them), the scenes that can be loaded,
-/// the run's start (only when `can_start`), replay, the 4x4 lever (only on a car that has
+/// the run's start (only when `can_start`), replay, the records, the 4x4 lever (only on a car that has
 /// one), the traction aid, the engine (only on a car with two), the engine sound, neutral,
 /// back to the start, help, resume.
 pub fn menu_items(
@@ -63,6 +65,7 @@ pub fn menu_items(
         v.push(MenuItem::StartRun);
     }
     v.push(MenuItem::Replay);
+    v.push(MenuItem::Records);
     if kind.has_transfer() {
         v.push(MenuItem::FourByFour);
     }
@@ -91,6 +94,8 @@ pub enum MenuOutcome {
     Replay,
     /// The menu closes and the help shows.
     Help,
+    /// The menu closes and the records pane opens (with its own pause).
+    Records,
 }
 
 /// Does `item` to the sim (the choice of car saved unless `persist` is off; an engine a
@@ -118,6 +123,8 @@ pub fn activate(
         // (The start itself is asked for by `pick`.)
         MenuItem::StartRun => MenuOutcome::Resume,
         MenuItem::Replay => MenuOutcome::Replay,
+        // (The pane is opened by the menu's system and makes its own pause.)
+        MenuItem::Records => MenuOutcome::Records,
         MenuItem::FourByFour => {
             sim.cars[0].toggle_transfer();
             MenuOutcome::Stay
@@ -240,6 +247,7 @@ impl TouchMenu {
                 self.close(flags);
                 flags.help = true;
             }
+            MenuOutcome::Records => self.close(flags),
         }
     }
 
@@ -294,6 +302,14 @@ impl PadMenu {
     }
 }
 
+/// The menu stays shut (neither opened nor drawn) in note mode and under the cards that
+/// hold the game's pause, the records pane and the quit card, as it does under "Who's
+/// driving?" (`menu_toggle`'s caller): the pause has one holder at a time over the drive,
+/// and closing a card never leaves the game running behind a menu opened on it.
+pub fn menu_shut(frozen: bool, pane: bool, quit: bool) -> bool {
+    frozen || pane || quit
+}
+
 /// Whether the menu opens or closes this frame: on the touch Menu button, or on the
 /// controller's Menu button unless the help shows (the controller's A or B close the help).
 pub fn menu_toggle(touch_menu: bool, pad_menu: bool, help: bool) -> bool {
@@ -343,7 +359,10 @@ impl Plugin for TouchMenuPlugin {
                 EguiPrimaryContextPass,
                 (touch_menu_ui, touch_help_ui, replay_bar_ui)
                     .chain()
-                    .after(crate::drawer::drawer_ui),
+                    .after(crate::drawer::drawer_ui)
+                    // (The menu's Records row: the pane opens, and pauses, in the frame the
+                    // menu lets go of its pause.)
+                    .before(crate::records_pane::records_pane_ui),
             )
             .add_systems(
                 Update,
@@ -395,12 +414,14 @@ pub fn touch_menu_ui(
     // (Absent without an audio device.)
     mut audio: Option<ResMut<crate::audio::EngineAudio>>,
     prompt: Res<crate::name_prompt::NamePrompt>,
-    (runs, mut start): (
+    (runs, mut start, mut pane, quit): (
         Res<crate::course_run::Runs>,
         ResMut<crate::course_run::StartAsk>,
+        ResMut<crate::records_pane::RecordsPane>,
+        Option<Res<crate::esc::QuitCard>>,
     ),
 ) -> Result {
-    if flags.frozen {
+    if menu_shut(flags.frozen, pane.is_open(), quit.is_some_and(|q| q.open)) {
         return Ok(());
     }
     // (The start row only where a start would open the prompt.)
@@ -479,7 +500,12 @@ pub fn touch_menu_ui(
             audio.as_deref_mut(),
             &mut start,
         ) {
-            Ok(out) => menu.finish(out, &mut flags),
+            Ok(out) => {
+                if out == MenuOutcome::Records {
+                    pane.asked = true;
+                }
+                menu.finish(out, &mut flags)
+            }
             Err(e) => cui.toasts.push((e, time.elapsed_secs_f64() + TOAST_S)),
         }
     }
@@ -562,6 +588,7 @@ fn menu_rows(
             MenuItem::Car(_) | MenuItem::Scene(_) => continue,
             MenuItem::StartRun => "Start the run".to_string(),
             MenuItem::Replay => "Replay".to_string(),
+            MenuItem::Records => "Records".to_string(),
             MenuItem::FourByFour => format!(
                 "4x4 lever (rear drive): {}",
                 on_off(sim.cars[0].car.transfer_engaged())
@@ -1189,6 +1216,7 @@ mod tests {
             paused,
             autodrive: false,
             frozen: false,
+            waiting: false,
         }
     }
 
@@ -1205,6 +1233,7 @@ mod tests {
         want.extend(SceneId::ALL.into_iter().map(MenuItem::Scene));
         want.extend([
             MenuItem::Replay,
+            MenuItem::Records,
             MenuItem::FourByFour,
             MenuItem::TractionAid,
             MenuItem::Sound,
@@ -1340,6 +1369,31 @@ mod tests {
             .filter(|i| matches!(i, MenuItem::Scene(_)))
             .collect();
         assert_eq!(scenes, [&MenuItem::Scene(SceneId::Lot)]);
+    }
+
+    /// Over the quit card, as over the records pane and in note mode, the menu stays shut:
+    /// Esc's card, then the controller's Menu button, then Esc again leaves the game paused
+    /// by nobody and running, the menu never opened behind the card.
+    #[test]
+    fn the_menu_stays_shut_under_the_cards() {
+        assert!(!menu_shut(false, false, false));
+        assert!(menu_shut(true, false, false), "note mode");
+        assert!(menu_shut(false, true, false), "records pane");
+        assert!(menu_shut(false, false, true), "quit card");
+        let mut f = flags(false);
+        let mut quit = crate::esc::QuitCard::default();
+        let mut menu = TouchMenu::default();
+        quit.open(&mut f);
+        // (the Menu button this frame: refused while the card is open)
+        if !menu_shut(f.frozen, false, quit.open) && menu_toggle(false, true, f.help) {
+            menu.open(&mut f);
+        }
+        assert!(!menu.open);
+        quit.close(&mut f);
+        assert!(
+            !f.paused,
+            "the card's pause given back, no menu left holding it"
+        );
     }
 
     #[test]

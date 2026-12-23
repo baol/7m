@@ -186,8 +186,7 @@ impl NamePrompt {
             start_held: false,
             queued: Vec::new(),
         });
-        self.paused_by_prompt = !flags.paused;
-        flags.paused = true;
+        self.paused_by_prompt = flags.card_takes();
     }
 
     pub fn is_open(&self) -> bool {
@@ -311,9 +310,7 @@ impl NamePrompt {
     /// Closed with `name`: the game runs again only if the prompt paused it.
     fn close(&mut self, name: Option<String>, flags: &mut UiFlags) -> Option<String> {
         self.state = None;
-        if self.paused_by_prompt {
-            flags.paused = false;
-        }
+        flags.card_lets_go(self.paused_by_prompt);
         self.paused_by_prompt = false;
         name
     }
@@ -373,7 +370,7 @@ pub fn wheel_picks(wi: &WheelInput, steer_held: &mut i8) -> Vec<Pick> {
 }
 
 /// The last name, kept between game runs: the one driver's name of the game, the coast
-/// road's records' too (`road_records::load_driver`; the drawer's Records tab sets it).
+/// road's records' too (`road_records::load_driver`; the records pane sets it).
 pub fn file() -> PathBuf {
     crate::paths::dirs().config.join("driver.json")
 }
@@ -459,11 +456,15 @@ fn name_prompt_ui(
     // screenshot key acts while it is open.
     cap.keyboard = true;
     cap.pointer = true;
-    if flags.frozen {
-        return Ok(());
-    }
     let ctx = contexts.ctx_mut()?.clone();
     let on_touch = touch.is_some_and(|t| t.enabled);
+    // Note mode (the player's notes, `notes`): the card drawn as it stands, for the picture
+    // and its pins, taking no key, controller or click (its field would take the note's
+    // focus: the name is drawn as letters).
+    if flags.frozen {
+        card(&ctx, &mut prompt, &mut flags, on_touch, true, true);
+        return Ok(());
+    }
     let first = !prompt.accepts_input();
     let mut answer = None;
     // The controller (not a bound wheel: its picks come queued from `input`).
@@ -476,7 +477,7 @@ fn name_prompt_ui(
         answer = answer.or(prompt.take_queued(&mut flags));
     }
     if answer.is_none() {
-        answer = card(&ctx, &mut prompt, &mut flags, on_touch, first);
+        answer = card(&ctx, &mut prompt, &mut flags, on_touch, first, false);
     }
     prompt.tick();
     if let Some(name) = answer {
@@ -493,18 +494,21 @@ fn name_prompt_ui(
 }
 
 /// Draws the card; Enter or Esc (from the second frame), OK or KEEP give the answer.
+/// `still`: drawn only (note mode), as on the first frame, and nothing on it takes a click.
 fn card(
     ctx: &egui::Context,
     prompt: &mut NamePrompt,
     flags: &mut UiFlags,
     on_touch: bool,
     first: bool,
+    still: bool,
 ) -> Option<Option<String>> {
     let screen = ctx.content_rect();
     // Clicks anywhere else land here, not on the drawer's handle or the telemetry panel.
     egui::Area::new(egui::Id::new("name_prompt_catcher"))
         .order(egui::Order::Tooltip)
         .fixed_pos(screen.min)
+        .interactable(!still)
         .show(ctx, |ui| {
             ui.allocate_rect(screen, egui::Sense::click());
         });
@@ -519,6 +523,7 @@ fn card(
     egui::Area::new(egui::Id::new("name_prompt"))
         .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
         .order(egui::Order::Debug)
+        .interactable(!still)
         .show(ctx, |ui| {
             egui::Frame::new()
                 .fill(PANEL)
@@ -726,6 +731,7 @@ mod tests {
             paused: false,
             autodrive: false,
             frozen: false,
+            waiting: false,
         }
     }
 
@@ -814,6 +820,19 @@ mod tests {
         p.tick();
         assert_eq!(p.pick(Pick::Keep, &mut f), Some(None));
         assert!(f.paused, "the replay's pause stays");
+        // Opened while the live car waits for its ground after a replay: its own pause,
+        // let go only when the wait is over too.
+        f.waiting = true;
+        p.open(Place::Yard, None, &mut f);
+        assert!(p.pause_is_ours());
+        p.tick();
+        p.pick(Pick::Keep, &mut f);
+        assert!(f.paused, "the wait still holds it");
+        p.open(Place::Yard, None, &mut f);
+        f.waiting = false;
+        p.tick();
+        p.pick(Pick::Keep, &mut f);
+        assert!(!f.paused);
     }
 
     #[test]

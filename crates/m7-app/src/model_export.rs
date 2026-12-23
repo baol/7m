@@ -633,7 +633,7 @@ enum Is {
 fn what_is(w: &World, e: Entity, body_taken: bool) -> Is {
     use car_view::*;
     let rest = |at: Vec3, turn: Quat| Some(Transform::from_translation(at).with_rotation(turn));
-    let assets = w.resource::<CarAssets>();
+    let assets = assets_of(w);
     let mat = w.get::<MeshMaterial3d<StandardMaterial>>(e).map(|m| &m.0);
     let dull = mat.is_some() && mat == assets.cabin_mat.get(1);
     if w.get::<LinkRod>(e).is_some() {
@@ -1012,20 +1012,42 @@ pub(crate) fn parked_scene(kind: VehicleKind, colour: usize) -> glb::Scene {
     scene(&parked(kind, colour)).0
 }
 
+/// A driven car's file content, made once for all the tests of a run and handed out as a
+/// copy: making one draws the car in several paints, each a car put down and settled, and
+/// most tests of the files start from one. What is made depends on the car and the paint
+/// alone (`car_view::windowless_as` starts every car from its options' defaults).
+#[cfg(test)]
+fn kept(whole: bool, kind: CarKind, paint: Option<usize>) -> glb::Scene {
+    type Key = (bool, &'static str, Option<usize>);
+    static KEPT: std::sync::Mutex<Vec<(Key, glb::Scene)>> = std::sync::Mutex::new(Vec::new());
+    let key = (whole, kind.key(), paint);
+    let mut kept = KEPT.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((_, s)) = kept.iter().find(|(k, _)| *k == key) {
+        return s.clone();
+    }
+    let model = match whole {
+        true => driven_whole(kind, paint),
+        false => driven(kind, paint),
+    };
+    let s = scene(&model.unwrap()).0;
+    kept.push((key, s.clone()));
+    s
+}
+
 #[cfg(test)]
 pub(crate) fn driven_scene(kind: CarKind) -> glb::Scene {
-    scene(&driven(kind, None).unwrap()).0
+    kept(false, kind, None)
 }
 
 /// A driven car's file as it was before the attachments had nodes: all of it in the body.
 #[cfg(test)]
 pub(crate) fn driven_scene_whole(kind: CarKind) -> glb::Scene {
-    scene(&driven_whole(kind, None).unwrap()).0
+    kept(true, kind, None)
 }
 
 #[cfg(test)]
 pub(crate) fn driven_scene_in(kind: CarKind, paint: usize) -> glb::Scene {
-    scene(&driven(kind, Some(paint)).unwrap()).0
+    kept(false, kind, Some(paint))
 }
 
 /// Every model: `DIR/parked/KIND.glb` in the first palette colour, `DIR/cars/NAME.glb`.
@@ -1479,7 +1501,7 @@ mod tests {
         all.sort_by_key(|e| e.index_u32());
         let mut lamps: Vec<f32> = w.query::<&ShiftLamp>().iter(w).map(|l| l.rpm).collect();
         lamps.sort_by(f32::total_cmp);
-        let assets = w.resource::<CarAssets>();
+        let assets = assets_of(w);
         let mut used: Vec<String> = Vec::new();
         let mut out = Vec::new();
         for e in all {

@@ -185,7 +185,8 @@ impl When {
 }
 
 /// One row of the table.
-// (What a row says beyond its kind is read when the bindings come from files, stage 2.)
+// (The Controller tab reads a row's title for a gamepad's built-in map; the rest of what
+// a row says beyond its kind is read when the bindings come from files, stage 2.)
 #[cfg_attr(not(test), allow(dead_code))]
 #[derive(Clone, Copy, Debug)]
 pub struct FunctionDef {
@@ -258,7 +259,7 @@ pub const TABLE: [FunctionDef; NFUNCTION] = {
         row(F::ShiftUp, "shift_up", Press, Player, DRIVING,
             "shift up", "shift up"),
         row(F::ShiftDown, "shift_down", Press, Player, DRIVING,
-            "shift down", "shift down  (1, N, R)"),
+            "shift down", "shift down"),
         row(F::Neutral, "neutral", Press, Player, DRIVING,
             "neutral", "neutral"),
         row(F::Gear1, "gear_1", Held, Player, DRIVING,
@@ -277,25 +278,25 @@ pub const TABLE: [FunctionDef; NFUNCTION] = {
             "reverse gear", "reverse gear (shifter)"),
         // (In the replay a roof only: that is the function's rule, `input`, not the row's.)
         row(F::CarControl, "car_control", Press, Player, ALWAYS,
-            "car's own control (roof, 4x4 lever)",
-            "car's own control: roof (city car), 4x4 lever (hatchback 4x4)"),
+            "car's own control",
+            "car's own control"),
         row(F::Engine, "engine", Press, Player, ALWAYS,
-            "engine 2.0 l / 1.6 l", "engine  2.0 l / 1.6 l"),
+            "switch engine", "switch engine"),
         row(F::InputAids, "input_aids", Press, Player, ALWAYS,
             "input aids on / off", "input aids on / off"),
         row(F::Reset, "reset", Press, Player, DRIVING,
-            "reset the car", "reset: where it is; loop and yard: a safe spot nearby"),
+            "reset the car", "reset"),
         row(F::BackToStart, "back_to_start", Press, Player, DRIVING,
-            "back to the start", "back to the start, reset the cones"),
+            "back to the start", "back to the start"),
         row(F::StartRun, "start_run", Press, Player, DRIVING,
-            "start the run (stopped in the start box)",
-            "start a timed run (stopped in the start box)"),
+            "start the run",
+            "start a timed run"),
         row(F::RestartRun, "restart_run", Press, Player, DRIVING,
             "restart the run (circuit, yard, coast road)",
-            "restart the timed run (back to the start, name kept)"),
+            "restart the timed run"),
         row(F::Car, "car", Press, Player, DRIVING,
             "next car",
-            "next car: roadster, hatchback 4x4, city car, cup hatchback, saloon, bus"),
+            "next car"),
         row(F::ChooseCar, "choose_car", Choice, Player, CARD,
             "choose a car", "drive the chosen car"),
         row(F::Camera, "camera", Press, Player, ALWAYS,
@@ -308,7 +309,7 @@ pub const TABLE: [FunctionDef; NFUNCTION] = {
             "body view", "body  solid / translucent / frame"),
         // One for the game.
         row(F::NextScene, "next_scene", Press, Shared, DRIVING,
-            "next scene", "next scene: parking lot / real road"),
+            "next scene", "next scene"),
         row(F::ChooseScene, "choose_scene", Choice, Shared, CARD,
             "choose a scene", "go to the chosen scene"),
         row(F::EngineSound, "engine_sound", Press, Shared, ALWAYS,

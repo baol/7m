@@ -680,6 +680,7 @@ mod tests {
                 paused: false,
                 autodrive: false,
                 frozen: false,
+                waiting: false,
             })
             .insert_resource(TouchMode {
                 enabled: true,
@@ -1059,6 +1060,7 @@ mod tests {
             paused: false,
             autodrive: false,
             frozen: false,
+            waiting: false,
         };
         let mut menu = crate::touch_menu::TouchMenu::default();
         menu.open(&mut flags);

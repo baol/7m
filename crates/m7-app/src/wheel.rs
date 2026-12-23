@@ -330,6 +330,25 @@ impl Profile {
     }
 }
 
+/// Whether a device's name is a wheel's. The reader has nothing but the name to tell a
+/// wheel from a gamepad before it is bound, and this is the one place that decides it:
+/// `pick_pad` and `shows_the_pad_map` go by it.
+fn named_like_a_wheel(name: &str) -> bool {
+    let n = name.to_lowercase();
+    [
+        "wheel",
+        "racing",
+        "driving force",
+        "g29",
+        "g92",
+        "t300",
+        "t150",
+        "fanatec",
+    ]
+    .iter()
+    .any(|k| n.contains(k))
+}
+
 /// Built-in best guess for a Logitech G29 / Driving Force on Linux (hid-lg4ff, no SDL
 /// mapping in gilrs): ABS_X wheel, ABS_Y clutch, ABS_Z throttle, ABS_RZ brake (pedal rest
 /// ends learnt from the first value), joystick buttons 0x120.. by their usual order:
@@ -375,7 +394,7 @@ pub struct WheelSettings {
     pub lock_deg: f32,
     /// Brake pedal curve exponent (1 = linear).
     pub brake_gamma: f32,
-    /// Gamepad: flick steering (`controls::shaping::FLICK_EDGE`), on by default.
+    /// Gamepad: flick steering (`controls::shaping::FlickLaw`), on by default.
     pub flick_steer: bool,
 }
 
@@ -710,27 +729,19 @@ impl WheelState {
             .is_some_and(|d| d.connected && self.profile(&d.name).is_some())
     }
 
+    /// Whether a device is a gamepad to the reader, driven by its built-in map
+    /// (`input::PAD_MAP`) and shown with it: no bindings of its own, and not named like a
+    /// wheel. (A wheel without bindings is read by that map only while no gamepad is
+    /// there, `pick_pad`; it is shown with its rows to bind, the way to make it a wheel.)
+    pub fn shows_the_pad_map(&self, name: &str) -> bool {
+        self.profile(name).is_none() && !named_like_a_wheel(name)
+    }
+
     /// Which unbound gamepad plays the "pad" role: the one used most recently, and never a
     /// device named like a wheel while a real pad is there (an unbound wheel would
     /// otherwise steal the role from the pad).
     pub fn pick_pad(&self, candidates: impl Iterator<Item = Entity>) -> Option<Entity> {
-        let wheel_like = |e: Entity| {
-            self.device(e).is_some_and(|d| {
-                let n = d.name.to_lowercase();
-                [
-                    "wheel",
-                    "racing",
-                    "driving force",
-                    "g29",
-                    "g92",
-                    "t300",
-                    "t150",
-                    "fanatec",
-                ]
-                .iter()
-                .any(|k| n.contains(k))
-            })
-        };
+        let wheel_like = |e: Entity| self.device(e).is_some_and(|d| named_like_a_wheel(&d.name));
         let last = |e: Entity| self.device(e).map(|d| d.last_input).unwrap_or(-1.0);
         candidates.filter(|e| !self.is_bound(*e)).max_by(|a, b| {
             (!wheel_like(*a), last(*a))
@@ -1437,6 +1448,10 @@ mod tests {
             Some(g),
             "but works as a pad when alone"
         );
+        // What the Controller tab lists: the built-in map for the gamepads, the rows to
+        // bind (and so the wizard) for a new wheel, also while it is alone.
+        assert!(w.shows_the_pad_map("Xbox Series Controller") && w.shows_the_pad_map("Other Pad"));
+        assert!(!w.shows_the_pad_map("Some Racing Wheel"), "a new wheel keeps its bind rows");
         w.raw(y, Source::Button(GamepadButton::South), 1.0, 5.0);
         assert_eq!(
             w.pick_pad([g, x, y].into_iter()),
@@ -1454,6 +1469,7 @@ mod tests {
             Some(x),
             "bound devices are not pads"
         );
+        assert!(!w.shows_the_pad_map("Other Pad"), "nor shown as one");
     }
 
     #[test]
