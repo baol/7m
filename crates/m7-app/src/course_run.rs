@@ -1867,7 +1867,7 @@ mod tests {
     }
 
     /// One driver's name: the records pane's placeholder ("Player") is no name to the
-    /// prompt; a Records-tab name longer than the prompt's 12 characters is offered cut
+    /// prompt; a name set in the records pane longer than the prompt's 12 characters is offered cut
     /// and kept whole when the prompt is confirmed unchanged; a changed answer is the
     /// name from then on; no name is the placeholder again.
     #[test]
@@ -2361,6 +2361,11 @@ mod tests {
     /// scene of the game is refused and nothing moves.
     #[test]
     fn go_takes_the_car_to_any_challenge_s_box() {
+        // (the coast's box is on the baked road: `M7_SCENES`)
+        if !crate::scene::SceneId::TusaCefalu.available() {
+            eprintln!("no baked coast road (M7_SCENES): Go's test is skipped");
+            return;
+        }
         let mut sim = crate::sim::Sim::new();
         let mut r = runs();
         step(&mut r, &mut sim, false);

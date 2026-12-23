@@ -173,7 +173,14 @@ pub(crate) fn records_pane_ui(
     let mut picks: Vec<Pick> = Vec::new();
     let mut close = false;
     let mut toggle = false;
-    if pane.settled && !ctx.egui_wants_keyboard_input() {
+    // A button focused by Tab (the drawer's key) or a click keeps no focus: the arrows,
+    // Enter, Space and Esc stay the pane's. The driver's field keeps it while typing.
+    if !ctx.text_edit_focused() {
+        if let Some(id) = ctx.memory(|m| m.focused()) {
+            ctx.memory_mut(|m| m.surrender_focus(id));
+        }
+    }
+    if pane.settled && !ctx.text_edit_focused() {
         for (k, p) in [
             (KeyCode::ArrowUp, Pick::Up),
             (KeyCode::ArrowDown, Pick::Down),

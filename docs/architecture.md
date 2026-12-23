@@ -167,8 +167,8 @@ Points that hold the design together:
 - **One rule for Esc, one notion of a card's pause.** What can be open over the game is
   one stack in `esc.rs` (`Layer::STACK`, topmost first): Esc closes the topmost, and with
   nothing open shows the quit card; a layer whose Esc is its own word (a text field, the
-  notes screen, the name prompt, the key capture, the try card) keeps it. No overlay reads
-  Esc for itself. `esc::CardPause` says when the pause is a card's own (the name prompt,
+  notes screen, the name prompt, the key capture, the try card) keeps it. Beyond those,
+  nothing else reads Esc. `esc::CardPause` says when the pause is a card's own (the name prompt,
   the records pane, the quit card, the touch help and menu): the replay's plots and tag
   stay shut under it, and one card holds the pause at a time.
 - **A seat per player, a controller per car.** The controls (`controls/`) lie between the

@@ -419,7 +419,8 @@ pub fn hall_of_fame(
                     for (k, r) in rows {
                         row_of(ui, k, r, ("old", i));
                     }
-                });
+                }
+            });
         }
     }
     (pick, toggle)
@@ -454,7 +455,6 @@ pub fn driver(ui: &mut egui::Ui, runs: &mut Runs, toasts: &mut Vec<String>) {
     ui.data_mut(|d| d.insert_temp(id, text));
 }
 
-/// Where the times are kept.
 /// Where the times are kept: the file's name, its whole path in the hover (and in the
 /// manual's "Records").
 fn kept_in(file: &std::path::Path) -> (String, Option<String>) {

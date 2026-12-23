@@ -153,6 +153,8 @@ pub(crate) fn gather_input(
     asked
         .pressed
         .insert_if(Function::Help, fixed(&[KeyCode::KeyH, KeyCode::F1]));
+    // (Esc keeps its fixed place in the function table, so no binding can take it; what it
+    // does is `esc`'s one rule, read there.)
     asked
         .pressed
         .insert_if(Function::Quit, fixed(&[KeyCode::Escape]));

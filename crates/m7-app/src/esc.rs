@@ -153,7 +153,8 @@ impl CardPause<'_> {
     }
 }
 
-/// A text field had the keyboard in the last frame (egui's focus): Esc is the field's.
+/// A text field had egui's focus in the last frame: Esc is the field's (a focused button
+/// is no typing).
 #[derive(Resource, Default)]
 pub struct Typing(pub bool);
 
@@ -239,7 +240,8 @@ fn quit_card_ui(
     mut typing: ResMut<Typing>,
 ) -> Result {
     let ctx = contexts.ctx_mut()?.clone();
-    typing.0 = ctx.egui_wants_keyboard_input();
+    // (a text field: a focused button is no typing, Esc still closes what is open)
+    typing.0 = ctx.text_edit_focused();
     if !quit.open {
         return Ok(());
     }
