@@ -7,7 +7,7 @@
 use crate::wheel::Func;
 
 /// How many functions there are.
-pub const NFUNCTION: usize = 69;
+pub const NFUNCTION: usize = 68;
 
 // (`FunctionSet` has a bit per function.)
 const _: () = assert!(NFUNCTION <= u128::BITS as usize);
@@ -46,7 +46,6 @@ pub enum Function {
     ChooseCar,
     Camera,
     Minimap,
-    FrameFlex,
     Body,
     NextScene,
     /// A scene from the list.
@@ -288,7 +287,7 @@ pub const TABLE: [FunctionDef; NFUNCTION] = {
         row(F::Engine, "engine", Press, Player, ALWAYS,
             "switch engine", "switch engine"),
         row(F::InputAids, "input_aids", Press, Player, ALWAYS,
-            "input aids on / off", "input aids on / off"),
+            "input aids on / off", "input aids: on / off"),
         row(F::Reset, "reset", Press, Player, DRIVING,
             "reset the car", "reset"),
         row(F::BackToStart, "back_to_start", Press, Player, DRIVING,
@@ -305,20 +304,18 @@ pub const TABLE: [FunctionDef; NFUNCTION] = {
         row(F::ChooseCar, "choose_car", Choice, Player, CARD,
             "choose a car", "drive the chosen car"),
         row(F::Camera, "camera", Press, Player, ALWAYS,
-            "camera", "camera  chase / cockpit / orbit / top"),
+            "camera", "camera: chase / cockpit / orbit / top"),
         row(F::Minimap, "minimap", Press, Player, ALWAYS,
-            "minimap near / wide / off", "minimap  near / wide / off"),
-        row(F::FrameFlex, "frame_flex", Press, Player, ALWAYS,
-            "frame flex", "frame flex  x1 / x20 / x100"),
+            "minimap near / wide / off", "minimap: near / wide / off"),
         row(F::Body, "body", Press, Player, ALWAYS,
-            "body view", "body  solid / translucent / frame"),
+            "body view", "body: solid / translucent / frame"),
         // One for the game.
         row(F::NextScene, "next_scene", Press, Shared, DRIVING,
             "next scene", "next scene"),
         row(F::ChooseScene, "choose_scene", Choice, Shared, CARD,
             "choose a scene", "go to the chosen scene"),
         row(F::EngineSound, "engine_sound", Press, Shared, ALWAYS,
-            "engine sound on / off", "engine sound on / off"),
+            "engine sound on / off", "engine sound: on / off"),
         row(F::Pause, "pause", Press, Shared, ALWAYS,
             "pause / replay", "pause / back to the live car"),
         row(F::Screenshot, "screenshot", Press, Shared, When::ALWAYS_AND_GLOBE,
@@ -516,7 +513,6 @@ pub const KEYBOARD_GROUPS: [(&str, &[Function]); 4] = [
         "View",
         &[
             Function::Camera,
-            Function::FrameFlex,
             Function::Body,
             Function::EngineSound,
             Function::Minimap,
@@ -597,8 +593,8 @@ mod tests {
     }
 
     #[test]
-    fn sixty_nine_rows_each_its_variants() {
-        assert_eq!(TABLE.len(), 69);
+    fn sixty_eight_rows_each_its_variants() {
+        assert_eq!(TABLE.len(), 68);
         for (i, d) in TABLE.iter().enumerate() {
             assert_eq!(d.function.idx(), i, "{}", d.key);
             assert_eq!(Function::ALL[i], d.function);
@@ -608,7 +604,7 @@ mod tests {
 
     #[test]
     fn keys_are_unique_and_todays_stay() {
-        // The keyboard's 24 and the 12 of `wheel::Func::key`, 26 between them, written out:
+        // The keyboard's 23 and the 12 of `wheel::Func::key`, 25 between them, written out:
         // they are in players' files.
         for k in [
             "steer_left",
@@ -629,7 +625,6 @@ mod tests {
             "car",
             "camera",
             "minimap",
-            "frame_flex",
             "body",
             "next_scene",
             "engine_sound",
@@ -653,7 +648,7 @@ mod tests {
     fn groups_counts() {
         let replay = |d: &FunctionDef| d.scope == Scope::Shared && d.key.starts_with("replay_");
         let globe = |d: &FunctionDef| d.scope == Scope::Shared && d.key.starts_with("globe_");
-        assert_eq!(count(|d| d.scope == Scope::Player), 30);
+        assert_eq!(count(|d| d.scope == Scope::Player), 29);
         assert_eq!(count(|d| d.scope == Scope::Card), 9);
         assert_eq!(count(replay), 11);
         assert_eq!(count(globe), 8);

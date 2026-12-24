@@ -420,13 +420,22 @@ macOS may add when Finder opens the app, is ignored.
 | `--export-car NAME OUT.glb` | write a car as it is drawn when driven, cabin and driver's view included, in the paint and options of a tool run (a car's option flag, such as `--paint`, is refused); no window |
 | `--models DIR\|builtin` | draw the parked vehicles and the driven cars from GLB files, `DIR/parked/KIND.glb` and `DIR/cars/CAR.glb` (which also gives the same car parked), where there are some (see [Car models as GLB files](#car-models-as-glb-files)), a folder on the desktop only; `builtin`: from the files that are in the game (see [The model files in the game](#the-model-files-in-the-game)) |
 | `--export-models DIR` | write them all: `DIR/parked/KIND.glb` (palette colour 0) and `DIR/cars/NAME.glb`; no window |
-| `--screenshot out.png` | render, save a PNG and exit; with `--frames N`, `--autodrive`, `--autodrive-reverse` (the car selects reverse and backs straight up at about 1.5 m/s: pictures of the reverse view), `--camera chase\|cockpit\|orbit\|top\|high`, `--top-height M`, `--body solid\|translucent\|frame`, `--flex 1\|20\|100`, `--rewind S`, `--help-overlay`, `--orbit YAW,PITCH,DIST`, `--show-vehicle KIND[,COLOUR[,body]]`, `--eye EX,EY,EZ,TX,TY,TZ[,FOV]` (a camera fixed to the car: eye and target in the chassis frame, metres, X forward, Y up, Z right; vertical field of view in degrees) |
+| `--screenshot out.png` | render, save a PNG and exit; with `--frames N`, `--autodrive`, `--autodrive-reverse` (the car selects reverse and backs straight up at about 1.5 m/s: pictures of the reverse view), `--camera chase\|cockpit\|orbit\|top\|high`, `--top-height M`, `--body solid\|translucent\|frame`, `--rewind S`, `--help-overlay`, `--orbit YAW,PITCH,DIST`, `--show-vehicle KIND[,COLOUR[,body]]`, `--eye EX,EY,EZ,TX,TY,TZ[,FOV]` (a camera fixed to the car: eye and target in the chassis frame, metres, X forward, Y up, Z right; vertical field of view in degrees) |
 | `--livery NAME\|N`, `--tyres slick\|road`, `--engine 1.6c\|1.6f` | the cup hatchback's livery (a palette colour by name, `sea-blue`, or number), tyres and engine, this run (tool runs: livery red, slicks, cup engine unless given) |
 | `--paint NAME`, `--no-shift-assist`, `--sunroof open\|closed` | the city car's paint (`pastel-blue`, `ivory`, `red`, ...), its gearbox by hand and its fabric roof, this run (tool runs such as `--screenshot`: red, assisted, closed unless given). With `--car saloon`, `--paint` is the saloon's instead: any palette colour by name (`mustard`, `bronze`, `dark-green`, ...; tool runs: mustard), every second one with a black vinyl roof. With `--car bus` it is the bus's: one of the six period colours (`pastel-blue`, `ivory`, `red`, `mint`, `yellow`, `sea-blue`; tool runs: sea blue) for the lower body. A colour the run's car does not have stops the run with that car's list |
 | `--results-demo WHICH` | with `--screenshot`: the run's results staged for a picture, without driving a run. `yard`, `yard-clean`, `yard-record`, `yard-no-time`: the Test Yard's finish card (with penalties and off the best, a clean new best, a new record, a challenge missed whole); `yard-running`: a yard run under way with two pop-ups; `loop`: the Scrub Loop's sixth lap just begun, with the fifth's lap card beside the readout, the lap list and the pop-up of the fifth's reset; `summary`: a visit's summary; `prompt`: "Who's driving?"; `quit`: the quit card ("Quit 7m?") that Esc opens with nothing else open. Invented times, made into cards by the run's own code; nothing is saved. Start in the place (`--at yard-park`, `--at circuit`) |
 | `--shots FILE` | many screenshots in one run: one line per picture, `OUT AT CAMERA [YAW,PITCH,DIST]` or `OUT AT look EX,EY,EZ,TX,TY,TZ` (see [real-roads.md](real-roads.md#editing-the-map)) |
 | `--no-control` | accepted for old scripts; the control channel is closed anyway unless asked for |
 | `--version` / `-V`, `--help` / `-h` | |
+
+The help card's picture (`docs/img/help.png`) is `7m --size 1600x900 --help-overlay
+--screenshot help.png`. The card's layout is a function, `help::layout` (the context's
+fonts, the window's size, the key map), so its fit is tested without a window at
+1280x720, 1600x900 and 1920x1080: `cargo test --release -p m7-app -- help::` (with
+`--nocapture` it prints the card's size, type step and wrapped rows at each). On a Linux
+machine with no display the pictures render under `xvfb-run` with the software Vulkan
+driver (`mesa-vulkan-drivers`, and `libxkbcommon-x11-0` for the X11 window), at about
+4 frames a second: two minutes a picture.
 
 Environment: `M7_ARM_AT=S` (for pictures: from `S` seconds of sim time on, a run standing
 ready in its start box is started under no name, so its cones come out; without it a picture of the Test Yard shows no challenge cones, as in the game before a start), `M7_HOME` (user files), `M7_MODELS=DIR` (as `--models DIR`, which wins over it), `M7_KEEP_GHOST` (for pictures of a ghost: `cargo test -p m7-app a_lap_driven_is_a_ghost -- --nocapture` prints the path of the Scrub Loop lap it saves, to be put into `$M7_HOME/ghosts/`), `M7_TRACE` (verbose `--replay` / `--selftest`
@@ -807,8 +816,9 @@ entry of `variants.web` that would stand in its place, so it is there at the nex
 
 When it is read, a player's file is first brought to the game's day (`GameFile::bring_up`): a
 function no layout names gets the game's key if that key is free, else none; missing sections
-are the game's; and in a file of an earlier revision a key the game has since fixed or
-reserved is left out, that one alone, its function getting the game's key if it is free. What was
+are the game's; a function the game no longer has is left out (`RETIRED` in
+`controls/bindings.rs`: the name of one taken out of the table goes there); and in a file of an
+earlier revision a key the game has since fixed or reserved is left out, that one alone, its function getting the game's key if it is free. What was
 done is one line on the terminal, and the file is written back. Any other mistake refuses the
 file, figures and keys. That is what the revision is counted up for.
 

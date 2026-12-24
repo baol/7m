@@ -192,7 +192,7 @@ pub fn release_cmd_chords(mut input: ResMut<ButtonInput<KeyCode>>, mut held: Loc
 }
 
 /// How many functions the keyboard offers for change.
-pub const NOFFERED: usize = 24;
+pub const NOFFERED: usize = 23;
 
 /// The functions the keyboard offers for change (`function::KEYBOARD_GROUPS` has them as the
 /// Keyboard tab shows them), in the order in which a key saved for two stays with the first.
@@ -211,7 +211,6 @@ pub const OFFERED: [Function; NOFFERED] = [
     Function::BackToStart,
     Function::NextScene,
     Function::Camera,
-    Function::FrameFlex,
     Function::Body,
     Function::EngineSound,
     Function::Pause,
@@ -1085,7 +1084,6 @@ mod tests {
             (Function::NextScene, &[K::KeyG]),
             (Function::Camera, &[K::KeyC]),
             (Function::Body, &[K::KeyB]),
-            (Function::FrameFlex, &[K::KeyF]),
             (Function::Pause, &[K::KeyP]),
             (Function::InputAids, &[K::KeyT]),
             (Function::Engine, &[K::KeyL]),
@@ -1416,6 +1414,8 @@ mod tests {
             "throttle": [],
             "engine_sound": [],
             "flex": "KeyF",
+            // (An action there no longer is, in a file saved by 0.3.0 or earlier: ignored.)
+            "frame_flex": ["KeyF"],
         }));
         assert_eq!(m.keys(Function::Camera).collect::<Vec<_>>(), [K::KeyX]);
         assert_eq!(m.binds(Function::Body), Function::Body.defaults());
@@ -1423,7 +1423,7 @@ mod tests {
         assert_eq!(m.binds(Function::Reset), Function::Reset.defaults());
         assert_eq!(m.binds(Function::Throttle), Function::Throttle.defaults());
         assert_eq!(m.count(Function::EngineSound), 0);
-        assert_eq!(m.binds(Function::FrameFlex), Function::FrameFlex.defaults());
+        assert!(OFFERED.iter().all(|&f| m.keys(f).all(|k| k != K::KeyF)));
 
         // A key saved twice stays with the first action (in `OFFERED` order).
         let m = KeyMap::from_json(&json!({

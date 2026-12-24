@@ -7,7 +7,7 @@
 //! `OWN_SINCE` on; a file made from an earlier one has the game's of its day copied in, which
 //! nobody chose, and is read as having none.
 
-use super::bindings::{Bindings, Layout};
+use super::bindings::{Bindings, Layout, RETIRED};
 use super::function::{Function, KEYBOARD_GROUPS};
 use crate::keymap::{bind_name, parse_bind, text_label, Bind, KeyMap};
 use serde_json::{json, Value};
@@ -34,7 +34,8 @@ pub struct GameFile {
 pub struct Changes {
     /// The fields taken from the game's file.
     pub added: Vec<String>,
-    /// A sentence for each key that is the game's own now.
+    /// A sentence for each key that is the game's own now, and for each function there no
+    /// longer is.
     pub left_out: Vec<String>,
 }
 
@@ -50,6 +51,7 @@ struct Lost {
 impl GameFile {
     /// Brings `v`, a player's file, to this game's day, if its layouts are the player's own:
     ///
+    /// - a function the game no longer has (`RETIRED`) is left out, its key free;
     /// - made from an earlier revision, a key that is the game's own now (fixed or reserved) is
     ///   left out, and its function gets the game's key if that one is free;
     /// - a function no layout names is one the file is older than: it gets the game's key if
@@ -65,6 +67,7 @@ impl GameFile {
         if !are_own(v) || !layouts.iter().all(|l| v["layouts"][&l.name].is_object()) {
             return changes;
         }
+        changes.left_out = retire(v);
         if v["revision"].as_f64() < self.file["revision"].as_f64() {
             for lost in self.leave_out(v) {
                 let (f, mut given) = (lost.function, Vec::new());
@@ -228,6 +231,35 @@ impl GameFile {
         }
         given
     }
+}
+
+/// Takes the functions the game no longer has out of `v`'s layouts and variants; a sentence for
+/// each entry.
+fn retire(v: &mut Value) -> Vec<String> {
+    let mut said = Vec::new();
+    let mut out_of = |layouts: Option<&mut Value>, at: &str| {
+        for (l, layout) in objects(layouts) {
+            for name in RETIRED {
+                if layout
+                    .as_object_mut()
+                    .and_then(|l| l.remove(name))
+                    .is_some()
+                {
+                    said.push(format!(
+                        "{at}.{l}.{name}: the game no longer has this and it is left out"
+                    ));
+                }
+            }
+        }
+    };
+    out_of(v.get_mut("layouts"), "layouts");
+    for (variant, of) in objects(v.get_mut("variants")) {
+        out_of(
+            of.get_mut("layouts"),
+            &format!("variants.{variant}.layouts"),
+        );
+    }
+    said
 }
 
 /// Whether `f` and `g`, each with a key, cannot both have it: the same key for two that act at
@@ -402,6 +434,42 @@ mod tests {
         });
         let all = ["layouts.arrows.minimap", "fixed", "reserved", "variants"];
         assert_eq!(added, all);
+    }
+
+    /// A file saved while the game had the frame flex view: its entry is left out, wherever it
+    /// is and with or without a key, and every other key stays the player's; F is free.
+    #[test]
+    fn a_function_the_game_no_longer_has_is_left_out() {
+        let game = game(KEYBOARD.text, None);
+        let mut keys = KeyMap::of(&game.bindings);
+        keys.take_over(Function::Camera, 0, K::KeyZ).unwrap();
+        for flex in [json!(["KeyF"]), json!([])] {
+            let mut v = game.file.clone();
+            game.write(&mut v, &keys);
+            let want = v.clone();
+            v["layouts"]["arrows"]["frame_flex"] = flex.clone();
+            v["variants"]["web"]["layouts"]["letters"]["frame_flex"] = flex;
+            // (As it is, the file reads the same: the entry is no mistake.)
+            assert_eq!(read(&v, &game), keys);
+
+            let changes = game.bring_up(&mut v);
+            assert_eq!(changes.added, Vec::<String>::new());
+            assert_eq!(changes.left_out.len(), 2, "{changes:?}");
+            assert!(changes.left_out[0].starts_with("layouts.arrows.frame_flex"));
+            assert_eq!(v, want);
+            assert_eq!(read(&v, &game), keys);
+            assert_eq!(game.bring_up(&mut v), Changes::default());
+        }
+        assert!(RETIRED.iter().all(|k| Function::from_key(k).is_none()));
+        // A file with a mistake besides is refused for the mistake.
+        let mut v = game.file.clone();
+        v["layouts"]["arrows"]["frame_flex"] = json!(["KeyF"]);
+        v["layouts"]["arrows"]["camera"] = json!(["KeyG"]);
+        let text = v.to_string();
+        let file = DeviceFile::open("mine.json", &text, "keyboard").unwrap();
+        let e = Bindings::read_own(&file, None, &game.bindings).unwrap_err();
+        assert!(!e.to_string().contains("frame_flex"), "{e}");
+        assert!(e.field.starts_with("layouts.arrows."), "{e}");
     }
 
     /// A key a later game keeps for itself: it alone is left out of a file from before, with a

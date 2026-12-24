@@ -184,18 +184,13 @@ impl BodyMode {
     }
 }
 
-pub const FLEX_STEPS: [f64; 3] = [1.0, 20.0, 100.0];
+/// How many times larger than it is the frame's deflection is drawn: fixed at 1, the frame
+/// at its true size. The one place the view takes the factor from (`frame_mesh`).
+pub const FRAME_FLEX: f64 = 1.0;
 
 #[derive(Resource, Default)]
 pub struct ViewSettings {
-    pub flex_idx: usize,
     pub body_mode: BodyMode,
-}
-
-impl ViewSettings {
-    pub fn exaggeration(&self) -> f64 {
-        FLEX_STEPS[self.flex_idx % FLEX_STEPS.len()]
-    }
 }
 
 /// The body of a drawn car, on its chassis; what is fixed to the body is its child.
@@ -451,8 +446,8 @@ pub(crate) struct CarAssets {
     /// How the glass material is tinted in each body mode (the model's own,
     /// `vehicles::GlassTint`; the roadster's screen has its own).
     glass: crate::vehicles::GlassTint,
-    /// The physics tick and exaggeration the frame mesh was last built at.
-    frame_built: Option<(u64, f64)>,
+    /// The physics tick the frame mesh was last built at.
+    frame_built: Option<u64>,
 }
 
 /// Physics ticks between rebuilds of the frame mesh (60 Hz of simulated time): its shape
@@ -1899,11 +1894,10 @@ fn strain_colour(s: f64) -> [f32; 4] {
 /// Frame tubes as square prisms in the chassis frame, coloured by axial strain.
 pub fn frame_mesh(
     car: &m7_physics::Car,
-    exaggeration: f64,
     nodes: &mut Vec<Point3<f64>>,
     strain: &mut Vec<f64>,
 ) -> Mesh {
-    car.deformed_nodes(exaggeration, nodes);
+    car.deformed_nodes(FRAME_FLEX, nodes);
     car.tube_strain(strain);
     let mut b = MeshBuilder::new();
     for (t, s) in car.frame_tubes().iter().zip(strain.iter()) {
@@ -2034,15 +2028,15 @@ fn update_frame(
         } else {
             Visibility::Hidden
         };
-        let (ticks, exag) = (sim.0.ticks, settings.exaggeration());
+        let ticks = sim.0.ticks;
         let stale = match assets.frame_built {
             None => true,
-            Some((t, e)) => e != exag || ticks < t || ticks - t >= FRAME_REBUILD_TICKS,
+            Some(t) => ticks < t || ticks - t >= FRAME_REBUILD_TICKS,
         };
         if show_frame && ((shown.live && stale) || assets.frame_mesh == Handle::default()) {
-            assets.frame_built = Some((ticks, exag));
+            assets.frame_built = Some(ticks);
             let CarAssets { nodes, strain, .. } = &mut *assets;
-            let m = frame_mesh(&sim.0.cars[car.0].car, exag, nodes, strain);
+            let m = frame_mesh(&sim.0.cars[car.0].car, nodes, strain);
             if assets.frame_mesh == Handle::default() {
                 assets.frame_mesh = meshes.add(m);
                 mesh3d.0 = assets.frame_mesh.clone();

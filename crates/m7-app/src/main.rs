@@ -1054,12 +1054,6 @@ fn run(args: Vec<String>) {
     if let Some(b) = arg_value(&args, "--body").and_then(|b| cli::body_from_name(&b)) {
         view.body_mode = b;
     }
-    if let Some(f) = arg_value(&args, "--flex") {
-        view.flex_idx = car_view::FLEX_STEPS
-            .iter()
-            .position(|v| v.to_string() == f)
-            .unwrap_or(0);
-    }
     app.insert_resource(view);
     let mut cam = camera::CamState::default();
     if let Some((mode, high)) =

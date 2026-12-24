@@ -956,7 +956,8 @@ to the lot's wall.
   the car is put down and the 5 s counted, the clock still held. After the car was moved some other
   way (back to the start, a new car or scene) the way it drove before is forgotten: R
   from the land then goes to the nearest way. Replay and rewind are unchanged. Elsewhere
-  (the lot, the training area, the roads) R puts the car back on its wheels where it is.
+  R puts the car back on its wheels: where it is on the lot and in the training area, on a
+  road scene at the nearest point of a road, in the right-hand lane the way it was facing.
 - **Cones** stand up again when a run or a lap starts (those within 5 m of the car's centre
   stay as they lie, so none is stood up under or against the car); a cone already down then is not counted.
 - Off the edge of the place, into the lot or onto the other place's ground, a run under
@@ -1312,8 +1313,8 @@ driven street.)
   on the touch layer the aids (**aids ON** / **aids OFF**, left out with a wheel, which has none; on the
   PC the dash's lamps show the lever and the aids); **changed:**
   with what is not at its default when anything is: the number of setup values changed
-  from the car's defaults (the drawer's "Changed from default"), and on the PC the frame
-  flex view (**flex x20**) and the body view; then tags while they apply: **PAUSED**,
+  from the car's defaults (the drawer's "Changed from default"), and on the PC the body
+  view (**body translucent**); then tags while they apply: **PAUSED**,
   **CONTACT** (the car touches an obstacle), **SCRAPE** (the underbody touches the
   ground), **SLIDE** (the rear axle slides, above 15 km/h); and **H help** on the PC.
   The usual line of every car fits on one line in a window 1280 pixels wide.
@@ -1334,6 +1335,46 @@ driven street.)
 
 ## Controls
 
+### The help card
+
+H, F1 or a gamepad's Start opens the help card over the game, and closes it again; Esc
+or a click anywhere on it closes it too. It lists the keys as bound now, the gamepad's
+buttons and the globe's keys, in three columns, one short phrase a row: what the key
+does, then what it steps through, separated by " / ".
+
+The card always fits the window, with at least 24 points between it and the window's
+edge on every side, from 1280x720 up:
+
+- It is as wide as the window allows, up to 1480 points at the full type, and its three columns share that
+  width equally. In each column the key caps stand under each other and the descriptions
+  start on one line beside them.
+- A description too long for its column wraps under itself, after a slash where it has
+  one, so that a list breaks between two of its options. With the default keys no row
+  needs it at 1280x720, 1600x900 or 1920x1080; a narrow, tall window (1280x1024) wraps
+  the longest, and keys bound to long names can. Nothing is cut and the card does not
+  scroll.
+- In a low window the whole card is set in smaller type, in steps: descriptions of 13.5,
+  12.5, 11.5, 10.5 or 9.5 points, the largest at which the card fits, and every key cap
+  and gap with them. 1600x900 and larger get the full 13.5 points, 1280x720 gets
+  11.5 points. A window smaller than 1280x720 may still cut the card at the
+  smallest step.
+- The scene credits at the bottom are whole, wrapped to the card's width.
+
+What its rows leave out, for room:
+
+- **car's own control** is the city car's sunroof and the hatchback 4x4's transfer lever;
+  the other cars have none.
+- **switch engine** is for the two cars with a second engine: the roadster's 2.0 l and
+  1.6 l, the cup hatchback's cup engine and its free intake.
+- **reset** puts the car back on its wheels: where it is on the lot, at the nearest point
+  of a road on a road scene, at the nearest safe spot on the Scrub Loop and in the Test
+  Yard (see [Timed runs](#timed-runs)).
+- **back to the start** stands the cones up again too.
+- **start a timed run** works with the car stopped in a start box; **restart the timed
+  run** puts the car back in the box and does not ask who is driving again.
+- **clock**: the H, D and M of its row are the round buttons at the corners of the HUD's
+  clock (see [The HUD](#the-hud)).
+
 ### Keyboard
 
 The keyboard goes through input shaping: steering speed depends on road speed and the
@@ -1353,15 +1394,17 @@ The default keys (by their place on the keyboard; the letters are those of a US 
 | start a timed run (stopped in the start box) | Y |
 | restart the timed run (Scrub Loop, Test Yard, coast road) | Cmd-Y (Ctrl-Y on Windows and Linux; Enter too in the browser) |
 | next scene (not during a timed run) | G |
-| camera / body view / frame flex | C / B / F |
+| camera / body view | C / B |
 | pause and replay | P |
 | input aids on / off | T |
-| engine 2.0 l / 1.6 l (roadster) | L |
+| engine: 2.0 l / 1.6 l (roadster), cup / free intake (cup hatchback) | L |
 | car's own control: the city car's roof, the hatchback 4x4's lever | X / J |
 | next car | O |
 | engine sound on / off | V |
 | minimap near / wide / off | U |
 | screenshot with notes | I (F12 too) |
+
+Shifting down goes on past first: neutral, then reverse.
 
 Fixed, whatever the layout: H and F1 (help), Tab (setup drawer), F2 (Controller tab), F3
 (telemetry), F12 (screenshot), Esc (see below). While replaying,
@@ -1432,8 +1475,8 @@ see below, those are the keys used until the file is mended.) Mend it and start 
 change a key or a figure in the drawer first, a new file takes its place, the refused one is
 kept beside it, and the game says under which name. A file saved by an earlier
 version is brought up to date, and the terminal says what was done: a new action gets its key
-if you have not given that key to something else, and a key the game has since taken for
-itself is left out, that one alone.
+if you have not given that key to something else, a key the game has since taken for
+itself is left out, that one alone, and so is an action the game no longer has.
 
 Keys saved by an earlier version, in `controls.json`, are moved to this file the first time
 this version starts. `controls.json` as it was is kept as `controls-v1.json` (`controls-v1-2.json`
@@ -1829,7 +1872,7 @@ same button says 4x4 and moves the lever.
 
 The HUD is scaled to the screen's height and kept clear of the controls and of the strip
 the system keeps for itself (the home bar); the clock and the inclinometer and the minimap are
-left out on the iPad. Frame flex and body view have no button and are left out of the
+left out on the iPad. The body view has no button and is left out of the
 status line's **changed:** item, and the line shows no key letters and no **H help**
 there; the setup drawer is not there (no setup tuning, Controller or
 Keyboard tab on the iPad).

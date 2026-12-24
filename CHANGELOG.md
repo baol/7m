@@ -9,6 +9,16 @@
   again.
 - **R** in the Test Yard always puts the car on the good spot nearest to it. After a drive over
   the wet pad it could be put back on the pad from anywhere in the yard.
+- The help card (H) is laid out for the window: it fits with a margin on every side from
+  1280x720 up, its three columns share the width, key caps stand in one column and
+  descriptions in the next, a long description wraps under itself, and a low window
+  (1280x720) gets the whole card in smaller type. What its short rows leave out is in the
+  manual's "The help card".
+- The frame flex view is gone: the frame's tubes are drawn deformed at their true size
+  only (the x20 and x100 exaggeration, its F key and the `--flex` option are removed; the
+  frame's flex in the physics is as it was). F is free to bind. Your other keys stay: the
+  old entry `"frame_flex"` is taken out of a saved `controls/keyboard.json`, and passed over
+  in an older `controls.json`.
 - The drawer's Keyboard tab shows the keyboard's two layouts, **Arrows** and **Letters**, a
   column each. A key stays in the column you give it to, and either may be empty. Your keys
   are in `controls/keyboard.json` now, with the keyboard's feel, in one file that is complete on
@@ -251,8 +261,8 @@
   through: lanes under a house, hairpins between houses, some bends.
 - The status line is rearranged: it names the car, then its engine, what the car
   carries that matters while driving it (gearbox assist, tyres, roof, the 4x4 lever, from
-  the car's own list), the input, **aids ON / OFF**, and **changed:** when setup values,
-  the flex view or the body view are not at their defaults. Camera, flex and body are no
+  the car's own list), the input, **aids ON / OFF**, and **changed:** when setup values
+  or the body view are not at their defaults. Camera and body are no
   longer listed every time, and the frame-rate line drops the real-time factor. The line
   is written only when it changes.
 - Top right: the scene's line says which scene pack its file is (or **own bake**) and its
