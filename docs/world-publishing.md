@@ -437,8 +437,10 @@ Built (20 December 2026, on `feat/world-scene-viewer`, which holds this branch).
   (`world_store::World::open(folder, area)`): its directories' parts of that area, its far
   objects, the ground round its start. `--scene world` opens the first area of
   `m7_scene::bake::spec::WORLD` the folder holds (the Busa), else the first by name. A jump
-  from the globe to a place of another area (the area whose frame's point is nearest,
-  within the 16 km one frame reaches: `globe_jump::area_for`) opens that area as a scene
+  from the globe to a place of another area (`globe_jump::area_for`: the region of scene
+  bricks whose bricks hold the place's level-11 cell, however far from its frame's origin;
+  of format v10, the area whose frame's point is nearest, within the 16 km one frame
+  reaches) opens that area as a scene
   switch does: its frame, its ground and obstacles; the globe lists every area's bricks,
   places and pictures.
 - Bricks of one level-5 cell share one frame, so a bake into a folder that already holds

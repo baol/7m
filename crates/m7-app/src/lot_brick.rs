@@ -1407,4 +1407,77 @@ pub(crate) mod tests {
         println!("the sea the same at {n} points and reaches of the area");
         let _ = (std::fs::remove_dir_all(&da), std::fs::remove_dir_all(&db));
     }
+
+    /// A dive from the globe to the deck's place (its latitude and longitude, as the globe
+    /// gives it), from the made-up area it joins: the area found for the place is that
+    /// region (the frame its level-5 cell has in the folder), the place comes out in its
+    /// metres where the deck is, and once the ground round it is read the car is put down
+    /// on the deck.
+    #[test]
+    fn lot_brick_a_globe_dive_lands_on_the_deck() {
+        let d = crate::world_bricks::tests::scratch("lot-dive");
+        let root = d.join(m7_scene::bricks::FOLDER);
+        made_up_beside_the_deck(&root);
+        bake(d.to_str().unwrap()).unwrap();
+        let w = Arc::new(crate::world_store::World::open(&root, None).unwrap());
+        let at = placement_in(&joined_frame());
+        let lot = Layout::parking_lot();
+        let spawn = at.to_frame(lot.spawn.0);
+        let latlon = m7_scene::s2cell::latlon_of_xyz(w.frame.xyz(spawn[0], spawn[1]));
+        let (area, p) =
+            crate::globe_jump::area_for(&w.areas, latlon).expect("an area for the deck");
+        assert_eq!(area, w.area, "the deck is the region's");
+        assert!(
+            (p[0] - spawn[0]).hypot(p[1] - spawn[1]) < 0.01,
+            "{p:?} for the deck's {spawn:?}"
+        );
+        let mut sim = world_sim(&w);
+        sim.reset_to_start(0);
+        settle(&mut sim);
+        let p = crate::globe_jump::start(&mut sim, latlon).expect("the dive asked for");
+        let w = sim.world.clone().unwrap();
+        // (the globe's own gate, Enter, and its list of the tiles on this disk)
+        let l = crate::globe_world::list(&crate::globe_world::Folder(root.clone()));
+        let g = crate::globe::GlobeTiles {
+            cloud: l.tiles.keys().copied().collect(),
+            disk: l.on_disk.clone(),
+            sums: l.tiles.clone(),
+            fetches: false,
+            bricks: true,
+        };
+        assert_eq!(
+            crate::globe::can_drive_to(&g, w.frame.xyz(spawn[0], spawn[1])),
+            Ok(()),
+            "Enter on the deck"
+        );
+        let there = l.on_disk;
+        let t0 = std::time::Instant::now();
+        while !crate::globe_jump::ground_is_there(&w, &there, p) {
+            w.pump(p, &mut sim.layout);
+            assert!(
+                t0.elapsed().as_secs_f64() < 30.0,
+                "the deck's ground was not read"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        // (as `globe_jump::land` puts it down: on a road within reach, else on the place)
+        let q = match crate::globe_jump::landing(&w, p) {
+            Some((q, yaw, level, _)) => {
+                sim.teleport_level(0, q, yaw, level);
+                q
+            }
+            None => {
+                sim.set_start(0, &format!("{:.3},{:.3},0,free", p[0], p[1]))
+                    .unwrap();
+                p
+            }
+        };
+        settle(&mut sim);
+        let c = car_at(&sim);
+        assert!(
+            sim.lot_here(c[0], c[2]).is_some() && c[1] > DECK_HEIGHT - 1.0,
+            "the dive put the car at {c:?} (asked {q:?}), not on the deck"
+        );
+        let _ = std::fs::remove_dir_all(&d);
+    }
 }
