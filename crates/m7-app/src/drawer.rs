@@ -10,8 +10,11 @@
 
 use crate::cars::CarKind;
 use crate::control::{self, ControlUi, Ctx};
+use crate::controls::bindings;
 use crate::controls::figures::{FigureGroup, Shown, GROUPS};
-use crate::keymap::{self, Action, KeyMap, Outcome};
+use crate::controls::function::{Function, KEYBOARD_GROUPS};
+use crate::controls::settings;
+use crate::keymap::{self, KeyMap, Outcome};
 use crate::sim::Sim;
 use crate::tuning::{self, Group, Tunable};
 use crate::wheel::{Func, Source, WheelState};
@@ -270,10 +273,10 @@ pub struct DrawerModel {
 /// latest message.
 #[derive(Default, Debug)]
 pub struct KeyEdit {
-    /// (action, slot) waiting for a key press.
-    pub capture: Option<(Action, usize)>,
-    /// (action, slot, key, the action that has the key): bind after a confirming click.
-    pub confirm: Option<(Action, usize, keymap::Bind, Action)>,
+    /// (function, slot) waiting for a key press.
+    pub capture: Option<(Function, usize)>,
+    /// (function, slot, key, the function that has the key): bind after a confirming click.
+    pub confirm: Option<(Function, usize, keymap::Bind, Function)>,
     /// (text, is_error)
     pub message: Option<(String, bool)>,
     /// The command modifier pressed while a slot waits: the binding is the next key with
@@ -283,11 +286,18 @@ pub struct KeyEdit {
 
 impl KeyEdit {
     /// Arm a slot: the next key pressed goes there.
-    pub fn start(&mut self, a: Action, slot: usize) {
+    pub fn start(&mut self, a: Function, slot: usize) {
         self.capture = Some((a, slot));
         self.held_cmd = None;
         self.confirm = None;
-        self.message = Some((format!("{}: press a key (Esc cancels)", a.title()), false));
+        self.message = Some((
+            format!(
+                "{}: press a key ({} cancels)",
+                a.def().title,
+                keymap::fixed_first(Function::Back)
+            ),
+            false,
+        ));
     }
 
     pub fn cancel(&mut self) {
@@ -337,7 +347,11 @@ impl KeyEdit {
         let Some((a, slot)) = self.capture else {
             return false;
         };
-        if k.key == KeyCode::Escape {
+        if bindings::keyboard()
+            .fixed(Function::Back)
+            .iter()
+            .any(|b| b.key == k.key)
+        {
             self.capture = None;
             self.message = Some(("cancelled".into(), false));
             return false;
@@ -356,8 +370,8 @@ impl KeyEdit {
                     format!(
                         "{} is bound to {}: click \"take it\" to move it to {}",
                         keymap::bind_text(k),
-                        o.title(),
-                        a.title()
+                        o.def().title,
+                        a.def().title
                     ),
                     true,
                 ));
@@ -384,7 +398,7 @@ impl KeyEdit {
             Ok(()) => {
                 let note = Self::bound_note(map, a, k);
                 let left = if map.count(o) == 0 {
-                    format!("; {} has no key now", o.title())
+                    format!("; {} has no key now", o.def().title)
                 } else {
                     String::new()
                 };
@@ -398,10 +412,36 @@ impl KeyEdit {
         }
     }
 
-    fn bound_note(map: &KeyMap, a: Action, k: keymap::Bind) -> String {
-        let mut s = format!("{}: {}", a.title(), map.label(a));
+    /// The keys just changed written to the player's keyboard file, at once; a tool run saves
+    /// nothing. What keeps them from it is the tab's message.
+    fn save(&mut self, map: &KeyMap, persist: bool) {
+        if persist {
+            self.save_under(&crate::paths::dirs().config, map);
+        }
+    }
+
+    /// `save`, under the folder `config`. A refused file that is replaced is kept aside, and the
+    /// message says where.
+    fn save_under(&mut self, config: &std::path::Path, map: &KeyMap) {
+        match settings::save_keys(config, map) {
+            Ok(None) => {}
+            Ok(Some(to)) => {
+                let done = self.message.take().map(|m| m.0 + "; ").unwrap_or_default();
+                let to = to.display();
+                let said = format!("{done}saved; your file with a mistake in it is kept as {to}");
+                self.message = Some((said, false));
+            }
+            Err(e) => {
+                let said = format!("the keys hold for this run only, not saved: {e}");
+                self.message = Some((said, true));
+            }
+        }
+    }
+
+    fn bound_note(map: &KeyMap, a: Function, k: keymap::Bind) -> String {
+        let mut s = format!("{}: {}", a.def().title, map.label(a));
         // (Held driving keys do nothing while replaying anyway.)
-        if !k.cmd && keymap::is_replay_key(k.key) && !a.driving() && a != Action::Handbrake {
+        if !k.cmd && keymap::is_replay_key(k.key) && !a.driving() && a != Function::Handbrake {
             s += &format!(
                 " ({} works the replay while replaying, not this)",
                 keymap::text_label(k.key)
@@ -714,7 +754,7 @@ pub(crate) fn drawer_ui(
     }
     let capturing = model.kb.capture.is_some();
     if capturing && !flags.frozen && model.kb.capture_keys(&mut wheel.keys, &keys) {
-        wheel.mark_dirty(now);
+        model.kb.save(&wheel.keys, choice.persist);
     }
     // (Note mode has the keys.)
     // (The records pane and the quit card have every key while open: no drawer over them.)
@@ -727,10 +767,11 @@ pub(crate) fn drawer_ui(
         && !capturing
         && !touch.enabled
         && !covered;
-    if keys.just_pressed(KeyCode::Tab) && hotkeys {
+    let fixed = |f: Function| bindings::keyboard().fixed_pressed(&keys, f);
+    if fixed(Function::Drawer) && hotkeys {
         model.open = !model.open;
     }
-    if keys.just_pressed(KeyCode::F2) && hotkeys {
+    if fixed(Function::ControllerTab) && hotkeys {
         if model.open && model.tab == Tab::Controller {
             model.open = false;
         } else {
@@ -809,7 +850,12 @@ pub(crate) fn drawer_ui(
                             )
                             .frame(false),
                         );
-                        if b.on_hover_text("Setup drawer (Tab)").clicked() {
+                        if b.on_hover_text(format!(
+                            "Setup drawer ({})",
+                            keymap::fixed_label(Function::Drawer)
+                        ))
+                        .clicked()
+                        {
                             model.open = true;
                         }
                     });
@@ -871,7 +917,10 @@ fn drawer_contents(
             .small(),
         );
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if ui.button("close (Tab)").clicked() {
+            if ui
+                .button(format!("close ({})", keymap::fixed_label(Function::Drawer)))
+                .clicked()
+            {
                 model.open = false;
                 model.kb.cancel();
             }
@@ -993,7 +1042,7 @@ fn drawer_contents(
                     // The feel first: it is what is tuned while driving; the keys follow.
                     figure_groups(ui, Shown::KeyboardTab, model, sim, persist_car, toasts);
                     ui.add_space(6.0);
-                    keyboard_tab(ui, &mut model.kb, wheel, now);
+                    keyboard_tab(ui, &mut model.kb, &mut wheel.keys, persist_car);
                 });
         }
         // (Opened as the records pane: the drawer does not show it.)
@@ -1017,7 +1066,7 @@ fn drawer_contents(
         match &model.kb.message {
             Some((m, err)) => egui::RichText::new(m).color(if *err { ERROR } else { YELLOW }),
             None => egui::RichText::new(
-                "Click a key slot, then press the key; x removes the last key of a row. Keys go by their place on the keyboard (US letters shown). Saved in controls.json and keyboard.json.",
+                "Click a key slot, then press the key; x removes the last key of a row. Keys go by their place on the keyboard (US letters shown). Saved in controls/keyboard.json.",
             )
             .color(DIM),
         }
@@ -1295,7 +1344,7 @@ fn figure_group(
     }
 }
 
-/// Where setups, controller bindings and the last drive's telemetry are stored, with a
+/// Where setups, controller bindings, keys and the last drive's telemetry are stored, with a
 /// button that opens the setups folder in the file manager.
 fn files_location(ui: &mut egui::Ui, model: &mut DrawerModel, kind: CarKind, now: f64) {
     let dir = control::car_setups_dir(&model.setups_dir, kind);
@@ -1303,8 +1352,15 @@ fn files_location(ui: &mut egui::Ui, model: &mut DrawerModel, kind: CarKind, now
     ui.label(egui::RichText::new(format!("setups ({}): {}", kind.label(), dir.display())).small());
     ui.label(
         egui::RichText::new(format!(
-            "controller and key bindings: {}",
+            "controller bindings: {}",
             crate::paths::controls_file().display()
+        ))
+        .small(),
+    );
+    ui.label(
+        egui::RichText::new(format!(
+            "keys: {}",
+            crate::paths::keyboard_file(&crate::paths::dirs().config).display()
         ))
         .small(),
     );
@@ -1967,35 +2023,80 @@ fn controller_tab(
     });
 }
 
-/// The Keyboard tab: every action with its one or two keys as keycaps, in the help
-/// screen's groups. Click a slot and press a key; x removes the row's last key.
-fn keyboard_tab(ui: &mut egui::Ui, kb: &mut KeyEdit, w: &mut WheelState, now: f64) {
+/// The keys no layout can have, as the game's keyboard file has them: what each is fixed for,
+/// those kept free, and those that work the replay.
+fn fixed_note() -> String {
+    let keyboard = bindings::keyboard();
+    let has_keys = |f: &Function| !keyboard.fixed(*f).is_empty();
+    let always = Function::ALL
+        .into_iter()
+        .filter(|f| f.acts_always() && has_keys(f));
+    let always: Vec<String> = always
+        .map(|f| format!("{} ({})", keymap::fixed_label(f), f.def().title))
+        .collect();
+    let kept: Vec<&str> = keyboard.reserved().collect();
+    let mut replay: Vec<String> = Vec::new();
+    for f in Function::ALL.into_iter().filter(|f| f.is_the_replays()) {
+        for k in keyboard.fixed(f) {
+            let name = keymap::bind_text(*k);
+            if !replay.contains(&name) {
+                replay.push(name);
+            }
+        }
+    }
+    format!(
+        "One key per action in each layout. Fixed: {}; kept free: {}. While replaying, {} work the replay.",
+        always.join(", "),
+        kept.join(", "),
+        replay.join(", ")
+    )
+}
+
+/// A layout's name as the head of its column: with a capital.
+fn column_head(layout: &str) -> String {
+    let mut letters = layout.chars();
+    let first = letters.next().into_iter().flat_map(char::to_uppercase);
+    first.chain(letters).collect()
+}
+
+/// The width of the Keyboard tab's column of names.
+const NAMES_W: f32 = 150.0;
+/// The size of a key slot there.
+const SLOT: egui::Vec2 = egui::vec2(78.0, 20.0);
+
+/// The Keyboard tab: every action the keyboard offers with its key in each layout as keycaps, in
+/// the help screen's groups; a column for each layout, under its name. Click a slot and press a
+/// key; x removes the row's last key. A change is saved at once, unless `persist` is off (tool
+/// runs).
+fn keyboard_tab(ui: &mut egui::Ui, kb: &mut KeyEdit, map: &mut KeyMap, persist: bool) {
     let small = |t: String| egui::RichText::new(t).size(12.0);
-    ui.label(
-        small("Up to two keys per action. Fixed: H and F1 (help), Tab (drawer), the F keys, Esc. While replaying, Space, the arrows, [ ], Home and End work the replay.".into())
-            .color(DIM),
-    );
+    ui.label(small(fixed_note()).color(DIM));
     let mut changed = false;
-    for (title, actions) in keymap::GROUPS {
+    ui.add_space(6.0);
+    ui.horizontal(|ui| {
+        ui.allocate_exact_size(egui::vec2(NAMES_W, SLOT.y), egui::Sense::hover());
+        for layout in map.layouts() {
+            let head = small(column_head(&layout.name)).color(YELLOW);
+            ui.add_sized(SLOT, egui::Label::new(head));
+        }
+    });
+    for (title, functions) in KEYBOARD_GROUPS {
         ui.add_space(6.0);
         ui.label(egui::RichText::new(title).color(DIM));
-        for &a in actions {
+        for &a in functions {
             ui.horizontal(|ui| {
                 // (Left-aligned in a fixed column, so the key slots line up.)
                 ui.allocate_ui_with_layout(
-                    egui::vec2(150.0, 20.0),
+                    egui::vec2(NAMES_W, SLOT.y),
                     egui::Layout::left_to_right(egui::Align::Center),
                     |ui| {
-                        ui.set_width(150.0);
-                        ui.add(egui::Label::new(small(a.title().into()).color(TEXT)).truncate());
+                        ui.set_width(NAMES_W);
+                        ui.add(
+                            egui::Label::new(small(a.def().title.into()).color(TEXT)).truncate(),
+                        );
                     },
                 );
-                for slot in 0..keymap::SLOTS {
-                    let key = w.keys.binds[a.idx()][slot];
-                    // (A second slot is offered once the first has a key.)
-                    if slot == 1 && key.is_none() && w.keys.binds[a.idx()][0].is_none() {
-                        continue;
-                    }
+                for (slot, key) in map.binds(a).into_iter().enumerate() {
                     let armed = kb.capture == Some((a, slot));
                     let r = key_slot(ui, key, armed);
                     let r = match key {
@@ -2020,15 +2121,13 @@ fn keyboard_tab(ui: &mut egui::Ui, kb: &mut KeyEdit, w: &mut WheelState, now: f6
                         }
                     }
                 }
-                let n = w.keys.count(a);
-                if n > 0 {
-                    let last = n - 1;
-                    let ok = !(a.driving() && n == 1);
+                if let Some(last) = map.last(a) {
+                    let ok = !(a.driving() && map.count(a) == 1);
                     let b = ui.add_enabled(ok, egui::Button::new(small("x".into())).fill(WIDGET));
                     let b = if ok {
                         b.on_hover_text(format!(
                             "remove {}",
-                            w.keys.binds[a.idx()][last]
+                            map.binds(a)[last]
                                 .map(keymap::bind_text)
                                 .unwrap_or_default()
                         ))
@@ -2036,11 +2135,11 @@ fn keyboard_tab(ui: &mut egui::Ui, kb: &mut KeyEdit, w: &mut WheelState, now: f6
                         b.on_disabled_hover_text("a driving control keeps at least one key")
                     };
                     if b.clicked() {
-                        match w.keys.clear(a, last) {
+                        match map.clear(a, last) {
                             Ok(()) => {
                                 changed = true;
                                 kb.message =
-                                    Some((format!("{}: {}", a.title(), w.keys.label(a)), false));
+                                    Some((format!("{}: {}", a.def().title, map.label(a)), false));
                             }
                             Err(r) => kb.message = Some((r.message(), true)),
                         }
@@ -2053,8 +2152,12 @@ fn keyboard_tab(ui: &mut egui::Ui, kb: &mut KeyEdit, w: &mut WheelState, now: f6
                     ui.horizontal(|ui| {
                         ui.add_space(12.0);
                         ui.label(
-                            small(format!("{} is {}'s key.", keymap::bind_text(k), o.title()))
-                                .color(YELLOW),
+                            small(format!(
+                                "{} is {}'s key.",
+                                keymap::bind_text(k),
+                                o.def().title
+                            ))
+                            .color(YELLOW),
                         );
                         if ui
                             .add(
@@ -2063,7 +2166,7 @@ fn keyboard_tab(ui: &mut egui::Ui, kb: &mut KeyEdit, w: &mut WheelState, now: f6
                             )
                             .clicked()
                         {
-                            changed |= kb.take_it(&mut w.keys);
+                            changed |= kb.take_it(map);
                         }
                         if ui.small_button("cancel").clicked() {
                             kb.cancel();
@@ -2075,7 +2178,7 @@ fn keyboard_tab(ui: &mut egui::Ui, kb: &mut KeyEdit, w: &mut WheelState, now: f6
     }
     ui.add_space(8.0);
     ui.horizontal(|ui| {
-        let at_default = w.keys.is_default();
+        let at_default = map.is_default();
         if ui
             .add_enabled(
                 !at_default,
@@ -2083,7 +2186,7 @@ fn keyboard_tab(ui: &mut egui::Ui, kb: &mut KeyEdit, w: &mut WheelState, now: f6
             )
             .clicked()
         {
-            w.keys = KeyMap::default();
+            *map = KeyMap::default();
             kb.cancel();
             kb.message = Some(("keys back to the defaults".into(), false));
             changed = true;
@@ -2093,14 +2196,14 @@ fn keyboard_tab(ui: &mut egui::Ui, kb: &mut KeyEdit, w: &mut WheelState, now: f6
         }
     });
     if changed {
-        w.mark_dirty(now);
+        kb.save(map, persist);
     }
 }
 
 /// One key slot of the Keyboard tab: the key as a keycap, "+" when empty, "press a key"
 /// while armed.
 fn key_slot(ui: &mut egui::Ui, key: Option<keymap::Bind>, armed: bool) -> egui::Response {
-    let size = egui::vec2(78.0, 20.0);
+    let size = SLOT;
     let (rect, r) = ui.allocate_exact_size(size, egui::Sense::click());
     let p = ui.painter();
     let hot = r.hovered();
@@ -2603,7 +2706,6 @@ fn pad_shown(w: &WheelState) -> bool {
 /// The built-in map of a plain gamepad (`input::PAD_MAP`), a row for each function with its
 /// inputs and whether one of them is on; then the wheel's functions it has no input for.
 fn pad_map_rows(ui: &mut egui::Ui, d: &crate::wheel::Device) {
-    use crate::controls::Function;
     use crate::input::PAD_MAP;
     let small = |t: String| egui::RichText::new(t).size(12.0);
     let row = |ui: &mut egui::Ui, title: &str, inputs: String, live: &str| {
@@ -2759,59 +2861,131 @@ mod tests {
         // Nothing armed: keys are ignored.
         assert!(!kb.key(&mut m, K::KeyX));
         // Esc cancels and binds nothing.
-        kb.start(Action::Camera, 1);
+        kb.start(Function::Camera, 1);
         assert!(!kb.key(&mut m, K::Escape));
         assert!(kb.capture.is_none());
         assert_eq!(m, KeyMap::default());
         // A fixed key is refused with a message; the slot still waits.
-        kb.start(Action::Camera, 1);
+        kb.start(Function::Camera, 1);
         for k in [K::KeyH, K::F1, K::F3, K::F12, K::Tab] {
             assert!(!kb.key(&mut m, k));
             assert!(kb
                 .message
                 .as_ref()
                 .is_some_and(|x| x.1 && x.0.contains("fixed")));
-            assert_eq!(kb.capture, Some((Action::Camera, 1)));
+            assert_eq!(kb.capture, Some((Function::Camera, 1)));
         }
         // A free key binds.
         assert!(kb.key(&mut m, K::KeyZ));
         assert_eq!(
-            m.keys(Action::Camera).collect::<Vec<_>>(),
+            m.keys(Function::Camera).collect::<Vec<_>>(),
             [K::KeyC, K::KeyZ]
         );
         assert!(kb.capture.is_none());
         // Another action's key: says whose, waits for the click.
-        kb.start(Action::Camera, 1);
+        kb.start(Function::Camera, 1);
         assert!(!kb.key(&mut m, K::KeyB));
         assert_eq!(
             kb.confirm,
-            Some((Action::Camera, 1, K::KeyB.into(), Action::Body))
+            Some((Function::Camera, 1, K::KeyB.into(), Function::Body))
         );
         assert!(kb
             .message
             .as_ref()
             .is_some_and(|x| x.0.contains("body view")));
-        assert_eq!(m.keys(Action::Body).collect::<Vec<_>>(), [K::KeyB]);
+        assert_eq!(m.keys(Function::Body).collect::<Vec<_>>(), [K::KeyB]);
         assert!(kb.take_it(&mut m));
         assert_eq!(
-            m.keys(Action::Camera).collect::<Vec<_>>(),
+            m.keys(Function::Camera).collect::<Vec<_>>(),
             [K::KeyC, K::KeyB]
         );
-        assert_eq!(m.count(Action::Body), 0);
+        assert_eq!(m.count(Function::Body), 0);
         assert!(kb
             .message
             .as_ref()
             .is_some_and(|x| x.0.contains("no key now")));
         // The last key of a driving control cannot be taken.
-        m.clear(Action::Brake, 1).unwrap();
-        kb.start(Action::Pause, 0);
+        m.clear(Function::Brake, 1).unwrap();
+        kb.start(Function::Pause, 0);
         assert!(!kb.key(&mut m, K::ArrowDown));
         assert!(kb.capture.is_none() && kb.confirm.is_none());
-        assert_eq!(m.keys(Action::Brake).collect::<Vec<_>>(), [K::ArrowDown]);
+        assert_eq!(m.keys(Function::Brake).collect::<Vec<_>>(), [K::ArrowDown]);
         // A replay key on a one-shot action: bound, with a word about replaying.
-        kb.start(Action::Pause, 1);
+        kb.start(Function::Pause, 1);
         assert!(kb.key(&mut m, K::Home));
         assert!(kb.message.as_ref().is_some_and(|x| x.0.contains("replay")));
+    }
+
+    /// The tab's words come from the keyboard's file: the fixed keys with what they do, those
+    /// kept free, the replay's; and each column has its layout's name.
+    #[test]
+    fn the_keyboard_tabs_words_are_the_files() {
+        let said = fixed_note();
+        for part in [
+            "H or F1 (help)",
+            "Tab (setup drawer)",
+            "Esc (quit)",
+            "kept free: F4-F11, F13-F35.",
+            "Home, End work the replay",
+        ] {
+            assert!(said.contains(part), "{part}: {said}");
+        }
+        let map = KeyMap::default();
+        let heads = map.layouts().each_ref().map(|l| column_head(&l.name));
+        assert_eq!(heads, ["Arrows", "Letters"]);
+        assert_eq!(column_head(""), "");
+    }
+
+    /// The tab gives a key to the layout of the slot that was clicked, the other one empty or
+    /// not.
+    #[test]
+    fn a_key_goes_to_the_column_it_was_given_in() {
+        use bevy::prelude::KeyCode as K;
+        let (mut kb, mut m) = (KeyEdit::default(), KeyMap::default());
+        m.clear(Function::Camera, 0).unwrap();
+        assert_eq!(m.last(Function::Camera), None);
+        kb.start(Function::Camera, 1);
+        assert!(kb.key(&mut m, K::KeyZ));
+        assert_eq!(m.binds(Function::Camera), [None, Some(K::KeyZ.into())]);
+        assert_eq!(m.last(Function::Camera), Some(1));
+        // Its own key in the other column: it moves there.
+        kb.start(Function::Camera, 0);
+        assert!(kb.key(&mut m, K::KeyZ));
+        assert_eq!(m.binds(Function::Camera), [Some(K::KeyZ.into()), None]);
+        assert_eq!(m.last(Function::Camera), Some(0));
+        kb.start(Function::Camera, 0);
+        assert!(!kb.key(&mut m, K::KeyZ), "there already: nothing to save");
+        // A key of the globe's for the screenshot: refused as any fixed key, the slot waits.
+        kb.start(Function::Screenshot, 0);
+        assert!(!kb.key(&mut m, K::Home));
+        let said = kb.message.as_ref().unwrap();
+        let words = "Home is the globe's, and \"screenshot + notes\" works there too";
+        assert_eq!(*said, (words.to_string(), true));
+        assert_eq!(kb.capture, Some((Function::Screenshot, 0)));
+    }
+
+    /// A key changed in the tab is in the player's file at once, and is what the next run starts
+    /// on. A file with a mistake in it that is replaced is kept, and the tab says where.
+    #[test]
+    fn a_changed_key_reaches_the_file() {
+        use bevy::prelude::KeyCode as K;
+        let dir = std::env::temp_dir().join(format!("m7-tab-keys-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let (mut kb, mut m) = (KeyEdit::default(), KeyMap::default());
+        kb.start(Function::Camera, 1);
+        assert!(kb.key(&mut m, K::KeyZ));
+        kb.save_under(&dir, &m);
+        assert_eq!(settings::player_keys(&dir), m);
+        assert!(kb.message.as_ref().is_some_and(|x| !x.0.contains("saved")));
+
+        std::fs::write(crate::paths::keyboard_file(&dir), "broken").unwrap();
+        kb.start(Function::Camera, 0);
+        assert!(kb.key(&mut m, K::Digit1));
+        kb.save_under(&dir, &m);
+        assert_eq!(settings::player_keys(&dir), m);
+        let said = kb.message.as_ref().unwrap();
+        assert!(!said.1 && said.0.contains("before-reset"), "{said:?}");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// The capture with the command modifier: the next key with it (Cmd-U / Ctrl-U), and
@@ -2823,28 +2997,28 @@ mod tests {
         let mut kb = KeyEdit::default();
         let mut m = KeyMap::default();
         let mut keys = ButtonInput::<K>::default();
-        kb.start(Action::Camera, 1);
+        kb.start(Function::Camera, 1);
         keys.press(cmd);
         assert!(!kb.capture_keys(&mut m, &keys), "the modifier alone waits");
-        assert_eq!(kb.capture, Some((Action::Camera, 1)));
+        assert_eq!(kb.capture, Some((Function::Camera, 1)));
         keys.clear();
         keys.press(K::KeyU);
         assert!(kb.capture_keys(&mut m, &keys));
         assert_eq!(
-            m.binds[Action::Camera.idx()],
+            m.binds(Function::Camera),
             [Some(K::KeyC.into()), Some(keymap::Bind::cmd(K::KeyU))]
         );
         assert!(kb.capture.is_none());
         // The modifier pressed and let go alone: it is the key.
         keys.release_all();
         keys.clear();
-        kb.start(Action::Body, 1);
+        kb.start(Function::Body, 1);
         keys.press(cmd);
         assert!(!kb.capture_keys(&mut m, &keys));
         keys.clear();
         keys.release(cmd);
         assert!(kb.capture_keys(&mut m, &keys));
-        assert_eq!(m.binds[Action::Body.idx()][1], Some(cmd.into()));
+        assert_eq!(m.binds(Function::Body)[1], Some(cmd.into()));
     }
 
     /// The rows an outside change flashes on car `kind` (`change`: through the MCP path).

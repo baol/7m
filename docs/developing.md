@@ -706,7 +706,7 @@ Four files built into the game hold every figure of the input shaping, one to a 
 
 | File | Holds | Read into |
 | --- | --- | --- |
-| `assets/controls/keyboard.json` | the steering keys' rates and limit, the pedals' rates, how far the brake key presses, the handbrake's rates | `KeySettings`, `keyboard.rs` |
+| `assets/controls/keyboard.json` | the steering keys' rates and limit, the pedals' rates, how far the brake key presses, the handbrake's rates; and the game's keys (below) | `KeySettings`, `keyboard.rs`; `Bindings`, `bindings.rs` |
 | `assets/controls/controller.json` | the stick's angle law, the slide and its catch, the flick, the triggers' rates, the handbrake's | `ControllerSettings`, `stick.rs` |
 | `assets/wheels/wheel.json` | the handbrake's rates | `WheelFeel`, `wheel.rs` |
 | `assets/controls/aids.json` | the traction aid | `AidSettings`, `traction.rs` |
@@ -759,6 +759,98 @@ frozen figures (`the_fixtures_figures`, one beside each struct).
 `--replay` shapes the recorded inputs again on the game's figures of the build that runs it:
 a drive recorded on a player's own files, or before a figure was tuned, comes out differently.
 A recording holds the pedal keys as far as they pressed.
+
+### The keyboard's keys
+
+`assets/controls/keyboard.json` holds the keys too, in four sections beside `settings`, read
+and checked by `controls/bindings.rs`:
+
+| Section | Holds |
+| --- | --- |
+| `layouts` | named sets of bindings, `arrows` and `letters`: a function (its `key` in the table of `controls/function.rs`) to a list of none or one key. They are the two columns of the Keyboard tab. The functions are those of the tab's rows (`KEYBOARD_GROUPS`); one that is not named has no key there |
+| `fixed` | the keys not offered for change: a function to its keys (help, the drawer, the replay, the globe, the cards) |
+| `reserved` | keys kept free besides, one by one or a run of function keys (`"F4-F11"`) |
+| `variants` | what differs in one build: `web` for the browser. An entry of `variants.web.layouts.letters` stands in place of the one of `layouts.letters` for the same function |
+
+A key goes by its `KeyCode` name, `Mod+` before it for the command modifier (`Mod+KeyR`: Cmd-R
+or Ctrl-R), and is another key than the one without. A file is refused, with its line and field,
+when it names a function or a key the game does not know; when one key gives two functions
+that can act at the same time (`Function::shares_a_control_with`: Space is the handbrake and
+the replay's play); when a layout has a key that is reserved, or fixed for a function that
+acts always (F1, Tab, Esc), with `Mod+` or without; when a function has two keys in one layout,
+or is there twice (the line is the second one's); when a function that acts only while driving, or
+one that takes a position, is under `fixed`; when a variant, of this build or another, holds
+anything but `layouts` of the file's names; or when the throttle, the brake or a steering direction
+has no key in any layout. A fixed key counts with `Mod+` too, as the game acts on it then as well,
+so the screenshot has neither the globe's Home nor `Mod+Home`. A player's file is judged by the
+game's own fixed and reserved keys, whatever its own lists say, since the game acts on those, and its layouts are called `arrows` and `letters`
+(`Bindings::read_own`).
+
+The game's default keys (`Function::defaults`), the keys it keeps (`keymap::is_fixed`) and the
+replay's (`keymap::is_replay_key`) come from this file. So do the keys of the places that act on a
+fixed key: `input.rs` (help, quit), `esc.rs`, `drawer.rs`, `telemetry.rs`, `globe.rs`,
+`snapshot.rs` and `records_pane.rs` ask by function (`Bindings::fixed_pressed`, `fixed_held`), and
+the cards that read the panels' own key events, `notes.rs`, `name_prompt.rs` and `try_card.rs`, with
+`keymap::fixed_typed`. A fixed key is changed in the file alone: the cards, the hints and the
+help card name it by its function too (`keymap::fixed_label`, `fixed_first`, `fixed_caps`; a
+player's by `KeyMap::label`, `first`, `hint`, `caps`), and `no_game_code_names_a_key` in
+`controls/rules.rs` holds the code to it. Left in code are the keys that edit text: a text
+field's Enter, and the command modifier's own keys with A, C, X and V (`keymap::EDIT_KEYS`,
+`Platform::copy_pressed`). A change to the game's keys goes into the frozen file too (a test
+holds the approved keys of both, `the_games_keys_are_the_approved_ones` in
+`controls/bindings.rs`). A key that becomes the game's, fixed or reserved, counts the file's
+`revision` up: `the_games_fixed_keys_are_the_approved_ones`, beside it, holds the fixed and the
+reserved keys together with the revision and says so when one of them changes.
+
+A player's `controls/keyboard.json` is whole: the figures, both layouts, `fixed`, `reserved` and
+`variants`. The layouts in it are played (`controls::settings::keys`) from revision 2 on; a file
+of revision 1 had the game's copied in, so its figures are read and its layouts are not. One
+function writes the file, `Kind::save_player`: the Keyboard tab gives it the keys, the saver the
+figures, and what is not given stays the player's. It reads back what it is about to write and
+writes nothing the reader would refuse. In a browser a key goes into the layout and into the
+entry of `variants.web` that would stand in its place, so it is there at the next start
+(`controls/own_keys.rs`).
+
+When it is read, a player's file is first brought to the game's day (`GameFile::bring_up`): a
+function no layout names gets the game's key if that key is free, else none; missing sections
+are the game's; a function the game no longer has is left out (`RETIRED` in
+`controls/bindings.rs`: the name of one taken out of the table goes there); and in a file of an
+earlier revision a key the game has since fixed or reserved is left out, that one alone, its function getting the game's key if it is free. What was
+done is one line on the terminal, and the file is written back. Any other mistake refuses the
+file, figures and keys. That is what the revision is counted up for.
+
+Keys that an older game saved in `controls.json` under `"keyboard"` are moved once, at the start
+of a normal run (`controls/saved_keys.rs`): `controls.json` is copied to `controls-v1.json`
+(`controls-v1-2.json` and so on where that name has another text), the keys go into the player's
+keyboard file, and the section is taken out, once the copy has been read back the same.
+`controls.json` and the device files are written whole or not at all (`store::write_whole`: beside
+the file first, then put in its place).
+A keyboard file with keys of the player's own goes before the section; beside a refused one the
+section stays and its keys are played until the file is mended.
+
+### Who has which layout
+
+`assets/controls/players.json` names the devices in use and gives each of their layouts to a
+player, by number from 1 (`controls/players.rs`):
+
+```json
+"devices": { "keyboard": { "arrows": 1, "letters": 1 } }
+```
+
+`"arrows": 1, "letters": 2` is two players on one keyboard. `controls/driver.rs` reads each layout
+by itself (`read_keyboard`) and merges a player's into their seat's reading; a function for the
+whole game (`Scope::Shared` in the function table: pause, the screenshot, the next scene, the
+engine sound) counts from any player's layout. The game drives one car, from seat 1, so what
+another seat holds is read and not driven on yet. A device that is named has a player for
+each of its layouts; one that is not named is not in use (its fixed keys, help and Esc, still act). A layout
+that is given to nobody gives no key anywhere. One of a player the game does not drive gives the
+functions for the whole game (pause, the screenshot, the next scene, the engine sound) and no
+other. One line at the start of a normal run says so of either.
+The keyboard is the one device with layouts now: gamepads, the wheel and the touch layer are
+player 1's. A normal run reads the player's copy, `controls/players.json` beside `controls.json`,
+in place of the game's; a refused one is named on the terminal with its line and field and the
+game's is used. The tool runs, the tests and the self-test take the game's (the scripted drivers
+press no key, so it has no frozen copy).
 
 ### The controls parity record
 
@@ -908,7 +1000,7 @@ Conventions:
 | `cabin`, `cabin_trim` | hatchback 4x4 (`cabin` alone), cup hatchback, saloon, bus; read on every car, needed on none | the cabin's glossy and dull parts; the bus's second glossy part is `cabin_2` |
 | `steering_wheel` | driven, not the roadster; read on every car | origin at the hub, the column along the node's Z |
 | `needle_speed`, `needle_revs` | driven, where the car has the dial; read on every car | origin on the dial's axis at its face, the needle straight up along the node's Y, the node's Z at the driver |
-| `gear_lever` | driven, where it moves (not the hatchback 4x4 and the roadster, which refuse it) | origin at its pivot |
+| `gear_lever` | driven, where it moves; read on every car | origin at its pivot; its gate in `m7_gate_deg` (needed on the hatchback 4x4 and the roadster, whose cars built in code have no moving lever) |
 | `shift_lamp_1` ... `shift_lamp_5` | cup hatchback | the lit shift lamps |
 | `roof_fabric`, `roof_lining` | city car | the closed cloth roof, and its underside as seen half way |
 | `cabin_closed`, `cabin_open`, each with `_trim` | city car | the cabin under a closed roof and under an open one (the two are needed, their `_trim` is not) |
@@ -986,6 +1078,7 @@ daylight when it draws the file. (Files written before had it in their colours, 
 |---|---|---|
 | `m7_chassis_origin` | the root of a driven car | the physics' chassis origin in the file's axes [m] |
 | `m7_hidden` | a node | true: not shown when the car is put down (the open roof's cabin, the unlit shift lamps) |
+| `m7_gate_deg` | `gear_lever` | the lever's gate: numbers in degrees, two for each place (its lean towards the car's nose, then towards the car's right, about the node's origin), reverse first, then each gear of the car; neutral is the lever as modelled. `[-9, -14, 9, -7, -9, -7, 9, 7, -9, 7]` is reverse back on the far left and four gears in an H. Without it the lever leans by the car's gate in code, where it has one |
 
 Left out, as the game draws them from the physics each frame: the suspension links, the
 rods tied to a rigid axle, the roadster's de Dion tube, the strain-coloured frame and the
@@ -1207,7 +1300,8 @@ To try an edit made in Blender:
 2. Open `models/cars/saloon.glb` in Blender (File, Import, glTF 2.0) and edit it. Keep the
    names of the nodes and the materials, and a part's origin where it should turn.
 3. File, Export, glTF 2.0: format glTF Binary, **Include: Cameras** and **Custom
-   Properties** on (neither is needed by the game), +Y Up on and, if you used modifiers,
+   Properties** on (the game keeps its own cameras; the properties carry a lever's gate,
+   `m7_gate_deg`), +Y Up on and, if you used modifiers,
    Apply Modifiers on, to the same file. Files not edited can be deleted from the folder.
    What is then drawn: a car without its file in `cars/` comes from code; a parked kind
    without its file in `parked/` comes from its car's file in `cars/`, and from code only when
@@ -1222,14 +1316,15 @@ How the game knows what is what:
 |---|---|
 | which part is the steering wheel, a wheel, the lever, a needle | the node's name |
 | what it turns about | the node: its origin is the pivot (the hub, the lever's foot, the dial's middle), and its turn gives the axis. The column is the steering wheel node's own Z, a needle turns about its own Z. Moving or turning the node in Blender moves the pivot or tilts the axis |
-| how it moves | code. A needle: clockwise over 270 degrees from zero at the lower left to the car's own full scale (`CarDef::speedo`; the engine's limiter for the rev counter), and the steering wheel by the car's own steering gear, on every car whose file has the node. For each car (`model_car::works`): a dial with another law, where the lever stands in each gear, at what engine speed a shift lamp lights. The steering angle, the speeds and the gear are the physics' |
-| a part the car built in code does not have | needles and a steering wheel may be added to any car. A lever only where the car's gate is known: else it is refused, and belongs in the `cabin`. A node of any other name needs code first |
+| how it moves | code. A needle: clockwise over 270 degrees from zero at the lower left to the car's own full scale (`CarDef::speedo`; the engine's limiter for the rev counter), and the steering wheel by the car's own steering gear, on every car whose file has the node. The lever leans by its gate: the node's own `m7_gate_deg`, else the car's gate in code. For each car (`model_car::works`): a dial with another law, the gate of a lever that gives none, at what engine speed a shift lamp lights. The steering angle, the speeds and the gear are the physics' |
+| a part the car built in code does not have | needles and a steering wheel may be added to any car. A lever where its node gives `m7_gate_deg` or the car has a gate in code: else it is refused, and belongs in the `cabin`. A node of any other name needs code first |
 | where the car sits on the chassis | as the car built in code does, whatever the file holds: the file is in that model's frame (`model_car::frame`) |
 | whether the wheels are in the right place | each wheel node must be within 5 mm of the physics' wheel in that frame, or the file is refused: that is also how a model moved as a whole, or four wheels moved alike, is found. (The body moved alone is an edit like any other, and is drawn where it is.) The drawn wheel then stands at the physics' centre on every frame; the file's is not used further |
 | where the cameras are | code (`CarDef`'s cameras); nothing in a file moves them. `camera_forward` and `camera_back` are where the driver's eye is, ahead and looking back, for the work in Blender; the line printed at the start says how far each is from the game's |
 
 From the file: every mesh with its colours and roughness, the glass' colour, and the places
-and turns of the steering wheel, needles, lever and shift lamps. Still from code: the
+and turns of the steering wheel, needles, lever and shift lamps, and the lever's gate where
+its node gives one. Still from code: the
 suspension links, the rods tied to a rigid axle, the strain-coloured frame, the contact
 shadow, the city car's cloth roof (built as it moves; the file's `roof_fabric` and
 `roof_lining` are read and checked, and drawn only parked: the closed cloth, not the
@@ -1258,13 +1353,19 @@ assumption (`model_car::MANY`), not a measured cost. Besides:
 | one roughness for all of the glass | `the glass nodes have roughnesses from 0.12 to 0.77: the game draws all the glass with one` |
 | nothing but the glass see-through | `node "body" has see-through faces: only the glass is drawn see-through` |
 | no faces on `camera_forward` or `camera_back` | `node "camera_forward" has faces: a camera is a place only, and nothing on it is drawn` |
-| a lever the game can move | `node "gear_lever": the game does not know where this car's lever stands in each gear ...: make it part of the cabin` |
+| a lever with a gate: its own `m7_gate_deg`, as many pairs as the car has gears and one for reverse, none over 45 degrees and the largest at least 1; or the car's gate in code | `node "gear_lever" has no `m7_gate_deg`, and the game has no gate of its own for this car: ...`, `node "gear_lever": `m7_gate_deg` is to be 12 numbers of at most 45 degrees, the largest at least 1: ...` |
 | `glass` on the `glass` node and nowhere else | `node "body" has faces of glass: they belong in the node "glass"` |
 
-The extras are not needed (Blender drops them when Custom Properties is off). Where they are
-there and disagree with what the game finds, the file's line says so and the run goes on:
+The extras are not needed, but for a lever's gate (Blender drops them when Custom Properties
+is off: a lever then leans by the car's gate in code, and is refused on a car that has none).
+Where the others are there and disagree with what the game finds, the file's line says so and
+the run goes on:
 `m7_chassis_origin says ..., the game's model ...: the game's counts`, `m7_hidden on
 "cabin_open" is not what the game does`.
+
+A moving part the file leaves out is said in its line too, so that a still part is known at
+reading: `no node "gear_lever": if the cabin shows a gear lever, it stands still`, and the same
+for `steering_wheel`, `needle_speed` and `needle_revs` where the car does not need them.
 
 A wheel, a front wing or the rear axle whose node is turned, or a wing or the axle moved,
 takes its mesh with it: the node's own frame does not have to stay as exported. Below 0.1 mm

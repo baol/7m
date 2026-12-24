@@ -762,7 +762,7 @@ fn over_replay(replaying: bool, prompt_open: bool) -> bool {
 
 /// The start's first key for the readout's hint ("Y"; `None` when it has none).
 fn start_key(keys: &crate::keymap::KeyMap) -> Option<String> {
-    keys.first(crate::keymap::Action::StartRun)
+    keys.first(crate::controls::Function::StartRun)
 }
 
 /// Draws the run HUD for this frame.
@@ -1024,12 +1024,13 @@ mod tests {
     /// The readout's hint names the start's first key as the Keyboard tab has it.
     #[test]
     fn the_hint_names_the_start_key() {
-        use crate::keymap::{Action, KeyMap};
+        use crate::controls::Function;
+        use crate::keymap::KeyMap;
         let mut m = KeyMap::default();
         assert_eq!(start_key(&m).as_deref(), Some("Y"));
-        m.clear(Action::StartRun, 0).unwrap();
+        m.clear(Function::StartRun, 0).unwrap();
         assert_eq!(start_key(&m), None);
-        m.take_over(Action::StartRun, 0, bevy::prelude::KeyCode::KeyZ)
+        m.take_over(Function::StartRun, 0, bevy::prelude::KeyCode::KeyZ)
             .unwrap();
         assert_eq!(start_key(&m).as_deref(), Some("Z"));
     }

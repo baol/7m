@@ -4,8 +4,8 @@
 //! them know no difference.
 //!
 //! From the file: every mesh, its colours and roughness, and where the moving parts pivot.
-//! From code: what the parts do (`works`), the glass' tint in each body mode, and what
-//! `STAYS_CODE` says.
+//! From code: what the parts do (`works`; a lever's gate may be its node's, `GATE`), the glass'
+//! tint in each body mode, and what `STAYS_CODE` says.
 //!
 //! The file is in the frame of the model built in code (`frame`): the game puts both on the
 //! chassis in the same way, and nothing of that comes from the file. Its wheels must stand
@@ -13,8 +13,8 @@
 
 use crate::car_view::{
     self, iso_to_transform, p3, Body, BodyPart, CarRoot, CarVisual, CycleWing, DialNeedle,
-    DialSource, DrawnBody, FrameVis, GearLeverVis, Look, RevNeedle, RoofPart, ShiftLamp, SpeedoNeedle,
-    SteeringWheelVis, Sunroof, WheelVis,
+    DialSource, DrawnBody, FrameVis, Gate, GearLeverVis, Look, RevNeedle, RoofPart, ShiftLamp,
+    SpeedoNeedle, SteeringWheelVis, Sunroof, WheelVis,
 };
 use crate::cars::CarKind;
 use crate::glb::axes;
@@ -48,12 +48,12 @@ enum Needle {
 /// What moves a car's parts, where it is not the same for every car. A needle in a file is
 /// turned on the car's own scale (`CarKind::dials`) and a steering wheel by its own steering
 /// gear (`CarDef::wheel_turn`), whether or not the cabin built in code has them: a car needs a
-/// row in `works` for a dial with another law, a lever and lamps.
+/// row in `works` for a dial with another law, a lever whose file gives no gate, and lamps.
 struct Works {
     speed: Needle,
     revs: Needle,
-    /// Where the lever leans in a gear. None: nobody has measured this car's gate, and a file
-    /// with a lever is refused.
+    /// Where the lever leans in a gear, for a file whose lever does not say (`GATE`). None:
+    /// the car built in code has no moving lever, and the file's lever must say.
     gate: Option<fn(i32) -> (f32, f32)>,
     /// The speed [rpm] from which shift lamp `k` is lit, from the limiter's.
     lamp_rpm: fn(usize, f32) -> f32,
@@ -167,10 +167,69 @@ struct Part {
     roughness: f32,
 }
 
+/// The custom property of a file's `gear_lever` that gives its gate: numbers in degrees, two
+/// for each place of the lever (its lean forwards, then to the right, about the node's
+/// origin), reverse first, then each gear of the car in turn. Neutral is the lever as
+/// modelled.
+pub const GATE: &str = "m7_gate_deg";
+/// The most a lever may lean in a gear [deg]. An assumption: three times the largest lean of
+/// the gates in code (14.4 degrees, the saloon's reverse), to find a gross mistake.
+const GATE_MOST: f32 = 45.0;
+/// The least the largest lean of a gate may be [deg]. An assumption: a lever that leans less
+/// is not seen to move, and a gate written in radians (0.1 to 0.25) is under it.
+const GATE_LEAST: f32 = 1.0;
+
+/// The gate of a file's lever: its own (`GATE`), else the car's law in code.
+fn gate_of(kind: CarKind, n: &crate::models::Node) -> Result<Gate, String> {
+    let name = &n.name;
+    let Some(v) = n.extras.as_ref().and_then(|e| e.get(GATE)) else {
+        return works(kind).gate.map(Gate::Law).ok_or_else(|| {
+            format!(
+                "node \"{name}\" has no `{GATE}`, and the game has no gate of its own for this \
+                 car: give the node the lever's lean in each gear (degrees forwards and to the \
+                 right, reverse first, then each gear; in Blender, export with Custom \
+                 Properties on), or make the lever part of the cabin"
+            )
+        });
+    };
+    let gears = kind.dials().gears as usize;
+    let numbers: Option<Vec<f32>> = v.as_array().and_then(|a| {
+        let one = |x: &serde_json::Value| x.as_f64().map(|x| x as f32);
+        a.iter().map(one).collect()
+    });
+    let largest = |d: &[f32]| d.iter().fold(0.0f32, |m, x| m.max(x.abs()));
+    match numbers {
+        Some(d)
+            if d.len() == 2 * (gears + 1)
+                && (GATE_LEAST..=GATE_MOST).contains(&largest(&d)) =>
+        {
+            let lean = |p: &[f32]| (p[0].to_radians(), p[1].to_radians());
+            Ok(Gate::Table(d.chunks(2).map(lean).collect()))
+        }
+        _ => Err(format!(
+            "node \"{name}\": `{GATE}` is to be {} numbers of at most {GATE_MOST} degrees, the \
+             largest at least {GATE_LEAST}: the lever's lean forwards and to the right in \
+             reverse and in each of the car's {gears} gears; it is {v}",
+            2 * (gears + 1)
+        )),
+    }
+}
+
+/// The moving parts a file may leave out, and what then stands still if its cabin shows it
+/// (the game cannot tell whether it does).
+const STILL: [(&str, &str); 4] = [
+    ("steering_wheel", "a steering wheel"),
+    ("gear_lever", "a gear lever"),
+    ("needle_speed", "a speedometer's needle"),
+    ("needle_revs", "a rev counter's needle"),
+];
+
 /// A driven car from its file, checked, for any paint.
 pub struct DrivenCar {
     pub kind: CarKind,
     parts: Vec<Part>,
+    /// Its lever's gate, where the file has a lever.
+    gate: Option<Gate>,
     /// The file's frame in the chassis' for a car whose model has no other (`frame`).
     own_frame: Vec3,
     /// Where its wheels stand in the file's frame, from the physics.
@@ -365,6 +424,7 @@ impl DrivenCar {
         let mut said = Vec::new();
         let mut triangles = 0;
         let mut inner = 0;
+        let mut gate = None;
         let eye = Vec3::from_array(kind.camera().eye) - offset;
         for n in &f.nodes {
             let name = &n.name;
@@ -396,12 +456,16 @@ impl DrivenCar {
                 continue;
             }
             bad.extend(faces_off(n, &f.materials));
-            if is == Is::Lever && works(kind).gate.is_none() {
-                bad.push(format!(
-                    "node \"{name}\": the game does not know where this car's lever stands in \
-                     each gear (`model_car::works`), and cannot move it: make it part of the \
-                     cabin"
-                ));
+            if is == Is::Lever {
+                match gate_of(kind, n) {
+                    Ok(g) => {
+                        if matches!(g, Gate::Law(_)) {
+                            said.push("the lever leans by the car's gate in code".into());
+                        }
+                        gate = Some(g);
+                    }
+                    Err(e) => bad.push(e),
+                }
             }
             triangles += n.mesh.pos.len() / 3;
             let used = || n.mesh.material.iter().map(|&m| &f.materials[m]);
@@ -506,6 +570,15 @@ impl DrivenCar {
             ));
         }
         said.extend(extras_said(f, offset));
+        // (A part the car must have is refused above when it is missing.)
+        let needed = contract::driven(kind).parts;
+        for (name, what) in STILL {
+            if f.node(name).is_none() && !needed.contains(&name) {
+                said.push(format!(
+                    "no node \"{name}\": if the cabin shows {what}, it stands still"
+                ));
+            }
+        }
         if !bad.is_empty() {
             return Err(ModelError {
                 file: f.file.clone(),
@@ -516,6 +589,7 @@ impl DrivenCar {
         let made = DrivenCar {
             kind,
             parts,
+            gate,
             own_frame: offset,
             wheels,
             tyre: rest.tyre,
@@ -794,7 +868,7 @@ impl DrivenCar {
                 }
                 Is::Lever => {
                     // (`new` refuses a lever without a gate.)
-                    let Some(gate) = works.gate else { continue };
+                    let Some(gate) = self.gate.clone() else { continue };
                     e.insert(GearLeverVis {
                         pivot: centre,
                         base,
@@ -1075,7 +1149,7 @@ mod tests {
                 put(&[x.centre, x.axis], x.base);
             }
             if let Some(x) = e.get::<GearLeverVis>() {
-                let gate: Vec<_> = (-1..6).map(|g| (x.gate)(g)).collect();
+                let gate: Vec<_> = (-1..6).map(|g| x.gate.at(g)).collect();
                 key.push(format!("lever {gate:?}"));
                 put(&[x.pivot, x.lean.extend(0.0)], x.base);
             }
@@ -1394,7 +1468,8 @@ mod tests {
 
     /// A file may have needles and a steering wheel where the cabin built in code has none:
     /// they turn on the car's own scales and steering gear, and the rest of the car is as
-    /// before. A lever has no such law, and is refused where the car's gate is not known.
+    /// before. A lever leans by the gate its node gives (`GATE`); without one it is refused
+    /// where the car has no gate in code. What a file leaves out is said when it is read.
     #[test]
     fn moving_parts_the_code_built_cabin_lacks() {
         let _lock = lock();
@@ -1475,11 +1550,96 @@ mod tests {
             let (v, t) = q.single(w).unwrap();
             assert!((v.base.inverse() * t.rotation).xyz().length() > 0.1);
 
+            // What the file leaves out is said, each by its node's name.
+            let said = made(kind, &driven_scene(kind)).unwrap().1;
+            for name in ["gear_lever", "needle_speed", "needle_revs"] {
+                let line = format!("no node \"{name}\": ");
+                assert!(said.contains(&line), "{kind:?}: no '{line}' in: {said}");
+            }
+            let said = made(kind, &s).unwrap().1;
+            assert!(said.contains("no node \"gear_lever\"") && !said.contains("\"needle_"), "{said}");
+
+            // A lever: refused without its gate, and with one that is not the car's gears.
             add(&mut s, "gear_lever");
             let said = made(kind, &s).err().expect("taken").to_string();
             println!("{said}");
-            assert!(said.contains("where this car's lever stands"), "{said}");
+            assert!(said.contains("has no `m7_gate_deg`"), "{said}");
+            let gears = dials.gears as usize;
+            let gate: Vec<f32> =
+                (0..=gears).flat_map(|g| [5.0 + g as f32, 2.0 - 3.0 * g as f32]).collect();
+            for wrong in [
+                serde_json::json!(gate[2..]),
+                serde_json::json!([gate.as_slice(), &[0.0]].concat()),
+                serde_json::json!(vec![90.0; gate.len()]),
+                // (radians)
+                serde_json::json!(gate.iter().map(|d| d.to_radians()).collect::<Vec<_>>()),
+                serde_json::json!("9 7"),
+            ] {
+                node(&mut s, "gear_lever").extras = Some(serde_json::json!({ GATE: wrong }));
+                let said = made(kind, &s).err().expect("taken").to_string();
+                assert!(said.contains(&format!("is to be {} numbers", gate.len())), "{said}");
+            }
+            // With its gate: the table has a place for every gear, and neutral is upright.
+            node(&mut s, "gear_lever").extras = Some(serde_json::json!({ GATE: gate }));
+            let said = made(kind, &s).unwrap().1;
+            assert!(!said.contains("gear_lever"), "{said}");
+            let mut file = from_file(kind, &s, None);
+            let w = file.world_mut();
+            let mut q = w.query::<&GearLeverVis>();
+            let lever = q.single(w).unwrap();
+            assert_eq!(lever.gate.at(0), (0.0, 0.0));
+            assert_eq!(lever.gate.at(gears as i32 + 1), (0.0, 0.0));
+            for g in 0..=gears {
+                let gear = if g == 0 { -1 } else { g as i32 };
+                let want = (gate[2 * g].to_radians(), gate[2 * g + 1].to_radians());
+                assert_eq!(lever.gate.at(gear), want, "{kind:?} gear {gear}");
+            }
+            // And the drawn lever leans so: its top towards the nose (X) by the first number,
+            // to the right (Z) by the second. Looked at where a gear has been in for a second
+            // (the lever moves there over a moment).
+            let (mut last, mut frames, mut seen) = (0, 0, false);
+            for _ in 0..600 {
+                let sim = &mut file.world_mut().resource_mut::<SimRes>().0;
+                for _ in 0..17 {
+                    sim.tick(&raw);
+                }
+                let gear = sim.cars[0].car.telemetry().gear;
+                frames = if gear == last { frames + 1 } else { 0 };
+                last = gear;
+                file.update();
+                if frames < 60 || gear < 1 {
+                    continue;
+                }
+                let w = file.world_mut();
+                let mut q = w.query::<(&GearLeverVis, &Transform)>();
+                let (l, t) = q.single(w).unwrap();
+                let up = t.rotation * l.base.inverse() * Vec3::Y;
+                let g = 2 * gear as usize;
+                let (fore, side) = (gate[g].to_radians(), gate[g + 1].to_radians());
+                let want = Vec3::new(fore.sin(), fore.cos() * side.cos(), fore.cos() * side.sin());
+                assert!((up - want).length() < 1e-3, "{kind:?} gear {gear}: {up} {want}");
+                seen = true;
+                break;
+            }
+            assert!(seen, "{kind:?}: no gear was in for a second");
         }
+    }
+
+    /// A file's gate counts before the one in code, on a car that has both; without it the
+    /// lever leans by the code's, and the line says so.
+    #[test]
+    fn a_files_gate_before_the_codes() {
+        let _lock = lock();
+        let kind = CarKind::Saloon;
+        let mut s = driven_scene(kind);
+        let law = "the lever leans by the car's gate in code";
+        assert!(made(kind, &s).unwrap().1.contains(law));
+        let gate = vec![3.0; 2 * (kind.dials().gears as usize + 1)];
+        node(&mut s, "gear_lever").extras = Some(serde_json::json!({ GATE: gate }));
+        let (car, said) = made(kind, &s).unwrap();
+        assert!(!said.contains(law), "{said}");
+        let three = 3f32.to_radians();
+        assert_eq!(car.gate.unwrap().at(1), (three, three));
     }
 
     /// A cabin that only stands there is taken on every car, whole or in pieces, seen through

@@ -19,6 +19,10 @@
 //! camera over the whole window.
 
 use crate::car_view::iso_to_transform;
+use crate::controls::driver::in_use;
+use crate::controls::players::players;
+use crate::controls::{bindings, Function};
+use crate::keymap::fixed_label;
 use crate::rewind::{self, ch, Frame, Playhead, Pose, Ring, View, NCH, NLINK};
 use crate::sim::Sim;
 use crate::{SimRes, UiCapture, UiFlags};
@@ -647,27 +651,28 @@ fn replay_keys(
     mut rw: ResMut<Rewind>,
     wheel: Res<crate::wheel::WheelState>,
 ) {
-    let keys = ReplayInput {
-        input: &input,
-        map: &wheel.keys,
-    };
     if capture.keyboard {
         return;
     }
-    if input.just_pressed(KeyCode::F3) {
+    if bindings::keyboard().fixed_pressed(&input, Function::Telemetry) {
         rw.panel_open = !rw.panel_open;
     }
     if !rw.active {
         return;
     }
+    let keys = ReplayInput {
+        input: &input,
+        map: in_use(&wheel.keys, players()),
+    };
     let mut acts = Vec::new();
-    if keys.just_pressed(KeyCode::Space) {
+    if keys.just_pressed(Function::ReplayPlay) {
         acts.push(Act::Toggle);
     }
-    let dir = keys.pressed(KeyCode::ArrowRight) as i32 - keys.pressed(KeyCode::ArrowLeft) as i32;
-    if keys.just_pressed(KeyCode::ArrowRight) || keys.just_pressed(KeyCode::ArrowLeft) {
+    let dir =
+        keys.pressed(Function::ReplayForward) as i32 - keys.pressed(Function::ReplayBack) as i32;
+    if keys.just_pressed(Function::ReplayForward) || keys.just_pressed(Function::ReplayBack) {
         rw.hold = 0.0;
-        acts.push(Act::Step(if keys.just_pressed(KeyCode::ArrowRight) {
+        acts.push(Act::Step(if keys.just_pressed(Function::ReplayForward) {
             1
         } else {
             -1
@@ -683,22 +688,22 @@ fn replay_keys(
             }
         }
     }
-    if keys.just_pressed(KeyCode::BracketLeft) {
+    if keys.just_pressed(Function::ReplayPrevSlide) {
         acts.push(Act::Slide(-1));
     }
-    if keys.just_pressed(KeyCode::BracketRight) {
+    if keys.just_pressed(Function::ReplayNextSlide) {
         acts.push(Act::Slide(1));
     }
-    if keys.just_pressed(KeyCode::ArrowUp) {
+    if keys.just_pressed(Function::ReplayFaster) {
         acts.push(Act::Faster);
     }
-    if keys.just_pressed(KeyCode::ArrowDown) {
+    if keys.just_pressed(Function::ReplaySlower) {
         acts.push(Act::Slower);
     }
-    if keys.just_pressed(KeyCode::Home) {
+    if keys.just_pressed(Function::ReplayFirst) {
         acts.push(Act::Seek(f64::NEG_INFINITY));
     }
-    if keys.just_pressed(KeyCode::End) {
+    if keys.just_pressed(Function::ReplayLast) {
         acts.push(Act::Seek(f64::INFINITY));
     }
     for a in acts {
@@ -706,19 +711,25 @@ fn replay_keys(
     }
 }
 
-/// The keyboard as the replay sees it: its keys, less any bound to Pause.
+/// The keyboard as the replay sees it: its keys, less any a player has for Pause.
 struct ReplayInput<'a> {
     input: &'a ButtonInput<KeyCode>,
-    map: &'a crate::keymap::KeyMap,
+    map: crate::keymap::KeyMap,
 }
 
 impl ReplayInput<'_> {
-    fn pressed(&self, k: KeyCode) -> bool {
-        self.map.replay_uses(k) && self.input.pressed(k)
+    fn pressed(&self, f: Function) -> bool {
+        self.any_key(f, |k| self.input.pressed(k))
     }
 
-    fn just_pressed(&self, k: KeyCode) -> bool {
-        self.map.replay_uses(k) && self.input.just_pressed(k)
+    fn just_pressed(&self, f: Function) -> bool {
+        self.any_key(f, |k| self.input.just_pressed(k))
+    }
+
+    /// Whether one of the keys that give `f` is `down`.
+    fn any_key(&self, f: Function, down: impl Fn(KeyCode) -> bool) -> bool {
+        let mut fixed = bindings::keyboard().fixed(f).iter().map(|b| b.key);
+        fixed.any(|k| self.map.replay_uses(k) && down(k))
     }
 }
 
@@ -1052,7 +1063,7 @@ pub(crate) fn telemetry_ui(
     let clip = ffb
         .filter(|f| f.status.device.is_some() && f.clip_shown)
         .map(|f| f.clip_share);
-    let pause_hint = wheel.keys.hint(crate::keymap::Action::Pause);
+    let pause_hint = wheel.keys.hint(Function::Pause);
     let ctx = contexts.ctx_mut()?.clone();
     let screen = ctx.content_rect();
     let rw = &mut *rw;
@@ -1201,16 +1212,17 @@ fn panel(
         ui.separator();
         if rw.active {
             ui.label(egui::RichText::new("REPLAY").strong().color(C_RED));
+            let tip = |what: &str, f: Function| format!("{what} ({})", fixed_label(f));
             if ui
                 .button("[ slide")
-                .on_hover_text("previous slide start ([)")
+                .on_hover_text(tip("previous slide start", Function::ReplayPrevSlide))
                 .clicked()
             {
                 acts.push(Act::Slide(-1));
             }
             if ui
                 .button("< frame")
-                .on_hover_text("one frame back (Left)")
+                .on_hover_text(tip("one frame back", Function::ReplayBack))
                 .clicked()
             {
                 acts.push(Act::Step(-1));
@@ -1218,21 +1230,21 @@ fn panel(
             let play = if rw.head.playing { "pause" } else { "play" };
             if ui
                 .button(egui::RichText::new(play).strong())
-                .on_hover_text("play / pause (Space)")
+                .on_hover_text(tip("play / pause", Function::ReplayPlay))
                 .clicked()
             {
                 acts.push(Act::Toggle);
             }
             if ui
                 .button("frame >")
-                .on_hover_text("one frame forward (Right)")
+                .on_hover_text(tip("one frame forward", Function::ReplayForward))
                 .clicked()
             {
                 acts.push(Act::Step(1));
             }
             if ui
                 .button("slide ]")
-                .on_hover_text("next slide start (])")
+                .on_hover_text(tip("next slide start", Function::ReplayNextSlide))
                 .clicked()
             {
                 acts.push(Act::Slide(1));
@@ -1241,7 +1253,11 @@ fn panel(
             for (i, sp) in rewind::SPEEDS.iter().enumerate() {
                 if ui
                     .selectable_label(rw.head.speed_idx == i, format!("{sp}x"))
-                    .on_hover_text("play speed (Up / Down)")
+                    .on_hover_text(format!(
+                        "play speed ({} / {})",
+                        fixed_label(Function::ReplayFaster),
+                        fixed_label(Function::ReplaySlower)
+                    ))
                     .clicked()
                 {
                     acts.push(Act::Speed(i));
@@ -1274,7 +1290,8 @@ fn panel(
             );
         }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if ui.button("close (F3)").clicked() {
+            let close = format!("close ({})", fixed_label(Function::Telemetry));
+            if ui.button(close).clicked() {
                 rw.panel_open = false;
             }
             if let Some(c) = clip {

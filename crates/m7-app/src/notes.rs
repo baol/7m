@@ -25,6 +25,10 @@
 //! those notes (picture pixels) as if clicked and typed, then leaves note mode; an
 //! offscreen run does not exit before the set is written (`busy`).
 
+use crate::controls::driver::read_keyboard;
+use crate::controls::players::players;
+use crate::controls::Function;
+use crate::keymap::{fixed_first, fixed_typed};
 use crate::snapshot::Record;
 use crate::UiCapture;
 use bevy::math::{DQuat, DVec3};
@@ -795,16 +799,14 @@ pub(crate) fn notes_ui(
     let keys = nm.ui_frames > 1;
     let (esc, f12) = ctx.input(|i| {
         (
-            keys && i.key_pressed(egui::Key::Escape),
-            keys && i.key_pressed(egui::Key::F12),
+            keys && fixed_typed(i, Function::Back),
+            keys && fixed_typed(i, Function::Screenshot),
         )
     });
     // The screenshot key by its position, as bound in the Keyboard tab (egui would give
     // the letter of the keyboard layout).
-    let k = keys
-        && wheel
-            .keys
-            .just_pressed(&kb, crate::keymap::Action::Screenshot, |_| false);
+    let given = read_keyboard(&wheel.keys, players(), &kb, false);
+    let k = keys && given.shared.pressed.contains(Function::Screenshot);
     egui::Area::new(egui::Id::new("note_mode"))
         .order(egui::Order::Debug)
         .fixed_pos(screen.min)
@@ -823,7 +825,10 @@ pub(crate) fn notes_ui(
             painter.text(
                 bar.center(),
                 egui::Align2::CENTER_CENTER,
-                "click to add a note, Esc when done",
+                format!(
+                    "click to add a note, {} when done",
+                    fixed_first(Function::Back)
+                ),
                 egui::FontId::proportional(14.0),
                 egui::Color32::WHITE,
             );
@@ -839,7 +844,7 @@ pub(crate) fn notes_ui(
                         r,
                         egui::TextEdit::singleline(&mut e.buf)
                             .id(egui::Id::new(("note_edit", e.serial)))
-                            .hint_text("note (Enter keeps it)")
+                            .hint_text(format!("note ({} keeps it)", fixed_first(Function::Accept)))
                             .desired_width(300.0),
                     );
                     if e.focus {

@@ -1,25 +1,33 @@
-//! Keyboard bindings: which physical keys (`KeyCode`, by position) do what, up to two keys
-//! per action. Edited in the setup drawer's Keyboard tab and saved in `controls.json`
-//! under `"keyboard"` (with the controller bindings, see `wheel`), by key name: Bevy's
-//! `KeyCode` names such as `"KeyW"` or `"ArrowUp"`.
+//! Keyboard bindings: which physical keys (`KeyCode`, by position) give which function
+//! (`controls::Function`), one in each layout of the keyboard. Edited in the setup drawer's
+//! Keyboard tab and saved in the player's keyboard file (`controls/keyboard.json`,
+//! `controls::settings::save_keys`), by key name: Bevy's `KeyCode` names such as `"KeyW"` or
+//! `"ArrowUp"`.
 //!
 //! A binding may also ask for the command modifier held with its key (`Bind::cmd`): Cmd
 //! on macOS and iOS, Ctrl on Windows and Linux, and in a browser the one of the platform
-//! it runs on. It is saved as `"Mod+KeyR"`, so a `controls.json` means the same on every
-//! platform. While the command modifier is held, a plain key that some action also has
+//! it runs on. It is saved as `"Mod+KeyR"`, so a keyboard file means the same on every
+//! platform. While the command modifier is held, a plain key that some function also has
 //! with the modifier does not fire (Cmd-R is back to the start, not also R's reset).
 //!
-//! Some keys are fixed and cannot be given to an action: H and F1 (help), every F key
-//! (F2 drawer, F3 telemetry, F12 screenshot), Tab (drawer) and Esc (quit; it also cancels
-//! a key capture). The telemetry replay keys (Space, arrows, brackets, Home, End) are not
-//! remappable either, but an action may share them: while replaying they work the replay
-//! and the one-shot actions on them hold still (see `input`).
+//! The keys played (`KeyMap`) are the two layouts of the keyboard's file
+//! (`assets/controls/keyboard.json`, `controls::bindings`) as the player has changed them: a
+//! function's two keys are its key in each. The same file says which keys are fixed and cannot
+//! be given to a function: H and F1 (help), every F key (F2 drawer, F3 telemetry, F12
+//! screenshot), Tab (drawer) and Esc (quit; it also cancels a key capture). The telemetry
+//! replay keys (Space, arrows, brackets, Home, End) are not remappable either, but a function
+//! may share them: while replaying they work the replay and the one-shot functions on them hold
+//! still (see `input`).
 
+use crate::controls::actions::Reading;
+use crate::controls::bindings::{self, Bindings, Layout, LAYOUTS};
+use crate::controls::function::Kind;
+use crate::controls::Function;
 use bevy::prelude::*;
-use serde_json::{Map, Value};
+use serde_json::Value;
 
-/// Keys per action.
-pub const SLOTS: usize = 2;
+/// Keys per function: one in each layout of the keyboard.
+pub const SLOTS: usize = LAYOUTS.len();
 
 /// One binding: a key, alone or with the command modifier held (`cmd_keys`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -125,7 +133,7 @@ impl Platform {
 }
 
 /// The keys the system and the game's panels use with the command modifier for editing:
-/// select all, copy, cut, paste. With the modifier held they start no one-shot action
+/// select all, copy, cut, paste. With the modifier held they start no one-shot function
 /// bound to the key alone (`KeyMap::just_pressed`).
 pub const EDIT_KEYS: [KeyCode; 4] = [KeyCode::KeyA, KeyCode::KeyC, KeyCode::KeyX, KeyCode::KeyV];
 
@@ -142,6 +150,17 @@ pub fn cmd_name() -> &'static str {
 /// Whether `k` is one of the command modifier's keys here.
 pub fn is_cmd_key(k: KeyCode) -> bool {
     cmd_keys().contains(&k)
+}
+
+/// Whether the press of a key fixed for `f` is among the panels' own events of the frame, for a
+/// card that reads them: they count the repeats of a held key too. (`Bindings::fixed_pressed` is
+/// the same of the game's keyboard.)
+pub fn fixed_typed(i: &bevy_egui::egui::InputState, f: Function) -> bool {
+    let pressed = |b: &Bind| {
+        let key = key_name(b.key).and_then(|n| bevy_egui::egui::Key::from_name(&n));
+        key.is_some_and(|k| i.key_pressed(k)) && (!b.cmd || i.modifiers.command)
+    };
+    bindings::keyboard().fixed(f).iter().any(pressed)
 }
 
 /// Whether the command modifier is held.
@@ -172,323 +191,93 @@ pub fn release_cmd_chords(mut input: ResMut<ButtonInput<KeyCode>>, mut held: Loc
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Action {
-    Throttle,
-    Brake,
-    SteerLeft,
-    SteerRight,
-    Handbrake,
-    ShiftUp,
-    ShiftDown,
-    Neutral,
-    Engine,
-    Aids,
-    Reset,
-    Restart,
-    NextScene,
-    Camera,
-    Body,
-    Mute,
-    Pause,
-    Screenshot,
-    /// The car's own control (`input::car_control`): the roof on a car with one that
-    /// opens (the city car), else the 4x4 lever (the hatchback 4x4); nothing on the others.
-    CarControl,
-    /// The next car.
-    Car,
-    /// The timed run's start: with the car stopped in a start box, "Who's driving?"
-    /// (`course_run::StartAsk`).
-    StartRun,
-    /// The timed run on the circuit or in the yard: back to its start, cones up, clock
-    /// cleared (`course_run`).
-    RestartRun,
-    /// The minimap (`minimap`): near, wide, off.
-    Minimap,
-}
+/// How many functions the keyboard offers for change.
+pub const NOFFERED: usize = 23;
 
-pub const NACT: usize = 23;
-
-/// How the Keyboard tab groups the actions (as the help screen does).
-pub const GROUPS: [(&str, &[Action]); 4] = [
-    (
-        "Drive",
-        &[
-            Action::Throttle,
-            Action::Brake,
-            Action::SteerLeft,
-            Action::SteerRight,
-            Action::Handbrake,
-            Action::ShiftUp,
-            Action::ShiftDown,
-            Action::Neutral,
-            Action::Engine,
-            Action::CarControl,
-            Action::Aids,
-        ],
-    ),
-    (
-        "Car & scene",
-        &[
-            Action::Car,
-            Action::StartRun,
-            Action::Reset,
-            Action::Restart,
-            Action::RestartRun,
-            Action::NextScene,
-        ],
-    ),
-    (
-        "View",
-        &[
-            Action::Camera,
-            Action::Body,
-            Action::Mute,
-            Action::Minimap,
-        ],
-    ),
-    ("Pause & tools", &[Action::Pause, Action::Screenshot]),
+/// The functions the keyboard offers for change (`function::KEYBOARD_GROUPS` has them as the
+/// Keyboard tab shows them), in the order in which a key saved for two stays with the first.
+pub const OFFERED: [Function; NOFFERED] = [
+    Function::Throttle,
+    Function::Brake,
+    Function::SteerLeft,
+    Function::SteerRight,
+    Function::Handbrake,
+    Function::ShiftUp,
+    Function::ShiftDown,
+    Function::Neutral,
+    Function::Engine,
+    Function::InputAids,
+    Function::Reset,
+    Function::BackToStart,
+    Function::NextScene,
+    Function::Camera,
+    Function::Body,
+    Function::EngineSound,
+    Function::Pause,
+    Function::Screenshot,
+    Function::CarControl,
+    Function::Car,
+    Function::StartRun,
+    Function::RestartRun,
+    Function::Minimap,
 ];
 
-impl Action {
-    pub const ALL: [Action; NACT] = [
-        Action::Throttle,
-        Action::Brake,
-        Action::SteerLeft,
-        Action::SteerRight,
-        Action::Handbrake,
-        Action::ShiftUp,
-        Action::ShiftDown,
-        Action::Neutral,
-        Action::Engine,
-        Action::Aids,
-        Action::Reset,
-        Action::Restart,
-        Action::NextScene,
-        Action::Camera,
-        Action::Body,
-        Action::Mute,
-        Action::Pause,
-        Action::Screenshot,
-        Action::CarControl,
-        Action::Car,
-        Action::StartRun,
-        Action::RestartRun,
-        Action::Minimap,
-    ];
-
-    pub fn idx(self) -> usize {
-        self as usize
-    }
-
-    /// The name in `controls.json`.
-    pub fn key(self) -> &'static str {
-        match self {
-            Action::Throttle => "throttle",
-            Action::Brake => "brake",
-            Action::SteerLeft => "steer_left",
-            Action::SteerRight => "steer_right",
-            Action::Handbrake => "handbrake",
-            Action::ShiftUp => "shift_up",
-            Action::ShiftDown => "shift_down",
-            Action::Neutral => "neutral",
-            Action::Engine => "engine",
-            Action::Aids => "input_aids",
-            Action::Reset => "reset",
-            Action::Restart => "back_to_start",
-            Action::NextScene => "next_scene",
-            Action::Camera => "camera",
-            Action::Body => "body",
-            Action::Mute => "engine_sound",
-            Action::Pause => "pause",
-            Action::Screenshot => "screenshot",
-            Action::CarControl => "car_control",
-            Action::Car => "car",
-            Action::StartRun => "start_run",
-            Action::RestartRun => "restart_run",
-            Action::Minimap => "minimap",
-        }
-    }
-
-    pub fn title(self) -> &'static str {
-        match self {
-            Action::Throttle => "throttle",
-            Action::Brake => "brake",
-            Action::SteerLeft => "steer left",
-            Action::SteerRight => "steer right",
-            Action::Handbrake => "handbrake",
-            Action::ShiftUp => "shift up",
-            Action::ShiftDown => "shift down",
-            Action::Neutral => "neutral",
-            Action::Engine => "switch engine",
-            Action::Aids => "input aids on / off",
-            Action::Reset => "reset the car",
-            Action::Restart => "back to the start",
-            Action::NextScene => "next scene",
-            Action::Camera => "camera",
-            Action::Body => "body view",
-            Action::Mute => "engine sound on / off",
-            Action::Pause => "pause / replay",
-            Action::Screenshot => "screenshot + notes",
-            Action::CarControl => "car's own control",
-            Action::Car => "next car",
-            Action::StartRun => "start the run",
-            Action::RestartRun => "restart the run (circuit, yard, coast road)",
-            Action::Minimap => "minimap near / wide / off",
-        }
-    }
-
-    /// Driving controls: they always keep at least one key.
-    pub fn driving(self) -> bool {
-        matches!(
-            self,
-            Action::Throttle | Action::Brake | Action::SteerLeft | Action::SteerRight
-        )
-    }
-
-    /// The default keys.
+/// A function's keys on the keyboard.
+impl Function {
+    /// The default keys: the function's in each layout of the game's keyboard file.
+    ///
+    /// The file's choices that are not plain from it: back to the start is R's reset with the
+    /// command modifier, the run's restart the start's Y with it, a restart being a start
+    /// again. In a browser (the file's `web`) they have Backspace and Enter too, should the
+    /// browser keep Cmd-R / Ctrl-R (page reload) or Cmd-Y / Ctrl-Y (history, redo) for itself;
+    /// the game asks it not to (the canvas's key events are not passed on). Enter is a choice,
+    /// assumed: it is free outside the name prompt (which takes every key while open) and a
+    /// deliberate press, away from the driving keys. The car's own control has the 4x4 lever's
+    /// X and the sunroof's J, the two it was merged from. The start's Y and the minimap's U
+    /// were free, above the driving keys (M, for map, shifts down).
     pub fn defaults(self) -> [Option<Bind>; SLOTS] {
-        use KeyCode as K;
-        if self == Action::Restart {
-            // Cmd-R (Ctrl-R off Apple systems): R's reset with the modifier. In a browser
-            // also Backspace, should the browser keep Cmd-R / Ctrl-R (page reload) for
-            // itself; the game asks it not to (the canvas's key events are not passed on).
-            let web = cfg!(target_arch = "wasm32").then_some(Bind::key(K::Backspace));
-            return [Some(Bind::cmd(K::KeyR)), web];
-        }
-        if self == Action::RestartRun {
-            // Cmd-Y (Ctrl-Y off Apple systems): the start's Y with the modifier, a restart
-            // being a start again. (It was Y alone until the start had a key.) In a browser
-            // also Enter, should the browser keep Cmd-Y / Ctrl-Y (history, redo) for
-            // itself. Design choice, assumed: Enter is free outside the name prompt
-            // (which takes every key while open) and a deliberate press, away from the
-            // driving keys; Backspace is back to the start's there.
-            let web = cfg!(target_arch = "wasm32").then_some(Bind::key(K::Enter));
-            return [Some(Bind::cmd(K::KeyY)), web];
-        }
-        let (a, b) = match self {
-            Action::Throttle => (K::ArrowUp, Some(K::KeyW)),
-            Action::Brake => (K::ArrowDown, Some(K::KeyS)),
-            Action::SteerLeft => (K::ArrowLeft, Some(K::KeyA)),
-            Action::SteerRight => (K::ArrowRight, Some(K::KeyD)),
-            Action::Handbrake => (K::Space, None),
-            Action::ShiftUp => (K::KeyK, Some(K::KeyE)),
-            Action::ShiftDown => (K::KeyM, Some(K::KeyQ)),
-            Action::Neutral => (K::KeyN, None),
-            Action::Engine => (K::KeyL, None),
-            Action::Aids => (K::KeyT, None),
-            Action::Reset => (K::KeyR, None),
-            Action::Restart | Action::RestartRun => unreachable!("above"),
-            Action::NextScene => (K::KeyG, None),
-            Action::Camera => (K::KeyC, None),
-            Action::Body => (K::KeyB, None),
-            Action::Mute => (K::KeyV, None),
-            Action::Pause => (K::KeyP, None),
-            Action::Screenshot => (K::KeyI, None),
-            // X: the 4x4 lever's key before the merge; J the sunroof's, kept as a second.
-            Action::CarControl => (K::KeyX, Some(K::KeyJ)),
-            // O: the other car.
-            Action::Car => (K::KeyO, None),
-            // Y: free, by T and U above the driving keys (the run's restart's until the
-            // start had a key).
-            Action::StartRun => (K::KeyY, None),
-            // U: free, beside Y (M, map, is the shift-down key).
-            Action::Minimap => (K::KeyU, None),
-        };
-        [Some(Bind::key(a)), b.map(Bind::key)]
+        LAYOUTS.map(|name| bindings::keyboard().layout(name)?.key(self))
     }
 
-    /// Defaults this action had before (a saved file holding exactly these was saved with
+    /// Defaults this function had before (a saved file holding exactly these was saved with
     /// the defaults of its day and gets today's): back to the start was Backspace until
     /// it became Cmd-R / Ctrl-R; the run's restart was Y until the start took it.
     fn old_defaults(self) -> Option<[Option<Bind>; SLOTS]> {
         match self {
-            Action::Restart => Some([Some(Bind::key(KeyCode::Backspace)), None]),
-            Action::RestartRun => Some([Some(Bind::key(KeyCode::KeyY)), None]),
+            Function::BackToStart => Some([Some(Bind::key(KeyCode::Backspace)), None]),
+            Function::RestartRun => Some([Some(Bind::key(KeyCode::KeyY)), None]),
             _ => None,
         }
     }
 
-    /// The entries this action was saved under before it had its own (`from_json` reads
+    /// The entries this function was saved under before it had its own (`from_json` reads
     /// them when its own is missing): the car's own control was the 4x4 lever and the
-    /// sunroof, one action each.
+    /// sunroof, one entry each.
     fn old_keys(self) -> &'static [&'static str] {
         match self {
-            Action::CarControl => &["four_wheel_drive", "sunroof"],
+            Function::CarControl => &["four_wheel_drive", "sunroof"],
             _ => &[],
         }
     }
 }
 
-/// Keys that belong to the game and cannot be given to an action: help (H, F1), every
-/// F key, the drawer (Tab) and Esc.
+/// Keys that belong to the game and cannot be given to a function: help (H, F1), every
+/// F key, the drawer (Tab) and Esc (the file's `reserved` keys, and those `fixed` for a
+/// function that acts always).
 pub fn is_fixed(k: KeyCode) -> bool {
-    use KeyCode as K;
-    matches!(
-        k,
-        K::KeyH
-            | K::Tab
-            | K::Escape
-            | K::F1
-            | K::F2
-            | K::F3
-            | K::F4
-            | K::F5
-            | K::F6
-            | K::F7
-            | K::F8
-            | K::F9
-            | K::F10
-            | K::F11
-            | K::F12
-            | K::F13
-            | K::F14
-            | K::F15
-            | K::F16
-            | K::F17
-            | K::F18
-            | K::F19
-            | K::F20
-            | K::F21
-            | K::F22
-            | K::F23
-            | K::F24
-            | K::F25
-            | K::F26
-            | K::F27
-            | K::F28
-            | K::F29
-            | K::F30
-            | K::F31
-            | K::F32
-            | K::F33
-            | K::F34
-            | K::F35
-    )
+    bindings::keyboard().keeps(k)
 }
 
 /// The telemetry replay's own keys (fixed, used only while replaying).
-pub const REPLAY_KEYS: [KeyCode; 9] = [
-    KeyCode::Space,
-    KeyCode::ArrowLeft,
-    KeyCode::ArrowRight,
-    KeyCode::ArrowUp,
-    KeyCode::ArrowDown,
-    KeyCode::BracketLeft,
-    KeyCode::BracketRight,
-    KeyCode::Home,
-    KeyCode::End,
-];
-
 pub fn is_replay_key(k: KeyCode) -> bool {
-    REPLAY_KEYS.contains(&k)
+    bindings::keyboard().works_the_replay(k)
 }
 
-/// While paused (replaying), a key of action `a` that is also a replay key works the
+/// While paused (replaying), a key of function `a` that is also a replay key works the
 /// replay only, except for Pause: it always pauses and resumes (so a Pause bound only to a
 /// replay key still gets back to the live car).
-pub fn skip_while_paused(paused: bool, a: Action, k: KeyCode) -> bool {
-    paused && a != Action::Pause && is_replay_key(k)
+pub fn skip_while_paused(paused: bool, a: Function, k: KeyCode) -> bool {
+    paused && a != Function::Pause && is_replay_key(k)
 }
 
 /// Every key that has a stable name (all but `Unidentified`).
@@ -701,10 +490,10 @@ pub fn parse_key(s: &str) -> Option<KeyCode> {
     NAMED.iter().copied().find(|k| format!("{k:?}") == s)
 }
 
-/// The prefix of a binding with the command modifier in `controls.json`.
+/// The prefix of a binding with the command modifier in a file.
 const MOD: &str = "Mod+";
 
-/// A binding's name in `controls.json`: the key's name, `"Mod+"` before it with the
+/// A binding's name in a file: the key's name, `"Mod+"` before it with the
 /// command modifier.
 pub fn bind_name(b: Bind) -> Option<String> {
     key_name(b.key).map(|n| if b.cmd { format!("{MOD}{n}") } else { n })
@@ -834,23 +623,64 @@ pub fn text_label(k: KeyCode) -> String {
     s.to_string()
 }
 
-/// Why a key cannot be given to an action.
+/// The keycap labels of the keys fixed for `f` ("H", "F1").
+pub fn fixed_caps(f: Function) -> Vec<String> {
+    let keys = bindings::keyboard().fixed(f).iter();
+    keys.copied().map(bind_cap).collect()
+}
+
+/// The keys fixed for `f`, for a sentence: "H or F1".
+pub fn fixed_label(f: Function) -> String {
+    let keys = bindings::keyboard().fixed(f).iter();
+    keys.copied()
+        .map(bind_text)
+        .collect::<Vec<_>>()
+        .join(" or ")
+}
+
+/// The first key fixed for `f`, for a hint: "Enter" (empty: none is).
+pub fn fixed_first(f: Function) -> String {
+    let first = bindings::keyboard().fixed(f).first();
+    first.copied().map(bind_text).unwrap_or_default()
+}
+
+/// Why a key cannot be given to a function.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Refusal {
-    /// H, F1, every F key, Tab, Esc (with the command modifier too).
+    /// H, F1, every F key, Tab, Esc (with the command modifier too): no function's
+    /// (`Bindings::keeps`).
     Fixed(KeyCode),
+    /// Fixed for a function that acts when the one it was to be given to does: the globe's keys,
+    /// for the screenshot (`Bindings::holder`).
+    Held {
+        key: KeyCode,
+        by: Function,
+        to: Function,
+    },
     /// A key without a stable name (cannot be saved).
     Unnamed,
-    /// The key is the last one of a driving action.
-    LastKey(Action),
+    /// The key is the last one of a driving function.
+    LastKey(Function),
 }
 
 impl Refusal {
     pub fn message(self) -> String {
         match self {
-            Refusal::Fixed(k) => format!("{} is fixed (help, drawer, panels, quit)", text_label(k)),
+            Refusal::Fixed(k) => match bindings::keyboard().always_fixed(k) {
+                Some(f) => format!("{} is fixed ({})", text_label(k), f.def().title),
+                None => format!("{} is kept free", text_label(k)),
+            },
+            Refusal::Held { key, by, to } => {
+                let whose = if by.def().when.globe {
+                    "the globe's".to_string()
+                } else {
+                    format!("fixed for \"{}\"", by.def().title)
+                };
+                let (key, to) = (text_label(key), to.def().title);
+                format!("{key} is {whose}, and \"{to}\" works there too")
+            }
             Refusal::Unnamed => "that key cannot be bound".into(),
-            Refusal::LastKey(a) => format!("{} needs at least one key", a.title()),
+            Refusal::LastKey(a) => format!("{} needs at least one key", a.def().title),
         }
     }
 }
@@ -860,42 +690,94 @@ impl Refusal {
 pub enum Outcome {
     /// Bound (or it already was).
     Bound,
-    /// The key belongs to another action: bind only after a confirming click
-    /// (`take_over`), which takes it from that action.
-    Conflict(Action),
+    /// The key belongs to another function: bind only after a confirming click
+    /// (`take_over`), which takes it from that function.
+    Conflict(Function),
 }
 
+/// The keys the game is played on: the keyboard's layouts, each with at most one key for a
+/// function. A key stays in the layout it was given in, also as the function's only one.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct KeyMap {
-    pub binds: [[Option<Bind>; SLOTS]; NACT],
+    layouts: [Layout; SLOTS],
 }
 
 impl Default for KeyMap {
     fn default() -> Self {
-        KeyMap {
-            binds: Action::ALL.map(|a| a.defaults()),
-        }
+        KeyMap::of(bindings::keyboard())
     }
 }
 
 impl KeyMap {
-    /// An action's bindings, in slot order.
-    pub fn bound(&self, a: Action) -> impl Iterator<Item = Bind> + '_ {
-        self.binds[a.idx()].iter().flatten().copied()
+    /// The keys of a keyboard's file: the game's, or a player's, which has the same layouts.
+    pub fn of(keyboard: &Bindings) -> KeyMap {
+        let of = |name: &str| keyboard.layout(name).cloned();
+        KeyMap {
+            layouts: LAYOUTS.map(|name| of(name).expect("a layout of the game's")),
+        }
     }
 
-    /// An action's keys, in slot order (without their modifier; the tests' shorthand).
+    /// The layouts, in slot order.
+    pub fn layouts(&self) -> &[Layout; SLOTS] {
+        &self.layouts
+    }
+
+    /// The map with the layouts whose name `keeps` alone; the others have no keys in it.
+    pub fn only(&self, keeps: impl Fn(&str) -> bool) -> KeyMap {
+        let mut map = self.clone();
+        for layout in map.layouts.iter_mut().filter(|l| !keeps(&l.name)) {
+            for f in OFFERED {
+                layout.set(f, None);
+            }
+        }
+        map
+    }
+
+    /// What `layout`, one of this map's, gives in the frame `input` is of: each function whose
+    /// key is held, and each one-shot function whose key was pressed. The modifier's rules
+    /// (`modifier_fits`) look at the keys of every layout: they share one keyboard. `paused`:
+    /// the replay's keys work the replay only (`skip_while_paused`).
+    pub fn read(&self, layout: &Layout, input: &ButtonInput<KeyCode>, paused: bool) -> Reading {
+        let mut r = Reading::default();
+        for f in OFFERED {
+            let Some(b) = layout.key(f) else {
+                continue;
+            };
+            r.held.insert_if(f, self.holds(input, b));
+            // (The driving keys are positions, not presses.)
+            let press = f.def().kind == Kind::Press && !skip_while_paused(paused, f, b.key);
+            r.pressed.insert_if(f, press && self.fires(input, b));
+        }
+        r
+    }
+
+    /// A function's bindings, in slot order.
+    pub fn bound(&self, a: Function) -> impl Iterator<Item = Bind> + '_ {
+        self.layouts.iter().filter_map(move |l| l.key(a))
+    }
+
+    /// A function's slots: its key in each layout.
+    pub fn binds(&self, a: Function) -> [Option<Bind>; SLOTS] {
+        std::array::from_fn(|i| self.layouts[i].key(a))
+    }
+
+    /// A function's keys, in slot order (without their modifier; the tests' shorthand).
     #[cfg(test)]
-    pub fn keys(&self, a: Action) -> impl Iterator<Item = KeyCode> + '_ {
+    pub fn keys(&self, a: Function) -> impl Iterator<Item = KeyCode> + '_ {
         self.bound(a).map(|b| b.key)
     }
 
-    pub fn count(&self, a: Action) -> usize {
+    pub fn count(&self, a: Function) -> usize {
         self.bound(a).count()
     }
 
+    /// The last of a function's slots that has a key.
+    pub fn last(&self, a: Function) -> Option<usize> {
+        self.layouts.iter().rposition(|l| l.key(a).is_some())
+    }
+
     /// Whether the modifier state lets binding `b` act: with the command modifier held
-    /// for a `cmd` binding; for a plain one, unless the modifier is held and some action
+    /// for a `cmd` binding; for a plain one, unless the modifier is held and some function
     /// has the same key with it (so Cmd-R does not also fire R).
     fn modifier_fits(&self, input: &ButtonInput<KeyCode>, b: Bind) -> bool {
         let held = self.cmd_down(input);
@@ -907,7 +789,7 @@ impl KeyMap {
     }
 
     /// Whether the command modifier is held as a modifier: a Ctrl or Cmd key that is bound
-    /// on its own to an action (a Ctrl handbrake) does not count, so holding it does not
+    /// on its own to a function (a Ctrl handbrake) does not count, so holding it does not
     /// turn R into Ctrl-R.
     fn cmd_down(&self, input: &ButtonInput<KeyCode>) -> bool {
         cmd_keys()
@@ -915,50 +797,56 @@ impl KeyMap {
             .any(|k| input.pressed(k) && self.owner(k).is_none())
     }
 
-    /// Any of the action's keys held (with its modifier).
-    pub fn pressed(&self, input: &ButtonInput<KeyCode>, a: Action) -> bool {
-        self.bound(a)
-            .any(|b| input.pressed(b.key) && self.modifier_fits(input, b))
+    /// Any of the function's keys held (with its modifier). (The game asks the driver, which
+    /// goes by whose layout it is, `controls::driver`.)
+    #[cfg(test)]
+    pub fn pressed(&self, input: &ButtonInput<KeyCode>, a: Function) -> bool {
+        self.bound(a).any(|b| self.holds(input, b))
     }
 
-    /// Any of the action's keys pressed this frame, with its modifier (`skip`: keys that
-    /// do not count now). A plain binding of an editing key (`EDIT_KEYS`) does not fire
-    /// with the command modifier held: Cmd-C (Ctrl-C) copies selected text in the game's
-    /// panels (`egui_copy`) and must not also switch the camera. (Held actions, `pressed`,
-    /// are left alone: A still steers with Cmd held.)
+    /// Binding `b` held, with its modifier.
+    fn holds(&self, input: &ButtonInput<KeyCode>, b: Bind) -> bool {
+        input.pressed(b.key) && self.modifier_fits(input, b)
+    }
+
+    /// Binding `b` pressed this frame, with its modifier. A plain binding of an editing key
+    /// (`EDIT_KEYS`) does not fire with the command modifier held: Cmd-C (Ctrl-C) copies
+    /// selected text in the game's panels (`egui_copy`) and must not also switch the camera.
+    /// (Held functions, `holds`, are left alone: A still steers with Cmd held.)
+    fn fires(&self, input: &ButtonInput<KeyCode>, b: Bind) -> bool {
+        input.just_pressed(b.key)
+            && self.modifier_fits(input, b)
+            && !(!b.cmd && EDIT_KEYS.contains(&b.key) && self.cmd_down(input))
+    }
+
+    /// Any of the function's keys pressed this frame (`fires`; `skip`: keys that do not
+    /// count now). (The game asks the driver, as for `pressed`.)
+    #[cfg(test)]
     pub fn just_pressed(
         &self,
         input: &ButtonInput<KeyCode>,
-        a: Action,
+        a: Function,
         skip: impl Fn(KeyCode) -> bool,
     ) -> bool {
-        let cmd = self.cmd_down(input);
-        self.bound(a).any(|b| {
-            input.just_pressed(b.key)
-                && !skip(b.key)
-                && self.modifier_fits(input, b)
-                && !(cmd && !b.cmd && EDIT_KEYS.contains(&b.key))
-        })
+        self.bound(a).any(|b| !skip(b.key) && self.fires(input, b))
     }
 
-    /// The action holding binding `b` (and its slot).
-    pub fn owner(&self, b: impl Into<Bind>) -> Option<(Action, usize)> {
+    /// The function holding binding `b` (and its slot).
+    pub fn owner(&self, b: impl Into<Bind>) -> Option<(Function, usize)> {
         let b = b.into();
-        Action::ALL.iter().find_map(|&a| {
-            self.binds[a.idx()]
-                .iter()
-                .position(|s| *s == Some(b))
-                .map(|i| (a, i))
+        OFFERED.iter().find_map(|&a| {
+            let slot = self.layouts.iter().position(|l| l.key(a) == Some(b))?;
+            Some((a, slot))
         })
     }
 
-    /// The keycap labels of an action ("up", "W", "Cmd+R").
-    pub fn caps(&self, a: Action) -> Vec<String> {
+    /// The keycap labels of a function ("up", "W", "Cmd+R").
+    pub fn caps(&self, a: Function) -> Vec<String> {
         self.bound(a).map(bind_cap).collect()
     }
 
-    /// The action's keys for a sentence: "R", "K or E", "Ctrl+R", "unbound".
-    pub fn label(&self, a: Action) -> String {
+    /// The function's keys for a sentence: "R", "K or E", "Ctrl+R", "unbound".
+    pub fn label(&self, a: Function) -> String {
         let v: Vec<String> = self.bound(a).map(bind_text).collect();
         if v.is_empty() {
             "unbound".into()
@@ -968,98 +856,111 @@ impl KeyMap {
     }
 
     /// The first key's label, for a short hint such as "(P)" (`None` if unbound).
-    pub fn first(&self, a: Action) -> Option<String> {
+    pub fn first(&self, a: Function) -> Option<String> {
         self.bound(a).next().map(bind_text)
     }
 
-    /// " (P)" with the action's first key, empty when it has none (button and HUD hints).
-    pub fn hint(&self, a: Action) -> String {
+    /// " (P)" with the function's first key, empty when it has none (button and HUD hints).
+    pub fn hint(&self, a: Function) -> String {
         self.first(a).map(|k| format!(" ({k})")).unwrap_or_default()
     }
 
     /// Whether the replay should act on `k`: a replay key, not bound to Pause (Pause wins).
     pub fn replay_uses(&self, k: KeyCode) -> bool {
-        is_replay_key(k) && !self.bound(Action::Pause).any(|x| x == Bind::key(k))
-    }
-
-    /// Move a key in slot 1 to an empty slot 0.
-    fn compact(&mut self, a: Action) {
-        let b = &mut self.binds[a.idx()];
-        if b[0].is_none() {
-            b.swap(0, 1);
-        }
+        is_replay_key(k) && !self.bound(Function::Pause).any(|x| x == Bind::key(k))
     }
 
     /// A key (with or without the command modifier) pressed while capturing `slot` of
-    /// `a`. Refuses fixed and unnamed keys and, for a binding another action holds, asks
-    /// for a confirmation (`Outcome::Conflict`) unless that is the other action's last
-    /// driving key (refused).
+    /// `a`. Refuses unnamed keys and those fixed for another function that acts when `a` does
+    /// (`Bindings::refuses`). The function's own key from its other slot moves to this one. For
+    /// a binding another function holds, asks for a confirmation (`Outcome::Conflict`) unless
+    /// that is the other function's last driving key (refused).
     pub fn assign(
         &mut self,
-        a: Action,
+        a: Function,
         slot: usize,
         k: impl Into<Bind>,
     ) -> Result<Outcome, Refusal> {
         let k = k.into();
-        if is_fixed(k.key) {
-            return Err(Refusal::Fixed(k.key));
-        }
+        Self::allowed(k, a)?;
         if bind_name(k).is_none() || k.cmd && is_cmd_key_any(k.key) {
             return Err(Refusal::Unnamed);
         }
         match self.owner(k) {
-            Some((o, _)) if o == a => Ok(Outcome::Bound),
-            Some((o, _)) => {
+            Some((o, _)) if o != a => {
                 if o.driving() && self.count(o) == 1 {
                     Err(Refusal::LastKey(o))
                 } else {
                     Ok(Outcome::Conflict(o))
                 }
             }
-            None => {
-                self.binds[a.idx()][slot.min(SLOTS - 1)] = Some(k);
-                self.compact(a);
+            _ => {
+                self.put(a, slot, k);
                 Ok(Outcome::Bound)
             }
         }
     }
 
-    /// The confirmed takeover: `k` leaves the action that had it and goes to `slot` of
+    /// The confirmed takeover: `k` leaves the function that had it and goes to `slot` of
     /// `a`. The same checks as `assign`.
-    pub fn take_over(&mut self, a: Action, slot: usize, k: impl Into<Bind>) -> Result<(), Refusal> {
+    pub fn take_over(
+        &mut self,
+        a: Function,
+        slot: usize,
+        k: impl Into<Bind>,
+    ) -> Result<(), Refusal> {
         let k = k.into();
-        if is_fixed(k.key) {
-            return Err(Refusal::Fixed(k.key));
-        }
+        Self::allowed(k, a)?;
         if bind_name(k).is_none() || k.cmd && is_cmd_key_any(k.key) {
             return Err(Refusal::Unnamed);
         }
-        if let Some((o, i)) = self.owner(k) {
-            if o == a {
-                return Ok(());
-            }
+        if let Some((o, i)) = self.owner(k).filter(|(o, _)| *o != a) {
             if o.driving() && self.count(o) == 1 {
                 return Err(Refusal::LastKey(o));
             }
-            self.binds[o.idx()][i] = None;
-            self.compact(o);
+            self.layouts[i].set(o, None);
         }
-        self.binds[a.idx()][slot.min(SLOTS - 1)] = Some(k);
-        self.compact(a);
+        self.put(a, slot, k);
         Ok(())
     }
 
-    /// Clear one slot; a driving action keeps its last key.
-    pub fn clear(&mut self, a: Action, slot: usize) -> Result<(), Refusal> {
+    /// Whether the game's own keys leave `k` to `a` (`Bindings::refuses`).
+    fn allowed(k: Bind, a: Function) -> Result<(), Refusal> {
+        let keyboard = bindings::keyboard();
+        if keyboard.keeps(k.key) {
+            return Err(Refusal::Fixed(k.key));
+        }
+        match keyboard.holder(k, a) {
+            Some(by) => Err(Refusal::Held {
+                key: k.key,
+                by,
+                to: a,
+            }),
+            None => Ok(()),
+        }
+    }
+
+    /// `k`, which no other function has, in `slot` of `a`, in place of the key there. One that
+    /// `a` had in its other slot moves here.
+    fn put(&mut self, a: Function, slot: usize, k: Bind) {
+        for layout in &mut self.layouts {
+            if layout.key(a) == Some(k) {
+                layout.set(a, None);
+            }
+        }
+        self.layouts[slot.min(SLOTS - 1)].set(a, Some(k));
+    }
+
+    /// Clear one slot; a driving function keeps its last key.
+    pub fn clear(&mut self, a: Function, slot: usize) -> Result<(), Refusal> {
         let slot = slot.min(SLOTS - 1);
-        if self.binds[a.idx()][slot].is_none() {
+        if self.layouts[slot].key(a).is_none() {
             return Ok(());
         }
         if a.driving() && self.count(a) == 1 {
             return Err(Refusal::LastKey(a));
         }
-        self.binds[a.idx()][slot] = None;
-        self.compact(a);
+        self.layouts[slot].set(a, None);
         Ok(())
     }
 
@@ -1067,31 +968,35 @@ impl KeyMap {
         *self == KeyMap::default()
     }
 
-    /// `{"throttle": ["ArrowUp", "KeyW"], "back_to_start": ["Mod+KeyR"], ...}`
+    /// The map as games before the keyboard file saved it in `controls.json`, for the tests of
+    /// what is read from there: `{"throttle": ["ArrowUp", "KeyW"], "back_to_start":
+    /// ["Mod+KeyR"], ...}`
+    #[cfg(test)]
     pub fn to_json(&self) -> Value {
-        let mut m = Map::new();
-        for a in Action::ALL {
+        let mut m = serde_json::Map::new();
+        for a in OFFERED {
             let v: Vec<Value> = self
                 .bound(a)
                 .filter_map(bind_name)
                 .map(Value::String)
                 .collect();
-            m.insert(a.key().into(), Value::Array(v));
+            m.insert(a.def().key.into(), Value::Array(v));
         }
         Value::Object(m)
     }
 
-    /// Per action: its saved keys, or its defaults when the entry is missing, is not a
-    /// list of at most two known key names, names a fixed key, leaves a driving action
-    /// without a key, or is exactly an earlier default (`old_defaults`: Backspace for back
-    /// to the start, Y for the run's restart). A missing entry of an action that had
-    /// others before (`old_keys`: the car's own control) takes theirs. A key saved for two
-    /// actions stays with the first (in `Action::ALL` order).
+    /// The keys saved in `controls.json` by a game before the keyboard file had them
+    /// (`controls::saved_keys`). Per function: its saved keys, or its defaults when the entry
+    /// is missing, is not a list of at most two known key names, names a fixed key, leaves a
+    /// driving function without a key, or is exactly an earlier default (`old_defaults`:
+    /// Backspace for back to the start, Y for the run's restart). A missing entry of a function
+    /// that had others before (`old_keys`: the car's own control) takes theirs. A key saved for
+    /// two functions stays with the first (in `OFFERED` order).
     pub fn from_json(v: &Value) -> KeyMap {
         let mut m = KeyMap::default();
-        let parse = |a: Action| -> Option<[Option<Bind>; SLOTS]> {
+        let parse = |a: Function| -> Option<[Option<Bind>; SLOTS]> {
             let old;
-            let arr = match v.get(a.key()) {
+            let arr = match v.get(a.def().key) {
                 Some(x) => x.as_array()?,
                 None => {
                     old = carried_over(v, a)?;
@@ -1118,7 +1023,7 @@ impl KeyMap {
             Some(out)
         };
         let mut taken: Vec<Bind> = Vec::new();
-        for a in Action::ALL {
+        for a in OFFERED {
             let mut b = parse(a).unwrap_or_else(|| a.defaults());
             if b[0] == b[1] {
                 b[1] = None;
@@ -1129,21 +1034,22 @@ impl KeyMap {
                 }
             }
             if a.driving() && b.iter().all(|k| k.is_none()) {
-                // Its saved keys went to an earlier action: its free defaults.
+                // Its saved keys went to an earlier function: its free defaults.
                 b = a.defaults().map(|k| k.filter(|k| !taken.contains(k)));
             }
             taken.extend(b.iter().flatten());
-            m.binds[a.idx()] = b;
-            m.compact(a);
+            for (layout, k) in m.layouts.iter_mut().zip(b) {
+                layout.set(a, k);
+            }
         }
         m
     }
 }
 
-/// A map saved before action `a` had an entry of its own (`Action::old_keys`): the first
+/// A map saved before function `a` had an entry of its own (`Function::old_keys`): the first
 /// key of each old entry, in order, none twice (`None`: no old entry has a key, and `a`
 /// gets its defaults).
-fn carried_over(v: &Value, a: Action) -> Option<Vec<Value>> {
+fn carried_over(v: &Value, a: Function) -> Option<Vec<Value>> {
     let mut out: Vec<Value> = Vec::new();
     for k in a.old_keys() {
         let first = v.get(*k).and_then(|x| x.as_array()).and_then(|x| x.first());
@@ -1157,6 +1063,7 @@ fn carried_over(v: &Value, a: Action) -> Option<Vec<Value>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::controls::function::KEYBOARD_GROUPS;
     use serde_json::json;
     use KeyCode as K;
 
@@ -1164,28 +1071,28 @@ mod tests {
     fn defaults_are_the_approved_layout() {
         let m = KeyMap::default();
         // (Back to the start and the run's restart, with their modifier, below.)
-        let want: [(Action, &[KeyCode]); NACT - 2] = [
-            (Action::Throttle, &[K::ArrowUp, K::KeyW]),
-            (Action::Brake, &[K::ArrowDown, K::KeyS]),
-            (Action::SteerLeft, &[K::ArrowLeft, K::KeyA]),
-            (Action::SteerRight, &[K::ArrowRight, K::KeyD]),
-            (Action::Handbrake, &[K::Space]),
-            (Action::ShiftUp, &[K::KeyK, K::KeyE]),
-            (Action::ShiftDown, &[K::KeyM, K::KeyQ]),
-            (Action::Neutral, &[K::KeyN]),
-            (Action::Reset, &[K::KeyR]),
-            (Action::NextScene, &[K::KeyG]),
-            (Action::Camera, &[K::KeyC]),
-            (Action::Body, &[K::KeyB]),
-            (Action::Pause, &[K::KeyP]),
-            (Action::Aids, &[K::KeyT]),
-            (Action::Engine, &[K::KeyL]),
-            (Action::Mute, &[K::KeyV]),
-            (Action::Screenshot, &[K::KeyI]),
-            (Action::CarControl, &[K::KeyX, K::KeyJ]),
-            (Action::Car, &[K::KeyO]),
-            (Action::StartRun, &[K::KeyY]),
-            (Action::Minimap, &[K::KeyU]),
+        let want: [(Function, &[KeyCode]); NOFFERED - 2] = [
+            (Function::Throttle, &[K::ArrowUp, K::KeyW]),
+            (Function::Brake, &[K::ArrowDown, K::KeyS]),
+            (Function::SteerLeft, &[K::ArrowLeft, K::KeyA]),
+            (Function::SteerRight, &[K::ArrowRight, K::KeyD]),
+            (Function::Handbrake, &[K::Space]),
+            (Function::ShiftUp, &[K::KeyK, K::KeyE]),
+            (Function::ShiftDown, &[K::KeyM, K::KeyQ]),
+            (Function::Neutral, &[K::KeyN]),
+            (Function::Reset, &[K::KeyR]),
+            (Function::NextScene, &[K::KeyG]),
+            (Function::Camera, &[K::KeyC]),
+            (Function::Body, &[K::KeyB]),
+            (Function::Pause, &[K::KeyP]),
+            (Function::InputAids, &[K::KeyT]),
+            (Function::Engine, &[K::KeyL]),
+            (Function::EngineSound, &[K::KeyV]),
+            (Function::Screenshot, &[K::KeyI]),
+            (Function::CarControl, &[K::KeyX, K::KeyJ]),
+            (Function::Car, &[K::KeyO]),
+            (Function::StartRun, &[K::KeyY]),
+            (Function::Minimap, &[K::KeyU]),
         ];
         for (a, ks) in want {
             assert_eq!(
@@ -1199,7 +1106,7 @@ mod tests {
         if cfg!(target_arch = "wasm32") {
             restart.push(Bind::key(K::Backspace));
         }
-        assert_eq!(m.bound(Action::Restart).collect::<Vec<_>>(), restart);
+        assert_eq!(m.bound(Function::BackToStart).collect::<Vec<_>>(), restart);
         // The run's restart: Cmd-Y (Ctrl-Y off Apple systems), Y being the start's; in a
         // browser Enter too (the browser may keep Cmd-Y / Ctrl-Y for itself).
         let mut restart_run = vec![Bind::cmd(K::KeyY)];
@@ -1207,21 +1114,21 @@ mod tests {
             restart_run.push(Bind::key(K::Enter));
         }
         assert_eq!(
-            m.bound(Action::RestartRun).collect::<Vec<_>>(),
+            m.bound(Function::RestartRun).collect::<Vec<_>>(),
             restart_run
         );
         // Every action once, no binding twice, no fixed key.
-        let mut all: Vec<Bind> = Action::ALL.iter().flat_map(|&a| m.bound(a)).collect();
+        let mut all: Vec<Bind> = OFFERED.iter().flat_map(|&a| m.bound(a)).collect();
         assert!(all.iter().all(|k| !is_fixed(k.key)));
         let n = all.len();
         all.sort();
         all.dedup();
         assert_eq!(all.len(), n);
-        for (i, a) in Action::ALL.iter().enumerate() {
+        for (i, a) in Function::ALL.iter().enumerate() {
             assert_eq!(a.idx(), i);
         }
-        let grouped: usize = GROUPS.iter().map(|g| g.1.len()).sum();
-        assert_eq!(grouped, NACT);
+        let grouped: usize = KEYBOARD_GROUPS.iter().map(|g| g.1.len()).sum();
+        assert_eq!(grouped, NOFFERED);
     }
 
     /// A map saved before the two car-specific actions merged: the 4x4 lever's first key
@@ -1234,30 +1141,30 @@ mod tests {
             &json!({"four_wheel_drive": ["KeyZ"], "sunroof": ["KeyJ"], "restart_run": ["KeyY"]}),
         );
         assert_eq!(
-            m.bound(Action::CarControl).collect::<Vec<_>>(),
+            m.bound(Function::CarControl).collect::<Vec<_>>(),
             vec![Bind::key(K::KeyZ), Bind::key(K::KeyJ)]
         );
         assert_eq!(
-            m.bound(Action::StartRun).collect::<Vec<_>>(),
+            m.bound(Function::StartRun).collect::<Vec<_>>(),
             vec![Bind::key(K::KeyY)]
         );
         assert_eq!(
-            m.bound(Action::RestartRun).collect::<Vec<_>>(),
+            m.bound(Function::RestartRun).collect::<Vec<_>>(),
             vec![Bind::cmd(K::KeyY)]
         );
         let d = KeyMap::from_json(&json!({"four_wheel_drive": ["KeyX"], "sunroof": ["KeyJ"]}));
         assert_eq!(
-            d.bound(Action::CarControl).collect::<Vec<_>>(),
+            d.bound(Function::CarControl).collect::<Vec<_>>(),
             vec![Bind::key(K::KeyX), Bind::key(K::KeyJ)]
         );
         let s = KeyMap::from_json(&json!({"four_wheel_drive": ["KeyX"], "sunroof": ["KeyX"]}));
         assert_eq!(
-            s.bound(Action::CarControl).collect::<Vec<_>>(),
+            s.bound(Function::CarControl).collect::<Vec<_>>(),
             vec![Bind::key(K::KeyX)]
         );
         let custom = KeyMap::from_json(&json!({"restart_run": ["KeyZ"]}));
         assert_eq!(
-            custom.bound(Action::RestartRun).collect::<Vec<_>>(),
+            custom.bound(Function::RestartRun).collect::<Vec<_>>(),
             vec![Bind::key(K::KeyZ)]
         );
         // A map saved since: its own entry wins over the old ones.
@@ -1265,13 +1172,40 @@ mod tests {
             &json!({"car_control": ["KeyZ"], "four_wheel_drive": ["KeyX"], "sunroof": ["KeyJ"]}),
         );
         assert_eq!(
-            new.bound(Action::CarControl).collect::<Vec<_>>(),
+            new.bound(Function::CarControl).collect::<Vec<_>>(),
             vec![Bind::key(K::KeyZ)]
         );
         // Saved and loaded again: the same map, under the new names only.
         let v = m.to_json();
         assert!(v.get("four_wheel_drive").is_none() && v.get("sunroof").is_none());
         assert_eq!(KeyMap::from_json(&v), m);
+    }
+
+    /// Every key with a name: fixed are these and no others, and so are the replay's.
+    #[test]
+    fn the_keys_the_game_keeps() {
+        let function_key = |k: K| {
+            let name = key_name(k).unwrap();
+            let number = name.strip_prefix('F').and_then(|n| n.parse::<u32>().ok());
+            number.is_some_and(|n| (1..=35).contains(&n))
+        };
+        assert_eq!(NAMED.iter().filter(|k| function_key(**k)).count(), 35);
+        const REPLAY: [K; 9] = [
+            K::Space,
+            K::ArrowLeft,
+            K::ArrowRight,
+            K::ArrowUp,
+            K::ArrowDown,
+            K::BracketLeft,
+            K::BracketRight,
+            K::Home,
+            K::End,
+        ];
+        for &k in NAMED {
+            let kept = function_key(k) || [K::KeyH, K::Tab, K::Escape].contains(&k);
+            assert_eq!(is_fixed(k), kept, "{k:?}");
+            assert_eq!(is_replay_key(k), REPLAY.contains(&k), "{k:?}");
+        }
     }
 
     #[test]
@@ -1290,10 +1224,10 @@ mod tests {
         assert_eq!(cap_label(K::BracketLeft), "[");
         assert_eq!(text_label(K::ArrowUp), "Up arrow");
         let m = KeyMap::default();
-        assert_eq!(m.label(Action::ShiftUp), "K or E");
-        assert_eq!(m.first(Action::Pause).as_deref(), Some("P"));
+        assert_eq!(m.label(Function::ShiftUp), "K or E");
+        assert_eq!(m.first(Function::Pause).as_deref(), Some("P"));
         let c = cmd_name();
-        assert_eq!(m.first(Action::Restart), Some(format!("{c}+R")));
+        assert_eq!(m.first(Function::BackToStart), Some(format!("{c}+R")));
         assert_eq!(bind_cap(Bind::cmd(K::ArrowUp)), format!("{c}+{CAP_UP}"));
         assert_eq!(bind_name(Bind::cmd(K::KeyR)).as_deref(), Some("Mod+KeyR"));
         assert_eq!(parse_bind("Mod+KeyR"), Some(Bind::cmd(K::KeyR)));
@@ -1354,38 +1288,41 @@ mod tests {
         let cmd = cmd_keys()[1];
         let mut input = ButtonInput::<KeyCode>::default();
         input.press(K::KeyR);
-        assert!(m.just_pressed(&input, Action::Reset, |_| false));
-        assert!(!m.just_pressed(&input, Action::Restart, |_| false));
+        assert!(m.just_pressed(&input, Function::Reset, |_| false));
+        assert!(!m.just_pressed(&input, Function::BackToStart, |_| false));
         input.release(K::KeyR);
         input.clear();
         input.press(cmd);
         input.clear();
         input.press(K::KeyR);
-        assert!(m.just_pressed(&input, Action::Restart, |_| false));
-        assert!(!m.just_pressed(&input, Action::Reset, |_| false));
+        assert!(m.just_pressed(&input, Function::BackToStart, |_| false));
+        assert!(!m.just_pressed(&input, Function::Reset, |_| false));
         input.press(K::KeyO);
-        assert!(m.just_pressed(&input, Action::Car, |_| false));
-        assert!(m.pressed(&input, Action::Restart) && !m.pressed(&input, Action::Reset));
+        assert!(m.just_pressed(&input, Function::Car, |_| false));
+        assert!(m.pressed(&input, Function::BackToStart) && !m.pressed(&input, Function::Reset));
         // Cmd-Y / Ctrl-Y restarts the run, not Y's start.
         input.press(K::KeyY);
-        assert!(m.just_pressed(&input, Action::RestartRun, |_| false));
-        assert!(!m.just_pressed(&input, Action::StartRun, |_| false));
+        assert!(m.just_pressed(&input, Function::RestartRun, |_| false));
+        assert!(!m.just_pressed(&input, Function::StartRun, |_| false));
         // Cmd-C / Ctrl-C copies (`egui_copy`): not the camera, nor Cmd-V the sound nor
         // Cmd-X the car's own control; held A still steers.
         input.press(K::KeyC);
         input.press(K::KeyV);
         input.press(K::KeyX);
         input.press(K::KeyA);
-        assert!(!m.just_pressed(&input, Action::Camera, |_| false));
-        assert!(!m.just_pressed(&input, Action::Mute, |_| false));
-        assert!(!m.just_pressed(&input, Action::CarControl, |_| false));
-        assert!(m.pressed(&input, Action::SteerLeft));
+        assert!(!m.just_pressed(&input, Function::Camera, |_| false));
+        assert!(!m.just_pressed(&input, Function::EngineSound, |_| false));
+        assert!(!m.just_pressed(&input, Function::CarControl, |_| false));
+        assert!(m.pressed(&input, Function::SteerLeft));
         // The car's own control's second key is not an editing key: Cmd-J still works.
         input.press(K::KeyJ);
-        assert!(m.just_pressed(&input, Action::CarControl, |_| false));
+        assert!(m.just_pressed(&input, Function::CarControl, |_| false));
         let mut plain = ButtonInput::<KeyCode>::default();
         plain.press(K::KeyC);
-        assert!(m.just_pressed(&plain, Action::Camera, |_| false), "C alone");
+        assert!(
+            m.just_pressed(&plain, Function::Camera, |_| false),
+            "C alone"
+        );
         // The other platform's modifier is a plain key here.
         let other = if Platform::here() == Platform::Apple {
             K::ControlLeft
@@ -1395,32 +1332,35 @@ mod tests {
         let mut input = ButtonInput::<KeyCode>::default();
         input.press(other);
         input.press(K::KeyR);
-        assert!(m.just_pressed(&input, Action::Reset, |_| false));
-        assert!(!m.just_pressed(&input, Action::Restart, |_| false));
+        assert!(m.just_pressed(&input, Function::Reset, |_| false));
+        assert!(!m.just_pressed(&input, Function::BackToStart, |_| false));
         // A Ctrl / Cmd key bound on its own (a Ctrl handbrake) is not the modifier: held,
         // R is still R.
         let mut h = KeyMap::default();
-        h.take_over(Action::Handbrake, 1, cmd).unwrap();
+        h.take_over(Function::Handbrake, 1, cmd).unwrap();
         let mut input = ButtonInput::<KeyCode>::default();
         input.press(cmd);
         input.press(K::KeyR);
-        assert!(h.just_pressed(&input, Action::Reset, |_| false));
-        assert!(!h.just_pressed(&input, Action::Restart, |_| false));
-        assert!(h.pressed(&input, Action::Handbrake));
+        assert!(h.just_pressed(&input, Function::Reset, |_| false));
+        assert!(!h.just_pressed(&input, Function::BackToStart, |_| false));
+        assert!(h.pressed(&input, Function::Handbrake));
         // A binding with the modifier is its own: R and Cmd-R do not conflict.
         let mut m = KeyMap::default();
-        assert_eq!(m.owner(Bind::cmd(K::KeyR)), Some((Action::Restart, 0)));
-        assert_eq!(m.owner(K::KeyR), Some((Action::Reset, 0)));
         assert_eq!(
-            m.assign(Action::Camera, 1, Bind::cmd(K::KeyC)),
+            m.owner(Bind::cmd(K::KeyR)),
+            Some((Function::BackToStart, 0))
+        );
+        assert_eq!(m.owner(K::KeyR), Some((Function::Reset, 0)));
+        assert_eq!(
+            m.assign(Function::Camera, 1, Bind::cmd(K::KeyC)),
             Ok(Outcome::Bound)
         );
         assert_eq!(
-            m.assign(Action::Camera, 1, Bind::cmd(K::Tab)),
+            m.assign(Function::Camera, 1, Bind::cmd(K::Tab)),
             Err(Refusal::Fixed(K::Tab))
         );
         assert_eq!(
-            m.assign(Action::Body, 1, Bind::cmd(K::ControlLeft)),
+            m.assign(Function::Body, 1, Bind::cmd(K::ControlLeft)),
             Err(Refusal::Unnamed)
         );
     }
@@ -1433,12 +1373,12 @@ mod tests {
         assert_eq!(m, KeyMap::default());
         let m = KeyMap::from_json(&json!({"back_to_start": ["Backspace", "KeyZ"]}));
         assert_eq!(
-            m.bound(Action::Restart).collect::<Vec<_>>(),
+            m.bound(Function::BackToStart).collect::<Vec<_>>(),
             [Bind::key(K::Backspace), Bind::key(K::KeyZ)]
         );
         let m = KeyMap::from_json(&json!({"back_to_start": ["Mod+KeyZ"]}));
         assert_eq!(
-            m.bound(Action::Restart).collect::<Vec<_>>(),
+            m.bound(Function::BackToStart).collect::<Vec<_>>(),
             [Bind::cmd(K::KeyZ)]
         );
         assert_eq!(
@@ -1454,8 +1394,8 @@ mod tests {
     #[test]
     fn json_round_trip_and_fallbacks() {
         let mut m = KeyMap::default();
-        m.take_over(Action::Camera, 1, K::ShiftRight).unwrap();
-        m.clear(Action::ShiftDown, 1).unwrap();
+        m.take_over(Function::Camera, 1, K::ShiftRight).unwrap();
+        m.clear(Function::ShiftDown, 1).unwrap();
         let j = m.to_json();
         assert_eq!(j["throttle"], json!(["ArrowUp", "KeyW"]));
         assert_eq!(j["camera"], json!(["KeyC", "ShiftRight"]));
@@ -1477,31 +1417,31 @@ mod tests {
             // (An action there no longer is, in a file saved by 0.3.0 or earlier: ignored.)
             "frame_flex": ["KeyF"],
         }));
-        assert_eq!(m.keys(Action::Camera).collect::<Vec<_>>(), [K::KeyX]);
-        assert_eq!(m.binds[Action::Body.idx()], Action::Body.defaults());
-        assert_eq!(m.binds[Action::Pause.idx()], Action::Pause.defaults());
-        assert_eq!(m.binds[Action::Reset.idx()], Action::Reset.defaults());
-        assert_eq!(m.binds[Action::Throttle.idx()], Action::Throttle.defaults());
-        assert_eq!(m.count(Action::Mute), 0);
-        assert!(Action::ALL.iter().all(|&a| m.keys(a).all(|k| k != K::KeyF)));
+        assert_eq!(m.keys(Function::Camera).collect::<Vec<_>>(), [K::KeyX]);
+        assert_eq!(m.binds(Function::Body), Function::Body.defaults());
+        assert_eq!(m.binds(Function::Pause), Function::Pause.defaults());
+        assert_eq!(m.binds(Function::Reset), Function::Reset.defaults());
+        assert_eq!(m.binds(Function::Throttle), Function::Throttle.defaults());
+        assert_eq!(m.count(Function::EngineSound), 0);
+        assert!(OFFERED.iter().all(|&f| m.keys(f).all(|k| k != K::KeyF)));
 
-        // A key saved twice stays with the first action (in `Action::ALL` order).
+        // A key saved twice stays with the first action (in `OFFERED` order).
         let m = KeyMap::from_json(&json!({
             "throttle": ["ArrowUp"],
             "brake": ["KeyW"],
             "camera": ["KeyW", "KeyC"],
         }));
-        assert_eq!(m.keys(Action::Throttle).collect::<Vec<_>>(), [K::ArrowUp]);
-        assert_eq!(m.keys(Action::Brake).collect::<Vec<_>>(), [K::KeyW]);
-        assert_eq!(m.keys(Action::Camera).collect::<Vec<_>>(), [K::KeyC]);
+        assert_eq!(m.keys(Function::Throttle).collect::<Vec<_>>(), [K::ArrowUp]);
+        assert_eq!(m.keys(Function::Brake).collect::<Vec<_>>(), [K::KeyW]);
+        assert_eq!(m.binds(Function::Camera), [None, Some(K::KeyC.into())]);
         // A driving action whose saved key went to an earlier one gets its free defaults.
         let m = KeyMap::from_json(&json!({"brake": ["KeyW"]}));
         assert_eq!(
-            m.keys(Action::Throttle).collect::<Vec<_>>(),
+            m.keys(Function::Throttle).collect::<Vec<_>>(),
             [K::ArrowUp, K::KeyW]
         );
         assert_eq!(
-            m.keys(Action::Brake).collect::<Vec<_>>(),
+            m.keys(Function::Brake).collect::<Vec<_>>(),
             [K::ArrowDown, K::KeyS]
         );
     }
@@ -1511,32 +1451,40 @@ mod tests {
         let mut m = KeyMap::default();
         // C is the camera's: ask first, change nothing.
         assert_eq!(
-            m.assign(Action::Body, 1, K::KeyC),
-            Ok(Outcome::Conflict(Action::Camera))
+            m.assign(Function::Body, 1, K::KeyC),
+            Ok(Outcome::Conflict(Function::Camera))
         );
         assert_eq!(m, KeyMap::default());
         // Confirmed: the camera loses it.
-        m.take_over(Action::Body, 1, K::KeyC).unwrap();
-        assert_eq!(m.keys(Action::Body).collect::<Vec<_>>(), [K::KeyB, K::KeyC]);
-        assert_eq!(m.count(Action::Camera), 0);
-        // A free key binds at once; into slot 1 of an empty action it lands in slot 0.
-        assert_eq!(m.assign(Action::Camera, 1, K::KeyZ), Ok(Outcome::Bound));
-        assert_eq!(m.binds[Action::Camera.idx()], [Some(K::KeyZ.into()), None]);
-        // Its own key again: nothing to do.
-        assert_eq!(m.assign(Action::Camera, 0, K::KeyZ), Ok(Outcome::Bound));
+        m.take_over(Function::Body, 1, K::KeyC).unwrap();
+        assert_eq!(
+            m.keys(Function::Body).collect::<Vec<_>>(),
+            [K::KeyB, K::KeyC]
+        );
+        assert_eq!(m.count(Function::Camera), 0);
+        // A free key binds at once, in the layout it is given in, the other one empty.
+        assert_eq!(m.assign(Function::Camera, 1, K::KeyZ), Ok(Outcome::Bound));
+        assert_eq!(m.binds(Function::Camera), [None, Some(K::KeyZ.into())]);
+        // Its own key again: nothing to do in the same slot, in the other one it moves there.
+        assert_eq!(m.assign(Function::Camera, 1, K::KeyZ), Ok(Outcome::Bound));
+        assert_eq!(m.binds(Function::Camera), [None, Some(K::KeyZ.into())]);
+        assert_eq!(m.assign(Function::Camera, 0, K::KeyZ), Ok(Outcome::Bound));
+        assert_eq!(m.binds(Function::Camera), [Some(K::KeyZ.into()), None]);
+        assert_eq!(m.take_over(Function::Camera, 1, K::KeyZ), Ok(()));
+        assert_eq!(m.binds(Function::Camera), [None, Some(K::KeyZ.into())]);
         // A driving action's second key can be taken; it keeps the other.
-        m.take_over(Action::Camera, 1, K::KeyW).unwrap();
-        assert_eq!(m.keys(Action::Throttle).collect::<Vec<_>>(), [K::ArrowUp]);
+        m.take_over(Function::Camera, 1, K::KeyW).unwrap();
+        assert_eq!(m.keys(Function::Throttle).collect::<Vec<_>>(), [K::ArrowUp]);
         // ... but not its last one.
         assert_eq!(
-            m.assign(Action::Camera, 1, K::ArrowUp),
-            Err(Refusal::LastKey(Action::Throttle))
+            m.assign(Function::Camera, 1, K::ArrowUp),
+            Err(Refusal::LastKey(Function::Throttle))
         );
         assert_eq!(
-            m.take_over(Action::Camera, 1, K::ArrowUp),
-            Err(Refusal::LastKey(Action::Throttle))
+            m.take_over(Function::Camera, 1, K::ArrowUp),
+            Err(Refusal::LastKey(Function::Throttle))
         );
-        assert_eq!(m.count(Action::Throttle), 1);
+        assert_eq!(m.count(Function::Throttle), 1);
     }
 
     #[test]
@@ -1552,12 +1500,47 @@ mod tests {
             K::Tab,
             K::Escape,
         ] {
-            assert_eq!(m.assign(Action::Camera, 0, k), Err(Refusal::Fixed(k)));
-            assert_eq!(m.take_over(Action::Camera, 0, k), Err(Refusal::Fixed(k)));
+            assert_eq!(m.assign(Function::Camera, 0, k), Err(Refusal::Fixed(k)));
+            assert_eq!(m.take_over(Function::Camera, 0, k), Err(Refusal::Fixed(k)));
         }
+        // The globe's keys are the screenshot's no more than H is: it is taken there too. The
+        // camera, which the globe has none of, may have them.
+        for k in [
+            K::Home,
+            K::PageUp,
+            K::PageDown,
+            K::Enter,
+            K::ArrowUp,
+            K::ArrowLeft,
+        ] {
+            let shot = Function::Screenshot;
+            // (With the command modifier too: the globe acts on Home then as well.)
+            for bind in [Bind::key(k), Bind::cmd(k)] {
+                for refused in [
+                    m.assign(shot, 0, bind).map(|_| ()),
+                    m.take_over(shot, 1, bind),
+                ] {
+                    let Err(Refusal::Held { key, by, to }) = refused else {
+                        panic!("{bind:?}: {refused:?}");
+                    };
+                    assert_eq!((key, to), (k, shot));
+                    assert!(by.def().when.globe, "{by:?}");
+                }
+            }
+        }
+        for (k, said) in [
+            (K::Tab, "Tab is fixed (setup drawer)"),
+            (K::F1, "F1 is fixed (help)"),
+            (K::F24, "F24 is kept free"),
+        ] {
+            assert_eq!(Refusal::Fixed(k).message(), said);
+        }
+        let mut other = m.clone();
+        let bound = other.assign(Function::Camera, 1, K::Home);
+        assert_eq!(bound, Ok(Outcome::Bound));
         assert_eq!(
             m.assign(
-                Action::Camera,
+                Function::Camera,
                 0,
                 K::Unidentified(bevy::input::keyboard::NativeKeyCode::Unidentified)
             ),
@@ -1570,22 +1553,38 @@ mod tests {
     fn last_key_protection() {
         let mut m = KeyMap::default();
         for a in [
-            Action::Throttle,
-            Action::Brake,
-            Action::SteerLeft,
-            Action::SteerRight,
+            Function::Throttle,
+            Function::Brake,
+            Function::SteerLeft,
+            Function::SteerRight,
         ] {
             assert_eq!(m.clear(a, 1), Ok(()));
             assert_eq!(m.clear(a, 0), Err(Refusal::LastKey(a)));
             assert_eq!(m.count(a), 1);
         }
-        // Extras may be left without a key; clearing slot 0 moves slot 1 up.
-        assert_eq!(m.clear(Action::ShiftUp, 0), Ok(()));
-        assert_eq!(m.binds[Action::ShiftUp.idx()], [Some(K::KeyE.into()), None]);
-        assert_eq!(m.clear(Action::ShiftUp, 0), Ok(()));
-        assert_eq!(m.count(Action::ShiftUp), 0);
-        assert_eq!(m.clear(Action::Handbrake, 0), Ok(()));
-        assert_eq!(m.label(Action::Handbrake), "unbound");
+        // A driving function's only key can be in either layout: it moves between its own.
+        let mut other = m.clone();
+        let up = Function::Throttle;
+        for (slot, k, want) in [
+            (
+                1,
+                K::KeyW,
+                [Some(Bind::key(K::ArrowUp)), Some(Bind::key(K::KeyW))],
+            ),
+            (0, K::KeyW, [Some(Bind::key(K::KeyW)), None]),
+            (1, K::KeyW, [None, Some(Bind::key(K::KeyW))]),
+        ] {
+            assert_eq!(other.assign(up, slot, k), Ok(Outcome::Bound));
+            assert_eq!(other.binds(up), want);
+        }
+        assert_eq!(other.clear(up, 1), Err(Refusal::LastKey(up)));
+        // Extras may be left without a key; clearing one leaves the other in its layout.
+        assert_eq!(m.clear(Function::ShiftUp, 0), Ok(()));
+        assert_eq!(m.binds(Function::ShiftUp), [None, Some(K::KeyE.into())]);
+        assert_eq!(m.clear(Function::ShiftUp, 1), Ok(()));
+        assert_eq!(m.count(Function::ShiftUp), 0);
+        assert_eq!(m.clear(Function::Handbrake, 0), Ok(()));
+        assert_eq!(m.label(Function::Handbrake), "unbound");
     }
 
     #[test]
@@ -1595,12 +1594,12 @@ mod tests {
         }
         assert!(!is_replay_key(K::KeyW));
         // While paused a one-shot action on a replay key holds still ...
-        assert!(skip_while_paused(true, Action::Camera, K::Home));
-        assert!(!skip_while_paused(false, Action::Camera, K::Home));
-        assert!(!skip_while_paused(true, Action::Camera, K::KeyC));
+        assert!(skip_while_paused(true, Function::Camera, K::Home));
+        assert!(!skip_while_paused(false, Function::Camera, K::Home));
+        assert!(!skip_while_paused(true, Function::Camera, K::KeyC));
         let m = KeyMap::default();
         assert!(m.replay_uses(K::Space) && m.replay_uses(K::Home));
-        assert_eq!(m.hint(Action::Pause), " (P)");
+        assert_eq!(m.hint(Function::Pause), " (P)");
     }
 
     #[test]
@@ -1608,20 +1607,127 @@ mod tests {
         // Pause bound only to Space: it fires while paused, and the replay leaves Space
         // alone (no play / pause toggle on the same press).
         let mut m = KeyMap::default();
-        m.clear(Action::Handbrake, 0).unwrap();
-        assert_eq!(m.assign(Action::Pause, 0, K::Space), Ok(Outcome::Bound));
-        assert_eq!(m.keys(Action::Pause).collect::<Vec<_>>(), [K::Space]);
-        assert!(!skip_while_paused(true, Action::Pause, K::Space));
+        m.clear(Function::Handbrake, 0).unwrap();
+        assert_eq!(m.assign(Function::Pause, 0, K::Space), Ok(Outcome::Bound));
+        assert_eq!(m.keys(Function::Pause).collect::<Vec<_>>(), [K::Space]);
+        assert!(!skip_while_paused(true, Function::Pause, K::Space));
         assert!(!m.replay_uses(K::Space));
         assert!(m.replay_uses(K::Home));
         let mut input = ButtonInput::<KeyCode>::default();
         input.press(K::Space);
         let paused = true;
-        assert!(m.just_pressed(&input, Action::Pause, |k| skip_while_paused(
-            paused,
-            Action::Pause,
-            k
-        )));
-        assert_eq!(m.hint(Action::Pause), " (Space)");
+        assert!(
+            m.just_pressed(&input, Function::Pause, |k| skip_while_paused(
+                paused,
+                Function::Pause,
+                k
+            ))
+        );
+        assert_eq!(m.hint(Function::Pause), " (Space)");
+    }
+
+    /// The cards that read the panels' events know each of their fixed keys there.
+    #[test]
+    fn the_cards_keys_have_a_name_in_the_panels() {
+        for f in [Function::Accept, Function::Back, Function::Screenshot] {
+            let keys = bindings::keyboard().fixed(f);
+            assert!(!keys.is_empty(), "{f:?}");
+            for b in keys {
+                let name = key_name(b.key).unwrap();
+                assert!(
+                    bevy_egui::egui::Key::from_name(&name).is_some(),
+                    "{f:?}: {name}"
+                );
+            }
+        }
+    }
+
+    fn set(fs: &[Function]) -> crate::controls::function::FunctionSet {
+        let mut s = crate::controls::function::FunctionSet::default();
+        for f in fs {
+            s.insert(*f);
+        }
+        s
+    }
+
+    /// The keyboard with `held` down and then `pressed` in this frame.
+    fn board(held: &[KeyCode], pressed: &[KeyCode]) -> ButtonInput<KeyCode> {
+        let mut input = ButtonInput::<KeyCode>::default();
+        for k in held {
+            input.press(*k);
+        }
+        input.clear();
+        for k in pressed {
+            input.press(*k);
+        }
+        input
+    }
+
+    /// A layout gives the functions of its own keys: held, and pressed once for the one-shot
+    /// ones.
+    #[test]
+    fn a_layout_is_read_by_its_own_keys() {
+        let m = KeyMap::default();
+        let [arrows, letters] = m.layouts();
+        // The arrows' throttle (up) held and shift up (K) pressed; the letters' brake (S).
+        let input = board(&[K::ArrowUp, K::KeyS], &[K::KeyK]);
+        let a = m.read(arrows, &input, false);
+        assert_eq!(a.held, set(&[Function::Throttle, Function::ShiftUp]));
+        assert_eq!(a.pressed, set(&[Function::ShiftUp]));
+        let l = m.read(letters, &input, false);
+        assert_eq!(l.held, set(&[Function::Brake]));
+        assert!(l.pressed.is_empty());
+        let both = a.merged(l);
+        let held = [Function::Throttle, Function::ShiftUp, Function::Brake];
+        assert_eq!(both.held, set(&held));
+        // A driving key is no press, in its first frame either.
+        let r = m.read(arrows, &board(&[], &[K::ArrowUp]), false);
+        assert_eq!(r.held, set(&[Function::Throttle]));
+        assert!(r.pressed.is_empty());
+    }
+
+    /// The modifier's rules look at both layouts' keys, whichever is read.
+    #[test]
+    fn a_layout_is_read_with_the_modifiers_of_all() {
+        let cmd = cmd_keys()[0];
+        let read = |m: &KeyMap, slot: usize, held: &[KeyCode], pressed: &[KeyCode]| {
+            m.read(&m.layouts()[slot], &board(held, pressed), false)
+        };
+        let m = KeyMap::default();
+        // Cmd-R is back to the start alone; Cmd-C no camera.
+        let r = read(&m, 0, &[cmd], &[K::KeyR]);
+        assert_eq!(r.pressed, set(&[Function::BackToStart]));
+        assert!(read(&m, 0, &[cmd], &[K::KeyC]).pressed.is_empty());
+        // The letters' E with the modifier, given to the arrows' layout: the letters' own plain
+        // E holds still while the modifier is held.
+        let mut m = KeyMap::default();
+        m.take_over(Function::Minimap, 0, Bind::cmd(K::KeyE))
+            .unwrap();
+        assert!(read(&m, 1, &[cmd], &[K::KeyE]).pressed.is_empty());
+        let r = read(&m, 0, &[cmd], &[K::KeyE]);
+        assert_eq!(r.pressed, set(&[Function::Minimap]));
+        let r = read(&m, 1, &[], &[K::KeyE]);
+        assert_eq!(r.pressed, set(&[Function::ShiftUp]));
+        // The modifier key bound by itself in the letters' layout is a key there and no
+        // modifier in the arrows'.
+        let mut m = KeyMap::default();
+        m.take_over(Function::Handbrake, 1, cmd).unwrap();
+        assert_eq!(read(&m, 1, &[cmd], &[]).held, set(&[Function::Handbrake]));
+        let r = read(&m, 0, &[cmd], &[K::KeyR]);
+        assert_eq!(r.pressed, set(&[Function::Reset]));
+    }
+
+    /// Paused, a one-shot function on a replay key holds still, all but Pause.
+    #[test]
+    fn a_layout_is_read_beside_the_replay() {
+        let mut m = KeyMap::default();
+        m.take_over(Function::Camera, 0, K::Home).unwrap();
+        m.take_over(Function::Pause, 0, K::End).unwrap();
+        let input = board(&[], &[K::Home, K::End]);
+        let arrows = &m.layouts()[0];
+        let live = m.read(arrows, &input, false).pressed;
+        assert_eq!(live, set(&[Function::Camera, Function::Pause]));
+        let paused = m.read(arrows, &input, true).pressed;
+        assert_eq!(paused, set(&[Function::Pause]));
     }
 }

@@ -306,7 +306,7 @@ pub(crate) fn dial_angle(value: f32, max: f32) -> f32 {
     (DIAL_SWEEP_DEG * (k - 0.5)).to_radians()
 }
 
-/// The city car's gear lever: leans about its `pivot` (chassis frame) into the gear's
+/// A gear lever: leans about its `pivot` (chassis frame) into the gear's
 /// place in the gate, moving there over a moment (`lean`: forwards, to the right).
 #[derive(Component)]
 pub(crate) struct GearLeverVis {
@@ -314,8 +314,32 @@ pub(crate) struct GearLeverVis {
     /// The lever's frame in neutral.
     pub(crate) base: Quat,
     pub(crate) lean: Vec2,
-    /// Where the gate puts it in a gear (`city_cabin::lever_lean`, `cup_cabin::lever_lean`).
-    pub(crate) gate: fn(i32) -> (f32, f32),
+    /// Where the gate puts it in a gear.
+    pub(crate) gate: Gate,
+}
+
+/// Where a gear lever leans in each gear (forwards, to the right) [rad]. Gear 0 is neutral,
+/// a negative one reverse.
+#[derive(Clone)]
+pub(crate) enum Gate {
+    /// A car's own law in code (`city_cabin::lever_lean`, `cup_cabin::lever_lean`, ...).
+    Law(fn(i32) -> (f32, f32)),
+    /// From the car's file (`model_car::GATE` on its `gear_lever`): reverse first, then each
+    /// gear. Neutral is upright, and so is a gear the table does not have.
+    Table(Vec<(f32, f32)>),
+}
+
+impl Gate {
+    pub(crate) fn at(&self, gear: i32) -> (f32, f32) {
+        match self {
+            Gate::Law(law) => law(gear),
+            Gate::Table(leans) => match gear {
+                0 => (0.0, 0.0),
+                g if g < 0 => leans.first().copied().unwrap_or_default(),
+                g => leans.get(g as usize).copied().unwrap_or_default(),
+            },
+        }
+    }
 }
 
 /// The cup hatchback's rev counter needle: turns about the dial's normal (`axis`, through
@@ -2051,7 +2075,7 @@ fn update_cabin(
         let Some(car) = of(c) else {
             continue;
         };
-        let (fore, side) = (l.gate)(car.view.ch[ch::GEAR].round() as i32);
+        let (fore, side) = l.gate.at(car.view.ch[ch::GEAR].round() as i32);
         let want = Vec2::new(fore, side);
         l.lean = if car.live { l.lean + (want - l.lean) * k } else { want };
         // (Forwards: about Z the other way from leaning back; to the right: about X.)

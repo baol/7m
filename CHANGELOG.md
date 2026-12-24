@@ -9,8 +9,21 @@
   manual's "The help card".
 - The frame flex view is gone: the frame's tubes are drawn deformed at their true size
   only (the x20 and x100 exaggeration, its F key and the `--flex` option are removed; the
-  frame's flex in the physics is as it was). F is free to bind, and a `controls.json`
-  that still has a `"frame_flex"` entry loads as before, the entry ignored.
+  frame's flex in the physics is as it was). F is free to bind. Your other keys stay: the
+  old entry `"frame_flex"` is taken out of a saved `controls/keyboard.json`, and passed over
+  in an older `controls.json`.
+- The drawer's Keyboard tab shows the keyboard's two layouts, **Arrows** and **Letters**, a
+  column each. A key stays in the column you give it to, and either may be empty. Your keys
+  are in `controls/keyboard.json` now, with the keyboard's feel, in one file that is complete on
+  its own and can be edited by hand; a mistake in it is named on the terminal with its line.
+  Keys you had changed are moved there at the first start, and `controls.json` as it was is
+  kept as `controls-v1.json`. A `controls.json` the game cannot read is kept as
+  `controls-unread.json` before a new one is written.
+- The screenshot cannot be given a key the globe uses (Home, Page Up, Page Down, Enter, the
+  arrows), as it works there too. The number pad's Enter confirms in the records pane.
+- For developers: every key the game acts on, and every key named on a card, a hint or the help
+  card, comes from the keyboard's file. `controls/players.json` gives each layout to a player;
+  the game drives the first one.
 - A ghost to race: the best timed run of each car in each place is recorded and drives
   along on the next one, see-through and never in the way. The records pane's Ghost
   row chooses this car's best, the best of any car, or none.
@@ -104,7 +117,8 @@
   own (`mirror_l`, `wiper_rear`, `tailpipe`, `hoop`; `aerial` and `rack_...` are known
   too): they are drawn with the body and are no part of the vehicle's size. What a trim
   adds (`trim_...`: added lamps, a stripe) is a node of its own as well, measured with the
-  body. In the shadow
+  body. A file's gear lever may give its own gate (`m7_gate_deg`), so any car's lever can
+  move, and a moving part a file leaves out is said when it is read. In the shadow
   of a parked car drawn from a driven car's file the lines of light along the windows are
   closed; one faint speck of a few pixels is left in the city car's, its cause not found.
 - The "Try this" card (`--try-card`, `--try`, the MCP's `show_try_card`) no longer covers

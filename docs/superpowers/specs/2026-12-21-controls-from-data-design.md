@@ -39,7 +39,8 @@ What follows from it, each seen in the code:
 
 One table in code (`controls/functions.rs`), a row per function, as a car is a row of
 the car table. A row holds: the key (saved in files, never renamed; the 24 keyboard keys
-and the 12 wheel keys of today, 26 between them, keep theirs), the kind, the scope, when it acts, its
+and the 12 wheel keys of today, 26 between them, keep theirs; `frame_flex` has been taken
+out since, with the view it changed), the kind, the scope, when it acts, its
 title for the tabs and its words for the help card.
 
 - **Kind.** *axis* −1..1, *value* 0..1, *held*, *press*, *choice* (one of a list:
@@ -85,7 +86,6 @@ title for the tabs and its words for the help card.
 | `choose_car` | choice | player | card | | | | menu rows, one per car |
 | `camera` | press | player | always | C | Y | triangle | CAM |
 | `minimap` | press | player | always | U | d-pad right | plus | |
-| `frame_flex` | press | player | always | F | | | |
 | `body` | press | player | always | B | | | |
 | `next_scene` | press | shared | driving | G | | | |
 | `choose_scene` | choice | shared | card | | | | menu rows, one per scene |
@@ -102,8 +102,9 @@ title for the tabs and its words for the help card.
 | `back` | press | card | card, globe | Esc | B | circle | KEEP on the name card; a tap anywhere on the help |
 | `resume` | press | card | card | | | | menu row Resume |
 | `replay` | press | card | card | | | | menu row Replay |
-| `up` `down` | press | card | card | | d-pad up, down | as `shift_up`, `shift_down` | |
-| `left` `right` | press | card | card | | d-pad left, right | the rim, turned | |
+| `up` `down` | press | card | card | ↑ ↓ | d-pad up, down | as `shift_up`, `shift_down` | |
+| `left` `right` | press | card | card | ← → | d-pad left, right | the rim, turned | |
+| `switch_table` | press | card | card (the records pane) | Space | Y | | |
 | `replay_play` | press | shared | replay | Space | | | Play / Pause on the replay bar |
 | `replay_back` `replay_forward` | press, repeating while held | shared | replay | ← → | | | |
 | `replay_prev_slide` `replay_next_slide` | press | shared | replay | [ ] | | | |
@@ -116,8 +117,8 @@ title for the tabs and its words for the help card.
 | `globe_next_area` | press | shared | globe | Home | | | |
 | `globe_drive` | press | shared | globe | Enter | | | |
 
-68 functions: 30 for the player (seven of them the gears of a separate shifter, read
-from the wheel plan's stage 2 on), 11 shared, 8 for cards, 11 for the replay, 8 for the
+68 functions: 29 for the player (seven of them the gears of a separate shifter, read
+from the wheel plan's stage 2 on), 11 shared, 9 for cards, 11 for the replay, 8 for the
 globe. The columns are today's behaviour, read from the code, except the G29's, which
 is the table agreed on 21 December 2026 (the controller's layout, with the shifts on
 the paddles). Empty cells are functions a device does not offer today; a file may bind
@@ -166,13 +167,15 @@ the line and the field.
   an axis or on the steering the game reads from that device, after its rotation and
   response (`value:steer`). A keyboard's
   controls are the system's keys and are not listed.
-- `bindings`: function → controls. A list; empty means unbound. An entry `=function`
-  follows whatever that function is bound to.
+- `layouts`: named sets of bindings, function → controls, each enough for one player or
+  several one player's. A list; empty means unbound. A keyboard has two, `arrows` and
+  `letters`, with one key to a function in each. An entry `=function` follows whatever that
+  function is bound to.
 - `fixed`: bindings of the same form that the tabs do not offer for change (the
   keyboard's panel, replay and globe keys). A function's fixed controls come on top of
   its bound ones: the screenshot is I, which can be changed, and F12, which cannot. A
   control fixed for a function that acts *always* is offered to no other function;
-  `reserved` lists controls kept free besides (`F4-F35`: a run of function keys). A
+  `reserved` lists controls kept free besides (`F4-F11`: a run of function keys). A
   binding on a reserved control is refused when the file loads.
 - `variants`: what differs in one file for a system or a mode (`web`, `ios`, `touch`):
   the browser's two extra keys, the controller's Start on the touch layer. While that
@@ -200,31 +203,41 @@ name, `wheel.json` last. Where two still fit, the player's Load profile chooses.
   "revision": 1,
   "kind": "keyboard",
   "name": "Keyboard",
-  "bindings": {
-    "steer_left": ["ArrowLeft", "KeyA"],
-    "steer_right": ["ArrowRight", "KeyD"],
-    "throttle": ["ArrowUp", "KeyW"],
-    "brake": ["ArrowDown", "KeyS"],
-    "handbrake": ["Space"],
-    "shift_up": ["KeyK", "KeyE"],
-    "shift_down": ["KeyM", "KeyQ"],
-    "neutral": ["KeyN"],
-    "car_control": ["KeyX", "KeyJ"],
-    "engine": ["KeyL"],
-    "input_aids": ["KeyT"],
-    "reset": ["KeyR"],
-    "back_to_start": ["Mod+KeyR"],
-    "start_run": ["KeyY"],
-    "restart_run": ["Mod+KeyY"],
-    "car": ["KeyO"],
-    "camera": ["KeyC"],
-    "minimap": ["KeyU"],
-    "frame_flex": ["KeyF"],
-    "body": ["KeyB"],
-    "next_scene": ["KeyG"],
-    "engine_sound": ["KeyV"],
-    "pause": ["KeyP"],
-    "screenshot": ["KeyI"]
+  "layouts": {
+    "arrows": {
+      "throttle": ["ArrowUp"],
+      "brake": ["ArrowDown"],
+      "steer_left": ["ArrowLeft"],
+      "steer_right": ["ArrowRight"],
+      "handbrake": ["Space"],
+      "shift_up": ["KeyK"],
+      "shift_down": ["KeyM"],
+      "neutral": ["KeyN"],
+      "engine": ["KeyL"],
+      "car_control": ["KeyX"],
+      "input_aids": ["KeyT"],
+      "car": ["KeyO"],
+      "start_run": ["KeyY"],
+      "reset": ["KeyR"],
+      "back_to_start": ["Mod+KeyR"],
+      "restart_run": ["Mod+KeyY"],
+      "next_scene": ["KeyG"],
+      "camera": ["KeyC"],
+      "body": ["KeyB"],
+      "engine_sound": ["KeyV"],
+      "minimap": ["KeyU"],
+      "pause": ["KeyP"],
+      "screenshot": ["KeyI"]
+    },
+    "letters": {
+      "throttle": ["KeyW"],
+      "brake": ["KeyS"],
+      "steer_left": ["KeyA"],
+      "steer_right": ["KeyD"],
+      "shift_up": ["KeyE"],
+      "shift_down": ["KeyQ"],
+      "car_control": ["KeyJ"]
+    }
   },
   "fixed": {
     "screenshot": ["F12"],
@@ -235,6 +248,11 @@ name, `wheel.json` last. Where two still fit, the player's Load profile chooses.
     "quit": ["Escape"],
     "accept": ["Enter", "NumpadEnter"],
     "back": ["Escape"],
+    "up": ["ArrowUp"],
+    "down": ["ArrowDown"],
+    "left": ["ArrowLeft"],
+    "right": ["ArrowRight"],
+    "switch_table": ["Space"],
     "replay_play": ["Space"],
     "replay_back": ["ArrowLeft"],
     "replay_forward": ["ArrowRight"],
@@ -253,7 +271,7 @@ name, `wheel.json` last. Where two still fit, the player's Load profile chooses.
     "globe_next_area": ["Home"],
     "globe_drive": ["Enter", "NumpadEnter"]
   },
-  "reserved": ["F4-F35"],
+  "reserved": ["F4-F11", "F13-F35"],
   "settings": {
     "steer": {
       "turn_in_speed": 2.2,
@@ -266,13 +284,30 @@ name, `wheel.json` last. Where two still fit, the player's Load profile chooses.
       "parking_lock_halves_at": 14.4,
       "parking_lock_sharpness": 4
     },
-    "throttle": { "press_speed": 5, "release_speed": 8, "full_press": 1 },
-    "brake": { "full_press": 0.7, "press_speed": 5, "release_speed": 10 },
-    "handbrake": { "pull_speed": 10, "release_speed": 10 }
+    "throttle": {
+      "press_speed": 5,
+      "release_speed": 8,
+      "full_press": 1
+    },
+    "brake": {
+      "full_press": 0.7,
+      "press_speed": 5,
+      "release_speed": 10
+    },
+    "handbrake": {
+      "pull_speed": 10,
+      "release_speed": 10
+    }
   },
   "variants": {
-    "web": { "bindings": { "back_to_start": ["Mod+KeyR", "Backspace"],
-                           "restart_run": ["Mod+KeyY", "Enter"] } }
+    "web": {
+      "layouts": {
+        "letters": {
+          "back_to_start": ["Backspace"],
+          "restart_run": ["Enter"]
+        }
+      }
+    }
   }
 }
 ```
@@ -284,11 +319,11 @@ their table is `controls/figures.rs`. The handbrake is one rule for all kinds: e
 own `handbrake`, and the lever moves by the file of the device that gives the pedals. A
 player's own `controls/keyboard.json` is read for them at the start of a normal run, and
 written when they are tuned in the drawer. The
-bindings join the same file with stage 1.
+bindings are in the same file, read by `controls/bindings.rs`.
 
 `Mod` is Cmd on Apple systems and Ctrl elsewhere, as today. Basis:
-`Action::defaults`, `keymap::is_fixed`, `REPLAY_KEYS`, `telemetry.rs:434-471`,
-`globe.rs:1010-1189`. The keyboard's rules stay in `keymap.rs`, unchanged: two keys to
+the keys the game had in code (`keymap.rs`, `telemetry.rs`, `globe.rs`). The keyboard's rules
+stay in `keymap.rs`, unchanged: two keys to
 a function, one function to a key, a driving function never left without a key.
 
 ### A controller, whole: `controller.json`

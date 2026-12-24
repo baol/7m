@@ -1811,7 +1811,8 @@ Tuning to meet a test changes physical parameters, never adds fudge factors.
   and date, set in place) and an inclinometer, pedal bars, SLIDE, CONTACT and SCRAPE tags, and a minimap (below). The key help (`help.rs`) is an
   egui card over the dimmed view, built from a table of sections, so the in-game list is
   the one place the keys are documented; rows of remappable actions show the keys bound
-  now (`keymap.rs`, edited in the drawer's Keyboard tab, saved in `controls.json`).
+  now (`keymap.rs`, edited in the drawer's Keyboard tab, saved in `controls/keyboard.json`), and rows
+  of fixed keys those of the keyboard's file.
 - Input: keyboard and gamepad through an input-shaping layer (speed-sensitive steering
   rate, optional aids); steering wheel and pedals mapped 1:1 with force feedback. The
   gamepad stick (aids on) is a speed-limited road-wheel angle, centred = wheels straight;
@@ -3071,7 +3072,7 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   the base (380 against 407 and 194 against 211 fps on `high`, unchanged on `low`). The
   detail ranges count from this camera too, so on `low` the trees thin out towards the
   map's corners; wide reaches past the loaded chunks at its corners on `low`, where the far
-  field shows. U (`keymap::Action::Minimap`) or the gamepad's D-pad right steps it through
+  field shows. U (`Function::Minimap`) or the gamepad's D-pad right steps it through
   near, wide and off for the session (`minimap::MinimapMode`, not saved; D-pad up is the
   timed run's restart); the arrow and the dots have the same size in both.
   Not shown on the touch layer (its corner buttons), for the fixed cameras of `--shots

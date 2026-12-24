@@ -39,9 +39,11 @@
 //! For now it opens with `--globe` only.
 
 use crate::camera::HudCamera;
+use crate::controls::{bindings, Function};
 use crate::globe_shot::{DIVE_RATE, DIVE_TO, SLIDE_RATE};
 use crate::globe_top::Tops;
 use crate::globe_world::{Area, Listing, Place, Reader};
+use crate::keymap::fixed_first;
 use crate::views::{hud_camera, HudCams, ViewId};
 use bevy::asset::RenderAssetUsages;
 use bevy::camera::visibility::RenderLayers;
@@ -1226,7 +1228,8 @@ fn control(
         }
     }
     // Home: over the start of an area, the next one at each press.
-    if keys.just_pressed(KeyCode::Home) && !world.areas.is_empty() {
+    if bindings::keyboard().fixed_pressed(&keys, Function::GlobeNextArea) && !world.areas.is_empty()
+    {
         let a = &world.areas[*next_area % world.areas.len()];
         *next_area += 1;
         globe.view = View {
@@ -1246,17 +1249,17 @@ fn control(
         dx -= motion.delta.x as f64;
         dy += motion.delta.y as f64;
     }
-    let key = |k: KeyCode| keys.pressed(k) as i32 as f64;
+    let key = |f: Function| bindings::keyboard().fixed_held(&keys, f) as i32 as f64;
     let pace = 500.0 * time.delta_secs_f64();
-    dx += pace * (key(KeyCode::ArrowRight) - key(KeyCode::ArrowLeft));
-    dy += pace * (key(KeyCode::ArrowUp) - key(KeyCode::ArrowDown));
+    dx += pace * (key(Function::GlobePanEast) - key(Function::GlobePanWest));
+    dy += pace * (key(Function::GlobePanNorth) - key(Function::GlobePanSouth));
     v.lon += dx * deg / v.lat.to_radians().cos().max(0.05);
     v.lat += dy * deg;
     let mut zoom = match scroll.unit {
         MouseScrollUnit::Line => scroll.delta.y as f64,
         MouseScrollUnit::Pixel => scroll.delta.y as f64 / 40.0,
     };
-    zoom += 6.0 * time.delta_secs_f64() * (key(KeyCode::PageUp) - key(KeyCode::PageDown));
+    zoom += 6.0 * time.delta_secs_f64() * (key(Function::GlobeIn) - key(Function::GlobeOut));
     v.height *= (-0.15 * zoom).exp();
     let v = v.clamped();
     if v != globe.view {
@@ -1295,7 +1298,7 @@ fn drive_there(
     if std::mem::take(&mut globe.jump_at_start) {
         globe.pin = Some(globe.view.middle());
         globe.challenge = None;
-    } else if !(keys.just_pressed(KeyCode::Enter) || keys.just_pressed(KeyCode::NumpadEnter)) {
+    } else if !bindings::keyboard().fixed_pressed(&keys, Function::GlobeDrive) {
         return;
     }
     let Some(p) = globe.pin else {
@@ -2010,8 +2013,8 @@ fn readout(
         (Some(said), _) => line = format!("{line}\n{said}"),
         (None, Some(p)) => {
             let what = match can_drive_to(&tiles, p) {
-                Ok(()) => "Enter: drive there",
-                Err(why) => why,
+                Ok(()) => format!("{}: drive there", fixed_first(Function::GlobeDrive)),
+                Err(why) => why.to_string(),
             };
             // (A challenge's box: its name first.)
             let name = globe.challenge.as_ref().and_then(|id| {

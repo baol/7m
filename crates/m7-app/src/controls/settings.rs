@@ -11,12 +11,20 @@
 //! controller keeps it until it is given another (`Sim::set_settings`: a figure tuned while
 //! driving). A normal run saves a kind's figures when they change. Every kind goes the same way,
 //! through its description (`figures::Kind`).
+//!
+//! The keys played are the player's too (`keys`): those of their keyboard file, which has the
+//! figures and the keys and is written whole by one writer (`Kind::save_player`), whichever of
+//! the two changed. The file the player makes is checked as the game's is, and one that is
+//! refused is used for neither.
 
-use super::figures::{Kind, GROUPS};
+use super::figures::{Kind, GROUPS, KEYBOARD};
+use super::players::Players;
+use super::saved_keys;
 use super::shaping::traction::AidSettings;
 use super::shaping::wheel::WheelFeel;
 use super::shaping::{ControllerSettings, KeySettings};
 use crate::data_file::FileError;
+use crate::keymap::KeyMap;
 use crate::paths;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
@@ -33,9 +41,9 @@ pub struct Settings {
 }
 
 /// The frozen files, one of each kind: the game's as they were on 23 December 2026, on which
-/// the scripted drivers' results were recorded. Their values are never edited: a figure is tuned in
-/// the game's file. (A field new in the game's file is added here too, with the value that changes
-/// nothing.)
+/// the scripted drivers' results were recorded. Their figures are never edited: a figure is tuned in
+/// the game's file. (Their keys are the game's, and follow it: no scripted driver presses one. A
+/// field new in the game's file is added here too, with the value that changes nothing.)
 pub(super) const KEYBOARD_FIXTURE: &str =
     include_str!("../../../../assets/controls/fixtures/keyboard.json");
 pub(super) const CONTROLLER_FIXTURE: &str =
@@ -48,6 +56,14 @@ pub(super) const AIDS_FIXTURE: &str =
 /// The settings with the player's own files, put here once by `load_player`.
 static PLAYER: OnceLock<Settings> = OnceLock::new();
 
+/// The keys of a normal run, put here once by `load_player`.
+static KEYS: OnceLock<KeyMap> = OnceLock::new();
+
+/// The keys a run starts on: the player's, or without `load_player` the game's.
+pub fn keys() -> KeyMap {
+    KEYS.get().cloned().unwrap_or_default()
+}
+
 /// A normal run's settings (without `load_player`: the game's).
 pub fn settings() -> Settings {
     PLAYER.get().copied().unwrap_or_else(Settings::built_in)
@@ -56,13 +72,34 @@ pub fn settings() -> Settings {
 /// Reads the player's own files (`paths::keyboard_file` and the ones after it). For the start
 /// of a normal run alone, before a car is built (a car starts on the settings it is built with):
 /// the self-test, the tests and the tool runs never call it. A refused file is reported and
-/// the game's stay in use in its place; one that lacks a figure is completed.
+/// the game's stay in use in its place; one that lacks a figure is completed. The file of who
+/// has which layout (`players`) goes with them, and the keys an older game saved in
+/// `controls.json` are moved to the keyboard's file (`saved_keys`).
 pub fn load_player() {
-    let (settings, said) = Settings::with_player(&paths::dirs().config);
+    let config = &paths::dirs().config;
+    let (settings, mut said) = Settings::with_player(config);
+    said.extend(saved_keys::move_over(config));
+    said.extend(Players::take(config));
     for line in said {
         eprintln!("7m: {line}");
     }
     let _ = PLAYER.set(settings);
+    let _ = KEYS.set(player_keys(config));
+}
+
+/// The player's keys under `config`: those of their keyboard file, else those still saved in
+/// `controls.json` (`saved_keys::waiting`), else the game's.
+pub fn player_keys(config: &Path) -> KeyMap {
+    let own = KEYBOARD.read_own(config).and_then(Result::ok);
+    let own = own.and_then(|own| own.keys);
+    own.or_else(|| saved_keys::waiting(config))
+        .unwrap_or_default()
+}
+
+/// Saves `keys`, those played now, in the player's keyboard file under `config`. Where the copy
+/// of a refused file is, if it took the place of one.
+pub fn save_keys(config: &Path, keys: &KeyMap) -> Result<Option<PathBuf>, String> {
+    KEYBOARD.save_player(config, None, Some(keys))
 }
 
 impl Settings {
@@ -100,88 +137,166 @@ impl Settings {
     /// the game's of its kind; and a line for each that is refused or completed.
     fn with_player(config: &Path) -> (Settings, Vec<String>) {
         let mut s = Settings::built_in();
-        let said = GROUPS.iter().filter_map(|g| g.load(config, &mut s)).collect();
+        let said = GROUPS
+            .iter()
+            .filter_map(|g| g.load(config, &mut s))
+            .collect();
         (s, said)
     }
 }
 
+/// What a player's file of a kind is to this game.
+pub(super) struct Own<S> {
+    pub settings: S,
+    /// None when the file has no keys of the player's.
+    pub keys: Option<KeyMap>,
+    /// The file as it is, or brought to this game's day.
+    text: String,
+    /// What was done to it, if anything was (`Kind::completed`).
+    changed: Option<String>,
+}
+
 /// The player's own file of a kind.
 impl<S: Copy + Default + PartialEq + 'static> Kind<S> {
-    /// What the player's file under `config` holds; None without one, or when it is refused.
-    /// And what there is to say of it: refused and why, or completed.
-    pub(super) fn read_player(&self, config: &Path) -> (Option<S>, Option<String>) {
+    /// The player's file under `config`, or why it is refused; None without one.
+    pub(super) fn read_own(&self, config: &Path) -> Option<Result<Own<S>, String>> {
         let file = (self.file)(config);
         if !crate::store::exists(&file) {
-            return (None, None);
+            return None;
         }
         let name = file.display().to_string();
-        let refused = |e: String| {
-            let said = format!("{e} (the game's own figures are used in its place)");
-            (None, Some(said))
-        };
-        let text = match crate::store::read_to_string(&file) {
-            Ok(text) => text,
-            Err(e) => return refused(format!("cannot read {name}: {e}")),
-        };
-        match self.from_text(&name, &text) {
-            Ok(s) => (Some(s), None),
-            Err(e) => match self.complete(&file, &text) {
-                Some((s, said)) => (Some(s), Some(said)),
-                None => refused(e.to_string()),
-            },
-        }
+        let text = crate::store::read_to_string(&file);
+        let text = text.map_err(|e| format!("cannot read {name}: {e}"));
+        Some(text.and_then(|text| self.understood(&name, text)))
     }
 
-    /// The player's `file`, which holds `text`, completed and written back, if all it lacks is
-    /// figures newer than it: its settings, which hold even where it cannot be written, and
-    /// what was done.
-    fn complete(&self, file: &Path, text: &str) -> Option<(S, String)> {
-        let name = file.display().to_string();
-        let (whole, added) = self.completed(text)?;
-        let s = self.from_text(&name, &whole).ok()?;
-        let mut said = format!("{name}: added from the game's file: {}", added.join(", "));
-        if let Err(e) = crate::store::write(file, &whole) {
-            said = format!("{said} (for this run: the file cannot be written: {e})");
+    /// The player's file `name`, which holds `text`: brought to this game's day where it is
+    /// older than it and nothing else is wrong with it.
+    fn understood(&self, name: &str, text: String) -> Result<Own<S>, String> {
+        if let Some((whole, done)) = self.completed(&text) {
+            if let Ok((settings, keys)) = self.read_whole(name, &whole) {
+                return Ok(Own {
+                    settings,
+                    keys,
+                    text: whole,
+                    changed: Some(done),
+                });
+            }
         }
-        Some((s, said))
+        let read = self.read_whole(name, &text);
+        let (settings, keys) = read.map_err(|e| e.to_string())?;
+        Ok(Own {
+            settings,
+            keys,
+            text,
+            changed: None,
+        })
     }
 
-    /// Saves `s` as the player's file under `config`, whole. A file that is refused is copied
-    /// aside first; the game's own figures are not written where there is no file.
-    pub(super) fn save_player(&self, config: &Path, s: &S) -> Result<(), String> {
+    /// What the player's file under `config` holds; None without one, or when it is refused.
+    /// And what there is to say of it: refused and why, or what was done to bring it to this
+    /// game's day. It is then written back, and holds for the run even where it cannot be.
+    pub(super) fn read_player(&self, config: &Path) -> (Option<S>, Option<String>) {
+        let own = match self.read_own(config) {
+            None => return (None, None),
+            Some(Err(e)) => {
+                let used = if !self.has_keys() {
+                    "the game's own figures are used in its place"
+                } else if saved_keys::waiting(config).is_some() {
+                    "until it is mended the game's own figures are used in its place, and the \
+                     keys saved in controls.json"
+                } else {
+                    "the game's own figures and keys are used in its place"
+                };
+                return (None, Some(format!("{e} ({used})")));
+            }
+            Some(Ok(own)) => own,
+        };
+        let file = (self.file)(config);
+        let said = own.changed.map(|done| {
+            let said = format!("{}: {done}", file.display());
+            match crate::store::write_whole(&file, &own.text) {
+                Ok(()) => said,
+                Err(e) => format!("{said} (for this run: the file cannot be written: {e})"),
+            }
+        });
+        (Some(own.settings), said)
+    }
+
+    /// Saves the player's file under `config`, whole: the one way it is written while the game
+    /// runs. `s`: its figures, `keys`: its keys; what is not given stays as the player has it,
+    /// else as the game's. A file that is refused is copied aside first; the game's own figures
+    /// and keys are not written where there is no file. Nothing is written that would be
+    /// refused when it is read. Where the copy of a refused file is.
+    pub(super) fn save_player(
+        &self,
+        config: &Path,
+        s: Option<&S>,
+        keys: Option<&KeyMap>,
+    ) -> Result<Option<PathBuf>, String> {
         let file = (self.file)(config);
         let name = file.display().to_string();
+        let mut refused = None;
         let mut own = None;
-        if crate::store::exists(&file) {
+        let there = crate::store::exists(&file);
+        if there {
             let text = crate::store::read_to_string(&file)
                 .map_err(|e| format!("cannot read {name}: {e}"))?;
-            if self.from_text(&name, &text).is_ok() {
-                own = Some(text);
-            } else {
-                copy_aside(&file, &text)?;
+            match self.understood(&name, text.clone()) {
+                Ok(read) => own = Some(read),
+                Err(_) => refused = Some(text),
             }
-        } else if s == self.game() {
-            return Ok(());
         }
+        let s = s.or(own.as_ref().map(|o| &o.settings));
+        let s = *s.unwrap_or(self.game());
+        let mut mine = keys.cloned();
+        if mine.is_none() && self.has_keys() {
+            mine = own.as_ref().and_then(|o| o.keys.clone());
+            mine = mine.or_else(|| saved_keys::waiting(config));
+        }
+        let mine = mine.unwrap_or_default();
+        if !there && s == *self.game() && mine.is_default() {
+            return Ok(None);
+        }
+        let own = own.as_ref().map(|o| o.text.as_str());
+        let text = self.with_keys(self.to_text(own, &s), &mine);
+        if let Err(e) = self.read_whole(&name, &text) {
+            return Err(format!("it would not be read again: {e}"));
+        }
+        let kept = match refused {
+            Some(text) => Some(copy_aside(&file, &text)?),
+            None => None,
+        };
         let dir = file.parent().unwrap_or(config);
         crate::store::create_dir_all(dir)
             .map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
-        crate::store::write(&file, &self.to_text(own.as_deref(), s))
-            .map_err(|e| format!("cannot write {name}: {e}"))
+        crate::store::write_whole(&file, &text).map_err(|e| format!("cannot write {name}: {e}"))?;
+        Ok(kept)
     }
 
-    /// The player's file under `config` moved aside, so the next run is on the game's figures:
-    /// copied, then taken away. Where it is now; None without one.
+    /// The player's figures given up, so the next run is on the game's: their file under
+    /// `config` is copied, then taken away, or written with the game's figures when it has keys
+    /// of the player's. Where the copy is; None without a file, or with one that has nothing but
+    /// keys.
     pub(super) fn move_player_aside(&self, config: &Path) -> Result<Option<PathBuf>, String> {
         let file = (self.file)(config);
         if !crate::store::exists(&file) {
             return Ok(None);
         }
-        let name = file.display();
+        let name = file.display().to_string();
         let text =
             crate::store::read_to_string(&file).map_err(|e| format!("cannot read {name}: {e}"))?;
+        let own = self.understood(&name, text.clone()).ok();
+        let keyed = own.filter(|o| o.keys.as_ref().is_some_and(|k| !k.is_default()));
+        if keyed.as_ref().is_some_and(|o| o.settings == *self.game()) {
+            return Ok(None);
+        }
         let to = copy_aside(&file, &text)?;
-        crate::store::remove(&file).map_err(|e| format!("cannot take {name} away: {e}"))?;
+        if keyed.is_some() {
+            self.save_player(config, Some(self.game()), None)?;
+        } else {
+            crate::store::remove(&file).map_err(|e| format!("cannot take {name} away: {e}"))?;
+        }
         Ok(Some(to))
     }
 }
@@ -197,7 +312,8 @@ fn copy_aside(file: &Path, text: &str) -> Result<PathBuf, String> {
         n += 1;
         to = file.with_file_name(format!("{name}-{n}"));
     }
-    crate::store::write(&to, text).map_err(|e| format!("cannot write {}: {e}", to.display()))?;
+    crate::store::write_whole(&to, text)
+        .map_err(|e| format!("cannot write {}: {e}", to.display()))?;
     Ok(to)
 }
 
@@ -206,6 +322,8 @@ mod tests {
     use super::*;
     use crate::controls::device_file::edited;
     use crate::controls::figures::{self, AIDS, CONTROLLER, KEYBOARD, WHEEL};
+    use crate::controls::Function;
+    use bevy::prelude::KeyCode;
     use serde_json::{json, Value};
     use std::collections::BTreeSet;
 
@@ -252,6 +370,33 @@ mod tests {
         }
     }
 
+    /// A keyboard's file saved while the game had the frame flex view, with a key of the
+    /// player's own: every key is played, the entry is out of the file after the first start,
+    /// and that is said once.
+    #[test]
+    fn a_players_file_with_a_function_the_game_no_longer_has() {
+        let dir = std::env::temp_dir().join(format!("m7-retired-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("controls")).unwrap();
+        let mut keys = KeyMap::default();
+        keys.take_over(Function::Camera, 1, KeyCode::KeyZ).unwrap();
+        save_keys(&dir, &keys).unwrap();
+        let file = paths::keyboard_file(&dir);
+        let saved = std::fs::read_to_string(&file).unwrap();
+        let old = edited(&saved, |v| {
+            v["layouts"]["arrows"]["frame_flex"] = json!(["KeyF"]);
+        });
+        std::fs::write(&file, old).unwrap();
+        let (_, said) = Settings::with_player(&dir);
+        assert_eq!(said.len(), 1, "{said:?}");
+        assert!(said[0].contains("layouts.arrows.frame_flex"), "{said:?}");
+        assert_eq!(player_keys(&dir), keys);
+        let now = std::fs::read_to_string(&file).unwrap();
+        assert!(!now.contains("frame_flex"), "{now}");
+        assert_eq!(Settings::with_player(&dir).1, Vec::<String>::new());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
     /// A keyboard's file from before a figure: it takes that one from the game's, keeps the
     /// rest, is written back whole and said once. Refused for another reason, it is left alone.
     #[test]
@@ -286,7 +431,10 @@ mod tests {
         std::fs::write(&file, &older).unwrap();
         let (read, said) = Settings::with_player(&dir);
         assert_eq!((read, said.len()), (Settings::built_in(), 1));
-        assert!(said[0].contains("format: ") && said[0].contains("older"), "{said:?}");
+        assert!(
+            said[0].contains("format: ") && said[0].contains("older"),
+            "{said:?}"
+        );
         assert_eq!(std::fs::read_to_string(&file).unwrap(), older);
 
         // Another kind's goes the same way, each told of on its own.
@@ -302,6 +450,39 @@ mod tests {
         assert_eq!((read, said.len()), (mine, 2), "{said:?}");
         assert!(said[1].ends_with(": flick.edge"), "{said:?}");
         assert_eq!(Settings::with_player(&dir), (mine, said[..1].to_vec()));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A keyboard's file from before the bindings is read as it is; one whose bindings break a
+    /// rule is refused whole, with its name, line and field.
+    #[test]
+    fn a_players_bindings_are_checked() {
+        let dir = std::env::temp_dir().join(format!("m7-key-bindings-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("controls")).unwrap();
+        let file = paths::keyboard_file(&dir);
+        let old = edited(KEYBOARD.text, |v| {
+            v["settings"]["steer"]["return_speed"] = json!(2);
+            v.as_object_mut().unwrap().remove("layouts").unwrap();
+        });
+        std::fs::write(&file, &old).unwrap();
+        let mut mine = Settings::built_in();
+        mine.keys.steer.return_speed = 2.0;
+        assert_eq!(Settings::with_player(&dir), (mine, Vec::new()));
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), old);
+
+        let clash = edited(KEYBOARD.text, |v| {
+            v["settings"]["steer"]["return_speed"] = json!(2);
+            v["layouts"]["letters"]["camera"] = json!(["F12"]);
+        });
+        std::fs::write(&file, &clash).unwrap();
+        let (read, said) = Settings::with_player(&dir);
+        assert_eq!((read, said.len()), (Settings::built_in(), 1), "{said:?}");
+        // (The other F12 of the file, the screenshot's fixed one, is in a section before.)
+        let lines: Vec<&str> = clash.lines().collect();
+        let line = 1 + lines.iter().rposition(|l| l.contains("\"F12\"")).unwrap();
+        let at = format!("keyboard.json:{line}: layouts.letters.camera[0]: F12");
+        assert!(said[0].contains(&at), "{at}: {said:?}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -330,13 +511,16 @@ mod tests {
 
             let file = g.file(&dir);
             std::fs::write(&file, "broken").unwrap();
-            g.save(&dir, &mine).unwrap();
+            let kept = g.save(&dir, &mine).unwrap().expect("a copy of it");
             assert_eq!(Settings::with_player(&dir), (mine, Vec::new()));
             let beside = crate::store::list(file.parent().unwrap());
             let aside: Vec<_> = beside.iter().filter(|p| **p != file).collect();
-            assert_eq!(aside.len(), 1, "{beside:?}");
+            assert_eq!(aside, [&kept], "{beside:?}");
             let name = aside[0].file_name().unwrap().to_string_lossy();
-            assert!(name.starts_with(&format!("{word}.json.before-reset-")), "{name}");
+            assert!(
+                name.starts_with(&format!("{word}.json.before-reset-")),
+                "{name}"
+            );
             assert_eq!(std::fs::read_to_string(aside[0]).unwrap(), "broken");
 
             // Moved aside: the file as it was under another name, and none in use.
@@ -347,6 +531,95 @@ mod tests {
             assert_eq!(g.move_aside(&dir), Ok(None));
             let _ = std::fs::remove_dir_all(&dir);
         }
+    }
+
+    /// The keys and the figures of a keyboard are one file: each is saved over the other's, the
+    /// figures are reset without the keys, and a refused file is kept beside the new one.
+    #[test]
+    fn keys_and_figures_are_one_file() {
+        use crate::controls::Function;
+        use bevy::prelude::KeyCode as K;
+        let dir = std::env::temp_dir().join(format!("m7-keys-save-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let (game, mut keys) = (Settings::built_in(), KeyMap::default());
+        save_keys(&dir, &keys).unwrap();
+        assert!(!dir.exists(), "the game's keys: nothing to save");
+        assert_eq!(player_keys(&dir), keys);
+
+        // (A function's only key in the letters, one without a key.)
+        keys.clear(Function::ShiftUp, 0).unwrap();
+        keys.clear(Function::Minimap, 0).unwrap();
+        keys.take_over(Function::Camera, 1, K::KeyZ).unwrap();
+        save_keys(&dir, &keys).unwrap();
+        assert_eq!(player_keys(&dir), keys);
+        assert_eq!(Settings::with_player(&dir), (game, Vec::new()));
+
+        let (g, i) = figures::find("keyboard.steer.return_speed").unwrap();
+        let mut mine = game;
+        g.set(&mut mine, &[(i, 2.0)]).unwrap();
+        g.save(&dir, &mine).unwrap();
+        assert_eq!(player_keys(&dir), keys);
+        assert_eq!(Settings::with_player(&dir), (mine, Vec::new()));
+        // Whole: every section the game's file has.
+        let file = paths::keyboard_file(&dir);
+        let v: Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        let whole: Value = serde_json::from_str(KEYBOARD.text).unwrap();
+        for section in whole.as_object().unwrap().keys() {
+            assert!(v.get(section).is_some(), "{section}");
+        }
+        keys.take_over(Function::Body, 1, K::KeyU).unwrap();
+        save_keys(&dir, &keys).unwrap();
+        assert_eq!(player_keys(&dir), keys);
+        assert_eq!(Settings::with_player(&dir), (mine, Vec::new()));
+
+        let to = g
+            .move_aside(&dir)
+            .unwrap()
+            .expect("figures of the player's");
+        assert!(to.exists());
+        assert_eq!(player_keys(&dir), keys);
+        assert_eq!(Settings::with_player(&dir), (game, Vec::new()));
+        assert_eq!(g.move_aside(&dir), Ok(None), "nothing but keys");
+        // The keys back to the game's too: no key of the player's is left in it.
+        save_keys(&dir, &KeyMap::default()).unwrap();
+        assert_eq!(player_keys(&dir), KeyMap::default());
+
+        std::fs::write(&file, "broken").unwrap();
+        assert_eq!(player_keys(&dir), KeyMap::default());
+        save_keys(&dir, &keys).unwrap();
+        assert_eq!(player_keys(&dir), keys);
+        let beside = crate::store::list(file.parent().unwrap());
+        let kept = |p: &PathBuf| std::fs::read_to_string(p).unwrap() == "broken";
+        assert_eq!(beside.iter().filter(|p| kept(p)).count(), 1, "{beside:?}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A keyboard's file from before a function gets its key, is written back whole and said
+    /// once; its other keys and its figures stay.
+    #[test]
+    fn a_players_file_missing_a_function_is_completed() {
+        use crate::controls::Function;
+        use bevy::prelude::KeyCode as K;
+        let dir = std::env::temp_dir().join(format!("m7-key-newer-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("controls")).unwrap();
+        let old = edited(KEYBOARD.text, |v| {
+            v["settings"]["steer"]["return_speed"] = json!(2);
+            let arrows = v["layouts"]["arrows"].as_object_mut().unwrap();
+            arrows.remove("minimap").unwrap();
+            arrows.insert("camera".into(), json!(["KeyZ"]));
+        });
+        std::fs::write(paths::keyboard_file(&dir), old).unwrap();
+        let mut mine = Settings::built_in();
+        mine.keys.steer.return_speed = 2.0;
+        let (read, said) = Settings::with_player(&dir);
+        assert_eq!((read, said.len()), (mine, 1), "{said:?}");
+        assert!(said[0].ends_with(": layouts.arrows.minimap"), "{said:?}");
+        assert_eq!(Settings::with_player(&dir), (mine, Vec::new()));
+        let mut keys = KeyMap::default();
+        keys.take_over(Function::Camera, 0, K::KeyZ).unwrap();
+        assert_eq!(player_keys(&dir), keys);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// The player's files: none, one, all four, and one refused with its name while the others
@@ -362,7 +635,9 @@ mod tests {
 
         let write = |file: &str, text: String| std::fs::write(dir.join(file), text).unwrap();
         let keys = |press: f64| {
-            edited(KEYBOARD.text, |v| v["settings"]["brake"]["full_press"] = json!(press))
+            edited(KEYBOARD.text, |v| {
+                v["settings"]["brake"]["full_press"] = json!(press)
+            })
         };
         write("controls/keyboard.json", keys(0.5));
         let mut mine = game;
@@ -371,15 +646,21 @@ mod tests {
 
         write(
             "controls/controller.json",
-            edited(CONTROLLER.text, |v| v["settings"]["flick"]["edge"] = json!(0.7)),
+            edited(CONTROLLER.text, |v| {
+                v["settings"]["flick"]["edge"] = json!(0.7)
+            }),
         );
         write(
             "wheels/wheel.json",
-            edited(WHEEL.text, |v| v["settings"]["handbrake"]["pull_speed"] = json!(5)),
+            edited(WHEEL.text, |v| {
+                v["settings"]["handbrake"]["pull_speed"] = json!(5)
+            }),
         );
         write(
             "controls/aids.json",
-            edited(AIDS.text, |v| v["settings"]["traction"]["acts_above_slip"] = json!(0.2)),
+            edited(AIDS.text, |v| {
+                v["settings"]["traction"]["acts_above_slip"] = json!(0.2)
+            }),
         );
         mine.controller.flick.edge = 0.7;
         mine.wheel.handbrake.rise = 5.0;

@@ -1,8 +1,77 @@
 {
   "format": 2,
-  "revision": 1,
+  "revision": 2,
   "kind": "keyboard",
   "name": "Keyboard",
+  "layouts": {
+    "arrows": {
+      "throttle": ["ArrowUp"],
+      "brake": ["ArrowDown"],
+      "steer_left": ["ArrowLeft"],
+      "steer_right": ["ArrowRight"],
+      "handbrake": ["Space"],
+      "shift_up": ["KeyK"],
+      "shift_down": ["KeyM"],
+      "neutral": ["KeyN"],
+      "engine": ["KeyL"],
+      "car_control": ["KeyX"],
+      "input_aids": ["KeyT"],
+      "car": ["KeyO"],
+      "start_run": ["KeyY"],
+      "reset": ["KeyR"],
+      "back_to_start": ["Mod+KeyR"],
+      "restart_run": ["Mod+KeyY"],
+      "next_scene": ["KeyG"],
+      "camera": ["KeyC"],
+      "body": ["KeyB"],
+      "engine_sound": ["KeyV"],
+      "minimap": ["KeyU"],
+      "pause": ["KeyP"],
+      "screenshot": ["KeyI"]
+    },
+    "letters": {
+      "throttle": ["KeyW"],
+      "brake": ["KeyS"],
+      "steer_left": ["KeyA"],
+      "steer_right": ["KeyD"],
+      "shift_up": ["KeyE"],
+      "shift_down": ["KeyQ"],
+      "car_control": ["KeyJ"]
+    }
+  },
+  "fixed": {
+    "screenshot": ["F12"],
+    "help": ["KeyH", "F1"],
+    "drawer": ["Tab"],
+    "controller_tab": ["F2"],
+    "telemetry": ["F3"],
+    "quit": ["Escape"],
+    "accept": ["Enter", "NumpadEnter"],
+    "back": ["Escape"],
+    "up": ["ArrowUp"],
+    "down": ["ArrowDown"],
+    "left": ["ArrowLeft"],
+    "right": ["ArrowRight"],
+    "switch_table": ["Space"],
+    "replay_play": ["Space"],
+    "replay_back": ["ArrowLeft"],
+    "replay_forward": ["ArrowRight"],
+    "replay_prev_slide": ["BracketLeft"],
+    "replay_next_slide": ["BracketRight"],
+    "replay_faster": ["ArrowUp"],
+    "replay_slower": ["ArrowDown"],
+    "replay_first": ["Home"],
+    "replay_last": ["End"],
+    "globe_pan_west": ["ArrowLeft"],
+    "globe_pan_east": ["ArrowRight"],
+    "globe_pan_north": ["ArrowUp"],
+    "globe_pan_south": ["ArrowDown"],
+    "globe_in": ["PageUp"],
+    "globe_out": ["PageDown"],
+    "globe_next_area": ["Home"],
+    "globe_drive": ["Enter", "NumpadEnter"]
+  },
+  "reserved": ["F4-F11", "F13-F35"],
   "settings": {
     "steer": {
       "turn_in_speed": 2.2,
@@ -28,6 +97,16 @@
     "handbrake": {
       "pull_speed": 10,
       "release_speed": 10
+    }
+  },
+  "variants": {
+    "web": {
+      "layouts": {
+        "letters": {
+          "back_to_start": ["Backspace"],
+          "restart_run": ["Enter"]
+        }
+      }
     }
   }
 }

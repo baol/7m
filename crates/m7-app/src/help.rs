@@ -1,16 +1,18 @@
 //! The help overlay (H / F1 / gamepad Start): a centred card over a dimmed view, with the
 //! controls in sections, keys drawn as keycaps. A click on the card closes it too
 //! (`show`). Drawn with egui, in the setup drawer's
-//! look (`drawer::setup_style` sets the fonts and colours on the shared context). Rows for
-//! remappable actions show the keys bound now (`keymap`, the drawer's Keyboard tab).
+//! look (`drawer::setup_style` sets the fonts and colours on the shared context). A row names
+//! the function, not its key: remappable ones show the keys bound now (`keymap`, the drawer's
+//! Keyboard tab), the others those the keyboard's file fixes for them.
 //! The card is laid out for the window by `layout`, a function of the context's fonts, the
 //! window's size and the key map (measured by the tests without a window), and painted
 //! from what it returns: it fits the window with a margin at 1280x720 and above.
 //! On the touch layer (iOS, `--touch`) `touch_menu::touch_help_ui` draws instead: labels
 //! over the touch controls, or the `IOS_PAD` card while a controller is in use.
 
+use crate::controls::Function;
 use crate::keymap::CAP_UP as UP;
-use crate::keymap::{Action, KeyMap, CAP_DOWN as DOWN, CAP_LEFT as LEFT, CAP_RIGHT as RIGHT};
+use crate::keymap::{fixed_caps, KeyMap, CAP_DOWN as DOWN, CAP_LEFT as LEFT, CAP_RIGHT as RIGHT};
 use crate::UiFlags;
 use bevy::prelude::*;
 use bevy_egui::{egui, EguiContexts, EguiPrimaryContextPass};
@@ -35,19 +37,24 @@ impl Plugin for HelpPlugin {
 /// One thing in a row's key column.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum K {
-    /// A key or button, drawn as a keycap.
+    /// A controller's button, drawn as a keycap.
     Cap(&'static str),
     /// "or", drawn as a dim slash between keycaps.
     Or,
     /// A plain word ("drag", "left stick").
     Word(&'static str),
-    /// The keys bound to an action now, as keycaps with "or" between them.
-    Act(Action),
-    /// Two actions side by side (steer left, right): their first keys, "or", their
+    /// The keys bound to a function now, as keycaps with "or" between them.
+    Act(Function),
+    /// Two functions side by side (steer left, right): their first keys, "or", their
     /// second keys.
-    Pair(Action, Action),
+    Pair(Function, Function),
+    /// The keys fixed for a function, as keycaps with "or" between them.
+    Fixed(Function),
+    /// The first of them alone, where the others are the same key elsewhere on the keyboard
+    /// (Enter, and the numpad's).
+    OneFixed(Function),
 }
-use K::{Act, Cap, Or, Pair, Word};
+use K::{Act, Cap, Fixed, OneFixed, Or, Pair, Word};
 
 /// One thing in a row's key column, with the bindings filled in.
 #[derive(Clone, Debug, PartialEq)]
@@ -57,14 +64,10 @@ pub enum Item {
     Word(String),
 }
 
-/// A row's keys with the bindings in `map` (an action without a key shows "unbound").
+/// A row's keys with the bindings in `map` (a function without a key shows "unbound").
 pub fn expand(keys: &[K], map: &KeyMap) -> Vec<Item> {
     let mut out = Vec::new();
-    let caps = |a: Action, out: &mut Vec<Item>| {
-        let v = map.caps(a);
-        if v.is_empty() {
-            out.push(Item::Word("unbound".into()));
-        }
+    let list = |v: Vec<String>, out: &mut Vec<Item>| {
         for (i, c) in v.into_iter().enumerate() {
             if i > 0 {
                 out.push(Item::Or);
@@ -72,12 +75,21 @@ pub fn expand(keys: &[K], map: &KeyMap) -> Vec<Item> {
             out.push(Item::Cap(c));
         }
     };
+    let caps = |a: Function, out: &mut Vec<Item>| {
+        let v = map.caps(a);
+        if v.is_empty() {
+            out.push(Item::Word("unbound".into()));
+        }
+        list(v, out);
+    };
     for k in keys {
         match *k {
             Cap(s) => out.push(Item::Cap(s.to_string())),
             Or => out.push(Item::Or),
             Word(s) => out.push(Item::Word(s.to_string())),
             Act(a) => caps(a, &mut out),
+            Fixed(a) => list(fixed_caps(a), &mut out),
+            OneFixed(a) => list(fixed_caps(a).into_iter().take(1).collect(), &mut out),
             Pair(a, b) => {
                 let (ka, kb) = (map.caps(a), map.caps(b));
                 if ka.len() == kb.len() && !ka.is_empty() {
@@ -161,16 +173,16 @@ pub const DRIVE: Section = Section {
     title: "DRIVE",
     note: None,
     rows: &[
-        row(&[Act(Action::Throttle)], "throttle"),
-        row(&[Act(Action::Brake)], "brake"),
-        row(&[Pair(Action::SteerLeft, Action::SteerRight)], "steer"),
-        row(&[Act(Action::Handbrake)], "handbrake"),
-        row(&[Act(Action::ShiftUp)], "shift up"),
-        row(&[Act(Action::ShiftDown)], "shift down"),
-        row(&[Act(Action::Neutral)], "neutral"),
-        row(&[Act(Action::Engine)], "switch engine"),
-        row(&[Act(Action::CarControl)], "car's own control"),
-        row(&[Act(Action::Aids)], "input aids: on / off"),
+        row(&[Act(Function::Throttle)], "throttle"),
+        row(&[Act(Function::Brake)], "brake"),
+        row(&[Pair(Function::SteerLeft, Function::SteerRight)], "steer"),
+        row(&[Act(Function::Handbrake)], "handbrake"),
+        row(&[Act(Function::ShiftUp)], "shift up"),
+        row(&[Act(Function::ShiftDown)], "shift down"),
+        row(&[Act(Function::Neutral)], "neutral"),
+        row(&[Act(Function::Engine)], "switch engine"),
+        row(&[Act(Function::CarControl)], "car's own control"),
+        row(&[Act(Function::InputAids)], "input aids: on / off"),
     ],
 };
 
@@ -178,12 +190,12 @@ pub const CAR: Section = Section {
     title: "CAR & SCENE",
     note: None,
     rows: &[
-        row(&[Act(Action::Car)], "next car"),
-        row(&[Act(Action::StartRun)], "start a timed run"),
-        row(&[Act(Action::Reset)], "reset"),
-        row(&[Act(Action::Restart)], "back to the start"),
-        row(&[Act(Action::RestartRun)], "restart the timed run"),
-        row(&[Act(Action::NextScene)], "next scene"),
+        row(&[Act(Function::Car)], "next car"),
+        row(&[Act(Function::StartRun)], "start a timed run"),
+        row(&[Act(Function::Reset)], "reset"),
+        row(&[Act(Function::BackToStart)], "back to the start"),
+        row(&[Act(Function::RestartRun)], "restart the timed run"),
+        row(&[Act(Function::NextScene)], "next scene"),
     ],
 };
 
@@ -192,15 +204,15 @@ pub const VIEW: Section = Section {
     note: None,
     rows: &[
         row(
-            &[Act(Action::Camera)],
+            &[Act(Function::Camera)],
             "camera: chase / cockpit / orbit / top",
         ),
         row(&[Word("mouse")], "orbit: drag turns, wheel zooms"),
         desktop(&[Word("clock")], "drag: time; H D M: wheel / drag; NOW"),
         desktop(&[Word("dash")], "click the lamps and switches"),
-        row(&[Act(Action::Body)], "body: solid / translucent / frame"),
-        row(&[Act(Action::Mute)], "engine sound: on / off"),
-        row(&[Act(Action::Minimap)], "minimap: near / wide / off"),
+        row(&[Act(Function::Body)], "body: solid / translucent / frame"),
+        row(&[Act(Function::EngineSound)], "engine sound: on / off"),
+        row(&[Act(Function::Minimap)], "minimap: near / wide / off"),
     ],
 };
 
@@ -208,25 +220,31 @@ pub const PANELS: Section = Section {
     title: "PANELS & TOOLS",
     note: None,
     rows: &[
-        row(&[Cap("F3")], "telemetry plots"),
-        row(&[Cap("Tab")], "setup drawer; Keyboard tab: keys"),
-        row(&[Cap("F2")], "controller: wheel, pedals, curves"),
+        row(&[Fixed(Function::Telemetry)], "telemetry plots"),
+        row(
+            &[Fixed(Function::Drawer)],
+            "setup drawer; Keyboard tab: keys",
+        ),
+        row(
+            &[Fixed(Function::ControllerTab)],
+            "controller: wheel, pedals, curves",
+        ),
         desktop(
-            &[Act(Action::Screenshot), Or, Cap("F12")],
+            &[Act(Function::Screenshot), Or, Fixed(Function::Screenshot)],
             "screenshot, then pin notes on it",
         ),
         web(
-            &[Act(Action::Screenshot)],
+            &[Act(Function::Screenshot)],
             "copy where you are, then pin notes",
         ),
-        row(&[Cap("H"), Or, Cap("F1")], "this help"),
+        row(&[Fixed(Function::Help)], "this help"),
         Row {
-            keys: &[Cap("Esc")],
+            keys: &[Fixed(Function::Quit)],
             what: "close what is open; then quit",
             on: On::Quit,
         },
         Row {
-            keys: &[Cap("Esc")],
+            keys: &[Fixed(Function::Back)],
             what: "close what is open",
             on: On::NoQuit,
         },
@@ -241,13 +259,16 @@ pub const GLOBE: Section = Section {
     rows: &[
         desktop(&[Word("drag")], "turn the earth; arrow keys too"),
         desktop(
-            &[Cap("PgUp"), Cap("PgDn")],
+            &[Fixed(Function::GlobeIn), Fixed(Function::GlobeOut)],
             "closer / farther; mouse wheel too",
         ),
         desktop(&[Word("click")], "choose a place"),
-        desktop(&[Cap("Enter")], "drive there"),
-        desktop(&[Cap("Home")], "over the next area's start"),
-        desktop(&[Cap("Esc")], "close the globe"),
+        desktop(&[OneFixed(Function::GlobeDrive)], "drive there"),
+        desktop(
+            &[Fixed(Function::GlobeNextArea)],
+            "over the next area's start",
+        ),
+        desktop(&[Fixed(Function::Back)], "close the globe"),
     ],
 };
 
@@ -255,12 +276,27 @@ pub const REPLAY: Section = Section {
     title: "PAUSE & REPLAY",
     note: Some("the last 5 minutes; keys while paused:"),
     rows: &[
-        row(&[Act(Action::Pause)], "pause / back to the live car"),
-        row(&[Cap("Space")], "play / pause the replay"),
-        row(&[Cap(LEFT), Cap(RIGHT)], "one frame back / forward"),
-        row(&[Cap("["), Cap("]")], "previous / next slide"),
-        row(&[Cap(UP), Cap(DOWN)], "replay speed"),
-        row(&[Cap("Home"), Cap("End")], "start / end of the recording"),
+        row(&[Act(Function::Pause)], "pause / back to the live car"),
+        row(&[Fixed(Function::ReplayPlay)], "play / pause the replay"),
+        row(
+            &[Fixed(Function::ReplayBack), Fixed(Function::ReplayForward)],
+            "one frame back / forward",
+        ),
+        row(
+            &[
+                Fixed(Function::ReplayPrevSlide),
+                Fixed(Function::ReplayNextSlide),
+            ],
+            "previous / next slide",
+        ),
+        row(
+            &[Fixed(Function::ReplayFaster), Fixed(Function::ReplaySlower)],
+            "replay speed",
+        ),
+        row(
+            &[Fixed(Function::ReplayFirst), Fixed(Function::ReplayLast)],
+            "start / end of the recording",
+        ),
     ],
 };
 
@@ -313,7 +349,10 @@ pub const IOS_PAD: Section = Section {
 pub const WHEEL: Section = Section {
     title: "WHEEL & PEDALS",
     note: None,
-    rows: &[row(&[Cap("F2")], "bind them; 1:1 steering, no aids")],
+    rows: &[row(
+        &[Fixed(Function::ControllerTab)],
+        "bind them; 1:1 steering, no aids",
+    )],
 };
 
 /// The card's three columns, top to bottom.
@@ -705,11 +744,9 @@ fn layout_at(ctx: &egui::Context, window: egui::Rect, map: &KeyMap, step: f32) -
     let close = pen.text("to close", 12.0, DIM, f32::INFINITY);
     let (pieces, kw) = pen.keys(&expand(
         &[
-            Cap("H"),
+            Fixed(Function::Help),
             Or,
-            Cap("F1"),
-            Or,
-            Cap("Esc"),
+            Fixed(Function::Back),
             Or,
             Cap("Start"),
             Or,
@@ -1076,7 +1113,7 @@ mod tests {
             }
         }
         // Every remappable action has a row.
-        for a in Action::ALL {
+        for a in crate::keymap::OFFERED {
             assert!(
                 rows().any(|r| r.keys.iter().any(|k| match *k {
                     Act(x) => x == a,
@@ -1134,12 +1171,12 @@ mod tests {
         let shown: Vec<&Row> = rows().filter(|r| shown(r)).collect();
         assert!(shown
             .iter()
-            .any(|r| r.on == On::Quit && r.keys == [Cap("Esc")]));
+            .any(|r| r.on == On::Quit && r.keys == [Fixed(Function::Quit)]));
         assert!(!shown.iter().any(|r| r.on == On::NoQuit));
         assert_eq!(
             shown
                 .iter()
-                .filter(|r| r.keys.first() == Some(&Act(Action::Screenshot)))
+                .filter(|r| r.keys.first() == Some(&Act(Function::Screenshot)))
                 .count(),
             1
         );
@@ -1368,13 +1405,14 @@ mod tests {
     fn long_key_names_still_fit() {
         use bevy::prelude::KeyCode;
         let mut m = KeyMap::default();
-        m.take_over(Action::Camera, 0, KeyCode::ShiftRight).unwrap();
-        m.take_over(Action::Camera, 1, KeyCode::ControlRight)
+        m.take_over(Function::Camera, 0, KeyCode::ShiftRight)
             .unwrap();
-        m.take_over(Action::Handbrake, 0, KeyCode::ShiftLeft)
+        m.take_over(Function::Camera, 1, KeyCode::ControlRight)
             .unwrap();
-        m.clear(Action::SteerRight, 1).unwrap();
-        m.clear(Action::Mute, 0).unwrap();
+        m.take_over(Function::Handbrake, 0, KeyCode::ShiftLeft)
+            .unwrap();
+        m.clear(Function::SteerRight, 1).unwrap();
+        m.clear(Function::EngineSound, 0).unwrap();
         for (w, h) in [(1280.0, 720.0), (1600.0, 900.0), (1920.0, 1080.0)] {
             check_fit(&laid_out(w, h, &m), &format!("rebound {w}x{h}"));
         }
@@ -1428,11 +1466,12 @@ mod tests {
         );
         // Rebound: the card shows the new keys.
         let mut m = KeyMap::default();
-        m.take_over(Action::Camera, 0, KeyCode::ShiftRight).unwrap();
-        m.clear(Action::Camera, 1).unwrap();
-        m.clear(Action::SteerRight, 1).unwrap();
-        m.clear(Action::Mute, 0).unwrap();
-        m.take_over(Action::ShiftUp, 0, KeyCode::KeyX).unwrap();
+        m.take_over(Function::Camera, 0, KeyCode::ShiftRight)
+            .unwrap();
+        m.clear(Function::Camera, 1).unwrap();
+        m.clear(Function::SteerRight, 1).unwrap();
+        m.clear(Function::EngineSound, 0).unwrap();
+        m.take_over(Function::ShiftUp, 0, KeyCode::KeyX).unwrap();
         assert_eq!(
             expand(find("camera: chase / cockpit / orbit / top"), &m),
             [cap("R Shift")]
@@ -1454,6 +1493,17 @@ mod tests {
         assert_eq!(expand(find("shift up"), &m), [cap("X"), Item::Or, cap("E")]);
         // Fixed keys stay as they are.
         assert_eq!(expand(find("telemetry plots"), &m), [cap("F3")]);
+        assert_eq!(
+            expand(find("this help"), &m),
+            [cap("H"), Item::Or, cap("F1")]
+        );
+        assert_eq!(
+            expand(find("one frame back / forward"), &m),
+            [cap(LEFT), cap(RIGHT)]
+        );
+        assert_eq!(expand(find("replay speed"), &m), [cap(UP), cap(DOWN)]);
+        // (The numpad's Enter is Enter.)
+        assert_eq!(expand(find("drive there"), &m), [cap("Enter")]);
         // The car's own control, the start and the run's restart, by default.
         let m = KeyMap::default();
         assert_eq!(

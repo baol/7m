@@ -7,12 +7,14 @@ use m7_scene::roads::{Roads, Stretch, Which, AROUND};
 use crate::audio::EngineAudio;
 use crate::camera::CamState;
 use crate::car_view::ViewSettings;
-use crate::controls::function::Kind;
+use crate::controls::actions::Reading;
+use crate::controls::driver::read_keyboard;
 use crate::controls::figures::{FigureGroup, GROUPS};
+use crate::controls::function::Kind;
+use crate::controls::players::players;
 use crate::controls::settings::Settings;
 use crate::controls::shaping::RawInput;
-use crate::controls::{DeviceKind, Function, Seat, Source};
-use crate::keymap::Action;
+use crate::controls::{bindings, DeviceKind, Function, Seat, Source};
 use crate::{SimRes, UiFlags};
 use bevy::prelude::*;
 use std::collections::BTreeMap;
@@ -70,13 +72,17 @@ fn save_figures_on_change(
     choice: Option<Res<crate::cars::CarChoice>>,
     time: Res<Time>,
     mut unsaved: ResMut<FiguresUnsaved>,
+    mut ui: Option<ResMut<crate::control::ControlUi>>,
 ) {
     let now = time.elapsed_secs_f64();
     unsaved.look(*sim.0.cars[0].controller.hands().settings(), now);
     for g in GROUPS {
         if unsaved.since.get(g.word()).is_some_and(|t| now - t >= SAVE_AFTER) {
             unsaved.since.remove(g.word());
-            save_figures_now(*g, &sim, choice.as_deref());
+            let said = save_figures_now(*g, &sim, choice.as_deref());
+            if let (Some(said), Some(ui)) = (said, ui.as_mut()) {
+                ui.toasts.push((said, now + SAVED_SECS));
+            }
         }
     }
 }
@@ -95,21 +101,35 @@ fn save_figures_on_exit(
         unsaved.look(*sim.0.cars[0].controller.hands().settings(), 0.0);
         let left = std::mem::take(&mut unsaved.since);
         for g in GROUPS.iter().filter(|g| left.contains_key(g.word())) {
-            save_figures_now(*g, &sim, choice.as_deref());
+            if let Some(said) = save_figures_now(*g, &sim, choice.as_deref()) {
+                info!("{said}");
+            }
         }
     }
 }
 
-/// The driven car's figures of a kind written to the player's file, in a game run only.
+/// How long the line of a save that kept a refused file aside stays [s].
+const SAVED_SECS: f64 = 8.0;
+
+/// The driven car's figures of a kind written to the player's file, in a game run only. What the
+/// player is told: that their file was refused and where it is kept.
 fn save_figures_now(
     g: &dyn FigureGroup,
     sim: &SimRes,
     choice: Option<&crate::cars::CarChoice>,
-) {
-    if choice.is_some_and(|c| c.persist) {
-        let set = sim.0.cars[0].controller.hands().settings();
-        if let Err(e) = g.save(&crate::paths::dirs().config, set) {
+) -> Option<String> {
+    if !choice.is_some_and(|c| c.persist) {
+        return None;
+    }
+    let set = sim.0.cars[0].controller.hands().settings();
+    match g.save(&crate::paths::dirs().config, set) {
+        Ok(kept) => kept.map(|to| {
+            let (title, to) = (g.title(), to.display());
+            format!("{title}: saved; your file with a mistake in it is kept as {to}")
+        }),
+        Err(e) => {
             warn!("saving the figures of {}: {e}", g.title());
+            None
         }
     }
 }
@@ -247,26 +267,28 @@ pub(crate) fn gather_input(
     // While a drawer text field has the keyboard (or the Keyboard tab is waiting for a key),
     // keys type text instead of driving.
     let kb = !capture.keyboard;
-    let km = wheel.keys.clone();
-    let held = |a: Action| kb && km.pressed(&keys, a);
     // Paused (replaying): the replay's own keys (Space, arrows, brackets, Home, End) work
-    // the replay only, so a one-shot action that shares one of them holds still; Pause is
-    // the exception (and the replay then leaves its key alone, see `telemetry`).
+    // the replay only, so a one-shot function that shares one of them holds still; Pause is
+    // the exception, so it can end the replay whatever its key (and the replay then leaves
+    // its key alone, see `telemetry`).
     let paused = !asked.live;
-    // (Pause always fires, so it can end the replay whatever its key.)
-    let just = |a: Action| {
-        kb && km.just_pressed(&keys, a, |k| crate::keymap::skip_while_paused(paused, a, k))
+    let read = if kb {
+        let given = read_keyboard(&wheel.keys, players(), &keys, paused);
+        // (One car, and player 1 drives it.)
+        given.seat(1).merged(given.shared)
+    } else {
+        Reading::default()
     };
-    let fixed = |ks: &[KeyCode]| kb && ks.iter().any(|k| keys.just_pressed(*k));
+    let fixed = |f: Function| kb && bindings::keyboard().fixed_pressed(&keys, f);
     // (The driving keys are positions, not presses.)
     let one_shot = |f: Function| f.def().kind == Kind::Press;
 
     let mut r = RawInput::default();
     // The bound keys (Keyboard tab; by default the arrows and W A S D) drive.
-    let key_left = held(Action::SteerLeft);
-    let key_right = held(Action::SteerRight);
-    let key_thr = held(Action::Throttle);
-    let key_brk = held(Action::Brake);
+    let key_left = read.held.contains(Function::SteerLeft);
+    let key_right = read.held.contains(Function::SteerRight);
+    let key_thr = read.held.contains(Function::Throttle);
+    let key_brk = read.held.contains(Function::Brake);
     r.steer = (key_right as i32 - key_left as i32) as f64;
     // (The pedal keys press as far as the settings of the hands they go to say.)
     let feel = &sim.0.cars[0].controller.hands().settings().keys;
@@ -278,20 +300,17 @@ pub(crate) fn gather_input(
         pedals: Some(DeviceKind::Keyboard),
     };
 
-    for a in Action::ALL {
-        let f = Function::from(a);
-        asked.held.insert_if(f, held(a));
-        asked.pressed.insert_if(f, one_shot(f) && just(a));
-    }
+    asked.held = read.held;
+    asked.pressed = read.pressed;
     // (Fixed keys.)
     asked
         .pressed
-        .insert_if(Function::Help, fixed(&[KeyCode::KeyH, KeyCode::F1]));
+        .insert_if(Function::Help, fixed(Function::Help));
     // (Esc keeps its fixed place in the function table, so no binding can take it; what it
     // does is `esc`'s one rule, read there.)
     asked
         .pressed
-        .insert_if(Function::Quit, fixed(&[KeyCode::Escape]));
+        .insert_if(Function::Quit, fixed(Function::Quit));
 
     // Plain gamepad: the most recently used one that is not a bound wheel (none while binding).
     let pad_e = wheel

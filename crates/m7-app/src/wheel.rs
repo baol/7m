@@ -583,7 +583,8 @@ pub struct WheelState {
     /// Bound-device travel before the response curve per control (steering as a fraction of
     /// full lock), with the device name.
     pub live_wheel: [Option<(String, f64)>; 3],
-    /// Keyboard bindings (the drawer's Keyboard tab), saved under `"keyboard"`.
+    /// The keyboard's keys (the drawer's Keyboard tab); saved in the player's keyboard file, not
+    /// here (`controls::settings::save_keys`).
     pub keys: crate::keymap::KeyMap,
     prev_held: [bool; NFUNC],
     debug_logged: Vec<(Entity, Source, f32)>,
@@ -633,6 +634,14 @@ impl WheelState {
         w
     }
 
+    /// What a run starts on: the controllers' bindings of `path`, and `keys` as the ones played.
+    fn at_start(path: PathBuf, keys: crate::keymap::KeyMap) -> WheelState {
+        WheelState {
+            keys,
+            ..WheelState::load(path)
+        }
+    }
+
     fn apply_json(&mut self, v: &Value) {
         if let Some(s) = v.get("settings") {
             let d = WheelSettings::default();
@@ -666,8 +675,6 @@ impl WheelState {
         if let Some(r) = v.get("response") {
             self.response = crate::controls::shaping::curve::ResponseSet::from_json(r);
         }
-        // (A missing section or entry: the default keys.)
-        self.keys = crate::keymap::KeyMap::from_json(v.get("keyboard").unwrap_or(&Value::Null));
     }
 
     pub fn to_json(&self) -> Value {
@@ -688,18 +695,32 @@ impl WheelState {
             "devices": devs,
             "ffb": self.ffb.iter().map(|(k, f)| (k.clone(), f.to_json())).collect::<Map<String, Value>>(),
             "response": self.response.to_json(),
-            "keyboard": self.keys.to_json(),
         })
     }
 
     pub fn save(&mut self) -> Result<(), String> {
         self.dirty_at = None;
         // Keep anything else in the file (other tools' keys); replace only ours.
-        let mut root = crate::store::read_to_string(&self.path)
-            .ok()
-            .and_then(|t| serde_json::from_str::<Value>(&t).ok())
-            .and_then(|v| v.as_object().cloned())
-            .unwrap_or_default();
+        let before = crate::store::read_to_string(&self.path).ok();
+        let read = before
+            .as_deref()
+            .and_then(|t| serde_json::from_str::<Value>(t).ok())
+            .and_then(|v| v.as_object().cloned());
+        // A file that cannot be read is replaced whole, and may hold what a player set up by
+        // hand (keys of an earlier version too): it is kept beside the new one first.
+        if let (Some(text), None) = (&before, &read) {
+            let aside = self.path.with_file_name(match self.path.file_stem() {
+                Some(stem) => format!("{}-unread.json", stem.to_string_lossy()),
+                None => "controls-unread.json".into(),
+            });
+            let kept = crate::store::keep_copy(&aside, text)?;
+            warn!(
+                "{} could not be read and is replaced; as it was: {}",
+                self.path.display(),
+                kept.display()
+            );
+        }
+        let mut root = read.unwrap_or_default();
         if let Value::Object(ours) = self.to_json() {
             root.extend(ours);
         }
@@ -707,7 +728,8 @@ impl WheelState {
         if let Some(dir) = self.path.parent().filter(|d| !d.as_os_str().is_empty()) {
             crate::store::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
         }
-        crate::store::write(&self.path, &(text + "\n")).map_err(|e| format!("{}: {e}", self.path.display()))
+        crate::store::write_whole(&self.path, &(text + "\n"))
+            .map_err(|e| format!("{}: {e}", self.path.display()))
     }
 
     pub fn mark_dirty(&mut self, now: f64) {
@@ -772,7 +794,8 @@ impl WheelState {
         }
         if !self.profiles.contains_key(name) {
             if let Some(p) = default_profile(name) {
-                info!("controller \"{name}\": using the built-in G29 guess (rebind in the drawer's Controller tab, F2)");
+                let tab = crate::keymap::fixed_label(crate::controls::Function::ControllerTab);
+                info!("controller \"{name}\": using the built-in G29 guess (rebind in the drawer's Controller tab, {tab})");
                 self.profiles.insert(name.to_string(), p);
             }
         } else {
@@ -1022,7 +1045,8 @@ pub struct WheelPlugin {
 
 impl Plugin for WheelPlugin {
     fn build(&self, app: &mut App) {
-        let mut w = WheelState::load(crate::paths::controls_file());
+        let keys = crate::controls::settings::keys();
+        let mut w = WheelState::at_start(crate::paths::controls_file(), keys);
         w.debug = self.debug;
         if self.demo {
             let e = Entity::from_raw_u32(1_000_000).expect("valid index");
@@ -1243,6 +1267,31 @@ mod tests {
     }
 
     #[test]
+    fn a_file_that_cannot_be_read_is_kept_before_it_is_replaced() {
+        let dir = std::env::temp_dir().join(format!("m7-controls-unread-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("controls.json");
+        let broken = "{ \"keyboard\": { \"throttle\": [\"KeyI\"] },";
+        std::fs::write(&path, broken).unwrap();
+        let mut w = WheelState::load(path.clone());
+        w.save().unwrap();
+        let aside = dir.join("controls-unread.json");
+        assert_eq!(std::fs::read_to_string(&aside).unwrap(), broken);
+        assert!(serde_json::from_str::<Value>(&std::fs::read_to_string(&path).unwrap()).is_ok());
+        // The same text again makes no second copy; another one gets a name of its own.
+        std::fs::write(&path, broken).unwrap();
+        w.save().unwrap();
+        assert!(!dir.join("controls-unread-2.json").exists());
+        std::fs::write(&path, "not json").unwrap();
+        w.save().unwrap();
+        let second = std::fs::read_to_string(dir.join("controls-unread-2.json")).unwrap();
+        assert_eq!(second, "not json");
+        assert_eq!(std::fs::read_to_string(&aside).unwrap(), broken);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn profile_save_load_round_trip() {
         let path =
             std::env::temp_dir().join(format!("m7-controls-test-{}.json", std::process::id()));
@@ -1314,43 +1363,42 @@ mod tests {
         assert!(WheelState::load(path).profiles.is_empty());
     }
 
+    /// The keys are not `controls.json`'s: a section an older game saved there is let be (it is
+    /// read once, `controls::saved_keys`), and the ones changed are not written.
     #[test]
-    fn keyboard_in_controls_file() {
-        use crate::keymap::{Action, KeyMap};
+    fn the_keys_are_not_in_controls_file() {
+        use crate::controls::Function;
+        use crate::keymap::KeyMap;
         let path =
             std::env::temp_dir().join(format!("m7-controls-keys-{}.json", std::process::id()));
-        // A file from before the Keyboard tab: default keys, the rest as it was.
         let old = r#"{"version": 1, "settings": {"wheel_range_deg": 1080.0}, "devices": {}, "other_tool": [1, 2]}"#;
         std::fs::write(&path, old).unwrap();
         let mut w = WheelState::load(path.clone());
         assert_eq!(w.keys, KeyMap::default());
         assert_eq!(w.settings.range_deg, 1080.0);
-        // Rebind, save, reload: the keys come back, the other sections are untouched.
         w.keys
-            .take_over(Action::Camera, 1, KeyCode::ShiftRight)
+            .take_over(Function::Camera, 1, KeyCode::ShiftRight)
             .unwrap();
-        w.keys.clear(Action::ShiftUp, 1).unwrap();
         w.save().unwrap();
-        let raw: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        let read = |path: &PathBuf| -> Value {
+            serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+        };
+        let mut raw = read(&path);
         assert_eq!(raw["other_tool"], json!([1, 2]));
         assert_eq!(raw["settings"]["wheel_range_deg"], 1080.0);
-        assert_eq!(raw["keyboard"]["camera"], json!(["KeyC", "ShiftRight"]));
-        assert_eq!(raw["keyboard"]["shift_up"], json!(["KeyK"]));
-        let l = WheelState::load(path.clone());
-        assert_eq!(l.keys, w.keys);
-        // A bad entry falls back to that action's defaults only.
-        let mut raw = raw;
-        raw["keyboard"]["camera"] = json!(["NotAKey"]);
+        assert_eq!(raw.get("keyboard"), None);
+        raw["keyboard"] = json!({ "camera": ["KeyZ"] });
         std::fs::write(&path, raw.to_string()).unwrap();
-        let l = WheelState::load(path.clone());
+        let mut mine = KeyMap::default();
+        mine.take_over(Function::Camera, 1, KeyCode::KeyJ).unwrap();
+        let mut w = WheelState::at_start(path.clone(), mine.clone());
         assert_eq!(
-            l.keys.binds[Action::Camera.idx()],
-            Action::Camera.defaults()
+            w.keys, mine,
+            "the keys the run is given are the ones played"
         );
-        assert_eq!(
-            l.keys.keys(Action::ShiftUp).collect::<Vec<_>>(),
-            [KeyCode::KeyK]
-        );
+        assert_eq!(w.settings.range_deg, 1080.0);
+        w.save().unwrap();
+        assert_eq!(read(&path)["keyboard"], json!({ "camera": ["KeyZ"] }));
         let _ = std::fs::remove_file(&path);
     }
 

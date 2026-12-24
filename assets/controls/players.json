@@ -1,0 +1,12 @@
+{
+  "format": 2,
+  "revision": 1,
+  "kind": "players",
+  "name": "Players",
+  "devices": {
+    "keyboard": {
+      "arrows": 1,
+      "letters": 1
+    }
+  }
+}
