@@ -33,6 +33,12 @@ pub const VARIANT: Option<&str> = if cfg!(target_arch = "wasm32") {
     None
 };
 
+/// Functions the game no longer has whose keys are in files players have saved: their entries
+/// are passed over here, so that a file is refused for its real mistakes alone, and taken out
+/// of a player's file when it is brought up to date (`GameFile::bring_up`). (`frame_flex` drew
+/// the frame's bending enlarged.)
+pub(super) const RETIRED: [&str; 1] = ["frame_flex"];
+
 /// The layouts of a keyboard, by their names: the columns of the Keyboard tab.
 pub const LAYOUTS: [&str; 2] = ["arrows", "letters"];
 
@@ -411,10 +417,14 @@ impl Bindings {
     }
 }
 
-/// The functions of the object at `at`, each with its keys, in the file's order.
+/// The functions of the object at `at`, each with its keys, in the file's order (without those
+/// of `RETIRED`).
 fn entries(r: &Reader, v: &Value, at: &[Seg]) -> Result<Vec<Entry>, FileError> {
     let mut out = Vec::new();
     for (name, list) in r.entries(v, at)? {
+        if RETIRED.contains(&name) {
+            continue;
+        }
         let at = join(at, key(name));
         let function = Function::from_key(name)
             .ok_or_else(|| r.err(&at, format!("\"{name}\" is not a function of the game")))?;
@@ -1022,7 +1032,6 @@ mod tests {
             (F::RestartRun, Some(Bind::cmd(K::KeyY)), None),
             (F::NextScene, one(K::KeyG), None),
             (F::Camera, one(K::KeyC), None),
-            (F::FrameFlex, one(K::KeyF), None),
             (F::Body, one(K::KeyB), None),
             (F::EngineSound, one(K::KeyV), None),
             (F::Minimap, one(K::KeyU), None),

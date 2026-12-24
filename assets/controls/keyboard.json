@@ -23,7 +23,6 @@
       "restart_run": ["Mod+KeyY"],
       "next_scene": ["KeyG"],
       "camera": ["KeyC"],
-      "frame_flex": ["KeyF"],
       "body": ["KeyB"],
       "engine_sound": ["KeyV"],
       "minimap": ["KeyU"],

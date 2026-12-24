@@ -659,7 +659,7 @@ const ERROR: egui::Color32 = egui::Color32::from_rgb(255, 90, 70);
 pub(crate) const PANEL: egui::Color32 = egui::Color32::from_rgba_premultiplied(12, 14, 23, 242);
 pub(crate) const WIDGET: egui::Color32 = egui::Color32::from_rgb(56, 60, 82);
 
-fn setup_style(ctx: &egui::Context) {
+pub(crate) fn setup_style(ctx: &egui::Context) {
     // The HUD's font (Bevy's default Fira Mono) first, egui's fonts as fallback for symbols.
     let mut fonts = egui::FontDefinitions::default();
     fonts.font_data.insert(

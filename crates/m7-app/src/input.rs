@@ -1,12 +1,12 @@
 //! The player's devices → their seat, once a drawn frame (`gather_input`; the shaping itself
 //! lives in `controls::shaping`, at the physics rate), and what the functions asked for do
-//! (`act`: the shifts, camera, flex, body mode, help, reset, pause). Also the scripted
+//! (`act`: the shifts, camera, body mode, help, reset, pause). Also the scripted
 //! driver (`autodrive`).
 
 use m7_scene::roads::{Roads, Stretch, Which, AROUND};
 use crate::audio::EngineAudio;
 use crate::camera::CamState;
-use crate::car_view::{ViewSettings, FLEX_STEPS};
+use crate::car_view::ViewSettings;
 use crate::controls::actions::Reading;
 use crate::controls::driver::read_keyboard;
 use crate::controls::figures::{FigureGroup, GROUPS};
@@ -537,9 +537,6 @@ pub(crate) fn act(
         if let Some((_, mut cam)) = views.iter_mut().find(|v| *v.0 == first) {
             cam.mode = cam.mode.next();
         }
-    }
-    if pressed(Function::FrameFlex) {
-        view.flex_idx = (view.flex_idx + 1) % FLEX_STEPS.len();
     }
     if pressed(Function::Body) {
         view.body_mode = view.body_mode.next();

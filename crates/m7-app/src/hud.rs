@@ -1063,22 +1063,16 @@ pub fn status_line(s: &Status) -> String {
 
 /// What is not at its default, for the status line's "changed:" item: the setup's values
 /// changed from the car's defaults (as the drawer's "Changed from default" lists them),
-/// and on the PC the frame-flex exaggeration and the body view (the touch layer has no
-/// control for either).
-pub fn changed_items(setup: usize, exaggeration: f64, body: crate::car_view::BodyMode, touch: bool) -> Vec<String> {
+/// and on the PC the body view (the touch layer has no control for it).
+pub fn changed_items(setup: usize, body: crate::car_view::BodyMode, touch: bool) -> Vec<String> {
     let mut v = vec![];
     match setup {
         0 => {}
         1 => v.push("1 setup value".to_string()),
         n => v.push(format!("{n} setup values")),
     }
-    if !touch {
-        if exaggeration > 1.5 {
-            v.push(format!("flex x{exaggeration:.0}"));
-        }
-        if body != crate::car_view::BodyMode::Solid {
-            v.push(format!("body {}", body.label()));
-        }
+    if !touch && body != crate::car_view::BodyMode::Solid {
+        v.push(format!("body {}", body.label()));
     }
     v
 }
@@ -1355,7 +1349,6 @@ fn update_hud(
             aids: (!with_wheel).then_some(s.aids.traction),
             changed: changed_items(
                 setup_changed.of(id).count(car.kind, car.car.params()),
-                view.exaggeration(),
                 view.body_mode,
                 on_touch,
             ),
@@ -1897,8 +1890,8 @@ mod tests {
             ..base.clone()
         };
         assert!(status_line(&opts).contains("| tyres slick | roof open (X) |"));
-        let changed = Status { changed: vec!["3 setup values".into(), "flex x20".into()], ..base.clone() };
-        assert!(status_line(&changed).contains("| changed: 3 setup values, flex x20 |"));
+        let changed = Status { changed: vec!["3 setup values".into(), "body translucent".into()], ..base.clone() };
+        assert!(status_line(&changed).contains("| changed: 3 setup values, body translucent |"));
         // The warnings in a fixed order, before the help key.
         let all = Status { paused: true, contact: true, scrape: true, slide: true, ..base.clone() };
         assert!(status_line(&all).ends_with("| PAUSED | CONTACT | SCRAPE | SLIDE | H help"));
@@ -1908,14 +1901,13 @@ mod tests {
     fn changed_items_name_what_is_not_default() {
         use crate::car_view::BodyMode;
         let solid = BodyMode::default();
-        let one = crate::car_view::ViewSettings::default().exaggeration();
-        assert!(changed_items(0, one, solid, false).is_empty());
-        assert_eq!(changed_items(1, one, solid, false), ["1 setup value"]);
-        assert_eq!(changed_items(4, one, solid, false), ["4 setup values"]);
-        let flex = changed_items(0, 20.0, solid, false);
-        assert_eq!(flex, ["flex x20"]);
-        // The touch layer has no control for the twist view or the body.
-        assert!(changed_items(0, 20.0, solid, true).is_empty());
+        assert!(changed_items(0, solid, false).is_empty());
+        assert_eq!(changed_items(1, solid, false), ["1 setup value"]);
+        assert_eq!(changed_items(4, solid, false), ["4 setup values"]);
+        let frame = changed_items(0, BodyMode::FrameOnly, false);
+        assert_eq!(frame, [format!("body {}", BodyMode::FrameOnly.label())]);
+        // The touch layer has no control for the body view.
+        assert!(changed_items(0, BodyMode::FrameOnly, true).is_empty());
     }
 
     #[test]
@@ -1975,7 +1967,7 @@ mod tests {
             let line = status_line(&Status {
                 input: "wheel (Logitech G923 Racing Wheel) FFB on".into(),
                 aids: Some(false),
-                changed: vec!["12 setup values".into(), "flex x20".into(), "body translucent".into()],
+                changed: vec!["12 setup values".into(), "body translucent".into()],
                 paused: true,
                 contact: true,
                 scrape: true,

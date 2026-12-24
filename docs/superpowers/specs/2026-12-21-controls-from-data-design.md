@@ -39,7 +39,8 @@ What follows from it, each seen in the code:
 
 One table in code (`controls/functions.rs`), a row per function, as a car is a row of
 the car table. A row holds: the key (saved in files, never renamed; the 24 keyboard keys
-and the 12 wheel keys of today, 26 between them, keep theirs), the kind, the scope, when it acts, its
+and the 12 wheel keys of today, 26 between them, keep theirs; `frame_flex` has been taken
+out since, with the view it changed), the kind, the scope, when it acts, its
 title for the tabs and its words for the help card.
 
 - **Kind.** *axis* −1..1, *value* 0..1, *held*, *press*, *choice* (one of a list:
@@ -85,7 +86,6 @@ title for the tabs and its words for the help card.
 | `choose_car` | choice | player | card | | | | menu rows, one per car |
 | `camera` | press | player | always | C | Y | triangle | CAM |
 | `minimap` | press | player | always | U | d-pad right | plus | |
-| `frame_flex` | press | player | always | F | | | |
 | `body` | press | player | always | B | | | |
 | `next_scene` | press | shared | driving | G | | | |
 | `choose_scene` | choice | shared | card | | | | menu rows, one per scene |
@@ -117,7 +117,7 @@ title for the tabs and its words for the help card.
 | `globe_next_area` | press | shared | globe | Home | | | |
 | `globe_drive` | press | shared | globe | Enter | | | |
 
-69 functions: 30 for the player (seven of them the gears of a separate shifter, read
+68 functions: 29 for the player (seven of them the gears of a separate shifter, read
 from the wheel plan's stage 2 on), 11 shared, 9 for cards, 11 for the replay, 8 for the
 globe. The columns are today's behaviour, read from the code, except the G29's, which
 is the table agreed on 21 December 2026 (the controller's layout, with the shifts on
@@ -223,7 +223,6 @@ name, `wheel.json` last. Where two still fit, the player's Load profile chooses.
       "restart_run": ["Mod+KeyY"],
       "next_scene": ["KeyG"],
       "camera": ["KeyC"],
-      "frame_flex": ["KeyF"],
       "body": ["KeyB"],
       "engine_sound": ["KeyV"],
       "minimap": ["KeyU"],

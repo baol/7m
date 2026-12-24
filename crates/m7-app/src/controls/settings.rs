@@ -322,6 +322,8 @@ mod tests {
     use super::*;
     use crate::controls::device_file::edited;
     use crate::controls::figures::{self, AIDS, CONTROLLER, KEYBOARD, WHEEL};
+    use crate::controls::Function;
+    use bevy::prelude::KeyCode;
     use serde_json::{json, Value};
     use std::collections::BTreeSet;
 
@@ -366,6 +368,33 @@ mod tests {
             let apart: Vec<_> = game.symmetric_difference(&frozen).collect();
             assert!(apart.is_empty(), "{name}: in one file only: {apart:?}");
         }
+    }
+
+    /// A keyboard's file saved while the game had the frame flex view, with a key of the
+    /// player's own: every key is played, the entry is out of the file after the first start,
+    /// and that is said once.
+    #[test]
+    fn a_players_file_with_a_function_the_game_no_longer_has() {
+        let dir = std::env::temp_dir().join(format!("m7-retired-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("controls")).unwrap();
+        let mut keys = KeyMap::default();
+        keys.take_over(Function::Camera, 1, KeyCode::KeyZ).unwrap();
+        save_keys(&dir, &keys).unwrap();
+        let file = paths::keyboard_file(&dir);
+        let saved = std::fs::read_to_string(&file).unwrap();
+        let old = edited(&saved, |v| {
+            v["layouts"]["arrows"]["frame_flex"] = json!(["KeyF"]);
+        });
+        std::fs::write(&file, old).unwrap();
+        let (_, said) = Settings::with_player(&dir);
+        assert_eq!(said.len(), 1, "{said:?}");
+        assert!(said[0].contains("layouts.arrows.frame_flex"), "{said:?}");
+        assert_eq!(player_keys(&dir), keys);
+        let now = std::fs::read_to_string(&file).unwrap();
+        assert!(!now.contains("frame_flex"), "{now}");
+        assert_eq!(Settings::with_player(&dir).1, Vec::<String>::new());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     /// A keyboard's file from before a figure: it takes that one from the game's, keeps the
