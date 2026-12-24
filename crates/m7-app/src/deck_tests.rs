@@ -25,7 +25,13 @@ type On = Option<Placement>;
 /// its own frame (`placement`), or in the frame it joins in the real pack
 /// (`placement_in(joined_frame)`).
 fn world(at: Placement) -> Arc<crate::world_store::World> {
-    let root = if at == placement() { baked() } else { joined() };
+    let root = if at == placement() {
+        baked()
+    } else if at == joined_at() {
+        joined()
+    } else {
+        panic!("no world baked with the deck at {at:?}")
+    };
     Arc::new(crate::world_store::World::open(root, None).unwrap())
 }
 

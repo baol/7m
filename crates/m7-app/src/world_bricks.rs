@@ -248,7 +248,14 @@ pub fn bake_road_with(road: &RoadScene, heights: &Scene, f: &S2Frame, root: &Pat
                 c.token(),
                 cell(&b.frame),
                 cell(&f),
-                if cell(&b.frame) == cell(&f) { "a frame of an older bake: bake the folder's bricks again with this baker, or this scene into another folder" } else { "another scene's ground reaches there: bake this one into another folder" }
+                if cell(&b.frame) == cell(&f) {
+                    "a frame of an older bake: bake the folder's bricks again with this baker, or this scene into another folder"
+                } else if b.area == crate::lot_brick::LOT {
+                    // (the lot's platform joins the frame of a region already there, `lot_brick::frame_for`, not the other way)
+                    "the lot's platform is there in a frame of its own: bake the lot last (this scene into a folder without it, then 7m --bake-lot into that folder)"
+                } else {
+                    "another scene's ground reaches there: bake this one into another folder"
+                }
             ))
         }
     };
@@ -3509,6 +3516,23 @@ pub(crate) mod tests {
         }
         assert!(looked > 1000, "no scene in the world's frame in {dir}");
         assert!(faults.is_empty(), "{} squares differ:\n{}", faults.len(), faults.join("\n"));
+    }
+
+    /// A region whose far cells lie in one level-5 cell has one directory, its own.
+    #[test]
+    fn a_one_cell_region_has_its_directory_alone() {
+        let (ta, qa, _) = two_places();
+        let (road, h, f) = made_up_area(ta, qa, 1024.0, false, (qa, [1.0, 0.0], 1e6));
+        let base = scratch("one-cell");
+        let root = base.join(m7_scene::bricks::FOLDER);
+        bake_road(&road, &h, &f, &root, None).unwrap();
+        let b = Bricks::open_uncached(&root).unwrap();
+        let cells: std::collections::BTreeSet<Cell> = b.far_cells().iter().map(|(c, _)| c.parent(world_bake::DIR_LEVEL)).collect();
+        assert_eq!(cells.len(), 1, "the made-up area's far cells in one level-5 cell");
+        let dirs = b.directories();
+        assert_eq!(dirs.len(), 1);
+        assert!(dirs[0].to_bytes() == b.directory().to_bytes(), "the region's directory");
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     /// The globe lists a folder of scene bricks: its bricks' tiles, on this disk, and its

@@ -577,11 +577,15 @@ pub(crate) fn act(
     if pressed(Function::NextScene) && live {
         let said = match next_scene(&mut sim.0, &runs, &mut going) {
             Ok(None) => None,
-            Ok(Some(place)) => Some((crate::hud::ascii(&place), 3.0)),
-            Err(e) => Some((e, 6.0)),
+            Ok(Some(place)) => Some((crate::hud::ascii(&place), 3.0, false)),
+            Err(e) => Some((e, 6.0, true)),
         };
-        if let Some((text, seconds)) = said {
-            info!("G: {text}");
+        if let Some((text, seconds, failed)) = said {
+            if failed {
+                warn!("G: {text}");
+            } else {
+                info!("G: {text}");
+            }
             scene_msg.toast(text, scene_msg_now(&time) + seconds);
         }
     }

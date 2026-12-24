@@ -462,7 +462,16 @@ Points that hold the design together:
   origin at the cell's centre), every bake's grids starting at whole multiples of 256 m of
   it (`world::GRID_ANCHOR`), and a folder holds one frame per region (`world_bricks::regions`: the
   level-5 cells baked in it), each an area that G, `--at` and the globe open on the way to a
-  place of it. Each building, tree and road
+  place of it. A bake into a level-5 cell a region already holds joins that region's frame
+  (`lot_brick::frame_for`: the lot's platform baked into the coast-and-Busa pack is one
+  more brick of the Busa's region, 311 km from its origin), so the lot is baked last. `World`
+  reads a region through one directory per level-5 cell its far cells lie in
+  (`Bricks::directories`), and a globe dive goes to the region whose bricks hold the
+  place's level-11 cell (`AreaFrame::holds`), however far from its frame's origin. The sea
+  level is each level-9 header's own, as its bake gave it: the sea surface round the car
+  and the "out at sea" refusal read the far cells' seas where they are
+  (`World::sea_within`), so the inland Busa has no sea though the lot's deck at sea lies in
+  its frame. Each building, tree and road
   keeps its own number (`world::building_key`, `world::tree_key`, `world::road_keys`),
   which seeds a road's look (a building's, a wall's and a tree's come from their places on
   the earth, `scenery_view::look_key`, `point_key`, as in a pack); a road's arrows, its `low` sections and the vehicles parked along it

@@ -824,9 +824,6 @@ fn default_area(areas: &[AreaFrame]) -> Option<String> {
         })
 }
 
-/// The world's area `area` (None: the one open last, else the default area). The last
-/// opened is kept: asked again, the same; another area is opened anew (and the one before
-/// let go once nothing holds it).
 /// A folder's directories, every area's parts (area, scene), and every area's frame,
 /// sorted by name. Listed in a baked folder; of a download, which cannot be listed, found
 /// through its index or from the places known to be in the world (`world_fetch`).
@@ -878,6 +875,9 @@ pub static ROUGHNESS: std::sync::OnceLock<f64> = std::sync::OnceLock::new();
 /// The world opened last.
 static OPEN: Mutex<Option<Arc<World>>> = Mutex::new(None);
 
+/// The world's area `area` (None: the one open last, else the default area). The last
+/// opened is kept: asked again, the same; another area is opened anew (and the one before
+/// let go once nothing holds it).
 pub fn world(area: Option<&str>) -> Result<Arc<World>, String> {
     let mut w = OPEN.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(open) = w.as_ref().filter(|o| area.is_none_or(|a| a == o.area)) {

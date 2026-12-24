@@ -455,7 +455,10 @@ Built (20 December 2026, on `feat/world-scene-viewer`, which holds this branch).
   same to the bit (`lot_brick_in_a_joined_frame_is_the_same_deck`). Its sea is its own
   header's: each level-9 header keeps the sea level its bake gave it, and the sea surface
   and the "out at sea" refusal read the seas of the far cells round the car
-  (`World::sea_within`), so the Busa stays without a sea (`lot_brick_keeps_its_sea_to_itself`). A
+  (`World::sea_within`), so the Busa stays without a sea (`lot_brick_keeps_its_sea_to_itself`).
+  The lot is baked last: a scene baked into a folder where the lot's platform is already a
+  region of its own in 477c, and whose far field reaches there, is refused (one frame per
+  level-5 cell), with words that say so. A
   region whose far cells lie in more than one level-5 cell has a directory for each
   (`Bricks::directories`, the start's cell first), so `World` lists and reads its ground
   in all of them: the deck's in 477c as the Busa's in 4784.
