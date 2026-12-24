@@ -593,6 +593,10 @@ impl Sim {
 
     /// `route_readout` for a car at `at` (x, z) facing `yaw` (a replayed one).
     pub fn route_readout_at(&self, at: [f64; 2], yaw: f64) -> Option<String> {
+        // (none on the lot's deck, whose region's routes may lie hundreds of km off)
+        if self.lot_here(at[0], at[1]).is_some() {
+            return None;
+        }
         let roads = self.roads()?;
         let (route, s, route_yaw) = roads.along_route(at[0], at[1])?;
         let dir = if (yaw - route_yaw).cos() >= 0.0 { 1.0 } else { -1.0 };

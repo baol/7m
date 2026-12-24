@@ -1426,6 +1426,28 @@ impl Bricks {
         d
     }
 
+    /// The region's directories for `World`, one per level-5 cell its far cells lie in:
+    /// `directory` for the cell of its start first, then the same with its cell and its far
+    /// cells for each of the others. (A region that reaches past its start's level-5 cell,
+    /// such as the Busa's with the lot's platform in cell 477c, has its far objects
+    /// listed there too, so its ground there is read.)
+    pub fn directories(&self) -> Vec<Scene> {
+        let d = self.directory();
+        let ids: HashMap<Cell, u64> = self.far_cells().into_iter().collect();
+        let home = d.world.tile.as_ref().map(|t| Cell { face: t.face, level: t.level, i: t.i, j: t.j });
+        let mut cells: Vec<Cell> = ids.keys().map(|c| c.parent(world_bake::DIR_LEVEL)).collect();
+        cells.sort();
+        cells.dedup();
+        let mut out = vec![(*d).clone()];
+        for c in cells.into_iter().filter(|&c| Some(c) != home) {
+            let mut o = (*d).clone();
+            o.world.tile = Some(m7_scene::format::TileRec { face: c.face, level: c.level, i: c.i, j: c.j, area: String::new(), margin: 0.0, bake: 0 });
+            o.world.kids = c.children(FAR_LEVEL - c.level).map(|k| ids.get(&k).copied().unwrap_or(0)).collect();
+            out.push(o);
+        }
+        out
+    }
+
     /// The start at the first place G stops at in the region's lists (x, z, yaw): where a
     /// region whose headers name no start begins (one without roads: the platform's).
     fn first_stop(&self) -> Option<[f64; 3]> {

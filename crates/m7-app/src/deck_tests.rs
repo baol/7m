@@ -10,7 +10,8 @@ use crate::controls::settings::Settings;
 use crate::controls::shaping::RawInput;
 use crate::course_run::{self, step, Frame, Runs};
 use crate::courses::{Phase, Place};
-use crate::lot_brick::{placement, tests::baked, Placement};
+use crate::lot_brick::tests::{baked, joined, joined_frame};
+use crate::lot_brick::{placement, placement_in, Placement, DECK_CENTRE};
 use crate::sim::{Sim, DT};
 use crate::test_yard::TestYard;
 use m7_physics::nalgebra::Point3;
@@ -19,18 +20,26 @@ use std::sync::Arc;
 /// Where the driver is: the lot scene (none) or the deck (its placement).
 type On = Option<Placement>;
 
-/// The platform's world, opened anew for each simulation (a world keeps what it has put in
-/// one layout: two simulations do not share one).
-fn world() -> Arc<crate::world_store::World> {
-    Arc::new(crate::world_store::World::open(baked(), None).unwrap())
+/// The platform's world for the deck placed at `at`, opened anew for each simulation (a
+/// world keeps what it has put in one layout: two simulations do not share one): baked in
+/// its own frame (`placement`), or in the frame it joins in the real pack
+/// (`placement_in(joined_frame)`).
+fn world(at: Placement) -> Arc<crate::world_store::World> {
+    let root = if at == placement() { baked() } else { joined() };
+    Arc::new(crate::world_store::World::open(root, None).unwrap())
+}
+
+/// The deck in the joined frame (`lot_brick::tests::joined_frame`).
+fn joined_at() -> Placement {
+    placement_in(&joined_frame())
 }
 
 /// A simulation on the lot (`None`) or in the world with the lot's deck (its placement),
 /// the car `kind` standing at the lot's point `p` facing `yaw`, settled.
 fn sim_at(on: On, kind: CarKind, p: [f64; 2], yaw: f64) -> Sim {
     let mut sim = Sim::new();
-    if on.is_some() {
-        let w = world();
+    if let Some(at) = on {
+        let w = world(at);
         sim.layout = w.layout();
         sim.terrain = w.terrain.clone();
         sim.scene = crate::scene::SceneId::World;
@@ -244,8 +253,7 @@ fn same(what: &str, lot: (Seen, Option<f64>), deck: (Seen, Option<f64>)) {
 /// The yard's driver does not reverse into the parking gap, so its run goes on to the
 /// last checks without a finish: how far it gets is part of what is compared (measured on
 /// 24 December 2026: step 14 of the yard's, running, no time).
-#[test]
-fn deck_the_yard_runs_as_on_the_lot() {
+fn yard_on(at: Placement) {
     let lot = yard(None);
     assert_eq!(lot.0.phase, Phase::Running, "the lot's run going on");
     assert!(
@@ -254,7 +262,18 @@ fn deck_the_yard_runs_as_on_the_lot() {
         lot.0.step
     );
     assert_eq!(lot.1, None);
-    same("yard", lot, yard(Some(placement())));
+    same("yard", lot, yard(Some(at)));
+}
+
+#[test]
+fn deck_the_yard_runs_as_on_the_lot() {
+    yard_on(placement());
+}
+
+/// The same in the frame the deck joins in the real pack, its origin further off.
+#[test]
+fn deck_joined_the_yard_runs_as_on_the_lot() {
+    yard_on(joined_at());
 }
 
 /// A lap of the Scrub Loop from its start line (as `course_tests::a_lap_driven_is_a_ghost`)
@@ -301,7 +320,16 @@ fn lap(on: On) -> ((Seen, Option<f64>), Arc<crate::ghost::Ghost>, Runs, Sim) {
 /// (`Ghost::view_placed`) it is there, placed.
 #[test]
 fn deck_a_loop_lap_runs_as_on_the_lot_and_is_a_ghost() {
-    let at = placement();
+    lap_on(placement());
+}
+
+/// The same in the frame the deck joins in the real pack.
+#[test]
+fn deck_joined_a_loop_lap_runs_as_on_the_lot_and_is_a_ghost() {
+    lap_on(joined_at());
+}
+
+fn lap_on(at: Placement) {
     let (lot, g_lot, r_lot, sim_lot) = lap(None);
     let (deck, g_deck, r, sim) = lap(Some(at));
     same("loop lap", lot, deck);
@@ -318,7 +346,10 @@ fn deck_a_loop_lap_runs_as_on_the_lot_and_is_a_ghost() {
             g_deck.view(t, o).unwrap().world,
         );
         far = far.max((0..3).map(|i| (a[i] - b[i]).powi(2)).sum::<f64>().sqrt());
-        let placed = g_deck.view_placed(t, o, Some(at)).unwrap();
+        // (drawn about a render origin near the car, as the game keeps it: `origin`)
+        let m = at.to_frame(DECK_CENTRE);
+        let ro = m.map(|v| (v / crate::origin::SNAP).round() * crate::origin::SNAP);
+        let placed = g_deck.view_placed(t, ro, Some(at)).unwrap();
         let want = [b[0] + at.offset[0], b[1] + at.lift, b[2] + at.offset[1]];
         for i in 0..3 {
             assert!(
@@ -329,8 +360,10 @@ fn deck_a_loop_lap_runs_as_on_the_lot_and_is_a_ghost() {
         }
         let render = placed.chassis.p;
         assert!(
-            (render.x as f64 - want[0]).abs() < 1e-2 && (render.y as f64 - want[1]).abs() < 1e-2,
-            "{t}: drawn at {render:?}, {want:?}"
+            (render.x as f64 + ro[0] - want[0]).abs() < 1e-3
+                && (render.y as f64 - want[1]).abs() < 1e-3
+                && (render.z as f64 + ro[1] - want[2]).abs() < 1e-3,
+            "{t}: drawn at {render:?} about {ro:?}, {want:?}"
         );
     }
     println!("the ghosts of the lot's lap and the deck's: {far:.4} m apart at most");
@@ -341,7 +374,16 @@ fn deck_a_loop_lap_runs_as_on_the_lot_and_is_a_ghost() {
 /// loop's way at points round the lap, and beside the yard's way.
 #[test]
 fn deck_r_lands_on_the_lots_spots() {
-    let at = placement();
+    r_on(placement());
+}
+
+/// The same in the frame the deck joins in the real pack.
+#[test]
+fn deck_joined_r_lands_on_the_lots_spots() {
+    r_on(joined_at());
+}
+
+fn r_on(at: Placement) {
     let c = Circuit::shared();
     let way = &c.geo.ways[0];
     let y = TestYard::shared().guide();

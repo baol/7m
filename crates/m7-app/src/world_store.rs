@@ -819,7 +819,7 @@ fn directories_of(folder: &Path) -> Result<(Vec<(String, Scene)>, Vec<AreaFrame>
     if let Some(r) = crate::world_bricks::regions(folder) {
         let r = r?;
         let areas = r.iter().map(|b| AreaFrame { name: b.area.clone(), frame: b.frame, bricks: Some(Arc::new(b.brick_cells())) }).collect();
-        return Ok((r.iter().map(|b| (b.area.clone(), (*b.directory()).clone())).collect(), areas));
+        return Ok((r.iter().flat_map(|b| b.directories().into_iter().map(|d| (b.area.clone(), d))).collect(), areas));
     }
     let root = folder.to_path_buf();
     let dir_level = crate::world_bake::DIR_LEVEL;

@@ -441,6 +441,20 @@ Built (20 December 2026, on `feat/world-scene-viewer`, which holds this branch).
   within the 16 km one frame reaches: `globe_jump::area_for`) opens that area as a scene
   switch does: its frame, its ground and obstacles; the globe lists every area's bricks,
   places and pictures.
+- Bricks of one level-5 cell share one frame, so a bake into a folder that already holds
+  bricks in a level-5 cell uses the frame the folder has there, and its bricks join that
+  region. The lot's platform (`7m --bake-lot`, `lot_brick::frame_for`) is baked that way:
+  into an empty folder, or one with nothing in its cell, it is a region of its own in its
+  cell's frame (area `lot`). Into the coast-and-Busa pack, whose Busa region holds bricks
+  in the lot's cell 477c in cell 4784's frame, it is one more brick of the Busa's region,
+  in that frame: the region keeps its name, the lot is one of its places (G stops there),
+  and the deck lies 311 km from that frame's origin. Heights are above the geoid in every
+  frame (the earth's curve is not baked), so the deck is as level there and its ground the
+  same to the bit (`lot_brick_in_a_joined_frame_is_the_same_deck`); the region's sea level
+  is the highest of its headers', so the Busa's region then has the lot's sea at 0 m. A
+  region whose far cells lie in more than one level-5 cell has a directory for each
+  (`Bricks::directories`, the start's cell first), so `World` lists and reads its ground
+  in all of them: the deck's in 477c as the Busa's in 4784.
 - The globe reads the world through the same source, in the background
   (`globe_world::Run`): a tile is on this disk when its object is in the folder or the
   cache; a tile that is not is fetched when it is driven to.

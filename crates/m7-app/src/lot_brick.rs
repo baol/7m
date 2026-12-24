@@ -393,10 +393,38 @@ pub fn deck() -> [f64; 4] {
     ]
 }
 
+/// The frame the platform's brick is baked in, into version folder `root`: the frame the
+/// folder already has for its level-5 cell (a region of the folder holds bricks in that
+/// cell, as the Busa's does in the real pack), else the cell's own (`frame`). Bricks of one
+/// level-5 cell share one frame; heights are above the geoid in every frame (its `y`, the
+/// earth's curve not baked), so the deck is as level in a frame whose origin lies further
+/// off. With it the name its headers give the region: `lot` for a region of its own, that
+/// region's own in another's (so the region keeps the name it is known by).
+#[cfg(not(target_arch = "wasm32"))]
+pub fn frame_for(root: &std::path::Path) -> Result<(m7_scene::s2frame::S2Frame, String), String> {
+    let own = (frame(), LOT.to_string());
+    if !crate::world_bricks::is_bricks(root) {
+        return Ok(own);
+    }
+    let cell = brick().parent(m7_scene::bricks::LIST_LEVEL);
+    let regions = crate::world_bricks::Bricks::regions_uncached(root)?;
+    Ok(regions
+        .iter()
+        .find(|r| r.cells.contains(&cell))
+        .map_or(own, |r| (r.frame, r.head.name.clone())))
+}
+
 /// Where the lot's metres lie in the frame: the brick's middle (the mean of its corners),
-/// to the whole metre, at the deck's middle; lifted by the deck's height.
+/// to the whole metre, at the deck's middle; lifted by the deck's height (in its own
+/// cell's frame: the tests'; a bake places it in its folder's frame, `bake_in`).
+#[cfg(test)]
 pub fn placement() -> Placement {
-    let k = frame().corners(brick());
+    placement_in(&frame())
+}
+
+/// `placement` in frame `f`.
+pub fn placement_in(f: &m7_scene::s2frame::S2Frame) -> Placement {
+    let k = f.corners(brick());
     let mid = |a: usize| (0.25 * (k[0][a] + k[1][a] + k[2][a] + k[3][a])).round();
     Placement {
         offset: [mid(0) - DECK_CENTRE[0], mid(1) - DECK_CENTRE[1]],
@@ -530,7 +558,12 @@ fn sea(
         h: vec![0.0; panorama.h.len()],
         ..panorama.clone()
     };
-    let t = m7_scene::geo::Tangent::cells(BRICK_AT[0], BRICK_AT[1]);
+    // (the tangent `f` is of: a level-5 cell's frame, `world_bake::in_cell_frame`)
+    let t = m7_scene::geo::Tangent::of_cell(m7_scene::s2cell::Cell::of_xyz(
+        f.p0,
+        m7_scene::geo::FRAME_LEVEL,
+    ));
+    debug_assert!(m7_scene::s2frame::S2Frame::of(&t) == *f);
     let scene = m7_scene::Scene {
         name: "lot".into(),
         title: "The lot at sea".into(),
@@ -585,22 +618,35 @@ fn sea(
     )
 }
 
-/// `7m --bake-lot --bake-out DIR`: the platform's brick as a level-5 region of bricks into
-/// `DIR/v11/`, an empty folder (a pack of its own) or a world folder (one more region,
-/// named `lot`).
+/// `7m --bake-lot --bake-out DIR`: the platform's brick into `DIR/v11/`, in the frame the
+/// folder has for its level-5 cell (`frame_for`): into an empty folder (a pack of its own)
+/// or a world folder with no bricks in that cell, one more region, named `lot`; into a
+/// folder whose region already holds bricks in that cell, one more brick of that region
+/// (its name kept), in its frame.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn bake(out: &str) -> Result<String, String> {
-    let (f, b, at) = (frame(), brick(), placement());
-    let (road, heights) = sea(&f, b, places(at));
+    let root = std::path::Path::new(out).join(m7_scene::bricks::FOLDER);
+    let (f, name) = frame_for(&root)?;
+    bake_in(&root, &f, name)
+}
+
+/// `bake` into version folder `root`, in frame `f`, its headers naming the region `name`.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn bake_in(
+    root: &std::path::Path,
+    f: &m7_scene::s2frame::S2Frame,
+    name: String,
+) -> Result<String, String> {
+    let (b, at) = (brick(), placement_in(f));
+    let (road, heights) = sea(f, b, places(at));
     let extra = crate::world_bricks::Extra {
         sections: sections(at, Between::default())
             .into_iter()
             .map(|(t, s)| (b, t, s))
             .collect(),
-        name: Some("lot".into()),
+        name: Some(name),
     };
-    let root = std::path::Path::new(out).join(m7_scene::bricks::FOLDER);
-    let said = crate::world_bricks::bake_road_with(&road, &heights, &f, &root, Some(&[b]), &extra)?;
+    let said = crate::world_bricks::bake_road_with(&road, &heights, f, root, Some(&[b]), &extra)?;
     Ok(format!(
         "the lot's platform, brick {} (offset {:?}, lift {DECK_HEIGHT} m):\n{said}",
         b.token(),
@@ -747,6 +793,85 @@ pub(crate) mod tests {
             println!("{said}\nbaked in {:.1} s", t0.elapsed().as_secs_f64());
             d.join(m7_scene::bricks::FOLDER)
         })
+    }
+
+    /// The frame of level-5 cell 4784, which the real pack's Busa region has for the bricks
+    /// it holds in the lot's cell 477c: the frame the lot joins there (`frame_for`).
+    pub(crate) fn joined_frame() -> m7_scene::s2frame::S2Frame {
+        let c = m7_scene::s2cell::Cell::from_token("4784").unwrap();
+        m7_scene::s2frame::S2Frame::of(&m7_scene::geo::Tangent::of_cell(c))
+    }
+
+    /// The platform baked once in `joined_frame` (`bake_in`), into a folder of its own: its
+    /// version folder.
+    pub(crate) fn joined() -> &'static Path {
+        static DIR: OnceLock<PathBuf> = OnceLock::new();
+        DIR.get_or_init(|| {
+            let d = std::env::temp_dir().join(format!("m7-lot-joined-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&d);
+            let root = d.join(m7_scene::bricks::FOLDER);
+            let said = bake_in(&root, &joined_frame(), LOT.into()).expect("the lot's brick baked");
+            println!("{said}");
+            root
+        })
+    }
+
+    /// The deck in the frame it joins in the real pack (`joined_frame`) against its own: how
+    /// far it lies from that frame's origin, and its ground the same to the bit at every
+    /// point of a 0.5 m grid (heights above the geoid in either frame: level, no curve),
+    /// and so its corners and middle at the deck's height.
+    #[test]
+    fn lot_brick_in_a_joined_frame_is_the_same_deck() {
+        let (a, b) = (placement(), placement_in(&joined_frame()));
+        let far = |p: Placement| {
+            let m = p.to_frame(DECK_CENTRE);
+            m[0].hypot(m[1])
+        };
+        let ulp = |v: f64| f64::from_bits(v.abs().to_bits() + 1) - v.abs();
+        let mb = b.to_frame(DECK_CENTRE);
+        println!(
+            "deck's middle {:.0} m from its own frame's origin, {:.0} m from the joined frame's \
+             (offset {:?}); an f64 step there {:.1e} m",
+            far(a),
+            far(b),
+            b.offset,
+            ulp(mb[0]).max(ulp(mb[1]))
+        );
+        assert!(far(b) > far(a), "the joined frame's origin further off");
+        let open = |root: &Path| crate::world_store::World::open(root, None).unwrap();
+        let (wa, wb) = (open(baked()), open(joined()));
+        let h = |w: &crate::world_store::World, at: Placement, p: [f64; 2]| {
+            let q = at.to_frame(p);
+            w.terrain.height(q[0], q[1])
+        };
+        let d = deck();
+        let inset = 1.0;
+        for p in [
+            [d[0] + inset, d[2] + inset],
+            [d[1] - inset, d[2] + inset],
+            [d[0] + inset, d[3] - inset],
+            [d[1] - inset, d[3] - inset],
+            DECK_CENTRE,
+        ] {
+            let (ha, hb) = (h(&wa, a, p), h(&wb, b, p));
+            println!("deck at {p:?}: {ha:.6} m in its own frame, {hb:.6} m joined");
+            assert_eq!(ha.to_bits(), hb.to_bits(), "{p:?}");
+        }
+        let (mut n, mut lo, mut hi) = (0, f64::INFINITY, f64::NEG_INFINITY);
+        let mut z = d[2];
+        while z <= d[3] {
+            let mut x = d[0];
+            while x <= d[1] {
+                let (ha, hb) = (h(&wa, a, [x, z]), h(&wb, b, [x, z]));
+                assert_eq!(ha.to_bits(), hb.to_bits(), "at {x}, {z}");
+                lo = lo.min(hb);
+                hi = hi.max(hb);
+                n += 1;
+                x += 0.5;
+            }
+            z += 0.5;
+        }
+        println!("{n} points of the deck the same to the bit; heights {lo:.3} to {hi:.3} m");
     }
 
     /// What the ground shows between the places is not felt: with `between` at either
@@ -918,7 +1043,12 @@ pub(crate) mod tests {
     /// (`Function::BackToStart`, `Sim::reset_to_start`): back at `want` (the frame's x, z)
     /// on the deck.
     fn seabed_and_back(sim: &mut crate::sim::Sim, want: [f64; 2], what: &str) {
-        let off = placement().to_frame([deck()[1] + 30.0, 40.0]);
+        seabed_and_back_at(sim, placement(), want, what)
+    }
+
+    /// `seabed_and_back` beside the deck placed at `at`.
+    fn seabed_and_back_at(sim: &mut crate::sim::Sim, at: Placement, want: [f64; 2], what: &str) {
+        let off = at.to_frame([deck()[1] + 30.0, 40.0]);
         sim.teleport(0, off, 0.0);
         settle(sim);
         let raw = crate::controls::shaping::RawInput::default();
@@ -1084,5 +1214,134 @@ pub(crate) mod tests {
         } else {
             let _ = std::fs::remove_dir_all(&d);
         }
+    }
+
+    /// The real pack's case: a made-up area in the frame of another level-5 cell (4784's,
+    /// as the Busa's) holds bricks in the lot's cell 477c. The lot then joins that area's
+    /// frame (`frame_for`): one region, its name kept, the lot among its places, and G
+    /// from the made-up place reaches the deck; back to the start from the seabed there.
+    #[test]
+    fn lot_brick_g_reaches_the_lot_in_an_area_s_frame() {
+        let d = crate::world_bricks::tests::scratch("lot-joined");
+        let root = d.join(m7_scene::bricks::FOLDER);
+        let c = m7_scene::s2cell::Cell::from_token("4784").unwrap();
+        let t = m7_scene::geo::Tangent::of_cell(c);
+        let jf = joined_frame();
+        let at = placement_in(&jf);
+        // (in cell 4784, 2 km from where the line from its middle to the deck enters 477c:
+        // its start in 4784 and its far field reaching into 477c, as the Busa's, so the
+        // region has a directory for each and the deck is read through the second)
+        let list = brick().parent(m7_scene::bricks::LIST_LEVEL);
+        let deck_mid = at.to_frame(DECK_CENTRE);
+        let along = |k: f64| [deck_mid[0] * k, deck_mid[1] * k];
+        let lev = m7_scene::bricks::LIST_LEVEL;
+        let (mut a0, mut a1) = (0.0, 1.0);
+        for _ in 0..60 {
+            let m = 0.5 * (a0 + a1);
+            let q = along(m);
+            if jf.cell(q[0], q[1], lev) == c {
+                a0 = m;
+            } else {
+                a1 = m;
+            }
+        }
+        let near = along(a0 - 2000.0 / deck_mid[0].hypot(deck_mid[1]));
+        assert_eq!(jf.cell(near[0], near[1], lev), c);
+        let q = along(a1);
+        assert_eq!(
+            jf.cell(q[0], q[1], lev),
+            list,
+            "the line goes from 4784 into 477c"
+        );
+        let (mut road, heights, f) = crate::world_bricks::tests::made_up_area(
+            t,
+            near,
+            1500.0,
+            false,
+            (near, [1.0, 0.0], 600.0),
+        );
+        assert_eq!(f, jf);
+        // (its place a start, named as a map's places are: the region's start, the first by
+        // name, stays its own, as the Busa's does beside the lot's lower-case starts)
+        let place = &mut road.scene.places[0];
+        place.name = "Made-up Town".into();
+        place.start = Some([near[0], near[1], 0.0]);
+        crate::world_bricks::bake_road(&road, &heights, &f, &root, None).unwrap();
+        let first = crate::world_bricks::Bricks::open_uncached(&root).unwrap();
+        assert!(
+            first.cells.contains(&c) && first.cells.contains(&list),
+            "the made-up area in 4784 and 477c: {:?}",
+            first.cells.iter().map(|c| c.token()).collect::<Vec<_>>()
+        );
+        let alone = first.area.clone();
+        // (its frame, and the name its headers give it: none, so the folder's first region
+        // is the area `world`)
+        assert_eq!(frame_for(&root).unwrap(), (jf, String::new()));
+        bake(d.to_str().unwrap()).unwrap();
+        let regions = crate::world_bricks::Bricks::regions_uncached(&root).unwrap();
+        let names: Vec<&str> = regions.iter().map(|b| b.area.as_str()).collect();
+        assert_eq!(names, [alone.as_str()], "one region, its name kept");
+        assert!(regions[0].cells.contains(&list));
+        let dirs = regions[0].directories();
+        let cells: Vec<String> = dirs
+            .iter()
+            .filter_map(|d| d.world.tile.as_ref())
+            .map(|t| {
+                m7_scene::s2cell::Cell {
+                    face: t.face,
+                    level: t.level,
+                    i: t.i,
+                    j: t.j,
+                }
+                .token()
+            })
+            .collect();
+        assert_eq!(
+            cells,
+            ["4784", "477c"],
+            "a directory for each level-5 cell, the start's first"
+        );
+        let lot_places = regions[0]
+            .places
+            .iter()
+            .flat_map(|(_, l)| l.places(&[]))
+            .filter(|p| p.name == LOT)
+            .count();
+        assert_eq!(lot_places, 1, "the lot among the region's places");
+        let w = Arc::new(crate::world_store::World::open(&root, Some(&alone)).unwrap());
+        let mut sim = world_sim(&w);
+        sim.reset_to_start(0);
+        let mut seen = Vec::new();
+        for _ in 0..4 {
+            match crate::globe_jump::next_place(&mut sim) {
+                Some(Ok(n)) => seen.push(n),
+                other => panic!("G: {other:?}"),
+            }
+            if seen.last().is_some_and(|n| n == LOT) {
+                break;
+            }
+        }
+        assert_eq!(
+            seen.last().map(String::as_str),
+            Some(LOT),
+            "G went to {seen:?}"
+        );
+        assert_eq!(sim.world.as_ref().unwrap().area, alone);
+        settle(&mut sim);
+        let lot = Layout::parking_lot();
+        let spawn = at.to_frame(lot.spawn.0);
+        let c = car_at(&sim);
+        assert!(
+            (c[0] - spawn[0]).hypot(c[2] - spawn[1]) < 1e-3 && c[1] > DECK_HEIGHT - 1.0,
+            "G put the car at {c:?}, the lot's spawn at {spawn:?}"
+        );
+        assert!(sim.lot_here(c[0], c[2]).is_some(), "on the deck's piece");
+        assert_eq!(
+            sim.route_readout(0),
+            None,
+            "no route readout of the region's roads"
+        );
+        seabed_and_back_at(&mut sim, at, spawn, "joined, after G to lot");
+        let _ = std::fs::remove_dir_all(&d);
     }
 }

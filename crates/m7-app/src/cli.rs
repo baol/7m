@@ -1272,7 +1272,8 @@ pub static OPTIONS: &[Opt] = &[
         about: "Bake the lot's platform at sea: brick 477d1ac of the northern Adriatic, the sea\n\
                 round it and the lot on a deck 90 m up, as a region of scene bricks under\n\
                 DIR/v11/ (--bake-out): an empty folder makes a pack of its own, a world folder\n\
-                takes it beside its areas (area lot). No window.",
+                takes it beside its areas (area lot), or into the region that already holds\n\
+                bricks in its level-5 cell, in that region's frame. No window.",
         values: none,
         default: "",
         needs: None,

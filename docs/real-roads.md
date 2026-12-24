@@ -634,9 +634,11 @@ and in Sarro).
 
 The parking lot, the training area, the Scrub Loop and the Test Yard also stand on a
 platform in the northern Adriatic, in brick `477d1ac` (44.6992 N, 13.2202 E), as one
-region of scene bricks. `7m --bake-lot --bake-out DIR` writes it under `DIR/v11/` in its
-level-5 cell's frame, in under a minute and with no source data: an empty folder makes a
-pack of its own, a world folder takes it beside its areas.
+region of scene bricks. `7m --bake-lot --bake-out DIR` writes it under `DIR/v11/` in
+under a minute and with no source data: into an empty folder, a pack of its own in its
+level-5 cell's frame; into a world folder, beside its areas, or, where a region already
+holds bricks in that cell (the Busa's in the coast-and-Busa pack), as one more brick of
+that region, in its frame.
 
 - **The sea**: sea level 0 m and cover `Sea` all round, over a flat seabed at -40 m (an
   estimate of the open water's depth there). No 2 m ground: the far field answers.
