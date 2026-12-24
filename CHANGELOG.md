@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- The scene no longer changes during a timed run: from the start pressed until the finish or
+  lap card is gone, G, the touch menu's scene rows and a Go to a challenge on another scene
+  leave the run alone and say so (a refused Go in the records pane itself, which stays
+  open). Back to the start ends the run and clears its result, and the scene can be changed
+  again.
+- **R** in the Test Yard always puts the car on the good spot nearest to it. After a drive over
+  the wet pad it could be put back on the pad from anywhere in the yard.
 - The drawer's Keyboard tab shows the keyboard's two layouts, **Arrows** and **Letters**, a
   column each. A key stays in the column you give it to, and either may be empty. Your keys
   are in `controls/keyboard.json` now, with the keyboard's feel, in one file that is complete on
@@ -82,6 +89,9 @@
   materials (`paint` and its shades, `glass`, `tyre`, ...), and a driven car carries the
   driver's views ahead and over the shoulder as cameras. `tools/blender-roundtrip.py` takes a
   file through Blender and back and says what changed (see docs/developing.md).
+- For developers: the sources of the cars modelled in Blender are in `models/`: the scripts
+  that build them, the files they start from and the style rules. The game does not read them
+  yet; `models/README.md` says how to build a car.
 - For developers: parked vehicles can be drawn from GLB files, so a model edited in Blender
   is seen in the game: `7m --models DIR` (or `M7_MODELS=DIR`) reads `DIR/parked/KIND.glb`
   for each kind that has one and paints it in every colour. A file that breaks the rules

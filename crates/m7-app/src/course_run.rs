@@ -205,6 +205,9 @@ pub struct Runs {
     cones: Vec<(f64, f64)>,
     /// What happened that the run HUD shows, oldest first; `run_hud` empties it.
     pub hud: Vec<HudEvent>,
+    /// A run's finish card or lap card is on screen (kept by `run_hud`, which has the
+    /// cards; `scene_held` reads it).
+    pub card_up: bool,
     /// A run that just finished and counts: whose, and its `result` (`ghost` takes it).
     pub finished: Option<(crate::ghost::Key, serde_json::Value)>,
     /// What a lot run under way started with, and whether the aid was on at any time of it.
@@ -254,6 +257,9 @@ pub struct Runs {
     pub reset_key: Option<String>,
     /// The next-scene key's name, for the records pane (the key map's, set by `note_keys`).
     pub next_scene_key: Option<String>,
+    /// The back-to-start key's name, for `held_text` (the key map's, set by `note_keys`;
+    /// none on the touch layer, whose menu has the row).
+    pub back_key: Option<String>,
     /// The route hints' cones of the coast course (`road_course::mouths`): put out when a
     /// run's clock starts, taken in when it stops.
     hint_spots: Vec<[f64; 2]>,
@@ -313,6 +319,7 @@ impl Runs {
             out_since: None,
             cones: Vec::new(),
             hud: Vec::new(),
+            card_up: false,
             finished: None,
             driven: None,
             ghost: Default::default(),
@@ -336,6 +343,7 @@ impl Runs {
             restart_key: keys.first(crate::controls::Function::RestartRun),
             reset_key: keys.first(crate::controls::Function::Reset),
             next_scene_key: keys.first(crate::controls::Function::NextScene),
+            back_key: keys.first(crate::controls::Function::BackToStart),
             hint_spots: Vec::new(),
         }
     }
@@ -648,6 +656,56 @@ pub fn accepted(runs: &Runs, place: Place) -> f64 {
     }
 }
 
+/// Why the player's scene changes are held (`scene_held`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Held {
+    /// A run started: armed (or being armed) or under way.
+    Run,
+    /// A run over, its result still showing.
+    Result,
+}
+
+/// Whether the player's scene changes are held, and why (`input::choose_scene` asks, for
+/// the next-scene key, the touch menu's scene rows and Go to another scene): from the
+/// start pressed in the box (`Run::arming`) through armed and under way, and while the
+/// result shows: a finish card or a lap card, or on the coast road, which has no card, the
+/// finish's line on the readout (`FINISH_NOTE_S`). A visit's summary holds nothing: it
+/// also comes after the run was left.
+pub fn scene_held(runs: &Runs) -> Option<Held> {
+    let run = runs.run.as_ref().map(|r| &r.1);
+    if run.is_some_and(|r| match r.phase {
+        Phase::Armed | Phase::Running => true,
+        Phase::Ready => r.arming.is_some(),
+        Phase::Idle | Phase::Done => false,
+    }) {
+        return Some(Held::Run);
+    }
+    // (A finished run's note is its finish line: only the coast road has notes.)
+    let line = run.is_some_and(|r| r.phase == Phase::Done)
+        && runs.note.as_ref().is_some_and(|n| n.1 >= runs.now);
+    // (With the cards queued and not yet taken by the run HUD.)
+    let card = runs.hud.iter().fold(runs.card_up, |up, e| match e {
+        HudEvent::Finish(_) | HudEvent::Lap(_) => true,
+        HudEvent::Clear => false,
+        HudEvent::Penalty(_) | HudEvent::Summary(_) => up,
+    });
+    (line || card).then_some(Held::Result)
+}
+
+/// What the player is told of a scene change held: why, and what lets go of it, back to the
+/// start, which ends the run and takes its result away. (The restart key does not: it arms
+/// a started run again.)
+pub fn held_text(runs: &Runs, why: Held) -> String {
+    let back = match &runs.back_key {
+        Some(k) => format!("{k} (back to the start)"),
+        None => "back to the start".to_string(),
+    };
+    match why {
+        Held::Run => format!("no scene change during a timed run: {back} ends it"),
+        Held::Result => format!("no scene change while a run's result shows: {back} clears it"),
+    }
+}
+
 /// The coast road's route hints' cones are out while its run is accepted (`accepted`)
 /// and not yet over: put out fresh when the start is pressed, taken in at the finish
 /// (they are real cones on a road the car drives on) and when the run is left.
@@ -818,10 +876,10 @@ pub fn step_with(runs: &mut Runs, sim: &mut crate::sim::Sim, restart: bool, fram
 /// The drawer's Go: the car put in a challenge's start box, stopped, facing its way out
 /// (`Sim::put_in_box`, as the globe puts it in a box), its ground made the scene first
 /// when it is another (as the next-scene key makes it: nothing changes if that scene
-/// cannot be had). Nothing is started: the start key in the box does that, as everywhere.
-/// A run under way ends (its visit summed up, the route hints taken in); the run where
-/// the car stands is a fresh one, as after any move. The cones are put back, as the
-/// restart key puts them.
+/// cannot be had, or while a timed run holds the scene, `scene_held`). Nothing is started:
+/// the start key in the box does that, as everywhere. A run under way ends (its visit
+/// summed up, the route hints taken in); the run where the car stands is a fresh one, as
+/// after any move. The cones are put back, as the restart key puts them.
 pub fn go(
     runs: &mut Runs,
     sim: &mut crate::sim::Sim,
@@ -837,7 +895,7 @@ pub fn go(
                 e.name, e.ground
             )
         })?;
-        crate::input::choose_scene(sim, id)?;
+        crate::input::choose_scene(sim, runs, id)?;
         switched = Some(id);
     }
     let m = marks_here(sim, e).ok_or_else(|| match switched {
@@ -1489,7 +1547,8 @@ fn reset_on_course(runs: &mut Runs, sim: &mut crate::sim::Sim, at: [f64; 2]) {
         .filter_map(|i| sim.cones.get(i))
         .map(|c| [c.x.x, c.x.z])
         .collect();
-    let spot = course.safe_spot(at, step, &cones, runs.was_on.map(|w| w.0));
+    let was_on = runs.was_on.map(|w| w.0);
+    let spot = course.safe_spot(sim.terrain.as_ref(), at, step, &cones, was_on);
     match spot {
         Some((p, yaw, _)) => sim.teleport(0, p, yaw),
         None => sim.reset_in_place(0),
@@ -1682,9 +1741,13 @@ pub(crate) fn update_runs(
     }
 }
 
-/// The restart's and the next scene's first keys as the Keyboard tab has them, for the
-/// coast road's readout and the records pane.
-fn note_keys(mut runs: ResMut<Runs>, wheel: Option<Res<crate::wheel::WheelState>>) {
+/// The first keys of the functions the runs' texts name, as the Keyboard tab has them, for
+/// the coast road's readout, the records pane and a scene change held (`held_text`).
+fn note_keys(
+    mut runs: ResMut<Runs>,
+    wheel: Option<Res<crate::wheel::WheelState>>,
+    touch: Option<Res<crate::touch_view::TouchMode>>,
+) {
     let Some(w) = wheel else {
         return;
     };
@@ -1699,6 +1762,13 @@ fn note_keys(mut runs: ResMut<Runs>, wheel: Option<Res<crate::wheel::WheelState>
     let k = w.keys.first(crate::controls::Function::NextScene);
     if runs.next_scene_key != k {
         runs.next_scene_key = k;
+    }
+    let k = w
+        .keys
+        .first(crate::controls::Function::BackToStart)
+        .filter(|_| !touch.is_some_and(|t| t.enabled));
+    if runs.back_key != k {
+        runs.back_key = k;
     }
 }
 
@@ -3294,5 +3364,244 @@ mod tests {
         sim.tick(&Default::default());
         step(&mut r, &mut sim, false);
         assert_eq!(r.hud.last(), Some(&HudEvent::Clear), "{:?}", r.hud);
+    }
+
+    /// A scene change asked for as the player's ways ask (`input::choose_scene`), to the
+    /// lot, which can always be had: why it was refused, the scene as it was (none: made).
+    fn refused(r: &Runs, sim: &mut crate::sim::Sim) -> Option<Held> {
+        let was = (sim.scene, sim.scene_gen);
+        let why = scene_held(r);
+        let out = crate::input::choose_scene(sim, r, crate::scene::SceneId::Lot);
+        assert_eq!(out.err(), why.map(|w| held_text(r, w)));
+        assert_eq!((sim.scene, sim.scene_gen) == was, why.is_some());
+        why
+    }
+
+    /// A frame of the run HUD, `dt` seconds on, the car at `speed`.
+    fn hud_frame(r: &mut Runs, hud: &mut crate::run_hud::RunHud, dt: f64, speed: f64) {
+        hud.tick(dt, false);
+        hud.frame(r, speed, false);
+    }
+
+    /// The car back at the start, as its key puts it, and the step after it.
+    fn back(r: &mut Runs, sim: &mut crate::sim::Sim) {
+        crate::input::back_to_start(sim);
+        sim.tick(&Default::default());
+        step(r, sim, false);
+    }
+
+    /// The car put at each place of a scripted drive (`courses::yard_seen`, `lap_seen`), at
+    /// its heading and speed, the run seeing it there: no physics between.
+    fn put_along(r: &mut Runs, sim: &mut crate::sim::Sim, seen: &[Obs]) {
+        use m7_physics::nalgebra::{UnitQuaternion, Vector3};
+        let t0 = sim.ticks + 1;
+        for o in seen {
+            let y = sim.cars[0].car.chassis_pose().translation.y;
+            let yaw = (-o.fwd[1]).atan2(o.fwd[0]);
+            let turn = UnitQuaternion::from_axis_angle(&Vector3::y_axis(), yaw);
+            let car = &mut sim.cars[0].car;
+            car.set_pose(Vector3::new(o.pos[0], y, o.pos[1]), turn);
+            car.set_motion(Vector3::new(o.speed, 0.0, 0.0), Vector3::zeros());
+            sim.ticks = t0 + ((o.t - seen[0].t) / crate::sim::DT).round() as u64;
+            step(r, sim, false);
+        }
+    }
+
+    /// One finish (the yard): no scene change from the start pressed until the finish card
+    /// is gone; a Go to another scene is refused as well. Back to the start lets go of it.
+    /// (The run and its card are the scripted clean drive's, through the run's own checks.)
+    #[test]
+    fn a_yard_run_holds_the_scene() {
+        let mut sim = crate::sim::Sim::new();
+        let mut r = runs();
+        let mut hud = crate::run_hud::RunHud::default();
+        let (p, yaw) = crate::test_yard::TestYard::shared().start("yard").unwrap();
+        sim.teleport(0, p, yaw);
+        assert!(tick_until(&mut r, &mut sim, Phase::Ready));
+        assert_eq!(scene_held(&r), None, "standing in the box, nothing started");
+        // The start pressed: get set, then armed.
+        assert!(arm(&mut r, Some("Anna".into())));
+        assert_eq!(r.run.as_ref().unwrap().1.phase, Phase::Ready);
+        assert_eq!(refused(&r, &mut sim), Some(Held::Run), "get set");
+        run_for(&mut r, &mut sim, courses::CONE_FADE_S + 0.01);
+        assert_eq!(r.run.as_ref().unwrap().1.phase, Phase::Armed);
+        assert_eq!(refused(&r, &mut sim), Some(Held::Run), "armed");
+        // Out of the box (within the drive's first 30 places, 11 m): under way.
+        let seen = courses::yard_seen();
+        let from = seen.iter().position(|o| o.speed > 0.0).unwrap();
+        let (out, on) = seen[from..].split_at(30);
+        put_along(&mut r, &mut sim, out);
+        assert_eq!(r.run.as_ref().unwrap().1.phase, Phase::Running);
+        assert_eq!(refused(&r, &mut sim), Some(Held::Run), "under way");
+        // Go to a challenge on another scene is a scene change; the run goes on.
+        let list = the_list();
+        let coast = list.iter().find(|e| e.id == "coast").unwrap();
+        let gen = sim.scene_gen;
+        assert_eq!(go(&mut r, &mut sim, coast), Err(held_text(&r, Held::Run)));
+        assert_eq!(sim.scene_gen, gen);
+        assert_eq!(r.run.as_ref().unwrap().1.phase, Phase::Running);
+        // On to the finish: the card, queued and then on screen.
+        put_along(&mut r, &mut sim, on);
+        assert_eq!(r.run.as_ref().unwrap().1.phase, Phase::Done);
+        let queued = r.hud.clone();
+        assert_eq!(count(&r, |e| matches!(e, HudEvent::Finish(_))), 1);
+        assert_eq!(refused(&r, &mut sim), Some(Held::Result), "the card queued");
+        hud_frame(&mut r, &mut hud, 0.1, 0.0);
+        assert!(r.hud.is_empty() && hud.run_card());
+        assert_eq!(refused(&r, &mut sim), Some(Held::Result), "on screen");
+        assert_eq!(r.run.as_ref().unwrap().1.phase, Phase::Done);
+        // Its time over: nothing holds the scene, though the run is still there.
+        hud_frame(&mut r, &mut hud, crate::run_hud::CARD_MAX_S + 0.1, 0.0);
+        assert!(!hud.run_card() && r.run.is_some());
+        assert_eq!(scene_held(&r), None, "finished, the card gone");
+        // The card on screen again, then back to the start: the run and its card gone.
+        r.hud = queued;
+        hud_frame(&mut r, &mut hud, 0.1, 0.0);
+        assert_eq!(scene_held(&r), Some(Held::Result));
+        back(&mut r, &mut sim);
+        hud_frame(&mut r, &mut hud, 0.1, 0.0);
+        assert!(r.run.is_none() && !hud.run_card());
+        assert_eq!(refused(&r, &mut sim), None, "back at the start");
+    }
+
+    /// Laps (the loop): no scene change while armed, on a lap or with a lap's card showing,
+    /// nor after a restart, which arms the run again; back to the start lets go of it, the
+    /// visit's summary showing or not. (The lap and its card are the scripted lap's, through
+    /// the run's own lines.)
+    #[test]
+    fn a_run_of_laps_holds_the_scene() {
+        let mut sim = crate::sim::Sim::new();
+        let mut hud = crate::run_hud::RunHud::default();
+        let (p, yaw) = crate::circuit::Circuit::shared().start("circuit").unwrap();
+        sim.teleport(0, p, yaw);
+        let mut r = runs();
+        assert!(tick_until(&mut r, &mut sim, Phase::Ready));
+        assert_eq!(scene_held(&r), None);
+        assert!(arm(&mut r, Some("Anna".into())));
+        run_for(&mut r, &mut sim, courses::CONE_FADE_S + 0.01);
+        assert_eq!(r.run.as_ref().unwrap().1.phase, Phase::Armed);
+        assert_eq!(refused(&r, &mut sim), Some(Held::Run), "armed");
+        // Over the line (9 m on, within the lap's first 40 places), then round: its card.
+        let seen = courses::lap_seen();
+        let (out, on) = seen.split_at(40);
+        put_along(&mut r, &mut sim, out);
+        assert_eq!(r.run.as_ref().unwrap().1.phase, Phase::Running);
+        assert_eq!(refused(&r, &mut sim), Some(Held::Run), "on a lap");
+        put_along(&mut r, &mut sim, on);
+        assert_eq!(count(&r, |e| matches!(e, HudEvent::Lap(_))), 1);
+        assert_eq!(r.session.as_ref().unwrap().laps.len(), 1);
+        hud_frame(&mut r, &mut hud, 0.1, 8.0);
+        assert!(hud.run_card());
+        assert_eq!(refused(&r, &mut sim), Some(Held::Run), "the next lap");
+        // The card alone holds it, for its time.
+        let run = r.run.take();
+        assert_eq!(refused(&r, &mut sim), Some(Held::Result), "the card alone");
+        hud_frame(&mut r, &mut hud, crate::run_hud::LAP_CARD_S + 0.1, 8.0);
+        assert_eq!(scene_held(&r), None, "the card gone");
+        r.run = run;
+        assert_eq!(refused(&r, &mut sim), Some(Held::Run), "the lap goes on");
+        // Restarted: armed again under the same name.
+        step(&mut r, &mut sim, true);
+        run_for(&mut r, &mut sim, 0.01);
+        hud_frame(&mut r, &mut hud, 0.1, 0.0);
+        assert_eq!(r.run.as_ref().unwrap().1.phase, Phase::Armed);
+        assert_eq!(refused(&r, &mut sim), Some(Held::Run), "restarted: armed");
+        back(&mut r, &mut sim);
+        hud_frame(&mut r, &mut hud, 0.1, 0.0);
+        assert!(r.run.is_none());
+        assert_eq!(refused(&r, &mut sim), None, "back at the start");
+    }
+
+    /// The coast run's rule without its scene (with it: `road_course_tests`): it has no
+    /// card, so its finish holds the scene as long as the readout shows the finish's line; a
+    /// run ended on the way holds nothing, though the readout says so for a while. (Set by
+    /// hand on the yard's course: the rule reads the phase and the note, not the place.)
+    #[test]
+    fn the_coast_run_s_finish_line_holds_the_scene() {
+        let mut sim = crate::sim::Sim::new();
+        let mut r = runs();
+        run_in(&mut r, Place::Yard);
+        for (phase, held) in [
+            (Phase::Idle, None),
+            (Phase::Ready, None),
+            (Phase::Armed, Some(Held::Run)),
+            (Phase::Running, Some(Held::Run)),
+        ] {
+            r.run.as_mut().unwrap().1.phase = phase;
+            assert_eq!(scene_held(&r), held, "{phase:?}");
+        }
+        r.run.as_mut().unwrap().1.phase = Phase::Done;
+        r.note = Some(("FINISH 21:04.3".into(), r.now + FINISH_NOTE_S));
+        assert_eq!(refused(&r, &mut sim), Some(Held::Result), "its line shows");
+        r.now += FINISH_NOTE_S + 0.1;
+        assert_eq!(refused(&r, &mut sim), None, "its time over");
+        r.run.as_mut().unwrap().1.phase = Phase::Idle;
+        r.note = Some((format!("{ENDED}: car moved"), r.now + ENDED_NOTE_S));
+        assert_eq!(scene_held(&r), None, "ended");
+    }
+
+    /// Why it is held and the way out, with the back-to-start key as the player has it, and
+    /// in words alone where it has none (and on the touch layer).
+    #[test]
+    fn a_held_scene_change_says_the_way_out() {
+        let mut r = runs();
+        let key = crate::keymap::KeyMap::default()
+            .first(crate::controls::Function::BackToStart)
+            .expect("it has a key");
+        assert_eq!(
+            held_text(&r, Held::Run),
+            format!("no scene change during a timed run: {key} (back to the start) ends it")
+        );
+        assert_eq!(
+            held_text(&r, Held::Result),
+            format!(
+                "no scene change while a run's result shows: {key} (back to the start) clears it"
+            )
+        );
+        r.back_key = None;
+        assert_eq!(
+            held_text(&r, Held::Run),
+            "no scene change during a timed run: back to the start ends it"
+        );
+        assert_eq!(
+            held_text(&r, Held::Result),
+            "no scene change while a run's result shows: back to the start clears it"
+        );
+    }
+
+    /// The back-to-start key's name follows the key map, and there is none on the touch
+    /// layer.
+    #[test]
+    fn the_back_key_is_noted_from_the_key_map() {
+        use crate::controls::Function;
+        use bevy::ecs::system::RunSystemOnce;
+        let mut w = bevy::prelude::World::new();
+        w.insert_resource(runs());
+        w.insert_resource(crate::wheel::WheelState::default());
+        let noted = |w: &mut bevy::prelude::World| {
+            w.run_system_once(note_keys).unwrap();
+            w.resource::<Runs>().back_key.clone()
+        };
+        let key = crate::keymap::KeyMap::default().first(Function::BackToStart);
+        assert!(key.is_some());
+        w.resource_mut::<Runs>().back_key = None;
+        assert_eq!(noted(&mut w), key, "no touch layer in the app");
+        let screen = bevy::math::Vec2::new(1600.0, 900.0);
+        let insets = crate::touch::Insets::default();
+        w.insert_resource(crate::touch_view::TouchMode {
+            enabled: true,
+            visible: true,
+            insets,
+            layout: crate::touch::layout(screen, insets, false),
+            scale: 1.0,
+        });
+        assert_eq!(noted(&mut w), None, "touch");
+        w.resource_mut::<crate::touch_view::TouchMode>().enabled = false;
+        assert_eq!(noted(&mut w), key, "touch off");
+        w.resource_mut::<crate::wheel::WheelState>()
+            .keys
+            .take_over(Function::BackToStart, 0, bevy::prelude::KeyCode::KeyZ)
+            .unwrap();
+        assert_eq!(noted(&mut w).as_deref(), Some("Z"), "rebound");
     }
 }

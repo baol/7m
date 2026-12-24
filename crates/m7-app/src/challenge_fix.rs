@@ -1330,8 +1330,8 @@ fn write_list() {
             "flag": { "at": [r6(p[0]), r6(p[1])], "yaw_deg": r6((fly as f64).to_degrees()) },
         });
         // The yard's tasks have no route: no length.
-        if course.ways[0].1 > 0.0 {
-            entry["length_m"] = json!(course.ways[0].1.round());
+        if let Some((_, way)) = course.ways.first() {
+            entry["length_m"] = json!(way.len.round());
         }
         entries.push(entry);
     }

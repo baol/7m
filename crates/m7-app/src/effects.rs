@@ -799,25 +799,30 @@ mod tests {
         assert!(g1[0] > g0[0] && g1[1] < g0[1]);
     }
 
-    /// The training area's strips with the hatchback 4x4 on `--autodrive`: prints on
-    /// loose ground from the first metre (no sliding needed), lying on the drawn ground
-    /// (the physics' own triangles there), straight stretches joined into long strips,
-    /// the caps held; on the asphalt strip nothing but rubber where the tyres slid.
+    /// The hatchback 4x4 driven on to each material (`test_ground::SoftDriver`), and up a
+    /// 20 % grade of dry sand: prints on loose ground from the first metre (no sliding
+    /// needed), lying on the ground, straight stretches joined into long strips, the caps
+    /// held; on asphalt nothing but rubber where the tyres slid. And the training area's
+    /// own 20 % ramp of sand on `--autodrive` (no grade given): on its triangles.
     #[test]
-    fn prints_on_the_training_strips() {
-        let area = crate::training::Area::new();
-        for (key, feel) in [
-            ("asphalt", Feel::Rubber),
-            ("gravel", Feel::Gravel),
-            ("dry-sand", Feel::Sand),
-            ("mud-pit", Feel::Mud),
-            ("sand-20", Feel::Sand),
+    fn prints_on_each_material() {
+        for (key, grade, feel) in [
+            ("asphalt", Some(0.0), Feel::Rubber),
+            ("gravel", Some(0.0), Feel::Gravel),
+            ("dry-sand", Some(0.0), Feel::Sand),
+            ("mud", Some(0.0), Feel::Mud),
+            ("dry-sand", Some(0.2), Feel::Sand),
+            ("sand-20", None, Feel::Sand),
         ] {
             let mut sim = crate::sim::Sim::new();
             sim.set_car(0, crate::cars::CarKind::Hatchback4x4);
-            let (p, yaw) = area.start(key).unwrap();
-            sim.teleport(0, p, yaw);
-            sim.ticks = 0;
+            let _sounding = grade.map(|g| crate::test_ground::stand(&mut sim, key, 4.0, g));
+            if grade.is_none() {
+                let (p, yaw) = crate::training::Area::shared().start(key).unwrap();
+                sim.teleport(0, p, yaw);
+                sim.ticks = 0;
+            }
+            let mut driver = crate::test_ground::SoftDriver::default();
             let mut skids = Skids {
                 quads: VecDeque::new(),
                 count: 0,
@@ -834,7 +839,10 @@ mod tests {
             let mut slid = 0usize;
             for _ in 0..(12 * 60) {
                 for _ in 0..((1.0 / 60.0 / crate::sim::DT).round() as usize) {
-                    let raw = crate::input::autodrive(&mut sim);
+                    let raw = match grade {
+                        Some(_) => driver.input(&mut sim),
+                        None => crate::input::autodrive(&mut sim),
+                    };
                     sim.tick(&raw);
                 }
                 slid += sim.cars[0]
@@ -851,7 +859,17 @@ mod tests {
                     skids.quads.iter().map(|m| m.quads()).sum::<usize>()
                 );
             }
-            let on_piece: Vec<&Mark> = skids
+            if grade.is_none() {
+                // The area's own script: down its lane, then stopped.
+                let c = &sim.cars[0].car;
+                let lane = crate::training::Area::shared().piece(key).unwrap().centre_z;
+                assert!(
+                    (c.cg_position().z - lane).abs() < 4.0,
+                    "{key}: off its lane"
+                );
+                assert!(c.telemetry().speed < 0.5, "{key}: not stopped");
+            }
+            let marks: Vec<&Mark> = skids
                 .quads
                 .iter()
                 .filter(|m| {
@@ -861,30 +879,29 @@ mod tests {
                 .collect();
             if feel == Feel::Rubber {
                 assert!(
-                    on_piece.iter().all(|m| m.colour[..3] == [0.02, 0.02, 0.02]),
+                    marks.iter().all(|m| m.colour[..3] == [0.02, 0.02, 0.02]),
                     "{key}"
                 );
-                assert!(slid > 0 || on_piece.is_empty(), "{key}");
+                assert!(slid > 0 || marks.is_empty(), "{key}");
                 continue;
             }
             assert!(
-                on_piece.len() > 8,
-                "{key}: {} marks on the piece",
-                on_piece.len()
+                marks.len() > 8,
+                "{key}, grade {grade:?}: {} marks",
+                marks.len()
             );
-            let len: f64 = on_piece.iter().map(|m| (m.b - m.a).length()).sum();
+            let len: f64 = marks.iter().map(|m| (m.b - m.a).length()).sum();
             // Joined: far fewer strips than 20 cm steps.
             assert!(
-                len / on_piece.len() as f64 > 0.4,
+                len / marks.len() as f64 > 0.4,
                 "{key}: {len:.0} m in {} strips",
-                on_piece.len()
+                marks.len()
             );
-            // On the drawn ground at both ends and half way (the training area is drawn
-            // from the physics' triangles): within 5 mm (under the 8 mm the marks are
-            // lifted by).
-            for m in &on_piece {
+            // On the ground at both ends and half way: within 5 mm (under the 8 mm the
+            // marks are lifted by).
+            for m in &marks {
                 for q in [m.a, m.b, (m.a + m.b) * 0.5] {
-                    let h = area.height(q.x, q.z);
+                    let h = sim.terrain.height(q.x, q.z);
                     assert!(
                         (q.y - SKID_Y - h).abs() < 0.005,
                         "{key}: mark at {q:?}, ground {h:.3}"
@@ -944,14 +961,12 @@ mod costs {
             rebuild,
             verts / reps
         );
-        // Laying marks and feeding the voices on a strip of the training area (the feel
+        // Laying marks and feeding the voices on gravel (the feel
         // queries, the styles, the joins).
-        let area = crate::training::Area::new();
         let mut sim = crate::sim::Sim::new();
         sim.set_car(0, crate::cars::CarKind::Hatchback4x4);
-        let (p, yaw) = area.start("gravel").unwrap();
-        sim.teleport(0, p, yaw);
-        sim.ticks = 0;
+        let _sounding = crate::test_ground::stand(&mut sim, "gravel", 0.0, 0.0);
+        let mut driver = crate::test_ground::SoftDriver::default();
         let mut skids = Skids {
             quads: VecDeque::new(),
             count: 0,
@@ -968,7 +983,7 @@ mod costs {
         let (mut lay, mut feed, mut frames) = (0.0, 0.0, 0);
         for _ in 0..(10 * 60) {
             for _ in 0..((1.0 / 60.0 / crate::sim::DT).round() as usize) {
-                let raw = crate::input::autodrive(&mut sim);
+                let raw = driver.input(&mut sim);
                 sim.tick(&raw);
             }
             let t0 = Instant::now();
@@ -980,7 +995,7 @@ mod costs {
             frames += 1;
         }
         println!(
-            "per frame on the gravel strip: laying marks {:.1} us, ground voice inputs {:.1} us; {} marks after 10 s",
+            "per frame on gravel: laying marks {:.1} us, ground voice inputs {:.1} us; {} marks after 10 s",
             lay * 1e6 / frames as f64,
             feed * 1e6 / frames as f64,
             skids.quads.len()

@@ -1723,6 +1723,55 @@ fn a_reset_off_the_road_puts_the_car_back_on_the_route_at_10_s() {
     assert!(g.shown().contains("RUN ENDED: car moved"), "{}", g.shown());
 }
 
+/// The coast run holds the scene: a change asked for does nothing while it is armed, under
+/// way and while the readout shows the finish's line; after that, or once the run is ended
+/// by going back to the start, it is made.
+#[test]
+fn the_coast_run_holds_the_scene() {
+    use crate::course_run::{held_text, scene_held, Held};
+    let Some(r) = road() else { return };
+    let c = resolved(&r);
+    let held = |g: &mut Road, want: Phase| {
+        let why = match want {
+            Phase::Done => Held::Result,
+            _ => Held::Run,
+        };
+        let gen = g.sim.scene_gen;
+        let out = crate::input::choose_scene(&mut g.sim, &g.runs, SceneId::Lot);
+        assert_eq!(out, Err(held_text(&g.runs, why)), "{want:?}");
+        assert_eq!((g.sim.scene, g.sim.scene_gen), (SceneId::TusaCefalu, gen));
+        assert_eq!(g.phase(), Some(want), "{}", g.shown());
+    };
+    // `s` seconds on, the car where it stands.
+    let wait = |g: &mut Road, s: f64| {
+        g.t += s;
+        g.sim.ticks = (g.t / crate::sim::DT).round() as u64;
+        step(&mut g.runs, &mut g.sim, false);
+    };
+    let mut g = Road::idle(&r);
+    assert_eq!(scene_held(&g.runs), None, "no start pressed");
+    course_run::arm_here(&mut g.runs, &mut g.sim);
+    held(&mut g, Phase::Armed);
+    g.run_to(&c, 3_000.0, 30.0);
+    held(&mut g, Phase::Running);
+    g.finish_by(&c, 0, c.station(3_000.0), 45.0);
+    assert!(g.shown().contains("FINISH"), "{}", g.shown());
+    held(&mut g, Phase::Done);
+    wait(&mut g, 15.0);
+    assert_eq!(scene_held(&g.runs), None, "{}", g.shown());
+    crate::input::choose_scene(&mut g.sim, &g.runs, SceneId::Lot).unwrap();
+    assert!(g.sim.in_lot());
+    // Under way, then back to the start: ended.
+    let mut g = Road::armed(&r);
+    g.run_to(&c, 3_000.0, 30.0);
+    held(&mut g, Phase::Running);
+    crate::input::back_to_start(&mut g.sim);
+    wait(&mut g, 0.05);
+    assert_eq!(scene_held(&g.runs), None, "{}", g.shown());
+    crate::input::choose_scene(&mut g.sim, &g.runs, SceneId::Lot).unwrap();
+    assert!(g.sim.in_lot());
+}
+
 /// The resets the coast run goes on across: only resets in place, no new car or scene,
 /// each press counted.
 #[test]

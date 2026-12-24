@@ -633,7 +633,8 @@ marks") have slow or file-writing checks of their own, all ignored by default. T
 
 ```sh
 M7_FEEL_WAV=DIR cargo test --release -p m7-app ground_wavs -- --ignored --test-threads=1 --nocapture
-    # a WAV per training strip (hatchback 4x4 on --autodrive) and its spectrum figures
+    # a WAV per material (hatchback 4x4, driven as --autodrive in the training area) and
+    # its spectrum figures
 cargo test --release -p m7-app lot_drive_raw -- --ignored --test-threads=1
     # the lot drive's tyre sound is the same, sample for sample, as before the ground
     # voices, and its ground voices (the asphalt's rolling noise) as when they came
@@ -643,8 +644,10 @@ cargo test --release -p m7-app -- --ignored voice_costs feel_costs --test-thread
 ```
 
 The sound lab (`crates/m7-app/src/sound_lab.rs`, tests only) drives a car by script on a
-flat plane of one ground (the training strips' and the Scrub Loop's physics grounds) and
-renders the game's three sources (engine, tyres, ground) as `feed` feeds them:
+flat plane of one material and renders the game's three sources (engine, tyres, ground) as
+`feed` feeds them. The materials are the scenes' own table (`m7_scene::Surface::ground`,
+`feel::of_surface`), by name in `crates/m7-app/src/test_ground.rs`, which also puts a car on
+one of them, level or on a grade, for the marks' and the feel's tests:
 
 ```sh
 M7_SOUND_DIR=DIR cargo test --release -p m7-app tagged_clips -- --ignored --nocapture
@@ -1125,8 +1128,8 @@ option. `--export-models DIR` writes such a
 folder to start from:
 
 ```sh
-7m --export-models models          # then edit models/parked/saloon.glb in Blender
-7m --models models --show-vehicle saloon,mustard --orbit 30,15,8
+7m --export-models my-models       # then edit my-models/parked/saloon.glb in Blender
+7m --models my-models --show-vehicle saloon,mustard --orbit 30,15,8
 ```
 
 The export options write the models built in code (`--models` with one of them is refused;
@@ -1143,7 +1146,7 @@ that no file is left out unnoticed. A file with something wrong stops the run (e
 1) with everything that is wrong with it, one line for each file, for example
 
 ```
-models/parked/saloon.glb: no node "wheel_rl"; unknown node "Cube.001"; material "Material" is not in the contract
+my-models/parked/saloon.glb: no node "wheel_rl"; unknown node "Cube.001"; material "Material" is not in the contract
 ```
 
 These are the checks of a parked kind's own file, one with the six parts and its attachments:
@@ -1286,8 +1289,8 @@ code. All six cars can come from a file. The code is `crates/m7-app/src/model_ca
 
 To try an edit made in Blender:
 
-1. `7m --export-models models` (or `--export-car saloon models/cars/saloon.glb`).
-2. Open `models/cars/saloon.glb` in Blender (File, Import, glTF 2.0) and edit it. Keep the
+1. `7m --export-models my-models` (or `--export-car saloon my-models/cars/saloon.glb`).
+2. Open `my-models/cars/saloon.glb` in Blender (File, Import, glTF 2.0) and edit it. Keep the
    names of the nodes and the materials, and a part's origin where it should turn.
 3. File, Export, glTF 2.0: format glTF Binary, **Include: Cameras** and **Custom
    Properties** on (the game keeps its own cameras; the properties carry a lever's gate,
@@ -1297,7 +1300,7 @@ To try an edit made in Blender:
    without its file in `parked/` comes from its car's file in `cars/`, and from code only when
    that is not there either. `--export-models` writes `parked/` too, and those files win: an
    edited `cars/saloon.glb` is seen parked only once `parked/saloon.glb` is removed.
-4. `7m --models models --car saloon`. The file is read at the start: start again to see the
+4. `7m --models my-models --car saloon`. The file is read at the start: start again to see the
    next edit.
 
 How the game knows what is what:
@@ -1367,6 +1370,16 @@ with its colour's number stays as written: the saloon's vinyl roof, the cup hatc
 livery. In anthracite a cabin built in code has its painted metal dull, as it sorts the
 black trim out by its colour; from a file it keeps the gloss it was written with.
 `--export-car` writes the colour of a tool run.
+
+### The cars made in Blender
+
+`models/` holds the sources of the cars modelled in Blender: the build scripts, the files they
+start from and the style rules. `models/README.md` says how to build one; the results go to
+`target/models/`. Of these the game reads four with `--models DIR`: the hatchback 4x4, the cup
+hatchback, the saloon and the bus. The game does not read `models/`, and the cars it draws by
+default are still the ones built in code. A test (`cargo test -p m7-app --test model_sources`)
+holds `models/` and `assets/models/` free of `.blend` files and of paths of the machine a file
+was made on.
 
 ### The model files in the game
 

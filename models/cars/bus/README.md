@@ -1,0 +1,10 @@
+# The bus
+
+`start.glb` gives the speedometer's dial and needle (176 of 2,399 triangles), where the wheels, the steering wheel and the driver's eye stand, and the materials.
+
+```sh
+mkdir -p target/models/bus
+blender -b --python-exit-code 1 --python models/cars/bus/build/001-build.py -- models/cars/bus/start.glb target/models/bus/bus.blend
+```
+
+The `.glb` is written beside the `.blend`. The faces it is known to leave open are listed as `KNOWN` in the script.

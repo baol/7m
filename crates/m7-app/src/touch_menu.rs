@@ -102,10 +102,12 @@ pub enum MenuOutcome {
 /// car keeps saved by `cars::options::save_on_change`)
 /// or to the engine sound (`audio`, absent without an audio device) and says what the menu
 /// does next. On an error the caller shows it and the menu stays: a scene that cannot be
-/// loaded changes nothing; a car whose choice cannot be saved is changed all the same.
+/// loaded, or one picked during a timed run (`course_run::scene_held`, by `runs`), changes
+/// nothing; a car whose choice cannot be saved is changed all the same.
 pub fn activate(
     item: MenuItem,
     sim: &mut Sim,
+    runs: &crate::course_run::Runs,
     persist: bool,
     audio: Option<&mut crate::audio::EngineAudio>,
 ) -> Result<MenuOutcome, String> {
@@ -117,7 +119,7 @@ pub fn activate(
             MenuOutcome::Resume
         }
         MenuItem::Scene(id) => {
-            crate::input::choose_scene(sim, id)?;
+            crate::input::choose_scene(sim, runs, id)?;
             MenuOutcome::Resume
         }
         // (The start itself is asked for by `pick`.)
@@ -160,11 +162,12 @@ pub fn activate(
 pub fn pick(
     item: MenuItem,
     sim: &mut Sim,
+    runs: &crate::course_run::Runs,
     persist: bool,
     audio: Option<&mut crate::audio::EngineAudio>,
     start: &mut crate::course_run::StartAsk,
 ) -> Result<MenuOutcome, String> {
-    let out = activate(item, sim, persist, audio)?;
+    let out = activate(item, sim, runs, persist, audio)?;
     if item == MenuItem::StartRun {
         start.0 = true;
     }
@@ -496,6 +499,7 @@ pub fn touch_menu_ui(
         match pick(
             items[i],
             &mut sim.0,
+            &runs,
             persist,
             audio.as_deref_mut(),
             &mut start,
@@ -506,7 +510,7 @@ pub fn touch_menu_ui(
                 }
                 menu.finish(out, &mut flags)
             }
-            Err(e) => cui.toasts.push((e, time.elapsed_secs_f64() + TOAST_S)),
+            Err(e) => cui.toast(e, time.elapsed_secs_f64() + TOAST_S),
         }
     }
     cap.pointer |= ctx.is_pointer_over_egui() || ctx.egui_is_using_pointer();
@@ -1210,6 +1214,17 @@ mod tests {
     use crate::scene::SceneId;
     use crate::sim::Sim;
 
+    /// `activate` with no timed run.
+    fn activate(
+        item: MenuItem,
+        sim: &mut Sim,
+        persist: bool,
+        audio: Option<&mut crate::audio::EngineAudio>,
+    ) -> Result<MenuOutcome, String> {
+        let runs = crate::course_run::Runs::for_tests();
+        super::activate(item, sim, &runs, persist, audio)
+    }
+
     fn flags(paused: bool) -> UiFlags {
         UiFlags {
             help: false,
@@ -1278,8 +1293,9 @@ mod tests {
             assert_eq!(rest, no, "{k:?}: the other rows as they were");
         }
         let mut sim = Sim::new();
+        let runs = crate::course_run::Runs::for_tests();
         let mut ask = StartAsk::default();
-        let out = pick(MenuItem::StartRun, &mut sim, false, None, &mut ask);
+        let out = pick(MenuItem::StartRun, &mut sim, &runs, false, None, &mut ask);
         assert_eq!(out, Ok(MenuOutcome::Resume));
         assert!(ask.0, "the start asked for");
         let mut m = TouchMenu::default();
@@ -1289,7 +1305,7 @@ mod tests {
         assert!(!m.open && !f.paused, "closed, the game running");
         let mut ask = StartAsk::default();
         for item in [MenuItem::Resume, MenuItem::BackToStart, MenuItem::Replay] {
-            pick(item, &mut sim, false, None, &mut ask).unwrap();
+            pick(item, &mut sim, &runs, false, None, &mut ask).unwrap();
         }
         assert!(!ask.0, "only its own row asks");
     }
@@ -1625,6 +1641,32 @@ mod tests {
         let out = activate(MenuItem::Scene(SceneId::Lot), &mut sim, false, None);
         assert_eq!(out, Ok(MenuOutcome::Resume));
         assert_eq!(sim.scene, SceneId::Lot);
+    }
+
+    /// A scene row during a timed run: an error with the way out in the menu's own words (no
+    /// key on the touch layer), so the menu stays; the scene is as it was. Back to the
+    /// start ends the run, and the row changes the scene again.
+    #[test]
+    fn scene_from_menu_waits_for_a_timed_run() {
+        use crate::course_run::{arm_here, held_text, step, Held};
+        let mut sim = Sim::new();
+        let (p, yaw) = crate::test_yard::TestYard::shared().start("yard").unwrap();
+        sim.teleport(0, p, yaw);
+        sim.tick(&Default::default());
+        let mut runs = crate::course_run::Runs::for_tests();
+        runs.back_key = None;
+        arm_here(&mut runs, &mut sim);
+        let gen = sim.scene_gen;
+        let item = MenuItem::Scene(SceneId::Lot);
+        let out = super::activate(item, &mut sim, &runs, false, None);
+        assert_eq!(out, Err(held_text(&runs, Held::Run)));
+        assert_eq!(sim.scene_gen, gen);
+        super::activate(MenuItem::BackToStart, &mut sim, &runs, false, None).unwrap();
+        sim.tick(&Default::default());
+        step(&mut runs, &mut sim, false);
+        let out = super::activate(item, &mut sim, &runs, false, None);
+        assert_eq!(out, Ok(MenuOutcome::Resume));
+        assert_ne!(sim.scene_gen, gen);
     }
 
     #[test]

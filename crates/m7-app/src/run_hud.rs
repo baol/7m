@@ -203,9 +203,27 @@ impl RunHud {
         }
     }
 
+    /// A frame, after `tick`: takes what the run queued, drops what has had its time (the car
+    /// at `speed` [m/s]; the finish card also makes room for the name prompt, `prompt`) and
+    /// notes whether a finish or lap card is up (`Runs::card_up`).
+    pub fn frame(&mut self, runs: &mut Runs, speed: f64, prompt: bool) {
+        let now = self.now();
+        self.take(std::mem::take(&mut runs.hud), now);
+        self.expire(now, speed);
+        if prompt {
+            self.close_finish();
+        }
+        runs.card_up = self.run_card();
+    }
+
     /// The name prompt opened (a start): the finish card makes room for it.
     pub fn close_finish(&mut self) {
         self.finish = None;
+    }
+
+    /// Whether a run's finish card or lap card is on screen (`Runs::card_up`).
+    pub fn run_card(&self) -> bool {
+        self.finish.is_some() || self.lap.is_some()
     }
 
     /// Whether anything of it is on screen.
@@ -790,17 +808,8 @@ pub(crate) fn run_hud_ui(
     let held = flags.paused || flags.frozen || rewind.active || prompt.is_open();
     hud.tick(time.delta_secs_f64(), held);
     let now = hud.now();
-    if !runs.hud.is_empty() {
-        let events = std::mem::take(&mut runs.hud);
-        hud.take(events, now);
-    }
-    if hud.showing() {
-        let v = sim.0.cars[0].car.velocity();
-        hud.expire(now, v.x.hypot(v.z));
-        if prompt.is_open() && hud.finish.is_some() {
-            hud.close_finish();
-        }
-    }
+    let v = sim.0.cars[0].car.velocity();
+    hud.frame(&mut runs, v.x.hypot(v.z), prompt.is_open());
     if over_replay(rewind.shown().is_some(), prompt.is_open()) {
         return Ok(());
     }

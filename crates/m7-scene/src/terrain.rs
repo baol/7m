@@ -487,6 +487,14 @@ impl Surface {
         }
     }
 
+    /// What a tyre meets on this surface, wet or dry: its friction and its soil.
+    pub fn ground(self, m: Moisture) -> Ground {
+        match self.soil_of(m) {
+            Some(k) => Ground::loose(self.mu(), k.soil()),
+            None => Ground::rigid(self.mu()),
+        }
+    }
+
     pub fn mu(self) -> f64 {
         match self {
             Surface::Asphalt => 1.0,
@@ -4214,11 +4222,7 @@ impl Terrain for SceneTerrain {
     }
 
     fn ground_near(&self, x: f64, z: f64, y: f64) -> Ground {
-        let s = self.surface_near(x, z, y).0;
-        match s.soil_of(self.moisture()) {
-            Some(k) => Ground::loose(s.mu(), k.soil()),
-            None => Ground::rigid(s.mu()),
-        }
+        self.surface_near(x, z, y).0.ground(self.moisture())
     }
 
     // `flat_region` stays `None`: nothing on a real road is exactly flat (gradient,

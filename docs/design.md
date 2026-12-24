@@ -2323,9 +2323,11 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   across the Trial, puts the next one up); with a run going only spots not past the
   run's step qualify, so R never carries the car past a line it has not crossed, and
   pressing it again never moves it forward. Spots on the car's own way count (the
-  surface's way under the car: the lap or the Trial; from the land beyond a windrow the
-  way it was last on, `Runs::was_on`, `Course::line_at`, forgotten after any other move).
-  In the Test Yard the nearest such spot wins, any spot if there is none. On the Scrub
+  way whose edges hold the car, by its own width there and a berm's face with it: the lap
+  or the Trial; from the land beyond a windrow the way it was last on, `Runs::was_on`,
+  `Course::line_at`, forgotten after any other move). Heights and soils are the
+  simulation's own ground's, asked at a point (`Terrain`), and a hollow is worked out when
+  the key is pressed. In the Test Yard the nearest such spot wins. On the Scrub
   Loop (rolling ground) it is the first such spot back along the car's way, counted
   along the way from the way's spot nearest the car (round the lap the shorter way
   round), and never more than 0.5 m ahead of that one (`R_AHEAD`, half the spots' 1 m
@@ -2340,8 +2342,8 @@ the Scrub Loop on a height field of its own (the player's side is in the guide:
   on the lap (at 160 m, the ford), both held within 2 m by the test; the furthest ahead
   0.5 m, and more than 1 m fails the test. From the land 2 m past a
   windrow's outer foot, every 10 m along both ways and either side
-  (`r_from_beyond_a_windrow_is_back_on_the_way`, 293 points): every spot on the way
-  left, at most 35.2 m away (more than 37.2 m fails the test) and 3.8 m off the way's line. A car stuck in the bog (the
+  (`r_from_beyond_a_windrow_is_back_on_the_way`, 292 points): every spot on the way
+  left, at most 35.2 m away (more than 37.2 m fails the test) and 1.6 m off the way's line. A car stuck in the bog (the
   roadster, the cup hatchback on slicks) is put back 21 and 23 m, before the bog, on
   firm ground, and makes way again (`a_car_stuck_in_the_bog_gets_out_with_r`). The reset adds 5 s to the penalties (the
   owner's figure) and is not a jump: the run goes on; a teleport is never a line
