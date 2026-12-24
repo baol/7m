@@ -8,7 +8,7 @@ from that design and why, what it was checked with, and what the owner still has
 Status: the game side and the publishing script are built and tested locally. The bucket
 is `rattonero-gt` on Cloudflare R2, read by players at `https://bricks.gt.rattonero.com`
 (`packaging/world.txt`); objects go under `v10/` (1.0). The world store (`world_store::read_object`) calls
-`world_fetch::get`.
+`Fetcher::get`.
 
 Figures marked *(measured)* were taken on 19-20 December 2026 on an Apple M5 Max, with the
 Busa baked from commit `7a94968` (3,121 objects, 1,592 MB). Since `15a1d52` on
@@ -19,7 +19,7 @@ a new bake.
 
 ## 1. In the game: `world_fetch`
 
-One entry point, `world_fetch::get(rel) -> Result<Vec<u8>, String>`: an object's bytes by
+One entry point, `world_fetch::Fetcher::get(rel) -> Result<Vec<u8>, String>`: an object's bytes by
 its name under the folder of the map format (`v10/`, 1.0) (`5/<token>.m7t`, `9/<token>.<sum>.far.m7m`, `11/...mid.m7m`,
 `13/<token>.<sum>.m7t`, `15/...low.m7m` and `.full.m7m`; the pictures from above,
 `9|11|13/<token>.<sum>.top.m7p`, and a directory's list of them, `5/<token>.top.m7l`; the
@@ -102,7 +102,7 @@ object 0.3 ms, a mid 0.7 ms, a chunk 3.7 ms, a felt tile 27.8 ms.
 ### 1.1a Finding the directories, and an object's end
 
 A bucket does not list (2.4); the folder's index (`index.m7i`, 1.0) names its directories.
-`world_fetch::directories` reads the index first and then every directory it names (one
+`Fetcher::directories` reads the index first and then every directory it names (one
 it cannot read is left out, logged). Without an index (a folder published before it, a
 404), it finds the directories by name: from the places the game knows to be in the world
 (`seeds`: the world areas' own points, `m7_scene::bake::spec::WORLD`), each one's level-5
@@ -116,7 +116,7 @@ face's edge is not a neighbour (`Cell::neighbours` gives none there; the Busa's 
 an edge, 156 km from the nearest ground it has); an area that nothing the game knows leads
 to is not found.*
 
-`world_fetch::tail(rel, n)` gives an object's last bytes: of its file when it is at hand,
+`Fetcher::tail(rel, n)` gives an object's last bytes: of its file when it is at hand,
 else by a range request (`Range: bytes=-n`, 206; checked on the bucket), unchecked and not
 cached. The globe reads a far or mid object's list of children so (140 bytes of each).
 
@@ -154,7 +154,7 @@ another format keeps its own; the user data folder of `paths.rs` (on macOS
 - A directory (fixed name) is asked for once a run, with the ETag it was last given
   (`If-None-Match`, kept beside it as `<name>.etag`). A 304 keeps the cached copy; a new
   one replaces it. Without an answer, or with an answer that fails its check, the cached
-  copy is used, a warning is logged and `world_fetch::out_of_date()` says so (for a line on
+  copy is used, a warning is logged and `world_fetch::download_at` says so (for a line on
   screen; nothing shows it yet). With no answer and no cached copy, `get` fails.
 - The cache is kept under `CACHE_LIMIT` (4 GB, the owner's choice): after each
   object is stored, if the cache is over the limit, the files used longest ago are deleted
@@ -342,7 +342,7 @@ published again with Arco's centre (from `feat/arco-roads` before its
 merge, at the owner's word): 1,864 objects (634.4 MB) up and read back in 4 min 33 s, then
 the licence, the two merged directories, the list and the index; the objects of the
 earlier bake stay (nothing is deleted). The public address answers 404
-for keys not there, which `world_fetch::directories` takes as no directory.
+for keys not there, which `Fetcher::directories` takes as no directory.
 
 Read through the public address on 20 December 2026 (`curl -sI`, twice each: the index, a
 directory, a list, the licence, a felt brick): every answer said `cf-cache-status:
@@ -427,8 +427,8 @@ Published: the coast road, the Busa and Etna in `v10/` (2.4).
 
 Built (20 December 2026, on `feat/world-scene-viewer`, which holds this branch).
 
-- `world_store::read_object(root, rel)` fetches (`world_fetch::get`) when `root` is this
-  run's cache, and reads a baked folder as it is otherwise. `World::open` finds the
+- `world_store::read_object(root, rel)` fetches (`Fetcher::get`) when `root` is a
+  download's cache, and reads a baked folder as it is otherwise. `World::open` finds the
   directories by name (1.1a) and reads the far objects side by side.
 - `--baked-url` and `M7_WORLD` mean the same everywhere (1.1): a folder or an http(s)
   address, read in its version folder, or a zip of scene bricks. The user data folder's world is the cache,

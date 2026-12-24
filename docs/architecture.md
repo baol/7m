@@ -444,7 +444,12 @@ Points that hold the design together:
   challenges' start boxes from their own list, and G (`globe_jump::next_stop`, `go_to`; to another area `Going`, which names it on the screen first) and
   `--at NAME` (`Sim::goal`) take it from there. A list says which bricks it answers for;
   for the others, and with no list, the headers' places are used.
-  The globe lists such a folder through the same door
+  The globe shows one of two sources, this machine's bricks or the online ones
+  (`world_fetch::Side`), each read by a `Fetcher` of its own; a jump opens its world at that
+  source's folder (`globe_jump::start` → `Sim::set_world_at` → `world_store::open_at`, kept by
+  folder and area), and every read of an open world goes by its own folder
+  (`world_store::read_object` → `world_fetch::fetched_at`).
+  The globe lists a folder of scene bricks through the same door
   (`globe_world::list_area` → `world_bricks::of` → `list_bricks`): every brick's tiles,
   on this disk, with no per-second disk check. `World` and `world_view` read such a folder
   through `world_bricks::of`, which builds the felt tiles, the pictures (the split chunk

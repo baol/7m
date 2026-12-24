@@ -1,6 +1,6 @@
 //! The world scene's objects, fetched and kept in a cache on disk (design:
 //! `docs/world-publishing.md`; the objects: docs/superpowers/specs/2026-12-19-world-scene-design.md,
-//! 9 and 10.4). One entry point, `get`: an object's bytes by its name under the folder of
+//! 9 and 10.4). One entry point, `Fetcher::get`: an object's bytes by its name under the folder of
 //! this build's map format (`v10/`, `m7_scene::world::version_folder`), checked.
 //!
 //! - The source is `--baked-url`, else `M7_WORLD` (a folder, or an `http(s)://` address),
@@ -24,6 +24,9 @@
 //! - A directory (level 5, a fixed name) is asked for once a run, with the ETag it was last
 //!   given (`If-None-Match`). Without an answer the cached copy is used and `out_of_date`
 //!   says so.
+//! - One run may read two sources (`Side`, the globe's switch): the one above, and beside it
+//!   this machine's folder or the online bricks. A folder read is told by its root, so each
+//!   open world goes on reading from its own (`fetched_at`).
 //! - The cache is kept under `CACHE_LIMIT` by deleting the files used longest ago (their
 //!   modification time is set when they are used), never one used in this run.
 //! - The web build: the browser's `fetch` and its HTTP cache; `get` never blocks there (see
@@ -51,13 +54,6 @@ pub const DOWNLOADS: usize = 4;
 /// geometry); this only stops a wrong answer from filling memory.
 const MAX_OBJECT: u64 = 64 << 20;
 
-/// An object's bytes by its name under the version folder (`13/<token>.<sum>.m7t`, ...),
-/// checked; from the source of this run.
-#[cfg(not(target_arch = "wasm32"))]
-pub fn get(rel: &str) -> Result<Vec<u8>, String> {
-    fetcher()?.get(rel)
-}
-
 type Zip = m7_scene::brick_zip::BrickZip<std::fs::File>;
 
 /// The zip of scene bricks at `root`, opened once per run; None when `root` is no file (a
@@ -80,13 +76,6 @@ pub fn zip(root: &std::path::Path) -> Option<Result<std::sync::Arc<Zip>, String>
         }
         Err(e) => Err(format!("{}: {e}", root.display())),
     })
-}
-
-/// Whether a directory was taken from the cache because the network did not answer (the
-/// world may be out of date).
-#[cfg(not(target_arch = "wasm32"))]
-pub fn out_of_date() -> bool {
-    fetcher().is_ok_and(|f| f.out_of_date())
 }
 
 /// The source of this run: `--baked-url`, else `M7_WORLD`, else a baked world in
@@ -191,6 +180,93 @@ pub fn version_url(base: &str) -> String {
     }
 }
 
+/// The two sources the globe switches between.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Side {
+    /// The folder or zip given to the run, else a baked world in `assets/world`.
+    Local,
+    /// The address given to the run, else the bucket `packaging/world.txt` names.
+    Online,
+}
+
+impl Side {
+    pub fn other(self) -> Side {
+        match self {
+            Side::Local => Side::Online,
+            Side::Online => Side::Local,
+        }
+    }
+}
+
+/// Which side this run's own source is (`source`).
+#[cfg(not(target_arch = "wasm32"))]
+pub fn own_side() -> Side {
+    side_of(source().as_ref())
+}
+
+fn side_of(source: Option<&Source>) -> Side {
+    match source {
+        Some(Source::Folder(_) | Source::Zip(_)) => Side::Local,
+        _ => Side::Online,
+    }
+}
+
+/// The source of `side`, given this run's own: that one when it is of the side, else the
+/// baked world beside the game (`local`) or the bucket of `list`.
+fn source_of_side(side: Side, own: Option<Source>, local: Option<PathBuf>, list: &str) -> Option<Source> {
+    match side {
+        _ if own.is_some() && side_of(own.as_ref()) == side => own,
+        Side::Local => local.map(Source::Folder),
+        Side::Online => choose_source(None, None, list),
+    }
+}
+
+/// The sources read beside this run's own: made when first asked for, kept for the run.
+#[cfg(not(target_arch = "wasm32"))]
+static BESIDE: std::sync::Mutex<Vec<std::sync::Arc<Fetcher>>> = std::sync::Mutex::new(Vec::new());
+
+/// What reads `side`; making it asks nothing of the network.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn side(side: Side) -> Result<std::sync::Arc<Fetcher>, String> {
+    if own_side() == side {
+        return fetcher();
+    }
+    let source = source_of_side(side, source(), local_world(), LIST).ok_or(match side {
+        Side::Local => "no bricks on this machine",
+        Side::Online => "no address of online bricks",
+    })?;
+    let mut beside = BESIDE.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(f) = beside.iter().find(|f| *f.source() == source) {
+        return Ok(f.clone());
+    }
+    let f = std::sync::Arc::new(Fetcher::new(source, cache_folder(), CACHE_LIMIT));
+    beside.push(f.clone());
+    Ok(f)
+}
+
+/// The folder of the caches' version folders.
+#[cfg(not(target_arch = "wasm32"))]
+fn cache_folder() -> PathBuf {
+    crate::paths::dirs().data.join("scenes").join("world")
+}
+
+/// The download whose cache `folder` is, if it is one's: what is read from it is to be
+/// fetched (`Fetcher::get`), not only read.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn fetched_at(folder: &std::path::Path) -> Option<std::sync::Arc<Fetcher>> {
+    let is = |f: &std::sync::Arc<Fetcher>| matches!(f.source(), Source::Http(_)) && f.home() == folder;
+    if let Some(f) = fetcher().ok().filter(is) {
+        return Some(f);
+    }
+    BESIDE.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|f| is(f)).cloned()
+}
+
+/// A source read beside the run's own (the tests' own).
+#[cfg(test)]
+pub fn beside(f: Fetcher) {
+    BESIDE.lock().unwrap().push(std::sync::Arc::new(f));
+}
+
 /// The version folder this run reads: the source's when it is a folder, the cache's when
 /// it is a download.
 #[cfg(not(target_arch = "wasm32"))]
@@ -198,30 +274,16 @@ pub fn home() -> Option<PathBuf> {
     fetcher().ok().map(|f| f.home())
 }
 
-/// Whether `folder` is this run's cache of a download: what is read from it is to be
-/// fetched (`get`), not only read.
-#[cfg(not(target_arch = "wasm32"))]
+/// Whether `folder` is the cache of a download (`fetched_at`).
 pub fn is_fetched(folder: &std::path::Path) -> bool {
-    fetcher().is_ok_and(|f| matches!(f.source(), Source::Http(_)) && f.home() == folder)
+    download_at(folder).is_some()
 }
 
-/// Whether an object is at hand without the network (in the folder, or in the cache).
+/// Of a download's cache, whether a directory was taken from it because the network did not
+/// answer (the world may be out of date); None: `folder` is no download's.
 #[cfg(not(target_arch = "wasm32"))]
-pub fn has(rel: &str) -> bool {
-    fetcher().is_ok_and(|f| f.has(rel))
-}
-
-/// The last `n` bytes of an object (`Fetcher::tail`).
-#[cfg(not(target_arch = "wasm32"))]
-pub fn tail(rel: &str, n: usize) -> Result<Vec<u8>, String> {
-    fetcher()?.tail(rel, n)
-}
-
-/// The directories that exist, with their objects' bytes (`Fetcher::directories`), from the
-/// places the game knows to be in the world.
-#[cfg(not(target_arch = "wasm32"))]
-pub fn directories() -> Result<Vec<(Cell, Vec<u8>)>, String> {
-    fetcher()?.directories(&seeds())
+pub fn download_at(folder: &std::path::Path) -> Option<bool> {
+    fetched_at(folder).map(|f| f.out_of_date())
 }
 
 /// Whether the world can be opened without waiting for the network: a folder, or a
@@ -253,38 +315,27 @@ pub fn directory_name(c: Cell) -> String {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn fetcher() -> Result<&'static Fetcher, String> {
-    static F: std::sync::OnceLock<Result<Fetcher, String>> = std::sync::OnceLock::new();
+fn fetcher() -> Result<std::sync::Arc<Fetcher>, String> {
+    static F: std::sync::OnceLock<Result<std::sync::Arc<Fetcher>, String>> = std::sync::OnceLock::new();
     F.get_or_init(|| {
         if let Some(e) = given().as_deref().and_then(wrong_version) {
             return Err(e);
         }
         let source = source().ok_or("no world: set M7_WORLD to a baked folder, a zip of scene bricks or an http(s) address, or put a baked world in assets/world (packaging/world.txt names no bucket)")?;
-        Ok(Fetcher::new(source, crate::paths::dirs().data.join("scenes").join("world"), CACHE_LIMIT))
+        Ok(std::sync::Arc::new(Fetcher::new(source, cache_folder(), CACHE_LIMIT)))
     })
-    .as_ref()
-    .map_err(Clone::clone)
+    .clone()
 }
 
 /// The web build has no world store yet: what the store asks beyond `get` is not there.
 #[cfg(target_arch = "wasm32")]
 mod no_store {
     use super::*;
-    const NOT: &str = "the world scene is not in the web build yet";
     pub fn home() -> Option<PathBuf> {
         None
     }
-    pub fn is_fetched(_: &std::path::Path) -> bool {
-        false
-    }
-    pub fn has(_: &str) -> bool {
-        false
-    }
-    pub fn tail(_: &str, _: usize) -> Result<Vec<u8>, String> {
-        Err(NOT.into())
-    }
-    pub fn directories() -> Result<Vec<(Cell, Vec<u8>)>, String> {
-        Err(NOT.into())
+    pub fn download_at(_: &std::path::Path) -> Option<bool> {
+        None
     }
     pub fn ready() -> bool {
         false
@@ -292,8 +343,8 @@ mod no_store {
     pub fn source() -> Option<Source> {
         None
     }
-    pub fn out_of_date() -> bool {
-        false
+    pub fn own_side() -> Side {
+        side_of(None)
     }
 }
 #[cfg(target_arch = "wasm32")]
@@ -301,7 +352,7 @@ mod no_store {
 pub use no_store::*;
 
 #[cfg(target_arch = "wasm32")]
-#[allow(unused_imports)] // (as `get` above: called by the world store once the branches meet)
+#[allow(unused_imports)] // (called by the world store once it runs in the browser)
 pub use web::{get, is_pending};
 
 /// An object's name under the version folder, checked.
@@ -2075,6 +2126,45 @@ mod tests {
             None
         );
         let _ = std::fs::remove_dir_all(holds);
+    }
+
+    /// The globe's two sides: the run's own source is the one of its side; the other is the
+    /// baked world beside the game, if there is one, or the bucket.
+    #[test]
+    fn the_two_sides() {
+        let list = "base = https://bucket.example/world/\n";
+        let bucket = Source::Http(format!("https://bucket.example/world/{}", vf()));
+        let (mine, zip) = (Source::Folder("/mine/v11".into()), Source::Zip("/mine/bricks.zip".into()));
+        let address = Source::Http("https://b.example/v11".into());
+        let beside = Some(PathBuf::from("assets/world/v10"));
+        for own in [mine, zip] {
+            assert_eq!(side_of(Some(&own)), Side::Local);
+            assert_eq!(source_of_side(Side::Local, Some(own.clone()), beside.clone(), list), Some(own.clone()));
+            assert_eq!(source_of_side(Side::Online, Some(own), beside.clone(), list), Some(bucket.clone()));
+        }
+        assert_eq!(side_of(Some(&address)), Side::Online);
+        assert_eq!(source_of_side(Side::Online, Some(address.clone()), beside.clone(), list), Some(address.clone()));
+        assert_eq!(source_of_side(Side::Local, Some(address.clone()), beside.clone(), list), beside.map(Source::Folder));
+        assert_eq!(source_of_side(Side::Local, Some(address), None, list), None, "no bricks on this machine");
+    }
+
+    /// A download read beside the run's own source is known by its cache's folder: a world
+    /// open there is fetched from its own address, and no other folder is.
+    #[test]
+    fn a_download_beside_the_run_s_own_is_known_by_its_folder() {
+        let server = Server::start();
+        let cache = scratch("beside");
+        let f = fetcher(&server, &cache, u64::MAX);
+        let home = f.home();
+        assert!(fetched_at(&home).is_none() && !is_fetched(&home));
+        let (name, bytes) = tile("beside");
+        server.put(&name, &[Reply::Body(bytes.clone(), None)]);
+        super::beside(f);
+        assert_eq!(download_at(&home), Some(false));
+        assert_eq!(crate::world_store::read_object(&home, &name).unwrap(), bytes);
+        assert_eq!(server.hits(&name), 1);
+        assert!(!is_fetched(&cache.join("another")));
+        let _ = std::fs::remove_dir_all(cache);
     }
 
     #[test]

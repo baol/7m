@@ -220,9 +220,15 @@ impl Sim {
     /// open: `globe_jump`): that area's frame, ground and obstacles, as on a scene switch.
     /// The cars' starts in the area before are dropped: they are in its metres.
     pub fn set_world_area(&mut self, area: &str) -> Result<(), String> {
+        let root = self.world.as_ref().ok_or("the world scene is not open")?.root.clone();
+        self.set_world_at(&root, area)
+    }
+
+    /// The same, of the bricks at `root`: the globe's other source has areas of the same names.
+    pub fn set_world_at(&mut self, root: &std::path::Path, area: &str) -> Result<(), String> {
         let world = |s: &(SceneId, String)| s.0 == SceneId::World;
         let before: Vec<_> = self.cars.iter_mut().map(|c| c.start_at.take_if(|s| world(s))).collect();
-        self.enter_scene(SceneId::World, Some(area)).inspect_err(|_| {
+        self.enter_scene(SceneId::World, Some((root, area))).inspect_err(|_| {
             for (c, s) in self.cars.iter_mut().zip(before) {
                 c.start_at = s.or(c.start_at.take());
             }
@@ -238,7 +244,7 @@ impl Sim {
         (a.name != w.area).then(|| a.name.clone())
     }
 
-    fn enter_scene(&mut self, id: SceneId, area: Option<&str>) -> Result<(), String> {
+    fn enter_scene(&mut self, id: SceneId, area: Option<(&std::path::Path, &str)>) -> Result<(), String> {
         match id {
             SceneId::Lot => {
                 self.layout = Layout::parking_lot();
@@ -254,9 +260,9 @@ impl Sim {
                 self.world = None;
             }
             SceneId::World => {
-                let w = match (&self.world, area) {
-                    (Some(w), Some(a)) => crate::world_store::beside(w, a)?,
-                    _ => crate::world_store::world(area)?,
+                let w = match area {
+                    Some((root, a)) => crate::world_store::open_at(root, Some(a))?,
+                    None => crate::world_store::world()?,
                 };
                 self.layout = w.layout();
                 self.terrain = w.terrain.clone();

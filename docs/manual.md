@@ -1183,8 +1183,9 @@ scene's own start, and coming back brings the chosen start back. A name, a value
 at once with a message saying what it takes, rather than starting somewhere else.
 
 **The world scene (beta).** The game starts with the scenes above, as always; the world
-scene is there only when you ask for it: `--scene world`, or `--globe` or `--baked-url`,
-which also add it to the scenes G goes through and to the touch menu for that run. It is
+scene is there only when you ask for it: from the globe (Cmd-G, or Ctrl-G on Windows and
+Linux: below), with `--scene world`, `--globe` or `--baked-url`. From then on it is also one
+of the scenes of G and of the touch menu for that run. It is
 the real roads again, from baked bricks instead of one scene file: the game reads what is
 round the car as it drives and builds nothing itself, so it should run on older computers.
 Every area baked so far is in it (the Busa, the coast road with Cefalù, Etna); `--scene
@@ -1221,7 +1222,10 @@ later the car stays where it is and the screen says why. A folder or an address
 of another version of the bricks (`.../v9`) is refused at the start with the version this
 build reads (`v10`).
 
-The globe for choosing where to drive: `7m --globe` opens it over the game. Drag (or the
+The globe for choosing where to drive: Cmd-G (Ctrl-G on Windows and Linux) or **Globe** in
+the touch menu opens it over the game, which waits under it, and the same key closes it;
+`7m --globe` starts with it open. During a timed run it stays shut, as the scene stays, and
+the screen says why. Drag (or the
 arrow keys) turns the earth, the mouse wheel (or PgUp and PgDn) goes closer or farther,
 Home goes over an area's start (the next area at each press), and Esc closes it. Close in
 it shows a map of the bricks; click a place on it and press Enter, and the view dives onto
@@ -1230,6 +1234,19 @@ has a gold ring at its start box, named beside it close in; click inside the rin
 press Enter, and the car lands in the box itself, facing the way the run goes. (The world
 scene has no runs yet: the coast road's run is on its own scene, `tusa-cefalu`.) The help
 card (H) lists these keys under GLOBE (BETA).
+
+The plate at the top left, **this machine | online**, says which bricks the globe shows; a
+click on it or Space shows the other ones. **This machine** is the folder or zip the game
+was given, or a baked world put in `assets/world`; with neither it says "no bricks on this
+machine". **Online** is the address the game was given, or the bricks this version of the game
+reads from the network. The globe starts on the side the game reads already. The switch
+changes the globe alone: the car stays on the ground it is on until you drive to a place,
+and then stands on the ground of the side shown. If the online bricks do not answer, the
+globe says so, and Space goes back.
+
+On a touch screen one finger drags the earth, two zoom, a tap chooses a place, and the
+buttons at the bottom right are **Drive there** and **Close**. (No finger has tried this yet: it was
+checked by its tests only.) The browser version has no globe and leaves Cmd-G to the browser.
 
 ## Guard rails
 
@@ -1421,6 +1438,7 @@ The default keys (by their place on the keyboard; the letters are those of a US 
 | start a timed run (stopped in the start box) | Y |
 | restart the timed run (Scrub Loop, Test Yard, coast road) | Cmd-Y (Ctrl-Y on Windows and Linux; Enter too in the browser) |
 | next scene (in the world scene: next place; not during a timed run) | G |
+| open / close the globe (world scene, beta; not in the browser) | Cmd-G (Ctrl-G on Windows and Linux) |
 | camera / body view | C / B |
 | pause and replay | P |
 | input aids on / off | T |
@@ -1468,7 +1486,7 @@ key. A key that another action has is named and moves only after a click on **ta
 Throttle, brake and steering always keep at least one key, in one column or the other; the
 other actions may have none. H, F1, Tab, Esc and the F keys cannot be given to an action; the
 screenshot, which works on the globe too, cannot have the globe's keys either (Home, Page Up,
-Page Down, Enter and the arrows). An action other than Pause whose key is also a replay key
+Page Down, Enter, Space and the arrows). An action other than Pause whose key is also a replay key
 does nothing while replaying; Pause always works, and its key then does not work the replay.
 **Reset to defaults** brings the layout above back. The help screen, the engine hint on the
 HUD and the telemetry panel's buttons show the keys as bound.
@@ -1910,6 +1928,8 @@ It opens on the current car. Its rows:
 - **Car**: the six cars; **Scene**: the parking lot and the real road (when its scene is
   installed). Picking one changes to it and drives on, as O and G; the scene not during a
   timed run (see [Timed runs](#timed-runs)).
+- **Globe** (not in the browser): opens the globe of the world scene (see
+  [Where you start](#where-you-start)), not during a timed run.
 - **Start the run**: listed only while a start is possible (stopped in a start box on the
   Scrub Loop or in the Test Yard); closes the menu and opens "Who's driving?", with its
   touch keyboard.

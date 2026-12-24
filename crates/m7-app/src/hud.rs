@@ -1101,7 +1101,7 @@ impl SetupChanged {
     }
 }
 
-/// Where the world scene's bricks come from (`world_fetch::source`).
+/// Where the open world's bricks come from (`world_source`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WorldSource {
     /// Over the network.
@@ -1110,8 +1110,6 @@ pub enum WorldSource {
     Folder,
     /// A zip of scene bricks on this computer.
     Zip,
-    /// None set.
-    None,
 }
 
 /// Where the scene being driven comes from, for the readout under the frame rate.
@@ -1157,36 +1155,38 @@ pub fn scene_label(key: &str, from: &SceneFrom) -> String {
                 (WorldSource::Online, true) => "offline: cached copy",
                 (WorldSource::Folder, _) => "from a folder",
                 (WorldSource::Zip, _) => "from a zip",
-                (WorldSource::None, _) => "no source",
             }
         ),
     }
 }
 
 /// The scene readout's line, worked out again only when the scene or its file changes or,
-/// on the world scene, once a second (whether the network answered: `out_of_date` takes the
+/// on the world scene, once a second (whether the network answered: `download_at` takes the
 /// fetcher's lock, which a download holds while it trims the cache).
 #[derive(Default)]
 pub struct SceneLine {
-    /// (the scene, its file's id, when it was asked)
-    key: Option<(crate::scene::SceneId, crate::scene::FileId)>,
+    /// (the scene, its count, as the globe opens another source's world in the same scene, and
+    /// its file's id; when it was asked)
+    key: Option<(crate::scene::SceneId, u32, crate::scene::FileId)>,
     asked: Option<bevy::platform::time::Instant>,
-    source: Option<WorldSource>,
     line: Option<String>,
 }
 
 impl SceneLine {
     fn get(&mut self, s: &crate::sim::Sim) -> Option<&str> {
         use crate::scene::SceneId;
-        let key = (s.scene, s.road.as_ref().map(|r| r.file).unwrap_or_default());
+        let key = (s.scene, s.scene_gen, s.road.as_ref().map(|r| r.file).unwrap_or_default());
         let world = s.scene == SceneId::World;
         let stale = self.asked.is_none_or(|t| world && t.elapsed().as_secs_f32() >= 1.0);
         if self.key != Some(key) || stale {
             let from = match (s.scene, &s.road) {
-                (SceneId::World, _) => Some(SceneFrom::World {
-                    format: world_format(s.world.as_ref().and_then(|w| w.areas.iter().find(|a| a.name == w.area)).is_some_and(|a| a.bricks.is_some())),
-                    source: *self.source.get_or_insert_with(world_source_now),
-                    stale: crate::world_fetch::out_of_date(),
+                (SceneId::World, _) => s.world.as_ref().map(|w| {
+                    let (source, stale) = world_source(&w.root);
+                    SceneFrom::World {
+                        format: world_format(w.areas.iter().find(|a| a.name == w.area).is_some_and(|a| a.bricks.is_some())),
+                        source,
+                        stale,
+                    }
                 }),
                 (_, Some(r)) => {
                     let name = r.path.file_name().and_then(|n| n.to_str()).unwrap_or("");
@@ -1205,14 +1205,13 @@ impl SceneLine {
     }
 }
 
-/// Where the world's bricks come from this run (asked once: it reads the command line, the
-/// environment and the disk).
-fn world_source_now() -> WorldSource {
-    match crate::world_fetch::source() {
-        Some(crate::world_fetch::Source::Http(_)) => WorldSource::Online,
-        Some(crate::world_fetch::Source::Folder(_)) => WorldSource::Folder,
-        Some(crate::world_fetch::Source::Zip(_)) => WorldSource::Zip,
-        None => WorldSource::None,
+/// Where the bricks of the world read from `root` come from, and whether they may be out of
+/// date.
+fn world_source(root: &std::path::Path) -> (WorldSource, bool) {
+    match crate::world_fetch::download_at(root) {
+        Some(stale) => (WorldSource::Online, stale),
+        None if root.is_file() => (WorldSource::Zip, false),
+        None => (WorldSource::Folder, false),
     }
 }
 

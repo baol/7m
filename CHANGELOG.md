@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- The globe opens while you drive: Cmd-G (Ctrl-G on Windows and Linux; you can change the
+  key), or **Globe** in the touch menu. During a timed run it stays shut, as the scene does.
+  A plate on it, this machine | online, or Space, switches between the bricks on this
+  computer and the online ones; the car moves to the other ground when you drive to a
+  place there. On a touch screen it is dragged, zoomed and tapped, with buttons for Drive there
+  and Close.
+- Esc closes the globe again (it did nothing), and notes taken over the globe leave the game
+  held still under it.
 - In the world scene (bricks from a folder, a zip or a download) the challenges' start
   boxes and flags stand where they stand on the scene files, and the records pane opens on
   the challenge whose box is nearest the car. Bricks baked from now on carry no painted

@@ -986,6 +986,7 @@ mod tests {
             (F::GlobeOut, &[K::PageDown]),
             (F::GlobeNextArea, &[K::Home]),
             (F::GlobeDrive, &[K::Enter, K::NumpadEnter]),
+            (F::GlobeSource, &[K::Space]),
         ];
         const RAISE: &str = "a key became the game's: count the revision up";
         for text in [KEYBOARD.text, KEYBOARD_FIXTURE] {
@@ -995,7 +996,7 @@ mod tests {
             let of_the_day = (&v["revision"], reserved.as_slice());
             assert_eq!(
                 of_the_day,
-                (&json!(2), &["F4-F11", "F13-F35"][..]),
+                (&json!(3), &["F4-F11", "F13-F35"][..]),
                 "{RAISE}"
             );
             for f in F::ALL {
@@ -1031,6 +1032,7 @@ mod tests {
             (F::BackToStart, Some(Bind::cmd(K::KeyR)), None),
             (F::RestartRun, Some(Bind::cmd(K::KeyY)), None),
             (F::NextScene, one(K::KeyG), None),
+            (F::Globe, Some(Bind::cmd(K::KeyG)), None),
             (F::Camera, one(K::KeyC), None),
             (F::Body, one(K::KeyB), None),
             (F::EngineSound, one(K::KeyV), None),
@@ -1051,6 +1053,8 @@ mod tests {
                         (Some(_), F::RestartRun) => one(K::Enter),
                         _ => second,
                     };
+                    // (The browser keeps Cmd-G: there is no globe there.)
+                    let first = first.filter(|_| variant.is_none() || f != F::Globe);
                     assert_eq!((arrows.key(f), letters.key(f)), (first, second), "{f:?}");
                 }
             }
