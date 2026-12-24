@@ -5,12 +5,15 @@
 //! figure goes by it, through the list of them all (`GROUPS`). No value is written here: the
 //! game's are in the game's file, the frozen ones in the fixture.
 
+use super::bindings::{self, Bindings};
 use super::device_file::DeviceFile;
+use super::own_keys::{self, GameFile};
 use super::settings::Settings;
 use super::shaping::traction::AidSettings;
 use super::shaping::wheel::WheelFeel;
 use super::shaping::{ControllerSettings, KeySettings};
 use crate::data_file::{digits, sig, FileError};
+use crate::keymap::KeyMap;
 use crate::paths;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -86,6 +89,8 @@ pub struct Kind<S: 'static> {
     pub text: &'static str,
     /// The game's own settings, read once.
     game: fn() -> &'static S,
+    /// The game's own bindings, read once, for a kind whose files have them.
+    bindings: Option<fn() -> &'static Bindings>,
     of: fn(&Settings) -> &S,
     of_mut: fn(&mut Settings) -> &mut S,
     /// The player's own file, under the folder of their files.
@@ -111,6 +116,7 @@ pub static KEYBOARD: Kind<KeySettings> = Kind {
     game_file: "assets/controls/keyboard.json",
     text: include_str!("../../../../assets/controls/keyboard.json"),
     game: KeySettings::built_in,
+    bindings: Some(bindings::keyboard),
     of: |s| &s.keys,
     of_mut: |s| &mut s.keys,
     file: paths::keyboard_file,
@@ -139,6 +145,7 @@ pub static CONTROLLER: Kind<ControllerSettings> = Kind {
     game_file: "assets/controls/controller.json",
     text: include_str!("../../../../assets/controls/controller.json"),
     game: ControllerSettings::built_in,
+    bindings: None,
     of: |s| &s.controller,
     of_mut: |s| &mut s.controller,
     file: paths::controller_file,
@@ -155,6 +162,7 @@ pub static WHEEL: Kind<WheelFeel> = Kind {
     game_file: "assets/wheels/wheel.json",
     text: include_str!("../../../../assets/wheels/wheel.json"),
     game: WheelFeel::built_in,
+    bindings: None,
     of: |s| &s.wheel,
     of_mut: |s| &mut s.wheel,
     file: paths::wheel_file,
@@ -171,6 +179,7 @@ pub static AIDS: Kind<AidSettings> = Kind {
     game_file: "assets/controls/aids.json",
     text: include_str!("../../../../assets/controls/aids.json"),
     game: AidSettings::built_in,
+    bindings: None,
     of: |s| &s.aids,
     of_mut: |s| &mut s.aids,
     file: paths::aids_file,
@@ -419,11 +428,25 @@ fn written(v: &Value) -> String {
 }
 
 impl<S: Copy + Default + PartialEq + 'static> Kind<S> {
+    fn open<'a>(&self, file: &'a str, text: &'a str) -> Result<DeviceFile<'a>, FileError> {
+        DeviceFile::open(file, text, self.word)
+    }
+
     /// The settings of a file of this kind, `file` its name for the errors. The file is whole: a
-    /// figure missing, out of range or out of order refuses it. Fields the table does not know
-    /// are let through.
+    /// figure missing, out of range or out of order refuses it, and so do bindings that break a
+    /// rule. Fields the table does not know are let through.
     pub fn from_text(&self, file: &str, text: &str) -> Result<S, FileError> {
-        let file = DeviceFile::open(file, text, self.word)?;
+        self.read_whole(file, text).map(|(s, _)| s)
+    }
+
+    /// The settings of a file as `from_text` has them, and the keys of a player's own (none for
+    /// a kind without, or for a file whose layouts are not the player's, `own_keys::are_own`).
+    pub(super) fn read_whole(
+        &self,
+        file: &str,
+        text: &str,
+    ) -> Result<(S, Option<KeyMap>), FileError> {
+        let file = self.open(file, text)?;
         let mut s = S::default();
         for f in self.table {
             let path = f.row.path;
@@ -435,7 +458,42 @@ impl<S: Copy + Default + PartialEq + 'static> Kind<S> {
             let e = format!("should be above \"{from}\", {start}, is {}", high.value(&s));
             return Err(file.refused(high.row.path, e));
         }
-        Ok(s)
+        let bindings = self.bindings_in(&file)?;
+        let own = own_keys::are_own(file.json().1);
+        Ok((s, bindings.filter(|_| own).map(|b| KeyMap::of(&b))))
+    }
+
+    /// The bindings of a file of this kind, checked: the game's own for one whose layouts are
+    /// not the player's. None for a kind whose files have none.
+    fn bindings_in(&self, file: &DeviceFile) -> Result<Option<Bindings>, FileError> {
+        match self.bindings {
+            None => Ok(None),
+            Some(game) if !own_keys::are_own(file.json().1) => Ok(Some(game().clone())),
+            Some(game) => Bindings::read_own(file, bindings::VARIANT, game()).map(Some),
+        }
+    }
+
+    /// The bindings of the game's own file, which has them.
+    pub(super) fn read_game_bindings(&self) -> Bindings {
+        self.open(self.game_file, self.text)
+            .and_then(|file| Bindings::read(&file, bindings::VARIANT))
+            .unwrap_or_else(|e| panic!("{e}"))
+    }
+
+    /// The game's own file, by which a player's keys are read and written; none for a kind whose
+    /// files have no bindings.
+    fn keys_file(&self) -> Option<GameFile> {
+        let game = self.bindings?;
+        Some(GameFile {
+            bindings: game().clone(),
+            file: serde_json::from_str(self.text).ok()?,
+            variant: bindings::VARIANT,
+        })
+    }
+
+    /// Whether the files of this kind have keys.
+    pub(super) fn has_keys(&self) -> bool {
+        self.bindings.is_some()
     }
 
     /// The settings of the game's own file, which is whole.
@@ -481,9 +539,11 @@ impl<S: Copy + Default + PartialEq + 'static> Kind<S> {
         ))
     }
 
-    /// A player's `text` with the figures it lacks (an older game wrote it) taken from the
-    /// game's file; and which those are. None with nothing to add.
-    pub(super) fn completed(&self, text: &str) -> Option<(String, Vec<&'static str>)> {
+    /// A player's `text` brought to this game's day: with the figures and the functions it lacks
+    /// (an older game wrote it) taken from the game's file, and without the keys that are the
+    /// game's own now (`GameFile::bring_up`); and what was done, in a line. None with nothing to
+    /// do.
+    pub(super) fn completed(&self, text: &str) -> Option<(String, String)> {
         let game: Value = serde_json::from_str(self.text).ok()?;
         let mut mine: Value = serde_json::from_str(text).ok()?;
         let settings = mine.get_mut("settings")?.as_object_mut()?;
@@ -494,10 +554,17 @@ impl<S: Copy + Default + PartialEq + 'static> Kind<S> {
             let part_of = part_of.as_object_mut()?;
             if !part_of.contains_key(name) {
                 part_of.insert(name.to_string(), game["settings"][part][name].clone());
-                added.push(f.row.path);
+                added.push(f.row.path.to_string());
             }
         }
-        (!added.is_empty()).then(|| (written(&mine), added))
+        let keys = self.keys_file().map(|game| game.bring_up(&mut mine));
+        let keys = keys.unwrap_or_default();
+        added.extend(keys.added);
+        let mut said = keys.left_out;
+        if !added.is_empty() {
+            said.push(format!("added from the game's file: {}", added.join(", ")));
+        }
+        (!said.is_empty()).then(|| (written(&mine), said.join("; ")))
     }
 
     /// `s` as a player's whole file: over `own`, the text of the one they have (else the
@@ -511,6 +578,17 @@ impl<S: Copy + Default + PartialEq + 'static> Kind<S> {
             v["settings"][part][name] = json!(f.value(s));
         }
         v["made_from"] = json!({ "file": game["kind"], "revision": game["revision"] });
+        written(&v)
+    }
+
+    /// `text`, a player's whole file of figures (`to_text`), with `keys` as the ones played
+    /// (`GameFile::write`); as it is for a kind without keys.
+    pub(super) fn with_keys(&self, text: String, keys: &KeyMap) -> String {
+        let Some(game) = self.keys_file() else {
+            return text;
+        };
+        let mut v = serde_json::from_str(&text).expect("a file written just now");
+        game.write(&mut v, keys);
         written(&v)
     }
 }
@@ -541,9 +619,11 @@ pub trait FigureGroup: Sync {
     /// Its figures from the player's file under `config`, if there is one; and what there is to
     /// say of that (`settings.rs`, as the next two).
     fn load(&self, config: &Path, s: &mut Settings) -> Option<String>;
-    /// Its figures saved as the player's file.
-    fn save(&self, config: &Path, s: &Settings) -> Result<(), String>;
-    /// The player's file moved aside, and where it is now.
+    /// Its figures saved as the player's file. Where the copy of a refused file is, if they took
+    /// the place of one.
+    fn save(&self, config: &Path, s: &Settings) -> Result<Option<PathBuf>, String>;
+    /// The player's file kept aside and its figures given up, and where it is now. (Its keys, if
+    /// they are the player's, stay in a file with the game's figures.)
     fn move_aside(&self, config: &Path) -> Result<Option<PathBuf>, String>;
 
     /// Figure `i` as the control channel calls it.
@@ -627,8 +707,8 @@ impl<S: Copy + Default + PartialEq + 'static> FigureGroup for Kind<S> {
         said
     }
 
-    fn save(&self, config: &Path, s: &Settings) -> Result<(), String> {
-        self.save_player(config, (self.of)(s))
+    fn save(&self, config: &Path, s: &Settings) -> Result<Option<PathBuf>, String> {
+        self.save_player(config, Some((self.of)(s)), None)
     }
 
     fn move_aside(&self, config: &Path) -> Result<Option<PathBuf>, String> {
@@ -644,6 +724,32 @@ mod tests {
         AIDS_FIXTURE, CONTROLLER_FIXTURE, KEYBOARD_FIXTURE, WHEEL_FIXTURE,
     };
     use std::fmt::Debug;
+
+    /// A keyboard's file from before a file had bindings has the game's, and so has one of the
+    /// first revision, whose layouts nobody chose; one that has them has its own; the other
+    /// kinds have none.
+    #[test]
+    fn a_file_without_layouts_has_the_games_bindings() {
+        let of = |text: &str| {
+            let file = KEYBOARD.open("keyboard.json", text).unwrap();
+            KEYBOARD.bindings_in(&file).unwrap().expect("bindings")
+        };
+        let old = edited(KEYBOARD.text, |v| {
+            let v = v.as_object_mut().unwrap();
+            for section in ["layouts", "fixed", "reserved", "variants"] {
+                v.remove(section).expect(section);
+            }
+        });
+        assert_eq!(&of(&old), bindings::keyboard());
+        let own = edited(KEYBOARD.text, |v| {
+            v["layouts"]["arrows"]["camera"] = json!(["KeyZ"]);
+        });
+        assert_ne!(&of(&own), bindings::keyboard());
+        let first = edited(&own, |v| v["revision"] = json!(1));
+        assert_eq!(&of(&first), bindings::keyboard());
+        let aids = AIDS.open("aids.json", AIDS_FIXTURE).unwrap();
+        assert_eq!(AIDS.bindings_in(&aids), Ok(None));
+    }
 
     /// Every figure's part has its name, every named part has a figure, and the figures of a
     /// part are together. No two kinds share a key.
@@ -775,6 +881,27 @@ mod tests {
         check(&CONTROLLER, CONTROLLER_FIXTURE);
         check(&WHEEL, WHEEL_FIXTURE);
         check(&AIDS, AIDS_FIXTURE);
+    }
+
+    /// The settings of each kind's game file are the figures of its table, no more and no fewer.
+    #[test]
+    fn the_games_files_have_the_tables_figures() {
+        fn check<S>(kind: &Kind<S>) {
+            let v: Value = serde_json::from_str(kind.text).unwrap();
+            let mut there = Vec::new();
+            for (part, of) in v["settings"].as_object().unwrap() {
+                let names = of.as_object().unwrap().keys();
+                there.extend(names.map(|name| format!("{part}.{name}")));
+            }
+            let mut table: Vec<String> = kind.table.iter().map(|f| f.row.path.into()).collect();
+            there.sort();
+            table.sort();
+            assert_eq!(there, table);
+        }
+        check(&KEYBOARD);
+        check(&CONTROLLER);
+        check(&WHEEL);
+        check(&AIDS);
     }
 
     /// Two figures that stay in order: the same or the other way round is refused from a file,

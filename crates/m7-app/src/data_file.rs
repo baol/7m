@@ -1,8 +1,8 @@
 //! Data files read with their mistakes named: a field missing, of the wrong kind or out
 //! of range is refused with the file's name, the line [1-based] and the field's path
 //! (`checkpoints[2].line`), so a file edited by hand says where it is wrong. The one way
-//! the game reads its data files (`challenge_file` and the devices' figures now; setups
-//! and bindings to follow).
+//! the game reads its data files (`challenge_file` and the devices' files now; setups to
+//! follow).
 
 use serde_json::{Map, Value};
 
@@ -160,6 +160,63 @@ impl Reader<'_> {
             .ok_or_else(|| self.err(path, "should be a list".into()))
     }
 
+    /// The texts of the list at `path`.
+    pub fn texts<'v>(&self, v: &'v Value, path: &[Seg]) -> Result<Vec<&'v str>, FileError> {
+        self.arr(v, path)?
+            .iter()
+            .enumerate()
+            .map(|(i, x)| {
+                x.as_str()
+                    .ok_or_else(|| self.err(&join(path, Seg::Idx(i)), "should be text".into()))
+            })
+            .collect()
+    }
+
+    /// The entries of the object at `path`, in the file's order (which the JSON as it is
+    /// parsed does not keep). A name it has twice is refused, on the second one's line.
+    pub fn entries<'v>(
+        &self,
+        v: &'v Value,
+        path: &[Seg],
+    ) -> Result<Vec<(&'v str, &'v Value)>, FileError> {
+        let o = v
+            .as_object()
+            .ok_or_else(|| self.err(path, "should be an object".into()))?;
+        self.names_once(path)?;
+        let mut all: Vec<(&str, &Value)> = o.iter().map(|(k, x)| (k.as_str(), x)).collect();
+        all.sort_by_cached_key(|e| place_of(self.text, &join(path, key(e.0))));
+        Ok(all)
+    }
+
+    /// Refuses the object at `path` when it has a name twice, on the second one's line.
+    fn names_once(&self, path: &[Seg]) -> Result<(), FileError> {
+        let Some((name, at)) = named_twice(self.text, place_of(self.text, path)) else {
+            return Ok(());
+        };
+        Err(FileError {
+            file: self.file.to_string(),
+            line: line_at(self.text, at),
+            field: field_name(&join(path, key(&name))),
+            what: format!("\"{name}\" is here a second time"),
+        })
+    }
+
+    /// Refuses the file when an object anywhere in `v`, its value at `path`, has a name twice.
+    pub fn every_name_once(&self, v: &Value, path: &[Seg]) -> Result<(), FileError> {
+        match v {
+            Value::Object(o) => {
+                self.names_once(path)?;
+                o.iter()
+                    .try_for_each(|(k, x)| self.every_name_once(x, &join(path, key(k))))
+            }
+            Value::Array(a) => a
+                .iter()
+                .enumerate()
+                .try_for_each(|(i, x)| self.every_name_once(x, &join(path, Seg::Idx(i)))),
+            _ => Ok(()),
+        }
+    }
+
     pub fn list<T>(
         &self,
         v: &Value,
@@ -197,6 +254,17 @@ pub fn field_name(path: &[Seg]) -> String {
 /// The line [1-based] where the value at `path` starts in the text (as far down the path
 /// as it goes: a missing field's object).
 pub fn line_of(text: &str, path: &[Seg]) -> usize {
+    line_at(text, place_of(text, path))
+}
+
+/// The line [1-based] of byte `at`.
+fn line_at(text: &str, at: usize) -> usize {
+    let before = &text.as_bytes()[..at];
+    1 + before.iter().filter(|&&c| c == b'\n').count()
+}
+
+/// The byte of the text where the value at `path` starts, as `line_of` finds it.
+fn place_of(text: &str, path: &[Seg]) -> usize {
     let b = text.as_bytes();
     let mut i = 0;
     for seg in path {
@@ -205,26 +273,12 @@ pub fn line_of(text: &str, path: &[Seg]) -> usize {
             (Seg::Key(k), Some(b'{')) => {
                 i += 1;
                 let mut found = false;
-                loop {
-                    skip_ws(b, &mut i);
-                    if b.get(i) != Some(&b'"') {
-                        break;
-                    }
-                    let start = i;
-                    skip_value(b, &mut i);
-                    let name = serde_json::from_slice::<String>(&b[start..i]).unwrap_or_default();
-                    skip_ws(b, &mut i);
-                    i += 1; // ':'
-                    skip_ws(b, &mut i);
+                while let Some(name) = next_name(b, &mut i) {
                     if &name == k {
                         found = true;
                         break;
                     }
-                    skip_value(b, &mut i);
-                    skip_ws(b, &mut i);
-                    if b.get(i) == Some(&b',') {
-                        i += 1;
-                    }
+                    skip_item(b, &mut i);
                 }
                 if !found {
                     break;
@@ -234,18 +288,54 @@ pub fn line_of(text: &str, path: &[Seg]) -> usize {
                 i += 1;
                 for _ in 0..*n {
                     skip_ws(b, &mut i);
-                    skip_value(b, &mut i);
-                    skip_ws(b, &mut i);
-                    if b.get(i) == Some(&b',') {
-                        i += 1;
-                    }
+                    skip_item(b, &mut i);
                 }
                 skip_ws(b, &mut i);
             }
             _ => break,
         }
     }
-    1 + b[..i.min(b.len())].iter().filter(|&&c| c == b'\n').count()
+    i.min(b.len())
+}
+
+/// The first name the object at byte `at` has twice, and where the second one's value starts.
+fn named_twice(text: &str, at: usize) -> Option<(String, usize)> {
+    let b = text.as_bytes();
+    // (Past its `{`.)
+    let mut i = at + 1;
+    let mut seen = Vec::new();
+    while let Some(name) = next_name(b, &mut i) {
+        if seen.contains(&name) {
+            return Some((name, i.min(b.len())));
+        }
+        seen.push(name);
+        skip_item(b, &mut i);
+    }
+    None
+}
+
+/// The next name of the object `i` is in, and `i` where its value starts; none at its end.
+fn next_name(b: &[u8], i: &mut usize) -> Option<String> {
+    skip_ws(b, i);
+    if b.get(*i) != Some(&b'"') {
+        return None;
+    }
+    let start = *i;
+    skip_value(b, i);
+    let name = serde_json::from_slice::<String>(&b[start..*i]).unwrap_or_default();
+    skip_ws(b, i);
+    *i += 1; // ':'
+    skip_ws(b, i);
+    Some(name)
+}
+
+/// Past one value and the comma after it, to the next item of its object or list.
+fn skip_item(b: &[u8], i: &mut usize) {
+    skip_value(b, i);
+    skip_ws(b, i);
+    if b.get(*i) == Some(&b',') {
+        *i += 1;
+    }
 }
 
 fn skip_ws(b: &[u8], i: &mut usize) {
@@ -289,5 +379,63 @@ fn skip_value(b: &[u8], i: &mut usize) {
             c if depth == 0 && c.is_ascii_whitespace() => return,
             _ => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// An object's entries come in the file's order, a list's texts in its own; what is
+    /// neither is named by its field and line.
+    #[test]
+    fn entries_and_texts_are_read_in_order_or_named() {
+        let text = r#"{
+  "keys": {
+    "z": ["one", "two"],
+    "a": [],
+    "m": ["three",
+      4]
+  }
+}"#;
+        let r = Reader {
+            file: "f.json",
+            text,
+        };
+        let root = parse("f.json", text).unwrap();
+        let keys = r.get(&root, &[], "keys").unwrap();
+        let all = r.entries(keys, &path("keys")).unwrap();
+        let names: Vec<&str> = all.iter().map(|e| e.0).collect();
+        assert_eq!(names, ["z", "a", "m"]);
+        assert_eq!(r.texts(all[0].1, &path("keys.z")), Ok(vec!["one", "two"]));
+        assert_eq!(r.texts(all[1].1, &path("keys.a")), Ok(Vec::new()));
+        let e = r.texts(all[2].1, &path("keys.m")).unwrap_err();
+        assert_eq!((e.field.as_str(), e.line), ("keys.m[1]", 6));
+        let e = r.entries(all[1].1, &path("keys.a")).unwrap_err();
+        assert_eq!((e.field.as_str(), e.line), ("keys.a", 4));
+    }
+
+    /// A name an object has twice is refused where it comes the second time: the JSON as it is
+    /// parsed has the last one alone. The same name in another object is another.
+    #[test]
+    fn a_name_there_twice_is_refused_at_the_second() {
+        let text = r#"{
+  "keys": {
+    "a": { "b": 1, "c": [{ "a": 2 }] },
+    "b": "a",
+    "a": 3
+  }
+}"#;
+        let r = Reader {
+            file: "f.json",
+            text,
+        };
+        let root = parse("f.json", text).unwrap();
+        let keys = r.get(&root, &[], "keys").unwrap();
+        let e = r.entries(keys, &path("keys")).unwrap_err();
+        assert_eq!((e.field.as_str(), e.line), ("keys.a", 5));
+        assert!(e.what.contains("\"a\" is here a second time"), "{e}");
+        assert_eq!(r.entries(&root, &[]).unwrap().len(), 1);
+        assert_eq!(r.every_name_once(&root, &[]), Err(e));
     }
 }

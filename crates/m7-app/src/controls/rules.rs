@@ -131,15 +131,40 @@ fn kind(name: &str) -> Source {
     f
 }
 
-/// Cuts a file where its tests begin.
+/// Cuts a file where its tests begin: at the first test module written in it. (A test module in
+/// a file of its own, or a name for tests alone, may stand above the game's code.)
 fn without_tests(f: &mut Source) {
     let tests = f
         .lines
         .windows(2)
-        .position(|w| w[0] == "#[cfg(test)]" && w[1].starts_with("mod "));
+        .position(|w| w[0] == "#[cfg(test)]" && w[1].starts_with("mod ") && w[1].ends_with('{'));
     if let Some(n) = tests {
         f.lines.truncate(n);
     }
+}
+
+#[test]
+fn a_files_tests_begin_at_a_module_with_a_body() {
+    let lines = [
+        "#[cfg(test)]",
+        "mod rules;",
+        "#[cfg(test)]",
+        "use a::b;",
+        "fn game() {}",
+        "#[cfg(test)]",
+        "mod tests {",
+        "}",
+    ];
+    let mut f = Source {
+        path: String::new(),
+        lines: lines.map(String::from).to_vec(),
+    };
+    without_tests(&mut f);
+    assert_eq!(f.lines, lines[..5]);
+    let mut controls = read("controls/mod.rs");
+    let whole = controls.lines.len();
+    without_tests(&mut controls);
+    assert_eq!(controls.lines.len(), whole, "it has no tests of its own");
 }
 
 /// The names a file offers at its top level, to the crate or beyond.
@@ -325,8 +350,9 @@ fn the_scripted_drivers_are_on_the_frozen_figures() {
     assert!(found.is_empty(), "{found:#?}");
 }
 
-/// A device's file is opened, its header checked and its figures read in one place
-/// (`device_file.rs`), which every kind and the aids go through by their tables (`figures.rs`).
+/// A file of the controls is opened and its header checked in one place (`device_file.rs`),
+/// which two readers go through: every kind of device and the aids by their tables
+/// (`figures.rs`), and who has which layout (`players.rs`).
 #[test]
 fn device_files_are_read_one_way() {
     let mut files = sources("controls");
@@ -343,10 +369,44 @@ fn device_files_are_read_one_way() {
         "{by_hand:#?}"
     );
     let opened = places(&files, |l| l.contains("DeviceFile::open("));
+    let readers = ["controls/figures.rs:", "controls/players.rs:"];
     assert!(
-        opened.len() == 1 && opened[0].starts_with("controls/figures.rs:"),
+        opened.len() == readers.len()
+            && readers
+                .iter()
+                .all(|r| opened.iter().any(|o| o.starts_with(r))),
         "{opened:#?}"
     );
+}
+
+/// No game code names a key: which one gives a function is the keyboard's file's, and whoever
+/// needs a key or its name asks by the function (`bindings::keyboard`, `keymap::KeyMap`,
+/// `keymap::fixed_label`). `keymap.rs` has the tables of the keys' names, the command modifier
+/// and the defaults of old; the tests press what they like.
+#[test]
+fn no_game_code_names_a_key() {
+    let mut tests = Vec::new();
+    for (file, dir) in [("main.rs", ""), ("controls/mod.rs", "controls/")] {
+        for w in read(file).lines.windows(2) {
+            let name = w[1].strip_prefix("mod ").and_then(|m| m.strip_suffix(';'));
+            if let Some(name) = name.filter(|_| w[0] == "#[cfg(test)]") {
+                tests.push(format!("{dir}{name}.rs"));
+            }
+        }
+    }
+    assert!(tests.contains(&"course_tests.rs".to_string()), "{tests:?}");
+    let mut files: Vec<Source> = sources("")
+        .into_iter()
+        .filter(|f| f.path != "keymap.rs" && !tests.contains(&f.path))
+        .collect();
+    // (`main.rs` has a module for the tests above the game's own code.)
+    for f in files.iter_mut().filter(|f| f.path != "main.rs") {
+        without_tests(f);
+    }
+    let found = places(&files, |l| {
+        l.contains("KeyCode::") || l.contains("KeyCode as ")
+    });
+    assert!(found.is_empty(), "{found:#?}");
 }
 
 /// The simulation is told what is asked (`RawInput`, handed to each car's `Controller`) and

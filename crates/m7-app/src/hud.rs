@@ -954,7 +954,7 @@ pub struct Status {
 /// lever; `key` gives an action's key hint (" (L)"). The rest is left empty.
 pub fn car_status(
     c: &crate::sim_car::SimCar,
-    key: &dyn Fn(crate::keymap::Action) -> String,
+    key: &dyn Fn(crate::controls::Function) -> String,
     touch: bool,
 ) -> Status {
     use crate::cars::options;
@@ -970,7 +970,7 @@ pub fn car_status(
             let name = options::choices(c, i).into_iter().nth(choice)?.0;
             // (The roof moves on the car's own control.)
             let k = if o.role == options::Role::Roof {
-                key(crate::keymap::Action::CarControl)
+                key(crate::controls::Function::CarControl)
             } else {
                 String::new()
             };
@@ -982,7 +982,7 @@ pub fn car_status(
         engine: c.car.params().engine.name.to_string(),
         // (The engine key only where there is a swap.)
         engine_key: if c.kind.engine_swap() {
-            key(crate::keymap::Action::Engine)
+            key(crate::controls::Function::Engine)
         } else {
             String::new()
         },
@@ -1521,11 +1521,12 @@ fn update_control_hud(
         // A physics fault stays on screen until the car is reset.
         // (With the reset key bound now.)
         let fault =
-            car.fault_message()
-                .map(|f| match wheel.keys.first(crate::keymap::Action::Reset) {
+            car.fault_message().map(
+                |f| match wheel.keys.first(crate::controls::Function::Reset) {
                     Some(k) => format!("{f} - press {k} to reset"),
                     None => format!("{f} - reset the car (gamepad Back)"),
-                });
+                },
+            );
         // A gearbox without synchromesh: the change in progress, a refused one for a
         // moment (live only: neither is recorded).
         let gb = car.car.gearbox();
