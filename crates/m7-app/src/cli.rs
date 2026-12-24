@@ -1375,6 +1375,32 @@ pub static OPTIONS: &[Opt] = &[
         example: "--check-bricks world --against world --payloads /tmp/payloads",
     },
     Opt {
+        name: "--zip-bricks",
+        short: None,
+        takes: Takes::Value("DIR"),
+        group: Group::Tools,
+        about: "Write the scene bricks in DIR (--world-format v11; DIR/v11/ or that folder itself)\n\
+                as one zip, --zip-out: a scene pack as one file, which --baked-url and M7_WORLD\n\
+                read as they read the folder. The same folder gives the same bytes. No window.",
+        values: none,
+        default: "",
+        needs: Some("--zip-out"),
+        check: any,
+        example: "--zip-bricks world --zip-out coast.zip",
+    },
+    Opt {
+        name: "--zip-out",
+        short: None,
+        takes: Takes::Value("FILE"),
+        group: Group::Tools,
+        about: "The zip --zip-bricks writes (one that is there is replaced).",
+        values: none,
+        default: "",
+        needs: Some("--zip-bricks"),
+        check: any,
+        example: "--zip-bricks world --zip-out coast.zip",
+    },
+    Opt {
         name: "--merge-world",
         short: None,
         takes: Takes::Value("DIR"),
@@ -1433,7 +1459,8 @@ pub static OPTIONS: &[Opt] = &[
         short: None,
         takes: Takes::Value("URL"),
         group: Group::Tools,
-        about: "Where the world scene's bricks are read from: an http(s) address or a folder\n\
+        about: "Where the world scene's bricks are read from: an http(s) address, a folder\n\
+                or a zip of scene bricks (--zip-bricks)\n\
                 (the world scene is a beta: this option offers it with the others, G).\n\
                 The bricks of every area of a map format are in one folder of it, v10/ for this\n\
                 build: a bucket's address or a folder holding v10/ is read in its v10/; an\n\
@@ -1449,12 +1476,15 @@ pub static OPTIONS: &[Opt] = &[
             if let Some(e) = crate::world_fetch::wrong_version(v) {
                 return Err(e);
             }
+            if let Some(z) = crate::world_fetch::zip(std::path::Path::new(v)) {
+                return z.map(|_| ());
+            }
             let local = crate::world_fetch::version_root(std::path::Path::new(v));
             if v.starts_with("http://") || v.starts_with("https://") || local.join("5").is_dir() || local.join(m7_scene::bricks::INDEX).is_file() {
                 Ok(())
             } else {
                 Err(format!(
-                    "neither an http(s) address nor a folder of baked bricks ({} holds no 5/ and no {})",
+                    "neither an http(s) address nor a folder or a zip of baked bricks ({} holds no 5/ and no {})",
                     local.display(),
                     m7_scene::bricks::INDEX
                 ))

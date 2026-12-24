@@ -141,7 +141,7 @@ impl Reader for Run {
     }
     fn name(&self) -> String {
         match crate::world_fetch::source() {
-            Some(crate::world_fetch::Source::Folder(p)) => p.display().to_string(),
+            Some(crate::world_fetch::Source::Folder(p) | crate::world_fetch::Source::Zip(p)) => p.display().to_string(),
             Some(crate::world_fetch::Source::Http(base)) => format!("{base} (cached)"),
             None => "no world".into(),
         }
@@ -335,7 +335,7 @@ fn list_bricks(reader: &dyn Reader, b: &crate::world_bricks::Bricks) -> Listing 
 /// A folder of scene bricks is listed from its bricks (`list_bricks`), whole: it has no
 /// areas, so `area` does not apply to it.
 pub fn list_area(reader: &dyn Reader, area: Option<&str>) -> Listing {
-    if let Some(b) = reader.home().and_then(|h| crate::world_bricks::of(&h)) {
+    if let Some(b) = reader.home().and_then(|h| crate::world_store::bricks_at(&h)) {
         return match b {
             Ok(b) => list_bricks(reader, &b),
             Err(e) => Listing { fetches: reader.fetches(), bricks: true, unread: vec![e], ..Default::default() },

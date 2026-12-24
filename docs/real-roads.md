@@ -332,6 +332,12 @@ SHA-256 sums (`packaging/scenes.txt` says how; a test checks every file has one)
 raw lidar and orthophoto data are not published. The attribution also appears in the
 game's help overlay (H), in the scene file and in `SCENE-LICENCE.md`.
 
+A scene's bricks (`7m --bake-world ... --world-format v11`) can also be one file, a zip
+that the world scene reads as it reads their folder: `7m --zip-bricks DIR --zip-out FILE`
+(`docs/developing.md`). The packs are to become such zips; the published ones are still
+the scene files above. The bake writes each set's credits into the
+folder (`osm/LICENCE.txt`, `open/LICENCE.txt`), and the zip carries them.
+
 ## The Busa (in the making)
 
 `busa` is the first stage of a larger scene round the north end of Lake Garda: the SS45bis

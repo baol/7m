@@ -497,6 +497,18 @@ fn run(args: Vec<String>) {
         }
         return;
     }
+    if let Some(i) = args.iter().position(|a| a == "--zip-bricks") {
+        // A folder of scene bricks as one file (`m7_scene::brick_zip`); no window.
+        let out = args.iter().position(|a| a == "--zip-out").map(|k| std::path::Path::new(&args[k + 1]));
+        match out.ok_or("--zip-bricks needs --zip-out FILE".to_string()).and_then(|out| m7_scene::brick_zip::pack(std::path::Path::new(&args[i + 1]), out)) {
+            Ok(said) => println!("{said}"),
+            Err(e) => {
+                eprintln!("7m: {e}");
+                std::process::exit(1);
+            }
+        }
+        return;
+    }
     if let Some(i) = args.iter().position(|a| a == "--merge-world") {
         // An area's baked folder put into a folder of other areas (`world_merge`); no window.
         let into = args.iter().position(|a| a == "--merge-into").map(|k| args[k + 1].as_str());

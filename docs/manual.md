@@ -1179,7 +1179,7 @@ Every area baked so far is in it (the Busa, the coast road with Cefalù, Etna); 
 world` starts in the Busa, and a jump from the globe opens the area of the place you
 chose. The bricks are downloaded as you drive and kept on this computer (in
 `scenes/world` of the data folder, 4 GB at most); `--baked-url` names another place to take
-them from, an address or a folder (the environment variable `M7_WORLD` does the same, and
+them from, an address, a folder or a zip of scene bricks (the environment variable `M7_WORLD` does the same, and
 the option wins). If the car reaches ground not read yet, the game stands still until it
 is there, and after a second a line on the screen says it is reading the ground. A brick
 that cannot be had (no network, say) is asked for again after 2, 5, 10 and 30 seconds,
@@ -1314,7 +1314,7 @@ driven street.)
   scene pack it belongs to (**pack 6**; **own bake** for a file that is not the release's)
   and its file format (**format v10**); on the world scene (a beta), where its bricks come
   from (**online**, **offline: cached copy** when the network did not answer, **from a
-  folder**) and their format. On a road scene also the kilometre along the route and the
+  folder**, **from a zip**) and their format. On a road scene also the kilometre along the route and the
   next place.
 - Top right, below them: the minimap, the ground seen from straight above the car with
   the car's heading up; the yellow arrow in the middle is the car. The compass in its

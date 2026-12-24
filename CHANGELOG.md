@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- World scene (beta): a folder of scene bricks can be one file. `7m --zip-bricks DIR
+  --zip-out FILE` writes it as a zip, and `--baked-url` and `M7_WORLD` take the zip as they
+  take the folder. The scene packs and the scenes the game starts with stay as they are.
 - A ghost to race: the best timed run of each car in each place is recorded and drives
   along on the next one, see-through and never in the way. The records pane's Ghost
   row chooses this car's best, the best of any car, or none.

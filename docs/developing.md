@@ -227,6 +227,16 @@ The world scene (a beta, offered only when a run asks for it with `--scene world
   kerbs, railway bed, platforms or decks a brick lacks (seconds, no heights needed).
   `cargo run --release -p m7-scene --example heights_size -- AREA.m7scene AREA.heights
   OUT_DIR [--codecs]` measures how the heights and the carving compress.
+- A scene pack as one file (`m7_scene::brick_zip`): `7m --zip-bricks OUT_DIR --zip-out
+  coast.zip` writes the bricks of `OUT_DIR/v11/` as a zip, and `M7_WORLD=coast.zip` or
+  `--baked-url coast.zip` drives it as it drives the folder. The files are stored, not
+  deflated (the bricks are already), under their names in `v11/` (`index.m7i`,
+  `osm/...`, `open/...`), in the order of their names and with one fixed time, so the same
+  folder gives the same bytes. The zip takes the index and everything in the two sets (the
+  lists, the bricks, a `LICENCE.txt` if one is there) but the objects no brick list names;
+  a listed brick that is missing stops it. The game reads the zip's directory, at its end,
+  then each object when it is needed; a zip that is cut short, damaged, compressed or
+  without bricks is refused and says which. A zip holds less than 4 GB and 65,535 files.
 - `7m --bake-world world-busa.m7scene --bake-out OUT_DIR` bakes everything else of the
   area into `OUT_DIR/v10/` (one area a folder; no window; about 2.5 min and 3 GB for the Busa,
   1.6 GB of objects): its chunks (S2 level 15, about 250 m) at `low` and full geometry,
@@ -410,8 +420,9 @@ macOS may add when Finder opens the app, is ignored.
 | `--selftest` | headless physics, input and contact checks; prints `SELFTEST PASSED` |
 | `--replay [file.csv] [--raw]` | headless open-loop replay of a recorded drive (`--raw`: aids off), in the scene it was recorded in |
 | `--where [file.csv]` | where a recorded drive left the asphalt or hit something (see [the guide](manual.md#telemetry-and-replay)) |
-| `--baked-url URL` | where the world scene's bricks are read from: an http(s) address or a folder; a bucket's address or a folder holding `v10/` is read in its `v10/` (the folder of the map format), an address ending in `/vN` or a folder holding `5/` as given; wins over `M7_WORLD` (read the same way) and the address in `packaging/world.txt` |
+| `--baked-url URL` | where the world scene's bricks are read from: an http(s) address, a folder or a zip of scene bricks (`--zip-bricks`); a bucket's address or a folder holding `v10/` is read in its `v10/` (the folder of the map format), an address ending in `/vN` or a folder holding `5/` as given; wins over `M7_WORLD` (read the same way) and the address in `packaging/world.txt` |
 | `--world-format v10\|v11` | with `--bake-world`: the picture objects (`v10/`, the default) or the scene bricks (`v11/`) |
+| `--zip-bricks DIR --zip-out FILE` | the scene bricks in DIR as one zip, a scene pack as one file, read by `--baked-url` and `M7_WORLD` as the folder is |
 | `--check-bricks DIR --against V10DIR [--sample N] [--payloads DIR]` | scene bricks read back and their pictures built, against the `v10` bake of the same file |
 | `--merge-world DIR --merge-into OUT [--directories-only]` | put the area baked in DIR into the folder OUT of other areas: objects copied, the level-5 directories and lists merged and written last, the folder checked (see [world-publishing.md](world-publishing.md)) |
 | `--globe [LAT,LON,KM[,jump]]` | the world scene's globe over the game, a preview (see [The world scene's globe](#the-world-scenes-globe)) |
