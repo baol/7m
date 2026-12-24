@@ -35,6 +35,8 @@ mod course_view;
 mod course_tests;
 #[cfg(test)]
 mod loop_tests;
+#[cfg(test)]
+mod lot_guard_tests;
 mod courses;
 mod control;
 mod control_web;
