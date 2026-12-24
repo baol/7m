@@ -35,13 +35,14 @@
 //!
 //! The parked cars' boxes are fixed obstacles of `OBST`, not records of the bricks' `PARK`:
 //! a `PARK` record becomes a capsule sized from its kind (`vehicles::obstacle`), not the
-//! lot's box (half 0.92 m across, 2.12 m along). The van's would be 6 cm narrower and 2 cm
-//! longer, the saloon's 7 cm narrower and 1.5 cm longer, the sports saloon's 12.5 cm
-//! narrower and 19 cm shorter, the box's corners 0.39 to 0.55 m outside the capsule; the
-//! box's turn would be taken from the yaw where the lot's box ignores it; they would come
-//! with the tiles' obstacles, ahead of the lot's block, so every index after them would
-//! move; and the cars would be drawn twice (by the bricks' view and the lot's drawing). A
-//! `PARK` kind holding an exact box comes with the picture step.
+//! lot's box (half 0.92 m across, 2.12 m along). La Berta's (the van) would be 6 cm
+//! narrower and 2 cm longer, la Paciosa's (the saloon) 7 cm narrower and 1.5 cm longer,
+//! la Lepre's (the sports saloon) 12.5 cm narrower and 19 cm shorter, the box's corners
+//! 0.39 to 0.55 m outside the capsule; the box's turn would be taken from the yaw where the
+//! lot's box ignores it; they would come with the tiles' obstacles, ahead of the lot's
+//! block, so every index after them would move; and the cars would be drawn twice (by the
+//! bricks' view and the lot's drawing). A `PARK` kind holding an exact box comes with the
+//! picture step.
 //!
 //! The lot's picture is still drawn from the program's own record
 //! (`world::sync_lot_on_bricks`); the brick holds its physics.

@@ -651,12 +651,12 @@ pack of its own, a world folder takes it beside its areas.
   today's builders turned into data, so the deck drives to the bit as the lot does.
 - **Its parked cars** are boxes in `OBST`, not records of the bricks' `PARK` section: a
   `PARK` record becomes a capsule sized from its vehicle, not the lot's box (half 0.92 m
-  across, 2.12 m along): the van's 6 cm narrower and 2 cm longer, the saloon's 7 cm
-  narrower and 1.5 cm longer, the sports saloon's 12.5 cm narrower and 19 cm shorter, the
-  box's corners 0.39 to 0.55 m outside it, turned by the car's yaw where the box is not,
-  added with the tiles' obstacles ahead of the lot's (so every index after them moves),
-  and drawn a second time beside the lot's own drawing. A `PARK` kind that holds an exact
-  box comes with the picture step.
+  across, 2.12 m along): la Berta's (the van) 6 cm narrower and 2 cm longer, la
+  Paciosa's (the saloon) 7 cm narrower and 1.5 cm longer, la Lepre's (the sports saloon)
+  12.5 cm narrower and 19 cm shorter, the box's corners 0.39 to 0.55 m outside it, turned
+  by the car's yaw where the box is not, added with the tiles' obstacles ahead of the
+  lot's (so every index after them moves), and drawn a second time beside the lot's own
+  drawing. A `PARK` kind that holds an exact box comes with the picture step.
 - **Its cones** are loose props, not the brick's: the lot's 23 (out) and the challenges'
   (the yard's 33, waiting for their run) come from the game's record of the lot, placed
   on the deck by its placement, each kept in its place.
