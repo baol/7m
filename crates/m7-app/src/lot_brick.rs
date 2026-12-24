@@ -86,8 +86,7 @@ impl Placement {
 
 /// What a piece's ground shows between its shapes: the bare deck (the default), or
 /// today's grass and trees. Nothing felt: between the places the lot's ground is the same
-/// plain ground under either (its grass and trees are drawn only). Read, not drawn yet:
-/// the deck shows today's look until stage 4c.
+/// plain ground under either (its grass and trees are drawn only; `world::sync_lot_on_bricks`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum Between {
     #[default]

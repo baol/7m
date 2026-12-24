@@ -500,7 +500,8 @@ fn is_builtin_only_in(dir: &Path, kind: CarKind, name: &str) -> bool {
 }
 
 /// The one-line hint for a road scene driven on the default setup (None otherwise; the
-/// built-in `road` setup is the roadster's).
+/// built-in `road` setup is the roadster's). None on the lot, and on its deck at sea in
+/// the world (`Sim::lot_point`), which is the lot.
 pub fn road_setup_hint(sim: &Sim) -> Option<String> {
     if builtin_setup_for(sim.cars[0].kind, "road").is_none() {
         return None;
@@ -509,7 +510,8 @@ pub fn road_setup_hint(sim: &Sim) -> Option<String> {
     let is_default = !tuning::registry()
         .iter()
         .any(|t| differs(t, sim.cars[0].car.params(), &def));
-    (sim.scene != crate::scene::SceneId::Lot && is_default)
+    let c = sim.cars[0].car.cg_position();
+    (sim.lot_point(c.x, c.z).is_none() && is_default)
         .then(|| "road setup available: load 'road' (setup drawer, Engine & setups)".to_string())
 }
 
@@ -1071,7 +1073,8 @@ pub fn setup_hint_system(
     mut seen: Local<Option<u32>>,
 ) {
     let gen = sim.0.scene_gen.wrapping_sub(sim.0.scene_reloads);
-    if *seen == Some(gen) {
+    // (In the world: once the car is put down where it goes, so the ground under it says.)
+    if *seen == Some(gen) || sim.0.world_place.is_some() {
         return;
     }
     *seen = Some(gen);

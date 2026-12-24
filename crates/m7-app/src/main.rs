@@ -34,6 +34,8 @@ mod course_view;
 #[cfg(test)]
 mod course_tests;
 #[cfg(test)]
+mod deck_tests;
+#[cfg(test)]
 mod loop_tests;
 #[cfg(test)]
 mod lot_guard_tests;

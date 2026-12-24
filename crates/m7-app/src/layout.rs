@@ -305,6 +305,27 @@ pub struct Layout {
     /// kept in and whether it is out from the start. Empty on the lot, whose cones are kept
     /// in their spot's place (`place_bounds`) and whose first `lot_cones` are out.
     pub placed_cones: Vec<([f64; 4], bool)>,
+    /// The lot placed at sea in the world scene (`world_store`, the piece named
+    /// `lot_brick::LOT`): where it lies and where its props start in `cones`. None on
+    /// the lot scene itself.
+    pub lot_props: Option<LotProps>,
+}
+
+/// The lot's props in a world scene's layout: placed by `at`, from cone `first` on, its
+/// own `own` cones first (out) and then its challenges' in the table's order, as on the
+/// lot from cone 0.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LotProps {
+    pub at: crate::lot_brick::Placement,
+    pub first: usize,
+    pub own: usize,
+}
+
+impl LotProps {
+    /// Where the lot's courses' cones start in the layout's list (`courses::courses`).
+    pub fn courses_from(&self) -> usize {
+        self.first + self.own
+    }
 }
 
 /// The lot's rows of bays: (z of the bay mouth, z of the bay back, x range).

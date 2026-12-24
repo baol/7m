@@ -500,7 +500,13 @@ impl World {
                 let rest = ([f64::NEG_INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::INFINITY], false);
                 let before = layout.cones.len();
                 layout.placed_cones.resize(before, rest);
-                for c in crate::lot_brick::props(piece.at) {
+                let props = crate::lot_brick::props(piece.at);
+                layout.lot_props = Some(crate::layout::LotProps {
+                    at: piece.at,
+                    first: before,
+                    own: props.iter().filter(|c| c.out).count(),
+                });
+                for c in props {
                     layout.placed_cones.push((c.bounds, c.out));
                     layout.cones.push(c.at);
                 }

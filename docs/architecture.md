@@ -414,7 +414,7 @@ Points that hold the design together:
   each piece into the physics as an exact piece of `WorldTerrain`
   (`m7_scene::world::Exact`: inside its box it answers before the tiles, in its own
   metres, heights lifted, `flat_region` forwarded), and appends the obstacles once, one
-  block in their order (not matched by their bits against the tiles', asserted distinct),
+  block in their order (not matched by their bits against the tiles'),
   and the props' cones, which the simulation picks up after a pump (`Sim::sync_cones`).
   `Sim::lot_here` takes a point on the piece named `lot` back into its own metres for the
   reset lift and the feel and sound (`training::place_at`). A pack without exact pieces
@@ -426,8 +426,13 @@ Points that hold the design together:
   lot on the piece named `lot` (`spawn_lot_in`, the lot scene's own drawing under one
   root at the piece's offset and lift, kept to the deck: by its `between`, the bare
   deck's concrete between the places with no planting, the default, or today's grass and
-  trees) and a plain box for the deck's sides and underside. Not on the deck yet: the timed runs, the minimap, the ghost and R's spots
-  (stage 4b), the legs and the boom (4c), water (stage 5).
+  trees), a plain box for the deck's sides and underside, and the courses' start marks.
+  The lot's timed runs go through the same placement (`course_run::OnDeck`): the courses
+  are the lot's, in its own metres, their cones from where the lot's props start
+  (`layout::LotProps`); the car is seen, put home and put on R's spots (judged on the
+  piece's ground) through it, and the ghost is kept in the lot's metres and drawn placed
+  (`Ghost::view_placed`). Not on the deck yet: the legs and the boom (4c), water
+  (stage 5).
 - **A scene's roads are asked in one place** (`m7_scene::roads`): the road at a point, its
   lanes, the ground there. The rules are the trait's own, over the parts of
   ground in memory; a pack (one part) and the scene bricks (a part per felt tile) say only

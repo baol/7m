@@ -557,7 +557,8 @@ struct OnBricks;
 /// platform's) is in the physics, the lot drawn on it, as on the lot scene but under one
 /// root placed at the piece's offset and lift (`origin::Rebased`), kept to the piece's
 /// outline and drawn by its `between` (the bare deck, or today's grass and trees); the
-/// deck's sides and underside; and the cones where the simulation has them. The lot's
+/// deck's sides and underside; the cones where the simulation has them, and the courses'
+/// start marks (their flags, boards and the minimaps' dots), placed. The lot's
 /// picture is still drawn from the program's own record (`Layout::parking_lot`); the brick
 /// holds its physics. Drawn again on a scene change, a change of the lot's fineness, or
 /// when it is missing (`sync_world` takes it down with the rest of the world).
@@ -579,7 +580,10 @@ fn sync_lot_on_bricks(
         return;
     }
     // (its brick read, and its cones in the simulation)
-    let Some((piece, _)) = w.piece_named(crate::lot_brick::LOT) else {
+    let Some((piece, ground)) = w.piece_named(crate::lot_brick::LOT) else {
+        return;
+    };
+    let Some(props) = sim.0.layout.lot_props else {
         return;
     };
     if sim.0.cones.len() < sim.0.layout.cones.len() {
@@ -591,10 +595,11 @@ fn sync_lot_on_bricks(
         commands.entity(o).try_despawn();
     }
     let n = spawn_lot_on(&mut commands, &mut meshes, &mut materials, coarse, &piece);
-    // The cones, in render space (`update_cones`).
-    let lot = Layout::parking_lot();
+    // The cones, in render space (`update_cones`), the courses' where the lot's props
+    // start; the courses' start marks, placed.
+    let courses = crate::courses::courses(props.courses_from());
     let cone = meshes.add(cone_mesh());
-    let look = ConeLook::new(&mut materials, &crate::courses::courses(lot.lot_cones), sim.0.cones.len());
+    let look = ConeLook::new(&mut materials, &courses, sim.0.cones.len());
     for (i, c) in sim.0.cones.iter().enumerate() {
         let p = c.base_position();
         commands.spawn((
@@ -612,6 +617,18 @@ fn sync_lot_on_bricks(
         ));
     }
     commands.insert_resource(look);
+    let marks = spawn_lot_marks(
+        &mut commands,
+        &mut meshes,
+        &mut materials,
+        &courses,
+        ground.as_ref(),
+        Some(piece.at),
+        coarse,
+    );
+    for e in marks {
+        commands.entity(e).insert(OnBricks);
+    }
     info!(
         "lot on bricks: drawn at {:?}, {} m up, {:?} between the places (the deck's box {n} triangles), {} cones",
         piece.at.offset,
@@ -1983,21 +2000,42 @@ fn spawn_lot_in(
         ));
     }
     commands.insert_resource(look);
+    spawn_lot_marks(commands, meshes, materials, &courses, terrain, None, coarse);
+}
 
-    // The start markers: beside each place's start box a board on its exit edge, with a
-    // flag on a tall pole by it (drawn only: nothing to hit).
+/// The lot's start markers: beside each place's start box a board on its exit edge, with
+/// a flag on a tall pole by it (drawn only: nothing to hit), of `courses` on the lot's
+/// ground `terrain`, placed by `at` in the scene (the deck at sea; none: the lot scene's
+/// own). Returns what was spawned.
+fn spawn_lot_marks(
+    commands: &mut Commands,
+    meshes: &mut Assets<Mesh>,
+    materials: &mut Assets<StandardMaterial>,
+    courses: &[crate::courses::Course],
+    terrain: &dyn m7_physics::Terrain,
+    at: Option<crate::lot_brick::Placement>,
+    coarse: bool,
+) -> Vec<Entity> {
+    let mut spawned = Vec::new();
     // (Each challenge's box is its course's, its board where its entry puts it:
     // `challenges::Challenge::board`.)
-    for ((place, ch), course) in crate::challenges::Place::lot().zip(&courses) {
+    for ((place, ch), course) in crate::challenges::Place::lot().zip(courses) {
         let sb = course.start_box;
         let (side, turn) = (ch.board)(sb);
-        let on = |x: f64, z: f64| [x, terrain.height(x, z), z];
+        let on = |x: f64, z: f64| match at {
+            Some(a) => {
+                let p = a.to_frame([x, z]);
+                [p[0], terrain.height(x, z) + a.lift, p[1]]
+            }
+            None => [x, terrain.height(x, z), z],
+        };
         let mid = on(0.5 * (sb[0] + sb[1]), 0.5 * (sb[2] + sb[3]));
+        let own_mid = [0.5 * (sb[0] + sb[1]), 0.5 * (sb[2] + sb[3])];
         // (The lot's places are open ground: the first of the flag's spots will do. Its
         // foot sunk 10 cm, so a slope under it leaves no gap.)
-        let (q, fly) = flag_choices([mid[0], mid[2]], [side, sb[3]], turn)[0];
+        let (q, fly) = flag_choices(own_mid, [side, sb[3]], turn)[0];
         let pole = on(q[0], q[1]);
-        spawn_start_mark(
+        spawned.extend(spawn_start_mark(
             commands,
             meshes,
             materials,
@@ -2006,8 +2044,9 @@ fn spawn_lot_in(
             Some((on(side, sb[3]), turn)),
             Some(([pole[0], pole[1] - 0.1, pole[2]], fly)),
             coarse,
-        );
+        ));
     }
+    spawned
 }
 
 /// Where the flag may stand beside a START board at `board` (x, z) turned by `turn`, for
@@ -2068,7 +2107,8 @@ pub(crate) fn spawn_start_mark(
     board: Option<([f64; 3], f32)>,
     flag: Option<([f64; 3], f32)>,
     coarse: bool,
-) {
+) -> Vec<Entity> {
+    let mut spawned = Vec::new();
     let render = |p: [f64; 3]| crate::origin::to_render(p[0], p[1], p[2]);
     // (The cloth's middle at rest: half its length out and half its depth down.)
     let cloth_mid = |pole: [f64; 3], fly: f32| {
@@ -2083,18 +2123,18 @@ pub(crate) fn spawn_start_mark(
     // (The half box and 1.5 m more: off the box, in no car's way out of it.)
     let (pole, fly) = flag.unwrap_or(([mid[0] + 4.5, mid[1] - 0.1, mid[2]], 0.0));
     let aim = cloth_mid(pole, fly);
-    commands.spawn((
+    spawned.push(commands.spawn((
         WorldEntity,
         StartSpot {
             place,
             at: mid,
             aim,
         },
-    ));
+    )).id());
     // The flag.
     {
         let (mesh, cloth) = flag_mesh(coarse);
-        commands.spawn((
+        spawned.push(commands.spawn((
             WorldEntity,
             StartMark {
                 place,
@@ -2116,10 +2156,10 @@ pub(crate) fn spawn_start_mark(
             })),
             Transform::from_translation(render(pole)).with_rotation(Quat::from_rotation_y(fly)),
             Visibility::Hidden,
-        ));
+        )).id());
     }
     if let Some((at, turn)) = board {
-        commands.spawn((
+        spawned.push(commands.spawn((
             WorldEntity,
             StartMark {
                 place,
@@ -2136,8 +2176,9 @@ pub(crate) fn spawn_start_mark(
             })),
             Transform::from_translation(render(at)).with_rotation(Quat::from_rotation_y(turn)),
             Visibility::Hidden,
-        ));
+        )).id());
     }
+    spawned
 }
 
 /// A flag that stands at all times (`StartMark::always`): a challenge of the list with no
@@ -2899,6 +2940,46 @@ mod tests {
             assert!(nor[cloth..]
                 .iter()
                 .all(|v| (Vec3::from_array(*v).length() - 1.0).abs() < 1e-3));
+        }
+    }
+
+    /// The lot's start marks on its deck at sea are the lot scene's, placed: every spot,
+    /// flag and board (the minimaps' dots are the spots) at the lot's point plus the
+    /// placement's offset and lift.
+    #[test]
+    fn the_deck_s_marks_are_the_lot_s_placed() {
+        type St<'w, 's> = (
+            Commands<'w, 's>,
+            ResMut<'w, Assets<Mesh>>,
+            ResMut<'w, Assets<StandardMaterial>>,
+        );
+        let at = crate::lot_brick::placement();
+        let lot = Layout::parking_lot();
+        let terrain = lot.terrain();
+        let courses = crate::courses::courses(lot.lot_cones);
+        let marks = |placed: Option<crate::lot_brick::Placement>| {
+            let mut world = World::new();
+            world.init_resource::<Assets<Mesh>>();
+            world.init_resource::<Assets<StandardMaterial>>();
+            let mut st: SystemState<St> = SystemState::new(&mut world);
+            let (mut c, mut m, mut mt) = st.get_mut(&mut world).unwrap();
+            let n = spawn_lot_marks(&mut c, &mut m, &mut mt, &courses, &terrain, placed, false).len();
+            st.apply(&mut world);
+            let spots: Vec<_> = world.query::<&StartSpot>().iter(&world).map(|s| (s.place, s.at, s.aim)).collect();
+            let parts: Vec<_> = world.query::<&StartMark>().iter(&world).map(|m| (m.place, m.part == Part::Board, m.at)).collect();
+            (n, spots, parts)
+        };
+        let (n0, s0, p0) = marks(None);
+        let (n1, s1, p1) = marks(Some(at));
+        assert_eq!((n0, s0.len(), p0.len()), (n1, s1.len(), p1.len()));
+        assert_eq!(s0.len(), crate::challenges::Place::lot().count());
+        let moved = |a: [f64; 3]| [a[0] + at.offset[0], a[1] + at.lift, a[2] + at.offset[1]];
+        let near = |a: [f64; 3], b: [f64; 3]| (0..3).all(|i| (a[i] - b[i]).abs() < 1e-9);
+        for (a, b) in s0.iter().zip(&s1) {
+            assert!(a.0 == b.0 && near(moved(a.1), b.1) && near(moved(a.2), b.2), "{a:?} {b:?}");
+        }
+        for (a, b) in p0.iter().zip(&p1) {
+            assert!(a.0 == b.0 && a.1 == b.1 && near(moved(a.2), b.2), "{a:?} {b:?}");
         }
     }
 

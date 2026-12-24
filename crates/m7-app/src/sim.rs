@@ -813,6 +813,15 @@ impl Sim {
         (e.name == crate::lot_brick::LOT).then(|| e.own(x, z))
     }
 
+    /// The lot's own (x, z) under the scene's (x, z): as it is on the lot scene, on its
+    /// deck at sea in the world (`lot_here`); None elsewhere.
+    pub fn lot_point(&self, x: f64, z: f64) -> Option<[f64; 2]> {
+        if self.in_lot() {
+            return Some([x, z]);
+        }
+        self.lot_here(x, z)
+    }
+
     /// Brings the cones `range` (of the layout's list) out, each fresh on its spot, or
     /// takes them away as they lie (not stepped, not touched; `reset_cones_in` puts
     /// them back).

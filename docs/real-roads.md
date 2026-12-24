@@ -667,9 +667,15 @@ pack of its own, a world folder takes it beside its areas.
 
 The lot's picture on the deck is still drawn from the game's own record of the lot, by
 the piece's `between`: bare concrete between the places, with no grass or trees (the
-default), or today's garden; the brick holds what the physics reads. Not there yet: the timed runs, the minimap, the ghost
-and the restart key's spots on the deck, the legs and the boom, and water (off the deck the
-car falls to the seabed).
+default), or today's garden; the brick holds what the physics reads.
+
+**Its timed runs are the lot's**, through the piece's one placement: the courses are built
+in the lot's own metres, their cones where the lot's props start in the world's list
+(`layout::LotProps`), and the car, its cones and its moves (the restart key's home, R's safe
+spots, judged on the piece's own ground) are taken through the placement; the start marks
+and the minimap's dots stand at the lot's points placed, and a ghost is kept in the lot's
+metres, so one recorded on the lot drives on the deck and back. Not there yet: the legs
+and the boom, and water (off the deck the car falls to the seabed).
 
 ## Editing the map
 

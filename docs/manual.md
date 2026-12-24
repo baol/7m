@@ -1216,8 +1216,11 @@ the world scene, on a deck 90 m above the open sea of the northern Adriatic, whe
 bricks include it (`7m --bake-lot`, see [real-roads.md](real-roads.md#the-lot-at-sea)). G
 stops there as `lot`, and `--at` takes the lot's own start names (`gravel`, `circuit`,
 `yard-slalom`, ...). Between the places the deck is bare concrete, with no grass or trees
-(nothing there was ever solid). It drives, sounds and hits as the lot scene does; its timed runs, the
-minimap and the ghost are not there yet. The deck has no rail at its edge: a car that
+(nothing there was ever solid). It drives, sounds and hits as the lot scene does, and its
+timed runs are the lot's: the Scrub Loop and the Test Yard start from their boxes as on the
+lot (their flags, START boards and the minimap's dots stand there), R puts the car on the
+same safe spots, the best times are the same records, and a ghost of the lot drives on the
+deck and back. The deck has no rail at its edge: a car that
 leaves it falls to the seabed, and the restart key (**Backspace**, "back to the start")
 brings it back to its start (the place G or `--at` brought it to), until there is water to
 land in.

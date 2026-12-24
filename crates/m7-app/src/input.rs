@@ -531,7 +531,7 @@ pub(crate) fn act(
     if pressed(Function::Reset) && live {
         // On the Scrub Loop or the Test Yard: to a safe spot nearby (`course_run`).
         let c = sim.0.cars[0].car.cg_position();
-        if sim.0.in_lot() && crate::course_run::in_a_place([c.x, c.z]) {
+        if sim.0.lot_point(c.x, c.z).is_some_and(crate::course_run::in_a_place) {
             reset_ask.0 = true;
         } else {
             sim.0.reset_in_place(0);

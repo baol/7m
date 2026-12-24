@@ -82,6 +82,10 @@ struct Recording {
     /// How far each wheel has rolled [rad], and when that was [s].
     roll: [f64; 4],
     at: f64,
+    /// Where the course's metres lie in the scene (the lot's deck at sea,
+    /// `course_run::OnDeck`): the body is kept in the course's own, so a ghost of the lot
+    /// drives on its deck and back. None: the scene's own.
+    placed: Option<crate::lot_brick::Placement>,
 }
 
 /// The part of a wheel's turn in the body's frame that is its rolling: (the axle, the angle
@@ -102,6 +106,7 @@ impl Recording {
             },
             roll: [0.0; 4],
             at: t0,
+            placed: None,
         }
     }
 
@@ -144,7 +149,10 @@ impl Recording {
             return;
         }
         f[0] = unit(t, UNIT_T);
-        let p = body.translation.vector;
+        let mut p = body.translation.vector;
+        if let Some(a) = self.placed {
+            p -= m7_physics::nalgebra::Vector3::new(a.offset[0], a.lift, a.offset[1]);
+        }
         for (k, v) in [p.x, p.y, p.z].into_iter().enumerate() {
             f[1 + k] = unit(v, UNIT_M);
         }
@@ -167,6 +175,31 @@ impl Ghost {
     }
 
     /// The car `t` seconds after its start, for the render origin `o`; None past its finish.
+    /// `view` for a course whose metres lie in the scene by `placed` (the lot's deck at
+    /// sea, `course_run::OnDeck`; none: the scene's own).
+    pub fn view_placed(
+        &self,
+        t: f64,
+        o: [f64; 2],
+        placed: Option<crate::lot_brick::Placement>,
+    ) -> Option<View> {
+        let Some(a) = placed else {
+            return self.view(t, o);
+        };
+        let mut v = self.view(t, [o[0] - a.offset[0], o[1] - a.offset[1]])?;
+        let up = Vec3::Y * a.lift as f32;
+        v.chassis.p += up;
+        for w in &mut v.wheels {
+            w.p += up;
+        }
+        v.world = [
+            v.world[0] + a.offset[0],
+            v.world[1] + a.lift,
+            v.world[2] + a.offset[1],
+        ];
+        Some(v)
+    }
+
     pub fn view(&self, t: f64, o: [f64; 2]) -> Option<View> {
         let time = |f: &Frame| f[0] as f64 * UNIT_T;
         if t > time(self.frames.last()?) {
@@ -554,7 +587,9 @@ pub fn step(g: &mut Ghosts, runs: &mut Runs, sim: &crate::sim::Sim) {
         return;
     };
     if g.recording.as_ref().is_none_or(|r| r.t0 != run.t0) {
-        g.recording = Some(Recording::new(car, run.t0));
+        let mut r = Recording::new(car, run.t0);
+        r.placed = runs.deck.as_ref().map(|d| d.at);
+        g.recording = Some(r);
     }
     if let Some(r) = g.recording.as_mut().filter(|r| now > r.at) {
         r.take(car, now, false);
@@ -609,7 +644,11 @@ fn draw(
             false => sim.0.ticks as f64 * crate::sim::DT,
         };
         let running = run.filter(|r| r.phase == Phase::Running && now >= r.t0);
-        let view = running.and_then(|r| d.ghost.view(now - r.t0, crate::origin::get()));
+        let placed = runs.deck.as_ref().map(|d| d.at);
+        let view = running.and_then(|r| {
+            d.ghost
+                .view_placed(now - r.t0, crate::origin::get(), placed)
+        });
         let car = &sim.0.cars[0];
         let mut opacity = 0.0;
         if let Some(v) = view {

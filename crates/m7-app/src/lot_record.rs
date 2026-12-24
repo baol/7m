@@ -754,6 +754,8 @@ pub fn write(layout: &Layout, terrain: &LotTerrain) -> Vec<u8> {
         lot_areas: _,
         // (a brick's cones' boxes: none on the lot, whose cones keep to their places)
         placed_cones: _,
+        // (the lot placed at sea: a world scene's, none on the lot)
+        lot_props: _,
     } = layout;
     let mut sections: Vec<W> = Vec::new();
 
@@ -1014,6 +1016,7 @@ pub fn read(bytes: &[u8]) -> Result<(Layout, Vec<Area>), String> {
         grid,
         lot_areas: Vec::new(),
         placed_cones: Vec::new(),
+        lot_props: None,
     };
     Ok((layout, areas))
 }
