@@ -33,15 +33,30 @@ setups, options, the drawer) updates the docs in the same change, not afterwards
   models and data are their owners' work. Code, comments, docs, commit messages, file
   names and the models themselves use our own words and shapes: models carry plain
   surfaces, blank plates and blank number panels. The cars are original low-poly designs
-  inspired by the cars of their period, and each is called by what it is: "roadster",
-  "hatchback 4x4", "city car", "saloon", "sports saloon", "van", "bus". Place names from the map
-  and the names of tools and input devices are welcome.
+  inspired by the cars of their period, and each is called by a name of our own (the next
+  rule). Place names from the map and the names of tools and input devices are welcome.
+- **Each car has a nickname of ours, said with its article, and a trade word.** "La
+  Scheggia", "il Camoscio", "la Piera": the article belongs to the name wherever it
+  is shown, as Italians say it. The nickname is coined the way
+  Italians named their cars themselves: an animal, a diminutive, a given name, a word for
+  how the car goes or what it is like, a number or a letter spelled out. The trade word is the
+  coachbuilders' and the trade's common one for what the car is (barchetta, berlina,
+  utilitaria, coppa, furgone, 4x4), written small. The bus is called by the plain word,
+  "il Bus". A new nickname is searched on the web as a car, a maker
+  and a nickname, past and present, in Italy and abroad, and is used when the search
+  finds it free; the search and its date go in the car's design note. Docs introduce a
+  car once as "la Piera, the city car" and then use the name; the game shows the
+  name alone. The name without its article is also the car's key (`--car piera`, its
+  setups folder, its model file) and its word in the code (`cars/piera.rs`,
+  `CarKind::Piera`, `CarParams::piera()`, `tests/piera.rs`); comments go on saying in
+  English what the car is. The names so far are the table of
+  `docs/superpowers/specs/2026-12-19-car-names-design.md`.
 - **Say where every figure comes from.** In the code and the design notes, give each
   figure's basis by kind (factory dimension sheet, period road test, parts catalogue,
   estimate) and flag what is assumed. Facts and measurements can be used; text, tables,
   drawings and pictures are not copied. The full list of sources, by name, goes to the
   owner with the work.
-- **The roadster must not change.** `crates/m7-physics/tests/regression.rs` holds a hashed
+- **La Scheggia, the roadster, must not change.** `crates/m7-physics/tests/regression.rs` holds a hashed
   trace of it and is never re-recorded; `7m --selftest` must print the same lines for
   every existing car, apart from wall-clock times. Save the output before a change and
   diff it after.
@@ -91,7 +106,7 @@ cargo build --release --target wasm32-unknown-unknown -p m7-app --bin 7m   # the
   the same checks on GitHub are paid, so neither is a way to find out whether a change
   works. The order is:
   1. While working, build and run only what the change touches: the test files or
-     modules it affects (`cargo test --release -p m7-physics --test saloon`,
+     modules it affects (`cargo test --release -p m7-physics --test paciosa`,
      `cargo test --release -p m7-app -- course_tests::`), and the self-test or a render
      when the change shows there.
   2. Run first the tests you think may fail: the ones the change touches, the checks with
@@ -123,14 +138,14 @@ cargo build --release --target wasm32-unknown-unknown -p m7-app --bin 7m   # the
   never reaches (`M7_SNAPSHOT_AT_FRAME=999999`) to keep the window hidden. `--bench`
   always opens a visible window: run it only when asked.
 - Look at every picture you produce before describing it. A look change is shown to the
-  owner before it is called done; the city car is held to a higher bar than the rest and
+  owner before it is called done; la Piera is held to a higher bar than the rest and
   its accepted exterior and cabin are not changed without asking.
 - Say what was run and what was not. "Compiles" is not "runs": the web build in a browser,
   a real wheel, a real controller and the Windows package on Windows are separate checks.
 
 ## Adding a car
 
-A car is data plus a view. Read `cars/hatchback_4x4.rs` and `cars/city_car.rs` and their
+A car is data plus a view. Read `cars/camoscio.rs` and `cars/piera.rs` and their
 tests first and follow them.
 
 1. **Physics** (`crates/m7-physics`): a new `cars/<name>.rs` with `CarParams::<name>()`,
@@ -157,16 +172,16 @@ tests first and follow them.
    `parking.rs` parks every kind at the roadside or names it as one that is not parked
    (its fallbacks and its test).
 5. **Game side** (`crates/m7-app/src`): the car is described once, in its own files;
-   follow `cars/city_car.rs` and `cars/cup_hatchback.rs`.
+   follow `cars/piera.rs` and `cars/peperina.rs`.
    - `cars/<name>.rs` builds its `CarDef`: names, parameters and engines, contact outline
-     and underbody (the outline here, the underbody in its physics; the roadster's outline
-     is `contact.rs`'s `ROADSTER_SHAPE`, the contact model's default), cameras, the
+     and underbody (the outline here, the underbody in its physics; la Scheggia's outline
+     is `contact.rs`'s `SCHEGGIA_SHAPE`, the contact model's default), cameras, the
      speedometer (the rev counter comes from the engine's own limits), the engine voice
      (pitched from the engine's cylinders and firing intervals), the steering-wheel turn,
      its setups folder `setups/<car>/`, its body (`VehicleKind`) and cabin, its tyre sets
      and their pressure law (`tuning::PressureLaw`; a car whose pressure does not do what
-     the shared law's text says writes its own pressure tunables with its own text, as the
-     saloon does), its own tunables and ranges and the common ones it hides
+     the shared law's text says writes its own pressure tunables with its own text, as la
+     Paciosa does), its own tunables and ranges and the common ones it hides
      (`hidden_tunables`), and its options: one `CarOption` each, with its drawer row,
      command-line flag and key in `car.json`. Where an option lives (`Holder`) decides how
      it behaves: a setting is saved when chosen, a part the car keeps is fitted whenever
@@ -182,13 +197,13 @@ tests first and follow them.
      model's (`vehicles::GlassTint` on its `VehicleMesh`).
    - `cars/<name>/selftest.rs`: its part of the self-test (lines after the existing ones).
    - Its cabin for the cockpit camera, a `car_view::Cabin` in `cars/<name>/cabin.rs`
-     (the place for new cars, as the saloon's; the two older cabins, `city_cabin.rs`
-     and `cup_cabin.rs`, stay beside each other at the top).
+     (the place for new cars, as la Paciosa's; the two older cabins, `piera_cabin.rs`
+     and `peperina_cabin.rs`, stay beside each other at the top).
    - `vehicles.rs`: the driven body's builder (wheels as parts, glass apart) and its
      rows in the hash tests; a parked kind's mesh is not edited, the driven body is a
      code path of its own. `--show-vehicle` shows the parked kinds only (with
      `,body`, a parked kind without its wheels); a driven body with a builder of its
-     own (the saloon's four-door) is seen by driving it: `--screenshot --car <name>`.
+     own (la Paciosa's four-door) is seen by driving it: `--screenshot --car <name>`.
    - `car_view.rs`: only when the cabin needs a mechanism the others lack. Dials on any
      scale are `DialNeedle` (speed or engine speed, 270 degrees); the wheel, the lever
      and the tied parts are there already.
@@ -275,11 +290,11 @@ entry and its course; none of them is edited for a new challenge.
    in `world::place_rects` (trees and grass keep off it), its bounds in
    `layout::place_bounds`, a gate in the walls, and what stands on it in
    `Layout::parking_lot`'s obstacles, appended after every existing one (the physics
-   and the roadster's regression trace depend on the indices). A gate is not only
+   and la Scheggia's regression trace depend on the indices). A gate is not only
    appended: cutting one splits an existing wall piece in its place in the obstacle list
    (`Layout::parking_lot`, the east and south walls' gates), which changes an existing
    obstacle and can move a car's run into that wall: save the self-test's output before,
-   diff it after, and run the roadster's regression (`m7-physics --test regression`).
+   diff it after, and run la Scheggia's regression (`m7-physics --test regression`).
    The table's `area` puts it in the terrain, `training::place_at` and R's places.
 5. **Its tests**: the table's own (`challenges::tests`) walk every entry with no edit
    (each row its variant's, keys and names unique, no two challenges' ground

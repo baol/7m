@@ -46,8 +46,8 @@ mirror twins); `shared/check.py` looks at the finished car from outside.
 
 ## Housekeeping
 19. **Budget per part:** body 1,500 triangles, cabin 400, each wheel 100; a cabin that carries the
-    room (rule 6) has 700, its trim included. The count is reported with every change. (700: the
-    saloon, the first built that way, has 690.)
+    room (rule 6) has 700, its trim included. The count is reported with every change. (700: la
+    Paciosa, the saloon, the first built that way, has 690.)
 20. **Mirrored exactly, named by the contract**, with pivots where things turn. One-sided on
     purpose: wipers, filler flap, exhaust, the driver's controls.
 

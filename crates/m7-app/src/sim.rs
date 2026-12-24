@@ -1572,9 +1572,9 @@ mod tests {
             ("R", |s, _, _| s.reset_in_place(0)),
             ("back to the start", |s, _, _| s.reset_to_start(0)),
             ("a jump", |s, p, yaw| s.teleport(0, p, yaw)),
-            ("another car", |s, _, _| s.set_car(0, CarKind::CityCar)),
+            ("another car", |s, _, _| s.set_car(0, CarKind::Piera)),
             ("another car where it stands", |s, _, _| {
-                s.change_car_in_place(0, CarKind::Roadster)
+                s.change_car_in_place(0, CarKind::Scheggia)
             }),
             ("the cones", |s, _, _| s.reset_cones()),
         ];
@@ -1620,7 +1620,7 @@ mod tests {
     /// (`contact::CAR_PIECES`), so a cone under it has not flown over the bumper.
     #[test]
     fn a_square_hit_does_not_lift_the_cone() {
-        for kind in [CarKind::Roadster, CarKind::CityCar] {
+        for kind in [CarKind::Scheggia, CarKind::Piera] {
             let h = cone_hit(kind, 40.0);
             assert!(
                 h.h_peak < 0.2,
@@ -1919,7 +1919,7 @@ mod tests {
         );
         assert!(!near(chosen, spawn));
         // Driven away, then every car in turn: each starts at the chosen start.
-        for kind in CarKind::ALL.into_iter().skip(1).chain([CarKind::Roadster]) {
+        for kind in CarKind::ALL.into_iter().skip(1).chain([CarKind::Scheggia]) {
             sim.teleport(0, [10.0, -20.0], 0.0);
             sim.set_car(0, kind);
             assert_eq!(sim.cars[0].kind, kind);
@@ -1931,7 +1931,7 @@ mod tests {
         assert!(near(pose(&sim), chosen));
         // A start chosen in another scene does not apply here: the lot's own start.
         sim.cars[0].start_at = Some((SceneId::TusaCefalu, "-60,12,90".into()));
-        sim.set_car(0, CarKind::CityCar);
+        sim.set_car(0, CarKind::Piera);
         assert!(near(pose(&sim), spawn), "{:?}", pose(&sim));
     }
 
@@ -1960,7 +1960,7 @@ mod tests {
         assert_eq!(sim.set_start(0, "north-corner").unwrap(), "North Corner");
         let chosen = pose(&sim);
         assert!(near(chosen, (40.0, 30.0, 1.0)), "{chosen:?}");
-        sim.set_car(0, CarKind::Hatchback4x4);
+        sim.set_car(0, CarKind::Camoscio);
         assert!(near(pose(&sim), chosen));
     }
 
@@ -1978,7 +1978,7 @@ mod tests {
         let place = names.last().expect("the road has places").clone();
         sim.set_start(0, &place).unwrap();
         let chosen = pose(&sim);
-        sim.set_car(0, CarKind::CupHatchback);
+        sim.set_car(0, CarKind::Peperina);
         assert!(near(pose(&sim), chosen), "{:?} vs {chosen:?}", pose(&sim));
         sim.set_scene(SceneId::Lot).unwrap();
         assert!(near(pose(&sim), (-80.0, 0.0, 0.0)), "the lot's own start");

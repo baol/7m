@@ -567,13 +567,13 @@ mod tests {
         extra.length_m = None;
         list.push(extra);
         for e in &list {
-            let r = row(e, &runs, "roadster");
+            let r = row(e, &runs, "scheggia");
             assert_eq!(r.name, e.name);
             assert!(!r.kind.is_empty() && !r.place.is_empty(), "{r:?}");
             assert_eq!(r.best, NONE, "no runs: a dash ({r:?})");
             assert_eq!(r.length == NONE, e.length_m.is_none(), "{r:?}");
         }
-        let at = |id: &str| row(list.iter().find(|e| e.id == id).unwrap(), &runs, "roadster");
+        let at = |id: &str| row(list.iter().find(|e| e.id == id).unwrap(), &runs, "scheggia");
         assert_eq!(at("coast").kind, "race");
         assert_eq!(at("coast").place, "SS113 coast road");
         assert_eq!(at("yard").place, "parking lot");
@@ -587,7 +587,7 @@ mod tests {
     fn the_best_is_the_car_driven() {
         let mut runs = Runs::for_tests();
         runs.bests.rows.insert(
-            ("yard".into(), "roadster".into()),
+            ("yard".into(), "scheggia".into()),
             crate::courses::Best {
                 total: Some(62.7),
                 ..Default::default()
@@ -595,8 +595,8 @@ mod tests {
         );
         let list = the_list();
         let yard = list.iter().find(|e| e.id == "yard").unwrap();
-        assert_eq!(row(yard, &runs, "roadster").best, clock_text(62.7));
-        assert_eq!(row(yard, &runs, "city-car").best, NONE);
+        assert_eq!(row(yard, &runs, "scheggia").best, clock_text(62.7));
+        assert_eq!(row(yard, &runs, "piera").best, NONE);
     }
 
     /// The hall of fame: the best run per car (or per driver) on the course as it is,
@@ -622,10 +622,10 @@ mod tests {
             game: "0.0.0".into(),
         };
         runs.records.runs = vec![
-            run("v", "Ann", "city-car", 1300.0),
-            run("v", "Bo", "city-car", 1280.0),
-            run("v", "Ann", "roadster", 1200.0),
-            run("old", "Cy", "roadster", 1100.0),
+            run("v", "Ann", "piera", 1300.0),
+            run("v", "Bo", "piera", 1280.0),
+            run("v", "Ann", "scheggia", 1200.0),
+            run("old", "Cy", "scheggia", 1100.0),
         ];
         runs.records.courses.push(road_records::CourseNote {
             version: "v".into(),
@@ -647,17 +647,17 @@ mod tests {
         let s = |c: &str, d: &str, t: f64| (c.to_string(), d.to_string(), t);
         assert_eq!(
             keys(&runs, false),
-            vec![s("roadster", "Ann", 1200.0), s("city-car", "Bo", 1280.0)]
+            vec![s("scheggia", "Ann", 1200.0), s("piera", "Bo", 1280.0)]
         );
         assert_eq!(
             keys(&runs, true),
-            vec![s("roadster", "Ann", 1200.0), s("city-car", "Bo", 1280.0)]
+            vec![s("scheggia", "Ann", 1200.0), s("piera", "Bo", 1280.0)]
         );
-        runs.records.runs.push(run("v", "Bo", "roadster", 1250.0));
+        runs.records.runs.push(run("v", "Bo", "scheggia", 1250.0));
         assert_eq!(
             keys(&runs, true)[1],
-            s("roadster", "Bo", 1250.0),
-            "Bo's best is the roadster now"
+            s("scheggia", "Bo", 1250.0),
+            "Bo's best is la Scheggia now"
         );
     }
 

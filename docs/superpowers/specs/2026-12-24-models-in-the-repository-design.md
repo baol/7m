@@ -155,7 +155,7 @@ models/
   build.sh             build.sh [CAR...] | --check | --open CAR
   shared/              helpers.py, start.py, clean.py, check.py
   cars/<car>/          README.md, build/NNN-what.py, built.txt, and start.glb where it is
-                       the car's own (the sports saloon reads ../saloon/start.glb)
+                       the car's own (la Lepre reads ../paciosa/start.glb)
   people/              the figure, the same form
 assets/models/
   cars/<car>.glb       one file per car, driven and parked

@@ -535,7 +535,7 @@ are not fall into five situations, open:
 - A lane mapped as passing under a house (a short `tunnel=yes` piece) gets a road tunnel's
   entrance arch and walls standing in the lane (6 drives).
 - Hairpins of about 150 degrees between houses, with a retaining wall or a railing on the
-  inside: the roadster cannot turn (3).
+  inside: la Scheggia cannot turn (3).
 - A steep bend between retaining walls closer than the car needs (1).
 - Bollards (the baker's, across a footway where it leaves a street) where a lane opens
   onto a square or into a courtyard (3).

@@ -194,7 +194,7 @@ Points that hold the design together:
   over shared pieces, and one for the traction aid, a layer over the throttle: a kind uses
   no other kind and has its own figures, so one is changed on its own, and nothing in
   `controls/` knows a car. The full lock the keys and the stick's flick are calibrated on
-  is the roadster's, computed once by the game (`cars::keys_base_lock_deg`) and handed to
+  is la Scheggia's, computed once by the game (`cars::keys_base_lock_deg`) and handed to
   each controller when it is built.
   The figures are data: a file per kind of device (`assets/controls/keyboard.json`,
   `controller.json`, `assets/wheels/wheel.json`) and one for the traction aid, which is the
@@ -288,10 +288,11 @@ Points that hold the design together:
   export: the code is the source, the file the copy.
 - **The Blender cars' sources stand beside the game.** `models/` holds the scripts that build the
   cars in Blender, their starting files and the steps they share; what they make goes to
-  `target/models/`. The game does not read the folder; `--models DIR` takes the built files of
-  four cars so far.
-- **What stands on a body is apart from it.** Mirrors, wipers, aerials, tailpipes, racks, the
-  roadster's hoop and what a trim adds (`trim_`) are nodes of their own
+  `target/models/`, each file and its root node named by the car's key, as the reader asks. The
+  game does not read the folder; `--models DIR` takes the built files of il Camoscio, la
+  Peperina, la Paciosa and the bus so far.
+- **What stands on a body is apart from it.** Mirrors, wipers, aerials, tailpipes, racks, la
+  Scheggia's hoop and what a trim adds (`trim_`) are nodes of their own
   (`model_contract::ATTACHMENTS`), split from the builders' one mesh by the export. The
   readers join them to the body to draw it and leave what gives way out of its size; a
   trim's parts are measured with it.
@@ -301,7 +302,7 @@ Points that hold the design together:
   code path gives its parts, so the systems that move, show and hide them are the same. The
   node is the pivot and the axis; the law of the movement stays code (`model_car::works`), but for a
   lever's gate, which its node may give (`m7_gate_deg`).
-  The links, the frame and the city car's cloth roof are built in code in both cases. The
+  The links, the frame and la Piera's cloth roof are built in code in both cases. The
   tests spawn each car both ways, drive both, and compare every entity on every frame.
 - **World in f64, GPU in f32.** Physics runs in world coordinates; everything drawn is
   placed relative to a render origin kept near the car (`origin.rs`). Meshes are built
@@ -584,7 +585,7 @@ the same flag. Builds without the real sky (web, iPad, hole checks) see `sky::su
    request on the control channel that answers from the `CarDef` table, used by `m7-mcp`
    to fill its descriptions on connect, with today's text as the fallback when the game is
    not running.
-5. **"The roadster must not change" is checked by hand.** The regression trace's hashes
+5. **"La Scheggia must not change" is checked by hand.** The regression trace's hashes
    match a macOS build only, so `ci.yml` skips it and the check depends on a Mac run
    before each physics change. The same holds for one check of the ground set: the hash
    that ties the earth behind walls to the code before the set

@@ -836,7 +836,7 @@ mod tests {
     /// with 30 from 100).
     #[test]
     fn a_ghosts_fast_wheels_roll_as_they_did() {
-        let (g, seen) = drive(CarKind::Roadster, 9.0, 4);
+        let (g, seen) = drive(CarKind::Scheggia, 9.0, 4);
         let roll = |f: &Frame| f[8 + 5] as f64 * UNIT_A;
         let most = g
             .frames
@@ -857,7 +857,7 @@ mod tests {
     /// format's, is no ghost.
     #[test]
     fn a_ghost_survives_its_file() {
-        let (mut g, _) = drive(CarKind::CupHatchback, 20.0, 1);
+        let (mut g, _) = drive(CarKind::Peperina, 20.0, 1);
         // (A field of the leaderboard's that this game does not know comes back too.)
         g.entry["driver"] = json!("Ann \"é\"");
         g.entry["later"] = json!([1, null]);
@@ -901,7 +901,7 @@ mod tests {
     #[test]
     fn the_faster_run_is_the_ghost() {
         let terrain = crate::sim::Sim::new().terrain.clone();
-        let car = SimCar::new(CarKind::Roadster, terrain, Settings::fixture());
+        let car = SimCar::new(CarKind::Scheggia, terrain, Settings::fixture());
         let mut g = Ghosts::default();
         let key = |car: &str| Key {
             car: car.into(),
@@ -933,7 +933,7 @@ mod tests {
             ..default()
         };
         assert!(of(60.0).is_of(&key("bus", "yard", "v")));
-        assert!(!of(60.0).is_of(&key("saloon", "yard", "v")));
+        assert!(!of(60.0).is_of(&key("paciosa", "yard", "v")));
         assert!(!of(60.0).is_of(&key("bus", "circuit", "v")));
         assert!(!of(60.0).is_of(&key("bus", "yard", "w")));
         assert!(!of(0.0).is_of(&key("bus", "yard", "v")), "never beaten");
@@ -974,7 +974,7 @@ mod tests {
         let (_, own, _) = count(&mut app);
         assert!(own > 4);
         // A run of 2 s whose car stood 10 m off.
-        let (mut g, _) = drive(CarKind::CityCar, 2.0, 1);
+        let (mut g, _) = drive(CarKind::Piera, 2.0, 1);
         let at = app.world().resource::<SimRes>().0.cars[0]
             .car
             .chassis_pose()
@@ -1050,7 +1050,7 @@ mod tests {
             total: Some(total),
             ..default()
         };
-        for (car, total) in [("roadster", 60.0), ("bus", 50.0)] {
+        for (car, total) in [("scheggia", 60.0), ("bus", 50.0)] {
             runs.bests
                 .rows
                 .insert(("yard".into(), car.into()), best(total));
@@ -1084,7 +1084,7 @@ mod tests {
         };
         g.own.ghost = Some(Arc::new(mine));
         assert_eq!(g.wanted(Choice::Place).unwrap().total(), 48.0);
-        let row = ("yard".into(), "roadster".into());
+        let row = ("yard".into(), "scheggia".into());
         runs.bests.rows.insert(row, best(48.0));
         g.seen = None;
         step(&mut g, &mut runs, &sim);

@@ -7,4 +7,4 @@ mkdir -p target/models/bus
 blender -b --python-exit-code 1 --python models/cars/bus/build/001-build.py -- models/cars/bus/start.glb target/models/bus/bus.blend
 ```
 
-The `.glb` is written beside the `.blend`. The faces it is known to leave open are listed as `KNOWN` in the script.
+The `.glb` is written beside the `.blend`. The faces it is known to leave open are listed as `KNOWN` in the script. The game reads the finished file as `cars/bus.glb`, with `bus` on its root.

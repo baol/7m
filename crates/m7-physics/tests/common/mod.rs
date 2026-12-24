@@ -13,7 +13,7 @@ use m7_physics::{Car, CarParams, Controls};
 pub const DT: f64 = 0.001;
 
 pub fn car() -> Car {
-    Car::new(CarParams::roadster())
+    Car::new(CarParams::scheggia())
 }
 
 /// Full-throttle acceleration with slip-limited throttle and red-line shifts.

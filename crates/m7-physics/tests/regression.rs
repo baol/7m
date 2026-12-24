@@ -212,7 +212,7 @@ enum Config {
 }
 
 fn params(cfg: Config) -> CarParams {
-    let mut p = CarParams::roadster();
+    let mut p = CarParams::scheggia();
     match cfg {
         Config::Base => {}
         Config::Engine16 => p.engine = EngineParams::i4_1600(),

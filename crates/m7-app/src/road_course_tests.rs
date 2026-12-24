@@ -1492,7 +1492,7 @@ fn a_reset_keeps_the_clock_and_a_teleport_ends_the_run_with_a_word() {
     g.run_to(&c, 800.0, 30.0);
     assert!(!g.sim.hint_cones.is_empty(), "the hints are out under way");
     let before = g.sim.cars[0].car.chassis_pose().translation;
-    g.sim.change_car_in_place(0, crate::cars::CarKind::CityCar);
+    g.sim.change_car_in_place(0, crate::cars::CarKind::Piera);
     g.t += 0.05;
     g.sim.ticks = (g.t / crate::sim::DT).round() as u64;
     step(&mut g.runs, &mut g.sim, false);
@@ -1510,7 +1510,7 @@ fn a_reset_keeps_the_clock_and_a_teleport_ends_the_run_with_a_word() {
     // The same through the tools' path (`set_car`, which also goes back to the start).
     let mut g = Road::armed(&r);
     g.run_to(&c, 800.0, 30.0);
-    g.sim.set_car(0, crate::cars::CarKind::CityCar);
+    g.sim.set_car(0, crate::cars::CarKind::Piera);
     g.t += 0.05;
     g.sim.ticks = (g.t / crate::sim::DT).round() as u64;
     step(&mut g.runs, &mut g.sim, false);

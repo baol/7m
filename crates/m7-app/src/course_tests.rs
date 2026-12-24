@@ -18,12 +18,12 @@ use crate::training::Look;
 use m7_physics::nalgebra::{Point3, Vector3};
 
 const CARS: [(&str, CarKind, bool); 7] = [
-    ("roadster", CarKind::Roadster, false),
-    ("hatchback 4x4, lever out", CarKind::Hatchback4x4, false),
-    ("hatchback 4x4, lever in", CarKind::Hatchback4x4, true),
-    ("city car", CarKind::CityCar, false),
-    ("cup hatchback", CarKind::CupHatchback, false),
-    ("saloon", CarKind::Saloon, false),
+    ("scheggia", CarKind::Scheggia, false),
+    ("il Camoscio, lever out", CarKind::Camoscio, false),
+    ("il Camoscio, lever in", CarKind::Camoscio, true),
+    ("la Piera", CarKind::Piera, false),
+    ("la Peperina", CarKind::Peperina, false),
+    ("paciosa", CarKind::Paciosa, false),
     ("bus", CarKind::Bus, false),
 ];
 
@@ -287,8 +287,8 @@ fn wet_pad_grip_against_its_source() {
         WET_BAND[0], WET_BAND[1]
     );
     for (name, kind) in [
-        ("roadster", CarKind::Roadster),
-        ("city car", CarKind::CityCar),
+        ("scheggia", CarKind::Scheggia),
+        ("la Piera", CarKind::Piera),
     ] {
         let (dry, wet) = (braking(kind, false), braking(kind, true));
         let ratio = wet / dry;
@@ -334,7 +334,7 @@ fn step_cost_on_the_courses() {
         spots.push((k.into(), p, yaw, None));
     }
     for (name, p, yaw, way) in spots {
-        let mut sim = sim_for(CarKind::Hatchback4x4, true);
+        let mut sim = sim_for(CarKind::Camoscio, true);
         let mut r = runs();
         sim.teleport(0, p, yaw);
         settle(&mut sim);
@@ -376,7 +376,7 @@ fn step_cost_stuck_in_the_mud() {
     let c = Circuit::shared();
     let p = c.geo.ways[1].at(c.geo.bog.c);
     // (The 4x4 with the lever in: the one car that drives all four wheels.)
-    let kind = CarKind::Hatchback4x4;
+    let kind = CarKind::Camoscio;
     let mut sim = sim_for(kind, true);
     sim.teleport(0, p.p, yaw_of(p.t));
     settle(&mut sim);
@@ -423,7 +423,7 @@ fn reset_keeps_another_places_run_ending() {
     // A Test Yard run with its clock going while the car stands on the loop: R there puts
     // the car back on the loop but leaves the yard run's grace timer alone, so the yard
     // run still ends (and a loop run starts) however often R is pressed.
-    let mut sim = sim_for(CarKind::CityCar, false);
+    let mut sim = sim_for(CarKind::Piera, false);
     let mut r = runs();
     step(&mut r, &mut sim, false);
     let ky = r
@@ -496,7 +496,7 @@ fn reset_elsewhere() {
     // In the test yard, R puts the car on its way through the challenges.
     let y = TestYard::shared();
     let course = Course::yard(y, 0);
-    let mut sim = sim_for(CarKind::CityCar, false);
+    let mut sim = sim_for(CarKind::Piera, false);
     let mut r = runs();
     let q = course.spots[course.spots.len() / 2].p;
     sim.teleport(0, [q[0] + 2.0, q[1] + 1.0], 1.0);
@@ -655,7 +655,7 @@ fn r_along_the_lap_and_the_trial() {
                 let stops = &stops;
                 let (lap_step, key_step) = (&lap_step, &key_step);
                 sc.spawn(move || {
-                    let mut sim = sim_for(CarKind::Hatchback4x4, true);
+                    let mut sim = sim_for(CarKind::Camoscio, true);
                     stops
                         .iter()
                         .skip(t)
@@ -954,7 +954,7 @@ fn a_car_stuck_in_the_bog_gets_out_with_r() {
     }
     assert!(
         stuck_in_bog > 0,
-        "neither the roadster nor the saloon stuck in the bog"
+        "neither la Scheggia nor la Paciosa stuck in the bog"
     );
 }
 
@@ -1453,7 +1453,7 @@ fn windrows_are_crossed_and_climbed() {
     // the windrow, slides across the track and stops astride the one on the other side
     // (6.5 m beyond the way's line). R brings it back. Every other car gets out at both
     // angles and climbs back.
-    assert_eq!(fails, [("cup hatchback, slicks", "stuck going out")]);
+    assert_eq!(fails, [("la Peperina, slicks", "stuck going out")]);
 }
 
 /// A car left on a windrow lengthwise, astride its crest (the floor on it): the driver
@@ -1534,9 +1534,9 @@ fn off_a_windrow(kind: CarKind, lever: bool, road: bool) -> Option<f64> {
 /// slicks and the saloon. The 4x4 and the city car got off both. The owner's call on the
 /// lap before: it stands, R brings them back.
 const BEACHED_ASTRIDE: [&str; 4] = [
-    "cup hatchback, slicks",
-    "cup hatchback, road tyres",
-    "saloon",
+    "la Peperina, slicks",
+    "la Peperina, road tyres",
+    "paciosa",
     "bus",
 ];
 
@@ -1674,7 +1674,7 @@ const BEYOND_A_WINDROW: f64 = 35.2;
 #[test]
 fn r_from_the_land_after_a_move_goes_to_the_nearest_line() {
     let c = Circuit::shared();
-    let mut sim = sim_for(CarKind::Hatchback4x4, true);
+    let mut sim = sim_for(CarKind::Camoscio, true);
     let mut r = runs();
     // On the Trial: a tick there records it.
     let trial = &c.routes.iter().find(|x| x.key == "trial").unwrap().pts;
@@ -1714,7 +1714,7 @@ fn r_off_the_track_with_a_run_going() {
     let target = (0..plan.len() / 2)
         .min_by(|&a, &b| d2(plan[a].0, m).total_cmp(&d2(plan[b].0, m)))
         .unwrap();
-    let mut sim = sim_for(CarKind::Hatchback4x4, true);
+    let mut sim = sim_for(CarKind::Camoscio, true);
     let s0 = &c.stations[0];
     sim.teleport(0, s0.start, s0.yaw);
     settle(&mut sim);
@@ -1759,7 +1759,7 @@ fn r_off_the_track_with_a_run_going() {
 #[test]
 fn a_lap_driven_is_a_ghost() {
     let lap = &Circuit::shared().geo.ways[0];
-    let mut sim = sim_for(CarKind::Hatchback4x4, true);
+    let mut sim = sim_for(CarKind::Camoscio, true);
     let (p, yaw) = Circuit::shared().start("circuit").unwrap();
     sim.teleport(0, p, yaw);
     settle(&mut sim);
@@ -1784,13 +1784,13 @@ fn a_lap_driven_is_a_ghost() {
             crate::ghost::step(&mut g, &mut r, &sim);
         }
     }
-    let best = r.bests.get(Place::Circuit, "hatchback-4x4").total.expect("a best lap");
+    let best = r.bests.get(Place::Circuit, "camoscio").total.expect("a best lap");
     let ghost = g.best().expect("a ghost");
     assert_eq!(ghost.total(), best);
     let entry = &ghost.entry;
     assert_eq!(entry["challenge"], "circuit");
     assert_eq!(entry["version"], r.ghost_key(&sim).unwrap().course);
-    assert_eq!(entry["class"]["car"], "hatchback-4x4");
+    assert_eq!(entry["class"]["car"], "camoscio");
     // (The aid was on for a moment of the lap only: it is a lap with the aid.)
     assert_eq!(entry["class"]["aid"], true);
     let splits = entry["splits_s"].as_array().unwrap();

@@ -48,32 +48,32 @@ pub(crate) const LAYER_VEHICLE_GLASS: u8 = 16;
 /// city cars, 20 % saloons, 20 % hatchbacks, 10 % sports saloons and 15 % vans.
 const KIND_TRY: [(VehicleKind, f64); 6] = [
     // (a few: about the 6 of 236 the coast road had when they were placed apart)
-    (VehicleKind::Hatchback4x4, 0.05),
-    (VehicleKind::Van, 0.24),
-    (VehicleKind::Saloon, 0.26),
-    (VehicleKind::SportSaloon, 0.17),
-    (VehicleKind::Hatchback, 0.16),
-    (VehicleKind::CityCar, 0.12),
+    (VehicleKind::Camoscio, 0.05),
+    (VehicleKind::Berta, 0.24),
+    (VehicleKind::Paciosa, 0.26),
+    (VehicleKind::Lepre, 0.17),
+    (VehicleKind::Codamozza, 0.16),
+    (VehicleKind::Piera, 0.12),
 ];
 
 /// The kinds tried in turn where `kind` was drawn: itself, then shorter ones.
 fn fallbacks(kind: VehicleKind) -> &'static [VehicleKind] {
     match kind {
-        VehicleKind::Van => &[VehicleKind::Van, VehicleKind::CityCar],
-        VehicleKind::Saloon => &[
-            VehicleKind::Saloon,
-            VehicleKind::Hatchback,
-            VehicleKind::CityCar,
+        VehicleKind::Berta => &[VehicleKind::Berta, VehicleKind::Piera],
+        VehicleKind::Paciosa => &[
+            VehicleKind::Paciosa,
+            VehicleKind::Codamozza,
+            VehicleKind::Piera,
         ],
-        VehicleKind::SportSaloon => &[
-            VehicleKind::SportSaloon,
-            VehicleKind::Hatchback,
-            VehicleKind::CityCar,
+        VehicleKind::Lepre => &[
+            VehicleKind::Lepre,
+            VehicleKind::Codamozza,
+            VehicleKind::Piera,
         ],
-        VehicleKind::Hatchback => &[VehicleKind::Hatchback, VehicleKind::CityCar],
-        VehicleKind::Hatchback4x4 => &[VehicleKind::Hatchback4x4, VehicleKind::CityCar],
-        VehicleKind::CupHatchback => &[VehicleKind::CupHatchback],
-        VehicleKind::CityCar => &[VehicleKind::CityCar],
+        VehicleKind::Codamozza => &[VehicleKind::Codamozza, VehicleKind::Piera],
+        VehicleKind::Camoscio => &[VehicleKind::Camoscio, VehicleKind::Piera],
+        VehicleKind::Peperina => &[VehicleKind::Peperina],
+        VehicleKind::Piera => &[VehicleKind::Piera],
     }
 }
 
@@ -631,9 +631,9 @@ impl<'a> Ctx<'a> {
                 acc += share;
                 u < acc
             })
-            .map_or(VehicleKind::CityCar, |k| k.0);
+            .map_or(VehicleKind::Piera, |k| k.0);
         let n = match kind {
-            VehicleKind::CityCar | VehicleKind::Van => vehicles::CLASSIC_COLOURS,
+            VehicleKind::Piera | VehicleKind::Berta => vehicles::CLASSIC_COLOURS,
             _ => PALETTE.len(),
         };
         (kind, ((r() * n as f64) as usize).min(n - 1))
@@ -1469,7 +1469,7 @@ mod tests {
             };
             let (sc, t) = (&road.scene, road.terrain.as_ref());
             let list = for_road(&road);
-            let vans = list.iter().filter(|p| p.kind == VehicleKind::Van).count();
+            let bertas = list.iter().filter(|p| p.kind == VehicleKind::Berta).count();
             let per_kind: Vec<String> = VehicleKind::ALL
                 .iter()
                 .map(|&k| {
@@ -1491,7 +1491,7 @@ mod tests {
                 // Every kind among them, city cars the most.
                 for k in VehicleKind::ALL {
                     // (the cup hatchback is a racing car: not parked at the roadside)
-                    if k == VehicleKind::CupHatchback {
+                    if k == VehicleKind::Peperina {
                         continue;
                     }
                     let n = list.iter().filter(|p| p.kind == k).count();
@@ -1499,7 +1499,7 @@ mod tests {
                     assert!(
                         n <= list
                             .iter()
-                            .filter(|p| p.kind == VehicleKind::CityCar)
+                            .filter(|p| p.kind == VehicleKind::Piera)
                             .count(),
                         "{}: more {} than city cars",
                         sc.name,
@@ -1514,8 +1514,8 @@ mod tests {
                 list.len()
             );
             assert!(
-                vans * 3 <= list.len(),
-                "{}: {vans} vans of {}",
+                bertas * 3 <= list.len(),
+                "{}: {bertas} vans of {}",
                 sc.name,
                 list.len()
             );
@@ -1707,7 +1707,7 @@ mod tests {
         );
         assert!(
             !ok((0.0, 0.12 / 1.12), (0.0, 0.0)),
-            "two wheels up a kerb (city car track)"
+            "two wheels up a kerb (la Piera track)"
         );
         assert!(
             ok((0.10, 0.06), (0.09, 0.05)),

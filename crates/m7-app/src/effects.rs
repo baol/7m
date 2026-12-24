@@ -672,20 +672,20 @@ mod tests {
     /// The marks one car lays, on five grounds, driving and spinning its wheels in turn: every
     /// mark kept after each of 720 frames, hashed as raw bits. The figures are those of the
     /// build before the marks moved into the shared list, so the move changed none of them.
-    /// Of a macOS build, as the roadster's trace: another maths library differs in the last digits.
+    /// Of a macOS build, as la Scheggia's trace: another maths library differs in the last digits.
     #[test]
     #[cfg_attr(
         not(all(target_os = "macos", target_arch = "aarch64")),
         ignore = "its hashes are of a macOS build"
     )]
     fn one_cars_marks_are_the_same_to_the_bit() {
-        use crate::cars::CarKind::{self, Hatchback4x4, Roadster};
+        use crate::cars::CarKind::{self, Camoscio, Scheggia};
         const GROUNDS: [&str; 5] = ["asphalt", "gravel", "dry-sand", "mud-pit", "sand-20"];
         // (the hash, the marks hashed over all frames, the most kept at once)
         type Want = [(u64, u64, usize); 5];
         const WANT: [(CarKind, Want); 2] = [
             (
-                Hatchback4x4,
+                Camoscio,
                 [
                     (0xa5b908b3f299e6c0, 78426, 214),
                     (0xd6cb4163c23ba458, 60633, 137),
@@ -695,7 +695,7 @@ mod tests {
                 ],
             ),
             (
-                Roadster,
+                Scheggia,
                 [
                     (0x592d2288d604c1c1, 111939, 261),
                     (0xe47dc13df8a4cea7, 76531, 162),
@@ -837,7 +837,7 @@ mod tests {
         let starts = ["gravel", "dry-sand"].map(|k| area.start(k).unwrap());
         let drive = |on: &[usize]| {
             let mut sim = crate::sim::Sim::new();
-            sim.set_car(0, crate::cars::CarKind::Hatchback4x4);
+            sim.set_car(0, crate::cars::CarKind::Camoscio);
             while sim.cars.len() < on.len() {
                 let car = crate::sim_car::SimCar::new(
                     sim.cars[0].kind,
@@ -898,7 +898,7 @@ mod tests {
             ("sand-20", None, Feel::Sand),
         ] {
             let mut sim = crate::sim::Sim::new();
-            sim.set_car(0, crate::cars::CarKind::Hatchback4x4);
+            sim.set_car(0, crate::cars::CarKind::Camoscio);
             let _sounding = grade.map(|g| crate::test_ground::stand(&mut sim, key, 4.0, g));
             if grade.is_none() {
                 let (p, yaw) = crate::training::Area::shared().start(key).unwrap();
@@ -1047,7 +1047,7 @@ mod costs {
         // Laying marks and feeding the voices on gravel (the feel
         // queries, the styles, the joins).
         let mut sim = crate::sim::Sim::new();
-        sim.set_car(0, crate::cars::CarKind::Hatchback4x4);
+        sim.set_car(0, crate::cars::CarKind::Camoscio);
         let _sounding = crate::test_ground::stand(&mut sim, "gravel", 0.0, 0.0);
         let mut driver = crate::test_ground::SoftDriver::default();
         let mut wheels = Vec::new();

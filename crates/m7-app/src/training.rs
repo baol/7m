@@ -1402,12 +1402,12 @@ mod tests {
     use m7_physics::nalgebra::Point3;
 
     const CARS: [(&str, CarKind, bool); 7] = [
-        ("roadster", CarKind::Roadster, false),
-        ("hatchback 4x4, lever out", CarKind::Hatchback4x4, false),
-        ("hatchback 4x4, lever in", CarKind::Hatchback4x4, true),
-        ("city car", CarKind::CityCar, false),
-        ("cup hatchback", CarKind::CupHatchback, false),
-        ("saloon", CarKind::Saloon, false),
+        ("scheggia", CarKind::Scheggia, false),
+        ("il Camoscio, lever out", CarKind::Camoscio, false),
+        ("il Camoscio, lever in", CarKind::Camoscio, true),
+        ("la Piera", CarKind::Piera, false),
+        ("la Peperina", CarKind::Peperina, false),
+        ("paciosa", CarKind::Paciosa, false),
         ("bus", CarKind::Bus, false),
     ];
 
@@ -1673,7 +1673,7 @@ mod tests {
             ),
             ("twister", area.start("twister").unwrap().0, TWIST_Z),
         ] {
-            let mut sim = sim_for(CarKind::Hatchback4x4, true);
+            let mut sim = sim_for(CarKind::Camoscio, true);
             let yaw = if p[0] > WALL_X {
                 0.0
             } else {
@@ -1761,7 +1761,7 @@ mod tests {
         for (name, _, _) in CARS {
             head += &format!(
                 " | {:>22}",
-                name.replace("hatchback 4x4, ", "4x4 ")
+                name.replace("il Camoscio, ", "4x4 ")
                     .replace("lever ", "")
             );
         }
