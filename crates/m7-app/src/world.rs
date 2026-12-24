@@ -121,6 +121,7 @@ pub fn layer_flag(layer: u8) -> [f32; 3] {
         [0.5, 0.5, 0.0], // 18 minor roads
         [0.5, 0.0, 0.5], // 19 minor roads on the earth behind walls
     ];
+    // (20 the setts, 21 the guard rails: the colours of 0 and 1 again)
     P[layer as usize % 20]
 }
 

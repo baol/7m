@@ -1204,7 +1204,9 @@ mod tests {
                 let k = (-8 + (n % 6) * 3, -9 + (n / 6) * 5);
                 let (x0, z0) = (k.0 as f64 * CHUNK, k.1 as f64 * CHUNK);
                 let game = road_view::chunk_tiles(road, &sh, k, Tiles::chunk([x0, x0 + CHUNK, z0, z0 + CHUNK]));
-                let mut want: Vec<_> = game.into_layers().flat_map(|((_, _, l), b)| (0..b.pos.len()).map(move |v| (l, key(b.pos[v], b.col[v]))).collect::<Vec<_>>()).collect();
+                // (the rails: a layer of their own in the game's chunk, with the thin things here)
+                let baked = |l: u8| if l == road_view::LAYER_RAILS { road_view::LAYER_THIN } else { l };
+                let mut want: Vec<_> = game.into_layers().map(|((i, j, l), b)| ((i, j, baked(l)), b)).flat_map(|((_, _, l), b)| (0..b.pos.len()).map(move |v| (l, key(b.pos[v], b.col[v]))).collect::<Vec<_>>()).collect();
                 let mut split = road_view::chunk_tiles(road, &sh, k, Tiles::split([x0, x0 + CHUNK, z0, z0 + CHUNK], Split { frame: *f, face: *face, level: CHUNK_LEVEL }));
                 let mut ground = split.take_ground();
                 let grids = split.take_grids();

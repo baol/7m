@@ -1412,6 +1412,75 @@ fn low_quality_budget_busa() {
     hold_low_limit(id, &road.terrain, [&drives[0], &drives[1]]);
 }
 
+/// `low` with a hundred dents 1 m deep in the rails nearest to the main road's heaviest view
+/// of each road scene, one every ten pieces of rail (about 10 m, a dent's length): what they
+/// add to each view, counted as `low_quality_budget` counts. No draw more, and in no view
+/// more than the hundred dents' 11 200 triangles (112 each). Whether a view is then over the
+/// limit is printed, not asserted: the heaviest stand over it with every rail straight
+/// (`LOW_OVER`).
+#[test]
+fn low_with_a_hundred_dents() {
+    use crate::rails_view::{self, rail_mesh};
+    road_view::LOW_HERE.with(|c| c.set(true));
+    let limit = crate::bench::BUDGET_TRIS_LIMIT as usize;
+    for (name, id) in [("tusa-cefalu", crate::scene::SceneId::TusaCefalu), ("busa", crate::scene::SceneId::Busa)] {
+        let Ok(road) = crate::scene::road(id) else {
+            eprintln!("{name} scene not baked: skipped");
+            continue;
+        };
+        let sh = road_view::shared(road.terrain.as_ref(), &road.scene);
+        let layout = crate::layout::Layout::road_scene(&road);
+        let mut cache = HashMap::new();
+        let was = [true, false].map(|forward| low_drive(&road, &sh, 0, forward, &mut cache));
+        let v = was.iter().flatten().max_by_key(|v| v.tris).unwrap();
+        let (at, _, _) = road.terrain.road_point(0, v.s, 0.0);
+        // The hundred: every tenth piece of rail in the scene's order, the nearest first.
+        let mut spots: Vec<(f64, u32)> = (0u32..)
+            .zip(&layout.obstacles)
+            .filter(|(_, ob)| ob.kind == crate::layout::ObstacleKind::Rail)
+            .step_by(10)
+            .filter_map(|(i, ob)| match ob.shape {
+                crate::layout::Shape::Segment { a, .. } => Some(((a[0] - at[0]).hypot(a[1] - at[1]), i)),
+                _ => None,
+            })
+            .collect();
+        spots.sort_by(|a, b| a.0.total_cmp(&b.0));
+        spots.truncate(100);
+        let mut rails = crate::contact::Rails::default();
+        for &(_, o) in &spots {
+            crate::contact::spread_dent(&layout, &mut rails, o, 0, 1.0, 1, 0);
+        }
+        // (the chunks' rail groups with the bent mesh's triangles; the box grown by a metre)
+        for (key, groups) in &mut cache {
+            let Some(g) = groups.iter_mut().find(|g| g.0 == road_view::LAYER_RAILS) else { continue };
+            let ps = rails_view::linked(&road, &layout, *key);
+            let (b, bent) = crate::meshes::with_origin(road_view::scene_origin(&road), || rail_mesh(&ps, &rails));
+            if bent > 0 {
+                g.1 = b.pos.len() / 3;
+                g.2 = [g.2[0] - 1.0, g.2[1] - 1.0, g.2[2] + 1.0, g.2[3] + 1.0];
+            }
+        }
+        let now = [true, false].map(|forward| low_drive(&road, &sh, 0, forward, &mut cache));
+        let (mut more, mut draws, mut over) = (0, 0, [0, 0]);
+        for (a, b) in was.iter().flatten().zip(now.iter().flatten()) {
+            // (a box grown by a metre may meet a view it just missed: only like views compared)
+            if a.draws == b.draws {
+                more = more.max(b.tris - a.tris);
+            }
+            draws = draws.max(b.draws);
+            over[0] += (a.tris + OTHER_LOW_TRIS > limit) as usize;
+            over[1] += (b.tris + OTHER_LOW_TRIS > limit) as usize;
+        }
+        let worst = |v: &[Vec<LowView>; 2]| v.iter().flatten().map(|v| v.tris + OTHER_LOW_TRIS).max().unwrap();
+        eprintln!(
+            "low with a hundred dents, {name}: nearest within {:.0} m of s {:.0}; worst view {} triangles, {} straight; at most {more} more in a view; {} views over {limit}, {} straight; {draws} draws at most",
+            spots.last().unwrap().0, v.s, worst(&now), worst(&was), over[1], over[0]
+        );
+        assert!(more > 0 && more <= 11_200, "{name}: {more} triangles more");
+        assert!(draws as u64 <= crate::bench::BUDGET_DRAWS, "{name}: {draws} draws");
+    }
+}
+
 /// Every stretch where `low` draws more than its limit, counted as `low_quality_budget` counts
 /// (`low_drive`: every 2 m, both ways, the same views and parts), in both road scenes: the main
 /// road (road 0, which `low_quality_budget` and `low_quality_budget_busa` hold to the limit) and

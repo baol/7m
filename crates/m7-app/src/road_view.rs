@@ -28,8 +28,7 @@ pub(crate) const SKIRT: [f32; 4] = [0.42, 0.36, 0.28, 1.0];
 const FORMATION_SKIRT: [f32; 4] = [0.56, 0.50, 0.40, 1.0];
 pub(crate) const PAINT: [f32; 4] = [0.95, 0.95, 0.92, 1.0];
 pub(crate) const PAVEMENT: [f32; 4] = [0.66, 0.64, 0.60, 1.0];
-const RAIL: [f32; 4] = [0.72, 0.74, 0.77, 1.0];
-const POST: [f32; 4] = [0.45, 0.47, 0.50, 1.0];
+pub(crate) const POST: [f32; 4] = [0.45, 0.47, 0.50, 1.0];
 /// Open sea: deep navy (Sentinel-2 true colour, 2025-04-11, 1-1.4 km off the coast here:
 /// about (5, 19, 39) of 255 - the hue kept, brightened for the game's sun).
 pub(crate) const SEA: [f32; 4] = [0.07, 0.29, 0.52, 1.0];
@@ -87,10 +86,17 @@ fn water_tri(b: &mut MeshBuilder, p: [Vec3; 3], c: [[f32; 4]; 3]) {
 /// Layer of the roadside detail (grass tufts, small shrubs, delineator posts): drawn
 /// near the car only, casts no shadow, none on `low`.
 pub(crate) const LAYER_VERGE: u8 = 13;
-/// Thin things drawn as open panels on purpose (guard rails, the contact wire, level
-/// crossing signs and booms): drawn with layer 2 (`stream::layer_group`); a group of its
-/// own only for the hole detector, which does not flag their back faces.
+/// Thin things drawn as open panels on purpose (the contact wire, level crossing signs
+/// and booms, and in the world scene's pictures the guard rails): drawn with layer 2
+/// (`stream::layer_group`); a group of its own only for the hole detector, which does not
+/// flag their back faces.
 pub(crate) const LAYER_THIN: u8 = 17;
+/// A streamed chunk's guard rails (`rails_view`): open panels as the thin things, and a
+/// group of their own (`stream::layer_group`), drawn and casting as layer 2, so that the
+/// chunk's rails are one mesh that is made again when a car bends one while the rest of
+/// the chunk stays as built. One more draw in a chunk with rails, and one more in each
+/// shadow pass.
+pub(crate) const LAYER_RAILS: u8 = 21;
 /// The minor roads' strip (`minor_road`): a group of its own (`stream::layer_group`) only
 /// so that it casts no shadow (`stream::chunk_casts`). It is a mesh of its own in every
 /// chunk already (indexed, `stream::merge_groups`), so the group adds no draw; lying 12 mm
@@ -1154,9 +1160,15 @@ pub(crate) fn chunk_tiles(road: &RoadScene, sh: &Shared, key: (i32, i32), mut ti
     crate::junction_view::spawn_junctions(&mut tiles, scene, t, &sh.isl);
     crate::structures_view::spawn_structures(&mut tiles, scene, t);
     let line_box = |pts: &[[f64; 3]]| bbox2(pts.iter().map(|p| [p[0], p[2]]));
+    // (a streamed chunk's rails are a mesh of their own, made again when one is bent:
+    // the same pieces `rails_view::chunk_rails` gives; the world scene's pictures, built a
+    // cell at a time, keep theirs with the thin things, straight)
+    let rail_layer = if tiles.split.is_some() { LAYER_THIN } else { LAYER_RAILS };
     for l in &scene.rails {
         if tiles.overlaps(line_box(&l.pts), 4.0) {
-            guard_rail(&mut tiles, &l.pts);
+            for p in crate::rails_view::pieces(&l.pts) {
+                crate::rails_view::draw_straight(tiles.at(p.a[0], p.a[2], rail_layer), &p);
+            }
         }
     }
     for l in &scene.barriers {
@@ -4173,58 +4185,6 @@ fn repairs(tiles: &mut Tiles, t: &SceneTerrain, ri: usize, rects: &[[f64; 4]]) {
                 stripe(bld, t, rects, ri, s, s1, 0.5 * (a + b), b - a, 0.006);
             }
             s = s1;
-        }
-    }
-}
-
-/// W-beam guard rail on posts every 2 m.
-fn guard_rail(tiles: &mut Tiles, pts: &[[f64; 3]]) {
-    let mut since = 0.0;
-    for w in pts.windows(2) {
-        let (a, b) = (v3(w[0][0], w[0][1], w[0][2]), v3(w[1][0], w[1][1], w[1][2]));
-        let bld = tiles.at(w[0][0], w[0][2], LAYER_THIN);
-        let dir = (b - a).with_y(0.0).normalize_or_zero();
-        let side = Vec3::new(-dir.z, 0.0, dir.x) * 0.04;
-        bld.colour = RAIL;
-        for (lo, hi) in [(0.48f32, 0.62f32), (0.62, 0.78)] {
-            let (a0, a1, b0, b1) = (
-                a + Vec3::Y * lo,
-                a + Vec3::Y * hi,
-                b + Vec3::Y * lo,
-                b + Vec3::Y * hi,
-            );
-            // Both faces (thin box without ends).
-            bld.quad(
-                a0 + side,
-                b0 + side,
-                b1 + side,
-                a1 + side,
-                Some(a + Vec3::Y * 0.6),
-            );
-            bld.quad(
-                a0 - side,
-                b0 - side,
-                b1 - side,
-                a1 - side,
-                Some(a + Vec3::Y * 0.6),
-            );
-        }
-        bld.quad(
-            a + Vec3::Y * 0.78 + side,
-            b + Vec3::Y * 0.78 + side,
-            b + Vec3::Y * 0.78 - side,
-            a + Vec3::Y * 0.78 - side,
-            Some(a),
-        );
-        since += (b - a).length();
-        if since >= 2.0 {
-            since = 0.0;
-            bld.colour = POST;
-            bld.cuboid(
-                a + Vec3::Y * 0.36 - side * 2.0,
-                Vec3::new(0.05, 0.40, 0.05),
-                Quat::from_rotation_y((-dir.z).atan2(dir.x)),
-            );
         }
     }
 }

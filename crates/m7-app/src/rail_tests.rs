@@ -16,7 +16,7 @@ use std::sync::Arc;
 
 const KINDS: [CarKind; CarKind::ALL.len()] = CarKind::ALL;
 
-fn none() -> RawInput {
+pub(crate) fn none() -> RawInput {
     RawInput {
         direct_pedals: true,
         direct_steer: true,
@@ -112,15 +112,26 @@ fn show(name: &str, h: &Hit) {
 /// A straight rail of 1 m pieces along X at z = 0 on flat ground, its base `base` m above
 /// the car's ground; the car from z < 0 at `kmh`, heading `angle` degrees into it.
 fn flat(kind: CarKind, kmh: f64, angle: f64, base: f64) -> Hit {
+    let mut sim = flat_sim(kind, kmh, angle, base, |_| false);
+    run(&mut sim, 3.0, |p| p[1], [0.0, 1.0])
+}
+
+/// `flat`'s rail and car, before the hit. The pieces `turned` names are built the other
+/// way round (from their far end back), as a rail line drawn against the others is.
+pub(crate) fn flat_sim(kind: CarKind, kmh: f64, angle: f64, base: f64, turned: fn(usize) -> bool) -> Sim {
     let obstacles: Vec<Obstacle> = (0..300)
-        .map(|k| Obstacle {
-            shape: Shape::Segment {
-                a: [-150.0 + k as f64, 0.0],
-                b: [-149.0 + k as f64, 0.0],
-                r: 0.12,
-                y: [RAIL_BEAM[0] + base, RAIL_BEAM[1] + base],
-            },
-            kind: ObstacleKind::Rail,
+        .map(|k| {
+            let (a, b) = ([-150.0 + k as f64, 0.0], [-149.0 + k as f64, 0.0]);
+            let (a, b) = if turned(k) { (b, a) } else { (a, b) };
+            Obstacle {
+                shape: Shape::Segment {
+                    a,
+                    b,
+                    r: 0.12,
+                    y: [RAIL_BEAM[0] + base, RAIL_BEAM[1] + base],
+                },
+                kind: ObstacleKind::Rail,
+            }
         })
         .collect();
     let mut sim = Sim::new();
@@ -142,7 +153,7 @@ fn flat(kind: CarKind, kmh: f64, angle: f64, base: f64) -> Hit {
     sim.cars[0]
         .car
         .set_motion(Vector3::new(kmh / 3.6, 0.0, 0.0), Vector3::zeros());
-    run(&mut sim, 3.0, |p| p[1], [0.0, 1.0])
+    sim
 }
 
 /// Contained along the rail:

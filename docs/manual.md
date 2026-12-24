@@ -1207,6 +1207,16 @@ press Enter, and the car lands in the box itself, facing the way the run goes. (
 scene has no runs yet: the coast road's run is on its own scene, `tusa-cefalu`.) The help
 card (H) lists these keys under GLOBE (BETA).
 
+## Guard rails
+
+A guard rail gives way when a car hits it, about a metre at most, and stays bent: you see
+the dent where you hit, the beam pushed back from the road and its posts with it, running
+out along the rail to both sides. Every car meets the rail where the last one left it, and
+a second hit in the same place pushes it further. Rails stay bent for the whole drive,
+through R, a reset, another car and the start of a run; they are straight again when you
+change scene. A replay shows them as they are now, not as they were at that moment. In the
+world scene the rails bend for the car in the same way but are still drawn straight.
+
 ## Stone streets
 
 The old streets of Castel di Tusa and Cefalù, and some of their squares, are paved in

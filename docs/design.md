@@ -4761,7 +4761,18 @@ reach of the side roads).
     at 0.9 m (post bending, beam tension), then 2e6 N/m (taut on flattened posts: about
     1 m at most). Deflection is kept at 0.5 m nodes per rail segment for the drive in
     that scene; a dent spreads along the beam with a slope of at most 0.2, across joints
-    into the next segments.
+    into the next segments. Each node also keeps the side it was last pushed further to
+    (against the contact's normal; the other sign in a piece built the other way round),
+    which no force reads.
+  - *Rails as drawn* (`rails_view`): a bent piece is split at its nodes, each drawn at its
+    deflection across the piece. The end two pieces share is drawn at the mean of what the
+    two say there, which differ by up to 5 cm (0.2 times half a node: pieces are not whole
+    numbers of 0.5 m, and a dent crosses a joint by the metres of beam); so the drawn end of
+    a piece can be up to 2.5 cm off the line the car meets. A hundred dents 1 m deep add
+    10 390 triangles on the coast road and 10 640 at Busa, about 105 each
+    (`rails_view::tests::a_hundred_dents_and_their_triangles`). Making the rails of the chunk with most of them
+    again (Busa, 569 m, 8 860 triangles) took 0.74 ms in the test on a 4-core cloud machine
+    (`rails_view::tests::time_to_make_a_chunks_rails_again`), not timed on the laptop.
   - *Geometry.* A contact keeps the side of the line and the car face it was made on
     while it lasts (a deep crush does not flip to the far face). A line contact whose
     piece no longer has a corner within the segment's span becomes a contact with the
@@ -5206,8 +5217,8 @@ does in the bakes for scene pack 6, which a test counts.)
   front faces culled, emissive on black, same visibility range), except the draw groups
   made of open panels on purpose (`stream::two_sided_by_design`: trees, palms and
   hillside crowns, props and sleepers, lamps, verge tufts, parked vehicles and glass, and
-  `road_view::LAYER_THIN`: guard rails, the contact wire, level crossing signs, drawn
-  with group 2 otherwise), and the main camera has no tone mapping so the flags come out
+  `road_view::LAYER_THIN`: the contact wire, level crossing signs, drawn with group 2
+  otherwise; and the guard rails, `road_view::LAYER_RAILS`), and the main camera has no tone mapping so the flags come out
   pure. Two faces on one plane facing opposite ways (the plate girders' webs were drawn
   so) flag too: the back one wins the depth test. `7m --shots FILE` takes many
   screenshots in one run (lines `OUT AT CAMERA [YAW,PITCH,DIST]`, CAMERA `chase`, `top`,

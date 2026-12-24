@@ -121,7 +121,7 @@ flowchart TB
 
     subgraph views["Views (Bevy plugins, egui)"]
         direction LR
-        v1["world · road_view · scenery_view<br/>structures_view · junction_view<br/>training/circuit/yard/course views · sky"]
+        v1["world · road_view · scenery_view<br/>rails_view (guard rails as bent)<br/>structures_view · junction_view<br/>training/circuit/yard/course views · sky"]
         v3["stream: 256 m chunks on<br/>worker threads, far field<br/>origin · meshes"]
         v4["car_view · vehicles<br/>cabins · parking"]
         v6["model_export · glb · models<br/>model_contract · model_car<br/>(car models as GLB files, written<br/>by --export-models, read by --models)<br/>model_files (those of assets/models,<br/>compiled in)"]
@@ -317,6 +317,16 @@ Points that hold the design together:
   their colour (`setts_view::LAID`) and placed when a chunk's meshes are finished
   (`Tiles::lay_setts`). A picture stored without pattern coordinates (the world scene's
   bricks) shows them in the paving's mean colour.
+- **One rail, bent and drawn.** A guard rail's bend is the world's, for any number of cars
+  (`Sim::rails`, `contact::Rails`): per piece of rail, how far each node (every 0.5 m) is
+  pushed and to which side. The contact writes both and reads only how far, so the side
+  changes no force. `rails_view` reads both: the chunk builder hands it a chunk's rails as
+  pieces (two ends, a post or not), and one function (`rail_mesh`) makes their mesh,
+  straight or bent, in a draw group of its own (`road_view::LAYER_RAILS`). Each record
+  carries the count at which it last grew (`Rails::since`), so the view makes again only
+  the rails of a chunk near a new bend, one job a frame, on the main thread; the rest of the
+  chunk stays as the workers built it. The world scene's pictures keep their rails in the
+  merged thin things (`Tiles::split`), drawn straight.
 - **One ground, drawn and felt.** In a real-road scene, the ground that is built on top of
   the terrain (the railway bed, kerbs, station platforms, rail bridge decks' tops and the
   fills behind their ends, the earth behind retaining walls) is one classified set of

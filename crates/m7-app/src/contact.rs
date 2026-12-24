@@ -216,15 +216,131 @@ struct Stick {
     dir: [f64; 3],
 }
 
-/// Permanent deflection of rail obstacles at `RAIL_NODE` spacing, by obstacle index [m]:
-/// the world's, kept for the drive in this scene (a rail bent by one car is bent for every
-/// car, `sim::Sim::rails`).
-pub type Rails = std::collections::BTreeMap<u32, Vec<f64>>;
+/// One rail obstacle's permanent deflection, at `RAIL_NODE` spacing from its first end.
+#[derive(Clone, Debug, Default)]
+pub struct Bent {
+    /// How far each node is pushed [m]: what the contact reads.
+    pub by: Vec<f64>,
+    /// The side each node is pushed to: +1 to the left of its piece from a to b
+    /// (`rail_left`), -1 to the right, 0 while it is not pushed. The way the car pushed
+    /// that last pushed the node further; the contact never reads it, the picture does
+    /// (`rails_view`).
+    pub side: Vec<i8>,
+    /// `Rails::seq` when it last grew.
+    seq: u64,
+}
+
+/// Permanent deflection of rail obstacles, by obstacle index: the world's, kept for the
+/// drive in this scene (a rail bent by one car is bent for every car, `sim::Sim::rails`).
+#[derive(Clone, Debug, Default)]
+pub struct Rails {
+    pieces: std::collections::BTreeMap<u32, Bent>,
+    seq: u64,
+}
+
+impl Rails {
+    /// The record of rail obstacle `o` with at least `n` nodes and node `k`, made if new.
+    fn nodes(&mut self, o: u32, n: usize, k: usize) -> &mut Bent {
+        let v = self.pieces.entry(o).or_insert_with(|| Bent {
+            by: vec![0.0; n],
+            side: vec![0; n],
+            seq: 0,
+        });
+        if v.by.len() <= k {
+            v.by.resize(k + 1, 0.0);
+            v.side.resize(k + 1, 0);
+        }
+        v
+    }
+
+    /// The record of rail obstacle `o`, if a car has touched it.
+    pub fn piece(&self, o: u32) -> Option<&Bent> {
+        self.pieces.get(&o)
+    }
+
+    /// How far node `k` of rail obstacle `o` is pushed to the left of its piece [m]
+    /// (negative: to the right).
+    pub fn pushed(&self, o: u32, k: usize) -> f64 {
+        self.pieces
+            .get(&o)
+            .and_then(|v| Some(*v.by.get(k)? * *v.side.get(k)? as f64))
+            .unwrap_or(0.0)
+    }
+
+    /// Counts the times a rail obstacle's bend grew: a reader keeps the number it has
+    /// read up to (`since`), and nothing is new while it is the same.
+    pub fn seq(&self) -> u64 {
+        self.seq
+    }
+
+    /// The rail obstacles whose bend grew after a reader's `n`.
+    pub fn since(&self, n: u64) -> impl Iterator<Item = u32> + '_ {
+        self.pieces
+            .iter()
+            .filter(move |(_, v)| v.seq > n)
+            .map(|(&o, _)| o)
+    }
+
+    /// No rail is bent.
+    pub fn is_empty(&self) -> bool {
+        self.seq == 0
+    }
+
+    /// Largest permanent deflection of any guard rail [m].
+    #[cfg(test)]
+    pub fn max(&self) -> f64 {
+        self.pieces
+            .values()
+            .flat_map(|v| &v.by)
+            .cloned()
+            .fold(0.0, f64::max)
+    }
+}
 
 /// Largest permanent deflection of any guard rail [m].
 #[cfg(test)]
 pub fn max_rail_deflection(rails: &Rails) -> f64 {
-    rails.values().flatten().cloned().fold(0.0, f64::max)
+    rails.max()
+}
+
+/// The unit ground direction to the left of a rail piece from `a` to `b` (x, z; up is
+/// +y): the side `Bent::side` calls +1.
+pub fn rail_left(a: [f64; 2], b: [f64; 2]) -> [f64; 2] {
+    let (dx, dz) = (b[0] - a[0], b[1] - a[1]);
+    let len = dx.hypot(dz);
+    [dz / len, -dx / len]
+}
+
+/// The rail pieces joined to an end of rail obstacle `o` (`end` 0: its a, 1: its b), in
+/// obstacle order: (obstacle, its node at the joint, whether it runs the same way as
+/// `o`, on from it or up to it; the other way round it meets `o` end to like end).
+pub fn rail_joined(layout: &Layout, o: u32, end: usize) -> Vec<(u32, usize, bool)> {
+    let Shape::Segment { a, b, .. } = layout.obstacles[o as usize].shape else {
+        return Vec::new();
+    };
+    let end_at = [a, b][end];
+    let near: Vec<u32> = match &layout.grid {
+        Some(g) => g.query(end_at[0], end_at[1]).to_vec(),
+        None => (0..layout.obstacles.len() as u32).collect(),
+    };
+    let mut out = Vec::new();
+    for i in near {
+        let ob = &layout.obstacles[i as usize];
+        let (ObstacleKind::Rail, Shape::Segment { a: na, b: nb, .. }) = (ob.kind, ob.shape) else {
+            continue;
+        };
+        if i == o {
+            continue;
+        }
+        let nlen = (nb[0] - na[0]).hypot(nb[1] - na[1]);
+        let close = |p: [f64; 2]| (p[0] - end_at[0]).hypot(p[1] - end_at[1]) < 0.05;
+        if close(na) {
+            out.push((i, 0, end == 1));
+        } else if close(nb) {
+            out.push((i, (nlen / RAIL_NODE).round() as usize, end == 0));
+        }
+    }
+    out
 }
 
 /// A car's contact memory: permanent crush of every car piece face (reset with the car)
@@ -897,8 +1013,9 @@ type Memory<'a> = (&'a [[f64; N_FACES]; 5], &'a Rails);
 /// Permanent deflection of rail obstacle `oi` (length `len`) at the parameter `t` [m].
 fn rail_deflection(rails: &Rails, oi: u32, len: f64, t: f64) -> f64 {
     rails
+        .pieces
         .get(&oi)
-        .and_then(|v| v.get((t * len / RAIL_NODE).round() as usize))
+        .and_then(|v| v.by.get((t * len / RAIL_NODE).round() as usize))
         .copied()
         .unwrap_or(0.0)
 }
@@ -1108,61 +1225,50 @@ fn obstacle_hits(
     }
 }
 
-/// Raise the deflection of rail obstacle `o` at node `k` to `top` and spread the dent
-/// along the beam (at most `RAIL_SLOPE`), on into the rail segments joined to its ends.
-fn spread_dent(layout: &Layout, rails: &mut Rails, o: u32, k: usize, top: f64, level: u32) {
+/// Raise the deflection of rail obstacle `o` at node `k` to `top`, pushed to `side`
+/// (`Bent::side`), and spread the dent along the beam (at most `RAIL_SLOPE`), on into the
+/// rail segments joined to its ends: to the same side of the rail, which is the other
+/// side of a piece that runs the other way (`rail_joined`). A node keeps the side of the
+/// push that last pushed it further.
+pub(crate) fn spread_dent(
+    layout: &Layout,
+    rails: &mut Rails,
+    o: u32,
+    k: usize,
+    top: f64,
+    side: i8,
+    level: u32,
+) {
     let Shape::Segment { a, b, .. } = layout.obstacles[o as usize].shape else {
         return;
     };
     let len = (b[0] - a[0]).hypot(b[1] - a[1]);
-    let v = rails
-        .entry(o)
-        .or_insert_with(|| vec![0.0; (len / RAIL_NODE).round() as usize + 1]);
-    if v.len() <= k {
-        v.resize(k + 1, 0.0);
-    }
-    if v[k] >= top {
+    let seq = rails.seq + 1;
+    let v = rails.nodes(o, (len / RAIL_NODE).round() as usize + 1, k);
+    if v.by[k] >= top {
         return;
     }
-    for (j, x) in v.iter_mut().enumerate() {
-        *x = x.max(top - RAIL_SLOPE * RAIL_NODE * (j as f64 - k as f64).abs());
+    for (j, (x, s)) in v.by.iter_mut().zip(&mut v.side).enumerate() {
+        let y = top - RAIL_SLOPE * RAIL_NODE * (j as f64 - k as f64).abs();
+        if y > *x {
+            *s = side;
+        }
+        *x = x.max(y);
     }
+    v.seq = seq;
+    rails.seq = seq;
     if level > 64 {
         return;
     }
     let kpos = (k as f64 * RAIL_NODE).min(len);
-    for (end, dist) in [(a, kpos), (b, len - kpos)] {
+    for (end, dist) in [kpos, len - kpos].into_iter().enumerate() {
         let rest = top - RAIL_SLOPE * dist;
         if rest <= 1e-4 {
             continue;
         }
-        let near: Vec<u32> = match &layout.grid {
-            Some(g) => g.query(end[0], end[1]).to_vec(),
-            None => (0..layout.obstacles.len() as u32).collect(),
-        };
-        for i in near {
-            let ob = &layout.obstacles[i as usize];
-            let (ObstacleKind::Rail, Shape::Segment { a: na, b: nb, .. }) = (ob.kind, ob.shape)
-            else {
-                continue;
-            };
-            if i == o {
-                continue;
-            }
-            let nlen = (nb[0] - na[0]).hypot(nb[1] - na[1]);
-            let close = |p: [f64; 2]| (p[0] - end[0]).hypot(p[1] - end[1]) < 0.05;
-            if close(na) {
-                spread_dent(layout, rails, i, 0, rest, level + 1);
-            } else if close(nb) {
-                spread_dent(
-                    layout,
-                    rails,
-                    i,
-                    (nlen / RAIL_NODE).round() as usize,
-                    rest,
-                    level + 1,
-                );
-            }
+        for (i, node, same) in rail_joined(layout, o, end) {
+            let side = if same { side } else { -side };
+            spread_dent(layout, rails, i, node, rest, side, level + 1);
         }
     }
 }
@@ -1304,15 +1410,10 @@ pub fn resolve(
             Shape::Segment { a, b, .. } => (b[0] - a[0]).hypot(b[1] - a[1]),
             _ => 0.0,
         };
-        let v = rails
-            .entry(oi)
-            .or_insert_with(|| vec![0.0; (len / RAIL_NODE).round() as usize + 1]);
-        if v.len() <= k {
-            v.resize(k + 1, 0.0);
-        }
+        rails.nodes(oi, (len / RAIL_NODE).round() as usize + 1, k);
     }
     let c0: Vec<f64> = groups.iter().map(|&(p, f)| st.crush[p][f]).collect();
-    let q0: Vec<f64> = nodes.iter().map(|&(o, k)| rails[&o][k]).collect();
+    let q0: Vec<f64> = nodes.iter().map(|&(o, k)| rails.pieces[&o].by[k]).collect();
     let k_rail = K_CAR * K_RAIL / (K_CAR + K_RAIL);
     let stiff: Vec<f64> = bi
         .iter()
@@ -1357,7 +1458,23 @@ pub fn resolve(
         st.crush[p][f] = c[g];
     }
     for (b, &(o, k)) in nodes.iter().enumerate() {
-        spread_dent(layout, rails, o, k, q[b], 0);
+        // The side the node is pushed to: the way its deepest contact pushes the rail,
+        // against the contact's normal (the first of the deepest; for the picture only).
+        let side = (0..hits.len())
+            .filter(|&i| bi[i] == Some(b))
+            .reduce(|x, y| if hits[y].depth > hits[x].depth { y } else { x })
+            .map_or(0, |i| {
+                let Shape::Segment { a, b, .. } = layout.obstacles[o as usize].shape else {
+                    return 0;
+                };
+                let left = rail_left(a, b);
+                if -(hits[i].n.x * left[0] + hits[i].n.z * left[1]) >= 0.0 {
+                    1
+                } else {
+                    -1
+                }
+            });
+        spread_dent(layout, rails, o, k, q[b], side, 0);
     }
     let first = out.len();
     let mut group_of = Vec::new();

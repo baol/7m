@@ -144,6 +144,7 @@ mod results;
 mod results_demo;
 #[cfg(test)]
 mod rail_tests;
+mod rails_view;
 mod esc;
 mod records_pane;
 mod rewind;

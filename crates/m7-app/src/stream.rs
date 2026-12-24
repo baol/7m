@@ -520,7 +520,7 @@ pub struct StreamPlugin;
 impl Plugin for StreamPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Streamer>()
-            .add_systems(Update, stream.in_set(crate::Stage::View));
+            .add_systems(Update, (stream, crate::rails_view::bend_rails).chain().in_set(crate::Stage::View));
     }
 }
 
@@ -857,6 +857,9 @@ pub(crate) fn stream(
             if let Some(b) = shared {
                 e.insert((b, bevy::camera::visibility::NoAutoAabb));
             }
+            if group == road_view::LAYER_RAILS {
+                e.insert(crate::rails_view::ChunkRails::new(key));
+            }
             ents.push(e.id());
             event(0, 1);
             event(1, nt as u64);
@@ -920,8 +923,9 @@ pub struct ChunkGroup(pub u8);
 /// 0: terrain (shadow under the real sky); 7: junction surfaces and paint (no shadow; on
 /// `low`, which has no shadows, drawn with the terrain in group 0, no draw of its own);
 /// 12: the shallow-water band (alpha-blended over the sea plane, no shadow);
-/// 1: road surfaces (shadow on `high`: bridge decks); 2: rails, barriers, railway,
-/// structures, scenery; 18: minor roads (no shadow); 19: minor roads on the earth behind
+/// 1: road surfaces (shadow on `high`: bridge decks); 2: barriers, railway, structures,
+/// scenery; 21: guard rails (drawn and casting as 2; made again when one is bent,
+/// `rails_view`); 18: minor roads (no shadow); 19: minor roads on the earth behind
 /// walls (no shadow, the walls' range); 3: trees; 4: buildings and walls;
 /// 6: props; 11: lights; 15, 16: parked vehicles' bodies and glass (`parking`).
 pub fn layer_group(layer: u8) -> u8 {
@@ -936,18 +940,20 @@ pub fn layer_group(layer: u8) -> u8 {
         2 | st::LAYER_STRUCTURES | st::LAYER_SCENERY => 2,
         sc::LAYER_BUILDINGS | sc::LAYER_WALLS => sc::LAYER_BUILDINGS,
         r::LAYER_THIN if crate::world::hole_check() < 2 => 2,
+        // (`r::LAYER_RAILS`: a group of its own, the mesh `rails_view` makes again)
         other => other,
     }
 }
 
 /// Draw groups made of open panels on purpose, whose back faces the hole detector does
 /// not flag: trees, palms and hillside crowns (3), props and sleepers (6), lamps (11),
-/// verge tufts and delineators (13), parked vehicles and their glass (15, 16), guard
-/// rails, the contact wire and level crossing signs (`road_view::LAYER_THIN`).
+/// verge tufts and delineators (13), parked vehicles and their glass (15, 16), the
+/// contact wire and level crossing signs (`road_view::LAYER_THIN`), guard rails
+/// (`road_view::LAYER_RAILS`).
 pub fn two_sided_by_design(group: u8) -> bool {
     matches!(
         group,
-        3 | 6 | 11 | 13 | 15 | 16 | crate::road_view::LAYER_THIN
+        3 | 6 | 11 | 13 | 15 | 16 | crate::road_view::LAYER_THIN | crate::road_view::LAYER_RAILS
     )
 }
 

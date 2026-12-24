@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- A guard rail you hit is now seen bent: the beam is pushed back where the car met it, its
+  posts with it, and it stays so for the drive. The car already felt it bent; the picture
+  drew it straight. Nothing changes in the driving. In the world scene rails are still
+  drawn straight.
 - A ghost to race: the best timed run of each car in each place is recorded and drives
   along on the next one, see-through and never in the way. The records pane's Ghost
   row chooses this car's best, the best of any car, or none.
