@@ -12,8 +12,9 @@
 //!   chunk cell) except those under a chunk shown.
 //! - **Far objects** (level 9): their patches (one per mid cell) except those under a mid
 //!   shown, and their lakes.
-//! - **The sea**: a surface at the area's sea level (its directory's, as a road scene's
-//!   sea plane, `road_view::spawn_road`) over the seabed the chunks and patches draw,
+//! - **The sea**: a surface at the sea level of the far cells within its reach (each
+//!   level-9 header's own, `World::sea_within`; none, none drawn), as a road scene's sea
+//!   plane (`road_view::spawn_road`), over the seabed the chunks and patches draw,
 //!   `SEA_REACH` round the car: flat within the chunks' reach, as the chunks, and lowered
 //!   for the curvature beyond it, as the patches are.
 //!
@@ -647,9 +648,18 @@ pub(crate) fn show(mut commands: Commands, sim: Res<crate::SimRes>, time: Res<Ti
     // (`load`² / 2R: 6 cm at the farthest reach, `high`'s 900 m), so the surface has no
     // step: on the patches' shores the sea stands that much higher than baked, too little
     // to see.
-    let sl = w.directory.sea_level;
+    // (the level of the seas within its reach, each far cell's own: none, and there is no
+    // sea surface, as round an inland area with the lot's platform at sea far off in its
+    // frame)
     let sea_lower = |x: f64, z: f64| (((x - p[0]).powi(2) + (z - p[1]).powi(2) - load * load) / (2.0 * EARTH_R)).max(0.0);
-    if w.directory.has_sea() && wv.sea.is_none_or(|(_, q, r)| (q[0] - p[0]).hypot(q[1] - p[1]) > REBUILD_MOVED || r != load) {
+    let rebuild = wv.sea.is_none_or(|(_, q, r)| (q[0] - p[0]).hypot(q[1] - p[1]) > REBUILD_MOVED || r != load);
+    let sea = if rebuild { w.sea_within(p, SEA_REACH) } else { None };
+    if rebuild && sea.is_none() {
+        if let Some((e, _, _)) = wv.sea.take() {
+            commands.entity(e).despawn();
+        }
+    }
+    if let Some(sl) = sea {
         let c = [(p[0] / SEA_CELL).round() * SEA_CELL, (p[1] / SEA_CELL).round() * SEA_CELL];
         let mut b = crate::meshes::MeshBuilder::new();
         b.colour = crate::road_view::SEA;

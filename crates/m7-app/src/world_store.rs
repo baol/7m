@@ -154,6 +154,9 @@ pub struct World {
     pub directory: Scene,
     pub frame: S2Frame,
     pub face: u8,
+    /// Of a folder of scene bricks: the level-9 cells whose header has a sea, with its level
+    /// (`sea_within`). None for format v10, whose directory's sea is the area's.
+    seas: Option<Vec<(Cell, f64)>>,
     pub terrain: Arc<WorldTerrain>,
     /// The far objects of every directory (a few dozen; each lists its mids).
     pub fars: Vec<Arc<MeshObject>>,
@@ -357,6 +360,8 @@ impl World {
                 fars.push(Arc::new(o?));
             }
         }
+        let no_sea = m7_scene::format::NO_SEA + 1.0;
+        let seas = crate::world_bricks::area(&root, &area).map(|b| b.seas().into_iter().filter(|s| s.1 > no_sea).collect());
         let (jtx, jrx) = channel::<Job>();
         let (dtx, drx) = channel::<Done>();
         let jrx = Arc::new(Mutex::new(jrx));
@@ -386,6 +391,7 @@ impl World {
             directory,
             frame,
             face,
+            seas,
             terrain: Arc::new(WorldTerrain::new(frame)),
             fars,
             mids: RwLock::new(HashMap::new()),
@@ -424,6 +430,16 @@ impl World {
             t0.elapsed().as_secs_f64()
         );
         Ok(w)
+    }
+
+    /// The sea level within `reach` of `p` [m]: the highest of the seas of the level-9
+    /// cells there (each header's own; 0: the cells holding `p`), None where none has one.
+    /// Format v10: the directory's, everywhere.
+    pub fn sea_within(&self, p: [f64; 2], reach: f64) -> Option<f64> {
+        match &self.seas {
+            Some(seas) => seas.iter().filter(|(c, _)| dist_to(&self.frame, *c, p) <= reach).map(|s| s.1).max_by(f64::total_cmp),
+            None => self.directory.has_sea().then_some(self.directory.sea_level),
+        }
     }
 
     /// The mid cells within `MID_WANT` of `p` that a far object lists, with their checksums.

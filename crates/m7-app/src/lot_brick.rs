@@ -1216,21 +1216,17 @@ pub(crate) mod tests {
         }
     }
 
-    /// The real pack's case: a made-up area in the frame of another level-5 cell (4784's,
-    /// as the Busa's) holds bricks in the lot's cell 477c. The lot then joins that area's
-    /// frame (`frame_for`): one region, its name kept, the lot among its places, and G
-    /// from the made-up place reaches the deck; back to the start from the seabed there.
-    #[test]
-    fn lot_brick_g_reaches_the_lot_in_an_area_s_frame() {
-        let d = crate::world_bricks::tests::scratch("lot-joined");
-        let root = d.join(m7_scene::bricks::FOLDER);
+    /// A made-up area baked into version folder `root` as the real pack's Busa lies beside
+    /// the lot: in cell 4784, 2 km from where the line from its middle to the deck enters
+    /// 477c, its start in 4784 and its far field reaching into 477c, so the region has a
+    /// directory for each and the deck is read through the second. Its place is a start,
+    /// named as a map's places are (the region's start, the first by name, stays its own,
+    /// as the Busa's does beside the lot's lower-case starts). Returns its start.
+    fn made_up_beside_the_deck(root: &Path) -> [f64; 2] {
         let c = m7_scene::s2cell::Cell::from_token("4784").unwrap();
         let t = m7_scene::geo::Tangent::of_cell(c);
         let jf = joined_frame();
         let at = placement_in(&jf);
-        // (in cell 4784, 2 km from where the line from its middle to the deck enters 477c:
-        // its start in 4784 and its far field reaching into 477c, as the Busa's, so the
-        // region has a directory for each and the deck is read through the second)
         let list = brick().parent(m7_scene::bricks::LIST_LEVEL);
         let deck_mid = at.to_frame(DECK_CENTRE);
         let along = |k: f64| [deck_mid[0] * k, deck_mid[1] * k];
@@ -1261,12 +1257,26 @@ pub(crate) mod tests {
             (near, [1.0, 0.0], 600.0),
         );
         assert_eq!(f, jf);
-        // (its place a start, named as a map's places are: the region's start, the first by
-        // name, stays its own, as the Busa's does beside the lot's lower-case starts)
         let place = &mut road.scene.places[0];
         place.name = "Made-up Town".into();
         place.start = Some([near[0], near[1], 0.0]);
-        crate::world_bricks::bake_road(&road, &heights, &f, &root, None).unwrap();
+        crate::world_bricks::bake_road(&road, &heights, &f, root, None).unwrap();
+        near
+    }
+
+    /// The real pack's case: a made-up area in the frame of another level-5 cell (4784's,
+    /// as the Busa's) holds bricks in the lot's cell 477c. The lot then joins that area's
+    /// frame (`frame_for`): one region, its name kept, the lot among its places, and G
+    /// from the made-up place reaches the deck; back to the start from the seabed there.
+    #[test]
+    fn lot_brick_g_reaches_the_lot_in_an_area_s_frame() {
+        let d = crate::world_bricks::tests::scratch("lot-joined");
+        let root = d.join(m7_scene::bricks::FOLDER);
+        let c = m7_scene::s2cell::Cell::from_token("4784").unwrap();
+        let jf = joined_frame();
+        let at = placement_in(&jf);
+        let list = brick().parent(m7_scene::bricks::LIST_LEVEL);
+        made_up_beside_the_deck(&root);
         let first = crate::world_bricks::Bricks::open_uncached(&root).unwrap();
         assert!(
             first.cells.contains(&c) && first.cells.contains(&list),
@@ -1343,5 +1353,58 @@ pub(crate) mod tests {
         );
         seabed_and_back_at(&mut sim, at, spawn, "joined, after G to lot");
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// The sea is each far cell's own: the made-up area (inland, no sea) beside the deck at
+    /// sea, with and without the lot baked into its folder, has the same sea everywhere on
+    /// its ground (none, nor within the sea surface's reach) and the same directory's sea;
+    /// the deck has its sea at `SEA_LEVEL`.
+    #[test]
+    fn lot_brick_keeps_its_sea_to_itself() {
+        let (da, db) = (
+            crate::world_bricks::tests::scratch("lot-sea-without"),
+            crate::world_bricks::tests::scratch("lot-sea-with"),
+        );
+        let (ra, rb) = (
+            da.join(m7_scene::bricks::FOLDER),
+            db.join(m7_scene::bricks::FOLDER),
+        );
+        let near = made_up_beside_the_deck(&ra);
+        std::fs::create_dir_all(&rb).unwrap();
+        crate::world_bricks::tests::copy_dir(&ra, &rb);
+        bake(db.to_str().unwrap()).unwrap();
+        let without = crate::world_store::World::open(&ra, None).unwrap();
+        let with = crate::world_store::World::open(&rb, None).unwrap();
+        assert_eq!(without.area, with.area, "one region, its name kept");
+        assert_eq!(
+            without.directory.sea_level.to_bits(),
+            with.directory.sea_level.to_bits(),
+            "the directory's sea"
+        );
+        assert!(!with.directory.has_sea(), "the area is inland");
+        let mut n = 0;
+        for i in -3..=3 {
+            for k in -3..=3 {
+                let p = [near[0] + 500.0 * i as f64, near[1] + 500.0 * k as f64];
+                for reach in [0.0, 60_000.0] {
+                    assert_eq!(
+                        without.sea_within(p, reach),
+                        with.sea_within(p, reach),
+                        "the sea within {reach} m of {p:?}"
+                    );
+                    assert_eq!(with.sea_within(p, reach), None, "{p:?}, {reach} m");
+                    n += 1;
+                }
+            }
+        }
+        let deck = placement_in(&joined_frame()).to_frame(DECK_CENTRE);
+        assert_eq!(
+            with.sea_within(deck, 0.0),
+            Some(SEA_LEVEL),
+            "the deck's sea"
+        );
+        assert_eq!(without.sea_within(deck, 0.0), None);
+        println!("the sea the same at {n} points and reaches of the area");
+        let _ = (std::fs::remove_dir_all(&da), std::fs::remove_dir_all(&db));
     }
 }

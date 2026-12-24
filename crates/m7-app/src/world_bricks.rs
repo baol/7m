@@ -1448,6 +1448,14 @@ impl Bricks {
         out
     }
 
+    /// The level-9 cells listed with the sea level of each one's header (`format::NO_SEA`:
+    /// none). A sea is the header's own, as its bake gave it: a region whose bakes differ (an
+    /// inland area with the lot's platform at sea in its frame) has it where it is, not
+    /// everywhere. A header that cannot be read is left out.
+    pub fn seas(&self) -> Vec<(Cell, f64)> {
+        self.far_cells().into_iter().filter_map(|(c, _)| self.head_of_cell(c).ok().map(|h| (c, h.sea_level))).collect()
+    }
+
     /// The start at the first place G stops at in the region's lists (x, z, yaw): where a
     /// region whose headers name no start begins (one without roads: the platform's).
     fn first_stop(&self) -> Option<[f64; 3]> {
@@ -1474,7 +1482,6 @@ impl Bricks {
                     d.attribution.push(a);
                 }
             }
-            d.sea_level = d.sea_level.max(h.sea_level);
             for (r, p) in h.roads.into_iter().zip(h.world.roads) {
                 add_route(&mut d, r, p);
             }
@@ -1492,6 +1499,9 @@ impl Bricks {
         d.start = starts.first().and_then(|p| p.start).or_else(|| self.first_stop()).unwrap_or([0.0; 3]);
         d.places.extend(starts);
         let start = d.start;
+        // (its sea, the one of the far cell nearest the start: each level-9 header keeps its
+        // own, read where it is, `seas`)
+        d.sea_level = self.seas().into_iter().map(|(c, sea)| (crate::world_store::dist_to(&self.frame, c, [start[0], start[1]]), sea)).min_by(|a, b| a.0.total_cmp(&b.0)).map_or(m7_scene::format::NO_SEA, |x| x.1);
         // (where the sky's sun and stars are seen from: the start's latitude and longitude)
         d.origin_latlon = m7_scene::s2cell::latlon_of_xyz(self.frame.xyz(start[0], start[1]));
         let dc = self.frame.cell(start[0], start[1], world_bake::DIR_LEVEL);
@@ -4009,7 +4019,7 @@ pub(crate) mod tests {
         let _ = (std::fs::remove_dir_all(&a), std::fs::remove_dir_all(&b));
     }
 
-    fn copy_dir(from: &Path, to: &Path) {
+    pub(crate) fn copy_dir(from: &Path, to: &Path) {
         for e in std::fs::read_dir(from).unwrap().flatten() {
             let t = to.join(e.file_name());
             if e.file_type().unwrap().is_dir() {

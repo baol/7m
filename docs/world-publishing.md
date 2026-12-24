@@ -450,8 +450,10 @@ Built (20 December 2026, on `feat/world-scene-viewer`, which holds this branch).
   in that frame: the region keeps its name, the lot is one of its places (G stops there),
   and the deck lies 311 km from that frame's origin. Heights are above the geoid in every
   frame (the earth's curve is not baked), so the deck is as level there and its ground the
-  same to the bit (`lot_brick_in_a_joined_frame_is_the_same_deck`); the region's sea level
-  is the highest of its headers', so the Busa's region then has the lot's sea at 0 m. A
+  same to the bit (`lot_brick_in_a_joined_frame_is_the_same_deck`). Its sea is its own
+  header's: each level-9 header keeps the sea level its bake gave it, and the sea surface
+  and the "out at sea" refusal read the seas of the far cells round the car
+  (`World::sea_within`), so the Busa stays without a sea (`lot_brick_keeps_its_sea_to_itself`). A
   region whose far cells lie in more than one level-5 cell has a directory for each
   (`Bricks::directories`, the start's cell first), so `World` lists and reads its ground
   in all of them: the deck's in 477c as the Busa's in 4784.

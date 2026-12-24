@@ -669,12 +669,12 @@ impl Sim {
         }
         // (the seabed: a brick, under the sea's surface)
         let h = m7_physics::Terrain::height(&*w.terrain, p[0], p[1]);
-        if w.directory.has_sea() && h < w.directory.sea_level {
+        if let Some(sea) = w.sea_within(p, 0.0).filter(|&sea| h < sea) {
             return Err(format!(
                 "no ground at {:.0}, {:.0}: it is out at sea, {:.0} m down{road}",
                 p[0],
                 p[1],
-                w.directory.sea_level - h
+                sea - h
             ));
         }
         // (or of its other lane, the one a listed place's start is in)
