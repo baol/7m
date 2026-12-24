@@ -116,7 +116,7 @@ flowchart TB
         shaping["controls: a Controller per car<br/>(CarSide in, Controls out)<br/>shaping: keyboard · stick · wheel<br/>over rate · curve · pedals<br/>traction (the player's aid)<br/>settings (each device's and the aid's<br/>figures: the player's file, else the<br/>game's in assets/), read by device_file<br/>bindings (the keyboard file's layouts,<br/>fixed and reserved keys)<br/>own_keys · saved_keys (the player's keys<br/>in their keyboard file; those an older<br/>game saved, moved there once)<br/>players (whose each layout is)<br/>driver (a player's layouts merged)"]
         contact["contact · cones<br/>crush per car piece,<br/>guard-rail deflection"]
         changes["changes<br/>one list: bent rails, tyre marks,<br/>cones at rest"]
-        places["layout · training · circuit<br/>test_yard · field (a place's ground<br/>as one height field)<br/>lot_record (the lot and its places<br/>as one record, read by layout)<br/>courses · road_course · laps · results<br/>(timed runs, best times, a visit's laps)<br/>challenge_file (a challenge read from<br/>assets/challenges, put on the scene's roads)<br/>challenge_list (every challenge's start box<br/>and flag, drawn before it is accepted;<br/>read by the globe and the records pane)"]
+        places["layout · training · circuit<br/>test_yard · field (a place's ground<br/>as one height field)<br/>lot_record (the lot and its places<br/>as one record, read by layout)<br/>lot_brick (a brick's exact ground,<br/>obstacles and cones: the lot at sea)<br/>courses · road_course · laps · results<br/>(timed runs, best times, a visit's laps)<br/>challenge_file (a challenge read from<br/>assets/challenges, put on the scene's roads)<br/>challenge_list (every challenge's start box<br/>and flag, drawn before it is accepted;<br/>read by the globe and the records pane)"]
         cars["cars: CarDef table<br/>tuning registry · scene"]
     end
 
@@ -400,6 +400,29 @@ Points that hold the design together:
   Still read from the builders' statics: the loop's and the yard's own geometry
   (`Circuit::shared`, `TestYard::shared`) and the courses and R's spots built on them,
   `training::place_at`, the places' looks and sounds, and the views.
+- **A brick may carry exact ground and fixed obstacles** (`lot_brick.rs`): two sections
+  of its object in the map's set, each with its placement (an offset to the frame's
+  metres, a lift for heights). `SHAP` holds exact pieces (an outline, the look between its
+  shapes, a ground of raised features over a flat base and places on node lattices and
+  height fields, asked first), `OBST` obstacles in their written order. Cones are loose
+  props and never a brick's: the lot's and its challenges' come from the lot's record
+  (`lot_brick::props`), placed on the world's first exact piece by its placement. A
+  brick read carries the sections (`Bricks::full`); `world_store` puts
+  each piece into the physics as an exact piece of `WorldTerrain`
+  (`m7_scene::world::Exact`: inside its box it answers before the tiles, in its own
+  metres, heights lifted, `flat_region` forwarded), and appends the obstacles once, one
+  block in their order (not matched by their bits against the tiles', asserted distinct),
+  and the props' cones, which the simulation picks up after a pump (`Sim::sync_cones`).
+  `Sim::lot_here` takes a point on a piece back into its own metres for the reset lift and
+  the feel and sound (`training::place_at`). The one brick that carries them is the lot's
+  platform at sea (`7m --bake-lot`: brick 477d1ac, the sea round it, a region named
+  `lot`), its sections today's builders turned into data, its ground equal to the lot's to
+  the bit at the same point in its own metres. **The lot's picture is still drawn from the
+  program's record; the brick holds its physics**: `world::sync_lot_on_bricks` draws the
+  lot (`spawn_lot_in`, the lot scene's own drawing under one root at the piece's offset
+  and lift, its grass and trees kept to the deck) and a plain box for the deck's sides and
+  underside. Not on the deck yet: the timed runs, the minimap, the ghost and R's spots
+  (stage 4b), the legs and the boom (4c), water (stage 5).
 - **A scene's roads are asked in one place** (`m7_scene::roads`): the road at a point, its
   lanes, the ground there. The rules are the trait's own, over the parts of
   ground in memory; a pack (one part) and the scene bricks (a part per felt tile) say only

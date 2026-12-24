@@ -73,8 +73,12 @@ enum Job {
     Tile(Cell, u64),
 }
 
-/// A tile read, with its obstacles and their bits (made on the loader thread).
-type TileRead = (Arc<Tile>, Vec<(Vec<u64>, Obstacle)>);
+/// A tile read, with its obstacles and their bits (made on the loader thread), and its
+/// brick's exact ground, obstacles and cones (`lot_brick`) when it carries them.
+type TileRead = (Arc<Tile>, Vec<(Vec<u64>, Obstacle)>, Option<Brickwide>);
+
+/// A brick's exact ground, obstacles and cones, by its cell's id.
+type Brickwide = (u64, Arc<crate::lot_brick::Placed>);
 
 enum Done {
     Mid(Cell, Result<Arc<MeshObject>, String>),
@@ -91,6 +95,10 @@ struct Index {
     failed: HashMap<(u8, u32, u32), Failed>,
     /// Obstacles added so far (their bits), so a wall whole in several tiles is added once.
     obstacles: HashSet<Vec<u64>>,
+    /// The bricks whose own obstacles (`lot_brick`) are in the layout.
+    placed_added: HashSet<u64>,
+    /// The brick whose first exact piece the lot's props were placed on.
+    props_on: Option<u64>,
     /// The places kept at the last look round (the car's).
     last: Vec<[f64; 2]>,
 }
@@ -157,6 +165,10 @@ pub struct World {
     opened: std::time::Instant,
     /// The pause after a number of failures [s] (`retry_wait`; the tests' shorter).
     retry: fn(u32) -> f64,
+    /// The bricks read that carry their own ground, obstacles and cones (`lot_brick`): kept
+    /// once read (their pieces are in `terrain`; their obstacles and cones stay in the
+    /// layout, so their indexes hold).
+    placed: Mutex<std::collections::BTreeMap<u64, Arc<crate::lot_brick::Placed>>>,
 }
 
 /// Scene bricks: a part per felt tile in memory; the places and the routes' outlines are
@@ -238,6 +250,15 @@ pub(crate) fn bits(o: &Obstacle) -> Vec<u64> {
         Shape::Segment { a, b, r, y } => v.extend([2, a[0].to_bits(), a[1].to_bits(), b[0].to_bits(), b[1].to_bits(), r.to_bits(), y[0].to_bits(), y[1].to_bits()]),
     }
     v
+}
+
+/// The exact ground, obstacles and cones of the brick of tile `c` (read with it: its brick is
+/// in memory), when it carries them.
+fn brickwide(root: &Path, c: Cell) -> Option<Brickwide> {
+    let brick = c.parent(crate::world_bricks::BRICK_LEVEL);
+    let b = crate::world_bricks::of(root, c)?.ok()?;
+    let placed = b.full(brick).ok()?.placed.clone()?;
+    Some((brick.id(), placed))
 }
 
 /// A tile's obstacles: its walls, buildings, rails and barriers (`Layout::road`) and its
@@ -330,7 +351,7 @@ impl World {
                     Job::Mid(c, s) => Done::Mid(c, read_mid(&read, &root, c, s)),
                     Job::Tile(c, s) => Done::Tile(c, read_tile(&read, &root, c, s).map(|t| {
                         let o = tile_obstacles(&t).into_iter().map(|o| (bits(&o), o)).collect();
-                        (t, o)
+                        (t, o, brickwide(&root, c))
                     })),
                 };
                 if dtx.send(d).is_err() {
@@ -353,6 +374,7 @@ impl World {
             done: Mutex::new(drx),
             opened: std::time::Instant::now(),
             retry,
+            placed: Mutex::new(Default::default()),
         };
         // The ground round the start, read now (in parallel).
         let s = [start[0], start[1]];
@@ -364,8 +386,11 @@ impl World {
         }
         let tiles = w.wanted_tiles(s);
         let got: Vec<_> = std::thread::scope(|sc| tiles.iter().map(|&(c, sum)| sc.spawn(move || (c, read_tile(read, root, c, sum)))).collect::<Vec<_>>().into_iter().map(|h| h.join().unwrap()).collect());
-        for (_, r) in got {
+        for (c, r) in got {
             w.terrain.insert(r?);
+            if let Some(b) = brickwide(&w.root, c) {
+                w.keep_placed(b);
+            }
         }
         bevy::log::info!(
             "world {} ({}): {} directories, {} far objects, {} mid and {} tiles round the start read in {:.2} s",
@@ -426,12 +451,64 @@ impl World {
         n
     }
 
+    /// A brick's own ground, obstacles and cones, read: kept, and its exact pieces put in
+    /// the physics (once).
+    fn keep_placed(&self, (id, p): Brickwide) {
+        let mut kept = self.placed.lock().unwrap();
+        if kept.contains_key(&id) {
+            return;
+        }
+        for e in p.exact(id) {
+            self.terrain.set_exact(e);
+        }
+        kept.insert(id, p);
+    }
+
+    /// The obstacles and cones of the bricks kept (`keep_placed`) not yet in `layout`,
+    /// appended: each brick's obstacles once, in one block in their written order (not
+    /// matched against the others by their bits: a brick's own are its own, and must be
+    /// distinct from each other and from those there), then its cones.
+    fn add_placed(&self, layout: &mut Layout) -> usize {
+        let kept = self.placed.lock().unwrap();
+        let mut idx = self.index.lock().unwrap();
+        let mut n = 0;
+        for (&id, p) in kept.iter() {
+            if !idx.placed_added.insert(id) {
+                continue;
+            }
+            for o in &p.obstacles {
+                assert!(idx.obstacles.insert(bits(o)), "brick {id:x}: an obstacle twice, or one the tiles have: {o:?}");
+                layout.obstacles.push(*o);
+                n += 1;
+            }
+            // The lot's props (its cones and its challenges'), on the first exact piece of
+            // the world, the one the lot is drawn on (`world::sync_lot_on_bricks`): once.
+            if let (false, Some((piece, _))) = (idx.props_on.is_some(), p.pieces.first()) {
+                idx.props_on = Some(id);
+                for c in crate::lot_brick::props(piece.at) {
+                    layout.placed_cones.push((c.bounds, c.out));
+                    layout.cones.push(c.at);
+                }
+            }
+        }
+        if n > 0 {
+            layout.grid = Some(ObstacleGrid::build(&layout.obstacles));
+        }
+        n
+    }
+
     /// The layout of the world at the start: its obstacles so far and its start.
     pub fn layout(&self) -> Layout {
-        self.index.lock().unwrap().obstacles.clear();
+        {
+            let mut idx = self.index.lock().unwrap();
+            idx.obstacles.clear();
+            idx.placed_added.clear();
+            idx.props_on = None;
+        }
         let mut l = Layout::default();
         let obstacles = self.terrain.loaded().into_iter().filter_map(|c| self.tile(c)).flat_map(|t| tile_obstacles(&t)).map(|o| (bits(&o), o)).collect();
         self.add_obstacles(&mut l, obstacles);
+        self.add_placed(&mut l);
         let s = self.directory.start;
         l.spawn = ([s[0], s[1]], s[2]);
         l
@@ -447,6 +524,7 @@ impl World {
     /// `pump` with the ground kept round several places (a replayed car and the live one).
     pub fn pump_round(&self, ps: &[[f64; 2]], layout: &mut Layout) -> bool {
         let mut new_obstacles = Vec::new();
+        let mut new_placed = Vec::new();
         let mut changed = false;
         // (a mid object read lists tiles not known before: they are asked for at once, or a
         // car standing still where no mid was in memory would wait for them for ever)
@@ -472,10 +550,11 @@ impl World {
                     Done::Tile(c, r) => {
                         idx.tile_pending.remove(&(c.i, c.j));
                         match r {
-                            Ok((t, o)) => {
+                            Ok((t, o, b)) => {
                                 self.terrain.insert(t);
                                 idx.failed.remove(&(c.level, c.i, c.j));
                                 new_obstacles.extend(o);
+                                new_placed.extend(b);
                                 changed = true;
                             }
                             Err(e) => self.failed(&mut idx, c, e, now),
@@ -489,7 +568,10 @@ impl World {
         }
         if changed {
             let t0 = std::time::Instant::now();
-            let n = self.add_obstacles(layout, new_obstacles);
+            for b in new_placed {
+                self.keep_placed(b);
+            }
+            let n = self.add_obstacles(layout, new_obstacles) + self.add_placed(layout);
             bevy::log::info!("world: {} tiles in memory; {n} obstacles added ({} in all) in {:.1} ms", self.terrain.loaded().len(), layout.obstacles.len(), t0.elapsed().as_secs_f64() * 1e3);
         }
         // A look round every 25 m.

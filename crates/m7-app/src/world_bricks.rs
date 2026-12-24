@@ -204,6 +204,21 @@ pub fn bake(file: &str, out: &str) -> Result<String, String> {
 /// every brick of the scene, or with `section` only those bricks (and the coarse cells
 /// round them).
 pub fn bake_road(road: &RoadScene, heights: &Scene, f: &S2Frame, root: &Path, section: Option<&[Cell]>) -> Result<String, String> {
+    bake_road_with(road, heights, f, root, section, &Extra::default())
+}
+
+/// What a bake writes beyond what its scene gives (`lot_brick::bake`): sections of their
+/// own in bricks' objects of the map's set (brick, tag, bytes: the exact ground, the
+/// obstacles and the cones, `lot_brick`), and the region's name in its headers (the area
+/// the game knows it by; none: [`AREA`] for a folder's first, else its cell).
+#[derive(Default)]
+pub struct Extra {
+    pub sections: Vec<(Cell, [u8; 4], Vec<u8>)>,
+    pub name: Option<String>,
+}
+
+/// `bake_road` with `extra`.
+pub fn bake_road_with(road: &RoadScene, heights: &Scene, f: &S2Frame, root: &Path, section: Option<&[Cell]>, extra: &Extra) -> Result<String, String> {
     let t0 = std::time::Instant::now();
     let (road, f, root) = (road, *f, root.to_path_buf());
     let whole = &road.scene;
@@ -322,6 +337,9 @@ pub fn bake_road(road: &RoadScene, heights: &Scene, f: &S2Frame, root: &Path, se
         let mut osm = brick_of(c, cut, &carve, &over);
         osm.put(LOOK, look.to_bytes());
         osm.put(PARK, park_bytes(own.iter()));
+        for (_, tag, b) in extra.sections.iter().filter(|x| x.0 == c) {
+            osm.put(tag, b.clone());
+        }
         let mut open = Object::new(BKind::Heights, c);
         open.put(HGTS, hg.to_bytes(true));
         objects.push(osm);
@@ -379,6 +397,9 @@ pub fn bake_road(road: &RoadScene, heights: &Scene, f: &S2Frame, root: &Path, se
             head = head_over(&Scene::from_bytes(b)?, head, fine)?;
         }
         without_single_points(&mut head);
+        if let Some(n) = &extra.name {
+            head.name = n.clone();
+        }
         let mine = vec![(*PCRV, pc.to_bytes(false)), (*HEAD, head.to_bytes())];
         objects.push(coarse_over(BKind::Coarse, c, was.as_deref(), mine, own)?);
         objects.push(coarse_over(BKind::CoarseHeights, c, had(BKind::CoarseHeights, c)?.as_deref(), vec![(*PHGT, pm.to_bytes(true))], own)?);
@@ -801,6 +822,8 @@ pub struct Full {
     pub scene: Scene,
     pub look: crate::scenery_view::Look,
     pub parked: Vec<crate::parking::Parked>,
+    /// Its exact ground, obstacles and cones, placed (`lot_brick`), if it carries them.
+    pub placed: Option<Arc<crate::lot_brick::Placed>>,
 }
 
 /// How many bricks made ready to draw a run keeps (estimate: the brick under
@@ -1041,7 +1064,13 @@ impl Bricks {
                 Err(e) => return Err(e),
             };
             let k = out.iter().position(|b| same_frame(&b.frame, &frame)).unwrap_or_else(|| {
-                let area = if out.is_empty() { AREA.to_string() } else { c.token() };
+                // (a region its headers name is known by that name, `Extra::name`; of the
+                // others the first is [`AREA`], so a named one put beside them renames none)
+                let area = match head.name.as_str() {
+                    "" if !out.iter().any(|b| b.area == AREA) => AREA.to_string(),
+                    "" => c.token(),
+                    n => n.to_string(),
+                };
                 out.push(Bricks {
                     root: root.to_path_buf(),
                     area,
@@ -1129,7 +1158,8 @@ impl Bricks {
         }
         let look = crate::scenery_view::Look::from_bytes(osm.get(LOOK).ok_or(format!("brick {}: no look", b.token()))?)?;
         let parked = park_of(osm.get(PARK).unwrap_or_default())?;
-        let f = Arc::new(Full { scene, look, parked });
+        let placed = crate::lot_brick::read(|t| osm.get(t).map(|b| b.to_vec())).map_err(|e| format!("brick {}: {e}", b.token()))?.map(Arc::new);
+        let f = Arc::new(Full { scene, look, parked, placed });
         let mut held = self.full.lock().unwrap();
         held.retain(|(c, _)| *c != b);
         held.push((b, f.clone()));
@@ -1396,6 +1426,16 @@ impl Bricks {
         d
     }
 
+    /// The start at the first place G stops at in the region's lists (x, z, yaw): where a
+    /// region whose headers name no start begins (one without roads: the platform's).
+    fn first_stop(&self) -> Option<[f64; 3]> {
+        let p = self.places.iter().flat_map(|(_, l)| l.places(&[])).find(|p| p.stop)?;
+        let to_local = |la: f64, lo: f64| self.frame.local_of(m7_scene::s2cell::xyz_of_latlon(la, lo));
+        let q = to_local(p.at[0], p.at[1]);
+        let yaw = p.heading_deg.map_or(0.0, |deg| crate::challenge_file::bearing_yaw(&to_local, p.at[0], p.at[1], deg));
+        Some([q[0], q[1], yaw])
+    }
+
     /// The directory, and whether every header could be read.
     fn make_directory(&self) -> (Scene, bool) {
         let mut whole = true;
@@ -1427,7 +1467,7 @@ impl Bricks {
             }
         }
         starts.sort_by(|a, b| a.name.cmp(&b.name).then(a.p[0].total_cmp(&b.p[0])).then(a.p[1].total_cmp(&b.p[1])));
-        d.start = starts.first().and_then(|p| p.start).unwrap_or([0.0; 3]);
+        d.start = starts.first().and_then(|p| p.start).or_else(|| self.first_stop()).unwrap_or([0.0; 3]);
         d.places.extend(starts);
         let start = d.start;
         // (where the sky's sun and stars are seen from: the start's latitude and longitude)

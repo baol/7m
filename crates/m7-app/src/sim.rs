@@ -735,11 +735,14 @@ impl Sim {
         // In a place outside the lot (the training area, the Scrub Loop, the Test Yard):
         // high enough that no wheel starts below a slope or a hump (the highest ground in
         // a square of 2.6 m half side, past the cars' half wheelbase and half track).
-        let lift = if self.road.is_some() || self.world.is_some() {
+        // (On a brick's exact piece, the platform's lot: as in the lot, at the point in its
+        // own metres.)
+        let q = self.lot_here(p[0], p[1]).unwrap_or(p);
+        let lift = if self.road.is_some() || self.world.is_some() && self.lot_here(p[0], p[1]).is_none() {
             0.12
-        } else if let Some(area) = crate::training::place_at(p[0], p[1]) {
-            let h0 = area.height(p[0], p[1]);
-            let top = area.highest_near(p[0], p[1], 2.6);
+        } else if let Some(area) = crate::training::place_at(q[0], q[1]) {
+            let h0 = area.height(q[0], q[1]);
+            let top = area.highest_near(q[0], q[1], 2.6);
             if top > h0 {
                 top - h0 + 0.05
             } else {
@@ -779,19 +782,33 @@ impl Sim {
     /// Put all cones back where they started (which of them are out stays as it is; in
     /// a new scene only the lot's are).
     pub fn reset_cones(&mut self) {
-        self.cones = self
-            .layout
-            .cones
-            .iter()
-            .map(|&c| Cone::on_spot(c, self.terrain.as_ref()))
+        self.cones = (0..self.layout.cones.len())
+            .map(|i| self.layout.cone_on_spot(i, self.terrain.as_ref()))
             .collect();
         for (cone, &spot) in self.cones.iter().zip(&self.layout.cones) {
             put_back(&mut self.changes, spot, cone);
         }
-        let lot = self.layout.lot_cones;
         if self.cones_out.len() != self.cones.len() {
-            self.cones_out = (0..self.cones.len()).map(|i| i < lot).collect();
+            self.cones_out = (0..self.cones.len()).map(|i| self.layout.cone_out(i)).collect();
         }
+    }
+
+    /// The cones the layout gained since (a brick's, as the world scene reads it:
+    /// `world_store`), each standing on its spot, out as its brick says.
+    fn sync_cones(&mut self) {
+        for i in self.cones.len()..self.layout.cones.len() {
+            let cone = self.layout.cone_on_spot(i, self.terrain.as_ref());
+            put_back(&mut self.changes, self.layout.cones[i], &cone);
+            self.cones.push(cone);
+            self.cones_out.push(self.layout.cone_out(i));
+        }
+    }
+
+    /// Where the world scene's (x, z) is on a brick's exact piece (the platform's lot): that
+    /// point in the piece's own metres (the lot's); None elsewhere, and in every other scene.
+    pub fn lot_here(&self, x: f64, z: f64) -> Option<[f64; 2]> {
+        let e = self.world.as_ref()?.terrain.exact_at(x, z)?;
+        Some(e.own(x, z))
     }
 
     /// Brings the cones `range` (of the layout's list) out, each fresh on its spot, or
@@ -804,9 +821,9 @@ impl Sim {
                 continue;
             };
             *flag = out;
-            if let (true, Some(cone)) = (out, self.cones.get_mut(i)) {
-                *cone = Cone::on_spot(c, self.terrain.as_ref());
-                put_back(&mut self.changes, c, cone);
+            if out && i < self.cones.len() {
+                self.cones[i] = self.layout.cone_on_spot(i, self.terrain.as_ref());
+                put_back(&mut self.changes, c, &self.cones[i]);
             }
         }
     }
@@ -822,7 +839,7 @@ impl Sim {
             if close(c) || close([cone.x.x, cone.x.z]) {
                 continue;
             }
-            self.cones[i] = Cone::on_spot(c, self.terrain.as_ref());
+            self.cones[i] = self.layout.cone_on_spot(i, self.terrain.as_ref());
             put_back(&mut self.changes, c, &self.cones[i]);
         }
     }
@@ -1105,6 +1122,8 @@ impl Sim {
             }
             self.world_hold = !ready;
             self.world_note = if ready { None } else { w.hold_note(p, reach) };
+            // (a brick's cones, read with it)
+            self.sync_cones();
             if !ready {
                 self.accumulator = 0.0;
                 return 0;

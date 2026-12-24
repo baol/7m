@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- The parking lot and its places can stand in the world scene, on a deck 90 m above the
+  open sea of the northern Adriatic: `7m --bake-lot --bake-out DIR` bakes it as one more
+  region of scene bricks. G stops there as `lot`, `--at` takes the lot's start names, and
+  the deck drives as the lot does. Not there yet: its timed runs, the minimap and the
+  ghost; off the deck the restart key brings the car back.
 - In the world scene (bricks from a folder, a zip or a download) the challenges' start
   boxes and flags stand where they stand on the scene files, and the records pane opens on
   the challenge whose box is nearest the car. Bricks baked from now on carry no painted

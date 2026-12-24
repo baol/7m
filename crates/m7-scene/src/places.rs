@@ -78,9 +78,11 @@ mod token {
     }
 }
 
-/// Whether G stops at places of this kind, unless the hand file says otherwise.
+/// Whether G stops at places of this kind, unless the hand file says otherwise (`lot`: the
+/// place a brick's own starts are about, such as the platform's lot, whose named starts,
+/// `lot-start`, G passes by).
 pub fn stops(kind: &str) -> bool {
-    matches!(kind, "town" | "village" | "challenge")
+    matches!(kind, "town" | "village" | "challenge" | "lot")
 }
 
 impl Place {

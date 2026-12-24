@@ -301,6 +301,10 @@ pub struct Layout {
     /// training area, then the challenges' ground): read from the lot's record with the
     /// rest (`parking_lot`, `lot_record`). Empty for a road scene.
     pub lot_areas: Vec<crate::training::Area>,
+    /// Per cone of `cones`, from a brick's (the world scene's: `world_store`): the box it is
+    /// kept in and whether it is out from the start. Empty on the lot, whose cones are kept
+    /// in their spot's place (`place_bounds`) and whose first `lot_cones` are out.
+    pub placed_cones: Vec<([f64; 4], bool)>,
 }
 
 /// The lot's rows of bays: (z of the bay mouth, z of the bay back, x range).
@@ -318,6 +322,22 @@ pub fn bay_rows() -> Vec<(f64, f64, f64, f64)> {
 }
 
 impl Layout {
+    /// Cone `i` of `cones` standing on its spot, on `terrain`'s ground, kept in its box: a
+    /// brick's (`placed_cones`), else its spot's place (`Cone::on_spot`).
+    pub fn cone_on_spot(&self, i: usize, terrain: &dyn m7_physics::Terrain) -> crate::cones::Cone {
+        let at = self.cones[i];
+        match self.placed_cones.get(i) {
+            Some(&(bounds, _)) => crate::cones::Cone::new(at, terrain.height(at[0], at[1]), bounds),
+            None => crate::cones::Cone::on_spot(at, terrain),
+        }
+    }
+
+    /// Whether cone `i` is out from the start (a brick's says so; the lot's first
+    /// `lot_cones`).
+    pub fn cone_out(&self, i: usize) -> bool {
+        self.placed_cones.get(i).map_or(i < self.lot_cones, |c| c.1)
+    }
+
     /// The parking lot with the places round it, as read from the lot's record
     /// (`lot_record`), which is written from the builders (`built_lot`, `terrain_built`)
     /// once a run and read back once; every call gets its own copy.

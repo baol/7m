@@ -86,65 +86,65 @@ fn intern(s: &str) -> &'static str {
 // Bytes.
 
 #[derive(Default)]
-struct W(Vec<u8>);
+pub(crate) struct W(pub(crate) Vec<u8>);
 
 impl W {
-    fn u8(&mut self, v: u8) {
+    pub(crate) fn u8(&mut self, v: u8) {
         self.0.push(v);
     }
-    fn u32(&mut self, v: u32) {
+    pub(crate) fn u32(&mut self, v: u32) {
         self.0.extend_from_slice(&v.to_le_bytes());
     }
-    fn u64(&mut self, v: u64) {
+    pub(crate) fn u64(&mut self, v: u64) {
         self.0.extend_from_slice(&v.to_le_bytes());
     }
-    fn n(&mut self, v: usize) {
+    pub(crate) fn n(&mut self, v: usize) {
         self.u64(v as u64);
     }
-    fn bool(&mut self, v: bool) {
+    pub(crate) fn bool(&mut self, v: bool) {
         self.u8(v as u8);
     }
-    fn f(&mut self, v: f64) {
+    pub(crate) fn f(&mut self, v: f64) {
         self.u64(v.to_bits());
     }
-    fn p(&mut self, p: [f64; 2]) {
+    pub(crate) fn p(&mut self, p: [f64; 2]) {
         self.f(p[0]);
         self.f(p[1]);
     }
-    fn fs(&mut self, v: &[f64]) {
+    pub(crate) fn fs(&mut self, v: &[f64]) {
         self.n(v.len());
         for &x in v {
             self.f(x);
         }
     }
-    fn s(&mut self, s: &str) {
+    pub(crate) fn s(&mut self, s: &str) {
         self.n(s.len());
         self.0.extend_from_slice(s.as_bytes());
     }
 }
 
 /// Reads one section's bytes; every error names the section.
-struct R<'a> {
+pub(crate) struct R<'a> {
     b: &'a [u8],
     at: usize,
     section: String,
 }
 
 impl<'a> R<'a> {
-    fn new(b: &'a [u8], section: &str) -> R<'a> {
+    pub(crate) fn new(b: &'a [u8], section: &str) -> R<'a> {
         R {
             b,
             at: 0,
             section: section.to_string(),
         }
     }
-    fn err<T>(&self, what: impl std::fmt::Display) -> Result<T, String> {
+    pub(crate) fn err<T>(&self, what: impl std::fmt::Display) -> Result<T, String> {
         Err(format!(
             "lot record, section {}, byte {}: {what}",
             self.section, self.at
         ))
     }
-    fn take(&mut self, n: usize) -> Result<&'a [u8], String> {
+    pub(crate) fn take(&mut self, n: usize) -> Result<&'a [u8], String> {
         if self.b.len() - self.at < n {
             return self.err(format!(
                 "cut short ({n} bytes wanted, {} left)",
@@ -155,46 +155,46 @@ impl<'a> R<'a> {
         self.at += n;
         Ok(s)
     }
-    fn u8(&mut self) -> Result<u8, String> {
+    pub(crate) fn u8(&mut self) -> Result<u8, String> {
         Ok(self.take(1)?[0])
     }
-    fn u32(&mut self) -> Result<u32, String> {
+    pub(crate) fn u32(&mut self) -> Result<u32, String> {
         Ok(u32::from_le_bytes(self.take(4)?.try_into().unwrap()))
     }
-    fn u64(&mut self) -> Result<u64, String> {
+    pub(crate) fn u64(&mut self) -> Result<u64, String> {
         Ok(u64::from_le_bytes(self.take(8)?.try_into().unwrap()))
     }
-    fn n(&mut self) -> Result<usize, String> {
+    pub(crate) fn n(&mut self) -> Result<usize, String> {
         let v = self.u64()?;
         usize::try_from(v).or_else(|_| self.err(format!("a count of {v}")))
     }
     /// A list's length, each item at least `each` bytes: one longer than the bytes left
     /// is an error before anything is allocated.
-    fn count(&mut self, each: usize) -> Result<usize, String> {
+    pub(crate) fn count(&mut self, each: usize) -> Result<usize, String> {
         let n = self.n()?;
         if n.saturating_mul(each.max(1)) > self.b.len() - self.at {
             return self.err(format!("{n} items do not fit in what is left"));
         }
         Ok(n)
     }
-    fn bool(&mut self) -> Result<bool, String> {
+    pub(crate) fn bool(&mut self) -> Result<bool, String> {
         match self.u8()? {
             0 => Ok(false),
             1 => Ok(true),
             v => self.err(format!("{v} is not a yes or a no")),
         }
     }
-    fn f(&mut self) -> Result<f64, String> {
+    pub(crate) fn f(&mut self) -> Result<f64, String> {
         Ok(f64::from_bits(self.u64()?))
     }
-    fn p(&mut self) -> Result<[f64; 2], String> {
+    pub(crate) fn p(&mut self) -> Result<[f64; 2], String> {
         Ok([self.f()?, self.f()?])
     }
-    fn fs(&mut self) -> Result<Vec<f64>, String> {
+    pub(crate) fn fs(&mut self) -> Result<Vec<f64>, String> {
         let n = self.count(8)?;
         (0..n).map(|_| self.f()).collect()
     }
-    fn s(&mut self) -> Result<String, String> {
+    pub(crate) fn s(&mut self) -> Result<String, String> {
         let n = self.count(1)?;
         let b = self.take(n)?;
         match std::str::from_utf8(b) {
@@ -202,7 +202,7 @@ impl<'a> R<'a> {
             Err(_) => self.err("a name that is not UTF-8"),
         }
     }
-    fn done(&self) -> Result<(), String> {
+    pub(crate) fn done(&self) -> Result<(), String> {
         if self.at == self.b.len() {
             Ok(())
         } else {
@@ -214,7 +214,7 @@ impl<'a> R<'a> {
 // ---------------------------------------------------------------------------------------
 // Enum tables, both ways.
 
-fn obstacle_kind_tag(k: ObstacleKind) -> u8 {
+pub(crate) fn obstacle_kind_tag(k: ObstacleKind) -> u8 {
     match k {
         ObstacleKind::Wall => 0,
         ObstacleKind::Pole => 1,
@@ -225,7 +225,7 @@ fn obstacle_kind_tag(k: ObstacleKind) -> u8 {
     }
 }
 
-fn obstacle_kind(r: &R, t: u8) -> Result<ObstacleKind, String> {
+pub(crate) fn obstacle_kind(r: &R, t: u8) -> Result<ObstacleKind, String> {
     Ok(match t {
         0 => ObstacleKind::Wall,
         1 => ObstacleKind::Pole,
@@ -338,7 +338,7 @@ fn vehicle_kind(r: &R, name: &str) -> Result<VehicleKind, String> {
 // ---------------------------------------------------------------------------------------
 // Parts.
 
-fn w_shape(w: &mut W, s: &Shape) {
+pub(crate) fn w_shape(w: &mut W, s: &Shape) {
     match *s {
         Shape::Circle { c, r } => {
             w.u8(0);
@@ -360,7 +360,7 @@ fn w_shape(w: &mut W, s: &Shape) {
     }
 }
 
-fn r_shape(r: &mut R) -> Result<Shape, String> {
+pub(crate) fn r_shape(r: &mut R) -> Result<Shape, String> {
     Ok(match r.u8()? {
         0 => Shape::Circle {
             c: r.p()?,
@@ -449,7 +449,7 @@ fn r_edge(r: &mut R) -> Result<Edge, String> {
     })
 }
 
-fn w_feature(w: &mut W, f: &Feature) {
+pub(crate) fn w_feature(w: &mut W, f: &Feature) {
     match *f {
         Feature::Block {
             x,
@@ -505,7 +505,7 @@ fn w_feature(w: &mut W, f: &Feature) {
     }
 }
 
-fn r_feature(r: &mut R) -> Result<Feature, String> {
+pub(crate) fn r_feature(r: &mut R) -> Result<Feature, String> {
     let t = r.u8()?;
     if t > 2 {
         return r.err(format!("raised ground feature {t}"));
@@ -677,7 +677,7 @@ fn r_field(r: &mut R) -> Result<Field, String> {
     Field::from_raw(origin, nx, nz, blocks, surfaces).or_else(|e| r.err(e))
 }
 
-fn w_area(w: &mut W, a: &Area) {
+pub(crate) fn w_area(w: &mut W, a: &Area) {
     w.n(a.pieces.len());
     for p in &a.pieces {
         w_piece(w, p);
@@ -701,7 +701,7 @@ fn w_area(w: &mut W, a: &Area) {
 /// allocation.
 const MAX_CELLS: f64 = 1.0e5;
 
-fn r_area(r: &mut R) -> Result<Area, String> {
+pub(crate) fn r_area(r: &mut R) -> Result<Area, String> {
     let np = r.count(1)?;
     let pieces = (0..np).map(|_| r_piece(r)).collect::<Result<Vec<_>, _>>()?;
     let bounds = [r.f()?, r.f()?, r.f()?, r.f()?];
@@ -752,6 +752,8 @@ pub fn write(layout: &Layout, terrain: &LotTerrain) -> Vec<u8> {
         wall_thickness,
         grid,
         lot_areas: _,
+        // (a brick's cones' boxes: none on the lot, whose cones keep to their places)
+        placed_cones: _,
     } = layout;
     let mut sections: Vec<W> = Vec::new();
 
@@ -1011,6 +1013,7 @@ pub fn read(bytes: &[u8]) -> Result<(Layout, Vec<Area>), String> {
         wall_thickness,
         grid,
         lot_areas: Vec::new(),
+        placed_cones: Vec::new(),
     };
     Ok((layout, areas))
 }

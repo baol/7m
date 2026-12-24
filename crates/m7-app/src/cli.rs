@@ -1246,6 +1246,21 @@ pub static OPTIONS: &[Opt] = &[
         example: "--bake-world world-busa.m7scene --bake-out tiles",
     },
     Opt {
+        name: "--bake-lot",
+        short: None,
+        takes: Takes::Nothing,
+        group: Group::Tools,
+        about: "Bake the lot's platform at sea: brick 477d1ac of the northern Adriatic, the sea\n\
+                round it and the lot on a deck 90 m up, as a region of scene bricks under\n\
+                DIR/v11/ (--bake-out): an empty folder makes a pack of its own, a world folder\n\
+                takes it beside its areas (area lot). No window.",
+        values: none,
+        default: "",
+        needs: None,
+        check: any,
+        example: "--bake-lot --bake-out world",
+    },
+    Opt {
         name: "--bake-top",
         short: None,
         takes: Takes::Value("DIR"),
@@ -1280,10 +1295,11 @@ pub static OPTIONS: &[Opt] = &[
         takes: Takes::Value("DIR"),
         group: Group::Tools,
         about: "Where --bake-world writes the objects: under DIR/v10/, the folder of the map\n\
-                format (one area a folder; --merge-world puts areas together).",
+                format (one area a folder; --merge-world puts areas together); --bake-lot\n\
+                its region, under DIR/v11/.",
         values: none,
         default: "world-out",
-        needs: Some("--bake-world"),
+        needs: Some("--bake-world or --bake-lot"),
         check: any,
         example: "--bake-world world-busa.m7scene --bake-out tiles",
     },
@@ -1877,7 +1893,8 @@ pub fn check(args: &[String]) -> Result<(), Wrong> {
     for name in &seen {
         let o = find(name).expect("seen options are known");
         if let Some(need) = o.needs {
-            if !seen.contains(&need) {
+            // (one of several: "--a or --b")
+            if !need.split(" or ").any(|n| seen.contains(&n)) {
                 return Err(Wrong(format!("{} only works with {need}", o.name)));
             }
         }

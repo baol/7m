@@ -1209,6 +1209,14 @@ there yet: timed runs. The road and kilometre readout and
 ones do not list the roads' stations: there a name goes to the road nearest the place).
 Bricks that list their places also take the challenges' names, and a name whose own ground
 is not baked is not known.
+The parking lot, with the training area, the Scrub Loop and the Test Yard, also stands in
+the world scene, on a deck 90 m above the open sea of the northern Adriatic, when the
+bricks include it (`7m --bake-lot`, see [real-roads.md](real-roads.md#the-lot-at-sea)). G
+stops there as `lot`, and `--at` takes the lot's own start names (`gravel`, `circuit`,
+`yard-slalom`, ...). It drives, sounds and hits as the lot scene does; its timed runs, the
+minimap and the ghost are not there yet. The deck has no rail at its edge: a car that
+leaves it falls to the seabed, and the restart key brings it back to its start, until
+there is water to land in.
 With `--at` the game
 waits for the ground there, then puts the car on the road at that place, or for `X,Z` on
 the nearest road within 1.5 km, as a jump from the globe does (`,free`: on the spot). If a brick in those 1.5 km cannot be had for 90 seconds, the car goes onto the

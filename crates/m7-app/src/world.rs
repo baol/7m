@@ -39,6 +39,7 @@ impl Plugin for WorldPlugin {
             Update,
             (
                 sync_world,
+                sync_lot_on_bricks,
                 crate::course_view::world_starts,
                 update_cones,
                 update_start_marks,
@@ -548,6 +549,101 @@ fn sync_world(
     commands.insert_resource(base);
 }
 
+/// What is drawn of a brick's exact piece in the world scene (the platform's lot at sea).
+#[derive(Component)]
+struct OnBricks;
+
+/// The world scene: once a brick's exact piece is in the physics (the platform's), the lot
+/// drawn on it, as on the lot scene but under one root placed at the piece's offset and
+/// lift (`origin::Rebased`), its grass and trees kept to the piece's outline; the deck's
+/// sides and underside; and the brick's cones where the simulation has them. The lot's
+/// picture is still drawn from the program's own record (`Layout::parking_lot`); the brick
+/// holds its physics. Drawn again on a scene change or a change of the lot's fineness.
+fn sync_lot_on_bricks(
+    mut commands: Commands,
+    sim: Res<SimRes>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+    old: Query<Entity, With<OnBricks>>,
+    mut shown: Local<Option<(u32, bool)>>,
+) {
+    let Some(w) = &sim.0.world else {
+        *shown = None;
+        return;
+    };
+    let coarse = crate::quality::current().light_lot();
+    let key = (sim.0.scene_gen, coarse);
+    // (drawn again too when `sync_world` took it down with the rest of the world)
+    if *shown == Some(key) && !old.is_empty() {
+        return;
+    }
+    // (its brick read, and its cones in the simulation)
+    let Some(e) = w.terrain.exacts().into_iter().next() else { return };
+    if sim.0.cones.len() < sim.0.layout.cones.len() {
+        return;
+    }
+    *shown = Some(key);
+    // (a scene change has `sync_world` take them down as well)
+    for o in &old {
+        commands.entity(o).try_despawn();
+    }
+    let n = spawn_lot_on(&mut commands, &mut meshes, &mut materials, coarse, &e);
+    // The brick's cones, in render space (`update_cones`).
+    let lot = Layout::parking_lot();
+    let cone = meshes.add(cone_mesh());
+    let look = ConeLook::new(&mut materials, &crate::courses::courses(lot.lot_cones), sim.0.cones.len());
+    for (i, c) in sim.0.cones.iter().enumerate() {
+        let p = c.base_position();
+        commands.spawn((
+            WorldEntity,
+            OnBricks,
+            ConeVis(i),
+            Mesh3d(cone.clone()),
+            MeshMaterial3d(look.solid.clone()),
+            Transform::from_translation(crate::origin::to_render(p.x, p.y, p.z)),
+            if look.place(i).is_some() { Visibility::Hidden } else { Visibility::Inherited },
+        ));
+    }
+    commands.insert_resource(look);
+    info!("lot on bricks: drawn at {:?}, {} m up (the deck's box {n} triangles), {} cones", e.offset, e.lift, sim.0.cones.len());
+}
+
+/// The lot drawn on exact piece `e` (see `sync_lot_on_bricks`), its cones aside: the root
+/// and its children spawned. Returns the triangles of the deck's box.
+fn spawn_lot_on(commands: &mut Commands, meshes: &mut Assets<Mesh>, materials: &mut Assets<StandardMaterial>, coarse: bool, e: &m7_scene::world::Exact) -> usize {
+    let lot = Layout::parking_lot();
+    let terrain = lot.terrain();
+    let b = e.frame_box;
+    let own = [b[0] - e.offset[0], b[1] - e.offset[0], b[2] - e.offset[1], b[3] - e.offset[1]].map(|v| v as f32);
+    let root = commands
+        .spawn((WorldEntity, OnBricks, crate::origin::Rebased, Transform::from_translation(crate::origin::to_render(e.offset[0], e.lift, e.offset[1])), Visibility::default()))
+        .id();
+    let on = LotOn { layout: &lot, terrain: &terrain, root: Some(root), clip: Some(own), cones: None };
+    spawn_lot_in(commands, meshes, materials, coarse, &on);
+    let deck = deck_box(own, crate::lot_brick::DECK_DEPTH);
+    let n = deck.pos.len() / 3;
+    let mat = materials.add(StandardMaterial { base_color: Color::WHITE, perceptual_roughness: 0.9, ..default() });
+    put(commands, Some(root), (WorldEntity, Mesh3d(meshes.add(deck.build())), MeshMaterial3d(mat)));
+    n
+}
+
+/// The deck's sides and underside under the outline `o` (x0, x1, z0, z1), `depth` deep below
+/// its top at 0: a plain box with no top (the lot's ground is its top, and the places' dips
+/// go below it).
+fn deck_box(o: [f32; 4], depth: f32) -> MeshBuilder {
+    let mut b = MeshBuilder::new();
+    b.colour = CONCRETE;
+    let (y0, y1) = (-depth, -0.02);
+    let mid = Vec3::new(0.5 * (o[0] + o[1]), 0.5 * (y0 + y1), 0.5 * (o[2] + o[3]));
+    let k = [Vec2::new(o[0], o[2]), Vec2::new(o[1], o[2]), Vec2::new(o[1], o[3]), Vec2::new(o[0], o[3])];
+    for i in 0..4 {
+        let (p, q) = (k[i], k[(i + 1) % 4]);
+        b.quad(Vec3::new(p.x, y1, p.y), Vec3::new(q.x, y1, q.y), Vec3::new(q.x, y0, q.y), Vec3::new(p.x, y0, p.y), Some(mid));
+    }
+    b.quad(Vec3::new(o[0], y0, o[2]), Vec3::new(o[1], y0, o[2]), Vec3::new(o[1], y0, o[3]), Vec3::new(o[0], y0, o[3]), Some(mid));
+    b
+}
+
 /// What the world is built for: the scene, and on the lot whether its geometry is the
 /// `low` preset's lighter one. A change rebuilds the world: on the lot also when the
 /// quality changes (the governor's steps; auto's first pick is waited for). The cones are drawn again where the simulation has them; the car, the marks
@@ -599,6 +695,31 @@ struct ConeLook {
 }
 
 impl ConeLook {
+    /// The cones' look for `end` cones, the challenges' among them where `courses` have
+    /// them.
+    fn new(materials: &mut Assets<StandardMaterial>, courses: &[crate::courses::Course], end: usize) -> ConeLook {
+        let solid = materials.add(StandardMaterial {
+            base_color: Color::WHITE,
+            perceptual_roughness: 0.5,
+            ..default()
+        });
+        ConeLook {
+            solid,
+            fading: crate::challenges::Place::lot()
+                .map(|_| {
+                    materials.add(StandardMaterial {
+                        base_color: Color::WHITE,
+                        perceptual_roughness: 0.5,
+                        alpha_mode: AlphaMode::Blend,
+                        ..default()
+                    })
+                })
+                .collect(),
+            first: ConeLook::first(courses),
+            end,
+        }
+    }
+
     /// Where each challenge's cones begin in the sim's list: the courses' own offsets
     /// (`cs`, the lot's courses from `courses::courses`, which places them after the
     /// lot's), in the order of the lot's challenges (`challenges::Place::lot`).
@@ -1293,7 +1414,51 @@ fn spawn_lot(
     materials: &mut Assets<StandardMaterial>,
     coarse: bool,
 ) {
-    let layout: &Layout = &sim.layout;
+    let on = LotOn {
+        layout: &sim.layout,
+        terrain: sim.terrain.as_ref(),
+        root: None,
+        clip: None,
+        cones: Some(&sim.cones),
+    };
+    spawn_lot_in(commands, meshes, materials, coarse, &on);
+}
+
+/// What the lot's world is drawn from and into (`spawn_lot_in`).
+struct LotOn<'a> {
+    /// The lot's layout and its ground, in its own metres.
+    layout: &'a Layout,
+    terrain: &'a dyn m7_physics::Terrain,
+    /// The entity its meshes are children of (the deck's at sea, `sync_lot_on_bricks`);
+    /// none: the lot scene's own, in the world's coordinates.
+    root: Option<Entity>,
+    /// The outline its grass and trees keep inside (x0, x1, z0, z1; the deck's); none: as
+    /// far as they reach.
+    clip: Option<[f32; 4]>,
+    /// The cones to draw, with the courses' start marks (the lot scene's); none: drawn by
+    /// the caller.
+    cones: Option<&'a [crate::cones::Cone]>,
+}
+
+/// A mesh entity of the lot's world, under `root` when there is one.
+fn put(commands: &mut Commands, root: Option<Entity>, b: impl Bundle) {
+    let mut e = commands.spawn(b);
+    // (a child goes with its root, the one `WorldEntity` of the drawing)
+    if let Some(r) = root {
+        e.insert(ChildOf(r)).remove::<WorldEntity>();
+    }
+}
+
+/// The lot's world as `on` says (see `LotOn`).
+fn spawn_lot_in(
+    commands: &mut Commands,
+    meshes: &mut Assets<Mesh>,
+    materials: &mut Assets<StandardMaterial>,
+    coarse: bool,
+    on: &LotOn,
+) {
+    let layout: &Layout = on.layout;
+    let inside = |p: Vec3| on.clip.is_none_or(|c| p.x >= c[0] && p.x <= c[1] && p.z >= c[2] && p.z <= c[3]);
     let vcol = materials.add(StandardMaterial {
         base_color: Color::WHITE,
         perceptual_roughness: 0.85,
@@ -1312,6 +1477,10 @@ fn spawn_lot(
         -hz - 220.0,
         test_yard::BOUNDS[3] as f32 + 120.0,
     ];
+    let outer = match on.clip {
+        None => outer,
+        Some(c) => [outer[0].max(c[0]), outer[1].min(c[1]), outer[2].max(c[2]), outer[3].min(c[3])],
+    };
     let holes = place_rects();
     let mut xs = vec![outer[0], outer[1]];
     let mut zs = vec![outer[2], outer[3]];
@@ -1334,7 +1503,7 @@ fn spawn_lot(
             }
         }
     }
-    commands.spawn((
+    put(commands, on.root, (
         WorldEntity,
         Mesh3d(meshes.add(g.build())),
         MeshMaterial3d(vcol.clone()),
@@ -1364,7 +1533,7 @@ fn spawn_lot(
         marks.pos.len() / 3
     );
     for m in [flat.build(), details.build()] {
-        commands.spawn((
+        put(commands, on.root, (
             WorldEntity,
             Mesh3d(meshes.add(m)),
             MeshMaterial3d(vcol.clone()),
@@ -1378,7 +1547,7 @@ fn spawn_lot(
         ..default()
     });
     if !coarse {
-        commands.spawn((
+        put(commands, on.root, (
             WorldEntity,
             Mesh3d(meshes.add(marks.build())),
             MeshMaterial3d(blended),
@@ -1463,7 +1632,7 @@ fn spawn_lot(
         );
         p.col[t..t + 3].fill(c);
     }
-    commands.spawn((
+    put(commands, on.root, (
         WorldEntity,
         Mesh3d(meshes.add(p.build())),
         MeshMaterial3d(vcol.clone()),
@@ -1493,7 +1662,7 @@ fn spawn_lot(
     for g in &layout.ground {
         ground_feature(&mut s, g.kind, &g.feature);
     }
-    let terrain = sim.terrain.as_ref();
+    let terrain = on.terrain;
     for p in &layout.shrubs {
         let h = terrain.height(p[0], p[1]) as f32;
         s.colour = [0.2, 0.55, 0.2, 1.0];
@@ -1531,8 +1700,9 @@ fn spawn_lot(
             _ => Vec3::new(hx + off, 0.0, t * (hz + 30.0)),
         };
         let h = 5.0 + rnd() * 6.0;
-        // (None in the training area.)
-        if !near_area(pos) {
+        // (None in the training area, nor off the deck: drawn after their numbers, so those
+        // within it stand where they were.)
+        if !near_area(pos) && inside(pos) {
             tree(&mut s, pos, h, k);
         }
     }
@@ -1548,7 +1718,7 @@ fn spawn_lot(
             _ => Vec3::new(x0 + t * (x1 - x0 - 12.0), 0.0, az + off),
         };
         let h = 5.0 + rnd() * 6.0;
-        if !near_area(pos) {
+        if !near_area(pos) && inside(pos) {
             tree(&mut s, pos, h, k);
         }
     }
@@ -1570,11 +1740,11 @@ fn spawn_lot(
             _ => Vec3::new(y[0] - off, 0.0, y[2] + t * (y[3] - y[2])),
         };
         let h = 5.0 + rnd2() * 6.0;
-        if !near_area(pos) {
+        if !near_area(pos) && inside(pos) {
             tree(&mut s, pos, h, k);
         }
     }
-    commands.spawn((
+    put(commands, on.root, (
         WorldEntity,
         Mesh3d(meshes.add(s.build())),
         MeshMaterial3d(vcol.clone()),
@@ -1616,7 +1786,7 @@ fn spawn_lot(
     for (m, mat) in [(body, paint), (glass, glass_mat)] {
         let (mesh, v) = crate::meshes::indexed(&m, 0..m.pos.len() / 3, None);
         verts += v;
-        commands.spawn((WorldEntity, Mesh3d(meshes.add(mesh)), MeshMaterial3d(mat)));
+        put(commands, on.root, (WorldEntity, Mesh3d(meshes.add(mesh)), MeshMaterial3d(mat)));
     }
     info!("lot: parked cars on {verts} vertices");
 
@@ -1656,12 +1826,12 @@ fn spawn_lot(
         n_circuit - n_loop_ground,
         v0 + v1
     );
-    commands.spawn((
+    put(commands, on.root, (
         WorldEntity,
         Mesh3d(meshes.add(casting)),
         MeshMaterial3d(vcol.clone()),
     ));
-    commands.spawn((
+    put(commands, on.root, (
         WorldEntity,
         Mesh3d(meshes.add(lying)),
         MeshMaterial3d(vcol.clone()),
@@ -1686,12 +1856,12 @@ fn spawn_lot(
         v0 + v1,
         (0..n).filter(|&t| !low_flat(t)).count()
     );
-    commands.spawn((
+    put(commands, on.root, (
         WorldEntity,
         Mesh3d(meshes.add(casting)),
         MeshMaterial3d(vcol.clone()),
     ));
-    commands.spawn((
+    put(commands, on.root, (
         WorldEntity,
         Mesh3d(meshes.add(lying)),
         MeshMaterial3d(vcol.clone()),
@@ -1701,7 +1871,7 @@ fn spawn_lot(
     // asphalt (drawing only; on every preset).
     let guide = test_yard_view::guide_marks(test_yard::TestYard::shared(), terrain);
     info!("yard: guide marks {} triangles", guide.triangles());
-    commands.spawn((
+    put(commands, on.root, (
         WorldEntity,
         Mesh3d(meshes.add(guide.build())),
         MeshMaterial3d(materials.add(StandardMaterial {
@@ -1715,38 +1885,23 @@ fn spawn_lot(
     let mut flat = flat;
     flat.append(flat_c);
     flat.append(flat_y);
-    commands.spawn((
+    put(commands, on.root, (
         WorldEntity,
         Mesh3d(meshes.add(flat.build())),
         MeshMaterial3d(vcol.clone()),
         bevy::light::NotShadowCaster,
     ));
 
+    let Some(cones) = on.cones else {
+        return;
+    };
     // Cones. (The lot's courses, built once here: the cones' places in the list and the
     // start markers' boxes.)
     let courses = crate::courses::courses(layout.lot_cones);
     let cone = meshes.add(cone_mesh());
-    let cone_mat = materials.add(StandardMaterial {
-        base_color: Color::WHITE,
-        perceptual_roughness: 0.5,
-        ..default()
-    });
-    let look = ConeLook {
-        solid: cone_mat.clone(),
-        fading: crate::challenges::Place::lot()
-            .map(|_| {
-                materials.add(StandardMaterial {
-                    base_color: Color::WHITE,
-                    perceptual_roughness: 0.5,
-                    alpha_mode: AlphaMode::Blend,
-                    ..default()
-                })
-            })
-            .collect(),
-        first: ConeLook::first(&courses),
-        end: sim.cones.len(),
-    };
-    for (i, c) in sim.cones.iter().enumerate() {
+    let look = ConeLook::new(materials, &courses, cones.len());
+    let cone_mat = look.solid.clone();
+    for (i, c) in cones.iter().enumerate() {
         let p = c.base_position();
         commands.spawn((
             WorldEntity,
@@ -1771,7 +1926,7 @@ fn spawn_lot(
     for ((place, ch), course) in crate::challenges::Place::lot().zip(&courses) {
         let sb = course.start_box;
         let (side, turn) = (ch.board)(sb);
-        let on = |x: f64, z: f64| [x, sim.terrain.height(x, z), z];
+        let on = |x: f64, z: f64| [x, terrain.height(x, z), z];
         let mid = on(0.5 * (sb[0] + sb[1]), 0.5 * (sb[2] + sb[3]));
         // (The lot's places are open ground: the first of the flag's spots will do. Its
         // foot sunk 10 cm, so a slope under it leaves no gap.)
@@ -2117,7 +2272,9 @@ fn update_cones(
             mat.0 = want.clone();
         }
         let [x, y, z] = c.base;
-        t.translation = Vec3::new(x as f32, y as f32 + lift, z as f32);
+        // (in render space: the lot's origin stays at (0, 0), the world scene's follows the car)
+        let v = crate::origin::to_render(x, y, z);
+        t.translation = Vec3::new(v.x, v.y + lift, v.z);
         t.rotation = Quat::from_array(c.q.map(|v| v as f32));
     }
 }
@@ -2586,6 +2743,62 @@ mod tests {
         if coarse {
             assert!(total < crate::bench::BUDGET_TRIS_TARGET as usize, "{total}");
         }
+    }
+
+    /// The platform's brick on `low` in the world scene, at the deck's middle: the lot as
+    /// drawn there (its grass and trees kept to the deck), the deck's box, and what the
+    /// world's view draws round it (every chunk of the brick, the mid objects within
+    /// `world_view::MID_SHOW` and the far objects, each whole: an upper bound, as the view
+    /// leaves out the distant patches under nearer ground). Held to the same target as the
+    /// lot scene.
+    #[test]
+    fn lot_brick_triangles() {
+        let root = crate::lot_brick::tests::baked();
+        let b = crate::world_bricks::Bricks::open_uncached(root).unwrap();
+        let brick = crate::lot_brick::brick();
+        let placed = b.full(brick).unwrap().placed.clone().expect("the platform's sections");
+        let e = placed.exact(brick.id()).remove(0);
+        let mut world = World::new();
+        world.init_resource::<Assets<Mesh>>();
+        world.init_resource::<Assets<StandardMaterial>>();
+        let mut st: SystemState<(Commands, ResMut<Assets<Mesh>>, ResMut<Assets<StandardMaterial>>)> = SystemState::new(&mut world);
+        let deck = {
+            let (mut c, mut m, mut mat) = st.get_mut(&mut world).unwrap();
+            spawn_lot_on(&mut c, &mut m, &mut mat, true, &e)
+        };
+        st.apply(&mut world);
+        let tri = |m: &Mesh| -> usize {
+            match m.indices() {
+                Some(i) => i.len() / 3,
+                None => m.count_vertices() / 3,
+            }
+        };
+        let mut q = world.query::<&Mesh3d>();
+        let meshes = world.resource::<Assets<Mesh>>();
+        let lot: usize = q.iter(&world).map(|h| meshes.get(&h.0).map_or(0, tri)).sum();
+        let mut chunks = 0;
+        for o in b.chunks(brick, true).unwrap().values() {
+            let mut o = o.clone();
+            crate::world_bake::expand(&mut o, crate::world_bake::build_origin(&b.frame, brick));
+            chunks += o.triangles();
+        }
+        let centre = [0.5 * (e.frame_box[0] + e.frame_box[1]), 0.5 * (e.frame_box[2] + e.frame_box[3])];
+        let r = crate::world_view::MID_SHOW;
+        let mid_cells = b.frame.cells_in([centre[0] - r, centre[0] + r, centre[1] - r, centre[1] + r], crate::world_bake::MID_LEVEL, 1000.0);
+        let far_cells = b.far_cells();
+        println!("{} mid cells, {} far cells", mid_cells.len(), far_cells.len());
+        let mut tris = |c: m7_scene::s2cell::Cell| match b.distant(c) {
+            Ok(o) => o.triangles(),
+            Err(e) => {
+                println!("{}: {e}", c.token());
+                0
+            }
+        };
+        let mids: usize = mid_cells.into_iter().map(&mut tris).sum();
+        let fars: usize = far_cells.into_iter().map(|(c, _)| tris(c)).sum();
+        let total = lot + chunks + mids + fars;
+        println!("lot brick (low): {total} triangles: the lot drawn on the deck {lot} (of which the deck's box {deck}), the brick's chunks {chunks}, mid objects {mids}, far objects {fars}");
+        assert!(total < crate::bench::BUDGET_TRIS_TARGET as usize, "{total}");
     }
 
     /// The flag's triangles at each fineness (the lot's budget at `low` holds 68), and
