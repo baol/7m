@@ -113,7 +113,7 @@ flowchart TB
     subgraph core["Simulation core: plain Rust, no Bevy"]
         direction LR
         simc["<b>Sim</b> (sim.rs): the world and its cars (SimCar)<br/>tick: controller → contact → Car::step, 1 ms, per car<br/>advance: accumulator, catch-up ≤ 50 ms"]
-        shaping["controls: a Controller per car<br/>(CarSide in, Controls out)<br/>shaping: keyboard · stick · wheel<br/>over rate · curve · pedals<br/>traction (the player's aid)<br/>settings (each device's and the aid's<br/>figures: the player's file, else the<br/>game's in assets/), read by device_file"]
+        shaping["controls: a Controller per car<br/>(CarSide in, Controls out)<br/>shaping: keyboard · stick · wheel<br/>over rate · curve · pedals<br/>traction (the player's aid)<br/>settings (each device's and the aid's<br/>figures: the player's file, else the<br/>game's in assets/), read by device_file<br/>bindings (the keyboard file's layouts,<br/>fixed and reserved keys)<br/>own_keys · saved_keys (the player's keys<br/>in their keyboard file; those an older<br/>game saved, moved there once)<br/>players (whose each layout is)<br/>driver (a player's layouts merged)"]
         contact["contact · cones<br/>crush per car piece,<br/>guard-rail deflection"]
         places["layout · training · circuit<br/>test_yard · field (a place's ground<br/>as one height field)<br/>courses · road_course · laps · results<br/>(timed runs, best times, a visit's laps)<br/>challenge_file (a challenge read from<br/>assets/challenges, put on the scene's roads)<br/>challenge_list (every challenge's start box<br/>and flag, drawn before it is accepted;<br/>read by the globe and the records pane)"]
         cars["cars: CarDef table<br/>tuning registry · scene"]
@@ -177,8 +177,12 @@ Points that hold the design together:
   the cards (`touch_menu::menu_shut`), so no two of them hold it over each other.
 - **A seat per player, a controller per car.** The controls (`controls/`) lie between the
   devices and the cars, on two clocks. Once a drawn frame `input::gather_input` reads the
-  devices into the player's `Seat`: its `Actions` hold the functions pressed and held (rows
-  of the table in `controls/function.rs`), the positions before shaping (`RawInput`) and
+  devices into the player's `Seat`. The keyboard goes through the driver
+  (`controls/driver.rs`): each of its layouts is read by itself (`KeyMap::read`), the players'
+  file (`assets/controls/players.json`, `controls/players.rs`) says whose it is, and a player's
+  layouts are merged into one reading, of which the game takes seat 1's; the functions for the
+  whole game come from every player's. The seat's `Actions` hold the functions pressed and held
+  (rows of the table in `controls/function.rs`), the positions before shaping (`RawInput`) and
   which kind of device gave them. `input::act`, right after, does what was pressed and
   reads no device, so a press counts once however many physics steps the frame has, none
   included. Once a physics step each car's own `Controller` (`Scripted`, told the positions
@@ -211,6 +215,22 @@ Points that hold the design together:
   and the model exports take a frozen copy
   (`assets/controls/fixtures/`, `Settings::fixture`), so their results do not move when the
   game's figures are tuned.
+  The keyboard's file holds its keys too: two layouts, the fixed keys and the reserved ones.
+  `controls/bindings.rs` reads them into `Bindings`, by the functions of the table, and checks
+  that a key gives one function at a time; it is written for any device's file, and the
+  keyboard's is the one that has bindings. `keymap.rs` takes from the game's file the default
+  keys, the keys no function may be given and the replay's (`bindings::keyboard`), and the places
+  that act on a fixed key ask for it there by function; the kind's
+  reader (`figures.rs`) checks a player's with their figures, against the game's fixed keys. The
+  keys played are `keymap::KeyMap`'s, the same two layouts as the player has changed them. A key's
+  path is: the file (`controls/keyboard.json`, the player's in place of the game's), its layout,
+  the layout's reading, the seat of the player who has it, and the game, which acts on the
+  function. The player's file is whole, figures and keys, and one function writes it
+  (`Kind::save_player` in `controls/settings.rs`), for the drawer's Keyboard tab and for the
+  saver of figures alike; `controls/own_keys.rs` brings an older one to the game's day when it is
+  read, and `controls/saved_keys.rs` moves the keys an older game kept in `controls.json` there
+  once. `controls.json` holds the controllers' bindings. Text that names a key asks for it by its
+  function, a player's from `KeyMap`, a fixed one from the file.
   `controls/rules.rs` holds these rules by searching the sources.
 - **A list of views.** A view is a 3D camera entity (`views::spawn_view`) with whose it is
   (`ViewId`, the player's) and the car it follows (`Follows`), drawn as its `Profile`
@@ -274,7 +294,8 @@ Points that hold the design together:
   the car's own physics. `car_view::spawn_kind` is the one place that takes it
   (given by `DrawnAs`, for the cars of the run and for a ghost), and `model_car` then spawns the file's nodes with the marker components the
   code path gives its parts, so the systems that move, show and hide them are the same. The
-  node is the pivot and the axis; the law of the movement stays code (`model_car::works`).
+  node is the pivot and the axis; the law of the movement stays code (`model_car::works`), but for a
+  lever's gate, which its node may give (`m7_gate_deg`).
   The links, the frame and the city car's cloth roof are built in code in both cases. The
   tests spawn each car both ways, drive both, and compare every entity on every frame.
 - **World in f64, GPU in f32.** Physics runs in world coordinates; everything drawn is

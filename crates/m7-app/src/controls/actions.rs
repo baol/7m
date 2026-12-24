@@ -25,6 +25,26 @@ pub struct Source {
     pub pedals: Option<DeviceKind>,
 }
 
+/// What one source of functions gives in a drawn frame: a layout of a keyboard, or several
+/// sources merged.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Reading {
+    /// The functions whose control is down.
+    pub held: FunctionSet,
+    /// Those of one press each (`Kind::Press`) whose control went down in this frame.
+    pub pressed: FunctionSet,
+}
+
+impl Reading {
+    /// This one and `other` together: held if either holds it, pressed if either pressed it.
+    pub fn merged(self, other: Reading) -> Reading {
+        Reading {
+            held: self.held.union(other.held),
+            pressed: self.pressed.union(other.pressed),
+        }
+    }
+}
+
 /// What a player asks for in one drawn frame. The player's seat owns and fills it, once a
 /// frame; the game reads it. The physics steps of the frame, none or many, all run on the
 /// same one.

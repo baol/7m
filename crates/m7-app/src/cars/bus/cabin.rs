@@ -1045,7 +1045,7 @@ fn spawn(p: &mut ChildSpawnerCommands, parts: CabinParts) {
             pivot: pivot + offset,
             base,
             lean: Vec2::ZERO,
-            gate: lever_lean,
+            gate: crate::car_view::Gate::Law(lever_lean),
         },
         Mesh3d(meshes.add(gear_lever().build())),
         dull(),

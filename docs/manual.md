@@ -1381,32 +1381,62 @@ reload, so Backspace is there for those. Back to the start was Backspace on its 
 now: a `controls.json` saved with that old default gets the new one; any other choice
 saved for it is kept.
 
-To change a key, open the setup drawer (Tab), **Keyboard** tab. Each action has up to two
-keys: click a slot and press the key, or hold Cmd (Ctrl on Windows and Linux) and press
-the key for a Cmd- (Ctrl-) key; Cmd or Ctrl pressed and let go alone is bound as a key of
-its own (Esc cancels); x removes the row's last key. A key
-that another action has is named and moves only after a click on **take it**. Throttle,
-brake and steering always keep at least one key; the other actions may have none. H, F1,
-Tab, Esc and the F keys cannot be given to an action. An action other than Pause whose key
-is also a replay key does nothing while replaying; Pause always works, and its key then
-does not work the replay. **Reset to defaults** brings the layout above back. The help
-screen, the engine hint on the HUD and the telemetry panel's buttons show the keys as
-bound.
+To change a key, open the setup drawer (Tab), **Keyboard** tab. The keyboard has two layouts,
+a column each: **Arrows** and **Letters**. An action has up to one key in each, and either
+column may be empty: a key stays in the column you put it in, and pressed for the action's other
+column it moves there. Click a slot and press the key,
+or hold Cmd (Ctrl on Windows and Linux) and press the key for a Cmd- (Ctrl-) key; Cmd or Ctrl
+pressed and let go alone is bound as a key of its own (Esc cancels); x removes the row's last
+key. A key that another action has is named and moves only after a click on **take it**.
+Throttle, brake and steering always keep at least one key, in one column or the other; the
+other actions may have none. H, F1, Tab, Esc and the F keys cannot be given to an action; the
+screenshot, which works on the globe too, cannot have the globe's keys either (Home, Page Up,
+Page Down, Enter and the arrows). An action other than Pause whose key is also a replay key
+does nothing while replaying; Pause always works, and its key then does not work the replay.
+**Reset to defaults** brings the layout above back. The help screen, the engine hint on the
+HUD and the telemetry panel's buttons show the keys as bound.
 
-The keys are saved in `controls.json` under `"keyboard"`, one list of key names per
-action (Bevy's key names: `"KeyW"`, `"ArrowUp"`, `"Space"`, `"ShiftRight"`, ...;
-`"Mod+"` before a name for the key with Cmd or Ctrl, `"Mod+KeyR"`, which reads as Cmd on
-Apple systems and Ctrl elsewhere, so the file means the same everywhere):
-`{"throttle": ["ArrowUp", "KeyW"], "brake": [...], "steer_left": [...], "steer_right":
-[...], "handbrake": [...], "shift_up": [...], "shift_down": [...], "engine": [...],
-"input_aids": [...], "reset": [...], "back_to_start": [...], "next_scene": [...],
-"camera": [...], "frame_flex": [...], "body": [...], "engine_sound": [...], "pause":
-[...], "screenshot": [...], "car_control": [...], "start_run": [...], "restart_run": [...],
-"car": [...], "minimap": [...]}`. A file without the section, a missing action or an entry
-that does not make sense (an unknown name, a fixed key, more than two keys) gives that
-action its default keys. A file saved before the car's own control was one action carries
-its `"four_wheel_drive"` and `"sunroof"` entries over to `"car_control"` (one key from
-each, none twice; an entry `"car_control"` in the file wins).
+A change is saved at once, in `keyboard.json` in the folder `controls` beside `controls.json`
+(see [Where your files live](#where-your-files-live)). The file is complete on its own: your
+keys, the [keyboard's feel](#the-keyboards-feel), and the keys that are not offered for change.
+There is none until you change something. You can edit it by hand while the game is closed:
+
+```json
+"layouts": {
+  "arrows": { "throttle": ["ArrowUp"], "camera": ["KeyC"], "back_to_start": ["Mod+KeyR"], ... },
+  "letters": { "throttle": ["KeyW"], "camera": [], ... }
+}
+```
+
+Each layout has its actions, each with a list of one key, or an empty one for none. Write the empty
+list for an action that is to have no key: one whose line is missing in both layouts is taken for
+newer than the file and gets the game's key. A key goes
+by its place on the keyboard, under names such as `"KeyW"`, `"ArrowUp"`, `"Space"`,
+`"ShiftRight"` and `"Digit1"`; `"Mod+"` before a name is the key with Cmd on Apple systems and
+with Ctrl elsewhere, so the file means the same everywhere. `fixed` and `reserved` list the
+game's own keys and are the game's whatever the file says. `variants` has what differs in the
+browser, under `web`: an entry there stands in place of the layout's.
+
+The file is checked when the game starts. With a mistake in it (a name the game does not know,
+one key for two actions, one of the game's own keys, a steering direction without a key) it is
+not used at all: the terminal names the file, the line and the entry, and the game's keys and
+figures are used for that run. (While keys of an earlier version still wait in `controls.json`,
+see below, those are the keys used until the file is mended.) Mend it and start again; if you
+change a key or a figure in the drawer first, a new file takes its place, the refused one is
+kept beside it, and the game says under which name. A file saved by an earlier
+version is brought up to date, and the terminal says what was done: a new action gets its key
+if you have not given that key to something else, and a key the game has since taken for
+itself is left out, that one alone.
+
+Keys saved by an earlier version, in `controls.json`, are moved to this file the first time
+this version starts. `controls.json` as it was is kept as `controls-v1.json` (`controls-v1-2.json`
+if there is one of that name with other contents). A screenshot
+key that was one of the globe's is left out then, and the terminal says so: the screenshot
+has the game's key, I, if it had no other and you have not given I to something else.
+
+A `controls.json` that cannot be read (a slip while editing it by hand) is not lost either:
+before the game writes a new one it keeps yours beside it as `controls-unread.json`
+(`controls-unread-2.json` if that name has other contents), and the terminal says so.
 
 #### The keyboard's feel
 
@@ -1418,13 +1448,13 @@ beside it; **R** puts one back, **reset all to the game's** all of them. The [tu
 page](#tuning-from-a-phone-or-tablet) has them too.
 
 Your figures are saved half a second after the last change, or when you leave the game
-with Esc or by closing its window, all of them, in `keyboard.json` in the folder
-`controls` beside `controls.json` (see [Where your files
-live](#where-your-files-live)). The reset of all moves that file aside, to
-`keyboard.json.before-reset-` and the date. You can edit it too: it is read when the game
+with Esc or by closing its window, all of them, in the file that has your keys,
+`keyboard.json` in the folder `controls` beside `controls.json` (see [Where your files
+live](#where-your-files-live)). The reset of all keeps a copy of that file,
+`keyboard.json.before-reset-` and the date, and leaves your keys as they are. You can edit it too: it is read when the game
 starts. A figure it lacks is taken from the game's and written into it. If a figure is out of
 range, or the file is of the first form (`"format": 1`, with other names), the terminal says
-so with the line and the game's figures drive; the next save keeps a copy of it first.
+so with the line and the game's figures and keys are used; the next save keeps a copy of it first.
 
 | Figure | Game's | Unit | What it does |
 | --- | --- | --- | --- |
@@ -1446,8 +1476,7 @@ so with the line and the game's figures drive; the next save keeps a copy of it 
 | `handbrake.pull_speed` | 10 | lever travels per second | how fast the handbrake comes on |
 | `handbrake.release_speed` | 10 | lever travels per second | how fast the handbrake lets go |
 
-The file has no keys in it: those stay in `controls.json`. The runs that only take
-pictures or measure use the game's figures, and the self-test a fixed set of its own.
+The runs that only take pictures or measure use the game's figures and keys, and the self-test a fixed set of its own.
 
 The gamepad, the wheel and the driving aids have figures of the same kind, each in a file and a
 group of its own: [the gamepad's feel](#the-gamepads-feel), [the wheel's](#the-wheels-feel) and
@@ -1885,7 +1914,7 @@ the **Ghost** row: which run drives along on a timed run (see "The ghost").
 Mouse and touch: click or tap. Keys and controller: up and down within a side, left and
 right between the sides, Enter or A on a challenge is its Go, Space or Y switches by car
 and by driver; up from the top of either side reaches the Ghost row, where left and right
-(or Enter, A) choose and down goes back. Esc or B closes the pane. A wheel's buttons do not work the pane yet: use
+(or Enter, A) choose and down goes back. The number pad's Enter is Enter here too. Esc or B closes the pane. A wheel's buttons do not work the pane yet: use
 the keys, the mouse or a controller. The parking lot's challenges keep, for now, one
 best per car with who drove it and its penalties, without splits or set-up: their "by
 driver" list is each driver's best among those.
@@ -2308,8 +2337,10 @@ passes: their cost on a real graphics card has not been measured yet.
 
 | | macOS | Linux |
 | --- | --- | --- |
-| controller and key bindings (`controls.json`) | `~/Library/Application Support/7m/` | `$XDG_CONFIG_HOME/7m/` (default `~/.config/7m/`) |
-| the keyboard's figures as you set them, read instead of the game's (`controls/keyboard.json`) | `~/Library/Application Support/7m/controls/` | `$XDG_CONFIG_HOME/7m/controls/` (default `~/.config/7m/controls/`) |
+| controller bindings (`controls.json`) | `~/Library/Application Support/7m/` | `$XDG_CONFIG_HOME/7m/` (default `~/.config/7m/`) |
+| `controls.json` as it was before its keys were moved out of it (`controls-v1.json`) | `~/Library/Application Support/7m/` | `$XDG_CONFIG_HOME/7m/` (default `~/.config/7m/`) |
+| your keys and the keyboard's figures as you set them, read instead of the game's (`controls/keyboard.json`) | `~/Library/Application Support/7m/controls/` | `$XDG_CONFIG_HOME/7m/controls/` (default `~/.config/7m/controls/`) |
+| which player has each layout of the keyboard, if you write one (`controls/players.json`) | `~/Library/Application Support/7m/controls/` | `$XDG_CONFIG_HOME/7m/controls/` (default `~/.config/7m/controls/`) |
 | the gamepad's figures as you set them (`controls/controller.json`) | `~/Library/Application Support/7m/controls/` | `$XDG_CONFIG_HOME/7m/controls/` (default `~/.config/7m/controls/`) |
 | the driving aids' figures as you set them (`controls/aids.json`) | `~/Library/Application Support/7m/controls/` | `$XDG_CONFIG_HOME/7m/controls/` (default `~/.config/7m/controls/`) |
 | the wheel's figures as you set them (`wheels/wheel.json`) | `~/Library/Application Support/7m/wheels/` | `$XDG_CONFIG_HOME/7m/wheels/` (default `~/.config/7m/wheels/`) |
