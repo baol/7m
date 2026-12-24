@@ -68,7 +68,7 @@ Packages:
   signs ad hoc. Notarising adds about 3 to 13 macOS minutes to the run ($0.25 to $1), and
   the macOS job stops at 70 minutes.
 - Pull requests into main get two Linux ARM jobs side by side,
-  `.github/workflows/ci.yml`, so that the answer comes in under 20 minutes. The `game`
+  `.github/workflows/ci.yml`, so that the answer comes in about half an hour. The `game`
   job builds the game with warnings as errors, runs its tests and the self-test (its
   last line must be `SELFTEST PASSED`). The `crates` job runs the tests of the physics,
   the scene crate and the MCP server, with warnings as errors too, and checks that the
@@ -76,13 +76,27 @@ Packages:
   so the tests that drive on the baked road run there; without the scene they pass
   without doing anything. A newer push cancels the run in progress; it never runs on a
   schedule. It also runs on main for a push that changes `Cargo.lock` or the workflow,
-  to save the build cache where every pull request can read it (a cache saved by a pull
-  request is read by that pull request alone); that cache is missing after a new stable
-  Rust, after a week in which nothing read it or when the run on main failed, and the
-  workflow is then started by hand on main.
+  and that run saves the build cache every pull request reads; pull requests save none
+  (theirs would be read by themselves alone). Main's cache is missing after a new stable
+  Rust, after a week in which nothing read it or when the run on main failed: the workflow
+  is then started by hand on main (Actions, ci, Run workflow), about $0.25. GitHub keeps
+  10 GB of caches; one set of main's is up to 1.6 GB, and past the limit the ones read
+  longest ago are removed first.
   What it does not cover, and stays a local run before a push:
   - la Scheggia's regression trace, whose hashes are of a macOS build (Linux's maths
     library differs in the last digits): run it on a Mac;
+  - the game's four longest tests, skipped by name in the workflow's Tests step. Together
+    they are 45% of the working time of the game's tests on GitHub's four cores (24
+    December 2026; working time is all cores added up), each of them many drives over the
+    same ground. They are plain tests, so the full round on the Mac runs them, before every
+    push. A test renamed here is renamed in the workflow too, or it runs there again:
+
+    | Test | What it holds | Working time |
+    |---|---|---|
+    | `course_tests::cutting_across_the_land` | a cut across the Scrub Loop's land is no quicker, or is caught | 17 min |
+    | `loop_tests::the_trial_beside_the_carousel` | the Trial is quicker for no car; the 4x4 gets through | 11 min |
+    | `loop_tests::the_bowls_berm_gives_a_car_back` | every car too fast into the bowl finishes its lap | 11 min |
+    | `road_eval::road_setup_beats_default_on_the_road` | the road setup against the default on the coast road | 8 min |
   - the slow village drives (`cargo test --release -p m7-app -- --ignored village`; with
     `VILLAGE_ONLY=NAME` only the drives whose name contains NAME, with
     `VILLAGE_PROGRESS=1` each drive's start and end on stderr, so that a watch can stop
@@ -95,10 +109,9 @@ Packages:
   - anything drawn: runners have no graphics device, so no screenshots and no frame rate;
   - macOS, Windows and iOS, which stay in `release.yml`.
 
-  Cost at list price ($0.005 a minute, the two jobs' minutes added up), measured with a
-  cold cache: the game job 20.4 min, the crates job 14.5 min, billed as 36 min, $0.18 a
-  run. With the cache the game's build step is shorter (its dependencies are not built
-  again); the tests take the same time.
+  Cost at list price ($0.005 a minute, the jobs' minutes added up): about 45 min, $0.23 a
+  run, estimated from the runs of 24 December 2026 (game about 29 min, crates 15, the third
+  job 1). Without main's cache the game's build takes about 5.5 min more, $0.03.
   A third job of a few seconds, `build, test, self-test, web check`, passes only when
   both passed: it is the one check main's rule requires, so the two jobs can be split
   or renamed without touching the rule. It is billed as one more minute.
