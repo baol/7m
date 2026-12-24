@@ -42,7 +42,7 @@ use m7_physics::terrain::{Ground, Terrain};
 
 /// FNV-1a over 64-bit words, and with `M7_LOT_DUMP` set the same values written out as
 /// text (one a line), to be compared with a diff.
-struct Hash(u64, Option<String>);
+pub(crate) struct Hash(pub(crate) u64, Option<String>);
 
 impl Hash {
     fn new() -> Hash {
@@ -122,7 +122,7 @@ fn kind_word(k: ObstacleKind) -> u64 {
     }
 }
 
-fn obstacles(l: &Layout) -> Hash {
+pub(crate) fn obstacles(l: &Layout) -> Hash {
     let mut h = Hash::new();
     h.n(l.obstacles.len());
     for o in &l.obstacles {
@@ -150,7 +150,7 @@ fn obstacles(l: &Layout) -> Hash {
     h
 }
 
-fn cones(l: &Layout) -> Hash {
+pub(crate) fn cones(l: &Layout) -> Hash {
     let mut h = Hash::new();
     h.n(l.cones.len());
     h.n(l.slalom_cones);
@@ -161,7 +161,7 @@ fn cones(l: &Layout) -> Hash {
     h
 }
 
-fn parked(l: &Layout) -> Hash {
+pub(crate) fn parked(l: &Layout) -> Hash {
     let mut h = Hash::new();
     h.n(l.parked.len());
     for c in &l.parked {
@@ -174,7 +174,7 @@ fn parked(l: &Layout) -> Hash {
     h
 }
 
-fn starts(l: &Layout) -> Hash {
+pub(crate) fn starts(l: &Layout) -> Hash {
     let mut h = Hash::new();
     h.p(l.spawn.0);
     h.f(l.spawn.1);
@@ -187,7 +187,7 @@ fn starts(l: &Layout) -> Hash {
     h
 }
 
-fn drawn(l: &Layout) -> Hash {
+pub(crate) fn drawn(l: &Layout) -> Hash {
     let mut h = Hash::new();
     h.n(l.lines.len());
     for &(a, b) in &l.lines {
@@ -226,7 +226,7 @@ fn text(h: &mut Hash, v: &dyn std::fmt::Debug) {
     h.s(&format!("{v:?}"));
 }
 
-fn features(l: &Layout) -> Hash {
+pub(crate) fn features(l: &Layout) -> Hash {
     let mut h = Hash::new();
     h.n(l.ground.len());
     for g in &l.ground {
@@ -237,7 +237,7 @@ fn features(l: &Layout) -> Hash {
     h
 }
 
-fn places(t: &LotTerrain) -> Hash {
+pub(crate) fn places(t: &LotTerrain) -> Hash {
     let mut h = Hash::new();
     h.n(t.areas.len());
     for a in &t.areas {
@@ -246,7 +246,7 @@ fn places(t: &LotTerrain) -> Hash {
     h
 }
 
-fn course_records(l: &Layout) -> Hash {
+pub(crate) fn course_records(l: &Layout) -> Hash {
     let mut h = Hash::new();
     let cs = crate::courses::courses(l.lot_cones);
     h.n(cs.len());
@@ -262,7 +262,7 @@ const DECK: [f64; 4] = [-282.5, 527.5, -170.0, 250.0];
 /// The grid's step [m].
 const STEP: f64 = 0.5;
 
-fn ground(t: &LotTerrain) -> Hash {
+pub(crate) fn ground(t: &LotTerrain) -> Hash {
     // (Not written out: a line per figure would be about 30 million lines.)
     let mut h = Hash::with_text(false);
     let nx = ((DECK[1] - DECK[0]) / STEP).round() as usize;

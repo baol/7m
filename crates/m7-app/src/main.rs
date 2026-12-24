@@ -125,6 +125,7 @@ mod junction_view;
 mod keymap;
 mod laps;
 mod layout;
+mod lot_record;
 mod levels;
 mod meshes;
 mod minimap;

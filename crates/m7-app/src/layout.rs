@@ -297,6 +297,10 @@ pub struct Layout {
     pub wall_thickness: f64,
     /// Broad phase over `obstacles` (road scenes; the lot scans its few obstacles).
     pub grid: Option<ObstacleGrid>,
+    /// The lot's places outside its walls, in the order the terrain asks them (the
+    /// training area, then the challenges' ground): read from the lot's record with the
+    /// rest (`parking_lot`, `lot_record`). Empty for a road scene.
+    pub lot_areas: Vec<crate::training::Area>,
 }
 
 /// The lot's rows of bays: (z of the bay mouth, z of the bay back, x range).
@@ -314,7 +318,26 @@ pub fn bay_rows() -> Vec<(f64, f64, f64, f64)> {
 }
 
 impl Layout {
+    /// The parking lot with the places round it, as read from the lot's record
+    /// (`lot_record`), which is written from the builders (`built_lot`, `terrain_built`)
+    /// once a run and read back once; every call gets its own copy.
     pub fn parking_lot() -> Layout {
+        static LOT: std::sync::OnceLock<(Layout, Vec<crate::training::Area>)> =
+            std::sync::OnceLock::new();
+        let (layout, areas) = LOT.get_or_init(|| {
+            crate::lot_record::read(crate::lot_record::of_today())
+                .unwrap_or_else(|e| panic!("the lot's record: {e}"))
+        });
+        Layout {
+            lot_areas: areas.clone(),
+            ..layout.clone()
+        }
+    }
+
+    /// The parking lot as the code builds it (obstacles, cones, parked cars, paint, raised
+    /// ground, starts), from which the lot's record is written (`lot_record`). Its places
+    /// are not in it (`lot_areas` empty): `terrain_built` gives them.
+    pub fn built_lot() -> Layout {
         let mut l = Layout {
             wall_thickness: 0.6,
             ..Default::default()
@@ -673,7 +696,19 @@ impl Layout {
     /// The road surface: flat asphalt at Y = 0 plus every raised feature, and the
     /// places outside the walls: the training area (west), then the challenges' ground
     /// in the table's order (`challenges`): the circuit (east), the yard (south).
+    /// The places are the layout's own (`lot_areas`: the lot's record's; none in a road
+    /// scene).
     pub fn terrain(&self) -> crate::training::LotTerrain {
+        let f: Vec<Feature> = self.ground.iter().map(|g| g.feature).collect();
+        crate::training::LotTerrain {
+            lot: Composite::new(0.0, &f),
+            areas: self.lot_areas.clone(),
+        }
+    }
+
+    /// `terrain` with the places as the code builds them (the training area's and the
+    /// challenges' statics), from which the lot's record is written (`lot_record`).
+    pub fn terrain_built(&self) -> crate::training::LotTerrain {
         let f: Vec<Feature> = self.ground.iter().map(|g| g.feature).collect();
         crate::training::LotTerrain {
             lot: Composite::new(0.0, &f),
