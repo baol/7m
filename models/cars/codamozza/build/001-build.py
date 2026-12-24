@@ -1,7 +1,7 @@
 # La Codamozza: the small three-door hatchback with the cut-off black tail. One model for the parked and the
 # driven car.
 # Run:  blender -b --python-exit-code 1 --python models/cars/codamozza/build/001-build.py -- models/cars/codamozza/start.glb target/models/codamozza <render folder or ->
-# after the hatchback 4x4, whose finished file it reads.
+# after il Camoscio, the hatchback 4x4, whose finished file it reads.
 #
 # Figures and their basis (the dimension sheet decides where a photograph differs):
 #   - factory dimension sheet: length 3.390, width 1.510, height 1.415, wheelbase 2.160, overhangs 0.642 front and
@@ -20,7 +20,7 @@
 # forward about 18 degrees, black with its glass whatever the body colour, low horizontal lamps under it with a
 # blank plate between them, black bumpers and sills.
 # The cabin (seats, steering wheel, lever from the sheets; dashboard, colours, dial scales and the eye ASSUMED):
-# see its own header below. The camera is the hatchback 4x4's (models/cars/hatchback-4x4), put at this car's eye.
+# see its own header below. The camera is il Camoscio's (models/cars/camoscio), put at this car's eye.
 # Helpers: models/shared/helpers.py; clean.py and check.py there, the clean-mesh steps and the last check;
 # unseen.py, the faces no eye reaches.
 import sys, os
@@ -43,8 +43,8 @@ KNOWN = [        # faces left out though an eye outside can reach their backs; o
 exec(open(os.path.join(HERE, "unseen.py")).read())       # the faces no eye reaches
 from mathutils import Matrix
 
-SISTER = os.path.join(HERE, "..", "..", "..", "..", "target", "models", "hatchback-4x4", "hatchback-4x4.glb")
-ROOT = "hatchback"                 # the root's name in the starting file: the game's name for the kind
+SISTER = os.path.join(HERE, "..", "..", "..", "..", "target", "models", "camoscio", "camoscio.glb")
+ROOT = "codamozza"                 # the root's name, in the starting file too: the game's key for the kind
 NAME = "codamozza"
 T = .035                           # wall of the shell
 G = .010                           # groove

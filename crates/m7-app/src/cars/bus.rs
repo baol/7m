@@ -24,7 +24,7 @@ mod selftest;
 pub static DEF: CarDef = CarDef {
     kind: CarKind::Bus,
     key: "bus",
-    label: "bus",
+    label: "il Bus",
     params: CarParams::bus,
     engines: &[("1.5", "1.5 flat four / 44 PS")],
     engine: |code| (code == "1.5").then(bu::engine),
@@ -65,7 +65,7 @@ pub static DEF: CarDef = CarDef {
     autodrive_full_lock: None,
     setups_subdir: Some("bus"),
     builtin_setups: &[],
-    body: crate::car_view::Body::Vehicle(VehicleKind::Van, &cabin::CABIN),
+    body: crate::car_view::Body::Vehicle(VehicleKind::Berta, &cabin::CABIN),
     // (Its paint option's.)
     paint: None,
     // (The body's wheels are drawn at the physics' 7.00-14: 8 mm more diameter and 28 mm
@@ -291,7 +291,7 @@ mod tests {
     #[test]
     fn outline_is_the_drawn_body() {
         let vm = crate::vehicles::build_driven_bus(0);
-        let sp = crate::vehicles::spec(VehicleKind::Van);
+        let sp = crate::vehicles::spec(VehicleKind::Berta);
         let ext = |k: usize, keep: &dyn Fn(&[f32; 3]) -> bool| {
             vm.body
                 .pos

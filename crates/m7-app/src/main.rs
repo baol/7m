@@ -24,9 +24,9 @@ mod changes;
 mod choice;
 mod circuit;
 mod circuit_view;
-mod city_cabin;
+mod piera_cabin;
 mod cli;
-mod cup_cabin;
+mod peperina_cabin;
 mod cones;
 mod contact;
 mod course_run;
@@ -699,7 +699,7 @@ fn run(args: Vec<String>) {
     );
     // Every car's options (`cars::CarDef::options`): saved with the car chosen, or for
     // this run (the city car's `--paint NAME`, `--no-shift-assist`, `--sunroof
-    // open|closed`; the cup hatchback's `--livery`, `--tyres`, `--engine`). Those of the
+    // open|closed`; la Peperina's `--livery`, `--tyres`, `--engine`). Those of the
     // run's store (paint, roof) now; the sim's below.
     let car_options = cars::options::all_from_args(&args, tool_run, car_kind);
     for (kind, values) in cars::CarKind::ALL.into_iter().zip(&car_options) {
@@ -876,6 +876,8 @@ fn run(args: Vec<String>) {
         info!("user files: {}", paths::describe().replace('\n', "; "))
     })
     .add_systems(Update, set_window_icon)
+    .insert_non_send(HeldWindow::default())
+    .add_systems(Update, hold_window)
     .add_systems(Update, step_physics.in_set(Stage::Physics))
     .init_resource::<origin::Rebase>()
     .add_plugins(stream::StreamPlugin)
@@ -1041,7 +1043,7 @@ fn run(args: Vec<String>) {
             let e = r["error"].as_str().unwrap_or("error").to_string();
             let names = control::setup_names_for(&dir, sim.0.cars[0].kind);
             cli::fail(&format!(
-                "--setup {name}: {e}; the {}'s setups: {}",
+                "--setup {name}: {e}; {}'s setups: {}",
                 sim.0.cars[0].kind.label(),
                 if names.is_empty() {
                     "none saved".to_string()
@@ -1124,7 +1126,7 @@ fn run(args: Vec<String>) {
         .and_then(|v| cli::views_from_text(&v))
         .unwrap_or(1);
     app.insert_resource(views::StartViews::of_one_car(n, cam));
-    // `--show-vehicle city_car|van|saloon|hatchback|sport_saloon|hatchback_4x4|cup_hatchback`
+    // `--show-vehicle piera|berta|paciosa|codamozza|lepre|camoscio|peperina`
     // `[,COLOUR[,body]]`: a parked vehicle beside the car (screenshots); `body`: without
     // its wheels.
     if let Some(v) = arg_value(&args, "--show-vehicle") {
@@ -1211,6 +1213,26 @@ fn run(args: Vec<String>) {
     #[cfg(target_arch = "wasm32")]
     web::install(&mut app);
     app.run();
+}
+
+/// The game's one window, held to the very end on the main thread.
+///
+/// Whoever lets go of a window last closes it, and on macOS only the main thread can: any
+/// other thread waits for it. On quitting, the drawing thread may be the last, while the
+/// main thread waits for the drawing thread: without this, 7 of 750 hidden picture runs
+/// hung. Data kept apart from the other threads is dropped on the main thread after
+/// everything else (`World::clear_all`: entities and resources, where it waits for the
+/// drawing, then this).
+#[derive(Default)]
+struct HeldWindow(Option<bevy::window::RawHandleWrapper>);
+
+fn hold_window(
+    mut held: NonSendMut<HeldWindow>,
+    made: Query<&bevy::window::RawHandleWrapper, Added<bevy::window::RawHandleWrapper>>,
+) {
+    for window in &made {
+        held.0 = Some(window.clone());
+    }
 }
 
 /// The window icon (X11, and the title bar and taskbar on Windows; macOS and Wayland take
@@ -1698,7 +1720,7 @@ mod recorder_tests {
                 scene::SceneId::TusaCefalu,
                 None,
                 0.0,
-                cars::CarKind::Roadster
+                cars::CarKind::Scheggia
             )
         );
         for line in [old, new.as_str()] {

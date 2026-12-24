@@ -62,7 +62,7 @@ pub struct CarShape {
 }
 
 /// The roadster: `CAR_PIECES` and `PIECE_Y`.
-pub const ROADSTER_SHAPE: CarShape = CarShape {
+pub const SCHEGGIA_SHAPE: CarShape = CarShape {
     pieces: CAR_PIECES,
     piece_y: PIECE_Y,
 };
@@ -303,9 +303,9 @@ pub struct CarKin {
 }
 
 impl CarKin {
-    /// The roadster's outline (`ROADSTER_SHAPE`).
+    /// The roadster's outline (`SCHEGGIA_SHAPE`).
     pub fn of(car: &Car) -> CarKin {
-        Self::with_shape(car, &ROADSTER_SHAPE)
+        Self::with_shape(car, &SCHEGGIA_SHAPE)
     }
 
     pub fn with_shape(car: &Car, shape: &'static CarShape) -> CarKin {
@@ -1476,7 +1476,7 @@ mod tests {
     use m7_physics::CarParams;
 
     fn car_at_origin() -> Car {
-        let mut car = Car::new(CarParams::roadster());
+        let mut car = Car::new(CarParams::scheggia());
         car.reset(Vector3::new(0.0, 0.0, 0.0), 0.0);
         car
     }

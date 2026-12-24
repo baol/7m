@@ -205,7 +205,7 @@ pub struct LeafAxle {
 ///
 /// Kinematics: the leaf outboard of a mount bends as a cantilever plus the rotation of the
 /// part between the mounts; its eye moves on an arc about a point a fraction
-/// `pivot_fraction` of the way from the mount to the eye (see `cars::city_car`). The eye is
+/// `pivot_fraction` of the way from the mount to the eye (see `cars::piera`). The eye is
 /// located fore and aft by the leaf's width (taken as rigid): two links from points
 /// `link_spread` ahead and behind that pivot to the eye.
 ///

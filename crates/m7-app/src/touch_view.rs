@@ -784,7 +784,7 @@ mod tests {
         let mut app = app();
         app.add_systems(Update, label_own_control);
         let mut sim = crate::sim::Sim::new();
-        sim.set_car(0, CarKind::CityCar);
+        sim.set_car(0, CarKind::Piera);
         app.insert_resource(crate::SimRes(sim));
         app.update();
         let text = |app: &mut App| {
@@ -798,7 +798,7 @@ mod tests {
         app.world_mut()
             .resource_mut::<crate::SimRes>()
             .0
-            .set_car(0, CarKind::Hatchback4x4);
+            .set_car(0, CarKind::Camoscio);
         app.update();
         assert_eq!(text(&mut app), ["4x4"]);
     }

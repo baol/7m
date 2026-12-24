@@ -1240,7 +1240,7 @@ mod tests {
         let before = w.resource::<crate::SimRes>().0.cars[0].car.chassis_pose();
         press(&mut w, bevy::prelude::KeyCode::KeyO);
         let sim = &w.resource::<crate::SimRes>().0;
-        assert_eq!(sim.cars[0].kind, crate::cars::CarKind::Roadster.next());
+        assert_eq!(sim.cars[0].kind, crate::cars::CarKind::Scheggia.next());
         let after = sim.cars[0].car.chassis_pose();
         let d = after.translation.vector - before.translation.vector;
         assert!(
@@ -1260,7 +1260,7 @@ mod tests {
         let sim = &w.resource::<crate::SimRes>().0;
         assert_eq!(
             sim.cars[0].kind,
-            crate::cars::CarKind::Roadster.next().next()
+            crate::cars::CarKind::Scheggia.next().next()
         );
         assert!(!at_start(sim));
         press_cmd(&mut w, bevy::prelude::KeyCode::KeyR);
@@ -1278,7 +1278,7 @@ mod tests {
         }
         press_cmd(&mut w, bevy::prelude::KeyCode::KeyR);
         let sim = &w.resource::<crate::SimRes>().0;
-        assert_eq!(sim.cars[0].kind, crate::cars::CarKind::Roadster);
+        assert_eq!(sim.cars[0].kind, crate::cars::CarKind::Scheggia);
         assert_eq!(sim.scene, SceneId::Lot);
         assert!(!at_start(sim));
         assert!(!cones_back(sim));
@@ -1425,7 +1425,7 @@ mod tests {
         assert!(!at_start(sim));
         press_cmd(&mut w, bevy::prelude::KeyCode::KeyR);
         let sim = &w.resource::<crate::SimRes>().0;
-        assert_eq!(sim.cars[0].kind, crate::cars::CarKind::Roadster);
+        assert_eq!(sim.cars[0].kind, crate::cars::CarKind::Scheggia);
         assert!(at_start(sim));
         assert!(cones_back(sim));
         // One teleport: the start's, not also R's reset (which would count two).
@@ -1515,35 +1515,35 @@ mod tests {
         let _lock = cars::SUNROOF_TEST_LOCK
             .lock()
             .unwrap_or_else(|e| e.into_inner());
-        let was = cars::city_sunroof_open();
-        let mut w = world(sim_with(CarKind::Hatchback4x4));
+        let was = cars::piera_sunroof_open();
+        let mut w = world(sim_with(CarKind::Camoscio));
         assert!(!lever(&w));
         press(&mut w, KeyCode::KeyX);
         assert!(lever(&w), "X: the lever in");
         press(&mut w, KeyCode::KeyJ);
         assert!(!lever(&w), "J: out again");
-        assert_eq!(cars::city_sunroof_open(), was, "no roof on the hatchback");
+        assert_eq!(cars::piera_sunroof_open(), was, "no roof on il Camoscio");
         w.resource_mut::<crate::UiFlags>().paused = true;
         press(&mut w, KeyCode::KeyX);
         assert!(!lever(&w), "paused: the lever stays");
-        let mut w = world(sim_with(CarKind::CityCar));
+        let mut w = world(sim_with(CarKind::Piera));
         press(&mut w, KeyCode::KeyX);
-        assert_eq!(cars::city_sunroof_open(), !was, "X: the roof");
+        assert_eq!(cars::piera_sunroof_open(), !was, "X: the roof");
         press(&mut w, KeyCode::KeyJ);
-        assert_eq!(cars::city_sunroof_open(), was, "J: back");
+        assert_eq!(cars::piera_sunroof_open(), was, "J: back");
         w.resource_mut::<crate::UiFlags>().paused = true;
         press(&mut w, KeyCode::KeyJ);
         assert_eq!(
-            cars::city_sunroof_open(),
+            cars::piera_sunroof_open(),
             !was,
             "paused: the roof still works"
         );
         press(&mut w, KeyCode::KeyX);
-        assert_eq!(cars::city_sunroof_open(), was);
-        let mut w = world(sim_with(CarKind::Roadster));
+        assert_eq!(cars::piera_sunroof_open(), was);
+        let mut w = world(sim_with(CarKind::Scheggia));
         press(&mut w, KeyCode::KeyX);
         press(&mut w, KeyCode::KeyJ);
-        assert_eq!(cars::city_sunroof_open(), was, "the roadster has no roof");
+        assert_eq!(cars::piera_sunroof_open(), was, "la Scheggia has no roof");
         assert!(!lever(&w), "nor a lever");
         assert!(w.resource::<crate::SimRes>().0.cars[0]
             .car
@@ -1551,7 +1551,7 @@ mod tests {
             .drive
             .transfer
             .is_none());
-        cars::set_city_sunroof(was);
+        cars::set_piera_sunroof(was);
     }
 
     /// The gamepad's d-pad left and the touch layer's ROOF tap go the X key's way: the
@@ -1563,7 +1563,7 @@ mod tests {
         let _lock = cars::SUNROOF_TEST_LOCK
             .lock()
             .unwrap_or_else(|e| e.into_inner());
-        let was = cars::city_sunroof_open();
+        let was = cars::piera_sunroof_open();
         let tap = |w: &mut bevy::prelude::World| {
             w.resource_mut::<crate::touch_view::TouchFrameRes>()
                 .0
@@ -1573,22 +1573,22 @@ mod tests {
                 .0
                 .own_control = false;
         };
-        let mut w = world(sim_with(CarKind::CityCar));
+        let mut w = world(sim_with(CarKind::Piera));
         press_pad(&mut w, GamepadButton::DPadLeft);
-        assert_eq!(cars::city_sunroof_open(), !was);
+        assert_eq!(cars::piera_sunroof_open(), !was);
         tap(&mut w);
-        assert_eq!(cars::city_sunroof_open(), was);
-        let mut w = world(sim_with(CarKind::Hatchback4x4));
+        assert_eq!(cars::piera_sunroof_open(), was);
+        let mut w = world(sim_with(CarKind::Camoscio));
         press_pad(&mut w, GamepadButton::DPadLeft);
         assert!(lever(&w), "d-pad left: the lever in");
         tap(&mut w);
         assert!(!lever(&w), "the tap: out");
-        assert_eq!(cars::city_sunroof_open(), was);
-        let mut w = world(sim_with(CarKind::CupHatchback));
+        assert_eq!(cars::piera_sunroof_open(), was);
+        let mut w = world(sim_with(CarKind::Peperina));
         press_pad(&mut w, GamepadButton::DPadLeft);
         tap(&mut w);
-        assert_eq!(cars::city_sunroof_open(), was, "no roof to open");
-        cars::set_city_sunroof(was);
+        assert_eq!(cars::piera_sunroof_open(), was, "no roof to open");
+        cars::set_piera_sunroof(was);
     }
 
     #[test]
@@ -1602,18 +1602,18 @@ mod tests {
                 .engine
                 .id
         };
-        let mut w = world(sim_with(CarKind::Roadster));
+        let mut w = world(sim_with(CarKind::Scheggia));
         assert_eq!(id(&w), "2.0");
         press(&mut w, KeyCode::KeyL);
         assert_eq!(id(&w), "1.6");
         press(&mut w, KeyCode::KeyL);
         assert_eq!(id(&w), "2.0");
-        let mut w = world(sim_with(CarKind::CupHatchback));
+        let mut w = world(sim_with(CarKind::Peperina));
         press(&mut w, KeyCode::KeyL);
         assert_eq!(id(&w), "1.6f");
         press(&mut w, KeyCode::KeyL);
         assert_eq!(id(&w), "1.6c");
-        let mut w = world(sim_with(CarKind::CityCar));
+        let mut w = world(sim_with(CarKind::Piera));
         let before = id(&w);
         press(&mut w, KeyCode::KeyL);
         assert_eq!(id(&w), before, "one engine: nothing to swap");
@@ -1727,7 +1727,7 @@ mod tests {
     fn d_pad_down_asks_for_the_start() {
         use crate::course_run::{RestartAsk, StartAsk};
         use bevy::prelude::GamepadButton;
-        let mut w = world(sim_with(crate::cars::CarKind::Hatchback4x4));
+        let mut w = world(sim_with(crate::cars::CarKind::Camoscio));
         press_pad(&mut w, GamepadButton::DPadDown);
         assert!(w.resource::<StartAsk>().0);
         assert!(!lever(&w), "the lever unchanged");
@@ -1811,7 +1811,7 @@ mod tests {
         use crate::course_run::StartAsk;
         use crate::wheel::{Binding, Func, Source, WheelState};
         use bevy::prelude::*;
-        let mut w = world(sim_with(crate::cars::CarKind::Hatchback4x4));
+        let mut w = world(sim_with(crate::cars::CarKind::Camoscio));
         let e = Entity::from_raw_u32(7).unwrap();
         let (start, own) = (GamepadButton::Other(65830), GamepadButton::Other(65831));
         {

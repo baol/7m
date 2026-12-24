@@ -951,7 +951,7 @@ fn the_coarse_map_changes_nothing() {
 /// route) settles on its four wheels, on the bed, with nothing touching its underbody,
 /// and drives 30 m along the track without a fault.
 #[test]
-fn roadster_rides_on_the_track() {
+fn scheggia_rides_on_the_track() {
     let Some((scene, t)) = scene() else { return };
     // (the nearest track point to the place, and the line's direction there, westwards)
     let at = [-81616.0, -37210.8];
@@ -976,7 +976,7 @@ fn roadster_rides_on_the_track() {
     let p0 = pts[back];
     let p1 = pts[(back as i64 + step) as usize];
     let yaw = (-(p1[2] - p0[2])).atan2(p1[0] - p0[0]);
-    let mut car = Car::new(CarParams::roadster());
+    let mut car = Car::new(CarParams::scheggia());
     car.set_terrain(t.clone());
     car.reset(Vector3::new(p0[0], 0.05, p0[2]), yaw);
     for _ in 0..2000 {
@@ -1980,7 +1980,7 @@ fn no_platform_stands_on_a_structure() {
 /// A roadster set down on a platform's middle, along it, settles on four wheels on the
 /// platform's top.
 #[test]
-fn a_roadster_settles_on_a_platform() {
+fn a_scheggia_settles_on_a_platform() {
     let Some((_, t)) = scene() else { return };
     for p in t.ground_sets().platforms() {
         let (e, b) = platform_span(p);
@@ -1989,7 +1989,7 @@ fn a_roadster_settles_on_a_platform() {
         let q = platform_at(p, k, 0.0, 0.5 * (e + b));
         let r = platform_at(p, k, 1.0, 0.5 * (e + b));
         let yaw = (-(r[1] - q[1])).atan2(r[0] - q[0]);
-        let mut car = Car::new(CarParams::roadster());
+        let mut car = Car::new(CarParams::scheggia());
         car.set_terrain(t.clone());
         car.reset(Vector3::new(q[0], 0.05, q[1]), yaw);
         for _ in 0..2000 {

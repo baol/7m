@@ -1982,7 +1982,7 @@ mod tests {
 
             let (eye, look) = cockpit_seat(&cc, 1.0);
             let dir = look * Vec3::NEG_Z;
-            let side = if kind == crate::cars::CarKind::Roadster { -1.0 } else { 1.0 };
+            let side = if kind == crate::cars::CarKind::Scheggia { -1.0 } else { 1.0 };
             assert_eq!(cc.look_back_side(), side, "{kind:?}");
             assert_eq!(seat.z.signum(), -side, "{kind:?}: turns away from its door");
             let yaw = (side * dir.z).atan2(dir.x).to_degrees();
@@ -1999,7 +1999,7 @@ mod tests {
             assert!(side * moved.z > 0.08 && side * moved.z < 0.30, "{kind:?}: {moved:?}");
             assert!(moved.y.abs() < 0.06, "{kind:?}: {moved:?}");
             assert_eq!(eye.z.signum(), seat.z.signum(), "{kind:?}: {eye:?}");
-            if kind == crate::cars::CarKind::Saloon {
+            if kind == crate::cars::CarKind::Paciosa {
                 println!("the seated driver looking back: view {yaw:.1} deg, tilt {tilt:.1} deg, eyes moved {moved:?}");
             }
 

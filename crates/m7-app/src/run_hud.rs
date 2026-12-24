@@ -1282,8 +1282,8 @@ mod tests {
             gap: Some(-0.6),
             counts: "cones 2 · gates 1 · over 1".into(),
             state: "next: SAND BERM".into(),
-            car_best: Some("car best  1:47.3 · Anna · city car · 17 Dec".into()),
-            record: Some("record    1:39.0 · WWWWWWWWWWWW · hatchback 4x4 · 12 Dec".into()),
+            car_best: Some("car best  1:47.3 · Anna · la Piera · 17 Dec".into()),
+            record: Some("record    1:39.0 · WWWWWWWWWWWW · il Camoscio · 12 Dec".into()),
             notes: Vec::new(),
         };
         let b = readout_block(&ctx, &r, false);
@@ -1334,7 +1334,7 @@ mod tests {
             date: Some("2026-12-17".into()),
             furthest: 9,
         };
-        let rec = ("hatchback-4x4".to_string(), best(99.0, "WWWWWWWWWWWW"));
+        let rec = ("camoscio".to_string(), best(99.0, "WWWWWWWWWWWW"));
         let cases = [
             (Counts::default(), 0),
             (
@@ -1368,7 +1368,7 @@ mod tests {
             };
             let before = best(120.0, "Anna");
             let v = results::verdict(&before, Some(&rec), &f);
-            let lines = results::finish_card(Place::Yard, "city-car", &f, &v, &before, Some(&rec));
+            let lines = results::finish_card(Place::Yard, "piera", &f, &v, &before, Some(&rec));
             let whole = card_block(&ctx, &lines, 100.0, FULL_CARD_W, 1.0);
             tidy(&whole, "finish card");
             // It only grows downwards as its lines appear: the width is there at once.
@@ -1449,8 +1449,8 @@ mod tests {
             gap: Some(-0.6),
             counts: "cones 1".into(),
             state: "next: HILL 30%".into(),
-            car_best: Some("car best  0:58.9 · Anna · hatchback 4x4 · 15 Dec".into()),
-            record: Some("record    0:55.2 · Bo · city car · 12 Dec".into()),
+            car_best: Some("car best  0:58.9 · Anna · il Camoscio · 15 Dec".into()),
+            record: Some("record    0:55.2 · Bo · la Piera · 12 Dec".into()),
             notes: Vec::new(),
         };
         let readout = readout_block(&ctx, &r, false);

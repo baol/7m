@@ -1041,7 +1041,7 @@ mod tests {
         // The live car's own stay read all the while: another car takes its place now.
         let live = [now.last().unwrap().world[0], now.last().unwrap().world[2]];
         assert!(w.ready_near(live), "the live car's ground was let go of");
-        g.resource_mut::<crate::SimRes>().0.change_car_in_place(0, crate::cars::CarKind::CityCar);
+        g.resource_mut::<crate::SimRes>().0.change_car_in_place(0, crate::cars::CarKind::Piera);
         drive::frame(&mut g, &raw);
         let (p, _) = g.resource::<Rewind>().place(&g.resource::<crate::SimRes>().0);
         assert!((p[0] - live[0]).hypot(p[2] - live[1]) < 3.0, "the new car at {p:?}, not {live:?}");

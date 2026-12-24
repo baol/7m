@@ -380,7 +380,7 @@ fn physics_throughput_along_the_route() {
     let rate_at = |s: f64| {
         let o = &ss[s as usize];
         let (p, yaw, _) = t.road_point(0, o.s, lane_offset(o));
-        let mut car = Car::new(CarParams::roadster());
+        let mut car = Car::new(CarParams::scheggia());
         car.set_terrain(t.clone());
         car.reset(Vector3::new(p[0], 0.05, p[1]), yaw);
         let t0 = Instant::now();
@@ -419,7 +419,7 @@ fn drive(t: &Arc<SceneTerrain>, s0: f64, s1: f64, kmh: f64) -> (f64, f64, f64, f
     let lane = |s: f64| dir * lane_offset(&ss[(s.round().max(0.0) as usize).min(ss.len() - 1)]).max(1.5);
     let (p0, yaw0, _) = t.road_point(0, s0, lane(s0));
     let yaw0 = if dir > 0.0 { yaw0 } else { yaw0 + std::f64::consts::PI };
-    let mut car = Car::new(CarParams::roadster());
+    let mut car = Car::new(CarParams::scheggia());
     car.set_terrain(t.clone());
     car.reset(Vector3::new(p0[0], 0.05, p0[1]), yaw0);
     let gain = (24.7 * car.params().steering.rack_travel / 0.050).to_radians();
@@ -520,7 +520,7 @@ fn drive_fast(t: &Arc<SceneTerrain>, s0: f64, s1: f64, vmax: f64) -> (Vec<(f64, 
     let (a_lat, a_brk) = (0.7 * 9.81, 0.8 * 9.81);
     let (p0, yaw0, _) = t.road_point(0, s0, lane(s0));
     let yaw0 = if dir > 0.0 { yaw0 } else { yaw0 + std::f64::consts::PI };
-    let mut car = Car::new(CarParams::roadster());
+    let mut car = Car::new(CarParams::scheggia());
     car.set_terrain(t.clone());
     car.reset(Vector3::new(p0[0], 0.05, p0[1]), yaw0);
     let gain = (24.7 * car.params().steering.rack_travel / 0.050).to_radians();
@@ -642,7 +642,7 @@ fn physics_throughput_in_the_village() {
     let rate_at = |p: [f64; 2]| {
         let (ri, s, _, yaw) = t.nearest_section(p[0], p[1]).expect("road");
         let (q, _, _) = t.road_point(ri, s, 0.0);
-        let mut car = Car::new(CarParams::roadster());
+        let mut car = Car::new(CarParams::scheggia());
         car.set_terrain(t.clone());
         car.reset(Vector3::new(q[0], 0.05, q[1]), yaw);
         let t0 = Instant::now();

@@ -126,7 +126,7 @@ pub fn main() {
     let iters: usize = std::env::args().nth(1).map(|s| s.parse().unwrap()).unwrap_or(20);
     let seed: u64 = std::env::args().nth(2).map(|s| s.parse().unwrap()).unwrap_or(1);
     let start = std::env::var("START").unwrap_or_default();
-    let base = knobs::apply(&CarParams::roadster(), &start);
+    let base = knobs::apply(&CarParams::scheggia(), &start);
     let get = |p: &CarParams, n: &str| -> f64 {
         // Read back by setting a probe: compare via knobs on a clone (cheap).
         let mut lo = 0.0;
@@ -172,7 +172,7 @@ pub fn main() {
             let hs: Vec<_> = xs
                 .iter()
                 .map(|x| {
-                    let p = knobs::apply(&CarParams::roadster(), &spec(x));
+                    let p = knobs::apply(&CarParams::scheggia(), &spec(x));
                     s.spawn(move || {
                         let q = quick(&p);
                         let (c, w) = cost(&q, &p);

@@ -65,9 +65,33 @@
 - For developers: every key the game acts on, and every key named on a card, a hint or the help
   card, comes from the keyboard's file. `controls/players.json` gives each layout to a player;
   the game drives the first one.
+- Quitting on a Mac always ends the game. Now and then the window closed and the game kept
+  running unseen.
 - A ghost to race: the best timed run of each car in each place is recorded and drives
   along on the next one, see-through and never in the way. The records pane's Ghost
   row chooses this car's best, the best of any car, or none.
+- The cars have names: Italian nicknames of our own, said with their article. The
+  roadster is **la Scheggia**, the hatchback 4x4 **il Camoscio**, the city car **la
+  Piera**, the cup hatchback **la Peperina**, the saloon **la Paciosa** and the bus **il
+  Bus**; among the parked ones the van is la Berta, the sports saloon la Lepre and the
+  hatchback with the cut-off tail la Codamozza. The drawer, the HUD, the touch menu, the
+  help card, the records and the messages show the names.
+- The names are what is typed and saved too: `--car scheggia`, `camoscio`, `piera`,
+  `peperina`, `paciosa` or `bus` (and `?car=` in the browser); the old words (`roadster`,
+  `hatchback-4x4`, `city-car`, `cup-hatchback`, `saloon`) are no longer read. A car's
+  setups live in the folder of its key inside the setups folder (`setups/camoscio/`,
+  `setups/piera/`, `setups/peperina/`, `setups/paciosa/`; la Scheggia's in the folder
+  itself, as before): to keep an old folder's setups, rename it by hand and change the
+  `"car"` line of each file in it to the new key. In `car.json` the
+  options are `piera_paint`, `paciosa_paint`, `peperina_tyres`, `peperina_engine` and
+  `peperina_livery`; an older file's choices are forgotten once, and the
+  terminal names each at the start. Each car's own best
+  starts again. Times saved under the old keys stay in the files and still count for a
+  place's record and in the records pane, under the old word: to carry them over, rename
+  the car keys in `best_times.json`, and `car` and `car_name` in `road_records.json`. A
+  drive recording made before, with an old key, is read as la Scheggia's. `--show-vehicle` and the model
+  files take the same words: `piera`, `berta`, `paciosa`, `codamozza`, `lepre`,
+  `camoscio`, `peperina` (`assets/models/parked/berta.glb`, `cars/scheggia.glb`).
 - On `low` everything within 50 m of the car is drawn as on `high`: the ground, the roads,
   the walls and buildings, the trees. Farther out it is coarser, as before.
 - The graphics levels are settings in one file (`assets/quality.json`): picture, light,
@@ -147,8 +171,8 @@
   for each kind that has one and paints it in every colour. A file that breaks the rules
   (names, size, wheel places, triangles) stops the run and says why. The driven cars are
   drawn from `DIR/cars/CAR.glb` in the same way: body, glass, wheels, cabin, steering wheel,
-  needles and lever come from the file and move as before; suspension links and the city
-  car's cloth roof are still built in code. Their names, wheel places and materials are
+  needles and lever come from the file and move as before; suspension links and la
+  Piera's cloth roof are still built in code. Their names, wheel places and materials are
   checked; many more triangles than before are said and let through. A `cabin` is read on
   every car. One file serves a car driven and parked: a kind without a file in `parked/` is
   drawn from its car's in `cars/` (the van from the bus's), without the cabin and with the
@@ -163,14 +187,14 @@
 - For developers: the car models' files are in the repository (`assets/models/`, checksums in
   `packaging/models.txt`) and in the game: `7m --models builtin` draws every vehicle from
   them, `?models=builtin` in the browser. Without the option the models are built in code as
-  before. In the files mirrors, wipers, tailpipes and the roadster's hoop are nodes of their
+  before. In the files mirrors, wipers, tailpipes and la Scheggia's hoop are nodes of their
   own (`mirror_l`, `wiper_rear`, `tailpipe`, `hoop`; `aerial` and `rack_...` are known
   too): they are drawn with the body and are no part of the vehicle's size. What a trim
   adds (`trim_...`: added lamps, a stripe) is a node of its own as well, measured with the
   body. A file's gear lever may give its own gate (`m7_gate_deg`), so any car's lever can
   move, and a moving part a file leaves out is said when it is read. In the shadow
   of a parked car drawn from a driven car's file the lines of light along the windows are
-  closed; one faint speck of a few pixels is left in the city car's, its cause not found.
+  closed; one faint speck of a few pixels is left in la Piera's, its cause not found.
 - The "Try this" card (`--try-card`, `--try`, the MCP's `show_try_card`) no longer covers
   the road: it sits in the bottom right corner, just above the clock and inclinometer,
   narrower and with its lines wrapped. It closes as before (a click, Enter or Esc).
@@ -183,8 +207,8 @@
   forwards again with a forward gear (the chase camera's rule; an unhurried 1.6 s, as a
   seated body turns: eyes first, then the head, then the trunk twisting in the seat,
   the picture a little tilted at the end; the drawer's **Reverse view** row set to **off** keeps the view ahead). The
-  cabins are closed for that view: the hatchback 4x4 has its rear, the cup hatchback
-  sees out of its tailgate, the city car's and the saloon's shelves meet their glass.
+  cabins are closed for that view: il Camoscio has its rear, la Peperina
+  sees out of its tailgate, la Piera's and la Paciosa's shelves meet their glass.
 - Scene pack 6 (both scenes rebaked from 99a0c8e's code, the `scenes-6` release): the road
   scenes and the world scene's bricks are now one bake. The pack's files are in the metres
   the bricks use, so a house, a tree, a wall or a parked car stands in
@@ -289,7 +313,7 @@
   road's start at Lampare.
 - A gold arrow at the edge of the screen points to the nearest starts out of view, with
   their names and distances (only within 100 m of a start, not during a run).
-- The hatchback 4x4 no longer freezes with a physics fault after a hard fall (off the
+- Il Camoscio no longer freezes with a physics fault after a hard fall (off the
   rock cliff on the Busa, say): its rear bump rubbers and droop limit act on the leaf
   springs' line over the axle, no longer on the dampers, which barely move when the axle
   swings far up or down. Ordinary driving is unchanged.
@@ -320,8 +344,8 @@
   pitch and roll. The g-g dot, the tyre bars, the drift and yaw figures and the frame
   twist leave the HUD (the tuning page's telemetry keeps the g-g diagram and the tyres).
 - Beside the rev counter, a column after the period's dashboards, each item clickable:
-  the green AIDS lamp (lit with the input aids on), the amber 4X4 lamp on the hatchback
-  4x4 (lit with the lever in), and toggle switches for HELP, CAMERA and, on the city car,
+  the green AIDS lamp (lit with the input aids on), the amber 4X4 lamp on il Camoscio
+  (lit with the lever in), and toggle switches for HELP, CAMERA and, on la Piera,
   ROOF, their levers up while the help card shows or the roof is open. On the PC the top
   line no longer names the aids and the 4x4 lever; the touch layer's still does.
 - The frame rate and the physics rate at the top right keep a fixed width and change

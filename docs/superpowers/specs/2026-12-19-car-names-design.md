@@ -34,6 +34,8 @@ Each was searched on the web on 19 December 2026 and found to be nobody's car.
 | sports saloon (not yet drivable) | **la Lepre** (`lepre`) | berlina sport | The hare. |
 | van (not yet drivable) | **la Berta** (`berta`) | furgone | A woman's name of the grandmothers' time, a seabird of these coasts, and the pile-driver's ram: a nickname for a patient carrier. |
 | cut-off-tail hatchback (planned) | **la Codamozza** (`codamozza`) | | Coda mozza, docked tail, written as one word: our own turn on the coachbuilders' coda tronca. Its own plan decides. |
+| sloping-hatch small hatchback (a model not yet in the game; so far "shoebox") | **la Scatoletta** (`scatoletta`) | | A scatoletta is a little box or tin. Its trade word is left for the owner. |
+| wedge saloon (a model outside the game so far) | **la Zeppa** (`zeppa`) | | A zeppa is a wedge. Named by the owner on 23 December 2026. |
 
 ## Where a car's name lives
 
@@ -83,8 +85,11 @@ Each merges alone and could be released alone.
    and `?car=`, the MCP server's values, docs and `--help`.
 3. **Code identifiers.** One car per commit, a rename with no change of behaviour: the
    mesh hash tests and the self-test print the same after each.
-4. **Later cars.** The sports saloon, the van and the cut-off-tail hatchback take their
-   names from this table when they become drivable.
+4. **Later cars.** The sports saloon, the van and the cut-off-tail hatchback are parked
+   kinds so far, and carry their names already: stages 2 and 3 gave them their keys
+   (`--show-vehicle lepre`, `assets/models/parked/berta.glb`) and their `VehicleKind`
+   variants (`Lepre`, `Berta`, `Codamozza`). A car made of one takes the same word for
+   its `CarKind` and its files.
 
 ## What stays as it is
 

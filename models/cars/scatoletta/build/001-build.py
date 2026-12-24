@@ -1,8 +1,8 @@
-# The hatchback (two-wheel drive), one model for the parked and the driven car.
+# La Scatoletta, the small hatchback with the sloping hatch (two-wheel drive): one model for the parked and the driven car.
 # Run:  blender -b --python-exit-code 1 --python models/cars/scatoletta/build/001-build.py -- models/cars/codamozza/start.glb target/models/scatoletta <render folder or ->
-# after the hatchback 4x4, whose finished file it reads.
+# after il Camoscio, the hatchback 4x4, whose finished file it reads.
 #
-# Shape: the shell of its sister, the hatchback 4x4 remodel (../../hatchback-4x4/build/001-build.py: rings, door,
+# Shape: the shell of its sister il Camoscio, as modelled there (../../camoscio/build/001-build.py: rings, door,
 # windows, lamps, cabin; figures measured there on the first model), set on this car's own figures:
 #   - wheel nodes as in the starting file (wheelbase 2.160, track 1.280, centres 0.275 above the ground);
 #   - length 3.390 with overhangs 0.660 / 0.570, height 1.430, tyre 0.550 across and 0.135 wide: `VehicleSpec`
@@ -22,8 +22,9 @@ exec(open(os.path.join(HERE, "..", "..", "..", "shared", "helpers.py")).read())
 from mathutils import Matrix
 
 exec(open(os.path.join(HERE, "..", "..", "..", "shared", "start.py")).read())
-SISTER = os.path.join(HERE, "..", "..", "..", "..", "target", "models", "hatchback-4x4", "hatchback-4x4.glb")
-ROOT = "hatchback"
+SISTER = os.path.join(HERE, "..", "..", "..", "..", "target", "models", "camoscio", "camoscio.glb")
+START = "codamozza"            # the root's name in the starting file, la Codamozza's
+ROOT = "scatoletta"            # and in the finished one
 ZD = .031                      # the body is written at the sister's heights and lowered by this
 T = .035                       # wall of the shell
 G = .010                       # groove
@@ -320,7 +321,7 @@ def lower(me):
     me.transform(Matrix.Translation((0, 0, -ZD)))
 
 def main():
-    open_start(SRC); ob = bpy.data.objects; root = ob[ROOT]
+    open_start(SRC); ob = bpy.data.objects; root = ob[START]; root.name = ROOT
     b, det, glass, R = body()
     tmp = bpy.data.objects.new("t", b.data.copy()); bpy.context.scene.collection.objects.link(tmp); tmp.data = finish(tmp, mirror=True); sh = checks(tmp); bpy.data.objects.remove(tmp)
     print("OUT shell alone: %d triangles, open edges %d, points without a mirror twin %d" % (sh["tris"], sh["open_edges"], sh["unmirrored_verts"]))

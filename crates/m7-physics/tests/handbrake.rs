@@ -14,7 +14,7 @@
 //! (`driveline::handbrake_hw`) and their own drums. The roadster keeps its set figure
 //! (900 Nm per wheel, no hardware behind it): it is not to change, and it locks as it is.
 
-use m7_physics::cars::cup_hatchback as cup;
+use m7_physics::cars::peperina;
 use m7_physics::driveline::handbrake_hw as hw;
 use m7_physics::{Car, CarParams, Controls};
 
@@ -281,11 +281,11 @@ fn linkage_force_at_the_shoes() {
 /// The roadster: its set 900 Nm, not from hardware and not changed. Rear drive: in gear
 /// the engine holds the wheels up until the clutch lets go.
 #[test]
-fn roadster_handbrake_locks_the_rears_only() {
-    let p = CarParams::roadster();
+fn scheggia_handbrake_locks_the_rears_only() {
+    let p = CarParams::scheggia();
     assert_eq!(p.brakes.handbrake_max, 900.0);
     check(
-        "roadster",
+        "la Scheggia",
         &p,
         &[30.0, 60.0, 100.0, 140.0],
         &Bands {
@@ -300,8 +300,8 @@ fn roadster_handbrake_locks_the_rears_only() {
 
 /// The hatchback 4x4 in front drive (the lever out, as it starts): 185 mm drums.
 #[test]
-fn hatchback_4x4_handbrake_locks_the_rears_only() {
-    let p = CarParams::hatchback_4x4();
+fn camoscio_handbrake_locks_the_rears_only() {
+    let p = CarParams::camoscio();
     assert!(
         (p.brakes.handbrake_max - 707.1).abs() < 0.5,
         "{}",
@@ -309,7 +309,7 @@ fn hatchback_4x4_handbrake_locks_the_rears_only() {
     );
     assert!(!Car::new(p.clone()).transfer_engaged());
     check(
-        "hatchback 4x4",
+        "il Camoscio",
         &p,
         &[30.0, 60.0, 100.0, 130.0],
         &Bands {
@@ -328,8 +328,8 @@ fn hatchback_4x4_handbrake_locks_the_rears_only() {
 /// four. That is the car's driveline, not a handbrake working on the front brakes
 /// (a part-time 4x4 does this on the road); the handbrake turn is for front drive.
 #[test]
-fn hatchback_4x4_in_four_wheel_drive_the_handbrake_slows_all_four() {
-    let p = CarParams::hatchback_4x4();
+fn camoscio_in_four_wheel_drive_the_handbrake_slows_all_four() {
+    let p = CarParams::camoscio();
     let mut car = Car::new(p.clone());
     car.set_transfer(true);
     run_up(&mut car, 60.0);
@@ -358,7 +358,7 @@ fn hatchback_4x4_in_four_wheel_drive_the_handbrake_slows_all_four() {
         v[1] = car.velocity().norm();
     }
     let decel = (v[0] - v[1]) / 0.7 / 9.81;
-    println!("hatchback 4x4, lever in, 60 km/h, clutch pedal down: largest slip rear {rear:.3}, front {front:.3}; slowest wheel {slowest:.1} rad/s; {decel:.2} g from 0.3 to 1.0 s");
+    println!("il Camoscio, lever in, 60 km/h, clutch pedal down: largest slip rear {rear:.3}, front {front:.3}; slowest wheel {slowest:.1} rad/s; {decel:.2} g from 0.3 to 1.0 s");
     assert_eq!(car.fault(), None);
     assert!(
         rear > -0.2 && front > -0.2,
@@ -377,15 +377,15 @@ fn hatchback_4x4_in_four_wheel_drive_the_handbrake_slows_all_four() {
 /// The city car: 170 mm drums; rear engine and rear drive. Its top speed is about
 /// 95 km/h, so up to 80.
 #[test]
-fn city_car_handbrake_locks_the_rears_only() {
-    let p = CarParams::city_car();
+fn piera_handbrake_locks_the_rears_only() {
+    let p = CarParams::piera();
     assert!(
         (p.brakes.handbrake_max - 649.7).abs() < 0.5,
         "{}",
         p.brakes.handbrake_max
     );
     check(
-        "city car",
+        "la Piera",
         &p,
         &[30.0, 60.0, 80.0],
         &Bands {
@@ -405,15 +405,15 @@ fn city_car_handbrake_locks_the_rears_only() {
 /// rest) the slick on the loaded outside wheel kept turning in the turn and the car
 /// turned about 70 degrees; the last test pins that.
 #[test]
-fn cup_hatchback_handbrake_locks_the_rears_only() {
-    let p = CarParams::cup_hatchback();
+fn peperina_handbrake_locks_the_rears_only() {
+    let p = CarParams::peperina();
     assert!(
         (p.brakes.handbrake_max - 1017.2).abs() < 0.5,
         "{}",
         p.brakes.handbrake_max
     );
     check(
-        "cup hatchback (race)",
+        "la Peperina (race)",
         &p,
         &[30.0, 60.0, 100.0, 140.0],
         &Bands {
@@ -428,15 +428,15 @@ fn cup_hatchback_handbrake_locks_the_rears_only() {
 
 /// The cup hatchback's road trim on road tyres: the same drums with road linings.
 #[test]
-fn cup_hatchback_road_trim_handbrake_locks_the_rears_only() {
-    let p = cup::road_trim();
+fn peperina_road_trim_handbrake_locks_the_rears_only() {
+    let p = peperina::road_trim();
     assert!(
         (p.brakes.handbrake_max - 688.0).abs() < 0.5,
         "{}",
         p.brakes.handbrake_max
     );
     check(
-        "cup hatchback (road)",
+        "la Peperina (road)",
         &p,
         &[30.0, 60.0, 100.0, 140.0],
         &Bands {
@@ -452,15 +452,15 @@ fn cup_hatchback_road_trim_handbrake_locks_the_rears_only() {
 /// The saloon: 9 in drums; front engine and rear drive, so in gear the engine holds the
 /// wheels up until the clutch lets go and the lock comes later than with the pedal down.
 #[test]
-fn saloon_handbrake_locks_the_rears_only() {
-    let p = CarParams::saloon();
+fn paciosa_handbrake_locks_the_rears_only() {
+    let p = CarParams::paciosa();
     assert!(
         (p.brakes.handbrake_max - 873.7).abs() < 0.5,
         "{}",
         p.brakes.handbrake_max
     );
     check(
-        "saloon",
+        "la Paciosa",
         &p,
         &[30.0, 60.0, 100.0, 140.0],
         &Bands {
@@ -511,11 +511,11 @@ fn bus_handbrake_locks_the_rears_only() {
 #[test]
 fn a_tenth_weaker_linkage_reported() {
     let cars = [
-        ("hatchback 4x4", CarParams::hatchback_4x4(), 130.0),
-        ("city car", CarParams::city_car(), 80.0),
-        ("cup hatchback (race)", CarParams::cup_hatchback(), 140.0),
-        ("cup hatchback (road)", cup::road_trim(), 140.0),
-        ("saloon", CarParams::saloon(), 140.0),
+        ("il Camoscio", CarParams::camoscio(), 130.0),
+        ("la Piera", CarParams::piera(), 80.0),
+        ("la Peperina (race)", CarParams::peperina(), 140.0),
+        ("la Peperina (road)", peperina::road_trim(), 140.0),
+        ("la Paciosa", CarParams::paciosa(), 140.0),
         ("bus", CarParams::bus(), 100.0),
     ];
     let cars = cars.map(|(name, mut p, top)| {
@@ -535,20 +535,20 @@ fn a_tenth_weaker_linkage_reported() {
             println!("{name} at 0.9 of its handbrake ({:.0} Nm), {kmh} km/h in gear: both rears locked and held: {both} ({:.2} / {:.2} s)", p.brakes.handbrake_max, r.t_lock[0].unwrap_or(f64::NAN), r.t_lock[1].unwrap_or(f64::NAN));
         }
     }
-    let mut p = CarParams::cup_hatchback();
+    let mut p = CarParams::peperina();
     p.brakes.handbrake_max *= 0.9;
     let r = pull(&mut Car::new(p.clone()), false, 60.0, 0.0, 0.3);
-    println!("cup hatchback (race) at 0.9 of its handbrake ({:.0} Nm), the turn at 60 km/h: rears stopped after {:?} s, held {:?}, heading {:.0} deg", p.brakes.handbrake_max, r.t_lock, r.held, r.yaw_deg);
+    println!("la Peperina (race) at 0.9 of its handbrake ({:.0} Nm), the turn at 60 km/h: rears stopped after {:?} s, held {:?}, heading {:.0} deg", p.brakes.handbrake_max, r.t_lock, r.held, r.yaw_deg);
 }
 
 /// Why the race car has a lever of its own: with the production lever (7 to 1, 791 Nm)
 /// the slick on its loaded outside rear wheel does not stop in the turn at 60 km/h with
 /// 30 % of the lock, and the car turns under 100 degrees where the others turn 135 or more.
 #[test]
-fn cup_hatchback_race_trim_with_the_production_lever_does_not_lock_the_outside_rear() {
-    let mut p = CarParams::cup_hatchback();
+fn peperina_race_trim_with_the_production_lever_does_not_lock_the_outside_rear() {
+    let mut p = CarParams::peperina();
     p.brakes.handbrake_max =
-        hw::drum_torque(cup::brake_hw::SHOE_FACTOR_RACE, cup::brake_hw::DRUM_RADIUS);
+        hw::drum_torque(peperina::brake_hw::SHOE_FACTOR_RACE, peperina::brake_hw::DRUM_RADIUS);
     assert!(
         (p.brakes.handbrake_max - 791.2).abs() < 0.5,
         "{}",
@@ -556,7 +556,7 @@ fn cup_hatchback_race_trim_with_the_production_lever_does_not_lock_the_outside_r
     );
     let r = pull(&mut Car::new(p.clone()), false, 60.0, 0.0, 0.3);
     println!(
-        "cup hatchback (race) with the production lever, {:.0} Nm: {r:?}",
+        "la Peperina (race) with the production lever, {:.0} Nm: {r:?}",
         p.brakes.handbrake_max
     );
     assert!(

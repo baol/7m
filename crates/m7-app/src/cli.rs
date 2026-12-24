@@ -22,7 +22,7 @@ pub enum Takes {
     Nothing,
     /// One value, always the next argument (`--at -120,40` too: a value may start with `-`).
     Value(&'static str),
-    /// Two values, the next two arguments (`--export-car saloon saloon.glb`): `Opt::check`
+    /// Two values, the next two arguments (`--export-car paciosa paciosa.glb`): `Opt::check`
     /// checks the first, the second is the file written (`output_file`).
     ValueAndFile(&'static str, &'static str),
     /// An optional value: the next argument unless it starts with `--`.
@@ -357,10 +357,10 @@ pub static OPTIONS: &[Opt] = &[
         group: Group::Start,
         about: "Drive this car this run (not saved).",
         values: || car_names().join(", "),
-        default: "the car last chosen in the game (car.json); the roadster in screenshot and bench runs",
+        default: "the car last chosen in the game (car.json); la Scheggia in screenshot and bench runs",
         needs: None,
         check: |v| one_of(v, &car_names(), CarKind::parse(v).is_some()),
-        example: "--car city-car",
+        example: "--car piera",
     },
     Opt {
         name: "--scene",
@@ -428,7 +428,7 @@ pub static OPTIONS: &[Opt] = &[
         short: None,
         takes: Takes::Value("NAME"),
         group: Group::Start,
-        about: "Start on a saved setup of this car, or a built-in one (the roadster's road: for\n\
+        about: "Start on a saved setup of this car, or a built-in one (la Scheggia's road: for\n\
                 the real roads and keyboard driving; drift: more lock and caster for slides).",
         values: setup_values,
         default: "the car's default setup",
@@ -707,7 +707,7 @@ pub static OPTIONS: &[Opt] = &[
                 Some(x) => Err(format!("'{x}' is not body")),
             }
         },
-        example: "--show-vehicle van,ivory --orbit 30,15,8",
+        example: "--show-vehicle berta,ivory --orbit 30,15,8",
     },
     Opt {
         name: "--models",
@@ -717,7 +717,7 @@ pub static OPTIONS: &[Opt] = &[
         about: "Draw the parked vehicles and the driven cars from GLB files: DIR/parked/KIND.glb\n\
                 or DIR/cars/CAR.glb, where there is one, stands in for that kind's or car's own\n\
                 model, in every paint (--export-models writes such a folder). A car's file also\n\
-                gives the same car parked, where DIR/parked has none (the van is the bus's). A\n\
+                gives the same car parked, where DIR/parked has none (la Berta is il Bus's). A\n\
                 file that breaks the rules stops the run and says why. The environment\n\
                 variable M7_MODELS=DIR does the same. builtin: the files that are in the game,\n\
                 every kind and every car (a folder of that name is ./builtin). A folder is for\n\
@@ -729,7 +729,7 @@ pub static OPTIONS: &[Opt] = &[
         default: "",
         needs: None,
         check: not_empty,
-        example: "--models builtin --show-vehicle saloon,mustard --orbit 30,15,8",
+        example: "--models builtin --show-vehicle paciosa,mustard --orbit 30,15,8",
     },
     // --- controllers, wheel, tuning
     Opt {
@@ -812,7 +812,7 @@ pub static OPTIONS: &[Opt] = &[
             let names: Vec<String> = crate::results_demo::NAMES.map(String::from).to_vec();
             one_of(v, &names, crate::results_demo::parse(v).is_some())
         },
-        example: "--car city-car --at yard-park --results-demo yard --screenshot card.png --size 1600x900",
+        example: "--car piera --at yard-park --results-demo yard --screenshot card.png --size 1600x900",
     },
     Opt {
         name: "--control",
@@ -885,12 +885,12 @@ pub static OPTIONS: &[Opt] = &[
         takes: Takes::Value("FILE.png"),
         group: Group::Shots,
         about: "Render offscreen, save a PNG and exit. Set M7_SNAPSHOT_AT_FRAME=999999 to keep\n\
-                the window hidden. The car is the roadster unless --car; nothing is saved.",
+                the window hidden. The car is la Scheggia unless --car; nothing is saved.",
         values: none,
         default: "",
         needs: None,
         check: not_empty,
-        example: "--screenshot out.png --car city-car --camera cockpit",
+        example: "--screenshot out.png --car piera --camera cockpit",
     },
     Opt {
         name: "--shots",
@@ -1164,7 +1164,7 @@ pub static OPTIONS: &[Opt] = &[
                 Some(x) => Err(format!("'{x}' after the colour")),
             }
         },
-        example: "--export-vehicle saloon,mustard saloon.glb",
+        example: "--export-vehicle paciosa,mustard paciosa.glb",
     },
     Opt {
         name: "--export-car",
@@ -1178,7 +1178,7 @@ pub static OPTIONS: &[Opt] = &[
         default: "",
         needs: None,
         check: |v| one_of(v, &car_names(), CarKind::parse(v).is_some()),
-        example: "--export-car saloon saloon.glb",
+        example: "--export-car paciosa paciosa.glb",
     },
     Opt {
         name: "--export-models",
@@ -1889,7 +1889,7 @@ pub fn check(args: &[String]) -> Result<(), Wrong> {
     if let (Some(export), Some(flag)) = (export, seen.iter().find(|n| flags.contains(n))) {
         return Err(Wrong(format!(
             "{flag} does not work with {export}: cars are written in the paint and with the \
-             options of a tool run (--export-vehicle takes a colour: saloon,mustard)"
+             options of a tool run (--export-vehicle takes a colour: paciosa,mustard)"
         )));
     }
     if let (Some(export), true) = (export, seen.contains(&"--models")) {
@@ -1939,7 +1939,7 @@ pub fn help_text() -> String {
          \n\
          With no options 7m opens the game window in the parking lot with the car last\n\
          chosen. Options apply to this run only; the game saves only what is chosen in it.\n\
-         Every option is written in full, its value after a space (--car city-car).\n\
+         Every option is written in full, its value after a space (--car piera).\n\
          An unknown option, a missing value or a wrong value stops 7m with a message on\n\
          standard error and exit status 2.\n",
         env!("CARGO_PKG_VERSION")
@@ -2098,54 +2098,54 @@ mod tests {
     #[test]
     fn a_flag_two_cars_share() {
         let paint = find("--paint").unwrap();
-        assert!(paint.about.contains("city car") && paint.about.contains("saloon"));
+        assert!(paint.about.contains("La Piera") && paint.about.contains("La Paciosa"));
         let values = paint.values();
-        assert!(values.contains("city-car: pastel-blue") && values.contains("\nsaloon: "));
-        assert!(help_text().contains("        saloon: pastel-blue, ivory"));
+        assert!(values.contains("piera: pastel-blue") && values.contains("\npaciosa: "));
+        assert!(help_text().contains("        paciosa: pastel-blue, ivory"));
         assert!(paint.about.contains("bus") && values.contains("\nbus: pastel-blue"));
         assert_eq!(check(&args(&["--car", "bus", "--paint", "mint"])), Ok(()));
         let e = options::check_args(&args(&["--paint", "bronze"]), CarKind::Bus).unwrap_err();
         assert!(
-            e.starts_with("--paint bronze: 'bronze' is not one of the bus's: pastel-blue"),
+            e.starts_with("--paint bronze: 'bronze' is not one of il Bus's: pastel-blue"),
             "{e}"
         );
         for ok in [
-            &["--car", "saloon"][..],
-            &["--car", "saloon", "--paint", "bronze"],
-            &["--car", "city-car", "--paint", "ivory"],
+            &["--car", "paciosa"][..],
+            &["--car", "paciosa", "--paint", "bronze"],
+            &["--car", "piera", "--paint", "ivory"],
             // (bronze is the saloon's alone: which car it goes to is not known yet)
             &["--paint", "bronze"],
         ] {
             assert_eq!(check(&args(ok)), Ok(()), "{ok:?}");
         }
-        let m = wrong(&["--car", "saloon", "--paint", "tartan"]);
+        let m = wrong(&["--car", "paciosa", "--paint", "tartan"]);
         assert!(
-            m.starts_with("--paint tartan: 'tartan' is not one of: city-car: pastel-blue")
-                && m.contains("; saloon: pastel-blue")
+            m.starts_with("--paint tartan: 'tartan' is not one of: piera: pastel-blue")
+                && m.contains("; paciosa: pastel-blue")
                 && m.contains("burgundy"),
             "{m}"
         );
         let m = wrong(&["--paint"]);
         assert!(
-            m.starts_with("--paint needs a value: --paint NAME (city-car: ")
-                && m.contains("; saloon: "),
+            m.starts_with("--paint needs a value: --paint NAME (piera: ")
+                && m.contains("; paciosa: "),
             "{m}"
         );
         // The run's car settles it: the saloon takes every palette colour, the city car
         // its own six, and with another car driven the flag is the city car's (the first
         // in the table that has it).
         let bronze = args(&["--paint", "bronze"]);
-        assert_eq!(options::check_args(&bronze, CarKind::Saloon), Ok(()));
-        for other in [CarKind::CityCar, CarKind::Roadster] {
+        assert_eq!(options::check_args(&bronze, CarKind::Paciosa), Ok(()));
+        for other in [CarKind::Piera, CarKind::Scheggia] {
             let e = options::check_args(&bronze, other).unwrap_err();
             assert!(
-                e.starts_with("--paint bronze: 'bronze' is not one of the city car's: pastel-blue")
+                e.starts_with("--paint bronze: 'bronze' is not one of la Piera's: pastel-blue")
                     && !e.contains("bronze,"),
                 "{e}"
             );
         }
         assert_eq!(
-            options::check_args(&args(&["--paint", "ivory"]), CarKind::CityCar),
+            options::check_args(&args(&["--paint", "ivory"]), CarKind::Piera),
             Ok(())
         );
     }
@@ -2173,7 +2173,7 @@ mod tests {
             assert!(help.contains(&n), "{n} missing from --help");
         }
         assert!(help.contains("names in lot: "));
-        assert!(help.contains("roadster: ") && help.contains("drift"));
+        assert!(help.contains("scheggia: ") && help.contains("drift"));
     }
 
     /// Every option the code reads (a `"--name"` literal anywhere in the game's sources)
@@ -2224,7 +2224,7 @@ mod tests {
     fn good_command_lines_pass() {
         for a in [
             &[][..],
-            &["--car", "city-car", "--scene", "lot", "--at", "-80,0,90"],
+            &["--car", "piera", "--scene", "lot", "--at", "-80,0,90"],
             &["--at", "-120.5,40,15,free"],
             &["--scene", "tusa-cefalu", "--at", "castel-di-tusa"],
             &["--scene", "tusa-cefalu", "--at", "12000"],
@@ -2249,21 +2249,21 @@ mod tests {
 
     #[test]
     fn wrong_command_lines_say_what_is_wrong() {
-        let m = wrong(&["--carr", "city-car"]);
+        let m = wrong(&["--carr", "piera"]);
         assert!(
             m.contains("unknown option '--carr'") && m.contains("did you mean --car?"),
             "{m}"
         );
         let m = wrong(&["--car"]);
         assert!(
-            m.contains("--car needs a value") && m.contains("roadster, hatchback-4x4"),
+            m.contains("--car needs a value") && m.contains("scheggia, camoscio"),
             "{m}"
         );
         let m = wrong(&["--car", "--scene", "lot"]);
         assert!(m.contains("--car needs a value"), "{m}");
         let m = wrong(&["--car", "tram"]);
         assert!(
-            m.contains("--car tram: 'tram' is not one of: roadster"),
+            m.contains("--car tram: 'tram' is not one of: scheggia"),
             "{m}"
         );
         let m = wrong(&["--scene", "moon"]);
@@ -2282,14 +2282,14 @@ mod tests {
         assert!(m.contains("not 2 or 3"), "{m}");
         let m = wrong(&["--orbit", "30,15"]);
         assert!(m.contains("not 3"), "{m}");
-        let m = wrong(&["--car=city-car"]);
+        let m = wrong(&["--car=piera"]);
         assert!(
-            m.contains("write the value after a space: --car city-car"),
+            m.contains("write the value after a space: --car piera"),
             "{m}"
         );
-        let m = wrong(&["city-car"]);
-        assert!(m.contains("'city-car' is not an option"), "{m}");
-        let m = wrong(&["--car", "roadster", "--car", "city-car"]);
+        let m = wrong(&["piera"]);
+        assert!(m.contains("'piera' is not an option"), "{m}");
+        let m = wrong(&["--car", "scheggia", "--car", "piera"]);
         assert!(m.contains("--car is given twice"), "{m}");
         let m = wrong(&["--raw"]);
         assert!(m.contains("--raw only works with --replay"), "{m}");
@@ -2303,10 +2303,10 @@ mod tests {
         assert!(m.contains("unknown vehicle 'bus'"), "{m}");
         let m = wrong(&["--export-vehicle", "bus", "bus.glb"]);
         assert!(m.contains("unknown vehicle 'bus'"), "{m}");
-        let m = wrong(&["--export-vehicle", "van,ivory,body", "van.glb"]);
+        let m = wrong(&["--export-vehicle", "berta,ivory,body", "berta.glb"]);
         assert!(m.contains("'body' after the colour"), "{m}");
         let m = wrong(&["--export-car", "tram", "tram.glb"]);
-        assert!(m.contains("'tram' is not one of: roadster"), "{m}");
+        assert!(m.contains("'tram' is not one of: scheggia"), "{m}");
         let m = wrong(&["--export-car"]);
         assert!(m.contains("--export-car needs a value"), "{m}");
         for a in [&["--export-car", "bus"][..], &["--export-car", "bus", "--selftest"]] {
