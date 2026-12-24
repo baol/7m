@@ -929,7 +929,8 @@ pub static OPTIONS: &[Opt] = &[
         group: Group::Shots,
         about: "Press these functions in these frames of the run (counted from its first), as\n\
                 their keys would: the names of the keyboard file (next_scene, back_to_start,\n\
-                camera, ...). For picture runs that go somewhere first.",
+                camera, ...). One-shot functions only: a held one (the throttle, the\n\
+                brake) does nothing. For picture runs that go somewhere first.",
         values: none,
         default: "",
         needs: None,

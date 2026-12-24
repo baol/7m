@@ -445,7 +445,7 @@ macOS may add when Finder opens the app, is ignored.
 | `--models DIR\|builtin` | draw the parked vehicles and the driven cars from GLB files, `DIR/parked/KIND.glb` and `DIR/cars/CAR.glb` (which also gives the same car parked), where there are some (see [Car models as GLB files](#car-models-as-glb-files)), a folder on the desktop only; `builtin`: from the files that are in the game (see [The model files in the game](#the-model-files-in-the-game)) |
 | `--export-models DIR` | write them all: `DIR/parked/KIND.glb` (palette colour 0) and `DIR/cars/NAME.glb`; no window |
 | `--screenshot out.png` | render, save a PNG and exit; with `--frames N`, `--autodrive`, `--autodrive-reverse` (the car selects reverse and backs straight up at about 1.5 m/s: pictures of the reverse view), `--camera chase\|cockpit\|orbit\|top\|high`, `--top-height M`, `--body solid\|translucent\|frame`, `--rewind S`, `--help-overlay`, `--orbit YAW,PITCH,DIST`, `--show-vehicle KIND[,COLOUR[,body]]`, `--eye EX,EY,EZ,TX,TY,TZ[,FOV]` (a camera fixed to the car: eye and target in the chassis frame, metres, X forward, Y up, Z right; vertical field of view in degrees) |
-| `--keys FRAME:FUNCTION,...` | press functions in given frames of the run, counted from its first, as their keys would (names as in the keyboard file: `next_scene`, `back_to_start`, `camera`, ...): a picture run that goes somewhere first, such as G to the next place, `--scene world --baked-url DIR --keys 300:next_scene --frames 1200` |
+| `--keys FRAME:FUNCTION,...` | press functions in given frames of the run, counted from its first, as their keys would (names as in the keyboard file: `next_scene`, `back_to_start`, `camera`, ...; one-shot functions only, a held one such as the throttle does nothing): a picture run that goes somewhere first, such as G to the next place, `--scene world --baked-url DIR --keys 300:next_scene --frames 1200` |
 | `--livery NAME\|N`, `--tyres slick\|road`, `--engine 1.6c\|1.6f` | la Peperina's livery (a palette colour by name, `sea-blue`, or number), tyres and engine, this run (tool runs: livery red, slicks, cup engine unless given) |
 | `--paint NAME`, `--no-shift-assist`, `--sunroof open\|closed` | la Piera's paint (`pastel-blue`, `ivory`, `red`, ...), its gearbox by hand and its fabric roof, this run (tool runs such as `--screenshot`: red, assisted, closed unless given). With `--car paciosa`, `--paint` is la Paciosa's instead: any palette colour by name (`mustard`, `bronze`, `dark-green`, ...; tool runs: mustard), every second one with a black vinyl roof. With `--car bus` it is the bus's: one of the six period colours (`pastel-blue`, `ivory`, `red`, `mint`, `yellow`, `sea-blue`; tool runs: sea blue) for the lower body. A colour the run's car does not have stops the run with that car's list |
 | `--results-demo WHICH` | with `--screenshot`: the run's results staged for a picture, without driving a run. `yard`, `yard-clean`, `yard-record`, `yard-no-time`: the Test Yard's finish card (with penalties and off the best, a clean new best, a new record, a challenge missed whole); `yard-running`: a yard run under way with two pop-ups; `loop`: the Scrub Loop's sixth lap just begun, with the fifth's lap card beside the readout, the lap list and the pop-up of the fifth's reset; `summary`: a visit's summary; `prompt`: "Who's driving?"; `quit`: the quit card ("Quit 7m?") that Esc opens with nothing else open. Invented times, made into cards by the run's own code; nothing is saved. Start in the place (`--at yard-park`, `--at circuit`) |
@@ -636,6 +636,15 @@ once and put it back as built before each run (`as_built` in
 the 40 m constant-radius ramp, is made once and shared (`once` in
 `crates/m7-physics/tests/once`). Runs that are independent go side by side over the cores
 (`par_map` in `crates/m7-physics/tests/par`).
+
+The lot's platform tests bake a folder of a made-up area beside the lot (`lot_brick`'s
+`lot_brick_g_reaches_the_lot_beside_an_area`) and delete it when done; with
+`M7_KEEP_LOT_BESIDE=1` the folder is kept and its path printed, for a picture run with G
+(`--scene world --baked-url DIR --keys 300:next_scene`):
+
+```sh
+M7_KEEP_LOT_BESIDE=1 cargo test --release -p m7-app lot_brick_g_reaches -- --nocapture
+```
 
 The training area's report of every car through every piece (slow, about half a minute
 on many cores; what the guide's [training area](manual.md#the-training-area) section quotes):

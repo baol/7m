@@ -957,8 +957,9 @@ pub struct WorldTerrain {
     /// The exact pieces of the bricks read (`set_exact`): inside its box a piece answers
     /// before the tiles.
     exact: std::sync::RwLock<Vec<std::sync::Arc<Exact>>>,
-    /// Whether there are any (a pack without them asks no lock).
-    has_exact: std::sync::atomic::AtomicBool,
+    /// The box holding every piece set (x0, x1, z0, z1, as `f64` bits; empty until one is):
+    /// a query outside it, as most are, asks no lock.
+    exact_box: [std::sync::atomic::AtomicU64; 4],
 }
 
 /// An exact piece of ground a brick carries: a terrain in its own metres, placed in the
@@ -997,15 +998,38 @@ pub const NO_GROUND: f64 = -10_000.0;
 
 impl WorldTerrain {
     pub fn new(frame: S2Frame) -> WorldTerrain {
-        WorldTerrain { frame, tiles: Default::default(), exact: Default::default(), has_exact: Default::default() }
+        let side = |v: f64| std::sync::atomic::AtomicU64::new(v.to_bits());
+        WorldTerrain {
+            frame,
+            tiles: Default::default(),
+            exact: Default::default(),
+            exact_box: [side(f64::INFINITY), side(f64::NEG_INFINITY), side(f64::INFINITY), side(f64::NEG_INFINITY)],
+        }
+    }
+
+    /// Whether (x, z) is inside the box of the pieces set (`exact_box`).
+    #[inline]
+    fn in_exact_box(&self, x: f64, z: f64) -> bool {
+        let b = |k: usize| f64::from_bits(self.exact_box[k].load(std::sync::atomic::Ordering::Acquire));
+        x >= b(0) && x <= b(1) && z >= b(2) && z <= b(3)
     }
 
     /// An exact piece in, replacing the one of the same key.
     pub fn set_exact(&self, e: Exact) {
         let mut v = self.exact.write().unwrap();
         v.retain(|o| o.key != e.key);
+        // (grown, never shrunk: a piece set again in a smaller box leaves it wider, which
+        // only costs a lock)
+        let grow = |k: usize, v: f64, wider: fn(f64, f64) -> f64| {
+            let a = &self.exact_box[k];
+            let was = f64::from_bits(a.load(std::sync::atomic::Ordering::Acquire));
+            a.store(wider(was, v).to_bits(), std::sync::atomic::Ordering::Release);
+        };
+        grow(0, e.frame_box[0], f64::min);
+        grow(1, e.frame_box[1], f64::max);
+        grow(2, e.frame_box[2], f64::min);
+        grow(3, e.frame_box[3], f64::max);
         v.push(std::sync::Arc::new(e));
-        self.has_exact.store(true, std::sync::atomic::Ordering::Release);
     }
 
     /// The exact pieces in, in the order they came.
@@ -1016,7 +1040,7 @@ impl WorldTerrain {
     /// The exact piece holding (x, z), if any.
     #[inline]
     pub fn exact_at(&self, x: f64, z: f64) -> Option<std::sync::Arc<Exact>> {
-        if !self.has_exact.load(std::sync::atomic::Ordering::Acquire) {
+        if !self.in_exact_box(x, z) {
             return None;
         }
         self.exact.read().unwrap().iter().find(|e| e.holds(x, z)).cloned()
@@ -1113,6 +1137,31 @@ impl m7_physics::Terrain for WorldTerrain {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// An exact piece answers inside its box and the pieces' box grows with each set; a
+    /// point outside every box is not a piece's (and asks no lock).
+    #[test]
+    fn exact_pieces_answer_inside_their_box() {
+        let t = WorldTerrain::new(S2Frame { p0: [0.0; 3], ex: [1.0, 0.0, 0.0], ez: [0.0, 0.0, 1.0] });
+        assert!(t.exact_at(0.0, 0.0).is_none(), "none set");
+        let piece = |key: u64, frame_box: [f64; 4]| Exact {
+            key,
+            name: format!("p{key}"),
+            frame_box,
+            offset: [frame_box[0], frame_box[2]],
+            lift: 0.0,
+            terrain: std::sync::Arc::new(m7_physics::terrain::Flat::default()),
+        };
+        t.set_exact(piece(1, [100.0, 200.0, -50.0, 50.0]));
+        assert_eq!(t.exact_at(150.0, 0.0).map(|e| e.key), Some(1));
+        assert!(t.exact_at(99.0, 0.0).is_none() && t.exact_at(150.0, 51.0).is_none());
+        t.set_exact(piece(2, [-300.0, -250.0, 400.0, 500.0]));
+        assert_eq!(t.exact_at(-260.0, 450.0).map(|e| e.key), Some(2));
+        assert_eq!(t.exact_at(150.0, 0.0).map(|e| e.key), Some(1));
+        // (inside the pieces' box, outside both pieces)
+        assert!(t.exact_at(0.0, 200.0).is_none());
+        assert!(t.exact_at(-301.0, 450.0).is_none() && t.exact_at(0.0, 501.0).is_none());
+    }
 
     #[test]
     fn a_rebased_lattice_is_placed_back_as_it_was() {

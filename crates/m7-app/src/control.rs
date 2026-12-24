@@ -1145,20 +1145,29 @@ mod tests {
         w.insert_resource(ControlUi::default());
         w.insert_resource(Time::<()>::default());
         let step = |w: &mut bevy::prelude::World, secs: f64| {
-            w.resource_mut::<Time>().advance_by(std::time::Duration::from_secs_f64(secs));
+            w.resource_mut::<Time>()
+                .advance_by(std::time::Duration::from_secs_f64(secs));
             w.resource_mut::<crate::SimRes>().0.scene_gen += 1;
             w.run_system_once(setup_hint_system).unwrap();
         };
         let hints = |w: &bevy::prelude::World| {
             let now = w.resource::<Time>().elapsed_secs_f64();
             let ui = w.resource::<ControlUi>();
-            ui.toasts.iter().filter(|t| t.0.contains("'road'") && t.1 > now).map(|t| t.1 - now).collect::<Vec<_>>()
+            ui.toasts
+                .iter()
+                .filter(|t| t.0.contains("'road'") && t.1 > now)
+                .map(|t| t.1 - now)
+                .collect::<Vec<_>>()
         };
         step(&mut w, 1.0);
         assert_eq!(hints(&w), vec![2.0 * TOAST_SECS]);
         for _ in 0..2 {
             step(&mut w, 2.0);
-            assert_eq!(hints(&w), vec![2.0 * TOAST_SECS], "raised again while it shows");
+            assert_eq!(
+                hints(&w),
+                vec![2.0 * TOAST_SECS],
+                "raised again while it shows"
+            );
         }
         step(&mut w, 3.0 * TOAST_SECS);
         assert_eq!(hints(&w), vec![2.0 * TOAST_SECS], "gone, then raised anew");

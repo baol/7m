@@ -8,12 +8,13 @@
   the deck drives as the lot does. Between the places the deck is bare concrete. The Scrub
   Loop and the Test Yard are run on the deck as on the lot: their start marks, the
   minimap's dots, R's safe spots, the same best times, and the ghosts, which drive on the
-  lot and on the deck alike. Off the deck the restart key brings the car back.
+  lot and on the deck alike; the records pane's Go reaches them from anywhere in the world
+  scene. Off the deck, back to the start (Cmd-R / Ctrl-R) brings the car back.
 - `--keys FRAME:FUNCTION,...` presses functions in given frames of a run (picture runs that
-  go somewhere first, such as G to the lot's deck).
+  go somewhere first, such as G to the lot's deck); one-shot functions only.
 - The road setup's hint shows once when G moves from one area of the world to another two
-  seconds after the first (it showed twice, one line above the other), and not on the
-  lot's deck, which is the lot.
+  seconds after the first (it showed twice, one line above the other), waits until the
+  car is put down in the new place, and does not show on the lot's deck, which is the lot.
 - In the world scene (bricks from a folder, a zip or a download) the challenges' start
   boxes and flags stand where they stand on the scene files, and the records pane opens on
   the challenge whose box is nearest the car. Bricks baked from now on carry no painted

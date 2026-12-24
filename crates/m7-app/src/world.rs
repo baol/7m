@@ -580,10 +580,10 @@ fn sync_lot_on_bricks(
         return;
     }
     // (its brick read, and its cones in the simulation)
-    let Some((piece, ground)) = w.piece_named(crate::lot_brick::LOT) else {
+    let Some(props) = sim.0.layout.lot_props else {
         return;
     };
-    let Some(props) = sim.0.layout.lot_props else {
+    let Some((piece, ground)) = w.lot_piece(&props) else {
         return;
     };
     if sim.0.cones.len() < sim.0.layout.cones.len() {
@@ -2123,60 +2123,74 @@ pub(crate) fn spawn_start_mark(
     // (The half box and 1.5 m more: off the box, in no car's way out of it.)
     let (pole, fly) = flag.unwrap_or(([mid[0] + 4.5, mid[1] - 0.1, mid[2]], 0.0));
     let aim = cloth_mid(pole, fly);
-    spawned.push(commands.spawn((
-        WorldEntity,
-        StartSpot {
-            place,
-            at: mid,
-            aim,
-        },
-    )).id());
+    spawned.push(
+        commands
+            .spawn((
+                WorldEntity,
+                StartSpot {
+                    place,
+                    at: mid,
+                    aim,
+                },
+            ))
+            .id(),
+    );
     // The flag.
     {
         let (mesh, cloth) = flag_mesh(coarse);
-        spawned.push(commands.spawn((
-            WorldEntity,
-            StartMark {
-                place,
-                always: false,
-                part: Part::Flag {
-                    cloth,
-                    coarse,
-                    wave: 0.0,
-                },
-                at: pole,
-            },
-            Mesh3d(meshes.add(mesh)),
-            MeshMaterial3d(materials.add(StandardMaterial {
-                base_color: Color::WHITE,
-                perceptual_roughness: 0.9,
-                double_sided: true,
-                cull_mode: None,
-                ..default()
-            })),
-            Transform::from_translation(render(pole)).with_rotation(Quat::from_rotation_y(fly)),
-            Visibility::Hidden,
-        )).id());
+        spawned.push(
+            commands
+                .spawn((
+                    WorldEntity,
+                    StartMark {
+                        place,
+                        always: false,
+                        part: Part::Flag {
+                            cloth,
+                            coarse,
+                            wave: 0.0,
+                        },
+                        at: pole,
+                    },
+                    Mesh3d(meshes.add(mesh)),
+                    MeshMaterial3d(materials.add(StandardMaterial {
+                        base_color: Color::WHITE,
+                        perceptual_roughness: 0.9,
+                        double_sided: true,
+                        cull_mode: None,
+                        ..default()
+                    })),
+                    Transform::from_translation(render(pole))
+                        .with_rotation(Quat::from_rotation_y(fly)),
+                    Visibility::Hidden,
+                ))
+                .id(),
+        );
     }
     if let Some((at, turn)) = board {
-        spawned.push(commands.spawn((
-            WorldEntity,
-            StartMark {
-                place,
-                always: false,
-                part: Part::Board,
-                at,
-            },
-            Mesh3d(meshes.add(start_board_mesh())),
-            // (A painted sign: lit as the scene round it, its shadows on it.)
-            MeshMaterial3d(materials.add(StandardMaterial {
-                base_color: Color::WHITE,
-                perceptual_roughness: 0.6,
-                ..default()
-            })),
-            Transform::from_translation(render(at)).with_rotation(Quat::from_rotation_y(turn)),
-            Visibility::Hidden,
-        )).id());
+        spawned.push(
+            commands
+                .spawn((
+                    WorldEntity,
+                    StartMark {
+                        place,
+                        always: false,
+                        part: Part::Board,
+                        at,
+                    },
+                    Mesh3d(meshes.add(start_board_mesh())),
+                    // (A painted sign: lit as the scene round it, its shadows on it.)
+                    MeshMaterial3d(materials.add(StandardMaterial {
+                        base_color: Color::WHITE,
+                        perceptual_roughness: 0.6,
+                        ..default()
+                    })),
+                    Transform::from_translation(render(at))
+                        .with_rotation(Quat::from_rotation_y(turn)),
+                    Visibility::Hidden,
+                ))
+                .id(),
+        );
     }
     spawned
 }
@@ -2963,10 +2977,19 @@ mod tests {
             world.init_resource::<Assets<StandardMaterial>>();
             let mut st: SystemState<St> = SystemState::new(&mut world);
             let (mut c, mut m, mut mt) = st.get_mut(&mut world).unwrap();
-            let n = spawn_lot_marks(&mut c, &mut m, &mut mt, &courses, &terrain, placed, false).len();
+            let n =
+                spawn_lot_marks(&mut c, &mut m, &mut mt, &courses, &terrain, placed, false).len();
             st.apply(&mut world);
-            let spots: Vec<_> = world.query::<&StartSpot>().iter(&world).map(|s| (s.place, s.at, s.aim)).collect();
-            let parts: Vec<_> = world.query::<&StartMark>().iter(&world).map(|m| (m.place, m.part == Part::Board, m.at)).collect();
+            let spots: Vec<_> = world
+                .query::<&StartSpot>()
+                .iter(&world)
+                .map(|s| (s.place, s.at, s.aim))
+                .collect();
+            let parts: Vec<_> = world
+                .query::<&StartMark>()
+                .iter(&world)
+                .map(|m| (m.place, m.part == Part::Board, m.at))
+                .collect();
             (n, spots, parts)
         };
         let (n0, s0, p0) = marks(None);
@@ -2976,10 +2999,16 @@ mod tests {
         let moved = |a: [f64; 3]| [a[0] + at.offset[0], a[1] + at.lift, a[2] + at.offset[1]];
         let near = |a: [f64; 3], b: [f64; 3]| (0..3).all(|i| (a[i] - b[i]).abs() < 1e-9);
         for (a, b) in s0.iter().zip(&s1) {
-            assert!(a.0 == b.0 && near(moved(a.1), b.1) && near(moved(a.2), b.2), "{a:?} {b:?}");
+            assert!(
+                a.0 == b.0 && near(moved(a.1), b.1) && near(moved(a.2), b.2),
+                "{a:?} {b:?}"
+            );
         }
         for (a, b) in p0.iter().zip(&p1) {
-            assert!(a.0 == b.0 && a.1 == b.1 && near(moved(a.2), b.2), "{a:?} {b:?}");
+            assert!(
+                a.0 == b.0 && a.1 == b.1 && near(moved(a.2), b.2),
+                "{a:?} {b:?}"
+            );
         }
     }
 

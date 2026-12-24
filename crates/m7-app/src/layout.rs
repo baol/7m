@@ -301,8 +301,8 @@ pub struct Layout {
     /// training area, then the challenges' ground): read from the lot's record with the
     /// rest (`parking_lot`, `lot_record`). Empty for a road scene.
     pub lot_areas: Vec<crate::training::Area>,
-    /// Per cone of `cones`, from a brick's (the world scene's: `world_store`): the box it is
-    /// kept in and whether it is out from the start. Empty on the lot, whose cones are kept
+    /// Per cone of `cones`, placed with a brick (the lot's props in the world scene:
+    /// `world_store`): the box it is kept in and whether it is out from the start. Empty on the lot, whose cones are kept
     /// in their spot's place (`place_bounds`) and whose first `lot_cones` are out.
     pub placed_cones: Vec<([f64; 4], bool)>,
     /// The lot placed at sea in the world scene (`world_store`, the piece named
@@ -311,11 +311,12 @@ pub struct Layout {
     pub lot_props: Option<LotProps>,
 }
 
-/// The lot's props in a world scene's layout: placed by `at`, from cone `first` on, its
-/// own `own` cones first (out) and then its challenges' in the table's order, as on the
-/// lot from cone 0.
+/// The lot's props in a world scene's layout: placed by `at` (the placement of the piece
+/// of brick `brick` they were put by), from cone `first` on, its own `own` cones first
+/// (out) and then its challenges' in the table's order, as on the lot from cone 0.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LotProps {
+    pub brick: u64,
     pub at: crate::lot_brick::Placement,
     pub first: usize,
     pub own: usize,
@@ -344,7 +345,7 @@ pub fn bay_rows() -> Vec<(f64, f64, f64, f64)> {
 
 impl Layout {
     /// Cone `i` of `cones` standing on its spot, on `terrain`'s ground, kept in its box: a
-    /// brick's (`placed_cones`), else its spot's place (`Cone::on_spot`).
+    /// placed one's (`placed_cones`), else its spot's place (`Cone::on_spot`).
     pub fn cone_on_spot(&self, i: usize, terrain: &dyn m7_physics::Terrain) -> crate::cones::Cone {
         let at = self.cones[i];
         match self.placed_cones.get(i) {

@@ -225,8 +225,13 @@ fn read_mid(read: &Reader, root: &Path, c: Cell, sum: u64) -> Result<Arc<MeshObj
 
 /// Tile `c`, with its brick's exact ground and fixed obstacles (`lot_brick`) when it
 /// carries them, from the same reading of the brick (an error in them is logged, and the
-/// tile kept).
-fn read_tile_with(read: &Reader, root: &Path, c: Cell, sum: u64) -> Result<(Arc<Tile>, Option<Brickwide>), String> {
+/// tile kept; said once per brick, not for each of its tiles).
+fn read_tile_with(
+    read: &Reader,
+    root: &Path,
+    c: Cell,
+    sum: u64,
+) -> Result<(Arc<Tile>, Option<Brickwide>), String> {
     let mut placed = None;
     let t = match crate::world_bricks::of(root, c) {
         Some(b) => {
@@ -235,7 +240,16 @@ fn read_tile_with(read: &Reader, root: &Path, c: Cell, sum: u64) -> Result<(Arc<
             let brick = c.parent(crate::world_bricks::BRICK_LEVEL);
             match b.full(brick) {
                 Ok(f) => placed = f.placed.clone().map(|p| (brick.id(), p)),
-                Err(e) => bevy::log::warn!("brick {}: its exact ground and obstacles not read: {e}", brick.token()),
+                Err(e) => {
+                    static SAID: Mutex<std::collections::BTreeSet<u64>> =
+                        Mutex::new(std::collections::BTreeSet::new());
+                    if SAID.lock().unwrap().insert(brick.id()) {
+                        bevy::log::warn!(
+                            "brick {}: its exact ground and obstacles not read: {e}",
+                            brick.token()
+                        );
+                    }
+                }
             }
             t
         }
@@ -458,10 +472,19 @@ impl World {
         n
     }
 
-    /// The exact piece named `name` among the bricks read (the first, by brick id), with
-    /// its terrain: what `world::sync_lot_on_bricks` draws the lot on.
-    pub fn piece_named(&self, name: &str) -> Option<(crate::lot_brick::Piece, Arc<crate::training::LotTerrain>)> {
-        self.placed.lock().unwrap().values().flat_map(|p| p.pieces.iter()).find(|(p, _)| p.name == name).cloned()
+    /// The lot's exact piece the props `lp` were put by (its brick's piece named
+    /// `lot_brick::LOT`), with its terrain: what `world::sync_lot_on_bricks` draws the lot
+    /// on and the runs drive it by, the same placement as the props'.
+    pub fn lot_piece(
+        &self,
+        lp: &crate::layout::LotProps,
+    ) -> Option<(crate::lot_brick::Piece, Arc<crate::training::LotTerrain>)> {
+        let kept = self.placed.lock().unwrap();
+        kept.get(&lp.brick)?
+            .pieces
+            .iter()
+            .find(|(p, _)| p.name == crate::lot_brick::LOT)
+            .cloned()
     }
 
     /// A brick's own ground and fixed obstacles, read: kept, and its exact pieces put in the
@@ -497,14 +520,23 @@ impl World {
                     continue;
                 }
                 // (the cones before these have their places by the rule of their own)
-                let rest = ([f64::NEG_INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::INFINITY], false);
+                let rest = (
+                    [
+                        f64::NEG_INFINITY,
+                        f64::INFINITY,
+                        f64::NEG_INFINITY,
+                        f64::INFINITY,
+                    ],
+                    false,
+                );
                 let before = layout.cones.len();
                 layout.placed_cones.resize(before, rest);
                 let props = crate::lot_brick::props(piece.at);
                 layout.lot_props = Some(crate::layout::LotProps {
+                    brick: id,
                     at: piece.at,
                     first: before,
-                    own: props.iter().filter(|c| c.out).count(),
+                    own: Layout::parking_lot().lot_cones,
                 });
                 for c in props {
                     layout.placed_cones.push((c.bounds, c.out));
@@ -767,7 +799,13 @@ fn default_area(areas: &[AreaFrame]) -> Option<String> {
         .iter()
         .find(|w| areas.iter().any(|a| a.name == w.name))
         .map(|w| w.name.to_string())
-        .or_else(|| areas.iter().find(|a| a.name != crate::lot_brick::LOT).or(areas.first()).map(|a| a.name.clone()))
+        .or_else(|| {
+            areas
+                .iter()
+                .find(|a| a.name != crate::lot_brick::LOT)
+                .or(areas.first())
+                .map(|a| a.name.clone())
+        })
 }
 
 /// The world's area `area` (None: the one open last, else the default area). The last

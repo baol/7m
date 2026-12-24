@@ -241,9 +241,20 @@ fn same(what: &str, lot: (Seen, Option<f64>), deck: (Seen, Option<f64>)) {
     }
 }
 
+/// The yard's driver does not reverse into the parking gap, so its run goes on to the
+/// last checks without a finish: how far it gets is part of what is compared (measured on
+/// 24 December 2026: step 14 of the yard's, running, no time).
 #[test]
 fn deck_the_yard_runs_as_on_the_lot() {
-    same("yard", yard(None), yard(Some(placement())));
+    let lot = yard(None);
+    assert_eq!(lot.0.phase, Phase::Running, "the lot's run going on");
+    assert!(
+        lot.0.step >= 14,
+        "the lot's run reached step {}",
+        lot.0.step
+    );
+    assert_eq!(lot.1, None);
+    same("yard", lot, yard(Some(placement())));
 }
 
 /// A lap of the Scrub Loop from its start line (as `course_tests::a_lap_driven_is_a_ghost`)
@@ -291,10 +302,12 @@ fn lap(on: On) -> ((Seen, Option<f64>), Arc<crate::ghost::Ghost>, Runs, Sim) {
 #[test]
 fn deck_a_loop_lap_runs_as_on_the_lot_and_is_a_ghost() {
     let at = placement();
-    let (lot, g_lot, _, _) = lap(None);
+    let (lot, g_lot, r_lot, sim_lot) = lap(None);
     let (deck, g_deck, r, sim) = lap(Some(at));
     same("loop lap", lot, deck);
-    assert_eq!(r.ghost_key(&sim).unwrap().place, "circuit");
+    let key = r.ghost_key(&sim).unwrap();
+    assert_eq!(key.place, "circuit");
+    assert_eq!(Some(key), r_lot.ghost_key(&sim_lot), "the deck's ghost is the lot's record");
     let o = [0.0; 2];
     let end = g_deck.total().min(g_lot.total());
     let mut far: f64 = 0.0;
@@ -397,7 +410,8 @@ fn deck_r_lands_on_the_lots_spots() {
 
 /// On the deck the courses are the lot's, their cones where the lot's props start, the
 /// list's lot entries placed and the ground named `lot`; the road setup's hint is not
-/// raised there (the lot has none), and is off the deck.
+/// raised there (the lot has none), and is off the deck; off it the ground is not the lot's,
+/// and the drawer's Go to the yard puts the car in its box on the deck, the run ready.
 #[test]
 fn deck_courses_cones_and_ground() {
     let at = placement();
@@ -435,4 +449,32 @@ fn deck_courses_cones_and_ground() {
         crate::control::road_setup_hint(&sim).is_some(),
         "the hint off the deck"
     );
+    assert_eq!(
+        course_run::ground_here(&sim),
+        None,
+        "off the deck: not the lot"
+    );
+    // The drawer's Go to the yard, from the sea: to its box on the deck, the run ready.
+    let list = crate::challenge_list::read(
+        "list.json",
+        include_str!("../../../assets/challenges/list.json"),
+    )
+    .unwrap();
+    let e = list.iter().find(|e| e.id == "yard").unwrap();
+    course_run::go(&mut r, &mut sim, e).unwrap();
+    assert_eq!(
+        sim.scene,
+        crate::scene::SceneId::World,
+        "no switch to the lot scene"
+    );
+    for _ in 0..(1.0 / DT) as usize {
+        sim.tick(&halt());
+        step(&mut r, &mut sim, false);
+    }
+    let course = r.courses.iter().find(|c| c.place == Place::Yard).unwrap();
+    let p = own(&sim, Some(at));
+    assert!(course.in_start_box(p), "in the yard's box: {p:?}");
+    let run = r.run.as_ref().expect("a run");
+    assert_eq!(r.courses[run.0].place, Place::Yard);
+    assert_eq!(run.1.phase, Phase::Ready, "waiting for the start key");
 }

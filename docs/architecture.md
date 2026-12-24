@@ -403,7 +403,8 @@ Points that hold the design together:
   `training::place_at`, the places' looks and sounds, and the views.
 - **A brick may carry exact ground and fixed obstacles** (`lot_brick.rs`): two sections
   of its object in the map's set, each with its placement (an offset to the frame's
-  metres, a lift for heights). `SHAP` holds exact pieces (an outline, the look between its
+  metres, a lift for heights). `SHAP` holds its layout's version (a brick of another one
+  is refused, by name), then exact pieces (an outline, the look between its
   shapes, a ground of raised features over a flat base and places on node lattices and
   height fields, asked first, and the name of what the game puts on it: `lot`, the lot's
   props list and drawing), `OBST` obstacles in their written order. Cones are loose

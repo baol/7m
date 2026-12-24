@@ -311,8 +311,8 @@ pub(crate) fn ground(t: &LotTerrain) -> Hash {
 }
 
 /// The hashes of today's lot, one per part: of a macOS arm64 build of main 5f18fa67, the
-/// platform whose maths library they come from. Every part but `courses` is as it was on
-/// train 10 (6716a400); `courses` moved with train 6b (ec0cdf9a), whose courses keep R's
+/// platform whose maths library they come from. Every part but `courses` and `parked` is as
+/// it was on train 10 (6716a400); `courses` moved with train 6b (ec0cdf9a), whose courses keep R's
 /// ways as `Way` and dropped `hollow` (R's spots ask the ground by point). `parked` moved
 /// with train 7 (f8856a4e), which renamed the parked kinds: its dump differs from the one
 /// before in the kinds' names alone (van to berta, saloon to paciosa, sport_saloon to

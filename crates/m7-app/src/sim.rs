@@ -794,8 +794,9 @@ impl Sim {
         }
     }
 
-    /// The cones the layout gained since (a brick's, as the world scene reads it:
-    /// `world_store`), each standing on its spot, out as its brick says.
+    /// The cones the layout gained since (the props of the lot placed on its brick, as the
+    /// world scene reads it: `world_store`), each standing on its spot, out as its props
+    /// list says.
     fn sync_cones(&mut self) {
         for i in self.cones.len()..self.layout.cones.len() {
             let cone = self.layout.cone_on_spot(i, self.terrain.as_ref());
@@ -1133,7 +1134,7 @@ impl Sim {
             }
             self.world_hold = !ready;
             self.world_note = if ready { None } else { w.hold_note(p, reach) };
-            // (a brick's cones, read with it)
+            // (the lot's props, placed with its brick)
             self.sync_cones();
             if !ready {
                 self.accumulator = 0.0;

@@ -752,7 +752,7 @@ pub fn write(layout: &Layout, terrain: &LotTerrain) -> Vec<u8> {
         wall_thickness,
         grid,
         lot_areas: _,
-        // (a brick's cones' boxes: none on the lot, whose cones keep to their places)
+        // (the placed cones' boxes: none on the lot, whose cones keep to their places)
         placed_cones: _,
         // (the lot placed at sea: a world scene's, none on the lot)
         lot_props: _,

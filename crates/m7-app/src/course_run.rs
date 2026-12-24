@@ -903,8 +903,13 @@ fn build_courses(runs: &mut Runs, sim: &crate::sim::Sim) {
     match &sim.road {
         // (the world scene: the lot's courses on its deck, its cones where its props start)
         None if !sim.in_lot() => {
-            let deck = sim.world.as_ref().and_then(|w| w.piece_named(crate::lot_brick::LOT));
-            if let (Some(lp), Some((_, ground))) = (sim.layout.lot_props, deck) {
+            let lp = sim.layout.lot_props;
+            let deck = sim
+                .world
+                .as_ref()
+                .zip(lp)
+                .and_then(|(w, lp)| w.lot_piece(&lp));
+            if let (Some(lp), Some((_, ground))) = (lp, deck) {
                 runs.courses = courses::courses(lp.courses_from());
                 runs.deck = Some(OnDeck { at: lp.at, ground });
                 info!("timed runs: the lot's on its deck at {:?}", lp.at.offset);
@@ -948,8 +953,10 @@ pub fn go(
 ) -> Result<(), String> {
     // (The marks of a road scene are found once it is open: a failure after the switch
     // says the scene was loaded, and the car stands at its start, as after G.)
+    // (In a world with the lot on its deck, a lot entry is reached there, from anywhere.)
+    let on_deck = sim.world.is_some() && sim.layout.lot_props.is_some() && !e.on_earth();
     let mut switched = None;
-    if ground_here(sim).as_deref() != Some(e.ground.as_str()) {
+    if !on_deck && ground_here(sim).as_deref() != Some(e.ground.as_str()) {
         let id = crate::scene::SceneId::parse(&e.ground).ok_or_else(|| {
             format!(
                 "{}: its ground \"{}\" is no scene of this game",
@@ -1021,11 +1028,12 @@ pub fn place_of(e: &crate::challenge_list::Entry) -> Option<Place> {
     Place::ALL.into_iter().find(|p| p.key() == e.id)
 }
 
-/// The ground the car is on as the list names grounds: `lot` (the lot scene, or a world
-/// scene with the lot on its deck), or the road scene's key (`scene.name`); none in
-/// another world scene, which has no runs.
+/// The ground the car is on as the list names grounds: `lot` (the lot scene, or the
+/// lot's deck in a world scene), or the road scene's key (`scene.name`); none elsewhere in
+/// a world scene.
 pub fn ground_here(sim: &crate::sim::Sim) -> Option<String> {
-    if sim.in_lot() || (sim.world.is_some() && sim.layout.lot_props.is_some()) {
+    let c = sim.cars[0].car.chassis_pose().translation;
+    if sim.lot_point(c.x, c.z).is_some() {
         return Some("lot".into());
     }
     sim.road.as_ref().map(|r| r.scene.name.clone())
@@ -1620,22 +1628,18 @@ fn reset_on_course(runs: &mut Runs, sim: &mut crate::sim::Sim, at: [f64; 2]) {
         return;
     };
     let course = &runs.courses[k];
+    // (The cones out: one put away before a start is not in the way. In the courses'
+    // metres, on the deck's own ground there.)
+    let cones: Vec<[f64; 2]> = (course.cone_offset..course.cone_offset + course.cones.len())
+        .filter(|&i| sim.cones_out.get(i).copied().unwrap_or(true))
+        .filter_map(|i| sim.cones.get(i))
+        .map(|c| runs.own([c.x.x, c.x.z]))
+        .collect();
     let run = runs.run.as_mut().filter(|r| r.0 == k).map(|r| &mut r.1);
     let step = run
         .as_ref()
         .filter(|r| r.phase == Phase::Running)
         .map(|r| r.step);
-    // (The cones out: one put away before a start is not in the way. In the courses'
-    // metres, on the deck's own ground there.)
-    let own = |p: [f64; 2]| match &runs.deck {
-        Some(d) => [p[0] - d.at.offset[0], p[1] - d.at.offset[1]],
-        None => p,
-    };
-    let cones: Vec<[f64; 2]> = (course.cone_offset..course.cone_offset + course.cones.len())
-        .filter(|&i| sim.cones_out.get(i).copied().unwrap_or(true))
-        .filter_map(|i| sim.cones.get(i))
-        .map(|c| own([c.x.x, c.x.z]))
-        .collect();
     let was_on = runs.was_on.map(|w| w.0);
     let ground: &dyn m7_physics::Terrain = match &runs.deck {
         Some(d) => d.ground.as_ref(),

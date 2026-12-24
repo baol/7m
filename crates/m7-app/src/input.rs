@@ -247,15 +247,18 @@ pub(crate) fn gather_input(
     *frame_no += 1;
     let mut scripted = crate::controls::function::FunctionSet::default();
     for &(at, f) in SCRIPTED.get().map_or(&[][..], |v| &v[..]) {
-        if at == *frame_no {
-            scripted.insert(f);
-            info!("--keys: {} pressed at frame {at}", f.def().key);
-        }
+        scripted.insert_if(f, at == *frame_no);
     }
+    let said = |how: &str| {
+        for f in scripted.iter() {
+            info!("--keys: {} {how} at frame {}", f.def().key, *frame_no);
+        }
+    };
     // Note mode: no driving, no shifts or resets queued, no toggles (the keys type the
     // notes); the wheel is still read so no button press is left over for afterwards.
     if flags.frozen {
         let _ = wheel.poll();
+        said("dropped (the game holds the keys)");
         return;
     }
     // "Who's driving?" has every key and button (as note mode): no driving, no Esc quit,
@@ -265,17 +268,21 @@ pub(crate) fn gather_input(
         let wi = wheel.poll();
         let picks = crate::name_prompt::wheel_picks(&wi, &mut steer_held);
         prompt.queue(picks);
+        said("dropped (the game holds the keys)");
         return;
     }
     // The records pane and the quit card have them too (their own systems read the
     // controller and the keys).
     if pane.is_open() || quit.open {
         let _ = wheel.poll();
+        said("dropped (the game holds the keys)");
         return;
     }
     if flags.autodrive {
         asked.raw = autodrive(&mut sim.0);
         asked.from = Source::default();
+        asked.pressed = scripted;
+        said("pressed");
         return;
     }
     // While a drawer text field has the keyboard (or the Keyboard tab is waiting for a key),
@@ -316,6 +323,7 @@ pub(crate) fn gather_input(
 
     asked.held = read.held;
     asked.pressed = read.pressed.union(scripted);
+    said("pressed");
     // (Fixed keys.)
     asked
         .pressed
@@ -799,8 +807,14 @@ static SCRIPTED: std::sync::OnceLock<Vec<(u64, Function)>> = std::sync::OnceLock
 pub fn keys_of(spec: &str) -> Result<Vec<(u64, Function)>, String> {
     spec.split(',')
         .map(|one| {
-            let (at, name) = one.trim().split_once(':').ok_or(format!("{one}: not FRAME:FUNCTION"))?;
-            let at: u64 = at.trim().parse().map_err(|_| format!("{one}: {at} is not a frame number"))?;
+            let (at, name) = one
+                .trim()
+                .split_once(':')
+                .ok_or(format!("{one}: not FRAME:FUNCTION"))?;
+            let at: u64 = at
+                .trim()
+                .parse()
+                .map_err(|_| format!("{one}: {at} is not a frame number"))?;
             let f = Function::from_key(name.trim()).ok_or(format!("{one}: no function {name}"))?;
             Ok((at, f))
         })

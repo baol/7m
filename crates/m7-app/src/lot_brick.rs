@@ -61,6 +61,11 @@ use std::sync::Arc;
 pub const SHAP: [u8; 4] = *b"SHAP";
 pub const OBST: [u8; 4] = *b"OBST";
 
+/// The version of the `SHAP` section's layout, its first byte: a brick whose pieces are
+/// written in a layout this game does not know is refused with its version named (the
+/// brick's ground falls back to its tiles).
+pub const SHAP_VERSION: u8 = 1;
+
 /// Where a section's own metres lie in the frame: x and z plus `offset`, heights plus
 /// `lift`.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -191,6 +196,7 @@ fn r_at(r: &mut R) -> Result<Placement, String> {
 /// A `SHAP` section of `pieces`.
 pub fn shap_bytes(pieces: &[Piece]) -> Vec<u8> {
     let mut w = W::default();
+    w.u8(SHAP_VERSION);
     w.n(pieces.len());
     for p in pieces {
         w_at(&mut w, p.at);
@@ -218,6 +224,13 @@ pub fn shap_bytes(pieces: &[Piece]) -> Vec<u8> {
 /// The pieces of a `SHAP` section.
 pub fn shap_of(b: &[u8]) -> Result<Vec<Piece>, String> {
     let mut r = R::new(b, "SHAP");
+    let v = r.u8()?;
+    if v != SHAP_VERSION {
+        return r.err(format!(
+            "pieces written in layout version {v}, this game reads {SHAP_VERSION} \
+             (a brick from another version of the baker)"
+        ));
+    }
     let n = r.count(41)?;
     let mut out = Vec::with_capacity(n);
     for _ in 0..n {
@@ -650,6 +663,11 @@ pub(crate) mod tests {
         let get = |t: &[u8; 4]| s.iter().find(|x| x.0 == *t).map(|x| x.1.clone());
         let pieces = shap_of(&get(&SHAP).unwrap()).unwrap();
         assert_eq!(shap_bytes(&pieces), get(&SHAP).unwrap());
+        // (another layout version: refused, by its number)
+        let mut other = get(&SHAP).unwrap();
+        other[0] = SHAP_VERSION + 1;
+        let e = shap_of(&other).unwrap_err();
+        assert!(e.contains("layout version 2"), "{e}");
         let (a, obs) = obst_of(&get(&OBST).unwrap()).unwrap();
         assert_eq!((a, obst_bytes(a, &obs)), (at, get(&OBST).unwrap()));
         assert_eq!(s.len(), 2);
@@ -896,7 +914,7 @@ pub(crate) mod tests {
         [c.x, c.y, c.z]
     }
 
-    /// The car put on the seabed beside the deck, then the restart key
+    /// The car put on the seabed beside the deck, then back to the start
     /// (`Function::BackToStart`, `Sim::reset_to_start`): back at `want` (the frame's x, z)
     /// on the deck.
     fn seabed_and_back(sim: &mut crate::sim::Sim, want: [f64; 2], what: &str) {
@@ -972,7 +990,7 @@ pub(crate) mod tests {
             }
         }
         assert!(far.is_empty(), "{far:?}");
-        // The restart key from the seabed, after `--at`.
+        // Back to the start from the seabed, after `--at`.
         sim.set_start(0, "gravel").unwrap();
         settle(&mut sim);
         let gravel = lot.starts.iter().find(|s| s.0 == "gravel").unwrap();
@@ -1051,7 +1069,7 @@ pub(crate) mod tests {
         }
         assert!(seen.iter().any(|n| n == "lot"), "G went to {seen:?}");
         assert_eq!(sim.world.as_ref().unwrap().area, "lot");
-        // The restart key from the seabed, after arriving by G (its place the car's start).
+        // Back to the start from the seabed, after arriving by G (its place the car's start).
         settle(&mut sim);
         assert!(sim.cars[0].start_at.is_some());
         let lot = Layout::parking_lot();
