@@ -360,7 +360,7 @@ fn straight() {
     for old in [true, false] {
         println!("{}", if old { "-- auto clutch WITHOUT sync latch (previous model: drive engagement dumps at high slip)" } else { "-- auto clutch with sync latch (current)" });
         for (gear, speed) in [(1, 0.0), (2, 0.0), (3, 0.0), (2, 3.0), (3, 3.0), (2, 10.0), (3, 7.0)] {
-            let mut p = CarParams::roadster();
+            let mut p = CarParams::scheggia();
             if old {
                 p.driveline.sync_rpm = 1e9;
             }
@@ -436,7 +436,7 @@ fn pad_table(name: &str, p: &CarParams) {
 /// springs, little rear camber, symmetric LSD), for before/after comparison.
 fn previous_setup() -> CarParams {
     use m7_physics::tyre::TyreParams;
-    let mut p = CarParams::roadster();
+    let mut p = CarParams::scheggia();
     let f = TyreParams {
         cx: 1.50, mux: 1.22, mux_load: -0.08, ex: 0.10, kx: 28.0, cy: 1.35, muy: 1.20, muy_load: -0.10, ey: -0.50,
         ky1: 22.0, ky2: 1.5, rbx1: 18.0, rbx2: 12.0, rby1: 14.0, rby2: 9.0, ..TyreParams::front()
@@ -457,7 +457,7 @@ fn previous_setup() -> CarParams {
 
 fn pad_suite() {
     println!("=== Pad driver, 2nd gear, 2.0 l engine ===");
-    let base = CarParams::roadster();
+    let base = CarParams::scheggia();
     if std::env::args().any(|a| a == "before") {
         pad_table("previous setup", &previous_setup());
     }

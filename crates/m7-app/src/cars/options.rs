@@ -248,7 +248,7 @@ pub fn check_args(args: &[String], driving: CarKind) -> Result<(), String> {
             if let (Flag::Value { parse, names, .. }, Some(a)) = (f, given) {
                 if f.name() == name && parse(a).is_none() {
                     return Err(format!(
-                        "{name} {a}: '{a}' is not one of the {}'s: {}",
+                        "{name} {a}: '{a}' is not one of {}'s: {}",
                         owner.label(),
                         names(owner).join(", ")
                     ));
@@ -700,7 +700,7 @@ pub fn write_palette_name(v: usize) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use m7_physics::cars::cup_hatchback::TyreSet as CupTyres;
+    use m7_physics::cars::peperina::TyreSet as PeperinaTyres;
 
     /// Every car's options are well formed: one option per role, defaults among the
     /// choices, each saved key used once and each flag once on a car, a saved value read
@@ -795,19 +795,19 @@ mod tests {
         }
         // Each flag belongs to the car driven if it has it, else to the one car that has it.
         assert_eq!(
-            flag_owner("--tyres", CarKind::Roadster),
-            Some(CarKind::CupHatchback)
+            flag_owner("--tyres", CarKind::Scheggia),
+            Some(CarKind::Peperina)
         );
         assert_eq!(
-            flag_owner("--paint", CarKind::CupHatchback),
-            Some(CarKind::CityCar)
+            flag_owner("--paint", CarKind::Peperina),
+            Some(CarKind::Piera)
         );
         assert_eq!(
-            flag_owner("--livery", CarKind::CupHatchback),
-            Some(CarKind::CupHatchback)
+            flag_owner("--livery", CarKind::Peperina),
+            Some(CarKind::Peperina)
         );
         // (spelt in two parts: `cli`'s test reads the sources for whole flag names)
-        assert_eq!(flag_owner(concat!("--", "wings"), CarKind::Roadster), None);
+        assert_eq!(flag_owner(concat!("--", "wings"), CarKind::Scheggia), None);
     }
 
     /// Each car's drawer rows as the drawer showed them before the options were described
@@ -825,15 +825,15 @@ mod tests {
         let fixed = |c: &[(&str, &'static str)]| -> Vec<(String, Option<&'static str>)> {
             c.iter().map(|&(l, h)| (l.to_string(), Some(h))).collect()
         };
-        let city_tyres =
+        let piera_tyres =
             "fit this set to all four wheels at the present pressures (kept in a saved setup)";
-        let cup_tyres = "fit this set to all four wheels at its usual pressures (saved for the next run, kept in a saved setup)";
+        let peperina_tyres = "fit this set to all four wheels at its usual pressures (saved for the next run, kept in a saved setup)";
         let cup_engine = "swap the engine (the engine key does the same; saved for the next run)";
         let want: Vec<(CarKind, Vec<(&str, bool, Vec<(String, Option<&'static str>)>)>)> = vec![
-            (CarKind::Roadster, vec![]),
-            (CarKind::Hatchback4x4, vec![]),
+            (CarKind::Scheggia, vec![]),
+            (CarKind::Camoscio, vec![]),
             (
-                CarKind::CityCar,
+                CarKind::Piera,
                 vec![
                     (
                         "Gear changes",
@@ -843,7 +843,7 @@ mod tests {
                             ("by hand", "the lever does only what you do: shift once for neutral, bring the engine to the next gear's speed, shift again (see the manual)"),
                         ]),
                     ),
-                    ("Tyres", false, fixed(&[("125 R 12 radial", city_tyres), ("125-12 cross-ply", city_tyres)])),
+                    ("Tyres", false, fixed(&[("125 R 12 radial", piera_tyres), ("125-12 cross-ply", piera_tyres)])),
                     ("Paint", true, palette(crate::vehicles::CLASSIC_COLOURS, None)),
                     (
                         "Sunroof",
@@ -856,9 +856,9 @@ mod tests {
                 ],
             ),
             (
-                CarKind::CupHatchback,
+                CarKind::Peperina,
                 vec![
-                    ("Tyres", false, fixed(&[("slick 20.0x8.0-13", cup_tyres), ("175/65 R14 road", cup_tyres)])),
+                    ("Tyres", false, fixed(&[("slick 20.0x8.0-13", peperina_tyres), ("175/65 R14 road", peperina_tyres)])),
                     ("Engine", false, fixed(&[("1.6 cup / 130 bhp", cup_engine), ("1.6 free intake / 168 bhp", cup_engine)])),
                     ("Livery", true, palette(crate::vehicles::PALETTE.len(), None)),
                 ],
@@ -895,72 +895,72 @@ mod tests {
             crate::tuning::tyres_of(s.cars[0].kind, s.cars[0].car.params()).map(|t| t.key())
         };
 
-        let city = CarKind::CityCar;
+        let piera = CarKind::Piera;
         let mut s = Sim::new();
-        s.set_car(0, city);
+        s.set_car(0, piera);
         assert_eq!(
-            choose(&mut s.cars[0], row(city, Role::ShiftAssist), 1),
+            choose(&mut s.cars[0], row(piera, Role::ShiftAssist), 1),
             Ok(true)
         );
         assert!(!s.cars[0].shift_assist);
-        assert_eq!(current(&s.cars[0], row(city, Role::ShiftAssist)), Some(1));
-        assert_eq!(choose(&mut s.cars[0], row(city, Role::Tyres), 1), Ok(false));
+        assert_eq!(current(&s.cars[0], row(piera, Role::ShiftAssist)), Some(1));
+        assert_eq!(choose(&mut s.cars[0], row(piera, Role::Tyres), 1), Ok(false));
         assert_eq!(tyres(&s), Some("cross-ply"));
-        assert_eq!(current(&s.cars[0], row(city, Role::Tyres)), Some(1));
-        assert!(!s.cars[0].kept.changed(city), "the city car keeps no parts");
-        let was = paint(city).unwrap();
+        assert_eq!(current(&s.cars[0], row(piera, Role::Tyres)), Some(1));
+        assert!(!s.cars[0].kept.changed(piera), "la Piera keeps no parts");
+        let was = paint(piera).unwrap();
         let other = (was + 1) % crate::vehicles::CLASSIC_COLOURS;
         assert_eq!(
-            choose(&mut s.cars[0], row(city, Role::Paint), other),
+            choose(&mut s.cars[0], row(piera, Role::Paint), other),
             Ok(true)
         );
-        assert_eq!((paint(city), city.paint()), (Some(other), other));
-        set_stored(city, row(city, Role::Paint), was);
-        let open = roof_open(city).unwrap();
+        assert_eq!((paint(piera), piera.paint()), (Some(other), other));
+        set_stored(piera, row(piera, Role::Paint), was);
+        let open = roof_open(piera).unwrap();
         assert_eq!(
-            choose(&mut s.cars[0], row(city, Role::Roof), usize::from(!open)),
+            choose(&mut s.cars[0], row(piera, Role::Roof), usize::from(!open)),
             Ok(true)
         );
-        assert_eq!(roof_open(city), Some(!open));
-        set_stored(city, row(city, Role::Roof), usize::from(open));
+        assert_eq!(roof_open(piera), Some(!open));
+        set_stored(piera, row(piera, Role::Roof), usize::from(open));
         // Past the choices: nothing.
-        assert_eq!(choose(&mut s.cars[0], row(city, Role::Tyres), 2), Ok(false));
+        assert_eq!(choose(&mut s.cars[0], row(piera, Role::Tyres), 2), Ok(false));
         assert_eq!(tyres(&s), Some("cross-ply"));
 
-        let cup = CarKind::CupHatchback;
-        s.set_car(0, cup);
-        assert!(!s.cars[0].kept.changed(cup));
-        assert_eq!(choose(&mut s.cars[0], row(cup, Role::Tyres), 1), Ok(false));
+        let peperina = CarKind::Peperina;
+        s.set_car(0, peperina);
+        assert!(!s.cars[0].kept.changed(peperina));
+        assert_eq!(choose(&mut s.cars[0], row(peperina, Role::Tyres), 1), Ok(false));
         assert_eq!(tyres(&s), Some("road"));
-        assert!(s.cars[0].kept.changed(cup));
+        assert!(s.cars[0].kept.changed(peperina));
         clear_changed(&mut s.cars[0]);
-        assert_eq!(choose(&mut s.cars[0], row(cup, Role::Engine), 1), Ok(false));
+        assert_eq!(choose(&mut s.cars[0], row(peperina, Role::Engine), 1), Ok(false));
         assert_eq!(s.cars[0].car.params().engine.id, "1.6f");
-        assert_eq!(current(&s.cars[0], row(cup, Role::Engine)), Some(1));
-        assert!(s.cars[0].kept.changed(cup));
-        let v = now(cup, &s.cars[0]);
+        assert_eq!(current(&s.cars[0], row(peperina, Role::Engine)), Some(1));
+        assert!(s.cars[0].kept.changed(peperina));
+        let v = now(peperina, &s.cars[0]);
         assert_eq!(
-            (v[row(cup, Role::Tyres)], v[row(cup, Role::Engine)]),
+            (v[row(peperina, Role::Tyres)], v[row(peperina, Role::Engine)]),
             (1, 1)
         );
-        let was = paint(cup).unwrap();
+        let was = paint(peperina).unwrap();
         let other = (was + 1) % crate::vehicles::PALETTE.len();
         assert_eq!(
-            choose(&mut s.cars[0], row(cup, Role::Paint), other),
+            choose(&mut s.cars[0], row(peperina, Role::Paint), other),
             Ok(true)
         );
-        assert_eq!(cup.paint(), other);
-        set_stored(cup, row(cup, Role::Paint), was);
+        assert_eq!(peperina.paint(), other);
+        set_stored(peperina, row(peperina, Role::Paint), was);
     }
 
-    /// A run started with `--car cup-hatchback --tyres road --engine 1.6f` (as `main` does
+    /// A run started with `--car peperina --tyres road --engine 1.6f` (as `main` does
     /// it): the car comes with those parts fitted, and nothing is marked for saving.
     #[test]
     fn start_with_kept_parts_from_the_command_line() {
         let args: Vec<String> = [
             "7m",
             "--car",
-            "cup-hatchback",
+            "peperina",
             "--tyres",
             "road",
             "--engine",
@@ -970,7 +970,7 @@ mod tests {
         .map(|s| s.to_string())
         .collect();
         let car = super::super::from_args(&args, true);
-        assert_eq!(car, CarKind::CupHatchback);
+        assert_eq!(car, CarKind::Peperina);
         let values = all_from_args(&args, true, car);
         let mut s = Sim::new();
         start(&mut s, car, &values);
@@ -984,7 +984,7 @@ mod tests {
         // in the game.)
         assert!(!s.cars[0].kept.changed(car));
         // The next choice of it comes with them too.
-        s.set_car(0, CarKind::Roadster);
+        s.set_car(0, CarKind::Scheggia);
         s.set_car(0, car);
         assert_eq!(
             crate::tuning::tyres_of(car, s.cars[0].car.params()).map(|t| t.key()),
@@ -997,39 +997,40 @@ mod tests {
     /// The engine key goes round the car's engines.
     #[test]
     fn engine_key_cycles_the_cars_engines() {
-        assert_eq!(next_engine(CarKind::Roadster, "2.0"), "1.6");
-        assert_eq!(next_engine(CarKind::Roadster, "1.6"), "2.0");
-        assert_eq!(next_engine(CarKind::CupHatchback, "1.6c"), "1.6f");
-        assert_eq!(next_engine(CarKind::CupHatchback, "1.6f"), "1.6c");
+        assert_eq!(next_engine(CarKind::Scheggia, "2.0"), "1.6");
+        assert_eq!(next_engine(CarKind::Scheggia, "1.6"), "2.0");
+        assert_eq!(next_engine(CarKind::Peperina, "1.6c"), "1.6f");
+        assert_eq!(next_engine(CarKind::Peperina, "1.6f"), "1.6c");
         // (An engine not among them: the first.)
-        assert_eq!(next_engine(CarKind::CupHatchback, "1.6r"), "1.6c");
-        assert_eq!(next_engine(CarKind::CityCar, "0.5"), "0.5");
+        assert_eq!(next_engine(CarKind::Peperina, "1.6r"), "1.6c");
+        assert_eq!(next_engine(CarKind::Piera, "0.5"), "0.5");
     }
 
     /// The city car's options as they stand: who changes gear read from the sim, the tyres
     /// fitted while it is driven (else their default).
     #[test]
-    fn city_options_now_read_the_sim() {
-        let city = CarKind::CityCar;
-        let row = |r: Role| find(city, r).unwrap();
+    fn piera_options_now_read_the_sim() {
+        let piera = CarKind::Piera;
+        let row = |r: Role| find(piera, r).unwrap();
         let mut s = Sim::new();
-        assert_eq!(now(city, &s.cars[0])[row(Role::ShiftAssist)], 0, "assisted");
+        assert_eq!(now(piera, &s.cars[0])[row(Role::ShiftAssist)], 0, "assisted");
         s.cars[0].set_shift_assist(false);
-        assert_eq!(now(city, &s.cars[0])[row(Role::ShiftAssist)], 1, "by hand");
-        s.set_car(0, city);
+        assert_eq!(now(piera, &s.cars[0])[row(Role::ShiftAssist)], 1, "by hand");
+        s.set_car(0, piera);
         assert_eq!(
-            now(city, &s.cars[0])[row(Role::ShiftAssist)],
+            now(piera, &s.cars[0])[row(Role::ShiftAssist)],
             1,
             "kept across cars"
         );
         choose(&mut s.cars[0], row(Role::Tyres), 1).unwrap();
-        assert_eq!(now(city, &s.cars[0])[row(Role::Tyres)], 1);
-        s.set_car(0, CarKind::Roadster);
-        assert_eq!(now(city, &s.cars[0])[row(Role::Tyres)], 0);
+        assert_eq!(now(piera, &s.cars[0])[row(Role::Tyres)], 1);
+        s.set_car(0, CarKind::Scheggia);
+        assert_eq!(now(piera, &s.cars[0])[row(Role::Tyres)], 0);
     }
 
-    /// `car.json` files as the city car's and the cup hatchback's options wrote them
-    /// before the options were described once for every car load to the same values.
+    /// `car.json` files laid out as la Piera's and la Peperina's options wrote them before
+    /// the options were described once for every car (with today's keys) load to the same
+    /// values.
     #[test]
     fn old_option_files_load_the_same() {
         let dir = std::env::temp_dir().join(format!("m7-old-options-{}", std::process::id()));
@@ -1044,23 +1045,23 @@ mod tests {
         };
         std::fs::write(
             &path,
-            "{\"car\":\"city-car\",\"city_car_paint\":\"ivory\",\"cup_engine\":\"1.6f\",\"cup_livery\":\"sea_blue\",\"cup_tyres\":\"road\",\"shift_assist\":false,\"sunroof\":\"open\"}\n",
+            "{\"car\":\"piera\",\"piera_paint\":\"ivory\",\"peperina_engine\":\"1.6f\",\"peperina_livery\":\"sea_blue\",\"peperina_tyres\":\"road\",\"shift_assist\":false,\"sunroof\":\"open\"}\n",
         )
         .unwrap();
-        let city = load_from(&path, CarKind::CityCar);
-        let cup = load_from(&path, CarKind::CupHatchback);
+        let piera = load_from(&path, CarKind::Piera);
+        let peperina = load_from(&path, CarKind::Peperina);
         let at = |k: CarKind, r: Role, v: &Values| v[find(k, r).unwrap()];
-        assert_eq!(at(CarKind::CityCar, Role::ShiftAssist, &city), 1, "by hand");
-        assert_eq!(at(CarKind::CityCar, Role::Paint, &city), palette("ivory"));
-        assert_eq!(at(CarKind::CityCar, Role::Roof, &city), 1, "open");
+        assert_eq!(at(CarKind::Piera, Role::ShiftAssist, &piera), 1, "by hand");
+        assert_eq!(at(CarKind::Piera, Role::Paint, &piera), palette("ivory"));
+        assert_eq!(at(CarKind::Piera, Role::Roof, &piera), 1, "open");
         assert_eq!(
-            at(CarKind::CupHatchback, Role::Paint, &cup),
+            at(CarKind::Peperina, Role::Paint, &peperina),
             palette("sea_blue")
         );
-        let tyres = CupTyres::ALL[at(CarKind::CupHatchback, Role::Tyres, &cup)];
-        assert_eq!(tyres, CupTyres::Road);
+        let tyres = PeperinaTyres::ALL[at(CarKind::Peperina, Role::Tyres, &peperina)];
+        assert_eq!(tyres, PeperinaTyres::Road);
         assert_eq!(
-            CarKind::CupHatchback.engines()[at(CarKind::CupHatchback, Role::Engine, &cup)].0,
+            CarKind::Peperina.engines()[at(CarKind::Peperina, Role::Engine, &peperina)].0,
             "1.6f"
         );
         // The typed views of the two option sets read the same file alike.
@@ -1069,19 +1070,19 @@ mod tests {
             (c.shift_assist, c.paint, c.sunroof_open),
             (false, palette("ivory"), true)
         );
-        let u = super::super::load_cup_options_from(&path);
+        let u = super::super::load_peperina_options_from(&path);
         assert_eq!(
             (u.tyres, u.engine, u.livery),
-            (CupTyres::Road, "1.6f", palette("sea_blue"))
+            (PeperinaTyres::Road, "1.6f", palette("sea_blue"))
         );
         // Written back, the file is the same document.
-        save_to(&path, CarKind::CityCar, &city).unwrap();
-        save_to(&path, CarKind::CupHatchback, &cup).unwrap();
+        save_to(&path, CarKind::Piera, &piera).unwrap();
+        save_to(&path, CarKind::Peperina, &peperina).unwrap();
         let doc: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
-        let want: Value = serde_json::from_str("{\"car\":\"city-car\",\"city_car_paint\":\"ivory\",\"cup_engine\":\"1.6f\",\"cup_livery\":\"sea_blue\",\"cup_tyres\":\"road\",\"shift_assist\":false,\"sunroof\":\"open\"}").unwrap();
+        let want: Value = serde_json::from_str("{\"car\":\"piera\",\"piera_paint\":\"ivory\",\"peperina_engine\":\"1.6f\",\"peperina_livery\":\"sea_blue\",\"peperina_tyres\":\"road\",\"shift_assist\":false,\"sunroof\":\"open\"}").unwrap();
         assert_eq!(doc, want);
         // A file from before any option: every car on its defaults.
-        std::fs::write(&path, "{\"car\": \"roadster\"}\n").unwrap();
+        std::fs::write(&path, "{\"car\": \"scheggia\"}\n").unwrap();
         for k in CarKind::ALL {
             assert_eq!(load_from(&path, k), defaults(k), "{k:?}");
         }

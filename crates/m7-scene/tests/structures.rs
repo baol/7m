@@ -104,7 +104,7 @@ fn levels_in_tunnel_and_on_bridge() {
 #[test]
 fn drive_through_tunnel_and_over_bridge() {
     let t = terrain();
-    let mut car = Car::new(CarParams::roadster());
+    let mut car = Car::new(CarParams::scheggia());
     let dt: Arc<dyn Terrain> = t.clone();
     car.set_terrain(dt);
     car.reset_near(Vector3::new(5.0, 0.0, 1.8), 0.0, 0.3);
@@ -132,7 +132,7 @@ fn drive_through_tunnel_and_over_bridge() {
 #[test]
 fn falling_off_the_bridge() {
     let t = terrain();
-    let mut car = Car::new(CarParams::roadster());
+    let mut car = Car::new(CarParams::scheggia());
     let dt: Arc<dyn Terrain> = t.clone();
     car.set_terrain(dt);
     // On the deck, facing across it (+z), rolling towards the edge.
@@ -178,7 +178,7 @@ fn no_nan_anywhere() {
 #[test]
 fn hard_landing_after_falling_off_the_bridge() {
     let t = terrain();
-    let mut car = Car::new(CarParams::roadster());
+    let mut car = Car::new(CarParams::scheggia());
     let dt: Arc<dyn Terrain> = t.clone();
     car.set_terrain(dt);
     car.reset_near(Vector3::new(325.0, 0.0, 0.0), -std::f64::consts::FRAC_PI_2, 0.3);

@@ -3049,16 +3049,16 @@ mod tests {
     #[test]
     fn driveline_reaction_torques_close() {
         let cases: [(&str, CarParams, bool); 4] = [
-            ("hatchback lever out", CarParams::hatchback_4x4(), false),
-            ("hatchback lever in", CarParams::hatchback_4x4(), true),
-            ("roadster", CarParams::roadster(), false),
+            ("il Camoscio, lever out", CarParams::camoscio(), false),
+            ("il Camoscio, lever in", CarParams::camoscio(), true),
+            ("la Scheggia", CarParams::scheggia(), false),
             // Transaxle on the body, engine behind the axle, crank along +X.
-            ("city car", CarParams::city_car(), false),
+            ("la Piera", CarParams::piera(), false),
         ];
         for (name, p, lever) in cases {
             let mut car = Car::new(p);
             car.set_transfer(lever);
-            if name.starts_with("hatchback") {
+            if name.starts_with("il Camoscio") {
                 assert!(matches!(car.model.finals[1], Some(FinalInst { reaction: Reaction::Axle(_), .. })));
             }
             let c = Controls { throttle: 0.7, steer: 0.4, ..Default::default() };
@@ -3112,7 +3112,7 @@ mod tests {
     /// stop it was ~10 kJ per wheel.
     #[test]
     fn droop_stop_absorbs_a_hard_landing_before_the_linkage_limit() {
-        let car = Car::new(CarParams::roadster());
+        let car = Car::new(CarParams::scheggia());
         let m = &car.model;
         let x = [0.0; N_X];
         let mut cache = car.cache;

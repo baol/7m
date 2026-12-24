@@ -9,7 +9,7 @@
 # `known` lists, face by face, what an accepted car lacks already: (node, colour, middle in mm). Any other face seen from
 # behind stops the build. A failed check prints its faces in that form ("OUT KNOWN").
 # Not looked at: a face that is missing where a drawn or a known face shows in its place; a known face that has grown about
-# the same middle; panes that are closed solids (all of the city car's); what shows through the glass; the view from the
+# the same middle; panes that are closed solids (all of la Piera's); what shows through the glass; the view from the
 # seats; the underside from below .3 m. A pane's corner counts as on its frame when it lies on the body's surface there, at
 # a corner of it or not. Which side of the glass a frame's faces belong to is judged by clean.py, for the cars that use it.
 import bpy, math, collections
@@ -18,7 +18,7 @@ from mathutils.bvhtree import BVHTree
 PANE = 1e-4                  # [m] how far a pane may stand off its frame or out of its plane
 EDGE = .5e-3                 # [m] the same between a pane's corners, chosen from la Codamozza: .37 mm at its front pillar shows nothing in pictures from 45 cm, its hairline of .84 mm did
 COVER = 3e-3                 # [m] how far a frame has to reach over a pane that runs on behind it
-DEEP = .022                  # [m] and how far behind the frame's face such a pane may stand: the hatchback 4x4's stand up to 20.3 mm behind
+DEEP = .022                  # [m] and how far behind the frame's face such a pane may stand: il Camoscio's stand up to 20.3 mm behind
 STEP = .012                  # [m] between two lines of sight, at the car
 SEEN = 3                     # lines of sight from one eye that make a spot
 OUTER = ("body", "glass", "wheel_fl", "wheel_fr", "wheel_rl", "wheel_rr", "mirror_l", "mirror_r", "trim_pinstripe", "trim_fogs", "roof_fabric")

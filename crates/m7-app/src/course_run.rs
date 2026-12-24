@@ -1909,7 +1909,7 @@ fn distance_text(m: f64) -> String {
     }
 }
 
-/// A coast record as a readout line: "car best  21:04.3 · Mia · city car · 17 Dec".
+/// A coast record as a readout line: "car best  21:04.3 · Mia · la Piera · 17 Dec".
 fn record_line(label: &str, r: &road_records::Record) -> String {
     format!(
         "{label:<10}{}",
@@ -2219,7 +2219,7 @@ mod tests {
         step(&mut r, &mut sim, false);
         assert!(r.run.is_none());
         // The readout follows the run.
-        assert!(readout(&r, "roadster", None, false).is_none());
+        assert!(readout(&r, "scheggia", None, false).is_none());
     }
 
     /// Ticks and steps until the run is `want` (at most 10 s); whether it got there.
@@ -2372,7 +2372,7 @@ mod tests {
             run.phase = Phase::Running;
             run.cones_hit = 1;
             let before = sim.cars[0].car.chassis_pose().translation;
-            sim.change_car_in_place(0, CarKind::CityCar);
+            sim.change_car_in_place(0, CarKind::Piera);
             sim.tick(&Default::default());
             step(&mut r, &mut sim, false);
             let t = sim.cars[0].car.chassis_pose().translation;
@@ -2943,7 +2943,7 @@ mod tests {
             run.now = 60.0;
             run.cones_hit = 2;
         }
-        let ro = readout(&r, "city-car", None, false).unwrap();
+        let ro = readout(&r, "piera", None, false).unwrap();
         assert_eq!(ro.place, "TEST YARD");
         assert_eq!(ro.clock, "1:04.0", "driving time plus the cones");
         assert_eq!(ro.counts, "cones 2");
@@ -2956,7 +2956,7 @@ mod tests {
             run.phase = Phase::Done;
             run.result = Some((74.3, 33.0));
         }
-        let ro = readout(&r, "city-car", None, false).unwrap();
+        let ro = readout(&r, "piera", None, false).unwrap();
         assert_eq!(
             (ro.clock.as_str(), ro.state.as_str()),
             ("1:47.3", "finished")
@@ -2967,15 +2967,15 @@ mod tests {
             name: Some("Anna".into()),
         };
         r.run = Some((k, Run::armed(&r.courses[k], named.clone())));
-        let ro = readout(&r, "city-car", None, false).unwrap();
+        let ro = readout(&r, "piera", None, false).unwrap();
         assert_eq!(ro.state, "Anna: go when ready");
         assert_eq!(ro.clock, "0:00.0");
         r.run = Some((k, Run::armed(&r.courses[k], Entrant { name: None })));
-        let ro = readout(&r, "city-car", None, false).unwrap();
+        let ro = readout(&r, "piera", None, false).unwrap();
         assert_eq!(ro.state, "—: go when ready");
         // Before the start: how to start, by what the player holds.
         r.run = Some((k, Run::new(&r.courses[k])));
-        let state = |r: &Runs, key, touch| readout(r, "city-car", key, touch).unwrap().state;
+        let state = |r: &Runs, key, touch| readout(r, "piera", key, touch).unwrap().state;
         assert_eq!(state(&r, None, false), "stop in the box to start");
         assert_eq!(
             state(&r, Some("Y"), false),
@@ -2993,28 +2993,28 @@ mod tests {
         set_best(
             &mut r,
             Place::Yard,
-            "city-car",
+            "piera",
             best_row(107.3, "Anna", "2026-12-17"),
         );
         set_best(
             &mut r,
             Place::Yard,
-            "hatchback-4x4",
+            "camoscio",
             best_row(99.0, "Anna", "2026-12-12"),
         );
-        let ro = readout(&r, "city-car", None, false).unwrap();
+        let ro = readout(&r, "piera", None, false).unwrap();
         assert_eq!(
             ro.car_best.as_deref(),
-            Some("car best  1:47.3 · Anna · city car · 17 Dec")
+            Some("car best  1:47.3 · Anna · la Piera · 17 Dec")
         );
         assert_eq!(
             ro.record.as_deref(),
-            Some("record    1:39.0 · Anna · hatchback 4x4 · 12 Dec")
+            Some("record    1:39.0 · Anna · il Camoscio · 12 Dec")
         );
         // The loop while armed: the line starts the clock.
         let k = run_in(&mut r, Place::Circuit);
         r.run = Some((k, Run::armed(&r.courses[k], named)));
-        let ro = readout(&r, "city-car", None, false).unwrap();
+        let ro = readout(&r, "piera", None, false).unwrap();
         assert_eq!(ro.state, "Anna: cross the line to start");
         assert_eq!(ro.lap, None, "no lap number before the line");
     }
@@ -3052,7 +3052,7 @@ mod tests {
                     counts,
                 },
             ],
-            "city-car",
+            "piera",
         );
         assert!(changed, "a best to save");
         assert_eq!(
@@ -3074,10 +3074,10 @@ mod tests {
         assert!(lefts.contains(&"NEW YARD RECORD!"), "{lefts:?}");
         let foot = lines.iter().find(|l| l.left == "car best").unwrap();
         assert!(
-            foot.right.starts_with("1:47.3 · Anna · city car"),
+            foot.right.starts_with("1:47.3 · Anna · la Piera"),
             "{foot:?}"
         );
-        let row = r.bests.get(Place::Yard, "city-car");
+        let row = r.bests.get(Place::Yard, "piera");
         assert_eq!(
             (row.total, row.name.as_deref()),
             (Some(107.3), Some("Anna"))
@@ -3093,7 +3093,7 @@ mod tests {
                 skipped: 0,
                 counts: Counts::default(),
             }],
-            "city-car",
+            "piera",
         );
         assert!(!changed);
         let HudEvent::Finish(lines) = &r.hud[0] else {
@@ -3116,10 +3116,10 @@ mod tests {
         set_best(
             &mut r,
             Place::Circuit,
-            "hatchback-4x4",
+            "camoscio",
             best_row(50.0, "Bo", "2026-12-12"),
         );
-        assert!(!take_events(&mut r, vec![Event::Started], "city-car"));
+        assert!(!take_events(&mut r, vec![Event::Started], "piera"));
         r
     }
 
@@ -3145,7 +3145,7 @@ mod tests {
                 },
                 Event::Started,
             ],
-            "city-car",
+            "piera",
         );
     }
 
@@ -3159,7 +3159,7 @@ mod tests {
         let s = r.session.as_ref().expect("a visit from the first start");
         assert_eq!(
             (s.place, s.car.as_str(), s.laps.len()),
-            (Place::Circuit, "city-car", 0)
+            (Place::Circuit, "piera", 0)
         );
         lap_done(&mut r, 60.0);
         lap_done(&mut r, 58.0);
@@ -3186,7 +3186,7 @@ mod tests {
         assert_eq!(cards[1][0].left, "LAP 2");
         assert_eq!(cards[1].last().unwrap().left, "NEW BEST");
         assert_eq!(cards[1].last().unwrap().right_at(1.0), "−2.0 s");
-        let row = r.bests.get(Place::Circuit, "city-car");
+        let row = r.bests.get(Place::Circuit, "piera");
         assert_eq!((row.total, row.name.as_deref()), (Some(58.0), Some("Anna")));
         // A slower lap that is not the visit's best: no tag.
         lap_done(&mut r, 59.0);
@@ -3205,12 +3205,12 @@ mod tests {
             run.phase = Phase::Running;
             run.splits = now;
         }
-        let ro = readout(&r, "city-car", None, false).unwrap();
+        let ro = readout(&r, "piera", None, false).unwrap();
         assert!((ro.gap.unwrap() + 0.5).abs() < 1e-9, "{:?}", ro.gap);
         assert_eq!(ro.lap, Some(r.run.as_ref().unwrap().1.lap + 1));
         // Not running: no gap, no lap number.
         r.run.as_mut().unwrap().1.phase = Phase::Armed;
-        let ro = readout(&r, "city-car", None, false).unwrap();
+        let ro = readout(&r, "piera", None, false).unwrap();
         assert_eq!((ro.gap, ro.lap), (None, None));
     }
 
@@ -3238,7 +3238,7 @@ mod tests {
         assert!(r.session.is_none());
         // A new visit, one lap, then leaving: its summary.
         r.hud.clear();
-        take_events(&mut r, vec![Event::Started], "city-car");
+        take_events(&mut r, vec![Event::Started], "piera");
         lap_done(&mut r, 61.0);
         end_visit(&mut r);
         assert_eq!(summaries(&r), 1);
@@ -3248,13 +3248,13 @@ mod tests {
         assert_eq!(c[0].left, "SCRUB LOOP — 1 LAP");
         // A visit with no lap done: no summary, however it ends.
         r.hud.clear();
-        take_events(&mut r, vec![Event::Started], "city-car");
+        take_events(&mut r, vec![Event::Started], "piera");
         note_still(&mut r, 0.0, 100.0);
         note_still(&mut r, 0.0, 200.0);
         end_visit(&mut r);
         assert_eq!(summaries(&r), 0);
         // Rolling between two stops: the wait starts again.
-        take_events(&mut r, vec![Event::Started], "city-car");
+        take_events(&mut r, vec![Event::Started], "piera");
         lap_done(&mut r, 61.0);
         r.hud.clear();
         note_still(&mut r, 0.0, 300.0);
@@ -3312,7 +3312,7 @@ mod tests {
             name: Some("Anna".into()),
         };
         r.run = Some((k, Run::armed(&r.courses[k], anna)));
-        take_events(&mut r, vec![Event::Started], "roadster");
+        take_events(&mut r, vec![Event::Started], "scheggia");
         lap_done(&mut r, 60.0);
         r.hud.clear();
         step(&mut r, &mut sim, true);
@@ -3332,7 +3332,7 @@ mod tests {
             Phase::Armed,
             "as restarted"
         );
-        take_events(&mut r, vec![Event::Started], "roadster");
+        take_events(&mut r, vec![Event::Started], "scheggia");
         lap_done(&mut r, 60.0);
         r.hud.clear();
         sim.reset_to_start(0);
@@ -3365,7 +3365,7 @@ mod tests {
         // A new car where it stands: the same.
         r.hud.clear();
         r.hud.push(HudEvent::Finish(Vec::new()));
-        sim.set_car(0, crate::cars::CarKind::CityCar);
+        sim.set_car(0, crate::cars::CarKind::Piera);
         sim.tick(&Default::default());
         step(&mut r, &mut sim, false);
         assert_eq!(r.hud.last(), Some(&HudEvent::Clear), "{:?}", r.hud);

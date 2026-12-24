@@ -681,7 +681,7 @@ mod tests {
     #[test]
     fn the_roof_button_on_cars_with_their_own_control() {
         use crate::cars::{has_own_control, CarKind};
-        for k in [CarKind::CityCar, CarKind::Hatchback4x4] {
+        for k in [CarKind::Piera, CarKind::Camoscio] {
             let l = layout(IPAD, IPAD_LANDSCAPE_INSETS, has_own_control(k));
             assert_eq!(l, ipad(), "{k:?}");
         }
@@ -689,7 +689,7 @@ mod tests {
         let without = layout(
             IPAD,
             IPAD_LANDSCAPE_INSETS,
-            has_own_control(CarKind::Roadster),
+            has_own_control(CarKind::Scheggia),
         );
         let r = with.roof.unwrap();
         assert_eq!(with.hit(r.center()), Some(Control::Button(Button::Roof)));

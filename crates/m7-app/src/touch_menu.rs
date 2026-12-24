@@ -1237,13 +1237,13 @@ mod tests {
 
     #[test]
     fn four_by_four_only_on_the_4x4() {
-        assert!(menu_items(CarKind::Hatchback4x4, |_| true, false).contains(&MenuItem::FourByFour));
-        assert!(!menu_items(CarKind::Roadster, |_| true, false).contains(&MenuItem::FourByFour));
+        assert!(menu_items(CarKind::Camoscio, |_| true, false).contains(&MenuItem::FourByFour));
+        assert!(!menu_items(CarKind::Scheggia, |_| true, false).contains(&MenuItem::FourByFour));
     }
 
     #[test]
     fn items_in_order() {
-        let items = menu_items(CarKind::Hatchback4x4, |_| true, false);
+        let items = menu_items(CarKind::Camoscio, |_| true, false);
         let mut want: Vec<MenuItem> = CarKind::ALL.into_iter().map(MenuItem::Car).collect();
         want.extend(SceneId::ALL.into_iter().map(MenuItem::Scene));
         want.extend([
@@ -1259,7 +1259,7 @@ mod tests {
         ]);
         assert_eq!(items, want);
         // A car with two engines: the engine row after the traction aid.
-        let items = menu_items(CarKind::CupHatchback, |_| true, false);
+        let items = menu_items(CarKind::Peperina, |_| true, false);
         let aid = items
             .iter()
             .position(|i| *i == MenuItem::TractionAid)
@@ -1316,8 +1316,8 @@ mod tests {
             let has = menu_items(k, |_| true, false).contains(&MenuItem::Engine);
             assert_eq!(has, k.engines().len() > 1, "{k:?}");
         }
-        assert!(menu_items(CarKind::Roadster, |_| true, false).contains(&MenuItem::Engine));
-        assert!(!menu_items(CarKind::CityCar, |_| true, false).contains(&MenuItem::Engine));
+        assert!(menu_items(CarKind::Scheggia, |_| true, false).contains(&MenuItem::Engine));
+        assert!(!menu_items(CarKind::Piera, |_| true, false).contains(&MenuItem::Engine));
     }
 
     /// The engine row swaps the engine as the engine key does, and stays; its text names
@@ -1325,7 +1325,7 @@ mod tests {
     #[test]
     fn engine_row_swaps_and_stays() {
         let mut sim = Sim::new();
-        sim.set_car(0, CarKind::CupHatchback);
+        sim.set_car(0, CarKind::Peperina);
         assert_eq!(engine_label(&sim), "1.6 cup / 130 bhp");
         assert_eq!(
             activate(MenuItem::Engine, &mut sim, false, None),
@@ -1379,7 +1379,7 @@ mod tests {
 
     #[test]
     fn unavailable_scenes_are_not_listed() {
-        let items = menu_items(CarKind::Roadster, |s| s == SceneId::Lot, false);
+        let items = menu_items(CarKind::Scheggia, |s| s == SceneId::Lot, false);
         let scenes: Vec<_> = items
             .iter()
             .filter(|i| matches!(i, MenuItem::Scene(_)))
@@ -1508,16 +1508,16 @@ mod tests {
     fn every_control_has_a_label() {
         use crate::touch::{layout, IPAD_LANDSCAPE_INSETS};
         let l = layout(IPAD, IPAD_LANDSCAPE_INSETS, true);
-        let labels = help_labels(&l, CarKind::CityCar);
+        let labels = help_labels(&l, CarKind::Piera);
         assert_eq!(labels.len(), 12);
         assert!(labels.contains(&(l.roof.unwrap(), "roof open / close")));
         // The hatchback 4x4's ROOF button is its lever.
-        let lever = help_labels(&l, CarKind::Hatchback4x4);
+        let lever = help_labels(&l, CarKind::Camoscio);
         assert!(lever.contains(&(l.roof.unwrap(), "4x4 lever in / out")));
         // Without its own control, no ROOF label.
         let no_roof = help_labels(
             &layout(IPAD, IPAD_LANDSCAPE_INSETS, false),
-            CarKind::Roadster,
+            CarKind::Scheggia,
         );
         assert_eq!(no_roof.len(), 11);
         let screen = Rect::new(0.0, 0.0, IPAD.x, IPAD.y);
@@ -1617,9 +1617,9 @@ mod tests {
     #[test]
     fn car_from_menu_changes_car_and_resumes() {
         let mut sim = Sim::new();
-        let out = activate(MenuItem::Car(CarKind::CityCar), &mut sim, false, None);
+        let out = activate(MenuItem::Car(CarKind::Piera), &mut sim, false, None);
         assert_eq!(out, Ok(MenuOutcome::Resume));
-        assert_eq!(sim.cars[0].kind, CarKind::CityCar);
+        assert_eq!(sim.cars[0].kind, CarKind::Piera);
     }
 
     #[test]
@@ -1683,7 +1683,7 @@ mod tests {
     #[test]
     fn four_by_four_moves_the_lever_and_stays() {
         let mut sim = Sim::new();
-        sim.set_car(0, CarKind::Hatchback4x4);
+        sim.set_car(0, CarKind::Camoscio);
         let was = sim.cars[0].car.transfer_engaged();
         assert_eq!(
             activate(MenuItem::FourByFour, &mut sim, false, None),
@@ -1717,7 +1717,7 @@ mod tests {
             (t.x + 60.0).hypot(t.z - 12.0)
         };
         assert!(at(&sim) < 0.3, "{}", at(&sim));
-        for kind in [CarKind::CityCar, CarKind::CupHatchback, CarKind::Roadster] {
+        for kind in [CarKind::Piera, CarKind::Peperina, CarKind::Scheggia] {
             sim.teleport(0, [10.0, -20.0], 0.0);
             activate(MenuItem::Car(kind), &mut sim, false, None).unwrap();
             assert_eq!(sim.cars[0].kind, kind);

@@ -161,7 +161,7 @@ mod tests {
 
     #[test]
     fn node_set_distribution_is_exact() {
-        let fm = FrameModel::new(FrameDef::roadster(), &FrameParams::default(), 4, 150.0);
+        let fm = FrameModel::new(FrameDef::scheggia(), &FrameParams::default(), 4, 150.0);
         let mut t = FlexTable::new(&fm);
         let ids: Vec<usize> = ["EM_r", "EM_l", "TT_r", "TT_l"].iter().map(|n| t.add(&fm, fm.def.index(n))).collect();
         let set = NodeSet::new(&t, &ids);

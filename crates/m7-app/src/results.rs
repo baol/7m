@@ -51,7 +51,7 @@ pub fn name_or_dash(name: Option<&str>) -> String {
     }
 }
 
-/// A car key as the player reads it ("hatchback-4x4" → "hatchback 4x4"); a key no car
+/// A car key as the player reads it ("camoscio" → "il Camoscio"); a key no car
 /// has (a row from another version) as it is.
 pub fn car_label(key: &str) -> String {
     crate::cars::CarKind::parse(key).map_or_else(|| key.to_string(), |k| k.label().to_string())
@@ -143,7 +143,7 @@ pub fn signed_s(x: f64) -> String {
     }
 }
 
-/// A best as a line's body: "1:47.3 · Anna · city car · 17 Dec" (the car left out when
+/// A best as a line's body: "1:47.3 · Anna · la Piera · 17 Dec" (the car left out when
 /// `with_car` is false); `None` for a row with no total.
 pub fn best_body(car: &str, b: &Best, with_car: bool) -> Option<String> {
     let total = b.total?;
@@ -598,29 +598,29 @@ mod tests {
     fn best_lines() {
         let b = best(107.3, "Anna", "2026-12-17");
         assert_eq!(
-            best_body("city-car", &b, true).unwrap(),
-            "1:47.3 · Anna · city car · 17 Dec"
+            best_body("piera", &b, true).unwrap(),
+            "1:47.3 · Anna · la Piera · 17 Dec"
         );
         assert_eq!(
-            best_body("city-car", &b, false).unwrap(),
+            best_body("piera", &b, false).unwrap(),
             "1:47.3 · Anna · 17 Dec"
         );
-        assert_eq!(best_body("city-car", &Best::default(), true), None);
+        assert_eq!(best_body("piera", &Best::default(), true), None);
         assert_eq!(
-            best_line("car best", "city-car", &b).unwrap(),
-            "car best  1:47.3 · Anna · city car · 17 Dec"
+            best_line("car best", "piera", &b).unwrap(),
+            "car best  1:47.3 · Anna · la Piera · 17 Dec"
         );
         assert_eq!(
-            best_line("record", "hatchback-4x4", &best(99.0, "Anna", "2026-12-12")).unwrap(),
-            "record    1:39.0 · Anna · hatchback 4x4 · 12 Dec"
+            best_line("record", "camoscio", &best(99.0, "Anna", "2026-12-12")).unwrap(),
+            "record    1:39.0 · Anna · il Camoscio · 12 Dec"
         );
         let nameless = Best {
             total: Some(60.0),
             ..Best::default()
         };
         assert_eq!(
-            best_body("roadster", &nameless, true).unwrap(),
-            "1:00.0 · — · roadster · —"
+            best_body("scheggia", &nameless, true).unwrap(),
+            "1:00.0 · — · la Scheggia · —"
         );
     }
 
@@ -640,11 +640,11 @@ mod tests {
         let after = best(107.3, "Anna", "2026-12-17");
         let card = finish_card(
             Place::Yard,
-            "city-car",
+            "piera",
             &f,
             &Verdict::FirstTime { new_record: true },
             &after,
-            Some(&("city-car".into(), after.clone())),
+            Some(&("piera".into(), after.clone())),
         );
         let text = texts(&card);
         assert_eq!(
@@ -669,14 +669,14 @@ mod tests {
         assert!(text.iter().any(|t| t.0 == "NEW YARD RECORD!"));
         assert!(text
             .iter()
-            .any(|t| t.0 == "car best" && t.1 == "1:47.3 · Anna · city car · 17 Dec"));
+            .any(|t| t.0 == "car best" && t.1 == "1:47.3 · Anna · la Piera · 17 Dec"));
         assert!(text
             .iter()
-            .any(|t| t.0 == "record" && t.1 == "1:47.3 · Anna · city car · 17 Dec"));
+            .any(|t| t.0 == "record" && t.1 == "1:47.3 · Anna · la Piera · 17 Dec"));
         // The loop says its own place and word.
         let c = finish_card(
             Place::Circuit,
-            "roadster",
+            "scheggia",
             &f,
             &Verdict::FirstTime { new_record: true },
             &after,
@@ -693,7 +693,7 @@ mod tests {
         let after = best(80.0, "Anna", "2026-12-17");
         let card = finish_card(
             Place::Yard,
-            "roadster",
+            "scheggia",
             &f,
             &Verdict::FirstTime { new_record: false },
             &after,
@@ -709,7 +709,7 @@ mod tests {
     #[test]
     fn verdicts() {
         let rec = (
-            "hatchback-4x4".to_string(),
+            "camoscio".to_string(),
             best(99.0, "Anna", "2026-12-12"),
         );
         let car = best(107.3, "Anna", "2026-12-17");
@@ -724,7 +724,7 @@ mod tests {
                 old: Some((k, b)),
             } => {
                 assert!((g - 1.0).abs() < 1e-9);
-                assert_eq!(k, "hatchback-4x4");
+                assert_eq!(k, "camoscio");
                 assert_eq!(b.total, Some(99.0));
             }
             other => panic!("{other:?}"),
@@ -732,16 +732,16 @@ mod tests {
         let after = best(98.0, "Anna", "2026-12-17");
         let card = finish_card(
             Place::Yard,
-            "city-car",
+            "piera",
             &f,
             &v,
             &after,
-            Some(&("city-car".into(), after.clone())),
+            Some(&("piera".into(), after.clone())),
         );
         let text = texts(&card);
         let i = text.iter().position(|t| t.0 == "NEW YARD RECORD!").unwrap();
         assert_eq!(text[i].1, "−1.0 s");
-        assert_eq!(text[i + 1].0, "was 1:39.0 · Anna · hatchback 4x4 · 12 Dec");
+        assert_eq!(text[i + 1].0, "was 1:39.0 · Anna · il Camoscio · 12 Dec");
 
         // A new best of the car, not a record.
         let f = finish(105.0, clean, 0);
@@ -754,7 +754,7 @@ mod tests {
             other => panic!("{other:?}"),
         }
         let after = best(105.0, "Anna", "2026-12-17");
-        let card = finish_card(Place::Yard, "city-car", &f, &v, &after, Some(&rec));
+        let card = finish_card(Place::Yard, "piera", &f, &v, &after, Some(&rec));
         let text = texts(&card);
         let i = text.iter().position(|t| t.0 == "NEW BEST!").unwrap();
         assert_eq!(text[i].1, "−2.3 s");
@@ -769,7 +769,7 @@ mod tests {
         }
         let card = finish_card(
             Place::Yard,
-            "city-car",
+            "piera",
             &finish(109.4, clean, 0),
             &v,
             &car,
@@ -798,7 +798,7 @@ mod tests {
         );
         let v = verdict(&car, Some(&rec), &f);
         assert_eq!(v, Verdict::NoTime { skipped: 1 });
-        let card = finish_card(Place::Yard, "city-car", &f, &v, &car, Some(&rec));
+        let card = finish_card(Place::Yard, "piera", &f, &v, &car, Some(&rec));
         assert!(card
             .iter()
             .any(|l| l.left == "NO TIME: 1 CHALLENGE MISSED" && l.style == Style::Verdict));
@@ -808,7 +808,7 @@ mod tests {
         let f2 = finish(70.0, clean, 2);
         let card = finish_card(
             Place::Yard,
-            "city-car",
+            "piera",
             &f2,
             &Verdict::NoTime { skipped: 2 },
             &car,
@@ -819,7 +819,7 @@ mod tests {
             .any(|l| l.left == "NO TIME: 2 CHALLENGES MISSED"));
         let card = finish_card(
             Place::Circuit,
-            "roadster",
+            "scheggia",
             &f2,
             &Verdict::NoTime { skipped: 2 },
             &car,
@@ -843,7 +843,7 @@ mod tests {
     fn the_verdict_compares_what_the_clock_shows() {
         let car = best(107.3, "Anna", "2026-12-17");
         let rec = (
-            "hatchback-4x4".to_string(),
+            "camoscio".to_string(),
             best(99.0, "Anna", "2026-12-12"),
         );
         let clean = Counts::default();
@@ -854,7 +854,7 @@ mod tests {
         assert_eq!(
             texts(&finish_card(
                 Place::Yard,
-                "city-car",
+                "piera",
                 &finish(107.26, clean, 0),
                 &v(107.26),
                 &car,
@@ -969,7 +969,7 @@ mod tests {
     #[test]
     fn lap_tags() {
         let car = best(107.3, "Anna", "2026-12-17");
-        let rec = ("roadster".to_string(), best(99.0, "Anna", "2026-12-12"));
+        let rec = ("scheggia".to_string(), best(99.0, "Anna", "2026-12-12"));
         let clean = Counts::default();
         let tag = |v: &Verdict, vb: Option<f64>, t: f64| lap_tag(v, vb, t);
         assert_eq!(
@@ -1024,8 +1024,8 @@ mod tests {
             },
         };
         let car = best(59.0, "Anna", "2026-12-17");
-        let rec = ("roadster".to_string(), best(58.0, "Ben", "2026-12-10"));
-        let card = summary_card(Place::Circuit, &s, "city-car", &car, Some(&rec));
+        let rec = ("scheggia".to_string(), best(58.0, "Ben", "2026-12-10"));
+        let card = summary_card(Place::Circuit, &s, "piera", &car, Some(&rec));
         let t = texts(&card);
         assert_eq!(t[0].0, "SCRUB LOOP — 6 LAPS");
         assert_eq!(t[1], ("best lap".to_string(), "0:59.0 (lap 4)".to_string()));
@@ -1035,14 +1035,14 @@ mod tests {
             t[4],
             (
                 "car best".to_string(),
-                "0:59.0 · Anna · city car · 17 Dec".to_string()
+                "0:59.0 · Anna · la Piera · 17 Dec".to_string()
             )
         );
         assert_eq!(
             t[5],
             (
                 "record".to_string(),
-                "0:58.0 · Ben · roadster · 10 Dec".to_string()
+                "0:58.0 · Ben · la Scheggia · 10 Dec".to_string()
             )
         );
         let one = crate::laps::Summary {
@@ -1051,7 +1051,7 @@ mod tests {
             average: None,
             counts: Counts::default(),
         };
-        let card = summary_card(Place::Circuit, &one, "city-car", &Best::default(), None);
+        let card = summary_card(Place::Circuit, &one, "piera", &Best::default(), None);
         assert_eq!(card.len(), 1);
         assert_eq!(card[0].left, "SCRUB LOOP — 1 LAP");
     }
@@ -1072,7 +1072,7 @@ mod tests {
         let after = best(107.3, "Anna", "2026-12-17");
         let card = finish_card(
             Place::Yard,
-            "city-car",
+            "piera",
             &f,
             &Verdict::FirstTime { new_record: false },
             &after,
@@ -1127,8 +1127,8 @@ mod tests {
         assert_eq!(name_or_dash(None), "—");
         assert_eq!(name_or_dash(Some("Anna")), "Anna");
         assert_eq!(name_or_dash(Some("")), "—");
-        assert_eq!(car_label("hatchback-4x4"), "hatchback 4x4");
-        assert_eq!(car_label("city-car"), "city car");
+        assert_eq!(car_label("camoscio"), "il Camoscio");
+        assert_eq!(car_label("piera"), "la Piera");
         assert_eq!(car_label("unknown-car"), "unknown-car");
     }
 

@@ -121,7 +121,7 @@ pub fn crash_on(barrier: Barrier, kmh: f64, angle_deg: f64, piece: f64) -> Crash
         ..Default::default()
     };
     let mut sim = Sim::new();
-    let mut p = CarParams::roadster();
+    let mut p = CarParams::scheggia();
     p.start_gear = 0;
     sim.cars[0].car = Car::new(p);
     sim.layout = layout;

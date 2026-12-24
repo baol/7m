@@ -25,7 +25,7 @@ PAINT, WHITE, DARK, LINING, SEAT, IVORY, TRIM = "paint", "white", "dark", "c_DBD
 def mat(name):
     return bpy.data.materials[name]            # every material used is one of the starting file's own
 
-# ------------------------------------------------------------------ solids (as the hatchback 4x4's build)
+# ------------------------------------------------------------------ solids (as il Camoscio's build)
 class Part:
     def __init__(s): s.v = []; s.f = []; s.backs = True; s.unseen = set()   # backs: slabs and discs keep the face sunk in the body
     def add(s, verts, faces, m):

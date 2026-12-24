@@ -912,13 +912,13 @@ fn upright(at: Transform) -> Transform {
 /// one variant it was made with.
 fn lost(kind: VehicleKind) -> Option<&'static str> {
     match kind {
-        VehicleKind::CityCar => Some("the fabric roof, the nose guard and the cooling slots"),
-        VehicleKind::Saloon => Some("the vinyl roof"),
-        VehicleKind::Hatchback | VehicleKind::Hatchback4x4 => {
+        VehicleKind::Piera => Some("the fabric roof, the nose guard and the cooling slots"),
+        VehicleKind::Paciosa => Some("the vinyl roof"),
+        VehicleKind::Codamozza | VehicleKind::Camoscio => {
             Some("the pinstripe, the indicators and the fog lamps")
         }
-        VehicleKind::CupHatchback => Some("the two tones of the livery"),
-        VehicleKind::Van | VehicleKind::SportSaloon => None,
+        VehicleKind::Peperina => Some("the two tones of the livery"),
+        VehicleKind::Berta | VehicleKind::Lepre => None,
     }
 }
 
@@ -1200,7 +1200,7 @@ fn found_in(dir: &Path, names: &[&str], wrong: &mut Vec<String>) -> Vec<Found> {
     for file in files {
         let path = dir.join(&file);
         let name = path.display().to_string();
-        // (Compared as listed: a disk that takes `Saloon.glb` for `saloon.glb` is not asked.)
+        // (Compared as listed: a disk that takes `Paciosa.glb` for `paciosa.glb` is not asked.)
         let Some(index) = names.iter().position(|n| file == format!("{n}.glb")) else {
             wrong.push(format!(
                 "{name}: not a name of a model here (NAME.glb, NAME one of {})",
@@ -1501,20 +1501,20 @@ pub(crate) mod tests {
     /// one it was written with.
     pub(crate) fn variant(kind: VehicleKind, colour: usize) -> Vec<bool> {
         match kind {
-            VehicleKind::CityCar => {
-                let (a, b, c) = vehicles::city_variant(colour);
+            VehicleKind::Piera => {
+                let (a, b, c) = vehicles::piera_variant(colour);
                 vec![a, b, c]
             }
-            VehicleKind::Saloon => vec![vehicles::vinyl_roof(kind, colour)],
-            VehicleKind::Hatchback | VehicleKind::Hatchback4x4 => {
+            VehicleKind::Paciosa => vec![vehicles::vinyl_roof(kind, colour)],
+            VehicleKind::Codamozza | VehicleKind::Camoscio => {
                 let (a, b, c) = vehicles::hatch_variant(colour);
                 vec![a, b, c]
             }
-            VehicleKind::CupHatchback => {
-                let (front, first, _) = vehicles::cup_livery(colour);
+            VehicleKind::Peperina => {
+                let (front, first, _) = vehicles::peperina_livery(colour);
                 vec![front, first == PALETTE[colour].1]
             }
-            VehicleKind::Van | VehicleKind::SportSaloon => Vec::new(),
+            VehicleKind::Berta | VehicleKind::Lepre => Vec::new(),
         }
     }
 
@@ -1550,7 +1550,7 @@ pub(crate) mod tests {
     /// of them, or on all, changes nothing in the game.
     #[test]
     fn paint_colours_in_the_file_change_nothing() {
-        let kind = VehicleKind::Saloon;
+        let kind = VehicleKind::Paciosa;
         let mut s = parked_scene(kind, 0);
         let painted = |m: &glb::Material| m.name.starts_with("paint");
         assert!(s.materials.iter().filter(|m| painted(m)).count() > 1);
@@ -1603,7 +1603,7 @@ pub(crate) mod tests {
 
     /// What reading and checking `s` as `kind` says.
     fn refused(kind: VehicleKind, bytes: &[u8]) -> String {
-        read("saloon.glb", bytes, &contract::parked(kind))
+        read("paciosa.glb", bytes, &contract::parked(kind))
             .and_then(|f| Parked::new(kind, &f))
             .err()
             .expect("refused")
@@ -1630,7 +1630,7 @@ pub(crate) mod tests {
     /// Each refusal and its message.
     #[test]
     fn wrong_files_say_what_is_wrong() {
-        let kind = VehicleKind::Saloon;
+        let kind = VehicleKind::Paciosa;
         type Edit = fn(&mut glb::Scene);
         fn node(s: &mut glb::Scene, n: &str) -> usize {
             s.nodes.iter().position(|x| x.name == n).unwrap()
@@ -1643,7 +1643,7 @@ pub(crate) mod tests {
                     s.nodes[i].name = "Cube.001".into();
                 },
                 &[
-                    "saloon.glb: ",
+                    "paciosa.glb: ",
                     "no node \"wheel_rl\"",
                     "unknown node \"Cube.001\"",
                 ],
@@ -1698,14 +1698,14 @@ pub(crate) mod tests {
                 "a scaled root",
                 |s| s.nodes[0].scale = [2.0; 3],
                 &[
-                    "node \"saloon\" is scaled 2.000",
-                    "node \"glass\" is under the scaled node \"saloon\"",
+                    "node \"paciosa\" is scaled 2.000",
+                    "node \"glass\" is under the scaled node \"paciosa\"",
                 ],
             ),
             (
                 "another root",
                 |s| s.nodes[0].name = "Scene".into(),
-                &["unknown node \"Scene\"", "no node \"saloon\""],
+                &["unknown node \"Scene\"", "no node \"paciosa\""],
             ),
             (
                 "a part twice",
@@ -1740,7 +1740,7 @@ pub(crate) mod tests {
             edit(&mut s);
             let bytes = glb::write(&s);
             if want.is_empty() {
-                let f = read("saloon.glb", &bytes, &contract::parked(kind)).unwrap();
+                let f = read("paciosa.glb", &bytes, &contract::parked(kind)).unwrap();
                 assert!(Parked::new(kind, &f).is_ok(), "{what}");
                 continue;
             }
@@ -1763,7 +1763,7 @@ pub(crate) mod tests {
     /// many places: read or refused, never a panic.
     #[test]
     fn spoilt_files_are_refused_not_a_panic() {
-        let kind = VehicleKind::Van;
+        let kind = VehicleKind::Berta;
         let good = glb::write(&parked_scene(kind, 0));
         fn numbers(v: &Value, at: String, out: &mut Vec<String>) {
             match v {
@@ -1816,7 +1816,7 @@ pub(crate) mod tests {
     /// Data that cannot be read as what it stands for: each its message.
     #[test]
     fn wrong_data_says_what_is_wrong() {
-        let kind = VehicleKind::Saloon;
+        let kind = VehicleKind::Paciosa;
         let mut s = parked_scene(kind, 0);
         // (Colours on the first mesh, for the cases about them.)
         for p in &mut s.meshes[0].primitives {
@@ -1924,8 +1924,8 @@ pub(crate) mod tests {
                 let p = v["meshes"][0]["primitives"][0].as_object_mut();
                 p.unwrap().remove("material");
             }),
-            ("its data is in another file, \"saloon.bin\"", |v| {
-                v["buffers"][0]["uri"] = json!("saloon.bin")
+            ("its data is in another file, \"paciosa.bin\"", |v| {
+                v["buffers"][0]["uri"] = json!("paciosa.bin")
             }),
             ("its data is text in the JSON (a data: address)", |v| {
                 v["buffers"][0]["uri"] = json!("data:application/octet-stream;base64,AAAA")
@@ -1940,7 +1940,7 @@ pub(crate) mod tests {
         });
         let said = refused(kind, &short);
         assert!(said.contains("its data is cut short"), "{said}");
-        let said = refused(kind, b"solid saloon");
+        let said = refused(kind, b"solid paciosa");
         assert!(said.contains("not a GLB file that can be read"), "{said}");
 
         // Many primitives on the same data: the count is bounded, whatever the file's size.
@@ -1981,7 +1981,7 @@ pub(crate) mod tests {
     /// Nodes that do not stand as they must: each its message.
     #[test]
     fn wrong_nodes_say_what_is_wrong() {
-        let kind = VehicleKind::Saloon;
+        let kind = VehicleKind::Paciosa;
         let good = glb::write(&parked_scene(kind, 0));
         type Edit = fn(&mut Value);
         // (Node 0 is the root, 1 the body, 2 the glass.)
@@ -1992,11 +1992,11 @@ pub(crate) mod tests {
             ("node \"glass\" has more than one parent", |v| {
                 v["nodes"][1]["children"] = json!([2])
             }),
-            ("the root \"saloon\" has a mesh of its own", |v| {
+            ("the root \"paciosa\" has a mesh of its own", |v| {
                 v["nodes"][0]["mesh"] = json!(0)
             }),
             (
-                "node \"body\" stands beside the root (its parent must be \"saloon\")",
+                "node \"body\" stands beside the root (its parent must be \"paciosa\")",
                 |v| {
                     v["nodes"][0]["children"]
                         .as_array_mut()
@@ -2010,7 +2010,7 @@ pub(crate) mod tests {
                 let below = v["nodes"][0]["children"].as_array_mut().unwrap();
                 below.retain(|c| *c != 6);
             }),
-            ("node \"saloon\" is outside the file's scene", |v| {
+            ("node \"paciosa\" is outside the file's scene", |v| {
                 v.as_object_mut().unwrap().remove("scenes");
                 v.as_object_mut().unwrap().remove("scene");
             }),
@@ -2047,7 +2047,7 @@ pub(crate) mod tests {
     /// Nodes that stand turned and moved, their meshes the other way: the same vehicle.
     #[test]
     fn turned_nodes_with_turned_meshes_are_the_same_vehicle() {
-        let kind = VehicleKind::Saloon;
+        let kind = VehicleKind::Paciosa;
         let made = |s: &glb::Scene| {
             let f = read("t.glb", &glb::write(s), &contract::parked(kind));
             let f = f.unwrap_or_else(|e| panic!("{e}"));
@@ -2114,21 +2114,21 @@ pub(crate) mod tests {
         assert!(none.contains("no model in"), "{none}");
         std::fs::create_dir_all(&parked).unwrap();
         // (A van a little higher than the code's, to be told from it.)
-        let mut van = parked_scene(VehicleKind::Van, 1);
-        van.nodes[0].translation[1] = 0.004;
-        let van = glb::write(&van);
-        std::fs::write(parked.join("van.glb"), &van).unwrap();
+        let mut berta = parked_scene(VehicleKind::Berta, 1);
+        berta.nodes[0].translation[1] = 0.004;
+        let berta = glb::write(&berta);
+        std::fs::write(parked.join("berta.glb"), &berta).unwrap();
         std::fs::write(parked.join("notes.txt"), "not a model").unwrap();
         let got = load(&dir).unwrap();
         for wheels in [true, false] {
             let with = |kind| vehicles::assemble_with(Some(&got), kind, 4, wheels);
             let code = |kind| vehicles::assemble_with(None, kind, 4, wheels);
-            let (a, b) = (with(VehicleKind::Van), code(VehicleKind::Van));
+            let (a, b) = (with(VehicleKind::Berta), code(VehicleKind::Berta));
             assert_eq!(a.wheels, wheels);
             assert_eq!(a.body.pos.len(), b.body.pos.len());
             let low = |vm: &VehicleMesh| vm.body.pos.iter().fold(9.0f32, |l, p| l.min(p[1]));
             assert!((low(&a) - low(&b) - 0.004).abs() < 1e-6, "the file's");
-            let kind = VehicleKind::Saloon;
+            let kind = VehicleKind::Paciosa;
             assert!(
                 with(kind).body.pos == code(kind).body.pos,
                 "no file: built in code"
@@ -2146,20 +2146,20 @@ pub(crate) mod tests {
                 std::fs::remove_file(file).unwrap();
             }
         };
-        let put = |file: &Path| std::fs::write(file, &van).unwrap();
-        let file = parked.join("saloon.glb");
+        let put = |file: &Path| std::fs::write(file, &berta).unwrap();
+        let file = parked.join("paciosa.glb");
         put(&file);
-        says(&file, &["no node \"saloon\""]);
-        for name in ["salon.glb", "Hatchback.glb", "city_car.GLB"] {
+        says(&file, &["no node \"paciosa\""]);
+        for name in ["salon.glb", "Codamozza.glb", "piera.GLB"] {
             let file = parked.join(name);
             put(&file);
             says(&file, &["not a name of a model here"]);
         }
-        let file = dir.join("saloon.glb");
+        let file = dir.join("paciosa.glb");
         put(&file);
         says(&file, &["models are read from"]);
         // (A folder of that name, and on Unix a link to nothing: files that cannot be read.)
-        let file = parked.join("saloon.glb");
+        let file = parked.join("paciosa.glb");
         std::fs::create_dir(&file).unwrap();
         says(&file, &["cannot be read"]);
         #[cfg(unix)]
@@ -2238,7 +2238,7 @@ pub(crate) mod tests {
             let (p, said) = as_parked(kind, &s).unwrap_or_else(|e| panic!("{e}"));
             println!("{said}");
             assert!(said.contains("without a cabin"), "{said}");
-            assert_eq!(said.contains("in every paint"), kind != VehicleKind::Van);
+            assert_eq!(said.contains("in every paint"), kind != VehicleKind::Berta);
             // The same file cut down to the parked parts, by hand.
             let parts = s.nodes.len();
             s.nodes.retain(|n| {
@@ -2247,7 +2247,7 @@ pub(crate) mod tests {
                     || contract::WHEELS.contains(&n.name.as_str())
                     || contract::attachment(&n.name)
             });
-            let roof = (kind == VehicleKind::CityCar) as usize;
+            let roof = (kind == VehicleKind::Piera) as usize;
             let on_body = (s.nodes.iter()).filter(|n| contract::attachment(&n.name));
             let own = 7 + roof + on_body.count();
             assert!(s.nodes.len() == own && parts > own, "{kind:?}: {parts}");
@@ -2275,8 +2275,8 @@ pub(crate) mod tests {
                     let mut got = got;
                     let (n, more) = (want[1].pos.len(), got.glass.pos.len());
                     let rim = match kind {
-                        VehicleKind::CityCar => 92,
-                        VehicleKind::CupHatchback => 12,
+                        VehicleKind::Piera => 92,
+                        VehicleKind::Peperina => 12,
                         _ => 0,
                     };
                     assert_eq!((more - n) / 3, rim, "{kind:?}: the rim");
@@ -2306,8 +2306,8 @@ pub(crate) mod tests {
     #[test]
     fn pieces_and_turned_wheels_of_a_full_file() {
         let _lock = cars_lock();
-        let kind = VehicleKind::Saloon;
-        let mut s = driven_scene(CarKind::Saloon);
+        let kind = VehicleKind::Paciosa;
+        let mut s = driven_scene(CarKind::Paciosa);
         let whole = as_parked(kind, &s).unwrap().0;
         for (name, piece) in [("body", "body_2"), ("glass", "glass_2")] {
             let mut n = glb::Node::new(piece, Some(0));
@@ -2346,7 +2346,7 @@ pub(crate) mod tests {
             assert!(said.contains("the physics' is"), "{said}");
         }
         // A driven car's part makes this one a full file.
-        let kind = VehicleKind::Hatchback;
+        let kind = VehicleKind::Codamozza;
         let mut s = parked_scene(kind, 0);
         let mut n = glb::Node::new("cabin", Some(0));
         n.mesh = Some(
@@ -2362,7 +2362,7 @@ pub(crate) mod tests {
         same_vehicle(
             &p.vehicle(3, true),
             &parked_file(kind, 0).vehicle(3, true),
-            "hatchback",
+            "codamozza",
         );
         node(&mut s, "wheel_rl").translation[0] += 0.02;
         let said = as_parked(kind, &s).err().expect("taken").to_string();
@@ -2373,7 +2373,7 @@ pub(crate) mod tests {
         // An unknown part is refused by its name, and the file's.
         let mut s = driven_scene(CarKind::Bus);
         node(&mut s, "cabin").name = "slot_band".into();
-        let said = as_parked(VehicleKind::Van, &s)
+        let said = as_parked(VehicleKind::Berta, &s)
             .err()
             .expect("taken")
             .to_string();
@@ -2388,7 +2388,7 @@ pub(crate) mod tests {
     #[test]
     fn size_and_triangles_of_a_full_file_are_warnings() {
         let _lock = cars_lock();
-        let kind = VehicleKind::Saloon;
+        let kind = VehicleKind::Paciosa;
         let longer = |s: &mut glb::Scene| {
             let mesh = node(s, "body").mesh.unwrap();
             for p in &mut s.meshes[mesh].primitives {
@@ -2400,7 +2400,7 @@ pub(crate) mod tests {
             let p = &mut s.meshes[mesh].primitives[0];
             (p.pos, p.nor) = (p.pos.repeat(20), p.nor.repeat(20));
         };
-        let mut s = driven_scene(CarKind::Saloon);
+        let mut s = driven_scene(CarKind::Paciosa);
         longer(&mut s);
         more(&mut s);
         let (p, said) = as_parked(kind, &s).unwrap_or_else(|e| panic!("{e}"));
@@ -2439,7 +2439,7 @@ pub(crate) mod tests {
         more(&mut s);
         let said = as_parked(kind, &s).err().expect("taken").to_string();
         assert_eq!(
-            said.replace("full.glb", "saloon.glb"),
+            said.replace("full.glb", "paciosa.glb"),
             refused(kind, &glb::write(&s))
         );
         assert!(
@@ -2453,13 +2453,13 @@ pub(crate) mod tests {
     #[test]
     fn mirrors_are_not_the_width() {
         let _lock = cars_lock();
-        let kind = VehicleKind::Saloon;
+        let kind = VehicleKind::Paciosa;
         let said = |mut s: glb::Scene, edit: &dyn Fn(&mut glb::Scene)| {
             edit(&mut s);
             as_parked(kind, &s).unwrap_or_else(|e| panic!("{e}")).1
         };
         // (A file with everything in the body, as they were before the mirrors had nodes.)
-        let says = |edit: &dyn Fn(&mut glb::Scene)| said(driven_scene_whole(CarKind::Saloon), edit);
+        let says = |edit: &dyn Fn(&mut glb::Scene)| said(driven_scene_whole(CarKind::Paciosa), edit);
         let plain = says(&|_| ());
         assert!(!plain.contains("figures"), "{plain}");
         let mirror = |s: &mut glb::Scene, side: f32| {
@@ -2514,7 +2514,7 @@ pub(crate) mod tests {
     #[test]
     fn attachments_are_drawn_and_not_measured() {
         let _lock = cars_lock();
-        let kind = VehicleKind::Saloon;
+        let kind = VehicleKind::Paciosa;
         let far = |s: &mut glb::Scene| {
             // (An aerial of 40 cm on the roof, a rack wider than the car.)
             for (like, name, lo, hi) in [
@@ -2560,7 +2560,7 @@ pub(crate) mod tests {
     #[test]
     fn trim_is_drawn_and_measured() {
         let _lock = cars_lock();
-        let kind = VehicleKind::Saloon;
+        let kind = VehicleKind::Paciosa;
         let strip = |s: &mut glb::Scene, half: f32| {
             let mut n = node(s, "mirror_l").clone();
             let mesh = s.meshes[n.mesh.unwrap()].clone();
@@ -2600,7 +2600,7 @@ pub(crate) mod tests {
     #[test]
     fn an_open_roof_is_said() {
         let _lock = cars_lock();
-        let kind = VehicleKind::CityCar;
+        let kind = VehicleKind::Piera;
         let line = "no node \"roof_fabric\" in the file";
         assert!(!says(kind, &|_| ()).contains(line));
         let said = says(kind, &|s| s.nodes.retain(|n| n.name != "roof_fabric"));
@@ -2661,8 +2661,8 @@ pub(crate) mod tests {
     #[test]
     fn with_mirror_nodes_all_the_body_is_the_width() {
         for (kind, y) in [
-            (VehicleKind::Hatchback4x4, 1.0),
-            (VehicleKind::CupHatchback, 0.95),
+            (VehicleKind::Camoscio, 1.0),
+            (VehicleKind::Peperina, 0.95),
         ] {
             let mut s = parked_scene(kind, 0);
             let made = |s: &glb::Scene| {
@@ -2693,9 +2693,9 @@ pub(crate) mod tests {
             ),
             ("ahead", [-0.1, 0.9, 2.2], [0.1, 1.0, 2.4], "length 4.5"),
         ] {
-            let mut s = driven_scene(CarKind::Saloon);
+            let mut s = driven_scene(CarKind::Paciosa);
             add_box(&mut s, "body", lo, hi);
-            let (_, said) = as_parked(VehicleKind::Saloon, &s).unwrap_or_else(|e| panic!("{e}"));
+            let (_, said) = as_parked(VehicleKind::Paciosa, &s).unwrap_or_else(|e| panic!("{e}"));
             assert!(said.contains(want), "{what}: {said}");
         }
     }
@@ -2707,7 +2707,7 @@ pub(crate) mod tests {
         let refused = |edit: &dyn Fn(&mut glb::Scene)| {
             let mut s = driven_scene(CarKind::Bus);
             edit(&mut s);
-            let e = as_parked(VehicleKind::Van, &s).err().expect("taken");
+            let e = as_parked(VehicleKind::Berta, &s).err().expect("taken");
             e.to_string()
         };
         let said = refused(&|s| {
@@ -2743,21 +2743,21 @@ pub(crate) mod tests {
         }
         let bus = glb::write(&driven_scene(CarKind::Bus));
         std::fs::write(dir.join("cars/bus.glb"), &bus).unwrap();
-        let van = |dir: &Path| {
+        let berta = |dir: &Path| {
             let got = load(dir).unwrap_or_else(|e| panic!("{e}"));
             assert_eq!(got.parked.len(), 1);
             assert!(got.car(CarKind::Bus).is_some());
-            vehicles::assemble_with(Some(&got), VehicleKind::Van, 2, true)
+            vehicles::assemble_with(Some(&got), VehicleKind::Berta, 2, true)
         };
-        let code = vehicles::build(VehicleKind::Van, 2);
-        let from_car = van(&dir);
+        let code = vehicles::build(VehicleKind::Berta, 2);
+        let from_car = berta(&dir);
         assert!(from_car.triangles() != code.triangles());
         // The full file, as the parked one: the same vehicle.
-        let own = dir.join("parked/van.glb");
+        let own = dir.join("parked/berta.glb");
         std::fs::write(&own, &bus).unwrap();
-        same_vehicle(&van(&dir), &from_car, "the bus in parked/");
-        std::fs::write(&own, glb::write(&parked_scene(VehicleKind::Van, 0))).unwrap();
-        same_vehicle(&van(&dir), &code, "its own");
+        same_vehicle(&berta(&dir), &from_car, "the bus in parked/");
+        std::fs::write(&own, glb::write(&parked_scene(VehicleKind::Berta, 0))).unwrap();
+        same_vehicle(&berta(&dir), &code, "its own");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -2771,17 +2771,17 @@ pub(crate) mod tests {
         let dir = std::env::temp_dir().join(format!("7m-cars-{}", std::process::id()));
         let cars = dir.join("cars");
         std::fs::create_dir_all(&cars).unwrap();
-        let good = glb::write(&driven_scene(CarKind::Saloon));
-        std::fs::write(cars.join("saloon.glb"), &good).unwrap();
+        let good = glb::write(&driven_scene(CarKind::Paciosa));
+        std::fs::write(cars.join("paciosa.glb"), &good).unwrap();
         let got = load(&dir).unwrap();
         for kind in CarKind::ALL {
-            assert_eq!(got.car(kind).is_some(), kind == CarKind::Saloon, "{kind:?}");
+            assert_eq!(got.car(kind).is_some(), kind == CarKind::Paciosa, "{kind:?}");
         }
         let parked: Vec<_> = got.parked.iter().map(|(k, _)| *k).collect();
-        assert_eq!(parked, [VehicleKind::Saloon], "the same car parked");
+        assert_eq!(parked, [VehicleKind::Paciosa], "the same car parked");
         for (name, want) in [
             ("salon.glb", "not a name of a model here"),
-            ("Saloon.glb", "not a name of a model here"),
+            ("Paciosa.glb", "not a name of a model here"),
             // (A good file of another car.)
             ("bus.glb", "no node \"bus\""),
         ] {
@@ -2794,7 +2794,7 @@ pub(crate) mod tests {
             let wrong = load(&dir).err().unwrap();
             assert!(wrong.contains(want), "{wrong}");
             assert!(wrong.contains(&file.display().to_string()), "{wrong}");
-            assert!(!wrong.contains("cars/saloon.glb"), "{wrong}");
+            assert!(!wrong.contains("cars/paciosa.glb"), "{wrong}");
             std::fs::remove_file(&file).unwrap();
         }
         assert!(load(&dir).is_ok());

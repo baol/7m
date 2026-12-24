@@ -1626,13 +1626,13 @@ fn step_cost_against_the_other_cars() {
         assert_eq!(car.fault(), None);
         t0.elapsed().as_secs_f64() / n as f64 * 1e6
     };
-    let roadster = run(Car::new(CarParams::roadster()));
-    let hatch = run(Car::new(CarParams::hatchback_4x4()));
-    let city = run(Car::new(CarParams::city_car()));
-    let cup = run(Car::new(CarParams::cup_hatchback()));
-    let saloon = run(Car::new(CarParams::saloon()));
+    let scheggia = run(Car::new(CarParams::scheggia()));
+    let camoscio = run(Car::new(CarParams::camoscio()));
+    let piera = run(Car::new(CarParams::piera()));
+    let peperina = run(Car::new(CarParams::peperina()));
+    let paciosa = run(Car::new(CarParams::paciosa()));
     let this = run(car());
-    println!("step cost: roadster {roadster:.1} µs, hatchback 4x4 {hatch:.1} µs, city car {city:.1} µs, cup hatchback {cup:.1} µs, saloon {saloon:.1} µs, bus {this:.1} µs; 1 kHz real time needs < 1000 µs");
+    println!("step cost: la Scheggia {scheggia:.1} µs, il Camoscio {camoscio:.1} µs, la Piera {piera:.1} µs, la Peperina {peperina:.1} µs, la Paciosa {paciosa:.1} µs, bus {this:.1} µs; 1 kHz real time needs < 1000 µs");
     assert!(std::env::var_os("M7_PERF_ASSERT").is_none() || this < 200.0);
 }
 

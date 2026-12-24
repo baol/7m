@@ -2847,7 +2847,7 @@ mod tests {
                 "{} step {s}",
                 t.name
             );
-            let d = (t.get)(&CarParams::roadster());
+            let d = (t.get)(&CarParams::scheggia());
             assert!(nudge(span(t), d, true) > d || d >= t.max, "{}", t.name);
             assert!(nudge(span(t), d, false) < d || d <= t.min, "{}", t.name);
         }
@@ -3042,7 +3042,7 @@ mod tests {
     fn an_outside_change_flashes_only_the_driven_cars_rows() {
         let pressure = |i: usize| tuning::is_pressure(&tuning::all()[i]);
         // On the cup hatchback: its own front pressure, never the city car's of that name.
-        let kind = CarKind::CupHatchback;
+        let kind = CarKind::Peperina;
         let flashed = flashed_after(kind, ("tyre.front.pressure", 1.2));
         let p = kind.params();
         let own: Vec<usize> = tuning::for_car(kind, &p).map(|(i, _)| i).collect();
@@ -3068,7 +3068,7 @@ mod tests {
         );
         // On the roadster (no pressures of its own): a radial rate flashes no pressure row.
         let flashed = flashed_after(
-            CarKind::Roadster,
+            CarKind::Scheggia,
             ("tyre.front.radial_stiffness", 150_000.0),
         );
         assert!(
@@ -3094,13 +3094,13 @@ mod tests {
         m.update(&mut sim, 0.0, false);
         let (gen, (p, _)) = (sim.cars[0].car_gen, sim.layout.spawn);
         sim.teleport(0, [p[0] + 30.0, p[1]], 0.0);
-        m.choose_car(&mut sim, CarKind::Roadster, false, 1.0);
+        m.choose_car(&mut sim, CarKind::Scheggia, false, 1.0);
         assert_eq!(sim.cars[0].car_gen, gen, "the same car is left alone");
         assert!(sim.cars[0].car.chassis_pose().translation.x - p[0] > 20.0);
-        m.choose_car(&mut sim, CarKind::CityCar, false, 2.0);
+        m.choose_car(&mut sim, CarKind::Piera, false, 2.0);
         assert_eq!(
             (sim.cars[0].kind, m.kind),
-            (CarKind::CityCar, CarKind::CityCar)
+            (CarKind::Piera, CarKind::Piera)
         );
         assert_eq!(m.car_gen, sim.cars[0].car_gen);
         assert!((sim.cars[0].car.chassis_pose().translation.x - (p[0] + 30.0)).abs() < 1e-6);

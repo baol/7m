@@ -11,7 +11,7 @@ fn f(o: &Out) -> String {
 }
 
 fn main() {
-    let base = common::knobs::apply(&CarParams::roadster(), &std::env::var("BASE").unwrap_or_default());
+    let base = common::knobs::apply(&CarParams::scheggia(), &std::env::var("BASE").unwrap_or_default());
     let mut specs: Vec<String> = std::env::args().skip(1).collect();
     if specs.is_empty() {
         specs.push(String::new());

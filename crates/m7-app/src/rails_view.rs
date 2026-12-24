@@ -661,7 +661,7 @@ pub(crate) mod tests {
         ] {
             // (the hatchback 4x4 at 130 km/h and 20 degrees, from z < 0 towards +z)
             let mut sim =
-                crate::rail_tests::flat_sim(CarKind::Hatchback4x4, 130.0, 20.0, 0.0, turned);
+                crate::rail_tests::flat_sim(CarKind::Camoscio, 130.0, 20.0, 0.0, turned);
             drive(&mut sim, 3.0);
             let deepest = crate::contact::max_rail_deflection(&sim.changes);
             let bends = (&sim.changes, At::Now);

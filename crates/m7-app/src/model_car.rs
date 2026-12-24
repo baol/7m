@@ -1,6 +1,6 @@
 //! A driven car drawn from its GLB file (`models` reads it, `car_view` asks for it when the
 //! car is spawned): the file's nodes as the entities that `car_view::spawn_prop_car` and
-//! `spawn_roadster` build in code, with the same marker components, so the systems that move
+//! `spawn_scheggia` build in code, with the same marker components, so the systems that move
 //! them know no difference.
 //!
 //! From the file: every mesh, its colours and roughness, and where the moving parts pivot.
@@ -30,17 +30,17 @@ use m7_physics::nalgebra::Point3;
 /// Printed when a driven car comes from a file.
 pub const STAYS_CODE: &str = "driven cars from files: still built in code are the suspension \
     links, the rods tied to a rigid axle, the strain-coloured frame, the contact shadow and the \
-    city car's cloth roof";
+    la Piera's cloth roof";
 
 // ---- What the parts do -----------------------------------------------------------------------
 
 /// A needle's law.
 #[derive(Clone, Copy)]
 enum Needle {
-    /// The city car's speedometer (`city_cabin::speedo_angle`).
-    City,
-    /// The cup hatchback's rev counter (`cup_cabin::rev_angle`), to the car's full scale.
-    Cup,
+    /// The city car's speedometer (`piera_cabin::speedo_angle`).
+    Piera,
+    /// The cup hatchback's rev counter (`peperina_cabin::rev_angle`), to the car's full scale.
+    Peperina,
     /// `car_view::dial_angle`, to the car's full scale.
     Dial,
 }
@@ -70,29 +70,29 @@ fn works(kind: CarKind) -> Works {
         triangles: 0,
     };
     match kind {
-        CarKind::Roadster => Works {
+        CarKind::Scheggia => Works {
             triangles: 2116,
             ..plain
         },
-        CarKind::Hatchback4x4 => Works {
+        CarKind::Camoscio => Works {
             triangles: 2134,
             ..plain
         },
-        CarKind::CityCar => Works {
-            speed: Needle::City,
-            gate: Some(crate::city_cabin::lever_lean),
+        CarKind::Piera => Works {
+            speed: Needle::Piera,
+            gate: Some(crate::piera_cabin::lever_lean),
             triangles: 8341,
             ..plain
         },
-        CarKind::CupHatchback => Works {
-            revs: Needle::Cup,
-            gate: Some(crate::cup_cabin::lever_lean),
+        CarKind::Peperina => Works {
+            revs: Needle::Peperina,
+            gate: Some(crate::peperina_cabin::lever_lean),
             triangles: 2566,
-            lamp_rpm: crate::cup_cabin::shift_lamp_rpm,
+            lamp_rpm: crate::peperina_cabin::shift_lamp_rpm,
             ..plain
         },
-        CarKind::Saloon => Works {
-            gate: Some(crate::cars::saloon::cabin::lever_lean),
+        CarKind::Paciosa => Works {
+            gate: Some(crate::cars::paciosa::cabin::lever_lean),
             triangles: 4492,
             ..plain
         },
@@ -289,7 +289,7 @@ fn rest(kind: CarKind) -> Rest {
 
 /// Where the frame of the model built in code lies in the chassis' frame, from the physics'
 /// wheel centres there: as `car_view::spawn_prop_car` has it. None: the roadster, whose
-/// model is in the chassis' frame itself (`roadster_frame`).
+/// model is in the chassis' frame itself (`scheggia_frame`).
 fn frame(kind: CarKind, wheels: [Vec3; 4]) -> Option<Vec3> {
     let Body::Vehicle(vehicle, _) = kind.def().body else {
         return None;
@@ -304,10 +304,10 @@ fn frame(kind: CarKind, wheels: [Vec3; 4]) -> Option<Vec3> {
 
 /// The frame of the roadster's file, as `model_export` writes it: the chassis' own along the
 /// car, with the lowest point of its tyres at y = 0.
-fn roadster_frame(wheels: &[Transform; 4]) -> Vec3 {
+fn scheggia_frame(wheels: &[Transform; 4]) -> Vec3 {
     let mut low = f32::INFINITY;
     for (i, at) in wheels.iter().enumerate() {
-        let mesh = car_view::wheel_mesh(car_view::ROADSTER_WHEELS[i / 2]);
+        let mesh = car_view::wheel_mesh(car_view::SCHEGGIA_WHEELS[i / 2]);
         let corners = mesh.attribute(Mesh::ATTRIBUTE_POSITION);
         for p in corners.and_then(|a| a.as_float3()).unwrap_or_default() {
             low = low.min(at.transform_point(Vec3::from(*p)).y);
@@ -320,7 +320,7 @@ fn roadster_frame(wheels: &[Transform; 4]) -> Vec3 {
 /// chassis'.
 fn places(kind: CarKind, rest: &Rest) -> ([Vec3; 4], Vec3) {
     let centres = rest.wheels.map(|w| w.translation);
-    let offset = frame(kind, centres).unwrap_or_else(|| roadster_frame(&rest.wheels));
+    let offset = frame(kind, centres).unwrap_or_else(|| scheggia_frame(&rest.wheels));
     (centres.map(|c| c - offset), offset)
 }
 
@@ -672,11 +672,11 @@ fn extras_said(f: &ModelFile, offset: Vec3) -> Vec<String> {
 
 // ---- Drawing it ------------------------------------------------------------------------------
 
-/// The daylight of the open roof on a part of its cabin (`city_cabin::sky_lit`). A face
+/// The daylight of the open roof on a part of its cabin (`piera_cabin::sky_lit`). A face
 /// whose corners differ in colour keeps them: it has its light in it already.
 fn with_daylight(b: &mut MeshBuilder) {
     let plain = b.col.clone();
-    crate::city_cabin::sky_lit(b);
+    crate::piera_cabin::sky_lit(b);
     for (c, p) in b.col.chunks_mut(3).zip(plain.chunks(3)) {
         if p[0] != p[1] || p[0] != p[2] {
             c.copy_from_slice(p);
@@ -686,7 +686,7 @@ fn with_daylight(b: &mut MeshBuilder) {
 
 impl DrivenCar {
     /// Spawn the car on `root` with this look, as `car_view::spawn_prop_car` and
-    /// `spawn_roadster` do.
+    /// `spawn_scheggia` do.
     pub fn spawn(
         &self,
         commands: &mut Commands,
@@ -708,7 +708,7 @@ impl DrivenCar {
 
         // What the code's own model says besides its meshes: the glass' tint, the rods to the
         // axle, the links it has no rods for, and the city car's cloth. (Building it also
-        // tells a cabin where its frame is, `saloon::cabin::set_model_offset`.)
+        // tells a cabin where its frame is, `paciosa::cabin::set_model_offset`.)
         let (own, own_cabin) = match &kind.def().body {
             Body::Own(_) => (None, false),
             Body::Vehicle(vehicle, cabin) => (
@@ -722,7 +722,7 @@ impl DrivenCar {
         };
         let glass_tint = match &own {
             Some((vm, _)) => vm.tint,
-            None => car_view::ROADSTER_GLASS,
+            None => car_view::SCHEGGIA_GLASS,
         };
         let build = |p: &Part| {
             let mut b = MeshBuilder::new();
@@ -850,8 +850,8 @@ impl DrivenCar {
                         DialSource::Revs => (works.revs, dials.tacho_max),
                     };
                     match law {
-                        Needle::City => e.insert(SpeedoNeedle { centre, axis, base }),
-                        Needle::Cup => e.insert(RevNeedle {
+                        Needle::Piera => e.insert(SpeedoNeedle { centre, axis, base }),
+                        Needle::Peperina => e.insert(RevNeedle {
                             centre,
                             axis,
                             base,
@@ -901,8 +901,8 @@ impl DrivenCar {
                 _ => 0.0,
             };
             let closed = meshes.add(extra.flatten().unwrap_or_default().build());
-            let moving = meshes.add(crate::vehicles::city_fabric(1.0).build());
-            let lining = meshes.add(crate::city_cabin::fabric_lining(0.5).build());
+            let moving = meshes.add(crate::vehicles::piera_fabric(1.0).build());
+            let lining = meshes.add(crate::piera_cabin::fabric_lining(0.5).build());
             let cloth = if open > 0.0 { &moving } else { &closed }.clone();
             let shown = |part: RoofPart| (part, part.visibility(open), Transform::IDENTITY);
             let glossy = other_mats.first().map_or(&body_mat, |(_, _, h)| h).clone();
@@ -998,7 +998,7 @@ impl DrivenCar {
         let cabin_mats = other_mats.into_iter().map(|(_, _, h)| h).collect();
         match vm {
             None => {
-                car_view::spawn_roadster_links(
+                car_view::spawn_scheggia_links(
                     commands, root, sim_car, meshes, materials, body_mat, glass_mat, cabin_mats,
                 );
             }
@@ -1375,7 +1375,7 @@ mod tests {
     #[test]
     fn wheels_are_drawn_at_the_tyres_size() {
         let _lock = lock();
-        let kind = CarKind::CupHatchback;
+        let kind = CarKind::Peperina;
         let mut file = from_file(kind, &driven_scene(kind), None);
         let mut code = windowless_as(kind, DrawnAs::default());
         let size = |app: &mut App| {
@@ -1417,7 +1417,7 @@ mod tests {
     #[test]
     fn edits_and_missing_extras() {
         let _lock = lock();
-        let kind = CarKind::Saloon;
+        let kind = CarKind::Paciosa;
         let steering = |app: &mut App| {
             let w = app.world_mut();
             let mut q = w.query::<&SteeringWheelVis>();
@@ -1492,7 +1492,7 @@ mod tests {
                 }],
             });
         };
-        for kind in [CarKind::Hatchback4x4, CarKind::Roadster] {
+        for kind in [CarKind::Camoscio, CarKind::Scheggia] {
             let mut s = driven_scene(kind);
             let has = |s: &glb::Scene, name: &str| s.nodes.iter().any(|n| n.name == name);
             let needles = ["needle_speed", "needle_revs"];
@@ -1630,7 +1630,7 @@ mod tests {
     #[test]
     fn a_files_gate_before_the_codes() {
         let _lock = lock();
-        let kind = CarKind::Saloon;
+        let kind = CarKind::Paciosa;
         let mut s = driven_scene(kind);
         let law = "the lever leans by the car's gate in code";
         assert!(made(kind, &s).unwrap().1.contains(law));
@@ -1720,7 +1720,7 @@ mod tests {
             let said = made(kind, &driven_scene(kind)).unwrap().1;
             assert!(!said.contains("closed panes"), "{said}");
         }
-        for kind in [CarKind::Saloon, CarKind::Roadster] {
+        for kind in [CarKind::Paciosa, CarKind::Scheggia] {
             // Panes in the file's axes (left, up, ahead), 6 mm thick; which side is out.
             let eye = axes::vector(kind.camera().eye);
             let (x, y, z) = (eye[0], eye[1], eye[2]);
@@ -1834,7 +1834,7 @@ mod tests {
             assert!(n.abs_diff(said) * 10 <= n, "{kind:?}: {n}, {said} said");
         }
         // Said of a file with many more, which is drawn all the same.
-        let kind = CarKind::Saloon;
+        let kind = CarKind::Paciosa;
         let mut s = driven_scene(kind);
         assert!(!made(kind, &s).unwrap().1.contains("WARNING"));
         let i = node(&mut s, "body").mesh.unwrap();
@@ -1923,9 +1923,9 @@ mod tests {
             }
         };
         for (kind, name, again) in [
-            (CarKind::Saloon, "body", true),
-            (CarKind::Hatchback4x4, "cabin", true),
-            (CarKind::Roadster, "wing_fl", false),
+            (CarKind::Paciosa, "body", true),
+            (CarKind::Camoscio, "cabin", true),
+            (CarKind::Scheggia, "wing_fl", false),
         ] {
             let mut s = driven_scene(kind);
             rough(&mut s, name, again);
@@ -1941,7 +1941,7 @@ mod tests {
             see_through(&mut app, BodyMode::Translucent);
             assert!(found(&mut app).contains("Blend"), "{name}");
         }
-        let kind = CarKind::Saloon;
+        let kind = CarKind::Paciosa;
         let mut s = driven_scene(kind);
         rough(&mut s, "glass", true);
         let said = made(kind, &s).err().expect("taken").to_string();
@@ -1954,7 +1954,7 @@ mod tests {
     #[test]
     fn opacity_is_the_games() {
         let _lock = lock();
-        for kind in [CarKind::Saloon, CarKind::Roadster] {
+        for kind in [CarKind::Paciosa, CarKind::Scheggia] {
             let mut s = driven_scene(kind);
             for m in s.materials.iter_mut().filter(|m| m.name == "glass") {
                 m.colour[3] = 0.9;
@@ -1962,7 +1962,7 @@ mod tests {
             let mut code = windowless_as(kind, DrawnAs::default());
             same_car(&mut code, &mut from_file(kind, &s, None), true, "glass");
         }
-        let kind = CarKind::Saloon;
+        let kind = CarKind::Paciosa;
         let mut s = driven_scene(kind);
         let i = node(&mut s, "body").mesh.unwrap();
         let m = s.meshes[i].primitives[0].material;
@@ -1977,15 +1977,15 @@ mod tests {
     #[test]
     fn changing_cars_between_code_and_file() {
         let _lock = lock();
-        let saloon = made(CarKind::Saloon, &driven_scene(CarKind::Saloon));
-        let files = Registry::of(saloon.unwrap_or_else(|e| panic!("{e}")).0);
+        let paciosa = made(CarKind::Paciosa, &driven_scene(CarKind::Paciosa));
+        let files = Registry::of(paciosa.unwrap_or_else(|e| panic!("{e}")).0);
         let files = Some(&*Box::leak(Box::new(files)));
-        let start = CarKind::CityCar;
+        let start = CarKind::Piera;
         let mut code = windowless_as(start, DrawnAs::default());
         let mut file = windowless_as(start, DrawnAs { files, paint: None });
         let count = |app: &mut App| drawn(app, false).values().map(Vec::len).sum::<usize>();
         let first = count(&mut file);
-        for kind in [CarKind::Saloon, CarKind::Roadster, CarKind::Saloon, start] {
+        for kind in [CarKind::Paciosa, CarKind::Scheggia, CarKind::Paciosa, start] {
             for app in [&mut code, &mut file] {
                 let sim = &mut app.world_mut().resource_mut::<SimRes>().0;
                 sim.change_car_in_place(0, kind);
@@ -2004,7 +2004,7 @@ mod tests {
     #[test]
     fn refused_with_a_reason() {
         let _lock = lock();
-        let kind = CarKind::Saloon;
+        let kind = CarKind::Paciosa;
         let refused = |edit: &dyn Fn(&mut glb::Scene)| {
             let mut s = driven_scene(kind);
             edit(&mut s);
@@ -2074,7 +2074,7 @@ mod tests {
     #[test]
     fn extras_that_disagree_are_said() {
         let _lock = lock();
-        let kind = CarKind::CityCar;
+        let kind = CarKind::Piera;
         let mut s = driven_scene(kind);
         let said = made(kind, &s).unwrap().1;
         println!("{said}");

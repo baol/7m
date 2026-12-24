@@ -118,7 +118,7 @@ fn main() {
 
     println!("\n== Handling (closed-loop human-like driver, tests/common/handling.rs) ==");
     let t = Instant::now();
-    common::handling::print_metrics(&common::handling::metrics(&CarParams::roadster()));
+    common::handling::print_metrics(&common::handling::metrics(&CarParams::scheggia()));
     println!("({:.1} s)", t.elapsed().as_secs_f64());
 }
 
@@ -176,5 +176,5 @@ fn kerb_strike() {
 }
 
 fn car_clone() -> Car {
-    Car::new(CarParams::roadster())
+    Car::new(CarParams::scheggia())
 }

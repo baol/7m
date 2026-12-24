@@ -135,7 +135,8 @@ pub fn parked(kind: VehicleKind) -> Contract {
 /// A car's full file given for a parked kind, whose nodes are `names`: the parts of the car
 /// the kind is tied to (`VehicleKind::car`), or of any car for a kind without one, of which
 /// it needs only the parked ones. None: a parked vehicle's own file. A full one has a part
-/// that only a driven car has, or the car's name on its root.
+/// that only a driven car has, or the car's name on its root where that is not the kind's
+/// own word (the bus, whose parked kind is la Berta).
 pub fn full(kind: VehicleKind, names: &[String]) -> Option<Contract> {
     let own = parked(kind);
     let cars: Vec<CarKind> = match kind.car() {
@@ -169,9 +170,9 @@ pub fn full(kind: VehicleKind, names: &[String]) -> Option<Contract> {
 pub fn driven(kind: CarKind) -> Contract {
     let mut parts = parked_parts();
     parts.extend(match kind {
-        CarKind::Roadster => &["wing_fl", "wing_fr"][..],
-        CarKind::Hatchback4x4 => &["steering_wheel", "axle_rear"],
-        CarKind::CityCar => &[
+        CarKind::Scheggia => &["wing_fl", "wing_fr"][..],
+        CarKind::Camoscio => &["steering_wheel", "axle_rear"],
+        CarKind::Piera => &[
             "steering_wheel",
             "needle_speed",
             "gear_lever",
@@ -180,7 +181,7 @@ pub fn driven(kind: CarKind) -> Contract {
             "cabin_closed",
             "cabin_open",
         ],
-        CarKind::CupHatchback => &[
+        CarKind::Peperina => &[
             "steering_wheel",
             "needle_revs",
             "gear_lever",
@@ -190,7 +191,7 @@ pub fn driven(kind: CarKind) -> Contract {
             "shift_lamp_4",
             "shift_lamp_5",
         ],
-        CarKind::Saloon => &[
+        CarKind::Paciosa => &[
             "steering_wheel",
             "needle_speed",
             "needle_revs",
@@ -212,7 +213,7 @@ pub fn driven(kind: CarKind) -> Contract {
         "camera_forward",
         "camera_back",
     ];
-    if kind == CarKind::CityCar {
+    if kind == CarKind::Piera {
         may.extend(["cabin_closed_trim", "cabin_open_trim"]);
     }
     let all = parts.iter().chain(&may).copied();
@@ -411,9 +412,9 @@ mod tests {
 
     #[test]
     fn node_names() {
-        let saloon = driven(CarKind::Saloon);
+        let paciosa = driven(CarKind::Paciosa);
         for name in ["body", "cabin_trim_2", "camera_back", "needle_revs"] {
-            assert!(saloon.knows(name), "{name}");
+            assert!(paciosa.knows(name), "{name}");
         }
         for name in [
             "wheel_fl_2",
@@ -424,9 +425,9 @@ mod tests {
             "part_1",
             "cabin_1",
         ] {
-            assert!(!saloon.knows(name), "{name}");
+            assert!(!paciosa.knows(name), "{name}");
         }
-        let parked = parked(VehicleKind::Saloon);
+        let parked = parked(VehicleKind::Paciosa);
         assert!(parked.knows("wheel_rr") && !parked.knows("body_2") && !parked.knows("cabin"));
         // What stands on the body: on every model, needed on none.
         for name in [
@@ -445,7 +446,7 @@ mod tests {
         ] {
             assert!(attachment(name), "{name}");
             assert_eq!(trim(name), name.starts_with("trim_"), "{name}");
-            assert!(saloon.knows(name) && parked.knows(name), "{name}");
+            assert!(paciosa.knows(name) && parked.knows(name), "{name}");
         }
         for name in [
             "trim",
@@ -517,23 +518,23 @@ mod tests {
             names.extend(more.iter().map(|n| n.to_string()));
             full(kind, &names)
         };
-        let van = VehicleKind::Van;
-        assert!(of(van, &["van"]).is_none());
-        assert!(of(van, &["van", "Cube.001"]).is_none(), "read as before");
-        assert_eq!(of(van, &["bus"]).unwrap().root, "bus");
-        assert_eq!(of(van, &["van", "cabin_2"]).unwrap().root, "van");
+        let berta = VehicleKind::Berta;
+        assert!(of(berta, &["berta"]).is_none());
+        assert!(of(berta, &["berta", "Cube.001"]).is_none(), "read as before");
+        assert_eq!(of(berta, &["bus"]).unwrap().root, "bus");
+        assert_eq!(of(berta, &["berta", "cabin_2"]).unwrap().root, "berta");
         assert!(
-            of(van, &["van", "body_2"]).is_none(),
+            of(berta, &["berta", "body_2"]).is_none(),
             "nothing of a driven car's"
         );
-        assert!(of(van, &["van", "mirror_l"]).is_none(), "on any model");
-        let city = of(VehicleKind::CityCar, &["city_car", "roof_fabric"]);
-        assert!(city.unwrap().knows("roof_fabric"), "a driven car's part");
-        let c = of(van, &["bus", "cabin"]).unwrap();
+        assert!(of(berta, &["berta", "mirror_l"]).is_none(), "on any model");
+        let piera = of(VehicleKind::Piera, &["piera", "roof_fabric"]);
+        assert!(piera.unwrap().knows("roof_fabric"), "a driven car's part");
+        let c = of(berta, &["bus", "cabin"]).unwrap();
         assert!(c.knows("camera_back") && c.knows("gear_lever") && !c.knows("wing_fl"));
         assert_eq!(c.parts, parked_parts());
         // (A kind without a car: what any car has.)
-        let c = of(VehicleKind::Hatchback, &["hatchback", "needle_speed"]).unwrap();
-        assert!(c.root == "hatchback" && c.knows("needle_revs") && !c.knows("Cube"));
+        let c = of(VehicleKind::Codamozza, &["codamozza", "needle_speed"]).unwrap();
+        assert!(c.root == "codamozza" && c.knows("needle_revs") && !c.knows("Cube"));
     }
 }

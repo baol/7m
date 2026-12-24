@@ -147,7 +147,7 @@ fn check(name: &str, r: &Run) {
 /// A sim on flat ground at y = 0 with these obstacles; the car in neutral.
 fn flat_sim(obstacles: Vec<Obstacle>) -> Sim {
     let mut sim = Sim::new();
-    let mut p = CarParams::roadster();
+    let mut p = CarParams::scheggia();
     p.start_gear = 0;
     sim.cars[0].car = Car::new(p);
     sim.layout = Layout {
@@ -280,7 +280,7 @@ fn owner_sim(kmh: f64) -> Option<Sim> {
         eprintln!("tusa-cefalu not baked: skipped ({e})");
         return None;
     }
-    let mut p = CarParams::roadster();
+    let mut p = CarParams::scheggia();
     p.start_gear = 4;
     sim.cars[0].car = Car::new(p);
     sim.cars[0].car.set_terrain(sim.terrain.clone());
@@ -842,16 +842,16 @@ fn impact_tumble_into_walls_tusa_cefalu() {
 /// they are on the leaf's line over the seats (with the bump rubbers alone moved, the axle
 /// still reached the limit in droop at 18.1 s, a wheel pulled out by 53 kN).
 #[test]
-fn impact_busa_cliff_hatchback_4x4() {
+fn impact_busa_cliff_camoscio() {
     let mut sim = Sim::new();
-    sim.set_car(0, crate::cars::CarKind::Hatchback4x4);
+    sim.set_car(0, crate::cars::CarKind::Camoscio);
     if let Err(e) = sim.set_scene(SceneId::Busa) {
         eprintln!("busa not baked: skipped ({e})");
         return;
     }
     sim.place(0, "96747.09,-8430.16,-0.42,free").unwrap();
     let r = tumble_run(&mut sim, 25.0, RawInput::default());
-    let name = "busa cliff, hatchback 4x4";
+    let name = "busa cliff, il Camoscio";
     eprintln!(
         "{name}: faults {} | travel max {:.3} m | past stop {:.3} m | frame twist {:.1} deg",
         r.faults, r.travel, r.past_stop, r.twist

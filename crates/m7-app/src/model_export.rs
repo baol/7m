@@ -488,16 +488,16 @@ fn attachments(vehicle: Option<VehicleKind>, driven: bool) -> Vec<Cut> {
     const WIPERS: [&str; 2] = ["wiper_l", "wiper_r"];
     match vehicle {
         None => one("hoop", [-1.18, 0.59, -0.50], [-0.73, 1.10, 0.50]),
-        Some(VehicleKind::CityCar) => {
+        Some(VehicleKind::Piera) => {
             one("mirror_l", [0.54, 0.90, -0.63], [0.58, 0.97, -0.55]);
             pair(&mut one, WIPERS, [0.65, 0.92, 0.07], [0.745, 1.03, 0.31]);
         }
-        Some(VehicleKind::Van) if driven => {
+        Some(VehicleKind::Berta) if driven => {
             pair(&mut one, MIRRORS, [1.82, 1.20, 0.82], [1.91, 1.45, 1.06]);
             pair(&mut one, WIPERS, [1.99, 1.25, 0.09], [2.02, 1.27, 0.55]);
             one("tailpipe", [-2.15, 0.27, 0.33], [-1.98, 0.34, 0.43]);
         }
-        Some(VehicleKind::Saloon) => {
+        Some(VehicleKind::Paciosa) => {
             pair(&mut one, MIRRORS, [0.65, 0.88, 0.68], [0.75, 0.96, 0.78]);
             if driven {
                 one("wiper_l", [0.74, 0.88, -0.59], [0.81, 0.98, -0.09]);
@@ -505,19 +505,19 @@ fn attachments(vehicle: Option<VehicleKind>, driven: bool) -> Vec<Cut> {
                 one("tailpipe", [-2.11, 0.21, -0.42], [-2.02, 0.29, -0.34]);
             }
         }
-        Some(VehicleKind::Hatchback) => {
+        Some(VehicleKind::Codamozza) => {
             pair(&mut one, MIRRORS, [0.715, 0.92, 0.55], [0.805, 1.02, 0.63]);
             pair(&mut one, WIPERS, [0.76, 0.90, 0.05], [0.82, 0.965, 0.63]);
             one("wiper_rear", [-1.70, 0.98, -0.35], [-1.67, 1.24, 0.065]);
             one("tailpipe", [-1.705, 0.185, 0.385], [-1.565, 0.255, 0.455]);
         }
-        Some(VehicleKind::Hatchback4x4) => {
+        Some(VehicleKind::Camoscio) => {
             pair(&mut one, MIRRORS, [0.54, 0.94, 0.615], [0.62, 1.05, 0.815]);
             pair(&mut one, WIPERS, [0.66, 0.965, 0.04], [0.71, 1.02, 0.57]);
             one("wiper_rear", [-1.62, 1.07, 0.005], [-1.435, 1.255, 0.315]);
             one("tailpipe", [-1.69, 0.315, 0.39], [-1.30, 0.395, 0.49]);
         }
-        Some(VehicleKind::CupHatchback) => {
+        Some(VehicleKind::Peperina) => {
             pair(
                 &mut one,
                 MIRRORS,
@@ -532,7 +532,7 @@ fn attachments(vehicle: Option<VehicleKind>, driven: bool) -> Vec<Cut> {
             );
             one("tailpipe", [-1.935, 0.24, -0.395], [-1.815, 0.31, -0.325]);
         }
-        Some(VehicleKind::Van | VehicleKind::SportSaloon) => {}
+        Some(VehicleKind::Berta | VehicleKind::Lepre) => {}
     }
     out
 }
@@ -709,10 +709,10 @@ fn number_repeats(parts: &mut [Part]) {
 }
 
 /// The city car's cabin under the open roof without the daylight it is drawn with
-/// (`city_cabin::sky_lit`, which `model_car` puts on again): each face in the one colour it
+/// (`piera_cabin::sky_lit`, which `model_car` puts on again): each face in the one colour it
 /// has, which a paint can be put on. `soup`: as drawn, for the paint `paint`.
 fn without_daylight(soup: &mut Soup, paint: [f32; 4]) -> Result<(), String> {
-    use crate::city_cabin::{cabin_open, roof_frame, split_trim};
+    use crate::piera_cabin::{cabin_open, roof_frame, split_trim};
     let (painted, trim) = split_trim(cabin_open(paint));
     let plain = [painted, trim, roof_frame(paint)]
         .into_iter()
@@ -1375,7 +1375,7 @@ mod tests {
             }
         }
         // (The city car's variants meet in these two paints only.)
-        assert_eq!(alone, ["city_car mustard", "city_car dark_green"]);
+        assert_eq!(alone, ["piera mustard", "piera dark_green"]);
     }
 
     /// What each model has on its body, in triangles, in every colour: a builder that moves a
@@ -1409,20 +1409,20 @@ mod tests {
             assert!(all(split) == all(before), "{n}: lost in the split");
         };
         for (kind, want) in [
-            (VehicleKind::CityCar, "mirror_l 12, wiper_l 2, wiper_r 2"),
-            (VehicleKind::Van, ""),
-            (VehicleKind::Saloon, "mirror_l 12, mirror_r 12"),
+            (VehicleKind::Piera, "mirror_l 12, wiper_l 2, wiper_r 2"),
+            (VehicleKind::Berta, ""),
+            (VehicleKind::Paciosa, "mirror_l 12, mirror_r 12"),
             (
-                VehicleKind::Hatchback,
+                VehicleKind::Codamozza,
                 "mirror_l 12, mirror_r 12, wiper_l 2, wiper_r 2, wiper_rear 2, tailpipe 12",
             ),
-            (VehicleKind::SportSaloon, ""),
+            (VehicleKind::Lepre, ""),
             (
-                VehicleKind::Hatchback4x4,
+                VehicleKind::Camoscio,
                 "mirror_l 14, mirror_r 14, wiper_l 2, wiper_r 2, wiper_rear 2, tailpipe 8",
             ),
             (
-                VehicleKind::CupHatchback,
+                VehicleKind::Peperina,
                 "mirror_l 14, mirror_r 14, wiper_front 2, wiper_rear 2, tailpipe 12",
             ),
         ] {
@@ -1433,18 +1433,18 @@ mod tests {
             whole(&parked(kind, 0), &parked_whole(kind, 0), kind.name());
         }
         for (kind, want) in [
-            (CarKind::Roadster, "hoop 40"),
+            (CarKind::Scheggia, "hoop 40"),
             (
-                CarKind::Hatchback4x4,
+                CarKind::Camoscio,
                 "mirror_l 14, mirror_r 14, wiper_l 2, wiper_r 2, wiper_rear 2, tailpipe 8",
             ),
-            (CarKind::CityCar, "mirror_l 12, wiper_l 2, wiper_r 2"),
+            (CarKind::Piera, "mirror_l 12, wiper_l 2, wiper_r 2"),
             (
-                CarKind::CupHatchback,
+                CarKind::Peperina,
                 "mirror_l 14, mirror_r 14, wiper_front 2, wiper_rear 2, tailpipe 12",
             ),
             (
-                CarKind::Saloon,
+                CarKind::Paciosa,
                 "mirror_l 12, mirror_r 12, wiper_l 8, wiper_r 8, tailpipe 8",
             ),
             (
@@ -1602,11 +1602,11 @@ mod tests {
             .lock()
             .unwrap_or_else(|e| e.into_inner());
         for (kind, paint, engine, tyres) in [
-            (CarKind::Roadster, None, "", None),
-            (CarKind::Hatchback4x4, None, "", None),
-            (CarKind::CityCar, Some("red"), "", None),
-            (CarKind::CupHatchback, Some("red"), "1.6c", Some("slick")),
-            (CarKind::Saloon, Some("mustard"), "", None),
+            (CarKind::Scheggia, None, "", None),
+            (CarKind::Camoscio, None, "", None),
+            (CarKind::Piera, Some("red"), "", None),
+            (CarKind::Peperina, Some("red"), "1.6c", Some("slick")),
+            (CarKind::Paciosa, Some("mustard"), "", None),
             (CarKind::Bus, Some("sea_blue"), "", None),
         ] {
             let n = kind.key();
@@ -1662,7 +1662,7 @@ mod tests {
         let _lock = crate::cars::SUNROOF_TEST_LOCK
             .lock()
             .unwrap_or_else(|e| e.into_inner());
-        crate::cars::set_city_sunroof(false);
+        crate::cars::set_piera_sunroof(false);
         for kind in CarKind::ALL {
             let n = kind.key();
             let model = driven(kind, None).unwrap();

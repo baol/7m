@@ -2650,9 +2650,9 @@ mod tests {
             name: None,
             date: None,
         };
-        b.note_finish(Place::Circuit, "roadster", &f, d.run.furthest);
+        b.note_finish(Place::Circuit, "scheggia", &f, d.run.furthest);
         assert_eq!(
-            b.get(Place::Circuit, "roadster"),
+            b.get(Place::Circuit, "scheggia"),
             Best::default(),
             "never a best"
         );
@@ -2694,8 +2694,8 @@ mod tests {
             name: None,
             date: None,
         };
-        b.note_finish(Place::Yard, "roadster", &run, 0);
-        assert_eq!(b.get(Place::Yard, "roadster").total, None);
+        b.note_finish(Place::Yard, "scheggia", &run, 0);
+        assert_eq!(b.get(Place::Yard, "scheggia").total, None);
     }
 
     #[test]
@@ -2714,12 +2714,12 @@ mod tests {
         assert!(d.finished().is_empty());
         // Kept in the bests, with no time.
         let mut b = Bests::default();
-        assert!(b.note_reached(Place::Circuit, "city-car", d.run.furthest));
+        assert!(b.note_reached(Place::Circuit, "piera", d.run.furthest));
         assert!(
-            !b.note_reached(Place::Circuit, "city-car", 1),
+            !b.note_reached(Place::Circuit, "piera", 1),
             "not further"
         );
-        let row = b.get(Place::Circuit, "city-car");
+        let row = b.get(Place::Circuit, "piera");
         assert_eq!((row.total, row.furthest), (None, d.run.furthest));
     }
 
@@ -2789,14 +2789,14 @@ mod tests {
         let mut b = Bests::default();
         assert!(b.note_finish(
             Place::Yard,
-            "city-car",
+            "piera",
             &fin(107.3, "Anna", "2026-12-17"),
             9
         ));
-        assert!(!b.note_finish(Place::Yard, "city-car", &fin(110.0, "Ben", "2026-12-18"), 9));
+        assert!(!b.note_finish(Place::Yard, "piera", &fin(110.0, "Ben", "2026-12-18"), 9));
         let r = Bests::from_json(&b.to_json());
         assert_eq!(r, b);
-        let row = r.get(Place::Yard, "city-car");
+        let row = r.get(Place::Yard, "piera");
         assert_eq!(row.total, Some(107.3));
         assert_eq!(row.driving, Some(104.3));
         assert_eq!(
@@ -2814,11 +2814,11 @@ mod tests {
         // A shortcut is no time.
         let mut s = fin(90.0, "Cy", "2026-12-18");
         s.skipped = 1;
-        assert!(!b.note_finish(Place::Yard, "city-car", &s, 9));
-        assert_eq!(b.get(Place::Yard, "city-car").total, Some(107.3));
+        assert!(!b.note_finish(Place::Yard, "piera", &s, 9));
+        assert_eq!(b.get(Place::Yard, "piera").total, Some(107.3));
         // Faster: the whole row is the new run's.
-        assert!(b.note_finish(Place::Yard, "city-car", &fin(100.0, "Ben", "2026-12-18"), 4));
-        let row = b.get(Place::Yard, "city-car");
+        assert!(b.note_finish(Place::Yard, "piera", &fin(100.0, "Ben", "2026-12-18"), 4));
+        let row = b.get(Place::Yard, "piera");
         assert_eq!(
             (
                 row.total,
@@ -2831,21 +2831,21 @@ mod tests {
         // A real file in a scratch folder.
         let dir = std::env::temp_dir().join(format!("m7-bests-{}", std::process::id()));
         let path = dir.join("best_times.json");
-        b.note_reached(Place::Circuit, "hatchback-4x4", 4);
+        b.note_reached(Place::Circuit, "camoscio", 4);
         b.save(&path).unwrap();
         let back = Bests::load(&path);
         assert_eq!(back, b);
-        assert_eq!(back.get(Place::Circuit, "hatchback-4x4").furthest, 4);
-        assert_eq!(back.get(Place::Circuit, "roadster"), Best::default());
+        assert_eq!(back.get(Place::Circuit, "camoscio").furthest, 4);
+        assert_eq!(back.get(Place::Circuit, "scheggia"), Best::default());
         // An old file on disk loads.
         std::fs::write(
             &path,
-            r#"{"yard": {"roadster": {"best_s": 90.5, "furthest": 9}}}"#,
+            r#"{"yard": {"scheggia": {"best_s": 90.5, "furthest": 9}}}"#,
         )
         .unwrap();
         let old = Bests::load(&path);
-        assert_eq!(old.get(Place::Yard, "roadster").total, Some(90.5));
-        assert_eq!(old.get(Place::Yard, "roadster").name, None);
+        assert_eq!(old.get(Place::Yard, "scheggia").total, Some(90.5));
+        assert_eq!(old.get(Place::Yard, "scheggia").name, None);
         // Unreadable or missing: empty, not an error.
         std::fs::write(&path, "{not json").unwrap();
         assert_eq!(Bests::load(&path), Bests::default());
@@ -2857,24 +2857,24 @@ mod tests {
     #[test]
     fn bests_load_an_old_file() {
         let b = Bests::from_json(
-            r#"{"yard": {"city-car": {"best_s": 107.3, "furthest": 9}}, "circuit": {"roadster": {"best_s": null, "furthest": 4}}}"#,
+            r#"{"yard": {"piera": {"best_s": 107.3, "furthest": 9}}, "circuit": {"scheggia": {"best_s": null, "furthest": 4}}}"#,
         );
-        let row = b.get(Place::Yard, "city-car");
+        let row = b.get(Place::Yard, "piera");
         assert_eq!((row.total, row.furthest), (Some(107.3), 9));
         assert_eq!(
             (row.name.clone(), row.date.clone(), row.driving, row.counts),
             (None, None, None, None)
         );
-        assert_eq!(b.get(Place::Circuit, "roadster").furthest, 4);
-        assert_eq!(b.get(Place::Circuit, "roadster").total, None);
+        assert_eq!(b.get(Place::Circuit, "scheggia").furthest, 4);
+        assert_eq!(b.get(Place::Circuit, "scheggia").total, None);
     }
 
     #[test]
     fn bests_survive_wrong_types() {
         let b = Bests::from_json(
-            r#"{"yard": {"city-car": {"best_s": "fast", "name": 7, "date": [], "furthest": "x"}, "bus": {"best_s": 120.0}}, "version": 2}"#,
+            r#"{"yard": {"piera": {"best_s": "fast", "name": 7, "date": [], "furthest": "x"}, "bus": {"best_s": 120.0}}, "version": 2}"#,
         );
-        assert_eq!(b.get(Place::Yard, "city-car"), Best::default());
+        assert_eq!(b.get(Place::Yard, "piera"), Best::default());
         assert_eq!(b.get(Place::Yard, "bus").total, Some(120.0));
         // Counts with one field of the wrong type: no counts, the rest kept.
         let b = Bests::from_json(
@@ -2908,24 +2908,24 @@ mod tests {
         let mut b = Bests::default();
         b.note_finish(
             Place::Yard,
-            "city-car",
+            "piera",
             &fin(107.3, "Anna", "2026-12-17"),
             9,
         );
         b.note_finish(
             Place::Yard,
-            "hatchback-4x4",
+            "camoscio",
             &fin(99.0, "Anna", "2026-12-12"),
             9,
         );
         b.note_reached(Place::Yard, "bus", 3);
         let (car, row) = b.record(Place::Yard).unwrap();
-        assert_eq!((car.as_str(), row.total), ("hatchback-4x4", Some(99.0)));
+        assert_eq!((car.as_str(), row.total), ("camoscio", Some(99.0)));
         assert!(b.record(Place::Circuit).is_none());
         // Equal totals: the earlier date, then the car key.
         b.note_finish(Place::Yard, "bus", &fin(99.0, "Ben", "2026-12-10"), 9);
         assert_eq!(b.record(Place::Yard).unwrap().0, "bus");
-        b.note_finish(Place::Yard, "saloon", &fin(99.0, "Cy", "2026-12-10"), 9);
+        b.note_finish(Place::Yard, "paciosa", &fin(99.0, "Cy", "2026-12-10"), 9);
         assert_eq!(b.record(Place::Yard).unwrap().0, "bus");
     }
 
@@ -2933,7 +2933,7 @@ mod tests {
     fn names_from_a_hand_edited_file_are_cleaned() {
         // As the prompt cleans a typed name: one line, single spaces, `NAME_MAX` at most.
         let b = Bests::from_json(
-            r#"{"yard": {"bus": {"best_s": 120.0, "name": "  An\nna   Maria Theresa Walburga Amalia Christina "}, "saloon": {"best_s": 121.0, "name": " \t "}}}"#,
+            r#"{"yard": {"bus": {"best_s": 120.0, "name": "  An\nna   Maria Theresa Walburga Amalia Christina "}, "paciosa": {"best_s": 121.0, "name": " \t "}}}"#,
         );
         let name = b.get(Place::Yard, "bus").name.unwrap();
         assert_eq!(
@@ -2943,7 +2943,7 @@ mod tests {
         assert!(name.chars().count() <= crate::name_prompt::NAME_MAX);
         assert!(name.starts_with("Anna Maria"));
         // Nothing left: no name.
-        assert_eq!(b.get(Place::Yard, "saloon").name, None);
+        assert_eq!(b.get(Place::Yard, "paciosa").name, None);
     }
 
     #[test]
@@ -2953,17 +2953,17 @@ mod tests {
         let mut b = Bests::default();
         b.note_finish(
             Place::Yard,
-            "city-car",
+            "piera",
             &fin(107.34, "Anna", "2026-12-17"),
             9,
         );
         assert!(!b.note_finish(
             Place::Yard,
-            "city-car",
+            "piera",
             &fin(107.26, "Ben", "2026-12-18"),
             9
         ));
-        let row = b.get(Place::Yard, "city-car");
+        let row = b.get(Place::Yard, "piera");
         assert_eq!(
             (row.total, row.name.as_deref(), row.date.as_deref()),
             (Some(107.34), Some("Anna"), Some("2026-12-17"))
@@ -2973,11 +2973,11 @@ mod tests {
         let (car, rec) = b.record(Place::Yard).unwrap();
         assert_eq!(
             (car.as_str(), rec.name.as_deref()),
-            ("city-car", Some("Anna"))
+            ("piera", Some("Anna"))
         );
         // A full tenth faster replaces both.
-        assert!(b.note_finish(Place::Yard, "city-car", &fin(107.2, "Ben", "2026-12-18"), 9));
-        assert_eq!(b.get(Place::Yard, "city-car").name.as_deref(), Some("Ben"));
+        assert!(b.note_finish(Place::Yard, "piera", &fin(107.2, "Ben", "2026-12-18"), 9));
+        assert_eq!(b.get(Place::Yard, "piera").name.as_deref(), Some("Ben"));
         b.note_finish(Place::Yard, "bus", &fin(107.1, "Cy", "2026-12-18"), 9);
         assert_eq!(b.record(Place::Yard).unwrap().0, "bus");
     }

@@ -343,7 +343,7 @@ fn rail_owner_stretch_s21300_to_21960() {
             (130.0, 15.0),
             (130.0, 20.0),
         ] {
-            car_of(&mut sim, CarKind::CupHatchback);
+            car_of(&mut sim, CarKind::Peperina);
             let a = f64::to_radians(angle);
             let h = [
                 -u[0] * a.cos() - n[0] * a.sin(),
@@ -370,7 +370,7 @@ fn rail_owner_stretch_s21300_to_21960() {
                 |q| -((q[0] - p[0]) * n[0] + (q[1] - p[1]) * n[1]),
                 [-n[0], -n[1]],
             );
-            let name = format!("cup hatchback, s {s_hit} {kmh} km/h {angle} deg");
+            let name = format!("la Peperina, s {s_hit} {kmh} km/h {angle} deg");
             show(&name, &r);
             assert_eq!(r.faults, 0, "{name}: physics fault");
             assert!(r.floor_kn == 0.0, "{name}: the body rode on the beam");
@@ -543,12 +543,12 @@ fn reset_beside_a_bridge_deck_stays_on_the_ground() {
 /// `flat_sim` with a car more for each of `behind`, that many metres before the first on its
 /// line, at its speed.
 fn flat_cars(kmh: f64, angle: f64, behind: &[f64]) -> Sim {
-    let mut sim = flat_sim(CarKind::Hatchback4x4, kmh, angle, 0.0, |_| false);
+    let mut sim = flat_sim(CarKind::Camoscio, kmh, angle, 0.0, |_| false);
     let a = angle.to_radians();
     let p = sim.cars[0].car.chassis_pose().translation;
     for (i, d) in behind.iter().enumerate() {
         let car = crate::sim_car::SimCar::new(
-            CarKind::Hatchback4x4,
+            CarKind::Camoscio,
             sim.terrain.clone(),
             crate::controls::settings::Settings::fixture(),
         );

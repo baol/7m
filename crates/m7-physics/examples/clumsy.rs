@@ -9,7 +9,7 @@ use std::time::Instant;
 
 fn main() {
     let spec = std::env::args().nth(1).unwrap_or_default();
-    let p = common::knobs::apply(&CarParams::roadster(), &spec);
+    let p = common::knobs::apply(&CarParams::scheggia(), &spec);
     let t = Instant::now();
     let g = grid(&p);
     println!("== {spec} ==");
