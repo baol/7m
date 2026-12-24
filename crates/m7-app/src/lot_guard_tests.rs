@@ -314,7 +314,7 @@ pub(crate) fn ground(t: &LotTerrain) -> Hash {
 /// platform whose maths library they come from. Every part but `courses` is as it was on
 /// train 10 (6716a400); `courses` moved with train 6b (ec0cdf9a), whose courses keep R's
 /// ways as `Way` and dropped `hollow` (R's spots ask the ground by point).
-const GOLDEN: [(&str, u64); 9] = [
+pub(crate) const GOLDEN: [(&str, u64); 9] = [
     ("obstacles", 0xadb7953b568019a2),
     ("cones", 0x203d9383c88c865a),
     ("parked", 0x97a9798cbe5cf8ac),

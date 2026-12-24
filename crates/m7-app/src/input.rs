@@ -234,12 +234,24 @@ pub(crate) fn gather_input(
     ),
     // (Which way the wheel is turned for the prompt's picks: `wheel_picks`.)
     mut steer_held: Local<i8>,
+    // (The frames gathered so far, for `--keys`.)
+    mut frame_no: Local<u64>,
 ) {
     let asked = seat.begin_frame();
     // Flick steering switch (Controller tab, `controls.json`).
     asked.flick = wheel.settings.flick_steer;
     // Paused (replaying): `act` holds still what would move the live car.
     asked.live = !flags.paused;
+    // A tool run's presses (`--keys`), as if their keys were pressed in this frame (put
+    // with the keyboard's, below).
+    *frame_no += 1;
+    let mut scripted = crate::controls::function::FunctionSet::default();
+    for &(at, f) in SCRIPTED.get().map_or(&[][..], |v| &v[..]) {
+        if at == *frame_no {
+            scripted.insert(f);
+            info!("--keys: {} pressed at frame {at}", f.def().key);
+        }
+    }
     // Note mode: no driving, no shifts or resets queued, no toggles (the keys type the
     // notes); the wheel is still read so no button press is left over for afterwards.
     if flags.frozen {
@@ -303,7 +315,7 @@ pub(crate) fn gather_input(
     };
 
     asked.held = read.held;
-    asked.pressed = read.pressed;
+    asked.pressed = read.pressed.union(scripted);
     // (Fixed keys.)
     asked
         .pressed
@@ -778,6 +790,29 @@ fn autodrive_street(roads: &dyn Roads, p: [f64; 2], read: bool) -> Option<Stretc
     Some(o)
 }
 
+/// The presses of `--keys`: (frame, function), set once at the start.
+static SCRIPTED: std::sync::OnceLock<Vec<(u64, Function)>> = std::sync::OnceLock::new();
+
+/// `--keys FRAME:FUNCTION,...`: the functions (by their names in files, `next_scene`,
+/// `back_to_start`, ...) pressed in those frames of the run (counted from its first), as
+/// a key of theirs would press them.
+pub fn keys_of(spec: &str) -> Result<Vec<(u64, Function)>, String> {
+    spec.split(',')
+        .map(|one| {
+            let (at, name) = one.trim().split_once(':').ok_or(format!("{one}: not FRAME:FUNCTION"))?;
+            let at: u64 = at.trim().parse().map_err(|_| format!("{one}: {at} is not a frame number"))?;
+            let f = Function::from_key(name.trim()).ok_or(format!("{one}: no function {name}"))?;
+            Ok((at, f))
+        })
+        .collect()
+}
+
+/// Sets the presses of `--keys` (`keys_of`).
+pub fn set_keys(spec: &str) -> Result<(), String> {
+    let _ = SCRIPTED.set(keys_of(spec)?);
+    Ok(())
+}
+
 pub fn set_autodrive_kmh(kmh: f64) {
     AUTODRIVE_KMH.store(
         kmh.clamp(5.0, 250.0).to_bits(),
@@ -1090,6 +1125,19 @@ pub(crate) fn autodrive(sim: &mut crate::sim::Sim) -> RawInput {
 
 #[cfg(test)]
 mod tests {
+    /// `--keys`: frames and the functions' names in files; a wrong one is said.
+    #[test]
+    fn keys_are_frames_and_function_names() {
+        use crate::controls::Function;
+        assert_eq!(
+            super::keys_of("300:next_scene, 900:back_to_start").unwrap(),
+            vec![(300, Function::NextScene), (900, Function::BackToStart)]
+        );
+        for bad in ["300", "x:next_scene", "300:no_such", ""] {
+            assert!(super::keys_of(bad).is_err(), "{bad}");
+        }
+    }
+
     use crate::scene::SceneId;
 
     /// One frame's input: the devices read, then what was asked for done.

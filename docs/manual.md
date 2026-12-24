@@ -1213,10 +1213,12 @@ The parking lot, with the training area, the Scrub Loop and the Test Yard, also 
 the world scene, on a deck 90 m above the open sea of the northern Adriatic, when the
 bricks include it (`7m --bake-lot`, see [real-roads.md](real-roads.md#the-lot-at-sea)). G
 stops there as `lot`, and `--at` takes the lot's own start names (`gravel`, `circuit`,
-`yard-slalom`, ...). It drives, sounds and hits as the lot scene does; its timed runs, the
+`yard-slalom`, ...). Between the places the deck is bare concrete, with no grass or trees
+(nothing there was ever solid). It drives, sounds and hits as the lot scene does; its timed runs, the
 minimap and the ghost are not there yet. The deck has no rail at its edge: a car that
-leaves it falls to the seabed, and the restart key brings it back to its start, until
-there is water to land in.
+leaves it falls to the seabed, and the restart key (**Backspace**, "back to the start")
+brings it back to its start (the place G or `--at` brought it to), until there is water to
+land in.
 With `--at` the game
 waits for the ground there, then puts the car on the road at that place, or for `X,Z` on
 the nearest road within 1.5 km, as a jump from the globe does (`,free`: on the spot). If a brick in those 1.5 km cannot be had for 90 seconds, the car goes onto the

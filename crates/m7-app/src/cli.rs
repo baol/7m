@@ -142,6 +142,10 @@ fn not_negative(v: &str) -> Result<(), String> {
         _ => Err(format!("'{v}' is not a number of 0 or more")),
     }
 }
+/// `--keys`: frames and functions (`input::keys_of`).
+fn keys(v: &str) -> Result<(), String> {
+    crate::input::keys_of(v).map(|_| ())
+}
 fn whole(v: &str) -> Result<(), String> {
     v.parse::<u32>()
         .map(|_| ())
@@ -917,6 +921,20 @@ pub static OPTIONS: &[Opt] = &[
         needs: None,
         check: whole,
         example: "--screenshot out.png --frames 600",
+    },
+    Opt {
+        name: "--keys",
+        short: None,
+        takes: Takes::Value("FRAME:FUNCTION,..."),
+        group: Group::Shots,
+        about: "Press these functions in these frames of the run (counted from its first), as\n\
+                their keys would: the names of the keyboard file (next_scene, back_to_start,\n\
+                camera, ...). For picture runs that go somewhere first.",
+        values: none,
+        default: "",
+        needs: None,
+        check: keys,
+        example: "--keys 300:next_scene,900:next_scene --frames 1500",
     },
     Opt {
         name: "--autodrive",

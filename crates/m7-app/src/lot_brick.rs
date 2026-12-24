@@ -5,7 +5,9 @@
 //! Two sections any brick's object in the map's set may carry, each with its placement
 //! (an offset added to its own metres to give the frame's, a lift added to its heights):
 //! - `SHAP`, its exact pieces of ground: per piece its placement, its outline in its own
-//!   metres, the look of its ground between its shapes (`Between`), and its shapes: a
+//!   metres, the look of its ground between its shapes (`Between`), the name of what the
+//!   game puts on it besides its ground (a props list and a drawing: `LOT`, the lot's; empty
+//!   for none), and its shapes: a
 //!   ground of raised features (the physics' `Feature`s) over a flat base, and the places
 //!   (node lattices and height fields with their soils, `training::Area`), which answer
 //!   before the ground inside their bounds. The places and the ground of one outline are
@@ -16,7 +18,10 @@
 //!
 //! Cones are loose props, not the brick's: a challenge's come with its challenge, and the
 //! lot's own with the lot's props list (`props`), both from the lot's record in its own
-//! metres, placed on the brick's first exact piece by its placement (`world_store`).
+//! metres, placed by the placement of the piece named `LOT` (`world_store`), the piece the
+//! lot is drawn on (`world::sync_lot_on_bricks`) and whose ground feels and sounds as the
+//! lot's (`Sim::lot_here`). Stage 4a has one platform, so one piece of that name; a second
+//! would get its own props and drawing only once the names say which.
 //!
 //! Numbers are written as in the lot's record (`lot_record`, whose parts' writers these
 //! use): an f64 as its bits, so every figure reads back to the same bits. The game reads
@@ -36,8 +41,10 @@
 //! box's turn would be taken from the yaw where the lot's box ignores it; they would come
 //! with the tiles' obstacles, ahead of the lot's block, so every index after them would
 //! move; and the cars would be drawn twice (by the bricks' view and the lot's drawing). A
-//! `PARK` kind holding an exact box comes with the picture step. The lot's picture is still drawn from
-//! the program's own record (`world::sync_lot_on_bricks`); the brick holds its physics.
+//! `PARK` kind holding an exact box comes with the picture step.
+//!
+//! The lot's picture is still drawn from the program's own record
+//! (`world::sync_lot_on_bricks`); the brick holds its physics.
 
 // (The writers and the platform are the baker's, `7m --bake-lot`, which the web build has
 // not: there only the readers are used.)
@@ -94,6 +101,8 @@ pub struct Piece {
     /// Its outline in its own metres (x0, x1, z0, z1): it answers inside it.
     pub outline: [f64; 4],
     pub between: Between,
+    /// What the game puts on it by name (`LOT`), empty for nothing.
+    pub name: String,
     /// The ground: its flat base's height and its raised features.
     pub base: f64,
     pub features: Vec<Feature>,
@@ -110,6 +119,9 @@ impl Piece {
         }
     }
 }
+
+/// The name of the piece that carries the lot: its props, its drawing, its feel.
+pub const LOT: &str = "lot";
 
 /// A loose cone placed in the frame.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -154,6 +166,7 @@ impl Placed {
             .enumerate()
             .map(|(k, (p, t))| m7_scene::world::Exact {
                 key: key.wrapping_add(k as u64),
+                name: p.name.clone(),
                 frame_box: p.at.box_to_frame(p.outline),
                 offset: p.at.offset,
                 lift: p.at.lift,
@@ -188,6 +201,7 @@ pub fn shap_bytes(pieces: &[Piece]) -> Vec<u8> {
             Between::Bare => 0,
             Between::Garden => 1,
         });
+        w.s(&p.name);
         w.f(p.base);
         w.n(p.features.len());
         for f in &p.features {
@@ -217,6 +231,7 @@ pub fn shap_of(b: &[u8]) -> Result<Vec<Piece>, String> {
             1 => Between::Garden,
             t => return r.err(format!("between {t}")),
         };
+        let name = r.s()?;
         let base = r.f()?;
         let nf = r.count(1)?;
         let features = (0..nf)
@@ -230,6 +245,7 @@ pub fn shap_of(b: &[u8]) -> Result<Vec<Piece>, String> {
             at,
             outline,
             between,
+            name,
             base,
             features,
             places,
@@ -385,6 +401,7 @@ pub fn sections(at: Placement, between: Between) -> Vec<([u8; 4], Vec<u8>)> {
         at,
         outline: deck(),
         between,
+        name: LOT.into(),
         base: 0.0,
         features: lot.ground.iter().map(|g| g.feature).collect(),
         places: t.areas,
@@ -396,7 +413,10 @@ pub fn sections(at: Placement, between: Between) -> Vec<([u8; 4], Vec<u8>)> {
 }
 
 /// The lot's named places in the frame: `lot` at its spawn (G stops there), then the named
-/// starts (`--at gravel`; G passes them by), each with its own start.
+/// starts (`--at gravel`; G passes them by), each with its own start. (The bricks' headers
+/// list as starts only the places near a road, and the sea has none: the folder's start
+/// is then its first G stop, `world_bricks::first_stop`, here `lot`; `--at` and G take each
+/// place's own start from the places list.)
 pub fn places(at: Placement) -> Vec<m7_scene::format::Place> {
     let lot = crate::layout::Layout::built_lot();
     let place = |name: &str, kind: &str, p: [f64; 2], yaw: f64| {
@@ -611,9 +631,18 @@ pub(crate) mod tests {
         }
     }
 
-    /// The sections read back to the same bytes, and their ground is the builders' to the
-    /// bit (the guards' hashes of the places and of the 0.5 m grid over the deck), their
-    /// obstacles and cones the builders' in their order.
+    /// Today's lot by the guards' fixed hashes (`lot_guard_tests::GOLDEN`, of macOS arm64,
+    /// the platform whose maths library they come from; elsewhere printed only).
+    fn golden(part: &str, have: u64) {
+        let want = g::GOLDEN.iter().find(|x| x.0 == part).unwrap().1;
+        println!("{part}: 0x{have:016x} (held 0x{want:016x})");
+        #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+        assert_eq!(have, want, "{part}");
+    }
+
+    /// The sections read back to the same bytes, and their ground is today's lot to the
+    /// bit (the guards' fixed hashes of the places and of the 0.5 m grid over the deck),
+    /// their obstacles today's in their order; the props are today's cones in their order.
     #[test]
     fn lot_brick_sections_are_the_builders() {
         let at = placement();
@@ -627,8 +656,15 @@ pub(crate) mod tests {
         let lot = Layout::parking_lot();
         let p = &pieces[0];
         assert_eq!(
-            (pieces.len(), p.at, p.outline, p.between, p.base),
-            (1, at, deck(), Between::Garden, 0.0)
+            (
+                pieces.len(),
+                p.at,
+                p.outline,
+                p.between,
+                p.base,
+                p.name.as_str()
+            ),
+            (1, at, deck(), Between::Garden, 0.0, LOT)
         );
         assert_eq!(
             shap_of(&get(&SHAP).unwrap()).unwrap()[0].between,
@@ -636,15 +672,13 @@ pub(crate) mod tests {
         );
         assert_eq!(Between::default(), Between::Bare);
         let t = p.terrain();
-        let want = lot.terrain();
-        assert_eq!(g::places(&t).0, g::places(&want).0);
-        assert_eq!(g::ground(&t).0, g::ground(&want).0);
+        golden("places", g::places(&t).0);
+        golden("ground", g::ground(&t).0);
         let l = Layout {
             obstacles: obs,
-            grid: lot.grid.clone(),
             ..Default::default()
         };
-        assert_eq!(g::obstacles(&l).0, g::obstacles(&lot).0);
+        golden("obstacles", g::obstacles(&l).0);
         // The props: the lot's cones, in its order, placed, the lot's 23 out.
         let none = Placement {
             offset: [0.0, 0.0],
@@ -657,7 +691,7 @@ pub(crate) mod tests {
             slalom_cones: lot.slalom_cones,
             ..Default::default()
         };
-        assert_eq!(g::cones(&l).0, g::cones(&lot).0);
+        golden("cones", g::cones(&l).0);
         assert!(cones
             .iter()
             .enumerate()
@@ -703,23 +737,20 @@ pub(crate) mod tests {
     #[test]
     fn lot_brick_between_is_not_felt() {
         let at = placement();
-        let lot = Layout::parking_lot();
-        let want = lot.terrain();
         for between in [Between::Bare, Between::Garden] {
             let s = sections(at, between);
             let get = |t: &[u8; 4]| s.iter().find(|x| x.0 == *t).map(|x| x.1.clone()).unwrap();
             let p = shap_of(&get(&SHAP)).unwrap().remove(0);
             assert_eq!(p.between, between);
             let t = p.terrain();
-            assert_eq!(g::places(&t).0, g::places(&want).0, "{between:?}");
-            assert_eq!(g::ground(&t).0, g::ground(&want).0, "{between:?}");
+            golden("places", g::places(&t).0);
+            golden("ground", g::ground(&t).0);
             let (_, obs) = obst_of(&get(&OBST)).unwrap();
             let l = Layout {
                 obstacles: obs,
-                grid: lot.grid.clone(),
                 ..Default::default()
             };
-            assert_eq!(g::obstacles(&l).0, g::obstacles(&lot).0, "{between:?}");
+            golden("obstacles", g::obstacles(&l).0);
         }
     }
 
@@ -796,7 +827,7 @@ pub(crate) mod tests {
         let e = at.to_frame([d[1] + 20.0, 40.0]);
         let h = w.terrain.height(e[0], e[1]);
         println!("off the deck: ground at {h} m");
-        assert!(h < SEA_LEVEL, "{h}");
+        assert!((h - SEABED).abs() < 1e-9, "{h}");
         let c = at.to_frame([d[1] - 1.0, 40.0]);
         assert_eq!(
             w.terrain.flat_region(c[0], c[0] + 2.0, c[1], c[1] + 1.0),
@@ -838,6 +869,60 @@ pub(crate) mod tests {
         assert_eq!(lot.lot_cones, 23);
     }
 
+    /// A simulation in the world `w`, the car at its start.
+    fn world_sim(w: &Arc<crate::world_store::World>) -> crate::sim::Sim {
+        let mut sim = crate::sim::Sim::new();
+        sim.layout = w.layout();
+        sim.terrain = w.terrain.clone();
+        sim.scene = crate::scene::SceneId::World;
+        sim.world = Some(w.clone());
+        sim.cars[0].car.set_terrain(sim.terrain.clone());
+        sim
+    }
+
+    /// Steps until the car is put where it was sent (the ground there read).
+    fn settle(sim: &mut crate::sim::Sim) {
+        let raw = crate::controls::shaping::RawInput::default();
+        let t0 = std::time::Instant::now();
+        while sim.world_place.is_some() && t0.elapsed().as_secs_f64() < 5.0 {
+            sim.advance(1.0 / 60.0, &raw);
+        }
+        assert!(sim.world_place.is_none(), "not put in 5 s");
+    }
+
+    /// The car's (x, y, z).
+    fn car_at(sim: &crate::sim::Sim) -> [f64; 3] {
+        let c = sim.cars[0].car.chassis_pose().translation;
+        [c.x, c.y, c.z]
+    }
+
+    /// The car put on the seabed beside the deck, then the restart key
+    /// (`Function::BackToStart`, `Sim::reset_to_start`): back at `want` (the frame's x, z)
+    /// on the deck.
+    fn seabed_and_back(sim: &mut crate::sim::Sim, want: [f64; 2], what: &str) {
+        let off = placement().to_frame([deck()[1] + 30.0, 40.0]);
+        sim.teleport(0, off, 0.0);
+        settle(sim);
+        let raw = crate::controls::shaping::RawInput::default();
+        for _ in 0..60 {
+            sim.advance(1.0 / 60.0, &raw);
+        }
+        let low = car_at(sim);
+        assert!(low[1] < SEA_LEVEL, "{what}: not on the seabed: {low:?}");
+        sim.reset_to_start(0);
+        settle(sim);
+        let c = car_at(sim);
+        let d = (c[0] - want[0]).hypot(c[2] - want[1]);
+        println!(
+            "{what}: from the seabed at {:.1} m back to the start {d:.4} m off, at {:.2} m",
+            low[1], c[1]
+        );
+        assert!(
+            d < 1e-3 && c[1] > DECK_HEIGHT - 1.0,
+            "{what}: back at {c:?}, {d} m from {want:?}"
+        );
+    }
+
     /// The places list: `lot` at the spawn (a stop of G's) and the 50 named starts (not
     /// stops); `--at` each start on the bricks puts the car within 1 mm of the lot's start
     /// placed in the frame.
@@ -862,12 +947,7 @@ pub(crate) mod tests {
                     .all(|p| p.name == "lot" || p.kind == "challenge")
         );
         let at = placement();
-        let mut sim = crate::sim::Sim::new();
-        sim.layout = w.layout();
-        sim.terrain = w.terrain.clone();
-        sim.scene = crate::scene::SceneId::World;
-        sim.world = Some(w.clone());
-        sim.cars[0].car.set_terrain(sim.terrain.clone());
+        let mut sim = world_sim(&w);
         let mut far = Vec::new();
         for (n, p, yaw) in
             std::iter::once(&("lot".to_string(), lot.spawn.0, lot.spawn.1)).chain(&lot.starts)
@@ -892,6 +972,43 @@ pub(crate) mod tests {
             }
         }
         assert!(far.is_empty(), "{far:?}");
+        // The restart key from the seabed, after `--at`.
+        sim.set_start(0, "gravel").unwrap();
+        settle(&mut sim);
+        let gravel = lot.starts.iter().find(|s| s.0 == "gravel").unwrap();
+        seabed_and_back(&mut sim, at.to_frame(gravel.1), "after --at gravel");
+        // The feel and sound on the deck (`Sim::lot_here`): the lot's at the same point in
+        // its own metres, at every start and on a 5 m grid over the deck.
+        let lot_sim = crate::sim::Sim::new();
+        let d = deck();
+        let mut points: Vec<[f64; 2]> = lot.starts.iter().map(|s| s.1).collect();
+        for k in 0..=((d[3] - d[2]) / 5.0) as usize {
+            for i in 0..=((d[1] - d[0]) / 5.0) as usize {
+                points.push([d[0] + 5.0 * i as f64, d[2] + 5.0 * k as f64]);
+            }
+        }
+        let mut differ = Vec::new();
+        let mut kinds = std::collections::BTreeSet::new();
+        for q in points {
+            let p = at.to_frame(q);
+            // (the point back in the lot's metres, as the deck's ground takes it)
+            let own = sim.lot_here(p[0], p[1]).expect("on the lot's piece");
+            assert!(
+                (own[0] - q[0]).abs() < 1e-9 && (own[1] - q[1]).abs() < 1e-9,
+                "{q:?}: {own:?}"
+            );
+            let (a, b) = (
+                crate::feel::at(&sim, p[0], p[1], DECK_HEIGHT),
+                crate::feel::at(&lot_sim, own[0], own[1], 0.0),
+            );
+            kinds.insert(format!("{b:?}"));
+            if format!("{a:?}") != format!("{b:?}") && differ.len() < 10 {
+                differ.push(format!("{q:?}: {a:?} on the deck, {b:?} in the lot"));
+            }
+        }
+        println!("feels met on the deck: {kinds:?}");
+        assert!(differ.is_empty(), "{differ:?}");
+        assert!(kinds.len() > 2, "{kinds:?}");
     }
 
     /// G in a folder of a made-up area and the lot: the made-up area keeps its name, the lot
@@ -920,12 +1037,7 @@ pub(crate) mod tests {
             "{names:?} (alone: {alone})"
         );
         let w = Arc::new(crate::world_store::World::open(&root, Some(&alone)).unwrap());
-        let mut sim = crate::sim::Sim::new();
-        sim.layout = w.layout();
-        sim.terrain = w.terrain.clone();
-        sim.scene = crate::scene::SceneId::World;
-        sim.world = Some(w.clone());
-        sim.cars[0].car.set_terrain(sim.terrain.clone());
+        let mut sim = world_sim(&w);
         sim.reset_to_start(0);
         let mut seen = Vec::new();
         for _ in 0..4 {
@@ -939,6 +1051,20 @@ pub(crate) mod tests {
         }
         assert!(seen.iter().any(|n| n == "lot"), "G went to {seen:?}");
         assert_eq!(sim.world.as_ref().unwrap().area, "lot");
-        let _ = std::fs::remove_dir_all(&d);
+        // The restart key from the seabed, after arriving by G (its place the car's start).
+        settle(&mut sim);
+        assert!(sim.cars[0].start_at.is_some());
+        let lot = Layout::parking_lot();
+        seabed_and_back(
+            &mut sim,
+            placement().to_frame(lot.spawn.0),
+            "after G to lot",
+        );
+        // (kept with M7_KEEP_LOT_BESIDE set: a folder for a picture run with G)
+        if std::env::var_os("M7_KEEP_LOT_BESIDE").is_some() {
+            println!("kept: {}", root.display());
+        } else {
+            let _ = std::fs::remove_dir_all(&d);
+        }
     }
 }

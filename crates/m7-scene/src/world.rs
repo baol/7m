@@ -957,6 +957,8 @@ pub struct WorldTerrain {
     /// The exact pieces of the bricks read (`set_exact`): inside its box a piece answers
     /// before the tiles.
     exact: std::sync::RwLock<Vec<std::sync::Arc<Exact>>>,
+    /// Whether there are any (a pack without them asks no lock).
+    has_exact: std::sync::atomic::AtomicBool,
 }
 
 /// An exact piece of ground a brick carries: a terrain in its own metres, placed in the
@@ -966,6 +968,9 @@ pub struct WorldTerrain {
 pub struct Exact {
     /// What it is known by (its brick's cell id): a piece set again replaces the one before.
     pub key: u64,
+    /// What it carries besides its ground, by name: the props list and the drawing the
+    /// game puts on it (`lot`: the lot's); empty for none.
+    pub name: String,
     pub frame_box: [f64; 4],
     pub offset: [f64; 2],
     pub lift: f64,
@@ -992,7 +997,7 @@ pub const NO_GROUND: f64 = -10_000.0;
 
 impl WorldTerrain {
     pub fn new(frame: S2Frame) -> WorldTerrain {
-        WorldTerrain { frame, tiles: Default::default(), exact: Default::default() }
+        WorldTerrain { frame, tiles: Default::default(), exact: Default::default(), has_exact: Default::default() }
     }
 
     /// An exact piece in, replacing the one of the same key.
@@ -1000,6 +1005,7 @@ impl WorldTerrain {
         let mut v = self.exact.write().unwrap();
         v.retain(|o| o.key != e.key);
         v.push(std::sync::Arc::new(e));
+        self.has_exact.store(true, std::sync::atomic::Ordering::Release);
     }
 
     /// The exact pieces in, in the order they came.
@@ -1010,11 +1016,10 @@ impl WorldTerrain {
     /// The exact piece holding (x, z), if any.
     #[inline]
     pub fn exact_at(&self, x: f64, z: f64) -> Option<std::sync::Arc<Exact>> {
-        let v = self.exact.read().unwrap();
-        if v.is_empty() {
+        if !self.has_exact.load(std::sync::atomic::Ordering::Acquire) {
             return None;
         }
-        v.iter().find(|e| e.holds(x, z)).cloned()
+        self.exact.read().unwrap().iter().find(|e| e.holds(x, z)).cloned()
     }
 
     pub fn insert(&self, t: std::sync::Arc<Tile>) {

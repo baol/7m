@@ -74,10 +74,10 @@ enum Job {
 }
 
 /// A tile read, with its obstacles and their bits (made on the loader thread), and its
-/// brick's exact ground, obstacles and cones (`lot_brick`) when it carries them.
+/// brick's exact ground and fixed obstacles (`lot_brick`) when it carries them.
 type TileRead = (Arc<Tile>, Vec<(Vec<u64>, Obstacle)>, Option<Brickwide>);
 
-/// A brick's exact ground, obstacles and cones, by its cell's id.
+/// A brick's exact ground and fixed obstacles, by its cell's id.
 type Brickwide = (u64, Arc<crate::lot_brick::Placed>);
 
 enum Done {
@@ -97,8 +97,9 @@ struct Index {
     obstacles: HashSet<Vec<u64>>,
     /// The bricks whose own obstacles (`lot_brick`) are in the layout.
     placed_added: HashSet<u64>,
-    /// The brick whose first exact piece the lot's props were placed on.
-    props_on: Option<u64>,
+    /// The names of the pieces whose props are in the layout (`lot_brick::LOT`): each
+    /// name's once.
+    props_on: HashSet<String>,
     /// The places kept at the last look round (the car's).
     last: Vec<[f64; 2]>,
 }
@@ -165,9 +166,9 @@ pub struct World {
     opened: std::time::Instant,
     /// The pause after a number of failures [s] (`retry_wait`; the tests' shorter).
     retry: fn(u32) -> f64,
-    /// The bricks read that carry their own ground, obstacles and cones (`lot_brick`): kept
-    /// once read (their pieces are in `terrain`; their obstacles and cones stay in the
-    /// layout, so their indexes hold).
+    /// The bricks read that carry their own ground and fixed obstacles (`lot_brick`): kept
+    /// once read (their pieces are in `terrain`; their obstacles, and the props placed on
+    /// their pieces, stay in the layout, so their indexes hold).
     placed: Mutex<std::collections::BTreeMap<u64, Arc<crate::lot_brick::Placed>>>,
 }
 
@@ -222,9 +223,22 @@ fn read_mid(read: &Reader, root: &Path, c: Cell, sum: u64) -> Result<Arc<MeshObj
     Ok(Arc::new(o))
 }
 
-fn read_tile(read: &Reader, root: &Path, c: Cell, sum: u64) -> Result<Arc<Tile>, String> {
+/// Tile `c`, with its brick's exact ground and fixed obstacles (`lot_brick`) when it
+/// carries them, from the same reading of the brick (an error in them is logged, and the
+/// tile kept).
+fn read_tile_with(read: &Reader, root: &Path, c: Cell, sum: u64) -> Result<(Arc<Tile>, Option<Brickwide>), String> {
+    let mut placed = None;
     let t = match crate::world_bricks::of(root, c) {
-        Some(b) => b?.tile(c)?,
+        Some(b) => {
+            let b = b?;
+            let t = b.tile(c)?;
+            let brick = c.parent(crate::world_bricks::BRICK_LEVEL);
+            match b.full(brick) {
+                Ok(f) => placed = f.placed.clone().map(|p| (brick.id(), p)),
+                Err(e) => bevy::log::warn!("brick {}: its exact ground and obstacles not read: {e}", brick.token()),
+            }
+            t
+        }
         None => {
             let rel = format!("{}/{}.{sum:016x}.m7t", c.level, c.token());
             let b = read(root, &rel)?;
@@ -238,7 +252,7 @@ fn read_tile(read: &Reader, root: &Path, c: Cell, sum: u64) -> Result<Arc<Tile>,
     if let Some(&k) = ROUGHNESS.get() {
         t.terrain.set_roughness(k);
     }
-    Ok(Arc::new(t))
+    Ok((Arc::new(t), placed))
 }
 
 /// An obstacle's bits (equal obstacles from two tiles are one).
@@ -252,14 +266,6 @@ pub(crate) fn bits(o: &Obstacle) -> Vec<u64> {
     v
 }
 
-/// The exact ground, obstacles and cones of the brick of tile `c` (read with it: its brick is
-/// in memory), when it carries them.
-fn brickwide(root: &Path, c: Cell) -> Option<Brickwide> {
-    let brick = c.parent(crate::world_bricks::BRICK_LEVEL);
-    let b = crate::world_bricks::of(root, c)?.ok()?;
-    let placed = b.full(brick).ok()?.placed.clone()?;
-    Some((brick.id(), placed))
-}
 
 /// A tile's obstacles: its walls, buildings, rails and barriers (`Layout::road`) and its
 /// parked vehicles.
@@ -349,9 +355,9 @@ impl World {
                 };
                 let d = match job {
                     Job::Mid(c, s) => Done::Mid(c, read_mid(&read, &root, c, s)),
-                    Job::Tile(c, s) => Done::Tile(c, read_tile(&read, &root, c, s).map(|t| {
+                    Job::Tile(c, s) => Done::Tile(c, read_tile_with(&read, &root, c, s).map(|(t, b)| {
                         let o = tile_obstacles(&t).into_iter().map(|o| (bits(&o), o)).collect();
-                        (t, o, brickwide(&root, c))
+                        (t, o, b)
                     })),
                 };
                 if dtx.send(d).is_err() {
@@ -385,10 +391,11 @@ impl World {
             w.mids.write().unwrap().insert((c.i, c.j), r?);
         }
         let tiles = w.wanted_tiles(s);
-        let got: Vec<_> = std::thread::scope(|sc| tiles.iter().map(|&(c, sum)| sc.spawn(move || (c, read_tile(read, root, c, sum)))).collect::<Vec<_>>().into_iter().map(|h| h.join().unwrap()).collect());
-        for (c, r) in got {
-            w.terrain.insert(r?);
-            if let Some(b) = brickwide(&w.root, c) {
+        let got: Vec<_> = std::thread::scope(|sc| tiles.iter().map(|&(c, sum)| sc.spawn(move || read_tile_with(read, root, c, sum))).collect::<Vec<_>>().into_iter().map(|h| h.join().unwrap()).collect());
+        for r in got {
+            let (t, b) = r?;
+            w.terrain.insert(t);
+            if let Some(b) = b {
                 w.keep_placed(b);
             }
         }
@@ -451,8 +458,14 @@ impl World {
         n
     }
 
-    /// A brick's own ground, obstacles and cones, read: kept, and its exact pieces put in
-    /// the physics (once).
+    /// The exact piece named `name` among the bricks read (the first, by brick id), with
+    /// its terrain: what `world::sync_lot_on_bricks` draws the lot on.
+    pub fn piece_named(&self, name: &str) -> Option<(crate::lot_brick::Piece, Arc<crate::training::LotTerrain>)> {
+        self.placed.lock().unwrap().values().flat_map(|p| p.pieces.iter()).find(|(p, _)| p.name == name).cloned()
+    }
+
+    /// A brick's own ground and fixed obstacles, read: kept, and its exact pieces put in the
+    /// physics (once).
     fn keep_placed(&self, (id, p): Brickwide) {
         let mut kept = self.placed.lock().unwrap();
         if kept.contains_key(&id) {
@@ -464,10 +477,11 @@ impl World {
         kept.insert(id, p);
     }
 
-    /// The obstacles and cones of the bricks kept (`keep_placed`) not yet in `layout`,
-    /// appended: each brick's obstacles once, in one block in their written order (not
-    /// matched against the others by their bits: a brick's own are its own, and must be
-    /// distinct from each other and from those there), then its cones.
+    /// The obstacles of the bricks kept (`keep_placed`) not yet in `layout`, appended: each
+    /// brick's once, in one block in their written order (kept out of the tiles' matching
+    /// by bits: a brick's own are its own), then the props of each of its pieces named
+    /// `lot_brick::LOT` (the lot's cones and its challenges'), placed by that piece's
+    /// placement, once for the name (stage 4a has one platform).
     fn add_placed(&self, layout: &mut Layout) -> usize {
         let kept = self.placed.lock().unwrap();
         let mut idx = self.index.lock().unwrap();
@@ -476,15 +490,16 @@ impl World {
             if !idx.placed_added.insert(id) {
                 continue;
             }
-            for o in &p.obstacles {
-                assert!(idx.obstacles.insert(bits(o)), "brick {id:x}: an obstacle twice, or one the tiles have: {o:?}");
-                layout.obstacles.push(*o);
-                n += 1;
-            }
-            // The lot's props (its cones and its challenges'), on the first exact piece of
-            // the world, the one the lot is drawn on (`world::sync_lot_on_bricks`): once.
-            if let (false, Some((piece, _))) = (idx.props_on.is_some(), p.pieces.first()) {
-                idx.props_on = Some(id);
+            layout.obstacles.extend_from_slice(&p.obstacles);
+            n += p.obstacles.len();
+            for (piece, _) in &p.pieces {
+                if piece.name != crate::lot_brick::LOT || !idx.props_on.insert(piece.name.clone()) {
+                    continue;
+                }
+                // (the cones before these have their places by the rule of their own)
+                let rest = ([f64::NEG_INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::INFINITY], false);
+                let before = layout.cones.len();
+                layout.placed_cones.resize(before, rest);
                 for c in crate::lot_brick::props(piece.at) {
                     layout.placed_cones.push((c.bounds, c.out));
                     layout.cones.push(c.at);
@@ -503,7 +518,7 @@ impl World {
             let mut idx = self.index.lock().unwrap();
             idx.obstacles.clear();
             idx.placed_added.clear();
-            idx.props_on = None;
+            idx.props_on.clear();
         }
         let mut l = Layout::default();
         let obstacles = self.terrain.loaded().into_iter().filter_map(|c| self.tile(c)).flat_map(|t| tile_obstacles(&t)).map(|o| (bits(&o), o)).collect();
@@ -739,12 +754,14 @@ pub fn dist_to(f: &S2Frame, c: Cell, p: [f64; 2]) -> f64 {
 
 /// The area a world opens in when none is asked for: the first of
 /// `m7_scene::bake::spec::WORLD` that the folder holds, else the first by name.
+/// (The lot's platform, `lot_brick::LOT`, is a place G goes to, not a folder's start: it is
+/// the default only alone.)
 fn default_area(areas: &[AreaFrame]) -> Option<String> {
     m7_scene::bake::spec::WORLD
         .iter()
         .find(|w| areas.iter().any(|a| a.name == w.name))
         .map(|w| w.name.to_string())
-        .or_else(|| areas.first().map(|a| a.name.clone()))
+        .or_else(|| areas.iter().find(|a| a.name != crate::lot_brick::LOT).or(areas.first()).map(|a| a.name.clone()))
 }
 
 /// The world's area `area` (None: the one open last, else the default area). The last

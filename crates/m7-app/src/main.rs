@@ -549,7 +549,10 @@ fn run(args: Vec<String>) {
     #[cfg(not(target_arch = "wasm32"))]
     if args.iter().any(|a| a == "--bake-lot") {
         // The lot's platform at sea, as scene bricks (`lot_brick`); no window.
-        let out = args.iter().position(|a| a == "--bake-out").map_or("world-out", |k| args[k + 1].as_str());
+        let out = args
+            .iter()
+            .position(|a| a == "--bake-out")
+            .map_or("world-out", |k| args[k + 1].as_str());
         match lot_brick::bake(out) {
             Ok(said) => println!("{said}"),
             Err(e) => {
@@ -662,6 +665,12 @@ fn run(args: Vec<String>) {
     }
     if let Some(name) = arg_value(&args, "--bench-road") {
         input::set_autodrive_road(&name);
+    }
+    if let Some(spec) = arg_value(&args, "--keys") {
+        if let Err(e) = input::set_keys(&spec) {
+            eprintln!("7m: --keys {e}");
+            std::process::exit(2);
+        }
     }
     let frames: u32 = arg_value(&args, "--frames")
         .and_then(|v| v.parse().ok())

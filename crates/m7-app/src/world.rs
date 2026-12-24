@@ -553,12 +553,14 @@ fn sync_world(
 #[derive(Component)]
 struct OnBricks;
 
-/// The world scene: once a brick's exact piece is in the physics (the platform's), the lot
-/// drawn on it, as on the lot scene but under one root placed at the piece's offset and
-/// lift (`origin::Rebased`), its grass and trees kept to the piece's outline; the deck's
-/// sides and underside; and the brick's cones where the simulation has them. The lot's
+/// The world scene: once the exact piece that carries the lot (named `lot_brick::LOT`, the
+/// platform's) is in the physics, the lot drawn on it, as on the lot scene but under one
+/// root placed at the piece's offset and lift (`origin::Rebased`), kept to the piece's
+/// outline and drawn by its `between` (the bare deck, or today's grass and trees); the
+/// deck's sides and underside; and the cones where the simulation has them. The lot's
 /// picture is still drawn from the program's own record (`Layout::parking_lot`); the brick
-/// holds its physics. Drawn again on a scene change or a change of the lot's fineness.
+/// holds its physics. Drawn again on a scene change, a change of the lot's fineness, or
+/// when it is missing (`sync_world` takes it down with the rest of the world).
 fn sync_lot_on_bricks(
     mut commands: Commands,
     sim: Res<SimRes>,
@@ -573,12 +575,13 @@ fn sync_lot_on_bricks(
     };
     let coarse = crate::quality::current().light_lot();
     let key = (sim.0.scene_gen, coarse);
-    // (drawn again too when `sync_world` took it down with the rest of the world)
     if *shown == Some(key) && !old.is_empty() {
         return;
     }
     // (its brick read, and its cones in the simulation)
-    let Some(e) = w.terrain.exacts().into_iter().next() else { return };
+    let Some((piece, _)) = w.piece_named(crate::lot_brick::LOT) else {
+        return;
+    };
     if sim.0.cones.len() < sim.0.layout.cones.len() {
         return;
     }
@@ -587,8 +590,8 @@ fn sync_lot_on_bricks(
     for o in &old {
         commands.entity(o).try_despawn();
     }
-    let n = spawn_lot_on(&mut commands, &mut meshes, &mut materials, coarse, &e);
-    // The brick's cones, in render space (`update_cones`).
+    let n = spawn_lot_on(&mut commands, &mut meshes, &mut materials, coarse, &piece);
+    // The cones, in render space (`update_cones`).
     let lot = Layout::parking_lot();
     let cone = meshes.add(cone_mesh());
     let look = ConeLook::new(&mut materials, &crate::courses::courses(lot.lot_cones), sim.0.cones.len());
@@ -601,29 +604,66 @@ fn sync_lot_on_bricks(
             Mesh3d(cone.clone()),
             MeshMaterial3d(look.solid.clone()),
             Transform::from_translation(crate::origin::to_render(p.x, p.y, p.z)),
-            if look.place(i).is_some() { Visibility::Hidden } else { Visibility::Inherited },
+            if look.place(i).is_some() {
+                Visibility::Hidden
+            } else {
+                Visibility::Inherited
+            },
         ));
     }
     commands.insert_resource(look);
-    info!("lot on bricks: drawn at {:?}, {} m up (the deck's box {n} triangles), {} cones", e.offset, e.lift, sim.0.cones.len());
+    info!(
+        "lot on bricks: drawn at {:?}, {} m up, {:?} between the places (the deck's box {n} triangles), {} cones",
+        piece.at.offset,
+        piece.at.lift,
+        piece.between,
+        sim.0.cones.len()
+    );
 }
 
-/// The lot drawn on exact piece `e` (see `sync_lot_on_bricks`), its cones aside: the root
+/// The lot drawn on exact piece `p` (see `sync_lot_on_bricks`), its cones aside: the root
 /// and its children spawned. Returns the triangles of the deck's box.
-fn spawn_lot_on(commands: &mut Commands, meshes: &mut Assets<Mesh>, materials: &mut Assets<StandardMaterial>, coarse: bool, e: &m7_scene::world::Exact) -> usize {
+fn spawn_lot_on(
+    commands: &mut Commands,
+    meshes: &mut Assets<Mesh>,
+    materials: &mut Assets<StandardMaterial>,
+    coarse: bool,
+    p: &crate::lot_brick::Piece,
+) -> usize {
     let lot = Layout::parking_lot();
     let terrain = lot.terrain();
-    let b = e.frame_box;
-    let own = [b[0] - e.offset[0], b[1] - e.offset[0], b[2] - e.offset[1], b[3] - e.offset[1]].map(|v| v as f32);
+    let own = p.outline.map(|v| v as f32);
+    let at = crate::origin::to_render(p.at.offset[0], p.at.lift, p.at.offset[1]);
     let root = commands
-        .spawn((WorldEntity, OnBricks, crate::origin::Rebased, Transform::from_translation(crate::origin::to_render(e.offset[0], e.lift, e.offset[1])), Visibility::default()))
+        .spawn((
+            WorldEntity,
+            OnBricks,
+            crate::origin::Rebased,
+            Transform::from_translation(at),
+            Visibility::default(),
+        ))
         .id();
-    let on = LotOn { layout: &lot, terrain: &terrain, root: Some(root), clip: Some(own), cones: None };
+    let on = LotOn {
+        layout: &lot,
+        terrain: &terrain,
+        root: Some(root),
+        clip: Some(own),
+        bare: p.between == crate::lot_brick::Between::Bare,
+        cones: None,
+    };
     spawn_lot_in(commands, meshes, materials, coarse, &on);
     let deck = deck_box(own, crate::lot_brick::DECK_DEPTH);
     let n = deck.pos.len() / 3;
-    let mat = materials.add(StandardMaterial { base_color: Color::WHITE, perceptual_roughness: 0.9, ..default() });
-    put(commands, Some(root), (WorldEntity, Mesh3d(meshes.add(deck.build())), MeshMaterial3d(mat)));
+    let mat = materials.add(StandardMaterial {
+        base_color: Color::WHITE,
+        perceptual_roughness: 0.9,
+        ..default()
+    });
+    put(
+        commands,
+        Some(root),
+        (WorldEntity, Mesh3d(meshes.add(deck.build())), MeshMaterial3d(mat)),
+    );
     n
 }
 
@@ -635,12 +675,29 @@ fn deck_box(o: [f32; 4], depth: f32) -> MeshBuilder {
     b.colour = CONCRETE;
     let (y0, y1) = (-depth, -0.02);
     let mid = Vec3::new(0.5 * (o[0] + o[1]), 0.5 * (y0 + y1), 0.5 * (o[2] + o[3]));
-    let k = [Vec2::new(o[0], o[2]), Vec2::new(o[1], o[2]), Vec2::new(o[1], o[3]), Vec2::new(o[0], o[3])];
+    let k = [
+        Vec2::new(o[0], o[2]),
+        Vec2::new(o[1], o[2]),
+        Vec2::new(o[1], o[3]),
+        Vec2::new(o[0], o[3]),
+    ];
     for i in 0..4 {
         let (p, q) = (k[i], k[(i + 1) % 4]);
-        b.quad(Vec3::new(p.x, y1, p.y), Vec3::new(q.x, y1, q.y), Vec3::new(q.x, y0, q.y), Vec3::new(p.x, y0, p.y), Some(mid));
+        b.quad(
+            Vec3::new(p.x, y1, p.y),
+            Vec3::new(q.x, y1, q.y),
+            Vec3::new(q.x, y0, q.y),
+            Vec3::new(p.x, y0, p.y),
+            Some(mid),
+        );
     }
-    b.quad(Vec3::new(o[0], y0, o[2]), Vec3::new(o[1], y0, o[2]), Vec3::new(o[1], y0, o[3]), Vec3::new(o[0], y0, o[3]), Some(mid));
+    b.quad(
+        Vec3::new(o[0], y0, o[2]),
+        Vec3::new(o[1], y0, o[2]),
+        Vec3::new(o[1], y0, o[3]),
+        Vec3::new(o[0], y0, o[3]),
+        Some(mid),
+    );
     b
 }
 
@@ -991,6 +1048,9 @@ fn start_board_mesh() -> Mesh {
 const PAINT: [f32; 4] = [0.97, 0.97, 0.93, 1.0];
 const PAINT_Y: [f32; 4] = [1.0, 0.82, 0.1, 1.0];
 const CONCRETE: [f32; 4] = [0.78, 0.76, 0.72, 1.0];
+/// The bare deck's top between the places: weathered concrete, a little darker than the
+/// kerbs' (a look choice).
+const DECK_TOP: [f32; 4] = [0.62, 0.61, 0.58, 1.0];
 const GRASS: [f32; 4] = [0.30, 0.70, 0.22, 1.0];
 pub(crate) const GRASS_OUT: [f32; 4] = [0.36, 0.66, 0.25, 1.0];
 const KERB_R: [f32; 4] = [0.88, 0.12, 0.12, 1.0];
@@ -1419,6 +1479,7 @@ fn spawn_lot(
         terrain: sim.terrain.as_ref(),
         root: None,
         clip: None,
+        bare: false,
         cones: Some(&sim.cones),
     };
     spawn_lot_in(commands, meshes, materials, coarse, &on);
@@ -1435,6 +1496,10 @@ struct LotOn<'a> {
     /// The outline its grass and trees keep inside (x0, x1, z0, z1; the deck's); none: as
     /// far as they reach.
     clip: Option<[f32; 4]>,
+    /// The bare deck between the places (`lot_brick::Between::Bare`): concrete where the
+    /// grass is, no trees (their random numbers still drawn); the places and the lot
+    /// itself as they are.
+    bare: bool,
     /// The cones to draw, with the courses' start marks (the lot scene's); none: drawn by
     /// the caller.
     cones: Option<&'a [crate::cones::Cone]>,
@@ -1470,7 +1535,7 @@ fn spawn_lot_in(
     // own ground: the training area's holes and the circuit's dips go below it),
     // asphalt inside.
     let mut g = MeshBuilder::new();
-    g.colour = GRASS_OUT;
+    g.colour = if on.bare { DECK_TOP } else { GRASS_OUT };
     let outer = [
         -hx - 220.0,
         circuit::BOUNDS[1] as f32 + 120.0,
@@ -1702,7 +1767,7 @@ fn spawn_lot_in(
         let h = 5.0 + rnd() * 6.0;
         // (None in the training area, nor off the deck: drawn after their numbers, so those
         // within it stand where they were.)
-        if !near_area(pos) && inside(pos) {
+        if !near_area(pos) && inside(pos) && !on.bare {
             tree(&mut s, pos, h, k);
         }
     }
@@ -1718,7 +1783,7 @@ fn spawn_lot_in(
             _ => Vec3::new(x0 + t * (x1 - x0 - 12.0), 0.0, az + off),
         };
         let h = 5.0 + rnd() * 6.0;
-        if !near_area(pos) && inside(pos) {
+        if !near_area(pos) && inside(pos) && !on.bare {
             tree(&mut s, pos, h, k);
         }
     }
@@ -1740,7 +1805,7 @@ fn spawn_lot_in(
             _ => Vec3::new(y[0] - off, 0.0, y[2] + t * (y[3] - y[2])),
         };
         let h = 5.0 + rnd2() * 6.0;
-        if !near_area(pos) && inside(pos) {
+        if !near_area(pos) && inside(pos) && !on.bare {
             tree(&mut s, pos, h, k);
         }
     }
@@ -2746,59 +2811,69 @@ mod tests {
     }
 
     /// The platform's brick on `low` in the world scene, at the deck's middle: the lot as
-    /// drawn there (its grass and trees kept to the deck), the deck's box, and what the
-    /// world's view draws round it (every chunk of the brick, the mid objects within
-    /// `world_view::MID_SHOW` and the far objects, each whole: an upper bound, as the view
-    /// leaves out the distant patches under nearer ground). Held to the same target as the
-    /// lot scene.
+    /// drawn there (kept to the deck, the bare deck as baked and today's garden), the deck's
+    /// box, and what the world's view draws round it (every chunk of the brick, the mid
+    /// objects within `world_view::MID_SHOW` and the far objects, each whole: an upper
+    /// bound, as the view leaves out the distant patches under nearer ground). Held to the
+    /// same target as the lot scene.
     #[test]
     fn lot_brick_triangles() {
         let root = crate::lot_brick::tests::baked();
         let b = crate::world_bricks::Bricks::open_uncached(root).unwrap();
         let brick = crate::lot_brick::brick();
         let placed = b.full(brick).unwrap().placed.clone().expect("the platform's sections");
-        let e = placed.exact(brick.id()).remove(0);
-        let mut world = World::new();
-        world.init_resource::<Assets<Mesh>>();
-        world.init_resource::<Assets<StandardMaterial>>();
-        let mut st: SystemState<(Commands, ResMut<Assets<Mesh>>, ResMut<Assets<StandardMaterial>>)> = SystemState::new(&mut world);
-        let deck = {
-            let (mut c, mut m, mut mat) = st.get_mut(&mut world).unwrap();
-            spawn_lot_on(&mut c, &mut m, &mut mat, true, &e)
-        };
-        st.apply(&mut world);
+        let baked = placed.pieces[0].0.clone();
+        assert_eq!(baked.between, crate::lot_brick::Between::Bare);
         let tri = |m: &Mesh| -> usize {
             match m.indices() {
                 Some(i) => i.len() / 3,
                 None => m.count_vertices() / 3,
             }
         };
-        let mut q = world.query::<&Mesh3d>();
-        let meshes = world.resource::<Assets<Mesh>>();
-        let lot: usize = q.iter(&world).map(|h| meshes.get(&h.0).map_or(0, tri)).sum();
         let mut chunks = 0;
         for o in b.chunks(brick, true).unwrap().values() {
             let mut o = o.clone();
             crate::world_bake::expand(&mut o, crate::world_bake::build_origin(&b.frame, brick));
             chunks += o.triangles();
         }
-        let centre = [0.5 * (e.frame_box[0] + e.frame_box[1]), 0.5 * (e.frame_box[2] + e.frame_box[3])];
+        let d = baked.at.box_to_frame(baked.outline);
+        let centre = [0.5 * (d[0] + d[1]), 0.5 * (d[2] + d[3])];
         let r = crate::world_view::MID_SHOW;
-        let mid_cells = b.frame.cells_in([centre[0] - r, centre[0] + r, centre[1] - r, centre[1] + r], crate::world_bake::MID_LEVEL, 1000.0);
+        let mid_cells = b.frame.cells_in(
+            [centre[0] - r, centre[0] + r, centre[1] - r, centre[1] + r],
+            crate::world_bake::MID_LEVEL,
+            1000.0,
+        );
         let far_cells = b.far_cells();
-        println!("{} mid cells, {} far cells", mid_cells.len(), far_cells.len());
         let mut tris = |c: m7_scene::s2cell::Cell| match b.distant(c) {
             Ok(o) => o.triangles(),
-            Err(e) => {
-                println!("{}: {e}", c.token());
-                0
-            }
+            Err(e) => panic!("{}: {e}", c.token()),
         };
+        let n_mid = mid_cells.len();
         let mids: usize = mid_cells.into_iter().map(&mut tris).sum();
+        let n_far = far_cells.len();
         let fars: usize = far_cells.into_iter().map(|(c, _)| tris(c)).sum();
-        let total = lot + chunks + mids + fars;
-        println!("lot brick (low): {total} triangles: the lot drawn on the deck {lot} (of which the deck's box {deck}), the brick's chunks {chunks}, mid objects {mids}, far objects {fars}");
-        assert!(total < crate::bench::BUDGET_TRIS_TARGET as usize, "{total}");
+        for between in [crate::lot_brick::Between::Bare, crate::lot_brick::Between::Garden] {
+            let piece = crate::lot_brick::Piece { between, ..baked.clone() };
+            let mut world = World::new();
+            world.init_resource::<Assets<Mesh>>();
+            world.init_resource::<Assets<StandardMaterial>>();
+            let mut st: SystemState<(Commands, ResMut<Assets<Mesh>>, ResMut<Assets<StandardMaterial>>)> =
+                SystemState::new(&mut world);
+            let deck = {
+                let (mut c, mut m, mut mat) = st.get_mut(&mut world).unwrap();
+                spawn_lot_on(&mut c, &mut m, &mut mat, true, &piece)
+            };
+            st.apply(&mut world);
+            let mut q = world.query::<&Mesh3d>();
+            let meshes = world.resource::<Assets<Mesh>>();
+            let lot: usize = q.iter(&world).map(|h| meshes.get(&h.0).map_or(0, tri)).sum();
+            let total = lot + chunks + mids + fars;
+            println!(
+                "lot brick (low, {between:?}): {total} triangles: the lot drawn on the deck {lot} (of which the deck's box {deck}), the brick's chunks {chunks}, {n_mid} mid objects {mids}, {n_far} far objects {fars}"
+            );
+            assert!(total < crate::bench::BUDGET_TRIS_TARGET as usize, "{between:?}: {total}");
+        }
     }
 
     /// The flag's triangles at each fineness (the lot's budget at `low` holds 68), and

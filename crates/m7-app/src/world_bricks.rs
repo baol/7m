@@ -208,8 +208,8 @@ pub fn bake_road(road: &RoadScene, heights: &Scene, f: &S2Frame, root: &Path, se
 }
 
 /// What a bake writes beyond what its scene gives (`lot_brick::bake`): sections of their
-/// own in bricks' objects of the map's set (brick, tag, bytes: the exact ground, the
-/// obstacles and the cones, `lot_brick`), and the region's name in its headers (the area
+/// own in bricks' objects of the map's set (brick, tag, bytes: the exact ground and
+/// the fixed obstacles, `lot_brick`), and the region's name in its headers (the area
 /// the game knows it by; none: [`AREA`] for a folder's first, else its cell).
 #[derive(Default)]
 pub struct Extra {
@@ -822,7 +822,7 @@ pub struct Full {
     pub scene: Scene,
     pub look: crate::scenery_view::Look,
     pub parked: Vec<crate::parking::Parked>,
-    /// Its exact ground, obstacles and cones, placed (`lot_brick`), if it carries them.
+    /// Its exact ground and fixed obstacles, placed (`lot_brick`), if it carries them.
     pub placed: Option<Arc<crate::lot_brick::Placed>>,
 }
 

@@ -665,8 +665,9 @@ pack of its own, a world folder takes it beside its areas.
 - **Its area** is `lot`: the region's name in its headers, so the areas already in a
   folder keep theirs.
 
-The lot's picture on the deck is still drawn from the game's own record of the lot; the
-brick holds what the physics reads. Not there yet: the timed runs, the minimap, the ghost
+The lot's picture on the deck is still drawn from the game's own record of the lot, by
+the piece's `between`: bare concrete between the places, with no grass or trees (the
+default), or today's garden; the brick holds what the physics reads. Not there yet: the timed runs, the minimap, the ghost
 and the restart key's spots on the deck, the legs and the boom, and water (off the deck the
 car falls to the seabed).
 

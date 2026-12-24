@@ -737,8 +737,9 @@ impl Sim {
         // a square of 2.6 m half side, past the cars' half wheelbase and half track).
         // (On a brick's exact piece, the platform's lot: as in the lot, at the point in its
         // own metres.)
-        let q = self.lot_here(p[0], p[1]).unwrap_or(p);
-        let lift = if self.road.is_some() || self.world.is_some() && self.lot_here(p[0], p[1]).is_none() {
+        let here = self.lot_here(p[0], p[1]);
+        let q = here.unwrap_or(p);
+        let lift = if self.road.is_some() || (self.world.is_some() && here.is_none()) {
             0.12
         } else if let Some(area) = crate::training::place_at(q[0], q[1]) {
             let h0 = area.height(q[0], q[1]);
@@ -804,11 +805,12 @@ impl Sim {
         }
     }
 
-    /// Where the world scene's (x, z) is on a brick's exact piece (the platform's lot): that
-    /// point in the piece's own metres (the lot's); None elsewhere, and in every other scene.
+    /// Where the world scene's (x, z) is on an exact piece that carries the lot (named
+    /// `lot_brick::LOT`, the platform's): that point in the piece's own metres (the lot's);
+    /// None elsewhere, and in every other scene.
     pub fn lot_here(&self, x: f64, z: f64) -> Option<[f64; 2]> {
         let e = self.world.as_ref()?.terrain.exact_at(x, z)?;
-        Some(e.own(x, z))
+        (e.name == crate::lot_brick::LOT).then(|| e.own(x, z))
     }
 
     /// Brings the cones `range` (of the layout's list) out, each fresh on its spot, or
@@ -982,7 +984,7 @@ impl Sim {
         }
         for (i, cone) in self.cones.iter_mut().enumerate() {
             if !cone.is_finite() {
-                *cone = Cone::on_spot(self.layout.cones[i], self.terrain.as_ref());
+                *cone = self.layout.cone_on_spot(i, self.terrain.as_ref());
             }
         }
         for (cone, c) in self.hint_cones.iter_mut().zip(&self.hint_spots) {
