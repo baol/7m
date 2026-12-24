@@ -49,6 +49,9 @@ pub struct RecordsPane {
     /// Asked to open (the drawer's Records entry, the touch menu, `--drawer records`):
     /// it opens in its own system, which has the pause.
     pub asked: bool,
+    /// Why the last Go was refused, under the table (the HUD's toasts are behind the pane),
+    /// until the next key, button or click on something in it, or until it closes.
+    said: Option<String>,
 }
 
 impl RecordsPane {
@@ -63,6 +66,7 @@ impl RecordsPane {
         self.side = Side::Challenges;
         self.below = Side::Challenges;
         self.settled = false;
+        self.said = None;
         self.paused_by_pane = flags.card_takes();
     }
 
@@ -71,6 +75,7 @@ impl RecordsPane {
             return;
         }
         self.open = false;
+        self.said = None;
         flags.card_lets_go(self.paused_by_pane);
         self.paused_by_pane = false;
     }
@@ -95,6 +100,7 @@ impl RecordsPane {
         ghost: &mut crate::ghost::Choice,
     ) -> Option<usize> {
         use crate::ghost::Choice;
+        self.said = None;
         let at = Choice::ALL.iter().position(|c| c == ghost).unwrap_or(0);
         match (p, self.side) {
             (Pick::Up, Side::Challenges) if *sel == 0 => self.to_ghost(),
@@ -142,6 +148,9 @@ impl Plugin for RecordsPanePlugin {
 /// The share of the window the pane covers. Design choice, assumed: most of it, a
 /// margin of the game left round it so it reads as over the game.
 const COVER: f32 = 0.9;
+/// The room kept under the challenges' table for a refused Go's reason [pt]: two lines of
+/// the pane's text and the gap above them (an estimate).
+const SAID_H: f32 = 44.0;
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn records_pane_ui(
@@ -240,6 +249,7 @@ pub(crate) fn records_pane_ui(
     if toggle {
         pane.by_driver = !pane.by_driver;
         pane.line = 0;
+        pane.said = None;
     }
 
     // The game dimmed behind it.
@@ -306,8 +316,10 @@ pub(crate) fn records_pane_ui(
                                     .color(crate::drawer::DIM)
                                     .small(),
                             );
+                            let foot = if pane.said.is_some() { SAID_H } else { 0.0 };
                             egui::ScrollArea::vertical()
                                 .id_salt("records_left")
+                                .max_height(ui.available_height() - foot)
                                 .show(ui, |ui| {
                                     let (p, g) = road_board::challenge_table(
                                         ui,
@@ -320,6 +332,10 @@ pub(crate) fn records_pane_ui(
                                     pick_row = p;
                                     go = go.or(g);
                                 });
+                            if let Some(why) = &pane.said {
+                                ui.add_space(6.0);
+                                ui.label(egui::RichText::new(why).color(crate::drawer::ACCENT));
+                            }
                         });
                         ui.separator();
                         ui.vertical(|ui| {
@@ -345,6 +361,9 @@ pub(crate) fn records_pane_ui(
     if still {
         return Ok(());
     }
+    if ghost != runs.ghost || pick_row.is_some() || pick_line.is_some() || set_driver.is_some() {
+        pane.said = None;
+    }
     if ghost != runs.ghost {
         runs.ghost = ghost;
         if runs.persist {
@@ -367,9 +386,9 @@ pub(crate) fn records_pane_ui(
     pane.chosen = Some(list[sel].id.clone());
     if let Some(i) = go {
         let e = &list[i];
-        match go_from_pane(&mut pane, &mut flags, runs, sim, e) {
-            Ok(()) => toasts.push(format!("{}: in its start box", e.name)),
-            Err(why) => toasts.push(why),
+        // (Refused: the pane stays open and says why itself, `RecordsPane::said`.)
+        if go_from_pane(&mut pane, &mut flags, runs, sim, e).is_ok() {
+            toasts.push(format!("{}: in its start box", e.name));
         }
     }
     let now = time.elapsed_secs_f64();
@@ -386,7 +405,8 @@ pub(crate) fn records_pane_ui(
 /// and the game run from there, also when a replay was on under the pane (its frames are
 /// of where the car was): the pane's pause and the player's end. The live car's wait for
 /// its ground, if it is in one, still holds the pause: the car runs from the box once its
-/// ground is there (`UiFlags::waiting`).
+/// ground is there (`UiFlags::waiting`). A Go refused leaves the pane open, saying why
+/// (`RecordsPane::said`).
 pub fn go_from_pane(
     pane: &mut RecordsPane,
     flags: &mut UiFlags,
@@ -394,7 +414,10 @@ pub fn go_from_pane(
     sim: &mut crate::sim::Sim,
     e: &crate::challenge_list::Entry,
 ) -> Result<(), String> {
-    crate::course_run::go(runs, sim, e)?;
+    if let Err(why) = crate::course_run::go(runs, sim, e) {
+        pane.said = Some(why.clone());
+        return Err(why);
+    }
     pane.close(flags);
     if !flags.waiting {
         flags.paused = false;
@@ -490,6 +513,41 @@ mod tests {
         pane.open(&mut flags);
         go_from_pane(&mut pane, &mut flags, &mut runs, &mut sim, &yard).unwrap();
         assert!(!pane.is_open() && flags.paused, "the wait's");
+    }
+
+    /// A Go refused (to another scene, during a timed run): the pane stays open and paused
+    /// and says why, until the next key; a Go that is made closes it.
+    #[test]
+    fn a_refused_go_is_said_in_the_pane() {
+        use crate::course_run::{held_text, Held};
+        use crate::courses::{Entrant, Run};
+        let list = crate::challenge_list::list();
+        let entry = |id: &str| list.iter().find(|e| e.id == id).expect("in the list");
+        let mut runs = crate::course_run::Runs::for_tests();
+        let mut sim = crate::sim::Sim::new();
+        crate::course_run::step(&mut runs, &mut sim, false);
+        runs.run = Some((0, Run::armed(&runs.courses[0], Entrant::default())));
+        let mut flags = UiFlags {
+            help: false,
+            paused: false,
+            autodrive: false,
+            frozen: false,
+            waiting: false,
+        };
+        let mut pane = RecordsPane::default();
+        pane.open(&mut flags);
+        let why = held_text(&runs, Held::Run);
+        let out = go_from_pane(&mut pane, &mut flags, &mut runs, &mut sim, entry("coast"));
+        assert_eq!(out, Err(why.clone()));
+        assert!(pane.is_open() && flags.paused);
+        assert_eq!(pane.said, Some(why));
+        let (mut sel, mut g) = (0, crate::ghost::Choice::Own);
+        pane.apply(Pick::Down, &mut sel, list.len(), 0, &mut g);
+        assert_eq!(pane.said, None, "the next key");
+        go_from_pane(&mut pane, &mut flags, &mut runs, &mut sim, entry("coast")).unwrap_err();
+        go_from_pane(&mut pane, &mut flags, &mut runs, &mut sim, entry("yard")).unwrap();
+        assert!(!pane.is_open() && !flags.paused);
+        assert_eq!(pane.said, None);
     }
 
     #[test]

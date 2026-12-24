@@ -216,7 +216,8 @@ clicked (here with `--control`, this computer only, and a made-up key):
 ## Licence
 
 Licensed under either of the [Apache License, Version 2.0](LICENSE-APACHE) or the
-[MIT licence](LICENSE-MIT), at your option. The road scene files are offered under the
+[MIT licence](LICENSE-MIT), at your option. This covers the car models and their sources too
+([models/LICENCE.md](models/LICENCE.md)). The road scene files are offered under the
 ODbL 1.0, with credits to OpenStreetMap contributors, the Italian Ministry of the
 Environment's lidar, the Autonomous Province of Trento's lidar and Copernicus: see
 [SCENE-LICENCE.md](SCENE-LICENCE.md).

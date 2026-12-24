@@ -815,8 +815,9 @@ fn the_handbrake_holds_every_car_where_r_puts_it() {
         (h(LEVEL_HALF[0]) - h(-LEVEL_HALF[0])) / (2.0 * LEVEL_HALF[0])
     };
     let (mut up, mut down) = ((0.0, [0.0; 2], 0.0), (0.0, [0.0; 2], 0.0));
+    let ground = Sim::new().terrain;
     for s in &course.spots {
-        if firm_and_level(&c.area, s.p, s.yaw, Lie::Rolling) {
+        if firm_and_level(ground.as_ref(), s.p, s.yaw, Lie::Rolling) {
             let g = grade(s.p, s.yaw);
             if g > up.0 {
                 up = (g, s.p, s.yaw);
@@ -1575,7 +1576,10 @@ fn r_from_beyond_a_windrow_is_back_on_the_way() {
     let course = Course::circuit(c, 0);
     let field = c.area.field.as_ref().unwrap();
     let is_row = |q: [f64; 2]| field.surface(q[0], q[1]).look == Look::Windrow;
+    let sim = Sim::new();
+    let ground = sim.terrain.as_ref();
     let (mut n, mut worst_back, mut worst_off) = (0, 0.0f64, 0.0f64);
+    let mut skipped = 0;
     let mut bad = Vec::new();
     for r in &c.routes {
         let p = &r.pts;
@@ -1597,15 +1601,18 @@ fn r_from_beyond_a_windrow_is_back_on_the_way() {
                     o += 0.25;
                 }
                 let q = at(o + 2.0);
-                // On the land there (not another way's ground or windrow).
-                let sf = field.surface(q[0], q[1]);
-                if sf.line.is_some() || sf.look == Look::Windrow || !c.area.holds(q[0], q[1]) {
+                // On the land there (not another way's ground, berm or windrow).
+                if is_row(q) || !c.area.holds(q[0], q[1]) {
+                    continue;
+                }
+                if course.line_at(q).is_some() {
+                    skipped += usize::from(field.surface(q[0], q[1]).line.is_none());
                     continue;
                 }
                 n += 1;
                 // (The line the car was on before it went over: this way's.)
                 let was_on = course.line_at(p[i]);
-                let Some((s, _, _)) = course.safe_spot(q, None, &[], was_on) else {
+                let Some((s, _, _)) = course.safe_spot(ground, q, None, &[], was_on) else {
                     bad.push(format!("{} {q:.0?}: no spot", r.key));
                     continue;
                 };
@@ -1628,7 +1635,7 @@ fn r_from_beyond_a_windrow_is_back_on_the_way() {
                 // Close: as close as R from the way beside it would put it, plus the
                 // step out to the land.
                 let from_way = course
-                    .safe_spot(p[i], None, &[], None)
+                    .safe_spot(ground, p[i], None, &[], None)
                     .map_or(f64::MAX, |(w, _, _)| d2(w, p[i]));
                 if !own || back > from_way + d2(q, p[i]) + 1.0 {
                     bad.push(format!(
@@ -1650,6 +1657,9 @@ fn r_from_beyond_a_windrow_is_back_on_the_way() {
         println!("  {b}");
     }
     assert!(n > 100, "{n}");
+    // (One lies on the foot of the lap's berm beside the Trial, its cell of the ground on
+    // the land.)
+    assert!(skipped <= 1, "{skipped} on the land called a way");
     assert!(bad.is_empty());
     // (As the manual has it: measured, and 2 m of margin.)
     assert!(worst_back <= BEYOND_A_WINDROW + 2.0, "{worst_back}");

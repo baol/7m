@@ -820,6 +820,17 @@ pub struct ControlUi {
     pub card_rect: Option<Rect>,
 }
 
+impl ControlUi {
+    /// Shows `text` until `until`; one already showing stays that long instead of coming a
+    /// second time (a key pressed again and again).
+    pub fn toast(&mut self, text: String, until: f64) {
+        match self.toasts.iter_mut().find(|t| t.0 == text) {
+            Some(t) => t.1 = t.1.max(until),
+            None => self.toasts.push((text, until)),
+        }
+    }
+}
+
 struct ClientGuard(Arc<AtomicUsize>);
 impl Drop for ClientGuard {
     fn drop(&mut self) {

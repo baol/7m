@@ -1210,7 +1210,7 @@ pub static OPTIONS: &[Opt] = &[
         default: "",
         needs: None,
         check: not_empty,
-        example: "--export-models models",
+        example: "--export-models my-models",
     },
     Opt {
         name: "--selftest",

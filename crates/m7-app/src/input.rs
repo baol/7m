@@ -478,6 +478,7 @@ pub(crate) fn act(
     time: Res<Time>,
     choice: Res<crate::cars::CarChoice>,
     menu: Res<crate::touch_menu::TouchMenu>,
+    runs: Res<crate::course_run::Runs>,
     // (One parameter for these: a system takes at most 16.)
     (mut run_ask, mut start_ask, mut reset_ask): (
         ResMut<crate::course_run::RestartAsk>,
@@ -554,10 +555,11 @@ pub(crate) fn act(
         }
     }
     if pressed(Function::NextScene) && live {
-        // Next scene: parking lot -> Tusa-Cefalù (those that are baked).
+        // Next scene: parking lot -> Tusa-Cefalù (those that are baked); not during a timed
+        // run, which the toast says.
         let next = sim.0.scene.next();
-        if let Err(e) = choose_scene(&mut sim.0, next) {
-            scene_msg.toasts.push((e, scene_msg_now(&time) + 6.0));
+        if let Err(e) = choose_scene(&mut sim.0, &runs, next) {
+            scene_msg.toast(e, scene_msg_now(&time) + 6.0);
         }
     }
     if pressed(Function::InputAids) {
@@ -605,13 +607,18 @@ pub(crate) fn choose_car(
     Ok(())
 }
 
-/// Scene `id`, the car at its start (`Sim::set_scene`). The next-scene key and the touch
-/// menu come here; on an error (the scene not baked) nothing changes, it is logged and
-/// returned for the caller to show.
+/// Scene `id`, the car at its start (`Sim::set_scene`). The next-scene key, the touch menu
+/// and a Go to another scene (`course_run::go`) come here. During a timed run nothing
+/// changes, and why is returned for the caller to show (`course_run::scene_held`); on an
+/// error (the scene not baked) nothing changes either, it is logged and returned.
 pub(crate) fn choose_scene(
     sim: &mut crate::sim::Sim,
+    runs: &crate::course_run::Runs,
     id: crate::scene::SceneId,
 ) -> Result<(), String> {
+    if let Some(why) = crate::course_run::scene_held(runs) {
+        return Err(crate::course_run::held_text(runs, why));
+    }
     match sim.set_scene(id) {
         Ok(()) => {
             info!("scene: {}", id.label());
@@ -874,6 +881,15 @@ fn area_lane(sim: &crate::sim::Sim) -> Option<f64> {
 fn autodrive_area(sim: &mut crate::sim::Sim, lane: f64) -> RawInput {
     use std::sync::atomic::{AtomicU64, Ordering};
     static FEATHER: AtomicU64 = AtomicU64::new(0);
+    let mut feather = f64::from_bits(FEATHER.load(Ordering::Relaxed));
+    let raw = soft_ground(sim, lane, &mut feather);
+    FEATHER.store(feather.to_bits(), Ordering::Relaxed);
+    raw
+}
+
+/// One tick of that script (`sim.ticks` counted from its start) along z = `lane`;
+/// `feather`: how much throttle the wheelspin leaves, the caller's between ticks.
+pub(crate) fn soft_ground(sim: &mut crate::sim::Sim, lane: f64, feather: &mut f64) -> RawInput {
     let (gear, speed) = (
         sim.cars[0].car.telemetry().gear,
         sim.cars[0].car.telemetry().speed,
@@ -895,13 +911,11 @@ fn autodrive_area(sim: &mut crate::sim::Sim, lane: f64) -> RawInput {
         })
         .fold(f64::MIN, f64::max);
     let v = t.speed.max(0.0);
-    let mut feather = f64::from_bits(FEATHER.load(Ordering::Relaxed));
     if sim.ticks < 100 {
-        feather = 1.0;
+        *feather = 1.0;
     }
     // The fastest rim at most 25 % (plus 0.3 m/s) ahead of the car.
-    feather = (feather + (1.25 * v + 0.3 - rim) * 2.0 * crate::sim::DT).clamp(0.2, 1.0);
-    FEATHER.store(feather.to_bits(), Ordering::Relaxed);
+    *feather = (*feather + (1.25 * v + 0.3 - rim) * 2.0 * crate::sim::DT).clamp(0.2, 1.0);
     let cg = sim.cars[0].car.cg_position();
     let aim_z = if (5.0..9.0).contains(&time) {
         lane + 3.0 * (std::f64::consts::TAU * (time - 5.0) / 2.0).sin()
@@ -915,7 +929,7 @@ fn autodrive_area(sim: &mut crate::sim::Sim, lane: f64) -> RawInput {
     let steer = (3.0 * local.z.atan2(local.x.max(0.1))).clamp(-1.0, 1.0);
     let (throttle, brake) = if time < 9.0 {
         let want = if time < 5.0 { 8.0 } else { 10.0 };
-        (((want - v) * 0.5 + 0.3).clamp(0.0, 1.0).min(feather), 0.0)
+        (((want - v) * 0.5 + 0.3).clamp(0.0, 1.0).min(*feather), 0.0)
     } else {
         (0.0, 0.9)
     };
@@ -1085,6 +1099,7 @@ mod tests {
         w.init_resource::<crate::records_pane::RecordsPane>();
         w.init_resource::<crate::esc::QuitCard>();
         w.init_resource::<crate::course_run::ResetAsk>();
+        w.insert_resource(crate::course_run::Runs::for_tests());
         w
     }
 
@@ -1392,6 +1407,49 @@ mod tests {
         assert_eq!(sim.scene, want);
         assert!(at_start(sim));
         assert!(w.resource::<crate::control::ControlUi>().toasts.is_empty());
+    }
+
+    /// G during a timed run: the scene and the run stay, and a toast says why and the way
+    /// out, one however often G is pressed, its time running from the last press; back to the start (Cmd-R / Ctrl-R) ends the run, and G changes the scene again.
+    #[test]
+    fn g_key_waits_for_a_timed_run() {
+        use crate::course_run::{arm_here, held_text, update_runs, Held, Runs};
+        use crate::courses::Phase;
+        use bevy::ecs::system::RunSystemOnce;
+        use bevy::prelude::KeyCode;
+        let mut sim = crate::sim::Sim::new();
+        let (p, yaw) = crate::test_yard::TestYard::shared().start("yard").unwrap();
+        sim.teleport(0, p, yaw);
+        sim.tick(&Default::default());
+        let mut runs = Runs::for_tests();
+        arm_here(&mut runs, &mut sim);
+        let gen = sim.scene_gen;
+        let mut w = world(sim);
+        w.insert_resource(runs);
+        press(&mut w, KeyCode::KeyG);
+        let sim = &w.resource::<crate::SimRes>().0;
+        assert_eq!((sim.scene, sim.scene_gen), (SceneId::Lot, gen));
+        let runs = w.resource::<Runs>();
+        assert_eq!(runs.run.as_ref().map(|r| r.1.phase), Some(Phase::Armed));
+        let toasts = &w.resource::<crate::control::ControlUi>().toasts;
+        assert_eq!(toasts.len(), 1);
+        assert_eq!(toasts[0].0, held_text(runs, Held::Run));
+        let until = toasts[0].1;
+        w.resource_mut::<bevy::prelude::Time>()
+            .advance_by(std::time::Duration::from_secs(1));
+        press(&mut w, KeyCode::KeyG);
+        let toasts = &w.resource::<crate::control::ControlUi>().toasts;
+        assert_eq!(toasts.len(), 1, "the same line");
+        assert!((toasts[0].1 - until - 1.0).abs() < 1e-9, "a second longer");
+        press_cmd(&mut w, KeyCode::KeyR);
+        w.resource_mut::<crate::SimRes>()
+            .0
+            .tick(&Default::default());
+        w.run_system_once(update_runs).unwrap();
+        assert!(w.resource::<Runs>().run.is_none(), "ended");
+        press(&mut w, KeyCode::KeyG);
+        assert_ne!(w.resource::<crate::SimRes>().0.scene_gen, gen);
+        assert_eq!(w.resource::<crate::control::ControlUi>().toasts.len(), 1);
     }
 
     // Characterisation of the J, L, V and N paths, written before they were shared with

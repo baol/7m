@@ -285,6 +285,10 @@ Points that hold the design together:
   in the browser too, where there are no folders and no threads and they are read one after
   another. For now they are written from the builders, and a test holds each to a fresh
   export: the code is the source, the file the copy.
+- **The Blender cars' sources stand beside the game.** `models/` holds the scripts that build the
+  cars in Blender, their starting files and the steps they share; what they make goes to
+  `target/models/`. The game does not read the folder; `--models DIR` takes the built files of
+  four cars so far.
 - **What stands on a body is apart from it.** Mirrors, wipers, aerials, tailpipes, racks, the
   roadster's hoop and what a trim adds (`trim_`) are nodes of their own
   (`model_contract::ATTACHMENTS`), split from the builders' one mesh by the export. The
@@ -308,7 +312,9 @@ Points that hold the design together:
 - **Timed runs are data in the core, drawn outside it.** A run's rules, penalties, best
   times and laps are plain data (`courses`, `laps`, `results`); `course_run` watches the
   car after each physics step and queues what the run HUD shows, `run_hud` draws it in egui
-  and `name_prompt` asks who is driving. `start_arrow` points to the starts, and marks them
+  and notes back whether a finish or lap card is up (the player's scene changes wait for a
+  run and its card, `course_run::scene_held`, asked in `input::choose_scene`), and
+  `name_prompt` asks who is driving. `start_arrow` points to the starts, and marks them
   on the minimaps, from the `world::StartSpot`s the start markers leave in the world. Times
   are saved in game runs only, never by a tool run.
 - **A drawn car is a root with what it shows.** `car_view::spawn_kind` draws a car of any

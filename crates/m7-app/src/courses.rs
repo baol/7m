@@ -44,9 +44,9 @@
 //!   record, as a station missed whole makes a lap no time. Its one penalty is
 //!   `ROAD_RESET_S` per reset while the clock runs (`Run::road_reset`).
 
-use crate::circuit::Circuit;
+use crate::circuit::{Circuit, Way};
 use crate::test_yard::{Check, TestYard};
-use crate::training::{Area, Look};
+use m7_physics::Terrain;
 use std::f64::consts::TAU;
 
 /// Penalty per cone knocked over [s] (design choice).
@@ -73,7 +73,7 @@ pub const RESET_CLEAR: f64 = 3.0;
 /// the windrows' 10 cm of loose dirt are not; the margin keeps every layer clear of the
 /// boundary).
 pub const FIRM_DEPTH: f64 = 0.06;
-/// No spot in a dip deeper than this [m] (a choice; `Lie`, `Spot::hollow`).
+/// No spot in a dip deeper than this [m] (a choice; `Lie`, `hollows`).
 pub const DIP: f64 = 0.05;
 /// Level: the ground under the car within this of the spot's height [m], carried along
 /// its grade on rolling ground (`Lie::Rolling`) (a choice).
@@ -176,12 +176,13 @@ pub struct Step {
 pub enum Lie {
     /// A level place at the lot's level (the Test Yard; the coast road has no spots):
     /// the ground under the car within `LEVEL` of the spot's height, the spot no more
-    /// than `DIP` below the place's level 0.
+    /// than `DIP` below the place's level, 0 (a place at another height needs its level
+    /// told here first).
     Level,
     /// Rolling ground (the Scrub Loop): along the car's heading a steady grade of at most
     /// `GRADE_MAX` (the heights `LEVEL_HALF[0]` before and after the spot), the ground
     /// under the car within `LEVEL` of that grade carried through the spot (across the
-    /// heading: level, as on `Level`); and not where water would stand (`Spot::hollow`).
+    /// heading: level, as on `Level`); and not where water would stand (`hollows`).
     Rolling,
 }
 
@@ -196,8 +197,6 @@ pub struct Spot {
     /// Which of the course's ways it is on (`Course::ways`) and how far along it [m].
     pub way: usize,
     pub s: f64,
-    /// Where water would stand, on rolling ground (`Lie::Rolling`, `hollows`): no spot.
-    pub hollow: bool,
 }
 
 /// How far ahead along the way R may put the car on rolling ground [m]
@@ -264,9 +263,10 @@ pub struct Course {
     /// (posts, parked cars: centre and radius).
     pub spots: Vec<Spot>,
     pub obstacles: Vec<([f64; 2], f64)>,
-    /// The ways the spots lie on: the line each is (`Course::line_at`), its length [m]
-    /// and whether it comes round to its start.
-    pub ways: Vec<(&'static str, f64, bool)>,
+    /// The ways the spots lie on (`Spot::way`), then any with none on it (the way in from
+    /// the loop's gate): the line each is (`Course::line_at`) and its shape. None in the
+    /// Test Yard, whose spots lie on straight lines between the challenges.
+    pub ways: Vec<(&'static str, Way)>,
     /// How the place's ground is judged for those spots.
     pub lie: Lie,
 }
@@ -301,22 +301,18 @@ impl Course {
         let main = &c.routes[0].pts;
         let main_tags = tag_route(&steps, main, 0, true);
         let mut spots = spots_of(main, &main_tags, 0);
-        hollows(&c.area, &mut spots, true);
         for (w, r) in c.routes.iter().enumerate().skip(1) {
             let k = nearest(main, r.pts[0]);
-            let mut more = spots_of(&r.pts, &tag_route(&steps, &r.pts, main_tags[k], true), w);
-            hollows(&c.area, &mut more, false);
+            let more = spots_of(&r.pts, &tag_route(&steps, &r.pts, main_tags[k], true), w);
             spots.extend(more);
         }
-        // (The lap's line is "A", the Trial's its own key: `circuit`'s surfaces.)
-        let ways = c
-            .routes
-            .iter()
-            .enumerate()
-            .map(|(w, r)| {
-                let line = if w == 0 { "A" } else { r.key };
-                (line, c.geo.ways[w].len, c.geo.ways[w].closed)
-            })
+        // (The lap's line is "A", the way in from the gate's too, the Trial's its own key.)
+        let line = |w: usize| match c.routes.get(w) {
+            Some(r) if w > 0 => r.key,
+            _ => "A",
+        };
+        let ways = (c.geo.ways.iter().enumerate())
+            .map(|(w, way)| (line(w), way.clone()))
             .collect();
         // What R keeps clear of: the posts, and all that is solid on the land (a box as
         // the circle round it).
@@ -400,7 +396,7 @@ impl Course {
             box_yaw: 0.0,
             spots,
             obstacles: y.parked.iter().map(|&(p, _)| (p, PARKED_R)).collect(),
-            ways: vec![("A", 0.0, false)],
+            ways: Vec::new(),
             lie: Lie::Level,
         }
     }
@@ -428,16 +424,17 @@ impl Course {
         p[0] >= b[0] && p[0] <= b[1] && p[1] >= b[2] && p[1] <= b[3]
     }
 
-    /// The line the car at `p` is on: "A" (the lap's own; the yard's ground), or the
-    /// other line's key ("trial"); None on the land (no way's ground under it: the land,
-    /// a bank, a windrow) or off the place's ground.
+    /// The line the car at `p` is on, by the ways' own widths: "A" (the lap's own) or the
+    /// other way's key ("trial"), the one whose track `p` is furthest within or nearest
+    /// to, on it or on its berm's face (`Way::past_edge`); None off every way (the land, a
+    /// windrow) and in a place that has none (the Test Yard, the coast road).
     pub fn line_at(&self, p: [f64; 2]) -> Option<&'static str> {
-        line_of(self.area()?, p)
-    }
-
-    /// The place's ground (none on the coast road: a scene's, with no safe spots).
-    pub fn area(&self) -> Option<&'static Area> {
-        self.place.def().lot.as_ref().map(|c| (c.area)())
+        self.ways
+            .iter()
+            .filter_map(|(line, way)| Some((*line, way.past_edge(p)?)))
+            .min_by(|(_, a), (_, b)| a.0.total_cmp(&b.0))
+            .filter(|(_, (u, face))| *u <= 0.0 || *face)
+            .map(|(line, _)| line)
     }
 
     /// Whether a spot tagged `tag` lies behind the run waiting at step `step` (not past
@@ -465,15 +462,15 @@ impl Course {
     /// where they stand now), the posts and the parked cars by `RESET_CLEAR`, on firm
     /// ground (no soil or a layer at most `FIRM_DEPTH` deep: not the bog's mud or the
     /// Trial's loam; not in a dip such as the ford) and level or on a steady grade
-    /// (`firm_and_level`, by the place's `Lie`). None if there is none.
+    /// (`firm_and_level`, by the place's `Lie`), as `ground` has it. None if there is none.
     pub fn safe_spot(
         &self,
+        ground: &dyn Terrain,
         car: [f64; 2],
         step: Option<usize>,
         cones: &[[f64; 2]],
         was_on: Option<&'static str>,
     ) -> Option<([f64; 2], f64, usize)> {
-        let area = self.area()?;
         let d = |p: [f64; 2], q: [f64; 2]| (p[0] - q[0]).hypot(p[1] - q[1]);
         let mut near: Vec<(f64, &Spot)> = self
             .spots
@@ -488,19 +485,18 @@ impl Course {
                     .obstacles
                     .iter()
                     .all(|&(c, r)| d(c, s.p) >= RESET_CLEAR + r)
-                && !s.hollow
-                && firm_and_level(area, s.p, s.yaw, self.lie)
+                && firm_and_level(ground, s.p, s.yaw, self.lie)
         };
-        // On the line the car is on: a car on the Trial back on the Trial, a car on the
-        // lap back on the lap (where the Trial climbs the knoll beside the carousel, the
-        // other is nearer than a firm spot of one's own); a car on the land (over a
-        // windrow) back on the line it was last on (`was_on`, `Course::line_at`), else
-        // the one of the spot nearest it. Only if there is no such spot, anywhere.
-        let line = |p: [f64; 2]| line_of(area, p);
-        let car_line = line(car)
-            .or(was_on)
-            .or_else(|| near.first().and_then(|(_, s)| line(s.p)));
         if self.lie == Lie::Rolling {
+            // On the line the car is on: a car on the Trial back on the Trial, a car on
+            // the lap back on the lap (where the Trial climbs the knoll beside the
+            // carousel, the other is nearer than a firm spot of one's own); a car on the
+            // land (over a windrow) back on the line it was last on (`was_on`), else the
+            // one of the spot nearest it.
+            let line = |p: [f64; 2]| self.line_at(p);
+            let car_line = line(car)
+                .or(was_on)
+                .or_else(|| near.first().and_then(|(_, s)| line(s.p)));
             // On rolling ground: the first such spot back along the car's way from
             // beside it, never more than `R_AHEAD` ahead (along the way, from the
             // way's spot nearest the car; round the lap, the shorter way round). From
@@ -508,9 +504,13 @@ impl Course {
             // not a way across. None if there is none: the caller rights the car
             // where it is.
             let w = self.ways.iter().position(|x| Some(x.0) == car_line)?;
-            let (_, len, closed) = self.ways[w];
-            let own = || self.spots.iter().filter(move |s| s.way == w);
-            let at = own().min_by(|a, b| d(a.p, car).total_cmp(&d(b.p, car)))?.s;
+            let (len, closed) = (self.ways[w].1.len, self.ways[w].1.closed);
+            let own: Vec<Spot> = self.spots.iter().filter(|s| s.way == w).copied().collect();
+            let hollow = hollows(ground, &own, closed);
+            let at = own
+                .iter()
+                .min_by(|a, b| d(a.p, car).total_cmp(&d(b.p, car)))?
+                .s;
             let ahead = |s: &Spot| {
                 let a = s.s - at;
                 if closed {
@@ -519,40 +519,33 @@ impl Course {
                     a
                 }
             };
-            return own()
-                .filter(|s| {
-                    ahead(s) <= R_AHEAD
-                        && self.behind(s.tag, step)
-                        && line(s.p) == car_line
-                        && ok(s)
-                })
-                .max_by(|a, b| ahead(a).total_cmp(&ahead(b)))
+            // (From the car back, so the ground is asked only as far as it must be.)
+            let mut back: Vec<(f64, &Spot)> = own
+                .iter()
+                .zip(&hollow)
+                .filter(|(s, &h)| !h && ahead(s) <= R_AHEAD && self.behind(s.tag, step))
+                .map(|(s, _)| (ahead(s), s))
+                .collect();
+            back.sort_by(|a, b| b.0.total_cmp(&a.0));
+            return back
+                .into_iter()
+                .map(|(_, s)| s)
+                .find(|s| line(s.p) == car_line && ok(s))
                 .map(|s| (s.p, s.yaw, s.tag));
         }
-        near.iter()
-            .map(|(_, s)| *s)
-            .find(|s| line(s.p) == car_line && ok(s))
-            .or_else(|| near.iter().map(|(_, s)| *s).find(|s| ok(s)))
+        near.into_iter()
+            .map(|(_, s)| s)
+            .find(|s| ok(s))
             .map(|s| (s.p, s.yaw, s.tag))
     }
-}
-
-/// The line at `p` (`Course::line_at`).
-fn line_of(area: &Area, p: [f64; 2]) -> Option<&'static str> {
-    if let Some(f) = &area.field {
-        return f.surface(p[0], p[1]).line;
-    }
-    area.piece_at(p[0], p[1])
-        .filter(|q| !matches!(q.look, Look::Scrub | Look::Windrow))
-        .map(|_| "A")
 }
 
 /// Firm and level (or on a steady grade, on rolling ground: `Lie`) for a car put down at
 /// `p` facing `yaw` (`Course::safe_spot`): firm under the whole of the car's footprint
 /// (`LEVEL_HALF` along and across, every half metre), not only at the spot (a spot at a
 /// bog's edge would put the front wheels in it).
-pub fn firm_and_level(area: &Area, p: [f64; 2], yaw: f64, lie: Lie) -> bool {
-    let h0 = area.height(p[0], p[1]);
+pub fn firm_and_level(ground: &dyn Terrain, p: [f64; 2], yaw: f64, lie: Lie) -> bool {
+    let h0 = ground.height(p[0], p[1]);
     if lie == Lie::Level && h0 < -DIP {
         return false;
     }
@@ -570,8 +563,9 @@ pub fn firm_and_level(area: &Area, p: [f64; 2], yaw: f64, lie: Lie) -> bool {
                 (0.5 * i as f64).clamp(-LEVEL_HALF[0], LEVEL_HALF[0]),
                 (0.5 * k as f64).clamp(-LEVEL_HALF[1], LEVEL_HALF[1]),
             );
-            if area
-                .ground(q[0], q[1])
+            let y = ground.height(q[0], q[1]);
+            if ground
+                .ground_near(q[0], q[1], y)
                 .soil
                 .is_some_and(|s| s.depth > FIRM_DEPTH)
             {
@@ -581,7 +575,7 @@ pub fn firm_and_level(area: &Area, p: [f64; 2], yaw: f64, lie: Lie) -> bool {
     }
     let at = |u: f64, v: f64| {
         let q = xz(u, v);
-        area.height(q[0], q[1])
+        ground.height(q[0], q[1])
     };
     // The grade along: none on a level place; on rolling ground the steady grade
     // through the heights at either end of the car's footprint, at most `GRADE_MAX`.
@@ -688,21 +682,23 @@ fn spots_of(pts: &[[f64; 2]], tags: &[usize], way: usize) -> Vec<Spot> {
                 tag: tags[i],
                 way,
                 s,
-                hollow: false,
             }
         })
         .collect()
 }
 
-/// A way's spots (`spots_of`, in order along it; `closed`: round) on rolling ground,
-/// marked where water would stand (`Spot::hollow`): more than `DIP` below the lower of
+/// Which of a way's spots (`spots_of`, in order along it; `closed`: round) on rolling
+/// ground lie where water would stand: more than `DIP` below the lower of
 /// the highest ground along the way within `HOLLOW_RUN` behind it and the highest within
 /// `HOLLOW_RUN` ahead (the ford's bed, the bottom of a dip of the way, a whoop's trough).
 /// Along the way's own line, not straight on: round a bend a straight line leaves the
 /// track for the windrows and the land.
-fn hollows(area: &Area, spots: &mut [Spot], closed: bool) {
+fn hollows(ground: &dyn Terrain, spots: &[Spot], closed: bool) -> Vec<bool> {
     let n = spots.len();
-    let h: Vec<f64> = spots.iter().map(|s| area.height(s.p[0], s.p[1])).collect();
+    let mut hollow = vec![false; n];
+    let h: Vec<f64> = (spots.iter())
+        .map(|s| ground.height(s.p[0], s.p[1]))
+        .collect();
     let mut run = 0.0;
     let mut k = 0;
     while k + 1 < n && run < HOLLOW_RUN {
@@ -722,14 +718,15 @@ fn hollows(area: &Area, spots: &mut [Spot], closed: bool) {
                 })
                 .fold(f64::MIN, f64::max)
         };
-        spots[i].hollow = rim(-1).min(rim(1)) - h[i] > DIP;
+        hollow[i] = rim(-1).min(rim(1)) - h[i] > DIP;
     }
     // An open way's two end spots have ground on one side only (no rim on the other, so
     // never a hollow by the rule above): each is taken as the spot next to it.
     if !closed && n > 2 {
-        spots[0].hollow = spots[1].hollow;
-        spots[n - 1].hollow = spots[n - 2].hollow;
+        hollow[0] = hollow[1];
+        hollow[n - 1] = hollow[n - 2];
     }
+    hollow
 }
 
 /// The index of the point of `pts` nearest `q`.
@@ -1697,6 +1694,9 @@ pub fn clock_text(t: f64) -> String {
 }
 
 #[cfg(test)]
+pub(crate) use tests::{lap_seen, yard_seen};
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use std::f64::consts::PI;
@@ -1716,6 +1716,8 @@ mod tests {
         fwd: [f64; 2],
         cones: Vec<(f64, f64)>,
         events: Vec<Event>,
+        /// Every observation fed.
+        seen: Vec<Obs>,
     }
 
     impl<'a> Drive<'a> {
@@ -1729,6 +1731,7 @@ mod tests {
                 fwd,
                 cones: vec![(0.0, 1.0); n],
                 events: Vec::new(),
+                seen: Vec::new(),
             };
             d.feed(0.0);
             d
@@ -1753,6 +1756,7 @@ mod tests {
                 fwd: self.fwd,
                 speed,
             };
+            self.seen.push(o);
             let ev = self.run.update(self.course, o, &self.cones);
             self.events.extend(ev);
         }
@@ -1992,6 +1996,12 @@ mod tests {
         assert!(d.finished().is_empty());
         d.wait(1.5);
         (d, t_start)
+    }
+
+    /// What the yard's scripted clean run sees, from standing in the start box to standing in
+    /// the parking bay (for `course_run`'s tests, which put a car along it).
+    pub(crate) fn yard_seen() -> Vec<Obs> {
+        yard_run(Faults::default()).0.seen
     }
 
     #[test]
@@ -2302,6 +2312,16 @@ mod tests {
         d.go(add(m0, f0, 3.0), false);
         assert_eq!(d.run.phase, Phase::Running);
         d
+    }
+
+    /// What a scripted clean lap of the loop sees, from 6 m before the line to 3 m past it (as
+    /// `yard_seen`).
+    pub(crate) fn lap_seen() -> Vec<Obs> {
+        let c = Circuit::new();
+        let course = Course::circuit(&c, 0);
+        let mut d = circuit_start(&course, &c);
+        circuit_lap(&mut d, &c, &[]);
+        d.seen
     }
 
     #[test]
@@ -2979,5 +2999,279 @@ mod tests {
     fn segments_cross() {
         assert!(crosses([0.0, -1.0], [0.0, 1.0], [-1.0, 0.0], [1.0, 0.0]));
         assert!(!crosses([2.0, -1.0], [2.0, 1.0], [-1.0, 0.0], [1.0, 0.0]));
+    }
+
+    /// A ground made of a height and a soil depth at each (x, z) (none: firm).
+    struct Land<H, S>(H, S);
+
+    impl<H, S> Terrain for Land<H, S>
+    where
+        H: Fn(f64, f64) -> f64 + Send + Sync,
+        S: Fn(f64, f64) -> Option<f64> + Send + Sync,
+    {
+        fn height(&self, x: f64, z: f64) -> f64 {
+            self.0(x, z)
+        }
+        fn ground_near(&self, x: f64, z: f64, _y: f64) -> m7_physics::Ground {
+            match self.1(x, z) {
+                Some(d) => {
+                    m7_physics::Ground::loose(0.3, m7_physics::SoilKind::Mud.soil().with_depth(d))
+                }
+                None => m7_physics::Ground::rigid(1.0),
+            }
+        }
+    }
+
+    const FIRM: fn(f64, f64) -> Option<f64> = |_, _| None;
+    const LEVEL_LAND: fn(f64, f64) -> f64 = |_, _| 0.0;
+
+    /// The ground R puts a car on: firm under all of the car, level or on a grade the
+    /// handbrake holds, no step near.
+    #[test]
+    fn firm_and_level_by_the_ground() {
+        let at = [10.0, -4.0];
+        let ok = |g: &dyn Terrain, lie| firm_and_level(g, at, 0.0, lie);
+        let both = |g: &dyn Terrain| (ok(g, Lie::Level), ok(g, Lie::Rolling));
+        assert_eq!(both(&Land(LEVEL_LAND, FIRM)), (true, true));
+        // Soft ground under the front wheels only; as deep as `FIRM_DEPTH` is firm.
+        let soft = |depth: f64| {
+            Land(LEVEL_LAND, move |x: f64, _: f64| {
+                (x > 12.0).then_some(depth)
+            })
+        };
+        assert_eq!(both(&soft(FIRM_DEPTH + 0.01)), (false, false));
+        assert_eq!(both(&soft(FIRM_DEPTH)), (true, true));
+        // Soft ground just past the car's nose.
+        let past = Land(LEVEL_LAND, |x: f64, _: f64| {
+            (x > 10.0 + LEVEL_HALF[0] + 0.01).then_some(0.3)
+        });
+        assert_eq!(both(&past), (true, true));
+        // A steady grade along the car, up and down: on rolling ground up to `GRADE_MAX`.
+        for g in [0.09, -0.09] {
+            assert_eq!(
+                both(&Land(move |x: f64, _: f64| g * (x - 10.0), FIRM)),
+                (false, true)
+            );
+        }
+        for g in [0.11, -0.11] {
+            assert!(!ok(&Land(move |x: f64, _: f64| g * x, FIRM), Lie::Rolling));
+        }
+        // A slope across the car: more than `LEVEL` over its half width.
+        assert!(!ok(
+            &Land(|_: f64, z: f64| 0.14 * (z + 4.0), FIRM),
+            Lie::Rolling
+        ));
+        assert!(ok(
+            &Land(|_: f64, z: f64| 0.10 * (z + 4.0), FIRM),
+            Lie::Rolling
+        ));
+        // Facing another way (yaw turns +X towards -Z): soft ground ahead of the car and
+        // not behind it, a grade along its heading and none across.
+        let yaw = 0.5 * PI;
+        for (z, firm) in [(-4.0 - 2.0, false), (-4.0 - 3.0, true)] {
+            let g = Land(LEVEL_LAND, move |_: f64, w: f64| (w < z).then_some(0.3));
+            assert_eq!(
+                firm_and_level(&g, at, yaw, Lie::Rolling),
+                firm,
+                "soft from {z}"
+            );
+        }
+        let hill = Land(|_: f64, z: f64| 0.09 * z, FIRM);
+        assert!(firm_and_level(&hill, at, yaw, Lie::Rolling));
+        let steep = Land(|_: f64, z: f64| 0.11 * z, FIRM);
+        assert!(!firm_and_level(&steep, at, yaw, Lie::Rolling));
+        // A kerb 4 m ahead, and one past `STEP_RUN`.
+        let kerb = |x0: f64| Land(move |x: f64, _: f64| if x > x0 { 0.1 } else { 0.0 }, FIRM);
+        assert_eq!(both(&kerb(14.0)), (false, false));
+        assert_eq!(both(&kerb(10.0 + STEP_RUN + 0.2)), (true, true));
+        // Below a level place's own level.
+        let low = Land(|_: f64, _: f64| -DIP - 0.01, FIRM);
+        assert_eq!(both(&low), (false, true));
+    }
+
+    /// Where water would stand along a way: in a dip with a rim on both sides, not on a
+    /// slope, a rise, or a step down with no far rim.
+    #[test]
+    fn hollows_by_the_ground() {
+        let pts: Vec<[f64; 2]> = (0..=60).map(|i| [i as f64, 0.0]).collect();
+        let spots = spots_of(&pts, &[0; 61], 0);
+        // 0.4 m deep, 7 m either way of x = 30.
+        let dip = |x: f64, _: f64| -0.4 * (1.0 - ((x - 30.0) / 7.0).powi(2)).max(0.0);
+        let h = hollows(&Land(dip, FIRM), &spots, false);
+        for (i, &h) in h.iter().enumerate() {
+            assert_eq!(h, -dip(i as f64, 0.0) > DIP, "at {i} m");
+        }
+        assert_eq!(h.iter().filter(|h| **h).count(), 13);
+        for land in [
+            (|x, _| 0.08 * x) as fn(f64, f64) -> f64,
+            |x, _| -0.1 * (x - 30.0f64).abs(),
+            |x, _| if x > 30.0 { -0.5 } else { 0.0 },
+        ] {
+            assert!(!hollows(&Land(land, FIRM), &spots, false).contains(&true));
+        }
+        // The last spot has no far rim of its own: it is as the one before it.
+        let end = |x: f64, _: f64| if (56.5..59.5).contains(&x) { -0.3 } else { 0.0 };
+        let h = hollows(&Land(end, FIRM), &spots, false);
+        assert!(h[59] && h[60] && !h[0]);
+        // A way that comes round: a dip across its first and last point.
+        let ring: Vec<[f64; 2]> = (0..80)
+            .map(|i| {
+                let a = std::f64::consts::TAU * i as f64 / 80.0;
+                [13.0 * a.cos(), 13.0 * a.sin()]
+            })
+            .collect();
+        let spots = spots_of(&ring, &[0; 80], 0);
+        let dip = |x: f64, _: f64| if x > 12.0 { -0.3 } else { 0.0 };
+        let closed = hollows(&Land(dip, FIRM), &spots, true);
+        assert!(closed[0] && closed[1] && closed[79] && !closed[40]);
+        assert!(!hollows(&Land(dip, FIRM), &spots, false)[1], "one rim only");
+    }
+
+    /// The line a car is on, by the ways' widths.
+    #[test]
+    fn line_at_by_the_ways() {
+        let c = Circuit::new();
+        let course = Course::circuit(&c, 0);
+        let (lap, trial) = (&c.geo.ways[0], &c.geo.ways[1]);
+        // Every 20 m: to the track's edge, on a berm's crest, not beyond its foot.
+        let mut berms = 0;
+        for s in (0..lap.len as usize).step_by(20).map(|s| s as f64) {
+            let side = lap.at(s).side;
+            let ends = |out: f64| lap.across(s, out);
+            for k in 0..2 {
+                let berm = side[k].berm > 0.5;
+                berms += usize::from(berm);
+                let (verge, row_w) = (side[k].verge, side[k].row_w);
+                let crest = if berm { Some("A") } else { None };
+                for (out, want) in [
+                    (-0.2, Some("A")),
+                    (verge + 0.5 * row_w, crest),
+                    (verge + row_w + 0.3, None),
+                ] {
+                    let q = ends(out)[k];
+                    // (Not where the Trial or the gate's way joins: that one is nearer.)
+                    let other = |w: &Way| w.past_edge(q).is_some_and(|(u, _)| u < out);
+                    if !c.geo.ways[1..].iter().any(other) {
+                        assert_eq!(course.line_at(q), want, "{s} m, {q:?}");
+                    }
+                }
+            }
+        }
+        assert!(berms > 3, "{berms} berms met");
+        // Where the Trial leaves the lap, both under the car: the one it is further within.
+        let both = (0..trial.len as usize)
+            .map(|s| trial.at(s as f64).p)
+            .filter(|&p| lap.past_edge(p).is_some_and(|(u, _)| u < 0.0))
+            .map(|p| {
+                let lap_first = lap.past_edge(p) < trial.past_edge(p);
+                let want = if lap_first { "A" } else { "trial" };
+                assert_eq!(course.line_at(p), Some(want), "{p:?}");
+                lap_first
+            })
+            .collect::<Vec<_>>();
+        assert!(both.contains(&true) && both.contains(&false));
+        // On the way in from the gate, clear of the lap: the lap's.
+        let gate = &c.geo.ways[2];
+        let p = (gate.pts.iter().map(|p| p.p))
+            .find(|&p| lap.past_edge(p).is_none_or(|(u, _)| u > 2.0))
+            .unwrap();
+        assert_eq!(course.line_at(p), Some("A"), "{p:?}");
+        // Over the knoll, away from the lap.
+        let top = trial.along([230.0, -62.0]);
+        assert_eq!(course.line_at(trial.at(top).p), Some("trial"));
+        assert_eq!(course.line_at(trial.across(top, 0.1)[0]), None);
+        // The infield.
+        assert_eq!(course.line_at([240.0, 60.0]), None);
+    }
+
+    /// R on the loop: beside the car on good ground, back along its own way out of soft
+    /// ground, a hollow or a steep place, never past a line still ahead, never on a cone,
+    /// and nowhere when there is no good ground.
+    #[test]
+    fn safe_spot_by_the_ground() {
+        let c = Circuit::new();
+        let course = Course::circuit(&c, 0);
+        let lap = &c.geo.ways[0];
+        let d = |p: [f64; 2], q: [f64; 2]| (p[0] - q[0]).hypot(p[1] - q[1]);
+        let level = Land(LEVEL_LAND, FIRM);
+        let s0 = 300.0;
+        let car = lap.at(s0).p;
+        let back = |p: [f64; 2]| s0 - lap.along(p);
+        // Beside it, facing along the way.
+        let (p, yaw, _) = course.safe_spot(&level, car, None, &[], None).unwrap();
+        assert!(d(p, car) <= 1.0, "{p:?} from {car:?}");
+        let t = lap.at(lap.along(p)).t;
+        assert!(yaw.cos() * t[0] - yaw.sin() * t[1] > 0.99);
+        // In a bog 8 m round the car: back out of it, the whole car clear.
+        let bog = Land(LEVEL_LAND, |x: f64, z: f64| {
+            (d([x, z], car) < 8.0).then_some(0.3)
+        });
+        let (p, ..) = course.safe_spot(&bog, car, None, &[], None).unwrap();
+        assert!((8.0..14.0).contains(&back(p)), "{} m back", back(p));
+        // In a dip as deep and wide.
+        let dip = Land(
+            |x: f64, z: f64| -0.4 * (1.0 - (d([x, z], car) / 8.0).powi(2)).max(0.0),
+            FIRM,
+        );
+        let (p, ..) = course.safe_spot(&dip, car, None, &[], None).unwrap();
+        assert!((6.0..14.0).contains(&back(p)), "{} m back", back(p));
+        // A cone on the good spot.
+        let (p, ..) = course.safe_spot(&level, car, None, &[car], None).unwrap();
+        assert!((RESET_CLEAR..RESET_CLEAR + 1.5).contains(&d(p, car)));
+        // Past the first station's line with the run still waiting for it: not past it.
+        let ford = c.stations[1].s;
+        let past = lap.at(ford + 5.0).p;
+        let (p, ..) = course.safe_spot(&level, past, Some(0), &[], None).unwrap();
+        let at = lap.along(p);
+        assert!(
+            (ford - 1.5..=ford).contains(&at),
+            "at {at}, the line at {ford}"
+        );
+        // Off the track: the line it was last on.
+        // (On the infield, nearer the lap: with nothing known, back to that.)
+        let off = [240.0, 60.0];
+        assert_eq!(course.line_at(off), None);
+        for (was_on, want) in [(None, "A"), (Some("trial"), "trial"), (Some("A"), "A")] {
+            let (p, ..) = course.safe_spot(&level, off, None, &[], was_on).unwrap();
+            assert_eq!(course.line_at(p), Some(want), "last on {was_on:?}");
+        }
+        // Soft everywhere, or steep everywhere.
+        let mud = Land(LEVEL_LAND, |_: f64, _: f64| Some(0.3));
+        assert!(course.safe_spot(&mud, car, None, &[], None).is_none());
+        let side = Land(|x: f64, z: f64| 0.2 * x + 0.2 * z, FIRM);
+        assert!(course.safe_spot(&side, car, None, &[], None).is_none());
+    }
+
+    /// R in the Test Yard: the nearest good spot, whatever line the car was on before
+    /// (across the wet pad, over from the loop).
+    #[test]
+    fn safe_spot_in_the_yard_is_the_nearest() {
+        let y = TestYard::shared();
+        let course = Course::yard(y, 0);
+        let ground = crate::sim::Sim::new().terrain;
+        // South-west of the wet pad, and on the pad itself.
+        for car in [[42.3, 162.9], [78.0, 170.0]] {
+            let nearest = course
+                .spots
+                .iter()
+                .filter(|s| {
+                    let d = |q: [f64; 2]| (s.p[0] - q[0]).hypot(s.p[1] - q[1]);
+                    course.cones.iter().all(|&c| d(c) >= RESET_CLEAR)
+                        && course
+                            .obstacles
+                            .iter()
+                            .all(|&(c, r)| d(c) >= RESET_CLEAR + r)
+                        && firm_and_level(ground.as_ref(), s.p, s.yaw, course.lie)
+                })
+                .map(|s| (s.p[0] - car[0]).hypot(s.p[1] - car[1]))
+                .fold(f64::MAX, f64::min);
+            for was_on in [None, Some("A"), Some("trial")] {
+                let (p, ..) = course
+                    .safe_spot(ground.as_ref(), car, None, &course.cones, was_on)
+                    .unwrap();
+                let d = (p[0] - car[0]).hypot(p[1] - car[1]);
+                assert_eq!(d, nearest, "from {car:?}, last on {was_on:?}: {p:?}");
+            }
+        }
     }
 }

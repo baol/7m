@@ -177,6 +177,8 @@ mod store;
 mod stream;
 mod structures_view;
 mod telemetry;
+#[cfg(test)]
+mod test_ground;
 mod test_yard;
 mod test_yard_view;
 mod training;

@@ -251,10 +251,49 @@ mod tests {
     use super::*;
     use crate::sim::Sim;
 
-    /// The ground reaching each wheel in the training area: a car stood on each strip has
-    /// all four wheels on that strip's kind, and the yard and the lot are told apart.
+    /// The test grounds' materials (`test_ground::material`): each has its own kind of
+    /// feel under all four wheels of a car stood on it, and the firm ones carry it.
     #[test]
-    fn each_wheel_on_the_training_strips() {
+    fn each_wheel_on_each_material() {
+        let mut sim = Sim::new();
+        for (key, grade, want) in [
+            ("asphalt", 0.0, Feel::Rubber),
+            ("gravel", 0.0, Feel::Gravel),
+            ("loam", 0.0, Feel::Grass),
+            ("wet-sand", 0.0, Feel::WetSand),
+            ("dry-sand", 0.0, Feel::Sand),
+            ("clay", 0.0, Feel::Clay),
+            ("mud", 0.0, Feel::Mud),
+            ("deep-mud", 0.0, Feel::Mud),
+            ("asphalt", 0.2, Feel::Rubber),
+            ("dry-sand", 0.2, Feel::Sand),
+        ] {
+            let _sounding = crate::test_ground::stand(&mut sim, key, -12.0, grade);
+            // (On the brakes: the grades.)
+            let hold = crate::controls::shaping::RawInput {
+                brake: 1.0,
+                direct_pedals: true,
+                ..Default::default()
+            };
+            for _ in 0..1500 {
+                sim.tick(&hold);
+            }
+            let t = sim.cars[0].car.telemetry();
+            for (i, w) in t.wheels.iter().enumerate() {
+                let f = at(&sim, w.contact.x, w.contact.z, w.contact.y);
+                assert_eq!(f, want, "{key}: wheel {i} at {:?}", w.contact);
+                if crate::test_ground::material(key).0.soil.is_none() {
+                    assert!(w.fz > 500.0, "{key}: wheel {i} carries {} N", w.fz);
+                }
+            }
+        }
+    }
+
+    /// The training area's strips and ramps, the yard before them and the lot inside the
+    /// wall, each told apart where it lies; and by the wheels of a car stood on a strip
+    /// and on a ramp.
+    #[test]
+    fn the_training_area() {
         let mut sim = Sim::new();
         let area = crate::training::Area::shared();
         for (key, want) in [
@@ -269,11 +308,14 @@ mod tests {
             ("ramp-20", Feel::Rubber),
             ("sand-20", Feel::Sand),
         ] {
-            // Well into the strip, not at its start point on the yard.
+            let p = area.piece(key).unwrap();
+            let x = crate::training::WALL_X - p.start_u - 12.0;
+            assert_eq!(at(&sim, x, p.centre_z, 0.0), want, "{key}");
+        }
+        for (key, want) in [("gravel", Feel::Gravel), ("ramp-20", Feel::Rubber)] {
             let p = area.piece(key).unwrap();
             let x = crate::training::WALL_X - p.start_u - 12.0;
             sim.teleport(0, [x, p.centre_z], std::f64::consts::PI);
-            // (On the brakes: the ramps.)
             let hold = crate::controls::shaping::RawInput {
                 brake: 1.0,
                 direct_pedals: true,
@@ -282,29 +324,14 @@ mod tests {
             for _ in 0..1500 {
                 sim.tick(&hold);
             }
-            let t = sim.cars[0].car.telemetry();
-            for (i, w) in t.wheels.iter().enumerate() {
-                let f = at(&sim, w.contact.x, w.contact.z, w.contact.y);
-                assert_eq!(f, want, "{key}: wheel {i} at {:?}", w.contact);
-                if sim
-                    .terrain
-                    .ground_near(w.contact.x, w.contact.z, w.contact.y)
-                    .soil
-                    .is_none()
-                {
-                    assert!(w.fz > 500.0, "{key}: wheel {i} carries {} N", w.fz);
-                }
+            for w in &sim.cars[0].car.telemetry().wheels {
+                let c = w.contact;
+                assert_eq!(at(&sim, c.x, c.z, c.y), want, "{key} at {c:?}");
+                assert!(w.fz > 500.0, "{key}: {} N", w.fz);
             }
         }
-        // The yard before the strips, and the lot inside the wall.
-        let (p, yaw) = area.start("offroad").unwrap();
-        sim.teleport(0, p, yaw);
-        let t = sim.cars[0].car.telemetry();
-        let w = &t.wheels[0];
-        assert_eq!(
-            at(&sim, w.contact.x, w.contact.z, w.contact.y),
-            Feel::Gravel
-        );
+        let (p, _) = area.start("offroad").unwrap();
+        assert_eq!(at(&sim, p[0], p[1], 0.0), Feel::Gravel);
         assert_eq!(at(&sim, -50.0, 0.0, 0.0), Feel::Rubber);
         assert_eq!(at(&sim, f64::NAN, 0.0, 0.0), Feel::Rubber);
     }

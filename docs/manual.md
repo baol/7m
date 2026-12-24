@@ -841,6 +841,13 @@ the restart before it became the start; a `controls.json` that holds only that o
 default gets the new one.) Back to the start or a new car end a run, and start the next
 one afresh; R on the loop or in the yard does not (below).
 
+**The scene stays during a run.** From the start pressed until the run is over and its
+finish or lap card is gone (on the coast road, the finish's line on the readout), G, the
+touch menu's scene rows and a **Go** to a challenge on another scene do nothing but say
+so. Go back to the start first (Cmd-R / Ctrl-R, or **Back to the start** in the touch
+menu): it ends the run and clears its result. A restart does not, as the run stands armed
+again.
+
 **The clock is the total.** What the clock shows, during the run and after it, is the
 driving time plus the penalties so far, and so are the best times. A line under it counts
 the penalties by kind (`cones 2 · gates 1`).
@@ -924,9 +931,9 @@ cone knocked over anywhere stays where it lands, in its own place: it is not car
 to the lot's wall.
 
 - **Reset (R)**: on the Scrub Loop and in the Test Yard, R puts the car down, stopped and
-  facing the way round, at the safe spot nearest where the car is now, on the way it
-  last drove, and never past a line it has not crossed. In detail: the spot is on the
-  centre line of the lap or of the Trial (in the Test Yard on the way through the
+  facing the way round, at the safe spot nearest where the car is now (on the Scrub
+  Loop, on the way it last drove), and never past a line it has not crossed. In detail:
+  the spot is on the centre line of the lap or of the Trial (in the Test Yard on the way through the
   challenges' start points), and at least 3 m from the cones, the posts, the parked cars
   and, on the Scrub Loop, the trees, rocks, rail and hut. The ground under the whole car must be firm: on the Scrub Loop the track, the
   bowl's sand, the damp loam and the ruts count as firm, the Trial's bog and its climb's
@@ -1345,7 +1352,7 @@ The default keys (by their place on the keyboard; the letters are those of a US 
 | reset the car / back to the start | R / Cmd-R (Ctrl-R on Windows and Linux) |
 | start a timed run (stopped in the start box) | Y |
 | restart the timed run (Scrub Loop, Test Yard, coast road) | Cmd-Y (Ctrl-Y on Windows and Linux; Enter too in the browser) |
-| next scene | G |
+| next scene (not during a timed run) | G |
 | camera / body view / frame flex | C / B / F |
 | pause and replay | P |
 | input aids on / off | T |
@@ -1831,7 +1838,8 @@ Keyboard tab on the iPad).
 It opens on the current car. Its rows:
 
 - **Car**: the six cars; **Scene**: the parking lot and the real road (when its scene is
-  installed). Picking one changes to it and drives on, as O and G.
+  installed). Picking one changes to it and drives on, as O and G; the scene not during a
+  timed run (see [Timed runs](#timed-runs)).
 - **Start the run**: listed only while a start is possible (stopped in a start box on the
   Scrub Loop or in the Test Yard); closes the menu and opens "Who's driving?", with its
   touch keyboard.
@@ -1901,7 +1909,8 @@ driving (a dash if you have none); hover over a name for its description. A chal
 whose only marks are its box and flag (a list entry with no course file yet) says "box
 only" as its type. Every row has **Go**: it closes the pane and takes you to the
 challenge's start box, stopped, facing the way out, loading its scene first if you are on
-another, and starts nothing; the start key in the box starts the run, as everywhere. The
+another (not during a timed run, see [Timed runs](#timed-runs): then the pane stays open
+and says why under the table), and starts nothing; the start key in the box starts the run, as everywhere. The
 row chosen at first is the challenge whose box is nearest you on the ground you are on,
 else the first. On its right, the chosen challenge's hall of fame: one line per car (or,
 with **By driver**, per driver) with its best time, driver, date and set-up (the options

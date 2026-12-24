@@ -138,7 +138,7 @@ const BANK_MAX: f64 = 0.05;
 /// The land's loose layer [m]. ESTIMATE: graded ground beside a dirt track, loose gravel
 /// and soil a few centimetres deep over the compacted bed (the owner's reading of a
 /// photo: gravel and soil). The sandy loam stands in for it (no tabled gravel soil).
-const INFIELD_DEPTH: f64 = 0.05;
+pub const INFIELD_DEPTH: f64 = 0.05;
 /// The ford's depth [m] (a choice).
 pub const FORD_D: f64 = 0.15;
 /// The whoops: rollers this high from trough to crest, this far apart [m] (choices: low
@@ -541,6 +541,22 @@ pub struct Side {
     pub berm: f64,
 }
 
+/// A windrow stands from this height up [m]: a hand's thickness, the lowest that is
+/// drawn and counted as one (a choice).
+const ROW_STANDS: f64 = 0.04;
+
+impl Side {
+    /// Its windrow's or berm's height `u` past the track's edge [m].
+    fn row(&self, u: f64) -> f64 {
+        let t = (u - self.verge) / self.row_w;
+        if (0.0..1.0).contains(&t) {
+            self.row_h * (16.0 * t * t * (1.0 - t) * (1.0 - t))
+        } else {
+            0.0
+        }
+    }
+}
+
 /// A stretch of a way with a shape or a ground of its own: round `c` along the way,
 /// `half` either side, easing in over `taper` [m].
 #[derive(Clone, Copy, Debug)]
@@ -568,6 +584,8 @@ pub struct Way {
     pub len: f64,
     /// Sample indices per cell of the search lattice (`Geo::cell`).
     near: Vec<Vec<u32>>,
+    /// That lattice's cells along z.
+    nz: usize,
 }
 
 /// Where a point lies by a way.
@@ -752,6 +770,7 @@ impl Way {
             pts,
             len,
             near: Vec::new(),
+            nz: 0,
         }
     }
 
@@ -771,6 +790,44 @@ impl Way {
             .min_by(|&a, &b| d(&self.pts[a]).total_cmp(&d(&self.pts[b])))
             .unwrap();
         i as f64 * self.ds()
+    }
+
+    /// Its point nearest (x, z) and the distance squared, if within `SEARCH`.
+    fn nearest(&self, x: f64, z: f64) -> Option<(f64, usize)> {
+        let (cx, cz) = cell(x, z);
+        let mut best = (f64::MAX, usize::MAX);
+        for a in cx - 1..=cx + 1 {
+            for b in cz - 1..=cz + 1 {
+                if a < 0 || b < 0 || b as usize >= self.nz {
+                    continue;
+                }
+                let at = a as usize * self.nz + b as usize;
+                for &i in self.near.get(at).into_iter().flatten() {
+                    let p = &self.pts[i as usize].p;
+                    let d = (p[0] - x) * (p[0] - x) + (p[1] - z) * (p[1] - z);
+                    if d < best.0 {
+                        best = (d, i as usize);
+                    }
+                }
+            }
+        }
+        (best.0 <= SEARCH * SEARCH).then_some(best)
+    }
+
+    /// How far `q` is past the nearer edge of the way's track [m] (negative: within it),
+    /// and whether it is on a berm's face there, which is packed (by the way's own shape:
+    /// where another way joins, the ground's berm is lower). None: not near the way.
+    pub fn past_edge(&self, q: [f64; 2]) -> Option<(f64, bool)> {
+        let s = self.nearest(q[0], q[1])?.1 as f64 * self.ds();
+        let near = self.at(s);
+        // (On from the nearest of its points to the foot of `q` on the way.)
+        let on = (q[0] - near.p[0]) * near.t[0] + (q[1] - near.p[1]) * near.t[1];
+        let c = self.at(s + on.clamp(-self.ds(), self.ds()));
+        let (dx, dz) = (q[0] - c.p[0], q[1] - c.p[1]);
+        let right = dz * c.t[0] - dx * c.t[1] >= 0.0;
+        let side = &c.side[usize::from(right)];
+        let u = dx.hypot(dz) - side.half;
+        Some((u, side.berm > 0.5 && side.row(u) >= ROW_STANDS))
     }
 
     /// The point at `s` along (between its points): place, heading, the point's figures.
@@ -819,14 +876,15 @@ impl Way {
     }
 }
 
-impl Geo {
-    fn cell(&self, x: f64, z: f64) -> (isize, isize) {
-        (
-            ((x - BOUNDS[0]) / SEARCH).floor() as isize,
-            ((z - BOUNDS[2]) / SEARCH).floor() as isize,
-        )
-    }
+/// The search lattice's cell at (x, z).
+fn cell(x: f64, z: f64) -> (isize, isize) {
+    (
+        ((x - BOUNDS[0]) / SEARCH).floor() as isize,
+        ((z - BOUNDS[2]) / SEARCH).floor() as isize,
+    )
+}
 
+impl Geo {
     pub fn new() -> Geo {
         let lap = Way::new("main", &LAP, true, Some(START));
         // The Trial from the lap's line and back onto it: its ends three times over, so
@@ -885,12 +943,13 @@ impl Geo {
         for j in 0..geo.ways.len() {
             let mut near = vec![Vec::new(); geo.nx * geo.nz];
             for (i, p) in geo.ways[j].pts.iter().enumerate() {
-                let (cx, cz) = geo.cell(p.p[0], p.p[1]);
+                let (cx, cz) = cell(p.p[0], p.p[1]);
                 if cx >= 0 && cz >= 0 && (cx as usize) < geo.nx && (cz as usize) < geo.nz {
                     near[cx as usize * geo.nz + cz as usize].push(i as u32);
                 }
             }
             geo.ways[j].near = near;
+            geo.ways[j].nz = geo.nz;
         }
         // The land's heights: the ways' own, every 6 m.
         for w in &geo.ways {
@@ -926,29 +985,10 @@ impl Geo {
     /// Where (x, z) lies by way `j`, if within `SEARCH` of its line.
     fn sec(&self, j: usize, x: f64, z: f64) -> Option<Sec> {
         let way = &self.ways[j];
-        let (cx, cz) = self.cell(x, z);
-        let mut best = (f64::MAX, usize::MAX);
-        for a in cx - 1..=cx + 1 {
-            for b in cz - 1..=cz + 1 {
-                if a < 0 || b < 0 || a as usize >= self.nx || b as usize >= self.nz {
-                    continue;
-                }
-                for &i in &way.near[a as usize * self.nz + b as usize] {
-                    let p = &way.pts[i as usize].p;
-                    let d = (p[0] - x) * (p[0] - x) + (p[1] - z) * (p[1] - z);
-                    if d < best.0 {
-                        best = (d, i as usize);
-                    }
-                }
-            }
-        }
-        if best.0 > SEARCH * SEARCH {
-            return None;
-        }
+        let (_, i) = way.nearest(x, z)?;
         // On the segment before or after the nearest point, whichever is nearer.
         let n = way.pts.len();
         let ds = way.ds();
-        let i = best.1;
         let seg = |a: usize, b: usize| {
             let (p, q) = (way.pts[a].p, way.pts[b].p);
             let (ex, ez) = (q[0] - p[0], q[1] - p[1]);
@@ -991,12 +1031,6 @@ impl Geo {
             q.fall
         };
         let wc = w.clamp(-q.side[0].half, q.side[1].half);
-        let t = (u - side.verge) / side.row_w;
-        let bump = if (0.0..1.0).contains(&t) {
-            16.0 * t * t * (1.0 - t) * (1.0 - t)
-        } else {
-            0.0
-        };
         Some(Sec {
             way: j,
             s,
@@ -1007,7 +1041,7 @@ impl Geo {
             plane: q.y + lean * wc + shape,
             shape,
             land: smooth((u - side.verge) / (side.row_w + BLEND)),
-            row: side.row_h * bump,
+            row: side.row(u),
         })
     }
 
@@ -1110,9 +1144,9 @@ impl Geo {
             return S_LAND;
         };
         if s.u > 0.0 {
-            // A windrow where it stands a hand high; a berm's face is packed.
+            // A windrow where it stands; a berm's face is packed.
             let row = Geo::row(&secs, n, x, z);
-            return if row < 0.04 {
+            return if row < ROW_STANDS {
                 S_LAND
             } else if s.side.berm > 0.5 {
                 S_BERM

@@ -327,7 +327,7 @@ mod tests {
             assert!(near(m.box_at, mid), "{}: box {:?} against {mid:?}", e.id, m.box_at);
             assert!((m.box_yaw - course.home.1).abs() < 1e-5, "{}: way out", e.id);
             assert!(near(m.flag_at, p) && (m.flag_yaw - fly as f64).abs() < 1e-5, "{}: flag", e.id);
-            let len = course.ways[0].1;
+            let len = course.ways.first().map_or(0.0, |w| w.1.len);
             match e.length_m {
                 Some(x) => assert!((x / len - 1.0).abs() < 0.02, "{}: {x} m against {len:.0} m", e.id),
                 None => assert!(len <= 0.0, "{}: a length for a course with a way", e.id),
