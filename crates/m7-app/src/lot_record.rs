@@ -4,13 +4,17 @@
 //! from it (`Layout::parking_lot`); today it is written from the builders
 //! (`Layout::built_lot`, `Layout::terrain_built`) once a run.
 //!
+//! In this first stage the record and its types live here in m7-app beside the builders;
+//! the loop's and the yard's own geometry (`Circuit::shared`, `TestYard::shared`), the
+//! courses, `training::place_at` and the views still read the builders' statics.
+//!
 //! The container: the magic `M7LOT\0\0\0`, a u32 version, then sections, each a 4-byte
 //! tag, a u64 length and its bytes. Numbers are little-endian; an f64 is stored as its
 //! bits, so every figure reads back to the same bits; a string or a list is its length
 //! (u64) and then its items. Every enum is written as an explicit tag from a table both
 //! ways, so reordering an enum cannot change the bytes silently.
 //!
-//! Sections, each once, in this order:
+//! Sections, each once, written in this order (the reader takes them in any order):
 //! - `OBST`: the obstacles in their written order (the contact model keys its memory by
 //!   index): kind and shape with every figure (a segment's height range, infinities
 //!   kept), and whether the layout has a broad phase;
@@ -692,9 +696,10 @@ fn w_area(w: &mut W, a: &Area) {
     }
 }
 
-/// The most broad-phase cells a place may have (a place of 4 m cells 16 km a side), so a
-/// damaged figure cannot ask for a vast allocation.
-const MAX_CELLS: f64 = 16.0e6;
+/// The most broad-phase cells of 4 m a place may have: 100,000, about five times the
+/// whole deck's 810 m by 420 m (21,263 cells), so a damaged figure cannot ask for a vast
+/// allocation.
+const MAX_CELLS: f64 = 1.0e5;
 
 fn r_area(r: &mut R) -> Result<Area, String> {
     let np = r.count(1)?;
@@ -1046,6 +1051,8 @@ mod tests {
             ("drawn", g::drawn(&built).0, g::drawn(&read).0),
             ("features", g::features(&built).0, g::features(&read).0),
             ("places", g::places(&bt).0, g::places(&rt).0),
+            // Both sides build their courses from the same statics (`courses::courses`);
+            // this row checks only the lot's cone count that the record carries.
             (
                 "courses",
                 g::course_records(&built).0,

@@ -259,8 +259,8 @@ impl Piece {
 
     /// A piece from every one of its fields as the lot's record holds them
     /// (`lot_record`); its world box is worked out as the builders do (`with_bbox`).
-    /// Nodes that do not make a lattice (none along an axis, heights not one per node)
-    /// are an error.
+    /// Nodes that do not make a lattice (fewer than two along an axis, heights not one
+    /// per node) are an error: a height lookup needs a cell between two nodes.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn from_record(
         key: &'static str,
@@ -277,7 +277,7 @@ impl Piece {
         centre_z: f64,
         start_u: f64,
     ) -> Result<Piece, String> {
-        if xs.is_empty() || zs.is_empty() || xs.len().checked_mul(zs.len()) != Some(h.len()) {
+        if xs.len() < 2 || zs.len() < 2 || xs.len().checked_mul(zs.len()) != Some(h.len()) {
             return Err(format!(
                 "piece {key}: {} heights for {} x {} nodes",
                 h.len(),

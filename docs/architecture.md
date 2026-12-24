@@ -397,6 +397,9 @@ Points that hold the design together:
   (`lot_record.rs`): tagged sections, every f64 kept as its bits. `Layout::parking_lot`
   reads it; it is written once a run from the builders (`Layout::built_lot`,
   `Layout::terrain_built`), and a test holds that the two give the same lot to the bit.
+  Still read from the builders' statics: the loop's and the yard's own geometry
+  (`Circuit::shared`, `TestYard::shared`) and the courses and R's spots built on them,
+  `training::place_at`, the places' looks and sounds, and the views.
 - **A scene's roads are asked in one place** (`m7_scene::roads`): the road at a point, its
   lanes, the ground there. The rules are the trait's own, over the parts of
   ground in memory; a pack (one part) and the scene bricks (a part per felt tile) say only

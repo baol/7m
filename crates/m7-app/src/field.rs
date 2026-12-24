@@ -131,7 +131,7 @@ impl Field {
         blocks: Vec<(usize, Vec<f64>, Vec<u8>)>,
         surfaces: Vec<Surface>,
     ) -> Result<Field, String> {
-        if nx.checked_mul(nz) != Some(blocks.len()) {
+        if nx == 0 || nz == 0 || nx.checked_mul(nz) != Some(blocks.len()) {
             return Err(format!(
                 "{} blocks for a field of {nx} x {nz}",
                 blocks.len()
