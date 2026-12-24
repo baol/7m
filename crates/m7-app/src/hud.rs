@@ -1516,11 +1516,12 @@ fn update_control_hud(
         let Some(i) = views.car(*view) else { continue };
         let car = &sim.0.cars[i];
         // A physics fault stays on screen until the car is reset.
-        // (With the reset key bound now.)
+        // (With the back-to-start key bound now: R would leave a car fallen into the sea
+        // on the seabed.)
         let fault =
             car.fault_message().map(
-                |f| match wheel.keys.first(crate::controls::Function::Reset) {
-                    Some(k) => format!("{f} - press {k} to reset"),
+                |f| match wheel.keys.first(crate::controls::Function::BackToStart) {
+                    Some(k) => format!("{f} - press {k} to go back to the start"),
                     None => format!("{f} - reset the car (gamepad Back)"),
                 },
             );
