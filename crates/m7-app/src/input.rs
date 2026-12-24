@@ -581,6 +581,7 @@ pub(crate) fn act(
             Err(e) => Some((e, 6.0)),
         };
         if let Some((text, seconds)) = said {
+            info!("G: {text}");
             scene_msg.toast(text, scene_msg_now(&time) + seconds);
         }
     }
