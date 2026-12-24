@@ -27,16 +27,14 @@ pub fn car(kind: CarKind) -> &'static [u8] {
     }
 }
 
-/// A parked kind's own file, `parked/<name>.glb`.
-pub fn parked(kind: VehicleKind) -> &'static [u8] {
+/// A parked kind's own file, `parked/<name>.glb`: the kinds that are no car of the game's.
+/// A kind that is one (`VehicleKind::car`) is parked from its car's file.
+pub fn parked(kind: VehicleKind) -> Option<&'static [u8]> {
     match kind {
-        VehicleKind::Piera => file!("parked/piera.glb"),
-        VehicleKind::Berta => file!("parked/berta.glb"),
-        VehicleKind::Paciosa => file!("parked/paciosa.glb"),
-        VehicleKind::Codamozza => file!("parked/codamozza.glb"),
-        VehicleKind::Lepre => file!("parked/lepre.glb"),
-        VehicleKind::Camoscio => file!("parked/camoscio.glb"),
-        VehicleKind::Peperina => file!("parked/peperina.glb"),
+        VehicleKind::Berta => Some(file!("parked/berta.glb")),
+        VehicleKind::Codamozza => Some(file!("parked/codamozza.glb")),
+        VehicleKind::Lepre => Some(file!("parked/lepre.glb")),
+        VehicleKind::Piera | VehicleKind::Paciosa | VehicleKind::Camoscio | VehicleKind::Peperina => None,
     }
 }
 

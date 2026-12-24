@@ -1336,12 +1336,12 @@ pub fn built_in() -> Result<Registry, String> {
     let cars = CarKind::ALL.into_iter().enumerate();
     registry(
         kinds
-            .map(|(i, k)| {
-                here(
+            .filter_map(|(i, k)| {
+                Some(here(
                     i,
                     format!("parked/{}.glb", k.name()),
-                    model_files::parked(k),
-                )
+                    model_files::parked(k)?,
+                ))
             })
             .collect(),
         cars.map(|(i, k)| here(i, format!("cars/{}.glb", k.key()), model_files::car(k)))
